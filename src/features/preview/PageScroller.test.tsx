@@ -386,3 +386,16 @@ describe("scale changes (20.0)", () => {
     expect(Math.abs(after.scroll - (after.top + ratio * after.height))).toBeLessThan(24);
   });
 });
+
+describe("hot-reload (30.1)", () => {
+  it("re-measures pages when a recompile changes geometry but not the page count", async () => {
+    const props = { page: 1, onPageChange: () => {}, zoom: "fit-width" as const, quality: "crisp" as const };
+    const { rerender } = render(<PageScroller doc={{ ...doc(3), stamp: "a" }} {...props} />);
+    await waitFor(() => expect(measured.flat()).toContain(1));
+    const before = measured.length;
+    // Same path, same page count, new snapshot: portrait became landscape.
+    heightFor = () => 400;
+    rerender(<PageScroller doc={{ ...doc(3), stamp: "b" }} {...props} />);
+    await waitFor(() => expect(measured.slice(before).flat()).toContain(1));
+  });
+});

@@ -79,7 +79,13 @@ export function commitLoadedDocument(
   doc: LoadedDocument,
   options?: { deferScheduleIndex?: boolean },
 ): LoadedDocument {
+  const prevStamp = docCache.get(doc.path)?.stamp;
   docCache.set(doc);
+  // Checks and anchors resolved during a hot-reload against the old stamp die here (30.1).
+  if (prevStamp !== undefined && prevStamp !== doc.stamp) {
+    clearFindingAnchors(doc.path);
+    clearCitationChecks(doc.path);
+  }
   const current = docCache.get(doc.path) ?? doc;
   if (!options?.deferScheduleIndex && !current.extracting) {
     scheduleIndex(current);

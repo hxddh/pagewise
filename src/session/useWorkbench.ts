@@ -12,9 +12,9 @@ import { flushMarks, getMarks, loadMarks, subscribeMarks } from "../lib/mark-sto
 import { flushFindings, loadFindings, subscribeFindings } from "../lib/finding-store";
 import { flushIndexStore, forgetIndexIdentity } from "../lib/index-store";
 import { flushOcrService, forgetOcr, restoreOcr } from "../lib/ocr/ocr-service";
-import { checkCitation, clearCitationChecks } from "../lib/citation-check";
+import { checkCitation } from "../lib/citation-check";
 import { clearReviews, loadReviews } from "../lib/claim-review";
-import { clearFindingAnchors, prewarmPlacements } from "../lib/finding-anchors";
+import { prewarmPlacements } from "../lib/finding-anchors";
 import { clearDocumentIndexState } from "../lib/index-events";
 import { clearSearchFoldCache } from "../lib/document-search";
 import { isTauriRuntime } from "../lib/runtime";
@@ -420,8 +420,6 @@ export function useWorkbench(): Workbench {
         clearSearchFoldCache();
         clearReviews(path);
         clearPdfCache(path);
-        clearFindingAnchors(path);
-        clearCitationChecks(path);
       }
 
       const rememberedPage = options?.forceReload

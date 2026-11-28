@@ -32,7 +32,7 @@ import { claimBefore, coCitationsBefore } from "./answer-tables";
 import { MAX_PAGE_TEXT, pageText, passageAround } from "./passage";
 import { polarityMismatch } from "./polarity-check";
 import { unstatedQuantities } from "./quantities";
-import { struckOutMismatch } from "./strikethrough-check";
+import { activeText, struckOutMismatch } from "./strikethrough-check";
 
 /**
  * A located check, read against the sentence it supports: `mismatch` when the
@@ -42,7 +42,8 @@ import { struckOutMismatch } from "./strikethrough-check";
  * When a short quote appears more than once on the cited page, disambiguates
  * across all candidate passages on that page before flagging a mismatch.
  * When multiple citations co-sign the exact same claim span, verified (`located`)
- * sibling quotes/passages pool exclusively for numeric coverage (30.0).
+ * sibling quotes/passages pool exclusively for numeric coverage (30.0), struck-out
+ * text excepted (30.1).
  */
 export function withClaim(
   check: CitationCheck | null,
@@ -50,6 +51,7 @@ export function withClaim(
   quote?: string | null,
   path?: string,
   siblings?: ReadonlyArray<Pick<Citation, "pages" | "quote">>,
+  lookup: typeof cachedCitationCheck = cachedCitationCheck,
 ): CitationCheck | null {
   if (!check || check.status !== "located" || !claim) return check;
   const docPath = path ?? check.path;
@@ -63,10 +65,12 @@ export function withClaim(
     const parts: string[] = [];
     for (const sib of siblings) {
       if (!sib.quote) continue;
-      const sibCheck = cachedCitationCheck(docPath, sib);
-      if (sibCheck?.status === "located") {
-        if (sibCheck.passage) parts.push(sibCheck.passage);
-        parts.push(sib.quote);
+      const sibCheck = lookup(docPath, sib);
+      if (
+        sibCheck?.status === "located" &&
+        struckOutMismatch(docPath, sibCheck.page, sibCheck.rects, sib.quote, claim).length === 0
+      ) {
+        parts.push(activeText(docPath, sibCheck.page, sibCheck.passage ?? "", claim), sib.quote);
       }
     }
     if (parts.length > 0) siblingNumericContext = `\n${parts.join("\n")}`;
@@ -74,7 +78,7 @@ export function withClaim(
 
   let firstReasons: string[] | null = null;
   for (const cand of candidates) {
-    const context = `${cand.passage}\n${quote ?? ""}`;
+    const context = `${activeText(docPath, check.page, cand.passage, claim)}\n${quote ?? ""}`;
     const unstated = unstatedQuantities(claim, `${context}${siblingNumericContext}`).map(
       (q) => q.text,
     );

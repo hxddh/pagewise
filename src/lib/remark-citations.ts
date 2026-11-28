@@ -1,4 +1,4 @@
-import { citationRe, parseCitation, sentenceEndRe } from "./citations";
+import { citationRe, isAbbreviationStop, parseCitation, sentenceEndRe } from "./citations";
 import { claimBefore, coCitationsBefore } from "./answer-tables";
 
 export const CITATION_SCHEME = "pagewise-cite:";
@@ -127,6 +127,8 @@ function splitAtLastSentenceBoundary(text: string): { head: string; tail: string
   let start = 0;
   let m: RegExpExecArray | null;
   while ((m = stops.exec(text)) !== null) {
+    // `Sec. 4`, `Dr. Smith`, `e.g.` end no sentence, as in `claimBefore` (30.1).
+    if (text[m.index] === "." && isAbbreviationStop(text, m.index)) continue;
     if (m.index < text.length - 1) start = m.index + m[0].length;
   }
   if (start === 0) return null;

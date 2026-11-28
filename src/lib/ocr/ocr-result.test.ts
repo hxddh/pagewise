@@ -95,6 +95,45 @@ describe("ocrPageFrom", () => {
     expect(locateQuote(page.items, "admits a newcomer if only it is popular").status).toBe("absent");
   });
 
+  it("reads a /Rotate 90, 180 or 270 scan in upright order, with its runs in PDF space (30.1)", () => {
+    // Rendered upright by the viewport, so tesseract's lines are horizontal in
+    // pixels — and vertical (90/270) or upside down (180) in PDF user space.
+    const line = (y: number, ...ws: string[]) => ({
+      words: ws.map((w, i) => word(w, 100 + i * 160, y, 250 + i * 160, y + 30)),
+    });
+    const scan = {
+      blocks: [
+        {
+          paragraphs: [
+            { lines: [line(100, "The", "tenant", "shall"), line(140, "pay", "rent", "inter-"), line(180, "est", "monthly", "now.")] },
+            { lines: [line(300, "Second", "clause", "here.")] },
+          ],
+        },
+      ],
+    };
+    const W = 612;
+    const H = 792;
+    const rotations: Record<string, (x: number, y: number) => [number, number]> = {
+      90: (x, y) => [y / SCALE, x / SCALE],
+      180: (x, y) => [W - x / SCALE, y / SCALE],
+      270: (x, y) => [W - y / SCALE, H - x / SCALE],
+    };
+    const upright = ocrPageFrom(scan, toPdf).text;
+    expect(upright).toBe("The tenant shall pay rent interest monthly now.\n\nSecond clause here.");
+    for (const [deg, map] of Object.entries(rotations)) {
+      const page = ocrPageFrom(scan, map);
+      expect(page.text, `/Rotate ${deg}`).toBe(upright);
+      const [ax, ay] = map(100, 100);
+      const [bx, by] = map(250, 130);
+      expect(page.items[0]!.rect).toEqual({
+        x: Math.min(ax, bx),
+        y: Math.min(ay, by),
+        width: Math.abs(bx - ax),
+        height: Math.abs(by - ay),
+      });
+    }
+  });
+
   it("is empty, not broken, on a blank page", () => {
     expect(ocrPageFrom({ blocks: null }, toPdf)).toEqual({ items: [], text: "", confidence: 0 });
   });

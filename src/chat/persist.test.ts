@@ -15,6 +15,10 @@ vi.mock("../lib/messages-utils", () => ({
   hydrateChatMessages: async (m: unknown) => m,
   normalizeUIMessages: (m: unknown) => (Array.isArray(m) ? m : []),
 }));
+const stillOnDisk = vi.hoisted(() => new Set<string>());
+vi.mock("../lib/file-identity", () => ({
+  identityStillAt: async (path: string) => stillOnDisk.has(path),
+}));
 vi.mock("../lib/persist-messages", () => ({
   prepareMessagesForPersist: (m: unknown) => m,
 }));
@@ -72,6 +76,19 @@ describe("a chat follows its file", () => {
     expect(store.has("/old/paper.pdf")).toBe(false);
     // And the index now points at the new path.
     expect(await loadChat("/new/paper.pdf")).toEqual([{ id: "m1" }]);
+  });
+
+  it("stays with the original when a byte-identical copy is opened (30.1)", async () => {
+    const { loadChat, saveChat } = await import("./persist");
+    await saveChat("/tpl/template.pdf", [{ id: "m1" }] as never, "fnv1a64:abc:1");
+    stillOnDisk.add("/tpl/template.pdf");
+    try {
+      expect(await loadChat("/dl/client-copy.pdf", "fnv1a64:abc:1")).toEqual([]);
+      expect(store.has("/dl/client-copy.pdf")).toBe(false);
+      expect(await loadChat("/tpl/template.pdf", "fnv1a64:abc:1")).toEqual([{ id: "m1" }]);
+    } finally {
+      stillOnDisk.clear();
+    }
   });
 
   it("never adopts a chat whose fingerprint differs", async () => {

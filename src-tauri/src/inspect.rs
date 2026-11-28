@@ -38,7 +38,7 @@
 //! frontend already sends them relative to pdf.js's view box, which is the
 //! same box, and the frame 1.25 reads them in.
 
-use pdf_inspector::extractor::extract_text_with_positions_mem;
+use pdf_inspector::extractor::{extract_text_with_positions_mem, extract_text_with_positions_mem_pages};
 use pdf_inspector::types::ItemType;
 use pdf_inspector::{
     detect_pdf_mem, extract_math_latex_in_regions_mem, extract_pages_markdown_mem,
@@ -2101,52 +2101,23 @@ pub fn page_text_items_checked(
     }
     let cached = get_or_load_pdf_for_stamp(path, expected_stamp)?;
     let meta = cached.lopdf_meta();
-    // Large (>1,000 page) documents skip full-document position caching on open;
-    // for those, extract only the requested page from disk (or from in-memory bytes
-    // when session-unlocked or pinned to an `expected_stamp` snapshot).
+    // Large (>1,000 page) documents skip full-document position caching on open:
+    // extract only the requested page, always from the snapshot bytes (an
+    // unlocked session or an `expected_stamp` pin alike), and order borderless
+    // two-column blocks as `build_positions_data` does for small ones (30.1).
     if meta.origins.len() > POSITIONS_PAGE_LIMIT {
         if let Some(hit) = lock_unpoisoned(&cached.large_positions).get(&page).cloned() {
             return Ok(hit);
         }
-        if doc_check::has_unlocked_session(&cached.key.0) || expected_stamp.is_some() {
-            let all_items = extract_text_with_positions_mem(&cached.bytes).map_err(map_err)?;
-            let mut grouped: HashMap<u32, Vec<TextItemRect>> = HashMap::new();
-            for item in all_items {
-                if !matches!(item.item_type, ItemType::Text)
-                    || item.text.trim().is_empty()
-                    || item.width <= 0.0
-                    || item.height <= 0.0
-                {
-                    continue;
-                }
-                let (dx, dy) = origin_of(&meta.origins, item.page);
-                grouped.entry(item.page).or_default().push(TextItemRect {
-                    text: item.text,
-                    rect: Rect {
-                        x: item.x + dx,
-                        y: item.y + dy,
-                        width: item.width,
-                        height: item.height,
-                    },
-                });
-            }
-            let mut store = lock_unpoisoned(&cached.large_positions);
-            for p in 1..=(meta.origins.len() as u32) {
-                store.entry(p).or_default();
-            }
-            for (p, p_items) in grouped {
-                store.insert(p, p_items);
-            }
-            return Ok(store.get(&page).cloned().unwrap_or_default());
-        }
         let filter = std::collections::HashSet::from([page]);
-        let items = pdf_inspector::extractor::extract_text_with_positions_pages(path, Some(&filter))
-            .map_err(map_err)?;
+        let items =
+            extract_text_with_positions_mem_pages(&cached.bytes, Some(&filter)).map_err(map_err)?;
         let (dx, dy) = origin_of(&meta.origins, page);
         let page_items: Vec<TextItemRect> = items
             .into_iter()
             .filter(|item| {
-                matches!(item.item_type, ItemType::Text)
+                item.page == page
+                    && matches!(item.item_type, ItemType::Text)
                     && !item.text.trim().is_empty()
                     && item.width > 0.0
                     && item.height > 0.0
@@ -2161,6 +2132,9 @@ pub fn page_text_items_checked(
                 },
             })
             .collect();
+        let mut by_page = HashMap::from([(page, page_items)]);
+        reorder_two_column_blocks(&mut by_page);
+        let page_items = by_page.remove(&page).unwrap_or_default();
         lock_unpoisoned(&cached.large_positions).insert(page, page_items.clone());
         return Ok(page_items);
     }
@@ -3002,6 +2976,59 @@ mod tests {
         evict_cached_pdf(&tmp);
         let err = page_text_items_checked(tmp_str, 1, Some(&stamp1)).unwrap_err();
         assert!(err.starts_with(doc_check::PDF_CHANGED), "got {err}");
+        let _ = std::fs::remove_file(&tmp);
+    }
+
+    /// The front end always pins `expectedStamp`, which used to send every
+    /// >1,000-page request down a whole-document extraction with no two-column
+    /// ordering. One page, from the snapshot, ordered like a small document (30.1).
+    #[test]
+    fn large_document_pinned_read_extracts_one_page_in_column_order() {
+        use lopdf::{dictionary, Document, Object, Stream};
+        let mut doc = Document::with_version("1.5");
+        let pages_id = doc.new_object_id();
+        let font_id = doc.add_object(dictionary! {
+            "Type" => "Font", "Subtype" => "Type1", "BaseFont" => "Helvetica",
+        });
+        let resources_id = doc.add_object(dictionary! { "Font" => dictionary! { "F1" => font_id } });
+        let filler = doc.add_object(Stream::new(dictionary! {}, b"BT /F1 12 Tf 72 700 Td (Filler page) Tj ET".to_vec()));
+        let mut columns = String::from("BT /F1 11 Tf ");
+        for (row, y) in [700, 680, 660].iter().enumerate() {
+            columns.push_str(&format!("1 0 0 1 72 {y} Tm (Left {row}) Tj 1 0 0 1 330 {y} Tm (Right {row}) Tj "));
+        }
+        columns.push_str("ET");
+        let last = doc.add_object(Stream::new(dictionary! {}, columns.into_bytes()));
+        let total = POSITIONS_PAGE_LIMIT as u32 + 1;
+        let kids: Vec<Object> = (1..=total)
+            .map(|n| {
+                doc.add_object(dictionary! {
+                    "Type" => "Page",
+                    "Parent" => pages_id,
+                    "MediaBox" => vec![0.into(), 0.into(), 612.into(), 792.into()],
+                    "Resources" => resources_id,
+                    "Contents" => if n == total { last } else { filler },
+                })
+                .into()
+            })
+            .collect();
+        doc.objects.insert(
+            pages_id,
+            Object::Dictionary(dictionary! { "Type" => "Pages", "Kids" => kids, "Count" => total as i64 }),
+        );
+        let catalog_id = doc.add_object(dictionary! { "Type" => "Catalog", "Pages" => pages_id });
+        doc.trailer.set("Root", catalog_id);
+        let tmp = std::env::temp_dir().join(format!("pagewise-large-{}.pdf", std::process::id()));
+        doc.save(&tmp).unwrap();
+        let path = tmp.to_str().unwrap();
+        let stamp = doc_check::stamp_of_meta(&std::fs::metadata(&tmp).unwrap()).unwrap();
+
+        let items = page_text_items_checked(path, total, Some(&stamp)).expect("items");
+        let texts: Vec<&str> = items.iter().map(|i| i.text.trim()).collect();
+        assert_eq!(texts, ["Left 0", "Left 1", "Left 2", "Right 0", "Right 1", "Right 2"]);
+        let cached = get_or_load_pdf_for_stamp(path, Some(&stamp)).expect("cached");
+        assert_eq!(lock_unpoisoned(&cached.large_positions).len(), 1, "only the requested page");
+
+        evict_cached_pdf(&tmp);
         let _ = std::fs::remove_file(&tmp);
     }
 }

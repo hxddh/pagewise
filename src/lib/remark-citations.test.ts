@@ -43,6 +43,17 @@ describe("remarkCitations (v25)", () => {
     expect(parseCitationUrl(link!.url!)?.pages).toEqual([2]);
   });
 
+  it("wraps the whole claim across abbreviation dots (`Sec. 4`, `Dr. Smith`, `e.g.`) (30.1)", () => {
+    const source = 'Intro. Under Sec. 4 Dr. Smith must sign, e.g. within 5 days〔p2 "within 5 days"〕.';
+    const tree: TestNode = {
+      type: "root",
+      children: [{ type: "paragraph", children: [{ type: "text", value: source }] }],
+    };
+    remarkCitations()(tree as never, { value: source });
+    const claimSpan = tree.children![0]!.children!.find((c) => c.type === "citeClaim");
+    expect(collectText(claimSpan!)).toBe("Under Sec. 4 Dr. Smith must sign, e.g. within 5 days");
+  });
+
   it("wraps a multi-citation sentence once and keeps consecutive citation links adjacent", () => {
     const source = 'Combined cap applies〔p2 "first quote"〕 〔p3 "second quote"〕.';
     const tree: TestNode = {

@@ -1,5 +1,6 @@
 import { invokeCmd } from "./invoke-cmd";
 import { isTauriRuntime } from "./runtime";
+import { isPathGranted } from "./allowed-paths";
 
 /**
  * What a file is, independent of where it is.
@@ -24,4 +25,13 @@ export async function fileIdentity(path: string): Promise<string> {
   } catch {
     return "";
   }
+}
+
+/**
+ * Whether `path` still holds `identity` (30.1): if so, a fingerprint match elsewhere
+ * is a byte-identical copy, not a rename, and the original keeps its record.
+ */
+export async function identityStillAt(path: string, identity: string): Promise<boolean> {
+  if (!identity || !isTauriRuntime() || !(await isPathGranted(path))) return false;
+  return (await fileIdentity(path)) === identity;
 }
