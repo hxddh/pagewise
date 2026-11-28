@@ -44,6 +44,12 @@ function rectsOverlapStrikeOut(quoteRect: PdfRect, strikeRect: PdfRect): boolean
   return strikeMidY >= quoteRect.y - pad && strikeMidY <= quoteRect.y + quoteRect.height + pad;
 }
 
+function pageOf(path: string, page: number) {
+  const doc = typeof docCache.get === "function" ? docCache.get(path) : undefined;
+  const pages = typeof docCache.getPages === "function" ? docCache.getPages(path) : (doc?.pages ?? []);
+  return { doc, md: pages.find((p) => p.page === page)?.text ?? "" };
+}
+
 export function claimDisclosesStrikethrough(claim: string): boolean {
   return DISCLOSED_STRIKE_RE.test(claim);
 }
@@ -69,7 +75,7 @@ export function struckOutMismatch(
   const foldedQuote = foldForStrike(rawQuote);
 
   // 1. PDF `/StrikeOut` markup annotations overlapping the located text runs.
-  const doc = typeof docCache.get === "function" ? docCache.get(path) : undefined;
+  const { doc, md: pageMarkdown } = pageOf(path, page);
   if (doc?.annotations?.length) {
     for (const annot of doc.annotations) {
       if (annot.page !== page || annot.subtype !== "StrikeOut") continue;
@@ -97,9 +103,6 @@ export function struckOutMismatch(
   // 2. Extracted `<s>...</s>` / `~~...~~` spans on the cited page when no
   //    unstruck occurrence of the same quote exists on that page.
   if (foldedQuote.length < 2) return [];
-  const pages = typeof docCache.getPages === "function" ? docCache.getPages(path) : (doc?.pages ?? []);
-  const pageEntry = pages.find((p) => p.page === page);
-  const pageMarkdown = pageEntry?.text ?? "";
   if (!pageMarkdown || (!pageMarkdown.includes("<") && !pageMarkdown.includes("~~"))) {
     return [];
   }
@@ -130,12 +133,38 @@ export function struckOutMismatch(
     return false;
   };
 
-  const hit = struckSpans.find((s) => overlapsBoundary(foldedQuote, s.folded));
-  if (!hit) return [];
+  // An elided quote (`25% … 合同生效`) is judged piece by piece (30.1).
+  const unstruckFolded = foldForStrike(pageMarkdown.replace(STRUCK_SPAN_RE, " "));
+  for (const piece of foldedQuote.split(/\[?(?:\.{2,}|⋯)\]?/)) {
+    if (!piece || unstruckFolded.includes(piece)) continue;
+    const hit = struckSpans.find((s) => overlapsBoundary(piece, s.folded));
+    if (hit) return [cleanLabel(hit.raw)];
+  }
+  return [];
+}
 
-  const unstruckMarkdown = pageMarkdown.replace(STRUCK_SPAN_RE, " ");
-  const unstruckFolded = foldForStrike(unstruckMarkdown);
-  if (unstruckFolded.includes(foldedQuote)) return [];
-
-  return [cleanLabel(hit.raw)];
+/**
+ * `text` without the page's struck-out wording, so a deleted figure or permission
+ * cannot vouch for a claim or neutralise an active pole (30.1). Wording that also
+ * stands unstruck on the page is kept.
+ */
+export function activeText(path: string | undefined, page: number | undefined, text: string, claim: string): string {
+  if (!path || !page || !text || claimDisclosesStrikethrough(claim)) return text;
+  const { doc, md } = pageOf(path, page);
+  const plain = (t: string) => t.replace(INLINE_TAG_RE, " ").replace(/\s+/g, "");
+  const active = plain(md.replace(STRUCK_SPAN_RE, " "));
+  // A `/StrikeOut` leaves its words in the text layer: only a phrase carried once is known struck.
+  const phrases = [
+    ...[...md.matchAll(STRUCK_SPAN_RE)].map((m) => plain(m[1] ?? m[2] ?? "")).filter((p) => !active.includes(p)),
+    ...(doc?.annotations ?? [])
+      .filter((a) => a.page === page && a.subtype === "StrikeOut" && a.quoted)
+      .map((a) => plain(a.quoted!))
+      .filter((p) => plain(md).split(p).length <= 2),
+  ];
+  let out = text;
+  for (const phrase of phrases.filter((p) => [...p].length >= 2)) {
+    const re = [...phrase].map((c) => c.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")).join("\\s*");
+    out = out.replace(new RegExp(re, "g"), " ");
+  }
+  return out;
 }

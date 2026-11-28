@@ -1,4 +1,10 @@
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+
+/** Paths that still hold their fingerprint on disk — copies, not renames (30.1). */
+const stillOnDisk = vi.hoisted(() => new Set<string>());
+vi.mock("./file-identity", () => ({
+  identityStillAt: async (path: string) => stillOnDisk.has(path),
+}));
 
 import { storeKey, useMemoryStoreBackend } from "./store-testkit";
 
@@ -129,6 +135,31 @@ describe("finding store", () => {
     const stored = disk.peek<{ docs: Array<{ path: string; identity?: string }> }>()!;
     expect(stored.docs.map((d) => d.path)).toEqual(["/new/paper.pdf"]);
     expect(stored.docs[0]?.identity).toBe("fnv1a64:abc:100");
+  });
+
+  it("leaves the original's record alone when a byte-identical copy is opened (30.1)", async () => {
+    disk.seed({
+      version: 2,
+      docs: [
+        {
+          path: "/tpl/template.pdf",
+          identity: "fnv1a64:abc:100",
+          findings: [
+            { id: "a", pages: [2], claim: "kept", evidence: "", createdAt: 1, stamp: "s" },
+          ],
+        },
+      ],
+    });
+    stillOnDisk.add("/tpl/template.pdf");
+    try {
+      expect(await loadFindings("/dl/client-copy.pdf", "fnv1a64:abc:100")).toEqual([]);
+      await flushFindingStore();
+      const stored = disk.peek<{ docs: Array<{ path: string; findings: unknown[] }> }>()!;
+      const original = stored.docs.find((d) => d.path === "/tpl/template.pdf");
+      expect(original?.findings).toHaveLength(1);
+    } finally {
+      stillOnDisk.clear();
+    }
   });
 
   it("does not adopt another file's record when the fingerprints differ", async () => {

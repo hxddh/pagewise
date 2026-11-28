@@ -39,7 +39,7 @@ import { locateAcrossPages, locateQuote, locateQuoteAll, unionRect, type LocateO
 import { passageAround } from "./passage";
 import { polarityMismatch } from "./polarity-check";
 import { unstatedQuantities } from "./quantities";
-import { struckOutMismatch } from "./strikethrough-check";
+import { activeText, struckOutMismatch } from "./strikethrough-check";
 import type { Finding } from "./finding-store";
 import type { PdfRect, TextItemRect } from "./types";
 
@@ -203,7 +203,7 @@ async function resolvePlacement(path: string, finding: Finding): Promise<Finding
         const bounds = unionRect(cand.rects);
         if (!bounds) continue;
         const anchor: FindingAnchor = { page, rects: cand.rects, bounds };
-        const passage = `${passageAround(runs.items, cand.rects)}\n${quote}`;
+        const passage = `${activeText(path, page, passageAround(runs.items, cand.rects), finding.claim)}\n${quote}`;
         const unstated = unstatedQuantities(finding.claim, passage).map((q) => q.text);
         const flipped = polarityMismatch(finding.claim, passage);
         const struck = struckOutMismatch(path, page, cand.rects, quote, finding.claim);

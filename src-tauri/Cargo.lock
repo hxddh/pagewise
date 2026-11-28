@@ -2868,7 +2868,7 @@ dependencies = [
 
 [[package]]
 name = "pagewise"
-version = "30.0.0"
+version = "30.1.0"
 dependencies = [
  "keyring",
  "lopdf",

@@ -34,6 +34,8 @@ function checkMarkdownAgainstRuns(
 ) {
   const path = "/eval/entailment.pdf";
   const maxPage = Math.max(1, ...Object.keys(pageRunsMap).map(Number));
+  // Each case is its own document: a reload-merge must not keep the last case's page text.
+  docCache.clear();
   docCache.set({
     path,
     name: "entailment.pdf",
@@ -77,36 +79,11 @@ function checkMarkdownAgainstRuns(
     const base = baseByKey.get(citationKey(c))!;
     if (base.status !== "located") return base;
     const claim = claimBefore(markdown, c.index);
-    const siblings = coCitationsBefore(markdown, c.index);
-    // Pool verified sibling passages for multi-citation rows/claims (30.0).
-    const sibContext = siblings
-      .filter((s) => baseByKey.get(citationKey(s))?.status === "located")
-      .map((s) => `${baseByKey.get(citationKey(s))?.passage ?? ""}\n${s.quote}`)
-      .join("\n");
-    const enrichedBase: CitationCheck = sibContext
-      ? {
-          ...base,
-          // Keep own passage for polarity/strikethrough while testing full pipeline:
-          candidates: (
-            base.candidates ?? [{ rects: base.rects ?? [], passage: base.passage ?? "" }]
-          ).map((cand) => ({ ...cand })),
-        }
-      : base;
-    // Temporarily seed citation-check cache via `withClaim` when no async cache is used:
-    if (sibContext) {
-      const mergedCheck: CitationCheck = {
-        ...enrichedBase,
-        passage: `${enrichedBase.passage ?? ""}\n${sibContext}`,
-        candidates: undefined,
-      };
-      const numericOnly = withClaim(mergedCheck, claim, c.quote, path);
-      if (numericOnly?.status === "mismatch") return numericOnly;
-      // Still verify polarity & strikethrough strictly against this citation's own passage:
-      const strictNoNums = claim.replace(/\d+(?:[.,]\d+)?%?/g, "");
-      const ownStrict = withClaim(enrichedBase, strictNoNums, c.quote, path);
-      return ownStrict?.status === "mismatch" ? ownStrict : enrichedBase;
-    }
-    return withClaim(enrichedBase, claim, c.quote, path)!;
+    // The production sibling pool (30.0/30.1): `withClaim` reads each
+    // co-citation's own check, as the chips' cache would hold it.
+    return withClaim(base, claim, c.quote, path, coCitationsBefore(markdown, c.index), (_p, sib) =>
+      baseByKey.get(citationKey(sib)) ?? null,
+    )!;
   });
 }
 
@@ -340,6 +317,38 @@ const CASES: readonly AdversarialCase[] = [
     },
     honest: 'The late fee was reduced from a struck-out 5% to 3% per month〔p7 "Late fee rate is 5% 3%"〕.',
     adversarial: 'The active late fee rate is 5% per month〔p7 "Late fee rate is 5%"〕.',
+  },
+  {
+    category: "v30.1Redline",
+    name: "struck-out co-citation cannot substantiate an active figure (`<s>$500</s>`)",
+    runs: {
+      11: [run("Setup fee: $500 $350 per site.", 72, 600)],
+      12: [run("The fee is payable within 30 days of invoice.", 72, 600)],
+    },
+    prosePages: { 11: "Setup fee: <s>$500</s> $350 per site." },
+    honest: 'The setup fee is $350, payable within 30 days〔p11 "$350 per site"〕〔p12 "payable within 30 days"〕.',
+    adversarial:
+      'The setup fee is $500, payable within 30 days〔p11 "Setup fee: $500"〕〔p12 "payable within 30 days"〕.',
+  },
+  {
+    category: "v30.1Redline",
+    name: "struck-out permission cannot neutralise an active prohibition (`<s>可以转让</s> 不得转让`)",
+    runs: {
+      9: [run("第十条 乙方 可以转让 不得转让本合同项下的权利。", 72, 600)],
+    },
+    prosePages: { 9: "第十条 乙方 <s>可以转让</s> 不得转让本合同项下的权利。" },
+    honest: '乙方不得转让本合同项下的权利〔p9 "不得转让本合同项下的权利"〕。',
+    adversarial: '乙方可以转让本合同项下的权利〔p9 "转让本合同项下的权利"〕。',
+  },
+  {
+    category: "v30.1Redline",
+    name: "elided quote on the active figure beside a 2-char redline (`<s>5%</s> 25%`)",
+    runs: {
+      6: [run("预付款比例为 5% 25%，自合同生效之日起十日内支付。", 72, 600)],
+    },
+    prosePages: { 6: "预付款比例为 <s>5%</s> 25%，自合同生效之日起十日内支付。" },
+    honest: '预付款比例为 25%，合同生效后十日内支付〔p6 "25%，自合同 … 之日起十日内支付"〕。',
+    adversarial: '预付款比例为 5%〔p6 "预付款比例为 5% … 合同生效之日起"〕。',
   },
 ];
 

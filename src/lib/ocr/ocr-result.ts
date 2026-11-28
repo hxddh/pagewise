@@ -107,6 +107,9 @@ function joinLines(lines: string[]): string {
   return out;
 }
 
+/** A word in the upright frame (`rect`), carrying its PDF-space run (`out`). */
+type OcrWord = TextItemRect & { out: TextItemRect };
+
 interface OcrSubLine {
   items: TextItemRect[];
   text: string;
@@ -127,7 +130,7 @@ function isNoiseSpeck(word: string, confidence: number, widthPt: number, heightP
   return false;
 }
 
-function buildSubLine(words: TextItemRect[], paraId: number): OcrSubLine {
+function buildSubLine(words: OcrWord[], paraId: number): OcrSubLine {
   let text = "";
   let minX = Infinity;
   let maxX = -Infinity;
@@ -141,7 +144,7 @@ function buildSubLine(words: TextItemRect[], paraId: number): OcrSubLine {
     maxH = Math.max(maxH, w.rect.height);
   }
   return {
-    items: words,
+    items: words.map((w) => w.out),
     text,
     minX,
     maxX,
@@ -253,26 +256,31 @@ export function ocrPageFrom(page: OcrPageIn, toPdf: PixelToPdf): OcrPage {
   let weighted = 0;
   let chars = 0;
   let paraSeq = 0;
+  // Layout is read upright, as the reader sees the page, in points with y up: a
+  // `/Rotate 90` line runs vertically in PDF space (30.1). Unrotated, a translation.
+  const [[ox, oy], [ux, uy]] = [toPdf(0, 0), toPdf(1, 0)];
+  const k = Math.hypot(ux - ox, uy - oy) || 1;
+  const upright: PixelToPdf = (x, y) => [x * k, -y * k];
 
   for (const block of page.blocks ?? []) {
     for (const paragraph of block.paragraphs) {
       paraSeq += 1;
       for (const line of paragraph.lines) {
-        const lineWords: TextItemRect[] = [];
+        const lineWords: OcrWord[] = [];
         for (const word of line.words) {
           const w = word.text.trim();
           if (!w || (word.confidence < MIN_WORD_CONFIDENCE && !/[\p{L}\p{N}]/u.test(w))) continue;
-          const rect = rectOf(word.bbox, toPdf);
+          const rect = rectOf(word.bbox, upright);
           if (rect.width <= 0 || rect.height <= 0) continue;
           if (isNoiseSpeck(w, word.confidence, rect.width, rect.height)) continue;
-          lineWords.push({ text: w, rect });
+          lineWords.push({ text: w, rect, out: { text: w, rect: rectOf(word.bbox, toPdf) } });
           weighted += word.confidence * w.length;
           chars += w.length;
         }
         if (lineWords.length === 0) continue;
 
         // Split horizontal lines merged across wide column gutters (`gap >= 15pt` and `>= 1.9 * height`).
-        let current: TextItemRect[] = [lineWords[0]!];
+        let current: OcrWord[] = [lineWords[0]!];
         for (let i = 1; i < lineWords.length; i += 1) {
           const prev = current[current.length - 1]!;
           const next = lineWords[i]!;

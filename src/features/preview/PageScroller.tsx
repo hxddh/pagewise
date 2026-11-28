@@ -187,8 +187,9 @@ export function PageScroller({
     requestedRef.current = new Set(seeded);
     measuredRef.current = new Set(seeded);
     setSizes(seededSizes);
+    // `doc.stamp`: a hot-reloaded recompile can change page geometry, not the count (30.1).
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [doc.path, pageCount]);
+  }, [doc.path, doc.stamp, pageCount]);
 
   useEffect(() => {
     if (prevMarginColumnRef.current === marginColumn) return;
@@ -334,7 +335,7 @@ export function PageScroller({
         if (!measuredRef.current.has(p)) requestedRef.current.delete(p);
       }
     };
-  }, [doc.path, pageCount, first, last]);
+  }, [doc.path, doc.stamp, pageCount, first, last]);
 
   // The scroller's own geometry, read back from the node: the padding is the
   // column's reserve and it is transitioned, so the value mid-animation is the
