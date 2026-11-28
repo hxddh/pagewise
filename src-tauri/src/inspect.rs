@@ -2106,40 +2106,46 @@ pub fn page_text_items_checked(
     // unlocked session or an `expected_stamp` pin alike), and order borderless
     // two-column blocks as `build_positions_data` does for small ones (30.1).
     if meta.origins.len() > POSITIONS_PAGE_LIMIT {
-        if let Some(hit) = lock_unpoisoned(&cached.large_positions).get(&page).cloned() {
-            return Ok(hit);
-        }
-        let filter = std::collections::HashSet::from([page]);
-        let items =
-            extract_text_with_positions_mem_pages(&cached.bytes, Some(&filter)).map_err(map_err)?;
-        let (dx, dy) = origin_of(&meta.origins, page);
-        let page_items: Vec<TextItemRect> = items
-            .into_iter()
-            .filter(|item| {
-                item.page == page
-                    && matches!(item.item_type, ItemType::Text)
-                    && !item.text.trim().is_empty()
-                    && item.width > 0.0
-                    && item.height > 0.0
-            })
-            .map(|item| TextItemRect {
-                text: item.text,
-                rect: Rect {
-                    x: item.x + dx,
-                    y: item.y + dy,
-                    width: item.width,
-                    height: item.height,
-                },
-            })
-            .collect();
-        let mut by_page = HashMap::from([(page, page_items)]);
-        reorder_two_column_blocks(&mut by_page);
-        let page_items = by_page.remove(&page).unwrap_or_default();
-        lock_unpoisoned(&cached.large_positions).insert(page, page_items.clone());
-        return Ok(page_items);
+        return large_page_text_items(&cached, page);
     }
     let pos = cached.positions()?;
     Ok(pos.by_page.get(&page).cloned().unwrap_or_default())
+}
+
+/// One page of a >1,000-page document, from `cached`'s snapshot bytes, cached per page.
+fn large_page_text_items(cached: &CachedPdf, page: u32) -> Result<Vec<TextItemRect>, String> {
+    let meta = cached.lopdf_meta();
+    if let Some(hit) = lock_unpoisoned(&cached.large_positions).get(&page).cloned() {
+        return Ok(hit);
+    }
+    let filter = std::collections::HashSet::from([page]);
+    let items =
+        extract_text_with_positions_mem_pages(&cached.bytes, Some(&filter)).map_err(map_err)?;
+    let (dx, dy) = origin_of(&meta.origins, page);
+    let page_items: Vec<TextItemRect> = items
+        .into_iter()
+        .filter(|item| {
+            item.page == page
+                && matches!(item.item_type, ItemType::Text)
+                && !item.text.trim().is_empty()
+                && item.width > 0.0
+                && item.height > 0.0
+        })
+        .map(|item| TextItemRect {
+            text: item.text,
+            rect: Rect {
+                x: item.x + dx,
+                y: item.y + dy,
+                width: item.width,
+                height: item.height,
+            },
+        })
+        .collect();
+    let mut by_page = HashMap::from([(page, page_items)]);
+    reorder_two_column_blocks(&mut by_page);
+    let page_items = by_page.remove(&page).unwrap_or_default();
+    lock_unpoisoned(&cached.large_positions).insert(page, page_items.clone());
+    Ok(page_items)
 }
 
 /// Read one rectangle of one page — the text under a selection.
@@ -3022,10 +3028,15 @@ mod tests {
         let path = tmp.to_str().unwrap();
         let stamp = doc_check::stamp_of_meta(&std::fs::metadata(&tmp).unwrap()).unwrap();
 
-        let items = page_text_items_checked(path, total, Some(&stamp)).expect("items");
-        let texts: Vec<&str> = items.iter().map(|i| i.text.trim()).collect();
-        assert_eq!(texts, ["Left 0", "Left 1", "Left 2", "Right 0", "Right 1", "Right 2"]);
+        let pinned = page_text_items_checked(path, total, Some(&stamp)).expect("pinned items");
+        let order = ["Left 0", "Left 1", "Left 2", "Right 0", "Right 1", "Right 2"];
+        assert_eq!(pinned.iter().map(|i| i.text.trim()).collect::<Vec<_>>(), order);
+        // Asserted on one held entry: parallel tests may evict the shared 2-slot cache.
         let cached = get_or_load_pdf_for_stamp(path, Some(&stamp)).expect("cached");
+        lock_unpoisoned(&cached.large_positions).clear();
+        let items = large_page_text_items(&cached, total).expect("items");
+        let texts: Vec<&str> = items.iter().map(|i| i.text.trim()).collect();
+        assert_eq!(texts, order);
         assert_eq!(lock_unpoisoned(&cached.large_positions).len(), 1, "only the requested page");
 
         evict_cached_pdf(&tmp);
