@@ -149,3 +149,10 @@ describe("a skipped bound phrase (Codex on #182)", () => {
     expect(elisionDoubts("Payment is due 30 days after invoice.", ["no"])).toEqual(["… no …"]);
   });
 });
+
+describe("a skipped numbering abbreviation (Codex on #182)", () => {
+  it("is not a negation", () => {
+    expect(elisionDoubts("Invoice 123 is payable within 30 days.", ["No. 123"])).toEqual([]);
+    expect(elisionDoubts("Invoice 123 is payable within 30 days.", ["no"])).toEqual(["… no …"]);
+  });
+});

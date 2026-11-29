@@ -267,6 +267,8 @@ export function elisionDoubts(claim: string, skipped: readonly string[] | undefi
       // "no later than", "not more than": a bound, which the bound check compares
       // ("within 30 days" for "no later than 30 days"; Codex on #182).
       if ((m[0] === "no" || m[0] === "not") && BOUND_AFTER_NEGATION.test(gap.slice(m.index! + m[0].length))) continue;
+      // "No. 123" numbers something (Codex on #182).
+      if (m[0] === "no" && /^\.\s*\d/.test(gap.slice(m.index! + 2))) continue;
       const own = new RegExp(`\\b${m[0]}\\b`).test(said);
       const reworded = !EXCEPTION_WORDS.has(m[0]) && NEGATIVE_WORDING_EN.test(said);
       if (!own && !reworded) out.push(`… ${m[0]} …`);
