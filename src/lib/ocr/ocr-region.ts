@@ -62,39 +62,6 @@ function projectPdfRect(
   return { x, y, width: Math.abs(bx - ax), height: Math.abs(by - ay) };
 }
 
-export function pdfRectToViewportCrop(
-  rect: PdfRect,
-  pageOrViewport: PdfPageViewportSource | ViewportLike,
-  options: {
-    scale?: number;
-    frame?: "pdf" | "view";
-    view?: readonly [number, number, number, number];
-  } = {},
-): PdfRect {
-  const scale = options.scale ?? 1;
-  const vp = isPageSource(pageOrViewport) ? pageOrViewport.getViewport({ scale }) : pageOrViewport;
-  let x1 = rect.x;
-  let y1 = rect.y;
-  let x2 = rect.x + rect.width;
-  let y2 = rect.y + rect.height;
-  if (options.frame === "view") {
-    const rawView =
-      options.view ?? (isPageSource(pageOrViewport) ? pageOrViewport.view : undefined);
-    const viewLeft = rawView?.[0] ?? 0;
-    const viewTop = rawView?.[3] ?? vp.height / Math.max(scale, 1e-6);
-    x1 = rect.x + viewLeft;
-    x2 = x1 + rect.width;
-    y2 = viewTop - rect.y;
-    y1 = y2 - rect.height;
-  }
-  const box = projectPdfRect([x1, y1, x2, y2], vp);
-  const x = Math.max(0, Math.min(vp.width, box.x));
-  const y = Math.max(0, Math.min(vp.height, box.y));
-  const width = Math.max(0, Math.min(box.width, vp.width - x));
-  const height = Math.max(0, Math.min(box.height, vp.height - y));
-  return { x, y, width, height };
-}
-
 /**
  * A rectangle in the frame a mark is stored in (offset from the page's
  * visible box, top-left origin) in absolute PDF space, bottom-left origin.

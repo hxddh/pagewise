@@ -31,7 +31,6 @@ body
 .pdf-text-layer[data-main-rotation="180"]
 .pdf-text-layer[data-main-rotation="270"]
 .pdf-text-layer ::selection
-.preview-image
 .panel-loading
 # 04-chat.css
 .chat-panel

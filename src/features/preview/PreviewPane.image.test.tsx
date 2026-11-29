@@ -88,13 +88,47 @@ describe("a standalone image as a page (v31.1)", () => {
     expect(slot!.querySelector("img.preview-image")).not.toBeNull();
   });
 
+  /** The image's own pixels and the scroller's room, as a browser would report them. */
+  function size(view: ReturnType<typeof mount>, natural: [number, number], room: [number, number]) {
+    const scroller = view.container.querySelector<HTMLElement>(".image-scroller")!;
+    Object.defineProperty(scroller, "clientWidth", { value: room[0], configurable: true });
+    Object.defineProperty(scroller, "clientHeight", { value: room[1], configurable: true });
+    const img = view.container.querySelector<HTMLImageElement>("img.preview-image")!;
+    Object.defineProperty(img, "naturalWidth", { value: natural[0] });
+    Object.defineProperty(img, "naturalHeight", { value: natural[1] });
+    img.dispatchEvent(new Event("load"));
+    return { scroller, slot: view.container.querySelector<HTMLElement>(".pdf-page-slot")! };
+  }
+
+  it("fits the scroller's width and height at Fit Page, whatever the image's size (Codex on #187)", async () => {
+    const view = mount();
+    act(() => (toolbar.props!.onZoomChange as (z: string) => void)("fit-page"));
+    // A wide image in a 900 × 600 room: limited by the width.
+    const { slot } = size(view, [4000, 1000], [900, 600]);
+    await waitFor(() => expect(slot.style.width).toBe("900px"));
+    expect(slot.style.height).toBe("225px");
+  });
+
+  it("scrolls a search hit below the fold into view (Codex on #187)", async () => {
+    const view = mount();
+    act(() => (toolbar.props!.onZoomChange as (z: string) => void)("fit-width"));
+    const { scroller, slot } = size(view, [1000, 4000], [1000, 600]);
+    await waitFor(() => expect(slot.style.width).toBe("1000px"));
+    Object.defineProperty(slot, "offsetHeight", { value: 4000 });
+    const scrollTo = vi.fn();
+    scroller.scrollTo = scrollTo as typeof scroller.scrollTo;
+    // "Revenue" lies a quarter of the way down a 4,000px image, past the 600px the scroller shows.
+    act(() => search.jump!(1, "Revenue", 0));
+    await waitFor(() => expect(scrollTo).toHaveBeenCalled());
+    const top = (scrollTo.mock.calls[0]![0] as ScrollToOptions).top!;
+    const hit = Number.parseFloat(view.container.querySelector<HTMLElement>(".search-highlight-focus")!.style.top) / 100 * 4000;
+    expect(hit).toBeGreaterThan(600);
+    expect(hit >= top && hit < top + 600).toBe(true);
+  });
+
   it("carries a selectable layer of the words OCR read", async () => {
     const view = mount();
-    const img = view.container.querySelector<HTMLImageElement>("img.preview-image")!;
-    Object.defineProperty(img, "clientWidth", { value: 400 });
-    Object.defineProperty(img, "clientHeight", { value: 400 });
-    Object.defineProperty(img, "naturalWidth", { value: 200 });
-    img.dispatchEvent(new Event("load"));
+    size(view, [200, 200], [400, 400]);
     await waitFor(() =>
       expect(view.container.querySelectorAll(".pdf-text-layer [data-ocr-word]").length).toBeGreaterThan(0),
     );

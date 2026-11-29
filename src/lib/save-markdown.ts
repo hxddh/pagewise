@@ -1,14 +1,6 @@
 import { invoke } from "@tauri-apps/api/core";
 import { pickSavePath } from "./allowed-paths";
 
-export async function saveMarkdownFile(
-  content: string,
-  defaultName: string,
-  filterName = "Markdown",
-): Promise<boolean> {
-  return (await saveMarkdownFileWithPath(content, defaultName, filterName)) !== null;
-}
-
 export async function saveMarkdownFileWithPath(
   content: string,
   defaultName: string,

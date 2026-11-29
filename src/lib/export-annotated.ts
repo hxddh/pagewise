@@ -141,21 +141,6 @@ export async function evidenceAnnotations(
   return [...findingAnnotations(entries, placements, labels), ...markAnnotations(marks, stamp, labels)];
 }
 
-/**
- * Ask where to save, and write the annotated copy there. Resolves to the
- * number written, or null when the reader cancelled.
- */
-export async function saveAnnotatedPdf(
-  path: string,
-  annotations: readonly AnnotationOut[],
-  defaultName: string,
-  filterName: string,
-  snapshotStamp?: string,
-): Promise<number | null> {
-  const res = await saveAnnotatedPdfWithPath(path, annotations, defaultName, filterName, snapshotStamp);
-  return res ? res.count : null;
-}
-
 export async function saveAnnotatedPdfWithPath(
   path: string,
   annotations: readonly AnnotationOut[],

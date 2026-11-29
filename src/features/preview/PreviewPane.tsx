@@ -971,6 +971,8 @@ function PreviewPaneInner({
             zoom={viewer.zoom}
             onScaleResolved={viewer.onScaleResolved}
             renderOverlays={renderOverlays}
+            scrollerRef={scrollerRef}
+            scrollTarget={scrollTarget}
           />
         </div>
       )}
