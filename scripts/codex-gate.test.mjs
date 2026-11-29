@@ -1,5 +1,5 @@
-import { describe, expect, it } from "vitest";
-import { reviewState, verdict } from "./codex-gate.mjs";
+import { afterEach, describe, expect, it, vi } from "vitest";
+import { reviewState, unresolvedThreads, verdict } from "./codex-gate.mjs";
 
 /** Codex's summary comment as it posts it: the state with braces HTML-escaped. */
 const SHA = "5e4934199c37ebf3bcb4e2a6f017d18d5019f134";
@@ -37,5 +37,28 @@ describe("the Codex review gate (v31 E3)", () => {
     const v = verdict(done, 0, "0000000000000000000000000000000000000000");
     expect(v).toMatchObject({ ok: false, pending: true });
     expect(v.reason).toContain("@codex review");
+  });
+});
+
+describe("the gate's thread lookup (Codex on #181)", () => {
+  afterEach(() => vi.unstubAllGlobals());
+  const thread = (resolved, login) => ({ isResolved: resolved, comments: { nodes: [{ author: { login } }] } });
+  const page = (nodes, hasNextPage, endCursor = null) =>
+    new Response(JSON.stringify({ data: { repository: { pullRequest: { reviewThreads: { pageInfo: { hasNextPage, endCursor }, nodes } } } } }));
+
+  it("counts unresolved Codex threads on every page", async () => {
+    const fetchMock = vi.fn()
+      .mockResolvedValueOnce(page([thread(true, "chatgpt-codex-connector"), thread(false, "hxddh")], true, "c1"))
+      .mockResolvedValueOnce(page([thread(false, "chatgpt-codex-connector")], false));
+    vi.stubGlobal("fetch", fetchMock);
+    expect(await unresolvedThreads(181)).toBe(1);
+    expect(JSON.parse(fetchMock.mock.calls[1][1].body).variables.after).toBe("c1");
+  });
+
+  it("fails closed on an error in the response, instead of reading it as no threads", async () => {
+    vi.stubGlobal("fetch", vi.fn().mockResolvedValue(new Response(JSON.stringify({ data: { repository: null }, errors: [{ message: "Resource not accessible" }] }))));
+    await expect(unresolvedThreads(181)).rejects.toThrow(/Resource not accessible/);
+    vi.stubGlobal("fetch", vi.fn().mockResolvedValue(new Response(JSON.stringify({ data: { repository: null } }))));
+    await expect(unresolvedThreads(181)).rejects.toThrow(/no thread list/);
   });
 });

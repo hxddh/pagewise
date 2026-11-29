@@ -30,8 +30,8 @@
 import { fileURLToPath } from "node:url";
 
 const API = process.env.GITHUB_API_URL ?? "https://api.github.com";
-const REPO = process.env.GITHUB_REPOSITORY;
-const TOKEN = process.env.GITHUB_TOKEN;
+const REPO = process.env.GITHUB_REPOSITORY ?? "";
+const TOKEN = process.env.GITHUB_TOKEN ?? "";
 const BOT = /^chatgpt-codex-connector(\[bot\])?$/;
 const STATE = /<!--\s*codex-review-state:v1\s*([\s\S]*?)-->/;
 
@@ -78,16 +78,40 @@ export function verdict(state, unresolvedCodexThreads, headSha) {
   return { ok: true, pending: false, reason: "Codex review completed; nothing left open" };
 }
 
-async function unresolvedThreads(number) {
+/**
+ * Codex threads not resolved, over every page. A lookup that fails — an error
+ * in the response, or no thread list where one must be — throws rather than
+ * reading as "none" (Codex on #181).
+ */
+export async function unresolvedThreads(number) {
   const [owner, name] = REPO.split("/");
-  const query = `query($owner:String!,$name:String!,$number:Int!){repository(owner:$owner,name:$name){pullRequest(number:$number){reviewThreads(first:100){nodes{isResolved comments(first:1){nodes{author{login}}}}}}}}`;
-  const data = await gh("/graphql", { method: "POST", body: JSON.stringify({ query, variables: { owner, name, number } }) });
-  const threads = data?.data?.repository?.pullRequest?.reviewThreads?.nodes ?? [];
-  return threads.filter((t) => !t.isResolved && BOT.test(t.comments?.nodes?.[0]?.author?.login ?? "")).length;
+  const query = `query($owner:String!,$name:String!,$number:Int!,$after:String){repository(owner:$owner,name:$name){pullRequest(number:$number){reviewThreads(first:100,after:$after){pageInfo{hasNextPage endCursor} nodes{isResolved comments(first:1){nodes{author{login}}}}}}}}`;
+  let open = 0;
+  let after = null;
+  for (;;) {
+    const data = await gh("/graphql", { method: "POST", body: JSON.stringify({ query, variables: { owner, name, number, after } }) });
+    if (data?.errors?.length) throw new Error(`review threads: ${data.errors.map((e) => e.message).join("; ")}`);
+    const conn = data?.data?.repository?.pullRequest?.reviewThreads;
+    if (!conn || !Array.isArray(conn.nodes) || !conn.pageInfo) throw new Error("review threads: no thread list in the response");
+    open += conn.nodes.filter((t) => !t.isResolved && BOT.test(t.comments?.nodes?.[0]?.author?.login ?? "")).length;
+    if (!conn.pageInfo.hasNextPage) return open;
+    after = conn.pageInfo.endCursor;
+  }
+}
+
+/** Every comment on the pull request, page by page. */
+async function allComments(number) {
+  const out = [];
+  for (let page = 1; ; page++) {
+    const batch = await gh(`/repos/${REPO}/issues/${number}/comments?per_page=100&page=${page}`);
+    if (!Array.isArray(batch)) throw new Error("comments: not a list");
+    out.push(...batch);
+    if (batch.length < 100) return out;
+  }
 }
 
 async function check(number, headSha) {
-  const comments = await gh(`/repos/${REPO}/issues/${number}/comments?per_page=100`);
+  const comments = await allComments(number);
   return verdict(reviewState(comments), await unresolvedThreads(number), headSha);
 }
 

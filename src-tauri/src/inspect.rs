@@ -1184,6 +1184,12 @@ fn get_or_load_pdf(path: &str) -> Result<Arc<CachedPdf>, String> {
         return Ok(existing);
     }
     let _guard = lock_unpoisoned(&LOADING_PDF);
+    // A request that waited on the lock finds what the first one loaded,
+    // before reading the file again (single flight; Codex on #181).
+    let (key, _) = pdf_key_and_stamp(path)?;
+    if let Some(existing) = find_cached_by_key(&key) {
+        return Ok(existing);
+    }
     let (key, stamp, raw) = read_with_stamp(path)?;
     if let Some(existing) = find_cached_by_key(&key) {
         return Ok(existing);
