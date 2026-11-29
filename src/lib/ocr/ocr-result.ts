@@ -54,7 +54,7 @@ export interface OcrPage {
 /** Maps an image pixel to PDF user space — pdf.js's `viewport.convertToPdfPoint`. */
 export type PixelToPdf = (x: number, y: number) => [number, number];
 
-const CJK = /[　-〿㐀-䶿一-鿿豈-﫿＀-￯]/;
+export const CJK = /[　-〿㐀-䶿一-鿿豈-﫿＀-￯]/;
 
 /**
  * Below this a word with no letter or digit in it is noise: a speck, a rule,
