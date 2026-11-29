@@ -97,6 +97,9 @@ export function withClaim(
     }
     if (firstReasons === null) firstReasons = reasons;
   }
+  if (check.doubtful) {
+    return { ...check, status: "unconfirmed", ...(check.page && check.passage ? { pageText: { page: check.page, text: check.passage } } : {}) };
+  }
   return { ...check, status: "mismatch", unstated: firstReasons ?? [] };
 }
 
@@ -147,6 +150,11 @@ export interface CitationCheck {
   candidates?: Array<{ rects: PdfRect[]; passage: string }>;
   /** For `mismatch`: the sentence's numbers or polarity poles the passage contradicts, as written. */
   unstated?: string[];
+  /**
+   * Located in words OCR read poorly (v31 A7): a disagreement with the claim
+   * is reported `unconfirmed`, since the disagreeing word may be a misreading.
+   */
+  doubtful?: boolean;
   /**
    * For `unlocated` and `unconfirmed`: the first named page that has text, as
    * text (22.0). The words were not found, so there is no paragraph; this is
@@ -325,6 +333,7 @@ async function resolve(
         rects: outcome.rects,
         passage,
         ...(candidates.length > 1 ? { candidates } : {}),
+        ...(runs.doubtful ? { doubtful: true } : {}),
       });
     }
     if (outcome.status === "uncheckable") return settled({ status: "tooShort" });
@@ -351,6 +360,7 @@ async function resolve(
         rects: cross.first.rects,
         secondPage: { page: pB, rects: cross.second.rects },
         passage,
+        ...(runsA.doubtful || runsB.doubtful ? { doubtful: true } : {}),
       });
     }
   }

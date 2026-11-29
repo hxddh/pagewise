@@ -33,6 +33,8 @@
 import { pageTextItems } from "./pdf";
 import { ocrEnabled, ocrPage } from "./ocr/ocr-service";
 import { onOcrTextReplaced } from "./ocr/ocr-events";
+import { figureRuns } from "./ocr/figure-text";
+import { OCR_TRUSTED_CONFIDENCE } from "./ocr/ocr-result";
 import { docCache } from "./doc-cache";
 import { MIN_INDEX_CHARS } from "./page-text-merge";
 import { locateAcrossPages, locateQuote, locateQuoteAll, unionRect, type LocateOutcome } from "./quote-locate";
@@ -85,6 +87,8 @@ export interface PageRuns {
    * page's own text layer. A quote absent from them may be a misreading.
    */
   source?: "text" | "ocr";
+  /** OCR read the page poorly: a disagreement with the claim may be a misread word (v31 A7). */
+  doubtful?: boolean;
 }
 
 /**
@@ -100,7 +104,7 @@ async function recognisedRuns(path: string, page: number): Promise<PageRuns | nu
   }
   const read = await ocrPage(path, page);
   if (!read || read.items.length === 0) return null;
-  return { items: read.items, reason: "ok", source: "ocr" };
+  return { items: read.items, reason: "ok", source: "ocr", ...(read.confidence < OCR_TRUSTED_CONFIDENCE ? { doubtful: true } : {}) };
 }
 
 const itemCache = new Map<string, Promise<PageRuns>>();
@@ -117,7 +121,8 @@ export function pageRuns(path: string, page: number): Promise<PageRuns> {
   if (hit) return hit;
   const pending = pageTextItems(path, page).then(
     async (items): Promise<PageRuns> => {
-      if (items.length > 0) return { items, reason: "ok", source: "text" };
+      // Words read inside the page's figures are the page's too (v31 A4).
+      if (items.length > 0) return { items: [...items, ...figureRuns(path, page)], reason: "ok", source: "text" };
       // No text layer: a scan. Its recognised words stand in, so a citation
       // on it can be checked and highlighted (14.0).
       const recognised = await recognisedRuns(path, page);
@@ -211,6 +216,11 @@ async function resolvePlacement(path: string, finding: Finding): Promise<Finding
         if (reasons.length === 0) return { status: "located", anchor };
         if (!firstMismatch) firstMismatch = { anchor, reasons };
       }
+      // A number or word that disagrees on a page OCR read poorly may be misread: look, not wrong.
+      if (firstMismatch && runs.doubtful) {
+        sawRecognised = true;
+        continue;
+      }
       if (firstMismatch) {
         return {
           status: "mismatch",
@@ -251,6 +261,8 @@ async function resolvePlacement(path: string, finding: Finding): Promise<Finding
           ...struckOutMismatch(path, pB, cross.second.rects, quote, finding.claim),
         ];
         const reasons = [...unstated, ...flipped, ...struck];
+        // Either page read poorly: the disagreement may be a misreading (v31 A7).
+        if (reasons.length > 0 && (runsA.doubtful || runsB.doubtful)) return { status: "unconfirmed" };
         if (reasons.length > 0) {
           return { status: "mismatch", anchor, unstated: reasons };
         }

@@ -20,6 +20,8 @@ import { MIN_INDEX_CHARS } from "../lib/page-text-merge";
 import { emitPageIndex } from "../lib/index-events";
 import { forgetIndexedPages, rememberIndexedPage } from "../lib/index-store";
 import { recordVisionCall } from "../lib/usage-tracker";
+import { readFigureText } from "../lib/ocr/figure-text";
+import { OCR_TRUSTED_CONFIDENCE } from "../lib/ocr/ocr-result";
 import { cachedOcrPage, cancelQueuedOcr, ocrEnabled, ocrPage, ocrQueueState, subscribeOcrQueue } from "../lib/ocr/ocr-service";
 import type { LoadedDocument } from "../lib/types";
 
@@ -89,12 +91,7 @@ export function getAgentScanCap(): number {
   return agentScanCap;
 }
 
-/**
- * Below this mean word confidence a recognised page is offered to vision.
- * Clean print reads at 90+; a page under 70 has enough misread words that a
- * vision transcription is worth its cost where a budget allows one.
- */
-export const OCR_TRUSTED_CONFIDENCE = 70;
+export { OCR_TRUSTED_CONFIDENCE };
 
 /** Whether this page's words came from OCR that read it poorly. */
 export function isPoorlyRecognised(path: string, page: number): boolean {
@@ -766,7 +763,14 @@ export function scheduleIndex(
   const planned = options?.pages
     ? { pages: options.pages, outside: 0 }
     : sweepWindow(doc, options?.startPage ?? 1);
-  if (planned.pages.length === 0) return;
+  // Then the text inside its figures, which waits for nothing on screen (v31 A4).
+  const thenFigures = () => {
+    if (isCurrentGeneration(doc.path, generation)) void readFigureText(doc.path);
+  };
+  if (planned.pages.length === 0) {
+    thenFigures();
+    return;
+  }
   entry.pages = planned.pages;
   entry.outside = planned.outside;
   notifyProgress();
@@ -791,6 +795,7 @@ export function scheduleIndex(
       // A sweep that read everything it had to records nothing.
       recordReadingStop(doc.path, entry);
       notifyProgress();
+      thenFigures();
     }
   });
 }

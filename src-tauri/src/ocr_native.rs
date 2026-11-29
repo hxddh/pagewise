@@ -109,14 +109,24 @@ impl NativeOcr {
     /// "PDF" frame is the image's own: one unit per pixel, bottom-left origin,
     /// which is what image documents have always used.
     pub fn image(&self, bytes: &[u8]) -> Result<OcrPageOut, String> {
-        let img = decode_for_display(bytes)?;
-        let (w, h) = img.dimensions();
-        let (wf, hf) = (f64::from(w), f64::from(h));
-        let transform = PageTransform::from_corners(w, h, (0.0, hf), (wf, hf), (0.0, 0.0))
-            .ok_or("image has no area")?;
-        let page = RenderedPage::new(1, w as f32, h as f32, w, h, (w as usize) * 3, RenderPixelFormat::Rgb8, img.into_raw(), transform)
-            .map_err(|e| format!("image could not be prepared: {e}"))?;
-        self.recognise(&page)
+        self.recognise(&image_page(bytes)?)
+    }
+
+    /// Recognise only `rect` of a page (PDF points: x, y, width, height,
+    /// bottom-left origin), rendered at `dpi` (v31 A9): a region the reader
+    /// drew on a scan, read closer than the page was, with nothing outside it
+    /// to confuse the line detector.
+    pub fn pdf_region(&self, bytes: &[u8], page: u32, rect: [f64; 4], dpi: f32) -> Result<OcrPageOut, String> {
+        let rendered = self
+            .renderer
+            .render_pages(bytes, &[page], None, &RenderOptions::new().dpi(dpi))
+            .map_err(|e| format!("page could not be rendered: {e}"))?;
+        self.recognise(&crop(rendered.first().ok_or("page could not be rendered")?, rect)?)
+    }
+
+    /// `pdf_region` for a standalone image, `rect` in its own frame.
+    pub fn image_region(&self, bytes: &[u8], rect: [f64; 4]) -> Result<OcrPageOut, String> {
+        self.recognise(&crop(&image_page(bytes)?, rect)?)
     }
 
     /// Recognise a page, turning it when it reads badly: PP-OCR has no
@@ -175,6 +185,52 @@ impl NativeOcr {
             ms: started.elapsed().as_millis() as u64,
         })
     }
+}
+
+/// A standalone image as a page: its "PDF" frame is its own, one unit per
+/// pixel, bottom-left origin, as image documents have always used.
+fn image_page(bytes: &[u8]) -> Result<RenderedPage, String> {
+    let img = decode_for_display(bytes)?;
+    let (w, h) = img.dimensions();
+    let (wf, hf) = (f64::from(w), f64::from(h));
+    let transform = PageTransform::from_corners(w, h, (0.0, hf), (wf, hf), (0.0, 0.0)).ok_or("image has no area")?;
+    RenderedPage::new(1, w as f32, h as f32, w, h, (w as usize) * 3, RenderPixelFormat::Rgb8, img.into_raw(), transform)
+        .map_err(|e| format!("image could not be prepared: {e}"))
+}
+
+/// The part of `page` under `rect` (PDF points: x, y, width, height), with a
+/// few pixels of margin so a glyph on the edge is not cut, and a transform
+/// that keeps every pixel on its PDF point.
+fn crop(page: &RenderedPage, rect: [f64; 4]) -> Result<RenderedPage, String> {
+    if page.format().bytes_per_pixel() != 3 {
+        return Err("only RGB pages can be cropped".into());
+    }
+    let t = page.transform();
+    let [x, y, w, h] = rect;
+    let corners = [(x, y), (x + w, y), (x, y + h), (x + w, y + h)].map(|(px, py)| t.page_to_pixel(px, py));
+    const MARGIN: f64 = 4.0;
+    let bound = |pick: fn(&(f64, f64)) -> f64, low: bool, max: u32| {
+        let v = corners.iter().map(pick).fold(if low { f64::MAX } else { f64::MIN }, if low { f64::min } else { f64::max });
+        let v = if low { (v - MARGIN).floor() } else { (v + MARGIN).ceil() };
+        v.clamp(0.0, f64::from(max)) as u32
+    };
+    let (x0, x1) = (bound(|c| c.0, true, page.width()), bound(|c| c.0, false, page.width()));
+    let (y0, y1) = (bound(|c| c.1, true, page.height()), bound(|c| c.1, false, page.height()));
+    if x1 <= x0 || y1 <= y0 {
+        return Err("the region is not on the page".into());
+    }
+    let (cw, ch) = (x1 - x0, y1 - y0);
+    let mut pixels = Vec::with_capacity((cw * ch) as usize * 3);
+    for row in page.pixels().chunks(page.stride()).skip(y0 as usize).take(ch as usize) {
+        pixels.extend_from_slice(&row[(x0 as usize) * 3..(x1 as usize) * 3]);
+    }
+    let at = |px: u32, py: u32| {
+        let p = t.pixel_to_page(f64::from(px), f64::from(py));
+        (f64::from(p.x), f64::from(p.y))
+    };
+    let transform = PageTransform::from_corners(cw, ch, at(x0, y0), at(x1, y0), at(x0, y1)).ok_or("the region has no area")?;
+    RenderedPage::new(page.page(), page.page_width(), page.page_height(), cw, ch, (cw as usize) * 3, RenderPixelFormat::Rgb8, pixels, transform)
+        .map_err(|e| format!("region could not be prepared: {e}"))
 }
 
 /// An image as the reader sees it: EXIF orientation applied (as `<img>` and
@@ -381,6 +437,44 @@ mod tests {
                 }
             }
         }
+    }
+
+    /// A cropped region shows the same pixel at the same PDF point, and holds the region.
+    #[test]
+    fn a_crop_keeps_every_pixel_on_its_pdf_point() {
+        let (w, h) = (40u32, 30u32);
+        let pixels: Vec<u8> = (0..w * h).flat_map(|i| [(i % 251) as u8, (i / 251) as u8, 0]).collect();
+        // 2 px per point; the page's top-left pixel is PDF (100, 50).
+        let t = PageTransform::from_corners(w, h, (100.0, 50.0), (120.0, 50.0), (100.0, 35.0)).unwrap();
+        let page = RenderedPage::new(1, 20.0, 15.0, w, h, (w * 3) as usize, RenderPixelFormat::Rgb8, pixels.clone(), t).unwrap();
+        let region = crop(&page, [105.0, 40.0, 4.0, 3.0]).unwrap();
+        // 8×6 px of region plus 4 px of margin on each side.
+        assert_eq!((region.width(), region.height()), (16, 14));
+        for ny in 0..region.height() {
+            for nx in 0..region.width() {
+                let p = region.transform().pixel_to_page(f64::from(nx) + 0.5, f64::from(ny) + 0.5);
+                let (ox, oy) = t.page_to_pixel(f64::from(p.x), f64::from(p.y));
+                let i = ((oy.floor() as u32) * w + ox.floor() as u32) as usize * 3;
+                let j = ((ny * region.width() + nx) * 3) as usize;
+                assert_eq!(&region.pixels()[j..j + 2], &pixels[i..i + 2], "pixel ({nx}, {ny})");
+            }
+        }
+        // Clamped at the page edge; nothing left when the region is off the page.
+        assert_eq!(crop(&page, [95.0, 30.0, 10.0, 10.0]).unwrap().transform().pixel_to_page(0.0, 0.0).x, 100.0);
+        assert!(crop(&page, [300.0, 300.0, 5.0, 5.0]).is_err());
+    }
+
+    /// A region reads only what is inside it, in the page's PDF space.
+    #[test]
+    fn a_region_reads_only_its_own_words() {
+        let Some(ocr) = assets() else { return eprintln!("skipped: PAGEWISE_OCR_ASSETS not set") };
+        let bytes = fixture("cropped.pdf");
+        let page = &ocr.pdf_pages(&bytes, &[1], 200.0).unwrap()[0];
+        let (x0, y0, x1, y1) = pdf_box(page, "Marker");
+        let region = ocr.pdf_region(&bytes, 1, [x0 - 2.0, y0 - 2.0, x1 - x0 + 4.0, y1 - y0 + 4.0], 400.0).unwrap();
+        assert!(region.lines.iter().all(|l| page.lines.iter().any(|p| p.text.contains(l.text.trim()))));
+        let (rx0, ry0, _, _) = pdf_box(&region, "Marker");
+        assert!((rx0 - x0).abs() < 3.0 && (ry0 - y0).abs() < 3.0, "region box ({rx0}, {ry0}) vs page box ({x0}, {y0})");
     }
 
     #[test]

@@ -51,7 +51,8 @@ vi.mock("../pdf", () => ({
 vi.mock("../doc-cache", () => ({ docCache: { get: () => ({ kind: "pdf", stamp: "stamp-1" }) } }));
 
 const { __resetOcrServiceForTests, configureOcr, flushOcr, ocrPage, restoreOcr } = await import("./ocr-service");
-const { __resetNativeOcrForTests } = await import("./ocr-native");
+const { __resetNativeOcrForTests, calibrated, recognizeNativeRegion } = await import("./ocr-native");
+const { OCR_TRUSTED_CONFIDENCE } = await import("./ocr-result");
 const { encodeOcrDoc } = await import("./ocr-store");
 
 const PATH = "/scan.pdf";
@@ -88,11 +89,18 @@ describe("local OCR with the native engine (v31)", () => {
     await ocrPage(PATH, 1);
     await flushOcr(PATH);
     const file = JSON.parse(disk.get(ID)!) as { sections: Record<string, unknown[]> };
-    expect(Object.keys(file.sections).sort()).toEqual(["eng", "native"]);
+    expect(Object.keys(file.sections).sort()).toEqual(["eng", "native-2"]);
 
     __resetOcrServiceForTests();
     const back = await restoreOcr(PATH, ID);
     expect(back.map((p) => p.text)).toEqual(["Native reading here"]);
+  });
+
+  it("reads again what the engine read before its layout and confidence changed (Codex on #179)", async () => {
+    // Written by the first native build: raw confidence, tables as prose.
+    disk.set(ID, JSON.stringify({ v: 2, sections: { native: [{ p: 1, c: 92, ms: 1, t: "old native text", w: [], b: [] }] } }));
+    expect(await restoreOcr(PATH, ID)).toEqual([]);
+    expect((await ocrPage(PATH, 1))?.text).toBe("Native reading here");
   });
 
   it("reads with tesseract, as before, when the engine is unavailable", async () => {
@@ -101,6 +109,33 @@ describe("local OCR with the native engine (v31)", () => {
     const read = await ocrPage(PATH, 2);
     expect(read?.text).toBe("read with eng");
     expect(calls.some((c) => c.cmd === "ocr_native_page")).toBe(false);
+  });
+});
+
+describe("a region drawn on a scan (v31 A9)", () => {
+  it("is read on its own, at the engine's highest resolution, pinned to the open snapshot", async () => {
+    const text = await recognizeNativeRegion(PATH, 2, { x: 60, y: 675, width: 150, height: 40 });
+    expect(text).toBe("Native reading here");
+    expect(calls.find((c) => c.cmd === "ocr_native_page")?.args).toEqual({
+      path: PATH,
+      page: 2,
+      dpi: 400,
+      expectedStamp: "stamp-1",
+      region: [60, 675, 150, 40],
+    });
+  });
+});
+
+describe("native confidence on tesseract's scale (v31 A7, A8)", () => {
+  it("calls a clean page trusted and a misread one poor, by the threshold both engines share", async () => {
+    // Clean corpus pages: 97–99.8. JPEG-damaged pages that misread a character in twelve: 90–92.
+    for (const clean of [97, 99.8]) expect(calibrated(clean)).toBeGreaterThanOrEqual(OCR_TRUSTED_CONFIDENCE);
+    for (const poor of [90.4, 92.3]) expect(calibrated(poor)).toBeLessThan(OCR_TRUSTED_CONFIDENCE);
+    expect(calibrated(10)).toBe(0);
+    expect(calibrated(100)).toBe(100);
+    await restoreOcr(PATH, ID);
+    // The mock's line reads at 0.97.
+    expect((await ocrPage(PATH, 3))?.confidence).toBeCloseTo(calibrated(97), 5);
   });
 });
 

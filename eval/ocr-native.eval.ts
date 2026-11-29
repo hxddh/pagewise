@@ -13,8 +13,10 @@
  * PP-OCR detects text lines, not words: they are laid out with the app's own
  * `nativeLayout` (src/lib/ocr/ocr-native.ts), as the app does.
  *
- * Reported, not gated: it decides whether native OCR is worth a v32 theme.
- * Skips itself when the native results have not been produced.
+ * Recognition is reported; scanned table structure (v31 A3) is gated, so a
+ * change to line layout cannot quietly turn tables back into prose. A
+ * signature block (two parties side by side) reads as a two-column table,
+ * which it is. Skips itself when the native results have not been produced.
  */
 import { describe, expect, it } from "vitest";
 import { existsSync, readFileSync, statSync, writeFileSync } from "node:fs";
@@ -22,6 +24,7 @@ import { dirname, join } from "node:path";
 import { locateQuote } from "../src/lib/quote-locate";
 import { flatPixelToPdf, ocrPageFrom, type OcrPage, type OcrPageIn } from "../src/lib/ocr/ocr-result";
 import { nativeLayout } from "../src/lib/ocr/ocr-native";
+import { hasMarkdownTable } from "../src/lib/doc-cache";
 import { corpusFiles, CORPUS, loadDoc, OUT, type DumpDoc } from "./lib/corpus";
 import { NEGATIVES, quotesFor, rng, type Quote } from "./lib/quotes";
 
@@ -65,6 +68,8 @@ interface Score {
   /** Quotes one engine located and the other did not. */
   only: string[];
   perDoc: Record<string, [number, number]>;
+  /** Scanned table structure (v31 A3): pages whose table came back as one; cells found in a table cell; tables where the page has none. */
+  tables: { found: [number, number]; cells: [number, number]; spurious: [number, number] };
 }
 const emptyScore = (): Score => ({
   tally: { proseEn: [0, 0], proseZh: [0, 0], twoColumn: [0, 0], table: [0, 0], fetched: [0, 0] },
@@ -72,7 +77,34 @@ const emptyScore = (): Score => ({
   ms: [],
   only: [],
   perDoc: {},
+  tables: { found: [0, 0], cells: [0, 0], spurious: [0, 0] },
 });
+
+/** A Markdown table's cells, folded: the rows that start with a pipe, separators skipped. */
+function tableCells(text: string): string[] {
+  return text
+    .split("\n")
+    .filter((l) => l.trim().startsWith("|") && !/^[\s|:-]+$/.test(l))
+    .flatMap((l) => l.trim().replace(/^\||\|$/g, "").split(/(?<!\\)\|/))
+    .map((c) => c.replace(/\s/g, "").toLowerCase())
+    .filter(Boolean);
+}
+
+/** How a read page's tables compare with the text layer's (v31 A3). */
+function scoreTables(s: Score, truth: string, read: string): void {
+  if (!hasMarkdownTable(truth)) {
+    s.tables.spurious[1] += 1;
+    if (hasMarkdownTable(read)) s.tables.spurious[0] += 1;
+    return;
+  }
+  s.tables.found[1] += 1;
+  if (hasMarkdownTable(read)) s.tables.found[0] += 1;
+  const got = new Set(tableCells(read));
+  for (const c of tableCells(truth)) {
+    s.tables.cells[1] += 1;
+    if (got.has(c)) s.tables.cells[0] += 1;
+  }
+}
 
 const haveNative = existsSync(join(OUT, "ocr-native")) && existsSync(join(OUT, "ocr-native-300"));
 
@@ -106,7 +138,10 @@ describe.skipIf(!haveNative)("native OCR spike: PP-OCRv6 Small vs tesseract.js (
         const nat = JSON.parse(readFileSync(natFile, "utf8")) as NativeRead;
         score.tesseract.ms.push(tess.ms);
         score.native.ms.push(nat.ms);
-        reads.set(scan.page, { tesseract: ocrPageFrom(tess.raw, toPdf), native: ocrPageFrom(nativePage(nat), toPdf) });
+        const read = { tesseract: ocrPageFrom(tess.raw, toPdf), native: ocrPageFrom(nativePage(nat), toPdf) };
+        reads.set(scan.page, read);
+        const truth = doc.pages.find((p) => p.page === scan.page)?.text ?? "";
+        if (!fetched) for (const engine of ["tesseract", "native"] as const) scoreTables(score[engine], truth, read[engine].text);
       }
 
       const next = rng(doc.page_count * 104729 + 17);
@@ -162,6 +197,9 @@ describe.skipIf(!haveNative)("native OCR spike: PP-OCRv6 Small vs tesseract.js (
       row("**generated corpus**", (s) => `**${pct(...generated(s))}** (${generated(s)[1]})`),
       row("fetched (incl. a real scan)", (s) => `${pct(...s.tally.fetched)} (${s.tally.fetched[1]})`),
       row("altered quotes wrongly located", (s) => `${s.neg[0]} / ${s.neg[1]} (${pct(...s.neg)})`),
+      row("scanned tables set as tables", (s) => `${pct(...s.tables.found)} (${s.tables.found[1]})`),
+      row("table cells in a table cell", (s) => `${pct(...s.tables.cells)} (${s.tables.cells[1]})`),
+      row("tables on pages with none", (s) => `${s.tables.spurious[0]} / ${s.tables.spurious[1]}`),
       row("median ms / page", (s) => `${Math.round(median(s.ms))} (${s.ms.length} pages)`),
     ];
     console.log(lines.join("\n"));
@@ -176,5 +214,9 @@ describe.skipIf(!haveNative)("native OCR spike: PP-OCRv6 Small vs tesseract.js (
     writeFileSync(join(OUT, "ocr-native.json"), JSON.stringify(score, null, 2));
     expect(stale, "re-run eval/ocr-native (and ocr.eval.ts) for pages whose image changed").toEqual([]);
     expect(score.native.ms.length).toBeGreaterThan(40);
+    const ratio = ([a, b]: [number, number]) => (b === 0 ? 1 : a / b);
+    expect(ratio(score.native.tables.found), "scanned tables set as Markdown tables").toBeGreaterThanOrEqual(0.8);
+    expect(ratio(score.native.tables.cells), "table cells read into a table cell").toBeGreaterThanOrEqual(0.6);
+    expect(score.native.tables.spurious[0], "tables on pages with none").toBeLessThanOrEqual(2);
   });
 });

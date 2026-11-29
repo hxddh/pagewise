@@ -95,6 +95,15 @@ export function pdfRectToViewportCrop(
   return { x, y, width, height };
 }
 
+/**
+ * A rectangle in the frame a mark is stored in (offset from the page's
+ * visible box, top-left origin) in absolute PDF space, bottom-left origin.
+ */
+export function regionToPdf(region: PdfRect, view: readonly [number, number, number, number]): PdfRect {
+  const [viewLeft, , , viewTop] = view;
+  return { x: region.x + viewLeft, y: viewTop - region.y - region.height, width: region.width, height: region.height };
+}
+
 export function wordsInRegion(
   items: readonly TextItemRect[],
   region: PdfRect,
@@ -104,11 +113,8 @@ export function wordsInRegion(
     | ViewportLike
     | Pick<PageGeometry, "viewportWidth" | "viewportHeight" | "toViewportPoint">,
 ): string {
-  const [viewLeft, , , viewTop] = view;
-  const left = region.x + viewLeft;
-  const right = left + region.width;
-  const top = viewTop - region.y;
-  const bottom = top - region.height;
+  const abs = regionToPdf(region, view);
+  const [left, right, bottom, top] = [abs.x, abs.x + abs.width, abs.y, abs.y + abs.height];
 
   if (viewportOrPage) {
     const vp = isPageSource(viewportOrPage)

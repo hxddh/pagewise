@@ -16,16 +16,19 @@ vi.mock("./pdf", () => ({
 /** What local OCR reads per page, for pages with no text layer. */
 let recognised: Record<number, TextItemRect[]> = {};
 let ocrOn = true;
+/** Mean word confidence OCR reports for every page. */
+let ocrConfidence = 90;
 vi.mock("./ocr/ocr-service", () => ({
   ocrEnabled: () => ocrOn,
   ocrPage: async (_path: string, page: number) =>
-    recognised[page] ? { page, items: recognised[page], text: "", confidence: 90, ms: 1 } : null,
+    recognised[page] ? { page, items: recognised[page], text: "", confidence: ocrConfidence, ms: 1 } : null,
 }));
 vi.mock("./doc-cache", () => ({
   docCache: { get: () => ({ kind: "pdf" }) },
 }));
 
-import { clearFindingAnchors } from "./finding-anchors";
+import { clearFindingAnchors, placeFinding } from "./finding-anchors";
+import type { Finding } from "./finding-store";
 import { MIN_QUOTE_CHARS } from "./quote-locate";
 import {
   cachedCitationCheck,
@@ -34,6 +37,7 @@ import {
   checksEpoch,
   clearCitationChecks,
   tallyCitations,
+  withClaim,
 } from "./citation-check";
 import { ocrTextReplaced } from "./ocr/ocr-events";
 import { MAX_PAGE_TEXT } from "./passage";
@@ -46,6 +50,7 @@ beforeEach(() => {
   pages = {};
   recognised = {};
   ocrOn = true;
+  ocrConfidence = 90;
   reads = 0;
   clearFindingAnchors();
   clearCitationChecks();
@@ -158,6 +163,37 @@ describe("on a scanned page (14.0)", () => {
     const scanned = await checkCitation(PATH, 10, { pages: [6], quote: "the committee rejected every newcomer" });
     expect(scanned.status).toBe("unconfirmed");
     expect(scanned.pageText?.text).toBe("Recognised words of a scan");
+  });
+
+  it("calls a disagreeing number unconfirmed on a page OCR read poorly, a mismatch on one it read well (v31 A7)", async () => {
+    const quote = "The monthly fee is 1,200 dollars";
+    const claim = "The monthly fee is 1,800 dollars.";
+    recognised[3] = [run("The monthly fee is 1,200 dollars, payable in advance.")];
+    ocrConfidence = 92;
+    expect(withClaim(await checkCitation(PATH, 10, { pages: [3], quote }), claim, quote, PATH)?.status).toBe("mismatch");
+    expect((await placeFinding(PATH, { id: "f1", claim, evidence: quote, pages: [3] } as Finding)).status).toBe("mismatch");
+
+    clearFindingAnchors();
+    clearCitationChecks();
+    ocrConfidence = 55;
+    const doubtful = withClaim(await checkCitation(PATH, 10, { pages: [3], quote }), claim, quote, PATH);
+    expect(doubtful?.status).toBe("unconfirmed");
+    expect(doubtful?.pageText?.page).toBe(3);
+    expect((await placeFinding(PATH, { id: "f2", claim, evidence: quote, pages: [3] } as Finding)).status).toBe("unconfirmed");
+    // Agreement is still agreement, however the page was read.
+    expect(withClaim(await checkCitation(PATH, 10, { pages: [3], quote }), "The monthly fee is 1,200 dollars.", quote, PATH)?.status).toBe("located");
+  });
+
+  it("treats a quote across a page break the same when either page was read poorly (Codex on #179)", async () => {
+    const quote = "The monthly fee is 1,200 dollars payable";
+    const claim = "The monthly fee is 1,800 dollars payable.";
+    recognised[3] = [run("The monthly fee is")];
+    recognised[4] = [run("1,200 dollars payable in advance.")];
+    ocrConfidence = 55;
+    const check = await checkCitation(PATH, 10, { pages: [3, 4], quote });
+    expect(check.secondPage?.page).toBe(4);
+    expect(withClaim(check, claim, quote, PATH)?.status).toBe("unconfirmed");
+    expect((await placeFinding(PATH, { id: "f3", claim, evidence: quote, pages: [3, 4] } as Finding)).status).toBe("unconfirmed");
   });
 
   it("withholds the accusation when one of the named pages is a scan", async () => {

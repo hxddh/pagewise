@@ -12,8 +12,7 @@ import { ensureProviderCompatibleImage } from "./image-transcode";
 import { sniffImageType } from "./file-type";
 import type { DocFigure, LoadedDocument } from "./types";
 
-/** A figure smaller than this is a rule, a bullet or a logo — not a figure. */
-const MIN_FIGURE_POINTS = 24;
+export { figuresOnPage, pagesWithFigures } from "./figures";
 
 const FIGURE_PROMPT =
   "Describe this figure from a document: what it shows, and any text, labels, " +
@@ -23,30 +22,6 @@ const FIGURE_PROMPT =
 const FIGURE_TIMEOUT_MS = 60_000;
 const FIGURE_MAX_EDGE = 1_568;
 const FIGURE_QUALITY = 0.85;
-
-export function figuresOnPage(figures: DocFigure[] | undefined, page: number): DocFigure[] {
-  return (figures ?? [])
-    .filter(
-      (f) =>
-        f.page === page &&
-        f.rect.width >= MIN_FIGURE_POINTS &&
-        f.rect.height >= MIN_FIGURE_POINTS,
-    )
-    .sort((a, b) => b.rect.width * b.rect.height - a.rect.width * a.rect.height);
-}
-
-export function pagesWithFigures(figures: DocFigure[] | undefined): number[] {
-  const pages = new Set<number>();
-  for (const figure of figures ?? []) {
-    if (
-      figure.rect.width >= MIN_FIGURE_POINTS &&
-      figure.rect.height >= MIN_FIGURE_POINTS
-    ) {
-      pages.add(figure.page);
-    }
-  }
-  return [...pages].sort((a, b) => a - b);
-}
 
 function buildFigurePrompt(question?: string): string {
   const q = question?.trim();

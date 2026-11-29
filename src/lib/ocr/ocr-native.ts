@@ -13,6 +13,7 @@
 import { invokeCmd } from "../invoke-cmd";
 import { isTauriRuntime } from "../runtime";
 import { docCache } from "../doc-cache";
+import type { PdfRect } from "../types";
 import { ocrPageFrom, type OcrPage, type OcrPageIn, type OcrWordIn, type PixelToPdf } from "./ocr-result";
 
 export interface NativeLine {
@@ -57,18 +58,84 @@ export function disableNativeOcr(): void {
   status = Promise.resolve(false);
 }
 
-/** Read one page (or a standalone image) with the native engine. */
-export async function recognizeNative(path: string, page: number, dpi: number): Promise<OcrPage> {
+/** The engine's lines on one page, and its pixel → PDF mapping. */
+async function readNative(
+  path: string,
+  page: number,
+  dpi: number,
+  region?: PdfRect,
+): Promise<{ lines: NativeLine[]; toPdf: PixelToPdf }> {
   const expectedStamp = docCache.get(path)?.stamp;
   const out = await invokeCmd<NativePageOut>("ocr_native_page", {
     path,
     page,
     dpi,
     ...(expectedStamp ? { expectedStamp } : {}),
+    ...(region ? { region: [region.x, region.y, region.width, region.height] } : {}),
   });
   const [a, b, c, d, e, f] = out.toPdf;
-  const toPdf: PixelToPdf = (x, y) => [a * x + b * y + e, c * x + d * y + f];
-  return ocrPageFrom(nativeLayout(out.lines), toPdf);
+  return { lines: out.lines, toPdf: (x, y) => [a * x + b * y + e, c * x + d * y + f] };
+}
+
+/**
+ * PP-OCR's page confidence on tesseract's scale, so one threshold
+ * (`OCR_TRUSTED_CONFIDENCE`, 70) decides for both engines what was read
+ * poorly: vision on "Auto" (v31 A8), unconfirmed citations (A7).
+ *
+ * PP-OCR is sure of itself: clean corpus pages score 97–99.8. Degraded on
+ * purpose (blur, a 28% render, JPEG at quality 5), it still read most pages
+ * word for word; where it misread one character in twelve, its mean fell to
+ * 90–92. So 95 maps to 70, and the scale is stretched below.
+ */
+export function calibrated(confidence: number): number {
+  return Math.max(0, Math.min(100, 70 + (confidence - 95) * 6));
+}
+
+/** Read one page (or a standalone image) with the native engine. */
+export async function recognizeNative(path: string, page: number, dpi: number): Promise<OcrPage> {
+  const { lines, toPdf } = await readNative(path, page, dpi);
+  const read = ocrPageFrom(nativeLayout(lines), toPdf);
+  return { ...read, confidence: calibrated(read.confidence) };
+}
+
+/**
+ * Only the lines whose centre falls inside one of `rects` (PDF points): the
+ * text inside a page's figures (v31 A4). A line whose words the page's text
+ * layer already has is dropped — a caption drawn over an image, say.
+ */
+export function linesInside(
+  lines: readonly NativeLine[],
+  toPdf: PixelToPdf,
+  rects: readonly PdfRect[],
+  pageText = "",
+): NativeLine[] {
+  const fold = (t: string) => t.replace(/\s/g, "").toLowerCase();
+  const known = fold(pageText);
+  return lines.filter((l) => {
+    const cx = l.quad.reduce((n, p) => n + p[0], 0) / l.quad.length;
+    const cy = l.quad.reduce((n, p) => n + p[1], 0) / l.quad.length;
+    const [x, y] = toPdf(cx, cy);
+    const inside = rects.some((r) => x >= r.x && x <= r.x + r.width && y >= r.y && y <= r.y + r.height);
+    return inside && !(known && known.includes(fold(l.text)));
+  });
+}
+
+/** The text inside `rects` on a page with a text layer (v31 A4). */
+export async function recognizeNativeIn(path: string, page: number, rects: readonly PdfRect[], pageText: string, dpi: number): Promise<OcrPage> {
+  const { lines, toPdf } = await readNative(path, page, dpi);
+  return ocrPageFrom(nativeLayout(linesInside(lines, toPdf, rects, pageText)), toPdf);
+}
+
+/** Regions are small: read them at the engine's highest resolution. */
+const REGION_DPI = 400;
+
+/**
+ * The text inside `region` (absolute PDF points, bottom-left origin) on a
+ * scan, read on its own at a higher resolution than the page (v31 A9).
+ */
+export async function recognizeNativeRegion(path: string, page: number, region: PdfRect): Promise<string> {
+  const { lines, toPdf } = await readNative(path, page, REGION_DPI, region);
+  return ocrPageFrom(nativeLayout(lines), toPdf).text;
 }
 
 /**

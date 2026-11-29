@@ -7,6 +7,8 @@ import { flushIndexStore } from "./index-store";
 type DocCacheListener = (path: string) => void;
 
 const MAX_CACHED_DOCS = 1;
+/** Heads the text read inside a page's figures, after the page's own text (v31 A4). */
+export const FIGURE_TEXT_HEADING = "[Text in figures]";
 const PIPE_SEP_RE = /^\s*\|?(?:\s*:?-{3,}:?\s*\|)+\s*(?::?-{3,}:?\s*\|?)?\s*$/;
 
 /** True when `text` contains a Markdown pipe table (header row + `| --- |` separator). */
@@ -118,6 +120,23 @@ class DocCache {
     };
     this.docs.set(path, nextDoc);
     this.notify(path);
+  }
+
+  /**
+   * Add the text local OCR read inside a page's figures to the page's own
+   * text, once, under `FIGURE_TEXT_HEADING` (v31 A4): searchable and quotable
+   * like the rest. Text-layer pages only; a reload replaces the page and the
+   * figures are read again for the new snapshot.
+   */
+  addFigureText(path: string, page: number, text: string): boolean {
+    const doc = this.docs.get(path);
+    const prev = doc?.pages.find((p) => p.page === page);
+    const body = text.trim();
+    if (!doc || !prev || !body || (prev.source ?? "native") !== "native" || prev.text.includes(FIGURE_TEXT_HEADING)) return false;
+    const next: PageText = { ...prev, text: `${prev.text.trimEnd()}\n\n${FIGURE_TEXT_HEADING}\n${body}` };
+    this.docs.set(path, { ...doc, pages: doc.pages.map((p) => (p === prev ? next : p)) });
+    this.notify(path);
+    return true;
   }
 
   /**
