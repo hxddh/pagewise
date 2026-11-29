@@ -24,7 +24,10 @@ function ToastItem({ toast, onDismiss }: { toast: Toast; onDismiss: () => void }
           </Button>
         ) : undefined
       }
-      onDismiss={onDismiss}
+      onDismiss={() => {
+        toast.action?.onDismiss?.();
+        onDismiss();
+      }}
       dismissLabel={t("toast.dismiss")}
     />
   );

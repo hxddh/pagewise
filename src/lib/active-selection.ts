@@ -43,6 +43,16 @@ export function pinActiveReaderSelectionForDraft(sel: ActiveReaderSelection): vo
   };
 }
 
+/**
+ * The composer draft after "Ask about this" seeds `seed`. An earlier seed still
+ * unsent is replaced in place, as the pin above is: one quote, the one the
+ * question is about — not every passage clicked since (v31.1).
+ */
+export function seedDraft(draft: string, previousSeed: string | null, seed: string): string {
+  if (previousSeed && draft.includes(previousSeed)) return draft.replace(previousSeed, () => seed);
+  return draft.trim() ? `${draft.trim()} ${seed} ` : `${seed} `;
+}
+
 export function consumePinnedDraftSelection(path: string | null): ActiveReaderSelection | null {
   if (!path || !pinnedDraftSelection || pinnedDraftSelection.path !== path) return null;
   const taken = pinnedDraftSelection;

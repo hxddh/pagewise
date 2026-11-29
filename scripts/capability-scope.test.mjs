@@ -143,22 +143,6 @@ describe("the file allowlist", () => {
     expect(name.endsWith(".json")).toBe(false);
   });
 
-  // By name, the list a remembered grant is kept by and the list the library
-  // keeps entries by. Since 24.0 a new grant, and what a file opens as, are
-  // decided by its content (`doc_check.rs`), and these names only tidy lists.
-  it("remembers the same document names the library keeps", () => {
-    const grants = read("src-tauri/src/grants.rs");
-    const rust = grants
-      .match(/GRANTED_EXTENSIONS: &\[&str\] =\s*&\[([^\]]+)\]/)?.[1]
-      .match(/"([a-z]+)"/g)
-      .map((s) => s.slice(1, -1));
-    const ts = read("src/lib/load-document.ts")
-      .match(/SUPPORTED_EXT = new Set\(\[([^\]]+)\]/)?.[1]
-      .match(/"([a-z]+)"/g)
-      .map((s) => s.slice(1, -1));
-    expect(new Set(rust)).toEqual(new Set(ts));
-  });
-
   it("grants every Window API method called on getCurrentWindow()", () => {
     const cap = JSON.parse(read("src-tauri/capabilities/default.json"));
     const granted = new Set(

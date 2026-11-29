@@ -9,14 +9,6 @@ body
 .resize-handle
 .resize-handle::before
 .resize-handle:hover
-.agent-dock
-.agent-dock:hover
-.agent-dock-icon
-.agent-dock-pulse
-.agent-dock-badge
-.agent-dock-label
-.agent-dock-expand
-.agent-dock:hover .agent-dock-expand
 @keyframes pulse
   50%
 # 03-preview-pane.css
@@ -24,12 +16,12 @@ body
 .preview-filename
 .settings-vision-hint
 .preview-canvas-wrap
-.preview-canvas-wrap.image-wrap
+.image-scroller
+.pdf-page-slot.image-page
 .preview-canvas, .preview-image
 .preview-canvas
 [data-theme="paper"] .preview-canvas
 [data-theme="night"] .preview-canvas
-.preview-page-frame
 .pdf-text-layer:not(.pdf-text-layer-active)
 .pdf-text-layer
 .pdf-text-layer :is(span, br)
@@ -39,7 +31,6 @@ body
 .pdf-text-layer[data-main-rotation="180"]
 .pdf-text-layer[data-main-rotation="270"]
 .pdf-text-layer ::selection
-.preview-image
 .panel-loading
 # 04-chat.css
 .chat-panel
@@ -537,7 +528,7 @@ button.pages-read-chip:hover
 .message-action-labelled
 .panel-tabs .sidebar-tab
 .panel-tab-count
-.app.zen .app-rail, .app.zen .preview-toolbar, .app.zen .chat-column, .app.zen .resize-handle, .app.zen .agent-dock
+.app.zen .app-rail, .app.zen .preview-toolbar, .app.zen .chat-column, .app.zen .resize-handle
 .zen-progress
 .zen-progress-fill
 .zen-exit

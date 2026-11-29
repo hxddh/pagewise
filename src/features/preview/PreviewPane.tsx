@@ -1,4 +1,3 @@
-import { convertFileSrc } from "@tauri-apps/api/core";
 import { openUrl } from "@tauri-apps/plugin-opener";
 import { ConfirmDialog } from "../../components/overlays/ConfirmDialog";
 import { memo, useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
@@ -33,6 +32,8 @@ import { PageScroller, type SubPageScrollTarget } from "./PageScroller";
 import { PageGutter, type PageMarginBox } from "./PageGutter";
 import { ReadingLine } from "./ReadingLine";
 import { readRegion } from "./region-snapshot";
+import { MarginAsk, type MarginAskState } from "./MarginAsk";
+import { ImagePage } from "./ImagePage";
 import { useMarkRevision } from "./useMarks";
 import { useRevealedCitation, useSearchHit } from "./useSearchHit";
 import { CitationHighlight, type RevealedCitation } from "./CitationHighlight";
@@ -46,7 +47,6 @@ import { clientRectToPageRect } from "./selection-quote";
 import { displayUrl, parseInternalGotoPage } from "../../lib/safe-link";
 import type { LoadedDocument, PdfRect } from "../../lib/types";
 import { Button } from "../../components/ui/Button";
-import { Input } from "../../components/ui/Field";
 import { PreviewToolbar } from "../../components/PreviewToolbar";
 import { ThumbnailSidebar } from "../../components/ThumbnailSidebar";
 import { OutlineSidebar } from "../../components/OutlineSidebar";
@@ -105,25 +105,7 @@ interface PreviewPaneProps {
    */
   marginColumn?: boolean;
   /** Floating Ask bar state when the chat column is closed (Living Margin). */
-  marginAsk?: {
-    visible: boolean;
-    draft: string;
-    busy: boolean;
-    progress?: string | null;
-    errorMessage?: string | null;
-    onDismissError?: () => void;
-    reply?: {
-      messageId: string;
-      text: string;
-      citedPages: number[];
-    } | null;
-    onDismissReply?: () => void;
-    focusNonce: number;
-    onDraftChange: (value: string) => void;
-    onSubmit: (text: string) => void;
-    onStop: () => void;
-    onDismiss?: () => void;
-  };
+  marginAsk?: MarginAskState;
   /** Read the pages the sweep left — the scan-all flow with its confirmation (22.0). */
   onReadRest?: () => void;
 }
@@ -173,7 +155,6 @@ function PreviewPaneInner({
     box: { left: string; top: string; width: string; height: string }; // % of the page, shown while it is read
     reading?: boolean;
   } | null>(null);
-  const marginInputRef = useRef<HTMLInputElement | null>(null);
   const markRevision = useMarkRevision(doc.path);
   // What the reader searched for when they jumped here, so the hit can be
   // marked on the page. Forgotten as soon as they navigate away from it — see
@@ -382,10 +363,7 @@ function PreviewPaneInner({
     },
     [viewer],
   );
-  const [askSel, clearAskSel] = useAskSelection(
-    scrollerRef,
-    doc.kind === "pdf",
-  );
+  const [askSel, clearAskSel] = useAskSelection(scrollerRef);
 
   // Sync active PDF text / region selection into the agent's live view context (29.0).
   useEffect(() => {
@@ -612,12 +590,6 @@ function PreviewPaneInner({
   useEffect(() => {
     if (askSel) setPendingRegion(null);
   }, [askSel]);
-
-  useEffect(() => {
-    if (!marginColumn || !marginAsk?.visible || marginAsk.focusNonce === 0) return;
-    const id = requestAnimationFrame(() => marginInputRef.current?.focus());
-    return () => cancelAnimationFrame(id);
-  }, [marginColumn, marginAsk?.visible, marginAsk?.focusNonce]);
 
   const handleLinkActivate = useCallback(
     (url: string) => {
@@ -991,8 +963,17 @@ function PreviewPaneInner({
           renderGutter={renderGutter}
         />
       ) : (
-        <div className="preview-page-frame">
-          <img src={convertFileSrc(doc.path)} alt={doc.name} className="preview-image" />
+        <div className="pdf-scroller image-scroller preview-focusable" ref={bindScroller} tabIndex={0}>
+          <ImagePage
+            path={doc.path}
+            name={doc.name}
+            textLen={pageTextLen}
+            zoom={viewer.zoom}
+            onScaleResolved={viewer.onScaleResolved}
+            renderOverlays={renderOverlays}
+            scrollerRef={scrollerRef}
+            scrollTarget={scrollTarget}
+          />
         </div>
       )}
       {/* What the document is being read as, and the way to stop it (19.0).
@@ -1000,114 +981,14 @@ function PreviewPaneInner({
           it outlives any one page being scrolled past. */}
       <ReadingLine path={doc.path} onReadRest={onReadRest} />
       {marginColumn && marginAsk?.visible && (
-        <div className="margin-ask-stack" onClick={(e) => e.stopPropagation()}>
-          {marginAsk.errorMessage && (
-            <div className="margin-ask-notice margin-ask-notice-error" role="alert">
-              <span className="margin-ask-notice-text">{marginAsk.errorMessage}</span>
-              {onOpenAiSettings && (
-                <Button variant="ghost" size="sm" onClick={onOpenAiSettings}>
-                  {t("settings.title")}
-                </Button>
-              )}
-              {marginAsk.onDismissError && (
-                <Button
-                  variant="ghost"
-                  size="sm"
-                  icon
-                  aria-label={t("agent.dismissError")}
-                  onClick={marginAsk.onDismissError}
-                >
-                  ×
-                </Button>
-              )}
-            </div>
-          )}
-          {!marginAsk.busy && marginAsk.reply && (
-            <div className="margin-reply-card" role="status" aria-live="polite">
-              <p className="margin-reply-text">{marginAsk.reply.text}</p>
-              <div className="margin-reply-actions">
-                {marginAsk.reply.citedPages.slice(0, 4).map((pNum) => (
-                  <Button
-                    key={pNum}
-                    variant="secondary"
-                    size="sm"
-                    onClick={() => jumpWithHistory(pNum)}
-                  >
-                    {t("preview.pageHit", { page: pNum })}
-                  </Button>
-                ))}
-                {onRevealMessage && (
-                  <Button
-                    variant="ghost"
-                    size="sm"
-                    onClick={() => onRevealMessage(marginAsk.reply!.messageId)}
-                  >
-                    {t("gutter.openInChat")}
-                  </Button>
-                )}
-                {marginAsk.onDismissReply && (
-                  <Button
-                    variant="ghost"
-                    size="sm"
-                    icon
-                    aria-label={t("common.dismiss")}
-                    onClick={marginAsk.onDismissReply}
-                  >
-                    ×
-                  </Button>
-                )}
-              </div>
-            </div>
-          )}
-          <form
-            className="margin-ask-bar"
-            onSubmit={(e) => {
-              e.preventDefault();
-              const text = marginAsk.draft.trim();
-              if (!text) return;
-              marginAsk.onSubmit(text);
-            }}
-          >
-            {marginAsk.busy && (
-              <span className="margin-ask-status" aria-live="polite">
-                <span className="margin-ask-dot" aria-hidden />
-                {marginAsk.progress || t("agent.thinking")}
-              </span>
-            )}
-            <Input
-              ref={marginInputRef}
-              size="sm"
-              className="margin-ask-input"
-              value={marginAsk.draft}
-              placeholder={marginAsk.busy ? t("agent.placeholderSteer") : t("zen.ask")}
-              aria-label={t("zen.ask")}
-              onChange={(e) => marginAsk.onDraftChange(e.target.value)}
-              onKeyDown={(e) => {
-                if (isImeComposing(e)) return;
-                if (e.key === "Escape" && marginAsk.onDismiss) {
-                  e.stopPropagation();
-                  marginAsk.onDismiss();
-                }
-              }}
-            />
-            {marginAsk.busy ? (
-              <>
-                {marginAsk.draft.trim() && (
-                  <Button type="submit" variant="secondary" size="sm">
-                    {t("agent.steer")}
-                  </Button>
-                )}
-                <Button type="button" variant="ghost" size="sm" onClick={marginAsk.onStop}>
-                  {t("agent.stop")}
-                </Button>
-              </>
-            ) : (
-              <Button type="submit" variant="primary" size="sm" disabled={!marginAsk.draft.trim()}>
-                {t("agent.send")}
-              </Button>
-            )}
-          </form>
-        </div>
+        <MarginAsk
+          ask={marginAsk}
+          path={doc.path}
+          totalPages={totalPages}
+          onJump={jumpWithHistory}
+          onOpenAiSettings={onOpenAiSettings}
+          onRevealMessage={onRevealMessage}
+        />
       )}
     </>
   );
@@ -1124,7 +1005,6 @@ function PreviewPaneInner({
       onZoomChange={viewer.handleZoomChange}
       onZoomIn={viewer.zoomIn}
       onZoomOut={viewer.zoomOut}
-      zoomDisabled={doc.kind === "image"}
       onPageChange={jumpWithHistory}
       onStepPage={onPageChange}
       canGoBack={viewer.canGoBack}
@@ -1138,28 +1018,6 @@ function PreviewPaneInner({
       }
     />
   );
-
-  if (doc.kind === "image") {
-    return (
-      <div className="preview-panel">
-        <DocumentSearch
-          doc={doc}
-          onJumpToPage={(target, query) => {
-            onPageChange(target);
-            setSearchHit(query ? { page: target, query } : null);
-          }}
-          onClearHighlight={() => setSearchHit(null)}
-        />
-        {toolbar}
-        <div
-          className={`preview-canvas-wrap image-wrap${hasBottomAsk ? " preview-canvas-has-ask" : ""}`}
-          onClick={viewer.focusPreview}
-        >
-          {canvasBody}
-        </div>
-      </div>
-    );
-  }
 
   // Recovered from the page text when the document was opened; a document with
   // no headings simply has no tab to switch to.
@@ -1194,7 +1052,7 @@ function PreviewPaneInner({
         onClearHighlight={() => setSearchHit(null)}
       />
 
-      {thumbsVisible &&
+      {thumbsVisible && doc.kind === "pdf" &&
         (showOutline ? (
           <OutlineSidebar
             outline={outline}

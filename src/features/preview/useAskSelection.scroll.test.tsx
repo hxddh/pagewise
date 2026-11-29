@@ -69,7 +69,7 @@ describe("useAskSelection while the document scrolls", () => {
 
     const { result } = renderHook(() => {
       const ref = useRef<HTMLElement | null>(container);
-      return useAskSelection(ref, true);
+      return useAskSelection(ref);
     });
 
     act(() => {
@@ -102,7 +102,7 @@ describe("useAskSelection while the document scrolls", () => {
 
     const { result } = renderHook(() => {
       const ref = useRef<HTMLElement | null>(container);
-      return useAskSelection(ref, true);
+      return useAskSelection(ref);
     });
     act(() => {
       document.dispatchEvent(new Event("selectionchange"));

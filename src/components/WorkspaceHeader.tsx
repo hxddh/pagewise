@@ -89,7 +89,6 @@ export interface WorkspaceHeaderProps {
   /** Accepted from the preview pane; zoom in/out stay keyboard shortcuts. */
   onZoomIn?: () => void;
   onZoomOut?: () => void;
-  zoomDisabled?: boolean;
   onPageChange: (page: number) => void;
   /** Single-page step (< / >), so stepping one sheet does not push jump history. */
   onStepPage?: (page: number) => void;
@@ -260,7 +259,6 @@ export function WorkspaceHeader({
   pageLabels,
   zoom,
   onZoomChange,
-  zoomDisabled,
   onPageChange,
   onStepPage,
   canGoBack = false,
@@ -389,7 +387,6 @@ export function WorkspaceHeader({
                 aria-checked={isSameZoom(zoom, z.value)}
                 className="zoom-menu-item"
                 active={isSameZoom(zoom, z.value)}
-                disabled={zoomDisabled}
                 label={t(z.labelKey)}
                 trailing={
                   z.value === "fit-width" ? (

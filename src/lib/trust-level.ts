@@ -24,8 +24,6 @@ import type { Trust } from "./finding-trust";
 
 export type TrustLevel = "verified" | "check" | "notFound" | "none";
 
-export const TRUST_LEVELS: readonly Exclude<TrustLevel, "none">[] = ["verified", "check", "notFound"];
-
 type CitationStatus = CitationCheck["status"] | "pending";
 
 const CITATION: Record<CitationStatus, TrustLevel> = {

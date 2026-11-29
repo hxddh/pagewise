@@ -414,8 +414,7 @@
 .app.zen .app-rail,
 .app.zen .preview-toolbar,
 .app.zen .chat-column,
-.app.zen .resize-handle,
-.app.zen .agent-dock {
+.app.zen .resize-handle {
   display: none;
 }
 

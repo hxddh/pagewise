@@ -378,12 +378,6 @@
   font-size: var(--text-xs);
 }
 
-.app.v3 .preview-page-frame {
-  background: var(--page-surface);
-  border-radius: 1px;
-  box-shadow: var(--shadow-sm);
-}
-
 
 
 .thumb-sidebar-header .toolbar-btn {
@@ -880,16 +874,12 @@
   animation: popover-in var(--transition);
 }
 
+/* The answer as the panel draws it, lists and tables included: bounded, and scrolled. */
 .margin-reply-text {
-  margin: 0;
   color: var(--text);
   font-size: var(--text-sm);
-  line-height: 1.5;
-  display: -webkit-box;
-  -webkit-box-orient: vertical;
-  -webkit-line-clamp: 4;
-  max-height: 6em;
-  overflow: hidden;
+  max-height: min(40vh, 18em);
+  overflow-y: auto;
 }
 
 .margin-reply-actions {

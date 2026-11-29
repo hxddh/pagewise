@@ -88,15 +88,10 @@ export function lineRects(range: Pick<Range, "getClientRects">, fallback: Client
  */
 export function useAskSelection<T extends HTMLElement>(
   containerRef: RefObject<T | null>,
-  enabled: boolean,
 ): [AskSelection | null, () => void] {
   const [sel, setSel] = useState<AskSelection | null>(null);
 
   useEffect(() => {
-    if (!enabled) {
-      setSel(null);
-      return;
-    }
     const update = () => {
       const s = window.getSelection();
       const container = containerRef.current;
@@ -252,7 +247,7 @@ export function useAskSelection<T extends HTMLElement>(
       window.removeEventListener("scroll", onChange, true);
       window.removeEventListener("resize", onChange);
     };
-  }, [containerRef, enabled]);
+  }, [containerRef]);
 
   return [sel, () => setSel(null)];
 }

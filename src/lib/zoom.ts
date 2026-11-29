@@ -16,8 +16,6 @@ export const NUMERIC_ZOOM_STEPS: readonly number[] = [
   0.5, 0.67, 0.75, 0.9, 1, 1.1, 1.25, 1.5, 1.75, 2, 2.5, 3,
 ];
 
-export const ZOOM_STEPS: ZoomMode[] = ["fit-width", ...NUMERIC_ZOOM_STEPS];
-
 const STEP_EPSILON = 0.015;
 
 export function stepZoom(current: ZoomMode, direction: 1 | -1, resolvedScale?: number): ZoomMode {

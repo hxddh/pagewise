@@ -8,8 +8,8 @@
  * the release process is unchanged (docs/reviews/2026-11-29-pagewise-v31-evaluation.md §3.10).
  *
  * Settings → About checks on request; the app checks by itself at most once a
- * day, and offers each new version once. Offline or rate-limited, it says
- * nothing.
+ * day, and offers each new version until the reader acts on it or dismisses
+ * it. Offline or rate-limited, it says nothing.
  */
 const REPO_URL = "https://github.com/hxddh/pagewise";
 const LATEST_RELEASE_API = "https://api.github.com/repos/hxddh/pagewise/releases/latest";
@@ -76,9 +76,18 @@ function store(key: string, value: string): void {
 }
 
 /**
+ * The reader acted on the offer of `version`, or dismissed it: it is not
+ * offered again. Called from the toast, not when it is shown (v31.1) — an
+ * offer that was never seen through comes back with the next day's check.
+ */
+export function markReleaseOffered(version: string): void {
+  store(OFFERED_KEY, version);
+}
+
+/**
  * The unprompted check: a release to offer, or null — when it was checked in
- * the last day, nothing is newer, this version was offered already, or the
- * request failed. An offered version is not offered again.
+ * the last day, nothing is newer, the reader saw this version's offer through
+ * already, or the request failed.
  */
 export async function releaseToOffer(
   current: string,
@@ -94,7 +103,5 @@ export async function releaseToOffer(
   } catch {
     return null;
   }
-  if (!release || stored(OFFERED_KEY) === release.version) return null;
-  store(OFFERED_KEY, release.version);
-  return release;
+  return release && stored(OFFERED_KEY) !== release.version ? release : null;
 }

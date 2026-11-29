@@ -4,7 +4,7 @@ import { subscribeStoreProblem, subscribeStoreUnreadable, subscribeWriteHealth }
 import { useWorkbench } from "./session/useWorkbench";
 import { useI18n } from "./i18n";
 import { openUrl } from "@tauri-apps/plugin-opener";
-import { releaseToOffer } from "./lib/update-check";
+import { markReleaseOffered, releaseToOffer } from "./lib/update-check";
 import { resolveAppVersion } from "./lib/app-version";
 import { isTauriRuntime } from "./lib/runtime";
 import { DropOverlay } from "./components/DropOverlay";
@@ -16,16 +16,13 @@ import { Input } from "./components/ui/Field";
 import { Modal } from "./components/ui/Modal";
 import { AppRail } from "./components/AppRail";
 import { WelcomeView } from "./components/WelcomeView";
-import { AgentDock } from "./components/AgentDock";
 import { FileErrorBanner } from "./components/FileErrorBanner";
 import { ConfirmDialog } from "./components/overlays/ConfirmDialog";
 import { indexWholeDocument, pendingIndexPages } from "./document/index-queue";
 import { ocrEnabled } from "./lib/ocr/ocr-service";
 import { getVisionCallCount } from "./lib/usage-tracker";
 import type { ExportAvailability, ExportChoice } from "./components/ExportDialog";
-import { extractCitations, stripCitations } from "./lib/citations";
 import { visibleText } from "./lib/conversation-search";
-import { markdownToPlainText } from "./lib/markdown-text";
 import { activeFindings, subscribeFindings } from "./lib/finding-store";
 import { useAppCommands } from "./hooks/useAppCommands";
 import { useFollowAgent } from "./hooks/useFollowAgent";
@@ -42,7 +39,9 @@ import { SearchScopeProvider, focusMessageRow } from "./components/SearchScope";
 import { WorkspaceChromeProvider } from "./components/WorkspaceHeader";
 import { previewJumpToPage } from "./lib/preview-actions";
 import { isOverlayOpen, isTypingTarget } from "./lib/shortcut-guards";
+import { seedDraft } from "./lib/active-selection";
 import type { RevealedCitation } from "./features/preview/CitationHighlight";
+import type { PdfRect } from "./lib/types";
 import "./styles/tokens.css";
 import "./styles/ui.css";
 import "./styles/preview.css";
@@ -185,7 +184,7 @@ function AppContent() {
     [showToast, t],
   );
 
-  // A newer release, offered once, as a link to its page (v31 E8): checked at
+  // A newer release, offered until answered, as a link to its page (v31 E8): checked at
   // most once a day, after start-up has settled, and silent when offline.
   useEffect(() => {
     if (!isTauriRuntime()) return;
@@ -196,7 +195,12 @@ function AppContent() {
         if (!release || cancelled) return;
         showToast(t("toast.updateAvailable", { version: release.version }), "default", {
           label: t("toast.updateDownload"),
-          onClick: () => void openUrl(release.url).catch(() => {}),
+          onClick: () => {
+            markReleaseOffered(release.version);
+            void openUrl(release.url).catch(() => {});
+          },
+          // Stays until answered; closed unanswered, it comes back with the next check (v31.1).
+          onDismiss: () => markReleaseOffered(release.version),
         });
       })();
     }, UPDATE_CHECK_DELAY_MS);
@@ -283,11 +287,24 @@ function AppContent() {
     },
     [s.document],
   );
+  // A citation chip, in the panel or in the margin's answer: turn to its page
+  // and light its words, or say why nothing lit, in the chip's words (21.0).
+  const revealCitation = useCallback(
+    (target: number, rects: PdfRect[] | null, notice?: string, secondPage?: RevealedCitation["secondPage"]) => {
+      jumpToDocumentPage(target);
+      setRevealedCitation(rects ? { page: target, rects, secondPage, nonce: Date.now() } : null);
+      if (notice) showToast(notice);
+    },
+    [jumpToDocumentPage, showToast],
+  );
+  const lastSeedRef = useRef<string | null>(null);
   const askAboutSelection = useCallback(
     (text: string) => {
       const insert = text.trim();
       if (!insert) return;
-      setComposerDraft((prev) => (prev.trim() ? `${prev.trim()} ${insert} ` : `${insert} `));
+      const previous = lastSeedRef.current;
+      lastSeedRef.current = insert;
+      setComposerDraft((prev) => seedDraft(prev, previous, insert));
       if (s.assistant.open && !zen) {
         setFocusComposerNonce((n) => n + 1);
       } else {
@@ -350,6 +367,7 @@ function AppContent() {
     const next: ExportAvailability = {
       report: findings.length > 0 || marks.length > 0,
       pdf: doc.kind === "pdf" && (findings.some((f) => f.pages.length > 0) || marks.length > 0),
+      pdfDoc: doc.kind === "pdf",
       chat: agent.messages.list.length > 0,
     };
     setExportAvailable(next);
@@ -496,16 +514,13 @@ function AppContent() {
       const hasCardOnViewingPage =
         marginNotes?.get(s.document.page)?.some((n) => n.messageId === m.id) ?? false;
       if (hasCardOnViewingPage) return null;
-      const citedPages = [
-        ...new Set(extractCitations(raw).flatMap((c) => c.pages)),
-      ].filter((p) => p >= 1 && p <= doc.totalPages && p !== s.document.page);
-      const text = markdownToPlainText(stripCitations(raw)).replace(/\s+/g, " ").trim();
-      if (!text) return null;
-      return { messageId: m.id, text, citedPages };
+      // The answer as written: the margin renders it as the panel does (v31.1).
+      return { messageId: m.id, text: raw };
     }
     return null;
   }, [
     doc,
+    zen,
     s.assistant.open,
     marginSessionActive,
     agent.messages.list,
@@ -798,6 +813,7 @@ function AppContent() {
                         onDismissReply: marginReply
                           ? () => setDismissedMarginReplyId(marginReply.messageId)
                           : undefined,
+                        onRevealCitation: revealCitation,
                         focusNonce: marginFocusNonce,
                         onDraftChange: setComposerDraft,
                         onSubmit: (text) => {
@@ -862,16 +878,7 @@ function AppContent() {
                               jumpToDocumentPage(target);
                               setRevealedFindingId(id);
                             },
-                            onRevealCitation: (target, rects, notice, secondPage) => {
-                              jumpToDocumentPage(target);
-                              setRevealedCitation(
-                                rects
-                                  ? { page: target, rects, secondPage, nonce: Date.now() }
-                                  : null,
-                              );
-                              // Nothing lit: say why, in the chip's words (21.0).
-                              if (notice) showToast(notice);
-                            },
+                            onRevealCitation: revealCitation,
                             onSelectMark: (target, id) => {
                               jumpToDocumentPage(target);
                               setSelectedMarkId(id);
@@ -884,14 +891,6 @@ function AppContent() {
                       )}
                     </Suspense>
                   </div>
-
-                  {!s.assistant.open && (
-                    <AgentDock
-                      onExpand={() => s.assistant.setOpen(true)}
-                      busy={agentBusy}
-                      messageCount={agent.messages.list.length}
-                    />
-                  )}
                 </div>
               </div>
             </SearchScopeProvider>

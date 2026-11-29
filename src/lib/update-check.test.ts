@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { isNewerSemver, newerRelease, releaseToOffer } from "./update-check";
+import { isNewerSemver, markReleaseOffered, newerRelease, releaseToOffer } from "./update-check";
 
 const latest = (tag: string, url = `https://github.com/hxddh/pagewise/releases/tag/${tag}`) =>
   vi.fn(async () => new Response(JSON.stringify({ tag_name: tag, html_url: url }), { status: 200 })) as unknown as typeof fetch;
@@ -35,8 +35,11 @@ describe("checking for a newer PageWise (v31 E8)", () => {
     // Later the same day: no request at all.
     expect(await releaseToOffer("30.1.0", t0 + 60_000, fetch31)).toBeNull();
     expect(fetch31).toHaveBeenCalledTimes(1);
-    // The next day, still 31.0.0: already offered.
-    expect(await releaseToOffer("30.1.0", t0 + DAY, fetch31)).toBeNull();
+    // The next day, still 31.0.0, and the reader never saw the offer through: offered again (v31.1).
+    expect(await releaseToOffer("30.1.0", t0 + DAY, fetch31)).toMatchObject({ version: "31.0.0" });
+    // Once they acted on it or dismissed it, it is not.
+    markReleaseOffered("31.0.0");
+    expect(await releaseToOffer("30.1.0", t0 + 1.5 * DAY, fetch31)).toBeNull();
     // A later release is offered.
     expect(await releaseToOffer("30.1.0", t0 + 2 * DAY, latest("v31.0.1"))).toMatchObject({ version: "31.0.1" });
     // Offline: nothing, and no error.

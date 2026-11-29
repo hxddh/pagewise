@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { cleanup, renderHook } from "@testing-library/react";
+import { act, cleanup, renderHook } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 vi.mock("../../lib/pdf", () => ({ clearPageBitmapCache: () => {} }));
@@ -35,5 +35,15 @@ describe("B19: the viewer (16.0)", () => {
     handle.dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowRight", bubbles: true, cancelable: true }));
     handle.remove();
     expect(onPageChange).not.toHaveBeenCalled();
+  });
+
+  it("zooms a standalone image on the same chord as a PDF (v31.1)", () => {
+    localStorage.setItem("pagewise.zoom", "1");
+    const image: LoadedDocument = { path: "/a.png", name: "a.png", kind: "image", totalPages: 1, pages: [] };
+    const { result } = renderHook(() => usePdfViewer({ doc: image, page: 1, onPageChange: () => {} }));
+    act(() => {
+      window.dispatchEvent(new KeyboardEvent("keydown", { key: "=", ctrlKey: true, cancelable: true }));
+    });
+    expect(result.current.zoom).toBe(1.1);
   });
 });

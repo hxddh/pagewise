@@ -10,8 +10,10 @@ export type ExportChoice = "report" | "pdf" | "chat";
 export interface ExportAvailability {
   /** Findings or marks to write — a report of nothing is not offered. */
   report: boolean;
-  /** A PDF is open. */
+  /** A PDF is open with findings on its pages or marks to draw. */
   pdf: boolean;
+  /** The open document is a PDF: without one, "PDF only" is the reason (v31.1). */
+  pdfDoc: boolean;
   /** There is a conversation. */
   chat: boolean;
 }
@@ -47,7 +49,7 @@ export function ExportDialog({ open, available, busy, onExport, onClose }: Expor
 
   const rows: Array<{ id: ExportChoice; icon: typeof FileText; enabled: boolean; why?: string }> = [
     { id: "report", icon: FileText, enabled: available.report, why: t("export.reportEmpty") },
-    { id: "pdf", icon: Highlighter, enabled: available.pdf, why: t("export.pdfOnly") },
+    { id: "pdf", icon: Highlighter, enabled: available.pdf, why: t(available.pdfDoc ? "export.reportEmpty" : "export.pdfOnly") },
     { id: "chat", icon: MessagesSquare, enabled: available.chat && !busy, why: busy ? t("export.busy") : t("export.chatEmpty") },
   ];
   const firstEnabled = rows.find((r) => r.enabled)?.id;

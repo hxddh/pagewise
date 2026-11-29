@@ -120,8 +120,8 @@ jobs:
   build:
     needs: prepare
     strategy:
-      # One platform failing should not throw away the others — the release job
-      # decides whether what did build is enough.
+      # One platform failing does not cancel the others, so every failure is
+      # seen in one run; the release job still waits for all of them.
       fail-fast: false
       matrix:
         include:
@@ -258,9 +258,10 @@ jobs:
 
   release:
     needs: [prepare, build]
-    # Runs even when a platform failed, so a green build still ships and the
-    # missing installer is visible on the release page rather than blocking it.
-    if: always() && needs.prepare.result == 'success'
+    # Every platform or none (v31.1): 31.0 shipped a release with one
+    # installer missing because this ran after a failed build. Re-run the
+    # failed job and the release follows.
+    if: needs.prepare.result == 'success' && needs.build.result == 'success'
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4

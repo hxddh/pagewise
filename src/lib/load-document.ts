@@ -28,28 +28,6 @@ import { mergePageTextsOnReload } from "./page-text-merge";
 import { scheduleIndex } from "../document/index-queue";
 import { restoreOcr } from "./ocr/ocr-service";
 
-const SUPPORTED_EXT = new Set([
-  "pdf",
-  "png",
-  "jpg",
-  "jpeg",
-  "webp",
-  "tif",
-  "tiff",
-  "bmp",
-  "gif",
-]);
-
-/**
- * Whether a remembered path looks like a document, by its name. Only for
- * tidying lists of paths (the library); whether a file opens, and as what, is
- * decided by its content in Rust when it is opened (24.0, `documentKind`).
- */
-export function isSupportedDocument(path: string): boolean {
-  const ext = path.split(".").pop()?.toLowerCase() ?? "";
-  return SUPPORTED_EXT.has(ext);
-}
-
 export interface LoadDocumentOptions {
   /** When true, build the document without touching docCache or the index queue. */
   deferCache?: boolean;

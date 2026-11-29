@@ -369,3 +369,47 @@ describe("useWorkbench closing the window (v25 B-07, checked in v31)", () => {
     expect(destroyMock).toHaveBeenCalledTimes(1);
   });
 });
+
+describe("useWorkbench panel on first launch (v31.1)", () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+    localStorage.clear();
+  });
+
+  async function open(history: PageWiseUIMessage[]) {
+    loadDocumentMock.mockResolvedValue(makeDoc("/a.pdf", "a.pdf"));
+    loadChatMock.mockImplementation(async () => history);
+    let wb!: Workbench;
+    function Probe() {
+      wb = useWorkbench();
+      return <>{wb.agentHost}</>;
+    }
+    const view = render(<Probe />);
+    await act(async () => {
+      wb.library.openPath("/a.pdf");
+    });
+    await waitFor(() => expect(wb.document.phase).toBe("ready"));
+    return { wb: () => wb, view };
+  }
+  const history: PageWiseUIMessage[] = [{ id: "u1", role: "user", parts: [{ type: "text", text: "q" }] }];
+
+  it("starts closed for a document with no saved conversation, and records no choice", async () => {
+    const { wb } = await open([]);
+    expect(wb().assistant.open).toBe(false);
+    expect(localStorage.getItem("pagewise.agentOpen")).toBeNull();
+  });
+
+  it("starts open for a document with a saved conversation", async () => {
+    const { wb } = await open(history);
+    await waitFor(() => expect(wb().assistant.open).toBe(true));
+  });
+
+  it("keeps the reader's own choice once they make one", async () => {
+    const first = await open(history);
+    act(() => first.wb().assistant.setOpen(false));
+    expect(localStorage.getItem("pagewise.agentOpen")).toBe("0");
+    first.view.unmount();
+    const { wb } = await open(history);
+    expect(wb().assistant.open).toBe(false);
+  });
+});

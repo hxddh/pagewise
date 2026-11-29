@@ -37,7 +37,12 @@ concurrency:
 jobs:
   gate:
     # Comment events fire for issues too; only pull requests have a review.
-    if: github.event_name != 'issue_comment' || github.event.issue.pull_request
+    # A pull request from a fork gets a read-only token and no secrets, so
+    # setting the status would fail: its pull_request and review events are
+    # skipped (v31.1); comments run in this repository's context and still set it.
+    if: >-
+      (github.event_name != 'issue_comment' || github.event.issue.pull_request) &&
+      (!github.event.pull_request || github.event.pull_request.head.repo.full_name == github.repository)
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4

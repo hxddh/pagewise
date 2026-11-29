@@ -290,7 +290,6 @@ export function usePdfViewer({
   }, [prevPage, nextPage, goToPage, jumpToPage]);
 
   useEffect(() => {
-    if (doc.kind !== "pdf") return;
     const onKey = (e: KeyboardEvent) => {
       if (e.defaultPrevented) return;
       if (isTypingTarget(e.target) || isOverlayOpen()) return;
@@ -405,7 +404,7 @@ export function usePdfViewer({
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
   }, [
-    doc.kind,
+    doc.path,
     nextPage,
     prevPage,
     scrollByViewport,

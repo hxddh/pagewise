@@ -138,9 +138,18 @@ export function useWorkbench(): Workbench {
   recentFilesRef.current = recentFiles;
   const previewPageRef = useRef(1);
   previewPageRef.current = previewPage;
-  const [agentOpen, setAgentOpen] = useState(
-    () => localStorage.getItem("pagewise.agentOpen") !== "0",
-  );
+  // The reader's own choice, once they make one. Until then the panel follows
+  // the document: open on a conversation, closed (the Living Margin) without (v31.1).
+  const [agentOpenChoice, setAgentOpenChoice] = useState(() => {
+    const stored = localStorage.getItem("pagewise.agentOpen");
+    return stored === null ? null : stored !== "0";
+  });
+  const [hasConversation, setHasConversation] = useState(false);
+  const agentOpen = agentOpenChoice ?? hasConversation;
+  const setAgentOpen = useCallback((open: boolean) => {
+    setAgentOpenChoice(open);
+    localStorage.setItem("pagewise.agentOpen", open ? "1" : "0");
+  }, []);
   const [settingsOpen, setSettingsOpen] = useState(false);
 
   const epochRef = useRef(0);
@@ -179,10 +188,6 @@ export function useWorkbench(): Workbench {
   messagesRef.current = agent.messages.list;
   const connection = useConnectionStatus();
   const resize = useResizeWidth();
-
-  useEffect(() => {
-    localStorage.setItem("pagewise.agentOpen", agentOpen ? "1" : "0");
-  }, [agentOpen]);
 
   useEffect(() => {
     void getRecentFiles()
@@ -574,6 +579,7 @@ export function useWorkbench(): Workbench {
         if (!isSilentHotReload) {
           chatHydrateRef.current = { path: doc.path, messages };
           setChatHydrateNonce((n) => n + 1);
+          setHasConversation(messages.length > 0);
         }
         setDocument(docCache.get(doc.path) ?? doc);
         // A recompile that lost pages keeps the reader at the end, not page 1 (v31 R-13).
