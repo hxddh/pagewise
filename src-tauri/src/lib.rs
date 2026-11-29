@@ -3,8 +3,6 @@ mod doc_check;
 mod file_watch;
 mod grants;
 mod inspect;
-// Wired into commands in the next v31 step; compiled and tested now.
-#[allow(dead_code)]
 mod ocr_native;
 mod ocr_cache;
 mod open_path;
@@ -254,6 +252,97 @@ async fn page_text_items_cmd(
     let canon_str = canon.to_str().ok_or("Invalid path encoding")?.to_string();
     tauri::async_runtime::spawn_blocking(move || {
         run_blocking_pdf(|| inspect::page_text_items_checked(&canon_str, page, expected_stamp.as_deref()))
+    })
+    .await
+    .map_err(|e| format!("Task join failed: {e}"))?
+}
+
+/// The local OCR engine (v31), loaded on first use from the bundle's `ocr/`
+/// directory (or `PAGEWISE_OCR_ASSETS` in development). A failed load is kept:
+/// the front end then reads scans with tesseract, as before.
+#[derive(Default, Clone)]
+struct NativeOcrState(Arc<std::sync::OnceLock<Result<std::sync::Mutex<ocr_native::NativeOcr>, String>>>);
+
+fn native_ocr_paths(app: &tauri::AppHandle) -> Result<ocr_native::OcrPaths, String> {
+    if let Some(dir) = std::env::var_os("PAGEWISE_OCR_ASSETS") {
+        return Ok(ocr_native::paths_in(Path::new(&dir)));
+    }
+    let resources = app.path().resource_dir().map_err(|e| format!("No resource directory: {e}"))?;
+    Ok(ocr_native::bundled_paths(&resources))
+}
+
+fn with_native_ocr<T>(
+    state: &NativeOcrState,
+    paths: Result<ocr_native::OcrPaths, String>,
+    f: impl FnOnce(&ocr_native::NativeOcr) -> Result<T, String>,
+) -> Result<T, String> {
+    let slot = state.0.get_or_init(|| paths.and_then(|p| ocr_native::NativeOcr::load(&p)).map(std::sync::Mutex::new));
+    let engine = slot.as_ref().map_err(Clone::clone)?;
+    // Bounded: a recognition that never returns must not queue every later
+    // page behind it forever; the front end then reads with tesseract.
+    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(100);
+    loop {
+        match engine.try_lock() {
+            Ok(guard) => return f(&guard),
+            Err(std::sync::TryLockError::Poisoned(_)) => return Err("OCR engine lock poisoned".to_string()),
+            Err(std::sync::TryLockError::WouldBlock) if std::time::Instant::now() < deadline => {
+                std::thread::sleep(std::time::Duration::from_millis(50));
+            }
+            Err(std::sync::TryLockError::WouldBlock) => return Err("OCR engine busy".to_string()),
+        }
+    }
+}
+
+#[derive(serde::Serialize)]
+struct NativeOcrStatus {
+    available: bool,
+    revision: Option<String>,
+    error: Option<String>,
+}
+
+/// Whether local OCR runs natively, loading the engine if it has not been.
+#[tauri::command]
+async fn ocr_native_status(app: tauri::AppHandle, ocr: State<'_, NativeOcrState>) -> Result<NativeOcrStatus, String> {
+    let state = ocr.inner().clone();
+    let paths = native_ocr_paths(&app);
+    tauri::async_runtime::spawn_blocking(move || {
+        Ok(match with_native_ocr(&state, paths, |o| Ok(o.revision().to_string())) {
+            Ok(revision) => NativeOcrStatus { available: true, revision: Some(revision), error: None },
+            Err(e) => NativeOcrStatus { available: false, revision: None, error: Some(e) },
+        })
+    })
+    .await
+    .map_err(|e| format!("Task join failed: {e}"))?
+}
+
+/// Recognise one page of a granted document: a PDF page from the snapshot
+/// pinned to `expected_stamp` (decrypted already, for an unlocked file), or a
+/// standalone image as displayed.
+#[tauri::command]
+async fn ocr_native_page(
+    path: String,
+    page: u32,
+    expected_stamp: Option<String>,
+    dpi: f32,
+    allowed: State<'_, AllowedPaths>,
+    app: tauri::AppHandle,
+    ocr: State<'_, NativeOcrState>,
+) -> Result<ocr_native::OcrPageOut, String> {
+    let canon = ensure_allowed(&allowed, &path)?;
+    let state = ocr.inner().clone();
+    let paths = native_ocr_paths(&app);
+    tauri::async_runtime::spawn_blocking(move || {
+        let mut head = [0u8; 1024];
+        let n = File::open(&canon).and_then(|mut f| f.read(&mut head)).map_err(|e| format!("Failed to read file: {e}"))?;
+        if doc_check::sniff(&head[..n]) == Some(doc_check::DocumentKind::Pdf) {
+            let bytes = inspect::cached_pdf_for_stamp(&canon, expected_stamp.as_deref())?;
+            with_native_ocr(&state, paths, |o| {
+                o.pdf_pages(&bytes, &[page], dpi.clamp(72.0, 400.0))?.into_iter().next().ok_or_else(|| "page not rendered".to_string())
+            })
+        } else {
+            let bytes = std::fs::read(&canon).map_err(|e| format!("Failed to read file: {e}"))?;
+            with_native_ocr(&state, paths, |o| o.image(&bytes))
+        }
     })
     .await
     .map_err(|e| format!("Task join failed: {e}"))?
@@ -591,6 +680,7 @@ pub fn run() {
         // and write any JSON file the app could — and its `save()` was a plain
         // `fs::write`, which is what turned a torn write into a lost store.
         .manage(AllowedPaths::default())
+        .manage(NativeOcrState::default())
         // The file this launch was started with (16.0, B15). Before, only a
         // second launch's file was opened: double-clicking a PDF with the app
         // closed started it empty.
@@ -635,6 +725,8 @@ pub fn run() {
             document_kind_cmd,
             extract_region_cmd,
             page_text_items_cmd,
+            ocr_native_status,
+            ocr_native_page,
             read_file_bytes,
             write_text_file,
             export_annotated_pdf,
