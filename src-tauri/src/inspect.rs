@@ -2217,7 +2217,20 @@ pub fn extract_region_checked(
 }
 
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
+    /// Every PDF test shares the process-wide `ACTIVE_PDF` cache, and cargo runs
+    /// tests in parallel. A test that asserts what the cache holds takes it
+    /// exclusively; the others share it and still run in parallel (v31 R-22).
+    static PDF_CACHE_TESTS: std::sync::RwLock<()> = std::sync::RwLock::new(());
+
+    pub(crate) fn shared_cache() -> std::sync::RwLockReadGuard<'static, ()> {
+        PDF_CACHE_TESTS.read().unwrap_or_else(|e| e.into_inner())
+    }
+
+    pub(crate) fn exclusive_cache() -> std::sync::RwLockWriteGuard<'static, ()> {
+        PDF_CACHE_TESTS.write().unwrap_or_else(|e| e.into_inner())
+    }
+
     use super::*;
 
     fn fixture(name: &str) -> String {
@@ -2259,6 +2272,7 @@ mod tests {
 
     #[test]
     fn outline_keeps_section_titles_and_drops_page_furniture() {
+        let _cache = shared_cache();
         let pages = vec![
             page(1, "# Introduction\n\nbody text\n"),
             page(
@@ -2277,18 +2291,21 @@ mod tests {
 
     #[test]
     fn outline_collapses_a_heading_repeated_across_pages() {
+        let _cache = shared_cache();
         let pages = vec![page(1, "# Anhang\n"), page(2, "# Anhang\n")];
         assert_eq!(synthesize_outline(&pages).len(), 1);
     }
 
     #[test]
     fn outline_strips_inline_markup_from_titles() {
+        let _cache = shared_cache();
         let pages = vec![page(1, "# <u>Vorwort</u>\n")];
         assert_eq!(synthesize_outline(&pages)[0].title, "Vorwort");
     }
 
     #[test]
     fn tagged_headings_come_from_the_document_not_from_font_sizes() {
+        let _cache = shared_cache();
         // A tagged PDF declares its own headings. Before 9.5 the only sources
         // were the author's bookmarks (often absent) and a guess made from
         // markdown produced by font-size heuristics.
@@ -2317,6 +2334,7 @@ mod tests {
 
     #[test]
     fn an_untagged_document_yields_no_structure_outline() {
+        let _cache = shared_cache();
         // Most PDFs are not tagged. They must fall back exactly as before
         // rather than gain an empty-but-present outline that outranks the
         // synthesized one.
@@ -2326,6 +2344,7 @@ mod tests {
 
     #[test]
     fn heading_roles_map_to_the_two_levels_an_outline_keeps() {
+        let _cache = shared_cache();
         assert_eq!(heading_level("H1"), Some(1));
         assert_eq!(heading_level("H"), Some(1));
         assert_eq!(heading_level("H2"), Some(2));
@@ -2346,6 +2365,7 @@ mod tests {
 
     #[test]
     fn text_pdf_extracts_prose() {
+        let _cache = shared_cache();
         let doc = open_document(&fixture("text-simple.pdf")).expect("open");
         assert_eq!(doc.page_count, 1);
         assert!(doc.pages[0].text.contains("Lorem ipsum"));
@@ -2357,6 +2377,7 @@ mod tests {
 
     #[test]
     fn table_columns_stay_separated() {
+        let _cache = shared_cache();
         let doc = open_document(&fixture("cjk-table.pdf")).expect("open");
         let text = &doc.pages[0].text;
         // The defect this integration exists to remove: the previous extractor
@@ -2370,6 +2391,7 @@ mod tests {
 
     #[test]
     fn scanned_pdf_routes_to_vision() {
+        let _cache = shared_cache();
         // Classification is internal now, so assert on what it produces: a
         // scan yields no text and every page routed to vision.
         let doc = open_document(&fixture("scanned.pdf")).expect("open");
@@ -2380,6 +2402,7 @@ mod tests {
 
     #[test]
     fn links_and_figures_carry_positions() {
+        let _cache = shared_cache();
         let doc = open_document(&fixture("links-figure.pdf")).expect("open");
         assert!(doc.links.len() >= 2, "expected hyperlinks");
         assert!(doc.links.iter().all(|l| l.url.starts_with("https://")));
@@ -2420,6 +2443,7 @@ mod tests {
 
     #[test]
     fn places_a_link_on_the_line_it_covers_most() {
+        let _cache = shared_cache();
         let items = vec![
             text_item(rect(0.0, 100.0, 300.0, 12.0), "the line above"),
             text_item(rect(0.0, 80.0, 300.0, 12.0), "See <u>the spec</u> for details"),
@@ -2431,6 +2455,7 @@ mod tests {
 
     #[test]
     fn never_borrows_a_line_from_another_page() {
+        let _cache = shared_cache();
         let mut by_page: HashMap<u32, Vec<TextItemRect>> = HashMap::new();
         by_page.insert(2, vec![text_item(rect(0.0, 80.0, 300.0, 12.0), "on page two")]);
         let link = link_at(rect(30.0, 81.0, 40.0, 10.0));
@@ -2440,6 +2465,7 @@ mod tests {
 
     #[test]
     fn leaves_context_empty_rather_than_guessing_a_distant_line() {
+        let _cache = shared_cache();
         // A link box floating clear of every run — a bare annotation over a
         // figure. Naming the nearest line would attribute it to a sentence it
         // has nothing to do with.
@@ -2450,6 +2476,7 @@ mod tests {
 
     #[test]
     fn truncates_a_context_that_is_really_a_paragraph() {
+        let _cache = shared_cache();
         let long = "word ".repeat(80);
         let items = vec![text_item(rect(0.0, 80.0, 300.0, 12.0), long)];
         let link = link_at(rect(30.0, 81.0, 40.0, 10.0));
@@ -2460,6 +2487,7 @@ mod tests {
 
     #[test]
     fn region_selection_reads_only_the_selection() {
+        let _cache = shared_cache();
         let path = fixture("cjk-table.pdf");
         let whole = extract_region(
             &path,
@@ -2474,6 +2502,7 @@ mod tests {
 
     #[test]
     fn region_rejects_a_zero_page() {
+        let _cache = shared_cache();
         let err = extract_region(
             &fixture("text-simple.pdf"),
             0,
@@ -2485,6 +2514,7 @@ mod tests {
 
     #[test]
     fn recovered_lines_are_put_back_into_paragraphs() {
+        let _cache = shared_cache();
         let text = "however, it became too conspicuous and dan-\ngerous for use.\nA report creeps into camp that\nJohnston is coming with fifty\nthousand men.\nThe Yankee Lookout.\nJUNE 10TH.—The heat of the sun increases.";
         let out = reflow_lines(text);
         assert!(out.contains("dangerous for use."), "{out}");
@@ -2501,6 +2531,7 @@ mod tests {
     /// `[100 100 512 692]` a relative rect lands 100pt left and 100pt low.
     #[test]
     fn positions_on_a_cropped_page_are_in_absolute_user_space() {
+        let _cache = shared_cache();
         let items = page_text_items(&fixture("cropped.pdf"), 1).expect("items");
         let marker = items
             .iter()
@@ -2539,6 +2570,7 @@ mod tests {
     /// was all 40 come through at every angle. (24.0)
     #[test]
     fn a_rotated_page_gives_the_model_every_line() {
+        let _cache = shared_cache();
         let path = fixture("rotated.pdf");
         let model = open_document(&path).expect("open");
         let all: Vec<u32> = (0..40).collect();
@@ -2569,6 +2601,7 @@ mod tests {
     /// the model. (24.0)
     #[test]
     fn a_page_drawn_past_its_mediabox_keeps_everything_inside_the_box() {
+        let _cache = shared_cache();
         let model = open_document(&fixture("rotated.pdf")).expect("open");
         let lines = numbered_lines(&model.pages[4].text);
         assert!((7..40).all(|l| lines.contains(&l)), "lines = {lines:?}");
@@ -2576,6 +2609,7 @@ mod tests {
 
     #[test]
     fn page_text_items_carry_geometry_for_the_requested_page() {
+        let _cache = shared_cache();
         let items = page_text_items(&fixture("cjk-table.pdf"), 1).expect("items");
         assert!(!items.is_empty());
         assert!(items.iter().all(|i| i.rect.width > 0.0 && i.rect.height > 0.0));
@@ -2591,6 +2625,7 @@ mod tests {
 
     #[test]
     fn strips_a_chapter_title_repeated_at_the_top_of_pages() {
+        let _cache = shared_cache();
         let mut pages = pages_of(&[
             "<u>1.2. METRISCHE RÄUME</u>\nbody one\nmore text",
             "<u>1.2. METRISCHE RÄUME</u>\nbody two\nmore text",
@@ -2605,6 +2640,7 @@ mod tests {
 
     #[test]
     fn strips_a_footer_repeated_at_the_bottom_of_pages() {
+        let _cache = shared_cache();
         let mut pages = pages_of(&[
             "body one\nmore\nLösungen der Übungsaufgaben",
             "body two\nmore\nLösungen der Übungsaufgaben",
@@ -2617,6 +2653,7 @@ mod tests {
 
     #[test]
     fn keeps_a_line_that_repeats_only_twice() {
+        let _cache = shared_cache();
         let mut pages = pages_of(&[
             "Shared\nbody one\nmore",
             "Shared\nbody two\nmore",
@@ -2627,6 +2664,7 @@ mod tests {
 
     #[test]
     fn keeps_a_repeated_line_that_is_not_at_the_edge_of_the_page() {
+        let _cache = shared_cache();
         // A recurring phrase mid-paragraph is content, not furniture.
         let mut pages = pages_of(&[
             "top one\nSee also Chapter 3\nend one",
@@ -2639,6 +2677,7 @@ mod tests {
 
     #[test]
     fn keeps_a_long_first_line_even_when_it_repeats() {
+        let _cache = shared_cache();
         // A repeated paragraph is not page furniture.
         let long = "x".repeat(RUNNING_LINE_MAX_CHARS + 1);
         let mut pages = pages_of(&[
@@ -2652,6 +2691,7 @@ mod tests {
 
     #[test]
     fn never_empties_a_page_whose_only_line_is_the_header() {
+        let _cache = shared_cache();
         // A blank page would be a worse lie than a repeated header.
         let mut pages = pages_of(&[
             "1.2. METRISCHE RÄUME",
@@ -2666,6 +2706,7 @@ mod tests {
 
     #[test]
     fn keeps_a_chapter_title_that_also_runs_as_a_footer() {
+        let _cache = shared_cache();
         // Measured on the sample document: "Lösungen der Übungsaufgaben" is a
         // chapter heading and, on the pages after it, a running footer. Without
         // the heading exemption the chapter disappeared from the outline.
@@ -2688,6 +2729,7 @@ mod tests {
 
     #[test]
     fn keeps_the_header_row_of_a_table_continued_across_pages() {
+        let _cache = shared_cache();
         // A table spanning pages repeats its header row at the top of each one,
         // which looks exactly like running furniture. Stripping it leaves the
         // delimiter and every data row with no column labels at all.
@@ -2705,6 +2747,7 @@ mod tests {
 
     #[test]
     fn running_headers_are_gone_from_the_real_document() {
+        let _cache = shared_cache();
         // The fixture has none; this guards the call site, not the rule.
         let doc = open_document(&fixture("text-simple.pdf")).expect("open");
         assert!(doc.pages[0].text.contains("Lorem ipsum"));
@@ -2712,6 +2755,7 @@ mod tests {
 
     #[test]
     fn page_text_items_skips_runs_with_no_area() {
+        let _cache = shared_cache();
         // A zero-width run draws an invisible box; a caller highlighting it
         // looks broken rather than absent. 75 of 23,107 runs in a real
         // document have no width.
@@ -2721,6 +2765,7 @@ mod tests {
 
     #[test]
     fn filled_form_values_reach_the_page_text() {
+        let _cache = shared_cache();
         // Form field values arrive through the ordinary text path, so the
         // assistant can read them with no special handling.
         let doc = open_document(&fixture("form-fields.pdf")).expect("open");
@@ -2731,18 +2776,21 @@ mod tests {
 
     #[test]
     fn page_text_items_rejects_a_zero_page() {
+        let _cache = shared_cache();
         let err = page_text_items(&fixture("cjk-table.pdf"), 0).unwrap_err();
         assert!(err.contains("1-based"));
     }
 
     #[test]
     fn page_text_items_is_empty_past_the_end_rather_than_failing() {
+        let _cache = shared_cache();
         let items = page_text_items(&fixture("cjk-table.pdf"), 99).expect("items");
         assert!(items.is_empty());
     }
 
     #[test]
     fn damaged_file_fails_cleanly() {
+        let _cache = shared_cache();
         // Coded (24.0), so the front end can say "damaged" and what to do.
         let err = open_document(&fixture("damaged.pdf")).unwrap_err();
         assert!(err.starts_with(doc_check::PDF_DAMAGED), "{err}");
@@ -2750,12 +2798,14 @@ mod tests {
 
     #[test]
     fn a_password_protected_pdf_says_so() {
+        let _cache = shared_cache();
         let err = open_document(&fixture("encrypted.pdf")).unwrap_err();
         assert!(err.starts_with(doc_check::PDF_ENCRYPTED), "{err}");
     }
 
     #[test]
     fn an_owner_only_protected_pdf_still_opens() {
+        let _cache = shared_cache();
         // Restrictions without a user password: the empty password opens it,
         // so it must not be reported as needing one.
         let doc = open_document(&fixture("encrypted-owner-only.pdf")).expect("opens");
@@ -2764,6 +2814,7 @@ mod tests {
 
     #[test]
     fn sample_pdf_extracts_internal_goto_link_table_and_strips_page_footers() {
+        let _cache = shared_cache();
         let doc = open_document(&resource("sample.pdf")).expect("sample opens");
         assert_eq!(doc.page_count, 2);
         assert!(doc.pages[0].has_table, "expected pricing table on page 1");
@@ -2778,6 +2829,7 @@ mod tests {
 
     #[test]
     fn strips_numbered_running_footers_while_keeping_numbered_lists() {
+        let _cache = shared_cache();
         let mut pages = pages_of(&[
             "1. Scope of work\nbody one\nPage 1 of 3",
             "1. Scope of work\nbody two\nPage 2 of 3",
@@ -2790,6 +2842,7 @@ mod tests {
 
     #[test]
     fn keeps_repeated_bottom_footnotes_and_repairs_soft_hyphens_and_booktabs_captions() {
+        let _cache = shared_cache();
         let mut pages = pages_of(&[
             "Revenue summary\nrow one\n* Unaudited management figures",
             "Expense summary\nrow two\n* Unaudited management figures",
@@ -2817,6 +2870,7 @@ mod tests {
 
     #[test]
     fn unlocks_user_encrypted_pdf_in_session_memory_and_clears_on_close() {
+        let _cache = shared_cache();
         let tmp = std::env::temp_dir().join(format!("pagewise-unlock-{}.pdf", std::process::id()));
         std::fs::copy(fixture("encrypted.pdf"), &tmp).unwrap();
         let tmp_str = tmp.to_str().unwrap();
@@ -2843,6 +2897,7 @@ mod tests {
 
     #[test]
     fn truly_blank_separator_page_skips_vision_queue() {
+        let _cache = shared_cache();
         use lopdf::{dictionary, Document, Object, Stream};
         let mut doc = Document::with_version("1.5");
         let pages_id = doc.new_object_id();
@@ -2902,6 +2957,7 @@ mod tests {
 
     #[test]
     fn prose_region_leaves_math_latex_empty() {
+        let _cache = shared_cache();
         let region = extract_region(
             &fixture("text-simple.pdf"),
             1,
@@ -2913,6 +2969,7 @@ mod tests {
 
     #[test]
     fn region_extraction_works_across_rotated_and_cropped_pages() {
+        let _cache = shared_cache();
         let rot = fixture("rotated.pdf");
         for page in 1..=4 {
             let region = extract_region(
@@ -2938,6 +2995,7 @@ mod tests {
 
     #[test]
     fn repairs_merged_summary_rows_and_swallowed_bottom_captions() {
+        let _cache = shared_cache();
         let merged = "|序号|设备名称|型号|数量|单价（元）|小计（元）|\n|---|---|---|---|---|---|\n|1|数字化摄影|HY-DR|2 台|1,280,000.00|2,560,000.00|\n|4 合计|影像工作站及软件授权 4,368,000.00|HY-WS 9|4 套|55,000.00|220,000.00|\n\n2.2 合同价格固定。";
         let fixed = repair_booktabs_captions(merged);
         assert!(fixed.contains("|4|影像工作站及软件授权|HY-WS 9|4 套|55,000.00|220,000.00|"), "{fixed}");
@@ -2954,6 +3012,7 @@ mod tests {
 
     #[test]
     fn two_slot_lru_and_stamp_lock_prevent_split_brain() {
+        let _cache = exclusive_cache();
         let a = fixture("text-simple.pdf");
         let b = fixture("cropped.pdf");
         open_document(&a).expect("open a");
@@ -2990,6 +3049,7 @@ mod tests {
     /// ordering. One page, from the snapshot, ordered like a small document (30.1).
     #[test]
     fn large_document_pinned_read_extracts_one_page_in_column_order() {
+        let _cache = exclusive_cache();
         use lopdf::{dictionary, Document, Object, Stream};
         let mut doc = Document::with_version("1.5");
         let pages_id = doc.new_object_id();
