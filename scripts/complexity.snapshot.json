@@ -1,10 +1,10 @@
 {
-  "faces": 14,
+  "faces": 13,
   "tabs": 7,
   "commands": 12,
   "scanKnobs": 2,
   "settingsRows": 8,
-  "copyKeys": 560,
-  "cssLines": 6692,
-  "srcLines": 53223
+  "copyKeys": 557,
+  "cssLines": 6611,
+  "srcLines": 53212
 }
