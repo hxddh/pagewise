@@ -43,7 +43,8 @@ import { getFindings } from "../../lib/finding-store";
 import { placeFinding } from "../../lib/finding-anchors";
 import { extractRegion, getPageGeometry } from "../../lib/pdf";
 import { pageRuns } from "../../lib/finding-anchors";
-import { wordsInRegion } from "../../lib/ocr/ocr-region";
+import { regionToPdf, wordsInRegion } from "../../lib/ocr/ocr-region";
+import { nativeOcrAvailable, recognizeNativeRegion } from "../../lib/ocr/ocr-native";
 import { clientRectToPageRect } from "./selection-quote";
 import { displayUrl, parseInternalGotoPage } from "../../lib/safe-link";
 import type { LoadedDocument, PdfRect } from "../../lib/types";
@@ -798,7 +799,11 @@ function PreviewPaneInner({
                 if (!text.trim()) {
                   const runs = await pageRuns(doc.path, slotPage);
                   if (runs.source === "ocr") {
-                    text = wordsInRegion(runs.items, pdfRect, geometry.view, geometry);
+                    // Read the region itself, closer than the page was (v31 A9); else the page's words in it.
+                    text = (await nativeOcrAvailable())
+                      ? await recognizeNativeRegion(doc.path, slotPage, regionToPdf(pdfRect, geometry.view)).catch(() => "")
+                      : "";
+                    if (!text.trim()) text = wordsInRegion(runs.items, pdfRect, geometry.view, geometry);
                   }
                 }
                 if (quoteRun.current !== run) return;

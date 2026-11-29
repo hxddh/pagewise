@@ -51,7 +51,7 @@ vi.mock("../pdf", () => ({
 vi.mock("../doc-cache", () => ({ docCache: { get: () => ({ kind: "pdf", stamp: "stamp-1" }) } }));
 
 const { __resetOcrServiceForTests, configureOcr, flushOcr, ocrPage, restoreOcr } = await import("./ocr-service");
-const { __resetNativeOcrForTests, calibrated } = await import("./ocr-native");
+const { __resetNativeOcrForTests, calibrated, recognizeNativeRegion } = await import("./ocr-native");
 const { OCR_TRUSTED_CONFIDENCE } = await import("./ocr-result");
 const { encodeOcrDoc } = await import("./ocr-store");
 
@@ -102,6 +102,20 @@ describe("local OCR with the native engine (v31)", () => {
     const read = await ocrPage(PATH, 2);
     expect(read?.text).toBe("read with eng");
     expect(calls.some((c) => c.cmd === "ocr_native_page")).toBe(false);
+  });
+});
+
+describe("a region drawn on a scan (v31 A9)", () => {
+  it("is read on its own, at the engine's highest resolution, pinned to the open snapshot", async () => {
+    const text = await recognizeNativeRegion(PATH, 2, { x: 60, y: 675, width: 150, height: 40 });
+    expect(text).toBe("Native reading here");
+    expect(calls.find((c) => c.cmd === "ocr_native_page")?.args).toEqual({
+      path: PATH,
+      page: 2,
+      dpi: 400,
+      expectedStamp: "stamp-1",
+      region: [60, 675, 150, 40],
+    });
   });
 });
 

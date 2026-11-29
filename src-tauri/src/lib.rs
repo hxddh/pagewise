@@ -317,13 +317,15 @@ async fn ocr_native_status(app: tauri::AppHandle, ocr: State<'_, NativeOcrState>
 
 /// Recognise one page of a granted document: a PDF page from the snapshot
 /// pinned to `expected_stamp` (decrypted already, for an unlocked file), or a
-/// standalone image as displayed.
+/// standalone image as displayed. With `region` (PDF points: x, y, width,
+/// height, bottom-left origin), only that part of it (v31 A9).
 #[tauri::command]
 async fn ocr_native_page(
     path: String,
     page: u32,
     expected_stamp: Option<String>,
     dpi: f32,
+    region: Option<[f64; 4]>,
     allowed: State<'_, AllowedPaths>,
     app: tauri::AppHandle,
     ocr: State<'_, NativeOcrState>,
@@ -336,12 +338,17 @@ async fn ocr_native_page(
         let n = File::open(&canon).and_then(|mut f| f.read(&mut head)).map_err(|e| format!("Failed to read file: {e}"))?;
         if doc_check::sniff(&head[..n]) == Some(doc_check::DocumentKind::Pdf) {
             let bytes = inspect::cached_pdf_for_stamp(&canon, expected_stamp.as_deref())?;
-            with_native_ocr(&state, paths, |o| {
-                o.pdf_pages(&bytes, &[page], dpi.clamp(72.0, 400.0))?.into_iter().next().ok_or_else(|| "page not rendered".to_string())
+            let dpi = dpi.clamp(72.0, 400.0);
+            with_native_ocr(&state, paths, |o| match region {
+                Some(rect) => o.pdf_region(&bytes, page, rect, dpi),
+                None => o.pdf_pages(&bytes, &[page], dpi)?.into_iter().next().ok_or_else(|| "page not rendered".to_string()),
             })
         } else {
             let bytes = std::fs::read(&canon).map_err(|e| format!("Failed to read file: {e}"))?;
-            with_native_ocr(&state, paths, |o| o.image(&bytes))
+            with_native_ocr(&state, paths, |o| match region {
+                Some(rect) => o.image_region(&bytes, rect),
+                None => o.image(&bytes),
+            })
         }
     })
     .await

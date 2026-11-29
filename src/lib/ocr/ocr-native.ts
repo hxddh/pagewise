@@ -59,13 +59,19 @@ export function disableNativeOcr(): void {
 }
 
 /** The engine's lines on one page, and its pixel → PDF mapping. */
-async function readNative(path: string, page: number, dpi: number): Promise<{ lines: NativeLine[]; toPdf: PixelToPdf }> {
+async function readNative(
+  path: string,
+  page: number,
+  dpi: number,
+  region?: PdfRect,
+): Promise<{ lines: NativeLine[]; toPdf: PixelToPdf }> {
   const expectedStamp = docCache.get(path)?.stamp;
   const out = await invokeCmd<NativePageOut>("ocr_native_page", {
     path,
     page,
     dpi,
     ...(expectedStamp ? { expectedStamp } : {}),
+    ...(region ? { region: [region.x, region.y, region.width, region.height] } : {}),
   });
   const [a, b, c, d, e, f] = out.toPdf;
   return { lines: out.lines, toPdf: (x, y) => [a * x + b * y + e, c * x + d * y + f] };
@@ -118,6 +124,18 @@ export function linesInside(
 export async function recognizeNativeIn(path: string, page: number, rects: readonly PdfRect[], pageText: string, dpi: number): Promise<OcrPage> {
   const { lines, toPdf } = await readNative(path, page, dpi);
   return ocrPageFrom(nativeLayout(linesInside(lines, toPdf, rects, pageText)), toPdf);
+}
+
+/** Regions are small: read them at the engine's highest resolution. */
+const REGION_DPI = 400;
+
+/**
+ * The text inside `region` (absolute PDF points, bottom-left origin) on a
+ * scan, read on its own at a higher resolution than the page (v31 A9).
+ */
+export async function recognizeNativeRegion(path: string, page: number, region: PdfRect): Promise<string> {
+  const { lines, toPdf } = await readNative(path, page, REGION_DPI, region);
+  return ocrPageFrom(nativeLayout(lines), toPdf).text;
 }
 
 /**
