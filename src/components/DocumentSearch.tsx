@@ -164,14 +164,17 @@ export function DocumentSearch({ doc, onJumpToPage, onClearHighlight, containerR
         });
         return;
       }
-      if (open && (e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "g") {
+      // Escape hides the bar but leaves the hits lit while the query stands,
+      // so the chord goes on stepping through them (v31.1).
+      const live = open || (query.trim() !== "" && !isOverlayOpen());
+      if (live && (e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "g") {
         e.preventDefault();
         stepHit(e.shiftKey ? -1 : 1);
       }
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [open, stepHit]);
+  }, [open, query, stepHit]);
 
   useEffect(() => {
     const onOpen = (e: Event) => {

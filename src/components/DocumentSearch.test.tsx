@@ -138,3 +138,34 @@ describe("DocumentSearch while pages are read in the background (v31 R-11)", () 
     expect(onJumpToPage).toHaveBeenLastCalledWith(3, "risk");
   });
 });
+
+describe("stepping after the bar is dismissed (v31.1)", () => {
+  it("Cmd+G and Shift+Cmd+G go on through the hits Escape left lit", async () => {
+    Element.prototype.scrollIntoView ??= () => {};
+    const withRisk = {
+      ...doc,
+      pages: [doc.pages[0]!, { page: 2, text: "a second page that also covers the risk register in detail", source: "native" as const }],
+    };
+    docCache.set(withRisk);
+    const { view, onJumpToPage } = await openAndSearch("risk");
+    await vi.waitFor(() => expect(view.getAllByText("preview.pageHit").length).toBe(2));
+    const input = view.getByPlaceholderText("preview.searchPlaceholder");
+    fireEvent.keyDown(input, { key: "ArrowDown" });
+    expect(onJumpToPage).toHaveBeenLastCalledWith(2, "risk");
+    fireEvent.keyDown(input, { key: "Escape" });
+    await vi.waitFor(() => expect(view.queryByPlaceholderText("preview.searchPlaceholder")).toBeNull());
+    fireEvent.keyDown(window, { key: "g", metaKey: true });
+    expect(onJumpToPage).toHaveBeenLastCalledWith(1, "risk");
+    fireEvent.keyDown(window, { key: "g", metaKey: true, shiftKey: true });
+    expect(onJumpToPage).toHaveBeenLastCalledWith(2, "risk");
+  });
+
+  it("does nothing once the search is closed and cleared", async () => {
+    docCache.set(doc);
+    const { view, onJumpToPage } = await openAndSearch("risk");
+    await vi.waitFor(() => expect(view.getByText("preview.pageHit")).toBeTruthy());
+    fireEvent.click(view.getByLabelText("preview.closeSearch"));
+    fireEvent.keyDown(window, { key: "g", metaKey: true });
+    expect(onJumpToPage).not.toHaveBeenCalled();
+  });
+});
