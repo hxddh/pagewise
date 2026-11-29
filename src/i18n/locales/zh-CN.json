@@ -321,7 +321,6 @@
     "testing": "测试中…",
     "testSuccess": "已连接 · {{reply}}",
     "saved": "设置已保存",
-    "loading": "加载设置中…",
     "unsaved": "有未保存的更改",
     "saving": "保存中…",
     "saveFailed": "保存失败",

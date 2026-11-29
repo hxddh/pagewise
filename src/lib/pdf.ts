@@ -78,10 +78,6 @@ export function setActivePdfPath(path: string | null): void {
   if (path && pdfDocCache.has(path)) clearPdfBytesCache(path);
 }
 
-export function activePdfPath(): string | null {
-  return pdfActivePath;
-}
-
 export function clearPdfBytesCache(onlyPath?: string): void {
   if (onlyPath !== undefined) {
     const prev = pdfBytesCache.get(onlyPath);

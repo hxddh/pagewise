@@ -144,19 +144,6 @@ export async function updateRecentProgress(
   });
 }
 
-export async function removeRecentFiles(paths: string[]): Promise<RecentFile[]> {
-  return runtime.withStoreLock(async () => {
-    const existing = await readRecentFiles();
-    if (paths.length === 0) return existing;
-    const removeSet = new Set(paths);
-    const s = await runtime.store();
-    const updated = existing.filter((f) => !removeSet.has(f.path));
-    await s.set(KEY, updated);
-    await s.save();
-    return updated;
-  });
-}
-
 export async function reconcileRecentFiles(
   statuses: ReadonlyMap<string, "granted" | "offline" | "denied">,
 ): Promise<RecentFile[]> {

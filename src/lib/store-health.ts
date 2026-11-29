@@ -207,11 +207,6 @@ export function reportWriteSucceeded(storeOrKind: string): void {
   }
 }
 
-/** True when any store has an unsaved write failure or held-back (`full`/`newer`) edit. */
-export function hasUnsavedWork(): boolean {
-  return failedWrites.length > 0 || heldBackStores.size > 0;
-}
-
 /**
  * The kinds whose most recent write failed, in the order they started failing.
  * The same array until something changes (`useSyncExternalStore` needs that).

@@ -204,12 +204,3 @@ export function extractUserText(message: UIMessage): string {
   return parts.join("\n");
 }
 
-export function extractAssistantText(message: UIMessage): string {
-  const parts: string[] = [];
-  for (const part of message.parts) {
-    if (part.type === "text" && part.text?.trim()) parts.push(part.text.trim());
-    else if (part.type === "reasoning" && part.text?.trim()) parts.push(part.text.trim());
-  }
-  return parts.join("\n\n").trim();
-}
-

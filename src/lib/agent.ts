@@ -1,6 +1,5 @@
 import {
   ToolLoopAgent,
-  stepCountIs,
   InvalidToolInputError,
   type Instructions,
   type StopCondition,
@@ -103,8 +102,10 @@ const stopMetaToolLoop: StopCondition<any, any> = ({ steps }) =>
  * the two were written out separately until 21.0, so changing the rule meant
  * changing it twice, and a test of the default would not see the run's.
  */
-function stopWhenFor(maxSteps: number): StopCondition<any, any>[] {
-  return [stepCountIs(maxSteps), stopMetaToolLoop];
+export function stopWhenFor(maxSteps: () => number): StopCondition<any, any>[] {
+  // Read on every step: a steer raises `runMaxSteps` after `prepareCall`, and a
+  // fixed `stepCountIs` would end the run on that tool call, answerless (v31 R-05).
+  return [({ steps }) => steps.length >= maxSteps(), stopMetaToolLoop];
 }
 
 /**
@@ -227,7 +228,7 @@ export function createDocAgent() {
     instructions: SYSTEM_INSTRUCTIONS,
     tools,
     toolsContext: buildToolsContext(defaultRuntime),
-    stopWhen: stopWhenFor(DEFAULT_MAX_AGENT_STEPS),
+    stopWhen: stopWhenFor(() => DEFAULT_MAX_AGENT_STEPS),
     // A provider that accepts the connection and then goes quiet used to leave
     // the run streaming with no end and no error. See agent-timeouts.ts for why
     // each number is as generous as it is.
@@ -353,7 +354,7 @@ export function createDocAgent() {
           rest.prompt as ReadonlyArray<{ role: string; content: unknown }> | undefined,
           viewHint,
         ) as typeof rest.prompt,
-        stopWhen: stopWhenFor(runMaxSteps),
+        stopWhen: stopWhenFor(() => runMaxSteps),
         model: resolveModel(settings),
         reasoning: runReasoning,
         maxOutputTokens: MAX_OUTPUT_TOKENS,
