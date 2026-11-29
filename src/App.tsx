@@ -4,7 +4,7 @@ import { subscribeStoreProblem, subscribeStoreUnreadable, subscribeWriteHealth }
 import { useWorkbench } from "./session/useWorkbench";
 import { useI18n } from "./i18n";
 import { openUrl } from "@tauri-apps/plugin-opener";
-import { releaseToOffer } from "./lib/update-check";
+import { markReleaseOffered, releaseToOffer } from "./lib/update-check";
 import { resolveAppVersion } from "./lib/app-version";
 import { isTauriRuntime } from "./lib/runtime";
 import { DropOverlay } from "./components/DropOverlay";
@@ -184,7 +184,7 @@ function AppContent() {
     [showToast, t],
   );
 
-  // A newer release, offered once, as a link to its page (v31 E8): checked at
+  // A newer release, offered until answered, as a link to its page (v31 E8): checked at
   // most once a day, after start-up has settled, and silent when offline.
   useEffect(() => {
     if (!isTauriRuntime()) return;
@@ -195,7 +195,12 @@ function AppContent() {
         if (!release || cancelled) return;
         showToast(t("toast.updateAvailable", { version: release.version }), "default", {
           label: t("toast.updateDownload"),
-          onClick: () => void openUrl(release.url).catch(() => {}),
+          onClick: () => {
+            markReleaseOffered(release.version);
+            void openUrl(release.url).catch(() => {});
+          },
+          // Stays until answered; closed unanswered, it comes back with the next check (v31.1).
+          onDismiss: () => markReleaseOffered(release.version),
         });
       })();
     }, UPDATE_CHECK_DELAY_MS);

@@ -11,6 +11,11 @@ import {
 export interface ToastAction {
   label: string;
   onClick: () => void;
+  /**
+   * Told when the reader dismisses the toast without acting on it. A toast
+   * with one stays until they do either: it needs an answer (v31.1).
+   */
+  onDismiss?: () => void;
 }
 
 export interface Toast {
@@ -45,6 +50,7 @@ export function ToastProvider({ children }: { children: ReactNode }) {
     (message: string, tone: Toast["tone"] = "default", action?: ToastAction) => {
       const id = crypto.randomUUID();
       setToasts((t) => [...t, { id, message, tone, ...(action ? { action } : {}) }]);
+      if (action?.onDismiss) return;
       const durationMs = action ? 5500 : 3200;
       const timer = window.setTimeout(() => dismissToast(id), durationMs);
       timers.current.set(id, timer);
