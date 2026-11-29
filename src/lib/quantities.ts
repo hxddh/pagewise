@@ -548,6 +548,18 @@ export function statedIn(q: Quantity, context: readonly Quantity[]): boolean {
 const LOSS_DIRECTION =
   /\b(?:loss(?:es)?|lost|declin(?:e|ed|es|ing)|decreas(?:e|ed|es|ing)|fell|fall(?:s|en|ing)?|dropp(?:ed|ing)|drops?|deficit|shortfall|negative|down|lower|reduc(?:ed|tion|ing)|shr[ai]nk|shrunk|contract(?:ed|ion)|slump(?:ed)?|plunged?|tumbled?)\b|亏损|亏|下降|减少|下滑|下跌|降低|回落|缩减|萎缩|负增长|跌/i;
 
+/** The clause of `text` (between , ; : and sentence ends) that holds `figure`; the whole text when it is not found. */
+function clauseOf(text: string, figure: string): string {
+  const at = text.indexOf(figure.normalize("NFKC"));
+  if (at < 0) return text;
+  const BOUNDARY = /[,;:，；：。!?！？]/;
+  let start = at;
+  while (start > 0 && !BOUNDARY.test(text[start - 1]!)) start -= 1;
+  let end = at + figure.length;
+  while (end < text.length && !BOUNDARY.test(text[end]!)) end += 1;
+  return text.slice(start, end);
+}
+
 /** Whether a figure carries an explicit plus, also after a currency (`USD +3.2`; Codex on #182). */
 const signedPositive = (text: string) => /^[^\d]*\+/.test(text.normalize("NFKC"));
 
@@ -556,10 +568,14 @@ export function unstatedQuantities(claim: string, context: string): Quantity[] {
   // v31 R-03: with a loss / decline word in the claim, a positive figure the
   // claim did not sign itself is matched by magnitude against a negative one.
   // `+3.2%` against `-3.2%` is still caught: the claim wrote the sign.
-  const lossWorded = LOSS_DIRECTION.test(claim.normalize("NFKC"));
+  // The direction word must be in the figure's own clause: "Despite a loss in
+  // customers, net income was $3.2 million" says nothing about net income's
+  // sign (Codex on #182).
+  const text = claim.normalize("NFKC");
+  const lossWorded = (q: Quantity) => LOSS_DIRECTION.test(clauseOf(text, q.text));
   return quantities(claim).filter(
     (q) =>
       !statedIn(q, ctx) &&
-      !(lossWorded && q.value > 0 && !signedPositive(q.text) && statedIn({ ...q, value: -q.value, base: -q.base }, ctx)),
+      !(q.value > 0 && !signedPositive(q.text) && lossWorded(q) && statedIn({ ...q, value: -q.value, base: -q.base }, ctx)),
   );
 }

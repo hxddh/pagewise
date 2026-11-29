@@ -160,3 +160,11 @@ describe("a sign written after a currency (Codex on #182)", () => {
     expect(unstatedQuantities("Net loss was USD 3.2 million", "Net loss was (USD 3.2 million).")).toEqual([]);
   });
 });
+
+describe("a loss word in another clause (Codex on #182)", () => {
+  it("does not excuse a figure it does not describe", () => {
+    const source = "Despite a loss in customers, net income was ($3.2 million).";
+    expect(unstatedQuantities("Despite a loss in customers, net income was $3.2 million", source).length).toBeGreaterThan(0);
+    expect(unstatedQuantities("Net loss was $3.2 million", "Net loss was ($3.2 million).")).toEqual([]);
+  });
+});

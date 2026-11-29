@@ -94,6 +94,13 @@ function claimStatesStruck(claim: string, struck: string, quote: string): boolea
   const struckQs = quantities(plainStruck, { implicit: true });
   const keptQs = quantities(remainder, { implicit: true });
   if (quantities(claim).some((q) => statedIn(q, struckQs) && !statedIn(q, keptQs))) return true;
+  // The struck phrase as a whole: a revision that only adds "not" keeps every
+  // struck word ("may assign this Agreement" → "may not assign this
+  // Agreement"), and a sentence repeating the struck wording states it
+  // (Codex on #182).
+  const phrase = (t: string) => t.replace(INLINE_TAG_RE, " ").normalize("NFKC").toLowerCase().replace(/[^\p{L}\p{N}]+/gu, " ").trim();
+  const struckPhrase = phrase(plainStruck);
+  if (struckPhrase.length >= 6 && phrase(claim).includes(struckPhrase) && !phrase(remainder).includes(struckPhrase)) return true;
   return tokensOf(plainStruck)
     .filter((tok) => (/^[㐀-鿿]/.test(tok) ? !keptText.includes(tok) : !kept.has(tok)))
     .some((tok) =>

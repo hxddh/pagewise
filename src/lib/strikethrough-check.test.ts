@@ -100,3 +100,11 @@ describe("a struck amount restated at another scale (Codex on #182)", () => {
     expect(struckOutMismatch(undefined, undefined, undefined, quote, "The setup fee is $350 per site.")).toEqual([]);
   });
 });
+
+describe("a revision that only adds a negation (Codex on #182)", () => {
+  it("still flags the struck permission", () => {
+    const quote = "The Licensee <s>may assign this Agreement</s> may not assign this Agreement.";
+    expect(struckOutMismatch(undefined, undefined, undefined, quote, "The Licensee may assign this Agreement.").length).toBe(1);
+    expect(struckOutMismatch(undefined, undefined, undefined, quote, "The Licensee may not assign this Agreement.")).toEqual([]);
+  });
+});
