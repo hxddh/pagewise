@@ -153,53 +153,44 @@ function scriptedReply(step, q, dump) {
 // ---- one question ----------------------------------------------------------------
 
 /** The assistant text an SSE body carries. */
-function textOfSse(body) {
-  let out = "";
+/**
+ * The JSON events of an OpenAI-style stream. The SSE format allows `data:`
+ * with or without a space after it, and providers differ (31.0: GitHub
+ * Models' replies were never read as finished, and every question timed out).
+ */
+function sseEvents(body) {
+  const events = [];
   for (const line of body.split("\n")) {
-    if (!line.startsWith("data: ") || line.includes("[DONE]")) continue;
+    const m = /^data:\s?(.*)$/.exec(line.trimEnd());
+    if (!m || m[1] === "[DONE]") continue;
     try {
-      const j = JSON.parse(line.slice(6));
-      out += j.choices?.[0]?.delta?.content ?? "";
+      events.push(JSON.parse(m[1]));
     } catch {
       /* a keep-alive or a partial line */
     }
   }
-  return out;
+  return events;
 }
 
-/**
- * The names of the tools a step called (24.0). A streamed call carries its
- * name once, in the first delta for its index; the arguments follow in later
- * deltas without it.
- */
+function textOfSse(body) {
+  return sseEvents(body).map((j) => j.choices?.[0]?.delta?.content ?? j.choices?.[0]?.message?.content ?? "").join("");
+}
+
 function toolNamesOfSse(body) {
-  const names = [];
-  for (const line of body.split("\n")) {
-    if (!line.startsWith("data: ") || line.includes("[DONE]")) continue;
-    try {
-      const j = JSON.parse(line.slice(6));
-      for (const call of j.choices?.[0]?.delta?.tool_calls ?? []) {
-        if (call.function?.name) names.push(call.function.name);
-      }
-    } catch {
-      /* a keep-alive or a partial line */
-    }
-  }
-  return names;
+  return sseEvents(body).flatMap((j) => (j.choices?.[0]?.delta?.tool_calls ?? []).map((c) => c.function?.name).filter(Boolean));
 }
 
 function usageOfSse(body) {
-  let usage = null;
-  for (const line of body.split("\n")) {
-    if (!line.startsWith("data: ") || line.includes("[DONE]")) continue;
-    try {
-      const j = JSON.parse(line.slice(6));
-      if (j.usage) usage = j.usage;
-    } catch {
-      /* ignore */
-    }
-  }
-  return usage;
+  return sseEvents(body).reduce((usage, j) => j.usage ?? usage, null);
+}
+
+/**
+ * Why the model stopped, read from the events rather than matched as text.
+ * Anything but a tool call ends the turn; a reply with no reason at all is
+ * reported, so a provider's odd stream is seen instead of timing out.
+ */
+function finishOfSse(body) {
+  return sseEvents(body).reduce((reason, j) => j.choices?.[0]?.finish_reason ?? reason, null);
 }
 
 /**
@@ -292,9 +283,12 @@ async function ask(browser, q, run) {
       }
     }
     const text = textOfSse(sse);
-    steps.push({ step, text: text.slice(0, 20_000), usage: usageOfSse(sse), tools: toolNamesOfSse(sse) });
+    const finish = finishOfSse(sse);
+    steps.push({ step, text: text.slice(0, 20_000), usage: usageOfSse(sse), tools: toolNamesOfSse(sse), finish });
+    if (!SCRIPTED) process.stderr.write(`  step ${step}: ${sse.length} bytes, finish ${finish ?? "none"}\n`);
     await route.fulfill({ status: 200, headers: { "content-type": "text/event-stream" }, body: sse });
-    if (/"finish_reason":"stop"/.test(sse)) answered({ text });
+    if (finish && finish !== "tool_calls") answered({ text });
+    else if (!finish) answered({ error: `no finish_reason in the reply: ${sse.slice(0, 200)}` });
   });
 
   await p.goto(APP, { waitUntil: "load" });
