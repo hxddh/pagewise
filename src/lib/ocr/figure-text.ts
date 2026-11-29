@@ -16,8 +16,8 @@ import { pagesWithFigures, figuresOnPage } from "../figures";
 import { MIN_INDEX_CHARS } from "../page-text-merge";
 import type { TextItemRect } from "../types";
 import { nativeOcrAvailable, recognizeNativeIn } from "./ocr-native";
-import { ocrEnabled } from "./ocr-service";
-import { readOcrDoc, writeOcrDoc, type StoredOcrPage } from "./ocr-store";
+import { ocrEnabled, onEngine } from "./ocr-service";
+import { FIGURES_SECTION, readOcrDoc, writeOcrDoc, type StoredOcrPage } from "./ocr-store";
 import { ocrTextReplaced } from "./ocr-events";
 
 /** Figures hold small type: read at the resolution Chinese pages get. */
@@ -32,9 +32,10 @@ interface FigureState {
 
 const docs = new Map<string, FigureState>();
 
-/** The runs read inside a page's figures, when they have been. */
+/** The runs read inside a page's figures, when they have been, for the snapshot open now. */
 export function figureRuns(path: string, page: number): TextItemRect[] {
-  return docs.get(path)?.pages.get(page)?.items ?? [];
+  const state = docs.get(path);
+  return state && state.stamp === docCache.get(path)?.stamp ? (state.pages.get(page)?.items ?? []) : [];
 }
 
 function apply(path: string, read: StoredOcrPage): void {
@@ -50,14 +51,14 @@ export async function readFigureText(path: string): Promise<void> {
   if (!doc || doc.kind !== "pdf" || !doc.identity || !ocrEnabled()) return;
   const prior = docs.get(path);
   if (prior && prior.identity === doc.identity && prior.stamp === doc.stamp) return;
-  prior?.abort.abort();
+  forgetFigureText(path);
   const candidates = pagesWithFigures(doc.figures);
   if (candidates.length === 0 || !(await nativeOcrAvailable())) return;
   const state: FigureState = { identity: doc.identity, stamp: doc.stamp, pages: new Map(), abort: new AbortController() };
   docs.set(path, state);
   const live = () => !state.abort.signal.aborted && docs.get(path) === state && docCache.get(path)?.stamp === state.stamp;
 
-  for (const p of await readOcrDoc(state.identity, "figures")) {
+  for (const p of await readOcrDoc(state.identity, FIGURES_SECTION)) {
     if (!live()) return;
     state.pages.set(p.page, p);
     apply(path, p);
@@ -74,9 +75,9 @@ export async function readFigureText(path: string): Promise<void> {
       const started = performance.now();
       let read;
       try {
-        read = await recognizeNativeIn(path, page, rects, own.text, FIGURE_DPI);
+        read = await onEngine(path, () => recognizeNativeIn(path, page, rects, own.text, FIGURE_DPI), { background: true });
       } catch {
-        // Engine busy, file changed, or gone: try again on the next open.
+        // File changed, document closed, or the read failed: try again on the next open.
         return;
       }
       if (!live()) return;
@@ -87,7 +88,7 @@ export async function readFigureText(path: string): Promise<void> {
     }
   } finally {
     // Pages with nothing in their figures are kept too, so they are not read again.
-    if (dirty) void writeOcrDoc(state.identity, "figures", state.pages.values()).catch(() => {});
+    if (dirty) void writeOcrDoc(state.identity, FIGURES_SECTION, state.pages.values()).catch(() => {});
   }
 }
 

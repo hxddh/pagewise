@@ -1,3 +1,4 @@
+import { NATIVE_SECTION } from "./ocr-store";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 /**
@@ -44,13 +45,14 @@ vi.mock("../invoke-cmd", () => ({
 vi.mock("../runtime", () => ({ isTauriRuntime: () => true }));
 vi.mock("../doc-cache", () => ({ docCache: { get: () => ({ kind: "pdf", stamp: "stamp-1" }) } }));
 
-const { __resetOcrServiceForTests, cancelQueuedOcr, configureOcr, flushOcr, ocrEnabled, ocrPage, ocrQueueState, restoreOcr } =
+const { __resetOcrServiceForTests, cancelQueuedOcr, configureOcr, flushOcr, forgetOcr, ocrEnabled, ocrPage, ocrQueueState, onEngine, restoreOcr } =
   await import("./ocr-service");
 const { __resetNativeOcrForTests, calibrated, recognizeNativeRegion } = await import("./ocr-native");
 const { OCR_TRUSTED_CONFIDENCE } = await import("./ocr-result");
 
 const PATH = "/scan.pdf";
 const ID = "fnv1a64:feedface:200";
+const REGION = { x: 60, y: 675, width: 150, height: 40 };
 
 beforeEach(() => {
   disk.clear();
@@ -84,7 +86,7 @@ describe("local OCR with the native engine (v31)", () => {
     await ocrPage(PATH, 1);
     await flushOcr(PATH);
     const file = JSON.parse(disk.get(ID)!) as { sections: Record<string, unknown[]> };
-    expect(Object.keys(file.sections).sort()).toEqual(["eng", "native-2"]);
+    expect(Object.keys(file.sections).sort()).toEqual(["eng", NATIVE_SECTION]);
 
     __resetOcrServiceForTests();
     const back = await restoreOcr(PATH, ID);
@@ -158,6 +160,29 @@ describe("native OCR under trouble (v31, Codex on #178)", () => {
     expect((await restoreOcr(PATH, ID)).map((p) => p.page)).toEqual([1]);
   });
 
+  it("reads again what the previous native build laid out as whole lines (Codex on #186)", async () => {
+    disk.set(ID, JSON.stringify({ v: 2, sections: { "native-2": [{ p: 1, c: 92, ms: 1, t: "old whole-line text", w: [], b: [] }] } }));
+    expect(await restoreOcr(PATH, ID)).toEqual([]);
+    expect((await ocrPage(PATH, 1))?.text).toBe("Native reading here");
+  });
+
+  it("stops using the engine after a region read times out, and runs no read queued behind it (Codex on #186)", async () => {
+    vi.useFakeTimers();
+    try {
+      await restoreOcr(PATH, ID);
+      const stuck = onEngine(PATH, () => new Promise<never>(() => {})).catch((e: Error) => e.message);
+      const queued = vi.fn(async () => "figure");
+      const behind = onEngine(PATH, queued, { background: true }).catch((e: Error) => e.message);
+      await vi.advanceTimersByTimeAsync(91_000);
+      expect(await stuck).toBe("OCR timed out");
+      expect(await behind).toBe("OCR off");
+      expect(queued).not.toHaveBeenCalled();
+      expect(ocrEnabled()).toBe(false);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   it("stops using the engine for the session after a page times out", async () => {
     vi.useFakeTimers();
     try {
@@ -199,5 +224,37 @@ describe("one page at a time, readers first", () => {
     }
     await Promise.all([first, swept, asked, again, reasked]);
     expect(order).toEqual([1, 3, 2]);
+  });
+
+  it("queues a region read on the one engine, ahead of the sweep, and a figure read behind it (v31.1)", async () => {
+    await restoreOcr(PATH, ID);
+    gated = true;
+    const order: string[] = [];
+    const page1 = ocrPage(PATH, 1, { background: true }).then(() => order.push("page 1"));
+    const page2 = ocrPage(PATH, 2, { background: true }).then(() => order.push("page 2"));
+    await vi.waitFor(() => expect(gates).toHaveLength(1));
+    const figure = onEngine(PATH, () => recognizeNativeRegion(PATH, 5, REGION), { background: true }).then(() => order.push("figure"));
+    const region = onEngine(PATH, () => recognizeNativeRegion(PATH, 1, REGION)).then(() => order.push("region"));
+    await Promise.resolve();
+    // Page 1 holds the engine: nothing else reaches Rust until it is done.
+    expect(gates).toHaveLength(1);
+    expect(ocrQueueState(PATH)).toEqual({ current: 1, queued: 1 });
+    for (let i = 0; i < 4; i++) {
+      release();
+      await vi.waitFor(() => expect(order).toHaveLength(i + 1));
+    }
+    await Promise.all([page1, page2, figure, region]);
+    expect(order).toEqual(["page 1", "region", "page 2", "figure"]);
+  });
+
+  it("drops a queued engine read when the document closes", async () => {
+    await restoreOcr(PATH, ID);
+    gated = true;
+    void ocrPage(PATH, 1);
+    await vi.waitFor(() => expect(gates).toHaveLength(1));
+    const region = onEngine(PATH, () => recognizeNativeRegion(PATH, 1, REGION));
+    forgetOcr(PATH);
+    await expect(region).rejects.toThrow();
+    release();
   });
 });

@@ -9,7 +9,7 @@ import type { PdfRect, TextItemRect } from "./types";
 const geo = (it: TextItemRect): PdfRect => it.layout ?? it.rect;
 
 export const MIN_QUOTE_CHARS = 6;
-export const MAX_QUOTE_ITEMS = 40;
+export const MAX_QUOTE_ITEMS = 120; // a scanned Chinese line is a run per character (v31.1)
 
 export type LocateOutcome =
   /** `skipped`: for an elided quote, the page's words each ellipsis stands for (v31 R-04). */

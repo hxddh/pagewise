@@ -1,5 +1,33 @@
-import { describe, expect, it } from "vitest";
-import { regionSnapshot } from "./region-snapshot";
+import { describe, expect, it, vi } from "vitest";
+import { readRegion, regionSnapshot } from "./region-snapshot";
+
+const engine: string[] = [];
+vi.mock("../../lib/pdf", () => ({ extractRegion: vi.fn(async () => ({ text: "[Image: X4]", table: null })) }));
+vi.mock("../../lib/finding-anchors", () => ({
+  pageRuns: vi.fn(async () => ({ source: "ocr", items: [{ text: "page words", rect: { x: 0, y: 0, width: 612, height: 792 } }] })),
+}));
+vi.mock("../../lib/ocr/ocr-native", () => ({
+  nativeOcrAvailable: async () => true,
+  recognizeNativeRegion: vi.fn(async () => {
+    engine.push("region");
+    return "Region words";
+  }),
+}));
+vi.mock("../../lib/ocr/ocr-service", () => ({
+  // The one engine's queue: nothing reaches it but through here.
+  onEngine: vi.fn(async (_path: string, read: () => Promise<string>, options?: { background?: boolean }) => {
+    engine.push(options?.background ? "queued behind the sweep" : "queued ahead");
+    return read();
+  }),
+}));
+
+describe("readRegion on a scan (v31.1)", () => {
+  it("reads the region on the OCR service's engine, ahead of its sweep", async () => {
+    const geometry = { view: [0, 0, 612, 792] } as unknown as Parameters<typeof readRegion>[3];
+    expect(await readRegion("/scan.pdf", 2, { x: 60, y: 40, width: 150, height: 40 }, geometry)).toBe("Region words");
+    expect(engine).toEqual(["queued ahead", "region"]);
+  });
+});
 
 describe("regionSnapshot", () => {
   it("keeps the words a region contains", () => {

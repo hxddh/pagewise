@@ -14,7 +14,7 @@ import { invokeCmd } from "../invoke-cmd";
 import { isTauriRuntime } from "../runtime";
 import { docCache } from "../doc-cache";
 import type { PdfRect } from "../types";
-import { ocrPageFrom, type OcrPage, type OcrPageIn, type OcrWordIn, type PixelToPdf } from "./ocr-result";
+import { CJK, ocrPageFrom, type OcrPage, type OcrPageIn, type OcrWordIn, type PixelToPdf } from "./ocr-result";
 
 export interface NativeLine {
   text: string;
@@ -140,7 +140,8 @@ export async function recognizeNativeRegion(path: string, page: number, region: 
 
 /**
  * Line assembly: PP-OCR detects a widely spaced heading as one box per word.
- * Boxes on the same row whose gap is under one text height are one line.
+ * Boxes on the same row under 0.6 of a text height apart are one line — not a
+ * whole height (v31.1): narrow table columns sit 0.67–0.98 apart in the corpus.
  */
 function assembleLines(lines: readonly NativeLine[]): NativeLine[][] {
   const box = (l: NativeLine) => {
@@ -157,7 +158,7 @@ function assembleLines(lines: readonly NativeLine[]): NativeLine[][] {
       const lh = last.y1 - last.y0;
       const sameRow = Math.abs((last.y0 + last.y1) / 2 - (b.y0 + b.y1) / 2) < Math.min(h, lh) * 0.5;
       const gap = b.x0 - last.x1;
-      return sameRow && gap >= 0 && gap < Math.max(h, lh);
+      return sameRow && gap >= 0 && gap < Math.max(h, lh) * 0.6;
     });
     if (row) row.push(l);
     else out.push([l]);
@@ -165,10 +166,14 @@ function assembleLines(lines: readonly NativeLine[]): NativeLine[][] {
   return out;
 }
 
+/** A Latin word, or one CJK character: Chinese is set without spaces. */
+const WORD = new RegExp(`${CJK.source}|(?:(?!${CJK.source})\\S)+`, "g");
+
 /**
  * A line's words, boxes in proportion to character count and touching: the
  * engine has already split lines at column gutters, so no gap inside one may
- * read as one. Word runs are what the reading-order matcher follows (14.0).
+ * read as one. Word runs are what the reading-order matcher follows (14.0),
+ * and what a located quote lights: one per CJK character (v31.1).
  */
 function wordsOf(line: NativeLine): OcrWordIn[] {
   const xs = line.quad.map((p) => p[0]);
@@ -176,7 +181,7 @@ function wordsOf(line: NativeLine): OcrWordIn[] {
   const [x0, x1, y0, y1] = [Math.min(...xs), Math.max(...xs), Math.min(...ys), Math.max(...ys)];
   const text = line.text.trim();
   if (!text) return [];
-  const tokens = [...text.matchAll(/\S+/g)];
+  const tokens = [...text.matchAll(WORD)];
   const perChar = (x1 - x0) / Math.max(1, [...text].length);
   const starts = tokens.map((m) => [...text.slice(0, m.index)].length);
   return tokens.map((m, i) => ({

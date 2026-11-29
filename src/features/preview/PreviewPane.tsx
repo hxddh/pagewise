@@ -32,7 +32,7 @@ import { RegionSelectLayer } from "./RegionSelectLayer";
 import { PageScroller, type SubPageScrollTarget } from "./PageScroller";
 import { PageGutter, type PageMarginBox } from "./PageGutter";
 import { ReadingLine } from "./ReadingLine";
-import { regionSnapshot } from "./region-snapshot";
+import { readRegion } from "./region-snapshot";
 import { useMarkRevision } from "./useMarks";
 import { useRevealedCitation, useSearchHit } from "./useSearchHit";
 import { CitationHighlight, type RevealedCitation } from "./CitationHighlight";
@@ -41,10 +41,7 @@ import { sidebarTabState } from "./sidebar-tabs";
 import { addMark, getMarks } from "../../lib/mark-store";
 import { getFindings } from "../../lib/finding-store";
 import { placeFinding } from "../../lib/finding-anchors";
-import { extractRegion, getPageGeometry } from "../../lib/pdf";
-import { pageRuns } from "../../lib/finding-anchors";
-import { regionToPdf, wordsInRegion } from "../../lib/ocr/ocr-region";
-import { nativeOcrAvailable, recognizeNativeRegion } from "../../lib/ocr/ocr-native";
+import { getPageGeometry } from "../../lib/pdf";
 import { clientRectToPageRect } from "./selection-quote";
 import { displayUrl, parseInternalGotoPage } from "../../lib/safe-link";
 import type { LoadedDocument, PdfRect } from "../../lib/types";
@@ -173,6 +170,8 @@ function PreviewPaneInner({
     text: string;
     x: number;
     y: number;
+    box: { left: string; top: string; width: string; height: string }; // % of the page, shown while it is read
+    reading?: boolean;
   } | null>(null);
   const marginInputRef = useRef<HTMLInputElement | null>(null);
   const markRevision = useMarkRevision(doc.path);
@@ -775,6 +774,7 @@ function PreviewPaneInner({
           {citationRects && citationRects.length > 0 && (
             <CitationHighlight path={doc.path} page={slotPage} rects={citationRects} />
           )}
+          {pendingRegion?.page === slotPage && <div className="pdf-region-band" style={pendingRegion.box} />}
           <RegionSelectLayer
             active={regionMode || altRegionActive}
             seed={altDragSeed?.page === slotPage ? altDragSeed : null}
@@ -790,25 +790,14 @@ function PreviewPaneInner({
                 const geometry = await getPageGeometry(doc.path, slotPage);
                 if (quoteRun.current !== run) return;
                 const pdfRect = clientRectToPageRect(rect, pageBox, geometry);
-                let text = "";
-                try {
-                  text = regionSnapshot(await extractRegion(doc.path, slotPage, pdfRect));
-                } catch {
-                  // A region with no readable text is normal on a scan.
-                }
-                if (!text.trim()) {
-                  const runs = await pageRuns(doc.path, slotPage);
-                  if (runs.source === "ocr") {
-                    // Read the region itself, closer than the page was (v31 A9); else the page's words in it.
-                    text = (await nativeOcrAvailable())
-                      ? await recognizeNativeRegion(doc.path, slotPage, regionToPdf(pdfRect, geometry.view)).catch(() => "")
-                      : "";
-                    if (!text.trim()) text = wordsInRegion(runs.items, pdfRect, geometry.view, geometry);
-                  }
-                }
+                const [x, y, w, h] = [rect.left - pageBox.left, rect.top - pageBox.top, rect.width, rect.height];
+                const box = { left: `${(100 * x) / pageBox.width}%`, top: `${(100 * y) / pageBox.height}%`, width: `${(100 * w) / pageBox.width}%`, height: `${(100 * h) / pageBox.height}%` };
+                // The box and its actions show at once; its words follow (v31.1).
+                if (onAskAboutSelection) setPendingRegion({ page: slotPage, pdfRect, text: "", x: anchorX, y: anchorY, box, reading: true });
+                const text = await readRegion(doc.path, slotPage, pdfRect, geometry).catch(() => "");
                 if (quoteRun.current !== run) return;
                 if (onAskAboutSelection) {
-                  setPendingRegion({ page: slotPage, pdfRect, text, x: anchorX, y: anchorY });
+                  setPendingRegion((cur) => (cur?.pdfRect === pdfRect ? { ...cur, text, reading: false } : cur));
                 } else {
                   const mark = addMark(doc.path, {
                     page: slotPage,
@@ -865,6 +854,7 @@ function PreviewPaneInner({
       regionMode,
       altRegionActive,
       altDragSeed,
+      pendingRegion,
       markRevision,
       selectedMarkId,
       selectedFindingId,
@@ -1264,12 +1254,14 @@ function PreviewPaneInner({
         <div
           className="selection-actions"
           style={clampSelectionAnchor(pendingRegion.x, pendingRegion.y, panelRef.current)}
+          aria-busy={pendingRegion.reading}
         >
           {onAskAboutSelection && (
             <Button
               variant="primary"
               size="md"
               className="ask-selection-btn"
+              disabled={pendingRegion.reading}
               onMouseDown={(e) => e.preventDefault()}
               onClick={() => {
                 const region = pendingRegion;
@@ -1290,47 +1282,25 @@ function PreviewPaneInner({
               {t("preview.askAboutSelection")}
             </Button>
           )}
-          <Button
-            variant="secondary"
-            size="md"
-            className="mark-selection-btn"
-            onMouseDown={(e) => e.preventDefault()}
-            onClick={() => {
-              const region = pendingRegion;
-              setPendingRegion(null);
-              const mark = addMark(doc.path, {
-                page: region.page,
-                rects: [region.pdfRect],
-                text: region.text,
-                stamp: doc.stamp ?? "",
-                kind: "region",
-              });
-              if (!mark) showToast(t("marks.capReached"), "error");
-            }}
-          >
-            {t("marks.markSelection")}
-          </Button>
-          <Button
-            variant="secondary"
-            size="md"
-            className="mark-selection-btn"
-            onMouseDown={(e) => e.preventDefault()}
-            onClick={() => {
-              const region = pendingRegion;
-              setPendingRegion(null);
-              const mark = addMark(doc.path, {
-                page: region.page,
-                rects: [region.pdfRect],
-                text: region.text,
-                stamp: doc.stamp ?? "",
-                kind: "region",
-              });
-              if (mark) onSelectMark?.(mark.id);
-              else showToast(t("marks.capReached"), "error");
-            }}
-          >
-            {t("marks.noteSelection")}
-          </Button>
+          {([["marks.markSelection", false], ["marks.noteSelection", true]] as const).map(([label, select]) => (
+            <Button
+              key={label}
+              variant="secondary"
+              size="md"
+              className="mark-selection-btn"
+              disabled={pendingRegion.reading}
+              onMouseDown={(e) => e.preventDefault()}
+              onClick={() => {
+                const region = pendingRegion;
+                setPendingRegion(null);
+                const mark = addMark(doc.path, { page: region.page, rects: [region.pdfRect], text: region.text, stamp: doc.stamp ?? "", kind: "region" });
+                if (!mark) showToast(t("marks.capReached"), "error");
+                else if (select) onSelectMark?.(mark.id);
+              }}
+            >
+              {t(label)}
+            </Button>
+          ))}
         </div>
       )}
 
