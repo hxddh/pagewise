@@ -109,9 +109,7 @@ impl NativeOcr {
     /// "PDF" frame is the image's own: one unit per pixel, bottom-left origin,
     /// which is what image documents have always used.
     pub fn image(&self, bytes: &[u8]) -> Result<OcrPageOut, String> {
-        let img = image::load_from_memory(bytes)
-            .map_err(|e| format!("image could not be decoded: {e}"))?
-            .to_rgb8();
+        let img = decode_for_display(bytes)?;
         let (w, h) = img.dimensions();
         let (wf, hf) = (f64::from(w), f64::from(h));
         let transform = PageTransform::from_corners(w, h, (0.0, hf), (wf, hf), (0.0, 0.0))
@@ -177,6 +175,31 @@ impl NativeOcr {
             ms: started.elapsed().as_millis() as u64,
         })
     }
+}
+
+/// An image as the reader sees it: EXIF orientation applied (as `<img>` and
+/// `createImageBitmap` do, so OCR boxes match the preview), and transparency
+/// composited onto white (dropping alpha can turn transparent pixels black).
+fn decode_for_display(bytes: &[u8]) -> Result<image::RgbImage, String> {
+    use image::ImageDecoder;
+    let err = |e: &dyn std::fmt::Display| format!("image could not be decoded: {e}");
+    let mut decoder = image::ImageReader::new(std::io::Cursor::new(bytes))
+        .with_guessed_format()
+        .map_err(|e| err(&e))?
+        .into_decoder()
+        .map_err(|e| err(&e))?;
+    let orientation = decoder.orientation().unwrap_or(image::metadata::Orientation::NoTransforms);
+    let mut img = image::DynamicImage::from_decoder(decoder).map_err(|e| err(&e))?;
+    img.apply_orientation(orientation);
+    if !img.color().has_alpha() {
+        return Ok(img.to_rgb8());
+    }
+    let rgba = img.to_rgba8();
+    let over_white = |c: u8, a: u8| ((u16::from(c) * u16::from(a) + 255 * (255 - u16::from(a)) + 127) / 255) as u8;
+    Ok(image::RgbImage::from_fn(rgba.width(), rgba.height(), |x, y| {
+        let [r, g, b, a] = rgba.get_pixel(x, y).0;
+        image::Rgb([over_white(r, a), over_white(g, a), over_white(b, a)])
+    }))
 }
 
 /// Mean line confidence at which a page counts as read the right way up.
@@ -296,6 +319,40 @@ mod tests {
         let xs = pts.iter().map(|p| p.0);
         let ys = pts.iter().map(|p| p.1);
         (xs.clone().fold(f64::MAX, f64::min), ys.clone().fold(f64::MAX, f64::min), xs.fold(f64::MIN, f64::max), ys.fold(f64::MIN, f64::max))
+    }
+
+    /// A JPEG whose EXIF says "rotate 90° clockwise to display" (orientation 6)
+    /// is read in the frame the preview shows, not the stored one.
+    #[test]
+    fn images_are_decoded_as_displayed_exif_orientation() {
+        // Stored 3 wide × 2 high, left half black, right half white.
+        let stored = image::RgbImage::from_fn(3, 2, |x, _| if x == 0 { image::Rgb([0, 0, 0]) } else { image::Rgb([255, 255, 255]) });
+        let mut jpeg = Vec::new();
+        image::codecs::jpeg::JpegEncoder::new_with_quality(&mut jpeg, 100).encode_image(&stored).unwrap();
+        // APP1 Exif segment, big-endian TIFF, one IFD entry: Orientation (0x0112) = 6.
+        let exif: [u8; 34] = [
+            0xFF, 0xE1, 0x00, 0x20, b'E', b'x', b'i', b'f', 0, 0, b'M', b'M', 0x00, 0x2A, 0, 0, 0, 8,
+            0x00, 0x01, 0x01, 0x12, 0x00, 0x03, 0, 0, 0, 1, 0x00, 0x06, 0x00, 0x00, 0, 0,
+        ];
+        let mut with_exif = jpeg[..2].to_vec();
+        with_exif.extend_from_slice(&exif);
+        with_exif.extend_from_slice(&jpeg[2..]);
+        let shown = decode_for_display(&with_exif).unwrap();
+        assert_eq!(shown.dimensions(), (2, 3), "turned to its display size");
+        // Rotated clockwise: the stored left column becomes the top row.
+        assert!(shown.get_pixel(0, 0).0[0] < 64 && shown.get_pixel(1, 0).0[0] < 64, "top row is the dark stored column");
+        assert!(shown.get_pixel(0, 2).0[0] > 192, "bottom row is light");
+    }
+
+    /// Transparent pixels read as the white page under them, whatever their stored colour.
+    #[test]
+    fn transparent_images_are_composited_onto_white() {
+        let img = image::RgbaImage::from_fn(2, 1, |x, _| if x == 0 { image::Rgba([0, 0, 0, 255]) } else { image::Rgba([0, 0, 0, 0]) });
+        let mut png = std::io::Cursor::new(Vec::new());
+        img.write_to(&mut png, image::ImageFormat::Png).unwrap();
+        let shown = decode_for_display(png.get_ref()).unwrap();
+        assert_eq!(shown.get_pixel(0, 0).0, [0, 0, 0], "opaque ink stays");
+        assert_eq!(shown.get_pixel(1, 0).0, [255, 255, 255], "transparent black is white paper");
     }
 
     /// A turned page shows the same pixel at the same PDF point.
