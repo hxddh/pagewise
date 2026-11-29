@@ -124,7 +124,8 @@ export function getCachedOcrWords(docPathOrIdentity: string, page: number): Text
 
 interface Job {
   path: string;
-  page: number;
+  /** Null for a read that is not a whole page: a region, a page's figures. */
+  page: number | null;
   background: boolean;
   signal?: AbortSignal;
   /** When the engine took this job; null while it waits in the queue. */
@@ -170,7 +171,7 @@ export function ocrQueueState(path: string): OcrQueueState {
   let current: number | null = null;
   let queued = 0;
   for (const job of queue) {
-    if (job.path !== path) continue;
+    if (job.path !== path || job.page === null) continue;
     if (job.startedAt !== null && current === null) current = job.page;
     if (job.startedAt === null) queued += 1;
   }
@@ -306,6 +307,28 @@ export function ocrPage(
   state.inflight.set(page, promise);
   pump();
   return promise;
+}
+
+/**
+ * Run another reading on the engine in its turn (v31.1): a region drawn on a
+ * scan goes ahead of everything waiting, a page's figures wait behind the
+ * sweep. Rejects when the document closes before its turn.
+ */
+export function onEngine<T>(path: string, read: () => Promise<T>, options: { background?: boolean } = {}): Promise<T> {
+  return new Promise<T>((resolve, reject) => {
+    const job: Job = {
+      path,
+      page: null,
+      background: !!options.background,
+      startedAt: null,
+      drop: () => reject(new Error("OCR cancelled")),
+      run: () => withPageTimeout(read()).then(resolve, reject),
+    };
+    if (job.background) queue.push(job);
+    else queue.unshift(job);
+    notifyQueue();
+    pump();
+  });
 }
 
 function scheduleFlush(path: string, state: DocState): void {

@@ -16,7 +16,7 @@ import { pagesWithFigures, figuresOnPage } from "../figures";
 import { MIN_INDEX_CHARS } from "../page-text-merge";
 import type { TextItemRect } from "../types";
 import { nativeOcrAvailable, recognizeNativeIn } from "./ocr-native";
-import { ocrEnabled } from "./ocr-service";
+import { ocrEnabled, onEngine } from "./ocr-service";
 import { readOcrDoc, writeOcrDoc, type StoredOcrPage } from "./ocr-store";
 import { ocrTextReplaced } from "./ocr-events";
 
@@ -76,9 +76,10 @@ export async function readFigureText(path: string): Promise<void> {
       const started = performance.now();
       let read;
       try {
-        read = await recognizeNativeIn(path, page, rects, own.text, FIGURE_DPI);
+        // In the OCR service's queue, behind the scan sweep: one engine.
+        read = await onEngine(path, () => recognizeNativeIn(path, page, rects, own.text, FIGURE_DPI), { background: true });
       } catch {
-        // Engine busy, file changed, or gone: try again on the next open.
+        // File changed, document closed, or the read failed: try again on the next open.
         return;
       }
       if (!live()) return;

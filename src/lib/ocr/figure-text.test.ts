@@ -43,10 +43,13 @@ vi.mock("../runtime", () => ({ isTauriRuntime: () => true }));
 const { docCache, FIGURE_TEXT_HEADING } = await import("../doc-cache");
 const { readFigureText, figureRuns, forgetFigureText } = await import("./figure-text");
 const { __resetNativeOcrForTests } = await import("./ocr-native");
+const { __resetOcrServiceForTests, restoreOcr } = await import("./ocr-service");
 
 const PATH = "/report.pdf";
 const BODY = "Body text above the figure, long enough to be the page's own words. Figure 2";
-const load = (stamp = "s1") =>
+const load = (stamp = "s1") => {
+  // Every PDF that opens has its place in the OCR service, whose queue reads figures.
+  void restoreOcr(PATH, "fnv1a64:abc");
   docCache.set({
     path: PATH,
     name: "report.pdf",
@@ -63,6 +66,7 @@ const load = (stamp = "s1") =>
       { page: 2, rect: { x: 0, y: 0, width: 612, height: 792 } },
     ],
   });
+};
 
 beforeEach(() => {
   disk.clear();
@@ -70,6 +74,7 @@ beforeEach(() => {
   docCache.clear();
   forgetFigureText(PATH);
   __resetNativeOcrForTests();
+  __resetOcrServiceForTests();
 });
 
 describe("text inside figures (v31 A4)", () => {
