@@ -200,3 +200,11 @@ describe("a skipped Chinese negation stated in other words (v31.1)", () => {
     expect(elisionDoubts(claim, [skipped])).toEqual([]);
   });
 });
+
+describe("a skipped 不足 (Codex on #185)", () => {
+  it("is a negation unless it bounds a number", () => {
+    expect(elisionDoubts("本案现有的证据可以证明被告存在违约行为。", ["不足以"])).toEqual(["… 不足 …"]);
+    expect(elisionDoubts("本案现有的证据不足以证明被告存在违约行为。", ["不足以"])).toEqual([]);
+    expect(elisionDoubts("乙方应在三十日内交货。", ["不足三十日的"])).not.toContain("… 不足 …");
+  });
+});
