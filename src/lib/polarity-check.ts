@@ -110,92 +110,67 @@ function stripExceptionTailZh(text: string): string {
   return text.replace(/[，；、]?\s*(?:除非|但书|但[^\n。；]*除外|另有约定除外|经[^\n。；]*同意除外)[\s\S]*$/, "");
 }
 
+/** The pole read at each place `numText` stands in `text`: `names[0]` or `names[1]` where exactly one test holds. */
+function polesAt<P>(text: string, numText: string, names: [P, P], test: (idx: number, end: number) => [boolean, boolean]): P[] {
+  const poles = new Set<P>();
+  const [lowerText, needle] = [text.toLowerCase(), numText.toLowerCase()];
+  for (let idx = needle ? lowerText.indexOf(needle) : -1; idx >= 0; idx = lowerText.indexOf(needle, idx + needle.length)) {
+    const [a, b] = test(idx, idx + numText.length);
+    if (a !== b) poles.add(a ? names[0] : names[1]);
+  }
+  return [...poles];
+}
+
 type BoundPole = "lower" | "upper";
 
 function comparatorsForNumber(text: string, numText: string): BoundPole[] {
-  if (!numText) return [];
-  const lowerText = text.toLowerCase();
-  const needle = numText.toLowerCase();
-  const poles: BoundPole[] = [];
-  let from = 0;
-  while (from <= lowerText.length - needle.length) {
-    const idx = lowerText.indexOf(needle, from);
-    if (idx < 0) break;
-    from = idx + Math.max(1, needle.length);
+  return polesAt<BoundPole>(text, numText, ["lower", "upper"], (idx, end) => {
     const before = text.slice(Math.max(0, idx - 32), idx);
-    const after = text.slice(idx + numText.length, idx + numText.length + 14);
-
-    const isLower =
+    const after = text.slice(end, end + 14);
+    return [
       /\b(?:at\s+least|no\s+less\s+than|not\s+less\s+than|minimum\s+of)\s*$/i.test(before) ||
-      /(?<!\bno\s)(?<!\bnot\s)\b(?:more\s+than|greater\s+than|exceeding|over)\s*$/i.test(before) ||
-      /(?:>=|≥)\s*$/.test(before) ||
-      /(?:不少于|不低于|至少)\s*$/.test(before) ||
-      /(?<!不)(?:多于|超过|高于)\s*$/.test(before) ||
-      /^\s*(?:个?(?:工作日|自然日|日|天|周|星期|个月|年|小时|%|万元|亿元|元))?\s*(?:以上|或以上)/.test(after);
-
-    const isUpper =
-      /\b(?:at\s+most|no\s+more\s+than|not\s+more\s+than|up\s+to|maximum\s+of|capped\s+at|not\s+exceed(?:ing)?)\s*$/i.test(
-        before,
-      ) ||
-      /(?<!\bno\s)(?<!\bnot\s)\b(?:less\s+than|fewer\s+than|under)\s*$/i.test(before) ||
-      /(?:<=|≤)\s*$/.test(before) ||
-      /(?:不超过|不多于|不高于|至多|最多)\s*$/.test(before) ||
-      /(?<!不)(?:少于|低于)\s*$/.test(before) ||
-      /^\s*(?:个?(?:工作日|自然日|日|天|周|星期|个月|年|小时|%|万元|亿元|元))?\s*(?:以内|以下|为上限)/.test(after);
-
-    if (isLower && !isUpper) poles.push("lower");
-    else if (isUpper && !isLower) poles.push("upper");
-  }
-  return [...new Set(poles)];
+        /(?<!\bno\s)(?<!\bnot\s)\b(?:more\s+than|greater\s+than|exceeding|over)\s*$/i.test(before) ||
+        /(?:>=|≥)\s*$/.test(before) ||
+        /(?:不少于|不低于|不小于|至少)\s*$/.test(before) ||
+        /(?<![不未])(?:多于|超过|高于|大于)\s*$/.test(before) ||
+        /^\s*(?:个?(?:工作日|自然日|日|天|周|星期|个月|年|小时|%|万元|亿元|元))?\s*(?:以上|或以上)/.test(after),
+      /\b(?:at\s+most|no\s+more\s+than|not\s+more\s+than|up\s+to|maximum\s+of|capped\s+at|not\s+exceed(?:ing)?)\s*$/i.test(before) ||
+        /(?<!\bno\s)(?<!\bnot\s)\b(?:less\s+than|fewer\s+than|under)\s*$/i.test(before) ||
+        /(?:<=|≤)\s*$/.test(before) ||
+        /(?:不超过|未超过|不多于|不高于|不大于|不足|未满|至多|最多)\s*$/.test(before) ||
+        /(?<!不)(?:少于|低于|小于)\s*$/.test(before) ||
+        /^\s*(?:个?(?:工作日|自然日|日|天|周|星期|个月|年|小时|%|万元|亿元|元))?\s*(?:以内|以下|为上限)/.test(after),
+    ];
+  });
 }
 
 type TimePole = "within" | "after";
 
 function deadlinePolesForNumber(text: string, numText: string): TimePole[] {
-  if (!numText) return [];
-  const lowerText = text.toLowerCase();
-  const needle = numText.toLowerCase();
-  const poles: TimePole[] = [];
-  let from = 0;
-  while (from <= lowerText.length - needle.length) {
-    const idx = lowerText.indexOf(needle, from);
-    if (idx < 0) break;
-    from = idx + Math.max(1, needle.length);
+  return polesAt<TimePole>(text, numText, ["within", "after"], (idx, end) => {
     const before = text.slice(Math.max(0, idx - 20), idx);
-    const after = text.slice(idx + numText.length, idx + numText.length + 24);
-
-    const isWithin =
+    const after = text.slice(end, end + 24);
+    return [
       /\b(?:within|no\s+later\s+than|before)\s*$/i.test(before) ||
-      /^\s*(?:个?(?:工作日|自然日|日|天|周|星期|个月|年|小时))?\s*(?:内|之内|以内)/.test(after);
-    const isAfter =
+        /(?:不晚于|不迟于)\s*$/.test(before) ||
+        /^\s*(?:个?(?:工作日|自然日|日|天|周|星期|个月|年|小时))?\s*(?:内|之内|以内)/.test(after),
       /\b(?:after|following|upon\s+expiration\s+of)\s*$/i.test(before) ||
-      /^\s*(?:个?(?:工作日|自然日|日|天|周|星期|个月|年|小时))\s*(?:后|之后|以后|届满后)/.test(after);
-
-    if (isWithin && !isAfter) poles.push("within");
-    else if (isAfter && !isWithin) poles.push("after");
-  }
-  return [...new Set(poles)];
+        /不早于\s*$/.test(before) ||
+        /^\s*(?:个?(?:工作日|自然日|日|天|周|星期|个月|年|小时))\s*(?:后|之后|以后|届满后)/.test(after),
+    ];
+  });
 }
 
 type TrendPole = "up" | "down";
 
 function trendPolesForNumber(text: string, numText: string): TrendPole[] {
-  if (!numText) return [];
-  const lowerText = text.toLowerCase();
-  const needle = numText.toLowerCase();
-  const poles: TrendPole[] = [];
-  let from = 0;
-  while (from <= lowerText.length - needle.length) {
-    const idx = lowerText.indexOf(needle, from);
-    if (idx < 0) break;
-    from = idx + Math.max(1, needle.length);
-    const window = text.slice(Math.max(0, idx - 28), idx + numText.length + 16);
-    const up = /\b(?:increased?|grew|risen|rose|up)\b|增长|上升|提高|上调/i.test(window);
-    const down = /\b(?:decreased?|fell|dropped|declined|reduced|down)\b|下降|减少|降低|下调/i.test(window);
-    if (up && !down) poles.push("up");
-    else if (down && !up) poles.push("down");
-  }
-  return [...new Set(poles)];
+  return polesAt<TrendPole>(text, numText, ["up", "down"], (idx, end) => {
+    const window = text.slice(Math.max(0, idx - 28), end + 16);
+    return [
+      /\b(?:increased?|grew|risen|rose|up)\b|增长|上升|提高|上调/i.test(window),
+      /\b(?:decreased?|fell|dropped|declined|reduced|down)\b|下降|减少|降低|下调/i.test(window),
+    ];
+  });
 }
 
 const PARTY_PAIRS: ReadonlyArray<{
@@ -229,9 +204,12 @@ const PARTY_PAIRS: ReadonlyArray<{
 ];
 
 const SKIPPED_NEGATION_EN = /\b(?:not|no|never|without|unless|except|neither|nor|cannot)\b/g;
-const SKIPPED_NEGATION_ZH = /[不未无非除没勿][\u3400-\u9fff]?/g;
-/** Words that start like a negation and are not one: 不同 "different", 非常 "very", 未来 "future" (Codex on #182). */
-const NOT_NEGATION_ZH = new Set(["不同", "不断", "不少", "不仅", "不但", "不过", "不久", "不论", "不管", "无论", "非常", "未来"]);
+// A Chinese negation, not a word holding a negation character (不同, 不可抗力, 不动产, 无论, 无形资产, 非常,
+// 非经常性损益, 未来, 未尽事宜) nor a bound (不超过, 不足三十日, 未满) the bound check compares (v31.1).
+const NEGATION_ZH = String.raw`不(?!同|断|少|仅|但|过|久|论|管|可抗力|动产|超过|低于|多于|高于|大于|小于|晚于|早于|迟于|足[\d零一二三四五六七八九十百千万两半])|未(?!来|尽事宜|满|超过)|无(?!论|形)|非(?!常|经常性)|没|勿`;
+/** An exception's 除, not the 除 of 解除, 扣除, 免除, 删除, 排除 … */
+const EXCEPTION_ZH = String.raw`(?<![解扣免删排消清剔拆去])除`;
+const SKIPPED_NEGATION_ZH = new RegExp(`(?:${EXCEPTION_ZH}|${NEGATION_ZH})[\\u3400-\\u9fff]?`, "g");
 /**
  * A sentence that states the negation in other words accounts for a skipped
  * "not": "is prohibited from assigning" for "may not assign" (Codex on #182).
@@ -239,13 +217,13 @@ const NOT_NEGATION_ZH = new Set(["不同", "不断", "不少", "不仅", "不但
  */
 const NEGATIVE_WORDING_EN =
   /\b(?:not|no|never|neither|nor|cannot|without|prohibit\w*|forbid\w*|forbidden|barred|preclud\w*|disallow\w*|refus\w*|den(?:y|ies|ied)|none|nothing)\b/;
-// Whole prohibitive words only: a single 不 also sits inside 不可抗力 (force majeure).
-const NEGATIVE_WORDING_ZH = /禁止|严禁|不得|不准|不许|无权|不能|不应/;
+// A negation in the claim's own words: whole negative words, not 无 in 无锡 or 没 in 没收 (Codex on #185).
+const NEGATIVE_WORDING_ZH = /禁止|严禁|不(?!同|断|少|仅|但|过|久|论|管|可抗力|动产)|没有|没能|并未|尚未|未(?!来|尽事宜)|无[需须权法从]|[并绝]非|毋须|勿/;
 const EXCEPTION_WORDS = new Set(["unless", "except"]);
 /** An exception in other words: "other than digital downloads" for "except digital downloads" (Codex on #182). */
 const EXCEPTION_WORDING_EN =
   /\b(?:unless|except(?:ing)?|excluding|exclusive\s+of|other\s+than|save\s+(?:for|that)|apart\s+from|aside\s+from|but\s+not|provided\s+that|only\s+if|so\s+long\s+as|as\s+long\s+as)\b/;
-const EXCEPTION_WORDING_ZH = /除|以外|之外|不包括|不含|排除/;
+const EXCEPTION_WORDING_ZH = new RegExp(`${EXCEPTION_ZH}|以外|之外|不包括|不含|排除`);
 const BOUND_AFTER_NEGATION = /^\s+(?:later|earlier|sooner|more|less|fewer|greater|higher|lower)\s+than\b/;
 
 /**
@@ -278,9 +256,7 @@ export function elisionDoubts(claim: string, skipped: readonly string[] | undefi
       if (!own && !reworded) out.push(`… ${m[0]} …`);
     }
     for (const m of gap.matchAll(SKIPPED_NEGATION_ZH)) {
-      if (NOT_NEGATION_ZH.has(m[0])) continue;
-      const reworded = m[0].startsWith("除") ? EXCEPTION_WORDING_ZH.test(said) : NEGATIVE_WORDING_ZH.test(said);
-      if (!said.includes(m[0]) && !reworded) out.push(`… ${m[0]} …`);
+      if (!(m[0].startsWith("除") ? EXCEPTION_WORDING_ZH : NEGATIVE_WORDING_ZH).test(said)) out.push(`… ${m[0]} …`);
     }
     for (const q of quantities(raw)) {
       // A figure the sentence writes out as it stands also counts: a skipped
@@ -410,20 +386,11 @@ export function polarityMismatch(claim: string, context: string): string[] {
     const cB = pair.b.test(normClaim);
     const pA = pair.a.test(normCtx);
     const pB = pair.b.test(normCtx);
-    if (cA && !cB && pB && !pA) {
-      // Ensure shared action token in ZH
-      if (pair.aName === "甲方") {
-        const duties = ["承担", "支付", "赔偿", "负责", "缴纳", "退还", "返还"];
-        if (!duties.some((d) => normClaim.includes(d) && normCtx.includes(d))) continue;
-      }
-      reasons.push(`${pair.aName} ↔ ${pair.bName}`);
-    } else if (cB && !cA && pA && !pB) {
-      if (pair.aName === "甲方") {
-        const duties = ["承担", "支付", "赔偿", "负责", "缴纳", "退还", "返还"];
-        if (!duties.some((d) => normClaim.includes(d) && normCtx.includes(d))) continue;
-      }
-      reasons.push(`${pair.bName} ↔ ${pair.aName}`);
-    }
+    // In Chinese, the two must also share the action.
+    const duties = ["承担", "支付", "赔偿", "负责", "缴纳", "退还", "返还"];
+    if (pair.aName === "甲方" && !duties.some((d) => normClaim.includes(d) && normCtx.includes(d))) continue;
+    if (cA && !cB && pB && !pA) reasons.push(`${pair.aName} ↔ ${pair.bName}`);
+    else if (cB && !cA && pA && !pB) reasons.push(`${pair.bName} ↔ ${pair.aName}`);
   }
 
   return [...new Set(reasons)];

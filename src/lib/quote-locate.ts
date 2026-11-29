@@ -93,28 +93,14 @@ function foldItems(items: readonly TextItemRect[]): FoldedPage {
 const EDGE_ELISION = /^\s*\[?\s*(?:…|\.{3,}|⋯)\s*\]?\s*|\s*\[?\s*(?:…|\.{3,}|⋯)\s*\]?\s*$/g;
 const trimEdges = (quote: string | null | undefined) => (quote ?? "").replace(EDGE_ELISION, "");
 
-export function locateQuote(items: readonly TextItemRect[], rawQuote: string): LocateOutcome {
-  const quote = trimEdges(rawQuote);
-  const { folded: needle } = fold(quote.normalize("NFC"));
-  if (needle.length < MIN_QUOTE_CHARS) return { status: "uncheckable" };
+export function locateQuote(items: readonly TextItemRect[], quote: string): LocateOutcome {
+  if (fold(trimEdges(quote).normalize("NFC")).folded.length < MIN_QUOTE_CHARS) return { status: "uncheckable" };
   if (items.length === 0) return { status: "unreadable" };
-
-  const page = foldItems(items);
-  const at = page.folded.indexOf(needle);
-  if (at >= 0) {
-    const first = page.itemAt[at]!;
-    const last = page.itemAt[at + needle.length - 1]!;
-    const span = items.slice(first, Math.min(last + 1, first + MAX_QUOTE_ITEMS));
-    return { status: "located", items: span, rects: span.map((item) => item.rect) };
-  }
-
-  const chain = chainLocate(items, needle);
-  if (chain) {
-    const span = chain.map((i) => items[i]!);
-    return { status: "located", items: span, rects: span.map((item) => item.rect) };
-  }
-  return locateElided(items, quote, page) ?? { status: "absent" };
+  const [first] = locateQuoteAll(items, quote, 1);
+  return first ? { status: "located", ...first } : { status: "absent" };
 }
+
+type Match = { items: TextItemRect[]; rects: PdfRect[]; skipped?: string[] };
 
 /**
  * Return up to `maxMatches` distinct occurrences of `quote` on the page so
@@ -125,13 +111,13 @@ export function locateQuoteAll(
   items: readonly TextItemRect[],
   quote: string,
   maxMatches = 6,
-): Array<{ items: TextItemRect[]; rects: PdfRect[]; skipped?: string[] }> {
+): Match[] {
   quote = trimEdges(quote);
   const { folded: needle } = fold(quote.normalize("NFC"));
   if (needle.length < MIN_QUOTE_CHARS || items.length === 0) return [];
 
   const page = foldItems(items);
-  const matches: Array<{ items: TextItemRect[]; rects: PdfRect[]; skipped?: string[] }> = [];
+  const matches: Match[] = [];
   let from = 0;
   while (matches.length < maxMatches) {
     const at = page.folded.indexOf(needle, from);
@@ -150,12 +136,9 @@ export function locateQuoteAll(
     matches.push({ items: span, rects: span.map((it) => it.rect) });
   }
   if (matches.length > 0) return matches;
-
-  const elided = locateElided(items, quote, page);
-  if (elided?.status === "located") {
-    matches.push({ items: elided.items, rects: elided.rects, ...(elided.skipped ? { skipped: elided.skipped } : {}) });
-  }
-  return matches;
+  // Every elided occurrence, each with what its own ellipses skipped (v31.1):
+  // "shall … pay" is "shall not pay" in one clause and "shall promptly pay" in the next.
+  return locateElided(items, quote, page, maxMatches);
 }
 
 const ELISION_DETECT = /\[?\s*(?:…|\.{3,}|⋯|(?:\.\s+){2,}\.)\s*\]?/;
@@ -196,17 +179,13 @@ function chainSpan(page: FoldedPage, ch: readonly number[], needle: string): { s
   return { start, end: (page.runStart[ch[ch.length - 1]!] ?? 0) + Math.max(0, needle.length - consumed) };
 }
 
-function locateElided(
-  items: readonly TextItemRect[],
-  quote: string,
-  page: FoldedPage,
-): LocateOutcome | null {
-  if (!ELISION_DETECT.test(quote)) return null;
+function locateElided(items: readonly TextItemRect[], quote: string, page: FoldedPage, maxMatches: number): Match[] {
+  if (!ELISION_DETECT.test(quote)) return [];
   const parts = quote
     .split(ELISION_SPLIT)
     .map((part) => fold(part.normalize("NFC")).folded)
     .filter((part) => part.length > 0);
-  if (parts.length < 2 || parts.some((part) => part.length < MIN_QUOTE_CHARS)) return null;
+  if (parts.length < 2 || parts.some((part) => part.length < MIN_QUOTE_CHARS)) return [];
 
   interface PartMatch extends PartCandidate {
     usedChain: boolean;
@@ -238,10 +217,11 @@ function locateElided(
     return cands;
   };
 
-  let visits = 0;
+  // Each further occurrence gets the search budget the first one had.
+  let [visits, budget] = [0, 160];
   const search = (idx: number, prevEnd: number, prevRun: number): PartMatch[] | null => {
     if (idx >= parts.length) return [];
-    if (visits > 160) return null;
+    if (visits > budget) return null;
     for (const cand of candidatesFor(parts[idx]!, prevEnd)) {
       visits += 1;
       if (!validElisionTransition(prevRun, cand.runs[0]!, cand.usedChain)) continue;
@@ -251,13 +231,23 @@ function locateElided(
     return null;
   };
 
-  const matched = search(0, -1, -1);
-  if (!matched) return null;
-  const runSet = new Set<number>();
-  for (const group of matched) for (const r of group.runs) runSet.add(r);
-  const span = [...runSet].sort((a, b) => a - b).slice(0, MAX_QUOTE_ITEMS).map((i) => items[i]!);
-  const skipped = matched.slice(1).map((m, k) => skippedText(items, page, matched[k]!.end, m.start));
-  return { status: "located", items: span, rects: span.map((item) => item.rect), skipped };
+  const out: Match[] = [];
+  const seen = new Set<string>();
+  for (const first of candidatesFor(parts[0]!, -1)) {
+    if (out.length >= maxMatches || visits > budget) break;
+    visits += 1;
+    const rest = search(1, first.end, first.runs[first.runs.length - 1]!);
+    if (!rest) continue;
+    const matched = [first, ...rest];
+    const runs = [...new Set(matched.flatMap((m) => m.runs))].sort((a, b) => a - b);
+    if (seen.has(`${runs}`)) continue;
+    seen.add(`${runs}`);
+    budget += 160;
+    const span = runs.slice(0, MAX_QUOTE_ITEMS).map((i) => items[i]!);
+    const skipped = rest.map((m, k) => skippedText(items, page, matched[k]!.end, m.start));
+    out.push({ items: span, rects: span.map((item) => item.rect), skipped });
+  }
+  return out;
 }
 
 /**
@@ -307,7 +297,7 @@ export function locateAcrossPages(
   itemsB: readonly TextItemRect[],
   quote: string,
 ): CrossPageLocated | null {
-  const { folded: needle } = fold((quote ?? "").normalize("NFC"));
+  const { folded: needle } = fold(trimEdges(quote).normalize("NFC"));
   if (needle.length < Math.max(MIN_QUOTE_CHARS, 10) || itemsA.length === 0 || itemsB.length === 0) {
     return null;
   }
@@ -471,11 +461,6 @@ function isLineBelow(items: readonly TextItemRect[], layout: Layout, a: number, 
   if (!(drop > h * 0.4 && drop < h * 3.2)) return false;
   if (Math.abs(rb.x - layout.segLeft[a]!) < h * 4) return true;
   return layout.rowSegLeft[a] !== layout.segLeft[a] && Math.abs(rb.x - layout.rowSegLeft[a]!) < h * 5;
-}
-
-function chainLocate(items: readonly TextItemRect[], needle: string): number[] | null {
-  const first = chainLocateAll(items, needle, 0, 1);
-  return first[0] ?? null;
 }
 
 function chainLocateAll(

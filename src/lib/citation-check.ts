@@ -21,7 +21,7 @@
 import { pageRuns } from "./finding-anchors";
 import { ocrEnabled } from "./ocr/ocr-service";
 import { onOcrTextReplaced } from "./ocr/ocr-events";
-import { locateAcrossPages, locateQuoteAll } from "./quote-locate";
+import { locateQuoteAll } from "./quote-locate";
 import {
   citationKey,
   extractCitations,
@@ -32,7 +32,7 @@ import { claimBefore, coCitationsBefore } from "./answer-tables";
 import { MAX_PAGE_TEXT, pageText, passageAround } from "./passage";
 import { elisionDoubts, polarityMismatch } from "./polarity-check";
 import { unstatedQuantities } from "./quantities";
-import { activeText, locateOnPage, struckOutMismatch } from "./strikethrough-check";
+import { activeText, locateAcrossOnPages, locateOnPage, struckOutMismatch } from "./strikethrough-check";
 
 /**
  * A located check, read against the sentence it supports: `mismatch` when the
@@ -58,7 +58,7 @@ export function withClaim(
   const candidates =
     check.candidates && check.candidates.length > 0
       ? check.candidates
-      : [{ rects: check.rects ?? [], passage: check.passage ?? "" }];
+      : [{ rects: check.rects ?? [], passage: check.passage ?? "", skipped: check.skipped }];
 
   let siblingNumericContext = "";
   if (docPath && siblings && siblings.length > 0) {
@@ -76,10 +76,10 @@ export function withClaim(
     if (parts.length > 0) siblingNumericContext = `\n${parts.join("\n")}`;
   }
 
-  // What the quote's ellipses skipped, read against the sentence (v31 R-04).
-  const skipped = elisionDoubts(claim, check.skipped);
   let firstReasons: string[] | null = null;
   for (const cand of candidates) {
+    // What this occurrence's ellipses skipped, read against the sentence (v31 R-04, v31.1).
+    const skipped = elisionDoubts(claim, cand.skipped);
     const context = `${activeText(docPath, check.page, cand.passage, claim)}\n${quote ?? ""}`;
     const unstated = unstatedQuantities(claim, `${context}${siblingNumericContext}`).map(
       (q) => q.text,
@@ -95,7 +95,7 @@ export function withClaim(
     if (reasons.length === 0) {
       return cand.passage === check.passage && cand.rects === check.rects
         ? check
-        : { ...check, rects: cand.rects, passage: cand.passage };
+        : { ...check, rects: cand.rects, passage: cand.passage, skipped: cand.skipped };
     }
     if (firstReasons === null) firstReasons = reasons;
   }
@@ -151,7 +151,7 @@ export interface CitationCheck {
   /** For an elided quote: the page's words each ellipsis stands for (v31 R-04). */
   skipped?: string[];
   /** Additional occurrences of the same quote on `page`, for disambiguating repeated cells/phrases. */
-  candidates?: Array<{ rects: PdfRect[]; passage: string }>;
+  candidates?: Array<{ rects: PdfRect[]; passage: string; skipped?: string[] }>;
   /** For `mismatch`: the sentence's numbers or polarity poles the passage contradicts, as written. */
   unstated?: string[];
   /**
@@ -326,10 +326,7 @@ async function resolve(
     const { outcome, items } = locateOnPage(path, page, runs.items, c.quote);
     if (outcome.status === "located") {
       const all = locateQuoteAll(items, c.quote);
-      const candidates = all.map((m) => ({
-        rects: m.rects,
-        passage: passageAround(items, m.rects),
-      }));
+      const candidates = all.map((m) => ({ rects: m.rects, passage: passageAround(items, m.rects), skipped: m.skipped }));
       const passage = candidates[0]?.passage ?? passageAround(items, outcome.rects);
       return settled({
         status: "located",
@@ -356,7 +353,7 @@ async function resolve(
     const runsA = await pageRuns(path, pA);
     const runsB = await pageRuns(path, pB);
     if (runsA.items.length === 0 || runsB.items.length === 0) continue;
-    const cross = locateAcrossPages(runsA.items, runsB.items, c.quote);
+    const cross = locateAcrossOnPages(path, pA, runsA.items, runsB.items, c.quote);
     if (cross) {
       const passage = `${passageAround(runsA.items, cross.first.rects)}\n${passageAround(runsB.items, cross.second.rects)}`;
       return settled({

@@ -233,6 +233,30 @@ describe("an ellipsis over a negation (v31 R-04)", () => {
     const honest = await checkAnswer(PATH, 3, `The Buyer does not have to reimburse the Seller for freight〔p1 "${quote}"〕.`);
     expect(honest).toMatchObject({ total: 1, located: 1 });
   });
+
+  it("is read against the occurrence the sentence states, not the first one on the page (v31.1)", async () => {
+    pages[1] = [
+      run("1. The Buyer shall not pay the invoice before delivery.", 700),
+      run("2. The Buyer shall promptly pay the invoice upon delivery.", 686),
+    ];
+    const quote = "The Buyer shall … pay the invoice";
+    const claim = "The Buyer shall promptly pay the invoice";
+    expect(await checkAnswer(PATH, 3, `${claim}〔p1 "${quote}"〕.`)).toMatchObject({ total: 1, located: 1 });
+    expect(await checkAnswer(PATH, 3, `The Buyer shall pay the invoice〔p1 "${quote}"〕.`)).toMatchObject({ total: 1, mismatch: 1 });
+    expect((await placeFinding(PATH, { id: "e1", claim, evidence: quote, pages: [1] } as Finding)).status).toBe("located");
+  });
+});
+
+describe("a quote across a page break with an ellipsis at its edge (v31.1)", () => {
+  it("is located", async () => {
+    pages[3] = [run("Either party may terminate this Agreement by giving")];
+    pages[4] = [run("ninety days written notice to the other party.")];
+    for (const quote of ["… terminate this Agreement by giving ninety days written notice …", "...terminate this Agreement by giving ninety days written notice..."]) {
+      clearCitationChecks();
+      expect((await checkCitation(PATH, 10, { pages: [3, 4], quote })).secondPage?.page).toBe(4);
+      expect((await placeFinding(PATH, { id: quote, claim: "Either party may terminate on ninety days notice", evidence: quote, pages: [3, 4] } as Finding)).status).toBe("located");
+    }
+  });
 });
 
 describe("verifiedSentences", () => {
