@@ -37,6 +37,7 @@ import {
   getPdfOutline,
   getPdfPageLabels,
   loadPdfDocument,
+  pinPdfSnapshot,
   preparePdfSwitch,
   setActivePdfPath,
 } from "./pdf";
@@ -158,5 +159,28 @@ describe("pdf document lifecycle across A → B switches (B-01)", () => {
 
     const closeCalls = invokeMock.mock.calls.filter(([cmd]) => cmd === "close_document_cmd");
     expect(closeCalls).toEqual([["close_document_cmd", { path: "/docs/unlocked-a.pdf" }]]);
+  });
+});
+
+describe("the snapshot pdf.js reads (v31 R-08, Codex on #181)", () => {
+  afterEach(() => {
+    __resetPdfForTests();
+    getDocumentMock.mockReset();
+    invokeMock.mockReset();
+  });
+
+  it("reads the pinned snapshot: the one being staged by a reload, not the one on screen", async () => {
+    const { docCache } = await import("./doc-cache");
+    docCache.set({ path: "/r.pdf", name: "r.pdf", kind: "pdf", pages: [], totalPages: 1, stamp: "old" });
+    invokeMock.mockImplementation(async (cmd: string) => (cmd === "read_file_bytes" ? new Uint8Array([0x25, 0x50, 0x44, 0x46]) : null));
+    getDocumentMock.mockImplementation(() => ({
+      promise: Promise.resolve(fakeDoc({ title: "R", labels: ["1"], note: "n", destroySpy: () => {} })),
+    }));
+    pinPdfSnapshot("/r.pdf", "new");
+    await loadPdfDocument("/r.pdf");
+    const read = invokeMock.mock.calls.find(([cmd]) => cmd === "read_file_bytes");
+    expect((read![1] as { expectedStamp?: string }).expectedStamp).toBe("new");
+    docCache.remove("/r.pdf");
+    pinPdfSnapshot("/r.pdf", undefined);
   });
 });

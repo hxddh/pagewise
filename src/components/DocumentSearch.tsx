@@ -54,6 +54,9 @@ export function DocumentSearch({ doc, onJumpToPage, onClearHighlight, containerR
   }, []);
 
   const [cacheRevision, setCacheRevision] = useState(0);
+  /** The search the results on screen answer, and the hit the reader is on (v31 R-11). */
+  const shownRef = useRef<{ key: string; hit: SearchHit | null }>({ key: "", hit: null });
+  shownRef.current.hit = hits[activeIndex] ?? null;
 
   useEffect(() => {
     return docCache.subscribe((path) => {
@@ -83,8 +86,21 @@ export function DocumentSearch({ doc, onJumpToPage, onClearHighlight, containerR
       setHits(results);
       setRelatedHits(related);
       setMessageMatches(convHits);
-      setActiveIndex(0);
-      hasJumpedRef.current = false;
+      // Background reading changes a page and the search runs again: the
+      // reader stays on the hit they were on, and is not moved (v31 R-11).
+      const key = `${doc.path}\u0000${query}`;
+      const prev = shownRef.current.key === key ? shownRef.current.hit : null;
+      shownRef.current.key = key;
+      const kept = prev
+        ? results.findIndex((h) => h.page === prev.page && h.snippet === prev.snippet)
+        : -1;
+      const samePage = prev && kept < 0 ? results.findIndex((h) => h.page === prev.page) : -1;
+      if (prev && (kept >= 0 || samePage >= 0)) {
+        setActiveIndex(kept >= 0 ? kept : samePage);
+      } else {
+        setActiveIndex(0);
+        hasJumpedRef.current = false;
+      }
       setSearching(false);
     }, 100);
     return () => {

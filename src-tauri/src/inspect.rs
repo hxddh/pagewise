@@ -1142,16 +1142,58 @@ fn pdf_key_and_stamp(path: &str) -> Result<(PdfCacheKey, String), String> {
     Ok(((canon, len, meta.modified().ok(), unlocked), stamp))
 }
 
+/// Read a file's bytes together with the stamp they belong to (v31 R-10).
+///
+/// The stamp is read before and after the bytes; a writer that is not atomic
+/// (`pdflatex` truncates and streams) can change the file in between, and the
+/// bytes would then be cached under a key and stamp that are not theirs. On a
+/// change, or bytes whose length is not the stamp's, read again.
+fn read_with_stamp(path: &str) -> Result<(PdfCacheKey, String, Vec<u8>), String> {
+    const ATTEMPTS: usize = 4;
+    let mut last = None;
+    for attempt in 0..ATTEMPTS {
+        let (key, stamp) = pdf_key_and_stamp(path)?;
+        let raw = std::fs::read(path).map_err(map_err)?;
+        let (_, after) = pdf_key_and_stamp(path)?;
+        if after == stamp && raw.len() as u64 == key.1 {
+            return Ok((key, stamp, raw));
+        }
+        last = Some((key, stamp, raw));
+        if attempt + 1 < ATTEMPTS {
+            std::thread::sleep(std::time::Duration::from_millis(60));
+        }
+    }
+    // Still being written after every attempt: the last reading, under its own
+    // length rather than the stamp's, so it can never pass for a settled file.
+    let (mut key, _, raw) = last.expect("at least one attempt");
+    key.1 = raw.len() as u64;
+    Ok((key, format!("0:{}", raw.len()), raw))
+}
+
+/// The stamp of the snapshot cached for `path`, if one is: what a document
+/// opened from it was parsed from (v31 R-07).
+pub fn cached_stamp(path: &str) -> Option<String> {
+    let canon = doc_check::clean_path_key(Path::new(path));
+    let unlocked = doc_check::has_unlocked_session(&canon);
+    lock_unpoisoned(&ACTIVE_PDF).iter().find(|c| c.key.0 == canon && c.key.3 == unlocked).map(|c| c.stamp.clone())
+}
+
 fn get_or_load_pdf(path: &str) -> Result<Arc<CachedPdf>, String> {
-    let (key, stamp) = pdf_key_and_stamp(path)?;
+    let (key, _) = pdf_key_and_stamp(path)?;
     if let Some(existing) = find_cached_by_key(&key) {
         return Ok(existing);
     }
     let _guard = lock_unpoisoned(&LOADING_PDF);
+    // A request that waited on the lock finds what the first one loaded,
+    // before reading the file again (single flight; Codex on #181).
+    let (key, _) = pdf_key_and_stamp(path)?;
     if let Some(existing) = find_cached_by_key(&key) {
         return Ok(existing);
     }
-    let raw = std::fs::read(path).map_err(map_err)?;
+    let (key, stamp, raw) = read_with_stamp(path)?;
+    if let Some(existing) = find_cached_by_key(&key) {
+        return Ok(existing);
+    }
     if raw.len() as u64 > doc_check::MAX_DOCUMENT_BYTES {
         return Err(doc_check::coded(
             doc_check::FILE_TOO_LARGE,
@@ -3102,4 +3144,57 @@ pub(crate) mod tests {
         evict_cached_pdf(&tmp);
         let _ = std::fs::remove_file(&tmp);
     }
+
+    /// A file rewritten while it is read is never cached as bytes of one
+    /// length under another's stamp (v31 R-10).
+    #[test]
+    fn bytes_are_cached_under_their_own_stamp_while_a_writer_rewrites_them() {
+        let _cache = exclusive_cache();
+        let dir = std::env::temp_dir().join(format!("pagewise-r10-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let file = dir.join("racing.pdf");
+        std::fs::write(&file, vec![b'a'; 4096]).unwrap();
+        let stop = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
+        let writer = {
+            let (file, stop) = (file.clone(), std::sync::Arc::clone(&stop));
+            std::thread::spawn(move || {
+                let mut n = 0usize;
+                while !stop.load(std::sync::atomic::Ordering::Relaxed) {
+                    n += 1;
+                    std::fs::write(&file, vec![b'b'; 4096 + (n % 7) * 1024]).unwrap();
+                }
+            })
+        };
+        for _ in 0..200 {
+            let (key, stamp, raw) = read_with_stamp(file.to_str().unwrap()).unwrap();
+            assert_eq!(raw.len() as u64, key.1, "bytes and key disagree on length");
+            assert!(stamp.ends_with(&format!(":{}", raw.len())), "stamp {stamp} is not for {} bytes", raw.len());
+        }
+        stop.store(true, std::sync::atomic::Ordering::Relaxed);
+        writer.join().unwrap();
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// The watcher is armed with what was parsed, not with the file as it is
+    /// afterwards (v31 R-07).
+    #[test]
+    fn the_cached_stamp_is_the_parsed_snapshots_after_the_file_changes() {
+        let _cache = exclusive_cache();
+        let dir = std::env::temp_dir().join(format!("pagewise-r07-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let file = dir.join("doc.pdf");
+        std::fs::copy(fixture("text-simple.pdf"), &file).unwrap();
+        let path = file.to_str().unwrap();
+        let parsed = get_or_load_pdf(path).unwrap().stamp.clone();
+        std::thread::sleep(std::time::Duration::from_millis(20));
+        let mut changed = std::fs::read(&file).unwrap();
+        changed.extend_from_slice(b"\n% recompiled\n");
+        std::fs::write(&file, changed).unwrap();
+        assert_eq!(cached_stamp(path).as_deref(), Some(parsed.as_str()));
+        let now = doc_check::stamp_of_meta(&std::fs::metadata(&file).unwrap()).unwrap();
+        assert_ne!(now, parsed, "the file did change on disk");
+        evict_cached_pdf(&file);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
 }

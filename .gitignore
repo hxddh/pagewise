@@ -56,3 +56,6 @@ eval/out/
 
 # vitest 5 test attachments
 .vitest/
+
+# Agent worktrees
+.claude/worktrees/

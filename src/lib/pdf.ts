@@ -67,6 +67,20 @@ function bumpPathEpoch(path: string): void {
   }
 }
 
+/**
+ * The snapshot pdf.js reads for each path (v31 R-08): the one being staged
+ * during an open or a reload — the document on screen still has the old
+ * stamp then, and the outline, labels and page size must come from the new
+ * file (Codex on #181) — and the restored one after a reload that failed.
+ * Without a pin, the stamp of the document on screen.
+ */
+const pinnedStamps = new Map<string, string>();
+
+export function pinPdfSnapshot(path: string, stamp: string | undefined): void {
+  if (stamp) pinnedStamps.set(path, stamp);
+  else pinnedStamps.delete(path);
+}
+
 /** Mark `nextPath` as staging so `A → B` scope teardown of `A` preserves `B`. */
 export function preparePdfSwitch(nextPath: string | null): void {
   stagedPdfPath = nextPath;
@@ -580,7 +594,9 @@ async function loadPdfBytesViaAsset(path: string): Promise<Uint8Array> {
 async function loadPdfBytesViaIpc(path: string, readGen: number): Promise<Uint8Array> {
   let raw: unknown;
   try {
-    raw = await invokeCmd<unknown>("read_file_bytes", { path, gen: readGen });
+    // Pinned to the snapshot the document on screen was read from (v31 R-08).
+    const expectedStamp = pinnedStamps.get(path) ?? docCache.get(path)?.stamp;
+    raw = await invokeCmd<unknown>("read_file_bytes", { path, gen: readGen, ...(expectedStamp ? { expectedStamp } : {}) });
   } catch (err) {
     if (err instanceof Error && err.message.includes("Read cancelled")) {
       throw new StalePdfLoadError(path);
@@ -1314,6 +1330,7 @@ export function disposeDocumentResources(onlyPath?: string, scopePath?: string):
 }
 
 export function __resetPdfForTests(): void {
+  pinnedStamps.clear();
   stagedPdfPath = null;
   pdfActivePath = null;
   inFlightDocs.clear();

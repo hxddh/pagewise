@@ -1,0 +1,56 @@
+name: Codex review gate
+
+# Codex reviews a pull request and reports in a comment and review threads,
+# but posts no check, so a merge could land before its review finished (30.1.0
+# was merged five seconds after it was marked ready). This sets a
+# `codex-review` commit status on the pull request's head: pending until the
+# review completes, failing while a Codex thread is unresolved, passing once
+# nothing is left open (v31 E3). It runs again on each event that can change
+# that: a push, Codex editing its summary, a comment, a review. Resolving a
+# thread raises no workflow event (`pull_request_review_thread` is not a
+# trigger Actions accepts), so resolutions count at the next of those, or on
+# a manual run (Actions → Codex review gate → Run workflow, with the PR number).
+
+on:
+  pull_request:
+    types: [opened, reopened, synchronize, ready_for_review]
+  issue_comment:
+    types: [created, edited]
+  pull_request_review:
+    types: [submitted]
+  workflow_dispatch:
+    inputs:
+      pr:
+        description: Pull request number
+        required: true
+        type: string
+
+permissions:
+  contents: read
+  pull-requests: read
+  statuses: write
+
+concurrency:
+  group: codex-gate-${{ github.event.pull_request.number || github.event.issue.number || inputs.pr }}
+  cancel-in-progress: true
+
+jobs:
+  gate:
+    # Comment events fire for issues too; only pull requests have a review.
+    if: github.event_name != 'issue_comment' || github.event.issue.pull_request
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          sparse-checkout: scripts/codex-gate.mjs
+          sparse-checkout-cone-mode: false
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+
+      - name: Set the codex-review status
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          PR: ${{ github.event.pull_request.number || github.event.issue.number || inputs.pr }}
+        run: node scripts/codex-gate.mjs --pr "$PR" --status

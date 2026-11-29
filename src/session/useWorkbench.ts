@@ -11,6 +11,7 @@ import { docCache } from "../lib/doc-cache";
 import { flushMarks, getMarks, loadMarks, subscribeMarks } from "../lib/mark-store";
 import { flushFindings, loadFindings, subscribeFindings } from "../lib/finding-store";
 import { flushIndexStore, forgetIndexIdentity } from "../lib/index-store";
+import { unsavedWrites } from "../lib/store-health";
 import { flushOcrService, forgetOcr, restoreOcr } from "../lib/ocr/ocr-service";
 import { checkCitation } from "../lib/citation-check";
 import { clearReviews, loadReviews } from "../lib/claim-review";
@@ -32,7 +33,7 @@ import {
 import { checkRecentPaths, openSampleDocument, pickDocument } from "../lib/allowed-paths";
 import { classifyOpenError, openErrorMessage } from "../lib/open-error";
 import { invokeCmd } from "../lib/invoke-cmd";
-import { clearPdfCache } from "../lib/pdf";
+import { clearPdfCache, pinPdfSnapshot } from "../lib/pdf";
 import { cancelIndex, reindexDocument, scheduleIndex } from "../document/index-queue";
 import {
   evidenceAnnotations,
@@ -57,6 +58,11 @@ import { saveMarkdownFileWithPath } from "../lib/save-markdown";
 import { fileStamp } from "../lib/file-stamp";
 import type { LoadedDocument } from "../lib/types";
 import type { LoadProgress } from "../lib/load-progress";
+
+/** How long closing waits for the stores to save (it was 750 ms; v25 B-07). */
+const CLOSE_FLUSH_MS = 3_000;
+/** A second close within this long quits even with work not saved. */
+const CLOSE_AGAIN_MS = 10_000;
 
 const EXPORT_CHECK_WAIT_MS = 4000;
 
@@ -140,7 +146,14 @@ export function useWorkbench(): Workbench {
   const documentRef = useRef<LoadedDocument | null>(null);
   documentRef.current = document;
   const loadingRef = useRef(false);
-  loadingRef.current = loading;
+  /**
+   * A silent hot reload never sets `loading` (nothing on screen changes), so
+   * mirroring `loading` alone reset the ref to false on every render while one
+   * was in flight, and the guards that read it let a second open through
+   * (v31 R-12).
+   */
+  const silentLoadRef = useRef(false);
+  loadingRef.current = loading || silentLoadRef.current;
   const queuedOpenPathRef = useRef<string | null>(null);
   const queuedOpenOptionsRef = useRef<{ forceReload?: boolean; silentHotReload?: boolean } | undefined>(
     undefined,
@@ -148,6 +161,12 @@ export function useWorkbench(): Workbench {
   const notifiedStampRef = useRef<string | null>(null);
   const pendingExternalStampRef = useRef<{ path: string; stamp: string } | null>(null);
   const loadAbortRef = useRef<AbortController | null>(null);
+  /** When a close was refused because work was not saved (v25 B-07). */
+  const closeWarnedAtRef = useRef(0);
+  const closeToastRef = useRef<() => void>(() => {});
+  closeToastRef.current = () => showToast(t("toast.closeUnsaved"), "error");
+  /** Encrypted PDFs the reader unlocked this session: their exports are not encrypted (v31 R-14). */
+  const unlockedPathsRef = useRef(new Set<string>());
   const chatHydrateRef = useRef<{ path: string; messages: PageWiseUIMessage[] } | null>(null);
   const scopeRef = useRef<DocumentScope | null>(null);
 
@@ -255,13 +274,21 @@ export function useWorkbench(): Workbench {
               flushIndexStore(),
               flushOcrService(),
             ]),
-            new Promise((resolve) => setTimeout(resolve, 750)),
+            new Promise((resolve) => setTimeout(resolve, CLOSE_FLUSH_MS)),
           ]);
         } catch (e) {
           if (import.meta.env.DEV) console.warn("[session] flush on close failed", e);
-        } finally {
-          await win.destroy();
         }
+        // Writes still failing ("Not saved" in the header): the first close
+        // says so and stays open; a second within a few seconds closes
+        // (v25 B-07, checked in v31). There used to be no warning at all.
+        const now = Date.now();
+        if (unsavedWrites().length > 0 && now - closeWarnedAtRef.current > CLOSE_AGAIN_MS) {
+          closeWarnedAtRef.current = now;
+          closeToastRef.current();
+          return;
+        }
+        await win.destroy();
       });
       if (cancelled) {
         fn();
@@ -343,6 +370,7 @@ export function useWorkbench(): Workbench {
       loadAbortRef.current = controller;
 
       loadingRef.current = true;
+      silentLoadRef.current = isSilentHotReload;
       setFileError(null);
       if (!isSilentHotReload) {
         setPhase("switching");
@@ -374,8 +402,15 @@ export function useWorkbench(): Workbench {
           if (!docCache.get(prev.path)) {
             docCache.set?.(prev);
           }
-          if (wasReload && prev.identity) {
-            void restoreOcr(prev.path, prev.identity);
+          if (wasReload) {
+            // What the reload tore down before it failed (v31 R-08): the OCR
+            // pages, the background reading, the model reviews and the PDF
+            // render, which now reads the snapshot the restored text is from.
+            if (prev.identity) void restoreOcr(prev.path, prev.identity);
+            pinPdfSnapshot(prev.path, prev.stamp);
+            clearPdfCache(prev.path);
+            if (prev.stamp) void loadReviews(prev.path, prev.stamp);
+            scheduleIndex(docCache.get(prev.path) ?? prev);
           }
           notifiedStampRef.current = prevStamp;
           setPreviewPage(prevPage);
@@ -539,8 +574,12 @@ export function useWorkbench(): Workbench {
           setChatHydrateNonce((n) => n + 1);
         }
         setDocument(docCache.get(doc.path) ?? doc);
-        const resumeAt =
-          rememberedPage > 1 && rememberedPage <= doc.totalPages ? rememberedPage : 1;
+        // A recompile that lost pages keeps the reader at the end, not page 1 (v31 R-13).
+        const resumeAt = wasReload
+          ? Math.min(Math.max(1, rememberedPage), Math.max(1, doc.totalPages))
+          : rememberedPage > 1 && rememberedPage <= doc.totalPages
+            ? rememberedPage
+            : 1;
         if (!isSilentHotReload || resumeAt !== previewPageRef.current) {
           setPreviewPage(resumeAt);
         }
@@ -606,6 +645,7 @@ export function useWorkbench(): Workbench {
         if (epochRef.current === myEpoch) {
           setLoading(false);
           loadingRef.current = false;
+          silentLoadRef.current = false;
           setProgress(null);
           if (loadAbortRef.current === controller) {
             loadAbortRef.current = null;
@@ -645,6 +685,7 @@ export function useWorkbench(): Workbench {
       try {
         clearPdfCache(targetPath);
         await invokeCmd<void>("unlock_pdf_cmd", { path: targetPath, password });
+        unlockedPathsRef.current.add(targetPath);
         setPasswordTarget(null);
         await switchDocument(targetPath, { forceReload: true });
       } catch {
@@ -737,6 +778,17 @@ export function useWorkbench(): Workbench {
       unlistenWatch?.();
     };
   }, [handleExternalModification, phase]);
+
+  // The watcher follows what is on screen (v31 R-07): re-armed with the
+  // committed document's stamp whenever one is ready — after an open, a reload
+  // or a restore. A change that arrived while a load was in flight was dropped
+  // here and already counted as seen in Rust; re-arming makes it a change again.
+  const watchedPath = phase === "ready" ? document?.path : undefined;
+  const watchedStamp = phase === "ready" ? document?.stamp : undefined;
+  useEffect(() => {
+    if (!isTauriRuntime() || !watchedPath || !watchedStamp) return;
+    void invokeCmd("watch_document_cmd", { path: watchedPath, stamp: watchedStamp }).catch(() => {});
+  }, [watchedPath, watchedStamp]);
 
   const openPath = useCallback(
     (path: string) => {
@@ -915,15 +967,19 @@ export function useWorkbench(): Workbench {
         snapshotStamp,
       );
       if (written !== null) {
+        // The copy is written decrypted (annotations cannot be added to an
+        // encrypted file without its owner password): say so (v31 R-14).
+        const unencrypted = unlockedPathsRef.current.has(doc.path);
         showToast(
-          t("toast.annotatedExported", { count: written.count }),
+          t(unencrypted ? "toast.annotatedExportedUnencrypted" : "toast.annotatedExported", { count: written.count }),
           "success",
           revealAction(written.path),
         );
       }
     } catch (e) {
       if (import.meta.env.DEV) console.warn("[export] annotated PDF failed", e);
-      showToast(t("toast.exportFailed"), "error");
+      // Why, when it is a reason the reader can act on (v25 B-13, checked in v31).
+      showToast(openErrorMessage(e, t) ?? t("toast.exportFailed"), "error");
     }
   }, [revealAction, showToast, t]);
 

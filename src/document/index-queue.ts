@@ -398,9 +398,10 @@ async function recognisePage(
   page: number,
   signal: AbortSignal,
   background: boolean,
+  current: () => boolean,
 ): Promise<{ text: string; confidence: number } | null> {
   const read = await ocrPage(path, page, { signal, background });
-  if (!read || read.text.trim().length < MIN_INDEX_CHARS) return null;
+  if (!read || read.text.trim().length < MIN_INDEX_CHARS || !current()) return null;
   docCache.upsertPageText(path, page, read.text.trim(), "ocr");
   return read;
 }
@@ -418,7 +419,12 @@ async function indexPage(
   // An explicit read (agent tool / preview on-demand) must NOT be gated on the
   // sweep generation, or a reindex firing mid-read would return empty text and
   // the caller would wrongly see a blank page.
-  const current = () => !enforceGeneration || isCurrentGeneration(path, generation);
+  // The snapshot this read is for (v31 R-09): a reload committed while a
+  // vision call was out must not take its text, read off the old file, and
+  // persist it under the new stamp. Explicit reads are held to it too.
+  const stampAtStart = docCache.get(path)?.stamp;
+  const current = () =>
+    (!enforceGeneration || isCurrentGeneration(path, generation)) && docCache.get(path)?.stamp === stampAtStart;
   if (signal.aborted || !docCache.has(path) || !current()) return;
 
   const cached = docCache.getPages(path).find((p) => p.page === page);
@@ -438,7 +444,7 @@ async function indexPage(
   if (!usable && ocrEnabled() && !policy.skipOcr) {
     emitPageIndex({ path, page, status: "indexing", source: "ocr" });
     try {
-      const read = await recognisePage(path, page, signal, enforceGeneration);
+      const read = await recognisePage(path, page, signal, enforceGeneration, current);
       if (signal.aborted || !current()) {
         emitIdle(path, page);
         return;

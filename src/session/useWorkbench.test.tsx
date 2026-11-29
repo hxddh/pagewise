@@ -9,13 +9,21 @@ const commitLoadedDocumentMock = vi.fn((staged: LoadedDocument) => staged);
 const loadChatMock = vi.fn();
 const saveChatMock = vi.fn(async (..._args: unknown[]) => undefined);
 
+/** The window's close handler, as the hook registered it, and what closing does. */
+let closeHandler: ((e: { preventDefault: () => void }) => Promise<void>) | null = null;
+const destroyMock = vi.fn(async () => undefined);
+let unsaved: string[] = [];
 vi.mock("@tauri-apps/api/window", () => ({
   getCurrentWindow: () => ({
-    onCloseRequested: async () => () => undefined,
+    onCloseRequested: async (fn: typeof closeHandler) => {
+      closeHandler = fn;
+      return () => undefined;
+    },
     onFocusChanged: async () => () => undefined,
-    destroy: async () => undefined,
+    destroy: destroyMock,
   }),
 }));
+vi.mock("../lib/store-health", () => ({ unsavedWrites: () => unsaved }));
 vi.mock("@tauri-apps/plugin-opener", () => ({ revealItemInDir: vi.fn() }));
 vi.mock("../lib/load-document", () => ({
   loadDocument: (...args: unknown[]) => loadDocumentMock(...args),
@@ -38,10 +46,14 @@ vi.mock("../lib/finding-store", () => ({
   loadFindings: vi.fn(async () => []),
   subscribeFindings: () => () => undefined,
 }));
-vi.mock("../lib/index-store", () => ({ flushIndexStore: vi.fn(async () => undefined) }));
-vi.mock("../lib/ocr/ocr-service", () => ({ flushOcrService: vi.fn(async () => undefined) }));
+vi.mock("../lib/index-store", () => ({ flushIndexStore: vi.fn(async () => undefined), forgetIndexIdentity: vi.fn() }));
+vi.mock("../lib/ocr/ocr-service", () => ({
+  flushOcrService: vi.fn(async () => undefined),
+  forgetOcr: vi.fn(),
+  restoreOcr: vi.fn(async () => []),
+}));
 vi.mock("../lib/citation-check", () => ({ checkCitation: vi.fn() }));
-vi.mock("../lib/claim-review", () => ({ loadReviews: vi.fn(async () => undefined) }));
+vi.mock("../lib/claim-review", () => ({ loadReviews: vi.fn(async () => undefined), clearReviews: vi.fn() }));
 vi.mock("../lib/finding-anchors", () => ({
   clearFindingAnchors: vi.fn(),
   prewarmPlacements: vi.fn(async () => undefined),
@@ -60,8 +72,8 @@ vi.mock("../lib/allowed-paths", () => ({
   pickDocument: vi.fn(async () => null),
 }));
 vi.mock("../lib/invoke-cmd", () => ({ invokeCmd: vi.fn(async () => undefined) }));
-vi.mock("../lib/pdf", () => ({ clearPdfCache: vi.fn() }));
-vi.mock("../document/index-queue", () => ({ reindexDocument: vi.fn() }));
+vi.mock("../lib/pdf", () => ({ clearPdfCache: vi.fn(), pinPdfSnapshot: vi.fn() }));
+vi.mock("../document/index-queue", () => ({ reindexDocument: vi.fn(), cancelIndex: vi.fn(), scheduleIndex: vi.fn() }));
 vi.mock("../chat/persist", () => ({
   clearChat: vi.fn(async () => undefined),
   loadChat: (...args: unknown[]) => loadChatMock(...args),
@@ -118,8 +130,13 @@ vi.mock("../hooks/useOpenPathEvent", () => ({ useOpenPathEvent: () => undefined 
 vi.mock("../i18n", () => ({
   useI18n: () => ({ t: (k: string) => k, locale: "en" }),
 }));
+const showToastMock = vi.fn();
 vi.mock("../hooks/useToast", () => ({
-  useToast: () => ({ showToast: vi.fn() }),
+  useToast: () => ({ showToast: showToastMock }),
+}));
+vi.mock("../lib/export-annotated", () => ({
+  evidenceAnnotations: vi.fn(async () => [{ page: 1 }]),
+  saveAnnotatedPdfWithPath: vi.fn(async () => ({ count: 2, path: "/out/a-annotated.pdf" })),
 }));
 
 import { useWorkbench, type Workbench } from "./useWorkbench";
@@ -212,5 +229,140 @@ describe("useWorkbench document switch recovery", () => {
       expect(wb.document.doc?.path).toBe("/a.pdf");
       expect(wb.assistant.agent.messages.list.map((m) => m.id)).toEqual(["u1", "a1"]);
     });
+  });
+});
+
+describe("useWorkbench hot reload (v31)", () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+    loadChatMock.mockImplementation(async () => []);
+  });
+
+  async function openA(doc: LoadedDocument) {
+    let wb!: Workbench;
+    function Probe() {
+      wb = useWorkbench();
+      return <>{wb.agentHost}</>;
+    }
+    render(<Probe />);
+    await act(async () => {
+      wb.library.openPath(doc.path);
+    });
+    await waitFor(() => expect(wb.document.phase).toBe("ready"));
+    return () => wb;
+  }
+
+  it("puts back what a failed reload tore down: reading, reviews, OCR and the render (R-08)", async () => {
+    const docA = makeDoc("/a.pdf", "a.pdf");
+    loadDocumentMock.mockResolvedValueOnce(docA).mockRejectedValueOnce(new Error("pdf-damaged"));
+    const wb = await openA(docA);
+    const { scheduleIndex } = await import("../document/index-queue");
+    const { loadReviews } = await import("../lib/claim-review");
+    const { restoreOcr } = await import("../lib/ocr/ocr-service");
+    const { clearPdfCache } = await import("../lib/pdf");
+    vi.mocked(scheduleIndex).mockClear();
+    vi.mocked(loadReviews).mockClear();
+
+    await act(async () => {
+      wb().document.reload();
+    });
+    await waitFor(() => expect(wb().document.phase).toBe("ready"));
+    expect(wb().document.doc?.stamp).toBe("stamp-a.pdf");
+    expect(vi.mocked(scheduleIndex).mock.calls.some(([d]) => (d as LoadedDocument).path === "/a.pdf")).toBe(true);
+    expect(vi.mocked(loadReviews)).toHaveBeenCalledWith("/a.pdf", "stamp-a.pdf");
+    expect(vi.mocked(restoreOcr)).toHaveBeenCalledWith("/a.pdf", docA.identity);
+    // Torn down before the load, and again on the way back, so the render rereads the restored snapshot.
+    expect(vi.mocked(clearPdfCache).mock.calls.filter(([p]) => p === "/a.pdf").length).toBeGreaterThanOrEqual(2);
+  });
+
+  it("keeps a reader at the end when a recompile loses the last page (R-13)", async () => {
+    const docA = makeDoc("/a.pdf", "a.pdf");
+    const shorter = { ...docA, totalPages: 3, stamp: "stamp-a2" };
+    loadDocumentMock.mockResolvedValueOnce(docA).mockResolvedValueOnce(shorter);
+    const wb = await openA(docA);
+    act(() => wb().document.setPage(4));
+    expect(wb().document.page).toBe(4);
+    await act(async () => {
+      wb().document.reload();
+    });
+    await waitFor(() => expect(wb().document.doc?.stamp).toBe("stamp-a2"));
+    expect(wb().document.page).toBe(3);
+  });
+});
+
+describe("useWorkbench export of an unlocked PDF (v31 R-14)", () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+    loadChatMock.mockImplementation(async () => []);
+  });
+
+  async function exportedToast(unlockFirst: boolean): Promise<string | undefined> {
+    const docA = makeDoc("/a.pdf", "a.pdf");
+    if (unlockFirst) {
+      loadDocumentMock.mockRejectedValueOnce(new Error("pdf-encrypted: PDF requires a password")).mockResolvedValueOnce(docA);
+    } else {
+      loadDocumentMock.mockResolvedValueOnce(docA);
+    }
+    let wb!: Workbench;
+    function Probe() {
+      wb = useWorkbench();
+      return <>{wb.agentHost}</>;
+    }
+    render(<Probe />);
+    await act(async () => {
+      wb.library.openPath("/a.pdf");
+    });
+    if (unlockFirst) {
+      await waitFor(() => expect(wb.document.passwordPrompt.path).toBe("/a.pdf"));
+      await act(async () => {
+        await wb.document.passwordPrompt.unlock("secret");
+      });
+    }
+    await waitFor(() => expect(wb.document.phase).toBe("ready"));
+    await act(async () => {
+      await wb.assistant.exports.annotatedPdf();
+    });
+    return showToastMock.mock.calls.map((c) => c[0] as string).find((m) => m.startsWith("toast.annotatedExported"));
+  }
+
+  it("says the copy is not password-protected when the PDF was unlocked", async () => {
+    expect(await exportedToast(true)).toBe("toast.annotatedExportedUnencrypted");
+  });
+
+  it("says nothing of the kind for an ordinary PDF", async () => {
+    expect(await exportedToast(false)).toBe("toast.annotatedExported");
+  });
+});
+
+describe("useWorkbench closing the window (v25 B-07, checked in v31)", () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+    unsaved = [];
+  });
+
+  async function mount() {
+    function Probe() {
+      useWorkbench();
+      return null;
+    }
+    render(<Probe />);
+    await waitFor(() => expect(closeHandler).not.toBeNull());
+    return () => closeHandler!({ preventDefault: () => {} });
+  }
+
+  it("closes at once when everything is saved", async () => {
+    const close = await mount();
+    await act(close);
+    expect(destroyMock).toHaveBeenCalledTimes(1);
+  });
+
+  it("stays open and says so when work is not saved, and closes on a second try", async () => {
+    unsaved = ["chat"];
+    const close = await mount();
+    await act(close);
+    expect(destroyMock).not.toHaveBeenCalled();
+    expect(showToastMock).toHaveBeenCalledWith("toast.closeUnsaved", "error");
+    await act(close);
+    expect(destroyMock).toHaveBeenCalledTimes(1);
   });
 });

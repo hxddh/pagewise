@@ -1,6 +1,14 @@
 import { isToolModel } from "./model-capabilities";
 import { PROVIDER_PRESETS, type LlmSettings } from "./types";
 
+/**
+ * Whether `msg` names HTTP status `code` as a number of its own, not as digits
+ * inside another ("140153 tokens" is not a 401) (v31 R-18).
+ */
+function mentionsStatus(msg: string, code: number): boolean {
+  return new RegExp(`(?<![\\w.])${code}(?![\\w.])`).test(msg);
+}
+
 export type TranslateFn = (key: string, vars?: Record<string, string | number>) => string;
 
 /** Where the LLM call originated — drives image-error copy (agent vs background scan). */
@@ -320,10 +328,23 @@ function formatLlmErrorWith(
         "Provider misconfiguration: expected Chat Completions endpoint."
       );
     }
+    // Before the status codes: a context-length message is full of numbers
+    // ("140153 tokens"), and one of them can contain "401" or "429" (v31 R-18).
+    if (
+      /context_length_exceeded|context_too_long|prompt_too_long/.test(code) ||
+      /maximum context length|exceeds (the )?(model'?s? )?context (length|window)|prompt is too long|input is too long|too many tokens/i.test(
+        msg,
+      )
+    ) {
+      return (
+        t?.("llm.contextTooLong") ??
+        "The conversation is too long for this model — start a new chat, or choose a model with a larger context window."
+      );
+    }
     if (
       statusCode === 401 ||
       statusCode === 403 ||
-      (!hasStatus && (msg.includes("401") || msg.toLowerCase().includes("authentication")))
+      (!hasStatus && (mentionsStatus(msg, 401) || msg.toLowerCase().includes("authentication")))
     ) {
       return (
         t?.("llm.invalidApiKey") ?? "Invalid API key — check Settings → Assistant → Advanced."
@@ -344,7 +365,7 @@ function formatLlmErrorWith(
         "This model can’t use tools, which the assistant needs — choose a model that supports tools in Settings → Assistant."
       );
     }
-    if (statusCode === 404 || (!hasStatus && msg.includes("404"))) {
+    if (statusCode === 404 || (!hasStatus && mentionsStatus(msg, 404))) {
       return (
         t?.("llm.notFound") ??
         "Model or endpoint not found — verify base URL and model name."
@@ -366,7 +387,7 @@ function formatLlmErrorWith(
     }
     if (
       statusCode === 429 ||
-      (!hasStatus && (msg.includes("429") || lower.includes("rate limit")))
+      (!hasStatus && (mentionsStatus(msg, 429) || lower.includes("rate limit")))
     ) {
       return t?.("llm.rateLimited") ?? "Rate limited — try again shortly.";
     }
@@ -384,17 +405,6 @@ function formatLlmErrorWith(
       return (
         t?.("llm.providerOverloaded") ??
         "The provider is overloaded right now — try again in a minute."
-      );
-    }
-    if (
-      /context_length_exceeded|context_too_long|prompt_too_long/.test(code) ||
-      /maximum context length|exceeds (the )?(model'?s? )?context (length|window)|prompt is too long|input is too long|too many tokens/i.test(
-        msg,
-      )
-    ) {
-      return (
-        t?.("llm.contextTooLong") ??
-        "The conversation is too long for this model — start a new chat, or choose a model with a larger context window."
       );
     }
     if (

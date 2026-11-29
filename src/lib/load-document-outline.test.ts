@@ -33,6 +33,7 @@ vi.mock("./pdf", () => ({
   documentKind: async () => "pdf",
   openDocument: async () => ({ ...model, structure_outline: structure }),
   preparePdfSwitch: () => {},
+  pinPdfSnapshot: () => {},
   disposeDocumentResources: () => {},
   getPdfOutline: async () => bookmarks,
   getPdfPageLabels: async () => null,

@@ -13,6 +13,8 @@ permissions:
   contents: write
   # Read CI's result for the commit being released (the gate in `prepare`).
   actions: read
+  # Read the Codex review of the pull request the commit came from (v31 E3).
+  pull-requests: read
 
 jobs:
   # Everything that can fail without compiling anything, so a bad tag or a
@@ -88,6 +90,16 @@ jobs:
           done
           echo "::error::CI on $GITHUB_SHA did not finish within 30 minutes"
           exit 1
+
+      - name: Codex reviewed the pull request this commit came from
+        # 30.1.0 was merged five seconds after it was marked ready, before
+        # Codex had reviewed it (v31 R-23). The release now needs the merged
+        # pull request behind this commit to show a completed Codex review with
+        # every Codex thread resolved — the same check `codex-gate.yml` runs on
+        # each pull request.
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+        run: node scripts/codex-gate.mjs --commit "$GITHUB_SHA"
 
       - name: Build release notes from CHANGELOG
         # Without this the release page carries only GitHub's generated
