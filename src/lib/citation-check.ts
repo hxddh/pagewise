@@ -360,6 +360,7 @@ async function resolve(
         rects: cross.first.rects,
         secondPage: { page: pB, rects: cross.second.rects },
         passage,
+        ...(runsA.doubtful || runsB.doubtful ? { doubtful: true } : {}),
       });
     }
   }

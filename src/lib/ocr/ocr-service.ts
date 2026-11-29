@@ -19,7 +19,7 @@ import { docCache } from "../doc-cache";
 import { bothModelsWin, CJK_RETRY_CONFIDENCE, doubtfulInEnglish, MIN_PROBE_CHARS } from "./ocr-language";
 import { readAuthorizedFileBytes, renderPageForOcr } from "../pdf";
 import { recognizeCanvas, terminateOcr, terminateOcrSlot, type OcrLanguages } from "./ocr-engine";
-import { flushOcrStoreWrites, readOcrDoc, writeOcrDoc, type OcrSection, type StoredOcrPage } from "./ocr-store";
+import { flushOcrStoreWrites, NATIVE_SECTION, readOcrDoc, writeOcrDoc, type OcrSection, type StoredOcrPage } from "./ocr-store";
 import { disableNativeOcr, nativeOcrAvailable, recognizeNative } from "./ocr-native";
 import { ocrDpiFor } from "./ocr-result";
 import type { PageText, TextItemRect } from "../types";
@@ -164,7 +164,7 @@ function stateFor(path: string): DocState {
 let native = false;
 
 function langsFor(state: DocState): OcrSection {
-  return native ? "native" : (state.langs ?? languages);
+  return native ? NATIVE_SECTION : (state.langs ?? languages);
 }
 
 /** Probes that did not help before a document stops trying (a photo, a form). */
@@ -387,7 +387,7 @@ async function recognize(path: string, page: number, slot: number, signal?: Abor
       }
       throw err;
     });
-    state.readWith.set(page, "native");
+    state.readWith.set(page, NATIVE_SECTION);
     return { ...read, page, ms: performance.now() - started };
   }
   const langs = state.langs ?? languages;

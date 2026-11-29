@@ -89,11 +89,18 @@ describe("local OCR with the native engine (v31)", () => {
     await ocrPage(PATH, 1);
     await flushOcr(PATH);
     const file = JSON.parse(disk.get(ID)!) as { sections: Record<string, unknown[]> };
-    expect(Object.keys(file.sections).sort()).toEqual(["eng", "native"]);
+    expect(Object.keys(file.sections).sort()).toEqual(["eng", "native-2"]);
 
     __resetOcrServiceForTests();
     const back = await restoreOcr(PATH, ID);
     expect(back.map((p) => p.text)).toEqual(["Native reading here"]);
+  });
+
+  it("reads again what the engine read before its layout and confidence changed (Codex on #179)", async () => {
+    // Written by the first native build: raw confidence, tables as prose.
+    disk.set(ID, JSON.stringify({ v: 2, sections: { native: [{ p: 1, c: 92, ms: 1, t: "old native text", w: [], b: [] }] } }));
+    expect(await restoreOcr(PATH, ID)).toEqual([]);
+    expect((await ocrPage(PATH, 1))?.text).toBe("Native reading here");
   });
 
   it("reads with tesseract, as before, when the engine is unavailable", async () => {

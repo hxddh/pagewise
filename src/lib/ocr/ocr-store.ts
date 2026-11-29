@@ -22,7 +22,15 @@ import type { OcrLanguages } from "./ocr-engine";
  * A section of a document's OCR file: tesseract's per model set, the native
  * engine's (v31), or the text inside figures on text-layer pages (v31 A4).
  */
-export type OcrSection = OcrLanguages | "native" | "figures";
+export type OcrSection = OcrLanguages | typeof NATIVE_SECTION | "figures";
+
+/**
+ * The native engine's section, named for what its pages mean: bump it when
+ * the layout or the confidence scale changes, so readings made under the old
+ * meaning are read again rather than trusted (v31 4c: tables, calibrated
+ * confidence; Codex on #179). The old section is left for the file to drop.
+ */
+export const NATIVE_SECTION = "native-2";
 import type { OcrPage } from "./ocr-result";
 
 const VERSION = 2;

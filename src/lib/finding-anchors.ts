@@ -261,6 +261,8 @@ async function resolvePlacement(path: string, finding: Finding): Promise<Finding
           ...struckOutMismatch(path, pB, cross.second.rects, quote, finding.claim),
         ];
         const reasons = [...unstated, ...flipped, ...struck];
+        // Either page read poorly: the disagreement may be a misreading (v31 A7).
+        if (reasons.length > 0 && (runsA.doubtful || runsB.doubtful)) return { status: "unconfirmed" };
         if (reasons.length > 0) {
           return { status: "mismatch", anchor, unstated: reasons };
         }

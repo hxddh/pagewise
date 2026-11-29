@@ -184,6 +184,18 @@ describe("on a scanned page (14.0)", () => {
     expect(withClaim(await checkCitation(PATH, 10, { pages: [3], quote }), "The monthly fee is 1,200 dollars.", quote, PATH)?.status).toBe("located");
   });
 
+  it("treats a quote across a page break the same when either page was read poorly (Codex on #179)", async () => {
+    const quote = "The monthly fee is 1,200 dollars payable";
+    const claim = "The monthly fee is 1,800 dollars payable.";
+    recognised[3] = [run("The monthly fee is")];
+    recognised[4] = [run("1,200 dollars payable in advance.")];
+    ocrConfidence = 55;
+    const check = await checkCitation(PATH, 10, { pages: [3, 4], quote });
+    expect(check.secondPage?.page).toBe(4);
+    expect(withClaim(check, claim, quote, PATH)?.status).toBe("unconfirmed");
+    expect((await placeFinding(PATH, { id: "f3", claim, evidence: quote, pages: [3, 4] } as Finding)).status).toBe("unconfirmed");
+  });
+
   it("withholds the accusation when one of the named pages is a scan", async () => {
     pages[4] = [run("Nothing relevant here at all, only other words")];
     recognised[5] = [run("Other recognised words entirely")];
