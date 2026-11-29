@@ -41,6 +41,7 @@ import { SearchScopeProvider, focusMessageRow } from "./components/SearchScope";
 import { WorkspaceChromeProvider } from "./components/WorkspaceHeader";
 import { previewJumpToPage } from "./lib/preview-actions";
 import { isOverlayOpen, isTypingTarget } from "./lib/shortcut-guards";
+import { seedDraft } from "./lib/active-selection";
 import type { RevealedCitation } from "./features/preview/CitationHighlight";
 import "./styles/tokens.css";
 import "./styles/ui.css";
@@ -282,11 +283,14 @@ function AppContent() {
     },
     [s.document],
   );
+  const lastSeedRef = useRef<string | null>(null);
   const askAboutSelection = useCallback(
     (text: string) => {
       const insert = text.trim();
       if (!insert) return;
-      setComposerDraft((prev) => (prev.trim() ? `${prev.trim()} ${insert} ` : `${insert} `));
+      const previous = lastSeedRef.current;
+      lastSeedRef.current = insert;
+      setComposerDraft((prev) => seedDraft(prev, previous, insert));
       if (s.assistant.open && !zen) {
         setFocusComposerNonce((n) => n + 1);
       } else {
