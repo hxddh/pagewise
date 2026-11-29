@@ -1,0 +1,435 @@
+//! Local OCR in Rust (v31): PDFium renders a page, PP-OCRv6 reads it.
+//!
+//! Replaces the webview's tesseract.js. Recognition was measured on the
+//! evaluation corpus before the switch (`docs/reviews/2026-11-29-native-ocr-spike.md`):
+//! 98.9% of quotes located against tesseract's 87.5%, Chinese 98.9% against
+//! 88.0%, tables 98.4% against 71.7%, at the same speed.
+//!
+//! This module only renders and recognises. It returns each detected line
+//! in bitmap pixels together with the bitmap→PDF transform, and the front end
+//! lays the lines out with the same `ocrPageFrom` that ordered tesseract's
+//! words — so reading order, column handling and the run mapping citations
+//! are located in stay exactly as validated. The transform comes from PDFium
+//! itself, so `/Rotate` and crop-box offsets are already in it.
+//!
+//! Tauri-free on purpose: `eval/extract` includes this file by path and tests
+//! it against the same fixtures as `inspect.rs`.
+use pdf_inspector::vision::{
+    ModelDownloadPolicy, ModelStore, OarOcrEngine, OcrEngine, OcrMode, OcrOptions,
+    PageTransform, PdfiumRenderer, RenderOptions, RenderPixelFormat, RenderedPage,
+    ONNX_RUNTIME_LIBRARY_ENV, PP_OCR_V6_SMALL,
+};
+use serde::Serialize;
+use std::path::{Path, PathBuf};
+use std::time::Instant;
+
+/// Where the bundled runtime pieces live.
+#[derive(Debug, Clone)]
+pub struct OcrPaths {
+    /// Directory holding the PP-OCRv6 Small model files.
+    pub models: PathBuf,
+    /// The ONNX Runtime 1.28 shared library.
+    pub onnxruntime: PathBuf,
+    /// The PDFium shared library.
+    pub pdfium: PathBuf,
+}
+
+/// One detected text line, in bitmap pixels (top-left origin).
+#[derive(Debug, Clone, Serialize, PartialEq)]
+pub struct OcrLine {
+    pub text: String,
+    /// 0–1.
+    pub confidence: f32,
+    /// Four corners as the engine gave them.
+    pub quad: [[f32; 2]; 4],
+}
+
+/// One recognised page.
+#[derive(Debug, Clone, Serialize, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct OcrPageOut {
+    pub page: u32,
+    pub width: u32,
+    pub height: u32,
+    /// Bitmap pixel → PDF user space (points, bottom-left origin):
+    /// `x' = a·x + b·y + e`, `y' = c·x + d·y + f`, as `[a, b, c, d, e, f]`.
+    pub to_pdf: [f64; 6],
+    pub lines: Vec<OcrLine>,
+    /// Mean line confidence, 0–1; 0 when nothing was read.
+    pub confidence: f32,
+    /// Recognition time for this page.
+    pub ms: u64,
+}
+
+/// Renderer and engine, loaded once and reused.
+pub struct NativeOcr {
+    renderer: PdfiumRenderer,
+    engine: OarOcrEngine,
+    options: OcrOptions,
+    revision: String,
+}
+
+impl NativeOcr {
+    /// Load the renderer and the engine from explicit paths, never from a
+    /// search path: Windows can carry an older `onnxruntime.dll` in System32.
+    pub fn load(paths: &OcrPaths) -> Result<Self, String> {
+        // The engine reads the runtime's location from this variable only.
+        // Set before the engine (and its threads) exist.
+        std::env::set_var(ONNX_RUNTIME_LIBRARY_ENV, &paths.onnxruntime);
+        let renderer = PdfiumRenderer::load_from_path(&paths.pdfium)
+            .map_err(|e| format!("PDFium could not be loaded: {e}"))?;
+        let options = OcrOptions::new()
+            .mode(OcrMode::Force)
+            .model_directory(&paths.models)
+            .model_downloads(ModelDownloadPolicy::Offline);
+        let models = ModelStore::from_options(&options)
+            .and_then(|store| store.resolve(&PP_OCR_V6_SMALL))
+            .map_err(|e| format!("OCR models missing or damaged: {e}"))?;
+        let engine = OarOcrEngine::from_models(&models)
+            .map_err(|e| format!("OCR engine could not start: {e}"))?;
+        Ok(Self { renderer, engine, options, revision: models.revision().to_string() })
+    }
+
+    /// The model revision, recorded with every cached result.
+    pub fn revision(&self) -> &str {
+        &self.revision
+    }
+
+    /// Recognise `pages` (1-based) of a PDF held in memory. `bytes` are the
+    /// snapshot the caller pinned (decrypted already, for an unlocked file).
+    pub fn pdf_pages(&self, bytes: &[u8], pages: &[u32], dpi: f32) -> Result<Vec<OcrPageOut>, String> {
+        let rendered = self
+            .renderer
+            .render_pages(bytes, pages, None, &RenderOptions::new().dpi(dpi))
+            .map_err(|e| format!("page could not be rendered: {e}"))?;
+        rendered.iter().map(|page| self.recognise(page)).collect()
+    }
+
+    /// Recognise a standalone image (PNG, JPEG, WebP, TIFF, BMP, GIF). Its
+    /// "PDF" frame is the image's own: one unit per pixel, bottom-left origin,
+    /// which is what image documents have always used.
+    pub fn image(&self, bytes: &[u8]) -> Result<OcrPageOut, String> {
+        let img = decode_for_display(bytes)?;
+        let (w, h) = img.dimensions();
+        let (wf, hf) = (f64::from(w), f64::from(h));
+        let transform = PageTransform::from_corners(w, h, (0.0, hf), (wf, hf), (0.0, 0.0))
+            .ok_or("image has no area")?;
+        let page = RenderedPage::new(1, w as f32, h as f32, w, h, (w as usize) * 3, RenderPixelFormat::Rgb8, img.into_raw(), transform)
+            .map_err(|e| format!("image could not be prepared: {e}"))?;
+        self.recognise(&page)
+    }
+
+    /// Recognise a page, turning it when it reads badly: PP-OCR has no
+    /// orientation step, and a scan fed in sideways or upside down (or a page
+    /// a reader turned with `/Rotate`) reads as noise. Only a page that reads
+    /// poorly pays for the extra passes; the best-reading turn wins, and its
+    /// transform still maps back to the page's PDF space.
+    fn recognise(&self, page: &RenderedPage) -> Result<OcrPageOut, String> {
+        let started = Instant::now();
+        let mut best = self.recognise_once(page)?;
+        if best.confidence < WELL_READ {
+            for quarter in [2u8, 1, 3] {
+                let turned = turn(page, quarter)?;
+                let read = self.recognise_once(&turned)?;
+                if score(&read) > score(&best) {
+                    best = read;
+                }
+                if best.confidence >= WELL_READ {
+                    break;
+                }
+            }
+        }
+        best.ms = started.elapsed().as_millis() as u64;
+        Ok(best)
+    }
+
+    fn recognise_once(&self, page: &RenderedPage) -> Result<OcrPageOut, String> {
+        let started = Instant::now();
+        let result = self
+            .engine
+            .recognize(std::slice::from_ref(page), &self.options)
+            .map_err(|e| format!("recognition failed: {e}"))?;
+        let ocr = result.into_iter().next().ok_or("recognition returned nothing")?;
+        let lines: Vec<OcrLine> = ocr
+            .spans
+            .into_iter()
+            .filter(|s| !s.text.trim().is_empty())
+            .map(|s| OcrLine {
+                text: s.text,
+                confidence: s.confidence,
+                quad: s.polygon.points.map(|p| [p.x, p.y]),
+            })
+            .collect();
+        let confidence = if lines.is_empty() {
+            0.0
+        } else {
+            lines.iter().map(|l| l.confidence).sum::<f32>() / lines.len() as f32
+        };
+        Ok(OcrPageOut {
+            page: page.page(),
+            width: page.width(),
+            height: page.height(),
+            to_pdf: coefficients(&page.transform()),
+            lines,
+            confidence,
+            ms: started.elapsed().as_millis() as u64,
+        })
+    }
+}
+
+/// An image as the reader sees it: EXIF orientation applied (as `<img>` and
+/// `createImageBitmap` do, so OCR boxes match the preview), and transparency
+/// composited onto white (dropping alpha can turn transparent pixels black).
+fn decode_for_display(bytes: &[u8]) -> Result<image::RgbImage, String> {
+    use image::ImageDecoder;
+    let err = |e: &dyn std::fmt::Display| format!("image could not be decoded: {e}");
+    let mut decoder = image::ImageReader::new(std::io::Cursor::new(bytes))
+        .with_guessed_format()
+        .map_err(|e| err(&e))?
+        .into_decoder()
+        .map_err(|e| err(&e))?;
+    let orientation = decoder.orientation().unwrap_or(image::metadata::Orientation::NoTransforms);
+    let mut img = image::DynamicImage::from_decoder(decoder).map_err(|e| err(&e))?;
+    img.apply_orientation(orientation);
+    if !img.color().has_alpha() {
+        return Ok(img.to_rgb8());
+    }
+    let rgba = img.to_rgba8();
+    let over_white = |c: u8, a: u8| ((u16::from(c) * u16::from(a) + 255 * (255 - u16::from(a)) + 127) / 255) as u8;
+    Ok(image::RgbImage::from_fn(rgba.width(), rgba.height(), |x, y| {
+        let [r, g, b, a] = rgba.get_pixel(x, y).0;
+        image::Rgb([over_white(r, a), over_white(g, a), over_white(b, a)])
+    }))
+}
+
+/// Mean line confidence at which a page counts as read the right way up.
+const WELL_READ: f32 = 0.8;
+
+/// Characters read, weighted by confidence: which orientation read best.
+fn score(page: &OcrPageOut) -> f32 {
+    page.lines.iter().map(|l| l.confidence * l.text.chars().count() as f32).sum()
+}
+
+/// `page` turned clockwise by `quarter` quarter-turns, with a transform that
+/// still maps its pixels to the same PDF points.
+fn turn(page: &RenderedPage, quarter: u8) -> Result<RenderedPage, String> {
+    let (w, h) = (page.width(), page.height());
+    let bpp = page.format().bytes_per_pixel();
+    if bpp != 3 {
+        return Err("only RGB pages can be turned".into());
+    }
+    // Repack without row padding, then turn.
+    let mut tight = Vec::with_capacity((w * h) as usize * 3);
+    for row in page.pixels().chunks(page.stride()).take(h as usize) {
+        tight.extend_from_slice(&row[..(w as usize) * 3]);
+    }
+    let img = image::RgbImage::from_raw(w, h, tight).ok_or("page buffer has the wrong size")?;
+    let img = match quarter {
+        1 => image::imageops::rotate90(&img),
+        2 => image::imageops::rotate180(&img),
+        _ => image::imageops::rotate270(&img),
+    };
+    let (nw, nh) = img.dimensions();
+    let (wf, hf) = (f64::from(w), f64::from(h));
+    // Where the new bitmap's corners (0,0), (nw,0), (0,nh) were in the old one.
+    let [o, x, y] = match quarter {
+        1 => [(0.0, hf), (0.0, 0.0), (wf, hf)],
+        2 => [(wf, hf), (0.0, hf), (wf, 0.0)],
+        _ => [(wf, 0.0), (wf, hf), (0.0, 0.0)],
+    };
+    let t = page.transform();
+    let at = |(px, py): (f64, f64)| {
+        let p = t.pixel_to_page(px, py);
+        (f64::from(p.x), f64::from(p.y))
+    };
+    let transform = PageTransform::from_corners(nw, nh, at(o), at(x), at(y)).ok_or("turned page has no area")?;
+    RenderedPage::new(page.page(), page.page_width(), page.page_height(), nw, nh, (nw as usize) * 3, RenderPixelFormat::Rgb8, img.into_raw(), transform)
+        .map_err(|e| format!("turned page could not be prepared: {e}"))
+}
+
+/// The affine coefficients of a bitmap→PDF transform, read off three points.
+fn coefficients(t: &PageTransform) -> [f64; 6] {
+    let o = t.pixel_to_page(0.0, 0.0);
+    let x = t.pixel_to_page(1.0, 0.0);
+    let y = t.pixel_to_page(0.0, 1.0);
+    let (e, f) = (f64::from(o.x), f64::from(o.y));
+    [f64::from(x.x) - e, f64::from(y.x) - e, f64::from(x.y) - f, f64::from(y.y) - f, e, f]
+}
+
+/// Bundled resources as laid out under a resource directory:
+/// `ocr/models/`, `ocr/<onnxruntime library>`, `ocr/<pdfium library>`.
+pub fn bundled_paths(resource_dir: &Path) -> OcrPaths {
+    paths_in(&resource_dir.join("ocr"))
+}
+
+fn paths_in(dir: &Path) -> OcrPaths {
+    #[cfg(target_os = "windows")]
+    let (ort, pdfium) = ("onnxruntime.dll", "pdfium.dll");
+    #[cfg(target_os = "macos")]
+    let (ort, pdfium) = ("libonnxruntime.dylib", "libpdfium.dylib");
+    #[cfg(not(any(target_os = "windows", target_os = "macos")))]
+    let (ort, pdfium) = ("libonnxruntime.so", "libpdfium.so");
+    OcrPaths { models: dir.join("models"), onnxruntime: dir.join(ort), pdfium: dir.join(pdfium) }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Runtime pieces for these tests: a directory laid out like the bundle's
+    /// `ocr/` (`models/`, the ONNX Runtime and PDFium libraries). Tests that
+    /// need it are skipped, with a note, when `PAGEWISE_OCR_ASSETS` is unset.
+    fn assets() -> Option<NativeOcr> {
+        let dir = std::env::var_os("PAGEWISE_OCR_ASSETS")?;
+        Some(NativeOcr::load(&paths_in(Path::new(&dir))).expect("PAGEWISE_OCR_ASSETS is set but the OCR runtime did not load"))
+    }
+
+    fn fixture_path(name: &str) -> String {
+        let dir = Path::new(env!("CARGO_MANIFEST_DIR"));
+        [dir.join("tests/fixtures"), dir.join("../../src-tauri/tests/fixtures")]
+            .into_iter()
+            .map(|base| base.join(name))
+            .find(|p| p.exists())
+            .unwrap_or_else(|| panic!("fixture {name} not found"))
+            .to_string_lossy()
+            .into_owned()
+    }
+
+    fn fixture(name: &str) -> Vec<u8> {
+        std::fs::read(fixture_path(name)).unwrap()
+    }
+
+    fn to_pdf(page: &OcrPageOut, x: f32, y: f32) -> (f64, f64) {
+        let [a, b, c, d, e, f] = page.to_pdf;
+        let (x, y) = (f64::from(x), f64::from(y));
+        (a * x + b * y + e, c * x + d * y + f)
+    }
+
+    /// The box of the first line containing `needle` (or, with a trailing
+    /// `$`, ending with it), in PDF space.
+    fn pdf_box(page: &OcrPageOut, needle: &str) -> (f64, f64, f64, f64) {
+        let hit = |t: &str| match needle.strip_suffix('$') {
+            Some(end) => t.trim_end().ends_with(end),
+            None => t.contains(needle),
+        };
+        let line = page.lines.iter().find(|l| hit(&l.text)).unwrap_or_else(|| {
+            panic!("no line with {needle:?} in {:?}", page.lines.iter().map(|l| &l.text).collect::<Vec<_>>())
+        });
+        let pts: Vec<(f64, f64)> = line.quad.iter().map(|p| to_pdf(page, p[0], p[1])).collect();
+        let xs = pts.iter().map(|p| p.0);
+        let ys = pts.iter().map(|p| p.1);
+        (xs.clone().fold(f64::MAX, f64::min), ys.clone().fold(f64::MAX, f64::min), xs.fold(f64::MIN, f64::max), ys.fold(f64::MIN, f64::max))
+    }
+
+    /// A JPEG whose EXIF says "rotate 90° clockwise to display" (orientation 6)
+    /// is read in the frame the preview shows, not the stored one.
+    #[test]
+    fn images_are_decoded_as_displayed_exif_orientation() {
+        // Stored 3 wide × 2 high, left half black, right half white.
+        let stored = image::RgbImage::from_fn(3, 2, |x, _| if x == 0 { image::Rgb([0, 0, 0]) } else { image::Rgb([255, 255, 255]) });
+        let mut jpeg = Vec::new();
+        image::codecs::jpeg::JpegEncoder::new_with_quality(&mut jpeg, 100).encode_image(&stored).unwrap();
+        // APP1 Exif segment, big-endian TIFF, one IFD entry: Orientation (0x0112) = 6.
+        let exif: [u8; 34] = [
+            0xFF, 0xE1, 0x00, 0x20, b'E', b'x', b'i', b'f', 0, 0, b'M', b'M', 0x00, 0x2A, 0, 0, 0, 8,
+            0x00, 0x01, 0x01, 0x12, 0x00, 0x03, 0, 0, 0, 1, 0x00, 0x06, 0x00, 0x00, 0, 0,
+        ];
+        let mut with_exif = jpeg[..2].to_vec();
+        with_exif.extend_from_slice(&exif);
+        with_exif.extend_from_slice(&jpeg[2..]);
+        let shown = decode_for_display(&with_exif).unwrap();
+        assert_eq!(shown.dimensions(), (2, 3), "turned to its display size");
+        // Rotated clockwise: the stored left column becomes the top row.
+        assert!(shown.get_pixel(0, 0).0[0] < 64 && shown.get_pixel(1, 0).0[0] < 64, "top row is the dark stored column");
+        assert!(shown.get_pixel(0, 2).0[0] > 192, "bottom row is light");
+    }
+
+    /// Transparent pixels read as the white page under them, whatever their stored colour.
+    #[test]
+    fn transparent_images_are_composited_onto_white() {
+        let img = image::RgbaImage::from_fn(2, 1, |x, _| if x == 0 { image::Rgba([0, 0, 0, 255]) } else { image::Rgba([0, 0, 0, 0]) });
+        let mut png = std::io::Cursor::new(Vec::new());
+        img.write_to(&mut png, image::ImageFormat::Png).unwrap();
+        let shown = decode_for_display(png.get_ref()).unwrap();
+        assert_eq!(shown.get_pixel(0, 0).0, [0, 0, 0], "opaque ink stays");
+        assert_eq!(shown.get_pixel(1, 0).0, [255, 255, 255], "transparent black is white paper");
+    }
+
+    /// A turned page shows the same pixel at the same PDF point.
+    #[test]
+    fn turning_keeps_every_pixel_on_its_pdf_point() {
+        let (w, h) = (5u32, 3u32);
+        let pixels: Vec<u8> = (0..w * h).flat_map(|i| [i as u8, 0, 0]).collect();
+        let t = PageTransform::from_corners(w, h, (100.0, 50.0), (110.0, 50.0), (100.0, 44.0)).unwrap();
+        let page = RenderedPage::new(1, 10.0, 6.0, w, h, (w * 3) as usize, RenderPixelFormat::Rgb8, pixels.clone(), t).unwrap();
+        for quarter in 1..=3u8 {
+            let turned = turn(&page, quarter).unwrap();
+            for ny in 0..turned.height() {
+                for nx in 0..turned.width() {
+                    let p = turned.transform().pixel_to_page(f64::from(nx) + 0.5, f64::from(ny) + 0.5);
+                    let (ox, oy) = t.page_to_pixel(f64::from(p.x), f64::from(p.y));
+                    let old = pixels[((oy.floor() as u32) * w + ox.floor() as u32) as usize * 3];
+                    let new = turned.pixels()[((ny * turned.width() + nx) * 3) as usize];
+                    assert_eq!(new, old, "quarter {quarter}, pixel ({nx}, {ny})");
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn coefficients_reproduce_the_transform() {
+        let t = PageTransform::from_corners(200, 100, (10.0, 90.0), (110.0, 90.0), (10.0, 40.0)).unwrap();
+        let [a, b, c, d, e, f] = coefficients(&t);
+        let p = t.pixel_to_page(37.0, 21.0);
+        assert!((a * 37.0 + b * 21.0 + e - f64::from(p.x)).abs() < 1e-3);
+        assert!((c * 37.0 + d * 21.0 + f - f64::from(p.y)).abs() < 1e-3);
+    }
+
+    /// OCR boxes land where the text layer says the words are: absolute user
+    /// space on a cropped page, the frame every highlight is drawn in.
+    #[test]
+    fn recognised_text_lands_in_absolute_user_space_on_a_cropped_page() {
+        let Some(ocr) = assets() else { return eprintln!("skipped: PAGEWISE_OCR_ASSETS not set") };
+        let page = &ocr.pdf_pages(&fixture("cropped.pdf"), &[1], 200.0).unwrap()[0];
+        let (x0, y0, _, y1) = pdf_box(page, "Marker");
+        // The text layer puts "Marker text" at x ≈ 150, baseline y ≈ 600.
+        assert!((x0 - 150.0).abs() < 4.0, "x0 = {x0}");
+        assert!(y0 < 603.0 && y1 > 600.0, "y = {y0}..{y1}");
+    }
+
+    /// The same words on every `/Rotate` page: the transform carries the turn.
+    #[test]
+    fn rotated_pages_read_upright_and_map_back_to_the_text_layer() {
+        let Some(ocr) = assets() else { return eprintln!("skipped: PAGEWISE_OCR_ASSETS not set") };
+        let pages = ocr.pdf_pages(&fixture("rotated.pdf"), &[1, 2, 3, 4], 150.0).unwrap();
+        for page in &pages {
+            assert!(page.lines.iter().any(|l| l.text.contains("line 1")), "page {} lines: {:?}", page.page, page.lines.iter().map(|l| &l.text).take(5).collect::<Vec<_>>());
+            assert!(page.confidence > 0.5, "page {} confidence {}", page.page, page.confidence);
+        }
+        // The text layer's run for "line 1" sits inside the OCR line's box, in PDF space.
+        for page in &pages {
+            let runs = crate::inspect::page_text_items(&fixture_path("rotated.pdf"), page.page).unwrap();
+            let run = runs.iter().find(|r| r.text.trim_end().ends_with("line 1")).expect("native run");
+            let (x0, y0, x1, y1) = pdf_box(page, "line 1$");
+            let (cx, cy) = (f64::from(run.rect.x + run.rect.width / 2.0), f64::from(run.rect.y + run.rect.height / 2.0));
+            assert!(cx > x0 - 6.0 && cx < x1 + 6.0 && cy > y0 - 6.0 && cy < y1 + 6.0, "page {}: run centre ({cx}, {cy}) outside OCR box ({x0}, {y0})–({x1}, {y1})", page.page);
+        }
+    }
+
+    #[test]
+    fn a_standalone_image_is_read_in_its_own_pixel_frame() {
+        let Some(ocr) = assets() else { return eprintln!("skipped: PAGEWISE_OCR_ASSETS not set") };
+        let rendered = &ocr.pdf_pages(&fixture("text-simple.pdf"), &[1], 150.0).unwrap()[0];
+        assert!(!rendered.lines.is_empty());
+        // Render the same page to PNG via PDFium, then read it as an image.
+        let png = ocr.renderer.render_pages(&fixture("text-simple.pdf"), &[1], None, &RenderOptions::new().dpi(150.0)).unwrap();
+        let p = &png[0];
+        let img = image::RgbImage::from_raw(p.width(), p.height(), p.pixels().to_vec()).unwrap();
+        let mut buf = std::io::Cursor::new(Vec::new());
+        img.write_to(&mut buf, image::ImageFormat::Png).unwrap();
+        let page = ocr.image(buf.get_ref()).unwrap();
+        assert_eq!(page.lines.len(), rendered.lines.len());
+        // One unit per pixel, y up: the top-left pixel maps to (0, height).
+        assert_eq!(to_pdf(&page, 0.0, 0.0), (0.0, f64::from(page.height)));
+    }
+}

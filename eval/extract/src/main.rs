@@ -19,6 +19,9 @@ mod annotate;
 #[allow(dead_code)]
 #[path = "../../../src-tauri/src/doc_check.rs"]
 mod doc_check;
+#[allow(dead_code)]
+#[path = "../../../src-tauri/src/ocr_native.rs"]
+mod ocr_native;
 
 use serde::Serialize;
 

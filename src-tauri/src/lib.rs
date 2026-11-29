@@ -3,6 +3,9 @@ mod doc_check;
 mod file_watch;
 mod grants;
 mod inspect;
+// Wired into commands in the next v31 step; compiled and tested now.
+#[allow(dead_code)]
+mod ocr_native;
 mod ocr_cache;
 mod open_path;
 mod secrets;
