@@ -11,6 +11,7 @@ import {
   getPdfOutline,
   getPdfPageLabels,
   openDocument,
+  pinPdfSnapshot,
   preparePdfSwitch,
 } from "./pdf";
 import { preflightDocument } from "./preflight-document";
@@ -129,6 +130,7 @@ export async function loadDocument(
 
   if (kind === "pdf") {
     preparePdfSwitch(path);
+    pinPdfSnapshot(path, stamp);
     let resolveExtraction!: () => void;
     const extractionBarrier = new Promise<void>((r) => {
       resolveExtraction = r;

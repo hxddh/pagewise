@@ -9,7 +9,9 @@
  * had finished. This reads both, and says whether the review is done and
  * nothing it found is left open:
  *
- *   - the summary comment says the code review completed;
+ *   - the summary comment says the code review completed, of the commit at
+ *     the pull request's head (a push after the review is not reviewed:
+ *     comment `@codex review` to have it reviewed; Codex on #181);
  *   - no review thread Codex started is unresolved.
  *
  * Findings are judged by the threads, not by the summary's
@@ -57,11 +59,19 @@ export function reviewState(comments) {
   return null;
 }
 
-/** The verdict for one pull request: `{ ok, pending, reason }`. */
-export function verdict(state, unresolvedCodexThreads) {
+/** The verdict for one pull request at `headSha`: `{ ok, pending, reason }`. */
+export function verdict(state, unresolvedCodexThreads, headSha) {
   const review = state?.code_review;
   if (!review || !review.status) return { ok: false, pending: true, reason: "Codex has not reviewed this pull request yet" };
   if (review.status !== "completed") return { ok: false, pending: true, reason: `Codex review is ${review.status}` };
+  const reviewed = typeof review.commit_sha === "string" ? review.commit_sha : "";
+  if (!headSha || reviewed !== headSha) {
+    return {
+      ok: false,
+      pending: true,
+      reason: `Codex reviewed ${reviewed.slice(0, 7) || "nothing"}, not the head ${String(headSha).slice(0, 7)}: comment "@codex review"`,
+    };
+  }
   if (unresolvedCodexThreads > 0) {
     return { ok: false, pending: false, reason: `${unresolvedCodexThreads} Codex review thread(s) unresolved` };
   }
@@ -76,9 +86,9 @@ async function unresolvedThreads(number) {
   return threads.filter((t) => !t.isResolved && BOT.test(t.comments?.nodes?.[0]?.author?.login ?? "")).length;
 }
 
-async function check(number) {
+async function check(number, headSha) {
   const comments = await gh(`/repos/${REPO}/issues/${number}/comments?per_page=100`);
-  return verdict(reviewState(comments), await unresolvedThreads(number));
+  return verdict(reviewState(comments), await unresolvedThreads(number), headSha);
 }
 
 async function main() {
@@ -97,11 +107,13 @@ async function main() {
     number = merged.number;
   }
   if (!Number.isInteger(number) || number < 1) throw new Error("--pr <number> or --commit <sha> is required");
-  const v = await check(number);
-  console.log(`[codex-gate] #${number}: ${v.reason}`);
+  // The head is read first, and the status goes on that same commit: one that
+  // lands meanwhile gets its own run.
+  const headSha = (await gh(`/repos/${REPO}/pulls/${number}`)).head.sha;
+  const v = await check(number, headSha);
+  console.log(`[codex-gate] #${number} at ${headSha.slice(0, 7)}: ${v.reason}`);
   if (args.includes("--status")) {
-    const pr = await gh(`/repos/${REPO}/pulls/${number}`);
-    await gh(`/repos/${REPO}/statuses/${pr.head.sha}`, {
+    await gh(`/repos/${REPO}/statuses/${headSha}`, {
       method: "POST",
       body: JSON.stringify({ state: v.ok ? "success" : v.pending ? "pending" : "failure", context: "codex-review", description: v.reason.slice(0, 140) }),
     });

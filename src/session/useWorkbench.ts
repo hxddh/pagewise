@@ -33,7 +33,7 @@ import {
 import { checkRecentPaths, openSampleDocument, pickDocument } from "../lib/allowed-paths";
 import { classifyOpenError, openErrorMessage } from "../lib/open-error";
 import { invokeCmd } from "../lib/invoke-cmd";
-import { clearPdfCache } from "../lib/pdf";
+import { clearPdfCache, pinPdfSnapshot } from "../lib/pdf";
 import { cancelIndex, reindexDocument, scheduleIndex } from "../document/index-queue";
 import {
   evidenceAnnotations,
@@ -407,6 +407,7 @@ export function useWorkbench(): Workbench {
             // pages, the background reading, the model reviews and the PDF
             // render, which now reads the snapshot the restored text is from.
             if (prev.identity) void restoreOcr(prev.path, prev.identity);
+            pinPdfSnapshot(prev.path, prev.stamp);
             clearPdfCache(prev.path);
             if (prev.stamp) void loadReviews(prev.path, prev.stamp);
             scheduleIndex(docCache.get(prev.path) ?? prev);

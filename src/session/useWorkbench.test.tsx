@@ -72,7 +72,7 @@ vi.mock("../lib/allowed-paths", () => ({
   pickDocument: vi.fn(async () => null),
 }));
 vi.mock("../lib/invoke-cmd", () => ({ invokeCmd: vi.fn(async () => undefined) }));
-vi.mock("../lib/pdf", () => ({ clearPdfCache: vi.fn() }));
+vi.mock("../lib/pdf", () => ({ clearPdfCache: vi.fn(), pinPdfSnapshot: vi.fn() }));
 vi.mock("../document/index-queue", () => ({ reindexDocument: vi.fn(), cancelIndex: vi.fn(), scheduleIndex: vi.fn() }));
 vi.mock("../chat/persist", () => ({
   clearChat: vi.fn(async () => undefined),
