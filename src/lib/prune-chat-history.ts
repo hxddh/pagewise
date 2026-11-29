@@ -36,12 +36,15 @@ export const COMPACTED_SUFFIX = "— omitted from chat history]";
 export const WARM_TURN_MAX_CHARS = 12_000;
 
 export function isCompactedSummary(value: unknown): boolean {
-  return (
-    typeof value === "string" &&
-    value.startsWith("[") &&
-    (value.endsWith(COMPACTED_SUFFIX) || /— re-read [^\]]*to quote verbatim\]$/.test(value))
-  );
+  if (typeof value !== "string" || !value.startsWith("[")) return false;
+  // A summary of a read over the reading budget carries a notice after the
+  // marker; it is a summary all the same (v31 R-17, Codex on #181).
+  const core = value.endsWith(BUDGET_SUFFIX) ? value.slice(0, -BUDGET_SUFFIX.length) : value;
+  return core.endsWith(COMPACTED_SUFFIX) || /— re-read [^\]]*to quote verbatim\]$/.test(core);
 }
+
+/** Appended to the summary of a read that reached the reading budget (v31 R-17). */
+const BUDGET_SUFFIX = " [reading budget reached]";
 
 /**
  * Replace bulky tool outputs in prior turns while keeping up to `warmMaxChars`
@@ -227,7 +230,7 @@ export function compactToolOutput(
   // says the budget ran out (v31 R-17).
   if (overBudget && textLength(output) < BUDGET_NOTICE_CHARS) return output as Record<string, unknown>;
   const compacted = compactRead(name, input, output);
-  return overBudget && typeof compacted === "string" ? `${compacted} [reading budget reached]` : compacted;
+  return overBudget && typeof compacted === "string" ? `${compacted}${BUDGET_SUFFIX}` : compacted;
 }
 
 /** Under this much text, a budget-exceeded result is the notice alone. */

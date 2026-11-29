@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { reviewState, unresolvedThreads, verdict } from "./codex-gate.mjs";
+import { publish, reviewState, unresolvedThreads, verdict } from "./codex-gate.mjs";
 
 /** Codex's summary comment as it posts it: the state with braces HTML-escaped. */
 const SHA = "5e4934199c37ebf3bcb4e2a6f017d18d5019f134";
@@ -60,5 +60,18 @@ describe("the gate's thread lookup (Codex on #181)", () => {
     await expect(unresolvedThreads(181)).rejects.toThrow(/Resource not accessible/);
     vi.stubGlobal("fetch", vi.fn().mockResolvedValue(new Response(JSON.stringify({ data: { repository: null } }))));
     await expect(unresolvedThreads(181)).rejects.toThrow(/no thread list/);
+  });
+});
+
+describe("publishing the gate's status (Codex on #181)", () => {
+  it("withdraws an earlier success before checking, and leaves an error when the check fails", async () => {
+    const states = [];
+    const setStatus = async (state) => void states.push(state);
+    await expect(publish(setStatus, async () => { throw new Error("GraphQL down"); })).rejects.toThrow("GraphQL down");
+    expect(states).toEqual(["pending", "error"]);
+
+    states.length = 0;
+    await publish(setStatus, async () => ({ ok: true, pending: false, reason: "done" }));
+    expect(states).toEqual(["pending", "success"]);
   });
 });

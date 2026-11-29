@@ -115,6 +115,24 @@ async function check(number, headSha) {
   return verdict(reviewState(comments), await unresolvedThreads(number), headSha);
 }
 
+/**
+ * Check and publish: an earlier success on the head is withdrawn before
+ * anything is read, and a check that fails leaves an error, never the old
+ * success (Codex on #181).
+ */
+export async function publish(setStatus, checkFn) {
+  await setStatus("pending", "Checking the Codex review");
+  let v;
+  try {
+    v = await checkFn();
+  } catch (err) {
+    await setStatus("error", `Could not check the Codex review: ${err.message}`);
+    throw err;
+  }
+  await setStatus(v.ok ? "success" : v.pending ? "pending" : "failure", v.reason);
+  return v;
+}
+
 async function main() {
   const args = process.argv.slice(2);
   const opt = (flag) => {
@@ -134,15 +152,18 @@ async function main() {
   // The head is read first, and the status goes on that same commit: one that
   // lands meanwhile gets its own run.
   const headSha = (await gh(`/repos/${REPO}/pulls/${number}`)).head.sha;
-  const v = await check(number, headSha);
-  console.log(`[codex-gate] #${number} at ${headSha.slice(0, 7)}: ${v.reason}`);
-  if (args.includes("--status")) {
-    await gh(`/repos/${REPO}/statuses/${headSha}`, {
+  const setStatus = (state, description) =>
+    gh(`/repos/${REPO}/statuses/${headSha}`, {
       method: "POST",
-      body: JSON.stringify({ state: v.ok ? "success" : v.pending ? "pending" : "failure", context: "codex-review", description: v.reason.slice(0, 140) }),
+      body: JSON.stringify({ state, context: "codex-review", description: description.slice(0, 140) }),
     });
+  if (args.includes("--status")) {
+    const v = await publish(setStatus, () => check(number, headSha));
+    console.log(`[codex-gate] #${number} at ${headSha.slice(0, 7)}: ${v.reason}`);
     return;
   }
+  const v = await check(number, headSha);
+  console.log(`[codex-gate] #${number} at ${headSha.slice(0, 7)}: ${v.reason}`);
   if (!v.ok) process.exit(1);
 }
 

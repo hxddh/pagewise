@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import type { UIMessage } from "ai";
 import {
   compactToolOutput,
+  isCompactedSummary,
   pruneToolOutputsForHistory,
   sanitizeDanglingToolParts,
 } from "./prune-chat-history";
@@ -149,5 +150,9 @@ describe("reads over the reading budget (v31 R-17)", () => {
 
     const notice = { page: 4, text: "", truncated: false, nextOffset: null, charCount: 0, budgetExceeded: true, note: "Budget reached." };
     expect(compactToolOutput("read_pdf_page", { page: 4 }, notice)).toBe(notice);
+
+    // A second pruning pass keeps the summary as it is, notice and all (Codex on #181).
+    expect(isCompactedSummary(summary)).toBe(true);
+    expect(compactToolOutput("read_pdf_page", { page: 4 }, summary)).toBe(summary);
   });
 });
