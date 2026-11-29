@@ -416,6 +416,32 @@ export function emptyTally(): CitationTally {
   };
 }
 
+/**
+ * A citation in an answer, read against the sentence it supports: its cached
+ * check through `withClaim`, with the sentence and co-citations cut as the
+ * chips cut them. Null while the check has not come back.
+ *
+ * v31 R-19: the model's review is keyed by the passage it read, and that
+ * passage is the one `withClaim` picked — for a quote found twice on a page,
+ * the occurrence that agrees with the sentence. Reading the raw check instead
+ * asked about, and looked up, the first occurrence: a review of the wrong
+ * paragraph could turn a green chip red. `reviewBasis(readCitation(…))` is the
+ * one basis every caller sends and looks up.
+ */
+export function readCitation(
+  path: string,
+  markdown: string,
+  c: Citation,
+): CitationCheck | null {
+  return withClaim(
+    cachedCitationCheck(path, c),
+    claimBefore(markdown, c.index),
+    c.quote,
+    path,
+    coCitationsBefore(markdown, c.index),
+  );
+}
+
 /** Count one answer's citations by what is known about them right now. */
 export function tallyCitations(path: string, markdown: string): CitationTally {
   const tally = emptyTally();

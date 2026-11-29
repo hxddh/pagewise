@@ -1,7 +1,6 @@
 import { memo, useCallback, useContext, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import type { UIMessage } from "ai";
 import { Copy, RotateCcw, BookmarkPlus, BookmarkCheck, MoreHorizontal } from "lucide-react";
-import { cachedCitationCheck } from "../lib/citation-check";
 import { claimBefore } from "../lib/answer-tables";
 import { extractCitations } from "../lib/citations";
 import { cachedReview, REVIEW_BATCH, reviewAll, reviewBasis, reviewRevision, subscribeReviews } from "../lib/claim-review";
@@ -14,7 +13,7 @@ import {
 } from "../lib/answer-sentences";
 import { longKey, shortKey } from "../lib/trust-text";
 import { CitationContext } from "./CitationChip";
-import { checkAnswer, checksEpoch, subscribeChecks, tallyCitations, type CitationTally } from "../lib/citation-check";
+import { checkAnswer, checksEpoch, readCitation, subscribeChecks, tallyCitations, type CitationTally } from "../lib/citation-check";
 import { AnchoredMenu } from "./AnchoredMenu";
 import { ListRow } from "./ui/ListRow";
 import { useI18n } from "../i18n";
@@ -383,7 +382,8 @@ function MessageAssistantFooterInner({
     const seen = new Set<string>();
     return extractCitations(markdownText).flatMap((c) => {
       const claim = claimBefore(markdownText, c.index);
-      const basis = reviewBasis(cachedCitationCheck(citationEnv.path, c));
+      // The passage the sentence was matched to, as the chip reads it (v31 R-19).
+      const basis = reviewBasis(readCitation(citationEnv.path, markdownText, c));
       if (!c.quote || !claim || !basis) return [];
       const k = `${claim}\n${c.quote}\n${basis.page}`;
       if (seen.has(k)) return [];

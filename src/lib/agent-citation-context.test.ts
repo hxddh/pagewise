@@ -9,6 +9,7 @@ vi.mock("./pdf", () => ({
 import { clearFindingAnchors } from "./finding-anchors";
 import { checkAnswer, clearCitationChecks } from "./citation-check";
 import { buildCitationFeedback, previousAnswerText, MAX_FAILED_CITATIONS } from "./agent-citation-context";
+import { __resetClaimReviewsForTests, reviewAll } from "./claim-review";
 
 const PATH = "/docs/a.pdf";
 const run = (text: string): TextItemRect => ({ text, rect: { x: 72, y: 700, width: 400, height: 12 } });
@@ -29,6 +30,7 @@ beforeEach(() => {
   pages = {};
   clearFindingAnchors();
   clearCitationChecks();
+  __resetClaimReviewsForTests();
 });
 
 describe("buildCitationFeedback", () => {
@@ -66,6 +68,22 @@ describe("buildCitationFeedback", () => {
     pages[2] = [run("Operating loss ($1,200,000) for the year")];
     await checkAnswer(PATH, 3, answer);
     expect(buildCitationFeedback(PATH, conversation(answer))).toBe("");
+  });
+
+  it("reads the model's review of the passage the sentence was matched to, not the first one (v31 R-19)", async () => {
+    const at = (text: string, y: number): TextItemRect => ({ text, rect: { x: 72, y, width: 400, height: 12 } });
+    pages[2] = [at("Tier A: the monthly fee is $100 per seat.", 700), at("Tier B: the monthly fee is $200 per seat.", 500)];
+    const answer = 'The Tier B fee is $200 per seat〔p2 "the monthly fee is"〕.';
+    await checkAnswer(PATH, 3, answer);
+    const claim = "The Tier B fee is $200 per seat";
+    const outcome = await reviewAll(
+      PATH,
+      [{ claim, quote: "the monthly fee is", page: 2, passage: "Tier B: the monthly fee is $200 per seat." }],
+      new AbortController().signal,
+      async (items) => items.map(() => ({ verdict: "contradicts" as const, reason: "seats are billed yearly" })),
+    );
+    expect(outcome.counts.contradicts).toBe(1);
+    expect(buildCitationFeedback(PATH, conversation(answer))).toContain("the passage contradicts your sentence");
   });
 
   it("is empty with no document", () => {

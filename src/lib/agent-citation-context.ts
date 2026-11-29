@@ -17,9 +17,9 @@
  * Rides on the user message with the rest of the volatile context, never on
  * the system prompt, for the reason `agent-record-context.ts` gives.
  */
-import { cachedCitationCheck, withClaim } from "./citation-check";
+import { readCitation } from "./citation-check";
 import { cachedReview, reviewBasis } from "./claim-review";
-import { claimBefore, coCitationsBefore } from "./answer-tables";
+import { claimBefore } from "./answer-tables";
 import { extractCitations } from "./citations";
 import { sanitizeForPrompt } from "./agent-view-context";
 
@@ -61,10 +61,10 @@ export function buildCitationFeedback(path: string | null, messages: readonly Mo
   const seen = new Set<string>();
   for (const c of extractCitations(answer)) {
     const claim = claimBefore(answer, c.index);
-    const rawCheck = cachedCitationCheck(path, c);
-    const check = withClaim(rawCheck, claim, c.quote, path, coCitationsBefore(answer, c.index));
+    const check = readCitation(path, answer, c);
+    // The passage the sentence was matched to, as the review was asked about it (v31 R-19).
     const review =
-      c.quote && claim ? cachedReview(path, claim, c.quote, reviewBasis(rawCheck)) : null;
+      c.quote && claim ? cachedReview(path, claim, c.quote, reviewBasis(check)) : null;
     const isContradicted = review?.verdict === "contradicts";
     if (
       !isContradicted &&
