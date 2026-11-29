@@ -107,6 +107,41 @@ function joinLines(lines: string[]): string {
   return out;
 }
 
+/**
+ * A paragraph's lines as blocks of text. Two or more consecutive lines that
+ * each came in several pieces along one row are a table: they are set as a
+ * Markdown table, so a scanned table is exported, searched and flagged as one
+ * the way a text-layer table is (v31 A3). Other lines read as prose.
+ */
+function blocksOf(lines: string[][]): string[] {
+  const blocks: string[] = [];
+  let prose: string[] = [];
+  let rows: string[][] = [];
+  const cell = (t: string) => t.replace(/\|/g, "\\|").trim();
+  const flushRows = () => {
+    if (rows.length >= 2) {
+      if (prose.length > 0) blocks.push(joinLines(prose));
+      prose = [];
+      const width = Math.max(...rows.map((r) => r.length));
+      const line = (r: string[]) => `| ${Array.from({ length: width }, (_, i) => cell(r[i] ?? "")).join(" | ")} |`;
+      blocks.push([line(rows[0]!), `| ${Array(width).fill("---").join(" | ")} |`, ...rows.slice(1).map(line)].join("\n"));
+    } else {
+      for (const r of rows) prose.push(r.join(" | "));
+    }
+    rows = [];
+  };
+  for (const l of lines) {
+    if (l.length > 1) rows.push(l);
+    else {
+      flushRows();
+      prose.push(l[0]!);
+    }
+  }
+  flushRows();
+  if (prose.length > 0) blocks.push(joinLines(prose));
+  return blocks;
+}
+
 /** A word in the upright frame (`rect`), carrying its PDF-space run (`out`). */
 type OcrWord = TextItemRect & { out: TextItemRect; turned: boolean };
 
@@ -303,8 +338,11 @@ export function ocrPageFrom(page: OcrPageIn, toPdf: PixelToPdf): OcrPage {
   const ordered = orderSubLines(rawSubLines);
   const items: TextItemRect[] = [];
   const paragraphs: string[] = [];
-  let curLines: string[] = [];
+  /** Each line as its cells: a line OCR found in several pieces along one row has more than one. */
+  let curLines: string[][] = [];
   let prevLine: OcrSubLine | null = null;
+  /** The first piece of the current line: where a row of cells starts. */
+  let lineStart: OcrSubLine | null = null;
 
   for (const sub of ordered) {
     for (const it of sub.items) items.push(it);
@@ -312,24 +350,25 @@ export function ocrPageFrom(page: OcrPageIn, toPdf: PixelToPdf): OcrPage {
       const refH = Math.max(prevLine.height, sub.height, 1);
       const sameRow = Math.abs(prevLine.midY - sub.midY) < refH * 0.55 && sub.minX > prevLine.maxX;
       if (sameRow && curLines.length > 0) {
-        curLines[curLines.length - 1] = `${curLines[curLines.length - 1]} | ${sub.text}`;
+        curLines[curLines.length - 1]!.push(sub.text);
         prevLine = sub;
         continue;
       }
       const colJump = sub.midY > prevLine.midY + refH * 1.5;
       const paraGap = prevLine.midY - sub.midY > refH * 2.1;
-      const diffPara = sub.paraId !== prevLine.paraId && Math.abs(sub.minX - prevLine.minX) > refH * 2;
+      const diffPara = sub.paraId !== prevLine.paraId && Math.abs(sub.minX - (lineStart ?? prevLine).minX) > refH * 2;
       if (colJump || paraGap || diffPara) {
         if (curLines.length > 0) {
-          paragraphs.push(joinLines(curLines));
+          paragraphs.push(...blocksOf(curLines));
           curLines = [];
         }
       }
     }
-    curLines.push(sub.text);
+    curLines.push([sub.text]);
     prevLine = sub;
+    lineStart = sub;
   }
-  if (curLines.length > 0) paragraphs.push(joinLines(curLines));
+  if (curLines.length > 0) paragraphs.push(...blocksOf(curLines));
 
   return { items, text: paragraphs.join("\n\n"), confidence: chars ? weighted / chars : 0 };
 }

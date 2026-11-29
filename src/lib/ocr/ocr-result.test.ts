@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { flatPixelToPdf, ocrDpiFor, ocrPageFrom, type OcrWordIn } from "./ocr-result";
 import { locateQuote } from "../quote-locate";
+import { hasMarkdownTable } from "../doc-cache";
 
 const word = (text: string, x0: number, y0: number, x1: number, y1: number, confidence = 90): OcrWordIn => ({
   text,
@@ -149,6 +150,25 @@ describe("ocrPageFrom", () => {
     const order = page.text.match(/[LR]\d/g)!.join(" ");
     expect(order).toBe("L0 L1 L2 L3 L4 L5 R0 R1 R2 R3 R4 R5");
     expect(page.text).not.toContain(" | ");
+  });
+
+  it("sets a scanned table as a Markdown table, apart from the paragraph above it (v31 A3)", () => {
+    const cells = (y: number, texts: string[]) =>
+      texts.map((t, i) => ({ lines: [{ words: [word(t, 100 + i * 400, y, 100 + i * 400 + 30 * t.length, y + 30)] }] }));
+    const paragraphs = [
+      { lines: [{ words: [word("Equipment", 100, 100, 330, 130), word("list", 340, 100, 420, 130)] }] },
+      ...cells(160, ["Item", "Qty", "Price"]),
+      ...cells(210, ["Pump", "2", "1,284"]),
+      ...cells(260, ["Valve", "10", "96"]),
+      { lines: [{ words: [word("Total", 100, 400, 230, 430), word("due", 240, 400, 320, 430)] }] },
+    ];
+    const page = ocrPageFrom({ blocks: [{ paragraphs }] }, toPdf);
+    expect(page.text).toBe(
+      "Equipment list\n\n| Item | Qty | Price |\n| --- | --- | --- |\n| Pump | 2 | 1,284 |\n| Valve | 10 | 96 |\n\nTotal due",
+    );
+    expect(hasMarkdownTable(page.text)).toBe(true);
+    // The runs a citation is located among are the words, as before.
+    expect(page.items.map((i) => i.text)).toContain("1,284");
   });
 
   it("is empty, not broken, on a blank page", () => {
