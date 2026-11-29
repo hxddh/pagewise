@@ -29,7 +29,7 @@ import { createRequire } from "node:module";
 import { createWorker, OEM, type Worker } from "tesseract.js";
 import { locateQuote } from "../src/lib/quote-locate";
 import { bothModelsWin, doubtfulInEnglish } from "../src/lib/ocr/ocr-language";
-import { flatPixelToPdf, ocrDpiFor, ocrPageFrom, type OcrPage, type OcrPageIn } from "../src/lib/ocr/ocr-result";
+import { flatPixelToPdf, ocrDpiFor, ocrPageFrom, type OcrPage, type OcrPageIn, type PixelToPdf } from "../src/lib/ocr/ocr-result";
 import { corpusFiles, CORPUS, loadDoc, OUT, ROOT, type DumpDoc } from "./lib/corpus";
 import { NEGATIVES, quotesFor, rng, type Quote } from "./lib/quotes";
 
@@ -121,10 +121,11 @@ async function recognise(
   dpi: number,
   slot: number,
   langs: string = languagesFor(id),
+  mapping?: PixelToPdf,
 ): Promise<Recognised> {
   const image = join(scansDir(dpi), scan.image);
   const cache = join(cacheDir(dpi), id, `p${scan.page}.${langs}.json`);
-  const toPdf = flatPixelToPdf(dpi / 72, scan.height, scan.origin[0], scan.origin[1]);
+  const toPdf = mapping ?? flatPixelToPdf(dpi / 72, scan.height, scan.origin[0], scan.origin[1]);
   if (existsSync(cache) && statSync(cache).mtimeMs >= statSync(image).mtimeMs) {
     const hit = JSON.parse(readFileSync(cache, "utf8")) as { engine: string; ms: number; raw?: OcrPageIn };
     if (hit.engine === ENGINE && hit.raw) return { ms: hit.ms, page: ocrPageFrom(hit.raw, toPdf) };
@@ -342,3 +343,62 @@ describe("citations on scanned pages (local OCR)", () => {
   });
 });
 
+
+/**
+ * A scan saved sideways or upside down with `/Rotate` set (v31). pdfium (and
+ * pdf.js in the app) renders such a page upright, so its pixels — and what OCR
+ * reads off them — are those of the upright page; what differs is the map from
+ * those pixels back to PDF user space, which is where `/Rotate` scans broke
+ * (30.1). So each upright page is scored again under the 90/180/270 maps, from
+ * the same recognition, and must locate as many quotes as it does upright.
+ */
+function rotatedMap(deg: 90 | 180 | 270, scale: number, imgW: number, imgH: number): PixelToPdf {
+  const [w, h] = deg === 180 ? [imgW / scale, imgH / scale] : [imgH / scale, imgW / scale];
+  if (deg === 90) return (x, y) => [y / scale, x / scale];
+  if (deg === 180) return (x, y) => [w - x / scale, y / scale];
+  return (x, y) => [w - y / scale, h - x / scale];
+}
+
+/** Width and height of a PNG, from its header. */
+function pngSize(file: string): [number, number] {
+  const head = readFileSync(file).subarray(16, 24);
+  return [head.readUInt32BE(0), head.readUInt32BE(4)];
+}
+
+describe("rotated scans: /Rotate 90, 180, 270 (v31)", () => {
+  it("locate as many quotes as the same pages upright", async () => {
+    const generated = corpusFiles()
+      .filter((f) => dirname(f) !== join(CORPUS, "fetched"))
+      .map((f) => loadDoc(f));
+    const rows: string[] = [];
+    let worstGap = 0;
+    let rotatedTotal: [number, number] = [0, 0];
+    for (const deg of [0, 90, 180, 270] as const) {
+      let quotes = 0;
+      let located = 0;
+      for (const doc of generated) {
+        const dpi = dpiFor(doc.id);
+        const scans = ensureScans(dpi)[doc.id]?.pages.filter((s) => s.rotation === 0) ?? [];
+        for (const scan of scans) {
+          const [imgW, imgH] = pngSize(join(scansDir(dpi), scan.image));
+          const map = deg === 0 ? undefined : rotatedMap(deg, dpi / 72, imgW, imgH);
+          const read = await recognise(doc.id, scan, dpi, 0, languagesFor(doc.id), map);
+          for (const q of quotesFor(doc).filter((x) => x.page === scan.page)) {
+            const outcome = locateQuote(read.page.items, q.text);
+            if (outcome.status === "uncheckable") continue;
+            quotes += 1;
+            if (outcome.status === "located") located += 1;
+          }
+        }
+      }
+      rows.push(`| /Rotate ${deg} | ${quotes} | ${pct(located, quotes)} |`);
+      if (deg === 0) rotatedTotal = [located, quotes];
+      else worstGap = Math.max(worstGap, rotatedTotal[0] / rotatedTotal[1] - located / quotes);
+    }
+    await Promise.all([...workers.values()].map((w) => w.then((x) => x.terminate())));
+    workers.clear();
+    console.log(["| rotation | quotes | located |", "|---|---:|---:|", ...rows].join("\n"));
+    // Same pixels, same words: a rotated page may not locate fewer quotes than upright.
+    expect(worstGap).toBeLessThanOrEqual(0.02);
+  });
+});

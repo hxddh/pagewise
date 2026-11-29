@@ -5,6 +5,9 @@
  */
 import type { PdfRect, TextItemRect } from "./types";
 
+/** Reading-order geometry: an OCR run's upright box on a `/Rotate` page, else its rect (v31). */
+const geo = (it: TextItemRect): PdfRect => it.layout ?? it.rect;
+
 export const MIN_QUOTE_CHARS = 6;
 export const MAX_QUOTE_ITEMS = 40;
 
@@ -261,15 +264,15 @@ export function locateAcrossPages(
     const aFirst = pageA.itemAt[atA]!;
     const aLast = pageA.itemAt[atA + left.length - 1]!;
     if (trailingA > SEAM_ALLOWANCE) {
-      const bodyH = itemsA[aFirst]!.rect.height;
-      const bodyY = itemsA[aLast]!.rect.y;
+      const bodyH = geo(itemsA[aFirst]!).height;
+      const bodyY = geo(itemsA[aLast]!).y;
       let footnoteOnly = true;
       let trailingChars = 0;
       for (let k = aLast + 1; k < itemsA.length; k += 1) {
         const len = pageA.parts[k]?.length ?? 0;
         if (len === 0) continue;
         trailingChars += len;
-        const r = itemsA[k]!.rect;
+        const r = geo(itemsA[k]!);
         if (!(r.y < bodyY && (r.height < bodyH * 0.92 || len <= 12))) {
           footnoteOnly = false;
           break;
@@ -318,7 +321,7 @@ function layoutOf(items: readonly TextItemRect[], parts: readonly string[]): Lay
   const rowLeft = new Array<number>(n).fill(-1);
   for (let i = 0; i < n; i += 1) {
     if ((parts[i]?.length ?? 0) === 0) continue;
-    const a = items[i]!.rect;
+    const a = geo(items[i]!);
     const gap = Math.max(a.height, 1) * 1.5;
     let best = -1;
     let bestGap = Infinity;
@@ -326,7 +329,7 @@ function layoutOf(items: readonly TextItemRect[], parts: readonly string[]): Lay
     let rowBestGap = Infinity;
     for (let j = 0; j < n; j += 1) {
       if (j === i || (parts[j]?.length ?? 0) === 0) continue;
-      const b = items[j]!.rect;
+      const b = geo(items[j]!);
       if (!sameLine(a, b)) continue;
       const g = b.x - (a.x + a.width);
       if (g > -a.height * 0.5 && b.x > a.x) {
@@ -351,12 +354,12 @@ function layoutOf(items: readonly TextItemRect[], parts: readonly string[]): Lay
   const segLeft = items.map((item, i) => {
     let k = i;
     for (let guard = 0; left[k]! >= 0 && guard < n; guard += 1) k = left[k]!;
-    return k === i ? item.rect.x : items[k]!.rect.x;
+    return k === i ? geo(item).x : geo(items[k]!).x;
   });
   const rowSegLeft = items.map((item, i) => {
     let k = i;
     for (let guard = 0; rowLeft[k]! >= 0 && guard < n; guard += 1) k = rowLeft[k]!;
-    return k === i ? item.rect.x : items[k]!.rect.x;
+    return k === i ? geo(item).x : geo(items[k]!).x;
   });
   const layout: Layout = {
     right,
@@ -377,8 +380,8 @@ function nextScore(items: readonly TextItemRect[], layout: Layout, a: number, b:
   if (layout.right[a] === b) return 0;
   if (layout.adjRowRight[a] === b) return 2;
   if (!layout.lineStart[b]) return null;
-  const ra = items[a]!.rect;
-  const rb = items[b]!.rect;
+  const ra = geo(items[a]!);
+  const rb = geo(items[b]!);
   if (isLineBelow(items, layout, a, b)) return 10 + (ra.y - rb.y);
   if (rb.x >= ra.x + ra.width && rb.y > ra.y && !sameLine(ra, rb) && !layout.hasLineBelow[a]) {
     return 10_000 - rb.y;
@@ -388,8 +391,8 @@ function nextScore(items: readonly TextItemRect[], layout: Layout, a: number, b:
 
 function isLineBelow(items: readonly TextItemRect[], layout: Layout, a: number, b: number): boolean {
   if (!layout.lineStart[b]) return false;
-  const ra = items[a]!.rect;
-  const rb = items[b]!.rect;
+  const ra = geo(items[a]!);
+  const rb = geo(items[b]!);
   const h = Math.max(ra.height, rb.height, 1);
   const drop = ra.y - rb.y;
   if (!(drop > h * 0.4 && drop < h * 3.2)) return false;
@@ -428,14 +431,14 @@ function chainLocateAll(
     if (r >= 0) {
       const out: number[] = [];
       if (!used.has(r) && continues(r, rest)) out.push(r);
-      const ra = items[from]!.rect;
-      const rr = items[r]!.rect;
+      const ra = geo(items[from]!);
+      const rr = geo(items[r]!);
       const g = rr.x - (ra.x + ra.width);
       if (g >= Math.max(ra.height, 1) * 0.85) {
         const cellWraps: Array<{ j: number; score: number }> = [];
         for (let j = 0; j < parts.length; j += 1) {
           if (used.has(j) || !continues(j, rest) || !isLineBelow(items, layout, from, j)) continue;
-          const rj = items[j]!.rect;
+          const rj = geo(items[j]!);
           if (Math.abs(rj.x - layout.segLeft[from]!) <= 4 && rj.x + 2 < rr.x) {
             cellWraps.push({ j, score: 10 + (ra.y - rj.y) });
           }

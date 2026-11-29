@@ -134,6 +134,23 @@ describe("ocrPageFrom", () => {
     }
   });
 
+  it("keeps two columns in column order when a page number sits in the gutter (v31 A6)", () => {
+    // Rows come back interleaved (left, right, left, right…) as a line-level
+    // recogniser returns them; a centred page number at the foot crosses the gutter.
+    const lines = [];
+    for (let i = 0; i < 6; i++) {
+      const y = 100 + i * 40;
+      lines.push({ words: [word(`L${i}`, 100, y, 150, y + 30), word("left", 160, y, 790, y + 30)] });
+      lines.push({ words: [word(`R${i}`, 830, y, 880, y + 30), word("right", 890, y, 1500, y + 30)] });
+    }
+    // A narrow gutter, as on mpl-2.0 (about 14 pt), and the page number centred in it.
+    lines.push({ words: [word("7", 798, 2100, 822, 2130)] });
+    const page = ocrPageFrom({ blocks: [{ paragraphs: lines.map((l) => ({ lines: [l] })) }] }, toPdf);
+    const order = page.text.match(/[LR]\d/g)!.join(" ");
+    expect(order).toBe("L0 L1 L2 L3 L4 L5 R0 R1 R2 R3 R4 R5");
+    expect(page.text).not.toContain(" | ");
+  });
+
   it("is empty, not broken, on a blank page", () => {
     expect(ocrPageFrom({ blocks: null }, toPdf)).toEqual({ items: [], text: "", confidence: 0 });
   });

@@ -108,7 +108,7 @@ function joinLines(lines: string[]): string {
 }
 
 /** A word in the upright frame (`rect`), carrying its PDF-space run (`out`). */
-type OcrWord = TextItemRect & { out: TextItemRect };
+type OcrWord = TextItemRect & { out: TextItemRect; turned: boolean };
 
 interface OcrSubLine {
   items: TextItemRect[];
@@ -144,7 +144,7 @@ function buildSubLine(words: OcrWord[], paraId: number): OcrSubLine {
     maxH = Math.max(maxH, w.rect.height);
   }
   return {
-    items: words.map((w) => w.out),
+    items: words.map((w) => (w.turned ? { ...w.out, layout: w.rect } : w.out)),
     text,
     minX,
     maxX,
@@ -240,7 +240,8 @@ function orderSubLines(subLines: OcrSubLine[]): OcrSubLine[] {
 
   for (const l of topSorted) {
     const isFullSpan = l.minX < gx - 12 && l.maxX > gx + 12 && l.maxX - l.minX >= span * 0.52;
-    if (isFullSpan) {
+    // A narrow line in the gutter (a centred page number) separates bands too (v31 A6).
+    if (isFullSpan || (l.minX < gx && l.maxX > gx)) {
       flushBand();
       ordered.push(l);
     } else {
@@ -261,6 +262,7 @@ export function ocrPageFrom(page: OcrPageIn, toPdf: PixelToPdf): OcrPage {
   const [[ox, oy], [ux, uy]] = [toPdf(0, 0), toPdf(1, 0)];
   const k = Math.hypot(ux - ox, uy - oy) || 1;
   const upright: PixelToPdf = (x, y) => [x * k, -y * k];
+  const turned = Math.abs(uy - oy) > 1e-6 || ux < ox;
 
   for (const block of page.blocks ?? []) {
     for (const paragraph of block.paragraphs) {
@@ -273,7 +275,7 @@ export function ocrPageFrom(page: OcrPageIn, toPdf: PixelToPdf): OcrPage {
           const rect = rectOf(word.bbox, upright);
           if (rect.width <= 0 || rect.height <= 0) continue;
           if (isNoiseSpeck(w, word.confidence, rect.width, rect.height)) continue;
-          lineWords.push({ text: w, rect, out: { text: w, rect: rectOf(word.bbox, toPdf) } });
+          lineWords.push({ text: w, rect, out: { text: w, rect: rectOf(word.bbox, toPdf) }, turned });
           weighted += word.confidence * w.length;
           chars += w.length;
         }
