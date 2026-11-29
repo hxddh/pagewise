@@ -106,3 +106,10 @@ describe("Codex on #182, third pass", () => {
     expect(elisionDoubts("Operating income was $1.2 million in 2025.", [" ($1,200,000)"])).not.toEqual([]);
   });
 });
+
+describe("a skipped quarter restated in words (Codex on #182)", () => {
+  it("is carried by the claim", () => {
+    expect(elisionDoubts("Third-quarter revenue grew substantially.", [" in Q3"])).toEqual([]);
+    expect(elisionDoubts("Revenue grew substantially.", [" in Q3"])).toEqual(["… Q3 …"]);
+  });
+});

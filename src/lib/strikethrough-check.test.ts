@@ -108,3 +108,11 @@ describe("a revision that only adds a negation (Codex on #182)", () => {
     expect(struckOutMismatch(undefined, undefined, undefined, quote, "The Licensee may not assign this Agreement.")).toEqual([]);
   });
 });
+
+describe("a revision from an obligation to a permission (Codex on #182)", () => {
+  it("flags a sentence that keeps the struck obligation", () => {
+    const quote = "The Buyer <s>shall</s> may reimburse the Seller.";
+    expect(struckOutMismatch(undefined, undefined, undefined, quote, "The Buyer shall reimburse the Seller.").length).toBe(1);
+    expect(struckOutMismatch(undefined, undefined, undefined, quote, "The Buyer may reimburse the Seller.")).toEqual([]);
+  });
+});

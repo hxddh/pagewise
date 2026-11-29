@@ -253,7 +253,8 @@ const EXCEPTION_WORDS = new Set(["unless", "except"]);
 export function elisionDoubts(claim: string, skipped: readonly string[] | undefined): string[] {
   if (!skipped?.length || !claim) return [];
   const said = claim.normalize("NFKC").toLowerCase().replace(/n't\b/g, " not");
-  const saidQs = quantities(claim);
+  // With the implicit readings, "third-quarter" carries a skipped Q3 (Codex on #182).
+  const saidQs = quantities(claim, { implicit: true });
   const out: string[] = [];
   for (const raw of skipped) {
     const gap = raw.normalize("NFKC").toLowerCase().replace(/n't\b/g, " not");

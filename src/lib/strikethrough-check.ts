@@ -58,8 +58,9 @@ export function claimDisclosesStrikethrough(claim: string): boolean {
 
 const MINOR_WORDS = new Set([
   "the", "and", "for", "per", "are", "was", "were", "its", "any", "all", "has", "had", "with",
-  "from", "this", "that", "such", "each", "which", "into", "upon", "than", "shall", "will",
+  "from", "this", "that", "such", "each", "which", "into", "upon", "than",
 ]);
+// "shall" and "will" are not minor: `<s>shall</s> may` turns an obligation into a permission (Codex on #182).
 
 /** Numbers, Latin words and CJK runs: what a struck phrase and a claim are compared by. */
 function tokensOf(text: string): string[] {
