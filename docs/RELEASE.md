@@ -44,6 +44,8 @@ Verify:
 - [ ] Linux `.AppImage` runs (keys land in Secret Service — needs a running keyring daemon)
 - [ ] Agent works with a tool-capable model
 - [ ] Keychain read/write in Settings → Assistant → Advanced
+- [ ] Local OCR on every platform's installed build (31.0): open a scanned PDF, its pages are read without a cloud call, a quote from it locates; Settings shows local OCR available
+- [ ] The release commit's pull request shows `codex-review` passing (the release job checks it too)
 
 ## Artifacts
 
@@ -104,6 +106,12 @@ The main window is `transparent: true` with `macOSPrivateApi: true`, and the app
 
 - **ci.yml** — secret scan, unit tests, frontend typecheck/build, version-sync
   drift check, and `cargo check` (Rust) on pushes to `main` and PRs targeting `main`
+- **codex-gate.yml** (31.0) — sets a `codex-review` commit status on each pull
+  request: pending until Codex's review completes, failing while a thread Codex
+  started is unresolved, passing once nothing is left open. It is a merge gate
+  only if the repository requires it: Settings → Branches → `main` → require
+  status checks → `codex-review`. `release.yml` checks the same for the pull
+  request the release commit came from, so a release is gated either way.
 - **release.yml** — triggered on `v*` tags or dispatched manually. Three jobs:
   `prepare` (tag/VERSION match, CHANGELOG section, secret scan, tests — all the
   failures that should not cost a build), `build` (the three-platform matrix),
