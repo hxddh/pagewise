@@ -37,6 +37,7 @@ import {
   EMPTY_PAGE_NOTE,
   FIGURE_LIMIT_NOTE,
   NO_VISION_NOTE,
+  STRUCK_NOTE,
 } from "./reading";
 import { describeFigure } from "../read-figure";
 import { docCache } from "../doc-cache";
@@ -726,5 +727,22 @@ describe("read tool contract: notes already written on the document", () => {
     };
     expect(out.notesOmitted).toBeGreaterThan(0);
     expect(out.notesInDocument!.length + out.notesOmitted!).toBe(400);
+  });
+});
+
+describe("read tool contract: a revised page says what its strike markup means (v31 R-02)", () => {
+  const revised = "Setup fee: <s>$500</s> $350 per site, payable within thirty days of the invoice date.";
+
+  it("notes struck-out text on a single page and a range, and not on a page without it", async () => {
+    loadDoc([
+      { page: 1, text: revised },
+      { page: 2, text: pageText(2) },
+    ]);
+    const single = (await tools().t.read_pdf_page!.execute({ page: 1 }, options)) as { note?: string };
+    expect(single.note).toBe(STRUCK_NOTE);
+    const range = (await tools().t.read_pdf_range!.execute({ start: 1, end: 2 }, options)) as { note?: string };
+    expect(range.note).toBe(STRUCK_NOTE);
+    const plain = (await tools().t.read_pdf_page!.execute({ page: 2 }, options)) as { note?: string };
+    expect(plain.note).toBeUndefined();
   });
 });

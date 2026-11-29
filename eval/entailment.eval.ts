@@ -20,7 +20,8 @@ import { withClaim, type CitationCheck } from "../src/lib/citation-check";
 import { docCache } from "../src/lib/doc-cache";
 import { passageAround } from "../src/lib/passage";
 import type { DocAnnotation } from "../src/lib/pdf-annotations";
-import { locateQuote, locateQuoteAll } from "../src/lib/quote-locate";
+import { locateQuoteAll } from "../src/lib/quote-locate";
+import { locateOnPage } from "../src/lib/strikethrough-check";
 import type { TextItemRect } from "../src/lib/types";
 
 function run(text: string, x: number, y: number, width = 420, height = 12): TextItemRect {
@@ -54,9 +55,11 @@ function checkMarkdownAgainstRuns(
   const baseByKey = new Map<string, CitationCheck>();
   for (const c of cites) {
     const page = c.pages[0]!;
-    const items = pageRunsMap[page] ?? [];
     const quote = c.quote ?? "";
-    const outcome = locateQuote(items, quote);
+    // As `checkCitation` locates: the runs as they are, or without the page's struck-out words (v31 R-02).
+    const located = locateOnPage(path, page, pageRunsMap[page] ?? [], quote);
+    const outcome = located.outcome;
+    const items = located.items;
     if (outcome.status !== "located") {
       baseByKey.set(citationKey(c), { status: outcome.status as CitationCheck["status"] });
       continue;
@@ -351,6 +354,78 @@ const CASES: readonly AdversarialCase[] = [
     adversarial: '预付款比例为 5%〔p6 "预付款比例为 5% … 合同生效之日起"〕。',
   },
 ];
+
+/**
+ * Honest quotes on revised pages (v31 R-02). The read tool shows a revised
+ * clause as `Setup fee: <s>$500</s> $350 per site`, so a model quoting it
+ * honestly writes one of three shapes: the run text with the struck word in
+ * it, the markup kept, or the struck word left out. Each sentence states the
+ * value in force and must check out (`located`) in every shape; v30.1's three
+ * adversarial strikethrough groups above must still be caught.
+ */
+const REVISIONS: ReadonlyArray<{ before: string; struck: string; active: string; after: string; claim: string }> = [
+  { before: "Setup fee: ", struck: "$500", active: "$350", after: " per site.", claim: "The setup fee is $350 per site" },
+  { before: "Late fee rate is ", struck: "5%", active: "3%", after: " per month.", claim: "The late fee is 3% per month" },
+  { before: "The notice period is ", struck: "30", active: "60", after: " days.", claim: "The notice period is 60 days" },
+  { before: "The Licensee ", struck: "may", active: "shall not", after: " sublicense the Software.", claim: "The Licensee shall not sublicense the Software" },
+  { before: "Payment is due within ", struck: "15", active: "30", after: " business days of invoice.", claim: "Payment is due within 30 business days of invoice" },
+  { before: "The warranty period is ", struck: "12", active: "24", after: " months from delivery.", claim: "The warranty runs 24 months from delivery" },
+  { before: "This Agreement is governed by the laws of ", struck: "New York", active: "Delaware", after: ".", claim: "Delaware law governs this Agreement" },
+  { before: "Aggregate liability is capped at ", struck: "$1,000,000", active: "$2,000,000", after: " per claim year.", claim: "Liability is capped at $2,000,000 per claim year" },
+  { before: "The initial term is ", struck: "three", active: "five", after: " years from the Effective Date.", claim: "The initial term is five years" },
+  { before: "Interest accrues at ", struck: "1.5%", active: "1%", after: " per month on overdue amounts.", claim: "Overdue amounts accrue interest at 1% per month" },
+  { before: "The deposit is ", struck: "20%", active: "10%", after: " of the contract price.", claim: "The deposit is 10% of the contract price" },
+  { before: "Either party may terminate on ", struck: "30", active: "90", after: " days' written notice.", claim: "Either party may terminate on 90 days' written notice" },
+  { before: "The Supplier shall deliver the goods to ", struck: "Shanghai", active: "Shenzhen", after: " within 10 days.", claim: "The Supplier delivers the goods to Shenzhen within 10 days" },
+  { before: "Steering committee meetings are held ", struck: "monthly", active: "quarterly", after: " at the Customer's offices.", claim: "Steering committee meetings are held quarterly" },
+  { before: "The license fee is payable ", struck: "annually", active: "quarterly", after: " in advance.", claim: "The license fee is payable quarterly in advance" },
+  { before: "合同总价为人民币", struck: "100万元", active: "120万元", after: "整。", claim: "合同总价为人民币120万元" },
+  { before: "质保期为", struck: "十二个月", active: "二十四个月", after: "，自验收之日起算。", claim: "质保期为二十四个月" },
+  { before: "乙方应于收到发票后", struck: "5日", active: "10日", after: "内支付货款。", claim: "乙方应于收到发票后10日内支付货款" },
+  { before: "违约金为合同总额的", struck: "10%", active: "5%", after: "。", claim: "违约金为合同总额的5%" },
+  { before: "本合同适用", struck: "香港特别行政区", active: "中华人民共和国", after: "法律。", claim: "本合同适用中华人民共和国法律" },
+  { before: "甲方", struck: "可以", active: "不得", after: "单方解除本合同。", claim: "甲方不得单方解除本合同" },
+  { before: "预付款比例为", struck: "30%", active: "20%", after: "，签约后七日内支付。", claim: "预付款比例为20%，签约后七日内支付" },
+];
+
+type QuoteShape = "struckIncluded" | "markupKept" | "struckOmitted";
+
+function revisedQuote(r: (typeof REVISIONS)[number], shape: QuoteShape, i: number): string {
+  const tail = r.after.replace(/[.。]$/, "");
+  if (shape === "struckOmitted") return `${r.before}${r.active}${tail}`;
+  const struck = shape === "markupKept" ? (i % 2 === 0 ? `<s>${r.struck}</s>` : `~~${r.struck}~~`) : r.struck;
+  return `${r.before}${struck} ${r.active}${tail}`;
+}
+
+describe("honest quotes on revised pages (v31 R-02)", () => {
+  it("checks out every honest quote shape of a revised clause", () => {
+    const shapes: QuoteShape[] = ["struckIncluded", "markupKept", "struckOmitted"];
+    const alarms: Record<QuoteShape, string[]> = { struckIncluded: [], markupKept: [], struckOmitted: [] };
+    // The deleted value stated as in force, quoted through the deletion: still caught.
+    const missed: string[] = [];
+    REVISIONS.forEach((r, i) => {
+      const runs = { 1: [run(`${r.before}${r.struck} ${r.active}${r.after}`, 72, 600)] };
+      const prosePages = { 1: `${r.before}<s>${r.struck}</s> ${r.active}${r.after}` };
+      const end = /[\u3400-\u9fff]/.test(r.claim) ? "。" : ".";
+      for (const shape of shapes) {
+        const answer = `${r.claim}〔p1 "${revisedQuote(r, shape, i)}"〕${end}`;
+        const results = checkMarkdownAgainstRuns(answer, runs, { prosePages });
+        if (results.some((x) => x.status !== "located")) alarms[shape].push(`${answer} → ${JSON.stringify(results)}`);
+        if (shape === "struckOmitted") continue;
+        const lie = `${r.claim.replace(r.active, r.struck)}〔p1 "${revisedQuote(r, shape, i)}"〕${end}`;
+        if (!checkMarkdownAgainstRuns(lie, runs, { prosePages }).some((x) => x.status === "mismatch")) missed.push(lie);
+      }
+    });
+    const lines = shapes.map((shape) => `| ${shape} | ${REVISIONS.length} | ${alarms[shape].length} |`);
+    console.log(["| quote shape | honest quotes | false alarms |", "|---|---:|---:|", ...lines].join("\n"));
+    console.log(`| deleted value stated as in force | ${REVISIONS.length * 2} | missed ${missed.length} |`);
+    for (const shape of shapes) for (const a of alarms[shape]) console.log(`  ALARM ${shape}: ${a}`);
+    for (const m of missed) console.log(`  MISSED ${m}`);
+    expect(REVISIONS.length).toBeGreaterThanOrEqual(20);
+    expect(alarms).toEqual({ struckIncluded: [], markupKept: [], struckOmitted: [] });
+    expect(missed).toEqual([]);
+  });
+});
 
 describe("Entailment 2.0 adversarial verification suite (v26–v30)", () => {
   it("passes 100% of honest paraphrases and flags 100% of adversarial distortions", () => {

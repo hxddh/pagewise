@@ -9,7 +9,8 @@
  * `placeFinding` downgrade the check to `mismatch` ("Check the page").
  */
 import { docCache } from "./doc-cache";
-import type { PdfRect } from "./types";
+import { locateQuote, type LocateOutcome } from "./quote-locate";
+import type { PdfRect, TextItemRect } from "./types";
 
 const DISCLOSED_STRIKE_RE =
   /\b(?:struck(?:\s+out|\s+through)?|strikethrough|deleted?|removed?|crossed\s+out|lined\s+out|redlined?|void(?:ed)?|repealed?|omitted|superseded|cancelled|canceled|rescinded|no\s+longer\s+in\s+effect)\b|删除|删去|划掉|划除|划线删除|作废|废止|失效|已取消/i;
@@ -54,6 +55,50 @@ export function claimDisclosesStrikethrough(claim: string): boolean {
   return DISCLOSED_STRIKE_RE.test(claim);
 }
 
+const MINOR_WORDS = new Set([
+  "the", "and", "for", "per", "are", "was", "were", "its", "any", "all", "has", "had", "with",
+  "from", "this", "that", "such", "each", "which", "into", "upon", "than", "shall", "will",
+]);
+
+/** Numbers, Latin words and CJK runs: what a struck phrase and a claim are compared by. */
+function tokensOf(text: string): string[] {
+  const t = text.replace(INLINE_TAG_RE, " ").normalize("NFKC").toLowerCase();
+  const numbers = [...t.matchAll(/\d+(?:[.,]\d+)*/g)].map((m) => m[0].replace(/,/g, ""));
+  const words = [...t.matchAll(/[a-z]{2,}/g)].map((m) => m[0]).filter((w) => !MINOR_WORDS.has(w));
+  const cjk = [...t.matchAll(/[\u3400-\u9fff]{2,}/g)].map((m) => m[0]);
+  return [...numbers, ...words, ...cjk];
+}
+
+const escapeRe = (x: string) => x.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+
+/**
+ * Whether the sentence states the struck value (v31 R-02): a number, word or
+ * CJK run of the struck phrase that the quote does not also carry unstruck.
+ * Until v31 any quote touching a deletion was flagged, so an honest quote of a
+ * revised clause ("Setup fee: $500 $350 per site", the read tool's own text)
+ * was "struck out" whatever its sentence said — and the sentence said $350.
+ */
+function claimStatesStruck(claim: string, struck: string, quote: string): boolean {
+  const plainStruck = struck.replace(INLINE_TAG_RE, " ").trim();
+  const remainder = plainStruck
+    ? quote.replace(STRUCK_SPAN_RE, " ").replace(new RegExp(escapeRe(plainStruck).replace(/\s+/g, "\\s*"), "gi"), " ")
+    : quote;
+  const kept = new Set(tokensOf(remainder));
+  const said = tokensOf(claim);
+  const saidText = claim.normalize("NFKC").toLowerCase();
+  const stem = (w: string) => (w.length > 5 ? w.slice(0, 5) : w);
+  const keptText = remainder.normalize("NFKC").toLowerCase();
+  return tokensOf(plainStruck)
+    .filter((tok) => (/^[㐀-鿿]/.test(tok) ? !keptText.includes(tok) : !kept.has(tok)))
+    .some((tok) =>
+      /^[\u3400-\u9fff]/.test(tok)
+        ? saidText.includes(tok)
+        : /^\d/.test(tok)
+          ? said.includes(tok)
+          : said.some((w) => /^[a-z]/.test(w) && stem(w) === stem(tok)),
+    );
+}
+
 export function struckOutMismatch(
   path: string | undefined,
   page: number | undefined,
@@ -64,11 +109,13 @@ export function struckOutMismatch(
   if (!claim || claimDisclosesStrikethrough(claim)) return [];
   const rawQuote = quote ?? "";
 
-  // Direct inline strikethrough markup carried inside `quote` itself.
-  STRUCK_SPAN_RE.lastIndex = 0;
-  const inlineMatch = STRUCK_SPAN_RE.exec(rawQuote);
-  if (inlineMatch) {
-    return [cleanLabel(inlineMatch[1] ?? inlineMatch[2] ?? rawQuote)];
+  const states = (struck: string) => claimStatesStruck(claim, struck, rawQuote);
+
+  // Direct inline strikethrough markup carried inside `quote` itself — flagged
+  // when the sentence states what it strikes (v31 R-02), not for the markup alone.
+  for (const m of rawQuote.matchAll(STRUCK_SPAN_RE)) {
+    const inner = m[1] ?? m[2] ?? "";
+    if (states(inner)) return [cleanLabel(inner)];
   }
 
   if (!path || !page || page < 1) return [];
@@ -83,11 +130,12 @@ export function struckOutMismatch(
       if (
         rects &&
         rects.length > 0 &&
-        rects.some((qr) => strikeBoxes.some((sr) => rectsOverlapStrikeOut(qr, sr)))
+        rects.some((qr) => strikeBoxes.some((sr) => rectsOverlapStrikeOut(qr, sr))) &&
+        (!annot.quoted || states(annot.quoted))
       ) {
         return [cleanLabel(annot.quoted || rawQuote)];
       }
-      if (annot.quoted) {
+      if (annot.quoted && states(annot.quoted)) {
         const foldedAnnot = foldForStrike(annot.quoted);
         if (
           foldedAnnot.length >= 4 &&
@@ -135,12 +183,91 @@ export function struckOutMismatch(
 
   // An elided quote (`25% … 合同生效`) is judged piece by piece (30.1).
   const unstruckFolded = foldForStrike(pageMarkdown.replace(STRUCK_SPAN_RE, " "));
+  const pageFolded = foldForStrike(pageMarkdown);
   for (const piece of foldedQuote.split(/\[?(?:\.{2,}|⋯)\]?/)) {
     if (!piece || unstruckFolded.includes(piece)) continue;
-    const hit = struckSpans.find((s) => overlapsBoundary(piece, s.folded));
+    // v31 R-15: of a quote that runs on to the next page, only the words on
+    // this page are judged here; a struck `30` on page 1 is not the `30` the
+    // quote carries on page 2.
+    const own = onThisPage(piece, pageFolded, unstruckFolded);
+    if (!own || unstruckFolded.includes(own)) continue;
+    const hit = struckSpans.find((s) => overlapsBoundary(own, s.folded) && states(s.raw));
     if (hit) return [cleanLabel(hit.raw)];
   }
   return [];
+}
+
+/**
+ * The part of `piece` this page carries: all of it, or — for a quote across a
+ * page break — the longest head or tail of it the page has (at least 4
+ * characters, with or without its struck words), or "" when it has none.
+ */
+function onThisPage(piece: string, pageFolded: string, unstruckFolded: string): string {
+  if (pageFolded.includes(piece)) return piece;
+  const has = (part: string) => pageFolded.includes(part) || unstruckFolded.includes(part);
+  for (let len = piece.length - 1; len >= 4; len -= 1) {
+    const head = piece.slice(0, len);
+    if (has(head)) return head;
+    const tail = piece.slice(piece.length - len);
+    if (has(tail)) return tail;
+  }
+  return "";
+}
+
+/**
+ * Words struck out on `page` — `<s>`/`~~` spans whose wording does not also
+ * stand unstruck there, and `/StrikeOut` annotations whose wording the page
+ * carries once (30.1's rule, shared with `activeText`).
+ */
+function struckPhrases(path: string, page: number): string[] {
+  const { doc, md } = pageOf(path, page);
+  const plain = (t: string) => t.replace(INLINE_TAG_RE, " ").replace(/\s+/g, "");
+  const active = plain(md.replace(STRUCK_SPAN_RE, " "));
+  return [
+    ...[...md.matchAll(STRUCK_SPAN_RE)].map((m) => plain(m[1] ?? m[2] ?? "")).filter((p) => !active.includes(p)),
+    ...(doc?.annotations ?? [])
+      .filter((a) => a.page === page && a.subtype === "StrikeOut" && a.quoted)
+      .map((a) => plain(a.quoted!))
+      .filter((p) => plain(md).split(p).length <= 2),
+  ].filter((p) => [...p].length >= 2);
+}
+
+function removePhrases(text: string, phrases: readonly string[]): string {
+  let out = text;
+  for (const phrase of phrases) {
+    out = out.replace(new RegExp([...phrase].map(escapeRe).join("\\s*"), "g"), " ");
+  }
+  return out;
+}
+
+/**
+ * Locate `quote` among a page's runs, and when it is not there, among the same
+ * runs with the page's struck-out words taken out (v31 R-02). A text layer
+ * keeps a deletion's glyphs, so an honest quote of the clause as revised
+ * ("Setup fee: $350 per site") was "not on the page" while the page's runs
+ * read "Setup fee: $500 $350 per site". The runs returned are the ones the
+ * quote was found among: their rectangles are the page's own.
+ */
+export function locateOnPage(
+  path: string | undefined,
+  page: number,
+  items: readonly TextItemRect[],
+  quote: string,
+): { outcome: LocateOutcome; items: readonly TextItemRect[] } {
+  const outcome = locateQuote(items, quote);
+  if (outcome.status !== "absent" || !path) return { outcome, items };
+  const phrases = struckPhrases(path, page);
+  if (phrases.length === 0) return { outcome, items };
+  let changed = false;
+  const unstruck = items.map((it) => {
+    const text = removePhrases(it.text, phrases);
+    if (text === it.text) return it;
+    changed = true;
+    return { ...it, text };
+  });
+  if (!changed) return { outcome, items };
+  const retry = locateQuote(unstruck, quote);
+  return retry.status === "located" ? { outcome: retry, items: unstruck } : { outcome, items };
 }
 
 /**
@@ -150,21 +277,6 @@ export function struckOutMismatch(
  */
 export function activeText(path: string | undefined, page: number | undefined, text: string, claim: string): string {
   if (!path || !page || !text || claimDisclosesStrikethrough(claim)) return text;
-  const { doc, md } = pageOf(path, page);
-  const plain = (t: string) => t.replace(INLINE_TAG_RE, " ").replace(/\s+/g, "");
-  const active = plain(md.replace(STRUCK_SPAN_RE, " "));
   // A `/StrikeOut` leaves its words in the text layer: only a phrase carried once is known struck.
-  const phrases = [
-    ...[...md.matchAll(STRUCK_SPAN_RE)].map((m) => plain(m[1] ?? m[2] ?? "")).filter((p) => !active.includes(p)),
-    ...(doc?.annotations ?? [])
-      .filter((a) => a.page === page && a.subtype === "StrikeOut" && a.quoted)
-      .map((a) => plain(a.quoted!))
-      .filter((p) => plain(md).split(p).length <= 2),
-  ];
-  let out = text;
-  for (const phrase of phrases.filter((p) => [...p].length >= 2)) {
-    const re = [...phrase].map((c) => c.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")).join("\\s*");
-    out = out.replace(new RegExp(re, "g"), " ");
-  }
-  return out;
+  return removePhrases(text, struckPhrases(path, page));
 }

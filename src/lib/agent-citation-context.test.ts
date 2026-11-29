@@ -10,6 +10,7 @@ import { clearFindingAnchors } from "./finding-anchors";
 import { checkAnswer, clearCitationChecks } from "./citation-check";
 import { buildCitationFeedback, previousAnswerText, MAX_FAILED_CITATIONS } from "./agent-citation-context";
 import { __resetClaimReviewsForTests, reviewAll } from "./claim-review";
+import { docCache } from "./doc-cache";
 
 const PATH = "/docs/a.pdf";
 const run = (text: string): TextItemRect => ({ text, rect: { x: 72, y: 700, width: 400, height: 12 } });
@@ -84,6 +85,23 @@ describe("buildCitationFeedback", () => {
     );
     expect(outcome.counts.contradicts).toBe(1);
     expect(buildCitationFeedback(PATH, conversation(answer))).toContain("the passage contradicts your sentence");
+  });
+
+  it("says a struck-out quote is struck out, not that the sentence's words are missing (v31 R-02)", async () => {
+    docCache.set({
+      path: PATH,
+      name: "a.pdf",
+      kind: "pdf",
+      totalPages: 3,
+      pages: [{ page: 2, text: "Setup fee: <s>$500</s> $350 per site.", source: "native" }],
+    });
+    pages[2] = [run("Setup fee: $500 $350 per site.")];
+    const answer = 'The setup fee is $500 per site〔p2 "Setup fee: $500"〕.';
+    await checkAnswer(PATH, 3, answer);
+    const note = buildCitationFeedback(PATH, conversation(answer));
+    expect(note).toContain("~~$500~~ is struck out on that page");
+    expect(note).not.toContain("~~$500~~ in your sentence is not in that passage");
+    docCache.clear();
   });
 
   it("is empty with no document", () => {

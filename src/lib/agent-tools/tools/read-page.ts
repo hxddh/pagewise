@@ -188,6 +188,7 @@ export function createReadPdfPageTool(
             if (hitBudget) notes.push(R.BUDGET_NOTE);
             if (scanLimitReached) notes.push(R.SCAN_LIMIT_NOTE);
             if (sawOcrSource) notes.push(R.OCR_TEXT_NOTE);
+            if (blocks.some(R.hasStruckMarkup)) notes.push(R.STRUCK_NOTE);
             if (failedPages.length > 0) {
               notes.push(
                 `Pages ${R.compressPageRanges(failedPages)} could not be indexed (${failureReasons.join("; ")}) — do not treat them as empty pages.`,
@@ -321,9 +322,11 @@ export function createReadPdfPageTool(
                 ? { note: R.EMPTY_PAGE_NOTE }
                 : source === "ocr"
                   ? { note: R.OCR_TEXT_NOTE }
-                  : labelUnmatched
-                    ? { note: `Label "${label}" was not found; showing sheet page ${page}.` }
-                    : {}),
+                  : R.hasStruckMarkup(slice)
+                    ? { note: R.STRUCK_NOTE }
+                    : labelUnmatched
+                      ? { note: `Label "${label}" was not found; showing sheet page ${page}.` }
+                      : {}),
             ...R.chargedAttachments(doc, path, [page], runGen, chargeBudget),
           };
         },

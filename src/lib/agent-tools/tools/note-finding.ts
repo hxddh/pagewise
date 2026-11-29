@@ -2,6 +2,7 @@ import { tool } from "ai";
 import { z } from "zod";
 import * as R from "../reading";
 import { placeFinding } from "../../finding-anchors";
+import { mismatchWhy } from "../../agent-citation-context";
 import {
   addFinding,
   duplicateFinding,
@@ -95,7 +96,8 @@ export function createNoteFindingTool() {
           ...(placement?.status === "mismatch" && placement.unstated.length > 0
             ? {
                 unstated: placement.unstated,
-                note: `Recorded, but "${placement.unstated.join(", ")}" in claim was not found in the quoted passage — call revise_finding if inaccurate.`,
+                // Struck-out text is said to be struck out, not missing (v31 R-02).
+                note: `Recorded, but ${mismatchWhy(placement.unstated)} — call revise_finding if inaccurate.`,
               }
             : placement?.status === "absent"
               ? {

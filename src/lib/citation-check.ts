@@ -21,7 +21,7 @@
 import { pageRuns } from "./finding-anchors";
 import { ocrEnabled } from "./ocr/ocr-service";
 import { onOcrTextReplaced } from "./ocr/ocr-events";
-import { locateAcrossPages, locateQuote, locateQuoteAll } from "./quote-locate";
+import { locateAcrossPages, locateQuoteAll } from "./quote-locate";
 import {
   citationKey,
   extractCitations,
@@ -32,7 +32,7 @@ import { claimBefore, coCitationsBefore } from "./answer-tables";
 import { MAX_PAGE_TEXT, pageText, passageAround } from "./passage";
 import { polarityMismatch } from "./polarity-check";
 import { unstatedQuantities } from "./quantities";
-import { activeText, struckOutMismatch } from "./strikethrough-check";
+import { activeText, locateOnPage, struckOutMismatch } from "./strikethrough-check";
 
 /**
  * A located check, read against the sentence it supports: `mismatch` when the
@@ -318,14 +318,15 @@ async function resolve(
       if (text === null) pageTextOverflowed = true;
       else readablePages.push({ page, text });
     }
-    const outcome = locateQuote(runs.items, c.quote);
+    // Among the runs as they are, or with the page's struck-out words taken out (v31 R-02).
+    const { outcome, items } = locateOnPage(path, page, runs.items, c.quote);
     if (outcome.status === "located") {
-      const all = locateQuoteAll(runs.items, c.quote);
+      const all = locateQuoteAll(items, c.quote);
       const candidates = all.map((m) => ({
         rects: m.rects,
-        passage: passageAround(runs.items, m.rects),
+        passage: passageAround(items, m.rects),
       }));
-      const passage = candidates[0]?.passage ?? passageAround(runs.items, outcome.rects);
+      const passage = candidates[0]?.passage ?? passageAround(items, outcome.rects);
       return settled({
         status: "located",
         path,

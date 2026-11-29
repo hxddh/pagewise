@@ -53,6 +53,26 @@ export function previousAnswerText(messages: readonly ModelMessage[] | undefined
   return parts.join("\n");
 }
 
+/**
+ * Why a found quote does not hold, in words the model can act on (v31 R-02).
+ * A `mismatch` carries three kinds of reason, and until v31 all three were
+ * read out as "X in your sentence is not in that passage" — so a quote of
+ * struck-out text came back as "~~$500~~ in your sentence is not in that
+ * passage" about a sentence that said $350. A struck label (`~~…~~`) is said
+ * to be struck out; the rest — numbers and flipped poles — as before.
+ */
+export function mismatchWhy(reasons: readonly string[]): string {
+  const struck = reasons.filter((r) => r.startsWith("~~"));
+  const rest = reasons.filter((r) => !r.startsWith("~~"));
+  const parts = [
+    ...(rest.length > 0 ? [`${sanitizeForPrompt(rest.join(", "), 80)} in your sentence is not in that passage`] : []),
+    ...(struck.length > 0
+      ? [`${sanitizeForPrompt(struck.join(", "), 80)} is struck out on that page (deleted), yet your sentence states it as in force`]
+      : []),
+  ];
+  return parts.join("; and ") || "the passage does not agree with your sentence";
+}
+
 export function buildCitationFeedback(path: string | null, messages: readonly ModelMessage[] | undefined): string {
   if (!path) return "";
   const answer = previousAnswerText(messages);
@@ -82,7 +102,7 @@ export function buildCitationFeedback(path: string | null, messages: readonly Mo
       : check?.status === "outOfRange"
         ? "that page does not exist"
         : check?.status === "mismatch"
-          ? `the words are there, but ${sanitizeForPrompt((check.unstated ?? []).join(", "), 80)} in your sentence is not in that passage`
+          ? `the words are there, but ${mismatchWhy(check.unstated ?? [])}`
           : "these words are not on that page";
     failed.push(`- ${pages} '${sanitizeForPrompt(c.quote ?? "", 160)}' — ${why}`);
     if (failed.length >= MAX_FAILED_CITATIONS) break;
