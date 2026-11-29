@@ -38,6 +38,8 @@ Every JSON store the app keeps is written atomically — a temp file, `fsync`, r
 - The vision page cache (`index-cache.json`) — text the reader paid for, kept so it is not paid for twice
 - Recognised text for scanned documents (`ocr/`, one file per document fingerprint, pruned to 256 MB)
 
+Local OCR (31.0) runs in the Rust process: PDFium renders the page from the snapshot already read for the document, and PP-OCRv6 Small on ONNX Runtime reads it. Nothing leaves the computer. The runtime and models ship inside the app and are loaded from its own resource directory by absolute path (never from a system search path, where Windows can hold an older `onnxruntime.dll`); each was pinned by SHA-256 when the build fetched it (`scripts/fetch-ocr-runtime.mjs`): the models from oar-ocr's v0.7.0 release with the digests pdf-inspector pins, ONNX Runtime 1.28.0 from Microsoft's PyPI wheels, PDFium chromium/7988 from bblanchon/pdfium-binaries. The models are never downloaded at run time.
+
 ### Asset protocol
 
 Preview thumbnails use Tauri’s `asset://` protocol. The default scope is **empty**; each opened document path is registered at runtime via `register_allowed_path`, which also adds that file to the asset allowlist. Arbitrary `$HOME` reads are not permitted by default.

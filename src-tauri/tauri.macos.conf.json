@@ -1,0 +1,12 @@
+{
+  "$schema": "https://schema.tauri.app/config/2",
+  "bundle": {
+    "resources": {
+      "resources/ocr/libonnxruntime.dylib": "ocr/libonnxruntime.dylib",
+      "resources/ocr/libpdfium.dylib": "ocr/libpdfium.dylib",
+      "resources/ocr/models/": "ocr/models/",
+      "resources/ocr/licenses/": "ocr/licenses/",
+      "../THIRD_PARTY_NOTICES.md": "THIRD_PARTY_NOTICES.md"
+    }
+  }
+}

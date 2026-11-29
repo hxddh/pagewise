@@ -274,6 +274,7 @@
 | `lopdf` 0.47 | 等 `pdf-inspector` 上游升级，不自己维护分叉（A13 提交上游请求） |
 | 真实模型基线 | 同意：开工前、发布前各手动触发一次 `live-eval.yml`（GitHub Models，仓库自带令牌） |
 | 外部采用 | 不在 v31 工程范围，另行讨论 |
+| macOS 最低版本（第 5 步中发现） | ONNX Runtime 1.28 没有 Intel macOS 版本，Apple Silicon 版要求 macOS 14。决定：**删除 Tesseract，macOS 只支持 Apple Silicon、macOS 14 及以上**（发布改为 arm64 原生构建，不再出 universal 包） |
 
 ### 3.10 E8：检查更新（2026-11-29 调整）
 
@@ -310,6 +311,21 @@
 | 引文定位率（生成语料） | 87.5% | 98.9% | 98.9% | 不变 |
 
 与 §3.1 的“单元格召回 ≥ 90%”还有差距：`paper-en` 第 3 页的窄表单元格间距小于一个字高，被当成同一行；部分单元格被拆分或合并。原生页图片文字的评测语料（含截图的原生页）尚未加入，和原生 OCR 评测进 CI（A19）一起在第 5 步完成。
+
+### 3.12 第 5 步实施记录（2026-11-29）
+
+| 编号 | 实际 |
+|---|---|
+| A10 | 删除 `tesseract.js`、两个语言模型包、`wasm-feature-detect`、`public/ocr/`、`copy-ocr-assets.mjs`、`ocr-audit.mjs`、`ocr-engine.ts`、`ocr-language.ts`。`ocr-service.ts` 只走原生引擎：一个槽位（Rust 侧只有一个引擎），读者的请求排在后台扫描前面；引擎不可用时 `ocrEnabled()` 为假，扫描件交给云端读页 |
+| A20 | 删除 `ocrLanguage` 偏好与 `resolveOcrLanguages`；旧偏好里的该字段读取时被忽略。所有页面统一 300 dpi（实测与 200 dpi 速度相同，中文小字更稳） |
+| A12 | 新 `scripts/fetch-ocr-runtime.mjs`（`npm run ocr:fetch`，由 `beforeBuildCommand` / `beforeDevCommand` 调用）：ONNX Runtime 1.28.0 取自微软 PyPI wheel（GitHub 发布页无 1.28 资源），PDFium chromium/7988，模型取自 oar-ocr v0.7.0，全部按 SHA-256 固定；各库的许可文件一并取出。`tauri.<os>.conf.json` 只打包需要的文件为 `ocr/`。Windows 另带 VC++ 运行库（`onnxruntime.dll` 依赖 `MSVCP140*.dll`，干净的 Windows 没有）。`release.yml` 增加“运行时是否在包里”的检查。本机实测 Linux `.deb` 内容正确（`/usr/lib/PageWise/ocr/…`） |
+| 安装包增量 | 运行时压缩后约 32–38 MB（Linux 34、Windows 32、macOS 33，xz），减去 Tesseract 约 10 MB；低于 60 MB 上限 |
+| A19 | CI `rust` 任务先取运行时，`cargo test` 带 `PAGEWISE_OCR_ASSETS`，原生 OCR 测试不再跳过；`eval` 任务取运行时并用 `eval/ocr-native` 读语料。`ocr.eval.ts` 改为原生引擎并提高门槛（见 `eval/README.md`），`ocr-native.eval.ts` 并入。浏览器模拟层模拟 `ocr_native_status` / `ocr_native_page`，`perf` 的扫描件文本层场景继续有效 |
+| 图片文字 | 新增 Rust 端到端测试：带文字层的页面嵌一张文字截图，提取器报告的图片框里正好是 OCR 读出的截图文字，页面自己的那行在框外（`words_in_a_picture_land_inside_its_figure_box`） |
+| A21 | 新 `THIRD_PARTY_NOTICES.md`（含 Apache-2.0 全文），与 `ocr/licenses/` 一起装进安装包；更新 `README.md` 架构与 `docs/SECURITY.md`、`docs/RELEASE.md` |
+| Tauri 2.13 | **暂缓**：Tauri 2.13 改用 gtk-rs 0.19，而最新的 `tauri-plugin-dialog` 2.8.4 仍经 `rfd` 0.17 依赖 gtk 0.18，Cargo 无法同时链接两份 GTK。等对话框插件跟进后再升 |
+
+**实测**（`eval/ocr.eval.ts`，300 dpi，原生引擎）：英文 98.1%、中文 98.9%、双栏 100%、表格 98.4%、生成语料 98.8%、抓取文档 86.7%、篡改误判 1/1,982、扫描表格排成表格 83.3%、单元格 64.5%、旋转 90/180/270 与正向相同（98.8%）。`srcLines` 52,564，回到 v30 预算（52,779）以下并按新值记录。
 
 ---
 

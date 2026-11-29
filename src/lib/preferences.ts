@@ -45,8 +45,6 @@ export interface AppPreferences {
    * spend the CPU on something else.
    */
   localOcr: boolean;
-  /** Which models local OCR reads with. "auto" follows the interface language. */
-  ocrLanguage: OcrLanguageMode;
   /**
    * The line under every settled answer: pages, steps, tokens in/out, cache
    * hits, scan calls. On by default — a reader who is paying per question is
@@ -57,24 +55,6 @@ export interface AppPreferences {
   readingScale: number;
 }
 
-export type OcrLanguageMode = "auto" | "eng" | "chi_sim+eng";
-
-/**
- * The models local OCR should read with. "auto" follows the interface
- * language: Chinese reads with both models (slower, and needed for Chinese
- * print); anything else reads with English alone.
- */
-export function resolveOcrLanguages(
-  prefs: Pick<AppPreferences, "ocrLanguage" | "locale">,
-  systemLanguage: string = typeof navigator === "undefined" ? "en" : navigator.language,
-): "eng" | "chi_sim+eng" {
-  // Always from the interface language since 16.0: the setting is gone, and a
-  // choice stored before would otherwise stick with no way to change it.
-  void prefs.ocrLanguage;
-  const lang = prefs.locale === "system" ? systemLanguage.toLowerCase() : prefs.locale.toLowerCase();
-  return lang.startsWith("zh") ? "chi_sim+eng" : "eng";
-}
-const OCR_LANGUAGE_MODES: OcrLanguageMode[] = ["auto", "eng", "chi_sim+eng"];
 
 /**
  * Selectable automatic-index budgets, smallest first (19.0: three, not four).
@@ -109,7 +89,6 @@ export const DEFAULT_PREFERENCES: AppPreferences = {
   autoIndexPages: 20,
   agentScanPages: 10,
   localOcr: true,
-  ocrLanguage: "auto",
   showUsageLine: false,
   readingScale: 1,
 };
@@ -184,7 +163,6 @@ export function sanitizePreferences(raw: unknown): AppPreferences {
       AGENT_SCAN_PAGE_CHOICES,
     ),
     localOcr: bool(saved.localOcr, DEFAULT_PREFERENCES.localOcr),
-    ocrLanguage: pick(saved.ocrLanguage, OCR_LANGUAGE_MODES, DEFAULT_PREFERENCES.ocrLanguage),
     showUsageLine: bool(saved.showUsageLine, DEFAULT_PREFERENCES.showUsageLine),
     readingScale: pick(saved.readingScale, READING_SCALE_CHOICES, DEFAULT_PREFERENCES.readingScale),
   };

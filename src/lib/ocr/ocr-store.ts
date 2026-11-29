@@ -16,13 +16,13 @@
  */
 import { invokeCmd } from "../invoke-cmd";
 import type { PdfRect, TextItemRect } from "../types";
-import type { OcrLanguages } from "./ocr-engine";
 
 /**
- * A section of a document's OCR file: tesseract's per model set, the native
- * engine's (v31), or the text inside figures on text-layer pages (v31 A4).
+ * A section of a document's OCR file. Files written before v31 also hold
+ * tesseract's sections ("eng", "chi_sim+eng"); they are kept on write and
+ * never read.
  */
-export type OcrSection = OcrLanguages | typeof NATIVE_SECTION | "figures";
+export type OcrSection = typeof NATIVE_SECTION | "figures";
 
 /**
  * The native engine's section, named for what its pages mean: bump it when

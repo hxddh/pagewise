@@ -113,14 +113,13 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          # Universal, not aarch64: the Intel half of the macOS audience could
-          # not run the app at all, and an arm64-only download on Intel fails
-          # with the same wording as a damaged bundle — one message for two very
-          # different causes. One artifact, both architectures.
+          # Apple Silicon only, macOS 14+ (v31): the local OCR runtime (ONNX
+          # Runtime 1.28) has no Intel macOS build and needs macOS 14. Built
+          # natively on the arm64 runner.
           - os: macos-latest
-            name: macos-universal
+            name: macos-arm64
             bundles: dmg,app
-            args: --target universal-apple-darwin
+            args: ""
           - os: windows-latest
             name: windows-x86_64
             bundles: msi,nsis
@@ -143,12 +142,6 @@ jobs:
 
       - name: Install Rust
         uses: dtolnay/rust-toolchain@stable
-
-      - name: Add the Intel macOS target
-        # The universal build compiles both slices; the Apple Silicon one is the
-        # runner's own target and is already installed.
-        if: runner.os == 'macOS'
-        run: rustup target add x86_64-apple-darwin
 
       - uses: Swatinem/rust-cache@v2
         with:
@@ -183,6 +176,18 @@ jobs:
           TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
         run: npm run tauri build -- --bundles ${{ matrix.bundles }} ${{ matrix.args }}
 
+      - name: Verify the local-OCR runtime is in the bundle
+        # Without it scans are not read on this computer at all (v31: there is
+        # no tesseract fallback). Tauri copies resources beside the built
+        # binary as well as into each installer.
+        shell: bash
+        run: |
+          for f in models/pp-ocrv6_small_det.onnx models/pp-ocrv6_small_rec.onnx models/ppocrv6_dict.txt; do
+            find src-tauri/target/release -path "*ocr/$f" | grep -q . || { echo "::error::ocr/$f missing from the build"; exit 1; }
+          done
+          find src-tauri/target/release -path "*ocr/*onnxruntime*" | grep -q . || { echo "::error::ONNX Runtime missing from the build"; exit 1; }
+          find src-tauri/target/release -path "*ocr/*pdfium*" | grep -q . || { echo "::error::PDFium missing from the build"; exit 1; }
+
       - name: Verify bundle version
         # Reads the .app's Info.plist, so it is a macOS check; it exits quietly
         # elsewhere and the filename check below covers those platforms.
@@ -193,10 +198,9 @@ jobs:
         run: |
           mkdir -p release-artifacts
           shopt -s nullglob
-          # Two possible roots: a plain build writes under target/release, the
-          # universal macOS build under target/<triple>/release.
-          for bundle in src-tauri/target/release/bundle \
-                        src-tauri/target/universal-apple-darwin/release/bundle; do
+          # Every platform builds for its own runner's target (v31: no
+          # universal macOS build), so bundles land under target/release.
+          for bundle in src-tauri/target/release/bundle; do
             [ -d "$bundle" ] || continue
             for f in "$bundle"/dmg/*.dmg "$bundle"/dmg/*.dmg.sig \
                      "$bundle"/msi/*.msi "$bundle"/msi/*.msi.sig \

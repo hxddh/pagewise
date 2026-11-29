@@ -10,14 +10,14 @@ Installers for every release are published on [GitHub Releases](https://github.c
 
 | Platform | Asset |
 |---|---|
-| macOS (Apple Silicon & Intel) | `PageWise_<version>_universal.dmg` |
+| macOS 14+ (Apple Silicon) | `PageWise_<version>_aarch64.dmg` |
 | Windows (x86-64) | `PageWise_<version>_x64-setup.exe` or `PageWise_<version>_x64_en-US.msi` |
 | Linux (x86-64) | `pagewise_<version>_amd64.AppImage` or `.deb` |
 
 ## Highlights
 
 - **First a reader, instant on open** — Smooth virtualized scrolling, **Comfortable Fit**, **Fit Page** (`⌘9`), cursor-anchored trackpad pinch-to-zoom, reader **Back / Forward** history (`Alt+←` / `Alt+→`), printed page labels (`iv`, `A-3`), internal GoTo links, top-right non-blocking search (`⌘F`, `Enter` / `⇧Enter` / `⌘G`) with BM25 related-page fallback, session-only in-memory password unlock for encrypted PDFs, and **Dark**, **Light**, **Paper**, and **Night** reading modes.
-- **Scanned pages you can select, search, and cite** — Local OCR (English and Simplified Chinese, auto-detected per document) populates a geometry-calibrated text layer over rotated and cropped scanned pages so you can drag-select text, highlight passages across page breaks, search, and verify citations without spending a cloud call.
+- **Scanned pages you can select, search, and cite** — Local OCR (PP-OCRv6 in Rust, English and Chinese with one model, offline) populates a geometry-calibrated text layer over rotated and cropped scanned pages so you can drag-select text, highlight passages across page breaks, search, and verify citations without spending a cloud call.
 - **The Living Margin** — Close the assistant column (or enter **Zen**, `⌘⇧F`) and keep asking from the compact floating bar: live tool progress, mid-run steering, uncited summary cards, and cited passages stream directly into the page's outer margin with colour-coded verification ties.
 - **Entailment 2.0: checked citations, numbers, dates & polarity** — Every factual sentence cites its page and verbatim wording (`〔p12 "…"〕`). PageWise locates those words on the page — handling Markdown formatting, ligatures, hyphenated line breaks, multi-column tables, and `…` elisions — and flags sentences that state unstated quantities, mismatched units (`ms` vs `s`, `bps` vs `%`), wrong calendar dates (`April 17, 2025` vs `2025-04-18`), or flipped polarity/bounds (`shall not` ↔ `may`, `at least` ↔ `no more than`, `甲方` ↔ `乙方`).
 - **Marks, Regions & the Record** — Highlight text or drag a region box (`[Ask about this] [Mark]`), attach notes right in the margin, and keep verified conclusions in the **Record** ledger — persisted locally and carried across file renames/moves by content fingerprint.
@@ -67,7 +67,7 @@ See [docs/SECURITY.md](docs/SECURITY.md) for credential storage details.
 
 ## macOS & Windows first launch notes
 
-The macOS universal bundle is ad-hoc signed (`signingIdentity: "-"`). If macOS Gatekeeper blocks first launch after download, run once:
+The macOS bundle is ad-hoc signed (`signingIdentity: "-"`). If macOS Gatekeeper blocks first launch after download, run once:
 
 ```bash
 xattr -dr com.apple.quarantine /Applications/PageWise.app
@@ -79,8 +79,8 @@ Or attempt to open PageWise once, then open **System Settings → Privacy & Secu
 
 ```
 React 19 UI  →  PagewiseChatTransport + ToolLoopAgent (Vercel AI SDK)
-             →  Web Worker    →  tesseract.js (local OCR + positioned text layer)
-             →  Tauri invoke  →  Rust (pdf-inspector, lopdf annotations, atomic stores, grants)
+             →  Tauri invoke  →  Rust (pdf-inspector, lopdf annotations, atomic stores, grants,
+                                     local OCR: PDFium + PP-OCRv6 on ONNX Runtime)
              →  OS Keychain   →  API keys (per provider)
 ```
 

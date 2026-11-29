@@ -2,8 +2,8 @@
 """Render every corpus page to an image, as a scanner would hand it over (14.0).
 
 `npm run eval` calls this before the OCR suite: each document in eval/corpus
-(and eval/corpus/fetched, when present) is rendered at 200 dpi — the
-resolution PageWise renders a page at for OCR — into eval/out/scans/<id>/,
+(and eval/corpus/fetched, when present) is rendered at 300 dpi — the
+resolution PageWise renders a page at for OCR (v31) — into eval/out/scans-300/<id>/,
 with a manifest of each page's visible box so recognised pixels can be put
 back into absolute PDF space, the frame the extractor's runs are in.
 
@@ -19,10 +19,10 @@ import sys
 import pypdfium2 as pdfium
 
 # The app's OCR_DPI. PW_OCR_DPI renders elsewhere, to measure another.
-DPI = int(os.environ.get("PW_OCR_DPI", "200"))
+DPI = int(os.environ.get("PW_OCR_DPI", "300"))
 ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", ".."))
 CORPUS = os.path.join(ROOT, "eval", "corpus")
-OUT = os.path.join(ROOT, "eval", "out", "scans" if DPI == 200 else f"scans-{DPI}")
+OUT = os.path.join(ROOT, "eval", "out", f"scans-{DPI}")
 
 
 def corpus_files():

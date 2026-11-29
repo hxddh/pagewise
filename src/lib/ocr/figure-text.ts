@@ -9,8 +9,7 @@
  * runs join the page's runs, so a citation of them is located like any other.
  *
  * Stored in the document's OCR file as its own section, so a page is read once
- * per file, not once per open. tesseract is not used here: too slow for a
- * sweep over pages that already read, and the reason v31 replaced it.
+ * per file, not once per open.
  */
 import { docCache } from "../doc-cache";
 import { pagesWithFigures, figuresOnPage } from "../figures";

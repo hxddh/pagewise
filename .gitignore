@@ -28,6 +28,8 @@ settings.json
 .DS_Store
 .preview/
 src-tauri/target
+# The local-OCR runtime: `npm run ocr:fetch` (v31).
+src-tauri/resources/ocr
 
 # Editor directories and files
 .vscode/*

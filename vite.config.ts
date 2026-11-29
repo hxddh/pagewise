@@ -1,4 +1,4 @@
-import { defineConfig, type Plugin } from "vite";
+import { defineConfig } from "vite";
 import react from "@vitejs/plugin-react";
 
 // @ts-expect-error process is a nodejs global
@@ -11,7 +11,7 @@ export default defineConfig(async () => ({
   // MessageContent and the memo boundaries that three refs existed to work
   // around. 18.0 deleted those by hand first, so the compiler has less to
   // correct — what it adds is the next component that would have needed one.
-  plugins: [react({ compiler: true }), silenceTesseractLog()],
+  plugins: [react({ compiler: true })],
 
   build: {
     // The app ships inside macOS WKWebView (minimumSystemVersion ~ macOS 12,
@@ -23,7 +23,7 @@ export default defineConfig(async () => ({
     modulePreload: {
       resolveDependencies(_filename, deps) {
         return deps.filter(
-          (d) => !/(?:^|\/)(?:ai-sdk|ai-openai|zod|pdfjs|tesseract|markdown)-/.test(d),
+          (d) => !/(?:^|\/)(?:ai-sdk|ai-openai|zod|pdfjs|markdown)-/.test(d),
         );
       },
     },
@@ -67,11 +67,6 @@ export default defineConfig(async () => ({
               test: /node_modules[\\/](react-markdown|remark-gfm)[\\/]/,
               priority: 40,
             },
-            {
-              name: "tesseract",
-              test: /node_modules[\\/](tesseract\.js|wasm-feature-detect)[\\/]/,
-              priority: 20,
-            },
           ],
         },
       },
@@ -95,22 +90,3 @@ export default defineConfig(async () => ({
     },
   },
 }));
-
-/**
- * tesseract.js logs through `console.log.apply(...)`, a form the minifier's
- * console stripping does not recognise, so it survives into the bundle (and
- * `check-bundle.mjs` rightly refuses it). PageWise never turns that logging
- * on; the module is replaced with one that cannot log at all.
- */
-function silenceTesseractLog(): Plugin {
-  return {
-    name: "pagewise:silence-tesseract-log",
-    transform(code, id) {
-      if (!/[\\/]tesseract\.js[\\/]src[\\/]utils[\\/]log\.js$/.test(id)) return null;
-      return {
-        code: "'use strict';\nexports.logging = false;\nexports.setLogging = () => {};\nexports.log = () => null;\n",
-        map: null,
-      };
-    },
-  };
-}

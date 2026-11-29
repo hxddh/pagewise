@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { flatPixelToPdf, ocrDpiFor, ocrPageFrom, type OcrWordIn } from "./ocr-result";
+import { flatPixelToPdf, ocrPageFrom, type OcrWordIn } from "./ocr-result";
 import { locateQuote } from "../quote-locate";
 import { hasMarkdownTable } from "../doc-cache";
 
@@ -78,11 +78,6 @@ describe("ocrPageFrom", () => {
       toPdf,
     );
     expect(page.items.map((i) => i.text)).toEqual(["real", "developers’", "存储、"]);
-  });
-
-  it("reads Chinese at a higher resolution than English", () => {
-    expect(ocrDpiFor("eng")).toBe(200);
-    expect(ocrDpiFor("chi_sim+eng")).toBe(300);
   });
 
   it("yields runs a citation can be located among", () => {

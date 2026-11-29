@@ -16,7 +16,7 @@ npm run eval         # builds eval/extract (Rust) on first run, then measures
 | `location.eval.ts` | A quote copied verbatim from the page text the assistant reads — is it found among the page's text runs, where a citation is checked? | ≥ 90% located |
 | `location.eval.ts` | The same quotes, each altered the way a careless or fabricating model would (a digit, two words swapped, a "not", a letter) — are they refused? | ≤ 1% wrongly located |
 | `search.eval.ts` | Asked in the reader's words rather than the document's, does `search_in_document` put the right page in its first three? Over the 36 `lookup` questions only (24.0). | ≥ 80%, and never worse than exact search on any question |
-| `ocr.eval.ts` | Every page rendered to an image and read by the local OCR the app ships (14.0) — are the same quotes found among the recognised words? | English single-column ≥ 95%, Chinese prose ≥ 85%, generated corpus ≥ 80%, altered quotes ≤ 1% wrongly located, median ≤ 5 s a page |
+| `ocr.eval.ts` | Every page rendered to an image at 300 dpi and read by the local OCR the app ships (PP-OCRv6 through `eval/ocr-native`, since 31.0) — are the same quotes found among the recognised words, and do scanned tables come back as tables? Needs `PAGEWISE_OCR_ASSETS` (`npm run ocr:fetch`). | English ≥ 98%, Chinese ≥ 95%, two-column ≥ 95%, tables ≥ 95%, generated corpus ≥ 95%, altered quotes ≤ 0.5%, scanned tables set as tables ≥ 80% and their cells ≥ 60%, `/Rotate` pages within 2 points of upright, median ≤ 6 s a page |
 | `annotate.eval.ts` | Located quotes written into the PDF as highlights by the app's export code (14.1), read back with pdf.js — is each there, and is the quote the text under it? | all read back, ≥ 97% with the quote under the highlight (measured 626 of 629) |
 | `numbers.eval.ts` | Corpus sentences stating a quantity, cited and read against their passage (15.0): honest and reworded claims must not be flagged; claims with one number changed should be | ≤ 0.5% false alarms (measured 0 of 231), ≥ 85% caught (measured 94.0%) |
 | `live-score.eval.ts` | Recorded answers from real models (below): how many cite, how many quotes are on their pages, how many cite a right page — and every sentence through the app's own sentence table (20.0): sentences, marked, verified, unchecked, and how many unchecked sentences' numbers the text they cite states. Per kind of question (24.0): located, right page, facts stated, correct refusals, fabricated citations. | none — it measures models, not this repository |
@@ -36,66 +36,33 @@ Results at 13.0.0:
 | search: right page first (36 questions) | 1 | 27 |
 | search: right page in first three | 1 | 32 |
 
-Results at 20.0, on scanned pages (`ocr.eval.ts`; pages rendered by
-`corpus/build_scans.py` at the app's resolution, 200 dpi for English and 300
-for Chinese; recognition cached in `eval/out/ocr*/`). Measured 2026-10-15 on
-the 20.0 tree at commit `cdd9684`:
+Results at 31.0, on scanned pages (`ocr.eval.ts`; pages rendered by
+`corpus/build_scans.py` at the app's 300 dpi, read by `eval/ocr-native` with
+the runtime `npm run ocr:fetch` installs; recognition cached in
+`eval/out/ocr-native-300/`). Measured 2026-11-29:
 
 ```bash
-rm -rf eval/out/ocr eval/out/ocr-300   # fresh recognition; without this the cached times are re-scored
-npm run eval                           # add -- --disableConsoleIntercept to print the table
+npm run ocr:fetch
+PAGEWISE_OCR_ASSETS=src-tauri/resources/ocr npm run eval   # add -- --disableConsoleIntercept to print the tables
 ```
 
-The recognition path has not changed since 14.0 (`ocr-result.ts`,
-`quote-locate.ts`, this harness), so the accuracy below is the same record,
-re-measured; the times are new.
+| kind of page | quotes | located | gate | tesseract (30.x) |
+|---|---:|---:|---:|---:|
+| single-column English | 216 | 98.1% | ≥ 98% | 98.6% |
+| Chinese prose | 92 | 98.9% | ≥ 95% | 88.0% |
+| two-column | 158 | 100.0% | ≥ 95% | 90.5% |
+| tables | 184 | 98.4% | ≥ 95% | 71.7% |
+| **generated corpus** | 650 | **98.8%** | ≥ 95% | 87.5% |
+| fetched, incl. the real Vicksburg scan (reported) | 360 | 86.7% | — | 68.9% |
+| altered quotes wrongly located | 1,982 | 1 (0.05%) | ≤ 0.5% | 0.1% |
+| scanned tables set as Markdown tables | 6 | 83.3% | ≥ 80% | — |
+| table cells read into a table cell | 124 | 64.5% | ≥ 60% | — |
+| `/Rotate 90/180/270`, against upright | 650 each | 98.8% each | ≤ 2 points lower | — |
 
-| kind of page | quotes | located | gate |
-|---|---:|---:|---:|
-| single-column English | 231 | 229 (99.1%) | ≥ 95% |
-| Chinese prose | 90 | 79 (87.8%) | ≥ 85% |
-| Chinese prose, English interface (22.0) | 90 | 79 (87.8%) | ≥ 85% |
-| two-column (not a promise) | 159 | 124 (78.0%) | — |
-| table cells (not a promise) | 182 | 125 (68.7%) | — |
-| **generated corpus** | 662 | **557 (84.1%)** | ≥ 80% |
-| fetched, incl. the real Vicksburg scan (reported) | 360 | 236 (65.6%) | — |
-| altered quotes wrongly located | 1,997 | 1 (0.05%) | ≤ 1% |
-
-Every gate passes; the tightest is Chinese prose, 2.8 points above its floor.
-
-The English-interface row is the app's own rule (`src/lib/ocr/ocr-language.ts`):
-read with English first, and a page whose words come back at a mean confidence
-under 50 is read again with both models, which are kept when they do at least
-10 points better. Until 22.0 the models followed the interface language only,
-and this row was **2.2%** — English-only on Chinese print reads at a confidence
-of 17–18, every English document here above 74. All 10 Chinese pages are read
-again, and 1 of the 41 pages read with English is (page 4 of the fetched
-GeoBase scan, which reads poorly in any model) — the rule's cost, reported by
-the suite (measured 2026-10-15, on the tree of this change).
-
-**Scanned tables and two-column scans are not a promise** (21.0). About a
-third of the table cells on a scan are not found among the recognised words —
-recognition reads across cells and columns in an order that does not match the
-quote — and no gate holds that number. A citation into a scanned table that is
-not found shows as *unconfirmed*, the same state any unmatched quote on a scan
-gets; nothing else in the app claims more. Raising this to a gate needs a
-region-level recognition path or another engine, measured on this same harness
-first (see `docs/reviews/v20-ocr-spike.md`); until then the rows above are a
-record, not a commitment.
-Time per page from the same run's per-page `ms` (median = the middle page, as
-the suite's own median is computed; p90 = nearest rank):
-
-| pages | median | p90 |
-|---|---:|---:|
-| 200 dpi — English, the fetched documents (41 pages) | 2.49 s | 4.90 s |
-| 300 dpi — Chinese (10 pages) | 3.46 s | 4.17 s |
-| all 51 pages — the gate's median ≤ 5 s | 2.49 s | 4.89 s |
-
-The times are this machine's and move with its load; the accuracy has not
-moved across runs. `PW_OCR_DPI=300 npm run eval` measures every page at
-another resolution; that is how Chinese came to be read at 300. A miss on a
-scanned page is shown to the reader as *unconfirmed*, never as *not on the
-page*.
+The tightest gate is English prose, 0.1 points above its floor. The engine
+reads Chinese and English with one model, so the 22.0 rule that read a page
+again with Chinese models (and its "English interface" row) is gone with
+tesseract.
 
 ## Real models
 

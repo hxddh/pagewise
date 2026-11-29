@@ -66,17 +66,6 @@ const CJK = /[　-〿㐀-䶿一-鿿豈-﫿＀-￯]/;
  */
 export const MIN_WORD_CONFIDENCE = 30;
 
-/**
- * The resolution a page is rendered at for these models. Chinese glyphs are
- * dense: at 200 dpi a 10.5 pt character is under 30 px and strokes merge, and
- * 300 dpi read 9 points more Chinese quotes correctly in the evaluation. It
- * read English no better and two-column pages slightly worse, and costs half
- * again the pixels, so English stays at 200.
- */
-export function ocrDpiFor(langs: string): number {
-  return langs.includes("chi_sim") ? 300 : 200;
-}
-
 function rectOf(box: PixelBox, toPdf: PixelToPdf) {
   const [ax, ay] = toPdf(box.x0, box.y0);
   const [bx, by] = toPdf(box.x1, box.y1);
