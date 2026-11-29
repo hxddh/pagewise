@@ -489,7 +489,24 @@ export function statedIn(q: Quantity, context: readonly Quantity[]): boolean {
   });
 }
 
+/**
+ * A claim that says which way a figure went (v31 R-03). Statements write
+ * a loss or a decline as an accounting negative — `($1,200,000)`, `(5.2%)`,
+ * `−5.2%` — and an honest sentence writes the same figure as a positive
+ * number with the direction in words: "Operating loss was $1.2 million".
+ */
+const LOSS_DIRECTION =
+  /\b(?:loss(?:es)?|lost|declin(?:e|ed|es|ing)|decreas(?:e|ed|es|ing)|fell|fall(?:s|en|ing)?|dropp(?:ed|ing)|drops?|deficit|shortfall|negative|down|lower|reduc(?:ed|tion|ing)|shr[ai]nk|shrunk|contract(?:ed|ion)|slump(?:ed)?|plunged?|tumbled?)\b|亏损|亏|下降|减少|下滑|下跌|降低|回落|缩减|萎缩|负增长|跌/i;
+
 export function unstatedQuantities(claim: string, context: string): Quantity[] {
   const ctx = quantities(context, { implicit: true });
-  return quantities(claim).filter((q) => !statedIn(q, ctx));
+  // v31 R-03: with a loss / decline word in the claim, a positive figure the
+  // claim did not sign itself is matched by magnitude against a negative one.
+  // `+3.2%` against `-3.2%` is still caught: the claim wrote the sign.
+  const lossWorded = LOSS_DIRECTION.test(claim.normalize("NFKC"));
+  return quantities(claim).filter(
+    (q) =>
+      !statedIn(q, ctx) &&
+      !(lossWorded && q.value > 0 && !q.text.startsWith("+") && statedIn({ ...q, value: -q.value, base: -q.base }, ctx)),
+  );
 }

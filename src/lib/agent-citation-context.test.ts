@@ -61,6 +61,13 @@ describe("buildCitationFeedback", () => {
     expect(lines).toHaveLength(MAX_FAILED_CITATIONS);
   });
 
+  it("does not ask the model to retract a loss stated against an accounting negative (v31 R-03)", async () => {
+    const answer = 'Operating loss was $1.2 million〔p2 "Operating loss"〕.';
+    pages[2] = [run("Operating loss ($1,200,000) for the year")];
+    await checkAnswer(PATH, 3, answer);
+    expect(buildCitationFeedback(PATH, conversation(answer))).toBe("");
+  });
+
   it("is empty with no document", () => {
     expect(buildCitationFeedback(null, conversation(ANSWER))).toBe("");
   });

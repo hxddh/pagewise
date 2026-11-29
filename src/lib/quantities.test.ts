@@ -103,3 +103,25 @@ describe("16.0: spellings 15.0 read wrong", () => {
     expect(values("See Section 12.3 and clause 4")).toEqual([]);
   });
 });
+
+describe("v31 R-03 (B2): a loss or decline stated against an accounting negative", () => {
+  const unstated = (claim: string, passage: string) => unstatedQuantities(claim, passage).map((q) => q.text);
+
+  it("matches by magnitude when the claim carries a loss / decline word", () => {
+    expect(unstated("Operating loss was $1.2 million", "Operating loss ($1,200,000)")).toEqual([]);
+    expect(unstated("Revenue declined 5.2%", "Revenue (5.2%)")).toEqual([]);
+    expect(unstated("Revenue declined 5.2%", "Revenue change −5.2%")).toEqual([]);
+    expect(unstated("营业利润亏损120万元", "营业利润 (1,200,000)元")).toEqual([]);
+    expect(unstated("收入同比下降5.2%", "收入同比 -5.2%")).toEqual([]);
+  });
+
+  it("still catches a negative written as a positive with no direction word", () => {
+    expect(unstated("Revenue growth was +3.2%", "Revenue growth -3.2%")).toEqual(["+3.2%"]);
+    expect(unstated("Revenue growth was 3.2%", "Revenue growth -3.2%")).toEqual(["3.2%"]);
+    expect(unstated("Revenue declined +3.2%", "Revenue growth -3.2%")).toEqual(["+3.2%"]);
+  });
+
+  it("does not let a direction word excuse a different magnitude", () => {
+    expect(unstated("Operating loss was $1.5 million", "Operating loss ($1,200,000)")).toEqual(["$1.5 million"]);
+  });
+});
