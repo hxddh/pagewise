@@ -23,7 +23,7 @@
  * out. Without it the suite skips locally and fails in CI. Recognition is
  * cached under eval/out/ocr-native-300/, keyed by page image and model.
  */
-import { describe, expect, it } from "vitest";
+import { beforeAll, describe, expect, it } from "vitest";
 import { execFileSync } from "node:child_process";
 import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
@@ -132,8 +132,14 @@ describe.skipIf(missing)("citations on scanned pages (local OCR, native engine)"
   const upright = (id: string) => (manifest[id]?.pages ?? []).filter((s) => s.rotation === 0);
   const flat = (scan: ScanPage) => flatPixelToPdf(DPI / 72, scan.height, scan.origin[0], scan.origin[1]);
 
-  it("finds quotes among recognised words, and never finds altered ones", () => {
+  // Building the reader from cold and reading every page takes longer than one
+  // test's ten minutes on a fresh CI cache (10.6 min measured): it is setup, with
+  // its own ceiling, and the tests below only score.
+  beforeAll(() => {
     manifest = prepare();
+  }, 1_800_000);
+
+  it("finds quotes among recognised words, and never finds altered ones", () => {
     const tally: Record<Category, [number, number]> = {
       proseEn: [0, 0], proseZh: [0, 0], twoColumn: [0, 0], table: [0, 0], fetched: [0, 0],
     };
@@ -256,7 +262,6 @@ describe.skipIf(missing)("citations on scanned pages (local OCR, native engine)"
    * page is scored again under the 90/180/270 maps, from the same reading.
    */
   it("locates as many quotes on /Rotate 90, 180 and 270 pages as upright", () => {
-    manifest ??= prepare();
     const rotated = (deg: 90 | 180 | 270, scale: number, w: number, h: number): PixelToPdf => {
       const [pw, ph] = deg === 180 ? [w / scale, h / scale] : [h / scale, w / scale];
       if (deg === 90) return (x, y) => [y / scale, x / scale];
