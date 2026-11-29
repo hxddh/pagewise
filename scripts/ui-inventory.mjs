@@ -74,7 +74,11 @@ await p.goto(process.env.PAGEWISE_DEV_URL ?? "http://localhost:1420/", { waitUnt
 await p.waitForTimeout(1100);
 await p.getByRole("button", { name: /open document/i }).first().click();
 await p.waitForTimeout(3000);
-const composer = p.getByPlaceholder(/ask about this document/i);
+// A document with no saved conversation opens in the Living Margin (31.1): open the panel as a reader would.
+await p.locator(".workspace-header-slot").getByRole("button", { name: /more actions/i }).click();
+await p.getByRole("menuitem", { name: /show assistant panel/i }).click();
+await p.waitForTimeout(500);
+const composer = p.locator(".chat-column").getByPlaceholder(/ask about this document/i);
 await composer.click();
 await composer.fill("What does page two say?");
 await p.keyboard.press("Enter");
@@ -167,7 +171,7 @@ const chips = await p.$$eval(".message.assistant button.cite", (els) => els.leng
 /*
  * The margin column's width (20.0), measured rather than asserted in a
  * stylesheet: with the panel closed the column reserves 240px of the page's
- * right margin — the dock's 52px is part of that band — so the page is
+ * right margin (31.1: there is no dock in it any more) — so the page is
  * ≥1,090px at 1440; with the panel open the column is dots and reserves
  * nothing, so the page is back under 1,000. Both states also check the
  * bitmap: the canvas is exactly as wide as its slot, which is what a stale
