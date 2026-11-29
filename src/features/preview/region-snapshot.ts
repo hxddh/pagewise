@@ -41,22 +41,16 @@ function truncate(text: string): string {
 }
 
 /**
- * The words in a region boxed on a page (`pdfRect`: visible box, top-left
- * origin). A text layer's own words; on a scan, the region read on its own,
- * closer than the page was (v31 A9) — on the OCR service's one engine, ahead
- * of its sweep (v31.1) — else the page's recognised words inside it.
+ * The words in a region boxed on a page: the text layer's, else on a scan the
+ * region read on its own (v31 A9, queued on the one engine, v31.1), else the
+ * page's recognised words inside it.
  */
 export async function readRegion(path: string, page: number, pdfRect: PdfRect, geometry: PageGeometry): Promise<string> {
-  let text = "";
-  try {
-    text = regionSnapshot(await extractRegion(path, page, pdfRect));
-  } catch {
-    // A region with no readable text is normal on a scan.
-  }
-  if (text.trim()) return text;
-  const runs = await pageRuns(path, page);
-  if (runs.source !== "ocr") return text;
+  // A region with no readable text is normal on a scan.
+  const text = await extractRegion(path, page, pdfRect).then(regionSnapshot, () => "");
+  const runs = text.trim() ? null : await pageRuns(path, page);
+  if (runs?.source !== "ocr") return text;
   const region = regionToPdf(pdfRect, geometry.view);
-  if (await nativeOcrAvailable()) text = await onEngine(path, () => recognizeNativeRegion(path, page, region)).catch(() => "");
-  return text.trim() ? text : wordsInRegion(runs.items, pdfRect, geometry.view, geometry);
+  const read = (await nativeOcrAvailable()) ? await onEngine(path, () => recognizeNativeRegion(path, page, region)).catch(() => "") : "";
+  return read.trim() ? read : wordsInRegion(runs.items, pdfRect, geometry.view, geometry);
 }

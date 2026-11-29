@@ -140,9 +140,8 @@ export async function recognizeNativeRegion(path: string, page: number, region: 
 
 /**
  * Line assembly: PP-OCR detects a widely spaced heading as one box per word.
- * Boxes on the same row whose gap is under 0.6 of a text height are one line.
- * Not a whole height (v31.1): the corpus's narrow table columns sit 0.67–0.98
- * of a height apart, and "LRU ARC" was read as one cell.
+ * Boxes on the same row under 0.6 of a text height apart are one line — not a
+ * whole height (v31.1): narrow table columns sit 0.67–0.98 apart in the corpus.
  */
 function assembleLines(lines: readonly NativeLine[]): NativeLine[][] {
   const box = (l: NativeLine) => {
@@ -174,8 +173,7 @@ const WORD = new RegExp(`${CJK.source}|(?:(?!${CJK.source})\\S)+`, "g");
  * A line's words, boxes in proportion to character count and touching: the
  * engine has already split lines at column gutters, so no gap inside one may
  * read as one. Word runs are what the reading-order matcher follows (14.0),
- * and what a located quote lights up: a Chinese line is a run per character,
- * or a six-character quote lit the whole line (v31.1).
+ * and what a located quote lights: one per CJK character (v31.1).
  */
 function wordsOf(line: NativeLine): OcrWordIn[] {
   const xs = line.quad.map((p) => p[0]);

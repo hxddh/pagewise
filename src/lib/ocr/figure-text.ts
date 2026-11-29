@@ -35,8 +35,7 @@ const docs = new Map<string, FigureState>();
 /** The runs read inside a page's figures, when they have been, for the snapshot open now. */
 export function figureRuns(path: string, page: number): TextItemRect[] {
   const state = docs.get(path);
-  if (!state || state.stamp !== docCache.get(path)?.stamp) return [];
-  return state.pages.get(page)?.items ?? [];
+  return state && state.stamp === docCache.get(path)?.stamp ? (state.pages.get(page)?.items ?? []) : [];
 }
 
 function apply(path: string, read: StoredOcrPage): void {
@@ -76,7 +75,6 @@ export async function readFigureText(path: string): Promise<void> {
       const started = performance.now();
       let read;
       try {
-        // In the OCR service's queue, behind the scan sweep: one engine.
         read = await onEngine(path, () => recognizeNativeIn(path, page, rects, own.text, FIGURE_DPI), { background: true });
       } catch {
         // File changed, document closed, or the read failed: try again on the next open.

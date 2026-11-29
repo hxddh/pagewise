@@ -124,8 +124,7 @@ export function getCachedOcrWords(docPathOrIdentity: string, page: number): Text
 
 interface Job {
   path: string;
-  /** Null for a read that is not a whole page: a region, a page's figures. */
-  page: number | null;
+  page: number | null; // null: not a whole page (a region, a page's figures)
   background: boolean;
   signal?: AbortSignal;
   /** When the engine took this job; null while it waits in the queue. */
@@ -274,61 +273,41 @@ export function ocrPage(
     }
     return inflight;
   }
-  const promise = new Promise<StoredOcrPage | null>((resolve) => {
-    const job: Job = {
-      path,
-      page,
-      background: !!options.background,
-      signal: options.signal,
-      startedAt: null,
-      drop: () => resolve(null),
-      run: async () => {
-        let result: StoredOcrPage | null = null;
-        try {
-          result = await recognize(path, page);
-        } catch (err) {
-          if (import.meta.env.DEV) console.warn(`[ocr] page ${page}:`, err);
-        }
-        // The document closed, or OCR was turned off, while this page was read.
-        if (result && docs.get(path) === state && enabled) {
-          state.pages.set(page, result);
-          scheduleFlush(path, state);
-        } else {
-          result = null;
-        }
-        resolve(result);
-      },
-    };
-    queue.push(job);
-    notifyQueue();
-  }).finally(() => {
+  const promise = schedule(path, page, options, async () => {
+    let result: StoredOcrPage | null = null;
+    try {
+      result = await recognize(path, page);
+    } catch (err) {
+      if (import.meta.env.DEV) console.warn(`[ocr] page ${page}:`, err);
+    }
+    // The document closed, or OCR was turned off, while this page was read.
+    if (!result || docs.get(path) !== state || !enabled) return null;
+    state.pages.set(page, result);
+    scheduleFlush(path, state);
+    return result;
+  }).catch(() => null).finally(() => {
     if (state.inflight.get(page) === promise) state.inflight.delete(page);
   });
   state.inflight.set(page, promise);
-  pump();
   return promise;
 }
 
-/**
- * Run another reading on the engine in its turn (v31.1): a region drawn on a
- * scan goes ahead of everything waiting, a page's figures wait behind the
- * sweep. Rejects when the document closes before its turn.
- */
-export function onEngine<T>(path: string, read: () => Promise<T>, options: { background?: boolean } = {}): Promise<T> {
+/** Queue a reading on the one engine. Rejects when it is dropped before its turn. */
+function schedule<T>(path: string, page: number | null, options: { signal?: AbortSignal; background?: boolean }, read: () => Promise<T>): Promise<T> {
   return new Promise<T>((resolve, reject) => {
-    const job: Job = {
-      path,
-      page: null,
-      background: !!options.background,
-      startedAt: null,
-      drop: () => reject(new Error("OCR cancelled")),
-      run: () => withPageTimeout(read()).then(resolve, reject),
-    };
-    if (job.background) queue.push(job);
-    else queue.unshift(job);
+    const { signal, background = false } = options;
+    const job: Job = { path, page, background, signal, startedAt: null, drop: () => reject(new Error("OCR cancelled")), run: () => read().then(resolve, reject) };
+    // A region is drawn by someone waiting on it: ahead of every page.
+    if (page === null && !background) queue.unshift(job);
+    else queue.push(job);
     notifyQueue();
     pump();
   });
+}
+
+/** Another reading on the engine, in its turn (v31.1): a region ahead of all, figures behind the sweep. */
+export function onEngine<T>(path: string, read: () => Promise<T>, options: { background?: boolean } = {}): Promise<T> {
+  return schedule(path, null, options, () => withPageTimeout(read()));
 }
 
 function scheduleFlush(path: string, state: DocState): void {
