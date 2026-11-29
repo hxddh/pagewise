@@ -18,7 +18,7 @@
  * Skips itself when the native results have not been produced.
  */
 import { describe, expect, it } from "vitest";
-import { existsSync, readFileSync, writeFileSync } from "node:fs";
+import { existsSync, readFileSync, statSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { locateQuote } from "../src/lib/quote-locate";
 import { flatPixelToPdf, ocrPageFrom, type OcrPage, type OcrPageIn, type OcrWordIn } from "../src/lib/ocr/ocr-result";
@@ -134,6 +134,7 @@ const haveNative = existsSync(join(OUT, "ocr-native")) && existsSync(join(OUT, "
 describe.skipIf(!haveNative)("native OCR spike: PP-OCRv6 Small vs tesseract.js (reported)", () => {
   it("scores both engines on identical pixels and quotes", () => {
     const score: Record<Engine, Score> = { tesseract: emptyScore(), native: emptyScore() };
+    const stale: string[] = [];
     const manifests = new Map<string, Record<string, { pages: ScanPage[] }>>();
     const manifestFor = (id: string) => {
       const dir = scans(id);
@@ -150,6 +151,12 @@ describe.skipIf(!haveNative)("native OCR spike: PP-OCRv6 Small vs tesseract.js (
         const tessFile = join(tessDir(doc.id), doc.id, `p${scan.page}.${langs(doc.id)}.json`);
         const natFile = join(nativeDir(doc.id), doc.id, `p${scan.page}.json`);
         if (!existsSync(tessFile) || !existsSync(natFile)) continue;
+        // Identical pixels or nothing: a result older than its page image is stale.
+        const image = join(scans(doc.id), scan.image);
+        if (statSync(natFile).mtimeMs < statSync(image).mtimeMs || statSync(tessFile).mtimeMs < statSync(image).mtimeMs) {
+          stale.push(`${doc.id} p${scan.page}`);
+          continue;
+        }
         const tess = JSON.parse(readFileSync(tessFile, "utf8")) as { ms: number; raw: OcrPageIn };
         const nat = JSON.parse(readFileSync(natFile, "utf8")) as NativeRead;
         score.tesseract.ms.push(tess.ms);
@@ -222,6 +229,7 @@ describe.skipIf(!haveNative)("native OCR spike: PP-OCRv6 Small vs tesseract.js (
       for (const m of score[e].only.slice(0, 15)) console.log(`  ${m}`);
     }
     writeFileSync(join(OUT, "ocr-native.json"), JSON.stringify(score, null, 2));
+    expect(stale, "re-run eval/ocr-native (and ocr.eval.ts) for pages whose image changed").toEqual([]);
     expect(score.native.ms.length).toBeGreaterThan(40);
   });
 });

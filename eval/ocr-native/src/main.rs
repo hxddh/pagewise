@@ -3,7 +3,8 @@
 //! For every page listed in `<scans-dir>/manifest.json` (rotation 0 only, as
 //! in eval/ocr.eval.ts) writes `<out-dir>/<doc>/p<page>.json`:
 //! `{ "engine", "ms", "width", "height", "spans": [{ "text", "confidence", "quad": [[x,y]x4] }] }`
-//! in image pixels, top-left origin. Existing outputs are reused.
+//! in image pixels, top-left origin. An output is reused only while it is newer
+//! than its page image and was made by the same model revision.
 use pdf_inspector::vision::{
     ModelDownloadPolicy, ModelStore, OarOcrEngine, OcrEngine, OcrMode, OcrOptions,
     PageTransform, RenderPixelFormat, RenderedPage, PP_OCR_V6_SMALL,
@@ -41,10 +42,11 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             }
             let n = page["page"].as_u64().ok_or("page missing")? as u32;
             let target = out.join(doc).join(format!("p{n}.json"));
-            if target.exists() {
+            let source = scans.join(page["image"].as_str().ok_or("image missing")?);
+            if is_fresh(&target, &source, models.revision()) {
                 continue;
             }
-            let img = image::open(scans.join(page["image"].as_str().ok_or("image missing")?))?.to_rgb8();
+            let img = image::open(&source)?.to_rgb8();
             let (w, h) = img.dimensions();
             // Pixel space only: the transform is identity-scaled; the TS side maps to PDF points.
             let transform = PageTransform::from_corners(w, h, (0.0, 0.0), (f64::from(w), 0.0), (0.0, f64::from(h)))
@@ -74,4 +76,17 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         }
     }
     Ok(())
+}
+
+/// Whether `target` still describes `source`: written after the image and by this model.
+fn is_fresh(target: &std::path::Path, source: &std::path::Path, revision: &str) -> bool {
+    let newer = match (std::fs::metadata(target), std::fs::metadata(source)) {
+        (Ok(t), Ok(s)) => matches!((t.modified(), s.modified()), (Ok(a), Ok(b)) if a >= b),
+        _ => false,
+    };
+    newer
+        && std::fs::read_to_string(target)
+            .ok()
+            .and_then(|text| serde_json::from_str::<Value>(&text).ok())
+            .is_some_and(|v| v["engine"].as_str() == Some(revision))
 }
