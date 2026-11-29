@@ -208,3 +208,16 @@ describe("a skipped 不足 (Codex on #185)", () => {
     expect(elisionDoubts("乙方应在三十日内交货。", ["不足三十日的"])).not.toContain("… 不足 …");
   });
 });
+
+describe("the Chinese bounds an ellipsis may skip are compared (Codex on #185)", () => {
+  const src = (bound: string) => `本公司规定单笔金额${bound}5万元的合同由经理审批。`;
+  it("catches a reversed bound for every exempted form", () => {
+    for (const bound of ["不大于", "未超过", "不足", "未满"]) {
+      expect(polarityMismatch("本公司规定单笔金额超过5万元的合同由经理审批。", src(bound)).length, bound).toBeGreaterThan(0);
+    }
+    expect(polarityMismatch("单笔金额低于5万元的合同由经理审批。", src("不小于")).length).toBeGreaterThan(0);
+    expect(polarityMismatch("乙方应在30日后交货。", "乙方应不晚于30日交货。").length).toBeGreaterThan(0);
+    // The same bound in other words is not a mismatch.
+    expect(polarityMismatch("单笔金额不超过5万元的合同由经理审批。", src("不大于"))).toEqual([]);
+  });
+});

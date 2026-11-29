@@ -131,14 +131,14 @@ function comparatorsForNumber(text: string, numText: string): BoundPole[] {
       /\b(?:at\s+least|no\s+less\s+than|not\s+less\s+than|minimum\s+of)\s*$/i.test(before) ||
         /(?<!\bno\s)(?<!\bnot\s)\b(?:more\s+than|greater\s+than|exceeding|over)\s*$/i.test(before) ||
         /(?:>=|≥)\s*$/.test(before) ||
-        /(?:不少于|不低于|至少)\s*$/.test(before) ||
-        /(?<!不)(?:多于|超过|高于)\s*$/.test(before) ||
+        /(?:不少于|不低于|不小于|至少)\s*$/.test(before) ||
+        /(?<![不未])(?:多于|超过|高于|大于)\s*$/.test(before) ||
         /^\s*(?:个?(?:工作日|自然日|日|天|周|星期|个月|年|小时|%|万元|亿元|元))?\s*(?:以上|或以上)/.test(after),
       /\b(?:at\s+most|no\s+more\s+than|not\s+more\s+than|up\s+to|maximum\s+of|capped\s+at|not\s+exceed(?:ing)?)\s*$/i.test(before) ||
         /(?<!\bno\s)(?<!\bnot\s)\b(?:less\s+than|fewer\s+than|under)\s*$/i.test(before) ||
         /(?:<=|≤)\s*$/.test(before) ||
-        /(?:不超过|不多于|不高于|至多|最多)\s*$/.test(before) ||
-        /(?<!不)(?:少于|低于)\s*$/.test(before) ||
+        /(?:不超过|未超过|不多于|不高于|不大于|不足|未满|至多|最多)\s*$/.test(before) ||
+        /(?<!不)(?:少于|低于|小于)\s*$/.test(before) ||
         /^\s*(?:个?(?:工作日|自然日|日|天|周|星期|个月|年|小时|%|万元|亿元|元))?\s*(?:以内|以下|为上限)/.test(after),
     ];
   });
@@ -152,8 +152,10 @@ function deadlinePolesForNumber(text: string, numText: string): TimePole[] {
     const after = text.slice(end, end + 24);
     return [
       /\b(?:within|no\s+later\s+than|before)\s*$/i.test(before) ||
+        /(?:不晚于|不迟于)\s*$/.test(before) ||
         /^\s*(?:个?(?:工作日|自然日|日|天|周|星期|个月|年|小时))?\s*(?:内|之内|以内)/.test(after),
       /\b(?:after|following|upon\s+expiration\s+of)\s*$/i.test(before) ||
+        /不早于\s*$/.test(before) ||
         /^\s*(?:个?(?:工作日|自然日|日|天|周|星期|个月|年|小时))\s*(?:后|之后|以后|届满后)/.test(after),
     ];
   });
