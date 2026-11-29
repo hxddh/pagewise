@@ -220,14 +220,18 @@ function pump(): void {
   }
 }
 
-/** One reading, given `PAGE_TIMEOUT_MS`. */
+/** One reading, given `PAGE_TIMEOUT_MS`; past it, it still holds the Rust engine, so the engine is off (Codex on #186). */
 async function withPageTimeout<T>(reading: Promise<T>): Promise<T> {
   let timer: ReturnType<typeof setTimeout> | undefined;
   try {
     return await Promise.race([
       reading,
       new Promise<never>((_, reject) => {
-        timer = setTimeout(() => reject(new Error("OCR timed out")), PAGE_TIMEOUT_MS);
+        timer = setTimeout(() => {
+          native = false;
+          disableNativeOcr();
+          reject(new Error("OCR timed out"));
+        }, PAGE_TIMEOUT_MS);
       }),
     ]);
   } finally {
@@ -238,16 +242,8 @@ async function withPageTimeout<T>(reading: Promise<T>): Promise<T> {
 async function recognize(path: string, page: number): Promise<StoredOcrPage | null> {
   if (!(await checkEngine())) return null;
   const started = performance.now();
-  try {
-    const read = await withPageTimeout(recognizeNative(path, page, OCR_DPI));
-    return { ...read, page, ms: performance.now() - started };
-  } catch (err) {
-    if (err instanceof Error && err.message === "OCR timed out") {
-      native = false;
-      disableNativeOcr();
-    }
-    throw err;
-  }
+  const read = await withPageTimeout(recognizeNative(path, page, OCR_DPI));
+  return { ...read, page, ms: performance.now() - started };
 }
 
 /**
@@ -307,7 +303,7 @@ function schedule<T>(path: string, page: number | null, options: { signal?: Abor
 
 /** Another reading on the engine, in its turn (v31.1): a region ahead of all, figures behind the sweep. */
 export function onEngine<T>(path: string, read: () => Promise<T>, options: { background?: boolean } = {}): Promise<T> {
-  return schedule(path, null, options, () => withPageTimeout(read()));
+  return schedule(path, null, options, () => (native === false ? Promise.reject(new Error("OCR off")) : withPageTimeout(read())));
 }
 
 function scheduleFlush(path: string, state: DocState): void {

@@ -1,3 +1,4 @@
+import { NATIVE_SECTION } from "./ocr-store";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 /**
@@ -85,7 +86,7 @@ describe("local OCR with the native engine (v31)", () => {
     await ocrPage(PATH, 1);
     await flushOcr(PATH);
     const file = JSON.parse(disk.get(ID)!) as { sections: Record<string, unknown[]> };
-    expect(Object.keys(file.sections).sort()).toEqual(["eng", "native-2"]);
+    expect(Object.keys(file.sections).sort()).toEqual(["eng", NATIVE_SECTION]);
 
     __resetOcrServiceForTests();
     const back = await restoreOcr(PATH, ID);
@@ -157,6 +158,29 @@ describe("native OCR under trouble (v31, Codex on #178)", () => {
     __resetOcrServiceForTests();
     __resetNativeOcrForTests();
     expect((await restoreOcr(PATH, ID)).map((p) => p.page)).toEqual([1]);
+  });
+
+  it("reads again what the previous native build laid out as whole lines (Codex on #186)", async () => {
+    disk.set(ID, JSON.stringify({ v: 2, sections: { "native-2": [{ p: 1, c: 92, ms: 1, t: "old whole-line text", w: [], b: [] }] } }));
+    expect(await restoreOcr(PATH, ID)).toEqual([]);
+    expect((await ocrPage(PATH, 1))?.text).toBe("Native reading here");
+  });
+
+  it("stops using the engine after a region read times out, and runs no read queued behind it (Codex on #186)", async () => {
+    vi.useFakeTimers();
+    try {
+      await restoreOcr(PATH, ID);
+      const stuck = onEngine(PATH, () => new Promise<never>(() => {}));
+      const queued = vi.fn(async () => "figure");
+      const behind = onEngine(PATH, queued, { background: true });
+      await vi.advanceTimersByTimeAsync(91_000);
+      await expect(stuck).rejects.toThrow("OCR timed out");
+      await expect(behind).rejects.toThrow();
+      expect(queued).not.toHaveBeenCalled();
+      expect(ocrEnabled()).toBe(false);
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it("stops using the engine for the session after a page times out", async () => {

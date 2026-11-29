@@ -17,7 +17,7 @@ import { MIN_INDEX_CHARS } from "../page-text-merge";
 import type { TextItemRect } from "../types";
 import { nativeOcrAvailable, recognizeNativeIn } from "./ocr-native";
 import { ocrEnabled, onEngine } from "./ocr-service";
-import { readOcrDoc, writeOcrDoc, type StoredOcrPage } from "./ocr-store";
+import { FIGURES_SECTION, readOcrDoc, writeOcrDoc, type StoredOcrPage } from "./ocr-store";
 import { ocrTextReplaced } from "./ocr-events";
 
 /** Figures hold small type: read at the resolution Chinese pages get. */
@@ -58,7 +58,7 @@ export async function readFigureText(path: string): Promise<void> {
   docs.set(path, state);
   const live = () => !state.abort.signal.aborted && docs.get(path) === state && docCache.get(path)?.stamp === state.stamp;
 
-  for (const p of await readOcrDoc(state.identity, "figures")) {
+  for (const p of await readOcrDoc(state.identity, FIGURES_SECTION)) {
     if (!live()) return;
     state.pages.set(p.page, p);
     apply(path, p);
@@ -88,7 +88,7 @@ export async function readFigureText(path: string): Promise<void> {
     }
   } finally {
     // Pages with nothing in their figures are kept too, so they are not read again.
-    if (dirty) void writeOcrDoc(state.identity, "figures", state.pages.values()).catch(() => {});
+    if (dirty) void writeOcrDoc(state.identity, FIGURES_SECTION, state.pages.values()).catch(() => {});
   }
 }
 
