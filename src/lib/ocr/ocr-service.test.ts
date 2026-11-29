@@ -170,12 +170,12 @@ describe("native OCR under trouble (v31, Codex on #178)", () => {
     vi.useFakeTimers();
     try {
       await restoreOcr(PATH, ID);
-      const stuck = onEngine(PATH, () => new Promise<never>(() => {}));
+      const stuck = onEngine(PATH, () => new Promise<never>(() => {})).catch((e: Error) => e.message);
       const queued = vi.fn(async () => "figure");
-      const behind = onEngine(PATH, queued, { background: true });
+      const behind = onEngine(PATH, queued, { background: true }).catch((e: Error) => e.message);
       await vi.advanceTimersByTimeAsync(91_000);
-      await expect(stuck).rejects.toThrow("OCR timed out");
-      await expect(behind).rejects.toThrow();
+      expect(await stuck).toBe("OCR timed out");
+      expect(await behind).toBe("OCR off");
       expect(queued).not.toHaveBeenCalled();
       expect(ocrEnabled()).toBe(false);
     } finally {
