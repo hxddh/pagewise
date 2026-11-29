@@ -17,6 +17,10 @@ export type Dimension =
   | "gbp"
   | "hkd"
   | "jpy"
+  /** A time of day, valued in hours (`10:30 a.m.` → 10.5) (v31 R-21). */
+  | "clock"
+  /** A calendar quarter by its ordinal (`Q3`, "third quarter", 第三季度) (v31 R-21). */
+  | "quarter"
   | null;
 
 export interface Quantity {
@@ -232,8 +236,37 @@ function parseIntOrCn(raw: string): number | null {
   return /^\d+$/.test(raw) ? Number(raw) : chineseNumeral(raw);
 }
 
+/**
+ * v31 R-21: `10:00 a.m.` and `10 a.m.` are one time of day. Until v31 the
+ * first read as the numbers 10 and 0, and the 0 was "not in the passage".
+ */
+const CLOCK_RE = /\b([01]?\d|2[0-3])(?::([0-5]\d))?\s*([ap])\.?\s?m\b\.?|\b([01]?\d|2[0-3]):([0-5]\d)\b/gi;
+/** v31 R-21: a quarter by its ordinal. "third quarter" is read only as evidence, never asked of a claim. */
+const QUARTER_RE = /\bQ([1-4])\b|第\s*([一二三四1-4])\s*季度?/gi;
+const QUARTER_WORD_RE = /\b(first|second|third|fourth)[\s-]+quarter\b/gi;
+const QUARTER_ORDINAL: Record<string, number> = { first: 1, second: 2, third: 3, fourth: 4 };
+/**
+ * v31 R-21: a space as a thousands separator — `EUR 1 000`, `12 500 €`. Taken
+ * for one where nothing else reads it as two numbers: a no-break or thin
+ * space, or a plain space next to a currency. Replaced by a comma, which
+ * keeps every offset where it was.
+ */
+const SPACE_GROUPED_RE = /(?<![\d.,])(\d{1,3})((?:[    ]\d{3})+)(?![\d]|[.,]\d)/g;
+const CURRENCY_BEFORE_RE = /(?:EUR|USD|GBP|CHF|HKD|JPY|RMB|CNY|SEK|NOK|DKK|PLN|[$€£¥￥])\s?$/i;
+const CURRENCY_AFTER_RE = /^\s?(?:EUR|USD|GBP|CHF|HKD|JPY|RMB|CNY|SEK|NOK|DKK|PLN|euros?|dollars?|pounds?|[€£$])/i;
+
+function joinSpaceGroups(input: string): string {
+  return input.replace(SPACE_GROUPED_RE, (whole, lead: string, groups: string, at: number, all: string) => {
+    const hard = /[   ]/.test(groups);
+    const priced =
+      CURRENCY_BEFORE_RE.test(all.slice(Math.max(0, at - 4), at)) ||
+      CURRENCY_AFTER_RE.test(all.slice(at + whole.length, at + whole.length + 8));
+    return hard || priced ? `${lead}${groups.replace(/[    ]/g, ",")}` : whole;
+  });
+}
+
 export function quantities(input: string, options: { implicit?: boolean } = {}): Quantity[] {
-  const text = withoutReferences(input.normalize("NFKC"));
+  const text = withoutReferences(joinSpaceGroups(input).normalize("NFKC"));
   const out: Quantity[] = [];
   const taken: Array<[number, number]> = [];
   const overlaps = (a: number, b: number) => taken.some(([s, e]) => a < e && b > s);
@@ -316,6 +349,23 @@ export function quantities(input: string, options: { implicit?: boolean } = {}):
   for (const m of text.matchAll(EN_DMY_DATE_RE)) {
     const mo = EN_MONTHS[m[2]!.toLowerCase().replace(/\.$/, "")];
     if (mo) pushDate(m.index!, m.index! + m[0].length, Number(m[3]), mo, Number(m[1]));
+  }
+  for (const m of text.matchAll(CLOCK_RE)) {
+    const hour = Number(m[1] ?? m[4]);
+    const minute = Number(m[2] ?? m[5] ?? 0);
+    const meridiem = m[3]?.toLowerCase();
+    if (meridiem && (hour < 1 || hour > 12)) continue;
+    const h24 = meridiem === "p" ? (hour % 12) + 12 : meridiem === "a" ? hour % 12 : hour;
+    push(m.index!, m.index! + m[0].length, h24 + minute / 60, "", "", "clock");
+  }
+  for (const m of text.matchAll(QUARTER_RE)) {
+    const n = parseIntOrCn(m[1] ?? m[2]!);
+    if (n !== null) push(m.index!, m.index! + m[0].length, n, "", "", "quarter");
+  }
+  if (options.implicit) {
+    for (const m of text.matchAll(QUARTER_WORD_RE)) {
+      push(m.index!, m.index! + m[0].length, QUARTER_ORDINAL[m[1]!.toLowerCase()]!, "", "", "quarter");
+    }
   }
 
   if (options.implicit) {

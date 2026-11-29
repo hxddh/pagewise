@@ -125,3 +125,30 @@ describe("v31 R-03 (B2): a loss or decline stated against an accounting negative
     expect(unstated("Operating loss was $1.5 million", "Operating loss ($1,200,000)")).toEqual(["$1.5 million"]);
   });
 });
+
+describe("v31 R-21 (B4): clock times, quarters, space-grouped thousands", () => {
+  const unstated = (claim: string, passage: string) => unstatedQuantities(claim, passage).map((q) => q.text);
+
+  it("reads 10:00 a.m. and 10 a.m. as the same time, and 10 p.m. as a different one", () => {
+    expect(unstated("The meeting starts at 10:00 a.m.", "Meetings begin at 10 a.m. sharp.")).toEqual([]);
+    expect(unstated("The meeting starts at 10 a.m.", "Meetings begin at 10:00 a.m. sharp.")).toEqual([]);
+    expect(unstated("The meeting starts at 10 am", "Meetings begin at 10:00.")).toEqual([]);
+    expect(unstated("The meeting starts at 10:30 a.m.", "Meetings begin at 10:30 sharp.")).toEqual([]);
+    expect(unstated("The meeting starts at 10 p.m.", "Meetings begin at 10:00 a.m. sharp.")).toEqual(["10 p.m."]);
+  });
+
+  it("reads Q3 as the third quarter", () => {
+    expect(unstated("Q3 revenue was $4 million", "Revenue in the third quarter was $4 million.")).toEqual([]);
+    expect(unstated("Q3 revenue was $4 million", "第三季度收入为400万美元")).toEqual([]);
+    expect(unstated("Q4 revenue was $4 million", "Revenue in the third quarter was $4 million.")).toEqual(["Q4"]);
+    // "third quarter" in a claim is not made to need a number of its own.
+    expect(unstated("Third-quarter revenue was $4 million", "Revenue for the three months to September was $4 million.")).toEqual([]);
+  });
+
+  it("reads a space as a thousands separator after a currency", () => {
+    expect(unstated("The fee is €1,000", "The fee is EUR 1 000 per year.")).toEqual([]);
+    expect(unstated("The fee is EUR 1 000", "The fee is €1,000 per year.")).toEqual([]);
+    expect(unstated("The fee is EUR 12 500", "The fee is 12 500 euros per year.")).toEqual([]);
+    expect(unstated("The fee is €2,000", "The fee is EUR 1 000 per year.")).toEqual(["€2,000"]);
+  });
+});
