@@ -52,11 +52,13 @@ release:
 
 | Runner | `--bundles` | Produces |
 |---|---|---|
-| `macos-latest` (universal) | `dmg,app` with `--target universal-apple-darwin` | `PageWise_<v>_universal.dmg`, `PageWise.app.tar.gz` |
+| `macos-latest` (Apple Silicon) | `dmg,app` | `PageWise_<v>_aarch64.dmg`, `PageWise.app.tar.gz` |
 | `windows-latest` | `msi,nsis` | `PageWise_<v>_x64_en-US.msi`, `PageWise_<v>_x64-setup.exe` |
 | `ubuntu-22.04` | `deb,appimage` | `pagewise_<v>_amd64.deb`, `pagewise_<v>_amd64.AppImage` |
 
-macOS is built **universal** (aarch64 + x86_64 in one binary) rather than per-architecture. An arm64-only download on an Intel Mac fails with the same wording as a damaged bundle — "the application cannot be opened" — so one artifact for both removes a whole class of install reports, at the cost of a longer macOS build. The job adds the Intel target (`rustup target add x86_64-apple-darwin`) and its bundles land under `src-tauri/target/universal-apple-darwin/release/bundle`, which `verify-bundle-version.mjs` and the workflow's collect step both know about.
+Since 31.0 macOS is built for **Apple Silicon only, macOS 14 or later**. Local OCR runs on ONNX Runtime 1.28, which publishes no Intel macOS build and needs macOS 14; until 30.x the build was universal (aarch64 + x86_64) for macOS 12. The job builds natively on the arm64 runner, so bundles land under `src-tauri/target/release/bundle` like the other platforms.
+
+Every platform's build fetches the local-OCR runtime first (`npm run ocr:fetch`, run by `beforeBuildCommand`): ONNX Runtime, PDFium and the PP-OCRv6 models, each pinned by SHA-256 in `scripts/fetch-ocr-runtime.mjs`, into `src-tauri/resources/ocr/`, which the per-platform `tauri.<os>.conf.json` bundles as `ocr/`. On Windows the Visual C++ runtime ONNX Runtime needs is copied from the runner beside the executable. The workflow fails a platform whose build lacks any of it.
 
 Ubuntu 22.04 rather than `ubuntu-latest` on purpose: a binary's glibc floor is the image it was built on, so building on the oldest supported image is what lets it run on anything older.
 

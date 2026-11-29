@@ -1,337 +1,203 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
-/** The OCR cache directory: one JSON file per document fingerprint. */
+/**
+ * The OCR service (v31): pages are read in Rust by the native engine, one at
+ * a time with readers ahead of the sweep, and kept in the engine's section of
+ * the document's cache file. When the engine does not load, nothing is read.
+ */
 const disk = new Map<string, string>();
-/** Whether `ocr_cache_read` answers or fails. */
-let reads: "ok" | "fail" = "ok";
+let available = true;
+/** When set, a native page never comes back: a stalled recognition. */
+let hang = false;
+/** When set, each native page waits for `release()`: to see the queue's order. */
+let gated = false;
+let gates: Array<() => void> = [];
+const release = () => gates.shift()?.();
+/** Whether `ocr_cache_write` fails. */
+let writes: "ok" | "fail" = "ok";
+const calls: Array<{ cmd: string; args: Record<string, unknown> }> = [];
 vi.mock("../invoke-cmd", () => ({
-  invokeCmd: vi.fn(async (cmd: string, args: { identity: string; json?: string }) => {
-    if (cmd === "ocr_cache_read" && reads === "fail") throw new Error("read failed");
-    if (cmd === "ocr_cache_read") return disk.get(args.identity) ?? null;
-    if (cmd === "ocr_cache_write") disk.set(args.identity, args.json!);
+  invokeCmd: vi.fn(async (cmd: string, args: Record<string, unknown> = {}) => {
+    calls.push({ cmd, args });
+    if (cmd === "ocr_cache_read") return disk.get(args.identity as string) ?? null;
+    if (cmd === "ocr_cache_write" && writes === "fail") throw new Error("disk full");
+    if (cmd === "ocr_cache_write") disk.set(args.identity as string, args.json as string);
+    if (cmd === "ocr_native_status") return { available, revision: "oar-ocr-v0.7.0" };
+    if (cmd === "ocr_native_page" && hang) return new Promise(() => {});
+    if (cmd === "ocr_native_page" && gated) await new Promise<void>((r) => gates.push(r));
+    if (cmd === "ocr_native_page") {
+      // One line, 200 px wide at 200 dpi on a Letter page: pixel → PDF as pdf.js would.
+      const s = 72 / 200;
+      return {
+        page: args.page,
+        width: 1700,
+        height: 2200,
+        toPdf: [s, 0, 0, -s, 0, 792],
+        lines: [{ text: "Native reading here", confidence: 0.97, quad: [[200, 300], [800, 300], [800, 340], [200, 340]] }],
+        confidence: 0.97,
+        ms: 5,
+      };
+    }
     return null;
   }),
 }));
-vi.mock("./ocr-engine", () => ({
-  recognizeCanvas: vi.fn(async (_c: unknown, _t: unknown, langs: string) => ({
-    text: `read with ${langs}`,
-    confidence: 90,
-    items: [{ text: langs, rect: { x: 1, y: 2, width: 3, height: 4 } }],
-  })),
-  terminateOcr: vi.fn(async () => {}),
-  terminateOcrSlot: vi.fn(async () => {}),
-}));
-vi.mock("../pdf", () => ({
-  readAuthorizedFileBytes: vi.fn(),
-  renderPageForOcr: vi.fn(async () => ({ canvas: { width: 1, height: 1 }, toPdf: (x: number, y: number) => [x, y] })),
-}));
-vi.mock("../doc-cache", () => ({ docCache: { get: () => ({ kind: "pdf" }) } }));
+vi.mock("../runtime", () => ({ isTauriRuntime: () => true }));
+vi.mock("../doc-cache", () => ({ docCache: { get: () => ({ kind: "pdf", stamp: "stamp-1" }) } }));
 
-import { __resetOcrServiceForTests, configureOcr, flushOcr, ocrPage, restoreOcr } from "./ocr-service";
-import { onOcrTextReplaced } from "./ocr-events";
+const { __resetOcrServiceForTests, cancelQueuedOcr, configureOcr, flushOcr, ocrEnabled, ocrPage, ocrQueueState, restoreOcr } =
+  await import("./ocr-service");
+const { __resetNativeOcrForTests, calibrated, recognizeNativeRegion } = await import("./ocr-native");
+const { OCR_TRUSTED_CONFIDENCE } = await import("./ocr-result");
 
 const PATH = "/scan.pdf";
-const ID = "fnv1a64:0123456789abcdef:100";
+const ID = "fnv1a64:feedface:200";
 
 beforeEach(() => {
   disk.clear();
-  reads = "ok";
+  calls.length = 0;
+  available = true;
+  hang = false;
+  gated = false;
+  gates = [];
+  writes = "ok";
   __resetOcrServiceForTests();
+  __resetNativeOcrForTests();
+  configureOcr({ enabled: true });
 });
 
-const settle = () => new Promise((r) => setTimeout(r, 0));
-
-describe("B7: switching the recognition language (16.0)", () => {
-  it("keeps what each language read", async () => {
-    configureOcr({ enabled: true, languages: "eng" });
+describe("local OCR with the native engine (v31)", () => {
+  it("reads the page in Rust, pinned to the open snapshot, and lays out its words", async () => {
     await restoreOcr(PATH, ID);
-    for (const page of [1, 2, 3]) await ocrPage(PATH, page);
-    await flushOcr(PATH);
+    const read = await ocrPage(PATH, 3);
+    expect(read?.text).toBe("Native reading here");
+    expect(read?.items.map((i) => i.text)).toEqual(["Native", "reading", "here"]);
+    // In PDF points: 200 px at 200 dpi is 72 pt; the line's top at 300 px is 792 − 108 pt.
+    expect(read!.items[0]!.rect.x).toBeCloseTo(72, 1);
+    expect(read!.items[0]!.rect.y + read!.items[0]!.rect.height).toBeCloseTo(792 - 108, 1);
+    expect(calls.find((c) => c.cmd === "ocr_native_page")?.args).toMatchObject({ path: PATH, page: 3, expectedStamp: "stamp-1", dpi: 300 });
+  });
 
-    configureOcr({ enabled: true, languages: "chi_sim+eng" });
-    await settle();
+  it("keeps its readings in its own section, and neither reads nor drops tesseract's", async () => {
+    // A file tesseract wrote before v31.
+    disk.set(ID, JSON.stringify({ v: 2, sections: { eng: [{ p: 1, c: 80, ms: 1, t: "old tesseract text", w: [], b: [] }] } }));
+    expect(await restoreOcr(PATH, ID)).toEqual([]);
     await ocrPage(PATH, 1);
     await flushOcr(PATH);
+    const file = JSON.parse(disk.get(ID)!) as { sections: Record<string, unknown[]> };
+    expect(Object.keys(file.sections).sort()).toEqual(["eng", "native-2"]);
 
-    configureOcr({ enabled: true, languages: "eng" });
-    await settle();
-    await settle();
-    const english = await restoreOcr(PATH, ID);
-    expect(english.map((p) => p.page)).toEqual([1, 2, 3]);
-    expect(english.every((p) => p.text === "read with eng")).toBe(true);
-
-    configureOcr({ enabled: true, languages: "chi_sim+eng" });
-    await settle();
-    expect((await restoreOcr(PATH, ID)).map((p) => p.text)).toEqual(["read with chi_sim+eng"]);
+    __resetOcrServiceForTests();
+    const back = await restoreOcr(PATH, ID);
+    expect(back.map((p) => p.text)).toEqual(["Native reading here"]);
   });
 
-  it("writes unsaved pages to their own language before switching", async () => {
-    configureOcr({ enabled: true, languages: "eng" });
-    await restoreOcr(PATH, ID);
-    await ocrPage(PATH, 7);
-    // Switched before the coalesced save ran.
-    configureOcr({ enabled: true, languages: "chi_sim+eng" });
-    await settle();
-    configureOcr({ enabled: true, languages: "eng" });
-    await settle();
-    expect((await restoreOcr(PATH, ID)).map((p) => p.page)).toEqual([7]);
+  it("reads again what the engine read before its layout and confidence changed (Codex on #179)", async () => {
+    // Written by the first native build: raw confidence, tables as prose.
+    disk.set(ID, JSON.stringify({ v: 2, sections: { native: [{ p: 1, c: 92, ms: 1, t: "old native text", w: [], b: [] }] } }));
+    expect(await restoreOcr(PATH, ID)).toEqual([]);
+    expect((await ocrPage(PATH, 1))?.text).toBe("Native reading here");
   });
 
-  it("still reads a file 14.0 wrote", async () => {
-    disk.set(ID, JSON.stringify({ v: 1, langs: "eng", pages: [{ p: 4, c: 88, ms: 10, t: "old", w: ["old"], b: [1, 2, 3, 4] }] }));
-    configureOcr({ enabled: true, languages: "eng" });
-    expect((await restoreOcr(PATH, ID)).map((p) => p.text)).toEqual(["old"]);
+  it("reads nothing, and says scans cannot be read here, when the engine does not load", async () => {
+    available = false;
+    // The engine is asked once a session; this session it did not load.
+    __resetOcrServiceForTests();
+    __resetNativeOcrForTests();
+    configureOcr({ enabled: true });
+    expect(await restoreOcr(PATH, ID)).toEqual([]);
+    expect(await ocrPage(PATH, 2)).toBeNull();
+    expect(ocrEnabled()).toBe(false);
+    expect(calls.some((c) => c.cmd === "ocr_native_page")).toBe(false);
+  });
+
+  it("reads nothing when the reader turned it off", async () => {
+    configureOcr({ enabled: false });
+    expect(await ocrPage(PATH, 2)).toBeNull();
+    expect(ocrEnabled()).toBe(false);
   });
 });
 
-describe("B9: a page that hangs (16.0)", () => {
-  it("restarts only its own slot's worker", async () => {
-    const engine = await import("./ocr-engine");
-    const recognize = vi.mocked(engine.recognizeCanvas);
+describe("a region drawn on a scan (v31 A9)", () => {
+  it("is read on its own, at the engine's highest resolution, pinned to the open snapshot", async () => {
+    const text = await recognizeNativeRegion(PATH, 2, { x: 60, y: 675, width: 150, height: 40 });
+    expect(text).toBe("Native reading here");
+    expect(calls.find((c) => c.cmd === "ocr_native_page")?.args).toEqual({
+      path: PATH,
+      page: 2,
+      dpi: 400,
+      expectedStamp: "stamp-1",
+      region: [60, 675, 150, 40],
+    });
+  });
+});
+
+describe("native confidence on tesseract's scale (v31 A7, A8)", () => {
+  it("calls a clean page trusted and a misread one poor, by the threshold both engines share", async () => {
+    // Clean corpus pages: 97–99.8. JPEG-damaged pages that misread a character in twelve: 90–92.
+    for (const clean of [97, 99.8]) expect(calibrated(clean)).toBeGreaterThanOrEqual(OCR_TRUSTED_CONFIDENCE);
+    for (const poor of [90.4, 92.3]) expect(calibrated(poor)).toBeLessThan(OCR_TRUSTED_CONFIDENCE);
+    expect(calibrated(10)).toBe(0);
+    expect(calibrated(100)).toBe(100);
+    await restoreOcr(PATH, ID);
+    // The mock's line reads at 0.97.
+    expect((await ocrPage(PATH, 3))?.confidence).toBeCloseTo(calibrated(97), 5);
+  });
+});
+
+describe("native OCR under trouble (v31, Codex on #178)", () => {
+  it("keeps the pages when a write fails, and writes them at the next flush", async () => {
+    await restoreOcr(PATH, ID);
+    await ocrPage(PATH, 1);
+    writes = "fail";
+    await flushOcr(PATH);
+    expect(disk.has(ID)).toBe(false);
+    writes = "ok";
+    await flushOcr(PATH);
+    __resetOcrServiceForTests();
+    __resetNativeOcrForTests();
+    expect((await restoreOcr(PATH, ID)).map((p) => p.page)).toEqual([1]);
+  });
+
+  it("stops using the engine for the session after a page times out", async () => {
     vi.useFakeTimers();
     try {
-      configureOcr({ enabled: true, languages: "eng" });
+      hang = true;
       await restoreOcr(PATH, ID);
-      let calls = 0;
-      recognize.mockImplementation(async () => {
-        calls += 1;
-        if (calls === 1) return new Promise(() => {});
-        return { text: "ok", confidence: 90, items: [] };
-      });
-      const hung = ocrPage(PATH, 1);
-      const fine = ocrPage(PATH, 2);
-      await vi.advanceTimersByTimeAsync(10);
-      expect((await fine)?.text).toBe("ok");
-      await vi.advanceTimersByTimeAsync(90_000);
-      expect(await hung).toBeNull();
-      expect(vi.mocked(engine.terminateOcrSlot)).toHaveBeenCalledTimes(1);
-      expect(vi.mocked(engine.terminateOcr)).not.toHaveBeenCalled();
+      const stuck = ocrPage(PATH, 1);
+      await vi.advanceTimersByTimeAsync(91_000);
+      expect(await stuck).toBeNull();
+      hang = false;
+      expect(await ocrPage(PATH, 2)).toBeNull();
+      expect(ocrEnabled()).toBe(false);
     } finally {
       vi.useRealTimers();
     }
   });
 });
 
-describe("the document chooses its models (22.0)", () => {
-  // English-only on a Chinese scan reads garbage at confidence ~17; both
-  // models read it. A page like that switches the document.
-  const engine = () => import("./ocr-engine");
-
-  it("reads a low-confidence page again with both models, and keeps them for the document", async () => {
-    const recognize = vi.mocked((await engine()).recognizeCanvas);
-    recognize.mockImplementation(async (_c, _t, langs) =>
-      langs === "eng"
-        ? { text: "l| 7 ;: garbage read by the English model", confidence: 17, items: [] }
-        : { text: "质保期为三十六个月", confidence: 88, items: [] },
-    );
-    configureOcr({ enabled: true, languages: "eng" });
+describe("one page at a time, readers first", () => {
+  it("reads a page someone is waiting on before the sweep's, and cancels only what has not started", async () => {
     await restoreOcr(PATH, ID);
-    expect((await ocrPage(PATH, 1))?.text).toBe("质保期为三十六个月");
-    recognize.mockClear();
-    await ocrPage(PATH, 2);
-    expect(recognize.mock.calls.map((c) => c[2]), "page 2 goes straight to both").toEqual(["chi_sim+eng"]);
-  });
-
-  it("remembers the switch when the document is opened again", async () => {
-    const recognize = vi.mocked((await engine()).recognizeCanvas);
-    recognize.mockImplementation(async (_c, _t, langs) =>
-      langs === "eng"
-        ? { text: "l| 7 ;: garbage read by the English model", confidence: 17, items: [] }
-        : { text: "质保期为三十六个月", confidence: 88, items: [] },
-    );
-    configureOcr({ enabled: true, languages: "eng" });
-    await restoreOcr(PATH, ID);
-    await ocrPage(PATH, 1);
-    await flushOcr(PATH);
-    __resetOcrServiceForTests();
-    configureOcr({ enabled: true, languages: "eng" });
-    expect((await restoreOcr(PATH, ID)).map((p) => p.text)).toEqual(["质保期为三十六个月"]);
-  });
-
-  it("leaves an English page alone, and stops probing a document where both models do not help", async () => {
-    const recognize = vi.mocked((await engine()).recognizeCanvas);
-    recognize.mockImplementation(async () => ({ text: "a faint photo caption, hard to read", confidence: 30, items: [] }));
-    configureOcr({ enabled: true, languages: "eng" });
-    await restoreOcr(PATH, ID);
-    for (const page of [1, 2, 3, 4]) await ocrPage(PATH, page);
-    const both = recognize.mock.calls.filter((c) => c[2] === "chi_sim+eng").length;
-    expect(both, "two probes, then English alone").toBe(2);
-
-    recognize.mockClear();
-    recognize.mockImplementation(async () => ({ text: "The trial ran for eight weeks.", confidence: 92, items: [] }));
-    await ocrPage(PATH, 9);
-    expect(recognize.mock.calls.map((c) => c[2])).toEqual(["eng"]);
-  });
-});
-
-describe("a cache read that fails (22.0)", () => {
-  it("does not write over the other language's pages", async () => {
-    const { invokeCmd } = await import("../invoke-cmd");
-    configureOcr({ enabled: true, languages: "chi_sim+eng" });
-    await restoreOcr(PATH, ID);
-    await ocrPage(PATH, 1);
-    await flushOcr(PATH);
-    const before = disk.get(ID);
-    configureOcr({ enabled: true, languages: "eng" });
-    await settle();
-    await restoreOcr(PATH, ID);
-    vi.mocked(invokeCmd).mockImplementationOnce(async () => {
-      throw new Error("read failed");
-    });
-    await ocrPage(PATH, 2);
-    await flushOcr(PATH);
-    expect(JSON.parse(disk.get(ID)!)).toEqual(JSON.parse(before!));
-  });
-});
-
-describe("the second reading is a try (Codex on #157)", () => {
-  const ENGLISH = { text: "l| 7 ;: garbage read by the English model", confidence: 17, items: [] };
-
-  it("keeps the English reading when both models fail", async () => {
-    const recognize = vi.mocked((await import("./ocr-engine")).recognizeCanvas);
-    recognize.mockImplementation(async (_c, _t, langs) => {
-      if (langs === "eng") return ENGLISH;
-      throw new Error("chi_sim model missing");
-    });
-    configureOcr({ enabled: true, languages: "eng" });
-    await restoreOcr(PATH, ID);
-    expect((await ocrPage(PATH, 1))?.text).toBe(ENGLISH.text);
-  });
-
-  it("keeps the English reading when both models run out of time, and restarts that worker", async () => {
-    const engine = await import("./ocr-engine");
-    const recognize = vi.mocked(engine.recognizeCanvas);
-    vi.mocked(engine.terminateOcrSlot).mockClear();
-    vi.useFakeTimers();
-    try {
-      recognize.mockImplementation(async (_c, _t, langs) => (langs === "eng" ? ENGLISH : new Promise(() => {})));
-      configureOcr({ enabled: true, languages: "eng" });
-      await restoreOcr(PATH, ID);
-      const read = ocrPage(PATH, 1);
-      await vi.advanceTimersByTimeAsync(90_000 + 10);
-      expect((await read)?.text).toBe(ENGLISH.text);
-      expect(vi.mocked(engine.terminateOcrSlot)).toHaveBeenCalledTimes(1);
-    } finally {
-      vi.useRealTimers();
+    gated = true;
+    const order: number[] = [];
+    const track = (p: Promise<{ page: number } | null>) => p.then((r) => r && order.push(r.page));
+    const first = track(ocrPage(PATH, 1, { background: true }));
+    const swept = track(ocrPage(PATH, 2, { background: true }));
+    const dropped = ocrPage(PATH, 4, { background: true });
+    const asked = track(ocrPage(PATH, 3));
+    await vi.waitFor(() => expect(gates).toHaveLength(1));
+    // The sweep's first page is being read; one engine, so nothing else starts.
+    expect(ocrQueueState(PATH)).toEqual({ current: 1, queued: 3 });
+    expect(cancelQueuedOcr(PATH)).toBe(3);
+    expect(await dropped).toBeNull();
+    // Cancelled pages can be asked for again; the reader's goes first.
+    const again = track(ocrPage(PATH, 2, { background: true }));
+    const reasked = track(ocrPage(PATH, 3));
+    for (let i = 0; i < 3; i++) {
+      release();
+      await vi.waitFor(() => expect(order).toHaveLength(i + 1));
     }
-  });
-});
-
-describe("a language change whose save fails (Codex on #157)", () => {
-  /** Every cache read fails while `switchTo` runs and settles; the restore's read with it. */
-  const switchFailing = async (languages: "eng" | "chi_sim+eng") => {
-    reads = "fail";
-    configureOcr({ enabled: true, languages });
-    await settle();
-    await settle();
-    reads = "ok";
-  };
-
-  it("keeps the pages, and writes them at the next flush", async () => {
-    vi.mocked((await import("./ocr-engine")).recognizeCanvas).mockImplementation(async (_c, _t, langs) => ({
-      text: `read with ${langs}`,
-      confidence: 90,
-      items: [],
-    }));
-    configureOcr({ enabled: true, languages: "eng" });
-    await restoreOcr(PATH, ID);
-    await ocrPage(PATH, 7);
-    await switchFailing("chi_sim+eng");
-    expect(disk.get(ID), "the save failed").toBeUndefined();
-
-    await flushOcr(PATH);
-    configureOcr({ enabled: true, languages: "eng" });
-    await settle();
-    expect((await restoreOcr(PATH, ID)).map((p) => p.page)).toEqual([7]);
-  });
-
-  it("joins them to the flush when the document is back on those models", async () => {
-    configureOcr({ enabled: true, languages: "eng" });
-    await restoreOcr(PATH, ID);
-    await ocrPage(PATH, 7);
-    await switchFailing("chi_sim+eng");
-    configureOcr({ enabled: true, languages: "eng" });
-    await settle();
-    await flushOcr(PATH);
-    __resetOcrServiceForTests();
-    configureOcr({ enabled: true, languages: "eng" });
-    expect((await restoreOcr(PATH, ID)).map((p) => p.page)).toEqual([7]);
-  });
-});
-
-describe("a change of language says the words were replaced (Codex on #157)", () => {
-  it("once the other section is read in", async () => {
-    configureOcr({ enabled: true, languages: "eng" });
-    await restoreOcr(PATH, ID);
-    await ocrPage(PATH, 1);
-    const told: { path: string; pages: number }[] = [];
-    const { cachedOcrPage } = await import("./ocr-service");
-    const off = onOcrTextReplaced((path) => told.push({ path, pages: cachedOcrPage(path, 1) ? 1 : 0 }));
-    configureOcr({ enabled: true, languages: "chi_sim+eng" });
-    await settle();
-    await settle();
-    off();
-    expect(told).toEqual([{ path: PATH, pages: 0 }]);
-  });
-});
-
-describe("a switch survives a page read before it (21.1.2)", () => {
-  const ENGLISH = { text: "l| 7 ;: garbage read by the English model", confidence: 17, items: [] };
-  const BOTH = { text: "质保期为三十六个月，自验收合格之日起计算", confidence: 88, items: [] };
-
-  it("reopens with both models when a short cover was saved in English first", async () => {
-    const recognize = vi.mocked((await import("./ocr-engine")).recognizeCanvas);
-    recognize.mockImplementation(async (_c, _t, langs) => (langs === "eng" ? ENGLISH : BOTH));
-    configureOcr({ enabled: true, languages: "eng" });
-    await restoreOcr(PATH, ID);
-    recognize.mockImplementationOnce(async () => ({ text: "2019", confidence: 60, items: [] }));
-    await ocrPage(PATH, 1);
-    await flushOcr(PATH);
-    for (const p of [2, 3, 4]) await ocrPage(PATH, p);
-    await flushOcr(PATH);
-
-    __resetOcrServiceForTests();
-    configureOcr({ enabled: true, languages: "eng" });
-    const restored = await restoreOcr(PATH, ID);
-    expect(restored.map((p) => p.page)).toEqual([2, 3, 4]);
-    recognize.mockClear();
-    await ocrPage(PATH, 3);
-    expect(recognize, "page 3 comes from the cache").not.toHaveBeenCalled();
-    await ocrPage(PATH, 5);
-    expect(recognize.mock.calls.map((c) => c[2]), "and the document reads with both").toEqual(["chi_sim+eng"]);
-  });
-
-  it("does not write a page read with English into the both-models section", async () => {
-    const recognize = vi.mocked((await import("./ocr-engine")).recognizeCanvas);
-    recognize.mockImplementation(async (_c, _t, langs) =>
-      langs === "eng" ? ENGLISH : { text: "a photo caption both read no better", confidence: 20, items: [] },
-    );
-    configureOcr({ enabled: true, languages: "eng" });
-    await restoreOcr(PATH, ID);
-    await ocrPage(PATH, 1); // the probe does not help: English kept
-    recognize.mockImplementation(async (_c, _t, langs) => (langs === "eng" ? ENGLISH : BOTH));
-    await ocrPage(PATH, 2); // switches
-    await flushOcr(PATH);
-    const both = JSON.parse(disk.get(ID)!).sections["chi_sim+eng"] as { p: number }[];
-    expect(both.map((x) => x.p)).toEqual([2]);
-  });
-
-  it("still prefers English for a reader who changed the interface language on an English document", async () => {
-    vi.mocked((await import("./ocr-engine")).recognizeCanvas).mockImplementation(async (_c, _t, langs) => ({
-      text: `The trial ran for eight weeks, read with ${langs}`,
-      confidence: 91,
-      items: [],
-    }));
-    configureOcr({ enabled: true, languages: "chi_sim+eng" });
-    await restoreOcr(PATH, ID);
-    await ocrPage(PATH, 1);
-    await flushOcr(PATH);
-    configureOcr({ enabled: true, languages: "eng" });
-    await settle();
-    for (const p of [1, 2]) await ocrPage(PATH, p);
-    await flushOcr(PATH);
-    __resetOcrServiceForTests();
-    configureOcr({ enabled: true, languages: "eng" });
-    expect((await restoreOcr(PATH, ID)).every((p) => p.text.endsWith("eng"))).toBe(true);
+    await Promise.all([first, swept, asked, again, reasked]);
+    expect(order).toEqual([1, 3, 2]);
   });
 });

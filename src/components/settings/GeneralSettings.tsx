@@ -8,7 +8,6 @@ import {
   applyReadingScale,
   loadPreferences,
   patchPreferences,
-  resolveOcrLanguages,
   type LocaleMode,
 } from "../../lib/preferences";
 import { setAgentScanCap, setAutoIndexCap } from "../../document/index-queue";
@@ -124,7 +123,7 @@ export function GeneralSettings({
   async function onLocalOcr(next: boolean) {
     setLocalOcr(next);
     const p = await patchPreferences({ localOcr: next });
-    configureOcr({ enabled: p.localOcr, languages: resolveOcrLanguages(p) });
+    configureOcr({ enabled: p.localOcr });
     await onPreferencesSaved?.();
   }
 

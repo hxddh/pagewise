@@ -208,6 +208,24 @@ export function installTauriMock({ pdfB64, doc, apiKey, settings, files: seedFil
         case "ocr_cache_clear":
           ocrCache.clear();
           return null;
+        // Local OCR runs in Rust since 31.0. The harness stands in for the
+        // engine with one recognised line per page, at 300 dpi on a Letter
+        // page, so everything the app does with a reading (layout, cache,
+        // text layer, citations) still runs here.
+        case "ocr_native_status":
+          return { available: true, revision: "harness" };
+        case "ocr_native_page": {
+          const s = 72 / 300;
+          return {
+            page: args?.page ?? 1,
+            width: 2550,
+            height: 3300,
+            toPdf: [s, 0, 0, -s, 0, 792],
+            lines: [{ text: "Recognised by the harness engine", confidence: 0.97, quad: [[300, 450], [1800, 450], [1800, 510], [300, 510]] }],
+            confidence: 0.97,
+            ms: 5,
+          };
+        }
         case "watch_document_cmd":
         case "close_document_cmd":
           return null;

@@ -517,6 +517,76 @@ mod tests {
         }
     }
 
+    /// A page with a text layer and a picture of text in it (a screenshot):
+    /// one line of its own words, then the picture.
+    fn page_with_picture(jpeg: &[u8], w: u32, h: u32, words: &str) -> Vec<u8> {
+        use lopdf::{dictionary, Document, Object, Stream};
+        let mut doc = Document::with_version("1.5");
+        let pages_id = doc.new_object_id();
+        let img = doc.add_object(Stream::new(
+            dictionary! { "Type" => "XObject", "Subtype" => "Image", "Width" => i64::from(w), "Height" => i64::from(h),
+                "ColorSpace" => "DeviceRGB", "BitsPerComponent" => 8, "Filter" => "DCTDecode" },
+            jpeg.to_vec(),
+        ));
+        let font = doc.add_object(dictionary! { "Type" => "Font", "Subtype" => "Type1", "BaseFont" => "Helvetica" });
+        let resources = doc.add_object(dictionary! { "XObject" => dictionary! { "Im0" => img }, "Font" => dictionary! { "F1" => font } });
+        let (iw, ih) = (540.0, 540.0 * f64::from(h) / f64::from(w));
+        let ops = format!("BT /F1 14 Tf 36 740 Td ({words}) Tj ET\nq {iw} 0 0 {ih:.2} 36 {:.2} cm /Im0 Do Q", 700.0 - ih);
+        let content = doc.add_object(Stream::new(dictionary! {}, ops.into_bytes()));
+        let page = doc.add_object(dictionary! { "Type" => "Page", "Parent" => pages_id,
+            "MediaBox" => vec![0.into(), 0.into(), 612.into(), 792.into()], "Resources" => resources, "Contents" => content });
+        doc.objects.insert(pages_id, Object::Dictionary(dictionary! { "Type" => "Pages", "Kids" => vec![page.into()], "Count" => 1 }));
+        let catalog = doc.add_object(dictionary! { "Type" => "Catalog", "Pages" => pages_id });
+        doc.trailer.set("Root", catalog);
+        let mut out = Vec::new();
+        doc.save_to(&mut out).unwrap();
+        out
+    }
+
+    /// Text inside a figure on a text-layer page (v31 A4), end to end with the
+    /// real engine: the extractor reports the picture as a figure, OCR reads
+    /// the words in it, and they land inside that figure's box in PDF space —
+    /// what the front end keeps (`linesInside`) — while the page's own line
+    /// lands outside it.
+    #[test]
+    fn words_in_a_picture_land_inside_its_figure_box() {
+        let Some(ocr) = assets() else { return eprintln!("skipped: PAGEWISE_OCR_ASSETS not set") };
+        // The picture: a rendered page of text, as a screenshot would be.
+        let p = &ocr.renderer.render_pages(&fixture("text-simple.pdf"), &[1], None, &RenderOptions::new().dpi(150.0)).unwrap()[0];
+        let mut tight = Vec::new();
+        for row in p.pixels().chunks(p.stride()).take(p.height() as usize) {
+            tight.extend_from_slice(&row[..(p.width() as usize) * 3]);
+        }
+        let img = image::RgbImage::from_raw(p.width(), p.height(), tight).unwrap();
+        let mut jpeg = Vec::new();
+        image::codecs::jpeg::JpegEncoder::new_with_quality(&mut jpeg, 92).encode_image(&img).unwrap();
+        let pdf = page_with_picture(&jpeg, p.width(), p.height(), "Quarterly summary above the screenshot");
+
+        let dir = std::env::temp_dir().join(format!("pagewise-figure-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let file = dir.join("picture.pdf");
+        std::fs::write(&file, &pdf).unwrap();
+        let model = crate::inspect::open_document(file.to_str().unwrap()).unwrap();
+        let fig = model.figures.iter().find(|f| f.page == 1).expect("the picture is reported as a figure");
+        let (fx0, fy0) = (f64::from(fig.rect.x), f64::from(fig.rect.y));
+        let (fx1, fy1) = (fx0 + f64::from(fig.rect.width), fy0 + f64::from(fig.rect.height));
+        let inside = |l: &OcrLine, page: &OcrPageOut| {
+            let (cx, cy) = (l.quad.iter().map(|q| q[0]).sum::<f32>() / 4.0, l.quad.iter().map(|q| q[1]).sum::<f32>() / 4.0);
+            let (x, y) = to_pdf(page, cx, cy);
+            x >= fx0 && x <= fx1 && y >= fy0 && y <= fy1
+        };
+
+        let page = &ocr.pdf_pages(&pdf, &[1], 300.0).unwrap()[0];
+        let own = page.lines.iter().find(|l| l.text.contains("Quarterly")).expect("the page's own line is read");
+        assert!(!inside(own, page), "the page's own line is outside the figure");
+        let pictured: Vec<&str> = page.lines.iter().filter(|l| inside(l, page)).map(|l| l.text.as_str()).collect();
+        let source = &ocr.pdf_pages(&fixture("text-simple.pdf"), &[1], 150.0).unwrap()[0];
+        let expected = source.lines.iter().filter(|l| l.text.split_whitespace().count() >= 3).count();
+        let read = source.lines.iter().filter(|l| l.text.split_whitespace().count() >= 3 && pictured.contains(&l.text.as_str())).count();
+        assert!(expected > 0 && read * 10 >= expected * 9, "read {read} of {expected} pictured lines: {pictured:?}");
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
     #[test]
     fn a_standalone_image_is_read_in_its_own_pixel_frame() {
         let Some(ocr) = assets() else { return eprintln!("skipped: PAGEWISE_OCR_ASSETS not set") };

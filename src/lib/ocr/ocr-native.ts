@@ -7,8 +7,8 @@
  * citation is located among are what the spike measured
  * (docs/reviews/2026-11-29-native-ocr-spike.md: 98.9% against 87.5%).
  *
- * Unavailable outside Tauri or when the bundle's runtime does not load; the
- * service then reads with tesseract as before.
+ * Unavailable outside Tauri or when the bundle's runtime does not load;
+ * scans are then not read on this computer (vision can still read them).
  */
 import { invokeCmd } from "../invoke-cmd";
 import { isTauriRuntime } from "../runtime";
@@ -51,8 +51,8 @@ export function nativeOcrAvailable(): Promise<boolean> {
 
 /**
  * Stop using the engine for this session: a recognition that never returns
- * keeps holding it in Rust, so every later page would wait behind it. Scans
- * are read with tesseract from then on (Codex on #178).
+ * keeps holding it in Rust, so every later page would wait behind it
+ * (Codex on #178).
  */
 export function disableNativeOcr(): void {
   status = Promise.resolve(false);

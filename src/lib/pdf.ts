@@ -1467,41 +1467,6 @@ export async function renderPageToJpegBytes(
 }
 
 
-/** Resolution a page is rendered at for local OCR (14.0), unless the caller says otherwise — see `ocrDpiFor`. */
-export const OCR_DPI = 200;
-
-/**
- * Render one page for local OCR, and the way back from its pixels to PDF space.
- *
- * `toPdf` is the render viewport's own inverse, so a recognised word lands in
- * absolute PDF user space, bottom-left origin — the frame `page_text_items`
- * reports in — on rotated and cropped pages alike.
- */
-export async function renderPageForOcr(
-  path: string,
-  pageNumber: number,
-  signal?: AbortSignal,
-  dpi: number = OCR_DPI,
-): Promise<{ canvas: HTMLCanvasElement; toPdf: (x: number, y: number) => [number, number] }> {
-  const renderScale = dpi / 72;
-  // paintPage multiplies by the output scale; divide it back out so the
-  // image is OCR_DPI on every display.
-  const { canvas, page } = await paintDetached(
-    path,
-    pageNumber,
-    () => renderScale / getOutputScale("performance"),
-    signal,
-  );
-  const viewport = page.getViewport({ scale: renderScale });
-  return {
-    canvas,
-    toPdf: (x, y) => {
-      const [px, py] = viewport.convertToPdfPoint(x, y);
-      return [px, py];
-    },
-  };
-}
-
 /**
  * Largest page canvas we will paint to crop a figure out of.
  *

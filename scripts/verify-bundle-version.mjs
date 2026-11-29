@@ -21,16 +21,11 @@ const root = join(dirname(fileURLToPath(import.meta.url)), "..");
 const expected = readFileSync(join(root, "VERSION"), "utf8").trim();
 
 /*
- * Both possible homes for the .app. A plain `tauri build` writes under
- * `target/release`; the universal macOS build (`--target
- * universal-apple-darwin`) writes under `target/<triple>/release`. The check is
- * the same either way — which bundle exists is the build's business, not the
- * reader's.
+ * Where the .app is. Since v31 the macOS build is Apple Silicon only, built
+ * for the runner's own target, so a plain `tauri build` under
+ * `target/release`.
  */
-const candidates = [
-  join(root, "src-tauri/target/release/bundle/macos"),
-  join(root, "src-tauri/target/universal-apple-darwin/release/bundle/macos"),
-];
+const candidates = [join(root, "src-tauri/target/release/bundle/macos")];
 
 const bundleDir = candidates.find((dir) => {
   try {

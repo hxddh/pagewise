@@ -259,7 +259,7 @@ async fn page_text_items_cmd(
 
 /// The local OCR engine (v31), loaded on first use from the bundle's `ocr/`
 /// directory (or `PAGEWISE_OCR_ASSETS` in development). A failed load is kept:
-/// the front end then reads scans with tesseract, as before.
+/// the front end then reports local OCR unavailable.
 #[derive(Default, Clone)]
 struct NativeOcrState(Arc<std::sync::OnceLock<Result<std::sync::Mutex<ocr_native::NativeOcr>, String>>>);
 
@@ -279,7 +279,7 @@ fn with_native_ocr<T>(
     let slot = state.0.get_or_init(|| paths.and_then(|p| ocr_native::NativeOcr::load(&p)).map(std::sync::Mutex::new));
     let engine = slot.as_ref().map_err(Clone::clone)?;
     // Bounded: a recognition that never returns must not queue every later
-    // page behind it forever; the front end then reads with tesseract.
+    // page behind it forever; the front end stops asking for the session.
     let deadline = std::time::Instant::now() + std::time::Duration::from_secs(100);
     loop {
         match engine.try_lock() {

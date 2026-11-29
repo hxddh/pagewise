@@ -115,6 +115,22 @@ jobs:
         with:
           workspaces: src-tauri
 
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+
+      # The local-OCR runtime (v31): Tauri's build refuses resources that are
+      # missing, and the engine's tests read it through PAGEWISE_OCR_ASSETS
+      # (they skip without it). Pinned by SHA-256; cached by the script's hash.
+      - name: Cache the local-OCR runtime
+        uses: actions/cache@v4
+        with:
+          path: src-tauri/resources/ocr
+          key: ocr-runtime-${{ runner.os }}-${{ hashFiles('scripts/fetch-ocr-runtime.mjs') }}
+
+      - name: Fetch the local-OCR runtime
+        run: node scripts/fetch-ocr-runtime.mjs
+
       - name: cargo check
         working-directory: src-tauri
         run: cargo check --locked
@@ -123,6 +139,8 @@ jobs:
       # so these — not the manifest — are what catches a behavior regression.
       - name: cargo test
         working-directory: src-tauri
+        env:
+          PAGEWISE_OCR_ASSETS: ${{ github.workspace }}/src-tauri/resources/ocr
         run: cargo test --locked
 
   # The offline evaluation, `npm run eval`: quote location ≥ 90%, the same
@@ -132,8 +150,9 @@ jobs:
   # numbers it was set on.
   #
   # No model is called. `eval/extract` includes `inspect.rs` by path so it
-  # builds without Tauri's GTK/WebKit dependencies, and pypdfium2 (with Pillow)
-  # renders the page images the OCR suite reads.
+  # builds without Tauri's GTK/WebKit dependencies, pypdfium2 (with Pillow)
+  # renders the page images the OCR suite reads, and `eval/ocr-native` reads
+  # them with the app's OCR engine and runtime (v31).
   eval:
     runs-on: ubuntu-latest
     steps:
@@ -153,7 +172,19 @@ jobs:
       - name: Cache Rust build
         uses: Swatinem/rust-cache@v2
         with:
-          workspaces: eval/extract
+          workspaces: |
+            eval/extract
+            eval/ocr-native
+
+      # The OCR suite reads the corpus with the engine the app ships (v31).
+      - name: Cache the local-OCR runtime
+        uses: actions/cache@v4
+        with:
+          path: src-tauri/resources/ocr
+          key: ocr-runtime-${{ runner.os }}-${{ hashFiles('scripts/fetch-ocr-runtime.mjs') }}
+
+      - name: Fetch the local-OCR runtime
+        run: npm run ocr:fetch
 
       - name: Install Python
         uses: actions/setup-python@v5
@@ -171,6 +202,8 @@ jobs:
         run: npm run eval:fetch
 
       - name: Evaluation
+        env:
+          PAGEWISE_OCR_ASSETS: ${{ github.workspace }}/src-tauri/resources/ocr
         run: npm run eval
 
   # The DOM invariants of the running app, `npm run ui:inventory`: at most 4

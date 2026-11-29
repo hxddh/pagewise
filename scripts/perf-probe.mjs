@@ -111,9 +111,10 @@ const BUDGETS = {
   longchatRequestBytesMax: 40_000,
   largeFileFirstRasterMs: 6000,
   // The image-only document's text layer only activates once local OCR has
-  // read the page — 13s for the first page here. That is the OCR path, not the
-  // raster path, and it is budgeted so a change that makes OCR never finish
-  // (the failure mode: a text layer that waits forever) fails the gate.
+  // read the page. Since 31.0 the engine is in Rust and the harness answers
+  // for it at once (tauri-mock.mjs), so this times the app's side of the OCR
+  // path; it is budgeted so a change that makes OCR never finish (the failure
+  // mode: a text layer that waits forever) fails the gate.
   largeFileFirstTextLayerMs: 40_000,
   heapAfterAnswerMb: 120,
   // 22.0's measurements, each recorded first (docs/reviews/2026-10-15-pagewise
