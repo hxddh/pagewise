@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it } from "vitest";
 import { docCache } from "./doc-cache";
-import { locateOnPage, struckOutMismatch } from "./strikethrough-check";
+import { activeText, locateOnPage, struckOutMismatch } from "./strikethrough-check";
 import type { TextItemRect } from "./types";
 
 /**
@@ -114,5 +114,58 @@ describe("a revision from an obligation to a permission (Codex on #182)", () => 
     const quote = "The Buyer <s>shall</s> may reimburse the Seller.";
     expect(struckOutMismatch(undefined, undefined, undefined, quote, "The Buyer shall reimburse the Seller.").length).toBe(1);
     expect(struckOutMismatch(undefined, undefined, undefined, quote, "The Buyer may reimburse the Seller.")).toEqual([]);
+  });
+});
+
+describe("a prefix-antonym revision (v31.1)", () => {
+  const cases: Array<[string, string, string]> = [
+    ["The deposit is <s>refundable</s> non-refundable.", "The deposit is refundable.", "The deposit is non-refundable."],
+    ["The licence is <s>exclusive</s> non-exclusive.", "The licence is exclusive.", "The licence is non-exclusive."],
+    ["The rights are <s>transferable</s> non-transferable.", "The rights are transferable.", "The rights are non-transferable."],
+    ["The offer is <s>revocable</s> irrevocable.", "The offer is revocable.", "The offer is irrevocable."],
+    ["定金<s>可退还</s>不可退还。", "定金可退还。", "定金不可退还。"],
+    ["本许可为<s>独家</s>非独家许可。", "本许可为独家许可。", "本许可为非独家许可。"],
+    ["该授权<s>可撤销</s>不可撤销。", "该授权可撤销。", "该授权不可撤销。"],
+    ["乙方<s>承担</s>不承担违约责任。", "乙方承担违约责任。", "乙方不承担违约责任。"],
+  ];
+  it.each(cases)("flags the struck positive in %s, not the negated replacement", (quote, struck, active) => {
+    expect(struckOutMismatch(undefined, undefined, undefined, quote, struck).length).toBe(1);
+    expect(struckOutMismatch(undefined, undefined, undefined, quote, active)).toEqual([]);
+  });
+
+  it("takes the struck positive out of the passage without touching the negated replacement", () => {
+    revisedPage(["The deposit is <s>refundable</s> non-refundable. 定金<s>可退还</s>不可退还。"]);
+    const text = "The deposit is refundable non-refundable. 定金可退还不可退还。";
+    const out = activeText(PATH, 1, text, "The deposit is refundable.").replace(/\s+/g, " ");
+    expect(out).toBe("The deposit is non-refundable. 定金 不可退还。");
+  });
+});
+
+describe("a clause redline whose replacement drops a topic word (v31.1)", () => {
+  const NOTICE = "Notice of termination must be sent by certified mail within 10 days.";
+  it("does not flag a sentence that states the replacement's terms", () => {
+    const quote = `<s>${NOTICE}</s> Notice must be sent by email within 30 days.`;
+    const flags = (claim: string) => struckOutMismatch(undefined, undefined, undefined, quote, claim).length;
+    expect(flags("Notice of termination must be sent by email within 30 days.")).toBe(0);
+    expect(flags("Notice of termination must be sent by certified mail within 30 days.")).toBe(1);
+    expect(flags("Notice must be sent within 10 days.")).toBe(1);
+  });
+
+  it("does the same for a Chinese clause", () => {
+    const quote = "<s>甲方应在收到发票后15日内付款。</s>甲方应在验收合格后30日内向乙方支付货款。";
+    const flags = (claim: string) => struckOutMismatch(undefined, undefined, undefined, quote, claim).length;
+    expect(flags("甲方应在验收合格后30日内付款。")).toBe(0);
+    expect(flags("甲方应在收到发票后30日内付款。")).toBe(1);
+    expect(flags("甲方应在收到发票后15日内付款。")).toBe(1);
+  });
+
+  it("does the same for a /StrikeOut annotation", () => {
+    const text = `${NOTICE} Notice must be sent by email within 30 days.`;
+    const rect = { x: 72, y: 600, width: 420, height: 12 };
+    revisedPage([text]);
+    docCache.get(PATH)!.annotations = [{ page: 1, subtype: "StrikeOut", rect, quoted: NOTICE } as never];
+    const flags = (claim: string) => struckOutMismatch(PATH, 1, [rect], text, claim).length;
+    expect(flags("Notice of termination must be sent by email within 30 days.")).toBe(0);
+    expect(flags("Notice of termination must be sent by certified mail.")).toBe(1);
   });
 });
