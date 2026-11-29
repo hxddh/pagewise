@@ -120,3 +120,10 @@ describe("Codex on #182, fifth pass", () => {
     expect(elisionDoubts("甲方会退还定金。", ["不予"])).toEqual(["… 不予 …"]);
   });
 });
+
+describe("a skipped 'not only' (Codex on #182)", () => {
+  it("affirms, and a plain skipped 'not' still does not", () => {
+    expect(elisionDoubts("The service is reliable.", ["not only"])).toEqual([]);
+    expect(elisionDoubts("The service is reliable.", ["not"])).toEqual(["… not …"]);
+  });
+});

@@ -568,6 +568,10 @@ function clauseOf(text: string, figure: string): string {
 /** "lower bound", "lower limit": the figure's role, not its sign (Codex on #182). */
 const BOUND_ROLE = /\blower[\s-]+(?:bounds?|limits?|thresholds?|ends?|floors?|caps?|ranges?)\b|下限/gi;
 
+/** "fell to 5%", "降至 5%": the level it reached, which keeps its own sign (Codex on #182). */
+const DESTINATION_BEFORE =
+  /\b(?:fell|fall(?:s|en|ing)?|declin\w*|decreas\w*|dropp?\w*|reduc\w*|lowered|shr[aiu]nk\w*|contract\w*|slump\w*|plunge\w*|tumble\w*)\s+to\s*$|(?:降|跌|减|下滑|回落|缩减)(?:至|到)\s*$/i;
+
 /** Whether a figure carries an explicit plus, also after a currency (`USD +3.2`; Codex on #182). */
 const signedPositive = (text: string) => /^[^\d]*\+/.test(text.normalize("NFKC"));
 
@@ -590,10 +594,13 @@ export function unstatedQuantities(claim: string, context: string): Quantity[] {
  * `($1,200,000)` as it accounts for a quoted one.
  */
 export function statedAsLoss(q: Quantity, claim: string, context: readonly Quantity[]): boolean {
+  const text = claim.normalize("NFKC");
+  const at = text.indexOf(q.text);
   return (
     q.value > 0 &&
+    !(at >= 0 && DESTINATION_BEFORE.test(text.slice(0, at))) &&
     !signedPositive(q.text) &&
-    LOSS_DIRECTION.test(clauseOf(claim.normalize("NFKC"), q.text).replace(BOUND_ROLE, " ")) &&
+    LOSS_DIRECTION.test(clauseOf(text, q.text).replace(BOUND_ROLE, " ")) &&
     statedIn({ ...q, value: -q.value, base: -q.base }, context)
   );
 }

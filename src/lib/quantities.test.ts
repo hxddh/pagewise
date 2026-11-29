@@ -176,3 +176,12 @@ describe("a bound's role is not a loss (Codex on #182)", () => {
     expect(unstatedQuantities("Margin was 5% lower", "Margin change: -5%.")).toEqual([]);
   });
 });
+
+describe("a level reached after a decline keeps its sign (Codex on #182)", () => {
+  it("catches a reversed destination value", () => {
+    expect(unstatedQuantities("Operating margin fell to 5%", "Operating margin fell to -5%.").map((q) => q.text)).toEqual(["5%"]);
+    expect(unstatedQuantities("营业利润率降至5%", "营业利润率降至 -5%。").map((q) => q.text)).toEqual(["5%"]);
+    // The amount of the fall still matches by magnitude.
+    expect(unstatedQuantities("Operating margin fell by 5%", "Operating margin change: -5%.")).toEqual([]);
+  });
+});

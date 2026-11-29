@@ -261,6 +261,8 @@ export function elisionDoubts(claim: string, skipped: readonly string[] | undefi
   for (const raw of skipped) {
     const gap = raw.normalize("NFKC").toLowerCase().replace(/n't\b/g, " not");
     for (const m of gap.matchAll(SKIPPED_NEGATION_EN)) {
+      // "not only … but also" affirms (Codex on #182).
+      if (m[0] === "not" && /^\s+only\b/.test(gap.slice(m.index! + 3))) continue;
       const own = new RegExp(`\\b${m[0]}\\b`).test(said);
       const reworded = !EXCEPTION_WORDS.has(m[0]) && NEGATIVE_WORDING_EN.test(said);
       if (!own && !reworded) out.push(`… ${m[0]} …`);
