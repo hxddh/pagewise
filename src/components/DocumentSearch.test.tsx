@@ -113,3 +113,28 @@ describe("opened with words to look for (24.0)", () => {
     await vi.waitFor(() => expect(view.getByText("preview.pageHit")).toBeTruthy());
   });
 });
+
+describe("DocumentSearch while pages are read in the background (v31 R-11)", () => {
+  it("keeps the reader on their hit when a newly read page adds matches", async () => {
+    // jsdom does not lay out, so it has no scrollIntoView.
+    Element.prototype.scrollIntoView ??= () => {};
+    const withRisk = {
+      ...doc,
+      pages: [doc.pages[0]!, { page: 2, text: "a second page that also covers the risk register in detail", source: "native" as const }],
+    };
+    docCache.set(withRisk);
+    const { view, onJumpToPage } = await openAndSearch("risk");
+    await vi.waitFor(() => expect(view.getAllByText("preview.pageHit").length).toBe(2));
+    const input = view.getByPlaceholderText("preview.searchPlaceholder");
+    fireEvent.keyDown(input, { key: "ArrowDown" });
+    expect(onJumpToPage).toHaveBeenLastCalledWith(2, "risk");
+
+    // OCR reads page 3, which also mentions risk: the search runs again.
+    docCache.upsertPageText(doc.path, 3, "the third page, read by OCR, lists the risk owners", "ocr");
+    await vi.waitFor(() => expect(view.getAllByText("preview.pageHit").length).toBe(3));
+    expect(onJumpToPage).toHaveBeenCalledTimes(1);
+    // Enter goes on from page 2, not back to page 1.
+    fireEvent.keyDown(input, { key: "Enter" });
+    expect(onJumpToPage).toHaveBeenLastCalledWith(3, "risk");
+  });
+});
