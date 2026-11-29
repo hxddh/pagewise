@@ -293,6 +293,21 @@ describe("locateQuote — what a model writes into a quote (24.0)", () => {
     expect(whole.status === "located" && whole.skipped).toBeFalsy();
   });
 
+  it("reports only its own column's words as skipped on a two-column page (Codex on #182)", () => {
+    const at = (text: string, x: number, y: number): TextItemRect => ({ text, rect: { x, y, width: 240, height: 10 } });
+    // Runs interleaved by row, as two columns come out of a PDF.
+    const items = [
+      at("The Licensee may, with prior consent,", 50, 700),
+      at("There is no warranty of merchantability.", 320, 700),
+      at("assign this Agreement to third parties.", 50, 688),
+    ];
+    const out = locateQuote(items, "The Licensee may … assign this Agreement to third parties");
+    expect(out.status).toBe("located");
+    if (out.status !== "located") return;
+    expect(out.skipped?.[0]).toContain("with prior consent");
+    expect(out.skipped?.[0]).not.toContain("warranty");
+  });
+
   it("refuses an elided quote whose parts are too short to mean anything", () => {
     const items = [run("The supplier shall deliver the goods to the buyer.", 700)];
     expect(locateQuote(items, "The … buyer").status).toBe("absent");

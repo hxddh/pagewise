@@ -273,8 +273,26 @@ function skippedText(items: readonly TextItemRect[], page: FoldedPage, from: num
   const head = page.offAt[from]!;
   const tail = page.offAt[to - 1]! + 1;
   if (first === last) return items[first]!.text.slice(head, tail);
-  const middle = items.slice(first + 1, last).map((it) => it.text);
-  return [items[first]!.text.slice(head), ...middle, items[last]!.text.slice(0, tail)].join(" ");
+  // Only runs in the quote's own column (Codex on #182): on a two-column page
+  // the runs between the parts, in array order, include the other column's
+  // lines. The column is that of the runs holding the parts on either side of
+  // the gap; a run counts when it overlaps them horizontally.
+  const box = (it: TextItemRect) => it.layout ?? it.rect;
+  const before = box(items[page.itemAt[Math.max(0, from - 1)]!]!);
+  const after = box(items[page.itemAt[Math.min(page.itemAt.length - 1, to)]!]!);
+  const left = Math.min(before.x, after.x);
+  const right = Math.max(before.x + before.width, after.x + after.width);
+  const inColumn = (i: number) => {
+    const r = box(items[i]!);
+    return r.x < right && r.x + r.width > left;
+  };
+  const words: string[] = [];
+  for (let i = first; i <= last; i++) {
+    if (!inColumn(i)) continue;
+    const text = items[i]!.text;
+    words.push(i === first ? text.slice(head) : i === last ? text.slice(0, tail) : text);
+  }
+  return words.join(" ");
 }
 
 /**
