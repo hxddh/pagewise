@@ -582,6 +582,7 @@ mod tests {
 
     #[test]
     fn writes_a_highlight_with_quad_points_and_contents() {
+        let _cache = crate::inspect::tests::shared_cache();
         let mut doc = Document::load(fixture("text-pages.pdf")).unwrap();
         let r = Rect { x: 72.0, y: 640.0, width: 330.0, height: 12.0 };
         let n = annotate_document(&mut doc, &[annot("a1", 2, Frame::Pdf, r, "负责：乙方")], 0).unwrap();
@@ -600,6 +601,7 @@ mod tests {
 
     #[test]
     fn places_a_view_frame_mark_from_the_visible_box() {
+        let _cache = crate::inspect::tests::shared_cache();
         // CropBox [100 100 512 692]: a mark 10pt in from the visible top-left.
         let mut doc = Document::load(fixture("cropped.pdf")).unwrap();
         let r = Rect { x: 10.0, y: 10.0, width: 50.0, height: 12.0 };
@@ -615,6 +617,7 @@ mod tests {
 
     #[test]
     fn re_export_replaces_its_own_annotations_and_keeps_others() {
+        let _cache = crate::inspect::tests::shared_cache();
         let mut doc = Document::load(fixture("text-pages.pdf")).unwrap();
         let page = doc.get_pages()[&1];
         // Someone else's note, already in the file.
@@ -634,6 +637,7 @@ mod tests {
 
     #[test]
     fn skips_what_cannot_be_placed() {
+        let _cache = crate::inspect::tests::shared_cache();
         let mut doc = Document::load(fixture("text-pages.pdf")).unwrap();
         let bad = Rect { x: f32::NAN, y: 0.0, width: 1.0, height: 1.0 };
         let good = Rect { x: 72.0, y: 660.0, width: 100.0, height: 12.0 };
@@ -648,6 +652,7 @@ mod tests {
 
     #[test]
     fn round_trips_through_a_saved_file() {
+        let _cache = crate::inspect::tests::shared_cache();
         let out = std::env::temp_dir().join(format!("pagewise-annotate-{}.pdf", std::process::id()));
         let r = Rect { x: 72.0, y: 640.0, width: 330.0, height: 12.0 };
         let n = annotate_file(&fixture("text-pages.pdf"), &out, &[annot("rt", 3, Frame::Pdf, r, "claim")]).unwrap();
@@ -659,6 +664,7 @@ mod tests {
 
     #[test]
     fn a_region_is_outlined_not_washed() {
+        let _cache = crate::inspect::tests::shared_cache();
         let mut doc = Document::load(fixture("text-pages.pdf")).unwrap();
         let mut a = annot("r", 1, Frame::Pdf, Rect { x: 72.0, y: 400.0, width: 200.0, height: 100.0 }, "figure");
         a.kind = Kind::Square;
@@ -670,6 +676,7 @@ mod tests {
 
     #[test]
     fn dates_are_pdf_dates() {
+        let _cache = crate::inspect::tests::shared_cache();
         assert_eq!(pdf_date(0), "D:19700101000000Z");
         assert_eq!(pdf_date(1_790_000_000), "D:20260921141320Z");
         assert_eq!(pdf_date(951_782_400), "D:20000229000000Z");
@@ -677,6 +684,7 @@ mod tests {
 
     #[test]
     fn a_file_named_like_the_old_temp_is_left_alone() {
+        let _cache = crate::inspect::tests::shared_cache();
         // 21.1.1 and before saved through `<out>.pdf.partial` with
         // `File::create`: a reader's file of that name was truncated and
         // renamed away (21.1.2).
@@ -700,6 +708,7 @@ mod tests {
 
     #[test]
     fn owner_only_encrypted_pdf_can_be_annotated_while_user_encrypted_is_refused() {
+        let _cache = crate::inspect::tests::shared_cache();
         let owner_bytes = std::fs::read(fixture("encrypted-owner-only.pdf")).unwrap();
         let r = Rect { x: 72.0, y: 640.0, width: 120.0, height: 12.0 };
         let (out, n) = annotate_bytes(&owner_bytes, &[annot("own", 1, Frame::Pdf, r, "verified")]).unwrap();
@@ -726,6 +735,7 @@ mod tests {
 
     #[test]
     fn view_frame_marks_do_not_double_rotate() {
+        let _cache = crate::inspect::tests::shared_cache();
         let view = [100.0, 100.0, 512.0, 692.0];
         let r = Rect { x: 10.0, y: 20.0, width: 50.0, height: 12.0 };
         assert_eq!(
@@ -736,6 +746,7 @@ mod tests {
 
     #[test]
     fn pdf_highlights_extend_descent_for_short_words_and_rotated_pages() {
+        let _cache = crate::inspect::tests::shared_cache();
         let view = [0.0, 0.0, 612.0, 792.0];
         // Short 2-letter word ("of"): width < height still gets full baseline descent.
         let short = Rect { x: 100.0, y: 500.0, width: 8.0, height: 10.0 };
@@ -768,6 +779,7 @@ mod tests {
 
     #[test]
     fn writes_ap_appearance_and_deletes_orphan_objects_on_re_export() {
+        let _cache = crate::inspect::tests::shared_cache();
         let mut doc = Document::load(fixture("text-pages.pdf")).unwrap();
         let r = Rect { x: 72.0, y: 640.0, width: 120.0, height: 12.0 };
         annotate_document(&mut doc, &[annot("ap1", 1, Frame::Pdf, r, "first")], 0).unwrap();
