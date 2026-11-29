@@ -184,3 +184,11 @@ describe("a clause redline whose replacement drops a topic word (v31.1)", () => 
     expect(flags("Notice of termination must be sent by certified mail.")).toBe(1);
   });
 });
+
+describe("a duty the revision deleted outright (Codex on #185)", () => {
+  it("is still flagged when the sentence keeps it alongside the replacement wording", () => {
+    const quote = "<s>Buyer shall pay fees and maintain insurance.</s> Buyer shall reimburse fees.";
+    expect(struckOutMismatch(undefined, undefined, undefined, quote, "Buyer shall reimburse fees and maintain insurance.").length).toBe(1);
+    expect(struckOutMismatch(undefined, undefined, undefined, quote, "Buyer shall reimburse fees.")).toEqual([]);
+  });
+});

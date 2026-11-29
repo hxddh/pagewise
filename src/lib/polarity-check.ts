@@ -204,12 +204,8 @@ const PARTY_PAIRS: ReadonlyArray<{
 ];
 
 const SKIPPED_NEGATION_EN = /\b(?:not|no|never|without|unless|except|neither|nor|cannot)\b/g;
-/**
- * A Chinese negation, not a word that only holds a negation character (v31.1):
- * 不同 "different", 不可抗力 "force majeure", 不动产, 无论, 无形资产, 非常,
- * 非经常性损益, 未来, 未尽事宜 — nor a bound (不超过, 不低于, 不足三十日, 未满), which the
- * bound check compares, as BOUND_AFTER_NEGATION leaves "no later than" to it.
- */
+// A Chinese negation, not a word holding a negation character (不同, 不可抗力, 不动产, 无论, 无形资产, 非常,
+// 非经常性损益, 未来, 未尽事宜) nor a bound (不超过, 不足三十日, 未满) the bound check compares (v31.1).
 const NEGATION_ZH = String.raw`不(?!同|断|少|仅|但|过|久|论|管|可抗力|动产|超过|低于|多于|高于|大于|小于|晚于|早于|迟于|足[\d零一二三四五六七八九十百千万两半])|未(?!来|尽事宜|满|超过)|无(?!论|形)|非(?!常|经常性)|没|勿`;
 /** An exception's 除, not the 除 of 解除, 扣除, 免除, 删除, 排除 … */
 const EXCEPTION_ZH = String.raw`(?<![解扣免删排消清剔拆去])除`;
@@ -221,7 +217,8 @@ const SKIPPED_NEGATION_ZH = new RegExp(`(?:${EXCEPTION_ZH}|${NEGATION_ZH})[\\u34
  */
 const NEGATIVE_WORDING_EN =
   /\b(?:not|no|never|neither|nor|cannot|without|prohibit\w*|forbid\w*|forbidden|barred|preclud\w*|disallow\w*|refus\w*|den(?:y|ies|ied)|none|nothing)\b/;
-const NEGATIVE_WORDING_ZH = new RegExp(`禁止|严禁|${NEGATION_ZH}`);
+// A negation in the claim's own words: whole negative words, not 无 in 无锡 or 没 in 没收 (Codex on #185).
+const NEGATIVE_WORDING_ZH = /禁止|严禁|不(?!同|断|少|仅|但|过|久|论|管|可抗力|动产)|没有|没能|并未|尚未|未(?!来|尽事宜)|无[需须权法从]|[并绝]非|毋须|勿/;
 const EXCEPTION_WORDS = new Set(["unless", "except"]);
 /** An exception in other words: "other than digital downloads" for "except digital downloads" (Codex on #182). */
 const EXCEPTION_WORDING_EN =

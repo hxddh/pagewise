@@ -89,10 +89,10 @@ const unitsOf = (text: string) => [...norm(text).matchAll(/\d+(?:[.,]\d+)*|[a-z]
 const says = (units: readonly string[], seg: readonly string[]) => units.some((_, k) => seg.every((u, i) => units[k + i] === u));
 
 /**
- * Where a revision substituted wording: both sides of each two-sided gap in the clauses' longest
- * common subsequence. Wording it only dropped ("Notice of termination" → "Notice") is not one.
+ * Where a revision changed wording: each gap in the clauses' longest common subsequence, in order,
+ * as [taken out, put in]. A two-sided gap is a substitution; a one-sided one was only dropped or added.
  */
-function substitutions(a: readonly string[], b: readonly string[]): Array<[string[], string[]]> {
+function revisionGaps(a: readonly string[], b: readonly string[]): Array<[string[], string[]]> {
   const lcs = Array.from({ length: a.length + 1 }, () => new Array<number>(b.length + 1).fill(0));
   for (let i = a.length - 1; i >= 0; i -= 1)
     for (let j = b.length - 1; j >= 0; j -= 1)
@@ -104,7 +104,7 @@ function substitutions(a: readonly string[], b: readonly string[]): Array<[strin
     else if (j >= b.length || (i < a.length && lcs[i + 1]![j]! >= lcs[i]![j + 1]!)) gap[0].push(a[i++]!);
     else gap[1].push(b[j++]!);
   }
-  return out.filter(([took, put]) => took.length && put.length);
+  return out.filter(([took, put]) => took.length || put.length);
 }
 
 /**
@@ -137,9 +137,13 @@ function claimStatesStruck(claim: string, struck: string, quote: string): boolea
   if (struckPhrase.length >= 6 && hasPhrase(claim) && !hasPhrase(remainder)) return true;
   // v31.1: a sentence stating what the revision put in, and none of what it took out,
   // does not state the deletion by a topic word the replacement only dropped.
-  const subs = substitutions(unitsOf(plainStruck), unitsOf(remainder));
+  // Wording dropped before the first substitution is a topic ("Notice of termination"); a duty dropped after it still counts (Codex on #185).
+  const gaps = revisionGaps(unitsOf(plainStruck), unitsOf(remainder));
+  const firstSub = gaps.findIndex(([took, put]) => took.length && put.length);
   const claimUnits = unitsOf(claim);
-  if (subs.some(([, put]) => says(claimUnits, put)) && !subs.some(([took]) => says(claimUnits, took))) return false;
+  const states = (side: 0 | 1, i: number) => gaps[i]![side].length > 0 && says(claimUnits, gaps[i]![side]);
+  const statesPut = gaps.some((g, i) => g[0].length && states(1, i));
+  if (firstSub >= 0 && statesPut && !gaps.some((g, i) => (g[1].length || i > firstSub) && states(0, i))) return false;
   return tokensOf(plainStruck)
     .filter((tok) => (/^[㐀-鿿]/.test(tok) ? !unnegated(tok, "").test(keptText) : !kept.has(tok)))
     .some((tok) =>

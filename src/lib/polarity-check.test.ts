@@ -221,3 +221,10 @@ describe("the Chinese bounds an ellipsis may skip are compared (Codex on #185)",
     expect(polarityMismatch("单笔金额不超过5万元的合同由经理审批。", src("不大于"))).toEqual([]);
   });
 });
+
+describe("a negation in the claim's own words is a whole word (Codex on #185)", () => {
+  it("does not take 无 in 无锡 for one", () => {
+    expect(elisionDoubts("无锡分公司已经提供合格的履约担保。", ["没有"])).toEqual(["… 没有 …"]);
+    expect(elisionDoubts("无锡分公司并未提供合格的履约担保。", ["没有"])).toEqual([]);
+  });
+});
