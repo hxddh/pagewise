@@ -308,6 +308,14 @@ describe("locateQuote — what a model writes into a quote (24.0)", () => {
     expect(out.skipped?.[0]).not.toContain("warranty");
   });
 
+  it("keeps a skipped figure's sign (Codex on #182)", () => {
+    const items = [run("Operating margin was -5% in 2025, and (3.2%) in 2024.", 700)];
+    const out = locateQuote(items, "Operating margin was … in 2025, and … in 2024.");
+    expect(out.status).toBe("located");
+    if (out.status !== "located") return;
+    expect(out.skipped).toEqual(["-5%", "(3.2%)"]);
+  });
+
   it("refuses an elided quote whose parts are too short to mean anything", () => {
     const items = [run("The supplier shall deliver the goods to the buyer.", 700)];
     expect(locateQuote(items, "The … buyer").status).toBe("absent");

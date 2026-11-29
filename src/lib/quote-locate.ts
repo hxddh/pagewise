@@ -270,9 +270,12 @@ function skippedText(items: readonly TextItemRect[], page: FoldedPage, from: num
   if (to <= from) return "";
   const first = page.itemAt[from]!;
   const last = page.itemAt[to - 1]!;
-  const head = page.offAt[from]!;
-  const tail = page.offAt[to - 1]! + 1;
-  if (first === last) return items[first]!.text.slice(head, tail);
+  // Every character between the parts as written, not just the folded ones:
+  // folding drops a minus sign or a bracket, and `-5%` read from its first
+  // digit would be `5%` (Codex on #182).
+  const head = from > 0 && page.itemAt[from - 1] === first ? page.offAt[from - 1]! + 1 : 0;
+  const tail = to < page.itemAt.length && page.itemAt[to] === last ? page.offAt[to]! : items[last]!.text.length;
+  if (first === last) return items[first]!.text.slice(head, tail).trim();
   // Only runs in the quote's own column (Codex on #182): on a two-column page
   // the runs between the parts, in array order, include the other column's
   // lines. The column is that of the runs holding the parts on either side of
@@ -292,7 +295,7 @@ function skippedText(items: readonly TextItemRect[], page: FoldedPage, from: num
     const text = items[i]!.text;
     words.push(i === first ? text.slice(head) : i === last ? text.slice(0, tail) : text);
   }
-  return words.join(" ");
+  return words.join(" ").trim();
 }
 
 /**
