@@ -127,3 +127,17 @@ describe("a skipped 'not only' (Codex on #182)", () => {
     expect(elisionDoubts("The service is reliable.", ["not"])).toEqual(["… not …"]);
   });
 });
+
+describe("a skipped part of a date the claim states whole (Codex on #182)", () => {
+  it("is carried", () => {
+    expect(elisionDoubts("The agreement expires on May 15, 2025.", ["15"])).toEqual([]);
+    expect(elisionDoubts("The agreement expires on May 16, 2025.", ["15"])).toEqual(["… 15 …"]);
+    expect(elisionDoubts("The fee is 150 euros.", ["15"])).toEqual(["… 15 …"]);
+  });
+});
+
+describe("a skipped figure written with the other sign", () => {
+  it("is not carried by its digits alone", () => {
+    expect(elisionDoubts("Margin was -5% in 2025.", ["5%"])).toEqual(["… 5% …"]);
+  });
+});

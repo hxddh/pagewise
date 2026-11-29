@@ -273,7 +273,11 @@ export function elisionDoubts(claim: string, skipped: readonly string[] | undefi
       if (!said.includes(m[0]) && !reworded) out.push(`… ${m[0]} …`);
     }
     for (const q of quantities(raw)) {
-      const carried = statedIn(q, saidQs) || saidQs.some((cq) => statedAsLoss(cq, claim, [q]));
+      // A figure the sentence writes out as it stands also counts: a skipped
+      // "15" of "May …, 2025" sits inside the sentence's whole date (Codex on #182).
+      const literal = new RegExp(`(?<![\\d.,\\-\u2212])${q.text.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}(?![\\d]|[.,]\\d)`);
+      const carried =
+        statedIn(q, saidQs) || saidQs.some((cq) => statedAsLoss(cq, claim, [q])) || literal.test(claim.normalize("NFKC"));
       if (!carried) out.push(`… ${q.text} …`);
     }
   }
