@@ -152,3 +152,11 @@ describe("v31 R-21 (B4): clock times, quarters, space-grouped thousands", () => 
     expect(unstated("The fee is €2,000", "The fee is EUR 1 000 per year.")).toEqual(["€2,000"]);
   });
 });
+
+describe("a sign written after a currency (Codex on #182)", () => {
+  it("is the claim's own sign, never excused as an accounting negative", () => {
+    expect(unstatedQuantities("Net loss was USD +3.2 million", "Net loss was (USD 3.2 million).").length).toBeGreaterThan(0);
+    // Unsigned, the loss word still matches the accounting negative.
+    expect(unstatedQuantities("Net loss was USD 3.2 million", "Net loss was (USD 3.2 million).")).toEqual([]);
+  });
+});

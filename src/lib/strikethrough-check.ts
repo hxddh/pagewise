@@ -10,6 +10,7 @@
  */
 import { docCache } from "./doc-cache";
 import { locateQuote, type LocateOutcome } from "./quote-locate";
+import { quantities, statedIn } from "./quantities";
 import type { PdfRect, TextItemRect } from "./types";
 
 const DISCLOSED_STRIKE_RE =
@@ -88,6 +89,11 @@ function claimStatesStruck(claim: string, struck: string, quote: string): boolea
   const saidText = claim.normalize("NFKC").toLowerCase();
   const stem = (w: string) => (w.length > 5 ? w.slice(0, 5) : w);
   const keptText = remainder.normalize("NFKC").toLowerCase();
+  // A struck amount restated at another scale ("$1,200,000" as "$1.2 million")
+  // is the same value: compared as quantities, not spellings (Codex on #182).
+  const struckQs = quantities(plainStruck, { implicit: true });
+  const keptQs = quantities(remainder, { implicit: true });
+  if (quantities(claim).some((q) => statedIn(q, struckQs) && !statedIn(q, keptQs))) return true;
   return tokensOf(plainStruck)
     .filter((tok) => (/^[㐀-鿿]/.test(tok) ? !keptText.includes(tok) : !kept.has(tok)))
     .some((tok) =>

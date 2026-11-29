@@ -548,6 +548,9 @@ export function statedIn(q: Quantity, context: readonly Quantity[]): boolean {
 const LOSS_DIRECTION =
   /\b(?:loss(?:es)?|lost|declin(?:e|ed|es|ing)|decreas(?:e|ed|es|ing)|fell|fall(?:s|en|ing)?|dropp(?:ed|ing)|drops?|deficit|shortfall|negative|down|lower|reduc(?:ed|tion|ing)|shr[ai]nk|shrunk|contract(?:ed|ion)|slump(?:ed)?|plunged?|tumbled?)\b|亏损|亏|下降|减少|下滑|下跌|降低|回落|缩减|萎缩|负增长|跌/i;
 
+/** Whether a figure carries an explicit plus, also after a currency (`USD +3.2`; Codex on #182). */
+const signedPositive = (text: string) => /^[^\d]*\+/.test(text.normalize("NFKC"));
+
 export function unstatedQuantities(claim: string, context: string): Quantity[] {
   const ctx = quantities(context, { implicit: true });
   // v31 R-03: with a loss / decline word in the claim, a positive figure the
@@ -557,6 +560,6 @@ export function unstatedQuantities(claim: string, context: string): Quantity[] {
   return quantities(claim).filter(
     (q) =>
       !statedIn(q, ctx) &&
-      !(lossWorded && q.value > 0 && !q.text.startsWith("+") && statedIn({ ...q, value: -q.value, base: -q.base }, ctx)),
+      !(lossWorded && q.value > 0 && !signedPositive(q.text) && statedIn({ ...q, value: -q.value, base: -q.base }, ctx)),
   );
 }

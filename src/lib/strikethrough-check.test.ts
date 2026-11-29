@@ -91,3 +91,12 @@ describe("locateOnPage (v31 R-02)", () => {
     expect(locateOnPage(PATH, 1, items, "The fee is payable yearly").outcome.status).toBe("absent");
   });
 });
+
+describe("a struck amount restated at another scale (Codex on #182)", () => {
+  it("is still the struck value", () => {
+    const quote = "Setup fee: <s>$1,200,000</s> $350 per site";
+    expect(struckOutMismatch(undefined, undefined, undefined, quote, "The setup fee is $1.2 million per site.")).toEqual(["~~$1,200,000~~"]);
+    // The sentence that states the live figure is not flagged.
+    expect(struckOutMismatch(undefined, undefined, undefined, quote, "The setup fee is $350 per site.")).toEqual([]);
+  });
+});
