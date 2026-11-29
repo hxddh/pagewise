@@ -96,8 +96,11 @@ jobs:
       - name: Fetch the third-party documents the evaluation corpus includes
         run: npm run eval:fetch
 
+      # Everything but the OCR suite (31.0): that one reads the corpus with the
+      # app's OCR runtime, which this job does not need for asking a model and
+      # does not fetch; CI's eval job runs it.
       - name: Extract the corpus (and run the offline evaluation)
-        run: npm run eval
+        run: npx vitest run --config eval/vitest.config.ts --exclude eval/ocr.eval.ts
 
       - name: Install Chromium for Playwright
         run: npx playwright install --with-deps chromium
