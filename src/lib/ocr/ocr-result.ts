@@ -374,6 +374,14 @@ export function ocrPageFrom(page: OcrPageIn, toPdf: PixelToPdf): OcrPage {
 }
 
 /**
+ * Below this mean word confidence a recognised page is read poorly: offered to
+ * vision where a budget allows, and a citation on it that disagrees with the
+ * claim is "unconfirmed" rather than a mismatch (v31 A7). Clean print reads at
+ * 90+; under 70 there are enough misread words to doubt any one of them.
+ */
+export const OCR_TRUSTED_CONFIDENCE = 70;
+
+/**
  * The pixel→PDF mapping for a page image rendered at `scale` with no rotation
  * or crop offset — what the evaluation uses, where there is no pdf.js
  * viewport. The app uses the viewport's own inverse, which handles both.
