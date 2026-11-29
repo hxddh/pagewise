@@ -9,7 +9,7 @@
  * vs "decreased" on the same figure, or swapped contract parties on the same
  * obligation when the passage names only one party).
  */
-import { quantities, statedIn } from "./quantities";
+import { quantities, statedAsLoss, statedIn } from "./quantities";
 
 const CONDITIONAL_ESCAPE_EN = /\b(?:unless|except|provided\s+that|save\s+where|other\s+than)\b/i;
 const CONDITIONAL_QUALIFIER_EN =
@@ -267,7 +267,8 @@ export function elisionDoubts(claim: string, skipped: readonly string[] | undefi
       if (!said.includes(m[0]) && !reworded) out.push(`… ${m[0]} …`);
     }
     for (const q of quantities(raw)) {
-      if (!statedIn(q, saidQs)) out.push(`… ${q.text} …`);
+      const carried = statedIn(q, saidQs) || saidQs.some((cq) => statedAsLoss(cq, claim, [q]));
+      if (!carried) out.push(`… ${q.text} …`);
     }
   }
   return [...new Set(out)];

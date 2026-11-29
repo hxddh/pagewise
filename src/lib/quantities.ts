@@ -267,6 +267,11 @@ function joinSpaceGroups(input: string): string {
 
 export function quantities(input: string, options: { implicit?: boolean } = {}): Quantity[] {
   const text = withoutReferences(joinSpaceGroups(input).normalize("NFKC"));
+  // A figure is shown as the passage spells it (`EUR 1 000`, not the joined
+  // `EUR 1,000`): the polarity checks find it in the passage by that text
+  // (Codex on #182). Joining keeps every offset, so the two line up.
+  const source = withoutReferences(input.normalize("NFKC"));
+  const shown = source.length === text.length ? source : text;
   const out: Quantity[] = [];
   const taken: Array<[number, number]> = [];
   const overlaps = (a: number, b: number) => taken.some(([s, e]) => a < e && b > s);
@@ -308,7 +313,7 @@ export function quantities(input: string, options: { implicit?: boolean } = {}):
       kind,
       dimension,
       base: value * factor,
-      text: text.slice(start, end).trim(),
+      text: shown.slice(start, end).trim(),
       start,
       end,
     });
@@ -571,11 +576,21 @@ export function unstatedQuantities(claim: string, context: string): Quantity[] {
   // The direction word must be in the figure's own clause: "Despite a loss in
   // customers, net income was $3.2 million" says nothing about net income's
   // sign (Codex on #182).
-  const text = claim.normalize("NFKC");
-  const lossWorded = (q: Quantity) => LOSS_DIRECTION.test(clauseOf(text, q.text));
-  return quantities(claim).filter(
-    (q) =>
-      !statedIn(q, ctx) &&
-      !(q.value > 0 && !signedPositive(q.text) && lossWorded(q) && statedIn({ ...q, value: -q.value, base: -q.base }, ctx)),
+  return quantities(claim).filter((q) => !statedIn(q, ctx) && !statedAsLoss(q, claim, ctx));
+}
+
+/**
+ * Whether `q`, a positive figure of `claim` with a loss / decline word in its
+ * own clause and no sign of its own, is `context`'s negative figure written
+ * the honest way (v31 R-03). Shared by the quote check and the ellipsis check
+ * (Codex on #182), so `Operating loss was $1.2 million` accounts for a skipped
+ * `($1,200,000)` as it accounts for a quoted one.
+ */
+export function statedAsLoss(q: Quantity, claim: string, context: readonly Quantity[]): boolean {
+  return (
+    q.value > 0 &&
+    !signedPositive(q.text) &&
+    LOSS_DIRECTION.test(clauseOf(claim.normalize("NFKC"), q.text)) &&
+    statedIn({ ...q, value: -q.value, base: -q.base }, context)
   );
 }

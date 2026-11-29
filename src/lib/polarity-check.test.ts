@@ -94,3 +94,15 @@ describe("a skipped negation stated in other words (Codex on #182)", () => {
     expect(elisionDoubts("The Licensee may not assign this Agreement.", ["unless the Licensor consents"])).toEqual(["… unless …"]);
   });
 });
+
+describe("Codex on #182, third pass", () => {
+  it("catches a reversed bound on a space-grouped amount", () => {
+    expect(polarityMismatch("The fee is at least EUR 1 000.", "The fee is at most EUR 1 000.")).not.toEqual([]);
+  });
+
+  it("accepts a skipped accounting negative that the claim states as a loss", () => {
+    expect(elisionDoubts("Operating loss was $1.2 million in 2025.", [" ($1,200,000)"])).toEqual([]);
+    // Without a loss word the positive figure still does not carry it.
+    expect(elisionDoubts("Operating income was $1.2 million in 2025.", [" ($1,200,000)"])).not.toEqual([]);
+  });
+});
