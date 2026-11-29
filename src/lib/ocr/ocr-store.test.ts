@@ -1,0 +1,27 @@
+import { describe, expect, it } from "vitest";
+import { decodeOcrDoc, encodeOcrDoc } from "./ocr-store";
+
+/** A `/Rotate` page's upright boxes survive the cache, or reading order breaks after a reload (v31). */
+describe("OCR cache encoding", () => {
+  const page = (layout: boolean) => ({
+    page: 1,
+    confidence: 90,
+    ms: 10,
+    text: "a b",
+    items: [
+      { text: "a", rect: { x: 100, y: 50, width: 10, height: 30 }, ...(layout ? { layout: { x: 50, y: -100, width: 30, height: 10 } } : {}) },
+      { text: "b", rect: { x: 100, y: 90, width: 10, height: 30 }, ...(layout ? { layout: { x: 90, y: -100, width: 30, height: 10 } } : {}) },
+    ],
+  });
+
+  it("keeps the upright boxes of a rotated page", () => {
+    const [back] = decodeOcrDoc(encodeOcrDoc("eng", [page(true)]), "eng");
+    expect(back!.items.map((i) => i.layout)).toEqual(page(true).items.map((i) => i.layout));
+  });
+
+  it("writes none for an upright page, and reads old files without them", () => {
+    const json = encodeOcrDoc("eng", [page(false)]);
+    expect(json).not.toContain('"l"');
+    expect(decodeOcrDoc(json, "eng")[0]!.items.every((i) => i.layout === undefined)).toBe(true);
+  });
+});

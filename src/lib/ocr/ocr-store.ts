@@ -15,7 +15,7 @@
  * overwrote everything read in the first (B7).
  */
 import { invokeCmd } from "../invoke-cmd";
-import type { TextItemRect } from "../types";
+import type { PdfRect, TextItemRect } from "../types";
 import type { OcrLanguages } from "./ocr-engine";
 import type { OcrPage } from "./ocr-result";
 
@@ -37,6 +37,8 @@ interface EncodedPage {
   w: string[];
   /** Four numbers per word: x, y, width, height, in PDF points. */
   b: number[];
+  /** `/Rotate` pages only: each word's upright box, four numbers per word (v31). */
+  l?: number[];
 }
 
 /** 14.0's format: one set of models per file. Still read. */
@@ -57,9 +59,10 @@ const tenth = (n: number) => Math.round(n * 10) / 10;
 function encodePages(pages: Iterable<StoredOcrPage>): EncodedPage[] {
   const out: EncodedPage[] = [];
   for (const p of pages) {
-    const b: number[] = [];
-    for (const it of p.items) b.push(tenth(it.rect.x), tenth(it.rect.y), tenth(it.rect.width), tenth(it.rect.height));
-    out.push({ p: p.page, c: tenth(p.confidence), ms: Math.round(p.ms), t: p.text, w: p.items.map((i) => i.text), b });
+    const box = (r: PdfRect) => [tenth(r.x), tenth(r.y), tenth(r.width), tenth(r.height)];
+    const b = p.items.flatMap((it) => box(it.rect));
+    const l = p.items.every((it) => it.layout) ? p.items.flatMap((it) => box(it.layout!)) : undefined;
+    out.push({ p: p.page, c: tenth(p.confidence), ms: Math.round(p.ms), t: p.text, w: p.items.map((i) => i.text), b, ...(l ? { l } : {}) });
   }
   return out.sort((a, b) => a.p - b.p);
 }
@@ -114,7 +117,9 @@ function decodePage(raw: unknown): StoredOcrPage | null {
     if (typeof text !== "string" || ![x, y, width, height].every((n) => typeof n === "number" && Number.isFinite(n))) {
       return null;
     }
-    items.push({ text, rect: { x: x!, y: y!, width: width!, height: height! } });
+    const [lx, ly, lw, lh] = e.l?.length === e.b.length ? e.l.slice(i * 4, i * 4 + 4) : [];
+    const layout = [lx, ly, lw, lh].every((n) => typeof n === "number") ? { layout: { x: lx!, y: ly!, width: lw!, height: lh! } } : {};
+    items.push({ text, rect: { x: x!, y: y!, width: width!, height: height! }, ...layout });
   }
   return { page: e.p, confidence: e.c, text: e.t, items, ms: typeof e.ms === "number" ? e.ms : 0 };
 }

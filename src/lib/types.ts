@@ -112,6 +112,8 @@ export interface DocumentModel {
 export interface TextItemRect {
   text: string;
   rect: PdfRect;
+  /** OCR runs on a `/Rotate` page: the box upright, for reading-order geometry (v31). */
+  layout?: PdfRect;
 }
 
 export interface RegionText {
