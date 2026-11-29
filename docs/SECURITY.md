@@ -27,22 +27,28 @@ Every JSON store the app keeps is written atomically — a temp file, `fsync`, r
 - Extracted document text sent to your configured LLM endpoint
 - Optional vision payloads when using multimodal indexing
 - OpenRouter requests include `HTTP-Referer` and `X-Title` headers (no secrets)
+- The update check (31.0): one `GET https://api.github.com/repos/hxddh/pagewise/releases/latest`, at most once a day, 15 seconds after launch, and again when you choose Check for updates in Settings → About. It carries the webview's ordinary headers and nothing else — no document, setting, key or identifier — and is answered by comparing the release tag with the running version on your computer. A newer version is offered as a link to its GitHub release page; nothing is downloaded or installed by the app. Offline or rate-limited, it is silent (`src/lib/update-check.ts`).
 
 ### What stays local
 
 - PDF/image files (read from paths you choose)
-- Chat threads (`pagewise-v3-chats.json`, one thread per document path)
+- Chat threads, one file per document (`chats/<id>.json`), with an index (`pagewise-v3-chats.json`) from document path to thread and from content fingerprint to path, so a renamed file keeps its conversation
 - Provider profiles without keys (`settings.json`, `preferences.json`)
-- Recent files list and the paths you have authorized (`recent.json`, `allowed-paths.json`)
-- The reader's marks (`marks.json`) and the record of findings (`findings.json`), with each kept answer's full text in `finding-bodies/<id>.json` beside it
+- Recent files list (`recent.json`)
+- The documents you have granted (`granted-documents.list`, written and read only by Rust — see below)
+- The reader's marks (`marks.json`) and the record of findings (`findings.json`), each kept per document by path and content fingerprint, with each kept answer's full text in `finding-bodies/<id>.json` beside it
 - The vision page cache (`index-cache.json`) — text the reader paid for, kept so it is not paid for twice
 - Recognised text for scanned documents (`ocr/`, one file per document fingerprint, pruned to 256 MB)
 
 Local OCR (31.0) runs in the Rust process: PDFium renders the page from the snapshot already read for the document, and PP-OCRv6 Small on ONNX Runtime reads it. Nothing leaves the computer. The runtime and models ship inside the app and are loaded from its own resource directory by absolute path (never from a system search path, where Windows can hold an older `onnxruntime.dll`); each was pinned by SHA-256 when the build fetched it (`scripts/fetch-ocr-runtime.mjs`): the models from oar-ocr's v0.7.0 release with the digests pdf-inspector pins, ONNX Runtime 1.28.0 from Microsoft's PyPI wheels, PDFium chromium/7988 from bblanchon/pdfium-binaries. The models are never downloaded at run time.
 
-### Asset protocol
+The webview reaches these files only through `store_read_cmd` / `store_write_cmd` (`src-tauri/src/store_io.rs`), which take a validated name — one `.json` component, or one inside `chats/` or `finding-bodies/` — resolved under the app data directory.
 
-Preview thumbnails use Tauri’s `asset://` protocol. The default scope is **empty**; each opened document path is registered at runtime via `register_allowed_path`, which also adds that file to the asset allowlist. Arbitrary `$HOME` reads are not permitted by default.
+### Grants and the asset protocol
+
+The webview can ask whether a path is granted, never grant one (21.0, `src-tauri/src/grants.rs`). A document becomes readable only through something you did outside the webview, observed in Rust: a file picked in the open dialog, dropped on the window, or handed to the app at launch or by the OS — and each is checked to be a document (by its first bytes) within the size cap before it is granted. A grant is one file, never a folder. Granted documents are remembered in `granted-documents.list` (at most 256, oldest dropped first), which no store command can address. Writing is narrower still: a save dialog makes the one file it returned writable, once, and nothing about it is persisted.
+
+The images and pages the preview draws use Tauri's `asset://` protocol, whose scope is **empty** in `tauri.conf.json`; granting a document adds exactly that file to it, before the IPC commands accept the path. Arbitrary `$HOME` reads are not possible.
 
 ## Pre-release checks
 
