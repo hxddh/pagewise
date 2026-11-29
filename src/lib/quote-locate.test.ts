@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { locateQuote, unionRect, MIN_QUOTE_CHARS } from "./quote-locate";
+import { locateQuote, locateQuoteAll, unionRect, MIN_QUOTE_CHARS } from "./quote-locate";
 import type { TextItemRect } from "./types";
 
 /**
@@ -333,5 +333,14 @@ describe("unionRect", () => {
 
   it("is null when there is nothing to cover", () => {
     expect(unionRect([])).toBeNull();
+  });
+});
+
+describe("locateQuoteAll — an elided quote found more than once (v31.1)", () => {
+  it("returns each occurrence with what its own ellipsis skipped", () => {
+    const items = [run("1. The Buyer shall not pay the invoice before delivery.", 700), run("2. The Buyer shall promptly pay the invoice upon delivery.", 686)];
+    const all = locateQuoteAll(items, "The Buyer shall … pay the invoice");
+    expect(all.map((m) => m.skipped)).toEqual([["not"], ["promptly"]]);
+    expect(all.map((m) => m.items[0]!.text.slice(0, 2))).toEqual(["1.", "2."]);
   });
 });

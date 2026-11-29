@@ -37,11 +37,11 @@ import { figureRuns } from "./ocr/figure-text";
 import { OCR_TRUSTED_CONFIDENCE } from "./ocr/ocr-result";
 import { docCache } from "./doc-cache";
 import { MIN_INDEX_CHARS } from "./page-text-merge";
-import { locateAcrossPages, locateQuoteAll, unionRect } from "./quote-locate";
+import { locateQuoteAll, unionRect } from "./quote-locate";
 import { passageAround } from "./passage";
 import { elisionDoubts, polarityMismatch } from "./polarity-check";
 import { unstatedQuantities } from "./quantities";
-import { activeText, locateOnPage, struckOutMismatch } from "./strikethrough-check";
+import { activeText, locateAcrossOnPages, locateOnPage, struckOutMismatch } from "./strikethrough-check";
 import type { Finding } from "./finding-store";
 import type { PdfRect, TextItemRect } from "./types";
 
@@ -203,7 +203,7 @@ async function resolvePlacement(path: string, finding: Finding): Promise<Finding
     const { outcome, items } = locateOnPage(path, page, runs.items, quote);
     if (outcome.status === "located") {
       const all = locateQuoteAll(items, quote);
-      const candidates = all.length > 0 ? all : [{ items: outcome.items, rects: outcome.rects }];
+      const candidates = all.length > 0 ? all : [outcome];
       let firstMismatch: { anchor: FindingAnchor; reasons: string[] } | null = null;
       for (const cand of candidates) {
         const bounds = unionRect(cand.rects);
@@ -213,8 +213,8 @@ async function resolvePlacement(path: string, finding: Finding): Promise<Finding
         const unstated = unstatedQuantities(finding.claim, passage).map((q) => q.text);
         const flipped = polarityMismatch(finding.claim, passage);
         const struck = struckOutMismatch(path, page, cand.rects, quote, finding.claim);
-        // What the quote's ellipses skipped, read against the claim (v31 R-04).
-        const reasons = [...unstated, ...flipped, ...struck, ...elisionDoubts(finding.claim, outcome.skipped)];
+        // What this occurrence's ellipses skipped, read against the claim (v31 R-04, v31.1).
+        const reasons = [...unstated, ...flipped, ...struck, ...elisionDoubts(finding.claim, cand.skipped)];
         if (reasons.length === 0) return { status: "located", anchor };
         if (!firstMismatch) firstMismatch = { anchor, reasons };
       }
@@ -245,7 +245,7 @@ async function resolvePlacement(path: string, finding: Finding): Promise<Finding
     const runsA = await pageRuns(path, pA);
     const runsB = await pageRuns(path, pB);
     if (runsA.items.length === 0 || runsB.items.length === 0) continue;
-    const cross = locateAcrossPages(runsA.items, runsB.items, quote);
+    const cross = locateAcrossOnPages(path, pA, runsA.items, runsB.items, quote);
     if (cross) {
       const bounds = unionRect(cross.first.rects);
       if (bounds) {

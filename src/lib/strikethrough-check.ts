@@ -9,7 +9,7 @@
  * `placeFinding` downgrade the check to `mismatch` ("Check the page").
  */
 import { docCache } from "./doc-cache";
-import { locateQuote, type LocateOutcome } from "./quote-locate";
+import { locateAcrossPages, locateQuote, type CrossPageLocated, type LocateOutcome } from "./quote-locate";
 import { quantities, statedIn } from "./quantities";
 import type { PdfRect, TextItemRect } from "./types";
 
@@ -77,11 +77,7 @@ function tokensOf(text: string): string[] {
 
 const escapeRe = (x: string) => x.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 
-/**
- * `phrase` (any spacing) where it is not negated by a prefix (v31.1): "refundable"
- * is not inside "non-refundable" or "nonrefundable", "revocable" not inside
- * "irrevocable", 可退还 not inside 不可退还.
- */
+/** `phrase`, any spacing, not negated by a prefix (v31.1): not "refundable" in "non-refundable", 可退还 in 不可退还. */
 function unnegated(phrase: string, flags: string): RegExp {
   const guard = /^[a-z]/i.test(phrase) ? "(?<![a-z]-?)" : /^[\u3400-\u9fff]/.test(phrase) ? "(?<![不非无未免没])" : "";
   return new RegExp(guard + [...phrase.replace(/\s+/g, "")].map(escapeRe).join("\\s*"), flags);
@@ -93,9 +89,8 @@ const unitsOf = (text: string) => [...norm(text).matchAll(/\d+(?:[.,]\d+)*|[a-z]
 const says = (units: readonly string[], seg: readonly string[]) => units.some((_, k) => seg.every((u, i) => units[k + i] === u));
 
 /**
- * The places a revision substituted wording: the struck and the unstruck side of
- * each gap in the two clauses' longest common subsequence that has both sides.
- * Wording the revision only dropped ("Notice of termination" → "Notice") is not one.
+ * Where a revision substituted wording: both sides of each two-sided gap in the clauses' longest
+ * common subsequence. Wording it only dropped ("Notice of termination" → "Notice") is not one.
  */
 function substitutions(a: readonly string[], b: readonly string[]): Array<[string[], string[]]> {
   const lcs = Array.from({ length: a.length + 1 }, () => new Array<number>(b.length + 1).fill(0));
@@ -121,9 +116,7 @@ function substitutions(a: readonly string[], b: readonly string[]): Array<[strin
  */
 function claimStatesStruck(claim: string, struck: string, quote: string): boolean {
   const plainStruck = struck.replace(INLINE_TAG_RE, " ").trim();
-  const remainder = plainStruck
-    ? quote.replace(STRUCK_SPAN_RE, " ").replace(unnegated(plainStruck, "gi"), " ")
-    : quote;
+  const remainder = plainStruck ? quote.replace(STRUCK_SPAN_RE, " ").replace(unnegated(plainStruck, "gi"), " ") : quote;
   const kept = new Set(tokensOf(remainder));
   const said = tokensOf(claim);
   const saidText = claim.normalize("NFKC").toLowerCase();
@@ -142,9 +135,8 @@ function claimStatesStruck(claim: string, struck: string, quote: string): boolea
   const struckPhrase = phrase(plainStruck);
   const hasPhrase = (t: string) => unnegated(struckPhrase, "").test(phrase(t));
   if (struckPhrase.length >= 6 && hasPhrase(claim) && !hasPhrase(remainder)) return true;
-  // v31.1: a sentence that states what the revision put in, and none of what
-  // it took out, is not stating the deletion for a topic word the
-  // replacement merely dropped ("Notice of termination …" → "Notice …").
+  // v31.1: a sentence stating what the revision put in, and none of what it took out,
+  // does not state the deletion by a topic word the replacement only dropped.
   const subs = substitutions(unitsOf(plainStruck), unitsOf(remainder));
   const claimUnits = unitsOf(claim);
   if (subs.some(([, put]) => says(claimUnits, put)) && !subs.some(([took]) => says(claimUnits, took))) return false;
@@ -315,19 +307,28 @@ export function locateOnPage(
   quote: string,
 ): { outcome: LocateOutcome; items: readonly TextItemRect[] } {
   const outcome = locateQuote(items, quote);
-  if (outcome.status !== "absent" || !path) return { outcome, items };
-  const phrases = struckPhrases(path, page);
-  if (phrases.length === 0) return { outcome, items };
-  let changed = false;
-  const unstruck = items.map((it) => {
-    const text = removePhrases(it.text, phrases);
-    if (text === it.text) return it;
-    changed = true;
-    return { ...it, text };
-  });
-  if (!changed) return { outcome, items };
+  const unstruck = outcome.status === "absent" ? unstruckRuns(path, page, items) : items;
+  if (unstruck === items) return { outcome, items };
   const retry = locateQuote(unstruck, quote);
   return retry.status === "located" ? { outcome: retry, items: unstruck } : { outcome, items };
+}
+
+/** `locateAcrossPages` from `page` onto the next, with `locateOnPage`'s retry without struck-out words (v31.1). */
+export function locateAcrossOnPages(
+  path: string | undefined, page: number, itemsA: readonly TextItemRect[], itemsB: readonly TextItemRect[], quote: string,
+): CrossPageLocated | null {
+  const found = locateAcrossPages(itemsA, itemsB, quote);
+  if (found || !path) return found;
+  const [a, b] = [unstruckRuns(path, page, itemsA), unstruckRuns(path, page + 1, itemsB)];
+  return a !== itemsA || b !== itemsB ? locateAcrossPages(a, b, quote) : null;
+}
+
+/** A page's runs with its struck-out words taken out, rectangles as they were; `items` itself when none are. */
+function unstruckRuns(path: string | undefined, page: number, items: readonly TextItemRect[]): readonly TextItemRect[] {
+  const phrases = path ? struckPhrases(path, page) : [];
+  if (phrases.length === 0) return items;
+  const out = items.map((it) => ({ ...it, text: removePhrases(it.text, phrases) }));
+  return out.some((it, i) => it.text !== items[i]!.text) ? out : items;
 }
 
 /**
