@@ -103,3 +103,100 @@ describe("16.0: spellings 15.0 read wrong", () => {
     expect(values("See Section 12.3 and clause 4")).toEqual([]);
   });
 });
+
+describe("v31 R-03 (B2): a loss or decline stated against an accounting negative", () => {
+  const unstated = (claim: string, passage: string) => unstatedQuantities(claim, passage).map((q) => q.text);
+
+  it("matches by magnitude when the claim carries a loss / decline word", () => {
+    expect(unstated("Operating loss was $1.2 million", "Operating loss ($1,200,000)")).toEqual([]);
+    expect(unstated("Revenue declined 5.2%", "Revenue (5.2%)")).toEqual([]);
+    expect(unstated("Revenue declined 5.2%", "Revenue change −5.2%")).toEqual([]);
+    expect(unstated("营业利润亏损120万元", "营业利润 (1,200,000)元")).toEqual([]);
+    expect(unstated("收入同比下降5.2%", "收入同比 -5.2%")).toEqual([]);
+  });
+
+  it("still catches a negative written as a positive with no direction word", () => {
+    expect(unstated("Revenue growth was +3.2%", "Revenue growth -3.2%")).toEqual(["+3.2%"]);
+    expect(unstated("Revenue growth was 3.2%", "Revenue growth -3.2%")).toEqual(["3.2%"]);
+    expect(unstated("Revenue declined +3.2%", "Revenue growth -3.2%")).toEqual(["+3.2%"]);
+  });
+
+  it("does not let a direction word excuse a different magnitude", () => {
+    expect(unstated("Operating loss was $1.5 million", "Operating loss ($1,200,000)")).toEqual(["$1.5 million"]);
+  });
+});
+
+describe("v31 R-21 (B4): clock times, quarters, space-grouped thousands", () => {
+  const unstated = (claim: string, passage: string) => unstatedQuantities(claim, passage).map((q) => q.text);
+
+  it("reads 10:00 a.m. and 10 a.m. as the same time, and 10 p.m. as a different one", () => {
+    expect(unstated("The meeting starts at 10:00 a.m.", "Meetings begin at 10 a.m. sharp.")).toEqual([]);
+    expect(unstated("The meeting starts at 10 a.m.", "Meetings begin at 10:00 a.m. sharp.")).toEqual([]);
+    expect(unstated("The meeting starts at 10 am", "Meetings begin at 10:00.")).toEqual([]);
+    expect(unstated("The meeting starts at 10:30 a.m.", "Meetings begin at 10:30 sharp.")).toEqual([]);
+    expect(unstated("The meeting starts at 10 p.m.", "Meetings begin at 10:00 a.m. sharp.")).toEqual(["10 p.m."]);
+  });
+
+  it("reads Q3 as the third quarter", () => {
+    expect(unstated("Q3 revenue was $4 million", "Revenue in the third quarter was $4 million.")).toEqual([]);
+    expect(unstated("Q3 revenue was $4 million", "第三季度收入为400万美元")).toEqual([]);
+    expect(unstated("Q4 revenue was $4 million", "Revenue in the third quarter was $4 million.")).toEqual(["Q4"]);
+    // "third quarter" in a claim is not made to need a number of its own.
+    expect(unstated("Third-quarter revenue was $4 million", "Revenue for the three months to September was $4 million.")).toEqual([]);
+  });
+
+  it("reads a space as a thousands separator after a currency", () => {
+    expect(unstated("The fee is €1,000", "The fee is EUR 1 000 per year.")).toEqual([]);
+    expect(unstated("The fee is EUR 1 000", "The fee is €1,000 per year.")).toEqual([]);
+    expect(unstated("The fee is EUR 12 500", "The fee is 12 500 euros per year.")).toEqual([]);
+    expect(unstated("The fee is €2,000", "The fee is EUR 1 000 per year.")).toEqual(["€2,000"]);
+  });
+});
+
+describe("a sign written after a currency (Codex on #182)", () => {
+  it("is the claim's own sign, never excused as an accounting negative", () => {
+    expect(unstatedQuantities("Net loss was USD +3.2 million", "Net loss was (USD 3.2 million).").length).toBeGreaterThan(0);
+    // Unsigned, the loss word still matches the accounting negative.
+    expect(unstatedQuantities("Net loss was USD 3.2 million", "Net loss was (USD 3.2 million).")).toEqual([]);
+  });
+});
+
+describe("a loss word in another clause (Codex on #182)", () => {
+  it("does not excuse a figure it does not describe", () => {
+    const source = "Despite a loss in customers, net income was ($3.2 million).";
+    expect(unstatedQuantities("Despite a loss in customers, net income was $3.2 million", source).length).toBeGreaterThan(0);
+    expect(unstatedQuantities("Net loss was $3.2 million", "Net loss was ($3.2 million).")).toEqual([]);
+  });
+});
+
+describe("a bound's role is not a loss (Codex on #182)", () => {
+  it("still catches a reversed sign on a lower bound", () => {
+    expect(unstatedQuantities("The lower bound is 5%", "The lower bound is -5%.").map((q) => q.text)).toEqual(["5%"]);
+    // A real decline still matches by magnitude.
+    expect(unstatedQuantities("Margin was 5% lower", "Margin change: -5%.")).toEqual([]);
+  });
+});
+
+describe("a level reached after a decline keeps its sign (Codex on #182)", () => {
+  it("catches a reversed destination value", () => {
+    expect(unstatedQuantities("Operating margin fell to 5%", "Operating margin fell to -5%.").map((q) => q.text)).toEqual(["5%"]);
+    expect(unstatedQuantities("营业利润率降至5%", "营业利润率降至 -5%。").map((q) => q.text)).toEqual(["5%"]);
+    // The amount of the fall still matches by magnitude.
+    expect(unstatedQuantities("Operating margin fell by 5%", "Operating margin change: -5%.")).toEqual([]);
+  });
+});
+
+describe("a UTC offset keeps its sign (Codex on #182)", () => {
+  it("catches a reversed offset", () => {
+    expect(unstatedQuantities("The meeting starts at 10:00 (UTC +05:00)", "The meeting starts at 10:00 (UTC -05:00).").map((q) => q.text)).toEqual(["+05:00"]);
+    expect(unstatedQuantities("The meeting starts at 10:00 (UTC -05:00)", "The meeting starts at 10:00 (UTC -05:00).")).toEqual([]);
+    expect(unstatedQuantities("The meeting starts at 10:00", "The meeting starts at 10:00 a.m.")).toEqual([]);
+  });
+});
+
+describe("a time range is not a signed offset", () => {
+  it("reads the dash of 9:00-17:00 as a range", () => {
+    expect(unstatedQuantities("Open from 9:00 to 17:00", "Opening hours: 9:00-17:00.")).toEqual([]);
+    expect(unstatedQuantities("The call is at 10:00 GMT+01:00", "The call is at 10:00 GMT-01:00.").map((q) => q.text)).toEqual(["+01:00"]);
+  });
+});

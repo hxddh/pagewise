@@ -9,7 +9,7 @@
  * vs "decreased" on the same figure, or swapped contract parties on the same
  * obligation when the passage names only one party).
  */
-import { quantities, statedIn } from "./quantities";
+import { quantities, statedAsLoss, statedIn } from "./quantities";
 
 const CONDITIONAL_ESCAPE_EN = /\b(?:unless|except|provided\s+that|save\s+where|other\s+than)\b/i;
 const CONDITIONAL_QUALIFIER_EN =
@@ -56,13 +56,18 @@ function verbStemEn(word: string): string {
   return w;
 }
 
-const EN_STOP_VERBS = new Set(["have", "been", "make", "take", "give", "this", "that", "with", "from"]);
+// Three-letter verbs (`pay`, `use`, `sue`) count since v31 B5; the short words
+// a modal is followed by that are not verbs do not.
+const EN_STOP_VERBS = new Set([
+  "have", "been", "make", "take", "give", "this", "that", "with", "from",
+  "not", "the", "any", "all", "own", "its", "and", "for", "you", "our", "now", "too", "per",
+]);
 
 function extractModalVerbsEn(text: string, re: RegExp): Set<string> {
   const out = new Set<string>();
   for (const m of text.matchAll(re)) {
-    const raw = m[1]?.toLowerCase() ?? "";
-    if (raw.length >= 4 && !EN_STOP_VERBS.has(raw)) out.add(verbStemEn(raw));
+    const raw = (m[1] ?? m[2])?.toLowerCase() ?? "";
+    if (raw.length >= 3 && !EN_STOP_VERBS.has(raw)) out.add(verbStemEn(raw));
   }
   return out;
 }
@@ -77,9 +82,19 @@ function extractModalVerbsZh(text: string, re: RegExp): Set<string> {
 }
 
 const EN_PROHIBIT_VERB =
-  /\b(?:shall\s+not|must\s+not|may\s+not|cannot|can't|is\s+not\s+permitted\s+to|are\s+not\s+permitted\s+to|is\s+prohibited\s+from|are\s+prohibited\s+from)\s+(?:be\s+)?([a-z]{4,})\b/gi;
+  /\b(?:shall\s+not|must\s+not|may\s+not|cannot|can't|is\s+not\s+permitted\s+to|are\s+not\s+permitted\s+to|is\s+prohibited\s+from|are\s+prohibited\s+from)\s+(?!(?:be\s+)?(?:required|obliged|obligated|bound)\s+to\b)(?:be\s+)?([a-z]{3,})\b/gi;
 const EN_PERMIT_OR_OBLIGE_VERB =
-  /(?<!\bnot\s)\b(?:may|can|shall(?!\s+not\b)|must(?!\s+not\b)|is\s+permitted\s+to|are\s+permitted\s+to|is\s+entitled\s+to|are\s+entitled\s+to|has\s+the\s+right\s+to|have\s+the\s+right\s+to|is\s+required\s+to|are\s+required\s+to)\s+(?:freely\s+|be\s+)?([a-z]{4,})\b/gi;
+  /(?<!\bnot\s)\b(?:may|can|shall(?!\s+not\b)|must(?!\s+not\b)|is\s+permitted\s+to|are\s+permitted\s+to|is\s+entitled\s+to|are\s+entitled\s+to|has\s+the\s+right\s+to|have\s+the\s+right\s+to|is\s+required\s+to|are\s+required\s+to)\s+(?:freely\s+|be\s+)?([a-z]{3,})\b/gi;
+/**
+ * A duty, and the absence of one, on a verb (v31 B5). "The Buyer shall not be
+ * required to reimburse" was read as a prohibition on `required`, so "the
+ * Buyer must reimburse" passed. No duty contradicts a duty; it does not
+ * contradict a permission ("may reimburse"), so it is its own pair.
+ */
+const EN_DUTY_VERB =
+  /(?<!\bnot\s)\b(?:shall\s+be\s+(?:required|obliged|obligated)\s+to|shall(?!\s+not\b)|must(?!\s+not\b)|(?:is|are)\s+(?:required|obliged|obligated|bound)\s+to|(?:has|have)\s+to)\s+(?:be\s+)?([a-z]{3,})\b/gi;
+const EN_NO_DUTY_VERB =
+  /\b(?:(?:shall|will|need|must)\s+not\s+be|(?:is|are)\s+not|(?:is|are)\s+under\s+no|(?:has|have)\s+no|no)\s+(?:required|obliged|obligated|bound|obligation)\s+to\s+([a-z]{3,})\b|\b(?:need\s+not|(?:does|do)\s+not\s+have\s+to)\s+([a-z]{3,})\b/gi;
 
 const ZH_PROHIBIT_VERB = /(?:不得|禁止|严禁|无权|不承担|无需)\s*([一-鿿]{2,4})/g;
 const ZH_PERMIT_OR_OBLIGE_VERB = /(?<!不得|禁止|严禁|无|不|免于)(?:有权|可以|允许|准予|应当|必须)\s*([一-鿿]{2,4})/g;
@@ -213,6 +228,72 @@ const PARTY_PAIRS: ReadonlyArray<{
   },
 ];
 
+const SKIPPED_NEGATION_EN = /\b(?:not|no|never|without|unless|except|neither|nor|cannot)\b/g;
+const SKIPPED_NEGATION_ZH = /[不未无非除没勿][\u3400-\u9fff]?/g;
+/** Words that start like a negation and are not one: 不同 "different", 非常 "very", 未来 "future" (Codex on #182). */
+const NOT_NEGATION_ZH = new Set(["不同", "不断", "不少", "不仅", "不但", "不过", "不久", "不论", "不管", "无论", "非常", "未来"]);
+/**
+ * A sentence that states the negation in other words accounts for a skipped
+ * "not": "is prohibited from assigning" for "may not assign" (Codex on #182).
+ * Exceptions (unless, except, 除) still need their own word.
+ */
+const NEGATIVE_WORDING_EN =
+  /\b(?:not|no|never|neither|nor|cannot|without|prohibit\w*|forbid\w*|forbidden|barred|preclud\w*|disallow\w*|refus\w*|den(?:y|ies|ied)|none|nothing)\b/;
+// Whole prohibitive words only: a single 不 also sits inside 不可抗力 (force majeure).
+const NEGATIVE_WORDING_ZH = /禁止|严禁|不得|不准|不许|无权|不能|不应/;
+const EXCEPTION_WORDS = new Set(["unless", "except"]);
+/** An exception in other words: "other than digital downloads" for "except digital downloads" (Codex on #182). */
+const EXCEPTION_WORDING_EN =
+  /\b(?:unless|except(?:ing)?|excluding|exclusive\s+of|other\s+than|save\s+(?:for|that)|apart\s+from|aside\s+from|but\s+not|provided\s+that|only\s+if|so\s+long\s+as|as\s+long\s+as)\b/;
+const EXCEPTION_WORDING_ZH = /除|以外|之外|不包括|不含|排除/;
+const BOUND_AFTER_NEGATION = /^\s+(?:later|earlier|sooner|more|less|fewer|greater|higher|lower)\s+than\b/;
+
+/**
+ * What an ellipsis in the quote left out that the sentence does not account
+ * for (v31 R-04): a negation or exception word, or a number, in the page's
+ * words the ellipsis stands for, that the sentence does not carry itself.
+ * "The Buyer shall … reimburse the Seller" over "shall not be required to
+ * reimburse" said "located" until v31. A word the sentence repeats ("may not
+ * assign without consent") is accounted for. Reported as `… not …`; the
+ * check then reads `mismatch`, so the reader is asked to look at the page.
+ */
+export function elisionDoubts(claim: string, skipped: readonly string[] | undefined): string[] {
+  if (!skipped?.length || !claim) return [];
+  const said = claim.normalize("NFKC").toLowerCase().replace(/n't\b/g, " not");
+  // With the implicit readings, "third-quarter" carries a skipped Q3 (Codex on #182).
+  const saidQs = quantities(claim, { implicit: true });
+  const out: string[] = [];
+  for (const raw of skipped) {
+    const gap = raw.normalize("NFKC").toLowerCase().replace(/n't\b/g, " not");
+    for (const m of gap.matchAll(SKIPPED_NEGATION_EN)) {
+      // "not only … but also" affirms (Codex on #182).
+      if (m[0] === "not" && /^\s+only\b/.test(gap.slice(m.index! + 3))) continue;
+      // "no later than", "not more than": a bound, which the bound check compares
+      // ("within 30 days" for "no later than 30 days"; Codex on #182).
+      if ((m[0] === "no" || m[0] === "not") && BOUND_AFTER_NEGATION.test(gap.slice(m.index! + m[0].length))) continue;
+      // "No. 123" numbers something (Codex on #182).
+      if (m[0] === "no" && /^\.\s*\d/.test(gap.slice(m.index! + 2))) continue;
+      const own = new RegExp(`\\b${m[0]}\\b`).test(said);
+      const reworded = EXCEPTION_WORDS.has(m[0]) ? EXCEPTION_WORDING_EN.test(said) : NEGATIVE_WORDING_EN.test(said);
+      if (!own && !reworded) out.push(`… ${m[0]} …`);
+    }
+    for (const m of gap.matchAll(SKIPPED_NEGATION_ZH)) {
+      if (NOT_NEGATION_ZH.has(m[0])) continue;
+      const reworded = m[0].startsWith("除") ? EXCEPTION_WORDING_ZH.test(said) : NEGATIVE_WORDING_ZH.test(said);
+      if (!said.includes(m[0]) && !reworded) out.push(`… ${m[0]} …`);
+    }
+    for (const q of quantities(raw)) {
+      // A figure the sentence writes out as it stands also counts: a skipped
+      // "15" of "May …, 2025" sits inside the sentence's whole date (Codex on #182).
+      const literal = new RegExp(`(?<![\\d.,\\-\u2212])${q.text.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}(?![\\d]|[.,]\\d)`);
+      const carried =
+        statedIn(q, saidQs) || saidQs.some((cq) => statedAsLoss(cq, claim, [q])) || literal.test(claim.normalize("NFKC"));
+      if (!carried) out.push(`… ${q.text} …`);
+    }
+  }
+  return [...new Set(out)];
+}
+
 /**
  * Return human-readable contradiction tokens when `claim` flips the polarity,
  * bound direction, deadline direction, trend direction, or sole obligated party
@@ -256,6 +337,16 @@ export function polarityMismatch(claim: string, context: string): string[] {
     }
     for (const v of cPermit) {
       if (pProhibit.has(v) && !pPermit.has(v)) reasons.push(`permitted vs prohibited (${v})`);
+    }
+    const cDuty = extractModalVerbsEn(normClaim, EN_DUTY_VERB);
+    const cNoDuty = extractModalVerbsEn(normClaim, EN_NO_DUTY_VERB);
+    const pDuty = extractModalVerbsEn(mainCtxEn, EN_DUTY_VERB);
+    const pNoDuty = extractModalVerbsEn(mainCtxEn, EN_NO_DUTY_VERB);
+    for (const v of cDuty) {
+      if (pNoDuty.has(v) && !pDuty.has(v)) reasons.push(`required vs not required (${v})`);
+    }
+    for (const v of cNoDuty) {
+      if (pDuty.has(v) && !pNoDuty.has(v)) reasons.push(`not required vs required (${v})`);
     }
   }
 

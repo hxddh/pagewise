@@ -265,6 +265,57 @@ describe("locateQuote — what a model writes into a quote (24.0)", () => {
     );
   });
 
+  it("finds the next part later on the line a wrapped part ended on (v31 B6)", () => {
+    // Two columns, their lines interleaved in content order, so the first part
+    // can only be followed line to line. It ends partway into the left
+    // column's second line, and the second part starts on that same line.
+    const col = (text: string, x: number, y: number): TextItemRect => ({ text, rect: { x, y, width: 238, height: 10 } });
+    const items = [
+      col("right to modify or publish new versions of this License. Each", 50, 757),
+      col("Contributor grants You a licence under its patent claims.", 306, 757),
+      col("version will be given a distinguishing version number.", 50, 747),
+      col("No other rights are granted by this section of the text.", 306, 747),
+    ];
+    expect(locateQuote(items, "Each version will … distinguishing version number.").status).toBe("located");
+    expect(locateQuote(items, "Each version will … distinguishing patent claims.").status).toBe("absent");
+  });
+
+  it("reports the words each ellipsis stands for (v31 R-04)", () => {
+    const items = [
+      run("The Buyer shall not be required to reimburse", 700),
+      run("the Seller for freight, except as set out in Schedule 2.", 686),
+    ];
+    const out = locateQuote(items, "The Buyer shall … reimburse the Seller … set out in Schedule 2");
+    expect(out.status).toBe("located");
+    if (out.status !== "located") return;
+    expect(out.skipped).toEqual(["not be required to", "for freight, except as"]);
+    const whole = locateQuote(items, "The Buyer shall not be required to reimburse");
+    expect(whole.status === "located" && whole.skipped).toBeFalsy();
+  });
+
+  it("reports only its own column's words as skipped on a two-column page (Codex on #182)", () => {
+    const at = (text: string, x: number, y: number): TextItemRect => ({ text, rect: { x, y, width: 240, height: 10 } });
+    // Runs interleaved by row, as two columns come out of a PDF.
+    const items = [
+      at("The Licensee may, with prior consent,", 50, 700),
+      at("There is no warranty of merchantability.", 320, 700),
+      at("assign this Agreement to third parties.", 50, 688),
+    ];
+    const out = locateQuote(items, "The Licensee may … assign this Agreement to third parties");
+    expect(out.status).toBe("located");
+    if (out.status !== "located") return;
+    expect(out.skipped?.[0]).toContain("with prior consent");
+    expect(out.skipped?.[0]).not.toContain("warranty");
+  });
+
+  it("keeps a skipped figure's sign (Codex on #182)", () => {
+    const items = [run("Operating margin was -5% in 2025, and (3.2%) in 2024.", 700)];
+    const out = locateQuote(items, "Operating margin was … in 2025, and … in 2024.");
+    expect(out.status).toBe("located");
+    if (out.status !== "located") return;
+    expect(out.skipped).toEqual(["-5%", "(3.2%)"]);
+  });
+
   it("refuses an elided quote whose parts are too short to mean anything", () => {
     const items = [run("The supplier shall deliver the goods to the buyer.", 700)];
     expect(locateQuote(items, "The … buyer").status).toBe("absent");

@@ -37,11 +37,11 @@ import { figureRuns } from "./ocr/figure-text";
 import { OCR_TRUSTED_CONFIDENCE } from "./ocr/ocr-result";
 import { docCache } from "./doc-cache";
 import { MIN_INDEX_CHARS } from "./page-text-merge";
-import { locateAcrossPages, locateQuote, locateQuoteAll, unionRect, type LocateOutcome } from "./quote-locate";
+import { locateAcrossPages, locateQuoteAll, unionRect } from "./quote-locate";
 import { passageAround } from "./passage";
-import { polarityMismatch } from "./polarity-check";
+import { elisionDoubts, polarityMismatch } from "./polarity-check";
 import { unstatedQuantities } from "./quantities";
-import { activeText, struckOutMismatch } from "./strikethrough-check";
+import { activeText, locateOnPage, struckOutMismatch } from "./strikethrough-check";
 import type { Finding } from "./finding-store";
 import type { PdfRect, TextItemRect } from "./types";
 
@@ -199,20 +199,22 @@ async function resolvePlacement(path: string, finding: Finding): Promise<Finding
   let sawRecognised = false;
   for (const page of finding.pages) {
     const runs = await pageRuns(path, page);
-    const outcome: LocateOutcome = locateQuote(runs.items, quote);
+    // Among the runs as they are, or with the page's struck-out words taken out (v31 R-02).
+    const { outcome, items } = locateOnPage(path, page, runs.items, quote);
     if (outcome.status === "located") {
-      const all = locateQuoteAll(runs.items, quote);
+      const all = locateQuoteAll(items, quote);
       const candidates = all.length > 0 ? all : [{ items: outcome.items, rects: outcome.rects }];
       let firstMismatch: { anchor: FindingAnchor; reasons: string[] } | null = null;
       for (const cand of candidates) {
         const bounds = unionRect(cand.rects);
         if (!bounds) continue;
         const anchor: FindingAnchor = { page, rects: cand.rects, bounds };
-        const passage = `${activeText(path, page, passageAround(runs.items, cand.rects), finding.claim)}\n${quote}`;
+        const passage = `${activeText(path, page, passageAround(items, cand.rects), finding.claim)}\n${quote}`;
         const unstated = unstatedQuantities(finding.claim, passage).map((q) => q.text);
         const flipped = polarityMismatch(finding.claim, passage);
         const struck = struckOutMismatch(path, page, cand.rects, quote, finding.claim);
-        const reasons = [...unstated, ...flipped, ...struck];
+        // What the quote's ellipses skipped, read against the claim (v31 R-04).
+        const reasons = [...unstated, ...flipped, ...struck, ...elisionDoubts(finding.claim, outcome.skipped)];
         if (reasons.length === 0) return { status: "located", anchor };
         if (!firstMismatch) firstMismatch = { anchor, reasons };
       }

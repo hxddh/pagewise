@@ -207,10 +207,31 @@ describe("on a scanned page (14.0)", () => {
 describe("tallyCitations", () => {
   it("counts one answer's distinct citations by status", async () => {
     pages[1] = [run("the quick brown fox jumps over")];
-    const md = 'A〔p1 "quick brown fox"〕 B〔p1 "slow green turtle"〕 C〔p1〕 D〔p9 "x y z w"〕 A again〔p1 "quick brown fox"〕';
+    // The same citation for the same sentence ("A" twice) is one citation.
+    const md = 'A〔p1 "quick brown fox"〕 B〔p1 "slow green turtle"〕 C〔p1〕 D〔p9 "x y z w"〕 A〔p1 "quick brown fox"〕';
     expect(tallyCitations(PATH, md)).toMatchObject({ total: 4, pending: 4 });
     const tally = await checkAnswer(PATH, 3, md);
     expect(tally).toEqual({ total: 4, located: 1, unlocated: 1, unreadable: 0, unconfirmed: 0, mismatch: 0, unchecked: 1, tooShort: 0, outOfRange: 1, pending: 0 });
+  });
+
+  it("counts one citation under two different sentences twice (v31 R-20)", async () => {
+    // The tally deduped by citation alone, so a second sentence the same
+    // quote fails to support was hidden behind the first one's green.
+    pages[1] = [run("The deposit is 30% of the contract price.")];
+    const md = 'The deposit is 30%〔p1 "deposit is 30% of the contract price"〕. The balance is 80%〔p1 "deposit is 30% of the contract price"〕.';
+    const tally = await checkAnswer(PATH, 3, md);
+    expect(tally).toMatchObject({ total: 2, located: 1, mismatch: 1 });
+  });
+});
+
+describe("an ellipsis over a negation (v31 R-04)", () => {
+  it("is not a clean find when the sentence drops what the ellipsis skipped", async () => {
+    pages[1] = [run("The Buyer shall not be required to reimburse the Seller for freight charges.")];
+    const quote = "The Buyer shall … reimburse the Seller for freight";
+    const lie = await checkAnswer(PATH, 3, `The Buyer reimburses the Seller for freight〔p1 "${quote}"〕.`);
+    expect(lie).toMatchObject({ total: 1, mismatch: 1 });
+    const honest = await checkAnswer(PATH, 3, `The Buyer does not have to reimburse the Seller for freight〔p1 "${quote}"〕.`);
+    expect(honest).toMatchObject({ total: 1, located: 1 });
   });
 });
 

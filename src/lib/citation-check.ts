@@ -21,7 +21,7 @@
 import { pageRuns } from "./finding-anchors";
 import { ocrEnabled } from "./ocr/ocr-service";
 import { onOcrTextReplaced } from "./ocr/ocr-events";
-import { locateAcrossPages, locateQuote, locateQuoteAll } from "./quote-locate";
+import { locateAcrossPages, locateQuoteAll } from "./quote-locate";
 import {
   citationKey,
   extractCitations,
@@ -30,9 +30,9 @@ import {
 import type { PdfRect } from "./types";
 import { claimBefore, coCitationsBefore } from "./answer-tables";
 import { MAX_PAGE_TEXT, pageText, passageAround } from "./passage";
-import { polarityMismatch } from "./polarity-check";
+import { elisionDoubts, polarityMismatch } from "./polarity-check";
 import { unstatedQuantities } from "./quantities";
-import { activeText, struckOutMismatch } from "./strikethrough-check";
+import { activeText, locateOnPage, struckOutMismatch } from "./strikethrough-check";
 
 /**
  * A located check, read against the sentence it supports: `mismatch` when the
@@ -76,6 +76,8 @@ export function withClaim(
     if (parts.length > 0) siblingNumericContext = `\n${parts.join("\n")}`;
   }
 
+  // What the quote's ellipses skipped, read against the sentence (v31 R-04).
+  const skipped = elisionDoubts(claim, check.skipped);
   let firstReasons: string[] | null = null;
   for (const cand of candidates) {
     const context = `${activeText(docPath, check.page, cand.passage, claim)}\n${quote ?? ""}`;
@@ -89,7 +91,7 @@ export function withClaim(
         ? struckOutMismatch(docPath, check.secondPage.page, check.secondPage.rects, quote, claim)
         : []),
     ];
-    const reasons = [...unstated, ...flipped, ...struck];
+    const reasons = [...unstated, ...flipped, ...struck, ...skipped];
     if (reasons.length === 0) {
       return cand.passage === check.passage && cand.rects === check.rects
         ? check
@@ -146,6 +148,8 @@ export interface CitationCheck {
   secondPage?: { page: number; rects: PdfRect[] };
   /** The paragraph the quote was found in, as page text. Only for `located`. */
   passage?: string;
+  /** For an elided quote: the page's words each ellipsis stands for (v31 R-04). */
+  skipped?: string[];
   /** Additional occurrences of the same quote on `page`, for disambiguating repeated cells/phrases. */
   candidates?: Array<{ rects: PdfRect[]; passage: string }>;
   /** For `mismatch`: the sentence's numbers or polarity poles the passage contradicts, as written. */
@@ -318,14 +322,15 @@ async function resolve(
       if (text === null) pageTextOverflowed = true;
       else readablePages.push({ page, text });
     }
-    const outcome = locateQuote(runs.items, c.quote);
+    // Among the runs as they are, or with the page's struck-out words taken out (v31 R-02).
+    const { outcome, items } = locateOnPage(path, page, runs.items, c.quote);
     if (outcome.status === "located") {
-      const all = locateQuoteAll(runs.items, c.quote);
+      const all = locateQuoteAll(items, c.quote);
       const candidates = all.map((m) => ({
         rects: m.rects,
-        passage: passageAround(runs.items, m.rects),
+        passage: passageAround(items, m.rects),
       }));
-      const passage = candidates[0]?.passage ?? passageAround(runs.items, outcome.rects);
+      const passage = candidates[0]?.passage ?? passageAround(items, outcome.rects);
       return settled({
         status: "located",
         path,
@@ -333,6 +338,7 @@ async function resolve(
         rects: outcome.rects,
         passage,
         ...(candidates.length > 1 ? { candidates } : {}),
+        ...(outcome.skipped ? { skipped: outcome.skipped } : {}),
         ...(runs.doubtful ? { doubtful: true } : {}),
       });
     }
@@ -416,22 +422,45 @@ export function emptyTally(): CitationTally {
   };
 }
 
+/**
+ * A citation in an answer, read against the sentence it supports: its cached
+ * check through `withClaim`, with the sentence and co-citations cut as the
+ * chips cut them. Null while the check has not come back.
+ *
+ * v31 R-19: the model's review is keyed by the passage it read, and that
+ * passage is the one `withClaim` picked — for a quote found twice on a page,
+ * the occurrence that agrees with the sentence. Reading the raw check instead
+ * asked about, and looked up, the first occurrence: a review of the wrong
+ * paragraph could turn a green chip red. `reviewBasis(readCitation(…))` is the
+ * one basis every caller sends and looks up.
+ */
+export function readCitation(
+  path: string,
+  markdown: string,
+  c: Citation,
+): CitationCheck | null {
+  return withClaim(
+    cachedCitationCheck(path, c),
+    claimBefore(markdown, c.index),
+    c.quote,
+    path,
+    coCitationsBefore(markdown, c.index),
+  );
+}
+
 /** Count one answer's citations by what is known about them right now. */
 export function tallyCitations(path: string, markdown: string): CitationTally {
   const tally = emptyTally();
   const seen = new Set<string>();
   for (const c of extractCitations(markdown)) {
-    const k = citationKey(c);
+    // v31 R-20: one per citation *and sentence*. Keyed by the citation alone,
+    // a quote cited for two sentences was counted under the first, and a
+    // second sentence it does not support never reached the tally.
+    const k = `${citationKey(c)}\n${claimBefore(markdown, c.index)}`;
     if (seen.has(k)) continue;
     seen.add(k);
     tally.total += 1;
-    const check = withClaim(
-      cachedCitationCheck(path, c),
-      claimBefore(markdown, c.index),
-      c.quote,
-      path,
-      coCitationsBefore(markdown, c.index),
-    );
+    const check = readCitation(path, markdown, c);
     if (!check) tally.pending += 1;
     else tally[check.status] += 1;
   }

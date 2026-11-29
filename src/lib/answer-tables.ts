@@ -25,7 +25,7 @@ import {
   type Citation,
 } from "./citations";
 import { citationLevel, type TrustLevel } from "./trust-level";
-import { cachedCitationCheck, withClaim, type CitationStatus } from "./citation-check";
+import { readCitation, type CitationStatus } from "./citation-check";
 import { cachedReview, reviewBasis, type ReviewVerdict } from "./claim-review";
 import { markdownToPlainText } from "./markdown-text";
 
@@ -167,17 +167,11 @@ export function tablesToCsv(path: string, markdown: string, labels: CsvLabels): 
     for (const row of table.rows) {
       const citations = extractCitations(markdown).filter((c) => c.index >= row.start && c.index <= row.end);
       // Read against its cell, so a number the passage does not state shows here too.
-      const statusOf = (c: Citation) =>
-        withClaim(
-          cachedCitationCheck(path, c),
-          claimBefore(markdown, c.index),
-          c.quote,
-          path,
-          coCitationsBefore(markdown, c.index),
-        )?.status ?? "pending";
+      const statusOf = (c: Citation) => readCitation(path, markdown, c)?.status ?? "pending";
       const sources = citations.map((c) => {
+        // Keyed by the passage the cell was matched to (v31 R-19).
         const review = c.quote
-          ? cachedReview(path, claimBefore(markdown, c.index), c.quote, reviewBasis(cachedCitationCheck(path, c)))
+          ? cachedReview(path, claimBefore(markdown, c.index), c.quote, reviewBasis(readCitation(path, markdown, c)))
           : null;
         // The chip's level, review included (v23): the CSV said "verified"
         // for a citation the model read as contradicted, and "not found" for

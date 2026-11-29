@@ -18,7 +18,7 @@
  * named here is a page the reader can turn to in any viewer.
  */
 import { citationsToText } from "./citations";
-import { cachedCitationCheck } from "./citation-check";
+import { cachedCitationCheck, withClaim } from "./citation-check";
 import { cachedReview, reviewBasis, type ReviewVerdict } from "./claim-review";
 import type { Finding } from "./finding-store";
 import { labelForPage } from "./page-labels";
@@ -118,7 +118,10 @@ function reviewLine(doc: LoadedDocument, finding: Finding, labels: BriefLabels):
   if (!evidence) return "";
   // Read against the passage the entry's check finds now (22.0): a verdict
   // on words the page no longer has is not filed.
-  const basis = reviewBasis(cachedCitationCheck(doc.path, { pages: finding.pages, quote: evidence }));
+  // As the chip reads it, against the entry's claim (v31 R-19).
+  const basis = reviewBasis(
+    withClaim(cachedCitationCheck(doc.path, { pages: finding.pages, quote: evidence }), finding.claim, evidence, doc.path),
+  );
   const review = cachedReview(doc.path, finding.claim, evidence, basis);
   return review ? ` · _${labels.review[review.verdict]}_` : "";
 }

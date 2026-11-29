@@ -197,6 +197,12 @@ describe("citation location rate", () => {
       expect(of).toBeGreaterThan(100);
       expect(hit / of).toBeGreaterThanOrEqual(gate);
     }
+    // v31 B6: the elided gate holds on every document, not only pooled — the
+    // pool hid `paper-en` at 89.1% and `mpl-2.0` at 90.6%.
+    const elidedShort = rows
+      .filter((r) => r.variants.elided![1] >= 20 && r.variants.elided![0] / r.variants.elided![1] < VARIANT_GATES.elided!)
+      .map((r) => `${r.doc} ${pct(...r.variants.elided!)}`);
+    expect(elidedShort).toEqual([]);
   });
 
   it("does not locate a quote that was altered", () => {

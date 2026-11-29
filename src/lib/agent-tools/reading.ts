@@ -414,6 +414,21 @@ export const INDEX_FAILED_MARK = "[could not be indexed — see indexingFailedRe
 export const ONCE_SURVEYED_NOTE =
   "This structure is now in the conversation above; consult it there rather than surveying again.";
 
+/**
+ * Said beside a read whose pages carry deletions (v31 R-02). The page text
+ * shows struck-out words as `<s>…</s>` / `~~…~~`; the model was never told
+ * what they mean, so it either quoted the deleted value as in force or quoted
+ * the markup itself. Quoting around a deletion, or through it, now checks out;
+ * this tells the model which value is the one in force.
+ */
+export const STRUCK_NOTE =
+  "Words inside <s>…</s> or ~~…~~ are struck out on the page: deleted in a revision, not in force. " +
+  "State the value that replaced them; if you mention a deleted value, say it was struck out.";
+
+export function hasStruckMarkup(text: string): boolean {
+  return /<(?:s|del|strike)\b[^>]*>|~~[^\n~]+~~/i.test(text);
+}
+
 export const BUDGET_NOTE =
   "Read budget for this turn is reached; do not read more pages. Synthesize your answer " +
   "from the pages already read, and tell the user clearly that your answer covers only " +
@@ -685,7 +700,11 @@ export async function readPageRange(
                 scanLimitNote: SCAN_LIMIT_NOTE,
               }
             : {}),
-          ...(budgetExceeded ? { budgetExceeded: true, note: BUDGET_NOTE } : {}),
+          ...(budgetExceeded
+            ? { budgetExceeded: true, note: BUDGET_NOTE }
+            : parts.some(hasStruckMarkup)
+              ? { note: STRUCK_NOTE }
+              : {}),
           ...chargedAttachments(doc, path, deliveredPages, runGen, chargeBudget),
         };
 }

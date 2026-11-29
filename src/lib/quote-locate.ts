@@ -12,7 +12,8 @@ export const MIN_QUOTE_CHARS = 6;
 export const MAX_QUOTE_ITEMS = 40;
 
 export type LocateOutcome =
-  | { status: "located"; items: TextItemRect[]; rects: PdfRect[] }
+  /** `skipped`: for an elided quote, the page's words each ellipsis stands for (v31 R-04). */
+  | { status: "located"; items: TextItemRect[]; rects: PdfRect[]; skipped?: string[] }
   | { status: "absent" }
   | { status: "uncheckable" }
   | { status: "unreadable" };
@@ -54,6 +55,8 @@ interface FoldedPage {
   parts: string[];
   runStart: number[];
   runEnd: number[];
+  /** Each folded character's offset in its run's text. */
+  offAt: number[];
 }
 
 const foldedCache = new WeakMap<readonly TextItemRect[], FoldedPage>();
@@ -64,23 +67,35 @@ function foldItems(items: readonly TextItemRect[]): FoldedPage {
   let folded = "";
   const itemAt: number[] = [];
   const parts: string[] = [];
+  const offAt: number[] = [];
   for (let i = 0; i < items.length; i += 1) {
-    const { folded: part } = fold(items[i]!.text.normalize("NFC"));
+    const { folded: part, source } = fold(items[i]!.text.normalize("NFC"));
     parts.push(part);
     folded += part;
     for (let k = 0; k < part.length; k += 1) itemAt.push(i);
+    offAt.push(...source);
   }
   const runStart: number[] = [];
   const runEnd: number[] = [];
   for (let c = itemAt.length - 1; c >= 0; c -= 1) runStart[itemAt[c]!] = c;
   for (let c = 0; c < itemAt.length; c += 1) runEnd[itemAt[c]!] = c + 1;
-  const entry: FoldedPage = { folded, itemAt, parts, runStart, runEnd };
+  const entry: FoldedPage = { folded, itemAt, parts, runStart, runEnd, offAt };
   foldedCache.set(items, entry);
   return entry;
 }
 
-export function locateQuote(items: readonly TextItemRect[], quote: string): LocateOutcome {
-  const { folded: needle } = fold((quote ?? "").normalize("NFC"));
+/**
+ * An ellipsis at either end of a quote marks where it was cut from its
+ * sentence, not words to find (v31 B5): "… be required to reimburse the
+ * Seller" was "not on the page". Leaving it on hid the clause the cut left
+ * out from the check that reads it — `withClaim` reads the passage around.
+ */
+const EDGE_ELISION = /^\s*\[?\s*(?:…|\.{3,}|⋯)\s*\]?\s*|\s*\[?\s*(?:…|\.{3,}|⋯)\s*\]?\s*$/g;
+const trimEdges = (quote: string | null | undefined) => (quote ?? "").replace(EDGE_ELISION, "");
+
+export function locateQuote(items: readonly TextItemRect[], rawQuote: string): LocateOutcome {
+  const quote = trimEdges(rawQuote);
+  const { folded: needle } = fold(quote.normalize("NFC"));
   if (needle.length < MIN_QUOTE_CHARS) return { status: "uncheckable" };
   if (items.length === 0) return { status: "unreadable" };
 
@@ -110,12 +125,13 @@ export function locateQuoteAll(
   items: readonly TextItemRect[],
   quote: string,
   maxMatches = 6,
-): Array<{ items: TextItemRect[]; rects: PdfRect[] }> {
-  const { folded: needle } = fold((quote ?? "").normalize("NFC"));
+): Array<{ items: TextItemRect[]; rects: PdfRect[]; skipped?: string[] }> {
+  quote = trimEdges(quote);
+  const { folded: needle } = fold(quote.normalize("NFC"));
   if (needle.length < MIN_QUOTE_CHARS || items.length === 0) return [];
 
   const page = foldItems(items);
-  const matches: Array<{ items: TextItemRect[]; rects: PdfRect[] }> = [];
+  const matches: Array<{ items: TextItemRect[]; rects: PdfRect[]; skipped?: string[] }> = [];
   let from = 0;
   while (matches.length < maxMatches) {
     const at = page.folded.indexOf(needle, from);
@@ -137,7 +153,7 @@ export function locateQuoteAll(
 
   const elided = locateElided(items, quote, page);
   if (elided?.status === "located") {
-    matches.push({ items: elided.items, rects: elided.rects });
+    matches.push({ items: elided.items, rects: elided.rects, ...(elided.skipped ? { skipped: elided.skipped } : {}) });
   }
   return matches;
 }
@@ -159,6 +175,25 @@ function validElisionTransition(
 ): boolean {
   if (prevLastRun < 0) return true;
   return !usedChain || nextFirstRun >= prevLastRun;
+}
+
+/**
+ * Where a chained part really starts and ends in the folded page (v31 B6).
+ * Until v31 a chain was taken to end where its last run ends, so the next part
+ * of an elided quote could not start later on that same line: "Each version
+ * will … distinguishing version number." missed whenever the first part wrapped
+ * onto the line that carries the second. That was most of the elided misses on
+ * `paper-en` and `mpl-2.0`, whose narrow two-column lines wrap every few words.
+ */
+function chainSpan(page: FoldedPage, ch: readonly number[], needle: string): { start: number; end: number } {
+  const head = page.parts[ch[0]!]!;
+  let tail = Math.min(head.length, needle.length);
+  while (tail > 0 && !needle.startsWith(head.slice(head.length - tail))) tail -= 1;
+  const start = (page.runEnd[ch[0]!] ?? 0) - tail;
+  if (ch.length < 2) return { start, end: start + needle.length };
+  let consumed = tail;
+  for (let k = 1; k < ch.length - 1; k += 1) consumed += page.parts[ch[k]!]!.length;
+  return { start, end: (page.runStart[ch[ch.length - 1]!] ?? 0) + Math.max(0, needle.length - consumed) };
 }
 
 function locateElided(
@@ -196,23 +231,22 @@ function locateElided(
     }
     const chains = chainLocateAll(items, part, Math.max(0, minStart));
     for (const ch of chains) {
-      const start = page.runStart[ch[0]!] ?? 0;
+      const { start, end } = chainSpan(page, ch, part);
       if (minStart >= 0 && start - minStart > ELISION_MAX_GAP) continue;
-      const end = Math.max(...ch.map((i) => page.runEnd[i] ?? 0));
       cands.push({ runs: ch, start, end, usedChain: true });
     }
     return cands;
   };
 
   let visits = 0;
-  const search = (idx: number, prevEnd: number, prevRun: number): number[][] | null => {
+  const search = (idx: number, prevEnd: number, prevRun: number): PartMatch[] | null => {
     if (idx >= parts.length) return [];
     if (visits > 160) return null;
     for (const cand of candidatesFor(parts[idx]!, prevEnd)) {
       visits += 1;
       if (!validElisionTransition(prevRun, cand.runs[0]!, cand.usedChain)) continue;
       const rest = search(idx + 1, cand.end, cand.runs[cand.runs.length - 1]!);
-      if (rest !== null) return [cand.runs, ...rest];
+      if (rest !== null) return [cand, ...rest];
     }
     return null;
   };
@@ -220,9 +254,48 @@ function locateElided(
   const matched = search(0, -1, -1);
   if (!matched) return null;
   const runSet = new Set<number>();
-  for (const group of matched) for (const r of group) runSet.add(r);
+  for (const group of matched) for (const r of group.runs) runSet.add(r);
   const span = [...runSet].sort((a, b) => a - b).slice(0, MAX_QUOTE_ITEMS).map((i) => items[i]!);
-  return { status: "located", items: span, rects: span.map((item) => item.rect) };
+  const skipped = matched.slice(1).map((m, k) => skippedText(items, page, matched[k]!.end, m.start));
+  return { status: "located", items: span, rects: span.map((item) => item.rect), skipped };
+}
+
+/**
+ * The page's words between two folded offsets, as written (v31 R-04). An
+ * ellipsis may stand for up to `ELISION_MAX_GAP` characters, and until v31
+ * nobody read them: "The Buyer shall … reimburse the Seller" was found, and
+ * shown verified, over "shall not be required to reimburse".
+ */
+function skippedText(items: readonly TextItemRect[], page: FoldedPage, from: number, to: number): string {
+  if (to <= from) return "";
+  const first = page.itemAt[from]!;
+  const last = page.itemAt[to - 1]!;
+  // Every character between the parts as written, not just the folded ones:
+  // folding drops a minus sign or a bracket, and `-5%` read from its first
+  // digit would be `5%` (Codex on #182).
+  const head = from > 0 && page.itemAt[from - 1] === first ? page.offAt[from - 1]! + 1 : 0;
+  const tail = to < page.itemAt.length && page.itemAt[to] === last ? page.offAt[to]! : items[last]!.text.length;
+  if (first === last) return items[first]!.text.slice(head, tail).trim();
+  // Only runs in the quote's own column (Codex on #182): on a two-column page
+  // the runs between the parts, in array order, include the other column's
+  // lines. The column is that of the runs holding the parts on either side of
+  // the gap; a run counts when it overlaps them horizontally.
+  const box = (it: TextItemRect) => it.layout ?? it.rect;
+  const before = box(items[page.itemAt[Math.max(0, from - 1)]!]!);
+  const after = box(items[page.itemAt[Math.min(page.itemAt.length - 1, to)]!]!);
+  const left = Math.min(before.x, after.x);
+  const right = Math.max(before.x + before.width, after.x + after.width);
+  const inColumn = (i: number) => {
+    const r = box(items[i]!);
+    return r.x < right && r.x + r.width > left;
+  };
+  const words: string[] = [];
+  for (let i = first; i <= last; i++) {
+    if (!inColumn(i)) continue;
+    const text = items[i]!.text;
+    words.push(i === first ? text.slice(head) : i === last ? text.slice(0, tail) : text);
+  }
+  return words.join(" ").trim();
 }
 
 /**

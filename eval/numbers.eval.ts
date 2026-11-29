@@ -244,3 +244,80 @@ describe("numbers as answers write them (16.0)", () => {
     expect(missed).toEqual([]);
   });
 });
+
+/**
+ * Losses and declines in financial statements (v31 R-03). A statement prints
+ * a loss as `($1,200,000)` or `(5.2%)` or `−5.2%`; an honest answer says
+ * "Operating loss was $1.2 million". Each honest claim carries a loss /
+ * decline word and must not be flagged; each has two wrong twins that must
+ * be caught: the same figure with the direction word swapped for a rise (the
+ * sign silently dropped), and a different magnitude with the direction word kept.
+ */
+const STATEMENT_FIGURES_EN = [
+  { src: "($1,200,000)", pos: "$1.2 million", other: "$1.4 million" },
+  { src: "(5.2%)", pos: "5.2%", other: "2.5%" },
+  { src: "−5.2%", pos: "5.2%", other: "5.7%" },
+  { src: "-0.8%", pos: "0.8%", other: "1.8%" },
+  { src: "(€350,000)", pos: "€350,000", other: "€530,000" },
+  { src: "(12.5%)", pos: "12.5%", other: "15.5%" },
+];
+const LOSS_PHRASES_EN: Array<[(v: string) => string, (v: string) => string]> = [
+  [(v) => `Operating income declined ${v}`, (v) => `Operating income rose ${v}`],
+  [(v) => `The segment posted an operating loss of ${v}`, (v) => `The segment posted operating income of ${v}`],
+  [(v) => `Revenue fell ${v} on the year`, (v) => `Revenue grew ${v} on the year`],
+  [(v) => `Net cash flow decreased by ${v}`, (v) => `Net cash flow increased by ${v}`],
+];
+const STATEMENT_FIGURES_ZH = [
+  { src: "(1,200,000)元", pos: "1,200,000元", other: "1,500,000元" },
+  { src: "-5.2%", pos: "5.2%", other: "6.2%" },
+  { src: "(3.4%)", pos: "3.4%", other: "4.3%" },
+];
+const LOSS_PHRASES_ZH: Array<[(v: string) => string, (v: string) => string]> = [
+  [(v) => `营业利润同比下降${v}`, (v) => `营业利润同比增长${v}`],
+  [(v) => `本期经营亏损${v}`, (v) => `本期经营盈利${v}`],
+  [(v) => `收入减少${v}`, (v) => `收入增加${v}`],
+  [(v) => `毛利下滑${v}`, (v) => `毛利上升${v}`],
+];
+
+const LOSS_CASES = [
+  ...STATEMENT_FIGURES_EN.flatMap((f, i) =>
+    LOSS_PHRASES_EN.map(([honest, rise], j) => ({
+      name: `en ${f.src} #${j}`,
+      pages: { [i + 1]: `Results for the year: ${f.src} against the prior period.` } as Record<number, string>,
+      answer: `${honest(f.pos)}〔p${i + 1} "Results for the year"〕.`,
+      wrong: [`${rise(f.pos)}〔p${i + 1} "Results for the year"〕.`, `${honest(f.other)}〔p${i + 1} "Results for the year"〕.`],
+    })),
+  ),
+  ...STATEMENT_FIGURES_ZH.flatMap((f, i) =>
+    LOSS_PHRASES_ZH.map(([honest, rise], j) => ({
+      name: `zh ${f.src} #${j}`,
+      pages: { [i + 1]: `本年度经营成果：${f.src}，与上年同期相比。` } as Record<number, string>,
+      answer: `${honest(f.pos)}〔p${i + 1} "本年度经营成果"〕。`,
+      wrong: [`${rise(f.pos)}〔p${i + 1} "本年度经营成果"〕。`, `${honest(f.other)}〔p${i + 1} "本年度经营成果"〕。`],
+    })),
+  ),
+  {
+    name: "-3.2% written as +3.2%",
+    pages: { 1: "Revenue growth was -3.2% year over year." } as Record<number, string>,
+    answer: 'Revenue declined 3.2% year over year〔p1 "Revenue growth"〕.',
+    wrong: ['Revenue growth was +3.2% year over year〔p1 "Revenue growth"〕.'],
+  },
+];
+
+describe("losses and declines in financial statements (v31 R-03)", () => {
+  it("never flags an honest loss / decline, and catches a dropped sign", () => {
+    const alarms = LOSS_CASES.filter((c) => flagsOf(c.answer, c.pages).length > 0).map(
+      (c) => `${c.name}: ${flagsOf(c.answer, c.pages).join(", ")}`,
+    );
+    const wrongs = LOSS_CASES.flatMap((c) => c.wrong.map((w) => ({ name: c.name, w, pages: c.pages })));
+    const missed = wrongs.filter((x) => flagsOf(x.w, x.pages).length === 0).map((x) => `${x.name}: ${x.w}`);
+    console.log(
+      `| honest losses / declines | ${LOSS_CASES.length} | false alarms | ${alarms.length} | wrong twins | ${wrongs.length} | missed | ${missed.length} |`,
+    );
+    for (const a of alarms) console.log(`  ALARM ${a}`);
+    for (const m of missed) console.log(`  MISSED ${m}`);
+    expect(LOSS_CASES.length).toBeGreaterThanOrEqual(30);
+    expect(alarms).toEqual([]);
+    expect(missed).toEqual([]);
+  });
+});

@@ -17,6 +17,10 @@ export type Dimension =
   | "gbp"
   | "hkd"
   | "jpy"
+  /** A time of day, valued in hours (`10:30 a.m.` → 10.5) (v31 R-21). */
+  | "clock"
+  /** A calendar quarter by its ordinal (`Q3`, "third quarter", 第三季度) (v31 R-21). */
+  | "quarter"
   | null;
 
 export interface Quantity {
@@ -232,8 +236,42 @@ function parseIntOrCn(raw: string): number | null {
   return /^\d+$/.test(raw) ? Number(raw) : chineseNumeral(raw);
 }
 
+/**
+ * v31 R-21: `10:00 a.m.` and `10 a.m.` are one time of day. Until v31 the
+ * first read as the numbers 10 and 0, and the 0 was "not in the passage".
+ */
+const CLOCK_RE = /\b([01]?\d|2[0-3])(?::([0-5]\d))?\s*([ap])\.?\s?m\b\.?|\b([01]?\d|2[0-3]):([0-5]\d)\b/gi;
+/** v31 R-21: a quarter by its ordinal. "third quarter" is read only as evidence, never asked of a claim. */
+const QUARTER_RE = /\bQ([1-4])\b|第\s*([一二三四1-4])\s*季度?/gi;
+const QUARTER_WORD_RE = /\b(first|second|third|fourth)[\s-]+quarter\b/gi;
+const QUARTER_ORDINAL: Record<string, number> = { first: 1, second: 2, third: 3, fourth: 4 };
+/**
+ * v31 R-21: a space as a thousands separator — `EUR 1 000`, `12 500 €`. Taken
+ * for one where nothing else reads it as two numbers: a no-break or thin
+ * space, or a plain space next to a currency. Replaced by a comma, which
+ * keeps every offset where it was.
+ */
+const SPACE_GROUPED_RE = /(?<![\d.,])(\d{1,3})((?:[    ]\d{3})+)(?![\d]|[.,]\d)/g;
+const CURRENCY_BEFORE_RE = /(?:EUR|USD|GBP|CHF|HKD|JPY|RMB|CNY|SEK|NOK|DKK|PLN|[$€£¥￥])\s?$/i;
+const CURRENCY_AFTER_RE = /^\s?(?:EUR|USD|GBP|CHF|HKD|JPY|RMB|CNY|SEK|NOK|DKK|PLN|euros?|dollars?|pounds?|[€£$])/i;
+
+function joinSpaceGroups(input: string): string {
+  return input.replace(SPACE_GROUPED_RE, (whole, lead: string, groups: string, at: number, all: string) => {
+    const hard = /[   ]/.test(groups);
+    const priced =
+      CURRENCY_BEFORE_RE.test(all.slice(Math.max(0, at - 4), at)) ||
+      CURRENCY_AFTER_RE.test(all.slice(at + whole.length, at + whole.length + 8));
+    return hard || priced ? `${lead}${groups.replace(/[    ]/g, ",")}` : whole;
+  });
+}
+
 export function quantities(input: string, options: { implicit?: boolean } = {}): Quantity[] {
-  const text = withoutReferences(input.normalize("NFKC"));
+  const text = withoutReferences(joinSpaceGroups(input).normalize("NFKC"));
+  // A figure is shown as the passage spells it (`EUR 1 000`, not the joined
+  // `EUR 1,000`): the polarity checks find it in the passage by that text
+  // (Codex on #182). Joining keeps every offset, so the two line up.
+  const source = withoutReferences(input.normalize("NFKC"));
+  const shown = source.length === text.length ? source : text;
   const out: Quantity[] = [];
   const taken: Array<[number, number]> = [];
   const overlaps = (a: number, b: number) => taken.some(([s, e]) => a < e && b > s);
@@ -275,7 +313,7 @@ export function quantities(input: string, options: { implicit?: boolean } = {}):
       kind,
       dimension,
       base: value * factor,
-      text: text.slice(start, end).trim(),
+      text: shown.slice(start, end).trim(),
       start,
       end,
     });
@@ -316,6 +354,28 @@ export function quantities(input: string, options: { implicit?: boolean } = {}):
   for (const m of text.matchAll(EN_DMY_DATE_RE)) {
     const mo = EN_MONTHS[m[2]!.toLowerCase().replace(/\.$/, "")];
     if (mo) pushDate(m.index!, m.index! + m[0].length, Number(m[3]), mo, Number(m[1]));
+  }
+  for (const m of text.matchAll(CLOCK_RE)) {
+    const hour = Number(m[1] ?? m[4]);
+    const minute = Number(m[2] ?? m[5] ?? 0);
+    const meridiem = m[3]?.toLowerCase();
+    if (meridiem && (hour < 1 || hour > 12)) continue;
+    const h24 = meridiem === "p" ? (hour % 12) + 12 : meridiem === "a" ? hour % 12 : hour;
+    // A signed one is a UTC offset (`UTC -05:00`), and its sign is half of it (Codex on #182).
+    // Not the dash of a range (`9:00-17:00`): the sign follows a space, a bracket or UTC/GMT.
+    const signed = /(?:^|[\s(]|UTC|GMT)([+\-\u2212])\s?$/i.exec(text.slice(Math.max(0, m.index! - 5), m.index!));
+    const start = signed ? m.index! - signed[0].length + signed[0].indexOf(signed[1]!) : m.index!;
+    const sign = signed && signed[1] !== "+" ? -1 : 1;
+    push(start, m.index! + m[0].length, sign * (h24 + minute / 60), "", "", "clock");
+  }
+  for (const m of text.matchAll(QUARTER_RE)) {
+    const n = parseIntOrCn(m[1] ?? m[2]!);
+    if (n !== null) push(m.index!, m.index! + m[0].length, n, "", "", "quarter");
+  }
+  if (options.implicit) {
+    for (const m of text.matchAll(QUARTER_WORD_RE)) {
+      push(m.index!, m.index! + m[0].length, QUARTER_ORDINAL[m[1]!.toLowerCase()]!, "", "", "quarter");
+    }
   }
 
   if (options.implicit) {
@@ -489,7 +549,63 @@ export function statedIn(q: Quantity, context: readonly Quantity[]): boolean {
   });
 }
 
+/**
+ * A claim that says which way a figure went (v31 R-03). Statements write
+ * a loss or a decline as an accounting negative — `($1,200,000)`, `(5.2%)`,
+ * `−5.2%` — and an honest sentence writes the same figure as a positive
+ * number with the direction in words: "Operating loss was $1.2 million".
+ */
+const LOSS_DIRECTION =
+  /\b(?:loss(?:es)?|lost|declin(?:e|ed|es|ing)|decreas(?:e|ed|es|ing)|fell|fall(?:s|en|ing)?|dropp(?:ed|ing)|drops?|deficit|shortfall|negative|down|lower|reduc(?:ed|tion|ing)|shr[ai]nk|shrunk|contract(?:ed|ion)|slump(?:ed)?|plunged?|tumbled?)\b|亏损|亏|下降|减少|下滑|下跌|降低|回落|缩减|萎缩|负增长|跌/i;
+
+/** The clause of `text` (between , ; : and sentence ends) that holds `figure`; the whole text when it is not found. */
+function clauseOf(text: string, figure: string): string {
+  const at = text.indexOf(figure.normalize("NFKC"));
+  if (at < 0) return text;
+  const BOUNDARY = /[,;:，；：。!?！？]/;
+  let start = at;
+  while (start > 0 && !BOUNDARY.test(text[start - 1]!)) start -= 1;
+  let end = at + figure.length;
+  while (end < text.length && !BOUNDARY.test(text[end]!)) end += 1;
+  return text.slice(start, end);
+}
+
+/** "lower bound", "lower limit": the figure's role, not its sign (Codex on #182). */
+const BOUND_ROLE = /\blower[\s-]+(?:bounds?|limits?|thresholds?|ends?|floors?|caps?|ranges?)\b|下限/gi;
+
+/** "fell to 5%", "降至 5%": the level it reached, which keeps its own sign (Codex on #182). */
+const DESTINATION_BEFORE =
+  /\b(?:fell|fall(?:s|en|ing)?|declin\w*|decreas\w*|dropp?\w*|reduc\w*|lowered|shr[aiu]nk\w*|contract\w*|slump\w*|plunge\w*|tumble\w*)\s+to\s*$|(?:降|跌|减|下滑|回落|缩减)(?:至|到)\s*$/i;
+
+/** Whether a figure carries an explicit plus, also after a currency (`USD +3.2`; Codex on #182). */
+const signedPositive = (text: string) => /^[^\d]*\+/.test(text.normalize("NFKC"));
+
 export function unstatedQuantities(claim: string, context: string): Quantity[] {
   const ctx = quantities(context, { implicit: true });
-  return quantities(claim).filter((q) => !statedIn(q, ctx));
+  // v31 R-03: with a loss / decline word in the claim, a positive figure the
+  // claim did not sign itself is matched by magnitude against a negative one.
+  // `+3.2%` against `-3.2%` is still caught: the claim wrote the sign.
+  // The direction word must be in the figure's own clause: "Despite a loss in
+  // customers, net income was $3.2 million" says nothing about net income's
+  // sign (Codex on #182).
+  return quantities(claim).filter((q) => !statedIn(q, ctx) && !statedAsLoss(q, claim, ctx));
+}
+
+/**
+ * Whether `q`, a positive figure of `claim` with a loss / decline word in its
+ * own clause and no sign of its own, is `context`'s negative figure written
+ * the honest way (v31 R-03). Shared by the quote check and the ellipsis check
+ * (Codex on #182), so `Operating loss was $1.2 million` accounts for a skipped
+ * `($1,200,000)` as it accounts for a quoted one.
+ */
+export function statedAsLoss(q: Quantity, claim: string, context: readonly Quantity[]): boolean {
+  const text = claim.normalize("NFKC");
+  const at = text.indexOf(q.text);
+  return (
+    q.value > 0 &&
+    !(at >= 0 && DESTINATION_BEFORE.test(text.slice(0, at))) &&
+    !signedPositive(q.text) &&
+    LOSS_DIRECTION.test(clauseOf(text, q.text).replace(BOUND_ROLE, " ")) &&
+    statedIn({ ...q, value: -q.value, base: -q.base }, context)
+  );
 }

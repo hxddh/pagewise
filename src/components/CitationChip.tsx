@@ -118,7 +118,10 @@ export function CitationChip({ link, children }: { link: CitationLink; children?
   // the local verdict, never in place of it. Subscribed before any early
   // return: a hook after one breaks when the document arrives (16.0, B11).
   const review = useSyncExternalStore(subscribeReviews, () =>
-    env && link.quote && link.claim ? cachedReview(env.path, link.claim, link.quote, reviewBasis(check)) : null,
+    env && link.quote && link.claim
+      ? // The passage `withClaim` matched the sentence to (v31 R-19).
+        cachedReview(env.path, link.claim, link.quote, reviewBasis(withClaim(check, link.claim, link.quote, env.path, link.siblings)))
+      : null,
   );
 
   // The red chip's popover (24.0), plus quiet non-modal hover card (29.0).
