@@ -478,7 +478,7 @@ export function addFinding(path: string, input: NewFinding): Finding | null {
       ...(nextBody ? { body: nextBody } : {}),
       ...(input.source?.messageId ? { source: { messageId: input.source.messageId } } : {}),
     };
-    if (revived.body) markBodyPending(revived.id);
+    if (revived.body && revived.body !== struckMatch.body) markBodyPending(revived.id);
     mutate(
       path,
       existing.map((f) => (f.id === struckMatch.id ? revived : f)),

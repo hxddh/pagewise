@@ -51,8 +51,9 @@ function idOf(name: string): string {
   return name.slice(BODIES_DIR.length + 1, -ID_SUFFIX.length);
 }
 
-/** Remember that a finding's body must reach the sidecar. */
+/** A finding's body must reach the sidecar, even if this id was written before (v31 R-06). */
 export function markBodyPending(id: string): void {
+  stored.delete(id);
   pending.add(id);
 }
 
