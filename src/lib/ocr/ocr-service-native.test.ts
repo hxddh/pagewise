@@ -1,0 +1,101 @@
+import { beforeEach, describe, expect, it, vi } from "vitest";
+
+/**
+ * The native engine in the OCR service (v31): when Rust's engine loads, pages
+ * are read there and kept in their own section of the cache; when it does
+ * not, tesseract reads them exactly as before.
+ */
+const disk = new Map<string, string>();
+let available = true;
+const calls: Array<{ cmd: string; args: Record<string, unknown> }> = [];
+vi.mock("../invoke-cmd", () => ({
+  invokeCmd: vi.fn(async (cmd: string, args: Record<string, unknown> = {}) => {
+    calls.push({ cmd, args });
+    if (cmd === "ocr_cache_read") return disk.get(args.identity as string) ?? null;
+    if (cmd === "ocr_cache_write") disk.set(args.identity as string, args.json as string);
+    if (cmd === "ocr_native_status") return { available, revision: "oar-ocr-v0.7.0" };
+    if (cmd === "ocr_native_page") {
+      // One line, 200 px wide at 200 dpi on a Letter page: pixel → PDF as pdf.js would.
+      const s = 72 / 200;
+      return {
+        page: args.page,
+        width: 1700,
+        height: 2200,
+        toPdf: [s, 0, 0, -s, 0, 792],
+        lines: [{ text: "Native reading here", confidence: 0.97, quad: [[200, 300], [800, 300], [800, 340], [200, 340]] }],
+        confidence: 0.97,
+        ms: 5,
+      };
+    }
+    return null;
+  }),
+}));
+vi.mock("../runtime", () => ({ isTauriRuntime: () => true }));
+const recognizeCanvas = vi.fn(async (_c: unknown, _t: unknown, langs: string) => ({
+  text: `read with ${langs}`,
+  confidence: 90,
+  items: [{ text: langs, rect: { x: 1, y: 2, width: 3, height: 4 } }],
+}));
+vi.mock("./ocr-engine", () => ({
+  recognizeCanvas: (...a: [unknown, unknown, string]) => recognizeCanvas(...a),
+  terminateOcr: vi.fn(async () => {}),
+  terminateOcrSlot: vi.fn(async () => {}),
+}));
+vi.mock("../pdf", () => ({
+  readAuthorizedFileBytes: vi.fn(),
+  renderPageForOcr: vi.fn(async () => ({ canvas: { width: 1, height: 1 }, toPdf: (x: number, y: number) => [x, y] })),
+}));
+vi.mock("../doc-cache", () => ({ docCache: { get: () => ({ kind: "pdf", stamp: "stamp-1" }) } }));
+
+const { __resetOcrServiceForTests, configureOcr, flushOcr, ocrPage, restoreOcr } = await import("./ocr-service");
+const { __resetNativeOcrForTests } = await import("./ocr-native");
+const { encodeOcrDoc } = await import("./ocr-store");
+
+const PATH = "/scan.pdf";
+const ID = "fnv1a64:feedface:200";
+
+beforeEach(() => {
+  disk.clear();
+  calls.length = 0;
+  available = true;
+  recognizeCanvas.mockClear();
+  __resetOcrServiceForTests();
+  __resetNativeOcrForTests();
+  configureOcr({ enabled: true, languages: "eng" });
+});
+
+describe("local OCR with the native engine (v31)", () => {
+  it("reads the page in Rust, pinned to the open snapshot, and lays out its words", async () => {
+    await restoreOcr(PATH, ID);
+    const read = await ocrPage(PATH, 3);
+    expect(read?.text).toBe("Native reading here");
+    expect(read?.items.map((i) => i.text)).toEqual(["Native", "reading", "here"]);
+    // In PDF points: 200 px at 200 dpi is 72 pt; the line's top at 300 px is 792 − 108 pt.
+    expect(read!.items[0]!.rect.x).toBeCloseTo(72, 1);
+    expect(read!.items[0]!.rect.y + read!.items[0]!.rect.height).toBeCloseTo(792 - 108, 1);
+    expect(calls.find((c) => c.cmd === "ocr_native_page")?.args).toMatchObject({ path: PATH, page: 3, expectedStamp: "stamp-1", dpi: 200 });
+    expect(recognizeCanvas).not.toHaveBeenCalled();
+  });
+
+  it("keeps native readings in their own section, and ignores tesseract's on reopen", async () => {
+    // A file tesseract wrote before the upgrade.
+    disk.set(ID, encodeOcrDoc("eng", [{ page: 1, text: "old tesseract text", confidence: 80, ms: 1, items: [] }]));
+    expect(await restoreOcr(PATH, ID)).toEqual([]);
+    await ocrPage(PATH, 1);
+    await flushOcr(PATH);
+    const file = JSON.parse(disk.get(ID)!) as { sections: Record<string, unknown[]> };
+    expect(Object.keys(file.sections).sort()).toEqual(["eng", "native"]);
+
+    __resetOcrServiceForTests();
+    const back = await restoreOcr(PATH, ID);
+    expect(back.map((p) => p.text)).toEqual(["Native reading here"]);
+  });
+
+  it("reads with tesseract, as before, when the engine is unavailable", async () => {
+    available = false;
+    await restoreOcr(PATH, ID);
+    const read = await ocrPage(PATH, 2);
+    expect(read?.text).toBe("read with eng");
+    expect(calls.some((c) => c.cmd === "ocr_native_page")).toBe(false);
+  });
+});

@@ -17,6 +17,9 @@
 import { invokeCmd } from "../invoke-cmd";
 import type { PdfRect, TextItemRect } from "../types";
 import type { OcrLanguages } from "./ocr-engine";
+
+/** A section of a document's OCR file: tesseract's per model set, or the native engine's (v31). */
+export type OcrSection = OcrLanguages | "native";
 import type { OcrPage } from "./ocr-result";
 
 const VERSION = 2;
@@ -90,7 +93,7 @@ function sectionsOf(json: string | null): Record<string, EncodedPage[]> {
  * `pages` as the section for `langs`, with every other section of `existing`
  * (the file as it is on disk) kept.
  */
-export function encodeOcrDoc(langs: OcrLanguages, pages: Iterable<StoredOcrPage>, existing: string | null = null): string {
+export function encodeOcrDoc(langs: OcrSection, pages: Iterable<StoredOcrPage>, existing: string | null = null): string {
   const out: EncodedDoc = { v: VERSION, sections: { ...sectionsOf(existing), [langs]: encodePages(pages) } };
   return JSON.stringify(out);
 }
@@ -125,7 +128,7 @@ function decodePage(raw: unknown): StoredOcrPage | null {
 }
 
 /** The pages a stored document holds for `langs`; [] when it has none or is unusable. */
-export function decodeOcrDoc(json: string, langs: OcrLanguages): StoredOcrPage[] {
+export function decodeOcrDoc(json: string, langs: OcrSection): StoredOcrPage[] {
   const pages: StoredOcrPage[] = [];
   for (const p of sectionsOf(json)[langs] ?? []) {
     const decoded = decodePage(p);
@@ -134,7 +137,7 @@ export function decodeOcrDoc(json: string, langs: OcrLanguages): StoredOcrPage[]
   return pages;
 }
 
-export async function readOcrDoc(identity: string, langs: OcrLanguages): Promise<StoredOcrPage[]> {
+export async function readOcrDoc(identity: string, langs: OcrSection): Promise<StoredOcrPage[]> {
   try {
     const json = await invokeCmd<string | null>("ocr_cache_read", { identity });
     return json ? decodeOcrDoc(json, langs) : [];
@@ -146,7 +149,7 @@ export async function readOcrDoc(identity: string, langs: OcrLanguages): Promise
 /** Writes to one file, in order: each reads the file the one before it wrote. */
 const writes = new Map<string, Promise<void>>();
 
-export function writeOcrDoc(identity: string, langs: OcrLanguages, pages: Iterable<StoredOcrPage>): Promise<void> {
+export function writeOcrDoc(identity: string, langs: OcrSection, pages: Iterable<StoredOcrPage>): Promise<void> {
   const snapshot = [...pages];
   const run = async () => {
     // A read that fails is not an empty file. Until 22.0 it was taken for one,

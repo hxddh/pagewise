@@ -247,6 +247,12 @@ fn turn(page: &RenderedPage, quarter: u8) -> Result<RenderedPage, String> {
         .map_err(|e| format!("turned page could not be prepared: {e}"))
 }
 
+// Held in Tauri state behind a Mutex, which needs the engine to be Send.
+const _: fn() = || {
+    fn send<T: Send>() {}
+    send::<NativeOcr>();
+};
+
 /// The affine coefficients of a bitmap→PDF transform, read off three points.
 fn coefficients(t: &PageTransform) -> [f64; 6] {
     let o = t.pixel_to_page(0.0, 0.0);
@@ -262,7 +268,8 @@ pub fn bundled_paths(resource_dir: &Path) -> OcrPaths {
     paths_in(&resource_dir.join("ocr"))
 }
 
-fn paths_in(dir: &Path) -> OcrPaths {
+/// The runtime pieces laid out in one directory, as in the bundle's `ocr/`.
+pub fn paths_in(dir: &Path) -> OcrPaths {
     #[cfg(target_os = "windows")]
     let (ort, pdfium) = ("onnxruntime.dll", "pdfium.dll");
     #[cfg(target_os = "macos")]

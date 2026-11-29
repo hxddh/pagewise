@@ -19,7 +19,8 @@ import { docCache } from "../doc-cache";
 import { bothModelsWin, CJK_RETRY_CONFIDENCE, doubtfulInEnglish, MIN_PROBE_CHARS } from "./ocr-language";
 import { readAuthorizedFileBytes, renderPageForOcr } from "../pdf";
 import { recognizeCanvas, terminateOcr, terminateOcrSlot, type OcrLanguages } from "./ocr-engine";
-import { flushOcrStoreWrites, readOcrDoc, writeOcrDoc, type StoredOcrPage } from "./ocr-store";
+import { flushOcrStoreWrites, readOcrDoc, writeOcrDoc, type OcrSection, type StoredOcrPage } from "./ocr-store";
+import { nativeOcrAvailable, recognizeNative } from "./ocr-native";
 import { ocrDpiFor } from "./ocr-result";
 import type { PageText, TextItemRect } from "../types";
 import { ocrTextReplaced } from "./ocr-events";
@@ -137,14 +138,14 @@ interface DocState {
   flushTimer: ReturnType<typeof setTimeout> | null;
   dirty: boolean;
   /** Pages read with models the document has since left, whose write failed: tried again at the next flush. */
-  held: { langs: OcrLanguages; pages: StoredOcrPage[] }[];
+  held: { langs: OcrSection; pages: StoredOcrPage[] }[];
   /**
    * The models each page in `pages` was read with (21.1.2). A page read with
    * English before the document switched stays on screen, but is not written
    * into the both-models section: there it would be trusted as a both-models
    * reading and never read again.
    */
-  readWith: Map<number, OcrLanguages>;
+  readWith: Map<number, OcrSection>;
 }
 
 const docs = new Map<string, DocState>();
@@ -158,8 +159,11 @@ function stateFor(path: string): DocState {
   return s;
 }
 
-function langsFor(state: DocState): OcrLanguages {
-  return state.langs ?? languages;
+/** Set once the native engine has answered (v31); until then, and when it is unavailable, tesseract. */
+let native = false;
+
+function langsFor(state: DocState): OcrSection {
+  return native ? "native" : (state.langs ?? languages);
 }
 
 /** Probes that did not help before a document stops trying (a photo, a form). */
@@ -173,7 +177,7 @@ function meanConfidence(pages: readonly StoredOcrPage[]): number | null {
 }
 
 /** The pages read with `langs`: what may be written to that section. */
-function pagesReadWith(state: DocState, langs: OcrLanguages): StoredOcrPage[] {
+function pagesReadWith(state: DocState, langs: OcrSection): StoredOcrPage[] {
   return [...state.pages.values()].filter((p) => (state.readWith.get(p.page) ?? langs) === langs);
 }
 
@@ -196,8 +200,11 @@ export async function restoreOcr(path: string, identity?: string): Promise<PageT
   const state = stateFor(path);
   if (identity) state.identity = identity;
   if (!enabled || !identity) return [];
+  native = await nativeOcrAvailable();
+  // Natively read pages only: tesseract's are re-read by the new engine in the
+  // background rather than trusted (v31, A11).
   let stored = await readOcrDoc(identity, langsFor(state));
-  if (languages === "eng" && !state.langs) {
+  if (!native && languages === "eng" && !state.langs) {
     // Both sections can exist for a reader who changed the interface
     // language; English wins unless what it read is what a Chinese page reads
     // like to it.
@@ -369,7 +376,14 @@ function pump(): void {
 async function recognize(path: string, page: number, slot: number, signal?: AbortSignal): Promise<StoredOcrPage | null> {
   const started = performance.now();
   const state = stateFor(path);
-  const langs = langsFor(state);
+  native = await nativeOcrAvailable();
+  if (native) {
+    // One model reads Chinese and English: no second reading (v31).
+    const read = await withPageTimeout(recognizeNative(path, page, ocrDpiFor(languages)));
+    state.readWith.set(page, "native");
+    return { ...read, page, ms: performance.now() - started };
+  }
+  const langs = state.langs ?? languages;
   const first = await withPageTimeout(recognizeWith(path, page, slot, langs, signal));
   if (!first || langs !== "eng") {
     if (first) state.readWith.set(page, langs);

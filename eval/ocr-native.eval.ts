@@ -10,9 +10,8 @@
  * both are scored with the same quotes, the same `locateQuote` and the same
  * altered-quote negatives, so the only difference is the recogniser.
  *
- * PP-OCR detects text lines, not words. A line is split into word boxes in
- * proportion to character count, which is what `ocrPageFrom` and the
- * reading-order matcher expect (14.0: word runs locate more than line runs).
+ * PP-OCR detects text lines, not words: they are laid out with the app's own
+ * `nativeLayout` (src/lib/ocr/ocr-native.ts), as the app does.
  *
  * Reported, not gated: it decides whether native OCR is worth a v32 theme.
  * Skips itself when the native results have not been produced.
@@ -21,11 +20,11 @@ import { describe, expect, it } from "vitest";
 import { existsSync, readFileSync, statSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { locateQuote } from "../src/lib/quote-locate";
-import { flatPixelToPdf, ocrPageFrom, type OcrPage, type OcrPageIn, type OcrWordIn } from "../src/lib/ocr/ocr-result";
+import { flatPixelToPdf, ocrPageFrom, type OcrPage, type OcrPageIn } from "../src/lib/ocr/ocr-result";
+import { nativeLayout } from "../src/lib/ocr/ocr-native";
 import { corpusFiles, CORPUS, loadDoc, OUT, type DumpDoc } from "./lib/corpus";
 import { NEGATIVES, quotesFor, rng, type Quote } from "./lib/quotes";
 
-const CJK = /[㐀-鿿豈-﫿]/;
 const isZh = (id: string) => id.startsWith("contract-zh");
 const dpiOf = (id: string) => (isZh(id) ? 300 : 200);
 const scans = (id: string) => join(OUT, dpiOf(id) === 200 ? "scans" : "scans-300");
@@ -37,62 +36,8 @@ interface ScanPage { page: number; image: string; origin: [number, number]; heig
 interface NativeSpan { text: string; confidence: number; quad: Array<[number, number]> }
 interface NativeRead { ms: number; spans: NativeSpan[] }
 
-/** Split a detected line into word boxes, in proportion to character count. */
-function wordsOf(span: NativeSpan): OcrWordIn[] {
-  const xs = span.quad.map((p) => p[0]);
-  const ys = span.quad.map((p) => p[1]);
-  const [x0, x1, y0, y1] = [Math.min(...xs), Math.max(...xs), Math.min(...ys), Math.max(...ys)];
-  const text = span.text.trim();
-  if (!text) return [];
-  // Latin words split at spaces; a run of CJK stays one word, as tesseract groups it.
-  const tokens = [...text.matchAll(/\S+/g)];
-  const perChar = (x1 - x0) / Math.max(1, [...text].length);
-  // Boxes touch (each runs to the next word's start): PP-OCR has already split
-  // lines at column gutters, so no gap inside one of its lines may read as one.
-  const starts = tokens.map((m) => [...text.slice(0, m.index)].length);
-  return tokens.map((m, i) => ({
-    text: m[0],
-    confidence: span.confidence * 100,
-    bbox: { x0: x0 + starts[i]! * perChar, x1: i + 1 < tokens.length ? x0 + starts[i + 1]! * perChar : x1, y0, y1 },
-  }));
-}
-
-/**
- * Line assembly: PP-OCR detects a widely spaced heading as one box per word.
- * Boxes on the same row whose gap is under one text height belong to one line
- * (a column gutter is wider than that relative to body text). Without this, the
- * word boxes of a centred title straddle the gutter and `ocrPageFrom` refuses
- * the page's two-column order. An integration needs the same step.
- */
-function assembleLines(spans: NativeSpan[]): NativeSpan[][] {
-  const box = (s: NativeSpan) => {
-    const xs = s.quad.map((p) => p[0]);
-    const ys = s.quad.map((p) => p[1]);
-    return { x0: Math.min(...xs), x1: Math.max(...xs), y0: Math.min(...ys), y1: Math.max(...ys) };
-  };
-  const lines: NativeSpan[][] = [];
-  for (const s of spans) {
-    const b = box(s);
-    const h = b.y1 - b.y0;
-    const line = lines.find((l) => {
-      const last = box(l[l.length - 1]!);
-      const lh = last.y1 - last.y0;
-      const sameRow = Math.abs((last.y0 + last.y1) / 2 - (b.y0 + b.y1) / 2) < Math.min(h, lh) * 0.5;
-      const gap = b.x0 - last.x1;
-      return sameRow && gap >= 0 && gap < Math.max(h, lh);
-    });
-    if (line) line.push(s);
-    else lines.push([s]);
-  }
-  return lines;
-}
-
 function nativePage(read: NativeRead): OcrPageIn {
-  return {
-    blocks: [
-      { paragraphs: assembleLines(read.spans).map((line) => ({ lines: [{ words: line.flatMap(wordsOf) }] })) },
-    ],
-  };
+  return nativeLayout(read.spans);
 }
 
 type Category = "proseEn" | "proseZh" | "twoColumn" | "table" | "fetched";
