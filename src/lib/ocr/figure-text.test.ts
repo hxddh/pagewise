@@ -104,4 +104,16 @@ describe("text inside figures (v31 A4)", () => {
     expect(docCache.addFigureText(PATH, 1, "again")).toBe(false);
     expect(docCache.getPages(PATH)[0]!.text.split(FIGURE_TEXT_HEADING)).toHaveLength(2);
   });
+
+  it("drops the old runs when a recompiled file has no figures", async () => {
+    load();
+    await readFigureText(PATH);
+    expect(figureRuns(PATH, 1)).toHaveLength(3);
+    docCache.set({ ...docCache.get(PATH)!, stamp: "s2", figures: [] });
+    expect(figureRuns(PATH, 1)).toEqual([]);
+    await readFigureText(PATH);
+    // Not kept for a later snapshot that happens to share the old stamp either.
+    docCache.set({ ...docCache.get(PATH)!, stamp: "s1" });
+    expect(figureRuns(PATH, 1)).toEqual([]);
+  });
 });

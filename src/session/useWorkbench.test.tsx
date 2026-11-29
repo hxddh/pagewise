@@ -52,6 +52,7 @@ vi.mock("../lib/ocr/ocr-service", () => ({
   forgetOcr: vi.fn(),
   restoreOcr: vi.fn(async () => []),
 }));
+vi.mock("../lib/ocr/figure-text", () => ({ forgetFigureText: vi.fn() }));
 vi.mock("../lib/citation-check", () => ({ checkCitation: vi.fn() }));
 vi.mock("../lib/claim-review", () => ({ loadReviews: vi.fn(async () => undefined), clearReviews: vi.fn() }));
 vi.mock("../lib/finding-anchors", () => ({
@@ -260,6 +261,7 @@ describe("useWorkbench hot reload (v31)", () => {
     const { loadReviews } = await import("../lib/claim-review");
     const { restoreOcr } = await import("../lib/ocr/ocr-service");
     const { clearPdfCache } = await import("../lib/pdf");
+    const { forgetFigureText } = await import("../lib/ocr/figure-text");
     vi.mocked(scheduleIndex).mockClear();
     vi.mocked(loadReviews).mockClear();
 
@@ -271,6 +273,7 @@ describe("useWorkbench hot reload (v31)", () => {
     expect(vi.mocked(scheduleIndex).mock.calls.some(([d]) => (d as LoadedDocument).path === "/a.pdf")).toBe(true);
     expect(vi.mocked(loadReviews)).toHaveBeenCalledWith("/a.pdf", "stamp-a.pdf");
     expect(vi.mocked(restoreOcr)).toHaveBeenCalledWith("/a.pdf", docA.identity);
+    expect(vi.mocked(forgetFigureText)).toHaveBeenCalledWith("/a.pdf");
     // Torn down before the load, and again on the way back, so the render rereads the restored snapshot.
     expect(vi.mocked(clearPdfCache).mock.calls.filter(([p]) => p === "/a.pdf").length).toBeGreaterThanOrEqual(2);
   });

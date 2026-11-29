@@ -13,6 +13,7 @@ import { flushFindings, loadFindings, subscribeFindings } from "../lib/finding-s
 import { flushIndexStore, forgetIndexIdentity } from "../lib/index-store";
 import { unsavedWrites } from "../lib/store-health";
 import { flushOcrService, forgetOcr, restoreOcr } from "../lib/ocr/ocr-service";
+import { forgetFigureText } from "../lib/ocr/figure-text";
 import { checkCitation } from "../lib/citation-check";
 import { clearReviews, loadReviews } from "../lib/claim-review";
 import { prewarmPlacements } from "../lib/finding-anchors";
@@ -450,6 +451,7 @@ export function useWorkbench(): Workbench {
       if (wasReload) {
         cancelIndex(path);
         forgetOcr(path);
+        forgetFigureText(path);
         clearDocumentIndexState(path);
         forgetIndexIdentity(path);
         clearSearchFoldCache();

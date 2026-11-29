@@ -32,9 +32,11 @@ interface FigureState {
 
 const docs = new Map<string, FigureState>();
 
-/** The runs read inside a page's figures, when they have been. */
+/** The runs read inside a page's figures, when they have been, for the snapshot open now. */
 export function figureRuns(path: string, page: number): TextItemRect[] {
-  return docs.get(path)?.pages.get(page)?.items ?? [];
+  const state = docs.get(path);
+  if (!state || state.stamp !== docCache.get(path)?.stamp) return [];
+  return state.pages.get(page)?.items ?? [];
 }
 
 function apply(path: string, read: StoredOcrPage): void {
@@ -50,7 +52,7 @@ export async function readFigureText(path: string): Promise<void> {
   if (!doc || doc.kind !== "pdf" || !doc.identity || !ocrEnabled()) return;
   const prior = docs.get(path);
   if (prior && prior.identity === doc.identity && prior.stamp === doc.stamp) return;
-  prior?.abort.abort();
+  forgetFigureText(path);
   const candidates = pagesWithFigures(doc.figures);
   if (candidates.length === 0 || !(await nativeOcrAvailable())) return;
   const state: FigureState = { identity: doc.identity, stamp: doc.stamp, pages: new Map(), abort: new AbortController() };
