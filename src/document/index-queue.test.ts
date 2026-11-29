@@ -2,7 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 // Shared, hoisted mock state (vi.mock factories run before imports).
 const h = vi.hoisted(() => ({
-  store: new Map<string, { kind: string; pages: { page: number; text: string }[] }>(),
+  store: new Map<string, { kind: string; pages: { page: number; text: string }[]; stamp?: string }>(),
   events: [] as Array<Record<string, unknown>>,
   pending: [] as Array<{ resolve: (v: string) => void; reject: (e: unknown) => void }>,
   visionMode: { current: "immediate" as "immediate" | "manual" },
@@ -41,7 +41,7 @@ vi.mock("../lib/doc-cache", () => ({
   docCache: {
     get: (path: string) => {
       const d = h.store.get(path);
-      return d ? { path, name: "doc", kind: d.kind, pages: d.pages } : undefined;
+      return d ? { path, name: "doc", kind: d.kind, pages: d.pages, ...(d.stamp ? { stamp: d.stamp } : {}) } : undefined;
     },
     getPages: (path: string) => h.store.get(path)?.pages ?? [],
     has: (path: string) => h.store.has(path),
@@ -433,6 +433,27 @@ describe("explicit read vs. background generation", () => {
 
     expect(h.store.get(path)?.pages.find((pg) => pg.page === 5)?.text).toBe("z".repeat(50));
     expect(statusesFor(path, 5)).toContain("done");
+  });
+});
+
+describe("a reload committed while a page is read (v31 R-09)", () => {
+  it("does not write or persist the old file's vision text into the new snapshot", async () => {
+    const path = uniquePath();
+    seed(path, 2);
+    h.store.get(path)!.stamp = "stamp-old";
+    h.visionMode.current = "manual";
+    const { rememberIndexedPage } = await import("../lib/index-store");
+
+    const p = ensurePageIndexed(path, 2);
+    await vi.waitFor(() => expect(h.pending.length).toBe(1));
+    // The recompiled file is committed: same path, new stamp, its page 2 still unread.
+    h.store.get(path)!.stamp = "stamp-new";
+    h.pending[0]!.resolve("w".repeat(50));
+    await p;
+
+    expect(h.store.get(path)?.pages.find((pg) => pg.page === 2)?.text).toBe("");
+    expect(vi.mocked(rememberIndexedPage)).not.toHaveBeenCalled();
+    expect(statusesFor(path, 2)).not.toContain("done");
   });
 });
 
