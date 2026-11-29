@@ -1,9 +1,8 @@
-import { pickBetterPageText } from "./page-text-merge";
+import { mergePageTextsOnReload, pickBetterPageText } from "./page-text-merge";
 import type { LoadedDocument, PageText, PageTextSource } from "./types";
 import { searchDocumentPages } from "./document-search";
 import { clearDocumentIndexState } from "./index-events";
 import { flushIndexStore } from "./index-store";
-import { mergePageTextsOnReload, pagesTextChanged } from "./page-text-merge";
 
 type DocCacheListener = (path: string) => void;
 
@@ -55,12 +54,10 @@ class DocCache {
     }
     const existing = this.docs.get(doc.path);
     let nextDoc = doc;
-    if (existing) {
+    // Merge within one snapshot only: a new stamp's text replaces the old (v31 R-01).
+    if (existing && existing.stamp === doc.stamp) {
       const mergedPages = mergePageTextsOnReload(existing.pages, doc.pages);
       nextDoc = { ...doc, pages: mergedPages };
-      if (pagesTextChanged(existing.pages, mergedPages)) {
-        /* page text updated on reload */
-      }
     }
     const tablePages = mergeTablePages(nextDoc.tablePages, nextDoc.pages);
     if (tablePages !== undefined) {

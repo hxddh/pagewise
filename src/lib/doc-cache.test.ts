@@ -97,3 +97,43 @@ describe("invalidateIndexedPageText", () => {
     expect(docCache.get(PATH)?.tablePages).toEqual([]);
   });
 });
+
+describe("a document recompiled under the same path (v31 R-01)", () => {
+  const doc = (stamp: string, pages: LoadedDocument["pages"]): LoadedDocument => ({
+    path: "/tmp/paper.pdf",
+    name: "paper.pdf",
+    kind: "pdf",
+    pages,
+    totalPages: pages.length,
+    stamp,
+  });
+  const native = (page: number, text: string) => ({ page, text, source: "native" as const });
+
+  it("takes the new snapshot's text, not the longer or older one", () => {
+    docCache.set(
+      doc("s0", [
+        native(1, "We enrolled 40 participants across three clinical sites in total."),
+        native(2, "Second page of the first version, long enough to count as usable text."),
+        native(3, "Third page that the recompiled version no longer has at all, removed."),
+      ]),
+    );
+    // A hot reload: same path, new stamp, one page fewer, a figure changed.
+    docCache.set(
+      doc("s1", [
+        native(1, "We enrolled 52 participants across three clinical sites in total."),
+        native(2, "Second page of the second version, long enough to count as usable."),
+      ]),
+    );
+    const pages = docCache.get("/tmp/paper.pdf")!.pages;
+    expect(pages.map((p) => p.page)).toEqual([1, 2]);
+    expect(pages[0]!.text).toContain("52 participants");
+    expect(pages[1]!.text).toContain("second version");
+  });
+
+  it("still merges within one snapshot (vision text landing after open)", () => {
+    docCache.set(doc("s2", [native(1, "")]));
+    docCache.set(doc("s2", [{ page: 1, text: "Text a vision model read off this scanned page.", source: "vision" }]));
+    docCache.set(doc("s2", [native(1, "")]));
+    expect(docCache.get("/tmp/paper.pdf")!.pages[0]!.source).toBe("vision");
+  });
+});
