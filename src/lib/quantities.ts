@@ -361,7 +361,12 @@ export function quantities(input: string, options: { implicit?: boolean } = {}):
     const meridiem = m[3]?.toLowerCase();
     if (meridiem && (hour < 1 || hour > 12)) continue;
     const h24 = meridiem === "p" ? (hour % 12) + 12 : meridiem === "a" ? hour % 12 : hour;
-    push(m.index!, m.index! + m[0].length, h24 + minute / 60, "", "", "clock");
+    // A signed one is a UTC offset (`UTC -05:00`), and its sign is half of it (Codex on #182).
+    // Not the dash of a range (`9:00-17:00`): the sign follows a space, a bracket or UTC/GMT.
+    const signed = /(?:^|[\s(]|UTC|GMT)([+\-\u2212])\s?$/i.exec(text.slice(Math.max(0, m.index! - 5), m.index!));
+    const start = signed ? m.index! - signed[0].length + signed[0].indexOf(signed[1]!) : m.index!;
+    const sign = signed && signed[1] !== "+" ? -1 : 1;
+    push(start, m.index! + m[0].length, sign * (h24 + minute / 60), "", "", "clock");
   }
   for (const m of text.matchAll(QUARTER_RE)) {
     const n = parseIntOrCn(m[1] ?? m[2]!);

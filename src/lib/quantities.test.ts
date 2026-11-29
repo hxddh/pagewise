@@ -185,3 +185,18 @@ describe("a level reached after a decline keeps its sign (Codex on #182)", () =>
     expect(unstatedQuantities("Operating margin fell by 5%", "Operating margin change: -5%.")).toEqual([]);
   });
 });
+
+describe("a UTC offset keeps its sign (Codex on #182)", () => {
+  it("catches a reversed offset", () => {
+    expect(unstatedQuantities("The meeting starts at 10:00 (UTC +05:00)", "The meeting starts at 10:00 (UTC -05:00).").map((q) => q.text)).toEqual(["+05:00"]);
+    expect(unstatedQuantities("The meeting starts at 10:00 (UTC -05:00)", "The meeting starts at 10:00 (UTC -05:00).")).toEqual([]);
+    expect(unstatedQuantities("The meeting starts at 10:00", "The meeting starts at 10:00 a.m.")).toEqual([]);
+  });
+});
+
+describe("a time range is not a signed offset", () => {
+  it("reads the dash of 9:00-17:00 as a range", () => {
+    expect(unstatedQuantities("Open from 9:00 to 17:00", "Opening hours: 9:00-17:00.")).toEqual([]);
+    expect(unstatedQuantities("The call is at 10:00 GMT+01:00", "The call is at 10:00 GMT-01:00.").map((q) => q.text)).toEqual(["+01:00"]);
+  });
+});
