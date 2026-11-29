@@ -22,9 +22,7 @@ import { indexWholeDocument, pendingIndexPages } from "./document/index-queue";
 import { ocrEnabled } from "./lib/ocr/ocr-service";
 import { getVisionCallCount } from "./lib/usage-tracker";
 import type { ExportAvailability, ExportChoice } from "./components/ExportDialog";
-import { extractCitations, stripCitations } from "./lib/citations";
 import { visibleText } from "./lib/conversation-search";
-import { markdownToPlainText } from "./lib/markdown-text";
 import { activeFindings, subscribeFindings } from "./lib/finding-store";
 import { useAppCommands } from "./hooks/useAppCommands";
 import { useFollowAgent } from "./hooks/useFollowAgent";
@@ -43,6 +41,7 @@ import { previewJumpToPage } from "./lib/preview-actions";
 import { isOverlayOpen, isTypingTarget } from "./lib/shortcut-guards";
 import { seedDraft } from "./lib/active-selection";
 import type { RevealedCitation } from "./features/preview/CitationHighlight";
+import type { PdfRect } from "./lib/types";
 import "./styles/tokens.css";
 import "./styles/ui.css";
 import "./styles/preview.css";
@@ -283,6 +282,16 @@ function AppContent() {
     },
     [s.document],
   );
+  // A citation chip, in the panel or in the margin's answer: turn to its page
+  // and light its words, or say why nothing lit, in the chip's words (21.0).
+  const revealCitation = useCallback(
+    (target: number, rects: PdfRect[] | null, notice?: string, secondPage?: RevealedCitation["secondPage"]) => {
+      jumpToDocumentPage(target);
+      setRevealedCitation(rects ? { page: target, rects, secondPage, nonce: Date.now() } : null);
+      if (notice) showToast(notice);
+    },
+    [jumpToDocumentPage, showToast],
+  );
   const lastSeedRef = useRef<string | null>(null);
   const askAboutSelection = useCallback(
     (text: string) => {
@@ -499,16 +508,13 @@ function AppContent() {
       const hasCardOnViewingPage =
         marginNotes?.get(s.document.page)?.some((n) => n.messageId === m.id) ?? false;
       if (hasCardOnViewingPage) return null;
-      const citedPages = [
-        ...new Set(extractCitations(raw).flatMap((c) => c.pages)),
-      ].filter((p) => p >= 1 && p <= doc.totalPages && p !== s.document.page);
-      const text = markdownToPlainText(stripCitations(raw)).replace(/\s+/g, " ").trim();
-      if (!text) return null;
-      return { messageId: m.id, text, citedPages };
+      // The answer as written: the margin renders it as the panel does (v31.1).
+      return { messageId: m.id, text: raw };
     }
     return null;
   }, [
     doc,
+    zen,
     s.assistant.open,
     marginSessionActive,
     agent.messages.list,
@@ -801,6 +807,7 @@ function AppContent() {
                         onDismissReply: marginReply
                           ? () => setDismissedMarginReplyId(marginReply.messageId)
                           : undefined,
+                        onRevealCitation: revealCitation,
                         focusNonce: marginFocusNonce,
                         onDraftChange: setComposerDraft,
                         onSubmit: (text) => {
@@ -865,16 +872,7 @@ function AppContent() {
                               jumpToDocumentPage(target);
                               setRevealedFindingId(id);
                             },
-                            onRevealCitation: (target, rects, notice, secondPage) => {
-                              jumpToDocumentPage(target);
-                              setRevealedCitation(
-                                rects
-                                  ? { page: target, rects, secondPage, nonce: Date.now() }
-                                  : null,
-                              );
-                              // Nothing lit: say why, in the chip's words (21.0).
-                              if (notice) showToast(notice);
-                            },
+                            onRevealCitation: revealCitation,
                             onSelectMark: (target, id) => {
                               jumpToDocumentPage(target);
                               setSelectedMarkId(id);

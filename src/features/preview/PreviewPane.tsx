@@ -33,6 +33,7 @@ import { PageScroller, type SubPageScrollTarget } from "./PageScroller";
 import { PageGutter, type PageMarginBox } from "./PageGutter";
 import { ReadingLine } from "./ReadingLine";
 import { readRegion } from "./region-snapshot";
+import { MarginAsk, type MarginAskState } from "./MarginAsk";
 import { useMarkRevision } from "./useMarks";
 import { useRevealedCitation, useSearchHit } from "./useSearchHit";
 import { CitationHighlight, type RevealedCitation } from "./CitationHighlight";
@@ -46,7 +47,6 @@ import { clientRectToPageRect } from "./selection-quote";
 import { displayUrl, parseInternalGotoPage } from "../../lib/safe-link";
 import type { LoadedDocument, PdfRect } from "../../lib/types";
 import { Button } from "../../components/ui/Button";
-import { Input } from "../../components/ui/Field";
 import { PreviewToolbar } from "../../components/PreviewToolbar";
 import { ThumbnailSidebar } from "../../components/ThumbnailSidebar";
 import { OutlineSidebar } from "../../components/OutlineSidebar";
@@ -105,25 +105,7 @@ interface PreviewPaneProps {
    */
   marginColumn?: boolean;
   /** Floating Ask bar state when the chat column is closed (Living Margin). */
-  marginAsk?: {
-    visible: boolean;
-    draft: string;
-    busy: boolean;
-    progress?: string | null;
-    errorMessage?: string | null;
-    onDismissError?: () => void;
-    reply?: {
-      messageId: string;
-      text: string;
-      citedPages: number[];
-    } | null;
-    onDismissReply?: () => void;
-    focusNonce: number;
-    onDraftChange: (value: string) => void;
-    onSubmit: (text: string) => void;
-    onStop: () => void;
-    onDismiss?: () => void;
-  };
+  marginAsk?: MarginAskState;
   /** Read the pages the sweep left — the scan-all flow with its confirmation (22.0). */
   onReadRest?: () => void;
 }
@@ -173,7 +155,6 @@ function PreviewPaneInner({
     box: { left: string; top: string; width: string; height: string }; // % of the page, shown while it is read
     reading?: boolean;
   } | null>(null);
-  const marginInputRef = useRef<HTMLInputElement | null>(null);
   const markRevision = useMarkRevision(doc.path);
   // What the reader searched for when they jumped here, so the hit can be
   // marked on the page. Forgotten as soon as they navigate away from it — see
@@ -613,12 +594,6 @@ function PreviewPaneInner({
     if (askSel) setPendingRegion(null);
   }, [askSel]);
 
-  useEffect(() => {
-    if (!marginColumn || !marginAsk?.visible || marginAsk.focusNonce === 0) return;
-    const id = requestAnimationFrame(() => marginInputRef.current?.focus());
-    return () => cancelAnimationFrame(id);
-  }, [marginColumn, marginAsk?.visible, marginAsk?.focusNonce]);
-
   const handleLinkActivate = useCallback(
     (url: string) => {
       const gotoTarget = parseInternalGotoPage(url);
@@ -1000,114 +975,14 @@ function PreviewPaneInner({
           it outlives any one page being scrolled past. */}
       <ReadingLine path={doc.path} onReadRest={onReadRest} />
       {marginColumn && marginAsk?.visible && (
-        <div className="margin-ask-stack" onClick={(e) => e.stopPropagation()}>
-          {marginAsk.errorMessage && (
-            <div className="margin-ask-notice margin-ask-notice-error" role="alert">
-              <span className="margin-ask-notice-text">{marginAsk.errorMessage}</span>
-              {onOpenAiSettings && (
-                <Button variant="ghost" size="sm" onClick={onOpenAiSettings}>
-                  {t("settings.title")}
-                </Button>
-              )}
-              {marginAsk.onDismissError && (
-                <Button
-                  variant="ghost"
-                  size="sm"
-                  icon
-                  aria-label={t("agent.dismissError")}
-                  onClick={marginAsk.onDismissError}
-                >
-                  ×
-                </Button>
-              )}
-            </div>
-          )}
-          {!marginAsk.busy && marginAsk.reply && (
-            <div className="margin-reply-card" role="status" aria-live="polite">
-              <p className="margin-reply-text">{marginAsk.reply.text}</p>
-              <div className="margin-reply-actions">
-                {marginAsk.reply.citedPages.slice(0, 4).map((pNum) => (
-                  <Button
-                    key={pNum}
-                    variant="secondary"
-                    size="sm"
-                    onClick={() => jumpWithHistory(pNum)}
-                  >
-                    {t("preview.pageHit", { page: pNum })}
-                  </Button>
-                ))}
-                {onRevealMessage && (
-                  <Button
-                    variant="ghost"
-                    size="sm"
-                    onClick={() => onRevealMessage(marginAsk.reply!.messageId)}
-                  >
-                    {t("gutter.openInChat")}
-                  </Button>
-                )}
-                {marginAsk.onDismissReply && (
-                  <Button
-                    variant="ghost"
-                    size="sm"
-                    icon
-                    aria-label={t("common.dismiss")}
-                    onClick={marginAsk.onDismissReply}
-                  >
-                    ×
-                  </Button>
-                )}
-              </div>
-            </div>
-          )}
-          <form
-            className="margin-ask-bar"
-            onSubmit={(e) => {
-              e.preventDefault();
-              const text = marginAsk.draft.trim();
-              if (!text) return;
-              marginAsk.onSubmit(text);
-            }}
-          >
-            {marginAsk.busy && (
-              <span className="margin-ask-status" aria-live="polite">
-                <span className="margin-ask-dot" aria-hidden />
-                {marginAsk.progress || t("agent.thinking")}
-              </span>
-            )}
-            <Input
-              ref={marginInputRef}
-              size="sm"
-              className="margin-ask-input"
-              value={marginAsk.draft}
-              placeholder={marginAsk.busy ? t("agent.placeholderSteer") : t("zen.ask")}
-              aria-label={t("zen.ask")}
-              onChange={(e) => marginAsk.onDraftChange(e.target.value)}
-              onKeyDown={(e) => {
-                if (isImeComposing(e)) return;
-                if (e.key === "Escape" && marginAsk.onDismiss) {
-                  e.stopPropagation();
-                  marginAsk.onDismiss();
-                }
-              }}
-            />
-            {marginAsk.busy ? (
-              <>
-                {marginAsk.draft.trim() && (
-                  <Button type="submit" variant="secondary" size="sm">
-                    {t("agent.steer")}
-                  </Button>
-                )}
-                <Button type="button" variant="ghost" size="sm" onClick={marginAsk.onStop}>
-                  {t("agent.stop")}
-                </Button>
-              </>
-            ) : (
-              <Button type="submit" variant="primary" size="sm" disabled={!marginAsk.draft.trim()}>
-                {t("agent.send")}
-              </Button>
-            )}
-          </form>
-        </div>
+        <MarginAsk
+          ask={marginAsk}
+          path={doc.path}
+          totalPages={totalPages}
+          onJump={jumpWithHistory}
+          onOpenAiSettings={onOpenAiSettings}
+          onRevealMessage={onRevealMessage}
+        />
       )}
     </>
   );
