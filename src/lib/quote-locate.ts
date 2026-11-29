@@ -12,7 +12,8 @@ export const MIN_QUOTE_CHARS = 6;
 export const MAX_QUOTE_ITEMS = 40;
 
 export type LocateOutcome =
-  | { status: "located"; items: TextItemRect[]; rects: PdfRect[] }
+  /** `skipped`: for an elided quote, the page's words each ellipsis stands for (v31 R-04). */
+  | { status: "located"; items: TextItemRect[]; rects: PdfRect[]; skipped?: string[] }
   | { status: "absent" }
   | { status: "uncheckable" }
   | { status: "unreadable" };
@@ -54,6 +55,8 @@ interface FoldedPage {
   parts: string[];
   runStart: number[];
   runEnd: number[];
+  /** Each folded character's offset in its run's text. */
+  offAt: number[];
 }
 
 const foldedCache = new WeakMap<readonly TextItemRect[], FoldedPage>();
@@ -64,17 +67,19 @@ function foldItems(items: readonly TextItemRect[]): FoldedPage {
   let folded = "";
   const itemAt: number[] = [];
   const parts: string[] = [];
+  const offAt: number[] = [];
   for (let i = 0; i < items.length; i += 1) {
-    const { folded: part } = fold(items[i]!.text.normalize("NFC"));
+    const { folded: part, source } = fold(items[i]!.text.normalize("NFC"));
     parts.push(part);
     folded += part;
     for (let k = 0; k < part.length; k += 1) itemAt.push(i);
+    offAt.push(...source);
   }
   const runStart: number[] = [];
   const runEnd: number[] = [];
   for (let c = itemAt.length - 1; c >= 0; c -= 1) runStart[itemAt[c]!] = c;
   for (let c = 0; c < itemAt.length; c += 1) runEnd[itemAt[c]!] = c + 1;
-  const entry: FoldedPage = { folded, itemAt, parts, runStart, runEnd };
+  const entry: FoldedPage = { folded, itemAt, parts, runStart, runEnd, offAt };
   foldedCache.set(items, entry);
   return entry;
 }
@@ -120,13 +125,13 @@ export function locateQuoteAll(
   items: readonly TextItemRect[],
   quote: string,
   maxMatches = 6,
-): Array<{ items: TextItemRect[]; rects: PdfRect[] }> {
+): Array<{ items: TextItemRect[]; rects: PdfRect[]; skipped?: string[] }> {
   quote = trimEdges(quote);
   const { folded: needle } = fold(quote.normalize("NFC"));
   if (needle.length < MIN_QUOTE_CHARS || items.length === 0) return [];
 
   const page = foldItems(items);
-  const matches: Array<{ items: TextItemRect[]; rects: PdfRect[] }> = [];
+  const matches: Array<{ items: TextItemRect[]; rects: PdfRect[]; skipped?: string[] }> = [];
   let from = 0;
   while (matches.length < maxMatches) {
     const at = page.folded.indexOf(needle, from);
@@ -148,7 +153,7 @@ export function locateQuoteAll(
 
   const elided = locateElided(items, quote, page);
   if (elided?.status === "located") {
-    matches.push({ items: elided.items, rects: elided.rects });
+    matches.push({ items: elided.items, rects: elided.rects, ...(elided.skipped ? { skipped: elided.skipped } : {}) });
   }
   return matches;
 }
@@ -234,14 +239,14 @@ function locateElided(
   };
 
   let visits = 0;
-  const search = (idx: number, prevEnd: number, prevRun: number): number[][] | null => {
+  const search = (idx: number, prevEnd: number, prevRun: number): PartMatch[] | null => {
     if (idx >= parts.length) return [];
     if (visits > 160) return null;
     for (const cand of candidatesFor(parts[idx]!, prevEnd)) {
       visits += 1;
       if (!validElisionTransition(prevRun, cand.runs[0]!, cand.usedChain)) continue;
       const rest = search(idx + 1, cand.end, cand.runs[cand.runs.length - 1]!);
-      if (rest !== null) return [cand.runs, ...rest];
+      if (rest !== null) return [cand, ...rest];
     }
     return null;
   };
@@ -249,9 +254,27 @@ function locateElided(
   const matched = search(0, -1, -1);
   if (!matched) return null;
   const runSet = new Set<number>();
-  for (const group of matched) for (const r of group) runSet.add(r);
+  for (const group of matched) for (const r of group.runs) runSet.add(r);
   const span = [...runSet].sort((a, b) => a - b).slice(0, MAX_QUOTE_ITEMS).map((i) => items[i]!);
-  return { status: "located", items: span, rects: span.map((item) => item.rect) };
+  const skipped = matched.slice(1).map((m, k) => skippedText(items, page, matched[k]!.end, m.start));
+  return { status: "located", items: span, rects: span.map((item) => item.rect), skipped };
+}
+
+/**
+ * The page's words between two folded offsets, as written (v31 R-04). An
+ * ellipsis may stand for up to `ELISION_MAX_GAP` characters, and until v31
+ * nobody read them: "The Buyer shall … reimburse the Seller" was found, and
+ * shown verified, over "shall not be required to reimburse".
+ */
+function skippedText(items: readonly TextItemRect[], page: FoldedPage, from: number, to: number): string {
+  if (to <= from) return "";
+  const first = page.itemAt[from]!;
+  const last = page.itemAt[to - 1]!;
+  const head = page.offAt[from]!;
+  const tail = page.offAt[to - 1]! + 1;
+  if (first === last) return items[first]!.text.slice(head, tail);
+  const middle = items.slice(first + 1, last).map((it) => it.text);
+  return [items[first]!.text.slice(head), ...middle, items[last]!.text.slice(0, tail)].join(" ");
 }
 
 /**

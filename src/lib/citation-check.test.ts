@@ -224,6 +224,17 @@ describe("tallyCitations", () => {
   });
 });
 
+describe("an ellipsis over a negation (v31 R-04)", () => {
+  it("is not a clean find when the sentence drops what the ellipsis skipped", async () => {
+    pages[1] = [run("The Buyer shall not be required to reimburse the Seller for freight charges.")];
+    const quote = "The Buyer shall … reimburse the Seller for freight";
+    const lie = await checkAnswer(PATH, 3, `The Buyer reimburses the Seller for freight〔p1 "${quote}"〕.`);
+    expect(lie).toMatchObject({ total: 1, mismatch: 1 });
+    const honest = await checkAnswer(PATH, 3, `The Buyer does not have to reimburse the Seller for freight〔p1 "${quote}"〕.`);
+    expect(honest).toMatchObject({ total: 1, located: 1 });
+  });
+});
+
 describe("verifiedSentences", () => {
   it("returns every located sentence once, and terminates", async () => {
     // Regression: a shared global regex had its lastIndex reset inside this

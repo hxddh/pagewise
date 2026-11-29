@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { polarityMismatch } from "./polarity-check";
+import { elisionDoubts, polarityMismatch } from "./polarity-check";
 import { locateQuote } from "./quote-locate";
 
 /**
@@ -53,6 +53,25 @@ describe("polarityMismatch — three-letter verbs (v31 B5)", () => {
     expect(polarityMismatch("The Tenant may not pay late.", "The Tenant shall not pay late.")).toEqual([]);
     expect(polarityMismatch("The Tenant must pay the rent.", "The Tenant shall pay the rent and shall not pay late.")).toEqual([]);
     expect(polarityMismatch("The Tenant shall not let the premises.", "The Tenant may not let the premises.")).toEqual([]);
+  });
+});
+
+describe("elisionDoubts — what an ellipsis left out (v31 R-04)", () => {
+  it("names a negation, exception or number the sentence does not carry", () => {
+    expect(elisionDoubts("The Buyer must reimburse the Seller.", ["not be required to"])).toEqual(["… not …"]);
+    expect(elisionDoubts("Refunds are available within 14 days.", [", except digital downloads,"])).toEqual(["… except …"]);
+    expect(elisionDoubts("The Seller refunds the deposit.", ["50% of"])).toEqual(["… 50% …"]);
+    expect(elisionDoubts("甲方会退还乙方已支付的定金", ["不"])).toEqual(["… 不 …"]);
+    expect(elisionDoubts("乙方可以转让", ["，不得"])).toEqual(["… 不得 …"]);
+  });
+
+  it("accepts what the sentence itself says", () => {
+    expect(elisionDoubts("The Licensee may not assign without consent.", ["not, without prior written consent,"])).toEqual([]);
+    expect(elisionDoubts("The Seller doesn't refund it.", ["not"])).toEqual([]);
+    expect(elisionDoubts("The Seller refunds 50% of the deposit.", ["50% of"])).toEqual([]);
+    expect(elisionDoubts("甲方不得单方解除合同", ["不得"])).toEqual([]);
+    expect(elisionDoubts("The fee is payable monthly.", ["in advance and"])).toEqual([]);
+    expect(elisionDoubts("The fee is payable monthly.", undefined)).toEqual([]);
   });
 });
 

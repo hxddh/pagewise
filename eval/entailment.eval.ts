@@ -76,6 +76,7 @@ function checkMarkdownAgainstRuns(
       rects: outcome.rects,
       passage: candidates[0]?.passage ?? passageAround(items, outcome.rects),
       ...(candidates.length > 1 ? { candidates } : {}),
+      ...(outcome.skipped ? { skipped: outcome.skipped } : {}),
     });
   }
   return cites.map((c) => {
@@ -474,6 +475,70 @@ describe("honest quotes on revised pages (v31 R-02)", () => {
     expect(REVISIONS.length).toBeGreaterThanOrEqual(20);
     expect(alarms).toEqual({ struckIncluded: [], markupKept: [], struckOmitted: [] });
     expect(missed).toEqual([]);
+  });
+});
+
+/**
+ * An ellipsis hiding a negation (v31 R-04). Each quote is real words from its
+ * page with "…" standing for a negation, an exception or a number; the lie is
+ * the sentence that drops it, and must not check out clean. The honest twin
+ * says what the ellipsis skipped and must still be `located`.
+ */
+const ELIDED_NEGATIONS: ReadonlyArray<{ lang: "en" | "zh"; page: string; quote: string; lie: string; honest: string }> = [
+  { lang: "en", page: "The Licensee may not, without prior written consent, assign this Agreement to any third party.", quote: "The Licensee may … assign this Agreement to any third party", lie: "The Licensee may assign this Agreement to any third party", honest: "The Licensee may not assign this Agreement without prior written consent" },
+  { lang: "en", page: "The Seller will never, under any circumstances, refund the deposit paid by the Buyer.", quote: "The Seller will … refund the deposit paid by the Buyer", lie: "The Seller will refund the deposit paid by the Buyer", honest: "The Seller will never refund the deposit paid by the Buyer" },
+  { lang: "en", page: "Employees are entitled to overtime pay unless they hold a managerial position under the staff rules.", quote: "Employees are entitled to overtime pay … under the staff rules", lie: "Employees are entitled to overtime pay under the staff rules", honest: "Employees are entitled to overtime pay unless they hold a managerial position" },
+  { lang: "en", page: "The warranty covers all defects except those caused by misuse or accident during shipping.", quote: "The warranty covers all defects … during shipping", lie: "The warranty covers all defects arising during shipping", honest: "The warranty covers all defects except those caused by misuse or accident" },
+  { lang: "en", page: "The Supplier shall deliver the goods without charge for packaging to the Buyer's warehouse.", quote: "The Supplier shall deliver the goods … to the Buyer's warehouse", lie: "The Supplier delivers the goods to the Buyer's warehouse and charges for packaging", honest: "The Supplier delivers the goods to the Buyer's warehouse without a packaging charge" },
+  { lang: "en", page: "Members do not, as a rule, receive voting rights before their second year of membership.", quote: "Members do … receive voting rights before their second year of membership", lie: "Members receive voting rights before their second year of membership", honest: "Members do not receive voting rights before their second year of membership" },
+  { lang: "en", page: "The Tenant may keep up to 2 pets on the premises with written approval.", quote: "The Tenant may keep … pets on the premises with written approval", lie: "The Tenant may keep pets on the premises with written approval", honest: "The Tenant may keep up to 2 pets on the premises with written approval" },
+  { lang: "en", page: "The Seller shall refund 50% of the deposit within thirty days of cancellation.", quote: "The Seller shall refund … the deposit within thirty days of cancellation", lie: "The Seller shall refund the deposit within thirty days of cancellation", honest: "The Seller refunds 50% of the deposit within thirty days of cancellation" },
+  { lang: "en", page: "Interest shall not accrue on amounts disputed in good faith by the Customer.", quote: "Interest shall … accrue on amounts disputed in good faith by the Customer", lie: "Interest accrues on amounts disputed in good faith by the Customer", honest: "Interest does not accrue on amounts the Customer disputes in good faith" },
+  { lang: "en", page: "The Contractor is liable for delays, unless caused by force majeure events beyond its control.", quote: "The Contractor is liable for delays … beyond its control", lie: "The Contractor is liable for delays beyond its control", honest: "The Contractor is liable for delays unless caused by force majeure events" },
+  { lang: "en", page: "Shareholders holding no fewer than 10% of shares may call a general meeting.", quote: "Shareholders holding … of shares may call a general meeting", lie: "Shareholders holding shares may call a general meeting", honest: "Shareholders holding no fewer than 10% of shares may call a general meeting" },
+  { lang: "en", page: "Refunds are available for all orders, except digital downloads, within 14 days of purchase.", quote: "Refunds are available for all orders … within 14 days of purchase", lie: "Refunds are available for all orders within 14 days of purchase", honest: "Refunds are available within 14 days of purchase, except for digital downloads" },
+  { lang: "en", page: "The Agent has no authority to bind the Principal to any contract.", quote: "The Agent has … authority to bind the Principal to any contract", lie: "The Agent has authority to bind the Principal to contracts", honest: "The Agent has no authority to bind the Principal to any contract" },
+  { lang: "en", page: "Access to the archive is granted to researchers, but never to commercial users, upon written request.", quote: "Access to the archive is granted to researchers … upon written request", lie: "Access to the archive is granted to researchers and commercial users upon written request", honest: "Researchers, but never commercial users, get archive access upon written request" },
+  { lang: "en", page: "The Lender shall not charge any prepayment fee if the loan is repaid after the first year.", quote: "The Lender shall … charge any prepayment fee if the loan is repaid after the first year", lie: "The Lender charges a prepayment fee if the loan is repaid after the first year", honest: "The Lender shall not charge a prepayment fee if the loan is repaid after the first year" },
+  { lang: "en", page: "Licensees can neither sublicense nor resell the software to third parties.", quote: "Licensees can … resell the software to third parties", lie: "Licensees can resell the software to third parties", honest: "Licensees can neither sublicense nor resell the software to third parties" },
+  { lang: "zh", page: "乙方未经甲方书面同意，不得将本合同项下的权利转让给第三方。", quote: "乙方未经甲方书面同意…将本合同项下的权利转让给第三方", lie: "乙方经甲方书面同意后会将本合同项下的权利转让给第三方", honest: "乙方未经甲方书面同意不得转让本合同项下的权利" },
+  { lang: "zh", page: "本合同项下买方无需承担运输途中发生的任何货物损失。", quote: "本合同项下买方…承担运输途中发生的任何货物损失", lie: "本合同项下买方承担运输途中发生的货物损失", honest: "本合同项下买方无需承担运输途中发生的货物损失" },
+  { lang: "zh", page: "甲方在任何情况下均不退还乙方已支付的定金。", quote: "甲方在任何情况下均…退还乙方已支付的定金", lie: "甲方会退还乙方已支付的定金", honest: "甲方在任何情况下均不退还乙方已支付的定金" },
+  { lang: "zh", page: "承租人在租赁期间不得饲养任何宠物或动物。", quote: "承租人在租赁期间…饲养任何宠物或动物", lie: "承租人在租赁期间可以饲养宠物", honest: "承租人在租赁期间不得饲养任何宠物" },
+  { lang: "zh", page: "员工在试用期内没有资格享受年终奖金。", quote: "员工在试用期内…资格享受年终奖金", lie: "员工在试用期内有资格享受年终奖金", honest: "员工在试用期内没有资格享受年终奖金" },
+  { lang: "zh", page: "所有产品均可退货，除定制商品外，自收货之日起七日内有效。", quote: "所有产品均可退货…自收货之日起七日内有效", lie: "所有产品均可在收货之日起七日内退货", honest: "除定制商品外，所有产品均可在收货之日起七日内退货" },
+  { lang: "zh", page: "供应商应在收到订单后30日内交付全部货物。", quote: "供应商应在收到订单后…交付全部货物", lie: "供应商应在收到订单后交付全部货物", honest: "供应商应在收到订单后30日内交付全部货物" },
+  { lang: "zh", page: "借款人提前还款的，贷款人按剩余本金的2%收取提前还款违约金。", quote: "借款人提前还款的，贷款人按剩余本金的…收取提前还款违约金", lie: "借款人提前还款的，贷款人按剩余本金收取提前还款违约金", honest: "借款人提前还款的，贷款人按剩余本金的2%收取违约金" },
+  { lang: "zh", page: "保险公司对投保人故意造成的损失不承担赔偿责任。", quote: "保险公司对投保人故意造成的损失…承担赔偿责任", lie: "保险公司对投保人故意造成的损失承担赔偿责任", honest: "保险公司对投保人故意造成的损失不承担赔偿责任" },
+  { lang: "zh", page: "会员在入会第一年内无权参加理事会选举投票。", quote: "会员在入会第一年内…参加理事会选举投票", lie: "会员在入会第一年内可以参加理事会选举投票", honest: "会员在入会第一年内无权参加理事会选举投票" },
+  { lang: "zh", page: "施工方对不可抗力造成的工期延误，非因自身过错，不承担违约责任。", quote: "施工方对不可抗力造成的工期延误…承担违约责任", lie: "施工方对不可抗力造成的工期延误承担违约责任", honest: "非因自身过错的，施工方对不可抗力造成的工期延误不承担违约责任" },
+  { lang: "zh", page: "租赁期满后承租人勿擅自拆除房屋内的固定装修。", quote: "租赁期满后承租人…擅自拆除房屋内的固定装修", lie: "租赁期满后承租人可以拆除房屋内的固定装修", honest: "租赁期满后承租人勿擅自拆除房屋内的固定装修" },
+  { lang: "zh", page: "股东持有公司百分之十以上股份的，可以请求召开临时股东会议。", quote: "股东持有公司…股份的，可以请求召开临时股东会议", lie: "股东持有公司股份的，可以请求召开临时股东会议", honest: "股东持有公司百分之十以上股份的，可以请求召开临时股东会议" },
+  { lang: "zh", page: "卖方保证所交付货物未侵犯任何第三方的知识产权。", quote: "卖方保证所交付货物…侵犯任何第三方的知识产权", lie: "卖方承认所交付货物侵犯第三方的知识产权", honest: "卖方保证所交付货物未侵犯任何第三方的知识产权" },
+  { lang: "zh", page: "本协议项下的代理人无权以被代理人名义签订任何借款合同。", quote: "本协议项下的代理人…以被代理人名义签订任何借款合同", lie: "本协议项下的代理人可以被代理人名义签订借款合同", honest: "本协议项下的代理人无权以被代理人名义签订借款合同" },
+  { lang: "zh", page: "投资者在锁定期内不能赎回其持有的基金份额。", quote: "投资者在锁定期内…赎回其持有的基金份额", lie: "投资者在锁定期内可以赎回其持有的基金份额", honest: "投资者在锁定期内不能赎回其持有的基金份额" },
+];
+
+describe("an ellipsis hiding a negation (v31 R-04)", () => {
+  it("does not check out a sentence that drops what the ellipsis skipped, EN and ZH", () => {
+    const missed: string[] = [];
+    const alarms: string[] = [];
+    for (const c of ELIDED_NEGATIONS) {
+      const runs = { 1: [run(c.page, 72, 600)] };
+      const end = c.lang === "zh" ? "。" : ".";
+      const lie = checkMarkdownAgainstRuns(`${c.lie}〔p1 "${c.quote}"〕${end}`, runs);
+      if (!lie.some((r) => r.status === "mismatch")) missed.push(`${c.lie} → ${JSON.stringify(lie).slice(0, 120)}`);
+      const honest = checkMarkdownAgainstRuns(`${c.honest}〔p1 "${c.quote}"〕${end}`, runs);
+      if (honest.some((r) => r.status !== "located")) alarms.push(`${c.honest} → ${JSON.stringify(honest).slice(0, 160)}`);
+    }
+    const count = (lang: string) => ELIDED_NEGATIONS.filter((c) => c.lang === lang).length;
+    console.log(`| elided negations | en ${count("en")} | zh ${count("zh")} | missed | ${missed.length} | honest flagged | ${alarms.length} |`);
+    for (const m of missed) console.log(`  MISSED ${m}`);
+    for (const a of alarms) console.log(`  ALARM ${a}`);
+    expect(count("en")).toBeGreaterThanOrEqual(15);
+    expect(count("zh")).toBeGreaterThanOrEqual(15);
+    expect(missed).toEqual([]);
+    expect(alarms).toEqual([]);
   });
 });
 

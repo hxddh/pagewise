@@ -280,6 +280,19 @@ describe("locateQuote — what a model writes into a quote (24.0)", () => {
     expect(locateQuote(items, "Each version will … distinguishing patent claims.").status).toBe("absent");
   });
 
+  it("reports the words each ellipsis stands for (v31 R-04)", () => {
+    const items = [
+      run("The Buyer shall not be required to reimburse", 700),
+      run("the Seller for freight, except as set out in Schedule 2.", 686),
+    ];
+    const out = locateQuote(items, "The Buyer shall … reimburse the Seller … set out in Schedule 2");
+    expect(out.status).toBe("located");
+    if (out.status !== "located") return;
+    expect(out.skipped).toEqual(["not be required to", "for freight, except as"]);
+    const whole = locateQuote(items, "The Buyer shall not be required to reimburse");
+    expect(whole.status === "located" && whole.skipped).toBeFalsy();
+  });
+
   it("refuses an elided quote whose parts are too short to mean anything", () => {
     const items = [run("The supplier shall deliver the goods to the buyer.", 700)];
     expect(locateQuote(items, "The … buyer").status).toBe("absent");

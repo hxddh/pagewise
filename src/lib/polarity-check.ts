@@ -228,6 +228,38 @@ const PARTY_PAIRS: ReadonlyArray<{
   },
 ];
 
+const SKIPPED_NEGATION_EN = /\b(?:not|no|never|without|unless|except|neither|nor|cannot)\b/g;
+const SKIPPED_NEGATION_ZH = /[不未无非除没勿][\u3400-\u9fff]?/g;
+
+/**
+ * What an ellipsis in the quote left out that the sentence does not account
+ * for (v31 R-04): a negation or exception word, or a number, in the page's
+ * words the ellipsis stands for, that the sentence does not carry itself.
+ * "The Buyer shall … reimburse the Seller" over "shall not be required to
+ * reimburse" said "located" until v31. A word the sentence repeats ("may not
+ * assign without consent") is accounted for. Reported as `… not …`; the
+ * check then reads `mismatch`, so the reader is asked to look at the page.
+ */
+export function elisionDoubts(claim: string, skipped: readonly string[] | undefined): string[] {
+  if (!skipped?.length || !claim) return [];
+  const said = claim.normalize("NFKC").toLowerCase().replace(/n't\b/g, " not");
+  const saidQs = quantities(claim);
+  const out: string[] = [];
+  for (const raw of skipped) {
+    const gap = raw.normalize("NFKC").toLowerCase().replace(/n't\b/g, " not");
+    for (const m of gap.matchAll(SKIPPED_NEGATION_EN)) {
+      if (!new RegExp(`\\b${m[0]}\\b`).test(said)) out.push(`… ${m[0]} …`);
+    }
+    for (const m of gap.matchAll(SKIPPED_NEGATION_ZH)) {
+      if (!said.includes(m[0])) out.push(`… ${m[0]} …`);
+    }
+    for (const q of quantities(raw)) {
+      if (!statedIn(q, saidQs)) out.push(`… ${q.text} …`);
+    }
+  }
+  return [...new Set(out)];
+}
+
 /**
  * Return human-readable contradiction tokens when `claim` flips the polarity,
  * bound direction, deadline direction, trend direction, or sole obligated party

@@ -63,11 +63,16 @@ export function previousAnswerText(messages: readonly ModelMessage[] | undefined
  */
 export function mismatchWhy(reasons: readonly string[]): string {
   const struck = reasons.filter((r) => r.startsWith("~~"));
-  const rest = reasons.filter((r) => !r.startsWith("~~"));
+  const skipped = reasons.filter((r) => r.startsWith("… "));
+  const rest = reasons.filter((r) => !r.startsWith("~~") && !r.startsWith("… "));
   const parts = [
     ...(rest.length > 0 ? [`${sanitizeForPrompt(rest.join(", "), 80)} in your sentence is not in that passage`] : []),
     ...(struck.length > 0
       ? [`${sanitizeForPrompt(struck.join(", "), 80)} is struck out on that page (deleted), yet your sentence states it as in force`]
+      : []),
+    // v31 R-04: an ellipsis that skipped a negation, exception or number.
+    ...(skipped.length > 0
+      ? [`the ellipsis in your quote skips ${sanitizeForPrompt(skipped.join(", "), 80)}, which your sentence leaves out`]
       : []),
   ];
   return parts.join("; and ") || "the passage does not agree with your sentence";

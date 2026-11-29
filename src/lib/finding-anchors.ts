@@ -39,7 +39,7 @@ import { docCache } from "./doc-cache";
 import { MIN_INDEX_CHARS } from "./page-text-merge";
 import { locateAcrossPages, locateQuoteAll, unionRect } from "./quote-locate";
 import { passageAround } from "./passage";
-import { polarityMismatch } from "./polarity-check";
+import { elisionDoubts, polarityMismatch } from "./polarity-check";
 import { unstatedQuantities } from "./quantities";
 import { activeText, locateOnPage, struckOutMismatch } from "./strikethrough-check";
 import type { Finding } from "./finding-store";
@@ -213,7 +213,8 @@ async function resolvePlacement(path: string, finding: Finding): Promise<Finding
         const unstated = unstatedQuantities(finding.claim, passage).map((q) => q.text);
         const flipped = polarityMismatch(finding.claim, passage);
         const struck = struckOutMismatch(path, page, cand.rects, quote, finding.claim);
-        const reasons = [...unstated, ...flipped, ...struck];
+        // What the quote's ellipses skipped, read against the claim (v31 R-04).
+        const reasons = [...unstated, ...flipped, ...struck, ...elisionDoubts(finding.claim, outcome.skipped)];
         if (reasons.length === 0) return { status: "located", anchor };
         if (!firstMismatch) firstMismatch = { anchor, reasons };
       }

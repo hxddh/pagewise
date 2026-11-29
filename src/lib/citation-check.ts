@@ -30,7 +30,7 @@ import {
 import type { PdfRect } from "./types";
 import { claimBefore, coCitationsBefore } from "./answer-tables";
 import { MAX_PAGE_TEXT, pageText, passageAround } from "./passage";
-import { polarityMismatch } from "./polarity-check";
+import { elisionDoubts, polarityMismatch } from "./polarity-check";
 import { unstatedQuantities } from "./quantities";
 import { activeText, locateOnPage, struckOutMismatch } from "./strikethrough-check";
 
@@ -76,6 +76,8 @@ export function withClaim(
     if (parts.length > 0) siblingNumericContext = `\n${parts.join("\n")}`;
   }
 
+  // What the quote's ellipses skipped, read against the sentence (v31 R-04).
+  const skipped = elisionDoubts(claim, check.skipped);
   let firstReasons: string[] | null = null;
   for (const cand of candidates) {
     const context = `${activeText(docPath, check.page, cand.passage, claim)}\n${quote ?? ""}`;
@@ -89,7 +91,7 @@ export function withClaim(
         ? struckOutMismatch(docPath, check.secondPage.page, check.secondPage.rects, quote, claim)
         : []),
     ];
-    const reasons = [...unstated, ...flipped, ...struck];
+    const reasons = [...unstated, ...flipped, ...struck, ...skipped];
     if (reasons.length === 0) {
       return cand.passage === check.passage && cand.rects === check.rects
         ? check
@@ -146,6 +148,8 @@ export interface CitationCheck {
   secondPage?: { page: number; rects: PdfRect[] };
   /** The paragraph the quote was found in, as page text. Only for `located`. */
   passage?: string;
+  /** For an elided quote: the page's words each ellipsis stands for (v31 R-04). */
+  skipped?: string[];
   /** Additional occurrences of the same quote on `page`, for disambiguating repeated cells/phrases. */
   candidates?: Array<{ rects: PdfRect[]; passage: string }>;
   /** For `mismatch`: the sentence's numbers or polarity poles the passage contradicts, as written. */
@@ -334,6 +338,7 @@ async function resolve(
         rects: outcome.rects,
         passage,
         ...(candidates.length > 1 ? { candidates } : {}),
+        ...(outcome.skipped ? { skipped: outcome.skipped } : {}),
         ...(runs.doubtful ? { doubtful: true } : {}),
       });
     }
