@@ -48,6 +48,15 @@ export function nativeOcrAvailable(): Promise<boolean> {
   return status;
 }
 
+/**
+ * Stop using the engine for this session: a recognition that never returns
+ * keeps holding it in Rust, so every later page would wait behind it. Scans
+ * are read with tesseract from then on (Codex on #178).
+ */
+export function disableNativeOcr(): void {
+  status = Promise.resolve(false);
+}
+
 /** Read one page (or a standalone image) with the native engine. */
 export async function recognizeNative(path: string, page: number, dpi: number): Promise<OcrPage> {
   const expectedStamp = docCache.get(path)?.stamp;

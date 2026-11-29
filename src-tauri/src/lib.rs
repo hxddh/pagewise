@@ -278,8 +278,19 @@ fn with_native_ocr<T>(
 ) -> Result<T, String> {
     let slot = state.0.get_or_init(|| paths.and_then(|p| ocr_native::NativeOcr::load(&p)).map(std::sync::Mutex::new));
     let engine = slot.as_ref().map_err(Clone::clone)?;
-    let guard = engine.lock().map_err(|_| "OCR engine lock poisoned".to_string())?;
-    f(&guard)
+    // Bounded: a recognition that never returns must not queue every later
+    // page behind it forever; the front end then reads with tesseract.
+    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(100);
+    loop {
+        match engine.try_lock() {
+            Ok(guard) => return f(&guard),
+            Err(std::sync::TryLockError::Poisoned(_)) => return Err("OCR engine lock poisoned".to_string()),
+            Err(std::sync::TryLockError::WouldBlock) if std::time::Instant::now() < deadline => {
+                std::thread::sleep(std::time::Duration::from_millis(50));
+            }
+            Err(std::sync::TryLockError::WouldBlock) => return Err("OCR engine busy".to_string()),
+        }
+    }
 }
 
 #[derive(serde::Serialize)]

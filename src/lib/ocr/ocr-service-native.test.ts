@@ -7,6 +7,8 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
  */
 const disk = new Map<string, string>();
 let available = true;
+/** When set, a native page never comes back: a stalled recognition. */
+let hang = false;
 const calls: Array<{ cmd: string; args: Record<string, unknown> }> = [];
 vi.mock("../invoke-cmd", () => ({
   invokeCmd: vi.fn(async (cmd: string, args: Record<string, unknown> = {}) => {
@@ -14,6 +16,7 @@ vi.mock("../invoke-cmd", () => ({
     if (cmd === "ocr_cache_read") return disk.get(args.identity as string) ?? null;
     if (cmd === "ocr_cache_write") disk.set(args.identity as string, args.json as string);
     if (cmd === "ocr_native_status") return { available, revision: "oar-ocr-v0.7.0" };
+    if (cmd === "ocr_native_page" && hang) return new Promise(() => {});
     if (cmd === "ocr_native_page") {
       // One line, 200 px wide at 200 dpi on a Letter page: pixel → PDF as pdf.js would.
       const s = 72 / 200;
@@ -58,6 +61,7 @@ beforeEach(() => {
   disk.clear();
   calls.length = 0;
   available = true;
+  hang = false;
   recognizeCanvas.mockClear();
   __resetOcrServiceForTests();
   __resetNativeOcrForTests();
@@ -97,5 +101,37 @@ describe("local OCR with the native engine (v31)", () => {
     const read = await ocrPage(PATH, 2);
     expect(read?.text).toBe("read with eng");
     expect(calls.some((c) => c.cmd === "ocr_native_page")).toBe(false);
+  });
+});
+
+describe("native OCR under trouble (v31, Codex on #178)", () => {
+  it("keeps native pages read just before the interface language changes", async () => {
+    await restoreOcr(PATH, ID);
+    await ocrPage(PATH, 1);
+    await ocrPage(PATH, 2);
+    // Before the four-second flush: the reader switches the interface language.
+    configureOcr({ enabled: true, languages: "chi_sim+eng" });
+    await new Promise((r) => setTimeout(r, 0));
+    await flushOcr(PATH);
+    __resetOcrServiceForTests();
+    __resetNativeOcrForTests();
+    const back = await restoreOcr(PATH, ID);
+    expect(back.map((p) => p.page)).toEqual([1, 2]);
+  });
+
+  it("stops using the engine for the session after a page times out, and reads with tesseract", async () => {
+    vi.useFakeTimers();
+    try {
+      hang = true;
+      await restoreOcr(PATH, ID);
+      const stuck = ocrPage(PATH, 1);
+      await vi.advanceTimersByTimeAsync(91_000);
+      expect(await stuck).toBeNull();
+      hang = false;
+      const next = await ocrPage(PATH, 2);
+      expect(next?.text).toBe("read with eng");
+    } finally {
+      vi.useRealTimers();
+    }
   });
 });

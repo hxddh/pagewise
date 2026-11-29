@@ -20,7 +20,7 @@ import { bothModelsWin, CJK_RETRY_CONFIDENCE, doubtfulInEnglish, MIN_PROBE_CHARS
 import { readAuthorizedFileBytes, renderPageForOcr } from "../pdf";
 import { recognizeCanvas, terminateOcr, terminateOcrSlot, type OcrLanguages } from "./ocr-engine";
 import { flushOcrStoreWrites, readOcrDoc, writeOcrDoc, type OcrSection, type StoredOcrPage } from "./ocr-store";
-import { nativeOcrAvailable, recognizeNative } from "./ocr-native";
+import { disableNativeOcr, nativeOcrAvailable, recognizeNative } from "./ocr-native";
 import { ocrDpiFor } from "./ocr-result";
 import type { PageText, TextItemRect } from "../types";
 import { ocrTextReplaced } from "./ocr-events";
@@ -68,7 +68,8 @@ export function configureOcr(options: { enabled: boolean; languages: OcrLanguage
   enabled = options.enabled;
   const previous = languages;
   languages = options.languages;
-  if (previous !== languages) {
+  // Native readings do not depend on the language: nothing to save or swap (Codex on #178).
+  if (previous !== languages && !native) {
     // What was read with the other models stays valid for them: written to
     // their section of the file before the pages leave memory, and this set's
     // section read back in (16.0, B7).
@@ -379,7 +380,13 @@ async function recognize(path: string, page: number, slot: number, signal?: Abor
   native = await nativeOcrAvailable();
   if (native) {
     // One model reads Chinese and English: no second reading (v31).
-    const read = await withPageTimeout(recognizeNative(path, page, ocrDpiFor(languages)));
+    const read = await withPageTimeout(recognizeNative(path, page, ocrDpiFor(languages))).catch((err: unknown) => {
+      if (isPageTimeout(err)) {
+        native = false;
+        disableNativeOcr();
+      }
+      throw err;
+    });
     state.readWith.set(page, "native");
     return { ...read, page, ms: performance.now() - started };
   }
