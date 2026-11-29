@@ -321,7 +321,6 @@
     "testing": "Testing…",
     "testSuccess": "Connected · {{reply}}",
     "saved": "Settings saved",
-    "loading": "Loading settings…",
     "unsaved": "Unsaved changes",
     "saving": "Saving…",
     "saveFailed": "Save failed",

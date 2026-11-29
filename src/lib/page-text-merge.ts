@@ -62,15 +62,3 @@ export function mergePageTextsOnReload(existing: PageText[], incoming: PageText[
   }
   return merged.sort((a, b) => a.page - b.page);
 }
-
-export function pagesTextChanged(before: PageText[], after: PageText[]): boolean {
-  if (before.length !== after.length) return true;
-  const beforeMap = new Map(before.map((p) => [p.page, p.text]));
-  for (const p of after) {
-    if (beforeMap.get(p.page) !== p.text) return true;
-  }
-  for (const p of before) {
-    if (!after.some((a) => a.page === p.page)) return true;
-  }
-  return false;
-}
