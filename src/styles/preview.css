@@ -378,12 +378,6 @@
   font-size: var(--text-xs);
 }
 
-.app.v3 .preview-page-frame {
-  background: var(--page-surface);
-  border-radius: 1px;
-  box-shadow: var(--shadow-sm);
-}
-
 
 
 .thumb-sidebar-header .toolbar-btn {

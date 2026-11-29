@@ -119,7 +119,9 @@ export function pageRuns(path: string, page: number): Promise<PageRuns> {
   const cacheKey = key(path, page);
   const hit = itemCache.get(cacheKey);
   if (hit) return hit;
-  const pending = pageTextItems(path, page).then(
+  // A standalone image has no text layer to ask for, only what OCR reads (v31.1).
+  const textItems = docCache.get(path)?.kind === "image" ? Promise.resolve([]) : pageTextItems(path, page);
+  const pending = textItems.then(
     async (items): Promise<PageRuns> => {
       // Words read inside the page's figures are the page's too (v31 A4).
       if (items.length > 0) return { items: [...items, ...figureRuns(path, page)], reason: "ok", source: "text" };

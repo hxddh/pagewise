@@ -184,3 +184,30 @@ describe("the snapshot pdf.js reads (v31 R-08, Codex on #181)", () => {
     pinPdfSnapshot("/r.pdf", undefined);
   });
 });
+
+describe("a standalone image's frame (v31.1)", () => {
+  it("is the image's own pixels, bottom-left origin, without asking pdf.js", async () => {
+    const { docCache } = await import("./doc-cache");
+    const { getPageGeometry } = await import("./pdf");
+    docCache.set({ path: "/scan.png", name: "scan.png", kind: "image", pages: [], totalPages: 1, stamp: "s" });
+    vi.stubGlobal(
+      "Image",
+      class {
+        src = "";
+        naturalWidth = 300;
+        naturalHeight = 200;
+        decode() {
+          return Promise.resolve();
+        }
+      },
+    );
+    getDocumentMock.mockClear();
+    const g = await getPageGeometry("/scan.png", 1);
+    expect([g.viewportWidth, g.viewportHeight]).toEqual([300, 200]);
+    expect(g.toViewportPoint(10, 150)).toEqual([10, 50]);
+    expect(g.toPdfPoint(10, 50)).toEqual([10, 150]);
+    expect(getDocumentMock).not.toHaveBeenCalled();
+    vi.unstubAllGlobals();
+    docCache.remove("/scan.png");
+  });
+});

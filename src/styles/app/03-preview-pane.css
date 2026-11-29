@@ -51,9 +51,19 @@
   background: var(--bg-canvas, var(--bg-base));
 }
 
-.preview-canvas-wrap.image-wrap {
-  align-items: center;
-  overflow: auto;
+/* A standalone image (v31.1): its page slot in the scroller's flow, centred
+   by its margins so a zoomed image scrolls rather than clips. */
+.image-scroller {
+  display: flex;
+}
+
+.pdf-page-slot.image-page {
+  position: relative;
+  left: auto;
+  transform: none;
+  margin: auto;
+  flex-shrink: 0;
+  line-height: 0;
 }
 
 .preview-canvas,
@@ -75,12 +85,6 @@
 
 [data-theme="night"] .preview-canvas {
   filter: invert(0.89) hue-rotate(180deg) brightness(0.96) contrast(0.92);
-}
-
-.preview-page-frame {
-  position: relative;
-  display: inline-block;
-  line-height: 0;
 }
 
 .pdf-text-layer:not(.pdf-text-layer-active) {

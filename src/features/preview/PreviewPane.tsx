@@ -1,4 +1,3 @@
-import { convertFileSrc } from "@tauri-apps/api/core";
 import { openUrl } from "@tauri-apps/plugin-opener";
 import { ConfirmDialog } from "../../components/overlays/ConfirmDialog";
 import { memo, useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
@@ -34,6 +33,7 @@ import { PageGutter, type PageMarginBox } from "./PageGutter";
 import { ReadingLine } from "./ReadingLine";
 import { readRegion } from "./region-snapshot";
 import { MarginAsk, type MarginAskState } from "./MarginAsk";
+import { ImagePage } from "./ImagePage";
 import { useMarkRevision } from "./useMarks";
 import { useRevealedCitation, useSearchHit } from "./useSearchHit";
 import { CitationHighlight, type RevealedCitation } from "./CitationHighlight";
@@ -363,10 +363,7 @@ function PreviewPaneInner({
     },
     [viewer],
   );
-  const [askSel, clearAskSel] = useAskSelection(
-    scrollerRef,
-    doc.kind === "pdf",
-  );
+  const [askSel, clearAskSel] = useAskSelection(scrollerRef, true);
 
   // Sync active PDF text / region selection into the agent's live view context (29.0).
   useEffect(() => {
@@ -966,8 +963,15 @@ function PreviewPaneInner({
           renderGutter={renderGutter}
         />
       ) : (
-        <div className="preview-page-frame">
-          <img src={convertFileSrc(doc.path)} alt={doc.name} className="preview-image" />
+        <div className="pdf-scroller image-scroller preview-focusable" ref={bindScroller} tabIndex={0}>
+          <ImagePage
+            path={doc.path}
+            name={doc.name}
+            textLen={pageTextLen}
+            zoom={viewer.zoom}
+            onScaleResolved={viewer.onScaleResolved}
+            renderOverlays={renderOverlays}
+          />
         </div>
       )}
       {/* What the document is being read as, and the way to stop it (19.0).
@@ -999,7 +1003,6 @@ function PreviewPaneInner({
       onZoomChange={viewer.handleZoomChange}
       onZoomIn={viewer.zoomIn}
       onZoomOut={viewer.zoomOut}
-      zoomDisabled={doc.kind === "image"}
       onPageChange={jumpWithHistory}
       onStepPage={onPageChange}
       canGoBack={viewer.canGoBack}
@@ -1013,28 +1016,6 @@ function PreviewPaneInner({
       }
     />
   );
-
-  if (doc.kind === "image") {
-    return (
-      <div className="preview-panel">
-        <DocumentSearch
-          doc={doc}
-          onJumpToPage={(target, query) => {
-            onPageChange(target);
-            setSearchHit(query ? { page: target, query } : null);
-          }}
-          onClearHighlight={() => setSearchHit(null)}
-        />
-        {toolbar}
-        <div
-          className={`preview-canvas-wrap image-wrap${hasBottomAsk ? " preview-canvas-has-ask" : ""}`}
-          onClick={viewer.focusPreview}
-        >
-          {canvasBody}
-        </div>
-      </div>
-    );
-  }
 
   // Recovered from the page text when the document was opened; a document with
   // no headings simply has no tab to switch to.
@@ -1069,7 +1050,7 @@ function PreviewPaneInner({
         onClearHighlight={() => setSearchHit(null)}
       />
 
-      {thumbsVisible &&
+      {thumbsVisible && doc.kind === "pdf" &&
         (showOutline ? (
           <OutlineSidebar
             outline={outline}

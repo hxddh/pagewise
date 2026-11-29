@@ -1647,6 +1647,18 @@ export async function getPageGeometry(
     return hit;
   }
   countEvent("geometry");
+  if (docCache.get(path)?.kind === "image") {
+    // A standalone image's frame is its own (v31.1): one unit per pixel as
+    // displayed, bottom-left origin — the frame its OCR words are read in.
+    const img = new Image();
+    img.src = convertFileSrc(path);
+    await img.decode();
+    const h = img.naturalHeight;
+    const flip = (x: number, y: number): [number, number] => [x, h - y];
+    const geom: PageGeometry = { viewportWidth: img.naturalWidth, viewportHeight: h, toPdfPoint: flip, toViewportPoint: flip, view: [0, 0, img.naturalWidth, h] };
+    geometryCache.set(key, geom);
+    return geom;
+  }
   const doc = await getPdfDocument(path);
   const page = await doc.getPage(pageNumber);
   const viewport = page.getViewport({ scale: 1 });
