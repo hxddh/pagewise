@@ -140,7 +140,14 @@ export function useWorkbench(): Workbench {
   const documentRef = useRef<LoadedDocument | null>(null);
   documentRef.current = document;
   const loadingRef = useRef(false);
-  loadingRef.current = loading;
+  /**
+   * A silent hot reload never sets `loading` (nothing on screen changes), so
+   * mirroring `loading` alone reset the ref to false on every render while one
+   * was in flight, and the guards that read it let a second open through
+   * (v31 R-12).
+   */
+  const silentLoadRef = useRef(false);
+  loadingRef.current = loading || silentLoadRef.current;
   const queuedOpenPathRef = useRef<string | null>(null);
   const queuedOpenOptionsRef = useRef<{ forceReload?: boolean; silentHotReload?: boolean } | undefined>(
     undefined,
@@ -343,6 +350,7 @@ export function useWorkbench(): Workbench {
       loadAbortRef.current = controller;
 
       loadingRef.current = true;
+      silentLoadRef.current = isSilentHotReload;
       setFileError(null);
       if (!isSilentHotReload) {
         setPhase("switching");
@@ -374,8 +382,14 @@ export function useWorkbench(): Workbench {
           if (!docCache.get(prev.path)) {
             docCache.set?.(prev);
           }
-          if (wasReload && prev.identity) {
-            void restoreOcr(prev.path, prev.identity);
+          if (wasReload) {
+            // What the reload tore down before it failed (v31 R-08): the OCR
+            // pages, the background reading, the model reviews and the PDF
+            // render, which now reads the snapshot the restored text is from.
+            if (prev.identity) void restoreOcr(prev.path, prev.identity);
+            clearPdfCache(prev.path);
+            if (prev.stamp) void loadReviews(prev.path, prev.stamp);
+            scheduleIndex(docCache.get(prev.path) ?? prev);
           }
           notifiedStampRef.current = prevStamp;
           setPreviewPage(prevPage);
@@ -539,8 +553,12 @@ export function useWorkbench(): Workbench {
           setChatHydrateNonce((n) => n + 1);
         }
         setDocument(docCache.get(doc.path) ?? doc);
-        const resumeAt =
-          rememberedPage > 1 && rememberedPage <= doc.totalPages ? rememberedPage : 1;
+        // A recompile that lost pages keeps the reader at the end, not page 1 (v31 R-13).
+        const resumeAt = wasReload
+          ? Math.min(Math.max(1, rememberedPage), Math.max(1, doc.totalPages))
+          : rememberedPage > 1 && rememberedPage <= doc.totalPages
+            ? rememberedPage
+            : 1;
         if (!isSilentHotReload || resumeAt !== previewPageRef.current) {
           setPreviewPage(resumeAt);
         }
@@ -606,6 +624,7 @@ export function useWorkbench(): Workbench {
         if (epochRef.current === myEpoch) {
           setLoading(false);
           loadingRef.current = false;
+          silentLoadRef.current = false;
           setProgress(null);
           if (loadAbortRef.current === controller) {
             loadAbortRef.current = null;

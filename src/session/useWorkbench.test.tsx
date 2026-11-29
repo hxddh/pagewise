@@ -38,10 +38,14 @@ vi.mock("../lib/finding-store", () => ({
   loadFindings: vi.fn(async () => []),
   subscribeFindings: () => () => undefined,
 }));
-vi.mock("../lib/index-store", () => ({ flushIndexStore: vi.fn(async () => undefined) }));
-vi.mock("../lib/ocr/ocr-service", () => ({ flushOcrService: vi.fn(async () => undefined) }));
+vi.mock("../lib/index-store", () => ({ flushIndexStore: vi.fn(async () => undefined), forgetIndexIdentity: vi.fn() }));
+vi.mock("../lib/ocr/ocr-service", () => ({
+  flushOcrService: vi.fn(async () => undefined),
+  forgetOcr: vi.fn(),
+  restoreOcr: vi.fn(async () => []),
+}));
 vi.mock("../lib/citation-check", () => ({ checkCitation: vi.fn() }));
-vi.mock("../lib/claim-review", () => ({ loadReviews: vi.fn(async () => undefined) }));
+vi.mock("../lib/claim-review", () => ({ loadReviews: vi.fn(async () => undefined), clearReviews: vi.fn() }));
 vi.mock("../lib/finding-anchors", () => ({
   clearFindingAnchors: vi.fn(),
   prewarmPlacements: vi.fn(async () => undefined),
@@ -61,7 +65,7 @@ vi.mock("../lib/allowed-paths", () => ({
 }));
 vi.mock("../lib/invoke-cmd", () => ({ invokeCmd: vi.fn(async () => undefined) }));
 vi.mock("../lib/pdf", () => ({ clearPdfCache: vi.fn() }));
-vi.mock("../document/index-queue", () => ({ reindexDocument: vi.fn() }));
+vi.mock("../document/index-queue", () => ({ reindexDocument: vi.fn(), cancelIndex: vi.fn(), scheduleIndex: vi.fn() }));
 vi.mock("../chat/persist", () => ({
   clearChat: vi.fn(async () => undefined),
   loadChat: (...args: unknown[]) => loadChatMock(...args),
@@ -212,5 +216,63 @@ describe("useWorkbench document switch recovery", () => {
       expect(wb.document.doc?.path).toBe("/a.pdf");
       expect(wb.assistant.agent.messages.list.map((m) => m.id)).toEqual(["u1", "a1"]);
     });
+  });
+});
+
+describe("useWorkbench hot reload (v31)", () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+    loadChatMock.mockImplementation(async () => []);
+  });
+
+  async function openA(doc: LoadedDocument) {
+    let wb!: Workbench;
+    function Probe() {
+      wb = useWorkbench();
+      return <>{wb.agentHost}</>;
+    }
+    render(<Probe />);
+    await act(async () => {
+      wb.library.openPath(doc.path);
+    });
+    await waitFor(() => expect(wb.document.phase).toBe("ready"));
+    return () => wb;
+  }
+
+  it("puts back what a failed reload tore down: reading, reviews, OCR and the render (R-08)", async () => {
+    const docA = makeDoc("/a.pdf", "a.pdf");
+    loadDocumentMock.mockResolvedValueOnce(docA).mockRejectedValueOnce(new Error("pdf-damaged"));
+    const wb = await openA(docA);
+    const { scheduleIndex } = await import("../document/index-queue");
+    const { loadReviews } = await import("../lib/claim-review");
+    const { restoreOcr } = await import("../lib/ocr/ocr-service");
+    const { clearPdfCache } = await import("../lib/pdf");
+    vi.mocked(scheduleIndex).mockClear();
+    vi.mocked(loadReviews).mockClear();
+
+    await act(async () => {
+      wb().document.reload();
+    });
+    await waitFor(() => expect(wb().document.phase).toBe("ready"));
+    expect(wb().document.doc?.stamp).toBe("stamp-a.pdf");
+    expect(vi.mocked(scheduleIndex).mock.calls.some(([d]) => (d as LoadedDocument).path === "/a.pdf")).toBe(true);
+    expect(vi.mocked(loadReviews)).toHaveBeenCalledWith("/a.pdf", "stamp-a.pdf");
+    expect(vi.mocked(restoreOcr)).toHaveBeenCalledWith("/a.pdf", docA.identity);
+    // Torn down before the load, and again on the way back, so the render rereads the restored snapshot.
+    expect(vi.mocked(clearPdfCache).mock.calls.filter(([p]) => p === "/a.pdf").length).toBeGreaterThanOrEqual(2);
+  });
+
+  it("keeps a reader at the end when a recompile loses the last page (R-13)", async () => {
+    const docA = makeDoc("/a.pdf", "a.pdf");
+    const shorter = { ...docA, totalPages: 3, stamp: "stamp-a2" };
+    loadDocumentMock.mockResolvedValueOnce(docA).mockResolvedValueOnce(shorter);
+    const wb = await openA(docA);
+    act(() => wb().document.setPage(4));
+    expect(wb().document.page).toBe(4);
+    await act(async () => {
+      wb().document.reload();
+    });
+    await waitFor(() => expect(wb().document.doc?.stamp).toBe("stamp-a2"));
+    expect(wb().document.page).toBe(3);
   });
 });

@@ -487,6 +487,7 @@ async fn close_document_cmd(
 async fn read_file_bytes(
     path: String,
     gen: Option<u64>,
+    expected_stamp: Option<String>,
     allowed: State<'_, AllowedPaths>,
     cancel: State<'_, FileReadCancel>,
 ) -> Result<tauri::ipc::Response, String> {
@@ -498,6 +499,16 @@ async fn read_file_bytes(
         if is_read_cancelled(&cancel_gen, gen, gen_at_start) {
             return Err("Read cancelled".to_string());
         }
+        let is_pdf = || doc_check::read_head(&canon).ok().and_then(|h| doc_check::sniff(&h)) == Some(doc_check::DocumentKind::Pdf);
+        // The snapshot the document on screen was read from (v31 R-08): after a
+        // reload that failed and was rolled back, the newest cached snapshot is
+        // the file that failed, not the one whose text is shown.
+        if let Some(exp) = expected_stamp.as_deref().filter(|s| !s.is_empty()) {
+            if is_pdf() {
+                let arc_bytes = inspect::cached_pdf_for_stamp(&canon, Some(exp))?;
+                return Ok((*arc_bytes).clone());
+            }
+        }
         if let Some(arc_bytes) = inspect::cached_pdf_arc(&canon) {
             if is_read_cancelled(&cancel_gen, gen, gen_at_start) {
                 return Err("Read cancelled".to_string());
@@ -507,11 +518,7 @@ async fn read_file_bytes(
         // Coalesce cold PDF reads with concurrent `open_document_cmd` through
         // `inspect::load_or_cached_pdf_arc` (`LOADING_PDF` single-flight) so opening
         // a large PDF never reads it twice from disk into 2x RAM (30.0).
-        if doc_check::read_head(&canon)
-            .ok()
-            .and_then(|h| doc_check::sniff(&h))
-            == Some(doc_check::DocumentKind::Pdf)
-        {
+        if is_pdf() {
             let arc_bytes = inspect::load_or_cached_pdf_arc(&canon)?;
             if is_read_cancelled(&cancel_gen, gen, gen_at_start) {
                 return Err("Read cancelled".to_string());

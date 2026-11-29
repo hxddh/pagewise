@@ -580,7 +580,9 @@ async function loadPdfBytesViaAsset(path: string): Promise<Uint8Array> {
 async function loadPdfBytesViaIpc(path: string, readGen: number): Promise<Uint8Array> {
   let raw: unknown;
   try {
-    raw = await invokeCmd<unknown>("read_file_bytes", { path, gen: readGen });
+    // Pinned to the snapshot the document on screen was read from (v31 R-08).
+    const expectedStamp = docCache.get(path)?.stamp;
+    raw = await invokeCmd<unknown>("read_file_bytes", { path, gen: readGen, ...(expectedStamp ? { expectedStamp } : {}) });
   } catch (err) {
     if (err instanceof Error && err.message.includes("Read cancelled")) {
       throw new StalePdfLoadError(path);
