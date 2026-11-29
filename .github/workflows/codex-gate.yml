@@ -6,7 +6,10 @@ name: Codex review gate
 # `codex-review` commit status on the pull request's head: pending until the
 # review completes, failing while a Codex thread is unresolved, passing once
 # nothing is left open (v31 E3). It runs again on each event that can change
-# that: a push, Codex editing its summary, a review, a thread resolved.
+# that: a push, Codex editing its summary, a comment, a review. Resolving a
+# thread raises no workflow event (`pull_request_review_thread` is not a
+# trigger Actions accepts), so resolutions count at the next of those, or on
+# a manual run (Actions → Codex review gate → Run workflow, with the PR number).
 
 on:
   pull_request:
@@ -15,8 +18,12 @@ on:
     types: [created, edited]
   pull_request_review:
     types: [submitted]
-  pull_request_review_thread:
-    types: [resolved, unresolved]
+  workflow_dispatch:
+    inputs:
+      pr:
+        description: Pull request number
+        required: true
+        type: string
 
 permissions:
   contents: read
@@ -24,7 +31,7 @@ permissions:
   statuses: write
 
 concurrency:
-  group: codex-gate-${{ github.event.pull_request.number || github.event.issue.number }}
+  group: codex-gate-${{ github.event.pull_request.number || github.event.issue.number || inputs.pr }}
   cancel-in-progress: true
 
 jobs:
@@ -45,4 +52,5 @@ jobs:
       - name: Set the codex-review status
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-        run: node scripts/codex-gate.mjs --pr "${{ github.event.pull_request.number || github.event.issue.number }}" --status
+          PR: ${{ github.event.pull_request.number || github.event.issue.number || inputs.pr }}
+        run: node scripts/codex-gate.mjs --pr "$PR" --status
