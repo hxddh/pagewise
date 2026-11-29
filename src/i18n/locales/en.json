@@ -444,6 +444,7 @@
     "noFindings": "Nothing in the record to export",
     "resumedAt": "Back at page {{page}}",
     "annotatedExported": "Wrote {{count}} annotations into the PDF copy",
+    "closeUnsaved": "Some of your work is not saved yet. Close again to quit anyway.",
     "updateAvailable": "PageWise {{version}} is available",
     "updateDownload": "Download",
     "annotatedExportedUnencrypted": "Wrote {{count}} annotations into the PDF copy. The copy is not password-protected.",

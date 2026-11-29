@@ -11,6 +11,7 @@ import { docCache } from "../lib/doc-cache";
 import { flushMarks, getMarks, loadMarks, subscribeMarks } from "../lib/mark-store";
 import { flushFindings, loadFindings, subscribeFindings } from "../lib/finding-store";
 import { flushIndexStore, forgetIndexIdentity } from "../lib/index-store";
+import { unsavedWrites } from "../lib/store-health";
 import { flushOcrService, forgetOcr, restoreOcr } from "../lib/ocr/ocr-service";
 import { checkCitation } from "../lib/citation-check";
 import { clearReviews, loadReviews } from "../lib/claim-review";
@@ -57,6 +58,11 @@ import { saveMarkdownFileWithPath } from "../lib/save-markdown";
 import { fileStamp } from "../lib/file-stamp";
 import type { LoadedDocument } from "../lib/types";
 import type { LoadProgress } from "../lib/load-progress";
+
+/** How long closing waits for the stores to save (it was 750 ms; v25 B-07). */
+const CLOSE_FLUSH_MS = 3_000;
+/** A second close within this long quits even with work not saved. */
+const CLOSE_AGAIN_MS = 10_000;
 
 const EXPORT_CHECK_WAIT_MS = 4000;
 
@@ -155,6 +161,10 @@ export function useWorkbench(): Workbench {
   const notifiedStampRef = useRef<string | null>(null);
   const pendingExternalStampRef = useRef<{ path: string; stamp: string } | null>(null);
   const loadAbortRef = useRef<AbortController | null>(null);
+  /** When a close was refused because work was not saved (v25 B-07). */
+  const closeWarnedAtRef = useRef(0);
+  const closeToastRef = useRef<() => void>(() => {});
+  closeToastRef.current = () => showToast(t("toast.closeUnsaved"), "error");
   /** Encrypted PDFs the reader unlocked this session: their exports are not encrypted (v31 R-14). */
   const unlockedPathsRef = useRef(new Set<string>());
   const chatHydrateRef = useRef<{ path: string; messages: PageWiseUIMessage[] } | null>(null);
@@ -264,13 +274,21 @@ export function useWorkbench(): Workbench {
               flushIndexStore(),
               flushOcrService(),
             ]),
-            new Promise((resolve) => setTimeout(resolve, 750)),
+            new Promise((resolve) => setTimeout(resolve, CLOSE_FLUSH_MS)),
           ]);
         } catch (e) {
           if (import.meta.env.DEV) console.warn("[session] flush on close failed", e);
-        } finally {
-          await win.destroy();
         }
+        // Writes still failing ("Not saved" in the header): the first close
+        // says so and stays open; a second within a few seconds closes
+        // (v25 B-07, checked in v31). There used to be no warning at all.
+        const now = Date.now();
+        if (unsavedWrites().length > 0 && now - closeWarnedAtRef.current > CLOSE_AGAIN_MS) {
+          closeWarnedAtRef.current = now;
+          closeToastRef.current();
+          return;
+        }
+        await win.destroy();
       });
       if (cancelled) {
         fn();
@@ -959,7 +977,8 @@ export function useWorkbench(): Workbench {
       }
     } catch (e) {
       if (import.meta.env.DEV) console.warn("[export] annotated PDF failed", e);
-      showToast(t("toast.exportFailed"), "error");
+      // Why, when it is a reason the reader can act on (v25 B-13, checked in v31).
+      showToast(openErrorMessage(e, t) ?? t("toast.exportFailed"), "error");
     }
   }, [revealAction, showToast, t]);
 

@@ -294,9 +294,11 @@ export function usePdfViewer({
     const onKey = (e: KeyboardEvent) => {
       if (e.defaultPrevented) return;
       if (isTypingTarget(e.target) || isOverlayOpen()) return;
+      // The chat column and the sidebars (outline, thumbnails) scroll themselves (v25 B-12).
+      const OWN_SCROLL = ".chat-column, .thumb-sidebar";
       const inChatColumn =
-        (e.target instanceof Element && !!e.target.closest(".chat-column")) ||
-        (document.activeElement instanceof Element && !!document.activeElement.closest(".chat-column"));
+        (e.target instanceof Element && !!e.target.closest(OWN_SCROLL)) ||
+        (document.activeElement instanceof Element && !!document.activeElement.closest(OWN_SCROLL));
       const isJumpHistoryChord =
         e.altKey && !e.metaKey && !e.ctrlKey && !e.shiftKey &&
         (e.key === "ArrowLeft" || e.key === "ArrowRight");

@@ -9,13 +9,21 @@ const commitLoadedDocumentMock = vi.fn((staged: LoadedDocument) => staged);
 const loadChatMock = vi.fn();
 const saveChatMock = vi.fn(async (..._args: unknown[]) => undefined);
 
+/** The window's close handler, as the hook registered it, and what closing does. */
+let closeHandler: ((e: { preventDefault: () => void }) => Promise<void>) | null = null;
+const destroyMock = vi.fn(async () => undefined);
+let unsaved: string[] = [];
 vi.mock("@tauri-apps/api/window", () => ({
   getCurrentWindow: () => ({
-    onCloseRequested: async () => () => undefined,
+    onCloseRequested: async (fn: typeof closeHandler) => {
+      closeHandler = fn;
+      return () => undefined;
+    },
     onFocusChanged: async () => () => undefined,
-    destroy: async () => undefined,
+    destroy: destroyMock,
   }),
 }));
+vi.mock("../lib/store-health", () => ({ unsavedWrites: () => unsaved }));
 vi.mock("@tauri-apps/plugin-opener", () => ({ revealItemInDir: vi.fn() }));
 vi.mock("../lib/load-document", () => ({
   loadDocument: (...args: unknown[]) => loadDocumentMock(...args),
@@ -323,5 +331,38 @@ describe("useWorkbench export of an unlocked PDF (v31 R-14)", () => {
 
   it("says nothing of the kind for an ordinary PDF", async () => {
     expect(await exportedToast(false)).toBe("toast.annotatedExported");
+  });
+});
+
+describe("useWorkbench closing the window (v25 B-07, checked in v31)", () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+    unsaved = [];
+  });
+
+  async function mount() {
+    function Probe() {
+      useWorkbench();
+      return null;
+    }
+    render(<Probe />);
+    await waitFor(() => expect(closeHandler).not.toBeNull());
+    return () => closeHandler!({ preventDefault: () => {} });
+  }
+
+  it("closes at once when everything is saved", async () => {
+    const close = await mount();
+    await act(close);
+    expect(destroyMock).toHaveBeenCalledTimes(1);
+  });
+
+  it("stays open and says so when work is not saved, and closes on a second try", async () => {
+    unsaved = ["chat"];
+    const close = await mount();
+    await act(close);
+    expect(destroyMock).not.toHaveBeenCalled();
+    expect(showToastMock).toHaveBeenCalledWith("toast.closeUnsaved", "error");
+    await act(close);
+    expect(destroyMock).toHaveBeenCalledTimes(1);
   });
 });

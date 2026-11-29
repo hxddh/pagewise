@@ -444,6 +444,7 @@
     "noFindings": "记录中没有可导出的内容",
     "resumedAt": "已回到第 {{page}} 页",
     "annotatedExported": "已在 PDF 副本中写入 {{count}} 条批注",
+    "closeUnsaved": "还有内容没有保存。再关闭一次即可强制退出。",
     "updateAvailable": "PageWise {{version}} 已发布",
     "updateDownload": "去下载",
     "annotatedExportedUnencrypted": "已在 PDF 副本中写入 {{count}} 条批注。副本没有密码保护。",
