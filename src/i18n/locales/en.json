@@ -444,6 +444,7 @@
     "noFindings": "Nothing in the record to export",
     "resumedAt": "Back at page {{page}}",
     "annotatedExported": "Wrote {{count}} annotations into the PDF copy",
+    "annotatedExportedUnencrypted": "Wrote {{count}} annotations into the PDF copy. The copy is not password-protected.",
     "annotatedNothing": "Nothing to write yet: no found evidence and no marks",
     "tableExported": "Table exported with its sources",
     "reportExported": "Report exported",

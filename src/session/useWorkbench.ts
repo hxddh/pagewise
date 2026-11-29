@@ -155,6 +155,8 @@ export function useWorkbench(): Workbench {
   const notifiedStampRef = useRef<string | null>(null);
   const pendingExternalStampRef = useRef<{ path: string; stamp: string } | null>(null);
   const loadAbortRef = useRef<AbortController | null>(null);
+  /** Encrypted PDFs the reader unlocked this session: their exports are not encrypted (v31 R-14). */
+  const unlockedPathsRef = useRef(new Set<string>());
   const chatHydrateRef = useRef<{ path: string; messages: PageWiseUIMessage[] } | null>(null);
   const scopeRef = useRef<DocumentScope | null>(null);
 
@@ -664,6 +666,7 @@ export function useWorkbench(): Workbench {
       try {
         clearPdfCache(targetPath);
         await invokeCmd<void>("unlock_pdf_cmd", { path: targetPath, password });
+        unlockedPathsRef.current.add(targetPath);
         setPasswordTarget(null);
         await switchDocument(targetPath, { forceReload: true });
       } catch {
@@ -945,8 +948,11 @@ export function useWorkbench(): Workbench {
         snapshotStamp,
       );
       if (written !== null) {
+        // The copy is written decrypted (annotations cannot be added to an
+        // encrypted file without its owner password): say so (v31 R-14).
+        const unencrypted = unlockedPathsRef.current.has(doc.path);
         showToast(
-          t("toast.annotatedExported", { count: written.count }),
+          t(unencrypted ? "toast.annotatedExportedUnencrypted" : "toast.annotatedExported", { count: written.count }),
           "success",
           revealAction(written.path),
         );
