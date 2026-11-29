@@ -230,6 +230,8 @@ const PARTY_PAIRS: ReadonlyArray<{
 
 const SKIPPED_NEGATION_EN = /\b(?:not|no|never|without|unless|except|neither|nor|cannot)\b/g;
 const SKIPPED_NEGATION_ZH = /[不未无非除没勿][\u3400-\u9fff]?/g;
+/** Words that start like a negation and are not one: 不同 "different", 非常 "very", 未来 "future" (Codex on #182). */
+const NOT_NEGATION_ZH = new Set(["不同", "不断", "不少", "不仅", "不但", "不过", "不久", "不论", "不管", "无论", "非常", "未来"]);
 /**
  * A sentence that states the negation in other words accounts for a skipped
  * "not": "is prohibited from assigning" for "may not assign" (Codex on #182).
@@ -264,6 +266,7 @@ export function elisionDoubts(claim: string, skipped: readonly string[] | undefi
       if (!own && !reworded) out.push(`… ${m[0]} …`);
     }
     for (const m of gap.matchAll(SKIPPED_NEGATION_ZH)) {
+      if (NOT_NEGATION_ZH.has(m[0])) continue;
       const reworded = !m[0].startsWith("除") && NEGATIVE_WORDING_ZH.test(said);
       if (!said.includes(m[0]) && !reworded) out.push(`… ${m[0]} …`);
     }

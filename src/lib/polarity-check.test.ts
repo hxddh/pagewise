@@ -113,3 +113,10 @@ describe("a skipped quarter restated in words (Codex on #182)", () => {
     expect(elisionDoubts("Revenue grew substantially.", [" in Q3"])).toEqual(["… Q3 …"]);
   });
 });
+
+describe("Codex on #182, fifth pass", () => {
+  it("does not read a word that only starts like a negation as one", () => {
+    expect(elisionDoubts("本公司持续向多个地区的客户提供专业服务。", ["不同地区"])).toEqual([]);
+    expect(elisionDoubts("甲方会退还定金。", ["不予"])).toEqual(["… 不予 …"]);
+  });
+});

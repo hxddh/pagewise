@@ -565,6 +565,9 @@ function clauseOf(text: string, figure: string): string {
   return text.slice(start, end);
 }
 
+/** "lower bound", "lower limit": the figure's role, not its sign (Codex on #182). */
+const BOUND_ROLE = /\blower[\s-]+(?:bounds?|limits?|thresholds?|ends?|floors?|caps?|ranges?)\b|下限/gi;
+
 /** Whether a figure carries an explicit plus, also after a currency (`USD +3.2`; Codex on #182). */
 const signedPositive = (text: string) => /^[^\d]*\+/.test(text.normalize("NFKC"));
 
@@ -590,7 +593,7 @@ export function statedAsLoss(q: Quantity, claim: string, context: readonly Quant
   return (
     q.value > 0 &&
     !signedPositive(q.text) &&
-    LOSS_DIRECTION.test(clauseOf(claim.normalize("NFKC"), q.text)) &&
+    LOSS_DIRECTION.test(clauseOf(claim.normalize("NFKC"), q.text).replace(BOUND_ROLE, " ")) &&
     statedIn({ ...q, value: -q.value, base: -q.base }, context)
   );
 }

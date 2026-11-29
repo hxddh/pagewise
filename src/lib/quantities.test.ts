@@ -168,3 +168,11 @@ describe("a loss word in another clause (Codex on #182)", () => {
     expect(unstatedQuantities("Net loss was $3.2 million", "Net loss was ($3.2 million).")).toEqual([]);
   });
 });
+
+describe("a bound's role is not a loss (Codex on #182)", () => {
+  it("still catches a reversed sign on a lower bound", () => {
+    expect(unstatedQuantities("The lower bound is 5%", "The lower bound is -5%.").map((q) => q.text)).toEqual(["5%"]);
+    // A real decline still matches by magnitude.
+    expect(unstatedQuantities("Margin was 5% lower", "Margin change: -5%.")).toEqual([]);
+  });
+});
