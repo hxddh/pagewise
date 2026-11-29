@@ -18,8 +18,11 @@ import { invokeCmd } from "../invoke-cmd";
 import type { PdfRect, TextItemRect } from "../types";
 import type { OcrLanguages } from "./ocr-engine";
 
-/** A section of a document's OCR file: tesseract's per model set, or the native engine's (v31). */
-export type OcrSection = OcrLanguages | "native";
+/**
+ * A section of a document's OCR file: tesseract's per model set, the native
+ * engine's (v31), or the text inside figures on text-layer pages (v31 A4).
+ */
+export type OcrSection = OcrLanguages | "native" | "figures";
 import type { OcrPage } from "./ocr-result";
 
 const VERSION = 2;

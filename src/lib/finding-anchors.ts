@@ -33,6 +33,7 @@
 import { pageTextItems } from "./pdf";
 import { ocrEnabled, ocrPage } from "./ocr/ocr-service";
 import { onOcrTextReplaced } from "./ocr/ocr-events";
+import { figureRuns } from "./ocr/figure-text";
 import { docCache } from "./doc-cache";
 import { MIN_INDEX_CHARS } from "./page-text-merge";
 import { locateAcrossPages, locateQuote, locateQuoteAll, unionRect, type LocateOutcome } from "./quote-locate";
@@ -117,7 +118,8 @@ export function pageRuns(path: string, page: number): Promise<PageRuns> {
   if (hit) return hit;
   const pending = pageTextItems(path, page).then(
     async (items): Promise<PageRuns> => {
-      if (items.length > 0) return { items, reason: "ok", source: "text" };
+      // Words read inside the page's figures are the page's too (v31 A4).
+      if (items.length > 0) return { items: [...items, ...figureRuns(path, page)], reason: "ok", source: "text" };
       // No text layer: a scan. Its recognised words stand in, so a citation
       // on it can be checked and highlighted (14.0).
       const recognised = await recognisedRuns(path, page);

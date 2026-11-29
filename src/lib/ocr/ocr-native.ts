@@ -13,6 +13,7 @@
 import { invokeCmd } from "../invoke-cmd";
 import { isTauriRuntime } from "../runtime";
 import { docCache } from "../doc-cache";
+import type { PdfRect } from "../types";
 import { ocrPageFrom, type OcrPage, type OcrPageIn, type OcrWordIn, type PixelToPdf } from "./ocr-result";
 
 export interface NativeLine {
@@ -57,8 +58,8 @@ export function disableNativeOcr(): void {
   status = Promise.resolve(false);
 }
 
-/** Read one page (or a standalone image) with the native engine. */
-export async function recognizeNative(path: string, page: number, dpi: number): Promise<OcrPage> {
+/** The engine's lines on one page, and its pixel → PDF mapping. */
+async function readNative(path: string, page: number, dpi: number): Promise<{ lines: NativeLine[]; toPdf: PixelToPdf }> {
   const expectedStamp = docCache.get(path)?.stamp;
   const out = await invokeCmd<NativePageOut>("ocr_native_page", {
     path,
@@ -67,8 +68,41 @@ export async function recognizeNative(path: string, page: number, dpi: number): 
     ...(expectedStamp ? { expectedStamp } : {}),
   });
   const [a, b, c, d, e, f] = out.toPdf;
-  const toPdf: PixelToPdf = (x, y) => [a * x + b * y + e, c * x + d * y + f];
-  return ocrPageFrom(nativeLayout(out.lines), toPdf);
+  return { lines: out.lines, toPdf: (x, y) => [a * x + b * y + e, c * x + d * y + f] };
+}
+
+/** Read one page (or a standalone image) with the native engine. */
+export async function recognizeNative(path: string, page: number, dpi: number): Promise<OcrPage> {
+  const { lines, toPdf } = await readNative(path, page, dpi);
+  return ocrPageFrom(nativeLayout(lines), toPdf);
+}
+
+/**
+ * Only the lines whose centre falls inside one of `rects` (PDF points): the
+ * text inside a page's figures (v31 A4). A line whose words the page's text
+ * layer already has is dropped — a caption drawn over an image, say.
+ */
+export function linesInside(
+  lines: readonly NativeLine[],
+  toPdf: PixelToPdf,
+  rects: readonly PdfRect[],
+  pageText = "",
+): NativeLine[] {
+  const fold = (t: string) => t.replace(/\s/g, "").toLowerCase();
+  const known = fold(pageText);
+  return lines.filter((l) => {
+    const cx = l.quad.reduce((n, p) => n + p[0], 0) / l.quad.length;
+    const cy = l.quad.reduce((n, p) => n + p[1], 0) / l.quad.length;
+    const [x, y] = toPdf(cx, cy);
+    const inside = rects.some((r) => x >= r.x && x <= r.x + r.width && y >= r.y && y <= r.y + r.height);
+    return inside && !(known && known.includes(fold(l.text)));
+  });
+}
+
+/** The text inside `rects` on a page with a text layer (v31 A4). */
+export async function recognizeNativeIn(path: string, page: number, rects: readonly PdfRect[], pageText: string, dpi: number): Promise<OcrPage> {
+  const { lines, toPdf } = await readNative(path, page, dpi);
+  return ocrPageFrom(nativeLayout(linesInside(lines, toPdf, rects, pageText)), toPdf);
 }
 
 /**

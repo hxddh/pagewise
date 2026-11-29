@@ -30,6 +30,7 @@ import { flushMarkStore, forgetMarks } from "./mark-store";
 import { forgetIndexIdentity } from "./index-store";
 import { disposeDocumentResources, setActivePdfPath } from "./pdf";
 import { forgetOcr } from "./ocr/ocr-service";
+import { forgetFigureText } from "./ocr/figure-text";
 import { forgetDocumentUsage } from "./usage-tracker";
 import { cancelIndex } from "../document/index-queue";
 
@@ -49,6 +50,7 @@ export interface DocumentState {
 const REGISTRATIONS: DocumentState[] = [
   { name: "index-queue", dispose: (path) => cancelIndex(path) },
   { name: "ocr-service", dispose: (path) => forgetOcr(path) },
+  { name: "figure-text", dispose: (path) => forgetFigureText(path) },
   { name: "doc-cache", dispose: (path) => docCache.remove(path) },
   { name: "search-fold-cache", dispose: () => clearSearchFoldCache() },
   {

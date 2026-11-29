@@ -20,6 +20,7 @@ import { MIN_INDEX_CHARS } from "../lib/page-text-merge";
 import { emitPageIndex } from "../lib/index-events";
 import { forgetIndexedPages, rememberIndexedPage } from "../lib/index-store";
 import { recordVisionCall } from "../lib/usage-tracker";
+import { readFigureText } from "../lib/ocr/figure-text";
 import { cachedOcrPage, cancelQueuedOcr, ocrEnabled, ocrPage, ocrQueueState, subscribeOcrQueue } from "../lib/ocr/ocr-service";
 import type { LoadedDocument } from "../lib/types";
 
@@ -766,7 +767,14 @@ export function scheduleIndex(
   const planned = options?.pages
     ? { pages: options.pages, outside: 0 }
     : sweepWindow(doc, options?.startPage ?? 1);
-  if (planned.pages.length === 0) return;
+  // Then the text inside its figures, which waits for nothing on screen (v31 A4).
+  const thenFigures = () => {
+    if (isCurrentGeneration(doc.path, generation)) void readFigureText(doc.path);
+  };
+  if (planned.pages.length === 0) {
+    thenFigures();
+    return;
+  }
   entry.pages = planned.pages;
   entry.outside = planned.outside;
   notifyProgress();
@@ -791,6 +799,7 @@ export function scheduleIndex(
       // A sweep that read everything it had to records nothing.
       recordReadingStop(doc.path, entry);
       notifyProgress();
+      thenFigures();
     }
   });
 }
