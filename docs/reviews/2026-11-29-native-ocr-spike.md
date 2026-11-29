@@ -78,10 +78,10 @@ npx vitest run --config eval/vitest.config.ts eval/ocr-native.eval.ts
 5. **加载失败的退路。** ONNX Runtime 动态库加载失败时（缺文件、旧系统），应自动退回 Tesseract，不能让扫描件变成不可读。
 6. **“完全本地”的表述。** 识别仍完全在本机进行；但如果模型改为首次使用时下载，需要在界面上说明一次并征得同意。
 
-## 4. 建议
+## 4. 决定
 
-| 阶段 | 内容 |
-|---|---|
-| **v31** | 合入 §3.2 的栏缝分段修复（与引擎无关，对 Tesseract 安全）。同时请 `pdf-inspector` 上游修复 `ocr-oar` 功能开关，并升级 `lopdf`。 |
-| **v32 候选** | 原生 OCR 替换 Tesseract：Rust 侧接收 pdf.js 渲染的页面图片，用 PP-OCRv6 识别；保留 Tesseract 作为加载失败时的退路；决定模型是随包还是首次下载。验收门：本文的对比表在 macOS 与 Windows 上复现，中文正文 ≥ 95%、表格 ≥ 95%、双栏 ≥ 95%、误报 ≤ 0.5%，每页中位耗时 ≤ 现状。 |
-| **暂不做** | `pdf-inspector` 的 OCR 与原生文本融合管线（`fuse_ocr_pages`）：它要求 PDFium 渲染，和应用现有的 pdf.js 渲染路径重复，收益要单独评估。 |
+**原生 OCR 全部能力并入 v31.0.0**（不再拆出 v32），具体条目与验收门见 [v31 评估 §3.1](2026-11-29-pagewise-v31-evaluation.md)。与本文前面的判断相比有三处调整：
+
+- **采用 PDFium 渲染**：后台识别整体放到 Rust 侧，webview 不再为 OCR 渲染页面、也不用跨进程传整页像素；代价是每平台多一个约 5–6 MB 的动态库。
+- **采用融合管线**：OCR 页的文本改用 `fuse_ocr_pages` 输出的 Markdown（含表格与阅读顺序），并对含图片的原生页补出图片里的文字。
+- **不保留 Tesseract 退路**：删除整条链路以抵消代码量；本地库加载失败时提示使用云端读页，并在 `release.yml` 里做加载自检。
