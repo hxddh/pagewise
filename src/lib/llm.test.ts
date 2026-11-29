@@ -13,6 +13,16 @@ import {
 import { clearAgentRunAbortSignal, setAgentRunAbortSignal } from "./agent-abort";
 
 describe("formatLlmError", () => {
+  it("does not read a status code inside another number (v31 R-18)", () => {
+    // No status: the message alone. 140153 contains 401; 14290 contains 429.
+    expect(formatLlmError(new Error("This model's maximum context length is 128000 tokens, but you requested 140153 tokens"))).toMatch(/too long/i);
+    expect(formatLlmError(new Error("Request 14290 failed: unexpected token"))).not.toMatch(/rate limited/i);
+    expect(formatLlmError(new Error("upstream said 140153"))).not.toMatch(/API key/i);
+    // A code of its own still counts.
+    expect(formatLlmError(new Error("HTTP 401 Unauthorized"))).toMatch(/API key/i);
+    expect(formatLlmError(new Error("error 429: slow down"))).toMatch(/rate limited/i);
+  });
+
   it("reads an error the provider sent after the stream began", () => {
     // OpenRouter reports an upstream failure mid-run as an error frame; the
     // raw provider message is in the same place an HTTP error body keeps it.

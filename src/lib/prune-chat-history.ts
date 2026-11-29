@@ -219,13 +219,21 @@ export function compactToolOutput(
   if (isCompactedSummary(output)) return output as string;
   if (output === CANCELLED_OUTPUT) return output;
 
-  if (
-    output &&
-    typeof output === "object" &&
-    (output as { budgetExceeded?: unknown }).budgetExceeded === true
-  ) {
-    return output as Record<string, unknown>;
-  }
+  const overBudget =
+    !!output && typeof output === "object" && (output as { budgetExceeded?: unknown }).budgetExceeded === true;
+  // A "budget reached" notice is short and the model needs it as it was. One
+  // that also carries page text (up to 18k / 50k characters) used to be kept
+  // whole for the rest of the chat; it is compacted like any other read, and
+  // says the budget ran out (v31 R-17).
+  if (overBudget && textLength(output) < BUDGET_NOTICE_CHARS) return output as Record<string, unknown>;
+  const compacted = compactRead(name, input, output);
+  return overBudget && typeof compacted === "string" ? `${compacted} [reading budget reached]` : compacted;
+}
+
+/** Under this much text, a budget-exceeded result is the notice alone. */
+const BUDGET_NOTICE_CHARS = 400;
+
+function compactRead(name: string, input: unknown, output: unknown): string | Record<string, unknown> {
 
   const inp =
     input && typeof input === "object" ? (input as Record<string, unknown>) : {};

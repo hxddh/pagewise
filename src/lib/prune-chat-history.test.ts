@@ -137,3 +137,17 @@ describe("read_figure output", () => {
     expect(part.description).toBe(description);
   });
 });
+
+describe("reads over the reading budget (v31 R-17)", () => {
+  it("compacts one that carries page text, and keeps a bare budget notice as it was", () => {
+    const heavy = { page: 4, text: "Clause 9. ".repeat(1800), charCount: 18000, budgetExceeded: true, note: "Budget reached." };
+    const summary = compactToolOutput("read_pdf_page", { page: 4 }, heavy);
+    expect(typeof summary).toBe("string");
+    expect(summary as string).toContain("page 4");
+    expect(summary as string).toContain("reading budget reached");
+    expect((summary as string).length).toBeLessThan(600);
+
+    const notice = { page: 4, text: "", truncated: false, nextOffset: null, charCount: 0, budgetExceeded: true, note: "Budget reached." };
+    expect(compactToolOutput("read_pdf_page", { page: 4 }, notice)).toBe(notice);
+  });
+});
