@@ -93,6 +93,7 @@ describe("a standalone image as a page (v31.1)", () => {
     const img = view.container.querySelector<HTMLImageElement>("img.preview-image")!;
     Object.defineProperty(img, "clientWidth", { value: 400 });
     Object.defineProperty(img, "clientHeight", { value: 400 });
+    Object.defineProperty(img, "naturalWidth", { value: 200 });
     img.dispatchEvent(new Event("load"));
     await waitFor(() =>
       expect(view.container.querySelectorAll(".pdf-text-layer [data-ocr-word]").length).toBeGreaterThan(0),

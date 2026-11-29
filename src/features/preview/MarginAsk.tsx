@@ -22,7 +22,7 @@ export interface MarginAskState {
   onSubmit: (text: string) => void;
   onStop: () => void;
   onDismiss?: () => void;
-  onRevealCitation?: CitationEnv["onReveal"];
+  onRevealCitation: CitationEnv["onReveal"];
 }
 
 interface MarginAskProps {
@@ -37,12 +37,8 @@ interface MarginAskProps {
 export function MarginAsk({ ask, path, totalPages, onJump, onOpenAiSettings, onRevealMessage }: MarginAskProps) {
   const { t } = useI18n();
   const inputRef = useRef<HTMLInputElement | null>(null);
-  const reply = ask.reply;
-  const onRevealCitation = ask.onRevealCitation;
-  const citationEnv = useMemo<CitationEnv>(
-    () => ({ path, totalPages, onReveal: onRevealCitation ?? ((page) => onJump(page)) }),
-    [path, totalPages, onRevealCitation, onJump],
-  );
+  const { reply, onRevealCitation } = ask;
+  const citationEnv = useMemo<CitationEnv>(() => ({ path, totalPages, onReveal: onRevealCitation }), [path, totalPages, onRevealCitation]);
 
   useEffect(() => {
     if (ask.focusNonce === 0) return;

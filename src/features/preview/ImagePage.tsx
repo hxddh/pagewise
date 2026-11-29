@@ -34,7 +34,9 @@ export function ImagePage({ path, name, textLen, zoom, onScaleResolved, renderOv
     const img = imgRef.current;
     if (!img) return;
     const measure = () => {
-      if (img.clientWidth > 0) setSize({ w: img.clientWidth, h: img.clientHeight, natural: img.naturalWidth });
+      if (!(img.clientWidth > 0 && img.naturalWidth > 0)) return;
+      setSize({ w: img.clientWidth, h: img.clientHeight, natural: img.naturalWidth });
+      onScaleResolved(img.clientWidth / img.naturalWidth);
     };
     img.addEventListener("load", measure);
     const observer = typeof ResizeObserver === "undefined" ? null : new ResizeObserver(measure);
@@ -44,11 +46,7 @@ export function ImagePage({ path, name, textLen, zoom, onScaleResolved, renderOv
       img.removeEventListener("load", measure);
       observer?.disconnect();
     };
-  }, [path]);
-
-  useEffect(() => {
-    if (size?.natural) onScaleResolved(size.w / size.natural);
-  }, [size, onScaleResolved]);
+  }, [path, onScaleResolved]);
 
   useEffect(() => {
     const layer = layerRef.current;

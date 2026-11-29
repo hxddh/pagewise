@@ -363,7 +363,7 @@ function PreviewPaneInner({
     },
     [viewer],
   );
-  const [askSel, clearAskSel] = useAskSelection(scrollerRef, true);
+  const [askSel, clearAskSel] = useAskSelection(scrollerRef);
 
   // Sync active PDF text / region selection into the agent's live view context (29.0).
   useEffect(() => {
