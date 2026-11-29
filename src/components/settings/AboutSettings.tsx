@@ -3,29 +3,11 @@ import { openUrl } from "@tauri-apps/plugin-opener";
 import { useI18n } from "../../i18n";
 import { APP_VERSION_FALLBACK, resolveAppVersion } from "../../lib/app-version";
 import { issueUrl, platformName } from "../../lib/report-issue";
+import { newerRelease } from "../../lib/update-check";
 import { LogoMark } from "../LogoMark";
 import { Button } from "../ui/Button";
 
 const GITHUB_URL = "https://github.com/hxddh/pagewise";
-const LATEST_RELEASE_API = "https://api.github.com/repos/hxddh/pagewise/releases/latest";
-
-function isNewerSemver(latestTag: string, current: string): boolean {
-  const parse = (v: string) =>
-    v
-      .trim()
-      .replace(/^v/i, "")
-      .split("-")[0]!
-      .split(".")
-      .map((n) => Number.parseInt(n, 10) || 0);
-  const a = parse(latestTag);
-  const b = parse(current);
-  for (let i = 0; i < Math.max(a.length, b.length); i += 1) {
-    const diff = (a[i] ?? 0) - (b[i] ?? 0);
-    if (diff !== 0) return diff > 0;
-  }
-  return false;
-}
-
 type UpdateState =
   | { status: "idle" }
   | { status: "checking" }
@@ -45,22 +27,8 @@ export function AboutSettings() {
   async function checkForUpdates() {
     setUpdate({ status: "checking" });
     try {
-      const res = await fetch(LATEST_RELEASE_API, {
-        headers: { Accept: "application/vnd.github+json" },
-        signal: AbortSignal.timeout(10_000),
-      });
-      if (!res.ok) throw new Error(`HTTP ${res.status}`);
-      const data = (await res.json()) as { tag_name?: unknown; html_url?: unknown };
-      const tag = typeof data.tag_name === "string" ? data.tag_name.trim() : "";
-      const htmlUrl =
-        typeof data.html_url === "string" && data.html_url.startsWith("https://")
-          ? data.html_url
-          : `${GITHUB_URL}/releases/latest`;
-      if (tag && isNewerSemver(tag, appVersion)) {
-        setUpdate({ status: "available", version: tag.replace(/^v/i, ""), url: htmlUrl });
-      } else {
-        setUpdate({ status: "upToDate" });
-      }
+      const release = await newerRelease(appVersion);
+      setUpdate(release ? { status: "available", ...release } : { status: "upToDate" });
     } catch {
       setUpdate({ status: "failed" });
     }

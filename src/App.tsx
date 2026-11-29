@@ -3,6 +3,10 @@ import { ToastProvider, useToast } from "./hooks/useToast";
 import { subscribeStoreProblem, subscribeStoreUnreadable, subscribeWriteHealth } from "./lib/store-health";
 import { useWorkbench } from "./session/useWorkbench";
 import { useI18n } from "./i18n";
+import { openUrl } from "@tauri-apps/plugin-opener";
+import { releaseToOffer } from "./lib/update-check";
+import { resolveAppVersion } from "./lib/app-version";
+import { isTauriRuntime } from "./lib/runtime";
 import { DropOverlay } from "./components/DropOverlay";
 import { ResizeHandle } from "./components/ResizeHandle";
 import { LoadingOverlay } from "./components/LoadingOverlay";
@@ -79,6 +83,9 @@ const ExportDialog = lazy(() =>
 // Type-only: the panel stays lazily loaded, but its imperative handle is what
 // "Ask about this" uses to put the caret in the composer.
 import type { ChatPanelHandle } from "./pages/ChatPanel";
+
+/** Start-up settles before the one request to GitHub (v31 E8). */
+const UPDATE_CHECK_DELAY_MS = 15_000;
 
 function PanelFallback() {
   const { t } = useI18n();
@@ -177,6 +184,27 @@ function AppContent() {
       ),
     [showToast, t],
   );
+
+  // A newer release, offered once, as a link to its page (v31 E8): checked at
+  // most once a day, after start-up has settled, and silent when offline.
+  useEffect(() => {
+    if (!isTauriRuntime()) return;
+    let cancelled = false;
+    const timer = window.setTimeout(() => {
+      void (async () => {
+        const release = await releaseToOffer(await resolveAppVersion());
+        if (!release || cancelled) return;
+        showToast(t("toast.updateAvailable", { version: release.version }), "default", {
+          label: t("toast.updateDownload"),
+          onClick: () => void openUrl(release.url).catch(() => {}),
+        });
+      })();
+    }, UPDATE_CHECK_DELAY_MS);
+    return () => {
+      cancelled = true;
+      window.clearTimeout(timer);
+    };
+  }, [showToast, t]);
 
   // A write that failed outright — the conversation, the marks, the record.
   // Said once when a kind starts failing (store health dedupes the retries);

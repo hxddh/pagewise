@@ -1,0 +1,48 @@
+// @vitest-environment jsdom
+import { beforeEach, describe, expect, it, vi } from "vitest";
+import { isNewerSemver, newerRelease, releaseToOffer } from "./update-check";
+
+const latest = (tag: string, url = `https://github.com/hxddh/pagewise/releases/tag/${tag}`) =>
+  vi.fn(async () => new Response(JSON.stringify({ tag_name: tag, html_url: url }), { status: 200 })) as unknown as typeof fetch;
+const DAY = 24 * 60 * 60 * 1000;
+
+beforeEach(() => localStorage.clear());
+
+describe("checking for a newer PageWise (v31 E8)", () => {
+  it("compares versions numerically", () => {
+    expect(isNewerSemver("v31.0.0", "30.1.0")).toBe(true);
+    expect(isNewerSemver("v31.0.10", "31.0.9")).toBe(true);
+    expect(isNewerSemver("v31.0.0", "31.0.0")).toBe(false);
+    expect(isNewerSemver("v30.9.0", "31.0.0")).toBe(false);
+  });
+
+  it("offers a newer release by its page, and only this repository's", async () => {
+    expect(await newerRelease("30.1.0", latest("v31.0.0"))).toEqual({
+      version: "31.0.0",
+      url: "https://github.com/hxddh/pagewise/releases/tag/v31.0.0",
+    });
+    // A page anywhere else is not followed: the repository's own releases page instead.
+    expect((await newerRelease("30.1.0", latest("v31.0.0", "https://example.com/pagewise")))?.url).toBe(
+      "https://github.com/hxddh/pagewise/releases/latest",
+    );
+    expect(await newerRelease("31.0.0", latest("v31.0.0"))).toBeNull();
+  });
+
+  it("checks at most once a day, offers each version once, and is silent offline", async () => {
+    const t0 = 1_800_000_000_000;
+    const fetch31 = latest("v31.0.0");
+    expect(await releaseToOffer("30.1.0", t0, fetch31)).toMatchObject({ version: "31.0.0" });
+    // Later the same day: no request at all.
+    expect(await releaseToOffer("30.1.0", t0 + 60_000, fetch31)).toBeNull();
+    expect(fetch31).toHaveBeenCalledTimes(1);
+    // The next day, still 31.0.0: already offered.
+    expect(await releaseToOffer("30.1.0", t0 + DAY, fetch31)).toBeNull();
+    // A later release is offered.
+    expect(await releaseToOffer("30.1.0", t0 + 2 * DAY, latest("v31.0.1"))).toMatchObject({ version: "31.0.1" });
+    // Offline: nothing, and no error.
+    const offline = vi.fn(async () => {
+      throw new TypeError("Failed to fetch");
+    }) as unknown as typeof fetch;
+    expect(await releaseToOffer("30.1.0", t0 + 3 * DAY, offline)).toBeNull();
+  });
+});
