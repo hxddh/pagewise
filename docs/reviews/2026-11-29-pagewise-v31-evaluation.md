@@ -166,6 +166,14 @@
 | A11 | **缓存换代**：OCR 缓存记录引擎与模型版本；旧的 Tesseract 结果保留可用，后台按页用新引擎替换，替换前不清空 | `ModelIdentity.revision` | `src-tauri/src/ocr_cache.rs`、`ocr-store.ts` |
 | A12 | **打包**：三个平台随安装包附带 ONNX Runtime 1.28.0 与 PDFium 动态库（作为 Tauri 资源，按绝对路径加载，避免 Windows 系统目录里旧版 `onnxruntime.dll` 被误加载）和 31 MB 模型（安装即可离线使用，与“完全本地”的承诺一致）；库加载失败时本地 OCR 显示为不可用，并提示可用云端读页 | `ORT_DYLIB_PATH`、`PDFIUM_LIB_PATH` 等效的显式路径；`ModelDownloadPolicy::Offline` | `src-tauri/tauri.conf.json` 资源、`release.yml` 取库与校验步骤、macOS 签名与公证 |
 | A13 | **上游**：向 `pdf-inspector` 报告 `ocr-oar` 单独开启无法编译、请求升级 `lopdf`；修复发布前先用 `ocr` 总开关 | — | `src-tauri/Cargo.toml` |
+| A14 | **图片文档也走原生 OCR**（补漏）：PageWise 能直接打开 PNG/JPG/TIFF 等图片，现在由 Tesseract 识别（`ocr-service.ts:439`、`index-queue.ts:377`）。PDFium 只处理 PDF，图片要在 Rust 侧直接解码后交给 PP-OCR；否则删掉 Tesseract 后图片文档会失去 OCR | `OarOcrEngine` + `RenderedPage`（自行解码） | `ocr_native.rs`；`ocr-service.ts` 图片分支 |
+| A15 | **扫描件上的划词、高亮与导出**（补漏）：OCR 透明文本层（`ocr-text-layer.ts`）、搜索高亮、引用高亮、批注导出都依赖新的文本块坐标，旋转页尤其要验 | — | `ocr-text-layer.ts`；新增扫描件上的 `annotate.eval.ts` 用例（含旋转页） |
+| A16 | **加密 PDF**（补漏）：会话内解锁的 PDF 用已解密的快照字节渲染；未解锁时不识别 | `PdfiumRenderer::render_pages` 的密码参数不用 | 单测覆盖已解锁加密件 |
+| A17 | **资源与并发上限**（补漏）：限定 ONNX Runtime 线程数，避免后台识别占满 CPU；大文件（>128 MB）时两槽缓存的 256 MB 总上限会在重载期间挤掉被固定的快照，OCR 读快照前要先固定或改为按需重读 | ONNX Runtime 会话线程设置 | `ocr_native.rs`；`inspect.rs` 缓存上限说明 |
+| A18 | **命令权限**（补漏）：新增的 Tauri 命令写进 `capabilities/default.json`，并补 `capability-scope` 测试 | — | `src-tauri/capabilities/default.json`、`scripts/capability-scope.test.mjs` |
+| A19 | **CI 与测试工具**（补漏）：`eval` 任务需下载并缓存 ONNX Runtime 和模型（校验 SHA-256）才能跑原生 OCR 评测；`perf`、`ui-inventory` 用的浏览器模拟层（`scripts/ui-harness/tauri-mock.mjs`）要模拟新命令 | — | `.github/workflows/ci.yml`、`tauri-mock.mjs` |
+| A20 | **清理语言设置与提示词**（补漏）：删除 `OcrLanguageMode`（`auto` / `eng` / `chi_sim+eng`）及迁移旧偏好；智能体提示词里关于 OCR 的一句改为说明“低置信度页的引用会显示待确认”，并核对提示词缓存前缀预算 | — | `src/lib/preferences.ts`、`src/lib/agent.ts` |
+| A21 | **许可与文档**（补漏）：新增第三方许可声明（ONNX Runtime MIT、PDFium BSD/Apache、PP-OCR 模型与 oar-ocr Apache-2.0；目前仓库连 pdf.js 的声明都没有，一并补上），随安装包附带；更新 `README.md` 架构图与 `docs/SECURITY.md`（本地识别、模型来源与校验） | — | 新 `THIRD_PARTY_NOTICES.md`、`tauri.conf.json` 资源、`README.md`、`docs/SECURITY.md` |
 
 **A 的验收门**（新的 `eval/ocr.eval.ts`，引擎换成原生，门槛同步提高）：
 
@@ -192,6 +200,8 @@
 | B2 | R-03 会计负数：原文为负、陈述为正且带亏损 / 下降等方向词时按绝对值匹配 | 新增评测类别**财报亏损 / 下降陈述**（≥ 30 例）误报 **0%**；`-3.2%` 写成 `+3.2%` 仍抓获 |
 | B3 | R-04 省略号：被省略文字含否定 / 例外词或数字时降级为不符或待确认 | 新增对抗类别**省略号藏否定**（中英各 ≥ 15 例）抓获 **100%**；`elided` 诚实定位率 ≥ 95% |
 | B4 | R-15 跨页删除线、R-19 模型复核用 `withClaim` 选中的出处、R-20 汇总按（引用, 陈述）去重、R-21 时间 / 季度 / 空格千分位 | 各自单测；`entailment`、`numbers`、`location` 评测不退化 |
+| B5 | **极性检查的覆盖缺口**（补漏）：审计发现不只是省略号——引用从否定词之后开始（`… be required to reimburse`）时同样会显示已核实；`shall not be required to X` 只捕获到 `required`，`pay` 等不足 4 个字母的动词被丢弃 | 新增对抗用例（否定在引用之前、短动词）抓获 100%；诚实改写误报 0% |
+| B6 | 省略号引文的两个短板文档（`paper-en` 89.1%、`mpl-2.0` 90.6%）查明原因并修复 | 两份文档 `elided` ≥ 95% |
 
 ### 3.3 工作流 C：热重载与文档生命周期
 
@@ -220,17 +230,19 @@
 | E3 | R-23 Codex 门禁：合入前与 `release.yml` 发布前确认 Codex 审查已完成且无未解决问题 |
 | E4 | **首次真实模型基线**：v31 开工前与发布前各跑一次 `live-eval.yml`（同模型同题集），结果存 `eval/baselines/` |
 | E5 | 发布时补 v31 评审文档，逐条核销 R-01…R-23 与 A1…A13 |
+| E6 | **核销 v25 遗留缺陷**（补漏）：v26–v30 没有评审文档，v25 的 B-01…B-14 只抽查了 4 项（均已解决）；其余 10 项（长回答压缩、关窗刷盘、读盘放大、离线盘历史、无 Key 排队、导航焦点、导出重复、评测失真等）逐项复核，仍存在的并入本版本 |
+| E7 | 版本号、CHANGELOG、发布说明；`docs/RELEASE.md` 发布前清单补上“三平台安装后本地 OCR 自检” |
 
 ### 3.6 PR 顺序
 
-1. **C1 + D1**（两个 P0，先让 `main` 上的数据正确）。
+1. **C1 + D1**（两个 P0，先让 `main` 上的数据正确）；同时开始 E6 复核 v25 遗留缺陷，结果决定是否追加条目。
 2. E1 依赖升级 + D2。
-3. A6 版面修复 + 新评测语料（旋转扫描、扫描表格、截图原生页）——先把尺子立起来，用现有 Tesseract 记下基线。
-4. A1–A5、A7–A9、A11（原生 OCR 接入，新旧引擎并存于一个分支内对比）。
-5. A10 删除 Tesseract + A12 打包（三平台安装包实测）。
-6. B1–B4。
+3. A6 版面修复 + 新评测语料（旋转扫描、扫描表格、截图原生页、扫描件导出）——先把尺子立起来，用现有 Tesseract 记下基线。
+4. A1–A5、A7–A9、A11、A14–A18（原生 OCR 接入，含图片文档、加密件、并发上限、命令权限；新旧引擎在同一分支内对比）。
+5. A10 删除 Tesseract、A20 清理语言设置 + A12 打包、A19 CI 准备、A21 许可与文档（三平台安装包实测）。
+6. B1–B6。
 7. C2–C4、D3–D4、E2–E3。
-8. E4 真实模型复测 + E5 评审文档 → 发布 31.0.0。
+8. E4 真实模型复测 + E5 评审文档 + E7 → 发布 31.0.0。
 
 ### 3.7 复杂度预算
 
@@ -251,6 +263,15 @@
 | ONNX Runtime 1.28.0 官方下载渠道不稳定（验证中 GitHub 发布页 404） | 固定来源（PyPI 官方 wheel 或 `ort` 的发行清单）并校验 SHA-256，写进 `release.yml` |
 | 删除 Tesseract 后没有本地退路 | 库加载失败时提示使用云端读页；A12 的加载自检保证发布包不会出现这种情况 |
 | 一个版本内容多、周期长 | 按 §3.6 顺序合入，每个 PR 独立可验证；`main` 始终可发布 |
+
+### 3.9 不在 v31 范围、需要你决定的事项
+
+| 事项 | 现状 | 建议 |
+|---|---|---|
+| 自动更新器 | 没有；每个版本下载 6–8 次，用户只能手动重装 | 上游插件已成熟（签名、安装前校验）。v31 安装包变大后，没有更新器的代价更高。**建议纳入**，但它需要签名密钥和发布端点，要你来定 |
+| `lopdf` 0.47 的健壮性修复 | 被 `pdf-inspector` 卡在 0.45 | 等上游；不建议自己维护分叉 |
+| 真实模型基线（E4） | `live-eval.yml` 可用 GitHub Models（仓库自带令牌）运行，从未运行过 | 需要你同意由我手动触发两次 |
+| 外部采用 | 0 star、下载量接近零 | 不属于本版本的工程范围；如果目标是让更多人用，需要单独讨论（推广、上架、文档） |
 
 ---
 
