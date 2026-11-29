@@ -214,10 +214,11 @@ async fn open_document_cmd(
     let watcher_clone = watcher.inner().clone();
     tauri::async_runtime::spawn_blocking(move || {
         let model = run_blocking_pdf(|| inspect::open_document(&canon_str))?;
-        if let Ok(meta) = std::fs::metadata(&canon_for_watch) {
-            if let Ok(stamp) = doc_check::stamp_of_meta(&meta) {
-                watcher_clone.watch(&app, canon_for_watch, stamp);
-            }
+        // Armed with the stamp of the bytes just parsed, not the file's stamp
+        // now: a recompile that landed during the parse must still read as a
+        // change (v31 R-07). The front end re-arms with the stamp it commits.
+        if let Some(stamp) = inspect::cached_stamp(&canon_str) {
+            watcher_clone.watch(&app, canon_for_watch, stamp);
         }
         Ok(model)
     })

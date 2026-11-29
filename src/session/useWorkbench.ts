@@ -738,6 +738,17 @@ export function useWorkbench(): Workbench {
     };
   }, [handleExternalModification, phase]);
 
+  // The watcher follows what is on screen (v31 R-07): re-armed with the
+  // committed document's stamp whenever one is ready — after an open, a reload
+  // or a restore. A change that arrived while a load was in flight was dropped
+  // here and already counted as seen in Rust; re-arming makes it a change again.
+  const watchedPath = phase === "ready" ? document?.path : undefined;
+  const watchedStamp = phase === "ready" ? document?.stamp : undefined;
+  useEffect(() => {
+    if (!isTauriRuntime() || !watchedPath || !watchedStamp) return;
+    void invokeCmd("watch_document_cmd", { path: watchedPath, stamp: watchedStamp }).catch(() => {});
+  }, [watchedPath, watchedStamp]);
+
   const openPath = useCallback(
     (path: string) => {
       void switchDocument(path);
