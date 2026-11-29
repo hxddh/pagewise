@@ -33,21 +33,14 @@ const DOT_PADDING = 24;
  * for the common case. It is reserved only while the panel is closed: with the
  * panel open the reader has already bought those answers, and a column would
  * spend a quarter of the page's width on something already on screen.
+ *
+ * It is the scroller's own right padding, set inline and transitioned
+ * (`preview.css`), so the column arrives as the panel leaves — one movement,
+ * not a page that first narrows for a column and then grows as the panel
+ * finishes leaving. (188 since the collapsed panel's 52px dock left in v31.1:
+ * the page kept that width.)
  */
-const MARGIN_COLUMN = 240;
-/**
- * The collapsed panel's handle, which sits at the window's right edge and is
- * part of the column's band. `.agent-dock`'s width in `02-shell-layout.css`.
- */
-const AGENT_DOCK_WIDTH = 52;
-/**
- * The scroller's right padding while the column is showing: the band less the
- * dock that occupies its right edge. The padding is the scroller's own, set
- * inline and transitioned (`preview.css`), so the column arrives as the panel
- * leaves — one movement, not a page that first narrows for a column and then
- * grows as the panel finishes leaving.
- */
-const COLUMN_PADDING = MARGIN_COLUMN - AGENT_DOCK_WIDTH;
+const COLUMN_PADDING = 188;
 const MIN_ZOOM = 0.25;
 const MAX_ZOOM = 4;
 /** Below this, a scroll is treated as reading rather than seeking. */

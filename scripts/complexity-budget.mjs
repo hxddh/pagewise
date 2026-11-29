@@ -17,7 +17,7 @@
  *
  *   faces      Surfaces a reader can see and interact with as a panel or an
  *              overlay: the rail, the one workspace header, the page sidebar,
- *              Chat, Record, the dock, the palette, document search (⌘F, both
+ *              Chat, Record, the palette, document search (⌘F, both
  *              sections), settings, export, the library, the welcome screen,
  *              the mark note, the selection popover, the Zen layer. Transient
  *              status (toast, banner, drop, loading) is not a face. The list
@@ -59,7 +59,6 @@ const FACES = [
   "page-sidebar", // Pages/Outline (marks left for the page margin in 19.0)
   "chat-panel", // the conversation
   "record-panel", // the evidence ledger, the reader's marks included
-  "agent-dock", // the collapsed panel's handle
   "command-palette", // ⌘K
   "document-search", // ⌘F, both sections
   "settings-drawer", // ⌘,

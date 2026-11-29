@@ -16,7 +16,6 @@ import { Input } from "./components/ui/Field";
 import { Modal } from "./components/ui/Modal";
 import { AppRail } from "./components/AppRail";
 import { WelcomeView } from "./components/WelcomeView";
-import { AgentDock } from "./components/AgentDock";
 import { FileErrorBanner } from "./components/FileErrorBanner";
 import { ConfirmDialog } from "./components/overlays/ConfirmDialog";
 import { indexWholeDocument, pendingIndexPages } from "./document/index-queue";
@@ -884,14 +883,6 @@ function AppContent() {
                       )}
                     </Suspense>
                   </div>
-
-                  {!s.assistant.open && (
-                    <AgentDock
-                      onExpand={() => s.assistant.setOpen(true)}
-                      busy={agentBusy}
-                      messageCount={agent.messages.list.length}
-                    />
-                  )}
                 </div>
               </div>
             </SearchScopeProvider>
