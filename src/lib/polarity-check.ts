@@ -229,9 +229,16 @@ const PARTY_PAIRS: ReadonlyArray<{
 ];
 
 const SKIPPED_NEGATION_EN = /\b(?:not|no|never|without|unless|except|neither|nor|cannot)\b/g;
-const SKIPPED_NEGATION_ZH = /[不未无非除没勿][\u3400-\u9fff]?/g;
-/** Words that start like a negation and are not one: 不同 "different", 非常 "very", 未来 "future" (Codex on #182). */
-const NOT_NEGATION_ZH = new Set(["不同", "不断", "不少", "不仅", "不但", "不过", "不久", "不论", "不管", "无论", "非常", "未来"]);
+/**
+ * A Chinese negation, not a word that only holds a negation character (v31.1):
+ * 不同 "different", 不可抗力 "force majeure", 不动产, 无论, 无形资产, 非常,
+ * 非经常性损益, 未来, 未尽事宜 — nor a bound (不超过, 不低于, 未满), which the
+ * bound check compares, as BOUND_AFTER_NEGATION leaves "no later than" to it.
+ */
+const NEGATION_ZH = String.raw`不(?!同|断|少|仅|但|过|久|论|管|可抗力|动产|超过|低于|多于|高于|大于|小于|晚于|早于|迟于|足)|未(?!来|尽事宜|满|超过)|无(?!论|形)|非(?!常|经常性)|没|勿`;
+/** An exception's 除, not the 除 of 解除, 扣除, 免除, 删除, 排除 … */
+const EXCEPTION_ZH = String.raw`(?<![解扣免删排消清剔拆去])除`;
+const SKIPPED_NEGATION_ZH = new RegExp(`(?:${EXCEPTION_ZH}|${NEGATION_ZH})[\\u3400-\\u9fff]?`, "g");
 /**
  * A sentence that states the negation in other words accounts for a skipped
  * "not": "is prohibited from assigning" for "may not assign" (Codex on #182).
@@ -239,13 +246,12 @@ const NOT_NEGATION_ZH = new Set(["不同", "不断", "不少", "不仅", "不但
  */
 const NEGATIVE_WORDING_EN =
   /\b(?:not|no|never|neither|nor|cannot|without|prohibit\w*|forbid\w*|forbidden|barred|preclud\w*|disallow\w*|refus\w*|den(?:y|ies|ied)|none|nothing)\b/;
-// Whole prohibitive words only: a single 不 also sits inside 不可抗力 (force majeure).
-const NEGATIVE_WORDING_ZH = /禁止|严禁|不得|不准|不许|无权|不能|不应/;
+const NEGATIVE_WORDING_ZH = new RegExp(`禁止|严禁|${NEGATION_ZH}`);
 const EXCEPTION_WORDS = new Set(["unless", "except"]);
 /** An exception in other words: "other than digital downloads" for "except digital downloads" (Codex on #182). */
 const EXCEPTION_WORDING_EN =
   /\b(?:unless|except(?:ing)?|excluding|exclusive\s+of|other\s+than|save\s+(?:for|that)|apart\s+from|aside\s+from|but\s+not|provided\s+that|only\s+if|so\s+long\s+as|as\s+long\s+as)\b/;
-const EXCEPTION_WORDING_ZH = /除|以外|之外|不包括|不含|排除/;
+const EXCEPTION_WORDING_ZH = new RegExp(`${EXCEPTION_ZH}|以外|之外|不包括|不含|排除`);
 const BOUND_AFTER_NEGATION = /^\s+(?:later|earlier|sooner|more|less|fewer|greater|higher|lower)\s+than\b/;
 
 /**
@@ -278,9 +284,7 @@ export function elisionDoubts(claim: string, skipped: readonly string[] | undefi
       if (!own && !reworded) out.push(`… ${m[0]} …`);
     }
     for (const m of gap.matchAll(SKIPPED_NEGATION_ZH)) {
-      if (NOT_NEGATION_ZH.has(m[0])) continue;
-      const reworded = m[0].startsWith("除") ? EXCEPTION_WORDING_ZH.test(said) : NEGATIVE_WORDING_ZH.test(said);
-      if (!said.includes(m[0]) && !reworded) out.push(`… ${m[0]} …`);
+      if (!(m[0].startsWith("除") ? EXCEPTION_WORDING_ZH : NEGATIVE_WORDING_ZH).test(said)) out.push(`… ${m[0]} …`);
     }
     for (const q of quantities(raw)) {
       // A figure the sentence writes out as it stands also counts: a skipped

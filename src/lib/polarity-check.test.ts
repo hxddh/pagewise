@@ -166,3 +166,37 @@ describe("a skipped exception stated in other words (Codex on #182)", () => {
     expect(elisionDoubts("The Licensee may not assign this Agreement.", ["unless the Licensor consents"])).toEqual(["… unless …"]);
   });
 });
+
+describe("a skipped Chinese word that only contains a negation character (v31.1)", () => {
+  it.each([
+    ["甲方有权要求乙方赔偿损失。", "在乙方违约时解除合同并"],
+    ["公司净利润为1.2亿元。", "扣除非经常性损益后的"],
+    ["乙方应向甲方支付服务费。", "在免除部分责任后"],
+    ["受影响一方应及时通知对方。", "因不可抗力"],
+    ["公司资产包括专利权。", "无形资产中的"],
+    ["抵押物为位于北京的房产。", "不动产即"],
+    ["双方应友好协商解决。", "本合同未尽事宜，"],
+    ["单笔金额5万元的合同由经理审批。", "不超过"],
+    ["年化收益率4%。", "不低于"],
+  ])("is not a skipped negation: %s / %s", (claim, skipped) => {
+    expect(elisionDoubts(claim, [skipped])).toEqual([]);
+  });
+
+  it("still finds a negation or an exception skipped beside such words", () => {
+    expect(elisionDoubts("甲方可以解除合同。", ["不得"])).toEqual(["… 不得 …"]);
+    expect(elisionDoubts("所有产品扣除运费后均可退款。", ["，除定制商品外，"])).toEqual(["… 除定 …"]);
+    expect(elisionDoubts("施工方对不可抗力造成的延误承担违约责任。", ["，非因自身过错，不"])).toEqual(["… 非因 …", "… 不 …"]);
+  });
+});
+
+describe("a skipped Chinese negation stated in other words (v31.1)", () => {
+  it.each([
+    ["本合同项下买方无须承担运输途中的货物损失。", "无需"],
+    ["保险公司无需承担赔偿责任。", "不承担"],
+    ["乙方没有权利转让本合同。", "，不得"],
+    ["甲方并未退还定金。", "均不予"],
+    ["买方不承担运输风险。", "无需"],
+  ])("is accounted for: %s / %s", (claim, skipped) => {
+    expect(elisionDoubts(claim, [skipped])).toEqual([]);
+  });
+});
