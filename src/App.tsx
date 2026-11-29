@@ -362,6 +362,7 @@ function AppContent() {
     const next: ExportAvailability = {
       report: findings.length > 0 || marks.length > 0,
       pdf: doc.kind === "pdf" && (findings.some((f) => f.pages.length > 0) || marks.length > 0),
+      pdfDoc: doc.kind === "pdf",
       chat: agent.messages.list.length > 0,
     };
     setExportAvailable(next);
