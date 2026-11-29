@@ -71,10 +71,25 @@ async function readNative(path: string, page: number, dpi: number): Promise<{ li
   return { lines: out.lines, toPdf: (x, y) => [a * x + b * y + e, c * x + d * y + f] };
 }
 
+/**
+ * PP-OCR's page confidence on tesseract's scale, so one threshold
+ * (`OCR_TRUSTED_CONFIDENCE`, 70) decides for both engines what was read
+ * poorly: vision on "Auto" (v31 A8), unconfirmed citations (A7).
+ *
+ * PP-OCR is sure of itself: clean corpus pages score 97–99.8. Degraded on
+ * purpose (blur, a 28% render, JPEG at quality 5), it still read most pages
+ * word for word; where it misread one character in twelve, its mean fell to
+ * 90–92. So 95 maps to 70, and the scale is stretched below.
+ */
+export function calibrated(confidence: number): number {
+  return Math.max(0, Math.min(100, 70 + (confidence - 95) * 6));
+}
+
 /** Read one page (or a standalone image) with the native engine. */
 export async function recognizeNative(path: string, page: number, dpi: number): Promise<OcrPage> {
   const { lines, toPdf } = await readNative(path, page, dpi);
-  return ocrPageFrom(nativeLayout(lines), toPdf);
+  const read = ocrPageFrom(nativeLayout(lines), toPdf);
+  return { ...read, confidence: calibrated(read.confidence) };
 }
 
 /**
