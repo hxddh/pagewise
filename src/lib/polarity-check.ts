@@ -242,6 +242,10 @@ const NEGATIVE_WORDING_EN =
 // Whole prohibitive words only: a single 不 also sits inside 不可抗力 (force majeure).
 const NEGATIVE_WORDING_ZH = /禁止|严禁|不得|不准|不许|无权|不能|不应/;
 const EXCEPTION_WORDS = new Set(["unless", "except"]);
+/** An exception in other words: "other than digital downloads" for "except digital downloads" (Codex on #182). */
+const EXCEPTION_WORDING_EN =
+  /\b(?:unless|except(?:ing)?|excluding|exclusive\s+of|other\s+than|save\s+(?:for|that)|apart\s+from|aside\s+from|but\s+not|provided\s+that|only\s+if|so\s+long\s+as|as\s+long\s+as)\b/;
+const EXCEPTION_WORDING_ZH = /除|以外|之外|不包括|不含|排除/;
 const BOUND_AFTER_NEGATION = /^\s+(?:later|earlier|sooner|more|less|fewer|greater|higher|lower)\s+than\b/;
 
 /**
@@ -270,12 +274,12 @@ export function elisionDoubts(claim: string, skipped: readonly string[] | undefi
       // "No. 123" numbers something (Codex on #182).
       if (m[0] === "no" && /^\.\s*\d/.test(gap.slice(m.index! + 2))) continue;
       const own = new RegExp(`\\b${m[0]}\\b`).test(said);
-      const reworded = !EXCEPTION_WORDS.has(m[0]) && NEGATIVE_WORDING_EN.test(said);
+      const reworded = EXCEPTION_WORDS.has(m[0]) ? EXCEPTION_WORDING_EN.test(said) : NEGATIVE_WORDING_EN.test(said);
       if (!own && !reworded) out.push(`… ${m[0]} …`);
     }
     for (const m of gap.matchAll(SKIPPED_NEGATION_ZH)) {
       if (NOT_NEGATION_ZH.has(m[0])) continue;
-      const reworded = !m[0].startsWith("除") && NEGATIVE_WORDING_ZH.test(said);
+      const reworded = m[0].startsWith("除") ? EXCEPTION_WORDING_ZH.test(said) : NEGATIVE_WORDING_ZH.test(said);
       if (!said.includes(m[0]) && !reworded) out.push(`… ${m[0]} …`);
     }
     for (const q of quantities(raw)) {

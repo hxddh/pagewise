@@ -156,3 +156,13 @@ describe("a skipped numbering abbreviation (Codex on #182)", () => {
     expect(elisionDoubts("Invoice 123 is payable within 30 days.", ["no"])).toEqual(["… no …"]);
   });
 });
+
+describe("a skipped exception stated in other words (Codex on #182)", () => {
+  it("is accounted for", () => {
+    expect(elisionDoubts("Refunds are available for all products other than digital downloads within 14 days.", [", except digital downloads,"])).toEqual([]);
+    expect(elisionDoubts("Refunds are available for all products excluding digital downloads.", ["except"])).toEqual([]);
+    expect(elisionDoubts("所有产品（数字下载以外）均可退款。", ["除数字下载外"])).toEqual([]);
+    // A negation is not an exception.
+    expect(elisionDoubts("The Licensee may not assign this Agreement.", ["unless the Licensor consents"])).toEqual(["… unless …"]);
+  });
+});
