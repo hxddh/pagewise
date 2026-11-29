@@ -447,17 +447,14 @@ export function tallyCitations(path: string, markdown: string): CitationTally {
   const tally = emptyTally();
   const seen = new Set<string>();
   for (const c of extractCitations(markdown)) {
-    const k = citationKey(c);
+    // v31 R-20: one per citation *and sentence*. Keyed by the citation alone,
+    // a quote cited for two sentences was counted under the first, and a
+    // second sentence it does not support never reached the tally.
+    const k = `${citationKey(c)}\n${claimBefore(markdown, c.index)}`;
     if (seen.has(k)) continue;
     seen.add(k);
     tally.total += 1;
-    const check = withClaim(
-      cachedCitationCheck(path, c),
-      claimBefore(markdown, c.index),
-      c.quote,
-      path,
-      coCitationsBefore(markdown, c.index),
-    );
+    const check = readCitation(path, markdown, c);
     if (!check) tally.pending += 1;
     else tally[check.status] += 1;
   }
