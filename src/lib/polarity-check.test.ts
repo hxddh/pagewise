@@ -83,3 +83,14 @@ describe("locateQuote — an ellipsis at either end (v31 B5)", () => {
     expect(locateQuote(items, "[...] be required to reimburse the Seller").status).toBe("located");
   });
 });
+
+describe("a skipped negation stated in other words (Codex on #182)", () => {
+  it("is accounted for; an exception still needs its own word", () => {
+    expect(elisionDoubts("The Licensee is prohibited from assigning this Agreement to third parties.", ["not"])).toEqual([]);
+    expect(elisionDoubts("乙方禁止转让本协议。", ["不得"])).toEqual([]);
+    // No negative wording at all: still a doubt.
+    expect(elisionDoubts("The Licensee may assign this Agreement.", ["not"])).toEqual(["… not …"]);
+    // An exception is not a negation: "unless" needs its own word.
+    expect(elisionDoubts("The Licensee may not assign this Agreement.", ["unless the Licensor consents"])).toEqual(["… unless …"]);
+  });
+});

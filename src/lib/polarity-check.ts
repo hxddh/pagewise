@@ -230,6 +230,16 @@ const PARTY_PAIRS: ReadonlyArray<{
 
 const SKIPPED_NEGATION_EN = /\b(?:not|no|never|without|unless|except|neither|nor|cannot)\b/g;
 const SKIPPED_NEGATION_ZH = /[不未无非除没勿][\u3400-\u9fff]?/g;
+/**
+ * A sentence that states the negation in other words accounts for a skipped
+ * "not": "is prohibited from assigning" for "may not assign" (Codex on #182).
+ * Exceptions (unless, except, 除) still need their own word.
+ */
+const NEGATIVE_WORDING_EN =
+  /\b(?:not|no|never|neither|nor|cannot|without|prohibit\w*|forbid\w*|forbidden|barred|preclud\w*|disallow\w*|refus\w*|den(?:y|ies|ied)|none|nothing)\b/;
+// Whole prohibitive words only: a single 不 also sits inside 不可抗力 (force majeure).
+const NEGATIVE_WORDING_ZH = /禁止|严禁|不得|不准|不许|无权|不能|不应/;
+const EXCEPTION_WORDS = new Set(["unless", "except"]);
 
 /**
  * What an ellipsis in the quote left out that the sentence does not account
@@ -248,10 +258,13 @@ export function elisionDoubts(claim: string, skipped: readonly string[] | undefi
   for (const raw of skipped) {
     const gap = raw.normalize("NFKC").toLowerCase().replace(/n't\b/g, " not");
     for (const m of gap.matchAll(SKIPPED_NEGATION_EN)) {
-      if (!new RegExp(`\\b${m[0]}\\b`).test(said)) out.push(`… ${m[0]} …`);
+      const own = new RegExp(`\\b${m[0]}\\b`).test(said);
+      const reworded = !EXCEPTION_WORDS.has(m[0]) && NEGATIVE_WORDING_EN.test(said);
+      if (!own && !reworded) out.push(`… ${m[0]} …`);
     }
     for (const m of gap.matchAll(SKIPPED_NEGATION_ZH)) {
-      if (!said.includes(m[0])) out.push(`… ${m[0]} …`);
+      const reworded = !m[0].startsWith("除") && NEGATIVE_WORDING_ZH.test(said);
+      if (!said.includes(m[0]) && !reworded) out.push(`… ${m[0]} …`);
     }
     for (const q of quantities(raw)) {
       if (!statedIn(q, saidQs)) out.push(`… ${q.text} …`);
