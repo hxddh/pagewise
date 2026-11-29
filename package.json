@@ -40,11 +40,11 @@
     "eval:live": "node eval/live/run.mjs"
   },
   "dependencies": {
-    "@ai-sdk/openai": "^4.0.122",
-    "@ai-sdk/react": "^4.0.183",
+    "@ai-sdk/openai": "^4.0.125",
+    "@ai-sdk/react": "^4.0.189",
     "@tauri-apps/api": "^2.12.5",
     "@tauri-apps/plugin-opener": "^2.7.3",
-    "ai": "^7.0.179",
+    "ai": "^7.0.184",
     "lucide-react": "^1.77.0",
     "pdfjs-dist": "^6.5.438",
     "radix-ui": "^1.8.1",
@@ -70,7 +70,7 @@
     "oxc-transform-react": "^0.152.0",
     "playwright": "^1.63.0",
     "typescript": "^7.0.2",
-    "vite": "^8.3.8",
-    "vitest": "^5.1.1"
+    "vite": "^8.4.0",
+    "vitest": "^5.1.2"
   }
 }

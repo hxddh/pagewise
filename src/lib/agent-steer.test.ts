@@ -194,3 +194,23 @@ describe("withSteerMessage", () => {
     expect((withSteerMessage(undefined, 1) as unknown[]).length).toBe(1);
   });
 });
+
+describe("a note typed while a run is still starting (v31 R-16)", () => {
+  it("reaches that run, not the bin", async () => {
+    const { beginSteerRun, reclaimUndeliveredNotes, steerCurrentRun } = await import("./agent-steer");
+    beginSteerRun(41);
+    reclaimUndeliveredNotes(); // run 41 finished; its leftovers went back to the composer
+    // The reader sends again and corrects it before prepareCall has begun run 42:
+    expect(steerCurrentRun("only the 2025 figures")).toBe("only the 2025 figures");
+    beginSteerRun(42);
+    expect(takeSteerNotes(42)).toEqual(["only the 2025 figures"]);
+  });
+
+  it("still never carries a finished run's undelivered note into the next", async () => {
+    const { beginSteerRun, steerCurrentRun } = await import("./agent-steer");
+    beginSteerRun(51);
+    steerCurrentRun("for run 51");
+    beginSteerRun(52); // 51 never reclaimed (no finish seen): its note stays its own
+    expect(takeSteerNotes(52)).toEqual([]);
+  });
+});

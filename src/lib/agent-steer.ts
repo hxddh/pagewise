@@ -33,6 +33,9 @@ interface Queued {
 
 let queue: Queued[] = [];
 let currentGeneration = 0;
+/** Notes typed between a send and its `prepareCall` (agent lazy-load, settings) wait here (v31 R-16). */
+const NEXT_RUN = -1;
+let runOpen = false;
 const reclaimListeners = new Set<(text: string) => void>();
 
 export function subscribeReclaimedSteer(fn: (text: string) => void): () => void {
@@ -56,8 +59,12 @@ export function emitReclaimedSteer(text: string): void {
  */
 export function beginSteerRun(generation: number): void {
   currentGeneration = generation;
-  // Notes from a finished run are not carried forward — see the module note.
-  queue = queue.filter((q) => q.generation === generation);
+  runOpen = true;
+  // Notes from a finished run are not carried forward — see the module note —
+  // but notes typed while this one was starting are its own.
+  queue = queue
+    .filter((q) => q.generation === generation || q.generation === NEXT_RUN)
+    .map((q) => ({ ...q, generation }));
 }
 
 /**
@@ -91,7 +98,7 @@ export function takeSteerNotes(generation: number): string[] {
 
 /** Queue a correction for whichever run is going now. */
 export function steerCurrentRun(text: string): string | null {
-  return queueSteerNote(currentGeneration, text);
+  return queueSteerNote(runOpen ? currentGeneration : NEXT_RUN, text);
 }
 
 /** Anything still queued for this run, without taking it. */
@@ -108,6 +115,7 @@ export function hasSteerNotes(generation: number): boolean {
  * way a failed send restores its text.
  */
 export function reclaimUndeliveredNotes(): string[] {
+  runOpen = false;
   const left = queue.map((q) => q.text);
   queue = [];
   return left;
