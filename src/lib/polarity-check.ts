@@ -56,13 +56,18 @@ function verbStemEn(word: string): string {
   return w;
 }
 
-const EN_STOP_VERBS = new Set(["have", "been", "make", "take", "give", "this", "that", "with", "from"]);
+// Three-letter verbs (`pay`, `use`, `sue`) count since v31 B5; the short words
+// a modal is followed by that are not verbs do not.
+const EN_STOP_VERBS = new Set([
+  "have", "been", "make", "take", "give", "this", "that", "with", "from",
+  "not", "the", "any", "all", "own", "its", "and", "for", "you", "our", "now", "too", "per",
+]);
 
 function extractModalVerbsEn(text: string, re: RegExp): Set<string> {
   const out = new Set<string>();
   for (const m of text.matchAll(re)) {
-    const raw = m[1]?.toLowerCase() ?? "";
-    if (raw.length >= 4 && !EN_STOP_VERBS.has(raw)) out.add(verbStemEn(raw));
+    const raw = (m[1] ?? m[2])?.toLowerCase() ?? "";
+    if (raw.length >= 3 && !EN_STOP_VERBS.has(raw)) out.add(verbStemEn(raw));
   }
   return out;
 }
@@ -77,9 +82,19 @@ function extractModalVerbsZh(text: string, re: RegExp): Set<string> {
 }
 
 const EN_PROHIBIT_VERB =
-  /\b(?:shall\s+not|must\s+not|may\s+not|cannot|can't|is\s+not\s+permitted\s+to|are\s+not\s+permitted\s+to|is\s+prohibited\s+from|are\s+prohibited\s+from)\s+(?:be\s+)?([a-z]{4,})\b/gi;
+  /\b(?:shall\s+not|must\s+not|may\s+not|cannot|can't|is\s+not\s+permitted\s+to|are\s+not\s+permitted\s+to|is\s+prohibited\s+from|are\s+prohibited\s+from)\s+(?!(?:be\s+)?(?:required|obliged|obligated|bound)\s+to\b)(?:be\s+)?([a-z]{3,})\b/gi;
 const EN_PERMIT_OR_OBLIGE_VERB =
-  /(?<!\bnot\s)\b(?:may|can|shall(?!\s+not\b)|must(?!\s+not\b)|is\s+permitted\s+to|are\s+permitted\s+to|is\s+entitled\s+to|are\s+entitled\s+to|has\s+the\s+right\s+to|have\s+the\s+right\s+to|is\s+required\s+to|are\s+required\s+to)\s+(?:freely\s+|be\s+)?([a-z]{4,})\b/gi;
+  /(?<!\bnot\s)\b(?:may|can|shall(?!\s+not\b)|must(?!\s+not\b)|is\s+permitted\s+to|are\s+permitted\s+to|is\s+entitled\s+to|are\s+entitled\s+to|has\s+the\s+right\s+to|have\s+the\s+right\s+to|is\s+required\s+to|are\s+required\s+to)\s+(?:freely\s+|be\s+)?([a-z]{3,})\b/gi;
+/**
+ * A duty, and the absence of one, on a verb (v31 B5). "The Buyer shall not be
+ * required to reimburse" was read as a prohibition on `required`, so "the
+ * Buyer must reimburse" passed. No duty contradicts a duty; it does not
+ * contradict a permission ("may reimburse"), so it is its own pair.
+ */
+const EN_DUTY_VERB =
+  /(?<!\bnot\s)\b(?:shall\s+be\s+(?:required|obliged|obligated)\s+to|shall(?!\s+not\b)|must(?!\s+not\b)|(?:is|are)\s+(?:required|obliged|obligated|bound)\s+to|(?:has|have)\s+to)\s+(?:be\s+)?([a-z]{3,})\b/gi;
+const EN_NO_DUTY_VERB =
+  /\b(?:(?:shall|will|need|must)\s+not\s+be|(?:is|are)\s+not|(?:is|are)\s+under\s+no|(?:has|have)\s+no|no)\s+(?:required|obliged|obligated|bound|obligation)\s+to\s+([a-z]{3,})\b|\b(?:need\s+not|(?:does|do)\s+not\s+have\s+to)\s+([a-z]{3,})\b/gi;
 
 const ZH_PROHIBIT_VERB = /(?:不得|禁止|严禁|无权|不承担|无需)\s*([一-鿿]{2,4})/g;
 const ZH_PERMIT_OR_OBLIGE_VERB = /(?<!不得|禁止|严禁|无|不|免于)(?:有权|可以|允许|准予|应当|必须)\s*([一-鿿]{2,4})/g;
@@ -256,6 +271,16 @@ export function polarityMismatch(claim: string, context: string): string[] {
     }
     for (const v of cPermit) {
       if (pProhibit.has(v) && !pPermit.has(v)) reasons.push(`permitted vs prohibited (${v})`);
+    }
+    const cDuty = extractModalVerbsEn(normClaim, EN_DUTY_VERB);
+    const cNoDuty = extractModalVerbsEn(normClaim, EN_NO_DUTY_VERB);
+    const pDuty = extractModalVerbsEn(mainCtxEn, EN_DUTY_VERB);
+    const pNoDuty = extractModalVerbsEn(mainCtxEn, EN_NO_DUTY_VERB);
+    for (const v of cDuty) {
+      if (pNoDuty.has(v) && !pDuty.has(v)) reasons.push(`required vs not required (${v})`);
+    }
+    for (const v of cNoDuty) {
+      if (pDuty.has(v) && !pNoDuty.has(v)) reasons.push(`not required vs required (${v})`);
     }
   }
 

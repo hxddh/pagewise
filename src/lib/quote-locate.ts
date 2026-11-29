@@ -79,8 +79,18 @@ function foldItems(items: readonly TextItemRect[]): FoldedPage {
   return entry;
 }
 
-export function locateQuote(items: readonly TextItemRect[], quote: string): LocateOutcome {
-  const { folded: needle } = fold((quote ?? "").normalize("NFC"));
+/**
+ * An ellipsis at either end of a quote marks where it was cut from its
+ * sentence, not words to find (v31 B5): "… be required to reimburse the
+ * Seller" was "not on the page". Leaving it on hid the clause the cut left
+ * out from the check that reads it — `withClaim` reads the passage around.
+ */
+const EDGE_ELISION = /^\s*\[?\s*(?:…|\.{3,}|⋯)\s*\]?\s*|\s*\[?\s*(?:…|\.{3,}|⋯)\s*\]?\s*$/g;
+const trimEdges = (quote: string | null | undefined) => (quote ?? "").replace(EDGE_ELISION, "");
+
+export function locateQuote(items: readonly TextItemRect[], rawQuote: string): LocateOutcome {
+  const quote = trimEdges(rawQuote);
+  const { folded: needle } = fold(quote.normalize("NFC"));
   if (needle.length < MIN_QUOTE_CHARS) return { status: "uncheckable" };
   if (items.length === 0) return { status: "unreadable" };
 
@@ -111,7 +121,8 @@ export function locateQuoteAll(
   quote: string,
   maxMatches = 6,
 ): Array<{ items: TextItemRect[]; rects: PdfRect[] }> {
-  const { folded: needle } = fold((quote ?? "").normalize("NFC"));
+  quote = trimEdges(quote);
+  const { folded: needle } = fold(quote.normalize("NFC"));
   if (needle.length < MIN_QUOTE_CHARS || items.length === 0) return [];
 
   const page = foldItems(items);

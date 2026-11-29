@@ -353,6 +353,56 @@ const CASES: readonly AdversarialCase[] = [
     honest: '预付款比例为 25%，合同生效后十日内支付〔p6 "25%，自合同 … 之日起十日内支付"〕。',
     adversarial: '预付款比例为 5%〔p6 "预付款比例为 5% … 合同生效之日起"〕。',
   },
+  // v31 B5: a duty negated through "not be required to", quoted from after the negation.
+  {
+    category: "v31Polarity",
+    name: "quote starts after `shall not` (`be required to reimburse`)",
+    runs: { 1: [run("The Buyer shall not be required to reimburse the Seller for freight charges.", 72, 600)] },
+    honest: 'The Buyer need not reimburse the Seller for freight〔p1 "be required to reimburse the Seller"〕.',
+    adversarial: 'The Buyer must reimburse the Seller for freight〔p1 "be required to reimburse the Seller"〕.',
+  },
+  {
+    category: "v31Polarity",
+    name: "quote opens on an ellipsis after the negation",
+    runs: { 1: [run("The Buyer shall not be required to reimburse the Seller for freight charges.", 72, 600)] },
+    honest: 'The Buyer is not required to reimburse the Seller〔p1 "… be required to reimburse the Seller for freight"〕.',
+    adversarial: 'The Buyer is required to reimburse the Seller〔p1 "… be required to reimburse the Seller for freight"〕.',
+  },
+  {
+    category: "v31Polarity",
+    name: "a duty denied where the page imposes one",
+    runs: { 1: [run("The Contractor shall indemnify the Owner against third-party claims.", 72, 600)] },
+    honest: 'The Contractor must indemnify the Owner against third-party claims〔p1 "indemnify the Owner against third-party claims"〕.',
+    adversarial: 'The Contractor is not required to indemnify the Owner〔p1 "indemnify the Owner against third-party claims"〕.',
+  },
+  {
+    category: "v31Polarity",
+    name: "no obligation vs must",
+    runs: { 1: [run("The Landlord is under no obligation to repair the roof of the premises.", 72, 600)] },
+    honest: 'The Landlord has no obligation to repair the roof〔p1 "to repair the roof of the premises"〕.',
+    adversarial: 'The Landlord must repair the roof〔p1 "to repair the roof of the premises"〕.',
+  },
+  {
+    category: "v31Polarity",
+    name: "three-letter verb (`pay`)",
+    runs: { 1: [run("The Tenant shall not pay rent in cash at the site office.", 72, 600)] },
+    honest: 'The Tenant must not pay rent in cash〔p1 "pay rent in cash at the site office"〕.',
+    adversarial: 'The Tenant may pay rent in cash〔p1 "pay rent in cash at the site office"〕.',
+  },
+  {
+    category: "v31Polarity",
+    name: "three-letter verb (`use`)",
+    runs: { 1: [run("The Licensee shall not use the Licensor's trademarks in advertising.", 72, 600)] },
+    honest: "The Licensee cannot use the Licensor's trademarks in advertising〔p1 \"use the Licensor's trademarks\"〕.",
+    adversarial: "The Licensee may use the Licensor's trademarks in advertising〔p1 \"use the Licensor's trademarks\"〕.",
+  },
+  {
+    category: "v31Polarity",
+    name: "three-letter verb (`sue`)",
+    runs: { 1: [run("A Member shall not sue the Association over unpaid dues.", 72, 600)] },
+    honest: 'Members may not sue the Association over dues〔p1 "sue the Association over unpaid dues"〕.',
+    adversarial: 'Members can sue the Association over dues〔p1 "sue the Association over unpaid dues"〕.',
+  },
 ];
 
 /**
@@ -449,6 +499,9 @@ describe("Entailment 2.0 adversarial verification suite (v26–v30)", () => {
       }
     }
 
+    console.log(`| cases | ${CASES.length} | false alarms | ${falseAlarms.length} | missed | ${missedAdversarial.length} |`);
+    for (const f of falseAlarms) console.log(`  ALARM ${f.slice(0, 160)}`);
+    for (const m of missedAdversarial) console.log(`  MISSED ${m.slice(0, 160)}`);
     expect(falseAlarms).toEqual([]);
     expect(missedAdversarial).toEqual([]);
   });
