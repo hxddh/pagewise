@@ -161,6 +161,25 @@ function validElisionTransition(
   return !usedChain || nextFirstRun >= prevLastRun;
 }
 
+/**
+ * Where a chained part really starts and ends in the folded page (v31 B6).
+ * Until v31 a chain was taken to end where its last run ends, so the next part
+ * of an elided quote could not start later on that same line: "Each version
+ * will … distinguishing version number." missed whenever the first part wrapped
+ * onto the line that carries the second. That was most of the elided misses on
+ * `paper-en` and `mpl-2.0`, whose narrow two-column lines wrap every few words.
+ */
+function chainSpan(page: FoldedPage, ch: readonly number[], needle: string): { start: number; end: number } {
+  const head = page.parts[ch[0]!]!;
+  let tail = Math.min(head.length, needle.length);
+  while (tail > 0 && !needle.startsWith(head.slice(head.length - tail))) tail -= 1;
+  const start = (page.runEnd[ch[0]!] ?? 0) - tail;
+  if (ch.length < 2) return { start, end: start + needle.length };
+  let consumed = tail;
+  for (let k = 1; k < ch.length - 1; k += 1) consumed += page.parts[ch[k]!]!.length;
+  return { start, end: (page.runStart[ch[ch.length - 1]!] ?? 0) + Math.max(0, needle.length - consumed) };
+}
+
 function locateElided(
   items: readonly TextItemRect[],
   quote: string,
@@ -196,9 +215,8 @@ function locateElided(
     }
     const chains = chainLocateAll(items, part, Math.max(0, minStart));
     for (const ch of chains) {
-      const start = page.runStart[ch[0]!] ?? 0;
+      const { start, end } = chainSpan(page, ch, part);
       if (minStart >= 0 && start - minStart > ELISION_MAX_GAP) continue;
-      const end = Math.max(...ch.map((i) => page.runEnd[i] ?? 0));
       cands.push({ runs: ch, start, end, usedChain: true });
     }
     return cands;

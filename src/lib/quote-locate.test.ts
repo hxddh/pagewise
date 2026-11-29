@@ -265,6 +265,21 @@ describe("locateQuote — what a model writes into a quote (24.0)", () => {
     );
   });
 
+  it("finds the next part later on the line a wrapped part ended on (v31 B6)", () => {
+    // Two columns, their lines interleaved in content order, so the first part
+    // can only be followed line to line. It ends partway into the left
+    // column's second line, and the second part starts on that same line.
+    const col = (text: string, x: number, y: number): TextItemRect => ({ text, rect: { x, y, width: 238, height: 10 } });
+    const items = [
+      col("right to modify or publish new versions of this License. Each", 50, 757),
+      col("Contributor grants You a licence under its patent claims.", 306, 757),
+      col("version will be given a distinguishing version number.", 50, 747),
+      col("No other rights are granted by this section of the text.", 306, 747),
+    ];
+    expect(locateQuote(items, "Each version will … distinguishing version number.").status).toBe("located");
+    expect(locateQuote(items, "Each version will … distinguishing patent claims.").status).toBe("absent");
+  });
+
   it("refuses an elided quote whose parts are too short to mean anything", () => {
     const items = [run("The supplier shall deliver the goods to the buyer.", 700)];
     expect(locateQuote(items, "The … buyer").status).toBe("absent");
