@@ -48,6 +48,7 @@ docs/ui-shots/
 
 # Evaluation build output and fetched third-party documents
 eval/extract/target
+eval/ocr-native/target
 eval/corpus/fetched/
 eval/out/
 

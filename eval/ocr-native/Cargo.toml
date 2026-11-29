@@ -1,0 +1,17 @@
+[package]
+name = "pagewise-ocr-native-spike"
+version = "0.0.0"
+edition = "2021"
+publish = false
+
+# Native OCR spike (v31 evaluation §4.3): reads the page images that
+# eval/ocr.eval.ts already renders (eval/out/scans*/) with pdf-inspector's
+# PP-OCRv6 Small engine, so both engines are scored on identical pixels by
+# eval/ocr-native.eval.ts. Not shipped; kept outside src-tauri like eval/extract.
+[workspace]
+
+[dependencies]
+# `ocr-oar` alone fails to build in 1.27.1 (fusion uses an `ocr`-gated helper), so the umbrella `ocr`.
+pdf-inspector = { version = "=1.27.1", features = ["ocr"] }
+image = { version = "0.25.6", default-features = false, features = ["png"] }
+serde_json = "1"
