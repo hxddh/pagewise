@@ -242,6 +242,7 @@ const NEGATIVE_WORDING_EN =
 // Whole prohibitive words only: a single 不 also sits inside 不可抗力 (force majeure).
 const NEGATIVE_WORDING_ZH = /禁止|严禁|不得|不准|不许|无权|不能|不应/;
 const EXCEPTION_WORDS = new Set(["unless", "except"]);
+const BOUND_AFTER_NEGATION = /^\s+(?:later|earlier|sooner|more|less|fewer|greater|higher|lower)\s+than\b/;
 
 /**
  * What an ellipsis in the quote left out that the sentence does not account
@@ -263,6 +264,9 @@ export function elisionDoubts(claim: string, skipped: readonly string[] | undefi
     for (const m of gap.matchAll(SKIPPED_NEGATION_EN)) {
       // "not only … but also" affirms (Codex on #182).
       if (m[0] === "not" && /^\s+only\b/.test(gap.slice(m.index! + 3))) continue;
+      // "no later than", "not more than": a bound, which the bound check compares
+      // ("within 30 days" for "no later than 30 days"; Codex on #182).
+      if ((m[0] === "no" || m[0] === "not") && BOUND_AFTER_NEGATION.test(gap.slice(m.index! + m[0].length))) continue;
       const own = new RegExp(`\\b${m[0]}\\b`).test(said);
       const reworded = !EXCEPTION_WORDS.has(m[0]) && NEGATIVE_WORDING_EN.test(said);
       if (!own && !reworded) out.push(`… ${m[0]} …`);

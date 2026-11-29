@@ -141,3 +141,11 @@ describe("a skipped figure written with the other sign", () => {
     expect(elisionDoubts("Margin was -5% in 2025.", ["5%"])).toEqual(["… 5% …"]);
   });
 });
+
+describe("a skipped bound phrase (Codex on #182)", () => {
+  it("is left to the bound check", () => {
+    expect(elisionDoubts("Payment is due within 30 days after invoice.", ["no later than"])).toEqual([]);
+    expect(elisionDoubts("The fee is at most 5%.", ["not more than"])).toEqual([]);
+    expect(elisionDoubts("Payment is due 30 days after invoice.", ["no"])).toEqual(["… no …"]);
+  });
+});
