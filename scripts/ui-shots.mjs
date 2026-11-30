@@ -247,7 +247,7 @@ await page.route("**/chat/completions", async (route) => {
   });
 });
 
-const composer = page.getByPlaceholder(/ask about this document/i);
+const composer = page.getByRole("textbox", { name: /ask about this document/i });
 await composer.click();
 await composer.fill("What does this page say?");
 await page.keyboard.press("Enter");
