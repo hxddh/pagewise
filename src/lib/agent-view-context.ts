@@ -33,7 +33,7 @@ let lastMessageContext: AgentMessageContext | null = null;
 
 export function beginAgentMessage(ctx: AgentMessageContext): void {
   if (ctx.selection === undefined) {
-    ctx.selection = takeReaderSelectionForTurn(ctx.path, ctx.viewingPage);
+    ctx.selection = takeReaderSelectionForTurn(ctx.path, ctx.viewingPage, ctx.userText);
   } else {
     setRunReaderSelection(ctx.selection);
   }
@@ -158,7 +158,7 @@ export function buildViewContextInstructions(ctx: AgentMessageContext): string {
   const activeSel =
     ctx.selection !== undefined
       ? ctx.selection
-      : takeReaderSelectionForTurn(ctx.path, ctx.viewingPage);
+      : takeReaderSelectionForTurn(ctx.path, ctx.viewingPage, ctx.userText);
   if (activeSel) {
     const snippet = sanitizeForPrompt(activeSel.text, 900);
     if (activeSel.kind === "region") {
