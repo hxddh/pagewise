@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { act, render, waitFor } from "@testing-library/react";
+import { act, render, waitFor, cleanup } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { LoadedDocument } from "../lib/types";
 import type { PageWiseUIMessage } from "../lib/message-metadata";
@@ -84,6 +84,9 @@ vi.mock("../chat/persist", () => ({
 vi.mock("../lib/document-scope", () => ({
   createDocumentScope: () => ({ dispose: vi.fn() }),
 }));
+const agentState = vi.hoisted(() => ({ busy: false }));
+const diskStamp = vi.hoisted(() => ({ value: "" }));
+vi.mock("../lib/file-stamp", () => ({ fileStamp: vi.fn(async () => diskStamp.value) }));
 vi.mock("../hooks/useDocAgent", async () => {
   const React = await import("react");
   return {
@@ -101,7 +104,7 @@ vi.mock("../hooks/useDocAgent", async () => {
           error: undefined,
           errorMessage: undefined,
           progress: null,
-          isBusy: () => false,
+          isBusy: () => agentState.busy,
           send: async () => true,
           edit: async () => true,
           regenerate: async () => true,
@@ -467,5 +470,35 @@ describe("unlocking another document (v31.2)", () => {
     await waitFor(() => expect(wb.document.doc?.path).toBe("/b.pdf"));
     const opts = loadDocumentMock.mock.calls[loadDocumentMock.mock.calls.length - 1]![3] as { initialPage: number };
     expect(opts.initialPage).toBe(1);
+  });
+});
+
+describe("the file-changed toast (v31.2)", () => {
+  it("reloads only the document it was about, not one opened since", async () => {
+    cleanup(); // earlier tests' workbenches would hear the same focus event
+    vi.clearAllMocks();
+    loadChatMock.mockImplementation(async () => []);
+    loadDocumentMock.mockImplementation(async (path: string) => makeDoc(path, path.slice(1)));
+    let wb!: Workbench;
+    function Probe() {
+      wb = useWorkbench();
+      return <>{wb.agentHost}</>;
+    }
+    render(<Probe />);
+    await act(async () => wb.library.openPath("/a.pdf"));
+    await waitFor(() => expect(wb.document.phase).toBe("ready"));
+    // A changes on disk while an answer streams: the reload waits behind a toast.
+    agentState.busy = true;
+    diskStamp.value = "stamp-a-2";
+    await act(async () => void window.dispatchEvent(new Event("focus")));
+    await waitFor(() => expect(showToastMock.mock.calls.some((c) => c[0] === "toast.fileChangedOnDisk")).toBe(true));
+    const reload = showToastMock.mock.calls.find((c) => c[0] === "toast.fileChangedOnDisk")![2] as { onClick: () => void };
+    agentState.busy = false;
+    await act(async () => wb.library.openPath("/b.pdf"));
+    await waitFor(() => expect(wb.document.doc?.path).toBe("/b.pdf"));
+    const opens = loadDocumentMock.mock.calls.length;
+    await act(async () => reload.onClick());
+    expect(loadDocumentMock.mock.calls.map((c) => c[0])).toEqual(loadDocumentMock.mock.calls.slice(0, opens).map((c) => c[0]));
+    expect(wb.document.doc?.path).toBe("/b.pdf");
   });
 });

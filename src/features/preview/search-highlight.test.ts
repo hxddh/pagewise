@@ -203,3 +203,29 @@ describe("topLeftRectToBox", () => {
     expect(box.top + box.height).toBeLessThanOrEqual(1);
   });
 });
+
+describe("highlightOccurrences counts as the search counts (v31.2)", () => {
+  const line = (text: string, y: number): TextItemRect => ({ text, rect: { x: 40, y, width: 400, height: 12 } });
+
+  it("counts a match wrapped across a line, so hit 1 lights the wrapped one and hit 2 the next", () => {
+    const page = [line("We apply machine", 700), line("learning to the traces, and", 684), line("machine learning again here.", 668)];
+    const occ = highlightOccurrences(page, "machine learning", upright);
+    expect([...new Set(occ.map((o) => o.occurrence))]).toEqual([0, 1]);
+    // Hit 1 is drawn on the two lines it spans; hit 2 on the third.
+    expect(occ.filter((o) => o.occurrence === 0)).toHaveLength(2);
+    expect(occ.find((o) => o.occurrence === 1)!.box.top).toBeGreaterThan(occ.find((o) => o.occurrence === 0)!.box.top);
+  });
+
+  it("keeps an occurrence for every hit the search lists, past the boxes it draws", () => {
+    const page = Array.from({ length: 100 }, (_, i) => line("the data", 780 - i * 7));
+    const occ = highlightOccurrences(page, "data", upright);
+    expect(Math.max(...occ.map((o) => o.occurrence))).toBe(99);
+  });
+
+  it("lights the start of a run on a /Rotate 90 page at the reader's left", () => {
+    // A vertical run in PDF space reads left to right on screen: its first character is at its bottom.
+    const run: TextItemRect = { text: "machine learning works", rect: { x: 50, y: 100, width: 12, height: 300 } };
+    const [box] = highlightBoxes([run], "machine", rotated90);
+    expect(box!.left * rotated90.viewportWidth).toBeLessThan(110);
+  });
+});
