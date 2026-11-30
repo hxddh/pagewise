@@ -228,3 +228,16 @@ describe("a negation in the claim's own words is a whole word (Codex on #185)", 
     expect(elisionDoubts("无锡分公司并未提供合格的履约担保。", ["没有"])).toEqual([]);
   });
 });
+
+describe("elisionDoubts — Chinese bounds and words that hold a negation character (D2)", () => {
+  it("does not let a bound in the sentence stand for a skipped 不得", () => {
+    expect(elisionDoubts("乙方可以转让本合同，违约金不超过100万元。", ["不得"])).toEqual(["… 不得 …"]);
+    expect(elisionDoubts("乙方可以转让本合同，履约不良。", ["不得"])).toEqual(["… 不得 …"]);
+    expect(elisionDoubts("乙方不得转让本合同。", ["不得"])).toEqual([]);
+  });
+  it("does not flag 无锡 or 没收 left out", () => {
+    expect(elisionDoubts("乙方位于江苏省。", ["无锡市"])).toEqual([]);
+    expect(elisionDoubts("保证金将被处理。", ["没收"])).toEqual([]);
+    expect(elisionDoubts("甲方提供服务。", ["无偿"])).toEqual(["… 无偿 …"]);
+  });
+});

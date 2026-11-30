@@ -192,3 +192,31 @@ describe("a duty the revision deleted outright (Codex on #185)", () => {
     expect(struckOutMismatch(undefined, undefined, undefined, quote, "Buyer shall reimburse fees.")).toEqual([]);
   });
 });
+
+describe("a struck number or word inside a longer one (D1)", () => {
+  const so = (page: string, claim: string) => (revisedPage([page]), struckOutMismatch(PATH, 1, [], page, claim));
+  it("is not stated by the longer active value", () => {
+    expect(so("合同金额：<s>50万元</s> 150万元。", "合同金额为150万元。")).toEqual([]);
+    expect(so("Payment is due within <s>20 days</s> 120 days.", "Payment is due within 120 days.")).toEqual([]);
+  });
+  it("is still flagged when the sentence states it", () => {
+    expect(so("合同金额：<s>50万元</s> 150万元。", "合同金额为50万元。")).toEqual(["~~50万元~~"]);
+    expect(so("Payment is due within <s>20 days</s> 120 days.", "Payment is due within 20 days.")).toEqual(["~~20 days~~"]);
+  });
+  it("is taken out of the active text, not kept by a longer value on the page", () => {
+    revisedPage(["Rate: <s>5%</s> 8%. Share: 25%."]);
+    expect(activeText(PATH, 1, "Rate: 5% 8%. Share: 25%.", "x")).not.toMatch(/(?<!\d)5%/);
+    revisedPage(["Limit: <s>cap</s> floor. Working capital rose."]);
+    expect(activeText(PATH, 1, "Limit: cap floor. Working capital rose.", "x")).toMatch(/capital/);
+    expect(activeText(PATH, 1, "Limit: cap floor. Working capital rose.", "x")).not.toMatch(/\bcap\b/);
+  });
+});
+
+describe("a substitution that took out several words (D1)", () => {
+  it("flags a sentence restating one of them in its own order", () => {
+    revisedPage(["<s>Tenant may assign or sublet this Lease.</s> Tenant can sublet this Lease."]);
+    const quote = "<s>Tenant may assign or sublet this Lease.</s> Tenant can sublet this Lease.";
+    expect(struckOutMismatch(PATH, 1, [], quote, "Tenant can sublet and may assign the Lease.").length).toBe(1);
+    expect(struckOutMismatch(PATH, 1, [], quote, "Tenant can sublet the Lease.")).toEqual([]);
+  });
+});
