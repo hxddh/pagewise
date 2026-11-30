@@ -27,7 +27,7 @@ const CJK_CHAR = /[\u3040-\u30ff\u3400-\u4dbf\u4e00-\u9fff\uf900-\ufaff\uac00-\u
  * - omits whitespace between adjacent CJK characters so wrapped CJK phrases match seamlessly,
  * - collapses other runs of whitespace (including line breaks) into a single `" "`.
  */
-function foldWithMap(text: string): { folded: string; map: Int32Array } {
+export function foldWithMap(text: string): { folded: string; map: Int32Array } {
   const len = text.length;
   if (len === 0) return { folded: "", map: new Int32Array(0) };
 

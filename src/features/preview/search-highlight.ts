@@ -1,3 +1,4 @@
+import { foldWithMap, MAX_SEARCH_HITS } from "../../lib/document-search";
 import type { PageGeometry } from "../../lib/pdf";
 import { locateQuote } from "../../lib/quote-locate";
 import type { TextItemRect } from "../../lib/types";
@@ -17,6 +18,8 @@ export interface HighlightBox {
 
 /** Cap the boxes drawn for one page — a one-letter query matches everything. */
 const MAX_BOXES = 60;
+/** Every hit the search lists has its occurrence here, so stepping to it lands on it (v31.2). */
+const MAX_OCCURRENCES = MAX_SEARCH_HITS;
 
 /**
  * Which text runs on this page contain the query.
@@ -81,25 +84,11 @@ export function pdfRectToBox(
 }
 
 /**
- * Place a rectangle measured from the page's TOP-left edge.
- *
- * PDF space has its origin at the bottom-left, and `pdfRectToBox` above expects
- * that: it is what `page_text_items` and link rectangles report. The reader's
- * MARKS are the other convention — `clientRectToPageRect` returns a top-left
- * origin because that is what `extract_region` takes — and drawing one through
- * the other flips it about the middle of the page.
- *
- * That is not a hypothetical. Every mark a reader made was drawn mirrored:
- * measured on a Letter page, a box dragged across the top tenth (5%–15% down)
- * appeared at 85%, and one dragged at 80%–92% appeared at 8%. Width, height and
- * horizontal position were all exactly right, which is what made it look like a
- * rendering quirk rather than a wrong coordinate system, and a box drawn
- * symmetrically about the middle of the page landed correctly — so it is
- * invisible in exactly the test one would write first.
- *
- * The conversion belongs here rather than in the store: marks already on disk
- * are in this convention, so a reader's existing notes come back in the right
- * place with no migration.
+ * Place a rectangle measured from the page's TOP-left edge. PDF space (what `pdfRectToBox` takes, as
+ * `page_text_items` and links report it) has its origin at the bottom-left; the reader's marks are top-left
+ * (`clientRectToPageRect`, for `extract_region`). Drawn through the other convention every mark appeared
+ * mirrored about the page's middle — exactly right for a box symmetric about it, so invisible in the first
+ * test one writes. Converted here, marks on disk need no migration.
  */
 export function topLeftRectToBox(
   rect: { x: number; y: number; width: number; height: number },
@@ -138,15 +127,18 @@ function subRectForSlice(
   start: number,
   end: number,
   total: number,
+  geometry?: PageGeometry,
 ): { x: number; y: number; width: number; height: number } {
   if (total <= 0 || (start <= 0 && end >= total)) return rect;
   const f0 = Math.max(0, Math.min(1, start / total));
   const f1 = Math.max(f0, Math.min(1, end / total));
   if (rect.height > rect.width * 1.5) {
     const span = Math.max(rect.width * 0.4, (f1 - f0) * rect.height);
+    // A run reads from its top, unless the page is turned so that its bottom is on the reader's left (/Rotate 90).
+    const fromBottom = geometry && geometry.toViewportPoint(rect.x, rect.y)[0] < geometry.toViewportPoint(rect.x, rect.y + rect.height)[0] - 1;
     return {
       x: rect.x,
-      y: rect.y + (1 - f1) * rect.height,
+      y: rect.y + (fromBottom ? f0 : 1 - f1) * rect.height,
       width: rect.width,
       height: Math.min(rect.height, span),
     };
@@ -161,12 +153,7 @@ function subRectForSlice(
   };
 }
 
-/**
- * Occurrence-level highlight boxes for `query` on one page: a text run containing
- * two matches produces two distinct boxes (`occurrence: 0` and `occurrence: 1`)
- * so `Enter` / `⇧Enter` / `⌘G` steps accurately within multi-match runs instead
- * of jumping ahead to a later run.
- */
+/** Occurrence-level boxes for `query` on one page, numbered as the search's hits so Enter / ⌘G step to each. */
 export function highlightOccurrences(
   items: TextItemRect[],
   query: string,
@@ -175,20 +162,29 @@ export function highlightOccurrences(
   const needle = query.trim().normalize("NFKC").toLowerCase();
   if (!needle) return [];
 
+  // Matched as the search matches (v31.2): over the page's runs as one text, whitespace, line wraps and
+  // hyphenation folded, so occurrence N here is hit N in the list, across lines too.
   const out: HighlightOccurrence[] = [];
+  const texts = items.map((item) => item.text.normalize("NFC"));
+  const starts: number[] = [];
+  let joined = "";
+  for (const t of texts) {
+    starts.push(joined.length);
+    joined += `${t}\n`;
+  }
+  const { folded, map } = foldWithMap(joined);
+  const target = foldWithMap(query.trim().normalize("NFC")).folded.trim();
   let occ = 0;
-  for (const item of items) {
-    const norm = item.text.normalize("NFKC").toLowerCase();
-    let from = 0;
-    while (from <= norm.length - needle.length) {
-      const at = norm.indexOf(needle, from);
-      if (at < 0) break;
-      const sub = subRectForSlice(item.rect, at, at + needle.length, norm.length);
-      out.push({ box: pdfRectToBox(sub, geometry), occurrence: occ });
-      occ += 1;
-      if (out.length >= MAX_BOXES) return out;
-      from = at + Math.max(1, needle.length);
-    }
+  for (let at = folded.indexOf(target); at >= 0 && target && occ < MAX_OCCURRENCES; at = folded.indexOf(target, at + Math.max(1, target.length))) {
+    const [from, to] = [map[at]!, map[at + target.length - 1]! + 1];
+    items.forEach((item, i) => {
+      const [s0, s1] = [Math.max(from, starts[i]!), Math.min(to, starts[i]! + texts[i]!.length)];
+      if (s0 >= s1) return;
+      const sub = subRectForSlice(item.rect, s0 - starts[i]!, s1 - starts[i]!, texts[i]!.length, geometry);
+      // Past the cap boxes are not drawn, but each occurrence keeps its first box to step and scroll to.
+      if (out.length < MAX_BOXES || !out.some((o) => o.occurrence === occ)) out.push({ box: pdfRectToBox(sub, geometry), occurrence: occ });
+    });
+    occ += 1;
   }
 
   if (out.length === 0) {
