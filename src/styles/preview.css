@@ -931,12 +931,13 @@
 .margin-ask-input {
   flex: 1;
   min-width: 0;
+  min-height: 0;
   border: none;
   background: transparent;
+  resize: none;
 }
 
-/* Lift bottom-left OCR/index status badges clear of the centered Living Margin
-   ask stack so narrow windows never overlap controls (27.0). */
+/* Lift bottom-left status badges clear of the centered Living Margin ask stack (27.0). */
 .preview-canvas-has-ask .preview-index-badge,
 .preview-canvas-has-ask .preview-index-badge-row,
 .preview-canvas-has-ask .preview-reading-line {
@@ -950,8 +951,7 @@
     var(--shadow-md);
 }
 
-/* focus-exception: the floating bar itself frames the input while typing;
-   an inner outline clips against the bar's rounded edge. */
+/* focus-exception: the floating bar frames the input; an inner outline clips its rounded edge. */
 .margin-ask-input:focus-visible {
   outline: none;
 }

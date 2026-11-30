@@ -412,4 +412,14 @@ describe("useWorkbench panel on first launch (v31.1)", () => {
     const { wb } = await open(history);
     expect(wb().assistant.open).toBe(false);
   });
+
+  it("opens for now, without overriding the Living Margin default next time (P1)", async () => {
+    const first = await open([]);
+    act(() => first.wb().assistant.setOpen(true, false));
+    expect(first.wb().assistant.open).toBe(true);
+    expect(localStorage.getItem("pagewise.agentOpen")).toBeNull();
+    first.view.unmount();
+    const { wb } = await open([]);
+    expect(wb().assistant.open).toBe(false);
+  });
 });

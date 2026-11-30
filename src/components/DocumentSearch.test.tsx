@@ -169,3 +169,23 @@ describe("stepping after the bar is dismissed (v31.1)", () => {
     expect(onJumpToPage).not.toHaveBeenCalled();
   });
 });
+
+describe("⌘F with a selection (P6)", () => {
+  const press = (picked: string) => {
+    vi.spyOn(window, "getSelection").mockReturnValue({ toString: () => picked } as Selection);
+    fireEvent.keyDown(window, { key: "f", metaKey: true });
+  };
+  afterEach(() => vi.restoreAllMocks());
+
+  it("looks for a short single-line selection", async () => {
+    const { view } = setup();
+    press(" beta paragraph ");
+    expect(((await view.findByPlaceholderText("preview.searchPlaceholder")) as HTMLInputElement).value).toBe("beta paragraph");
+  });
+
+  it("leaves a long or multi-line selection out of it", async () => {
+    const { view } = setup();
+    press("first line\nsecond line");
+    expect(((await view.findByPlaceholderText("preview.searchPlaceholder")) as HTMLInputElement).value).toBe("");
+  });
+});

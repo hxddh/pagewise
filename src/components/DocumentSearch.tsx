@@ -156,6 +156,9 @@ export function DocumentSearch({ doc, onJumpToPage, onClearHighlight, containerR
       if ((e.metaKey || e.ctrlKey) && !e.shiftKey && e.key.toLowerCase() === "f") {
         if (!open && isOverlayOpen()) return;
         e.preventDefault();
+        // A short single-line selection is what to look for (P6).
+        const picked = window.getSelection()?.toString().trim() ?? "";
+        if (picked && picked.length <= 80 && !/\n/.test(picked)) setQuery(picked);
         setOpen(true);
         setResultsCollapsed(false);
         requestAnimationFrame(() => {
