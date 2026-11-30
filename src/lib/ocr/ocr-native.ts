@@ -99,16 +99,10 @@ export async function recognizeNative(path: string, page: number, dpi: number): 
 }
 
 /**
- * Only the lines whose centre falls inside one of `rects` (PDF points): the
- * text inside a page's figures (v31 A4). A line whose words the page's text
- * layer already has is dropped — a caption drawn over an image, say.
+ * Only the lines whose centre falls inside one of `rects` (PDF points): the text inside a page's figures (v31 A4).
+ * A line whose words the page's text layer already has is dropped — a caption drawn over an image, say.
  */
-export function linesInside(
-  lines: readonly NativeLine[],
-  toPdf: PixelToPdf,
-  rects: readonly PdfRect[],
-  pageText = "",
-): NativeLine[] {
+export function linesInside(lines: readonly NativeLine[], toPdf: PixelToPdf, rects: readonly PdfRect[], pageText = ""): NativeLine[] {
   // Whole words only, any spacing: "API" is not in "capital", nor 5% in 25%.
   const word = (c = "") => /[\p{L}\p{N}]/u.test(c) && !/[\u3400-\u9fff]/.test(c);
   const known = (t: string) => {

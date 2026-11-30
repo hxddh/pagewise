@@ -17,19 +17,14 @@
 import { invokeCmd } from "../invoke-cmd";
 import type { PdfRect, TextItemRect } from "../types";
 
-/**
- * A section of a document's OCR file. Files written before v31 also hold
- * tesseract's sections ("eng", "chi_sim+eng"); they are kept on write and
- * never read.
- */
+/** A section of a document's OCR file. Older sections (tesseract's "eng", "native-2") are dropped on the next write. */
 export type OcrSection = typeof NATIVE_SECTION | typeof FIGURES_SECTION;
 export const FIGURES_SECTION = "figures-2"; // laid out like the native pages: bumped with them (v31.1)
 
 /**
- * The native engine's section, named for what its pages mean: bump it when
- * the layout or the confidence scale changes, so readings made under the old
- * meaning are read again rather than trusted (v31 4c: tables, calibrated
- * confidence; Codex on #179; v31.1 per-character CJK boxes, table columns). The old section is left for the file to drop.
+ * The native engine's section, named for what its pages mean: bump it when the layout or the confidence scale
+ * changes, so readings made under the old meaning are read again rather than trusted (v31 4c: tables, calibrated
+ * confidence; Codex on #179; v31.1 per-character CJK boxes, table columns).
  */
 export const NATIVE_SECTION = "native-3";
 import type { OcrPage } from "./ocr-result";
