@@ -36,6 +36,8 @@ vi.mock("../../lib/finding-anchors", () => ({
   placeFinding: async () => ({ status: "absent" }),
 }));
 vi.mock("./ReadingLine", () => ({ ReadingLine: () => null }));
+const selection = vi.hoisted(() => ({ current: null as null | Record<string, unknown> }));
+vi.mock("./useAskSelection", () => ({ useAskSelection: () => [selection.current, () => {}] }));
 vi.mock("../../document/index-queue", () => ({ indexPageInBackground: vi.fn(), OCR_TRUSTED_CONFIDENCE: 60 }));
 vi.mock("../../lib/ocr/ocr-service", () => ({
   cachedOcrPage: () => undefined,
@@ -175,5 +177,15 @@ describe("a standalone image as a page (v31.1)", () => {
     expect(src()).toBe("asset:///scan.png?v=s1");
     view.rerender(<PreviewPane doc={{ ...IMAGE, stamp: "s2" }} page={1} onPageChange={() => {}} onAskAboutSelection={() => {}} />);
     expect(src()).toBe("asset:///scan.png?v=s2");
+  });
+
+  it("offers Mark and Cite on selected OCR words, not Note, which needs the page gutter (Codex on #191)", () => {
+    const box = { left: 0, top: 0, width: 200, height: 200 };
+    selection.current = { text: "Revenue fell", x: 50, y: 40, rect: box, rects: [box], page: 1, pageBox: box };
+    const view = mount();
+    selection.current = null;
+    const labels = [...view.container.querySelectorAll(".mark-selection-btn")].map((b) => b.textContent);
+    expect(labels).toContain("marks.markSelection");
+    expect(labels).not.toContain("marks.noteSelection");
   });
 });

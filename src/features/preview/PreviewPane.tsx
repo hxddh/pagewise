@@ -530,7 +530,7 @@ function PreviewPaneInner({
     ) : null;
 
   // Choice 2A (29.0): "Mark" highlights silently in 1 click without stealing focus; "Note" creates
-  // the mark and opens the note card; "Cite" copies quote + page. An image's OCR words too (D5).
+  // the mark and opens the note card; "Cite" copies quote + page. An image's OCR words: Mark and Cite (D5).
   const markButton =
     askSel ? (
       <>
@@ -543,15 +543,18 @@ function PreviewPaneInner({
         >
           {t("marks.markSelection")}
         </Button>
-        <Button
-          variant="secondary"
-          size="md"
-          className="mark-selection-btn"
-          onMouseDown={(e) => e.preventDefault()}
-          onClick={() => createSelectionMarks(true)}
-        >
-          {t("marks.noteSelection")}
-        </Button>
+        {/* The note editor lives in the page gutter, which an image does not have (Codex on #191). */}
+        {doc.kind === "pdf" && (
+          <Button
+            variant="secondary"
+            size="md"
+            className="mark-selection-btn"
+            onMouseDown={(e) => e.preventDefault()}
+            onClick={() => createSelectionMarks(true)}
+          >
+            {t("marks.noteSelection")}
+          </Button>
+        )}
         <Button
           variant="secondary"
           size="md"
