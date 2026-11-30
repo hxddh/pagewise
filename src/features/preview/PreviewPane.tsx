@@ -1135,7 +1135,8 @@ function PreviewPaneInner({
               {t("preview.askAboutSelection")}
             </Button>
           )}
-          {([["marks.markSelection", false], ["marks.noteSelection", true]] as const).map(([label, select]) => (
+          {/* Note needs the page gutter's editor: PDF pages only (Codex on #191). */}
+          {([["marks.markSelection", false], ...(doc.kind === "pdf" ? [["marks.noteSelection", true] as const] : [])] as const).map(([label, select]) => (
             <Button
               key={label}
               variant="secondary"

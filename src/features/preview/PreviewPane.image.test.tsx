@@ -37,6 +37,14 @@ vi.mock("../../lib/finding-anchors", () => ({
 }));
 vi.mock("./ReadingLine", () => ({ ReadingLine: () => null }));
 const selection = vi.hoisted(() => ({ current: null as null | Record<string, unknown> }));
+const region = vi.hoisted(() => ({ onRegion: null as null | ((rect: DOMRect, box: DOMRect) => void) }));
+vi.mock("./RegionSelectLayer", () => ({
+  RegionSelectLayer: (props: { onRegion: (rect: DOMRect, box: DOMRect) => void }) => {
+    region.onRegion = props.onRegion;
+    return null;
+  },
+}));
+vi.mock("./region-snapshot", () => ({ readRegion: async () => "Revenue", regionSnapshot: () => "" }));
 vi.mock("./useAskSelection", () => ({ useAskSelection: () => [selection.current, () => {}] }));
 vi.mock("../../document/index-queue", () => ({ indexPageInBackground: vi.fn(), OCR_TRUSTED_CONFIDENCE: 60 }));
 vi.mock("../../lib/ocr/ocr-service", () => ({
@@ -187,5 +195,13 @@ describe("a standalone image as a page (v31.1)", () => {
     const labels = [...view.container.querySelectorAll(".mark-selection-btn")].map((b) => b.textContent);
     expect(labels).toContain("marks.markSelection");
     expect(labels).not.toContain("marks.noteSelection");
+  });
+
+  it("offers Mark, not Note, for a boxed region of an image (Codex on #191)", async () => {
+    const view = mount();
+    const box = { left: 0, top: 0, width: 200, height: 200 } as DOMRect;
+    act(() => region.onRegion!({ left: 10, top: 40, width: 96, height: 12 } as DOMRect, box));
+    await waitFor(() => expect(view.getByText("marks.markSelection")).toBeTruthy());
+    expect(view.queryByText("marks.noteSelection")).toBeNull();
   });
 });
