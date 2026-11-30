@@ -119,6 +119,43 @@ pub fn stamp_of_meta(meta: &std::fs::Metadata) -> Result<String, String> {
     ))
 }
 
+/// What a document *is*, as opposed to where it is or when it changed (v31.2): a fingerprint of its
+/// whole content and its length, so a rename or a move keeps it and any edit — a redaction in the
+/// middle of a scan that keeps its size included — changes it. Until v31.2 only the first and last
+/// 64 KiB were hashed, and such an edit kept serving the words read from the old version.
+///
+/// FNV-1a over 64-bit words, each folded so its high bits reach the low ones: a fingerprint, not a
+/// signature (nothing checks it against anything a third party could forge), and memory-bound at
+/// the 256 MiB document cap.
+pub fn content_identity(mut reader: impl Read, len: u64) -> std::io::Result<String> {
+    const PRIME: u64 = 0x0000_0100_0000_01b3;
+    let mut hash: u64 = 0xcbf2_9ce4_8422_2325;
+    let mut buf = vec![0u8; 1 << 20];
+    loop {
+        // Fill the buffer before hashing it, so words never straddle two reads.
+        let mut filled = 0;
+        while filled < buf.len() {
+            match reader.read(&mut buf[filled..])? {
+                0 => break,
+                n => filled += n,
+            }
+        }
+        let mut words = buf[..filled].chunks_exact(8);
+        for w in &mut words {
+            hash = (hash ^ u64::from_le_bytes(w.try_into().unwrap_or([0; 8]))).wrapping_mul(PRIME);
+            hash ^= hash >> 32;
+        }
+        for b in words.remainder() {
+            hash = (hash ^ u64::from(*b)).wrapping_mul(PRIME);
+        }
+        if filled < buf.len() {
+            break;
+        }
+    }
+    hash = (hash ^ len).wrapping_mul(PRIME);
+    Ok(format!("fnv1a64:{hash:016x}:{len}"))
+}
+
 pub fn coded(code: &str, detail: impl Display) -> String {
     format!("{code}: {detail}")
 }
@@ -233,6 +270,30 @@ pub fn pdf_error(e: &pdf_inspector::PdfError) -> String {
 mod tests {
     use super::*;
     use std::io::Write;
+
+    /// A reader that hands out at most `step` bytes a call, as a file or a pipe may.
+    struct Trickle<'a>(&'a [u8], usize);
+    impl Read for Trickle<'_> {
+        fn read(&mut self, out: &mut [u8]) -> std::io::Result<usize> {
+            let n = self.0.len().min(self.1).min(out.len());
+            out[..n].copy_from_slice(&self.0[..n]);
+            self.0 = &self.0[n..];
+            Ok(n)
+        }
+    }
+
+    #[test]
+    fn an_edit_in_the_middle_changes_the_fingerprint() {
+        // A 1.4 MB image whose middle is blacked out keeps its size, head and tail (v31.2).
+        let original: Vec<u8> = (0..1_440_054u32).map(|i| (i.wrapping_mul(2_654_435_761) >> 24) as u8).collect();
+        let mut redacted = original.clone();
+        redacted[600_000..700_000].fill(0);
+        let id = |b: &[u8]| content_identity(b, b.len() as u64).unwrap();
+        assert_ne!(id(&original), id(&redacted));
+        // The same bytes, however they are read, are the same document.
+        assert_eq!(id(&original), content_identity(Trickle(&original, 4097), original.len() as u64).unwrap());
+        assert!(id(&original).ends_with(":1440054"));
+    }
 
     fn temp_file(name: &str, bytes: &[u8]) -> std::path::PathBuf {
         let dir = std::env::temp_dir().join(format!("pagewise-doc-check-{}", std::process::id()));

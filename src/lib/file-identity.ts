@@ -3,7 +3,7 @@ import { isTauriRuntime } from "./runtime";
 import { checkRecentPaths } from "./allowed-paths";
 
 /**
- * What a file is, independent of where it is: a content fingerprint (head, tail and length — see
+ * What a file is, independent of where it is: a fingerprint of its whole content and length (see
  * `file_identity_cmd`), the second key the reader's work is stored under, so a rename or a move keeps it.
  * `""` when none can be had (browser dev runtime, unreadable file): such a document is found by path alone.
  */
