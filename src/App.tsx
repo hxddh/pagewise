@@ -39,7 +39,8 @@ import { SearchScopeProvider, focusMessageRow } from "./components/SearchScope";
 import { WorkspaceChromeProvider } from "./components/WorkspaceHeader";
 import { previewJumpToPage } from "./lib/preview-actions";
 import { isOverlayOpen, isTypingTarget } from "./lib/shortcut-guards";
-import { seedDraft } from "./lib/active-selection";
+import { useDraftSeed } from "./hooks/useDraftSeed";
+import { buildSmartStarters } from "./lib/smart-starters";
 import type { RevealedCitation } from "./features/preview/CitationHighlight";
 import type { PdfRect } from "./lib/types";
 import "./styles/tokens.css";
@@ -297,14 +298,12 @@ function AppContent() {
     },
     [jumpToDocumentPage, showToast],
   );
-  const lastSeedRef = useRef<string | null>(null);
+  const seedComposer = useDraftSeed(composerDraft, setComposerDraft);
   const askAboutSelection = useCallback(
     (text: string) => {
       const insert = text.trim();
       if (!insert) return;
-      const previous = lastSeedRef.current;
-      lastSeedRef.current = insert;
-      setComposerDraft((prev) => seedDraft(prev, previous, insert));
+      seedComposer(insert);
       if (s.assistant.open && !zen) {
         setFocusComposerNonce((n) => n + 1);
       } else {
@@ -312,7 +311,7 @@ function AppContent() {
         setMarginFocusNonce((n) => n + 1);
       }
     },
-    [s.assistant.open, zen],
+    [s.assistant.open, zen, seedComposer],
   );
 
   useEffect(() => {
@@ -417,14 +416,13 @@ function AppContent() {
         !e.metaKey && !e.ctrlKey && !e.altKey && !e.shiftKey && e.key === "/" && !isTypingTarget(e.target);
       if (!isModL && !isSlash) return;
       e.preventDefault();
-      if (zen) {
+      // In the Living Margin `/` asks in the margin; ⌘L brings the panel, for now (P1).
+      if (zen || (isSlash && !s.assistant.open)) {
         setMarginAskOpen(true);
         setMarginFocusNonce((n) => n + 1);
         return;
       }
-      if (!s.assistant.open) {
-        s.assistant.setOpen(true);
-      }
+      if (!s.assistant.open) s.assistant.setOpen(true, false);
       if (panelTab === "record") {
         setPanelTab("chat");
       }
@@ -455,7 +453,7 @@ function AppContent() {
     (id: string) => {
       setZen(false);
       setPanelTab("chat");
-      s.assistant.setOpen(true);
+      s.assistant.setOpen(true, false);
       // The row exists even while the panel is closed (the column is hidden,
       // not unmounted), so one frame is enough for its render.
       requestAnimationFrame(() => {
@@ -502,11 +500,13 @@ function AppContent() {
     [doc?.path, marginColumnActive, agent.messages.list, checksRev, reviewsRev],
   );
 
+  const marginStarter = useMemo(() => buildSmartStarters(doc, s.document.page, doc?.totalPages, t)[0], [doc, s.document.page, t]);
   const marginReply = useMemo(() => {
     if (!doc || (s.assistant.open && !zen) || !marginSessionActive) return null;
     const list = agent.messages.list;
     for (let i = list.length - 1; i >= 0; i -= 1) {
       const m = list[i]!;
+      if (m.role === "user") return null; // asked, not yet answered: no earlier reply stands in while it streams
       if (m.role !== "assistant") continue;
       if (m.id === dismissedMarginReplyId) return null;
       const raw = visibleText(m);
@@ -814,6 +814,7 @@ function AppContent() {
                           ? () => setDismissedMarginReplyId(marginReply.messageId)
                           : undefined,
                         onRevealCitation: revealCitation,
+                        placeholder: agent.messages.list.length ? undefined : marginStarter,
                         focusNonce: marginFocusNonce,
                         onDraftChange: setComposerDraft,
                         onSubmit: (text) => {
@@ -823,7 +824,7 @@ function AppContent() {
                           if (!conn.canUseAgent) {
                             setComposerDraft(text);
                             if (zen) setZen(false);
-                            s.assistant.setOpen(true);
+                            s.assistant.setOpen(true, false);
                           }
                           if (chatRef.current) {
                             chatRef.current.submitQuestion(text);

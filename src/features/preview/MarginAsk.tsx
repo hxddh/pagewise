@@ -3,7 +3,8 @@ import { useI18n } from "../../i18n";
 import { isImeComposing } from "../../lib/ime";
 import { Markdown, PageRefContext } from "../../components/Markdown";
 import { Button } from "../../components/ui/Button";
-import { Input } from "../../components/ui/Field";
+import { TextArea } from "../../components/ui/Field";
+import { requestOpenDocSearch } from "../../lib/events";
 import { CitationContext, type CitationEnv } from "../../components/CitationChip";
 
 /** The Living Margin's ask bar when the chat column is closed, and the answer it got. */
@@ -23,6 +24,8 @@ export interface MarginAskState {
   onStop: () => void;
   onDismiss?: () => void;
   onRevealCitation: CitationEnv["onReveal"];
+  /** An empty conversation's prompt: this page's first suggested question (P4). */
+  placeholder?: string;
 }
 
 interface MarginAskProps {
@@ -36,9 +39,21 @@ interface MarginAskProps {
 
 export function MarginAsk({ ask, path, totalPages, onJump, onOpenAiSettings, onRevealMessage }: MarginAskProps) {
   const { t } = useI18n();
-  const inputRef = useRef<HTMLInputElement | null>(null);
-  const { reply, onRevealCitation } = ask;
-  const citationEnv = useMemo<CitationEnv>(() => ({ path, totalPages, onReveal: onRevealCitation }), [path, totalPages, onRevealCitation]);
+  const inputRef = useRef<HTMLTextAreaElement | null>(null);
+  const { reply, onRevealCitation, onDraftChange } = ask;
+  // A red chip's next steps, as in the panel: search the words, or ask again here (D6).
+  const citationEnv = useMemo<CitationEnv>(() => {
+    const onAsk = (text: string) => { onDraftChange(text); requestAnimationFrame(() => inputRef.current?.focus()); };
+    return { path, totalPages, onReveal: onRevealCitation, onSearch: requestOpenDocSearch, onAsk };
+  }, [path, totalPages, onRevealCitation, onDraftChange]);
+
+  // One line, growing to three as the question does (P5).
+  useEffect(() => {
+    const el = inputRef.current;
+    if (!el) return;
+    el.style.height = "auto";
+    el.style.height = `${Math.min(el.scrollHeight, 3 * (parseFloat(getComputedStyle(el).lineHeight) || 20) + 8)}px`;
+  }, [ask.draft]);
 
   useEffect(() => {
     if (ask.focusNonce === 0) return;
@@ -63,8 +78,9 @@ export function MarginAsk({ ask, path, totalPages, onJump, onOpenAiSettings, onR
           )}
         </div>
       )}
-      {!ask.busy && reply && (
-        <div className="margin-reply-card" role="status" aria-live="polite">
+      {/* Streams as it is written (P2); announced once it is done. */}
+      {reply && (
+        <div className="margin-reply-card" role="status" aria-live={ask.busy ? "off" : "polite"}>
           {/* The panel's own renderer and contexts: lists, tables and checked
               citation chips survive, bounded and scrolled (v31.1). */}
           <PageRefContext.Provider value={onJump}>
@@ -102,16 +118,21 @@ export function MarginAsk({ ask, path, totalPages, onJump, onOpenAiSettings, onR
             {ask.progress || t("agent.thinking")}
           </span>
         )}
-        <Input
+        <TextArea
           ref={inputRef}
           size="sm"
+          rows={1}
           className="margin-ask-input"
           value={ask.draft}
-          placeholder={ask.busy ? t("agent.placeholderSteer") : t("zen.ask")}
+          placeholder={ask.busy ? t("agent.placeholderSteer") : ask.placeholder || t("zen.ask")}
           aria-label={t("zen.ask")}
           onChange={(e) => ask.onDraftChange(e.target.value)}
           onKeyDown={(e) => {
             if (isImeComposing(e)) return;
+            if (e.key === "Enter" && !e.shiftKey) {
+              e.preventDefault();
+              e.currentTarget.form?.requestSubmit();
+            }
             if (e.key === "Escape" && ask.onDismiss) {
               e.stopPropagation();
               ask.onDismiss();

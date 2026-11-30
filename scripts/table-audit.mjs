@@ -69,7 +69,7 @@ await p.goto("http://localhost:1420/", { waitUntil: "load" });
 await p.waitForTimeout(1100);
 await p.getByRole("button", { name: /open document/i }).first().click();
 await p.waitForTimeout(3000);
-const composer = p.getByPlaceholder(/ask about this document/i);
+const composer = p.getByRole("textbox", { name: /ask about this document/i });
 await composer.click();
 await composer.fill("Tabulate how each page opens and ends.");
 await p.keyboard.press("Enter");

@@ -544,7 +544,7 @@ async function scenarioReader(browser, ctx) {
     window.__perf.long.length = 0;
     return performance.now();
   });
-  const composer = page.getByPlaceholder(/ask about this document/i);
+  const composer = page.getByRole("textbox", { name: /ask about this document/i });
   await composer.click();
   await composer.fill("What does this page say?");
   const sendButton = page.getByRole("button", { name: /^send$/i });
@@ -656,7 +656,7 @@ async function scenarioLongChat(browser, ctx) {
   out.scroll = await frameStats(page, from);
 
   const beforeMessages = await page.evaluate(() => document.querySelectorAll(".message").length);
-  const composer = page.getByPlaceholder(/ask about this document/i);
+  const composer = page.getByRole("textbox", { name: /ask about this document/i });
   await composer.click();
   await composer.fill("And the last section?");
   await page.keyboard.press("Enter");

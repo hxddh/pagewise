@@ -98,7 +98,8 @@ export interface Workbench {
   };
   assistant: {
     open: boolean;
-    setOpen: (open: boolean) => void;
+    /** `remember: false` opens it for now (`/`, ⌘L, "Show in chat"): only the toggle is the reader's preference (P1). */
+    setOpen: (open: boolean, remember?: boolean) => void;
     agent: DocAgent;
     connection: ReturnType<typeof useConnectionStatus>;
     clearChat: () => Promise<void>;
@@ -146,9 +147,9 @@ export function useWorkbench(): Workbench {
   });
   const [hasConversation, setHasConversation] = useState(false);
   const agentOpen = agentOpenChoice ?? hasConversation;
-  const setAgentOpen = useCallback((open: boolean) => {
+  const setAgentOpen = useCallback((open: boolean, remember = true) => {
     setAgentOpenChoice(open);
-    localStorage.setItem("pagewise.agentOpen", open ? "1" : "0");
+    if (remember) localStorage.setItem("pagewise.agentOpen", open ? "1" : "0");
   }, []);
   const [settingsOpen, setSettingsOpen] = useState(false);
 
