@@ -1,12 +1,8 @@
 /**
  * Deterministic strikethrough safety check for citation and finding verification (28.0).
- *
- * Legal redlines and amended contracts often retain deleted clauses in the PDF
- * text layer — either wrapped in `<s>...</s>` / `~~...~~` by `pdf-inspector`
- * when a line is stroked through the glyphs, or covered by a PDF `/StrikeOut`
- * markup annotation. If an answer states a struck-out term as active fact
- * without disclosing that it was deleted/struck/voided, `withClaim` and
- * `placeFinding` downgrade the check to `mismatch` ("Check the page").
+ * Redlines keep deleted clauses in the text layer (`<s>…</s>` / `~~…~~` from pdf-inspector, or a
+ * `/StrikeOut` annotation). An answer stating a struck term as active fact, without disclosing the
+ * deletion, is downgraded to `mismatch` ("Check the page") by `withClaim` and `placeFinding`.
  */
 import { docCache } from "./doc-cache";
 import { locateAcrossPages, locateQuote, type CrossPageLocated, type LocateOutcome } from "./quote-locate";
@@ -77,10 +73,12 @@ function tokensOf(text: string): string[] {
 
 const escapeRe = (x: string) => x.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 
-/** `phrase`, any spacing, not negated by a prefix (v31.1): not "refundable" in "non-refundable", 可退还 in 不可退还. */
+/** `phrase`, any spacing, not negated by a prefix (v31.1; "non-refundable", 不可退还) nor inside a longer number or word (150万元, 25%, "capital"). */
 function unnegated(phrase: string, flags: string): RegExp {
-  const guard = /^[a-z]/i.test(phrase) ? "(?<![a-z]-?)" : /^[\u3400-\u9fff]/.test(phrase) ? "(?<![不非无未免没])" : "";
-  return new RegExp(guard + [...phrase.replace(/\s+/g, "")].map(escapeRe).join("\\s*"), flags);
+  const p = phrase.replace(/\s+/g, "");
+  const guard = /^[a-z]/i.test(p) ? "(?<![a-z]-?)" : /^[\u3400-\u9fff]/.test(p) ? "(?<![不非无未免没])" : /^\d/.test(p) ? "(?<![\\d.,])" : "";
+  const end = /[a-z]$/i.test(p) ? "(?![a-zA-Z])" : /\d$/.test(p) ? "(?![\\d]|[.,]\\d)" : "";
+  return new RegExp(guard + [...p].map(escapeRe).join("\\s*") + end, flags);
 }
 
 /** Numbers, Latin words and single CJK characters, in order: what a clause is aligned by. */
@@ -142,8 +140,23 @@ function claimStatesStruck(claim: string, struck: string, quote: string): boolea
   const firstSub = gaps.findIndex(([took, put]) => took.length && put.length);
   const claimUnits = unitsOf(claim);
   const states = (side: 0 | 1, i: number) => gaps[i]![side].length > 0 && says(claimUnits, gaps[i]![side]);
+  // What a gap took out, as the sentence may reorder it: the run, a word the revision did not put back, or two CJK characters,
+  // each said as such, not negated ("may not assign": neither "may" nor "assign"; 不可转让; Codex on #189).
+  const cjk = (u = "") => /^[\u3400-\u9fff]$/.test(u);
+  const NEG = new Set(["not", "no", "never", "cannot", "nor", "without", "t"]);
+  // A modal alone is not the deleted term: "may occupy" does not restate a deleted "may assign" (Codex on #189).
+  const MODALS = new Set(["may", "can", "shall", "will", "must", "should", "might", "could", "would"]);
+  const affirms = (seg: string[]) =>
+    claimUnits.some((_, k) => seg.every((u, i) => claimUnits[k + i] === u) && (cjk(seg[0]) ? !/[不非无未没免]/.test(claimUnits[k - 1] ?? "") : ![claimUnits[k - 1], claimUnits[k - 2], claimUnits[k + 1]].some((w) => NEG.has(w ?? ""))));
+  const statesTaken = (i: number, [took, put] = gaps[i]!) =>
+    states(0, i) ||
+    took.some((u, k) =>
+      cjk(u)
+        ? cjk(took[k + 1]) && !(put.includes(u) && put.includes(took[k + 1]!)) && affirms([u, took[k + 1]!])
+        : !put.includes(u) && !MINOR_WORDS.has(u) && !MODALS.has(u) && (/^\d/.test(u) || u.length > 2) && affirms([u]),
+    );
   const statesPut = gaps.some((g, i) => g[0].length && states(1, i));
-  if (firstSub >= 0 && statesPut && !gaps.some((g, i) => (g[1].length || i > firstSub) && states(0, i))) return false;
+  if (firstSub >= 0 && statesPut && !gaps.some((g, i) => (g[1].length || i > firstSub) && statesTaken(i))) return false;
   return tokensOf(plainStruck)
     .filter((tok) => (/^[㐀-鿿]/.test(tok) ? !unnegated(tok, "").test(keptText) : !kept.has(tok)))
     .some((tok) =>
@@ -183,23 +196,12 @@ export function struckOutMismatch(
     for (const annot of doc.annotations) {
       if (annot.page !== page || annot.subtype !== "StrikeOut") continue;
       const strikeBoxes = annot.rects && annot.rects.length > 0 ? annot.rects : [annot.rect];
-      if (
-        rects &&
-        rects.length > 0 &&
-        rects.some((qr) => strikeBoxes.some((sr) => rectsOverlapStrikeOut(qr, sr))) &&
-        (!annot.quoted || states(annot.quoted))
-      ) {
+      if (rects?.some((qr) => strikeBoxes.some((sr) => rectsOverlapStrikeOut(qr, sr))) && (!annot.quoted || states(annot.quoted)))
         return [cleanLabel(annot.quoted || rawQuote)];
-      }
       if (annot.quoted && states(annot.quoted)) {
         const foldedAnnot = foldForStrike(annot.quoted);
-        if (
-          foldedAnnot.length >= 4 &&
-          foldedQuote.length >= 4 &&
-          (foldedQuote.includes(foldedAnnot) || foldedAnnot.includes(foldedQuote))
-        ) {
-          return [cleanLabel(annot.quoted)];
-        }
+        const near = foldedQuote.includes(foldedAnnot) || foldedAnnot.includes(foldedQuote);
+        if (foldedAnnot.length >= 4 && foldedQuote.length >= 4 && near) return [cleanLabel(annot.quoted)];
       }
     }
   }
@@ -207,9 +209,7 @@ export function struckOutMismatch(
   // 2. Extracted `<s>...</s>` / `~~...~~` spans on the cited page when no
   //    unstruck occurrence of the same quote exists on that page.
   if (foldedQuote.length < 2) return [];
-  if (!pageMarkdown || (!pageMarkdown.includes("<") && !pageMarkdown.includes("~~"))) {
-    return [];
-  }
+  if (!pageMarkdown || (!pageMarkdown.includes("<") && !pageMarkdown.includes("~~"))) return [];
 
   const struckSpans: Array<{ raw: string; folded: string }> = [];
   STRUCK_SPAN_RE.lastIndex = 0;
@@ -219,11 +219,7 @@ export function struckOutMismatch(
     const folded = foldForStrike(inner);
     // Catch 2-char surgical legal/financial redlines (`<s>5%</s>`, `<s>30</s>`,
     // `<s>甲方</s>`, `<s>不得</s>`) as well as >=3-char struck phrases (30.0).
-    const significantTwoChar =
-      folded.length === 2 && /[\d%‰‱一-鿿]/.test(folded);
-    if (folded.length >= 3 || significantTwoChar) {
-      struckSpans.push({ raw: inner, folded });
-    }
+    if (folded.length >= 3 || (folded.length === 2 && /[\d%‰‱一-鿿]/.test(folded))) struckSpans.push({ raw: inner, folded });
   }
   if (struckSpans.length === 0) return [];
 
