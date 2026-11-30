@@ -1,3 +1,4 @@
+import { docCache } from "../../lib/doc-cache";
 import { extractRegion, getPageGeometry, type PageGeometry } from "../../lib/pdf";
 import type { PdfRect } from "../../lib/types";
 import type { PageSelectionSlice } from "./useAskSelection";
@@ -64,8 +65,8 @@ function truncate(text: string): string {
  * `营业收入 1,2841,141` — which is exactly the ambiguity the extractor exists to
  * remove. Re-reading the selected region gives back the table as a table.
  *
- * Falls back to the DOM text on any failure: this path is an improvement to an
- * interaction that already works, and must never be the reason it stops.
+ * Falls back to the DOM text on any failure, and on an image (nothing to re-read): this
+ * path improves an interaction that already works, and must never be why it stops.
  */
 function sliceEnvelope(rects: readonly ClientRect[]): ClientRect | null {
   if (rects.length === 0) return null;
@@ -118,7 +119,7 @@ export async function selectionQuote(
     }
   }
 
-  if (!pageBox || pageBox.width <= 0) return truncate(domText);
+  if (!pageBox || pageBox.width <= 0 || docCache.get(path)?.kind === "image") return truncate(domText);
   try {
     const geometry = await getPageGeometry(path, page);
     const rect = clientRectToPageRect(selection, pageBox, geometry);

@@ -208,10 +208,6 @@ function PreviewPaneInner({
 
   useEffect(() => {
     const clearAttr = () => panelRef.current?.removeAttribute("data-alt-ready");
-    if (doc.kind !== "pdf") {
-      clearAttr();
-      return;
-    }
     const onKeyDown = (e: KeyboardEvent) => {
       if (
         e.key === "Alt" &&
@@ -238,7 +234,7 @@ function PreviewPaneInner({
       window.removeEventListener("keyup", onKeyUp);
       window.removeEventListener("blur", clearAttr);
     };
-  }, [doc.kind]);
+  }, []);
 
   useEffect(() => {
     if (!altRegionActive) return;
@@ -271,7 +267,7 @@ function PreviewPaneInner({
   );
 
   useEffect(() => {
-    if (!revealedCitation?.rects?.length || doc.kind !== "pdf") return;
+    if (!revealedCitation?.rects?.length) return; // an image's too: its geometry is its own pixel frame
     let cancelled = false;
     void getPageGeometry(doc.path, revealedCitation.page)
       .then((geometry) => {
@@ -291,10 +287,10 @@ function PreviewPaneInner({
     return () => {
       cancelled = true;
     };
-  }, [doc.path, doc.kind, revealedCitation?.nonce, revealedCitation?.page, revealedCitation?.rects]);
+  }, [doc.path, revealedCitation?.nonce, revealedCitation?.page, revealedCitation?.rects]);
 
   useEffect(() => {
-    if (!selectedFindingId || doc.kind !== "pdf") return;
+    if (!selectedFindingId) return;
     const finding = getFindings(doc.path).find((f) => f.id === selectedFindingId);
     if (!finding) return;
     let cancelled = false;
@@ -319,10 +315,10 @@ function PreviewPaneInner({
     return () => {
       cancelled = true;
     };
-  }, [doc.path, doc.kind, page, selectedFindingId]);
+  }, [doc.path, page, selectedFindingId]);
 
   useEffect(() => {
-    if (!selectedMarkId || doc.kind !== "pdf") return;
+    if (!selectedMarkId) return;
     const mark = getMarks(doc.path).find((m) => m.id === selectedMarkId);
     if (!mark || mark.page !== page || mark.rects.length === 0) return;
     let cancelled = false;
@@ -344,7 +340,7 @@ function PreviewPaneInner({
     return () => {
       cancelled = true;
     };
-  }, [doc.path, doc.kind, page, selectedMarkId]);
+  }, [doc.path, page, selectedMarkId]);
 
   // Bumped whenever the view changes or this pane goes away, so an in-flight
   // selection read can tell that its answer no longer belongs anywhere.
@@ -414,7 +410,7 @@ function PreviewPaneInner({
   }, [askSel]);
 
   const copySelectionCitation = useCallback(() => {
-    if (!askSel || doc.kind !== "pdf") return;
+    if (!askSel) return;
     const box = askSel.pageBox;
     const selectionRect = askSel.rect;
     const selPage = askSel.page;
@@ -438,10 +434,10 @@ function PreviewPaneInner({
         }
       },
     );
-  }, [askSel, clearAskSel, doc.kind, doc.name, doc.path, showToast, t]);
+  }, [askSel, clearAskSel, doc.name, doc.path, showToast, t]);
 
   useEffect(() => {
-    if (!askSel || doc.kind !== "pdf") return;
+    if (!askSel) return;
     const onKey = (e: KeyboardEvent) => {
       if (e.defaultPrevented || isTypingTarget(e.target) || isOverlayOpen()) return;
       if ((e.metaKey || e.ctrlKey) && e.shiftKey && !e.altKey && e.key.toLowerCase() === "c") {
@@ -451,11 +447,11 @@ function PreviewPaneInner({
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [askSel, doc.kind, copySelectionCitation]);
+  }, [askSel, copySelectionCitation]);
 
   const createSelectionMarks = useCallback(
     (openNote: boolean) => {
-      if (!askSel || doc.kind !== "pdf") return;
+      if (!askSel) return;
       const slices =
         askSel.pages && askSel.pages.length > 0
           ? askSel.pages
@@ -489,7 +485,7 @@ function PreviewPaneInner({
         }
       })();
     },
-    [askSel, clearAskSel, doc.kind, doc.path, doc.stamp, onSelectMark, showToast, t],
+    [askSel, clearAskSel, doc.path, doc.stamp, onSelectMark, showToast, t],
   );
 
   const askButton =
@@ -533,10 +529,10 @@ function PreviewPaneInner({
       </Button>
     ) : null;
 
-  // Choice 2A (29.0): "Mark" highlights silently in 1 click without stealing
-  // focus; "Note" creates the mark and opens the note card; "Cite" copies quote + page.
+  // Choice 2A (29.0): "Mark" highlights silently in 1 click without stealing focus; "Note" creates
+  // the mark and opens the note card; "Cite" copies quote + page. An image's OCR words too (D5).
   const markButton =
-    askSel && doc.kind === "pdf" ? (
+    askSel ? (
       <>
         <Button
           variant="secondary"
@@ -613,12 +609,9 @@ function PreviewPaneInner({
     [doc, page, jumpWithHistory, viewer, onPageChange, showToast, t],
   );
 
-  // The page below indexes itself when it has no text of its own, and indexing
-  // a scanned page is a billed vision call. While the preview flipped one page
-  // at a time, a click cost at most one call. Scrolling changes the current
-  // page continuously, so an unsettled page number would spend a call on every
-  // page scrolled *past* — a 200-page scan, scrolled through once, unattended.
-  // The page you are looking at is the one you stopped on.
+  // A page with no text of its own indexes itself, and on a scan that is a billed vision call: an
+  // unsettled page number would spend one on every page scrolled *past*. The page read is the one
+  // you stopped on.
   const indexSettleMs = ocrEnabled() ? INDEX_SETTLE_LOCAL_OCR_MS : INDEX_SETTLE_MS;
   const indexPage = useSettled(doc.kind === "pdf" ? page : 1, indexSettleMs);
   const indexState = usePageIndexStatus(doc.path, indexPage);
@@ -888,7 +881,7 @@ function PreviewPaneInner({
 
   const canvasBody = (
     <>
-      {regionMode && doc.kind === "pdf" && (
+      {regionMode && (
         <div className="region-mode-pill" role="status">
           {t("marks.regionPill")}
         </div>
@@ -966,6 +959,7 @@ function PreviewPaneInner({
         <div className="pdf-scroller image-scroller preview-focusable" ref={bindScroller} tabIndex={0}>
           <ImagePage
             path={doc.path}
+            stamp={doc.stamp ?? ""}
             name={doc.name}
             textLen={pageTextLen}
             zoom={viewer.zoom}
@@ -1013,9 +1007,7 @@ function PreviewPaneInner({
       thumbsVisible={thumbsVisible}
       onToggleThumbs={toggleThumbs}
       regionMode={regionMode}
-      onToggleRegionMode={
-        doc.kind === "pdf" ? () => setRegionMode((v) => !v) : undefined
-      }
+      onToggleRegionMode={() => setRegionMode((v) => !v)}
     />
   );
 
@@ -1078,7 +1070,7 @@ function PreviewPaneInner({
           className={`preview-canvas-wrap${hasBottomAsk ? " preview-canvas-has-ask" : ""}`}
           onClick={viewer.focusPreview}
           onPointerDownCapture={(e) => {
-            if (doc.kind === "pdf" && e.altKey && e.button === 0 && !regionMode) {
+            if (e.altKey && e.button === 0 && !regionMode) {
               panelRef.current?.removeAttribute("data-alt-ready");
               setAltRegionActive(true);
               const slotEl = (e.target as HTMLElement | null)?.closest<HTMLElement>("[data-page]");

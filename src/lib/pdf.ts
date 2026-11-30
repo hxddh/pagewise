@@ -1635,6 +1635,9 @@ export interface PageGeometry {
   view: [number, number, number, number];
 }
 
+/** A standalone image's URL, new with each version of the file: the WebView does not show a bitmap it cached before a reload. */
+export const imageSrc = (path: string, stamp = docCache.get(path)?.stamp ?? "") => `${convertFileSrc(path)}?v=${encodeURIComponent(stamp)}`;
+
 export async function getPageGeometry(
   path: string,
   pageNumber: number,
@@ -1651,7 +1654,7 @@ export async function getPageGeometry(
     // A standalone image's frame is its own (v31.1): one unit per pixel as
     // displayed, bottom-left origin — the frame its OCR words are read in.
     const img = new Image();
-    img.src = convertFileSrc(path);
+    img.src = imageSrc(path);
     await img.decode();
     const h = img.naturalHeight;
     const flip = (x: number, y: number): [number, number] => [x, h - y];
