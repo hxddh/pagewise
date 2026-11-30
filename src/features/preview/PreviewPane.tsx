@@ -572,7 +572,9 @@ function PreviewPaneInner({
     if (!regionMode && !pendingRegion) return;
     const onKey = (e: KeyboardEvent) => {
       if (isImeComposing(e)) return;
-      if (e.key === "Escape") {
+      // Escape belongs to whatever is above the page first: a dialog, a popover, the search bar, a field (v31.2).
+      const above = isOverlayOpen() || isTypingTarget(e.target) || document.querySelector('[role="dialog"], [data-radix-popper-content-wrapper]');
+      if (e.key === "Escape" && !above) {
         e.stopPropagation();
         setRegionMode(false);
         setPendingRegion(null);
