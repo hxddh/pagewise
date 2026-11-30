@@ -413,7 +413,7 @@ export function useWorkbench(): Workbench {
             // What the reload tore down before it failed (v31 R-08): the OCR
             // pages, the background reading, the model reviews and the PDF
             // render, which now reads the snapshot the restored text is from.
-            if (prev.identity) void restoreOcr(prev.path, prev.identity);
+            if (prev.identity) void restoreOcr(prev.path, prev.identity, prev.stamp);
             pinPdfSnapshot(prev.path, prev.stamp);
             clearPdfCache(prev.path);
             if (prev.stamp) void loadReviews(prev.path, prev.stamp);
@@ -442,9 +442,13 @@ export function useWorkbench(): Workbench {
       let savePrevPromise: Promise<void> = Promise.resolve();
       if (prevPath) {
         void recordProgress(prevPath, previewPageRef.current, prev?.totalPages ?? 0);
-        savePrevPromise = saveChat(prevPath, messagesToSave, prev?.identity).catch((e) => {
-          if (import.meta.env.DEV) console.warn("[session] save chat on switch failed", e);
-        });
+        // Nothing to keep is never written over what is stored: a chat that failed to read shows as empty,
+        // and clearing one removes it on its own path (v31.2).
+        if (messagesToSave.length > 0) {
+          savePrevPromise = saveChat(prevPath, messagesToSave, prev?.identity).catch((e) => {
+            if (import.meta.env.DEV) console.warn("[session] save chat on switch failed", e);
+          });
+        }
         if (prevPath === path) await savePrevPromise;
       }
 
@@ -696,7 +700,8 @@ export function useWorkbench(): Workbench {
         await invokeCmd<void>("unlock_pdf_cmd", { path: targetPath, password });
         unlockedPathsRef.current.add(targetPath);
         setPasswordTarget(null);
-        await switchDocument(targetPath, { forceReload: true });
+        // A reload only of the document already open: another one opens at its own page (v31.2).
+        await switchDocument(targetPath, { forceReload: documentRef.current?.path === targetPath });
       } catch {
         setPasswordTarget({ path: targetPath, wrongPassword: true, submitting: false });
       }

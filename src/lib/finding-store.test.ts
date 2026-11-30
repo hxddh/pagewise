@@ -3,7 +3,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 /** Paths that still hold their fingerprint on disk — copies, not renames (30.1). */
 const stillOnDisk = vi.hoisted(() => new Set<string>());
 vi.mock("./file-identity", () => ({
-  identityStillAt: async (path: string) => stillOnDisk.has(path),
+  stillThere: async (path: string) => stillOnDisk.has(path),
 }));
 
 import { storeKey, useMemoryStoreBackend } from "./store-testkit";

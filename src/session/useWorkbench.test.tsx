@@ -272,7 +272,7 @@ describe("useWorkbench hot reload (v31)", () => {
     expect(wb().document.doc?.stamp).toBe("stamp-a.pdf");
     expect(vi.mocked(scheduleIndex).mock.calls.some(([d]) => (d as LoadedDocument).path === "/a.pdf")).toBe(true);
     expect(vi.mocked(loadReviews)).toHaveBeenCalledWith("/a.pdf", "stamp-a.pdf");
-    expect(vi.mocked(restoreOcr)).toHaveBeenCalledWith("/a.pdf", docA.identity);
+    expect(vi.mocked(restoreOcr)).toHaveBeenCalledWith("/a.pdf", docA.identity, docA.stamp);
     expect(vi.mocked(forgetFigureText)).toHaveBeenCalledWith("/a.pdf");
     // Torn down before the load, and again on the way back, so the render rereads the restored snapshot.
     expect(vi.mocked(clearPdfCache).mock.calls.filter(([p]) => p === "/a.pdf").length).toBeGreaterThanOrEqual(2);
@@ -421,5 +421,51 @@ describe("useWorkbench panel on first launch (v31.1)", () => {
     first.view.unmount();
     const { wb } = await open([]);
     expect(wb().assistant.open).toBe(false);
+  });
+});
+
+describe("a conversation that could not be read (v31.2)", () => {
+  it("is not overwritten with an empty one when the reader moves on", async () => {
+    loadDocumentMock.mockImplementation(async (path: string) => makeDoc(path, path.slice(1)));
+    // The sidecar read failed once (a lock, a hiccup): the chat shows as empty.
+    loadChatMock.mockImplementation(async () => []);
+    saveChatMock.mockClear();
+    let wb!: Workbench;
+    function Probe() {
+      wb = useWorkbench();
+      return <>{wb.agentHost}</>;
+    }
+    render(<Probe />);
+    await act(async () => wb.library.openPath("/a.pdf"));
+    await waitFor(() => expect(wb.document.doc?.path).toBe("/a.pdf"));
+    await act(async () => wb.library.openPath("/b.pdf"));
+    await waitFor(() => expect(wb.document.doc?.path).toBe("/b.pdf"));
+    expect(saveChatMock.mock.calls.filter(([path, messages]) => path === "/a.pdf" && (messages as unknown[]).length === 0)).toEqual([]);
+  });
+});
+
+describe("unlocking another document (v31.2)", () => {
+  it("opens it at its own page, not the page the previous one was on", async () => {
+    vi.clearAllMocks();
+    loadChatMock.mockImplementation(async () => []);
+    loadDocumentMock
+      .mockResolvedValueOnce({ ...makeDoc("/a.pdf", "a.pdf"), totalPages: 60 })
+      .mockRejectedValueOnce(new Error("pdf-encrypted: PDF requires a password"))
+      .mockResolvedValueOnce({ ...makeDoc("/b.pdf", "b.pdf"), totalPages: 60 });
+    let wb!: Workbench;
+    function Probe() {
+      wb = useWorkbench();
+      return <>{wb.agentHost}</>;
+    }
+    render(<Probe />);
+    await act(async () => wb.library.openPath("/a.pdf"));
+    await waitFor(() => expect(wb.document.phase).toBe("ready"));
+    act(() => wb.document.setPage(37));
+    await act(async () => wb.library.openPath("/b.pdf"));
+    await waitFor(() => expect(wb.document.passwordPrompt.path).toBe("/b.pdf"));
+    await act(async () => wb.document.passwordPrompt.unlock("secret"));
+    await waitFor(() => expect(wb.document.doc?.path).toBe("/b.pdf"));
+    const opts = loadDocumentMock.mock.calls[loadDocumentMock.mock.calls.length - 1]![3] as { initialPage: number };
+    expect(opts.initialPage).toBe(1);
   });
 });

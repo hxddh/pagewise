@@ -43,7 +43,9 @@ vi.mock("../invoke-cmd", () => ({
   }),
 }));
 vi.mock("../runtime", () => ({ isTauriRuntime: () => true }));
-vi.mock("../doc-cache", () => ({ docCache: { get: () => ({ kind: "pdf", stamp: "stamp-1" }) } }));
+/** The version of the file the app has committed: during a reload, still the old one. */
+const committed = vi.hoisted(() => ({ stamp: "stamp-1" }));
+vi.mock("../doc-cache", () => ({ docCache: { get: () => ({ kind: "pdf", stamp: committed.stamp }) } }));
 
 const { __resetOcrServiceForTests, cancelQueuedOcr, configureOcr, flushOcr, forgetOcr, ocrEnabled, ocrPage, ocrQueueState, onEngine, restoreOcr } =
   await import("./ocr-service");
@@ -62,6 +64,7 @@ beforeEach(() => {
   gated = false;
   gates = [];
   writes = "ok";
+  committed.stamp = "stamp-1";
   __resetOcrServiceForTests();
   __resetNativeOcrForTests();
   configureOcr({ enabled: true });
@@ -256,5 +259,19 @@ describe("one page at a time, readers first", () => {
     forgetOcr(PATH);
     await expect(region).rejects.toThrow();
     release();
+  });
+});
+
+describe("a page read while a reload is loading (v31.2)", () => {
+  it("is the old file's: neither shown nor saved for the new one, and read again once it commits", async () => {
+    await restoreOcr(PATH, ID, "stamp-1");
+    forgetOcr(PATH);
+    // The reload stages the new version (stamp-2); the app still shows, and the engine still reads, stamp-1.
+    await restoreOcr(PATH, "fnv1a64:new:200", "stamp-2");
+    expect(await ocrPage(PATH, 1)).toBeNull();
+    await flushOcr(PATH);
+    expect(disk.has("fnv1a64:new:200")).toBe(false);
+    committed.stamp = "stamp-2";
+    expect((await ocrPage(PATH, 1))?.text).toBe("Native reading here");
   });
 });

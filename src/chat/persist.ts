@@ -13,7 +13,7 @@ import { prepareMessagesForPersist } from "../lib/persist-messages";
 import { hydrateChatMessages, normalizeUIMessages } from "../lib/messages-utils";
 import { createStoreRuntime } from "../lib/json-store";
 import { reportWriteFailed, reportWriteSucceeded } from "../lib/store-health";
-import { identityStillAt } from "../lib/file-identity";
+import { stillThere } from "../lib/file-identity";
 
 interface ChatSidecarRef {
   sidecar: string;
@@ -101,7 +101,7 @@ export async function loadChat(path: string, identity?: string): Promise<UIMessa
     if ((raw === null || raw === undefined) && identity) {
       const index = await readIdentityIndex(store);
       const oldPath = index[identity];
-      if (oldPath && oldPath !== path && !(await identityStillAt(oldPath, identity))) {
+      if (oldPath && oldPath !== path && !(await stillThere(oldPath))) {
         const moved = await store.get<unknown>(chatKey(oldPath));
         if (moved !== null && moved !== undefined) {
           raw = moved;
