@@ -218,5 +218,8 @@ describe("a substitution that took out several words (D1)", () => {
     const quote = "<s>Tenant may assign or sublet this Lease.</s> Tenant can sublet this Lease.";
     expect(struckOutMismatch(PATH, 1, [], quote, "Tenant can sublet and may assign the Lease.").length).toBe(1);
     expect(struckOutMismatch(PATH, 1, [], quote, "Tenant can sublet the Lease.")).toEqual([]);
+    // Negated, the deleted permission is not stated (Codex on #189).
+    expect(struckOutMismatch(PATH, 1, [], quote, "Tenant can sublet but may not assign the Lease.")).toEqual([]);
+    expect(struckOutMismatch(PATH, 1, [], quote, "Tenant can sublet but can't assign the Lease.")).toEqual([]);
   });
 });
