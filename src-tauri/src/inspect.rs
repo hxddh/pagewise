@@ -2200,6 +2200,47 @@ pub fn extract_region(path: &str, page: u32, rect: Rect) -> Result<RegionText, S
     extract_region_checked(path, page, rect, None)
 }
 
+/**
+ * Whether a table found in a region is one worth quoting as a table (v31.2). The region
+ * reader also finds "tables" in prose: justified lines split into word columns, a line
+ * paired with its neighbour's under an invented `Field | Value` header, two columns of a
+ * paper spliced together. Quoted, those read as garble. A table is kept when it has a
+ * header of its own, at least two full rows of short cells, holds figures (what a table
+ * is quoted for), and carries exactly the characters the region's text does, so nothing
+ * was spliced in or left out.
+ */
+fn quotable_table(md: &str, text: &str) -> bool {
+    let rows: Vec<&str> = md.lines().map(str::trim).filter(|l| l.starts_with('|')).collect();
+    let is_rule = |l: &str| l.chars().all(|c| matches!(c, '|' | '-' | ':' | ' '));
+    let body: Vec<Vec<&str>> = rows
+        .iter()
+        .filter(|l| !is_rule(l))
+        .map(|l| {
+            let inner = l.strip_prefix('|').unwrap_or(l);
+            inner.strip_suffix('|').unwrap_or(inner).split('|').map(str::trim).collect()
+        })
+        .collect();
+    let cells: Vec<&str> = body.iter().flatten().copied().filter(|c| !c.is_empty()).collect();
+    // A row mostly empty is a cell that wrapped onto its own line: the table is not as printed.
+    let sparse = body.iter().any(|r| r.iter().filter(|c| !c.is_empty()).count() * 2 < r.len());
+    if rows.len() < 4 || rows[0].replace(' ', "") == "|Field|Value|" || cells.is_empty() || sparse {
+        return false;
+    }
+    // Cells of a table are short; prose split into two "columns" is not.
+    let mut lens: Vec<usize> = cells.iter().map(|c| c.chars().count()).collect();
+    lens.sort_unstable();
+    if lens[lens.len() / 2] > 24 {
+        return false;
+    }
+    let with_figures = cells.iter().filter(|c| c.chars().any(|ch| ch.is_ascii_digit())).count();
+    let chars = |s: &str| {
+        let mut v: Vec<char> = s.chars().filter(|c| !c.is_whitespace() && *c != '|').collect();
+        v.sort_unstable();
+        v
+    };
+    with_figures * 4 >= cells.len() && chars(&cells.concat()) == chars(text)
+}
+
 pub fn extract_region_checked(
     path: &str,
     page: u32,
@@ -2235,7 +2276,7 @@ pub fn extract_region_checked(
                 .collect::<Vec<_>>()
                 .join("\n");
             let cleaned = clean_extracted_markdown(md.trim());
-            (!cleaned.is_empty()).then_some(cleaned)
+            (!cleaned.is_empty() && quotable_table(&cleaned, &text)).then_some(cleaned)
         });
 
     let latex = if table.is_none() {
@@ -2538,8 +2579,29 @@ pub(crate) mod tests {
         )
         .expect("region");
         assert!(whole.text.contains("第三季度财务报告"));
-        assert!(whole.table.is_some(), "expected the table to be recognized");
-        assert!(whole.table.unwrap().contains("1,284"));
+        // The whole page holds its title too: as a table the quote would lose it (v31.2).
+        assert!(whole.table.is_none(), "a region wider than its table is quoted as text");
+        let table = extract_region(&path, 1, Rect { x: 40.0, y: 100.0, width: 530.0, height: 60.0 })
+            .expect("region")
+            .table
+            .expect("expected the table to be recognized");
+        assert!(table.starts_with("|项目|") && table.contains("1,284"), "{table}");
+    }
+
+    #[test]
+    fn prose_is_never_quoted_as_a_table() {
+        // Seen on the corpus (v31.2): an invented header, justified prose split into
+        // columns, a wrapped cell on a row of its own, a neighbouring column spliced in.
+        let field_value = "|Field|Value|\n|---|---|\n|序号 设备名称|型号 数量 单价（元）|\n|1 数字化|HY-DR 760 2 台|";
+        assert!(!quotable_table(field_value, "序号 设备名称 型号 数量 单价（元） 1 数字化 HY-DR 760 2 台"));
+        let prose = "|ed that the license for the Executable Form does not attempt|the Covered Software under Section 2.1 of this License shall|\n|---|---|\n|to limit or alter the recipients' rights in the Source Code Form|terminate.|\n|under this License.|5.3. In the event of termination under Sections 5.1 or 5.2|";
+        assert!(!quotable_table(prose, &prose.replace('|', " ").replace("---", "")));
+        let wrapped = "|1|数字化 X 射线摄影系|HY-DR 760|2 台|\n|---|---|---|---|\n||统|||\n|2|移动式 C 形臂|HY-C 31|1 台|";
+        assert!(!quotable_table(wrapped, "1 数字化 X 射线摄影系 统 HY-DR 760 2 台 2 移动式 C 形臂 HY-C 31 1 台"));
+        let table = "|项目|本期 上年同期|\n|---|---|\n|营业收入|1,284 1,141|\n|净利润|203 176|";
+        assert!(quotable_table(table, "项目 本期 上年同期 营业收入 1,284 1,141 净利润 203 176"));
+        // The same table, from a region that also holds the page's title: not a faithful quote.
+        assert!(!quotable_table(table, "第三季度财务报告 项目 本期 上年同期 营业收入 1,284 1,141 净利润 203 176"));
     }
 
     #[test]
