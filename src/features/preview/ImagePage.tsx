@@ -1,6 +1,5 @@
-import { convertFileSrc } from "@tauri-apps/api/core";
 import { useEffect, useRef, useState, type ReactNode, type RefObject } from "react";
-import { getPageGeometry } from "../../lib/pdf";
+import { getPageGeometry, imageSrc } from "../../lib/pdf";
 import { getCachedOcrWords } from "../../lib/ocr/ocr-service";
 import { onOcrTextReplaced } from "../../lib/ocr/ocr-events";
 import { populateOcrTextLayer } from "../../lib/ocr/ocr-text-layer";
@@ -9,6 +8,7 @@ import type { SubPageScrollTarget } from "./PageScroller";
 
 interface ImagePageProps {
   path: string;
+  stamp: string; // the file's version: a reloaded image is fetched and laid out again
   name: string;
   /** Changes when the image's recognised text does, so the word layer is laid again. */
   textLen: number;
@@ -34,7 +34,7 @@ export function imageWidth(zoom: ZoomMode, natural: Size, box: Size | null): num
  * selection, the search and citation highlights and the region tools find it,
  * and a layer of the words OCR read on it, laid in its own pixel frame.
  */
-export function ImagePage({ path, name, textLen, zoom, onScaleResolved, renderOverlays, scrollerRef, scrollTarget }: ImagePageProps) {
+export function ImagePage({ path, stamp, name, textLen, zoom, onScaleResolved, renderOverlays, scrollerRef, scrollTarget }: ImagePageProps) {
   const imgRef = useRef<HTMLImageElement>(null);
   const slotRef = useRef<HTMLDivElement>(null);
   const layerRef = useRef<HTMLDivElement>(null);
@@ -85,7 +85,7 @@ export function ImagePage({ path, name, textLen, zoom, onScaleResolved, renderOv
     return () => {
       live = false;
     };
-  }, [path, width, height, textLen, ocrEpoch]);
+  }, [path, stamp, width, height, textLen, ocrEpoch]);
 
   // A search hit or a followed citation below the fold is brought into view, as PageScroller does for a PDF page.
   useEffect(() => {
@@ -101,7 +101,7 @@ export function ImagePage({ path, name, textLen, zoom, onScaleResolved, renderOv
 
   return (
     <div ref={slotRef} className="pdf-page-slot image-page" data-page={1} style={width === null ? undefined : { width, height: height ?? undefined }}>
-      <img ref={imgRef} src={convertFileSrc(path)} alt={name} className="preview-image" />
+      <img ref={imgRef} src={imageSrc(path, stamp)} alt={name} className="preview-image" />
       <div className="pdf-page-clip">
         <div ref={layerRef} className="pdf-text-layer pdf-text-layer-active" />
         {renderOverlays(1)}

@@ -36,6 +36,16 @@ vi.mock("../../lib/finding-anchors", () => ({
   placeFinding: async () => ({ status: "absent" }),
 }));
 vi.mock("./ReadingLine", () => ({ ReadingLine: () => null }));
+const selection = vi.hoisted(() => ({ current: null as null | Record<string, unknown> }));
+const region = vi.hoisted(() => ({ onRegion: null as null | ((rect: DOMRect, box: DOMRect) => void) }));
+vi.mock("./RegionSelectLayer", () => ({
+  RegionSelectLayer: (props: { onRegion: (rect: DOMRect, box: DOMRect) => void }) => {
+    region.onRegion = props.onRegion;
+    return null;
+  },
+}));
+vi.mock("./region-snapshot", () => ({ readRegion: async () => "Revenue", regionSnapshot: () => "" }));
+vi.mock("./useAskSelection", () => ({ useAskSelection: () => [selection.current, () => {}] }));
 vi.mock("../../document/index-queue", () => ({ indexPageInBackground: vi.fn(), OCR_TRUSTED_CONFIDENCE: 60 }));
 vi.mock("../../lib/ocr/ocr-service", () => ({
   cachedOcrPage: () => undefined,
@@ -52,6 +62,7 @@ vi.mock("../../lib/pdf", () => ({
   }),
   extractRegion: vi.fn(),
   clearPageBitmapCache: () => {},
+  imageSrc: (path: string, stamp: string) => `asset://${path}?v=${stamp}`,
 }));
 
 import { PreviewPane } from "./PreviewPane";
@@ -79,6 +90,11 @@ describe("a standalone image as a page (v31.1)", () => {
   it("can be zoomed", () => {
     mount();
     expect(toolbar.props?.zoomDisabled).toBeFalsy();
+  });
+
+  it("can be boxed, to mark or cite a region of it (D5)", () => {
+    mount();
+    expect(toolbar.props?.onToggleRegionMode).toBeTypeOf("function");
   });
 
   it("sits in a page slot, so selections and overlays find their page", () => {
@@ -145,5 +161,47 @@ describe("a standalone image as a page (v31.1)", () => {
       revealedCitation: { page: 1, rects: [{ x: 10, y: 150, width: 96, height: 12 }], nonce: 1 },
     });
     await waitFor(() => expect(view.container.querySelector(".citation-highlight")).not.toBeNull());
+  });
+
+  it("scrolls a followed citation below the fold into view (D5)", async () => {
+    const view = mount();
+    act(() => (toolbar.props!.onZoomChange as (z: string) => void)("fit-width"));
+    const { scroller, slot } = size(view, [1000, 4000], [1000, 600]);
+    await waitFor(() => expect(slot.style.width).toBe("1000px"));
+    Object.defineProperty(slot, "offsetHeight", { value: 4000 });
+    const scrollTo = vi.fn();
+    scroller.scrollTo = scrollTo as typeof scroller.scrollTo;
+    // y = 50 in a 200-high frame, bottom-left origin: three quarters of the way down.
+    view.rerender(
+      <PreviewPane doc={IMAGE} page={1} onPageChange={() => {}} onAskAboutSelection={() => {}} revealedCitation={{ page: 1, rects: [{ x: 10, y: 50, width: 96, height: 12 }], nonce: 2 }} />,
+    );
+    await waitFor(() => expect(scrollTo).toHaveBeenCalled());
+    expect((scrollTo.mock.calls[0]![0] as ScrollToOptions).top!).toBeGreaterThan(2000);
+  });
+
+  it("shows the reloaded file, not the bitmap the WebView cached (D5)", () => {
+    const view = mount();
+    const src = () => view.container.querySelector<HTMLImageElement>("img.preview-image")!.getAttribute("src");
+    expect(src()).toBe("asset:///scan.png?v=s1");
+    view.rerender(<PreviewPane doc={{ ...IMAGE, stamp: "s2" }} page={1} onPageChange={() => {}} onAskAboutSelection={() => {}} />);
+    expect(src()).toBe("asset:///scan.png?v=s2");
+  });
+
+  it("offers Mark and Cite on selected OCR words, not Note, which needs the page gutter (Codex on #191)", () => {
+    const box = { left: 0, top: 0, width: 200, height: 200 };
+    selection.current = { text: "Revenue fell", x: 50, y: 40, rect: box, rects: [box], page: 1, pageBox: box };
+    const view = mount();
+    selection.current = null;
+    const labels = [...view.container.querySelectorAll(".mark-selection-btn")].map((b) => b.textContent);
+    expect(labels).toContain("marks.markSelection");
+    expect(labels).not.toContain("marks.noteSelection");
+  });
+
+  it("offers Mark, not Note, for a boxed region of an image (Codex on #191)", async () => {
+    const view = mount();
+    const box = { left: 0, top: 0, width: 200, height: 200 } as DOMRect;
+    act(() => region.onRegion!({ left: 10, top: 40, width: 96, height: 12 } as DOMRect, box));
+    await waitFor(() => expect(view.getByText("marks.markSelection")).toBeTruthy());
+    expect(view.queryByText("marks.noteSelection")).toBeNull();
   });
 });

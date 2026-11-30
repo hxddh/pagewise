@@ -53,6 +53,37 @@
         "description": "Read and ask questions about a PDF in PageWise",
         "role": "Viewer",
         "mimeType": "application/pdf"
+      },
+      {
+        "ext": [
+          "png"
+        ],
+        "name": "PNG image",
+        "description": "Read and ask questions about an image in PageWise",
+        "role": "Viewer",
+        "mimeType": "image/png",
+        "rank": "Alternate"
+      },
+      {
+        "ext": [
+          "jpg",
+          "jpeg"
+        ],
+        "name": "JPEG image",
+        "description": "Read and ask questions about an image in PageWise",
+        "role": "Viewer",
+        "mimeType": "image/jpeg",
+        "rank": "Alternate"
+      },
+      {
+        "ext": [
+          "webp"
+        ],
+        "name": "WebP image",
+        "description": "Read and ask questions about an image in PageWise",
+        "role": "Viewer",
+        "mimeType": "image/webp",
+        "rank": "Alternate"
       }
     ]
   }
