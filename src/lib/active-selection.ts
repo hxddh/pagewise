@@ -29,11 +29,7 @@ export function setActiveReaderSelection(sel: ActiveReaderSelection | null): voi
   };
 }
 
-/**
- * Preserve a one-shot snapshot of the active text/region selection when "Ask about this"
- * clears the live overlay to populate the composer draft. Transferred into run-scoped
- * state when that question is sent and retired once the question finishes (30.0).
- */
+/** A one-shot snapshot of the selection "Ask about this" seeded the draft with: taken by its question (30.0). */
 export function pinActiveReaderSelectionForDraft(sel: ActiveReaderSelection): void {
   if (!sel.text.trim() && sel.kind !== "region") return;
   pinnedDraftSelection = {
@@ -43,11 +39,7 @@ export function pinActiveReaderSelectionForDraft(sel: ActiveReaderSelection): vo
   };
 }
 
-/**
- * The composer draft after "Ask about this" seeds `seed`. An earlier seed still
- * unsent is replaced in place, as the pin above is: one quote, the one the
- * question is about — not every passage clicked since (v31.1).
- */
+/** The draft after "Ask about this" seeds `seed`: an earlier seed still unsent is replaced in place (v31.1). */
 export function seedDraft(draft: string, previousSeed: string | null, seed: string): string {
   if (previousSeed && draft.includes(previousSeed)) return draft.replace(previousSeed, () => seed);
   return draft.trim() ? `${draft.trim()} ${seed} ` : `${seed} `;
@@ -85,15 +77,8 @@ export function clearRunReaderSelection(onlyPath?: string): void {
   }
 }
 
-/**
- * Resolve the selection belonging to a newly submitted question on `path` while viewing
- * `viewingPage`: prefers a live selection on `viewingPage`, else consumes the one-shot
- * pinned draft selection (`pinnedDraftSelection = null`) into `activeRunSelection`.
- */
-export function takeReaderSelectionForTurn(
-  path: string | null,
-  viewingPage: number,
-): ActiveReaderSelection | null {
+/** A new question's selection: a live one on `viewingPage`, else the one-shot pin, into `activeRunSelection`. */
+export function takeReaderSelectionForTurn(path: string | null, viewingPage: number, question?: string): ActiveReaderSelection | null {
   if (!path) {
     activeRunSelection = null;
     return null;
@@ -104,9 +89,13 @@ export function takeReaderSelectionForTurn(
     activeRunSelection = live;
     return live;
   }
+  // A quoted passage goes with the question that still quotes it, not one whose quote was deleted (v31.2);
+  // a boxed region, asked about by its page, goes with the next question as before.
+  const fold = (t: string) => t.replace(/\s+/g, " ").trim();
   const pinned = consumePinnedDraftSelection(path);
-  activeRunSelection = pinned;
-  return pinned;
+  const own = pinned?.kind !== "text" || question === undefined || fold(question).includes(fold(pinned.text).slice(0, 24));
+  activeRunSelection = own ? pinned : null;
+  return activeRunSelection;
 }
 
 export function clearActiveReaderSelection(onlyPath?: string): void {

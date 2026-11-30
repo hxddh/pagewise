@@ -520,9 +520,11 @@ export function useDocAgent(chatId: string | null = null) {
           rollbackAgentMessage(ctx);
           return false;
         }
+        // Once the question is handed to the chat it is sent, even if a reload then tears the run down.
+        let delivered = false;
         await sendWithImageFallback(
           { ...payload, messageId },
-          (p) => chat.sendMessage(p),
+          (p) => ((delivered = true), chat.sendMessage(p)),
           readSendError,
           clearSendError,
           () => rollbackOptimisticUser(messageId, text),
@@ -533,7 +535,7 @@ export function useDocAgent(chatId: string | null = null) {
             }
           },
         );
-        return sendGen === sendGenRef.current;
+        return delivered || sendGen === sendGenRef.current;
       } catch (e) {
         rollbackAgentMessage(ctx);
         const err = e instanceof Error ? e : new Error(String(e));
@@ -713,7 +715,11 @@ export function useDocAgent(chatId: string | null = null) {
         stop: stopAll,
         steer: steerRun,
         waitForIdle: waitForStreamIdleFn,
-        clearError: chat.clearError,
+        // The notice's ×: a provider error is held in three places, and all three go (v31.2).
+        clearError: () => {
+          clearSendError();
+          setSendError(undefined);
+        },
         reset: () => {
           agentGenRef.current += 1;
           abortPendingSend();
@@ -747,7 +753,7 @@ export function useDocAgent(chatId: string | null = null) {
       errorMessage,
       stopAll,
       chat.setMessages,
-      chat.clearError,
+      clearSendError,
       clearChat,
       sendDocumentMessage,
       editUserMessage,
