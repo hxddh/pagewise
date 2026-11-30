@@ -42,7 +42,7 @@ vi.mock("../runtime", () => ({ isTauriRuntime: () => true }));
 
 const { docCache, FIGURE_TEXT_HEADING } = await import("../doc-cache");
 const { readFigureText, figureRuns, forgetFigureText } = await import("./figure-text");
-const { __resetNativeOcrForTests } = await import("./ocr-native");
+const { __resetNativeOcrForTests, calibrated } = await import("./ocr-native");
 const { __resetOcrServiceForTests, restoreOcr } = await import("./ocr-service");
 
 const PATH = "/report.pdf";
@@ -87,6 +87,21 @@ describe("text inside figures (v31 A4)", () => {
     expect(figureRuns(PATH, 1).map((r) => r.text)).toEqual(["Revenue", "by", "region"]);
     // A scan (no words of its own) is the OCR service's, not read here.
     expect(calls.filter((c) => c.cmd === "ocr_native_page").map((c) => c.args.page)).toEqual([1]);
+  });
+
+  it("stores the engine's confidence on the same scale as a scan's (D3)", async () => {
+    load();
+    await readFigureText(PATH);
+    await vi.waitFor(() => expect(disk.size).toBe(1));
+    const stored = JSON.parse([...disk.values()][0]!) as { sections: Record<string, Array<{ c: number }>> };
+    expect(Object.values(stored.sections)[0]![0]!.c).toBe(calibrated(95));
+  });
+
+  it("reads again what an earlier dedupe stored (Codex on #190)", async () => {
+    disk.set("fnv1a64:abc", JSON.stringify({ v: 2, sections: { "figures-2": [{ p: 1, c: 80, ms: 1, t: "", w: [], b: [] }] } }));
+    load();
+    await readFigureText(PATH);
+    expect(calls.some((c) => c.cmd === "ocr_native_page")).toBe(true);
   });
 
   it("reads a page once per file: the next open takes it from the store", async () => {

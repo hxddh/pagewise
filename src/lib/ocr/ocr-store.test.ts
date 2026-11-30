@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { decodeOcrDoc, encodeOcrDoc, NATIVE_SECTION } from "./ocr-store";
+import { decodeOcrDoc, encodeOcrDoc, FIGURES_SECTION, NATIVE_SECTION } from "./ocr-store";
 
 /** A `/Rotate` page's upright boxes survive the cache, or reading order breaks after a reload (v31). */
 describe("OCR cache encoding", () => {
@@ -23,5 +23,13 @@ describe("OCR cache encoding", () => {
     const json = encodeOcrDoc(NATIVE_SECTION, [page(false)]);
     expect(json).not.toContain('"l"');
     expect(decodeOcrDoc(json, NATIVE_SECTION)[0]!.items.every((i) => i.layout === undefined)).toBe(true);
+  });
+});
+
+describe("superseded cache sections (D4)", () => {
+  it("are dropped when a live section is written", () => {
+    const old = JSON.stringify({ v: 2, sections: { "chi_sim+eng": [], "native-2": [], figures: [], [NATIVE_SECTION]: [] } });
+    const sections = Object.keys(JSON.parse(encodeOcrDoc(FIGURES_SECTION, [], old)).sections).sort();
+    expect(sections).toEqual([FIGURES_SECTION, NATIVE_SECTION].sort());
   });
 });

@@ -17,19 +17,14 @@
 import { invokeCmd } from "../invoke-cmd";
 import type { PdfRect, TextItemRect } from "../types";
 
-/**
- * A section of a document's OCR file. Files written before v31 also hold
- * tesseract's sections ("eng", "chi_sim+eng"); they are kept on write and
- * never read.
- */
+/** A section of a document's OCR file. Older sections (tesseract's "eng", "native-2") are dropped on the next write. */
 export type OcrSection = typeof NATIVE_SECTION | typeof FIGURES_SECTION;
-export const FIGURES_SECTION = "figures-2"; // laid out like the native pages: bumped with them (v31.1)
+export const FIGURES_SECTION = "figures-3"; // bumped with the native pages, and for whole-word dedupe (Codex on #190)
 
 /**
- * The native engine's section, named for what its pages mean: bump it when
- * the layout or the confidence scale changes, so readings made under the old
- * meaning are read again rather than trusted (v31 4c: tables, calibrated
- * confidence; Codex on #179; v31.1 per-character CJK boxes, table columns). The old section is left for the file to drop.
+ * The native engine's section, named for what its pages mean: bump it when the layout or the confidence scale
+ * changes, so readings made under the old meaning are read again rather than trusted (v31 4c: tables, calibrated
+ * confidence; Codex on #179; v31.1 per-character CJK boxes, table columns).
  */
 export const NATIVE_SECTION = "native-3";
 import type { OcrPage } from "./ocr-result";
@@ -101,12 +96,11 @@ function sectionsOf(json: string | null): Record<string, EncodedPage[]> {
   return out;
 }
 
-/**
- * `pages` as the section for `langs`, with every other section of `existing`
- * (the file as it is on disk) kept.
- */
+/** `pages` as the section for `langs`, with the other live section of `existing` (the file on disk) kept. */
 export function encodeOcrDoc(langs: OcrSection, pages: Iterable<StoredOcrPage>, existing: string | null = null): string {
-  const out: EncodedDoc = { v: VERSION, sections: { ...sectionsOf(existing), [langs]: encodePages(pages) } };
+  // A superseded section ("chi_sim+eng", "native-2", "figures") is never read again: dropped, not carried.
+  const live = Object.entries(sectionsOf(existing)).filter(([k]) => k === NATIVE_SECTION || k === FIGURES_SECTION);
+  const out: EncodedDoc = { v: VERSION, sections: { ...Object.fromEntries(live), [langs]: encodePages(pages) } };
   return JSON.stringify(out);
 }
 

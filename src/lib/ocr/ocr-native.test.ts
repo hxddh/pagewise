@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { unionRect, locateQuote } from "../quote-locate";
-import { nativeLayout, type NativeLine } from "./ocr-native";
+import { linesInside, nativeLayout, type NativeLine } from "./ocr-native";
 import { flatPixelToPdf, ocrPageFrom } from "./ocr-result";
 
 /** The engine's lines laid out as the app does, at 300 dpi on a Letter page. */
@@ -61,5 +61,17 @@ describe("a scanned table with narrow columns (v31.1)", () => {
   it("still reads a widely spaced heading, one box per word, as one line", () => {
     const page = layOut([line("TERMS", 400, 600, 300, 60), line("AND", 625, 745, 300, 60), line("CONDITIONS", 770, 1150, 300, 60)]);
     expect(page.text).toBe("TERMS AND CONDITIONS");
+  });
+});
+
+describe("text in a figure the page's text layer already has (D3)", () => {
+  const all = [{ x: 0, y: 0, width: 612, height: 792 }];
+  const read = (texts: string[], pageText: string) =>
+    linesInside(texts.map((t, i) => line(t, 100, 400, 300 + i * 60)), toPdf, all, pageText).map((l) => l.text);
+  it("keeps a word or figure that only stands inside a longer one", () => {
+    expect(read(["API", "5%", "Net", "2024"], "Working capital rose 25% on the network in 20245")).toEqual(["API", "5%", "Net", "2024"]);
+  });
+  it("drops a caption the text layer carries, whatever its spacing", () => {
+    expect(read(["Revenue 2024", "图1 收入"], "Figure: Revenue  2024 as reported.\n图 1收入")).toEqual([]);
   });
 });
