@@ -67,18 +67,7 @@ async fn file_stamp_cmd(path: String, allowed: State<'_, AllowedPaths>) -> Resul
     .map_err(|e| format!("Task join failed: {e}"))?
 }
 
-/// Content fingerprint for an authorized file: what the file *is*, as opposed
-/// to where it is (`path`) or when it last changed (`file_stamp_cmd`).
-///
-/// The frontend keys the reader's marks, findings and chat on it beside the
-/// path, so a document that is renamed or moved finds its own record again.
-/// Hashing the first and last 64 KiB plus the length rather than the whole
-/// file keeps this cheap on a 400 MB scan; two of a reader's own documents
-/// agreeing on all three is not a case worth a full read on every open.
-///
-/// FNV-1a, 64-bit, written out here rather than pulled in as a crate: this is
-/// a fingerprint, not a signature, and nothing checks it against anything a
-/// third party could forge.
+/// Content fingerprint for an authorized file (`doc_check::content_identity`).
 #[tauri::command]
 async fn file_identity_cmd(
     path: String,
@@ -90,35 +79,10 @@ async fn file_identity_cmd(
         .map_err(|e| format!("Task join failed: {e}"))?
 }
 
-const IDENTITY_WINDOW: u64 = 64 * 1024;
-
 fn file_identity(path: &std::path::Path) -> Result<String, String> {
-    use std::io::{Read, Seek, SeekFrom};
-    let mut file =
-        std::fs::File::open(path).map_err(|e| format!("Failed to open file: {e}"))?;
-    let len = file
-        .metadata()
-        .map_err(|e| format!("Failed to read file metadata: {e}"))?
-        .len();
-    let mut hash: u64 = 0xcbf2_9ce4_8422_2325;
-    let mut feed = |bytes: &[u8]| {
-        for b in bytes {
-            hash ^= u64::from(*b);
-            hash = hash.wrapping_mul(0x0000_0100_0000_01b3);
-        }
-    };
-    let mut buf = vec![0u8; IDENTITY_WINDOW as usize];
-    let head = file.read(&mut buf).map_err(|e| format!("Failed to read file: {e}"))?;
-    feed(&buf[..head]);
-    if len > IDENTITY_WINDOW {
-        let tail_start = len.saturating_sub(IDENTITY_WINDOW).max(IDENTITY_WINDOW);
-        file.seek(SeekFrom::Start(tail_start))
-            .map_err(|e| format!("Failed to read file: {e}"))?;
-        let tail = file.read(&mut buf).map_err(|e| format!("Failed to read file: {e}"))?;
-        feed(&buf[..tail]);
-    }
-    feed(&len.to_le_bytes());
-    Ok(format!("fnv1a64:{hash:016x}:{len}"))
+    let file = std::fs::File::open(path).map_err(|e| format!("Failed to open file: {e}"))?;
+    let len = file.metadata().map_err(|e| format!("Failed to read file metadata: {e}"))?.len();
+    doc_check::content_identity(file, len).map_err(|e| format!("Failed to read file: {e}"))
 }
 
 #[derive(serde::Serialize)]
@@ -152,33 +116,13 @@ fn preflight_document(path: &Path) -> Result<PreflightDocument, String> {
         .map_err(|e| format!("Failed to read file metadata: {e}"))?;
     let stamp = format!("{}.{:09}:{len}", mtime.as_secs(), mtime.subsec_nanos());
 
-    let mut buf = vec![0u8; IDENTITY_WINDOW as usize];
-    let head = file
-        .read(&mut buf)
-        .map_err(|e| format!("Read failed: {e}"))?;
-    let kind = doc_check::sniff(&buf[..head.min(1024)]).ok_or_else(|| {
+    let mut head = [0u8; 1024];
+    let read = file.read(&mut head).map_err(|e| format!("Read failed: {e}"))?;
+    let kind = doc_check::sniff(&head[..read]).ok_or_else(|| {
         doc_check::coded(doc_check::UNSUPPORTED_TYPE, "not a PDF or a supported image")
     })?;
-
-    let mut hash: u64 = 0xcbf2_9ce4_8422_2325;
-    let mut feed = |bytes: &[u8]| {
-        for b in bytes {
-            hash ^= u64::from(*b);
-            hash = hash.wrapping_mul(0x0000_0100_0000_01b3);
-        }
-    };
-    feed(&buf[..head]);
-    if len > IDENTITY_WINDOW {
-        let tail_start = len.saturating_sub(IDENTITY_WINDOW).max(IDENTITY_WINDOW);
-        file.seek(SeekFrom::Start(tail_start))
-            .map_err(|e| format!("Read failed: {e}"))?;
-        let tail = file
-            .read(&mut buf)
-            .map_err(|e| format!("Read failed: {e}"))?;
-        feed(&buf[..tail]);
-    }
-    feed(&len.to_le_bytes());
-    let identity = format!("fnv1a64:{hash:016x}:{len}");
+    file.seek(SeekFrom::Start(0)).map_err(|e| format!("Read failed: {e}"))?;
+    let identity = doc_check::content_identity(&mut file, len).map_err(|e| format!("Read failed: {e}"))?;
 
     Ok(PreflightDocument {
         kind,
@@ -188,7 +132,7 @@ fn preflight_document(path: &Path) -> Result<PreflightDocument, String> {
 }
 
 /// Single-IPC preflight combining `document_kind_cmd`, `file_stamp_cmd`, and
-/// `file_identity_cmd` into one file open and ≤128 KiB read (27.0).
+/// `file_identity_cmd` into one file open (27.0); the fingerprint reads the whole file (v31.2).
 #[tauri::command]
 async fn preflight_document_cmd(
     path: String,
