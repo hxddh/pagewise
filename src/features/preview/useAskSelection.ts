@@ -41,20 +41,38 @@ const MAX_LINE_RECTS = 200;
 const AUTO_SCROLL_EDGE_PX = 36;
 const AUTO_SCROLL_MAX_STEP_PX = 14;
 
+// The selected words in the text layers, node by node (v31.2): a range's own client rects also hold every element
+// wholly inside it (the next page's canvas, mark layers, page numbers), so a mark covered the whole next page.
+function textPieces(range: Range, within?: Element): Array<{ text: string; rects: DOMRect[] }> {
+  if (typeof document === "undefined" || !document.createTreeWalker) return [];
+  const root = range.commonAncestorContainer;
+  const walker = document.createTreeWalker(root.nodeType === Node.TEXT_NODE ? root.parentNode! : root, NodeFilter.SHOW_TEXT);
+  const out: Array<{ text: string; rects: DOMRect[] }> = [];
+  for (let n = walker.nextNode(); n; n = walker.nextNode()) {
+    if (!range.intersectsNode(n) || !n.parentElement?.closest(".pdf-text-layer") || (within && !within.contains(n))) continue;
+    const r = document.createRange();
+    r.selectNodeContents(n);
+    if (n === range.startContainer) r.setStart(n, range.startOffset);
+    if (n === range.endContainer) r.setEnd(n, range.endOffset);
+    out.push({ text: r.toString(), rects: Array.from(r.getClientRects()) });
+  }
+  return out;
+}
+
+/** The words of `pieces`, a space where one line ends and the next begins. */
+function piecesText(pieces: ReturnType<typeof textPieces>): string {
+  let out = "";
+  pieces.forEach((p, i) => {
+    const last = pieces[i - 1]?.rects ?? [];
+    const [prev, cur] = [last[last.length - 1], p.rects[0]];
+    out += (prev && cur && Math.abs(cur.top - prev.top) > prev.height / 2 ? " " : "") + p.text;
+  });
+  return out.replace(/\s+/g, " ").trim();
+}
+
 function sliceTextForSlot(range: Range, slot: HTMLElement): string {
   try {
-    if (typeof document === "undefined" || typeof range.compareBoundaryPoints !== "function") {
-      return "";
-    }
-    const slotRange = document.createRange();
-    slotRange.selectNodeContents(slot);
-    if (range.compareBoundaryPoints(Range.START_TO_START, slotRange) > 0) {
-      slotRange.setStart(range.startContainer, range.startOffset);
-    }
-    if (range.compareBoundaryPoints(Range.END_TO_END, slotRange) < 0) {
-      slotRange.setEnd(range.endContainer, range.endOffset);
-    }
-    const raw = slotRange.toString().replace(/\s+/g, " ").trim();
+    const raw = piecesText(textPieces(range, slot));
     return raw.length > MAX_QUOTE ? `${raw.slice(0, MAX_QUOTE)}…` : raw;
   } catch {
     return "";
@@ -67,7 +85,8 @@ function sliceTextForSlot(range: Range, slot: HTMLElement): string {
  * paragraph. `getClientRects` has the per-line boxes the browser already computed.
  */
 export function lineRects(range: Pick<Range, "getClientRects">, fallback: ClientRectLike): AskSelection["rects"] {
-  const rects = Array.from(range.getClientRects())
+  const own = "intersectsNode" in range ? textPieces(range as Range).flatMap((p) => p.rects) : [];
+  const rects = (own.length ? own : Array.from(range.getClientRects()))
     .filter((r) => r.width > MIN_LINE_RECT && r.height > MIN_LINE_RECT)
     .slice(0, MAX_LINE_RECTS)
     .map((r) => ({ left: r.left, top: r.top, width: r.width, height: r.height }));
@@ -96,19 +115,10 @@ export function useAskSelection<T extends HTMLElement>(
       const container = containerRef.current;
       if (!s || s.isCollapsed || !container) return setSel(null);
       const { anchorNode, focusNode } = s;
-      if (
-        !anchorNode ||
-        !focusNode ||
-        !container.contains(anchorNode) ||
-        !container.contains(focusNode)
-      ) {
-        return setSel(null);
-      }
+      if (!anchorNode || !focusNode || !container.contains(anchorNode) || !container.contains(focusNode)) return setSel(null);
       const text = s.toString().replace(/\s+/g, " ").trim();
       if (text.length < 2) return setSel(null);
-      // With every page on one scrolling surface, a rectangle only means
-      // something against the page it is on — so the page has to come out of
-      // the selection rather than from whatever the app calls "current".
+      // A rectangle means something only against its own page: the page comes from the selection, not "current".
       const slot = slotOf(anchorNode);
       if (!slot) return setSel(null);
       const pageAttr = Number(slot.dataset.page);
@@ -118,27 +128,18 @@ export function useAskSelection<T extends HTMLElement>(
       const rect = range.getBoundingClientRect();
       if (rect.width === 0 && rect.height === 0) return setSel(null);
       const allRects = lineRects(range, rect);
-      const mountedSlots = Array.from(
-        container.querySelectorAll<HTMLElement>(".pdf-page-slot[data-page]"),
-      );
+      const mountedSlots = Array.from(container.querySelectorAll<HTMLElement>(".pdf-page-slot[data-page]"));
       const byPage = new Map<number, PageSelectionSlice>();
       for (const r of allRects) {
         const cy = r.top + r.height / 2;
-        const owner =
-          mountedSlots.find((el) => {
-            const b = el.getBoundingClientRect();
-            return cy >= b.top - 2 && cy <= b.bottom + 2;
-          }) ?? slot;
+        const within = (el: HTMLElement, b = el.getBoundingClientRect()) => cy >= b.top - 2 && cy <= b.bottom + 2;
+        const owner = mountedSlots.find((el) => within(el)) ?? slot;
         const p = Number(owner.dataset.page);
         if (!Number.isInteger(p) || p < 1) continue;
         let entry = byPage.get(p);
         if (!entry) {
           const b = owner.getBoundingClientRect();
-          entry = {
-            page: p,
-            pageBox: { left: b.left, top: b.top, width: b.width, height: b.height },
-            rects: [],
-          };
+          entry = { page: p, pageBox: { left: b.left, top: b.top, width: b.width, height: b.height }, rects: [] };
           byPage.set(p, entry);
         }
         entry.rects.push(r);
@@ -147,10 +148,8 @@ export function useAskSelection<T extends HTMLElement>(
       if (pages.length > 1) {
         for (const pSlice of pages) {
           const owner = mountedSlots.find((el) => Number(el.dataset.page) === pSlice.page);
-          if (owner) {
-            const sub = sliceTextForSlot(range, owner);
-            if (sub) pSlice.text = sub;
-          }
+          const sub = owner ? sliceTextForSlot(range, owner) : "";
+          if (sub) pSlice.text = sub;
         }
       }
       const primary = pages.find((p) => p.page === pageAttr) ?? pages[0];

@@ -204,4 +204,20 @@ describe("a standalone image as a page (v31.1)", () => {
     await waitFor(() => expect(view.getByText("marks.markSelection")).toBeTruthy());
     expect(view.queryByText("marks.noteSelection")).toBeNull();
   });
+
+  it("leaves Escape to a field or a dialog above the page while boxing a region (v31.2)", () => {
+    mount();
+    act(() => (toolbar.props!.onToggleRegionMode as () => void)());
+    expect(toolbar.props!.regionMode).toBe(true);
+    const field = document.body.appendChild(document.createElement("input"));
+    const dialogSaw = vi.fn();
+    document.addEventListener("keydown", dialogSaw, true);
+    act(() => void field.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true })));
+    document.removeEventListener("keydown", dialogSaw, true);
+    field.remove();
+    expect(dialogSaw).toHaveBeenCalled();
+    expect(toolbar.props!.regionMode).toBe(true);
+    act(() => void window.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape" })));
+    expect(toolbar.props!.regionMode).toBe(false);
+  });
 });
