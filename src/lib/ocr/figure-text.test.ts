@@ -97,6 +97,13 @@ describe("text inside figures (v31 A4)", () => {
     expect(Object.values(stored.sections)[0]![0]!.c).toBe(calibrated(95));
   });
 
+  it("reads again what an earlier dedupe stored (Codex on #190)", async () => {
+    disk.set("fnv1a64:abc", JSON.stringify({ v: 2, sections: { "figures-2": [{ p: 1, c: 80, ms: 1, t: "", w: [], b: [] }] } }));
+    load();
+    await readFigureText(PATH);
+    expect(calls.some((c) => c.cmd === "ocr_native_page")).toBe(true);
+  });
+
   it("reads a page once per file: the next open takes it from the store", async () => {
     load();
     await readFigureText(PATH);

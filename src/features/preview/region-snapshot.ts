@@ -4,7 +4,7 @@ import { pageRuns } from "../../lib/finding-anchors";
 import { figureRuns } from "../../lib/ocr/figure-text";
 import { nativeOcrAvailable, recognizeNativeRegion } from "../../lib/ocr/ocr-native";
 import { regionToPdf, wordsInRegion } from "../../lib/ocr/ocr-region";
-import { onEngine } from "../../lib/ocr/ocr-service";
+import { ocrEnabled, onEngine } from "../../lib/ocr/ocr-service";
 import { extractRegion, type PageGeometry } from "../../lib/pdf";
 import type { PdfRect, RegionText } from "../../lib/types";
 
@@ -49,7 +49,7 @@ export async function readRegion(path: string, page: number, pdfRect: PdfRect, g
     const onFigure = figuresOnPage(docCache.get(path)?.figures, page).some(({ rect: f }) =>
       f.x < region.x + region.width && region.x < f.x + f.width && f.y < region.y + region.height && region.y < f.y + f.height,
     );
-    if (known.trim() || !onFigure) return known;
+    if (known.trim() || !onFigure || !ocrEnabled()) return known; // local OCR off: no engine read (Codex on #190)
   }
   const read = (await nativeOcrAvailable()) ? await onEngine(path, () => recognizeNativeRegion(path, page, region)).catch(() => "") : "";
   return read.trim() ? read : runs.source === "ocr" ? wordsInRegion(runs.items, pdfRect, geometry.view, geometry) : "";

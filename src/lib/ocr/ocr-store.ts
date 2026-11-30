@@ -19,7 +19,7 @@ import type { PdfRect, TextItemRect } from "../types";
 
 /** A section of a document's OCR file. Older sections (tesseract's "eng", "native-2") are dropped on the next write. */
 export type OcrSection = typeof NATIVE_SECTION | typeof FIGURES_SECTION;
-export const FIGURES_SECTION = "figures-2"; // laid out like the native pages: bumped with them (v31.1)
+export const FIGURES_SECTION = "figures-3"; // bumped with the native pages, and for whole-word dedupe (Codex on #190)
 
 /**
  * The native engine's section, named for what its pages mean: bump it when the layout or the confidence scale

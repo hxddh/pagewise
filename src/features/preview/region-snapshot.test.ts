@@ -20,7 +20,9 @@ vi.mock("../../lib/ocr/ocr-native", () => ({
     return "Region words";
   }),
 }));
+let enabled = true;
 vi.mock("../../lib/ocr/ocr-service", () => ({
+  ocrEnabled: () => enabled,
   // The one engine's queue: nothing reaches it but through here.
   onEngine: vi.fn(async (_path: string, read: () => Promise<string>, options?: { background?: boolean }) => {
     engine.push(options?.background ? "queued behind the sweep" : "queued ahead");
@@ -53,6 +55,12 @@ describe("readRegion on a page with a text layer (D3)", () => {
     engine.length = 0;
     expect(await readRegion("/report.pdf", 2, { x: 400, y: 20, width: 100, height: 40 }, geometry)).toBe("");
     expect(engine).toEqual([]);
+  });
+  it("leaves the engine alone when local OCR is off (Codex on #190)", async () => {
+    [source, engine.length, figureWords, enabled] = ["native", 0, [], false];
+    expect(await readRegion("/report.pdf", 2, onFigure, geometry)).toBe("");
+    expect(engine).toEqual([]);
+    enabled = true;
   });
 });
 
