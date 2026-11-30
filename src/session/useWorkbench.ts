@@ -732,7 +732,8 @@ export function useWorkbench(): Workbench {
             label: t("toast.reloadAction"),
             onClick: () => {
               pendingExternalStampRef.current = null;
-              void switchDocument(cur.path, { forceReload: true, silentHotReload: true });
+              // Only the document the toast was about: another opened since stays as it is (v31.2).
+              if (documentRef.current?.path === cur.path) void switchDocument(cur.path, { forceReload: true, silentHotReload: true });
             },
           });
         }
