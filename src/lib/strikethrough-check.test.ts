@@ -221,5 +221,10 @@ describe("a substitution that took out several words (D1)", () => {
     // Negated, the deleted permission is not stated (Codex on #189).
     expect(struckOutMismatch(PATH, 1, [], quote, "Tenant can sublet but may not assign the Lease.")).toEqual([]);
     expect(struckOutMismatch(PATH, 1, [], quote, "Tenant can sublet but can't assign the Lease.")).toEqual([]);
+    // A retained permission's own modal is not the deleted one (Codex on #189).
+    const page2 = "<s>Tenant may assign or sublet this Lease.</s> Tenant can sublet this Lease and occupy the premises.";
+    revisedPage([page2]);
+    expect(struckOutMismatch(PATH, 1, [], page2, "Tenant can sublet this Lease and may occupy the premises.")).toEqual([]);
+    expect(struckOutMismatch(PATH, 1, [], page2, "Tenant may assign this Lease and occupy the premises.").length).toBe(1);
   });
 });

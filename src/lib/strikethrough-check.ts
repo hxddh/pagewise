@@ -144,6 +144,8 @@ function claimStatesStruck(claim: string, struck: string, quote: string): boolea
   // each said as such, not negated ("may not assign": neither "may" nor "assign"; 不可转让; Codex on #189).
   const cjk = (u = "") => /^[\u3400-\u9fff]$/.test(u);
   const NEG = new Set(["not", "no", "never", "cannot", "nor", "without", "t"]);
+  // A modal alone is not the deleted term: "may occupy" does not restate a deleted "may assign" (Codex on #189).
+  const MODALS = new Set(["may", "can", "shall", "will", "must", "should", "might", "could", "would"]);
   const affirms = (seg: string[]) =>
     claimUnits.some((_, k) => seg.every((u, i) => claimUnits[k + i] === u) && (cjk(seg[0]) ? !/[不非无未没免]/.test(claimUnits[k - 1] ?? "") : ![claimUnits[k - 1], claimUnits[k - 2], claimUnits[k + 1]].some((w) => NEG.has(w ?? ""))));
   const statesTaken = (i: number, [took, put] = gaps[i]!) =>
@@ -151,7 +153,7 @@ function claimStatesStruck(claim: string, struck: string, quote: string): boolea
     took.some((u, k) =>
       cjk(u)
         ? cjk(took[k + 1]) && !(put.includes(u) && put.includes(took[k + 1]!)) && affirms([u, took[k + 1]!])
-        : !put.includes(u) && !MINOR_WORDS.has(u) && (/^\d/.test(u) || u.length > 2) && affirms([u]),
+        : !put.includes(u) && !MINOR_WORDS.has(u) && !MODALS.has(u) && (/^\d/.test(u) || u.length > 2) && affirms([u]),
     );
   const statesPut = gaps.some((g, i) => g[0].length && states(1, i));
   if (firstSub >= 0 && statesPut && !gaps.some((g, i) => (g[1].length || i > firstSub) && statesTaken(i))) return false;
