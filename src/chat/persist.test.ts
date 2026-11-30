@@ -17,7 +17,7 @@ vi.mock("../lib/messages-utils", () => ({
 }));
 const stillOnDisk = vi.hoisted(() => new Set<string>());
 vi.mock("../lib/file-identity", () => ({
-  identityStillAt: async (path: string) => stillOnDisk.has(path),
+  stillThere: async (path: string) => stillOnDisk.has(path),
 }));
 vi.mock("../lib/persist-messages", () => ({
   prepareMessagesForPersist: (m: unknown) => m,

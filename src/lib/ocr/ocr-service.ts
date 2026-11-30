@@ -20,6 +20,7 @@
  * Nothing here decides what OCR text is worth — whether it beats vision, or
  * whether a citation that is absent from it is wrong. It reads pages.
  */
+import { docCache } from "../doc-cache";
 import { flushOcrStoreWrites, NATIVE_SECTION, readOcrDoc, writeOcrDoc, type StoredOcrPage } from "./ocr-store";
 import { disableNativeOcr, nativeOcrAvailable, recognizeNative } from "./ocr-native";
 import type { PageText, TextItemRect } from "../types";
@@ -64,6 +65,8 @@ export function ocrEnabled(): boolean {
 
 interface DocState {
   identity?: string;
+  /** The version of the file these pages belong to (v31.2). */
+  stamp?: string;
   pages: Map<number, StoredOcrPage>;
   inflight: Map<number, Promise<StoredOcrPage | null>>;
   flushTimer: ReturnType<typeof setTimeout> | null;
@@ -87,7 +90,7 @@ function stateFor(path: string): DocState {
  * opens with its words already in place. What tesseract read before v31 is
  * not trusted: those pages are read again (A11).
  */
-export async function restoreOcr(path: string, identity?: string): Promise<PageText[]> {
+export async function restoreOcr(path: string, identity?: string, stamp?: string): Promise<PageText[]> {
   const existing = docs.get(path);
   if (existing && existing.identity && existing.identity !== identity) {
     // Content changed at the same path (in-place reload / silent hot-reload):
@@ -97,6 +100,7 @@ export async function restoreOcr(path: string, identity?: string): Promise<PageT
   }
   const state = stateFor(path);
   if (identity) state.identity = identity;
+  if (stamp) state.stamp = stamp;
   if (!enabled || !identity || !(await checkEngine())) return [];
   const stored = await readOcrDoc(identity, NATIVE_SECTION);
   for (const p of stored) if (!state.pages.has(p.page)) state.pages.set(p.page, p);
@@ -271,13 +275,15 @@ export function ocrPage(
   }
   const promise = schedule(path, page, options, async () => {
     let result: StoredOcrPage | null = null;
+    // The version the engine reads: during a reload still the old file, whose words are not the new one's (v31.2).
+    const readStamp = docCache.get(path)?.stamp;
     try {
       result = await recognize(path, page);
     } catch (err) {
       if (import.meta.env.DEV) console.warn(`[ocr] page ${page}:`, err);
     }
     // The document closed, or OCR was turned off, while this page was read.
-    if (!result || docs.get(path) !== state || !enabled) return null;
+    if (!result || docs.get(path) !== state || !enabled || (state.stamp && readStamp && readStamp !== state.stamp)) return null;
     state.pages.set(page, result);
     scheduleFlush(path, state);
     return result;

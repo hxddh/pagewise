@@ -22,7 +22,7 @@
 import type { StoreHandle } from "./atomic-store";
 import { reportStoreProblem, reportWriteFailed, reportWriteSucceeded, type WriteKind } from "./store-health";
 import { migrateStored, preserveNewer, type Migration } from "./store-migrate";
-import { identityStillAt } from "./file-identity";
+import { stillThere } from "./file-identity";
 
 export interface StoreRuntime<Handle> {
   /** The handle for this store's file, opened on first use. */
@@ -161,8 +161,8 @@ export interface DocumentStoreOptions<Doc, Entry> {
     externalize(docs: Doc[]): Promise<Doc[]>;
     prune(docs: Doc[]): Promise<void>;
   };
-  /** Whether a path still holds a fingerprint — a copy, not a rename (30.1). */
-  stillAt?: (path: string, identity: string) => Promise<boolean>;
+  /** Whether a record's original file is still at its path: a copy, not a rename (30.1, v31.2). */
+  stillAt?: (path: string) => Promise<boolean>;
 }
 
 export interface DocumentStore<Doc, Entry> {
@@ -225,7 +225,7 @@ export function createDocumentStore<Doc extends { path: string; identity?: strin
     build,
     sanitize,
     sidecar,
-    stillAt = identityStillAt,
+    stillAt = stillThere,
   } = options;
 
   /** Entries held in memory for open documents, and their fingerprints. */
@@ -308,7 +308,7 @@ export function createDocumentStore<Doc extends { path: string; identity?: strin
         if (!identity) return null;
         let moved: Doc | undefined;
         for (const d of docs.filter((d) => d.identity === identity)) {
-          if (!(await stillAt(d.path, identity))) { moved = d; break; }
+          if (!(await stillAt(d.path))) { moved = d; break; }
         }
         if (!moved) return null;
         byPath.set(moved.path, []);

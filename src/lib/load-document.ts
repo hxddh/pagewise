@@ -101,7 +101,7 @@ export async function loadDocument(
   // Start reading cached vision & OCR pages immediately in parallel with PDF open (29.0).
   const storedPagesPromise = Promise.all([
     stamp ? loadIndexedPages(path, stamp, identity) : Promise.resolve([]),
-    restoreOcr(path, identity),
+    restoreOcr(path, identity, stamp),
   ]);
 
   let doc: LoadedDocument;
