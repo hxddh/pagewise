@@ -101,12 +101,11 @@ function sectionsOf(json: string | null): Record<string, EncodedPage[]> {
   return out;
 }
 
-/**
- * `pages` as the section for `langs`, with every other section of `existing`
- * (the file as it is on disk) kept.
- */
+/** `pages` as the section for `langs`, with the other live section of `existing` (the file on disk) kept. */
 export function encodeOcrDoc(langs: OcrSection, pages: Iterable<StoredOcrPage>, existing: string | null = null): string {
-  const out: EncodedDoc = { v: VERSION, sections: { ...sectionsOf(existing), [langs]: encodePages(pages) } };
+  // A superseded section ("chi_sim+eng", "native-2", "figures") is never read again: dropped, not carried.
+  const live = Object.entries(sectionsOf(existing)).filter(([k]) => k === NATIVE_SECTION || k === FIGURES_SECTION);
+  const out: EncodedDoc = { v: VERSION, sections: { ...Object.fromEntries(live), [langs]: encodePages(pages) } };
   return JSON.stringify(out);
 }
 

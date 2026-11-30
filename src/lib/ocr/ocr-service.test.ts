@@ -79,14 +79,14 @@ describe("local OCR with the native engine (v31)", () => {
     expect(calls.find((c) => c.cmd === "ocr_native_page")?.args).toMatchObject({ path: PATH, page: 3, expectedStamp: "stamp-1", dpi: 300 });
   });
 
-  it("keeps its readings in its own section, and neither reads nor drops tesseract's", async () => {
+  it("keeps its readings in its own section, and neither reads nor carries tesseract's (D4)", async () => {
     // A file tesseract wrote before v31.
     disk.set(ID, JSON.stringify({ v: 2, sections: { eng: [{ p: 1, c: 80, ms: 1, t: "old tesseract text", w: [], b: [] }] } }));
     expect(await restoreOcr(PATH, ID)).toEqual([]);
     await ocrPage(PATH, 1);
     await flushOcr(PATH);
     const file = JSON.parse(disk.get(ID)!) as { sections: Record<string, unknown[]> };
-    expect(Object.keys(file.sections).sort()).toEqual(["eng", NATIVE_SECTION]);
+    expect(Object.keys(file.sections)).toEqual([NATIVE_SECTION]);
 
     __resetOcrServiceForTests();
     const back = await restoreOcr(PATH, ID);

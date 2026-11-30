@@ -109,21 +109,27 @@ export function linesInside(
   rects: readonly PdfRect[],
   pageText = "",
 ): NativeLine[] {
-  const fold = (t: string) => t.replace(/\s/g, "").toLowerCase();
-  const known = fold(pageText);
+  // Whole words only, any spacing: "API" is not in "capital", nor 5% in 25%.
+  const word = (c = "") => /[\p{L}\p{N}]/u.test(c) && !/[\u3400-\u9fff]/.test(c);
+  const known = (t: string) => {
+    const cs = [...t.replace(/\s/g, "")];
+    const body = cs.map((c) => c.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")).join("\\s*");
+    return !!cs.length && new RegExp(`${word(cs[0]) ? "(?<![\\p{L}\\p{N}])" : ""}${body}${word(cs[cs.length - 1]) ? "(?![\\p{L}\\p{N}])" : ""}`, "iu").test(pageText);
+  };
   return lines.filter((l) => {
     const cx = l.quad.reduce((n, p) => n + p[0], 0) / l.quad.length;
     const cy = l.quad.reduce((n, p) => n + p[1], 0) / l.quad.length;
     const [x, y] = toPdf(cx, cy);
     const inside = rects.some((r) => x >= r.x && x <= r.x + r.width && y >= r.y && y <= r.y + r.height);
-    return inside && !(known && known.includes(fold(l.text)));
+    return inside && !known(l.text);
   });
 }
 
 /** The text inside `rects` on a page with a text layer (v31 A4). */
 export async function recognizeNativeIn(path: string, page: number, rects: readonly PdfRect[], pageText: string, dpi: number): Promise<OcrPage> {
   const { lines, toPdf } = await readNative(path, page, dpi);
-  return ocrPageFrom(nativeLayout(linesInside(lines, toPdf, rects, pageText)), toPdf);
+  const read = ocrPageFrom(nativeLayout(linesInside(lines, toPdf, rects, pageText)), toPdf);
+  return { ...read, confidence: calibrated(read.confidence) };
 }
 
 /** Regions are small: read them at the engine's highest resolution. */
