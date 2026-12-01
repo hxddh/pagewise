@@ -73,8 +73,9 @@ describe("reading line for a resumed scan", () => {
     // en: "Reading page {{page}} of {{count}}" — was "Reading page 122 of 50".
     if (p?.state === "reading") {
       expect(p.total).toBe(50);
-      expect(p.page).toBeGreaterThanOrEqual(1);
-      expect(p.page).toBeLessThanOrEqual(p.total);
+      expect(p.done).toBeGreaterThanOrEqual(1);
+      expect(p.done).toBeLessThanOrEqual(p.total);
+      expect(p.page).toBeGreaterThan(50); // the page actually being read, past the native ones
     }
     cancelIndex(path);
     docCache.remove(path);

@@ -111,7 +111,7 @@
     "marks": "标记",
     "reading": "正在读取本页…",
     "readingPageOf": "正在读取第 {{page}} 页",
-    "readingPageOf_plural": "正在读取第 {{page}} 页（共 {{count}} 页）",
+    "readingPageOf_plural": "正在读取第 {{page}} 页（{{done}}/{{count}}）",
     "readingStopped": "已读 {{read}}/{{total}}，剩 1 页按需",
     "readingStopped_plural": "已读 {{read}}/{{total}}，剩 {{count}} 页按需",
     "stopReading": "停止读取页面",

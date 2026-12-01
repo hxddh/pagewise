@@ -172,8 +172,8 @@ export function subscribeReadingProgress(listener: () => void): () => void {
  * leaves nothing to say and draws nothing.
  */
 export type ReadingProgress =
-  /** `page` is the position within the pass (1..total), not the page number. */
-  | { state: "reading"; page: number; total: number }
+  /** `page` is the page being read; `done` its position within the pass (1..total). */
+  | { state: "reading"; page: number; done: number; total: number }
   | { state: "stopped"; read: number; total: number; left: number };
 
 /**
@@ -224,14 +224,13 @@ export function readingProgress(path: string): ReadingProgress | null {
   }
   const entry = queues.get(path);
   if (!entry || entry.pages.length === 0) return null;
-  // `page` is the position within this pass, not a page number: the line
-  // reads "page {{page}} of {{count}}" against the pass's size, and a sweep
-  // resumed at page 120 of a scan is not "page 122 of 50".
+  // The page being read, and how far through this pass it is: a sweep resumed at
+  // page 120 of a scan reads "page 122 (3 of 50)", never "page 122 of 50".
   const at = (page: number | null) => (page === null ? -1 : entry.pages.indexOf(page));
   const ocrAt = at(ocrQueueState(path).current);
   const i = ocrAt >= 0 ? ocrAt : at(entry.current);
   if (i < 0) return null;
-  return { state: "reading", page: i + 1, total: entry.pages.length };
+  return { state: "reading", page: entry.pages[i]!, done: i + 1, total: entry.pages.length };
 }
 
 /** A page got its text: a stopped sweep's "pages left" may have just changed. */

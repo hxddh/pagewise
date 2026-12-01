@@ -111,7 +111,7 @@
     "marks": "Marks",
     "reading": "Reading this page…",
     "readingPageOf": "Reading page {{page}}",
-    "readingPageOf_plural": "Reading page {{page}} of {{count}}",
+    "readingPageOf_plural": "Reading page {{page}} ({{done}} of {{count}})",
     "readingStopped": "Read {{read}} of {{total}} — 1 page left, read on demand",
     "readingStopped_plural": "Read {{read}} of {{total}} — {{count}} pages left, read on demand",
     "stopReading": "Stop reading pages",
