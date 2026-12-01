@@ -4,6 +4,8 @@ import type { TextItemRect } from "./types";
 const runs = (text: string): TextItemRect[] => [{ text, rect: { x: 72, y: 700, width: 400, height: 12 } }];
 const pages: Record<number, TextItemRect[]> = {
   3: runs("The setup fee is $350 per site, payable on signing."),
+  2: runs("Payment terms: 30% upfront on signing."),
+  5: runs("The balance, 70% on delivery, within ten days."),
 };
 vi.mock("./pdf", () => ({ pageTextItems: async (_p: string, page: number) => pages[page] ?? [] }));
 vi.mock("./ocr/ocr-service", () => ({ ocrEnabled: () => false, ocrPage: async () => null }));
@@ -25,6 +27,12 @@ describe("citations checked in the run that wrote them (v33)", () => {
       'Notice is 90 days.〔p3 "ninety days written notice"〕 It renews.〔p9 "renews yearly"〕',
     );
     expect(problems.map((p) => p.why)).toEqual(["not on the page", "page out of range"]);
+  });
+
+  it("reads a claim's figures across all its citations, however cold the cache (Codex on #212)", async () => {
+    const { clearCitationChecks } = await import("./citation-check");
+    clearCitationChecks();
+    expect(await citationProblems(PATH, 5, '30% upfront and 70% on delivery 〔p2 "30% upfront"〕 〔p5 "70% on delivery"〕')).toEqual([]);
   });
 
   it("names a figure the quoted passage does not state", async () => {

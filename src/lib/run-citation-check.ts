@@ -29,9 +29,13 @@ export interface CitationProblem {
 /** The citations in `answer` that do not hold, read against the document at `path`. */
 export async function citationProblems(path: string, totalPages: number, answer: string): Promise<CitationProblem[]> {
   const out: CitationProblem[] = [];
-  for (const c of extractCitations(answer)) {
-    if (!c.quote) continue;
-    const located = await checkCitation(path, totalPages, c);
+  const quoted = extractCitations(answer).filter((c) => c.quote);
+  // Every quote located first: a claim's figures may be stated by a sibling citation's passage,
+  // which counts only once that sibling is checked (Codex on #212).
+  const checks = await Promise.all(quoted.map((c) => checkCitation(path, totalPages, c)));
+  for (let i = 0; i < quoted.length; i += 1) {
+    const c = quoted[i]!;
+    const located = checks[i]!;
     if (located.status === "outOfRange") {
       out.push({ raw: c.raw, why: "page out of range" });
       continue;
