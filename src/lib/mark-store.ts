@@ -396,8 +396,8 @@ const RESTORED_KEY = "restoredEvidence";
 const MAX_RESTORED = 1_000;
 
 /**
- * Whether an exported PDF with this content had its evidence restored before (v32): kept in the marks
- * file, so a record the reader emptied on purpose stays empty across restarts (Codex on #208).
+ * Whether an exported PDF had its evidence restored before (v32), keyed by its content and path: kept in
+ * the marks file, so a record the reader emptied on purpose stays empty across restarts (Codex on #208).
  */
 export async function evidenceRestored(identity: string): Promise<boolean> {
   return runtime.withStoreLock(async () => {

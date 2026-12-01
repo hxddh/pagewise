@@ -36,15 +36,17 @@ export async function restoreEvidence(path: string): Promise<number> {
   // Both halves of the reader's work must be in before "no work of its own" means anything (Codex on #208).
   if (!doc || !notes || notes.length === 0 || !marksLoaded(path) || !findingsLoaded(path)) return 0;
   const key = `${path}\u0000${doc.stamp ?? ""}`;
-  if (restored.has(key)) return 0;
-  // The record already holds this document's work: it, not the export's baked paint, is what is shown (Codex on #208).
+  // This copy, at this path: another file with the same bytes keeps a record of its own (Codex on #208).
+  const history = doc.identity ? `${doc.identity}\u0000${path}` : null;
   // Restored before (the reader may since have deleted every mark), or the record holds this document's work:
-  // the record, not the export's baked paint, is what is shown (Codex on #208).
-  const before = doc.identity ? await evidenceRestored(doc.identity).catch(() => false) : false;
+  // the record, not the export's baked paint, is what is shown. Checked on every open, before the per-session
+  // fast path, because each open is a fresh PDF whose annotation storage paints everything again (Codex on #208).
+  const before = history ? await evidenceRestored(history).catch(() => false) : false;
   if (before || getMarks(path).length > 0 || getFindings(path).length > 0) {
     void hideBakedAnnotations(path, notes.map((n) => n.id)).catch(() => {});
     return 0;
   }
+  if (restored.has(key)) return 0;
   restored.add(key);
 
   const inputs: NewMark[] = [];
@@ -83,7 +85,7 @@ export async function restoreEvidence(path: string): Promise<number> {
   const n = importMarks(path, inputs);
   if (n > 0) {
     staged.delete(path);
-    if (doc.identity) await noteEvidenceRestored(doc.identity).catch(() => {});
+    if (history) await noteEvidenceRestored(history).catch(() => {});
     // The restored marks are what the reader sees and edits: the export's baked copies are not painted under them.
     void hideBakedAnnotations(path, notes.map((a) => a.id)).catch(() => {});
   }

@@ -43,10 +43,10 @@ const RAW = [
   { subtype: "Text", id: "14R", titleObj: { str: "Alice" }, contentsObj: { str: "a colleague's comment" }, rect: [10, 10, 20, 20] },
 ];
 
-function openExport() {
+function openExport(path = PATH) {
   const all = readableAnnotations(RAW, 3, { includePageWise: true });
   docCache.set({
-    path: PATH,
+    path,
     name: "lease-with-evidence.pdf",
     kind: "pdf",
     totalPages: 5,
@@ -269,5 +269,35 @@ describe("a record the reader emptied on purpose (Codex on #208)", () => {
     expect(await restoreEvidence(PATH)).toBe(0);
     expect(getMarks(PATH)).toHaveLength(0);
     expect(baked.hidden).toEqual([["12R", "13R"]]);
+  });
+});
+
+describe("an export opened again in the same session (Codex on #208)", () => {
+  it("hides the baked copies on the fresh PDF too", async () => {
+    openExport();
+    await loadMarks(PATH, "sha:copy", "s1");
+    await loadFindings(PATH, "sha:copy");
+    expect(await restoreEvidence(PATH)).toBe(2);
+    // Switched away and back: the PDF and its annotation storage are new, the session's memory is not.
+    baked.hidden = [];
+    openExport();
+    expect(await restoreEvidence(PATH)).toBe(0);
+    expect(baked.hidden).toEqual([["12R", "13R"]]);
+  });
+});
+
+describe("two files with the same exported bytes (Codex on #208)", () => {
+  it("restores into each one's own record", async () => {
+    const COPY = "/elsewhere/lease-with-evidence.pdf";
+    openExport();
+    await loadMarks(PATH, "sha:copy", "s1");
+    await loadFindings(PATH, "sha:copy");
+    expect(await restoreEvidence(PATH)).toBe(2);
+    openExport(COPY);
+    await loadMarks(COPY, "sha:copy", "s1");
+    await loadFindings(COPY, "sha:copy");
+    expect(getMarks(COPY)).toHaveLength(0);
+    expect(await restoreEvidence(COPY)).toBe(2);
+    expect(getMarks(COPY)).toHaveLength(2);
   });
 });
