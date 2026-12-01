@@ -1,5 +1,8 @@
 import type { Context, ToolSet } from "@ai-sdk/provider-utils";
-import { closeRunSteering, openRunSteering } from "./agent-steering";
+import { closeRunSteering, grantCorrectionSteps, openRunSteering } from "./agent-steering";
+
+/** Steps a citation correction gets: read the pages it names, then answer. */
+const CORRECTION_STEPS = 3;
 import type { Agent, ChatTransport, UIMessage, UIMessageChunk } from "ai";
 import { prepareHistoryForModel } from "./history-window";
 import type { ProviderId } from "./types";
@@ -206,7 +209,11 @@ export function checkCitationsOnce(
     const { citationProblems, citationCheckMessage, CITATION_CHECK_ID } = await import("./run-citation-check");
     const totalPages = docCache.get(path)?.totalPages ?? 0;
     const problems = await citationProblems(path, totalPages, step.text).catch(() => []);
-    if (problems.length > 0) void steering.queue(citationCheckMessage(problems), { id: `${CITATION_CHECK_ID}:${Date.now()}` });
+    if (problems.length > 0) {
+      // Room to read the pages and answer, even when this answer used the run's last step.
+      grantCorrectionSteps(CORRECTION_STEPS);
+      void steering.queue(citationCheckMessage(problems), { id: `${CITATION_CHECK_ID}:${Date.now()}` });
+    }
   };
 }
 

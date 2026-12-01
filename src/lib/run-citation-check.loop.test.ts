@@ -22,7 +22,7 @@ const answer = (text: string) => [
   { type: "finish", finishReason: { unified: "stop", raw: undefined }, logprobs: undefined, usage },
 ];
 
-async function runOnce(steps: unknown[][]) {
+async function runOnce(steps: unknown[][], stopWhen: unknown = isStepCount(5)) {
   const prompts: unknown[] = [];
   let i = 0;
   const agent = new ToolLoopAgent({
@@ -33,7 +33,7 @@ async function runOnce(steps: unknown[][]) {
       },
     }),
     instructions: "test",
-    stopWhen: isStepCount(5),
+    stopWhen: stopWhen as never,
   });
   const transport = new PagewiseChatTransport({ agent: agent as never, resolveModelLabel: async () => "m", resolveProvider: async () => "openai" });
   const { beginAgentMessage } = await import("./agent-view-context");
@@ -62,6 +62,18 @@ describe("an answer whose quotes do not hold (v33)", () => {
     expect(JSON.stringify(prompts[1])).toContain("Citation check");
     expect(chunks.some((c) => c.type === "steering-message" && String(c.id).startsWith("citation-check"))).toBe(true);
     expect(verdict.calls).toBe(1);
+  });
+
+  it("is taken even when the answer used the run's last step (Codex on #212)", async () => {
+    verdict.calls = 0;
+    verdict.problems = [{ raw: '〔p3 "x"〕', why: "not on the page" }];
+    const { stopWhenFor } = await import("./agent");
+    const { correctionStepsGranted } = await import("./agent-steering");
+    const { prompts } = await runOnce(
+      [answer('Fee is $500.〔p3 "x"〕'), answer("Corrected.")],
+      stopWhenFor(() => 1 + correctionStepsGranted()),
+    );
+    expect(prompts).toHaveLength(2);
   });
 
   it("ends as written when every quote holds", async () => {
