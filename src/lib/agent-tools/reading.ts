@@ -8,6 +8,7 @@
  * disagreed — a deduplicated page kept resending its marks. Everything both
  * readers must agree on lives here now, and each tool is its own file.
  */
+import { estimateTokens } from "../token-estimate";
 import { z } from "zod";
 import { throwIfAborted } from "./../abort-utils";
 import {
@@ -74,21 +75,8 @@ export const RUN_TOKEN_BUDGET = 50_000;
  * CJK ideographs, kana and Hangul: the scripts that cost about one token per
  * character, unlike ASCII's four.
  */
-const CJK_CHAR = /[\u3040-\u30ff\u3400-\u4dbf\u4e00-\u9fff\uf900-\ufaff\uac00-\ud7af]/g;
 
-/**
- * Roughly how many tokens `text` costs, without a tokenizer.
- *
- * Four ASCII characters to a token, one per CJK character — the usual ratios for
- * both scripts. Coarse on purpose: this is a ceiling on spending, not a bill,
- * and it only has to be close enough that a Chinese page and an English one of
- * the same reading length stop a run in the same place. Both are charged by this
- * one function, so neither script can be favoured by more than its own error.
- */
-export function estimateTokens(text: string): number {
-  const cjk = text.match(CJK_CHAR)?.length ?? 0;
-  return Math.ceil(cjk + (text.length - cjk) / 4);
-}
+export { estimateTokens };
 
 /**
  * Characters of `text` the run's remaining budget can pay for.

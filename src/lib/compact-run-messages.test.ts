@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { compactRunMessages, KEEP_RECENT_CHARS } from "./compact-run-messages";
+import { compactRunMessages, KEEP_RECENT_TOKENS } from "./compact-run-messages";
 
 type Msg = { role: string; content: unknown };
 
@@ -54,6 +54,24 @@ describe("compactRunMessages", () => {
     expect(typeof values[1]).toBe("object");
   });
 
+  it("counts tokens, not characters: a Chinese page fills the window four times faster (v33)", () => {
+    const cn = (id: string, page: number): Msg[] =>
+      read(id, page, 0).map((m) =>
+        m.role === "tool"
+          ? { ...m, content: [{ ...(m.content as object[])[0], output: { type: "json", value: { text: "合同".repeat(1_800), page } } }] }
+          : m,
+      );
+    const english: Msg[] = [{ role: "user", content: "q" }];
+    const chinese: Msg[] = [{ role: "user", content: "q" }];
+    for (let i = 1; i <= 4; i++) {
+      english.push(...read(`e${i}`, i, 3_600));
+      chinese.push(...cn(`c${i}`, i));
+    }
+    // Same 3,600 characters a page: 900 tokens of English, 3,600 of Chinese.
+    expect(compactRunMessages(english, 12_000)).toBe(english);
+    expect(compactRunMessages(chinese, 12_000)).not.toBe(chinese);
+  });
+
   it("leaves a short run untouched — the model is still using those results", () => {
     const messages: Msg[] = [
       { role: "user", content: "what does it say" },
@@ -76,7 +94,7 @@ describe("compactRunMessages", () => {
     // pages the run has read.
     expect(before).toBeGreaterThan(60_000);
     // Bounded by the keep budget, not by how many pages the run has read.
-    expect(size).toBeLessThan(KEEP_RECENT_CHARS + 6_000);
+    expect(size).toBeLessThan(KEEP_RECENT_TOKENS * 4 + 6_000);
     // The newest results survive at full length.
     const values = outputs(after as Msg[]);
     expect(values).toHaveLength(10);
@@ -159,13 +177,13 @@ describe("a long run can still quote its first pages (24.0)", () => {
     const PATH = "/docs/gpl-3.0.pdf";
     let messages: Msg[] = [{ role: "user", content: "list every obligation" }];
     for (let page = 1; page <= 10; page++) {
-      messages = compactRunMessages(messages, KEEP_RECENT_CHARS, (pages) => {
+      messages = compactRunMessages(messages, KEEP_RECENT_TOKENS / 4, (pages) => {
         for (const p of pages) forgetDelivered(budget, p);
       }) as Msg[];
       messages = [...messages, ...read(`r${page}`, page, 3500)];
       markDelivered(budget, PATH, page);
     }
-    messages = compactRunMessages(messages, KEEP_RECENT_CHARS, (pages) => {
+    messages = compactRunMessages(messages, KEEP_RECENT_TOKENS / 4, (pages) => {
       for (const p of pages) forgetDelivered(budget, p);
     }) as Msg[];
 

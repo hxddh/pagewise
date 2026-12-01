@@ -33,7 +33,7 @@ import { getMarks, subscribeMarks } from "./lib/mark-store";
 import { citationsByPage, answerNotesByPage } from "./lib/page-citations";
 import { subscribeChecks, checksRevision } from "./lib/citation-check";
 import { subscribeReviews, reviewRevision } from "./lib/claim-review";
-import { subscribeReclaimedSteer } from "./lib/agent-steer";
+import { subscribeReclaimedSteer } from "./lib/agent-steering";
 import { SearchScopeProvider, focusMessageRow } from "./components/SearchScope";
 import { WorkspaceChromeProvider } from "./components/WorkspaceHeader";
 import { previewJumpToPage } from "./lib/preview-actions";

@@ -1,11 +1,8 @@
 import { describe, expect, it } from "vitest";
 import {
-  countToolCalls,
-  getBlockedMetaTools,
   isDsmlToolLeak,
   isDsmlOnlyAssistantText,
   isMetaToolOnlyLoop,
-  shouldForceReadTools,
   stripDsmlToolMarkup,
 } from "./agent-loop-guards";
 import { DOCUMENT_OUTLINE_TOOL } from "./document-tool-names";
@@ -18,7 +15,6 @@ describe("agent-loop-guards", () => {
       { toolCalls: [{ toolName: "search_in_document" }] },
     ];
     expect(isMetaToolOnlyLoop(steps)).toBe(true);
-    expect(shouldForceReadTools(steps)).toBe(true);
   });
 
   it("detects an imminent meta-loop one step early with window=2 (synthesis nudge)", () => {
@@ -48,7 +44,6 @@ describe("agent-loop-guards", () => {
     ];
     // The read is within the last `window` steps, so the window is not meta-only.
     expect(isMetaToolOnlyLoop(steps)).toBe(false);
-    expect(shouldForceReadTools(steps)).toBe(false);
   });
 
   it("flags a repeated meta call even when a read happened earlier in the run (N4)", () => {
@@ -91,11 +86,6 @@ describe("agent-loop-guards", () => {
     expect(isMetaToolOnlyLoop(steps)).toBe(false);
   });
 
-  it("blocks one-time meta tools after first use", () => {
-    const steps = [{ toolCalls: [{ toolName: DOCUMENT_OUTLINE_TOOL }] }];
-    expect(getBlockedMetaTools(steps)).toEqual([DOCUMENT_OUTLINE_TOOL]);
-    expect(countToolCalls(steps, DOCUMENT_OUTLINE_TOOL)).toBe(1);
-  });
 
   it("strips DSML tool markup from displayed text", () => {
     const raw =

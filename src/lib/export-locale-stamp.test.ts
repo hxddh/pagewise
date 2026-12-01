@@ -78,3 +78,24 @@ describe("a mark drawn after a reload while marks were unsaved (Codex on #203)",
     expect(b.identity).toBe("sha:B");
   });
 });
+
+describe("a correction given mid-run, exported (Codex on #210)", () => {
+  it("is the reader's turn, before the answer it shaped", async () => {
+    const { chatToMarkdown } = await import("./export-markdown");
+    const md = chatToMarkdown([
+      { id: "u1", role: "user", parts: [{ type: "text", text: "What does page 4 say?" }] },
+      {
+        id: "a1",
+        role: "assistant",
+        parts: [
+          { type: "steering-message", id: "s1", parts: [{ type: "text", text: "page 40, not 4" }] },
+          { type: "text", text: "Page 40 says the fee is 5%." },
+        ],
+      },
+    ] as never);
+    const at = (s: string) => md.indexOf(s);
+    expect(at("page 40, not 4")).toBeGreaterThan(at("What does page 4 say?"));
+    expect(at("page 40, not 4")).toBeLessThan(at("Page 40 says"));
+    expect(md.slice(0, at("page 40, not 4"))).toMatch(/## You\s*$/);
+  });
+});

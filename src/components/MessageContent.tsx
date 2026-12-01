@@ -311,6 +311,17 @@ function MessageContentInner({
       );
     }
 
+    if (part.type === "steering-message") {
+      // What the reader said while the run worked, where the run took it (agent-steering.ts).
+      const said = part.parts.map((p) => (p.type === "text" ? p.text : "")).join(" ").trim();
+      if (!said) return null;
+      return (
+        <p key={index} className="message-steer">
+          <span className="message-steer-label">{t("agent.steerSaid")}</span> {said}
+        </p>
+      );
+    }
+
     if (part.type === "reasoning") {
       if (!part.text?.trim()) return null;
       if (showReasoningAsAnswer) {

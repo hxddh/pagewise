@@ -205,11 +205,15 @@ export function modelContextTokens(provider: ProviderId, model: string): number 
   return 32_768;
 }
 
-/** Uncompacted tool-result character ceiling inside a single agent run. */
-export function runKeepRecentChars(provider: ProviderId, model: string): number {
-  if (modelContextTokens(provider, model) >= 128_000) return 72_000;
-  if (provider === "ollama") return 28_000;
-  return 24_000;
+/**
+ * Tool results a run keeps whole, in estimated tokens: two fifths of the model's context (v33).
+ * Pages read in a run stay readable — quotable verbatim — until the context is genuinely
+ * filling; a 200k model kept only ~18k tokens of them before, and re-read the rest.
+ */
+export function runKeepRecentTokens(provider: ProviderId, model: string): number {
+  // A local model runs in the context Ollama gives it (num_ctx), not its advertised one.
+  if (provider === "ollama") return 8_000;
+  return Math.floor(modelContextTokens(provider, model) * 0.4);
 }
 
 /** Per-run page-text token budget scaled by model context window. */

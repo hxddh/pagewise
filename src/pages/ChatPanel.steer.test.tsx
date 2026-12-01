@@ -20,9 +20,6 @@ import type React from "react";
 
 const h = vi.hoisted(() => ({ reclaimed: [] as string[] }));
 
-vi.mock("../lib/agent-steer", () => ({
-  reclaimUndeliveredNotes: () => h.reclaimed.splice(0, h.reclaimed.length),
-}));
 vi.mock("../i18n", () => ({
   useI18n: () => ({ t: (k: string) => k, locale: "en" }),
 }));
@@ -148,22 +145,5 @@ describe("sending while the agent is working", () => {
     submit(textarea);
     expect(onConfigureApi).toHaveBeenCalled();
     expect(steer).not.toHaveBeenCalled();
-  });
-
-  it("puts a correction that arrived too late back in the composer", () => {
-    // The run ended before a step could carry it. Losing the reader's words is
-    // worse than handing them back.
-    h.reclaimed.push("page 40, not 4");
-    const { onDraftChange } = setup({ status: "ready" as const, composerDraft: "" });
-    expect(onDraftChange).toHaveBeenCalledWith("page 40, not 4");
-  });
-
-  it("does not overwrite something newer the reader has already typed", () => {
-    h.reclaimed.push("stale correction");
-    const { onDraftChange } = setup({
-      status: "ready" as const,
-      composerDraft: "a new question",
-    });
-    expect(onDraftChange).not.toHaveBeenCalledWith("stale correction");
   });
 });

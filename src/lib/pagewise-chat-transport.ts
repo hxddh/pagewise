@@ -1,4 +1,5 @@
 import type { Context, ToolSet } from "@ai-sdk/provider-utils";
+import { closeRunSteering, openRunSteering } from "./agent-steering";
 import type { Agent, ChatTransport, UIMessage, UIMessageChunk } from "ai";
 import { prepareHistoryForModel } from "./history-window";
 import type { ProviderId } from "./types";
@@ -89,7 +90,7 @@ export class PagewiseChatTransport<
     const [
       agent,
       provider,
-      { convertToModelMessages, toUIMessageStream },
+      { convertToModelMessages, toUIMessageStream, experimental_createSteering },
       { validateChatMessagesForSend },
       { resolveStreamingTransform },
     ] = await Promise.all([
@@ -127,6 +128,9 @@ export class PagewiseChatTransport<
       earlyProgress.push(payload);
     });
 
+    // The reader can talk to this run while it works (agent-steering.ts).
+    const steering = experimental_createSteering();
+    openRunSteering(steering);
     let result;
     try {
       consumeRunTimedOut();
@@ -137,6 +141,7 @@ export class PagewiseChatTransport<
         prompt: modelMessages,
         abortSignal,
         runtimeContext,
+        experimental_steering: steering,
         experimental_transform: resolveStreamingTransform(),
         onStepEnd: tracker.onStepEnd,
         // A deadline and the Stop button both abort the run; only the reason
@@ -156,11 +161,13 @@ export class PagewiseChatTransport<
 
       return wrapStreamWithAgentProgress(uiStream, earlyProgress, {
         onStreamEnd: () => {
+          closeRunSteering(steering);
           unsubEarly();
           clearAgentRunAbortSignal();
         },
       });
     } catch (error) {
+      closeRunSteering(steering);
       unsubEarly();
       clearAgentRunAbortSignal();
       throw error;
