@@ -4,6 +4,14 @@ All notable changes to PageWise are documented here. Version numbers follow [Sem
 
 Each round of work takes a new major number: v23 is 23.0.0. The v22 round was the exception — it shipped as 21.1.0–21.1.2 — so there is no 22.0.0 (`docs/RELEASE.md`, "When to release").
 
+## [31.5.0] - 2026-12-01
+
+v31.5, a third review of 31.4 for bugs: each one below was reproduced with a test that fails on 31.4.0 before it was fixed. Platforms unchanged. `faces: 13`, `tabs: 7`, `commands: 12`, `scanKnobs: 2`, `settingsRows: 8`, `cssLines: 6,606` unchanged; `copyKeys` 557 → 558 (a moved or deleted recent file is said so), `srcLines` 53,325 → 53,538.
+
+- **Scans and OCR** (`src/lib/finding-anchors.ts`, `src/lib/index-store.ts`, `src/lib/ocr/`, `src/document/index-queue.ts`). A scanned page whose text layer is only a stamp ("Page 3 of 10") had citations judged against the stamp — "not on the page" for a correct quote — and no selectable OCR layer: the OCR words now stand in for it. A file only touched or synced keeps the pages already read by the vision model instead of billing them again. A reload keeps OCR read in its last seconds. Re-index in a mixed document re-reads the vision pages. A Chinese/English OCR line keeps its printed spacing, so "使用API接口" is found. The reading line names the page and the pass ("Reading page 122 (3 of 50)") and stops saying pages are left once they are read.
+- **Settings and errors** (`src/components/settings/`, `src/lib/llm.ts`, `src/lib/llm-errors.ts`, `src/lib/open-error.ts`). A half-typed API key is no longer saved and wiped while typing; Test and requests use the trimmed key. A base URL pasted with `/chat/completions`, or Ollama without `/v1`, is normalised. An OpenRouter error mid-answer is reported instead of silently cutting the answer short; a mid-stream 429 reads as rate-limited. Error notices follow a change of language. A recent file that was moved or deleted is said so, in the app's language.
+- **The assistant** (`src/hooks/useDocAgent.ts`, `src/lib/agent-tools/`, `src/lib/section-range.ts`, `src/lib/pdf.ts`). The outline, section and figure tools wait for a large document's extraction instead of reporting it empty. Books with over 100 bookmarks keep every chapter (up to 1,000, whole levels kept). Repeated headings ("Exercises" in every chapter) can each be read; a section includes its tail on the page where the next begins; "Statistical Methods section" finds "Statistical Methods". Stop pressed right after Send stops the answer. The command palette's arrow keys follow the rows as drawn.
+
 ## [31.4.0] - 2026-12-01
 
 v31.4, a second review of 31.3 for bugs: each one below was reproduced with a test that fails on 31.3.0 before it was fixed. Platforms unchanged: macOS 14+ on Apple Silicon, Windows x64, Linux x64. `faces: 13`, `tabs: 7`, `commands: 12`, `scanKnobs: 2`, `settingsRows: 8`, `copyKeys: 557`, `cssLines: 6,606` unchanged; `srcLines` 53,194 → 53,325 for the fixes below.
