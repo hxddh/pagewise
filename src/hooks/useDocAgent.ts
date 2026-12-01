@@ -78,6 +78,22 @@ export interface DocAgent {
 
 type DocAgentInstance = ReturnType<typeof createDocAgent>;
 
+/** The reader's mid-run words recorded in the answers after `userId`, in order. */
+export function steeringSaidAfter(messages: readonly PageWiseUIMessage[], userId: string): string[] {
+  const at = messages.findIndex((m) => m.id === userId);
+  if (at < 0) return [];
+  const out: string[] = [];
+  for (const m of messages.slice(at + 1)) {
+    if (m.role !== "assistant") continue;
+    for (const part of m.parts) {
+      if (part.type !== "steering-message") continue;
+      const said = part.parts.map((p) => (p.type === "text" ? p.text : "")).join(" ").trim();
+      if (said) out.push(said);
+    }
+  }
+  return out;
+}
+
 let sharedAgentPromise: Promise<DocAgentInstance> | null = null;
 
 function loadDocAgent(): Promise<DocAgentInstance> {
@@ -560,8 +576,13 @@ export function useDocAgent(chatId: string | null = null) {
 
       const lastUser = findLastMessage(messagesRef.current, (m) => m.role === "user");
       if (!lastUser) return false;
-      const text = extractUserText(lastUser);
-      if (!text.trim()) return false;
+      const asked = extractUserText(lastUser);
+      if (!asked.trim()) return false;
+      // What the reader said while the run worked lives in the answer being replaced (the SDK's
+      // steering-message parts): it goes into the question asked again, or Regenerate would drop
+      // the correction with the answer (Codex on #210).
+      const said = steeringSaidAfter(messagesRef.current, lastUser.id);
+      const text = said.length > 0 ? [asked, ...said].join("\n\n") : asked;
 
       // The remembered send can only turn the page screenshot off: a reader told to switch it off
       // after the model rejected it must not have it attached again on Retry (v31.4).

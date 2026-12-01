@@ -274,6 +274,21 @@ describe("regenerate", () => {
     expect(h.sendCalls[0]).toMatchObject({ messageId: "u1" });
   });
 
+  it("asks again with what the reader said while the answer was written (Codex on #210)", async () => {
+    h.messages = [
+      user("u1", "what does page 4 say?"),
+      { id: "a1", role: "assistant", parts: [
+        { type: "steering-message", id: "s1", parts: [{ type: "text", text: "page 40, not 4" }] },
+        { type: "text", text: "Page 40 says…" },
+      ] } as never,
+    ];
+    const { agent } = mount();
+    await act(async () => {
+      await agent().run.regenerate(OPTS);
+    });
+    expect(h.sendCalls[0]).toMatchObject({ messageId: "u1", text: "what does page 4 say?\n\npage 40, not 4" });
+  });
+
   it("refuses when there is no question to re-ask", async () => {
     h.messages = [];
     const { agent } = mount();
