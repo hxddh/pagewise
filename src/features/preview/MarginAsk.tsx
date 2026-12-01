@@ -1,4 +1,5 @@
-import { useEffect, useMemo, useRef } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
+import { keepAnswer } from "../../lib/keep-answer";
 import { useI18n } from "../../i18n";
 import { isImeComposing } from "../../lib/ime";
 import { Markdown, PageRefContext } from "../../components/Markdown";
@@ -41,6 +42,9 @@ export function MarginAsk({ ask, path, totalPages, onJump, onOpenAiSettings, onR
   const { t } = useI18n();
   const inputRef = useRef<HTMLTextAreaElement | null>(null);
   const { reply, onRevealCitation, onDraftChange } = ask;
+  // The margin's answer is kept the way the panel keeps one (v32): no switching back to keep a conclusion.
+  const [keptId, setKeptId] = useState<string | null>(null);
+  const kept = !!reply && keptId === reply.messageId;
   // A red chip's next steps, as in the panel: search the words, or ask again here (D6).
   const citationEnv = useMemo<CitationEnv>(() => {
     const onAsk = (text: string) => { onDraftChange(text); requestAnimationFrame(() => inputRef.current?.focus()); };
@@ -91,6 +95,20 @@ export function MarginAsk({ ask, path, totalPages, onJump, onOpenAiSettings, onR
             </CitationContext.Provider>
           </PageRefContext.Provider>
           <div className="margin-reply-actions">
+            {!ask.busy && (
+              <Button
+                variant="ghost"
+                size="sm"
+                disabled={kept}
+                onClick={() => {
+                  void keepAnswer(path, totalPages, reply.messageId, reply.text).then((n) => {
+                    if (n > 0) setKeptId(reply.messageId);
+                  });
+                }}
+              >
+                {kept ? t("record.keptShort") : t("record.keepShort")}
+              </Button>
+            )}
             {onRevealMessage && (
               <Button variant="ghost" size="sm" onClick={() => onRevealMessage(reply.messageId)}>
                 {t("gutter.openInChat")}

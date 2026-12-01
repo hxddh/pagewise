@@ -584,14 +584,6 @@ function MessageAssistantFooterInner({
         className="anchored-popover"
         align="start"
       >
-        {keepAction?.verified && onKeep && keepPages.length > 0 && (
-          <ListRow
-            role="menuitem"
-            disabled={kept}
-            label={kept ? t("record.kept") : t("record.keepWhole")}
-            onClick={() => { setMoreOpen(false); keepWhole(); }}
-          />
-        )}
         {citationEnv && hasTable && (
           <ListRow
             role="menuitem"

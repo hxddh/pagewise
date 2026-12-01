@@ -1,4 +1,8 @@
-import { MAX_CLAIM_TEXT } from "./finding-store";
+import { addFinding, MAX_CLAIM_TEXT } from "./finding-store";
+import { verifiedSentences } from "./answer-sentences";
+import { checkAnswer } from "./citation-check";
+import { extractCitations, stripCitations } from "./citations";
+import { docCache } from "./doc-cache";
 
 /**
  * Turn an answer into a claim the record can hold.
@@ -41,4 +45,25 @@ export function claimFromAnswer(text: string, max = MAX_CLAIM_TEXT): string {
   const words = clean.slice(0, room);
   const lastSpace = words.lastIndexOf(" ");
   return `${(lastSpace > room * 0.6 ? words.slice(0, lastSpace) : words).trimEnd()}…`;
+}
+
+/**
+ * Keep an answer the one way the reader keeps one (v32): its verified sentences, each with the words its
+ * page was found to have; else the whole answer, on the pages it cites. The panel and the Living Margin
+ * both keep through this, so a margin answer is not a dead end. Returns how many entries were kept.
+ */
+export async function keepAnswer(path: string, totalPages: number, messageId: string, markdown: string): Promise<number> {
+  await checkAnswer(path, totalPages, markdown).catch(() => undefined);
+  const stamp = docCache.get(path)?.stamp ?? "";
+  const source = { messageId };
+  const verified = verifiedSentences(path, markdown);
+  if (verified.length > 0) {
+    return verified.filter((s) =>
+      addFinding(path, { pages: [s.page], claim: s.claim, evidence: s.quote, stamp, author: "reader", source }),
+    ).length;
+  }
+  const pages = [...new Set(extractCitations(markdown).flatMap((c) => c.pages))].filter((n) => n >= 1 && n <= totalPages);
+  if (pages.length === 0) return 0;
+  const claim = claimFromAnswer(stripCitations(markdown));
+  return addFinding(path, { pages, claim, stamp, author: "reader", body: markdown, source }) ? 1 : 0;
 }

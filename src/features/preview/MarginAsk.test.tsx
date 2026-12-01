@@ -11,6 +11,8 @@ vi.mock("../../lib/citation-check", () => ({
   checksEpoch: () => 0,
 }));
 vi.mock("@tauri-apps/plugin-opener", () => ({ openUrl: vi.fn() }));
+const keep = vi.hoisted(() => ({ fn: vi.fn(async () => 1) }));
+vi.mock("../../lib/keep-answer", () => ({ keepAnswer: keep.fn }));
 vi.mock("../../i18n", () => ({ useI18n: () => ({ t: (k: string) => k, locale: "en" }) }));
 
 import { MarginAsk, type MarginAskState } from "./MarginAsk";
@@ -103,5 +105,19 @@ describe("the margin as a place to ask (D6, P2, P4, P5)", () => {
     expect(onSubmit).not.toHaveBeenCalled();
     fireEvent.keyDown(input, { key: "Enter" });
     expect(onSubmit).toHaveBeenCalledWith("why?");
+  });
+});
+
+describe("Keep in the margin (v32)", () => {
+  it("keeps the margin's answer without leaving the margin", async () => {
+    mount();
+    fireEvent.click(screen.getByRole("button", { name: "record.keepShort" }));
+    expect(keep.fn).toHaveBeenCalledWith("/doc.pdf", 9, "a1", REPLY);
+    expect(await screen.findByRole("button", { name: "record.keptShort" })).toBeTruthy();
+  });
+
+  it("offers no Keep while the answer is still being written", () => {
+    mount(vi.fn(), vi.fn(), { busy: true });
+    expect(screen.queryByRole("button", { name: "record.keepShort" })).toBeNull();
   });
 });
