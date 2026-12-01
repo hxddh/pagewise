@@ -565,6 +565,112 @@ fn is_footnote_line(line: &str) -> bool {
         || t.starts_with("Footnote:")
 }
 
+/// TeX sets an accent as its own glyph kerned over the letter after it (OT1 has no é):
+/// `Montr´eal`, `na¨ıve`, `gar¸con` come out of a font without /ToUnicode. Composed, they
+/// are searched and quoted as written (v31.4). A grave composes only inside a word, so a
+/// Markdown backtick before a vowel is left alone.
+const TEX_ACCENTS: &[(char, char, char)] = &[
+    ('\u{00B8}', 'c', '\u{00E7}'),
+    ('\u{00B8}', 'C', '\u{00C7}'),
+    ('\u{00B4}', 'a', '\u{00E1}'),
+    ('\u{00B4}', 'e', '\u{00E9}'),
+    ('\u{00B4}', 'i', '\u{00ED}'),
+    ('\u{00B4}', 'o', '\u{00F3}'),
+    ('\u{00B4}', 'u', '\u{00FA}'),
+    ('\u{00B4}', 'y', '\u{00FD}'),
+    ('\u{00B4}', 'A', '\u{00C1}'),
+    ('\u{00B4}', 'E', '\u{00C9}'),
+    ('\u{00B4}', 'I', '\u{00CD}'),
+    ('\u{00B4}', 'O', '\u{00D3}'),
+    ('\u{00B4}', 'U', '\u{00DA}'),
+    ('\u{00B4}', 'Y', '\u{00DD}'),
+    ('\u{00B4}', '\u{0131}', '\u{00ED}'),
+    ('`', 'a', '\u{00E0}'),
+    ('`', 'e', '\u{00E8}'),
+    ('`', 'i', '\u{00EC}'),
+    ('`', 'o', '\u{00F2}'),
+    ('`', 'u', '\u{00F9}'),
+    ('`', 'A', '\u{00C0}'),
+    ('`', 'E', '\u{00C8}'),
+    ('`', 'I', '\u{00CC}'),
+    ('`', 'O', '\u{00D2}'),
+    ('`', 'U', '\u{00D9}'),
+    ('`', '\u{0131}', '\u{00EC}'),
+    ('\u{00A8}', 'a', '\u{00E4}'),
+    ('\u{00A8}', 'e', '\u{00EB}'),
+    ('\u{00A8}', 'i', '\u{00EF}'),
+    ('\u{00A8}', 'o', '\u{00F6}'),
+    ('\u{00A8}', 'u', '\u{00FC}'),
+    ('\u{00A8}', 'y', '\u{00FF}'),
+    ('\u{00A8}', 'A', '\u{00C4}'),
+    ('\u{00A8}', 'E', '\u{00CB}'),
+    ('\u{00A8}', 'I', '\u{00CF}'),
+    ('\u{00A8}', 'O', '\u{00D6}'),
+    ('\u{00A8}', 'U', '\u{00DC}'),
+    ('\u{00A8}', 'Y', '\u{0178}'),
+    ('\u{00A8}', '\u{0131}', '\u{00EF}'),
+    ('\u{02C6}', 'a', '\u{00E2}'),
+    ('\u{02C6}', 'e', '\u{00EA}'),
+    ('\u{02C6}', 'i', '\u{00EE}'),
+    ('\u{02C6}', 'o', '\u{00F4}'),
+    ('\u{02C6}', 'u', '\u{00FB}'),
+    ('\u{02C6}', 'A', '\u{00C2}'),
+    ('\u{02C6}', 'E', '\u{00CA}'),
+    ('\u{02C6}', 'I', '\u{00CE}'),
+    ('\u{02C6}', 'O', '\u{00D4}'),
+    ('\u{02C6}', 'U', '\u{00DB}'),
+    ('\u{02C6}', '\u{0131}', '\u{00EE}'),
+    ('\u{02DC}', 'a', '\u{00E3}'),
+    ('\u{02DC}', 'n', '\u{00F1}'),
+    ('\u{02DC}', 'o', '\u{00F5}'),
+    ('\u{02DC}', 'A', '\u{00C3}'),
+    ('\u{02DC}', 'N', '\u{00D1}'),
+    ('\u{02DC}', 'O', '\u{00D5}'),
+    ('\u{02C7}', 'c', '\u{010D}'),
+    ('\u{02C7}', 's', '\u{0161}'),
+    ('\u{02C7}', 'z', '\u{017E}'),
+    ('\u{02C7}', 'n', '\u{0148}'),
+    ('\u{02C7}', 'r', '\u{0159}'),
+    ('\u{02C7}', 'e', '\u{011B}'),
+    ('\u{02C7}', 'C', '\u{010C}'),
+    ('\u{02C7}', 'S', '\u{0160}'),
+    ('\u{02C7}', 'Z', '\u{017D}'),
+    ('\u{02C7}', 'N', '\u{0147}'),
+    ('\u{02C7}', 'R', '\u{0158}'),
+    ('\u{02C7}', 'E', '\u{011A}'),
+];
+
+fn compose_tex_accents(input: &str) -> String {
+    if !input.contains(['\u{00B4}', '`', '\u{00A8}', '\u{02C6}', '\u{02DC}', '\u{02C7}', '\u{00B8}']) {
+        return input.to_string();
+    }
+    let chars: Vec<char> = input.chars().collect();
+    let mut out = String::with_capacity(input.len());
+    let mut i = 0;
+    while i < chars.len() {
+        let c = chars[i];
+        let prev_letter = out.chars().last().is_some_and(char::is_alphabetic);
+        if c == '\u{00B8}' && out.ends_with(['c', 'C']) {
+            let base = out.pop().unwrap();
+            out.push(if base == 'c' { '\u{00E7}' } else { '\u{00C7}' });
+            i += 1;
+            continue;
+        }
+        if let Some(next) = chars.get(i + 1) {
+            if c != '`' || prev_letter {
+                if let Some(&(_, _, composed)) = TEX_ACCENTS.iter().find(|(a, b, _)| *a == c && b == next) {
+                    out.push(composed);
+                    i += 2;
+                    continue;
+                }
+            }
+        }
+        out.push(c);
+        i += 1;
+    }
+    out
+}
+
 /// Repair typography artifacts left by PDF extraction without altering layout
 /// spacing or two-column fields:
 /// 1. Rejoin lowercase words broken across soft hyphens (`\u{00AD}`) or explicit
@@ -577,7 +683,7 @@ fn clean_extracted_markdown(md: &str) -> String {
         return String::new();
     }
     let repaired = repair_booktabs_captions(md);
-    rejoin_soft_hyphen_wraps(&repaired)
+    compose_tex_accents(&rejoin_soft_hyphen_wraps(&repaired))
 }
 
 fn rejoin_soft_hyphen_wraps(input: &str) -> String {
@@ -1553,7 +1659,12 @@ fn reorder_two_column_blocks(
             let r0 = &items[i + 1];
             let same_row0 = (l0.rect.y - r0.rect.y).abs() <= 2.5;
             let gutter0 = r0.rect.x - (l0.rect.x + l0.rect.width);
-            if !same_row0 || gutter0 < 40.0 || l0.rect.width > 250.0 || r0.rect.width > 250.0 {
+            // A LaTeX/IEEE column gutter is 10–14pt, under the 40pt kept for anything else:
+            // there both columns must be lines of prose set justified, as tables and diagram labels are not (v31.4).
+            let narrow = |g: f32, h: f32| g >= (h * 0.8).max(6.0) && g < 40.0;
+            let prose = l0.rect.width >= 100.0 && r0.rect.width >= 100.0;
+            let min_gutter0 = if prose && narrow(gutter0, l0.rect.height) { 0.0 } else { 40.0 };
+            if !same_row0 || gutter0 < min_gutter0 || gutter0 <= 0.0 || l0.rect.width > 280.0 || r0.rect.width > 280.0 {
                 i += 1;
                 continue;
             }
@@ -1571,16 +1682,22 @@ fn reorder_two_column_blocks(
                     || !(2.0..=40.0).contains(&dy)
                     || (lk.rect.x - lx).abs() > 8.0
                     || (rk.rect.x - rx).abs() > 8.0
-                    || gutter < 40.0
-                    || lk.rect.width > 250.0
-                    || rk.rect.width > 250.0
+                    || gutter < min_gutter0
+                    || gutter <= 0.0
+                    || lk.rect.width > 280.0
+                    || rk.rect.width > 280.0
                 {
                     break;
                 }
                 prev_y = lk.rect.y;
                 pairs += 1;
             }
-            if pairs >= 3 {
+            let justified = |side: usize| {
+                let edges: Vec<f32> = (0..pairs).map(|k| { let r = &items[i + k * 2 + side].rect; r.x + r.width }).collect();
+                let max = edges.iter().cloned().fold(f32::MIN, f32::max);
+                edges.iter().filter(|&&e| max - e <= 2.0).count() * 3 >= pairs * 2
+            };
+            if pairs >= 3 && (min_gutter0 >= 40.0 || (justified(0) && justified(1))) {
                 let mut left_items = Vec::with_capacity(pairs);
                 let mut right_items = Vec::with_capacity(pairs);
                 let mut left_texts = Vec::with_capacity(pairs);
@@ -1627,8 +1744,52 @@ fn apply_two_column_markdown_fix(md: &str, left: &[String], right: &[String]) ->
     md.to_string()
 }
 
+/// A page whose text mostly runs sideways comes back from the reader in the text's own
+/// turned frame: below the page (`y < 0`) for text turned a quarter left, left of it
+/// (`x < 0`) a quarter right. Highlights, links and figures there were drawn off the page;
+/// this turns them back into the page's frame (v31.4).
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+enum Turn {
+    None,
+    Left,
+    Right,
+}
+
+fn page_turn<'a>(rects: impl Iterator<Item = (f32, f32, f32, f32)> + 'a) -> Turn {
+    let (mut n, mut below, mut left) = (0usize, 0usize, 0usize);
+    for (x, y, w, h) in rects {
+        n += 1;
+        below += usize::from(y + h <= 0.5);
+        left += usize::from(x + w <= 0.5);
+    }
+    if n > 0 && below * 2 > n {
+        Turn::Left
+    } else if n > 0 && left * 2 > n {
+        Turn::Right
+    } else {
+        Turn::None
+    }
+}
+
+fn unturn(turn: Turn, x: f32, y: f32, w: f32, h: f32) -> (f32, f32, f32, f32) {
+    match turn {
+        Turn::None => (x, y, w, h),
+        Turn::Left => (-(y + h), x, h, w),
+        Turn::Right => (y, -(x + w), h, w),
+    }
+}
+
+fn page_turns(items: &[pdf_inspector::types::TextItem]) -> HashMap<u32, Turn> {
+    let mut by_page: HashMap<u32, Vec<(f32, f32, f32, f32)>> = HashMap::new();
+    for item in items.iter().filter(|i| matches!(i.item_type, ItemType::Text) && !i.text.trim().is_empty()) {
+        by_page.entry(item.page).or_default().push((item.x, item.y, item.width, item.height));
+    }
+    by_page.into_iter().map(|(page, rects)| (page, page_turn(rects.into_iter()))).collect()
+}
+
 fn build_positions_data(bytes: &[u8], meta: &LopdfMeta) -> Result<PositionsData, String> {
     let items = extract_text_with_positions_mem(bytes).map_err(map_err)?;
+    let turns = page_turns(&items);
     let mut by_page: HashMap<u32, Vec<TextItemRect>> = HashMap::new();
     let mut mcid_runs: Vec<(u32, i64, String)> = Vec::new();
     let mut links = Vec::new();
@@ -1637,12 +1798,9 @@ fn build_positions_data(bytes: &[u8], meta: &LopdfMeta) -> Result<PositionsData,
 
     for item in items {
         let (dx, dy) = origin_of(&meta.origins, item.page);
-        let rect = Rect {
-            x: item.x + dx,
-            y: item.y + dy,
-            width: item.width,
-            height: item.height,
-        };
+        let turn = turns.get(&item.page).copied().unwrap_or(Turn::None);
+        let (x, y, width, height) = unturn(turn, item.x, item.y, item.width, item.height);
+        let rect = Rect { x: x + dx, y: y + dy, width, height };
         if let Some(mcid) = item.mcid {
             mcid_runs.push((item.page, mcid, item.text.clone()));
         }
@@ -1674,7 +1832,7 @@ fn build_positions_data(bytes: &[u8], meta: &LopdfMeta) -> Result<PositionsData,
             ItemType::Text => {
                 if !item.text.trim().is_empty() && item.width > 0.0 && item.height > 0.0 {
                     by_page.entry(item.page).or_default().push(TextItemRect {
-                        text: item.text,
+                        text: compose_tex_accents(&item.text),
                         rect,
                     });
                 }
@@ -2164,6 +2322,7 @@ fn large_page_text_items(cached: &CachedPdf, page: u32) -> Result<Vec<TextItemRe
     let items =
         extract_text_with_positions_mem_pages(&cached.bytes, Some(&filter)).map_err(map_err)?;
     let (dx, dy) = origin_of(&meta.origins, page);
+    let turn = page_turns(&items).get(&page).copied().unwrap_or(Turn::None);
     let page_items: Vec<TextItemRect> = items
         .into_iter()
         .filter(|item| {
@@ -2173,14 +2332,9 @@ fn large_page_text_items(cached: &CachedPdf, page: u32) -> Result<Vec<TextItemRe
                 && item.width > 0.0
                 && item.height > 0.0
         })
-        .map(|item| TextItemRect {
-            text: item.text,
-            rect: Rect {
-                x: item.x + dx,
-                y: item.y + dy,
-                width: item.width,
-                height: item.height,
-            },
+        .map(|item| {
+            let (x, y, width, height) = unturn(turn, item.x, item.y, item.width, item.height);
+            TextItemRect { text: compose_tex_accents(&item.text), rect: Rect { x: x + dx, y: y + dy, width, height } }
         })
         .collect();
     let mut by_page = HashMap::from([(page, page_items)]);
@@ -2602,6 +2756,46 @@ pub(crate) mod tests {
             .table
             .expect("expected the table to be recognized");
         assert!(table.starts_with("|项目|") && table.contains("1,284"), "{table}");
+    }
+
+    #[test]
+    fn text_on_a_mostly_sideways_page_is_placed_on_the_page() {
+        // Came back in the text's turned frame, at y = -540 or x = -720: highlights off the page (v31.4).
+        let _cache = shared_cache();
+        for (name, upright) in [("sideways-text.pdf", (72.0, 700.0)), ("sideways-text-right.pdf", (300.0, 100.0))] {
+            let items = page_text_items(&fixture(name), 1).expect("items");
+            for i in &items {
+                let r = &i.rect;
+                assert!(r.x >= 0.0 && r.y >= 0.0 && r.x + r.width <= 612.5 && r.y + r.height <= 792.5, "{name}: {i:?}");
+            }
+            let line = items.iter().find(|i| i.text.starts_with("Upright")).expect("upright line");
+            assert!((line.rect.x - upright.0).abs() < 1.0 && (line.rect.y - upright.1).abs() < 1.0, "{name}: {line:?}");
+            assert!(line.rect.width > line.rect.height, "{name}: {line:?}");
+        }
+        assert_eq!(unturn(Turn::None, 1.0, 2.0, 3.0, 4.0), (1.0, 2.0, 3.0, 4.0));
+    }
+
+    #[test]
+    fn tex_accents_set_over_their_letter_read_as_one_character() {
+        assert_eq!(compose_tex_accents("Universit\u{00B4}e de Montr\u{00B4}eal"), "Université de Montréal");
+        assert_eq!(compose_tex_accents("a na\u{00A8}\u{0131}ve r\u{00B4}esum\u{00B4}e"), "a naïve résumé");
+        assert_eq!(compose_tex_accents("gar\u{00B8}con, \u{00B8}ca, probl`eme, \u{02C7}Cech"), "garçon, ça, problème, Čech");
+        // A backtick before a vowel outside a word, and a misused acute as an apostrophe, stay.
+        assert_eq!(compose_tex_accents("run `echo` and don\u{00B4}t"), "run `echo` and don\u{00B4}t");
+    }
+
+    #[test]
+    fn latex_columns_with_a_ten_point_gutter_read_one_after_the_other() {
+        // pdfTeX's 10pt \columnsep was under the 40pt gutter: rows came back L0 R0 L1 R1,
+        // and a quote across two lines of one column found nothing (v31.4).
+        let _cache = shared_cache();
+        let path = fixture("latex-twocol.pdf");
+        let items = page_text_items(&path, 1).expect("items");
+        let order: Vec<&str> = items.iter().map(|i| &i.text[..3]).collect();
+        assert_eq!(&order[..3], ["L00", "L01", "L02"], "{order:?}");
+        let doc = open_document(&path).expect("doc");
+        let text = &doc.pages[0].text;
+        assert!(text.find("L11").unwrap() < text.find("R00").unwrap(), "{text}");
     }
 
     #[test]
