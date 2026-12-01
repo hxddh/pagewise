@@ -1,4 +1,5 @@
 import { useEffect, useState, type RefObject } from "react";
+import { capQuote } from "./region-quote";
 
 export interface PageSelectionSlice {
   page: number;
@@ -25,7 +26,6 @@ export interface AskSelection {
   pages?: PageSelectionSlice[];
 }
 
-const MAX_QUOTE = 500;
 type ClientRectLike = { left: number; top: number; width: number; height: number };
 
 /** The page element a node sits in, or null when it is outside every page. */
@@ -73,7 +73,7 @@ function piecesText(pieces: ReturnType<typeof textPieces>): string {
 function sliceTextForSlot(range: Range, slot: HTMLElement): string {
   try {
     const raw = piecesText(textPieces(range, slot));
-    return raw.length > MAX_QUOTE ? `${raw.slice(0, MAX_QUOTE)}…` : raw;
+    return capQuote(raw);
   } catch {
     return "";
   }
@@ -155,7 +155,7 @@ export function useAskSelection<T extends HTMLElement>(
       const primary = pages.find((p) => p.page === pageAttr) ?? pages[0];
       const quote = selectionText(text, pages);
       setSel({
-        text: quote.length > MAX_QUOTE ? `${quote.slice(0, MAX_QUOTE)}…` : quote,
+        text: capQuote(quote),
         x: rect.left + rect.width / 2,
         y: rect.top,
         rect: { left: rect.left, top: rect.top, width: rect.width, height: rect.height },

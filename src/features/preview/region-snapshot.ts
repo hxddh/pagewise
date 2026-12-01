@@ -8,8 +8,7 @@ import { ocrEnabled, onEngine } from "../../lib/ocr/ocr-service";
 import { extractRegion, type PageGeometry } from "../../lib/pdf";
 import type { PdfRect, RegionText } from "../../lib/types";
 
-/** Longest snapshot stored on a mark, matching the selection quote cap. */
-const MAX_SNAPSHOT = 500;
+import { capQuote, plainRegionText, structuredQuote } from "./region-quote";
 
 /** `[Image: Im2]`, `[Image: X4]`: the extractor's marker for a picture it found and could not read. */
 const IMAGE_PLACEHOLDER = /\[Image:[^\]]*\]/g;
@@ -20,16 +19,9 @@ const IMAGE_PLACEHOLDER = /\[Image:[^\]]*\]/g;
  * would merge neighbouring numbers.
  */
 export function regionSnapshot(region: RegionText): string {
-  const table = region.table?.trim();
-  if (table) return truncate(table);
-  const latex = region.latex?.trim();
-  if (latex) return truncate(`$${latex}$`);
-  const text = region.text.replace(IMAGE_PLACEHOLDER, " ").replace(/\s+/g, " ").trim();
-  return truncate(text);
-}
-
-function truncate(text: string): string {
-  return text.length > MAX_SNAPSHOT ? `${text.slice(0, MAX_SNAPSHOT)}…` : text;
+  const structured = structuredQuote(region);
+  if (structured) return capQuote(structured.value);
+  return capQuote(plainRegionText(region.text).replace(IMAGE_PLACEHOLDER, " ").replace(/\s+/g, " ").trim());
 }
 
 /**

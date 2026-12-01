@@ -2401,7 +2401,17 @@ fn quotable_table(md: &str, text: &str) -> bool {
  * came back as its letters run together: `$However,thesesystemsdeliverbatches…$`. A formula has math in
  * it: an operator or relation, a script, or a command that is not just a font or a space.
  */
-fn quotable_latex(latex: &str) -> bool {
+fn quotable_latex(latex: &str, text: &str) -> bool {
+    // A footnote or citation mark (`n^a`) gives TeX prose a script, and it "passes" (v31.4).
+    // Prose reads as words; a formula has few: `f(x) = max(0, x) if x > 0` has none.
+    const FUNCTIONS: [&str; 12] = ["sin", "cos", "tan", "exp", "log", "max", "min", "lim", "sup", "inf", "det", "arg"];
+    let words = text
+        .split(|c: char| !c.is_alphabetic())
+        .filter(|w| w.chars().count() >= 3 && !FUNCTIONS.contains(&w.to_lowercase().as_str()))
+        .count();
+    if words >= 3 {
+        return false;
+    }
     const PLAIN: [&str; 14] = ["mathrm", "mathit", "mathbf", "mathsf", "mathtt", "text", "textrm", "textit", "textbf", "textsf", "texttt", "quad", "qquad", "hspace"];
     let symbol = latex.chars().any(|c| "=+^_<>|∑∏∫√±×÷·≤≥≠≈≡∞∂∇∈∉⊂⊆∪∩→←⇒⇔∀∃".contains(c));
     let command = latex.split('\\').skip(1).any(|rest| {
@@ -2456,7 +2466,7 @@ pub fn extract_region_checked(
                 let joined = pages
                     .iter()
                     .flat_map(|p| p.regions.iter())
-                    .filter(|r| r.gate == MathGate::Pass && quotable_latex(&r.latex))
+                    .filter(|r| r.gate == MathGate::Pass && quotable_latex(&r.latex, &text))
                     .map(|r| r.latex.trim())
                     .collect::<Vec<_>>()
                     .join(" ");
@@ -2805,10 +2815,15 @@ pub(crate) mod tests {
         let line = extract_region(&fixture("latex-prose.pdf"), 1, Rect { x: 60.0, y: 80.0, width: 400.0, height: 16.0 }).expect("region");
         assert!(line.text.starts_with("However, these systems deliver batches"), "{}", line.text);
         assert_eq!(line.latex, None);
-        assert!(!quotable_latex("However,thesesystemsdeliverbatchesephemerally,"));
-        assert!(!quotable_latex("\\mathrm{However}\\quad\\mathit{these}"));
+        assert!(!quotable_latex("However,thesesystemsdeliverbatchesephemerally,", ""));
+        assert!(!quotable_latex("\\mathrm{However}\\quad\\mathit{these}", ""));
+        // A footnote mark gives the prose a script; it is still prose (v31.4).
+        assert!(!quotable_latex("However,thesesystemsdeliverbatchesn^aephemerally,", "However, these systems deliver batches n<sup>a</sup> ephemerally,"));
+        let foot = extract_region(&fixture("latex-prose-footnote.pdf"), 1, Rect { x: 60.0, y: 80.0, width: 400.0, height: 16.0 }).expect("region");
+        assert_eq!(foot.latex, None, "{:?}", foot.text);
+        assert!(quotable_latex("f(x)=\\max(0,x)", "f(x) = max(0, x) if x > 0"));
         for formula in ["E=mc^{2}", "\\frac{a}{b}", "x_{i}", "\\alpha\\beta", "a\\leq b"] {
-            assert!(quotable_latex(formula), "{formula}");
+            assert!(quotable_latex(formula, formula), "{formula}");
         }
     }
 
