@@ -127,3 +127,16 @@ describe("talking to a run while it works (v33, the SDK's steering)", () => {
     expect(steerRun("hello")).toBe(false);
   });
 });
+
+describe("room to act on a correction (Codex on #210)", () => {
+  it("is given for every step that receives one, consecutive steps included", async () => {
+    const { stepCeilingAfterSteering } = await import("./agent");
+    // The SDK reports each step's own steering messages: one, then one again.
+    let ceiling = 20;
+    ceiling = stepCeilingAfterSteering(ceiling, 19, 1);
+    expect(ceiling).toBe(22);
+    ceiling = stepCeilingAfterSteering(ceiling, 21, 1);
+    expect(ceiling).toBe(24);
+    expect(stepCeilingAfterSteering(ceiling, 22, 0)).toBe(24);
+  });
+});

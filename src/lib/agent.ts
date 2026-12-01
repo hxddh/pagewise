@@ -75,6 +75,17 @@ export function resolveRunMaxSteps(totalPages: number): number {
   return Math.min(MAX_WHOLEDOC_STEPS, Math.max(DEFAULT_MAX_AGENT_STEPS, totalPages || 0));
 }
 
+/**
+ * The run's step ceiling once a step has received the reader's words: three more
+ * steps from here, so a correction can be acted on — read the page it names —
+ * rather than met with a forced answer. The SDK hands `prepareStep` only the
+ * messages taken for that step, so any at all means the reader just spoke
+ * (Codex on #210: comparing counts across steps missed a second correction).
+ */
+export function stepCeilingAfterSteering(ceiling: number, stepNumber: number, steeredThisStep: number): number {
+  return steeredThisStep > 0 ? Math.max(ceiling, stepNumber + 3) : ceiling;
+}
+
 /** Map SDK steps to the snapshot shape the meta-loop guard consumes. */
 function toMetaLoopSnapshot(steps: ReadonlyArray<{ toolCalls: ReadonlyArray<unknown> }>) {
   return steps.map((step) => ({
@@ -193,8 +204,6 @@ export function createDocAgent() {
   let runMaxSteps = DEFAULT_MAX_AGENT_STEPS;
   let runKeepTokens = KEEP_RECENT_TOKENS;
   let runReasoning: ReturnType<typeof resolveReasoning> = undefined;
-  /** Steering messages the run has received so far. */
-  let runSteered = 0;
   const tools = createDocumentTools(budget);
   const defaultRuntime = buildRuntimeContext(null);
 
@@ -256,12 +265,8 @@ export function createDocAgent() {
       const carry = compacted && compacted !== messages ? { messages: compacted } : {};
       // The reader spoke mid-run (the SDK's steering, agent-steering.ts): room to act on it,
       // so the words are not met with a forced final answer on the last step (30.0).
-      const steered = experimental_steeringMessages?.length ?? 0;
-      const steerArrived = steered > runSteered;
-      runSteered = steered;
-      if (steerArrived) {
-        runMaxSteps = Math.max(runMaxSteps, stepNumber + 3);
-      }
+      const steerArrived = (experimental_steeringMessages?.length ?? 0) > 0;
+      runMaxSteps = stepCeilingAfterSteering(runMaxSteps, stepNumber, experimental_steeringMessages?.length ?? 0);
 
       if (stepNumber >= runMaxSteps - 1) {
         return { ...carry, toolChoice: "none", reasoning: runReasoning };
@@ -281,7 +286,6 @@ export function createDocAgent() {
       budget.gen += 1;
       budget.delivered.clear();
       budget.pageReads.clear();
-      runSteered = 0;
 
       const settings = await loadSettings();
       const runtime =
