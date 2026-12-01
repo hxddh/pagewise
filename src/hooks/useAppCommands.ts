@@ -32,8 +32,6 @@ interface UseAppCommandsOptions {
   /** The core loop (v32): the Record, Keep the latest answer (`onKept` gets how many entries), the report. */
   onOpenRecord: () => void;
   onKept?: (count: number) => void;
-  onExportReport: () => void | Promise<void>;
-  canExportReport: boolean;
 }
 
 /** The last message, if it is a settled answer citing a page here; an unanswered question has none. */
@@ -70,8 +68,6 @@ export function useAppCommands({
   onOpenExport,
   onOpenRecord,
   onKept,
-  onExportReport,
-  canExportReport,
 }: UseAppCommandsOptions) {
   const { t } = useI18n();
   const [paletteOpen, setPaletteOpen] = useState(false);
@@ -107,14 +103,6 @@ export function useAppCommands({
         keywords: ["report", "pdf", "chat", "markdown", "save", "brief", "marks"],
         disabled: !activeDocName,
         run: wrapRun("export", onOpenExport),
-      },
-      {
-        id: "export-report",
-        label: t("commands.exportReport"),
-        section: "export",
-        keywords: ["report", "markdown", "findings", "marks", "md"],
-        disabled: !activeDocName || !canExportReport || busy,
-        run: wrapRun("export-report", onExportReport),
       },
       {
         id: "record",
@@ -179,12 +167,10 @@ export function useAppCommands({
       activeDocPath,
       agentOpen,
       busy,
-      canExportReport,
       latest,
       messages.length,
       mod,
       onClearChat,
-      onExportReport,
       onKept,
       onOpenDocument,
       onOpenExport,

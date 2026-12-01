@@ -42,8 +42,6 @@ function mount(over: Partial<Parameters<typeof useAppCommands>[0]> = {}) {
       onStop: noop,
       onOpenExport: noop,
       onOpenRecord: noop,
-      onExportReport: noop,
-      canExportReport: true,
       ...over,
     }),
   );
@@ -54,9 +52,10 @@ describe("the palette's entries (v32)", () => {
   it("has the core loop and not the entries a key or a setting already covers", () => {
     const ids = mount().result.current.commands.map((c) => c.id);
     expect(ids).toEqual(
-      expect.arrayContaining(["record", "keep-latest", "export-report", "export", "open", "search-doc", "settings"]),
+      expect.arrayContaining(["record", "keep-latest", "export", "open", "search-doc", "settings"]),
     );
-    for (const gone of ["prev-page", "next-page", "theme", "language"]) expect(ids).not.toContain(gone);
+    // One export entry, opening the dialog of three (16.0): the report is in it.
+    for (const gone of ["prev-page", "next-page", "theme", "language", "export-report"]) expect(ids).not.toContain(gone);
     expect(ids.length).toBeLessThanOrEqual(12);
     expect(new Set(ids).size).toBe(ids.length);
   });
@@ -68,14 +67,6 @@ describe("the palette's entries (v32)", () => {
     expect(onOpenRecord).toHaveBeenCalledTimes(1);
   });
 
-  it("Export report writes the report, and waits for something recorded or marked", () => {
-    const onExportReport = vi.fn();
-    const r = mount({ onExportReport });
-    void byId(r, "export-report")!.run();
-    expect(onExportReport).toHaveBeenCalledTimes(1);
-    expect(byId(mount({ canExportReport: false }), "export-report")!.disabled).toBe(true);
-    expect(byId(mount({ activeDocName: null, activeDocPath: null }), "export-report")!.disabled).toBe(true);
-  });
 });
 
 describe("Keep the latest answer (v32)", () => {

@@ -35,8 +35,6 @@ describe("command palette keyboard order", () => {
         onStop: noop,
         onOpenExport: noop,
         onOpenRecord: noop,
-        onExportReport: noop,
-        canExportReport: false,
       }),
     );
     const commands = result.current.commands;

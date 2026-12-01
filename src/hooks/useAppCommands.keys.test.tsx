@@ -29,8 +29,6 @@ function mount(activeDocName: string | null) {
       onStop: noop,
       onOpenExport: noop,
       onOpenRecord: noop,
-      onExportReport: noop,
-      canExportReport: false,
     }),
   );
 }

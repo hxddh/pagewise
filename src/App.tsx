@@ -408,9 +408,6 @@ function AppContent() {
     onOpenExport: openExport,
     onOpenRecord: openRecord,
     onKept,
-    onExportReport: () => s.assistant.exports.report(),
-    // The report's own rule (the export dialog's): something recorded or marked.
-    canExportReport: recordCount > 0,
   });
 
   useEffect(() => {
