@@ -11,17 +11,6 @@ export interface AgentSearchHit {
   match?: "terms";
 }
 
-export function searchInDocument(
-  pages: Array<{ page: number; text: string }>,
-  query: string,
-  limit = 30,
-): AgentSearchHit[] {
-  return searchDocumentPages(pages, query, limit).map((h) => ({
-    page: h.page,
-    snippet: h.snippet,
-  }));
-}
-
 /**
  * The assistant's search: every exact occurrence, in page order, as it always
  * was — and only when there is none, the pages that carry the query's words,
@@ -38,7 +27,7 @@ export function searchForAgent(
   query: string,
   limit = 30,
 ): AgentSearchHit[] {
-  const exact = searchInDocument(pages, query, limit);
+  const exact = searchDocumentPages(pages, query, limit, true).map((h) => ({ page: h.page, snippet: h.snippet }));
   if (exact.length > 0) return exact;
   return rankPages(pages, query, limit).map((h) => ({ page: h.page, snippet: h.snippet, match: "terms" as const }));
 }

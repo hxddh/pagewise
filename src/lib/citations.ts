@@ -261,7 +261,8 @@ export function claimSpanBefore(markdown: string, markerIndex: number): string {
   // loophole (`According to §4〔p5 "..."〕, the fee is 25%.`) while keeping
   // multi-marker sentences partitioned cleanly per marker.
   const closeAt = findCitationClose(markdown, markerIndex);
-  if (closeAt < 0) return head;
+  // A marker after the sentence's own stop cites that sentence, not the next one (v31.3).
+  if (closeAt < 0 || /[.!?。！？]["'”’)）]*\s*$/.test(markdown.slice(0, markerIndex))) return head;
   let afterPos = closeAt + 1;
   for (;;) {
     const ws = /^\s*/.exec(markdown.slice(afterPos))?.[0].length ?? 0;

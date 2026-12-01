@@ -185,7 +185,10 @@ function locateElided(items: readonly TextItemRect[], quote: string, page: Folde
     .split(ELISION_SPLIT)
     .map((part) => fold(part.normalize("NFC")).folded)
     .filter((part) => part.length > 0);
-  if (parts.length < 2 || parts.some((part) => part.length < MIN_QUOTE_CHARS)) return [];
+  // One part long enough to anchor on; the others then only have to follow it closely, so a short tail
+  // ("… net 30", "…万分之三") still counts. A CJK character carries a word's weight (v31.3).
+  const weight = (part: string) => [...part].reduce((n, c) => n + (/[\u3400-\u9fff\uac00-\ud7af\u3040-\u30ff]/.test(c) ? 2 : 1), 0);
+  if (parts.length < 2 || parts.some((part) => weight(part) < 4) || Math.max(...parts.map(weight)) < MIN_QUOTE_CHARS) return [];
 
   interface PartMatch extends PartCandidate {
     usedChain: boolean;

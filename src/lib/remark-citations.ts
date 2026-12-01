@@ -1,4 +1,4 @@
-import { citationRe, isAbbreviationStop, parseCitation, sentenceEndRe } from "./citations";
+import { CITATION_CLOSE, CITATION_OPEN, citationRe, isAbbreviationStop, parseCitation, sentenceEndRe } from "./citations";
 import { claimBefore, coCitationsBefore } from "./answer-tables";
 
 export const CITATION_SCHEME = "pagewise-cite:";
@@ -171,7 +171,33 @@ function wrapClaimSpan(nodes: MdNode[]): MdNode[] {
   ];
 }
 
+const offsetOf = (n: MdNode, edge: "start" | "end") =>
+  (n.position as Record<string, { offset?: number } | undefined> | undefined)?.[edge]?.offset;
+
+// A marker whose quote GFM split into several nodes (a URL, an email, `code`, `__x__`, `[2](x)`) showed as raw
+// text: its nodes become one text node again, from the source (v31.3).
+function rejoinSplitMarkers(children: MdNode[], source: string): MdNode[] {
+  const out: MdNode[] = [];
+  for (let i = 0; i < children.length; i += 1) {
+    const [child, start, end] = [children[i]!, offsetOf(children[i]!, "start"), offsetOf(children[i]!, "end")];
+    const raw = child.type === "text" && start !== undefined && end !== undefined ? source.slice(start, end) : "";
+    const open = raw.lastIndexOf(CITATION_OPEN);
+    const closeAt = open >= 0 && !raw.slice(open).includes(CITATION_CLOSE) ? source.indexOf(CITATION_CLOSE, end) : -1;
+    const lineEnd = source.indexOf("\n", end);
+    const j = closeAt < 0 || (lineEnd >= 0 && lineEnd < closeAt) ? -1 : children.findIndex((c, k) => k > i && (offsetOf(c, "end") ?? -1) > closeAt);
+    if (j < 0) {
+      out.push(child);
+      continue;
+    }
+    const last = offsetOf(children[j]!, "end")!;
+    out.push({ type: "text", value: source.slice(start, last), position: { start: { offset: start }, end: { offset: last } } });
+    i = j;
+  }
+  return out;
+}
+
 function transformInlineChildren(children: MdNode[], source: string): MdNode[] {
+  if (source) children = rejoinSplitMarkers(children, source);
   const pieces: Piece[] = [];
   let sawMarker = false;
   for (const child of children) {

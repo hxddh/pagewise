@@ -58,17 +58,16 @@ export function createSearchInDocumentTool(
             return { hits: [], truncated: false };
           }
           const pages = docCache.getPages(path);
-          const merged: AgentSearchHit[] = [];
           const seenAcrossTerms = new Set<string>();
+          // Each term's hits, then taken in turn: a second term is not crowded out by the first (v31.3).
+          const perTerm: AgentSearchHit[][] = [];
           for (const term of terms) {
-            const termHits = searchForAgent(pages, term, maxResults + 1);
-            for (const h of termHits) {
+            const termHits: AgentSearchHit[] = [];
+            for (const h of searchForAgent(pages, term, maxResults + 1)) {
               const key = `${h.page}:${h.snippet}`;
               if (terms.length > 1 && seenAcrossTerms.has(key)) continue;
-              merged.push(h);
-            }
-            for (const h of termHits) {
-              seenAcrossTerms.add(`${h.page}:${h.snippet}`);
+              seenAcrossTerms.add(key);
+              termHits.push(h);
             }
             // Also search third-party PDF annotations / sticky notes / form values (29.0).
             const lower = term.toLowerCase();
@@ -79,8 +78,13 @@ export function createSearchInDocumentTool(
               const key = `${a.page}:annot:${snippet}`;
               if (seenAcrossTerms.has(key)) continue;
               seenAcrossTerms.add(key);
-              merged.push({ page: a.page, snippet });
+              termHits.push({ page: a.page, snippet });
             }
+            perTerm.push(termHits);
+          }
+          const merged: AgentSearchHit[] = [];
+          for (let k = 0; perTerm.some((hits) => k < hits.length); k += 1) {
+            for (const hits of perTerm) if (k < hits.length) merged.push(hits[k]!);
           }
           const truncated = merged.length > maxResults;
           const sliced = truncated ? merged.slice(0, maxResults) : merged;

@@ -27,6 +27,13 @@ const CJK_CHAR = /[\u3040-\u30ff\u3400-\u4dbf\u4e00-\u9fff\uf900-\ufaff\uac00-\u
  * - omits whitespace between adjacent CJK characters so wrapped CJK phrases match seamlessly,
  * - collapses other runs of whitespace (including line breaks) into a single `" "`.
  */
+/** Typeset punctuation searched as typed (v31.3): `Seller’s` for "Seller's", `non‑compete`, `2019–2020`. */
+const TYPOGRAPHIC: Record<string, string> = Object.fromEntries([
+  ...[..."\u2018\u2019\u201b\u02bc\u2032"].map((c) => [c, "'"]),
+  ...[..."\u201c\u201d\u201e\u201f\u2033"].map((c) => [c, '"']),
+  ...[..."\u2010\u2011\u2012\u2013\u2014\u2015\u2212"].map((c) => [c, "-"]),
+]);
+
 export function foldWithMap(text: string): { folded: string; map: Int32Array } {
   const len = text.length;
   if (len === 0) return { folded: "", map: new Int32Array(0) };
@@ -112,7 +119,7 @@ export function foldWithMap(text: string): { folded: string; map: Int32Array } {
       }
     }
 
-    const norm = ch.normalize("NFKC").toLowerCase();
+    const norm = (TYPOGRAPHIC[ch] ?? ch).normalize("NFKC").toLowerCase();
     for (const unit of norm) {
       if (/\s/.test(unit)) {
         if (!prevWasSpace) {
@@ -180,6 +187,8 @@ export function searchDocumentPages(
   pages: PageText[],
   query: string,
   limit = 80,
+  /** Latin queries match at word starts only: "AI" not in "maintain" (the assistant's search, v31.3). */
+  wordStart = false,
 ): SearchHit[] {
   const rawQuery = query.trim();
   if (!rawQuery) return [];
@@ -199,6 +208,7 @@ export function searchDocumentPages(
     while (pageHits.length < pageCap) {
       const idx = folded.indexOf(foldedQuery, from);
       if (idx === -1) break;
+      if (wordStart && /^[a-z0-9]/.test(foldedQuery) && /[\p{L}\p{N}]/u.test(folded[idx - 1] ?? "")) { from = idx + 1; continue; }
 
       const startOrig = map[idx] ?? 0;
       const lastFoldIdx = idx + foldedQuery.length - 1;
