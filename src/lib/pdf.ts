@@ -1010,7 +1010,7 @@ export async function getPdfAnnotations(
           try {
             if (aborted()) return [] as DocAnnotation[];
             const raw = await page.getAnnotations();
-            return readableAnnotations(raw, p);
+            return readableAnnotations(raw, p, { includePageWise: true });
           } finally {
             if (pdfActivePath !== path && p > 2 && activePaints.size === 0) {
               page.cleanup?.();

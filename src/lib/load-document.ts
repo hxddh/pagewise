@@ -22,6 +22,7 @@ import { report, type LoadProgressCallback } from "./load-progress";
 import type { LoadedDocument } from "./types";
 import { requireGrantedPath } from "./allowed-paths";
 import { fileStamp } from "./file-stamp";
+import { restoreEvidence } from "./evidence-roundtrip";
 import { fileIdentity } from "./file-identity";
 import { loadIndexedPages } from "./index-store";
 import { mergePageTextsOnReload } from "./page-text-merge";
@@ -185,9 +186,11 @@ export async function loadDocument(
 
       const rawLabels =
         fastPdf.rawLabels ?? (await getPdfPageLabels(path, model.page_count));
-      const annotations = options?.deferAnnotations
+      const scanned = options?.deferAnnotations
         ? []
         : await getPdfAnnotations(path, model.page_count, undefined, signal);
+      const annotations = scanned.filter((a) => !a.pagewise);
+      const evidence = scanned.filter((a) => a.pagewise);
       throwIfAborted(signal);
 
       doc = {
@@ -214,6 +217,7 @@ export async function loadDocument(
         tablePages: model.pages.filter((p) => p.has_table).map((p) => p.page),
         pageLabels: rawLabels ?? undefined,
         annotations,
+        ...(evidence.length > 0 ? { evidence } : {}),
         ...(fastPdf.seededSizes.length > 0 ? { initialPageSizes: fastPdf.seededSizes } : {}),
       };
 
@@ -223,7 +227,13 @@ export async function loadDocument(
             if (signal?.aborted || loadedNotes.length === 0) return;
             const current = docCache.get(path);
             if (!current || current.stamp !== stamp) return;
-            docCache.set({ ...current, annotations: loadedNotes });
+            const evidence = loadedNotes.filter((a) => a.pagewise);
+            docCache.set({
+              ...current,
+              annotations: loadedNotes.filter((a) => !a.pagewise),
+              ...(evidence.length > 0 ? { evidence } : {}),
+            });
+            void restoreEvidence(path);
             // Re-evaluate strikethrough checks now that external PDF markup landed.
             clearFindingAnchors(path);
             clearCitationChecks(path);

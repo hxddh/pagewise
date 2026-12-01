@@ -52,6 +52,8 @@ export interface DocAnnotation {
   rect: PdfRect;
   /** Per-line rectangles from `quadPoints` on markup annotations, bottom-left origin. */
   rects?: PdfRect[];
+  /** Written by PageWise's "PDF with evidence" export: the reader's work, to be restored, not a note (v32). */
+  pagewise?: true;
 }
 
 /** pdf.js returns `{str, dir}` here, not a string. */
@@ -187,7 +189,8 @@ export function readableAnnotations(
     const a = item as Record<string, unknown>;
     const subtype = typeof a.subtype === "string" ? a.subtype : "";
     if (!subtype || subtype === "Link" || subtype === "Popup") continue;
-    if (!options?.includePageWise && isPageWiseAnnotation(a)) continue;
+    const ours = isPageWiseAnnotation(a);
+    if (!options?.includePageWise && ours) continue;
 
     if (subtype === "Widget") {
       const filled = widgetValueOf(a);
@@ -208,7 +211,7 @@ export function readableAnnotations(
 
     const contents = strOf(a.contentsObj).slice(0, MAX_CONTENTS);
     const quoted = strOf(a.overlaidText).slice(0, MAX_OVERLAID);
-    if (!contents && !quoted) continue;
+    if (!contents && !quoted && !ours) continue;
 
     const quadRects = QUAD_MARKUP_SUBTYPES.has(subtype) ? quadRectsOf(a.quadPoints) : [];
     const rect = rectOf(a.rect) ?? unionRects(quadRects);
@@ -223,6 +226,7 @@ export function readableAnnotations(
       quoted,
       rect,
       ...(quadRects.length > 0 ? { rects: quadRects } : {}),
+      ...(ours ? { pagewise: true as const } : {}),
     });
   }
   return out;

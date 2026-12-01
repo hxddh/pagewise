@@ -392,6 +392,37 @@ export function removeMark(path: string, id: string): void {
   }
 }
 
+/** Whether this document's marks are in memory (loaded, or edited since). */
+export function marksLoaded(path: string): boolean {
+  return marks.cached(path) !== null;
+}
+
+/**
+ * Bring marks back in one write, outside Undo: the reader's own work restored from an exported
+ * "PDF with evidence" (v32), not an edit they made here.
+ */
+export function importMarks(path: string, inputs: NewMark[]): number {
+  const existing = getMarks(path);
+  const room = Math.max(0, MAX_MARKS_PER_DOC - existing.length);
+  const now = Date.now();
+  const added: Mark[] = inputs
+    .filter((m) => m.rects.length > 0)
+    .slice(0, room)
+    .map((m, i) => ({
+      id: crypto.randomUUID(),
+      page: m.page,
+      rects: m.rects,
+      text: m.text.slice(0, MAX_MARK_TEXT),
+      note: (m.note ?? "").slice(0, MAX_NOTE_TEXT),
+      createdAt: now + i,
+      stamp: m.stamp,
+      ...(openIdentity.has(path) ? { identity: openIdentity.get(path) } : {}),
+      ...(m.kind === "region" ? { kind: "region" as const } : {}),
+    }));
+  if (added.length > 0) mutate(path, [...existing, ...added]);
+  return added.length;
+}
+
 /** Put back the one mark a deletion took, leaving every later change as it is (the toast's Undo, v31.4). */
 export function restoreMark(path: string, mark: Mark): void {
   // Its document closed since: the stored marks are not in memory, and writing this one would replace them.
