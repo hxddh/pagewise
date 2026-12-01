@@ -2,8 +2,8 @@ import { docCache } from "./doc-cache";
 import { findingsLoaded, getFindings } from "./finding-store";
 import { pageRuns } from "./finding-anchors";
 import { getMarks, importMarks, marksLoaded, type NewMark } from "./mark-store";
-import { getPageGeometry } from "./pdf";
-import type { PdfRect, TextItemRect } from "./types";
+import { getPageGeometry, hideBakedAnnotations } from "./pdf";
+import type { LoadedDocument, PdfRect, TextItemRect } from "./types";
 
 /**
  * The "PDF with evidence" export, opened again (v32).
@@ -22,15 +22,26 @@ import type { PdfRect, TextItemRect } from "./types";
  * runs after each and acts when both are in.
  */
 const restored = new Set<string>();
+/** A scan that finished before its document was committed (a switch still staging it): kept for the commit. */
+const staged = new Map<string, { stamp: string | undefined; evidence: NonNullable<LoadedDocument["evidence"]> }>();
+
+export function stageEvidence(path: string, stamp: string | undefined, evidence: NonNullable<LoadedDocument["evidence"]>): void {
+  if (evidence.length > 0) staged.set(path, { stamp, evidence });
+}
 
 export async function restoreEvidence(path: string): Promise<number> {
   const doc = docCache.get(path);
-  const notes = doc?.evidence;
+  const pending = staged.get(path);
+  const notes = doc?.evidence ?? (pending && pending.stamp === doc?.stamp ? pending.evidence : undefined);
   // Both halves of the reader's work must be in before "no work of its own" means anything (Codex on #208).
   if (!doc || !notes || notes.length === 0 || !marksLoaded(path) || !findingsLoaded(path)) return 0;
   const key = `${path}\u0000${doc.stamp ?? ""}`;
   if (restored.has(key)) return 0;
-  if (getMarks(path).length > 0 || getFindings(path).length > 0) return 0;
+  // The record already holds this document's work: it, not the export's baked paint, is what is shown (Codex on #208).
+  if (getMarks(path).length > 0 || getFindings(path).length > 0) {
+    void hideBakedAnnotations(path, notes.map((n) => n.id)).catch(() => {});
+    return 0;
+  }
   restored.add(key);
 
   const inputs: NewMark[] = [];
@@ -66,7 +77,13 @@ export async function restoreEvidence(path: string): Promise<number> {
   }
   // The document may have changed while geometry was read.
   if (docCache.get(path)?.stamp !== doc.stamp || getMarks(path).length > 0 || getFindings(path).length > 0) return 0;
-  return importMarks(path, inputs);
+  const n = importMarks(path, inputs);
+  if (n > 0) {
+    staged.delete(path);
+    // The restored marks are what the reader sees and edits: the export's baked copies are not painted under them.
+    void hideBakedAnnotations(path, notes.map((a) => a.id)).catch(() => {});
+  }
+  return n;
 }
 
 /**
@@ -106,4 +123,5 @@ export function coveredText(items: readonly TextItemRect[], rects: readonly PdfR
 /** Test seam. */
 export function __resetEvidenceRoundtripForTests(): void {
   restored.clear();
+  staged.clear();
 }

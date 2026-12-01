@@ -22,7 +22,7 @@ import { report, type LoadProgressCallback } from "./load-progress";
 import type { LoadedDocument } from "./types";
 import { requireGrantedPath } from "./allowed-paths";
 import { fileStamp } from "./file-stamp";
-import { restoreEvidence } from "./evidence-roundtrip";
+import { restoreEvidence, stageEvidence } from "./evidence-roundtrip";
 import { fileIdentity } from "./file-identity";
 import { loadIndexedPages } from "./index-store";
 import { mergePageTextsOnReload } from "./page-text-merge";
@@ -61,6 +61,8 @@ export function commitLoadedDocument(
 ): LoadedDocument {
   const prevStamp = docCache.get(doc.path)?.stamp;
   docCache.set(doc);
+  // Evidence scanned while it was staged, or with the document, can be restored now it is committed.
+  void restoreEvidence(doc.path);
   // Checks and anchors resolved during a hot-reload against the old stamp die here (30.1).
   if (prevStamp !== undefined && prevStamp !== doc.stamp) {
     clearFindingAnchors(doc.path);
@@ -226,8 +228,10 @@ export async function loadDocument(
           .then((loadedNotes) => {
             if (signal?.aborted || loadedNotes.length === 0) return;
             const current = docCache.get(path);
-            if (!current || current.stamp !== stamp) return;
             const evidence = loadedNotes.complete ? loadedNotes.filter((a) => a.pagewise) : [];
+            // Not committed yet (a switch still staging it): its evidence waits for the commit (Codex on #208).
+            if (!current) return stageEvidence(path, stamp, evidence);
+            if (current.stamp !== stamp) return;
             docCache.set({
               ...current,
               annotations: loadedNotes.filter((a) => !a.pagewise),

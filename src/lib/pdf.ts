@@ -776,6 +776,9 @@ async function paintPage(
     viewport,
     canvas: targetCanvas,
     intent,
+    // ENABLE_STORAGE: as ENABLE, but an annotation stored with `noView` is not painted — how restored
+    // PageWise evidence stops being drawn twice (v32, `hideBakedAnnotations`).
+    annotationMode: 3,
   });
 
   activeRenderTasks.set(canvas, task);
@@ -1262,6 +1265,33 @@ export async function renderTextLayer(
  * cached bitmaps are quality-specific and must be re-rendered, but there is no
  * need to re-read the file or re-parse the document.
  */
+const paintListeners = new Set<(path: string) => void>();
+
+/** A document's pages must be painted again (its baked annotations were hidden). */
+export function onPaintInvalidated(fn: (path: string) => void): () => void {
+  paintListeners.add(fn);
+  return () => paintListeners.delete(fn);
+}
+
+/**
+ * Stop painting these annotations (pdf.js ids): an exported PDF's own PageWise evidence, once the
+ * reader's record holds it as marks. The record then controls what is shown — deleting a restored
+ * mark removes it from the page too (v32, Codex on #208).
+ */
+export async function hideBakedAnnotations(path: string, ids: readonly string[]): Promise<void> {
+  if (ids.length === 0) return;
+  const doc = await getPdfDocument(path);
+  let changed = false;
+  for (const id of ids) {
+    if ((doc.annotationStorage.getRawValue(id) as { noView?: boolean } | undefined)?.noView) continue;
+    doc.annotationStorage.setValue(id, { noView: true });
+    changed = true;
+  }
+  if (!changed) return;
+  clearPageBitmapCache();
+  for (const fn of paintListeners) fn(path);
+}
+
 export function clearPageBitmapCache(): void {
   for (const snap of pageCache.values()) snap.bitmap.close();
   pageCache.clear();

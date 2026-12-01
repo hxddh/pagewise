@@ -1,7 +1,9 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
+const baked = vi.hoisted(() => ({ hidden: [] as string[][] }));
 vi.mock("./pdf", () => ({
   getPageGeometry: async () => ({ view: [0, 0, 612, 792] }),
+  hideBakedAnnotations: async (_path: string, ids: string[]) => void baked.hidden.push([...ids]),
 }));
 // The page's own words under the highlight: one run spanning 72–372 on the highlighted line.
 const runs = vi.hoisted(() => ({ fail: false }));
@@ -16,7 +18,7 @@ vi.mock("./finding-anchors", () => ({
   }),
 }));
 
-import { __resetEvidenceRoundtripForTests, restoreEvidence } from "./evidence-roundtrip";
+import { __resetEvidenceRoundtripForTests, restoreEvidence, stageEvidence } from "./evidence-roundtrip";
 import { readableAnnotations } from "./pdf-annotations";
 import { docCache } from "./doc-cache";
 import { __resetMarkStoreForTests, addMark, getMarks, loadMarks } from "./mark-store";
@@ -59,6 +61,7 @@ function openExport() {
 }
 
 beforeEach(() => {
+  baked.hidden = [];
   store.reset();
   __resetMarkStoreForTests();
   __resetFindingStoreForTests();
@@ -212,6 +215,36 @@ describe("what a restore must not lose (Codex on #208)", () => {
     expect(await restoreEvidence(PATH)).toBe(0);
     expect(getMarks(PATH)).toHaveLength(0);
     runs.fail = false;
+    expect(await restoreEvidence(PATH)).toBe(2);
+  });
+});
+
+describe("the record, not the export's paint, is what is shown (Codex on #208)", () => {
+  it("stops painting the baked copies once they are restored as marks", async () => {
+    openExport();
+    await loadMarks(PATH, "sha:copy", "s1");
+    await loadFindings(PATH, "sha:copy");
+    expect(await restoreEvidence(PATH)).toBe(2);
+    expect(baked.hidden).toEqual([["12R", "13R"]]);
+  });
+
+  it("keeps them hidden on a later open, when the record already holds the work", async () => {
+    openExport();
+    await loadMarks(PATH, "sha:copy", "s1");
+    await loadFindings(PATH, "sha:copy");
+    addMark(PATH, { page: 3, rects: [{ x: 1, y: 1, width: 5, height: 5 }], text: "kept", stamp: "s1" });
+    expect(await restoreEvidence(PATH)).toBe(0);
+    expect(baked.hidden).toEqual([["12R", "13R"]]);
+  });
+});
+
+describe("a scan that finishes while the document is still being staged (Codex on #208)", () => {
+  it("is kept for the commit, and restored then", async () => {
+    const all = readableAnnotations(RAW, 3, { includePageWise: true });
+    stageEvidence(PATH, "s1", all.filter((a) => a.pagewise));
+    docCache.set({ path: PATH, name: "x.pdf", kind: "pdf", totalPages: 5, stamp: "s1", pages: [], outline: [], links: [], figures: [] } as never);
+    await loadMarks(PATH, "sha:copy", "s1");
+    await loadFindings(PATH, "sha:copy");
     expect(await restoreEvidence(PATH)).toBe(2);
   });
 });

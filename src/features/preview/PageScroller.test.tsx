@@ -23,6 +23,7 @@ const flushMeasurements = () => {
 };
 
 vi.mock("../../lib/pdf", () => ({
+  onPaintInvalidated: () => () => {},
   measurePages: (
     _path: string,
     pages: number[],
