@@ -15,6 +15,17 @@ function messageText(message: UIMessage): string {
   return (message.role === "assistant" ? citationsToText(stripDsmlToolMarkup(raw)) : raw).trim();
 }
 
+/** What the reader said while this answer was written (the SDK's steering-message parts, v33). */
+function steeringSaid(message: UIMessage): string[] {
+  const out: string[] = [];
+  for (const p of message.parts) {
+    if (p.type !== "steering-message") continue;
+    const said = p.parts.map((q) => (q.type === "text" ? q.text : "")).join(" ").trim();
+    if (said) out.push(said);
+  }
+  return out;
+}
+
 function hasFilePart(message: UIMessage): boolean {
   return message.parts.some((p) => p.type === "file");
 }
@@ -39,6 +50,8 @@ export function chatToMarkdown(messages: UIMessage[], docName?: string, locale: 
 
   for (const m of messages) {
     const role = m.role === "user" ? L.you : L.assistant;
+    // A correction the reader gave mid-run is theirs: exported as their turn, before the answer it shaped (Codex on #210).
+    if (m.role === "assistant") for (const said of steeringSaid(m)) lines.push(`## ${L.you}`, "", said, "");
     const body = messageText(m);
     if (!body && m.role === "assistant") {
       const tools = m.parts.filter((p) => isToolUIPart(p)).length;
