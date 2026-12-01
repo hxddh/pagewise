@@ -120,3 +120,20 @@ describe("a document closed while the assistant's evidence was checked (Codex on
     expect(String(out.reason)).toMatch(/closed/);
   });
 });
+
+describe("a confirmation that lands while the assistant's evidence is read (Codex on #208)", () => {
+  it("still holds", async () => {
+    const anchors = await import("../finding-anchors");
+    const theirs = addFinding(PATH, { pages: [1], claim: "Rent due on the first.", evidence: "due on the first day", stamp: "s" })!;
+    vi.mocked(anchors.placeFinding).mockImplementationOnce(async () => {
+      confirmFinding(PATH, theirs.id, true, "s");
+      return { status: "located", anchor: { page: 1, rects: [], bounds: { x: 0, y: 0, width: 1, height: 1 } } } as never;
+    });
+    const out = await tools().revise_finding!.execute(
+      { id: theirs.id, pages: [1], claim: "Rent is due on the first day.", evidence: "due on the first day" },
+      options,
+    );
+    expect(out.revised).toBe(false);
+    expect(getFindings(PATH).every((f) => !f.supersedes)).toBe(true);
+  });
+});

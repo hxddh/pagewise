@@ -514,13 +514,22 @@ export function addFinding(path: string, input: NewFinding): Finding | null {
  * opinion is `supersedes`, which takes the old claim out of `activeFindings`
  * while leaving it on screen with the reason it was overturned.
  */
+/** Written or confirmed by the reader: not the assistant's to revise (v32). */
+export function readerOwns(f: Pick<Finding, "author" | "confirmedAt">): boolean {
+  return f.author === "reader" || !!f.confirmedAt;
+}
+
 export function reviseFinding(
   path: string,
   id: string,
   input: Omit<NewFinding, "supersedes">,
 ): Finding | null {
   const existing = getFindings(path);
-  if (!existing.some((f) => f.id === id)) return null;
+  const target = existing.find((f) => f.id === id);
+  if (!target) return null;
+  // The reader's own entries, and ones they vouched for, are theirs to change — checked at the write,
+  // so a confirmation that lands while the assistant's evidence is read still holds (v32, Codex on #208).
+  if (readerOwns(target)) return null;
   // Revising something already revised would fork the history into two live
   // claims, and this record is a single timeline by design.
   if (isSuperseded(existing, id)) return null;
