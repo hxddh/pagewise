@@ -164,3 +164,17 @@ describe("an export with more evidence than a document's marks can hold (Codex o
     expect(getMarks(PATH)).toHaveLength(0);
   });
 });
+
+describe("a page that cannot be placed (Codex on #208)", () => {
+  it("restores nothing and stays retryable", async () => {
+    const pdf = await import("./pdf");
+    openExport();
+    await loadMarks(PATH, "sha:copy", "s1");
+    await loadFindings(PATH, "sha:copy");
+    const spy = vi.spyOn(pdf, "getPageGeometry").mockRejectedValueOnce(new Error("page gone"));
+    expect(await restoreEvidence(PATH)).toBe(0);
+    expect(getMarks(PATH)).toHaveLength(0);
+    spy.mockRestore();
+    expect(await restoreEvidence(PATH)).toBe(2);
+  });
+});

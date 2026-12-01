@@ -36,7 +36,11 @@ export async function restoreEvidence(path: string): Promise<number> {
   const inputs: NewMark[] = [];
   for (const note of notes) {
     const geometry = await getPageGeometry(path, note.page).catch(() => null);
-    if (!geometry) continue;
+    // All or nothing: a page that cannot be placed leaves the whole restore for the next open (Codex on #208).
+    if (!geometry) {
+      restored.delete(key);
+      return 0;
+    }
     const [left, , , top] = geometry.view;
     // Annotations are absolute and bottom-left; marks are offsets from the visible box, top-left.
     const toView = (r: PdfRect): PdfRect => ({ x: r.x - left, y: top - (r.y + r.height), width: r.width, height: r.height });

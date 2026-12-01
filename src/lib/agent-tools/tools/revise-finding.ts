@@ -3,7 +3,7 @@ import { z } from "zod";
 import * as R from "../reading";
 import { placeFinding } from "../../finding-anchors";
 import { mismatchWhy } from "../../agent-citation-context";
-import { untraceable } from "../finding-gate";
+import { closedSince, untraceable } from "../finding-gate";
 import {
   getFindings,
   reviseFinding,
@@ -65,6 +65,7 @@ export function createReviseFindingTool() {
         }
         const refused = await untraceable(path, { pages, claim, evidence, stamp: doc.stamp ?? "" });
         if (refused) return { revised: false, reason: refused };
+        if (closedSince(path, doc.stamp)) return { revised: false, reason: closedSince(path, doc.stamp)! };
         const finding =
           resolved === null
             ? null

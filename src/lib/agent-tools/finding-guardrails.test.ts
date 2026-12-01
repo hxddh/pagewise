@@ -28,10 +28,12 @@ type Tool = { execute: (i: unknown, o: unknown) => Promise<Record<string, unknow
 const tools = () => createDocumentTools(newReadBudget()) as never as Record<string, Tool>;
 const options = { context: { defaultDocPath: PATH }, toolCallId: "t", messages: [] } as never;
 
-beforeEach(() => {
+beforeEach(async () => {
   store.reset();
   __resetFindingStoreForTests();
   __resetMarkStoreForTests();
+  // An open document's record is in memory, as the workbench loads it on open.
+  await (await import("../finding-store")).loadFindings(PATH);
   docCache.set({
     path: PATH,
     name: "lease.pdf",
@@ -97,5 +99,24 @@ describe("the assistant's record stays traceable to the page (v32)", () => {
     expect(JSON.stringify(marks.hits)).toContain("[mark]");
     const record = await t.search_in_document!.execute({ query: "late fees" }, options);
     expect(JSON.stringify(record.hits)).toContain("[record]");
+  });
+});
+
+describe("a document closed while the assistant's evidence was checked (Codex on #208)", () => {
+  it("records nothing, so the stored record is never replaced by one entry", async () => {
+    const anchors = await import("../finding-anchors");
+    const { forgetFindings } = await import("../finding-store");
+    const { loadFindings } = await import("../finding-store");
+    await loadFindings(PATH);
+    vi.mocked(anchors.placeFinding).mockImplementationOnce(async () => {
+      forgetFindings(PATH);
+      return { status: "located", anchor: { page: 1, rects: [], bounds: { x: 0, y: 0, width: 1, height: 1 } } } as never;
+    });
+    const out = await tools().note_finding!.execute(
+      { pages: [1], claim: "Rent is 5,000 a month.", evidence: "rent of 5,000 per month" },
+      options,
+    );
+    expect(out.recorded).toBe(false);
+    expect(String(out.reason)).toMatch(/closed/);
   });
 });

@@ -3,7 +3,7 @@ import { z } from "zod";
 import * as R from "../reading";
 import { placeFinding } from "../../finding-anchors";
 import { mismatchWhy } from "../../agent-citation-context";
-import { untraceable } from "../finding-gate";
+import { closedSince, untraceable } from "../finding-gate";
 import {
   addFinding,
   duplicateFinding,
@@ -67,6 +67,8 @@ export function createNoteFindingTool() {
         if (struck) return { recorded: false, reason: "the reader struck this out", id: findingHandle(struck.id) };
         const refused = await untraceable(path, { pages, claim, evidence, stamp: doc.stamp ?? "" });
         if (refused) return { recorded: false, reason: refused };
+        // The check read pages; the document may have closed meanwhile, its record no longer in memory (Codex on #208).
+        if (closedSince(path, doc.stamp)) return { recorded: false, reason: closedSince(path, doc.stamp)! };
         const finding = addFinding(path, {
           pages,
           claim,

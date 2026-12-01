@@ -192,6 +192,8 @@ describe("v29.0 regressions", () => {
       },
     ]);
 
+    // An open document's record is in memory, as the workbench loads it on open.
+    await (await import("./finding-store")).loadFindings(DOC_PATH);
     const t = createDocumentTools(newReadBudget()) as unknown as ToolMap;
     const ok = (await t.note_finding!.execute(
       {

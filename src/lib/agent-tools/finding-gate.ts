@@ -2,6 +2,7 @@ import { docCache } from "../doc-cache";
 import { placeFinding } from "../finding-anchors";
 import type { Finding } from "../finding-store";
 import { MIN_INDEX_CHARS } from "../page-text-merge";
+import { findingsLoaded } from "../finding-store";
 
 /**
  * What keeps the assistant's record traceable (v32): a claim enters it only with
@@ -38,4 +39,15 @@ export async function untraceable(
   return placement?.status === "absent"
     ? "not recorded: `evidence` is not on the cited page(s) word for word — quote the page exactly, or cite the page that has it"
     : null;
+}
+
+/**
+ * Why a write must not happen now: the document closed or changed while its pages were read. Its record
+ * has left memory, and writing would replace what is stored with this one entry (Codex on #208).
+ * Null when it is still the document the run is about.
+ */
+export function closedSince(path: string, stamp: string | undefined): string | null {
+  return findingsLoaded(path) && docCache.get(path)?.stamp === stamp
+    ? null
+    : "not recorded: the document was closed or changed while its pages were read";
 }

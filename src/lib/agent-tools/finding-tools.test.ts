@@ -8,6 +8,7 @@ import {
   __resetFindingStoreForTests,
   activeFindings,
   getFindings,
+  loadFindings,
 } from "../finding-store";
 import { PRUNE_DOCUMENT_TOOLS, NOTE_FINDING_TOOL, REVISE_FINDING_TOOL } from "../document-tool-names";
 
@@ -29,9 +30,11 @@ function loadDoc() {
 
 const options = { context: { defaultDocPath: PATH } } as never;
 
-beforeEach(() => {
+beforeEach(async () => {
   __resetFindingStoreForTests();
   loadDoc();
+  // An open document's record is in memory, as the workbench loads it on open.
+  await loadFindings(PATH);
 });
 
 /**
