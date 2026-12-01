@@ -62,6 +62,8 @@ export function createNoteFindingTool() {
         // does not read the refusal as "the record is full".
         const same = duplicateFinding(path, { pages, claim, evidence });
         if (same) return { recorded: false, reason: "already recorded", id: findingHandle(same.id) };
+        const struck = duplicateFinding(path, { pages, claim, evidence }, true);
+        if (struck) return { recorded: false, reason: "the reader struck this out", id: findingHandle(struck.id) };
         const finding = addFinding(path, {
           pages,
           claim,

@@ -25,7 +25,7 @@ import {
   setFindingStruck,
   type Finding,
 } from "../lib/finding-store";
-import { getMarks, marksAreStale, removeMark, undoMarkChange, type Mark } from "../lib/mark-store";
+import { getMarks, marksAreStale, removeMark, restoreMark, type Mark } from "../lib/mark-store";
 import { useFindingPlacement } from "../hooks/useFindingPlacement";
 import { trustNeedsReader, trustOf, type Trust } from "../lib/finding-trust";
 import { Button } from "./ui/Button";
@@ -420,7 +420,7 @@ function MarksSection({
                   toast?.showToast(t("toast.markDeleted"), "default", {
                     label: t("toast.undoAction"),
                     onClick: () => {
-                      undoMarkChange(path);
+                      restoreMark(path, mark);
                     },
                   });
                 }}

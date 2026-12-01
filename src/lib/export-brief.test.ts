@@ -65,14 +65,14 @@ describe("briefToMarkdown", () => {
     expect(md).toContain("# report.pdf — Brief");
     expect(md).toContain("**Document:** report.pdf · 3 pages · 1700000000.000000000:4096");
     const conclusions = md.slice(md.indexOf("## Conclusions"), md.indexOf("## Evidence"));
-    expect(conclusions).toContain("1. Checked. — p. 2 · _checked by the reader_");
-    expect(conclusions).toContain("2. Found. — p. 3 · _wording found on the page_");
+    expect(conclusions).toContain("**1.** Checked. — p. 2 · _checked by the reader_");
+    expect(conclusions).toContain("**2.** Found. — p. 3 · _wording found on the page_");
     expect(conclusions).not.toContain("Changed under.");
     const evidence = md.slice(md.indexOf("## Evidence"), md.indexOf("## To re-check"));
     expect(evidence).toContain("**1.** p. 2");
     expect(evidence).toContain("> …ran for eight weeks…");
     const recheck = md.slice(md.indexOf("## To re-check"));
-    expect(recheck).toContain("3. Changed under. — p. 2 · _file changed since this was written_");
+    expect(recheck).toContain("**3.** Changed under. — p. 2 · _file changed since this was written_");
     // A retracted entry is not in the brief at all.
     expect(md).not.toContain("Struck.");
   });

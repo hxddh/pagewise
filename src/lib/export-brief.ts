@@ -46,6 +46,8 @@ export interface BriefLabels {
   toRecheck: string;
   nothingHere: string;
   page: (ref: string) => string;
+  /** The physical page beside a printed label that differs: "(sheet 12)". */
+  sheet: (page: number) => string;
   trust: Record<Exclude<Trust, "retracted">, string>;
   /**
    * The model's reading of a claim, where the reader asked for one (20.0).
@@ -67,6 +69,7 @@ export const BRIEF_LABELS_EN: BriefLabels = {
   toRecheck: "To re-check",
   nothingHere: "Nothing yet.",
   page: (ref) => `p. ${ref}`,
+  sheet: (page) => ` (sheet ${page})`,
   trust: briefReasons("en"),
   review: reviewReasons("en"),
   keptFromAnswer: "Kept from an answer",
@@ -82,19 +85,24 @@ export const BRIEF_LABELS_ZH: BriefLabels = {
   toRecheck: "待复核",
   nothingHere: "暂无。",
   page: (ref) => `第 ${ref} 页`,
+  sheet: (page) => `（第 ${page} 张）`,
   trust: briefReasons("zh-CN"),
   review: reviewReasons("zh-CN"),
   keptFromAnswer: "留自一条回答",
 };
 
 /** "47" for an ordinary page; "xii (sheet 12)" when the printed number differs. */
-export function pageRef(doc: Pick<LoadedDocument, "pageLabels">, page: number): string {
+export function pageRef(
+  doc: Pick<LoadedDocument, "pageLabels">,
+  page: number,
+  labels: Pick<BriefLabels, "sheet"> = BRIEF_LABELS_EN,
+): string {
   const label = labelForPage(doc.pageLabels ?? null, page);
-  return label ? `${label} (sheet ${page})` : String(page);
+  return label ? `${label}${labels.sheet(page)}` : String(page);
 }
 
-function pagesRef(doc: Pick<LoadedDocument, "pageLabels">, pages: readonly number[]): string {
-  return pages.map((p) => pageRef(doc, p)).join(", ");
+function pagesRef(doc: Pick<LoadedDocument, "pageLabels">, pages: readonly number[], labels: BriefLabels): string {
+  return pages.map((p) => pageRef(doc, p, labels)).join(", ");
 }
 
 /** A quote as a Markdown blockquote, one line per source line. */
@@ -161,7 +169,7 @@ export function briefToMarkdown(
     const n = numberOf.get(finding.id)!;
     const reason = labels.trust[trust as Exclude<Trust, "retracted">];
     lines.push(
-      `${n}. ${finding.claim} — ${labels.page(pagesRef(doc, finding.pages))} · _${reason}_${reviewLine(doc, finding, labels)}`,
+      `**${n}.** ${finding.claim} — ${labels.page(pagesRef(doc, finding.pages, labels))} · _${reason}_${reviewLine(doc, finding, labels)}`,
     );
     if (finding.body) {
       lines.push("", `   _${labels.keptFromAnswer}:_`, "");
@@ -175,7 +183,7 @@ export function briefToMarkdown(
   if (withEvidence.length === 0) lines.push(labels.nothingHere, "");
   for (const { finding } of withEvidence) {
     const n = numberOf.get(finding.id)!;
-    lines.push(`**${n}.** ${labels.page(pagesRef(doc, finding.pages))}`, "");
+    lines.push(`**${n}.** ${labels.page(pagesRef(doc, finding.pages, labels))}`, "");
     lines.push(...quote(finding.evidence), "");
   }
 
@@ -185,7 +193,7 @@ export function briefToMarkdown(
     const n = numberOf.get(finding.id)!;
     const reason = labels.trust[trust as Exclude<Trust, "retracted">];
     lines.push(
-      `${n}. ${finding.claim} — ${labels.page(pagesRef(doc, finding.pages))} · _${reason}_${reviewLine(doc, finding, labels)}`,
+      `**${n}.** ${finding.claim} — ${labels.page(pagesRef(doc, finding.pages, labels))} · _${reason}_${reviewLine(doc, finding, labels)}`,
     );
     if (finding.evidence.trim()) lines.push("", ...quote(finding.evidence).map((l) => `   ${l}`));
     lines.push("");

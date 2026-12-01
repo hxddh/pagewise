@@ -3,7 +3,7 @@ import { useI18n } from "../../i18n";
 import { useOptionalToast } from "../../hooks/useToast";
 import type { AnswerNote, PageCitation } from "../../lib/page-citations";
 import { columnEntries, columnTops, cardExcerpt, gutterEntries, type GutterEntry } from "./page-gutter";
-import { getMarks, MAX_NOTE_TEXT, removeMark, setMarkNote, undoMarkChange, type Mark } from "../../lib/mark-store";
+import { getMarks, MAX_NOTE_TEXT, removeMark, restoreMark, setMarkNote, type Mark } from "../../lib/mark-store";
 import { getFindings } from "../../lib/finding-store";
 import { placeFinding } from "../../lib/finding-anchors";
 import { cachedCitationCheck, checkCitation } from "../../lib/citation-check";
@@ -175,7 +175,7 @@ function MarkNotePopoverBody({
             toast?.showToast(t("toast.markDeleted"), "default", {
               label: t("toast.undoAction"),
               onClick: () => {
-                undoMarkChange(path);
+                restoreMark(path, mark);
               },
             });
             onClose();

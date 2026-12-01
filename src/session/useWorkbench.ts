@@ -506,7 +506,7 @@ export function useWorkbench(): Workbench {
                     if (import.meta.env.DEV) console.warn("[session] chat history load failed", e);
                     return [] as PageWiseUIMessage[];
                   }),
-                loadMarks(path, identity).catch(() => []),
+                loadMarks(path, identity, stamp).catch(() => []),
                 loadFindings(path, identity).catch(() => []),
                 loadReviews(path, stamp).catch(() => undefined),
               ]).then(([messages, , findings]) => ({ messages, findings }));
@@ -575,7 +575,7 @@ export function useWorkbench(): Workbench {
           preloadedFindings ??
           (
             await Promise.all([
-              loadMarks(doc.path, doc.identity),
+              loadMarks(doc.path, doc.identity, doc.stamp),
               loadFindings(doc.path, doc.identity),
               loadReviews(doc.path, doc.stamp ?? ""),
             ])
@@ -902,7 +902,7 @@ export function useWorkbench(): Workbench {
       showToast(t("toast.noMessages"), "error");
       return;
     }
-    const md = chatToMarkdown(agent.messages.list, doc.name);
+    const md = chatToMarkdown(agent.messages.list, doc.name, locale);
     const name = doc.name.replace(/\.[^.]+$/, "") + "-chat.md";
     try {
       const savedPath = await saveMarkdownFileWithPath(md, name, t("dialog.markdownFilter"));
@@ -910,7 +910,7 @@ export function useWorkbench(): Workbench {
     } catch {
       showToast(t("toast.exportFailed"), "error");
     }
-  }, [agent.messages.list, revealAction, showToast, t]);
+  }, [agent.messages.list, locale, revealAction, showToast, t]);
 
   const exportReport = useCallback(
     async (options: { includeText?: boolean } = {}) => {

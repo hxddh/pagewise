@@ -62,7 +62,16 @@ export interface Mark {
   createdAt: number;
   /** The file's stamp when the mark was made — see `marksAreStale`. */
   stamp: string;
+  /**
+   * The content the mark was drawn on (v31.4). Only a mark whose own content is the file's now takes
+   * the file's new stamp when the file is merely touched: the document's identity alone says nothing
+   * about marks made before its contents changed.
+   */
+  identity?: string;
 }
+
+/** The content identity each open document was loaded with, given to the marks drawn on it. */
+const openIdentity = new Map<string, string>();
 
 interface StoredDoc {
   path: string;
@@ -218,7 +227,10 @@ function sortMarks(marks: Mark[]): Mark[] {
  * with this content were made on this file before it was renamed or moved,
  * and are re-keyed to where it is now. See `loadFindings`.
  */
-export async function loadMarks(path: string, identity?: string): Promise<Mark[]> {
+export async function loadMarks(path: string, identity?: string, stamp?: string): Promise<Mark[]> {
+  // Before the unsaved early return: marks drawn from here on are on this content (Codex on #203).
+  if (identity) openIdentity.set(path, identity);
+  else openIdentity.delete(path);
   const unsaved = marks.reopen(path);
   if (unsaved) return unsaved;
   marks.identify(path, identity);
@@ -226,6 +238,12 @@ export async function loadMarks(path: string, identity?: string): Promise<Mark[]
     const doc = await marks.locate(path, identity);
     const loaded = sortMarks(doc?.marks ?? []);
     marks.cache(path, loaded);
+    // Same bytes, only touched or copied (the identity hashes the whole file): a mark drawn on these
+    // bytes still sits where it was drawn, so it takes the file's new stamp instead of reading as stale.
+    if (identity && stamp && loaded.some((m) => m.identity === identity && m.stamp !== stamp)) {
+      mutate(path, loaded.map((m) => (m.identity === identity ? { ...m, stamp } : m)));
+      return getMarks(path);
+    }
     listeners.notify(path);
     return loaded;
   } catch {
@@ -341,6 +359,7 @@ export function addMark(path: string, input: NewMark): Mark | null {
     note: (input.note ?? "").slice(0, MAX_NOTE_TEXT),
     createdAt: Date.now(),
     stamp: input.stamp,
+    ...(openIdentity.has(path) ? { identity: openIdentity.get(path) } : {}),
     // Omitted for text marks, so a document of them stores nothing extra.
     ...(input.kind === "region" ? { kind: "region" as const } : {}),
   };
@@ -373,6 +392,16 @@ export function removeMark(path: string, id: string): void {
   }
 }
 
+/** Put back the one mark a deletion took, leaving every later change as it is (the toast's Undo, v31.4). */
+export function restoreMark(path: string, mark: Mark): void {
+  // Its document closed since: the stored marks are not in memory, and writing this one would replace them.
+  if (marks.cached(path) === null) return;
+  const existing = getMarks(path);
+  if (existing.some((m) => m.id === mark.id) || existing.length >= MAX_MARKS_PER_DOC) return;
+  recordUndoSnapshot(path, existing);
+  mutate(path, [...existing, mark]);
+}
+
 /**
  * Drop a closed document's in-memory copy. While it has changes a write has not
  * yet stored — the last one failed — the copy stays until one does: it is the
@@ -395,6 +424,7 @@ if (typeof window !== "undefined") {
 
 export function __resetMarkStoreForTests(): void {
   historyByPath.clear();
+  openIdentity.clear();
   marks.reset();
   listeners.clear();
 }
