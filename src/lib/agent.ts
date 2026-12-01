@@ -41,7 +41,7 @@ import {
   createDocumentTools,
   newReadBudget,
 } from "./agent-tools";
-import { takeLookImage } from "./agent-tools/tools/look";
+import { clearLookImages, takeLookImage } from "./agent-tools/tools/look";
 
 export {
   createAgentTools,
@@ -283,6 +283,7 @@ export function createDocAgent() {
       budget.used = 0;
       budget.scans = 0;
       budget.gen += 1;
+      clearLookImages();
 
       const settings = await loadSettings();
       const runtime =

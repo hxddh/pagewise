@@ -133,7 +133,9 @@ export function createReadTool(
         } else if (pages !== undefined) {
           const parsed = parsePages(pages);
           if (!parsed) throw new Error(`"${pages}" is not a page list; write 12, "12-15" or "3, 7, 12-15".`);
-          wanted = parsed;
+          // In page order: `next` names the pages left as ranges, and its offset belongs to the
+          // first of them, so the order read must be the order continued (Codex on #211).
+          wanted = [...parsed].sort((a, b) => a - b);
         } else {
           throw new Error("Say what to read: pages, label or section.");
         }

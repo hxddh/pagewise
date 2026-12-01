@@ -17,11 +17,16 @@ export const LOOK_IMAGE_TOKENS = 1_600;
  * Images `look` rendered for the main model, by tool call, until the next step
  * attaches them (agent.ts). Chat-completions APIs take images in user turns,
  * not in tool results, so the image rides in the turn after the call; it is
- * never stored in the transcript. Bounded: a run that never steps again leaves
- * nothing behind for long.
+ * never stored in the transcript. Every image of a step waits for that step's
+ * successor, however many there are — each is charged to the run's budget, which
+ * bounds them — and a new run starts with none (Codex on #211).
  */
 const pending = new Map<string, { page: number; bytes: Uint8Array; mediaType: string }>();
-const MAX_PENDING = 8;
+
+/** A run starts with no images waiting from an earlier one. */
+export function clearLookImages(): void {
+  pending.clear();
+}
 
 export function takeLookImage(toolCallId: string): { page: number; bytes: Uint8Array; mediaType: string } | null {
   const image = pending.get(toolCallId) ?? null;
@@ -96,10 +101,7 @@ export function createLookTool(
           const image = await lookImage(path, doc, page, rect, signal);
           throwIfAborted(signal);
           const id = options.toolCallId;
-          if (id) {
-            pending.set(id, { page, ...image });
-            while (pending.size > MAX_PENDING) pending.delete(pending.keys().next().value!);
-          }
+          if (id) pending.set(id, { page, ...image });
           chargeBudget(runGen, LOOK_IMAGE_TOKENS);
           return { ...base, attached: true, budget: R.budgetState(budget) };
         }

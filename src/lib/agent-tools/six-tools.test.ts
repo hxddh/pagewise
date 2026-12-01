@@ -149,6 +149,15 @@ describe("read (v33): one reader for every span", () => {
     expect(out).toMatchObject({ outOfRange: "3-5", totalPages: 2 });
   });
 
+  it("continues in page order, whatever order the pages were asked in (Codex on #211)", async () => {
+    load([1, 2, 3].map((page) => ({ page, text: text(page, 1_600) })));
+    const first = await run("read", { pages: [3, 1], maxChars: 2_000 });
+    expect(first.pages.map((p: { page: number }) => p.page)).toEqual([1, 3]);
+    expect(first.next.pages).toBe("3");
+    const rest = await run("read", { pages: first.next.pages, offset: first.next.offset });
+    expect(first.pages[1].text + rest.pages[0].text).toBe(text(3, 1_600));
+  });
+
   it("parses what models write", () => {
     expect(parsePages("3, 7, 12–14")).toEqual([3, 7, 12, 13, 14]);
     expect(parsePages("12-10")).toBeNull();
@@ -186,6 +195,16 @@ describe("look (v33): the image itself, exactly what was asked for", () => {
     expect(turns[0]!.content[1]).toMatchObject({ type: "image", mediaType: "image/jpeg" });
     // Taken once: the image is not attached again on a later step.
     expect(lookImagesFor({ toolResults: [{ toolName: "look", toolCallId: "call-1", output: out }] })).toHaveLength(0);
+  });
+
+  it("keeps every image of a step for the next one, however many (Codex on #211)", async () => {
+    load(Array.from({ length: 10 }, (_, i) => ({ page: i + 1, text: text(i + 1) })));
+    const results = [];
+    for (let page = 1; page <= 10; page += 1) {
+      const out = await tools.look!.execute({ page }, { ...(options as object), toolCallId: `c${page}` } as never);
+      results.push({ toolName: "look", toolCallId: `c${page}`, output: out });
+    }
+    expect(lookImagesFor({ toolResults: results })).toHaveLength(10);
   });
 
   it("looks at the figure asked for, however thin — not the whole page instead", async () => {
