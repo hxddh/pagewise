@@ -16,6 +16,12 @@ export function collectReadPages(parts: UIMessage["parts"] | undefined): number[
   const set = new Set<number>();
   for (const part of parts) {
     if (!isToolUIPart(part) || part.state !== "output-available" || getToolName(part) !== READ_TOOL) continue;
+    // A read shortened in history keeps the pages it returned in its summary (prune-chat-history):
+    // "[Read pages 2–4, 9, … chars…]". Those, not the pages asked for (Codex on #211).
+    if (typeof part.output === "string") {
+      for (const p of pagesInSummary(part.output)) if (set.size < MAX_PAGES) set.add(p);
+      continue;
+    }
     const pages = (part.output as { pages?: unknown } | undefined)?.pages;
     if (!Array.isArray(pages)) continue;
     for (const p of pages as Array<{ page?: unknown; text?: unknown }>) {
@@ -26,4 +32,18 @@ export function collectReadPages(parts: UIMessage["parts"] | undefined): number[
     }
   }
   return [...set].sort((a, b) => a - b);
+}
+
+/** The pages a compacted read summary names: "[Read page 3, …" or "[Read pages 1–2, 5, …". */
+export function pagesInSummary(summary: string): number[] {
+  const m = /^\[Read pages? ([\d–\-, ]+?), \d+ chars/.exec(summary);
+  if (!m) return [];
+  const out: number[] = [];
+  for (const part of m[1]!.split(/,\s*/)) {
+    const [a, b] = part.split(/[–-]/).map(Number);
+    if (!Number.isInteger(a)) continue;
+    const end = Number.isInteger(b) ? b! : a!;
+    for (let p = a!; p <= end && out.length < MAX_PAGES; p += 1) out.push(p);
+  }
+  return out;
 }
