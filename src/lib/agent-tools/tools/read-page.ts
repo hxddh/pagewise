@@ -225,7 +225,8 @@ export function createReadPdfPageTool(
           }
 
           const askedPage = rawPage ?? distinctPages[0] ?? 1;
-          const resolvedFromLabel = label ? pageForLabel(doc.pageLabels ?? null, label) : null;
+          // Without printed labels, a label alone is a sheet number: "12" is page 12, not page 1 (v31.3).
+          const resolvedFromLabel = !label ? null : doc.pageLabels ? pageForLabel(doc.pageLabels, label) : rawPage === undefined && /^\d+$/.test(label.trim()) ? Number(label.trim()) : null;
           const page = resolvedFromLabel ?? askedPage;
           const labelUnmatched = Boolean(label && resolvedFromLabel === null);
           R.assertPageInBounds(doc, page);
@@ -316,17 +317,13 @@ export function createReadPdfPageTool(
             truncated,
             nextOffset: truncated ? consumedEnd : null,
             charCount: slice.length,
-            ...(limitedByBudget
-              ? { budgetExceeded: true, note: R.BUDGET_NOTE }
-              : text.length === 0
-                ? { note: R.EMPTY_PAGE_NOTE }
-                : source === "ocr"
-                  ? { note: R.OCR_TEXT_NOTE }
-                  : R.hasStruckMarkup(slice)
-                    ? { note: R.STRUCK_NOTE }
-                    : labelUnmatched
-                      ? { note: `Label "${label}" was not found; showing sheet page ${page}.` }
-                      : {}),
+            // An unmatched label is always said, whatever else the page needs said (v31.3).
+            ...((): { budgetExceeded?: true; note?: string } => {
+              const other = limitedByBudget ? R.BUDGET_NOTE : text.length === 0 ? R.EMPTY_PAGE_NOTE : source === "ocr" ? R.OCR_TEXT_NOTE : R.hasStruckMarkup(slice) ? R.STRUCK_NOTE : "";
+              const unmatched = labelUnmatched ? `Label "${label}" was not found; showing sheet page ${page}.` : "";
+              const note = [unmatched, other].filter(Boolean).join(" ");
+              return { ...(limitedByBudget ? { budgetExceeded: true as const } : {}), ...(note ? { note } : {}) };
+            })(),
             ...R.chargedAttachments(doc, path, [page], runGen, chargeBudget),
           };
         },

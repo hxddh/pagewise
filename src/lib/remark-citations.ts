@@ -1,4 +1,4 @@
-import { citationRe, isAbbreviationStop, parseCitation, sentenceEndRe } from "./citations";
+import { CITATION_CLOSE, CITATION_OPEN, citationRe, isAbbreviationStop, parseCitation, sentenceEndRe } from "./citations";
 import { claimBefore, coCitationsBefore } from "./answer-tables";
 
 export const CITATION_SCHEME = "pagewise-cite:";
@@ -171,7 +171,39 @@ function wrapClaimSpan(nodes: MdNode[]): MdNode[] {
   ];
 }
 
+const offsetOf = (n: MdNode, edge: "start" | "end") =>
+  (n.position as Record<string, { offset?: number } | undefined> | undefined)?.[edge]?.offset;
+
+// A marker whose quote GFM split into several nodes (a URL, an email, `code`, `__x__`, `[2](x)`) showed as raw
+// text: its nodes become one text node again, from the source (v31.3).
+function rejoinSplitMarkers(children: MdNode[], source: string): MdNode[] {
+  const out: MdNode[] = [];
+  for (let i = 0; i < children.length; i += 1) {
+    const [child, start, end] = [children[i]!, offsetOf(children[i]!, "start"), offsetOf(children[i]!, "end")];
+    const raw = child.type === "text" && start !== undefined && end !== undefined ? source.slice(start, end) : "";
+    const open = raw.lastIndexOf(CITATION_OPEN);
+    const closeAt = open >= 0 && !raw.slice(open).includes(CITATION_CLOSE) ? source.indexOf(CITATION_CLOSE, end) : -1;
+    const lineEnd = source.indexOf("\n", end);
+    // Only a marker: "财税〔[2024](x)〕3号" is a bracket around a link, and stays as parsed.
+    const marker = closeAt >= 0 && parseCitation(source.slice(start! + open + 1, closeAt)) !== null;
+    const j = !marker || (lineEnd >= 0 && lineEnd < closeAt) ? -1 : children.findIndex((c, k) => k > i && (offsetOf(c, "end") ?? -1) > closeAt);
+    if (j < 0) {
+      out.push(child);
+      continue;
+    }
+    const last = offsetOf(children[j]!, "end")!;
+    // Only the marker is taken from source: the prose around it keeps its parsed form (`&amp;` stays `&`).
+    const tail = children[j]!.type === "text" ? String(children[j]!.value) : "";
+    const value = String(child.value).slice(0, String(child.value).lastIndexOf(CITATION_OPEN)) +
+      source.slice(start! + open, closeAt + 1) + (tail.includes(CITATION_CLOSE) ? tail.slice(tail.indexOf(CITATION_CLOSE) + 1) : source.slice(closeAt + 1, last));
+    out.push({ type: "text", value, position: { start: { offset: start }, end: { offset: last } } });
+    i = j;
+  }
+  return out;
+}
+
 function transformInlineChildren(children: MdNode[], source: string): MdNode[] {
+  if (source) children = rejoinSplitMarkers(children, source);
   const pieces: Piece[] = [];
   let sawMarker = false;
   for (const child of children) {

@@ -252,11 +252,12 @@ export function buildDocumentMapInstructions(docPath: string | null, viewingPage
   if (doc.totalPages > 0) {
     const hasText = new Set(doc.pages.filter((p) => p.text.trim().length > 0).map((p) => p.page));
     const blank: number[] = [];
-    for (let p = 1; p <= doc.totalPages && blank.length <= 60; p += 1) {
-      if (!hasText.has(p)) blank.push(p);
-    }
+    for (let p = 1; p <= doc.totalPages; p += 1) if (!hasText.has(p)) blank.push(p);
     if (blank.length > 0) {
-      lines.push(`Unindexed/scan pp. ${formatCompactRanges(blank)}`);
+      // Every such page, in ranges: a cut list read as "the rest have text" (v31.3). Bounded, and says so when cut.
+      const ranges = formatCompactRanges(blank);
+      const shown = ranges.length > 400 ? `${ranges.slice(0, ranges.lastIndexOf(",", 400))}, … (${blank.length} pages in all)` : ranges;
+      lines.push(`Unindexed/scan pp. ${shown}`);
     }
   }
 

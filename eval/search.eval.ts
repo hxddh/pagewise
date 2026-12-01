@@ -15,7 +15,8 @@
 import { describe, expect, it } from "vitest";
 import { writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { searchForAgent, searchInDocument } from "../src/document/search";
+import { searchForAgent } from "../src/document/search";
+import { searchDocumentPages as searchInDocument } from "../src/lib/document-search";
 import { corpusFiles, loadDoc, OUT, type DumpDoc } from "./lib/corpus";
 import { QUESTIONS, type Question } from "./questions";
 
