@@ -19,7 +19,6 @@ export interface AppPreferences {
   theme: ThemeMode;
   locale: LocaleMode;
   lastSettingsTab: SettingsTab;
-  followAgentDefault: boolean;
   includeViewingPageDefault: boolean;
   previewQuality: PreviewQuality;
   /**
@@ -74,7 +73,6 @@ export const DEFAULT_PREFERENCES: AppPreferences = {
   theme: "dark",
   locale: "system",
   lastSettingsTab: "general",
-  followAgentDefault: true,
   includeViewingPageDefault: false,
   previewQuality: "crisp",
   // 18.0 lowered both scan budgets: the background sweep was 50 pages of billed
@@ -139,7 +137,6 @@ export function sanitizePreferences(raw: unknown): AppPreferences {
     theme: pick(saved.theme, THEME_MODES, DEFAULT_PREFERENCES.theme),
     locale: pick(saved.locale, LOCALE_MODES, DEFAULT_PREFERENCES.locale),
     lastSettingsTab: pick(saved.lastSettingsTab, SETTINGS_TABS, DEFAULT_PREFERENCES.lastSettingsTab),
-    followAgentDefault: bool(saved.followAgentDefault, DEFAULT_PREFERENCES.followAgentDefault),
     includeViewingPageDefault: bool(
       saved.includeViewingPageDefault,
       DEFAULT_PREFERENCES.includeViewingPageDefault,

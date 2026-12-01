@@ -130,7 +130,7 @@ const answerSse = (t) => chunk({ role: "assistant", content: t }) + chunk({}, "s
 function scriptedReply(step, q, dump) {
   const wordings = answerWordings(q);
   const searches = q.kind === "crossPage" ? [q.query, wordings[1] ?? q.query] : [q.query];
-  if (step <= searches.length) return toolCallSse("search_in_document", { query: searches[step - 1] });
+  if (step <= searches.length) return toolCallSse("search", { query: searches[step - 1] });
   const squash = (s) => s.normalize("NFKC").toLowerCase().replace(/[\s\-­‐-—'"‘’“”]/g, "");
   const pageOf = (w) => dump.pages.find((p) => squash(p.text).includes(squash(w)))?.page ?? 1;
   const zh = /[\u4e00-\u9fff]/.test(q.question);

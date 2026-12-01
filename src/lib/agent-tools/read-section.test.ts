@@ -24,21 +24,23 @@ function load(outline: DocHeading[], texts: Record<number, string> = {}, total =
   } as never);
 }
 
-type SectionOut = { section?: string; startPage?: number; text?: string; note?: string };
-const readSection = (args: Record<string, unknown>) =>
-  (createDocumentTools(newReadBudget()) as any).read_section.execute(args, options) as Promise<SectionOut>;
+type SectionOut = { section?: string; pages: Array<{ page: number; text?: string }> };
+const readSection = async (args: Record<string, unknown>) => {
+  const out = (await (createDocumentTools(newReadBudget()) as any).read.execute(args, options)) as SectionOut;
+  return { ...out, startPage: out.pages[0]?.page, text: out.pages.map((p) => p.text ?? "").join("\n") };
+};
 
 beforeEach(() => docCache.clear());
 
-describe("read_section", () => {
-  it("reaches the second of two headings with the same title through start", async () => {
+describe("read by section", () => {
+  it("reaches the second of two headings with the same title through pages", async () => {
     load([
       { title: "Chapter 1 Basics", page: 1, level: 1 },
       { title: "Exercises", page: 3, level: 2 },
       { title: "Chapter 2 Advanced", page: 5, level: 1 },
       { title: "Exercises", page: 8, level: 2 },
     ]);
-    const out = await readSection({ title: "Exercises", start: 8 });
+    const out = await readSection({ section: "Exercises", pages: 8 });
     expect(out.startPage).toBe(8);
     expect(out.text).toContain("PAGE-8 ");
     expect(out.text).not.toContain("PAGE-3 ");
@@ -53,7 +55,7 @@ describe("read_section", () => {
       ],
       { 4: "PAGE-4 We fit the model with METHODS-TAIL-SENTENCE.\n\n3 Results\nThe results show." },
     );
-    const out = await readSection({ title: "2 Methods" });
+    const out = await readSection({ section: "2 Methods" });
     expect(out.text).toContain("METHODS-TAIL-SENTENCE");
   });
 
@@ -62,7 +64,7 @@ describe("read_section", () => {
       { title: "Methods", page: 2, level: 1 },
       { title: "Statistical Methods", page: 6, level: 2 },
     ]);
-    const out = await readSection({ title: "Statistical Methods section" });
+    const out = await readSection({ section: "Statistical Methods section" });
     expect(out.section).toBe("Statistical Methods");
   });
 });

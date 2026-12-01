@@ -10,8 +10,11 @@ import { describeLabels } from "../../page-labels";
 import * as R from "../reading";
 import type { ReadBudget } from "../reading";
 
-/** The `document_outline` tool. Everything shared with the other five lives in ../reading. */
-export function createDocumentOutlineTool(
+/**
+ * The `outline` tool: the document's structure and where things are. Local and
+ * free, so never refused for budget (v33); facts only — no standing notes.
+ */
+export function createOutlineTool(
   budget: ReadBudget,
   chargeBudget: (runGen: number, chars: number) => void,
 ) {
@@ -41,9 +44,6 @@ export function createDocumentOutlineTool(
           // During fast-shell extraction the cache holds empty pages and no outline.
           await waitForDocumentExtraction(path);
           const doc = R.requireLoadedDoc(path);
-          if (budget.used >= budget.max) {
-            return { budgetExceeded: true, note: R.BUDGET_NOTE };
-          }
           const pages = docCache.getPages(path);
           const allStats = pages.map((p) => {
             const printedAs = R.printedLabel(doc, p.page);
@@ -79,20 +79,6 @@ export function createDocumentOutlineTool(
           const result = {
             totalPages: doc.totalPages || pages.length,
             totalChars,
-            suggestedChunkSize: R.DEFAULT_RANGE_MAX_CHARS,
-            needsChunking: totalChars > R.DEFAULT_RANGE_MAX_CHARS,
-            /*
-             * The per-page character counts used to be sent in full: 200 pages
-             * of {page, chars} measures 5,093 characters, about 1,273 tokens on
-             * every survey, and there is nothing a model does with "page 87 has
-             * 3,421 characters". What planning needs is already above —
-             * totalChars, needsChunking, suggestedChunkSize — and the readers
-             * handle chunking themselves through truncated/nextStart/nextOffset.
-             *
-             * What survives is the part that points somewhere: the R.densest
-             * pages, which is where a dense document's substance tends to be.
-             * The full list is still one flag away for anything that needs it.
-             */
             densestPages: R.densest(allStats),
             ...(includeStats
               ? {
@@ -104,16 +90,7 @@ export function createDocumentOutlineTool(
             // in the messages; the alternative — withdrawing the tool for the
             // rest of the run — changes the tool block and throws away the
             // cached prefix on every remaining step.
-            surveyNote: R.ONCE_SURVEYED_NOTE,
-            ...(statsOmitted > 0
-              ? {
-                  pageStatsOmitted: statsOmitted,
-                  pageStatsNote:
-                    `Per-page stats cover the first ${R.MAX_OUTLINE_PAGE_STATS} of ` +
-                    `${allStats.length} pages; use search_in_document or read_pdf_range ` +
-                    "to work with later pages.",
-                }
-              : {}),
+            ...(statsOmitted > 0 ? { pageStatsOmitted: statsOmitted } : {}),
             ...(bookmarks.length > 0 ? { bookmarks } : {}),
             ...(pageLabelsNote ? { pageLabelsNote } : {}),
             // Tables must be read whole — a reflowed table merges neighbouring
@@ -125,7 +102,7 @@ export function createDocumentOutlineTool(
             // already said which sentence matters and why, and an answer given
             // without that is an answer given with less than the reader has.
             ...R.documentNotes(doc),
-            // Without this, read_figure could only be reached by guessing that
+            // Without this, look could only be reached by guessing that
             // a page has a figure.
             ...(figurePages.length > 0
               ? {
@@ -155,7 +132,6 @@ export function createDocumentOutlineTool(
               ? {
                   unindexedPageCount: unindexedPages.length,
                   unindexedPages: R.compressPageRanges(unindexedPages),
-                  unindexedNote: R.UNINDEXED_NOTE,
                 }
               : {}),
           };

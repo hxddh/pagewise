@@ -64,7 +64,7 @@ await p.route("**/chat/completions", async (route) => {
   reqs.push(route.request().postDataJSON());
   step += 1;
   const sse = { status: 200, headers: { "content-type": "text/event-stream" } };
-  if (step === 1) return route.fulfill({ ...sse, body: toolCall("read_pdf_page", { page: 2 }) });
+  if (step === 1) return route.fulfill({ ...sse, body: toolCall("read", { pages: 2 }) });
   if (step === 2) return route.fulfill({ ...sse, body: answer(ANSWER) });
   return route.fulfill({ ...sse, body: answer("Understood.") });
 });

@@ -25,7 +25,6 @@ import type { ExportAvailability, ExportChoice } from "./components/ExportDialog
 import { visibleText } from "./lib/conversation-search";
 import { activeFindings, subscribeFindings } from "./lib/finding-store";
 import { useAppCommands } from "./hooks/useAppCommands";
-import { useFollowAgent } from "./hooks/useFollowAgent";
 import { useWorkbenchOverlays } from "./hooks/useWorkbenchOverlays";
 import { useWorkbenchPrefs } from "./hooks/useWorkbenchPrefs";
 import { openableRecentFiles } from "./lib/recent-files";
@@ -36,7 +35,7 @@ import { subscribeReviews, reviewRevision } from "./lib/claim-review";
 import { subscribeReclaimedSteer } from "./lib/agent-steering";
 import { SearchScopeProvider, focusMessageRow } from "./components/SearchScope";
 import { WorkspaceChromeProvider } from "./components/WorkspaceHeader";
-import { previewJumpToPage } from "./lib/preview-actions";
+import { previewJumpToPage, registerRevealAction } from "./lib/preview-actions";
 import { isOverlayOpen, isTypingTarget } from "./lib/shortcut-guards";
 import { useDraftSeed } from "./hooks/useDraftSeed";
 import { buildSmartStarters } from "./lib/smart-starters";
@@ -296,6 +295,11 @@ function AppContent() {
     },
     [jumpToDocumentPage, showToast],
   );
+  // The assistant's `show` tool turns the view the way a citation chip does (v33).
+  useEffect(() => {
+    registerRevealAction((page, rects, secondPage) => revealCitation(page, rects, undefined, secondPage));
+    return () => registerRevealAction(null);
+  }, [revealCitation]);
   const seedComposer = useDraftSeed(composerDraft, setComposerDraft);
   const askAboutSelection = useCallback(
     (text: string) => {
@@ -414,7 +418,6 @@ function AppContent() {
     if (paletteOpen) setPaletteEverOpened(true);
   }, [paletteOpen]);
 
-  useFollowAgent(prefs.followAgent, agent.messages.list, jumpToDocumentPage);
 
   // Global composer focus shortcuts (29.0): ⌘L / Ctrl+L anywhere, or `/` when
   // reading with no text input focused and no modal open.
@@ -728,8 +731,6 @@ function AppContent() {
             }}
             includeViewingPageDefault={prefs.includeViewingPage}
             onIncludeViewingPageDefaultChange={(value) => void prefs.setIncludeViewingPageDefault(value)}
-            followAgentDefault={prefs.followAgent}
-            onFollowAgentDefaultChange={(value) => void prefs.setFollowAgentDefault(value)}
             onScanAllPages={requestScanAll}
             onTestResult={(message, ok) => showToast(message, ok ? "success" : "error")}
             onSaveError={() => showToast(t("settings.saveFailed"), "error")}

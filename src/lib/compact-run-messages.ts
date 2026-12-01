@@ -55,49 +55,9 @@ function sizeOf(value: unknown): number {
   }
 }
 
-function pagesFromRangeText(raw: string): number[] {
-  const pages = new Set<number>();
-  for (const m of raw.matchAll(/^--- Page (\d+)\b[^\n]*---\n(?!\[already returned)/gm)) {
-    pages.add(Number(m[1]));
-  }
-  return [...pages];
-}
-
-/**
- * The pages whose full text a read result carries: ignores `alreadyRead` stubs
- * and `[already returned ...]` markers inside range results so `forgetDelivered`
- * never evicts a page whose real text is still live in an earlier kept result.
- */
-export function pagesInResult(value: unknown): number[] {
-  if (value && typeof value === "object" && !Array.isArray(value)) {
-    if ((value as { alreadyRead?: unknown }).alreadyRead === true) return [];
-    const text = (value as { text?: unknown }).text;
-    const pages = (value as { pages?: unknown }).pages;
-    if (Array.isArray(pages)) {
-      // Multi-page `read_pdf_page({ pages })`: prefer actual non-stub `--- Page N ---`
-      // headers from `text` so already-delivered stub blocks are not evicted while
-      // every newly delivered page `distinctPages[1..7]` IS freed for verbatim re-read (30.0).
-      if (typeof text === "string" && text.includes("--- Page ")) {
-        return pagesFromRangeText(text);
-      }
-      return pages.filter((p): p is number => typeof p === "number");
-    }
-    const page = (value as { page?: unknown }).page;
-    if (typeof page === "number" && typeof text === "string") {
-      if (text.length === 0 || text.startsWith("[already returned")) return [];
-      return [page];
-    }
-    if (typeof text === "string") return pagesFromRangeText(text);
-    return [];
-  }
-  if (typeof value === "string") return pagesFromRangeText(value);
-  return [];
-}
-
 export function compactRunMessages<M extends ModelMessageLike>(
   messages: readonly M[] | undefined,
   keepTokens: number = KEEP_RECENT_TOKENS,
-  onCompacted?: (pages: number[]) => void,
 ): readonly M[] | M[] {
   if (!messages || messages.length === 0) return messages ?? [];
 
@@ -197,8 +157,6 @@ export function compactRunMessages<M extends ModelMessageLike>(
       const id = typeof part.toolCallId === "string" ? part.toolCallId : "";
       const summary = compactToolOutput(name, inputById.get(id), value);
       if (summary === value) return part;
-      const pages = pagesInResult(value);
-      if (pages.length > 0) onCompacted?.(pages);
       messageChanged = true;
       changed = true;
       return { ...part, output: { type: "text", value: summary } };

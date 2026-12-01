@@ -9,7 +9,6 @@ import {
 import { beginAgentMessage, buildViewContextInstructions, clearAgentMessageContext } from "./agent-view-context";
 import { claimBefore, coCitationsBefore } from "./answer-tables";
 import { checkCitation, clearCitationChecks, tallyCitations, withClaim } from "./citation-check";
-import { compactRunMessages } from "./compact-run-messages";
 import { docCache } from "./doc-cache";
 import { clearFindingAnchors } from "./finding-anchors";
 import { polarityMismatch } from "./polarity-check";
@@ -100,61 +99,24 @@ describe("v30 hardened verification, agent compaction & reader selection upgrade
     void checkCitation;
   });
 
-  it("frees all pages of a compacted batch `read_pdf_page` result for re-reading & keeps per-page digests", () => {
+  it("keeps each page's digest when a multi-page read is shortened in history", () => {
     const batchOutput = {
-      pages: [2, 5, 9],
-      text:
-        "--- Page 2 ---\n# Deposit\n30% upfront " +
-        "x".repeat(900) +
-        "\n\n--- Page 5 ---\n# Balance\n70% due " +
-        "y".repeat(900) +
-        "\n\n--- Page 9 ---\n# Governing Law\nBeijing " +
-        "z".repeat(900),
+      pages: [
+        { page: 2, text: "# Deposit\n30% upfront " + "x".repeat(900) },
+        { page: 5, text: "# Delivery\n14 days " + "y".repeat(900) },
+        { page: 9, text: "# Governing Law\nNew York " + "z".repeat(900) },
+      ],
     };
-    const compactedPages = new Set<number>();
-    const msgs = [
-      {
-        role: "tool",
-        content: [
-          {
-            type: "tool-result",
-            toolCallId: "t0",
-            toolName: "read_pdf_page",
-            output: { type: "json", value: batchOutput },
-          },
-        ],
-      },
-      {
-        role: "assistant",
-        content: [{ type: "text", text: "reading more pages" }],
-      },
-      {
-        role: "tool",
-        content: [
-          {
-            type: "tool-result",
-            toolCallId: "t1",
-            toolName: "read_pdf_page",
-            output: { type: "json", value: { page: 21, text: "w".repeat(2_000) } },
-          },
-        ],
-      },
-    ];
-    compactRunMessages(msgs as never, 375, (pages) => {
-      for (const p of pages) compactedPages.add(p);
-    });
-    expect([...compactedPages].sort((a, b) => a - b)).toEqual([2, 5, 9]);
-
     const uiPruned = pruneToolOutputsForHistory([
       {
         id: "a1",
         role: "assistant",
         parts: [
           {
-            type: "tool-read_pdf_page",
+            type: "tool-read",
             toolCallId: "t0",
             state: "output-available",
-            input: { pages: [2, 5, 9] },
+            input: { pages: "2, 5, 9" },
             output: batchOutput,
           },
         ],
@@ -163,8 +125,8 @@ describe("v30 hardened verification, agent compaction & reader selection upgrade
       { id: "a2", role: "assistant", parts: [{ type: "text", text: "ok" }] },
     ] as never);
     const summaryText = JSON.stringify(uiPruned[0]);
+    expect(summaryText).toContain("pages 2, 5, 9");
     expect(summaryText).toContain("Deposit");
-    expect(summaryText).toContain("Governing Law");
   });
 
   it("pins 'Ask about this' draft selections while ignoring off-screen selections on other pages", () => {

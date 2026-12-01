@@ -274,11 +274,11 @@ export function isSuperseded(findings: readonly Finding[], id: string): boolean 
 /**
  * How many leading characters of an id identify a finding to the agent.
  *
- * `revise_finding` takes an id, and nothing ever gave the agent one. Within a
- * single run `note_finding` returns it, so the agent can correct what it just
+ * `record (replaces)` takes an id, and nothing ever gave the agent one. Within a
+ * single run `record` returns it, so the agent can correct what it just
  * wrote; across runs — which is the only reason this store is on disk — the
  * record note listed claims and pages and no identifier at all, while ending
- * with "use revise_finding to correct it". The instruction was unfollowable.
+ * with "use record (replaces) to correct it". The instruction was unfollowable.
  *
  * A full `crypto.randomUUID()` is 36 characters. Spending 38 of a 2,000-char
  * record budget per line on an identifier would take roughly a fifth of the
@@ -298,7 +298,7 @@ export function findingHandle(id: string): string {
 /**
  * Turn what the agent said back into a finding id.
  *
- * Exact ids still work — the agent has one for anything `note_finding` returned
+ * Exact ids still work — the agent has one for anything `record` returned
  * in this run — so the short handle is an addition, not a replacement. A prefix
  * matching more than one finding resolves to null: revising the wrong claim is
  * worse than refusing, because the record is what the next run is told.

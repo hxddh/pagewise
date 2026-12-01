@@ -44,87 +44,48 @@ export async function viewRectToPdfRect(
   };
 }
 
-export async function describeFigure(
-  path: string,
-  page: number,
-  figure: DocFigure,
-  signal?: AbortSignal,
-  question?: string,
-): Promise<string> {
-  const settings = await loadVisionSettings();
-  assertApiKeyForAgent(settings);
-
-  const bytes = await renderRegionToJpegBytes(
-    path,
-    page,
-    figure.rect,
-    FIGURE_MAX_EDGE,
-    FIGURE_QUALITY,
-    signal,
-  );
-  recordVisionCall(path);
-
-  const fetchSignal = signal
-    ? AbortSignal.any([signal, AbortSignal.timeout(FIGURE_TIMEOUT_MS)])
-    : AbortSignal.timeout(FIGURE_TIMEOUT_MS);
-
-  return (
-    await generateVisionText(settings, buildFigurePrompt(question), bytes, {
-      signal: fetchSignal,
-      mediaType: "image/jpeg",
-      attributeUsage: true,
-    })
-  ).trim();
-}
-
 /**
- * Inspect either an embedded figure crop or — when a page draws vector plots,
- * formulas, or diagrams without an XObject bitmap — the full rendered page.
+ * The image `look` sees (v33): a figure's or a region's box (absolute PDF
+ * coordinates), or the whole page; an image document is its own file. JPEG
+ * unless the file is an image already in a format models accept.
  */
-export async function describeFigureOrPage(
+export async function lookImage(
   path: string,
   doc: Pick<LoadedDocument, "kind">,
   page: number,
-  figure: DocFigure | undefined,
+  rect: DocFigure["rect"] | undefined,
+  signal?: AbortSignal,
+): Promise<{ bytes: Uint8Array; mediaType: string }> {
+  if (rect) {
+    return { bytes: await renderRegionToJpegBytes(path, page, rect, FIGURE_MAX_EDGE, FIGURE_QUALITY, signal), mediaType: "image/jpeg" };
+  }
+  if (doc.kind === "image") {
+    const raw = await readAuthorizedFileBytes(path, signal);
+    return ensureProviderCompatibleImage(raw, sniffImageType(raw) ?? "image/jpeg");
+  }
+  return { bytes: await renderPageToJpegBytes(path, page, FIGURE_MAX_EDGE, FIGURE_QUALITY, signal), mediaType: "image/jpeg" };
+}
+
+/**
+ * What the configured vision model sees in an image: for a main model that
+ * cannot take images itself, the one way `look` can see (billed).
+ */
+export async function describeImage(
+  path: string,
+  image: { bytes: Uint8Array; mediaType: string },
   question?: string,
   signal?: AbortSignal,
 ): Promise<string> {
-  if (figure) {
-    return describeFigure(path, page, figure, signal, question);
-  }
-
   const settings = await loadVisionSettings();
   assertApiKeyForAgent(settings);
-
-  let bytes: Uint8Array;
-  let mediaType = "image/jpeg";
-  if (doc.kind === "image") {
-    const raw = await readAuthorizedFileBytes(path, signal);
-    const compatible = await ensureProviderCompatibleImage(
-      raw,
-      sniffImageType(raw) ?? "image/jpeg",
-    );
-    bytes = compatible.bytes;
-    mediaType = compatible.mediaType;
-  } else {
-    bytes = await renderPageToJpegBytes(
-      path,
-      page,
-      FIGURE_MAX_EDGE,
-      FIGURE_QUALITY,
-      signal,
-    );
-  }
   recordVisionCall(path);
-
   const fetchSignal = signal
     ? AbortSignal.any([signal, AbortSignal.timeout(FIGURE_TIMEOUT_MS)])
     : AbortSignal.timeout(FIGURE_TIMEOUT_MS);
-
   return (
-    await generateVisionText(settings, buildFigurePrompt(question), bytes, {
+    await generateVisionText(settings, buildFigurePrompt(question), image.bytes, {
       signal: fetchSignal,
-      mediaType,
+      mediaType: image.mediaType,
       attributeUsage: true,
     })
   ).trim();

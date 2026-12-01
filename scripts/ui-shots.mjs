@@ -51,10 +51,10 @@ const TOOL_CALL_STREAM =
   chunk({
     role: "assistant",
     tool_calls: [
-      { index: 0, id: "t1", type: "function", function: { name: "read_pdf_page", arguments: "" } },
+      { index: 0, id: "t1", type: "function", function: { name: "read", arguments: "" } },
     ],
   }) +
-  chunk({ tool_calls: [{ index: 0, function: { arguments: '{"page":1}' } }] }) +
+  chunk({ tool_calls: [{ index: 0, function: { arguments: '{"pages":1}' } }] }) +
   chunk({}, "tool_calls") +
   "data: [DONE]\n\n";
 
@@ -107,7 +107,7 @@ const STRUCTURED_STREAM =
 /*
  * A second turn that writes to the record.
  *
- * `note_finding` carries a claim, the page, and the wording it rests on — and
+ * `record` carries a claim, the page, and the wording it rests on — and
  * that wording is really on page 1 of the fixture, so the whole chain runs for
  * real: the tool writes, `locateQuote` finds the words among the page's own
  * text runs, and `FindingLayer` underlines them. Nothing about the placement is
@@ -117,7 +117,7 @@ const NOTE_CALL_STREAM =
   chunk({
     role: "assistant",
     tool_calls: [
-      { index: 0, id: "t2", type: "function", function: { name: "note_finding", arguments: "" } },
+      { index: 0, id: "t2", type: "function", function: { name: "record", arguments: "" } },
     ],
   }) +
   chunk({
@@ -274,7 +274,7 @@ await page.keyboard.press("Enter");
 await page.waitForTimeout(6000);
 await shoot(page, "07b-answer-typography");
 
-// The record, written and then placed. Turn 3 calls `note_finding`; turn 4 is
+// The record, written and then placed. Turn 3 calls `record`; turn 4 is
 // the sentence that follows it.
 await page.unroute("**/chat/completions").catch(() => {});
 let noteTurn = 0;

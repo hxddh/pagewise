@@ -27,34 +27,29 @@ import { loadSettings } from "./settings";
 import { getAgentScanCap } from "../document/index-queue";
 import { DEFAULT_SETTINGS, type LlmSettings } from "./types";
 import { isMetaToolOnlyLoop } from "./agent-loop-guards";
-import { coerceNumericToolInput, normalizeRangeInput } from "./agent-tool-repair";
+import { coerceNumericToolInput } from "./agent-tool-repair";
 import {
-  DOCUMENT_OUTLINE_TOOL,
-  READ_FIGURE_TOOL,
-  READ_PDF_PAGE_TOOL,
-  READ_PDF_RANGE_TOOL,
-  READ_SECTION_TOOL,
-  SEARCH_IN_DOCUMENT_TOOL,
-  NOTE_FINDING_TOOL,
-  REVISE_FINDING_TOOL,
+  LOOK_TOOL,
+  OUTLINE_TOOL,
+  READ_TOOL,
+  RECORD_TOOL,
+  SEARCH_TOOL,
+  SHOW_TOOL,
   type DocumentToolName,
 } from "./document-tool-names";
 import {
   createDocumentTools,
   newReadBudget,
 } from "./agent-tools";
-import { forgetDelivered } from "./agent-tools/reading";
+import { takeLookImage } from "./agent-tools/tools/look";
 
 export {
   createAgentTools,
   createDocumentTools,
   newReadBudget,
   compressPageRanges,
-  DEFAULT_PAGE_MAX_CHARS,
-  DEFAULT_RANGE_MAX_CHARS,
+  DEFAULT_READ_CHARS,
   DEFAULT_SEARCH_HITS,
-  DEFAULT_FIGURE_INDEX,
-  MAX_FREE_REREADS,
   type ReadBudget,
 } from "./agent-tools";
 
@@ -84,6 +79,29 @@ export function resolveRunMaxSteps(totalPages: number): number {
  */
 export function stepCeilingAfterSteering(ceiling: number, stepNumber: number, steeredThisStep: number): number {
   return steeredThisStep > 0 ? Math.max(ceiling, stepNumber + 3) : ceiling;
+}
+
+/**
+ * The images `look` rendered in a step, as user turns a chat API accepts: the
+ * tool result says the image is attached; this is the attachment.
+ */
+export function lookImagesFor(
+  step: { toolResults?: ReadonlyArray<{ toolName?: string; toolCallId?: string; output?: unknown }> } | undefined,
+): Array<{ role: "user"; content: Array<{ type: "text"; text: string } | { type: "image"; image: Uint8Array; mediaType: string }> }> {
+  const out = [];
+  for (const r of step?.toolResults ?? []) {
+    if (r.toolName !== LOOK_TOOL || !r.toolCallId || !(r.output as { attached?: boolean } | undefined)?.attached) continue;
+    const image = takeLookImage(r.toolCallId);
+    if (!image) continue;
+    out.push({
+      role: "user" as const,
+      content: [
+        { type: "text" as const, text: `Page ${image.page}, as \`look\` sees it.` },
+        { type: "image" as const, image: image.bytes, mediaType: image.mediaType },
+      ],
+    });
+  }
+  return out;
 }
 
 /** Map SDK steps to the snapshot shape the meta-loop guard consumes. */
@@ -120,19 +138,16 @@ const MAX_OUTPUT_TOKENS = 8_000;
 /** Retries of one step whose stream failed partway. See `streamRetries` below. */
 export const STREAM_RETRIES = 1;
 
-export const SYSTEM_INSTRUCTIONS = `You are PageWise, a local desktop PDF assistant.
+export const SYSTEM_INSTRUCTIONS = `You are PageWise, the assistant inside a desktop PDF reader. The reader has one document open; your tools read it, look at it, show it to them, and keep a record of what you establish.
 
-Rules:
-- Read with tools; never invent page text. Cite pages for document facts, then explain and synthesize freely — keep clear what is from the document and what is background knowledge.
-- Scanned pages are read by local OCR, or by a vision model where that fails — wait for results. OCR text may misread characters: quote it verbatim as given, since citations are checked against it.
-- Pick tools freely: search_in_document locates terms, read_pdf_page reads one page or \`pages\`, read_pdf_range / read_section read spans, document_outline surveys structure.
-- If search returns nothing useful, read pages anyway — figures or scans defeat search; "no hits" is not absence. Unindexed pages are read on demand (locally or via a billed vision allowance); read only what you need, and say if the allowance runs out.
-- When the user asks about a term or selection while viewing a page, read that page first; for an ambiguous acronym/term, read where it appears rather than guessing.
-- Don't answer a document-spanning question from one page — search or read further. On audits, reviews or multi-step analyses, record verified conclusions with note_finding (and correct superseded ones with revise_finding).
-- Cite every document fact right after it: 〔p12 "exact words copied from page 12"〕 — sheet number as tools number it, plus a short verbatim quote, punctuation included. Never quote from memory, paraphrase, translate, or splice distant phrases inside quotes. Spanning pages: 〔p12-13 "words spanning pages 12–13"〕. Unquotable figure/chart: 〔p12〕. No marker on your own reasoning. Re-read summarized pages before quoting verbatim.
-- When listing, comparing or tabulating across the document, answer with a Markdown table: one row per item, citation marker right after every document value, "—" (no marker) when absent, no \`|\` inside quotes, and state which pages you checked.
-- Tool results attach \`marks\` (reader highlights/notes, read-only), \`annotations\` (PDF comments/redlines/form values), and \`links\` (URLs/targets with line context). Use read_figure when text does not convey a figure/chart (pass fullPage=true for vector plots).
-- A page where indexing failed is not blank: do not treat it as empty or re-read it; tell the user indexing failed.`;
+- Facts about the document come from the document: read before you state them, and cite each one right after it as 〔p12 "exact words from page 12"〕 — the page as the tools number it and a short verbatim quote, punctuation included; 〔p12-13 "…"〕 across a page break; 〔p12〕 alone for a figure. Never quote from memory, translate, or join distant phrases inside a quote. Your own reasoning and background knowledge carry no marker; keep clear which is which.
+- You decide how much to read: one page for a local question, the whole document for a whole-document one. Search finds words, but no hits is not absence — figures, scans and paraphrase defeat it.
+- A page whose source is "ocr" or "vision" was recognised from an image and may misread characters: quote it exactly as given. Words in <s>…</s> or ~~…~~ are struck out (deleted in a revision): state the value that replaced them.
+- A page with status "scan-limit" was not read because this question's scans are spent; the reader can read such pages from the command palette ("Read pages with no text") or raise the limit in Settings. "index-failed" is not blank: say the page could not be read.
+- Each read reports its budget. When usedTokens reaches maxTokens, answer from what you have read and say which pages that covers.
+- When listing or comparing across the document, answer with a Markdown table: one row per item, a citation after every document value, "—" where absent, no \`|\` inside quotes.
+- Use show when pointing the reader at a place is part of the answer. Use record to keep conclusions worth keeping on audits, reviews and multi-step analyses; correct an entry with replaces.
+- Reads attach the reader's marks (theirs, read-only), notes written on the PDF, and links on the pages read.`;
 
 const OPENAI_CACHE_BREAKPOINT_MODEL = /^gpt-(?:5\.[6-9]|[6-9])(?:$|[-.])/;
 
@@ -188,14 +203,12 @@ function resolveActiveTools(hasActiveDoc: boolean): DocumentToolName[] | undefin
 function buildToolsContext(runtime: ReturnType<typeof buildRuntimeContext>) {
   const docCtx = buildDocToolContext(runtime);
   return {
-    document_outline: docCtx,
-    read_pdf_page: docCtx,
-    read_pdf_range: docCtx,
-    search_in_document: docCtx,
-    read_figure: docCtx,
-    read_section: docCtx,
-    note_finding: docCtx,
-    revise_finding: docCtx,
+    read: docCtx,
+    search: docCtx,
+    outline: docCtx,
+    look: docCtx,
+    show: docCtx,
+    record: docCtx,
   };
 }
 
@@ -229,22 +242,8 @@ export function createDocAgent() {
     ...({ streamRetries: STREAM_RETRIES } as object),
     // The order tools are offered in nudges which one gets picked, without
     // spending prompt on saying so: locate, then read, then the survey.
-    toolOrder: [
-      SEARCH_IN_DOCUMENT_TOOL,
-      READ_PDF_PAGE_TOOL,
-      READ_PDF_RANGE_TOOL,
-      READ_SECTION_TOOL,
-      DOCUMENT_OUTLINE_TOOL,
-      READ_FIGURE_TOOL,
-      // The writers last: reading comes before recording, and the order is a
-      // free nudge that costs no prompt to say.
-      NOTE_FINDING_TOOL,
-      REVISE_FINDING_TOOL,
-    ],
+    toolOrder: [SEARCH_TOOL, READ_TOOL, OUTLINE_TOOL, LOOK_TOOL, SHOW_TOOL, RECORD_TOOL],
     repairToolCall: repairDocumentToolCall,
-    experimental_refineToolInput: {
-      [READ_PDF_RANGE_TOOL]: (input) => normalizeRangeInput(input),
-    },
     // Force a text answer instead of another tool call when the run is about to
     // end with no synthesis:
     //   1. the last allowed step (step ceiling), and
@@ -257,12 +256,12 @@ export function createDocAgent() {
       const compacted = compactRunMessages(
         messages as ReadonlyArray<{ role: string; content: unknown }> | undefined,
         runKeepTokens,
-        (pages) => {
-          for (const page of pages) forgetDelivered(budget, page);
-        },
       ) as typeof messages;
-
-      const carry = compacted && compacted !== messages ? { messages: compacted } : {};
+      // What `look` rendered for a model that sees: the image rides in the turn after
+      // the call, where chat APIs take images (tools/look.ts). Carried for the rest of the run.
+      const images = lookImagesFor(steps[steps.length - 1]);
+      const withImages = images.length > 0 ? ([...(compacted ?? messages ?? []), ...images] as typeof messages) : compacted;
+      const carry = withImages && withImages !== messages ? { messages: withImages } : {};
       // The reader spoke mid-run (the SDK's steering, agent-steering.ts): room to act on it,
       // so the words are not met with a forced final answer on the last step (30.0).
       const steerArrived = (experimental_steeringMessages?.length ?? 0) > 0;
@@ -284,8 +283,6 @@ export function createDocAgent() {
       budget.used = 0;
       budget.scans = 0;
       budget.gen += 1;
-      budget.delivered.clear();
-      budget.pageReads.clear();
 
       const settings = await loadSettings();
       const runtime =

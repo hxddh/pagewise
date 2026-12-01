@@ -213,7 +213,7 @@ describe("v28 regressions", () => {
 
   describe("tool repair", () => {
     it("repairs string figure index and scalar/CSV pages in tool inputs", () => {
-      expect(coerceNumericToolInput('{"page":"3","index":"1"}')).toBe('{"page":3,"index":1}');
+      expect(coerceNumericToolInput('{"page":"3","figure":"1"}')).toBe('{"page":3,"figure":1}');
       expect(coerceNumericToolInput('{"pages":"2, 4"}')).toBe('{"pages":[2,4]}');
       expect(coerceNumericToolInput('{"pages":7}')).toBe('{"pages":[7]}');
     });

@@ -76,34 +76,23 @@ describe("attachments beside a read", () => {
     docCache.clear();
   });
 
-  it("does not resend a deduplicated page's marks", async () => {
-    const first = await call(tools, "read_pdf_range", { start: 1, end: 3, maxChars: 90_000 });
-    expect((first.marks as MarkOut[] | undefined)?.length).toBe(1);
-
-    // Second pass: every page comes back as a marker, so nothing is delivered
-    // and there is nothing for an attachment to hang on.
-    const again = await call(tools, "read_pdf_range", { start: 1, end: 3, maxChars: 90_000 });
-    expect(String(again.text)).not.toContain(PAGE_TEXT(2));
-    expect(again.marks).toBeUndefined();
-  });
-
-  it("still carries marks for the pages a mixed range does deliver", async () => {
-    await call(tools, "read_pdf_page", { page: 3 });
-    // Page 3 is a marker this time; pages 1-2 are new, and page 2 has the mark.
-    const range = await call(tools, "read_pdf_range", { start: 1, end: 3, maxChars: 90_000 });
+  it("carries marks for the pages a read delivers, and only those", async () => {
+    const range = await call(tools, "read", { pages: "1-3", maxChars: 60_000 });
     expect((range.marks as MarkOut[] | undefined)?.map((m) => m.page)).toEqual([2]);
+    const other = await call(tools, "read", { pages: 3 });
+    expect(other.marks).toBeUndefined();
   });
 
   it("carries a mark as a pointer, not a second copy of the passage", async () => {
-    const read = await call(tools, "read_pdf_page", { page: 2 });
+    const read = await call(tools, "read", { pages: 2 });
     const mark = (read.marks as MarkOut[])[0]!;
     // The whole passage is already in the page text of this very result.
     expect(mark.text.length).toBeLessThanOrEqual(121);
-    expect(String(read.text)).toContain(PAGE_TEXT(2).slice(0, 40));
+    expect(JSON.stringify(read.pages)).toContain(PAGE_TEXT(2).slice(0, 40));
   });
 
   it("keeps the reader's own words whole — the note is not the page's text", async () => {
-    const read = await call(tools, "read_pdf_page", { page: 2 });
+    const read = await call(tools, "read", { pages: 2 });
     const mark = (read.marks as MarkOut[])[0]!;
     expect(mark.note).toBe("worth comparing");
   });

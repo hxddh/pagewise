@@ -28,8 +28,6 @@ interface GeneralSettingsProps {
   includeViewingPageDefault: boolean;
   onIncludeViewingPageDefaultChange: (value: boolean) => void;
   /** Reading follows the assistant: a preference, set from the Reading group. */
-  followAgentDefault: boolean;
-  onFollowAgentDefaultChange: (value: boolean) => void;
   /** Read every page that still has no text (the whole-document scan). */
   onScanAllPages?: () => void;
   onPreferencesSaved?: () => Promise<void>;
@@ -92,8 +90,6 @@ function PillRow<T extends string>({
 export function GeneralSettings({
   includeViewingPageDefault,
   onIncludeViewingPageDefaultChange,
-  followAgentDefault,
-  onFollowAgentDefaultChange,
   onScanAllPages,
   onPreferencesSaved,
   onLlmSettingsSaved,
@@ -203,17 +199,6 @@ export function GeneralSettings({
           }))}
           onChange={(id) => void onReadingScale(Number(id))}
         />
-        <label className="settings-row-toggle">
-          <div>
-            <span className="settings-row-title">{t("settings.followAgent")}</span>
-            <span className="settings-row-hint">{t("settings.followAgentHint")}</span>
-          </div>
-          <input
-            type="checkbox"
-            checked={followAgentDefault}
-            onChange={(e) => void onFollowAgentDefaultChange(e.target.checked)}
-          />
-        </label>
         <label className="settings-row-toggle">
           <div>
             <span className="settings-row-title">{t("settings.localOcr")}</span>

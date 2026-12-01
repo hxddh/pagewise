@@ -46,7 +46,7 @@ export const RECORD_CHAR_BUDGET = 2_000;
 /**
  * One line per claim: its handle, then the pages, then what was established.
  *
- * The handle is what makes `revise_finding` callable at all. Its schema takes
+ * The handle is what makes `record (replaces)` callable at all. Its schema takes
  * "the finding being replaced", and before this the record note named no
  * finding — it listed claims and pages and then told the agent to correct them
  * with a tool that needs an identifier it had never been given. The final
@@ -136,7 +136,7 @@ export function buildRecordInstructions(path: string | null): string {
         `${lines.join("\n")}${omittedTail(omitted)}\n` +
         `Treat these as known. Do not re-read those pages just to work them out again — ` +
         `read when the question needs text you do not have, or when you suspect one of ` +
-        `these is wrong, and then use revise_finding with the id in brackets to correct it.`;
+        `these is wrong, and then record the correction with replaces set to the id in brackets.`;
     }
   }
 
@@ -159,7 +159,7 @@ export function buildRecordInstructions(path: string | null): string {
         `the page they cite:\n` +
         `${lines.join("\n")}${omittedTail(omitted)}\n` +
         `Do not treat these as established. If the question depends on one, read the ` +
-        `cited page first; then use revise_finding with the id in brackets to restate it ` +
+        `cited page first; then record it again with replaces set to the id in brackets, restated ` +
         `from what the page says now, or to correct it.`;
     }
   }

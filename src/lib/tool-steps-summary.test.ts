@@ -32,7 +32,7 @@ describe("summarizeToolSteps", () => {
   it("does not aggregate a single step", () => {
     const steps: ToolStepInfo[] = [
       {
-        toolName: "search_in_document",
+        toolName: "search",
         bucket: "search",
         label: "已搜索“foo”",
         key: "search:foo",
@@ -46,7 +46,7 @@ describe("summarizeToolSteps", () => {
 
   it("aggregates repeated searches", () => {
     const mk = (query: string): ToolStepInfo => ({
-      toolName: "search_in_document",
+      toolName: "search",
       bucket: "search",
       label: `已搜索“${query}”`,
       key: `search:${query}`,
@@ -69,14 +69,14 @@ describe("summarizeToolSteps", () => {
     const s = summarizeToolSteps(
       [
         {
-          toolName: "search_in_document",
+          toolName: "search",
           bucket: "search",
           label: "已搜索“a”",
           key: "search:a",
           running: false,
         },
         {
-          toolName: "read_pdf_page",
+          toolName: "read",
           bucket: "read",
           label: "已读取第 3 页",
           key: "read:3",
@@ -99,17 +99,17 @@ describe("summarizeToolSteps", () => {
     const s = summarizeToolSteps(
       [
         {
-          toolName: "search_in_document",
+          toolName: "search",
           bucket: "search",
           label: "已搜索“南京博物院”",
           key: "search:南京博物院",
           running: false,
         },
         {
-          toolName: "read_pdf_page",
+          toolName: "read",
           bucket: "read",
           label: "正在阅读页面…",
-          key: "read_pdf_page:tc2",
+          key: "read:tc2",
           running: true,
         },
       ],
@@ -124,8 +124,8 @@ describe("summarizeToolSteps", () => {
 describe("segmentMessageParts", () => {
   it("groups consecutive tool parts", () => {
     const parts = [
-      { type: "tool-search_in_document", toolCallId: "1", state: "output-available" },
-      { type: "tool-read_pdf_page", toolCallId: "2", state: "output-available" },
+      { type: "tool-search", toolCallId: "1", state: "output-available" },
+      { type: "tool-read", toolCallId: "2", state: "output-available" },
       { type: "text", text: "answer" },
     ] as unknown as UIMessage["parts"];
 
@@ -139,14 +139,14 @@ describe("segmentMessageParts", () => {
     const parts = [
       { type: "step-start" },
       {
-        type: "tool-search_in_document",
+        type: "tool-search",
         toolCallId: "1",
         state: "output-available",
         input: { query: "南京博物院" },
       },
       { type: "step-start" },
       {
-        type: "tool-search_in_document",
+        type: "tool-search",
         toolCallId: "2",
         state: "output-available",
         input: { query: "南京博物院" },
@@ -165,21 +165,21 @@ describe("segmentMessageParts", () => {
   it("groups tools separated by reasoning parts", () => {
     const parts = [
       {
-        type: "tool-search_in_document",
+        type: "tool-search",
         toolCallId: "1",
         state: "output-available",
         input: { query: "江南春" },
       },
       { type: "reasoning", text: "planning next search" },
       {
-        type: "tool-search_in_document",
+        type: "tool-search",
         toolCallId: "2",
         state: "output-available",
         input: { query: "江南春" },
       },
       { type: "tool-list_documents", toolCallId: "3", state: "output-available" },
       {
-        type: "tool-document_outline",
+        type: "tool-outline",
         toolCallId: "4",
         state: "output-available",
       },
@@ -203,7 +203,7 @@ describe("segmentMessageParts", () => {
     const parts = [
       { type: "text", text: "让我搜索一下" },
       {
-        type: "tool-search_in_document",
+        type: "tool-search",
         toolCallId: "1",
         state: "output-available",
         input: { query: "江南春" },
@@ -225,7 +225,7 @@ describe("segmentMessageParts", () => {
 describe("toolStepLabel", () => {
   it("builds stable keys for search queries", () => {
     const { key, bucket } = toolStepLabel(
-      "search_in_document",
+      "search",
       { query: "测试" },
       t,
     );
@@ -236,20 +236,21 @@ describe("toolStepLabel", () => {
 
 describe("page anchors on tool steps", () => {
   it("carries the page a read went to, so the step list can lead back to it", () => {
-    expect(toolStepLabel("read_pdf_page", { page: 12 }, t).page).toBe(12);
-    expect(toolStepLabel("read_pdf_range", { start: 8, end: 14 }, t).page).toBe(8);
+    expect(toolStepLabel("read", { pages: 12 }, t).page).toBe(12);
+    expect(toolStepLabel("read", { pages: "8-14" }, t).page).toBe(8);
+    expect(toolStepLabel("read", { pages: "3, 9" }, t).page).toBe(3);
   });
 
   it("has no page for steps that did not go to one", () => {
-    expect(toolStepLabel("search_in_document", { query: "revenue" }, t).page).toBeUndefined();
-    expect(toolStepLabel("document_outline", {}, t).page).toBeUndefined();
+    expect(toolStepLabel("search", { query: "revenue" }, t).page).toBeUndefined();
+    expect(toolStepLabel("outline", {}, t).page).toBeUndefined();
   });
 
   it("keeps the anchor on the summarized detail rows", () => {
     const steps = [
-      { toolName: "read_pdf_page", bucket: "read" as const, label: "p12", key: "read:12", running: false, page: 12 },
-      { toolName: "read_pdf_page", bucket: "read" as const, label: "p12", key: "read:12", running: false, page: 12 },
-      { toolName: "search_in_document", bucket: "search" as const, label: "s", key: "search:x", running: false },
+      { toolName: "read", bucket: "read" as const, label: "p12", key: "read:12", running: false, page: 12 },
+      { toolName: "read", bucket: "read" as const, label: "p12", key: "read:12", running: false, page: 12 },
+      { toolName: "search", bucket: "search" as const, label: "s", key: "search:x", running: false },
     ];
     const { details } = summarizeToolSteps(steps, t);
     const read = details.find((d) => d.label === "p12");
@@ -260,20 +261,18 @@ describe("page anchors on tool steps", () => {
 });
 
 describe("every document tool has its own step sentence (21.0)", () => {
-  // `read_figure`, `read_section`, `note_finding` and `revise_finding` had
+  // `read_figure`, `read_section`, `note_finding` and `revise_finding` (now look, read and record) had
   // sentences in the catalogue — their progress lines used them — and fell to
   // "Working…" in the step list. A tool added without a case here fails this.
   const tKeys = (key: string, vars?: Record<string, string | number>) =>
     vars ? `${key}:${JSON.stringify(vars)}` : key;
   const inputs: Record<string, unknown> = {
-    read_pdf_page: { page: 2 },
-    read_pdf_range: { start: 1, end: 3 },
-    read_section: { title: "Terms" },
-    read_figure: { page: 4 },
-    search_in_document: { query: "fee" },
-    document_outline: {},
-    note_finding: { claim: "x", pages: [1] },
-    revise_finding: { id: "abc123", claim: "y" },
+    read: { pages: "1-3" },
+    search: { query: "fee" },
+    outline: {},
+    look: { page: 4 },
+    show: { page: 4 },
+    record: { claim: "x", pages: [1] },
   };
 
   it.each(DOCUMENT_TOOL_NAMES.map((name) => [name]))("%s", (name) => {
@@ -283,8 +282,9 @@ describe("every document tool has its own step sentence (21.0)", () => {
   });
 
   it("names the page of a figure and the title of a section", () => {
-    expect(toolStepLabel("read_figure", { page: 4 }, tKeys).label).toBe('agent.activityFigure:{"page":4}');
-    expect(toolStepLabel("read_figure", { page: 4 }, tKeys).page).toBe(4);
-    expect(toolStepLabel("read_section", { title: "Terms" }, tKeys).bucket).toBe("read");
+    expect(toolStepLabel("look", { page: 4 }, tKeys).label).toBe('agent.activityFigure:{"page":4}');
+    expect(toolStepLabel("look", { page: 4 }, tKeys).page).toBe(4);
+    expect(toolStepLabel("read", { section: "Terms" }, tKeys).label).toBe('agent.activityReadSection:{"title":"Terms"}');
+    expect(toolStepLabel("read", { section: "Terms" }, tKeys).bucket).toBe("read");
   });
 });

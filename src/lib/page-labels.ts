@@ -4,7 +4,7 @@
  * A book's front matter is numbered i, ii, iii; its body restarts at 1. So the
  * page whose footer reads "47" is the 59th sheet, and every number the reader
  * says out loud is off by twelve from every number the app counts in. PageWise
- * had no notion of this at all: `read_pdf_page`'s own test says "Models cite
+ * had no notion of this at all: `read`'s own test says "Models cite
  * printed page numbers, which run ahead of physical ones" and then leaves the
  * model to guess the offset.
  *
@@ -104,7 +104,7 @@ export function formatPageHeaderLabel(
  * a normal book — front matter, then a restart — and it is enough for the model
  * to recognize that a number the reader says may be printed rather than
  * positional. It is NOT enough to do the arithmetic with, and is not meant to
- * be: `read_pdf_page` takes the printed number directly.
+ * be: `read` takes the printed number directly.
  */
 export function describeLabels(labels: readonly string[] | null): string {
   if (!labels || labels.length === 0) return "";
@@ -113,7 +113,7 @@ export function describeLabels(labels: readonly string[] | null): string {
   return (
     `Printed page numbers in this document do not match its physical order — ` +
     `sheet ${first + 1} is printed "${labels[first]}". When the reader cites a page ` +
-    `number they read off the page, pass it to read_pdf_page as \`label\`; pass \`page\` ` +
+    `number they read off the page, pass it to read as \`label\`; pass \`pages\` ` +
     `only for a position you worked out yourself.`
   );
 }

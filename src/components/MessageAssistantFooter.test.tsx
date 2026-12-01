@@ -167,7 +167,7 @@ describe("keeping an answer, after turning away and back", () => {
   const backend = useMemoryStoreBackend();
   const doc = { path: PATH, name: "contract.pdf", kind: "pdf", pages: [], totalPages: 10, stamp: "s1" } as LoadedDocument;
   const readPage = (page: number) =>
-    ({ type: "tool-read_pdf_page", toolCallId: `r${page}`, state: "output-available", input: { page }, output: {} }) as never;
+    ({ type: "tool-read", toolCallId: `r${page}`, state: "output-available", input: { pages: page }, output: { pages: [{ page, text: "x" }] } }) as never;
   const settled = (text: string): PageWiseUIMessage =>
     ({
       id: "a1",

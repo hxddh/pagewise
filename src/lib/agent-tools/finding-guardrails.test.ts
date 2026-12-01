@@ -53,26 +53,26 @@ beforeEach(async () => {
 
 describe("the assistant's record stays traceable to the page (v32)", () => {
   it("refuses a claim on a page with text but no quoted wording", async () => {
-    const out = await tools().note_finding!.execute({ pages: [1], claim: "Rent is 5,000 a month." }, options);
+    const out = await tools().record!.execute({ pages: [1], claim: "Rent is 5,000 a month." }, options);
     expect(out.recorded).toBe(false);
     expect(String(out.reason)).toMatch(/evidence/);
     expect(getFindings(PATH)).toHaveLength(0);
   });
 
   it("refuses evidence the page does not carry, so the model re-quotes", async () => {
-    const out = await tools().note_finding!.execute({ pages: [1], claim: "Rent is 6,000.", evidence: "rent of 6,000" }, options);
+    const out = await tools().record!.execute({ pages: [1], claim: "Rent is 6,000.", evidence: "rent of 6,000" }, options);
     expect(out.recorded).toBe(false);
     expect(getFindings(PATH)).toHaveLength(0);
   });
 
   it("records a claim whose wording is on its page", async () => {
-    const out = await tools().note_finding!.execute({ pages: [1], claim: "Rent is 5,000 a month.", evidence: "rent of 5,000 per month" }, options);
+    const out = await tools().record!.execute({ pages: [1], claim: "Rent is 5,000 a month.", evidence: "rent of 5,000 per month" }, options);
     expect(out.recorded).toBe(true);
     expect(getFindings(PATH)).toHaveLength(1);
   });
 
   it("still keeps a claim on a page with no text layer, as unverified", async () => {
-    const out = await tools().note_finding!.execute({ pages: [2], claim: "The scan shows a signature." }, options);
+    const out = await tools().record!.execute({ pages: [2], claim: "The scan shows a signature." }, options);
     expect(out.recorded).toBe(true);
   });
 
@@ -81,11 +81,11 @@ describe("the assistant's record stays traceable to the page (v32)", () => {
     const theirs = addFinding(PATH, { pages: [1], claim: "Rent due on the first.", evidence: "due on the first day", stamp: "s" })!;
     confirmFinding(PATH, theirs.id, true, "s");
     for (const id of [mine.id, theirs.id]) {
-      const out = await tools().revise_finding!.execute(
-        { id, pages: [3], claim: "Notice is ninety days.", evidence: "ninety days' written notice" },
+      const out = await tools().record!.execute(
+        { replaces: id, pages: [3], claim: "Notice is ninety days.", evidence: "ninety days' written notice" },
         options,
       );
-      expect(out.revised).toBe(false);
+      expect(out.recorded).toBe(false);
       expect(String(out.reason)).toMatch(/reader/);
     }
     expect(getFindings(PATH).every((f) => !f.supersedes)).toBe(true);
@@ -95,10 +95,10 @@ describe("the assistant's record stays traceable to the page (v32)", () => {
     addMark(PATH, { page: 3, rects: [{ x: 1, y: 1, width: 5, height: 5 }], text: "written notice", note: "check the courier clause", stamp: "s" });
     addFinding(PATH, { pages: [1], claim: "Late fees apply after five days.", evidence: "due on the first day", stamp: "s" });
     const t = tools();
-    const marks = await t.search_in_document!.execute({ query: "courier" }, options);
-    expect(JSON.stringify(marks.hits)).toContain("[mark]");
-    const record = await t.search_in_document!.execute({ query: "late fees" }, options);
-    expect(JSON.stringify(record.hits)).toContain("[record]");
+    const marks = await t.search!.execute({ query: "courier" }, options);
+    expect((marks.hits as Array<{ in: string }>).map((h) => h.in)).toContain("mark");
+    const record = await t.search!.execute({ query: "late fees" }, options);
+    expect((record.hits as Array<{ in: string }>).map((h) => h.in)).toContain("record");
   });
 });
 
@@ -112,7 +112,7 @@ describe("a document closed while the assistant's evidence was checked (Codex on
       forgetFindings(PATH);
       return { status: "located", anchor: { page: 1, rects: [], bounds: { x: 0, y: 0, width: 1, height: 1 } } } as never;
     });
-    const out = await tools().note_finding!.execute(
+    const out = await tools().record!.execute(
       { pages: [1], claim: "Rent is 5,000 a month.", evidence: "rent of 5,000 per month" },
       options,
     );
@@ -129,11 +129,11 @@ describe("a confirmation that lands while the assistant's evidence is read (Code
       confirmFinding(PATH, theirs.id, true, "s");
       return { status: "located", anchor: { page: 1, rects: [], bounds: { x: 0, y: 0, width: 1, height: 1 } } } as never;
     });
-    const out = await tools().revise_finding!.execute(
-      { id: theirs.id, pages: [1], claim: "Rent is due on the first day.", evidence: "due on the first day" },
+    const out = await tools().record!.execute(
+      { replaces: theirs.id, pages: [1], claim: "Rent is due on the first day.", evidence: "due on the first day" },
       options,
     );
-    expect(out.revised).toBe(false);
+    expect(out.recorded).toBe(false);
     expect(getFindings(PATH).every((f) => !f.supersedes)).toBe(true);
   });
 });

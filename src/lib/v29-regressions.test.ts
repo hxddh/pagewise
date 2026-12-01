@@ -66,110 +66,7 @@ describe("v29.0 regressions", () => {
     expect(hideOpenCitation(streaming)).toBe("结论成立");
   });
 
-  it("reads multiple non-contiguous pages in one read_pdf_page call and notes unmatched labels", async () => {
-    docCache.set({
-      path: DOC_PATH,
-      name: "v29.pdf",
-      kind: "pdf",
-      page_count: 5,
-      totalPages: 5,
-      stamp: "s1",
-      pages: [1, 2, 3, 4, 5].map((p) => ({
-        page: p,
-        text: `Page ${p} content with enough characters to count as indexed text on sheet ${p}.`,
-        needs_vision: false,
-        has_table: false,
-      })),
-      outline: [],
-      links: [],
-      figures: [],
-      pageLabels: ["i", "ii", "1", "2", "3"],
-      annotations: [
-        {
-          page: 3,
-          id: "a1",
-          subtype: "Highlight",
-          author: "Alice",
-          quoted: "enough characters",
-          contents: "Verify this figure",
-          rect: { x: 10, y: 10, width: 50, height: 12 },
-        },
-      ],
-    } as never);
-
-    const t = createDocumentTools(newReadBudget()) as unknown as ToolMap;
-    const batch = (await t.read_pdf_page!.execute({ pages: [1, 3, 5] }, toolCtx)) as {
-      pages: number[];
-      text: string;
-      annotations?: Array<{ page: number; author?: string; contents: string }>;
-    };
-    expect(batch.pages).toEqual([1, 3, 5]);
-    expect(batch.text).toContain("sheet 1");
-    expect(batch.text).toContain("sheet 3");
-    expect(batch.text).toContain("sheet 5");
-    expect(batch.text).not.toContain("sheet 2");
-    expect(batch.annotations?.[0]?.contents).toBe("Verify this figure");
-
-    const unmatched = (await t.read_pdf_page!.execute({ page: 2, label: "A-99" }, toolCtx)) as {
-      page: number;
-      note?: string;
-    };
-    expect(unmatched.page).toBe(2);
-    expect(unmatched.note).toContain("A-99");
-  });
-
-  it("supports read_section start continuation and multi-query + annotation search", async () => {
-    docCache.set({
-      path: DOC_PATH,
-      name: "v29.pdf",
-      kind: "pdf",
-      page_count: 4,
-      totalPages: 4,
-      stamp: "s1",
-      pages: [
-        { page: 1, text: "Chapter 1 Intro\n" + "alpha ".repeat(500), needs_vision: false, has_table: false },
-        { page: 2, text: "Section 1 continued\nRevenue reached $42M.", needs_vision: false, has_table: false },
-        { page: 3, text: "Section 1 conclusion\nOperating margin was 19%.", needs_vision: false, has_table: false },
-        { page: 4, text: "Chapter 2 Appendix\nDone.", needs_vision: false, has_table: false },
-      ],
-      outline: [
-        { title: "Chapter 1 Intro", page: 1, level: 1 },
-        { title: "Chapter 2 Appendix", page: 4, level: 1 },
-      ],
-      links: [],
-      figures: [],
-      annotations: [
-        {
-          page: 4,
-          id: "n4",
-          subtype: "Text",
-          author: "Legal",
-          contents: "Indemnification cap needs CFO sign-off",
-          rect: { x: 10, y: 20, width: 20, height: 20 },
-        },
-      ],
-    } as never);
-
-    const t = createDocumentTools(newReadBudget()) as unknown as ToolMap;
-    const cont = (await t.read_section!.execute(
-      { title: "Chapter 1", start: 2 },
-      toolCtx,
-    )) as { startPage: number; endPage: number; text: string };
-    expect(cont.startPage).toBe(2);
-    // A section ends on the page its successor starts on (it may share it).
-    expect(cont.endPage).toBe(4);
-    expect(cont.text).toContain("Revenue reached $42M.");
-    expect(cont.text).not.toContain("Chapter 1 Intro");
-
-    const search = (await t.search_in_document!.execute(
-      { queries: ["$42M", "Indemnification cap"] },
-      toolCtx,
-    )) as { hits: Array<{ page: number; snippet: string }> };
-    expect(search.hits.map((h) => h.page)).toEqual([2, 4]);
-    expect(search.hits[1]!.snippet).toContain("Indemnification cap");
-  });
-
-  it("verifies note_finding inline against page runs and flags unstated numbers immediately", async () => {
+  it("verifies a record entry against the page at once and names the figures it does not state", async () => {
     docCache.set({
       path: DOC_PATH,
       name: "v29.pdf",
@@ -195,27 +92,26 @@ describe("v29.0 regressions", () => {
     // An open document's record is in memory, as the workbench loads it on open.
     await (await import("./finding-store")).loadFindings(DOC_PATH);
     const t = createDocumentTools(newReadBudget()) as unknown as ToolMap;
-    const ok = (await t.note_finding!.execute(
+    const ok = (await t.record!.execute(
       {
         claim: "The contract is worth $12.5 million.",
         pages: [1],
         evidence: "Total contract value is $12.5 million",
       },
       toolCtx,
-    )) as { verification: string };
-    expect(ok.verification).toBe("located");
+    )) as { evidence: string };
+    expect(ok.evidence).toBe("located");
 
-    const badNum = (await t.note_finding!.execute(
+    const badNum = (await t.record!.execute(
       {
         claim: "The contract is worth $19.5 million.",
         pages: [1],
         evidence: "Total contract value is $12.5 million",
       },
       toolCtx,
-    )) as { verification: string; unstated?: string[]; note?: string };
-    expect(badNum.verification).toBe("mismatch");
-    expect(badNum.unstated).toContain("$19.5 million");
-    expect(badNum.note).toMatch(/revise_finding/i);
+    )) as { evidence: string; notOnPage?: string[] };
+    expect(badNum.evidence).toBe("mismatch");
+    expect(badNum.notOnPage).toContain("$19.5 million");
   });
 
   it("repairs p-prefixed pages, page ranges, and stringified booleans in coerceNumericToolInput", () => {
@@ -223,14 +119,14 @@ describe("v29.0 regressions", () => {
       JSON.stringify({
         page: "p5",
         pages: ["1-3", "p7"],
-        fullPage: "true",
+        selection: "true",
       }),
     );
     expect(fixed).not.toBeNull();
     expect(JSON.parse(fixed!)).toEqual({
       page: 5,
       pages: [1, 2, 3, 7],
-      fullPage: true,
+      selection: true,
     });
   });
 
@@ -353,45 +249,4 @@ describe("v29.0 regressions", () => {
     expect(verified.map((v) => v.page)).toEqual([2, 5]);
   });
 
-  it("reports per-page truncation and resume offsets in batch read_pdf_page calls", async () => {
-    const longA = "A".repeat(1200);
-    const longB = "B".repeat(900);
-    docCache.set({
-      path: DOC_PATH,
-      name: "v29.pdf",
-      kind: "pdf",
-      page_count: 3,
-      totalPages: 3,
-      stamp: "s1",
-      pages: [
-        { page: 1, text: longA, needs_vision: false, has_table: false },
-        { page: 2, text: "short middle page with more than twenty characters.", needs_vision: false, has_table: false },
-        { page: 3, text: longB, needs_vision: false, has_table: false },
-      ],
-      outline: [],
-      links: [],
-      figures: [],
-    } as never);
-
-    const t = createDocumentTools(newReadBudget()) as unknown as ToolMap;
-    const batch = (await t.read_pdf_page!.execute(
-      { pages: [1, 3], maxChars: 600 },
-      toolCtx,
-    )) as {
-      truncated: boolean;
-      nextStart: number | null;
-      nextOffset: number | null;
-      truncatedPages?: Array<{ page: number; nextOffset: number }>;
-      text: string;
-    };
-    expect(batch.truncated).toBe(true);
-    expect(batch.nextStart).toBe(1);
-    expect(batch.nextOffset).toBe(600);
-    expect(batch.truncatedPages).toEqual([
-      { page: 1, nextOffset: 600 },
-      { page: 3, nextOffset: 600 },
-    ]);
-    expect(batch.text).toContain("page 1 truncated at offset 600 of 1200");
-    expect(batch.text).toContain("page 3 truncated at offset 600 of 900");
-  });
 });

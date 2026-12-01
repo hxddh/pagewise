@@ -5,14 +5,14 @@ import {
   isMetaToolOnlyLoop,
   stripDsmlToolMarkup,
 } from "./agent-loop-guards";
-import { DOCUMENT_OUTLINE_TOOL } from "./document-tool-names";
+import { OUTLINE_TOOL } from "./document-tool-names";
 
 describe("agent-loop-guards", () => {
   it("detects meta-tool-only loops", () => {
     const steps = [
-      { toolCalls: [{ toolName: DOCUMENT_OUTLINE_TOOL }] },
-      { toolCalls: [{ toolName: DOCUMENT_OUTLINE_TOOL }] },
-      { toolCalls: [{ toolName: "search_in_document" }] },
+      { toolCalls: [{ toolName: OUTLINE_TOOL }] },
+      { toolCalls: [{ toolName: OUTLINE_TOOL }] },
+      { toolCalls: [{ toolName: "search" }] },
     ];
     expect(isMetaToolOnlyLoop(steps)).toBe(true);
   });
@@ -21,8 +21,8 @@ describe("agent-loop-guards", () => {
     // Two identical outline calls back-to-back: window=2 flags the spin before a
     // third call would trip the window=3 stop, so prepareStep can force an answer.
     const steps = [
-      { toolCalls: [{ toolName: DOCUMENT_OUTLINE_TOOL }] },
-      { toolCalls: [{ toolName: DOCUMENT_OUTLINE_TOOL }] },
+      { toolCalls: [{ toolName: OUTLINE_TOOL }] },
+      { toolCalls: [{ toolName: OUTLINE_TOOL }] },
     ];
     expect(isMetaToolOnlyLoop(steps, 2)).toBe(true);
     expect(isMetaToolOnlyLoop(steps)).toBe(false); // default window=3 not yet
@@ -30,17 +30,17 @@ describe("agent-loop-guards", () => {
 
   it("window=2 does not flag two DISTINCT meta calls (progress, not a spin)", () => {
     const steps = [
-      { toolCalls: [{ toolName: "search_in_document", input: { query: "a" } }] },
-      { toolCalls: [{ toolName: "search_in_document", input: { query: "b" } }] },
+      { toolCalls: [{ toolName: "search", input: { query: "a" } }] },
+      { toolCalls: [{ toolName: "search", input: { query: "b" } }] },
     ];
     expect(isMetaToolOnlyLoop(steps, 2)).toBe(false);
   });
 
   it("does not flag when a recent read interrupts the meta calls", () => {
     const steps = [
-      { toolCalls: [{ toolName: "search_in_document" }] },
-      { toolCalls: [{ toolName: "read_pdf_page" }] },
-      { toolCalls: [{ toolName: "search_in_document" }] },
+      { toolCalls: [{ toolName: "search" }] },
+      { toolCalls: [{ toolName: "read" }] },
+      { toolCalls: [{ toolName: "search" }] },
     ];
     // The read is within the last `window` steps, so the window is not meta-only.
     expect(isMetaToolOnlyLoop(steps)).toBe(false);
@@ -48,29 +48,29 @@ describe("agent-loop-guards", () => {
 
   it("flags a repeated meta call even when a read happened earlier in the run (N4)", () => {
     const steps = [
-      { toolCalls: [{ toolName: "read_pdf_page" }] }, // early read, then spin
-      { toolCalls: [{ toolName: DOCUMENT_OUTLINE_TOOL }] },
-      { toolCalls: [{ toolName: "search_in_document", input: { query: "x" } }] },
-      { toolCalls: [{ toolName: DOCUMENT_OUTLINE_TOOL }] }, // outline repeats → spin
+      { toolCalls: [{ toolName: "read" }] }, // early read, then spin
+      { toolCalls: [{ toolName: OUTLINE_TOOL }] },
+      { toolCalls: [{ toolName: "search", input: { query: "x" } }] },
+      { toolCalls: [{ toolName: OUTLINE_TOOL }] }, // outline repeats → spin
     ];
     expect(isMetaToolOnlyLoop(steps)).toBe(true);
   });
 
   it("flags the same search issued repeatedly", () => {
     const steps = [
-      { toolCalls: [{ toolName: "search_in_document", input: { query: "a" } }] },
-      { toolCalls: [{ toolName: "search_in_document", input: { query: "a" } }] },
-      { toolCalls: [{ toolName: "search_in_document", input: { query: "a" } }] },
+      { toolCalls: [{ toolName: "search", input: { query: "a" } }] },
+      { toolCalls: [{ toolName: "search", input: { query: "a" } }] },
+      { toolCalls: [{ toolName: "search", input: { query: "a" } }] },
     ];
     expect(isMetaToolOnlyLoop(steps)).toBe(true);
   });
 
   it("does NOT flag distinct refined searches (progress, not a loop)", () => {
     const steps = [
-      { toolCalls: [{ toolName: "read_pdf_page" }] },
-      { toolCalls: [{ toolName: "search_in_document", input: { query: "a" } }] },
-      { toolCalls: [{ toolName: "search_in_document", input: { query: "b" } }] },
-      { toolCalls: [{ toolName: "search_in_document", input: { query: "c" } }] },
+      { toolCalls: [{ toolName: "read" }] },
+      { toolCalls: [{ toolName: "search", input: { query: "a" } }] },
+      { toolCalls: [{ toolName: "search", input: { query: "b" } }] },
+      { toolCalls: [{ toolName: "search", input: { query: "c" } }] },
     ];
     // Last 3 are all searches but with distinct queries → the model is making
     // progress locating passages, not spinning. Must not be stopped.
@@ -79,8 +79,8 @@ describe("agent-loop-guards", () => {
 
   it("does not flag when the latest step produced text instead of a tool call", () => {
     const steps = [
-      { toolCalls: [{ toolName: DOCUMENT_OUTLINE_TOOL }] },
-      { toolCalls: [{ toolName: "search_in_document" }] },
+      { toolCalls: [{ toolName: OUTLINE_TOOL }] },
+      { toolCalls: [{ toolName: "search" }] },
       { text: "Here is the answer." },
     ];
     expect(isMetaToolOnlyLoop(steps)).toBe(false);

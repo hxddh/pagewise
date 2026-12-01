@@ -9,17 +9,9 @@
  */
 
 /** Tool-input fields that must be numbers across the document tools. */
-const NUMERIC_TOOL_FIELDS = [
-  "page",
-  "start",
-  "end",
-  "offset",
-  "maxChars",
-  "maxResults",
-  "index",
-] as const;
+const NUMERIC_TOOL_FIELDS = ["page", "offset", "maxChars", "maxResults", "figure"] as const;
 
-const BOOLEAN_TOOL_FIELDS = ["fullPage", "previews", "pageStats"] as const;
+const BOOLEAN_TOOL_FIELDS = ["selection", "previews", "pageStats"] as const;
 
 function parsePageToken(raw: string): number[] | null {
   const trimmed = raw.trim().replace(/^(?:pages?|p\.?)\s*/i, "");
@@ -60,7 +52,7 @@ export function coerceNumericToolInput(inputJson: string): string | null {
     const value = obj[field];
     if (typeof value === "string" && value.trim() !== "") {
       const stripped =
-        field === "page" || field === "start" || field === "end"
+        field === "page"
           ? value.trim().replace(/^(?:page|p\.?)\s*/i, "")
           : value.trim();
       if (stripped !== "" && Number.isFinite(Number(stripped))) {
@@ -120,18 +112,4 @@ export function coerceNumericToolInput(inputJson: string): string | null {
     }
   }
   return changed ? JSON.stringify(obj) : null;
-}
-
-/**
- * Normalize a read_pdf_range input: an inverted range (start > end) is swapped
- * so the read succeeds instead of throwing. The character offset only refers to
- * the original start page, so it is dropped once the pages swap.
- */
-export function normalizeRangeInput<
-  T extends { start: number; end: number; offset?: number },
->(input: T): T {
-  if (input.start > input.end) {
-    return { ...input, start: input.end, end: input.start, offset: 0 };
-  }
-  return input;
 }

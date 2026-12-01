@@ -68,7 +68,7 @@ await p.route("**/chat/completions", async (route) => {
   step += 1;
   // A run long enough to exercise compaction: three page reads, then an answer.
   if (step <= 3) return route.fulfill({ status: 200, headers: { "content-type": "text/event-stream" },
-    body: toolCall("read_pdf_page", { page: step }) });
+    body: toolCall("read", { pages: step }) });
   return route.fulfill({ status: 200, headers: { "content-type": "text/event-stream" }, body: answer("Done.") });
 });
 

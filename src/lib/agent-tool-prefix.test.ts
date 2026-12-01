@@ -39,36 +39,17 @@ import { newReadBudget } from "./agent-tools/reading";
  * no line endings and no path to get wrong.
  */
 const PROMPT_PREFIX_DIGESTS: Record<string, string> = {
-  // 30.0: trimmed duplicate `pageStats`/`previews` prose already carried on the
-  // two field `.describe()` strings (-125 B from every step's cached prefix).
-  document_outline: "Z6q_P2ksQ9Qc4ksTYBFneHb8jf8fJ8kT85UjDv-chNs",
-  // 29.0: `fullPage` fallback on `read_figure` (for vector/TikZ diagrams with
-  // no bitmap XObject), `pages` batch array on `read_pdf_page` (up to 8
-  // non-contiguous pages in one step), `start` continuation on `read_section`,
-  // and `queries` multi-term synonym batch + PDF annotation search on
-  // `search_in_document`. All four fit inside the existing 9,000B prefix gate.
-  read_figure: "kvoVL-BPrNMEUr0_AFDQYcNUyQP2e1Mr5QKlJLBuOx8",
-  read_pdf_page: "7pXUH2ItI5RvAIhe_SecRg-lu6ggQnKVPe9E9azozcI",
-  read_pdf_range: "w2KcnFiiBpChZYJS3uBBFQlSyLkpsDX3T3r22RgGEYA",
-  read_section: "AIKv3RqjdKA0E6w5h1tAU1g0EcmN3VeIcSE4L9-t-m8",
-  search_in_document: "t6dkIeWrq_ckI5vg7gT3YTmD9a1LULHlY6qxHi7ZhXQ",
-  // 9.0's two writers. Added deliberately, and they are not free: measured by
-  // description + resolved input schema + name, they are 1,298 characters
-  // against the six readers' 4,698 — 27.6%, or about +203 tokens on the 736
-  // measured for the readers, taking the whole prefix from ~1,269 to ~1,472.
-  //
-  // That is a byte-proportional estimate, not a token count: there is no
-  // tokenizer in this environment and two earlier token estimates in this
-  // project were wrong precisely because they were asserted without one.
-  //
-  // The trade is deliberately lopsided in the wrong direction at 9.0: this cost
-  // is paid on every request by every reader, while the saving it enables only
-  // lands in 9.1, and only for documents whose pages get revisited. It is why
-  // both descriptions are the shortest in this file, and why the acceptance
-  // test for 9.1 is behavioural — the second run must not re-read the first
-  // run's pages — rather than a token comparison nothing here can make.
-  note_finding: "2N6GzR1YApBzSNp6e3seNzza2SPg9RcHZaxFlUYYoPM",
-  revise_finding: "VHOxaiaEHpaMmwIn2o6lKHrCLQcMl7V_tXH5EMJKF44",
+  // v33: six orthogonal tools in place of eight. One reader for every span
+  // (pages, a printed label or a section, with a `next` cursor), search with
+  // per-hit sources, the outline unchanged, `look` (the image itself to a model
+  // that sees), `show` (turns the reader's view) and one writer, `record`.
+  // System prompt 1,965 B + tools 4,369 B = 6,334 B, inside the 9,000 B gate.
+  read: "Mu1tIWw-DW_-ootsJD6cX68E1opAjY9bPqPuS6JezmA",
+  search: "sUoclBDDLZrfaBwquM8Xtk2rCfqg_5S0MfIIUfqdUHg",
+  outline: "Z6q_P2ksQ9Qc4ksTYBFneHb8jf8fJ8kT85UjDv-chNs",
+  look: "qFyHdQyICWsOQ5JXPl0tiwzVfSiEVme5IcKXBFMU5ww",
+  show: "QX3XRiZ8cmG4LlYBh8gxw1lbnUgUmJc_uxdzXa-mQE8",
+  record: "zkXSDzHhMskCujzR-L_IPEyAroHQe5OJfYV5s_QJOwY",
 };
 
 /**
@@ -135,7 +116,7 @@ describe("prompt cache prefix", () => {
     const { total, system, tools } = await promptPrefixBytes();
     expect(
       total,
-      `The fixed prefix is ${total} bytes: system prompt ${system}B + eight ` +
+      `The fixed prefix is ${total} bytes: system prompt ${system}B + six ` +
         `tool definitions ${tools}B. The budget is 9,000B — it is re-sent on ` +
         `every step of every run. Trim the prose (keep every rule's meaning) ` +
         `rather than raising this number.`,
