@@ -31,7 +31,6 @@ import { openableRecentFiles } from "./lib/recent-files";
 import { getMarks, subscribeMarks } from "./lib/mark-store";
 import { citationsByPage, answerNotesByPage } from "./lib/page-citations";
 import { subscribeChecks, checksRevision } from "./lib/citation-check";
-import { subscribeReviews, reviewRevision } from "./lib/claim-review";
 import { subscribeReclaimedSteer } from "./lib/agent-steering";
 import { SearchScopeProvider, focusMessageRow } from "./components/SearchScope";
 import { WorkspaceChromeProvider } from "./components/WorkspaceHeader";
@@ -496,23 +495,18 @@ function AppContent() {
 
   // The margin column's entries (20.0): every sentence of every answer that
   // cites a page, with the state its evidence put it in. Recomputed when a
-  // check lands — the column has no chip of its own to re-render it — and when
-  // a model review lands, since a review can lower a sentence's state.
+  // check lands — the column has no chip of its own to re-render it.
   const marginColumnActive = Boolean(doc && (!s.assistant.open || zen));
   const checksRev = useSyncExternalStore(
     marginColumnActive ? subscribeChecks : noopSubscribe,
     marginColumnActive ? checksRevision : zeroSnapshot,
   );
-  const reviewsRev = useSyncExternalStore(
-    marginColumnActive ? subscribeReviews : noopSubscribe,
-    marginColumnActive ? reviewRevision : zeroSnapshot,
-  );
   const marginNotes = useMemo(
     () => (marginColumnActive && doc ? answerNotesByPage(doc.path, agent.messages.list) : null),
-    // `checksRev` and `reviewsRev` are the subscription: they change exactly
-    // when a check or a review lands and a state could have moved.
+    // `checksRev` is the subscription: it changes exactly when a check lands
+    // and a state could have moved.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-    [doc?.path, marginColumnActive, agent.messages.list, checksRev, reviewsRev],
+    [doc?.path, marginColumnActive, agent.messages.list, checksRev],
   );
 
   const marginStarter = useMemo(() => buildSmartStarters(doc, s.document.page, doc?.totalPages, t)[0], [doc, s.document.page, t]);

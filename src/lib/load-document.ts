@@ -238,7 +238,7 @@ export async function loadDocument(
               ...(evidence.length > 0 ? { evidence } : {}),
             });
             void restoreEvidence(path);
-            // Re-evaluate strikethrough checks now that external PDF markup landed.
+            // Re-check citations now that external PDF markup (e.g. /StrikeOut) landed.
             clearFindingAnchors(path);
             clearCitationChecks(path);
           })

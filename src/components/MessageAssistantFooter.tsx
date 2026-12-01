@@ -1,9 +1,6 @@
 import { memo, useCallback, useContext, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import type { UIMessage } from "ai";
 import { Copy, RotateCcw, BookmarkPlus, BookmarkCheck, MoreHorizontal } from "lucide-react";
-import { claimBefore } from "../lib/answer-tables";
-import { extractCitations } from "../lib/citations";
-import { cachedReview, REVIEW_BATCH, reviewAll, reviewBasis, reviewRevision, subscribeReviews } from "../lib/claim-review";
 import {
   SENTENCE_STATES,
   sentenceStates,
@@ -13,7 +10,7 @@ import {
 } from "../lib/answer-sentences";
 import { longKey, shortKey } from "../lib/trust-text";
 import { CitationContext } from "./CitationChip";
-import { checkAnswer, checksEpoch, readCitation, subscribeChecks, tallyCitations, type CitationTally } from "../lib/citation-check";
+import { checkAnswer, checksEpoch, subscribeChecks, tallyCitations, type CitationTally } from "../lib/citation-check";
 import { AnchoredMenu } from "./AnchoredMenu";
 import { ListRow } from "./ui/ListRow";
 import { useI18n } from "../i18n";
@@ -201,11 +198,11 @@ function MessageAssistantFooterInner({
   // instead of a line appearing only once the answer has settled.
   const citationEnv = useContext(CitationContext);
   const [tally, setTally] = useState<CitationTally | null>(null);
-  // Checks forgotten — the page's words were read again (21.1.2): the counts,
-  // and the passages a review would send, are worked out again with them.
+  // Checks forgotten — the page's words were read again (21.1.2): the counts
+  // are worked out again with them.
   const checksEpochNow = useSyncExternalStore(subscribeChecks, checksEpoch);
   // Throttle full-answer citation entailment checks during live streaming to ~160ms
-  // instead of running 40 full quantity/polarity/strikethrough passes per second (29.0).
+  // instead of running 40 full quantity passes per second (29.0).
   const [throttledMarkdown, setThrottledMarkdown] = useState(markdownText);
   const throttleTimerRef = useRef<number | undefined>(undefined);
   const lastThrottleAtRef = useRef(0);
@@ -263,14 +260,11 @@ function MessageAssistantFooterInner({
       alive = false;
     };
   }, [citationEnv, effectiveCheckText, checksEpochNow]);
-  // Changes whenever a review lands, so a sentence a model contradicted stops
-  // reading as verified.
-  const reviewRev = useSyncExternalStore(subscribeReviews, reviewRevision);
   const sentences = useMemo(
     () => (citationEnv ? sentenceStates(citationEnv.path, effectiveCheckText) : null),
-    // `tally` and `reviewRev` are what change when a check or a review lands.
+    // `tally` is what changes when a check lands.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-    [citationEnv, tally, reviewRev, effectiveCheckText],
+    [citationEnv, tally, effectiveCheckText],
   );
   const counts = useMemo(() => (sentences ? sentenceTally(sentences) : null), [sentences]);
   // Keep stays what it was: the verified sentences of a settled answer. A
@@ -303,13 +297,6 @@ function MessageAssistantFooterInner({
         pending: t(shortKey("pending")),
       },
       level: { verified: t("level.verified"), check: t("level.check"), notFound: t("level.notFound") },
-      // The model's reading where the reader asked for one (20.0), labelled as
-      // the model's — the same words the chip shows beside the local verdict.
-      review: {
-        supports: t("cite.review.supports"),
-        contradicts: t("cite.review.contradicts"),
-        insufficient: t("cite.review.insufficient"),
-      },
       found: (located, total) => t("table.found", { located: String(located), total: String(total) }),
       none: t("table.noQuote"),
     };
@@ -322,65 +309,6 @@ function MessageAssistantFooterInner({
       showToast(t("toast.exportFailed"), "error");
     }
   }, [citationEnv, markdownText, showToast, t]);
-
-  // Citations the model can be asked about: found, or found with a number the
-  // passage does not state (15.0) — and, since 22.0, not found on a page that
-  // has text, read against that page: the next step for a red chip.
-  // `REVIEW_BATCH` to a call (21.0).
-  const reviewable = useMemo(() => {
-    if (!citationEnv || !tally || live) return [];
-    const seen = new Set<string>();
-    return extractCitations(markdownText).flatMap((c) => {
-      const claim = claimBefore(markdownText, c.index);
-      // The passage the sentence was matched to, as the chip reads it (v31 R-19).
-      const basis = reviewBasis(readCitation(citationEnv.path, markdownText, c));
-      if (!c.quote || !claim || !basis) return [];
-      const k = `${claim}\n${c.quote}\n${basis.page}`;
-      if (seen.has(k)) return [];
-      seen.add(k);
-      return [{ claim, quote: c.quote, ...basis }];
-    });
-  }, [citationEnv, tally, live, markdownText]);
-  const [reviewing, setReviewing] = useState(false);
-  // Aborted when the document changes or the answer leaves the screen: a
-  // review in progress then makes no further billed call (16.0, B12).
-  const reviewAbort = useRef<AbortController | null>(null);
-  const reviewPath = citationEnv?.path;
-  useEffect(
-    () => () => {
-      reviewAbort.current?.abort();
-      reviewAbort.current = null;
-    },
-    [reviewPath],
-  );
-  const reviewCitations = useCallback(async () => {
-    if (!citationEnv || reviewing) return;
-    const controller = new AbortController();
-    reviewAbort.current = controller;
-    setReviewing(true);
-    const { counts, failed, cancelled } = await reviewAll(citationEnv.path, reviewable, controller.signal);
-    setReviewing(false);
-    if (cancelled) return;
-    reviewAbort.current = null;
-    if (failed === reviewable.length) {
-      showToast(t("cite.reviewFailed"), "error");
-      return;
-    }
-    showToast(
-      t("cite.reviewDone", {
-        supports: String(counts.supports),
-        contradicts: String(counts.contradicts),
-        insufficient: String(counts.insufficient),
-      }),
-      counts.contradicts > 0 ? "error" : "success",
-    );
-  }, [citationEnv, reviewing, reviewable, showToast, t]);
-  // What the button would actually send: a citation already reviewed — this
-  // session or, since 21.0, a previous one — is not asked about again.
-  const reviewPending = citationEnv
-    ? reviewable.filter((r) => !cachedReview(citationEnv.path, r.claim, r.quote, r)).length
-    : 0;
-  const reviewedAll = reviewable.length > 0 && reviewPending === 0;
 
   // Kept or not is read from the record (24.0). Until then the button held it
   // in its own state, which a tab switch unmounted: back on the transcript the
@@ -438,9 +366,8 @@ function MessageAssistantFooterInner({
   if (!showFooter) return null;
 
   const exportInMore = Boolean(citationEnv && hasTable);
-  const reviewInMore = Boolean(citationEnv && reviewable.length > 0);
   // More holds only what this answer offers; with nothing to offer it is not shown.
-  const hasMore = exportInMore || reviewInMore;
+  const hasMore = exportInMore;
 
   return (
     <div className="message-assistant-footer">
@@ -535,21 +462,6 @@ function MessageAssistantFooterInner({
             role="menuitem"
             label={t("table.export")}
             onClick={() => { setMoreOpen(false); void exportTable(); }}
-          />
-        )}
-        {reviewInMore && (
-          <ListRow
-            role="menuitem"
-            disabled={reviewing || reviewedAll}
-            label={
-              reviewedAll
-                ? t("cite.reviewed")
-                : t("cite.reviewAction", {
-                    count: reviewable.length,
-                    calls: Math.ceil(reviewPending / REVIEW_BATCH),
-                  })
-            }
-            onClick={() => { setMoreOpen(false); void reviewCitations(); }}
           />
         )}
       </AnchoredMenu>

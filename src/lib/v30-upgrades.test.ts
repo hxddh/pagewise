@@ -11,10 +11,8 @@ import { claimBefore, coCitationsBefore } from "./answer-tables";
 import { checkCitation, clearCitationChecks, tallyCitations, withClaim } from "./citation-check";
 import { docCache } from "./doc-cache";
 import { clearFindingAnchors } from "./finding-anchors";
-import { polarityMismatch } from "./polarity-check";
 import { pruneToolOutputsForHistory } from "./prune-chat-history";
 import { quantities, unstatedQuantities } from "./quantities";
-import { struckOutMismatch } from "./strikethrough-check";
 
 describe("v30 hardened verification, agent compaction & reader selection upgrades", () => {
   afterEach(() => {
@@ -36,44 +34,6 @@ describe("v30 hardened verification, agent compaction & reader selection upgrade
     // Dot-separated and US slash dates parse cleanly while Table/Figure labels are stripped.
     expect(unstatedQuantities("Signed on 2025-04-17", "Signed 2025.04.17 (see Table 4).")).toEqual([]);
     expect(quantities("See Figure 2, Table 4, and 图3 for details.")).toEqual([]);
-  });
-
-  it("catches clause-scoped exception & obligation flips while preserving conditional permissions", () => {
-    expect(
-      polarityMismatch(
-        "Contractor may subcontract any work freely.",
-        "Contractor shall not subcontract any work, except where approved in writing.",
-      ),
-    ).toEqual(["permitted vs prohibited (subcontract)"]);
-    expect(
-      polarityMismatch(
-        "Contractor may subcontract work if approved in writing.",
-        "Contractor shall not subcontract any work, except where approved in writing.",
-      ),
-    ).toEqual([]);
-    expect(
-      polarityMismatch(
-        "Recipient must disclose Confidential Information.",
-        "Recipient shall not disclose Confidential Information.",
-      ),
-    ).toEqual(["permitted vs prohibited (disclose)"]);
-  });
-
-  it("flags 2-character inline redlines (`<s>5%</s>`, `<s>甲方</s>`) unless deletion is disclosed", () => {
-    const path = "/docs/redline.pdf";
-    docCache.set({
-      path,
-      name: "redline.pdf",
-      kind: "pdf",
-      totalPages: 1,
-      pages: [{ page: 1, text: "滞纳金比例为 <s>5%</s> 3%，由<s>甲方</s>乙方承担。", source: "native" }],
-    });
-    expect(struckOutMismatch(path, 1, [], "滞纳金比例为 5%", "滞纳金比例为 5%")).toEqual([
-      "~~5%~~",
-    ]);
-    expect(
-      struckOutMismatch(path, 1, [], "滞纳金比例为 5% 3%", "原 5% 已划掉改为 3%"),
-    ).toEqual([]);
   });
 
   it("pools verified co-citations sharing the same claim span without letting unlocated quotes pass", async () => {

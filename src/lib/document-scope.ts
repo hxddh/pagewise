@@ -1,9 +1,8 @@
 /**
  * One document's module state, in one place.
  *
- * Thirteen modules keep per-document state at module level — rendered pages,
- * loaded text, marks, findings, finding anchors, citation checks, claim
- * reviews, OCR results, the indexing queue, page-index events, vision spend,
+ * Twelve modules keep per-document state at module level — rendered pages,
+ * loaded text, marks, findings, finding anchors, citation checks, OCR results, the indexing queue, page-index events, vision spend,
  * the index store's fingerprint for the open file, the pending agent message
  * context — and the only thing that cleaned them up was a
  * hand-written list in the session provider. The bug class this file exists
@@ -19,7 +18,6 @@ import { clearActiveReaderSelection } from "./active-selection";
 import { clearHoveredHighlight } from "./hover-highlight";
 import { clearAgentMessageContext } from "./agent-view-context";
 import { clearCitationChecks } from "./citation-check";
-import { clearReviews } from "./claim-review";
 import { docCache } from "./doc-cache";
 import { clearSearchFoldCache } from "./document-search";
 import { clearFindingAnchors } from "./finding-anchors";
@@ -68,7 +66,6 @@ const REGISTRATIONS: DocumentState[] = [
   },
   { name: "finding-anchors", dispose: (path) => clearFindingAnchors(path) },
   { name: "citation-check", dispose: (path) => clearCitationChecks(path) },
-  { name: "claim-review", dispose: (path) => clearReviews(path) },
   { name: "index-events", dispose: (path) => clearDocumentIndexState(path) },
   // Vision spend and the fingerprint the index store writes beside a
   // document's pages: both keyed by path, both part of one document's state,

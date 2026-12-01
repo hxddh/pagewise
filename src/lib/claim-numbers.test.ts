@@ -12,7 +12,6 @@ import { checkAnswer, clearCitationChecks, tallyCitations } from "./citation-che
 import { verifiedSentences } from "./answer-sentences";
 import { clearFindingAnchors, placeFinding } from "./finding-anchors";
 import { trustOf } from "./finding-trust";
-import { buildCitationFeedback } from "./agent-citation-context";
 import { passageAround } from "./passage";
 import { remarkCitations, parseCitationUrl } from "./remark-citations";
 
@@ -61,17 +60,6 @@ describe("a number the passage does not state (15.0)", () => {
     const md = `质保期为 24 个月${QUOTE}。乙方免费维修〔p3 "质保期内乙方免费维修"〕。`;
     await checkAnswer(PATH, 10, md);
     expect(verifiedSentences(PATH, md).map((v) => v.claim)).toEqual(["乙方免费维修"]);
-  });
-
-  it("is named to the model on the next question", async () => {
-    const md = `质保期为 24 个月${QUOTE}。`;
-    await checkAnswer(PATH, 10, md);
-    const note = buildCitationFeedback(PATH, [
-      { role: "user", content: "质保期多久？" },
-      { role: "assistant", content: md },
-      { role: "user", content: "确定吗？" },
-    ]);
-    expect(note).toContain("24 in your sentence is not in that passage");
   });
 
   it("reads a table cell as the claim", async () => {

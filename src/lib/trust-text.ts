@@ -36,7 +36,6 @@ import en from "../i18n/locales/en.json";
 import zhCN from "../i18n/locales/zh-CN.json";
 import type { Locale } from "../i18n";
 import type { CitationStatus } from "./citation-check";
-import type { ReviewVerdict } from "./claim-review";
 import type { Trust } from "./finding-trust";
 import type { TrustLevel } from "./trust-level";
 import type { SentenceState } from "./answer-sentences";
@@ -163,22 +162,6 @@ export function briefReasons(locale: Locale): Record<Exclude<Trust, "retracted">
     unreadable: said(locale, briefKey("unreadable")),
     unconfirmed: said(locale, briefKey("unconfirmed")),
     stale: said(locale, briefKey("stale")),
-  };
-}
-
-/**
- * The model's reading of a citation, as the exported CSV and brief file it —
- * always labelled as the model's (`cite.review.*`, the same words the chip
- * shows beside the local verdict), never as a local check. The verdict is the
- * reader's own, asked for by hand and kept in memory only, so an export made
- * after the document was reopened has no verdicts to file: nothing else is
- * persisted.
- */
-export function reviewReasons(locale: Locale): Record<ReviewVerdict, string> {
-  return {
-    supports: said(locale, "cite.review.supports"),
-    contradicts: said(locale, "cite.review.contradicts"),
-    insufficient: said(locale, "cite.review.insufficient"),
   };
 }
 

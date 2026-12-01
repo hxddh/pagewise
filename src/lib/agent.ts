@@ -18,7 +18,6 @@ import {
 } from "./agent-view-context";
 import { AGENT_TIMEOUT } from "./agent-timeouts";
 import { buildRecordInstructions } from "./agent-record-context";
-import { buildCitationFeedback } from "./agent-citation-context";
 import { labelHintFor } from "./agent-label-context";
 import { compactRunMessages, KEEP_RECENT_TOKENS } from "./compact-run-messages";
 import { resolveModel, resolveReasoning } from "./llm";
@@ -302,10 +301,6 @@ export function createDocAgent() {
       }
       viewHint += buildDocumentMapInstructions(runtime.activeDocPath, viewCtx?.viewingPage ?? 0);
       viewHint += buildRecordInstructions(runtime.activeDocPath);
-      viewHint += buildCitationFeedback(
-        runtime.activeDocPath,
-        rest.prompt as ReadonlyArray<{ role: string; content: unknown }> | undefined,
-      );
       viewHint += labelHintFor(runtime.activeDocPath);
       runMaxSteps = resolveRunMaxSteps(viewCtx?.totalPages ?? 0);
       runKeepTokens = runKeepRecentTokens(settings.provider, settings.model);

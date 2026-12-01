@@ -29,21 +29,17 @@ import {
 } from "./citations";
 import type { PdfRect } from "./types";
 import { claimBefore, coCitationsBefore } from "./answer-tables";
-import { MAX_PAGE_TEXT, pageText, passageAround } from "./passage";
-import { elisionDoubts, polarityMismatch } from "./polarity-check";
+import { passageAround } from "./passage";
 import { unstatedQuantities } from "./quantities";
-import { activeText, locateAcrossOnPages, locateOnPage, struckOutMismatch } from "./strikethrough-check";
+import { locateAcrossOnPages, locateOnPage } from "./struck-runs";
 
 /**
  * A located check, read against the sentence it supports: `mismatch` when the
- * sentence states a number the passage around the quote does not (15.0), flips
- * an explicit polarity / comparator / deadline / party pole (26.0), or cites
- * struck-out text as active without disclosing deletion (28.0).
+ * sentence states a number the passage around the quote does not (15.0).
  * When a short quote appears more than once on the cited page, disambiguates
  * across all candidate passages on that page before flagging a mismatch.
  * When multiple citations co-sign the exact same claim span, verified (`located`)
- * sibling quotes/passages pool exclusively for numeric coverage (30.0), struck-out
- * text excepted (30.1).
+ * sibling quotes/passages pool exclusively for numeric coverage (30.0).
  */
 export function withClaim(
   check: CitationCheck | null,
@@ -58,7 +54,7 @@ export function withClaim(
   const candidates =
     check.candidates && check.candidates.length > 0
       ? check.candidates
-      : [{ rects: check.rects ?? [], passage: check.passage ?? "", skipped: check.skipped }];
+      : [{ rects: check.rects ?? [], passage: check.passage ?? "" }];
 
   let siblingNumericContext = "";
   if (docPath && siblings && siblings.length > 0) {
@@ -66,41 +62,24 @@ export function withClaim(
     for (const sib of siblings) {
       if (!sib.quote) continue;
       const sibCheck = lookup(docPath, sib);
-      if (
-        sibCheck?.status === "located" &&
-        struckOutMismatch(docPath, sibCheck.page, sibCheck.rects, sib.quote, claim).length === 0
-      ) {
-        parts.push(activeText(docPath, sibCheck.page, sibCheck.passage ?? "", claim), sib.quote);
-      }
+      if (sibCheck?.status === "located") parts.push(sibCheck.passage ?? "", sib.quote);
     }
     if (parts.length > 0) siblingNumericContext = `\n${parts.join("\n")}`;
   }
 
   let firstReasons: string[] | null = null;
   for (const cand of candidates) {
-    // What this occurrence's ellipses skipped, read against the sentence (v31 R-04, v31.1).
-    const skipped = elisionDoubts(claim, cand.skipped);
-    const context = `${activeText(docPath, check.page, cand.passage, claim)}\n${quote ?? ""}`;
-    const unstated = unstatedQuantities(claim, `${context}${siblingNumericContext}`).map(
-      (q) => q.text,
-    );
-    const flipped = polarityMismatch(claim, context);
-    const struck = [
-      ...struckOutMismatch(docPath, check.page, cand.rects, quote, claim),
-      ...(check.secondPage
-        ? struckOutMismatch(docPath, check.secondPage.page, check.secondPage.rects, quote, claim)
-        : []),
-    ];
-    const reasons = [...unstated, ...flipped, ...struck, ...skipped];
+    const context = `${cand.passage}\n${quote ?? ""}`;
+    const reasons = unstatedQuantities(claim, `${context}${siblingNumericContext}`).map((q) => q.text);
     if (reasons.length === 0) {
       return cand.passage === check.passage && cand.rects === check.rects
         ? check
-        : { ...check, rects: cand.rects, passage: cand.passage, skipped: cand.skipped };
+        : { ...check, rects: cand.rects, passage: cand.passage };
     }
     if (firstReasons === null) firstReasons = reasons;
   }
   if (check.doubtful) {
-    return { ...check, status: "unconfirmed", ...(check.page && check.passage ? { pageText: { page: check.page, text: check.passage } } : {}) };
+    return { ...check, status: "unconfirmed" };
   }
   return { ...check, status: "mismatch", unstated: firstReasons ?? [] };
 }
@@ -138,7 +117,7 @@ export type CitationStatus =
 
 export interface CitationCheck {
   status: CitationStatus;
-  /** Document path the check was resolved against (for strikethrough lookup). */
+  /** Document path the check was resolved against (for struck-out words on its page). */
   path?: string;
   /** Where the words were found. Only for `located`. */
   page?: number;
@@ -148,24 +127,15 @@ export interface CitationCheck {
   secondPage?: { page: number; rects: PdfRect[] };
   /** The paragraph the quote was found in, as page text. Only for `located`. */
   passage?: string;
-  /** For an elided quote: the page's words each ellipsis stands for (v31 R-04). */
-  skipped?: string[];
   /** Additional occurrences of the same quote on `page`, for disambiguating repeated cells/phrases. */
-  candidates?: Array<{ rects: PdfRect[]; passage: string; skipped?: string[] }>;
-  /** For `mismatch`: the sentence's numbers or polarity poles the passage contradicts, as written. */
+  candidates?: Array<{ rects: PdfRect[]; passage: string }>;
+  /** For `mismatch`: the sentence's numbers the passage does not state, as written. */
   unstated?: string[];
   /**
    * Located in words OCR read poorly (v31 A7): a disagreement with the claim
    * is reported `unconfirmed`, since the disagreeing word may be a misreading.
    */
   doubtful?: boolean;
-  /**
-   * For `unlocated` and `unconfirmed`: the first named page that has text, as
-   * text (22.0). The words were not found, so there is no paragraph; this is
-   * what the model is asked about when the reader sends the citation to it.
-   * Absent when that page is longer than `MAX_PAGE_TEXT`.
-   */
-  pageText?: { page: number; text: string };
 }
 
 const results = new Map<string, CitationCheck>();
@@ -180,8 +150,7 @@ const pending = new Map<string, Promise<CitationCheck>>();
  *
  * The chips each own their own result, but the margin column draws a
  * *sentence's* state — several checks at once — and has no chip to re-render
- * it. The same shape `claim-review.ts` uses for the model's verdicts: a
- * revision the subscribers watch, bumped whenever a result is stored or
+ * it: a revision the subscribers watch, bumped whenever a result is stored or
  * cleared.
  */
 const listeners = new Set<() => void>();
@@ -307,8 +276,6 @@ async function resolve(
   let sawRecognised = false;
   let failedRead = false;
   let emptyPage = false;
-  const readablePages: Array<{ page: number; text: string }> = [];
-  let pageTextOverflowed = false;
   for (const page of c.pages) {
     const runs = await pageRuns(path, page);
     if (runs.reason === "failed") {
@@ -317,16 +284,11 @@ async function resolve(
       continue;
     }
     if (runs.items.length === 0) emptyPage = true;
-    else if (!pageTextOverflowed) {
-      const text = pageText(runs.items);
-      if (text === null) pageTextOverflowed = true;
-      else readablePages.push({ page, text });
-    }
     // Among the runs as they are, or with the page's struck-out words taken out (v31 R-02).
     const { outcome, items } = locateOnPage(path, page, runs.items, c.quote);
     if (outcome.status === "located") {
       const all = locateQuoteAll(items, c.quote);
-      const candidates = all.map((m) => ({ rects: m.rects, passage: passageAround(items, m.rects), skipped: m.skipped }));
+      const candidates = all.map((m) => ({ rects: m.rects, passage: passageAround(items, m.rects) }));
       const passage = candidates[0]?.passage ?? passageAround(items, outcome.rects);
       return settled({
         status: "located",
@@ -335,7 +297,6 @@ async function resolve(
         rects: outcome.rects,
         passage,
         ...(candidates.length > 1 ? { candidates } : {}),
-        ...(outcome.skipped ? { skipped: outcome.skipped } : {}),
         ...(runs.doubtful ? { doubtful: true } : {}),
       });
     }
@@ -368,26 +329,9 @@ async function resolve(
     }
   }
   if (sawUnreadable) return { check: { status: "unreadable" }, failedRead, emptyPage };
-  // Join all readable cited pages when under `MAX_PAGE_TEXT` so model review of
-  // a multi-page citation (`〔p12-13 "..."〕`) sees page 13 too, falling back to
-  // the first readable page when the combined span would exceed `MAX_PAGE_TEXT`.
-  let text: { page: number; text: string } | undefined;
-  if (!pageTextOverflowed && readablePages.length > 0) {
-    if (readablePages.length === 1) {
-      text = readablePages[0];
-    } else {
-      const joined = readablePages.map((p) => `[Page ${p.page}]\n${p.text}`).join("\n\n");
-      text =
-        joined.length <= MAX_PAGE_TEXT
-          ? { page: readablePages[0]!.page, text: joined }
-          : readablePages[0];
-    }
-  } else if (readablePages.length > 0) {
-    text = readablePages[0];
-  }
   // So is one page whose only words are OCR's reading of it.
-  if (sawRecognised) return settled({ status: "unconfirmed", pageText: text });
-  return settled(sawAbsent ? { status: "unlocated", pageText: text } : { status: "unchecked" });
+  if (sawRecognised) return settled({ status: "unconfirmed" });
+  return settled(sawAbsent ? { status: "unlocated" } : { status: "unchecked" });
 }
 
 export interface CitationTally {
@@ -423,13 +367,6 @@ export function emptyTally(): CitationTally {
  * A citation in an answer, read against the sentence it supports: its cached
  * check through `withClaim`, with the sentence and co-citations cut as the
  * chips cut them. Null while the check has not come back.
- *
- * v31 R-19: the model's review is keyed by the passage it read, and that
- * passage is the one `withClaim` picked — for a quote found twice on a page,
- * the occurrence that agrees with the sentence. Reading the raw check instead
- * asked about, and looked up, the first occurrence: a review of the wrong
- * paragraph could turn a green chip red. `reviewBasis(readCitation(…))` is the
- * one basis every caller sends and looks up.
  */
 export function readCitation(
   path: string,

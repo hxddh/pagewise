@@ -26,7 +26,6 @@ import {
 } from "./citations";
 import { citationLevel, type TrustLevel } from "./trust-level";
 import { readCitation, type CitationStatus } from "./citation-check";
-import { cachedReview, reviewBasis, type ReviewVerdict } from "./claim-review";
 import { markdownToPlainText } from "./markdown-text";
 
 export interface AnswerRow {
@@ -129,12 +128,6 @@ export interface CsvLabels {
   status: Record<CitationStatus | "pending", string>;
   /** The three words the chips use (16.0); the status follows in parentheses. */
   level: Record<Exclude<TrustLevel, "none">, string>;
-  /**
-   * The model's reading of a citation, where the reader asked for one (20.0).
-   * Always the labelled words from `cite.review.*` — the same the chip shows —
-   * so the export cannot file a model's verdict as a local check.
-   */
-  review: Record<ReviewVerdict, string>;
   /** "2 of 3 found". */
   found: (located: number, total: number) => string;
   none: string;
@@ -153,10 +146,7 @@ function pagesOf(c: Pick<Citation, "pages">): string {
 /**
  * The answer's tables as CSV — each with its headers plus two columns: the
  * pages each row cites with what the check found there, and how many of its
- * quotes were found. A citation the reader had their model review carries the
- * model's verdict beside the local check, labelled as the model's (20.0) —
- * the verdict is in-memory and per-citation, so an export without a review in
- * this session simply has nothing to add. Tables are separated by a blank
+ * quotes were found. Tables are separated by a blank
  * line. A byte-order mark leads, so spreadsheet programs read Chinese as
  * Chinese.
  */
@@ -169,19 +159,10 @@ export function tablesToCsv(path: string, markdown: string, labels: CsvLabels): 
       // Read against its cell, so a number the passage does not state shows here too.
       const statusOf = (c: Citation) => readCitation(path, markdown, c)?.status ?? "pending";
       const sources = citations.map((c) => {
-        // Keyed by the passage the cell was matched to (v31 R-19).
-        const review = c.quote
-          ? cachedReview(path, claimBefore(markdown, c.index), c.quote, reviewBasis(readCitation(path, markdown, c)))
-          : null;
-        // The chip's level, review included (v23): the CSV said "verified"
-        // for a citation the model read as contradicted, and "not found" for
-        // one it read as supported, where the chip said otherwise.
-        const level = citationLevel(statusOf(c), review?.verdict);
+        // The chip's level, so the CSV cannot say what the chip does not.
+        const level = citationLevel(statusOf(c));
         const said = labels.status[statusOf(c)];
-        const verdict = review ? ` · ${labels.review[review.verdict]}` : "";
-        return level === "none"
-          ? `${pagesOf(c)} ${said}${verdict}`
-          : `${pagesOf(c)} ${labels.level[level]} (${said})${verdict}`;
+        return level === "none" ? `${pagesOf(c)} ${said}` : `${pagesOf(c)} ${labels.level[level]} (${said})`;
       });
       const quoted = citations.filter((c) => c.quote);
       const located = quoted.filter((c) => statusOf(c) === "located").length;

@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { isCitationCheckMessage } from "../lib/run-citation-check";
 import { useChat } from "@ai-sdk/react";
 import type { ChatStatus } from "ai";
 import { beginAgentMessage, rollbackAgentMessage, type AgentMessageContext } from "../lib/agent-view-context";
@@ -86,7 +87,7 @@ export function steeringSaidAfter(messages: readonly PageWiseUIMessage[], userId
   for (const m of messages.slice(at + 1)) {
     if (m.role !== "assistant") continue;
     for (const part of m.parts) {
-      if (part.type !== "steering-message") continue;
+      if (part.type !== "steering-message" || isCitationCheckMessage(part.id)) continue;
       const said = part.parts.map((p) => (p.type === "text" ? p.text : "")).join(" ").trim();
       if (said) out.push(said);
     }

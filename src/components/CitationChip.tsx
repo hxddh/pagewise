@@ -1,6 +1,5 @@
 import { createContext, useContext, useEffect, useRef, useState, useSyncExternalStore, type ReactNode } from "react";
 import { createPortal } from "react-dom";
-import { cachedReview, reviewBasis, subscribeReviews } from "../lib/claim-review";
 import { setHoveredHighlight } from "../lib/hover-highlight";
 import { useI18n } from "../i18n";
 import {
@@ -114,18 +113,8 @@ export function CitationChip({ link, children }: { link: CitationLink; children?
   }, [env?.path, env?.totalPages, pagesKey, link.quote, epoch]);
   // `link.claim` does not change what is checked, only how it is read.
 
-  // The model's reading, when the reader asked for one (15.0). Shown beside
-  // the local verdict, never in place of it. Subscribed before any early
-  // return: a hook after one breaks when the document arrives (16.0, B11).
-  const review = useSyncExternalStore(subscribeReviews, () =>
-    env && link.quote && link.claim
-      ? // The passage `withClaim` matched the sentence to (v31 R-19).
-        cachedReview(env.path, link.claim, link.quote, reviewBasis(withClaim(check, link.claim, link.quote, env.path, link.siblings)))
-      : null,
-  );
-
   // The red chip's popover (24.0), plus quiet non-modal hover card (29.0).
-  // Declared before the early return below, for the same reason the review subscription is.
+  // Declared before the early return below: a hook after one breaks when the document arrives (16.0, B11).
   const [open, setOpen] = useState(false);
   const [hoverCard, setHoverCard] = useState<{ left: number; top: number; above: boolean } | null>(null);
   const hoverTimerRef = useRef<number | null>(null);
@@ -173,11 +162,10 @@ export function CitationChip({ link, children }: { link: CitationLink; children?
     pages,
     numbers: (read?.unstated ?? []).join(locale === "zh-CN" ? "、" : ", "),
   });
-  const reviewLine = review ? `\n${t(`cite.review.${review.verdict}`)}: ${review.reason}` : "";
   // Three levels on screen; the precise reason in the title (16.0).
-  const level = citationLevel(status, review?.verdict);
+  const level = citationLevel(status);
   const headline = level === "none" ? "" : `${t(`level.${level}`)} — `;
-  const title = (link.quote ? `“${link.quote}”\n${headline}${verdict}` : `${headline}${verdict}`) + reviewLine;
+  const title = (link.quote ? `“${link.quote}”\n${headline}${verdict}` : `${headline}${verdict}`);
 
   // A red chip opens its explanation where it is (24.0). Until then the click
   // turned the page, lit nothing, and said why in a toast at the far corner
@@ -209,11 +197,11 @@ export function CitationChip({ link, children }: { link: CitationLink; children?
     clearHover();
     const rects = read?.rects ?? null;
     // A chip whose words were not found has nothing to light, and a yellow
-    // `check` chip (mismatch / model review doubt) should also explain why it
+    // `check` chip (mismatch) should also explain why it
     // was flagged when clicked rather than silently lighting the page (29.0).
     const shouldExplain =
       !flagged && ((!rects && status !== "pending" && status !== "located") || level === "check");
-    const notice = shouldExplain ? `${headline}${verdict}${reviewLine}` : undefined;
+    const notice = shouldExplain ? `${headline}${verdict}` : undefined;
     if (read?.secondPage) {
       env.onReveal(target, rects, notice, read.secondPage);
     } else {
@@ -227,7 +215,7 @@ export function CitationChip({ link, children }: { link: CitationLink; children?
       <button
         ref={chipRef}
         type="button"
-        className={`cite cite-level-${level} cite-${status}${review ? ` cite-review-${review.verdict}` : ""}`}
+        className={`cite cite-level-${level} cite-${status}`}
         title={title}
         aria-label={title}
         aria-haspopup={flagged ? "dialog" : undefined}
@@ -286,11 +274,6 @@ export function CitationChip({ link, children }: { link: CitationLink; children?
                 {headline}
                 {verdict}
               </p>
-              {review && (
-                <p className="cite-popover-review">
-                  {t(`cite.review.${review.verdict}`)}: {review.reason}
-                </p>
-              )}
               {link.quote && (
                 <blockquote className="cite-popover-quote">
                   “{link.quote}”
@@ -315,11 +298,6 @@ export function CitationChip({ link, children }: { link: CitationLink; children?
               {headline}
               {verdict}
             </p>
-            {review && (
-              <p className="cite-popover-review">
-                {t(`cite.review.${review.verdict}`)}: {review.reason}
-              </p>
-            )}
             {link.quote && <blockquote className="cite-popover-quote">“{link.quote}”</blockquote>}
             <p className="cite-popover-page">{t("cite.popover.quoted", { pages })}</p>
           </div>

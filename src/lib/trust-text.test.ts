@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import type { CitationStatus } from "./citation-check";
 import type { Trust } from "./finding-trust";
 import type { SentenceState } from "./answer-sentences";
-import { TRUST_TEXT, briefReasons, longKey, reviewReasons, stateKey } from "./trust-text";
+import { TRUST_TEXT, briefReasons, longKey, stateKey } from "./trust-text";
 import { citationLevel, recordLevel } from "./trust-level";
 
 /** Every trust the record works out, in `finding-trust.ts`'s order. */
@@ -68,12 +68,6 @@ describe("the trust table", () => {
       for (const [trust, said] of Object.entries(briefReasons(locale))) {
         expect(said.trim().length, `${locale} ${trust}`).toBeGreaterThan(0);
         expect(said, `${locale} ${trust}: a key that did not resolve`).not.toMatch(/^trust\./);
-      }
-      // The model's reading is filed by the CSV and the brief; both languages
-      // must say it, labelled as the model's.
-      for (const [verdict, said] of Object.entries(reviewReasons(locale))) {
-        expect(said.trim().length, `${locale} ${verdict}`).toBeGreaterThan(0);
-        expect(said, `${locale} ${verdict}: a key that did not resolve`).not.toMatch(/^cite\./);
       }
     }
   });

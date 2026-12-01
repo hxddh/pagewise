@@ -143,7 +143,10 @@ export class PagewiseChatTransport<
         runtimeContext,
         experimental_steering: steering,
         experimental_transform: resolveStreamingTransform(),
-        onStepEnd: tracker.onStepEnd,
+        // Usage, then the citation check: an answer whose quotes are not on their pages
+        // gets one step to fix them, in this run (run-citation-check.ts). The SDK awaits
+        // this before it decides whether the run goes on.
+        onStepEnd: chainStepEnd(tracker.onStepEnd, checkCitationsOnce(steering, runtimeContext.activeDocPath)),
         // A deadline and the Stop button both abort the run; only the reason
         // tells them apart. See `noteRunTimedOut`.
         onAbort: ({ reason }: { reason?: unknown }) => {
@@ -179,6 +182,32 @@ export class PagewiseChatTransport<
   ): Promise<ReadableStream<UIMessageChunk> | null> {
     return null;
   }
+}
+
+function chainStepEnd<S>(...hooks: Array<((step: S) => unknown) | undefined>): (step: S) => Promise<void> {
+  return async (step) => {
+    for (const hook of hooks) await hook?.(step);
+  };
+}
+
+/**
+ * The step hook that checks a finished answer's citations, once per run. A step
+ * with tool calls is not an answer yet; a run already checked is not checked again.
+ */
+export function checkCitationsOnce(
+  steering: { queue: (message: string, options?: { id?: string }) => unknown },
+  path: string | null,
+): (step: { text?: string; toolCalls?: ReadonlyArray<unknown> }) => Promise<void> {
+  let checked = false;
+  return async (step) => {
+    if (checked || !path || (step.toolCalls?.length ?? 0) > 0 || !step.text?.includes("〔")) return;
+    checked = true;
+    const { docCache } = await import("./doc-cache");
+    const { citationProblems, citationCheckMessage, CITATION_CHECK_ID } = await import("./run-citation-check");
+    const totalPages = docCache.get(path)?.totalPages ?? 0;
+    const problems = await citationProblems(path, totalPages, step.text).catch(() => []);
+    if (problems.length > 0) void steering.queue(citationCheckMessage(problems), { id: `${CITATION_CHECK_ID}:${Date.now()}` });
+  };
 }
 
 export type { PageWiseMessageMetadata };
