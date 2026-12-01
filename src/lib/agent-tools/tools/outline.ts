@@ -36,8 +36,6 @@ export function createOutlineTool(
       }),
       contextSchema: R.docToolContextSchema,
       execute: R.bindToolExecute(
-        () => ({ message: "Scanning document…", key: "agent.activityIndex" }),
-        "tool",
         () => budget.gen,
         async ({ previews = false, pageStats = false }, options, runGen) => {
           const path = R.activeDocPath(options);

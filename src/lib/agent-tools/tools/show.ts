@@ -23,8 +23,6 @@ export function createShowTool() {
     }),
     contextSchema: R.docToolContextSchema,
     execute: R.bindToolExecute(
-      ({ page }) => ({ message: `Showing page ${page}…`, key: "agent.activityShow", params: { page } }),
-      "tool",
       () => 0,
       async ({ page, quote }, options) => {
         const path = R.activeDocPath(options);

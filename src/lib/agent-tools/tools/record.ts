@@ -46,8 +46,6 @@ export function createRecordTool() {
     }),
     contextSchema: R.docToolContextSchema,
     execute: R.bindToolExecute(
-      () => ({ message: "Recording a finding…", key: "agent.activityNoteFinding" }),
-      "tool",
       () => 0,
       async ({ pages, claim, evidence, replaces, why }, options) => {
         const path = R.activeDocPath(options);

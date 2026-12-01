@@ -21,7 +21,6 @@ import {
 } from "../lib/tool-steps-summary";
 import { stripDsmlToolMarkup } from "../lib/agent-loop-guards";
 import { getPageWiseMetadata } from "../lib/message-metadata";
-import { runPlan, type PlanPhase } from "../lib/run-plan";
 import { Markdown } from "./Markdown";
 import { EmptyState } from "./EmptyState";
 
@@ -162,32 +161,10 @@ function ToolStepsBlock({
   );
 }
 
-const PLAN_LABEL: Record<PlanPhase["id"], string> = {
-  survey: "agent.planSurvey",
-  locate: "agent.planLocate",
-  read: "agent.planRead",
-  answer: "agent.planAnswer",
-};
-
-/**
- * The shape of the run, while it runs.
- *
- * "Step 7" says how far, never through what — halfway or nearly done looked
- * identical, and so did progress and going in circles.
- */
-function RunPlanStrip({ phases }: { phases: PlanPhase[] }) {
-  const { t } = useI18n();
-  return (
-    <ol className="run-plan" aria-label={t("agent.planLabel")}>
-      {phases.map((phase) => (
-        <li key={phase.id} className={`run-plan-phase run-plan-phase--${phase.state}`}>
-          <span className="run-plan-dot" aria-hidden />
-          <span className="run-plan-name">{t(PLAN_LABEL[phase.id])}</span>
-          {phase.steps > 1 && <span className="run-plan-count">{phase.steps}</span>}
-        </li>
-      ))}
-    </ol>
-  );
+function isRunningTool(part: UIMessage["parts"][number]): boolean {
+  if (!isToolUIPart(part)) return false;
+  const state = (part as { state?: string }).state;
+  return state !== "output-available" && state !== "output-error";
 }
 
 /** Clickable "pages read" trail: the pages the agent actually read this turn. */
@@ -237,21 +214,21 @@ function MessageContentInner({
 }: MessageContentProps) {
   const { t } = useI18n();
   const parts = messageParts(message);
-  // Steps finished so far this run; the one in flight is the next one.
-  const stepNumber = live ? (getPageWiseMetadata(message)?.stepUsage?.length ?? 0) + 1 : 0;
   const stepDurations = (getPageWiseMetadata(message)?.stepUsage ?? []).map((s) => s.durationMs);
-  const plan = live
-    ? runPlan({
-        buckets: parts
-          .filter((p) => isToolUIPart(p))
-          .map((p) => toolStepFromPart(p as Parameters<typeof toolStepFromPart>[0], t).bucket),
-        running: true,
-        answering: hasAnswerStream(parts),
-      })
-    : null;
   const readPages = message.role === "assistant" && !live ? collectReadPages(parts) : [];
   const showReasoningAsAnswer = message.role === "assistant" && !hasAnswerText(parts);
   const segments = segmentMessageParts(parts);
+  // Which step each part belongs to: a part follows the step-start that opened its step. A tool
+  // group's time is its own steps' time, not the whole run's (v33).
+  const stepOfPart: number[] = [];
+  {
+    let step = -1;
+    parts.forEach((p, i) => {
+      if (p.type === "step-start") step += 1;
+      stepOfPart[i] = Math.max(0, step);
+    });
+  }
+  const stepsOf = (group: ReadonlyArray<{ index: number }>) => [...new Set(group.map(({ index }) => stepOfPart[index]!))];
   /*
    * Provenance under the answer, once there is an answer (17.0).
    *
@@ -287,7 +264,7 @@ function MessageContentInner({
           t={t}
           live={live}
           settling={settling}
-          durations={stepDurations}
+          durations={stepsOf(segment.parts).map((step) => stepDurations[step])}
         />
       );
     }
@@ -368,8 +345,8 @@ function MessageContentInner({
   return (
     <div className={`message-parts${settling ? " message-parts--settling" : ""}`}>
       {body}
-      {live && plan && <RunPlanStrip phases={plan} />}
-      {live && activity && !hasAnswerStream(parts) && (
+      {/* The steps above show what is running; this line is only for the wait before any (v33). */}
+      {live && activity && !hasAnswerStream(parts) && !parts.some(isRunningTool) && (
         <p className="agent-generating-line message-inline-progress" aria-live="polite">
           <span className="typing-dots" aria-hidden>
             <span />
@@ -377,14 +354,6 @@ function MessageContentInner({
             <span />
           </span>
           {activity}
-          {/* Which step it is on. A twenty-step run used to show one line that
-              changed wording occasionally, with no sense of how far along it
-              was or whether it was moving at all. */}
-          {stepNumber > 0 && (
-            <span className="agent-step-counter">
-              {t("agent.stepCounter", { step: stepNumber })}
-            </span>
-          )}
         </p>
       )}
       {showEmptyReply && (

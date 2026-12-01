@@ -97,15 +97,6 @@ export function createReadTool(
     }),
     contextSchema: R.docToolContextSchema,
     execute: R.bindToolExecute(
-      ({ pages, label, section }): { message: string; key: string; params?: Record<string, string | number> } =>
-        section
-          ? { message: `Reading section “${section}”…`, key: "agent.activityReadSection", params: { title: section } }
-          : typeof pages === "number" || (typeof pages === "string" && /^\d+$/.test(pages.trim()))
-            ? { message: `Reading page ${pages}…`, key: "agent.activityReadPage", params: { page: String(pages).trim() } }
-            : label
-              ? { message: `Reading page ${label}…`, key: "agent.activityReadPage", params: { page: label } }
-              : { message: "Reading pages…", key: "agent.activityReadRange" },
-      "read",
       () => budget.gen,
       async ({ pages, label, section, offset = 0, maxChars = DEFAULT_READ_CHARS }, options, runGen) => {
         const path = R.activeDocPath(options);

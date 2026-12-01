@@ -37,11 +37,10 @@
    switches. The width is not incidental either: `.sidebar-tab`'s own comment
    records the 8.1.3 revert where this strip did not fit its header.
 
-   Four things are deliberately NOT here, and `css-hygiene.test.mjs` knows why:
+   Three things are deliberately NOT here, and `css-hygiene.test.mjs` knows why:
    the reader's marks, the assistant's findings, and their margin tabs are ink
    on the document rather than chrome — they answer to `--mark-highlight` and
-   `--finding`, not to the accent — and the run-plan dot is progress, not
-   selection.
+   `--finding`, not to the accent.
    ========================================================================== */
 
 /* --------------------------------------------------------------------------

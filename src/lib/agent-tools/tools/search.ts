@@ -4,8 +4,6 @@ import { docCache } from "../../doc-cache";
 import { waitForDocumentExtraction } from "../../load-document";
 import { MIN_INDEX_CHARS } from "../../page-text-merge";
 import { searchForAgent, type AgentSearchHit } from "../../../document/search";
-import { formatSearchPreview } from "../../search-preview";
-import { emitAgentProgress } from "../../agent-progress";
 import { getMarks } from "../../mark-store";
 import { activeFindings } from "../../finding-store";
 import * as R from "../reading";
@@ -50,8 +48,6 @@ export function createSearchTool(
       }),
       contextSchema: R.docToolContextSchema,
       execute: R.bindToolExecute(
-        () => ({ message: "Searching document…", key: "agent.activitySearch" }),
-        "search",
         () => budget.gen,
         async ({ query, queries, in: scope, maxResults = R.DEFAULT_SEARCH_HITS }, options, runGen) => {
           const path = R.activeDocPath(options);
@@ -119,13 +115,6 @@ export function createSearchTool(
                 return printedAs ? { ...h, printedAs } : h;
               })
             : sliced;
-          const preview = formatSearchPreview(hits);
-          if (preview) {
-            emitAgentProgress(preview.message, "search", {
-              key: "agent.activitySearchMatches",
-              params: { count: preview.pages, preview: preview.snippets },
-            });
-          }
           // Signal pages search CANNOT match: image/scan pages with little or no
           // extracted text aren't in the search index, so "no hits" there is not
           // evidence the term is absent. The model often searches before reading,

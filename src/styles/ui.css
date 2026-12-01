@@ -242,9 +242,9 @@
  *   text marks      .markdown code / pre, .tool-debug pre, .provider-endpoint
  *                   code, the three kbd rules — type-level, sized in ch and em.
  *
- *   chips           .tool-chip, .pages-read-chip, .chip, .empty-example-chip,
- *                   .agent-step-counter, .run-plan-phase — inline tokens; their
- *                   background is a state colour, not a surface.
+ *   chips           .tool-chip, .pages-read-chip, .chip, .empty-example-chip —
+ *                   inline tokens; their background is a state colour, not a
+ *                   surface.
  *
  *   a bubble        .message.user — a speech bubble reads as a bubble, not a
  *                   card; giving it the panel border makes it a card.

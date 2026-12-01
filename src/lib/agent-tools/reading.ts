@@ -15,7 +15,6 @@ import {
   resolveDocPath,
   type PageWiseDocToolContext,
 } from "./../agent-runtime-context";
-import { emitAgentProgress } from "./../agent-progress";
 import { docCache } from "./../doc-cache";
 import { pageRuns } from "./../finding-anchors";
 import { waitForDocumentExtraction } from "./../load-document";
@@ -227,10 +226,6 @@ export async function readPageText(path: string, page: number, budget?: ReadBudg
   // Opening the document extracted every page it could, so a page still empty
   // here has no text layer to re-read. Local OCR reads it for nothing; only
   // what OCR cannot read — or reads poorly — goes to a (billed) vision call.
-  emitAgentProgress(`Indexing page ${page}…`, "index", {
-    key: "agent.activityIndexPage",
-    params: { page },
-  });
 
   // The run's scan allowance is spent at the vision call and only there, so a
   // page OCR reads well costs none of it. Refused once it's gone: without
@@ -280,28 +275,17 @@ export function hasStruckMarkup(text: string): boolean {
 
 type ToolExecuteOptions = { context?: PageWiseDocToolContext; toolCallId?: string };
 
-/** Progress line for a tool call: English fallback plus an i18n key for the UI. */
-interface ToolProgressSpec {
-  message: string;
-  key: string;
-  params?: Record<string, string | number>;
-}
-
 /** Wrap tool execution so WebKit can paint streaming UI between agent steps. */
 export function bindToolExecute<T, R>(
-  progress: (input: T) => ToolProgressSpec,
-  phase: "tool" | "index" | "search" | "read",
   getRunGen: () => number,
   fn: (input: T, options: ToolExecuteOptions, runGen: number) => Promise<R>,
 ): (input: T, options?: ToolExecuteOptions) => Promise<R> {
   return async (input, options) => {
-    const spec = progress(input);
     // Capture the run generation SYNCHRONOUSLY at dispatch: a tool parked on
     // the yieldToUi macrotask below while the next run's prepareCall bumps the
     // generation would otherwise capture the new one and charge the wrong
     // run's budget.
     const runGen = getRunGen();
-    emitAgentProgress(spec.message, phase, { key: spec.key, params: spec.params });
     await yieldToUi();
     try {
       return await fn(input, options ?? {}, runGen);
