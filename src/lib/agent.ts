@@ -5,6 +5,7 @@ import {
   type StopCondition,
   type ToolCallRepairFunction,
 } from "ai";
+import { correctionStepsGranted } from "./agent-steering";
 import {
   buildDocToolContext,
   buildRuntimeContext,
@@ -18,7 +19,6 @@ import {
 } from "./agent-view-context";
 import { AGENT_TIMEOUT } from "./agent-timeouts";
 import { buildRecordInstructions } from "./agent-record-context";
-import { buildCitationFeedback } from "./agent-citation-context";
 import { labelHintFor } from "./agent-label-context";
 import { compactRunMessages, KEEP_RECENT_TOKENS } from "./compact-run-messages";
 import { resolveModel, resolveReasoning } from "./llm";
@@ -267,7 +267,7 @@ export function createDocAgent() {
       const steerArrived = (experimental_steeringMessages?.length ?? 0) > 0;
       runMaxSteps = stepCeilingAfterSteering(runMaxSteps, stepNumber, experimental_steeringMessages?.length ?? 0);
 
-      if (stepNumber >= runMaxSteps - 1) {
+      if (stepNumber >= runMaxSteps + correctionStepsGranted() - 1) {
         return { ...carry, toolChoice: "none", reasoning: runReasoning };
       }
       if (budget.max > 0 && budget.used >= budget.max) {
@@ -302,10 +302,6 @@ export function createDocAgent() {
       }
       viewHint += buildDocumentMapInstructions(runtime.activeDocPath, viewCtx?.viewingPage ?? 0);
       viewHint += buildRecordInstructions(runtime.activeDocPath);
-      viewHint += buildCitationFeedback(
-        runtime.activeDocPath,
-        rest.prompt as ReadonlyArray<{ role: string; content: unknown }> | undefined,
-      );
       viewHint += labelHintFor(runtime.activeDocPath);
       runMaxSteps = resolveRunMaxSteps(viewCtx?.totalPages ?? 0);
       runKeepTokens = runKeepRecentTokens(settings.provider, settings.model);
@@ -329,7 +325,7 @@ export function createDocAgent() {
           rest.prompt as ReadonlyArray<{ role: string; content: unknown }> | undefined,
           viewHint,
         ) as typeof rest.prompt,
-        stopWhen: stopWhenFor(() => runMaxSteps),
+        stopWhen: stopWhenFor(() => runMaxSteps + correctionStepsGranted()),
         model: resolveModel(settings),
         reasoning: runReasoning,
         maxOutputTokens: MAX_OUTPUT_TOKENS,

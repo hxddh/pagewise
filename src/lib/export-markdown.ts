@@ -1,4 +1,5 @@
 import type { UIMessage } from "ai";
+import { isCitationCheckMessage } from "./run-citation-check";
 import { isToolUIPart } from "./tool-part";
 import { stripDsmlToolMarkup } from "./agent-loop-guards";
 import { citationsToText } from "./citations";
@@ -19,7 +20,7 @@ function messageText(message: UIMessage): string {
 function steeringSaid(message: UIMessage): string[] {
   const out: string[] = [];
   for (const p of message.parts) {
-    if (p.type !== "steering-message") continue;
+    if (p.type !== "steering-message" || isCitationCheckMessage(p.id)) continue;
     const said = p.parts.map((q) => (q.type === "text" ? q.text : "")).join(" ").trim();
     if (said) out.push(said);
   }

@@ -16,7 +16,6 @@ import { unsavedWrites } from "../lib/store-health";
 import { flushOcrService, forgetOcr, restoreOcr } from "../lib/ocr/ocr-service";
 import { forgetFigureText } from "../lib/ocr/figure-text";
 import { checkCitation } from "../lib/citation-check";
-import { clearReviews, loadReviews } from "../lib/claim-review";
 import { prewarmPlacements } from "../lib/finding-anchors";
 import { clearDocumentIndexState } from "../lib/index-events";
 import { clearSearchFoldCache } from "../lib/document-search";
@@ -412,12 +411,11 @@ export function useWorkbench(): Workbench {
           }
           if (wasReload) {
             // What the reload tore down before it failed (v31 R-08): the OCR
-            // pages, the background reading, the model reviews and the PDF
+            // pages, the background reading and the PDF
             // render, which now reads the snapshot the restored text is from.
             if (prev.identity) void restoreOcr(prev.path, prev.identity, prev.stamp);
             pinPdfSnapshot(prev.path, prev.stamp);
             clearPdfCache(prev.path);
-            if (prev.stamp) void loadReviews(prev.path, prev.stamp);
             scheduleIndex(docCache.get(prev.path) ?? prev);
           }
           notifiedStampRef.current = prevStamp;
@@ -466,7 +464,6 @@ export function useWorkbench(): Workbench {
         clearDocumentIndexState(path);
         forgetIndexIdentity(path);
         clearSearchFoldCache();
-        clearReviews(path);
         clearPdfCache(path);
       }
 
@@ -509,7 +506,6 @@ export function useWorkbench(): Workbench {
                   }),
                 loadMarks(path, identity, stamp).then((m) => (void restoreEvidence(path), m), () => []),
                 loadFindings(path, identity).then((f) => (void restoreEvidence(path), f), () => []),
-                loadReviews(path, stamp).catch(() => undefined),
               ]).then(([messages, , findings]) => ({ messages, findings }));
             },
             onFastShell: (fastDoc) => {
@@ -578,7 +574,6 @@ export function useWorkbench(): Workbench {
             await Promise.all([
               loadMarks(doc.path, doc.identity, doc.stamp).then((m) => (void restoreEvidence(doc.path), m)),
               loadFindings(doc.path, doc.identity).then((f) => (void restoreEvidence(doc.path), f)),
-              loadReviews(doc.path, doc.stamp ?? ""),
             ])
           )[1];
         void prewarmPlacements(doc.path, findings);

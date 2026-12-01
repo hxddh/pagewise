@@ -1,8 +1,5 @@
 // @vitest-environment jsdom
 import { beforeEach, describe, expect, it } from "vitest";
-import { docCache } from "./doc-cache";
-import { struckOutMismatch } from "./strikethrough-check";
-import { withClaim, type CitationCheck } from "./citation-check";
 import { quantities, unstatedQuantities } from "./quantities";
 import { citationsToText, extractCitations, sentenceBefore } from "./citations";
 import { answerSentences } from "./answer-sentences";
@@ -20,95 +17,10 @@ import {
 import { rankPages } from "./ranked-search";
 import { populateOcrTextLayer } from "./ocr/ocr-text-layer";
 import { coerceNumericToolInput } from "./agent-tool-repair";
-import { parseClaimReviewText } from "./claim-review";
 
 describe("v28 regressions", () => {
   beforeEach(() => {
     __resetMarkStoreForTests();
-  });
-
-  describe("parseClaimReviewText", () => {
-    it("parses JSON verdicts wrapped in <think> reasoning and markdown fences", () => {
-      const raw = `<think>Checking the clause carefully...</think>\n\`\`\`json\n{"verdict":"contradicts","why":"The clause states 60 days, not 30 days."}\n\`\`\``;
-      expect(parseClaimReviewText(raw)).toEqual({
-        verdict: "contradicts",
-        why: "The clause states 60 days, not 30 days.",
-      });
-    });
-  });
-
-  describe("strikethrough safety (Choice 1)", () => {
-    const docPath = "/tmp/redline-contract.pdf";
-
-    beforeEach(() => {
-      docCache.set({
-        path: docPath,
-        name: "redline-contract.pdf",
-        kind: "pdf",
-        totalPages: 2,
-        pages: [
-          {
-            page: 1,
-            text: "Section 4. Payment is due within <s>30 calendar days</s> 60 calendar days of invoice.",
-            source: "native",
-          },
-          {
-            page: 2,
-            text: "Late fee is five percent per month.",
-            source: "native",
-          },
-        ],
-        annotations: [
-          {
-            id: "a1",
-            page: 2,
-            subtype: "StrikeOut",
-            contents: "",
-            author: "Counsel",
-            quoted: "five percent per month",
-            rect: { x: 70, y: 500, width: 140, height: 12 },
-          },
-        ],
-      });
-    });
-
-    it("downgrades located check to mismatch when citing <s>...</s> text without disclosing deletion", () => {
-      const base: CitationCheck = {
-        status: "located",
-        path: docPath,
-        page: 1,
-        rects: [{ x: 100, y: 600, width: 90, height: 10 }],
-        passage: "Section 4. Payment is due within 30 calendar days 60 calendar days of invoice.",
-      };
-      const undiscolosed = withClaim(base, "Payment is due within 30 calendar days.", "30 calendar days");
-      expect(undiscolosed?.status).toBe("mismatch");
-      expect(undiscolosed?.unstated).toEqual(["~~30 calendar days~~"]);
-
-      const disclosedEn = withClaim(
-        base,
-        "The 30 calendar days clause was struck out in the amendment.",
-        "30 calendar days",
-      );
-      expect(disclosedEn?.status).toBe("located");
-
-      const disclosedZh = withClaim(
-        base,
-        "原合同中 30 calendar days 的付款期已被划线删除。",
-        "30 calendar days",
-      );
-      expect(disclosedZh?.status).toBe("located");
-    });
-
-    it("flags PDF /StrikeOut markup annotations overlapping the located run", () => {
-      const reasons = struckOutMismatch(
-        docPath,
-        2,
-        [{ x: 72, y: 500, width: 120, height: 12 }],
-        "five percent per month",
-        "A late fee of five percent per month applies.",
-      );
-      expect(reasons).toEqual(["~~five percent per month~~"]);
-    });
   });
 
   describe("quantities & currency/dimension precision", () => {

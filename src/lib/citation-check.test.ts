@@ -40,7 +40,6 @@ import {
   withClaim,
 } from "./citation-check";
 import { ocrTextReplaced } from "./ocr/ocr-events";
-import { MAX_PAGE_TEXT } from "./passage";
 import { verifiedSentences } from "./answer-sentences";
 
 const PATH = "/docs/contract.pdf";
@@ -148,23 +147,6 @@ describe("on a scanned page (14.0)", () => {
     expect(check.status).toBe("unlocated");
   });
 
-  it("keeps the first named page's text when the words are not found, for a model to read (22.0)", async () => {
-    pages[5] = [run("The filter admits a newcomer"), run("only if it is   popular", 686)];
-    const check = await checkCitation(PATH, 10, { pages: [5], quote: "the committee rejected every newcomer" });
-    expect(check.status).toBe("unlocated");
-    expect(check.pageText).toEqual({ page: 5, text: "The filter admits a newcomer only if it is popular" });
-
-    pages[7] = [run("x".repeat(MAX_PAGE_TEXT + 1))];
-    const dense = await checkCitation(PATH, 10, { pages: [7], quote: "the committee rejected every newcomer" });
-    expect(dense.status).toBe("unlocated");
-    expect(dense.pageText, "a page past the cap is not sent cut short").toBeUndefined();
-
-    recognised[6] = [run("Recognised words of a scan")];
-    const scanned = await checkCitation(PATH, 10, { pages: [6], quote: "the committee rejected every newcomer" });
-    expect(scanned.status).toBe("unconfirmed");
-    expect(scanned.pageText?.text).toBe("Recognised words of a scan");
-  });
-
   it("calls a disagreeing number unconfirmed on a page OCR read poorly, a mismatch on one it read well (v31 A7)", async () => {
     const quote = "The monthly fee is 1,200 dollars";
     const claim = "The monthly fee is 1,800 dollars.";
@@ -178,7 +160,6 @@ describe("on a scanned page (14.0)", () => {
     ocrConfidence = 55;
     const doubtful = withClaim(await checkCitation(PATH, 10, { pages: [3], quote }), claim, quote, PATH);
     expect(doubtful?.status).toBe("unconfirmed");
-    expect(doubtful?.pageText?.page).toBe(3);
     expect((await placeFinding(PATH, { id: "f2", claim, evidence: quote, pages: [3] } as Finding)).status).toBe("unconfirmed");
     // Agreement is still agreement, however the page was read.
     expect(withClaim(await checkCitation(PATH, 10, { pages: [3], quote }), "The monthly fee is 1,200 dollars.", quote, PATH)?.status).toBe("located");
@@ -221,29 +202,6 @@ describe("tallyCitations", () => {
     const md = 'The deposit is 30%〔p1 "deposit is 30% of the contract price"〕. The balance is 80%〔p1 "deposit is 30% of the contract price"〕.';
     const tally = await checkAnswer(PATH, 3, md);
     expect(tally).toMatchObject({ total: 2, located: 1, mismatch: 1 });
-  });
-});
-
-describe("an ellipsis over a negation (v31 R-04)", () => {
-  it("is not a clean find when the sentence drops what the ellipsis skipped", async () => {
-    pages[1] = [run("The Buyer shall not be required to reimburse the Seller for freight charges.")];
-    const quote = "The Buyer shall … reimburse the Seller for freight";
-    const lie = await checkAnswer(PATH, 3, `The Buyer reimburses the Seller for freight〔p1 "${quote}"〕.`);
-    expect(lie).toMatchObject({ total: 1, mismatch: 1 });
-    const honest = await checkAnswer(PATH, 3, `The Buyer does not have to reimburse the Seller for freight〔p1 "${quote}"〕.`);
-    expect(honest).toMatchObject({ total: 1, located: 1 });
-  });
-
-  it("is read against the occurrence the sentence states, not the first one on the page (v31.1)", async () => {
-    pages[1] = [
-      run("1. The Buyer shall not pay the invoice before delivery.", 700),
-      run("2. The Buyer shall promptly pay the invoice upon delivery.", 686),
-    ];
-    const quote = "The Buyer shall … pay the invoice";
-    const claim = "The Buyer shall promptly pay the invoice";
-    expect(await checkAnswer(PATH, 3, `${claim}〔p1 "${quote}"〕.`)).toMatchObject({ total: 1, located: 1 });
-    expect(await checkAnswer(PATH, 3, `The Buyer shall pay the invoice〔p1 "${quote}"〕.`)).toMatchObject({ total: 1, mismatch: 1 });
-    expect((await placeFinding(PATH, { id: "e1", claim, evidence: quote, pages: [1] } as Finding)).status).toBe("located");
   });
 });
 

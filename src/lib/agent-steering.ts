@@ -14,11 +14,27 @@ import type { Experimental_Steering as Steering, Experimental_SteeringOutcome as
  * the run did not take goes back to the reader, never lost.
  */
 let current: Steering | null = null;
+/** Steps granted to the open run for a correction the app queued (run-citation-check.ts). */
+let granted = 0;
 const reclaimListeners = new Set<(text: string) => void>();
 
 /** The steering for the run being started; it ends with the run. */
 export function openRunSteering(steering: Steering): void {
   current = steering;
+  granted = 0;
+}
+
+/**
+ * Room for a correction the app queues after an answer: without it, an answer
+ * written on the run's last allowed step ends the run before the queued note
+ * is delivered (Codex on #212). Read by the agent's stop condition.
+ */
+export function grantCorrectionSteps(steps: number): void {
+  granted += steps;
+}
+
+export function correctionStepsGranted(): number {
+  return granted;
 }
 
 export function closeRunSteering(steering: Steering): void {
@@ -51,5 +67,6 @@ function emitReclaimedSteer(text: string): void {
 /** Test seam. */
 export function __resetRunSteeringForTests(): void {
   current = null;
+  granted = 0;
   reclaimListeners.clear();
 }

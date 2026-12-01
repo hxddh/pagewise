@@ -70,7 +70,6 @@ import {
   sentenceEndRe,
   type Citation,
 } from "./citations";
-import { cachedReview, reviewBasis } from "./claim-review";
 import { markdownToPlainText } from "./markdown-text";
 import { quantities, statedIn, type Quantity } from "./quantities";
 import { citationLevel, type TrustLevel } from "./trust-level";
@@ -373,8 +372,7 @@ function citedPassages(path: string, sentences: readonly AnswerSentence[]): stri
 
 /**
  * Every sentence of the answer with the state of its evidence, read from the
- * checks the chips already ran (`citation-check.ts`) and the reader's model
- * reviews where they exist — a review can only lower a level, never raise one.
+ * checks the chips already ran (`citation-check.ts`).
  */
 export function sentenceStates(path: string, markdown: string): SentenceRow[] {
   const sentences = answerSentences(markdown);
@@ -402,10 +400,9 @@ export function sentenceStates(path: string, markdown: string): SentenceRow[] {
         path,
         coCitationsBefore(markdown, c.index),
       );
-      const review = c.quote && claim ? cachedReview(path, claim, c.quote, reviewBasis(check)) : null;
       const reason: SentenceReason = check?.status ?? "pending";
       if (!check) checking = true;
-      const level = citationLevel(reason, review?.verdict);
+      const level = citationLevel(reason);
       levels.push(level);
       if (!worst || SEVERITY[level] > SEVERITY[worst.level]) {
         worst = { reason, level, unstated: check?.unstated };

@@ -19,7 +19,6 @@
  * One table, so the chip, the tally, the record and the CSV cannot drift.
  */
 import type { CitationCheck } from "./citation-check";
-import type { ReviewVerdict } from "./claim-review";
 import type { Trust } from "./finding-trust";
 
 export type TrustLevel = "verified" | "check" | "notFound" | "none";
@@ -38,21 +37,9 @@ const CITATION: Record<CitationStatus, TrustLevel> = {
   pending: "none",
 };
 
-/**
- * The level of one citation. The model's review, when the reader asked for
- * one, can only lower it: a passage the model reads as saying otherwise is
- * not a verified citation, but a model agreeing never outranks the local
- * check — the words must still be on the page.
- *
- * One exception, and it stops short of verified (22.0): words not found on a
- * page the model, reading that page, says supports the sentence are "check" —
- * a paraphrase the reader should look at, not a citation the page lacks.
- */
-export function citationLevel(status: CitationStatus, review?: ReviewVerdict | null): TrustLevel {
-  const level = CITATION[status];
-  if (review === "contradicts" && level !== "none") return "notFound";
-  if (review === "supports" && status === "unlocated") return "check";
-  return level;
+/** The level of one citation. */
+export function citationLevel(status: CitationStatus): TrustLevel {
+  return CITATION[status];
 }
 
 const RECORD: Record<Trust, TrustLevel> = {

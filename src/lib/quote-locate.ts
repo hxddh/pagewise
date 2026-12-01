@@ -105,7 +105,7 @@ type Match = { items: TextItemRect[]; rects: PdfRect[]; skipped?: string[] };
 /**
  * Return up to `maxMatches` distinct occurrences of `quote` on the page so
  * repeated short quotes (e.g. `"$5,000"` in two clauses or table rows) can be
- * disambiguated against the claim sentence's surrounding numbers and polarity.
+ * disambiguated against the claim sentence's surrounding numbers.
  */
 export function locateQuoteAll(
   items: readonly TextItemRect[],

@@ -5,7 +5,6 @@ import { claimSpanBefore } from "./citations";
 import { docCache } from "./doc-cache";
 import { searchDocumentPages } from "./document-search";
 import { __resetMarkStoreForTests, addMark } from "./mark-store";
-import { polarityMismatch } from "./polarity-check";
 import { quantities, unstatedQuantities } from "./quantities";
 import { locateQuote } from "./quote-locate";
 import { rankPages } from "./ranked-search";
@@ -74,21 +73,6 @@ describe("v26 verification, search & document map upgrades", () => {
     ];
     expect(locateQuote(items, "Revenue did double.").status).toBe("absent");
     expect(locateQuote(items, "Revenue did not double.").status).toBe("located");
-  });
-
-  it("detects high-precision polarity flips without false alarms on conditionals or converse verbs", () => {
-    expect(
-      polarityMismatch("The deposit is refundable.", "The deposit is non-refundable."),
-    ).not.toEqual([]);
-    expect(
-      polarityMismatch("Buyer receives the equipment.", "Seller shall deliver the equipment."),
-    ).toEqual([]);
-    expect(
-      polarityMismatch(
-        "Licensee may assign with prior written consent.",
-        "Licensee shall not assign unless prior written consent is obtained.",
-      ),
-    ).toEqual([]);
   });
 
   it("matches CJK across spurious spaces and centers ranked snippets on stemmed surface words", () => {

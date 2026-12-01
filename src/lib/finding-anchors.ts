@@ -40,9 +40,8 @@ import { ocrStandsInForTextLayer } from "./doc-text";
 import { MIN_INDEX_CHARS } from "./page-text-merge";
 import { locateQuoteAll, unionRect } from "./quote-locate";
 import { passageAround } from "./passage";
-import { elisionDoubts, polarityMismatch } from "./polarity-check";
 import { unstatedQuantities } from "./quantities";
-import { activeText, locateAcrossOnPages, locateOnPage, struckOutMismatch } from "./strikethrough-check";
+import { locateAcrossOnPages, locateOnPage } from "./struck-runs";
 import type { Finding } from "./finding-store";
 import type { PdfRect, TextItemRect } from "./types";
 
@@ -218,16 +217,12 @@ async function resolvePlacement(path: string, finding: Finding): Promise<Finding
         const bounds = unionRect(cand.rects);
         if (!bounds) continue;
         const anchor: FindingAnchor = { page, rects: cand.rects, bounds };
-        const passage = `${activeText(path, page, passageAround(items, cand.rects), finding.claim)}\n${quote}`;
-        const unstated = unstatedQuantities(finding.claim, passage).map((q) => q.text);
-        const flipped = polarityMismatch(finding.claim, passage);
-        const struck = struckOutMismatch(path, page, cand.rects, quote, finding.claim);
-        // What this occurrence's ellipses skipped, read against the claim (v31 R-04, v31.1).
-        const reasons = [...unstated, ...flipped, ...struck, ...elisionDoubts(finding.claim, cand.skipped)];
+        const passage = `${passageAround(items, cand.rects)}\n${quote}`;
+        const reasons = unstatedQuantities(finding.claim, passage).map((q) => q.text);
         if (reasons.length === 0) return { status: "located", anchor };
         if (!firstMismatch) firstMismatch = { anchor, reasons };
       }
-      // A number or word that disagrees on a page OCR read poorly may be misread: look, not wrong.
+      // A number that disagrees on a page OCR read poorly may be misread: look, not wrong.
       if (firstMismatch && runs.doubtful) {
         sawRecognised = true;
         continue;
@@ -265,13 +260,7 @@ async function resolvePlacement(path: string, finding: Finding): Promise<Finding
           secondPage: { page: pB, rects: cross.second.rects },
         };
         const passage = `${passageAround(runsA.items, cross.first.rects)}\n${passageAround(runsB.items, cross.second.rects)}\n${quote}`;
-        const unstated = unstatedQuantities(finding.claim, passage).map((q) => q.text);
-        const flipped = polarityMismatch(finding.claim, passage);
-        const struck = [
-          ...struckOutMismatch(path, pA, cross.first.rects, quote, finding.claim),
-          ...struckOutMismatch(path, pB, cross.second.rects, quote, finding.claim),
-        ];
-        const reasons = [...unstated, ...flipped, ...struck];
+        const reasons = unstatedQuantities(finding.claim, passage).map((q) => q.text);
         // Either page read poorly: the disagreement may be a misreading (v31 A7).
         if (reasons.length > 0 && (runsA.doubtful || runsB.doubtful)) return { status: "unconfirmed" };
         if (reasons.length > 0) {

@@ -7,18 +7,6 @@ vi.mock("./pdf", () => ({
   pageTextItems: async (_path: string, page: number) => pages[page] ?? [],
 }));
 vi.mock("./ocr/ocr-service", () => ({ ocrEnabled: () => false, ocrPage: async () => null }));
-// The model review is the one billed call in this path; the stub answers
-// "contradicts", so the test can watch it lower a sentence and nothing else.
-vi.mock("ai", () => ({
-  Output: { object: ({ schema }: { schema: unknown }) => ({ schema }) },
-  generateText: async () => ({
-    text: JSON.stringify({ reviews: [{ item: 1, verdict: "contradicts", reason: "原文说的不是这样" }] }),
-    output: { reviews: [{ item: 1, verdict: "contradicts", reason: "原文说的不是这样" }] },
-    usage: { inputTokens: 1, outputTokens: 1 },
-  }),
-}));
-vi.mock("./settings", () => ({ loadSettings: async () => ({ provider: "openai", model: "m", apiKey: "k" }) }));
-vi.mock("./llm", () => ({ resolveModel: () => "model", assertApiKeyForAgent: () => undefined }));
 
 import {
   answerSentences,
@@ -30,7 +18,6 @@ import {
   SENTENCE_STATES,
 } from "./answer-sentences";
 import { checkAnswer, clearCitationChecks } from "./citation-check";
-import { cachedReview, clearReviews, reviewClaim } from "./claim-review";
 import { clearFindingAnchors } from "./finding-anchors";
 import { MIN_QUOTE_CHARS } from "./quote-locate";
 
@@ -44,7 +31,6 @@ beforeEach(() => {
   pages = {};
   clearFindingAnchors();
   clearCitationChecks();
-  clearReviews();
 });
 
 describe("answerSentences", () => {
@@ -263,19 +249,6 @@ describe("keep-verified agrees with the sentence states (20.0)", () => {
     expect(kept.some((k) => k.claim.includes("Balance"))).toBe(false);
     // The mismatch sentence is doubted, not verified.
     expect(kept.some((k) => k.claim.includes("24"))).toBe(false);
-  });
-
-  it("stops counting a sentence as verified when the reader's model contradicts it", async () => {
-    pages[3] = [run("质保期为最终验收合格之日起三十六个月。")];
-    const md = `质保期为 36 个月${WARRANTY_QUOTE}。`;
-    await checkAnswer(PATH, 10, md);
-    expect(sentenceStates(PATH, md)[0]!.state).toBe("verified");
-    // The review can only lower a level, never raise one (16.0) — and it is
-    // the same lowering the chip shows beside the local verdict.
-    await reviewClaim(PATH, "质保期为 36 个月", WARRANTY, "质保期为最终验收合格之日起三十六个月。", 3);
-    expect(cachedReview(PATH, "质保期为 36 个月", WARRANTY, { page: 3, passage: "质保期为最终验收合格之日起三十六个月。" })?.verdict).toBe("contradicts");
-    expect(sentenceStates(PATH, md)[0]!.state).toBe("notFound");
-    expect(verifiedSentences(PATH, md)).toEqual([]);
   });
 
   it("excludes pure structural lead-ins and summary framing from unchecked while keeping concrete claims", () => {

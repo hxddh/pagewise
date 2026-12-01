@@ -197,6 +197,7 @@
     "toolsSummarySep": " · ",
     "toolsSummarySteps": "Completed {{count}} step(s)",
     "toolStepRepeat": "{{label}} (×{{count}})",
+    "citationCheck": "Citation check: {{count}} quote(s) did not hold — correcting",
     "steerSaid": "You said",
     "reasoningSummary": "Reasoning",
     "noReply": "The assistant did not return a text reply. Try again or check the model in AI settings.",
@@ -496,16 +497,6 @@
   "cite": {
     "keepVerified": "Keep the verified sentences ({{count}})",
     "keptVerified": "Kept {{count}} verified sentences to the record",
-    "reviewAction": "Ask your model whether this passage supports its sentence (1 citation, {{calls}} call)",
-    "reviewAction_plural": "Ask your model whether each passage supports its sentence ({{count}} citations, {{calls}} calls)",
-    "reviewed": "Citations reviewed by your model",
-    "reviewDone": "Model review: {{supports}} supported, {{contradicts}} contradicted, {{insufficient}} not settled by the passage",
-    "reviewFailed": "The model review could not run — check the model settings",
-    "review": {
-      "supports": "Model review: supported",
-      "contradicts": "Model review: the passage says otherwise",
-      "insufficient": "Model review: the passage does not settle it"
-    },
     "tallyLevel": {
       "verified": "{{count}} verified",
       "check": "{{count}} to check",

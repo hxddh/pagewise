@@ -268,8 +268,7 @@ function joinSpaceGroups(input: string): string {
 export function quantities(input: string, options: { implicit?: boolean } = {}): Quantity[] {
   const text = withoutReferences(joinSpaceGroups(input).normalize("NFKC"));
   // A figure is shown as the passage spells it (`EUR 1 000`, not the joined
-  // `EUR 1,000`): the polarity checks find it in the passage by that text
-  // (Codex on #182). Joining keeps every offset, so the two line up.
+  // `EUR 1,000`) (Codex on #182). Joining keeps every offset, so the two line up.
   const source = withoutReferences(input.normalize("NFKC"));
   const shown = source.length === text.length ? source : text;
   const out: Quantity[] = [];
