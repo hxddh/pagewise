@@ -57,3 +57,13 @@ describe("Undo of a deletion after its document closed (Codex on #203)", () => {
     expect((await loadMarks("/d/c.pdf", "sha:c", "1:1")).map((m) => m.text)).toEqual(["b"]);
   });
 });
+
+describe("a mark drawn after a reload while marks were unsaved (Codex on #203)", () => {
+  it("records the content it was drawn on", async () => {
+    await loadMarks("/d/e.pdf", "sha:A", "1:1");
+    addMark("/d/e.pdf", { page: 1, rects: [{ x: 1, y: 1, width: 5, height: 5 }], text: "on A", note: "", stamp: "1:1" });
+    await loadMarks("/d/e.pdf", "sha:B", "2:2"); // reopened before the write landed
+    const b = addMark("/d/e.pdf", { page: 1, rects: [{ x: 1, y: 1, width: 5, height: 5 }], text: "on B", note: "", stamp: "2:2" })!;
+    expect(b.identity).toBe("sha:B");
+  });
+});

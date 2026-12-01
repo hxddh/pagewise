@@ -228,11 +228,12 @@ function sortMarks(marks: Mark[]): Mark[] {
  * and are re-keyed to where it is now. See `loadFindings`.
  */
 export async function loadMarks(path: string, identity?: string, stamp?: string): Promise<Mark[]> {
+  // Before the unsaved early return: marks drawn from here on are on this content (Codex on #203).
+  if (identity) openIdentity.set(path, identity);
+  else openIdentity.delete(path);
   const unsaved = marks.reopen(path);
   if (unsaved) return unsaved;
   marks.identify(path, identity);
-  if (identity) openIdentity.set(path, identity);
-  else openIdentity.delete(path);
   try {
     const doc = await marks.locate(path, identity);
     const loaded = sortMarks(doc?.marks ?? []);
