@@ -15,22 +15,14 @@ import {
   buildDocumentMapInstructions,
   buildViewContextInstructions,
   buildViewingPageTextFallback,
-  buildWholeDocumentInstructions,
 } from "./agent-view-context";
 import { AGENT_TIMEOUT } from "./agent-timeouts";
 import { buildRecordInstructions } from "./agent-record-context";
 import { buildCitationFeedback } from "./agent-citation-context";
 import { labelHintFor } from "./agent-label-context";
-import { compactRunMessages, KEEP_RECENT_CHARS } from "./compact-run-messages";
-import {
-  beginSteerRun,
-  hasSynthesisMaterial,
-  withSteerMessage,
-  type StepLike,
-} from "./agent-steer";
+import { compactRunMessages, KEEP_RECENT_TOKENS } from "./compact-run-messages";
 import { resolveModel, resolveReasoning } from "./llm";
-import { isAgentMultimodalModel, runKeepRecentChars, runTokenBudget } from "./model-capabilities";
-import { hasWholeDocumentIntent } from "./page-intent";
+import { isAgentMultimodalModel, runKeepRecentTokens, runTokenBudget } from "./model-capabilities";
 import { loadSettings } from "./settings";
 import { getAgentScanCap } from "../document/index-queue";
 import { DEFAULT_SETTINGS, type LlmSettings } from "./types";
@@ -117,25 +109,6 @@ const MAX_OUTPUT_TOKENS = 8_000;
 /** Retries of one step whose stream failed partway. See `streamRetries` below. */
 export const STREAM_RETRIES = 1;
 
-/**
- * Reasoning effort for the steps that only fetch. Deliberation is billed output
- * and "read page 14 next" does not need any; the step that has to turn twelve
- * pages into an answer does, and gets the configured level back.
- */
-const MECHANICAL_STEP_REASONING = "low" as const;
-
-export function stepReasoning<R>(
-  runReasoning: R | undefined,
-  materialOrSteps: boolean | ReadonlyArray<StepLike>,
-): R | typeof MECHANICAL_STEP_REASONING | undefined {
-  if (!runReasoning) return undefined;
-  const hasMaterial =
-    typeof materialOrSteps === "boolean"
-      ? materialOrSteps
-      : hasSynthesisMaterial(materialOrSteps);
-  return hasMaterial ? runReasoning : MECHANICAL_STEP_REASONING;
-}
-
 export const SYSTEM_INSTRUCTIONS = `You are PageWise, a local desktop PDF assistant.
 
 Rules:
@@ -218,8 +191,10 @@ function buildToolsContext(runtime: ReturnType<typeof buildRuntimeContext>) {
 export function createDocAgent() {
   const budget = newReadBudget();
   let runMaxSteps = DEFAULT_MAX_AGENT_STEPS;
-  let runKeepChars = KEEP_RECENT_CHARS;
+  let runKeepTokens = KEEP_RECENT_TOKENS;
   let runReasoning: ReturnType<typeof resolveReasoning> = undefined;
+  /** Steering messages the run has received so far. */
+  let runSteered = 0;
   const tools = createDocumentTools(budget);
   const defaultRuntime = buildRuntimeContext(null);
 
@@ -269,22 +244,21 @@ export function createDocAgent() {
     //      stopMetaToolLoop and the run would end on a tool call → "noReply".
     // Only sets toolChoice; never mutates messages, so tool-call/result pairing
     // is safe.
-    prepareStep: ({ stepNumber, steps, messages }) => {
+    prepareStep: ({ stepNumber, steps, messages, experimental_steeringMessages }) => {
       const compacted = compactRunMessages(
         messages as ReadonlyArray<{ role: string; content: unknown }> | undefined,
-        runKeepChars,
+        runKeepTokens,
         (pages) => {
           for (const page of pages) forgetDelivered(budget, page);
         },
       ) as typeof messages;
 
-      const baseMessages = compacted ?? messages ?? [];
-      const withSteer = withSteerMessage(baseMessages, budget.gen) as typeof messages;
-      const steerArrived = withSteer !== baseMessages;
-      const carry = withSteer !== messages ? { messages: withSteer } : {};
-      // Grant +2 recovery steps when the reader sends a mid-stream steer correction
-      // so the model can actually call a tool to check the requested page instead
-      // of having its newly consumed steer note swallowed by `toolChoice: "none"` (30.0).
+      const carry = compacted && compacted !== messages ? { messages: compacted } : {};
+      // The reader spoke mid-run (the SDK's steering, agent-steering.ts): room to act on it,
+      // so the words are not met with a forced final answer on the last step (30.0).
+      const steered = experimental_steeringMessages?.length ?? 0;
+      const steerArrived = steered > runSteered;
+      runSteered = steered;
       if (steerArrived) {
         runMaxSteps = Math.max(runMaxSteps, stepNumber + 3);
       }
@@ -298,7 +272,8 @@ export function createDocAgent() {
       if (!steerArrived && steps.length >= 2 && isMetaToolOnlyLoop(toMetaLoopSnapshot(steps), 2)) {
         return { ...carry, toolChoice: "none", reasoning: runReasoning };
       }
-      return { ...carry, reasoning: stepReasoning(runReasoning, steps as ReadonlyArray<StepLike>) };
+      // The configured effort on every step: the first, which plans what to read, most of all.
+      return { ...carry, reasoning: runReasoning };
     },
     prepareCall: async ({ toolsContext, runtimeContext: incomingRuntime, ...rest }) => {
       budget.used = 0;
@@ -306,18 +281,16 @@ export function createDocAgent() {
       budget.gen += 1;
       budget.delivered.clear();
       budget.pageReads.clear();
-      beginSteerRun(budget.gen);
+      runSteered = 0;
 
       const settings = await loadSettings();
       const runtime =
         (incomingRuntime as PageWiseRuntimeContext | undefined) ??
         buildRuntimeContext(null);
       const viewCtx = runtime.messageContext;
+      // Facts about the reader's view, never a guess at what the question means: the
+      // model decides whether it needs one page or the whole document (v33).
       let viewHint = viewCtx ? buildViewContextInstructions(viewCtx) : "";
-
-      if (viewCtx && hasWholeDocumentIntent(viewCtx.userText)) {
-        viewHint += buildWholeDocumentInstructions(viewCtx);
-      }
       if (
         viewCtx?.includeViewingPage &&
         viewCtx.viewingPage > 0 &&
@@ -333,7 +306,7 @@ export function createDocAgent() {
       );
       viewHint += labelHintFor(runtime.activeDocPath);
       runMaxSteps = resolveRunMaxSteps(viewCtx?.totalPages ?? 0);
-      runKeepChars = runKeepRecentChars(settings.provider, settings.model);
+      runKeepTokens = runKeepRecentTokens(settings.provider, settings.model);
       budget.max = runTokenBudget(settings.provider, settings.model);
       budget.maxScans = getAgentScanCap();
       runReasoning = resolveReasoning(settings);

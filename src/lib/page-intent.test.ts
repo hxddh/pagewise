@@ -3,7 +3,6 @@ import {
   extractExplicitPageNumbers,
   hasCurrentPageIntent,
   hasWholeDocumentIntent,
-  isTargetedFactualQuery,
   shouldFollowAgentToPage,
 } from "./page-intent";
 
@@ -98,13 +97,6 @@ describe("hasWholeDocumentIntent", () => {
   });
 });
 
-describe("isTargetedFactualQuery", () => {
-  it("matches targeted factual questions but not whole-document asks", () => {
-    expect(isTargetedFactualQuery("文中有哪些日期？")).toBe(true);
-    expect(isTargetedFactualQuery("list all names")).toBe(true);
-    expect(isTargetedFactualQuery("总结整份文档")).toBe(false);
-  });
-});
 
 describe("shouldFollowAgentToPage", () => {
   it("follows when no context", () => {

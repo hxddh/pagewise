@@ -1181,3 +1181,14 @@ button.pages-read-chip:hover {
 .record-mark-delete:hover {
   color: var(--danger);
 }
+
+/* The reader's words taken mid-run (v33): quiet, in line with the answer. */
+.message-steer {
+  margin: var(--space-md) 0;
+  padding-left: var(--space-lg);
+  border-left: 2px solid var(--border-strong);
+  color: var(--text-muted);
+}
+.message-steer-label {
+  font-weight: 600;
+}

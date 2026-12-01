@@ -197,6 +197,7 @@
     "toolsSummarySep": " · ",
     "toolsSummarySteps": "Completed {{count}} step(s)",
     "toolStepRepeat": "{{label}} (×{{count}})",
+    "steerSaid": "You said",
     "reasoningSummary": "Reasoning",
     "noReply": "The assistant did not return a text reply. Try again or check the model in AI settings.",
     "messageActions": "Message actions",

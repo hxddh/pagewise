@@ -34,6 +34,7 @@ const h = vi.hoisted(() => ({
     unknown
   >,
   steerQueued: null as string | null,
+  runOpen: true,
   sendCalls: [] as unknown[],
   /** Every per-message context handed to the agent, newest last. */
   contexts: [] as unknown[],
@@ -77,10 +78,8 @@ vi.mock("../lib/llm", () => ({
 vi.mock("../lib/pdf", () => ({ capturePageFilePart: async () => null }));
 vi.mock("../lib/agent-abort", () => ({ clearAgentRunAbortSignal: vi.fn() }));
 vi.mock("../i18n", () => ({ useI18n: () => ({ t: (k: string) => k }) }));
-vi.mock("../lib/agent-steer", () => ({
-  steerCurrentRun: (_text: string) => h.steerQueued,
-  reclaimUndeliveredNotes: () => [],
-  emitReclaimedSteer: vi.fn(),
+vi.mock("../lib/agent-steering", () => ({
+  steerRun: (text: string) => (h.steerQueued = text, h.runOpen),
 }));
 vi.mock("../lib/agent-view-context", () => ({
   beginAgentMessage: (ctx: unknown) => h.contexts.push(ctx),
@@ -145,55 +144,28 @@ beforeEach(() => {
 });
 afterEach(cleanup);
 
-describe("steerRun", () => {
-  it("records the correction on the turn that started the run", () => {
-    // Queueing it for the model without recording it means the composer clears,
-    // the answer changes, and the transcript never says why.
+describe("steerRun (v33: the SDK's steering)", () => {
+  it("hands the words to the open run and leaves the transcript to the SDK", () => {
+    // The SDK records the note as a steering-message part where the run took it;
+    // the app no longer writes it into the question that started the run.
     h.messages = [user("u1", "what about risk?"), assistant("a1", "reading…")];
+    h.runOpen = true;
     const { agent } = mount();
-
     act(() => {
       expect(agent().run.steer("page 40, not 4")).toBe(true);
     });
-
-    const turn = h.messages.find((m) => m.id === "u1")!;
-    expect(turn.parts).toHaveLength(2);
-    expect((turn.parts[1] as { text: string }).text).toBe("page 40, not 4");
-    // The assistant turn is untouched — the correction is something the reader
-    // said, not something the agent did.
-    expect(h.messages.find((m) => m.id === "a1")!.parts).toHaveLength(1);
-  });
-
-  it("attaches to the newest user turn, not the first", () => {
-    h.messages = [
-      user("u1", "first question"),
-      assistant("a1", "first answer"),
-      user("u2", "second question"),
-    ];
-    const { agent } = mount();
-    act(() => agent().run.steer("actually page 12"));
+    expect(h.steerQueued).toBe("page 40, not 4");
     expect(h.messages.find((m) => m.id === "u1")!.parts).toHaveLength(1);
-    expect(h.messages.find((m) => m.id === "u2")!.parts).toHaveLength(2);
   });
 
-  it("changes nothing when the run refuses the correction", () => {
-    // MAX_STEER_NOTES reached. Half-applying it — a transcript entry for a note
-    // the model never sees — would be worse than refusing.
-    h.steerQueued = null;
+  it("says no when no run is open to take it", () => {
     h.messages = [user("u1", "what about risk?")];
+    h.runOpen = false;
     const { agent } = mount();
-
     act(() => {
       expect(agent().run.steer("one too many")).toBe(false);
     });
     expect(h.messages[0]!.parts).toHaveLength(1);
-  });
-
-  it("does nothing to a conversation with no question in it yet", () => {
-    h.messages = [];
-    const { agent } = mount();
-    act(() => agent().run.steer("a correction with nothing to correct"));
-    expect(h.messages).toEqual([]);
   });
 });
 

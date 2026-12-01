@@ -4,7 +4,6 @@ import { useI18n } from "../../i18n";
 import { Button } from "../../components/ui/Button";
 import { TextArea } from "../../components/ui/Field";
 import { hasSeenComposerHint, markComposerHintSeen } from "../../lib/onboarding-hints";
-import { reclaimUndeliveredNotes } from "../../lib/agent-steer";
 
 /**
  * Put the caret at the end of the composer's text: "Ask about this" fills the
@@ -73,17 +72,6 @@ export function Composer({
     el.style.height = "auto";
     el.style.height = `${Math.min(el.scrollHeight, COMPOSER_MAX_HEIGHT)}px`;
   }, [draft, textareaRef]);
-
-  // A correction that arrived too late goes back in the composer — the run can
-  // finish before the step that would have carried the note. Dropping the
-  // reader's words is the one outcome that is never acceptable.
-  useEffect(() => {
-    if (busy) return;
-    const undelivered = reclaimUndeliveredNotes();
-    if (undelivered.length === 0) return;
-    if (draftRef.current.trim()) return; // they have already typed something newer
-    onDraftChange(undelivered.join("\n"));
-  }, [busy, onDraftChange]);
 
   async function submit() {
     const text = draft.trim();

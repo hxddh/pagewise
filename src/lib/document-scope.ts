@@ -17,7 +17,6 @@
  */
 import { clearActiveReaderSelection } from "./active-selection";
 import { clearHoveredHighlight } from "./hover-highlight";
-import { clearSteerNotes } from "./agent-steer";
 import { clearAgentMessageContext } from "./agent-view-context";
 import { clearCitationChecks } from "./citation-check";
 import { clearReviews } from "./claim-review";
@@ -83,7 +82,6 @@ const REGISTRATIONS: DocumentState[] = [
   { name: "hover-highlight", dispose: (path) => clearHoveredHighlight(path) },
   // Corrections typed for a run on the document being left: never delivered
   // to the next document's run (21.0 — nothing in the app called this).
-  { name: "agent-steer", dispose: () => clearSteerNotes() },
   {
     name: "pdf-render",
     create: (path) => setActivePdfPath(path),

@@ -1,0 +1,55 @@
+import type { Experimental_Steering as Steering, Experimental_SteeringOutcome as SteeringOutcome } from "ai";
+
+/**
+ * Talking to a run while it works (v33).
+ *
+ * The AI SDK carries the reader's words into the loop itself: a note sent
+ * mid-run is added at the next step boundary as a user message, a run whose
+ * answer was already finished goes on for another step to take it, the
+ * transcript records it as a `steering-message` part where it was received,
+ * and every note resolves as delivered or not. Until v33 the app did all of
+ * that by hand — a module queue, run generations, a per-run cap, a wrapper
+ * text telling the model what an interruption is, and two paths reclaiming
+ * notes a run finished before. Here the one job left is the app's own: a note
+ * the run did not take goes back to the reader, never lost.
+ */
+let current: Steering | null = null;
+const reclaimListeners = new Set<(text: string) => void>();
+
+/** The steering for the run being started; it ends with the run. */
+export function openRunSteering(steering: Steering): void {
+  current = steering;
+}
+
+export function closeRunSteering(steering: Steering): void {
+  if (current === steering) current = null;
+}
+
+/**
+ * Send the reader's words to the run in progress. Returns false when no run is
+ * open to take them; a note the run then does not take is handed back through
+ * `subscribeReclaimedSteer`.
+ */
+export function steerRun(text: string): boolean {
+  const trimmed = text.trim();
+  if (!current || !trimmed) return false;
+  void current.steer(trimmed).then((outcome: SteeringOutcome) => {
+    if (outcome.type === "not-delivered") emitReclaimedSteer(trimmed);
+  });
+  return true;
+}
+
+export function subscribeReclaimedSteer(fn: (text: string) => void): () => void {
+  reclaimListeners.add(fn);
+  return () => reclaimListeners.delete(fn);
+}
+
+function emitReclaimedSteer(text: string): void {
+  for (const fn of reclaimListeners) fn(text);
+}
+
+/** Test seam. */
+export function __resetRunSteeringForTests(): void {
+  current = null;
+  reclaimListeners.clear();
+}

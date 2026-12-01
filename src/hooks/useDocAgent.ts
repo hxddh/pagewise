@@ -25,7 +25,7 @@ import {
 import { loadSettings } from "../lib/settings";
 import { useI18n } from "../i18n";
 import { waitForStreamIdle } from "../lib/agent-stream-idle";
-import { emitReclaimedSteer, reclaimUndeliveredNotes, steerCurrentRun } from "../lib/agent-steer";
+import { steerRun as steerOpenRun } from "../lib/agent-steering";
 
 export interface SendDocumentMessageOptions {
   text: string;
@@ -197,37 +197,6 @@ export function useDocAgent(chatId: string | null = null) {
       clearRunReaderSelection();
       setStreamProgress((prev) => (prev === null ? prev : null));
       if (!isError) pendingSendErrorRef.current = undefined;
-
-      // Reclaim any mid-run steer notes typed during the final synthesis step
-      // (after the last `prepareStep` already ran) so they return to the
-      // composer instead of vanishing silently into the previous bubble (28.0).
-      const undelivered = reclaimUndeliveredNotes();
-      if (undelivered.length > 0) {
-        setMessagesRef.current?.((prev) => {
-          for (let i = prev.length - 1; i >= 0; i -= 1) {
-            if (prev[i]?.role !== "user") continue;
-            const target = prev[i]!;
-            const remaining = [...target.parts];
-            for (let u = undelivered.length - 1; u >= 0; u -= 1) {
-              const lastPart = remaining[remaining.length - 1];
-              if (
-                remaining.length > 1 &&
-                lastPart?.type === "text" &&
-                "text" in lastPart &&
-                lastPart.text === undelivered[u]
-              ) {
-                remaining.pop();
-              }
-            }
-            if (remaining.length === target.parts.length) return prev;
-            const next = [...prev];
-            next[i] = { ...target, parts: remaining } as typeof target;
-            return next;
-          }
-          return prev;
-        });
-        emitReclaimedSteer(undelivered.join("\n"));
-      }
 
       // A deadline aborts inside the run: the stream then closes normally, so `isAbort` is false (v31.4).
       const timedOut = consumeRunTimedOut();
@@ -466,33 +435,11 @@ export function useDocAgent(chatId: string | null = null) {
   );
 
   /**
-   * Hand a correction to the run that is already going: the note goes into the
-   * loop's next step (agent-steer) and into the transcript — without the second
-   * the reader watches their words vanish. It lands as another text part on the
-   * user turn that started the run, so it survives a reload. Returns false when
-   * the run would not take it, so the caller can fall back.
+   * Hand the reader's words to the run that is already going (agent-steering.ts). The SDK
+   * records them in the answer where the run took them; a note it does not take comes back
+   * to the composer. Returns false when no run is open to take one.
    */
-  const steerRun = useCallback(
-    (text: string): boolean => {
-      const queued = steerCurrentRun(text);
-      if (!queued) return false;
-      chat.setMessages((prev) => {
-        for (let i = prev.length - 1; i >= 0; i--) {
-          if (prev[i]?.role !== "user") continue;
-          const target = prev[i]!;
-          const next = [...prev];
-          next[i] = {
-            ...target,
-            parts: [...target.parts, { type: "text", text: queued }],
-          } as typeof target;
-          return next;
-        }
-        return prev;
-      });
-      return true;
-    },
-    [chat.setMessages],
-  );
+  const steerRun = useCallback((text: string): boolean => steerOpenRun(text), []);
 
   const runAgentSend = useCallback(
     async (

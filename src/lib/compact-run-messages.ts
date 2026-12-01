@@ -1,8 +1,9 @@
 import { PRUNE_DOCUMENT_TOOLS, type DocumentToolName } from "./document-tool-names";
 import { compactToolOutput, isCompactedSummary } from "./prune-chat-history";
+import { estimateTokens } from "./token-estimate";
 
-/** Default ceiling on uncompacted tool results inside one run. */
-export const KEEP_RECENT_CHARS = 16_000;
+/** Default ceiling, in estimated tokens, on uncompacted tool results inside one run. */
+export const KEEP_RECENT_TOKENS = 12_000;
 
 /** Always keep at least this many, however large they are. */
 export const KEEP_RECENT_MIN = 1;
@@ -44,10 +45,11 @@ function outputValue(output: unknown): unknown {
   return output;
 }
 
+/** Estimated tokens, not characters: a page of Chinese costs about four times its English length (v33). */
 function sizeOf(value: unknown): number {
-  if (typeof value === "string") return value.length;
+  if (typeof value === "string") return estimateTokens(value);
   try {
-    return JSON.stringify(value)?.length ?? 0;
+    return estimateTokens(JSON.stringify(value) ?? "");
   } catch {
     return 0;
   }
@@ -94,7 +96,7 @@ export function pagesInResult(value: unknown): number[] {
 
 export function compactRunMessages<M extends ModelMessageLike>(
   messages: readonly M[] | undefined,
-  keepChars: number = KEEP_RECENT_CHARS,
+  keepTokens: number = KEEP_RECENT_TOKENS,
   onCompacted?: (pages: number[]) => void,
 ): readonly M[] | M[] {
   if (!messages || messages.length === 0) return messages ?? [];
@@ -147,9 +149,9 @@ export function compactRunMessages<M extends ModelMessageLike>(
   if (sites.length === 0) return messages;
 
   const totalUncompacted = sites.reduce((sum, s) => sum + s.chars, 0);
-  if (totalUncompacted <= keepChars) return messages;
+  if (totalUncompacted <= keepTokens) return messages;
 
-  const targetChars = Math.max(1, Math.floor(keepChars * HYSTERESIS_TARGET_RATIO));
+  const targetChars = Math.max(1, Math.floor(keepTokens * HYSTERESIS_TARGET_RATIO));
   let kept = 0;
   let keptChars = 0;
   const keepSite = new Set<number>();

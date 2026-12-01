@@ -72,16 +72,15 @@ export function useChatSend({
         return false;
       }
       if (steering && doc) {
-        // steerRun both queues the note for the loop and records it on the
-        // user turn that started the run (see useDocAgent): queueing without
-        // recording would clear the composer and leave no trace of why.
+        // The run takes the note at its next step and records it where it did;
+        // one it does not take comes back to the composer (agent-steering.ts).
         if (agent.run.steer(text)) {
           onComposerDraftChange("");
           stickToBottomRef.current = true;
           return true;
         }
-        // The run has taken all the corrections it will, so fall through to
-        // the restart path rather than dropping what was typed.
+        // No run open to take it yet (still starting): fall through to the
+        // restart path rather than dropping what was typed.
       }
       // Only a missing API key is a hard blocker; tool-capability is a
       // heuristic guess, so the provider surfaces the real error instead.

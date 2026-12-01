@@ -194,6 +194,8 @@ button.pages-read-chip:hover
 .record-mark-here
 .record-mark-delete
 .record-mark-delete:hover
+.message-steer
+.message-steer-label
 # 05-chat-empty-composer.css
 .empty-state
 .empty-lead

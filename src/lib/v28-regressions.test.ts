@@ -19,22 +19,12 @@ import {
 } from "./mark-store";
 import { rankPages } from "./ranked-search";
 import { populateOcrTextLayer } from "./ocr/ocr-text-layer";
-import {
-  beginSteerRun,
-  clearSteerNotes,
-  emitReclaimedSteer,
-  reclaimUndeliveredNotes,
-  steerCurrentRun,
-  subscribeReclaimedSteer,
-  withSteerMessage,
-} from "./agent-steer";
 import { coerceNumericToolInput } from "./agent-tool-repair";
 import { parseClaimReviewText } from "./claim-review";
 
 describe("v28 regressions", () => {
   beforeEach(() => {
     __resetMarkStoreForTests();
-    clearSteerNotes();
   });
 
   describe("parseClaimReviewText", () => {
@@ -221,25 +211,7 @@ describe("v28 regressions", () => {
     });
   });
 
-  describe("steer reclamation (Choice 2) & tool repair", () => {
-    it("reclaims undelivered steer notes when a run ends after its final step", () => {
-      const reclaimed: string[] = [];
-      const unsub = subscribeReclaimedSteer((text) => reclaimed.push(text));
-      beginSteerRun(1);
-      steerCurrentRun("check page 4");
-      // Delivered in step 1:
-      withSteerMessage([{ role: "user", content: "hi" }], 1);
-      expect(reclaimUndeliveredNotes()).toEqual([]);
-
-      // Queued during final synthesis step (never consumed by prepareStep):
-      steerCurrentRun("also check indemnity cap");
-      const left = reclaimUndeliveredNotes();
-      expect(left).toEqual(["also check indemnity cap"]);
-      emitReclaimedSteer(left.join("\n"));
-      expect(reclaimed).toEqual(["also check indemnity cap"]);
-      unsub();
-    });
-
+  describe("tool repair", () => {
     it("repairs string figure index and scalar/CSV pages in tool inputs", () => {
       expect(coerceNumericToolInput('{"page":"3","index":"1"}')).toBe('{"page":3,"index":1}');
       expect(coerceNumericToolInput('{"pages":"2, 4"}')).toBe('{"pages":[2,4]}');

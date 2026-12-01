@@ -140,7 +140,7 @@ describe("v30 hardened verification, agent compaction & reader selection upgrade
         ],
       },
     ];
-    compactRunMessages(msgs as never, 1_500, (pages) => {
+    compactRunMessages(msgs as never, 375, (pages) => {
       for (const p of pages) compactedPages.add(p);
     });
     expect([...compactedPages].sort((a, b) => a - b)).toEqual([2, 5, 9]);

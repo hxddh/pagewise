@@ -7,7 +7,7 @@ import {
   isToolModel,
   isVisionModel,
   modelContextTokens,
-  runKeepRecentChars,
+  runKeepRecentTokens,
   runTokenBudget,
 } from "./model-capabilities";
 
@@ -140,9 +140,11 @@ describe("Gemma 4, thinking capability, and context budgets (v25)", () => {
 
   it("scales run memory and token budgets with context window", () => {
     expect(modelContextTokens("openai", "gpt-4.1")).toBe(1_000_000);
-    expect(runKeepRecentChars("deepseek", "deepseek-v4-flash")).toBe(72_000);
+    expect(runKeepRecentTokens("deepseek", "deepseek-v4-flash")).toBe(51_200);
+    // A 200k model keeps 80k tokens of what it read whole, not ~18k (v33).
+    expect(runKeepRecentTokens("openrouter", "anthropic/claude-sonnet-4.5")).toBe(80_000);
     expect(runTokenBudget("deepseek", "deepseek-v4-flash")).toBe(120_000);
-    expect(runKeepRecentChars("ollama", "qwen3:8b")).toBe(28_000);
+    expect(runKeepRecentTokens("ollama", "qwen3:8b")).toBe(8_000);
     expect(runTokenBudget("ollama", "qwen3:8b")).toBe(50_000);
   });
 });

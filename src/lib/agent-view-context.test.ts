@@ -1,12 +1,8 @@
 import { describe, expect, it, beforeEach } from "vitest";
 import {
-  rollbackLastAgentMessage,
-  beginAgentMessage,
-  consumePendingAgentContext,
   clearAgentMessageContext,
   appendContextToLastUserMessage,
   buildViewContextInstructions,
-  buildWholeDocumentInstructions,
   type AgentMessageContext,
 } from "./agent-view-context";
 
@@ -23,28 +19,6 @@ const ctx = (over: Partial<AgentMessageContext> = {}): AgentMessageContext => ({
 describe("agent-view-context", () => {
   beforeEach(() => {
     clearAgentMessageContext();
-  });
-  it("rollbackLastAgentMessage removes the last pending context", () => {
-    beginAgentMessage({
-      path: "/a.pdf",
-      docName: "a",
-      viewingPage: 1,
-      totalPages: 1,
-      userText: "first",
-      includeViewingPage: true,
-    });
-    beginAgentMessage({
-      path: "/b.pdf",
-      docName: "b",
-      viewingPage: 2,
-      totalPages: 2,
-      userText: "second",
-      includeViewingPage: true,
-    });
-    rollbackLastAgentMessage();
-    expect(consumePendingAgentContext()?.path).toBe("/a.pdf");
-    consumePendingAgentContext();
-    expect(consumePendingAgentContext()).toBeNull();
   });
 
   it("view instructions keep the page facts and stay lean", () => {
@@ -67,15 +41,6 @@ describe("agent-view-context", () => {
     expect(out).not.toContain("viewing");
   });
 
-  it("whole-document instructions keep the essential directives, drop the numbered script", () => {
-    const out = buildWholeDocumentInstructions(ctx());
-    expect(out).toContain("document_outline");
-    expect(out).toContain("read_pdf_range");
-    expect(out).toContain("truncated"); // continue-until-done hint kept
-    expect(out).toContain("budgetExceeded"); // budget-stop hint kept
-    expect(out).not.toMatch(/^\s*1\./m); // no rigid numbered steps
-    expect(out.length).toBeLessThan(420);
-  });
 });
 
 describe("appendContextToLastUserMessage", () => {
