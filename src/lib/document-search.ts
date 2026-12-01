@@ -187,7 +187,7 @@ export function searchDocumentPages(
   pages: PageText[],
   query: string,
   limit = 80,
-  /** Latin queries match at word starts only: "AI" not in "maintain" (the assistant's search, v31.3). */
+  /** Latin queries match at word starts only: "AI" not in "maintain", but in "本公司的AI" (the assistant's search, v31.3). */
   wordStart = false,
 ): SearchHit[] {
   const rawQuery = query.trim();
@@ -208,7 +208,7 @@ export function searchDocumentPages(
     while (pageHits.length < pageCap) {
       const idx = folded.indexOf(foldedQuery, from);
       if (idx === -1) break;
-      if (wordStart && /^[a-z0-9]/.test(foldedQuery) && /[\p{L}\p{N}]/u.test(folded[idx - 1] ?? "")) { from = idx + 1; continue; }
+      if (wordStart && /^[a-z0-9]/.test(foldedQuery) && /[\p{Script=Latin}\p{N}]/u.test(folded[idx - 1] ?? "")) { from = idx + 1; continue; }
 
       const startOrig = map[idx] ?? 0;
       const lastFoldIdx = idx + foldedQuery.length - 1;

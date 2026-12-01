@@ -190,7 +190,11 @@ function rejoinSplitMarkers(children: MdNode[], source: string): MdNode[] {
       continue;
     }
     const last = offsetOf(children[j]!, "end")!;
-    out.push({ type: "text", value: source.slice(start, last), position: { start: { offset: start }, end: { offset: last } } });
+    // Only the marker is taken from source: the prose around it keeps its parsed form (`&amp;` stays `&`).
+    const tail = children[j]!.type === "text" ? String(children[j]!.value) : "";
+    const value = String(child.value).slice(0, String(child.value).lastIndexOf(CITATION_OPEN)) +
+      source.slice(start! + open, closeAt + 1) + (tail.includes(CITATION_CLOSE) ? tail.slice(tail.indexOf(CITATION_CLOSE) + 1) : source.slice(closeAt + 1, last));
+    out.push({ type: "text", value, position: { start: { offset: start }, end: { offset: last } } });
     i = j;
   }
   return out;

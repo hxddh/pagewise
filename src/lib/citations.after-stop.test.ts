@@ -23,3 +23,10 @@ describe("chip status", () => {
     expect(read?.status).toBe("located");
   });
 });
+
+describe("a marker after an abbreviation's dot, mid-sentence", () => {
+  it("keeps the rest of the sentence in the claim", () => {
+    const md = 'According to Acme Inc.〔p3 "Acme Inc."〕, revenue rose 500%.';
+    expect(claimBefore(md, md.indexOf("〔"))).toMatch(/revenue rose 500%/);
+  });
+});

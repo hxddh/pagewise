@@ -262,7 +262,11 @@ export function claimSpanBefore(markdown: string, markerIndex: number): string {
   // multi-marker sentences partitioned cleanly per marker.
   const closeAt = findCitationClose(markdown, markerIndex);
   // A marker after the sentence's own stop cites that sentence, not the next one (v31.3).
-  if (closeAt < 0 || /[.!?。！？]["'”’)）]*\s*$/.test(markdown.slice(0, markerIndex))) return head;
+  const ownStop = /([.!?。！？])["'”’)）]*\s*$/.exec(markdown.slice(0, markerIndex));
+  // ...unless that dot only ends an abbreviation: "Acme Inc.〔…〕, revenue rose" goes on.
+  const goesOn = closeAt >= 0 && /^\s*[,;:\p{Ll}]/u.test(markdown.slice(closeAt + 1));
+  const ended = ownStop && !(ownStop[1] === "." && (goesOn || isAbbreviationStop(markdown, ownStop.index)));
+  if (closeAt < 0 || ended) return head;
   let afterPos = closeAt + 1;
   for (;;) {
     const ws = /^\s*/.exec(markdown.slice(afterPos))?.[0].length ?? 0;

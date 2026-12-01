@@ -11,3 +11,10 @@ describe("search", () => {
     expect(hits.map((h) => h.page)).toContain(25);
   });
 });
+
+describe("a Latin term right after CJK text", () => {
+  it("is at a word start", () => {
+    const pages = [{ page: 1, text: "本公司的AI政策要求审核。" }, { page: 2, text: "AI overview" }];
+    expect(searchForAgent(pages, "AI", 10).map((h) => h.page)).toEqual([1, 2]);
+  });
+});

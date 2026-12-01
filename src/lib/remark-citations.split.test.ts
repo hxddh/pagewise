@@ -26,3 +26,14 @@ describe("a marker whose quote GFM splits (v31.3)", () => {
     ['Link〔p3 "see [1] and [2](x)"〕.'],
   ])("%s", (md) => { expect(links(md)).toBe(1); });
 });
+
+describe("prose around a rejoined marker", () => {
+  it("keeps its parsed form", () => {
+    const md = 'Claim〔p3 "see `foo`"〕 tail &amp; text.';
+    const proc = unified().use(remarkParse).use(remarkGfm).use(remarkCitations as never);
+    const tree = proc.runSync(proc.parse(md), { value: md } as never) as any;
+    const text = JSON.stringify(tree);
+    expect(text).toContain('" tail & text."');
+    expect(text).not.toContain("tail &amp; text.\"}");
+  });
+});
