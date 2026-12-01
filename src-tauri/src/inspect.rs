@@ -2241,6 +2241,22 @@ fn quotable_table(md: &str, text: &str) -> bool {
     with_figures * 4 >= cells.len() && chars(&cells.concat()) == chars(text)
 }
 
+/**
+ * Whether LaTeX read from a region is a formula worth quoting (v31.3). The math reader counts TeX's text
+ * faces (`cmr`, `lmroman`, `ec…`) as math fonts, so in a paper set in TeX every line of prose "passed" and
+ * came back as its letters run together: `$However,thesesystemsdeliverbatches…$`. A formula has math in
+ * it: an operator or relation, a script, or a command that is not just a font or a space.
+ */
+fn quotable_latex(latex: &str) -> bool {
+    const PLAIN: [&str; 14] = ["mathrm", "mathit", "mathbf", "mathsf", "mathtt", "text", "textrm", "textit", "textbf", "textsf", "texttt", "quad", "qquad", "hspace"];
+    let symbol = latex.chars().any(|c| "=+^_<>|∑∏∫√±×÷·≤≥≠≈≡∞∂∇∈∉⊂⊆∪∩→←⇒⇔∀∃".contains(c));
+    let command = latex.split('\\').skip(1).any(|rest| {
+        let name: String = rest.chars().take_while(|c| c.is_ascii_alphabetic()).collect();
+        !name.is_empty() && !PLAIN.contains(&name.as_str())
+    });
+    !latex.trim().is_empty() && (symbol || command)
+}
+
 pub fn extract_region_checked(
     path: &str,
     page: u32,
@@ -2286,7 +2302,7 @@ pub fn extract_region_checked(
                 let joined = pages
                     .iter()
                     .flat_map(|p| p.regions.iter())
-                    .filter(|r| r.gate == MathGate::Pass && !r.latex.trim().is_empty())
+                    .filter(|r| r.gate == MathGate::Pass && quotable_latex(&r.latex))
                     .map(|r| r.latex.trim())
                     .collect::<Vec<_>>()
                     .join(" ");
@@ -2586,6 +2602,20 @@ pub(crate) mod tests {
             .table
             .expect("expected the table to be recognized");
         assert!(table.starts_with("|项目|") && table.contains("1,284"), "{table}");
+    }
+
+    #[test]
+    fn prose_set_in_a_tex_font_is_never_quoted_as_a_formula() {
+        // CMR10 is a math font to the math reader: the line came back as `$However,thesesystems…$` (v31.3).
+        let _cache = shared_cache();
+        let line = extract_region(&fixture("latex-prose.pdf"), 1, Rect { x: 60.0, y: 80.0, width: 400.0, height: 16.0 }).expect("region");
+        assert!(line.text.starts_with("However, these systems deliver batches"), "{}", line.text);
+        assert_eq!(line.latex, None);
+        assert!(!quotable_latex("However,thesesystemsdeliverbatchesephemerally,"));
+        assert!(!quotable_latex("\\mathrm{However}\\quad\\mathit{these}"));
+        for formula in ["E=mc^{2}", "\\frac{a}{b}", "x_{i}", "\\alpha\\beta", "a\\leq b"] {
+            assert!(quotable_latex(formula), "{formula}");
+        }
     }
 
     #[test]
