@@ -725,15 +725,14 @@ describe("CSS hygiene", () => {
      *
      * The exceptions are ink on the document rather than chrome — a reader's
      * mark and an assistant's finding answer to `--mark-highlight` and
-     * `--finding`, never to the accent — plus the run-plan dot, which is
-     * progress, and the in-use dot, which is a status marker.
+     * `--finding`, never to the accent — plus the in-use dot, which is a
+     * status marker.
      */
     const OWNER = "src/styles/app/14-states.css";
     const ALLOWED_ELSEWHERE = [
       /pdf-mark-selected/,
       /pdf-finding-selected/,
       /pdf-finding-tab-selected/,
-      /run-plan-phase--active/,
       /provider-cell\.in-use/,
       /pdf-text-layer-active/,
     ];

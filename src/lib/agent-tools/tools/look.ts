@@ -59,8 +59,6 @@ export function createLookTool(
     }),
     contextSchema: R.docToolContextSchema,
     execute: R.bindToolExecute(
-      ({ page }) => ({ message: `Looking at page ${page}…`, key: "agent.activityFigure", params: { page } }),
-      "index",
       () => budget.gen,
       async ({ page, figure, selection, question }, options, runGen) => {
         const path = R.activeDocPath(options);

@@ -6,7 +6,7 @@ import { beginAgentMessage, rollbackAgentMessage, type AgentMessageContext } fro
 import { clearRunReaderSelection } from "../lib/active-selection";
 import { sendWithImageFallback } from "../lib/agent-send";
 import type { createDocAgent } from "../lib/agent";
-import { isAgentProgressDataPart } from "../lib/inject-progress-stream";
+import { liveActivity } from "../lib/tool-steps-summary";
 import { formatAgentError } from "../lib/llm-errors";
 import { isAgentMultimodalModel } from "../lib/model-capabilities";
 import {
@@ -123,12 +123,10 @@ export function warmDocAgentInIdle(): void {
 function createTransport(
   getAgent: () => Promise<DocAgentInstance>,
   onError: (error: unknown) => string,
-  onMessagesRepaired?: (messages: PageWiseUIMessage[]) => void,
 ) {
   return new PagewiseChatTransport({
     getAgent,
     onError,
-    onMessagesRepaired,
     resolveModelLabel: async () => {
       const settings = await loadSettings();
       return settings.model?.trim() || settings.provider;
@@ -164,10 +162,6 @@ export function useDocAgent(chatId: string | null = null) {
     transportRef.current = createTransport(
       loadDocAgent,
       (error) => formatErrorRef.current(error),
-      (repaired) => {
-        if (streamAgentGenRef.current !== agentGenRef.current) return;
-        setMessagesRef.current?.(repaired);
-      },
     );
   }
 
@@ -176,7 +170,6 @@ export function useDocAgent(chatId: string | null = null) {
   >(null);
   const messagesRef = useRef<PageWiseUIMessage[]>([]);
 
-  const [streamProgress, setStreamProgress] = useState<string | null>(null);
   const resolvedChatId = chatId ?? "pagewise-local";
   const pruneChatIdRef = useRef(resolvedChatId);
   const pruneTimeoutRef = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -197,22 +190,10 @@ export function useDocAgent(chatId: string | null = null) {
         console.error("[PageWise agent]", error);
       }
     },
-    onData: (part) => {
-      // Guard like onFinish/onMessagesRepaired: a buffered progress part
-      // delivered after a document switch must not set a stale activity line
-      // under the new chat.
-      if (streamAgentGenRef.current !== agentGenRef.current) return;
-      if (isAgentProgressDataPart(part)) {
-        const { key, params, message } = part.data;
-        const line = key ? tRef.current(key, params) : message;
-        setStreamProgress(line || null);
-      }
-    },
     onFinish: ({ message, isAbort, isError }) => {
       if (streamAgentGenRef.current !== agentGenRef.current) return;
 
       clearRunReaderSelection();
-      setStreamProgress((prev) => (prev === null ? prev : null));
       if (!isError) pendingSendErrorRef.current = undefined;
 
       // A deadline aborts inside the run: the stream then closes normally, so `isAbort` is false (v31.4).
@@ -306,7 +287,6 @@ export function useDocAgent(chatId: string | null = null) {
     prevStatusRef.current = chat.status;
 
     if (wasBusy && (chat.status === "ready" || chat.status === "error")) {
-      setStreamProgress((prev) => (prev === null ? prev : null));
       const prunedPreview = pruneToolOutputsForHistory(messagesRef.current);
       if (prunedPreview === messagesRef.current) {
         setHistorySettling((prev) => (prev ? false : prev));
@@ -636,7 +616,6 @@ export function useDocAgent(chatId: string | null = null) {
     chat.setMessages([]);
     chat.clearError();
     setSendError(undefined);
-    setStreamProgress(null);
   }, [chat.stop, chat.setMessages, chat.clearError]);
 
   const activeError = chat.error ?? sendError;
@@ -650,6 +629,13 @@ export function useDocAgent(chatId: string | null = null) {
     if (stream && activeError.message === stream.worded) return formatAgentError(stream.raw, t);
     return formatAgentError(activeError, t);
   }, [activeError, t]);
+
+  // The step in flight, read from the answer being written: the one record of a run's work (v33).
+  const progress = useMemo(() => {
+    if (chat.status !== "streaming" && chat.status !== "submitted") return null;
+    const last = chat.messages[chat.messages.length - 1];
+    return liveActivity(last, t);
+  }, [chat.messages, chat.status, t]);
 
   // User-facing Stop: chat.stop() ends an active stream; before the stream
   // starts, abort the pending send instead (calling abortPendingSend mid-stream
@@ -673,8 +659,7 @@ export function useDocAgent(chatId: string | null = null) {
         clearAgentRunAbortSignal();
         sendingRef.current = false;
         setSendPhase(false);
-        setStreamProgress(null);
-      },
+          },
     });
   }, [chat.stop, abortPendingSend]);
 
@@ -691,7 +676,7 @@ export function useDocAgent(chatId: string | null = null) {
         status: chat.status,
         error: activeError,
         errorMessage,
-        progress: streamProgress,
+        progress,
         isBusy: () => isAgentBusyRef.current(),
         send: sendDocumentMessage,
         edit: editUserMessage,
@@ -720,8 +705,7 @@ export function useDocAgent(chatId: string | null = null) {
           clearRunReaderSelection();
           chat.clearError();
           setSendError(undefined);
-          setStreamProgress(null);
-        },
+              },
         abort: abortPendingSend,
       },
       // How the transcript settles after a run, and which conversation it is.
@@ -742,7 +726,7 @@ export function useDocAgent(chatId: string | null = null) {
       sendDocumentMessage,
       editUserMessage,
       regenerateDocumentMessage,
-      streamProgress,
+      progress,
       historySettling,
       resolvedChatId,
       abortPendingSend,

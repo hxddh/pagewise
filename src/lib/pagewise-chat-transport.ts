@@ -3,11 +3,9 @@ import { closeRunSteering, grantCorrectionSteps, openRunSteering } from "./agent
 
 /** Steps a citation correction gets: read the pages it names, then answer. */
 const CORRECTION_STEPS = 3;
-import type { Agent, ChatTransport, UIMessage, UIMessageChunk } from "ai";
+import type { Agent, ChatTransport, UIMessageChunk } from "ai";
 import { prepareHistoryForModel } from "./history-window";
 import type { ProviderId } from "./types";
-import { clearAgentProgress, subscribeAgentProgress } from "./agent-progress";
-import { wrapStreamWithAgentProgress } from "./inject-progress-stream";
 import { setAgentRunAbortSignal, clearAgentRunAbortSignal, isTimeoutReason, noteRunTimedOut, consumeRunTimedOut } from "./agent-abort";
 import { consumePendingAgentContext } from "./agent-view-context";
 import { buildRuntimeContext } from "./agent-runtime-context";
@@ -16,16 +14,6 @@ import {
   type PageWiseMessageMetadata,
   type PageWiseUIMessage,
 } from "./message-metadata";
-
-function isToolPart(
-  part: UIMessage["parts"][number],
-): part is UIMessage["parts"][number] & { state: string; output?: unknown; toolName?: string } {
-  return part.type === "dynamic-tool" || part.type.startsWith("tool-");
-}
-
-function toolNameOf(part: UIMessage["parts"][number] & { toolName?: string }): string {
-  return part.type === "dynamic-tool" ? (part.toolName ?? "") : part.type.slice(5);
-}
 
 export interface PagewiseChatTransportOptions<
   CALL_OPTIONS,
@@ -39,8 +27,6 @@ export interface PagewiseChatTransportOptions<
   onError?: (error: unknown) => string;
   resolveModelLabel: () => Promise<string>;
   resolveProvider: () => Promise<ProviderId>;
-  /** Sync UI when send-time validation repairs history (may drop trailing rows). */
-  onMessagesRepaired?: (messages: PageWiseUIMessage[]) => void;
 }
 
 export class PagewiseChatTransport<
@@ -56,7 +42,6 @@ export class PagewiseChatTransport<
   private readonly onError: (error: unknown) => string;
   private readonly resolveModelLabel: () => Promise<string>;
   private readonly resolveProvider: () => Promise<ProviderId>;
-  private readonly onMessagesRepaired?: (messages: PageWiseUIMessage[]) => void;
 
   constructor({
     agent,
@@ -64,14 +49,12 @@ export class PagewiseChatTransport<
     onError = () => "An error occurred.",
     resolveModelLabel,
     resolveProvider,
-    onMessagesRepaired,
   }: PagewiseChatTransportOptions<CALL_OPTIONS, TOOLS, RUNTIME_CONTEXT>) {
     this.agent = agent;
     this.getAgent = getAgent;
     this.onError = onError;
     this.resolveModelLabel = resolveModelLabel;
     this.resolveProvider = resolveProvider;
-    this.onMessagesRepaired = onMessagesRepaired;
   }
 
   private async resolveAgent(): Promise<Agent<CALL_OPTIONS, TOOLS, RUNTIME_CONTEXT>> {
@@ -88,8 +71,6 @@ export class PagewiseChatTransport<
   }: Parameters<ChatTransport<PageWiseUIMessage>["sendMessages"]>[0]): Promise<
     ReadableStream<UIMessageChunk>
   > {
-    clearAgentProgress();
-
     const [
       agent,
       provider,
@@ -108,9 +89,8 @@ export class PagewiseChatTransport<
       provider,
       tools: agent.tools as Parameters<typeof validateChatMessagesForSend>[0]["tools"],
     });
-    if (messagesSignature(validatedMessages) !== messagesSignature(messages)) {
-      this.onMessagesRepaired?.(validatedMessages);
-    }
+    // Repairs are made to what the model is sent, never written back over the transcript the
+    // reader sees (v33): a row validation drops is dropped from the request, not from the chat.
 
     // Trimmed on the way out only: reasoning from earlier turns is billed
     // output that would be re-charged as input on every later turn, and a long
@@ -124,12 +104,6 @@ export class PagewiseChatTransport<
     const model = await this.resolveModelLabel();
     const tracker = createUsageMetadataTracker(model);
     tracker.reset();
-
-    const earlyProgress: Array<{ message: string; phase?: "tool" | "index" | "search" | "read" }> =
-      [];
-    const unsubEarly = subscribeAgentProgress((payload) => {
-      earlyProgress.push(payload);
-    });
 
     // The reader can talk to this run while it works (agent-steering.ts).
     const steering = experimental_createSteering();
@@ -165,16 +139,12 @@ export class PagewiseChatTransport<
         messageMetadata: tracker.messageMetadata,
       });
 
-      return wrapStreamWithAgentProgress(uiStream, earlyProgress, {
-        onStreamEnd: () => {
-          closeRunSteering(steering);
-          unsubEarly();
-          clearAgentRunAbortSignal();
-        },
+      return whenStreamEnds(uiStream, () => {
+        closeRunSteering(steering);
+        clearAgentRunAbortSignal();
       });
     } catch (error) {
       closeRunSteering(steering);
-      unsubEarly();
       clearAgentRunAbortSignal();
       throw error;
     }
@@ -185,6 +155,33 @@ export class PagewiseChatTransport<
   ): Promise<ReadableStream<UIMessageChunk> | null> {
     return null;
   }
+}
+
+/** `stream` as it is, calling `done` once when it ends — read to the end, failed, or cancelled. */
+export function whenStreamEnds<T>(stream: ReadableStream<T>, done: () => void): ReadableStream<T> {
+  let ended = false;
+  const end = () => {
+    if (!ended) (ended = true), done();
+  };
+  const reader = stream.getReader();
+  return new ReadableStream<T>({
+    async pull(controller) {
+      try {
+        const { done: finished, value } = await reader.read();
+        if (finished) {
+          end();
+          controller.close();
+        } else controller.enqueue(value);
+      } catch (error) {
+        end();
+        controller.error(error);
+      }
+    },
+    cancel(reason) {
+      end();
+      return reader.cancel(reason);
+    },
+  });
 }
 
 function chainStepEnd<S>(...hooks: Array<((step: S) => unknown) | undefined>): (step: S) => Promise<void> {
@@ -219,57 +216,3 @@ export function checkCitationsOnce(
 
 export type { PageWiseMessageMetadata };
 
-function toolOutputSig(output: unknown): string {
-  if (typeof output === "string") {
-    return `s${output.length}:${output.slice(0, 48)}`;
-  }
-  if (output && typeof output === "object") {
-    try {
-      const json = JSON.stringify(output);
-      return `o${json.length}:${json.slice(0, 48)}`;
-    } catch {
-      return "o?";
-    }
-  }
-  return "o0";
-}
-
-function metadataSig(message: UIMessage): string {
-  const meta = (message as PageWiseUIMessage).metadata;
-  if (!meta || typeof meta !== "object") return "";
-  try {
-    const json = JSON.stringify(meta);
-    return `m${json.length}:${json.slice(0, 80)}`;
-  } catch {
-    return "m?";
-  }
-}
-
-function messagesSignature(messages: UIMessage[]): string {
-  let sig = `${messages.length}:`;
-  for (const m of messages) {
-    sig += `${m.id}#${m.role}#${metadataSig(m)}#`;
-    if (!Array.isArray(m.parts)) {
-      sig += "0;";
-      continue;
-    }
-    sig += `${m.parts.length}:`;
-    for (const part of m.parts) {
-      if (part.type === "text" && "text" in part) {
-        const text = typeof part.text === "string" ? part.text : "";
-        sig += `t${text.length}:${text.slice(0, 64)};`;
-      } else if (isToolPart(part)) {
-        const name = toolNameOf(part);
-        const out =
-          part.state === "output-available" || part.state === "output-error"
-            ? toolOutputSig(part.output)
-            : "";
-        sig += `u${name}#${part.state}${out};`;
-      } else {
-        sig += `${part.type};`;
-      }
-    }
-    sig += ";";
-  }
-  return sig;
-}

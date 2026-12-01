@@ -306,3 +306,22 @@ export function segmentMessageParts(parts: UIMessage["parts"]): MessageRenderSeg
   flushTools();
   return segments;
 }
+
+/**
+ * What a run is doing now, read from the answer being written: the step in
+ * flight, or null while the model thinks or writes (v33). The tool parts are
+ * the one record of a run's work; this is that record's newest line, for
+ * places that show one line (the margin, the chat's waiting row).
+ */
+export function liveActivity(message: UIMessage | undefined, t: TranslateFn): string | null {
+  if (!message || message.role !== "assistant") return null;
+  for (let i = message.parts.length - 1; i >= 0; i -= 1) {
+    const part = message.parts[i]!;
+    if (!isToolUIPart(part)) continue;
+    const state = (part as { state?: string }).state;
+    // A step's tools run together: a finished one does not mean none is still running (Codex on #213).
+    if (state === "output-available" || state === "output-error") continue;
+    return toolActivityLabel(getToolName(part as Parameters<typeof getToolName>[0]), t, (part as { input?: unknown }).input);
+  }
+  return null;
+}

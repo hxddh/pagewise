@@ -490,18 +490,6 @@ button.pages-read-chip:hover
 .tool-step-link
 .tool-step-link:hover
 .tool-step-link:focus-visible
-.agent-step-counter
-.run-plan
-.run-plan-phase
-.run-plan-dot
-.run-plan-phase--done
-.run-plan-phase--done .run-plan-dot
-.run-plan-phase--active
-.run-plan-phase--active .run-plan-dot
-.run-plan-count
-@keyframes run-plan-pulse
-  0%, 100%
-  50%
 .tool-step-duration
 .tool-fold-wrap--error .tool-fold-summary
 .message-edit-error
