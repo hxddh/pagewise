@@ -45,7 +45,8 @@ export async function citationProblems(path: string, totalPages: number, answer:
       continue;
     }
     const claim = claimBefore(answer, c.index);
-    const siblings = coCitationsBefore(answer, c.index).filter((s) => s.quote !== c.quote);
+    // The claim's other citations, as the chips read them: the same words on another page count (Codex on #212).
+    const siblings = coCitationsBefore(answer, c.index);
     const read = withClaim(located, claim, c.quote, path, siblings);
     if (read?.status === "mismatch") out.push({ raw: c.raw, why: "figures not in the passage", unstated: read.unstated });
   }

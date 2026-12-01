@@ -6,6 +6,8 @@ const pages: Record<number, TextItemRect[]> = {
   3: runs("The setup fee is $350 per site, payable on signing."),
   2: runs("Payment terms: 30% upfront on signing."),
   5: runs("The balance, 70% on delivery, within ten days."),
+  1: runs("Payment terms: 30% upfront."),
+  4: runs("Payment terms: 70% on delivery."),
 };
 vi.mock("./pdf", () => ({ pageTextItems: async (_p: string, page: number) => pages[page] ?? [] }));
 vi.mock("./ocr/ocr-service", () => ({ ocrEnabled: () => false, ocrPage: async () => null }));
@@ -33,6 +35,10 @@ describe("citations checked in the run that wrote them (v33)", () => {
     const { clearCitationChecks } = await import("./citation-check");
     clearCitationChecks();
     expect(await citationProblems(PATH, 5, '30% upfront and 70% on delivery 〔p2 "30% upfront"〕 〔p5 "70% on delivery"〕')).toEqual([]);
+  });
+
+  it("counts the same words cited on two pages, each with its own figures (Codex on #212)", async () => {
+    expect(await citationProblems(PATH, 5, '30% upfront and 70% on delivery 〔p1 "Payment terms"〕 〔p4 "Payment terms"〕')).toEqual([]);
   });
 
   it("names a figure the quoted passage does not state", async () => {
