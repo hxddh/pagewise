@@ -1,6 +1,7 @@
 import { tool } from "ai";
 import { z } from "zod";
 import { findSectionIndex, sectionRange } from "../../section-range";
+import { waitForDocumentExtraction } from "../../load-document";
 import * as R from "../reading";
 import type { ReadBudget } from "../reading";
 
@@ -47,13 +48,20 @@ export function createReadSectionTool(
         () => budget.gen,
         async ({ title, start, offset = 0, maxChars = R.DEFAULT_RANGE_MAX_CHARS }, options, runGen) => {
           const path = R.activeDocPath(options);
+          // During fast-shell extraction the cache holds empty pages and no outline.
+          await waitForDocumentExtraction(path);
           const doc = R.requireLoadedDoc(path);
           if (budget.used >= budget.max) {
             return { budgetExceeded: true, note: R.BUDGET_NOTE };
           }
 
           const outline = R.resolveOutline(doc);
-          const index = findSectionIndex(outline, title);
+          // Duplicate titles (each chapter's "Exercises"): a page names which one.
+          const index = findSectionIndex(
+            outline,
+            title,
+            start !== undefined ? { page: start, totalPages: doc.totalPages } : undefined,
+          );
           const range = sectionRange(outline, index, doc.totalPages);
           if (!range) {
             return {
