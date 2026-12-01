@@ -59,6 +59,12 @@ export interface DocAnnotation {
 }
 
 /** pdf.js returns `{str, dir}` here, not a string. */
+/** As written, line breaks and all: PageWise's own notes are restored as the reader wrote them (Codex on #208). */
+function rawStrOf(value: unknown): string {
+  const str = typeof value === "string" ? value : value && typeof value === "object" && "str" in value ? (value as { str?: unknown }).str : "";
+  return typeof str === "string" ? str.replace(/\r\n?/g, "\n").trim() : "";
+}
+
 function strOf(value: unknown): string {
   if (typeof value === "string") return value.replace(/\s+/g, " ").trim();
   if (value && typeof value === "object" && "str" in value) {
@@ -215,7 +221,9 @@ export function readableAnnotations(
       continue;
     }
 
-    const contents = strOf(a.contentsObj).slice(0, ours ? PAGEWISE_MAX_CONTENTS : MAX_CONTENTS);
+    const contents = ours
+      ? rawStrOf(a.contentsObj).slice(0, PAGEWISE_MAX_CONTENTS)
+      : strOf(a.contentsObj).slice(0, MAX_CONTENTS);
     const quoted = strOf(a.overlaidText).slice(0, MAX_OVERLAID);
     if (!contents && !quoted && !ours) continue;
 

@@ -4,8 +4,10 @@ vi.mock("./pdf", () => ({
   getPageGeometry: async () => ({ view: [0, 0, 612, 792] }),
 }));
 // The page's own words under the highlight: one run spanning 72–372 on the highlighted line.
+const runs = vi.hoisted(() => ({ fail: false }));
 vi.mock("./finding-anchors", () => ({
-  pageRuns: async () => ({
+  pageRuns: async () => runs.fail ? { reason: "failed", items: [] } : ({
+    reason: "ok",
     source: "native",
     items: [
       { text: "Notice goes by courier to the address above.", rect: { x: 72, y: 700, width: 300, height: 12 } },
@@ -189,5 +191,27 @@ describe("a restored region over several lines (Codex on #208)", () => {
       { text: "line.", rect: { x: 140, y: 685, width: 40, height: 12 } },
     ];
     expect(coveredText(items, [{ x: 60, y: 680, width: 200, height: 40 }])).toBe("First line. Second line.");
+  });
+});
+
+describe("what a restore must not lose (Codex on #208)", () => {
+  it("keeps a note's line breaks", () => {
+    const [a] = readableAnnotations(
+      [{ subtype: "Highlight", id: "1R", titleObj: { str: "Reader · PageWise" }, contentsObj: { str: "First point.\n\n- a\n- b" }, rect: [1, 1, 2, 2] }],
+      1,
+      { includePageWise: true },
+    );
+    expect(a!.contents).toBe("First point.\n\n- a\n- b");
+  });
+
+  it("restores nothing while a page's text cannot be read, and tries again later", async () => {
+    openExport();
+    await loadMarks(PATH, "sha:copy", "s1");
+    await loadFindings(PATH, "sha:copy");
+    runs.fail = true;
+    expect(await restoreEvidence(PATH)).toBe(0);
+    expect(getMarks(PATH)).toHaveLength(0);
+    runs.fail = false;
+    expect(await restoreEvidence(PATH)).toBe(2);
   });
 });

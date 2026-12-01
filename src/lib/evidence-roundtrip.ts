@@ -45,7 +45,16 @@ export async function restoreEvidence(path: string): Promise<number> {
     // Annotations are absolute and bottom-left; marks are offsets from the visible box, top-left.
     const toView = (r: PdfRect): PdfRect => ({ x: r.x - left, y: top - (r.y + r.height), width: r.width, height: r.height });
     const rects = (note.rects && note.rects.length > 0 ? note.rects : [note.rect]).map(toView);
-    const covered = note.quoted || coveredText((await pageRuns(path, note.page).catch(() => null))?.items ?? [], note.rects?.length ? note.rects : [note.rect]);
+    let covered = note.quoted;
+    if (!covered) {
+      const runs = await pageRuns(path, note.page).catch(() => null);
+      // A read that failed is not a page without words: leave the whole restore for the next open (Codex on #208).
+      if (!runs || runs.reason === "failed") {
+        restored.delete(key);
+        return 0;
+      }
+      covered = coveredText(runs.items, note.rects?.length ? note.rects : [note.rect]);
+    }
     inputs.push({
       page: note.page,
       rects,
