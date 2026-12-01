@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it } from "vitest";
-import { __resetMarkStoreForTests, addMark, flushMarks, loadMarks, marksAreStale } from "./mark-store";
+import { __resetMarkStoreForTests, addMark, flushMarks, forgetMarks, loadMarks, marksAreStale, removeMark, restoreMark } from "./mark-store";
 import { useMemoryStoreBackend } from "./store-testkit";
 import { markAnnotations } from "./export-annotated";
 import { chatToMarkdown } from "./export-markdown";
@@ -22,5 +22,38 @@ describe("chat export in zh-CN", () => {
   it("has no English headings", () => {
     const md = chatToMarkdown([{ id: "1", role: "user", parts: [{ type: "text", text: "你好" }] }] as never, "a.pdf", "zh-CN");
     expect(md).not.toMatch(/Chat Export|## You|\*\*Document:\*\*/);
+  });
+});
+
+describe("marks from before the file's contents changed (Codex on #203)", () => {
+  it("stay stale when the document's identity has moved on", async () => {
+    await loadMarks("/d/b.pdf", "sha:old", "100:1");
+    addMark("/d/b.pdf", { page: 1, rects: [{ x: 1, y: 1, width: 5, height: 5 }], text: "old", note: "", stamp: "100:1" });
+    await flushMarks();
+    __resetMarkStoreForTests();
+    // The contents changed: a new mark is drawn on them, and the document is written with the new identity.
+    await loadMarks("/d/b.pdf", "sha:new", "200:2");
+    addMark("/d/b.pdf", { page: 1, rects: [{ x: 1, y: 1, width: 5, height: 5 }], text: "new", note: "", stamp: "200:2" });
+    await flushMarks();
+    __resetMarkStoreForTests();
+    // Touched only: the new mark takes the new stamp; the old one is still stale.
+    const loaded = await loadMarks("/d/b.pdf", "sha:new", "300:2");
+    expect(loaded.find((m) => m.text === "new")?.stamp).toBe("300:2");
+    expect(loaded.find((m) => m.text === "old")?.stamp).toBe("100:1");
+  });
+});
+
+describe("Undo of a deletion after its document closed (Codex on #203)", () => {
+  it("leaves the stored marks alone", async () => {
+    await loadMarks("/d/c.pdf", "sha:c", "1:1");
+    const a = addMark("/d/c.pdf", { page: 1, rects: [{ x: 1, y: 1, width: 5, height: 5 }], text: "a", note: "", stamp: "1:1" })!;
+    addMark("/d/c.pdf", { page: 1, rects: [{ x: 1, y: 1, width: 5, height: 5 }], text: "b", note: "", stamp: "1:1" });
+    removeMark("/d/c.pdf", a.id);
+    forgetMarks("/d/c.pdf");
+    await flushMarks();
+    restoreMark("/d/c.pdf", a);
+    await flushMarks();
+    __resetMarkStoreForTests();
+    expect((await loadMarks("/d/c.pdf", "sha:c", "1:1")).map((m) => m.text)).toEqual(["b"]);
   });
 });
