@@ -5,6 +5,8 @@ vi.mock("./pdf", () => ({
   getPageGeometry: async () => ({ view: [0, 0, 612, 792] }),
   hideBakedAnnotations: async (_path: string, ids: string[]) => void baked.hidden.push([...ids]),
 }));
+// Every file is where it was: a second path with the same bytes is a copy, not a rename.
+vi.mock("./file-identity", async (orig) => ({ ...(await orig<object>()), stillThere: async () => true }));
 // The page's own words under the highlight: one run spanning 72–372 on the highlighted line.
 const runs = vi.hoisted(() => ({ fail: false }));
 vi.mock("./finding-anchors", () => ({
@@ -299,5 +301,21 @@ describe("two files with the same exported bytes (Codex on #208)", () => {
     expect(getMarks(COPY)).toHaveLength(0);
     expect(await restoreEvidence(COPY)).toBe(2);
     expect(getMarks(COPY)).toHaveLength(2);
+  });
+});
+
+describe("a crash right after a restore (Codex on #208)", () => {
+  it("finds the restored marks on disk, not only the note that they were restored", async () => {
+    openExport();
+    await loadMarks(PATH, "sha:copy", "s1");
+    await loadFindings(PATH, "sha:copy");
+    expect(await restoreEvidence(PATH)).toBe(2);
+    // No flush: the session ends at once.
+    __resetMarkStoreForTests();
+    __resetFindingStoreForTests();
+    __resetEvidenceRoundtripForTests();
+    openExport();
+    await loadMarks(PATH, "sha:copy", "s1");
+    expect(getMarks(PATH)).toHaveLength(2);
   });
 });

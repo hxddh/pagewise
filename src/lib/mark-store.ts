@@ -406,14 +406,27 @@ export async function evidenceRestored(identity: string): Promise<boolean> {
   });
 }
 
-export async function noteEvidenceRestored(identity: string): Promise<void> {
-  await runtime.withStoreLock(async () => {
+/**
+ * Record a restore as done — only once the restored marks are on disk: the marks are written on a
+ * debounce, the marker would not be, and a crash between the two would leave an empty record and the
+ * export's paint hidden (Codex on #208). Returns whether the marker was saved.
+ */
+export async function noteEvidenceRestored(identity: string, path: string): Promise<boolean> {
+  await marks.flush().catch(() => {});
+  const stored = await marks.documents().catch(() => []);
+  if (!stored.some((d) => d.path === path && d.marks.length > 0)) return false;
+  return noteRestored(identity);
+}
+
+async function noteRestored(identity: string): Promise<boolean> {
+  return runtime.withStoreLock(async () => {
     const s = await runtime.store();
     const list = await s.get<unknown>(RESTORED_KEY);
     const known = Array.isArray(list) ? list.filter((x): x is string => typeof x === "string") : [];
-    if (known.includes(identity)) return;
+    if (known.includes(identity)) return true;
     await s.set(RESTORED_KEY, [...known, identity].slice(-MAX_RESTORED));
     await s.save();
+    return true;
   });
 }
 

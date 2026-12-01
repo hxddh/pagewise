@@ -85,7 +85,7 @@ export async function restoreEvidence(path: string): Promise<number> {
   const n = importMarks(path, inputs);
   if (n > 0) {
     staged.delete(path);
-    if (history) await noteEvidenceRestored(history).catch(() => {});
+    if (history) await noteEvidenceRestored(history, path).catch(() => false);
     // The restored marks are what the reader sees and edits: the export's baked copies are not painted under them.
     void hideBakedAnnotations(path, notes.map((a) => a.id)).catch(() => {});
   }
