@@ -2405,7 +2405,9 @@ fn quotable_latex(latex: &str, text: &str) -> bool {
     // A footnote or citation mark (`n^a`) gives TeX prose a script, and it "passes" (v31.4).
     // Prose reads as words; a formula has few: `f(x) = max(0, x) if x > 0` has none.
     const FUNCTIONS: [&str; 12] = ["sin", "cos", "tan", "exp", "log", "max", "min", "lim", "sup", "inf", "det", "arg"];
-    let words = text
+    // Script tags are markup, not words: `x<sub>i</sub> + y<sub>j</sub> = 0` is a formula (Codex on #204).
+    let plain = ["<sub>", "</sub>", "<sup>", "</sup>"].iter().fold(text.to_string(), |t, tag| t.replace(tag, ""));
+    let words = plain
         .split(|c: char| !c.is_alphabetic())
         .filter(|w| w.chars().count() >= 3 && !FUNCTIONS.contains(&w.to_lowercase().as_str()))
         .count();
@@ -2822,6 +2824,7 @@ pub(crate) mod tests {
         let foot = extract_region(&fixture("latex-prose-footnote.pdf"), 1, Rect { x: 60.0, y: 80.0, width: 400.0, height: 16.0 }).expect("region");
         assert_eq!(foot.latex, None, "{:?}", foot.text);
         assert!(quotable_latex("f(x)=\\max(0,x)", "f(x) = max(0, x) if x > 0"));
+        assert!(quotable_latex("x_{i}+y_{j}=0", "x<sub>i</sub> + y<sub>j</sub> = 0"));
         for formula in ["E=mc^{2}", "\\frac{a}{b}", "x_{i}", "\\alpha\\beta", "a\\leq b"] {
             assert!(quotable_latex(formula, formula), "{formula}");
         }
