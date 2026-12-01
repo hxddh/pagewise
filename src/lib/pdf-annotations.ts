@@ -145,6 +145,9 @@ function unionRects(rects: readonly PdfRect[]): PdfRect | null {
   return { x: minX, y: minY, width: maxX - minX, height: maxY - minY };
 }
 
+/** The author the export writes, alone (findings) or after the reader's name (marks): how a reopened export knows its own. */
+export const PAGEWISE_AUTHOR = "PageWise";
+
 function isPageWiseAnnotation(a: Record<string, unknown>): boolean {
   for (const candidate of [a.id, a.nm, a.annotationName, a.name]) {
     if (typeof candidate === "string" && candidate.toLowerCase().startsWith("pagewise-")) {
@@ -152,7 +155,8 @@ function isPageWiseAnnotation(a: Record<string, unknown>): boolean {
     }
   }
   const author = strOf(a.titleObj);
-  if (author === "PageWise" || author.toLowerCase().startsWith("pagewise-")) return true;
+  // The author is what pdf.js passes through (/NM and /Subj are not): "PageWise", or "Reader · PageWise" (v32).
+  if (author === PAGEWISE_AUTHOR || author.endsWith(` · ${PAGEWISE_AUTHOR}`) || author.toLowerCase().startsWith("pagewise-")) return true;
   const subject = strOf(a.subjectObj) || strOf(a.subj);
   if (subject.includes("PageWise")) return true;
   return false;

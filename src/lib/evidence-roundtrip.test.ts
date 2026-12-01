@@ -29,13 +29,13 @@ const RAW = [
   {
     subtype: "Highlight",
     id: "12R",
-    annotationName: "pagewise-m-1",
-    titleObj: { str: "Reader" },
+    // What pdf.js really returns for an exported mark: no /NM, no /Subj — only the author (Codex on #208).
+    titleObj: { str: "Reader · PageWise" },
     contentsObj: { str: "check the courier clause" },
     rect: [72, 700, 300, 712],
     quadPoints: [{ x: 72, y: 712 }, { x: 300, y: 712 }, { x: 72, y: 700 }, { x: 300, y: 700 }],
   },
-  { subtype: "Square", id: "13R", annotationName: "pagewise-m-2", titleObj: { str: "Reader" }, contentsObj: { str: "" }, rect: [100, 100, 200, 180] },
+  { subtype: "Square", id: "13R", titleObj: { str: "Reader · PageWise" }, contentsObj: { str: "" }, rect: [100, 100, 200, 180] },
   { subtype: "Text", id: "14R", titleObj: { str: "Alice" }, contentsObj: { str: "a colleague's comment" }, rect: [10, 10, 20, 20] },
 ];
 

@@ -18,6 +18,7 @@
 import { invoke } from "@tauri-apps/api/core";
 import { pickSavePath } from "./allowed-paths";
 import { docCache } from "./doc-cache";
+import { PAGEWISE_AUTHOR } from "./pdf-annotations";
 import { placeFinding, type FindingPlacement } from "./finding-anchors";
 import type { Finding } from "./finding-store";
 import type { Trust } from "./finding-trust";
@@ -116,7 +117,8 @@ export function markAnnotations(marks: readonly Mark[], stamp: string, labels: A
       rects: m.rects,
       frame: "view" as const,
       contents: m.note,
-      author: labels.reader,
+      // pdf.js exposes neither /NM nor /Subj, only /T: the author is how a reopened export knows its own (v32).
+      author: `${labels.reader} · ${PAGEWISE_AUTHOR}`,
       subject: labels.mark,
       color: MARK_COLOR,
     }));

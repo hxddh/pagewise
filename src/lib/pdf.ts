@@ -982,7 +982,7 @@ export async function getPdfAnnotations(
   totalPages: number,
   maxPages = ANNOTATION_PAGE_LIMIT,
   signal?: AbortSignal,
-): Promise<DocAnnotation[]> {
+): Promise<DocAnnotation[] & { complete?: boolean }> {
   if (totalPages <= 0 || totalPages > maxPages || signal?.aborted) return [];
   const startEpoch = getPathEpoch(path);
   const deadline = performance.now() + ANNOTATION_SCAN_BUDGET_MS;
@@ -994,7 +994,10 @@ export async function getPdfAnnotations(
   try {
     const doc = await getPdfDocument(path);
     if (aborted()) return [];
-    const out: DocAnnotation[] = [];
+    const out: DocAnnotation[] & { complete?: boolean } = [];
+    // The export's own annotations are the reader's work to restore, not notes: they do not spend the
+    // notes' allowance, and a scan cut short by its budget restores nothing (v32, Codex on #208).
+    let notes = 0;
     for (let start = 1; start <= totalPages; start += ANNOTATION_BATCH_SIZE) {
       if (aborted()) break;
       if (start > 1) {
@@ -1019,10 +1022,13 @@ export async function getPdfAnnotations(
         }),
       );
       for (const pageNotes of batch) {
-        out.push(...pageNotes);
-        if (out.length >= MAX_ANNOTATIONS) return out.slice(0, MAX_ANNOTATIONS);
+        for (const a of pageNotes) {
+          if (a.pagewise) out.push(a);
+          else if (notes < MAX_ANNOTATIONS) (out.push(a), (notes += 1));
+        }
       }
     }
+    out.complete = !aborted();
     return out;
   } catch {
     return [];

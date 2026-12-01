@@ -190,7 +190,7 @@ export async function loadDocument(
         ? []
         : await getPdfAnnotations(path, model.page_count, undefined, signal);
       const annotations = scanned.filter((a) => !a.pagewise);
-      const evidence = scanned.filter((a) => a.pagewise);
+      const evidence = scanned.complete ? scanned.filter((a) => a.pagewise) : [];
       throwIfAborted(signal);
 
       doc = {
@@ -227,7 +227,7 @@ export async function loadDocument(
             if (signal?.aborted || loadedNotes.length === 0) return;
             const current = docCache.get(path);
             if (!current || current.stamp !== stamp) return;
-            const evidence = loadedNotes.filter((a) => a.pagewise);
+            const evidence = loadedNotes.complete ? loadedNotes.filter((a) => a.pagewise) : [];
             docCache.set({
               ...current,
               annotations: loadedNotes.filter((a) => !a.pagewise),

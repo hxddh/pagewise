@@ -24,7 +24,7 @@ import { mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { createRequire } from "node:module";
 import { locateQuote } from "../src/lib/quote-locate";
-import { readableAnnotations } from "../src/lib/pdf-annotations";
+import { PAGEWISE_AUTHOR, readableAnnotations } from "../src/lib/pdf-annotations";
 import { corpusFiles, CORPUS, loadDoc, OUT, ROOT } from "./lib/corpus";
 import { quotesFor } from "./lib/quotes";
 
@@ -54,6 +54,7 @@ describe("evidence written into the PDF", () => {
     // so a miss here is the export's, not the extractor's.
     const files = corpusFiles().filter((f) => !f.includes(join(CORPUS, "fetched")));
 
+    const ownMissed: string[] = [];
     let written = 0;
     let present = 0;
     let covered = 0;
@@ -78,7 +79,9 @@ describe("evidence written into the PDF", () => {
           rects: outcome.rects,
           frame: "pdf",
           contents: `claim ${id}`,
-          author: "PageWise",
+          // Both authors the app writes: a finding's, and a reader's mark ("Reader · PageWise"). Read back,
+          // each must be known as PageWise's own — pdf.js passes /T through, not /NM (v32).
+          author: annotations.length % 2 ? `Reader · ${PAGEWISE_AUTHOR}` : PAGEWISE_AUTHOR,
           subject: "Finding",
           color: [0.55, 0.36, 0.96],
         });
@@ -103,6 +106,7 @@ describe("evidence written into the PDF", () => {
           const want = expected.get(a.contents);
           if (!want || a.subtype !== "Highlight" || want.page !== page) continue;
           seen.add(a.contents);
+          if (!a.pagewise) ownMissed.push(`${doc.id} p${page}: ${a.author}`);
           if (fold(a.quoted).includes(fold(want.quote))) docCovered += 1;
           else if (misses.length < 20) misses.push(`${doc.id} p${page}: "${want.quote}" → "${a.quoted}"`);
         }
@@ -122,6 +126,7 @@ describe("evidence written into the PDF", () => {
     writeFileSync(join(OUT, "annotate.json"), JSON.stringify({ written, present, covered, misses }, null, 2));
 
     expect(written).toBeGreaterThan(300);
+    expect(ownMissed, "every exported annotation is known as PageWise's own when reopened").toEqual([]);
     expect(present / written).toBeGreaterThanOrEqual(ANNOTATE_GATES.present);
     expect(covered / present).toBeGreaterThanOrEqual(ANNOTATE_GATES.covered);
     // Explicit geometry guard for rotated (`/Rotate 0/90/180/270`) and non-zero CropBox PDFs (30.0).
