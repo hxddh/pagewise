@@ -218,25 +218,29 @@ export function __indexIdentitySizeForTests(): number {
 /**
  * Pages persisted for `path`, or `[]` when the file changed or nothing is cached.
  *
- * With `identity`, a document cached under another path whose content has the
- * same fingerprint is the same file moved or renamed: its pages are returned
- * and the entry is re-keyed to where the file is now.
+ * With `identity`, a document cached under this path with another stamp, or
+ * under another path, whose content has the same fingerprint is the same file
+ * touched in place or moved: its pages are returned and the entry is re-keyed
+ * to the file's path and stamp now.
  */
 export async function loadIndexedPages(path: string, stamp: string, identity?: string): Promise<PageText[]> {
   if (identity) identityByPath.set(path, identity);
   try {
     const docs = await runtime.withStoreLock(readDocs);
     let doc = docs.find((d) => d.path === path && d.stamp === stamp);
-    if (!doc && identity && !docs.some((d) => d.path === path && d.stamp === stamp)) {
-      const moved = docs.find((d) => d.identity === identity && d.path !== path);
+    if (!doc && identity) {
+      // Touched in place (same bytes, new mtime) before moved: the entry at
+      // this path is the same file, and its paid pages take the new stamp.
+      const moved = docs.find((d) => d.identity === identity && d.path === path) ?? docs.find((d) => d.identity === identity && d.path !== path);
       if (moved) {
         doc = moved;
         await runtime.withStoreLock(async () => {
           const { docs: current, newer } = await readStored();
           if (newer) return;
+          const kept = current.find((d) => d.path === moved.path && d.identity === identity);
           const next = current
-            .filter((d) => d.path !== path)
-            .map((d) => (d.path === moved.path && d.identity === identity ? { ...d, path, stamp } : d));
+            .filter((d) => d.path !== path || d === kept)
+            .map((d) => (d === kept ? { ...d, path, stamp } : d));
           await writeDocs(next);
         }).catch(() => undefined);
       }

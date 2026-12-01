@@ -36,6 +36,7 @@ import { onOcrTextReplaced } from "./ocr/ocr-events";
 import { figureRuns } from "./ocr/figure-text";
 import { OCR_TRUSTED_CONFIDENCE } from "./ocr/ocr-result";
 import { docCache } from "./doc-cache";
+import { ocrStandsInForTextLayer } from "./doc-text";
 import { MIN_INDEX_CHARS } from "./page-text-merge";
 import { locateQuoteAll, unionRect } from "./quote-locate";
 import { passageAround } from "./passage";
@@ -124,7 +125,13 @@ export function pageRuns(path: string, page: number): Promise<PageRuns> {
   const pending = textItems.then(
     async (items): Promise<PageRuns> => {
       // Words read inside the page's figures are the page's too (v31 A4).
-      if (items.length > 0) return { items: [...items, ...figureRuns(path, page)], reason: "ok", source: "text" };
+      if (items.length > 0) {
+        // A scan whose only layer is a stamp: its index is what OCR read, so
+        // the citation is judged against those words, not the stamp.
+        const stub = ocrStandsInForTextLayer(path, page) ? await recognisedRuns(path, page) : null;
+        if (stub) return stub;
+        return { items: [...items, ...figureRuns(path, page)], reason: "ok", source: "text" };
+      }
       // No text layer: a scan. Its recognised words stand in, so a citation
       // on it can be checked and highlighted (14.0).
       const recognised = await recognisedRuns(path, page);

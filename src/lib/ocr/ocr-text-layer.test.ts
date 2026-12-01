@@ -42,6 +42,21 @@ describe("populateOcrTextLayer", () => {
     expect(container.querySelectorAll("[data-ocr-word]")).toHaveLength(0);
   });
 
+  it("draws over a stub native layer (a page-number stamp) when told the OCR words stand in for it", () => {
+    const container = document.createElement("div");
+    const stamp = document.createElement("span");
+    stamp.textContent = "Page 3 of 10";
+    container.appendChild(stamp);
+    const count = populateOcrTextLayer(
+      container,
+      [{ text: "tenant", bbox: { x0: 0.1, y0: 0.1, x1: 0.2, y1: 0.15 } }],
+      600,
+      800,
+      { overNative: true },
+    );
+    expect(count).toBe(1);
+  });
+
   it("projects bottom-left TextItemRect OCR runs through rotated page geometry", () => {
     const container = document.createElement("div");
     const count = populateOcrTextLayer(

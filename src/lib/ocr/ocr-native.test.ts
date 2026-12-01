@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import { unionRect, locateQuote } from "../quote-locate";
 import { linesInside, nativeLayout, type NativeLine } from "./ocr-native";
 import { flatPixelToPdf, ocrPageFrom } from "./ocr-result";
+import { searchDocumentPages } from "../document-search";
 
 /** The engine's lines laid out as the app does, at 300 dpi on a Letter page. */
 const toPdf = flatPixelToPdf(300 / 72, 792);
@@ -41,6 +42,20 @@ describe("a Chinese scan line (v31.1)", () => {
     const page = layOut([line("使用PDF文件", 200, 200 + 7 * 40)]);
     expect(page.items.map((i) => i.text)).toEqual(["使", "用", "PDF", "文", "件"]);
     expect(page.text.replace(/\s/g, "")).toBe("使用PDF文件");
+  });
+
+  it("keeps a mixed Chinese/English line as printed, so a search for what is printed finds it", () => {
+    const page = layOut([line("使用API接口调用模型 and more", 200, 200 + 24 * 40)]);
+    // One box per piece still; the text has no space at a CJK/Latin seam the engine did not see.
+    expect(page.items.map((i) => i.text)).toEqual(["使", "用", "API", "接", "口", "调", "用", "模", "型", "and", "more"]);
+    expect(page.text).toBe("使用API接口调用模型 and more");
+    const hits = searchDocumentPages([{ page: 1, text: page.text, source: "ocr" }], "使用API接口", 10);
+    expect(hits).toHaveLength(1);
+  });
+
+  it("keeps the space between two engine boxes on one row", () => {
+    const page = layOut([line("使用", 200, 280), line("API", 290, 410)]);
+    expect(page.text).toBe("使用 API");
   });
 });
 

@@ -19,3 +19,17 @@ export function pageHasIndexableText(
 ): boolean {
   return getPageTextLen(path, page, fallbackPages) >= MIN_INDEX_CHARS;
 }
+
+/**
+ * True when a page's indexed text did not come from its own text layer: OCR
+ * read it, or the layer is a stub too short to index (a scanner's "Page 3 of
+ * 10" stamp). Its recognised words then stand in for that layer — for a
+ * citation check and for the selectable layer drawn over the scan.
+ */
+export function ocrStandsInForTextLayer(path: string, page: number): boolean {
+  const pages = docCache.get(path)?.pages;
+  const entry = Array.isArray(pages) ? pages.find((p) => p.page === page) : undefined;
+  if (!entry) return false;
+  if (entry.source === "ocr") return true;
+  return (entry.source ?? "native") === "native" && entry.text.trim().length < MIN_INDEX_CHARS;
+}

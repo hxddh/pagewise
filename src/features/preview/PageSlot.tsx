@@ -9,7 +9,7 @@ import {
   renderTextLayer,
   tryApplyCachedPage,
 } from "../../lib/pdf";
-import { getPageTextLen } from "../../lib/doc-text";
+import { getPageTextLen, ocrStandsInForTextLayer } from "../../lib/doc-text";
 import { labelForPage } from "../../lib/page-labels";
 import { getCachedOcrWords } from "../../lib/ocr/ocr-service";
 import { onOcrTextReplaced } from "../../lib/ocr/ocr-events";
@@ -158,7 +158,9 @@ export const PageSlot = memo(function PageSlot({
       try {
         cleanup = await renderTextLayer(path, page, scale, container, () => cancelled);
         if (cancelled) return;
-        if (!hasNativeTextSpans(container)) {
+        // A stamp-only layer ("Page 3 of 10") on a scan does not count as text.
+        const overNative = ocrStandsInForTextLayer(path, page);
+        if (overNative || !hasNativeTextSpans(container)) {
           const ocrWords = getCachedOcrWords(path, page);
           if (ocrWords && ocrWords.length > 0 && !cancelled) {
             let geometry: Awaited<ReturnType<typeof getPageGeometry>> | undefined;
@@ -168,7 +170,7 @@ export const PageSlot = memo(function PageSlot({
               // Fallback to coordinate inference if geometry cannot be fetched.
             }
             if (!cancelled) {
-              populateOcrTextLayer(container, ocrWords, width, height, { geometry });
+              populateOcrTextLayer(container, ocrWords, width, height, { geometry, overNative });
             }
           }
         }
