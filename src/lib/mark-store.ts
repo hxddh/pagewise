@@ -403,11 +403,11 @@ export function marksLoaded(path: string): boolean {
  */
 export function importMarks(path: string, inputs: NewMark[]): number {
   const existing = getMarks(path);
-  const room = Math.max(0, MAX_MARKS_PER_DOC - existing.length);
+  const usable = inputs.filter((m) => m.rects.length > 0);
+  // All or nothing: a partial restore would read as complete, and the next export would drop the rest (Codex on #208).
+  if (existing.length + usable.length > MAX_MARKS_PER_DOC) return 0;
   const now = Date.now();
-  const added: Mark[] = inputs
-    .filter((m) => m.rects.length > 0)
-    .slice(0, room)
+  const added: Mark[] = usable
     .map((m, i) => ({
       id: crypto.randomUUID(),
       page: m.page,

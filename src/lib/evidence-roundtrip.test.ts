@@ -149,3 +149,18 @@ describe("what the export writes comes back whole (Codex on #208)", () => {
     expect(out[0]?.author).toBe("Reader · PageWise");
   });
 });
+
+describe("an export with more evidence than a document's marks can hold (Codex on #208)", () => {
+  it("restores none of it rather than part", async () => {
+    const { importMarks, MAX_MARKS_PER_DOC } = await import("./mark-store");
+    await loadMarks(PATH, "sha:copy", "s1");
+    const many = Array.from({ length: MAX_MARKS_PER_DOC + 1 }, (_, i) => ({
+      page: 1,
+      rects: [{ x: i % 500, y: 1, width: 1, height: 1 }],
+      text: "",
+      stamp: "s1",
+    }));
+    expect(importMarks(PATH, many)).toBe(0);
+    expect(getMarks(PATH)).toHaveLength(0);
+  });
+});

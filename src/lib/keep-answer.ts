@@ -1,4 +1,4 @@
-import { addFinding, MAX_CLAIM_TEXT } from "./finding-store";
+import { addFinding, findingsLoaded, MAX_CLAIM_TEXT } from "./finding-store";
 import { verifiedSentences } from "./answer-sentences";
 import { checkAnswer } from "./citation-check";
 import { extractCitations, stripCitations } from "./citations";
@@ -53,8 +53,12 @@ export function claimFromAnswer(text: string, max = MAX_CLAIM_TEXT): string {
  * both keep through this, so a margin answer is not a dead end. Returns how many entries were kept.
  */
 export async function keepAnswer(path: string, totalPages: number, messageId: string, markdown: string): Promise<number> {
+  const before = docCache.get(path)?.stamp;
   await checkAnswer(path, totalPages, markdown).catch(() => undefined);
-  const stamp = docCache.get(path)?.stamp ?? "";
+  // Closed or reloaded while its citations were checked: its record is no longer in memory, and writing
+  // to it would replace what is stored with this one entry (Codex on #208).
+  if (!findingsLoaded(path) || docCache.get(path)?.stamp !== before) return 0;
+  const stamp = before ?? "";
   const source = { messageId };
   const verified = verifiedSentences(path, markdown);
   if (verified.length > 0) {

@@ -2,18 +2,21 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 
 const verified = vi.hoisted(() => ({ list: [] as Array<{ claim: string; page: number; quote: string }> }));
 vi.mock("./answer-sentences", () => ({ verifiedSentences: () => verified.list }));
-vi.mock("./citation-check", () => ({ checkAnswer: async () => ({}) }));
+const checking = vi.hoisted(() => ({ during: () => {} }));
+vi.mock("./citation-check", () => ({ checkAnswer: async () => (checking.during(), {}) }));
 
 import { keepAnswer } from "./keep-answer";
-import { __resetFindingStoreForTests, getFindings } from "./finding-store";
+import { __resetFindingStoreForTests, forgetFindings, getFindings, loadFindings } from "./finding-store";
 import { useMemoryStoreBackend } from "./store-testkit";
 
 const PATH = "/docs/a.pdf";
 const store = useMemoryStoreBackend();
-beforeEach(() => {
+beforeEach(async () => {
   store.reset();
   __resetFindingStoreForTests();
   verified.list = [];
+  checking.during = () => {};
+  await loadFindings(PATH);
 });
 
 describe("one Keep (v32)", () => {
@@ -35,6 +38,15 @@ describe("one Keep (v32)", () => {
 
   it("keeps nothing from an answer that cites no page", async () => {
     expect(await keepAnswer(PATH, 9, "m3", "No idea.")).toBe(0);
+    expect(getFindings(PATH)).toHaveLength(0);
+  });
+});
+
+describe("Keep while the document closes (Codex on #208)", () => {
+  it("writes nothing once the document's record has left memory", async () => {
+    verified.list = [{ claim: "Rent is 5,000.", page: 2, quote: "rent of 5,000" }];
+    checking.during = () => forgetFindings(PATH);
+    expect(await keepAnswer(PATH, 9, "m1", 'Rent is 5,000.〔p2 "rent of 5,000"〕')).toBe(0);
     expect(getFindings(PATH)).toHaveLength(0);
   });
 });
