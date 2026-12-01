@@ -475,6 +475,7 @@
     "pdfDamaged": "This PDF is damaged or incomplete, so it couldn't be read. If you downloaded it, download it again; otherwise try opening it in another reader and printing it to a new PDF.",
     "fileTooLarge": "This file is {{size}}; PageWise opens files up to {{max}}. Split it into smaller PDFs (most PDF tools can extract a range of pages) and open a part.",
     "fileTooLargeUnknown": "This file is larger than PageWise can open. Split it into smaller PDFs (most PDF tools can extract a range of pages) and open a part.",
+    "fileMissing": "This file is no longer where it was — it may have been moved, renamed or deleted. Open it from its new location, or remove it from Recent.",
     "saveFailed": "Save failed"
   },
   "library": {

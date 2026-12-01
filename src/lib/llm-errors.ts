@@ -43,15 +43,26 @@ function isStreamProviderError(err: unknown): err is StreamProviderErrorLike {
   return rec[STREAM_PROVIDER_ERROR_SYM] === true || rec.name === "AI_StreamProviderError";
 }
 
+/**
+ * A pasted base URL reduced to the API root: no trailing slashes, no
+ * `/chat/completions` (the SDK appends it), and a bare Ollama host
+ * (`http://localhost:11434`) gets the `/v1` its OpenAI-compatible API lives under.
+ */
+function normalizeBaseURL(raw: string): string {
+  let url = raw.trim().replace(/\/+$/, "");
+  url = url.replace(/\/chat\/completions$/i, "").replace(/\/+$/, "");
+  if (/^https?:\/\/[^/]+:11434$/i.test(url)) url += "/v1";
+  return url;
+}
+
 /** Chat Completions base URL (no trailing slash). DeepSeek uses /chat/completions, not /v1. */
 export function resolveBaseURL(settings: LlmSettings): string {
   if (settings.provider === "custom") {
-    return (settings.baseURL?.trim() ?? "").replace(/\/+$/, "");
+    return normalizeBaseURL(settings.baseURL ?? "");
   }
 
   const preset = PROVIDER_PRESETS[settings.provider];
-  let baseURL = settings.baseURL?.trim() || preset.baseURL;
-  baseURL = baseURL.replace(/\/+$/, "");
+  let baseURL = normalizeBaseURL(settings.baseURL?.trim() || preset.baseURL);
 
   if (baseURL.includes("api.deepseek.com") && baseURL.endsWith("/v1")) {
     baseURL = baseURL.slice(0, -3);
@@ -278,6 +289,9 @@ export function validateAgentModel(settings: LlmSettings, t?: TranslateFn): stri
   return null;
 }
 
+/** HTTP statuses formatLlmErrorWith words specifically. */
+const KNOWN_STATUSES = new Set([401, 402, 403, 404, 429, 503, 529]);
+
 export function formatLlmError(
   error: unknown,
   t?: TranslateFn,
@@ -302,7 +316,10 @@ function formatLlmErrorWith(
         ? error.statusCode
         : isStreamProviderError(error)
           ? error.statusCode
-          : undefined);
+          : /^[1-5]\d\d$/.test(fields.code ?? "")
+            ? // OpenRouter's in-stream error frame carries the HTTP status as `error.code`.
+              Number(fields.code)
+            : undefined);
   const hasStatus = typeof statusCode === "number";
   const code = `${fields.code ?? ""} ${fields.type ?? ""}`.toLowerCase();
 
@@ -316,10 +333,13 @@ function formatLlmErrorWith(
     if (isImageInputError(unwrapped)) {
       return imageInputErrorMessage(t, kind);
     }
+    // A known status (429, 401, ...) says more than OpenRouter's generic wording,
+    // so those fall through to the status checks below.
     if (
-      msg === "Provider returned error" ||
+      !KNOWN_STATUSES.has(statusCode ?? 0) &&
+      (msg === "Provider returned error" ||
       msg.toLowerCase() === "provider returned error" ||
-      /^Provider returned error\s*\(/i.test(msg)
+      /^Provider returned error\s*\(/i.test(msg))
     ) {
       return (
         t?.("llm.providerReturnedError") ??

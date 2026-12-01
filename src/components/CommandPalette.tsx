@@ -38,11 +38,18 @@ export function CommandPalette({ open, commands, onClose }: CommandPaletteProps)
     () => (showRecent ? filtered.filter((c) => !recentCommands.includes(c)) : filtered),
     [showRecent, filtered, recentCommands],
   );
-  const listItems = useMemo(() => (showRecent ? [...recentCommands, ...rest] : rest), [showRecent, recentCommands, rest]);
+  // The rows as rendered, section by section; the arrow keys walk this same order.
   const sections = useMemo(
-    () => [...(showRecent ? ["Recent"] : []), ...new Set(rest.map((c) => c.section))],
-    [showRecent, rest],
+    () => [
+      ...(showRecent ? [{ section: "Recent", items: recentCommands }] : []),
+      ...[...new Set(rest.map((c) => c.section))].map((section) => ({
+        section: section as string,
+        items: rest.filter((cmd) => cmd.section === section),
+      })),
+    ],
+    [showRecent, recentCommands, rest],
   );
+  const listItems = useMemo(() => sections.flatMap((s) => s.items), [sections]);
 
   const [showFirstHint, setShowFirstHint] = useState(false);
 
@@ -123,12 +130,12 @@ export function CommandPalette({ open, commands, onClose }: CommandPaletteProps)
             {t("commands.empty")}
           </EmptyState>
         ) : (
-          sections.map((section) => (
+          sections.map(({ section, items }) => (
             <div key={section} className="palette-section">
               <p className="palette-section-label">
                 {section === "Recent" ? t("commands.recent") : sectionLabel(section as never, t)}
               </p>
-              {(section === "Recent" ? recentCommands : rest.filter((cmd) => cmd.section === section)).map(
+              {items.map(
                 (cmd) => {
                   const idx = listItems.indexOf(cmd);
                   const isActive = idx === activeIndex;

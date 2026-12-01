@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { act, cleanup, render, screen, waitFor } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 /**
@@ -21,6 +21,8 @@ const h = vi.hoisted(() => ({
   savedProfiles: [] as Array<{ provider: string; profile: Record<string, unknown> }>,
   activated: [] as string[],
   activeProvider: "openai",
+  /** The key each Test connection was run with. */
+  tested: [] as string[],
 }));
 
 const profileFor = (provider: string) => ({
@@ -46,7 +48,10 @@ vi.mock("../../hooks/useDebouncedSave", () => ({
   }),
 }));
 vi.mock("../../lib/llm", () => ({
-  testConnection: async () => "ok",
+  testConnection: async (s: { apiKey: string }) => {
+    h.tested.push(s.apiKey);
+    return "ok";
+  },
   testVisionConnection: async () => "ok",
   validateModel: () => undefined,
   formatLlmError: (e: unknown) => String(e),
@@ -108,6 +113,7 @@ beforeEach(() => {
   h.savedProfiles.length = 0;
   h.activated.length = 0;
   h.activeProvider = "openai";
+  h.tested.length = 0;
 });
 afterEach(cleanup);
 
@@ -137,5 +143,27 @@ describe("assistant settings", () => {
     expect(h.activated).toEqual([]);
     const active = container.querySelector<HTMLElement>("button.provider-cell.active");
     expect(active?.textContent?.trim().startsWith("OpenAI")).toBe(true);
+  });
+
+  it("Test connection uses the key as it will be saved: a pasted key is trimmed", async () => {
+    const { container } = mount();
+    await waitFor(() => expect(container.querySelector(".settings-card")).toBeTruthy());
+    await openAdvanced(container);
+    const input = await waitFor(() => {
+      const el = container.querySelector<HTMLInputElement>('input[type="password"]');
+      if (!el) throw new Error("no key input");
+      return el;
+    });
+    await act(async () => {
+      fireEvent.change(input, { target: { value: "  sk-new-key\n" } });
+    });
+    const test = [...container.querySelectorAll("button")].find(
+      (b) => b.textContent === "settings.testConnection",
+    )!;
+    await act(async () => {
+      test.click();
+    });
+    await waitFor(() => expect(h.tested.length).toBe(1));
+    expect(h.tested[0]).toBe("sk-new-key");
   });
 });

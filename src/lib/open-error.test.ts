@@ -65,6 +65,14 @@ describe("why a file did not open", () => {
     expect(tEn("errors.unsupportedDropped", { name: "report.docx" })).toContain("report.docx");
   });
 
+  it("says a recent file that was moved or deleted is gone, in the reader's language", () => {
+    // lib.rs canonicalize(): a NotFound path is coded `file-missing`, not "Invalid path: …".
+    const raw = "file-missing: No such file or directory (os error 2)";
+    expect(classifyOpenError(new Error(raw))).toEqual({ kind: "missing" });
+    expect(openErrorMessage(new Error(raw), tEn)).toBe(en.errors.fileMissing);
+    expect(openErrorMessage(raw, tZh)).toBe(zhCN.errors.fileMissing);
+  });
+
   it("leaves every other error to the caller", () => {
     expect(classifyOpenError(new Error("path not authorized"))).toBeNull();
     expect(classifyOpenError("Read failed: permission denied")).toBeNull();
