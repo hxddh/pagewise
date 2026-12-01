@@ -2401,23 +2401,50 @@ fn quotable_table(md: &str, text: &str) -> bool {
  * came back as its letters run together: `$However,thesesystemsdeliverbatches…$`. A formula has math in
  * it: an operator or relation, a script, or a command that is not just a font or a space.
  */
-fn quotable_latex(latex: &str, text: &str) -> bool {
-    // A footnote or citation mark (`n^a`) gives TeX prose a script, and it "passes" (v31.4).
-    // Prose reads as words; a formula has few: `f(x) = max(0, x) if x > 0` has none.
-    const FUNCTIONS: [&str; 28] = [
-        "sin", "cos", "tan", "cot", "sec", "csc", "sinh", "cosh", "tanh", "exp", "log", "max", "min", "lim", "sup", "inf",
-        "det", "arg", "var", "cov", "mod", "gcd", "lcm", "ker", "dim", "deg", "sgn", "erf",
-    ];
-    // Script tags are markup, not words: `x<sub>i</sub> + y<sub>j</sub> = 0` is a formula (Codex on #204).
+/**
+ * The math reader's signature on prose (v31.4): the region's words run together. A footnote or
+ * citation mark (`n^a`) gives TeX prose a script, so `However,thesesystems…n^a…` "passed". Two
+ * consecutive words of the region's text appear glued in the LaTeX (`thesesystems`) — a formula keeps
+ * its words in commands, braces or `\text{…}` with spaces — or, where two lines were read into one,
+ * a run of 20 letters outside any command name.
+ */
+fn reads_as_glued_prose(latex: &str, text: &str) -> bool {
     let plain = ["<sub>", "</sub>", "<sup>", "</sup>"].iter().fold(text.to_string(), |t, tag| t.replace(tag, ""));
-    let words = plain
-        .split(|c: char| !c.is_alphabetic())
-        .map(str::to_lowercase)
-        .filter(|w| w.chars().count() >= 3 && !FUNCTIONS.contains(&w.as_str()))
-        // Distinct: an operator named three times (`Var(X) + Var(Y) = Var(X+Y)`) is one word (Codex on #204).
-        .collect::<std::collections::HashSet<_>>()
-        .len();
-    if words >= 3 {
+    let mut words: Vec<(usize, usize)> = Vec::new();
+    let mut start: Option<usize> = None;
+    for (i, c) in plain.char_indices().chain(std::iter::once((plain.len(), ' '))) {
+        match (c.is_alphabetic(), start) {
+            (true, None) => start = Some(i),
+            (false, Some(s)) => {
+                if plain[s..i].chars().count() >= 3 {
+                    words.push((s, i));
+                }
+                start = None;
+            }
+            _ => {}
+        }
+    }
+    let glued = words.windows(2).any(|w| {
+        let span: String = plain[w[0].0..w[1].1].chars().filter(|c| !c.is_whitespace()).collect();
+        latex.contains(&span)
+    });
+    let mut bare = String::with_capacity(latex.len());
+    let mut chars = latex.chars().peekable();
+    while let Some(c) = chars.next() {
+        if c == '\\' {
+            while chars.peek().is_some_and(char::is_ascii_alphabetic) {
+                chars.next();
+            }
+            bare.push(' ');
+        } else {
+            bare.push(c);
+        }
+    }
+    glued || bare.split(|c: char| !c.is_alphabetic()).any(|run| run.chars().count() >= 20)
+}
+
+fn quotable_latex(latex: &str, text: &str) -> bool {
+    if reads_as_glued_prose(latex, text) {
         return false;
     }
     const PLAIN: [&str; 14] = ["mathrm", "mathit", "mathbf", "mathsf", "mathtt", "text", "textrm", "textit", "textbf", "textsf", "texttt", "quad", "qquad", "hspace"];
@@ -2832,9 +2859,15 @@ pub(crate) mod tests {
         assert!(quotable_latex("f(x)=\\max(0,x)", "f(x) = max(0, x) if x > 0"));
         assert!(quotable_latex("x_{i}+y_{j}=0", "x<sub>i</sub> + y<sub>j</sub> = 0"));
         assert!(quotable_latex("\\mathrm{Var}(X_i+Y_i)=\\mathrm{Var}(X_i)+\\mathrm{Var}(Y_i)", "Var(Xi + Yi) = Var(Xi) + Var(Yi)"));
+        assert!(quotable_latex("L_{total}=L_{data}+L_{prior}", "L<sub>total</sub> = L<sub>data</sub> + L<sub>prior</sub>"));
+        assert!(quotable_latex("\\mathrm{softmax}(s_{i})", "softmax(s<sub>i</sub>) score"));
+        assert!(quotable_latex("f(x)=0\\text{ for all }x", "f(x) = 0 for all x"));
+        // Prose with a script, short or interleaved, is still prose.
+        assert!(!quotable_latex("Weshowthatn^2grows", "We show that n<sup>2</sup> grows"));
+        assert!(!quotable_latex("Hsooawerevaedr,etrhseeseesseyasctehmosnedeolnivlyerobnactec.hesn^a", "However, these\nso a reader"));
         assert!(quotable_latex("\\mathrm{Cov}(X,Y)=E[XY]", "Cov(X, Y) = E[XY] Mean Var"));
         for formula in ["E=mc^{2}", "\\frac{a}{b}", "x_{i}", "\\alpha\\beta", "a\\leq b"] {
-            assert!(quotable_latex(formula, formula), "{formula}");
+            assert!(quotable_latex(formula, ""), "{formula}");
         }
     }
 

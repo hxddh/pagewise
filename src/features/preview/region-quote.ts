@@ -10,19 +10,19 @@ export function capQuote(text: string, max = MAX_QUOTE): string {
   return `${text.slice(0, cut)}…`;
 }
 
-const FUNCTIONS = new Set([
-  ...["sin", "cos", "tan", "cot", "sec", "csc", "sinh", "cosh", "tanh", "exp", "log", "max", "min", "lim", "sup", "inf"],
-  ...["det", "arg", "var", "cov", "mod", "gcd", "lcm", "ker", "dim", "deg", "sgn", "erf"],
-]);
-
 /**
- * Prose reads as words; a formula has few. The extractor applies the same rule (`quotable_latex`):
- * a footnote mark gave TeX prose a script, and it came back as `$However,thesesystems…n^a…$` (v31.4).
+ * The math reader's signature on prose, as the extractor judges it (`reads_as_glued_prose`): two consecutive
+ * words of the region's text glued in the LaTeX (`$However,thesesystems…n^a…$`, v31.4) — a formula keeps its
+ * words in commands, braces or spaced `\text{…}` — or, two lines read as one, a run of 20 letters outside
+ * any command name.
  */
-function readsAsProse(text: string): boolean {
-  // Distinct words: an operator named three times (`Var(X) + Var(Y)`) is one (Codex on #204).
-  const words = text.split(/[^\p{L}]+/u).map((w) => w.toLowerCase());
-  return new Set(words.filter((w) => [...w].length >= 3 && !FUNCTIONS.has(w))).size >= 3;
+function gluedProse(latex: string, text: string): boolean {
+  const words = [...text.matchAll(/\p{L}{3,}/gu)];
+  const glued = words.slice(1).some((w, i) => {
+    const prev = words[i]!;
+    return latex.includes(text.slice(prev.index!, w.index! + w[0].length).replace(/\s+/g, ""));
+  });
+  return glued || /\p{L}{20,}/u.test(latex.replace(/\\[A-Za-z]+/g, " "));
 }
 
 /** The extractor's footnote marks (`2023<sup>3</sup>`) are not the page's words. */
@@ -35,6 +35,6 @@ export function structuredQuote(region: RegionText): { kind: "table" | "latex"; 
   const table = region.table?.trim();
   if (table) return { kind: "table", value: table };
   const latex = region.latex?.trim();
-  if (latex && !readsAsProse(plainRegionText(region.text))) return { kind: "latex", value: `$${latex}$` };
+  if (latex && !gluedProse(latex, plainRegionText(region.text))) return { kind: "latex", value: `$${latex}$` };
   return null;
 }

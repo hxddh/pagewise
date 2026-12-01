@@ -123,3 +123,13 @@ describe("a formula naming an operator several times (Codex on #204)", () => {
     expect(snap).toContain("\\mathrm{Var}");
   });
 });
+
+describe("descriptive subscripts (Codex on #204)", () => {
+  it("keep the formula's LaTeX", () => {
+    const snap = regionSnapshot({ text: "L<sub>total</sub> = L<sub>data</sub> + L<sub>prior</sub>", table: null, latex: "L_{total}=L_{data}+L_{prior}" });
+    expect(snap).toBe("$L_{total}=L_{data}+L_{prior}$");
+  });
+  it("short prose with a script is still prose", () => {
+    expect(regionSnapshot({ text: "We show that n<sup>2</sup> grows", table: null, latex: "Weshowthatn^2grows" })).toBe("We show that n2 grows");
+  });
+});
