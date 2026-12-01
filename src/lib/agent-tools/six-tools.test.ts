@@ -159,9 +159,19 @@ describe("read (v33): one reader for every span", () => {
   });
 
   it("parses what models write", () => {
-    expect(parsePages("3, 7, 12–14")).toEqual([3, 7, 12, 13, 14]);
+    expect(parsePages("3, 7, 12–14")?.pages).toEqual([3, 7, 12, 13, 14]);
     expect(parsePages("12-10")).toBeNull();
     expect(parsePages("p12")).toBeNull();
+  });
+
+  it("expands no further than the document goes (Codex on #211)", async () => {
+    load([1, 2, 3].map((page) => ({ page, text: text(page) })));
+    const started = Date.now();
+    const out = await run("read", { pages: "2-999999999" });
+    expect(Date.now() - started).toBeLessThan(500);
+    expect(out.pages.map((p: { page: number }) => p.page)).toEqual([2, 3]);
+    expect(out.outOfRange).toBe("4-999999999");
+    expect(parsePages("1-99999999999999999999")).toBeNull();
   });
 });
 

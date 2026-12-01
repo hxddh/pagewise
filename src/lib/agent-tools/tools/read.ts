@@ -26,25 +26,37 @@ export interface ReadPage {
 }
 
 /**
- * Sheet numbers from what a model writes: 12, "12", "12-15", "3, 7, 12–15".
- * Null when any part is not a page or a range of them.
+ * Sheet numbers from what a model writes: 12, "12", "12-15", "3, 7, 12–15",
+ * [3, 7] — at most `limit` (the document's last page), so "1-1000000" costs no
+ * more than the pages there are (Codex on #211). `beyond` names what was asked
+ * past the end. Null when any part is not a page or a range of them.
  */
-export function parsePages(input: number | string | readonly number[]): number[] | null {
-  if (typeof input === "number") return Number.isInteger(input) && input >= 1 ? [input] : null;
-  if (Array.isArray(input)) {
-    const list = [...new Set(input)];
-    return list.length > 0 && list.every((p) => Number.isInteger(p) && p >= 1) ? list : null;
+export function parsePages(
+  input: number | string | readonly number[],
+  limit = Number.MAX_SAFE_INTEGER,
+): { pages: number[]; beyond: string[] } | null {
+  const spans: Array<[number, number]> = [];
+  if (typeof input === "number") spans.push([input, input]);
+  else if (Array.isArray(input)) for (const p of input) spans.push([p, p]);
+  else {
+    for (const part of (input as string).split(/[,，、;\s]+/).filter(Boolean)) {
+      const m = /^(\d{1,9})(?:\s*[-–—~]\s*(\d{1,9}))?$/.exec(part);
+      if (!m) return null;
+      spans.push([Number(m[1]), m[2] === undefined ? Number(m[1]) : Number(m[2])]);
+    }
   }
-  const out: number[] = [];
-  for (const part of (input as string).split(/[,，、;\s]+/).filter(Boolean)) {
-    const m = /^(\d+)(?:\s*[-–—~]\s*(\d+))?$/.exec(part);
-    if (!m) return null;
-    const a = Number(m[1]);
-    const b = m[2] === undefined ? a : Number(m[2]);
-    if (a < 1 || b < a) return null;
-    for (let p = a; p <= b; p += 1) if (!out.includes(p)) out.push(p);
+  if (spans.length === 0) return null;
+  const seen = new Set<number>();
+  const pages: number[] = [];
+  const beyond: string[] = [];
+  for (const [a, b] of spans) {
+    if (!Number.isSafeInteger(a) || !Number.isSafeInteger(b) || a < 1 || b < a) return null;
+    if (b > limit) beyond.push(a > limit ? (a === b ? `${a}` : `${a}-${b}`) : `${limit + 1}-${b}`.replace(/^(\d+)-\1$/, "$1"));
+    for (let p = a; p <= Math.min(b, limit); p += 1) {
+      if (!seen.has(p)) (seen.add(p), pages.push(p));
+    }
   }
-  return out.length > 0 ? out : null;
+  return { pages, beyond };
 }
 
 /**
@@ -101,11 +113,13 @@ export function createReadTool(
         const doc = R.requireLoadedDoc(path);
 
         let wanted: number[];
+        /** What was asked past the last page, as written ranges. */
+        let beyond: string[] = [];
         let sectionTitle: string | undefined;
         if (section) {
           const outline = R.resolveOutline(doc);
           // "Exercises" in every chapter: `pages` names which one (31.5).
-          const near = pages === undefined ? null : parsePages(pages)?.[0] ?? null;
+          const near = pages === undefined ? null : parsePages(pages, doc.totalPages || undefined)?.pages[0] ?? null;
           const range = sectionRange(
             outline,
             findSectionIndex(outline, section, near === null ? undefined : { page: near, totalPages: doc.totalPages }),
@@ -131,18 +145,22 @@ export function createReadTool(
           if (page === null) throw new Error(`No page is printed as "${label}".`);
           wanted = [page];
         } else if (pages !== undefined) {
-          const parsed = parsePages(pages);
+          const parsed = parsePages(pages, doc.totalPages > 0 ? doc.totalPages : undefined);
           if (!parsed) throw new Error(`"${pages}" is not a page list; write 12, "12-15" or "3, 7, 12-15".`);
           // In page order: `next` names the pages left as ranges, and its offset belongs to the
           // first of them, so the order read must be the order continued (Codex on #211).
-          wanted = [...parsed].sort((a, b) => a - b);
+          wanted = [...parsed.pages].sort((a, b) => a - b);
+          beyond = parsed.beyond;
         } else {
           throw new Error("Say what to read: pages, label or section.");
         }
 
         const total = doc.totalPages;
-        const outOfRange = total > 0 ? wanted.filter((p) => p > total) : [];
-        if (outOfRange.length > 0) wanted = wanted.filter((p) => p <= total);
+        const past = total > 0 ? wanted.filter((p) => p > total) : [];
+        if (past.length > 0) {
+          wanted = wanted.filter((p) => p <= total);
+          beyond = [...beyond, R.compressPageRanges(past)];
+        }
         if (wanted.length === 0) throw new Error(`"${doc.name}" has ${total} page(s).`);
         R.assertPageInBounds(doc, wanted[0]!);
 
@@ -205,7 +223,7 @@ export function createReadTool(
           ...(sectionTitle ? { section: sectionTitle } : {}),
           pages: out,
           ...(next ? { next } : {}),
-          ...(outOfRange.length > 0 ? { outOfRange: R.compressPageRanges(outOfRange), totalPages: total } : {}),
+          ...(beyond.length > 0 ? { outOfRange: beyond.join(", "), totalPages: total } : {}),
           budget: R.budgetState(budget),
           ...R.chargedAttachments(doc, path, carried, runGen, chargeBudget),
         };
