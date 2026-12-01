@@ -24,7 +24,8 @@ export function marksSection(path: string, locale: "en" | "zh-CN" = "en"): strin
     const pageLabel = zh ? `**第 ${mark.page} 页**` : `**p. ${mark.page}**`;
     const body = mark.text || (zh ? "（无文字）" : "(no text)");
     parts.push(`- ${pageLabel} — ${body}`);
-    if (mark.note) parts.push(`  - ${mark.note}`);
+    // Every line of a note stays inside its item: "# x" on a second paragraph was a heading (v31.4).
+    if (mark.note) parts.push(`  - ${mark.note.trim().split(/\r?\n/).map((l, i) => (i && l ? `    ${l}` : l)).join("\n")}`);
   }
   parts.push("");
   return parts;

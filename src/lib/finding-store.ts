@@ -419,6 +419,8 @@ export interface NewFinding {
 export function duplicateFinding(
   path: string,
   input: Pick<NewFinding, "claim" | "evidence" | "pages">,
+  /** Look among the entries the reader struck out instead (v31.4). */
+  struck = false,
 ): Finding | null {
   const claim = input.claim.trim().slice(0, MAX_CLAIM_TEXT);
   const evidence = (input.evidence ?? "").trim().slice(0, MAX_EVIDENCE_TEXT);
@@ -427,7 +429,7 @@ export function duplicateFinding(
   return (
     all.find(
       (f) =>
-        !f.struck &&
+        !!f.struck === struck &&
         f.claim === claim &&
         f.evidence === evidence &&
         f.pages.join(",") === pages &&
@@ -456,15 +458,9 @@ export function addFinding(path: string, input: NewFinding): Finding | null {
   if (duplicateFinding(path, input)) return null;
 
   const evidence = (input.evidence ?? "").trim().slice(0, MAX_EVIDENCE_TEXT);
-  const pagesKey = pages.join(",");
-  const struckMatch = existing.find(
-    (f) =>
-      f.struck === true &&
-      f.claim === claim &&
-      f.evidence === evidence &&
-      f.pages.join(",") === pagesKey &&
-      !isSuperseded(existing, f.id),
-  );
+  const struckMatch = duplicateFinding(path, input, true);
+  // Only the reader lifts their own ruling: the assistant noting it again leaves it struck (v31.4).
+  if (struckMatch && input.author !== "reader") return null;
   if (struckMatch) {
     const nextBody = input.body?.trim()
       ? input.body.trim().slice(0, MAX_BODY_TEXT)

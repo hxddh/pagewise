@@ -23,6 +23,8 @@ const input = (body: string) => ({
   evidence: "enrolment closed on 31 May",
   body,
   stamp: "s1",
+  // Kept again from an answer: only the reader revives an entry they struck (v31.4).
+  author: "reader" as const,
 });
 
 beforeEach(() => {

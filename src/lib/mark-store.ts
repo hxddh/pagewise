@@ -218,7 +218,7 @@ function sortMarks(marks: Mark[]): Mark[] {
  * with this content were made on this file before it was renamed or moved,
  * and are re-keyed to where it is now. See `loadFindings`.
  */
-export async function loadMarks(path: string, identity?: string): Promise<Mark[]> {
+export async function loadMarks(path: string, identity?: string, stamp?: string): Promise<Mark[]> {
   const unsaved = marks.reopen(path);
   if (unsaved) return unsaved;
   marks.identify(path, identity);
@@ -226,6 +226,12 @@ export async function loadMarks(path: string, identity?: string): Promise<Mark[]
     const doc = await marks.locate(path, identity);
     const loaded = sortMarks(doc?.marks ?? []);
     marks.cache(path, loaded);
+    // Same bytes, only touched or copied (the identity hashes the whole file): the marks still sit
+    // where they were drawn, so they take the file's new stamp instead of reading as stale (v31.4).
+    if (identity && stamp && doc?.identity === identity && loaded.some((m) => m.stamp !== stamp)) {
+      mutate(path, loaded.map((m) => ({ ...m, stamp })));
+      return getMarks(path);
+    }
     listeners.notify(path);
     return loaded;
   } catch {
@@ -371,6 +377,14 @@ export function removeMark(path: string, id: string): void {
     recordUndoSnapshot(path, existing);
     mutate(path, next);
   }
+}
+
+/** Put back the one mark a deletion took, leaving every later change as it is (the toast's Undo, v31.4). */
+export function restoreMark(path: string, mark: Mark): void {
+  const existing = getMarks(path);
+  if (existing.some((m) => m.id === mark.id) || existing.length >= MAX_MARKS_PER_DOC) return;
+  recordUndoSnapshot(path, existing);
+  mutate(path, [...existing, mark]);
 }
 
 /**
