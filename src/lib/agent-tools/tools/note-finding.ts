@@ -3,6 +3,7 @@ import { z } from "zod";
 import * as R from "../reading";
 import { placeFinding } from "../../finding-anchors";
 import { mismatchWhy } from "../../agent-citation-context";
+import { untraceable } from "../finding-gate";
 import {
   addFinding,
   duplicateFinding,
@@ -64,6 +65,8 @@ export function createNoteFindingTool() {
         if (same) return { recorded: false, reason: "already recorded", id: findingHandle(same.id) };
         const struck = duplicateFinding(path, { pages, claim, evidence }, true);
         if (struck) return { recorded: false, reason: "the reader struck this out", id: findingHandle(struck.id) };
+        const refused = await untraceable(path, { pages, claim, evidence, stamp: doc.stamp ?? "" });
+        if (refused) return { recorded: false, reason: refused };
         const finding = addFinding(path, {
           pages,
           claim,
@@ -101,11 +104,7 @@ export function createNoteFindingTool() {
                 // Struck-out text is said to be struck out, not missing (v31 R-02).
                 note: `Recorded, but ${mismatchWhy(placement.unstated)} — call revise_finding if inaccurate.`,
               }
-            : placement?.status === "absent"
-              ? {
-                  note: "Recorded, but `evidence` was not found verbatim on the cited page(s) — verify exact wording.",
-                }
-              : {}),
+            : {}),
         };
       },
     ),
