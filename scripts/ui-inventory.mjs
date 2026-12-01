@@ -65,8 +65,15 @@ await p.addInitScript(installTauriMock, {
 await p.addInitScript((x) => {
   window.__HARNESS_OPEN_PATH__ = x;
 }, F);
+// The answer, then nothing in reply to the citation check it sets off (v33): its page-3 quote is not on
+// page 3 on purpose, to keep a red chip on screen, and the check must not add a sentence to the tally.
+let completions = 0;
 await p.route("**/chat/completions", (route) =>
-  route.fulfill({ status: 200, headers: { "content-type": "text/event-stream" }, body: answer(ANSWER) }),
+  route.fulfill({
+    status: 200,
+    headers: { "content-type": "text/event-stream" },
+    body: answer(completions++ === 0 ? ANSWER : ""),
+  }),
 );
 
 p.setDefaultTimeout(15000);
