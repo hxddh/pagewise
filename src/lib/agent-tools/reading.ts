@@ -31,32 +31,11 @@ import { getMarks } from "./../mark-store";
 import { usableOutline } from "./../outline-nav";
 import { getAgentRunAbortSignal } from "./../agent-abort";
 import { yieldToUi } from "./../yield-to-ui";
-import { formatPageHeaderLabel, labelForPage } from "./../page-labels";
+import { labelForPage } from "./../page-labels";
 import { describeAnnotations } from "./../pdf-annotations";
-import type { ReadAttachments, ReadResult } from "./result";
+import type { ReadAttachments } from "./result";
 
-/** Re-exported so a tool file needs one import path for the reading layer. */
-export type ReadResultLike = ReadResult;
 import { attachmentTokenCost, attachmentsFor } from "./attachments";
-
-/**
- * The six document tools, and the reading layer they share.
- *
- * These lived inside `agent.ts` alongside the prompt, the agent configuration
- * and the step hooks — 1,347 lines, the largest file in the repo, and the one
- * you had to open to change either how a tool reads or how the loop is
- * configured. The dedup gap fixed in 7.3 happened inside it, between two
- * readers two hundred lines apart, which is roughly the distance at which
- * nobody sees both at once.
- */
-
-/** Default cap per read_pdf_range call (~3–6 pages in one round-trip). */
-export const DEFAULT_RANGE_MAX_CHARS = 18_000;
-/** Default cap per read_pdf_page call. */
-export const DEFAULT_PAGE_MAX_CHARS = 6_000;
-
-/** Max free post-eviction re-reads of the same page before charging again. */
-export const MAX_FREE_REREADS = 2;
 
 /**
  * Estimated tokens a single run may read before it must synthesize. The real
@@ -70,11 +49,6 @@ export const MAX_FREE_REREADS = 2;
  * place.
  */
 export const RUN_TOKEN_BUDGET = 50_000;
-
-/**
- * CJK ideographs, kana and Hangul: the scripts that cost about one token per
- * character, unlike ASCII's four.
- */
 
 export { estimateTokens };
 
@@ -104,9 +78,6 @@ export function affordableChars(text: string, budget: ReadBudget): number {
  */
 export const DEFAULT_SEARCH_HITS = 12;
 
-/** Figure picked when the model doesn't say which: the largest on the page. */
-export const DEFAULT_FIGURE_INDEX = 1;
-
 export const docToolContextSchema = z.object({
   defaultDocPath: z.string().nullable(),
 });
@@ -127,61 +98,20 @@ export interface ReadBudget {
    * next run's budget after the reset.
    */
   gen: number;
-  /** Pages whose text is currently live in context (`path#page`). */
-  delivered: Set<string>;
-  /** Full-delivery count per `path#page` in this run (for fair post-eviction re-reads). */
-  pageReads: Map<string, number>;
 }
 
-export function alreadyDelivered(budget: ReadBudget, path: string, page: number): boolean {
-  return budget.delivered.has(`${path}#${page}`);
-}
-
-export function isFreeReread(budget: ReadBudget, path: string, page: number): boolean {
-  const key = `${path}#${page}`;
-  if (budget.delivered.has(key)) return false;
-  const prior = budget.pageReads.get(key) ?? 0;
-  return prior >= 1 && prior <= MAX_FREE_REREADS;
-}
-
-export function markDelivered(budget: ReadBudget, path: string, page: number, runGen?: number): void {
-  if (runGen !== undefined && budget.gen !== runGen) return;
-  const key = `${path}#${page}`;
-  budget.delivered.add(key);
-  budget.pageReads.set(key, (budget.pageReads.get(key) ?? 0) + 1);
-}
-
-export function forgetDelivered(budget: ReadBudget, page: number): void {
-  for (const key of [...budget.delivered]) {
-    if (key.endsWith(`#${page}`) && !key.includes("#figure:")) budget.delivered.delete(key);
-  }
-}
-
-function figureDeliveryKey(path: string, page: number, index: number, question?: string): string {
-  const q = (question ?? "").trim().toLowerCase();
-  return q ? `${path}#figure:${page}:${index}:${q}` : `${path}#figure:${page}:${index}`;
-}
-
-export function alreadyDeliveredFigure(
-  budget: ReadBudget,
-  path: string,
-  page: number,
-  index: number,
-  question?: string,
-): boolean {
-  return budget.delivered.has(figureDeliveryKey(path, page, index, question));
-}
-
-export function markFigureDelivered(
-  budget: ReadBudget,
-  path: string,
-  page: number,
-  index: number,
-  runGen?: number,
-  question?: string,
-): void {
-  if (runGen !== undefined && budget.gen !== runGen) return;
-  budget.delivered.add(figureDeliveryKey(path, page, index, question));
+/**
+ * Where the run stands, as numbers the model can plan with (v33): what it has
+ * read, what it may still read, and how many pages without text it may still
+ * have scanned. Every reading result carries it, in place of the prose notes
+ * that told the model what to do once it ran out.
+ */
+export function budgetState(budget: ReadBudget): { usedTokens: number; maxTokens: number; scansLeft: number } {
+  return {
+    usedTokens: Math.round(budget.used),
+    maxTokens: budget.max,
+    scansLeft: Math.max(0, budget.maxScans - budget.scans),
+  };
 }
 
 export const DENSEST_PAGE_COUNT = 5;
@@ -198,8 +128,6 @@ export function newReadBudget(tokenBudget: number = RUN_TOKEN_BUDGET): ReadBudge
     scans: 0,
     maxScans: DEFAULT_AGENT_SCAN_PAGES,
     gen: 0,
-    delivered: new Set(),
-    pageReads: new Map(),
   };
 }
 
@@ -345,84 +273,12 @@ export async function readPageText(path: string, page: number, budget?: ReadBudg
   return { page, text, source, indexFailure };
 }
 
-/** Said with a page whose words were recognised from a scan, not extracted. */
-export const OCR_TEXT_NOTE =
-  "This page is a scan; its text was recognised by OCR and may misread a few characters. " +
-  "Quote it exactly as given here — citations are checked against these recognised words.";
-
-export const SCAN_LIMIT_NOTE =
-  "This page has no extracted text and the scan allowance for this question is used up, " +
-  "so it cannot be read. Do not retry it. Answer from the pages you could read and tell the " +
-  "user plainly that some pages have no text — they can read the rest from the command " +
-  "palette (\"Read pages with no text\") or raise the limit in Settings.";
-
-/**
- * Said when a figure is asked for and the allowance is spent. Until 21.0 the
- * page's note answered here — "this page has no extracted text" — about a
- * page whose text the model may well have just read.
- */
-export const FIGURE_LIMIT_NOTE =
-  "The vision allowance for this question is used up, so this figure cannot be looked at now. " +
-  "Do not retry it. Answer from the text you have and tell the user the figure was not examined.";
-
-/**
- * Said when the reader's setup has no model that can see (22.0): with the
- * default provider a figure was rendered, the allowance spent and a call made
- * that could only fail.
- */
-export const NO_VISION_NOTE =
-  "No vision model is configured, so this figure cannot be looked at. Do not retry it. " +
-  "Answer from the text and tell the user a vision-capable scan model can be set in " +
-  "Settings → Assistant → Advanced.";
-
-/**
- * Stands in for a page this run already returned in full. Short by design: the
- * text it replaces is a few messages above, and repeating it buys nothing.
- */
-export const ALREADY_READ_NOTE = "[already returned in full earlier in this turn]";
-
-/**
- * Stands in for a figure this run already described. The description it
- * replaces is a few messages above; a second crop and a second billed vision
- * call would buy the same words back (20.0).
- */
-export const ALREADY_DESCRIBED_NOTE =
-  "[already described earlier in this turn — see the description above]";
-
-/**
- * Stands in for a page whose text layer and recognition both came back empty.
- * Said, so the model does not read a blank as a missing result and ask again.
- */
-export const EMPTY_PAGE_NOTE = "[this page has no text]";
-
-/** Stands in, inside a range, for a page that could not be indexed. */
-export const INDEX_FAILED_MARK = "[could not be indexed — see indexingFailedReasons]";
-
-/** Said once, by the outline itself, instead of withdrawing the tool. */
-export const ONCE_SURVEYED_NOTE =
-  "This structure is now in the conversation above; consult it there rather than surveying again.";
-
-/**
- * Said beside a read whose pages carry deletions (v31 R-02). The page text
- * shows struck-out words as `<s>…</s>` / `~~…~~`; the model was never told
- * what they mean, so it either quoted the deleted value as in force or quoted
- * the markup itself. Quoting around a deletion, or through it, now checks out;
- * this tells the model which value is the one in force.
- */
-export const STRUCK_NOTE =
-  "Words inside <s>…</s> or ~~…~~ are struck out on the page: deleted in a revision, not in force. " +
-  "State the value that replaced them; if you mention a deleted value, say it was struck out.";
-
+/** Whether page text carries struck-out words, as `<s>…</s>` or `~~…~~` (v31 R-02). */
 export function hasStruckMarkup(text: string): boolean {
   return /<(?:s|del|strike)\b[^>]*>|~~[^\n~]+~~/i.test(text);
 }
 
-export const BUDGET_NOTE =
-  "Read budget for this turn is reached; do not read more pages. Synthesize your answer " +
-  "from the pages already read, and tell the user clearly that your answer covers only " +
-  "those pages — not the entire document.";
-
-type ToolExecuteOptions = { context?: PageWiseDocToolContext };
+type ToolExecuteOptions = { context?: PageWiseDocToolContext; toolCallId?: string };
 
 /** Progress line for a tool call: English fallback plus an i18n key for the UI. */
 interface ToolProgressSpec {
@@ -495,14 +351,7 @@ export function compressPageRanges(pages: number[]): string {
 }
 
 /**
- * The standing explanation moved into the system prompt, where it is sent once
- * and lands inside the provider's cached prefix. Results carry the fact, not
- * the paragraph: at roughly 66 tokens it was a tenth of a default search.
- */
-export const UNINDEXED_NOTE = "See the note on unindexed pages.";
-
-/**
- * Cap on per-page stat entries in a document_outline result. Each entry is
+ * Cap on per-page stat entries in a outline result. Each entry is
  * ~200 chars of JSON, so an uncapped 1,000-page document would emit a single
  * tool result larger than the whole run budget.
  */
@@ -512,189 +361,16 @@ export const MAX_OUTLINE_PAGE_STATS = 200;
 export const OUTLINE_PREVIEW_CHARS = 60;
 
 /**
- * Read a page range, honouring every rule a page read has to honour.
- *
- * Both `read_pdf_range` and `read_section` come through here. A section is a
- * page range once its heading is resolved, and giving it its own reader would
- * mean a second implementation of vision indexing, the scan allowance, offset
- * continuation and indexing-failure reporting — four things that must not
- * disagree between two tools.
- */
-/**
  * The section list the model is shown, and the one it is answered against.
  *
- * `document_outline` prefers a PDF's authored bookmarks and falls back to the
- * headings recovered from the page text. `read_section` has to resolve titles
+ * `outline` prefers a PDF's authored bookmarks and falls back to the
+ * headings recovered from the page text. `read` has to resolve titles
  * against the same list: a model quoting a bookmark title would otherwise be
  * told no such section exists, on exactly the well-structured documents where
  * bookmarks are present.
  */
 export function resolveOutline(doc: LoadedDocument): DocHeading[] {
   return usableOutline(doc.outline, doc.totalPages);
-}
-
-export async function readPageRange(
-  path: string,
-  doc: LoadedDocument,
-  args: { start: number; end: number; offset: number; maxChars: number },
-  budget: ReadBudget,
-  runGen: number,
-  chargeBudget: (runGen: number, chars: number) => void,
-): Promise<ReadResult> {
-  const { start, end, offset, maxChars } = args;
-        const from = start;
-        const to = end;
-        assertPageInBounds(doc, from);
-
-        const requestedEnd = to;
-        const pageLimit = doc.totalPages > 0 ? Math.min(to, doc.totalPages) : to;
-        const rangeClamped = doc.totalPages > 0 && to > doc.totalPages;
-
-        const parts: string[] = [];
-        let charCount = 0;
-        let lastPage = from;
-        let truncated = false;
-        let nextStart: number | null = null;
-        let nextOffset: number | null = null;
-        let budgetExceeded = false;
-        let scanLimitReached = false;
-        const failedPages: number[] = [];
-        // Why they failed, once each: the reason is consumed when it is read,
-        // so a range that only kept page numbers lost it for good.
-        const failureReasons: string[] = [];
-        const unscannedPages: number[] = [];
-        // Pages whose text this result actually carries. Attachments hang on
-        // these, not on the range that was asked for — a page pointed at rather
-        // than shown had its links and marks in the earlier result.
-        const deliveredPages: number[] = [];
-
-        for (let page = from; page <= pageLimit; page++) {
-          const pageStartOffset = page === from ? offset : 0;
-          const freeReread = pageStartOffset === 0 && isFreeReread(budget, path, page);
-          if (!freeReread && budget.used >= budget.max) {
-            truncated = true;
-            nextStart = page;
-            nextOffset = pageStartOffset;
-            budgetExceeded = true;
-            break;
-          }
-
-          const labelSuffix = formatPageHeaderLabel(doc.pageLabels, page);
-          if ((page !== from || offset === 0) && alreadyDelivered(budget, path, page)) {
-            const header = `--- Page ${page}${labelSuffix} ---\n`;
-            const separator = parts.length > 0 ? 2 : 0;
-            if (charCount + separator + header.length + ALREADY_READ_NOTE.length > maxChars) {
-              truncated = true;
-              nextStart = page;
-              nextOffset = 0;
-              break;
-            }
-            parts.push(`${header}${ALREADY_READ_NOTE}`);
-            charCount += separator + header.length + ALREADY_READ_NOTE.length;
-            lastPage = page;
-            continue;
-          }
-
-          const { text, indexFailure, scanLimit } = await readPageText(path, page, budget, runGen);
-          if (scanLimit) {
-            scanLimitReached = true;
-            unscannedPages.push(page);
-            continue;
-          }
-          if (!text && indexFailure) {
-            failedPages.push(page);
-            if (!failureReasons.includes(indexFailure)) failureReasons.push(indexFailure);
-          }
-          const pageOffset = page === from ? Math.min(offset, text.length) : 0;
-          const remainingText = text.slice(pageOffset);
-          const header = `--- Page ${page}${labelSuffix}${pageOffset > 0 ? " (cont.)" : ""} ---\n`;
-          const separator = parts.length > 0 ? 2 : 0;
-
-          if (remainingText.length === 0) {
-            if (text.length === 0) {
-              const marker = indexFailure ? INDEX_FAILED_MARK : EMPTY_PAGE_NOTE;
-              if (charCount + separator + header.length + marker.length > maxChars) {
-                truncated = true;
-                nextStart = page;
-                nextOffset = 0;
-                break;
-              }
-              parts.push(`${header}${marker}`);
-              charCount += separator + header.length + marker.length;
-              if (!indexFailure) markDelivered(budget, path, page, runGen);
-            }
-            lastPage = page;
-            continue;
-          }
-
-          const maxRoom = maxChars - charCount - separator - header.length;
-          const budgetRoom = freeReread
-            ? maxRoom
-            : affordableChars(remainingText, budget) - separator - header.length;
-          const room = Math.min(maxRoom, budgetRoom);
-          const limitedByBudget = !freeReread && budgetRoom <= maxRoom;
-
-          if (room <= 0) {
-            truncated = true;
-            nextStart = page;
-            nextOffset = pageOffset;
-            budgetExceeded = limitedByBudget;
-            break;
-          }
-
-          if (remainingText.length > room) {
-            const slice = remainingText.slice(0, room);
-            parts.push(header + slice);
-            charCount += separator + header.length + slice.length;
-            if (!freeReread) chargeBudget(runGen, estimateTokens(slice));
-            deliveredPages.push(page);
-            lastPage = page;
-            truncated = true;
-            nextStart = page;
-            nextOffset = pageOffset + slice.length;
-            budgetExceeded = limitedByBudget;
-            break;
-          }
-
-          parts.push(header + remainingText);
-          charCount += separator + header.length + remainingText.length;
-          if (!freeReread) chargeBudget(runGen, estimateTokens(remainingText));
-          deliveredPages.push(page);
-          if (pageOffset === 0) markDelivered(budget, path, page, runGen);
-          lastPage = page;
-        }
-
-        return {
-          text: parts.join("\n\n"),
-          truncated,
-          nextStart,
-          nextOffset,
-          startPage: from,
-          endPage: lastPage,
-          requestedEnd,
-          actualEnd: pageLimit,
-          rangeClamped,
-          charCount,
-          ...(failedPages.length > 0
-            ? {
-                indexingFailedPages: compressPageRanges(failedPages),
-                indexingFailedReasons: failureReasons,
-              }
-            : {}),
-          ...(scanLimitReached
-            ? {
-                scanLimitReached: true,
-                unscannedPages: compressPageRanges(unscannedPages),
-                scanLimitNote: SCAN_LIMIT_NOTE,
-              }
-            : {}),
-          ...(budgetExceeded
-            ? { budgetExceeded: true, note: BUDGET_NOTE }
-            : parts.some(hasStruckMarkup)
-              ? { note: STRUCK_NOTE }
-              : {}),
-          ...chargedAttachments(doc, path, deliveredPages, runGen, chargeBudget),
-        };
 }
 
 /** Marks listed in the document index, or null when there are too many. */
@@ -717,7 +393,6 @@ export function outlineMarkList(
   }));
 }
 
-/** The pages a read actually returned text for. */
 /**
  * Attachments for the pages a result carried, charged to the run's budget.
  *

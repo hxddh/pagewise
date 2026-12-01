@@ -10,7 +10,7 @@ import {
   getFindings,
   loadFindings,
 } from "../finding-store";
-import { PRUNE_DOCUMENT_TOOLS, NOTE_FINDING_TOOL, REVISE_FINDING_TOOL } from "../document-tool-names";
+import { PRUNE_DOCUMENT_TOOLS, RECORD_TOOL } from "../document-tool-names";
 
 const PATH = "/docs/paper.pdf";
 
@@ -49,14 +49,14 @@ describe("the writing tools", () => {
     // Belt and braces on the one requirement this record cannot bend. The store
     // also refuses it, but a schema refusal is reported back to the model as a
     // validation error it can correct, rather than as a silent no-op.
-    const { note_finding } = createDocumentTools(newReadBudget()) as never as {
-      note_finding: { inputSchema: unknown };
+    const { record } = createDocumentTools(newReadBudget()) as never as {
+      record: { inputSchema: unknown };
     };
     // Through the same `validate` the SDK runs before executing a call: the
     // schema is a `jsonSchema()` wrapper since `compactToolSchemas`, so there
     // is no `safeParse` to reach for.
     const accepts = async (value: unknown) =>
-      (await asSchema(note_finding.inputSchema as never).validate?.(value))?.success ?? false;
+      (await asSchema(record.inputSchema as never).validate?.(value))?.success ?? false;
     expect(await accepts({ pages: [], claim: "something" }), "empty pages must not validate").toBe(
       false,
     );
@@ -76,7 +76,7 @@ describe("the writing tools", () => {
     >;
 
     const before = budget.used;
-    const result = (await tools.note_finding!.execute(
+    const result = (await tools.record!.execute(
       { pages: [4, 2], claim: "The trial ran for eight weeks.", evidence: "…eight-week…" },
       options,
     )) as { recorded: boolean; pages: number[] };
@@ -87,22 +87,22 @@ describe("the writing tools", () => {
     expect(getFindings(PATH)).toHaveLength(1);
   });
 
-  it("supersedes an earlier claim through revise_finding", async () => {
+  it("supersedes an earlier claim through record with replaces", async () => {
     const tools = createDocumentTools(newReadBudget()) as never as Record<
       string,
       { execute: (i: unknown, o: unknown) => Promise<unknown> }
     >;
-    const first = (await tools.note_finding!.execute(
+    const first = (await tools.record!.execute(
       { pages: [2], claim: "Six weeks." },
       options,
     )) as { id: string };
 
-    const revision = (await tools.revise_finding!.execute(
-      { id: first.id, pages: [5], claim: "Eight weeks.", why: "Page 5 states it directly." },
+    const revision = (await tools.record!.execute(
+      { replaces: first.id, pages: [5], claim: "Eight weeks.", why: "Page 5 states it directly." },
       options,
-    )) as { revised: boolean; replaced: string };
+    )) as { recorded: boolean; replaced: string };
 
-    expect(revision.revised).toBe(true);
+    expect(revision.recorded).toBe(true);
     expect(revision.replaced).toBe(first.id);
     // Both kept, one active.
     expect(getFindings(PATH)).toHaveLength(2);
@@ -116,12 +116,12 @@ describe("the writing tools", () => {
       string,
       { execute: (i: unknown, o: unknown) => Promise<unknown> }
     >;
-    const result = (await tools.revise_finding!.execute(
-      { id: "no-such-id", pages: [1], claim: "x" },
+    const result = (await tools.record!.execute(
+      { replaces: "no-such-id", pages: [1], claim: "x" },
       options,
-    )) as { revised: boolean; reason: string };
-    expect(result.revised).toBe(false);
-    expect(result.reason).toMatch(/no such finding/i);
+    )) as { recorded: boolean; reason: string };
+    expect(result.recorded).toBe(false);
+    expect(result.reason).toMatch(/no entry no-such-id/i);
   });
 
   it("refuses a page past the end of the document, and names the real range", async () => {
@@ -141,7 +141,7 @@ describe("the writing tools", () => {
       string,
       { execute: (i: unknown, o: unknown) => Promise<unknown> }
     >;
-    const noted = (await tools.note_finding!.execute(
+    const noted = (await tools.record!.execute(
       { pages: [999], claim: "Nothing here." },
       options,
     )) as { recorded: boolean; reason?: string };
@@ -150,17 +150,17 @@ describe("the writing tools", () => {
     expect(noted.reason).toMatch(/1–3/);
     expect(getFindings(PATH)).toHaveLength(0);
 
-    const ok = (await tools.note_finding!.execute(
+    const ok = (await tools.record!.execute(
       { pages: [3], claim: "The last page." },
       options,
     )) as { recorded: boolean; id: string };
     expect(ok.recorded).toBe(true);
 
-    const revised = (await tools.revise_finding!.execute(
-      { id: ok.id, pages: [2, 4], claim: "Still wrong." },
+    const revised = (await tools.record!.execute(
+      { replaces: ok.id, pages: [2, 4], claim: "Still wrong." },
       options,
-    )) as { revised: boolean; reason?: string };
-    expect(revised.revised).toBe(false);
+    )) as { recorded: boolean; reason?: string };
+    expect(revised.recorded).toBe(false);
     expect(revised.reason).toMatch(/\b4\b/);
     expect(activeFindings(PATH).map((f) => f.claim)).toEqual(["The last page."]);
   });
@@ -171,7 +171,6 @@ describe("the writing tools", () => {
     // the id that a later revise_finding has to name. Pruning it would leave
     // the agent able to see it was wrong and unable to say which claim it was
     // wrong about.
-    expect(PRUNE_DOCUMENT_TOOLS.has(NOTE_FINDING_TOOL)).toBe(false);
-    expect(PRUNE_DOCUMENT_TOOLS.has(REVISE_FINDING_TOOL)).toBe(false);
+    expect(PRUNE_DOCUMENT_TOOLS.has(RECORD_TOOL)).toBe(false);
   });
 });

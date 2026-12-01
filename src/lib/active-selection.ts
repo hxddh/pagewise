@@ -59,7 +59,7 @@ export function getActiveReaderSelection(path: string | null): ActiveReaderSelec
   return null;
 }
 
-/** Live selection or the run-scoped selection captured for the active question (`read_figure`). */
+/** Live selection or the run-scoped selection captured for the active question (`look`). */
 export function getRunOrActiveReaderSelection(path: string | null): ActiveReaderSelection | null {
   if (!path) return null;
   if (currentSelection && currentSelection.path === path) return currentSelection;

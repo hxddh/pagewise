@@ -8,7 +8,7 @@ function read(id: string, page: number, chars: number): Msg[] {
     {
       role: "assistant",
       content: [
-        { type: "tool-call", toolCallId: id, toolName: "read_pdf_page", input: { page } },
+        { type: "tool-call", toolCallId: id, toolName: "read", input: { pages: page } },
       ],
     },
     {
@@ -17,8 +17,8 @@ function read(id: string, page: number, chars: number): Msg[] {
         {
           type: "tool-result",
           toolCallId: id,
-          toolName: "read_pdf_page",
-          output: { type: "json", value: { text: "x".repeat(chars), page } },
+          toolName: "read",
+          output: { type: "json", value: { pages: [{ page, text: "x".repeat(chars) }] } },
         },
       ],
     },
@@ -58,7 +58,7 @@ describe("compactRunMessages", () => {
     const cn = (id: string, page: number): Msg[] =>
       read(id, page, 0).map((m) =>
         m.role === "tool"
-          ? { ...m, content: [{ ...(m.content as object[])[0], output: { type: "json", value: { text: "合同".repeat(1_800), page } } }] }
+          ? { ...m, content: [{ ...(m.content as object[])[0], output: { type: "json", value: { pages: [{ page, text: "合同".repeat(1_800) }] } } }] }
           : m,
       );
     const english: Msg[] = [{ role: "user", content: "q" }];
@@ -133,7 +133,7 @@ describe("compactRunMessages", () => {
         {
           type: "tool-result",
           toolCallId: "fig",
-          toolName: "read_figure",
+          toolName: "look",
           output: { type: "json", value: { description: "a bar chart of revenue" } },
         },
       ],
@@ -168,63 +168,15 @@ describe("compactRunMessages", () => {
  * first pages were in neither place: shortened away, and answered "already
  * returned in full".
  */
-describe("a long run can still quote its first pages (24.0)", () => {
-  it("leaves every page either in context or re-readable", async () => {
-    const { newReadBudget, alreadyDelivered, markDelivered, forgetDelivered } = await import(
-      "./agent-tools/reading"
-    );
-    const budget = newReadBudget();
-    const PATH = "/docs/gpl-3.0.pdf";
-    let messages: Msg[] = [{ role: "user", content: "list every obligation" }];
-    for (let page = 1; page <= 10; page++) {
-      messages = compactRunMessages(messages, KEEP_RECENT_TOKENS / 4, (pages) => {
-        for (const p of pages) forgetDelivered(budget, p);
-      }) as Msg[];
-      messages = [...messages, ...read(`r${page}`, page, 3500)];
-      markDelivered(budget, PATH, page);
-    }
-    messages = compactRunMessages(messages, KEEP_RECENT_TOKENS / 4, (pages) => {
-      for (const p of pages) forgetDelivered(budget, p);
-    }) as Msg[];
-
-    const inContext = new Set(
-      outputs(messages)
-        .filter((v): v is { page: number } => typeof v === "object" && v !== null)
-        .map((v) => v.page),
-    );
-    const lost = [...Array(10).keys()].map((i) => i + 1).filter((p) => !inContext.has(p) && alreadyDelivered(budget, PATH, p));
-    expect(inContext.size, "compaction did run").toBeLessThan(10);
-    expect(lost).toEqual([]);
-  });
-
-  it("names the pages a range carried", async () => {
-    const { pagesInResult } = await import("./compact-run-messages");
-    expect(pagesInResult("--- Page 3 ---\nfoo\n\n--- Page 4 (cont.) ---\nbar")).toEqual([3, 4]);
-    expect(
-      pagesInResult(
-        "--- Page 3 ---\n[already returned in full earlier in this turn]\n\n--- Page 4 ---\nbar",
-      ),
-    ).toEqual([4]);
-    expect(
-      pagesInResult({
-        page: 5,
-        text: "[already returned in full earlier in this turn]",
-        alreadyRead: true,
-      }),
-    ).toEqual([]);
-    expect(pagesInResult({ page: 7, text: "x" })).toEqual([7]);
-    expect(pagesInResult({ page: 7, text: "" }), "an empty read carried nothing").toEqual([]);
-    expect(pagesInResult({ hits: [{ page: 2 }] }), "search hits are not page text").toEqual([]);
-  });
-
-  it("never compacts parallel tool results in the latest step and allows free post-eviction re-reads", async () => {
+describe("the step being worked on (24.0)", () => {
+  it("never compacts parallel tool results in the latest step", async () => {
     const parallelStep: Msg[] = [
       { role: "user", content: "compare" },
       {
         role: "assistant",
         content: [
-          { type: "tool-call", toolCallId: "p1", toolName: "read_pdf_page", input: { page: 1 } },
-          { type: "tool-call", toolCallId: "p2", toolName: "read_pdf_page", input: { page: 2 } },
+          { type: "tool-call", toolCallId: "p1", toolName: "read", input: { pages: 1 } },
+          { type: "tool-call", toolCallId: "p2", toolName: "read", input: { pages: 2 } },
         ],
       },
       {
@@ -233,14 +185,14 @@ describe("a long run can still quote its first pages (24.0)", () => {
           {
             type: "tool-result",
             toolCallId: "p1",
-            toolName: "read_pdf_page",
-            output: { type: "json", value: { text: "x".repeat(12_000), page: 1 } },
+            toolName: "read",
+            output: { type: "json", value: { pages: [{ page: 1, text: "x".repeat(12_000) }] } },
           },
           {
             type: "tool-result",
             toolCallId: "p2",
-            toolName: "read_pdf_page",
-            output: { type: "json", value: { text: "y".repeat(12_000), page: 2 } },
+            toolName: "read",
+            output: { type: "json", value: { pages: [{ page: 2, text: "y".repeat(12_000) }] } },
           },
         ],
       },

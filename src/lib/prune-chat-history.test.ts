@@ -13,11 +13,11 @@ function readPageMessage(page: number, text: string, id = `m-${page}`): UIMessag
     role: "assistant",
     parts: [
       {
-        type: "tool-read_pdf_page",
+        type: "tool-read",
         toolCallId: `t-${page}`,
         state: "output-available",
-        input: { page },
-        output: text,
+        input: { pages: page },
+        output: { pages: [{ page, text }] },
       },
     ],
   } as UIMessage;
@@ -32,7 +32,7 @@ describe("pruneToolOutputsForHistory", () => {
   it("keeps the latest assistant turn warm within WARM_TURN_MAX_CHARS for follow-ups", () => {
     const text = "x".repeat(5234);
     const out = pruneToolOutputsForHistory([readPageMessage(3, text)]);
-    expect(firstOutput(out)).toBe(text);
+    expect(firstOutput(out)).toEqual({ pages: [{ page: 3, text }] });
   });
 
   it("compacts older assistant turns (or warmMaxChars=0) with char count and digest", () => {
@@ -42,24 +42,23 @@ describe("pruneToolOutputsForHistory", () => {
       { id: "a2", role: "assistant", parts: [{ type: "text", text: "Done." }] } as UIMessage,
     ]);
     expect(firstOutput(out, 0)).toBe(
-      "[Read page 3, 5234 chars — re-read page 3 to quote verbatim]",
+      "[Read page 3, 5234 chars — read again to quote verbatim]",
     );
 
-    const rich = "--- Page 2 ---\n# 4 Payment Schedule\n| Stage | Share |\nDeposit is 30% within 5 days.";
-    const summary = compactToolOutput("read_pdf_page", { page: 2 }, rich);
+    const rich = "# 4 Payment Schedule\n| Stage | Share |\nDeposit is 30% within 5 days.";
+    const summary = compactToolOutput("read", { pages: 2 }, { pages: [{ page: 2, text: rich }] });
     expect(summary).toContain("4 Payment Schedule");
     expect(summary).toContain("30%");
-    expect(summary).toMatch(/— re-read page 2 to quote verbatim\]$/);
+    expect(summary).toMatch(/— read again to quote verbatim\]$/);
   });
 
-  it("records actual truncated range pages instead of claiming unread pages were read", () => {
-    const raw = "--- Page 1 ---\nIntro\n\n--- Page 2 ---\nTerms";
+  it("names only the pages a read returned, not the ones it was asked for", () => {
     const summary = compactToolOutput(
-      "read_pdf_range",
-      { start: 1, end: 10 },
-      { text: raw, startPage: 1, endPage: 2, truncated: true },
+      "read",
+      { pages: "1-10" },
+      { pages: [{ page: 1, text: "Intro" }, { page: 2, text: "Terms" }, { page: 3, status: "scan-limit" }], next: { pages: "4-10" } },
     );
-    expect(summary).toContain("pages 1–2 (truncated from 1–10)");
+    expect(summary).toContain("pages 1–2,");
   });
 
   it("is idempotent: re-pruning does not overwrite the char count (N2 regression)", () => {
@@ -67,7 +66,7 @@ describe("pruneToolOutputsForHistory", () => {
     const once = pruneToolOutputsForHistory([readPageMessage(3, text)], 0);
     const twice = pruneToolOutputsForHistory(once, 0);
     expect(firstOutput(twice)).toBe(
-      "[Read page 3, 5234 chars — re-read page 3 to quote verbatim]",
+      "[Read page 3, 5234 chars — read again to quote verbatim]",
     );
     expect(twice).toBe(once);
   });
@@ -115,7 +114,7 @@ describe("sanitizeDanglingToolParts", () => {
   });
 });
 
-describe("read_figure output", () => {
+describe("look output", () => {
   it("survives pruning, because regenerating it costs another billed call", () => {
     const description = "A bar chart comparing revenue across three quarters.";
     const messages = [
@@ -124,11 +123,11 @@ describe("read_figure output", () => {
         role: "assistant" as const,
         parts: [
           {
-            type: "tool-read_figure" as const,
+            type: "tool-look" as const,
             toolCallId: "c1",
             state: "output-available" as const,
-            input: { page: 4 },
-            output: { page: 4, figureIndex: 1, figureCount: 2, description },
+            input: { page: 4, figure: 1 },
+            output: { page: 4, target: "figure", figure: 1, figureCount: 2, description },
           },
         ],
       },
@@ -139,20 +138,10 @@ describe("read_figure output", () => {
   });
 });
 
-describe("reads over the reading budget (v31 R-17)", () => {
-  it("compacts one that carries page text, and keeps a bare budget notice as it was", () => {
-    const heavy = { page: 4, text: "Clause 9. ".repeat(1800), charCount: 18000, budgetExceeded: true, note: "Budget reached." };
-    const summary = compactToolOutput("read_pdf_page", { page: 4 }, heavy);
-    expect(typeof summary).toBe("string");
-    expect(summary as string).toContain("page 4");
-    expect(summary as string).toContain("reading budget reached");
-    expect((summary as string).length).toBeLessThan(600);
-
-    const notice = { page: 4, text: "", truncated: false, nextOffset: null, charCount: 0, budgetExceeded: true, note: "Budget reached." };
-    expect(compactToolOutput("read_pdf_page", { page: 4 }, notice)).toBe(notice);
-
-    // A second pruning pass keeps the summary as it is, notice and all (Codex on #181).
+describe("a summary pruned again", () => {
+  it("stays as it is", () => {
+    const summary = compactToolOutput("read", { pages: 4 }, { pages: [{ page: 4, text: "Clause 9. ".repeat(1800) }] });
     expect(isCompactedSummary(summary)).toBe(true);
-    expect(compactToolOutput("read_pdf_page", { page: 4 }, summary)).toBe(summary);
+    expect(compactToolOutput("read", { pages: 4 }, summary)).toBe(summary);
   });
 });

@@ -26,8 +26,6 @@ interface SettingsDrawerProps {
   includeViewingPageDefault: boolean;
   onIncludeViewingPageDefaultChange: (value: boolean) => void;
   /** Reading follows the assistant: set in the Reading group (19.0). */
-  followAgentDefault: boolean;
-  onFollowAgentDefaultChange: (value: boolean) => void;
   /** Read every page with no text yet (the `All` end of the cloud row). */
   onScanAllPages?: () => void;
   onTestResult?: (message: string, ok: boolean) => void;
@@ -71,8 +69,6 @@ function SettingsDrawerInner({
   onPreferencesSaved,
   includeViewingPageDefault,
   onIncludeViewingPageDefaultChange,
-  followAgentDefault,
-  onFollowAgentDefaultChange,
   onScanAllPages,
   onTestResult,
   onSaveError,
@@ -227,8 +223,6 @@ function SettingsDrawerInner({
                     <GeneralSettings
                       includeViewingPageDefault={includeViewingPageDefault}
                       onIncludeViewingPageDefaultChange={onIncludeViewingPageDefaultChange}
-                      followAgentDefault={followAgentDefault}
-                      onFollowAgentDefaultChange={onFollowAgentDefaultChange}
                       onScanAllPages={onScanAllPages}
                       onPreferencesSaved={onPreferencesSaved}
                       onLlmSettingsSaved={onLlmSettingsSaved}

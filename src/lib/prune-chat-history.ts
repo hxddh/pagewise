@@ -17,13 +17,11 @@ function getToolName(part: UIMessage["parts"][number] & { toolName?: string }): 
   return part.type === "dynamic-tool" ? (part.toolName ?? "") : part.type.slice(5);
 }
 import {
-  DOCUMENT_OUTLINE_TOOL,
   PRUNE_DOCUMENT_TOOLS,
-  READ_PDF_PAGE_TOOL,
-  READ_PDF_RANGE_TOOL,
-  READ_SECTION_TOOL,
-  SEARCH_IN_DOCUMENT_TOOL,
   type DocumentToolName,
+  OUTLINE_TOOL,
+  READ_TOOL,
+  SEARCH_TOOL,
 } from "./document-tool-names";
 
 /** Synthesized output for a tool call that never produced a real result. */
@@ -37,14 +35,8 @@ export const WARM_TURN_MAX_CHARS = 12_000;
 
 export function isCompactedSummary(value: unknown): boolean {
   if (typeof value !== "string" || !value.startsWith("[")) return false;
-  // A summary of a read over the reading budget carries a notice after the
-  // marker; it is a summary all the same (v31 R-17, Codex on #181).
-  const core = value.endsWith(BUDGET_SUFFIX) ? value.slice(0, -BUDGET_SUFFIX.length) : value;
-  return core.endsWith(COMPACTED_SUFFIX) || /— re-read [^\]]*to quote verbatim\]$/.test(core);
+  return value.endsWith(COMPACTED_SUFFIX) || /— (?:re-)?read [^\]]*to quote verbatim\]$/.test(value);
 }
-
-/** Appended to the summary of a read that reached the reading budget (v31 R-17). */
-const BUDGET_SUFFIX = " [reading budget reached]";
 
 /**
  * Replace bulky tool outputs in prior turns while keeping up to `warmMaxChars`
@@ -151,15 +143,6 @@ export function sanitizeDanglingToolParts(messages: UIMessage[]): UIMessage[] {
   return changed ? next : messages;
 }
 
-function extractRawText(output: unknown): string {
-  if (typeof output === "string") return output;
-  if (output && typeof output === "object") {
-    const t = (output as { text?: unknown }).text;
-    if (typeof t === "string") return t;
-  }
-  return "";
-}
-
 /** Deterministic ~175-char digest of headings, table headers, and key figures/clauses. */
 export function extractPageDigest(raw: string, maxChars = 175): string {
   if (!raw) return "";
@@ -207,13 +190,6 @@ export function extractPageDigest(raw: string, maxChars = 175): string {
   return joined.length <= maxChars ? joined : `${joined.slice(0, maxChars - 1).trimEnd()}…`;
 }
 
-function formatActualPages(pages: readonly number[]): string | null {
-  if (pages.length === 0) return null;
-  const first = pages[0]!;
-  const last = pages[pages.length - 1]!;
-  return first === last ? `page ${first}` : `pages ${first}–${last}`;
-}
-
 export function compactToolOutput(
   name: string,
   input: unknown,
@@ -221,129 +197,44 @@ export function compactToolOutput(
 ): string | Record<string, unknown> {
   if (isCompactedSummary(output)) return output as string;
   if (output === CANCELLED_OUTPUT) return output;
+  const inp = input && typeof input === "object" ? (input as Record<string, unknown>) : {};
 
-  const overBudget =
-    !!output && typeof output === "object" && (output as { budgetExceeded?: unknown }).budgetExceeded === true;
-  // A "budget reached" notice is short and the model needs it as it was. One
-  // that also carries page text (up to 18k / 50k characters) used to be kept
-  // whole for the rest of the chat; it is compacted like any other read, and
-  // says the budget ran out (v31 R-17).
-  if (overBudget && textLength(output) < BUDGET_NOTICE_CHARS) return output as Record<string, unknown>;
-  const compacted = compactRead(name, input, output);
-  return overBudget && typeof compacted === "string" ? `${compacted}${BUDGET_SUFFIX}` : compacted;
-}
-
-/** Under this much text, a budget-exceeded result is the notice alone. */
-const BUDGET_NOTICE_CHARS = 400;
-
-function compactRead(name: string, input: unknown, output: unknown): string | Record<string, unknown> {
-
-  const inp =
-    input && typeof input === "object" ? (input as Record<string, unknown>) : {};
-
-  if (name === READ_PDF_PAGE_TOOL) {
-    const outObj =
-      output && typeof output === "object"
-        ? (output as { page?: unknown; pages?: unknown })
-        : null;
-    const raw = extractRawText(output);
-    const digest = extractPageDigest(raw);
-    const digestPart = digest ? `: ${digest}` : "";
-    if (outObj && Array.isArray(outObj.pages)) {
-      const pagesList = outObj.pages.filter((p): p is number => typeof p === "number");
-      if (pagesList.length > 1) {
-        const chars = textLength(output);
-        return `[Read pages ${pagesList.join(", ")}, ${chars} chars${digestPart} — re-read with read_pdf_page to quote verbatim]`;
-      }
-      if (pagesList.length === 1) {
-        const single = pagesList[0]!;
-        const chars = textLength(output);
-        return `[Read page ${single}, ${chars} chars${digestPart} — re-read page ${single} to quote verbatim]`;
-      }
-    }
-    const resolvedPage =
-      outObj && typeof outObj.page === "number"
-        ? outObj.page
-        : typeof inp.page === "number"
-          ? inp.page
-          : undefined;
-    if (resolvedPage !== undefined) {
-      const chars = textLength(output);
-      return `[Read page ${resolvedPage}, ${chars} chars${digestPart} — re-read page ${resolvedPage} to quote verbatim]`;
-    }
+  if (name === READ_TOOL) {
+    const pages = (output as { pages?: unknown } | null)?.pages;
+    if (!Array.isArray(pages)) return output as Record<string, unknown>;
+    const read = (pages as Array<{ page?: unknown; text?: unknown }>).filter(
+      (p): p is { page: number; text: string } => typeof p.page === "number" && typeof p.text === "string" && p.text.length > 0,
+    );
+    if (read.length === 0) return output as Record<string, unknown>;
+    const text = read.map((p) => p.text).join("\n");
+    const digest = extractPageDigest(text);
+    const which = read.length === 1 ? `page ${read[0]!.page}` : `pages ${compressPages(read.map((p) => p.page))}`;
+    return `[Read ${which}, ${text.length} chars${digest ? `: ${digest}` : ""} — read again to quote verbatim]`;
   }
 
-  if (name === READ_PDF_RANGE_TOOL) {
-    const start = inp.start;
-    const end = inp.end;
-    const raw = extractRawText(output);
-    const headerPages = [
-      ...new Set(
-        [...raw.matchAll(/^--- Page (\d+)\b/gm)].map((m) => Number(m[1])),
-      ),
-    ];
-    const startPage =
-      output && typeof output === "object" && typeof (output as { startPage?: unknown }).startPage === "number"
-        ? ((output as { startPage: number }).startPage)
-        : undefined;
-    const endPage =
-      output && typeof output === "object" && typeof (output as { endPage?: unknown }).endPage === "number"
-        ? ((output as { endPage: number }).endPage)
-        : undefined;
-    const actualPages =
-      headerPages.length > 0
-        ? headerPages
-        : startPage !== undefined && endPage !== undefined
-          ? [startPage, endPage]
-          : [];
-    const actualLabel = formatActualPages(actualPages);
-    const requestedLabel =
-      typeof start === "number" && typeof end === "number"
-        ? start === end
-          ? `page ${start}`
-          : `pages ${start}–${end}`
-        : "page range";
-    const range = actualLabel ?? requestedLabel;
-    const actualEnd = actualPages.length > 0 ? actualPages[actualPages.length - 1]! : undefined;
-    const wasTruncated =
-      (output && typeof output === "object" && (output as { truncated?: unknown }).truncated === true) ||
-      (typeof end === "number" && actualEnd !== undefined && actualEnd < end);
-    const truncNote =
-      wasTruncated && typeof start === "number" && typeof end === "number" && actualEnd !== undefined && actualEnd < end
-        ? ` (truncated from ${start}–${end})`
-        : "";
-    const chars = textLength(output);
-    const digest = extractPageDigest(raw);
-    const digestPart = digest ? `: ${digest}` : "";
-    return `[Read ${range}${truncNote}, ${chars} chars${digestPart} — re-read to quote verbatim]`;
-  }
-
-  if (name === SEARCH_IN_DOCUMENT_TOOL) {
-    const q = typeof inp.query === "string" ? inp.query : "query";
-    const hitList = Array.isArray(output)
-      ? output
-      : output && typeof output === "object" && Array.isArray((output as { hits?: unknown }).hits)
-        ? (output as { hits: unknown[] }).hits
-        : null;
-    const hits = hitList ? hitList.length : textLength(output);
+  if (name === SEARCH_TOOL) {
+    const q = typeof inp.query === "string" ? inp.query : Array.isArray(inp.queries) ? String(inp.queries[0] ?? "") : "query";
+    const hits = Array.isArray((output as { hits?: unknown } | null)?.hits) ? (output as { hits: unknown[] }).hits.length : 0;
     return `[Search "${q.slice(0, 40)}", ${hits} hits ${COMPACTED_SUFFIX}`;
   }
 
-  if (name === READ_SECTION_TOOL) {
-    const title = typeof inp.title === "string" ? inp.title : "section";
-    const raw = extractRawText(output);
-    const chars = textLength(output);
-    const digest = extractPageDigest(raw);
-    const digestPart = digest ? `: ${digest}` : "";
-    return `[Read section "${title.slice(0, 60)}", ${chars} chars${digestPart} — re-read to quote verbatim]`;
-  }
-
-  if (name === DOCUMENT_OUTLINE_TOOL) {
-    const chars = textLength(output);
-    return `[Document index, ${chars} chars ${COMPACTED_SUFFIX}`;
+  if (name === OUTLINE_TOOL) {
+    return `[Document index, ${textLength(output)} chars ${COMPACTED_SUFFIX}`;
   }
 
   return output as string | Record<string, unknown>;
+}
+
+function compressPages(pages: readonly number[]): string {
+  const sorted = [...new Set(pages)].sort((a, b) => a - b);
+  const parts: string[] = [];
+  for (let i = 0; i < sorted.length; ) {
+    let j = i;
+    while (j + 1 < sorted.length && sorted[j + 1] === sorted[j]! + 1) j += 1;
+    parts.push(i === j ? `${sorted[i]}` : `${sorted[i]}–${sorted[j]}`);
+    i = j + 1;
+  }
+  return parts.join(", ");
 }
 
 function textLength(output: unknown): number {

@@ -14,17 +14,21 @@ vi.mock("../read-figure", async (importOriginal) => {
   const actual = await importOriginal<typeof import("../read-figure")>();
   return {
     ...actual,
-    describeFigure: vi.fn(async () => "A bar chart."),
-    describeFigureOrPage: vi.fn(async () => "The whole page."),
+    lookImage: vi.fn(async () => ({ bytes: new Uint8Array([1]), mediaType: "image/jpeg" })),
+    describeImage: vi.fn(async () => "A bar chart."),
   };
 });
 vi.mock("../settings", async (importOriginal) => {
   const actual = await importOriginal<typeof import("../settings")>();
-  return { ...actual, visionModelAvailable: vi.fn(async () => true) };
+  return {
+    ...actual,
+    visionModelAvailable: vi.fn(async () => true),
+    loadSettings: vi.fn(async () => ({ provider: "openai", model: "o3-mini" })),
+  };
 });
 
 import { createDocumentTools, newReadBudget } from "./index";
-import { describeFigure, describeFigureOrPage } from "../read-figure";
+import { describeImage, lookImage } from "../read-figure";
 import { docCache } from "../doc-cache";
 import type { DocHeading } from "../types";
 
@@ -77,30 +81,29 @@ afterEach(async () => {
 beforeEach(() => {
   docCache.clear();
   pending.extraction = null;
-  vi.mocked(describeFigure).mockClear();
-  vi.mocked(describeFigureOrPage).mockClear();
+  vi.mocked(describeImage).mockClear();
+  vi.mocked(lookImage).mockClear();
 });
 
 describe("read tools used while the document is still extracting", () => {
-  it("document_outline waits and reports the real outline, not every page unindexed", async () => {
+  it("outline waits and reports the real outline, not every page unindexed", async () => {
     fastShellThenExtract();
-    const out = await tools().document_outline.execute({}, options);
+    const out = await tools().outline.execute({}, options);
     expect(out.unindexedPageCount ?? 0).toBe(0);
     expect(out.bookmarks?.length ?? 0).toBe(2);
   });
 
-  it("read_section waits and finds a heading the extraction delivers", async () => {
+  it("read waits and finds a section heading the extraction delivers", async () => {
     fastShellThenExtract();
-    const out = await tools().read_section.execute({ title: "2 Methods" }, options);
-    expect(out.note).toBeUndefined();
-    expect(out.text).toContain("PAGE-4 ");
+    const out = await tools().read.execute({ section: "2 Methods" }, options);
+    expect(out.section).toBe("2 Methods");
+    expect(out.pages[0].text).toContain("PAGE-4 ");
   });
 
-  it("read_figure waits and crops the figure instead of a full-page vision call", async () => {
+  it("look waits and crops the figure the extraction delivers", async () => {
     fastShellThenExtract();
-    const out = await tools().read_figure.execute({ page: 2 }, options);
-    expect(out.figureIndex).toBe(1);
-    expect(describeFigure).toHaveBeenCalledTimes(1);
-    expect(describeFigureOrPage).not.toHaveBeenCalled();
+    const out = await tools().look.execute({ page: 2, figure: 1 }, options);
+    expect(out).toMatchObject({ target: "figure", figure: 1, description: "A bar chart." });
+    expect(vi.mocked(lookImage).mock.calls[0]![3]).toEqual(FIGURE.rect);
   });
 });

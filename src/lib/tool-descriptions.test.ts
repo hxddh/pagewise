@@ -3,10 +3,8 @@ import { describe, expect, it } from "vitest";
 import {
   createDocumentTools,
   newReadBudget,
-  DEFAULT_PAGE_MAX_CHARS,
-  DEFAULT_RANGE_MAX_CHARS,
+  DEFAULT_READ_CHARS,
   DEFAULT_SEARCH_HITS,
-  DEFAULT_FIGURE_INDEX,
 } from "./agent";
 
 /**
@@ -47,17 +45,15 @@ async function prose(name: keyof typeof tools): Promise<string> {
 
 describe("a tool's stated default is its real default", () => {
   it("search states the hit count it actually returns", async () => {
-    expect(await prose("search_in_document")).toContain(String(DEFAULT_SEARCH_HITS));
+    expect(await prose("search")).toContain(String(DEFAULT_SEARCH_HITS));
     // What it claimed instead, for four releases.
-    expect(await prose("search_in_document")).not.toContain("default 50");
+    expect(await prose("search")).not.toContain("default 50");
   });
 
   it("no description states a default that is not a live constant", async () => {
     const live = new Set([
-      String(DEFAULT_PAGE_MAX_CHARS),
-      String(DEFAULT_RANGE_MAX_CHARS),
+      String(DEFAULT_READ_CHARS),
       String(DEFAULT_SEARCH_HITS),
-      String(DEFAULT_FIGURE_INDEX),
     ]);
     for (const name of Object.keys(tools) as (keyof typeof tools)[]) {
       for (const [, n] of (await prose(name)).matchAll(/default\s+([\d,]+)/gi)) {
@@ -68,7 +64,7 @@ describe("a tool's stated default is its real default", () => {
     }
   });
 
-  it("the range reader interpolates its cap rather than spelling it out", async () => {
-    expect(await prose("read_pdf_range")).toContain(String(DEFAULT_RANGE_MAX_CHARS));
+  it("the reader interpolates its cap rather than spelling it out", async () => {
+    expect(await prose("read")).toContain(String(DEFAULT_READ_CHARS));
   });
 });

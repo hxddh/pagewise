@@ -9,7 +9,7 @@ import {
   FINDING_HANDLE_LEN,
 } from "./finding-store";
 import { buildRecordInstructions } from "./agent-record-context";
-import { createReviseFindingTool } from "./agent-tools/tools/revise-finding";
+import { createRecordTool } from "./agent-tools/tools/record";
 import { docCache } from "./doc-cache";
 
 /**
@@ -124,12 +124,12 @@ describe("resolveFindingId", () => {
   });
 });
 
-describe("revise_finding, given what the note printed", () => {
+describe("record with replaces, given what the note printed", () => {
   const runTool = async (id: string, claim: string) => {
-    const tool = createReviseFindingTool();
-    return (await tool.execute!({ id, pages: [1], claim }, {
+    const tool = createRecordTool();
+    return (await tool.execute!({ replaces: id, pages: [1], claim }, {
       context: { defaultDocPath: PATH },
-    } as never)) as { revised: boolean; replaced?: string };
+    } as never)) as { recorded: boolean; replaced?: string };
   };
 
   it("revises the finding the record note named", async () => {
@@ -141,7 +141,7 @@ describe("revise_finding, given what the note printed", () => {
     expect(handle, "the record note must name the finding").toBeTruthy();
 
     const result = await runTool(handle!, "Revenue fell eleven percent.");
-    expect(result.revised).toBe(true);
+    expect(result.recorded).toBe(true);
     expect(result.replaced).toBe(handle);
 
     // And the correction is what the next question carries, not the original.
@@ -153,7 +153,7 @@ describe("revise_finding, given what the note printed", () => {
   it("revises nothing when the id names nothing", async () => {
     note("Revenue fell twelve percent.");
     const result = await runTool("ffffffff", "Revenue fell eleven percent.");
-    expect(result.revised).toBe(false);
+    expect(result.recorded).toBe(false);
     expect(buildRecordInstructions(PATH)).toContain("twelve percent");
   });
 });

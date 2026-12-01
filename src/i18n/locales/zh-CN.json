@@ -216,7 +216,7 @@
     "unscannedPages": "本文档有 1 页尚无文字，搜索和读取都够不到它。",
     "unscannedPages_plural": "本文档有 {{count}} 页尚无文字，搜索和读取都够不到它们。",
     "dismissScanHint": "忽略",
-    "activityFigure": "正在查看第 {{page}} 页的图…",
+    "activityFigure": "正在查看第 {{page}} 页…",
     "activityReadSection": "正在读取「{{title}}」…",
     "stepCounter": "第 {{step}} 步",
     "planSurvey": "通览",
@@ -227,12 +227,12 @@
     "steer": "改问这个",
     "placeholderSteer": "输入以改变这次回答的方向…",
     "activityNoteFinding": "记下一条结论…",
-    "activityReviseFinding": "修正一条结论…",
     "timedOut": "模型长时间没有响应，本次运行已停止。请重试；如果反复出现，可以换一个服务商。",
     "export": "导出…",
     "moreActions": "此回答的更多操作",
     "placeholderNoKey": "向文档提问——连接 AI 后发出…",
-    "scrollToBottom": "回到最新回复"
+    "scrollToBottom": "回到最新回复",
+    "activityShow": "正在显示第 {{page}} 页…"
   },
   "empty": {
     "agentLead": "配置 AI 后即可分析文档",
@@ -316,8 +316,6 @@
     "getApiKey": "获取 API 密钥 ↗",
     "localOcr": "在本机识别扫描页",
     "localOcrHint": "免费且本地；让扫描页的引文与搜索可用。",
-    "followAgent": "阅读跟随助手",
-    "followAgentHint": "提问期间自动翻到它读到的每一页。",
     "autoScanOff": "关闭",
     "autoScanAuto": "自动",
     "autoScanAll": "全部",

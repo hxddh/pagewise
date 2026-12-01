@@ -1,14 +1,12 @@
 import type { UIMessage } from "ai";
 import { getToolName, isToolUIPart } from "./tool-part";
 import {
-  DOCUMENT_OUTLINE_TOOL,
-  NOTE_FINDING_TOOL,
-  READ_FIGURE_TOOL,
-  READ_PDF_PAGE_TOOL,
-  READ_PDF_RANGE_TOOL,
-  READ_SECTION_TOOL,
-  REVISE_FINDING_TOOL,
-  SEARCH_IN_DOCUMENT_TOOL,
+  LOOK_TOOL,
+  OUTLINE_TOOL,
+  READ_TOOL,
+  RECORD_TOOL,
+  SEARCH_TOOL,
+  SHOW_TOOL,
 } from "./document-tool-names";
 
 type TranslateFn = (key: string, vars?: Record<string, string | number>) => string;
@@ -41,33 +39,46 @@ function numArg(value: unknown): number | undefined {
   return undefined;
 }
 
+/** What a `read` call asked for, as a label: a page, a span, a section or a printed page. */
+function readLabel(args: Record<string, unknown>, t: TranslateFn): { label: string; key: string; page?: number } {
+  if (typeof args.section === "string" && args.section) {
+    return { label: t("agent.activityReadSection", { title: args.section }), key: `section:${args.section}` };
+  }
+  if (typeof args.label === "string" && args.label) {
+    return { label: t("agent.toolReadPage", { page: args.label }), key: `label:${args.label}` };
+  }
+  const pages = Array.isArray(args.pages) ? args.pages.join(",") : String(args.pages ?? "").trim();
+  const single = numArg(pages);
+  if (single !== undefined) return { label: t("agent.toolReadPage", { page: single }), key: `read:${single}`, page: single };
+  const span = /^(\d+)\s*[-–—~]\s*(\d+)$/.exec(pages);
+  if (span) {
+    const start = Number(span[1]);
+    return { label: t("agent.toolReadRange", { start, end: Number(span[2]) }), key: `range:${pages}`, page: start };
+  }
+  const first = numArg(pages.split(/[,\s]+/)[0]);
+  return { label: t("agent.activityReadRange"), key: `read:${pages}`, ...(first !== undefined ? { page: first } : {}) };
+}
+
 export function toolActivityLabel(toolName: string, t: TranslateFn, input?: unknown): string {
   const args = (input ?? {}) as Record<string, unknown>;
   switch (toolName) {
-    case READ_PDF_PAGE_TOOL:
-    case READ_PDF_RANGE_TOOL:
-      return t("agent.activityReadRange");
-    case DOCUMENT_OUTLINE_TOOL:
-      return t("agent.activityIndex");
-    case SEARCH_IN_DOCUMENT_TOOL:
-      return t("agent.activitySearch");
-    // The four tools 9.0–19.0 added had their own sentences in the catalogue,
-    // used by their progress lines, and fell to "Working…" here: a step list
-    // that named half the tools it ran (21.0).
-    case READ_SECTION_TOOL:
-      return typeof args.title === "string" && args.title
-        ? t("agent.activityReadSection", { title: args.title })
+    case READ_TOOL:
+      return typeof args.section === "string" && args.section
+        ? t("agent.activityReadSection", { title: args.section })
         : t("agent.activityReadRange");
-    case READ_FIGURE_TOOL: {
-      // Its sentence names the page; while the input is still streaming there
-      // is none to name yet.
+    case OUTLINE_TOOL:
+      return t("agent.activityIndex");
+    case SEARCH_TOOL:
+      return t("agent.activitySearch");
+    case LOOK_TOOL:
+    case SHOW_TOOL: {
+      // Its sentence names the page; while the input is still streaming there is none to name yet.
       const page = numArg(args.page);
-      return page !== undefined ? t("agent.activityFigure", { page }) : t("agent.activityWorking");
+      if (page === undefined) return t("agent.activityWorking");
+      return t(toolName === LOOK_TOOL ? "agent.activityFigure" : "agent.activityShow", { page });
     }
-    case NOTE_FINDING_TOOL:
+    case RECORD_TOOL:
       return t("agent.activityNoteFinding");
-    case REVISE_FINDING_TOOL:
-      return t("agent.activityReviseFinding");
     default:
       return t("agent.activityWorking");
   }
@@ -75,13 +86,11 @@ export function toolActivityLabel(toolName: string, t: TranslateFn, input?: unkn
 
 function toolBucket(toolName: string): ToolStepBucket {
   switch (toolName) {
-    case SEARCH_IN_DOCUMENT_TOOL:
+    case SEARCH_TOOL:
       return "search";
-    case READ_PDF_PAGE_TOOL:
-    case READ_PDF_RANGE_TOOL:
-    case READ_SECTION_TOOL:
+    case READ_TOOL:
       return "read";
-    case DOCUMENT_OUTLINE_TOOL:
+    case OUTLINE_TOOL:
       return "index";
     default:
       return "other";
@@ -97,45 +106,26 @@ export function toolStepLabel(
   const bucket = toolBucket(toolName);
 
   switch (toolName) {
-    case READ_PDF_PAGE_TOOL: {
-      const page = numArg(args.page);
-      const label =
-        page !== undefined
-          ? t("agent.toolReadPage", { page })
-          : t("agent.activityReadRange");
-      return { label, key: `read:${page ?? "?"}`, bucket, page };
-    }
-    case READ_PDF_RANGE_TOOL: {
-      const start = numArg(args.start);
-      const end = numArg(args.end);
-      const label =
-        start !== undefined && end !== undefined
-          ? t("agent.toolReadRange", { start, end })
-          : t("agent.activityReadRange");
-      return { label, key: `range:${start ?? "?"}-${end ?? "?"}`, bucket, page: start };
-    }
-    case SEARCH_IN_DOCUMENT_TOOL: {
-      const query = typeof args.query === "string" ? args.query : "";
+    case READ_TOOL:
+      return { ...readLabel(args, t), bucket };
+    case SEARCH_TOOL: {
+      const query = typeof args.query === "string" ? args.query : Array.isArray(args.queries) ? String(args.queries[0] ?? "") : "";
       const label = query ? t("agent.toolSearch", { query }) : t("agent.activitySearch");
       return { label, key: `search:${query}`, bucket };
     }
-    case DOCUMENT_OUTLINE_TOOL:
+    case OUTLINE_TOOL:
       return { label: t("agent.toolIndex"), key: "index", bucket };
-    case READ_SECTION_TOOL: {
-      const title = typeof args.title === "string" ? args.title : "";
-      const label = title ? t("agent.activityReadSection", { title }) : t("agent.activityReadRange");
-      return { label, key: `section:${title}`, bucket };
-    }
-    case READ_FIGURE_TOOL: {
+    case LOOK_TOOL:
+    case SHOW_TOOL: {
       const page = numArg(args.page);
       const label =
-        page !== undefined ? t("agent.activityFigure", { page }) : t("agent.toolWorking");
-      return { label, key: `figure:${page ?? "?"}:${numArg(args.index) ?? 1}`, bucket, page };
+        page !== undefined
+          ? t(toolName === LOOK_TOOL ? "agent.activityFigure" : "agent.activityShow", { page })
+          : t("agent.toolWorking");
+      return { label, key: `${toolName}:${page ?? "?"}:${numArg(args.figure) ?? ""}`, bucket, page };
     }
-    case NOTE_FINDING_TOOL:
-      return { label: t("agent.activityNoteFinding"), key: `note:${String(args.claim ?? "")}`, bucket };
-    case REVISE_FINDING_TOOL:
-      return { label: t("agent.activityReviseFinding"), key: `revise:${String(args.id ?? "")}`, bucket };
+    case RECORD_TOOL:
+      return { label: t("agent.activityNoteFinding"), key: `record:${String(args.claim ?? "")}`, bucket };
     default:
       return { label: t("agent.toolWorking"), key: `other:${toolName}`, bucket: "other" };
   }

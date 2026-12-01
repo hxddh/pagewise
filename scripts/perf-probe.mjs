@@ -280,10 +280,10 @@ function serveModel(port, answer) {
         chunk({
           role: "assistant",
           tool_calls: [
-            { index: 0, id: "t1", type: "function", function: { name: "read_pdf_page", arguments: "" } },
+            { index: 0, id: "t1", type: "function", function: { name: "read", arguments: "" } },
           ],
         });
-        chunk({ tool_calls: [{ index: 0, function: { arguments: '{"page":1}' } }] });
+        chunk({ tool_calls: [{ index: 0, function: { arguments: '{"pages":1}' } }] });
         chunk({}, "tool_calls");
         res.write("data: [DONE]\n\n");
         res.end();

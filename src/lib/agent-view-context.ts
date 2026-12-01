@@ -5,7 +5,7 @@ import {
   type ActiveReaderSelection,
 } from "./active-selection";
 import { docCache } from "./doc-cache";
-import { DOCUMENT_OUTLINE_TOOL } from "./document-tool-names";
+import { OUTLINE_TOOL } from "./document-tool-names";
 import { marksOnPage } from "./mark-store";
 
 export interface AgentMessageContext {
@@ -154,8 +154,8 @@ export function buildViewContextInstructions(ctx: AgentMessageContext): string {
     const snippet = sanitizeForPrompt(activeSel.text, 900);
     if (activeSel.kind === "region") {
       out += snippet
-        ? `\nThe user currently has a boxed region selected on page ${activeSel.page} containing: "${snippet}" (use read_figure on page ${activeSel.page} if visual chart/diagram details are needed).`
-        : `\nThe user currently has a boxed visual region selected on page ${activeSel.page} (use read_figure on page ${activeSel.page} to inspect that cropped region).`;
+        ? `\nThe user currently has a boxed region selected on page ${activeSel.page} containing: "${snippet}" (look at it with look, page ${activeSel.page}, selection true).`
+        : `\nThe user currently has a boxed visual region selected on page ${activeSel.page} (look at it with look, page ${activeSel.page}, selection true).`;
     } else if (snippet) {
       out += `\nThe user currently has this passage highlighted on page ${activeSel.page}: "${snippet}".`;
     }
@@ -208,7 +208,7 @@ function formatCompactRanges(pages: readonly number[]): string {
  * Compact, cache-safe Turn-1 Document Map (<= 1,200 chars) riding on the user
  * message hint so the model immediately knows the top-20 section map, table and
  * figure pages, unindexed scan pages, and any marks on the viewed page without
- * burning a round-trip on `document_outline` or busting the system prompt cache.
+ * burning a round-trip on `outline` or busting the system prompt cache.
  */
 export function buildDocumentMapInstructions(docPath: string | null, viewingPage = 0): string {
   if (!docPath) return "";
@@ -221,7 +221,7 @@ export function buildDocumentMapInstructions(docPath: string | null, viewingPage
       const prefix = h.level > 1 ? "  " : "";
       return `${prefix}p${h.page} ${sanitizeForPrompt(h.title, 56)}`;
     });
-    const more = doc.outline.length > 20 ? ` (+${doc.outline.length - 20} more via ${DOCUMENT_OUTLINE_TOOL})` : "";
+    const more = doc.outline.length > 20 ? ` (+${doc.outline.length - 20} more via ${OUTLINE_TOOL})` : "";
     lines.push(`Outline: ${items.join(" | ")}${more}`);
   }
 

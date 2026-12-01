@@ -45,7 +45,7 @@ npm run tauri dev
 Everything lives in one Settings drawer across three groups:
 
 - **Appearance & language** — Dark, Light, **Paper** (warm sepia page & chrome), **Night** (smart dark-page mode), or System; English and 简体中文.
-- **Reading** — Reading text scale, local OCR for scanned pages, cloud scan budget (`Off` / `Auto` / `All`), follow-assistant page turning, and the extracted-text cache.
+- **Reading** — Reading text scale, local OCR for scanned pages, cloud scan budget (`Off` / `Auto` / `All`) and the extracted-text cache.
 - **Assistant** — Model preset (`Automatic` by default) and current-page screenshot toggle; **Advanced** holds provider switching, API keys, custom endpoints, scan model, extended thinking, and connection testing.
 
 See [docs/SECURITY.md](docs/SECURITY.md) for credential storage details.
