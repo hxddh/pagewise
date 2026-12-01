@@ -508,7 +508,7 @@ export function useWorkbench(): Workbench {
                     return [] as PageWiseUIMessage[];
                   }),
                 loadMarks(path, identity, stamp).then((m) => (void restoreEvidence(path), m), () => []),
-                loadFindings(path, identity).catch(() => []),
+                loadFindings(path, identity).then((f) => (void restoreEvidence(path), f), () => []),
                 loadReviews(path, stamp).catch(() => undefined),
               ]).then(([messages, , findings]) => ({ messages, findings }));
             },
@@ -577,7 +577,7 @@ export function useWorkbench(): Workbench {
           (
             await Promise.all([
               loadMarks(doc.path, doc.identity, doc.stamp).then((m) => (void restoreEvidence(doc.path), m)),
-              loadFindings(doc.path, doc.identity),
+              loadFindings(doc.path, doc.identity).then((f) => (void restoreEvidence(doc.path), f)),
               loadReviews(doc.path, doc.stamp ?? ""),
             ])
           )[1];

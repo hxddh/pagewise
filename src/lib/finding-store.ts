@@ -364,6 +364,11 @@ function sortFindings(findings: Finding[]): Finding[] {
  * rename left the record stranded under the old path, which the reader saw as
  * "my notes are gone" though nothing on disk had been touched.
  */
+/** Whether this document's findings are in memory (loaded, or edited since). */
+export function findingsLoaded(path: string): boolean {
+  return findings.cached(path) !== null;
+}
+
 export async function loadFindings(path: string, identity?: string): Promise<Finding[]> {
   const unsaved = findings.reopen(path);
   if (unsaved) return unsaved;

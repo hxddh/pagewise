@@ -3,12 +3,22 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 vi.mock("./pdf", () => ({
   getPageGeometry: async () => ({ view: [0, 0, 612, 792] }),
 }));
+// The page's own words under the highlight: one run spanning 72–372 on the highlighted line.
+vi.mock("./finding-anchors", () => ({
+  pageRuns: async () => ({
+    source: "native",
+    items: [
+      { text: "Notice goes by courier to the address above.", rect: { x: 72, y: 700, width: 300, height: 12 } },
+      { text: "Another line entirely.", rect: { x: 72, y: 600, width: 200, height: 12 } },
+    ],
+  }),
+}));
 
 import { __resetEvidenceRoundtripForTests, restoreEvidence } from "./evidence-roundtrip";
 import { readableAnnotations } from "./pdf-annotations";
 import { docCache } from "./doc-cache";
 import { __resetMarkStoreForTests, addMark, getMarks, loadMarks } from "./mark-store";
-import { __resetFindingStoreForTests } from "./finding-store";
+import { __resetFindingStoreForTests, addFinding, loadFindings } from "./finding-store";
 import { useMemoryStoreBackend } from "./store-testkit";
 
 const PATH = "/docs/lease-with-evidence.pdf";
@@ -63,8 +73,13 @@ describe("an exported PDF with evidence, opened again (v32)", () => {
   it("restores them as marks with their notes, on the page where they were drawn", async () => {
     openExport();
     await loadMarks(PATH, "sha:copy", "s1");
+    await loadFindings(PATH, "sha:copy");
     expect(await restoreEvidence(PATH)).toBe(2);
     const [hl, box] = getMarks(PATH);
+    // The export writes the note, not the quotation: the words are read back from the page (Codex on #208).
+    expect(hl!.text).toMatch(/^Notice goes by courier to the/);
+    expect(hl!.text).not.toContain("above"); // the highlight ends before it
+    expect(hl!.text).not.toContain("Another line");
     expect(hl).toMatchObject({ page: 3, note: "check the courier clause" });
     // 72,700–712 bottom-left on a 792pt page is 80pt from the top.
     expect(hl!.rects[0]).toEqual({ x: 72, y: 80, width: 228, height: 12 });
@@ -74,6 +89,7 @@ describe("an exported PDF with evidence, opened again (v32)", () => {
   it("restores once, and never over work the document already has", async () => {
     openExport();
     await loadMarks(PATH, "sha:copy", "s1");
+    await loadFindings(PATH, "sha:copy");
     await restoreEvidence(PATH);
     expect(await restoreEvidence(PATH)).toBe(0);
     expect(getMarks(PATH)).toHaveLength(2);
@@ -83,14 +99,26 @@ describe("an exported PDF with evidence, opened again (v32)", () => {
     store.reset();
     openExport();
     await loadMarks(PATH, "sha:copy", "s1");
+    await loadFindings(PATH, "sha:copy");
     addMark(PATH, { page: 1, rects: [{ x: 1, y: 1, width: 5, height: 5 }], text: "mine", stamp: "s1" });
     expect(await restoreEvidence(PATH)).toBe(0);
   });
 
-  it("waits for the stored marks before restoring", async () => {
+  it("waits for both the stored marks and the stored findings before restoring", async () => {
     openExport();
     expect(await restoreEvidence(PATH)).toBe(0);
     await loadMarks(PATH, "sha:copy", "s1");
+    expect(await restoreEvidence(PATH)).toBe(0);
+    await loadFindings(PATH, "sha:copy");
     expect(await restoreEvidence(PATH)).toBe(2);
+  });
+
+  it("never restores over findings the document already has (Codex on #208)", async () => {
+    openExport();
+    await loadMarks(PATH, "sha:copy", "s1");
+    await loadFindings(PATH, "sha:copy");
+    addFinding(PATH, { pages: [3], claim: "Notice is by courier.", evidence: "by courier", stamp: "s1" });
+    expect(await restoreEvidence(PATH)).toBe(0);
+    expect(getMarks(PATH)).toHaveLength(0);
   });
 });

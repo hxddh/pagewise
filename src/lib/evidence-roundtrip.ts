@@ -1,8 +1,9 @@
 import { docCache } from "./doc-cache";
-import { getFindings } from "./finding-store";
+import { findingsLoaded, getFindings } from "./finding-store";
+import { pageRuns } from "./finding-anchors";
 import { getMarks, importMarks, marksLoaded, type NewMark } from "./mark-store";
 import { getPageGeometry } from "./pdf";
-import type { PdfRect } from "./types";
+import type { PdfRect, TextItemRect } from "./types";
 
 /**
  * The "PDF with evidence" export, opened again (v32).
@@ -25,7 +26,8 @@ const restored = new Set<string>();
 export async function restoreEvidence(path: string): Promise<number> {
   const doc = docCache.get(path);
   const notes = doc?.evidence;
-  if (!doc || !notes || notes.length === 0 || !marksLoaded(path)) return 0;
+  // Both halves of the reader's work must be in before "no work of its own" means anything (Codex on #208).
+  if (!doc || !notes || notes.length === 0 || !marksLoaded(path) || !findingsLoaded(path)) return 0;
   const key = `${path}\u0000${doc.stamp ?? ""}`;
   if (restored.has(key)) return 0;
   if (getMarks(path).length > 0 || getFindings(path).length > 0) return 0;
@@ -39,18 +41,49 @@ export async function restoreEvidence(path: string): Promise<number> {
     // Annotations are absolute and bottom-left; marks are offsets from the visible box, top-left.
     const toView = (r: PdfRect): PdfRect => ({ x: r.x - left, y: top - (r.y + r.height), width: r.width, height: r.height });
     const rects = (note.rects && note.rects.length > 0 ? note.rects : [note.rect]).map(toView);
+    const covered = note.quoted || coveredText((await pageRuns(path, note.page).catch(() => null))?.items ?? [], note.rects?.length ? note.rects : [note.rect]);
     inputs.push({
       page: note.page,
       rects,
-      text: note.quoted,
+      text: covered,
       note: note.contents,
       stamp: doc.stamp ?? "",
       ...(note.subtype === "Square" ? { kind: "region" as const } : {}),
     });
   }
   // The document may have changed while geometry was read.
-  if (docCache.get(path)?.stamp !== doc.stamp || getMarks(path).length > 0) return 0;
+  if (docCache.get(path)?.stamp !== doc.stamp || getMarks(path).length > 0 || getFindings(path).length > 0) return 0;
   return importMarks(path, inputs);
+}
+
+/**
+ * The words a highlight covers, read back from the page (Codex on #208): the export writes the note, not
+ * the quotation, so a restored mark would otherwise carry no text. Each run on the same line as a
+ * rectangle gives the share of its characters the rectangle spans. Absolute, bottom-left coordinates.
+ */
+export function coveredText(items: readonly TextItemRect[], rects: readonly PdfRect[]): string {
+  const parts: string[] = [];
+  for (const r of rects) {
+    const line = items
+      .filter((it) => {
+        const overlapY = Math.min(it.rect.y + it.rect.height, r.y + r.height) - Math.max(it.rect.y, r.y);
+        return overlapY >= Math.min(it.rect.height, r.height) * 0.5;
+      })
+      .sort((a, b) => a.rect.x - b.rect.x)
+      .map((it) => {
+        const from = Math.max(it.rect.x, r.x);
+        const to = Math.min(it.rect.x + it.rect.width, r.x + r.width);
+        if (to <= from || it.rect.width <= 0) return "";
+        const chars = [...it.text];
+        const a = Math.round(((from - it.rect.x) / it.rect.width) * chars.length);
+        const b = Math.round(((to - it.rect.x) / it.rect.width) * chars.length);
+        return chars.slice(a, b).join("").trim();
+      })
+      .filter(Boolean)
+      .join(" ");
+    if (line) parts.push(line);
+  }
+  return parts.join(" ").replace(/\s+/g, " ").trim();
 }
 
 /** Test seam. */
