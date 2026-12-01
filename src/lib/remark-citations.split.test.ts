@@ -37,3 +37,16 @@ describe("prose around a rejoined marker", () => {
     expect(text).not.toContain("tail &amp; text.\"}");
   });
 });
+
+describe("ordinary brackets around Markdown", () => {
+  it("are left as parsed", () => {
+    const md = "财税〔[2024](https://example.com)〕3号 and 〔*note*〕.";
+    const proc = unified().use(remarkParse).use(remarkGfm).use(remarkCitations as never);
+    const tree = proc.runSync(proc.parse(md), { value: md } as never) as any;
+    const types: string[] = [];
+    const walk = (n: any) => { types.push(n.type); (n.children ?? []).forEach(walk); };
+    walk(tree);
+    expect(types).toContain("link");
+    expect(types).toContain("emphasis");
+  });
+});

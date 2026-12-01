@@ -184,7 +184,9 @@ function rejoinSplitMarkers(children: MdNode[], source: string): MdNode[] {
     const open = raw.lastIndexOf(CITATION_OPEN);
     const closeAt = open >= 0 && !raw.slice(open).includes(CITATION_CLOSE) ? source.indexOf(CITATION_CLOSE, end) : -1;
     const lineEnd = source.indexOf("\n", end);
-    const j = closeAt < 0 || (lineEnd >= 0 && lineEnd < closeAt) ? -1 : children.findIndex((c, k) => k > i && (offsetOf(c, "end") ?? -1) > closeAt);
+    // Only a marker: "财税〔[2024](x)〕3号" is a bracket around a link, and stays as parsed.
+    const marker = closeAt >= 0 && parseCitation(source.slice(start! + open + 1, closeAt)) !== null;
+    const j = !marker || (lineEnd >= 0 && lineEnd < closeAt) ? -1 : children.findIndex((c, k) => k > i && (offsetOf(c, "end") ?? -1) > closeAt);
     if (j < 0) {
       out.push(child);
       continue;
