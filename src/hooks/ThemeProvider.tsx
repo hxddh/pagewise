@@ -22,7 +22,6 @@ interface ThemeContextValue {
   theme: ThemeMode;
   resolved: ResolvedTheme;
   setTheme: (theme: ThemeMode) => Promise<void>;
-  cycleTheme: () => Promise<void>;
   reloadPreferences: () => Promise<AppPreferences>;
 }
 
@@ -64,21 +63,6 @@ export function ThemeProvider({ children }: { children: ReactNode }) {
     applyTheme(resolveTheme(theme));
   }, []);
 
-  const cycleTheme = useCallback(async () => {
-    const order: ThemeMode[] = ["dark", "night", "light", "paper", "system"];
-    const current = preferences?.theme ?? "dark";
-    const currentResolved = resolveTheme(current);
-    let idx = (order.indexOf(current) + 1) % order.length;
-    let nextTheme = order[idx]!;
-    // Skip a redundant visual step when `system` resolves to the exact same
-    // appearance the reader is already seeing (or leaving `system` into it).
-    if (resolveTheme(nextTheme) === currentResolved && order.length > 1) {
-      idx = (idx + 1) % order.length;
-      nextTheme = order[idx]!;
-    }
-    await setTheme(nextTheme);
-  }, [preferences?.theme, setTheme]);
-
   const reloadPreferences = useCallback(async () => {
     const prefs = await loadPreferences();
     setPreferences(prefs);
@@ -90,10 +74,9 @@ export function ThemeProvider({ children }: { children: ReactNode }) {
       theme: preferences?.theme ?? "dark",
       resolved,
       setTheme,
-      cycleTheme,
       reloadPreferences,
     }),
-    [preferences?.theme, resolved, setTheme, cycleTheme, reloadPreferences],
+    [preferences?.theme, resolved, setTheme, reloadPreferences],
   );
 
   return <ThemeContext.Provider value={value}>{children}</ThemeContext.Provider>;

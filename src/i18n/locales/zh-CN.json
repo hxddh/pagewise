@@ -136,8 +136,6 @@
     "staleFile": "文件在部分标记之后被改动过，它们可能已经指错了地方。",
     "staleMark": "创建于此文件的较早版本，可能已经指错了地方。",
     "regionMode": "框选标记（拖出一个框，Esc 退出）",
-    "noteSelection": "批注",
-    "citeSelection": "引用",
     "regionPill": "在页面上拖框选择区域 · 按 Esc 退出",
     "strike": "划掉",
     "unstrike": "恢复",
@@ -412,9 +410,7 @@
     "stopGen": "停止生成",
     "toggleAgent": "收起助手面板",
     "showAgent": "展开助手面板",
-    "cycleTheme": "切换主题",
     "openSettings": "打开设置",
-    "switchLang": "切换语言",
     "recent": "最近使用",
     "firstOpenHint": "提示：输入关键词可筛选命令",
     "walkConversation": "上一条 / 下一条消息",
@@ -423,6 +419,8 @@
     "focusComposer": "聚焦提问输入框",
     "copyCitation": "复制选中文字与页码出处",
     "export": "导出…",
+    "keepLatest": "保留最新回答",
+    "exportReport": "导出报告",
     "zen": "专注模式：隐藏界面"
   },
   "toast": {

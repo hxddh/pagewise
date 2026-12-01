@@ -20,7 +20,6 @@ function mount(activeDocName: string | null) {
       messages: [],
       busy: false,
       agentOpen: true,
-      previewPage: 2,
       totalPages: 5,
       onOpenDocument: noop,
       onOpenSettings: noop,
@@ -28,8 +27,10 @@ function mount(activeDocName: string | null) {
       onToggleZen: noop,
       onClearChat: noop,
       onStop: noop,
-      onCycleTheme: noop,
       onOpenExport: noop,
+      onOpenRecord: noop,
+      onExportReport: noop,
+      canExportReport: false,
     }),
   );
 }

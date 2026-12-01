@@ -26,7 +26,6 @@ describe("command palette keyboard order", () => {
         messages: [{ id: "m", role: "user", parts: [] } as unknown as UIMessage],
         busy: false,
         agentOpen: true,
-        previewPage: 2,
         totalPages: 5,
         onOpenDocument: noop,
         onOpenSettings: noop,
@@ -34,8 +33,10 @@ describe("command palette keyboard order", () => {
         onToggleZen: noop,
         onClearChat: noop,
         onStop: noop,
-        onCycleTheme: noop,
         onOpenExport: noop,
+        onOpenRecord: noop,
+        onExportReport: noop,
+        canExportReport: false,
       }),
     );
     const commands = result.current.commands;

@@ -136,8 +136,6 @@
     "staleFile": "The file changed since some of these were made — they may sit in the wrong place now.",
     "staleMark": "Made against an earlier version of this file, so it may sit in the wrong place now.",
     "regionMode": "Mark a region (drag a box; Esc to exit)",
-    "noteSelection": "Note",
-    "citeSelection": "Cite",
     "regionPill": "Drag a box on the page · Esc to exit",
     "strike": "Strike out",
     "unstrike": "Restore",
@@ -412,9 +410,7 @@
     "stopGen": "Stop generation",
     "toggleAgent": "Hide assistant panel",
     "showAgent": "Show assistant panel",
-    "cycleTheme": "Cycle theme",
     "openSettings": "Open settings",
-    "switchLang": "Switch language",
     "recent": "Recent",
     "firstOpenHint": "Tip: type to filter commands",
     "walkConversation": "Previous / next message",
@@ -423,6 +419,8 @@
     "focusComposer": "Focus assistant input",
     "copyCitation": "Copy selected quote with citation",
     "export": "Export…",
+    "keepLatest": "Keep the latest answer",
+    "exportReport": "Export report",
     "zen": "Zen: hide the chrome"
   },
   "toast": {
