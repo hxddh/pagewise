@@ -413,7 +413,7 @@ export function resolveModel(settings: LlmSettings = DEFAULT_SETTINGS): Language
   const apiKey =
     settings.apiKey || (settings.provider === "ollama" ? "ollama" : "");
 
-  const modelId = settings.model || preset?.defaultModel || "gpt-4o-mini";
+  const modelId = settings.model?.trim() || preset?.defaultModel || "gpt-4o-mini";
 
   const client = createOpenAI({
     apiKey,

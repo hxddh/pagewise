@@ -1,4 +1,6 @@
 import { isToolModel } from "./model-capabilities";
+import en from "../i18n/locales/en.json";
+import zhCN from "../i18n/locales/zh-CN.json";
 import { PROVIDER_PRESETS, type LlmSettings } from "./types";
 
 /**
@@ -75,6 +77,8 @@ export function isImageInputError(error: unknown): boolean {
   const unwrapped = unwrapApiError(error);
   const msg = unwrapped instanceof Error ? unwrapped.message : String(unwrapped);
   const m = msg.toLowerCase();
+  // The transport hands the chat its error already worded for the reader (v31.4).
+  if ([en.llm.agentImageNotSupported, zhCN.llm.agentImageNotSupported].includes(msg.trim())) return true;
   if (m.includes("does not support image") || m.includes("image input")) return true;
   if (m.includes("failed to download image")) return true;
   if (m.includes("multimodal") && (m.includes("not support") || m.includes("unsupported"))) {

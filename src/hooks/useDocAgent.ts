@@ -223,8 +223,11 @@ export function useDocAgent(chatId: string | null = null) {
         emitReclaimedSteer(undelivered.join("\n"));
       }
 
+      // A deadline aborts inside the run: the stream then closes normally, so `isAbort` is false (v31.4).
+      const timedOut = consumeRunTimedOut();
+      if (timedOut) setSendError(new Error(tRef.current("agent.timedOut")));
       const meta = getPageWiseMetadata(message);
-      if (!isAbort && meta?.finishedAt == null) {
+      if (!isAbort && !timedOut && meta?.finishedAt == null) {
         setMessagesRef.current?.((prev) =>
           prev.map((m) => {
             if (m.id !== message.id) return m;
@@ -235,10 +238,9 @@ export function useDocAgent(chatId: string | null = null) {
             };
           }),
         );
-      } else if (isAbort) {
-        // Stopped by a deadline, not by the reader: say so, or a dead
+      } else if (isAbort || timedOut) {
+        // Stopped by a deadline, not by the reader: said above, or a dead
         // connection looks like a run the reader cancelled themselves.
-        if (consumeRunTimedOut()) setSendError(new Error(tRef.current("agent.timedOut")));
         setMessagesRef.current?.((prev) => {
           const next = prev
             .filter((m) => !(m.id === message.id && m.parts.length === 0))
@@ -443,10 +445,13 @@ export function useDocAgent(chatId: string | null = null) {
             return [...prev.slice(0, idx), ...prev.slice(idx + 1)];
           }
         }
-        const last = prev[prev.length - 1];
-        if (last?.role !== "user") return prev;
+        // The failed attempt may already have added its (empty) answer row: it goes with the question (v31.4).
+        let at = prev.length - 1;
+        while (at >= 0 && prev[at]?.role === "assistant") at -= 1;
+        const last = prev[at];
+        if (last?.role !== "user" || at < prev.length - 2) return prev;
         if (extractUserText(last) !== fallbackText.trim()) return prev;
-        return prev.slice(0, -1);
+        return prev.slice(0, at);
       });
     },
     [chat.setMessages],
@@ -607,8 +612,10 @@ export function useDocAgent(chatId: string | null = null) {
 
       // Reuse the original send's options: a Retry/Regenerate of a web-enabled
       // message must run with web search again, or the answer silently changes.
+      // The remembered send can only turn the page screenshot off: a reader told to switch it off
+      // after the model rejected it must not have it attached again on Retry (v31.4).
       const includeViewingPage =
-        lastSendOptionsRef.current?.includeViewingPage ?? opts.includeViewingPage;
+        opts.includeViewingPage === true && (lastSendOptionsRef.current?.includeViewingPage ?? true);
       const webSearch = lastSendOptionsRef.current?.webSearch ?? opts.webSearch === true;
       const sendOpts: SendDocumentMessageOptions = {
         ...opts,

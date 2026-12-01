@@ -251,7 +251,9 @@ describe("switching documents", () => {
         webSearch: false,
       });
     });
-    expect(lastContext()).toMatchObject({ includeViewingPage: true, webSearch: true });
+    // Web search is the question's; the page screenshot is the reader's setting now, which the
+    // image-rejection error tells them to turn off (v31.4).
+    expect(lastContext()).toMatchObject({ includeViewingPage: false, webSearch: true });
   });
 
   it("stops whatever the previous document was doing", () => {

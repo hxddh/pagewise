@@ -36,6 +36,8 @@ let currentGeneration = 0;
 /** Notes typed between a send and its `prepareCall` (agent lazy-load, settings) wait here (v31 R-16). */
 const NEXT_RUN = -1;
 let runOpen = false;
+/** Notes each run has accepted, delivered or not: the cap is per run (v31.4). */
+const accepted = new Map<number, number>();
 const reclaimListeners = new Set<(text: string) => void>();
 
 export function subscribeReclaimedSteer(fn: (text: string) => void): () => void {
@@ -60,6 +62,10 @@ export function emitReclaimedSteer(text: string): void {
 export function beginSteerRun(generation: number): void {
   currentGeneration = generation;
   runOpen = true;
+  for (const g of accepted.keys()) if (g !== generation && g !== NEXT_RUN) accepted.delete(g);
+  const early = accepted.get(NEXT_RUN) ?? 0;
+  accepted.delete(NEXT_RUN);
+  accepted.set(generation, (accepted.get(generation) ?? 0) + early);
   // Notes from a finished run are not carried forward — see the module note —
   // but notes typed while this one was starting are its own.
   queue = queue
@@ -76,9 +82,8 @@ export function beginSteerRun(generation: number): void {
 export function queueSteerNote(generation: number, text: string): string | null {
   const trimmed = text.trim().slice(0, MAX_STEER_CHARS);
   if (!trimmed) return null;
-  if (queue.filter((q) => q.generation === generation).length >= MAX_STEER_NOTES) {
-    return null;
-  }
+  if ((accepted.get(generation) ?? 0) >= MAX_STEER_NOTES) return null;
+  accepted.set(generation, (accepted.get(generation) ?? 0) + 1);
   queue.push({ generation, text: trimmed });
   return trimmed;
 }
@@ -124,6 +129,7 @@ export function reclaimUndeliveredNotes(): string[] {
 /** Drop a run's notes — the run ended, or the reader stopped it. */
 export function clearSteerNotes(generation?: number): void {
   queue = generation === undefined ? [] : queue.filter((q) => q.generation !== generation);
+  if (generation === undefined) accepted.clear();
 }
 
 /**

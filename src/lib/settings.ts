@@ -172,7 +172,7 @@ export function defaultProviderProfile(provider: ProviderId): ProviderProfile {
  */
 function normalizeProfile(provider: ProviderId, profile: ProviderProfile): ProviderProfile {
   const fallback = defaultProviderProfile(provider);
-  let model = typeof profile.model === "string" && profile.model ? profile.model : fallback.model;
+  let model = typeof profile.model === "string" && profile.model.trim() ? profile.model.trim() : fallback.model;
   let thinking = !!profile.thinkingEnabled;
   let verified = !!profile.connectionVerified;
   let baseURL = profile.baseURL;
