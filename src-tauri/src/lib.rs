@@ -20,8 +20,18 @@ use tauri::{Manager, State};
 
 use grants::AllowedPaths;
 
+/// A document that is no longer where it was (a recent file moved or deleted):
+/// coded like `doc_check`'s refusals so `open-error.ts` can say it in the reader's language.
+const FILE_MISSING: &str = "file-missing";
+
 fn canonicalize(path: &str) -> Result<PathBuf, String> {
-    std::fs::canonicalize(path).map_err(|e| format!("Invalid path: {e}"))
+    std::fs::canonicalize(path).map_err(|e| {
+        if e.kind() == std::io::ErrorKind::NotFound {
+            doc_check::coded(FILE_MISSING, e)
+        } else {
+            format!("Invalid path: {e}")
+        }
+    })
 }
 
 fn ensure_allowed(allowed: &AllowedPaths, path: &str) -> Result<PathBuf, String> {

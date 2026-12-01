@@ -128,7 +128,15 @@ export function useDocAgent(chatId: string | null = null) {
   const formatErrorRef = useRef<(error: unknown) => string>((error) =>
     formatAgentError(error),
   );
-  formatErrorRef.current = (error) => formatAgentError(error, t);
+  // The transport words a stream error once, in the language of that moment, and
+  // the SDK keeps only that text as chat.error. Remember what it was worded from,
+  // so the notice can be worded again after a language switch.
+  const streamErrorRef = useRef<{ raw: unknown; worded: string } | null>(null);
+  formatErrorRef.current = (error) => {
+    const worded = formatAgentError(error, t);
+    streamErrorRef.current = { raw: error, worded };
+    return worded;
+  };
   // Progress data parts carry an i18n key; translate with the current locale.
   // Read through a ref so the onData closure never holds a stale `t`.
   const tRef = useRef(t);
@@ -225,7 +233,7 @@ export function useDocAgent(chatId: string | null = null) {
 
       // A deadline aborts inside the run: the stream then closes normally, so `isAbort` is false (v31.4).
       const timedOut = consumeRunTimedOut();
-      if (timedOut) setSendError(new Error(tRef.current("agent.timedOut")));
+      if (timedOut) setSendError(Object.assign(new Error(tRef.current("agent.timedOut")), { i18nKey: "agent.timedOut" }));
       const meta = getPageWiseMetadata(message);
       if (!isAbort && !timedOut && meta?.finishedAt == null) {
         setMessagesRef.current?.((prev) =>
@@ -267,6 +275,9 @@ export function useDocAgent(chatId: string | null = null) {
   const sendingRef = useRef(false);
   const [sendPhase, setSendPhase] = useState(false);
   const sendGenRef = useRef(0);
+  /** True from handing the question to useChat until that send settles: Stop must reach the
+   *  chat even when the render the button belongs to still shows status "ready". */
+  const handedToChatRef = useRef(false);
   const pendingSendContextRef = useRef<AgentMessageContext | null>(null);
   const lastSendOptionsRef = useRef<{
     includeViewingPage: boolean;
@@ -529,7 +540,7 @@ export function useDocAgent(chatId: string | null = null) {
         let delivered = false;
         await sendWithImageFallback(
           { ...payload, messageId },
-          (p) => ((delivered = true), chat.sendMessage(p)),
+          (p) => ((delivered = true), (handedToChatRef.current = true), chat.sendMessage(p)),
           readSendError,
           clearSendError,
           () => rollbackOptimisticUser(messageId, text),
@@ -546,6 +557,8 @@ export function useDocAgent(chatId: string | null = null) {
         const err = e instanceof Error ? e : new Error(String(e));
         setSendError(err);
         return false;
+      } finally {
+        handedToChatRef.current = false;
       }
     },
     [
@@ -669,16 +682,22 @@ export function useDocAgent(chatId: string | null = null) {
   }, [chat.stop, chat.setMessages, chat.clearError]);
 
   const activeError = chat.error ?? sendError;
-  const errorMessage = useMemo(
-    () => (activeError ? formatAgentError(activeError, t) : undefined),
-    [activeError, t],
-  );
+  // Worded here, at render, in the current language: an error that arrives already
+  // worded (stream error, timeout) is worded again from what it was made of.
+  const errorMessage = useMemo(() => {
+    if (!activeError) return undefined;
+    const key = (activeError as Error & { i18nKey?: string }).i18nKey;
+    if (key) return t(key);
+    const stream = streamErrorRef.current;
+    if (stream && activeError.message === stream.worded) return formatAgentError(stream.raw, t);
+    return formatAgentError(activeError, t);
+  }, [activeError, t]);
 
   // User-facing Stop: chat.stop() ends an active stream; before the stream
   // starts, abort the pending send instead (calling abortPendingSend mid-stream
   // would bump the send generation and leave sendPhase stuck).
   const stopAll = useCallback(() => {
-    if (chat.status === "streaming" || chat.status === "submitted") {
+    if (handedToChatRef.current || chat.status === "streaming" || chat.status === "submitted") {
       chat.stop();
     } else {
       abortPendingSend();

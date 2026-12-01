@@ -11,7 +11,7 @@
  * past the renderer.
  */
 
-export type OpenErrorKind = "encrypted" | "damaged" | "tooLarge" | "unsupported";
+export type OpenErrorKind = "encrypted" | "damaged" | "tooLarge" | "unsupported" | "missing";
 
 export interface OpenError {
   kind: OpenErrorKind;
@@ -22,12 +22,13 @@ export interface OpenError {
 
 type Translate = (key: string, vars?: Record<string, string | number>) => string;
 
-/** The codes `doc_check.rs` emits. Keep the two lists the same. */
+/** The codes `doc_check.rs` emits, and `file-missing` from `lib.rs`'s `canonicalize`. Keep the lists the same. */
 const CODES: Record<string, OpenErrorKind> = {
   "pdf-encrypted": "encrypted",
   "pdf-damaged": "damaged",
   "file-too-large": "tooLarge",
   "unsupported-type": "unsupported",
+  "file-missing": "missing",
 };
 
 /** pdf.js exception names (`PasswordException`, `InvalidPDFException`). */
@@ -76,5 +77,7 @@ export function openErrorMessage(e: unknown, t: Translate): string | null {
         : t("errors.fileTooLargeUnknown");
     case "unsupported":
       return t("errors.unsupportedFile");
+    case "missing":
+      return t("errors.fileMissing");
   }
 }

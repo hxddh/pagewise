@@ -381,6 +381,51 @@ async function tapDeepseekResponse(settings: LlmSettings, res: Response): Promis
   return res;
 }
 
+/**
+ * OpenRouter reports a failure after streaming has begun as a frame with a
+ * top-level `error` *and* `choices: [{ finish_reason: "error" }]`. The SDK reads
+ * any frame with `choices` as an ordinary chunk, so the answer just stopped.
+ * Dropping `choices` from such frames lets the SDK see the error frame it is.
+ */
+export function rewriteOpenRouterErrorFrame(line: string): string {
+  if (!line.startsWith("data:") || !line.includes('"error"')) return line;
+  try {
+    const frame = JSON.parse(line.slice(5)) as Record<string, unknown>;
+    if (!frame || typeof frame !== "object" || !frame.error || !("choices" in frame)) return line;
+    delete frame.choices;
+    return `data: ${JSON.stringify(frame)}`;
+  } catch {
+    return line;
+  }
+}
+
+function rewriteOpenRouterErrorFrames(res: Response): Response {
+  const ct = (res.headers.get("content-type") ?? "").toLowerCase();
+  if (!ct.includes("text/event-stream") || !res.body) return res;
+  const decoder = new TextDecoder();
+  const encoder = new TextEncoder();
+  let buf = "";
+  const rewrite = new TransformStream<Uint8Array, Uint8Array>({
+    transform(chunk, controller) {
+      buf += decoder.decode(chunk, { stream: true });
+      const end = buf.lastIndexOf("\n");
+      if (end < 0) return;
+      const complete = buf.slice(0, end + 1);
+      buf = buf.slice(end + 1);
+      controller.enqueue(encoder.encode(complete.split("\n").map(rewriteOpenRouterErrorFrame).join("\n")));
+    },
+    flush(controller) {
+      buf += decoder.decode();
+      if (buf) controller.enqueue(encoder.encode(rewriteOpenRouterErrorFrame(buf)));
+    },
+  });
+  return new Response(res.body.pipeThrough(rewrite), {
+    status: res.status,
+    statusText: res.statusText,
+    headers: res.headers,
+  });
+}
+
 export function providerFetch(settings: LlmSettings): typeof fetch | undefined {
   if (settings.provider === "openai") return undefined;
   if (settings.provider === "custom" && !isDeepseekModel(settings)) return undefined;
@@ -395,7 +440,8 @@ export function providerFetch(settings: LlmSettings): typeof fetch | undefined {
       typeof init?.body === "string"
         ? transformProviderRequestBody(settings, init.body)
         : init?.body;
-    const res = await globalThis.fetch(input, { ...init, headers, body });
+    let res = await globalThis.fetch(input, { ...init, headers, body });
+    if (settings.provider === "openrouter") res = rewriteOpenRouterErrorFrames(res);
     return isDeepseekModel(settings) ? tapDeepseekResponse(settings, res) : res;
   };
 }
@@ -411,7 +457,7 @@ export function resolveModel(settings: LlmSettings = DEFAULT_SETTINGS): Language
   const baseURL = resolveBaseURL(settings);
 
   const apiKey =
-    settings.apiKey || (settings.provider === "ollama" ? "ollama" : "");
+    settings.apiKey?.trim() || (settings.provider === "ollama" ? "ollama" : "");
 
   const modelId = settings.model?.trim() || preset?.defaultModel || "gpt-4o-mini";
 

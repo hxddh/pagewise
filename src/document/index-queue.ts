@@ -172,7 +172,8 @@ export function subscribeReadingProgress(listener: () => void): () => void {
  * leaves nothing to say and draws nothing.
  */
 export type ReadingProgress =
-  | { state: "reading"; page: number; total: number }
+  /** `page` is the page being read; `done` its position within the pass (1..total). */
+  | { state: "reading"; page: number; done: number; total: number }
   | { state: "stopped"; read: number; total: number; left: number };
 
 /**
@@ -213,12 +214,28 @@ function recordReadingStop(path: string, entry: QueueEntry): void {
  */
 export function readingProgress(path: string): ReadingProgress | null {
   const stopped = readingStops.get(path);
-  if (stopped) return { state: "stopped", ...stopped };
+  if (stopped) {
+    // Pages read on demand since the stop are not left any more: once none
+    // are, there is nothing to say and no "read the rest" to offer.
+    const doc = docCache.get(path);
+    const left = doc ? Math.min(stopped.left, sparsePages(doc, null).length) : stopped.left;
+    if (left > 0) return { state: "stopped", ...stopped, left };
+    readingStops.delete(path);
+  }
   const entry = queues.get(path);
   if (!entry || entry.pages.length === 0) return null;
-  const page = ocrQueueState(path).current ?? entry.current;
-  if (page === null) return null;
-  return { state: "reading", page, total: entry.pages.length };
+  // The page being read, and how far through this pass it is: a sweep resumed at
+  // page 120 of a scan reads "page 122 (3 of 50)", never "page 122 of 50".
+  const at = (page: number | null) => (page === null ? -1 : entry.pages.indexOf(page));
+  const ocrAt = at(ocrQueueState(path).current);
+  const i = ocrAt >= 0 ? ocrAt : at(entry.current);
+  if (i < 0) return null;
+  return { state: "reading", page: entry.pages[i]!, done: i + 1, total: entry.pages.length };
+}
+
+/** A page got its text: a stopped sweep's "pages left" may have just changed. */
+function noteStoppedPageRead(path: string): void {
+  if (readingStops.has(path)) notifyProgress();
 }
 
 /**
@@ -330,8 +347,10 @@ function sweepWindow(
  * the one that matters here, not the sweep's CPU window.
  */
 function reindexPages(doc: LoadedDocument): number[] {
-  const all = docCache.getPages(doc.path).map((p) => p.page);
-  return all.slice(0, autoIndexCap);
+  // Only pages the vision model read are re-scanned: in a mixed document the
+  // first N pages are text-layer pages a re-scan would skip anyway.
+  const vision = docCache.getPages(doc.path).filter((p) => p.source === "vision").map((p) => p.page);
+  return vision.slice(0, autoIndexCap);
 }
 
 /** Pages an explicit whole-document index would have to send to vision. */
@@ -403,6 +422,7 @@ async function recognisePage(
   const read = await ocrPage(path, page, { signal, background });
   if (!read || read.text.trim().length < MIN_INDEX_CHARS || !current()) return null;
   docCache.upsertPageText(path, page, read.text.trim(), "ocr");
+  noteStoppedPageRead(path);
   return read;
 }
 
@@ -548,6 +568,7 @@ async function indexPage(
 
     if (text.trim().length >= MIN_INDEX_CHARS) {
       docCache.upsertPageText(path, page, text.trim(), "vision");
+      noteStoppedPageRead(path);
       clearIndexFailure(path, page);
       // This page cost a vision call — persist it so reopening the document
       // doesn't pay for it again.
@@ -840,11 +861,8 @@ export function reindexDocument(path: string): number {
   // outside the window — pages that keep their text and are never re-scanned, so
   // nothing looked wrong until the next open re-billed them.
   void forgetIndexedPages(path, pages);
-  // Only the vision-indexed pages are actually cleared; a page whose words came
-  // from the PDF's own text layer keeps them. Scheduling every page is still
-  // correct — indexPage returns early for any page that still has usable text,
-  // before it reaches the vision call — so the ones that kept their text cost
-  // nothing but a queue slot.
+  // Only the vision-indexed pages are in the window, cleared and re-scanned; a
+  // page whose words came from the PDF's own text layer or OCR keeps them.
   docCache.invalidateIndexedPageText(path, pages);
   // A re-scan is asked of the vision model: it does not stop at what OCR reads.
   scheduleIndex(fresh, { pages, visionBudget: null, skipOcr: true });

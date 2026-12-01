@@ -15,6 +15,8 @@ export interface PopulateOcrTextLayerOptions {
   geometry?: Pick<PageGeometry, "viewportWidth" | "viewportHeight" | "toViewportPoint">;
   /** Fallback PDF `[x0, y0, x1, y1]` box for unrotated `TextItemRect` words. */
   view?: readonly [number, number, number, number];
+  /** Draw even over native spans: the page's layer is only a stub its OCR words replace. */
+  overNative?: boolean;
 }
 
 interface PxBox {
@@ -165,7 +167,7 @@ export function populateOcrTextLayer(
   options?: PopulateOcrTextLayerOptions,
 ): number {
   if (!(pageWidthPx > 0 && pageHeightPx > 0)) return 0;
-  if (hasNativeTextSpans(container)) return 0;
+  if (!options?.overNative && hasNativeTextSpans(container)) return 0;
 
   for (const prev of Array.from(container.querySelectorAll("[data-ocr-word]"))) {
     prev.remove();

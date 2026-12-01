@@ -156,7 +156,8 @@ describe("v29.0 regressions", () => {
       toolCtx,
     )) as { startPage: number; endPage: number; text: string };
     expect(cont.startPage).toBe(2);
-    expect(cont.endPage).toBe(3);
+    // A section ends on the page its successor starts on (it may share it).
+    expect(cont.endPage).toBe(4);
     expect(cont.text).toContain("Revenue reached $42M.");
     expect(cont.text).not.toContain("Chapter 1 Intro");
 

@@ -31,6 +31,11 @@ export interface OcrWordIn {
   text: string;
   confidence: number;
   bbox: PixelBox;
+  /**
+   * Set flush against the word before it on the engine's own line, with no
+   * space between (a CJK/Latin boundary: "使用API接口"). Kept as printed.
+   */
+  glued?: boolean;
 }
 
 /** The subset of tesseract.js's `Page` this reads. */
@@ -132,7 +137,7 @@ function blocksOf(lines: string[][]): string[] {
 }
 
 /** A word in the upright frame (`rect`), carrying its PDF-space run (`out`). */
-type OcrWord = TextItemRect & { out: TextItemRect; turned: boolean };
+type OcrWord = TextItemRect & { out: TextItemRect; turned: boolean; glued?: boolean };
 
 interface OcrSubLine {
   items: TextItemRect[];
@@ -161,7 +166,7 @@ function buildSubLine(words: OcrWord[], paraId: number): OcrSubLine {
   let sumMidY = 0;
   let maxH = 0;
   for (const w of words) {
-    text = joinWords(text, w.text);
+    text = w.glued && text ? text + w.text : joinWords(text, w.text);
     minX = Math.min(minX, w.rect.x);
     maxX = Math.max(maxX, w.rect.x + w.rect.width);
     sumMidY += w.rect.y + w.rect.height / 2;
@@ -299,7 +304,7 @@ export function ocrPageFrom(page: OcrPageIn, toPdf: PixelToPdf): OcrPage {
           const rect = rectOf(word.bbox, upright);
           if (rect.width <= 0 || rect.height <= 0) continue;
           if (isNoiseSpeck(w, word.confidence, rect.width, rect.height)) continue;
-          lineWords.push({ text: w, rect, out: { text: w, rect: rectOf(word.bbox, toPdf) }, turned });
+          lineWords.push({ text: w, rect, out: { text: w, rect: rectOf(word.bbox, toPdf) }, turned, glued: word.glued });
           weighted += word.confidence * w.length;
           chars += w.length;
         }

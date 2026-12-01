@@ -184,11 +184,17 @@ function wordsOf(line: NativeLine): OcrWordIn[] {
   const tokens = [...text.matchAll(WORD)];
   const perChar = (x1 - x0) / Math.max(1, [...text].length);
   const starts = tokens.map((m) => [...text.slice(0, m.index)].length);
-  return tokens.map((m, i) => ({
-    text: m[0],
-    confidence: line.confidence * 100,
-    bbox: { x0: x0 + starts[i]! * perChar, x1: i + 1 < tokens.length ? x0 + starts[i + 1]! * perChar : x1, y0, y1 },
-  }));
+  return tokens.map((m, i) => {
+    // No space before it in the engine's line ("使用API接口"): the text keeps it that way.
+    const prev = tokens[i - 1];
+    const glued = prev !== undefined && prev.index! + prev[0].length === m.index;
+    return {
+      text: m[0],
+      confidence: line.confidence * 100,
+      bbox: { x0: x0 + starts[i]! * perChar, x1: i + 1 < tokens.length ? x0 + starts[i + 1]! * perChar : x1, y0, y1 },
+      ...(glued ? { glued } : {}),
+    };
+  });
 }
 
 /** The engine's lines in the shape `ocrPageFrom` reads. */

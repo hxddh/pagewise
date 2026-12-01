@@ -1050,35 +1050,57 @@ export async function getPdfPageLabels(
   }
 }
 
+/** Rust's `inspect::MAX_OUTLINE_ENTRIES`: the same bound on every outline source. */
+export const MAX_PDF_OUTLINE_ENTRIES = 1_000;
+
 /**
  * Flatten a PDF's native bookmark/outline tree (pdf.js getOutline) into a
  * bounded list of { title, page, level }, so the agent can navigate by section
  * instead of scanning per-page previews. Returns [] when the PDF has no outline
  * or on any failure (e.g. an image document).
+ *
+ * A tree over the bound keeps whole levels, shallowest first: cutting it in
+ * document order would drop the last chapters and run the last kept bookmark's
+ * section to the end of the book, because its true successor is gone. With
+ * whole levels every kept heading's successor at its own level or shallower is
+ * kept too, so section ranges stay exact. A tree whose top level alone is over
+ * the bound returns [] and the document's other outlines are used instead.
  */
-export async function getPdfOutline(path: string, maxEntries = 100): Promise<PdfBookmark[]> {
+export async function getPdfOutline(
+  path: string,
+  maxEntries = MAX_PDF_OUTLINE_ENTRIES,
+): Promise<PdfBookmark[]> {
   try {
     const doc = await getPdfDocument(path);
     const tree = await doc.getOutline();
     if (!tree || tree.length === 0) return [];
-    const rawItems: Array<{ title: string; dest: unknown; level: number }> = [];
+    const allItems: Array<{ title: string; dest: unknown; level: number }> = [];
     const collect = (
       nodes: Awaited<ReturnType<PDFDocumentProxy["getOutline"]>>,
       level: number,
     ): void => {
       if (!nodes) return;
       for (const node of nodes) {
-        if (rawItems.length >= maxEntries) return;
         const title = (node.title ?? "").replace(/\s+/g, " ").trim().slice(0, 200);
         if (title) {
-          rawItems.push({ title, dest: node.dest, level });
+          allItems.push({ title, dest: node.dest, level });
         }
-        if (node.items?.length && rawItems.length < maxEntries) {
+        if (node.items?.length) {
           collect(node.items, level + 1);
         }
       }
     };
     collect(tree, 0);
+    let rawItems = allItems;
+    if (allItems.length > maxEntries) {
+      // The deepest level whose whole tree down to it fits.
+      let maxLevel = -1;
+      while (allItems.filter((item) => item.level <= maxLevel + 1).length <= maxEntries) {
+        maxLevel += 1;
+      }
+      if (maxLevel < 0) return [];
+      rawItems = allItems.filter((item) => item.level <= maxLevel);
+    }
     return await Promise.all(
       rawItems.map(async (item) => ({
         title: item.title,

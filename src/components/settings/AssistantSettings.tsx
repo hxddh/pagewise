@@ -176,7 +176,8 @@ export function AssistantSettings({
     setTesting(true);
     setError(null);
     try {
-      const draft = { ...settings, apiKey: apiKeyTouched ? apiKeyDraft : settings.apiKey };
+      // The key as it will be saved: a pasted key often brings a newline or spaces.
+      const draft = { ...settings, apiKey: (apiKeyTouched ? apiKeyDraft : settings.apiKey).trim() };
       const modelError = validateModel(draft, t);
       if (modelError) throw new Error(modelError);
       const reply = await testConnection(draft, t);

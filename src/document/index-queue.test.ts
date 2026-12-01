@@ -165,6 +165,13 @@ function seed(path: string, pageCount: number, kind = "pdf"): LoadedDocument {
   return docCache.get(path) as LoadedDocument;
 }
 
+/** A scan the vision model has already read, page by page — what a re-index re-scans. */
+function seedVisionRead(path: string, pageCount: number): LoadedDocument {
+  const doc = seed(path, pageCount);
+  for (const p of doc.pages) Object.assign(p, { text: `vision text of page ${p.page} `.repeat(3), source: "vision" });
+  return doc;
+}
+
 function eventsFor(path: string, page: number) {
   return h.events.filter((e) => e.path === path && e.page === page);
 }
@@ -225,7 +232,7 @@ describe("scheduleIndex", () => {
 describe("reindexDocument (H3 — bounded invalidate)", () => {
   it("clears and rescans exactly the same page set, capped at DEFAULT_AUTO_INDEX_PAGES", async () => {
     const path = uniquePath();
-    seed(path, DEFAULT_AUTO_INDEX_PAGES + 10); // 60 pages
+    seedVisionRead(path, DEFAULT_AUTO_INDEX_PAGES + 10); // 60 pages
 
     reindexDocument(path);
 
@@ -257,7 +264,7 @@ describe("reindexDocument (H3 — bounded invalidate)", () => {
     // next open: 150 paid pages of a 200-page scan, thrown away by changing a
     // setting.
     const path = uniquePath();
-    seed(path, DEFAULT_AUTO_INDEX_PAGES + 10);
+    seedVisionRead(path, DEFAULT_AUTO_INDEX_PAGES + 10);
 
     const scheduled = reindexDocument(path);
     expect(scheduled).toBe(DEFAULT_AUTO_INDEX_PAGES);
@@ -662,7 +669,7 @@ describe("local OCR first (14.0)", () => {
   it("re-scans with vision when asked, not with OCR", async () => {
     h.ocr.enabled = true;
     const path = uniquePath();
-    seed(path, 2);
+    seedVisionRead(path, 2);
     h.ocr.pages.set(1, readWell);
     h.ocr.pages.set(2, readWell);
 

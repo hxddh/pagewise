@@ -87,7 +87,10 @@ export function useDebouncedSave({
   }, [buildToSave]);
 
   useEffect(() => {
-    if (!loaded || !dirty) return;
+    // A key being typed is saved when the field loses focus (or on Test / provider
+    // switch / unmount), never on a pause: the save clears the field, and a
+    // half-typed key would replace the stored one.
+    if (!loaded || !dirty || apiKeyTouched) return;
     const id = window.setTimeout(() => {
       void persist();
     }, 400);

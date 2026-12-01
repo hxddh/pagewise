@@ -11,18 +11,20 @@ const outline: DocHeading[] = [
 ];
 
 describe("sectionRange", () => {
-  it("ends a section on the page before the next heading", () => {
+  it("ends a section on the page the next heading starts on", () => {
+    // A heading rarely sits at the top of its page: the tail of the section
+    // before it shares that page, so the shared page belongs to both.
     expect(sectionRange(outline, 2, 117)).toEqual({
       title: "1.2 Metrische Räume",
       startPage: 10,
-      endPage: 17,
+      endPage: 18,
     });
   });
 
   it("does not let a subsection end its parent", () => {
     // "1 Topologische Grundbegriffe" runs through its own subsections, to the
     // next level-1 heading.
-    expect(sectionRange(outline, 0, 117)?.endPage).toBe(17);
+    expect(sectionRange(outline, 0, 117)?.endPage).toBe(18);
   });
 
   it("runs the last section to the end of the document", () => {
@@ -68,6 +70,29 @@ describe("findSectionIndex", () => {
   it("prefers the shortest heading that contains the request", () => {
     // "Topologische" appears in both a level-1 and a level-2 heading.
     expect(findSectionIndex(outline, "Topologische Räume")).toBe(1);
+  });
+
+  it("prefers the longest heading a loosely worded request contains", () => {
+    const methods: DocHeading[] = [
+      { title: "Methods", page: 2, level: 1 },
+      { title: "Statistical Methods", page: 6, level: 2 },
+    ];
+    expect(findSectionIndex(methods, "Statistical Methods section")).toBe(1);
+    expect(findSectionIndex(methods, "the methods")).toBe(0);
+  });
+
+  it("picks among same-titled headings the one whose section holds the given page", () => {
+    const exercises: DocHeading[] = [
+      { title: "Chapter 1", page: 1, level: 1 },
+      { title: "Exercises", page: 3, level: 2 },
+      { title: "Chapter 2", page: 5, level: 1 },
+      { title: "Exercises", page: 8, level: 2 },
+    ];
+    expect(findSectionIndex(exercises, "Exercises")).toBe(1);
+    expect(findSectionIndex(exercises, "Exercises", { page: 9, totalPages: 10 })).toBe(3);
+    expect(findSectionIndex(exercises, "exercises", { page: 4, totalPages: 10 })).toBe(1);
+    // A page in neither keeps the first.
+    expect(findSectionIndex(exercises, "Exercises", { page: 1, totalPages: 10 })).toBe(1);
   });
 
   it("reports no match rather than picking something arbitrary", () => {

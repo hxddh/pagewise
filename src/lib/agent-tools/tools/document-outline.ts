@@ -1,6 +1,7 @@
 import { tool } from "ai";
 import { z } from "zod";
 import { docCache } from "../../doc-cache";
+import { waitForDocumentExtraction } from "../../load-document";
 import { MIN_INDEX_CHARS } from "../../page-text-merge";
 import { pagesWithFigures } from "../../read-figure";
 import { pagesWithLinks } from "../../page-links";
@@ -37,6 +38,8 @@ export function createDocumentOutlineTool(
         () => budget.gen,
         async ({ previews = false, pageStats = false }, options, runGen) => {
           const path = R.activeDocPath(options);
+          // During fast-shell extraction the cache holds empty pages and no outline.
+          await waitForDocumentExtraction(path);
           const doc = R.requireLoadedDoc(path);
           if (budget.used >= budget.max) {
             return { budgetExceeded: true, note: R.BUDGET_NOTE };

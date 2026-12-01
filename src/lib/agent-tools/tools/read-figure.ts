@@ -5,6 +5,7 @@ import { getRunOrActiveReaderSelection } from "../../active-selection";
 import { describeFigure, describeFigureOrPage, figuresOnPage, viewRectToPdfRect } from "../../read-figure";
 import { getAgentRunAbortSignal } from "../../agent-abort";
 import { throwIfAborted } from "../../abort-utils";
+import { waitForDocumentExtraction } from "../../load-document";
 import * as R from "../reading";
 import type { ReadBudget } from "../reading";
 
@@ -46,6 +47,8 @@ export function createReadFigureTool(
       () => budget.gen,
       async ({ page, index = R.DEFAULT_FIGURE_INDEX, fullPage = false, question }, options, runGen) => {
         const path = R.activeDocPath(options);
+        // During fast-shell extraction the cache holds empty pages and no outline.
+        await waitForDocumentExtraction(path);
         const doc = R.requireLoadedDoc(path);
         R.assertPageInBounds(doc, page);
         if (budget.used >= budget.max) {

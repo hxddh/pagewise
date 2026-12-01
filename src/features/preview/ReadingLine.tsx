@@ -62,7 +62,7 @@ export function ReadingLine({ path, onReadRest }: { path: string; onReadRest?: (
   return (
     <div className="preview-reading-line">
       <span className="preview-reading-text">
-        {t("preview.readingPageOf", { page: progress.page, count: progress.total })}
+        {t("preview.readingPageOf", { page: progress.page, done: progress.done, count: progress.total })}
       </span>
       <Button
         variant="ghost"

@@ -145,6 +145,9 @@ export function decodeOcrDoc(json: string, langs: OcrSection): StoredOcrPage[] {
 
 export async function readOcrDoc(identity: string, langs: OcrSection): Promise<StoredOcrPage[]> {
   try {
+    // A write still queued for this file (a reload's flush of pages read in
+    // the last few seconds) lands first: reading past it loses those pages.
+    await writes.get(identity);
     const json = await invokeCmd<string | null>("ocr_cache_read", { identity });
     return json ? decodeOcrDoc(json, langs) : [];
   } catch {
