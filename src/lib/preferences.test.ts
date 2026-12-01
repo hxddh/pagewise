@@ -67,3 +67,11 @@ describe("sanitizePreferences — scan budgets", () => {
     expect(mixed.agentScanPages).toBe(50);
   });
 });
+
+describe("sanitizePreferences — a file from before 32.0", () => {
+  it("loads, and drops the usage-line switch that no longer exists", () => {
+    const prefs = sanitizePreferences({ showUsageLine: true, localOcr: false });
+    expect(prefs.localOcr).toBe(false);
+    expect("showUsageLine" in prefs).toBe(false);
+  });
+});

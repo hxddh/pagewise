@@ -27,7 +27,6 @@ import { activeFindings, subscribeFindings } from "./lib/finding-store";
 import { useAppCommands } from "./hooks/useAppCommands";
 import { useFollowAgent } from "./hooks/useFollowAgent";
 import { useWorkbenchOverlays } from "./hooks/useWorkbenchOverlays";
-import { useTheme } from "./hooks/useTheme";
 import { useWorkbenchPrefs } from "./hooks/useWorkbenchPrefs";
 import { openableRecentFiles } from "./lib/recent-files";
 import { getMarks, subscribeMarks } from "./lib/mark-store";
@@ -104,7 +103,6 @@ function AppContent() {
   const { t } = useI18n();
   const { showToast } = useToast();
   const s = useWorkbench();
-  const { cycleTheme } = useTheme();
   const prefs = useWorkbenchPrefs();
   const overlays = useWorkbenchOverlays(s.assistant.shell.setSettingsOpen);
 
@@ -381,12 +379,25 @@ function AppContent() {
     [s.assistant.exports],
   );
 
+  // The core loop from the palette (v32): the Record, keep the latest answer, the report.
+  const openRecord = useCallback(() => {
+    setZen(false);
+    setPanelTab("record");
+    s.assistant.setOpen(true, false);
+  }, [s.assistant.setOpen]);
+  const onKept = useCallback(
+    (count: number) => {
+      if (count > 0) showToast(t("record.kept"), "default");
+    },
+    [showToast, t],
+  );
+
   const { commands, paletteOpen, setPaletteOpen } = useAppCommands({
     activeDocName: doc?.name ?? null,
+    activeDocPath: doc?.path ?? null,
     messages: agent.messages.list,
     busy: agentBusy,
     agentOpen: s.assistant.open,
-    previewPage: s.document.page,
     totalPages: doc?.totalPages ?? 1,
     onOpenDocument: s.library.openFileDialog,
     onOpenSettings: overlays.openSettings,
@@ -394,8 +405,9 @@ function AppContent() {
     onToggleZen: toggleZen,
     onClearChat: overlays.openClearConfirm,
     onStop: agent.run.stop,
-    onCycleTheme: () => void cycleTheme(),
     onOpenExport: openExport,
+    onOpenRecord: openRecord,
+    onKept,
   });
 
   useEffect(() => {

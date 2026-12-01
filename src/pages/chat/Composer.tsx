@@ -1,6 +1,5 @@
 import type { RefObject } from "react";
 import { useEffect, useRef, useState } from "react";
-import { Globe } from "lucide-react";
 import { useI18n } from "../../i18n";
 import { Button } from "../../components/ui/Button";
 import { TextArea } from "../../components/ui/Field";
@@ -30,7 +29,7 @@ export interface ComposerProps {
    * Attempt a send. Resolves true when the text left the composer — a new run
    * started, or a correction reached the run already going.
    */
-  onSend: (text: string, options: { webSearch: boolean }) => Promise<boolean>;
+  onSend: (text: string) => Promise<boolean>;
   /** A stream is open; agentBusy is any run at all (incl. the send phase). */
   busy: boolean;
   agentBusy: boolean;
@@ -38,8 +37,6 @@ export interface ComposerProps {
   loading: boolean;
   hasApiKey: boolean;
   hasDocument: boolean;
-  /** This provider's model can search the web natively (OpenRouter). */
-  webSearchAvailable: boolean;
   onStop: () => void;
   /** The textarea, so "Ask about this" can put the caret in it. */
   textareaRef: RefObject<HTMLTextAreaElement | null>;
@@ -49,8 +46,7 @@ const COMPOSER_MAX_HEIGHT = 200;
 
 /**
  * The input, and everything that is about the input: the once-only keyboard
- * line, the per-message web opt-in (re-armed when a send fails untouched),
- * the height driven by the draft, and the late-correction hand-back. The send
+ * line, the height driven by the draft, and the late-correction hand-back. The send
  * itself is the panel's — whether a correction goes to the running agent or
  * starts a run of its own is about the run, not the box.
  */
@@ -63,16 +59,11 @@ export function Composer({
   loading,
   hasApiKey,
   hasDocument,
-  webSearchAvailable,
   onStop,
   textareaRef,
 }: ComposerProps) {
   const { t } = useI18n();
   const [showHint, setShowHint] = useState(() => !hasSeenComposerHint());
-  const [webForNext, setWebForNext] = useState(false);
-  // Bumped on every manual toggle click: a failed send re-arms the web choice
-  // only if the reader has not made a newer explicit one.
-  const webToggleSeqRef = useRef(0);
   const draftRef = useRef(draft);
   draftRef.current = draft;
 
@@ -97,13 +88,9 @@ export function Composer({
   async function submit() {
     const text = draft.trim();
     if (!text) return;
-    const seqAtSend = webToggleSeqRef.current;
-    const useWeb = webSearchAvailable && webForNext;
-    // The choice is spent on this message; a new one starts off.
-    if (webForNext) setWebForNext(false);
     let sent = false;
     try {
-      sent = await onSend(text, { webSearch: useWeb });
+      sent = await onSend(text);
     } catch {
       sent = false;
     }
@@ -111,11 +98,7 @@ export function Composer({
       // The one-time keyboard line under the input has done its job.
       markComposerHintSeen();
       setShowHint(false);
-      return;
     }
-    // Not sent: re-arm the failed send's web opt-in only if the reader hasn't
-    // clicked the toggle since — their newer explicit choice wins.
-    if (useWeb && webToggleSeqRef.current === seqAtSend) setWebForNext(true);
   }
 
   function handleSubmit(e: React.FormEvent) {
@@ -160,23 +143,6 @@ export function Composer({
         {/* Kept as an element either way: it is what holds the send button at
             the right edge of the footer. */}
         <span className="composer-hint">{showHint ? t("agent.hint") : null}</span>
-        {webSearchAvailable && hasDocument && (
-          <Button
-            variant="ghost"
-            size="md"
-            icon
-            className="web-toggle"
-            onClick={() => {
-              webToggleSeqRef.current += 1;
-              setWebForNext((v) => !v);
-            }}
-            aria-pressed={webForNext}
-            title={webForNext ? t("agent.webSearchOn") : t("agent.webSearchOff")}
-            aria-label={webForNext ? t("agent.webSearchOn") : t("agent.webSearchOff")}
-          >
-            <Globe size={15} />
-          </Button>
-        )}
         {(busy || agentBusy) && !draft.trim() ? (
           <Button variant="secondary" size="md" onClick={onStop}>
             {t("agent.stop")}

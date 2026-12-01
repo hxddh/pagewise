@@ -3,7 +3,10 @@ import { z } from "zod";
 import * as R from "../reading";
 import { placeFinding } from "../../finding-anchors";
 import { mismatchWhy } from "../../agent-citation-context";
+import { closedSince, untraceable } from "../finding-gate";
 import {
+  getFindings,
+  readerOwns,
   reviseFinding,
   resolveFindingId,
   findingHandle,
@@ -53,6 +56,19 @@ export function createReviseFindingTool() {
         // resolves to itself; an ambiguous prefix resolves to nothing, and the
         // refusal below is the same one an unknown id gets.
         const resolved = resolveFindingId(path, id);
+        // The reader's own entries, and ones they vouched for, are theirs to change (v32).
+        const owned = () => {
+          const target = resolved === null ? undefined : getFindings(path).find((f) => f.id === resolved);
+          return target && readerOwns(target)
+            ? { revised: false, reason: "the reader wrote or confirmed this entry; say what you found in your answer instead" }
+            : null;
+        };
+        if (owned()) return owned()!;
+        const refused = await untraceable(path, { pages, claim, evidence, stamp: doc.stamp ?? "" });
+        if (refused) return { revised: false, reason: refused };
+        if (closedSince(path, doc.stamp)) return { revised: false, reason: closedSince(path, doc.stamp)! };
+        // The reader may have confirmed or edited it while the pages were read (Codex on #208).
+        if (owned()) return owned()!;
         const finding =
           resolved === null
             ? null
@@ -94,11 +110,7 @@ export function createReviseFindingTool() {
                 // Struck-out text is said to be struck out, not missing (v31 R-02).
                 note: `Revised, but ${mismatchWhy(placement.unstated)} — call revise_finding again if inaccurate.`,
               }
-            : placement?.status === "absent"
-              ? {
-                  note: "Revised, but `evidence` was not found verbatim on the cited page(s) — verify exact wording.",
-                }
-              : {}),
+            : {}),
         };
       },
     ),

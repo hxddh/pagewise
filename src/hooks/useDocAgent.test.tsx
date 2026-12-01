@@ -199,20 +199,16 @@ describe("steerRun", () => {
 
 describe("switching documents", () => {
   it("drops the previous document's per-message options", async () => {
-    // These carry "send the page screenshot" and "use web search". They are
-    // remembered so a Retry re-runs the same way — but the memory has to end
-    // with the document, or A's choices silently apply to B's Regenerate.
+    // The remembered send can turn the page screenshot off for a Retry. The
+    // memory has to end with the document, or A's choice silently applies to
+    // B's Regenerate.
     h.messages = [user("u1", "question about A"), assistant("a1", "answer")];
     const { agent, switchTo } = mount("doc-a");
 
     await act(async () => {
-      await agent().run.send({
-        ...OPTS,
-        includeViewingPage: true,
-        webSearch: true,
-      });
+      await agent().run.send({ ...OPTS, includeViewingPage: false });
     });
-    expect(lastContext()).toMatchObject({ includeViewingPage: true, webSearch: true });
+    expect(lastContext()).toMatchObject({ includeViewingPage: false });
 
     switchTo("doc-b");
     h.messages = [user("u2", "question about B")];
@@ -223,37 +219,29 @@ describe("switching documents", () => {
         ...OPTS,
         path: "/docs/b.pdf",
         docName: "b.pdf",
-        includeViewingPage: false,
-        webSearch: false,
+        includeViewingPage: true,
       });
     });
 
-    // B's own choices, not the ones remembered from A.
-    expect(lastContext()).toMatchObject({ includeViewingPage: false, webSearch: false });
+    // B's own choice, not the one remembered from A.
+    expect(lastContext()).toMatchObject({ includeViewingPage: true });
   });
 
   it("still reuses this document's options for a regenerate", async () => {
     // The other half: clearing on switch must not break the thing the memory is
-    // for. A Retry of a web-enabled question has to run with web search again,
-    // or the answer silently changes.
+    // for. A question sent without the page screenshot is retried without it.
     h.messages = [user("u1", "question about A"), assistant("a1", "answer")];
     const { agent } = mount("doc-a");
 
     await act(async () => {
-      await agent().run.send({ ...OPTS, includeViewingPage: true, webSearch: true });
+      await agent().run.send({ ...OPTS, includeViewingPage: false });
     });
     h.contexts.length = 0;
 
     await act(async () => {
-      await agent().run.regenerate({
-        ...OPTS,
-        includeViewingPage: false,
-        webSearch: false,
-      });
+      await agent().run.regenerate({ ...OPTS, includeViewingPage: true });
     });
-    // Web search is the question's; the page screenshot is the reader's setting now, which the
-    // image-rejection error tells them to turn off (v31.4).
-    expect(lastContext()).toMatchObject({ includeViewingPage: false, webSearch: true });
+    expect(lastContext()).toMatchObject({ includeViewingPage: false });
   });
 
   it("stops whatever the previous document was doing", () => {

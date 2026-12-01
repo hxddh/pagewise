@@ -6,6 +6,8 @@ import { MIN_INDEX_CHARS } from "../../page-text-merge";
 import { searchForAgent, type AgentSearchHit } from "../../../document/search";
 import { formatSearchPreview } from "../../search-preview";
 import { emitAgentProgress } from "../../agent-progress";
+import { getMarks } from "../../mark-store";
+import { activeFindings } from "../../finding-store";
 import * as R from "../reading";
 import type { ReadBudget } from "../reading";
 
@@ -79,6 +81,19 @@ export function createSearchInDocumentTool(
               if (seenAcrossTerms.has(key)) continue;
               seenAcrossTerms.add(key);
               termHits.push({ page: a.page, snippet });
+            }
+            // And the reader's own marks and the record: what they and the assistant noted is searchable too (v32).
+            const notes = [
+              ...getMarks(path).map((m) => ({ page: m.page, tag: "mark", hay: [m.text, m.note].filter(Boolean).join(" — ") })),
+              ...activeFindings(path).map((f) => ({ page: f.pages[0]!, tag: "record", hay: f.claim })),
+            ];
+            for (const n of notes) {
+              if (!n.hay || !n.hay.toLowerCase().includes(lower)) continue;
+              const snippet = `[${n.tag}] ${n.hay}`.slice(0, 180);
+              const key = `${n.page}:${n.tag}:${snippet}`;
+              if (seenAcrossTerms.has(key)) continue;
+              seenAcrossTerms.add(key);
+              termHits.push({ page: n.page, snippet });
             }
             perTerm.push(termHits);
           }

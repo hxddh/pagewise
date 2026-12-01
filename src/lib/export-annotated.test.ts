@@ -49,7 +49,7 @@ describe("findingAnnotations", () => {
     expect(out.map((a) => a.id)).toEqual(["f-a", "f-c"]);
     expect(out[0]).toMatchObject({ page: 3, frame: "pdf", kind: "highlight", author: "PageWise" });
     expect(out[0]!.contents).toBe("claim a\n\nWording found on page 3");
-    expect(out[1]).toMatchObject({ author: "Reader", contents: "claim c\n\nChecked by the reader" });
+    expect(out[1]).toMatchObject({ author: "Reader · PageWise", contents: "claim c\n\nChecked by the reader" });
   });
 
   it("B16: writes a confirmed finding whose number the check doubted (16.0)", () => {

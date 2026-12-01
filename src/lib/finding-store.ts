@@ -364,6 +364,11 @@ function sortFindings(findings: Finding[]): Finding[] {
  * rename left the record stranded under the old path, which the reader saw as
  * "my notes are gone" though nothing on disk had been touched.
  */
+/** Whether this document's findings are in memory (loaded, or edited since). */
+export function findingsLoaded(path: string): boolean {
+  return findings.cached(path) !== null;
+}
+
 export async function loadFindings(path: string, identity?: string): Promise<Finding[]> {
   const unsaved = findings.reopen(path);
   if (unsaved) return unsaved;
@@ -509,13 +514,22 @@ export function addFinding(path: string, input: NewFinding): Finding | null {
  * opinion is `supersedes`, which takes the old claim out of `activeFindings`
  * while leaving it on screen with the reason it was overturned.
  */
+/** Written or confirmed by the reader: not the assistant's to revise (v32). */
+export function readerOwns(f: Pick<Finding, "author" | "confirmedAt">): boolean {
+  return f.author === "reader" || !!f.confirmedAt;
+}
+
 export function reviseFinding(
   path: string,
   id: string,
   input: Omit<NewFinding, "supersedes">,
 ): Finding | null {
   const existing = getFindings(path);
-  if (!existing.some((f) => f.id === id)) return null;
+  const target = existing.find((f) => f.id === id);
+  if (!target) return null;
+  // The reader's own entries, and ones they vouched for, are theirs to change — checked at the write,
+  // so a confirmation that lands while the assistant's evidence is read still holds (v32, Codex on #208).
+  if (readerOwns(target)) return null;
   // Revising something already revised would fork the history into two live
   // claims, and this record is a single timeline by design.
   if (isSuperseded(existing, id)) return null;

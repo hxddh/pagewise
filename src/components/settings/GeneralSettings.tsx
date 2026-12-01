@@ -108,7 +108,6 @@ export function GeneralSettings({
   const { theme, setTheme } = useTheme();
   const [autoIndexPages, setAutoIndexPages] = useState<number | null>(null);
   const [readingScale, setReadingScale] = useState<number | null>(null);
-  const [showUsageLine, setShowUsageLine] = useState(false);
   const [localOcr, setLocalOcr] = useState<boolean | null>(null);
 
   useEffect(() => {
@@ -116,7 +115,6 @@ export function GeneralSettings({
       setAutoIndexPages(p.autoIndexPages);
       setLocalOcr(p.localOcr);
       setReadingScale(p.readingScale);
-      setShowUsageLine(p.showUsageLine);
     });
   }, []);
 
@@ -156,12 +154,6 @@ export function GeneralSettings({
     setReadingScale(next);
     applyReadingScale(next);
     await patchPreferences({ readingScale: next });
-    await onPreferencesSaved?.();
-  }
-
-  async function onShowUsageLine(next: boolean) {
-    setShowUsageLine(next);
-    await patchPreferences({ showUsageLine: next });
     await onPreferencesSaved?.();
   }
 
@@ -255,8 +247,6 @@ export function GeneralSettings({
         onRefreshConnection={onRefreshConnection}
         includeViewingPageDefault={includeViewingPageDefault}
         onIncludeViewingPageDefaultChange={onIncludeViewingPageDefaultChange}
-        showUsageLine={showUsageLine}
-        onShowUsageLineChange={(value) => void onShowUsageLine(value)}
         plaintextKeysOnDisk={plaintextKeysOnDisk}
       />
     </div>

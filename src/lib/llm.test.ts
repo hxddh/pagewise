@@ -3,14 +3,10 @@ import { APICallError, RetryError, StreamProviderError } from "ai";
 import {
   __clearDeepseekReasoningCacheForTests,
   formatLlmError,
-  injectWebSearchPlugin,
   isImageInputError,
   providerFetch,
-  setWebSearchForRun,
-  takeWebSearchInjection,
   validateModel,
 } from "./llm";
-import { clearAgentRunAbortSignal, setAgentRunAbortSignal } from "./agent-abort";
 
 describe("formatLlmError", () => {
   it("does not read a status code inside another number (v31 R-18)", () => {
@@ -208,82 +204,6 @@ describe("validateModel", () => {
         model: "anthropic/claude-3.5-sonnet",
       }),
     ).toBeNull();
-  });
-});
-
-describe("injectWebSearchPlugin", () => {
-  it("adds the OpenRouter web plugin to a chat body", () => {
-    const out = JSON.parse(injectWebSearchPlugin(JSON.stringify({ model: "x", messages: [] })));
-    expect(out.plugins).toEqual([{ id: "web", max_results: 3 }]);
-    expect(out.model).toBe("x"); // existing fields preserved
-  });
-
-  it("appends to an existing plugins array and honors maxResults", () => {
-    const out = JSON.parse(
-      injectWebSearchPlugin(JSON.stringify({ plugins: [{ id: "other" }] }), 5),
-    );
-    expect(out.plugins).toEqual([{ id: "other" }, { id: "web", max_results: 5 }]);
-  });
-
-  it("returns a non-JSON body untouched", () => {
-    expect(injectWebSearchPlugin("not json")).toBe("not json");
-  });
-});
-
-describe("takeWebSearchInjection", () => {
-  afterEach(() => {
-    setWebSearchForRun(false);
-    clearAgentRunAbortSignal();
-  });
-
-  const streamedBody = JSON.stringify({ model: "x", stream: true, messages: [] });
-
-  it("injects once for a streamed agent request, then disarms for later steps", () => {
-    setWebSearchForRun(true);
-    setAgentRunAbortSignal(new AbortController().signal);
-
-    const first = takeWebSearchInjection(streamedBody);
-    expect(first).not.toBeNull();
-    expect(JSON.parse(first!).plugins).toEqual([{ id: "web", max_results: 3 }]);
-
-    // Steps 2..N carry a different body (more messages) and must not each
-    // trigger another billed search.
-    const step2Body = JSON.stringify({
-      model: "x",
-      stream: true,
-      messages: [{ role: "tool", content: "…" }],
-    });
-    expect(takeWebSearchInjection(step2Body)).toBeNull();
-  });
-
-  it("re-injects when the SDK retries the exact same first request", () => {
-    setWebSearchForRun(true);
-    setAgentRunAbortSignal(new AbortController().signal);
-
-    expect(takeWebSearchInjection(streamedBody)).not.toBeNull();
-    // A transient 429/5xx makes the SDK resend an identical body — the retry
-    // (the request that actually succeeds) must keep the plugin.
-    const retried = takeWebSearchInjection(streamedBody);
-    expect(retried).not.toBeNull();
-    expect(JSON.parse(retried!).plugins).toEqual([{ id: "web", max_results: 3 }]);
-  });
-
-  it("ignores non-streamed requests (connection tests) during a web run", () => {
-    setWebSearchForRun(true);
-    setAgentRunAbortSignal(new AbortController().signal);
-    const probe = JSON.stringify({ model: "x", messages: [{ role: "user", content: "ping" }] });
-    expect(takeWebSearchInjection(probe)).toBeNull();
-    // The opt-in stays armed for the actual agent request.
-    expect(takeWebSearchInjection(streamedBody)).not.toBeNull();
-  });
-
-  it("does nothing outside an agent run or without the opt-in", () => {
-    setWebSearchForRun(true);
-    expect(takeWebSearchInjection(streamedBody)).toBeNull(); // no run signal
-
-    setWebSearchForRun(false);
-    setAgentRunAbortSignal(new AbortController().signal);
-    expect(takeWebSearchInjection(streamedBody)).toBeNull(); // no opt-in
   });
 });
 

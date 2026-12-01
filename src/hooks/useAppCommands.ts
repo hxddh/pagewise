@@ -1,9 +1,11 @@
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import type { UIMessage } from "ai";
 import { useI18n } from "../i18n";
 import type { CommandItem } from "../lib/commands";
 import { requestOpenDocSearch } from "../lib/events";
-import type { LocaleMode } from "../lib/preferences";
+import { visibleText } from "../lib/conversation-search";
+import { extractCitations } from "../lib/citations";
+import { keepAnswer } from "../lib/keep-answer";
 import { recordCommand } from "../lib/onboarding-hints";
 import { previewNextPage, previewPrevPage } from "../lib/preview-actions";
 import { modKey } from "../lib/shortcut-display";
@@ -12,10 +14,11 @@ import { isTypingTarget } from "../lib/shortcut-guards";
 
 interface UseAppCommandsOptions {
   activeDocName: string | null;
+  /** The open document's path, for keeping the latest answer to its record. */
+  activeDocPath?: string | null;
   messages: UIMessage[];
   busy: boolean;
   agentOpen: boolean;
-  previewPage: number;
   totalPages: number;
   onOpenDocument: () => void;
   onOpenSettings: () => void;
@@ -24,12 +27,23 @@ interface UseAppCommandsOptions {
   onToggleZen: () => void;
   onClearChat: () => void;
   onStop: () => void;
-  onCycleTheme: () => void;
   /** Open the one export dialog (16.0). */
   onOpenExport: () => void;
+  /** The core loop (v32): the Record, Keep the latest answer (`onKept` gets how many entries), the report. */
+  onOpenRecord: () => void;
+  onKept?: (count: number) => void;
 }
 
-const LOCALE_CYCLE: LocaleMode[] = ["system", "en", "zh-CN"];
+/** The last message, if it is a settled answer citing a page here; an unanswered question has none. */
+export function latestKeepableAnswer(messages: UIMessage[], busy: boolean, totalPages: number): { messageId: string; markdown: string } | null {
+  if (busy) return null;
+  const last = messages[messages.length - 1];
+  if (!last || last.role !== "assistant") return null;
+  const markdown = visibleText(last).trim();
+  if (!markdown) return null;
+  const cites = extractCitations(markdown).some((c) => c.pages.some((n) => n >= 1 && n <= totalPages));
+  return cites ? { messageId: last.id, markdown } : null;
+}
 
 function wrapRun(id: string, run: () => void | Promise<void>): () => void | Promise<void> {
   return () => {
@@ -40,10 +54,10 @@ function wrapRun(id: string, run: () => void | Promise<void>): () => void | Prom
 
 export function useAppCommands({
   activeDocName,
+  activeDocPath = null,
   messages,
   busy,
   agentOpen,
-  previewPage,
   totalPages,
   onOpenDocument,
   onOpenSettings,
@@ -51,17 +65,17 @@ export function useAppCommands({
   onToggleZen,
   onClearChat,
   onStop,
-  onCycleTheme,
   onOpenExport,
+  onOpenRecord,
+  onKept,
 }: UseAppCommandsOptions) {
-  const { t, localeMode, setLocaleMode } = useI18n();
+  const { t } = useI18n();
   const [paletteOpen, setPaletteOpen] = useState(false);
   const mod = modKey();
-
-  const cycleLanguage = useCallback(async () => {
-    const next = LOCALE_CYCLE[(LOCALE_CYCLE.indexOf(localeMode) + 1) % LOCALE_CYCLE.length];
-    await setLocaleMode(next);
-  }, [localeMode, setLocaleMode]);
+  const latest = useMemo(
+    () => (activeDocName && activeDocPath ? latestKeepableAnswer(messages, busy, totalPages) : null),
+    [activeDocName, activeDocPath, messages, busy, totalPages],
+  );
 
   const commands = useMemo<CommandItem[]>(
     () => [
@@ -83,28 +97,31 @@ export function useAppCommands({
         run: wrapRun("search-doc", () => requestOpenDocSearch()),
       },
       {
-        id: "prev-page",
-        label: t("commands.prevPage"),
-        section: "document",
-        shortcut: `${mod}[`,
-        disabled: !activeDocName || previewPage <= 1,
-        run: wrapRun("prev-page", previewPrevPage),
-      },
-      {
-        id: "next-page",
-        label: t("commands.nextPage"),
-        section: "document",
-        shortcut: `${mod}]`,
-        disabled: !activeDocName || previewPage >= totalPages,
-        run: wrapRun("next-page", previewNextPage),
-      },
-      {
         id: "export",
         label: t("commands.export"),
         section: "export",
         keywords: ["report", "pdf", "chat", "markdown", "save", "brief", "marks"],
         disabled: !activeDocName,
         run: wrapRun("export", onOpenExport),
+      },
+      {
+        id: "record",
+        label: t("record.tabRecord"),
+        section: "document",
+        keywords: ["findings", "marks", "notes", "evidence", "ledger"],
+        disabled: !activeDocName,
+        run: wrapRun("record", onOpenRecord),
+      },
+      {
+        id: "keep-latest",
+        label: t("commands.keepLatest"),
+        section: "agent",
+        keywords: ["keep", "record", "answer", "save", "finding"],
+        disabled: !latest,
+        run: wrapRun("keep-latest", async () => {
+          if (!latest || !activeDocPath) return;
+          onKept?.(await keepAnswer(activeDocPath, totalPages, latest.messageId, latest.markdown));
+        }),
       },
       {
         id: "zen",
@@ -138,18 +155,6 @@ export function useAppCommands({
         run: wrapRun("toggle-agent", onToggleAgent),
       },
       {
-        id: "theme",
-        label: t("commands.cycleTheme"),
-        section: "view",
-        run: wrapRun("theme", onCycleTheme),
-      },
-      {
-        id: "language",
-        label: t("commands.switchLang"),
-        section: "view",
-        run: wrapRun("language", cycleLanguage),
-      },
-      {
         id: "settings",
         label: t("commands.openSettings"),
         section: "app",
@@ -159,19 +164,20 @@ export function useAppCommands({
     ],
     [
       activeDocName,
+      activeDocPath,
       agentOpen,
       busy,
-      cycleLanguage,
+      latest,
       messages.length,
       mod,
       onClearChat,
-      onCycleTheme,
+      onKept,
       onOpenDocument,
       onOpenExport,
+      onOpenRecord,
       onOpenSettings,
       onStop,
       onToggleAgent,
-      previewPage,
       t,
       totalPages,
     ],
@@ -220,18 +226,13 @@ export function useAppCommands({
         recordCommand("settings");
         onOpenSettings();
       }
-      // Listed in the shortcuts and on the palette since they were added, and
-      // handled nowhere until 16.0 (B18).
+      // Listed in the shortcuts since they were added, and handled nowhere until
+      // 16.0 (B18). Off the palette since v32: a key, not a command to look up.
       if (mod && !e.shiftKey && !e.altKey && (e.key === "[" || e.key === "]")) {
         if (overlayOpen || !activeDocName || isTypingTarget(e.target)) return;
         e.preventDefault();
-        if (e.key === "[") {
-          recordCommand("prev-page");
-          previewPrevPage();
-        } else {
-          recordCommand("next-page");
-          previewNextPage();
-        }
+        if (e.key === "[") previewPrevPage();
+        else previewNextPage();
       }
     };
 

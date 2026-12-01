@@ -776,6 +776,9 @@ async function paintPage(
     viewport,
     canvas: targetCanvas,
     intent,
+    // ENABLE_STORAGE: as ENABLE, but an annotation stored with `noView` is not painted — how restored
+    // PageWise evidence stops being drawn twice (v32, `hideBakedAnnotations`).
+    annotationMode: 3,
   });
 
   activeRenderTasks.set(canvas, task);
@@ -982,7 +985,7 @@ export async function getPdfAnnotations(
   totalPages: number,
   maxPages = ANNOTATION_PAGE_LIMIT,
   signal?: AbortSignal,
-): Promise<DocAnnotation[]> {
+): Promise<DocAnnotation[] & { complete?: boolean }> {
   if (totalPages <= 0 || totalPages > maxPages || signal?.aborted) return [];
   const startEpoch = getPathEpoch(path);
   const deadline = performance.now() + ANNOTATION_SCAN_BUDGET_MS;
@@ -994,7 +997,10 @@ export async function getPdfAnnotations(
   try {
     const doc = await getPdfDocument(path);
     if (aborted()) return [];
-    const out: DocAnnotation[] = [];
+    const out: DocAnnotation[] & { complete?: boolean } = [];
+    // The export's own annotations are the reader's work to restore, not notes: they do not spend the
+    // notes' allowance, and a scan cut short by its budget restores nothing (v32, Codex on #208).
+    let notes = 0;
     for (let start = 1; start <= totalPages; start += ANNOTATION_BATCH_SIZE) {
       if (aborted()) break;
       if (start > 1) {
@@ -1010,7 +1016,7 @@ export async function getPdfAnnotations(
           try {
             if (aborted()) return [] as DocAnnotation[];
             const raw = await page.getAnnotations();
-            return readableAnnotations(raw, p);
+            return readableAnnotations(raw, p, { includePageWise: true });
           } finally {
             if (pdfActivePath !== path && p > 2 && activePaints.size === 0) {
               page.cleanup?.();
@@ -1019,10 +1025,13 @@ export async function getPdfAnnotations(
         }),
       );
       for (const pageNotes of batch) {
-        out.push(...pageNotes);
-        if (out.length >= MAX_ANNOTATIONS) return out.slice(0, MAX_ANNOTATIONS);
+        for (const a of pageNotes) {
+          if (a.pagewise) out.push(a);
+          else if (notes < MAX_ANNOTATIONS) (out.push(a), (notes += 1));
+        }
       }
     }
+    out.complete = !aborted();
     return out;
   } catch {
     return [];
@@ -1256,6 +1265,33 @@ export async function renderTextLayer(
  * cached bitmaps are quality-specific and must be re-rendered, but there is no
  * need to re-read the file or re-parse the document.
  */
+const paintListeners = new Set<(path: string) => void>();
+
+/** A document's pages must be painted again (its baked annotations were hidden). */
+export function onPaintInvalidated(fn: (path: string) => void): () => void {
+  paintListeners.add(fn);
+  return () => paintListeners.delete(fn);
+}
+
+/**
+ * Stop painting these annotations (pdf.js ids): an exported PDF's own PageWise evidence, once the
+ * reader's record holds it as marks. The record then controls what is shown — deleting a restored
+ * mark removes it from the page too (v32, Codex on #208).
+ */
+export async function hideBakedAnnotations(path: string, ids: readonly string[]): Promise<void> {
+  if (ids.length === 0) return;
+  const doc = await getPdfDocument(path);
+  let changed = false;
+  for (const id of ids) {
+    if ((doc.annotationStorage.getRawValue(id) as { noView?: boolean } | undefined)?.noView) continue;
+    doc.annotationStorage.setValue(id, { noView: true });
+    changed = true;
+  }
+  if (!changed) return;
+  clearPageBitmapCache();
+  for (const fn of paintListeners) fn(path);
+}
+
 export function clearPageBitmapCache(): void {
   for (const snap of pageCache.values()) snap.bitmap.close();
   pageCache.clear();

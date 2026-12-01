@@ -5,6 +5,7 @@ import {
   effectiveRenderQuality,
   getPageGeometry,
   isRasterHeavyPage,
+  onPaintInvalidated,
   renderPageToCanvas,
   renderTextLayer,
   tryApplyCachedPage,
@@ -85,6 +86,9 @@ export const PageSlot = memo(function PageSlot({
   const path = doc.path;
   const stamp = doc.stamp ?? "";
   const textLen = getPageTextLen(path, page, doc.pages);
+  // Bumped when this document's pages must be painted again: its baked PageWise annotations were hidden (v32).
+  const [paintEpoch, setPaintEpoch] = useState(0);
+  useEffect(() => onPaintInvalidated((p) => { if (p === path) setPaintEpoch((n) => n + 1); }), [path]);
 
   useEffect(() => {
     // While actively pinching an already-drawn page, CSS hardware-stretches the
@@ -134,7 +138,7 @@ export const PageSlot = memo(function PageSlot({
     return () => {
       cancelled = true;
     };
-  }, [path, stamp, page, scale, quality, hurried, pinching, isVisible, drawn, zoom, containerWidth, reservedWidth, textLen, t]);
+  }, [path, stamp, page, scale, quality, hurried, pinching, isVisible, drawn, zoom, containerWidth, reservedWidth, textLen, t, paintEpoch]);
 
   const [ocrEpoch, setOcrEpoch] = useState(0);
   useEffect(() => {

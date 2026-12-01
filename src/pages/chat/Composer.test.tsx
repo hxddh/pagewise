@@ -14,7 +14,6 @@ const base = {
   loading: false,
   hasApiKey: true,
   hasDocument: true,
-  webSearchAvailable: false,
   onStop: () => {},
   onConfigureApi: () => {},
 };
@@ -49,7 +48,7 @@ describe("Composer", () => {
     const { textarea, onSend } = setup();
     pressEnter(textarea);
     await vi.waitFor(() =>
-      expect(onSend).toHaveBeenCalledWith("what about risk?", { webSearch: false }),
+      expect(onSend).toHaveBeenCalledWith("what about risk?"),
     );
 
     onSend.mockClear();
@@ -83,34 +82,6 @@ describe("Composer", () => {
       />,
     );
     expect(view.getByText("agent.steer")).toBeTruthy();
-  });
-
-  it("offers the web toggle only where the provider can search, and spends it per message", async () => {
-    const { view, textarea, onSend } = setup({ webSearchAvailable: true });
-    const toggle = view.getByLabelText("agent.webSearchOff");
-    fireEvent.click(toggle);
-    expect(view.getByLabelText("agent.webSearchOn").getAttribute("aria-pressed")).toBe("true");
-
-    pressEnter(textarea);
-    await vi.waitFor(() =>
-      expect(onSend).toHaveBeenCalledWith("what about risk?", { webSearch: true }),
-    );
-    // Spent on the message that went; a new one starts off.
-    await vi.waitFor(() =>
-      expect(view.getByLabelText("agent.webSearchOff").getAttribute("aria-pressed")).toBe("false"),
-    );
-  });
-
-  it("re-arms the web choice when the send does not go", async () => {
-    const { view, textarea } = setup({
-      webSearchAvailable: true,
-      onSend: vi.fn(async () => false),
-    });
-    fireEvent.click(view.getByLabelText("agent.webSearchOff"));
-    pressEnter(textarea);
-    await vi.waitFor(() =>
-      expect(view.getByLabelText("agent.webSearchOn").getAttribute("aria-pressed")).toBe("true"),
-    );
   });
 
   it("says the keyboard line once and clears it when a send goes", async () => {

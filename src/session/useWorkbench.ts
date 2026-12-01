@@ -9,6 +9,7 @@ import {
 } from "../lib/load-document";
 import { docCache } from "../lib/doc-cache";
 import { flushMarks, getMarks, loadMarks, subscribeMarks } from "../lib/mark-store";
+import { restoreEvidence } from "../lib/evidence-roundtrip";
 import { flushFindings, loadFindings, subscribeFindings } from "../lib/finding-store";
 import { flushIndexStore, forgetIndexIdentity } from "../lib/index-store";
 import { unsavedWrites } from "../lib/store-health";
@@ -506,8 +507,8 @@ export function useWorkbench(): Workbench {
                     if (import.meta.env.DEV) console.warn("[session] chat history load failed", e);
                     return [] as PageWiseUIMessage[];
                   }),
-                loadMarks(path, identity, stamp).catch(() => []),
-                loadFindings(path, identity).catch(() => []),
+                loadMarks(path, identity, stamp).then((m) => (void restoreEvidence(path), m), () => []),
+                loadFindings(path, identity).then((f) => (void restoreEvidence(path), f), () => []),
                 loadReviews(path, stamp).catch(() => undefined),
               ]).then(([messages, , findings]) => ({ messages, findings }));
             },
@@ -575,8 +576,8 @@ export function useWorkbench(): Workbench {
           preloadedFindings ??
           (
             await Promise.all([
-              loadMarks(doc.path, doc.identity, doc.stamp),
-              loadFindings(doc.path, doc.identity),
+              loadMarks(doc.path, doc.identity, doc.stamp).then((m) => (void restoreEvidence(doc.path), m)),
+              loadFindings(doc.path, doc.identity).then((f) => (void restoreEvidence(doc.path), f)),
               loadReviews(doc.path, doc.stamp ?? ""),
             ])
           )[1];

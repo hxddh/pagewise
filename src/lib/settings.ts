@@ -36,7 +36,6 @@ interface LegacyPayload {
   model?: string;
   baseURL?: string;
   thinkingEnabled?: boolean;
-  webSearch?: boolean;
   connectionVerified?: boolean;
   /** v1/v2 key carriers. */
   apiKey?: string;
@@ -224,7 +223,6 @@ function normalizeProfile(provider: ProviderId, profile: ProviderProfile): Provi
     visionModel: visionModel || undefined,
     baseURL,
     thinkingEnabled: thinking,
-    webSearch: profile.webSearch,
     connectionVerified: verified,
   };
 }
@@ -273,7 +271,6 @@ async function migrateToV3(raw: StoredPayload | null): Promise<LlmStoreV3> {
       model: typeof raw?.model === "string" ? raw.model : "",
       baseURL: raw?.baseURL,
       thinkingEnabled: raw?.thinkingEnabled,
-      webSearch: raw?.webSearch,
       connectionVerified: false,
     });
   }
@@ -567,7 +564,6 @@ function profileToSettings(
     model: profile.model,
     baseURL: profile.baseURL,
     thinkingEnabled: profile.thinkingEnabled,
-    webSearch: profile.webSearch,
     connectionVerified: profile.connectionVerified,
     apiKey,
   };
@@ -579,7 +575,6 @@ function settingsToProfile(settings: LlmSettings, visionModel?: string): Provide
     visionModel,
     baseURL: settings.baseURL,
     thinkingEnabled: settings.thinkingEnabled,
-    webSearch: settings.webSearch,
     connectionVerified: settings.connectionVerified,
   };
 }

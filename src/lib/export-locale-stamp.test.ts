@@ -25,6 +25,17 @@ describe("chat export in zh-CN", () => {
   });
 });
 
+describe("a chat saved while web search existed (removed in 32.0)", () => {
+  it("exports its answer and leaves the stored web sources out", () => {
+    const md = chatToMarkdown([{ id: "a", role: "assistant", parts: [
+      { type: "text", text: "The answer." },
+      { type: "source-url", sourceId: "s1", url: "https://example.com/x", title: "X" },
+    ] }] as never, "a.pdf");
+    expect(md).toContain("The answer.");
+    expect(md).not.toContain("example.com");
+  });
+});
+
 describe("marks from before the file's contents changed (Codex on #203)", () => {
   it("stay stale when the document's identity has moved on", async () => {
     await loadMarks("/d/b.pdf", "sha:old", "100:1");

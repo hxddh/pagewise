@@ -392,6 +392,75 @@ export function removeMark(path: string, id: string): void {
   }
 }
 
+const RESTORED_KEY = "restoredEvidence";
+const MAX_RESTORED = 1_000;
+
+/**
+ * Whether an exported PDF had its evidence restored before (v32), keyed by its content and path: kept in
+ * the marks file, so a record the reader emptied on purpose stays empty across restarts (Codex on #208).
+ */
+export async function evidenceRestored(identity: string): Promise<boolean> {
+  return runtime.withStoreLock(async () => {
+    const list = await (await runtime.store()).get<unknown>(RESTORED_KEY);
+    return Array.isArray(list) && list.includes(identity);
+  });
+}
+
+/**
+ * Record a restore as done — only once the restored marks are on disk: the marks are written on a
+ * debounce, the marker would not be, and a crash between the two would leave an empty record and the
+ * export's paint hidden (Codex on #208). Returns whether the marker was saved.
+ */
+export async function noteEvidenceRestored(identity: string, path: string): Promise<boolean> {
+  await marks.flush().catch(() => {});
+  const stored = await marks.documents().catch(() => []);
+  if (!stored.some((d) => d.path === path && d.marks.length > 0)) return false;
+  return noteRestored(identity);
+}
+
+async function noteRestored(identity: string): Promise<boolean> {
+  return runtime.withStoreLock(async () => {
+    const s = await runtime.store();
+    const list = await s.get<unknown>(RESTORED_KEY);
+    const known = Array.isArray(list) ? list.filter((x): x is string => typeof x === "string") : [];
+    if (known.includes(identity)) return true;
+    await s.set(RESTORED_KEY, [...known, identity].slice(-MAX_RESTORED));
+    await s.save();
+    return true;
+  });
+}
+
+/** Whether this document's marks are in memory (loaded, or edited since). */
+export function marksLoaded(path: string): boolean {
+  return marks.cached(path) !== null;
+}
+
+/**
+ * Bring marks back in one write, outside Undo: the reader's own work restored from an exported
+ * "PDF with evidence" (v32), not an edit they made here.
+ */
+export function importMarks(path: string, inputs: NewMark[]): number {
+  const existing = getMarks(path);
+  const usable = inputs.filter((m) => m.rects.length > 0);
+  // All or nothing: a partial restore would read as complete, and the next export would drop the rest (Codex on #208).
+  if (existing.length + usable.length > MAX_MARKS_PER_DOC) return 0;
+  const now = Date.now();
+  const added: Mark[] = usable
+    .map((m, i) => ({
+      id: crypto.randomUUID(),
+      page: m.page,
+      rects: m.rects,
+      text: m.text.slice(0, MAX_MARK_TEXT),
+      note: (m.note ?? "").slice(0, MAX_NOTE_TEXT),
+      createdAt: now + i,
+      stamp: m.stamp,
+      ...(openIdentity.has(path) ? { identity: openIdentity.get(path) } : {}),
+      ...(m.kind === "region" ? { kind: "region" as const } : {}),
+    }));
+  if (added.length > 0) mutate(path, [...existing, ...added]);
+  return added.length;
+}
+
 /** Put back the one mark a deletion took, leaving every later change as it is (the toast's Undo, v31.4). */
 export function restoreMark(path: string, mark: Mark): void {
   // Its document closed since: the stored marks are not in memory, and writing this one would replace them.

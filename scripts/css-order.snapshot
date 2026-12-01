@@ -53,24 +53,9 @@ body
 .message.assistant:hover .message-assistant-actions, .message-assistant-footer:hover .message-assistant-actions, .message-assistant-footer:focus-within .message-assistant-actions
 .message-action-btn
 .message-action-btn:hover:not(:disabled)
-.usage-stats-popover
-.usage-stats-popover .usage-stats-panel
-.usage-stats-list
-.usage-stats-row
-.usage-stats-row dt
-.usage-stats-row dd
-.usage-stats-row.usage-stats-sub dt
-.usage-stats-row.usage-stats-sub dd
-.usage-stats-row.usage-stats-section dt
-.usage-stats-footnote
-.usage-stats-model
 .message-parts
 .message-body
 .message-empty-reply
-.message-sources
-.message-sources-label
-.message-sources ol
-.message-sources li
 .tool-chip
 .tool-chip-dot
 .markdown
@@ -102,7 +87,6 @@ body
 .selection-actions button
 .ask-selection-btn
 .ask-selection-btn:hover
-.web-toggle
 .pages-read-trail
 .pages-read-label
 .pages-read-chip
@@ -139,7 +123,6 @@ button.pages-read-chip:hover
 .citation-tally-check
 .citation-tally-notFound
 .citation-tally-checking
-.message-usage-line
 .markdown-stream-caret
 @keyframes markdown-caret-blink
   50%
@@ -520,7 +503,6 @@ button.pages-read-chip:hover
 .tool-step-duration
 .tool-fold-wrap--error .tool-fold-summary
 .message-edit-error
-.usage-stats-provider-meta
 .message .message-edit-trigger
 .message:hover .message-edit-trigger, .message:focus-within .message-edit-trigger
 @media (hover: none)
@@ -536,6 +518,6 @@ button.pages-read-chip:hover
 # 14-states.css
 .list-row.active, .settings-nav-item.active, .model-select-option.active
 .list-row:hover:not(.active), .model-select-option:hover:not(.active)
-.sidebar-tab.active, .rail-btn.active, .toolbar-btn.active, .settings-pill.active, .web-toggle.active, .message-action-btn.active, .provider-cell.active, .record-page-chip.here, .ui-btn--ghost[aria-pressed="true"], .ui-btn--secondary[aria-pressed="true"]
+.sidebar-tab.active, .rail-btn.active, .toolbar-btn.active, .settings-pill.active, .message-action-btn.active, .provider-cell.active, .record-page-chip.here, .ui-btn--ghost[aria-pressed="true"], .ui-btn--secondary[aria-pressed="true"]
 .settings-nav-item.active svg
 :where(button, [role="tab"], [role="option"], [role="menuitem"], a[href], input, select, textarea, summary):focus-visible

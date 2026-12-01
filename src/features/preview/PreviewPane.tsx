@@ -11,6 +11,7 @@ import {
 } from "../../lib/active-selection";
 import { getHoveredHighlight, subscribeHoveredHighlight } from "../../lib/hover-highlight";
 import { isOverlayOpen, isTypingTarget } from "../../lib/shortcut-guards";
+import { modKey } from "../../lib/shortcut-display";
 import { usePageIndexStatus } from "../../hooks/usePageIndexStatus";
 import { getPageIndexState, clearPageIndexState } from "../../lib/index-events";
 import { sanitizeIndexErrorDetail } from "../../lib/index-error-display";
@@ -451,8 +452,11 @@ function PreviewPaneInner({
     return () => window.removeEventListener("keydown", onKey);
   }, [askSel, copySelectionCitation]);
 
+  // Mark is how a note starts (v32): the mark is made, and on a PDF page its note
+  // card opens beside it, focused and empty — type a note, or Escape / click away
+  // and it stays a plain mark. An image has no page gutter, so there it only marks.
   const createSelectionMarks = useCallback(
-    (openNote: boolean) => {
+    () => {
       if (!askSel) return;
       const slices =
         askSel.pages && askSel.pages.length > 0
@@ -480,14 +484,14 @@ function PreviewPaneInner({
             }
             if (!firstCreatedId) firstCreatedId = mark.id;
           }
-          if (openNote && firstCreatedId) onSelectMark?.(firstCreatedId);
+          if (doc.kind === "pdf" && firstCreatedId) onSelectMark?.(firstCreatedId);
         } catch {
           // Nothing to place the mark against; leaving the page unmarked is
           // better than marking it in the wrong spot.
         }
       })();
     },
-    [askSel, clearAskSel, doc.path, doc.stamp, onSelectMark, showToast, t],
+    [askSel, clearAskSel, doc.kind, doc.path, doc.stamp, onSelectMark, showToast, t],
   );
 
   const askButton =
@@ -532,42 +536,19 @@ function PreviewPaneInner({
       </Button>
     ) : null;
 
-  // Choice 2A (29.0): "Mark" highlights silently in 1 click without stealing focus; "Note" creates
-  // the mark and opens the note card; "Cite" copies quote + page. An image's OCR words: Mark and Cite (D5).
+  // Two actions (v32): Ask and Mark. Note folded into Mark (above); Cite is ⇧⌘C,
+  // named in the popover's tooltip and in the shortcuts list.
   const markButton =
     askSel ? (
-      <>
-        <Button
-          variant="secondary"
-          size="md"
-          className="mark-selection-btn"
-          onMouseDown={(e) => e.preventDefault()}
-          onClick={() => createSelectionMarks(false)}
-        >
-          {t("marks.markSelection")}
-        </Button>
-        {/* The note editor lives in the page gutter, which an image does not have (Codex on #191). */}
-        {doc.kind === "pdf" && (
-          <Button
-            variant="secondary"
-            size="md"
-            className="mark-selection-btn"
-            onMouseDown={(e) => e.preventDefault()}
-            onClick={() => createSelectionMarks(true)}
-          >
-            {t("marks.noteSelection")}
-          </Button>
-        )}
-        <Button
-          variant="secondary"
-          size="md"
-          className="mark-selection-btn"
-          onMouseDown={(e) => e.preventDefault()}
-          onClick={copySelectionCitation}
-        >
-          {t("marks.citeSelection")}
-        </Button>
-      </>
+      <Button
+        variant="secondary"
+        size="md"
+        className="mark-selection-btn"
+        onMouseDown={(e) => e.preventDefault()}
+        onClick={createSelectionMarks}
+      >
+        {t("marks.markSelection")}
+      </Button>
     ) : null;
 
   // Leaving the mode or dismissing a boxed region has to be possible with Escape.
@@ -1103,6 +1084,8 @@ function PreviewPaneInner({
         <div
           className="selection-actions"
           style={clampSelectionAnchor(askSel.x, askSel.y, panelRef.current)}
+          title={`${t("commands.copyCitation")} · ${modKey()}\u21e7C`}
+          aria-keyshortcuts="Meta+Shift+C Control+Shift+C"
         >
           {askButton}
           {markButton}
@@ -1140,26 +1123,23 @@ function PreviewPaneInner({
               {t("preview.askAboutSelection")}
             </Button>
           )}
-          {/* Note needs the page gutter's editor: PDF pages only (Codex on #191). */}
-          {([["marks.markSelection", false], ...(doc.kind === "pdf" ? [["marks.noteSelection", true] as const] : [])] as const).map(([label, select]) => (
-            <Button
-              key={label}
-              variant="secondary"
-              size="md"
-              className="mark-selection-btn"
-              disabled={pendingRegion.reading}
-              onMouseDown={(e) => e.preventDefault()}
-              onClick={() => {
-                const region = pendingRegion;
-                setPendingRegion(null);
-                const mark = addMark(doc.path, { page: region.page, rects: [region.pdfRect], text: region.text, stamp: doc.stamp ?? "", kind: "region" });
-                if (!mark) showToast(t("marks.capReached"), "error");
-                else if (select) onSelectMark?.(mark.id);
-              }}
-            >
-              {t(label)}
-            </Button>
-          ))}
+          {/* Mark opens the note on a PDF page; an image has no page gutter (Codex on #191). */}
+          <Button
+            variant="secondary"
+            size="md"
+            className="mark-selection-btn"
+            disabled={pendingRegion.reading}
+            onMouseDown={(e) => e.preventDefault()}
+            onClick={() => {
+              const region = pendingRegion;
+              setPendingRegion(null);
+              const mark = addMark(doc.path, { page: region.page, rects: [region.pdfRect], text: region.text, stamp: doc.stamp ?? "", kind: "region" });
+              if (!mark) showToast(t("marks.capReached"), "error");
+              else if (doc.kind === "pdf") onSelectMark?.(mark.id);
+            }}
+          >
+            {t("marks.markSelection")}
+          </Button>
         </div>
       )}
 

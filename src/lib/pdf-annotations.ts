@@ -32,6 +32,8 @@ export const MAX_ANNOTATIONS = 200;
 
 /** Longest comment kept whole. Past this it is an essay, not a margin note. */
 const MAX_CONTENTS = 600;
+/** PageWise's own notes are restored whole: a mark's note may be 2,000 characters (`MAX_NOTE_TEXT`). */
+export const PAGEWISE_MAX_CONTENTS = 2_000;
 /** Longest quoted span of the text a highlight covers. */
 const MAX_OVERLAID = 300;
 
@@ -52,9 +54,17 @@ export interface DocAnnotation {
   rect: PdfRect;
   /** Per-line rectangles from `quadPoints` on markup annotations, bottom-left origin. */
   rects?: PdfRect[];
+  /** Written by PageWise's "PDF with evidence" export: the reader's work, to be restored, not a note (v32). */
+  pagewise?: true;
 }
 
 /** pdf.js returns `{str, dir}` here, not a string. */
+/** As written, line breaks and all: PageWise's own notes are restored as the reader wrote them (Codex on #208). */
+function rawStrOf(value: unknown): string {
+  const str = typeof value === "string" ? value : value && typeof value === "object" && "str" in value ? (value as { str?: unknown }).str : "";
+  return typeof str === "string" ? str.replace(/\r\n?/g, "\n").trim() : "";
+}
+
 function strOf(value: unknown): string {
   if (typeof value === "string") return value.replace(/\s+/g, " ").trim();
   if (value && typeof value === "object" && "str" in value) {
@@ -143,6 +153,9 @@ function unionRects(rects: readonly PdfRect[]): PdfRect | null {
   return { x: minX, y: minY, width: maxX - minX, height: maxY - minY };
 }
 
+/** The author the export writes, alone (findings) or after the reader's name (marks): how a reopened export knows its own. */
+export const PAGEWISE_AUTHOR = "PageWise";
+
 function isPageWiseAnnotation(a: Record<string, unknown>): boolean {
   for (const candidate of [a.id, a.nm, a.annotationName, a.name]) {
     if (typeof candidate === "string" && candidate.toLowerCase().startsWith("pagewise-")) {
@@ -150,7 +163,8 @@ function isPageWiseAnnotation(a: Record<string, unknown>): boolean {
     }
   }
   const author = strOf(a.titleObj);
-  if (author === "PageWise" || author.toLowerCase().startsWith("pagewise-")) return true;
+  // The author is what pdf.js passes through (/NM and /Subj are not): "PageWise", or "Reader · PageWise" (v32).
+  if (author === PAGEWISE_AUTHOR || author.endsWith(` · ${PAGEWISE_AUTHOR}`) || author.toLowerCase().startsWith("pagewise-")) return true;
   const subject = strOf(a.subjectObj) || strOf(a.subj);
   if (subject.includes("PageWise")) return true;
   return false;
@@ -187,7 +201,8 @@ export function readableAnnotations(
     const a = item as Record<string, unknown>;
     const subtype = typeof a.subtype === "string" ? a.subtype : "";
     if (!subtype || subtype === "Link" || subtype === "Popup") continue;
-    if (!options?.includePageWise && isPageWiseAnnotation(a)) continue;
+    const ours = isPageWiseAnnotation(a);
+    if (!options?.includePageWise && ours) continue;
 
     if (subtype === "Widget") {
       const filled = widgetValueOf(a);
@@ -206,9 +221,11 @@ export function readableAnnotations(
       continue;
     }
 
-    const contents = strOf(a.contentsObj).slice(0, MAX_CONTENTS);
+    const contents = ours
+      ? rawStrOf(a.contentsObj).slice(0, PAGEWISE_MAX_CONTENTS)
+      : strOf(a.contentsObj).slice(0, MAX_CONTENTS);
     const quoted = strOf(a.overlaidText).slice(0, MAX_OVERLAID);
-    if (!contents && !quoted) continue;
+    if (!contents && !quoted && !ours) continue;
 
     const quadRects = QUAD_MARKUP_SUBTYPES.has(subtype) ? quadRectsOf(a.quadPoints) : [];
     const rect = rectOf(a.rect) ?? unionRects(quadRects);
@@ -223,6 +240,7 @@ export function readableAnnotations(
       quoted,
       rect,
       ...(quadRects.length > 0 ? { rects: quadRects } : {}),
+      ...(ours ? { pagewise: true as const } : {}),
     });
   }
   return out;

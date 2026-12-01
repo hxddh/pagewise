@@ -15,8 +15,6 @@ export interface AgentMessageContext {
   totalPages: number;
   userText: string;
   includeViewingPage: boolean;
-  /** User opted this message into web search (OpenRouter native). */
-  webSearch?: boolean;
   /** Run-scoped reader selection captured once when this question was submitted (30.0). */
   selection?: ActiveReaderSelection | null;
 }

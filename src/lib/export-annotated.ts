@@ -18,6 +18,7 @@
 import { invoke } from "@tauri-apps/api/core";
 import { pickSavePath } from "./allowed-paths";
 import { docCache } from "./doc-cache";
+import { PAGEWISE_AUTHOR } from "./pdf-annotations";
 import { placeFinding, type FindingPlacement } from "./finding-anchors";
 import type { Finding } from "./finding-store";
 import type { Trust } from "./finding-trust";
@@ -71,7 +72,8 @@ export function findingAnnotations(
     if (!placement || !placed) continue;
     const { page, rects, secondPage } = placement.anchor;
     const how = trust === "confirmed" ? labels.confirmed : labels.foundOnPage(page);
-    const author = finding.author === "reader" ? labels.reader : labels.assistant;
+    // Every author carries PageWise, so a reopened export knows its own (Codex on #208).
+    const author = finding.author === "reader" ? `${labels.reader} · ${PAGEWISE_AUTHOR}` : labels.assistant;
     const contents = `${finding.claim}\n\n${how}`;
     out.push({
       kind: "highlight",
@@ -116,7 +118,8 @@ export function markAnnotations(marks: readonly Mark[], stamp: string, labels: A
       rects: m.rects,
       frame: "view" as const,
       contents: m.note,
-      author: labels.reader,
+      // pdf.js exposes neither /NM nor /Subj, only /T: the author is how a reopened export knows its own (v32).
+      author: `${labels.reader} · ${PAGEWISE_AUTHOR}`,
       subject: labels.mark,
       color: MARK_COLOR,
     }));

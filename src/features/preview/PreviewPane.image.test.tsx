@@ -187,22 +187,22 @@ describe("a standalone image as a page (v31.1)", () => {
     expect(src()).toBe("asset:///scan.png?v=s2");
   });
 
-  it("offers Mark and Cite on selected OCR words, not Note, which needs the page gutter (Codex on #191)", () => {
+  it("offers Ask and Mark on selected OCR words (v32)", () => {
     const box = { left: 0, top: 0, width: 200, height: 200 };
     selection.current = { text: "Revenue fell", x: 50, y: 40, rect: box, rects: [box], page: 1, pageBox: box };
     const view = mount();
     selection.current = null;
-    const labels = [...view.container.querySelectorAll(".mark-selection-btn")].map((b) => b.textContent);
-    expect(labels).toContain("marks.markSelection");
-    expect(labels).not.toContain("marks.noteSelection");
+    const labels = [...view.container.querySelectorAll(".selection-actions button")].map((b) => b.textContent);
+    expect(labels).toEqual(["preview.askAboutSelection", "marks.markSelection"]);
   });
 
-  it("offers Mark, not Note, for a boxed region of an image (Codex on #191)", async () => {
+  it("offers Ask and Mark for a boxed region of an image (v32)", async () => {
     const view = mount();
     const box = { left: 0, top: 0, width: 200, height: 200 } as DOMRect;
     act(() => region.onRegion!({ left: 10, top: 40, width: 96, height: 12 } as DOMRect, box));
     await waitFor(() => expect(view.getByText("marks.markSelection")).toBeTruthy());
-    expect(view.queryByText("marks.noteSelection")).toBeNull();
+    const labels = [...view.container.querySelectorAll(".selection-actions button")].map((b) => b.textContent);
+    expect(labels).toEqual(["preview.askAboutSelection", "marks.markSelection"]);
   });
 
   it("leaves Escape to a field or a dialog above the page while boxing a region (v31.2)", () => {

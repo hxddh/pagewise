@@ -5,7 +5,7 @@ import type { DocAgent, SendDocumentMessageOptions } from "../../hooks/useDocAge
 
 export interface ChatSend {
   /** Attempt a send. True when the text left the composer. */
-  send: (text: string, options: { webSearch: boolean }) => Promise<boolean>;
+  send: (text: string) => Promise<boolean>;
   /** Regenerate the newest answer, reusing the page the reader is on now. */
   regenerate: () => Promise<void>;
 }
@@ -64,7 +64,7 @@ export function useChatSend({
   includeRef.current = includeViewingPage;
 
   const send = useCallback(
-    async (text: string, options: { webSearch: boolean }): Promise<boolean> => {
+    async (text: string): Promise<boolean> => {
       const steering = busy && !chatLoading;
       if (interactionBusy && !steering) return false;
       if (steering && !hasApiKey) {
@@ -104,7 +104,6 @@ export function useChatSend({
         viewingPage: page,
         totalPages: doc.totalPages,
         includeViewingPage,
-        webSearch: options.webSearch,
       };
       try {
         const sent = await agent.run.send(payload);
