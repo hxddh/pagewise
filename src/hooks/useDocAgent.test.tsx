@@ -235,6 +235,16 @@ describe("switching documents", () => {
     ];
     const { agent } = mount();
     expect(agent().run.progress).toBe("agent.activitySearch");
+    // Tools of one step run together: the later one finishing first leaves the earlier one shown (Codex on #213).
+    h.messages = [
+      user("u1", "q"),
+      { id: "a1", role: "assistant", parts: [
+        { type: "tool-read", toolCallId: "r1", state: "input-available", input: { pages: 2 } },
+        { type: "tool-search", toolCallId: "s1", state: "output-available", input: { query: "fee" }, output: { hits: [] } },
+      ] } as never,
+    ];
+    const parallel = mount();
+    expect(parallel.agent().run.progress).toBe("agent.activityReadRange");
     h.status = "ready";
     const ready = mount();
     expect(ready.agent().run.progress).toBeNull();

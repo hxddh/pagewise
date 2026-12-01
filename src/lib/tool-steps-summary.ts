@@ -319,7 +319,8 @@ export function liveActivity(message: UIMessage | undefined, t: TranslateFn): st
     const part = message.parts[i]!;
     if (!isToolUIPart(part)) continue;
     const state = (part as { state?: string }).state;
-    if (state === "output-available" || state === "output-error") return null;
+    // A step's tools run together: a finished one does not mean none is still running (Codex on #213).
+    if (state === "output-available" || state === "output-error") continue;
     return toolActivityLabel(getToolName(part as Parameters<typeof getToolName>[0]), t, (part as { input?: unknown }).input);
   }
   return null;
