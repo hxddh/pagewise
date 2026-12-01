@@ -178,3 +178,16 @@ describe("a page that cannot be placed (Codex on #208)", () => {
     expect(await restoreEvidence(PATH)).toBe(2);
   });
 });
+
+describe("a restored region over several lines (Codex on #208)", () => {
+  it("reads its words line by line", async () => {
+    const { coveredText } = await import("./evidence-roundtrip");
+    const items = [
+      { text: "line.", rect: { x: 140, y: 700, width: 40, height: 12 } },
+      { text: "Second", rect: { x: 72, y: 685, width: 60, height: 12 } },
+      { text: "First", rect: { x: 72, y: 700, width: 60, height: 12 } },
+      { text: "line.", rect: { x: 140, y: 685, width: 40, height: 12 } },
+    ];
+    expect(coveredText(items, [{ x: 60, y: 680, width: 200, height: 40 }])).toBe("First line. Second line.");
+  });
+});

@@ -73,7 +73,11 @@ export function coveredText(items: readonly TextItemRect[], rects: readonly PdfR
         const overlapY = Math.min(it.rect.y + it.rect.height, r.y + r.height) - Math.max(it.rect.y, r.y);
         return overlapY >= Math.min(it.rect.height, r.height) * 0.5;
       })
-      .sort((a, b) => a.rect.x - b.rect.x)
+      // Reading order: line by line from the top (bottom-left coordinates), then left to right (Codex on #208).
+      .sort((a, b) => {
+        const [ca, cb] = [a.rect.y + a.rect.height / 2, b.rect.y + b.rect.height / 2];
+        return Math.abs(ca - cb) > Math.min(a.rect.height, b.rect.height) / 2 ? cb - ca : a.rect.x - b.rect.x;
+      })
       .map((it) => {
         const from = Math.max(it.rect.x, r.x);
         const to = Math.min(it.rect.x + it.rect.width, r.x + r.width);
