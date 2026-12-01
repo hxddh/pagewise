@@ -114,6 +114,30 @@ describe("v1 payload migrates on read", () => {
     expect(__peekSettingsStoreForTests()?.keys?.openrouter).toBeUndefined();
     expect(await keychain.get("openrouter")).toBe("sk-test");
   });
+
+  it("loads a store from before 32.0 that still says web search, and drops it", async () => {
+    __resetSettingsStoreForTests({
+      store: { provider: "openrouter", model: "openai/gpt-4o-mini", webSearch: true, apiKey: "" } as never,
+      keychain: memoryKeychain(),
+    });
+    const settings = await loadSettings();
+    expect(settings.model).toBe("openai/gpt-4o-mini");
+    expect("webSearch" in settings).toBe(false);
+    expect("webSearch" in ((await loadLlmStore()).profiles.openrouter ?? {})).toBe(false);
+
+    // A v3 store keeps the stale field on disk, where nothing reads it.
+    __resetSettingsStoreForTests({
+      store: {
+        version: 3,
+        activeProvider: "openrouter",
+        profiles: { openrouter: { model: "openai/gpt-4o-mini", webSearch: true } as never },
+      },
+      keychain: memoryKeychain(),
+    });
+    const v3 = await loadSettings();
+    expect(v3.model).toBe("openai/gpt-4o-mini");
+    expect("webSearch" in v3).toBe(false);
+  });
 });
 
 describe("defaultProviderProfile", () => {

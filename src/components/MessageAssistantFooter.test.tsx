@@ -115,13 +115,13 @@ describe("the review offered under an answer", () => {
         <MessageAssistantFooter message={done} live={false} />
       </CitationContext.Provider>,
     );
-    const more = await waitFor(() => {
-      const el = v.container.querySelector<HTMLButtonElement>('[aria-haspopup="menu"]');
-      if (!el) throw new Error("no menu");
-      return el;
-    });
     // Give the chips' checks a moment to land.
+    await waitFor(() => expect(v.container.querySelector(".citation-tally")).not.toBeNull());
     await waitFor(() => expect(v.container.querySelector(".cite-pending")).toBeNull());
+    await waitFor(() => expect(v.container.textContent).not.toContain("cite.tallyChecking"));
+    // More is shown only when this answer has something in it (32.0).
+    const more = v.container.querySelector<HTMLButtonElement>('[aria-haspopup="menu"]');
+    if (!more) return [];
     fireEvent.click(more);
     return [...document.querySelectorAll('[role="menuitem"]')].map((el) => el.textContent ?? "");
   };

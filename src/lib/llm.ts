@@ -1,7 +1,6 @@
 import { createOpenAI } from "@ai-sdk/openai";
 import type { LanguageModelV4CallOptions } from "@ai-sdk/provider";
 import { generateText, tool, type LanguageModel } from "ai";
-import { getAgentRunAbortSignal } from "./agent-abort";
 import { CONNECTION_TEST_TIMEOUT_MS } from "./agent-timeouts";
 import {
   assertApiKey,
@@ -62,68 +61,6 @@ export function resolveReasoning(
   return "medium";
 }
 
-/**
- * Add OpenRouter's server-side web-search plugin to a chat request body. Uses the
- * model's own native search instead of a hand-rolled tool. Non-JSON bodies (e.g. a
- * streamed body) are returned untouched.
- */
-export function injectWebSearchPlugin(body: string, maxResults = 3): string {
-  try {
-    const parsed = JSON.parse(body) as { plugins?: unknown[] };
-    const plugins = Array.isArray(parsed.plugins) ? parsed.plugins : [];
-    parsed.plugins = [...plugins, { id: "web", max_results: maxResults }];
-    return JSON.stringify(parsed);
-  } catch {
-    return body;
-  }
-}
-
-/**
- * Per-run opt-in web search. Set true just for the runs where the user turned on
- * "search the web" for that message (OpenRouter only); cleared after. This
- * replaces the always-on plugin removed in 3.5.1 — the model only searches when
- * the user asks it to, not on every message.
- */
-let webSearchForRun = false;
-/** Body that received the run's injection, so SDK retries of that same request keep it. */
-let webSearchInjectedBody: string | null = null;
-export function setWebSearchForRun(on: boolean): void {
-  webSearchForRun = on;
-  webSearchInjectedBody = null;
-}
-
-/**
- * Consume the run's web-search opt-in for one request body, or return null to
- * leave the request untouched. One user message = one web search: the flag is
- * disarmed on the first injection, so the later tool-loop steps of the same run
- * (up to ~30 chat requests) don't each trigger another billed search. The SDK
- * retries a failed request with an identical body (default maxRetries=2) — that
- * exact body is remembered and re-injected so a transient 429/5xx on the first
- * step doesn't silently drop the user's opt-in. Injection is also scoped to
- * streamed agent-run requests — a connection test or other plain request issued
- * while a web-enabled run streams (agent runs stream; probes don't) never picks
- * up the plugin.
- */
-export function takeWebSearchInjection(body: string): string | null {
-  if (getAgentRunAbortSignal() == null) return null;
-  // SDK retry of the request we already injected: keep the plugin without
-  // consuming anything.
-  if (webSearchInjectedBody !== null && body === webSearchInjectedBody) {
-    return injectWebSearchPlugin(body);
-  }
-  if (!webSearchForRun) return null;
-  let streamed = false;
-  try {
-    streamed = (JSON.parse(body) as { stream?: unknown }).stream === true;
-  } catch {
-    return null;
-  }
-  if (!streamed) return null;
-  webSearchForRun = false;
-  webSearchInjectedBody = body;
-  return injectWebSearchPlugin(body);
-}
-
 const MAX_CACHED_REASONING = 256;
 const reasoningByToolCallId = new Map<string, string>();
 
@@ -144,9 +81,7 @@ function rememberDeepseekReasoning(ids: readonly string[], reasoning: string): v
   }
 }
 
-function transformProviderRequestBody(settings: LlmSettings, rawBody: string): string {
-  const withWeb = settings.provider === "openrouter" ? takeWebSearchInjection(rawBody) : null;
-  const source = withWeb ?? rawBody;
+function transformProviderRequestBody(settings: LlmSettings, source: string): string {
   const isOllama = settings.provider === "ollama";
   const lowerModel = settings.model.trim().toLowerCase();
   const isEphemeralCacheRoute =

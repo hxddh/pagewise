@@ -23,19 +23,7 @@ import { keptFromMessage, MAX_EVIDENCE_TEXT, subscribeFindings } from "../lib/fi
 import { citationsToText, stripCitations } from "../lib/citations";
 import { useToast } from "../hooks/useToast";
 import { stripDsmlToolMarkup } from "../lib/agent-loop-guards";
-import {
-  computeGenerationSpeed,
-  computeTimeToFirstTokenMs,
-  computeTotalDurationMs,
-  formatDuration,
-  formatGenerationSpeed,
-  formatTokenCount,
-  formatUsageSummaryLine,
-  getPageWiseMetadata,
-  resolveAgentTokenTotals,
-  type PageWiseUIMessage,
-} from "../lib/message-metadata";
-import { loadPreferences, subscribePreferences } from "../lib/preferences";
+import { getPageWiseMetadata, type PageWiseUIMessage } from "../lib/message-metadata";
 import { Button } from "./ui/Button";
 import { hasAnswerTable, tablesToCsv, type CsvLabels } from "../lib/answer-tables";
 import { saveTextFile } from "../lib/save-markdown";
@@ -147,43 +135,13 @@ function MessageAssistantFooterInner({
 }: MessageAssistantFooterProps) {
   const { t } = useI18n();
   const { showToast } = useToast();
-  const [statsOpen, setStatsOpen] = useState(false);
   const [moreOpen, setMoreOpen] = useState(false);
-  const [nowMs, setNowMs] = useState(() => Date.now());
   const [copied, setCopied] = useState(false);
-  const statsBtnRef = useRef<HTMLButtonElement>(null);
+  const moreBtnRef = useRef<HTMLButtonElement>(null);
   const copyTimerRef = useRef<number | undefined>(undefined);
-  // Off by default since 25.0 so reading stays quiet; readers who want per-turn
-  // token/scan totals can toggle it in Assistant → Advanced, and existing footers
-  // follow the change immediately via `subscribePreferences`.
-  const [showUsageLine, setShowUsageLine] = useState(false);
 
   const metadata = getPageWiseMetadata(message);
   const showFooter = live || metadata?.startedAt != null;
-
-  useEffect(() => {
-    let alive = true;
-    loadPreferences().then(
-      (prefs) => {
-        if (alive) setShowUsageLine(prefs.showUsageLine);
-      },
-      () => undefined,
-    );
-    const unsub = subscribePreferences((prefs) => {
-      if (alive) setShowUsageLine(prefs.showUsageLine);
-    });
-    return () => {
-      alive = false;
-      unsub();
-    };
-  }, []);
-
-  useEffect(() => {
-    if (!statsOpen || !live || metadata?.finishedAt != null) return;
-    setNowMs(Date.now());
-    const id = window.setInterval(() => setNowMs(Date.now()), 250);
-    return () => window.clearInterval(id);
-  }, [statsOpen, live, metadata?.finishedAt]);
 
   useEffect(
     () => () => {
@@ -236,14 +194,6 @@ function MessageAssistantFooterInner({
   // The anchor: the pages this answer actually read. Already computed for the
   // "Pages read" trail, so keeping an answer invents nothing.
   const keepPages = useMemo(() => collectReadPages(message.parts), [message.parts]);
-
-  // The line under a settled answer (18.0): pages · steps · tokens in/out ·
-  // cache hits · scans, from what the message already records. Live answers have
-  // no totals yet, so the line appears when the answer settles.
-  const usageLine = useMemo(
-    () => (live ? null : formatUsageSummaryLine(metadata, t, keepPages.length)),
-    [live, metadata, t, keepPages.length],
-  );
 
   // Every sentence of the answer, in the state its evidence put it in (20.0).
   // The chips check themselves as each marker closes, so this is computed —
@@ -487,11 +437,10 @@ function MessageAssistantFooterInner({
 
   if (!showFooter) return null;
 
-  const totalMs = metadata ? computeTotalDurationMs(metadata, nowMs) : undefined;
-  const ttftMs = metadata ? computeTimeToFirstTokenMs(metadata) : undefined;
-  const speed = metadata ? computeGenerationSpeed(metadata, nowMs) : undefined;
-  const agentIn = resolveAgentTokenTotals(metadata).input;
-  const agentOut = resolveAgentTokenTotals(metadata).output;
+  const exportInMore = Boolean(citationEnv && hasTable);
+  const reviewInMore = Boolean(citationEnv && reviewable.length > 0);
+  // More holds only what this answer offers; with nothing to offer it is not shown.
+  const hasMore = exportInMore || reviewInMore;
 
   return (
     <div className="message-assistant-footer">
@@ -532,8 +481,9 @@ function MessageAssistantFooterInner({
             <RotateCcw size={14} />
           </Button>
         )}
+        {hasMore && (
         <Button
-          ref={statsBtnRef}
+          ref={moreBtnRef}
           variant="ghost"
           size="sm"
           icon
@@ -546,6 +496,7 @@ function MessageAssistantFooterInner({
         >
           <MoreHorizontal size={14} />
         </Button>
+        )}
         </div>
         {counts && counts.total > 0 && (
           <p className="citation-tally" aria-live="polite">
@@ -570,28 +521,23 @@ function MessageAssistantFooterInner({
             )}
           </p>
         )}
-        {/* What this answer cost, from the metadata the popover below shows in
-            full. Settled answers only — a live one has no totals yet. */}
-        {usageLine && showUsageLine && (
-          <p className="message-usage-line">{usageLine}</p>
-        )}
       </div>
 
       <AnchoredMenu
-        open={moreOpen}
+        open={moreOpen && hasMore}
         onClose={() => setMoreOpen(false)}
-        anchorRef={statsBtnRef}
+        anchorRef={moreBtnRef}
         className="anchored-popover"
         align="start"
       >
-        {citationEnv && hasTable && (
+        {exportInMore && (
           <ListRow
             role="menuitem"
             label={t("table.export")}
             onClick={() => { setMoreOpen(false); void exportTable(); }}
           />
         )}
-        {citationEnv && reviewable.length > 0 && (
+        {reviewInMore && (
           <ListRow
             role="menuitem"
             disabled={reviewing || reviewedAll}
@@ -606,132 +552,6 @@ function MessageAssistantFooterInner({
             onClick={() => { setMoreOpen(false); void reviewCitations(); }}
           />
         )}
-        <ListRow
-          role="menuitem"
-          label={t("agent.usageStats")}
-          onClick={() => { setMoreOpen(false); setStatsOpen(true); }}
-        />
-      </AnchoredMenu>
-
-      <AnchoredMenu
-        open={statsOpen}
-        onClose={() => setStatsOpen(false)}
-        anchorRef={statsBtnRef}
-        className="anchored-popover usage-stats-popover"
-        align="start"
-        role="dialog"
-      >
-        <div className="usage-stats-panel" role="presentation">
-          <dl className="usage-stats-list">
-            <div className="usage-stats-row">
-              <dt>{t("agent.usageTotalInput")}</dt>
-              <dd>{formatTokenCount(metadata?.inputTokens)}</dd>
-            </div>
-            <div className="usage-stats-row">
-              <dt>{t("agent.usageTotalOutput")}</dt>
-              <dd>{formatTokenCount(metadata?.outputTokens)}</dd>
-            </div>
-            {(metadata?.cachedInputTokens ?? 0) > 0 && (
-              // Shown because its absence was the problem: the prompt's cached
-              // prefix used to be thrown away on nearly every turn and nothing
-              // here could have told anyone.
-              <div className="usage-stats-row usage-stats-sub">
-                <dt title={t("agent.usageCachedHint")}>{t("agent.usageCached")}</dt>
-                <dd>{formatTokenCount(metadata?.cachedInputTokens)}</dd>
-              </div>
-            )}
-            {(metadata?.indexInputTokens ?? 0) > 0 || (metadata?.indexOutputTokens ?? 0) > 0 ? (
-              <>
-                <div className="usage-stats-row usage-stats-sub">
-                  <dt>{t("agent.usageAgentInput")}</dt>
-                  <dd>{formatTokenCount(agentIn)}</dd>
-                </div>
-                <div className="usage-stats-row usage-stats-sub">
-                  <dt>{t("agent.usageAgentOutput")}</dt>
-                  <dd>{formatTokenCount(agentOut)}</dd>
-                </div>
-                <div className="usage-stats-row usage-stats-sub">
-                  <dt>{t("agent.usageIndexInput")}</dt>
-                  <dd>{formatTokenCount(metadata?.indexInputTokens)}</dd>
-                </div>
-                <div className="usage-stats-row usage-stats-sub">
-                  <dt>{t("agent.usageIndexOutput")}</dt>
-                  <dd>{formatTokenCount(metadata?.indexOutputTokens)}</dd>
-                </div>
-              </>
-            ) : (metadata?.stepUsage?.length ?? 0) > 1 ? (
-              <>
-                <div className="usage-stats-row usage-stats-sub">
-                  <dt>{t("agent.usageAgentInput")}</dt>
-                  <dd>{formatTokenCount(agentIn)}</dd>
-                </div>
-                <div className="usage-stats-row usage-stats-sub">
-                  <dt>{t("agent.usageAgentOutput")}</dt>
-                  <dd>{formatTokenCount(agentOut)}</dd>
-                </div>
-              </>
-            ) : null}
-            {(metadata?.indexCalls ?? 0) > 0 && (
-              <div className="usage-stats-row usage-stats-sub">
-                <dt>{t("agent.usageScanCalls")}</dt>
-                <dd>{metadata!.indexCalls}</dd>
-              </div>
-            )}
-            <div className="usage-stats-row">
-              <dt>{t("agent.usageTtft")}</dt>
-              <dd>{formatDuration(ttftMs)}</dd>
-            </div>
-            <div className="usage-stats-row">
-              <dt>{t("agent.usageTotalTime")}</dt>
-              <dd>{formatDuration(totalMs)}</dd>
-            </div>
-            <div className="usage-stats-row">
-              <dt>{t("agent.usageSpeed")}</dt>
-              <dd>{formatGenerationSpeed(speed)}</dd>
-            </div>
-            {(metadata?.finalStepTools?.length ?? 0) > 0 && (
-              <div className="usage-stats-row usage-stats-sub">
-                <dt>{t("agent.usageFinalTools")}</dt>
-                <dd>{metadata!.finalStepTools!.join(", ")}</dd>
-              </div>
-            )}
-            {metadata?.providerMetadata && Object.keys(metadata.providerMetadata).length > 0 && (
-              <div className="usage-stats-row usage-stats-section">
-                <dt>{t("agent.usageProviderMeta")}</dt>
-                <dd className="usage-stats-provider-meta">
-                  {JSON.stringify(metadata.providerMetadata, null, 0).slice(0, 240)}
-                </dd>
-              </div>
-            )}
-            {(metadata?.stepUsage?.length ?? 0) > 1 && (
-              <>
-                <div className="usage-stats-row usage-stats-section">
-                  <dt>{t("agent.usageSteps")}</dt>
-                  <dd />
-                </div>
-                {metadata!.stepUsage!.map((step) => (
-                  <div key={step.step} className="usage-stats-row usage-stats-sub">
-                    <dt>{t("agent.usageStep", { n: step.step + 1 })}</dt>
-                    <dd>
-                      {formatTokenCount(step.inputTokens)} / {formatTokenCount(step.outputTokens)}
-                      {step.toolNames && step.toolNames.length > 0
-                        ? ` · ${step.toolNames.join(", ")}`
-                        : ""}
-                    </dd>
-                  </div>
-                ))}
-              </>
-            )}
-          </dl>
-          {metadata?.includesToolContext && metadata.finishedAt != null && (
-            <p className="usage-stats-footnote">{t("agent.usageToolContextNote")}</p>
-          )}
-          {metadata?.model && (
-            <p className="usage-stats-model" title={metadata.model}>
-              {metadata.model}
-            </p>
-          )}
-        </div>
       </AnchoredMenu>
     </div>
   );

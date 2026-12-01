@@ -335,15 +335,6 @@
   font-size: var(--text-xs);
 }
 
-/* Raw provider metadata: readable as data, not as prose. */
-.usage-stats-provider-meta {
-  max-width: 260px;
-  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
-  font-size: var(--text-xs);
-  color: var(--text-muted);
-  word-break: break-all;
-}
-
 /*
  * Edit on the last question appears where the reader points (16.0). Always
  * on, it read as part of every question; hidden rather than removed, it stays

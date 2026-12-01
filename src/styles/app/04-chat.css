@@ -176,78 +176,6 @@
   background: var(--bg-hover);
 }
 
-.usage-stats-popover {
-  min-width: 220px;
-  padding: var(--space-md) var(--space-lg);
-}
-
-.usage-stats-popover .usage-stats-panel {
-  display: flex;
-  flex-direction: column;
-  gap: var(--space-md);
-}
-
-.usage-stats-list {
-  margin: 0;
-  display: flex;
-  flex-direction: column;
-  gap: var(--space-sm);
-}
-
-.usage-stats-row {
-  display: flex;
-  align-items: baseline;
-  justify-content: space-between;
-  gap: var(--space-xl);
-  font-size: var(--text-sm);
-  line-height: 1.4;
-}
-
-.usage-stats-row dt {
-  margin: 0;
-  color: var(--text-muted);
-  font-weight: 400;
-}
-
-.usage-stats-row dd {
-  margin: 0;
-  color: var(--text);
-  font-variant-numeric: tabular-nums;
-  font-weight: 500;
-}
-
-.usage-stats-row.usage-stats-sub dt {
-  padding-left: var(--space-md);
-  font-size: var(--text-xs);
-}
-
-.usage-stats-row.usage-stats-sub dd {
-  font-size: var(--text-xs);
-  font-weight: 400;
-}
-
-.usage-stats-row.usage-stats-section dt {
-  font-weight: 600;
-  color: var(--text-secondary);
-}
-
-.usage-stats-footnote {
-  margin: 0;
-  font-size: var(--text-xs);
-  color: var(--text-muted);
-  line-height: 1.35;
-}
-
-.usage-stats-model {
-  margin: 0;
-  font-size: var(--text-xs);
-  color: var(--text-muted);
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-  max-width: 200px;
-}
-
 .message-parts {
   display: flex;
   flex-direction: column;
@@ -266,25 +194,6 @@
   font-size: var(--text-base);
   line-height: 1.5;
   color: var(--text-muted);
-}
-
-.message-sources {
-  margin: var(--space-md) 0 0;
-  font-size: var(--text-sm);
-  color: var(--text-muted);
-}
-.message-sources-label {
-  display: block;
-  font-weight: 600;
-  margin-bottom: var(--space-2xs);
-}
-.message-sources ol {
-  margin: 0;
-  padding-left: 18px;
-}
-.message-sources li {
-  margin: 1px 0;
-  overflow-wrap: anywhere;
 }
 
 .tool-chip {
@@ -515,11 +424,6 @@
 
 .ask-selection-btn:hover {
   filter: brightness(1.08);
-}
-
-.web-toggle {
-  margin-left: auto;
-  color: var(--text-secondary);
 }
 
 .pages-read-trail {
@@ -764,20 +668,6 @@ button.pages-read-chip:hover {
    a verdict. */
 .citation-tally-checking {
   opacity: 0.6;
-}
-
-/*
- * What a question cost, under the answer (18.0).
- *
- * Same ink and size as the citation tally above it: this is a footnote to the
- * answer, not a badge. `font-variant-numeric` keeps the numbers in columns so
- * two answers' lines can be compared by eye.
- */
-.message-usage-line {
-  margin: 0;
-  font-size: var(--text-xs);
-  color: var(--text-muted);
-  font-variant-numeric: tabular-nums;
 }
 
 .markdown-stream-caret {

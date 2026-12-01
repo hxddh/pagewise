@@ -53,7 +53,6 @@ export interface ChatPanelProps {
   connection: {
     hasApiKey: boolean;
     agentToolsSupported: boolean;
-    webSearchAvailable: boolean;
     settingsReady: boolean;
   };
   session: { loading: boolean; chatLoading: boolean };
@@ -93,7 +92,6 @@ export interface ChatPanelProps {
 /** A question asked before a provider was connected, waiting to go (24.0). */
 interface QueuedQuestion {
   text: string;
-  webSearch: boolean;
 }
 
 export const ChatPanel = memo(forwardRef<ChatPanelHandle, ChatPanelProps>(function ChatPanel(
@@ -191,16 +189,16 @@ export const ChatPanel = memo(forwardRef<ChatPanelHandle, ChatPanelProps>(functi
   }, []);
 
   const sendOrQueue = useCallback(
-    (text: string, options: { webSearch: boolean }) => {
+    (text: string) => {
       if (panel.tab === "record") {
         panel.setTab("chat");
       }
       // Only a plain ask waits: a correction belongs to a run, and without a
       // document there is nothing to ask about.
       if (doc && connection.settingsReady && !connection.hasApiKey && !interactionBusy) {
-        setQueued({ text, webSearch: options.webSearch });
+        setQueued({ text });
       }
-      return send(text, options);
+      return send(text);
     },
     [doc, connection.settingsReady, connection.hasApiKey, interactionBusy, panel, send, setQueued],
   );
@@ -208,7 +206,7 @@ export const ChatPanel = memo(forwardRef<ChatPanelHandle, ChatPanelProps>(functi
   const handleConfigureApi = useCallback(() => {
     const trimmed = composerDraftRef.current.trim();
     if (doc && connection.settingsReady && !connection.hasApiKey && trimmed && !interactionBusy) {
-      setQueued({ text: trimmed, webSearch: false });
+      setQueued({ text: trimmed });
     }
     onConfigureApi();
   }, [doc, connection.settingsReady, connection.hasApiKey, interactionBusy, onConfigureApi, setQueued]);
@@ -218,7 +216,7 @@ export const ChatPanel = memo(forwardRef<ChatPanelHandle, ChatPanelProps>(functi
     () => ({
       focusComposer: () => focusComposerInput(composerRef.current),
       submitQuestion: (text: string) => {
-        void sendOrQueue(text, { webSearch: false });
+        void sendOrQueue(text);
       },
     }),
     [sendOrQueue],
@@ -233,7 +231,7 @@ export const ChatPanel = memo(forwardRef<ChatPanelHandle, ChatPanelProps>(functi
     }
     if (settingsOpen || !connection.hasApiKey || !doc) return;
     setQueued(null);
-    void send(queued.text, { webSearch: queued.webSearch });
+    void send(queued.text);
   }, [composerDraft, settingsOpen, connection.hasApiKey, doc, send, setQueued]);
 
   const record = useRecordBridge({ doc, messages: agent.messages.list, setTab: panel.setTab });
@@ -315,7 +313,7 @@ export const ChatPanel = memo(forwardRef<ChatPanelHandle, ChatPanelProps>(functi
                       composerRef.current?.focus();
                       return;
                     }
-                    void sendOrQueue(text, { webSearch: false });
+                    void sendOrQueue(text);
                   }}
                 />
               }
@@ -346,7 +344,6 @@ export const ChatPanel = memo(forwardRef<ChatPanelHandle, ChatPanelProps>(functi
             loading={session.loading}
             hasApiKey={connection.hasApiKey}
             hasDocument={!!doc}
-            webSearchAvailable={connection.webSearchAvailable}
             onStop={agent.run.stop}
             textareaRef={composerRef}
           />

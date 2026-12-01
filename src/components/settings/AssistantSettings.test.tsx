@@ -81,8 +81,6 @@ function mount() {
     <AssistantSettings
       includeViewingPageDefault={false}
       onIncludeViewingPageDefaultChange={() => {}}
-      showUsageLine
-      onShowUsageLineChange={() => {}}
     />,
   );
 }

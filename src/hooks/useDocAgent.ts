@@ -35,8 +35,6 @@ export interface SendDocumentMessageOptions {
   viewingPage: number;
   totalPages: number;
   includeViewingPage: boolean;
-  /** User opted this message into web search (OpenRouter native). */
-  webSearch?: boolean;
 }
 
 export type RegenerateDocumentMessageOptions = Omit<SendDocumentMessageOptions, "text">;
@@ -281,7 +279,6 @@ export function useDocAgent(chatId: string | null = null) {
   const pendingSendContextRef = useRef<AgentMessageContext | null>(null);
   const lastSendOptionsRef = useRef<{
     includeViewingPage: boolean;
-    webSearch: boolean;
   } | null>(null);
   const isAgentBusyRef = useRef<() => boolean>(() => false);
   const [historySettling, setHistorySettling] = useState(false);
@@ -311,7 +308,7 @@ export function useDocAgent(chatId: string | null = null) {
     pendingSendContextRef.current = null;
     // The same clear `resetForDocumentSwitch` does, made a property of the
     // hook rather than of its callers: document A's "send the page screenshot"
-    // and "use web search" must not apply to document B's Regenerate.
+    // choice must not apply to document B's Regenerate.
     lastSendOptionsRef.current = null;
     clearAgentRunAbortSignal();
     chat.stop();
@@ -511,14 +508,10 @@ export function useDocAgent(chatId: string | null = null) {
         totalPages: opts.totalPages,
         userText: text,
         includeViewingPage: opts.includeViewingPage,
-        webSearch: opts.webSearch === true,
       };
       pendingSendContextRef.current = ctx;
       beginAgentMessage(ctx);
-      lastSendOptionsRef.current = {
-        includeViewingPage: opts.includeViewingPage,
-        webSearch: opts.webSearch === true,
-      };
+      lastSendOptionsRef.current = { includeViewingPage: opts.includeViewingPage };
       streamAgentGenRef.current = agentGenRef.current;
 
       try {
@@ -623,18 +616,14 @@ export function useDocAgent(chatId: string | null = null) {
       const text = extractUserText(lastUser);
       if (!text.trim()) return false;
 
-      // Reuse the original send's options: a Retry/Regenerate of a web-enabled
-      // message must run with web search again, or the answer silently changes.
       // The remembered send can only turn the page screenshot off: a reader told to switch it off
       // after the model rejected it must not have it attached again on Retry (v31.4).
       const includeViewingPage =
         opts.includeViewingPage === true && (lastSendOptionsRef.current?.includeViewingPage ?? true);
-      const webSearch = lastSendOptionsRef.current?.webSearch ?? opts.webSearch === true;
       const sendOpts: SendDocumentMessageOptions = {
         ...opts,
         text,
         includeViewingPage,
-        webSearch,
       };
 
       const sendGen = sendGenRef.current;

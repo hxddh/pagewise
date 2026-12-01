@@ -19,27 +19,11 @@ function hasFilePart(message: UIMessage): boolean {
   return message.parts.some((p) => p.type === "file");
 }
 
-/** Web-search citations (source-url parts) attached to a message. */
-function sourceUrls(message: UIMessage): Array<{ url: string; title?: string }> {
-  const out: Array<{ url: string; title?: string }> = [];
-  for (const p of message.parts) {
-    if (p.type !== "source-url") continue;
-    const src = p as { url?: unknown; title?: unknown };
-    if (typeof src.url === "string" && src.url) {
-      out.push({
-        url: src.url,
-        ...(typeof src.title === "string" && src.title ? { title: src.title } : {}),
-      });
-    }
-  }
-  return out;
-}
-
 const CHAT_LABELS = {
   en: { title: "PageWise Chat Export", document: "Document", exported: "Exported", you: "You", assistant: "Assistant",
-    steps: (n: number) => `${n} tool step(s)`, image: "(image attachment)", sources: "Sources" },
+    steps: (n: number) => `${n} tool step(s)`, image: "(image attachment)" },
   "zh-CN": { title: "PageWise 对话导出", document: "文档", exported: "导出时间", you: "我", assistant: "助手",
-    steps: (n: number) => `${n} 个工具步骤`, image: "（图片附件）", sources: "来源" },
+    steps: (n: number) => `${n} 个工具步骤`, image: "（图片附件）" },
 };
 
 /** The conversation as Markdown, headed in the app's language (v31.4). */
@@ -71,15 +55,6 @@ export function chatToMarkdown(messages: UIMessage[], docName?: string, locale: 
     }
     if (!body) continue;
     lines.push(`## ${role}`, "", body, "");
-
-    const sources = sourceUrls(m);
-    if (sources.length > 0) {
-      lines.push(`**${L.sources}:**`, "");
-      for (const s of sources) {
-        lines.push(`- [${s.title ?? s.url}](${s.url})`);
-      }
-      lines.push("");
-    }
   }
 
   return lines.join("\n").trim() + "\n";

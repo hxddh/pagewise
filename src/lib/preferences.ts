@@ -45,12 +45,6 @@ export interface AppPreferences {
    * spend the CPU on something else.
    */
   localOcr: boolean;
-  /**
-   * The line under every settled answer: pages, steps, tokens in/out, cache
-   * hits, scan calls. On by default — a reader who is paying per question is
-   * entitled to see what it cost, and off is for the reader who finds it noise.
-   */
-  showUsageLine: boolean;
   /** The answer column's text scale (three steps). See `READING_SCALE_CHOICES`. */
   readingScale: number;
 }
@@ -89,7 +83,6 @@ export const DEFAULT_PREFERENCES: AppPreferences = {
   autoIndexPages: 20,
   agentScanPages: 10,
   localOcr: true,
-  showUsageLine: false,
   readingScale: 1,
 };
 
@@ -163,7 +156,6 @@ export function sanitizePreferences(raw: unknown): AppPreferences {
       AGENT_SCAN_PAGE_CHOICES,
     ),
     localOcr: bool(saved.localOcr, DEFAULT_PREFERENCES.localOcr),
-    showUsageLine: bool(saved.showUsageLine, DEFAULT_PREFERENCES.showUsageLine),
     readingScale: pick(saved.readingScale, READING_SCALE_CHOICES, DEFAULT_PREFERENCES.readingScale),
   };
 }

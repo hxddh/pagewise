@@ -66,10 +66,9 @@ type StepUsageInput = {
  * Prompt tokens served from the provider's cache on this step.
  *
  * AI SDK 7 moved this to `inputTokenDetails.cacheReadTokens`, and this file
- * kept reading `cachedInputTokens`, which v7 never sets — so the "cached"
- * row the usage popover has had since 7.x never appeared, on any provider.
- * The whole point of keeping the system prompt byte-identical between turns
- * (`agent-view-context.ts`) is this number; now it can be seen.
+ * kept reading `cachedInputTokens`, which v7 never sets. The whole point of
+ * keeping the system prompt byte-identical between turns
+ * (`agent-view-context.ts`) is this number.
  */
 export function cachedTokensOf(usage: StepUsageInput | undefined): number | undefined {
   return usage?.inputTokenDetails?.cacheReadTokens ?? usage?.cachedInputTokens ?? undefined;
@@ -86,9 +85,9 @@ export function getPageWiseMetadata(
 /**
  * Stamp `finishedAt` on any message that started but never got one (an aborted
  * run whose onFinish setMessages hadn't flushed to the ref before a switch
- * snapshotted it). Without this the persisted message shows an inflated
- * duration on reopen (computeTotalDurationMs falls back to "now"). Returns the
- * same array reference when nothing changed. `now` is injected for testability.
+ * snapshotted it). Without this the persisted message reads as still running
+ * on reopen. Returns the same array reference when nothing changed. `now` is
+ * injected for testability.
  */
 export function stampMissingFinishedAt<T extends UIMessage>(messages: T[], now: number): T[] {
   let changed = false;
@@ -108,58 +107,6 @@ export function formatDuration(ms: number | undefined): string {
   return `${(ms / 1000).toFixed(1)}s`;
 }
 
-export function formatTokenCount(value: number | undefined): string {
-  if (value == null || !Number.isFinite(value)) return "—";
-  return Math.round(value).toLocaleString();
-}
-
-export function computeTotalDurationMs(
-  metadata: PageWiseMessageMetadata,
-  nowMs = Date.now(),
-): number | undefined {
-  if (metadata.startedAt == null) return undefined;
-  const end = metadata.finishedAt ?? nowMs;
-  return Math.max(0, end - metadata.startedAt);
-}
-
-export function computeTimeToFirstTokenMs(
-  metadata: PageWiseMessageMetadata,
-): number | undefined {
-  if (metadata.startedAt == null || metadata.firstTokenAt == null) return undefined;
-  return Math.max(0, metadata.firstTokenAt - metadata.startedAt);
-}
-
-/** Output tokens per second after the first token (excludes queue/TTFT). */
-export function computeGenerationSpeed(
-  metadata: PageWiseMessageMetadata,
-  nowMs = Date.now(),
-): number | undefined {
-  const { startedAt, firstTokenAt, finishedAt } = metadata;
-  // Use agent-only output tokens: vision-index tokens are billed to the turn
-  // but produced by separate requests, so counting them would inflate the
-  // chat stream's T/s.
-  const outputTokens = resolveAgentTokenTotals(metadata).output;
-  if (outputTokens == null || outputTokens <= 0 || startedAt == null) return undefined;
-  const end = finishedAt ?? nowMs;
-  const genStart = firstTokenAt ?? startedAt;
-  const genMs = end - genStart;
-  if (genMs <= 0) return undefined;
-  return outputTokens / (genMs / 1000);
-}
-
-export function formatGenerationSpeed(tps: number | undefined): string {
-  if (tps == null || !Number.isFinite(tps) || tps <= 0) return "—";
-  return `${tps.toFixed(1)} T/s`;
-}
-
-export function formatCompactTokenCount(value: number | undefined): string {
-  if (value == null || !Number.isFinite(value)) return "—";
-  const rounded = Math.round(value);
-  if (rounded < 1000) return rounded.toLocaleString();
-  if (rounded < 10_000) return `${(rounded / 1000).toFixed(1)}k`;
-  return `${Math.round(rounded / 1000)}k`;
-}
-
 function sumStepTokens(steps: StepUsageEntry[]): {
   input: number;
   output: number;
@@ -173,73 +120,6 @@ function sumStepTokens(steps: StepUsageEntry[]): {
     }),
     { input: 0, output: 0, cached: 0 },
   );
-}
-
-/** Agent-only tokens when index OCR usage is tracked separately. */
-export function resolveAgentTokenTotals(metadata: PageWiseMessageMetadata | undefined): {
-  input?: number;
-  output?: number;
-} {
-  if (!metadata) return {};
-  const input =
-    metadata.inputTokens != null && metadata.indexInputTokens != null
-      ? Math.max(0, metadata.inputTokens - metadata.indexInputTokens)
-      : metadata.inputTokens;
-  const output =
-    metadata.outputTokens != null && metadata.indexOutputTokens != null
-      ? Math.max(0, metadata.outputTokens - metadata.indexOutputTokens)
-      : metadata.outputTokens;
-  return { input, output };
-}
-
-/**
- * The line under a settled answer: what this question cost.
- *
- * Every segment but the tokens is conditional — pages when it read any, steps
- * when the loop recorded any, cache hits when the provider served any — and the
- * scan count is always there, because a zero is the answer to "did this answer
- * buy page images?". Everything comes from metadata the message already
- * records; nothing is measured here.
- */
-export function formatUsageSummaryLine(
-  metadata: PageWiseMessageMetadata | undefined,
-  t: (key: string, vars?: Record<string, string | number>) => string,
-  pagesRead = 0,
-): string | null {
-  if (!metadata) return null;
-
-  const steps = metadata.stepUsage ?? [];
-  const fromSteps = steps.length > 0 ? sumStepTokens(steps) : null;
-  const agent = resolveAgentTokenTotals(metadata);
-  const input = fromSteps?.input || agent.input;
-  const output = fromSteps?.output || agent.output;
-
-  if (input == null && output == null) return null;
-
-  const cached = fromSteps?.cached || metadata.cachedInputTokens || 0;
-  const scans = metadata.indexCalls ?? 0;
-
-  const segments: string[] = [];
-  if (pagesRead > 0) {
-    segments.push(t("agent.usageSummaryPages", { count: pagesRead }));
-  }
-  if (steps.length > 0) {
-    segments.push(t("agent.usageSummarySteps", { count: steps.length }));
-  }
-  segments.push(
-    t("agent.usageSummary", {
-      input: formatCompactTokenCount(input),
-      output: formatCompactTokenCount(output),
-    }),
-  );
-  if (cached > 0) {
-    segments.push(
-      t("agent.usageSummaryCached", { cached: formatCompactTokenCount(cached) }),
-    );
-  }
-  segments.push(t("agent.usageSummaryScans", { count: scans }));
-
-  return segments.join(t("agent.toolsSummarySep"));
 }
 
 type StepEndEvent = {

@@ -176,7 +176,7 @@ describe("a sent question does not come back into the composer (v31.2)", () => {
     }
     render(<Probe />);
     let pending!: Promise<boolean>;
-    await act(async () => { pending = cap.send!("what about risk?", { webSearch: false }); await Promise.resolve(); await new Promise((r) => setTimeout(r, 0)); });
+    await act(async () => { pending = cap.send!("what about risk?"); await Promise.resolve(); await new Promise((r) => setTimeout(r, 0)); });
     expect(h.sendCalls).toHaveLength(1); // the question went out
     expect(draft).toBe("");             // and left the composer
     // useWorkbench.switchDocument: `await agent.run.waitForIdle()` while it streams

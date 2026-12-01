@@ -87,7 +87,6 @@ function setup(opts: SetupOptions = {}) {
     connection: {
       hasApiKey: opts.hasApiKey ?? true,
       agentToolsSupported: true,
-      webSearchAvailable: false,
       settingsReady: true,
     },
     session: { loading: false, chatLoading: false },

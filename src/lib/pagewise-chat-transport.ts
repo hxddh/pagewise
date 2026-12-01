@@ -92,14 +92,12 @@ export class PagewiseChatTransport<
       { convertToModelMessages, toUIMessageStream },
       { validateChatMessagesForSend },
       { resolveStreamingTransform },
-      { setWebSearchForRun },
     ] = await Promise.all([
       this.resolveAgent(),
       this.resolveProvider(),
       import("ai"),
       import("./validate-chat-messages"),
       import("./stream-transform"),
-      import("./llm"),
     ]);
     const validatedMessages = await validateChatMessagesForSend({
       messages,
@@ -134,7 +132,6 @@ export class PagewiseChatTransport<
       consumeRunTimedOut();
       setAgentRunAbortSignal(abortSignal);
       const viewCtx = consumePendingAgentContext();
-      setWebSearchForRun(viewCtx?.webSearch === true);
       const runtimeContext = buildRuntimeContext(viewCtx);
       result = await agent.stream({
         prompt: modelMessages,
@@ -155,22 +152,17 @@ export class PagewiseChatTransport<
         originalMessages: validatedMessages,
         onError: this.onError,
         messageMetadata: tracker.messageMetadata,
-        // Forward provider-native web-search citations (url_citation annotations)
-        // as source-url parts so they can be rendered; defaults to off.
-        sendSources: true,
       });
 
       return wrapStreamWithAgentProgress(uiStream, earlyProgress, {
         onStreamEnd: () => {
           unsubEarly();
           clearAgentRunAbortSignal();
-          setWebSearchForRun(false);
         },
       });
     } catch (error) {
       unsubEarly();
       clearAgentRunAbortSignal();
-      setWebSearchForRun(false);
       throw error;
     }
   }

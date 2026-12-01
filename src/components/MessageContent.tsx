@@ -1,6 +1,5 @@
 import { memo, useContext, useMemo } from "react";
 import type { UIMessage } from "ai";
-import { openUrl } from "@tauri-apps/plugin-opener";
 
 /** Local runtime check matching AI SDK v7 `isToolUIPart` so rendering chat history never pulls the `ai-sdk` runtime chunk (30.0). */
 function isToolUIPart(
@@ -190,23 +189,6 @@ function RunPlanStrip({ phases }: { phases: PlanPhase[] }) {
   );
 }
 
-/** Collect web-search citations (source-url parts) as http(s) links, deduped by URL. */
-function collectSources(
-  parts: UIMessage["parts"],
-): { url: string; title?: string }[] {
-  const seen = new Set<string>();
-  const out: { url: string; title?: string }[] = [];
-  for (const p of parts) {
-    if ((p as { type?: string }).type !== "source-url") continue;
-    const url = (p as { url?: unknown }).url;
-    if (typeof url !== "string" || !/^https?:\/\//i.test(url) || seen.has(url)) continue;
-    seen.add(url);
-    const title = (p as { title?: unknown }).title;
-    out.push({ url, title: typeof title === "string" ? title : undefined });
-  }
-  return out;
-}
-
 /** Clickable "pages read" trail: the pages the agent actually read this turn. */
 function PagesReadTrail({ pages }: { pages: number[] }) {
   const { t } = useI18n();
@@ -254,7 +236,6 @@ function MessageContentInner({
 }: MessageContentProps) {
   const { t } = useI18n();
   const parts = messageParts(message);
-  const sources = collectSources(parts);
   // Steps finished so far this run; the one in flight is the next one.
   const stepNumber = live ? (getPageWiseMetadata(message)?.stepUsage?.length ?? 0) + 1 : 0;
   const stepDurations = (getPageWiseMetadata(message)?.stepUsage ?? []).map((s) => s.durationMs);
@@ -389,26 +370,6 @@ function MessageContentInner({
         <EmptyState variant="inline" className="message-empty-reply">{t("agent.noReply")}</EmptyState>
       )}
       <PagesReadTrail pages={readPages} />
-      {sources.length > 0 && (
-        <div className="message-sources">
-          <span className="message-sources-label">{t("agent.sources")}</span>
-          <ol>
-            {sources.map((s) => (
-              <li key={s.url}>
-                <a
-                  href={s.url}
-                  onClick={(e) => {
-                    e.preventDefault();
-                    void openUrl(s.url);
-                  }}
-                >
-                  {s.title || s.url}
-                </a>
-              </li>
-            ))}
-          </ol>
-        </div>
-      )}
     </div>
   );
 }

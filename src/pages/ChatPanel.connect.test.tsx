@@ -85,7 +85,6 @@ function setup(initial: Partial<State> = {}) {
       connection: {
         hasApiKey: state.hasApiKey,
         agentToolsSupported: true,
-        webSearchAvailable: false,
         settingsReady: true,
       },
       session: { loading: false, chatLoading: false },
