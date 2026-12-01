@@ -2424,7 +2424,15 @@ fn reads_as_glued_prose(latex: &str, text: &str) -> bool {
             _ => {}
         }
     }
+    // Words a space apart, with at most prose punctuation: `ABC + DEF` is no pair (Codex on #204).
+    let prose_gap = |gap: &str| {
+        gap.chars().any(char::is_whitespace)
+            && gap.chars().all(|c| c.is_whitespace() || ",.;:!?'\"’”“‘()".contains(c))
+    };
     let glued = words.windows(2).any(|w| {
+        if !prose_gap(&plain[w[0].1..w[1].0]) {
+            return false;
+        }
         let span: String = plain[w[0].0..w[1].1].chars().filter(|c| !c.is_whitespace()).collect();
         latex.contains(&span)
     });
@@ -2862,6 +2870,7 @@ pub(crate) mod tests {
         assert!(quotable_latex("L_{total}=L_{data}+L_{prior}", "L<sub>total</sub> = L<sub>data</sub> + L<sub>prior</sub>"));
         assert!(quotable_latex("\\mathrm{softmax}(s_{i})", "softmax(s<sub>i</sub>) score"));
         assert!(quotable_latex("f(x)=0\\text{ for all }x", "f(x) = 0 for all x"));
+        assert!(quotable_latex("ABC+DEF=G^{2}", "ABC + DEF = G<sup>2</sup>"));
         // Prose with a script, short or interleaved, is still prose.
         assert!(!quotable_latex("Weshowthatn^2grows", "We show that n<sup>2</sup> grows"));
         assert!(!quotable_latex("Hsooawerevaedr,etrhseeseesseyasctehmosnedeolnivlyerobnactec.hesn^a", "However, these\nso a reader"));

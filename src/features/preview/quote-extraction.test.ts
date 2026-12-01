@@ -133,3 +133,9 @@ describe("descriptive subscripts (Codex on #204)", () => {
     expect(regionSnapshot({ text: "We show that n<sup>2</sup> grows", table: null, latex: "Weshowthatn^2grows" })).toBe("We show that n2 grows");
   });
 });
+
+describe("words a formula's operator apart (Codex on #204)", () => {
+  it("are not glued prose", () => {
+    expect(regionSnapshot({ text: "ABC + DEF = G<sup>2</sup>", table: null, latex: "ABC+DEF=G^{2}" })).toBe("$ABC+DEF=G^{2}$");
+  });
+});

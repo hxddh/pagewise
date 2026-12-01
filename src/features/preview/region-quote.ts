@@ -20,6 +20,9 @@ function gluedProse(latex: string, text: string): boolean {
   const words = [...text.matchAll(/\p{L}{3,}/gu)];
   const glued = words.slice(1).some((w, i) => {
     const prev = words[i]!;
+    // Words a space apart, with at most prose punctuation: `ABC + DEF` is no pair (Codex on #204).
+    const gap = text.slice(prev.index! + prev[0].length, w.index!);
+    if (!/\s/.test(gap) || !/^[\s,.;:!?'"’”“‘()]*$/.test(gap)) return false;
     return latex.includes(text.slice(prev.index!, w.index! + w[0].length).replace(/\s+/g, ""));
   });
   return glued || /\p{L}{20,}/u.test(latex.replace(/\\[A-Za-z]+/g, " "));
