@@ -32,6 +32,8 @@ export const MAX_ANNOTATIONS = 200;
 
 /** Longest comment kept whole. Past this it is an essay, not a margin note. */
 const MAX_CONTENTS = 600;
+/** PageWise's own notes are restored whole: a mark's note may be 2,000 characters (`MAX_NOTE_TEXT`). */
+export const PAGEWISE_MAX_CONTENTS = 2_000;
 /** Longest quoted span of the text a highlight covers. */
 const MAX_OVERLAID = 300;
 
@@ -213,7 +215,7 @@ export function readableAnnotations(
       continue;
     }
 
-    const contents = strOf(a.contentsObj).slice(0, MAX_CONTENTS);
+    const contents = strOf(a.contentsObj).slice(0, ours ? PAGEWISE_MAX_CONTENTS : MAX_CONTENTS);
     const quoted = strOf(a.overlaidText).slice(0, MAX_OVERLAID);
     if (!contents && !quoted && !ours) continue;
 

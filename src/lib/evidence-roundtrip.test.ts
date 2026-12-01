@@ -122,3 +122,30 @@ describe("an exported PDF with evidence, opened again (v32)", () => {
     expect(getMarks(PATH)).toHaveLength(0);
   });
 });
+
+describe("what the export writes comes back whole (Codex on #208)", () => {
+  it("restores a long note in full, as long as a mark's note may be", async () => {
+    const { MAX_NOTE_TEXT } = await import("./mark-store");
+    const { PAGEWISE_MAX_CONTENTS } = await import("./pdf-annotations");
+    expect(PAGEWISE_MAX_CONTENTS).toBe(MAX_NOTE_TEXT);
+    const long = "x".repeat(1_500);
+    const [a] = readableAnnotations(
+      [{ subtype: "Highlight", id: "1R", titleObj: { str: "Reader · PageWise" }, contentsObj: { str: long }, rect: [1, 1, 2, 2] }],
+      1,
+      { includePageWise: true },
+    );
+    expect(a!.contents).toHaveLength(1_500);
+  });
+
+  it("writes a reader-kept finding under an author a reopened export knows as its own", async () => {
+    const { findingAnnotations } = await import("./export-annotated");
+    const labels = { assistant: "PageWise", reader: "Reader", finding: "Finding", mark: "Mark", foundOnPage: (p: number) => `p${p}`, confirmed: "ok" };
+    const placement = { status: "located", anchor: { page: 2, rects: [{ x: 1, y: 1, width: 2, height: 2 }], bounds: { x: 1, y: 1, width: 2, height: 2 } } };
+    const out = findingAnnotations(
+      [{ finding: { id: "f1", pages: [2], claim: "c", evidence: "e", createdAt: 1, stamp: "s", author: "reader" } as never, trust: "located" }],
+      new Map([["f1", placement]]) as never,
+      labels as never,
+    );
+    expect(out[0]?.author).toBe("Reader · PageWise");
+  });
+});

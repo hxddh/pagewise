@@ -72,7 +72,8 @@ export function findingAnnotations(
     if (!placement || !placed) continue;
     const { page, rects, secondPage } = placement.anchor;
     const how = trust === "confirmed" ? labels.confirmed : labels.foundOnPage(page);
-    const author = finding.author === "reader" ? labels.reader : labels.assistant;
+    // Every author carries PageWise, so a reopened export knows its own (Codex on #208).
+    const author = finding.author === "reader" ? `${labels.reader} · ${PAGEWISE_AUTHOR}` : labels.assistant;
     const contents = `${finding.claim}\n\n${how}`;
     out.push({
       kind: "highlight",
