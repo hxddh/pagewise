@@ -2,9 +2,9 @@ import { docCache } from "../../lib/doc-cache";
 import { extractRegion, getPageGeometry, type PageGeometry } from "../../lib/pdf";
 import type { PdfRect } from "../../lib/types";
 import type { PageSelectionSlice } from "./useAskSelection";
+import { capQuote, structuredQuote } from "./region-quote";
 
-/** Cap a quote so a large selection cannot flood the composer. */
-export const MAX_QUOTE = 500;
+export { MAX_QUOTE } from "./region-quote";
 
 export interface ClientRect {
   left: number;
@@ -54,9 +54,7 @@ export function clientRectToPageRect(
   };
 }
 
-function truncate(text: string): string {
-  return text.length > MAX_QUOTE ? `${text.slice(0, MAX_QUOTE)}…` : text;
-}
+const truncate = (text: string) => capQuote(text);
 
 /**
  * Prefer the structured text under a selection over the text layer's own.
@@ -98,19 +96,17 @@ export async function selectionQuote(
       const parts = await Promise.all(
         pages.map(async (slice) => {
           const env = sliceEnvelope(slice.rects);
-          if (!env || slice.pageBox.width <= 0) return "";
+          if (!env || slice.pageBox.width <= 0) return null;
           const geometry = await getPageGeometry(path, slice.page);
           const rect = clientRectToPageRect(env, slice.pageBox, geometry);
-          if (rect.width <= 0 || rect.height <= 0) return "";
-          const region = await extractRegion(path, slice.page, rect);
-          if (region.table?.trim()) return region.table.trim();
-          if (region.latex?.trim()) return `$${region.latex.trim()}$`;
-          return region.text.trim();
+          if (rect.width <= 0 || rect.height <= 0) return null;
+          // A page's own selected words unless its region holds a table or a formula (v31.4): its
+          // region text carries the envelope's extra words and the extractor's markup, and is empty on a scan.
+          return structuredQuote(await extractRegion(path, slice.page, rect))?.value ?? null;
         }),
       );
-      const hasStructured = parts.some((p) => p.includes("|---") || p.startsWith("$"));
-      if (hasStructured) {
-        const joined = parts.filter(Boolean).join("\n\n").trim();
+      if (parts.some((p) => p !== null)) {
+        const joined = parts.map((p, i) => p ?? pages[i]!.text?.trim() ?? "").filter(Boolean).join("\n\n").trim();
         if (joined) return truncate(joined);
       }
       return truncate(domText);
@@ -125,12 +121,9 @@ export async function selectionQuote(
     const rect = clientRectToPageRect(selection, pageBox, geometry);
     if (rect.width <= 0 || rect.height <= 0) return truncate(domText);
 
-    const region = await extractRegion(path, page, rect);
     // A table or reconstructed LaTeX formula is worth quoting verbatim; plain
     // prose is not obviously better than what the user visibly selected.
-    if (region.table?.trim()) return truncate(region.table.trim());
-    if (region.latex?.trim()) return truncate(`$${region.latex.trim()}$`);
-    return truncate(domText);
+    return truncate(structuredQuote(await extractRegion(path, page, rect))?.value ?? domText);
   } catch {
     return truncate(domText);
   }

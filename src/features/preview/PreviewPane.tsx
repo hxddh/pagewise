@@ -345,6 +345,8 @@ function PreviewPaneInner({
   // Bumped whenever the view changes or this pane goes away, so an in-flight
   // selection read can tell that its answer no longer belongs anywhere.
   const quoteRun = useRef(0);
+  // Bumped by each ask: an earlier ask whose quote resolves last must not replace a later one (v31.4).
+  const askRun = useRef(0);
   useEffect(() => () => {
     quoteRun.current += 1;
   }, [doc.path]);
@@ -503,6 +505,7 @@ function PreviewPaneInner({
           const selPages = askSel.pages;
           const rawText = askSel.text;
           const run = quoteRun.current;
+          const ask = ++askRun.current;
           pinActiveReaderSelectionForDraft({
             path: doc.path,
             page: selPage,
@@ -513,7 +516,7 @@ function PreviewPaneInner({
           window.getSelection()?.removeAllRanges();
           void selectionQuote(doc.path, selPage, rawText, selectionRect, box, selPages).then(
             (quote) => {
-              if (quoteRun.current !== run) return;
+              if (quoteRun.current !== run || askRun.current !== ask) return;
               pinActiveReaderSelectionForDraft({
                 path: doc.path,
                 page: selPage,
