@@ -2404,13 +2404,19 @@ fn quotable_table(md: &str, text: &str) -> bool {
 fn quotable_latex(latex: &str, text: &str) -> bool {
     // A footnote or citation mark (`n^a`) gives TeX prose a script, and it "passes" (v31.4).
     // Prose reads as words; a formula has few: `f(x) = max(0, x) if x > 0` has none.
-    const FUNCTIONS: [&str; 12] = ["sin", "cos", "tan", "exp", "log", "max", "min", "lim", "sup", "inf", "det", "arg"];
+    const FUNCTIONS: [&str; 28] = [
+        "sin", "cos", "tan", "cot", "sec", "csc", "sinh", "cosh", "tanh", "exp", "log", "max", "min", "lim", "sup", "inf",
+        "det", "arg", "var", "cov", "mod", "gcd", "lcm", "ker", "dim", "deg", "sgn", "erf",
+    ];
     // Script tags are markup, not words: `x<sub>i</sub> + y<sub>j</sub> = 0` is a formula (Codex on #204).
     let plain = ["<sub>", "</sub>", "<sup>", "</sup>"].iter().fold(text.to_string(), |t, tag| t.replace(tag, ""));
     let words = plain
         .split(|c: char| !c.is_alphabetic())
-        .filter(|w| w.chars().count() >= 3 && !FUNCTIONS.contains(&w.to_lowercase().as_str()))
-        .count();
+        .map(str::to_lowercase)
+        .filter(|w| w.chars().count() >= 3 && !FUNCTIONS.contains(&w.as_str()))
+        // Distinct: an operator named three times (`Var(X) + Var(Y) = Var(X+Y)`) is one word (Codex on #204).
+        .collect::<std::collections::HashSet<_>>()
+        .len();
     if words >= 3 {
         return false;
     }
@@ -2825,6 +2831,8 @@ pub(crate) mod tests {
         assert_eq!(foot.latex, None, "{:?}", foot.text);
         assert!(quotable_latex("f(x)=\\max(0,x)", "f(x) = max(0, x) if x > 0"));
         assert!(quotable_latex("x_{i}+y_{j}=0", "x<sub>i</sub> + y<sub>j</sub> = 0"));
+        assert!(quotable_latex("\\mathrm{Var}(X_i+Y_i)=\\mathrm{Var}(X_i)+\\mathrm{Var}(Y_i)", "Var(Xi + Yi) = Var(Xi) + Var(Yi)"));
+        assert!(quotable_latex("\\mathrm{Cov}(X,Y)=E[XY]", "Cov(X, Y) = E[XY] Mean Var"));
         for formula in ["E=mc^{2}", "\\frac{a}{b}", "x_{i}", "\\alpha\\beta", "a\\leq b"] {
             assert!(quotable_latex(formula, formula), "{formula}");
         }

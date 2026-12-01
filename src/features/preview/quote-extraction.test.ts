@@ -116,3 +116,10 @@ describe("multi-page selection", () => {
     expect(quote).toContain("Scanned conclusion paragraph.");
   });
 });
+
+describe("a formula naming an operator several times (Codex on #204)", () => {
+  it("keeps its LaTeX", () => {
+    const snap = regionSnapshot({ text: "Var(Xi + Yi) = Var(Xi) + Var(Yi)", table: null, latex: "\\mathrm{Var}(X_i+Y_i)=\\mathrm{Var}(X_i)+\\mathrm{Var}(Y_i)" });
+    expect(snap).toContain("\\mathrm{Var}");
+  });
+});

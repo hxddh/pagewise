@@ -10,14 +10,19 @@ export function capQuote(text: string, max = MAX_QUOTE): string {
   return `${text.slice(0, cut)}…`;
 }
 
-const FUNCTIONS = new Set(["sin", "cos", "tan", "exp", "log", "max", "min", "lim", "sup", "inf", "det", "arg"]);
+const FUNCTIONS = new Set([
+  ...["sin", "cos", "tan", "cot", "sec", "csc", "sinh", "cosh", "tanh", "exp", "log", "max", "min", "lim", "sup", "inf"],
+  ...["det", "arg", "var", "cov", "mod", "gcd", "lcm", "ker", "dim", "deg", "sgn", "erf"],
+]);
 
 /**
  * Prose reads as words; a formula has few. The extractor applies the same rule (`quotable_latex`):
  * a footnote mark gave TeX prose a script, and it came back as `$However,thesesystems…n^a…$` (v31.4).
  */
 function readsAsProse(text: string): boolean {
-  return text.split(/[^\p{L}]+/u).filter((w) => [...w].length >= 3 && !FUNCTIONS.has(w.toLowerCase())).length >= 3;
+  // Distinct words: an operator named three times (`Var(X) + Var(Y)`) is one (Codex on #204).
+  const words = text.split(/[^\p{L}]+/u).map((w) => w.toLowerCase());
+  return new Set(words.filter((w) => [...w].length >= 3 && !FUNCTIONS.has(w))).size >= 3;
 }
 
 /** The extractor's footnote marks (`2023<sup>3</sup>`) are not the page's words. */
