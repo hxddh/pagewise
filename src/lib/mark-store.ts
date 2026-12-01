@@ -392,6 +392,31 @@ export function removeMark(path: string, id: string): void {
   }
 }
 
+const RESTORED_KEY = "restoredEvidence";
+const MAX_RESTORED = 1_000;
+
+/**
+ * Whether an exported PDF with this content had its evidence restored before (v32): kept in the marks
+ * file, so a record the reader emptied on purpose stays empty across restarts (Codex on #208).
+ */
+export async function evidenceRestored(identity: string): Promise<boolean> {
+  return runtime.withStoreLock(async () => {
+    const list = await (await runtime.store()).get<unknown>(RESTORED_KEY);
+    return Array.isArray(list) && list.includes(identity);
+  });
+}
+
+export async function noteEvidenceRestored(identity: string): Promise<void> {
+  await runtime.withStoreLock(async () => {
+    const s = await runtime.store();
+    const list = await s.get<unknown>(RESTORED_KEY);
+    const known = Array.isArray(list) ? list.filter((x): x is string => typeof x === "string") : [];
+    if (known.includes(identity)) return;
+    await s.set(RESTORED_KEY, [...known, identity].slice(-MAX_RESTORED));
+    await s.save();
+  });
+}
+
 /** Whether this document's marks are in memory (loaded, or edited since). */
 export function marksLoaded(path: string): boolean {
   return marks.cached(path) !== null;

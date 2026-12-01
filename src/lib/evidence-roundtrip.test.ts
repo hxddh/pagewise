@@ -21,7 +21,7 @@ vi.mock("./finding-anchors", () => ({
 import { __resetEvidenceRoundtripForTests, restoreEvidence, stageEvidence } from "./evidence-roundtrip";
 import { readableAnnotations } from "./pdf-annotations";
 import { docCache } from "./doc-cache";
-import { __resetMarkStoreForTests, addMark, getMarks, loadMarks } from "./mark-store";
+import { __resetMarkStoreForTests, addMark, flushMarks, getMarks, loadMarks, removeMark } from "./mark-store";
 import { __resetFindingStoreForTests, addFinding, loadFindings } from "./finding-store";
 import { useMemoryStoreBackend } from "./store-testkit";
 
@@ -51,6 +51,7 @@ function openExport() {
     kind: "pdf",
     totalPages: 5,
     stamp: "s1",
+    identity: "sha:copy",
     pages: [],
     outline: [],
     links: [],
@@ -246,5 +247,27 @@ describe("a scan that finishes while the document is still being staged (Codex o
     await loadMarks(PATH, "sha:copy", "s1");
     await loadFindings(PATH, "sha:copy");
     expect(await restoreEvidence(PATH)).toBe(2);
+  });
+});
+
+describe("a record the reader emptied on purpose (Codex on #208)", () => {
+  it("stays empty after a restart, with the export's paint still hidden", async () => {
+    openExport();
+    await loadMarks(PATH, "sha:copy", "s1");
+    await loadFindings(PATH, "sha:copy");
+    expect(await restoreEvidence(PATH)).toBe(2);
+    for (const m of getMarks(PATH)) removeMark(PATH, m.id);
+    await flushMarks();
+    // A restart: session state gone, stored files kept.
+    __resetMarkStoreForTests();
+    __resetFindingStoreForTests();
+    __resetEvidenceRoundtripForTests();
+    baked.hidden = [];
+    openExport();
+    await loadMarks(PATH, "sha:copy", "s1");
+    await loadFindings(PATH, "sha:copy");
+    expect(await restoreEvidence(PATH)).toBe(0);
+    expect(getMarks(PATH)).toHaveLength(0);
+    expect(baked.hidden).toEqual([["12R", "13R"]]);
   });
 });

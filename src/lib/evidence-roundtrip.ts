@@ -1,7 +1,7 @@
 import { docCache } from "./doc-cache";
 import { findingsLoaded, getFindings } from "./finding-store";
 import { pageRuns } from "./finding-anchors";
-import { getMarks, importMarks, marksLoaded, type NewMark } from "./mark-store";
+import { evidenceRestored, getMarks, importMarks, marksLoaded, noteEvidenceRestored, type NewMark } from "./mark-store";
 import { getPageGeometry, hideBakedAnnotations } from "./pdf";
 import type { LoadedDocument, PdfRect, TextItemRect } from "./types";
 
@@ -38,7 +38,10 @@ export async function restoreEvidence(path: string): Promise<number> {
   const key = `${path}\u0000${doc.stamp ?? ""}`;
   if (restored.has(key)) return 0;
   // The record already holds this document's work: it, not the export's baked paint, is what is shown (Codex on #208).
-  if (getMarks(path).length > 0 || getFindings(path).length > 0) {
+  // Restored before (the reader may since have deleted every mark), or the record holds this document's work:
+  // the record, not the export's baked paint, is what is shown (Codex on #208).
+  const before = doc.identity ? await evidenceRestored(doc.identity).catch(() => false) : false;
+  if (before || getMarks(path).length > 0 || getFindings(path).length > 0) {
     void hideBakedAnnotations(path, notes.map((n) => n.id)).catch(() => {});
     return 0;
   }
@@ -80,6 +83,7 @@ export async function restoreEvidence(path: string): Promise<number> {
   const n = importMarks(path, inputs);
   if (n > 0) {
     staged.delete(path);
+    if (doc.identity) await noteEvidenceRestored(doc.identity).catch(() => {});
     // The restored marks are what the reader sees and edits: the export's baked copies are not painted under them.
     void hideBakedAnnotations(path, notes.map((a) => a.id)).catch(() => {});
   }
