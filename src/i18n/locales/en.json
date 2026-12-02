@@ -46,10 +46,8 @@
     "opening": "Opening…",
     "library": "Library",
     "recent": "Recent",
-    "connected": "Connected",
     "settingsConnected": "Settings — connected",
-    "settingsNotConfigured": "Settings — AI not configured",
-    "settingsHint": "AI not configured · Tap to set up"
+    "settingsNotConfigured": "Settings — AI not configured"
   },
   "preview": {
     "dropHintShort": "or drop a file here",

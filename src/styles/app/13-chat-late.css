@@ -185,7 +185,7 @@
 .file-error-banner {
   position: fixed;
   top: 12px;
-  left: var(--space-lg);
+  left: calc(var(--space-lg) + var(--titlebar-inset));
   right: 12px;
   z-index: var(--z-file-error);
 }

@@ -253,6 +253,14 @@ export async function firstStepRegion(
   }
 }
 
+/** The prompt with the boxed region's image on its newest user message, when there is one. */
+function withRegion<M extends { role: string; content: unknown }>(
+  prompt: readonly M[] | undefined,
+  region: Awaited<ReturnType<typeof firstStepRegion>>,
+): readonly M[] | undefined {
+  return region ? appendImageToLastUserMessage(prompt, region.image, `The region the user boxed on page ${region.page}:`) : prompt;
+}
+
 export function createDocAgent() {
   const budget = newReadBudget();
   let runMaxSteps = DEFAULT_MAX_AGENT_STEPS;
@@ -363,10 +371,6 @@ export function createDocAgent() {
       runReasoning = resolveReasoning(settings);
       // Paid for as a `look` would be: the run's budget sees the image either way.
       if (region) budget.used += LOOK_IMAGE_TOKENS;
-      const withContext = appendContextToLastUserMessage(
-        rest.prompt as ReadonlyArray<{ role: string; content: unknown }> | undefined,
-        viewHint,
-      );
 
       return {
         ...rest,
@@ -380,9 +384,10 @@ export function createDocAgent() {
         // page N") and the whole-document instructions were all being discarded
         // with it, and nothing failed. Found by dumping the request body the
         // provider actually receives, which is the only place it shows.
-        prompt: (region
-          ? appendImageToLastUserMessage(withContext, region.image, `The region the user boxed on page ${region.page}:`)
-          : withContext) as typeof rest.prompt,
+        prompt: appendContextToLastUserMessage(
+          withRegion(rest.prompt as ReadonlyArray<{ role: string; content: unknown }> | undefined, region),
+          viewHint,
+        ) as typeof rest.prompt,
         stopWhen: stopWhenFor(() => runMaxSteps + correctionStepsGranted()),
         model: resolveModel(settings),
         reasoning: runReasoning,

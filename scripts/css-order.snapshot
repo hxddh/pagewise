@@ -337,6 +337,8 @@ button.pages-read-chip:hover
 .link-peek-title
 .link-peek-thumb-wrap
 .link-peek-thumb
+.cite-peek
+.cite-peek .link-peek-thumb
 [data-theme="night"] .link-peek-thumb
 .link-peek-snippet
 .pdf-mark-layer

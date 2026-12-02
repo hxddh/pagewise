@@ -1,4 +1,5 @@
 import { useEffect, useRef } from "react";
+import { listen } from "@tauri-apps/api/event";
 import { isTauriRuntime } from "../lib/runtime";
 import { runPreviewAction } from "../lib/preview-actions";
 import type { CommandItem } from "../lib/commands";
@@ -48,12 +49,10 @@ export function useNativeMenu(handlers: NativeMenuHandlers): void {
     if (!isTauriRuntime()) return;
     let unlisten: (() => void) | null = null;
     let cancelled = false;
-    void import("@tauri-apps/api/event").then(({ listen }) =>
-      listen<string>(MENU_EVENT, (e) => void runMenuCommand(e.payload, ref.current)).then((off) => {
-        if (cancelled) off();
-        else unlisten = off;
-      }),
-    );
+    void listen<string>(MENU_EVENT, (e) => void runMenuCommand(e.payload, ref.current)).then((off) => {
+      if (cancelled) off();
+      else unlisten = off;
+    });
     return () => {
       cancelled = true;
       unlisten?.();

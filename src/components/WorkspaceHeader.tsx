@@ -344,7 +344,7 @@ export function WorkspaceHeader({
         />
       </div>
 
-      <div className="toolbar-right">
+      <div className="toolbar-right" {...drag}>
         {chrome?.agentOpen && (
           <Tabs
             className="panel-tabs"

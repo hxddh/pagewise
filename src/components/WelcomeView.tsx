@@ -50,7 +50,7 @@ function WelcomeViewInner({
             icon
             className="welcome-settings"
             onClick={onOpenSettings}
-            title={connected ? t("sidebar.connected") : t("sidebar.settingsHint")}
+            title={connected ? t("sidebar.settingsConnected") : t("sidebar.settingsNotConfigured")}
             aria-label={connected ? t("sidebar.settingsConnected") : t("sidebar.settingsNotConfigured")}
           >
             <Settings size={16} strokeWidth={1.75} aria-hidden />
