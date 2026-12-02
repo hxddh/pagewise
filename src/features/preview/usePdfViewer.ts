@@ -285,6 +285,7 @@ export function usePdfViewer({
       nextPage,
       goToPage,
       jumpToPage,
+      focus: focusPreview,
       zoomIn,
       zoomOut,
       fitWidth: toggleFitWidth,
@@ -295,7 +296,7 @@ export function usePdfViewer({
       forward: () => void goForward(),
     });
     return () => registerPreviewActions(null);
-  }, [prevPage, nextPage, goToPage, jumpToPage, zoomIn, zoomOut, toggleFitWidth, goBack, goForward]);
+  }, [prevPage, nextPage, goToPage, jumpToPage, focusPreview, zoomIn, zoomOut, toggleFitWidth, goBack, goForward]);
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
@@ -390,6 +391,17 @@ export function usePdfViewer({
         case "k":
           if (scrollByViewport(-1)) e.preventDefault();
           break;
+        /*
+         * Space / Shift+Space, a screen at a time (v34), as every reader and
+         * browser does it — unless a button or link has the focus, where Space
+         * is that control's own key and pressing it must still press it.
+         */
+        case " ": {
+          const focused = document.activeElement;
+          if (focused instanceof Element && focused.closest('button, a[href], [role="button"], [role="menuitem"], [role="tab"], summary, select')) break;
+          if (scrollByViewport(e.shiftKey ? -1 : 1)) e.preventDefault();
+          break;
+        }
         case "Home":
           scrollToEnd("start");
           e.preventDefault();

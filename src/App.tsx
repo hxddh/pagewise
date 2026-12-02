@@ -32,7 +32,7 @@ import { subscribeChecks, checksRevision } from "./lib/citation-check";
 import { subscribeReclaimedSteer } from "./lib/agent-steering";
 import { SearchScopeProvider, focusMessageRow } from "./components/SearchScope";
 import { WorkspaceChromeProvider } from "./components/WorkspaceHeader";
-import { previewJumpToPage, registerRevealAction } from "./lib/preview-actions";
+import { focusReader, previewJumpToPage, registerRevealAction } from "./lib/preview-actions";
 import { isOverlayOpen, isTypingTarget } from "./lib/shortcut-guards";
 import { useDraftSeed } from "./hooks/useDraftSeed";
 import { useChatSend } from "./hooks/useChatSend";
@@ -316,6 +316,15 @@ function AppContent() {
       if (notice) showToast(notice);
     },
     [jumpToDocumentPage, showToast],
+  );
+  // A chip the reader pressed hands the keyboard back to the page (v34); the `show` tool's
+  // reveal does not — the reader may be typing.
+  const followCitation = useCallback(
+    (target: number, rects: PdfRect[] | null, notice?: string, secondPage?: RevealedCitation["secondPage"]) => {
+      revealCitation(target, rects, notice, secondPage);
+      focusReader();
+    },
+    [revealCitation],
   );
   // The assistant's `show` tool turns the view the way a citation chip does (v33).
   useEffect(() => {
@@ -839,7 +848,7 @@ function AppContent() {
                         onDismissReply: marginReply
                           ? () => setDismissedMarginReplyId(marginReply.messageId)
                           : undefined,
-                        onRevealCitation: revealCitation,
+                        onRevealCitation: followCitation,
                         placeholder: agent.messages.list.length ? undefined : marginStarter,
                         focusNonce: marginFocusNonce,
                         onDraftChange: setComposerDraft,
@@ -906,7 +915,7 @@ function AppContent() {
                               jumpToDocumentPage(target);
                               setRevealedFindingId(id);
                             },
-                            onRevealCitation: revealCitation,
+                            onRevealCitation: followCitation,
                             onSelectMark: (target, id) => {
                               jumpToDocumentPage(target);
                               setSelectedMarkId(id);

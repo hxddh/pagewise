@@ -1111,7 +1111,10 @@ function PreviewPaneInner({
             currentPage={page}
             pageLabels={doc.pageLabels}
             tabs={sidebarTabs}
-            onPageSelect={jumpWithHistory}
+            onPageSelect={(target) => {
+              jumpWithHistory(target);
+              viewer.focusPreview();
+            }}
           />
         ) : (
           <ThumbnailSidebar
@@ -1130,6 +1133,15 @@ function PreviewPaneInner({
           className={`preview-canvas-wrap${hasBottomAsk ? " preview-canvas-has-ask" : ""}`}
           onClick={viewer.focusPreview}
           onContextMenu={openContextMenu}
+          onDoubleClick={(e) => {
+            // Smart zoom (v34): double-click where there is no word to select — the margin,
+            // a figure, the space between lines — or Alt+double-click anywhere, and the
+            // page goes between fit width and the whole page. A double-click on a word
+            // still selects the word.
+            if (regionMode || !wantsSmartZoom(e)) return;
+            window.getSelection()?.removeAllRanges();
+            viewer.toggleFitPage();
+          }}
           onPointerDownCapture={(e) => {
             if (e.altKey && e.button === 0 && !regionMode) {
               panelRef.current?.removeAttribute("data-alt-ready");
@@ -1234,3 +1246,12 @@ function PreviewPaneInner({
 }
 
 export const PreviewPane = memo(PreviewPaneInner);
+
+/** A double-click that asks for smart zoom rather than for a word (see `onDoubleClick`). */
+export function wantsSmartZoom(e: { altKey: boolean; target: EventTarget | null }): boolean {
+  const target = e.target instanceof Element ? e.target : null;
+  if (!target || target.closest('button, a, input, textarea, [contenteditable], [role="menu"], .page-gutter-slot, .margin-ask-stack')) return false;
+  if (e.altKey) return true;
+  // A word is a span of the text layer; the layer's own box, the canvas and the gaps are not.
+  return !target.closest(".pdf-text-layer span, .pdf-text-layer br");
+}
