@@ -8,10 +8,12 @@ import {
   type ReactNode,
 } from "react";
 import {
+  ChevronDown,
   LayoutGrid,
   MoreHorizontal,
   PanelRightClose,
   PanelRightOpen,
+  Settings,
   SquareDashedMousePointer,
   Undo2,
 } from "lucide-react";
@@ -27,6 +29,7 @@ import { isSameZoom, ZOOM_PRESETS, type ZoomMode } from "../lib/zoom";
 import { requestOpenDocSearch } from "../lib/events";
 import { modKey } from "../lib/shortcut-display";
 import { subscribeWriteHealth, unsavedWrites } from "../lib/store-health";
+import { dragRegion } from "../lib/titlebar";
 
 /**
  * The workspace's one header strip.
@@ -60,6 +63,10 @@ export interface WorkspaceChrome {
   onOpenExport: () => void;
   onClearChat: () => void;
   onToggleAgent: () => void;
+  /** The library (recents), opened from the file name since the rail went (v34). */
+  libraryOpen?: boolean;
+  onOpenLibrary?: () => void;
+  onOpenSettings?: () => void;
 }
 
 const WorkspaceChromeContext = createContext<WorkspaceChrome | null>(null);
@@ -285,16 +292,49 @@ export function WorkspaceHeader({
     action();
   };
 
+  const drag = dragRegion();
   return (
-    <header className="preview-toolbar preview-toolbar-slim">
-      <div className="toolbar-left">
-        <span className="preview-filename" title={filename}>
-          {basename}
-        </span>
+    <header className="preview-toolbar preview-toolbar-slim" {...drag}>
+      <div className="toolbar-left" {...drag}>
+        {/* The file name is the way to the other documents (v34): the library drawer the rail
+            used to open, from the edge it opens on. */}
+        {chrome?.onOpenLibrary ? (
+          <Button
+            variant="ghost"
+            size="md"
+            className="preview-filename preview-filename-btn"
+            onClick={chrome.onOpenLibrary}
+            aria-haspopup="dialog"
+            aria-expanded={!!chrome.libraryOpen}
+            aria-label={`${basename} — ${t("sidebar.library")}`}
+            title={filename}
+          >
+            <span className="preview-filename-text">{basename}</span>
+            <ChevronDown size={12} aria-hidden />
+          </Button>
+        ) : (
+          <span className="preview-filename" title={filename}>
+            {basename}
+          </span>
+        )}
         <NotSaved />
       </div>
 
-      <div className="preview-toolbar-center">
+      <div className="preview-toolbar-center" {...drag}>
+        {/* Back where a citation or a link took the reader from, beside where they are (v34). */}
+        {canGoBack && backPage > 0 && onGoBack && (
+          <Button
+            variant="ghost"
+            size="md"
+            icon
+            className="toolbar-btn toolbar-back"
+            onClick={onGoBack}
+            title={`${t("toast.backToPage", { page: backPage })} (Alt←)`}
+            aria-label={t("toast.backToPage", { page: backPage })}
+          >
+            <Undo2 size={14} aria-hidden />
+          </Button>
+        )}
         <PageNav
           page={page}
           totalPages={totalPages}
@@ -341,18 +381,6 @@ export function WorkspaceHeader({
             anchorRef={moreBtnRef}
             className="anchored-popover"
           >
-            {canGoBack && backPage > 0 && onGoBack && (
-              <>
-                <ListRow
-                  role="menuitem"
-                  leading={<Undo2 size={14} aria-hidden />}
-                  label={t("toast.backToPage", { page: backPage })}
-                  trailing={<kbd>Alt←</kbd>}
-                  onClick={run(onGoBack)}
-                />
-                <div className="zoom-menu-divider" role="separator" />
-              </>
-            )}
             <ListRow
               role="menuitem"
               label={t("commands.searchDoc")}
@@ -435,6 +463,18 @@ export function WorkspaceHeader({
                   onClick={run(chrome.onClearChat)}
                   disabled={chrome.busy || !chrome.hasMessages}
                 />
+                {chrome.onOpenSettings && (
+                  <>
+                    <div className="zoom-menu-divider" role="separator" />
+                    <ListRow
+                      role="menuitem"
+                      leading={<Settings size={14} aria-hidden />}
+                      label={t("settings.title")}
+                      trailing={<kbd>{mod + ","}</kbd>}
+                      onClick={run(chrome.onOpenSettings)}
+                    />
+                  </>
+                )}
               </>
             )}
           </AnchoredMenu>

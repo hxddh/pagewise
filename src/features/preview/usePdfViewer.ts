@@ -285,9 +285,17 @@ export function usePdfViewer({
       nextPage,
       goToPage,
       jumpToPage,
+      zoomIn,
+      zoomOut,
+      fitWidth: toggleFitWidth,
+      toggleThumbs: () => {
+        if (totalRef.current > 1) onToggleThumbsRef.current?.();
+      },
+      back: () => void goBack(),
+      forward: () => void goForward(),
     });
     return () => registerPreviewActions(null);
-  }, [prevPage, nextPage, goToPage, jumpToPage]);
+  }, [prevPage, nextPage, goToPage, jumpToPage, zoomIn, zoomOut, toggleFitWidth, goBack, goForward]);
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {

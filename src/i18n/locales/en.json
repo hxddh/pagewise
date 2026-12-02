@@ -1,6 +1,5 @@
 {
   "app": {
-    "name": "PageWise",
     "panelLoading": "Loading panel…"
   },
   "common": {
@@ -33,9 +32,6 @@
     "visionNotSupported": "This model does not support image input — pick another scan model in Settings → Assistant → Advanced.",
     "agentImageNotSupported": "The model rejected the page screenshot — turn off “Attach current-page screenshot” in Settings → General, or pick a model that reads images.",
     "providerReturnedError": "The upstream model provider rejected the request — try openai/gpt-4o-mini on OpenRouter, switch provider, or retry shortly. “Include current page” still works via text page context without a vision model."
-  },
-  "workbench": {
-    "nav": "Main navigation"
   },
   "welcome": {
     "title": "Welcome to PageWise",
@@ -140,7 +136,8 @@
     "strike": "Strike out",
     "unstrike": "Restore",
     "struck": "Struck out",
-    "replaced": "Replaced"
+    "replaced": "Replaced",
+    "markHint": "Highlight it — press N to add a note"
   },
   "gutter": {
     "label": "Page margin",

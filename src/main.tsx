@@ -5,9 +5,11 @@ import { I18nProvider, resolveLocale } from "./i18n";
 import { applyReadingScale, applyTheme, loadPreferences, resolveTheme } from "./lib/preferences";
 import { ThemeProvider } from "./hooks/useTheme";
 import { applyWindowMaterial } from "./lib/window-material";
+import { initTitlebar } from "./lib/titlebar";
 import App from "./App";
 
 installPromiseWithResolversPolyfill();
+void initTitlebar();
 
 void loadPreferences().then((prefs) => {
   applyTheme(resolveTheme(prefs.theme));

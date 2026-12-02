@@ -16,7 +16,8 @@
  * numbers, because a metric that can be redefined is a metric that can be met:
  *
  *   faces      Surfaces a reader can see and interact with as a panel or an
- *              overlay: the rail, the one workspace header, the page sidebar,
+ *              overlay: the one workspace header (which took the rail's
+ *              library and settings in v34), the page sidebar,
  *              Chat, Record, the palette, document search (⌘F, both
  *              sections), settings, export, the library, the welcome screen,
  *              the mark note, the selection popover, the Zen layer. Transient
@@ -54,7 +55,6 @@ const SNAPSHOT = join(ROOT, "scripts", "complexity.snapshot.json");
 
 /** Every surface a reader can see. Remove an entry when the surface is gone. */
 const FACES = [
-  "app-rail", // the rail
   "workspace-header", // one strip: file, position, panel tabs, overflow
   "page-sidebar", // Pages/Outline (marks left for the page margin in 19.0)
   "chat-panel", // the conversation

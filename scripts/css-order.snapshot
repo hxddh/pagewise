@@ -227,6 +227,8 @@ button.pages-read-chip:hover
 .preview-with-thumbs
 .preview-main
 .preview-toolbar
+.preview-filename-btn
+.preview-filename-text
 .preview-toolbar-center
 .thumb-sidebar
 .thumb-sidebar-header
@@ -376,17 +378,6 @@ button.pages-read-chip:hover
 .pdf-finding-tab-selected, .pdf-finding-tab-hovered
 # 12-shell-rail.css
 .app.v3
-.app-rail
-.app-rail-brand
-.app-rail-logo
-.app-rail-actions
-.rail-btn
-.rail-btn:active:not(:disabled)
-.rail-btn:hover
-.rail-btn-accent
-.rail-btn-label
-.rail-btn-bottom
-.rail-btn-bottom svg:last-child
 .library-drawer-root
 .library-drawer-root[data-state="closed"]
 .library-drawer[data-state="open"]
@@ -421,6 +412,9 @@ button.pages-read-chip:hover
 .v3-workspace .preview-panel
 .v3-workspace .chat-column
 .welcome-view
+.welcome-topbar
+.welcome-settings
+.welcome-settings-dot
 .welcome-inner
 .welcome-brand
 .welcome-logo
@@ -457,7 +451,7 @@ button.pages-read-chip:hover
 .app.v3 .composer-footer
 .app.v3 .composer-hint
 :root[data-material="on"], :root[data-material="on"] body, :root[data-material="on"] .app.v3
-:root[data-material="on"] .app-rail, :root[data-material="on"] .chat-column, :root[data-material="on"] .library-drawer, :root[data-material="on"] .preview-toolbar
+:root[data-material="on"] .chat-column, :root[data-material="on"] .library-drawer, :root[data-material="on"] .preview-toolbar
 # 13-chat-late.css
 .empty-state-minimal
 .empty-examples
@@ -500,7 +494,7 @@ button.pages-read-chip:hover
 .message-action-labelled
 .panel-tabs .sidebar-tab
 .panel-tab-count
-.app.zen .app-rail, .app.zen .preview-toolbar, .app.zen .chat-column, .app.zen .resize-handle
+.app.zen .preview-toolbar, .app.zen .chat-column, .app.zen .resize-handle
 .zen-progress
 .zen-progress-fill
 .zen-exit
@@ -508,6 +502,6 @@ button.pages-read-chip:hover
 # 14-states.css
 .list-row.active, .settings-nav-item.active, .model-select-option.active
 .list-row:hover:not(.active), .model-select-option:hover:not(.active)
-.sidebar-tab.active, .rail-btn.active, .toolbar-btn.active, .settings-pill.active, .message-action-btn.active, .provider-cell.active, .record-page-chip.here, .ui-btn--ghost[aria-pressed="true"], .ui-btn--secondary[aria-pressed="true"]
+.sidebar-tab.active, .toolbar-btn.active, .settings-pill.active, .message-action-btn.active, .provider-cell.active, .record-page-chip.here, .ui-btn--ghost[aria-pressed="true"], .ui-btn--secondary[aria-pressed="true"]
 .settings-nav-item.active svg
 :where(button, [role="tab"], [role="option"], [role="menuitem"], a[href], input, select, textarea, summary):focus-visible

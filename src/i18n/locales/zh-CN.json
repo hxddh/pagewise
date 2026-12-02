@@ -1,6 +1,5 @@
 {
   "app": {
-    "name": "PageWise",
     "panelLoading": "正在加载面板…"
   },
   "common": {
@@ -33,9 +32,6 @@
     "visionNotSupported": "此模型不支持图片输入 — 请在设置 → 助手 → 高级中换用其他扫页模型。",
     "agentImageNotSupported": "助手模型拒绝了当前页截图 — 可在设置 → 常规关闭「提问时包含当前页码」，或换用支持多模态的助手模型（如 openai/gpt-4o-mini）。已索引的页面文字仍可用。",
     "providerReturnedError": "上游模型提供商拒绝了请求 — 请尝试 OpenRouter 的 openai/gpt-4o-mini、更换提供商，或稍后重试。「包含当前页」仍会通过文字页码上下文生效，无需视觉模型。"
-  },
-  "workbench": {
-    "nav": "主导航"
   },
   "welcome": {
     "title": "欢迎使用 PageWise",
@@ -140,7 +136,8 @@
     "strike": "划掉",
     "unstrike": "恢复",
     "struck": "已划掉",
-    "replaced": "已被修正"
+    "replaced": "已被修正",
+    "markHint": "仅高亮 —— 按 N 添加批注"
   },
   "gutter": {
     "label": "页边",

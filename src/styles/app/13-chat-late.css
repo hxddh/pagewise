@@ -185,7 +185,7 @@
 .file-error-banner {
   position: fixed;
   top: 12px;
-  left: calc(var(--rail-w) + 12px);
+  left: var(--space-lg);
   right: 12px;
   z-index: var(--z-file-error);
 }
@@ -327,12 +327,11 @@
 /*
  * Zen (18.0): the reader asked the chrome to leave.
  *
- * Not a full-screen call — the window keeps its frame — it is the rail, the
- * toolbar and the panel going away, and the page keeping everything else. The
+ * Not a full-screen call — the window keeps its frame — it is the header
+ * and the panel going away, and the page keeping everything else. The
  * two things that stay are the ones a reader still needs: how far through the
  * document they are, and a way to ask.
  */
-.app.zen .app-rail,
 .app.zen .preview-toolbar,
 .app.zen .chat-column,
 .app.zen .resize-handle {
@@ -347,7 +346,7 @@
   width: 2px;
   /* Above the page's own layers (the text layer is z-index 5): the page paints
      into the window, and these three are the only things left on top of it. */
-  z-index: var(--z-rail);
+  z-index: var(--z-zen);
   background: var(--border-subtle);
 }
 
@@ -362,7 +361,7 @@
   position: fixed;
   top: var(--space-lg);
   right: var(--space-xl);
-  z-index: var(--z-rail);
+  z-index: var(--z-zen);
 }
 
 .zen-ask {
@@ -370,6 +369,6 @@
   bottom: var(--space-2xl);
   left: 50%;
   translate: -50% 0;
-  z-index: var(--z-rail);
+  z-index: var(--z-zen);
   box-shadow: var(--shadow-md);
 }

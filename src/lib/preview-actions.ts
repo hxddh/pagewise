@@ -5,6 +5,21 @@ export interface PreviewPageActions {
   nextPage: () => void;
   goToPage: (page: number) => void;
   jumpToPage?: (page: number) => void;
+  /** The viewer's own keys, for the native menu (v34): the same functions ⌘=, ⌘-, ⌘0, ⌘B and Alt←/→ call. */
+  zoomIn?: () => void;
+  zoomOut?: () => void;
+  fitWidth?: () => void;
+  toggleThumbs?: () => void;
+  back?: () => void;
+  forward?: () => void;
+}
+
+/** A viewer action by name, when a document is open; false otherwise. */
+export function runPreviewAction(name: "prevPage" | "nextPage" | "zoomIn" | "zoomOut" | "fitWidth" | "toggleThumbs" | "back" | "forward"): boolean {
+  const fn = actions?.[name];
+  if (!fn) return false;
+  fn();
+  return true;
 }
 
 let actions: PreviewPageActions | null = null;

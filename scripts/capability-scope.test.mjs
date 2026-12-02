@@ -158,6 +158,8 @@ describe("the file allowlist", () => {
       setFocus: "core:window:allow-set-focus",
       setEffects: "core:window:allow-set-effects",
       setBackgroundColor: "core:window:allow-set-background-color",
+      setTitle: "core:window:allow-set-title",
+      startDragging: "core:window:allow-start-dragging",
     };
     const used = new Set();
     for (const file of sourceFiles("src")) {

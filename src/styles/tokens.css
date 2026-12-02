@@ -85,7 +85,10 @@
   --radius: 6px;
   --radius-lg: 10px;
   --radius-pill: 999px;
-  --rail-w: 56px;
+  /* Room the header keeps for the macOS traffic lights over an overlaid title bar (v34):
+     none unless `titlebar.ts` marks the root, and none in full screen, where the lights hide. */
+  --titlebar-inset: 0px;
+  --titlebar-top: 0px;
   --drawer-w: 280px;
   --topbar-h: 40px;
   /* `--chat-w` used to sit here at 360px and was referenced by nothing: the
@@ -238,7 +241,7 @@
    * Named for the layer, not for a rank, so a new surface answers "what is
    * this?" rather than "how big was the last number I saw?". Nine raw numbers
    * lived beside these: the page's own layers (text over the canvas, the index
-   * badge, the region-select sheet), the preview toolbar, the rail, the mark
+   * badge, the region-select sheet), the preview toolbar, the Zen layer, the mark
    * note, the selection actions, the search dropdown and the confirm prompt.
    * Every one of them now has a name.
    */
@@ -248,7 +251,7 @@
   --z-region: 5;
   --z-toolbar: 20;
   --z-doc-search: 30;
-  --z-rail: 30;
+  --z-zen: 30;
   --z-library: 50;
   --z-selection: 50;
   --z-doc-search-results: 50;
@@ -392,4 +395,9 @@
     --mark-highlight: Highlight; --mark-highlight-strong: Highlight; --annotation: CanvasText; --finding: CanvasText; --finding-text: CanvasText;
     --scrim: Canvas;
   }
+}
+
+:root[data-titlebar="overlay"]:not([data-fullscreen]) {
+  --titlebar-inset: 76px;
+  --titlebar-top: 28px;
 }

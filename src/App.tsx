@@ -14,7 +14,6 @@ import { ToastViewport } from "./components/ToastViewport";
 import { Button } from "./components/ui/Button";
 import { Input } from "./components/ui/Field";
 import { Modal } from "./components/ui/Modal";
-import { AppRail } from "./components/AppRail";
 import { WelcomeView } from "./components/WelcomeView";
 import { FileErrorBanner } from "./components/FileErrorBanner";
 import { ConfirmDialog } from "./components/overlays/ConfirmDialog";
@@ -37,8 +36,10 @@ import { previewJumpToPage, registerRevealAction } from "./lib/preview-actions";
 import { isOverlayOpen, isTypingTarget } from "./lib/shortcut-guards";
 import { useDraftSeed } from "./hooks/useDraftSeed";
 import { useChatSend } from "./hooks/useChatSend";
+import { useNativeMenu } from "./hooks/useNativeMenu";
 import { buildSmartStarters } from "./lib/smart-starters";
 import { marginReplyFor } from "./features/preview/margin-reply";
+import { syncWindowTitle } from "./lib/titlebar";
 import type { RevealedCitation } from "./features/preview/CitationHighlight";
 import type { PdfRect } from "./lib/types";
 import "./styles/tokens.css";
@@ -143,6 +144,9 @@ function AppContent() {
     setMarginSessionActive(false);
     setDismissedMarginReplyId(null);
   }, [doc?.path]);
+
+  // The window's title names the document (v34): the Window menu, the Dock and Mission Control read it.
+  useEffect(() => syncWindowTitle(doc?.name ?? null), [doc?.name]);
 
   useEffect(() => {
     setPasswordDraft("");
@@ -436,6 +440,9 @@ function AppContent() {
     if (paletteOpen) setPaletteEverOpened(true);
   }, [paletteOpen]);
 
+  // The macOS menu bar runs the same commands (v34; src-tauri/src/app_menu.rs).
+  useNativeMenu({ commands, openPalette: () => setPaletteOpen(true), openLibrary: overlays.toggleLibrary });
+
 
   // Global composer focus shortcuts (29.0): ⌘L / Ctrl+L anywhere, or `/` when
   // reading with no text input focused and no modal open.
@@ -566,9 +573,16 @@ function AppContent() {
       onOpenExport: openExport,
       onClearChat: overlays.openClearConfirm,
       onToggleAgent: () => s.assistant.setOpen(!s.assistant.open),
+      // The rail's two jobs, in the header since v34: the file name opens the library, ⋯ has Settings.
+      libraryOpen: overlays.libraryOpen,
+      onOpenLibrary: overlays.toggleLibrary,
+      onOpenSettings: overlays.openSettings,
     }),
     [
       headerSlot,
+      overlays.libraryOpen,
+      overlays.toggleLibrary,
+      overlays.openSettings,
       panelTab,
       recordCount,
       s.assistant.open,
@@ -769,15 +783,6 @@ function AppContent() {
         </>
       )}
 
-      <AppRail
-        showLibrary
-        libraryOpen={overlays.libraryOpen}
-        onLibrary={overlays.toggleLibrary}
-        onOpenFile={s.library.openFileDialog}
-        onSettings={overlays.openSettings}
-        connected={conn.canUseAgent && conn.settingsReady}
-        opening={loading}
-      />
 
       <div className="v3-main">
         {!doc ? (
@@ -791,6 +796,8 @@ function AppContent() {
             onOpenSample={() => void s.library.openSample()}
             onOpenRecent={s.library.openPath}
             onConfigureApi={overlays.openSettings}
+            onOpenSettings={overlays.openSettings}
+            connected={conn.canUseAgent && conn.settingsReady}
           />
         ) : (
           <WorkspaceChromeProvider value={workspaceChrome}>

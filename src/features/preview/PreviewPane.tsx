@@ -21,7 +21,9 @@ import { cachedOcrPage, ocrEnabled } from "../../lib/ocr/ocr-service";
 import { useSettled } from "../../lib/use-settled";
 import { isImeComposing } from "../../lib/ime";
 import { usePdfViewer } from "./usePdfViewer";
-import { useAskSelection } from "./useAskSelection";
+import { useAskSelection, type AskSelection } from "./useAskSelection";
+import { CanvasContextMenu, type CanvasMenuItem } from "./CanvasContextMenu";
+import { requestOpenDocSearch } from "../../lib/events";
 import { selectionQuote } from "./selection-quote";
 import { SearchHighlight } from "./SearchHighlight";
 import { LinkLayer } from "./LinkLayer";
@@ -412,13 +414,13 @@ function PreviewPaneInner({
     return () => scroller.removeEventListener("scroll", onScroll);
   }, [askSel]);
 
-  const copySelectionCitation = useCallback(() => {
-    if (!askSel) return;
-    const box = askSel.pageBox;
-    const selectionRect = askSel.rect;
-    const selPage = askSel.page;
-    const selPages = askSel.pages;
-    const rawText = askSel.text;
+  const copySelectionCitation = useCallback((target: AskSelection | null = askSel) => {
+    if (!target) return;
+    const box = target.pageBox;
+    const selectionRect = target.rect;
+    const selPage = target.page;
+    const selPages = target.pages;
+    const rawText = target.text;
     const run = quoteRun.current;
     clearAskSel();
     window.getSelection()?.removeAllRanges();
@@ -445,24 +447,26 @@ function PreviewPaneInner({
       if (e.defaultPrevented || isTypingTarget(e.target) || isOverlayOpen()) return;
       if ((e.metaKey || e.ctrlKey) && e.shiftKey && !e.altKey && e.key.toLowerCase() === "c") {
         e.preventDefault();
-        copySelectionCitation();
+        copySelectionCitation(askSel);
       }
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
   }, [askSel, copySelectionCitation]);
 
-  // Mark is how a note starts (v32): the mark is made, and on a PDF page its note
-  // card opens beside it, focused and empty — type a note, or Escape / click away
-  // and it stays a plain mark. An image has no page gutter, so there it only marks.
+  // Mark is silent (v34): the highlight is made and the reader keeps reading — no
+  // card opens and takes the focus. The note is one step away: click the mark (or
+  // its margin dot), or press N straight after marking. An image has no page
+  // gutter, so there N has nothing to open. (v32 opened the card on every Mark.)
+  const lastMarkRef = useRef<string | null>(null);
   const createSelectionMarks = useCallback(
-    () => {
-      if (!askSel) return;
+    (target: AskSelection | null = askSel) => {
+      if (!target) return;
       const slices =
-        askSel.pages && askSel.pages.length > 0
-          ? askSel.pages
-          : [{ page: askSel.page, pageBox: askSel.pageBox, rects: askSel.rects }];
-      const text = askSel.text;
+        target.pages && target.pages.length > 0
+          ? target.pages
+          : [{ page: target.page, pageBox: target.pageBox, rects: target.rects }];
+      const text = target.text;
       const run = quoteRun.current;
       clearAskSel();
       window.getSelection()?.removeAllRanges();
@@ -484,14 +488,81 @@ function PreviewPaneInner({
             }
             if (!firstCreatedId) firstCreatedId = mark.id;
           }
-          if (doc.kind === "pdf" && firstCreatedId) onSelectMark?.(firstCreatedId);
+          if (doc.kind === "pdf" && firstCreatedId) lastMarkRef.current = firstCreatedId;
         } catch {
           // Nothing to place the mark against; leaving the page unmarked is
           // better than marking it in the wrong spot.
         }
       })();
     },
-    [askSel, clearAskSel, doc.kind, doc.path, doc.stamp, onSelectMark, showToast, t],
+    [askSel, clearAskSel, doc.kind, doc.path, doc.stamp, showToast, t],
+  );
+
+  // N, right after Mark: open the note of the mark just made. A new selection forgets it.
+  useEffect(() => {
+    if (askSel) lastMarkRef.current = null;
+  }, [askSel]);
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if (e.defaultPrevented || e.metaKey || e.ctrlKey || e.altKey || e.key.toLowerCase() !== "n") return;
+      if (isTypingTarget(e.target) || isOverlayOpen()) return;
+      const id = lastMarkRef.current;
+      if (!id || !getMarks(doc.path).some((m) => m.id === id)) return;
+      lastMarkRef.current = null;
+      e.preventDefault();
+      onSelectMark?.(id);
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [doc.path, onSelectMark]);
+
+  // The page's right-click menu (v34): the selection's actions on selected words, the page's
+  // own on the page. The selection is taken when the menu opens, so focusing the menu
+  // cannot lose it.
+  const [contextMenu, setContextMenu] = useState<{ x: number; y: number; sel: AskSelection | null } | null>(null);
+  const openContextMenu = useCallback(
+    (e: React.MouseEvent) => {
+      if (e.shiftKey) return; // Shift+right-click: the webview's own menu, as an escape hatch.
+      if ((e.target as HTMLElement | null)?.closest("input, textarea, [contenteditable], .gutter-note, .margin-ask-stack")) return;
+      e.preventDefault();
+      setContextMenu({ x: e.clientX, y: e.clientY, sel: askSel });
+    },
+    [askSel],
+  );
+  const closeContextMenu = useCallback(() => setContextMenu(null), []);
+
+  const askAboutSelection = useCallback(
+    (target: AskSelection | null = askSel) => {
+      if (!target || !onAskAboutSelection) return;
+      const box = target.pageBox;
+      const selectionRect = target.rect;
+      const selPage = target.page;
+      const selPages = target.pages;
+      const rawText = target.text;
+      const run = quoteRun.current;
+      const ask = ++askRun.current;
+      pinActiveReaderSelectionForDraft({
+        path: doc.path,
+        page: selPage,
+        text: rawText,
+        kind: "text",
+      });
+      clearAskSel();
+      window.getSelection()?.removeAllRanges();
+      void selectionQuote(doc.path, selPage, rawText, selectionRect, box, selPages).then(
+        (quote) => {
+          if (quoteRun.current !== run || askRun.current !== ask) return;
+          pinActiveReaderSelectionForDraft({
+            path: doc.path,
+            page: selPage,
+            text: quote || rawText,
+            kind: "text",
+          });
+          onAskAboutSelection(`"${quote}"`);
+        },
+      );
+    },
+    [askSel, clearAskSel, doc.path, onAskAboutSelection],
   );
 
   const askButton =
@@ -502,35 +573,7 @@ function PreviewPaneInner({
         className="ask-selection-btn"
         // Keep the selection alive through the click.
         onMouseDown={(e) => e.preventDefault()}
-        onClick={() => {
-          const box = askSel.pageBox;
-          const selectionRect = askSel.rect;
-          const selPage = askSel.page;
-          const selPages = askSel.pages;
-          const rawText = askSel.text;
-          const run = quoteRun.current;
-          const ask = ++askRun.current;
-          pinActiveReaderSelectionForDraft({
-            path: doc.path,
-            page: selPage,
-            text: rawText,
-            kind: "text",
-          });
-          clearAskSel();
-          window.getSelection()?.removeAllRanges();
-          void selectionQuote(doc.path, selPage, rawText, selectionRect, box, selPages).then(
-            (quote) => {
-              if (quoteRun.current !== run || askRun.current !== ask) return;
-              pinActiveReaderSelectionForDraft({
-                path: doc.path,
-                page: selPage,
-                text: quote || rawText,
-                kind: "text",
-              });
-              onAskAboutSelection(`"${quote}"`);
-            },
-          );
-        }}
+        onClick={() => askAboutSelection(askSel)}
       >
         {t("preview.askAboutSelection")}
       </Button>
@@ -545,7 +588,9 @@ function PreviewPaneInner({
         size="md"
         className="mark-selection-btn"
         onMouseDown={(e) => e.preventDefault()}
-        onClick={createSelectionMarks}
+        onClick={() => createSelectionMarks(askSel)}
+        title={doc.kind === "pdf" ? t("marks.markHint") : undefined}
+        aria-keyshortcuts={doc.kind === "pdf" ? "N" : undefined}
       >
         {t("marks.markSelection")}
       </Button>
@@ -978,6 +1023,32 @@ function PreviewPaneInner({
 
   const hasBottomAsk = Boolean(marginColumn && marginAsk?.visible);
 
+  const mod = modKey();
+  const contextItems: CanvasMenuItem[] = contextMenu?.sel
+    ? [
+        ...(onAskAboutSelection
+          ? [{ id: "ask", label: t("preview.askAboutSelection"), run: () => askAboutSelection(contextMenu.sel) }]
+          : []),
+        { id: "mark", label: t("marks.markSelection"), run: () => createSelectionMarks(contextMenu.sel) },
+        {
+          id: "copy",
+          label: t("agent.copy"),
+          shortcut: `${mod}C`,
+          run: () => {
+            const text = contextMenu.sel?.text ?? "";
+            void navigator.clipboard?.writeText(text).catch(() => showToast(t("toast.copyFailed"), "error"));
+          },
+        },
+        { id: "copy-cite", label: t("commands.copyCitation"), shortcut: `${mod}\u21e7C`, run: () => copySelectionCitation(contextMenu.sel) },
+      ]
+    : contextMenu
+      ? [
+          ...(doc.kind === "pdf" ? [{ id: "region", label: t("marks.regionMode"), run: () => setRegionMode(true) }] : []),
+          { id: "fit-width", label: t("preview.fitWidth"), shortcut: `${mod}0`, run: () => viewer.handleZoomChange("fit-width") },
+          { id: "search", label: t("commands.searchDoc"), shortcut: `${mod}F`, run: () => requestOpenDocSearch() },
+        ]
+      : [];
+
   const toolbar = (
     <PreviewToolbar
       filename={doc.name}
@@ -1058,6 +1129,7 @@ function PreviewPaneInner({
         <div
           className={`preview-canvas-wrap${hasBottomAsk ? " preview-canvas-has-ask" : ""}`}
           onClick={viewer.focusPreview}
+          onContextMenu={openContextMenu}
           onPointerDownCapture={(e) => {
             if (e.altKey && e.button === 0 && !regionMode) {
               panelRef.current?.removeAttribute("data-alt-ready");
@@ -1123,7 +1195,7 @@ function PreviewPaneInner({
               {t("preview.askAboutSelection")}
             </Button>
           )}
-          {/* Mark opens the note on a PDF page; an image has no page gutter (Codex on #191). */}
+          {/* Mark is silent; N opens the note on a PDF page. An image has no page gutter (Codex on #191). */}
           <Button
             variant="secondary"
             size="md"
@@ -1134,14 +1206,17 @@ function PreviewPaneInner({
               const region = pendingRegion;
               setPendingRegion(null);
               const mark = addMark(doc.path, { page: region.page, rects: [region.pdfRect], text: region.text, stamp: doc.stamp ?? "", kind: "region" });
+              // Silent, as a text Mark is (v34): N opens its note.
               if (!mark) showToast(t("marks.capReached"), "error");
-              else if (doc.kind === "pdf") onSelectMark?.(mark.id);
+              else if (doc.kind === "pdf") lastMarkRef.current = mark.id;
             }}
           >
             {t("marks.markSelection")}
           </Button>
         </div>
       )}
+
+      <CanvasContextMenu at={contextMenu} items={contextItems} onClose={closeContextMenu} />
 
       <ConfirmDialog
         open={pendingLink !== null}

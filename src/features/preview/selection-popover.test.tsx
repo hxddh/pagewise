@@ -39,10 +39,11 @@ vi.mock("./selection-quote", async (orig) => ({
   ...(await orig<typeof import("./selection-quote")>()),
   selectionQuote: async () => "Revenue fell",
 }));
-const marks = vi.hoisted(() => ({ add: vi.fn() }));
+const marks = vi.hoisted(() => ({ add: vi.fn(), made: [] as Array<{ id: string }> }));
 vi.mock("../../lib/mark-store", async (orig) => ({
   ...(await orig<typeof import("../../lib/mark-store")>()),
   addMark: marks.add,
+  getMarks: () => marks.made,
 }));
 
 import { PreviewPane } from "./PreviewPane";
@@ -55,7 +56,12 @@ const box = { left: 0, top: 0, width: 200, height: 200 };
 beforeEach(() => {
   selection.current = { text: "Revenue fell", x: 50, y: 40, rect: box, rects: [box], page: 1, pageBox: box };
   marks.add.mockReset();
-  marks.add.mockImplementation((_path: string, input: { page: number }) => ({ id: "m1", ...input, note: "" }));
+  marks.made = [];
+  marks.add.mockImplementation((_path: string, input: { page: number }) => {
+    const mark = { id: "m1", ...input, note: "" };
+    marks.made.push(mark);
+    return mark;
+  });
   toast.show.mockReset();
 });
 afterEach(() => {
@@ -90,12 +96,29 @@ describe("the selection popover: Ask and Mark (v32)", () => {
     expect(bar.getAttribute("aria-keyshortcuts")).toContain("Shift+C");
   });
 
-  it("Mark on a PDF page marks, then opens the new mark's note card (Note folded into Mark)", async () => {
+  it("Mark on a PDF page only marks — no card takes the focus — and N then opens its note (v34)", async () => {
     const { view, onSelectMark } = mount(PDF);
     fireEvent.click(view.getByText("marks.markSelection"));
-    await waitFor(() => expect(onSelectMark).toHaveBeenCalledWith("m1"));
-    expect(marks.add).toHaveBeenCalledTimes(1);
+    await waitFor(() => expect(marks.add).toHaveBeenCalledTimes(1));
     expect(marks.add.mock.calls[0]![1]).toMatchObject({ page: 1, text: "Revenue fell" });
+    await new Promise((r) => setTimeout(r, 0));
+    expect(onSelectMark).not.toHaveBeenCalled();
+    act(() => {
+      window.dispatchEvent(new KeyboardEvent("keydown", { key: "n" }));
+    });
+    expect(onSelectMark).toHaveBeenCalledWith("m1");
+    // Once: a second N is just a key.
+    act(() => {
+      window.dispatchEvent(new KeyboardEvent("keydown", { key: "n" }));
+    });
+    expect(onSelectMark).toHaveBeenCalledTimes(1);
+  });
+
+  it("says where the note went, on the Mark button", () => {
+    const { view } = mount(PDF);
+    const mark = view.getByText("marks.markSelection");
+    expect(mark.getAttribute("title")).toBe("marks.markHint");
+    expect(mark.getAttribute("aria-keyshortcuts")).toBe("N");
   });
 
   it("Mark on an image only marks: an image has no page gutter to write the note in", async () => {
@@ -117,5 +140,37 @@ describe("Cite lives on its key (v32)", () => {
     await waitFor(() => expect(writeText).toHaveBeenCalledTimes(1));
     expect(writeText.mock.calls[0]![0]).toBe('“Revenue fell” (a, preview.pageHit:{"page":1})');
     expect(toast.show).toHaveBeenCalledWith("toast.citationCopied", "default");
+  });
+});
+
+describe("the page's right-click menu (v34)", () => {
+  const items = () => [...document.querySelectorAll('[role="menu"] [role="menuitem"]')].map((b) => b.textContent);
+
+  it("offers the selection's actions on selected words", async () => {
+    const { view } = mount(PDF);
+    fireEvent.contextMenu(view.container.querySelector(".preview-canvas-wrap")!, { clientX: 40, clientY: 40 });
+    await waitFor(() => expect(items().length).toBeGreaterThan(0));
+    expect(items()).toEqual([
+      "preview.askAboutSelection",
+      "marks.markSelection",
+      expect.stringContaining("agent.copy"),
+      expect.stringContaining("commands.copyCitation"),
+    ]);
+  });
+
+  it("offers the page's own on the page", async () => {
+    selection.current = null;
+    const { view } = mount(PDF);
+    fireEvent.contextMenu(view.container.querySelector(".preview-canvas-wrap")!, { clientX: 40, clientY: 40 });
+    await waitFor(() => expect(items().length).toBeGreaterThan(0));
+    expect(items()).toEqual(["marks.regionMode", expect.stringContaining("preview.fitWidth"), expect.stringContaining("commands.searchDoc")]);
+  });
+
+  it("Mark from the menu marks the selection taken when it opened", async () => {
+    const { view } = mount(PDF);
+    fireEvent.contextMenu(view.container.querySelector(".preview-canvas-wrap")!, { clientX: 40, clientY: 40 });
+    await waitFor(() => expect(items().length).toBeGreaterThan(0));
+    fireEvent.click([...document.querySelectorAll('[role="menuitem"]')].find((b) => b.textContent === "marks.markSelection")!);
+    await waitFor(() => expect(marks.add).toHaveBeenCalledTimes(1));
   });
 });

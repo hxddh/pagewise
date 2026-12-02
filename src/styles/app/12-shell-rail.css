@@ -1,5 +1,7 @@
 /* ==========================================================================
-   Icon rail, library drawer, welcome view, and the shell's overrides of chat rules.
+   Library drawer, welcome view, and the shell's overrides of chat rules.
+   (The icon rail this part was named for went in v34; the name stays so the
+   order check keeps its record.)
 
    Part 12 of 13, cut from a single 3,590-line App.css. The parts are
    imported in this numbered order and MUST stay in it: rules later in the
@@ -8,7 +10,7 @@
    ========================================================================== */
 
 /* ==========================================================================
-   Shell: icon rail, drawer, workspace.
+   Shell: drawer, workspace.
 
    Formerly AppV3.css. The name recorded which iteration of the shell it was,
    which stopped being useful the moment there was only one; keeping it in a
@@ -22,80 +24,6 @@
   height: 100vh;
   overflow: hidden;
   background: var(--bg-canvas);
-}
-
-/* Icon rail */
-
-.app-rail {
-  width: var(--rail-w);
-  flex-shrink: 0;
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  padding: var(--space-md) 0;
-  gap: var(--space-md);
-  background: var(--bg-panel);
-  border-right: 1px solid var(--border-subtle);
-  z-index: var(--z-rail);
-}
-
-.app-rail-brand {
-  width: 36px;
-  height: 36px;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  color: var(--accent);
-  border-radius: var(--radius);
-  background: transparent;
-  margin-bottom: var(--space-xs);
-}
-
-.app-rail-logo {
-  display: block;
-}
-
-.app-rail-actions {
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  gap: var(--space-xs);
-  flex: 1;
-}
-
-.rail-btn {
-  position: relative;
-  width: 36px;
-  height: 36px;
-}
-
-.rail-btn:active:not(:disabled) {
-  transform: scale(0.94);
-}
-
-.rail-btn:hover {
-  background: var(--bg-hover);
-  color: var(--text);
-}
-
-.rail-btn-accent {
-  color: var(--accent);
-  font-size: 20px;
-  font-weight: 300;
-}
-
-.rail-btn-label {
-  line-height: 1;
-}
-
-.rail-btn-bottom {
-  margin-top: auto;
-}
-
-.rail-btn-bottom svg:last-child {
-  position: absolute;
-  bottom: 4px;
-  right: 4px;
 }
 
 /* Library drawer */
@@ -115,7 +43,7 @@
   transition: opacity var(--transition);
 }
 
-/* In from the rail it opens beside, out the same way — see `.palette-panel`. */
+/* In from the window's edge, out the same way — see `.palette-panel`. */
 .library-drawer[data-state="open"] {
   animation: drawer-in var(--transition);
 }
@@ -149,7 +77,9 @@
 .library-drawer {
   position: absolute;
   top: 0;
-  left: var(--rail-w);
+  left: 0;
+  /* Below the traffic lights where the title bar is overlaid (v34). */
+  padding-top: var(--titlebar-top);
   bottom: 0;
   width: var(--drawer-w);
   display: flex;
@@ -316,12 +246,36 @@
 /* Welcome */
 
 .welcome-view {
+  position: relative;
   flex: 1;
   display: flex;
   align-items: center;
   justify-content: center;
   padding: 32px var(--space-2xl);
   background: var(--bg-canvas);
+}
+
+/* The top strip: the window's drag handle over an overlaid title bar, and Settings in its corner (v34). */
+.welcome-topbar {
+  position: absolute;
+  top: 0;
+  left: 0;
+  right: 0;
+  display: flex;
+  justify-content: flex-end;
+  padding: var(--space-md) var(--space-lg);
+  min-height: var(--topbar-h);
+}
+
+.welcome-settings {
+  position: relative;
+  color: var(--text-muted);
+}
+
+.welcome-settings-dot {
+  position: absolute;
+  bottom: var(--space-xs);
+  right: var(--space-xs);
 }
 
 .welcome-inner {
@@ -558,7 +512,6 @@
   background: transparent;
 }
 
-:root[data-material="on"] .app-rail,
 :root[data-material="on"] .chat-column,
 :root[data-material="on"] .library-drawer,
 :root[data-material="on"] .preview-toolbar {
