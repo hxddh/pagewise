@@ -96,6 +96,10 @@ export async function cropImageToJpeg(
     canvas.height = Math.max(1, Math.round(sh * scale));
     const ctx = canvas.getContext("2d");
     if (!ctx) throw new Error("2d context unavailable");
+    // JPEG has no alpha: a transparent PNG or WebP would be composited on black, and dark
+    // strokes on a transparent ground would vanish. White, as the image is shown on the page.
+    ctx.fillStyle = "#ffffff";
+    ctx.fillRect(0, 0, canvas.width, canvas.height);
     ctx.drawImage(bitmap, sx, sy, sw, sh, 0, 0, canvas.width, canvas.height);
     const encoded = await new Promise<Blob>((resolve, reject) => {
       canvas.toBlob((b) => (b ? resolve(b) : reject(new Error("toBlob failed"))), "image/jpeg", quality);
