@@ -11,7 +11,7 @@ import type { UIMessage } from "ai";
 vi.mock("../i18n", () => ({ useI18n: () => ({ t: (k: string) => k, locale: "en", localeMode: "en", setLocaleMode: () => {} }) }));
 vi.mock("../lib/onboarding-hints", () => ({ recordCommand: () => {} }));
 const keep = vi.hoisted(() => ({ keepAnswer: vi.fn(async () => 2) }));
-vi.mock("../lib/keep-answer", () => ({ keepAnswer: keep.keepAnswer }));
+vi.mock("../lib/keep-answer", async (orig) => ({ ...(await orig<object>()), keepAnswer: keep.keepAnswer }));
 
 import { latestKeepableAnswer, useAppCommands } from "./useAppCommands";
 
@@ -78,7 +78,7 @@ describe("Keep the latest answer (v32)", () => {
     await act(async () => {
       await cmd.run();
     });
-    expect(keep.keepAnswer).toHaveBeenCalledWith("/doc.pdf", 5, "a1", ANSWER);
+    expect(keep.keepAnswer).toHaveBeenCalledWith("/doc.pdf", 5, "a1", ANSWER, [{ type: "text", text: ANSWER }]);
     expect(onKept).toHaveBeenCalledWith(2);
   });
 
@@ -95,6 +95,18 @@ describe("Keep the latest answer (v32)", () => {
   it("does not offer an answer that cites no page of this document", () => {
     expect(latestKeepableAnswer([assistant("a1", "No citation here.")], false, 5)).toBeNull();
     expect(latestKeepableAnswer([assistant("a1", "Out of range.〔p9〕")], false, 5)).toBeNull();
-    expect(latestKeepableAnswer([assistant("a1", ANSWER)], false, 5)).toEqual({ messageId: "a1", markdown: ANSWER });
+    expect(latestKeepableAnswer([assistant("a1", ANSWER)], false, 5)).toMatchObject({ messageId: "a1", markdown: ANSWER });
+  });
+
+  it("offers an answer whose run read or looked at a page, as the panel's Keep does (v34)", () => {
+    const read = {
+      id: "a2",
+      role: "assistant",
+      parts: [
+        { type: "tool-look", toolCallId: "l1", state: "output-available", input: { page: 3 }, output: { page: 3, target: "page", attached: true } },
+        { type: "text", text: "The chart rises." },
+      ],
+    } as unknown as UIMessage;
+    expect(latestKeepableAnswer([read], false, 5)).toMatchObject({ messageId: "a2" });
   });
 });

@@ -319,3 +319,14 @@ describe("a crash right after a restore (Codex on #208)", () => {
     expect(getMarks(PATH)).toHaveLength(2);
   });
 });
+
+describe("covered text keeps CJK solid (v34)", () => {
+  it("joins one-character OCR runs without spaces, and keeps spaces between words", async () => {
+    const { coveredText, joinRuns } = await import("./evidence-roundtrip");
+    const items = ["合", "同", "金", "额"].map((ch, i) => ({ text: ch, rect: { x: 100 + i * 12, y: 700, width: 12, height: 12 } }));
+    expect(coveredText(items, [{ x: 90, y: 698, width: 100, height: 16 }])).toBe("合同金额");
+    expect(joinRuns(["总额", "：", "USD", "1,500", "元"])).toBe("总额：USD 1,500 元");
+    expect(joinRuns(["Total", "fee", "（含税）"])).toBe("Total fee（含税）");
+    expect(joinRuns(["第一行末尾", "第二行开头"])).toBe("第一行末尾第二行开头");
+  });
+});

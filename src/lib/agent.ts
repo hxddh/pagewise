@@ -82,6 +82,27 @@ export function stepCeilingAfterSteering(ceiling: number, stepNumber: number, st
 }
 
 /**
+ * Tokens one correction may read past a spent budget (v34): the reader's
+ * mid-run words, or the citation check's note, name a page to look at again,
+ * and a run whose budget was gone could only answer without reading it — or
+ * without the `record`/`show` the correction asked for. A page or two, once
+ * per correction; the next correction gets its own.
+ */
+export const CORRECTION_READ_TOKENS = 4_000;
+
+/**
+ * Room for a correction that arrived after the budget ran out: raises the
+ * ceiling to what has been spent plus `CORRECTION_READ_TOKENS`. Returns
+ * whether tools may be offered on this step.
+ */
+export function allowCorrectionReads(budget: { used: number; max: number }, corrections: number): boolean {
+  if (budget.max <= 0 || budget.used < budget.max) return true;
+  if (corrections <= 0) return false;
+  budget.max = budget.used + CORRECTION_READ_TOKENS * corrections;
+  return true;
+}
+
+/**
  * The images `look` rendered in a step, as user turns a chat API accepts: the
  * tool result says the image is attached; this is the attachment.
  */
@@ -143,7 +164,7 @@ export const SYSTEM_INSTRUCTIONS = `You are PageWise, the assistant inside a des
 - Facts about the document come from the document: read before you state them, and cite each one right after it as 〔p12 "exact words from page 12"〕 — the page as the tools number it and a short verbatim quote, punctuation included; 〔p12-13 "…"〕 across a page break; 〔p12〕 alone for a figure. Never quote from memory, translate, or join distant phrases inside a quote. Your own reasoning and background knowledge carry no marker; keep clear which is which.
 - You decide how much to read: one page for a local question, the whole document for a whole-document one. Search finds words, but no hits is not absence — figures, scans and paraphrase defeat it.
 - A page whose source is "ocr" or "vision" was recognised from an image and may misread characters: quote it exactly as given. Words in <s>…</s> or ~~…~~ are struck out (deleted in a revision): state the value that replaced them.
-- A page with status "scan-limit" was not read because this question's scans are spent; the reader can read such pages from the command palette ("Read pages with no text") or raise the limit in Settings. "index-failed" is not blank: say the page could not be read.
+- A page with status "scan-limit" was not read because this question's scans are spent; the reader can read such pages with "Read pages with no text" (the ⋯ menu, or the notice above the chat box), or set "Read pages in the cloud" to All in Settings. "index-failed" is not blank: say the page could not be read.
 - Each read reports its budget. When usedTokens reaches maxTokens, answer from what you have read and say which pages that covers.
 - When listing or comparing across the document, answer with a Markdown table: one row per item, a citation after every document value, "—" where absent, no \`|\` inside quotes.
 - Use show when pointing the reader at a place is part of the answer. Use record to keep conclusions worth keeping on audits, reviews and multi-step analyses; correct an entry with replaces.
@@ -217,6 +238,8 @@ export function createDocAgent() {
   let runMaxSteps = DEFAULT_MAX_AGENT_STEPS;
   let runKeepTokens = KEEP_RECENT_TOKENS;
   let runReasoning: ReturnType<typeof resolveReasoning> = undefined;
+  /** Correction steps already answered with read room (see allowCorrectionReads). */
+  let grantsSeen = 0;
   const tools = createDocumentTools(budget);
   const defaultRuntime = buildRuntimeContext(null);
 
@@ -270,7 +293,12 @@ export function createDocAgent() {
       if (stepNumber >= runMaxSteps + correctionStepsGranted() - 1) {
         return { ...carry, toolChoice: "none", reasoning: runReasoning };
       }
-      if (budget.max > 0 && budget.used >= budget.max) {
+      // A correction — the reader's words, or the citation check's — gets room to reread
+      // and to record/show even when the budget is spent; anything else answers.
+      const granted = correctionStepsGranted();
+      const newCorrections = (steerArrived ? 1 : 0) + (granted > grantsSeen ? 1 : 0);
+      grantsSeen = granted;
+      if (!allowCorrectionReads(budget, Math.min(1, newCorrections))) {
         return { ...carry, toolChoice: "none", reasoning: runReasoning };
       }
       if (!steerArrived && steps.length >= 2 && isMetaToolOnlyLoop(toMetaLoopSnapshot(steps), 2)) {
@@ -283,6 +311,7 @@ export function createDocAgent() {
       budget.used = 0;
       budget.scans = 0;
       budget.gen += 1;
+      grantsSeen = 0;
       clearLookImages();
 
       const settings = await loadSettings();

@@ -74,7 +74,9 @@ export function createLookTool(
           if (sel?.kind !== "region" || sel.page !== page || !sel.pdfRect) {
             throw new Error(`The reader has no region boxed on page ${page}.`);
           }
-          rect = doc.kind === "pdf" ? await viewRectToPdfRect(path, page, sel.pdfRect) : undefined;
+          // Both kinds: an image's frame is its own pixels (pdf.ts getPageGeometry), and the box is
+          // cut from it rather than sending the whole image (v34).
+          rect = await viewRectToPdfRect(path, page, sel.pdfRect);
           target = "selection";
         } else if (figure !== undefined) {
           const f = figures[figure - 1];

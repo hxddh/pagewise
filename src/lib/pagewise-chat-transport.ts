@@ -191,22 +191,27 @@ function chainStepEnd<S>(...hooks: Array<((step: S) => unknown) | undefined>): (
 }
 
 /**
- * The step hook that checks a finished answer's citations, once per run. A step
- * with tool calls is not an answer yet; a run already checked is not checked again.
+ * The step hook that checks a finished answer's citations. A step with tool
+ * calls is not an answer yet. Every answer step of the run is checked — the
+ * answer to a steer that comes after a clean one included — but a run gets at
+ * most one correction: once one has been queued, nothing more is checked.
  */
 export function checkCitationsOnce(
   steering: { queue: (message: string, options?: { id?: string }) => unknown },
   path: string | null,
 ): (step: { text?: string; toolCalls?: ReadonlyArray<unknown> }) => Promise<void> {
-  let checked = false;
+  let corrected = false;
+  let lastChecked: string | undefined;
   return async (step) => {
-    if (checked || !path || (step.toolCalls?.length ?? 0) > 0 || !step.text?.includes("〔")) return;
-    checked = true;
+    if (corrected || !path || (step.toolCalls?.length ?? 0) > 0 || !step.text?.includes("〔")) return;
+    if (step.text === lastChecked) return;
+    lastChecked = step.text;
     const { docCache } = await import("./doc-cache");
     const { citationProblems, citationCheckMessage, CITATION_CHECK_ID } = await import("./run-citation-check");
     const totalPages = docCache.get(path)?.totalPages ?? 0;
     const problems = await citationProblems(path, totalPages, step.text).catch(() => []);
-    if (problems.length > 0) {
+    if (problems.length > 0 && !corrected) {
+      corrected = true;
       // Room to read the pages and answer, even when this answer used the run's last step.
       grantCorrectionSteps(CORRECTION_STEPS);
       void steering.queue(citationCheckMessage(problems), { id: `${CITATION_CHECK_ID}:${Date.now()}` });

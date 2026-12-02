@@ -524,7 +524,7 @@ function AppContent() {
         marginNotes?.get(s.document.page)?.some((n) => n.messageId === m.id) ?? false;
       if (hasCardOnViewingPage) return null;
       // The answer as written: the margin renders it as the panel does (v31.1).
-      return { messageId: m.id, text: raw };
+      return { messageId: m.id, text: raw, parts: m.parts };
     }
     return null;
   }, [

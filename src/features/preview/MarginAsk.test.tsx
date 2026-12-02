@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { cleanup, fireEvent, render, screen } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 const check = vi.hoisted(() => ({ status: "located" }));
@@ -11,11 +11,12 @@ vi.mock("../../lib/citation-check", () => ({
   checksEpoch: () => 0,
 }));
 vi.mock("@tauri-apps/plugin-opener", () => ({ openUrl: vi.fn() }));
-const keep = vi.hoisted(() => ({ fn: vi.fn(async () => 1) }));
-vi.mock("../../lib/keep-answer", () => ({ keepAnswer: keep.fn }));
+const keep = vi.hoisted(() => ({ fn: vi.fn(async (..._args: unknown[]) => 1) }));
+vi.mock("../../lib/keep-answer", async (orig) => ({ ...(await orig<object>()), keepAnswer: keep.fn }));
 vi.mock("../../i18n", () => ({ useI18n: () => ({ t: (k: string) => k, locale: "en" }) }));
 
 import { MarginAsk, type MarginAskState } from "./MarginAsk";
+import { addFinding, keptFromMessage, removeFinding, __resetFindingStoreForTests } from "../../lib/finding-store";
 
 afterEach(() => {
   cleanup();
@@ -110,10 +111,29 @@ describe("the margin as a place to ask (D6, P2, P4, P5)", () => {
 
 describe("Keep in the margin (v32)", () => {
   it("keeps the margin's answer without leaving the margin", async () => {
+    __resetFindingStoreForTests();
+    keep.fn.mockImplementationOnce(async (path, _n, id) => {
+      addFinding(path as string, { pages: [2], claim: "Revenue fell 5%", stamp: "", author: "reader", source: { messageId: id as string } });
+      return 1;
+    });
     mount();
     fireEvent.click(screen.getByRole("button", { name: "record.keepShort" }));
-    expect(keep.fn).toHaveBeenCalledWith("/doc.pdf", 9, "a1", REPLY);
+    expect(keep.fn).toHaveBeenCalledWith("/doc.pdf", 9, "a1", REPLY, undefined);
     expect(await screen.findByRole("button", { name: "record.keptShort" })).toBeTruthy();
+  });
+
+  it("follows the record: kept elsewhere shows Kept, deleted in the Record offers Keep again (v34)", async () => {
+    __resetFindingStoreForTests();
+    mount();
+    expect(screen.getByRole("button", { name: "record.keepShort" })).toBeTruthy();
+    act(() => {
+      addFinding("/doc.pdf", { pages: [2], claim: "Kept from the panel", stamp: "", author: "reader", source: { messageId: "a1" } });
+    });
+    expect(screen.getByRole("button", { name: "record.keptShort" })).toBeTruthy();
+    act(() => {
+      for (const f of keptFromMessage("/doc.pdf", "a1")) removeFinding("/doc.pdf", f.id);
+    });
+    expect(screen.getByRole("button", { name: "record.keepShort" })).toBeTruthy();
   });
 
   it("offers no Keep while the answer is still being written", () => {

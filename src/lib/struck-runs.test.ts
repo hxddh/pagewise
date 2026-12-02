@@ -36,6 +36,15 @@ describe("locateOnPage (v31 R-02)", () => {
     expect(found.items[0]!.rect).toEqual(items[0]!.rect);
   });
 
+  it("takes out a struck 5% without touching the -5% that replaced it (v34)", () => {
+    revisedPage(["Change: <s>5%</s> -5% year on year."]);
+    const items = [run("Change: 5% -5% year on year.")];
+    const found = locateOnPage(PATH, 1, items, "Change: -5% year on year");
+    expect(found.outcome.status).toBe("located");
+    expect(found.items[0]!.text).toContain("-5%");
+    expect(found.items[0]!.text).not.toMatch(/(?<!-)5%/);
+  });
+
   it("leaves a page without deletions, and words that are not on the page, as they were", () => {
     revisedPage(["Setup fee: $350 per site."]);
     const items = [run("Setup fee: $350 per site.")];

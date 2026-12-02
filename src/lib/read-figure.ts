@@ -8,7 +8,7 @@ import {
   renderPageToJpegBytes,
   renderRegionToJpegBytes,
 } from "./pdf";
-import { ensureProviderCompatibleImage } from "./image-transcode";
+import { cropImageToJpeg, ensureProviderCompatibleImage } from "./image-transcode";
 import { sniffImageType } from "./file-type";
 import type { DocFigure, LoadedDocument } from "./types";
 
@@ -56,12 +56,14 @@ export async function lookImage(
   rect: DocFigure["rect"] | undefined,
   signal?: AbortSignal,
 ): Promise<{ bytes: Uint8Array; mediaType: string }> {
-  if (rect) {
-    return { bytes: await renderRegionToJpegBytes(path, page, rect, FIGURE_MAX_EDGE, FIGURE_QUALITY, signal), mediaType: "image/jpeg" };
-  }
   if (doc.kind === "image") {
     const raw = await readAuthorizedFileBytes(path, signal);
-    return ensureProviderCompatibleImage(raw, sniffImageType(raw) ?? "image/jpeg");
+    const type = sniffImageType(raw) ?? "image/jpeg";
+    // A box on an image is cut from the image itself: pdf.js has no page to render (v34).
+    return rect ? cropImageToJpeg(raw, type, rect, FIGURE_MAX_EDGE, FIGURE_QUALITY) : ensureProviderCompatibleImage(raw, type);
+  }
+  if (rect) {
+    return { bytes: await renderRegionToJpegBytes(path, page, rect, FIGURE_MAX_EDGE, FIGURE_QUALITY, signal), mediaType: "image/jpeg" };
   }
   return { bytes: await renderPageToJpegBytes(path, page, FIGURE_MAX_EDGE, FIGURE_QUALITY, signal), mediaType: "image/jpeg" };
 }

@@ -68,3 +68,42 @@ export async function ensureProviderCompatibleImage(
     bitmap.close();
   }
 }
+
+/**
+ * One region of an image, as a JPEG a provider accepts (v34): what `look` sends
+ * for a box drawn on an image document, in place of the whole file. `rect` is in
+ * the image's own frame — one unit per pixel, bottom-left origin — the frame
+ * `getPageGeometry` gives an image (pdf.ts).
+ */
+export async function cropImageToJpeg(
+  bytes: Uint8Array,
+  mediaType: string,
+  rect: { x: number; y: number; width: number; height: number },
+  maxEdge: number = DEFAULT_MAX_IMAGE_EDGE,
+  quality = 0.86,
+): Promise<{ bytes: Uint8Array; mediaType: string }> {
+  const bitmap = await createImageBitmap(new Blob([bytes as BlobPart], { type: mediaType }));
+  const canvas = document.createElement("canvas");
+  try {
+    const sx = Math.max(0, Math.min(bitmap.width, rect.x));
+    const top = bitmap.height - rect.y - rect.height;
+    const sy = Math.max(0, Math.min(bitmap.height, top));
+    const sw = Math.min(bitmap.width - sx, rect.width - (sx - rect.x));
+    const sh = Math.min(bitmap.height - sy, rect.height - (sy - top));
+    if (sw < 1 || sh < 1) throw new Error("Region lies outside the image");
+    const scale = Math.min(1, maxEdge / Math.max(sw, sh));
+    canvas.width = Math.max(1, Math.round(sw * scale));
+    canvas.height = Math.max(1, Math.round(sh * scale));
+    const ctx = canvas.getContext("2d");
+    if (!ctx) throw new Error("2d context unavailable");
+    ctx.drawImage(bitmap, sx, sy, sw, sh, 0, 0, canvas.width, canvas.height);
+    const encoded = await new Promise<Blob>((resolve, reject) => {
+      canvas.toBlob((b) => (b ? resolve(b) : reject(new Error("toBlob failed"))), "image/jpeg", quality);
+    });
+    return { bytes: new Uint8Array(await encoded.arrayBuffer()), mediaType: "image/jpeg" };
+  } finally {
+    canvas.width = 0;
+    canvas.height = 0;
+    bitmap.close();
+  }
+}

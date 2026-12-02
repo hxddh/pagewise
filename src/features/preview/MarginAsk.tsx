@@ -1,5 +1,7 @@
-import { useEffect, useMemo, useRef, useState } from "react";
-import { keepAnswer } from "../../lib/keep-answer";
+import { useCallback, useEffect, useMemo, useRef, useSyncExternalStore } from "react";
+import type { UIMessage } from "ai";
+import { keepAnswer, keepPagesFor } from "../../lib/keep-answer";
+import { keptFromMessage, subscribeFindings } from "../../lib/finding-store";
 import { useI18n } from "../../i18n";
 import { isImeComposing } from "../../lib/ime";
 import { Markdown, PageRefContext } from "../../components/Markdown";
@@ -17,7 +19,7 @@ export interface MarginAskState {
   errorMessage?: string | null;
   onDismissError?: () => void;
   /** The latest answer, as the model wrote it (markdown, citation markers and all). */
-  reply?: { messageId: string; text: string } | null;
+  reply?: { messageId: string; text: string; parts?: UIMessage["parts"] } | null;
   onDismissReply?: () => void;
   focusNonce: number;
   onDraftChange: (value: string) => void;
@@ -42,9 +44,15 @@ export function MarginAsk({ ask, path, totalPages, onJump, onOpenAiSettings, onR
   const { t } = useI18n();
   const inputRef = useRef<HTMLTextAreaElement | null>(null);
   const { reply, onRevealCitation, onDraftChange } = ask;
-  // The margin's answer is kept the way the panel keeps one (v32): no switching back to keep a conclusion.
-  const [keptId, setKeptId] = useState<string | null>(null);
-  const kept = !!reply && keptId === reply.messageId;
+  // The margin's answer is kept the way the panel keeps one (v32), and whether it is kept is read
+  // from the record (v34) — a Keep in the panel, or a delete in the Record, shows here at once.
+  const replyId = reply?.messageId ?? null;
+  const keptSnapshot = useCallback(() => !!replyId && keptFromMessage(path, replyId).length > 0, [path, replyId]);
+  const kept = useSyncExternalStore(subscribeFindings, keptSnapshot);
+  const keepable = useMemo(
+    () => !!reply && keepPagesFor(reply.text, reply.parts, totalPages).length > 0,
+    [reply, totalPages],
+  );
   // A red chip's next steps, as in the panel: search the words, or ask again here (D6).
   const citationEnv = useMemo<CitationEnv>(() => {
     const onAsk = (text: string) => { onDraftChange(text); requestAnimationFrame(() => inputRef.current?.focus()); };
@@ -95,16 +103,12 @@ export function MarginAsk({ ask, path, totalPages, onJump, onOpenAiSettings, onR
             </CitationContext.Provider>
           </PageRefContext.Provider>
           <div className="margin-reply-actions">
-            {!ask.busy && (
+            {!ask.busy && keepable && (
               <Button
                 variant="ghost"
                 size="sm"
                 disabled={kept}
-                onClick={() => {
-                  void keepAnswer(path, totalPages, reply.messageId, reply.text).then((n) => {
-                    if (n > 0) setKeptId(reply.messageId);
-                  });
-                }}
+                onClick={() => void keepAnswer(path, totalPages, reply.messageId, reply.text, reply.parts)}
               >
                 {kept ? t("record.keptShort") : t("record.keepShort")}
               </Button>
