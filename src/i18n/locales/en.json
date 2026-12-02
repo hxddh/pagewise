@@ -142,7 +142,10 @@
   "gutter": {
     "label": "Page margin",
     "answerCites": "Cited in an answer on page {{page}}",
-    "openInChat": "Show in chat"
+    "openInChat": "Show in chat",
+    "followUp": "Ask or correct…",
+    "followUpFinding": "About record entry [{{handle}}] on p.{{page}} (“{{claim}}”): ",
+    "followUpMark": "About my mark on p.{{page}} (“{{text}}”): "
   },
   "drop": {
     "title": "Drop to open",

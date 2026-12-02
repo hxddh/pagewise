@@ -142,7 +142,10 @@
   "gutter": {
     "label": "页边",
     "answerCites": "有答案引用了第 {{page}} 页",
-    "openInChat": "在对话中查看"
+    "openInChat": "在对话中查看",
+    "followUp": "追问 / 纠偏…",
+    "followUpFinding": "关于记录条目 [{{handle}}]（第 {{page}} 页，“{{claim}}”）：",
+    "followUpMark": "关于我在第 {{page}} 页的标记（“{{text}}”）："
   },
   "drop": {
     "title": "拖放以打开",

@@ -122,6 +122,24 @@ export function createLookTool(
   });
 }
 
+/**
+ * The reader's boxed region as the image `look` would send (v34), for the
+ * first step of a run on a model that sees: the question arrives with the
+ * region already attached, instead of the model's first move being a `look`
+ * call for the box the reader just drew. `viewRect` is the selection's own
+ * top-left view rectangle (active-selection.ts).
+ */
+export async function selectionImage(
+  path: string,
+  page: number,
+  viewRect: { x: number; y: number; width: number; height: number },
+  signal?: AbortSignal,
+): Promise<{ bytes: Uint8Array; mediaType: string }> {
+  const doc = R.requireLoadedDoc(path);
+  R.assertPageInBounds(doc, page);
+  return lookImage(path, doc, page, await viewRectToPdfRect(path, page, viewRect), signal);
+}
+
 /** Test seam. */
 export function __resetLookImagesForTests(): void {
   pending.clear();

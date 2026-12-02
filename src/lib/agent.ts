@@ -13,6 +13,7 @@ import {
 } from "./agent-runtime-context";
 import {
   appendContextToLastUserMessage,
+  appendImageToLastUserMessage,
   buildDocumentMapInstructions,
   buildViewContextInstructions,
   buildViewingPageTextFallback,
@@ -41,7 +42,8 @@ import {
   createDocumentTools,
   newReadBudget,
 } from "./agent-tools";
-import { clearLookImages, takeLookImage } from "./agent-tools/tools/look";
+import { clearLookImages, LOOK_IMAGE_TOKENS, selectionImage, takeLookImage } from "./agent-tools/tools/look";
+import { getAgentRunAbortSignal } from "./agent-abort";
 
 export {
   createAgentTools,
@@ -233,6 +235,24 @@ function buildToolsContext(runtime: ReturnType<typeof buildRuntimeContext>) {
   };
 }
 
+/**
+ * The reader's boxed region as an image, when the run's selection is one and the
+ * model can see it (v34); null otherwise, or when it cannot be drawn — the hint
+ * then tells the model to `look` at it, as before.
+ */
+export async function firstStepRegion(
+  path: string | null,
+  selection: { kind: string; page: number; pdfRect?: { x: number; y: number; width: number; height: number } } | null,
+  sees: boolean,
+): Promise<{ page: number; image: { bytes: Uint8Array; mediaType: string } } | null> {
+  if (!sees || !path || selection?.kind !== "region" || !selection.pdfRect) return null;
+  try {
+    return { page: selection.page, image: await selectionImage(path, selection.page, selection.pdfRect, getAgentRunAbortSignal()) };
+  } catch {
+    return null;
+  }
+}
+
 export function createDocAgent() {
   const budget = newReadBudget();
   let runMaxSteps = DEFAULT_MAX_AGENT_STEPS;
@@ -319,13 +339,17 @@ export function createDocAgent() {
         (incomingRuntime as PageWiseRuntimeContext | undefined) ??
         buildRuntimeContext(null);
       const viewCtx = runtime.messageContext;
+      const sees = isAgentMultimodalModel(settings.provider, settings.model);
+      // The reader's boxed region rides with the question on a model that sees (v34): its
+      // first step reads the box instead of spending a step asking `look` for it.
+      const region = await firstStepRegion(runtime.activeDocPath, viewCtx?.selection ?? null, sees);
       // Facts about the reader's view, never a guess at what the question means: the
       // model decides whether it needs one page or the whole document (v33).
-      let viewHint = viewCtx ? buildViewContextInstructions(viewCtx) : "";
+      let viewHint = viewCtx ? buildViewContextInstructions(viewCtx, { regionAttached: !!region }) : "";
       if (
         viewCtx?.includeViewingPage &&
         viewCtx.viewingPage > 0 &&
-        !isAgentMultimodalModel(settings.provider, settings.model)
+        !sees
       ) {
         viewHint += buildViewingPageTextFallback(runtime.activeDocPath, viewCtx.viewingPage);
       }
@@ -337,6 +361,12 @@ export function createDocAgent() {
       budget.max = runTokenBudget(settings.provider, settings.model);
       budget.maxScans = getAgentScanCap();
       runReasoning = resolveReasoning(settings);
+      // Paid for as a `look` would be: the run's budget sees the image either way.
+      if (region) budget.used += LOOK_IMAGE_TOKENS;
+      const withContext = appendContextToLastUserMessage(
+        rest.prompt as ReadonlyArray<{ role: string; content: unknown }> | undefined,
+        viewHint,
+      );
 
       return {
         ...rest,
@@ -350,10 +380,9 @@ export function createDocAgent() {
         // page N") and the whole-document instructions were all being discarded
         // with it, and nothing failed. Found by dumping the request body the
         // provider actually receives, which is the only place it shows.
-        prompt: appendContextToLastUserMessage(
-          rest.prompt as ReadonlyArray<{ role: string; content: unknown }> | undefined,
-          viewHint,
-        ) as typeof rest.prompt,
+        prompt: (region
+          ? appendImageToLastUserMessage(withContext, region.image, `The region the user boxed on page ${region.page}:`)
+          : withContext) as typeof rest.prompt,
         stopWhen: stopWhenFor(() => runMaxSteps + correctionStepsGranted()),
         model: resolveModel(settings),
         reasoning: runReasoning,

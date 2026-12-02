@@ -885,6 +885,7 @@ function PreviewPaneInner({
         selectedMarkId={selectedMarkId}
         currentStamp={doc.stamp ?? ""}
         onCloseMark={() => onSelectMark?.(null)}
+        onFollowUp={onAskAboutSelection}
         onSelectMark={(target, id) => {
           jumpWithHistory(target);
           onSelectMark?.(id);
