@@ -155,7 +155,7 @@ describe("dismissing an error (v31.2)", () => {
   });
 });
 
-const { useChatSend } = await import("../pages/chat/useChatSend");
+const { useChatSend } = await import("./useChatSend");
 
 describe("a sent question does not come back into the composer (v31.2)", () => {
   it("after the run is torn down by waitForIdle (doc switch / reload / failed open)", async () => {

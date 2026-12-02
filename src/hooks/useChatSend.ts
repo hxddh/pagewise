@@ -1,7 +1,7 @@
 import { useCallback, useRef } from "react";
 import type { RefObject } from "react";
-import type { LoadedDocument } from "../../lib/types";
-import type { DocAgent, SendDocumentMessageOptions } from "../../hooks/useDocAgent";
+import type { LoadedDocument } from "../lib/types";
+import type { DocAgent, SendDocumentMessageOptions } from "./useDocAgent";
 
 export interface ChatSend {
   /** Attempt a send. True when the text left the composer. */

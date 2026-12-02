@@ -22,7 +22,6 @@ import { indexWholeDocument, pendingIndexPages } from "./document/index-queue";
 import { ocrEnabled } from "./lib/ocr/ocr-service";
 import { getVisionCallCount } from "./lib/usage-tracker";
 import type { ExportAvailability, ExportChoice } from "./components/ExportDialog";
-import { visibleText } from "./lib/conversation-search";
 import { activeFindings, subscribeFindings } from "./lib/finding-store";
 import { useAppCommands } from "./hooks/useAppCommands";
 import { useWorkbenchOverlays } from "./hooks/useWorkbenchOverlays";
@@ -37,7 +36,9 @@ import { WorkspaceChromeProvider } from "./components/WorkspaceHeader";
 import { previewJumpToPage, registerRevealAction } from "./lib/preview-actions";
 import { isOverlayOpen, isTypingTarget } from "./lib/shortcut-guards";
 import { useDraftSeed } from "./hooks/useDraftSeed";
+import { useChatSend } from "./hooks/useChatSend";
 import { buildSmartStarters } from "./lib/smart-starters";
+import { marginReplyFor } from "./features/preview/margin-reply";
 import type { RevealedCitation } from "./features/preview/CitationHighlight";
 import type { PdfRect } from "./lib/types";
 import "./styles/tokens.css";
@@ -241,8 +242,9 @@ function AppContent() {
   );
 
   const chatRef = useRef<ChatPanelHandle | null>(null);
-  const pendingMarginQuestionRef = useRef<string | null>(null);
-  const [chatEverOpened, setChatEverOpened] = useState(() => s.assistant.open);
+  // A margin question asked before a provider is connected waits for the panel, which queues it
+  // until Settings has one (24.0); every other margin question is sent from here.
+  const pendingPanelQuestionRef = useRef<string | null>(null);
   const [paletteEverOpened, setPaletteEverOpened] = useState(false);
   const [libraryEverOpened, setLibraryEverOpened] = useState(false);
   const [settingsEverOpened, setSettingsEverOpened] = useState(false);
@@ -258,10 +260,6 @@ function AppContent() {
   const [zen, setZen] = useState(false);
 
   useEffect(() => {
-    if (s.assistant.open || marginSessionActive) setChatEverOpened(true);
-  }, [s.assistant.open, marginSessionActive]);
-
-  useEffect(() => {
     if (overlays.libraryOpen) setLibraryEverOpened(true);
   }, [overlays.libraryOpen]);
 
@@ -271,12 +269,33 @@ function AppContent() {
 
   const bindChatRef = useCallback((handle: ChatPanelHandle | null) => {
     chatRef.current = handle;
-    if (handle && pendingMarginQuestionRef.current !== null) {
-      const pending = pendingMarginQuestionRef.current;
-      pendingMarginQuestionRef.current = null;
+    const pending = pendingPanelQuestionRef.current;
+    if (handle && pending !== null) {
+      pendingPanelQuestionRef.current = null;
       handle.submitQuestion(pending);
     }
   }, []);
+  // Asking from the margin goes through the same send the panel uses, held here in the
+  // session layer (v34): the panel no longer has to be mounted, hidden, for the margin to ask.
+  const composerDraftRef = useRef(composerDraft);
+  composerDraftRef.current = composerDraft;
+  const marginStickRef = useRef(true);
+  const readComposerDraft = useCallback(() => composerDraftRef.current, []);
+  const { send: sendFromMargin } = useChatSend({
+    doc,
+    page: s.document.page,
+    includeViewingPage: prefs.includeViewingPage,
+    agent,
+    busy: agent.run.status === "streaming" || agent.run.status === "submitted",
+    chatLoading: s.document.chatLoading,
+    interactionBusy:
+      agent.run.status === "streaming" || agent.run.status === "submitted" || s.document.chatLoading || agentBusy,
+    hasApiKey: conn.hasApiKey,
+    onConfigureApi: overlays.openSettings,
+    onComposerDraftChange: setComposerDraft,
+    readDraft: readComposerDraft,
+    stickToBottomRef: marginStickRef,
+  });
 
   const jumpToDocumentPage = useCallback(
     (target: number) => {
@@ -468,11 +487,12 @@ function AppContent() {
       setZen(false);
       setPanelTab("chat");
       s.assistant.setOpen(true, false);
-      // The row exists even while the panel is closed (the column is hidden,
-      // not unmounted), so one frame is enough for its render.
-      requestAnimationFrame(() => {
-        if (!focusMessageRow(id)) requestAnimationFrame(() => focusMessageRow(id));
-      });
+      // The panel mounts when it opens (v34), so the row may take a few frames to exist.
+      let tries = 0;
+      const find = () => {
+        if (!focusMessageRow(id) && (tries += 1) < 30) requestAnimationFrame(find);
+      };
+      requestAnimationFrame(find);
     },
     [s.assistant.setOpen],
   );
@@ -512,21 +532,12 @@ function AppContent() {
   const marginStarter = useMemo(() => buildSmartStarters(doc, s.document.page, doc?.totalPages, t)[0], [doc, s.document.page, t]);
   const marginReply = useMemo(() => {
     if (!doc || (s.assistant.open && !zen) || !marginSessionActive) return null;
-    const list = agent.messages.list;
-    for (let i = list.length - 1; i >= 0; i -= 1) {
-      const m = list[i]!;
-      if (m.role === "user") return null; // asked, not yet answered: no earlier reply stands in while it streams
-      if (m.role !== "assistant") continue;
-      if (m.id === dismissedMarginReplyId) return null;
-      const raw = visibleText(m);
-      if (!raw.trim()) return null;
-      const hasCardOnViewingPage =
-        marginNotes?.get(s.document.page)?.some((n) => n.messageId === m.id) ?? false;
-      if (hasCardOnViewingPage) return null;
-      // The answer as written: the margin renders it as the panel does (v31.1).
-      return { messageId: m.id, text: raw, parts: m.parts };
-    }
-    return null;
+    const onPage = marginNotes?.get(s.document.page);
+    return marginReplyFor(agent.messages.list, {
+      dismissedId: dismissedMarginReplyId,
+      streaming: agentBusy,
+      hasCardOnPage: (id) => onPage?.some((n) => n.messageId === id) ?? false,
+    });
   }, [
     doc,
     zen,
@@ -536,6 +547,7 @@ function AppContent() {
     dismissedMarginReplyId,
     marginNotes,
     s.document.page,
+    agentBusy,
   ]);
 
   // The header's slot, and the chrome it draws (tabs + overflow actions).
@@ -826,18 +838,17 @@ function AppContent() {
                         onDraftChange: setComposerDraft,
                         onSubmit: (text) => {
                           setMarginSessionActive(true);
-                          setChatEverOpened(true);
                           setDismissedMarginReplyId(null);
                           if (!conn.canUseAgent) {
+                            // Not connected: the panel is where the question waits and Settings is offered.
                             setComposerDraft(text);
                             if (zen) setZen(false);
                             s.assistant.setOpen(true, false);
+                            if (chatRef.current) chatRef.current.submitQuestion(text);
+                            else pendingPanelQuestionRef.current = text;
+                            return;
                           }
-                          if (chatRef.current) {
-                            chatRef.current.submitQuestion(text);
-                          } else {
-                            pendingMarginQuestionRef.current = text;
-                          }
+                          void sendFromMargin(text);
                         },
                         onStop: agent.run.stop,
                         onDismiss: zen ? () => setMarginAskOpen(false) : undefined,
@@ -868,7 +879,9 @@ function AppContent() {
                     aria-hidden={!s.assistant.open}
                   >
                     <Suspense fallback={<PanelFallback />}>
-                      {(s.assistant.open || chatEverOpened || marginSessionActive) && (
+                      {/* Mounted only while the column shows (v34): closed, the margin asks through
+                          the session's own send, and a hidden panel no longer re-renders per token. */}
+                      {s.assistant.open && !zen && (
                         <ChatPanel
                           ref={bindChatRef}
                           doc={doc}
