@@ -1,6 +1,6 @@
 import type { UIMessage } from "ai";
 import { getToolName, isToolUIPart } from "./tool-part";
-import { READ_TOOL } from "./document-tool-names";
+import { LOOK_TOOL, READ_TOOL } from "./document-tool-names";
 
 /** Bound on the trail, however much a run read. */
 const MAX_PAGES = 300;
@@ -29,6 +29,24 @@ export function collectReadPages(parts: UIMessage["parts"] | undefined): number[
       if (typeof p?.page === "number" && Number.isInteger(p.page) && p.page > 0 && typeof p.text === "string" && p.text) {
         set.add(p.page);
       }
+    }
+  }
+  return [...set].sort((a, b) => a - b);
+}
+
+/**
+ * The pages a turn read or looked at (v34): `collectReadPages` plus every page
+ * a `look` saw — attached as an image or described. A figure checked by eye is
+ * as much a page the answer rests on as a page read as text.
+ */
+export function collectVisitedPages(parts: UIMessage["parts"] | undefined): number[] {
+  const set = new Set(collectReadPages(parts));
+  if (Array.isArray(parts)) {
+    for (const part of parts) {
+      if (!isToolUIPart(part) || part.state !== "output-available" || getToolName(part) !== LOOK_TOOL) continue;
+      const out = part.output as { page?: unknown; attached?: unknown; description?: unknown } | undefined;
+      if (typeof out?.page !== "number" || !Number.isInteger(out.page) || out.page < 1) continue;
+      if (out.attached === true || (typeof out.description === "string" && out.description)) set.add(out.page);
     }
   }
   return [...set].sort((a, b) => a - b);

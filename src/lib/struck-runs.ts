@@ -19,10 +19,13 @@ const INLINE_TAG_RE = /<\/?(?:u|s|del|strike|br|sup|sub|b|i|em|strong)\s*\/?>/gi
 
 const escapeRe = (x: string) => x.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 
-/** `phrase`, any spacing, not negated by a prefix ("non-refundable", 不可退还) nor inside a longer number or word (150万元, 25%, "capital"). */
+/**
+ * `phrase`, any spacing, not negated by a prefix ("non-refundable", 不可退还) nor inside a longer number
+ * or word (150万元, 25%, "capital") — nor a signed one: 5% is not in -5% or −5% (v34).
+ */
 function unnegated(phrase: string, flags: string): RegExp {
   const p = phrase.replace(/\s+/g, "");
-  const guard = /^[a-z]/i.test(p) ? "(?<![a-z]-?)" : /^[㐀-鿿]/.test(p) ? "(?<![不非无未免没])" : /^\d/.test(p) ? "(?<![\\d.,])" : "";
+  const guard = /^[a-z]/i.test(p) ? "(?<![a-z]-?)" : /^[㐀-鿿]/.test(p) ? "(?<![不非无未免没])" : /^\d/.test(p) ? "(?<![\\d.,\\-−])" : "";
   const end = /[a-z]$/i.test(p) ? "(?![a-zA-Z])" : /\d$/.test(p) ? "(?![\\d]|[.,]\\d)" : "";
   return new RegExp(guard + [...p].map(escapeRe).join("\\s*") + end, flags);
 }

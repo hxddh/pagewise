@@ -119,11 +119,36 @@ export function coveredText(items: readonly TextItemRect[], rects: readonly PdfR
         const b = Math.round(((to - it.rect.x) / it.rect.width) * chars.length);
         return chars.slice(a, b).join("").trim();
       })
-      .filter(Boolean)
-      .join(" ");
-    if (line) parts.push(line);
+      .filter(Boolean);
+    const joined = joinRuns(line);
+    if (joined) parts.push(joined);
   }
-  return parts.join(" ").replace(/\s+/g, " ").trim();
+  return joinRuns(parts).replace(/\s+/g, " ").trim();
+}
+
+/** Han, kana, and the full-width punctuation and forms that set solid with them. */
+const SOLID = /[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}\u3000-\u303f\uff00-\uffef]/u;
+
+/**
+ * Runs joined as the page sets them (v34): a space between words, none between
+ * two Chinese or Japanese characters, or beside full-width punctuation. OCR of
+ * a Chinese page gives one run per character, and joining every run with a
+ * space turned "合同金额" into "合 同 金 额" — a quotation no page contains.
+ */
+export function joinRuns(runs: readonly string[]): string {
+  const FULL_WIDTH = /[\u3000-\u303f\uff00-\uffef]/u;
+  let out = "";
+  let last = "";
+  for (const run of runs) {
+    const chars = [...run];
+    if (chars.length === 0) continue;
+    const first = chars[0]!;
+    const solid = (SOLID.test(last) && SOLID.test(first)) || FULL_WIDTH.test(last) || FULL_WIDTH.test(first);
+    if (out && !solid) out += " ";
+    out += run;
+    last = chars[chars.length - 1]!;
+  }
+  return out;
 }
 
 /** Test seam. */

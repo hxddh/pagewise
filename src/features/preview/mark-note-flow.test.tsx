@@ -1,8 +1,10 @@
 // @vitest-environment jsdom
 /**
- * Mark, then note (v32): Mark opens the new mark's note card in the page gutter.
- * The card is empty and focused, so typing is optional — a note typed there is
- * kept on the mark, and Escape leaves a plain mark, never a deleted one.
+ * Mark, then note. Since v34 Mark itself is silent (selection-popover.test.tsx);
+ * the note card opens when the mark is selected — clicked on the page or in the
+ * margin, or with N straight after marking. The card is empty and focused, so
+ * typing is optional — a note typed there is kept on the mark, and Escape leaves
+ * a plain mark, never a deleted one.
  */
 import { cleanup, fireEvent, render, waitFor } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
@@ -42,7 +44,7 @@ afterEach(() => {
 });
 
 function openFreshMark() {
-  // What Mark has just made: a mark with no note, selected so its card is open.
+  // A mark with no note, selected (clicked, or N after Mark) so its card is open.
   store.marks = [{ id: "m1", page: 2, rects: [{ x: 100, y: 100, width: 50, height: 10 }], text: "the passage", note: "", createdAt: 1, stamp: "s" }];
   const onCloseMark = vi.fn();
   const view = render(
@@ -62,7 +64,7 @@ function openFreshMark() {
   return { view, onCloseMark };
 }
 
-describe("Mark, then note (v32)", () => {
+describe("a selected mark's note (v32; opened on select since v34)", () => {
   it("opens the new mark's note card empty and focused", async () => {
     openFreshMark();
     const input = document.querySelector<HTMLTextAreaElement>(".gutter-mark-input")!;

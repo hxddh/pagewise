@@ -1,6 +1,5 @@
 {
   "app": {
-    "name": "PageWise",
     "panelLoading": "正在加载面板…"
   },
   "common": {
@@ -34,9 +33,6 @@
     "agentImageNotSupported": "助手模型拒绝了当前页截图 — 可在设置 → 常规关闭「提问时包含当前页码」，或换用支持多模态的助手模型（如 openai/gpt-4o-mini）。已索引的页面文字仍可用。",
     "providerReturnedError": "上游模型提供商拒绝了请求 — 请尝试 OpenRouter 的 openai/gpt-4o-mini、更换提供商，或稍后重试。「包含当前页」仍会通过文字页码上下文生效，无需视觉模型。"
   },
-  "workbench": {
-    "nav": "主导航"
-  },
   "welcome": {
     "title": "欢迎使用 PageWise",
     "subtitle": "打开文档即可在本机阅读、搜索、识别扫描页；配置 AI 后可以就文档提问。",
@@ -50,10 +46,8 @@
     "opening": "打开中…",
     "library": "文档库",
     "recent": "最近",
-    "connected": "已连接",
     "settingsConnected": "设置 — 已连接",
-    "settingsNotConfigured": "设置 — 未配置 AI",
-    "settingsHint": "未配置 AI · 点击配置"
+    "settingsNotConfigured": "设置 — 未配置 AI"
   },
   "preview": {
     "dropHintShort": "或将文件拖到这里",
@@ -140,12 +134,16 @@
     "strike": "划掉",
     "unstrike": "恢复",
     "struck": "已划掉",
-    "replaced": "已被修正"
+    "replaced": "已被修正",
+    "markHint": "仅高亮 —— 按 N 添加批注"
   },
   "gutter": {
     "label": "页边",
     "answerCites": "有答案引用了第 {{page}} 页",
-    "openInChat": "在对话中查看"
+    "openInChat": "在对话中查看",
+    "followUp": "追问 / 纠偏…",
+    "followUpFinding": "关于记录条目 [{{handle}}]（第 {{page}} 页，“{{claim}}”）：",
+    "followUpMark": "关于我在第 {{page}} 页的标记（“{{text}}”）："
   },
   "drop": {
     "title": "拖放以打开",

@@ -1,6 +1,8 @@
 import { createContext, useContext, useEffect, useRef, useState, useSyncExternalStore, type ReactNode } from "react";
 import { createPortal } from "react-dom";
 import { setHoveredHighlight } from "../lib/hover-highlight";
+import { isPageInView, peekRegion, renderPeek } from "../lib/page-peek";
+import { docCache } from "../lib/doc-cache";
 import { useI18n } from "../i18n";
 import {
   cachedCitationCheck,
@@ -116,7 +118,8 @@ export function CitationChip({ link, children }: { link: CitationLink; children?
   // The red chip's popover (24.0), plus quiet non-modal hover card (29.0).
   // Declared before the early return below: a hook after one breaks when the document arrives (16.0, B11).
   const [open, setOpen] = useState(false);
-  const [hoverCard, setHoverCard] = useState<{ left: number; top: number; above: boolean } | null>(null);
+  const [hoverCard, setHoverCard] = useState<{ left: number; top: number; above: boolean; peek?: string | null } | null>(null);
+  const peekAbortRef = useRef<AbortController | null>(null);
   const hoverTimerRef = useRef<number | null>(null);
   const hoverLightTimerRef = useRef<number | null>(null);
   const litByMeRef = useRef(false);
@@ -126,6 +129,7 @@ export function CitationChip({ link, children }: { link: CitationLink; children?
     () => () => {
       if (hoverTimerRef.current !== null) window.clearTimeout(hoverTimerRef.current);
       if (hoverLightTimerRef.current !== null) window.clearTimeout(hoverLightTimerRef.current);
+      peekAbortRef.current?.abort();
       if (litByMeRef.current) {
         litByMeRef.current = false;
         setHoveredHighlight(null);
@@ -184,6 +188,8 @@ export function CitationChip({ link, children }: { link: CitationLink; children?
       window.clearTimeout(hoverLightTimerRef.current);
       hoverLightTimerRef.current = null;
     }
+    peekAbortRef.current?.abort();
+    peekAbortRef.current = null;
     setHoverCard((prev) => (prev === null ? prev : null));
     if (litByMeRef.current) {
       litByMeRef.current = false;
@@ -249,6 +255,19 @@ export function CitationChip({ link, children }: { link: CitationLink; children?
             const left = Math.min(Math.max(12, box.left), Math.max(12, vw - 332));
             const top = above ? box.top - 6 : box.bottom + 6;
             setHoverCard({ left, top, above });
+            // The passage itself, small, when its page is not on screen (v34): the hover
+            // lights it on the page, which only helps where the page can be seen.
+            const peekPage = read?.page;
+            const region = peekPage && read?.rects?.length ? peekRegion(read.rects) : undefined;
+            if (!peekPage || !region || docCache.get(env.path)?.kind !== "pdf" || isPageInView(peekPage)) return;
+            peekAbortRef.current?.abort();
+            const controller = new AbortController();
+            peekAbortRef.current = controller;
+            void renderPeek(env.path, docCache.get(env.path)?.stamp ?? "", peekPage, region, controller.signal)
+              .then((url) => {
+                if (url && !controller.signal.aborted) setHoverCard((cur) => (cur ? { ...cur, peek: url } : cur));
+              })
+              .catch(() => {});
           }, 180);
         }}
         onMouseLeave={clearHover}
@@ -280,6 +299,11 @@ export function CitationChip({ link, children }: { link: CitationLink; children?
                 </blockquote>
               )}
               <p className="cite-popover-page">{t("cite.popover.quoted", { pages })}</p>
+              {hoverCard.peek && (
+                <span className="link-peek-thumb-wrap cite-peek">
+                  <img src={hoverCard.peek} alt="" className="link-peek-thumb" />
+                </span>
+              )}
             </div>
           </div>,
           document.body,

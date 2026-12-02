@@ -134,7 +134,34 @@ export function appendContextToLastUserMessage<
   return messages;
 }
 
-export function buildViewContextInstructions(ctx: AgentMessageContext): string {
+/**
+ * An image put on the newest user message, after its text (v34): the reader's
+ * boxed region, attached on the first step instead of fetched by `look`.
+ */
+export function appendImageToLastUserMessage<M extends { role: string; content: unknown }>(
+  messages: readonly M[] | undefined,
+  image: { bytes: Uint8Array; mediaType: string },
+  caption: string,
+): M[] | readonly M[] | undefined {
+  if (!messages) return messages;
+  for (let i = messages.length - 1; i >= 0; i--) {
+    const message = messages[i]!;
+    if (message.role !== "user") continue;
+    const parts = typeof message.content === "string"
+      ? [{ type: "text", text: message.content }]
+      : Array.isArray(message.content) ? message.content : null;
+    if (!parts) return messages;
+    const next = [...messages];
+    next[i] = {
+      ...message,
+      content: [...parts, { type: "text", text: caption }, { type: "image", image: image.bytes, mediaType: image.mediaType }],
+    };
+    return next;
+  }
+  return messages;
+}
+
+export function buildViewContextInstructions(ctx: AgentMessageContext, opts: { regionAttached?: boolean } = {}): string {
   const name = sanitizeForPrompt(ctx.docName);
   const path = sanitizeForPrompt(ctx.path, 400);
   const base = `\n\nActive document: "${name}" (${ctx.totalPages} pages, file: "${path}").`;
@@ -152,7 +179,11 @@ export function buildViewContextInstructions(ctx: AgentMessageContext): string {
       : takeReaderSelectionForTurn(ctx.path, ctx.viewingPage, ctx.userText);
   if (activeSel) {
     const snippet = sanitizeForPrompt(activeSel.text, 900);
-    if (activeSel.kind === "region") {
+    if (activeSel.kind === "region" && opts.regionAttached) {
+      out += `\nThe user boxed a region on page ${activeSel.page}; it is attached to this message as an image${
+        snippet ? `, and its text reads: "${snippet}"` : ""
+      }. Look at it again with look only for a closer view.`;
+    } else if (activeSel.kind === "region") {
       out += snippet
         ? `\nThe user currently has a boxed region selected on page ${activeSel.page} containing: "${snippet}" (look at it with look, page ${activeSel.page}, selection true).`
         : `\nThe user currently has a boxed visual region selected on page ${activeSel.page} (look at it with look, page ${activeSel.page}, selection true).`;

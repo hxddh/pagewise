@@ -1,6 +1,5 @@
 {
   "app": {
-    "name": "PageWise",
     "panelLoading": "Loading panel…"
   },
   "common": {
@@ -34,9 +33,6 @@
     "agentImageNotSupported": "The model rejected the page screenshot — turn off “Attach current-page screenshot” in Settings → General, or pick a model that reads images.",
     "providerReturnedError": "The upstream model provider rejected the request — try openai/gpt-4o-mini on OpenRouter, switch provider, or retry shortly. “Include current page” still works via text page context without a vision model."
   },
-  "workbench": {
-    "nav": "Main navigation"
-  },
   "welcome": {
     "title": "Welcome to PageWise",
     "subtitle": "Open a document to read, search and OCR it on this computer. Connect AI to ask questions about it.",
@@ -50,10 +46,8 @@
     "opening": "Opening…",
     "library": "Library",
     "recent": "Recent",
-    "connected": "Connected",
     "settingsConnected": "Settings — connected",
-    "settingsNotConfigured": "Settings — AI not configured",
-    "settingsHint": "AI not configured · Tap to set up"
+    "settingsNotConfigured": "Settings — AI not configured"
   },
   "preview": {
     "dropHintShort": "or drop a file here",
@@ -140,12 +134,16 @@
     "strike": "Strike out",
     "unstrike": "Restore",
     "struck": "Struck out",
-    "replaced": "Replaced"
+    "replaced": "Replaced",
+    "markHint": "Highlight it — press N to add a note"
   },
   "gutter": {
     "label": "Page margin",
     "answerCites": "Cited in an answer on page {{page}}",
-    "openInChat": "Show in chat"
+    "openInChat": "Show in chat",
+    "followUp": "Ask or correct…",
+    "followUpFinding": "About record entry [{{handle}}] on p.{{page}} (“{{claim}}”): ",
+    "followUpMark": "About my mark on p.{{page}} (“{{text}}”): "
   },
   "drop": {
     "title": "Drop to open",

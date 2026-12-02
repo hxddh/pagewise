@@ -4,8 +4,7 @@ import { useI18n } from "../i18n";
 import type { CommandItem } from "../lib/commands";
 import { requestOpenDocSearch } from "../lib/events";
 import { visibleText } from "../lib/conversation-search";
-import { extractCitations } from "../lib/citations";
-import { keepAnswer } from "../lib/keep-answer";
+import { keepAnswer, keepPagesFor } from "../lib/keep-answer";
 import { recordCommand } from "../lib/onboarding-hints";
 import { previewNextPage, previewPrevPage } from "../lib/preview-actions";
 import { modKey } from "../lib/shortcut-display";
@@ -35,14 +34,18 @@ interface UseAppCommandsOptions {
 }
 
 /** The last message, if it is a settled answer citing a page here; an unanswered question has none. */
-export function latestKeepableAnswer(messages: UIMessage[], busy: boolean, totalPages: number): { messageId: string; markdown: string } | null {
+export function latestKeepableAnswer(
+  messages: UIMessage[],
+  busy: boolean,
+  totalPages: number,
+): { messageId: string; markdown: string; parts: UIMessage["parts"] } | null {
   if (busy) return null;
   const last = messages[messages.length - 1];
   if (!last || last.role !== "assistant") return null;
   const markdown = visibleText(last).trim();
   if (!markdown) return null;
-  const cites = extractCitations(markdown).some((c) => c.pages.some((n) => n >= 1 && n <= totalPages));
-  return cites ? { messageId: last.id, markdown } : null;
+  // The same pages the panel's Keep anchors to (keep-answer.ts): cited, read or looked at.
+  return keepPagesFor(markdown, last.parts, totalPages).length > 0 ? { messageId: last.id, markdown, parts: last.parts } : null;
 }
 
 function wrapRun(id: string, run: () => void | Promise<void>): () => void | Promise<void> {
@@ -120,7 +123,7 @@ export function useAppCommands({
         disabled: !latest,
         run: wrapRun("keep-latest", async () => {
           if (!latest || !activeDocPath) return;
-          onKept?.(await keepAnswer(activeDocPath, totalPages, latest.messageId, latest.markdown));
+          onKept?.(await keepAnswer(activeDocPath, totalPages, latest.messageId, latest.markdown, latest.parts));
         }),
       },
       {

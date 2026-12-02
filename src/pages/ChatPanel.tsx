@@ -27,7 +27,7 @@ import type { DocAgent } from "../hooks/useDocAgent";
 import { MessageList } from "./chat/MessageList";
 import { Composer, focusComposerInput } from "./chat/Composer";
 import { ChatNotices } from "./chat/ChatNotices";
-import { useChatSend } from "./chat/useChatSend";
+import { useChatSend } from "../hooks/useChatSend";
 import { useRecordBridge } from "./chat/useRecordBridge";
 
 export interface ChatPanelHandle {

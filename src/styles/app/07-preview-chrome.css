@@ -31,8 +31,28 @@
   align-items: center;
   gap: var(--space-lg);
   padding: var(--space-md) var(--space-lg);
+  /* Clear of the traffic lights over an overlaid title bar (v34); 0 everywhere else. */
+  padding-left: calc(var(--space-lg) + var(--titlebar-inset));
   border-bottom: 1px solid var(--border-subtle);
   min-height: 40px;
+}
+
+/* The file name, as the way to the library (v34): reads as the name, not as a button. */
+.preview-filename-btn {
+  flex: 0 1 auto;
+  min-width: 0;
+  max-width: 100%;
+  gap: var(--space-xs);
+  margin-left: calc(-1 * var(--space-sm));
+  color: var(--text-secondary);
+  font-weight: 400;
+}
+
+.preview-filename-text {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 /* Positioned by preview.css; this is only what is inside it. */

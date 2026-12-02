@@ -1,4 +1,5 @@
 mod annotate;
+mod app_menu;
 mod doc_check;
 mod file_watch;
 mod grants;
@@ -602,6 +603,28 @@ async fn export_annotated_pdf(
 }
 
 
+/// The main window, from its entry in tauri.conf.json (`"create": false`, so it is
+/// made here, once). Built rather than declared so macOS can have the title bar
+/// folded into the app's header (v34): the traffic lights over the webview and
+/// no title text, which only the builder can ask for — Tauri has no setter for a
+/// hidden title once a window exists. The front end keeps its controls clear of
+/// the lights and makes the header the drag handle (src/lib/titlebar.ts).
+fn create_main_window<R: tauri::Runtime>(app: &tauri::AppHandle<R>) -> tauri::Result<()> {
+    if app.get_webview_window("main").is_some() {
+        return Ok(());
+    }
+    let Some(config) = app.config().app.windows.iter().find(|w| w.label == "main").cloned() else {
+        return Ok(());
+    };
+    let builder = tauri::WebviewWindowBuilder::from_config(app, &config)?;
+    #[cfg(target_os = "macos")]
+    let builder = builder
+        .title_bar_style(tauri::TitleBarStyle::Overlay)
+        .hidden_title(true);
+    builder.build()?;
+    Ok(())
+}
+
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     let result = tauri::Builder::default()
@@ -659,6 +682,10 @@ pub fn run() {
         .manage(file_watch::ActiveFileWatch::default())
         .setup(|app| {
             let handle = app.handle();
+            create_main_window(handle)?;
+            // The menu bar (v34): macOS only — elsewhere a menu is a strip inside the window.
+            #[cfg(target_os = "macos")]
+            app.set_menu(app_menu::build(handle)?)?;
             if let Ok(dir) = handle.path().app_data_dir() {
                 store_io::sweep_stale_temps(&dir);
             }
@@ -667,6 +694,7 @@ pub fn run() {
             open_path::grant_pending(handle);
             Ok(())
         })
+        .on_menu_event(|app, event| app_menu::forward(app, event.id().as_ref()))
         .on_window_event(|window, event| {
             if let tauri::WindowEvent::DragDrop(tauri::DragDropEvent::Drop { paths, .. }) = event {
                 // Off the event loop (22.0): each file is canonicalized and the

@@ -86,6 +86,10 @@ describe("text in a figure the page's text layer already has (D3)", () => {
   it("keeps a word or figure that only stands inside a longer one", () => {
     expect(read(["API", "5%", "Net", "2024"], "Working capital rose 25% on the network in 20245")).toEqual(["API", "5%", "Net", "2024"]);
   });
+  it("keeps a chart figure that stands only inside a decimal, a thousands figure or a signed one (v34)", () => {
+    expect(read(["5%", "500", "10%", "2"], "Margin 2.5% on 1,500 units; down -10% and 2.5 again")).toEqual(["5%", "500", "10%", "2"]);
+    expect(read(["5%", "1,500"], "Margin 5% on 1,500 units")).toEqual([]);
+  });
   it("drops a caption the text layer carries, whatever its spacing", () => {
     expect(read(["Revenue 2024", "图1 收入"], "Figure: Revenue  2024 as reported.\n图 1收入")).toEqual([]);
   });

@@ -14,8 +14,7 @@ import { checkAnswer, checksEpoch, subscribeChecks, tallyCitations, type Citatio
 import { AnchoredMenu } from "./AnchoredMenu";
 import { ListRow } from "./ui/ListRow";
 import { useI18n } from "../i18n";
-import { collectReadPages } from "../lib/read-pages";
-import { claimFromAnswer } from "../lib/keep-answer";
+import { claimFromAnswer, keepPagesFor } from "../lib/keep-answer";
 import { keptFromMessage, MAX_EVIDENCE_TEXT, subscribeFindings } from "../lib/finding-store";
 import { citationsToText, stripCitations } from "../lib/citations";
 import { useToast } from "../hooks/useToast";
@@ -74,16 +73,12 @@ async function writeToClipboard(text: string): Promise<void> {
   }
 }
 
-/**
- * `markers` decides what becomes of an answer's citation markers: spelled out
- * for the clipboard, where the quote is the only way back to the passage;
- * dropped for a one-line claim, where they are noise.
- */
-function extractCopyableText(message: UIMessage, markers: (text: string) => string = citationsToText): string {
+/** The answer for the clipboard: citation markers spelled out, the quote being the only way back. */
+function extractCopyableText(message: UIMessage): string {
   const parts: string[] = [];
   for (const part of message.parts) {
     if (part.type === "text" && part.text?.trim()) {
-      parts.push(markers(stripDsmlToolMarkup(part.text)));
+      parts.push(citationsToText(stripDsmlToolMarkup(part.text)));
     } else if (part.type === "reasoning" && part.text?.trim()) {
       parts.push(part.text);
     }
@@ -188,15 +183,17 @@ function MessageAssistantFooterInner({
       ).trim(),
     [message.parts],
   );
-  // The anchor: the pages this answer actually read. Already computed for the
-  // "Pages read" trail, so keeping an answer invents nothing.
-  const keepPages = useMemo(() => collectReadPages(message.parts), [message.parts]);
-
   // Every sentence of the answer, in the state its evidence put it in (20.0).
   // The chips check themselves as each marker closes, so this is computed —
   // and shown — while the answer streams: the counts land as the checks do,
   // instead of a line appearing only once the answer has settled.
   const citationEnv = useContext(CitationContext);
+  // The anchor: the one rule every Keep uses (keep-answer.ts) — the pages the
+  // answer cites and the pages its run read or looked at.
+  const keepPages = useMemo(
+    () => keepPagesFor(markdownText, message.parts, citationEnv?.totalPages ?? Number.MAX_SAFE_INTEGER),
+    [markdownText, message.parts, citationEnv?.totalPages],
+  );
   const [tally, setTally] = useState<CitationTally | null>(null);
   // Checks forgotten — the page's words were read again (21.1.2): the counts
   // are worked out again with them.
@@ -342,7 +339,7 @@ function MessageAssistantFooterInner({
   const keepWhole = () => {
     if (!onKeep) return;
     onKeep(
-      claimFromAnswer(extractCopyableText(message, stripCitations)),
+      claimFromAnswer(stripCitations(markdownText)),
       keepPages,
       { body: markdownText, messageId: message.id },
     );

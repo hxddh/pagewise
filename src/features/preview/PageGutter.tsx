@@ -4,7 +4,7 @@ import { useOptionalToast } from "../../hooks/useToast";
 import type { AnswerNote, PageCitation } from "../../lib/page-citations";
 import { columnEntries, columnTops, cardExcerpt, gutterEntries, type GutterEntry } from "./page-gutter";
 import { getMarks, MAX_NOTE_TEXT, removeMark, restoreMark, setMarkNote, type Mark } from "../../lib/mark-store";
-import { getFindings } from "../../lib/finding-store";
+import { findingHandle, getFindings } from "../../lib/finding-store";
 import { placeFinding } from "../../lib/finding-anchors";
 import { cachedCitationCheck, checkCitation } from "../../lib/citation-check";
 import { setHoveredHighlight } from "../../lib/hover-highlight";
@@ -65,6 +65,19 @@ interface PageGutterProps {
   onSelectFinding?: (id: string, page: number) => void;
   /** The reader picked an answer: bring the turn in front of them. */
   onRevealMessage?: (messageId: string) => void;
+  /**
+   * Ask about an entry where it is (v34): the words to start the question with —
+   * a finding's handle and page, so the assistant can correct it with
+   * `record (replaces)`; a mark's page and words — go to wherever the reader asks
+   * (the margin's ask bar or the composer), not sent.
+   */
+  onFollowUp?: (seed: string) => void;
+}
+
+/** A mark's or finding's words, short enough to quote back in a question. */
+function seedExcerpt(text: string): string {
+  const clean = text.replace(/\s+/g, " ").trim();
+  return clean.length > 120 ? `${clean.slice(0, 119).trimEnd()}…` : clean;
 }
 
 async function anchorFor(
@@ -110,11 +123,13 @@ function MarkNotePopoverBody({
   mark,
   currentStamp,
   onClose,
+  onFollowUp,
 }: {
   path: string;
   mark: Mark;
   currentStamp: string;
   onClose: () => void;
+  onFollowUp?: (seed: string) => void;
 }) {
   const { t } = useI18n();
   const toast = useOptionalToast();
@@ -167,6 +182,16 @@ function MarkNotePopoverBody({
         />
       </div>
       <div className="cite-popover-actions">
+        {onFollowUp && (
+          <ListRow
+            label={t("gutter.followUp")}
+            onClick={() => {
+              setMarkNote(path, mark.id, latest.current);
+              onClose();
+              onFollowUp(t("gutter.followUpMark", { page: mark.page, text: seedExcerpt(mark.text || mark.note) }));
+            }}
+          />
+        )}
         <ListRow
           className="danger"
           label={t("marks.delete")}
@@ -201,6 +226,7 @@ export const PageGutter = memo(function PageGutter({
   onSelectMark,
   onSelectFinding,
   onRevealMessage,
+  onFollowUp,
 }: PageGutterProps) {
   const { t, locale } = useI18n();
   const listSep = locale === "zh-CN" ? "、" : ", ";
@@ -209,6 +235,9 @@ export const PageGutter = memo(function PageGutter({
   const activeAnchorRef = useRef<HTMLElement | null>(null);
   const [expandedAnswerIdx, setExpandedAnswerIdx] = useState<number | null>(null);
   const answerAnchorRef = useRef<HTMLElement | null>(null);
+  // A finding's card in the column (v34): its claim, its words, and the way to ask about it.
+  const [expandedFindingId, setExpandedFindingId] = useState<string | null>(null);
+  const findingAnchorRef = useRef<HTMLElement | null>(null);
   const litByMeRef = useRef(false);
 
   useEffect(
@@ -359,6 +388,10 @@ export const PageGutter = memo(function PageGutter({
     }
     if (entry.kind === "finding") {
       onSelectFinding?.(entry.id, entry.page);
+      if (column && onFollowUp) {
+        findingAnchorRef.current = targetEl;
+        setExpandedFindingId((prev) => (prev === entry.id ? null : entry.id));
+      }
       return;
     }
     if (column) {
@@ -388,6 +421,7 @@ export const PageGutter = memo(function PageGutter({
         mark={selectedMark}
         currentStamp={currentStamp}
         onClose={() => onCloseMark?.()}
+        onFollowUp={onFollowUp}
       />
     </AnchoredMenu>
   ) : null;
@@ -423,6 +457,7 @@ export const PageGutter = memo(function PageGutter({
     );
   }
 
+  const expandedFinding = expandedFindingId ? getFindings(path).find((f) => f.id === expandedFindingId) ?? null : null;
   const expandedReason = expandedEntry?.reason as TrustReason | undefined;
   const expandedPages = (expandedEntry?.citations ?? [])
     .map((c) => citationLabel(c.pages))
@@ -504,6 +539,39 @@ export const PageGutter = memo(function PageGutter({
         );
       })}
       {markPopover}
+      {expandedFinding && onFollowUp && (
+        <AnchoredMenu
+          open={true}
+          onClose={() => setExpandedFindingId(null)}
+          anchorRef={findingAnchorRef}
+          className="anchored-popover cite-popover"
+          align="end"
+          role="dialog"
+        >
+          <div className="cite-popover-body" aria-label={t("gutter.label")}>
+            <p className="gutter-popover-lead">{expandedFinding.claim}</p>
+            {expandedFinding.evidence && (
+              <blockquote className="cite-popover-quote gutter-popover-quote-none">“{expandedFinding.evidence}”</blockquote>
+            )}
+          </div>
+          <div className="cite-popover-actions">
+            <ListRow
+              label={t("gutter.followUp")}
+              onClick={() => {
+                const f = expandedFinding;
+                setExpandedFindingId(null);
+                onFollowUp(
+                  t("gutter.followUpFinding", {
+                    handle: findingHandle(f.id),
+                    page: f.pages.includes(page) ? page : f.pages[0] ?? page,
+                    claim: seedExcerpt(f.claim),
+                  }),
+                );
+              }}
+            />
+          </div>
+        </AnchoredMenu>
+      )}
       {expandedEntry && (
         <AnchoredMenu
           open={true}

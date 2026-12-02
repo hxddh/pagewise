@@ -1,6 +1,7 @@
 import { tool } from "ai";
 import { z } from "zod";
 import * as R from "../reading";
+import { waitForDocumentExtraction } from "../../load-document";
 import { placeFinding } from "../../finding-anchors";
 import { closedSince, untraceable } from "../finding-gate";
 import {
@@ -49,6 +50,9 @@ export function createRecordTool() {
       () => 0,
       async ({ pages, claim, evidence, replaces, why }, options) => {
         const path = R.activeDocPath(options);
+        // A document still in its fast first open has no text yet: the gate that checks the
+        // evidence against the page would see an empty page (v34).
+        await waitForDocumentExtraction(path);
         const doc = R.requireLoadedDoc(path);
         const outOfRange = R.pagesOutOfRange(pages, doc);
         if (outOfRange) return { recorded: false, reason: outOfRange };

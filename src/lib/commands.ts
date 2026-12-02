@@ -78,7 +78,7 @@ export function getShortcutRows(
     },
     {
       section: "document",
-      keys: "j / k",
+      keys: "Space / \u21e7Space · j / k",
       description: t("commands.scrollRead"),
     },
     {

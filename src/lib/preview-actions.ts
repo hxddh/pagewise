@@ -5,6 +5,32 @@ export interface PreviewPageActions {
   nextPage: () => void;
   goToPage: (page: number) => void;
   jumpToPage?: (page: number) => void;
+  /** Give the reading surface the keyboard back (v34), without scrolling it. */
+  focus?: () => void;
+  /** The viewer's own keys, for the native menu (v34): the same functions ⌘=, ⌘-, ⌘0, ⌘B and Alt←/→ call. */
+  zoomIn?: () => void;
+  zoomOut?: () => void;
+  fitWidth?: () => void;
+  toggleThumbs?: () => void;
+  back?: () => void;
+  forward?: () => void;
+}
+
+/**
+ * After a jump the reader asked for — a citation, an outline entry — the page
+ * takes the keyboard back (v34), so Space and the arrows read on from there
+ * instead of pressing the chip or the entry again.
+ */
+export function focusReader(): void {
+  actions?.focus?.();
+}
+
+/** A viewer action by name, when a document is open; false otherwise. */
+export function runPreviewAction(name: "prevPage" | "nextPage" | "zoomIn" | "zoomOut" | "fitWidth" | "toggleThumbs" | "back" | "forward"): boolean {
+  const fn = actions?.[name];
+  if (!fn) return false;
+  fn();
+  return true;
 }
 
 let actions: PreviewPageActions | null = null;

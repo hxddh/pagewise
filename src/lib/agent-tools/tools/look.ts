@@ -74,7 +74,9 @@ export function createLookTool(
           if (sel?.kind !== "region" || sel.page !== page || !sel.pdfRect) {
             throw new Error(`The reader has no region boxed on page ${page}.`);
           }
-          rect = doc.kind === "pdf" ? await viewRectToPdfRect(path, page, sel.pdfRect) : undefined;
+          // Both kinds: an image's frame is its own pixels (pdf.ts getPageGeometry), and the box is
+          // cut from it rather than sending the whole image (v34).
+          rect = await viewRectToPdfRect(path, page, sel.pdfRect);
           target = "selection";
         } else if (figure !== undefined) {
           const f = figures[figure - 1];
@@ -118,6 +120,24 @@ export function createLookTool(
       },
     ),
   });
+}
+
+/**
+ * The reader's boxed region as the image `look` would send (v34), for the
+ * first step of a run on a model that sees: the question arrives with the
+ * region already attached, instead of the model's first move being a `look`
+ * call for the box the reader just drew. `viewRect` is the selection's own
+ * top-left view rectangle (active-selection.ts).
+ */
+export async function selectionImage(
+  path: string,
+  page: number,
+  viewRect: { x: number; y: number; width: number; height: number },
+  signal?: AbortSignal,
+): Promise<{ bytes: Uint8Array; mediaType: string }> {
+  const doc = R.requireLoadedDoc(path);
+  R.assertPageInBounds(doc, page);
+  return lookImage(path, doc, page, await viewRectToPdfRect(path, page, viewRect), signal);
 }
 
 /** Test seam. */

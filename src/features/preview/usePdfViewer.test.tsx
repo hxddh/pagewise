@@ -47,3 +47,46 @@ describe("B19: the viewer (16.0)", () => {
     expect(result.current.zoom).toBe(1.1);
   });
 });
+
+describe("Space reads on (v34)", () => {
+  function mountWithScroller() {
+    const { result } = renderHook(() => usePdfViewer({ doc: doc("/a.pdf"), page: 1, onPageChange: () => {} }));
+    const scroller = document.createElement("div");
+    Object.defineProperty(scroller, "clientHeight", { value: 800 });
+    const scrollBy = vi.fn();
+    scroller.scrollBy = scrollBy as never;
+    document.body.appendChild(scroller);
+    act(() => result.current.bindScroller(scroller as HTMLDivElement));
+    return { scroller, scrollBy };
+  }
+  const press = (init: KeyboardEventInit, target: EventTarget = window) => {
+    const e = new KeyboardEvent("keydown", { ...init, bubbles: true, cancelable: true });
+    target.dispatchEvent(e);
+    return e;
+  };
+
+  it("Space scrolls a screen down and Shift+Space a screen up", () => {
+    const { scroller, scrollBy } = mountWithScroller();
+    expect(press({ key: " " }).defaultPrevented).toBe(true);
+    expect(scrollBy).toHaveBeenLastCalledWith({ top: 736, behavior: "auto" });
+    press({ key: " ", shiftKey: true });
+    expect(scrollBy).toHaveBeenLastCalledWith({ top: -736, behavior: "auto" });
+    scroller.remove();
+  });
+
+  it("leaves Space to a focused button, and to a field", () => {
+    const { scroller, scrollBy } = mountWithScroller();
+    const button = document.createElement("button");
+    document.body.appendChild(button);
+    button.focus();
+    expect(press({ key: " " }, button).defaultPrevented).toBe(false);
+    const input = document.createElement("input");
+    document.body.appendChild(input);
+    input.focus();
+    press({ key: " " }, input);
+    expect(scrollBy).not.toHaveBeenCalled();
+    button.remove();
+    input.remove();
+    scroller.remove();
+  });
+});

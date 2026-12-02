@@ -53,14 +53,14 @@
 }
 
 /*
- * Bottom left, beside the rail (16.0). At the top right a toast sat over the
+ * Bottom left (16.0; beside the rail until it went in v34). At the top right a toast sat over the
  * assistant panel's own buttons — the moment a document opened, "Opened
  * paper.pdf" covered Collapse and More.
  */
 .toast-viewport {
   position: fixed;
   bottom: 16px;
-  left: calc(var(--rail-w) + 16px);
+  left: var(--space-xl);
   z-index: var(--z-toast);
   display: flex;
   flex-direction: column-reverse;
@@ -79,7 +79,7 @@
 .toast-viewport {
   position: fixed;
   bottom: 16px;
-  left: calc(var(--rail-w) + 16px);
+  left: var(--space-xl);
   z-index: var(--z-toast);
   display: flex;
   flex-direction: column-reverse;

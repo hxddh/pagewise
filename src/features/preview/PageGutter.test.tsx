@@ -27,13 +27,16 @@ const citations = new Map<number, PageCitation[]>([
   [2, [{ messageId: "a1", page: 2, quote: "quoted words" }]],
 ]);
 
-vi.mock("../../lib/mark-store", () => ({ getMarks: () => marks }));
+vi.mock("../../lib/mark-store", () => ({ getMarks: () => marks, MAX_NOTE_TEXT: 2000, setMarkNote: () => {}, removeMark: () => {}, restoreMark: () => {} }));
 vi.mock("../../lib/finding-store", () => ({
   getFindings: () => findings,
   findingsOnPage: () => findings,
   isSuperseded: () => false,
+  findingHandle: (id: string) => `h-${id}`,
 }));
-vi.mock("../../i18n", () => ({ useI18n: () => ({ t: (k: string) => k }) }));
+vi.mock("../../i18n", () => ({
+  useI18n: () => ({ t: (k: string, v?: Record<string, unknown>) => (v ? `${k}:${JSON.stringify(v)}` : k) }),
+}));
 // The finding's words are on the page: `placeFinding` locates them, and the
 // anchor is the run they were found in.
 vi.mock("../../lib/finding-anchors", () => ({
@@ -233,5 +236,44 @@ describe("PageGutter", () => {
       );
       findings.push(...savedFindings);
     }
+  });
+});
+
+describe("asking about an entry where it is (v34)", () => {
+  it("a finding's card in the column seeds a question naming its handle and page", async () => {
+    const onFollowUp = vi.fn();
+    const onSelectFinding = vi.fn();
+    const { container } = renderGutter({ column: true, onFollowUp, onSelectFinding, box: { ...box, width: 220 } });
+    fireEvent.click(container.querySelector<HTMLElement>('.gutter-note[data-gutter-kind="finding"]')!);
+    expect(onSelectFinding).toHaveBeenCalledWith("f1", 2);
+    const row = await waitFor(() => {
+      const r = [...document.querySelectorAll<HTMLElement>('[role="dialog"] button')].find((b) => b.textContent === "gutter.followUp");
+      if (!r) throw new Error("no follow-up row");
+      return r;
+    });
+    fireEvent.click(row);
+    expect(onFollowUp).toHaveBeenCalledTimes(1);
+    const seed = onFollowUp.mock.calls[0]![0] as string;
+    expect(seed).toContain("gutter.followUpFinding");
+    expect(seed).toContain('"handle":"h-f1"');
+    expect(seed).toContain('"page":2');
+  });
+
+  it("a mark's note card seeds a question with its page and words", async () => {
+    const onFollowUp = vi.fn();
+    renderGutter({ selectedMarkId: "m1", onFollowUp, onCloseMark: () => {} });
+    const row = await waitFor(() => {
+      const r = [...document.querySelectorAll<HTMLElement>('[role="dialog"] button')].find((b) => b.textContent === "gutter.followUp");
+      if (!r) throw new Error("no follow-up row");
+      return r;
+    });
+    fireEvent.click(row);
+    expect(onFollowUp.mock.calls[0]![0]).toContain('"text":"the passage"');
+  });
+
+  it("offers nothing to ask without somewhere to ask it", async () => {
+    renderGutter({ selectedMarkId: "m1", onCloseMark: () => {} });
+    await waitFor(() => expect(document.querySelector('[role="dialog"]')).not.toBeNull());
+    expect([...document.querySelectorAll('[role="dialog"] button')].some((b) => b.textContent === "gutter.followUp")).toBe(false);
   });
 });

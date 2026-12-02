@@ -103,12 +103,17 @@ export async function recognizeNative(path: string, page: number, dpi: number): 
  * A line whose words the page's text layer already has is dropped — a caption drawn over an image, say.
  */
 export function linesInside(lines: readonly NativeLine[], toPdf: PixelToPdf, rects: readonly PdfRect[], pageText = ""): NativeLine[] {
-  // Whole words only, any spacing: "API" is not in "capital", nor 5% in 25%.
+  // Whole words only, any spacing: "API" is not in "capital", nor 5% in 25%. A number is whole
+  // only past its decimal point, thousands comma and sign (v34): 5% is not in 2.5% or -5%, nor
+  // 500 in 1,500 \u2014 the chart's own label would be dropped as "already on the page".
   const word = (c = "") => /[\p{L}\p{N}]/u.test(c) && !/[\u3400-\u9fff]/.test(c);
+  const digit = (c = "") => /\p{N}/u.test(c);
   const known = (t: string) => {
     const cs = [...t.replace(/\s/g, "")];
     const body = cs.map((c) => c.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")).join("\\s*");
-    return !!cs.length && new RegExp(`${word(cs[0]) ? "(?<![\\p{L}\\p{N}])" : ""}${body}${word(cs[cs.length - 1]) ? "(?![\\p{L}\\p{N}])" : ""}`, "iu").test(pageText);
+    const before = digit(cs[0]) ? "(?<![\\p{L}\\p{N}])(?<!\\p{N}[.,])(?<![-\u2212])" : word(cs[0]) ? "(?<![\\p{L}\\p{N}])" : "";
+    const after = digit(cs[cs.length - 1]) ? "(?![\\p{L}\\p{N}])(?![.,]\\p{N})" : word(cs[cs.length - 1]) ? "(?![\\p{L}\\p{N}])" : "";
+    return !!cs.length && new RegExp(`${before}${body}${after}`, "iu").test(pageText);
   };
   return lines.filter((l) => {
     const cx = l.quad.reduce((n, p) => n + p[0], 0) / l.quad.length;
