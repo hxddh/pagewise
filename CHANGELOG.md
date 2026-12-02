@@ -4,7 +4,7 @@ All notable changes to PageWise are documented here. Version numbers follow [Sem
 
 Each round of work takes a new major number: v23 is 23.0.0. The v22 round was the exception — it shipped as 21.1.0–21.1.2 — so there is no 22.0.0 (`docs/RELEASE.md`, "When to release").
 
-## [Unreleased]
+## [34.0.0] - 2026-12-02
 
 v34, "fixes, and the rail folded away" — six defects in the run, Keep, the evidence round trip, the tools' extraction gate, number boundaries and the margin, each reproduced with a test that fails on 33.0.0; and six changes that add no setting, tool or tab. **Removed: the left icon rail** (its library and settings moved into the header). Platforms unchanged: macOS 14+ on Apple Silicon, Windows x64, Linux x64. **`faces` 13 → 12**; `tabs: 7`, `commands: 10`, `scanKnobs: 2`, `settingsRows: 7`, `copyKeys: 506` unchanged; `cssLines` 6,426 → 6,422, `srcLines` 49,788 → 50,552. No new package, setting or agent tool.
 
