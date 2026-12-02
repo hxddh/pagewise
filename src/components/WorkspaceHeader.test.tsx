@@ -177,3 +177,44 @@ describe("Not saved (24.0)", () => {
     expect(view.queryByText("preview.notSaved")).toBeNull();
   });
 });
+
+describe("the header after the rail (v34)", () => {
+  it("opens the library from the file name", () => {
+    const onOpenLibrary = vi.fn();
+    const { view } = setup({ onOpenLibrary, libraryOpen: false });
+    const button = view.getByRole("button", { name: /report\.pdf/ });
+    expect(button.getAttribute("aria-haspopup")).toBe("dialog");
+    fireEvent.click(button);
+    expect(onOpenLibrary).toHaveBeenCalledTimes(1);
+  });
+
+  it("lists Settings last in ⋯", () => {
+    const onOpenSettings = vi.fn();
+    const { view, openMenu } = setup({ onOpenSettings });
+    openMenu();
+    const rows = view.getAllByRole("menuitem");
+    expect(rows[rows.length - 1]!.textContent).toContain("settings.title");
+    fireEvent.click(rows[rows.length - 1]!);
+    expect(onOpenSettings).toHaveBeenCalledTimes(1);
+  });
+
+  it("puts Back beside the page number when there is somewhere to go back to", () => {
+    const onGoBack = vi.fn();
+    const { chrome } = setup();
+    cleanup();
+    const view = render(
+      <WorkspaceChromeProvider value={chrome as never}>
+        <WorkspaceHeader
+          {...({
+            filename: "/docs/report.pdf", page: 12, totalPages: 120, zoom: "fit-width", onZoomChange: vi.fn(),
+            onPageChange: vi.fn(), thumbsVisible: false, onToggleThumbs: vi.fn(), canGoBack: true, backPage: 3, onGoBack,
+          } as unknown as Parameters<typeof WorkspaceHeader>[0])}
+        />
+      </WorkspaceChromeProvider>,
+    );
+    const back = view.container.querySelector<HTMLButtonElement>(".preview-toolbar-center .toolbar-back")!;
+    expect(back).not.toBeNull();
+    fireEvent.click(back);
+    expect(onGoBack).toHaveBeenCalledTimes(1);
+  });
+});

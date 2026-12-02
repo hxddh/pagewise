@@ -2,7 +2,8 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { useI18n } from "../../i18n";
 import { docCache } from "../../lib/doc-cache";
-import { getPageGeometry, renderPageToJpegBytes } from "../../lib/pdf";
+import { getPageGeometry } from "../../lib/pdf";
+import { cachedPeek, peekKey, renderPeek } from "../../lib/page-peek";
 import { isSafeLink, parseInternalGotoPage } from "../../lib/safe-link";
 import type { DocLink } from "../../lib/types";
 import { pdfRectToBox, type HighlightBox } from "./search-highlight";
@@ -35,34 +36,6 @@ interface LinkPeekState {
 
 const PEEK_DELAY_MS = 240;
 const PEEK_HIDE_GRACE_MS = 110;
-const PEEK_THUMB_EDGE = 520;
-const PEEK_THUMB_QUALITY = 0.78;
-const MAX_PEEK_THUMBS = 8;
-
-/** Small LRU of rendered target-page preview Blob URLs (`path|stamp|page`). */
-const peekThumbCache = new Map<string, string>();
-
-function getCachedPeekThumb(key: string): string | null {
-  const hit = peekThumbCache.get(key);
-  if (!hit) return null;
-  peekThumbCache.delete(key);
-  peekThumbCache.set(key, hit);
-  return hit;
-}
-
-function storePeekThumb(key: string, blobUrl: string): void {
-  const prev = peekThumbCache.get(key);
-  if (prev && prev !== blobUrl) URL.revokeObjectURL(prev);
-  peekThumbCache.delete(key);
-  peekThumbCache.set(key, blobUrl);
-  while (peekThumbCache.size > MAX_PEEK_THUMBS) {
-    const oldest = peekThumbCache.keys().next().value;
-    if (oldest === undefined) break;
-    const url = peekThumbCache.get(oldest);
-    peekThumbCache.delete(oldest);
-    if (url) URL.revokeObjectURL(url);
-  }
-}
 
 function summarizeTargetPage(path: string, targetPage: number): { heading: string | null; snippet: string } {
   const doc = docCache.get(path);
@@ -203,8 +176,7 @@ export function LinkLayer({ path, page, links, onActivate }: LinkLayerProps) {
       const left = Math.min(Math.max(12, rect.left), Math.max(12, vw - 292));
       const top = above ? rect.top - 6 : rect.bottom + 6;
       const { heading, snippet } = summarizeTargetPage(path, targetPage);
-      const cacheKey = `${path}|${doc?.stamp ?? ""}|${targetPage}`;
-      const cachedThumb = getCachedPeekThumb(cacheKey);
+      const cachedThumb = cachedPeek(peekKey(path, doc?.stamp ?? "", targetPage));
 
       thumbAbortRef.current?.abort();
       const controller = new AbortController();
@@ -221,20 +193,10 @@ export function LinkLayer({ path, page, links, onActivate }: LinkLayerProps) {
         above,
       });
 
-      if (!cachedThumb && typeof URL.createObjectURL === "function") {
-        void renderPageToJpegBytes(
-          path,
-          targetPage,
-          PEEK_THUMB_EDGE,
-          PEEK_THUMB_QUALITY,
-          controller.signal,
-        )
-          .then((bytes) => {
-            if (controller.signal.aborted) return;
-            const blobUrl = URL.createObjectURL(
-              new Blob([bytes as BlobPart], { type: "image/jpeg" }),
-            );
-            storePeekThumb(cacheKey, blobUrl);
+      if (!cachedThumb) {
+        void renderPeek(path, doc?.stamp ?? "", targetPage, undefined, controller.signal)
+          .then((blobUrl) => {
+            if (!blobUrl || controller.signal.aborted) return;
             setPeek((cur) =>
               cur && cur.targetPage === targetPage ? { ...cur, thumbUrl: blobUrl } : cur,
             );

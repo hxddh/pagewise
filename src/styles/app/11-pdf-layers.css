@@ -155,6 +155,15 @@
   object-position: top center;
 }
 
+/* A citation's passage, under its verdict, when its page is off screen (v34). */
+.cite-peek {
+  margin-top: var(--space-sm);
+}
+
+.cite-peek .link-peek-thumb {
+  object-position: center;
+}
+
 [data-theme="night"] .link-peek-thumb {
   filter: invert(0.89) hue-rotate(180deg) brightness(0.96) contrast(0.92);
 }
