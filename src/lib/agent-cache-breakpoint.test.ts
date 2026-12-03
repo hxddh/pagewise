@@ -37,18 +37,9 @@ describe("prompt cache breakpoint", () => {
     }
   });
 
-  it("attaches ephemeral cacheControl for OpenRouter Anthropic models", () => {
-    const claude = systemMessageFor({
-      provider: "openrouter",
-      model: "anthropic/claude-sonnet-4",
-    });
-    expect(claude).toMatchObject({
-      role: "system",
-      providerOptions: {
-        openrouter: { cacheControl: { type: "ephemeral" } },
-        anthropic: { cacheControl: { type: "ephemeral" } },
-      },
-    });
+  it("leaves OpenRouter's caching to the request-body rewrite (v35)", () => {
+    // The chat-completions converter never read the `cacheControl` keys this used to set.
+    expect(typeof systemMessageFor({ provider: "openrouter", model: "anthropic/claude-sonnet-4" })).toBe("string");
   });
 
   it("reaches the request body for GPT-5.6+ and omits it for gpt-4o-mini", async () => {

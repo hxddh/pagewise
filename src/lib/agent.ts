@@ -185,19 +185,9 @@ export function systemMessageFor(
       providerOptions: { openai: { promptCacheBreakpoint: { mode: "explicit" } } },
     };
   }
-  if (
-    settings.provider === "openrouter" &&
-    (model.startsWith("anthropic/") || model.startsWith("google/gemini-"))
-  ) {
-    return {
-      role: "system",
-      content: SYSTEM_INSTRUCTIONS,
-      providerOptions: {
-        openrouter: { cacheControl: { type: "ephemeral" } },
-        anthropic: { cacheControl: { type: "ephemeral" } },
-      },
-    };
-  }
+  // OpenRouter's Anthropic and Gemini routes are cached by the request-body rewrite in
+  // llm.ts: the chat-completions converter reads no `cacheControl` from providerOptions,
+  // so the keys that used to be set here never reached a request (v35).
   return SYSTEM_INSTRUCTIONS;
 }
 

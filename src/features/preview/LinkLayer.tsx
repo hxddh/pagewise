@@ -1,5 +1,5 @@
-import { useCallback, useEffect, useRef, useState } from "react";
-import { createPortal } from "react-dom";
+import { useEffect, useRef, useState } from "react";
+import { HoverCard } from "radix-ui";
 import { useI18n } from "../../i18n";
 import { docCache } from "../../lib/doc-cache";
 import { getPageGeometry } from "../../lib/pdf";
@@ -24,16 +24,14 @@ interface PlacedLink {
 }
 
 interface LinkPeekState {
-  url: string;
+  key: string;
   targetPage: number;
   heading: string | null;
   snippet: string;
   thumbUrl: string | null;
-  left: number;
-  top: number;
-  above: boolean;
 }
 
+/** How long a pointer rests on a link before its target is shown, and how long the card outlives it. */
 const PEEK_DELAY_MS = 240;
 const PEEK_HIDE_GRACE_MS = 110;
 
@@ -73,57 +71,17 @@ function linkLabel(context: string, url: string): string {
 export function LinkLayer({ path, page, links, onActivate }: LinkLayerProps) {
   const { t } = useI18n();
   const [placed, setPlaced] = useState<PlacedLink[]>([]);
+  // The one card open on this page (Radix's HoverCard places, delays and dismisses it, v35).
   const [peek, setPeek] = useState<LinkPeekState | null>(null);
-  const openTimerRef = useRef<number | null>(null);
-  const closeTimerRef = useRef<number | null>(null);
   const thumbAbortRef = useRef<AbortController | null>(null);
 
-  const clearTimers = useCallback(() => {
-    if (openTimerRef.current !== null) {
-      window.clearTimeout(openTimerRef.current);
-      openTimerRef.current = null;
-    }
-    if (closeTimerRef.current !== null) {
-      window.clearTimeout(closeTimerRef.current);
-      closeTimerRef.current = null;
-    }
-  }, []);
-
-  const dismissPeek = useCallback(() => {
-    clearTimers();
-    thumbAbortRef.current?.abort();
-    thumbAbortRef.current = null;
-    setPeek((prev) => (prev === null ? prev : null));
-  }, [clearTimers]);
-
-  const scheduleDismiss = useCallback(() => {
-    if (openTimerRef.current !== null) {
-      window.clearTimeout(openTimerRef.current);
-      openTimerRef.current = null;
-    }
-    if (closeTimerRef.current !== null) window.clearTimeout(closeTimerRef.current);
-    closeTimerRef.current = window.setTimeout(() => {
-      closeTimerRef.current = null;
+  useEffect(
+    () => () => {
       thumbAbortRef.current?.abort();
-      thumbAbortRef.current = null;
       setPeek(null);
-    }, PEEK_HIDE_GRACE_MS);
-  }, []);
-
-  useEffect(() => () => dismissPeek(), [dismissPeek, path, page]);
-
-  useEffect(() => {
-    if (!peek) return;
-    const onKey = (e: KeyboardEvent) => {
-      if (e.key === "Escape") dismissPeek();
-    };
-    window.addEventListener("scroll", dismissPeek, true);
-    window.addEventListener("keydown", onKey);
-    return () => {
-      window.removeEventListener("scroll", dismissPeek, true);
-      window.removeEventListener("keydown", onKey);
-    };
-  }, [peek, dismissPeek]);
+    },
+    [path, page],
+  );
 
   useEffect(() => {
     const onPage = links.filter(
@@ -158,64 +116,47 @@ export function LinkLayer({ path, page, links, onActivate }: LinkLayerProps) {
 
   if (placed.length === 0) return null;
 
-  const startPeek = (link: PlacedLink, el: HTMLButtonElement) => {
-    const targetPage = link.targetPage;
-    const doc = docCache.get(path);
-    const total = doc?.totalPages ?? 0;
-    if (targetPage === null || targetPage === page || targetPage < 1 || (total > 0 && targetPage > total)) {
+  /** A link that turns to another page of this document: the ones worth a card. */
+  const peekTarget = (link: PlacedLink): number | null => {
+    const total = docCache.get(path)?.totalPages ?? 0;
+    const target = link.targetPage;
+    return target === null || target === page || target < 1 || (total > 0 && target > total) ? null : target;
+  };
+
+  const onPeekChange = (key: string, targetPage: number, open: boolean) => {
+    thumbAbortRef.current?.abort();
+    thumbAbortRef.current = null;
+    if (!open) {
+      setPeek((cur) => (cur?.key === key ? null : cur));
       return;
     }
-    clearTimers();
-    openTimerRef.current = window.setTimeout(() => {
-      openTimerRef.current = null;
-      const rect = el.getBoundingClientRect();
-      if (rect.width === 0 && rect.height === 0) return;
-      const vw = window.innerWidth || 1280;
-      const vh = window.innerHeight || 800;
-      const above = rect.bottom + 240 > vh && rect.top > 240;
-      const left = Math.min(Math.max(12, rect.left), Math.max(12, vw - 292));
-      const top = above ? rect.top - 6 : rect.bottom + 6;
-      const { heading, snippet } = summarizeTargetPage(path, targetPage);
-      const cachedThumb = cachedPeek(peekKey(path, doc?.stamp ?? "", targetPage));
-
-      thumbAbortRef.current?.abort();
-      const controller = new AbortController();
-      thumbAbortRef.current = controller;
-
-      setPeek({
-        url: link.url,
-        targetPage,
-        heading,
-        snippet,
-        thumbUrl: cachedThumb,
-        left,
-        top,
-        above,
-      });
-
-      if (!cachedThumb) {
-        void renderPeek(path, doc?.stamp ?? "", targetPage, undefined, controller.signal)
-          .then((blobUrl) => {
-            if (!blobUrl || controller.signal.aborted) return;
-            setPeek((cur) =>
-              cur && cur.targetPage === targetPage ? { ...cur, thumbUrl: blobUrl } : cur,
-            );
-          })
-          .catch(() => {});
-      }
-    }, PEEK_DELAY_MS);
+    const stamp = docCache.get(path)?.stamp ?? "";
+    const cachedThumb = cachedPeek(peekKey(path, stamp, targetPage));
+    setPeek({ key, targetPage, ...summarizeTargetPage(path, targetPage), thumbUrl: cachedThumb });
+    if (cachedThumb) return;
+    const controller = new AbortController();
+    thumbAbortRef.current = controller;
+    void renderPeek(path, stamp, targetPage, undefined, controller.signal)
+      .then((blobUrl) => {
+        if (blobUrl && !controller.signal.aborted) {
+          setPeek((cur) => (cur?.key === key ? { ...cur, thumbUrl: blobUrl } : cur));
+        }
+      })
+      .catch(() => {});
   };
 
   return (
-    <>
-      <div className="pdf-link-layer">
-        {placed.map((link, i) => (
+    <div className="pdf-link-layer">
+      {placed.map((link, i) => {
+        const key = `${link.url}-${i}`;
+        const target = peekTarget(link);
+        const hit = (
           // raw-button: a hit area positioned over the page at the link's own PDF coordinates
           <button
-            key={`${link.url}-${i}`}
+            key={key}
             type="button"
             className="pdf-link"
-            title={link.targetPage !== null && link.targetPage !== page ? undefined : link.label}
+            title={target !== null ? undefined : link.label}
             aria-label={link.label}
             style={{
               left: `${link.box.left * 100}%`,
@@ -223,50 +164,55 @@ export function LinkLayer({ path, page, links, onActivate }: LinkLayerProps) {
               width: `${link.box.width * 100}%`,
               height: `${link.box.height * 100}%`,
             }}
-            onMouseEnter={(e) => startPeek(link, e.currentTarget)}
-            onMouseLeave={scheduleDismiss}
             onClick={(e) => {
               // The text layer sits under this and owns selection; a click meant
               // for the link should not also start one.
               e.stopPropagation();
-              dismissPeek();
+              onPeekChange(key, target ?? 0, false);
               onActivate(link.url);
             }}
           />
-        ))}
-      </div>
-      {peek &&
-        typeof document !== "undefined" &&
-        createPortal(
-          // raw-button: floating reference-peek card portaled above the page; clicking turns straight to the previewed destination
-          <button
-            type="button"
-            className="anchored-popover cite-popover cite-hover-card link-peek-card"
-            data-above={peek.above ? "true" : undefined}
-            aria-label={t("preview.pageTitle", { page: peek.targetPage })}
-            style={{ left: peek.left, top: peek.top }}
-            onMouseEnter={clearTimers}
-            onMouseLeave={scheduleDismiss}
-            onClick={(e) => {
-              e.stopPropagation();
-              const targetUrl = peek.url;
-              dismissPeek();
-              onActivate(targetUrl);
-            }}
+        );
+        if (target === null) return hit;
+        const shown = peek?.key === key ? peek : null;
+        return (
+          <HoverCard.Root
+            key={key}
+            open={!!shown}
+            onOpenChange={(open) => onPeekChange(key, target, open)}
+            openDelay={PEEK_DELAY_MS}
+            closeDelay={PEEK_HIDE_GRACE_MS}
           >
-            <span className="link-peek-head">
-              <span className="link-peek-page">{t("preview.pageTitle", { page: peek.targetPage })}</span>
-              {peek.heading && <span className="link-peek-title">{peek.heading}</span>}
-            </span>
-            {peek.thumbUrl && (
-              <span className="link-peek-thumb-wrap">
-                <img src={peek.thumbUrl} alt="" className="link-peek-thumb" />
-              </span>
-            )}
-            {peek.snippet && <span className="link-peek-snippet">{peek.snippet}</span>}
-          </button>,
-          document.body,
-        )}
-    </>
+            <HoverCard.Trigger asChild>{hit}</HoverCard.Trigger>
+            <HoverCard.Portal>
+              <HoverCard.Content asChild side="bottom" align="start" sideOffset={6} collisionPadding={12} style={{ zIndex: "var(--z-menu)" }}>
+                {/* raw-button: the reference-peek card; clicking it turns straight to the previewed destination */}
+                <button
+                  type="button"
+                  className="anchored-popover cite-popover cite-hover-card link-peek-card"
+                  aria-label={t("preview.pageTitle", { page: target })}
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    onPeekChange(key, target, false);
+                    onActivate(link.url);
+                  }}
+                >
+                  <span className="link-peek-head">
+                    <span className="link-peek-page">{t("preview.pageTitle", { page: target })}</span>
+                    {shown?.heading && <span className="link-peek-title">{shown.heading}</span>}
+                  </span>
+                  {shown?.thumbUrl && (
+                    <span className="link-peek-thumb-wrap">
+                      <img src={shown.thumbUrl} alt="" className="link-peek-thumb" />
+                    </span>
+                  )}
+                  {shown?.snippet && <span className="link-peek-snippet">{shown.snippet}</span>}
+                </button>
+              </HoverCard.Content>
+            </HoverCard.Portal>
+          </HoverCard.Root>
+        );
+      })}
+    </div>
   );
 }

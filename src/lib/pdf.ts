@@ -1614,10 +1614,11 @@ export async function renderRegionToJpegBytes(
     getOutputScale("performance"),
   );
 
-  // `scale` is pre-divided by the output scale, so this viewport is in CSS
-  // units while the canvas paintPage produces is in device pixels. `pixelRatio`
-  // below carries the crop rectangle across that gap.
-  const viewport = page.getViewport({ scale });
+  // Only the region is rasterized (v35): the viewport is the page at full render
+  // scale, and a translate puts the region's corner at the canvas origin, so pdf.js
+  // paints a canvas the size of the region instead of the whole page that was then
+  // cropped — less memory and less work by about the page's area over the region's.
+  const viewport = page.getViewport({ scale: scale * getOutputScale("performance") });
   const [ax, ay] = viewport.convertToViewportPoint(rect.x, rect.y);
   const [bx, by] = viewport.convertToViewportPoint(
     rect.x + rect.width,
@@ -1629,33 +1630,39 @@ export async function renderRegionToJpegBytes(
   const sh = Math.min(Math.abs(by - ay), viewport.height - sy);
   if (sw < 1 || sh < 1) throw new Error("Figure lies outside the page");
 
-  const pageCanvas = document.createElement("canvas");
-  const paint = await paintPage(page, scale, "performance", pageCanvas, "print");
-  throwIfAborted(signal);
-  if (paint.cancelled) {
-    throw new DOMException("Page render cancelled", "AbortError");
-  }
-
-  // paintPage may paint at a device-pixel multiple of the CSS size; crop in the
-  // canvas's own pixels rather than assuming they match viewport units.
-  const pixelRatio = pageCanvas.width / viewport.width;
   const crop = document.createElement("canvas");
   try {
-    crop.width = Math.max(1, Math.round(sw * pixelRatio));
-    crop.height = Math.max(1, Math.round(sh * pixelRatio));
-    const ctx = crop.getContext("2d");
+    crop.width = Math.max(1, Math.round(sw));
+    crop.height = Math.max(1, Math.round(sh));
+    const ctx = crop.getContext("2d", { alpha: false });
     if (!ctx) throw new Error("Canvas unavailable");
-    ctx.drawImage(
-      pageCanvas,
-      sx * pixelRatio,
-      sy * pixelRatio,
-      crop.width,
-      crop.height,
-      0,
-      0,
-      crop.width,
-      crop.height,
-    );
+    ctx.fillStyle = "#ffffff";
+    ctx.fillRect(0, 0, crop.width, crop.height);
+    countEvent("raster");
+    const task = page.render({
+      canvasContext: ctx,
+      viewport,
+      canvas: crop,
+      transform: [1, 0, 0, 1, -sx, -sy],
+      intent: "print",
+      annotationMode: 3,
+    });
+    const paintHandle = { cancel: () => task.cancel() };
+    activePaints.add(paintHandle);
+    const onAbort = () => task.cancel();
+    signal?.addEventListener("abort", onAbort);
+    try {
+      await task.promise;
+    } catch (e) {
+      if ((e as { name?: string })?.name === "RenderingCancelledException") {
+        throw new DOMException("Page render cancelled", "AbortError");
+      }
+      throw e;
+    } finally {
+      signal?.removeEventListener("abort", onAbort);
+      activePaints.delete(paintHandle);
+    }
+    throwIfAborted(signal);
 
     const blob = await new Promise<Blob>((resolve, reject) => {
       crop.toBlob(
@@ -1666,8 +1673,6 @@ export async function renderRegionToJpegBytes(
     });
     return new Uint8Array(await blob.arrayBuffer());
   } finally {
-    pageCanvas.width = 0;
-    pageCanvas.height = 0;
     crop.width = 0;
     crop.height = 0;
     if (activePaints.size === 0) page.cleanup?.();

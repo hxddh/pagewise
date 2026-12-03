@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useEffectEvent, useState } from "react";
 import { listen } from "@tauri-apps/api/event";
 import { getCurrentWebview } from "@tauri-apps/api/webview";
 
@@ -20,12 +20,10 @@ export function useTauriFileDrop(
 ) {
   const [isDragging, setIsDragging] = useState(false);
 
-  // Hold the callback in a ref so the effect can subscribe exactly once
-  // ([] deps) instead of re-subscribing every time onDrop's identity changes.
-  const onDropRef = useRef(onDrop);
-  onDropRef.current = onDrop;
-  const onRefusedRef = useRef(onRefused);
-  onRefusedRef.current = onRefused;
+  // The latest callbacks, so the effect subscribes exactly once ([] deps) instead of
+  // re-subscribing every time onDrop's identity changes (v35: useEffectEvent).
+  const onDropped = useEffectEvent((paths: string[]) => onDrop(paths));
+  const onDropRefused = useEffectEvent((names: string[]) => onRefused?.(names));
 
   useEffect(() => {
     let disposed = false;
@@ -55,7 +53,7 @@ export function useTauriFileDrop(
       });
 
     listen<string[]>(DROPPED_EVENT, (event) => {
-      if (event.payload.length > 0) onDropRef.current(event.payload);
+      if (event.payload.length > 0) onDropped(event.payload);
     })
       .then((fn) => {
         if (disposed) fn();
@@ -66,7 +64,7 @@ export function useTauriFileDrop(
       });
 
     listen<string[]>(DROP_REFUSED_EVENT, (event) => {
-      if (event.payload.length > 0) onRefusedRef.current?.(event.payload);
+      if (event.payload.length > 0) onDropRefused(event.payload);
     })
       .then((fn) => {
         if (disposed) fn();

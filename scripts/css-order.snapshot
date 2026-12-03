@@ -112,7 +112,6 @@ button.pages-read-chip:hover
 .cite-popover-page
 .cite-popover-actions
 .cite-hover-card
-.cite-hover-card[data-above="true"]
 .cite-hover-verdict
 .cite-hover-card[data-level="check"] .cite-hover-verdict
 .cite-hover-card[data-level="verified"] .cite-popover-quote

@@ -1,4 +1,4 @@
-import { useEffect, useRef } from "react";
+import { useEffect, useEffectEvent } from "react";
 import { listen } from "@tauri-apps/api/event";
 import { invokeCmd } from "../lib/invoke-cmd";
 
@@ -10,21 +10,21 @@ export function useOpenPathEvent(
   onPath: (path: string) => void,
   onRefused?: (reason: string) => void,
 ): void {
-  const onPathRef = useRef(onPath);
-  onPathRef.current = onPath;
-  const onRefusedRef = useRef(onRefused);
-  onRefusedRef.current = onRefused;
+  // The latest callbacks, without re-subscribing when their identity changes (v35:
+  // useEffectEvent, in place of refs written during render).
+  const onOpenPath = useEffectEvent((path: string) => onPath(path));
+  const onOpenRefused = useEffectEvent((reason: string) => onRefused?.(reason));
 
   useEffect(() => {
     let disposed = false;
     const unlisten: Array<() => void> = [];
     const deliver = (raw: unknown) => {
       const path = typeof raw === "string" ? raw.trim() : "";
-      if (path && !disposed) onPathRef.current(path);
+      if (path && !disposed) onOpenPath(path);
     };
     const deliverError = (raw: unknown) => {
       const err = typeof raw === "string" ? raw.trim() : "";
-      if (err && !disposed) onRefusedRef.current?.(err);
+      if (err && !disposed) onOpenRefused(err);
     };
     const takePending = () => {
       void invokeCmd<string | null>("take_pending_open").then(deliver, () => {});

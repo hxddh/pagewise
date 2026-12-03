@@ -336,3 +336,26 @@ describe("DeepSeek's reasoning replay keeps the turn through a mid-run note (v35
     }
   });
 });
+
+describe("OpenRouter's Anthropic route is cached by the body rewrite (v35)", () => {
+  it("marks the system prompt and the newest message ephemeral", async () => {
+    const originalFetch = globalThis.fetch;
+    let body: Record<string, unknown> | null = null;
+    globalThis.fetch = (async (_i, init) => {
+      if (typeof init?.body === "string") body = JSON.parse(init.body);
+      return new Response("{}", { status: 200 });
+    }) as typeof fetch;
+    try {
+      const f = providerFetch({ provider: "openrouter", apiKey: "k", model: "anthropic/claude-sonnet-4" } as never)!;
+      await f("https://openrouter.ai/api/v1/chat/completions", {
+        method: "POST",
+        body: JSON.stringify({ model: "anthropic/claude-sonnet-4", messages: [{ role: "system", content: "S" }, { role: "user", content: "Q" }] }),
+      });
+      const msgs = (body as unknown as { messages: Array<{ content: Array<{ cache_control?: unknown }> }> }).messages;
+      expect(msgs[0]!.content[0]!.cache_control).toEqual({ type: "ephemeral" });
+      expect(msgs[1]!.content[0]!.cache_control).toEqual({ type: "ephemeral" });
+    } finally {
+      globalThis.fetch = originalFetch;
+    }
+  });
+});
