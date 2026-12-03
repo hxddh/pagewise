@@ -2,13 +2,15 @@
 
 *2026-12-03。基线 34.0.0（main `e6db0d0`，tag `v34.0.0`，三平台产物已发布）。*
 
+*决定（2026-12-03，用户）：**不拆分版本**——34.0.0 的回归随 35.0 一起发，不出 34.0.1；**暂不做应用内更新**——保持 v31 的决定。下文已按此改写。*
+
 *来源标注：**实测**（在这个容器里跑出来的）、**读代码**（文件:行）、**上游资料**（changelog / 源码 / `.d.ts`，标版本）、**未验证**。§0 结论，§1 现状，§2 依赖评估，§3 35.0 提案，§4 验收，§5 不做的，§6 风险，§7 依赖表，§8 核验记录。*
 
 ---
 
 ## 0. 结论
 
-1. **先发 34.0.1，再谈 35.0。** 34.0.0 带出去两个回归，都已复现或由上游确认（§1.2）：
+1. **35.0 的第一个包是修 34.0.0 的回归（不单独出 34.0.1）。** 34.0.0 带出去两个回归，都已复现或由上游确认（§1.2）：
    - **DeepSeek（思考模式）在读者中途纠偏、或引文自检纠偏之后，当前回合的工具调用步骤丢掉 `reasoning_content`**（实测复现）。代码自己的注释写着 DeepSeek 要求这个字段，所以这一步大概率返回 400。根因是 `src/lib/llm.ts:170` 还在找 v33 之前的纠偏包装文本，而 v33 起纠偏是一条普通 user 消息。
    - **macOS 上窗口每次启动高一个标题栏**：v34 的 Overlay 标题栏碰上 `tauri-plugin-window-state` 2.5.0 的已知缺陷，2.5.1 修复（上游 changelog）。2.5.1 需要 tauri 2.13，所以要整组升级。
    - 顺手一行：Windows 上 F5 / Ctrl+R 会重载 WebView2，丢掉内存里的会话；tauri 2.13 的 `browser_accelerator_keys(false)` 关掉它（上游源码）。
@@ -39,7 +41,7 @@
 
 测试：前端 235 个文件 / 1,620 条（实测）；eval 13 通过 3 跳过（需 `npm run eval:fetch`）；`cargo test` eval/extract 80 条。
 
-### 1.2 34.0.0 的回归（34.0.1 修）
+### 1.2 34.0.0 的回归（35.0 的 P0 修）
 
 | # | 症状 | 证据 | 修法 | 大小 |
 |---|---|---|---|---|
@@ -47,7 +49,7 @@
 | R2 | macOS 窗口每次启动高一个标题栏 | 上游：window-state 2.5.1 changelog「Fixed windows using `titleBarStyle: Overlay` on macOS growing by the title bar height」；PageWise 2.5.0 用 `inner_size()` 保存（registry 源码 `lib.rs:249,323`） | tauri 2.13 + window-state 2.5.1 + dialog 2.9.0 + JS api / CLI 2.13 整组升级 | 版本号 |
 | R3 | Windows：F5 / Ctrl+R 重载页面丢掉内存会话；Ctrl+P 打印 webview | 上游：tauri 2.13 `browser_accelerator_keys`（`webview_window.rs:1191`）；读代码：`src/` 不拦这些键 | `create_main_window` 里 `#[cfg(windows)] .browser_accelerator_keys(false)` | 1 行 |
 
-按 `docs/RELEASE.md`：R1 和 R3 都不丢数据，按规矩可以攒到每周发版；但 R1 让一个主流提供商在一条核心路径上报错，R2 每次启动都可见，**建议立即 34.0.1**。
+按 `docs/RELEASE.md`：三项都不丢数据，不属于"立即出补丁"的那一类；按决定随 35.0 一起发，并放在 35.0 的第一个包里先做。
 
 ### 1.3 结构重量（实测）
 
@@ -124,7 +126,7 @@
 
 | 包 | 内容 | 依据 | 性质 |
 |---|---|---|---|
-| **P0 = 34.0.1** | R1 DeepSeek 回合起点；R2 tauri 2.13 一组；R3 Windows 浏览器快捷键；`lib.rs:610-612` 注释更正 | §1.2 | 修复，立即 |
+| **P0 回归** | R1 DeepSeek 回合起点；R2 tauri 2.13 一组；R3 Windows 浏览器快捷键；`lib.rs:610-612` 注释更正 | §1.2 | 修复，35.0 内最先做 |
 | **P1 读者看得见的** | ① `finishReason`/`stoppedBy`：截断时答案下一句话 + 现有 Regenerate；② 证据 PDF 增量保存（签名保留、写入按改动计；先补对象流 / xref 流 / 已有 `pagewise-` 批注的往返测试）；③ OCR 前 BBox 修复 | §2.1、§2.3 | 行为 |
 | **P2 原生化减法** | ① `useEffectEvent` 清掉渲染期写 ref；② Radix `ContextMenu` 替 `CanvasContextMenu`，Radix `HoverCard` 替两张手写卡；③ `<Activity>` 保住 Chat/Record 与栏状态（先量）；④ 区域渲染；⑤ `pruneMessages` 替 `stripReasoningParts`、删 `systemMessageFor` 死键、`arc_bytes` 去复制 | §2.1、§2.2、§2.3 | 净减 |
 | **P3 门禁** | perf `answer.p95` 改测法（加样本或 `over50`）；修 `ui:shots`；Vitest 分 project；macOS 真机清单（Overlay、菜单、本地 OCR） | §1.4 | 基础设施 |
@@ -132,15 +134,9 @@
 
 顺序：P0 → P1 与 P2 并行 → P3 → P4 只出数据。P2 的每一项都应该让 `srcLines` 下降；哪一项不降，就不做。
 
-### 3.3 一个需要你决定的问题：应用内更新
+### 3.3 应用内更新：暂不做（已决定）
 
-不在提案里，因为它与 v31 的决定相反（`src/lib/update-check.ts` 头注：不做应用内安装，"应用不持有签名密钥"，见 v31 评估 §3.10）。重新摆出来，是因为：
-
-- **代价真实存在**：`docs/RELEASE.md` 记着"没有更新器，macOS 每个版本一次 `xattr`"；README 第 73 行是读者每次升级都要跑的命令。
-- **v31 的理由有一处不准**：Tauri 更新器的私钥只放在 CI secret 里，应用里只有**公钥**；并且由应用自己下载的更新包不带 quarantine 标记，所以它恰好消掉每版一次的 `xattr`（**未验证**：需 macOS 真机确认）。
-- **它的成本**：新增 `tauri-plugin-updater`（一个新包）、一个 CI secret、release.yml 生成签名的更新清单；界面上**不新增面**——复用现有的更新提示 toast，把"下载"换成"安装并重启"。
-
-如果你认为"每次升级都要开终端"比"新增一个包"更糟，它应进 35.0 的 P1；否则保持 v31 的决定。
+按 v31 的决定保持不变（`src/lib/update-check.ts`：新版本只给发布页链接）。评估时记下的事实留作下次参考：每个版本 macOS 仍需一次 `xattr`（README 第 73 行）；Tauri 更新器的私钥只在 CI，应用里只有公钥；它会新增 `tauri-plugin-updater` 和一个 CI secret。
 
 ---
 
@@ -163,6 +159,8 @@
 
 ## 5. 不做的（及理由）
 
+- **应用内更新**：用户决定暂不做（§3.3）。
+- **单独的 34.0.1 补丁**：用户决定不拆分版本，回归随 35.0 发（§1.2）。
 - **多文档 / 跨文档提问**：v19 已撤，理由不变。
 - **Responses API 迁移**：只为 OpenAI 一家多一条分支，删不掉任何东西。
 - **pdf.js 批注编辑器替代 lopdf 导出**：见 §0.5。
@@ -195,7 +193,7 @@
 | zod | 4.6.7 | 同 | 不变 |
 | typescript / vite / vitest | 7.0.2 / 8.4.0 / 5.1.2 | 7.0.2 / 8.4.1 / 5.1.2 | 补丁；Vitest 分 project |
 | lucide-react / playwright / jsdom / oxc-transform-react | 1.77 / 1.64 / 30.1.3 / 0.152 | 1.86 / 1.65.2 / 31.0.1 / 0.158 | 补丁；jsdom、oxc 单独验证 |
-| tauri（+ api / cli） | 2.12.7 | 2.13.0 | 34.0.1 升（修 R2，带 R3 的 API） |
+| tauri（+ api / cli） | 2.12.7 | 2.13.0 | 35.0 P0 升（修 R2，带 R3 的 API） |
 | tauri-plugin-dialog / window-state | 2.8.4 / 2.5.0 | 2.9.0 / 2.5.1 | 随 2.13 一起 |
 | tauri-plugin-opener / single-instance | 2.7.3 / 2.5.5 | 同 | 不变 |
 | pdf-inspector | 1.27.1 | 同 | 用 BBox 修复；向上游提 CPU 写死、`ocr` feature 依赖过重 |
