@@ -604,11 +604,18 @@ async fn export_annotated_pdf(
 
 
 /// The main window, from its entry in tauri.conf.json (`"create": false`, so it is
-/// made here, once). Built rather than declared so macOS can have the title bar
-/// folded into the app's header (v34): the traffic lights over the webview and
-/// no title text, which only the builder can ask for — Tauri has no setter for a
-/// hidden title once a window exists. The front end keeps its controls clear of
-/// the lights and makes the header the drag handle (src/lib/titlebar.ts).
+/// made here, once). Built rather than declared because two settings are
+/// platform-only and the platform config files replace the whole `windows` array:
+///
+/// - macOS: the title bar folded into the app's header (v34) — the traffic lights
+///   over the webview and no title text. (The window config has `titleBarStyle` /
+///   `hiddenTitle` too, but only as part of a macOS copy of the whole window entry;
+///   there is still no runtime setter for a hidden title in Tauri 2.13.) The front
+///   end keeps its controls clear of the lights and makes the header the drag
+///   handle (src/lib/titlebar.ts).
+/// - Windows: WebView2's browser keys off (v35). F5 and Ctrl+R reloaded the page —
+///   the conversation in memory with it — and Ctrl+P printed the webview. Editing
+///   keys (copy, paste, undo) are not browser keys and keep working.
 fn create_main_window<R: tauri::Runtime>(app: &tauri::AppHandle<R>) -> tauri::Result<()> {
     if app.get_webview_window("main").is_some() {
         return Ok(());
@@ -621,6 +628,8 @@ fn create_main_window<R: tauri::Runtime>(app: &tauri::AppHandle<R>) -> tauri::Re
     let builder = builder
         .title_bar_style(tauri::TitleBarStyle::Overlay)
         .hidden_title(true);
+    #[cfg(windows)]
+    let builder = builder.browser_accelerator_keys(false);
     builder.build()?;
     Ok(())
 }

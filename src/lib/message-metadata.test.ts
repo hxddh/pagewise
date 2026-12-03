@@ -155,3 +155,16 @@ describe("stampMissingFinishedAt", () => {
     expect(stampMissingFinishedAt(input, 5000)).toBe(input);
   });
 });
+
+describe("why a run stopped (v35)", () => {
+  it("records the finish part's finishReason and stoppedBy", async () => {
+    const { createUsageMetadataTracker } = await import("./message-metadata");
+    const tracker = createUsageMetadataTracker("m");
+    tracker.reset();
+    tracker.messageMetadata({ part: { type: "start" } });
+    const meta = tracker.messageMetadata({
+      part: { type: "finish", totalUsage: { inputTokens: 1, outputTokens: 2 }, finishReason: "length", stoppedBy: "model" },
+    });
+    expect(meta).toMatchObject({ finishReason: "length", stoppedBy: "model" });
+  });
+});

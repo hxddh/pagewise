@@ -222,7 +222,8 @@
     "moreActions": "More for this answer",
     "placeholderNoKey": "Ask about this document — it is sent once AI is connected…",
     "scrollToBottom": "Jump to latest reply",
-    "activityShow": "Showing page {{page}}…"
+    "activityShow": "Showing page {{page}}…",
+    "truncated": "This answer stopped at the length limit, so it may be incomplete. Regenerate, or ask it to continue."
   },
   "empty": {
     "agentLead": "Set up AI to analyze documents",
