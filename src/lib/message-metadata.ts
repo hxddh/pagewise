@@ -48,6 +48,13 @@ export interface PageWiseMessageMetadata {
   finalStepTools?: string[];
   /** Per-step token usage from agent onStepEnd (debug). */
   stepUsage?: StepUsageEntry[];
+  /**
+   * Why the last step ended, and why the loop did (v35, from the SDK's `finish`
+   * part). `"length"` means the answer was cut at the output-token ceiling —
+   * until v35 nothing said so, and a cut answer read as a finished one.
+   */
+  finishReason?: string;
+  stoppedBy?: string;
 }
 
 export type PageWiseUIMessage = UIMessage<PageWiseMessageMetadata>;
@@ -101,6 +108,11 @@ export function stampMissingFinishedAt<T extends UIMessage>(messages: T[], now: 
   return changed ? next : messages;
 }
 
+/** The answer was cut at the output-token ceiling (v35). */
+export function wasTruncated(message: UIMessage): boolean {
+  return getPageWiseMetadata(message)?.finishReason === "length";
+}
+
 export function formatDuration(ms: number | undefined): string {
   if (ms == null || !Number.isFinite(ms) || ms < 0) return "—";
   if (ms < 1000) return `${Math.round(ms)}ms`;
@@ -137,6 +149,8 @@ export function createUsageMetadataTracker(model: string): {
       type: string;
       totalUsage?: { inputTokens?: number; outputTokens?: number; totalTokens?: number };
       usage?: StepUsageInput;
+      finishReason?: string;
+      stoppedBy?: string;
     };
   }) => PageWiseMessageMetadata | undefined;
 } {
@@ -248,6 +262,8 @@ export function createUsageMetadataTracker(model: string): {
           ...(providerMetadata ? { providerMetadata } : {}),
           ...(lastStep?.toolNames?.length ? { finalStepTools: [...lastStep.toolNames] } : {}),
           ...(stepUsage.length > 0 ? { stepUsage: [...stepUsage] } : {}),
+          ...(part.finishReason ? { finishReason: part.finishReason } : {}),
+          ...(part.stoppedBy ? { stoppedBy: part.stoppedBy } : {}),
         };
       }
 

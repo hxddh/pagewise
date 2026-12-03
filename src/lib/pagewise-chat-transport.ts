@@ -1,5 +1,5 @@
 import type { Context, ToolSet } from "@ai-sdk/provider-utils";
-import { closeRunSteering, grantCorrectionSteps, openRunSteering } from "./agent-steering";
+import { closeRunSteering, grantCorrectionSteps, noteRunNote, openRunSteering } from "./agent-steering";
 
 /** Steps a citation correction gets: read the pages it names, then answer. */
 const CORRECTION_STEPS = 3;
@@ -214,7 +214,9 @@ export function checkCitationsOnce(
       corrected = true;
       // Room to read the pages and answer, even when this answer used the run's last step.
       grantCorrectionSteps(CORRECTION_STEPS);
-      void steering.queue(citationCheckMessage(problems), { id: `${CITATION_CHECK_ID}:${Date.now()}` });
+      const note = citationCheckMessage(problems);
+      noteRunNote(note);
+      void steering.queue(note, { id: `${CITATION_CHECK_ID}:${Date.now()}` });
     }
   };
 }

@@ -202,7 +202,6 @@
     "regenerate": "Regenerate",
     "editMessage": "Edit",
     "resend": "Resend",
-    "cancelEdit": "Cancel",
     "editFailed": "Could not resend the edited message. Check the error above and try again.",
     "toolFailed": "failed",
     "retry": "Retry",
@@ -222,7 +221,8 @@
     "moreActions": "More for this answer",
     "placeholderNoKey": "Ask about this document — it is sent once AI is connected…",
     "scrollToBottom": "Jump to latest reply",
-    "activityShow": "Showing page {{page}}…"
+    "activityShow": "Showing page {{page}}…",
+    "truncated": "This answer stopped at the length limit, so it may be incomplete. Regenerate, or ask it to continue."
   },
   "empty": {
     "agentLead": "Set up AI to analyze documents",
@@ -467,7 +467,6 @@
     "backToAnswer": "Back to the answer",
     "editClaim": "Edit the claim",
     "saveClaim": "Save",
-    "cancelEdit": "Cancel",
     "claimLabel": "Claim",
     "bodyOf": "The whole answer this was kept from",
     "keepShort": "Keep",

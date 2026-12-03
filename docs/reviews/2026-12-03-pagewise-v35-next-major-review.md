@@ -224,3 +224,18 @@
 - 更新器下载的包不带 quarantine：需 macOS 真机。
 - ONNX Runtime 1.32 / PP-OCRv6 Medium 的收益；PDFium 最新 tag。
 - macOS 上 v34 的 Overlay 标题栏与菜单栏外观（无真机）。
+
+---
+
+## 9. 执行结果（35.0.0，2026-12-03）
+
+- **P0 全部完成**：R1（复现用例转为回归测试，去掉修复即失败）、R2（tauri 2.13 一组）、R3。
+- **P1 全部完成**：截断提示；证据 PDF 增量保存（源字节是导出的前缀；360 KB 文件追加 1.1 KB；pdf.js 打开正常）；BBox 修复（无修复时 OCR 读出 `""`，修复后读出文字）。
+- **P2 部分完成，目标数字没有达到，原因如下**：
+  - 做了：两张悬停卡换成 Radix HoverCard（LinkLayer 272 → 218 行）、区域渲染（像素一致、画布约小 13 倍）、`useEffectEvent` 两个 hook、死代码键。
+  - **§1.3 的"约 45 处渲染期写 ref"高估了可替换数**：多数 ref 由事件处理器读取，`useEffectEvent` 只能在 effect 里调用，不适用。实际可换的只有 2 个 hook。
+  - 不做（理由见 CHANGELOG）：`pruneMessages`、`<Activity>`、Radix ContextMenu、IPC 去复制（`ipc::Response` 需要拥有所有权的 `Vec`）。
+  - **源码净减 44 行（50,556 → 50,512），未达 §4 的 −600**：新增的回归测试不计入，但新行为（截断提示、HoverCard 接线）计入；减法空间比评估时估计的小。手写 `<button>` 仍为 20（链接卡与引文芯片仍需原生按钮）。
+- **P3 完成**：perf 答题帧门改测法；`ui:shots` 修复并新增悬停卡截图；依赖升级。
+- **P4 未做**（只承诺出数据，本轮未出）：pdf.js 渲染 worker、PP-OCRv6 Medium、steering `interrupt`。
+

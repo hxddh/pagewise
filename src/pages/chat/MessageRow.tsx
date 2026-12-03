@@ -123,7 +123,7 @@ export const MessageRow = memo(function MessageRow({
                 setEditError(null);
               }}
             >
-              {t("agent.cancelEdit")}
+              {t("common.cancel")}
             </Button>
           </div>
           {editError && (

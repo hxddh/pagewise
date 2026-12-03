@@ -7,9 +7,14 @@
 //! of the document. Any PDF reader shows them; PageWise's own annotation
 //! reader reads them back, which is how the evaluation checks the round trip.
 //!
-//! Written as a new file, never over the source: a full rewrite (which is what
-//! lopdf does) invalidates a digital signature, and the reader should keep the
-//! file they were given.
+//! Written as a new file, never over the source. Since 35.0 the new file is the
+//! source's own bytes followed by an incremental update (ISO 32000-1, 7.5.6):
+//! the annotations, the pages and arrays they change, a cross-reference section
+//! and a trailer. A digital signature covers the bytes of the revision it signed,
+//! so it stays valid for that revision; and the write is the size of the change,
+//! not of the file. A source that cannot be updated in place — encrypted, or one
+//! whose cross-reference table had to be rebuilt to read it — is written whole,
+//! as before (and an encrypted one comes out decrypted, as before).
 //!
 //! Re-exporting a file PageWise already annotated replaces its previous
 //! annotations instead of stacking a second copy: each carries an `/NM`
@@ -19,7 +24,7 @@
 use std::collections::BTreeMap;
 use std::path::Path;
 
-use lopdf::{dictionary, Dictionary, Document, Object, ObjectId, Stream, StringFormat};
+use lopdf::{dictionary, Dictionary, Document, IncrementalDocument, Object, ObjectId, Stream, StringFormat};
 use serde::Deserialize;
 
 use crate::doc_check;
@@ -446,11 +451,7 @@ fn load_annotated_doc(
     ensure_decrypted(&mut doc, password)?;
     doc.trailer.remove(b"Encrypt");
     doc.encryption_state = None;
-    let now = std::time::SystemTime::now()
-        .duration_since(std::time::UNIX_EPOCH)
-        .map(|d| d.as_secs())
-        .unwrap_or(0);
-    let written = annotate_document(&mut doc, annotations, now)?;
+    let written = annotate_document(&mut doc, annotations, unix_now())?;
     Ok((doc, written))
 }
 
@@ -459,11 +460,66 @@ pub fn annotate_bytes_with_password(
     annotations: &[AnnotationIn],
     password: Option<&str>,
 ) -> Result<(Vec<u8>, usize), String> {
-    let (mut doc, written) = load_annotated_doc(bytes, annotations, password)?;
     let mut out = Vec::new();
-    doc.save_to(&mut out)
-        .map_err(|e| format!("Failed to write PDF: {e}"))?;
+    let written = save_annotated(bytes, annotations, password, &mut out)?;
     Ok((out, written))
+}
+
+fn unix_now() -> u64 {
+    std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|d| d.as_secs())
+        .unwrap_or(0)
+}
+
+/// The source, read exactly as its bytes say, when it can take an incremental
+/// update: not encrypted — including an owner-password-only file, which lopdf
+/// decrypts on load and so reports as not encrypted (`encryption_state` is the
+/// tell) — and read through its own cross-reference chain (a
+/// zero `xref_start` means lopdf rebuilt the table by scanning, and an update
+/// pointing back at it would point at nothing).
+fn incremental_base(bytes: &[u8]) -> Option<Document> {
+    let doc = Document::load_mem(bytes).ok()?;
+    if doc.is_encrypted() || doc.encryption_state.is_some() || doc.trailer.get(b"Encrypt").is_ok() || doc.xref_start == 0 {
+        return None;
+    }
+    Some(doc)
+}
+
+/// Annotate `bytes` and write the result to `out`: an incremental update where
+/// the source allows one, else the whole document (see the module comment).
+/// Returns how many annotations were written.
+pub fn save_annotated<W: std::io::Write>(
+    bytes: &[u8],
+    annotations: &[AnnotationIn],
+    password: Option<&str>,
+    out: &mut W,
+) -> Result<usize, String> {
+    if let Some(prev) = incremental_base(bytes) {
+        let mut edited = prev.clone();
+        let written = annotate_document(&mut edited, annotations, unix_now())?;
+        let mut update = IncrementalDocument::create_from(bytes.to_vec(), prev);
+        // What the annotation pass changed or added; what it deleted (PageWise's
+        // own earlier annotations) stays in the earlier revision, unreferenced.
+        let changed: Vec<(ObjectId, Object)> = edited
+            .objects
+            .iter()
+            .filter(|(id, obj)| update.get_prev_documents().objects.get(id) != Some(obj))
+            .map(|(id, obj)| (*id, obj.clone()))
+            .collect();
+        update.new_document.objects.extend(changed);
+        update.new_document.max_id = edited.max_id;
+        // The update's own section is a plain table or stream; a hybrid file's
+        // pointer to its old stream belongs to the revision that has one.
+        update.new_document.trailer.remove(b"XRefStm");
+        update
+            .save_to(out)
+            .map_err(|e| format!("Failed to write PDF: {e}"))?;
+        return Ok(written);
+    }
+    let (mut doc, written) = load_annotated_doc(bytes, annotations, password)?;
+    doc.save_to(out).map_err(|e| format!("Failed to write PDF: {e}"))?;
+    Ok(written)
 }
 
 /// Load `src`, annotate it, and save the result to `out`.
@@ -485,8 +541,6 @@ pub fn annotate_file_checked(
     use std::io::{BufWriter, Write};
     let pw = doc_check::session_password(src);
     let src_arc = crate::inspect::cached_pdf_for_stamp(src, expected_stamp)?;
-    let (mut doc, written) = load_annotated_doc(src_arc.as_slice(), annotations, pw.as_deref())?;
-    drop(src_arc);
 
     static SEQ: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
     let parent = out.parent().unwrap_or_else(|| Path::new("."));
@@ -497,11 +551,20 @@ pub fn annotate_file_checked(
         .create_new(true)
         .open(&tmp)
         .map_err(|e| format!("Failed to write PDF: {e}"))?;
+    // Annotating can fail on the source itself (a password it needs): that
+    // message is passed on as it is, coded, and the temporary file goes.
+    let mut written = 0;
+    let mut annotate_error: Option<String> = None;
     let commit = (|| -> std::io::Result<()> {
         let saved = (|| -> std::io::Result<()> {
             let mut writer = BufWriter::new(file);
-            doc.save_to(&mut writer)
-                .map_err(std::io::Error::other)?;
+            match save_annotated(src_arc.as_slice(), annotations, pw.as_deref(), &mut writer) {
+                Ok(n) => written = n,
+                Err(e) => {
+                    annotate_error = Some(e);
+                    return Err(std::io::Error::other("annotate"));
+                }
+            }
             writer.flush()?;
             let inner = writer.into_inner().map_err(|e| e.into_error())?;
             inner.sync_all()
@@ -529,7 +592,7 @@ pub fn annotate_file_checked(
     })();
     commit.map_err(|e| {
         let _ = std::fs::remove_file(&tmp);
-        format!("Failed to write PDF: {e}")
+        annotate_error.take().unwrap_or_else(|| format!("Failed to write PDF: {e}"))
     })?;
     Ok(written)
 }
@@ -795,4 +858,71 @@ mod tests {
         assert!(doc.get_object(ap_ref).is_err(), "old /AP stream should be deleted");
         assert_eq!(doc.objects.len(), count_after_first, "object count should stay flat on re-export");
     }
+
+    // 35.0: the export is the source's bytes plus an incremental update.
+
+    #[test]
+    fn export_keeps_the_source_bytes_and_appends_an_update() {
+        let _cache = crate::inspect::tests::shared_cache();
+        let src = std::fs::read(fixture("text-pages.pdf")).unwrap();
+        let r = Rect { x: 72.0, y: 640.0, width: 120.0, height: 12.0 };
+        let (out, written) = annotate_bytes(&src, &[annot("inc1", 1, Frame::Pdf, r, "kept")]).unwrap();
+        assert_eq!(written, 1);
+        // Every byte a signature over the source could cover is still there, unchanged.
+        assert!(out.len() > src.len());
+        assert_eq!(&out[..src.len()], &src[..], "the source must be a prefix of the export");
+        // The update is the change, not a second copy of the file.
+        assert!(out.len() - src.len() < src.len(), "the appended update should be smaller than the file");
+        let back = Document::load_mem(&out).unwrap();
+        let annots = page_annots(&back, 1);
+        assert_eq!(annots.len(), 1);
+        assert_eq!(annots[0].get(b"Contents").unwrap().as_str().unwrap(), b"kept");
+    }
+
+    #[test]
+    fn re_exporting_an_export_replaces_its_annotations_in_a_second_update() {
+        let _cache = crate::inspect::tests::shared_cache();
+        let src = std::fs::read(fixture("text-pages.pdf")).unwrap();
+        let r = Rect { x: 72.0, y: 640.0, width: 120.0, height: 12.0 };
+        let (first, _) = annotate_bytes(&src, &[annot("a", 1, Frame::Pdf, r, "first")]).unwrap();
+        let (second, _) = annotate_bytes(&first, &[annot("a", 1, Frame::Pdf, r, "second")]).unwrap();
+        assert_eq!(&second[..first.len()], &first[..]);
+        let back = Document::load_mem(&second).unwrap();
+        let annots = page_annots(&back, 1);
+        assert_eq!(annots.len(), 1, "the earlier PageWise annotation is replaced, not stacked");
+        assert_eq!(annots[0].get(b"Contents").unwrap().as_str().unwrap(), b"second");
+    }
+
+    #[test]
+    fn an_encrypted_source_is_written_whole_and_decrypted_as_before() {
+        let _cache = crate::inspect::tests::shared_cache();
+        let src = std::fs::read(fixture("encrypted-owner-only.pdf")).unwrap();
+        let r = Rect { x: 72.0, y: 640.0, width: 120.0, height: 12.0 };
+        let (out, written) = annotate_bytes(&src, &[annot("e", 1, Frame::Pdf, r, "x")]).unwrap();
+        assert_eq!(written, 1);
+        assert!(!out.starts_with(&src), "no incremental update over an encrypted source");
+        let back = Document::load_mem(&out).unwrap();
+        assert!(!back.is_encrypted());
+    }
+
+    #[test]
+    fn a_source_with_xref_and_object_streams_takes_an_update() {
+        // A real-world file from the eval corpus (`npm run eval:fetch`): cross-reference
+        // and object streams, which none of the fixtures use. Skipped without it.
+        let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("../eval/corpus/fetched/geobase-data-model.pdf");
+        let Ok(src) = std::fs::read(&path) else { return };
+        let _cache = crate::inspect::tests::shared_cache();
+        let r = Rect { x: 72.0, y: 600.0, width: 120.0, height: 12.0 };
+        let (out, written) = annotate_bytes(&src, &[annot("x", 1, Frame::Pdf, r, "streams")]).unwrap();
+        assert_eq!(written, 1);
+        assert_eq!(&out[..src.len()], &src[..]);
+        let back = Document::load_mem(&out).unwrap();
+        assert!(page_annots(&back, 1).iter().any(|a| a.get(b"Contents").ok().and_then(|c| c.as_str().ok()) == Some(b"streams".as_slice())));
+        let scratch = std::env::var("PAGEWISE_EXPORT_SAMPLE").ok();
+        if let Some(p) = scratch {
+            std::fs::write(p, &out).unwrap();
+        }
+    }
 }
+

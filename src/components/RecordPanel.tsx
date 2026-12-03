@@ -579,7 +579,7 @@ function RecordEntry({
               {t("record.saveClaim")}
             </Button>
             <Button type="button" variant="ghost" size="sm" onClick={() => setEditing(false)}>
-              {t("record.cancelEdit")}
+              {t("common.cancel")}
             </Button>
           </div>
         </form>

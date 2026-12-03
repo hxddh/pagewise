@@ -302,3 +302,60 @@ describe("RetryError unwrapping & providerFetch protocol fixes (v25)", () => {
     }
   });
 });
+
+describe("DeepSeek's reasoning replay keeps the turn through a mid-run note (v35)", () => {
+  it("keeps reasoning_content on the turn's tool-call step after a steer or a citation-check note", async () => {
+    const { openRunSteering, steerRun, noteRunNote, __resetRunSteeringForTests } = await import("./agent-steering");
+    __resetRunSteeringForTests();
+    openRunSteering({ steer: async () => ({ type: "delivered" }) } as never);
+    const originalFetch = globalThis.fetch;
+    const bodies: Array<Record<string, unknown>> = [];
+    globalThis.fetch = (async (_i, init) => {
+      if (typeof init?.body === "string") bodies.push(JSON.parse(init.body));
+      const sse = 'data: {"choices":[{"delta":{"reasoning_content":"chain-1","tool_calls":[{"id":"call_v35"}]}}]}\n\ndata: [DONE]\n\n';
+      return new Response(sse, { status: 200, headers: { "Content-Type": "text/event-stream" } });
+    }) as typeof fetch;
+    try {
+      const f = providerFetch({ provider: "deepseek", apiKey: "k", model: "deepseek-v4-pro", thinkingEnabled: true } as never)!;
+      await (await f("https://api.deepseek.com/chat/completions", { method: "POST", body: JSON.stringify({ model: "m", messages: [{ role: "user", content: "Q" }] }) })).text();
+      steerRun("also check page 5");
+      noteRunNote("Citation check — these quotes do not hold");
+      const msgs = [
+        { role: "user", content: "Q" },
+        { role: "assistant", content: "", tool_calls: [{ id: "call_v35", type: "function" }] },
+        { role: "tool", tool_call_id: "call_v35", content: "{}" },
+        { role: "user", content: "also check page 5" },
+        { role: "user", content: [{ type: "text", text: "Citation check — these quotes do not hold" }] },
+      ];
+      await f("https://api.deepseek.com/chat/completions", { method: "POST", body: JSON.stringify({ model: "m", messages: msgs }) });
+      const sent = bodies[bodies.length - 1]!.messages as Array<Record<string, unknown>>;
+      expect(sent[1]!.reasoning_content).toBe("chain-1");
+    } finally {
+      globalThis.fetch = originalFetch;
+      __resetRunSteeringForTests();
+    }
+  });
+});
+
+describe("OpenRouter's Anthropic route is cached by the body rewrite (v35)", () => {
+  it("marks the system prompt and the newest message ephemeral", async () => {
+    const originalFetch = globalThis.fetch;
+    let body: Record<string, unknown> | null = null;
+    globalThis.fetch = (async (_i, init) => {
+      if (typeof init?.body === "string") body = JSON.parse(init.body);
+      return new Response("{}", { status: 200 });
+    }) as typeof fetch;
+    try {
+      const f = providerFetch({ provider: "openrouter", apiKey: "k", model: "anthropic/claude-sonnet-4" } as never)!;
+      await f("https://openrouter.ai/api/v1/chat/completions", {
+        method: "POST",
+        body: JSON.stringify({ model: "anthropic/claude-sonnet-4", messages: [{ role: "system", content: "S" }, { role: "user", content: "Q" }] }),
+      });
+      const msgs = (body as unknown as { messages: Array<{ content: Array<{ cache_control?: unknown }> }> }).messages;
+      expect(msgs[0]!.content[0]!.cache_control).toEqual({ type: "ephemeral" });
+      expect(msgs[1]!.content[0]!.cache_control).toEqual({ type: "ephemeral" });
+    } finally {
+      globalThis.fetch = originalFetch;
+    }
+  });
+});

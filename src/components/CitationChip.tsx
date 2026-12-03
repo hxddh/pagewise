@@ -1,5 +1,5 @@
 import { createContext, useContext, useEffect, useRef, useState, useSyncExternalStore, type ReactNode } from "react";
-import { createPortal } from "react-dom";
+import { HoverCard } from "radix-ui";
 import { setHoveredHighlight } from "../lib/hover-highlight";
 import { isPageInView, peekRegion, renderPeek } from "../lib/page-peek";
 import { docCache } from "../lib/doc-cache";
@@ -115,19 +115,19 @@ export function CitationChip({ link, children }: { link: CitationLink; children?
   }, [env?.path, env?.totalPages, pagesKey, link.quote, epoch]);
   // `link.claim` does not change what is checked, only how it is read.
 
-  // The red chip's popover (24.0), plus quiet non-modal hover card (29.0).
+  // The red chip's popover (24.0), plus quiet non-modal hover card (29.0; Radix's
+  // HoverCard since v35 — its delay, placement and dismissal were hand-written here).
   // Declared before the early return below: a hook after one breaks when the document arrives (16.0, B11).
   const [open, setOpen] = useState(false);
-  const [hoverCard, setHoverCard] = useState<{ left: number; top: number; above: boolean; peek?: string | null } | null>(null);
+  const [cardOpen, setCardOpen] = useState(false);
+  const [peek, setPeek] = useState<string | null>(null);
   const peekAbortRef = useRef<AbortController | null>(null);
-  const hoverTimerRef = useRef<number | null>(null);
   const hoverLightTimerRef = useRef<number | null>(null);
   const litByMeRef = useRef(false);
   const chipRef = useRef<HTMLButtonElement>(null);
 
   useEffect(
     () => () => {
-      if (hoverTimerRef.current !== null) window.clearTimeout(hoverTimerRef.current);
       if (hoverLightTimerRef.current !== null) window.clearTimeout(hoverLightTimerRef.current);
       peekAbortRef.current?.abort();
       if (litByMeRef.current) {
@@ -137,19 +137,6 @@ export function CitationChip({ link, children }: { link: CitationLink; children?
     },
     [],
   );
-
-  useEffect(() => {
-    if (!hoverCard) return;
-    const dismissOnScroll = () => {
-      setHoverCard(null);
-      if (litByMeRef.current) {
-        litByMeRef.current = false;
-        setHoveredHighlight(null);
-      }
-    };
-    window.addEventListener("scroll", dismissOnScroll, true);
-    return () => window.removeEventListener("scroll", dismissOnScroll, true);
-  }, [hoverCard]);
 
   const label = children ?? citationLabel(link.pages);
   if (!env) return <sup className="cite cite-inert">{label}</sup>;
@@ -180,23 +167,31 @@ export function CitationChip({ link, children }: { link: CitationLink; children?
   const canOpen = status !== "outOfRange";
 
   const clearHover = () => {
-    if (hoverTimerRef.current !== null) {
-      window.clearTimeout(hoverTimerRef.current);
-      hoverTimerRef.current = null;
-    }
     if (hoverLightTimerRef.current !== null) {
       window.clearTimeout(hoverLightTimerRef.current);
       hoverLightTimerRef.current = null;
     }
+    litByMeRef.current = false;
+    setHoveredHighlight(null);
+  };
+
+  // The card opening: the passage itself, small, when its page is not on screen (v34) —
+  // the hover lights it on the page, which only helps where the page can be seen.
+  const onCardOpenChange = (next: boolean) => {
+    setCardOpen(next);
     peekAbortRef.current?.abort();
     peekAbortRef.current = null;
-    setHoverCard((prev) => (prev === null ? prev : null));
-    if (litByMeRef.current) {
-      litByMeRef.current = false;
-      setHoveredHighlight(null);
-    } else {
-      setHoveredHighlight(null);
-    }
+    if (!next) return setPeek(null);
+    const peekPage = read?.page;
+    const region = peekPage && read?.rects?.length ? peekRegion(read.rects) : undefined;
+    if (!peekPage || !region || docCache.get(env.path)?.kind !== "pdf" || isPageInView(peekPage)) return;
+    const controller = new AbortController();
+    peekAbortRef.current = controller;
+    void renderPeek(env.path, docCache.get(env.path)?.stamp ?? "", peekPage, region, controller.signal)
+      .then((url) => {
+        if (url && !controller.signal.aborted) setPeek(url);
+      })
+      .catch(() => {});
   };
 
   const reveal = () => {
@@ -215,99 +210,82 @@ export function CitationChip({ link, children }: { link: CitationLink; children?
     }
   };
 
+  const chip = (
+    // raw-button: an inline mark inside a sentence — it has to sit on the text line, not read as a control
+    <button
+      ref={chipRef}
+      type="button"
+      className={`cite cite-level-${level} cite-${status}`}
+      title={title}
+      aria-label={title}
+      aria-haspopup={flagged ? "dialog" : undefined}
+      aria-expanded={flagged ? open : undefined}
+      onMouseEnter={() => {
+        if (read?.rects?.length && read.page) {
+          if (hoverLightTimerRef.current !== null) window.clearTimeout(hoverLightTimerRef.current);
+          const targetPage = read.page;
+          const targetRects = read.rects;
+          const targetSecond = read.secondPage;
+          hoverLightTimerRef.current = window.setTimeout(() => {
+            hoverLightTimerRef.current = null;
+            litByMeRef.current = true;
+            setHoveredHighlight({
+              kind: "citation",
+              path: env.path,
+              page: targetPage,
+              rects: targetRects,
+              secondPage: targetSecond,
+            });
+          }, 60);
+        }
+      }}
+      onMouseLeave={clearHover}
+      onClick={() => {
+        clearHover();
+        setCardOpen(false);
+        if (flagged) setOpen((o) => !o);
+        else reveal();
+      }}
+    >
+      {label}
+    </button>
+  );
+
   return (
     <>
-      {/* raw-button: an inline mark inside a sentence — it has to sit on the text line, not read as a control */}
-      <button
-        ref={chipRef}
-        type="button"
-        className={`cite cite-level-${level} cite-${status}`}
-        title={title}
-        aria-label={title}
-        aria-haspopup={flagged ? "dialog" : undefined}
-        aria-expanded={flagged ? open : undefined}
-        onMouseEnter={() => {
-          if (read?.rects?.length && read.page) {
-            if (hoverLightTimerRef.current !== null) window.clearTimeout(hoverLightTimerRef.current);
-            const targetPage = read.page;
-            const targetRects = read.rects;
-            const targetSecond = read.secondPage;
-            hoverLightTimerRef.current = window.setTimeout(() => {
-              hoverLightTimerRef.current = null;
-              litByMeRef.current = true;
-              setHoveredHighlight({
-                kind: "citation",
-                path: env.path,
-                page: targetPage,
-                rects: targetRects,
-                secondPage: targetSecond,
-              });
-            }, 60);
-          }
-          if (flagged || open) return;
-          if (hoverTimerRef.current !== null) window.clearTimeout(hoverTimerRef.current);
-          hoverTimerRef.current = window.setTimeout(() => {
-            const box = chipRef.current?.getBoundingClientRect();
-            if (!box) return;
-            const vw = window.innerWidth || 1280;
-            const vh = window.innerHeight || 800;
-            const above = box.bottom + 140 > vh && box.top > 140;
-            const left = Math.min(Math.max(12, box.left), Math.max(12, vw - 332));
-            const top = above ? box.top - 6 : box.bottom + 6;
-            setHoverCard({ left, top, above });
-            // The passage itself, small, when its page is not on screen (v34): the hover
-            // lights it on the page, which only helps where the page can be seen.
-            const peekPage = read?.page;
-            const region = peekPage && read?.rects?.length ? peekRegion(read.rects) : undefined;
-            if (!peekPage || !region || docCache.get(env.path)?.kind !== "pdf" || isPageInView(peekPage)) return;
-            peekAbortRef.current?.abort();
-            const controller = new AbortController();
-            peekAbortRef.current = controller;
-            void renderPeek(env.path, docCache.get(env.path)?.stamp ?? "", peekPage, region, controller.signal)
-              .then((url) => {
-                if (url && !controller.signal.aborted) setHoverCard((cur) => (cur ? { ...cur, peek: url } : cur));
-              })
-              .catch(() => {});
-          }, 180);
-        }}
-        onMouseLeave={clearHover}
-        onClick={() => {
-          clearHover();
-          if (flagged) setOpen((o) => !o);
-          else reveal();
-        }}
-      >
-        {label}
-      </button>
-      {hoverCard && !flagged && !open && typeof document !== "undefined" &&
-        createPortal(
-          <div
-            className="anchored-popover cite-popover cite-hover-card"
-            data-level={level}
-            data-above={hoverCard.above ? "true" : undefined}
-            aria-hidden="true"
-            style={{ left: hoverCard.left, top: hoverCard.top }}
-          >
-            <div className="cite-popover-body">
-              <p className="cite-hover-verdict">
-                {headline}
-                {verdict}
-              </p>
-              {link.quote && (
-                <blockquote className="cite-popover-quote">
-                  “{link.quote}”
-                </blockquote>
-              )}
-              <p className="cite-popover-page">{t("cite.popover.quoted", { pages })}</p>
-              {hoverCard.peek && (
-                <span className="link-peek-thumb-wrap cite-peek">
-                  <img src={hoverCard.peek} alt="" className="link-peek-thumb" />
-                </span>
-              )}
-            </div>
-          </div>,
-          document.body,
-        )}
+      {flagged ? (
+        chip
+      ) : (
+        <HoverCard.Root open={cardOpen && !open} onOpenChange={onCardOpenChange} openDelay={180} closeDelay={0}>
+          <HoverCard.Trigger asChild>{chip}</HoverCard.Trigger>
+          <HoverCard.Portal>
+            <HoverCard.Content
+              className="anchored-popover cite-popover cite-hover-card"
+              data-level={level}
+              aria-hidden="true"
+              side="bottom"
+              align="start"
+              sideOffset={6}
+              collisionPadding={12}
+              style={{ zIndex: "var(--z-menu)" }}
+            >
+              <div className="cite-popover-body">
+                <p className="cite-hover-verdict">
+                  {headline}
+                  {verdict}
+                </p>
+                {link.quote && <blockquote className="cite-popover-quote">“{link.quote}”</blockquote>}
+                <p className="cite-popover-page">{t("cite.popover.quoted", { pages })}</p>
+                {peek && (
+                  <span className="link-peek-thumb-wrap cite-peek">
+                    <img src={peek} alt="" className="link-peek-thumb" />
+                  </span>
+                )}
+              </div>
+            </HoverCard.Content>
+          </HoverCard.Portal>
+        </HoverCard.Root>
+      )}
       {flagged && (
         <AnchoredMenu
           open={open}

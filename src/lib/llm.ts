@@ -2,6 +2,7 @@ import { createOpenAI } from "@ai-sdk/openai";
 import type { LanguageModelV4CallOptions } from "@ai-sdk/provider";
 import { generateText, tool, type LanguageModel } from "ai";
 import { CONNECTION_TEST_TIMEOUT_MS } from "./agent-timeouts";
+import { isRunNote } from "./agent-steering";
 import {
   assertApiKey,
   assertApiKeyForAgent,
@@ -167,9 +168,9 @@ function transformProviderRequestBody(settings: LlmSettings, source: string): st
                   )
                   .join("\n")
               : "";
-        if (text.startsWith("The reader interrupted while you were working and said:\n")) {
-          continue;
-        }
+        // A note given to the run mid-way — the reader's or the citation check's — is a user
+        // message too, but not where the turn began (v35; before v33 notes carried a wrapper).
+        if (isRunNote(text)) continue;
         activeTurnStart = i;
         break;
       }

@@ -609,15 +609,11 @@ button.pages-read-chip:hover {
   border-top: 1px solid var(--border);
 }
 
+/* Placed by Radix's HoverCard (v35): it sits under its chip or link, flips at the
+   window's edge and follows it as the page scrolls. */
 .cite-hover-card {
-  position: fixed;
-  z-index: var(--z-menu);
   pointer-events: none;
   animation: popover-in var(--transition-fast);
-}
-
-.cite-hover-card[data-above="true"] {
-  transform: translateY(-100%);
 }
 
 .cite-hover-verdict {

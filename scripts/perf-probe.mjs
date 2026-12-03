@@ -100,7 +100,13 @@ const BUDGETS = {
   thumbItemsMax: 40,
   searchFirstHitMs: 1200,
   answerFirstTextMs: 1200,
-  answerP95Ms: 25,
+  // The stream lasts under a second here, ~19 frames: at that count "p95" is the
+  // single worst frame, and one dropped frame (33ms) failed the 34.0.0 release on
+  // CI while every local run read 16.8. The long-chat allowance below (one or two
+  // dropped frames) applies, and a frame over 50ms — what a re-render per stream
+  // chunk produces — is counted on its own (v35).
+  answerP95Ms: 40,
+  answerFramesOver50: 1,
   answerLongTasks: 3,
   longchatRenderMs: 3000,
   // 200 messages scrolled by rAF: the same one-or-two-dropped-frames allowance
@@ -933,6 +939,7 @@ async function main() {
   check("search.firstHitMs", search.searchFirstHitMs, BUDGETS.searchFirstHitMs);
   check("answer.firstTextMs", answerStage.firstTextMs, BUDGETS.answerFirstTextMs);
   check("answer.p95", answerStage.p95, BUDGETS.answerP95Ms);
+  check("answer.over50", answerStage.over50, BUDGETS.answerFramesOver50, "frames");
   check("answer.longTasks", answerStage.longTasks, BUDGETS.answerLongTasks, "tasks");
   check("answer.heapMb", answerStage.heapMb, BUDGETS.heapAfterAnswerMb, "MB");
   check("longchat.renderMs", longchat.renderMs, BUDGETS.longchatRenderMs);

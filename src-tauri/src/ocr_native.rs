@@ -21,6 +21,7 @@ use pdf_inspector::vision::{
 };
 use serde::Serialize;
 use std::path::{Path, PathBuf};
+use std::sync::{Arc, Mutex};
 use std::time::Instant;
 
 /// Where the bundled runtime pieces live.
@@ -98,9 +99,10 @@ impl NativeOcr {
     /// Recognise `pages` (1-based) of a PDF held in memory. `bytes` are the
     /// snapshot the caller pinned (decrypted already, for an unlocked file).
     pub fn pdf_pages(&self, bytes: &[u8], pages: &[u32], dpi: f32) -> Result<Vec<OcrPageOut>, String> {
+        let repaired = renderable(bytes);
         let rendered = self
             .renderer
-            .render_pages(bytes, pages, None, &RenderOptions::new().dpi(dpi))
+            .render_pages(repaired.as_deref().map_or(bytes, Vec::as_slice), pages, None, &RenderOptions::new().dpi(dpi))
             .map_err(|e| format!("page could not be rendered: {e}"))?;
         rendered.iter().map(|page| self.recognise(page)).collect()
     }
@@ -117,9 +119,10 @@ impl NativeOcr {
     /// drew on a scan, read closer than the page was, with nothing outside it
     /// to confuse the line detector.
     pub fn pdf_region(&self, bytes: &[u8], page: u32, rect: [f64; 4], dpi: f32) -> Result<OcrPageOut, String> {
+        let repaired = renderable(bytes);
         let rendered = self
             .renderer
-            .render_pages(bytes, &[page], None, &RenderOptions::new().dpi(dpi))
+            .render_pages(repaired.as_deref().map_or(bytes, Vec::as_slice), &[page], None, &RenderOptions::new().dpi(dpi))
             .map_err(|e| format!("page could not be rendered: {e}"))?;
         self.recognise(&crop(rendered.first().ok_or("page could not be rendered")?, rect)?)
     }
@@ -333,6 +336,34 @@ pub fn paths_in(dir: &Path) -> OcrPaths {
     #[cfg(not(any(target_os = "windows", target_os = "macos")))]
     let (ort, pdfium) = ("libonnxruntime.so", "libpdfium.so");
     OcrPaths { models: dir.join("models"), onnxruntime: dir.join(ort), pdfium: dir.join(pdfium) }
+}
+
+/// The bytes PDFium should render for OCR (v35): the document with pdf-inspector's
+/// zero-area form `/BBox` repair applied, when one of its forms needs it. PDFium
+/// draws nothing for a form XObject whose `/BBox` has no area, so a page built from
+/// one rendered blank and OCR read nothing from it; pdf-inspector's own OCR path
+/// already repairs this, and PageWise calls PDFium directly, so it has to ask.
+/// `None` when no repair applies (most files) or the repair fails — render the
+/// bytes as they are. The answer is kept for the last snapshot seen (length and
+/// content hash), so a document's batches of pages parse it once.
+fn renderable(bytes: &[u8]) -> Option<Arc<Vec<u8>>> {
+    use std::hash::{Hash, Hasher};
+    static LAST: Mutex<Option<(usize, u64, Option<Arc<Vec<u8>>>)>> = Mutex::new(None);
+    let mut hasher = std::collections::hash_map::DefaultHasher::new();
+    bytes.hash(&mut hasher);
+    let key = (bytes.len(), hasher.finish());
+    if let Ok(last) = LAST.lock() {
+        if let Some((len, hash, repaired)) = last.as_ref() {
+            if (*len, *hash) == key {
+                return repaired.clone();
+            }
+        }
+    }
+    let repaired = pdf_inspector::widen_degenerate_form_bboxes_mem(bytes).ok().flatten().map(Arc::new);
+    if let Ok(mut last) = LAST.lock() {
+        *last = Some((key.0, key.1, repaired.clone()));
+    }
+    repaired
 }
 
 #[cfg(test)]
@@ -603,4 +634,49 @@ mod tests {
         // One unit per pixel, y up: the top-left pixel maps to (0, height).
         assert_eq!(to_pdf(&page, 0.0, 0.0), (0.0, f64::from(page.height)));
     }
+
+    /// A page drawn through a form whose `/BBox` has no area: PDFium paints it
+    /// blank unless the box is widened first (v35, `renderable`).
+    fn degenerate_form_pdf() -> Vec<u8> {
+        use lopdf::{dictionary, Document, Object, Stream};
+        let mut doc = Document::with_version("1.5");
+        let pages_id = doc.new_object_id();
+        let font = doc.add_object(dictionary! { "Type" => "Font", "Subtype" => "Type1", "BaseFont" => "Helvetica" });
+        let form = doc.add_object(Stream::new(
+            dictionary! {
+                "Type" => "XObject", "Subtype" => "Form",
+                "BBox" => vec![0.into(), 0.into(), 0.into(), 0.into()],
+                "Resources" => dictionary! { "Font" => dictionary! { "F1" => font } },
+            },
+            b"BT /F1 48 Tf 72 600 Td (BLANK BOX 4217) Tj ET".to_vec(),
+        ));
+        let content = doc.add_object(Stream::new(dictionary! {}, b"q 0 0 612 792 re W n /Fm1 Do Q".to_vec()));
+        let page = doc.add_object(dictionary! {
+            "Type" => "Page", "Parent" => pages_id, "MediaBox" => vec![0.into(), 0.into(), 612.into(), 792.into()],
+            "Contents" => content,
+            "Resources" => dictionary! { "XObject" => dictionary! { "Fm1" => form } },
+        });
+        doc.objects.insert(pages_id, Object::Dictionary(dictionary! { "Type" => "Pages", "Kids" => vec![page.into()], "Count" => 1 }));
+        let catalog = doc.add_object(dictionary! { "Type" => "Catalog", "Pages" => pages_id });
+        doc.trailer.set("Root", catalog);
+        let mut out = Vec::new();
+        doc.save_to(&mut out).unwrap();
+        out
+    }
+
+    #[test]
+    fn a_zero_area_form_box_is_widened_before_rendering() {
+        let bytes = degenerate_form_pdf();
+        assert!(renderable(&bytes).is_some(), "the degenerate form needs the repair");
+        let plain = std::fs::read(fixture_path("text-simple.pdf")).unwrap();
+        assert!(renderable(&plain).is_none(), "an ordinary file is rendered as it is");
+        let Some(ocr) = assets() else {
+            eprintln!("skipped the OCR half: PAGEWISE_OCR_ASSETS is unset");
+            return;
+        };
+        let read = ocr.pdf_pages(&bytes, &[1], 150.0).unwrap();
+        let text: String = read[0].lines.iter().map(|l| l.text.clone()).collect::<Vec<_>>().join(" ");
+        assert!(text.contains("4217"), "OCR read: {text:?}");
+    }
 }
+

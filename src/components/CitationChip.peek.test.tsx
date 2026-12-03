@@ -32,6 +32,8 @@ const hover = () => {
       <CitationChip link={{ pages: [7], quote: "the passage", claim: "x" }} />
     </CitationContext.Provider>,
   );
+  // Radix's HoverCard opens on a mouse pointer entering, after its delay.
+  fireEvent.pointerEnter(view.container.querySelector("button.cite")!, { pointerType: "mouse" });
   fireEvent.mouseEnter(view.container.querySelector("button.cite")!);
   return view;
 };

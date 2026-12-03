@@ -294,11 +294,29 @@ await page.waitForTimeout(5000);
 // The underline on the page, drawn where the quoted words actually are.
 await shoot(page, "08-finding-on-page");
 
+// The panel's tabs are in the header only while the panel is open, and this
+// harness reads with it closed (the margin column, 08). Open it as a reader
+// would, from ⋯ — the script waited for a tab that was not there from 33.0.
+await page.getByRole("button", { name: /more actions/i }).first().click();
+await page.waitForTimeout(300);
+await page.getByRole("menuitem", { name: /show assistant panel/i }).click();
+await page.waitForTimeout(1000);
 await page.getByRole("tab", { name: /record/i }).first().click();
 await page.waitForTimeout(1500);
 await shoot(page, "09-record");
 await page.getByRole("tab", { name: /^chat$/i }).first().click();
 await page.waitForTimeout(600);
+
+// A citation's hover card (v35: Radix's HoverCard places it): under its chip,
+// inside the window, not over the chip itself.
+const chip = page.locator(".chat-panel button.cite").first();
+if (await chip.count()) {
+  await chip.hover();
+  await page.waitForTimeout(600);
+  await shoot(page, "07c-citation-hover");
+  await page.mouse.move(5, 5);
+  await page.waitForTimeout(300);
+}
 
 // The command palette and the page sidebar's outline tab. Both carry a "this
 // one is selected" treatment of their own — which is the thing 11.0 is

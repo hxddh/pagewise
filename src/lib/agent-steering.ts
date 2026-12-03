@@ -17,11 +17,29 @@ let current: Steering | null = null;
 /** Steps granted to the open run for a correction the app queued (run-citation-check.ts). */
 let granted = 0;
 const reclaimListeners = new Set<(text: string) => void>();
+/**
+ * The notes this run was given — the reader's words and the app's own (the
+ * citation check). They reach the provider as plain user messages, so a shim
+ * that has to find where the reader's turn began (DeepSeek's reasoning replay,
+ * llm.ts) asks here which user messages are notes rather than the question (v35).
+ */
+const runNotes = new Set<string>();
 
 /** The steering for the run being started; it ends with the run. */
 export function openRunSteering(steering: Steering): void {
   current = steering;
   granted = 0;
+  runNotes.clear();
+}
+
+/** Remember a note the app queues for the open run (see `runNotes`). */
+export function noteRunNote(text: string): void {
+  runNotes.add(text.trim());
+}
+
+/** Whether `text` is one of the open run's notes, not the reader's question. */
+export function isRunNote(text: string): boolean {
+  return runNotes.has(text.trim());
 }
 
 /**
@@ -49,6 +67,7 @@ export function closeRunSteering(steering: Steering): void {
 export function steerRun(text: string): boolean {
   const trimmed = text.trim();
   if (!current || !trimmed) return false;
+  runNotes.add(trimmed);
   void current.steer(trimmed).then((outcome: SteeringOutcome) => {
     if (outcome.type === "not-delivered") emitReclaimedSteer(trimmed);
   });
@@ -68,5 +87,6 @@ function emitReclaimedSteer(text: string): void {
 export function __resetRunSteeringForTests(): void {
   current = null;
   granted = 0;
+  runNotes.clear();
   reclaimListeners.clear();
 }
