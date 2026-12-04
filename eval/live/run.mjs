@@ -349,6 +349,14 @@ async function ask(browser, q, run) {
   clearTimeout(timer);
   // Give the chips their checks.
   await p.waitForTimeout(2000);
+  // A settled margin answer lives on as gutter notes, which carry no chips
+  // (37.0: list-01 read "0 citations" for an answer citing five times). Open
+  // the panel, where the same answer is drawn whole, and count there.
+  if ((await p.locator("button.cite").count()) === 0 && (await p.locator('.gutter-note[data-gutter-kind="answer"]').count()) > 0) {
+    await p.locator(".workspace-header-slot").getByRole("button", { name: /more actions|更多操作/i }).click().catch(() => {});
+    await p.getByRole("menuitem", { name: /show assistant panel|展开助手面板/i }).click().catch(() => {});
+    await p.waitForTimeout(1500);
+  }
   const chips = await p.$$eval("button.cite", (els) => els.map((e) => ({ label: e.textContent, status: e.className.replace(/^cite cite-/, ""), title: e.title })));
   const tally = await p.$eval(".citation-tally", (e) => e.textContent).catch(() => null);
   await context.close();
