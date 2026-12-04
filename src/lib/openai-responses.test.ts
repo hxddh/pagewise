@@ -1,0 +1,105 @@
+import { afterEach, describe, expect, it, vi } from "vitest";
+import { generateText, tool } from "ai";
+import { z } from "zod";
+
+/**
+ * OpenAI on the Responses API (v36). On Chat Completions, current OpenAI models
+ * cannot combine function tools with reasoning: the SDK refused gpt-6.2-astra
+ * outright and sent gpt-5.6 with reasoning "none" (docs/reviews/
+ * 2026-12-04-pagewise-dependency-review.md §2.1). These tests stub the network
+ * and read the request PageWise sends.
+ */
+afterEach(() => vi.unstubAllGlobals());
+
+const reply = (url: string) =>
+  url.endsWith("/responses")
+    ? {
+        id: "resp_x", object: "response", created_at: 0, model: "m",
+        output: [{ type: "message", id: "msg_x", role: "assistant", status: "completed", content: [{ type: "output_text", text: "ok", annotations: [] }] }],
+        usage: { input_tokens: 1, output_tokens: 1, total_tokens: 2 },
+      }
+    : { id: "x", object: "chat.completion", created: 0, model: "m", choices: [{ index: 0, message: { role: "assistant", content: "ok" }, finish_reason: "stop" }] };
+
+function capture() {
+  const seen: Array<{ url: string; body: Record<string, unknown> }> = [];
+  vi.stubGlobal("fetch", vi.fn(async (url: unknown, init?: RequestInit) => {
+    seen.push({ url: String(url), body: JSON.parse(String(init?.body)) });
+    return new Response(JSON.stringify(reply(String(url))), { status: 200, headers: { "content-type": "application/json" } });
+  }));
+  return seen;
+}
+
+const tools = { read: tool({ description: "read", inputSchema: z.object({ page: z.number() }), execute: async () => "x" }) };
+const openai = (model: string, baseURL = "") => ({ provider: "openai", model, apiKey: "sk-test", baseURL, thinkingEnabled: true }) as never;
+
+describe("OpenAI on the Responses API (v36)", () => {
+  it("sends gpt-5.6 with tools and its reasoning intact, stored nowhere", async () => {
+    const { resolveModel, providerOptionsFor } = await import("./llm");
+    const seen = capture();
+    const settings = openai("gpt-5.6");
+    const r = await generateText({ model: resolveModel(settings), prompt: "q", tools, reasoning: "high", providerOptions: providerOptionsFor(settings) } as never);
+    expect(seen[0]!.url).toMatch(/\/responses$/);
+    expect(seen[0]!.body.store).toBe(false);
+    expect((seen[0]!.body.reasoning as { effort?: string }).effort).toBe("high");
+    expect(seen[0]!.body.include).toContain("reasoning.encrypted_content");
+    expect((seen[0]!.body.tools as unknown[]).length).toBe(1);
+    expect(r.warnings?.some((w) => (w as { feature?: string }).feature === "reasoning") ?? false).toBe(false);
+  });
+
+  it("runs gpt-6.2-astra with tools, which Chat Completions refused", async () => {
+    const { resolveModel, providerOptionsFor } = await import("./llm");
+    const seen = capture();
+    const settings = openai("gpt-6.2-astra");
+    await expect(
+      generateText({ model: resolveModel(settings), prompt: "q", tools, reasoning: "high", providerOptions: providerOptionsFor(settings) } as never),
+    ).resolves.toBeTruthy();
+    expect(seen[0]!.url).toMatch(/\/responses$/);
+  });
+
+  it("keeps Chat Completions for every other provider, and for OpenAI behind another base URL", async () => {
+    const { usesResponsesApi, providerOptionsFor } = await import("./llm");
+    expect(usesResponsesApi({ provider: "openai", baseURL: "" })).toBe(true);
+    expect(usesResponsesApi({ provider: "openai", baseURL: "https://proxy.example.com/v1" })).toBe(false);
+    for (const provider of ["openrouter", "deepseek", "ollama", "custom"] as const) {
+      expect(usesResponsesApi({ provider, baseURL: "" }), provider).toBe(false);
+      expect(providerOptionsFor({ provider, baseURL: "" }), provider).toBeUndefined();
+    }
+  });
+});
+
+describe("OpenAI capabilities from the SDK's catalog (v36)", () => {
+  it("knows a current model sees, calls tools and reasons, with more than the 32k fallback", async () => {
+    await import("./llm"); // registers the catalog
+    const caps = await import("./model-capabilities");
+    expect(caps.isAgentMultimodalModel("openai", "gpt-6.2-astra")).toBe(true);
+    expect(caps.isThinkingCapableModel("openai", "gpt-6.2-astra")).toBe(true);
+    expect(caps.isToolModel("openai", "gpt-6.2-astra")).toBe(true);
+    expect(caps.modelContextTokens("openai", "gpt-6.2-astra")).toBe(200_000);
+  });
+
+  it("leaves other providers to the table", async () => {
+    await import("./llm");
+    const caps = await import("./model-capabilities");
+    expect(caps.isAgentMultimodalModel("openrouter", "openai/gpt-4o")).toBe(false);
+    expect(caps.isThinkingCapableModel("deepseek", "deepseek-v4-pro")).toBe(true);
+  });
+});
+
+describe("the agent's own call (v36)", () => {
+  it("passes store:false through prepareCall on OpenAI", async () => {
+    vi.resetModules();
+    vi.doMock("./settings", async (orig) => ({ ...(await orig<object>()), loadSettings: async () => openai("gpt-5.6") }));
+    const seen: Array<{ url: string; body: Record<string, unknown> }> = [];
+    vi.stubGlobal("fetch", vi.fn(async (url: unknown, init?: RequestInit) => {
+      seen.push({ url: String(url), body: JSON.parse(String(init?.body)) });
+      return new Response(JSON.stringify({ error: { message: "stub", type: "invalid_request_error" } }), { status: 400, headers: { "content-type": "application/json" } });
+    }));
+    const { createDocAgent } = await import("./agent");
+    const agent = createDocAgent();
+    const res = await agent.stream({ prompt: [{ role: "user", content: "q" }] } as never).catch(() => null);
+    if (res) for await (const _ of res.fullStream) void _;
+    vi.doUnmock("./settings");
+    expect(seen[0]?.url).toMatch(/\/responses$/);
+    expect(seen[0]?.body.store).toBe(false);
+  });
+});

@@ -55,6 +55,12 @@ export interface PageWiseMessageMetadata {
    */
   finishReason?: string;
   stoppedBy?: string;
+  /**
+   * What the provider SDK said it changed or could not do (v36), one line each:
+   * "compatibility reasoning — …". gpt-5.6 had its reasoning set to "none" with
+   * only such a warning, and nothing in the app read it.
+   */
+  warnings?: string[];
 }
 
 export type PageWiseUIMessage = UIMessage<PageWiseMessageMetadata>;
@@ -138,7 +144,15 @@ type StepEndEvent = {
   stepNumber: number;
   usage?: StepUsageInput;
   toolCalls?: Array<{ toolName: string }>;
+  warnings?: ReadonlyArray<{ type?: string; feature?: string; details?: string; message?: string }>;
 };
+
+/** One line per SDK warning: its kind, what it concerns, and what it says. */
+export function warningLine(w: { type?: string; feature?: string; details?: string; message?: string }): string {
+  const head = [w.type, w.feature].filter(Boolean).join(" ");
+  const said = w.details ?? w.message;
+  return said ? `${head} — ${said}` : head;
+}
 
 /** Build a usage metadata callback for `toUIMessageStream`. */
 export function createUsageMetadataTracker(model: string): {
@@ -156,6 +170,7 @@ export function createUsageMetadataTracker(model: string): {
 } {
   let firstTokenAt: number | undefined;
   const stepUsage: StepUsageEntry[] = [];
+  const warnings = new Set<string>();
   // Number of `finish-step` chunks seen so far; the Nth chunk (0-based) is the
   // downstream signal for real step index N. `onStepEnd` fires BEFORE the
   // matching `finish-step` chunk, so both populate the SAME entry — we upsert
@@ -193,10 +208,15 @@ export function createUsageMetadataTracker(model: string): {
       firstTokenAt = undefined;
       lastStepAt = undefined;
       stepUsage.length = 0;
+      warnings.clear();
       finishedSteps = 0;
       resetIndexUsageTracker();
     },
     onStepEnd: (event) => {
+      for (const w of event.warnings ?? []) {
+        const line = warningLine(w);
+        if (line) warnings.add(line);
+      }
       const toolNames = event.toolCalls
         ?.map((call) => call.toolName)
         .filter((name): name is string => Boolean(name));
@@ -264,6 +284,7 @@ export function createUsageMetadataTracker(model: string): {
           ...(stepUsage.length > 0 ? { stepUsage: [...stepUsage] } : {}),
           ...(part.finishReason ? { finishReason: part.finishReason } : {}),
           ...(part.stoppedBy ? { stoppedBy: part.stoppedBy } : {}),
+          ...(warnings.size > 0 ? { warnings: [...warnings] } : {}),
         };
       }
 

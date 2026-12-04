@@ -1,4 +1,4 @@
-import { createOpenAI } from "@ai-sdk/openai";
+import { createOpenAI, openaiModelCapabilities } from "@ai-sdk/openai";
 import type { LanguageModelV4CallOptions } from "@ai-sdk/provider";
 import { generateText, tool, type LanguageModel } from "ai";
 import { CONNECTION_TEST_TIMEOUT_MS } from "./agent-timeouts";
@@ -16,7 +16,7 @@ import {
   type LlmErrorKind,
   type TranslateFn,
 } from "./llm-errors";
-import { isVisionModel } from "./model-capabilities";
+import { isVisionModel, registerModelCatalog } from "./model-capabilities";
 import { generateVisionText } from "./vision-api";
 import {
   DEFAULT_SETTINGS,
@@ -383,8 +383,61 @@ export function providerFetch(settings: LlmSettings): typeof fetch | undefined {
 }
 
 /**
- * All PageWise providers speak the OpenAI Chat Completions API.
- * createOpenAI()(id) targets the Responses API (/responses) — wrong for DeepSeek etc.
+ * OpenAI's own model catalog, from the SDK (v36): whether a model sees images,
+ * calls tools and reasons, for the OpenAI provider. Kept current by SDK
+ * updates — the hand-written table stopped at the gpt-4o generation, and a
+ * current model fell back to "text only, no reasoning, 32k". A value the
+ * catalog marks unknown (or conditional) is left to the table and rules.
+ */
+const definite = (v: unknown): boolean | undefined => (v === true ? true : v === false ? false : undefined);
+registerModelCatalog((provider, model) => {
+  if (provider !== "openai" || !model) return undefined;
+  const endpoints = openaiModelCapabilities(model)?.endpoints;
+  const language = (endpoints?.responses ?? endpoints?.chat)?.capabilities;
+  if (!language) return undefined;
+  return {
+    vision: definite(language.inputs.image),
+    tools: definite(language.tools.usage),
+    reasoning: definite(language.reasoning.support),
+  };
+});
+
+/**
+ * Whether this connection uses OpenAI's Responses API (v36): the OpenAI
+ * provider, talking to OpenAI itself. Every other provider — and an OpenAI
+ * provider pointed at a proxy or a compatible service, which may not serve
+ * `/responses` — speaks Chat Completions, as before.
+ *
+ * Why OpenAI moved: current OpenAI models cannot combine function tools with
+ * reasoning on Chat Completions, and PageWise's agent always sends tools. The
+ * SDK refused `gpt-6.2-astra` and three others outright ("use the Responses API
+ * instead") and set reasoning to "none" for `gpt-5.6` and ten others, with only
+ * a warning (docs/reviews/2026-12-04-pagewise-dependency-review.md §2.1).
+ */
+export function usesResponsesApi(settings: Pick<LlmSettings, "provider" | "baseURL">): boolean {
+  if (settings.provider !== "openai") return false;
+  try {
+    return new URL(resolveBaseURL(settings as LlmSettings)).hostname === "api.openai.com";
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * Per-call provider options (v36). On the Responses API, `store: false`: by
+ * default OpenAI keeps the conversation on its servers, and PageWise sends
+ * nothing anywhere it does not have to. The SDK then asks for reasoning as
+ * encrypted content so it can be passed between a run's steps.
+ */
+export function providerOptionsFor(
+  settings: Pick<LlmSettings, "provider" | "baseURL">,
+): { openai: { store: false } } | undefined {
+  return usesResponsesApi(settings) ? { openai: { store: false } } : undefined;
+}
+
+/**
+ * The model for a connection: the Responses API for OpenAI itself (see
+ * `usesResponsesApi`), Chat Completions for everything else.
  */
 export function resolveModel(settings: LlmSettings = DEFAULT_SETTINGS): LanguageModel {
   const preset =
@@ -403,7 +456,7 @@ export function resolveModel(settings: LlmSettings = DEFAULT_SETTINGS): Language
     fetch: providerFetch(settings),
   });
 
-  return client.chat(modelId);
+  return usesResponsesApi(settings) ? client.responses(modelId) : client.chat(modelId);
 }
 
 /** Minimal valid JPEG for scan-model connectivity checks. */
@@ -473,6 +526,7 @@ export async function testConnection(
     const { text } = await generateText({
       model: resolveModel(settings),
       reasoning: resolveReasoning(settings),
+      providerOptions: providerOptionsFor(settings),
       tools: {
         ping: tool({
           description: "Health check — reply with pong",

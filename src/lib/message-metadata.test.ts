@@ -168,3 +168,17 @@ describe("why a run stopped (v35)", () => {
     expect(meta).toMatchObject({ finishReason: "length", stoppedBy: "model" });
   });
 });
+
+describe("what the SDK said it changed (v36)", () => {
+  it("keeps each step's warnings with the answer, once each", async () => {
+    const { createUsageMetadataTracker } = await import("./message-metadata");
+    const tracker = createUsageMetadataTracker("m");
+    tracker.reset();
+    tracker.messageMetadata({ part: { type: "start" } });
+    const forced = { type: "compatibility", feature: "reasoning", details: 'reasoning effort set to "none".' };
+    tracker.onStepEnd({ stepNumber: 0, warnings: [forced] });
+    tracker.onStepEnd({ stepNumber: 1, warnings: [forced, { type: "unsupported", feature: "topK" }] });
+    const meta = tracker.messageMetadata({ part: { type: "finish", totalUsage: {} } });
+    expect(meta?.warnings).toEqual(['compatibility reasoning — reasoning effort set to "none".', "unsupported topK"]);
+  });
+});
