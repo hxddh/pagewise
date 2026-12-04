@@ -60,10 +60,26 @@ describe("OpenAI on the Responses API (v36)", () => {
     const { usesResponsesApi, providerOptionsFor } = await import("./llm");
     expect(usesResponsesApi({ provider: "openai", baseURL: "" })).toBe(true);
     expect(usesResponsesApi({ provider: "openai", baseURL: "https://proxy.example.com/v1" })).toBe(false);
+    expect(usesResponsesApi({ provider: "openai", baseURL: "", model: "gpt-3.5-turbo" })).toBe(true);
+    expect(usesResponsesApi({ provider: "openai", baseURL: "", model: "gpt-4" })).toBe(true);
     for (const provider of ["openrouter", "deepseek", "ollama", "custom"] as const) {
       expect(usesResponsesApi({ provider, baseURL: "" }), provider).toBe(false);
       expect(providerOptionsFor({ provider, baseURL: "" }), provider).toBeUndefined();
     }
+  });
+});
+
+describe("OpenAI models served on Chat Completions only (v36)", () => {
+  it("keeps gpt-3.5-turbo-16k and the audio and search previews on Chat Completions", async () => {
+    const { resolveModel, providerOptionsFor, usesResponsesApi } = await import("./llm");
+    for (const model of ["gpt-3.5-turbo-16k", "gpt-4o-search-preview", "gpt-4o-mini-audio-preview-2024-12-17"]) {
+      expect(usesResponsesApi({ provider: "openai", baseURL: "", model }), model).toBe(false);
+    }
+    const seen = capture();
+    const settings = openai("gpt-3.5-turbo-16k");
+    await generateText({ model: resolveModel(settings), prompt: "q", tools, providerOptions: providerOptionsFor(settings) } as never);
+    expect(seen[0]!.url).toMatch(/\/chat\/completions$/);
+    expect(seen[0]!.body.store).toBeUndefined();
   });
 });
 

@@ -414,13 +414,30 @@ registerModelCatalog((provider, model) => {
  * instead") and set reasoning to "none" for `gpt-5.6` and ten others, with only
  * a warning (docs/reviews/2026-12-04-pagewise-dependency-review.md §2.1).
  */
-export function usesResponsesApi(settings: Pick<LlmSettings, "provider" | "baseURL">): boolean {
+export function usesResponsesApi(settings: OpenAiRouting): boolean {
   if (settings.provider !== "openai") return false;
   try {
-    return new URL(resolveBaseURL(settings as LlmSettings)).hostname === "api.openai.com";
+    if (new URL(resolveBaseURL(settings as LlmSettings)).hostname !== "api.openai.com") return false;
   } catch {
     return false;
   }
+  return !isChatOnlyOpenAiModel(settings.model?.trim() || PROVIDER_PRESETS.openai.defaultModel);
+}
+
+type OpenAiRouting = Pick<LlmSettings, "provider" | "baseURL"> & { model?: string };
+
+/**
+ * Models OpenAI serves on Chat Completions only. The SDK's catalog is asked
+ * first; it does not list undocumented models, so the ones its own model
+ * definitions mark chat-only — `gpt-3.5-turbo-16k` and the audio and search
+ * previews — are named here as well.
+ */
+const CHAT_ONLY_OPENAI_MODEL = /^gpt-3\.5-turbo-16k(?:$|-)|-(?:audio|search)-preview(?:$|-)/;
+
+function isChatOnlyOpenAiModel(model: string): boolean {
+  const endpoints = openaiModelCapabilities(model)?.endpoints;
+  if (endpoints) return !endpoints.responses && !!endpoints.chat;
+  return CHAT_ONLY_OPENAI_MODEL.test(model);
 }
 
 /**
@@ -430,7 +447,7 @@ export function usesResponsesApi(settings: Pick<LlmSettings, "provider" | "baseU
  * encrypted content so it can be passed between a run's steps.
  */
 export function providerOptionsFor(
-  settings: Pick<LlmSettings, "provider" | "baseURL">,
+  settings: OpenAiRouting,
 ): { openai: { store: false } } | undefined {
   return usesResponsesApi(settings) ? { openai: { store: false } } : undefined;
 }
