@@ -34,7 +34,7 @@ describe("typing an API key with a pause", () => {
       <AssistantSettings />,
     );
     await waitFor(() => expect(container.querySelector(".settings-card")).toBeTruthy());
-    const adv = container.querySelector<HTMLButtonElement>('button[aria-label="settings.advancedSection"]')!;
+    const adv = container.querySelector<HTMLButtonElement>('button[aria-label="settings.connection"]')!;
     await act(async () => { adv.click(); });
     const input = await waitFor(() => {
       const el = container.querySelector<HTMLInputElement>('input[type="password"]');

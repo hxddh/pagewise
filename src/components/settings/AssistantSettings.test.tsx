@@ -87,7 +87,7 @@ const LABEL: Record<string, string> = { openai: "OpenAI", deepseek: "DeepSeek" }
 
 async function openAdvanced(container: HTMLElement) {
   const button = container.querySelector<HTMLButtonElement>(
-    `button[aria-label="settings.advancedSection"]`,
+    `button[aria-label="settings.connection"]`,
   );
   if (!button) throw new Error("no advanced disclosure button");
   await act(async () => {

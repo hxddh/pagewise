@@ -231,6 +231,13 @@ await page.waitForTimeout(400);
 await page.keyboard.press("Control+,");
 await page.waitForTimeout(1200);
 await shoot(page, "05-settings");
+// The assistant's card with its Connection open (37.0): model, connection,
+// and what the connection holds — provider, key, the test.
+await page.getByRole("button", { name: /^connection$/i }).click();
+await page.waitForTimeout(400);
+await page.locator(".settings-card").filter({ hasText: /assistant model/i }).scrollIntoViewIfNeeded();
+await page.waitForTimeout(300);
+await shoot(page, "05b-settings-assistant");
 await page.keyboard.press("Escape");
 await page.waitForTimeout(600);
 

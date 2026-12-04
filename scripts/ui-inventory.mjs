@@ -316,11 +316,11 @@ await p.keyboard.press("Escape");
 //
 // 18.0 collapsed "General" and "AI Provider" into a single surface (three
 // groups: appearance, reading, assistant). The gate counts the everyday rows
-// with the assistant's Advanced disclosure closed — which is how the page
+// with the assistant's Connection disclosure closed — which is how the page
 // opens — so a control added to the everyday surface has to fit the budget.
 await p.keyboard.press("Control+,");
 await p.waitForTimeout(800);
-// `.settings-row` too: the model row and the Advanced row (21.0).
+// `.settings-row` too: the model row and the Connection row (21.0, 37.0).
 const rowSelector = ".settings-row-toggle, .settings-pill-row, .ui-field, .settings-row";
 const countRows = () => p.$$eval(rowSelector, visible);
 await p.getByRole("tab", { name: /general/i }).click().catch(() => p.getByText(/^General$/).first().click());
@@ -329,6 +329,15 @@ const settingsRows = await countRows();
 // The assistant group is where the model lives now; without it the count above
 // could pass on a page that had lost its configuration surface entirely.
 const assistantGroup = await p.getByText(/^Assistant$/).count();
+// 37.0: no catch-all "Advanced" row; the connection row says who it connects
+// to and whether a key is saved, not a URL.
+const advancedRows = await p.locator(".settings-row-title").filter({ hasText: /^Advanced$/ }).count();
+const connectionHint = await p
+  .locator(".settings-row")
+  .filter({ has: p.locator(".settings-row-title", { hasText: /^Connection$/ }) })
+  .locator(".settings-row-hint")
+  .textContent()
+  .catch(() => null);
 await b.close();
 
 const results = {
@@ -340,6 +349,8 @@ const results = {
   "the export dialog offers three": dialogChoices === 3,
   "settings: at most 12 rows": settingsRows <= 12,
   "settings: the assistant group is on the page": assistantGroup >= 1,
+  "settings: no catch-all Advanced row": advancedRows === 0,
+  "settings: the connection names its provider and key, not a URL": /OpenAI · key saved/.test(connectionHint ?? ""),
   "citations in at most three levels": chipLevels.filter((l) => l !== "cite-level-none").length <= 3,
   "the line counts 3 sentences, not 4 citations": tallyTotal === 3 && chips === 4,
   "the margin column reserves width when the panel is closed: page ≥ 1090": pageClosed.width >= 1090,
