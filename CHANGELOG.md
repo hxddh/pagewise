@@ -6,6 +6,10 @@ Each round of work takes a new major number: v23 is 23.0.0. The v22 round was th
 
 ## [Unreleased]
 
+## [36.0.0] - 2026-12-04
+
+v36, "OpenAI on its own API" — against api.openai.com PageWise now speaks the Responses API with `store: false`, so OpenAI keeps no copy of the conversation and reasoning models can use tools with reasoning on; OpenAI model abilities come from the SDK's catalog; filled forms in non-Latin scripts reach the page text again. No new face, setting, tool or package. Platforms unchanged: macOS 14+ on Apple Silicon, Windows x64, Linux x64. `faces: 12`, `tabs: 7`, `commands: 10`, `scanKnobs: 2`, `settingsRows: 7`, `copyKeys: 505`, `cssLines: 6,418` unchanged; `srcLines` 50,512 → 50,620. Not yet confirmed with a live OpenAI call at release time; the request shape is pinned by tests against the SDK.
+
 - **OpenAI runs on the Responses API, with nothing stored** (`src/lib/llm.ts`, `src/lib/agent.ts`). Against api.openai.com the agent, the connection test and every follow-up now use the Responses API with `store: false`: OpenAI keeps no copy of the conversation, and the model's reasoning is carried between steps encrypted instead. On Chat Completions, newer reasoning models refused tools with reasoning on, or dropped the reasoning setting with a warning; both are fixed, each with a test that fails before the change. A custom base URL (a proxy, Azure, a local server) still speaks Chat Completions, as do the other providers.
 - **OpenAI model abilities come from the SDK's catalog** (`src/lib/model-capabilities.ts`, `src/lib/llm.ts`). Whether a model reads images, calls tools or reasons is looked up in @ai-sdk/openai's model catalog first, so a model released after this version is recognised without an edit here; the name patterns remain the fallback. The catalog loads with the AI code, not at start-up.
 - **What the SDK changed is kept with the answer** (`src/lib/message-metadata.ts`). When the SDK drops or adjusts a setting the model does not take (a temperature, a reasoning effort), its warning is saved in the answer's metadata instead of being lost.
