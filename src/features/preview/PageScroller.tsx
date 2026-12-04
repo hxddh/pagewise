@@ -38,9 +38,10 @@ const DOT_PADDING = 24;
  * (`preview.css`), so the column arrives as the panel leaves — one movement,
  * not a page that first narrows for a column and then grows as the panel
  * finishes leaving. (188 since the collapsed panel's 52px dock left in v31.1:
- * the page kept that width.)
+ * the page kept that width.) 240 since 38.0: at 188 a card was about 160px of
+ * text, four or five words a line, and three lines held one short clause.
  */
-const COLUMN_PADDING = 188;
+const COLUMN_PADDING = 240;
 const MIN_ZOOM = 0.25;
 const MAX_ZOOM = 4;
 /** Below this, a scroll is treated as reading rather than seeking. */

@@ -364,6 +364,19 @@ export function WorkspaceHeader({
           />
         )}
         <div className="header-actions">
+          {/* The conversation, one press away while the answers sit in the margin (38.0): until
+              then its only way in was a row inside ⋯, and a first-time reader never found it. */}
+          {chrome && !chrome.agentOpen && (
+            <Button
+              variant="ghost" size="md" icon
+              className="toolbar-btn header-show-agent"
+              onClick={chrome.onToggleAgent}
+              aria-label={t("agent.showPanel")}
+              title={`${t("agent.showPanel")} (${mod}\\)`}
+            >
+              <PanelRightOpen size={16} aria-hidden />
+            </Button>
+          )}
           <Button
             ref={moreBtnRef}
             variant="ghost" size="md" icon

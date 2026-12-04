@@ -282,7 +282,19 @@ await composer.click();
 await composer.fill("Compare the two lines on page 1.");
 await page.keyboard.press("Enter");
 await page.waitForTimeout(6000);
+// The typography is the panel's: margin mode keeps the answer beside the page, so open the
+// conversation first (until 38.0 this shot showed the margin and said "typography").
+const showPanel = page.getByRole("button", { name: /^show assistant panel$/i }).first();
+const openedPanel = await showPanel.isVisible().catch(() => false);
+if (openedPanel) {
+  await showPanel.click();
+  await page.waitForTimeout(800);
+}
 await shoot(page, "07b-answer-typography");
+if (openedPanel) {
+  await page.keyboard.press("Control+Backslash");
+  await page.waitForTimeout(600);
+}
 
 // The record, written and then placed. Turn 3 calls `record`; turn 4 is
 // the sentence that follows it.
