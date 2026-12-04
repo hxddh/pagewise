@@ -7,7 +7,7 @@ Each round of work takes a new major number: v23 is 23.0.0. The v22 round was th
 ## [Unreleased]
 
 - **Filled forms in Chinese and other non-Latin scripts reach the page text again** (`src-tauri/Cargo.toml`, `src-tauri/src/inspect.rs`). A form field's name or value written as a UTF-16 text string — how a non-ASCII form is filled — was decoded as raw bytes, and the value vanished from what the assistant reads and quotes. pdf-inspector 1.27.2 decodes it; a regression test builds such a form and fails on 1.27.1.
-- **Dependencies** (`docs/reviews/2026-12-04-pagewise-dependency-review.md`): pdf-inspector 1.27.2 (app and both eval crates), ai 7.1.0 / @ai-sdk/openai 4.0.129 / @ai-sdk/react 4.0.195 (regenerating moves to "submitted" at once), lucide-react 1.87.0; for development jsdom 31, oxc-transform-react 0.158, playwright 1.65.2.
+- **Dependencies** (`docs/reviews/2026-12-04-pagewise-dependency-review.md`): pdf-inspector 1.27.2 (app and both eval crates), ai 7.1.0 / @ai-sdk/openai 4.0.129 / @ai-sdk/react 4.0.195 (regenerating moves to "submitted" at once), lucide-react 1.87.0; for development jsdom 31, oxc-transform-react 0.156 (the newest @vitejs/plugin-react 6.3.1 accepts; 0.158 fails `npm ci`), playwright 1.65.2.
 
 ## [35.0.0] - 2026-12-03
 

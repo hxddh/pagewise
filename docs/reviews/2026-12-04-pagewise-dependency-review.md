@@ -21,7 +21,7 @@
    - 非 ASCII 的表单值几乎都以 UTF-16BE 存储。1.27.1 把它当原始字节解码；在 PageWise 里这个值**整个消失**。用同一份文件实测：1.27.1 页面文本只有 `Contract form`；1.27.2 是 `金额: 合同金额 1,500元`。
    - 升级只动一个依赖号，**建议尽快升**。
 
-3. **其余新版本都是安全的小升级，已逐个实测**：`ai` 7.1.0 / `@ai-sdk/openai` 4.0.129 / `@ai-sdk/react` 4.0.195（PageWise 用到的 API 全部还在；修了"重新生成时状态同步切到 submitted"），`lucide-react` 1.87，以及 v35 留下的 `jsdom` 31、`oxc-transform-react` 0.158、`playwright` 1.65.2（1,627 条测试、构建、`ui:inventory` 18/18 全过）。
+3. **其余新版本都是安全的小升级，已逐个实测**：`ai` 7.1.0 / `@ai-sdk/openai` 4.0.129 / `@ai-sdk/react` 4.0.195（PageWise 用到的 API 全部还在；修了"重新生成时状态同步切到 submitted"），`lucide-react` 1.87，以及 v35 留下的 `jsdom` 31、`oxc-transform-react` 0.156（**不是** 0.158，见 §2.3 的更正）、`playwright` 1.65.2（1,627 条测试、构建、`ui:inventory` 18/18 全过）。
 
 4. **仍然卡在上游、本轮不能做的**：`lopdf` 0.47 和 `oar-ocr` 0.11（`pdf-inspector` 1.27.2 仍钉 `lopdf 0.45`、`oar-ocr 0.9.1`、`ort =2.0.0-rc.13`）；ONNX Runtime 1.32 的收益**没测成**（§2.4：在这里直接加载从 PyPI 下载、未固定哈希的原生库被拒绝，应放到 CI 里按哈希固定后测）。
 
@@ -36,7 +36,7 @@
 | @ai-sdk/react | 4.0.193 | 4.0.195 | 跟随 ai 7.1.0（精确钉版本，必须一起升） | 升 |
 | lucide-react | 1.86.0 | 1.87.0 | 图标 | 升 |
 | jsdom（dev） | 30.1.3 | 31.0.1 | 大版本 | 升（实测 1,627 条全过） |
-| oxc-transform-react（dev，承载 React Compiler） | 0.152 | 0.158 | — | 升（实测测试 + 构建通过） |
+| oxc-transform-react（dev，承载 React Compiler） | 0.152 | 0.158 | `@vitejs/plugin-react` 6.3.1（最新）的对等依赖要求 `<0.157.0` | 升到 **0.156**（§2.3 更正） |
 | playwright（dev） | 1.64 | 1.65.2 | — | 升（实测 `ui:inventory` 18/18；CI 自装匹配的 Chromium，`ci.yml:233`） |
 | **pdf-inspector** | 1.27.1 | **1.27.2** | 唯一源码改动：表单字段名和值按 PDF 文本字符串解码（UTF-16BE） | **尽快升**（§2.2） |
 | tauri 及插件、lopdf、image、rayon、keyring、pdfjs-dist、react、radix-ui、zod、vite、typescript | — | 无新版 | — | 不变 |
@@ -86,7 +86,8 @@
 ### 2.3 安全的小升级（已实测）
 
 - **`ai` 7.1.0**：PageWise 用到的导出（`experimental_createSteering`、`Experimental_Steering*`、`ToolLoopAgent`、`InvalidToolInputError`、`StopCondition`、`ToolCallRepairFunction`、`convertToModelMessages`、`toUIMessageStream`、`smoothStream`、`isStepCount`、超时里的 `firstChunkMs`/`chunkMs`）都在。7.1.0 列出的新能力里，`firstChunkMs`、`streamRetries`、按步覆盖调用设置、steering 都已经在用；`toolCallConcurrency`、`toolSearch`、code mode、`experimental_decide`、批处理、实时语音、`WorkflowAgent` 与 PageWise 无关（`experimental_decide` 会把 v33 删掉的"让模型裁判"带回来，不做）。`onStepError` 可以和 §2.1 第 4 条一起考虑。
-- **`jsdom` 31 / `oxc-transform-react` 0.158 / `playwright` 1.65.2**：临时装上后全量测试 1,627 条通过、`npm run build`（含预检与分包体积门）通过、`ui:inventory` 18/18；已还原。
+- **`jsdom` 31 / `oxc-transform-react` / `playwright` 1.65.2**：临时装上后全量测试 1,627 条通过、`npm run build`（含预检与分包体积门）通过、`ui:inventory` 18/18；已还原。
+- **更正（同日，CI 发现）**：`oxc-transform-react` 0.158 在本地 `npm install` 时装上了，但 CI 的严格 `npm ci` 拒绝：`@vitejs/plugin-react` 6.3.1（当前最新）把它声明为 `>=0.152.0 <0.157.0` 的可选对等依赖。本地验证漏了 `npm ci` 这一步。改为 0.156.0（允许范围内最新），`npm ci`、全量测试、构建均通过。等 plugin-react 放宽范围再升。
 
 ### 2.4 没测成的
 
@@ -98,7 +99,7 @@
 
 ## 3. 建议的顺序
 
-1. **立即（可以随下一个版本，也可以单独一个小 PR）**：`pdf-inspector` 1.27.2 + 回归测试；`ai` / `@ai-sdk/openai` / `@ai-sdk/react` / `lucide-react` 一起升；`jsdom` 31、`oxc-transform-react` 0.158、`playwright` 1.65.2。
+1. **立即（可以随下一个版本，也可以单独一个小 PR）**：`pdf-inspector` 1.27.2 + 回归测试；`ai` / `@ai-sdk/openai` / `@ai-sdk/react` / `lucide-react` 一起升；`jsdom` 31、`oxc-transform-react` 0.156、`playwright` 1.65.2。
 2. **下一个大版本的主项**：§2.1——`openai` 走 Responses API（`store: false`）、能力改用 `openaiModelCapabilities()`、补上下文窗口、显示 SDK 警告。需要一个真实 OpenAI key 做端到端验证。
 3. **CI spike（只出数据）**：ONNX Runtime 1.32、PP-OCRv6 Medium，按哈希固定后跑 `eval/ocr.eval.ts` 对比。
 4. **继续等上游**：lopdf 0.47、oar-ocr 0.11（等 pdf-inspector 升级）。

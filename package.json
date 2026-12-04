@@ -62,7 +62,7 @@
     "@vitejs/plugin-react": "^6.3.1",
     "hyphen": "^1.14.1",
     "jsdom": "^31.0.1",
-    "oxc-transform-react": "^0.158.0",
+    "oxc-transform-react": "^0.156.0",
     "playwright": "^1.65.2",
     "typescript": "^7.0.2",
     "vite": "^8.4.1",
