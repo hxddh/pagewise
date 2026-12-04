@@ -23,10 +23,10 @@ describe("a settled margin answer is brought into view (37.0)", () => {
     const moving = card(56);
     let frames = 0;
     moving.getBoundingClientRect = () => {
-      const top = (frames += 1) <= 1 ? 56 : 1349;
+      const top = (frames += 1) <= 3 ? 56 : 1349;
       return { top, bottom: top + 40, left: 0, right: 0, width: 0, height: 40, x: 0, y: top, toJSON() {} };
     };
-    const { rerender } = renderHook(({ busy }) => useRevealSettledAnswer("a1", busy, () => moving), {
+    const { rerender } = renderHook(({ busy }) => useRevealSettledAnswer("a1", busy, () => [moving]), {
       initialProps: { busy: true },
     });
     rerender({ busy: false });
@@ -35,7 +35,7 @@ describe("a settled margin answer is brought into view (37.0)", () => {
 
   it("scrolls to the answer's card when it settles below the fold", () => {
     const below = card(1349);
-    const { rerender } = renderHook(({ busy }) => useRevealSettledAnswer("a1", busy, () => below), {
+    const { rerender } = renderHook(({ busy }) => useRevealSettledAnswer("a1", busy, () => [below]), {
       initialProps: { busy: true },
     });
     expect(below.scrollIntoView).not.toHaveBeenCalled();
@@ -45,7 +45,7 @@ describe("a settled margin answer is brought into view (37.0)", () => {
 
   it("leaves the page alone when the card is already in view", () => {
     const visible = card(300);
-    const { rerender } = renderHook(({ busy }) => useRevealSettledAnswer("a1", busy, () => visible), {
+    const { rerender } = renderHook(({ busy }) => useRevealSettledAnswer("a1", busy, () => [visible]), {
       initialProps: { busy: true },
     });
     rerender({ busy: false });
@@ -54,7 +54,7 @@ describe("a settled margin answer is brought into view (37.0)", () => {
 
   it("never moves the page for an answer that was already settled", () => {
     const below = card(1349);
-    const { rerender } = renderHook(({ busy }) => useRevealSettledAnswer("a1", busy, () => below), {
+    const { rerender } = renderHook(({ busy }) => useRevealSettledAnswer("a1", busy, () => [below]), {
       initialProps: { busy: false },
     });
     rerender({ busy: false });
@@ -65,12 +65,34 @@ describe("a settled margin answer is brought into view (37.0)", () => {
     const frames: FrameRequestCallback[] = [];
     vi.stubGlobal("requestAnimationFrame", (cb: FrameRequestCallback) => frames.push(cb));
     const below = card(1349);
-    const { rerender } = renderHook(({ busy }) => useRevealSettledAnswer("a1", busy, () => below), {
+    const { rerender } = renderHook(({ busy }) => useRevealSettledAnswer("a1", busy, () => [below]), {
       initialProps: { busy: true },
     });
     rerender({ busy: false });
     window.dispatchEvent(new WheelEvent("wheel"));
     while (frames.length) frames.shift()!(0);
     expect(below.scrollIntoView).not.toHaveBeenCalled();
+  });
+
+  it("stays put when the answer's card on this page is in view, though a neighbour's is not (Codex, #220)", () => {
+    const above = card(-1200);
+    const here = card(300);
+    const { rerender } = renderHook(({ busy }) => useRevealSettledAnswer("a1", busy, () => [above, here]), {
+      initialProps: { busy: true },
+    });
+    rerender({ busy: false });
+    expect(above.scrollIntoView).not.toHaveBeenCalled();
+    expect(here.scrollIntoView).not.toHaveBeenCalled();
+  });
+
+  it("brings in the nearest card when none is in view", () => {
+    const farAbove = card(-3000);
+    const justBelow = card(1000);
+    const { rerender } = renderHook(({ busy }) => useRevealSettledAnswer("a1", busy, () => [farAbove, justBelow]), {
+      initialProps: { busy: true },
+    });
+    rerender({ busy: false });
+    expect(justBelow.scrollIntoView).toHaveBeenCalledTimes(1);
+    expect(farAbove.scrollIntoView).not.toHaveBeenCalled();
   });
 });

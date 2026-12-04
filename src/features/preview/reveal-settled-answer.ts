@@ -14,7 +14,7 @@ import { useEffect, useRef } from "react";
 export function useRevealSettledAnswer(
   messageId: string | null,
   busy: boolean,
-  find: (messageId: string) => HTMLElement | null = findAnswerCard,
+  find: (messageId: string) => readonly HTMLElement[] = findAnswerCards,
 ): void {
   const wasBusy = useRef(busy);
   useEffect(() => {
@@ -28,7 +28,7 @@ export function useRevealSettledAnswer(
     // or presses a key meanwhile has chosen where to look; leave them there.
     let frame = 0;
     let tries = 0;
-    let lastTop: number | null = null;
+    let lastTops = "";
     let still = 0;
     let stopped = false;
     const stop = () => {
@@ -38,13 +38,18 @@ export function useRevealSettledAnswer(
     };
     const look = () => {
       if (stopped) return;
-      const card = find(messageId);
-      const top = card ? card.getBoundingClientRect().top : null;
-      still = top !== null && top === lastTop ? still + 1 : 0;
-      lastTop = top;
-      if (card && still >= 2 && !inViewport(card)) {
+      // An answer citing two pages has a card on each, and the scroller
+      // mounts neighbouring pages too: one already on screen means the reader
+      // is looking at the answer, and otherwise the nearest one is brought in.
+      const cards = find(messageId);
+      const tops = cards.map((c) => c.getBoundingClientRect().top).join(",");
+      still = cards.length > 0 && tops === lastTops ? still + 1 : 0;
+      lastTops = tops;
+      // A card in view is not a reason to stop watching: one has drawn there
+      // for two frames before moving down.
+      if (still >= 2 && !cards.some(inViewport)) {
         stop();
-        card.scrollIntoView({ block: "center", behavior: "smooth" });
+        nearest(cards).scrollIntoView({ block: "center", behavior: "smooth" });
         return;
       }
       if ((tries += 1) < 120) frame = requestAnimationFrame(look);
@@ -58,10 +63,21 @@ export function useRevealSettledAnswer(
 
 const READER_MOVES = ["wheel", "touchmove", "keydown", "pointerdown"] as const;
 
-function findAnswerCard(messageId: string): HTMLElement | null {
-  return document.querySelector<HTMLElement>(
-    `.gutter-note[data-gutter-kind="answer"][data-gutter-id="${CSS.escape(messageId)}"]`,
-  );
+function findAnswerCards(messageId: string): HTMLElement[] {
+  return [
+    ...document.querySelectorAll<HTMLElement>(
+      `.gutter-note[data-gutter-kind="answer"][data-gutter-id="${CSS.escape(messageId)}"]`,
+    ),
+  ];
+}
+
+/** The card the shortest scroll away from the window. */
+function nearest(cards: readonly HTMLElement[]): HTMLElement {
+  const distance = (el: HTMLElement) => {
+    const r = el.getBoundingClientRect();
+    return r.bottom <= 0 ? -r.bottom : r.top - window.innerHeight;
+  };
+  return cards.reduce((best, c) => (distance(c) < distance(best) ? c : best));
 }
 
 export function inViewport(el: Element): boolean {
