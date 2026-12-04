@@ -9,6 +9,12 @@ import { getMarks, pagesWithMarks } from "../../mark-store";
 import { describeLabels } from "../../page-labels";
 import * as R from "../reading";
 import type { ReadBudget } from "../reading";
+import { getAgentRunAbortSignal } from "../../agent-abort";
+import { loadSettings } from "../../settings";
+import { providerOptionsFor, resolveModel } from "../../llm";
+import { sectionMap } from "../../section-map-build";
+import { sectionMapFor } from "../../section-map-store";
+import { pageSpan, type MappedSection } from "../../../document/section-map";
 
 /**
  * The `outline` tool: the document's structure and where things are. Local and
@@ -33,11 +39,17 @@ export function createOutlineTool(
           .boolean()
           .optional()
           .describe("Every page's character count — large; the summary already has the totals."),
+        sections: z
+          .boolean()
+          .optional()
+          .describe(
+            "A one- or two-sentence summary of every section, with its pages: for a question about the whole of a long document. Built once with a model call per section, then kept for this document.",
+          ),
       }),
       contextSchema: R.docToolContextSchema,
       execute: R.bindToolExecute(
         () => budget.gen,
-        async ({ previews = false, pageStats = false }, options, runGen) => {
+        async ({ previews = false, pageStats = false, sections = false }, options, runGen) => {
           const path = R.activeDocPath(options);
           // During fast-shell extraction the cache holds empty pages and no outline.
           await waitForDocumentExtraction(path);
@@ -64,6 +76,34 @@ export function createOutlineTool(
               })
             : rawBookmarks;
           const pageLabelsNote = describeLabels(doc.pageLabels ?? null);
+          // The section map (38.0): returned whenever one is kept — it is free
+          // then — and built when asked for.
+          let map: MappedSection[] | null = sectionMapFor(path);
+          let mapNote: string | undefined;
+          if (sections && !map) {
+            try {
+              const got = await sectionMap(
+                {
+                  path,
+                  identity: doc.identity,
+                  stamp: doc.stamp,
+                  totalPages: doc.totalPages || pages.length,
+                  pages,
+                  headings: rawBookmarks,
+                },
+                async () => {
+                  const settings = await loadSettings();
+                  return { model: resolveModel(settings), providerOptions: providerOptionsFor(settings) };
+                },
+                getAgentRunAbortSignal(),
+              );
+              map = got.sections;
+              if (got.built) mapNote = `Built now, ${got.sections.length} model calls; kept for this document.`;
+            } catch (e) {
+              if (getAgentRunAbortSignal()?.aborted) throw e;
+              mapNote = `The section map could not be built: ${e instanceof Error ? e.message : String(e)}`.slice(0, 300);
+            }
+          }
           const figurePages = pagesWithFigures(doc.figures);
           const linkPages = pagesWithLinks(doc.links);
           const markPages = pagesWithMarks(path);
@@ -90,6 +130,17 @@ export function createOutlineTool(
             // cached prefix on every remaining step.
             ...(statsOmitted > 0 ? { pageStatsOmitted: statsOmitted } : {}),
             ...(bookmarks.length > 0 ? { bookmarks } : {}),
+            ...(map && map.length > 0
+              ? {
+                  sectionMap: map.map((m) => ({
+                    ...(m.title ? { title: m.title } : {}),
+                    pages: pageSpan(m),
+                    ...(m.summary ? { summary: m.summary } : {}),
+                  })),
+                  sectionMapNote: `${mapNote ? `${mapNote} ` : ""}Summaries written by a model from each section's text, for finding your way: read the pages before stating or citing anything from them.`,
+                }
+              : {}),
+            ...(!map?.length && mapNote ? { sectionMapNote: mapNote } : {}),
             ...(pageLabelsNote ? { pageLabelsNote } : {}),
             // Tables must be read whole — a reflowed table merges neighbouring
             // numbers into one wrong number.

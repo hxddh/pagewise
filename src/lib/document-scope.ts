@@ -25,6 +25,7 @@ import { flushFindingStore, forgetFindings } from "./finding-store";
 import { clearDocumentIndexState } from "./index-events";
 import { flushMarkStore, forgetMarks } from "./mark-store";
 import { forgetIndexIdentity } from "./index-store";
+import { forgetSectionMap } from "./section-map-store";
 import { disposeDocumentResources, setActivePdfPath } from "./pdf";
 import { forgetOcr } from "./ocr/ocr-service";
 import { forgetFigureText } from "./ocr/figure-text";
@@ -74,6 +75,7 @@ const REGISTRATIONS: DocumentState[] = [
   // maps kept an entry per document opened all session.
   { name: "usage-tracker", dispose: (path) => forgetDocumentUsage(path) },
   { name: "index-store-identity", dispose: (path) => forgetIndexIdentity(path) },
+  { name: "section-map", dispose: (path) => forgetSectionMap(path) },
   { name: "agent-view-context", dispose: () => clearAgentMessageContext() },
   { name: "active-selection", dispose: (path) => clearActiveReaderSelection(path) },
   { name: "hover-highlight", dispose: (path) => clearHoveredHighlight(path) },

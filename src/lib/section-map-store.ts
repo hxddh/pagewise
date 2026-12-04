@@ -1,0 +1,173 @@
+/**
+ * Section maps, kept (38.0): `section-maps.json`.
+ *
+ * A map costs one model call per section, so it is written once per document
+ * and reused: keyed by the file's content fingerprint when there is one (a
+ * renamed or moved file keeps its map), else by path and freshness stamp (a
+ * rewritten file gets a new one). It is a cache — losing it costs a rebuild,
+ * never the reader's work — so a store that cannot be read is answered with
+ * "no map", and Settings' "Clear cached page text" clears it too.
+ */
+import { createAtomicStore } from "./atomic-store";
+import { createStoreRuntime } from "./json-store";
+import { migrateStored, preserveNewer, type Migration } from "./store-migrate";
+import type { MappedSection } from "../document/section-map";
+
+const STORE_PATH = "section-maps.json";
+const KEY = "maps";
+const VERSION = 1;
+const MIGRATIONS: readonly Migration[] = [];
+/** Maps kept; the least recently saved go first. */
+export const MAX_SECTION_MAPS = 60;
+
+interface StoredMap {
+  path: string;
+  identity?: string;
+  stamp?: string;
+  savedAt: number;
+  sections: MappedSection[];
+}
+
+const runtime = createStoreRuntime(() => createAtomicStore(STORE_PATH));
+/** Maps of documents opened this session, by path. */
+const byPath = new Map<string, MappedSection[]>();
+const listeners = new Set<() => void>();
+
+function isSection(v: unknown): v is MappedSection {
+  if (!v || typeof v !== "object") return false;
+  const s = v as Partial<MappedSection>;
+  return (
+    typeof s.title === "string" &&
+    typeof s.summary === "string" &&
+    Number.isInteger(s.from) &&
+    Number.isInteger(s.to) &&
+    s.from! >= 1 &&
+    s.to! >= s.from!
+  );
+}
+
+export function sanitizeStoredMaps(raw: unknown): StoredMap[] {
+  const outcome = migrateStored(raw, VERSION, MIGRATIONS);
+  if (outcome.status !== "current" && outcome.status !== "migrated") return [];
+  const maps = (outcome.value as { maps?: unknown }).maps;
+  if (!Array.isArray(maps)) return [];
+  return maps.flatMap((m): StoredMap[] => {
+    if (!m || typeof m !== "object") return [];
+    const e = m as Partial<StoredMap>;
+    if (typeof e.path !== "string" || !e.path || typeof e.savedAt !== "number" || !Array.isArray(e.sections)) return [];
+    const sections = e.sections.filter(isSection);
+    if (sections.length === 0) return [];
+    return [{
+      path: e.path,
+      ...(typeof e.identity === "string" ? { identity: e.identity } : {}),
+      ...(typeof e.stamp === "string" ? { stamp: e.stamp } : {}),
+      savedAt: e.savedAt,
+      sections,
+    }];
+  });
+}
+
+async function read(): Promise<{ maps: StoredMap[]; newer: boolean }> {
+  const s = await runtime.store();
+  const raw = await s.get<unknown>(KEY);
+  if (migrateStored(raw, VERSION, MIGRATIONS).status === "newer") {
+    await preserveNewer(s, KEY, raw).catch(() => {});
+    return { maps: [], newer: true };
+  }
+  return { maps: sanitizeStoredMaps(raw), newer: false };
+}
+
+function matches(m: StoredMap, path: string, identity?: string, stamp?: string): boolean {
+  if (identity && m.identity) return m.identity === identity;
+  return m.path === path && (m.stamp ?? "") === (stamp ?? "");
+}
+
+function notify(): void {
+  for (const fn of listeners) {
+    try {
+      fn();
+    } catch {
+      // A view's bug is not the store's to surface.
+    }
+  }
+}
+
+/** The map held for an open document, or null. */
+export function sectionMapFor(path: string): MappedSection[] | null {
+  return byPath.get(path) ?? null;
+}
+
+/** Read the stored map for a document into memory; null when there is none. */
+export async function loadSectionMap(path: string, identity?: string, stamp?: string): Promise<MappedSection[] | null> {
+  try {
+    const { maps } = await runtime.withStoreLock(read);
+    const found = maps.find((m) => matches(m, path, identity, stamp));
+    if (found) {
+      byPath.set(path, found.sections);
+      notify();
+      return found.sections;
+    }
+  } catch {
+    // A cache that cannot be read is a cache miss.
+  }
+  return null;
+}
+
+export async function saveSectionMap(
+  path: string,
+  identity: string | undefined,
+  stamp: string | undefined,
+  sections: MappedSection[],
+): Promise<void> {
+  byPath.set(path, sections);
+  notify();
+  await runtime.withStoreLock(async () => {
+    try {
+      const { maps, newer } = await read();
+      if (newer) return;
+      const next: StoredMap = { path, ...(identity ? { identity } : {}), ...(stamp ? { stamp } : {}), savedAt: Date.now(), sections };
+      const kept = maps
+        .filter((m) => !matches(m, path, identity, stamp) && m.path !== path)
+        .sort((a, b) => b.savedAt - a.savedAt)
+        .slice(0, MAX_SECTION_MAPS - 1);
+      const s = await runtime.store();
+      await s.set(KEY, { version: VERSION, maps: [next, ...kept] });
+      await s.save();
+    } catch {
+      // Best-effort: the map stays in memory for this session.
+    }
+  });
+}
+
+/** Drop every map (Settings' clear cached page text). */
+export async function clearSectionMaps(): Promise<void> {
+  byPath.clear();
+  notify();
+  await runtime.withStoreLock(async () => {
+    try {
+      const s = await runtime.store();
+      await s.set(KEY, { version: VERSION, maps: [] });
+      await s.save();
+    } catch {
+      // Nothing actionable.
+    }
+  });
+}
+
+/** A closed document's map leaves memory; the stored copy stays. */
+export function forgetSectionMap(path: string): void {
+  if (byPath.delete(path)) notify();
+}
+
+export function subscribeSectionMaps(fn: () => void): () => void {
+  listeners.add(fn);
+  return () => listeners.delete(fn);
+}
+
+/** Test seam. */
+export function __resetSectionMapsForTests(): void {
+  byPath.clear();
+  listeners.clear();
+  runtime.resetStore();
+  runtime.resetLock();
+}

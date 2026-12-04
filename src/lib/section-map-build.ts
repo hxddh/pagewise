@@ -1,0 +1,91 @@
+/**
+ * Build a document's section map with the reader's own model (38.0).
+ *
+ * One call per section, three at a time, each reading only that section's
+ * text (`section-map.ts`), with no reasoning asked for: a two-sentence summary
+ * of text in front of the model needs none, and a thinking model would bill a
+ * long book's worth of it. The run's abort stops the remaining calls; sections
+ * already summarised are kept only when every one finished — a half map would
+ * read as the whole document.
+ */
+import { generateText, type LanguageModel } from "ai";
+import {
+  cleanSummary,
+  planSections,
+  sectionText,
+  SECTION_PROMPT,
+  type MappedSection,
+  type PlannedSection,
+} from "../document/section-map";
+import { loadSectionMap, saveSectionMap, sectionMapFor } from "./section-map-store";
+
+export interface MapSource {
+  path: string;
+  identity?: string;
+  stamp?: string;
+  totalPages: number;
+  pages: ReadonlyArray<{ page: number; text: string }>;
+  headings: ReadonlyArray<{ title: string; page: number; level: number }>;
+}
+
+export interface MapModel {
+  model: LanguageModel;
+  providerOptions?: Parameters<typeof generateText>[0]["providerOptions"];
+}
+
+/** Concurrent section calls. */
+const PARALLEL = 3;
+/** One section's deadline. */
+const SECTION_TIMEOUT_MS = 60_000;
+
+/** The map for a document: memory, then the store, then built. */
+export async function sectionMap(
+  source: MapSource,
+  model: () => Promise<MapModel>,
+  signal?: AbortSignal,
+  summarise: (m: MapModel, text: string, signal?: AbortSignal) => Promise<string> = summariseWith,
+): Promise<{ sections: MappedSection[]; built: boolean }> {
+  const held = sectionMapFor(source.path) ?? (await loadSectionMap(source.path, source.identity, source.stamp));
+  if (held) return { sections: held, built: false };
+  const plan = planSections(source.headings, source.totalPages);
+  if (plan.length === 0) return { sections: [], built: false };
+  const m = await model();
+  const out: MappedSection[] = new Array(plan.length);
+  let next = 0;
+  const worker = async () => {
+    while (next < plan.length) {
+      signal?.throwIfAborted();
+      const i = next++;
+      out[i] = await summariseSection(m, source, plan[i]!, signal, summarise);
+    }
+  };
+  await Promise.all(Array.from({ length: Math.min(PARALLEL, plan.length) }, worker));
+  await saveSectionMap(source.path, source.identity, source.stamp, out);
+  return { sections: out, built: true };
+}
+
+async function summariseSection(
+  m: MapModel,
+  source: MapSource,
+  section: PlannedSection,
+  signal: AbortSignal | undefined,
+  summarise: (m: MapModel, text: string, signal?: AbortSignal) => Promise<string>,
+): Promise<MappedSection> {
+  const text = sectionText(source.pages, section);
+  // A section with no text (a scan nobody has read, a run of figures) is
+  // listed with its pages and no summary rather than sent to be guessed at.
+  if (!text.trim()) return { ...section, summary: "" };
+  return { ...section, summary: cleanSummary(await summarise(m, text, signal)) };
+}
+
+async function summariseWith(m: MapModel, text: string, signal?: AbortSignal): Promise<string> {
+  const { text: out } = await generateText({
+    model: m.model,
+    providerOptions: m.providerOptions,
+    system: SECTION_PROMPT,
+    prompt: `<section>\n${text}\n</section>`,
+    maxOutputTokens: 300,
+    abortSignal: signal ? AbortSignal.any([signal, AbortSignal.timeout(SECTION_TIMEOUT_MS)]) : AbortSignal.timeout(SECTION_TIMEOUT_MS),
+  });
+  return out;
+}

@@ -1,3 +1,4 @@
+import { loadSectionMap } from "./section-map-store";
 import { docCache, mergeTablePages } from "./doc-cache";
 import { clearCitationChecks } from "./citation-check";
 import { clearFindingAnchors } from "./finding-anchors";
@@ -106,6 +107,8 @@ export async function loadDocument(
     stamp ? loadIndexedPages(path, stamp, identity) : Promise.resolve([]),
     restoreOcr(path, identity, stamp),
   ]);
+  // A section map built in an earlier session (38.0): read into memory for the outline and the assistant.
+  void loadSectionMap(path, identity, stamp);
 
   let doc: LoadedDocument;
 

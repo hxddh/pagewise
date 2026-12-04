@@ -116,7 +116,8 @@
     "previousMatch": "上一处匹配",
     "nextMatch": "下一处匹配",
     "askAboutRegion": "第 {{page}} 页框选区域里是什么内容？",
-    "notSaved": "未保存"
+    "notSaved": "未保存",
+    "sectionPages": "第 {{pages}} 页"
   },
   "marks": {
     "markSelection": "标记",

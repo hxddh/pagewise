@@ -1,3 +1,4 @@
+import { clearSectionMaps } from "../../lib/section-map-store";
 import { useEffect, useState } from "react";
 import { useI18n } from "../../i18n";
 import { clearIndexCache, getIndexCacheStats, type IndexCacheStats } from "../../lib/index-store";
@@ -36,7 +37,7 @@ export function PageTextCacheRow() {
   async function onClearCache() {
     setClearingCache(true);
     try {
-      await Promise.all([clearIndexCache(), clearOcrCache()]);
+      await Promise.all([clearIndexCache(), clearOcrCache(), clearSectionMaps()]);
       setCacheStats({ docs: 0, pages: 0, chars: 0 });
       setOcrStats({ bytes: 0, docs: 0 });
     } finally {

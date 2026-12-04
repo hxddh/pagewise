@@ -313,6 +313,8 @@ button.pages-read-chip:hover
 .outline-item:hover
 .outline-title
 .outline-page
+.outline-item:has(.outline-summary)
+.outline-summary
 # 11-pdf-layers.css
 .search-highlight-layer
 .search-highlight

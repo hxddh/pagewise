@@ -1,0 +1,110 @@
+import { beforeEach, describe, expect, it, vi } from "vitest";
+import { useMemoryStoreBackend } from "../lib/store-testkit";
+import { cleanSummary, MAX_SECTIONS, pageSpan, planSections, sectionText } from "./section-map";
+import { sectionMap } from "../lib/section-map-build";
+import { __resetSectionMapsForTests, loadSectionMap, sectionMapFor } from "../lib/section-map-store";
+
+const store = useMemoryStoreBackend();
+
+const h = (title: string, page: number, level = 1) => ({ title, page, level });
+
+describe("planSections", () => {
+  it("covers every page once, from the shallowest level that gives enough sections", () => {
+    const headings = [h("Part I", 3), h("1", 3, 2), h("2", 10, 2), h("Part II", 20), h("3", 20, 2), h("4", 30, 2), h("5", 40, 2), h("Part III", 50)];
+    const plan = planSections(headings, 60);
+    // Three parts are too few, so chapters are used; an untitled run holds the pages before the first.
+    expect(plan.map((s) => [s.title, s.from, s.to])).toEqual([
+      ["", 1, 2],
+      ["Part I", 3, 9],
+      ["2", 10, 19],
+      ["Part II", 20, 29],
+      ["4", 30, 39],
+      ["5", 40, 49],
+      ["Part III", 50, 60],
+    ]);
+  });
+
+  it("cuts a document with no usable headings into runs of pages", () => {
+    const plan = planSections([h("only one", 2)], 100);
+    expect(plan[0]).toEqual({ title: "", from: 1, to: 12 });
+    expect(plan[plan.length - 1]!.to).toBe(100);
+    expect(plan.every((s, i) => i === 0 || s.from === plan[i - 1]!.to + 1)).toBe(true);
+  });
+
+  it("keeps at most MAX_SECTIONS from a long flat list", () => {
+    const flat = Array.from({ length: 300 }, (_, i) => h(`§${i}`, i + 1));
+    expect(planSections(flat, 300).length).toBeLessThanOrEqual(MAX_SECTIONS + 1);
+    expect(planSections(Array.from({ length: 2000 }, (_, i) => h(`p${i}`, i + 1)), 2000).length).toBeLessThanOrEqual(MAX_SECTIONS + 1);
+  });
+});
+
+describe("sectionText", () => {
+  const pages = Array.from({ length: 10 }, (_, i) => ({ page: i + 1, text: `Page ${i + 1} opens here. ${"x".repeat(3000)}` }));
+
+  it("sends the start of every page when the whole does not fit", () => {
+    const text = sectionText(pages, { title: "", from: 1, to: 10 }, 4000);
+    expect(text.length).toBeLessThanOrEqual(4000);
+    for (let p = 1; p <= 10; p += 1) expect(text).toContain(`Page ${p} opens here.`);
+  });
+
+  it("sends a short section whole", () => {
+    expect(sectionText(pages, { title: "", from: 2, to: 2 }, 50_000)).toContain("x".repeat(3000));
+  });
+});
+
+describe("cleanSummary and pageSpan", () => {
+  it("keeps one bounded line", () => {
+    expect(cleanSummary(' "Covers  the\nterms." ')).toBe("Covers the terms.");
+    expect(cleanSummary("a".repeat(1000)).length).toBe(320);
+    expect(pageSpan({ title: "", from: 4, to: 4 })).toBe("4");
+    expect(pageSpan({ title: "", from: 4, to: 9 })).toBe("4–9");
+  });
+});
+
+describe("sectionMap", () => {
+  beforeEach(() => {
+    store.reset();
+    __resetSectionMapsForTests();
+  });
+
+  const pages = Array.from({ length: 40 }, (_, i) => ({ page: i + 1, text: `Text of page ${i + 1}.` }));
+  const source = { path: "/b.pdf", identity: "id-1", stamp: "s1", totalPages: 40, pages, headings: [10, 20, 30, 35].map((p) => h(`Ch ${p}`, p)) };
+  const model = async () => ({ model: {} as never });
+
+  it("summarises every section once, keeps the map, and reuses it", async () => {
+    const summarise = vi.fn(async (_m: unknown, text: string) => `About ${text.match(/\[p(\d+)\]/)![1]}.`);
+    const first = await sectionMap(source, model, undefined, summarise);
+    expect(first.built).toBe(true);
+    expect(first.sections.map((s) => [s.from, s.summary])).toEqual([[1, "About 1."], [10, "About 10."], [20, "About 20."], [30, "About 30."], [35, "About 35."]]);
+    expect(summarise).toHaveBeenCalledTimes(5);
+
+    const again = await sectionMap(source, model, undefined, summarise);
+    expect(again.built).toBe(false);
+    expect(summarise).toHaveBeenCalledTimes(5);
+
+    // A new session reads it back by fingerprint, even from another path.
+    __resetSectionMapsForTests();
+    expect(sectionMapFor("/moved.pdf")).toBeNull();
+    expect((await loadSectionMap("/moved.pdf", "id-1", "other"))?.length).toBe(5);
+    expect(sectionMapFor("/moved.pdf")?.[1]?.summary).toBe("About 10.");
+  });
+
+  it("keeps nothing when the run is stopped partway", async () => {
+    const ctl = new AbortController();
+    const summarise = vi.fn(async () => {
+      ctl.abort();
+      return "x";
+    });
+    await expect(sectionMap(source, model, ctl.signal, summarise)).rejects.toThrow();
+    __resetSectionMapsForTests();
+    expect(await loadSectionMap("/b.pdf", "id-1", "s1")).toBeNull();
+  });
+
+  it("does not send a section with no text", async () => {
+    const blank = { ...source, pages: pages.map((p) => (p.page < 10 ? { ...p, text: "" } : p)) };
+    const summarise = vi.fn(async () => "y");
+    const got = await sectionMap(blank, model, undefined, summarise);
+    expect(got.sections[0]).toMatchObject({ from: 1, to: 9, summary: "" });
+    expect(summarise).toHaveBeenCalledTimes(4);
+  });
+});
