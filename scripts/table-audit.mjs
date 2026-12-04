@@ -53,7 +53,9 @@ await p.addInitScript(installTauriMock, {
   apiKey: "sk-harness",
   doc: sampleDocument(),
   runs: PAGE_RUNS,
-  settings: { llm: { provider: "openai", model: "gpt-4o", connectionVerified: true, apiKeys: { openai: "sk-harness" } } },
+  // A Chat Completions backend is what this harness scripts; against api.openai.com
+  // the app would take the Responses API (36.0), so it is pointed elsewhere.
+  settings: { llm: { provider: "openai", model: "gpt-4o", baseURL: "https://harness.invalid/v1", connectionVerified: true, apiKeys: { openai: "sk-harness" } } },
 });
 await p.addInitScript((x) => { window.__HARNESS_OPEN_PATH__ = x; window.__HARNESS_SAVE_PATH__ = "/harness/out/table.csv"; }, F);
 
