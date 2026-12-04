@@ -22,7 +22,7 @@ import { AGENT_TIMEOUT } from "./agent-timeouts";
 import { buildRecordInstructions } from "./agent-record-context";
 import { labelHintFor } from "./agent-label-context";
 import { compactRunMessages, KEEP_RECENT_TOKENS } from "./compact-run-messages";
-import { resolveModel, resolveReasoning } from "./llm";
+import { providerOptionsFor, resolveModel, resolveReasoning, usesResponsesApi } from "./llm";
 import { isAgentMultimodalModel, runKeepRecentTokens, runTokenBudget } from "./model-capabilities";
 import { loadSettings } from "./settings";
 import { getAgentScanCap } from "../document/index-queue";
@@ -175,10 +175,12 @@ export const SYSTEM_INSTRUCTIONS = `You are PageWise, the assistant inside a des
 const OPENAI_CACHE_BREAKPOINT_MODEL = /^gpt-(?:5\.[6-9]|[6-9])(?:$|[-.])/;
 
 export function systemMessageFor(
-  settings: Pick<LlmSettings, "provider"> & { model?: string },
+  settings: Pick<LlmSettings, "provider"> & { model?: string; baseURL?: string },
 ): Instructions {
   const model = (settings.model ?? "").trim().toLowerCase();
-  if (settings.provider === "openai" && OPENAI_CACHE_BREAKPOINT_MODEL.test(model)) {
+  // The explicit breakpoint is a Chat Completions option: on the Responses API (OpenAI
+  // itself, since v36) the prompt prefix is cached without one, and it would be ignored.
+  if (settings.provider === "openai" && !usesResponsesApi(settings) && OPENAI_CACHE_BREAKPOINT_MODEL.test(model)) {
     return {
       role: "system",
       content: SYSTEM_INSTRUCTIONS,
@@ -380,6 +382,7 @@ export function createDocAgent() {
         ) as typeof rest.prompt,
         stopWhen: stopWhenFor(() => runMaxSteps + correctionStepsGranted()),
         model: resolveModel(settings),
+        providerOptions: providerOptionsFor(settings),
         reasoning: runReasoning,
         maxOutputTokens: MAX_OUTPUT_TOKENS,
         instructions: systemMessageFor(settings),

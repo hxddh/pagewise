@@ -178,6 +178,9 @@ await page.addInitScript(installTauriMock, {
     llm: {
       provider: "openai",
       model: "gpt-4o",
+      // The harness scripts Chat Completions; api.openai.com would take the
+      // Responses API (36.0).
+      baseURL: "https://harness.invalid/v1",
       connectionVerified: true,
       apiKeys: { openai: "sk-harness" },
     },

@@ -11,6 +11,27 @@ function cap(vision: boolean, tools: boolean): ModelCapabilities {
 }
 
 /** Preset model capabilities (custom models: vision=false, tools=assumed true). */
+/**
+ * What a provider's own model catalog says about a model (v36): `undefined` for
+ * anything it does not know. Registered by llm.ts, which already loads the
+ * provider SDK; this module stays on the cold-boot path without it, and falls
+ * back to the table and the name rules below until the catalog is there.
+ */
+export type ModelCatalog = (
+  provider: ProviderId,
+  model: string,
+) => { vision?: boolean; tools?: boolean; reasoning?: boolean } | undefined;
+
+let catalog: ModelCatalog | null = null;
+
+export function registerModelCatalog(next: ModelCatalog | null): void {
+  catalog = next;
+}
+
+function fromCatalog(provider: ProviderId, model: string) {
+  return catalog?.(provider, model.trim()) ?? undefined;
+}
+
 export const MODEL_CAPABILITIES: Record<string, ModelCapabilities> = {
   "gpt-4o-mini": cap(true, true),
   "gpt-4o": cap(true, true),
@@ -134,6 +155,8 @@ function looksLikeToolModel(model: string): boolean {
 }
 
 export function isVisionModel(provider: ProviderId, model: string): boolean {
+  const listed = fromCatalog(provider, model)?.vision;
+  if (listed !== undefined) return listed;
   const known = lookupCapabilities(model);
   if (known) return known.vision;
   if (provider === "custom") return model.trim().length > 0;
@@ -155,16 +178,20 @@ export function providerBreaksAgentImageAttachments(provider: ProviderId): boole
  */
 export function isAgentMultimodalModel(provider: ProviderId, model: string): boolean {
   if (providerBreaksAgentImageAttachments(provider)) return false;
+  const listed = fromCatalog(provider, model);
+  if (listed?.vision !== undefined && listed.tools !== undefined) return listed.vision && listed.tools;
   const known = lookupCapabilities(model);
   if (known) return known.vision && known.tools;
   if (provider === "openai") {
-    const m = model.toLowerCase();
-    return m.includes("gpt-4o") || m.includes("gpt-4.1") || m.includes("gpt-5");
+    // Every current OpenAI chat family sees (v36: gpt-6 was missing, and fell to "text only").
+    return /(?:^|\/)gpt-(?:4o|4\.1|[5-9])/.test(model.toLowerCase());
   }
   return false;
 }
 
 export function isToolModel(provider: ProviderId, model: string): boolean {
+  const listed = fromCatalog(provider, model)?.tools;
+  if (listed !== undefined) return listed;
   const known = lookupCapabilities(model);
   if (known) return known.tools;
   if (provider === "openrouter") return looksLikeToolModel(model);
@@ -178,11 +205,13 @@ export function isThinkingCapableModel(provider: ProviderId, model: string): boo
   const m = normalizeModelId(model);
   if (!m) return false;
   if (/(?:^|[-_/])(?:non|no)-?thinking(?:$|[-_/:])/.test(m)) return false;
+  const listed = fromCatalog(provider, model)?.reasoning;
+  if (listed !== undefined) return listed;
   const slug = m.includes("/") ? m.slice(m.lastIndexOf("/") + 1) : m;
   if (/^(?:gpt-4o|gpt-4\.1|gpt-3\.5|llama-?3\.[123])(?:$|[-_.])/.test(slug)) return false;
   if (provider === "deepseek" || slug.startsWith("deepseek") || m.startsWith("deepseek/")) return true;
   if (/^(?:o1|o3|o4)(?:$|[-_.])/.test(slug)) return true;
-  if (/^gpt-5(?:$|[-_.])/.test(slug)) return true;
+  if (/^gpt-[5-9](?:$|[-_.])/.test(slug)) return true;
   if (/^(?:qwen3|qwq)(?:$|[-_.:])/.test(slug)) return true;
   if (/^claude-(?:3[-.]7|sonnet-4|opus-4|haiku-4\.5|4)/.test(slug)) return true;
   if (/^gemini-(?:2\.5|3)(?:$|[-_.])/.test(slug)) return true;
@@ -195,7 +224,8 @@ export function modelContextTokens(provider: ProviderId, model: string): number 
   const m = normalizeModelId(model);
   const slug = m.includes("/") ? m.slice(m.lastIndexOf("/") + 1) : m;
   if (/^gemini-(?:1\.5|2|3)/.test(slug) || /^gpt-4\.1/.test(slug)) return 1_000_000;
-  if (/^(?:gpt-5|o1|o3|o4|claude)/.test(slug)) return 200_000;
+  // gpt-6 and later: the catalog gives no window size; at least gpt-5's, not the 32k fallback (v36).
+  if (/^(?:gpt-[5-9]|o1|o3|o4|claude)/.test(slug)) return 200_000;
   if (
     provider === "deepseek" ||
     /^(?:gpt-4o|deepseek|qwen|qwq|gemma-?[34]|llama-?[34]|grok|kimi|glm-4|mistral-(?:large|small3))/.test(slug)

@@ -21,15 +21,24 @@ function capturingFetch(bodies: string[]): typeof fetch {
 }
 
 describe("prompt cache breakpoint", () => {
-  it("marks explicit promptCacheBreakpoint only for OpenAI GPT-5.6+ models", () => {
-    const marked = systemMessageFor({ provider: "openai", model: "gpt-5.6" });
+  // The breakpoint is a Chat Completions option. OpenAI itself is on the Responses API since
+  // v36, where the prefix is cached without one; an OpenAI provider pointed at another base
+  // URL (a proxy, a compatible service) still speaks Chat Completions and keeps it.
+  const PROXY = "http://127.0.0.1:9/v1";
+
+  it("leaves the system prompt plain on OpenAI's Responses API (v36)", () => {
+    expect(typeof systemMessageFor({ provider: "openai", model: "gpt-5.6" })).toBe("string");
+  });
+
+  it("marks explicit promptCacheBreakpoint only for OpenAI GPT-5.6+ models on Chat Completions", () => {
+    const marked = systemMessageFor({ provider: "openai", model: "gpt-5.6", baseURL: PROXY });
     expect(marked).toMatchObject({
       role: "system",
       providerOptions: { openai: { promptCacheBreakpoint: { mode: "explicit" } } },
     });
 
     for (const model of ["gpt-4o-mini", "gpt-4.1-mini", "gpt-4o", "gpt-5", undefined]) {
-      expect(typeof systemMessageFor({ provider: "openai", model }), String(model)).toBe("string");
+      expect(typeof systemMessageFor({ provider: "openai", model, baseURL: PROXY }), String(model)).toBe("string");
     }
 
     for (const provider of ["deepseek", "openrouter", "ollama", "custom"] as const) {
@@ -50,7 +59,7 @@ describe("prompt cache breakpoint", () => {
         baseURL: "http://127.0.0.1:9/v1",
         fetch: capturingFetch(bodies56),
       }).chat("gpt-5.6"),
-      instructions: systemMessageFor({ provider: "openai", model: "gpt-5.6" }),
+      instructions: systemMessageFor({ provider: "openai", model: "gpt-5.6", baseURL: PROXY }),
       tools: {},
     });
     const res56 = await agent56.stream({ prompt: "hello" });
@@ -64,7 +73,7 @@ describe("prompt cache breakpoint", () => {
         baseURL: "http://127.0.0.1:9/v1",
         fetch: capturingFetch(bodies4o),
       }).chat("gpt-4o-mini"),
-      instructions: systemMessageFor({ provider: "openai", model: "gpt-4o-mini" }),
+      instructions: systemMessageFor({ provider: "openai", model: "gpt-4o-mini", baseURL: PROXY }),
       tools: {},
     });
     const res4o = await agent4o.stream({ prompt: "hello" });

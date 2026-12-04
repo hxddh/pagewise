@@ -44,6 +44,7 @@ const BASE = (process.env.PW_EVAL_BASE_URL ?? "https://api.openai.com/v1").repla
 const KEY = process.env.PW_EVAL_API_KEY ?? "";
 const MODEL = process.env.PW_EVAL_MODEL ?? (KEY ? "gpt-4o-mini" : "scripted");
 const SCRIPTED = !KEY;
+const OPENAI_BACKEND = !SCRIPTED && new URL(BASE).hostname === "api.openai.com";
 const APP = process.env.PW_EVAL_APP ?? "http://localhost:1420/";
 const PER_QUESTION_MS = Number(arg("timeout") ?? 240_000);
 const REPEAT = Math.max(1, Number(arg("repeat") ?? 1));
@@ -172,16 +173,41 @@ function sseEvents(body) {
   return events;
 }
 
+/*
+ * Each reader takes both stream shapes (36.0): Chat Completions chunks
+ * (`choices[0].delta`) and Responses API events (`type: "response.*"`), which
+ * is what the app sends to api.openai.com since it moved to the Responses API.
+ */
 function textOfSse(body) {
-  return sseEvents(body).map((j) => j.choices?.[0]?.delta?.content ?? j.choices?.[0]?.message?.content ?? "").join("");
+  return sseEvents(body)
+    .map((j) =>
+      j.type === "response.output_text.delta"
+        ? (j.delta ?? "")
+        : (j.choices?.[0]?.delta?.content ?? j.choices?.[0]?.message?.content ?? ""),
+    )
+    .join("");
 }
 
 function toolNamesOfSse(body) {
-  return sseEvents(body).flatMap((j) => (j.choices?.[0]?.delta?.tool_calls ?? []).map((c) => c.function?.name).filter(Boolean));
+  return sseEvents(body).flatMap((j) =>
+    j.type === "response.output_item.done"
+      ? j.item?.type === "function_call" && j.item.name ? [j.item.name] : []
+      : (j.choices?.[0]?.delta?.tool_calls ?? []).map((c) => c.function?.name).filter(Boolean),
+  );
 }
 
 function usageOfSse(body) {
-  return sseEvents(body).reduce((usage, j) => j.usage ?? usage, null);
+  return sseEvents(body).reduce((usage, j) => j.response?.usage ?? j.usage ?? usage, null);
+}
+
+/** A Responses API stream's end, in Chat Completions' finish_reason words. */
+function responsesFinish(j) {
+  if (j.type === "response.completed") {
+    return (j.response?.output ?? []).some((o) => o.type === "function_call") ? "tool_calls" : "stop";
+  }
+  if (j.type === "response.incomplete") return "length";
+  if (j.type === "response.failed" || j.type === "error") return "error";
+  return null;
 }
 
 /**
@@ -190,7 +216,7 @@ function usageOfSse(body) {
  * reported, so a provider's odd stream is seen instead of timing out.
  */
 function finishOfSse(body) {
-  return sseEvents(body).reduce((reason, j) => j.choices?.[0]?.finish_reason ?? reason, null);
+  return sseEvents(body).reduce((reason, j) => responsesFinish(j) ?? j.choices?.[0]?.finish_reason ?? reason, null);
 }
 
 /**
@@ -213,14 +239,14 @@ function sanitizeEvalRequestBody(body, model) {
   }
 }
 
-async function forward(route, body, deadline) {
+async function forward(route, body, deadline, path = "/chat/completions") {
   let attempt = 0;
   for (let wait = 2_000; ; wait = Math.min(60_000, wait * 2)) {
     attempt += 1;
     let res;
     try {
       res = await route.fetch({
-        url: `${BASE}/chat/completions`,
+        url: `${BASE}${path}`,
         method: "POST",
         headers: { "content-type": "application/json", authorization: `Bearer ${KEY}` },
         postData: JSON.stringify(body),
@@ -254,7 +280,16 @@ async function ask(browser, q, run) {
     doc,
     runsByPage,
     settings: {
-      llm: { provider: "openai", model: SCRIPTED ? "gpt-4o" : MODEL, connectionVerified: true, apiKeys: { openai: "sk-eval-placeholder" } },
+      llm: {
+        provider: "openai",
+        model: SCRIPTED ? "gpt-4o" : MODEL,
+        // Against OpenAI itself the app takes the Responses API, as it ships;
+        // any other backend (GitHub Models, a proxy) and the scripted replies
+        // speak Chat Completions, so the app is pointed there instead (36.0).
+        ...(OPENAI_BACKEND ? {} : { baseURL: SCRIPTED ? "https://scripted.invalid/v1" : BASE }),
+        connectionVerified: true,
+        apiKeys: { openai: "sk-eval-placeholder" },
+      },
     },
   });
   await p.addInitScript((x) => { window.__HARNESS_OPEN_PATH__ = x; }, pdf);
@@ -263,17 +298,20 @@ async function ask(browser, q, run) {
   const deadline = Date.now() + PER_QUESTION_MS;
   let answered = null;
   const done = new Promise((resolve) => (answered = resolve));
-  await p.route("**/chat/completions", async (route) => {
+  await p.route(/\/(chat\/completions|responses)$/, async (route) => {
     const body = route.request().postDataJSON();
+    const responses = route.request().url().endsWith("/responses");
     const step = steps.length + 1;
     let sse;
     if (SCRIPTED) {
       sse = scriptedReply(step, q, dump);
     } else {
       body.model = MODEL;
-      body.stream_options = { include_usage: true };
-      sanitizeEvalRequestBody(body, MODEL);
-      const res = await forward(route, body, deadline);
+      if (!responses) {
+        body.stream_options = { include_usage: true };
+        sanitizeEvalRequestBody(body, MODEL);
+      }
+      const res = await forward(route, body, deadline, responses ? "/responses" : "/chat/completions");
       sse = await res.text();
       if (!res.ok()) {
         steps.push({ error: `HTTP ${res.status()}`, body: sse.slice(0, 500) });
@@ -295,7 +333,10 @@ async function ask(browser, q, run) {
   await p.waitForTimeout(1000);
   await p.getByRole("button", { name: /open document/i }).first().click();
   await p.waitForTimeout(2500);
-  const composer = p.getByPlaceholder(/ask about this document|询问这份文档/i);
+  // The reader's margin ask box names itself by aria-label (its placeholder
+  // is a suggested question); the chat page's composer by placeholder.
+  const asking = /ask about this document|询问这份文档/i;
+  const composer = p.getByLabel(asking).or(p.getByPlaceholder(asking)).first();
   await composer.click();
   await composer.fill(q.question);
   await p.keyboard.press("Enter");
