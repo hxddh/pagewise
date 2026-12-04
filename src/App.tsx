@@ -566,10 +566,10 @@ function AppContent() {
     agentBusy,
   ]);
   // A margin answer whose card lands below the fold is brought into view (37.0).
+  // Only this turn's answer: a question that failed before any reply ends on the user message.
+  const lastMessage = agent.messages.list[agent.messages.list.length - 1];
   const marginAnswerId =
-    marginColumnActive && marginSessionActive
-      ? ([...agent.messages.list].reverse().find((m) => m.role === "assistant")?.id ?? null)
-      : null;
+    marginColumnActive && marginSessionActive && lastMessage?.role === "assistant" ? lastMessage.id : null;
   useRevealSettledAnswer(marginAnswerId, agentBusy);
 
   // The header's slot, and the chrome it draws (tabs + overflow actions).
