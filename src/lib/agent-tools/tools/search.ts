@@ -65,13 +65,15 @@ export function createSearchTool(
             return { hits: [], truncated: false };
           }
           const pages = docCache.getPages(path);
+          // Bookmarks order a long document's exact hits and label each with its section (38.0).
+          const sections = R.resolveOutline(doc);
           const seenAcrossTerms = new Set<string>();
           // Each term's hits, then taken in turn: a second term is not crowded out by the first (v31.3).
           type Hit = AgentSearchHit & { in: Source };
           const perTerm: Hit[][] = [];
           for (const term of terms) {
             const termHits: Hit[] = [];
-            if (wants("text")) for (const h of searchForAgent(pages, term, maxResults + 1)) {
+            if (wants("text")) for (const h of searchForAgent(pages, term, maxResults + 1, sections)) {
               const key = `${h.page}:${h.snippet}`;
               if (terms.length > 1 && seenAcrossTerms.has(key)) continue;
               seenAcrossTerms.add(key);

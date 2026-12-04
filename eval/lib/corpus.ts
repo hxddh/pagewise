@@ -28,6 +28,8 @@ export interface DumpDoc {
   file: string;
   page_count: number;
   pages: DumpPage[];
+  /** The bookmark tree, as the app reads it. */
+  outline?: Array<{ title: string; page: number; level: number }>;
 }
 
 function ensureBinary(): void {
@@ -47,6 +49,12 @@ export function corpusFiles(): string[] {
           .map((f) => join(dir, f))
       : [];
   return [...list(CORPUS), ...list(join(CORPUS, "fetched"))];
+}
+
+/** The book-length documents, apart from the rest (38.0): see `corpus/fetch-long.mjs`. */
+export function longCorpusFiles(): string[] {
+  const dir = join(CORPUS, "long");
+  return existsSync(dir) ? readdirSync(dir).filter((f) => f.endsWith(".pdf")).sort().map((f) => join(dir, f)) : [];
 }
 
 export function loadDoc(file: string): DumpDoc {

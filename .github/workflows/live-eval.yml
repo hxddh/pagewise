@@ -93,6 +93,11 @@ jobs:
 
       # The scanned questions are all on the fetched Vicksburg scan, and the
       # GeoBase questions on the fetched data model.
+      # The long documents (38.0): one is a public-domain Chinese text that
+      # `fetch-long.mjs` sets as a PDF with Chromium, with a CJK font.
+      - name: Install Chromium for setting the long Chinese document
+        run: npx playwright install --with-deps chromium
+
       - name: Fetch the third-party documents the evaluation corpus includes
         run: npm run eval:fetch
 
