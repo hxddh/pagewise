@@ -28,8 +28,8 @@ tauri-plugin-opener = "2.7.3"
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 # `ocr` (PDFium rendering + PP-OCRv6) for ocr_native.rs (v31); `ocr-oar` alone
-# does not build in 1.27.1. PDFium and ONNX Runtime load at run time from the bundle.
-pdf-inspector = { version = "1.27.1", features = ["ocr"] }
+# does not build in 1.27.2 either. PDFium and ONNX Runtime load at run time from the bundle.
+pdf-inspector = { version = "1.27.2", features = ["ocr"] }
 image = { version = "0.25.10", default-features = false, features = ["png", "jpeg", "webp", "tiff", "bmp", "gif"] }
 # Read directly for one thing only: each page's visible box. pdf-inspector
 # after 1.17 reports positions relative to it (CropBox ∩ MediaBox); PageWise's

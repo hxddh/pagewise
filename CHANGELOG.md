@@ -4,6 +4,11 @@ All notable changes to PageWise are documented here. Version numbers follow [Sem
 
 Each round of work takes a new major number: v23 is 23.0.0. The v22 round was the exception — it shipped as 21.1.0–21.1.2 — so there is no 22.0.0 (`docs/RELEASE.md`, "When to release").
 
+## [Unreleased]
+
+- **Filled forms in Chinese and other non-Latin scripts reach the page text again** (`src-tauri/Cargo.toml`, `src-tauri/src/inspect.rs`). A form field's name or value written as a UTF-16 text string — how a non-ASCII form is filled — was decoded as raw bytes, and the value vanished from what the assistant reads and quotes. pdf-inspector 1.27.2 decodes it; a regression test builds such a form and fails on 1.27.1.
+- **Dependencies** (`docs/reviews/2026-12-04-pagewise-dependency-review.md`): pdf-inspector 1.27.2 (app and both eval crates), ai 7.1.0 / @ai-sdk/openai 4.0.129 / @ai-sdk/react 4.0.195 (regenerating moves to "submitted" at once), lucide-react 1.87.0; for development jsdom 31, oxc-transform-react 0.158, playwright 1.65.2.
+
 ## [35.0.0] - 2026-12-03
 
 v35, "what the dependencies already do" — 34.0.0's three regressions fixed; three things a reader sees (a cut answer says so, a signed PDF keeps its signature through the evidence export, a page drawn through a zero-area form is OCR'd); and hand-written machinery handed back to the libraries that already provide it (`docs/reviews/2026-12-03-pagewise-v35-next-major-review.md`). No new face, setting, tool or package. Platforms unchanged: macOS 14+ on Apple Silicon, Windows x64, Linux x64. `faces: 12`, `tabs: 7`, `commands: 10`, `scanKnobs: 2`, `settingsRows: 7` unchanged; `copyKeys` 506 → 505, `cssLines` 6,422 → 6,418, `srcLines` 50,556 → 50,512.
