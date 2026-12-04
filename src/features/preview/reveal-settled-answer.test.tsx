@@ -95,4 +95,19 @@ describe("a settled margin answer is brought into view (37.0)", () => {
     expect(justBelow.scrollIntoView).toHaveBeenCalledTimes(1);
     expect(farAbove.scrollIntoView).not.toHaveBeenCalled();
   });
+
+  it("counts a card clipped above the document's scrollport as out of view (Codex, #220)", () => {
+    const scroller = document.createElement("div");
+    scroller.className = "pdf-scroller";
+    scroller.getBoundingClientRect = () => ({ top: 100, bottom: 900, left: 0, right: 0, width: 0, height: 800, x: 0, y: 100, toJSON() {} });
+    const underToolbar = card(40); // bottom 80: inside the window, above the scroller
+    scroller.appendChild(underToolbar);
+    document.body.appendChild(scroller);
+    const { rerender } = renderHook(({ busy }) => useRevealSettledAnswer("a1", busy, () => [underToolbar]), {
+      initialProps: { busy: true },
+    });
+    rerender({ busy: false });
+    expect(underToolbar.scrollIntoView).toHaveBeenCalledTimes(1);
+    scroller.remove();
+  });
 });

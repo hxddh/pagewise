@@ -71,16 +71,27 @@ function findAnswerCards(messageId: string): HTMLElement[] {
   ];
 }
 
-/** The card the shortest scroll away from the window. */
+/** The card the shortest scroll away from what the reader sees. */
 function nearest(cards: readonly HTMLElement[]): HTMLElement {
   const distance = (el: HTMLElement) => {
     const r = el.getBoundingClientRect();
-    return r.bottom <= 0 ? -r.bottom : r.top - window.innerHeight;
+    const port = scrollport(el);
+    return r.bottom <= port.top ? port.top - r.bottom : r.top - port.bottom;
   };
   return cards.reduce((best, c) => (distance(c) < distance(best) ? c : best));
 }
 
+/** The pages scroll inside `.pdf-scroller`, below the toolbar, which clips them. */
+function scrollport(el: Element): { top: number; bottom: number } {
+  const port = el.closest(".pdf-scroller")?.getBoundingClientRect();
+  return {
+    top: Math.max(0, port?.top ?? 0),
+    bottom: Math.min(window.innerHeight, port?.bottom ?? window.innerHeight),
+  };
+}
+
 export function inViewport(el: Element): boolean {
   const r = el.getBoundingClientRect();
-  return r.bottom > 0 && r.top < window.innerHeight;
+  const port = scrollport(el);
+  return r.bottom > port.top && r.top < port.bottom;
 }
