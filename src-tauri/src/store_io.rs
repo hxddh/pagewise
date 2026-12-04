@@ -238,14 +238,88 @@ pub async fn store_write_cmd(
         ));
     }
     let path = store_path(&app, &name)?;
+    let backed_up = BACKED_UP.contains(&name.as_str());
     tauri::async_runtime::spawn_blocking(move || {
         let file_lock = lock_for_store_path(&path);
         let _guard = match file_lock.lock() {
             Ok(g) => g,
             Err(p) => p.into_inner(),
         };
+        if backed_up {
+            keep_last_good(&path);
+        }
         write_atomic(&path, contents.as_bytes())
             .map_err(|e| format!("Failed to write {}: {e}", path.display()))
+    })
+    .await
+    .map_err(|e| format!("Task join failed: {e}"))?
+}
+
+/// The stores that hold the reader's own work, and keep a last good copy (38.0).
+///
+/// Until 38.0 a store file that could not be read was left exactly as it was
+/// and the reader told so — safe, but the only way back was to repair the JSON
+/// by hand. Now the marks and the record keep `<file>.bak`: the file as it was
+/// before a write, refreshed at most every ten minutes, and only from a file
+/// that parses, so a damaged file never replaces the good copy. Conversations
+/// are not backed up: a deleted conversation must not live on beside it.
+pub const BACKED_UP: [&str; 2] = ["marks.json", "findings.json"];
+const BACKUP_EVERY: std::time::Duration = std::time::Duration::from_secs(600);
+
+fn backup_path(path: &Path) -> PathBuf {
+    let mut name = path.file_name().map(|n| n.to_os_string()).unwrap_or_default();
+    name.push(".bak");
+    path.with_file_name(name)
+}
+
+fn parses(text: &str) -> bool {
+    serde_json::from_str::<serde_json::Value>(text).is_ok_and(|v| v.is_object())
+}
+
+/// Copy the file at `path` to its backup when the backup is missing or old, and the file parses.
+pub(crate) fn keep_last_good(path: &Path) {
+    let bak = backup_path(path);
+    let fresh = std::fs::metadata(&bak)
+        .and_then(|m| m.modified())
+        .is_ok_and(|t| t.elapsed().is_ok_and(|age| age < BACKUP_EVERY));
+    if fresh {
+        return;
+    }
+    if let Ok(text) = std::fs::read_to_string(path) {
+        if parses(&text) {
+            let _ = write_atomic(&bak, text.as_bytes());
+        }
+    }
+}
+
+/// Put the last good copy back in place of a store file; false when there is none.
+pub(crate) fn restore_last_good(path: &Path) -> std::io::Result<bool> {
+    let Ok(text) = std::fs::read_to_string(backup_path(path)) else { return Ok(false) };
+    if !parses(&text) {
+        return Ok(false);
+    }
+    // The damaged file is kept beside it, never deleted: it is still the reader's.
+    let mut damaged = path.file_name().map(|n| n.to_os_string()).unwrap_or_default();
+    damaged.push(".damaged");
+    let _ = std::fs::copy(path, path.with_file_name(damaged));
+    write_atomic(path, text.as_bytes())?;
+    Ok(true)
+}
+
+/// Restore a backed-up store from its last good copy (38.0).
+#[tauri::command]
+pub async fn store_restore_cmd(app: AppHandle, name: String) -> Result<bool, String> {
+    if !BACKED_UP.contains(&name.as_str()) {
+        return Ok(false);
+    }
+    let path = store_path(&app, &name)?;
+    tauri::async_runtime::spawn_blocking(move || {
+        let file_lock = lock_for_store_path(&path);
+        let _guard = match file_lock.lock() {
+            Ok(g) => g,
+            Err(p) => p.into_inner(),
+        };
+        restore_last_good(&path).map_err(|e| format!("Failed to restore {}: {e}", path.display()))
     })
     .await
     .map_err(|e| format!("Task join failed: {e}"))?
@@ -328,6 +402,34 @@ pub async fn store_delete_cmd(app: AppHandle, names: Vec<String>) -> Result<(), 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn keeps_a_last_good_copy_and_restores_it() {
+        let dir = std::env::temp_dir().join(format!("pw-bak-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let path = dir.join("marks.json");
+        // Nothing to back up yet, and nothing to restore.
+        keep_last_good(&path);
+        assert!(!backup_path(&path).exists());
+        assert!(!restore_last_good(&path).unwrap());
+
+        std::fs::write(&path, r#"{"marks":{"version":1}}"#).unwrap();
+        keep_last_good(&path);
+        assert_eq!(std::fs::read_to_string(backup_path(&path)).unwrap(), r#"{"marks":{"version":1}}"#);
+
+        // A damaged file never replaces the good copy, even once the copy is old.
+        std::fs::write(&path, "{\"marks\": tru").unwrap();
+        std::fs::remove_file(backup_path(&path)).unwrap();
+        keep_last_good(&path);
+        assert!(!backup_path(&path).exists());
+        std::fs::write(backup_path(&path), r#"{"marks":{"version":1}}"#).unwrap();
+
+        assert!(restore_last_good(&path).unwrap());
+        assert_eq!(std::fs::read_to_string(&path).unwrap(), r#"{"marks":{"version":1}}"#);
+        assert_eq!(std::fs::read_to_string(dir.join("marks.json.damaged")).unwrap(), "{\"marks\": tru");
+        let _ = std::fs::remove_dir_all(&dir);
+    }
 
     #[test]
     fn accepts_the_names_the_stores_use() {

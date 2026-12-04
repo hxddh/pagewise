@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { isCitationCheckMessage } from "../lib/run-citation-check";
+import { applyCitationFixes, isCitationCheckMessage } from "../lib/run-citation-check";
 import { useChat } from "@ai-sdk/react";
 import type { ChatStatus } from "ai";
 import { beginAgentMessage, rollbackAgentMessage, type AgentMessageContext } from "../lib/agent-view-context";
@@ -204,6 +204,8 @@ export function useDocAgent(chatId: string | null = null) {
             const existing = getPageWiseMetadata(m) ?? {};
             return {
               ...m,
+              // The run's own citation corrections, moved onto the sentences they correct (38.0).
+              parts: applyCitationFixes(m.parts as Array<(typeof m.parts)[number] & { text?: string; id?: string }>) as typeof m.parts,
               metadata: { ...existing, finishedAt: Date.now() },
             };
           }),

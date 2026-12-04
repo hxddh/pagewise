@@ -63,6 +63,73 @@ export function citationCheckMessage(problems: readonly CitationProblem[]): stri
   return (
     "Citation check — these quotes in your answer do not hold against the document:\n" +
     `${lines.join("\n")}\n` +
-    "Read the pages, then give the corrected statements with exact quotes. Be brief; do not repeat the rest of the answer."
+    "Read the pages, then reply with one line per citation and nothing else: the citation exactly as listed above, then →, then the whole sentence as it should read, with exact quotes. Leave nothing after → when the statement cannot be supported."
   );
+}
+
+/** One line of a correction: `〔p3 "old"〕 → The sentence as it should read 〔p4 "new"〕.` */
+const FIX_LINE = /^\s*(?:[-*•]\s*)?(〔[^〕]*〕)\s*(?:→|->|=>)\s*(.*)$/;
+
+/**
+ * Corrections applied where they belong (38.0).
+ *
+ * Until 38.0 the run's correction was a second block under the answer: the
+ * reader met the wrong sentence first and its correction somewhere below. Now
+ * the correction step answers one line per citation — the citation as the
+ * check listed it, an arrow, the sentence as it should read — and once the run
+ * has finished each line replaces the sentence that carried that citation.
+ * A line that does not match a citation in the answer stays where it was
+ * written, as before; so does anything else the model said.
+ */
+export function applyCitationFixes<P extends { type: string; text?: string; id?: string }>(parts: readonly P[]): P[] {
+  const at = parts.findIndex((p) => p.type === "steering-message" && typeof p.id === "string" && isCitationCheckMessage(p.id));
+  if (at < 0) return [...parts];
+  const answerIdx = parts.map((p, i) => (i < at && p.type === "text" && p.text ? i : -1)).filter((i) => i >= 0);
+  if (answerIdx.length === 0) return [...parts];
+  const out = [...parts];
+  const emptied = new Set<number>();
+  for (let i = at + 1; i < out.length; i += 1) {
+    const part = out[i]!;
+    if (part.type !== "text" || !part.text) continue;
+    const kept: string[] = [];
+    for (const line of part.text.split("\n")) {
+      const m = FIX_LINE.exec(line);
+      const applied = m && answerIdx.some((j) => {
+        const text = out[j]!.text!;
+        const next = replaceSentence(text, m[1]!, m[2]!.trim());
+        if (next === text) return false;
+        out[j] = { ...out[j]!, text: next };
+        return true;
+      });
+      if (!applied) kept.push(line);
+    }
+    const rest = kept.join("\n").trim();
+    // A lead-in with nothing left under it ("Corrected:") goes with the lines it introduced.
+    if (rest === part.text.trim()) continue;
+    if (!rest || /^[^\n]{0,40}[:：]$/.test(rest)) emptied.add(i);
+    else out[i] = { ...part, text: rest };
+  }
+  return out.filter((_, i) => !emptied.has(i));
+}
+
+/** Where a sentence ends: CJK and Latin full stops, a table cell's bar, a line break. */
+const SENTENCE_END = /[。！？!?]|\.(?=\s)|\||\n/g;
+
+/** `text` with the sentence that carries `raw` replaced by `sentence` (removed when empty); unchanged when `raw` is not there. */
+export function replaceSentence(text: string, raw: string, sentence: string): string {
+  const at = text.indexOf(raw);
+  if (at < 0) return text;
+  let start = 0;
+  for (const m of text.slice(0, at).matchAll(SENTENCE_END)) start = m.index! + m[0].length;
+  let end = at + raw.length;
+  // The sentence's own closing stop, and further citations that close it with this one.
+  const tail = /^(?:\s*〔[^〕]*〕)*(?:\s*[。.！!？?；;])?/.exec(text.slice(end));
+  end += tail ? tail[0].length : 0;
+  const lead = text.slice(start, at).match(/^\s*/)![0];
+  const before = text.slice(0, start) + lead;
+  const after = text.slice(end);
+  if (!sentence) return (before.replace(/[ \t]+$/, "") + after.replace(/^[ \t]+/, (s) => (before.endsWith("\n") || !before ? "" : s))).replace(/[ \t]{2,}/g, " ");
+  // A space between Latin sentences; none after CJK, whose sentences run on.
+  const gap = after && !/^[\s|]/.test(after) && !/[\u3000-\u303f\u4e00-\u9fff\uff00-\uffef]$/.test(sentence) ? " " : "";
+  return before + sentence + gap + after;
 }

@@ -740,6 +740,7 @@ pub fn run() {
             store_io::store_write_cmd,
             store_io::store_list_cmd,
             store_io::store_delete_cmd,
+            store_io::store_restore_cmd,
             secrets::set_api_key,
             secrets::get_api_key,
             secrets::delete_api_key,

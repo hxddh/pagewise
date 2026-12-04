@@ -16,7 +16,7 @@ import {
   type LlmErrorKind,
   type TranslateFn,
 } from "./llm-errors";
-import { isVisionModel, registerModelCatalog } from "./model-capabilities";
+import { isVisionModel, OLLAMA_NUM_CTX, registerModelCatalog } from "./model-capabilities";
 import { generateVisionText } from "./vision-api";
 import {
   DEFAULT_SETTINGS,
@@ -123,7 +123,7 @@ function transformProviderRequestBody(settings: LlmSettings, source: string): st
           ? (parsed.options as Record<string, unknown>)
           : {};
       if (existing.num_ctx === undefined) {
-        parsed.options = { num_ctx: 32_768, ...existing };
+        parsed.options = { num_ctx: OLLAMA_NUM_CTX, ...existing };
         mutated = true;
       }
     }

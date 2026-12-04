@@ -47,3 +47,47 @@ describe("citations checked in the run that wrote them (v33)", () => {
     expect(citationCheckMessage([p!])).toContain("does not state $500");
   });
 });
+
+import { applyCitationFixes, replaceSentence } from "./run-citation-check";
+
+describe("corrections in place (38.0)", () => {
+  const check = { type: "steering-message", id: "citation-check:1", text: undefined };
+
+  it("replaces the sentence that carried the citation, and drops the correction lines", () => {
+    const parts = [
+      { type: "text", text: "The term is two years 〔p3 \"two years\"〕. The fee is 5% 〔p4 \"five percent\"〕. Done." },
+      check,
+      { type: "text", text: "Corrected:\n- 〔p4 \"five percent\"〕 → The fee is 7% 〔p4 \"seven percent\"〕." },
+    ];
+    const out = applyCitationFixes(parts);
+    expect(out).toHaveLength(2);
+    expect(out[0]!.text).toBe("The term is two years 〔p3 \"two years\"〕. The fee is 7% 〔p4 \"seven percent\"〕. Done.");
+  });
+
+  it("works on CJK sentences and table cells", () => {
+    expect(replaceSentence("合同总价为五百万元〔p2 \"五百万\"〕。其他条款不变。", "〔p2 \"五百万\"〕", "合同总价为四百三十六万八千元〔p2 \"肆佰叁拾陆万捌仟元\"〕。"))
+      .toBe("合同总价为四百三十六万八千元〔p2 \"肆佰叁拾陆万捌仟元\"〕。其他条款不变。");
+    expect(replaceSentence("| Fee | 5% 〔p4 \"5%\"〕 |\n", "〔p4 \"5%\"〕", "7% 〔p4 \"7%\"〕"))
+      .toBe("| Fee | 7% 〔p4 \"7%\"〕 |\n");
+  });
+
+  it("removes a statement that cannot be supported", () => {
+    expect(replaceSentence("A holds 〔p1 \"a\"〕. B holds 〔p9 \"b\"〕. C holds.", "〔p9 \"b\"〕", "")).toBe("A holds 〔p1 \"a\"〕. C holds.");
+  });
+
+  it("leaves what it cannot place where it was written", () => {
+    const parts = [
+      { type: "text", text: "X 〔p1 \"x\"〕." },
+      check,
+      { type: "text", text: "〔p7 \"nowhere\"〕 → Y 〔p7 \"y\"〕.\nAlso note the annex." },
+    ];
+    const out = applyCitationFixes(parts);
+    expect(out[0]!.text).toBe("X 〔p1 \"x\"〕.");
+    expect(out[2]!.text).toContain("nowhere");
+  });
+
+  it("changes nothing without a citation check", () => {
+    const parts = [{ type: "text", text: "〔p1 \"a\"〕 → b" }];
+    expect(applyCitationFixes(parts)).toEqual(parts);
+  });
+});

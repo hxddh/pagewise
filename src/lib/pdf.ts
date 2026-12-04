@@ -11,7 +11,7 @@ import {
 import type { PreviewQuality } from "./types";
 import type { ZoomMode } from "./zoom";
 import type { DocumentModel, PdfRect, RegionText, TextItemRect } from "./types";
-import { raceWithAbort, throwIfAborted } from "./abort-utils";
+import { raceWithAbort, throwIfAborted, withDeadline } from "./abort-utils";
 import { isTauriRuntime } from "./runtime";
 import { insertionIndex, type RenderPriority } from "./render-queue-order";
 import { createRenderIdleGate } from "./render-idle";
@@ -497,11 +497,15 @@ async function drainQueue(): Promise<void> {
  * in-flight parse always runs to completion. A superseded load is discarded by
  * the caller instead, which is what `AbortSignal` means here.
  */
+/** How long reading a file's structure and text may take: a 1,000-page book takes seconds. */
+export const OPEN_DEADLINE_MS = 180_000;
+
 export async function openDocument(
   path: string,
   signal?: AbortSignal,
 ): Promise<DocumentModel> {
-  const run = invokeCmd<DocumentModel>("open_document_cmd", { path });
+  // A file the extractor cannot finish (pathological structure, a parser stuck in a loop) is given up on (38.0).
+  const run = withDeadline(invokeCmd<DocumentModel>("open_document_cmd", { path }), OPEN_DEADLINE_MS, "open-timeout");
   if (!signal) return run;
   throwIfAborted(signal);
   return raceWithAbort(run, signal);

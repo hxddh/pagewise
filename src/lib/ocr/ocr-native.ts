@@ -10,6 +10,7 @@
  * Unavailable outside Tauri or when the bundle's runtime does not load;
  * scans are then not read on this computer (vision can still read them).
  */
+import { withDeadline } from "../abort-utils";
 import { invokeCmd } from "../invoke-cmd";
 import { isTauriRuntime } from "../runtime";
 import { docCache } from "../doc-cache";
@@ -58,6 +59,9 @@ export function disableNativeOcr(): void {
   status = Promise.resolve(false);
 }
 
+/** One page's local OCR: seconds normally, a minute on a slow machine at high resolution. */
+export const OCR_PAGE_DEADLINE_MS = 120_000;
+
 /** The engine's lines on one page, and its pixel → PDF mapping. */
 async function readNative(
   path: string,
@@ -66,13 +70,18 @@ async function readNative(
   region?: PdfRect,
 ): Promise<{ lines: NativeLine[]; toPdf: PixelToPdf }> {
   const expectedStamp = docCache.get(path)?.stamp;
-  const out = await invokeCmd<NativePageOut>("ocr_native_page", {
-    path,
-    page,
-    dpi,
-    ...(expectedStamp ? { expectedStamp } : {}),
-    ...(region ? { region: [region.x, region.y, region.width, region.height] } : {}),
-  });
+  // One page that never finishes must not hold the queue behind it (38.0): it fails like an unreadable page.
+  const out = await withDeadline(
+    invokeCmd<NativePageOut>("ocr_native_page", {
+      path,
+      page,
+      dpi,
+      ...(expectedStamp ? { expectedStamp } : {}),
+      ...(region ? { region: [region.x, region.y, region.width, region.height] } : {}),
+    }),
+    OCR_PAGE_DEADLINE_MS,
+    "ocr-timeout",
+  );
   const [a, b, c, d, e, f] = out.toPdf;
   return { lines: out.lines, toPdf: (x, y) => [a * x + b * y + e, c * x + d * y + f] };
 }
