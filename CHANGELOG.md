@@ -6,6 +6,8 @@ Each round of work takes a new major number: v23 is 23.0.0. The v22 round was th
 
 ## [Unreleased]
 
+## [37.0.0] - 2026-12-04
+
 v37, "the assistant looks for itself" (`docs/reviews/2026-12-04-pagewise-v37-next-major-review.md`). No new face, tool or package; one setting fewer. Platforms unchanged: macOS 14+ on Apple Silicon, Windows x64, Linux x64. `faces: 12`, `tabs: 7`, `commands: 10`, `scanKnobs: 2` unchanged; `settingsRows` 7 → 10, `copyKeys` 505 → 506, `cssLines` 6,418 → 6,423, `srcLines` 50,637 → 50,513.
 
 - **A margin answer that settles below the fold is brought into view** (`src/features/preview/reveal-settled-answer.ts`, `src/App.tsx`, `PageGutter.tsx`). Asked from the margin, the reply card hands over to a gutter note when the answer settles, and that note could land off-screen — the reader saw the question vanish. The view now scrolls the note to the centre once it has stopped moving, only if no card of that answer is already in view (an answer citing two pages has one on each; the nearest is chosen), and never after the reader has scrolled, typed or clicked.
