@@ -33,7 +33,7 @@ vi.mock("../i18n", () => ({ useI18n: () => ({ t: (k: string) => k }) }));
 const { useDocAgent } = await import("../hooks/useDocAgent");
 afterEach(cleanup);
 
-const BASE = { path: "/a.pdf", docName: "a.pdf", docKind: "pdf" as const, viewingPage: 1, totalPages: 3, includeViewingPage: false };
+const BASE = { path: "/a.pdf", docName: "a.pdf", docKind: "pdf" as const, viewingPage: 1, totalPages: 3 };
 
 describe("regenerate with real useChat", () => {
   it("replaces the last answer without duplicating the question", async () => {

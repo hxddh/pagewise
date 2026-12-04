@@ -39,6 +39,7 @@ import { useChatSend } from "./hooks/useChatSend";
 import { useNativeMenu } from "./hooks/useNativeMenu";
 import { buildSmartStarters } from "./lib/smart-starters";
 import { marginReplyFor } from "./features/preview/margin-reply";
+import { useRevealSettledAnswer } from "./features/preview/reveal-settled-answer";
 import { syncWindowTitle } from "./lib/titlebar";
 import type { RevealedCitation } from "./features/preview/CitationHighlight";
 import type { PdfRect } from "./lib/types";
@@ -288,7 +289,6 @@ function AppContent() {
   const { send: sendFromMargin } = useChatSend({
     doc,
     page: s.document.page,
-    includeViewingPage: prefs.includeViewingPage,
     agent,
     busy: agent.run.status === "streaming" || agent.run.status === "submitted",
     chatLoading: s.document.chatLoading,
@@ -565,6 +565,12 @@ function AppContent() {
     s.document.page,
     agentBusy,
   ]);
+  // A margin answer whose card lands below the fold is brought into view (37.0).
+  // Only this turn's answer: a question that failed before any reply ends on the user message.
+  const lastMessage = agent.messages.list[agent.messages.list.length - 1];
+  const marginAnswerId =
+    marginColumnActive && marginSessionActive && lastMessage?.role === "assistant" ? lastMessage.id : null;
+  useRevealSettledAnswer(marginAnswerId, agentBusy);
 
   // The header's slot, and the chrome it draws (tabs + overflow actions).
   const [headerSlot, setHeaderSlot] = useState<HTMLElement | null>(null);
@@ -758,8 +764,6 @@ function AppContent() {
             onPreferencesSaved={async () => {
               await prefs.refreshPrefs();
             }}
-            includeViewingPageDefault={prefs.includeViewingPage}
-            onIncludeViewingPageDefaultChange={(value) => void prefs.setIncludeViewingPageDefault(value)}
             onScanAllPages={requestScanAll}
             onTestResult={(message, ok) => showToast(message, ok ? "success" : "error")}
             onSaveError={() => showToast(t("settings.saveFailed"), "error")}
@@ -902,7 +906,6 @@ function AppContent() {
                           ref={bindChatRef}
                           doc={doc}
                           page={s.document.page}
-                          includeViewingPage={prefs.includeViewingPage}
                           agent={agent}
                           connection={conn}
                           session={{ loading, chatLoading: s.document.chatLoading }}

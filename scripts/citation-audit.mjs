@@ -5,7 +5,7 @@
  * A scripted model answers with three citations — one whose words are on the
  * page, one whose words are not, one naming a page the document does not have
  * — and this checks, in the running app, what the reader is shown and what the
- * model is told on the next question. Screenshots go to docs/ui-shots/.
+ * model is told by the run's own citation check (v33). Screenshots go to docs/ui-shots/.
  *
  * WHY IT EXISTS. 8.1.8 and 9.1 were both features correct on each side of a
  * seam and dead at it (see request-audit.mjs). A citation crosses four: the
@@ -79,7 +79,12 @@ await p.waitForTimeout(1100);
 await p.getByRole("button", { name: /open document/i }).first().click();
 await p.waitForTimeout(3000);
 log("opened");
-const composer = p.getByRole("textbox", { name: /ask about this document/i });
+// A document with no conversation opens in the margin (31.1); this audit reads
+// the panel's answer, so open the panel as a reader would.
+await p.locator(".workspace-header-slot").getByRole("button", { name: /more actions/i }).click();
+await p.getByRole("menuitem", { name: /show assistant panel/i }).click();
+await p.waitForTimeout(500);
+const composer = p.locator(".chat-column").getByPlaceholder(/ask about this document/i);
 await composer.click();
 await composer.fill("What does page two say?");
 await p.keyboard.press("Enter");
@@ -127,12 +132,13 @@ const systemContent = (reqs[0].messages ?? []).find((m) => m.role === "system")?
 const sys = typeof systemContent === "string"
   ? systemContent
   : systemContent.map((part) => part.text ?? "").join("");
-const last = reqs[reqs.length - 1];
-const users = (last.messages ?? []).filter((m) => m.role === "user");
-const hint = textOf(users[users.length - 1]?.content);
+// v33: the check runs inside the same run — the request after the answer
+// carries the citation check's note as its last user message.
+const userTexts = (r) => (r.messages ?? []).filter((m) => m.role === "user").map((m) => textOf(m.content));
+const hint = reqs.map((r) => userTexts(r).at(-1) ?? "").find((t) => /^Citation check/.test(t)) ?? "";
 
 const results = {
-  "system prompt carries the citation rule": /〔p12 "words copied exactly from page 12"〕/.test(sys),
+  "system prompt carries the citation rule": /〔p12 "exact words from page 12"〕/.test(sys),
   "three chips rendered": chips.length === 3,
   "no raw marker left in the answer": !rawLeft,
   "chip 1 located": /cite-located/.test(chips[0]?.cls ?? "") && /cite-level-verified/.test(chips[0]?.cls ?? ""),
@@ -143,8 +149,8 @@ const results = {
   // expected "2 not found" — the citation count — until 21.0.
   "tally reads in levels, counting sentences (20.0)": /1 verified/.test(tally ?? "") && /1 not found/.test(tally ?? ""),
   "located chip lights the words": lit > 0,
-  "next question tells the model p1 was not found": /p1 'revenue fell by twelve percent' — these words are not on that page/.test(hint),
-  "next question tells the model p9 does not exist": /p9 'totals for the year' — that page does not exist/.test(hint),
+  "the run's citation check tells the model p1 is not on the page": /〔p1 "revenue fell by twelve percent"〕: not on the page/.test(hint),
+  "the run's citation check tells the model p9 is out of range": /〔p9 "totals for the year"〕: page out of range/.test(hint),
   "keeping verified sentences records only the located one":
     /Page two opens with the standard filler text/.test(recordText) && !/revenue fell sharply/.test(recordText),
   "the kept sentence enters the record as found on its page": /Wording found on page 2/.test(recordText),
@@ -155,7 +161,7 @@ const results = {
     /Page two opens with the standard filler text/.test(annotations[0].contents) &&
     annotations[0].rects.some((r) => Math.abs(r.y - 640) < 1),
   "evidence export goes to a new file, not over the open one": exported[0]?.outPath === "/harness/out/text-pages-annotated.pdf",
-  "the located citation is not reported": !/sed diam nonumy/.test(hint.split("In your previous answer")[1] ?? ""),
+  "the located citation is not reported": !/sed diam nonumy/.test(hint),
 };
 console.log(JSON.stringify({ chips, tally, recordText: recordText.slice(0, 400), annotations }, null, 2));
 let failed = 0;

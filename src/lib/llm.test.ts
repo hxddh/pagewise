@@ -77,7 +77,7 @@ describe("formatLlmError", () => {
     });
     expect(isImageInputError(err)).toBe(true);
     const agentMsg = formatLlmError(err, undefined, "agent");
-    expect(agentMsg.toLowerCase()).toMatch(/screenshot|当前页/);
+    expect(agentMsg.toLowerCase()).toMatch(/image of the page|页面图片/);
     const scanMsg = formatLlmError(err, undefined, "scan");
     expect(scanMsg.toLowerCase()).toContain("scan");
   });

@@ -83,7 +83,7 @@ describe("run deadline", () => {
     await act(async () => {
       await cap.current!.run.send({
         text: "summarise", path: "/a.pdf", docName: "a.pdf", docKind: "pdf",
-        viewingPage: 1, totalPages: 3, includeViewingPage: false,
+        viewingPage: 1, totalPages: 3,
       });
     });
     await act(async () => { await new Promise((r) => setTimeout(r, 30)); });

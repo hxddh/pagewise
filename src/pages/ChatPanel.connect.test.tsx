@@ -80,7 +80,6 @@ function setup(initial: Partial<State> = {}) {
     const props = {
       doc,
       page: 1,
-      includeViewingPage: false,
       agent,
       connection: {
         hasApiKey: state.hasApiKey,

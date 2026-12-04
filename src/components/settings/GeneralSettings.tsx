@@ -13,6 +13,7 @@ import {
 import { setAgentScanCap, setAutoIndexCap } from "../../document/index-queue";
 import { configureOcr } from "../../lib/ocr/ocr-service";
 import { AssistantSettings } from "./AssistantSettings";
+import { PageTextCacheRow } from "./PageTextCacheRow";
 
 /**
  * Everything a reader can change, in three groups.
@@ -21,12 +22,11 @@ import { AssistantSettings } from "./AssistantSettings";
  * appearance, how the app reads pages, and the assistant. The AI tab's
  * paragraph-long explanations are gone with it — a row is a title, a one-line
  * caption, and the control. Anything that needs an explanation the caption
- * cannot carry (endpoints, scan models, thinking) lives in the assistant's
- * Advanced disclosure instead of on the everyday surface.
+ * cannot carry (provider, key, endpoint) lives behind the assistant's
+ * Connection row. Scanned pages are one place (37.0): reading them here, in the
+ * cloud, with which model, and the text that came of it.
  */
 interface GeneralSettingsProps {
-  includeViewingPageDefault: boolean;
-  onIncludeViewingPageDefaultChange: (value: boolean) => void;
   /** Reading follows the assistant: a preference, set from the Reading group. */
   /** Read every page that still has no text (the whole-document scan). */
   onScanAllPages?: () => void;
@@ -41,27 +41,28 @@ interface GeneralSettingsProps {
 }
 
 /**
- * The cloud-pages row, in words: Off / Auto / All (19.0).
- *
- * It was four numbers — 0, 20, 50, 200 — which asked the reader to hold a
- * table in their head, and 50 and 200 both meant "a lot". All is the
- * whole-document scan: it sets the widest budget and asks for confirmation the
- * way the old scan-all command did, because every page it cannot read locally
- * is a billed call.
+ * The cloud-pages row, in words (19.0; 37.0 says how many). It was four
+ * numbers — 0, 20, 50, 200 — and then Off / Auto / All, where nothing said
+ * what Auto was. The middle step names its page count; All is the
+ * whole-document scan: it sets the widest budget and asks for confirmation
+ * the way the old scan-all command did, because every page it cannot read
+ * locally is a billed call.
  */
-const CLOUD_READING_LABELS = [
-  "settings.autoScanOff",
-  "settings.autoScanAuto",
-  "settings.autoScanAll",
-] as const;
+function cloudReadingLabel(step: number, pages: number, t: (key: string, vars?: Record<string, string | number>) => string) {
+  if (step === 0) return t("settings.autoScanOff");
+  if (step === AUTO_INDEX_PAGE_CHOICES.length - 1) return t("settings.autoScanAll");
+  return t("settings.autoScanUpTo", { n: pages });
+}
 
 function PillRow<T extends string>({
   label,
+  hint,
   value,
   options,
   onChange,
 }: {
   label: string;
+  hint?: string;
   value: T;
   options: { id: T; label: string }[];
   onChange: (id: T) => void;
@@ -69,6 +70,7 @@ function PillRow<T extends string>({
   return (
     <div className="settings-pill-row">
       <span className="settings-pill-row-label">{label}</span>
+      {hint && <span className="settings-row-hint">{hint}</span>}
       <div className="settings-pill-group" role="group" aria-label={label}>
         {options.map((opt) => (
           // raw-button: a segment of a segmented control; the group is the control, not each pill
@@ -88,8 +90,6 @@ function PillRow<T extends string>({
 }
 
 export function GeneralSettings({
-  includeViewingPageDefault,
-  onIncludeViewingPageDefaultChange,
   onScanAllPages,
   onPreferencesSaved,
   onLlmSettingsSaved,
@@ -105,6 +105,7 @@ export function GeneralSettings({
   const [autoIndexPages, setAutoIndexPages] = useState<number | null>(null);
   const [readingScale, setReadingScale] = useState<number | null>(null);
   const [localOcr, setLocalOcr] = useState<boolean | null>(null);
+  const [scanModelSlot, setScanModelSlot] = useState<HTMLDivElement | null>(null);
 
   useEffect(() => {
     void loadPreferences().then((p) => {
@@ -214,13 +215,19 @@ export function GeneralSettings({
         <div className="settings-card-divider" />
         <PillRow
           label={t("settings.cloudReading")}
+          hint={t("settings.cloudReadingHint")}
           value={String(autoIndexPages ?? "")}
           options={AUTO_INDEX_PAGE_CHOICES.map((pages, step) => ({
             id: String(pages),
-            label: t(CLOUD_READING_LABELS[step] ?? "settings.autoScanAuto"),
+            label: cloudReadingLabel(step, pages, t),
           }))}
           onChange={(id) => void onCloudReading(Number(id))}
         />
+        {/* The scan model is drawn here by AssistantSettings, which saves it
+            with the provider profile; only while pages go to the cloud. */}
+        {autoIndexPages !== 0 && <div ref={setScanModelSlot} className="settings-scan-model" />}
+        <div className="settings-card-divider" />
+        <PageTextCacheRow />
       </section>
 
       <AssistantSettings
@@ -230,9 +237,8 @@ export function GeneralSettings({
         onTestResult={onTestResult}
         onSaveError={onSaveError}
         onRefreshConnection={onRefreshConnection}
-        includeViewingPageDefault={includeViewingPageDefault}
-        onIncludeViewingPageDefaultChange={onIncludeViewingPageDefaultChange}
         plaintextKeysOnDisk={plaintextKeysOnDisk}
+        scanModelSlot={autoIndexPages !== 0 ? scanModelSlot : null}
       />
     </div>
   );

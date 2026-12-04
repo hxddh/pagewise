@@ -357,6 +357,11 @@
   color: var(--text-secondary);
 }
 
+/* The scan model, drawn here from the assistant's settings (37.0). */
+.settings-scan-model:empty {
+  display: none;
+}
+
 .settings-row-toggle {
   display: flex;
   align-items: flex-start;

@@ -32,7 +32,7 @@
  *              contextual remedy, shown when a document turns out to have
  *              unscanned pages, and is not a knob; the palette's scan-all
  *              command was folded into the pill row's "All" (A5).
- *   settingsRows  Rows a reader sees in Settings with Advanced closed.
+ *   settingsRows  Rows a reader sees in Settings with Connection closed.
  *   copyKeys   Leaf keys in the English catalogue.
  *   cssLines   Lines across every stylesheet.
  *   srcLines   Non-test .ts/.tsx/.css lines under src/.
@@ -139,12 +139,20 @@ function measure() {
   // row and the Advanced row itself, a title, a hint and a button each. They
   // were in neither this count nor the inventory's selector until 21.0, so
   // the number said 7 for a page that shows 9.
-  const assistantVisible = assistantSettings.split("{advancedOpen &&")[0] ?? "";
+  //
+  // 37.0: the disclosure is the Connection row's. The text cache and the scan
+  // model came out of it into the Reading group — the cache as its own
+  // component, the scan model drawn into a slot there — so both count where
+  // they are drawn, or the number would read as though nothing had moved.
+  const assistantVisible = assistantSettings.split("{connectionOpen &&")[0] ?? "";
+  const cacheRow = read("src/components/settings/PageTextCacheRow.tsx");
   const settingsRows =
     (generalSettings.match(/<PillRow\b/g)?.length ?? 0) +
     (generalSettings.match(/className="settings-row-toggle"/g)?.length ?? 0) +
-    (assistantSettings.match(/className="settings-row-toggle"/g)?.length ?? 0) +
-    (assistantSettings.match(/className="ui-field"/g)?.length ?? 0) +
+    (generalSettings.match(/className="settings-scan-model"/g)?.length ?? 0) +
+    (generalSettings.match(/<PageTextCacheRow\b/g)?.length ?? 0) * (cacheRow.match(/className="settings-row"/g)?.length ?? 0) +
+    (assistantVisible.match(/className="settings-row-toggle"/g)?.length ?? 0) +
+    (assistantVisible.match(/className="ui-field"/g)?.length ?? 0) +
     (assistantVisible.match(/className="settings-row"/g)?.length ?? 0);
 
   const scanKnobs = ["settings.localOcr", "settings.cloudReading"].filter((key) =>

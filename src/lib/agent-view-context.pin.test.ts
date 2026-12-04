@@ -8,7 +8,7 @@ describe("the Ask about this pin goes with its own question (v31.2)", () => {
     pinActiveReaderSelectionForDraft({ path: "/a.pdf", page: 3, text: "Revenue fell 12%", kind: "text" });
     setActiveReaderSelection(null);
     // reader deletes the quote, types "summarise chapter 5", sends (no code path clears the pin)
-    const ctx = { path: "/a.pdf", docName: "a.pdf", viewingPage: 9, totalPages: 40, userText: "summarise chapter 5", includeViewingPage: false };
+    const ctx = { path: "/a.pdf", docName: "a.pdf", viewingPage: 9, totalPages: 40, userText: "summarise chapter 5" };
     beginAgentMessage(ctx);
     const prompt = buildViewContextInstructions(ctx);
     clearAgentMessageContext();
@@ -17,7 +17,7 @@ describe("the Ask about this pin goes with its own question (v31.2)", () => {
   it("still goes with the question that quotes it", () => {
     pinActiveReaderSelectionForDraft({ path: "/a.pdf", page: 3, text: "Revenue fell 12%", kind: "text" });
     setActiveReaderSelection(null);
-    const ctx = { path: "/a.pdf", docName: "a.pdf", viewingPage: 3, totalPages: 40, userText: '"Revenue fell 12%" why?', includeViewingPage: false };
+    const ctx = { path: "/a.pdf", docName: "a.pdf", viewingPage: 3, totalPages: 40, userText: '"Revenue fell 12%" why?' };
     beginAgentMessage(ctx);
     const prompt = buildViewContextInstructions(ctx);
     clearAgentMessageContext();

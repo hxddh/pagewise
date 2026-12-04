@@ -108,12 +108,12 @@ export function imageInputErrorMessage(t: TranslateFn | undefined, kind: LlmErro
   if (kind === "agent") {
     return (
       t?.("llm.agentImageNotSupported") ??
-      "The assistant model rejected the page screenshot — turn off “Include current page when asking” in Settings → General, or switch to a multimodal agent model (e.g. openai/gpt-4o-mini). Indexed page text still works."
+      "The assistant model rejected an image of the page — pick a model that reads images in Settings → Assistant. The page text still works."
     );
   }
   return (
     t?.("llm.visionNotSupported") ??
-    "This model does not support image input — pick another scan model in Settings → Assistant → Advanced."
+    "This model does not support image input — pick another scan model in Settings → Reading."
   );
 }
 
@@ -371,7 +371,7 @@ function formatLlmErrorWith(
       (!hasStatus && (mentionsStatus(msg, 401) || msg.toLowerCase().includes("authentication")))
     ) {
       return (
-        t?.("llm.invalidApiKey") ?? "Invalid API key — check Settings → Assistant → Advanced."
+        t?.("llm.invalidApiKey") ?? "Invalid API key — check Settings → Assistant → Connection."
       );
     }
     if (
@@ -380,7 +380,7 @@ function formatLlmErrorWith(
     ) {
       return (
         t?.("llm.toolsNotSupportedOpenRouter") ??
-        "No OpenRouter route supports tool calling for this model. Switch to a tool-capable model (e.g. openai/gpt-4o-mini) in Settings → Assistant → Advanced."
+        "No OpenRouter route supports tool calling for this model. Switch to a tool-capable model (e.g. openai/gpt-4o-mini) in Settings → Assistant → Assistant model."
       );
     }
     if (lower.includes("does not support tools")) {
@@ -460,7 +460,7 @@ function formatLlmErrorWith(
     ) {
       return (
         t?.("llm.reasoningNotSupported") ??
-        "This provider does not support the reasoning setting — turn off Extended thinking in Settings → Assistant → Advanced."
+        "This provider does not support the reasoning setting — turn off “Think longer before answering” in Settings → Assistant."
       );
     }
     return msg;

@@ -19,7 +19,6 @@ export interface AppPreferences {
   theme: ThemeMode;
   locale: LocaleMode;
   lastSettingsTab: SettingsTab;
-  includeViewingPageDefault: boolean;
   previewQuality: PreviewQuality;
   /**
    * Pages one automatic sweep may send to the model per document (0 = none).
@@ -73,7 +72,6 @@ export const DEFAULT_PREFERENCES: AppPreferences = {
   theme: "dark",
   locale: "system",
   lastSettingsTab: "general",
-  includeViewingPageDefault: false,
   previewQuality: "crisp",
   // 18.0 lowered both scan budgets: the background sweep was 50 pages of billed
   // vision calls on every document opened, and a question could spend 20 more.
@@ -137,10 +135,6 @@ export function sanitizePreferences(raw: unknown): AppPreferences {
     theme: pick(saved.theme, THEME_MODES, DEFAULT_PREFERENCES.theme),
     locale: pick(saved.locale, LOCALE_MODES, DEFAULT_PREFERENCES.locale),
     lastSettingsTab: pick(saved.lastSettingsTab, SETTINGS_TABS, DEFAULT_PREFERENCES.lastSettingsTab),
-    includeViewingPageDefault: bool(
-      saved.includeViewingPageDefault,
-      DEFAULT_PREFERENCES.includeViewingPageDefault,
-    ),
     previewQuality: pick(saved.previewQuality, PREVIEW_QUALITIES, DEFAULT_PREFERENCES.previewQuality),
     autoIndexPages: scanBudget(
       saved.autoIndexPages,

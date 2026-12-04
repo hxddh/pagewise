@@ -118,9 +118,6 @@ const user = (id: string, text: string): UIMessage =>
 const assistant = (id: string, text: string): UIMessage =>
   ({ id, role: "assistant", parts: [{ type: "text", text }] }) as UIMessage;
 
-const lastContext = () =>
-  h.contexts[h.contexts.length - 1] as Record<string, unknown> | undefined;
-
 const OPTS = {
   text: "what about risk?",
   path: "/docs/a.pdf",
@@ -128,7 +125,6 @@ const OPTS = {
   docKind: "pdf" as const,
   viewingPage: 3,
   totalPages: 40,
-  includeViewingPage: false,
 };
 
 beforeEach(() => {
@@ -170,52 +166,6 @@ describe("steerRun (v33: the SDK's steering)", () => {
 });
 
 describe("switching documents", () => {
-  it("drops the previous document's per-message options", async () => {
-    // The remembered send can turn the page screenshot off for a Retry. The
-    // memory has to end with the document, or A's choice silently applies to
-    // B's Regenerate.
-    h.messages = [user("u1", "question about A"), assistant("a1", "answer")];
-    const { agent, switchTo } = mount("doc-a");
-
-    await act(async () => {
-      await agent().run.send({ ...OPTS, includeViewingPage: false });
-    });
-    expect(lastContext()).toMatchObject({ includeViewingPage: false });
-
-    switchTo("doc-b");
-    h.messages = [user("u2", "question about B")];
-    h.contexts.length = 0;
-
-    await act(async () => {
-      await agent().run.regenerate({
-        ...OPTS,
-        path: "/docs/b.pdf",
-        docName: "b.pdf",
-        includeViewingPage: true,
-      });
-    });
-
-    // B's own choice, not the one remembered from A.
-    expect(lastContext()).toMatchObject({ includeViewingPage: true });
-  });
-
-  it("still reuses this document's options for a regenerate", async () => {
-    // The other half: clearing on switch must not break the thing the memory is
-    // for. A question sent without the page screenshot is retried without it.
-    h.messages = [user("u1", "question about A"), assistant("a1", "answer")];
-    const { agent } = mount("doc-a");
-
-    await act(async () => {
-      await agent().run.send({ ...OPTS, includeViewingPage: false });
-    });
-    h.contexts.length = 0;
-
-    await act(async () => {
-      await agent().run.regenerate({ ...OPTS, includeViewingPage: true });
-    });
-    expect(lastContext()).toMatchObject({ includeViewingPage: false });
-  });
-
   it("stops whatever the previous document was doing", () => {
     const { switchTo } = mount("doc-a");
     h.stop.mockClear();

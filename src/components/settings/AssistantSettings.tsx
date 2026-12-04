@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from "react";
+import { createPortal } from "react-dom";
 import { useI18n } from "../../i18n";
 import { useDebouncedSave, type SaveStatus } from "../../hooks/useDebouncedSave";
 import { formatLlmError, testConnection, testVisionConnection, validateModel } from "../../lib/llm";
@@ -20,7 +21,6 @@ import {
   type ProviderProfile,
 } from "../../lib/types";
 import { ApiKeyField } from "./ApiKeyField";
-import { AdvancedRows } from "./AdvancedRows";
 import { ModelSelect } from "./ModelSelect";
 import { ProviderGrid } from "./ProviderGrid";
 import { Button } from "../ui/Button";
@@ -29,13 +29,16 @@ import { Field, Input } from "../ui/Field";
 /**
  * The assistant, once it is configured.
  *
- * One visible row and one disclosure. The model is chosen for the reader from
- * the provider's preset table — the row says so and offers "Change" for the
- * reader who wants a specific one. Provider, key, scan model, thinking, the
- * current-page screenshot switch and the text cache are real choices but not
- * everyday ones, so they live behind Advanced (`AdvancedRows.tsx`), together
- * with the connection test. Switching a provider *is* using it: 18.0 removed
- * the "Set active" step that made editing and using two different things.
+ * Three rows (37.0). The model is chosen for the reader from the provider's
+ * preset table — the row says so and offers "Change" for the reader who wants
+ * a specific one. Thinking longer, where the model can, is a visible switch:
+ * it is a cost the reader decides. The connection — provider, key, endpoint and
+ * the connection test — is one row that says who it connects to and whether a
+ * key is saved; it was "Advanced", subtitled with a URL, and held four other
+ * things. The scan model is drawn in the Reading group, beside the control
+ * that sends pages to it (`scanModelSlot`), but stays saved with the provider
+ * profile it belongs to. Switching a provider *is* using it: 18.0 removed the
+ * "Set active" step that made editing and using two different things.
  */
 interface AssistantSettingsProps {
   onLlmSettingsSaved?: () => void;
@@ -44,9 +47,9 @@ interface AssistantSettingsProps {
   onTestResult?: (message: string, ok: boolean) => void;
   onSaveError?: () => void;
   onRefreshConnection?: () => void;
-  includeViewingPageDefault: boolean;
-  onIncludeViewingPageDefaultChange: (value: boolean) => void;
   plaintextKeysOnDisk?: boolean;
+  /** Where the Reading group wants the scan model drawn; null draws nothing. */
+  scanModelSlot?: HTMLElement | null;
 }
 
 function visionModelOf(profile: ProviderProfile | undefined, provider: ProviderId): string {
@@ -63,9 +66,8 @@ export function AssistantSettings({
   onTestResult,
   onSaveError,
   onRefreshConnection,
-  includeViewingPageDefault,
-  onIncludeViewingPageDefaultChange,
   plaintextKeysOnDisk = false,
+  scanModelSlot = null,
 }: AssistantSettingsProps) {
   const { t } = useI18n();
   const [loaded, setLoaded] = useState(false);
@@ -79,7 +81,7 @@ export function AssistantSettings({
   const [testing, setTesting] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [modelOpen, setModelOpen] = useState(false);
-  const [advancedOpen, setAdvancedOpen] = useState(false);
+  const [connectionOpen, setConnectionOpen] = useState(false);
   const [customModel, setCustomModel] = useState(false);
   const [customVisionModel, setCustomVisionModel] = useState(false);
   const lastPersistedVisionRef = useRef<string | null>(null);
@@ -219,6 +221,51 @@ export function AssistantSettings({
   const preset = settings.provider !== "custom" ? PROVIDER_PRESETS[settings.provider] : null;
   const visionPresets = settings.provider !== "custom" ? visionPresetModels(settings.provider) : [];
 
+  // Drawn in the Reading group (see above); saved with this provider's profile.
+  const scanModel = scanModelSlot
+    ? createPortal(
+        <>
+          {settings.provider !== "custom" && visionPresets.length > 0 && (
+            <ModelSelect
+              provider={settings.provider as Exclude<ProviderId, "custom">}
+              model={visionModel}
+              customModel={customVisionModel}
+              purpose="vision"
+              onPresetSelect={(value) => {
+                setCustomVisionModel(false);
+                setVisionModel(value);
+                setDirty(true);
+              }}
+              onCustomChange={(value) => {
+                setCustomVisionModel(true);
+                setVisionModel(value);
+                setDirty(true);
+              }}
+              onEnterCustom={() => setCustomVisionModel(true)}
+            />
+          )}
+          {(settings.provider === "custom" || visionPresets.length === 0) && (
+            <Field label={t("settings.scanModel")} hint={t("settings.scanModelHint")}>
+              {({ id, "aria-describedby": describedBy }) => (
+                <Input
+                  id={id}
+                  aria-describedby={describedBy}
+                  className="settings-input"
+                  type="text"
+                  value={visionModel}
+                  onChange={(e) => {
+                    setVisionModel(e.target.value);
+                    setDirty(true);
+                  }}
+                />
+              )}
+            </Field>
+          )}
+        </>,
+        scanModelSlot,
+      )
+    : null;
+
   return (
     <section className="settings-card">
       <h4 className="settings-card-title">{t("settings.assistantGroup")}</h4>
@@ -271,25 +318,45 @@ export function AssistantSettings({
 
       <div className="settings-card-divider" />
 
+      {showThinking && (
+        <label className="settings-row-toggle">
+          <div>
+            <span className="settings-row-title">{t("settings.thinkingMode")}</span>
+            <span className="settings-row-hint">{t("settings.thinkingHint")}</span>
+          </div>
+          <input
+            type="checkbox"
+            checked={!!settings.thinkingEnabled}
+            onChange={(e) => patchSettings({ thinkingEnabled: e.target.checked })}
+          />
+        </label>
+      )}
+
       <div className="settings-row">
         <div>
-          <span className="settings-row-title">{t("settings.advancedSection")}</span>
+          <span className="settings-row-title">{t("settings.connection")}</span>
           <span className="settings-row-hint">
-            {preset ? preset.baseURL : t("settings.providerCustom")}
+            {`${preset ? preset.label : t("settings.providerCustom")} · ${
+              settings.provider === "ollama"
+                ? t("settings.apiKeyNotRequired")
+                : settings.apiKey
+                  ? t("settings.keySaved")
+                  : t("settings.keyMissing")
+            }`}
           </span>
         </div>
         <Button
           variant="ghost"
           size="sm"
-          onClick={() => setAdvancedOpen((o) => !o)}
-          aria-expanded={advancedOpen}
-          aria-label={t("settings.advancedSection")}
+          onClick={() => setConnectionOpen((o) => !o)}
+          aria-expanded={connectionOpen}
+          aria-label={t("settings.connection")}
         >
-          {advancedOpen ? t("settings.modelClose") : t("settings.modelChange")}
+          {connectionOpen ? t("settings.modelClose") : t("settings.modelChange")}
         </Button>
       </div>
 
-      {advancedOpen && (
+      {connectionOpen && (
         <div className="settings-advanced">
           <ProviderGrid preview={settings.provider} active={activeProvider} onSelect={(id) => void switchProvider(id)} />
           <ApiKeyField
@@ -322,51 +389,6 @@ export function AssistantSettings({
             </Field>
           )}
 
-          {settings.provider !== "custom" && visionPresets.length > 0 && (
-            <ModelSelect
-              provider={settings.provider as Exclude<ProviderId, "custom">}
-              model={visionModel}
-              customModel={customVisionModel}
-              purpose="vision"
-              onPresetSelect={(value) => {
-                setCustomVisionModel(false);
-                setVisionModel(value);
-                setDirty(true);
-              }}
-              onCustomChange={(value) => {
-                setCustomVisionModel(true);
-                setVisionModel(value);
-                setDirty(true);
-              }}
-              onEnterCustom={() => setCustomVisionModel(true)}
-            />
-          )}
-          {(settings.provider === "custom" || visionPresets.length === 0) && (
-            <Field label={t("settings.scanModel")} hint={t("settings.scanModelHint")}>
-              {({ id, "aria-describedby": describedBy }) => (
-                <Input
-                  id={id}
-                  aria-describedby={describedBy}
-                  className="settings-input"
-                  type="text"
-                  value={visionModel}
-                  onChange={(e) => {
-                    setVisionModel(e.target.value);
-                    setDirty(true);
-                  }}
-                />
-              )}
-            </Field>
-          )}
-
-          <AdvancedRows
-            includeViewingPageDefault={includeViewingPageDefault}
-            onIncludeViewingPageDefaultChange={onIncludeViewingPageDefaultChange}
-            showThinking={showThinking}
-            thinkingEnabled={!!settings.thinkingEnabled}
-            onThinkingChange={(value) => patchSettings({ thinkingEnabled: value })}
-          />
-
           <div className="settings-row">
             <span className="settings-row-hint">
               {saveStatus === "saving"
@@ -391,6 +413,7 @@ export function AssistantSettings({
           )}
         </div>
       )}
+      {scanModel}
     </section>
   );
 }

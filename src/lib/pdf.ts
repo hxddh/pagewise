@@ -3,7 +3,6 @@ import { convertFileSrc, invoke } from "@tauri-apps/api/core";
 import { docCache } from "./doc-cache";
 import { invokeCmd } from "./invoke-cmd";
 import { classifyOpenError } from "./open-error";
-import { sniffImageType } from "./file-type";
 import {
   getPdfJs,
   pdfCMapUrl,
@@ -13,7 +12,6 @@ import type { PreviewQuality } from "./types";
 import type { ZoomMode } from "./zoom";
 import type { DocumentModel, PdfRect, RegionText, TextItemRect } from "./types";
 import { raceWithAbort, throwIfAborted } from "./abort-utils";
-import { ensureProviderCompatibleImage } from "./image-transcode";
 import { isTauriRuntime } from "./runtime";
 import { insertionIndex, type RenderPriority } from "./render-queue-order";
 import { createRenderIdleGate } from "./render-idle";
@@ -1749,51 +1747,6 @@ export async function getPageGeometry(
     geometryCache.delete(oldest);
   }
   return geom;
-}
-
-function bytesToDataUrl(bytes: Uint8Array, mediaType: string): string {
-  let binary = "";
-  const chunk = 0x8000;
-  for (let i = 0; i < bytes.length; i += chunk) {
-    binary += String.fromCharCode(...bytes.subarray(i, i + chunk));
-  }
-  return `data:${mediaType};base64,${btoa(binary)}`;
-}
-
-/** Capture the current document page as a multimodal `FileUIPart` for AI SDK messages. */
-export async function capturePageFilePart(
-  path: string,
-  page: number,
-  kind: "pdf" | "image",
-): Promise<{ type: "file"; mediaType: string; url: string } | null> {
-  if (kind === "image") {
-    try {
-      // TIFF/BMP must be transcoded — chat providers reject those media types
-      // in image parts. The type is read from the bytes (24.0), not the name.
-      const raw = await readAuthorizedFileBytes(path);
-      const { bytes, mediaType } = await ensureProviderCompatibleImage(
-        raw,
-        sniffImageType(raw) ?? "image/jpeg",
-      );
-      return { type: "file", mediaType, url: bytesToDataUrl(bytes, mediaType) };
-    } catch {
-      return null;
-    }
-  }
-  try {
-    // JPEG through the same renderer the vision path uses (18.0). This used to
-    // paint the display canvas and encode a lossless PNG — two to four times
-    // the bytes for a page the model only has to look at, paid on every send
-    // with "attach current page" on.
-    const bytes = await renderPageToJpegBytes(path, page);
-    return {
-      type: "file",
-      mediaType: "image/jpeg",
-      url: bytesToDataUrl(bytes, "image/jpeg"),
-    };
-  } catch {
-    return null;
-  }
 }
 
 /**

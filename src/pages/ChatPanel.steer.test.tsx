@@ -60,7 +60,6 @@ function setup(opts: SetupOptions = {}) {
   const props = {
     doc,
     page: 1,
-    includeViewingPage: false,
     agent: {
       messages: { list: messages, set: vi.fn(), clear: vi.fn() },
       run: {

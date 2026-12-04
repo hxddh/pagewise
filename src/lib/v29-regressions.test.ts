@@ -171,7 +171,6 @@ describe("v29.0 regressions", () => {
       viewingPage: 2,
       totalPages: 3,
       userText: "Explain this clause",
-      includeViewingPage: false,
     });
     expect(viewHint).toContain("currently has this passage highlighted on page 2");
     expect(viewHint).toContain("Section 4.2: Lessee shall maintain liability coverage.");

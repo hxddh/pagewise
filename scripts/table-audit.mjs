@@ -62,7 +62,10 @@ await p.addInitScript((x) => { window.__HARNESS_OPEN_PATH__ = x; window.__HARNES
 const reqs = [];
 await p.route("**/chat/completions", async (route) => {
   reqs.push(route.request().postDataJSON());
-  return route.fulfill({ status: 200, headers: { "content-type": "text/event-stream" }, body: answer(ANSWER) });
+  // The second request is the run's own citation check (v33) — p2's last quote
+  // is not on its page. Answering it with the table again would draw a second.
+  return route.fulfill({ status: 200, headers: { "content-type": "text/event-stream" },
+    body: answer(reqs.length === 1 ? ANSWER : "Page 2 does not say that.") });
 });
 
 const log = (m) => console.error(`[tables] ${m}`);
@@ -71,7 +74,12 @@ await p.goto("http://localhost:1420/", { waitUntil: "load" });
 await p.waitForTimeout(1100);
 await p.getByRole("button", { name: /open document/i }).first().click();
 await p.waitForTimeout(3000);
-const composer = p.getByRole("textbox", { name: /ask about this document/i });
+// A document with no conversation opens in the margin (31.1); this audit reads
+// the panel's answer, so open the panel as a reader would.
+await p.locator(".workspace-header-slot").getByRole("button", { name: /more actions/i }).click();
+await p.getByRole("menuitem", { name: /show assistant panel/i }).click();
+await p.waitForTimeout(500);
+const composer = p.locator(".chat-column").getByPlaceholder(/ask about this document/i);
 await composer.click();
 await composer.fill("Tabulate how each page opens and ends.");
 await p.keyboard.press("Enter");

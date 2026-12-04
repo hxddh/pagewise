@@ -127,7 +127,6 @@ describe("errors follow a language switch", () => {
         docKind: "pdf",
         viewingPage: 1,
         totalPages: 2,
-        includeViewingPage: false,
       });
     });
     h.timedOut = true;

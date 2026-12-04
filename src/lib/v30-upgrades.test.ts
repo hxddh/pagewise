@@ -106,7 +106,6 @@ describe("v30 hardened verification, agent compaction & reader selection upgrade
       viewingPage: 6,
       totalPages: 10,
       userText: "summarize this page",
-      includeViewingPage: false,
     });
     expect(instructionsOnP6).not.toContain("stale selection");
 
@@ -126,7 +125,6 @@ describe("v30 hardened verification, agent compaction & reader selection upgrade
       viewingPage: 6,
       totalPages: 10,
       userText: "explain this figure",
-      includeViewingPage: false,
     };
     beginAgentMessage(q1Ctx);
     expect(buildViewContextInstructions(q1Ctx)).toContain("pinned quote");
@@ -143,7 +141,6 @@ describe("v30 hardened verification, agent compaction & reader selection upgrade
       viewingPage: 6,
       totalPages: 10,
       userText: "what is on page 6?",
-      includeViewingPage: false,
     };
     beginAgentMessage(q2Ctx);
     expect(buildViewContextInstructions(q2Ctx)).not.toContain("pinned quote");

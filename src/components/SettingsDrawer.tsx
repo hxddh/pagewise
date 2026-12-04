@@ -23,8 +23,6 @@ interface SettingsDrawerProps {
   onReindexDoc?: () => void;
   onApiReady?: () => void;
   onPreferencesSaved?: () => Promise<void>;
-  includeViewingPageDefault: boolean;
-  onIncludeViewingPageDefaultChange: (value: boolean) => void;
   /** Reading follows the assistant: set in the Reading group (19.0). */
   /** Read every page with no text yet (the `All` end of the cloud row). */
   onScanAllPages?: () => void;
@@ -67,8 +65,6 @@ function SettingsDrawerInner({
   onReindexDoc,
   onApiReady,
   onPreferencesSaved,
-  includeViewingPageDefault,
-  onIncludeViewingPageDefaultChange,
   onScanAllPages,
   onTestResult,
   onSaveError,
@@ -221,8 +217,6 @@ function SettingsDrawerInner({
                     className="settings-pane"
                   >
                     <GeneralSettings
-                      includeViewingPageDefault={includeViewingPageDefault}
-                      onIncludeViewingPageDefaultChange={onIncludeViewingPageDefaultChange}
                       onScanAllPages={onScanAllPages}
                       onPreferencesSaved={onPreferencesSaved}
                       onLlmSettingsSaved={onLlmSettingsSaved}

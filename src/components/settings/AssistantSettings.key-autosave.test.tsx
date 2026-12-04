@@ -31,10 +31,10 @@ afterEach(cleanup);
 describe("typing an API key with a pause", () => {
   it("does not save a half-typed key and wipe the field mid-typing", async () => {
     const { container } = render(
-      <AssistantSettings includeViewingPageDefault={false} onIncludeViewingPageDefaultChange={() => {}} />,
+      <AssistantSettings />,
     );
     await waitFor(() => expect(container.querySelector(".settings-card")).toBeTruthy());
-    const adv = container.querySelector<HTMLButtonElement>('button[aria-label="settings.advancedSection"]')!;
+    const adv = container.querySelector<HTMLButtonElement>('button[aria-label="settings.connection"]')!;
     await act(async () => { adv.click(); });
     const input = await waitFor(() => {
       const el = container.querySelector<HTMLInputElement>('input[type="password"]');
