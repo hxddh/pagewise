@@ -15,6 +15,7 @@ export function useRevealSettledAnswer(
   messageId: string | null,
   busy: boolean,
   find: (messageId: string) => readonly HTMLElement[] = findAnswerCards,
+  replyShown: () => boolean = marginReplyShown,
 ): void {
   const wasBusy = useRef(busy);
   useEffect(() => {
@@ -41,7 +42,9 @@ export function useRevealSettledAnswer(
       // An answer citing two pages has a card on each, and the scroller
       // mounts neighbouring pages too: one already on screen means the reader
       // is looking at the answer, and otherwise the nearest one is brought in.
-      const cards = find(messageId);
+      // While the reply card still holds the answer — it cites only a
+      // neighbouring page, or its checks are not in — the reader has it.
+      const cards = replyShown() ? [] : find(messageId);
       const tops = cards.map((c) => c.getBoundingClientRect().top).join(",");
       still = cards.length > 0 && tops === lastTops ? still + 1 : 0;
       lastTops = tops;
@@ -58,7 +61,7 @@ export function useRevealSettledAnswer(
     for (const type of READER_MOVES) window.addEventListener(type, stop, true);
     look();
     return stop;
-  }, [busy, messageId, find]);
+  }, [busy, messageId, find, replyShown]);
 }
 
 const READER_MOVES = ["wheel", "touchmove", "keydown", "pointerdown"] as const;
@@ -69,6 +72,11 @@ function findAnswerCards(messageId: string): HTMLElement[] {
       `.gutter-note[data-gutter-kind="answer"][data-gutter-id="${CSS.escape(messageId)}"]`,
     ),
   ];
+}
+
+// Module-level, like findAnswerCards: a default made per render would restart the watch.
+function marginReplyShown(): boolean {
+  return document.querySelector(".margin-reply-card") !== null;
 }
 
 /** The card the shortest scroll away from what the reader sees. */

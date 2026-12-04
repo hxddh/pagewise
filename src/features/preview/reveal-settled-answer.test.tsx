@@ -110,4 +110,14 @@ describe("a settled margin answer is brought into view (37.0)", () => {
     expect(underToolbar.scrollIntoView).toHaveBeenCalledTimes(1);
     scroller.remove();
   });
+
+  it("stays put while the margin reply still shows the answer (Codex, #220)", () => {
+    const neighbour = card(1349);
+    const { rerender } = renderHook(
+      ({ busy }) => useRevealSettledAnswer("a1", busy, () => [neighbour], () => true),
+      { initialProps: { busy: true } },
+    );
+    rerender({ busy: false });
+    expect(neighbour.scrollIntoView).not.toHaveBeenCalled();
+  });
 });
