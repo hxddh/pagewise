@@ -39,6 +39,7 @@ import { useChatSend } from "./hooks/useChatSend";
 import { useNativeMenu } from "./hooks/useNativeMenu";
 import { buildSmartStarters } from "./lib/smart-starters";
 import { marginReplyFor } from "./features/preview/margin-reply";
+import { useRevealSettledAnswer } from "./features/preview/reveal-settled-answer";
 import { syncWindowTitle } from "./lib/titlebar";
 import type { RevealedCitation } from "./features/preview/CitationHighlight";
 import type { PdfRect } from "./lib/types";
@@ -565,6 +566,12 @@ function AppContent() {
     s.document.page,
     agentBusy,
   ]);
+  // A margin answer whose card lands below the fold is brought into view (37.0).
+  const marginAnswerId =
+    marginColumnActive && marginSessionActive
+      ? ([...agent.messages.list].reverse().find((m) => m.role === "assistant")?.id ?? null)
+      : null;
+  useRevealSettledAnswer(marginAnswerId, agentBusy);
 
   // The header's slot, and the chrome it draws (tabs + overflow actions).
   const [headerSlot, setHeaderSlot] = useState<HTMLElement | null>(null);

@@ -521,6 +521,7 @@ export const PageGutter = memo(function PageGutter({
               type="button"
               className={`gutter-note ${ink}`}
               data-gutter-kind={entry.kind}
+              data-gutter-id={entry.id}
               data-gutter-state={entry.state}
               aria-expanded={entry.kind === "answer" ? expandedAnswerIdx === i : undefined}
               style={{ top: `${top * 100}%` }}
