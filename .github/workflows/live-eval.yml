@@ -146,6 +146,11 @@ jobs:
             echo "provider: GitHub Models"
           fi
           export PW_EVAL_MODEL="$MODEL"
+          # Diagnostic (38.0 review): what the endpoint says to a minimal request.
+          curl -sS -i -X POST "$PW_EVAL_BASE_URL/chat/completions" \
+            -H "content-type: application/json" -H "authorization: Bearer $PW_EVAL_API_KEY" \
+            -d "{\"model\":\"$MODEL\",\"stream\":true,\"messages\":[{\"role\":\"user\",\"content\":\"Say hi\"}]}" | head -c 1500 || true
+          echo
           args=("--repeat=$REPEAT")
           if [ -n "$DOCS" ]; then args+=("--docs=$DOCS"); fi
           if [ -n "$LIMIT" ]; then args+=("--limit=$LIMIT"); fi
