@@ -3171,6 +3171,45 @@ pub(crate) mod tests {
     }
 
     #[test]
+    fn a_utf16_form_value_reaches_the_page_text() {
+        // A non-ASCII field name or value is stored as a UTF-16BE text string —
+        // which is how a Chinese form is filled. pdf-inspector 1.27.1 decoded it as
+        // raw bytes and the value vanished from the page text; 1.27.2 decodes it.
+        use lopdf::{dictionary, Document, Object, Stream, StringFormat};
+        let utf16 = |s: &str| {
+            let mut b = vec![0xFE, 0xFF];
+            b.extend(s.encode_utf16().flat_map(u16::to_be_bytes));
+            Object::String(b, StringFormat::Hexadecimal)
+        };
+        let mut doc = Document::with_version("1.7");
+        let pages_id = doc.new_object_id();
+        let font = doc.add_object(dictionary! { "Type" => "Font", "Subtype" => "Type1", "BaseFont" => "Helvetica" });
+        let content = doc.add_object(Stream::new(dictionary! {}, b"BT /F1 12 Tf 72 720 Td (Contract form) Tj ET".to_vec()));
+        let page_id = doc.new_object_id();
+        let field = doc.add_object(dictionary! {
+            "Type" => "Annot", "Subtype" => "Widget", "FT" => "Tx",
+            "T" => utf16("金额"), "V" => utf16("合同金额 1,500元"),
+            "Rect" => vec![72.into(), 600.into(), 300.into(), 620.into()], "P" => page_id,
+        });
+        doc.objects.insert(page_id, Object::Dictionary(dictionary! {
+            "Type" => "Page", "Parent" => pages_id, "MediaBox" => vec![0.into(), 0.into(), 612.into(), 792.into()],
+            "Contents" => content, "Annots" => vec![field.into()],
+            "Resources" => dictionary! { "Font" => dictionary! { "F1" => font } },
+        }));
+        doc.objects.insert(pages_id, Object::Dictionary(dictionary! { "Type" => "Pages", "Kids" => vec![page_id.into()], "Count" => 1 }));
+        let catalog = doc.add_object(dictionary! { "Type" => "Catalog", "Pages" => pages_id, "AcroForm" => dictionary! { "Fields" => vec![field.into()] } });
+        doc.trailer.set("Root", catalog);
+        let dir = std::env::temp_dir().join(format!("pagewise-form-utf16-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let path = dir.join("form-utf16.pdf");
+        doc.save(&path).unwrap();
+        let _cache = shared_cache();
+        let opened = open_document(path.to_str().unwrap()).expect("open");
+        let _ = std::fs::remove_dir_all(&dir);
+        assert!(opened.pages[0].text.contains("合同金额 1,500元"), "form value lost: {:?}", opened.pages[0].text);
+    }
+
+    #[test]
     fn page_text_items_rejects_a_zero_page() {
         let _cache = shared_cache();
         let err = page_text_items(&fixture("cjk-table.pdf"), 0).unwrap_err();
