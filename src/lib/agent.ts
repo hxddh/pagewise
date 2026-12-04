@@ -16,7 +16,6 @@ import {
   appendImageToLastUserMessage,
   buildDocumentMapInstructions,
   buildViewContextInstructions,
-  buildViewingPageTextFallback,
 } from "./agent-view-context";
 import { AGENT_TIMEOUT } from "./agent-timeouts";
 import { buildRecordInstructions } from "./agent-record-context";
@@ -346,13 +345,6 @@ export function createDocAgent() {
       // Facts about the reader's view, never a guess at what the question means: the
       // model decides whether it needs one page or the whole document (v33).
       let viewHint = viewCtx ? buildViewContextInstructions(viewCtx, { regionAttached: !!region }) : "";
-      if (
-        viewCtx?.includeViewingPage &&
-        viewCtx.viewingPage > 0 &&
-        !sees
-      ) {
-        viewHint += buildViewingPageTextFallback(runtime.activeDocPath, viewCtx.viewingPage);
-      }
       viewHint += buildDocumentMapInstructions(runtime.activeDocPath, viewCtx?.viewingPage ?? 0);
       viewHint += buildRecordInstructions(runtime.activeDocPath);
       viewHint += labelHintFor(runtime.activeDocPath);

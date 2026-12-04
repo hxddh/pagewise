@@ -104,7 +104,6 @@ const OPTS = {
   docKind: "pdf" as const,
   viewingPage: 3,
   totalPages: 40,
-  includeViewingPage: false,
 };
 
 beforeEach(() => {
@@ -168,7 +167,7 @@ describe("a sent question does not come back into the composer (v31.2)", () => {
       cap.agent = agent;
       cap.send = useChatSend({
         doc: { path: "/docs/a.pdf", name: "a.pdf", kind: "pdf", totalPages: 40 } as never,
-        page: 3, includeViewingPage: false, agent, busy: false, chatLoading: false, interactionBusy: false,
+        page: 3, agent, busy: false, chatLoading: false, interactionBusy: false,
         hasApiKey: true, onConfigureApi: () => {}, onComposerDraftChange: (v) => { draft = v; },
         readDraft: () => draft, stickToBottomRef: { current: true },
       }).send;

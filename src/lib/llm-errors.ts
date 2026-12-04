@@ -108,7 +108,7 @@ export function imageInputErrorMessage(t: TranslateFn | undefined, kind: LlmErro
   if (kind === "agent") {
     return (
       t?.("llm.agentImageNotSupported") ??
-      "The assistant model rejected the page screenshot — turn off “Include current page when asking” in Settings → General, or switch to a multimodal agent model (e.g. openai/gpt-4o-mini). Indexed page text still works."
+      "The assistant model rejected an image of the page — pick a model that reads images in Settings → Assistant. The page text still works."
     );
   }
   return (

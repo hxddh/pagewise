@@ -289,7 +289,6 @@ function AppContent() {
   const { send: sendFromMargin } = useChatSend({
     doc,
     page: s.document.page,
-    includeViewingPage: prefs.includeViewingPage,
     agent,
     busy: agent.run.status === "streaming" || agent.run.status === "submitted",
     chatLoading: s.document.chatLoading,
@@ -765,8 +764,6 @@ function AppContent() {
             onPreferencesSaved={async () => {
               await prefs.refreshPrefs();
             }}
-            includeViewingPageDefault={prefs.includeViewingPage}
-            onIncludeViewingPageDefaultChange={(value) => void prefs.setIncludeViewingPageDefault(value)}
             onScanAllPages={requestScanAll}
             onTestResult={(message, ok) => showToast(message, ok ? "success" : "error")}
             onSaveError={() => showToast(t("settings.saveFailed"), "error")}
@@ -909,7 +906,6 @@ function AppContent() {
                           ref={bindChatRef}
                           doc={doc}
                           page={s.document.page}
-                          includeViewingPage={prefs.includeViewingPage}
                           agent={agent}
                           connection={conn}
                           session={{ loading, chatLoading: s.document.chatLoading }}

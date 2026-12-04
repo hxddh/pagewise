@@ -25,8 +25,6 @@ import { AssistantSettings } from "./AssistantSettings";
  * Advanced disclosure instead of on the everyday surface.
  */
 interface GeneralSettingsProps {
-  includeViewingPageDefault: boolean;
-  onIncludeViewingPageDefaultChange: (value: boolean) => void;
   /** Reading follows the assistant: a preference, set from the Reading group. */
   /** Read every page that still has no text (the whole-document scan). */
   onScanAllPages?: () => void;
@@ -88,8 +86,6 @@ function PillRow<T extends string>({
 }
 
 export function GeneralSettings({
-  includeViewingPageDefault,
-  onIncludeViewingPageDefaultChange,
   onScanAllPages,
   onPreferencesSaved,
   onLlmSettingsSaved,
@@ -230,8 +226,6 @@ export function GeneralSettings({
         onTestResult={onTestResult}
         onSaveError={onSaveError}
         onRefreshConnection={onRefreshConnection}
-        includeViewingPageDefault={includeViewingPageDefault}
-        onIncludeViewingPageDefaultChange={onIncludeViewingPageDefaultChange}
         plaintextKeysOnDisk={plaintextKeysOnDisk}
       />
     </div>

@@ -46,7 +46,6 @@ export interface ChatPanelProps {
   doc: LoadedDocument | null;
   /** The page the reader is on. */
   page: number;
-  includeViewingPage: boolean;
   /** The run, the transcript and the history, grouped (see useDocAgent). */
   agent: DocAgent;
   /** What the provider and settings allow. */
@@ -98,7 +97,6 @@ export const ChatPanel = memo(forwardRef<ChatPanelHandle, ChatPanelProps>(functi
   {
     doc,
     page,
-    includeViewingPage,
     agent,
     connection,
     session,
@@ -163,7 +161,6 @@ export const ChatPanel = memo(forwardRef<ChatPanelHandle, ChatPanelProps>(functi
   const { send, regenerate } = useChatSend({
     doc,
     page,
-    includeViewingPage,
     agent,
     busy,
     chatLoading: session.chatLoading,
@@ -249,9 +246,8 @@ export const ChatPanel = memo(forwardRef<ChatPanelHandle, ChatPanelProps>(functi
         docKind: doc?.kind ?? "pdf",
         viewingPage: page,
         totalPages: doc?.totalPages ?? 0,
-        includeViewingPage,
       }),
-    [agent.run, doc?.path, doc?.name, doc?.kind, doc?.totalPages, page, includeViewingPage],
+    [agent.run, doc?.path, doc?.name, doc?.kind, doc?.totalPages, page],
   );
 
   // Alt+Up / Alt+Down walk the conversation, on the panel root so it works

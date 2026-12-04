@@ -79,8 +79,6 @@ const { AssistantSettings } = await import("./AssistantSettings");
 function mount() {
   return render(
     <AssistantSettings
-      includeViewingPageDefault={false}
-      onIncludeViewingPageDefaultChange={() => {}}
     />,
   );
 }

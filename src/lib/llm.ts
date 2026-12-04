@@ -44,11 +44,33 @@ function isDeepseekModel(settings: LlmSettings): boolean {
   return false;
 }
 
-/** Portable reasoning control for generate/stream/agent calls. */
+type ReasoningEffort = NonNullable<LanguageModelV4CallOptions["reasoning"]>;
+/** Weakest to strongest; "on" never asks past `high` — `xhigh` and `max` cost far more. */
+const EFFORT_ORDER: readonly ReasoningEffort[] = ["none", "minimal", "low", "medium", "high"];
+
+/**
+ * The strongest effort up to `high` that an OpenAI model lists in the SDK's
+ * catalog (37.0), or undefined when the catalog does not know the model.
+ */
+function catalogEffort(settings: LlmSettings): ReasoningEffort | undefined {
+  if (settings.provider !== "openai") return undefined;
+  const endpoints = openaiModelCapabilities(settings.model.trim())?.endpoints;
+  const efforts = (endpoints?.responses ?? endpoints?.chat)?.capabilities.reasoning.efforts;
+  if (!efforts?.length) return undefined;
+  return [...EFFORT_ORDER].reverse().find((e) => (efforts as readonly string[]).includes(e));
+}
+
+/**
+ * Portable reasoning control for generate/stream/agent calls. Off sends
+ * nothing: the provider's own default. On asks to think longer — `high` where
+ * the model lists it (37.0; it was `medium` unless the name said "pro").
+ */
 export function resolveReasoning(
   settings: LlmSettings,
 ): LanguageModelV4CallOptions["reasoning"] | undefined {
   if (!settings.thinkingEnabled) return undefined;
+  const listed = catalogEffort(settings);
+  if (listed) return listed;
 
   const model = settings.model.toLowerCase();
   if (

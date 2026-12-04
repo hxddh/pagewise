@@ -44,8 +44,6 @@ interface AssistantSettingsProps {
   onTestResult?: (message: string, ok: boolean) => void;
   onSaveError?: () => void;
   onRefreshConnection?: () => void;
-  includeViewingPageDefault: boolean;
-  onIncludeViewingPageDefaultChange: (value: boolean) => void;
   plaintextKeysOnDisk?: boolean;
 }
 
@@ -63,8 +61,6 @@ export function AssistantSettings({
   onTestResult,
   onSaveError,
   onRefreshConnection,
-  includeViewingPageDefault,
-  onIncludeViewingPageDefaultChange,
   plaintextKeysOnDisk = false,
 }: AssistantSettingsProps) {
   const { t } = useI18n();
@@ -360,8 +356,6 @@ export function AssistantSettings({
           )}
 
           <AdvancedRows
-            includeViewingPageDefault={includeViewingPageDefault}
-            onIncludeViewingPageDefaultChange={onIncludeViewingPageDefaultChange}
             showThinking={showThinking}
             thinkingEnabled={!!settings.thinkingEnabled}
             onThinkingChange={(value) => patchSettings({ thinkingEnabled: value })}

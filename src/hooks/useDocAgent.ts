@@ -4,11 +4,9 @@ import { useChat } from "@ai-sdk/react";
 import type { ChatStatus } from "ai";
 import { beginAgentMessage, rollbackAgentMessage, type AgentMessageContext } from "../lib/agent-view-context";
 import { clearRunReaderSelection } from "../lib/active-selection";
-import { sendWithImageFallback } from "../lib/agent-send";
 import type { createDocAgent } from "../lib/agent";
 import { liveActivity } from "../lib/tool-steps-summary";
 import { formatAgentError } from "../lib/llm-errors";
-import { isAgentMultimodalModel } from "../lib/model-capabilities";
 import {
   extractUserText,
   findLastMessage,
@@ -35,7 +33,6 @@ export interface SendDocumentMessageOptions {
   docKind: "pdf" | "image";
   viewingPage: number;
   totalPages: number;
-  includeViewingPage: boolean;
 }
 
 export type RegenerateDocumentMessageOptions = Omit<SendDocumentMessageOptions, "text">;
@@ -244,9 +241,6 @@ export function useDocAgent(chatId: string | null = null) {
    *  chat even when the render the button belongs to still shows status "ready". */
   const handedToChatRef = useRef(false);
   const pendingSendContextRef = useRef<AgentMessageContext | null>(null);
-  const lastSendOptionsRef = useRef<{
-    includeViewingPage: boolean;
-  } | null>(null);
   const isAgentBusyRef = useRef<() => boolean>(() => false);
   const [historySettling, setHistorySettling] = useState(false);
 
@@ -273,10 +267,6 @@ export function useDocAgent(chatId: string | null = null) {
     setSendPhase(false);
     setHistorySettling(false);
     pendingSendContextRef.current = null;
-    // The same clear `resetForDocumentSwitch` does, made a property of the
-    // hook rather than of its callers: document A's "send the page screenshot"
-    // choice must not apply to document B's Regenerate.
-    lastSendOptionsRef.current = null;
     clearAgentRunAbortSignal();
     chat.stop();
   }, [resolvedChatId, chat.stop]);
@@ -393,44 +383,6 @@ export function useDocAgent(chatId: string | null = null) {
     return true;
   }, [clearSendError, chat.setMessages, resolvedChatId, t]);
 
-  const buildSendPayload = useCallback(
-    async (opts: SendDocumentMessageOptions, text: string) => {
-      if (opts.includeViewingPage) {
-        const settings = await loadSettings();
-        if (isAgentMultimodalModel(settings.provider, settings.model)) {
-          const { capturePageFilePart } = await import("../lib/pdf");
-          const file = await capturePageFilePart(opts.path, opts.viewingPage, opts.docKind);
-          if (file) {
-            return { text, files: [file] };
-          }
-        }
-      }
-      return { text };
-    },
-    [],
-  );
-
-  const rollbackOptimisticUser = useCallback(
-    (messageId: string | undefined, fallbackText: string) => {
-      chat.setMessages((prev) => {
-        if (messageId) {
-          const idx = prev.findIndex((m) => m.id === messageId);
-          if (idx >= 0 && prev[idx]?.role === "user") {
-            return [...prev.slice(0, idx), ...prev.slice(idx + 1)];
-          }
-        }
-        // The failed attempt may already have added its (empty) answer row: it goes with the question (v31.4).
-        let at = prev.length - 1;
-        while (at >= 0 && prev[at]?.role === "assistant") at -= 1;
-        const last = prev[at];
-        if (last?.role !== "user" || at < prev.length - 2) return prev;
-        if (extractUserText(last) !== fallbackText.trim()) return prev;
-        return prev.slice(0, at);
-      });
-    },
-    [chat.setMessages],
-  );
-
   /**
    * Hand the reader's words to the run that is already going (agent-steering.ts). The SDK
    * records them in the answer where the run took them; a note it does not take comes back
@@ -451,11 +403,9 @@ export function useDocAgent(chatId: string | null = null) {
         viewingPage: opts.viewingPage,
         totalPages: opts.totalPages,
         userText: text,
-        includeViewingPage: opts.includeViewingPage,
       };
       pendingSendContextRef.current = ctx;
       beginAgentMessage(ctx);
-      lastSendOptionsRef.current = { includeViewingPage: opts.includeViewingPage };
       streamAgentGenRef.current = agentGenRef.current;
 
       try {
@@ -463,7 +413,6 @@ export function useDocAgent(chatId: string | null = null) {
           rollbackAgentMessage(ctx);
           return false;
         }
-        const payload = await buildSendPayload({ ...opts, text }, text);
         if (
           sendGen !== sendGenRef.current ||
           streamAgentGenRef.current !== agentGenRef.current
@@ -475,19 +424,13 @@ export function useDocAgent(chatId: string | null = null) {
         }
         // Once the question is handed to the chat it is sent, even if a reload then tears the run down.
         let delivered = false;
-        await sendWithImageFallback(
-          { ...payload, messageId },
-          (p) => ((delivered = true), (handedToChatRef.current = true), chat.sendMessage(p)),
-          readSendError,
-          clearSendError,
-          () => rollbackOptimisticUser(messageId, text),
-          () => {
-            rollbackAgentMessage(ctx);
-            if (pendingSendContextRef.current) {
-              beginAgentMessage(pendingSendContextRef.current);
-            }
-          },
-        );
+        clearSendError();
+        delivered = true;
+        handedToChatRef.current = true;
+        // `sendMessage` reports a failure through the chat's error, not by throwing.
+        await chat.sendMessage({ text, messageId });
+        const failed = readSendError();
+        if (failed) throw failed;
         return delivered || sendGen === sendGenRef.current;
       } catch (e) {
         rollbackAgentMessage(ctx);
@@ -498,13 +441,7 @@ export function useDocAgent(chatId: string | null = null) {
         handedToChatRef.current = false;
       }
     },
-    [
-      buildSendPayload,
-      chat.sendMessage,
-      readSendError,
-      clearSendError,
-      rollbackOptimisticUser,
-    ],
+    [chat.sendMessage, readSendError, clearSendError],
   );
 
   const sendDocumentMessage = useCallback(
@@ -565,15 +502,7 @@ export function useDocAgent(chatId: string | null = null) {
       const said = steeringSaidAfter(messagesRef.current, lastUser.id);
       const text = said.length > 0 ? [asked, ...said].join("\n\n") : asked;
 
-      // The remembered send can only turn the page screenshot off: a reader told to switch it off
-      // after the model rejected it must not have it attached again on Retry (v31.4).
-      const includeViewingPage =
-        opts.includeViewingPage === true && (lastSendOptionsRef.current?.includeViewingPage ?? true);
-      const sendOpts: SendDocumentMessageOptions = {
-        ...opts,
-        text,
-        includeViewingPage,
-      };
+      const sendOpts: SendDocumentMessageOptions = { ...opts, text };
 
       const sendGen = sendGenRef.current;
       sendingRef.current = true;
@@ -693,9 +622,6 @@ export function useDocAgent(chatId: string | null = null) {
           agentGenRef.current += 1;
           abortPendingSend();
           sendGenRef.current += 1;
-          // Per-message options must not leak into the next document's
-          // Retry/Regenerate (e.g. doc A's include-page choice applied to doc B).
-          lastSendOptionsRef.current = null;
           if (pruneTimeoutRef.current != null) {
             window.clearTimeout(pruneTimeoutRef.current);
             pruneTimeoutRef.current = null;

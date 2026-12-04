@@ -14,7 +14,6 @@ export interface ChatSendDeps {
   doc: LoadedDocument | null;
   /** The page the reader is on. */
   page: number;
-  includeViewingPage: boolean;
   agent: DocAgent;
   /** A stream is open; chatLoading means a correction cannot be steered yet;
    *  interactionBusy refuses a send that is not a steer. */
@@ -44,7 +43,6 @@ export interface ChatSendDeps {
 export function useChatSend({
   doc,
   page,
-  includeViewingPage,
   agent,
   busy,
   chatLoading,
@@ -60,8 +58,6 @@ export function useChatSend({
   // Reading the page through refs makes Regenerate use the page the reader is on.
   const pageRef = useRef(page);
   pageRef.current = page;
-  const includeRef = useRef(includeViewingPage);
-  includeRef.current = includeViewingPage;
 
   const send = useCallback(
     async (text: string): Promise<boolean> => {
@@ -102,7 +98,6 @@ export function useChatSend({
         docKind: doc.kind,
         viewingPage: page,
         totalPages: doc.totalPages,
-        includeViewingPage,
       };
       try {
         const sent = await agent.run.send(payload);
@@ -123,7 +118,6 @@ export function useChatSend({
       doc,
       agent,
       page,
-      includeViewingPage,
       onComposerDraftChange,
       readDraft,
       stickToBottomRef,
@@ -144,7 +138,6 @@ export function useChatSend({
       docKind: doc.kind,
       viewingPage: pageRef.current,
       totalPages: doc.totalPages,
-      includeViewingPage: includeRef.current,
     });
   }, [doc, agent, interactionBusy, hasApiKey, onConfigureApi, stickToBottomRef]);
 

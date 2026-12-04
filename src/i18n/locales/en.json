@@ -30,7 +30,7 @@
     "toolsNotSupportedOpenRouter": "No OpenRouter route supports tool calling for this model. Switch to a tool-capable model (e.g. openai/gpt-4o-mini) in Settings → Assistant → Advanced.",
     "reasoningNotSupported": "This provider does not support the reasoning setting — turn off Extended thinking in Settings → Assistant → Advanced.",
     "visionNotSupported": "This model does not support image input — pick another scan model in Settings → Assistant → Advanced.",
-    "agentImageNotSupported": "The model rejected the page screenshot — turn off “Attach current-page screenshot” in Settings → General, or pick a model that reads images.",
+    "agentImageNotSupported": "The assistant model rejected an image of the page — pick a model that reads images in Settings → Assistant. The page text still works.",
     "providerReturnedError": "The upstream model provider rejected the request — try openai/gpt-4o-mini on OpenRouter, switch provider, or retry shortly. “Include current page” still works via text page context without a vision model."
   },
   "welcome": {
@@ -263,8 +263,6 @@
     "langEn": "English",
     "langZh": "简体中文",
     "langSystem": "System",
-    "includeViewingPage": "Attach current-page screenshot",
-    "includeViewingPageHint": "Sends the page as an image for models that read pictures.",
     "providerCustom": "Custom",
     "baseUrl": "Base URL",
     "model": "Model",

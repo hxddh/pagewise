@@ -5,8 +5,6 @@ import { clearOcrCache, getOcrCacheStats } from "../../lib/ocr/ocr-store";
 import { Button } from "../ui/Button";
 
 interface AdvancedRowsProps {
-  includeViewingPageDefault: boolean;
-  onIncludeViewingPageDefaultChange: (value: boolean) => void;
   /** The thinking switch is only offered for models that support it. */
   showThinking: boolean;
   thinkingEnabled: boolean;
@@ -29,8 +27,6 @@ interface AdvancedRowsProps {
  * the Reading group where it used to sit.
  */
 export function AdvancedRows({
-  includeViewingPageDefault,
-  onIncludeViewingPageDefaultChange,
   showThinking,
   thinkingEnabled,
   onThinkingChange,
@@ -71,18 +67,6 @@ export function AdvancedRows({
 
   return (
     <>
-      <label className="settings-row-toggle">
-        <div>
-          <span className="settings-row-title">{t("settings.includeViewingPage")}</span>
-          <span className="settings-row-hint">{t("settings.includeViewingPageHint")}</span>
-        </div>
-        <input
-          type="checkbox"
-          checked={includeViewingPageDefault}
-          onChange={(e) => onIncludeViewingPageDefaultChange(e.target.checked)}
-        />
-      </label>
-
       {showThinking && (
         <label className="settings-row-toggle">
           <div>

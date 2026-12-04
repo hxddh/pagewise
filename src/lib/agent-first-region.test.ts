@@ -52,7 +52,7 @@ describe("the first step's region (v34)", () => {
   });
 
   it("tells the model the region is attached rather than to look for it", () => {
-    const ctx = { path: "/d.pdf", docName: "d.pdf", viewingPage: 3, totalPages: 5, userText: "q", includeViewingPage: false, selection: { path: "/d.pdf", page: 3, text: "", kind: "region" as const, pdfRect: region.pdfRect } };
+    const ctx = { path: "/d.pdf", docName: "d.pdf", viewingPage: 3, totalPages: 5, userText: "q", selection: { path: "/d.pdf", page: 3, text: "", kind: "region" as const, pdfRect: region.pdfRect } };
     expect(buildViewContextInstructions(ctx, { regionAttached: true })).toContain("attached to this message as an image");
     expect(buildViewContextInstructions(ctx)).toContain("selection true");
   });

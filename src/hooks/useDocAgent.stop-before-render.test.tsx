@@ -102,7 +102,6 @@ const OPTS = {
   docKind: "pdf" as const,
   viewingPage: 3,
   totalPages: 40,
-  includeViewingPage: false,
 };
 
 beforeEach(() => {

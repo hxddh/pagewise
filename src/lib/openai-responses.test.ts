@@ -117,5 +117,23 @@ describe("the agent's own call (v36)", () => {
     vi.doUnmock("./settings");
     expect(seen[0]?.url).toMatch(/\/responses$/);
     expect(seen[0]?.body.store).toBe(false);
+    // Thinking on asks for `high`, which gpt-5.6 lists (37.0).
+    expect((seen[0]?.body.reasoning as { effort?: string } | undefined)?.effort).toBe("high");
+  });
+});
+
+describe("thinking longer (37.0)", () => {
+  it("asks an OpenAI model for high where it lists it, and nothing when off", async () => {
+    const { resolveReasoning } = await import("./llm");
+    expect(resolveReasoning(openai("gpt-5.6"))).toBe("high");
+    expect(resolveReasoning(openai("gpt-6.2-astra"))).toBe("high");
+    expect(resolveReasoning({ ...(openai("gpt-5.6") as object), thinkingEnabled: false } as never)).toBeUndefined();
+  });
+
+  it("leaves other providers as they were", async () => {
+    const { resolveReasoning } = await import("./llm");
+    const deepseek = (model: string) => ({ provider: "deepseek", model, apiKey: "k", thinkingEnabled: true }) as never;
+    expect(resolveReasoning(deepseek("deepseek-v4-pro"))).toBe("high");
+    expect(resolveReasoning(deepseek("deepseek-v4-flash"))).toBe("medium");
   });
 });
