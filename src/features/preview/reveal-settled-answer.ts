@@ -52,7 +52,7 @@ export function useRevealSettledAnswer(
       // for two frames before moving down.
       if (still >= 2 && !cards.some(inViewport)) {
         stop();
-        nearest(cards).scrollIntoView({ block: "center", behavior: "smooth" });
+        nearest(cards).scrollIntoView({ block: "center", inline: "nearest", behavior: "smooth" });
         return;
       }
       if ((tries += 1) < 120) frame = requestAnimationFrame(look);
@@ -84,22 +84,25 @@ function nearest(cards: readonly HTMLElement[]): HTMLElement {
   const distance = (el: HTMLElement) => {
     const r = el.getBoundingClientRect();
     const port = scrollport(el);
-    return r.bottom <= port.top ? port.top - r.bottom : r.top - port.bottom;
+    const gap = (lo: number, hi: number, from: number, to: number) => Math.max(0, from - hi, lo - to);
+    return Math.hypot(gap(r.top, r.bottom, port.top, port.bottom), gap(r.left, r.right, port.left, port.right));
   };
   return cards.reduce((best, c) => (distance(c) < distance(best) ? c : best));
 }
 
-/** The pages scroll inside `.pdf-scroller`, below the toolbar, which clips them. */
-function scrollport(el: Element): { top: number; bottom: number } {
+/** The pages scroll inside `.pdf-scroller`, below the toolbar, which clips them — both ways when zoomed past the width. */
+function scrollport(el: Element): { top: number; bottom: number; left: number; right: number } {
   const port = el.closest(".pdf-scroller")?.getBoundingClientRect();
   return {
     top: Math.max(0, port?.top ?? 0),
     bottom: Math.min(window.innerHeight, port?.bottom ?? window.innerHeight),
+    left: Math.max(0, port?.left ?? 0),
+    right: Math.min(window.innerWidth, port?.right ?? window.innerWidth),
   };
 }
 
 export function inViewport(el: Element): boolean {
   const r = el.getBoundingClientRect();
   const port = scrollport(el);
-  return r.bottom > port.top && r.top < port.bottom;
+  return r.bottom > port.top && r.top < port.bottom && r.right > port.left && r.left < port.right;
 }
