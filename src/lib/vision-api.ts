@@ -1,5 +1,6 @@
 import { APICallError } from "ai";
 import { formatLlmError, resolveBaseURL, validateModel } from "./llm";
+import { modelFetch } from "./model-fetch";
 import { addDocumentVisionUsage, addIndexUsage } from "./usage-tracker";
 import type { LlmSettings } from "./types";
 
@@ -13,9 +14,9 @@ export function imageBytesToDataUrl(bytes: Uint8Array, mediaType = "image/jpeg")
   return `data:${mediaType};base64,${btoa(binary)}`;
 }
 
+/** No Authorization header: `modelFetch` has Rust add the key for the provider's host (39.0). */
 function visionHeaders(settings: LlmSettings): HeadersInit {
   const headers: Record<string, string> = {
-    Authorization: `Bearer ${settings.apiKey || (settings.provider === "ollama" ? "ollama" : "")}`,
     "Content-Type": "application/json",
   };
   if (settings.provider === "openrouter") {
@@ -92,7 +93,7 @@ export async function generateVisionText(
 
   let response: Response;
   try {
-    response = await fetch(url, {
+    response = await modelFetch(settings)(url, {
       method: "POST",
       headers: visionHeaders(settings),
       signal: options.signal,

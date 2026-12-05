@@ -22,6 +22,9 @@ vi.mock("@tauri-apps/api/core", () => ({
   invoke: async (cmd: string) =>
     cmd === "read_file_bytes" ? new Uint8Array([0x25, 0x50, 0x44, 0x46]) : null,
   convertFileSrc: (p: string) => `asset://${p}`,
+  Channel: class {
+    constructor(readonly onmessage: (m: unknown) => void = () => {}) {}
+  },
 }));
 
 import { getPdfOutline, loadPdfDocument, setActivePdfPath } from "./pdf";

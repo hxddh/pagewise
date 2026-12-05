@@ -27,6 +27,9 @@ vi.mock("./pdf-loader", () => ({
 vi.mock("@tauri-apps/api/core", () => ({
   invoke: (...args: unknown[]) => invokeMock(...args),
   convertFileSrc: (p: string) => `asset://${p}`,
+  Channel: class {
+    constructor(readonly onmessage: (m: unknown) => void = () => {}) {}
+  },
 }));
 
 import {

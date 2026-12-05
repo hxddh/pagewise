@@ -4,6 +4,7 @@ mod doc_check;
 mod file_watch;
 mod grants;
 mod inspect;
+mod model_proxy;
 mod ocr_native;
 mod ocr_cache;
 mod open_path;
@@ -214,10 +215,17 @@ async fn page_text_items_cmd(
 }
 
 /// The local OCR engine (v31), loaded on first use from the bundle's `ocr/`
-/// directory (or `PAGEWISE_OCR_ASSETS` in development). A failed load is kept:
-/// the front end then reports local OCR unavailable.
+/// directory (or `PAGEWISE_OCR_ASSETS` in development). A failed first load is
+/// kept: the front end then reports local OCR unavailable.
+///
+/// The slot inside the mutex is `None` after a recognition panicked (39.0): the
+/// engine is in an unknown state, so it is dropped and loaded again by the next
+/// call. A poisoned mutex is recovered the same way. Before, one panic poisoned
+/// the lock and local OCR failed for the rest of the session.
+type OcrSlot<E> = Result<std::sync::Mutex<Option<E>>, String>;
+
 #[derive(Default, Clone)]
-struct NativeOcrState(Arc<std::sync::OnceLock<Result<std::sync::Mutex<ocr_native::NativeOcr>, String>>>);
+struct NativeOcrState(Arc<std::sync::OnceLock<OcrSlot<ocr_native::NativeOcr>>>);
 
 fn native_ocr_paths(app: &tauri::AppHandle) -> Result<ocr_native::OcrPaths, String> {
     if let Some(dir) = std::env::var_os("PAGEWISE_OCR_ASSETS") {
@@ -232,19 +240,51 @@ fn with_native_ocr<T>(
     paths: Result<ocr_native::OcrPaths, String>,
     f: impl FnOnce(&ocr_native::NativeOcr) -> Result<T, String>,
 ) -> Result<T, String> {
-    let slot = state.0.get_or_init(|| paths.and_then(|p| ocr_native::NativeOcr::load(&p)).map(std::sync::Mutex::new));
+    with_ocr_engine(&state.0, || paths.clone().and_then(|p| ocr_native::NativeOcr::load(&p)), f)
+}
+
+/// Run `f` on the engine in `cell`: loaded on first use, the lock waited for at
+/// most 100 s, an engine a panic left behind reloaded, and a panic inside `f`
+/// turned into an error, as `run_blocking_pdf` does for parsing (39.0).
+fn with_ocr_engine<E, T>(
+    cell: &std::sync::OnceLock<OcrSlot<E>>,
+    load: impl Fn() -> Result<E, String>,
+    f: impl FnOnce(&E) -> Result<T, String>,
+) -> Result<T, String> {
+    let slot = cell.get_or_init(|| load().map(|e| std::sync::Mutex::new(Some(e))));
     let engine = slot.as_ref().map_err(Clone::clone)?;
     // Bounded: a recognition that never returns must not queue every later
     // page behind it forever; the front end stops asking for the session.
     let deadline = std::time::Instant::now() + std::time::Duration::from_secs(100);
-    loop {
+    let mut guard = loop {
         match engine.try_lock() {
-            Ok(guard) => return f(&guard),
-            Err(std::sync::TryLockError::Poisoned(_)) => return Err("OCR engine lock poisoned".to_string()),
+            Ok(guard) => break guard,
+            // Held by a thread that panicked outside the catch below: whatever
+            // the engine was doing is unknown, so it is loaded afresh.
+            Err(std::sync::TryLockError::Poisoned(poisoned)) => {
+                let mut guard = poisoned.into_inner();
+                *guard = None;
+                engine.clear_poison();
+                break guard;
+            }
             Err(std::sync::TryLockError::WouldBlock) if std::time::Instant::now() < deadline => {
                 std::thread::sleep(std::time::Duration::from_millis(50));
             }
             Err(std::sync::TryLockError::WouldBlock) => return Err("OCR engine busy".to_string()),
+        }
+    };
+    if guard.is_none() {
+        // A reload that fails leaves the slot empty: the next call tries again.
+        *guard = Some(load()?);
+    }
+    let Some(ocr) = guard.as_ref() else {
+        return Err("OCR engine unavailable".to_string());
+    };
+    match std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| f(ocr))) {
+        Ok(result) => result,
+        Err(_) => {
+            *guard = None;
+            Err("Local OCR failed on this page; the engine restarts for the next one".to_string())
         }
     }
 }
@@ -438,59 +478,114 @@ async fn close_document_cmd(
     .map_err(|e| format!("Task join failed: {e}"))
 }
 
+/// The bytes `read_file_bytes` hands back: the cached PDF buffer itself, shared
+/// with the parser's cache, or a buffer read for this call alone.
+enum FileBytes {
+    Shared(Arc<Vec<u8>>),
+    Owned(Vec<u8>),
+}
+
+/// Slices of a shared buffer sent per message (39.0). The IPC body has to own
+/// its bytes (`InvokeResponseBody::Raw(Vec<u8>)`), and a cached PDF is shared
+/// with the parser, so handing it back whole meant a full copy of the file —
+/// 256 MB more at the peak for the largest one. In slices the extra memory is
+/// one slice, and a cancelled read stops between slices.
+const SEND_CHUNK_BYTES: usize = 4 * 1024 * 1024;
+
+/// Send `bytes` as one header (`{"len": n}`) and then the bytes in order,
+/// checking `cancelled` before each slice. Returns the length sent.
+fn send_file_bytes(
+    bytes: FileBytes,
+    cancelled: impl Fn() -> bool,
+    mut send: impl FnMut(tauri::ipc::InvokeResponseBody) -> Result<(), String>,
+) -> Result<u64, String> {
+    use tauri::ipc::InvokeResponseBody;
+    let len = match &bytes {
+        FileBytes::Shared(b) => b.len(),
+        FileBytes::Owned(b) => b.len(),
+    };
+    send(InvokeResponseBody::Json(format!("{{\"len\":{len}}}")))?;
+    match bytes {
+        // Already ours: moved into the message, not copied.
+        FileBytes::Owned(b) => {
+            if !b.is_empty() {
+                send(InvokeResponseBody::Raw(b))?;
+            }
+        }
+        FileBytes::Shared(b) => {
+            for chunk in b.chunks(SEND_CHUNK_BYTES) {
+                if cancelled() {
+                    return Err("Read cancelled".to_string());
+                }
+                send(InvokeResponseBody::Raw(chunk.to_vec()))?;
+            }
+        }
+    }
+    Ok(len as u64)
+}
+
+/// A granted file's bytes, streamed through `on_chunk` (see `send_file_bytes`);
+/// resolves with the length once every slice is sent.
 #[tauri::command]
 async fn read_file_bytes(
     path: String,
     gen: Option<u64>,
     expected_stamp: Option<String>,
+    on_chunk: tauri::ipc::Channel<tauri::ipc::InvokeResponseBody>,
     allowed: State<'_, AllowedPaths>,
     cancel: State<'_, FileReadCancel>,
-) -> Result<tauri::ipc::Response, String> {
+) -> Result<u64, String> {
     let canon = ensure_allowed(&allowed, &path)?;
     let cancel_gen = cancel.inner().0.clone();
     let gen_at_start = cancel_gen.load(Ordering::SeqCst);
-    let joined = tauri::async_runtime::spawn_blocking(move || {
-        doc_check::check_size(&canon)?;
-        if is_read_cancelled(&cancel_gen, gen, gen_at_start) {
+    tauri::async_runtime::spawn_blocking(move || {
+        let cancelled = || is_read_cancelled(&cancel_gen, gen, gen_at_start);
+        let bytes = file_bytes(&canon, expected_stamp.as_deref(), &cancel_gen, gen, gen_at_start)?;
+        if cancelled() {
             return Err("Read cancelled".to_string());
         }
-        let is_pdf = || doc_check::read_head(&canon).ok().and_then(|h| doc_check::sniff(&h)) == Some(doc_check::DocumentKind::Pdf);
-        // The snapshot the document on screen was read from (v31 R-08): after a
-        // reload that failed and was rolled back, the newest cached snapshot is
-        // the file that failed, not the one whose text is shown.
-        if let Some(exp) = expected_stamp.as_deref().filter(|s| !s.is_empty()) {
-            if is_pdf() {
-                let arc_bytes = inspect::cached_pdf_for_stamp(&canon, Some(exp))?;
-                return Ok((*arc_bytes).clone());
-            }
-        }
-        if let Some(arc_bytes) = inspect::cached_pdf_arc(&canon) {
-            if is_read_cancelled(&cancel_gen, gen, gen_at_start) {
-                return Err("Read cancelled".to_string());
-            }
-            return Ok((*arc_bytes).clone());
-        }
-        // Coalesce cold PDF reads with concurrent `open_document_cmd` through
-        // `inspect::load_or_cached_pdf_arc` (`LOADING_PDF` single-flight) so opening
-        // a large PDF never reads it twice from disk into 2x RAM (30.0).
-        if is_pdf() {
-            let arc_bytes = inspect::load_or_cached_pdf_arc(&canon)?;
-            if is_read_cancelled(&cancel_gen, gen, gen_at_start) {
-                return Err("Read cancelled".to_string());
-            }
-            return Ok((*arc_bytes).clone());
-        }
-        let raw = read_file_with_cancel(&canon, &cancel_gen, gen, gen_at_start)?;
-        if let Some(pw) = doc_check::session_password(&canon) {
-            inspect::decrypt_pdf_bytes(&raw, &pw)
-        } else {
-            Ok(raw)
-        }
+        send_file_bytes(bytes, cancelled, |body| {
+            on_chunk.send(body).map_err(|e| format!("Read failed: {e}"))
+        })
     })
     .await
-    .map_err(|e| format!("Task join failed: {e}"))?;
-    let bytes = joined?;
-    Ok(tauri::ipc::Response::new(bytes))
+    .map_err(|e| format!("Task join failed: {e}"))?
+}
+
+fn file_bytes(
+    canon: &Path,
+    expected_stamp: Option<&str>,
+    cancel_gen: &Arc<AtomicU64>,
+    gen: Option<u64>,
+    gen_at_start: u64,
+) -> Result<FileBytes, String> {
+    doc_check::check_size(canon)?;
+    if is_read_cancelled(cancel_gen, gen, gen_at_start) {
+        return Err("Read cancelled".to_string());
+    }
+    let is_pdf = || doc_check::read_head(canon).ok().and_then(|h| doc_check::sniff(&h)) == Some(doc_check::DocumentKind::Pdf);
+    // The snapshot the document on screen was read from (v31 R-08): after a
+    // reload that failed and was rolled back, the newest cached snapshot is
+    // the file that failed, not the one whose text is shown.
+    if let Some(exp) = expected_stamp.filter(|s| !s.is_empty()) {
+        if is_pdf() {
+            return inspect::cached_pdf_for_stamp(canon, Some(exp)).map(FileBytes::Shared);
+        }
+    }
+    if let Some(arc_bytes) = inspect::cached_pdf_arc(canon) {
+        return Ok(FileBytes::Shared(arc_bytes));
+    }
+    // Coalesce cold PDF reads with concurrent `open_document_cmd` through
+    // `inspect::load_or_cached_pdf_arc` (`LOADING_PDF` single-flight) so opening
+    // a large PDF never reads it twice from disk into 2x RAM (30.0).
+    if is_pdf() {
+        return inspect::load_or_cached_pdf_arc(canon).map(FileBytes::Shared);
+    }
+    let raw = read_file_with_cancel(canon, cancel_gen, gen, gen_at_start)?;
+    match doc_check::session_password(canon) {
+        Some(pw) => inspect::decrypt_pdf_bytes(&raw, &pw).map(FileBytes::Owned),
+        None => Ok(FileBytes::Owned(raw)),
+    }
 }
 
 
@@ -688,6 +783,7 @@ pub fn run() {
         .manage(open_path::PendingOpen::from_launch())
         .manage(open_path::PendingOpenError::default())
         .manage(FileReadCancel::default())
+        .manage(model_proxy::ModelRequests::default())
         .manage(file_watch::ActiveFileWatch::default())
         .setup(|app| {
             let handle = app.handle();
@@ -742,7 +838,10 @@ pub fn run() {
             store_io::store_delete_cmd,
             store_io::store_restore_cmd,
             secrets::set_api_key,
-            secrets::get_api_key,
+            secrets::has_api_key,
+            secrets::adopt_api_key,
+            model_proxy::model_request,
+            model_proxy::model_request_cancel,
             secrets::delete_api_key,
             ocr_cache::ocr_cache_read,
             ocr_cache::ocr_cache_write,
@@ -768,3 +867,7 @@ pub fn run() {
         }
     }
 }
+
+/// OCR recovery, streamed file bytes, and big and hostile documents (39.0).
+#[cfg(test)]
+mod robustness_tests;

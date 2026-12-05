@@ -402,45 +402,89 @@ fn app_vault_dir(app: &AppHandle) -> Result<PathBuf, String> {
         .map_err(|e| format!("No app data directory: {e}"))
 }
 
+/// What the webview holds in place of a key that is stored (39.0): the key
+/// itself never crosses into it. `model_proxy` adds the real one to a request,
+/// and a write of this value is refused so it can never replace the key.
+pub(crate) const STORED_KEY_PLACEHOLDER: &str = "pagewise-stored-key";
+
+/// Keys read this session, so the OS store is asked once per key (the webview
+/// kept the same cache until 39.0). Updated by every write and removal.
+static SESSION_KEYS: LazyLock<Mutex<std::collections::HashMap<String, String>>> =
+    LazyLock::new(|| Mutex::new(std::collections::HashMap::new()));
+
+fn session_keys() -> std::sync::MutexGuard<'static, std::collections::HashMap<String, String>> {
+    SESSION_KEYS.lock().unwrap_or_else(|p| p.into_inner())
+}
+
+fn read_stored_key(app: &AppHandle, provider: &str) -> Result<String, String> {
+    validate_provider(provider)?;
+    if let Some(key) = session_keys().get(provider) {
+        return Ok(key.clone());
+    }
+    #[cfg(target_os = "macos")]
+    let key = get_file_vault_key(&app_vault_dir(app)?, provider, legacy_keychain_lookup, legacy_keychain_delete)?;
+    #[cfg(not(target_os = "macos"))]
+    let key = {
+        let _ = app;
+        get_keychain_key_impl(provider)?
+    };
+    session_keys().insert(provider.to_string(), key.clone());
+    Ok(key)
+}
+
+fn write_stored_key(app: &AppHandle, provider: &str, key: &str) -> Result<(), String> {
+    if key.trim().is_empty() || key == STORED_KEY_PLACEHOLDER {
+        return Err("Refusing to store an empty or placeholder API key".to_string());
+    }
+    #[cfg(target_os = "macos")]
+    set_file_vault_key(&app_vault_dir(app)?, provider, key)?;
+    #[cfg(not(target_os = "macos"))]
+    {
+        let _ = app;
+        set_keychain_key_impl(provider, key)?;
+    }
+    session_keys().insert(provider.to_string(), key.to_string());
+    Ok(())
+}
+
+/// The stored key for `provider`, for `model_proxy` only — blocking; never a command.
+pub(crate) fn stored_key(app: &AppHandle, provider: &str) -> Result<String, String> {
+    read_stored_key(app, provider)
+}
+
 // Credential access runs off the main thread so disk fsync (macOS) or a Secret
 // Service DBus round-trip (Linux) never freezes the window.
 #[tauri::command]
 pub async fn set_api_key(app: AppHandle, provider: String, key: String) -> Result<(), String> {
-    #[cfg(target_os = "macos")]
-    let dir = app_vault_dir(&app)?;
-    #[cfg(not(target_os = "macos"))]
-    let _ = &app;
-
-    tauri::async_runtime::spawn_blocking(move || {
-        #[cfg(target_os = "macos")]
-        {
-            set_file_vault_key(&dir, &provider, &key)
-        }
-        #[cfg(not(target_os = "macos"))]
-        {
-            set_keychain_key_impl(&provider, &key)
-        }
-    })
-    .await
-    .map_err(|e| format!("keychain task failed: {e}"))?
+    tauri::async_runtime::spawn_blocking(move || write_stored_key(&app, &provider, &key))
+        .await
+        .map_err(|e| format!("keychain task failed: {e}"))?
 }
 
+/// Whether a key is stored for `provider` — all the webview learns about it
+/// (39.0; `get_api_key` returned the key itself).
 #[tauri::command]
-pub async fn get_api_key(app: AppHandle, provider: String) -> Result<String, String> {
-    #[cfg(target_os = "macos")]
-    let dir = app_vault_dir(&app)?;
-    #[cfg(not(target_os = "macos"))]
-    let _ = &app;
+pub async fn has_api_key(app: AppHandle, provider: String) -> Result<bool, String> {
+    tauri::async_runtime::spawn_blocking(move || read_stored_key(&app, &provider).map(|k| !k.trim().is_empty()))
+        .await
+        .map_err(|e| format!("keychain task failed: {e}"))?
+}
 
+/// Move a key the webview already holds (a plaintext mirror the keychain once
+/// refused) into the store: stored when the store has none, true when the store
+/// now holds exactly this key, false when it holds a different one — which is
+/// the reader's current key and is never written over.
+#[tauri::command]
+pub async fn adopt_api_key(app: AppHandle, provider: String, key: String) -> Result<bool, String> {
     tauri::async_runtime::spawn_blocking(move || {
-        #[cfg(target_os = "macos")]
-        {
-            get_file_vault_key(&dir, &provider, legacy_keychain_lookup, legacy_keychain_delete)
+        let key = key.trim();
+        let existing = read_stored_key(&app, &provider)?;
+        let existing = existing.trim();
+        if existing.is_empty() {
+            write_stored_key(&app, &provider, key)?;
+            return Ok(true);
         }
-        #[cfg(not(target_os = "macos"))]
-        {
-            get_keychain_key_impl(&provider)
-        }
+        Ok(existing == key)
     })
     .await
     .map_err(|e| format!("keychain task failed: {e}"))?
@@ -454,6 +498,7 @@ pub async fn delete_api_key(app: AppHandle, provider: String) -> Result<(), Stri
     let _ = &app;
 
     tauri::async_runtime::spawn_blocking(move || {
+        session_keys().remove(&provider);
         #[cfg(target_os = "macos")]
         {
             delete_file_vault_key(&dir, &provider, legacy_keychain_delete)
