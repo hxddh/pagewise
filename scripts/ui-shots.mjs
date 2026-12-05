@@ -204,13 +204,10 @@ await shoot(page, "02-document");
 // harness needed a three-page fixture before this screen could be photographed
 // at all.
 //
-// Since 19.0 the control is a row in the header's overflow menu (the two
-// headers became one strip, and thumbnails moved in with the rest of the
-// occasional actions), so the menu has to be opened first.
+// Since 39.0 the control is a button at the left of the header (19.0 to 38.0
+// it was a row in ⋯, and ⌘B).
 const toggleThumbnails = async () => {
-  await page.getByRole("button", { name: /more actions/i }).first().click();
-  await page.waitForTimeout(300);
-  await page.getByRole("menuitem", { name: /thumbnails/i }).first().click();
+  await page.locator(".header-sidebar-toggle").first().click();
   await page.waitForTimeout(1200);
 };
 await toggleThumbnails();
@@ -318,10 +315,8 @@ await shoot(page, "08-finding-on-page");
 
 // The panel's tabs are in the header only while the panel is open, and this
 // harness reads with it closed (the margin column, 08). Open it as a reader
-// would, from ⋯ — the script waited for a tab that was not there from 33.0.
-await page.getByRole("button", { name: /more actions/i }).first().click();
-await page.waitForTimeout(300);
-await page.getByRole("menuitem", { name: /show assistant panel/i }).click();
+// would, from its header button (39.0; ⋯ until then).
+await page.getByRole("button", { name: /^show assistant panel$/i }).first().click();
 await page.waitForTimeout(1000);
 await page.getByRole("tab", { name: /record/i }).first().click();
 await page.waitForTimeout(1500);

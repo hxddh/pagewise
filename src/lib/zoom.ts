@@ -1,11 +1,12 @@
-export type ZoomMode = "fit-width" | "fit-page" | "comfortable" | number;
-
-export type TranslateFn = (key: string, vars?: Record<string, string | number>) => string;
+/**
+ * Three ways to size a page (39.0): fit the width (capped at a book-like measure,
+ * which is what "Comfortable" used to be), fit the whole page, or a fixed share.
+ */
+export type ZoomMode = "fit-width" | "fit-page" | number;
 
 export const ZOOM_PRESETS: { labelKey: string; value: ZoomMode }[] = [
   { labelKey: "preview.fitWidth", value: "fit-width" },
   { labelKey: "preview.fitPage", value: "fit-page" },
-  { labelKey: "preview.fitComfortable", value: "comfortable" },
   { labelKey: "preview.zoom100", value: 1 },
   { labelKey: "preview.zoom125", value: 1.25 },
   { labelKey: "preview.zoom150", value: 1.5 },
@@ -40,17 +41,26 @@ export function stepZoom(current: ZoomMode, direction: 1 | -1, resolvedScale?: n
   return NUMERIC_ZOOM_STEPS[0]!;
 }
 
-export function formatZoomLabel(zoom: ZoomMode, t?: TranslateFn): string {
-  if (zoom === "fit-width") {
-    return t?.("preview.fitWidthShort") ?? "Fit";
-  }
-  if (zoom === "fit-page") {
-    return t?.("preview.fitPageShort") ?? "Page";
-  }
-  if (zoom === "comfortable") {
-    return t?.("preview.fitComfortableShort") ?? "Read";
-  }
-  return `${Math.round(zoom * 100)}%`;
+/**
+ * The header's zoom readout (39.0): always a percentage — the scale the page is
+ * drawn at, whichever mode chose it — so a reader can tell 100% from a fit.
+ */
+export function formatZoomLabel(zoom: ZoomMode, resolvedScale?: number): string {
+  const scale = typeof zoom === "number" ? zoom : resolvedScale;
+  if (scale === undefined || !Number.isFinite(scale) || scale <= 0) return "100%";
+  return `${Math.round(scale * 100)}%`;
+}
+
+/**
+ * A stored zoom read back: a fit mode, a number clamped into range, or null for
+ * anything else. "comfortable" was folded into fit-width in 39.0 and reads as it.
+ */
+export function parseStoredZoom(raw: unknown, min: number, max: number): ZoomMode | null {
+  if (raw === "fit-width" || raw === "comfortable") return "fit-width";
+  if (raw === "fit-page") return "fit-page";
+  const n = typeof raw === "number" ? raw : typeof raw === "string" ? parseFloat(raw) : NaN;
+  if (!Number.isFinite(n)) return null;
+  return Math.min(max, Math.max(min, n));
 }
 
 export function isSameZoom(a: ZoomMode, b: ZoomMode): boolean {

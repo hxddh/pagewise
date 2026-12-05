@@ -391,6 +391,20 @@ describe("scale changes (20.0)", () => {
   });
 });
 
+describe("the page frame (39.0)", () => {
+  it("centres the page between equal margins when the margin has no cards", async () => {
+    const { container } = render(<Controlled totalPages={4} />);
+    const scroller = container.querySelector(".pdf-scroller") as HTMLDivElement;
+    expect(scroller.style.paddingLeft).toBe(scroller.style.paddingRight);
+  });
+
+  it("reserves the column on the right only while there are cards", async () => {
+    const { container } = render(<Controlled totalPages={4} marginColumn />);
+    const scroller = container.querySelector(".pdf-scroller") as HTMLDivElement;
+    await waitFor(() => expect(scroller.style.paddingRight).toBe("240px"));
+  });
+});
+
 describe("hot-reload (30.1)", () => {
   it("re-measures pages when a recompile changes geometry but not the page count", async () => {
     const props = { page: 1, onPageChange: () => {}, zoom: "fit-width" as const, quality: "crisp" as const };

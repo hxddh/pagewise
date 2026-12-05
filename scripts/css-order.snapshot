@@ -311,6 +311,8 @@ button.pages-read-chip:hover
 .outline-list
 .outline-item
 .outline-item:hover
+.outline-fold
+.outline-fold:hover
 .outline-title
 .outline-page
 .outline-item:has(.outline-summary)
@@ -360,8 +362,7 @@ button.pages-read-chip:hover
 .pdf-region-layer
 .preview-panel[data-alt-ready="true"] .pdf-page-slot, .preview-panel[data-alt-ready="true"] .pdf-text-layer span, .preview-panel[data-alt-ready="true"] .pdf-link, .preview-panel[data-alt-ready="true"] .pdf-mark
 .pdf-region-band
-.preview-jump-pill, .region-mode-pill
-.preview-jump-pill
+.region-mode-pill
 .region-mode-pill
 @media (prefers-reduced-motion: reduce)
   *, *::before, *::after
@@ -497,11 +498,6 @@ button.pages-read-chip:hover
 .message-action-labelled
 .panel-tabs .sidebar-tab
 .panel-tab-count
-.app.zen .preview-toolbar, .app.zen .chat-column, .app.zen .resize-handle
-.zen-progress
-.zen-progress-fill
-.zen-exit
-.zen-ask
 # 14-states.css
 .list-row.active, .settings-nav-item.active, .model-select-option.active
 .list-row:hover:not(.active), .model-select-option:hover:not(.active)

@@ -12,6 +12,8 @@ export interface PreviewPageActions {
   zoomOut?: () => void;
   fitWidth?: () => void;
   toggleThumbs?: () => void;
+  /** Region mode on or off (39.0): the palette's "Select a region". */
+  toggleRegion?: () => void;
   back?: () => void;
   forward?: () => void;
 }
@@ -26,7 +28,9 @@ export function focusReader(): void {
 }
 
 /** A viewer action by name, when a document is open; false otherwise. */
-export function runPreviewAction(name: "prevPage" | "nextPage" | "zoomIn" | "zoomOut" | "fitWidth" | "toggleThumbs" | "back" | "forward"): boolean {
+export function runPreviewAction(
+  name: "prevPage" | "nextPage" | "zoomIn" | "zoomOut" | "fitWidth" | "toggleThumbs" | "toggleRegion" | "back" | "forward",
+): boolean {
   const fn = actions?.[name];
   if (!fn) return false;
   fn();

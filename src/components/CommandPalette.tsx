@@ -142,6 +142,7 @@ export function CommandPalette({ open, commands, onClose }: CommandPaletteProps)
                   return (
                     <ListRow
                       key={cmd.id}
+                      data-command={cmd.id}
                       ref={isActive ? activeItemRef : undefined}
                       id={`palette-option-${idx}`}
                       role="option"

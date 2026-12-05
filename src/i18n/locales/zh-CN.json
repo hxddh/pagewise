@@ -63,11 +63,7 @@
       "sparse": "文本过少"
     },
     "fitWidth": "适应宽度",
-    "fitWidthShort": "适应",
     "fitPage": "适应整页",
-    "fitPageShort": "整页",
-    "fitComfortable": "舒适页宽",
-    "fitComfortableShort": "适读",
     "zoom100": "100%",
     "zoom125": "125%",
     "zoom150": "150%",
@@ -87,8 +83,8 @@
     "pageHit": "第 {{page}} 页",
     "pageTitle": "第 {{page}} 页",
     "pages": "页面",
-    "thumbnailsHide": "隐藏缩略图",
-    "thumbnailsShow": "显示缩略图",
+    "thumbnailsHide": "隐藏侧栏",
+    "thumbnailsShow": "显示侧栏",
     "renderFailed": "页面渲染失败",
     "closeSearch": "关闭搜索",
     "searchIndexing": "暂无匹配 — 部分页面仍在索引中，结果可能不完整。",
@@ -102,7 +98,7 @@
     "outline": "大纲",
     "openLinkConfirm": "在浏览器中打开 {{url}}？",
     "openLinkAction": "打开链接",
-    "marks": "标记",
+    "marks": "你留存的",
     "reading": "正在读取本页…",
     "readingPageOf": "正在读取第 {{page}} 页",
     "readingPageOf_plural": "正在读取第 {{page}} 页（{{done}}/{{count}}）",
@@ -117,26 +113,28 @@
     "nextMatch": "下一处匹配",
     "askAboutRegion": "第 {{page}} 页框选区域里是什么内容？",
     "notSaved": "未保存",
-    "sectionPages": "第 {{pages}} 页"
+    "sectionPages": "第 {{pages}} 页",
+    "zoomLabel": "缩放 {{zoom}} — 选择大小",
+    "forwardToPage": "前进到第 {{page}} 页"
   },
   "marks": {
-    "markSelection": "标记",
-    "markPlain": "标记：{{text}}",
-    "markWithNote": "带批注的标记：{{note}}",
+    "markSelection": "留存",
+    "markPlain": "已留存：{{text}}",
+    "markWithNote": "已留存（带批注）：{{note}}",
     "notePlaceholder": "写点什么…",
     "onPage": "第 {{page}} 页",
-    "delete": "删除标记",
+    "delete": "从记录中移除",
     "noText": "（无文字）",
-    "capReached": "这份文档的标记数量已达上限。",
-    "staleFile": "文件在部分标记之后被改动过，它们可能已经指错了地方。",
-    "staleMark": "创建于此文件的较早版本，可能已经指错了地方。",
-    "regionMode": "框选标记（拖出一个框，Esc 退出）",
+    "capReached": "这份文档留存的段落已达上限。",
+    "staleFile": "文件在部分内容留存之后被改动过，它们可能已经指错了地方。",
+    "staleMark": "留存于此文件的较早版本，可能已经指错了地方。",
+    "regionMode": "框选区域（拖出一个框，Esc 退出）",
     "regionPill": "在页面上拖框选择区域 · 按 Esc 退出",
     "strike": "划掉",
     "unstrike": "恢复",
     "struck": "已划掉",
     "replaced": "已被修正",
-    "markHint": "仅高亮 —— 按 N 添加批注"
+    "markHint": "高亮留存 —— 按 N 添加批注"
   },
   "gutter": {
     "label": "页边",
@@ -144,7 +142,7 @@
     "openInChat": "在对话中查看",
     "followUp": "追问 / 纠偏…",
     "followUpFinding": "关于记录条目 [{{handle}}]（第 {{page}} 页，“{{claim}}”）：",
-    "followUpMark": "关于我在第 {{page}} 页的标记（“{{text}}”）："
+    "followUpMark": "关于我在第 {{page}} 页留存的内容（“{{text}}”）："
   },
   "drop": {
     "title": "拖放以打开",
@@ -226,7 +224,8 @@
     "truncated": "这条回答在长度上限处停止，可能不完整。可以重新生成，或请它接着写。",
     "citationCorrected": "引用核对：{{count}} 处引文与原文不符，已更正",
     "citationNotCorrected": "引用核对：{{count}} 处引文与原文不符，已在答案中标出",
-    "citationCorrectedSome": "引用核对：{{count}} 处引文与原文不符，已更正 {{applied}} 处，其余已在答案中标出"
+    "citationCorrectedSome": "引用核对：{{count}} 处引文与原文不符，已更正 {{applied}} 处，其余已在答案中标出",
+    "marginAsk": "问这份文档…"
   },
   "empty": {
     "agentLead": "配置 AI 后即可分析文档",
@@ -242,7 +241,7 @@
     "starterAnnotations": "梳理这份 PDF 里的 {{count}} 条批注重点",
     "starterTables": "提取第 {{page}} 页表格里的关键数据",
     "starterOutline": "对比「{{first}}」与「{{second}}」的要点",
-    "starterMarks": "串联总结我目前标记的 {{count}} 处内容",
+    "starterMarks": "串联总结我留存的 {{count}} 处内容",
     "starterFigures": "解读第 {{page}} 页图表展示的结论",
     "starterHint": "点击直接提问 · Shift+点击填入输入框",
     "connectLead": "连接 AI 后即可就这份文档提问",
@@ -358,7 +357,7 @@
     "navigate": "↑↓ 选择",
     "run": "↵ 执行",
     "close": "esc 关闭",
-    "closeOverlay": "关闭菜单或对话框（退出专注模式用上一行的快捷键）",
+    "closeOverlay": "关闭菜单或对话框",
     "sectionFile": "文件",
     "sectionDocument": "文档",
     "sectionExport": "导出",
@@ -370,7 +369,6 @@
     "prevPage": "上一页",
     "nextPage": "下一页",
     "clearChat": "清空对话",
-    "stopGen": "停止生成",
     "toggleAgent": "收起助手面板",
     "showAgent": "展开助手面板",
     "openSettings": "打开设置",
@@ -383,7 +381,8 @@
     "copyCitation": "复制选中文字与页码出处",
     "export": "导出…",
     "keepLatest": "保留最新回答",
-    "zen": "专注模式：隐藏界面"
+    "allCommands": "全部命令…",
+    "print": "打印…"
   },
   "toast": {
     "citationCopied": "已复制带页码的原文引文",
@@ -405,7 +404,7 @@
     "updateAvailable": "PageWise {{version}} 已发布",
     "updateDownload": "去下载",
     "annotatedExportedUnencrypted": "已在 PDF 副本中写入 {{count}} 条批注。副本没有密码保护。",
-    "annotatedNothing": "暂无可写入的内容：没有已找到原文的结论，也没有标记",
+    "annotatedNothing": "暂无可写入的内容：没有已找到原文的结论，也没有留存的内容",
     "tableExported": "表格已连同出处导出",
     "reportExported": "报告已导出",
     "revealFile": "在文件夹中显示",
@@ -413,18 +412,20 @@
     "reloadAction": "重新加载",
     "jumpedToPage": "已跳到第 {{page}} 页",
     "backToPage": "返回第 {{page}} 页",
-    "markDeleted": "已删除标记",
+    "markDeleted": "已从记录中移除",
     "undoAction": "撤销",
     "storeUnreadable": "{{file}} 无法读取 —— 已保持原样，不会被覆盖",
     "storeNewer": "{{file}} 由更新版本的 PageWise 保存 —— 已保持原样，在此做的改动不会保存，请更新应用",
     "storeFull": "{{file}} 已满 —— 这次改动没有保存；删除不再需要的条目以腾出空间",
     "writeFailed": {
       "conversation": "对话未能保存 —— 内容仍在此处，下次保存时会再试",
-      "annotations": "标记未能保存 —— 已保留在此处，PageWise 会再试",
+      "annotations": "你留存的内容未能保存 —— 已保留在此处，PageWise 会再试",
       "findings": "记录未能保存 —— 已保留在此处，PageWise 会再试"
     },
     "storeRestore": "恢复上一份完好的副本",
-    "storeRestoreNone": "没有 {{file}} 的早先副本可恢复"
+    "storeRestoreNone": "没有 {{file}} 的早先副本可恢复",
+    "printOpened": "已在系统的 PDF 阅读器中打开，请在那里打印",
+    "printFailed": "无法交给 PDF 阅读器：{{reason}}"
   },
   "errors": {
     "unsupportedFile": "PageWise 打不开这种文件。请打开 PDF，或 PNG、JPEG、WebP、GIF、BMP 图片；其他文件（Word 文档、HEIC 照片）请先转成 PDF 或 JPEG。",
@@ -457,16 +458,16 @@
   "record": {
     "tabChat": "对话",
     "tabRecord": "记录",
-    "empty": "还没有任何结论。",
-    "emptyHint": "助手得出的结论会连同它的出处页码留在这里。",
+    "empty": "还没有留存任何内容。",
+    "emptyHint": "你留存的段落、区域、回答，以及助手得出的结论，都连同出处页码在这里。",
     "filterPlaceholder": "筛选记录",
     "noMatch": "没有匹配的条目。",
     "thisPage": "第 {{page}} 页",
     "byAssistant": "助手",
     "byReader": "你",
     "staleFile": "有些条目是针对这个文件的早前版本写的。",
-    "keep": "留下这条",
-    "kept": "已留到记录",
+    "keep": "留存这条回答",
+    "kept": "已留存到记录",
     "onPage": "已记录：{{claim}}",
     "confirm": "我已核对",
     "unconfirm": "撤回核对",
@@ -486,13 +487,13 @@
     "fromDocument": "文档中的批注：{{text}}",
     "reader": "读者",
     "finding": "结论（PageWise）",
-    "mark": "标记",
+    "mark": "留存",
     "foundOnPage": "PageWise 已在第 {{page}} 页找到原文",
     "confirmed": "读者已核对"
   },
   "cite": {
-    "keepVerified": "只留下已核对的句子（{{count}}）",
-    "keptVerified": "已将 {{count}} 句已核对内容留到记录",
+    "keepVerified": "只留存已核对的句子（{{count}}）",
+    "keptVerified": "已将 {{count}} 句已核对内容留存到记录",
     "tallyLevel": {
       "verified": "{{count}} 句已核对",
       "check": "{{count}} 句请看原页",
@@ -585,19 +586,15 @@
   "export": {
     "title": "导出",
     "report": "报告（.md）",
-    "reportDesc": "已确立的内容：每条结论及其页码、核对情况，以及你的标记。",
-    "reportEmpty": "还没有记录或标记。",
+    "reportDesc": "已确立的内容：每条结论及其页码、核对情况，以及你留存的内容。",
+    "reportEmpty": "还没有留存任何内容。",
     "pdf": "带证据的 PDF",
-    "pdfDesc": "PDF 副本，结论和你的标记高亮在各自页面上。",
+    "pdfDesc": "PDF 副本，结论和你留存的内容高亮在各自页面上。",
     "pdfOnly": "仅适用于 PDF 文档。",
     "chat": "对话（.md）",
     "chatDesc": "全部问答，引文保留为页码和原文。",
     "chatEmpty": "还没有对话。",
     "busy": "请等回答结束。",
     "includeText": "附上文档全文"
-  },
-  "zen": {
-    "exit": "退出专注",
-    "ask": "问这份文档…"
   }
 }

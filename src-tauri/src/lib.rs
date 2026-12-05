@@ -78,6 +78,34 @@ async fn file_stamp_cmd(path: String, allowed: State<'_, AllowedPaths>) -> Resul
     .map_err(|e| format!("Task join failed: {e}"))?
 }
 
+/// Print (39.0): hand the open PDF to the system's default viewer for it, which
+/// prints it. PageWise draws pages for reading, not for paper, and a viewer the
+/// system already has does print dialogs, page ranges and duplex properly.
+///
+/// From Rust rather than the opener plugin's `open_path` command, which the
+/// webview is not granted (`opener:default` allows URLs and reveal only): a
+/// capability scope cannot say "the document that is open", but the allowlist
+/// every file command checks can — only a PDF the reader opened goes out.
+#[tauri::command]
+async fn print_document_cmd(
+    app: tauri::AppHandle,
+    path: String,
+    allowed: State<'_, AllowedPaths>,
+) -> Result<(), String> {
+    use tauri_plugin_opener::OpenerExt;
+    let canon = ensure_allowed(&allowed, &path)?;
+    let is_pdf = canon
+        .extension()
+        .and_then(|e| e.to_str())
+        .is_some_and(|e| e.eq_ignore_ascii_case("pdf"));
+    if !is_pdf {
+        return Err("only a PDF is handed to the system viewer to print".to_string());
+    }
+    app.opener()
+        .open_path(canon.to_string_lossy().into_owned(), None::<&str>)
+        .map_err(|e| format!("Could not open the system viewer: {e}"))
+}
+
 /// Content fingerprint for an authorized file (`doc_check::content_identity`).
 #[tauri::command]
 async fn file_identity_cmd(
@@ -615,7 +643,9 @@ async fn export_annotated_pdf(
 ///   handle (src/lib/titlebar.ts).
 /// - Windows: WebView2's browser keys off (v35). F5 and Ctrl+R reloaded the page —
 ///   the conversation in memory with it — and Ctrl+P printed the webview. Editing
-///   keys (copy, paste, undo) are not browser keys and keep working.
+///   keys (copy, paste, undo) are not browser keys and keep working. Ctrl+P still
+///   reaches the page as a key, and since 39.0 the front end answers it: the open
+///   PDF goes to the system viewer to print (`print_document_cmd`).
 fn create_main_window<R: tauri::Runtime>(app: &tauri::AppHandle<R>) -> tauri::Result<()> {
     if app.get_webview_window("main").is_some() {
         return Ok(());
@@ -725,6 +755,7 @@ pub fn run() {
             preflight_document_cmd,
             file_stamp_cmd,
             file_identity_cmd,
+            print_document_cmd,
             open_document_cmd,
             unlock_pdf_cmd,
             close_document_cmd,

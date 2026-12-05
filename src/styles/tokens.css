@@ -24,7 +24,8 @@
   --border-strong: #34343c;
   --text: #ededef;
   --text-secondary: #a1a1aa;
-  --text-muted: #71717a;
+  /* >= 4.5:1 on every dark surface, the hover and the canvas included (39.0: was #71717a, 3.6:1 on hover). */
+  --text-muted: #8b8b94;
   --accent: #5e6ad2;
   --accent-hover: #6d78d8;
   --accent-muted: rgba(94, 106, 210, 0.12);
@@ -241,7 +242,7 @@
    * Named for the layer, not for a rank, so a new surface answers "what is
    * this?" rather than "how big was the last number I saw?". Nine raw numbers
    * lived beside these: the page's own layers (text over the canvas, the index
-   * badge, the region-select sheet), the preview toolbar, the Zen layer, the mark
+   * badge, the region-select sheet), the preview toolbar, the mark
    * note, the selection actions, the search dropdown and the confirm prompt.
    * Every one of them now has a name.
    */
@@ -251,7 +252,6 @@
   --z-region: 5;
   --z-toolbar: 20;
   --z-doc-search: 30;
-  --z-zen: 30;
   --z-library: 50;
   --z-selection: 50;
   --z-doc-search-results: 50;
@@ -282,8 +282,7 @@
   --border-strong: #c7c7cf;
   --text: #18181b;
   --text-secondary: #52525b;
-  /* Darkened for >=4.5:1 contrast against white surfaces */
-  --text-muted: #6b6b74;
+  --text-muted: #5c5c65; /* 39.0: 4.66:1 on the canvas, the darkest light surface (was 3.71) */
   --accent: #5e6ad2;
   --accent-hover: #4f5bc4;
   /* Accent as text: 6.4:1 on white, where `--accent` is 4.7:1. See the dark set. */
@@ -324,8 +323,7 @@
   --border-strong: #c9c1b0;
   --text: #211d17;
   --text-secondary: #57503f;
-  /* Darkened for >=4.5:1 against the paper surfaces */
-  --text-muted: #6d6552;
+  --text-muted: #655d4b; /* 39.0: 4.77:1 on the canvas (was 4.23) */
   --accent: #5e6ad2;
   --accent-hover: #4f5bc4;
   --accent-text: #4a55b8;
@@ -359,7 +357,7 @@
   --border-strong: #373d4d;
   --text: #e8eaf0;
   --text-secondary: #a3a8b8;
-  --text-muted: #767c8f;
+  --text-muted: #848a9c; /* 39.0: 4.62:1 on hover, the brightest night surface (was 3.83) */
   --accent: #5e6ad2;
   --accent-hover: #6d78d8;
   --accent-text: #8d98eb;

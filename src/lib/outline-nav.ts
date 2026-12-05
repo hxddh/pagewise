@@ -20,6 +20,54 @@ export function activeHeadingIndex(outline: DocHeading[], page: number): number 
   return active;
 }
 
+/** Who each outline entry belongs under, and which entries have entries under them (39.0). */
+export interface OutlineTree {
+  /** The nearest earlier entry at a shallower level, or -1 at the top. */
+  parent: number[];
+  /** Whether the next entry is deeper, i.e. this one folds. */
+  hasChildren: boolean[];
+}
+
+export function outlineTree(outline: readonly DocHeading[]): OutlineTree {
+  // A malformed level (0, negative) is top level, as the sidebar draws it.
+  const level = outline.map((h) => Math.max(1, h.level));
+  const parent: number[] = [];
+  const stack: number[] = [];
+  for (let i = 0; i < outline.length; i++) {
+    while (stack.length > 0 && level[stack[stack.length - 1]!]! >= level[i]!) stack.pop();
+    parent.push(stack.length > 0 ? stack[stack.length - 1]! : -1);
+    stack.push(i);
+  }
+  const hasChildren = level.map((l, i) => i + 1 < level.length && level[i + 1]! > l);
+  return { parent, hasChildren };
+}
+
+/**
+ * The rows a collapsible outline shows (39.0), in order, and which of them are
+ * open. By default the path to the reader's section is open — its ancestors and
+ * the section itself — and everything else folded; `overrides` are the entries
+ * the reader opened or closed by hand, and win.
+ */
+export function visibleOutlineRows(
+  tree: OutlineTree,
+  active: number,
+  overrides: ReadonlyMap<number, boolean>,
+): { indices: number[]; open: Set<number> } {
+  const onPath = new Set<number>();
+  for (let i = active; i >= 0; i = tree.parent[i]!) onPath.add(i);
+  const open = new Set<number>();
+  tree.hasChildren.forEach((has, i) => {
+    if (has && (overrides.get(i) ?? onPath.has(i))) open.add(i);
+  });
+  const indices: number[] = [];
+  for (let i = 0; i < tree.parent.length; i++) {
+    let shown = true;
+    for (let p = tree.parent[i]!; p >= 0 && shown; p = tree.parent[p]!) if (!open.has(p)) shown = false;
+    if (shown) indices.push(i);
+  }
+  return { indices, open };
+}
+
 /**
  * Drop entries that would render as an empty or unusable row.
  *
