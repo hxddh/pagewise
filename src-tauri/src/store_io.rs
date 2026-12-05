@@ -259,17 +259,18 @@ pub async fn store_write_cmd(
 ///
 /// Until 38.0 a store file that could not be read was left exactly as it was
 /// and the reader told so — safe, but the only way back was to repair the JSON
-/// by hand. Now the marks and the record keep `<file>.bak`: the file as it was
+/// by hand. Now the marks and the record keep `<name>.bak.json`: the file as it was
 /// before a write, refreshed at most every ten minutes, and only from a file
 /// that parses, so a damaged file never replaces the good copy. Conversations
 /// are not backed up: a deleted conversation must not live on beside it.
 pub const BACKED_UP: [&str; 2] = ["marks.json", "findings.json"];
 const BACKUP_EVERY: std::time::Duration = std::time::Duration::from_secs(600);
 
+/// `findings.json` → `findings.bak.json`: a store name of its own, so the
+/// frontend can read it — finding bodies the backup still names are not pruned.
 fn backup_path(path: &Path) -> PathBuf {
-    let mut name = path.file_name().map(|n| n.to_os_string()).unwrap_or_default();
-    name.push(".bak");
-    path.with_file_name(name)
+    let stem = path.file_stem().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
+    path.with_file_name(format!("{stem}.bak.json"))
 }
 
 fn parses(text: &str) -> bool {
@@ -409,6 +410,9 @@ mod tests {
         let _ = std::fs::remove_dir_all(&dir);
         std::fs::create_dir_all(&dir).unwrap();
         let path = dir.join("marks.json");
+        // A store name of its own, which the frontend may read.
+        assert_eq!(backup_path(&path), dir.join("marks.bak.json"));
+        assert!(store_file_name("findings.bak.json").is_some());
         // Nothing to back up yet, and nothing to restore.
         keep_last_good(&path);
         assert!(!backup_path(&path).exists());
