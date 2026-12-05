@@ -20,11 +20,10 @@
 //!   - each read has a deadline, and a cancel from the webview (its
 //!     `AbortSignal`) is checked between reads.
 //!
-//! Proxies: `HTTPS_PROXY` / `HTTP_PROXY` / `ALL_PROXY` and `NO_PROXY` from the
-//! environment are honoured (ureq reads them). The operating system's own proxy
-//! settings (macOS System Settings, Windows Internet Options, PAC files) are
-//! not — the webview's fetch used them, so a reader whose network only works
-//! through a system-configured proxy needs `HTTPS_PROXY` set. TLS uses the
+//! Proxies: `HTTPS_PROXY` / `ALL_PROXY` (with `NO_PROXY`) from the environment
+//! first, then the operating system's proxy setting (macOS `scutil --proxy`,
+//! Windows Internet Options), then `HTTP_PROXY` — see `system_proxy.rs`. PAC
+//! files and WPAD are not honoured. TLS uses the
 //! platform's certificate verifier, so a corporate root CA installed in the OS
 //! is trusted as it was by the webview.
 
@@ -97,7 +96,8 @@ static AGENT: LazyLock<ureq::Agent> = LazyLock::new(|| {
         .max_redirects(5)
         .user_agent("PageWise")
         .tls_config(tls)
-        // `proxy` is left at its default: `Proxy::try_from_env()`.
+        // Environment first, then the OS setting (`system_proxy.rs`).
+        .proxy(crate::system_proxy::agent_proxy())
         .build()
         .into()
 });

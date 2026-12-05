@@ -5,6 +5,7 @@ mod file_watch;
 mod grants;
 mod inspect;
 mod model_proxy;
+mod system_proxy;
 mod ocr_native;
 mod ocr_cache;
 mod open_path;
