@@ -21,6 +21,8 @@ export interface PageWiseMessageMetadata {
   firstTokenAt?: number;
   /** Wall-clock when the run finished (or was stopped). */
   finishedAt?: number;
+  /** Citation corrections placed on their sentences when the run ended (39.0); the check's note says how many. */
+  citationFixesApplied?: number;
   /** Agent loop tokens (from provider finish event). */
   inputTokens?: number;
   outputTokens?: number;

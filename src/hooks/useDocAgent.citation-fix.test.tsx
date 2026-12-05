@@ -49,5 +49,6 @@ describe("citation corrections on a completed run (38.0)", () => {
     const answer = cap.current!.messages.list.find((m) => m.role === "assistant")!;
     const texts = answer.parts.filter((p) => p.type === "text").map((p) => (p as { text: string }).text);
     expect(texts).toEqual(['The fee is 7% 〔p4 "seven percent"〕. Done.']);
+    expect((answer.metadata as { citationFixesApplied?: number }).citationFixesApplied).toBe(1);
   });
 });

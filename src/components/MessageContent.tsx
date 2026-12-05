@@ -1,5 +1,5 @@
 import { memo, useContext, useMemo } from "react";
-import { isCitationCheckMessage } from "../lib/run-citation-check";
+import { isCitationCheckMessage, withoutFixLines } from "../lib/run-citation-check";
 import type { UIMessage } from "ai";
 
 /** Local runtime check matching AI SDK v7 `isToolUIPart` so rendering chat history never pulls the `ai-sdk` runtime chunk (30.0). */
@@ -254,6 +254,10 @@ function MessageContentInner({
   }, [segments, live]);
 
   let sawAnswerBody = false;
+  // While the run's correction streams, its `〔…〕 → …` lines are not answer text:
+  // they are placed on their sentences when it ends (39.0).
+  let afterCheck = false;
+  const fixesApplied = getPageWiseMetadata(message)?.citationFixesApplied;
 
   const body = orderedSegments.map(({ segment, index: segmentIndex }) => {
     if (segment.kind === "tools") {
@@ -274,8 +278,8 @@ function MessageContentInner({
     if (part.type === "text") {
       if (!part.text?.trim() && !live) return null;
       if (!part.text) return null;
-      const displayText =
-        message.role === "assistant" ? stripDsmlToolMarkup(part.text) : part.text;
+      const stripped = message.role === "assistant" ? stripDsmlToolMarkup(part.text) : part.text;
+      const displayText = live && afterCheck ? withoutFixLines(stripped) : stripped;
       if (!displayText.trim() && !live) return null;
       sawAnswerBody = true;
       return markdown ? (
@@ -295,10 +299,19 @@ function MessageContentInner({
       if (!said) return null;
       // The app's own check of the answer's quotes, not the reader's words (run-citation-check.ts).
       if (isCitationCheckMessage(part.id)) {
+        afterCheck = true;
         const count = said.split("\n").filter((l) => l.startsWith("- ")).length;
+        // What was actually placed, once known: a run that settled none says so, not "corrected".
+        const key = live
+          ? "agent.citationCheck"
+          : fixesApplied === undefined || fixesApplied >= count
+            ? "agent.citationCorrected"
+            : fixesApplied === 0
+              ? "agent.citationNotCorrected"
+              : "agent.citationCorrectedSome";
         return (
           <p key={index} className="message-steer">
-            <span className="message-steer-label">{t(live ? "agent.citationCheck" : "agent.citationCorrected", { count })}</span>
+            <span className="message-steer-label">{t(key, { count, applied: fixesApplied ?? count })}</span>
           </p>
         );
       }

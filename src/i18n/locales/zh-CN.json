@@ -224,7 +224,9 @@
     "scrollToBottom": "回到最新回复",
     "activityShow": "正在显示第 {{page}} 页…",
     "truncated": "这条回答在长度上限处停止，可能不完整。可以重新生成，或请它接着写。",
-    "citationCorrected": "引用核对：{{count}} 处引文与原文不符，已更正"
+    "citationCorrected": "引用核对：{{count}} 处引文与原文不符，已更正",
+    "citationNotCorrected": "引用核对：{{count}} 处引文与原文不符，已在答案中标出",
+    "citationCorrectedSome": "引用核对：{{count}} 处引文与原文不符，已更正 {{applied}} 处，其余已在答案中标出"
   },
   "empty": {
     "agentLead": "配置 AI 后即可分析文档",

@@ -224,7 +224,9 @@
     "scrollToBottom": "Jump to latest reply",
     "activityShow": "Showing page {{page}}…",
     "truncated": "This answer stopped at the length limit, so it may be incomplete. Regenerate, or ask it to continue.",
-    "citationCorrected": "Citation check: {{count}} quote(s) did not hold — corrected"
+    "citationCorrected": "Citation check: {{count}} quote(s) did not hold — corrected",
+    "citationNotCorrected": "Citation check: {{count}} quote(s) did not hold — marked in the answer",
+    "citationCorrectedSome": "Citation check: {{applied}} of {{count}} quote(s) corrected; the rest are marked in the answer"
   },
   "empty": {
     "agentLead": "Set up AI to analyze documents",
