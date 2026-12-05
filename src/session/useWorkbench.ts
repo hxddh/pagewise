@@ -141,15 +141,30 @@ export function useWorkbench(): Workbench {
   previewPageRef.current = previewPage;
   // The reader's own choice, once they make one. Until then the panel follows
   // the document: open on a conversation, closed (the Living Margin) without (v31.1).
-  const [agentOpenChoice, setAgentOpenChoice] = useState(() => {
-    const stored = localStorage.getItem("pagewise.agentOpen");
-    return stored === null ? null : stored !== "0";
+  const [agentOpenSaved, setAgentOpenSaved] = useState<boolean | null>(() => {
+    try {
+      const stored = localStorage.getItem("pagewise.agentOpen");
+      return stored === null ? null : stored !== "0";
+    } catch {
+      return null;
+    }
   });
+  // Temporary override (`remember: false`, e.g. `/` or "Show in chat"): cleared on document switch (40.0).
+  const [agentOpenTransient, setAgentOpenTransient] = useState<boolean | null>(null);
   const [hasConversation, setHasConversation] = useState(false);
-  const agentOpen = agentOpenChoice ?? hasConversation;
+  const agentOpen = agentOpenTransient ?? agentOpenSaved ?? hasConversation;
   const setAgentOpen = useCallback((open: boolean, remember = true) => {
-    setAgentOpenChoice(open);
-    if (remember) localStorage.setItem("pagewise.agentOpen", open ? "1" : "0");
+    if (remember) {
+      setAgentOpenTransient(null);
+      setAgentOpenSaved(open);
+      try {
+        localStorage.setItem("pagewise.agentOpen", open ? "1" : "0");
+      } catch {
+        // Ignore storage errors in restricted contexts.
+      }
+    } else {
+      setAgentOpenTransient(open);
+    }
   }, []);
   const [settingsOpen, setSettingsOpen] = useState(false);
 
@@ -581,6 +596,7 @@ export function useWorkbench(): Workbench {
           chatHydrateRef.current = { path: doc.path, messages };
           setChatHydrateNonce((n) => n + 1);
           setHasConversation(messages.length > 0);
+          if (!wasReload) setAgentOpenTransient(null);
         }
         setDocument(docCache.get(doc.path) ?? doc);
         // A recompile that lost pages keeps the reader at the end, not page 1 (v31 R-13).

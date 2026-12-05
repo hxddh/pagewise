@@ -79,10 +79,8 @@ await p.waitForTimeout(1100);
 await p.getByRole("button", { name: /open document/i }).first().click();
 await p.waitForTimeout(3000);
 log("opened");
-// A document with no conversation opens in the margin (31.1); this audit reads
-// the panel's answer, so open the panel as a reader would.
-await p.locator(".workspace-header-slot").getByRole("button", { name: /more actions/i }).click();
-await p.getByRole("menuitem", { name: /show assistant panel/i }).click();
+// A document with no conversation opens in the margin (31.1); open the panel via the header button (v39).
+await p.locator(".workspace-header-slot button.header-show-agent").click();
 await p.waitForTimeout(500);
 const composer = p.locator(".chat-column").getByPlaceholder(/ask about this document/i);
 await composer.click();

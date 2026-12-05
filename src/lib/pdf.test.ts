@@ -39,7 +39,7 @@ import {
   getPdfAnnotations,
   getPdfOutline,
   getPdfPageLabels,
-  loadPdfDocument,
+  getPdfDocument,
   pinPdfSnapshot,
   preparePdfSwitch,
   setActivePdfPath,
@@ -116,7 +116,7 @@ describe("pdf document lifecycle across A → B switches (B-01)", () => {
 
     // 1. Open A and mark A active (PreviewPane mounted on A).
     setActivePdfPath("/docs/a.pdf");
-    await loadPdfDocument("/docs/a.pdf");
+    await getPdfDocument("/docs/a.pdf");
 
     // 2. Switch to B: loadDocument(B) stages B BEFORE scopeRef.dispose() tears down A!
     preparePdfSwitch("/docs/b.pdf");
@@ -134,7 +134,7 @@ describe("pdf document lifecycle across A → B switches (B-01)", () => {
     // 3. Dispose A's scope (`clearPdfCache()` with no args) and activate B.
     clearPdfCache();
     setActivePdfPath("/docs/b.pdf");
-    await loadPdfDocument("/docs/b.pdf");
+    await getPdfDocument("/docs/b.pdf");
 
     expect(destroyA).toHaveBeenCalledTimes(1);
     expect(destroyB).not.toHaveBeenCalled();
@@ -153,11 +153,11 @@ describe("pdf document lifecycle across A → B switches (B-01)", () => {
     }));
 
     setActivePdfPath("/docs/unlocked-a.pdf");
-    await loadPdfDocument("/docs/unlocked-a.pdf");
+    await getPdfDocument("/docs/unlocked-a.pdf");
 
     // Stage B, then run scope teardown for A (`disposeDocumentResources(undefined, "/docs/unlocked-a.pdf")`).
     preparePdfSwitch("/docs/b.pdf");
-    await loadPdfDocument("/docs/b.pdf");
+    await getPdfDocument("/docs/b.pdf");
     disposeDocumentResources(undefined, "/docs/unlocked-a.pdf");
 
     const closeCalls = invokeMock.mock.calls.filter(([cmd]) => cmd === "close_document_cmd");
@@ -180,7 +180,7 @@ describe("the snapshot pdf.js reads (v31 R-08, Codex on #181)", () => {
       promise: Promise.resolve(fakeDoc({ title: "R", labels: ["1"], note: "n", destroySpy: () => {} })),
     }));
     pinPdfSnapshot("/r.pdf", "new");
-    await loadPdfDocument("/r.pdf");
+    await getPdfDocument("/r.pdf");
     const read = invokeMock.mock.calls.find(([cmd]) => cmd === "read_file_bytes");
     expect((read![1] as { expectedStamp?: string }).expectedStamp).toBe("new");
     docCache.remove("/r.pdf");

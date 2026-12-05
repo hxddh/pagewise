@@ -25,19 +25,6 @@ export function isOverlayOpen(): boolean {
   return openOwners.size > 0;
 }
 
-// Backward-compatible boolean API used by existing hooks (useOverlayLock). Each
-// open/close pair is matched via a private token stack so it shares the same
-// tracking Set as the token API above.
-const legacyTokens: number[] = [];
-export function setOverlayOpen(open: boolean): void {
-  if (open) {
-    legacyTokens.push(openOverlay());
-  } else {
-    const token = legacyTokens.pop();
-    if (token !== undefined) closeOverlay(token);
-  }
-}
-
 // --- Escape-layer stack -----------------------------------------------------
 // Stacked overlays register a layer so only the topmost one handles the Escape
 // key. Each push returns a unique id; the overlay checks isTopOverlayLayer(id)

@@ -266,7 +266,8 @@ export const PageGutter = memo(function PageGutter({
   }, [path, page, revision, selectedMarkId]);
 
   useEffect(() => {
-    if (!column) setExpandedAnswerIdx(null);
+    setExpandedAnswerIdx(null);
+    setExpandedFindingId(null);
   }, [column, path, page]);
 
   const [placement, setPlacement] = useState<ColumnPlacement>({ tops: [], anchors: [] });
@@ -523,12 +524,18 @@ export const PageGutter = memo(function PageGutter({
               data-gutter-kind={entry.kind}
               data-gutter-id={entry.id}
               data-gutter-state={entry.state}
-              aria-expanded={entry.kind === "answer" ? expandedAnswerIdx === i : undefined}
+              aria-expanded={
+                entry.kind === "answer"
+                  ? expandedAnswerIdx === i
+                  : entry.kind === "finding" && onFollowUp
+                    ? expandedFindingId === entry.id
+                    : undefined
+              }
               style={{ top: `${top * 100}%` }}
               title={title}
               aria-label={entry.kind === "answer" ? title : label(entry)}
               onMouseEnter={() => hoverEntry(entry)}
-              onMouseLeave={() => setHoveredHighlight(null)}
+              onMouseLeave={clearHovered}
               onClick={(e) => activate(entry, i, e.currentTarget)}
             >
               <span className="gutter-note-text">{cardExcerpt(entry.text)}</span>

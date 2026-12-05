@@ -347,15 +347,40 @@ fn drops_more_than_half(old: usize, new: usize) -> bool {
     new.saturating_mul(2) < old
 }
 
+fn rename_with_retry(from: &Path, to: &Path) -> std::io::Result<()> {
+    let mut attempt = 0u32;
+    loop {
+        match std::fs::rename(from, to) {
+            Ok(()) => return Ok(()),
+            Err(e)
+                if cfg!(windows)
+                    && e.kind() == std::io::ErrorKind::PermissionDenied
+                    && attempt < 4 =>
+            {
+                std::thread::sleep(std::time::Duration::from_millis(5 << attempt));
+                attempt += 1;
+            }
+            Err(e) => return Err(e),
+        }
+    }
+}
+
+/// After a shrink (e.g. clearing an old project), keep the pre-wipe backup frozen
+/// for this long before allowing new work to resume backing up into the younger slots
+/// while retaining the pre-wipe copy in the oldest slot (40.0).
+const SHRINK_FREEZE_WINDOW: std::time::Duration = std::time::Duration::from_secs(24 * 3600);
+
 /// Before `path` is replaced by `next`: roll its backups and make the file as it
 /// is now the newest — when the newest is ten minutes old (or missing), or at
 /// once when `next` loses more than half of the file's entries, so the copy just
 /// before a wipe is always kept.
 ///
-/// A roll is refused, and logged, when the file as it is now holds fewer than
-/// half the entries of the newest backup: after a wipe (a bug, a sync tool, a
-/// torn restore) the emptied file must not push the good generations out one
-/// roll at a time. Backups resume once the file holds at least half again.
+/// A roll is refused while the newest backup is younger than `SHRINK_FREEZE_WINDOW`
+/// and the file holds fewer than half its entries: after a wipe (a bug, a sync
+/// tool, a torn restore) the emptied file cannot push the good generations out one
+/// roll at a time. After 24 hours of continued work (an intentional clear), rolls
+/// resume into slots 0..generations-2 so the newest work is backed up again while
+/// the oldest slot still retains the pre-wipe generation.
 pub(crate) fn keep_last_good(path: &Path, next: &str, generations: usize) {
     let Ok(text) = std::fs::read_to_string(path) else { return };
     let Some(current) = parse(&text) else { return };
@@ -363,26 +388,43 @@ pub(crate) fn keep_last_good(path: &Path, next: &str, generations: usize) {
     let next_count = parse(next).map_or(0, |v| count_entries(&v));
     let wipe = drops_more_than_half(now_count, next_count);
     let newest = backup_path(path, 0);
-    let fresh = std::fs::metadata(&newest)
+    let newest_age = std::fs::metadata(&newest)
         .and_then(|m| m.modified())
-        .is_ok_and(|t| t.elapsed().is_ok_and(|age| age < BACKUP_EVERY));
+        .ok()
+        .and_then(|t| t.elapsed().ok());
+    let fresh = newest_age.is_some_and(|age| age < BACKUP_EVERY);
     if fresh && !wipe {
         return;
     }
     let newest_count = std::fs::read_to_string(&newest).ok().and_then(|t| parse(&t)).map(|v| count_entries(&v));
+    let mut keep_oldest_anchor = false;
     if let Some(kept) = newest_count {
         if drops_more_than_half(kept, now_count) {
-            eprintln!(
-                "store_io: not rolling the backups of {}: it holds {now_count} entries, the newest backup {kept}",
-                path.display()
-            );
-            return;
+            if newest_age.is_none_or(|age| age < SHRINK_FREEZE_WINDOW) {
+                eprintln!(
+                    "store_io: not rolling the backups of {}: it holds {now_count} entries, the newest backup {kept}",
+                    path.display()
+                );
+                return;
+            }
+            // After 24h of new work post-clear, preserve the pre-wipe snapshot in
+            // the oldest slot and resume rolling younger slots (40.0).
+            keep_oldest_anchor = generations >= 3;
+            let anchor = backup_path(path, generations - 1);
+            if !anchor.exists() {
+                let _ = write_atomic(&anchor, std::fs::read(&newest).unwrap_or_default().as_slice());
+            }
         }
     }
-    for generation in (0..generations.saturating_sub(1)).rev() {
+    let top_roll = if keep_oldest_anchor {
+        generations.saturating_sub(2)
+    } else {
+        generations.saturating_sub(1)
+    };
+    for generation in (0..top_roll).rev() {
         let from = backup_path(path, generation);
         if from.exists() {
-            let _ = std::fs::rename(&from, backup_path(path, generation + 1));
+            let _ = rename_with_retry(&from, &backup_path(path, generation + 1));
         }
     }
     if write_atomic(&newest, text.as_bytes()).is_ok() && wipe {

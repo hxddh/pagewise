@@ -33,9 +33,12 @@
  * prevent. `textOf` below is that lesson.
  */
 import { chromium } from "playwright";
-import { readFileSync } from "node:fs";
-import { installTauriMock, sampleDocument } from "/home/user/pagewise/scripts/ui-harness/tauri-mock.mjs";
-const F = "/home/user/pagewise/src-tauri/tests/fixtures/text-pages.pdf";
+import { existsSync, readFileSync } from "node:fs";
+import { dirname, join } from "node:path";
+import { fileURLToPath } from "node:url";
+import { installTauriMock, sampleDocument } from "./ui-harness/tauri-mock.mjs";
+const ROOT = join(dirname(fileURLToPath(import.meta.url)), "..");
+const F = join(ROOT, "src-tauri/tests/fixtures/text-pages.pdf");
 const chunk = (d, f = null) =>
   `data: ${JSON.stringify({ id: "h", object: "chat.completion.chunk", created: 1, model: "h",
     choices: [{ index: 0, delta: d, finish_reason: f }] })}\n\n`;
@@ -47,7 +50,10 @@ const toolCall = (name, args) =>
 const answer = (t) => chunk({ role: "assistant", content: "" }) +
   t.split(" ").map((w) => chunk({ content: `${w} ` })).join("") + chunk({}, "stop") + "data: [DONE]\n\n";
 
-const b = await chromium.launch({ executablePath: "/opt/pw-browsers/chromium" });
+const CONTAINER_CHROMIUM = "/opt/pw-browsers/chromium";
+const executablePath =
+  process.env.CHROMIUM || process.env.PLAYWRIGHT_CHROMIUM_PATH || (existsSync(CONTAINER_CHROMIUM) ? CONTAINER_CHROMIUM : undefined);
+const b = await chromium.launch({ executablePath });
 const p = await b.newPage({ viewport: { width: 1440, height: 900 } });
 await p.addInitScript(installTauriMock, {
   pdfB64: readFileSync(F).toString("base64"), apiKey: "sk-harness",

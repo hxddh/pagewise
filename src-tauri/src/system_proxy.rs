@@ -44,20 +44,86 @@ pub(crate) fn is_loopback(host: &str) -> bool {
         || host.parse::<std::net::IpAddr>().is_ok_and(|ip| ip.is_loopback())
 }
 
-/// The proxy for the model agent, by the order in the module comment.
-pub(crate) fn agent_proxy() -> Option<Proxy> {
-    let set = |name: &str| std::env::var(name).is_ok_and(|v| !v.trim().is_empty());
-    if ["HTTPS_PROXY", "https_proxy", "ALL_PROXY", "all_proxy"].iter().any(|n| set(n)) {
-        return Proxy::try_from_env();
+/// Resolved proxy settings: the ureq Proxy plus raw bypass rules (for CIDR and
+/// prefix-wildcard rules like `192.168.0.0/16` or `10.*` that ureq's `no_proxy`
+/// does not parse).
+pub(crate) struct ResolvedProxy {
+    pub key: String,
+    pub proxy: Option<Proxy>,
+    pub bypass: Vec<String>,
+}
+
+/// Whether `host` matches a bypass entry: exact host, suffix (`.example` / `*.example`),
+/// IPv4 prefix wildcard (`127.*`, `192.168.*`), or IPv4/IPv6 CIDR (`192.168.0.0/16`).
+pub(crate) fn host_matches_bypass(host: &str, entry: &str) -> bool {
+    let host = host.trim().trim_start_matches('[').trim_end_matches(']').to_ascii_lowercase();
+    let entry = entry.trim().trim_start_matches('[').trim_end_matches(']').to_ascii_lowercase();
+    if host.is_empty() || entry.is_empty() {
+        return false;
     }
-    if let Some(system) = read_system_proxy() {
-        let env_no_proxy = std::env::var("NO_PROXY").or_else(|_| std::env::var("no_proxy")).unwrap_or_default();
-        match to_ureq(&system, &env_no_proxy) {
-            Some(proxy) => return Some(proxy),
-            None => eprintln!("[model-proxy] the system proxy {}:{} could not be used", system.host, system.port),
+    if entry == "*" || host == entry {
+        return true;
+    }
+    if let Some((net_str, prefix_str)) = entry.split_once('/') {
+        if let (Ok(ip), Ok(net), Ok(bits)) = (
+            host.parse::<std::net::IpAddr>(),
+            net_str.parse::<std::net::IpAddr>(),
+            prefix_str.parse::<u32>(),
+        ) {
+            return match (ip, net) {
+                (std::net::IpAddr::V4(a), std::net::IpAddr::V4(b)) if bits <= 32 => {
+                    let mask = if bits == 0 { 0u32 } else { !0u32 << (32 - bits) };
+                    (u32::from(a) & mask) == (u32::from(b) & mask)
+                }
+                (std::net::IpAddr::V6(a), std::net::IpAddr::V6(b)) if bits <= 128 => {
+                    let mask = if bits == 0 { 0u128 } else { !0u128 << (128 - bits) };
+                    (u128::from(a) & mask) == (u128::from(b) & mask)
+                }
+                _ => false,
+            };
         }
     }
-    Proxy::try_from_env()
+    if let Some(prefix) = entry.strip_suffix('*') {
+        if !prefix.is_empty() && !prefix.starts_with('.') {
+            return host.starts_with(prefix);
+        }
+    }
+    if let Some(suffix) = entry.strip_prefix("*.").or_else(|| entry.strip_prefix('.')) {
+        return host == suffix || host.ends_with(&format!(".{suffix}"));
+    }
+    false
+}
+
+pub(crate) fn is_bypassed(host: &str, bypass: &[String]) -> bool {
+    is_loopback(host) || bypass.iter().any(|entry| host_matches_bypass(host, entry))
+}
+
+/// The proxy for the model agent, by the order in the module comment (40.0:
+/// falls through to OS proxy if env proxy cannot be parsed, e.g. `socks5://`).
+pub(crate) fn resolve_proxy() -> ResolvedProxy {
+    let env_var = |name: &str| std::env::var(name).ok().map(|v| v.trim().to_string()).filter(|v| !v.is_empty());
+    let env_no_proxy = env_var("NO_PROXY").or_else(|| env_var("no_proxy")).unwrap_or_default();
+    let env_bypass: Vec<String> = env_no_proxy.split(',').map(str::trim).filter(|s| !s.is_empty()).map(str::to_string).collect();
+    if ["HTTPS_PROXY", "https_proxy", "ALL_PROXY", "all_proxy"].iter().any(|n| env_var(n).is_some()) {
+        if let Some(proxy) = Proxy::try_from_env() {
+            let key = format!("env:{}:{}:{}", proxy.host(), proxy.port(), env_no_proxy);
+            return ResolvedProxy { key, proxy: Some(proxy), bypass: env_bypass };
+        }
+    }
+    if let Some(system) = read_system_proxy() {
+        let mut bypass = system.bypass.clone();
+        bypass.extend(env_bypass.iter().cloned());
+        if let Some(proxy) = to_ureq(&system, &env_no_proxy) {
+            let key = format!("sys:{}:{}:{}", system.host, system.port, bypass.join(","));
+            return ResolvedProxy { key, proxy: Some(proxy), bypass };
+        }
+        eprintln!("[model-proxy] the system proxy {}:{} could not be used", system.host, system.port);
+    }
+    if let Some(proxy) = Proxy::try_from_env() {
+        let key = format!("http-env:{}:{}:{}", proxy.host(), proxy.port(), env_no_proxy);
+        return ResolvedProxy { key, proxy: Some(proxy), bypass: env_bypass };
+    }
+    ResolvedProxy { key: "direct".to_string(), proxy: None, bypass: env_bypass }
 }
 
 fn to_ureq(system: &SystemProxy, env_no_proxy: &str) -> Option<Proxy> {
@@ -294,5 +360,21 @@ HKEY_CURRENT_USER\\Software\\Microsoft\\Windows\\CurrentVersion\\Internet Settin
         assert!(bypassed("http://localhost:11434/v1"));
         assert!(bypassed("http://127.0.0.1:11434/v1"));
         assert_eq!((proxy.host(), proxy.port()), ("127.0.0.1", 7890));
+    }
+
+    #[test]
+    fn cidr_and_prefix_wildcards_bypass_lan_hosts() {
+        let bypass = vec![
+            "192.168.0.0/16".into(),
+            "10.*".into(),
+            "*.corp.local".into(),
+            "fe80::/10".into(),
+        ];
+        assert!(is_bypassed("192.168.1.42", &bypass));
+        assert!(!is_bypassed("192.169.1.42", &bypass));
+        assert!(is_bypassed("10.0.5.9", &bypass));
+        assert!(is_bypassed("ollama.corp.local", &bypass));
+        assert!(is_bypassed("[fe80::1]", &bypass));
+        assert!(!is_bypassed("api.openai.com", &bypass));
     }
 }

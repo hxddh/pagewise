@@ -50,9 +50,9 @@ interface LegacyPayload {
 type StoredPayload = LegacyPayload;
 
 type KeychainGet = (provider: ProviderId) => Promise<string>;
-type KeychainSet = (provider: ProviderId, key: string) => Promise<void>;
+type KeychainSet = (provider: ProviderId, key: string, baseUrl?: string) => Promise<void>;
 /** Store `mirror` unless the keychain holds a different key; true when it now holds `mirror`. */
-type KeychainAdopt = (provider: ProviderId, mirror: string) => Promise<boolean>;
+type KeychainAdopt = (provider: ProviderId, mirror: string, baseUrl?: string) => Promise<boolean>;
 
 /**
  * The keychain as the webview sees it since 39.0: whether a key is stored, as
@@ -63,10 +63,10 @@ const storedKeyStandIn: KeychainGet = async (provider) =>
 
 /** The adopt a test keychain of `get`/`set` implies — what Rust's `adopt_api_key` does. */
 function adoptVia(get: KeychainGet, set: KeychainSet): KeychainAdopt {
-  return async (provider, mirror) => {
+  return async (provider, mirror, baseUrl) => {
     const existing = (await get(provider)).trim();
     if (existing && existing !== mirror) return false;
-    if (!existing) await set(provider, mirror);
+    if (!existing) await set(provider, mirror, baseUrl);
     return true;
   };
 }
@@ -321,10 +321,10 @@ async function migrateToV3(raw: StoredPayload | null): Promise<LlmStoreV3> {
     const mirror = keys[provider];
     if (typeof mirror !== "string" || !mirror.trim()) continue;
     try {
-      if (!(await keychainAdopt(provider, mirror.trim()))) continue; // a different key: leave the mirror alone
+      if (!(await keychainAdopt(provider, mirror.trim(), profiles[provider]?.baseURL))) continue; // a different key: leave the mirror alone
       delete keys[provider];
       keyStored[provider] = true;
-      sessionKeys.set(provider, mirror);
+      forgetSessionKey(provider);
     } catch {
       keychainBlockedThisSession = true;
       break;
@@ -428,10 +428,10 @@ async function readPayload(): Promise<LlmStoreV3> {
  * keychain has read the key back. Returns true when the key is in the keychain;
  * never logs or returns it.
  */
-async function moveMirrorToKeychain(provider: ProviderId, mirror: string): Promise<boolean> {
+async function moveMirrorToKeychain(provider: ProviderId, mirror: string, baseUrl?: string): Promise<boolean> {
   try {
-    if (!(await keychainAdopt(provider, mirror))) return false;
-    sessionKeys.set(provider, mirror);
+    if (!(await keychainAdopt(provider, mirror, baseUrl))) return false;
+    forgetSessionKey(provider);
     return true;
   } catch {
     keychainBlockedThisSession = true;
@@ -457,19 +457,20 @@ export async function reofferPlaintextMirrors(): Promise<number> {
   const moved: ProviderId[] = [];
   for (const [provider, value] of mirrors) {
     if (keychainBlockedThisSession) break;
-    if (await moveMirrorToKeychain(provider as ProviderId, (value as string).trim())) {
-      moved.push(provider as ProviderId);
+    const pid = provider as ProviderId;
+    if (await moveMirrorToKeychain(pid, (value as string).trim(), payload.profiles[pid]?.baseURL)) {
+      moved.push(pid);
     }
   }
   if (moved.length > 0) await writePayload(payload, undefined, moved);
   return moved.length;
 }
 
-async function persistApiKey(provider: ProviderId, apiKey: string): Promise<boolean> {
+async function persistApiKey(provider: ProviderId, apiKey: string, baseUrl?: string): Promise<boolean> {
   const trimmed = apiKey.trim();
   forgetSessionKey(provider);
   try {
-    await keychainSet(provider, trimmed);
+    await keychainSet(provider, trimmed, baseUrl);
     // Not cached here (39.0): the next read asks the keychain, which answers
     // with the placeholder — the typed key does not stay in the webview.
     return true;
@@ -694,7 +695,7 @@ export async function saveProviderProfile(
   // The placeholder stands for the key already stored: keeping it is not a change (39.0).
   let resolvedKey = apiKey !== undefined && apiKey.trim() && !isRealKey(apiKey) ? undefined : apiKey;
   if (resolvedKey !== undefined && resolvedKey.trim()) {
-    const keychainOk = await persistApiKey(provider, resolvedKey);
+    const keychainOk = await persistApiKey(provider, resolvedKey, nextProfile.baseURL);
     await writePayload(payload, { provider, apiKey: resolvedKey, keychainOk });
     // Stored: from here the webview holds the placeholder, not what was typed.
     if (keychainOk) {
@@ -709,7 +710,7 @@ export async function saveProviderProfile(
     const mirror = payload.keys?.[provider];
     const moved =
       typeof mirror === "string" && mirror.trim()
-        ? await moveMirrorToKeychain(provider, mirror.trim())
+        ? await moveMirrorToKeychain(provider, mirror.trim(), nextProfile.baseURL)
         : false;
     await writePayload(payload, undefined, moved ? [provider] : []);
     resolvedKey = await loadApiKey(provider);
@@ -738,7 +739,7 @@ export async function setActiveProvider(provider: ProviderId): Promise<LlmSettin
 }
 
 /** Saves the profile of `settings.provider`; the active provider is unchanged. */
-export async function saveSettings(settings: LlmSettings, visionModel?: string): Promise<void> {
+export async function saveSettings(settings: LlmSettings, visionModel?: string): Promise<LlmSettings> {
   const storedKey = await loadApiKey(settings.provider);
   const draftKey = settings.apiKey.trim();
 
@@ -751,5 +752,5 @@ export async function saveSettings(settings: LlmSettings, visionModel?: string):
     keyArg = undefined;
   }
 
-  await saveProviderProfile(settings.provider, settingsToProfile(settings, visionModel), keyArg);
+  return saveProviderProfile(settings.provider, settingsToProfile(settings, visionModel), keyArg);
 }

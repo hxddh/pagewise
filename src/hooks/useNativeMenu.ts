@@ -1,6 +1,7 @@
 import { useEffect, useRef } from "react";
 import { listen } from "@tauri-apps/api/event";
 import { isTauriRuntime } from "../lib/runtime";
+import { isOverlayOpen } from "../lib/shortcut-guards";
 import { runPreviewAction } from "../lib/preview-actions";
 import type { CommandItem } from "../lib/commands";
 
@@ -31,6 +32,7 @@ export interface NativeMenuHandlers {
  * shows disabled does nothing here either. Returns whether anything ran.
  */
 export function runMenuCommand(id: string, h: NativeMenuHandlers): boolean {
+  if (isOverlayOpen()) return false;
   if (id === "palette") return h.openPalette(), true;
   if (id === "library") return h.openLibrary(), true;
   const viewer = VIEWER[id];

@@ -33,7 +33,7 @@ jobs:
         run: npm run build
 
       - name: Verify version sync
-        run: node scripts/sync-version.mjs && git diff --exit-code VERSION package.json package-lock.json src-tauri/tauri.conf.json src-tauri/Cargo.toml
+        run: node scripts/sync-version.mjs && git diff --exit-code VERSION package.json package-lock.json src-tauri/tauri.conf.json src-tauri/Cargo.toml src-tauri/Cargo.lock
 
   # The checks that guard the build, run on Windows.
   #
@@ -73,6 +73,12 @@ jobs:
       - name: Raw-button check
         run: npm run check:buttons
 
+      - name: i18n key check
+        run: npm run check:i18n
+
+      - name: Entitlements check
+        run: npm run check:entitlements
+
       # The eight-number complexity budget. It was in no gate at all until
       # 20.0 — `rg check:budget` found it only in package.json and the
       # CHANGELOG — so a surface could come back without anything going red.
@@ -84,8 +90,8 @@ jobs:
       # The suite's own path-and-line-ending invariants — css-hygiene.test.mjs
       # runs each of the scripts above as a subprocess and reads their output,
       # so it is the one place a script that silently prints nothing is caught.
-      - name: Hygiene invariants
-        run: npx vitest run scripts/css-hygiene.test.mjs
+      - name: Hygiene & security invariants
+        run: npx vitest run scripts/css-hygiene.test.mjs scripts/capability-scope.test.mjs scripts/workflow-guards.test.mjs
 
   rust:
     runs-on: ubuntu-latest

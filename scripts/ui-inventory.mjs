@@ -59,6 +59,11 @@ const b = await chromium.launch({
     (existsSync("/opt/pw-browsers/chromium") ? "/opt/pw-browsers/chromium" : undefined),
 });
 const p = await b.newPage({ viewport: { width: 1440, height: 900 } });
+const runtimeErrors = [];
+p.on("pageerror", (err) => runtimeErrors.push(`pageerror: ${err.message}`));
+p.on("console", (msg) => {
+  if (msg.type() === "error") runtimeErrors.push(`console.error: ${msg.text()}`);
+});
 await p.addInitScript(installTauriMock, {
   pdfB64: readFileSync(F).toString("base64"),
   apiKey: "sk-harness",
@@ -354,9 +359,28 @@ const connectionHint = await p
   .locator(".settings-row-hint")
   .textContent()
   .catch(() => null);
+await p.keyboard.press("Escape");
+await p.waitForTimeout(300);
+await p.setViewportSize({ width: 900, height: 600 });
+await p.waitForTimeout(400);
+const headerFitsMinWidth = await p.evaluate(() => {
+  const header = document.querySelector(".workspace-header-slot");
+  if (!header) return false;
+  const hRect = header.getBoundingClientRect();
+  const buttons = [...header.querySelectorAll("button")].filter((el) => {
+    const r = el.getBoundingClientRect();
+    return r.width > 0 && r.height > 0;
+  });
+  return buttons.length > 0 && buttons.every((el) => {
+    const r = el.getBoundingClientRect();
+    return r.left >= -1 && r.right <= hRect.right + 1;
+  });
+});
 await b.close();
 
 const results = {
+  "zero runtime console/page errors": runtimeErrors.length === 0,
+  "header controls stay within 900px minimum window width": headerFitsMinWidth,
   "under an answer: at most 4 buttons": footerButtons <= 4,
   "under an answer: every button's label fits it, icons drawn, none overlap": footerButtons > 0 && footerFaults.length === 0,
   "one export entry in the chat menu": menuExports === 1,
@@ -384,7 +408,7 @@ const results = {
 };
 console.log(
   JSON.stringify(
-    { footerButtons, footerFaults, menuExports, menuRows, menuFaults, menuCommands, paletteCommands, menuNotInPalette, zoomReadout, paletteExports, dialogChoices, settingsRows, assistantGroup, chipLevels, tally, tallyTotal, chips, pageClosed, pageOpen, clipped, reading },
+    { runtimeErrors, headerFitsMinWidth, footerButtons, footerFaults, menuExports, menuRows, menuFaults, menuCommands, paletteCommands, menuNotInPalette, zoomReadout, paletteExports, dialogChoices, settingsRows, assistantGroup, chipLevels, tally, tallyTotal, chips, pageClosed, pageOpen, clipped, reading },
     null,
     2,
   ),

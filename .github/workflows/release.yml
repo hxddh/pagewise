@@ -247,8 +247,9 @@ jobs:
           version="$(cat VERSION)"
           # Catches a stale target/ shipping the previous version's file.
           if ! ls release-artifacts | grep -qF "$version"; then
-            echo "::warning::No artifact filename contains $version:"
+            echo "::error::No artifact filename contains $version:"
             ls release-artifacts
+            exit 1
           fi
 
       - uses: actions/upload-artifact@v4

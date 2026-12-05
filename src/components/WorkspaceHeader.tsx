@@ -237,6 +237,7 @@ function PageNav({
     setEditing(false);
   }
 
+  const mod = modKey();
   return (
     <div className="toolbar-group toolbar-group-page">
       <Button
@@ -245,7 +246,7 @@ function PageNav({
         className="toolbar-btn"
         disabled={page <= 1}
         onClick={() => (onStepPage ?? onPageChange)(page - 1)}
-        title={t("preview.previousPageHint")}
+        title={t("preview.previousPageHint", { mod })}
         aria-label={t("preview.previousPage")}
       >
         <IconChevronLeft size={14} />
@@ -303,7 +304,7 @@ function PageNav({
         className="toolbar-btn"
         disabled={page >= totalPages}
         onClick={() => (onStepPage ?? onPageChange)(page + 1)}
-        title={t("preview.nextPageHint")}
+        title={t("preview.nextPageHint", { mod })}
         aria-label={t("preview.nextPage")}
       >
         <IconChevronRight size={14} />

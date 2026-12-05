@@ -9,7 +9,9 @@
  * readers must agree on lives here now, and each tool is its own file.
  */
 import { estimateTokens } from "../token-estimate";
+import { compressPageRanges } from "../page-ranges";
 import { z } from "zod";
+export { compressPageRanges };
 import { throwIfAborted } from "./../abort-utils";
 import {
   resolveDocPath,
@@ -28,7 +30,7 @@ import type { LoadedDocument, DocHeading } from "./../types";
 import { MIN_INDEX_CHARS } from "./../page-text-merge";
 import { getMarks } from "./../mark-store";
 import { usableOutline } from "./../outline-nav";
-import { getAgentRunAbortSignal } from "./../agent-abort";
+import { combineAbortSignals, getAgentRunAbortSignal } from "./../agent-abort";
 import { yieldToUi } from "./../yield-to-ui";
 import { labelForPage } from "./../page-labels";
 import { describeAnnotations } from "./../pdf-annotations";
@@ -208,8 +210,14 @@ export function assertPageInBounds(doc: LoadedDocument, page: number): void {
   }
 }
 
-export async function readPageText(path: string, page: number, budget?: ReadBudget, runGen?: number) {
-  const signal = getAgentRunAbortSignal();
+export async function readPageText(
+  path: string,
+  page: number,
+  budget?: ReadBudget,
+  runGen?: number,
+  toolSignal?: AbortSignal,
+) {
+  const signal = combineAbortSignals(getAgentRunAbortSignal(), toolSignal);
   throwIfAborted(signal);
   await waitForDocumentExtraction(path);
   throwIfAborted(signal);
@@ -306,31 +314,6 @@ export function bindToolExecute<T, R>(
  */
 export function activeDocPath(options: ToolExecuteOptions): string {
   return resolveDocPath(undefined, options.context?.defaultDocPath ?? null);
-}
-
-/**
- * Compress a list of page numbers into compact ranges for a terse tool result,
- * e.g. [51,52,53,80] -> "51-53, 80". Returns "" for an empty list.
- */
-export function compressPageRanges(pages: number[]): string {
-  const sorted = [...new Set(pages)].sort((a, b) => a - b);
-  if (sorted.length === 0) return "";
-  const parts: string[] = [];
-  let start = sorted[0]!;
-  let prev = sorted[0]!;
-  for (let i = 1; i <= sorted.length; i++) {
-    const n = sorted[i];
-    if (n !== undefined && n === prev + 1) {
-      prev = n;
-      continue;
-    }
-    parts.push(start === prev ? `${start}` : `${start}-${prev}`);
-    if (n !== undefined) {
-      start = n;
-      prev = n;
-    }
-  }
-  return parts.join(", ");
 }
 
 /**

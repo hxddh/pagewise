@@ -81,7 +81,7 @@ npx vitest run --config eval/vitest.config.ts eval/live-score.eval.ts --disableC
 |---|---|
 | `--docs=a,b` | only these documents |
 | `--kinds=list,none` | only these kinds of question (24.0) |
-| `--limit=N` | at most N questions, taken round-robin across kinds, so `--limit=6` asks one of each (24.0); 3 by default with no key |
+| `--limit=N` | at most N questions, taken round-robin across documents and kinds (40.0), so `--docs=a,b,c --limit=12` covers every document and kind; 3 by default with no key |
 | `--repeat=N` | ask each question N times; every run is a separate line with its `run` number (24.0) |
 | `--timeout=ms` | per question, 240 s by default; rate-limit waits (429) count against it |
 | `--out=file` | where to write the recording |
@@ -114,7 +114,10 @@ Each line: `id`, `kind`, `run`, the question, the wordings and facts it was
 asked with, the answer, `steps`, `toolCalls` (the tool names called at each
 step), token usage, and the citation chips as the app showed them. The scorer
 reads the wordings and facts from the recording itself, so a baseline stays
-scoreable after `questions.ts` changes.
+scoreable after `questions.ts` changes. Since 40.0, `live-score.eval.ts` scores
+citations with the same `locateQuoteAll` + `coCitationsBefore` + `withClaim`
+path used in production, reports numeric `mismatch` separately, and asserts a
+non-zero answered count when `PW_EVAL_GATE=1` is set in CI.
 
 The per-kind table (printed per recording file, and written to
 `eval/out/live-score.md` / `.json`):
@@ -122,6 +125,7 @@ The per-kind table (printed per recording file, and written to
 | column | meaning |
 |---|---|
 | located | quoted citations whose words are on the page they name |
+| mismatch | located citations whose claim states a figure/unit/date not supported by the quoted passage (40.0) |
 | right page | every wording's page is among the cited pages (one wording for a lookup; all of them for a cross-page answer); not scored on `none` |
 | facts | mean share of the question's facts the answer states |
 | says no | `none` only: the answer says the document does not contain it (English or Chinese patterns, `SAYS_NOT_FOUND`) |

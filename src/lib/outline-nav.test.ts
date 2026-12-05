@@ -29,6 +29,17 @@ describe("activeHeadingIndex", () => {
   it("has no active entry when there is no outline", () => {
     expect(activeHeadingIndex([], 3)).toBe(-1);
   });
+
+  it("handles non-monotonic bookmarks without hiding later chapters", () => {
+    const messy: DocHeading[] = [
+      { title: "Cover", page: 1, level: 1 },
+      { title: "Errata", page: 99, level: 1 },
+      { title: "Chapter 1", page: 2, level: 1 },
+      { title: "Chapter 2", page: 10, level: 1 },
+    ];
+    expect(activeHeadingIndex(messy, 5)).toBe(2);
+    expect(activeHeadingIndex(messy, 12)).toBe(3);
+  });
 });
 
 describe("usableOutline", () => {

@@ -45,6 +45,11 @@ struct VaultPayload {
     keys: BTreeMap<String, String>,
     #[serde(default)]
     migrated: BTreeSet<String>,
+    /// Normalized `scheme://host:port` origins bound when a key was stored (40.0).
+    /// Kept inside the Rust-only vault so rewriting `settings.json` cannot redirect
+    /// a stored key to an attacker host.
+    #[serde(default)]
+    origins: BTreeMap<String, String>,
 }
 
 fn lock_vault() -> std::sync::MutexGuard<'static, ()> {
@@ -209,21 +214,79 @@ fn write_vault_file(path: &Path, payload: &VaultPayload) -> Result<(), String> {
     Ok(())
 }
 
+fn update_origin(origins: &mut BTreeMap<String, String>, provider: &str, base_url: Option<&str>) {
+    match base_url.map(str::trim).filter(|s| !s.is_empty()) {
+        Some(url) => {
+            origins.insert(provider.to_string(), url.to_string());
+        }
+        None => {
+            origins.remove(provider);
+        }
+    }
+}
+
 #[cfg(any(target_os = "macos", test))]
-fn set_file_vault_key(dir: &Path, provider: &str, key: &str) -> Result<(), String> {
+fn set_file_vault_key_locked(dir: &Path, provider: &str, key: &str, base_url: Option<&str>) -> Result<(), String> {
     validate_provider(provider)?;
     if key.len() > MAX_API_KEY_BYTES {
         return Err("API key exceeds maximum length".to_string());
     }
-    let _guard = lock_vault();
     let path = dir.join(VAULT_FILE_NAME);
     let mut vault = read_vault_file_for_mutation(&path)?;
     vault.keys.insert(provider.to_string(), key.to_string());
     vault.migrated.insert(provider.to_string());
+    if base_url.is_some() {
+        update_origin(&mut vault.origins, provider, base_url);
+    }
     write_vault_file(&path, &vault)
 }
 
+#[cfg(test)]
+fn set_file_vault_key(dir: &Path, provider: &str, key: &str) -> Result<(), String> {
+    let _guard = lock_vault();
+    set_file_vault_key_locked(dir, provider, key, None)
+}
+
 #[cfg(any(target_os = "macos", test))]
+fn get_file_vault_entry_locked<L, D>(
+    dir: &Path,
+    provider: &str,
+    legacy_lookup: L,
+    legacy_delete: D,
+) -> Result<(String, Option<String>), String>
+where
+    L: FnOnce(&str) -> Result<Option<String>, String>,
+    D: FnOnce(&str),
+{
+    validate_provider(provider)?;
+    let path = dir.join(VAULT_FILE_NAME);
+    let mut vault = read_vault_file(&path)?;
+    let origin = vault.origins.get(provider).cloned();
+    if let Some(existing) = vault.keys.get(provider) {
+        return Ok((existing.clone(), origin));
+    }
+    if vault.migrated.contains(provider) {
+        return Ok((String::new(), origin));
+    }
+    match legacy_lookup(provider)? {
+        Some(found) => {
+            if !found.is_empty() {
+                vault.keys.insert(provider.to_string(), found.clone());
+            }
+            vault.migrated.insert(provider.to_string());
+            write_vault_file(&path, &vault)?;
+            legacy_delete(provider);
+            Ok((found, origin))
+        }
+        None => {
+            vault.migrated.insert(provider.to_string());
+            write_vault_file(&path, &vault)?;
+            Ok((String::new(), origin))
+        }
+    }
+}
+
+#[cfg(test)]
 fn get_file_vault_key<L, D>(
     dir: &Path,
     provider: &str,
@@ -234,54 +297,36 @@ where
     L: FnOnce(&str) -> Result<Option<String>, String>,
     D: FnOnce(&str),
 {
-    validate_provider(provider)?;
     let _guard = lock_vault();
-    let path = dir.join(VAULT_FILE_NAME);
-    let mut vault = read_vault_file(&path)?;
-    if let Some(existing) = vault.keys.get(provider) {
-        return Ok(existing.clone());
-    }
-    if vault.migrated.contains(provider) {
-        return Ok(String::new());
-    }
-    match legacy_lookup(provider)? {
-        Some(found) => {
-            if !found.is_empty() {
-                vault.keys.insert(provider.to_string(), found.clone());
-            }
-            vault.migrated.insert(provider.to_string());
-            // Persist the migrated key to `api-keys.vault` BEFORE deleting the
-            // legacy Keychain item so a failed disk write never destroys the
-            // only stored copy of the credential.
-            write_vault_file(&path, &vault)?;
-            legacy_delete(provider);
-            Ok(found)
-        }
-        None => {
-            vault.migrated.insert(provider.to_string());
-            write_vault_file(&path, &vault)?;
-            Ok(String::new())
-        }
-    }
+    get_file_vault_entry_locked(dir, provider, legacy_lookup, legacy_delete).map(|(k, _)| k)
 }
 
 #[cfg(any(target_os = "macos", test))]
-fn delete_file_vault_key<F>(dir: &Path, provider: &str, legacy_delete: F) -> Result<(), String>
+fn delete_file_vault_key_locked<F>(dir: &Path, provider: &str, legacy_delete: F) -> Result<(), String>
 where
     F: FnOnce(&str),
 {
     validate_provider(provider)?;
-    let _guard = lock_vault();
     let path = dir.join(VAULT_FILE_NAME);
     let mut vault = read_vault_file_for_mutation(&path)?;
     let already_migrated = vault.migrated.contains(provider);
     vault.keys.remove(provider);
+    vault.origins.remove(provider);
     vault.migrated.insert(provider.to_string());
     write_vault_file(&path, &vault)?;
     if !already_migrated {
         legacy_delete(provider);
     }
     Ok(())
+}
+
+#[cfg(test)]
+fn delete_file_vault_key<F>(dir: &Path, provider: &str, legacy_delete: F) -> Result<(), String>
+where
+    F: FnOnce(&str),
+{
+    let _guard = lock_vault();
+    delete_file_vault_key_locked(dir, provider, legacy_delete)
 }
 
 #[cfg(target_os = "macos")]
@@ -328,28 +373,36 @@ fn read_keychain_vault_for_mutation() -> Result<VaultPayload, String> {
 }
 
 #[cfg(any(not(target_os = "macos"), test))]
-fn set_keychain_key_impl(provider: &str, key: &str) -> Result<(), String> {
+fn set_keychain_key_locked(provider: &str, key: &str, base_url: Option<&str>) -> Result<(), String> {
     validate_provider(provider)?;
     if key.len() > MAX_API_KEY_BYTES {
         return Err("API key exceeds maximum length".to_string());
     }
-    let _guard = lock_vault();
     let mut vault = read_keychain_vault_for_mutation()?;
     vault.keys.insert(provider.to_string(), key.to_string());
     vault.migrated.insert(provider.to_string());
+    if base_url.is_some() {
+        update_origin(&mut vault.origins, provider, base_url);
+    }
     write_keychain_vault(&vault)
 }
 
-#[cfg(any(not(target_os = "macos"), test))]
-fn get_keychain_key_impl(provider: &str) -> Result<String, String> {
-    validate_provider(provider)?;
+#[cfg(test)]
+fn set_keychain_key_impl(provider: &str, key: &str) -> Result<(), String> {
     let _guard = lock_vault();
+    set_keychain_key_locked(provider, key, None)
+}
+
+#[cfg(any(not(target_os = "macos"), test))]
+fn get_keychain_entry_locked(provider: &str) -> Result<(String, Option<String>), String> {
+    validate_provider(provider)?;
     let mut vault = read_keychain_vault()?;
+    let origin = vault.origins.get(provider).cloned();
     if let Some(existing) = vault.keys.get(provider) {
-        return Ok(existing.clone());
+        return Ok((existing.clone(), origin));
     }
     if vault.migrated.contains(provider) {
-        return Ok(String::new());
+        return Ok((String::new(), origin));
     }
     let legacy = legacy_entry(provider)?;
     match legacy.get_password() {
@@ -360,24 +413,30 @@ fn get_keychain_key_impl(provider: &str) -> Result<String, String> {
             vault.migrated.insert(provider.to_string());
             write_keychain_vault(&vault)?;
             let _ = legacy.delete_credential();
-            Ok(found)
+            Ok((found, origin))
         }
         Err(keyring::Error::NoEntry) => {
             vault.migrated.insert(provider.to_string());
             let _ = write_keychain_vault(&vault);
-            Ok(String::new())
+            Ok((String::new(), origin))
         }
         Err(e) => Err(e.to_string()),
     }
 }
 
-#[cfg(any(not(target_os = "macos"), test))]
-fn delete_keychain_key_impl(provider: &str) -> Result<(), String> {
-    validate_provider(provider)?;
+#[cfg(test)]
+fn get_keychain_key_impl(provider: &str) -> Result<String, String> {
     let _guard = lock_vault();
+    get_keychain_entry_locked(provider).map(|(k, _)| k)
+}
+
+#[cfg(any(not(target_os = "macos"), test))]
+fn delete_keychain_key_locked(provider: &str) -> Result<(), String> {
+    validate_provider(provider)?;
     let mut vault = read_keychain_vault_for_mutation()?;
     let already_migrated = vault.migrated.contains(provider);
     vault.keys.remove(provider);
+    vault.origins.remove(provider);
     vault.migrated.insert(provider.to_string());
     if vault.keys.is_empty() {
         match vault_entry()?.delete_credential() {
@@ -395,6 +454,12 @@ fn delete_keychain_key_impl(provider: &str) -> Result<(), String> {
     Ok(())
 }
 
+#[cfg(test)]
+fn delete_keychain_key_impl(provider: &str) -> Result<(), String> {
+    let _guard = lock_vault();
+    delete_keychain_key_locked(provider)
+}
+
 #[cfg(target_os = "macos")]
 fn app_vault_dir(app: &AppHandle) -> Result<PathBuf, String> {
     app.path()
@@ -407,67 +472,103 @@ fn app_vault_dir(app: &AppHandle) -> Result<PathBuf, String> {
 /// and a write of this value is refused so it can never replace the key.
 pub(crate) const STORED_KEY_PLACEHOLDER: &str = "pagewise-stored-key";
 
-/// Keys read this session, so the OS store is asked once per key (the webview
-/// kept the same cache until 39.0). Updated by every write and removal.
-static SESSION_KEYS: LazyLock<Mutex<std::collections::HashMap<String, String>>> =
+/// Keys and bound origins read this session, always accessed under `VAULT_LOCK`
+/// so concurrent reads, writes, and deletes can never resurrect a deleted key (40.0).
+static SESSION_KEYS: LazyLock<Mutex<std::collections::HashMap<String, (String, Option<String>)>>> =
     LazyLock::new(|| Mutex::new(std::collections::HashMap::new()));
 
-fn session_keys() -> std::sync::MutexGuard<'static, std::collections::HashMap<String, String>> {
+fn session_keys() -> std::sync::MutexGuard<'static, std::collections::HashMap<String, (String, Option<String>)>> {
     SESSION_KEYS.lock().unwrap_or_else(|p| p.into_inner())
 }
 
-fn read_stored_key(app: &AppHandle, provider: &str) -> Result<String, String> {
+fn read_stored_entry_locked(app: &AppHandle, provider: &str) -> Result<(String, Option<String>), String> {
     validate_provider(provider)?;
-    if let Some(key) = session_keys().get(provider) {
-        return Ok(key.clone());
+    if let Some(entry) = session_keys().get(provider) {
+        return Ok(entry.clone());
     }
     #[cfg(target_os = "macos")]
-    let key = get_file_vault_key(&app_vault_dir(app)?, provider, legacy_keychain_lookup, legacy_keychain_delete)?;
+    let entry = get_file_vault_entry_locked(&app_vault_dir(app)?, provider, legacy_keychain_lookup, legacy_keychain_delete)?;
     #[cfg(not(target_os = "macos"))]
-    let key = {
+    let entry = {
         let _ = app;
-        get_keychain_key_impl(provider)?
+        get_keychain_entry_locked(provider)?
     };
-    session_keys().insert(provider.to_string(), key.clone());
-    Ok(key)
+    session_keys().insert(provider.to_string(), entry.clone());
+    Ok(entry)
 }
 
-fn write_stored_key(app: &AppHandle, provider: &str, key: &str) -> Result<(), String> {
-    if key.trim().is_empty() || key == STORED_KEY_PLACEHOLDER {
+fn write_stored_key_locked(app: &AppHandle, provider: &str, key: &str, base_url: Option<&str>) -> Result<(), String> {
+    let trimmed = key.trim();
+    if trimmed.is_empty() || trimmed == STORED_KEY_PLACEHOLDER {
         return Err("Refusing to store an empty or placeholder API key".to_string());
     }
+    let normalized_base = base_url.map(str::trim).map(str::to_string);
     #[cfg(target_os = "macos")]
-    set_file_vault_key(&app_vault_dir(app)?, provider, key)?;
+    set_file_vault_key_locked(&app_vault_dir(app)?, provider, trimmed, normalized_base.as_deref())?;
     #[cfg(not(target_os = "macos"))]
     {
         let _ = app;
-        set_keychain_key_impl(provider, key)?;
+        set_keychain_key_locked(provider, trimmed, normalized_base.as_deref())?;
     }
-    session_keys().insert(provider.to_string(), key.to_string());
+    let mut cache = session_keys();
+    let next_origin = match normalized_base {
+        Some(ref u) if !u.is_empty() => Some(u.clone()),
+        Some(_) => None,
+        None => cache.get(provider).and_then(|(_, o)| o.clone()),
+    };
+    cache.insert(provider.to_string(), (trimmed.to_string(), next_origin));
     Ok(())
 }
 
-/// The stored key for `provider`, for `model_proxy` only — blocking; never a command.
-pub(crate) fn stored_key(app: &AppHandle, provider: &str) -> Result<String, String> {
-    read_stored_key(app, provider)
+/// The stored key and bound base URL for `provider`, for `model_proxy` only — blocking; never a command.
+pub(crate) fn stored_key_and_origin(app: &AppHandle, provider: &str) -> Result<(String, Option<String>), String> {
+    let _guard = lock_vault();
+    read_stored_entry_locked(app, provider)
+}
+
+/// Bind a base URL to an existing stored key once (pre-40.0 custom endpoint migration).
+pub(crate) fn bind_origin_if_unset(app: &AppHandle, provider: &str, base_url: &str) {
+    let base_url = base_url.trim();
+    if base_url.is_empty() {
+        return;
+    }
+    let _guard = lock_vault();
+    let Ok((key, existing_origin)) = read_stored_entry_locked(app, provider) else {
+        return;
+    };
+    if key.is_empty() || existing_origin.is_some() {
+        return;
+    }
+    let _ = write_stored_key_locked(app, provider, &key, Some(base_url));
 }
 
 // Credential access runs off the main thread so disk fsync (macOS) or a Secret
 // Service DBus round-trip (Linux) never freezes the window.
 #[tauri::command]
-pub async fn set_api_key(app: AppHandle, provider: String, key: String) -> Result<(), String> {
-    tauri::async_runtime::spawn_blocking(move || write_stored_key(&app, &provider, &key))
-        .await
-        .map_err(|e| format!("keychain task failed: {e}"))?
+pub async fn set_api_key(
+    app: AppHandle,
+    provider: String,
+    key: String,
+    base_url: Option<String>,
+) -> Result<(), String> {
+    tauri::async_runtime::spawn_blocking(move || {
+        let _guard = lock_vault();
+        write_stored_key_locked(&app, &provider, &key, base_url.as_deref())
+    })
+    .await
+    .map_err(|e| format!("keychain task failed: {e}"))?
 }
 
 /// Whether a key is stored for `provider` — all the webview learns about it
 /// (39.0; `get_api_key` returned the key itself).
 #[tauri::command]
 pub async fn has_api_key(app: AppHandle, provider: String) -> Result<bool, String> {
-    tauri::async_runtime::spawn_blocking(move || read_stored_key(&app, &provider).map(|k| !k.trim().is_empty()))
-        .await
-        .map_err(|e| format!("keychain task failed: {e}"))?
+    tauri::async_runtime::spawn_blocking(move || {
+        let _guard = lock_vault();
+        read_stored_entry_locked(&app, &provider).map(|(k, _)| !k.trim().is_empty())
+    })
+    .await
+    .map_err(|e| format!("keychain task failed: {e}"))?
 }
 
 /// Move a key the webview already holds (a plaintext mirror the keychain once
@@ -475,13 +576,19 @@ pub async fn has_api_key(app: AppHandle, provider: String) -> Result<bool, Strin
 /// now holds exactly this key, false when it holds a different one — which is
 /// the reader's current key and is never written over.
 #[tauri::command]
-pub async fn adopt_api_key(app: AppHandle, provider: String, key: String) -> Result<bool, String> {
+pub async fn adopt_api_key(
+    app: AppHandle,
+    provider: String,
+    key: String,
+    base_url: Option<String>,
+) -> Result<bool, String> {
     tauri::async_runtime::spawn_blocking(move || {
+        let _guard = lock_vault();
         let key = key.trim();
-        let existing = read_stored_key(&app, &provider)?;
+        let (existing, _) = read_stored_entry_locked(&app, &provider)?;
         let existing = existing.trim();
         if existing.is_empty() {
-            write_stored_key(&app, &provider, key)?;
+            write_stored_key_locked(&app, &provider, key, base_url.as_deref())?;
             return Ok(true);
         }
         Ok(existing == key)
@@ -498,15 +605,21 @@ pub async fn delete_api_key(app: AppHandle, provider: String) -> Result<(), Stri
     let _ = &app;
 
     tauri::async_runtime::spawn_blocking(move || {
-        session_keys().remove(&provider);
-        #[cfg(target_os = "macos")]
-        {
-            delete_file_vault_key(&dir, &provider, legacy_keychain_delete)
+        let _guard = lock_vault();
+        let res = {
+            #[cfg(target_os = "macos")]
+            {
+                delete_file_vault_key_locked(&dir, &provider, legacy_keychain_delete)
+            }
+            #[cfg(not(target_os = "macos"))]
+            {
+                delete_keychain_key_locked(&provider)
+            }
+        };
+        if res.is_ok() {
+            session_keys().remove(&provider);
         }
-        #[cfg(not(target_os = "macos"))]
-        {
-            delete_keychain_key_impl(&provider)
-        }
+        res
     })
     .await
     .map_err(|e| format!("keychain task failed: {e}"))?

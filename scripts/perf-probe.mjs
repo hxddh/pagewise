@@ -976,8 +976,9 @@ async function main() {
   console.log(`\nreport: ${join(OUT_DIR, "report.json")}`);
 
   const failed = checks.filter((c) => !c.ok);
-  if (failed.length > 0) {
-    console.error(`\n${failed.length} budget(s) exceeded.`);
+  if (failed.length > 0 || problems.length > 0) {
+    if (failed.length > 0) console.error(`\n${failed.length} budget(s) exceeded.`);
+    if (problems.length > 0) console.error(`\n${new Set(problems).size} runtime console/page error(s) occurred.`);
     process.exit(1);
   }
   console.log("\nall budgets hold.");

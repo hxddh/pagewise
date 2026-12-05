@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useSyncExternalStore } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import type { UIMessage } from "ai";
 import { keepAnswer, keepPagesFor } from "../../lib/keep-answer";
 import { keptFromMessage, subscribeFindings } from "../../lib/finding-store";
@@ -41,10 +41,16 @@ interface MarginAskProps {
 export function MarginAsk({ ask, path, totalPages, onJump, onOpenAiSettings, onRevealMessage }: MarginAskProps) {
   const { t } = useI18n();
   const inputRef = useRef<HTMLTextAreaElement | null>(null);
+  const keepingRef = useRef(false);
+  const [keeping, setKeeping] = useState(false);
   const { reply, onRevealCitation, onDraftChange } = ask;
   // The margin's answer is kept the way the panel keeps one (v32), and whether it is kept is read
   // from the record (v34) — a Keep in the panel, or a delete in the Record, shows here at once.
   const replyId = reply?.messageId ?? null;
+  useEffect(() => {
+    keepingRef.current = false;
+    setKeeping(false);
+  }, [path, replyId]);
   const keptSnapshot = useCallback(() => !!replyId && keptFromMessage(path, replyId).length > 0, [path, replyId]);
   const kept = useSyncExternalStore(subscribeFindings, keptSnapshot);
   const keepable = useMemo(
@@ -105,8 +111,16 @@ export function MarginAsk({ ask, path, totalPages, onJump, onOpenAiSettings, onR
               <Button
                 variant="ghost"
                 size="sm"
-                disabled={kept}
-                onClick={() => void keepAnswer(path, totalPages, reply.messageId, reply.text, reply.parts)}
+                disabled={kept || keeping}
+                onClick={() => {
+                  if (keepingRef.current || kept) return;
+                  keepingRef.current = true;
+                  setKeeping(true);
+                  void keepAnswer(path, totalPages, reply.messageId, reply.text, reply.parts).finally(() => {
+                    keepingRef.current = false;
+                    setKeeping(false);
+                  });
+                }}
               >
                 {kept ? t("record.keptShort") : t("record.keepShort")}
               </Button>

@@ -293,7 +293,7 @@
 }
 
 .welcome-logo {
-  color: var(--accent);
+  color: var(--accent-text);
 }
 
 .welcome-title {

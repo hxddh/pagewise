@@ -261,11 +261,15 @@ export const OLLAMA_NUM_CTX = 32_768;
 const ollamaContext = new Map<string, number>();
 
 export function noteOllamaContext(model: string, tokens: number): void {
-  if (Number.isFinite(tokens) && tokens > 0) ollamaContext.set(model.trim(), Math.floor(tokens));
+  if (Number.isFinite(tokens) && tokens > 0) ollamaContext.set(model.trim().toLowerCase(), Math.floor(tokens));
+}
+
+export function clearOllamaContext(model: string): void {
+  ollamaContext.delete(model.trim().toLowerCase());
 }
 
 export function ollamaContextOf(model: string): number | undefined {
-  return ollamaContext.get(model.trim());
+  return ollamaContext.get(model.trim().toLowerCase());
 }
 
 /** Below this the instructions, the tools and a page do not fit together. */

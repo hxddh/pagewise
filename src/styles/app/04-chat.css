@@ -215,7 +215,7 @@
 }
 
 .tool-chip-dot {
-  color: var(--accent);
+  color: var(--accent-text);
   font-weight: 700;
 }
 
@@ -454,7 +454,7 @@
 
 button.pages-read-chip:hover {
   border-color: var(--accent);
-  color: var(--accent);
+  color: var(--accent-text);
 }
 
 .pages-read-more {
@@ -836,7 +836,7 @@ button.pages-read-chip:hover {
   display: inline-flex;
   align-items: center;
   gap: var(--space-2xs);
-  color: var(--accent);
+  color: var(--accent-text);
   font-size: var(--text-xs);
 }
 
@@ -955,7 +955,7 @@ button.pages-read-chip:hover {
   padding: 0;
   border: none;
   background: none;
-  color: var(--accent);
+  color: var(--accent-text);
   font: inherit;
   font-size: var(--text-xs);
   text-decoration: underline;
@@ -1166,7 +1166,7 @@ button.pages-read-chip:hover {
 }
 
 .record-mark-here {
-  color: var(--accent);
+  color: var(--accent-text);
 }
 
 .record-mark-delete {

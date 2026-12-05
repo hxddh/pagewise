@@ -83,19 +83,9 @@ jobs:
         with:
           workspaces: eval/extract
 
-      - name: Install Python
-        uses: actions/setup-python@v5
-        with:
-          python-version: "3.12"
-
-      - name: Install the page renderer the OCR suite reads the corpus with
-        run: pip install pypdfium2 pillow
-
-      # The scanned questions are all on the fetched Vicksburg scan, and the
-      # GeoBase questions on the fetched data model.
       # The long documents (38.0): one is a public-domain Chinese text that
       # `fetch-long.mjs` sets as a PDF with Chromium, with a CJK font.
-      - name: Install Chromium for setting the long Chinese document
+      - name: Install Chromium for Playwright
         run: npx playwright install --with-deps chromium
 
       - name: Fetch the third-party documents the evaluation corpus includes
@@ -106,9 +96,6 @@ jobs:
       # does not fetch; CI's eval job runs it.
       - name: Extract the corpus (and run the offline evaluation)
         run: npx vitest run --config eval/vitest.config.ts --exclude eval/ocr.eval.ts
-
-      - name: Install Chromium for Playwright
-        run: npx playwright install --with-deps chromium
 
       - name: Point the runner at the browser Playwright installed
         run: echo "PLAYWRIGHT_CHROMIUM_PATH=$(node -p 'require("playwright").chromium.executablePath()')" >> "$GITHUB_ENV"

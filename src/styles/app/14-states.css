@@ -91,7 +91,7 @@
 /* The nav row's icon follows its label rather than staying half-lit. */
 .settings-nav-item.active svg {
   opacity: 1;
-  color: var(--accent);
+  color: var(--accent-text);
 }
 
 /* --------------------------------------------------------------------------

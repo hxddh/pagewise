@@ -206,13 +206,16 @@ export function useDocAgent(chatId: string | null = null) {
           .map((m) => {
             if (m.id !== message.id) return m;
             const existing = getPageWiseMetadata(m) ?? {};
+            const hasCitationCheck = m.parts.some(
+              (p) => p.type === "steering-message" && isCitationCheckMessage((p as { id?: string }).id ?? ""),
+            );
             const fixed = fixCitations(m.parts as Array<(typeof m.parts)[number] & { text?: string; id?: string }>, { finished });
             const touched = fixed.parts.length !== m.parts.length || fixed.parts.some((p, i) => p !== m.parts[i]);
-            if (!touched && fixed.applied === 0 && existing.finishedAt != null) return m;
+            if (!touched && !hasCitationCheck && existing.finishedAt != null) return m;
             const metadata = {
               ...existing,
               ...(existing.finishedAt == null ? { finishedAt: Date.now() } : {}),
-              ...(touched || fixed.applied > 0 ? { citationFixesApplied: fixed.applied } : {}),
+              ...(hasCitationCheck || touched || fixed.applied > 0 ? { citationFixesApplied: fixed.applied } : {}),
             };
             return { ...m, ...(touched ? { parts: fixed.parts as typeof m.parts } : {}), metadata };
           }),
@@ -404,25 +407,13 @@ export function useDocAgent(chatId: string | null = null) {
           rollbackAgentMessage(ctx);
           return false;
         }
-        if (
-          sendGen !== sendGenRef.current ||
-          streamAgentGenRef.current !== agentGenRef.current
-        ) {
-          // Identity-based: this stale continuation must only remove ITS ctx —
-          // a newer send may have queued its own by now.
-          rollbackAgentMessage(ctx);
-          return false;
-        }
-        // Once the question is handed to the chat it is sent, even if a reload then tears the run down.
-        let delivered = false;
         clearSendError();
-        delivered = true;
         handedToChatRef.current = true;
         // `sendMessage` reports a failure through the chat's error, not by throwing.
         await chat.sendMessage({ text, messageId });
         const failed = readSendError();
         if (failed) throw failed;
-        return delivered || sendGen === sendGenRef.current;
+        return true;
       } catch (e) {
         rollbackAgentMessage(ctx);
         const err = e instanceof Error ? e : new Error(String(e));
@@ -435,30 +426,8 @@ export function useDocAgent(chatId: string | null = null) {
     [chat.sendMessage, readSendError, clearSendError],
   );
 
-  const sendDocumentMessage = useCallback(
-    async (opts: SendDocumentMessageOptions): Promise<boolean> => {
-      if (isAgentBusyRef.current()) return false;
-
-      const sendGen = sendGenRef.current;
-      sendingRef.current = true;
-      setSendPhase(true);
-      try {
-        if (!(await prepareForAgentSend())) return false;
-        if (sendGen !== sendGenRef.current) return false;
-        return await runAgentSend(opts, opts.text, undefined, sendGen);
-      } finally {
-        if (sendGen === sendGenRef.current) {
-          sendingRef.current = false;
-          setSendPhase(false);
-          pendingSendContextRef.current = null;
-        }
-      }
-    },
-    [chat.status, prepareForAgentSend, runAgentSend],
-  );
-
-  const editUserMessage = useCallback(
-    async (messageId: string, opts: SendDocumentMessageOptions): Promise<boolean> => {
+  const dispatchDocumentMessage = useCallback(
+    async (opts: SendDocumentMessageOptions, messageId?: string): Promise<boolean> => {
       if (isAgentBusyRef.current()) return false;
 
       const sendGen = sendGenRef.current;
@@ -476,7 +445,17 @@ export function useDocAgent(chatId: string | null = null) {
         }
       }
     },
-    [chat.status, prepareForAgentSend, runAgentSend],
+    [prepareForAgentSend, runAgentSend],
+  );
+
+  const sendDocumentMessage = useCallback(
+    (opts: SendDocumentMessageOptions) => dispatchDocumentMessage(opts),
+    [dispatchDocumentMessage],
+  );
+
+  const editUserMessage = useCallback(
+    (messageId: string, opts: SendDocumentMessageOptions) => dispatchDocumentMessage(opts, messageId),
+    [dispatchDocumentMessage],
   );
 
   const regenerateDocumentMessage = useCallback(
@@ -617,12 +596,16 @@ export function useDocAgent(chatId: string | null = null) {
             window.clearTimeout(pruneTimeoutRef.current);
             pruneTimeoutRef.current = null;
           }
+          if (pruneInnerTimeoutRef.current != null) {
+            window.clearTimeout(pruneInnerTimeoutRef.current);
+            pruneInnerTimeoutRef.current = null;
+          }
           chat.stop();
           clearAgentRunAbortSignal();
           clearRunReaderSelection();
           chat.clearError();
           setSendError(undefined);
-              },
+        },
         abort: abortPendingSend,
       },
       // How the transcript settles after a run, and which conversation it is.

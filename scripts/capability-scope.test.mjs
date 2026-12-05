@@ -176,3 +176,33 @@ describe("the file allowlist", () => {
     }
   });
 });
+
+describe("key isolation, CSP and backup immutability (39.0/40.0)", () => {
+  const lib = read("src-tauri/src/lib.rs");
+  const handler = lib.slice(lib.indexOf("generate_handler!["), lib.indexOf("])", lib.indexOf("generate_handler![")));
+  const conf = JSON.parse(read("src-tauri/tauri.conf.json"));
+
+  it("never exposes get_api_key to the webview", () => {
+    expect(handler).not.toMatch(/get_api_key/);
+    expect(read("src-tauri/src/secrets.rs")).not.toMatch(/fn\s+get_api_key\b/);
+    for (const file of sourceFiles("src")) {
+      if (/\.test\.(ts|tsx)$/.test(file)) continue;
+      expect(read(file), file).not.toMatch(/["']get_api_key["']/);
+    }
+  });
+
+  it("keeps CSP connect-src free of wildcard https: and assetProtocol scope empty", () => {
+    const csp = conf.app?.security?.csp ?? "";
+    const connectSrc = csp.split(";").map((s) => s.trim()).find((s) => s.startsWith("connect-src ")) ?? "";
+    expect(connectSrc).toBeTruthy();
+    expect(connectSrc.split(/\s+/)).not.toContain("https:");
+    expect(connectSrc.split(/\s+/)).not.toContain("http:");
+    expect(conf.app?.security?.assetProtocol?.scope).toEqual([]);
+  });
+
+  it("refuses store_write_cmd on backup filenames", () => {
+    const storeIo = read("src-tauri/src/store_io.rs");
+    const writeCmd = storeIo.slice(storeIo.indexOf("pub async fn store_write_cmd"));
+    expect(writeCmd).toMatch(/if\s+is_backup_name\(&name\)/);
+  });
+});

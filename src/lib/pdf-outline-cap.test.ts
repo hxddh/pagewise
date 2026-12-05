@@ -27,7 +27,7 @@ vi.mock("@tauri-apps/api/core", () => ({
   },
 }));
 
-import { getPdfOutline, loadPdfDocument, setActivePdfPath } from "./pdf";
+import { getPdfOutline, getPdfDocument, setActivePdfPath } from "./pdf";
 import { findSectionIndex, sectionRange } from "./section-range";
 import { usableOutline } from "./outline-nav";
 
@@ -58,7 +58,7 @@ async function outlineOf(path: string, tree: unknown[], maxEntries?: number) {
     }),
   }));
   setActivePdfPath(path);
-  await loadPdfDocument(path);
+  await getPdfDocument(path);
   const raw = await getPdfOutline(path, maxEntries);
   return usableOutline(
     raw.filter((b): b is { title: string; page: number; level: number } => b.page !== null),

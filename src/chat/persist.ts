@@ -1,6 +1,7 @@
 import type { UIMessage } from "ai";
 import {
   CHATS_DIR,
+  backupFileNames,
   chatFileName,
   createAtomicStore,
   deleteStoreFiles,
@@ -33,19 +34,22 @@ function isSidecarRef(value: unknown): value is ChatSidecarRef {
 async function resolveStoredPayload(raw: unknown): Promise<unknown> {
   if (!isSidecarRef(raw)) return raw;
   const name = chatFileName(raw.sidecar);
-  const parsed = parseChat(await readStoreFile(name));
+  const text = await readStoreFile(name).catch(() => undefined);
+  const parsed = typeof text === "string" ? parseChat(text) : undefined;
   if (parsed !== undefined) return parsed;
-  // A conversation file that does not parse is put back from its newest good
-  // backup (39.0), the damaged one kept beside it; read as empty only when there is none.
+  // A conversation file that is missing, unreadable, or corrupt is put back
+  // from its newest good backup (39.0/40.0), the damaged one kept beside it.
   const restored = await restoreStoreFile(name).catch(() => false);
-  return (restored ? parseChat(await readStoreFile(name).catch(() => null)) : undefined) ?? [];
+  if (!restored) return [];
+  const after = await readStoreFile(name).catch(() => null);
+  return (typeof after === "string" ? parseChat(after) : undefined) ?? [];
 }
 
-/** A conversation file's messages; undefined when it exists and does not parse. */
-function parseChat(text: string | null): unknown {
-  if (typeof text !== "string") return [];
+/** A conversation file's messages array; undefined when it does not parse as an array. */
+function parseChat(text: string): unknown[] | undefined {
   try {
-    return JSON.parse(text);
+    const parsed: unknown = JSON.parse(text);
+    return Array.isArray(parsed) ? parsed : undefined;
   } catch {
     return undefined;
   }
@@ -239,12 +243,28 @@ export async function pruneOrphanedChats(
           }
         }
       }
-      // Sweep any unreferenced sidecar files left behind by interrupted writes.
+      // Sweep any unreferenced sidecar files left behind by interrupted writes,
+      // while protecting every sidecar still named by an index backup (40.0).
       const liveKeys = (await store.keys()).filter((k) => !RESERVED_KEYS.has(k));
       const referenced = new Set<string>();
       for (const k of liveKeys) {
         const val = await store.get<unknown>(k);
         if (isSidecarRef(val)) referenced.add(chatFileName(val.sidecar));
+      }
+      for (const backupName of backupFileNames(STORE_PATH)) {
+        const rawBackup = await readStoreFile(backupName).catch(() => null);
+        if (typeof rawBackup !== "string") continue;
+        try {
+          const parsed = JSON.parse(rawBackup) as Record<string, unknown>;
+          if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) continue;
+          for (const [k, v] of Object.entries(parsed)) {
+            if (!RESERVED_KEYS.has(k) && isSidecarRef(v)) {
+              referenced.add(chatFileName(v.sidecar));
+            }
+          }
+        } catch {
+          // Corrupt backup is skipped, as a restore would skip it.
+        }
       }
       const present = await listStoreDir(CHATS_DIR);
       const orphans = present.filter((name) => !referenced.has(name));

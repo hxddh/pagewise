@@ -91,15 +91,28 @@ fn a_shared_buffer_goes_out_as_a_header_and_slices() {
 }
 
 #[test]
-fn an_owned_buffer_is_moved_in_one_message_and_an_empty_one_sends_only_the_header() {
+fn an_owned_buffer_is_moved_when_small_chunked_when_large_and_empty_sends_only_header() {
     use tauri::ipc::InvokeResponseBody;
-    let data = vec![7u8; SEND_CHUNK_BYTES * 3];
-    let ptr = data.as_ptr();
-    let (result, sent) = collect(FileBytes::Owned(data), None);
-    assert_eq!(result, Ok((SEND_CHUNK_BYTES * 3) as u64));
+    let small = vec![7u8; SEND_CHUNK_BYTES];
+    let ptr = small.as_ptr();
+    let (result, sent) = collect(FileBytes::Owned(small), None);
+    assert_eq!(result, Ok(SEND_CHUNK_BYTES as u64));
     assert_eq!(sent.len(), 2);
     let InvokeResponseBody::Raw(b) = &sent[1] else { panic!("bytes expected") };
-    assert_eq!(b.as_ptr(), ptr, "moved, not copied");
+    assert_eq!(b.as_ptr(), ptr, "small owned buffer moved, not copied");
+
+    let large = vec![9u8; SEND_CHUNK_BYTES * 3];
+    let (result, sent) = collect(FileBytes::Owned(large.clone()), None);
+    assert_eq!(result, Ok(large.len() as u64));
+    assert_eq!(sent.len(), 4, "header + three 4 MiB slices");
+    let mut joined = Vec::new();
+    for body in &sent[1..] {
+        let InvokeResponseBody::Raw(chunk) = body else { panic!("bytes expected") };
+        assert!(chunk.len() <= SEND_CHUNK_BYTES);
+        joined.extend_from_slice(chunk);
+    }
+    assert_eq!(joined, large);
+
     let (result, sent) = collect(FileBytes::Owned(Vec::new()), None);
     assert_eq!((result, sent.len()), (Ok(0), 1));
 }
@@ -167,33 +180,65 @@ fn generated_pdf(pages: u32, pad_bytes: usize) -> Vec<u8> {
     out
 }
 
-fn temp_pdf(name: &str, bytes: &[u8]) -> PathBuf {
+struct TempPdfGuard(PathBuf);
+
+impl Drop for TempPdfGuard {
+    fn drop(&mut self) {
+        let _ = std::fs::remove_file(&self.0);
+        if let Some(parent) = self.0.parent() {
+            let _ = std::fs::remove_dir(parent);
+        }
+    }
+}
+
+fn temp_pdf(name: &str, bytes: &[u8]) -> TempPdfGuard {
     let dir = std::env::temp_dir().join(format!("pagewise-big-{}", std::process::id()));
     std::fs::create_dir_all(&dir).unwrap();
     let path = dir.join(name);
     std::fs::write(&path, bytes).unwrap();
-    std::fs::canonicalize(path).unwrap()
+    TempPdfGuard(std::fs::canonicalize(path).unwrap())
+}
+
+#[cfg(target_os = "linux")]
+fn current_rss_bytes() -> Option<u64> {
+    let status = std::fs::read_to_string("/proc/self/status").ok()?;
+    let kb: u64 = status
+        .lines()
+        .find_map(|l| l.strip_prefix("VmRSS:"))?
+        .split_whitespace()
+        .next()?
+        .parse()
+        .ok()?;
+    Some(kb * 1024)
 }
 
 /// Open a generated document the way the app does — parse, then hand back its
-/// bytes — holding the parse to a time budget.
+/// bytes — holding the parse to a time budget and RSS growth bound.
 fn open_and_read(name: &str, bytes: &[u8], budget: Duration) -> (u32, Duration) {
-    let path = temp_pdf(name, bytes);
+    let guard = temp_pdf(name, bytes);
+    let path = &guard.0;
     let path_str = path.to_str().unwrap().to_string();
+    #[cfg(target_os = "linux")]
+    let rss_before = current_rss_bytes();
     let started = Instant::now();
     let model = run_blocking_pdf(|| inspect::open_document(&path_str)).expect("the document opens");
     let took = started.elapsed();
     assert!(took < budget, "{name}: parse took {took:?}, budget {budget:?}");
     // The bytes handed back are the parser's own buffer, not a copy of it.
     let cancel = Arc::new(AtomicU64::new(0));
-    let FileBytes::Shared(handed) = file_bytes(&path, None, &cancel, None, 0).unwrap() else {
+    let FileBytes::Shared(handed) = file_bytes(path, None, &cancel, None, 0).unwrap() else {
         panic!("a parsed PDF is served from the cache")
     };
     assert_eq!(handed.len(), bytes.len());
-    assert!(Arc::ptr_eq(&handed, &inspect::cached_pdf_arc(&path).unwrap()));
+    assert!(Arc::ptr_eq(&handed, &inspect::cached_pdf_arc(path).unwrap()));
+    #[cfg(target_os = "linux")]
+    if let (Some(before), Some(after)) = (rss_before, current_rss_bytes()) {
+        let delta_mb = after.saturating_sub(before) / (1024 * 1024);
+        let max_mb = ((bytes.len() as u64 * 6) / (1024 * 1024)).max(512);
+        assert!(delta_mb <= max_mb, "{name}: RSS grew by {delta_mb} MiB (budget {max_mb} MiB)");
+    }
     drop(handed);
-    inspect::evict_cached_pdf(&path);
-    let _ = std::fs::remove_file(&path);
+    inspect::evict_cached_pdf(path);
     (model.page_count, took)
 }
 
@@ -233,7 +278,8 @@ fn hostile_documents_fail_cleanly_not_with_a_panic() {
     let mut lying = b"%PDF-1.5\n1 0 obj\n<< /Type /Catalog /Pages 2 0 R >>\nendobj\n2 0 obj\n<< /Type /Pages /Kids [3 0 R] /Count 1 >>\nendobj\n3 0 obj\n<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Contents 4 0 R >>\nendobj\n4 0 obj\n<< /Length 1073741824 >>\nstream\nBT /F1 12 Tf (x) Tj ET\nendstream\nendobj\ntrailer\n<< /Root 1 0 R >>\n%%EOF\n".to_vec();
     lying.extend_from_slice(&[0u8; 64]);
     for (name, bytes) in [("truncated.pdf", truncated), ("cycle.pdf", cycle), ("lying.pdf", lying)] {
-        let path = temp_pdf(name, &bytes);
+        let guard = temp_pdf(name, &bytes);
+        let path = &guard.0;
         let path_str = path.to_str().unwrap().to_string();
         let started = Instant::now();
         // A panic escaping `run_blocking_pdf` would be the failure.
@@ -245,7 +291,6 @@ fn hostile_documents_fail_cleanly_not_with_a_panic() {
             Ok(model) => assert!(model.page_count <= 50, "{name}: {} pages", model.page_count),
         }
         assert!(started.elapsed() < Duration::from_secs(30), "{name} took {:?}", started.elapsed());
-        inspect::evict_cached_pdf(&path);
-        let _ = std::fs::remove_file(&path);
+        inspect::evict_cached_pdf(path);
     }
 }

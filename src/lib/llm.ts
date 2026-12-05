@@ -64,15 +64,39 @@ function catalogEffort(settings: LlmSettings): ReasoningEffort | undefined {
 
 /**
  * The least thinking a model takes, for calls that need none — a section's
- * summary (39.0). The weakest effort an OpenAI model lists in the SDK catalog;
- * elsewhere nothing, the provider's default.
+ * summary (39.0/40.0). OpenAI models take the weakest effort in the SDK catalog;
+ * other providers with reasoning models take `"low"` (or `"none"` when supported)
+ * so they don't exhaust a 300-token output cap on chain-of-thought.
  */
 export function leastReasoning(settings: LlmSettings): ReasoningEffort | undefined {
-  if (settings.provider !== "openai") return undefined;
-  const endpoints = openaiModelCapabilities(settings.model.trim())?.endpoints;
-  const efforts = (endpoints?.responses ?? endpoints?.chat)?.capabilities.reasoning.efforts;
-  if (!efforts?.length) return undefined;
-  return EFFORT_ORDER.find((e) => (efforts as readonly string[]).includes(e));
+  if (settings.provider === "openai") {
+    const endpoints = openaiModelCapabilities(settings.model.trim())?.endpoints;
+    const efforts = (endpoints?.responses ?? endpoints?.chat)?.capabilities.reasoning.efforts;
+    if (!efforts?.length) return undefined;
+    return EFFORT_ORDER.find((e) => (efforts as readonly string[]).includes(e));
+  }
+  const m = settings.model.trim().toLowerCase();
+  const looksReasoning =
+    settings.thinkingEnabled ||
+    /(?:^|[-/:])(?:o[1-9]|r1|qwq|qwen3|deepseek-r|reasoner|thinking)/.test(m);
+  return looksReasoning ? "low" : undefined;
+}
+
+/**
+ * Reasoning effort for one step of an agent run (40.0): Step 0 (planning what
+ * to read) and the final answering step use the reader's configured effort;
+ * intermediate tool-dispatch steps step down to `leastReasoning` / `"low"` to
+ * cut latency and token spend without hurting plan or answer quality.
+ */
+export function stepReasoning(
+  settings: LlmSettings,
+  configured: LanguageModelV4CallOptions["reasoning"] | undefined,
+  stepNumber: number,
+  finalStep: boolean,
+): LanguageModelV4CallOptions["reasoning"] | undefined {
+  if (!configured || stepNumber === 0 || finalStep) return configured;
+  if (isDeepseekModel(settings)) return configured;
+  return leastReasoning(settings) ?? "low";
 }
 
 /**

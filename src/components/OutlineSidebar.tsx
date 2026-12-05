@@ -117,6 +117,42 @@ export const OutlineSidebar = memo(function OutlineSidebar({
     }
   }, [activeRow, virtualized, updateWindow]);
 
+  const pendingFocusRef = useRef<number | null>(null);
+  const focusVisibleRow = useCallback(
+    (rowIdx: number) => {
+      if (rowIdx < 0 || rowIdx >= visible.length) return;
+      const targetIndex = visible[rowIdx]!;
+      const nav = listRef.current;
+      if (!nav) return;
+      const existing = nav.querySelector<HTMLButtonElement>(`button.outline-item[data-index="${targetIndex}"]`);
+      if (existing) {
+        existing.focus();
+        return;
+      }
+      if (virtualized) {
+        pendingFocusRef.current = targetIndex;
+        const rowTop = rowIdx * OUTLINE_ROW_PITCH;
+        const rowBottom = rowTop + OUTLINE_ROW_PITCH;
+        if (rowTop < nav.scrollTop) nav.scrollTop = rowTop;
+        else if (rowBottom > nav.scrollTop + nav.clientHeight) {
+          nav.scrollTop = Math.max(0, rowBottom - nav.clientHeight);
+        }
+        updateWindow();
+      }
+    },
+    [visible, virtualized, updateWindow],
+  );
+
+  useEffect(() => {
+    const target = pendingFocusRef.current;
+    if (target === null) return;
+    const btn = listRef.current?.querySelector<HTMLButtonElement>(`button.outline-item[data-index="${target}"]`);
+    if (btn) {
+      pendingFocusRef.current = null;
+      btn.focus();
+    }
+  }, [windowRange, visible]);
+
   const start = virtualized ? windowRange.start : 0;
   const end = virtualized ? windowRange.end : rowCount;
   const topPad = virtualized ? start * OUTLINE_ROW_PITCH : 0;
@@ -130,30 +166,30 @@ export const OutlineSidebar = memo(function OutlineSidebar({
       <nav
         ref={listRef}
         className="outline-list"
+        role="tree"
+        aria-label={t("preview.outline")}
         onScroll={virtualized ? updateWindow : undefined}
         onKeyDown={(e) => {
+          const target = e.target instanceof HTMLElement ? e.target.closest<HTMLElement>("button.outline-item") : null;
+          const i = target ? Number(target.dataset.index) : NaN;
           if (e.key === "ArrowRight" || e.key === "ArrowLeft") {
-            const target = e.target instanceof HTMLElement ? e.target.closest<HTMLElement>("button.outline-item") : null;
-            const i = target ? Number(target.dataset.index) : NaN;
             if (!Number.isInteger(i)) return;
             e.preventDefault();
             if (e.key === "ArrowRight" && tree.hasChildren[i] && !isOpen(i)) setOpen(i, true);
             else if (e.key === "ArrowLeft" && tree.hasChildren[i] && isOpen(i)) setOpen(i, false);
             else if (e.key === "ArrowLeft" && tree.parent[i]! >= 0) {
-              listRef.current?.querySelector<HTMLButtonElement>(`button.outline-item[data-index="${tree.parent[i]}"]`)?.focus();
+              const parentRow = visible.indexOf(tree.parent[i]!);
+              focusVisibleRow(parentRow);
             }
             return;
           }
           if (e.key !== "ArrowDown" && e.key !== "ArrowUp") return;
-          const nav = listRef.current;
-          if (!nav) return;
-          const buttons = Array.from(nav.querySelectorAll<HTMLButtonElement>("button.outline-item"));
-          if (buttons.length === 0) return;
+          if (visible.length === 0) return;
           e.preventDefault();
-          const cur = document.activeElement instanceof HTMLButtonElement ? buttons.indexOf(document.activeElement) : -1;
+          const curRow = Number.isInteger(i) ? visible.indexOf(i) : -1;
           const delta = e.key === "ArrowDown" ? 1 : -1;
-          const next = cur < 0 ? 0 : (cur + delta + buttons.length) % buttons.length;
-          buttons[next]?.focus();
+          const nextRow = curRow < 0 ? 0 : (curRow + delta + visible.length) % visible.length;
+          focusVisibleRow(nextRow);
         }}
       >
         {topPad > 0 && <div style={{ height: topPad, flexShrink: 0 }} aria-hidden />}
@@ -170,6 +206,8 @@ export const OutlineSidebar = memo(function OutlineSidebar({
               key={`${heading.page}-${i}-${heading.title}`}
               ref={i === active ? activeRef : undefined}
               className={`outline-item level-${heading.level}`}
+              role="treeitem"
+              aria-level={Math.max(1, heading.level)}
               data-index={i}
               aria-expanded={hasChildren ? open : undefined}
               active={i === active}

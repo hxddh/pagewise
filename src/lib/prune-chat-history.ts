@@ -23,6 +23,7 @@ import {
   READ_TOOL,
   SEARCH_TOOL,
 } from "./document-tool-names";
+import { compressPageRanges } from "./page-ranges";
 import { extractCitations } from "./citations";
 
 /** Synthesized output for a tool call that never produced a real result. */
@@ -74,7 +75,10 @@ export function pruneToolOutputsForHistory(
   const next = messages.map((msg, idx) => {
     if (msg.role !== "assistant") return msg;
 
-    const keep = idx === lastAssistantIdx ? { pages: citedPages(msg), left: CITED_PAGES_MAX_CHARS } : undefined;
+    const keep =
+      idx === lastAssistantIdx && warmMaxChars > 0
+        ? { pages: citedPages(msg), left: CITED_PAGES_MAX_CHARS, keptPages: new Set<number>() }
+        : undefined;
     const warmIndices = new Set<number>();
     if (idx === lastAssistantIdx && warmMaxChars > 0) {
       let usedWarm = 0;
@@ -220,7 +224,7 @@ export function compactToolOutput(
   name: string,
   input: unknown,
   output: unknown,
-  keep?: { pages: ReadonlySet<number>; left: number },
+  keep?: { pages: ReadonlySet<number>; left: number; keptPages?: Set<number> },
 ): string | Record<string, unknown> {
   if (isCompactedSummary(output)) return output as string;
   // Kept for the answer after it only: older, it is the summary like any read.
@@ -231,25 +235,42 @@ export function compactToolOutput(
   if (name === READ_TOOL) {
     const pages = (output as { pages?: unknown } | null)?.pages;
     if (!Array.isArray(pages)) return output as Record<string, unknown>;
-    const read = (pages as Array<{ page?: unknown; text?: unknown }>).filter(
-      (p): p is { page: number; text: string } => typeof p.page === "number" && typeof p.text === "string" && p.text.length > 0,
+    type ReadPageEntry = {
+      page: number;
+      text: string;
+      source?: unknown;
+      struck?: unknown;
+      printedAs?: unknown;
+    };
+    const read = (pages as Array<Record<string, unknown>>).filter(
+      (p): p is ReadPageEntry => typeof p.page === "number" && typeof p.text === "string" && p.text.length > 0,
     );
     if (read.length === 0) return output as Record<string, unknown>;
     const text = read.map((p) => p.text).join("\n");
     const digest = extractPageDigest(text);
-    const which = read.length === 1 ? `page ${read[0]!.page}` : `pages ${compressPages(read.map((p) => p.page))}`;
+    const which = read.length === 1 ? `page ${read[0]!.page}` : `pages ${compressPageRanges(read.map((p) => p.page), "–")}`;
     const summary = `[Read ${which}, ${text.length} chars${digest ? `: ${digest}` : ""} — read again to quote verbatim]`;
-    // The pages the answer cited stay word for word, while they fit.
+    // The pages the answer cited stay word for word, while they fit (deduplicated across reads).
     const kept = keep
       ? read.filter((p) => {
-          if (!keep.pages.has(p.page) || p.text.length > keep.left) return false;
+          if (!keep.pages.has(p.page) || keep.keptPages?.has(p.page) || p.text.length > keep.left) return false;
           keep.left -= p.text.length;
+          keep.keptPages?.add(p.page);
           return true;
         })
       : [];
     if (kept.length === 0) return summary;
     if (kept.length === read.length) return output as Record<string, unknown>;
-    return { pages: kept.map((p) => ({ page: p.page, text: p.text })), [KEPT_READ]: summary };
+    return {
+      pages: kept.map((p) => ({
+        page: p.page,
+        text: p.text,
+        ...(p.source !== undefined ? { source: p.source } : {}),
+        ...(p.struck !== undefined ? { struck: p.struck } : {}),
+        ...(p.printedAs !== undefined ? { printedAs: p.printedAs } : {}),
+      })),
+      [KEPT_READ]: summary,
+    };
   }
 
   if (name === SEARCH_TOOL) {
@@ -263,18 +284,6 @@ export function compactToolOutput(
   }
 
   return output as string | Record<string, unknown>;
-}
-
-function compressPages(pages: readonly number[]): string {
-  const sorted = [...new Set(pages)].sort((a, b) => a - b);
-  const parts: string[] = [];
-  for (let i = 0; i < sorted.length; ) {
-    let j = i;
-    while (j + 1 < sorted.length && sorted[j + 1] === sorted[j]! + 1) j += 1;
-    parts.push(i === j ? `${sorted[i]}` : `${sorted[i]}–${sorted[j]}`);
-    i = j + 1;
-  }
-  return parts.join(", ");
 }
 
 function textLength(output: unknown): number {

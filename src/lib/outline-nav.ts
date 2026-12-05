@@ -12,10 +12,13 @@ import type { DocHeading } from "./types";
  */
 export function activeHeadingIndex(outline: DocHeading[], page: number): number {
   let active = -1;
+  let bestPage = -1;
   for (let i = 0; i < outline.length; i++) {
-    const heading = outline[i]!;
-    if (heading.page > page) break;
-    active = i;
+    const p = outline[i]!.page;
+    if (p <= page && p >= bestPage) {
+      bestPage = p;
+      active = i;
+    }
   }
   return active;
 }

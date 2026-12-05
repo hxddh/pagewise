@@ -4,12 +4,21 @@ export function setAgentRunAbortSignal(signal: AbortSignal | undefined): void {
   agentRunAbortSignal = signal;
 }
 
-export function clearAgentRunAbortSignal(): void {
-  agentRunAbortSignal = undefined;
+export function clearAgentRunAbortSignal(expected?: AbortSignal): void {
+  if (expected === undefined || agentRunAbortSignal === expected) {
+    agentRunAbortSignal = undefined;
+  }
 }
 
 export function getAgentRunAbortSignal(): AbortSignal | undefined {
   return agentRunAbortSignal;
+}
+
+export function combineAbortSignals(...signals: Array<AbortSignal | undefined>): AbortSignal | undefined {
+  const active = signals.filter((s): s is AbortSignal => !!s);
+  if (active.length === 0) return undefined;
+  if (active.length === 1) return active[0];
+  return AbortSignal.any(active);
 }
 
 /**

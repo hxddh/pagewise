@@ -171,9 +171,17 @@ export async function getSectionMapCount(): Promise<number> {
   }
 }
 
+const clearListeners = new Set<() => void>();
+
+export function onSectionMapsCleared(fn: () => void): () => void {
+  clearListeners.add(fn);
+  return () => clearListeners.delete(fn);
+}
+
 /** Drop every map (Settings' clear cached page text). */
 export async function clearSectionMaps(): Promise<void> {
   byPath.clear();
+  for (const fn of clearListeners) fn();
   notify();
   await runtime.withStoreLock(async () => {
     try {

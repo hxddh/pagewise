@@ -193,11 +193,15 @@ export const ChatPanel = memo(forwardRef<ChatPanelHandle, ChatPanelProps>(functi
       // Only a plain ask waits: a correction belongs to a run, and without a
       // document there is nothing to ask about.
       if (doc && connection.settingsReady && !connection.hasApiKey && !interactionBusy) {
-        setQueued({ text });
+        const trimmed = text.trim();
+        if (trimmed) {
+          if (composerDraftRef.current.trim() !== trimmed) onComposerDraftChange(trimmed);
+          setQueued({ text: trimmed });
+        }
       }
       return send(text);
     },
-    [doc, connection.settingsReady, connection.hasApiKey, interactionBusy, panel, send, setQueued],
+    [doc, connection.settingsReady, connection.hasApiKey, interactionBusy, panel, onComposerDraftChange, send, setQueued],
   );
 
   const handleConfigureApi = useCallback(() => {

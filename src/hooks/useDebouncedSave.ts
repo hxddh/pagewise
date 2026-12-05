@@ -75,11 +75,11 @@ export function useDebouncedSave({
 
     onStatusRef.current?.("saving");
     try {
-      await saveSettings(toSave, visionModelRef.current);
-      lastSavedRef.current = snap;
+      const persisted = (await saveSettings(toSave, visionModelRef.current)) ?? toSave;
+      lastSavedRef.current = settingsPersistSnapshot(persisted, visionModelRef.current);
       onStatusRef.current?.("saved");
-      onPersistedRef.current?.(toSave);
-      return toSave;
+      onPersistedRef.current?.(persisted);
+      return persisted;
     } catch {
       onStatusRef.current?.("error");
       return null;
