@@ -111,11 +111,16 @@ const EXACT_SCAN = 500;
 
 const fold = (s: string) => s.normalize("NFKC").toLowerCase().replace(/\s+/g, " ").trim();
 
+/** How a heading line can open before folding: `#`, a digit or 第, full-width forms included. */
+const HEADING_START = /^\s*(?:[#＃\d０-９]|第)/;
+
 /** A heading line carrying the phrase: Markdown `#`, or a numbered heading (`8.8.3. ETag`, `第三回：…`) standing alone. */
 export function headsSection(text: string, query: string): boolean {
   const q = fold(query);
   if (!q) return false;
   for (const raw of text.split("\n")) {
+    // Only a line opening like a heading is folded: folding every line of every hit page is the cost.
+    if (!HEADING_START.test(raw)) continue;
     const line = fold(raw);
     if (!line.includes(q) || line.length > q.length + 80) continue;
     if (/^#{1,6} /.test(line)) return true;

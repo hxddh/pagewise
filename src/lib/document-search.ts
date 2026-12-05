@@ -196,13 +196,22 @@ export function searchDocumentPages(
   const foldedQuery = foldWithMap(rawQuery.normalize("NFC")).folded.trim();
   if (!foldedQuery) return [];
 
-  const perPage: SearchHit[][] = [];
+  // Positions first, snippets only for the hits kept: a word on every page of a
+  // book has tens of thousands of occurrences and the caller keeps `limit` (38.0).
+  interface Found { page: number; normText: string; start: number; end: number }
+  const perPage: Found[][] = [];
   let totalHits = 0;
+  const toHit = (f: Found): SearchHit => ({
+    page: f.page,
+    index: f.start,
+    match: f.normText.slice(f.start, f.end),
+    snippet: snippetAround(f.normText, f.start, f.end - f.start),
+  });
 
   for (const { page, text } of pages) {
     const { normText, folded, map } = getFoldedPage(text);
 
-    const pageHits: SearchHit[] = [];
+    const pageHits: Found[] = [];
     let from = 0;
     const pageCap = Math.min(limit, 500);
     while (pageHits.length < pageCap) {
@@ -217,12 +226,7 @@ export function searchDocumentPages(
       const lastWidth = lastCp !== undefined ? String.fromCodePoint(lastCp).length : 1;
       const endOrig = Math.min(normText.length, lastOrig + lastWidth);
 
-      pageHits.push({
-        page,
-        index: startOrig,
-        match: normText.slice(startOrig, endOrig),
-        snippet: snippetAround(normText, startOrig, endOrig - startOrig),
-      });
+      pageHits.push({ page, normText, start: startOrig, end: endOrig });
       from = idx + Math.max(1, foldedQuery.length);
     }
 
@@ -232,11 +236,11 @@ export function searchDocumentPages(
     }
   }
 
-  if (totalHits <= limit) return perPage.flat();
+  if (totalHits <= limit) return perPage.flat().map(toHit);
 
   // Fair multi-page allocation: never let a single dense page monopolize `limit`
   // and starve later matching pages.
-  const selected: SearchHit[] = [];
+  const selected: Found[] = [];
   const cursors = new Array<number>(perPage.length).fill(0);
   while (selected.length < limit) {
     let progressed = false;
@@ -251,7 +255,7 @@ export function searchDocumentPages(
     }
     if (!progressed) break;
   }
-  return selected.sort((a, b) => a.page - b.page || a.index - b.index);
+  return selected.sort((a, b) => a.page - b.page || a.start - b.start).map(toHit);
 }
 
 export function countSearchHits(pages: PageText[], query: string): number {
