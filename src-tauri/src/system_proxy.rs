@@ -19,7 +19,9 @@
 //! NO_PROXY equivalent); and a proxy switched on after the app started (read
 //! once, so it takes effect on the next start). Bypass entries are matched as
 //! NO_PROXY is: an exact host, or `*.suffix` / `.suffix` for subdomains.
-//! Loopback is always bypassed, so a local Ollama is never sent to the proxy.
+//! Loopback is always bypassed, so a local Ollama is never sent to the proxy:
+//! `model_proxy.rs` sends requests for this machine through an agent with no
+//! proxy at all, whichever of the three set it.
 
 use ureq::{Proxy, ProxyProtocol};
 
@@ -34,6 +36,13 @@ pub(crate) struct SystemProxy {
 
 /// Hosts never sent to a system proxy, whatever its bypass list says.
 const LOOPBACK: &[&str] = &["localhost", "127.0.0.1", "::1", "[::1]"];
+
+/// A host that is this machine: requests to it never go through a proxy.
+pub(crate) fn is_loopback(host: &str) -> bool {
+    let host = host.trim_start_matches('[').trim_end_matches(']');
+    host.eq_ignore_ascii_case("localhost")
+        || host.parse::<std::net::IpAddr>().is_ok_and(|ip| ip.is_loopback())
+}
 
 /// The proxy for the model agent, by the order in the module comment.
 pub(crate) fn agent_proxy() -> Option<Proxy> {
@@ -244,6 +253,17 @@ HKEY_CURRENT_USER\\Software\\Microsoft\\Windows\\CurrentVersion\\Internet Settin
         let off = REG_PLAIN.replace("0x1", "0x0");
         assert_eq!(parse_reg_query(&off), None);
         assert_eq!(parse_reg_query(""), None);
+    }
+
+    #[test]
+    fn loopback_hosts_are_recognised_whatever_proxy_is_set() {
+        // Codex, PR #222: HTTPS_PROXY without NO_PROXY sent localhost:11434 to the proxy.
+        for host in ["localhost", "LOCALHOST", "127.0.0.1", "127.0.0.2", "::1", "[::1]"] {
+            assert!(is_loopback(host), "{host}");
+        }
+        for host in ["api.openai.com", "10.0.0.5", "localhost.example.com", ""] {
+            assert!(!is_loopback(host), "{host}");
+        }
     }
 
     #[test]

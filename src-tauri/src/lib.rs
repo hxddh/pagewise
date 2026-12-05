@@ -104,8 +104,23 @@ async fn print_document_cmd(
         return Err("only a PDF is handed to the system viewer to print".to_string());
     }
     app.opener()
-        .open_path(canon.to_string_lossy().into_owned(), None::<&str>)
+        .open_path(canon.to_string_lossy().into_owned(), print_viewer())
         .map_err(|e| format!("Could not open the system viewer: {e}"))
+}
+
+/// The viewer that prints, named rather than left to the file association
+/// (Codex, PR #222): PageWise registers itself for PDFs, and where it is the
+/// default handler "open with the default app" handed the file back to
+/// PageWise, which opened it again instead of printing. Preview ships with
+/// every Mac and Edge with every Windows 10/11; Linux keeps the default.
+fn print_viewer() -> Option<&'static str> {
+    if cfg!(target_os = "macos") {
+        Some("Preview")
+    } else if cfg!(windows) {
+        Some("msedge")
+    } else {
+        None
+    }
 }
 
 /// Content fingerprint for an authorized file (`doc_check::content_identity`).

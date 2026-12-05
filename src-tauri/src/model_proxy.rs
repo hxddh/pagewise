@@ -84,7 +84,18 @@ const DROPPED_HEADERS: &[&str] = &[
     "trailer",
 ];
 
-static AGENT: LazyLock<ureq::Agent> = LazyLock::new(|| {
+static AGENT: LazyLock<ureq::Agent> = LazyLock::new(|| agent_with(crate::system_proxy::agent_proxy()));
+
+/// For a local model server: never through a proxy, whatever the environment
+/// says. ureq bypasses only what NO_PROXY lists, so with HTTPS_PROXY set and no
+/// NO_PROXY, `localhost:11434` went to the proxy machine's own localhost.
+static DIRECT: LazyLock<ureq::Agent> = LazyLock::new(|| agent_with(None));
+
+fn agent_for(url: &Uri) -> &'static ureq::Agent {
+    if crate::system_proxy::is_loopback(url.host().unwrap_or("")) { &DIRECT } else { &AGENT }
+}
+
+fn agent_with(proxy: Option<ureq::Proxy>) -> ureq::Agent {
     let tls = ureq::tls::TlsConfig::builder()
         .root_certs(ureq::tls::RootCerts::PlatformVerifier)
         .build();
@@ -99,10 +110,10 @@ static AGENT: LazyLock<ureq::Agent> = LazyLock::new(|| {
         .user_agent("PageWise")
         .tls_config(tls)
         // Environment first, then the OS setting (`system_proxy.rs`).
-        .proxy(crate::system_proxy::agent_proxy())
+        .proxy(proxy)
         .build()
         .into()
-});
+}
 
 #[derive(Debug, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -295,10 +306,10 @@ fn run(
 ) -> Result<(), String> {
     let builder = build_request(request, url, key)?;
     let response = match request.method.as_str() {
-        "GET" => builder.body(()).map_err(|e| e.to_string()).and_then(|r| AGENT.run(r).map_err(describe)),
+        "GET" => builder.body(()).map_err(|e| e.to_string()).and_then(|r| agent_for(url).run(r).map_err(describe)),
         _ => {
             let body = request.body.clone().unwrap_or_default().into_bytes();
-            builder.body(body).map_err(|e| e.to_string()).and_then(|r| AGENT.run(r).map_err(describe))
+            builder.body(body).map_err(|e| e.to_string()).and_then(|r| agent_for(url).run(r).map_err(describe))
         }
     }?;
     if cancelled.load(Ordering::SeqCst) {

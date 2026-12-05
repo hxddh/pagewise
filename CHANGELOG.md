@@ -22,7 +22,7 @@ v39, "fast, steady, fewer" (`docs/reviews/2026-12-05-pagewise-v39-review.md`): t
 - **A real model in CI** (`.github/workflows/ollama-eval.yml`, `eval/live/run.mjs`). Weekly, and on changes to the live eval, a local model on Ollama answers questions from three corpus documents through the real app. The run records what Ollama ran with, and a question that outlasts its time fails alone.
 
 **Steady**
-- **The API key no longer reaches the web view** (`src-tauri/src/model_proxy.rs`, `src-tauri/src/system_proxy.rs`, `src/lib/model-fetch.ts`, `src-tauri/src/secrets.rs`). Model requests are made by the desktop side, which adds the stored key only for the provider's own address and streams the reply back; a stop cancels the request there. Requests go through `HTTPS_PROXY` / `ALL_PROXY` when set, otherwise through the proxy set in macOS or Windows settings (PAC files are not supported; a proxy switched on after launch needs a restart). The web view's `connect-src` no longer lists the model providers.
+- **The API key no longer reaches the web view** (`src-tauri/src/model_proxy.rs`, `src-tauri/src/system_proxy.rs`, `src/lib/model-fetch.ts`, `src-tauri/src/secrets.rs`). Model requests are made by the desktop side, which adds the stored key only for the provider's own address and streams the reply back; a stop cancels the request there. Requests go through `HTTPS_PROXY` / `ALL_PROXY` when set, otherwise through the proxy set in macOS or Windows settings (PAC files are not supported; a proxy switched on after launch needs a restart). Requests to this machine (a local Ollama) never go through a proxy. The web view's `connect-src` no longer lists the model providers.
 - **Five backups, and a bad save cannot push them out** (`src-tauri/src/store_io.rs`). Marks, findings and the conversation index keep five generations, at least ten minutes apart, each conversation three. A save that drops more than half the entries keeps the previous copy first. A restore takes the newest copy that parses and never overwrites an earlier damaged copy. A conversation file that fails to parse is restored when it is opened.
 - **A crash in local OCR no longer breaks OCR until restart** (`src-tauri/src/lib.rs`). The engine reloads for the next page.
 - **Opening a document no longer copies the whole file in memory** (`read_file_bytes`, `src/lib/invoke-cmd.ts`). The file is sent in 4 MiB slices.
@@ -35,7 +35,7 @@ v39, "fast, steady, fewer" (`docs/reviews/2026-12-05-pagewise-v39-review.md`): t
 - **⋯ is down from 14 rows to 5, and everything in it is also in the palette (⌘K).** The page sidebar has its own header button.
 - **"Keep" (留存) is the one word for saving**, everywhere.
 - **The outline folds**, opening to the section you are in; the page pill names that section.
-- **⌘P / Ctrl+P opens the PDF in the system viewer to print** (`src/lib/print-document.ts`, `print_document_cmd`); also in the File menu.
+- **⌘P / Ctrl+P opens the PDF in a viewer that prints** (`src/lib/print-document.ts`, `print_document_cmd`): Preview on macOS, Edge on Windows, the default viewer on Linux. It is named rather than left to the file association, which would hand the file back to PageWise where PageWise is the default PDF app. Also in the File menu.
 - **Muted text meets 4.5:1 contrast** in every theme.
 - **Dead code removed**: nineteen functions nothing called, and the tests that only covered them.
 
