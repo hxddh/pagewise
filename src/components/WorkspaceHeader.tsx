@@ -512,6 +512,7 @@ export function WorkspaceHeader({
             {onToggleRegionMode && (
               <ListRow
                 role="menuitem"
+                data-command="region"
                 leading={<SquareDashedMousePointer size={14} aria-hidden />}
                 label={t("marks.regionMode")}
                 active={!!regionMode}
@@ -522,11 +523,13 @@ export function WorkspaceHeader({
               <>
                 <ListRow
                   role="menuitem"
+                  data-command="export"
                   label={t("agent.export")}
                   onClick={run(chrome.onOpenExport)}
                 />
                 <ListRow
                   role="menuitem"
+                  data-command="clear-chat"
                   className="danger"
                   label={t("agent.clear")}
                   onClick={run(chrome.onClearChat)}
@@ -536,6 +539,7 @@ export function WorkspaceHeader({
                 {chrome.onOpenPalette && (
                   <ListRow
                     role="menuitem"
+                    data-command="palette"
                     leading={<Command size={14} aria-hidden />}
                     label={t("commands.allCommands")}
                     trailing={<kbd>{mod + "K"}</kbd>}
@@ -545,6 +549,7 @@ export function WorkspaceHeader({
                 {chrome.onOpenSettings && (
                   <ListRow
                     role="menuitem"
+                    data-command="settings"
                     leading={<Settings size={14} aria-hidden />}
                     label={t("settings.title")}
                     trailing={<kbd>{mod + ","}</kbd>}

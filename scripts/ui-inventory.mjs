@@ -15,7 +15,11 @@
  *   - no page number and no margin card cut by a box that clips it (22.0);
  *   - no button under an answer whose label runs past its own box or into the
  *     button beside it, and no menu row whose icon, label and shortcut touch
- *     (24.0).
+ *     (24.0);
+ *   - fewer surfaces (39.0): ⋯ at most 7 rows, every one of them also in the
+ *     palette, the palette at most 10 commands; the page centred in both
+ *     panel states, the margin column only beside it; the zoom read out as a
+ *     percentage in the header.
  *
  * A scripted model answers with a table and three citations — found, found
  * with a number the passage lacks, and not found — so every footer action
@@ -83,10 +87,12 @@ await p.goto(process.env.PAGEWISE_DEV_URL ?? "http://localhost:1420/", { waitUnt
 await p.waitForTimeout(1100);
 await p.getByRole("button", { name: /open document/i }).first().click();
 await p.waitForTimeout(3000);
-// A document with no saved conversation opens in the Living Margin (31.1): open the panel as a reader would.
-await p.locator(".workspace-header-slot").getByRole("button", { name: /more actions/i }).click();
-await p.getByRole("menuitem", { name: /show assistant panel/i }).click();
-await p.waitForTimeout(500);
+// A document with no saved conversation opens in the Living Margin (31.1): open the panel as a reader would,
+// from its header button (39.0: the ⋯ row is gone).
+const zoomReadout = await p.locator(".workspace-header-slot .toolbar-zoom").textContent();
+await p.locator(".workspace-header-slot").getByRole("button", { name: /show assistant panel/i }).click();
+// The composer takes a moment to settle once the panel has slid in; Enter before that is lost.
+await p.waitForTimeout(1500);
 const composer = p.locator(".chat-column").getByPlaceholder(/ask about this document/i);
 await composer.click();
 await composer.fill("What does page two say?");
@@ -178,29 +184,33 @@ const tallyTotal = (tally.match(/\d+/g) ?? []).reduce((n, d) => n + Number(d), 0
 const chips = await p.$$eval(".message.assistant button.cite", (els) => els.length);
 
 /*
- * The margin column's width (20.0), measured rather than asserted in a
- * stylesheet: with the panel closed the column reserves 240px of the page's
- * right margin (31.1: there is no dock in it any more) — so the page is
- * ≥1,090px at 1440; with the panel open the column is dots and reserves
- * nothing, so the page is back under 1,000. Both states also check the
- * bitmap: the canvas is exactly as wide as its slot, which is what a stale
- * cache key (a bitmap rendered at another scale) breaks — `overflow: hidden`
- * would cut the page instead of re-rendering it.
+ * The page frame (39.0), measured rather than asserted in a stylesheet. The
+ * page used to sit 24px from the left with the margin column's 240px always
+ * reserved on the right, cards or none — a quarter of the window empty. Now
+ * the page is centred in its scroller in both states: with the panel closed
+ * (cards in the margin) the column fits beside it, and the page is capped at a
+ * book-like 920px; with the panel open the margins are equal dots. Both states
+ * also check the bitmap: the canvas is exactly as wide as its slot, which is
+ * what a stale cache key (a bitmap rendered at another scale) breaks.
  */
-const pageWidth = async () =>
+const pageFrame = async () =>
   p.evaluate(() => {
     const slot = document.querySelector(".pdf-page-slot");
+    const scroller = document.querySelector(".pdf-scroller");
     const canvas = slot?.querySelector("canvas");
+    if (!slot || !scroller) return { width: 0, canvasWidth: 0, leftGap: 0, rightGap: 0 };
+    const r = slot.getBoundingClientRect();
+    const s = scroller.getBoundingClientRect();
     return {
-      width: slot ? Math.round(slot.getBoundingClientRect().width) : 0,
+      width: Math.round(r.width),
       canvasWidth: canvas ? Math.round(parseFloat(canvas.style.width)) : 0,
+      leftGap: Math.round(r.left - s.left),
+      rightGap: Math.round(s.left + scroller.clientWidth - r.right),
     };
   });
-await p.locator(".workspace-header-slot").getByRole("button", { name: /more actions/i }).click();
-await p.waitForTimeout(300);
-await p.getByRole("menuitem", { name: /hide assistant panel/i }).click();
+await p.locator(".workspace-header-slot").getByRole("button", { name: /hide assistant panel/i }).click();
 await p.waitForTimeout(1000);
-const pageClosed = await pageWidth();
+const pageClosed = await pageFrame();
 
 /*
  * Cut, not hidden (22.0). The page number and the margin cards sit at the
@@ -236,11 +246,9 @@ const clipped = await p.evaluate(() => {
   }
   return { seen, found };
 });
-await p.locator(".workspace-header-slot").getByRole("button", { name: /more actions/i }).click();
-await p.waitForTimeout(300);
-await p.getByRole("menuitem", { name: /show assistant panel/i }).click();
+await p.locator(".workspace-header-slot").getByRole("button", { name: /show assistant panel/i }).click();
 await p.waitForTimeout(1000);
-const pageOpen = await pageWidth();
+const pageOpen = await pageFrame();
 
 /* The reading surface (17.0), measured rather than asserted in a stylesheet:
  * how wide the answer's column opens, whether its headings step, whether a
@@ -301,7 +309,15 @@ await p.locator(".workspace-header-slot").getByRole("button", { name: /^more act
 const menuExports = await p.$$eval("[role=menuitem]", (els) => els.filter((e) => /export/i.test(e.textContent ?? "")).length);
 const menuRows = await p.$$eval(".anchored-popover .list-row", (els) => els.length);
 const menuFaults = await p.$$eval(".anchored-popover .list-row", menuRowFaults);
+const menuCommands = await p.$$eval(".anchored-popover [data-command]", (els) => els.map((e) => e.getAttribute("data-command")));
 await p.keyboard.press("Escape");
+
+// The palette holds everything ⋯ does (39.0), so it is the one place to look.
+await p.keyboard.press("Control+k");
+await p.waitForSelector("[role=option]");
+const paletteCommands = await p.$$eval("[role=option][data-command]", (els) => els.map((e) => e.getAttribute("data-command")));
+await p.keyboard.press("Escape");
+const menuNotInPalette = menuCommands.filter((id) => id !== "palette" && !paletteCommands.includes(id));
 
 // The palette: how many commands export.
 await p.keyboard.press("Control+k");
@@ -345,6 +361,10 @@ const results = {
   "under an answer: every button's label fits it, icons drawn, none overlap": footerButtons > 0 && footerFaults.length === 0,
   "one export entry in the chat menu": menuExports === 1,
   "chat menu rows: icon, label and shortcut apart": menuRows > 0 && menuFaults.length === 0,
+  "⋯ has at most 7 rows (39.0; it had 14)": menuRows > 0 && menuRows <= 7,
+  "the palette has everything ⋯ has": menuCommands.length > 0 && menuNotInPalette.length === 0,
+  "the palette has at most 10 commands": paletteCommands.length > 0 && paletteCommands.length <= 10,
+  "the zoom reads out as a percentage in the header": /^\d+%$/.test((zoomReadout ?? "").trim()),
   "one export command in the palette": paletteExports === 1,
   "the export dialog offers three": dialogChoices === 3,
   "settings: at most 12 rows": settingsRows <= 12,
@@ -353,8 +373,8 @@ const results = {
   "settings: the connection names its provider and key, not a URL": /OpenAI · key saved/.test(connectionHint ?? ""),
   "citations in at most three levels": chipLevels.filter((l) => l !== "cite-level-none").length <= 3,
   "the line counts 3 sentences, not 4 citations": tallyTotal === 3 && chips === 4,
-  "the margin column reserves width when the panel is closed: page ≥ 1090": pageClosed.width >= 1090,
-  "the column leaves no width when the panel is open: page < 1000": pageOpen.width < 1000,
+  "panel closed: the page is centred, capped at 920, the margin column beside it": Math.abs(pageClosed.leftGap - pageClosed.rightGap) <= 2 && pageClosed.width <= 920 && pageClosed.rightGap >= 240,
+  "panel open: the page is centred between equal margins": pageOpen.width > 0 && Math.abs(pageOpen.leftGap - pageOpen.rightGap) <= 2,
   "page numbers and margin cards are drawn, and none is cut": clipped.seen.pageNumbers > 0 && clipped.seen.cards > 0 && clipped.found.length === 0,
   "the bitmap matches its slot in both states": pageClosed.canvasWidth === pageClosed.width && pageOpen.canvasWidth === pageOpen.width,
   "reading column at least 420px": reading.columnWidth >= 420,
@@ -364,7 +384,7 @@ const results = {
 };
 console.log(
   JSON.stringify(
-    { footerButtons, footerFaults, menuExports, menuRows, menuFaults, paletteExports, dialogChoices, settingsRows, assistantGroup, chipLevels, tally, tallyTotal, chips, pageClosed, pageOpen, clipped, reading },
+    { footerButtons, footerFaults, menuExports, menuRows, menuFaults, menuCommands, paletteCommands, menuNotInPalette, zoomReadout, paletteExports, dialogChoices, settingsRows, assistantGroup, chipLevels, tally, tallyTotal, chips, pageClosed, pageOpen, clipped, reading },
     null,
     2,
   ),

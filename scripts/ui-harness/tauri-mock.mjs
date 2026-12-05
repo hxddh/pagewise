@@ -291,7 +291,9 @@ export function installTauriMock({ pdfB64, doc, apiKey, settings, files: seedFil
         return null;
       }
       if (cmd?.startsWith("plugin:store|keys")) return [...store.keys()];
-      if (cmd === "plugin:app|version") return "0.0.0-harness";
+      // Later than any release (39.0): at 0.0.0 the update check offered "PageWise X is
+      // available" in every shot, a toast over the very UI the shots are of.
+      if (cmd === "plugin:app|version") return "999.0.0-harness";
       if (cmd === "plugin:app|name") return "PageWise";
       return null;
     },
