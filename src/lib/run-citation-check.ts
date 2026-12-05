@@ -1,4 +1,4 @@
-import { extractCitations } from "./citations";
+import { citationRe, extractCitations } from "./citations";
 import { checkCitation, withClaim } from "./citation-check";
 import { claimBefore, coCitationsBefore } from "./answer-tables";
 
@@ -73,7 +73,9 @@ export function citationCheckMessage(problems: readonly CitationProblem[]): stri
 }
 
 /** One line of a correction: `〔p3 "old"〕 → The sentence as it should read 〔p4 "new"〕.` */
-const FIX_LINE = /^\s*(?:[-*•]\s*)?(〔[^〕]*〕)(?:\s*\(occurrence (\d+)\))?\s*(?:→|->|=>)\s*(.*)$/;
+/** A whole citation marker, inner `〔2024〕` included — the grammar `citations.ts` reads answers with. */
+const MARKER = citationRe().source.replace("〔(", "〔(?:");
+const FIX_LINE = new RegExp(`^\\s*(?:[-*•]\\s*)?(${MARKER})(?:\\s*\\(occurrence (\\d+)\\))?\\s*(?:→|->|=>)\\s*(.*)$`);
 
 /**
  * Corrections applied where they belong (38.0).
@@ -186,7 +188,8 @@ function replaceSentenceAt(text: string, raw: string, sentence: string, at: numb
   // that sentence: look for the boundary before the stop, not at it.
   // Boundaries are looked for outside citation markers: a quoted "Annual fee. Tax included."
   // is not where the sentence ends. Same length, so offsets carry over to `text`.
-  const scan = text.replace(/〔[^〕]*〕/g, (m) => `〔${"_".repeat(m.length - 2)}〕`);
+  // Masked whole (inner brackets too), so the patterns below can treat a marker as `〔[^〕]*〕`.
+  const scan = text.replace(citationRe(), (m) => `〔${"_".repeat(m.length - 2)}〕`);
   // Sibling citations before this one belong to the same group (`$500.〔p3 …〕 〔p4 …〕`).
   const beforeGroup = scan.slice(0, at).replace(/(?:[ \t]*〔[^〕]*〕)*[ \t]*$/, "");
   const head = beforeGroup.replace(TRAILING_STOP, "");
@@ -205,7 +208,7 @@ function replaceSentenceAt(text: string, raw: string, sentence: string, at: numb
     else end += stop.index + stop[0].length;
   }
   // Further citations that close the sentence with this one.
-  end += /^(?:[ \t]*〔[^〕]*〕)*/.exec(text.slice(end))![0].length;
+  end += /^(?:[ \t]*〔[^〕]*〕)*/.exec(scan.slice(end))![0].length;
   const lead = text.slice(start, at).match(/^\s*/)![0];
   const before = text.slice(0, start) + lead;
   const after = text.slice(end);

@@ -137,6 +137,17 @@ describe("corrections in place (38.0)", () => {
     expect(replaceSentence('A holds 〔p1 "a"〕 〔p2 "b"〕. Next.', '〔p2 "b"〕', "")).toBe("Next.");
   });
 
+  it("reads a correction whose quote holds a document number in brackets", () => {
+    const parts = [
+      { type: "text", text: '依据财税文件免税〔p3 "财税〔2024〕3号"〕。其他不变。' },
+      check,
+      { type: "text", text: '〔p3 "财税〔2024〕3号"〕 → 依据财税〔2024〕3号减半征收〔p3 "减半征收"〕。' },
+    ];
+    const out = applyCitationFixes(parts);
+    expect(out).toHaveLength(2);
+    expect(out[0]!.text).toBe('依据财税〔2024〕3号减半征收〔p3 "减半征收"〕。其他不变。');
+  });
+
   it("sees a stop behind closing Markdown", () => {
     expect(replaceSentence('**The fee is $500.**〔p3 "fee"〕 Next.', '〔p3 "fee"〕', "Fixed.")).toBe("Fixed. Next.");
     expect(replaceSentence('Intro.** The fee is $500 〔p3 "fee"〕 a year.** Next.', '〔p3 "fee"〕', "Fixed.")).toBe("Intro.** Fixed. Next.");
