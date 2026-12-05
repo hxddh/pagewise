@@ -149,8 +149,9 @@ const BUDGETS = {
   // newly indexed page makes the next agent search build it again.
   bm25BuildMs: 450,
   // 38.0: a word on all 1,000 pages of a book, exact hits ordered by relevance — the first search
-  // builds the index. 54ms here (33ms once built).
-  exactBookFirstMs: 300,
+  // builds the index over 500 pages not yet tokenized. CI: 540ms with a quadratic hyphen
+  // pattern, 360ms after; 140ms on a dev container. The budget sits below the regression.
+  exactBookFirstMs: 500,
 };
 
 // ---------------------------------------------------------------- fixtures
