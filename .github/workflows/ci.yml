@@ -143,6 +143,50 @@ jobs:
           PAGEWISE_OCR_ASSETS: ${{ github.workspace }}/src-tauri/resources/ocr
         run: cargo test --locked
 
+  # The Rust tests on the two platforms the job above never builds (39.0).
+  #
+  # Until 39.0 the keychain (Windows Credential Manager), the macOS file vault,
+  # the Windows rename retry in `store_io` and everything behind `cfg(windows)`
+  # or `cfg(target_os = "macos")` were compiled only by the release workflow and
+  # never tested. Same steps as `rust`, less the Linux system packages (Tauri
+  # needs none on these runners). The OCR runtime is fetched for the build
+  # (Tauri refuses missing resources) and its tests read it as on Ubuntu.
+  rust-desktop:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [macos-latest, windows-latest]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install Rust
+        uses: dtolnay/rust-toolchain@stable
+
+      - name: Cache Rust build
+        uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: src-tauri
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+
+      - name: Cache the local-OCR runtime
+        uses: actions/cache@v4
+        with:
+          path: src-tauri/resources/ocr
+          key: ocr-runtime-${{ runner.os }}-${{ hashFiles('scripts/fetch-ocr-runtime.mjs') }}
+
+      - name: Fetch the local-OCR runtime
+        run: node scripts/fetch-ocr-runtime.mjs
+
+      - name: cargo test
+        working-directory: src-tauri
+        env:
+          PAGEWISE_OCR_ASSETS: ${{ github.workspace }}/src-tauri/resources/ocr
+        run: cargo test --locked
+
   # The offline evaluation, `npm run eval`: quote location ≥ 90%, the same
   # quotes altered ≤ 1% wrongly located, search, coverage, OCR per kind of
   # page, annotation export, and the number check's false alarms. All of it was

@@ -1,0 +1,251 @@
+//! Tests for three 39.0 changes in `lib.rs`: local OCR survives a panic, file
+//! bytes are streamed rather than copied whole, and a big generated document
+//! and hostile ones open (or fail) within bounds.
+
+use super::*;
+use std::sync::atomic::{AtomicBool, AtomicUsize};
+use std::time::{Duration, Instant};
+
+// ---- local OCR survives a panic ------------------------------------------
+
+struct FakeEngine(usize);
+
+#[test]
+fn a_panicking_recognition_is_an_error_and_the_engine_is_reloaded() {
+    let cell: std::sync::OnceLock<OcrSlot<FakeEngine>> = std::sync::OnceLock::new();
+    let loads = AtomicUsize::new(0);
+    let load = || Ok(FakeEngine(loads.fetch_add(1, Ordering::SeqCst)));
+    assert_eq!(with_ocr_engine(&cell, load, |e| Ok(e.0)), Ok(0));
+    let err = with_ocr_engine(&cell, load, |_| -> Result<usize, String> { panic!("onnx said no") }).unwrap_err();
+    assert!(err.contains("restarts"), "{err}");
+    // The next page gets a fresh engine, not a dead one, and keeps it.
+    assert_eq!(with_ocr_engine(&cell, load, |e| Ok(e.0)), Ok(1));
+    assert_eq!(with_ocr_engine(&cell, load, |e| Ok(e.0)), Ok(1));
+}
+
+#[test]
+fn a_poisoned_engine_lock_is_recovered_by_reloading() {
+    let cell: Arc<std::sync::OnceLock<OcrSlot<FakeEngine>>> = Arc::new(std::sync::OnceLock::new());
+    let loads = Arc::new(AtomicUsize::new(0));
+    let load = {
+        let loads = Arc::clone(&loads);
+        move || Ok(FakeEngine(loads.fetch_add(1, Ordering::SeqCst)))
+    };
+    assert_eq!(with_ocr_engine(&cell, &load, |e| Ok(e.0)), Ok(0));
+    // A thread that panics while holding the lock, outside any catch.
+    let poisoner = Arc::clone(&cell);
+    let _ = std::thread::spawn(move || {
+        let slot = poisoner.get().unwrap().as_ref().unwrap();
+        let _guard = slot.lock().unwrap();
+        panic!("poison the lock");
+    })
+    .join();
+    assert!(cell.get().unwrap().as_ref().unwrap().is_poisoned());
+    assert_eq!(with_ocr_engine(&cell, &load, |e| Ok(e.0)), Ok(1));
+    assert!(!cell.get().unwrap().as_ref().unwrap().is_poisoned());
+}
+
+#[test]
+fn a_failed_reload_is_retried_on_the_next_call() {
+    let cell: std::sync::OnceLock<OcrSlot<FakeEngine>> = std::sync::OnceLock::new();
+    let healthy = AtomicBool::new(true);
+    let load = || if healthy.load(Ordering::SeqCst) { Ok(FakeEngine(7)) } else { Err("runtime missing".to_string()) };
+    assert_eq!(with_ocr_engine(&cell, load, |e| Ok(e.0)), Ok(7));
+    let _ = with_ocr_engine(&cell, load, |_| -> Result<usize, String> { panic!("boom") });
+    healthy.store(false, Ordering::SeqCst);
+    assert_eq!(with_ocr_engine(&cell, load, |e| Ok(e.0)), Err("runtime missing".to_string()));
+    healthy.store(true, Ordering::SeqCst);
+    assert_eq!(with_ocr_engine(&cell, load, |e| Ok(e.0)), Ok(7));
+}
+
+// ---- file bytes are streamed, not copied whole ---------------------------
+
+fn collect(bytes: FileBytes, cancel_after: Option<usize>) -> (Result<u64, String>, Vec<tauri::ipc::InvokeResponseBody>) {
+    let sent = std::cell::RefCell::new(Vec::new());
+    let result = send_file_bytes(
+        bytes,
+        || cancel_after.is_some_and(|n| sent.borrow().len() > n),
+        |body| {
+            sent.borrow_mut().push(body);
+            Ok(())
+        },
+    );
+    (result, sent.into_inner())
+}
+
+#[test]
+fn a_shared_buffer_goes_out_as_a_header_and_slices() {
+    use tauri::ipc::InvokeResponseBody;
+    let data: Vec<u8> = (0..(SEND_CHUNK_BYTES * 2 + 10)).map(|i| (i % 251) as u8).collect();
+    let (result, sent) = collect(FileBytes::Shared(Arc::new(data.clone())), None);
+    assert_eq!(result, Ok(data.len() as u64));
+    assert!(matches!(&sent[0], InvokeResponseBody::Json(h) if h == &format!("{{\"len\":{}}}", data.len())));
+    let mut joined = Vec::new();
+    for body in &sent[1..] {
+        let InvokeResponseBody::Raw(b) = body else { panic!("bytes expected") };
+        assert!(b.len() <= SEND_CHUNK_BYTES);
+        joined.extend_from_slice(b);
+    }
+    assert_eq!(sent.len(), 4);
+    assert_eq!(joined, data);
+}
+
+#[test]
+fn an_owned_buffer_is_moved_in_one_message_and_an_empty_one_sends_only_the_header() {
+    use tauri::ipc::InvokeResponseBody;
+    let data = vec![7u8; SEND_CHUNK_BYTES * 3];
+    let ptr = data.as_ptr();
+    let (result, sent) = collect(FileBytes::Owned(data), None);
+    assert_eq!(result, Ok((SEND_CHUNK_BYTES * 3) as u64));
+    assert_eq!(sent.len(), 2);
+    let InvokeResponseBody::Raw(b) = &sent[1] else { panic!("bytes expected") };
+    assert_eq!(b.as_ptr(), ptr, "moved, not copied");
+    let (result, sent) = collect(FileBytes::Owned(Vec::new()), None);
+    assert_eq!((result, sent.len()), (Ok(0), 1));
+}
+
+#[test]
+fn a_cancelled_read_stops_between_slices() {
+    let data = vec![1u8; SEND_CHUNK_BYTES * 4];
+    let (result, sent) = collect(FileBytes::Shared(Arc::new(data)), Some(1));
+    assert_eq!(result, Err("Read cancelled".to_string()));
+    assert_eq!(sent.len(), 2, "the header and one slice");
+}
+
+// ---- a big generated document and hostile ones ---------------------------
+
+/// A text PDF of `pages` pages, each with a heading and 40 lines, plus
+/// `pad_bytes` of uncompressed image data per page (0 for none).
+fn generated_pdf(pages: u32, pad_bytes: usize) -> Vec<u8> {
+    use lopdf::{dictionary, Document, Object, Stream};
+    let mut doc = Document::with_version("1.5");
+    let pages_id = doc.new_object_id();
+    let font_id = doc.add_object(dictionary! {
+        "Type" => "Font", "Subtype" => "Type1", "BaseFont" => "Helvetica",
+    });
+    let mut kids = Vec::new();
+    for n in 1..=pages {
+        let mut content = format!("BT /F1 18 Tf 72 740 Td (Chapter {n}) Tj ET\n");
+        for line in 0..40 {
+            let y = 710 - line * 15;
+            content.push_str(&format!(
+                "BT /F1 10 Tf 72 {y} Td (Line {line} of page {n}: the quick brown fox jumps over the lazy dog, again.) Tj ET\n"
+            ));
+        }
+        let mut resources = dictionary! { "Font" => dictionary! { "F1" => font_id } };
+        if pad_bytes > 0 {
+            let side = ((pad_bytes / 3) as f64).sqrt() as i64;
+            let image = Stream::new(
+                dictionary! {
+                    "Type" => "XObject", "Subtype" => "Image", "Width" => side, "Height" => side,
+                    "ColorSpace" => "DeviceRGB", "BitsPerComponent" => 8,
+                },
+                vec![(n % 255) as u8; (side * side * 3) as usize],
+            );
+            let image_id = doc.add_object(image);
+            resources.set("XObject", dictionary! { "Im1" => image_id });
+            content.push_str("q 100 0 0 100 400 50 cm /Im1 Do Q\n");
+        }
+        let content_id = doc.add_object(Stream::new(dictionary! {}, content.into_bytes()));
+        let page_id = doc.add_object(dictionary! {
+            "Type" => "Page",
+            "Parent" => pages_id,
+            "MediaBox" => vec![0.into(), 0.into(), 612.into(), 792.into()],
+            "Contents" => content_id,
+            "Resources" => resources,
+        });
+        kids.push(Object::Reference(page_id));
+    }
+    doc.objects.insert(
+        pages_id,
+        Object::Dictionary(dictionary! { "Type" => "Pages", "Kids" => kids, "Count" => pages as i64 }),
+    );
+    let catalog_id = doc.add_object(dictionary! { "Type" => "Catalog", "Pages" => pages_id });
+    doc.trailer.set("Root", catalog_id);
+    let mut out = Vec::new();
+    doc.save_to(&mut out).expect("save generated PDF");
+    out
+}
+
+fn temp_pdf(name: &str, bytes: &[u8]) -> PathBuf {
+    let dir = std::env::temp_dir().join(format!("pagewise-big-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let path = dir.join(name);
+    std::fs::write(&path, bytes).unwrap();
+    std::fs::canonicalize(path).unwrap()
+}
+
+/// Open a generated document the way the app does — parse, then hand back its
+/// bytes — holding the parse to a time budget.
+fn open_and_read(name: &str, bytes: &[u8], budget: Duration) -> (u32, Duration) {
+    let path = temp_pdf(name, bytes);
+    let path_str = path.to_str().unwrap().to_string();
+    let started = Instant::now();
+    let model = run_blocking_pdf(|| inspect::open_document(&path_str)).expect("the document opens");
+    let took = started.elapsed();
+    assert!(took < budget, "{name}: parse took {took:?}, budget {budget:?}");
+    // The bytes handed back are the parser's own buffer, not a copy of it.
+    let cancel = Arc::new(AtomicU64::new(0));
+    let FileBytes::Shared(handed) = file_bytes(&path, None, &cancel, None, 0).unwrap() else {
+        panic!("a parsed PDF is served from the cache")
+    };
+    assert_eq!(handed.len(), bytes.len());
+    assert!(Arc::ptr_eq(&handed, &inspect::cached_pdf_arc(&path).unwrap()));
+    drop(handed);
+    inspect::evict_cached_pdf(&path);
+    let _ = std::fs::remove_file(&path);
+    (model.page_count, took)
+}
+
+#[test]
+fn a_thousand_page_document_opens_within_budget() {
+    let _cache = inspect::tests::shared_cache();
+    let bytes = generated_pdf(1_000, 0);
+    // A debug build on a CI runner; a release build is several times faster.
+    let (pages, took) = open_and_read("thousand.pdf", &bytes, Duration::from_secs(60));
+    assert_eq!(pages, 1_000);
+    eprintln!("1,000 pages, {} KB: parsed in {took:?}", bytes.len() / 1024);
+}
+
+/// The review's 200 MB case: 1,000 pages each carrying ~200 KB of image.
+/// Ignored by default — it writes 200 MB to the temp directory; run it with
+/// `cargo test -- --ignored two_hundred_megabytes`.
+#[test]
+#[ignore]
+fn two_hundred_megabytes_open_within_budget() {
+    let _cache = inspect::tests::shared_cache();
+    let bytes = generated_pdf(1_000, 200 * 1024);
+    assert!(bytes.len() > 190 * 1024 * 1024, "{} bytes", bytes.len());
+    let (pages, took) = open_and_read("two-hundred.pdf", &bytes, Duration::from_secs(180));
+    assert_eq!(pages, 1_000);
+    eprintln!("1,000 pages, {} MB: parsed in {took:?}", bytes.len() / (1024 * 1024));
+}
+
+#[test]
+fn hostile_documents_fail_cleanly_not_with_a_panic() {
+    let _cache = inspect::tests::shared_cache();
+    let whole = generated_pdf(50, 0);
+    // Truncated mid-file: no xref, no trailer, half a content stream.
+    let truncated = whole[..whole.len() / 2].to_vec();
+    // A page tree whose only kid is the tree itself.
+    let cycle = b"%PDF-1.5\n1 0 obj\n<< /Type /Catalog /Pages 2 0 R >>\nendobj\n2 0 obj\n<< /Type /Pages /Kids [2 0 R] /Count 1 >>\nendobj\ntrailer\n<< /Root 1 0 R >>\n%%EOF\n".to_vec();
+    // A content stream whose /Length claims a gigabyte.
+    let mut lying = b"%PDF-1.5\n1 0 obj\n<< /Type /Catalog /Pages 2 0 R >>\nendobj\n2 0 obj\n<< /Type /Pages /Kids [3 0 R] /Count 1 >>\nendobj\n3 0 obj\n<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Contents 4 0 R >>\nendobj\n4 0 obj\n<< /Length 1073741824 >>\nstream\nBT /F1 12 Tf (x) Tj ET\nendstream\nendobj\ntrailer\n<< /Root 1 0 R >>\n%%EOF\n".to_vec();
+    lying.extend_from_slice(&[0u8; 64]);
+    for (name, bytes) in [("truncated.pdf", truncated), ("cycle.pdf", cycle), ("lying.pdf", lying)] {
+        let path = temp_pdf(name, &bytes);
+        let path_str = path.to_str().unwrap().to_string();
+        let started = Instant::now();
+        // A panic escaping `run_blocking_pdf` would be the failure.
+        let outcome = std::panic::catch_unwind(|| run_blocking_pdf(|| inspect::open_document(&path_str)));
+        let outcome = outcome.unwrap_or_else(|_| panic!("{name} panicked through run_blocking_pdf"));
+        match outcome {
+            Err(e) => assert!(e.starts_with("pdf-"), "{name}: an uncoded error: {e}"),
+            // Recovering what a damaged file still holds is fine too, as long as it is bounded.
+            Ok(model) => assert!(model.page_count <= 50, "{name}: {} pages", model.page_count),
+        }
+        assert!(started.elapsed() < Duration::from_secs(30), "{name} took {:?}", started.elapsed());
+        inspect::evict_cached_pdf(&path);
+        let _ = std::fs::remove_file(&path);
+    }
+}

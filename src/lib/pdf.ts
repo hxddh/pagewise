@@ -1,7 +1,7 @@
 import type { PDFPageProxy, RenderTask } from "pdfjs-dist/legacy/build/pdf.mjs";
 import { convertFileSrc, invoke } from "@tauri-apps/api/core";
 import { docCache } from "./doc-cache";
-import { invokeCmd } from "./invoke-cmd";
+import { invokeBytes, invokeCmd } from "./invoke-cmd";
 import { classifyOpenError } from "./open-error";
 import {
   getPdfJs,
@@ -556,17 +556,6 @@ export async function pageTextItems(
   });
 }
 
-function coerceInvokeBytes(raw: unknown): Uint8Array {
-  if (raw instanceof Uint8Array) return raw;
-  if (raw instanceof ArrayBuffer) return new Uint8Array(raw);
-  if (ArrayBuffer.isView(raw)) {
-    const view = raw as ArrayBufferView;
-    return new Uint8Array(view.buffer, view.byteOffset, view.byteLength);
-  }
-  if (Array.isArray(raw)) return new Uint8Array(raw);
-  throw new Error("read_file_bytes returned unexpected payload");
-}
-
 function pdfDocumentInit(data: Uint8Array) {
   return {
     data,
@@ -594,11 +583,11 @@ async function loadPdfBytesViaAsset(path: string): Promise<Uint8Array> {
 }
 
 async function loadPdfBytesViaIpc(path: string, readGen: number): Promise<Uint8Array> {
-  let raw: unknown;
+  let data: Uint8Array;
   try {
     // Pinned to the snapshot the document on screen was read from (v31 R-08).
     const expectedStamp = pinnedStamps.get(path) ?? docCache.get(path)?.stamp;
-    raw = await invokeCmd<unknown>("read_file_bytes", { path, gen: readGen, ...(expectedStamp ? { expectedStamp } : {}) });
+    data = await invokeBytes("read_file_bytes", { path, gen: readGen, ...(expectedStamp ? { expectedStamp } : {}) });
   } catch (err) {
     if (err instanceof Error && err.message.includes("Read cancelled")) {
       throw new StalePdfLoadError(path);
@@ -606,7 +595,7 @@ async function loadPdfBytesViaIpc(path: string, readGen: number): Promise<Uint8A
     throw err;
   }
   if (readGen !== fileReadGen) throw new StalePdfLoadError(path);
-  return coerceInvokeBytes(raw);
+  return data;
 }
 
 /** Read an allowlisted file via IPC with stale-read discard (vision / images). */

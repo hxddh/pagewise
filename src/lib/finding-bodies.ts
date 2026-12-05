@@ -32,6 +32,7 @@
  */
 import {
   BODIES_DIR,
+  backupFileNames,
   bodyFileName,
   deleteStoreFiles,
   listStoreDir,
@@ -139,9 +140,11 @@ export async function externalizeBodies<T extends { findings: Finding[] }>(docs:
 export async function pruneBodies<T extends { findings: Finding[] }>(docs: T[]): Promise<void> {
   const keep = new Set<string>();
   for (const doc of docs) for (const finding of doc.findings) keep.add(finding.id);
-  const backup = await readStoreFile(FINDINGS_BACKUP).catch(() => null);
-  // A backup that cannot be read or parsed protects nothing, and stops nothing.
-  if (typeof backup === "string") {
+  // Every generation a restore could bring back (39.0 keeps five).
+  for (const name of backupFileNames(FINDINGS_FILE)) {
+    const backup = await readStoreFile(name).catch(() => null);
+    // A backup that cannot be read or parsed protects nothing, and stops nothing.
+    if (typeof backup !== "string") continue;
     try {
       collectFindingIds(JSON.parse(backup), keep);
     } catch {
@@ -160,8 +163,8 @@ export async function pruneBodies<T extends { findings: Finding[] }>(docs: T[]):
   }
 }
 
-/** The record's last good copy (`store_io.rs`, `keep_last_good`). */
-const FINDINGS_BACKUP = "findings.bak.json";
+/** The record, whose backups (`store_io.rs`, `keep_last_good`) may still name a body. */
+const FINDINGS_FILE = "findings.json";
 
 /** Every finding id in a stored record, wherever its documents sit in the file. */
 function collectFindingIds(value: unknown, into: Set<string>, depth = 0): void {

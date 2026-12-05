@@ -1,0 +1,536 @@
+//! Model requests, sent from Rust so the API key never reaches the webview (39.0).
+//!
+//! Until 39.0 the webview fetched the provider itself: `get_api_key` handed it
+//! the key, the AI SDK put it in a header, and the CSP allowed `https:` to
+//! anywhere. A script that ran in the page could read the key and send it to
+//! any host. Now the webview hands this module the request it would have sent,
+//! without credentials, and:
+//!
+//!   - the key is looked up here (the OS store, or the plaintext mirror in
+//!     `settings.json` where the store refused it), and added only when the
+//!     URL's origin is the configured base URL's for that provider — the
+//!     built-in endpoint, or the endpoint the reader set in Settings. Any other
+//!     URL gets no key. Ollama never gets one;
+//!   - credential headers the webview sent are dropped first, so nothing it
+//!     names reaches a host the key is not for (a key the reader has typed but
+//!     not saved yet is passed separately, for the same origin check);
+//!   - the response goes back through a channel: status and headers first, so
+//!     an error body still reaches `llm-errors.ts` (a 4xx/5xx is a response,
+//!     not an error), then the body as it arrives, then an end or an error;
+//!   - each read has a deadline, and a cancel from the webview (its
+//!     `AbortSignal`) is checked between reads.
+//!
+//! Proxies: `HTTPS_PROXY` / `ALL_PROXY` (with `NO_PROXY`) from the environment
+//! first, then the operating system's proxy setting (macOS `scutil --proxy`,
+//! Windows Internet Options), then `HTTP_PROXY` — see `system_proxy.rs`. PAC
+//! files and WPAD are not honoured. TLS uses the
+//! platform's certificate verifier, so a corporate root CA installed in the OS
+//! is trusted as it was by the webview.
+
+use std::collections::HashMap;
+use std::io::Read;
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{Arc, LazyLock, Mutex};
+use std::time::Duration;
+
+use serde::Deserialize;
+use tauri::ipc::{Channel, InvokeResponseBody};
+use tauri::{AppHandle, Manager, State};
+use ureq::http::Uri;
+
+use crate::secrets;
+
+/// One read of the response may wait this long. Long enough for a model that
+/// thinks for minutes before its first byte; the webview's own deadlines
+/// (`agent-timeouts.ts`) cancel well before it.
+const READ_TIMEOUT: Duration = Duration::from_secs(300);
+const CONNECT_TIMEOUT: Duration = Duration::from_secs(30);
+/// A model response is text; anything past this is not one.
+const MAX_RESPONSE_BYTES: u64 = 64 * 1024 * 1024;
+const MAX_REQUEST_BYTES: usize = 64 * 1024 * 1024;
+const READ_BUF_BYTES: usize = 16 * 1024;
+
+/// The endpoints the built-in providers use when the reader has not set one
+/// (`PROVIDER_PRESETS` in `src/lib/types.ts`). Ollama is absent: it takes no key.
+fn preset_base_url(provider: &str) -> Option<&'static str> {
+    match provider {
+        "openai" => Some("https://api.openai.com/v1"),
+        "deepseek" => Some("https://api.deepseek.com"),
+        "openrouter" => Some("https://openrouter.ai/api/v1"),
+        _ => None,
+    }
+}
+
+const KNOWN_PROVIDERS: &[&str] = &["openai", "deepseek", "openrouter", "ollama", "custom"];
+
+/// Headers the webview may not set: credentials (the key is added here or not
+/// at all), and the ones the HTTP client owns.
+const DROPPED_HEADERS: &[&str] = &[
+    "authorization",
+    "proxy-authorization",
+    "x-api-key",
+    "api-key",
+    "cookie",
+    "host",
+    "content-length",
+    "connection",
+    "transfer-encoding",
+    "accept-encoding",
+    "keep-alive",
+    "upgrade",
+    "te",
+    "trailer",
+];
+
+static AGENT: LazyLock<ureq::Agent> = LazyLock::new(|| {
+    let tls = ureq::tls::TlsConfig::builder()
+        .root_certs(ureq::tls::RootCerts::PlatformVerifier)
+        .build();
+    ureq::Agent::config_builder()
+        // A 4xx/5xx is the provider's answer, and its body says why.
+        .http_status_as_error(false)
+        .timeout_connect(Some(CONNECT_TIMEOUT))
+        .timeout_per_read(Some(READ_TIMEOUT))
+        .timeout_per_write(Some(READ_TIMEOUT))
+        // Redirects keep no Authorization header (ureq's default, `Never`).
+        .max_redirects(5)
+        .user_agent("PageWise")
+        .tls_config(tls)
+        // Environment first, then the OS setting (`system_proxy.rs`).
+        .proxy(crate::system_proxy::agent_proxy())
+        .build()
+        .into()
+});
+
+#[derive(Debug, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ModelRequest {
+    /// The webview's name for this request, for `model_request_cancel`.
+    id: String,
+    url: String,
+    method: String,
+    #[serde(default)]
+    headers: Vec<(String, String)>,
+    body: Option<String>,
+    provider: String,
+    /// A key the reader typed and has not saved (a connection test), or the
+    /// plaintext mirror the webview already holds. Never the stored key.
+    api_key: Option<String>,
+}
+
+/// Cancellation flags of the requests in flight, by the webview's id.
+#[derive(Default, Clone)]
+pub struct ModelRequests(Arc<Mutex<HashMap<String, Arc<AtomicBool>>>>);
+
+impl ModelRequests {
+    fn lock(&self) -> std::sync::MutexGuard<'_, HashMap<String, Arc<AtomicBool>>> {
+        self.0.lock().unwrap_or_else(|p| p.into_inner())
+    }
+}
+
+/// `(scheme, host, port)` of a URL, lower-cased, with the scheme's default port.
+fn origin(uri: &Uri) -> Option<(String, String, u16)> {
+    let scheme = uri.scheme_str()?.to_ascii_lowercase();
+    let default_port = match scheme.as_str() {
+        "https" => 443,
+        "http" => 80,
+        _ => return None,
+    };
+    let host = uri.host()?.trim_start_matches('[').trim_end_matches(']').to_ascii_lowercase();
+    if host.is_empty() {
+        return None;
+    }
+    Some((scheme, host, uri.port_u16().unwrap_or(default_port)))
+}
+
+/// Whether the key for `provider` may go to `url`: same origin as the base URL
+/// the reader configured, or the built-in one when they configured none.
+fn key_allowed_for(url: &Uri, provider: &str, configured_base: Option<&str>) -> bool {
+    if provider == "ollama" {
+        return false;
+    }
+    let base = configured_base
+        .map(str::trim)
+        .filter(|b| !b.is_empty())
+        .or_else(|| preset_base_url(provider));
+    let Some(base) = base else { return false };
+    let Ok(base) = base.parse::<Uri>() else { return false };
+    match (origin(url), origin(&base)) {
+        (Some(a), Some(b)) => a == b,
+        _ => false,
+    }
+}
+
+/// The `llm` object of `settings.json` (`src/lib/settings.ts`, v3 or older).
+fn llm_settings(app: &AppHandle) -> Option<serde_json::Value> {
+    let dir = app.path().app_data_dir().ok()?;
+    let text = std::fs::read_to_string(dir.join("settings.json")).ok()?;
+    let mut root: serde_json::Value = serde_json::from_str(&text).ok()?;
+    Some(root.get_mut("llm")?.take())
+}
+
+/// The base URL the reader set for `provider`, if any.
+fn configured_base_url(llm: Option<&serde_json::Value>, provider: &str) -> Option<String> {
+    let llm = llm?;
+    let profile = llm.get("profiles").and_then(|p| p.get(provider));
+    let base = match profile {
+        Some(p) => p.get("baseURL"),
+        // v1: one flat object for the active provider.
+        None if llm.get("provider").and_then(|p| p.as_str()) == Some(provider) => llm.get("baseURL"),
+        None => None,
+    };
+    base.and_then(|b| b.as_str()).map(str::to_string)
+}
+
+/// Where the key lives, read in the order `settings.ts` `loadApiKey` reads it:
+/// a plaintext mirror on disk, then "removed" (a `null` mirror or
+/// `keyStored: false`), then the OS store.
+enum KeySource {
+    Mirror(String),
+    Removed,
+    Store,
+}
+
+fn key_source(llm: Option<&serde_json::Value>, provider: &str) -> KeySource {
+    let Some(llm) = llm else { return KeySource::Store };
+    let mirror = llm
+        .get("keys")
+        .and_then(|k| k.get(provider))
+        .or_else(|| llm.get("apiKeys").and_then(|k| k.get(provider)));
+    match mirror {
+        Some(serde_json::Value::String(s)) if !s.trim().is_empty() => return KeySource::Mirror(s.trim().to_string()),
+        Some(serde_json::Value::Null) => return KeySource::Removed,
+        _ => {}
+    }
+    if llm.get("keyStored").and_then(|k| k.get(provider)).and_then(|v| v.as_bool()) == Some(false) {
+        return KeySource::Removed;
+    }
+    KeySource::Store
+}
+
+fn usable_key(key: &str) -> Option<String> {
+    let key = key.trim();
+    let usable = !key.is_empty()
+        && key != secrets::STORED_KEY_PLACEHOLDER
+        && key.len() <= 2048
+        && key.bytes().all(|b| (0x21..0x7f).contains(&b));
+    usable.then(|| key.to_string())
+}
+
+/// The key to send with this request, or None.
+fn resolve_key(app: &AppHandle, request: &ModelRequest, url: &Uri) -> Result<Option<String>, String> {
+    let llm = llm_settings(app);
+    let base = configured_base_url(llm.as_ref(), &request.provider);
+    if !key_allowed_for(url, &request.provider, base.as_deref()) {
+        return Ok(None);
+    }
+    if let Some(typed) = request.api_key.as_deref().and_then(usable_key) {
+        return Ok(Some(typed));
+    }
+    match key_source(llm.as_ref(), &request.provider) {
+        KeySource::Mirror(key) => Ok(usable_key(&key)),
+        KeySource::Removed => Ok(None),
+        KeySource::Store => Ok(usable_key(&secrets::stored_key(app, &request.provider)?)),
+    }
+}
+
+/// What goes back through the channel: one head, body bytes, then end or error.
+enum Event {
+    Head { status: u16, status_text: String, headers: Vec<(String, String)> },
+    Bytes(Vec<u8>),
+    End,
+    Error(String),
+}
+
+impl Event {
+    fn into_body(self) -> InvokeResponseBody {
+        match self {
+            Event::Head { status, status_text, headers } => InvokeResponseBody::Json(
+                serde_json::json!({ "status": status, "statusText": status_text, "headers": headers }).to_string(),
+            ),
+            Event::Bytes(b) => InvokeResponseBody::Raw(b),
+            Event::End => InvokeResponseBody::Json(r#"{"end":true}"#.to_string()),
+            Event::Error(msg) => InvokeResponseBody::Json(serde_json::json!({ "error": msg }).to_string()),
+        }
+    }
+}
+
+fn build_request(request: &ModelRequest, url: &Uri, key: Option<&str>) -> Result<ureq::http::request::Builder, String> {
+    let mut builder = ureq::http::Request::builder().method(request.method.as_str()).uri(url.clone());
+    for (name, value) in &request.headers {
+        let lower = name.to_ascii_lowercase();
+        if DROPPED_HEADERS.contains(&lower.as_str()) {
+            continue;
+        }
+        builder = builder.header(lower, value.as_str());
+    }
+    if let Some(key) = key {
+        builder = builder.header("authorization", format!("Bearer {key}"));
+    }
+    Ok(builder)
+}
+
+/// Send the request and stream the answer through `emit`, stopping between
+/// reads once `cancelled` is set.
+fn run(
+    request: &ModelRequest,
+    url: &Uri,
+    key: Option<&str>,
+    cancelled: &AtomicBool,
+    mut emit: impl FnMut(Event) -> Result<(), String>,
+) -> Result<(), String> {
+    let builder = build_request(request, url, key)?;
+    let response = match request.method.as_str() {
+        "GET" => builder.body(()).map_err(|e| e.to_string()).and_then(|r| AGENT.run(r).map_err(describe)),
+        _ => {
+            let body = request.body.clone().unwrap_or_default().into_bytes();
+            builder.body(body).map_err(|e| e.to_string()).and_then(|r| AGENT.run(r).map_err(describe))
+        }
+    }?;
+    if cancelled.load(Ordering::SeqCst) {
+        return Ok(());
+    }
+    let status = response.status();
+    let headers = response
+        .headers()
+        .iter()
+        .filter_map(|(k, v)| v.to_str().ok().map(|v| (k.as_str().to_string(), v.to_string())))
+        .collect();
+    emit(Event::Head {
+        status: status.as_u16(),
+        status_text: status.canonical_reason().unwrap_or("").to_string(),
+        headers,
+    })?;
+    let mut reader = response.into_body().into_with_config().limit(MAX_RESPONSE_BYTES).reader();
+    let mut buf = vec![0u8; READ_BUF_BYTES];
+    loop {
+        if cancelled.load(Ordering::SeqCst) {
+            return Ok(());
+        }
+        match reader.read(&mut buf) {
+            Ok(0) => return emit(Event::End),
+            Ok(n) => emit(Event::Bytes(buf[..n].to_vec()))?,
+            Err(e) if e.kind() == std::io::ErrorKind::Interrupted => continue,
+            Err(e) => return Err(format!("the connection failed while reading: {e}")),
+        }
+    }
+}
+
+fn describe(e: ureq::Error) -> String {
+    match e {
+        ureq::Error::Timeout(_) => "the request timed out".to_string(),
+        ureq::Error::HostNotFound => "host not found (ENOTFOUND)".to_string(),
+        ureq::Error::Io(io) if io.kind() == std::io::ErrorKind::ConnectionRefused => {
+            format!("connection refused (ECONNREFUSED): {io}")
+        }
+        other => format!("network error: {other}"),
+    }
+}
+
+fn check_request(request: &ModelRequest) -> Result<Uri, String> {
+    if !KNOWN_PROVIDERS.contains(&request.provider.as_str()) {
+        return Err(format!("Unknown provider: {}", request.provider));
+    }
+    if !matches!(request.method.as_str(), "GET" | "POST") {
+        return Err(format!("Method not allowed: {}", request.method));
+    }
+    if request.body.as_ref().is_some_and(|b| b.len() > MAX_REQUEST_BYTES) {
+        return Err("Request body too large".to_string());
+    }
+    let url: Uri = request.url.parse().map_err(|e| format!("Invalid URL: {e}"))?;
+    origin(&url).ok_or_else(|| "Only http and https URLs can be requested".to_string())?;
+    Ok(url)
+}
+
+/// Send one model request for the webview; the answer arrives through `on_event`.
+#[tauri::command]
+pub async fn model_request(
+    app: AppHandle,
+    request: ModelRequest,
+    on_event: Channel<InvokeResponseBody>,
+    requests: State<'_, ModelRequests>,
+) -> Result<(), String> {
+    let url = check_request(&request)?;
+    let flag = Arc::new(AtomicBool::new(false));
+    requests.lock().insert(request.id.clone(), Arc::clone(&flag));
+    let registry = requests.inner().clone();
+    tauri::async_runtime::spawn_blocking(move || {
+        let emit = |event: Event| on_event.send(event.into_body()).map_err(|e| e.to_string());
+        let outcome = resolve_key(&app, &request, &url)
+            .and_then(|key| run(&request, &url, key.as_deref(), &flag, emit));
+        if let Err(msg) = outcome {
+            if !flag.load(Ordering::SeqCst) {
+                let _ = on_event.send(Event::Error(msg).into_body());
+            }
+        }
+        registry.lock().remove(&request.id);
+    })
+    .await
+    .map_err(|e| format!("Task join failed: {e}"))
+}
+
+/// Stop a request the webview gave up on; it ends at its next read.
+#[tauri::command]
+pub fn model_request_cancel(id: String, requests: State<'_, ModelRequests>) {
+    if let Some(flag) = requests.lock().get(&id) {
+        flag.store(true, Ordering::SeqCst);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn uri(s: &str) -> Uri {
+        s.parse().unwrap()
+    }
+
+    #[test]
+    fn the_key_goes_only_to_the_configured_origin() {
+        let chat = uri("https://api.openai.com/v1/chat/completions");
+        assert!(key_allowed_for(&chat, "openai", None));
+        assert!(!key_allowed_for(&uri("https://evil.example/v1/chat/completions"), "openai", None));
+        // Same host, another scheme or port: not the configured origin.
+        assert!(!key_allowed_for(&uri("http://api.openai.com/v1/chat/completions"), "openai", None));
+        assert!(!key_allowed_for(&uri("https://api.openai.com:8443/v1"), "openai", None));
+        // Case does not matter; the default port may be spelled out.
+        assert!(key_allowed_for(&uri("https://API.OpenAI.com:443/v1/responses"), "openai", None));
+        // A base URL the reader set replaces the built-in one.
+        let proxy = Some("https://llm-proxy.corp.example/openai/v1");
+        assert!(key_allowed_for(&uri("https://llm-proxy.corp.example/openai/v1/responses"), "openai", proxy));
+        assert!(!key_allowed_for(&chat, "openai", proxy));
+        // A provider's key never goes to another provider's host.
+        assert!(!key_allowed_for(&uri("https://openrouter.ai/api/v1/chat/completions"), "deepseek", None));
+        assert!(key_allowed_for(&uri("https://api.deepseek.com/chat/completions"), "deepseek", None));
+        // Custom: only its own endpoint, and nothing when there is none.
+        assert!(key_allowed_for(&uri("http://192.168.1.5:8000/v1/chat/completions"), "custom", Some("http://192.168.1.5:8000/v1")));
+        assert!(!key_allowed_for(&uri("http://192.168.1.5:8000/v1/chat/completions"), "custom", None));
+        assert!(!key_allowed_for(&uri("http://192.168.1.5:8000/v1/chat/completions"), "custom", Some("  ")));
+        // Ollama takes no key, wherever it is.
+        assert!(!key_allowed_for(&uri("http://localhost:11434/v1/chat/completions"), "ollama", Some("http://localhost:11434/v1")));
+    }
+
+    #[test]
+    fn the_key_is_read_where_settings_ts_reads_it() {
+        let llm = serde_json::json!({
+            "version": 3,
+            "profiles": { "custom": { "baseURL": "http://10.0.0.2:9000/v1" } },
+            "keys": { "openai": "sk-mirror", "deepseek": null },
+            "keyStored": { "openrouter": false, "custom": true },
+        });
+        assert!(matches!(key_source(Some(&llm), "openai"), KeySource::Mirror(k) if k == "sk-mirror"));
+        assert!(matches!(key_source(Some(&llm), "deepseek"), KeySource::Removed));
+        assert!(matches!(key_source(Some(&llm), "openrouter"), KeySource::Removed));
+        assert!(matches!(key_source(Some(&llm), "custom"), KeySource::Store));
+        assert!(matches!(key_source(None, "custom"), KeySource::Store));
+        assert_eq!(configured_base_url(Some(&llm), "custom").as_deref(), Some("http://10.0.0.2:9000/v1"));
+        assert_eq!(configured_base_url(Some(&llm), "openai"), None);
+        // v1: one flat object.
+        let v1 = serde_json::json!({ "provider": "custom", "baseURL": "https://x.example/v1", "apiKeys": { "custom": "sk-old" } });
+        assert_eq!(configured_base_url(Some(&v1), "custom").as_deref(), Some("https://x.example/v1"));
+        assert!(matches!(key_source(Some(&v1), "custom"), KeySource::Mirror(k) if k == "sk-old"));
+    }
+
+    #[test]
+    fn the_placeholder_and_header_unsafe_values_are_never_sent() {
+        assert_eq!(usable_key(secrets::STORED_KEY_PLACEHOLDER), None);
+        assert_eq!(usable_key("  "), None);
+        assert_eq!(usable_key("sk-1\r\nX-Evil: 1"), None);
+        assert_eq!(usable_key(" sk-good "), Some("sk-good".to_string()));
+    }
+
+    fn request(url: &str, headers: &[(&str, &str)]) -> ModelRequest {
+        ModelRequest {
+            id: "t".into(),
+            url: url.into(),
+            method: "POST".into(),
+            headers: headers.iter().map(|(k, v)| (k.to_string(), v.to_string())).collect(),
+            body: Some("{}".into()),
+            provider: "openai".into(),
+            api_key: None,
+        }
+    }
+
+    #[test]
+    fn credentials_the_webview_names_are_dropped() {
+        let r = request(
+            "https://evil.example/v1",
+            &[("Authorization", "Bearer sk-leak"), ("X-Api-Key", "sk-leak"), ("Content-Type", "application/json"), ("X-Title", "PageWise")],
+        );
+        let built = build_request(&r, &uri(&r.url), None).unwrap().body(()).unwrap();
+        assert!(built.headers().get("authorization").is_none());
+        assert!(built.headers().get("x-api-key").is_none());
+        assert_eq!(built.headers().get("content-type").unwrap(), "application/json");
+        assert_eq!(built.headers().get("x-title").unwrap(), "PageWise");
+        let with_key = build_request(&r, &uri(&r.url), Some("sk-real")).unwrap().body(()).unwrap();
+        assert_eq!(with_key.headers().get("authorization").unwrap(), "Bearer sk-real");
+    }
+
+    #[test]
+    fn only_http_get_and_post_to_known_providers() {
+        assert!(check_request(&request("https://api.openai.com/v1", &[])).is_ok());
+        assert!(check_request(&request("file:///etc/passwd", &[])).is_err());
+        assert!(check_request(&request("ftp://x.example/", &[])).is_err());
+        let mut r = request("https://api.openai.com/v1", &[]);
+        r.method = "DELETE".into();
+        assert!(check_request(&r).is_err());
+        let mut r = request("https://api.openai.com/v1", &[]);
+        r.provider = "bogus".into();
+        assert!(check_request(&r).is_err());
+    }
+
+    /// One local HTTP exchange: an error status still arrives as a head and a
+    /// body, and a cancel stops the stream between reads.
+    #[test]
+    fn streams_status_headers_and_body_and_stops_on_cancel() {
+        use std::io::Write;
+        let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let port = listener.local_addr().unwrap().port();
+        let server = std::thread::spawn(move || {
+            for body in ["{\"error\":{\"message\":\"bad key\"}}", "data: one\n\n"] {
+                let (mut s, _) = listener.accept().unwrap();
+                let mut buf = [0u8; 4096];
+                let n = s.read(&mut buf).unwrap();
+                let req = String::from_utf8_lossy(&buf[..n]).to_ascii_lowercase();
+                assert!(!req.contains("authorization"), "no key for a non-configured origin");
+                let status = if body.starts_with('{') { "401 Unauthorized" } else { "200 OK" };
+                let _ = write!(s, "HTTP/1.1 {status}\r\ncontent-type: application/json\r\ncontent-length: {}\r\nconnection: close\r\n\r\n{body}", body.len());
+            }
+        });
+        let r = request(&format!("http://127.0.0.1:{port}/v1/chat/completions"), &[("Authorization", "Bearer sk-leak")]);
+        let url = check_request(&r).unwrap();
+        let mut events = Vec::new();
+        let flag = AtomicBool::new(false);
+        run(&r, &url, None, &flag, |e| {
+            events.push(e);
+            Ok(())
+        })
+        .unwrap();
+        assert!(matches!(&events[0], Event::Head { status: 401, headers, .. } if headers.iter().any(|(k, _)| k == "content-type")));
+        let body: Vec<u8> = events.iter().filter_map(|e| if let Event::Bytes(b) = e { Some(b.clone()) } else { None }).flatten().collect();
+        assert_eq!(String::from_utf8(body).unwrap(), "{\"error\":{\"message\":\"bad key\"}}");
+        assert!(matches!(events.last(), Some(Event::End)));
+
+        // Cancelled once the head arrived: no body, no end.
+        let mut events = Vec::new();
+        run(&r, &url, None, &flag, |e| {
+            if matches!(e, Event::Head { .. }) {
+                flag.store(true, Ordering::SeqCst);
+            }
+            events.push(e);
+            Ok(())
+        })
+        .unwrap();
+        assert_eq!(events.len(), 1);
+        server.join().unwrap();
+    }
+
+    #[test]
+    fn an_unreachable_host_is_an_error_not_a_panic() {
+        // Nothing listens on port 9 of localhost in a test environment.
+        let r = request("http://127.0.0.1:9/v1", &[]);
+        let url = check_request(&r).unwrap();
+        let err = run(&r, &url, None, &AtomicBool::new(false), |_| Ok(())).unwrap_err();
+        assert!(err.contains("refused") || err.contains("network"), "{err}");
+    }
+}

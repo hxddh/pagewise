@@ -237,16 +237,21 @@ pub async fn store_write_cmd(
             contents.len()
         ));
     }
+    // A backup is written here and restored from here, never by the webview (39.0):
+    // until then `findings.bak.json` was an ordinary store name it could overwrite.
+    if is_backup_name(&name) {
+        return Err("Invalid store file name".to_string());
+    }
     let path = store_path(&app, &name)?;
-    let backed_up = BACKED_UP.contains(&name.as_str());
+    let generations = backup_generations(&name);
     tauri::async_runtime::spawn_blocking(move || {
         let file_lock = lock_for_store_path(&path);
         let _guard = match file_lock.lock() {
             Ok(g) => g,
             Err(p) => p.into_inner(),
         };
-        if backed_up {
-            keep_last_good(&path);
+        if let Some(generations) = generations {
+            keep_last_good(&path, &contents, generations);
         }
         write_atomic(&path, contents.as_bytes())
             .map_err(|e| format!("Failed to write {}: {e}", path.display()))
@@ -255,64 +260,176 @@ pub async fn store_write_cmd(
     .map_err(|e| format!("Task join failed: {e}"))?
 }
 
-/// The stores that hold the reader's own work, and keep a last good copy (38.0).
+/// The stores that hold the reader's own work, and keep backups (38.0; 39.0).
 ///
 /// Until 38.0 a store file that could not be read was left exactly as it was
 /// and the reader told so — safe, but the only way back was to repair the JSON
-/// by hand. Now the marks and the record keep `<name>.bak.json`: the file as it was
-/// before a write, refreshed at most every ten minutes, and only from a file
-/// that parses, so a damaged file never replaces the good copy. Conversations
-/// are not backed up: a deleted conversation must not live on beside it.
-pub const BACKED_UP: [&str; 2] = ["marks.json", "findings.json"];
+/// by hand. 38.0 kept one `<name>.bak.json`. Since 39.0 there are up to five
+/// generations, `<name>.bak.json` (newest) to `<name>.bak.4.json`, rolled at
+/// most every ten minutes and only from a file that parses — so a damaged file
+/// never becomes a backup, and a bad write noticed an hour later still has a
+/// good copy behind it.
+///
+/// The conversations are backed up too: the index, and each conversation's own
+/// file under `chats/` (three generations each, beside it). Deleting a
+/// conversation deletes its backups with it (`store_delete_cmd`), so a
+/// conversation the reader removed does not live on.
+pub const BACKED_UP: [&str; 3] = ["marks.json", "findings.json", "pagewise-v3-chats.json"];
+const BACKUP_GENERATIONS: usize = 5;
+const CHAT_BACKUP_GENERATIONS: usize = 3;
 const BACKUP_EVERY: std::time::Duration = std::time::Duration::from_secs(600);
+/// Damaged copies kept beside a store before a restore refuses to make another.
+const MAX_DAMAGED_COPIES: usize = 20;
 
-/// `findings.json` → `findings.bak.json`: a store name of its own, so the
-/// frontend can read it — finding bodies the backup still names are not pruned.
-fn backup_path(path: &Path) -> PathBuf {
+/// How many generations of backup a store name keeps, or None for none.
+fn backup_generations(name: &str) -> Option<usize> {
+    if BACKED_UP.contains(&name) {
+        Some(BACKUP_GENERATIONS)
+    } else if name.starts_with(&format!("{CHATS_DIR}/")) {
+        Some(CHAT_BACKUP_GENERATIONS)
+    } else {
+        None
+    }
+}
+
+/// `findings.bak.json`, `findings.bak.3.json`, …: a backup's name. Readable as a
+/// store (the frontend reads the record's backups so that finding bodies they
+/// still name are not pruned), never writable as one.
+pub(crate) fn is_backup_name(name: &str) -> bool {
+    let file = name.rsplit('/').next().unwrap_or(name);
+    let stem = file.strip_suffix(".json").unwrap_or(file);
+    stem.split('.').skip(1).any(|part| part == "bak")
+}
+
+/// Generation 0 is `<stem>.bak.json`, the newest; generation n is `<stem>.bak.<n>.json`.
+fn backup_path(path: &Path, generation: usize) -> PathBuf {
     let stem = path.file_stem().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
-    path.with_file_name(format!("{stem}.bak.json"))
+    if generation == 0 {
+        path.with_file_name(format!("{stem}.bak.json"))
+    } else {
+        path.with_file_name(format!("{stem}.bak.{generation}.json"))
+    }
 }
 
-fn parses(text: &str) -> bool {
-    serde_json::from_str::<serde_json::Value>(text).is_ok_and(|v| v.is_object())
+fn parse(text: &str) -> Option<serde_json::Value> {
+    serde_json::from_str::<serde_json::Value>(text)
+        .ok()
+        .filter(|v| v.is_object() || v.is_array())
 }
 
-/// Copy the file at `path` to its backup when the backup is missing or old, and the file parses.
-pub(crate) fn keep_last_good(path: &Path) {
-    let bak = backup_path(path);
-    let fresh = std::fs::metadata(&bak)
+/// How many of the reader's entries a store holds: marks or findings across
+/// documents for the record stores (`{ key: { version, docs: [{ marks: [...] }] } }`),
+/// conversations for the index (its keys, less the `pagewise:` bookkeeping),
+/// and messages for one conversation's file (an array).
+fn count_entries(value: &serde_json::Value) -> usize {
+    use serde_json::Value;
+    let doc_entries = |doc: &Value| -> usize {
+        doc.as_object()
+            .map(|d| d.values().filter_map(Value::as_array).map(Vec::len).sum())
+            .unwrap_or(0)
+    };
+    match value {
+        Value::Array(items) => items.len(),
+        Value::Object(map) => map
+            .iter()
+            .map(|(key, v)| match v.get("docs").and_then(Value::as_array) {
+                Some(docs) => docs.iter().map(doc_entries).sum(),
+                None if key.starts_with("pagewise:") => 0,
+                None => 1,
+            })
+            .sum(),
+        _ => 0,
+    }
+}
+
+/// Whether going from `old` entries to `new` loses more than half of them.
+fn drops_more_than_half(old: usize, new: usize) -> bool {
+    new.saturating_mul(2) < old
+}
+
+/// Before `path` is replaced by `next`: roll its backups and make the file as it
+/// is now the newest — when the newest is ten minutes old (or missing), or at
+/// once when `next` loses more than half of the file's entries, so the copy just
+/// before a wipe is always kept.
+///
+/// A roll is refused, and logged, when the file as it is now holds fewer than
+/// half the entries of the newest backup: after a wipe (a bug, a sync tool, a
+/// torn restore) the emptied file must not push the good generations out one
+/// roll at a time. Backups resume once the file holds at least half again.
+pub(crate) fn keep_last_good(path: &Path, next: &str, generations: usize) {
+    let Ok(text) = std::fs::read_to_string(path) else { return };
+    let Some(current) = parse(&text) else { return };
+    let now_count = count_entries(&current);
+    let next_count = parse(next).map_or(0, |v| count_entries(&v));
+    let wipe = drops_more_than_half(now_count, next_count);
+    let newest = backup_path(path, 0);
+    let fresh = std::fs::metadata(&newest)
         .and_then(|m| m.modified())
         .is_ok_and(|t| t.elapsed().is_ok_and(|age| age < BACKUP_EVERY));
-    if fresh {
+    if fresh && !wipe {
         return;
     }
-    if let Ok(text) = std::fs::read_to_string(path) {
-        if parses(&text) {
-            let _ = write_atomic(&bak, text.as_bytes());
+    let newest_count = std::fs::read_to_string(&newest).ok().and_then(|t| parse(&t)).map(|v| count_entries(&v));
+    if let Some(kept) = newest_count {
+        if drops_more_than_half(kept, now_count) {
+            eprintln!(
+                "store_io: not rolling the backups of {}: it holds {now_count} entries, the newest backup {kept}",
+                path.display()
+            );
+            return;
         }
+    }
+    for generation in (0..generations.saturating_sub(1)).rev() {
+        let from = backup_path(path, generation);
+        if from.exists() {
+            let _ = std::fs::rename(&from, backup_path(path, generation + 1));
+        }
+    }
+    if write_atomic(&newest, text.as_bytes()).is_ok() && wipe {
+        eprintln!(
+            "store_io: a write to {} drops {now_count} entries to {next_count}; the copy before it is the newest backup",
+            path.display()
+        );
     }
 }
 
-/// Put the last good copy back in place of a store file; false when there is none.
-pub(crate) fn restore_last_good(path: &Path) -> std::io::Result<bool> {
-    let Ok(text) = std::fs::read_to_string(backup_path(path)) else { return Ok(false) };
-    if !parses(&text) {
+/// `<name>.damaged`, then `<name>.damaged.1`, …: the first name not taken.
+fn free_damaged_path(path: &Path) -> Option<PathBuf> {
+    let name = path.file_name()?.to_string_lossy().into_owned();
+    (0..MAX_DAMAGED_COPIES)
+        .map(|n| if n == 0 { format!("{name}.damaged") } else { format!("{name}.damaged.{n}") })
+        .map(|candidate| path.with_file_name(candidate))
+        .find(|candidate| std::fs::symlink_metadata(candidate).is_err())
+}
+
+/// Put the newest backup that parses back in place of a store file; false when there is none.
+pub(crate) fn restore_last_good(path: &Path, generations: usize) -> std::io::Result<bool> {
+    let Some(text) = (0..generations)
+        .filter_map(|g| std::fs::read_to_string(backup_path(path, g)).ok())
+        .find(|text| parse(text).is_some())
+    else {
         return Ok(false);
-    }
+    };
     // The damaged file is kept beside it, never deleted: it is still the reader's.
-    let mut damaged = path.file_name().map(|n| n.to_os_string()).unwrap_or_default();
-    damaged.push(".damaged");
-    let _ = std::fs::copy(path, path.with_file_name(damaged));
+    // A damaged copy from an earlier restore is never written over (39.0).
+    if let Ok(damaged) = std::fs::read(path) {
+        let target = free_damaged_path(path).ok_or_else(|| {
+            std::io::Error::other(format!("{MAX_DAMAGED_COPIES} damaged copies are already kept"))
+        })?;
+        let mut file = std::fs::OpenOptions::new().write(true).create_new(true).open(&target)?;
+        file.write_all(&damaged)?;
+        file.sync_all()?;
+    }
     write_atomic(path, text.as_bytes())?;
     Ok(true)
 }
 
-/// Restore a backed-up store from its last good copy (38.0).
+/// Restore a backed-up store from its newest good backup (38.0; 39.0).
 #[tauri::command]
 pub async fn store_restore_cmd(app: AppHandle, name: String) -> Result<bool, String> {
-    if !BACKED_UP.contains(&name.as_str()) {
+    let Some(generations) = backup_generations(&name) else {
         return Ok(false);
-    }
+    };
     let path = store_path(&app, &name)?;
     tauri::async_runtime::spawn_blocking(move || {
         let file_lock = lock_for_store_path(&path);
@@ -320,7 +437,7 @@ pub async fn store_restore_cmd(app: AppHandle, name: String) -> Result<bool, Str
             Ok(g) => g,
             Err(p) => p.into_inner(),
         };
-        restore_last_good(&path).map_err(|e| format!("Failed to restore {}: {e}", path.display()))
+        restore_last_good(&path, generations).map_err(|e| format!("Failed to restore {}: {e}", path.display()))
     })
     .await
     .map_err(|e| format!("Task join failed: {e}"))?
@@ -393,6 +510,12 @@ pub async fn store_delete_cmd(app: AppHandle, names: Vec<String>) -> Result<(), 
                 Err(e) if e.kind() == std::io::ErrorKind::NotFound => {}
                 Err(e) => return Err(format!("Failed to delete {}: {e}", path.display())),
             }
+            // A deleted conversation takes its backups with it (39.0).
+            if path.parent().and_then(Path::file_name).is_some_and(|d| d == CHATS_DIR) {
+                for generation in 0..CHAT_BACKUP_GENERATIONS {
+                    let _ = std::fs::remove_file(backup_path(&path, generation));
+                }
+            }
         }
         Ok(())
     })
@@ -410,29 +533,148 @@ mod tests {
         let _ = std::fs::remove_dir_all(&dir);
         std::fs::create_dir_all(&dir).unwrap();
         let path = dir.join("marks.json");
-        // A store name of its own, which the frontend may read.
-        assert_eq!(backup_path(&path), dir.join("marks.bak.json"));
+        // A store name of its own, which the frontend may read but not write.
+        assert_eq!(backup_path(&path, 0), dir.join("marks.bak.json"));
+        assert_eq!(backup_path(&path, 3), dir.join("marks.bak.3.json"));
         assert!(store_file_name("findings.bak.json").is_some());
         // Nothing to back up yet, and nothing to restore.
-        keep_last_good(&path);
-        assert!(!backup_path(&path).exists());
-        assert!(!restore_last_good(&path).unwrap());
+        keep_last_good(&path, "{}", 5);
+        assert!(!backup_path(&path, 0).exists());
+        assert!(!restore_last_good(&path, 5).unwrap());
 
         std::fs::write(&path, r#"{"marks":{"version":1}}"#).unwrap();
-        keep_last_good(&path);
-        assert_eq!(std::fs::read_to_string(backup_path(&path)).unwrap(), r#"{"marks":{"version":1}}"#);
+        keep_last_good(&path, r#"{"marks":{"version":1}}"#, 5);
+        assert_eq!(std::fs::read_to_string(backup_path(&path, 0)).unwrap(), r#"{"marks":{"version":1}}"#);
 
         // A damaged file never replaces the good copy, even once the copy is old.
         std::fs::write(&path, "{\"marks\": tru").unwrap();
-        std::fs::remove_file(backup_path(&path)).unwrap();
-        keep_last_good(&path);
-        assert!(!backup_path(&path).exists());
-        std::fs::write(backup_path(&path), r#"{"marks":{"version":1}}"#).unwrap();
+        std::fs::remove_file(backup_path(&path, 0)).unwrap();
+        keep_last_good(&path, "{}", 5);
+        assert!(!backup_path(&path, 0).exists());
+        std::fs::write(backup_path(&path, 0), r#"{"marks":{"version":1}}"#).unwrap();
 
-        assert!(restore_last_good(&path).unwrap());
+        assert!(restore_last_good(&path, 5).unwrap());
         assert_eq!(std::fs::read_to_string(&path).unwrap(), r#"{"marks":{"version":1}}"#);
         assert_eq!(std::fs::read_to_string(dir.join("marks.json.damaged")).unwrap(), "{\"marks\": tru");
         let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// A record of `n` marks in one document, as `mark-store.ts` writes it.
+    fn marks(n: usize) -> String {
+        let list: Vec<_> = (0..n).map(|i| serde_json::json!({ "id": format!("m{i}") })).collect();
+        serde_json::json!({ "marks": { "version": 3, "docs": [{ "path": "/a.pdf", "marks": list }] } }).to_string()
+    }
+
+    /// Make a file look `minutes` old, as if the ten minutes between rolls had passed.
+    fn age(path: &Path, minutes: u64) {
+        let then = std::time::SystemTime::now() - std::time::Duration::from_secs(minutes * 60);
+        std::fs::File::options().write(true).open(path).unwrap().set_modified(then).unwrap();
+    }
+
+    /// Write `next` over `path` the way `store_write_cmd` does.
+    fn write_store(path: &Path, next: &str) {
+        keep_last_good(path, next, BACKUP_GENERATIONS);
+        write_atomic(path, next.as_bytes()).unwrap();
+    }
+
+    #[test]
+    fn keeps_five_generations_rolled_at_most_every_ten_minutes() {
+        let dir = std::env::temp_dir().join(format!("pw-gens-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let path = dir.join("marks.json");
+        std::fs::write(&path, marks(1)).unwrap();
+        for n in 2..=8 {
+            write_store(&path, &marks(n));
+            // A second write inside the ten minutes does not roll again.
+            write_store(&path, &marks(n));
+            age(&backup_path(&path, 0), 11);
+        }
+        // Newest first: the file as it was before each of the last five rolls.
+        let counts: Vec<usize> = (0..BACKUP_GENERATIONS)
+            .map(|g| count_entries(&parse(&std::fs::read_to_string(backup_path(&path, g)).unwrap()).unwrap()))
+            .collect();
+        assert_eq!(counts, vec![7, 6, 5, 4, 3]);
+        assert!(!backup_path(&path, BACKUP_GENERATIONS).exists());
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn a_wipe_keeps_the_copy_before_it_and_does_not_roll_the_good_ones_away() {
+        let dir = std::env::temp_dir().join(format!("pw-wipe-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let path = dir.join("findings.json");
+        std::fs::write(&path, marks(10)).unwrap();
+        write_store(&path, &marks(12)); // backup: 10
+        // Inside the ten minutes, a write that loses most entries still saves the copy before it.
+        write_store(&path, &marks(2)); // backup: 12, 10
+        assert_eq!(count_entries(&parse(&std::fs::read_to_string(backup_path(&path, 0)).unwrap()).unwrap()), 12);
+        assert_eq!(count_entries(&parse(&std::fs::read_to_string(backup_path(&path, 1)).unwrap()).unwrap()), 10);
+        // An hour of writes on the emptied file: no roll, the good generations stay.
+        for _ in 0..6 {
+            age(&backup_path(&path, 0), 11);
+            write_store(&path, &marks(2));
+        }
+        assert_eq!(count_entries(&parse(&std::fs::read_to_string(backup_path(&path, 0)).unwrap()).unwrap()), 12);
+        assert_eq!(count_entries(&parse(&std::fs::read_to_string(backup_path(&path, 1)).unwrap()).unwrap()), 10);
+        assert!(!backup_path(&path, 2).exists());
+        // Back to at least half: rolls resume.
+        write_store(&path, &marks(6));
+        age(&backup_path(&path, 0), 11);
+        write_store(&path, &marks(7));
+        assert_eq!(count_entries(&parse(&std::fs::read_to_string(backup_path(&path, 0)).unwrap()).unwrap()), 6);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn a_restore_takes_the_newest_good_generation_and_keeps_every_damaged_copy() {
+        let dir = std::env::temp_dir().join(format!("pw-restore-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let path = dir.join("marks.json");
+        std::fs::write(backup_path(&path, 0), "{\"torn").unwrap();
+        std::fs::write(backup_path(&path, 1), marks(4)).unwrap();
+        std::fs::write(backup_path(&path, 2), marks(3)).unwrap();
+        std::fs::write(&path, "first damage").unwrap();
+        assert!(restore_last_good(&path, 5).unwrap());
+        assert_eq!(std::fs::read_to_string(&path).unwrap(), marks(4));
+        // Damaged again: the first damaged copy is not written over.
+        std::fs::write(&path, "second damage").unwrap();
+        assert!(restore_last_good(&path, 5).unwrap());
+        assert_eq!(std::fs::read_to_string(dir.join("marks.json.damaged")).unwrap(), "first damage");
+        assert_eq!(std::fs::read_to_string(dir.join("marks.json.damaged.1")).unwrap(), "second damage");
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn backups_are_named_apart_and_never_writable_as_stores() {
+        for name in ["findings.bak.json", "marks.bak.3.json", "pagewise-v3-chats.bak.json"] {
+            assert!(is_backup_name(name), "{name}");
+        }
+        for name in ["findings.json", "backup.json", "bak.json", "marks.baker.json", "chats/0f8fad5b-d9cb.json"] {
+            assert!(!is_backup_name(name), "{name}");
+        }
+        // A conversation's backups are not even store names: invisible to the
+        // directory listing, so the orphan sweep never sees them.
+        let chat = PathBuf::from("chats/0f8fad5b-d9cb-469f-a165-70867728950e.json");
+        let bak = backup_path(&chat, 1);
+        assert_eq!(store_file_name(&bak.to_string_lossy().replace('\\', "/")), None);
+        assert_eq!(backup_generations("chats/0f8fad5b-d9cb-469f-a165-70867728950e.json"), Some(CHAT_BACKUP_GENERATIONS));
+        assert_eq!(backup_generations("pagewise-v3-chats.json"), Some(BACKUP_GENERATIONS));
+        assert_eq!(backup_generations("settings.json"), None);
+    }
+
+    #[test]
+    fn entries_are_counted_per_store_shape() {
+        assert_eq!(count_entries(&parse(&marks(3)).unwrap()), 3);
+        let index = serde_json::json!({ "/a.pdf": { "sidecar": "x" }, "/b.pdf": { "sidecar": "y" }, "pagewise:saved-at": {} });
+        assert_eq!(count_entries(&index), 2);
+        assert_eq!(count_entries(&serde_json::json!([1, 2, 3, 4])), 4);
+        assert!(drops_more_than_half(10, 4));
+        assert!(!drops_more_than_half(10, 5));
+        assert!(drops_more_than_half(1, 0));
+        assert!(!drops_more_than_half(0, 0));
     }
 
     #[test]

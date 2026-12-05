@@ -134,6 +134,8 @@ export function installTauriMock({ pdfB64, doc, apiKey, settings, files: seedFil
   // harness can read back what would have reached the disk.
   const ocrCache = new Map();
   window.__HARNESS_OCR_CACHE__ = ocrCache;
+  // Model requests in flight, by the app's id, for `model_request_cancel` (39.0).
+  const modelRequests = new Map();
 
   // Tauri v2 routes unlisten through its own global, not through INTERNALS.
   window.__TAURI_EVENT_PLUGIN_INTERNALS__ = { unregisterListener: () => {} };
@@ -155,6 +157,9 @@ export function installTauriMock({ pdfB64, doc, apiKey, settings, files: seedFil
       const id = Math.floor(Math.random() * 1e9);
       window[`_tauriCb${id}`] = cb;
       return id;
+    },
+    unregisterCallback: (id) => {
+      delete window[`_tauriCb${id}`];
     },
     convertFileSrc: (p) => `about:blank#${p}`,
     invoke: async (cmd, args) => {
@@ -188,14 +193,67 @@ export function installTauriMock({ pdfB64, doc, apiKey, settings, files: seedFil
             rect,
           }));
         }
-        case "read_file_bytes":
-          return Array.from(bytes(pdfB64));
+        // Streamed through a channel since 39.0: a `{ len }` header, the bytes, then the length.
+        case "read_file_bytes": {
+          const data = bytes(pdfB64);
+          const channel = args?.onChunk;
+          if (!channel?.onmessage) return Array.from(data);
+          channel.onmessage({ len: data.length });
+          channel.onmessage(data.buffer);
+          return data.length;
+        }
         case "file_stamp_cmd":
           return "harness-stamp";
         case "extract_region_cmd":
           return { text: "", table: null, latex: null };
-        case "get_api_key":
-          return apiKey ?? "";
+        // The key stays in Rust since 39.0: the webview learns only whether one is stored.
+        case "has_api_key":
+          return !!apiKey;
+        case "adopt_api_key":
+          return true;
+        case "set_api_key":
+        case "delete_api_key":
+          return null;
+        // Model requests go through Rust since 39.0. The harness stands in with
+        // a real `fetch` from the page, so Playwright's routes still answer it,
+        // and adds the seeded key where Rust would add the stored one.
+        case "model_request": {
+          const { request, onEvent } = args ?? {};
+          const controller = new AbortController();
+          modelRequests.set(request.id, controller);
+          const headers = new Headers(request.headers ?? []);
+          headers.delete("authorization");
+          const key = request.apiKey ?? apiKey;
+          if (key && request.provider !== "ollama") headers.set("authorization", `Bearer ${key}`);
+          (async () => {
+            try {
+              const res = await fetch(request.url, {
+                method: request.method,
+                headers,
+                body: request.body ?? undefined,
+                signal: controller.signal,
+              });
+              onEvent.onmessage({ status: res.status, statusText: res.statusText, headers: [...res.headers.entries()] });
+              if (res.body) {
+                const reader = res.body.getReader();
+                for (;;) {
+                  const { done, value } = await reader.read();
+                  if (done) break;
+                  onEvent.onmessage(value.slice().buffer);
+                }
+              }
+              onEvent.onmessage({ end: true });
+            } catch (err) {
+              if (!controller.signal.aborted) onEvent.onmessage({ error: String(err?.message ?? err) });
+            } finally {
+              modelRequests.delete(request.id);
+            }
+          })();
+          return null;
+        }
+        case "model_request_cancel":
+          modelRequests.get(args?.id)?.abort();
+          return null;
         case "file_identity_cmd":
           return identity ?? "";
         case "ocr_cache_read":

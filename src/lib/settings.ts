@@ -1,6 +1,6 @@
 import { createAtomicStore, type StoreHandle } from "./atomic-store";
 import { createStoreRuntime } from "./json-store";
-import { getApiKey, setApiKey, deleteApiKey } from "./api-key-store";
+import { adoptApiKey, deleteApiKey, hasApiKey, isRealKey, setApiKey, STORED_KEY_PLACEHOLDER } from "./api-key-store";
 import {
   ALL_PROVIDER_IDS,
   DEFAULT_SETTINGS,
@@ -51,6 +51,25 @@ type StoredPayload = LegacyPayload;
 
 type KeychainGet = (provider: ProviderId) => Promise<string>;
 type KeychainSet = (provider: ProviderId, key: string) => Promise<void>;
+/** Store `mirror` unless the keychain holds a different key; true when it now holds `mirror`. */
+type KeychainAdopt = (provider: ProviderId, mirror: string) => Promise<boolean>;
+
+/**
+ * The keychain as the webview sees it since 39.0: whether a key is stored, as
+ * the placeholder or "", never the key — `model_request` in Rust adds it.
+ */
+const storedKeyStandIn: KeychainGet = async (provider) =>
+  (await hasApiKey(provider)) ? STORED_KEY_PLACEHOLDER : "";
+
+/** The adopt a test keychain of `get`/`set` implies — what Rust's `adopt_api_key` does. */
+function adoptVia(get: KeychainGet, set: KeychainSet): KeychainAdopt {
+  return async (provider, mirror) => {
+    const existing = (await get(provider)).trim();
+    if (existing && existing !== mirror) return false;
+    if (!existing) await set(provider, mirror);
+    return true;
+  };
+}
 
 /**
  * The store handle and the write lock, exactly as every other store takes them
@@ -97,8 +116,9 @@ function forgetSessionKey(provider?: ProviderId): void {
 
 /** In-memory store + injectable keychain for unit tests. */
 let memoryStore: { value: StoredPayload | null } | null = null;
-let keychainGet: KeychainGet = getApiKey;
+let keychainGet: KeychainGet = storedKeyStandIn;
 let keychainSet: KeychainSet = setApiKey;
+let keychainAdopt: KeychainAdopt = adoptApiKey;
 
 /**
  * Test seam: swap the Tauri store for an in-memory one and inject a fake keychain.
@@ -113,8 +133,9 @@ export function __resetSettingsStoreForTests(opts?: {
   runtime.resetLock();
   keychainBlockedThisSession = false;
   forgetSessionKey();
-  keychainGet = opts?.keychain?.get ?? getApiKey;
+  keychainGet = opts?.keychain?.get ?? storedKeyStandIn;
   keychainSet = opts?.keychain?.set ?? setApiKey;
+  keychainAdopt = opts?.keychain ? adoptVia(keychainGet, keychainSet) : adoptApiKey;
 }
 
 /** Test helper: inspect the raw persisted payload (including plaintext mirrors). */
@@ -300,11 +321,7 @@ async function migrateToV3(raw: StoredPayload | null): Promise<LlmStoreV3> {
     const mirror = keys[provider];
     if (typeof mirror !== "string" || !mirror.trim()) continue;
     try {
-      const existing = (await keychainGet(provider)).trim();
-      if (existing && existing !== mirror) continue; // a different key: leave the mirror alone
-      if (!existing) {
-        await keychainSet(provider, mirror);
-      }
+      if (!(await keychainAdopt(provider, mirror.trim()))) continue; // a different key: leave the mirror alone
       delete keys[provider];
       keyStored[provider] = true;
       sessionKeys.set(provider, mirror);
@@ -413,11 +430,7 @@ async function readPayload(): Promise<LlmStoreV3> {
  */
 async function moveMirrorToKeychain(provider: ProviderId, mirror: string): Promise<boolean> {
   try {
-    const existing = (await keychainGet(provider)).trim();
-    if (existing && existing !== mirror) return false;
-    if (!existing) {
-      await keychainSet(provider, mirror);
-    }
+    if (!(await keychainAdopt(provider, mirror))) return false;
     sessionKeys.set(provider, mirror);
     return true;
   } catch {
@@ -457,7 +470,8 @@ async function persistApiKey(provider: ProviderId, apiKey: string): Promise<bool
   forgetSessionKey(provider);
   try {
     await keychainSet(provider, trimmed);
-    sessionKeys.set(provider, trimmed);
+    // Not cached here (39.0): the next read asks the keychain, which answers
+    // with the placeholder — the typed key does not stay in the webview.
     return true;
   } catch {
     return false;
@@ -677,10 +691,16 @@ export async function saveProviderProfile(
   const nextProfile = normalizeProfile(provider, { ...profileFor(payload, provider), ...patch });
   payload.profiles[provider] = nextProfile;
 
-  let resolvedKey = apiKey;
+  // The placeholder stands for the key already stored: keeping it is not a change (39.0).
+  let resolvedKey = apiKey !== undefined && apiKey.trim() && !isRealKey(apiKey) ? undefined : apiKey;
   if (resolvedKey !== undefined && resolvedKey.trim()) {
     const keychainOk = await persistApiKey(provider, resolvedKey);
     await writePayload(payload, { provider, apiKey: resolvedKey, keychainOk });
+    // Stored: from here the webview holds the placeholder, not what was typed.
+    if (keychainOk) {
+      keychainBlockedThisSession = false;
+      resolvedKey = await loadApiKey(provider);
+    }
   } else if (resolvedKey === undefined) {
     // The reader kept the key they already had. If that key is a plaintext
     // mirror the keychain once refused, this is the second exit (20.0): the
