@@ -311,6 +311,8 @@ button.pages-read-chip:hover
 .outline-list
 .outline-item
 .outline-item:hover
+.outline-fold
+.outline-fold:hover
 .outline-title
 .outline-page
 .outline-item:has(.outline-summary)
