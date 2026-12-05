@@ -19,10 +19,12 @@ Installers for every release are published on [GitHub Releases](https://github.c
 - **First a reader, instant on open** — Smooth virtualized scrolling, **Comfortable Fit**, **Fit Page** (`⌘9`), cursor-anchored trackpad pinch-to-zoom, reader **Back / Forward** history (`Alt+←` / `Alt+→`), printed page labels (`iv`, `A-3`), internal GoTo links, top-right non-blocking search (`⌘F`, `Enter` / `⇧Enter` / `⌘G`) with BM25 related-page fallback, session-only in-memory password unlock for encrypted PDFs, and **Dark**, **Light**, **Paper**, and **Night** reading modes.
 - **Scanned pages you can select, search, and cite** — Local OCR (PP-OCRv6 in Rust, English and Chinese with one model, offline) populates a geometry-calibrated text layer over rotated and cropped scanned pages so you can drag-select text, highlight passages across page breaks, search, and verify citations without spending a cloud call.
 - **The Living Margin** — Close the assistant column (or enter **Zen**, `⌘⇧F`) and keep asking from the compact floating bar: live tool progress, mid-run steering, uncited summary cards, and cited passages stream directly into the page's outer margin with colour-coded verification ties.
-- **Citations checked in the run** — Every factual sentence cites its page and verbatim wording (`〔p12 "…"〕`). PageWise locates those words on the page — handling Markdown formatting, ligatures, hyphenated line breaks, multi-column tables and struck-out revisions — and checks that the sentence's figures, units and dates are in the quoted passage. When a quote does not hold, the assistant gets one more step, in the same answer, to read the page and correct it.
+- **Citations checked in the run** — Every factual sentence cites its page and verbatim wording (`〔p12 "…"〕`). PageWise locates those words on the page — handling Markdown formatting, ligatures, hyphenated line breaks, multi-column tables and struck-out revisions — and checks that the sentence's figures, units and dates are in the quoted passage. When a quote does not hold, the assistant gets one more step, in the same answer, to read the page — and its correction replaces the sentence it corrects.
+- **Long documents** — A book-length PDF is searched by relevance, not page order: a section whose heading carries the words comes first, the table of contents last, and every hit says which section it is in. Ask about the whole of a 300-page document and the assistant builds a **section map** — a line or two per section, with its pages, written once by your model from each section's own text and kept for that document — then reads the parts the question turns on. The map also appears under each entry in the outline sidebar.
+- **Answers in your language** — Ask in Chinese about an English contract (or the reverse) and the answer comes back in the language you asked in, with the quotes left in the document's own words.
 - **Marks, Regions & the Record** — Highlight text or drag a region box (`[Ask about this] [Mark]`), attach notes right in the margin, and keep verified conclusions in the **Record** ledger — persisted locally and carried across file renames/moves by content fingerprint.
 - **Three clean exports** — **Report (`.md`)** with findings, trust status, and marks; **PDF with evidence** writing highlights and pop-up notes directly into a standard PDF copy; and **Conversation (`.md`)** (plus **CSV with sources** under any cited table).
-- **Providers & privacy** — First-run setup is a 2×2 grid (**OpenAI**, **DeepSeek**, **OpenRouter**, **Ollama (local)**) plus custom OpenAI-compatible endpoints, verified before saving. API keys live in the **OS Keychain** (macOS Keychain / Windows Credential Manager / Linux Secret Service). Zero telemetry; update checks in **Settings → About** run only when clicked.
+- **Providers & privacy** — First-run setup is a 2×2 grid (**OpenAI**, **DeepSeek**, **OpenRouter**, **Ollama (local)**) plus custom OpenAI-compatible endpoints, verified before saving. API keys live in Windows Credential Manager or the Linux Secret Service; on macOS, where the app is not notarized, in an owner-only file in the app's data folder (see [docs/SECURITY.md](docs/SECURITY.md)). Zero telemetry; at most once a day the app asks GitHub whether a newer release exists, and offers its page.
 
 ## Prerequisites (building from source)
 
@@ -42,11 +44,11 @@ npm run tauri dev
 
 ## Configuration
 
-Everything lives in one Settings drawer across three groups:
+Everything lives in one Settings page across three groups:
 
-- **Appearance & language** — Dark, Light, **Paper** (warm sepia page & chrome), **Night** (smart dark-page mode), or System; English and 简体中文.
-- **Reading** — Reading text scale, local OCR for scanned pages, cloud scan budget (`Off` / `Auto` / `All`) and the extracted-text cache.
-- **Assistant** — Model preset (`Automatic` by default) and current-page screenshot toggle; **Advanced** holds provider switching, API keys, custom endpoints, scan model, extended thinking, and connection testing.
+- **Appearance** — Dark, Light, **Paper** (warm sepia page & chrome), **Night** (smart dark-page mode), or System; English and 简体中文.
+- **Reading** — Reading text scale, local OCR for scanned pages, pages read in the cloud (`Off` / `Auto` / `All`), and the text already read from pages (with the section maps), which can be cleared.
+- **Assistant** — The assistant model, **Think longer before answering**, and **Connection**: provider, API key, custom endpoint, scan model, and a connection test.
 
 See [docs/SECURITY.md](docs/SECURITY.md) for credential storage details.
 
@@ -81,7 +83,7 @@ Or attempt to open PageWise once, then open **System Settings → Privacy & Secu
 React 19 UI  →  PagewiseChatTransport + ToolLoopAgent (Vercel AI SDK)
              →  Tauri invoke  →  Rust (pdf-inspector, lopdf annotations, atomic stores, grants,
                                      local OCR: PDFium + PP-OCRv6 on ONNX Runtime)
-             →  OS Keychain   →  API keys (per provider)
+             →  Credential Manager / Secret Service / owner-only vault (macOS)  →  API keys
 ```
 
 ## Contributing & License

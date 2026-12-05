@@ -54,6 +54,8 @@ import { PreviewToolbar } from "../../components/PreviewToolbar";
 import { ThumbnailSidebar } from "../../components/ThumbnailSidebar";
 import { OutlineSidebar } from "../../components/OutlineSidebar";
 import { usableOutline } from "../../lib/outline-nav";
+import { sectionMapFor, subscribeSectionMaps } from "../../lib/section-map-store";
+import { pageSpan } from "../../document/section-map";
 import { DocumentSearch } from "../../components/DocumentSearch";
 import { Tabs } from "../../components/ui/Tabs";
 import type { AnswerNote, PageCitation } from "../../lib/page-citations";
@@ -159,6 +161,8 @@ function PreviewPaneInner({
     reading?: boolean;
   } | null>(null);
   const markRevision = useMarkRevision(doc.path);
+  // The section map, once the assistant has built one (38.0): each section's line under its outline entry.
+  const sectionMap = useSyncExternalStore(subscribeSectionMaps, () => sectionMapFor(doc.path, doc.identity, doc.stamp ?? ""));
   // What the reader searched for when they jumped here, so the hit can be
   // marked on the page. Forgotten as soon as they navigate away from it — see
   // `useSearchHit`, which is where that rule lives.
@@ -1074,7 +1078,13 @@ function PreviewPaneInner({
 
   // Recovered from the page text when the document was opened; a document with
   // no headings simply has no tab to switch to.
-  const outline = usableOutline(doc.outline, doc.totalPages);
+  const bookmarks = usableOutline(doc.outline, doc.totalPages);
+  // A document with no headings still gets an outline once it has a map: its runs of pages.
+  const outline =
+    bookmarks.length > 0
+      ? bookmarks
+      : (sectionMap ?? []).map((s) => ({ title: s.title || t("preview.sectionPages", { pages: pageSpan(s) }), page: s.from, level: 1 }));
+  const sectionSummaries = new Map((sectionMap ?? []).filter((s) => s.summary).map((s) => [s.from, s.summary]));
   // Derived together, so the two cannot disagree — see `sidebar-tabs.ts` for
   // the two-tabs-selected-at-once bug that is about.
   const { showOutline } = sidebarTabState(sidebarTab, outline.length > 0);
@@ -1109,6 +1119,7 @@ function PreviewPaneInner({
         (showOutline ? (
           <OutlineSidebar
             outline={outline}
+            summaries={sectionSummaries}
             currentPage={page}
             pageLabels={doc.pageLabels}
             tabs={sidebarTabs}

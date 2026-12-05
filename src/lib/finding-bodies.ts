@@ -132,10 +132,22 @@ export async function externalizeBodies<T extends { findings: Finding[] }>(docs:
   }));
 }
 
-/** Drop the bodies no kept document references any more. */
+/**
+ * Drop the bodies no kept document references any more — nor the last good
+ * copy of the record (38.0): restoring it must bring back its kept answers too.
+ */
 export async function pruneBodies<T extends { findings: Finding[] }>(docs: T[]): Promise<void> {
   const keep = new Set<string>();
   for (const doc of docs) for (const finding of doc.findings) keep.add(finding.id);
+  const backup = await readStoreFile(FINDINGS_BACKUP).catch(() => null);
+  // A backup that cannot be read or parsed protects nothing, and stops nothing.
+  if (typeof backup === "string") {
+    try {
+      collectFindingIds(JSON.parse(backup), keep);
+    } catch {
+      // Not JSON: the backup is skipped, as a restore would skip it.
+    }
+  }
   const names = await listStoreDir(BODIES_DIR);
   const orphans = names.filter((name) => !keep.has(idOf(name)));
   if (orphans.length === 0) return;
@@ -146,6 +158,26 @@ export async function pruneBodies<T extends { findings: Finding[] }>(docs: T[]):
     stored.delete(id);
     pending.delete(id);
   }
+}
+
+/** The record's last good copy (`store_io.rs`, `keep_last_good`). */
+const FINDINGS_BACKUP = "findings.bak.json";
+
+/** Every finding id in a stored record, wherever its documents sit in the file. */
+function collectFindingIds(value: unknown, into: Set<string>, depth = 0): void {
+  if (depth > 8 || !value || typeof value !== "object") return;
+  if (Array.isArray(value)) {
+    for (const v of value) collectFindingIds(v, into, depth + 1);
+    return;
+  }
+  const obj = value as Record<string, unknown>;
+  if (Array.isArray(obj.findings)) {
+    for (const f of obj.findings) {
+      const id = (f as { id?: unknown } | null)?.id;
+      if (typeof id === "string") into.add(id);
+    }
+  }
+  for (const [k, v] of Object.entries(obj)) if (k !== "findings" || !Array.isArray(v)) collectFindingIds(v, into, depth + 1);
 }
 
 function withoutBody(finding: Finding): Finding {

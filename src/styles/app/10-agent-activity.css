@@ -123,3 +123,21 @@
   font-variant-numeric: tabular-nums;
   color: var(--text-muted);
 }
+
+/* A section map's line under its outline entry (38.0): below the title, the full width, three lines at most. */
+.outline-item:has(.outline-summary) {
+  flex-wrap: wrap;
+}
+
+.outline-summary {
+  order: 3;
+  flex-basis: 100%;
+  margin-top: 2px;
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 3;
+  overflow: hidden;
+  white-space: normal;
+  color: var(--text-muted);
+  line-height: 1.4;
+}

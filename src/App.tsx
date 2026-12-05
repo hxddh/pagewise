@@ -1,6 +1,7 @@
 import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import { ToastProvider, useToast } from "./hooks/useToast";
 import { subscribeStoreProblem, subscribeStoreUnreadable, subscribeWriteHealth } from "./lib/store-health";
+import { BACKED_UP_STORES, restoreStoreFile } from "./lib/atomic-store";
 import { useWorkbench } from "./session/useWorkbench";
 import { useI18n } from "./i18n";
 import { openUrl } from "@tauri-apps/plugin-opener";
@@ -168,7 +169,22 @@ function AppContent() {
   useEffect(
     () =>
       subscribeStoreUnreadable((store) =>
-        showToast(t("toast.storeUnreadable", { file: store.file }), "error"),
+        showToast(
+          t("toast.storeUnreadable", { file: store.file }),
+          "error",
+          // The marks and the record keep a last good copy (38.0): one press puts it back and reloads.
+          BACKED_UP_STORES.includes(store.file)
+            ? {
+                label: t("toast.storeRestore"),
+                onClick: () => {
+                  void restoreStoreFile(store.file).then(
+                    (restored) => (restored ? window.location.reload() : showToast(t("toast.storeRestoreNone", { file: store.file }), "error")),
+                    () => showToast(t("toast.storeRestoreNone", { file: store.file }), "error"),
+                  );
+                },
+              }
+            : undefined,
+        ),
       ),
     [showToast, t],
   );

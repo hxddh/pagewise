@@ -368,7 +368,10 @@ describe("scale changes (20.0)", () => {
     const scroller = container.querySelector(".pdf-scroller")! as HTMLDivElement;
     await waitFor(() => expect(mountedPages(container).length).toBeGreaterThan(0));
 
-    const pageStride = Math.round((792 * (VIEWPORT_W - 24 - 188)) / 612) + 16;
+    const pageStride = Math.round((792 * (VIEWPORT_W - 24 - 240)) / 612) + 16;
+    // The column's width is settled before the reader scrolls: the fit to it moves the page once.
+    await waitFor(() => expect((container.querySelector(".pdf-page-slot") as HTMLElement).style.width).toBe(`${VIEWPORT_W - 24 - 240}px`));
+    await frame();
     scrollTo(scroller, pageStride * 6 + 200);
     await frame();
     await waitFor(() => expect(mountedPages(container)).toContain(7));

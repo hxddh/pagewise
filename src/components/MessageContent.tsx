@@ -298,7 +298,7 @@ function MessageContentInner({
         const count = said.split("\n").filter((l) => l.startsWith("- ")).length;
         return (
           <p key={index} className="message-steer">
-            <span className="message-steer-label">{t("agent.citationCheck", { count })}</span>
+            <span className="message-steer-label">{t(live ? "agent.citationCheck" : "agent.citationCorrected", { count })}</span>
           </p>
         );
       }

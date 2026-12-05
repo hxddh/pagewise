@@ -11,7 +11,7 @@
  * past the renderer.
  */
 
-export type OpenErrorKind = "encrypted" | "damaged" | "tooLarge" | "unsupported" | "missing";
+export type OpenErrorKind = "encrypted" | "damaged" | "tooLarge" | "unsupported" | "missing" | "timeout";
 
 export interface OpenError {
   kind: OpenErrorKind;
@@ -29,6 +29,8 @@ const CODES: Record<string, OpenErrorKind> = {
   "file-too-large": "tooLarge",
   "unsupported-type": "unsupported",
   "file-missing": "missing",
+  // Not from Rust: `pdf.ts` gives up waiting on an open with this code (38.0).
+  "open-timeout": "timeout",
 };
 
 /** pdf.js exception names (`PasswordException`, `InvalidPDFException`). */
@@ -79,5 +81,7 @@ export function openErrorMessage(e: unknown, t: Translate): string | null {
       return t("errors.unsupportedFile");
     case "missing":
       return t("errors.fileMissing");
+    case "timeout":
+      return t("errors.openTimeout");
   }
 }

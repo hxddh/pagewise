@@ -47,3 +47,139 @@ describe("citations checked in the run that wrote them (v33)", () => {
     expect(citationCheckMessage([p!])).toContain("does not state $500");
   });
 });
+
+import { applyCitationFixes, replaceSentence } from "./run-citation-check";
+
+describe("corrections in place (38.0)", () => {
+  const check = { type: "steering-message", id: "citation-check:1", text: undefined };
+
+  it("replaces the sentence that carried the citation, and drops the correction lines", () => {
+    const parts = [
+      { type: "text", text: "The term is two years 〔p3 \"two years\"〕. The fee is 5% 〔p4 \"five percent\"〕. Done." },
+      check,
+      { type: "text", text: "Corrected:\n- 〔p4 \"five percent\"〕 → The fee is 7% 〔p4 \"seven percent\"〕." },
+    ];
+    const out = applyCitationFixes(parts);
+    expect(out).toHaveLength(2);
+    expect(out[0]!.text).toBe("The term is two years 〔p3 \"two years\"〕. The fee is 7% 〔p4 \"seven percent\"〕. Done.");
+  });
+
+  it("works on CJK sentences and table cells", () => {
+    expect(replaceSentence("合同总价为五百万元〔p2 \"五百万\"〕。其他条款不变。", "〔p2 \"五百万\"〕", "合同总价为四百三十六万八千元〔p2 \"肆佰叁拾陆万捌仟元\"〕。"))
+      .toBe("合同总价为四百三十六万八千元〔p2 \"肆佰叁拾陆万捌仟元\"〕。其他条款不变。");
+    expect(replaceSentence("| Fee | 5% 〔p4 \"5%\"〕 |\n", "〔p4 \"5%\"〕", "7% 〔p4 \"7%\"〕"))
+      .toBe("| Fee | 7% 〔p4 \"7%\"〕 |\n");
+  });
+
+  it("removes a statement that cannot be supported", () => {
+    expect(replaceSentence("A holds 〔p1 \"a\"〕. B holds 〔p9 \"b\"〕. C holds.", "〔p9 \"b\"〕", "")).toBe("A holds 〔p1 \"a\"〕. C holds.");
+  });
+
+  it("does not end a sentence at an abbreviation's period", () => {
+    const raw = "〔p3 \"fee\"〕";
+    expect(replaceSentence(`Intro. The fee is $500 under Art. 5 ${raw}. Next.`, raw, "")).toBe("Intro. Next.");
+    expect(replaceSentence(`Intro. The fee is $500 under Art. 5 ${raw}. Next.`, raw, `The fee is $400 ${raw}.`)).toBe(
+      `Intro. The fee is $400 ${raw}. Next.`,
+    );
+    expect(replaceSentence(`Intro. The fee ${raw} applies, e.g. to filings. Next.`, raw, "")).toBe("Intro. Next.");
+  });
+
+  it("takes in the sentence before a citation placed after its stop", () => {
+    expect(replaceSentence("前言。费用为500元。〔p3 \"费用\"〕其他不变。", "〔p3 \"费用\"〕", "费用为350元〔p3 \"350元\"〕。"))
+      .toBe("前言。费用为350元〔p3 \"350元\"〕。其他不变。");
+    expect(replaceSentence("Intro. The fee is $500. 〔p3 \"fee\"〕 Next.", "〔p3 \"fee\"〕", "")).toBe("Intro. Next.");
+  });
+
+  it("replaces the whole sentence when the citation sits inside it", () => {
+    expect(replaceSentence('Intro. The fee is $500 〔p3 "fee"〕 per year. Next.', '〔p3 "fee"〕', 'The fee is $350 per year 〔p3 "350"〕.'))
+      .toBe('Intro. The fee is $350 per year 〔p3 "350"〕. Next.');
+    expect(replaceSentence('Intro. The fee is $500 〔p3 "fee"〕 per year. Next.', '〔p3 "fee"〕', "")).toBe("Intro. Next.");
+    expect(replaceSentence("| Fee | 5% 〔p4 \"5%\"〕 a year |\n", "〔p4 \"5%\"〕", "7% a year 〔p4 \"7%\"〕"))
+      .toBe("| Fee | 7% a year 〔p4 \"7%\"〕 |\n");
+  });
+
+  it("does not take a stop inside another citation's quote for the sentence's end", () => {
+    const text = 'The fee is $500 〔p3 "fee"〕 〔p4 "Annual fee. Tax included."〕. Next.';
+    expect(replaceSentence(text, '〔p3 "fee"〕', 'The fee is $350 〔p3 "350"〕.')).toBe('The fee is $350 〔p3 "350"〕. Next.');
+    expect(replaceSentence(text, '〔p4 "Annual fee. Tax included."〕', "")).toBe("Next.");
+  });
+
+  it("gives each correction line its own occurrence of a shared citation", () => {
+    const parts = [
+      { type: "text", text: 'The fee is $500 〔p3 "fee"〕. The renewal fee is $500 〔p3 "fee"〕.' },
+      check,
+      { type: "text", text: '〔p3 "fee"〕 → The fee is $350 〔p3 "fee"〕.\n〔p3 "fee"〕 → The renewal fee is $350 〔p3 "fee"〕.' },
+    ];
+    expect(applyCitationFixes(parts)[0]!.text).toBe('The fee is $350 〔p3 "fee"〕. The renewal fee is $350 〔p3 "fee"〕.');
+  });
+
+  it("corrects the occurrence the check named, not an earlier twin that holds", () => {
+    const parts = [
+      { type: "text", text: 'The setup fee is $350 〔p3 "fee is $350"〕. The renewal fee is $500 〔p3 "fee is $350"〕.' },
+      check,
+      { type: "text", text: '〔p3 "fee is $350"〕 (occurrence 2) → The renewal fee is $350 〔p3 "fee is $350"〕.' },
+    ];
+    expect(applyCitationFixes(parts)[0]!.text).toBe('The setup fee is $350 〔p3 "fee is $350"〕. The renewal fee is $350 〔p3 "fee is $350"〕.');
+  });
+
+  it("counts occurrences in the step the check read, wherever the next step starts", () => {
+    const fix = { type: "text", text: '〔p3 "a"〕 (occurrence 1) → B 〔p3 "b"〕.' };
+    const earlier = { type: "text", text: 'Earlier step 〔p3 "a"〕.' };
+    const answer = { type: "text", text: 'A 〔p3 "a"〕.' };
+    const s: { type: string; text?: string } = { type: "step-start" };
+    for (const parts of [[s, earlier, s, answer, check, s, fix], [s, earlier, s, answer, s, check, fix]]) {
+      const out = applyCitationFixes(parts);
+      expect(out[1]!.text).toBe('Earlier step 〔p3 "a"〕.');
+      expect(out[3]!.text).toBe('B 〔p3 "b"〕.');
+    }
+  });
+
+  it("names the occurrence in the check's note when a citation has twins", () => {
+    const note = citationCheckMessage([{ raw: '〔p3 "x"〕', occurrence: 2, why: "not on the page" }, { raw: '〔p4 "y"〕', why: "not on the page" }]);
+    expect(note).toContain('- 〔p3 "x"〕 (occurrence 2): not on the page');
+    expect(note).toContain('- 〔p4 "y"〕: not on the page');
+  });
+
+  it("takes in the sentence before a group of citations after its stop", () => {
+    expect(replaceSentence('The fee is $500.〔p3 "fee"〕 〔p4 "bad"〕 Next.', '〔p4 "bad"〕', 'The fee is $350.〔p4 "350"〕'))
+      .toBe('The fee is $350.〔p4 "350"〕 Next.');
+    expect(replaceSentence('A holds 〔p1 "a"〕 〔p2 "b"〕. Next.', '〔p2 "b"〕', "")).toBe("Next.");
+  });
+
+  it("reads a correction whose quote holds a document number in brackets", () => {
+    const parts = [
+      { type: "text", text: '依据财税文件免税〔p3 "财税〔2024〕3号"〕。其他不变。' },
+      check,
+      { type: "text", text: '〔p3 "财税〔2024〕3号"〕 → 依据财税〔2024〕3号减半征收〔p3 "减半征收"〕。' },
+    ];
+    const out = applyCitationFixes(parts);
+    expect(out).toHaveLength(2);
+    expect(out[0]!.text).toBe('依据财税〔2024〕3号减半征收〔p3 "减半征收"〕。其他不变。');
+  });
+
+  it("sees a stop behind closing Markdown", () => {
+    expect(replaceSentence('**The fee is $500.**〔p3 "fee"〕 Next.', '〔p3 "fee"〕', "Fixed.")).toBe("Fixed. Next.");
+    expect(replaceSentence('Intro.** The fee is $500 〔p3 "fee"〕 a year.** Next.', '〔p3 "fee"〕', "Fixed.")).toBe("Intro.** Fixed. Next.");
+  });
+
+  it("keeps a sentence whose stop comes right before its citation", () => {
+    expect(replaceSentence('The term is two years.〔p2 "two years"〕 The fee is $500.〔p3 "fee"〕', '〔p3 "fee"〕', 'The fee is $350.〔p3 "350"〕'))
+      .toBe('The term is two years.〔p2 "two years"〕 The fee is $350.〔p3 "350"〕');
+  });
+
+  it("leaves what it cannot place where it was written", () => {
+    const parts = [
+      { type: "text", text: "X 〔p1 \"x\"〕." },
+      check,
+      { type: "text", text: "〔p7 \"nowhere\"〕 → Y 〔p7 \"y\"〕.\nAlso note the annex." },
+    ];
+    const out = applyCitationFixes(parts);
+    expect(out[0]!.text).toBe("X 〔p1 \"x\"〕.");
+    expect(out[2]!.text).toContain("nowhere");
+  });
+
+  it("changes nothing without a citation check", () => {
+    const parts = [{ type: "text", text: "〔p1 \"a\"〕 → b" }];
+    expect(applyCitationFixes(parts)).toEqual(parts);
+  });
+});

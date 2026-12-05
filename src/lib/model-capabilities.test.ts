@@ -144,7 +144,9 @@ describe("Gemma 4, thinking capability, and context budgets (v25)", () => {
     // A 200k model keeps 80k tokens of what it read whole, not ~18k (v33).
     expect(runKeepRecentTokens("openrouter", "anthropic/claude-sonnet-4.5")).toBe(80_000);
     expect(runTokenBudget("deepseek", "deepseek-v4-flash")).toBe(120_000);
-    expect(runKeepRecentTokens("ollama", "qwen3:8b")).toBe(8_000);
-    expect(runTokenBudget("ollama", "qwen3:8b")).toBe(50_000);
+    // A local model reads within the num_ctx Ollama gives it, not 50k in 32k (38.0).
+    expect(runKeepRecentTokens("ollama", "qwen3:8b")).toBe(13_107);
+    expect(runTokenBudget("ollama", "qwen3:8b")).toBe(18_022);
+    expect(runTokenBudget("openai", "some-unknown-model")).toBe(18_022);
   });
 });

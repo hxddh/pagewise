@@ -198,6 +198,11 @@ jobs:
       # of 150 located claims is set on the corpus plus these two third-party
       # documents, and without them the same run locates 121 and fails. They are
       # pinned by SHA-256, so every run measures the same bytes.
+      # The long documents (38.0): one is a public-domain Chinese text that
+      # `fetch-long.mjs` sets as a PDF with Chromium, with a CJK font.
+      - name: Install Chromium for setting the long Chinese document
+        run: npx playwright install --with-deps chromium
+
       - name: Fetch the third-party documents the evaluation corpus includes
         run: npm run eval:fetch
 

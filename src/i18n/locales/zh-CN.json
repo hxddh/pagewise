@@ -116,7 +116,8 @@
     "previousMatch": "上一处匹配",
     "nextMatch": "下一处匹配",
     "askAboutRegion": "第 {{page}} 页框选区域里是什么内容？",
-    "notSaved": "未保存"
+    "notSaved": "未保存",
+    "sectionPages": "第 {{pages}} 页"
   },
   "marks": {
     "markSelection": "标记",
@@ -222,7 +223,8 @@
     "placeholderNoKey": "向文档提问——连接 AI 后发出…",
     "scrollToBottom": "回到最新回复",
     "activityShow": "正在显示第 {{page}} 页…",
-    "truncated": "这条回答在长度上限处停止，可能不完整。可以重新生成，或请它接着写。"
+    "truncated": "这条回答在长度上限处停止，可能不完整。可以重新生成，或请它接着写。",
+    "citationCorrected": "引用核对：{{count}} 处引文与原文不符，已更正"
   },
   "empty": {
     "agentLead": "配置 AI 后即可分析文档",
@@ -418,7 +420,9 @@
       "conversation": "对话未能保存 —— 内容仍在此处，下次保存时会再试",
       "annotations": "标记未能保存 —— 已保留在此处，PageWise 会再试",
       "findings": "记录未能保存 —— 已保留在此处，PageWise 会再试"
-    }
+    },
+    "storeRestore": "恢复上一份完好的副本",
+    "storeRestoreNone": "没有 {{file}} 的早先副本可恢复"
   },
   "errors": {
     "unsupportedFile": "PageWise 打不开这种文件。请打开 PDF，或 PNG、JPEG、WebP、GIF、BMP 图片；其他文件（Word 文档、HEIC 照片）请先转成 PDF 或 JPEG。",
@@ -432,7 +436,8 @@
     "fileTooLarge": "这个文件有 {{size}}，PageWise 最大只能打开 {{max}}。请把它拆成几个较小的 PDF（大多数 PDF 工具都能提取页面范围），再打开其中一份。",
     "fileTooLargeUnknown": "这个文件超出了 PageWise 能打开的大小。请把它拆成几个较小的 PDF（大多数 PDF 工具都能提取页面范围），再打开其中一份。",
     "fileMissing": "这个文件已不在原来的位置——可能被移动、改名或删除了。请从新位置重新打开它，或把它从「最近」中移除。",
-    "saveFailed": "保存失败"
+    "saveFailed": "保存失败",
+    "openTimeout": "这个文件读了三分钟仍未完成，PageWise 已停止等待。文件可能已损坏，或结构异常复杂。"
   },
   "library": {
     "emptyRecent": "暂无最近文件",

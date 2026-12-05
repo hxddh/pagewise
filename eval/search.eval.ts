@@ -17,7 +17,8 @@ import { writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { searchForAgent } from "../src/document/search";
 import { searchDocumentPages as searchInDocument } from "../src/lib/document-search";
-import { corpusFiles, loadDoc, OUT, type DumpDoc } from "./lib/corpus";
+import { corpusFiles, loadDoc, longCorpusFiles, OUT, type DumpDoc } from "./lib/corpus";
+import { LONG_QUESTIONS } from "./long-questions";
 import { QUESTIONS, type Question } from "./questions";
 
 /**
@@ -92,6 +93,34 @@ describe("search", () => {
     expect(firstAfter / rows.length).toBeGreaterThanOrEqual(SEARCH_TOP1_GATE);
   });
 
+  it("finds the page in a book-length document (38.0)", (ctx) => {
+    const docs = new Map(longCorpusFiles().map((f) => {
+      const d = loadDoc(f);
+      return [d.id, d] as const;
+    }));
+    if (docs.size === 0) return ctx.skip(); // `npm run eval:fetch` not run
+    const rows: Array<{ q: Question; pages: number; expected: number[]; got: number[] }> = [];
+    for (const q of LONG_QUESTIONS) {
+      const doc = docs.get(q.doc);
+      if (!doc) continue;
+      const expected = pagesWith(doc, q.answer!);
+      expect(expected, `"${q.answer}" must be on some page of ${q.doc}`).not.toHaveLength(0);
+      rows.push({ q, pages: doc.pages.length, expected, got: firstPages(searchForAgent(doc.pages, q.query, 13, doc.outline ?? []), 3) });
+    }
+    const hit = (got: number[], want: number[]) => got.some((p) => want.includes(p));
+    const top3 = rows.filter((r) => hit(r.got, r.expected)).length;
+    const top1 = rows.filter((r) => hit(r.got.slice(0, 1), r.expected)).length;
+    console.log([
+      "| document | query | right page | got |",
+      "|---|---|---|---|",
+      ...rows.map((r) => `| ${r.q.doc} (${r.pages} pp) | ${r.q.query} | ${r.expected.join(",")} | ${r.got.join(",") || "—"}${hit(r.got, r.expected) ? " ✓" : ""} |`),
+      `| **all** | ${rows.length} questions | | first three **${top3}**, first **${top1}** |`,
+    ].join("\n"));
+    writeFileSync(join(OUT, "search-long.json"), JSON.stringify({ questions: rows.length, top3, top1, rows }, null, 2));
+    expect(top3 / rows.length).toBeGreaterThanOrEqual(LONG_SEARCH_GATE);
+    expect(top1 / rows.length).toBeGreaterThanOrEqual(LONG_SEARCH_TOP1_GATE);
+  });
+
   it("handles ligatures, hyphenated line wraps, fair multi-page coverage, heading boost, and CJK synonym backoff (v25–v30)", () => {
     const ligPages = [
       { page: 1, text: "Introductory overview." },
@@ -132,3 +161,7 @@ describe("search", () => {
 export const SEARCH_GATE = 0.95;
 /** Right page ranked #1, over the whole question set (30.0). */
 export const SEARCH_TOP1_GATE = 0.8;
+/** Book-length documents (38.0): right page in the first three. */
+export const LONG_SEARCH_GATE = 0.7;
+/** Book-length documents (38.0): right page ranked #1. */
+export const LONG_SEARCH_TOP1_GATE = 0.5;

@@ -52,6 +52,8 @@
  *   outline       — a 1,000-entry outline (the Rust cap on a synthesized
  *                   one): time to the first row, rows mounted, long tasks.
  *   bm25          — `rankPages` over 500 pages, in Node: the first call builds
+ *                   (and, since 38.0, the assistant's search for a word on every
+ *                   page of a 1,000-page book, whose exact hits are ranked)
  *                   the index (what each newly indexed page costs the next
  *                   search), the second reads it.
  *
@@ -146,6 +148,10 @@ const BUDGETS = {
   // 130–157ms to build the index over 500 pages; 1.4ms to read it. Every
   // newly indexed page makes the next agent search build it again.
   bm25BuildMs: 450,
+  // 38.0: a word on all 1,000 pages of a book, exact hits ordered by relevance — the first search
+  // builds the index over 500 pages not yet tokenized. CI: 540ms with a quadratic hyphen
+  // pattern, 360ms after; 140ms on a dev container. The budget sits below the regression.
+  exactBookFirstMs: 500,
 };
 
 // ---------------------------------------------------------------- fixtures
@@ -717,6 +723,7 @@ async function measureBm25() {
   const vite = await createVite({ root: ROOT, logLevel: "error", server: { middlewareMode: true }, appType: "custom" });
   try {
     const { rankPages } = await vite.ssrLoadModule("/src/lib/ranked-search.ts");
+    const { searchForAgent } = await vite.ssrLoadModule("/src/document/search.ts");
     const pages = Array.from({ length: 500 }, (_, i) => ({ page: i + 1, text: pageProse(i + 1) }));
     const time = (fn) => {
       const t0 = performance.now();
@@ -727,10 +734,16 @@ async function measureBm25() {
     for (let i = 0; i < 3; i++) builds.push(time(() => rankPages([...pages], "measurements records")));
     const cached = pages.slice();
     rankPages(cached, "measurements records");
+    // The assistant's search on a 1,000-page book for a word on every page (38.0): every exact hit is
+    // read and the pages ordered, which builds the ranking index once.
+    const book = Array.from({ length: 1000 }, (_, i) => ({ page: i + 1, text: pageProse(i + 1) }));
+    const exactFirstMs = time(() => searchForAgent(book, "records", 13));
     return {
       pages: pages.length,
       buildMs: Math.min(...builds),
       cachedMs: time(() => rankPages(cached, "measurements records")),
+      exactBookFirstMs: exactFirstMs,
+      exactBookCachedMs: time(() => searchForAgent(book, "records", 13)),
     };
   } finally {
     await vite.close();
@@ -956,6 +969,7 @@ async function main() {
   check("outline.firstRowMs", outline.firstRowMs, BUDGETS.outlineFirstRowMs);
   check("outline.longTasks", outline.longTasks?.length, BUDGETS.outlineLongTasks, "tasks");
   check("bm25.buildMs", bm25.buildMs, BUDGETS.bm25BuildMs);
+  check("bm25.exactBookFirstMs", bm25.exactBookFirstMs, BUDGETS.exactBookFirstMs);
 
   const pad = (s, n) => String(s).padEnd(n);
   console.log(`\nfixtures: ${JSON.stringify(results.fixtures)} (bytes)\n`);

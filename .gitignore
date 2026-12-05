@@ -52,6 +52,7 @@ docs/ui-shots/
 eval/extract/target
 eval/ocr-native/target
 eval/corpus/fetched/
+eval/corpus/long/
 eval/out/
 
 # vitest 5 test attachments

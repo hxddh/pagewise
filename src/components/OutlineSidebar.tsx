@@ -14,6 +14,8 @@ interface OutlineSidebarProps {
   outline: DocHeading[];
   currentPage: number;
   pageLabels?: string[];
+  /** A section map's line for the section starting on a page (38.0). */
+  summaries?: ReadonlyMap<number, string>;
   /** Rendered in the header so the two sidebars switch in place. */
   tabs: React.ReactNode;
   onPageSelect: (page: number) => void;
@@ -31,6 +33,7 @@ export const OutlineSidebar = memo(function OutlineSidebar({
   outline,
   currentPage,
   pageLabels,
+  summaries,
   tabs,
   onPageSelect,
 }: OutlineSidebarProps) {
@@ -121,6 +124,8 @@ export const OutlineSidebar = memo(function OutlineSidebar({
           const i = start + offset;
           const printed = labelForPage(pageLabels ?? null, heading.page);
           const pageDisplay = printed ?? String(heading.page);
+          // Under the first entry on the section's page; a virtualized list keeps its row pitch, so there it is the tooltip.
+          const summary = summaries?.get(heading.page) && outline[i - 1]?.page !== heading.page ? summaries.get(heading.page) : undefined;
           return (
             <ListRow
               key={`${heading.page}-${i}-${heading.title}`}
@@ -132,9 +137,10 @@ export const OutlineSidebar = memo(function OutlineSidebar({
                   "--outline-depth": Math.min(Math.max(heading.level, 1), MAX_OUTLINE_DEPTH) - 1,
                 } as CSSProperties
               }
-              title={`${heading.title} · ${t("preview.pageHit", { page: printed ? `${printed} (${heading.page})` : heading.page })}`}
+              title={`${heading.title} · ${t("preview.pageHit", { page: printed ? `${printed} (${heading.page})` : heading.page })}${summary ? `\n${summary}` : ""}`}
               onClick={() => onPageSelect(heading.page)}
               label={<span className="outline-title">{heading.title}</span>}
+              meta={summary && !virtualized ? <span className="outline-summary">{summary}</span> : undefined}
               trailing={<span className="outline-page">{pageDisplay}</span>}
             />
           );

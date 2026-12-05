@@ -116,7 +116,8 @@
     "previousMatch": "Previous match",
     "nextMatch": "Next match",
     "askAboutRegion": "What is shown in this boxed region on page {{page}}?",
-    "notSaved": "Not saved"
+    "notSaved": "Not saved",
+    "sectionPages": "pp. {{pages}}"
   },
   "marks": {
     "markSelection": "Mark",
@@ -222,7 +223,8 @@
     "placeholderNoKey": "Ask about this document — it is sent once AI is connected…",
     "scrollToBottom": "Jump to latest reply",
     "activityShow": "Showing page {{page}}…",
-    "truncated": "This answer stopped at the length limit, so it may be incomplete. Regenerate, or ask it to continue."
+    "truncated": "This answer stopped at the length limit, so it may be incomplete. Regenerate, or ask it to continue.",
+    "citationCorrected": "Citation check: {{count}} quote(s) did not hold — corrected"
   },
   "empty": {
     "agentLead": "Set up AI to analyze documents",
@@ -418,7 +420,9 @@
       "conversation": "The conversation could not be saved — it is still here, and the next save will try again",
       "annotations": "Your marks could not be saved — they are kept here, and PageWise will try again",
       "findings": "The record could not be saved — it is kept here, and PageWise will try again"
-    }
+    },
+    "storeRestore": "Restore the last good copy",
+    "storeRestoreNone": "There is no earlier copy of {{file}} to restore"
   },
   "errors": {
     "unsupportedFile": "PageWise can't open this type of file. Open a PDF, or a PNG, JPEG, WebP, GIF or BMP image — convert anything else (a Word document, a HEIC photo) to PDF or JPEG first.",
@@ -432,7 +436,8 @@
     "fileTooLarge": "This file is {{size}}; PageWise opens files up to {{max}}. Split it into smaller PDFs (most PDF tools can extract a range of pages) and open a part.",
     "fileTooLargeUnknown": "This file is larger than PageWise can open. Split it into smaller PDFs (most PDF tools can extract a range of pages) and open a part.",
     "fileMissing": "This file is no longer where it was — it may have been moved, renamed or deleted. Open it from its new location, or remove it from Recent.",
-    "saveFailed": "Save failed"
+    "saveFailed": "Save failed",
+    "openTimeout": "This file was still being read after three minutes, so PageWise stopped waiting. It may be damaged or unusually complex."
   },
   "library": {
     "emptyRecent": "No recent files",

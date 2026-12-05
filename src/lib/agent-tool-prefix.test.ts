@@ -46,7 +46,7 @@ const PROMPT_PREFIX_DIGESTS: Record<string, string> = {
   // System prompt 1,965 B + tools 4,369 B = 6,334 B, inside the 9,000 B gate.
   read: "Mu1tIWw-DW_-ootsJD6cX68E1opAjY9bPqPuS6JezmA",
   search: "sUoclBDDLZrfaBwquM8Xtk2rCfqg_5S0MfIIUfqdUHg",
-  outline: "Z6q_P2ksQ9Qc4ksTYBFneHb8jf8fJ8kT85UjDv-chNs",
+  outline: "StSqExcBdxPBSl7Ouja0a2U79ZBA3YFLFmgiXaKpqkk",
   look: "qFyHdQyICWsOQ5JXPl0tiwzVfSiEVme5IcKXBFMU5ww",
   show: "QX3XRiZ8cmG4LlYBh8gxw1lbnUgUmJc_uxdzXa-mQE8",
   record: "zkXSDzHhMskCujzR-L_IPEyAroHQe5OJfYV5s_QJOwY",

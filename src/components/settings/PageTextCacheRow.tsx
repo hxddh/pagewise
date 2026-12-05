@@ -1,3 +1,4 @@
+import { clearSectionMaps, getSectionMapCount } from "../../lib/section-map-store";
 import { useEffect, useState } from "react";
 import { useI18n } from "../../i18n";
 import { clearIndexCache, getIndexCacheStats, type IndexCacheStats } from "../../lib/index-store";
@@ -14,6 +15,8 @@ export function PageTextCacheRow() {
   const [cacheStats, setCacheStats] = useState<IndexCacheStats | null>(null);
   const [ocrStats, setOcrStats] = useState<{ bytes: number; docs: number } | null>(null);
   const [clearingCache, setClearingCache] = useState(false);
+  // Section maps (38.0) are kept for text-layer PDFs too, where the other two stores stay empty.
+  const [mapCount, setMapCount] = useState(0);
 
   useEffect(() => {
     let alive = true;
@@ -27,6 +30,9 @@ export function PageTextCacheRow() {
     void getOcrCacheStats().then((stats) => {
       if (alive) setOcrStats(stats);
     });
+    void getSectionMapCount().then((n) => {
+      if (alive) setMapCount(n);
+    });
     return () => {
       alive = false;
     };
@@ -36,9 +42,10 @@ export function PageTextCacheRow() {
   async function onClearCache() {
     setClearingCache(true);
     try {
-      await Promise.all([clearIndexCache(), clearOcrCache()]);
+      await Promise.all([clearIndexCache(), clearOcrCache(), clearSectionMaps()]);
       setCacheStats({ docs: 0, pages: 0, chars: 0 });
       setOcrStats({ bytes: 0, docs: 0 });
+      setMapCount(0);
     } finally {
       setClearingCache(false);
     }
@@ -51,17 +58,17 @@ export function PageTextCacheRow() {
         <span className="settings-row-hint">
           {cacheStats === null || ocrStats === null
             ? t("settings.scanCacheLoading")
-            : cacheStats.pages === 0 && ocrStats.docs === 0
+            : cacheStats.pages === 0 && ocrStats.docs === 0 && mapCount === 0
               ? t("settings.scanCacheEmpty")
               : t("settings.readPagesCacheStats", {
-                  docs: Math.max(cacheStats.docs, ocrStats.docs),
+                  docs: Math.max(cacheStats.docs, ocrStats.docs, mapCount),
                   size: formatChars(cacheStats.chars + ocrStats.bytes),
                 })}
         </span>
       </div>
       <Button
         variant="ghost" size="md"
-        disabled={clearingCache || !cacheStats || !ocrStats || (cacheStats.pages === 0 && ocrStats.docs === 0)}
+        disabled={clearingCache || !cacheStats || !ocrStats || (cacheStats.pages === 0 && ocrStats.docs === 0 && mapCount === 0)}
         onClick={() => void onClearCache()}
       >
         {clearingCache ? t("settings.scanCacheClearing") : t("settings.scanCacheClear")}

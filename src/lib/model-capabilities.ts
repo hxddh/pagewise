@@ -241,12 +241,27 @@ export function modelContextTokens(provider: ProviderId, model: string): number 
  * filling; a 200k model kept only ~18k tokens of them before, and re-read the rest.
  */
 export function runKeepRecentTokens(provider: ProviderId, model: string): number {
-  // A local model runs in the context Ollama gives it (num_ctx), not its advertised one.
-  if (provider === "ollama") return 8_000;
-  return Math.floor(modelContextTokens(provider, model) * 0.4);
+  return Math.floor(runContextTokens(provider, model) * 0.4);
 }
 
-/** Per-run page-text token budget scaled by model context window. */
+/**
+ * The context Ollama is asked to give a local model (`llm.ts` sends it as
+ * `num_ctx`). A local model runs in that, not in its advertised window.
+ */
+export const OLLAMA_NUM_CTX = 32_768;
+
+function runContextTokens(provider: ProviderId, model: string): number {
+  return provider === "ollama" ? OLLAMA_NUM_CTX : modelContextTokens(provider, model);
+}
+
+/**
+ * Per-run page-text token budget scaled by model context window. Until 38.0 a
+ * local model was given 50k tokens of reading in a 32k context: what it read
+ * past the first half was gone before it answered. Now at most a little over
+ * half of the context it actually runs in.
+ */
 export function runTokenBudget(provider: ProviderId, model: string): number {
-  return modelContextTokens(provider, model) >= 128_000 ? 120_000 : 50_000;
+  const ctx = runContextTokens(provider, model);
+  if (ctx >= 128_000) return 120_000;
+  return Math.min(50_000, Math.floor(ctx * 0.55));
 }

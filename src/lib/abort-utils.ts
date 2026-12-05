@@ -37,3 +37,16 @@ export function raceWithAbort<T>(
     );
   });
 }
+
+/**
+ * `promise`, or a rejection with `code: …` once `ms` have passed (38.0). The
+ * work itself is not stopped — a parse or an OCR pass in Rust cannot be — but
+ * the reader is told, instead of watching a spinner that never ends.
+ */
+export function withDeadline<T>(promise: Promise<T>, ms: number, code: string): Promise<T> {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const deadline = new Promise<never>((_, reject) => {
+    timer = setTimeout(() => reject(new Error(`${code}: no answer after ${Math.round(ms / 1000)} s`)), ms);
+  });
+  return Promise.race([promise, deadline]).finally(() => clearTimeout(timer));
+}

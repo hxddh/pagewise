@@ -148,6 +148,14 @@ export function deleteStoreFiles(names: string[]): Promise<void> {
   return backend().remove(names);
 }
 
+/** The stores that keep a last good copy (`store_io.rs` BACKED_UP, 38.0). */
+export const BACKED_UP_STORES: readonly string[] = ["marks.json", "findings.json"];
+
+/** Put a backed-up store's last good copy back in place; false when there is none. The damaged file is kept beside it. */
+export function restoreStoreFile(name: string): Promise<boolean> {
+  return invoke<boolean>("store_restore_cmd", { name });
+}
+
 /** One store file, loaded at most once and written whole. */
 export function createAtomicStore(file: string): StoreHandle {
   /** The parsed file, or null while it has not been read (or could not be). */

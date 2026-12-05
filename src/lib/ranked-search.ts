@@ -4,6 +4,7 @@ import type { PageText } from "./types";
 const CJK = /[㐀-䶿一-鿿豈-﫿぀-ヿ가-힯]/;
 const WORD = /[\p{L}\p{N}]+/gu;
 const LINE_WRAP_JOIN = /([\p{L}])(?:\u00AD\s*|[-‐‑]\s+)([\p{L}])/gu;
+const HYPHEN = /[\u00AD\-‐‑\uFE63\uFF0D]/;
 const CJK_SPACE_JOIN = /([㐀-䶿一-鿿豈-﫿぀-ヿ가-힯])\s+([㐀-䶿一-鿿豈-﫿぀-ヿ가-힯])/gu;
 
 const STOP = new Set(
@@ -44,18 +45,37 @@ export interface TokenizeOptions {
   includeHyphenParts?: boolean;
 }
 
+/** Runs between ASCII punctuation and spaces: every letter-or-digit word lies inside one. */
+const CANDIDATE = /[^\x00-\x2f\x3a-\x40\x5b-\x60\x7b-\x7f]+/g;
+const ASCII_WORD = /^[a-z0-9]+$/i;
+
+/**
+ * The words `WORD` finds, in order, without running a Unicode-property regex
+ * over plain ASCII (five times slower; most of a book's index time).
+ */
+function* words(text: string): Generator<string> {
+  for (const run of text.match(CANDIDATE) ?? []) {
+    if (ASCII_WORD.test(run)) yield run;
+    else for (const m of run.matchAll(WORD)) yield m[0];
+  }
+}
+
 export function tokenize(text: string, options?: TokenizeOptions): string[] {
   const out: string[] = [];
   const joinCjk = options?.joinCjkSpaces ?? true;
-  if (options?.includeHyphenParts) {
-    for (const hm of text.normalize("NFKC").toLowerCase().matchAll(/([\p{L}]{2,})(?:\u00AD\s*|[-‐‑]\s+)([\p{L}]{2,})/gu)) {
+  // Both hyphen passes need a hyphen; most pages have none.
+  const hyphenated = HYPHEN.test(text);
+  if (options?.includeHyphenParts && hyphenated) {
+    // Anchored at a word start: unanchored, `[\p{L}]{2,}` retried every shorter
+    // prefix at every letter — quadratic in word length, most of a book's index time.
+    for (const hm of text.normalize("NFKC").toLowerCase().matchAll(/(?<!\p{L})(\p{L}{2,})(?:\u00AD\s*|[-‐‑]\s+)(\p{L}{2,})/gu)) {
       const a = hm[1]!;
       const b = hm[2]!;
       if (!CJK.test(a) && !STOP.has(a)) out.push(stem(a));
       if (!CJK.test(b) && !STOP.has(b)) out.push(stem(b));
     }
   }
-  let joined = text.replace(LINE_WRAP_JOIN, "$1$2");
+  let joined = hyphenated ? text.replace(LINE_WRAP_JOIN, "$1$2") : text;
   if (joinCjk) {
     for (;;) {
       const next = joined.replace(CJK_SPACE_JOIN, "$1$2");
@@ -63,8 +83,7 @@ export function tokenize(text: string, options?: TokenizeOptions): string[] {
       joined = next;
     }
   }
-  for (const m of joined.normalize("NFKC").toLowerCase().matchAll(WORD)) {
-    const word = m[0];
+  for (const word of words(joined.normalize("NFKC").toLowerCase())) {
     if (!CJK.test(word)) {
       if (word.length >= 2 && !STOP.has(word)) out.push(stem(word));
       continue;
