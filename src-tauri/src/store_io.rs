@@ -393,13 +393,39 @@ pub(crate) fn keep_last_good(path: &Path, next: &str, generations: usize) {
     }
 }
 
-/// `<name>.damaged`, then `<name>.damaged.1`, …: the first name not taken.
-fn free_damaged_path(path: &Path) -> Option<PathBuf> {
-    let name = path.file_name()?.to_string_lossy().into_owned();
+/// Every name a damaged copy of `path` can have: `<name>.damaged`, `<name>.damaged.1`, …
+fn damaged_paths(path: &Path) -> Vec<PathBuf> {
+    let Some(name) = path.file_name().map(|n| n.to_string_lossy().into_owned()) else { return Vec::new() };
     (0..MAX_DAMAGED_COPIES)
         .map(|n| if n == 0 { format!("{name}.damaged") } else { format!("{name}.damaged.{n}") })
         .map(|candidate| path.with_file_name(candidate))
-        .find(|candidate| std::fs::symlink_metadata(candidate).is_err())
+        .collect()
+}
+
+/// The first damaged-copy name not taken.
+fn free_damaged_path(path: &Path) -> Option<PathBuf> {
+    damaged_paths(path).into_iter().find(|candidate| std::fs::symlink_metadata(candidate).is_err())
+}
+
+/// Delete a side file and what was kept of it: a conversation's backups, and
+/// the damaged copies a restore set aside (Codex, PR #222). Those still hold
+/// the reader's questions and excerpts, and no sweep reaches their names, so a
+/// cleared conversation left them on disk for good.
+fn remove_side_file(path: &Path) -> Result<(), String> {
+    match std::fs::remove_file(path) {
+        Ok(()) => {}
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => {}
+        Err(e) => return Err(format!("Failed to delete {}: {e}", path.display())),
+    }
+    if path.parent().and_then(Path::file_name).is_some_and(|d| d == CHATS_DIR) {
+        for generation in 0..CHAT_BACKUP_GENERATIONS {
+            let _ = std::fs::remove_file(backup_path(path, generation));
+        }
+    }
+    for damaged in damaged_paths(path) {
+        let _ = std::fs::remove_file(damaged);
+    }
+    Ok(())
 }
 
 /// Put the newest backup that parses back in place of a store file; false when there is none.
@@ -505,17 +531,7 @@ pub async fn store_delete_cmd(app: AppHandle, names: Vec<String>) -> Result<(), 
                 Ok(g) => g,
                 Err(p) => p.into_inner(),
             };
-            match std::fs::remove_file(&path) {
-                Ok(()) => {}
-                Err(e) if e.kind() == std::io::ErrorKind::NotFound => {}
-                Err(e) => return Err(format!("Failed to delete {}: {e}", path.display())),
-            }
-            // A deleted conversation takes its backups with it (39.0).
-            if path.parent().and_then(Path::file_name).is_some_and(|d| d == CHATS_DIR) {
-                for generation in 0..CHAT_BACKUP_GENERATIONS {
-                    let _ = std::fs::remove_file(backup_path(&path, generation));
-                }
-            }
+            remove_side_file(&path)?;
         }
         Ok(())
     })
@@ -526,6 +542,27 @@ pub async fn store_delete_cmd(app: AppHandle, names: Vec<String>) -> Result<(), 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn deleting_a_conversation_takes_its_backups_and_damaged_copies() {
+        let dir = std::env::temp_dir().join(format!("pw-del-{}", std::process::id())).join(CHATS_DIR);
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let chat = dir.join("c1.json");
+        let mut kept = vec![chat.clone(), backup_path(&chat, 0), backup_path(&chat, 2)];
+        kept.extend(damaged_paths(&chat).into_iter().take(3));
+        for p in &kept {
+            std::fs::write(p, "{\"q\": \"the reader's question").unwrap();
+        }
+        let other = dir.join("c2.json.damaged");
+        std::fs::write(&other, "x").unwrap();
+        remove_side_file(&chat).unwrap();
+        for p in &kept {
+            assert!(!p.exists(), "{} should be gone", p.display());
+        }
+        assert!(other.exists(), "another conversation's copy is not touched");
+        let _ = std::fs::remove_dir_all(dir.parent().unwrap());
+    }
 
     #[test]
     fn keeps_a_last_good_copy_and_restores_it() {
