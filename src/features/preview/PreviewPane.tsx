@@ -162,7 +162,7 @@ function PreviewPaneInner({
   } | null>(null);
   const markRevision = useMarkRevision(doc.path);
   // The section map, once the assistant has built one (38.0): each section's line under its outline entry.
-  const sectionMap = useSyncExternalStore(subscribeSectionMaps, () => sectionMapFor(doc.path));
+  const sectionMap = useSyncExternalStore(subscribeSectionMaps, () => sectionMapFor(doc.path, doc.identity, doc.stamp ?? ""));
   // What the reader searched for when they jumped here, so the hit can be
   // marked on the page. Forgotten as soon as they navigate away from it — see
   // `useSearchHit`, which is where that rule lives.

@@ -81,6 +81,14 @@ describe("corrections in place (38.0)", () => {
     expect(replaceSentence("Intro. The fee is $500. 〔p3 \"fee\"〕 Next.", "〔p3 \"fee\"〕", "")).toBe("Intro. Next.");
   });
 
+  it("replaces the whole sentence when the citation sits inside it", () => {
+    expect(replaceSentence('Intro. The fee is $500 〔p3 "fee"〕 per year. Next.', '〔p3 "fee"〕', 'The fee is $350 per year 〔p3 "350"〕.'))
+      .toBe('Intro. The fee is $350 per year 〔p3 "350"〕. Next.');
+    expect(replaceSentence('Intro. The fee is $500 〔p3 "fee"〕 per year. Next.', '〔p3 "fee"〕', "")).toBe("Intro. Next.");
+    expect(replaceSentence("| Fee | 5% 〔p4 \"5%\"〕 a year |\n", "〔p4 \"5%\"〕", "7% a year 〔p4 \"7%\"〕"))
+      .toBe("| Fee | 7% a year 〔p4 \"7%\"〕 |\n");
+  });
+
   it("leaves what it cannot place where it was written", () => {
     const parts = [
       { type: "text", text: "X 〔p1 \"x\"〕." },

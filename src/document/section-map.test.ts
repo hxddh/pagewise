@@ -2,7 +2,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import { useMemoryStoreBackend } from "../lib/store-testkit";
 import { cleanSummary, MAX_SECTIONS, pageSpan, planSections, sectionText } from "./section-map";
 import { sectionMap } from "../lib/section-map-build";
-import { __resetSectionMapsForTests, loadSectionMap, sectionMapFor } from "../lib/section-map-store";
+import { __resetSectionMapsForTests, getSectionMapCount, loadSectionMap, sectionMapFor } from "../lib/section-map-store";
 
 const store = useMemoryStoreBackend();
 
@@ -87,6 +87,17 @@ describe("sectionMap", () => {
     expect(sectionMapFor("/moved.pdf")).toBeNull();
     expect((await loadSectionMap("/moved.pdf", "id-1", "other"))?.length).toBe(5);
     expect(sectionMapFor("/moved.pdf")?.[1]?.summary).toBe("About 10.");
+  });
+
+  it("does not hand out a held map once the file has changed", async () => {
+    const summarise = vi.fn(async () => "z");
+    await sectionMap(source, model, undefined, summarise);
+    expect(await getSectionMapCount()).toBe(1);
+    expect(sectionMapFor("/b.pdf", "id-1", "s1")).not.toBeNull();
+    // Rewritten in place: same path, new content.
+    expect(sectionMapFor("/b.pdf", "id-2", "s2")).toBeNull();
+    expect(await loadSectionMap("/b.pdf", "id-2", "s2")).toBeNull();
+    expect(sectionMapFor("/b.pdf")).toBeNull();
   });
 
   it("keeps nothing when the run is stopped partway", async () => {

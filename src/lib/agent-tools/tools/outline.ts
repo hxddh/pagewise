@@ -78,7 +78,7 @@ export function createOutlineTool(
           const pageLabelsNote = describeLabels(doc.pageLabels ?? null);
           // The section map (38.0): returned whenever one is kept — it is free
           // then — and built when asked for.
-          let map: MappedSection[] | null = sectionMapFor(path);
+          let map: MappedSection[] | null = sectionMapFor(path, doc.identity, doc.stamp ?? "");
           let mapNote: string | undefined;
           if (sections && !map) {
             try {

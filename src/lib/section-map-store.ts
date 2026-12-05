@@ -29,8 +29,13 @@ interface StoredMap {
 }
 
 const runtime = createStoreRuntime(() => createAtomicStore(STORE_PATH));
-/** Maps of documents opened this session, by path. */
-const byPath = new Map<string, MappedSection[]>();
+/** Maps of documents opened this session, by path, with the snapshot each was made from. */
+interface HeldMap {
+  identity?: string;
+  stamp?: string;
+  sections: MappedSection[];
+}
+const byPath = new Map<string, HeldMap>();
 const listeners = new Set<() => void>();
 
 function isSection(v: unknown): v is MappedSection {
@@ -92,9 +97,20 @@ function notify(): void {
   }
 }
 
-/** The map held for an open document, or null. */
-export function sectionMapFor(path: string): MappedSection[] | null {
-  return byPath.get(path) ?? null;
+/**
+ * The map held for an open document, or null — also null when the file has
+ * changed since (a hot reload keeps the path but not the content).
+ */
+export function sectionMapFor(path: string, identity?: string, stamp?: string): MappedSection[] | null {
+  const held = byPath.get(path);
+  if (!held) return null;
+  if (identity && held.identity) return held.identity === identity ? held.sections : null;
+  if (stamp !== undefined && (held.stamp ?? "") !== stamp) return null;
+  return held.sections;
+}
+
+function hold(path: string, identity: string | undefined, stamp: string | undefined, sections: MappedSection[]): void {
+  byPath.set(path, { ...(identity ? { identity } : {}), ...(stamp ? { stamp } : {}), sections });
 }
 
 /** Read the stored map for a document into memory; null when there is none. */
@@ -103,14 +119,21 @@ export async function loadSectionMap(path: string, identity?: string, stamp?: st
     const { maps } = await runtime.withStoreLock(read);
     const found = maps.find((m) => matches(m, path, identity, stamp));
     if (found) {
-      byPath.set(path, found.sections);
+      hold(path, identity, stamp, found.sections);
       notify();
       return found.sections;
     }
   } catch {
     // A cache that cannot be read is a cache miss.
   }
-  return null;
+  // Whatever was held for this path belongs to another version of the file.
+  // (One just built for this very version, not yet written, stays.)
+  const held = byPath.get(path);
+  if (held && sectionMapFor(path, identity, stamp ?? "") === null) {
+    byPath.delete(path);
+    notify();
+  }
+  return held && byPath.has(path) ? held.sections : null;
 }
 
 export async function saveSectionMap(
@@ -119,7 +142,7 @@ export async function saveSectionMap(
   stamp: string | undefined,
   sections: MappedSection[],
 ): Promise<void> {
-  byPath.set(path, sections);
+  hold(path, identity, stamp, sections);
   notify();
   await runtime.withStoreLock(async () => {
     try {
@@ -137,6 +160,15 @@ export async function saveSectionMap(
       // Best-effort: the map stays in memory for this session.
     }
   });
+}
+
+/** How many maps are stored (Settings' cached page text row). */
+export async function getSectionMapCount(): Promise<number> {
+  try {
+    return (await runtime.withStoreLock(read)).maps.length;
+  } catch {
+    return 0;
+  }
 }
 
 /** Drop every map (Settings' clear cached page text). */

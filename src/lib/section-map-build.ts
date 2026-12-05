@@ -45,7 +45,7 @@ export async function sectionMap(
   signal?: AbortSignal,
   summarise: (m: MapModel, text: string, signal?: AbortSignal) => Promise<string> = summariseWith,
 ): Promise<{ sections: MappedSection[]; built: boolean }> {
-  const held = sectionMapFor(source.path) ?? (await loadSectionMap(source.path, source.identity, source.stamp));
+  const held = sectionMapFor(source.path, source.identity, source.stamp ?? "") ?? (await loadSectionMap(source.path, source.identity, source.stamp));
   if (held) return { sections: held, built: false };
   const plan = planSections(source.headings, source.totalPages);
   if (plan.length === 0) return { sections: [], built: false };

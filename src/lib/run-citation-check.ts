@@ -122,12 +122,20 @@ export function replaceSentence(text: string, raw: string, sentence: string): st
   // A citation placed after its sentence's stop (`费用为500元。〔p3 "费用"〕`) belongs to
   // that sentence: look for the boundary before the stop, not at it.
   const head = text.slice(0, at).replace(/[。！？!?.]\s*$/, "");
+  const afterStop = head.length < at;
   let start = 0;
   for (const m of head.matchAll(SENTENCE_END)) start = m.index! + m[0].length;
   let end = at + raw.length;
-  // The sentence's own closing stop, and further citations that close it with this one.
-  const tail = /^(?:\s*〔[^〕]*〕)*(?:\s*[。.！!？?；;])?/.exec(text.slice(end));
-  end += tail ? tail[0].length : 0;
+  if (!afterStop) {
+    // The rest of the sentence, through its stop; a table cell or a line ends it without one.
+    const rest = text.slice(end);
+    const stop = /[。！？!?；;]|\.(?=\s|$)|\||\n/.exec(rest);
+    if (!stop) end += rest.length;
+    else if (stop[0] === "|" || stop[0] === "\n") end += rest.slice(0, stop.index).replace(/[ \t]+$/, "").length;
+    else end += stop.index + 1;
+  }
+  // Further citations that close the sentence with this one.
+  end += /^(?:[ \t]*〔[^〕]*〕)*/.exec(text.slice(end))![0].length;
   const lead = text.slice(start, at).match(/^\s*/)![0];
   const before = text.slice(0, start) + lead;
   const after = text.slice(end);
