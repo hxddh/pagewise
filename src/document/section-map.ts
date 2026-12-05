@@ -108,8 +108,13 @@ export function sectionText(
   const own = pages.filter((p) => p.page >= section.from && p.page <= section.to && p.text.trim());
   const whole = own.map((p) => `[p${p.page}]\n${p.text.trim()}`).join("\n\n");
   if (whole.length <= maxChars || own.length === 0) return whole;
-  const share = Math.max(200, Math.floor(maxChars / own.length) - 8);
-  return own.map((p) => `[p${p.page}]\n${p.text.trim().slice(0, share)}`).join("\n\n").slice(0, maxChars);
+  // Every page's opening when they fit at 200 characters or more; otherwise pages
+  // sampled evenly from first to last, so the section's end is read as well as its start.
+  const MIN_SHARE = 200;
+  const room = Math.max(1, Math.floor(maxChars / (MIN_SHARE + 16)));
+  const picked = own.length <= room ? own : Array.from({ length: room }, (_, i) => own[Math.round((i * (own.length - 1)) / Math.max(1, room - 1))]!);
+  const share = Math.max(MIN_SHARE, Math.floor(maxChars / picked.length) - 16);
+  return picked.map((p) => `[p${p.page}]\n${p.text.trim().slice(0, share)}`).join("\n\n").slice(0, maxChars);
 }
 
 export const SECTION_PROMPT =

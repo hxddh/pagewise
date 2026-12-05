@@ -49,6 +49,17 @@ describe("sectionText", () => {
     for (let p = 1; p <= 10; p += 1) expect(text).toContain(`Page ${p} opens here.`);
   });
 
+  it("samples a very long section from first page to last", () => {
+    const long = Array.from({ length: 100 }, (_, i) => ({ page: i + 1, text: `Page ${i + 1} opens here. ${"y".repeat(2000)}` }));
+    const text = sectionText(long, { title: "", from: 1, to: 100 });
+    expect(text.length).toBeLessThanOrEqual(12_000);
+    expect(text).toContain("[p1]\nPage 1 opens");
+    expect(text).toContain("[p100]\nPage 100 opens");
+    const sampled = [...text.matchAll(/\[p(\d+)\]/g)].map((m) => Number(m[1]));
+    expect(sampled.length).toBeGreaterThanOrEqual(40);
+    expect(sampled.some((p) => p >= 45 && p <= 55)).toBe(true);
+  });
+
   it("sends a short section whole", () => {
     expect(sectionText(pages, { title: "", from: 2, to: 2 }, 50_000)).toContain("x".repeat(3000));
   });

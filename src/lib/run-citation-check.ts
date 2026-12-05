@@ -159,7 +159,11 @@ export function applyCitationFixes<P extends { type: string; text?: string; id?:
 }
 
 /** Where a sentence ends: CJK and Latin full stops, a table cell's bar, a line break. */
-const SENTENCE_END = /[。！？!?]|\.(?=\s|〔)|\||\n/g;
+/** What may close a sentence after its stop: emphasis, code, quotes, brackets. */
+const CLOSERS = "[*_`\"'”’」』）)\\]]*";
+const SENTENCE_END = new RegExp(`[。！？!?]${CLOSERS}|\\.${CLOSERS}(?=\\s|〔)|\\||\\n`, "g");
+const TRAILING_STOP = new RegExp(`[。！？!?.]${CLOSERS}\\s*$`);
+const NEXT_STOP = new RegExp(`[。！？!?；;]${CLOSERS}|\\.${CLOSERS}(?=\\s|$|〔)|\\||\\n`);
 
 /** `text` with the sentence that carries `raw` replaced by `sentence` (removed when empty); unchanged when `raw` is not there. */
 export function replaceSentence(text: string, raw: string, sentence: string): string {
@@ -185,7 +189,7 @@ function replaceSentenceAt(text: string, raw: string, sentence: string, at: numb
   const scan = text.replace(/〔[^〕]*〕/g, (m) => `〔${"_".repeat(m.length - 2)}〕`);
   // Sibling citations before this one belong to the same group (`$500.〔p3 …〕 〔p4 …〕`).
   const beforeGroup = scan.slice(0, at).replace(/(?:[ \t]*〔[^〕]*〕)*[ \t]*$/, "");
-  const head = beforeGroup.replace(/[。！？!?.]\s*$/, "");
+  const head = beforeGroup.replace(TRAILING_STOP, "");
   const afterStop = head.length < beforeGroup.length;
   let start = 0;
   for (const m of head.matchAll(SENTENCE_END)) start = m.index! + m[0].length;
@@ -195,10 +199,10 @@ function replaceSentenceAt(text: string, raw: string, sentence: string, at: numb
   if (!afterStop) {
     // The rest of the sentence, through its stop; a table cell or a line ends it without one.
     const rest = scan.slice(end);
-    const stop = /[。！？!?；;]|\.(?=\s|$|〔)|\||\n/.exec(rest);
+    const stop = NEXT_STOP.exec(rest);
     if (!stop) end += rest.length;
     else if (stop[0] === "|" || stop[0] === "\n") end += rest.slice(0, stop.index).replace(/[ \t]+$/, "").length;
-    else end += stop.index + 1;
+    else end += stop.index + stop[0].length;
   }
   // Further citations that close the sentence with this one.
   end += /^(?:[ \t]*〔[^〕]*〕)*/.exec(text.slice(end))![0].length;

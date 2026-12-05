@@ -137,6 +137,11 @@ describe("corrections in place (38.0)", () => {
     expect(replaceSentence('A holds 〔p1 "a"〕 〔p2 "b"〕. Next.', '〔p2 "b"〕', "")).toBe("Next.");
   });
 
+  it("sees a stop behind closing Markdown", () => {
+    expect(replaceSentence('**The fee is $500.**〔p3 "fee"〕 Next.', '〔p3 "fee"〕', "Fixed.")).toBe("Fixed. Next.");
+    expect(replaceSentence('Intro.** The fee is $500 〔p3 "fee"〕 a year.** Next.', '〔p3 "fee"〕', "Fixed.")).toBe("Intro.** Fixed. Next.");
+  });
+
   it("keeps a sentence whose stop comes right before its citation", () => {
     expect(replaceSentence('The term is two years.〔p2 "two years"〕 The fee is $500.〔p3 "fee"〕', '〔p3 "fee"〕', 'The fee is $350.〔p3 "350"〕'))
       .toBe('The term is two years.〔p2 "two years"〕 The fee is $350.〔p3 "350"〕');
