@@ -72,7 +72,7 @@ async function viaRust(settings: KeyedSettings, input: RequestInfo | URL, init?:
     url: requestUrl(input),
     method: (init?.method ?? (input instanceof Request ? input.method : "GET")).toUpperCase(),
     headers,
-    body: await bodyText(init?.body),
+    body: await bodyText(init?.body ?? (input instanceof Request && input.body !== null ? await input.clone().text() : null)),
     provider: settings.provider,
     // A key typed but not yet saved (a connection test); the stored one stays in Rust.
     apiKey: isRealKey(settings.apiKey) ? settings.apiKey.trim() : null,
@@ -144,5 +144,6 @@ function direct(settings: KeyedSettings, input: RequestInfo | URL, init?: Reques
   const headers = requestHeaders(input, init);
   if (isRealKey(settings.apiKey)) headers.set("Authorization", `Bearer ${settings.apiKey.trim()}`);
   else if (settings.provider === "ollama") headers.set("Authorization", "Bearer ollama");
+  else headers.delete("Authorization");
   return globalThis.fetch(input, { ...init, headers });
 }

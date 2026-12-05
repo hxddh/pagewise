@@ -218,12 +218,17 @@ export function PageScroller({
     [sizes, pageCount, scale],
   );
 
-  // Zoomed past the container width, the column has to be as wide as its
-  // widest page or the half of that page hanging off centre is unreachable.
-  const widest = layout.widths.length > 0 ? Math.max(...layout.widths) : 0;
-
   const { first: visFirst, last: visLast } = visibleRange(layout, scrollTop, viewportHeight, 0);
   const { first, last } = visibleRange(layout, scrollTop, viewportHeight, 1);
+
+  // Column width follows only the pages currently in view (40.0): a single wide
+  // landscape page elsewhere in a portrait document must not expand the column
+  // globally and shove portrait pages and their margin cards off the right edge.
+  let visibleWidest = 0;
+  for (let p = visFirst; p <= visLast; p++) {
+    const w = layout.widths[p - 1] ?? 0;
+    if (w > visibleWidest) visibleWidest = w;
+  }
 
   // Speculative directional pre-rasterization after steady user scrolling so
   // reading scroll hits warm ImageBitmaps without competing with open/resize/chat (29.0).
@@ -408,7 +413,7 @@ export function PageScroller({
   // margin column opening, a landscape page being measured, a zoom. The reader
   // stays on the same page, the same fraction of the way down it, instead of
   // being thrown back to the page's top.
-  const relayoutRef = useRef({ layout, scale });
+  const relayoutRef = useRef({ layout, scale, padLeft, padRight, page, zoom });
   // Set when a scale change re-anchored the reader: the page under them was
   // re-derived there, and the page-sync effect must not read the app's page
   // from before the change and jump back to its top.
@@ -420,7 +425,7 @@ export function PageScroller({
   useLayoutEffect(() => {
     const node = nodeRef.current;
     const prev = relayoutRef.current;
-    relayoutRef.current = { layout, scale };
+    relayoutRef.current = { layout, scale, padLeft, padRight, page, zoom };
     if (!node) return;
     if (prev.scale !== scale) {
       const pointer = pinchAnchorRef.current;
@@ -433,7 +438,7 @@ export function PageScroller({
 
       const prevWidest = prev.layout.widths.length > 0 ? Math.max(...prev.layout.widths) : 0;
       const nextWidest = layout.widths.length > 0 ? Math.max(...layout.widths) : 0;
-      const prevContentW = Math.max(node.clientWidth, prevWidest + padLeft + padRight);
+      const prevContentW = Math.max(node.clientWidth, prevWidest + prev.padLeft + prev.padRight);
       const nextContentW = Math.max(node.clientWidth, nextWidest + padLeft + padRight);
       let nextScrollLeft = node.scrollLeft;
       if (nextContentW > node.clientWidth || node.scrollLeft > 0) {
@@ -455,11 +460,17 @@ export function PageScroller({
         });
       }
       const next = pageAtScroll(layout, node.scrollTop, node.clientHeight);
-      if (next !== pageRef.current) {
+      // In fit-page mode, a scale change triggered solely by stepping onto a different-sized page
+      // must not bounce `page` right back to `prev.page` and oscillate across the boundary (40.0).
+      const fitPageStepBounce =
+        zoom === "fit-page" && prev.zoom === "fit-page" && prev.page !== page && next === prev.page;
+      if (next !== pageRef.current && !fitPageStepBounce) {
         onPageChangeRef.current(next);
         // The page under the reader changed with the scale; the app is about
         // to hear about it. This commit's `page` predates the change, so the
         // page-sync effect must not read it and jump back to that page's top.
+        scaleAnchoredRef.current = true;
+      } else if (fitPageStepBounce) {
         scaleAnchoredRef.current = true;
       }
       return;
@@ -472,7 +483,7 @@ export function PageScroller({
     requestAnimationFrame(() => {
       selfScrollRef.current = false;
     });
-  }, [layout, scale]);
+  }, [layout, scale, padLeft, padRight, page, zoom]);
 
   const handledTargetNonceRef = useRef<number>(0);
 
@@ -648,7 +659,7 @@ export function PageScroller({
         paddingRight: frame.right,
       }}
     >
-      <div className="pdf-scroller-column" style={{ height: layout.total, minWidth: widest }}>
+      <div className="pdf-scroller-column" style={{ height: layout.total, minWidth: visibleWidest }}>
         {slots}
         {gutters}
       </div>

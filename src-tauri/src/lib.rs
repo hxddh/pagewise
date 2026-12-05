@@ -96,29 +96,50 @@ async fn print_document_cmd(
 ) -> Result<(), String> {
     use tauri_plugin_opener::OpenerExt;
     let canon = ensure_allowed(&allowed, &path)?;
-    let is_pdf = canon
-        .extension()
-        .and_then(|e| e.to_str())
-        .is_some_and(|e| e.eq_ignore_ascii_case("pdf"));
+    let is_pdf = doc_check::read_head(&canon)
+        .ok()
+        .and_then(|head| doc_check::sniff(&head))
+        == Some(doc_check::DocumentKind::Pdf);
     if !is_pdf {
         return Err("only a PDF is handed to the system viewer to print".to_string());
     }
-    app.opener()
-        .open_path(canon.to_string_lossy().into_owned(), print_viewer())
-        .map_err(|e| format!("Could not open the system viewer: {e}"))
+    let path_str = canon.to_string_lossy().into_owned();
+    let viewer = print_viewer();
+    match app.opener().open_path(path_str.clone(), viewer.as_deref()) {
+        Ok(()) => Ok(()),
+        Err(first_err) if cfg!(windows) && viewer.is_some() => app
+            .opener()
+            .open_path(path_str, None::<&str>)
+            .map_err(|e| format!("Could not open the system viewer ({first_err}; fallback: {e})")),
+        Err(e) => Err(format!("Could not open the system viewer: {e}")),
+    }
 }
 
 /// The viewer that prints, named rather than left to the file association
-/// (Codex, PR #222): PageWise registers itself for PDFs, and where it is the
-/// default handler "open with the default app" handed the file back to
-/// PageWise, which opened it again instead of printing. Preview ships with
-/// every Mac and Edge with every Windows 10/11; Linux keeps the default.
-fn print_viewer() -> Option<&'static str> {
+/// so PageWise never hands the file back to itself when it is the default PDF app.
+/// Preview ships with macOS, Edge with Windows (with fallback above if absent),
+/// and on Linux we probe common non-PageWise PDF viewers before falling back.
+fn print_viewer() -> Option<String> {
     if cfg!(target_os = "macos") {
-        Some("Preview")
+        Some("Preview".to_string())
     } else if cfg!(windows) {
-        Some("msedge")
+        Some("msedge".to_string())
     } else {
+        #[cfg(target_os = "linux")]
+        {
+            const CANDIDATES: &[&str] = &[
+                "evince", "okular", "atril", "xreader", "qpdfview", "mupdf", "zathura",
+                "firefox", "chromium", "google-chrome",
+            ];
+            let path_env = std::env::var_os("PATH").unwrap_or_default();
+            for cmd in CANDIDATES {
+                for dir in std::env::split_paths(&path_env) {
+                    if dir.join(cmd).is_file() {
+                        return Some((*cmd).to_string());
+                    }
+                }
+            }
+        }
         None
     }
 }
@@ -287,15 +308,22 @@ fn with_native_ocr<T>(
     with_ocr_engine(&state.0, || paths.clone().and_then(|p| ocr_native::NativeOcr::load(&p)), f)
 }
 
+fn load_ocr_safely<E>(load: &impl Fn() -> Result<E, String>) -> Result<E, String> {
+    match std::panic::catch_unwind(std::panic::AssertUnwindSafe(load)) {
+        Ok(res) => res,
+        Err(_) => Err("Local OCR engine panicked while loading".to_string()),
+    }
+}
+
 /// Run `f` on the engine in `cell`: loaded on first use, the lock waited for at
 /// most 100 s, an engine a panic left behind reloaded, and a panic inside `f`
-/// turned into an error, as `run_blocking_pdf` does for parsing (39.0).
+/// or `load` turned into an error, as `run_blocking_pdf` does for parsing (39.0/40.0).
 fn with_ocr_engine<E, T>(
     cell: &std::sync::OnceLock<OcrSlot<E>>,
     load: impl Fn() -> Result<E, String>,
     f: impl FnOnce(&E) -> Result<T, String>,
 ) -> Result<T, String> {
-    let slot = cell.get_or_init(|| load().map(|e| std::sync::Mutex::new(Some(e))));
+    let slot = cell.get_or_init(|| load_ocr_safely(&load).map(|e| std::sync::Mutex::new(Some(e))));
     let engine = slot.as_ref().map_err(Clone::clone)?;
     // Bounded: a recognition that never returns must not queue every later
     // page behind it forever; the front end stops asking for the session.
@@ -319,7 +347,7 @@ fn with_ocr_engine<E, T>(
     };
     if guard.is_none() {
         // A reload that fails leaves the slot empty: the next call tries again.
-        *guard = Some(load()?);
+        *guard = Some(load_ocr_safely(&load)?);
     }
     let Some(ocr) = guard.as_ref() else {
         return Err("OCR engine unavailable".to_string());
@@ -550,10 +578,17 @@ fn send_file_bytes(
     };
     send(InvokeResponseBody::Json(format!("{{\"len\":{len}}}")))?;
     match bytes {
-        // Already ours: moved into the message, not copied.
-        FileBytes::Owned(b) => {
+        FileBytes::Owned(b) if b.len() <= SEND_CHUNK_BYTES => {
             if !b.is_empty() {
                 send(InvokeResponseBody::Raw(b))?;
+            }
+        }
+        FileBytes::Owned(b) => {
+            for chunk in b.chunks(SEND_CHUNK_BYTES) {
+                if cancelled() {
+                    return Err("Read cancelled".to_string());
+                }
+                send(InvokeResponseBody::Raw(chunk.to_vec()))?;
             }
         }
         FileBytes::Shared(b) => {

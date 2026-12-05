@@ -16,7 +16,7 @@ import {
   type MappedSection,
   type PlannedSection,
 } from "../document/section-map";
-import { loadSectionMap, saveSectionMap, sectionMapFor } from "./section-map-store";
+import { loadSectionMap, onSectionMapsCleared, saveSectionMap, sectionMapFor } from "./section-map-store";
 import { addIndexUsage } from "./usage-tracker";
 
 export interface MapSource {
@@ -48,6 +48,7 @@ export const BUILD_BUDGET_MS = 55_000;
 
 /** Sections summarised this session, so an empty reply is not asked for again and again. */
 const attempted = new Set<string>();
+onSectionMapsCleared(() => attempted.clear());
 const attemptKey = (source: MapSource, s: PlannedSection) => `${source.identity || source.path}#${s.from}-${s.to}`;
 
 /** Sections of a kept map still to summarise: no summary yet, text now, not tried this session. */
@@ -123,10 +124,11 @@ export async function sectionMap(
   } finally {
     clearTimeout(timer);
   }
-  // Paid for, so kept — even when the reader stopped the run.
-  if (done > 0 || !held) await saveSectionMap(source.path, source.identity, source.stamp, out);
+  // Paid for, so kept — even when the reader stopped the run. Never persist an
+  // all-empty map when the very first section failed before any succeeded (40.0).
+  if (done > 0) await saveSectionMap(source.path, source.identity, source.stamp, out);
   signal?.throwIfAborted();
-  const missing = out.filter((s) => !s.summary && sectionText(source.pages, s).trim()).length;
+  const missing = mapTodo(source, out).length;
   const error = failure ? describe((failure as { error: unknown }).error) : undefined;
   return { sections: out, built: done > 0, calls, missing, ...(error ? { error } : {}) };
 }
@@ -136,10 +138,12 @@ function describe(e: unknown): string {
   return (e instanceof Error ? e.message : String(e)).slice(0, 200);
 }
 
-/** Test seam: forget which sections were tried this session. */
-export function __resetMapAttemptsForTests(): void {
+/** Forget which sections were tried this session (called on Clear cache and tests). */
+export function clearMapAttempts(): void {
   attempted.clear();
 }
+
+export const __resetMapAttemptsForTests = clearMapAttempts;
 
 async function summariseWith(m: MapModel, text: string, signal?: AbortSignal): Promise<string> {
   const { text: out, usage } = await generateText({

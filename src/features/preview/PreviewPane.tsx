@@ -297,8 +297,14 @@ function PreviewPaneInner({
     };
   }, [doc.path, revealedCitation?.nonce, revealedCitation?.page, revealedCitation?.rects]);
 
+  const revealedFindingRef = useRef<string | null>(null);
   useEffect(() => {
-    if (!selectedFindingId) return;
+    if (!selectedFindingId) {
+      revealedFindingRef.current = null;
+      return;
+    }
+    const key = `${doc.path}\0${selectedFindingId}`;
+    if (revealedFindingRef.current === key) return;
     const finding = getFindings(doc.path).find((f) => f.id === selectedFindingId);
     if (!finding) return;
     let cancelled = false;
@@ -309,6 +315,7 @@ function PreviewPaneInner({
           (placement.status === "located" || placement.status === "mismatch") &&
           placement.anchor.page === page
         ) {
+          revealedFindingRef.current = key;
           const box = pdfRectToBox(placement.anchor.bounds, geometry);
           targetNonceRef.current += 1;
           setScrollTarget({
@@ -1019,7 +1026,7 @@ function PreviewPaneInner({
       ]
     : contextMenu
       ? [
-          ...(doc.kind === "pdf" ? [{ id: "region", label: t("marks.regionMode"), run: () => setRegionMode(true) }] : []),
+          { id: "region", label: t("marks.regionMode"), run: () => setRegionMode(true) },
           { id: "fit-width", label: t("preview.fitWidth"), shortcut: `${mod}0`, run: () => viewer.handleZoomChange("fit-width") },
           { id: "search", label: t("commands.searchDoc"), shortcut: `${mod}F`, run: () => requestOpenDocSearch() },
         ]

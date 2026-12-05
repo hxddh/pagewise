@@ -53,7 +53,8 @@ jobs:
     env:
       MODEL: ${{ inputs.model || 'qwen2.5:3b' }}
       LIMIT: ${{ inputs.limit || '12' }}
-      DOCS: ${{ inputs.docs || 'contract-zh,paper-en,gpl-3.0' }}
+      INPUT_DOCS: ${{ inputs.docs }}
+      EVENT_NAME: ${{ github.event_name }}
     steps:
       - uses: actions/checkout@v4
 
@@ -72,14 +73,6 @@ jobs:
         uses: Swatinem/rust-cache@v2
         with:
           workspaces: eval/extract
-
-      - name: Install Python
-        uses: actions/setup-python@v5
-        with:
-          python-version: "3.12"
-
-      - name: Install the page renderer the OCR suite reads the corpus with
-        run: pip install pypdfium2 pillow
 
       - name: Install Chromium for Playwright
         run: npx playwright install --with-deps chromium
@@ -118,6 +111,11 @@ jobs:
       - name: Ask the model
         run: |
           export PW_EVAL_PROVIDER=ollama PW_EVAL_MODEL="$MODEL"
+          if [ "$EVENT_NAME" = "workflow_dispatch" ]; then
+            DOCS="$INPUT_DOCS"
+          else
+            DOCS="contract-zh,paper-en,gpl-3.0"
+          fi
           args=("--repeat=1" "--limit=$LIMIT" "--timeout=600000")
           if [ -n "$DOCS" ]; then args+=("--docs=$DOCS"); fi
           npm run eval:live -- "${args[@]}" | tee ask.log
@@ -125,6 +123,8 @@ jobs:
 
       - name: Score the recording
         if: always()
+        env:
+          PW_EVAL_GATE: "1"
         run: |
           npx vitest run --config eval/vitest.config.ts eval/live-score.eval.ts --disableConsoleIntercept
           if [ -f eval/out/live-score.md ]; then cat eval/out/live-score.md >> "$GITHUB_STEP_SUMMARY"; fi

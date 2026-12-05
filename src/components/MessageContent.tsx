@@ -39,10 +39,9 @@ function partsSignature(parts: UIMessage["parts"] | undefined): string {
   if (!Array.isArray(parts)) return "0:";
   let sig = `${parts.length}:`;
   for (const p of parts) {
-    if (p.type === "text") {
-      sig += `t${p.text.length}:${p.text.slice(0, 16)}:${p.text.slice(-24)};`;
-    } else if (p.type === "reasoning") {
-      sig += `r${p.text.length}:${p.text.slice(0, 16)}:${p.text.slice(-24)};`;
+    if (p.type === "text" || p.type === "reasoning") {
+      const mid = Math.floor(p.text.length / 2);
+      sig += `${p.type[0]}${p.text.length}:${p.text.slice(0, 16)}:${p.text.slice(mid, mid + 16)}:${p.text.slice(-24)};`;
     } else if (isToolUIPart(p)) {
       const id = (p as { toolCallId?: string }).toolCallId ?? "";
       sig += `${p.type}:${p.state}:${id};`;
@@ -393,6 +392,7 @@ export const MessageContent = memo(
     if (prev.activity !== next.activity) return false;
     if (prev.markdown !== next.markdown) return false;
     if (prev.message.id !== next.message.id) return false;
+    if (prev.message.metadata !== next.message.metadata) return false;
     return partsSignature(prev.message.parts) === partsSignature(next.message.parts);
   },
 );

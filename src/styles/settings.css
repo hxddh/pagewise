@@ -276,7 +276,7 @@
   padding: 1px var(--space-sm);
   border-radius: var(--radius-pill);
   background: color-mix(in srgb, var(--accent) 15%, transparent);
-  color: var(--accent);
+  color: var(--accent-text);
 }
 
 .model-select-badge.muted {
@@ -602,7 +602,7 @@
   justify-content: center;
   border-radius: var(--radius);
   background: var(--accent-muted);
-  color: var(--accent);
+  color: var(--accent-text);
 }
 
 .about-brand-name {
@@ -643,7 +643,7 @@
 }
 
 .settings-info-link {
-  color: var(--accent);
+  color: var(--accent-text);
   text-decoration: none;
   font-size: var(--text-base);
 }

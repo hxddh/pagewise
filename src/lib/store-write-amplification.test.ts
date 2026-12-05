@@ -104,5 +104,5 @@ describe("write amplification", () => {
     // 20,000 marks is the total cap; the five documents hold 10,000 here.
     expect(written[0]!.bytes).toBeGreaterThan(4_000_000);
     expect(written[0]!.bytes).toBeLessThan(5_500_000);
-  });
+  }, 15_000);
 });

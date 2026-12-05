@@ -160,7 +160,7 @@ export async function patchPreferences(
 ): Promise<AppPreferences> {
   const saved = await runtime.withStoreLock(async () => {
     const current = await loadPreferences();
-    const next = { ...current, ...patch };
+    const next = sanitizePreferences({ ...current, ...patch });
     await writePreferences(next);
     return next;
   });

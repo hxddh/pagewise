@@ -59,18 +59,15 @@ const COLD_ENTRY = /^(?:index|vendor)-/;
 const DEFERRED_CHUNKS = /^\.\/(?:ai-sdk|ai-openai|zod|markdown|pdfjs)-/;
 let scanned = 0;
 
+const STATIC_IMPORT_RE = /\bimport\s*(?:[^"'`]+?\s+from\s+)?["'](\.\/[^"']+)["']/g;
+const assetCodes = new Map();
+
 for (const file of readdirSync(ASSETS)) {
   if (!file.endsWith(".js") && !file.endsWith(".mjs")) continue;
   if (VENDORED.test(file)) continue;
   scanned += 1;
   const code = readFileSync(join(ASSETS, file), "utf8");
-  if (COLD_ENTRY.test(file)) {
-    for (const m of code.matchAll(/\bimport\s*(?:\{[^}]*\}|\*\s*as\s*\w+)?\s*from\s*"(\.\/[^"]+)"/g)) {
-      if (DEFERRED_CHUNKS.test(m[1])) {
-        coldBootLeaks.push(`  ${file} statically imports deferred chunk ${m[1]}`);
-      }
-    }
-  }
+  assetCodes.set(file, code);
   // `console` is a global, so minification cannot rename it away; a match here
   // is a real call that survived.
   const hits = code.match(/console\.[a-zA-Z]+/g);
@@ -80,6 +77,35 @@ for (const file of readdirSync(ASSETS)) {
     offenders.push(
       `  ${file}  ${[...counts].map(([k, n]) => `${k} ×${n}`).join(", ")}`,
     );
+  }
+}
+
+const staticDeps = new Map();
+for (const [file, code] of assetCodes) {
+  const deps = [];
+  for (const m of code.matchAll(STATIC_IMPORT_RE)) {
+    deps.push(m[1]);
+  }
+  staticDeps.set(file, deps);
+}
+
+for (const file of assetCodes.keys()) {
+  if (!COLD_ENTRY.test(file)) continue;
+  const seen = new Set([file]);
+  const queue = [{ chunk: file, chain: [file] }];
+  while (queue.length > 0) {
+    const { chunk, chain } = queue.shift();
+    for (const dep of staticDeps.get(chunk) ?? []) {
+      const target = dep.slice(2);
+      if (DEFERRED_CHUNKS.test(dep)) {
+        coldBootLeaks.push(`  ${chain.join(" -> ")} statically imports deferred chunk ${dep}`);
+        continue;
+      }
+      if (!seen.has(target) && staticDeps.has(target)) {
+        seen.add(target);
+        queue.push({ chunk: target, chain: [...chain, target] });
+      }
+    }
   }
 }
 

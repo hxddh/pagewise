@@ -226,6 +226,8 @@ export function createUsageMetadataTracker(model: string): {
       stepUsage.length = 0;
       warnings.clear();
       finishedSteps = 0;
+      runNotes = [];
+      runOpeningPages = [];
       resetIndexUsageTracker();
     },
     onStepEnd: (event) => {

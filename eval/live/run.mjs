@@ -58,21 +58,30 @@ const REPEAT = Math.max(1, Number(arg("repeat") ?? 1));
 const docsFilter = arg("docs")?.split(",").filter(Boolean);
 const kindsFilter = arg("kinds")?.split(",").filter(Boolean);
 const limit = Number(arg("limit") || (SCRIPTED ? 3 : Infinity));
-const questions = roundRobinByKind(
+const questions = roundRobinByDocAndKind(
   QUESTIONS.filter((q) => (!docsFilter?.length || docsFilter.includes(q.doc)) && (!kindsFilter?.length || kindsFilter.includes(q.kind))),
 ).slice(0, limit);
 
 /**
- * The questions in kind-interleaved order (24.0): lookup, list, crossPage,
- * none, scanned, lookup, … — so `--limit=6` asks one of each kind rather than
- * six lookups on the first contract. A full run asks the same set either way.
+ * Interleave questions across both documents and kinds (40.0): `--docs=a,b,c
+ * --limit=12` covers all three documents and every kind rather than taking all
+ * 12 from the first document.
  */
-function roundRobinByKind(qs) {
-  const byKind = new Map();
-  for (const q of qs) byKind.set(q.kind, [...(byKind.get(q.kind) ?? []), q]);
+function roundRobinByDocAndKind(qs) {
+  const byDoc = new Map();
+  for (const q of qs) byDoc.set(q.doc, [...(byDoc.get(q.doc) ?? []), q]);
+  const perDoc = [...byDoc.values()].map((docQs) => {
+    const byKind = new Map();
+    for (const q of docQs) byKind.set(q.kind, [...(byKind.get(q.kind) ?? []), q]);
+    const list = [];
+    for (let i = 0; list.length < docQs.length; i += 1) {
+      for (const bucket of byKind.values()) if (i < bucket.length) list.push(bucket[i]);
+    }
+    return list;
+  });
   const out = [];
   for (let i = 0; out.length < qs.length; i += 1) {
-    for (const list of byKind.values()) if (i < list.length) out.push(list[i]);
+    for (const list of perDoc) if (i < list.length) out.push(list[i]);
   }
   return out;
 }
@@ -83,7 +92,7 @@ const stamp = new Date().toISOString().replace(/[:.]/g, "-").slice(0, 19);
 const outFile = arg("out") ?? join(outDir, `${MODEL.replace(/[^\w.-]+/g, "_")}-${stamp}.jsonl`);
 
 function pdfFor(doc) {
-  for (const dir of ["eval/corpus", "eval/corpus/fetched"]) {
+  for (const dir of ["eval/corpus", "eval/corpus/fetched", "eval/corpus/long"]) {
     const f = join(root, dir, `${doc}.pdf`);
     if (existsSync(f)) return f;
   }
@@ -305,47 +314,71 @@ async function ask(browser, q, run) {
 
   const steps = [];
   const deadline = Date.now() + PER_QUESTION_MS;
+  let lastFinish = null;
+  let inFlight = 0;
+  let settleTimer = null;
   let answered = null;
   const done = new Promise((resolve) => (answered = resolve));
+  const scheduleSettle = () => {
+    if (settleTimer) clearTimeout(settleTimer);
+    // An answer with bad citations triggers a follow-up correction step within
+    // a couple hundred ms; wait for the run to go quiet before concluding (40.0).
+    settleTimer = setTimeout(() => {
+      if (inFlight === 0 && lastFinish) answered(lastFinish);
+    }, 3_000);
+  };
   await p.route(/\/(chat\/completions|responses)$/, async (route) => {
-    const body = route.request().postDataJSON();
-    const responses = route.request().url().endsWith("/responses");
-    const step = steps.length + 1;
-    let sse;
-    if (SCRIPTED) {
-      sse = scriptedReply(step, q, dump);
-    } else {
-      body.model = MODEL;
-      if (!responses) {
-        body.stream_options = { include_usage: true };
-        sanitizeEvalRequestBody(body, MODEL);
-      }
-      if (OLLAMA && body.options?.num_ctx) sentNumCtx = body.options.num_ctx;
-      let res;
-      try {
-        res = await forward(route, body, deadline, responses ? "/responses" : "/chat/completions");
-        sse = await res.text();
-      } catch (err) {
-        // A slow local model can outlast the question's time; that question fails, the run goes on (39.0).
-        steps.push({ error: String(err?.message ?? err).split("\n")[0] });
-        await route.abort().catch(() => {});
-        answered({ error: "timed out" });
-        return;
-      }
-      if (!res.ok()) {
-        steps.push({ error: `HTTP ${res.status()}`, body: sse.slice(0, 500) });
-        await route.fulfill({ status: res.status(), headers: { "content-type": "application/json" }, body: sse });
-        answered({ error: `HTTP ${res.status()}` });
-        return;
-      }
+    inFlight += 1;
+    if (settleTimer) {
+      clearTimeout(settleTimer);
+      settleTimer = null;
     }
-    const text = textOfSse(sse);
-    const finish = finishOfSse(sse);
-    steps.push({ step, text: text.slice(0, 20_000), usage: usageOfSse(sse), tools: toolNamesOfSse(sse), finish });
-    if (!SCRIPTED) process.stderr.write(`  step ${step}: ${sse.length} bytes, finish ${finish ?? "none"}\n`);
-    await route.fulfill({ status: 200, headers: { "content-type": "text/event-stream" }, body: sse });
-    if (finish && finish !== "tool_calls") answered({ text });
-    else if (!finish) answered({ error: `no finish_reason in the reply: ${sse.slice(0, 200)}` });
+    try {
+      const body = route.request().postDataJSON();
+      const responses = route.request().url().endsWith("/responses");
+      const step = steps.length + 1;
+      let sse;
+      if (SCRIPTED) {
+        sse = scriptedReply(step, q, dump);
+      } else {
+        body.model = MODEL;
+        if (!responses) {
+          body.stream_options = { include_usage: true };
+          sanitizeEvalRequestBody(body, MODEL);
+        }
+        if (OLLAMA && body.options?.num_ctx) sentNumCtx = body.options.num_ctx;
+        let res;
+        try {
+          res = await forward(route, body, deadline, responses ? "/responses" : "/chat/completions");
+          sse = await res.text();
+        } catch (err) {
+          // A slow local model can outlast the question's time; that question fails, the run goes on (39.0).
+          steps.push({ error: String(err?.message ?? err).split("\n")[0] });
+          await route.abort().catch(() => {});
+          answered({ error: "timed out" });
+          return;
+        }
+        if (!res.ok()) {
+          steps.push({ error: `HTTP ${res.status()}`, body: sse.slice(0, 500) });
+          await route.fulfill({ status: res.status(), headers: { "content-type": "application/json" }, body: sse });
+          answered({ error: `HTTP ${res.status()}` });
+          return;
+        }
+      }
+      const text = textOfSse(sse);
+      const finish = finishOfSse(sse);
+      steps.push({ step, text: text.slice(0, 20_000), usage: usageOfSse(sse), tools: toolNamesOfSse(sse), finish });
+      if (!SCRIPTED) process.stderr.write(`  step ${step}: ${sse.length} bytes, finish ${finish ?? "none"}\n`);
+      await route.fulfill({ status: 200, headers: { "content-type": "text/event-stream" }, body: sse });
+      if (finish && finish !== "tool_calls") {
+        lastFinish = { text: steps.map((s) => s.text).filter(Boolean).join("\n") };
+        scheduleSettle();
+      } else if (!finish) {
+        answered({ error: `no finish_reason in the reply: ${sse.slice(0, 200)}` });
+      }
+    } finally {
+      inFlight -= 1;
+    }
   });
 
   await p.goto(APP, { waitUntil: "load" });
@@ -366,18 +399,48 @@ async function ask(browser, q, run) {
     new Promise((r) => (timer = setTimeout(() => r({ error: "timeout" }), PER_QUESTION_MS))),
   ]);
   clearTimeout(timer);
+  if (settleTimer) clearTimeout(settleTimer);
   // Give the chips their checks.
-  await p.waitForTimeout(2000);
+  await p.waitForTimeout(1500);
   // A settled margin answer lives on as gutter notes, which carry no chips
-  // (37.0: list-01 read "0 citations" for an answer citing five times). Open
-  // the panel, where the same answer is drawn whole, and count there.
+  // (37.0). Open the panel via the header toggle (39.0/40.0) to count chips.
   if ((await p.locator("button.cite").count()) === 0 && (await p.locator('.gutter-note[data-gutter-kind="answer"]').count()) > 0) {
-    await p.locator(".workspace-header-slot").getByRole("button", { name: /more actions|更多操作/i }).click().catch(() => {});
-    await p.getByRole("menuitem", { name: /show assistant panel|展开助手面板/i }).click().catch(() => {});
+    await p.locator(".workspace-header-slot button.header-show-agent").click().catch(() => {});
     await p.waitForTimeout(1500);
   }
   const chips = await p.$$eval("button.cite", (els) => els.map((e) => ({ label: e.textContent, status: e.className.replace(/^cite cite-/, ""), title: e.title })));
   const tally = await p.$eval(".citation-tally", (e) => e.textContent).catch(() => null);
+  // Read the settled assistant transcript persisted after `fixCitations` ran (40.0),
+  // rather than concatenating raw SSE steps (which would include pre-fix sentences
+  // alongside raw `〔…〕 → …` correction lines).
+  const settledAnswer = result.error
+    ? null
+    : await p
+        .evaluate(async () => {
+          const invoke = window.__TAURI_INTERNALS__?.invoke;
+          if (typeof invoke !== "function") return null;
+          const names = await invoke("store_list_cmd", { dir: "chats" }).catch(() => []);
+          for (const name of [...(Array.isArray(names) ? names : [])].reverse()) {
+            const raw = await invoke("store_read_cmd", { name: `chats/${name}` }).catch(() => null);
+            if (typeof raw !== "string") continue;
+            try {
+              const msgs = JSON.parse(raw);
+              if (!Array.isArray(msgs)) continue;
+              const last = [...msgs].reverse().find((m) => m?.role === "assistant" && Array.isArray(m.parts));
+              if (!last) continue;
+              const text = last.parts
+                .filter((part) => part?.type === "text" && typeof part.text === "string")
+                .map((part) => part.text.trim())
+                .filter(Boolean)
+                .join("\n");
+              if (text) return text;
+            } catch {
+              // Ignore unparseable sidecar.
+            }
+          }
+          return null;
+        })
+        .catch(() => null);
   await context.close();
   // What the scorer needs travels with the answer (24.0): a recording stays
   // scoreable against the wordings and facts it was asked with, even after
@@ -392,7 +455,7 @@ async function ask(browser, q, run) {
     answerWordings: answerWordings(q),
     facts: q.facts ?? [],
     model: MODEL,
-    answer: result.text ?? "",
+    answer: settledAnswer ?? result.text ?? "",
     error: result.error ?? null,
     steps: steps.length,
     toolCalls: steps.map((s) => s.tools ?? []),
@@ -412,6 +475,7 @@ const browser = await chromium.launch({ executablePath });
 const lines = [];
 const total = questions.length * REPEAT;
 let asked = 0;
+let okCount = 0;
 for (let run = 1; run <= REPEAT; run += 1) {
   for (const q of questions) {
     asked += 1;
@@ -421,6 +485,7 @@ for (let run = 1; run <= REPEAT; run += 1) {
       process.stderr.write(`  skipped — ${q.doc}.pdf not present (run npm run eval:fetch)\n`);
       continue;
     }
+    if (!rec.error) okCount += 1;
     lines.push(JSON.stringify(rec));
     process.stderr.write(
       `  ${rec.error ?? `${rec.chips.length} citations: ${rec.chips.map((c) => c.status).join(", ") || "none"}`}` +
@@ -439,4 +504,8 @@ if (OLLAMA) {
   } catch (err) {
     console.log(`ollama: /api/ps unreadable (${err})`);
   }
+}
+if (lines.length > 0 && okCount === 0) {
+  console.error("every question failed — exiting non-zero");
+  process.exit(1);
 }

@@ -31,7 +31,7 @@
     "reasoningNotSupported": "This provider does not support the reasoning setting — turn off “Think longer before answering” in Settings → Assistant.",
     "visionNotSupported": "This model does not support image input — pick another scan model in Settings → Reading.",
     "agentImageNotSupported": "The assistant model rejected an image of the page — pick a model that reads images in Settings → Assistant. The page text still works.",
-    "providerReturnedError": "The upstream model provider rejected the request — try openai/gpt-4o-mini on OpenRouter, switch provider, or retry shortly. “Include current page” still works via text page context without a vision model."
+    "providerReturnedError": "The upstream model provider rejected the request — try openai/gpt-4o-mini on OpenRouter, switch provider, or retry shortly. Text-based page reading still works without a vision model."
   },
   "welcome": {
     "title": "Welcome to PageWise",
@@ -75,8 +75,8 @@
     "matchCount_plural": "{{count}} matches",
     "previousPage": "Previous page",
     "nextPage": "Next page",
-    "previousPageHint": "Previous page (← / Page Up / ⌘[)",
-    "nextPageHint": "Next page (→ / Page Down / ⌘])",
+    "previousPageHint": "Previous page (← / Page Up / {{mod}}[)",
+    "nextPageHint": "Next page (→ / Page Down / {{mod}}])",
     "zoomIn": "Zoom in",
     "zoomOut": "Zoom out",
     "pageOf": "Page {{page}} of {{total}}",

@@ -31,7 +31,7 @@
   --accent-muted: rgba(94, 106, 210, 0.12);
   --success: #3dd68c;
   --warning: #f0b429;
-  --danger: #e5484d;
+  --danger: #f26166;
   /*
    * The highlighter. Not a UI colour — it is the wash a reader leaves over
    * words, so it stays yellow in both themes the way a real highlighter does.
@@ -69,13 +69,12 @@
   --finding: #8b5cf6;
   /*
    * The finding's ink as TEXT — the citation chip's page number, the tally line
-   * — where it has to clear AA against the panel (4.52:1) and, in the light
-   * theme, against white. Those two requirements are mutually exclusive for one
-   * violet (light theme wants L ≤ 0.18, the dark panel wants L ≥ 0.22), so the
-   * ink keeps its value on the page and the text role gets its own step, the way
-   * `--accent-text` does.
+   * — where it has to clear AA against every dark surface (6.38:1 on hover; 40.0)
+   * and, in the light theme, against white. Those two requirements are mutually
+   * exclusive for one violet, so the ink keeps its value on the page and the
+   * text role gets its own step, the way `--accent-text` does.
    */
-  --finding-text: var(--finding);
+  --finding-text: #a78bfa;
   /*
    * Corners. Three steps and a pill, where there used to be ten different
    * pixel values: 1, 2, 3, 4, 5, 6, 8, 10, 12 and 999. Nothing chose those —
@@ -292,7 +291,7 @@
   --accent-muted: rgba(94, 106, 210, 0.1);
   /* Status colors darkened so small text passes WCAG AA on light surfaces */
   --success: #1a7f4e;
-  --warning: #9a6700;
+  --warning: #7d5200;
   --danger: #c0292e;
   --shadow-sm: 0 1px 3px rgba(0, 0, 0, 0.06);
   --shadow-md: 0 8px 24px rgba(0, 0, 0, 0.08);
@@ -330,7 +329,7 @@
   --finding-text: #7c3aed;
   --accent-muted: rgba(94, 106, 210, 0.1);
   --success: #1a7f4e;
-  --warning: #8a5d00;
+  --warning: #7d5200;
   --danger: #b02a2f;
   --shadow-sm: 0 1px 3px rgba(60, 48, 30, 0.08);
   --shadow-md: 0 8px 24px rgba(60, 48, 30, 0.1);

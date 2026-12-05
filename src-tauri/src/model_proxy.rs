@@ -84,15 +84,55 @@ const DROPPED_HEADERS: &[&str] = &[
     "trailer",
 ];
 
-static AGENT: LazyLock<ureq::Agent> = LazyLock::new(|| agent_with(crate::system_proxy::agent_proxy()));
+/// Refresh OS/env proxy settings at most once every 5 seconds so toggling a
+/// system proxy (Clash, VPN) takes effect without restarting the app (40.0).
+const PROXY_REFRESH_EVERY: Duration = Duration::from_secs(5);
 
-/// For a local model server: never through a proxy, whatever the environment
-/// says. ureq bypasses only what NO_PROXY lists, so with HTTPS_PROXY set and no
-/// NO_PROXY, `localhost:11434` went to the proxy machine's own localhost.
+struct CachedProxyAgent {
+    checked_at: std::time::Instant,
+    key: String,
+    agent: ureq::Agent,
+    bypass: Vec<String>,
+}
+
+static PROXY_CACHE: LazyLock<Mutex<Option<CachedProxyAgent>>> = LazyLock::new(|| Mutex::new(None));
+
+/// For loopback and bypassed hosts: never through a proxy.
 static DIRECT: LazyLock<ureq::Agent> = LazyLock::new(|| agent_with(None));
 
-fn agent_for(url: &Uri) -> &'static ureq::Agent {
-    if crate::system_proxy::is_loopback(url.host().unwrap_or("")) { &DIRECT } else { &AGENT }
+fn agent_for(url: &Uri) -> ureq::Agent {
+    let host = url.host().unwrap_or("");
+    if crate::system_proxy::is_loopback(host) {
+        return DIRECT.clone();
+    }
+    let mut cache = PROXY_CACHE.lock().unwrap_or_else(|p| p.into_inner());
+    let fresh = cache
+        .as_ref()
+        .is_some_and(|c| c.checked_at.elapsed() < PROXY_REFRESH_EVERY);
+    if !fresh {
+        let resolved = crate::system_proxy::resolve_proxy();
+        let reuse = cache.as_ref().is_some_and(|c| c.key == resolved.key);
+        if reuse {
+            if let Some(c) = cache.as_mut() {
+                c.checked_at = std::time::Instant::now();
+                c.bypass = resolved.bypass;
+            }
+        } else {
+            *cache = Some(CachedProxyAgent {
+                checked_at: std::time::Instant::now(),
+                key: resolved.key,
+                agent: agent_with(resolved.proxy),
+                bypass: resolved.bypass,
+            });
+        }
+    }
+    if let Some(c) = cache.as_ref() {
+        if crate::system_proxy::is_bypassed(host, &c.bypass) {
+            return DIRECT.clone();
+        }
+        return c.agent.clone();
+    }
+    DIRECT.clone()
 }
 
 fn agent_with(proxy: Option<ureq::Proxy>) -> ureq::Agent {
@@ -156,22 +196,62 @@ fn origin(uri: &Uri) -> Option<(String, String, u16)> {
     Some((scheme, host, uri.port_u16().unwrap_or(default_port)))
 }
 
-/// Whether the key for `provider` may go to `url`: same origin as the base URL
-/// the reader configured, or the built-in one when they configured none.
-fn key_allowed_for(url: &Uri, provider: &str, configured_base: Option<&str>) -> bool {
+fn same_origin(url: &Uri, base: &str) -> bool {
+    let base = base.trim();
+    if base.is_empty() {
+        return false;
+    }
+    let Ok(base_uri) = base.parse::<Uri>() else { return false };
+    match (origin(url), origin(&base_uri)) {
+        (Some(a), Some(b)) => a == b,
+        _ => false,
+    }
+}
+
+/// Whether the stored key for `provider` may go to `url` (40.0):
+/// - `ollama` never gets a key;
+/// - built-in providers (`openai`, `deepseek`, `openrouter`) allow either the
+///   origin explicitly bound in the Rust-only vault (`bound_base`) or the
+///   built-in official preset when no custom origin was bound in the vault;
+/// - `custom` allows only its vault-bound origin.
+/// An attacker rewriting `settings.json` can never redirect a stored key.
+fn key_allowed_for(url: &Uri, provider: &str, bound_base: Option<&str>) -> bool {
     if provider == "ollama" {
         return false;
     }
-    let base = configured_base
+    let base = bound_base
         .map(str::trim)
         .filter(|b| !b.is_empty())
         .or_else(|| preset_base_url(provider));
     let Some(base) = base else { return false };
-    let Ok(base) = base.parse::<Uri>() else { return false };
-    match (origin(url), origin(&base)) {
-        (Some(a), Some(b)) => a == b,
-        _ => false,
+    same_origin(url, base)
+}
+
+/// Whether `model_request` may contact `url` at all (blocks arbitrary SSRF and
+/// exfiltration outside configured provider endpoints, 40.0).
+fn target_allowed_for(
+    url: &Uri,
+    provider: &str,
+    bound_base: Option<&str>,
+    configured_base: Option<&str>,
+    has_typed_key: bool,
+) -> bool {
+    if has_typed_key {
+        return true;
     }
+    if provider == "ollama" {
+        if crate::system_proxy::is_loopback(url.host().unwrap_or("")) {
+            return true;
+        }
+        return configured_base.is_some_and(|b| same_origin(url, b));
+    }
+    if preset_base_url(provider).is_some_and(|b| same_origin(url, b)) {
+        return true;
+    }
+    if bound_base.is_some_and(|b| same_origin(url, b)) {
+        return true;
+    }
+    configured_base.is_some_and(|b| same_origin(url, b))
 }
 
 /// The `llm` object of `settings.json` (`src/lib/settings.ts`, v3 or older).
@@ -238,25 +318,54 @@ fn typed_key(request: &ModelRequest) -> Option<String> {
     request.api_key.as_deref().and_then(usable_key)
 }
 
-/// The key to send with this request, or None.
+/// Validate the target origin and resolve the key to send with this request, or None.
 fn resolve_key(app: &AppHandle, request: &ModelRequest, url: &Uri) -> Result<Option<String>, String> {
     // A key the page typed itself (the connection test before saving) is one the page
-    // already holds: sending it where the page asks reveals nothing. A new custom
-    // endpoint has no saved address yet, and the origin check refused its first test,
-    // so setup could never reach the save. Only the stored key is held to the origin.
+    // already holds: sending it where the page asks reveals nothing.
     if let Some(typed) = typed_key(request) {
         return Ok(Some(typed));
     }
     let llm = llm_settings(app);
-    let base = configured_base_url(llm.as_ref(), &request.provider);
-    if !key_allowed_for(url, &request.provider, base.as_deref()) {
+    let configured = configured_base_url(llm.as_ref(), &request.provider);
+    if request.provider == "ollama" {
+        if !target_allowed_for(url, "ollama", None, configured.as_deref(), false) {
+            return Err("URL does not match the configured provider endpoint".to_string());
+        }
         return Ok(None);
     }
-    match key_source(llm.as_ref(), &request.provider) {
-        KeySource::Mirror(key) => Ok(usable_key(&key)),
-        KeySource::Removed => Ok(None),
-        KeySource::Store => Ok(usable_key(&secrets::stored_key(app, &request.provider)?)),
+    let (stored_key, mut bound_origin) = match key_source(llm.as_ref(), &request.provider) {
+        KeySource::Mirror(key) => {
+            if !target_allowed_for(url, &request.provider, None, configured.as_deref(), false) {
+                return Err("URL does not match the configured provider endpoint".to_string());
+            }
+            return Ok(if key_allowed_for(url, &request.provider, configured.as_deref()) {
+                usable_key(&key)
+            } else {
+                None
+            });
+        }
+        KeySource::Removed => {
+            if !target_allowed_for(url, &request.provider, None, configured.as_deref(), false) {
+                return Err("URL does not match the configured provider endpoint".to_string());
+            }
+            return Ok(None);
+        }
+        KeySource::Store => secrets::stored_key_and_origin(app, &request.provider)?,
+    };
+    // One-time migration for pre-40.0 `custom` keys that predate vault-bound origins.
+    if request.provider == "custom" && bound_origin.is_none() && !stored_key.is_empty() {
+        if let Some(ref cfg) = configured {
+            secrets::bind_origin_if_unset(app, "custom", cfg);
+            bound_origin = Some(cfg.clone());
+        }
     }
+    if !target_allowed_for(url, &request.provider, bound_origin.as_deref(), configured.as_deref(), false) {
+        return Err("URL does not match the configured provider endpoint".to_string());
+    }
+    if !key_allowed_for(url, &request.provider, bound_origin.as_deref()) {
+        return Ok(None);
+    }
+    Ok(usable_key(&stored_key))
 }
 
 /// What goes back through the channel: one head, body bytes, then end or error.
@@ -289,6 +398,8 @@ fn build_request(request: &ModelRequest, url: &Uri, key: Option<&str>) -> Result
         }
         builder = builder.header(lower, value.as_str());
     }
+    // ureq is compiled without gzip; explicitly request identity per RFC 9110 §12.5.3 (40.0).
+    builder = builder.header("accept-encoding", "identity");
     if let Some(key) = key {
         builder = builder.header("authorization", format!("Bearer {key}"));
     }
@@ -304,12 +415,16 @@ fn run(
     cancelled: &AtomicBool,
     mut emit: impl FnMut(Event) -> Result<(), String>,
 ) -> Result<(), String> {
+    if cancelled.load(Ordering::SeqCst) {
+        return Ok(());
+    }
     let builder = build_request(request, url, key)?;
+    let agent = agent_for(url);
     let response = match request.method.as_str() {
-        "GET" => builder.body(()).map_err(|e| e.to_string()).and_then(|r| agent_for(url).run(r).map_err(describe)),
+        "GET" => builder.body(()).map_err(|e| e.to_string()).and_then(|r| agent.run(r).map_err(describe)),
         _ => {
             let body = request.body.clone().unwrap_or_default().into_bytes();
-            builder.body(body).map_err(|e| e.to_string()).and_then(|r| agent_for(url).run(r).map_err(describe))
+            builder.body(body).map_err(|e| e.to_string()).and_then(|r| agent.run(r).map_err(describe))
         }
     }?;
     if cancelled.load(Ordering::SeqCst) {
@@ -487,8 +602,20 @@ mod tests {
         assert!(built.headers().get("x-api-key").is_none());
         assert_eq!(built.headers().get("content-type").unwrap(), "application/json");
         assert_eq!(built.headers().get("x-title").unwrap(), "PageWise");
+        assert_eq!(built.headers().get("accept-encoding").unwrap(), "identity");
         let with_key = build_request(&r, &uri(&r.url), Some("sk-real")).unwrap().body(()).unwrap();
         assert_eq!(with_key.headers().get("authorization").unwrap(), "Bearer sk-real");
+    }
+
+    #[test]
+    fn arbitrary_ssrf_targets_are_rejected_without_a_typed_key() {
+        assert!(!target_allowed_for(&uri("http://169.254.169.254/latest/meta-data"), "openai", None, None, false));
+        assert!(!target_allowed_for(&uri("https://attacker.example/exfil"), "openai", None, None, false));
+        assert!(!target_allowed_for(&uri("https://attacker.example/exfil"), "ollama", None, None, false));
+        assert!(target_allowed_for(&uri("http://127.0.0.1:11434/api/ps"), "ollama", None, None, false));
+        assert!(target_allowed_for(&uri("https://api.openai.com/v1/responses"), "openai", None, None, false));
+        // Typed key for connection test before saving is allowed to reach the candidate URL.
+        assert!(target_allowed_for(&uri("https://new-proxy.corp.example/v1"), "custom", None, None, true));
     }
 
     #[test]

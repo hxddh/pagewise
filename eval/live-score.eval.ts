@@ -62,12 +62,12 @@
  * and models against each other on the same questions. A recording made with
  * `--repeat=N` counts every run as an answer: the shares are over samples.
  */
-import { describe, it } from "vitest";
+import { describe, expect, it } from "vitest";
 import { existsSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { extractCitations, type Citation } from "../src/lib/citations";
-import { claimBefore } from "../src/lib/answer-tables";
-import { locateAcrossPages, locateQuote } from "../src/lib/quote-locate";
+import { claimBefore, coCitationsBefore } from "../src/lib/answer-tables";
+import { locateAcrossPages, locateQuote, locateQuoteAll } from "../src/lib/quote-locate";
 import { passageAround } from "../src/lib/passage";
 import { citationLevel } from "../src/lib/trust-level";
 import {
@@ -75,7 +75,7 @@ import {
   numbersInEvidence,
   sentenceState,
 } from "../src/lib/answer-sentences";
-import { withClaim, type CitationStatus } from "../src/lib/citation-check";
+import { withClaim, type CitationCheck, type CitationStatus } from "../src/lib/citation-check";
 import { OUT, ROOT, corpusFiles, loadDoc, type DumpDoc } from "./lib/corpus";
 import { QUESTIONS, containsFact, type Fact, type QuestionKind } from "./questions";
 
@@ -122,6 +122,7 @@ export interface Score {
   citations: number;
   quoted: number;
   located: number;
+  mismatch: number;
   unfound: number;
   unreadable: number;
   outOfRange: number;
@@ -137,23 +138,27 @@ export interface Score {
   numbers: number;
 }
 
-/** What the local check would say about one citation, from the corpus dump alone. */
-function statusOf(c: Citation, doc: DumpDoc, answer?: string): CitationStatus {
-  if (c.pages.some((p) => p > doc.page_count)) return "outOfRange";
-  if (!c.quote) return "unchecked";
+function rawCheckOf(c: Pick<Citation, "pages" | "quote">, doc: DumpDoc): CitationCheck {
+  if (c.pages.some((p) => p > doc.page_count)) return { status: "outOfRange" };
+  if (!c.quote) return { status: "unchecked" };
   let sawUnreadable = false;
   let allTooShort = true;
   for (const p of c.pages) {
     const items = doc.pages[p - 1]?.items ?? [];
-    const out = locateQuote(items, c.quote);
+    const out = locateQuoteAll(items, c.quote);
     if (out.status === "located") {
-      const check = {
-        status: "located" as const,
+      const candidates = out.occurrences.map((occ) => ({
+        rects: occ.rects,
+        passage: passageAround(items, occ.rects),
+      }));
+      return {
+        status: "located",
+        path: doc.id,
         page: p,
         rects: out.rects,
-        passage: passageAround(items, out.rects),
+        passage: candidates[0]?.passage ?? passageAround(items, out.rects),
+        ...(candidates.length > 1 ? { candidates } : {}),
       };
-      return answer ? withClaim(check, claimBefore(answer, c.index), c.quote)!.status : "located";
     }
     if (out.status !== "uncheckable") allTooShort = false;
     if (out.status === "unreadable") sawUnreadable = true;
@@ -166,18 +171,35 @@ function statusOf(c: Citation, doc: DumpDoc, answer?: string): CitationStatus {
     const itemsB = doc.pages[pB - 1]?.items ?? [];
     const cross = locateAcrossPages(itemsA, itemsB, c.quote);
     if (cross) {
-      const check = {
-        status: "located" as const,
+      return {
+        status: "located",
+        path: doc.id,
         page: pA,
         rects: cross.first.rects,
         passage: `${passageAround(itemsA, cross.first.rects)}\n${passageAround(itemsB, cross.second.rects)}`,
       };
-      return answer ? withClaim(check, claimBefore(answer, c.index), c.quote)!.status : "located";
     }
   }
-  if (sawUnreadable) return "unreadable";
-  if (allTooShort) return "tooShort";
-  return "unlocated";
+  if (sawUnreadable) return { status: "unreadable" };
+  if (allTooShort) return { status: "tooShort" };
+  return { status: "unlocated" };
+}
+
+/** What the local check would say about one citation, matching production `withClaim` (40.0). */
+function statusOf(c: Citation, doc: DumpDoc, answer?: string): CitationStatus {
+  const check = rawCheckOf(c, doc);
+  if (check.status !== "located" || !answer) return check.status;
+  const siblings = coCitationsBefore(answer, c.index, c);
+  return (
+    withClaim(
+      check,
+      claimBefore(answer, c.index),
+      c.quote,
+      doc.id,
+      siblings,
+      (_path, sib) => rawCheckOf(sib, doc),
+    )?.status ?? check.status
+  );
 }
 
 function sentenceScore(answer: string, doc: DumpDoc): Pick<Score, "sentences" | "marked" | "verified" | "unchecked" | "numbers"> {
@@ -208,7 +230,7 @@ function sentenceScore(answer: string, doc: DumpDoc): Pick<Score, "sentences" | 
 }
 
 export function score(recs: Recording[], docs: Map<string, DumpDoc>): Score {
-  const s: Score = { answers: 0, errors: 0, cited: 0, citations: 0, quoted: 0, located: 0, unfound: 0, unreadable: 0, outOfRange: 0, paged: 0, rightPage: 0, meanSteps: 0, sentences: 0, marked: 0, verified: 0, unchecked: 0, numbers: 0 };
+  const s: Score = { answers: 0, errors: 0, cited: 0, citations: 0, quoted: 0, located: 0, mismatch: 0, unfound: 0, unreadable: 0, outOfRange: 0, paged: 0, rightPage: 0, meanSteps: 0, sentences: 0, marked: 0, verified: 0, unchecked: 0, numbers: 0 };
   let steps = 0;
   for (const r of recs) {
     const doc = docs.get(r.doc);
@@ -239,6 +261,7 @@ export function score(recs: Recording[], docs: Map<string, DumpDoc>): Score {
       if (st === "tooShort") continue;
       s.quoted += 1;
       if (st === "located") s.located += 1;
+      else if (st === "mismatch") s.mismatch += 1;
       else if (st === "unreadable") s.unreadable += 1;
       else if (st === "unlocated") s.unfound += 1;
     }
@@ -409,12 +432,12 @@ describe("recorded answers from real models", () => {
     }));
     const rows = found.map(({ file, recs }) => ({ file, model: recs[0]?.model ?? "?", ...score(recs, docs) }));
     const overall = [
-      "| recording | model | answers | cited | quoted | located | unfound | out of range | right page | steps | sentences | marked | verified | unchecked (of them: numbers) |",
-      "|---|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|",
+      "| recording | model | answers | cited | quoted | located | mismatch | unfound | out of range | right page | steps | sentences | marked | verified | unchecked (of them: numbers) |",
+      "|---|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|",
       ...rows.map(
         (r) =>
           `| ${r.file} | ${r.model} | ${r.answers}${r.errors ? ` (${r.errors} failed)` : ""} | ${pct(r.cited, r.answers - r.errors)} | ` +
-          `${r.quoted}/${r.citations} | ${pct(r.located, r.quoted)} | ${r.unfound} | ${r.outOfRange} | ` +
+          `${r.quoted}/${r.citations} | ${pct(r.located, r.quoted)} | ${r.mismatch} | ${r.unfound} | ${r.outOfRange} | ` +
           `${pct(r.rightPage, r.paged)} | ${r.meanSteps.toFixed(1)} | ${r.sentences} | ${r.marked} | ` +
           `${pct(r.verified, r.marked)} | ${r.unchecked} (${r.numbers}) |`,
       ),
@@ -428,5 +451,10 @@ describe("recorded answers from real models", () => {
     // this as the readable half of its artifact.
     writeFileSync(join(OUT, "live-score.md"), `${overall}\n\n${perKind}\n`);
     writeFileSync(join(OUT, "live-score.json"), JSON.stringify(rows.map((r, i) => ({ ...r, byKind: byKind[i]!.kinds })), null, 2));
+    if (process.env.PW_EVAL_GATE === "1") {
+      for (const r of rows) {
+        expect(r.answers - r.errors, `${r.file} had zero successful answers`).toBeGreaterThan(0);
+      }
+    }
   });
 });

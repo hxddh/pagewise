@@ -75,7 +75,7 @@ export function citationCheckMessage(problems: readonly CitationProblem[]): stri
 /** One line of a correction: `〔p3 "old"〕 → The sentence as it should read 〔p4 "new"〕.` */
 /** A whole citation marker, inner `〔2024〕` included — the grammar `citations.ts` reads answers with. */
 const MARKER = citationRe().source.replace("〔(", "〔(?:");
-const FIX_LINE = new RegExp(`^\\s*(?:[-*•]\\s*)?(${MARKER})(?:\\s*\\(occurrence (\\d+)\\))?\\s*(?:→|->|=>)\\s*(.*)$`);
+const FIX_LINE = new RegExp(`^\\s*(?:(?:[-*•]|\\d+[.)])\\s*)?(${MARKER})(?:\\s*\\(occurrence (\\d+)\\))?\\s*(?:→|->|=>)\\s*(.*)$`);
 
 /**
  * Corrections applied where they belong (38.0).
@@ -174,8 +174,8 @@ function fixCitationsWith<P extends { type: string; text?: string; id?: string }
       const m = FIX_LINE.exec(line);
       const unfinished = !finished && i === lastFixPart && n === lines.length - 1;
       let done = false;
-      if (m && unfinished) {
-        done = true; // dropped, not applied half-written
+      if (unfinished && (m || /^\s*(?:[-*•]|\d+[.)])\s*〔|^\s*〔/.test(line))) {
+        done = true; // dropped, not applied or leaked half-written
       } else if (m && !m[3]!.trim() && !allowDelete) {
         done = true; // the sentence stays, its failed mark says why
       } else if (m) {
@@ -190,6 +190,11 @@ function fixCitationsWith<P extends { type: string; text?: string; id?: string }
             if (!m[3]!.trim()) deleted += edit.oldEnd - edit.start;
             done = true;
           }
+        } else if (list.length > 0 && list.some((s) => s === null)) {
+          // A second bad citation in a sentence already replaced by an earlier
+          // fix line in this pass: supersede it instead of leaking raw `〔…〕 → …`.
+          applied += 1;
+          done = true;
         }
       }
       if (!done) kept.push(line);
@@ -203,12 +208,13 @@ function fixCitationsWith<P extends { type: string; text?: string; id?: string }
   return { parts: out.filter((_, i) => !emptied.has(i)), applied, deleted, answerChars };
 }
 
-/** Text with correction lines taken out: what a live answer shows while its correction streams (39.0). */
+/** Text with correction lines taken out: what a live answer shows while its correction streams (39.0/40.0). */
 export function withoutFixLines(text: string): string {
-  return text
+  const lines = text
     .split("\n")
-    .filter((line) => !FIX_LINE.test(line) && !/^\s*(?:[-*•]\s*)?〔[^\n]*$/.test(line))
-    .join("\n");
+    .filter((line) => !FIX_LINE.test(line) && !/^\s*(?:(?:[-*•]|\d+[.)])\s*)?〔[^\n]*$/.test(line));
+  const rest = lines.join("\n").trim();
+  return /^[^\n]{0,40}[:：]$/.test(rest) ? "" : lines.join("\n");
 }
 
 /** Where a sentence ends: CJK and Latin full stops, a table cell's bar, a line break. */

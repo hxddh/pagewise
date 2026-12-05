@@ -32,32 +32,40 @@ export function zoomKeyFor(doc: Pick<LoadedDocument, "path" | "identity">): stri
 }
 
 /**
- * The zoom a document opens at (39.0): its own, else the last one chosen
- * anywhere, else fit-width. A stored "comfortable" reads as fit-width, which
- * absorbed it. Until 39.0 zoom was one global value, so a slide deck opened at
- * whatever the last book was read at.
+ * The zoom a document opens at (40.0): its own saved zoom (by identity, falling
+ * back to path so a recompiled LaTeX PDF keeps its zoom), else fit-width.
+ * New documents no longer inherit whatever zoom the previous document used.
  */
-export function loadZoom(docKey?: string): ZoomMode {
+export function loadZoom(docKey?: string, fallbackPath?: string): ZoomMode {
+  const zooms = readDocZooms();
   if (docKey) {
-    const own = parseStoredZoom(readDocZooms()[docKey], MIN_ZOOM, MAX_ZOOM);
+    const own = parseStoredZoom(zooms[docKey], MIN_ZOOM, MAX_ZOOM);
     if (own !== null) return own;
   }
-  let raw: string | null = null;
-  try {
-    raw = localStorage.getItem(ZOOM_KEY);
-  } catch {
-    // Storage refused (private mode): the default.
+  if (fallbackPath && fallbackPath !== docKey) {
+    const byPath = parseStoredZoom(zooms[fallbackPath], MIN_ZOOM, MAX_ZOOM);
+    if (byPath !== null) return byPath;
   }
-  return parseStoredZoom(raw, MIN_ZOOM, MAX_ZOOM) ?? "fit-width";
+  if (!docKey && !fallbackPath) {
+    try {
+      return parseStoredZoom(localStorage.getItem(ZOOM_KEY), MIN_ZOOM, MAX_ZOOM) ?? "fit-width";
+    } catch {
+      // Storage refused (private mode): the default.
+    }
+  }
+  return "fit-width";
 }
 
-function saveZoom(docKey: string, next: ZoomMode): void {
+function saveZoom(docKey: string, next: ZoomMode, fallbackPath?: string): void {
   const value = typeof next === "number" ? String(next) : next;
   try {
-    localStorage.setItem(ZOOM_KEY, value);
     const zooms = readDocZooms();
     delete zooms[docKey];
     zooms[docKey] = value;
+    if (fallbackPath && fallbackPath !== docKey) {
+      delete zooms[fallbackPath];
+      zooms[fallbackPath] = value;
+    }
     const keys = Object.keys(zooms);
     for (const old of keys.slice(0, Math.max(0, keys.length - MAX_DOC_ZOOMS))) delete zooms[old];
     localStorage.setItem(DOC_ZOOM_KEY, JSON.stringify(zooms));
@@ -105,7 +113,15 @@ export function usePdfViewer({
   const docKey = zoomKeyFor(doc);
   const docKeyRef = useRef(docKey);
   docKeyRef.current = docKey;
-  const [zoom, setZoom] = useState<ZoomMode>(() => loadZoom(docKey));
+  const docPathRef = useRef(doc.path);
+  docPathRef.current = doc.path;
+  // Track which document owns `zoomState` so switching documents renders immediately
+  // at the incoming document's zoom instead of wasting a first render at the old one (40.0).
+  const [zoomState, setZoomState] = useState<{ key: string; mode: ZoomMode }>(() => ({
+    key: docKey,
+    mode: loadZoom(docKey, doc.path),
+  }));
+  const zoom = zoomState.key === docKey ? zoomState.mode : loadZoom(docKey, doc.path);
   const [quality, setQuality] = useState<PreviewQuality>("crisp");
   const [historyState, setHistoryState] = useState({
     back: 0,
@@ -134,9 +150,6 @@ export function usePdfViewer({
     loadPreferences().then((p) => setQuality(p.previewQuality));
   }, [prefsRevision]);
 
-  // A newly opened document starts at its own saved zoom, or the reader's last
-  // one (39.0). Until 16.0 this reset to fit-width — on mount too, so the
-  // saved zoom never applied at all (B19).
   const zoomPathRef = useRef(doc.path);
   useEffect(() => {
     if (zoomPathRef.current === doc.path) return;
@@ -145,12 +158,10 @@ export function usePdfViewer({
     forwardStackRef.current = [];
     setHistoryState({ back: 0, forward: 0, backPage: 0, forwardPage: 0 });
   }, [doc.path]);
-  const zoomKeyRef = useRef(docKey);
   useEffect(() => {
-    if (zoomKeyRef.current === docKey) return;
-    zoomKeyRef.current = docKey;
-    setZoom(loadZoom(docKey));
-  }, [docKey]);
+    if (zoomState.key === docKey) return;
+    setZoomState({ key: docKey, mode: loadZoom(docKey, doc.path) });
+  }, [docKey, doc.path, zoomState.key]);
 
   useEffect(() => {
     // Quality only affects rasterized bitmaps — drop those and re-render, but
@@ -175,14 +186,17 @@ export function usePdfViewer({
     }
   }, []);
 
-  const persistZoom = useCallback((next: ZoomMode) => saveZoom(docKeyRef.current, next), []);
+  const persistZoom = useCallback((next: ZoomMode) => saveZoom(docKeyRef.current, next, docPathRef.current), []);
 
   const bumpZoom = useCallback(
-    (next: ZoomMode) => {
-      setZoom((prev) => {
-        if (isSameZoom(prev, next)) return prev;
-        persistZoom(next);
-        return next;
+    (next: ZoomMode | ((prev: ZoomMode) => ZoomMode)) => {
+      setZoomState((prev) => {
+        const key = docKeyRef.current;
+        const current = prev.key === key ? prev.mode : loadZoom(key, docPathRef.current);
+        const resolved = typeof next === "function" ? next(current) : next;
+        if (prev.key === key && isSameZoom(current, resolved)) return prev;
+        persistZoom(resolved);
+        return { key, mode: resolved };
       });
     },
     [persistZoom],
@@ -190,19 +204,23 @@ export function usePdfViewer({
 
   const handlePinchZoom = useCallback(
     (next: number, settled = false) => {
-      setZoom((prev) => (isSameZoom(prev, next) ? prev : next));
+      setZoomState((prev) => {
+        const key = docKeyRef.current;
+        const current = prev.key === key ? prev.mode : loadZoom(key, docPathRef.current);
+        return prev.key === key && isSameZoom(current, next) ? prev : { key, mode: next };
+      });
       if (settled) persistZoom(next);
     },
     [persistZoom],
   );
 
   const zoomIn = useCallback(() => {
-    bumpZoom(stepZoom(zoom, 1, resolvedScaleRef.current));
-  }, [bumpZoom, zoom]);
+    bumpZoom((prev) => stepZoom(prev, 1, resolvedScaleRef.current));
+  }, [bumpZoom]);
 
   const zoomOut = useCallback(() => {
-    bumpZoom(stepZoom(zoom, -1, resolvedScaleRef.current));
-  }, [bumpZoom, zoom]);
+    bumpZoom((prev) => stepZoom(prev, -1, resolvedScaleRef.current));
+  }, [bumpZoom]);
 
   // ⌘0 resets to fit-width, every time (39.0). It used to toggle between
   // fit-width and the last percentage, so pressing it twice undid itself.
@@ -211,8 +229,8 @@ export function usePdfViewer({
 
   // Smart zoom (double-click) goes between the two fits.
   const toggleFitPage = useCallback(() => {
-    bumpZoom(zoom === "fit-page" ? "fit-width" : "fit-page");
-  }, [bumpZoom, zoom]);
+    bumpZoom((prev) => (prev === "fit-page" ? "fit-width" : "fit-page"));
+  }, [bumpZoom]);
 
   const syncHistoryState = useCallback(() => {
     const back = backStackRef.current;

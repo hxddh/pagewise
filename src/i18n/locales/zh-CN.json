@@ -31,7 +31,7 @@
     "reasoningNotSupported": "当前提供商不支持推理强度参数 — 请在设置 → 助手中关闭「回答前多想一会儿」。",
     "visionNotSupported": "此模型不支持图片输入 — 请在设置 → 阅读中换用其他扫页模型。",
     "agentImageNotSupported": "助手模型不接受页面图片 — 可在设置 → 助手里换一个能读图的模型。页面文字仍可用。",
-    "providerReturnedError": "上游模型提供商拒绝了请求 — 请尝试 OpenRouter 的 openai/gpt-4o-mini、更换提供商，或稍后重试。「包含当前页」仍会通过文字页码上下文生效，无需视觉模型。"
+    "providerReturnedError": "上游模型提供商拒绝了请求 — 请尝试 OpenRouter 的 openai/gpt-4o-mini、更换提供商，或稍后重试。无需视觉模型，文字页码读取仍可正常工作。"
   },
   "welcome": {
     "title": "欢迎使用 PageWise",
@@ -75,8 +75,8 @@
     "matchCount_plural": "{{count}} 处匹配",
     "previousPage": "上一页",
     "nextPage": "下一页",
-    "previousPageHint": "上一页 (← / Page Up / ⌘[)",
-    "nextPageHint": "下一页 (→ / Page Down / ⌘])",
+    "previousPageHint": "上一页 (← / Page Up / {{mod}}[)",
+    "nextPageHint": "下一页 (→ / Page Down / {{mod}}])",
     "zoomIn": "放大",
     "zoomOut": "缩小",
     "pageOf": "第 {{page}} / {{total}} 页",
@@ -380,7 +380,7 @@
     "focusComposer": "聚焦提问输入框",
     "copyCitation": "复制选中文字与页码出处",
     "export": "导出…",
-    "keepLatest": "保留最新回答",
+    "keepLatest": "留存最新回答",
     "allCommands": "全部命令…",
     "print": "打印…"
   },

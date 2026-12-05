@@ -141,11 +141,11 @@ export class PagewiseChatTransport<
 
       return whenStreamEnds(uiStream, () => {
         closeRunSteering(steering);
-        clearAgentRunAbortSignal();
+        clearAgentRunAbortSignal(abortSignal);
       });
     } catch (error) {
       closeRunSteering(steering);
-      clearAgentRunAbortSignal();
+      clearAgentRunAbortSignal(abortSignal);
       throw error;
     }
   }

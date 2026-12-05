@@ -2,7 +2,7 @@ import { tool } from "ai";
 import { z } from "zod";
 import { getRunOrActiveReaderSelection } from "../../active-selection";
 import { describeImage, figuresOnPage, lookImage, viewRectToPdfRect } from "../../read-figure";
-import { getAgentRunAbortSignal } from "../../agent-abort";
+import { combineAbortSignals, getAgentRunAbortSignal } from "../../agent-abort";
 import { throwIfAborted } from "../../abort-utils";
 import { waitForDocumentExtraction } from "../../load-document";
 import { loadSettings, visionModelAvailable } from "../../settings";
@@ -85,7 +85,7 @@ export function createLookTool(
           target = "figure";
         }
 
-        const signal = getAgentRunAbortSignal();
+        const signal = combineAbortSignals(getAgentRunAbortSignal(), options.abortSignal);
         throwIfAborted(signal);
         const settings = await loadSettings();
         const seesItself = isAgentMultimodalModel(settings.provider, settings.model);

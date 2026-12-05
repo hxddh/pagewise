@@ -37,6 +37,9 @@ function isLengthHeader(message: unknown): message is { len: number } {
   return !!message && typeof message === "object" && !ArrayBuffer.isView(message) && !(message instanceof ArrayBuffer) && "len" in message;
 }
 
+/** Safety timeout for remaining channel chunks after the command itself has resolved. */
+const STREAM_SETTLE_TIMEOUT_MS = 30_000;
+
 /**
  * A command that streams bytes through an `onChunk` channel (39.0): a header
  * `{ len }`, then the bytes in order, and the command resolves with the length.
@@ -52,24 +55,52 @@ export async function invokeBytes(cmd: string, args: Record<string, unknown>): P
   });
   const onChunk = new Channel<unknown>((message) => {
     if (s.failure) return;
-    if (isLengthHeader(message)) {
-      s.out = new Uint8Array(Number(message.len) || 0);
-    } else {
-      const chunk = coerceInvokeBytes(message);
-      if (!s.out || s.filled + chunk.byteLength > s.out.byteLength) {
-        s.failure = new Error("IPC sent more bytes than it announced");
+    try {
+      if (isLengthHeader(message)) {
+        if (s.out !== null) {
+          s.failure = new Error("IPC sent a duplicate length header");
+        } else {
+          const len = Number(message.len);
+          if (!Number.isFinite(len) || len < 0) {
+            s.failure = new Error("IPC announced an invalid byte length");
+          } else {
+            s.out = new Uint8Array(len);
+          }
+        }
       } else {
-        s.out.set(chunk, s.filled);
-        s.filled += chunk.byteLength;
+        const chunk = coerceInvokeBytes(message);
+        if (!s.out || s.filled + chunk.byteLength > s.out.byteLength) {
+          s.failure = new Error("IPC sent more bytes than it announced");
+        } else {
+          s.out.set(chunk, s.filled);
+          s.filled += chunk.byteLength;
+        }
       }
+    } catch (err) {
+      s.failure = err instanceof Error ? err : new Error(String(err));
     }
     if (s.failure || (s.out && s.filled === s.out.byteLength)) arrived();
   });
   const result = await invokeCmd<unknown>(cmd, { ...args, onChunk });
   if (typeof result !== "number") return coerceInvokeBytes(result);
   if (result === 0) return new Uint8Array(0);
-  // Channel messages may land after the command resolves; the length says when all have.
-  if (s.filled < result && !s.failure) await allArrived;
+  // Channel messages may land after the command resolves; bound the wait so a
+  // dropped or truncated stream never hangs the loader forever (40.0).
+  if (s.filled < result && !s.failure) {
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    await Promise.race([
+      allArrived,
+      new Promise<void>((resolve) => {
+        timer = setTimeout(() => {
+          if (!s.failure && s.filled < result) {
+            s.failure = new Error("IPC byte stream timed out before all bytes arrived");
+          }
+          resolve();
+        }, STREAM_SETTLE_TIMEOUT_MS);
+      }),
+    ]);
+    if (timer !== undefined) clearTimeout(timer);
+  }
   if (s.failure) throw s.failure;
   if (!s.out || s.filled !== result) throw new Error("IPC byte stream ended early");
   return s.out;

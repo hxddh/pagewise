@@ -98,7 +98,11 @@ export function createReadTool(
     contextSchema: R.docToolContextSchema,
     execute: R.bindToolExecute(
       () => budget.gen,
-      async ({ pages, label, section, offset = 0, maxChars = DEFAULT_READ_CHARS }, options, runGen) => {
+      async ({ pages, label, section, offset = 0, maxChars }, options, runGen) => {
+        const remainingTokens = Math.max(0, budget.max - budget.used);
+        const effectiveMaxChars =
+          maxChars ??
+          Math.min(60_000, Math.max(4_000, Math.min(48_000, remainingTokens < 8_000 ? Math.floor(remainingTokens * 3) : Math.max(DEFAULT_READ_CHARS, Math.floor(remainingTokens * 1.5)))));
         const path = R.activeDocPath(options);
         await waitForDocumentExtraction(path);
         const doc = R.requireLoadedDoc(path);
@@ -166,12 +170,12 @@ export function createReadTool(
             pages: R.compressPageRanges(wanted.slice(from)),
             ...(at > 0 ? { offset: at } : {}),
           });
-          if (budget.used >= budget.max || chars >= maxChars) {
+          if (budget.used >= budget.max || chars >= effectiveMaxChars) {
             next = rest(i);
             break;
           }
           const printedAs = R.printedLabel(doc, page) ?? undefined;
-          const read = await R.readPageText(path, page, budget, runGen);
+          const read = await R.readPageText(path, page, budget, runGen, options.abortSignal);
           if (read.scanLimit) {
             out.push({ page, ...(printedAs ? { printedAs } : {}), status: "scan-limit" });
             continue;
@@ -186,7 +190,7 @@ export function createReadTool(
           }
           const start = i === 0 ? Math.min(offset, read.text.length) : 0;
           const remaining = read.text.slice(start);
-          const room = Math.min(maxChars - chars, R.affordableChars(remaining, budget));
+          const room = Math.min(effectiveMaxChars - chars, R.affordableChars(remaining, budget));
           if (room <= 0) {
             next = rest(i, start);
             break;

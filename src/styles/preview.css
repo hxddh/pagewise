@@ -35,11 +35,10 @@
  * rather than as truncation. Measured: the column is 158px at the next
  * configuration up, so nothing near the threshold is being cut fine.
  */
-@container preview-toolbar (max-width: 360px) {
-  .preview-filename {
-    display: none;
-  }
-}
+@container preview-toolbar (max-width: 960px) { .toolbar-page-section { max-width: 96px; } }
+@container preview-toolbar (max-width: 920px) { .app.v3 .preview-toolbar-slim { gap: var(--space-sm); padding: 0 var(--space-md); } }
+@container preview-toolbar (max-width: 820px) { .toolbar-page-section { display: none; } }
+@container preview-toolbar (max-width: 360px) { .preview-filename { display: none; } }
 
 .app.v3 .preview-main {
   overflow: hidden;

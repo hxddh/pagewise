@@ -2,7 +2,6 @@ import type { PDFPageProxy, RenderTask } from "pdfjs-dist/legacy/build/pdf.mjs";
 import { convertFileSrc, invoke } from "@tauri-apps/api/core";
 import { docCache } from "./doc-cache";
 import { invokeBytes, invokeCmd } from "./invoke-cmd";
-import { classifyOpenError } from "./open-error";
 import {
   getPdfJs,
   pdfCMapUrl,
@@ -571,17 +570,6 @@ function pdfDocumentInit(data: Uint8Array) {
   };
 }
 
-async function loadPdfBytesViaAsset(path: string): Promise<Uint8Array> {
-  const url = convertFileSrc(path);
-  const buf = await fetch(url).then((r) => {
-    if (!r.ok) throw new Error(`Failed to load PDF (${r.status})`);
-    return r.arrayBuffer();
-  });
-  const data = new Uint8Array(buf);
-  if (data.byteLength === 0) throw new Error("Empty PDF file");
-  return data;
-}
-
 async function loadPdfBytesViaIpc(path: string, readGen: number): Promise<Uint8Array> {
   let data: Uint8Array;
   try {
@@ -604,15 +592,9 @@ export async function readAuthorizedFileBytes(
   signal?: AbortSignal,
 ): Promise<Uint8Array> {
   throwIfAborted(signal);
-  const readGen = fileReadGen;
-  try {
-    const data = await loadPdfBytesViaIpc(path, readGen);
-    throwIfAborted(signal);
-    return data;
-  } catch (e) {
-    if (e instanceof StalePdfLoadError) throw e;
-    throw e;
-  }
+  const data = await loadPdfBytesViaIpc(path, fileReadGen);
+  throwIfAborted(signal);
+  return data;
 }
 
 async function loadPdfBytes(path: string, epochAtStart: number): Promise<Uint8Array> {
@@ -622,18 +604,7 @@ async function loadPdfBytes(path: string, epochAtStart: number): Promise<Uint8Ar
     return cached;
   }
 
-  const readGen = fileReadGen;
-  let data: Uint8Array;
-  try {
-    data = await loadPdfBytesViaIpc(path, readGen);
-  } catch (e) {
-    if (e instanceof StalePdfLoadError) throw e;
-    if (classifyOpenError(e)) throw e;
-    if (isTauriRuntime()) throw e;
-    data = await loadPdfBytesViaAsset(path);
-    if (!shouldCommitPdfLoad(path, epochAtStart)) throw new StalePdfLoadError(path);
-  }
-
+  const data = await loadPdfBytesViaIpc(path, fileReadGen);
   if (!shouldCommitPdfLoad(path, epochAtStart)) throw new StalePdfLoadError(path);
   if (data.byteLength === 0) throw new Error("Empty PDF file");
   storePdfBytesCache(path, data);
@@ -705,8 +676,6 @@ export async function getPdfDocument(path: string): Promise<PDFDocumentProxy> {
     if (inFlightDocs.get(path) === load) inFlightDocs.delete(path);
   }
 }
-
-export const loadPdfDocument = getPdfDocument;
 
 async function paintPage(
   page: PDFPageProxy,

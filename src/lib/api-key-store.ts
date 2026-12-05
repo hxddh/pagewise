@@ -25,12 +25,12 @@ export async function hasApiKey(provider: ProviderId): Promise<boolean> {
  * now holds exactly it, false when the store holds a different key (which is
  * never written over). Throws when the store cannot be reached.
  */
-export async function adoptApiKey(provider: ProviderId, key: string): Promise<boolean> {
-  return invoke<boolean>("adopt_api_key", { provider, key });
+export async function adoptApiKey(provider: ProviderId, key: string, baseUrl?: string): Promise<boolean> {
+  return invoke<boolean>("adopt_api_key", { provider, key, baseUrl: baseUrl ?? null });
 }
 
-export async function setApiKey(provider: ProviderId, key: string): Promise<void> {
-  await invoke("set_api_key", { provider, key });
+export async function setApiKey(provider: ProviderId, key: string, baseUrl?: string): Promise<void> {
+  await invoke("set_api_key", { provider, key, baseUrl: baseUrl ?? null });
 }
 
 export async function deleteApiKey(provider: ProviderId): Promise<void> {

@@ -22,7 +22,7 @@ import { AGENT_TIMEOUT } from "./agent-timeouts";
 import { buildRecordInstructions } from "./agent-record-context";
 import { labelHintFor } from "./agent-label-context";
 import { compactRunMessages, KEEP_RECENT_TOKENS } from "./compact-run-messages";
-import { providerOptionsFor, resolveModel, resolveReasoning, usesResponsesApi } from "./llm";
+import { providerOptionsFor, resolveModel, resolveReasoning, stepReasoning, usesResponsesApi } from "./llm";
 import { isAgentMultimodalModel, runKeepRecentTokens, runTokenBudget } from "./model-capabilities";
 import { loadSettings } from "./settings";
 import { getAgentScanCap } from "../document/index-queue";
@@ -100,10 +100,12 @@ export const CORRECTION_READ_TOKENS = 4_000;
  * whether tools may be offered on this step.
  */
 export function allowCorrectionReads(budget: { used: number; max: number }, corrections: number): boolean {
-  if (budget.max <= 0 || budget.used < budget.max) return true;
-  if (corrections <= 0) return false;
-  budget.max = budget.used + CORRECTION_READ_TOKENS * corrections;
-  return true;
+  if (budget.max <= 0) return true;
+  if (corrections > 0 && budget.max - budget.used < CORRECTION_READ_TOKENS) {
+    budget.max = budget.used + CORRECTION_READ_TOKENS * corrections;
+    return true;
+  }
+  return budget.used < budget.max;
 }
 
 /**
@@ -260,6 +262,7 @@ export function createDocAgent() {
   const budget = newReadBudget();
   let runMaxSteps = DEFAULT_MAX_AGENT_STEPS;
   let runKeepTokens = KEEP_RECENT_TOKENS;
+  let runSettings: LlmSettings = DEFAULT_SETTINGS;
   let runReasoning: ReturnType<typeof resolveReasoning> = undefined;
   /** Correction steps already answered with read room (see allowCorrectionReads). */
   let grantsSeen = 0;
@@ -310,25 +313,29 @@ export function createDocAgent() {
       const carry = withImages && withImages !== messages ? { messages: withImages } : {};
       // The reader spoke mid-run (the SDK's steering, agent-steering.ts): room to act on it,
       // so the words are not met with a forced final answer on the last step (30.0).
-      const steerArrived = (experimental_steeringMessages?.length ?? 0) > 0;
-      runMaxSteps = stepCeilingAfterSteering(runMaxSteps, stepNumber, experimental_steeringMessages?.length ?? 0);
+      // Account for correctionStepsGranted() when computing the floor so a citation check that
+      // calls both grantCorrectionSteps(3) and steer() doesn't double-count into +6 steps (40.0).
+      const steerCount = experimental_steeringMessages?.length ?? 0;
+      const steerArrived = steerCount > 0;
+      const granted = correctionStepsGranted();
+      const totalCeiling = stepCeilingAfterSteering(runMaxSteps + granted, stepNumber, steerCount);
+      runMaxSteps = totalCeiling - granted;
 
-      if (stepNumber >= runMaxSteps + correctionStepsGranted() - 1) {
-        return { ...carry, toolChoice: "none", reasoning: runReasoning };
+      if (stepNumber >= totalCeiling - 1) {
+        return { ...carry, toolChoice: "none", reasoning: stepReasoning(runSettings, runReasoning, stepNumber, true) };
       }
       // A correction — the reader's words, or the citation check's — gets room to reread
       // and to record/show even when the budget is spent; anything else answers.
-      const granted = correctionStepsGranted();
       const newCorrections = (steerArrived ? 1 : 0) + (granted > grantsSeen ? 1 : 0);
       grantsSeen = granted;
       if (!allowCorrectionReads(budget, Math.min(1, newCorrections))) {
-        return { ...carry, toolChoice: "none", reasoning: runReasoning };
+        return { ...carry, toolChoice: "none", reasoning: stepReasoning(runSettings, runReasoning, stepNumber, true) };
       }
       if (!steerArrived && steps.length >= 2 && isMetaToolOnlyLoop(toMetaLoopSnapshot(steps), 2)) {
-        return { ...carry, toolChoice: "none", reasoning: runReasoning };
+        return { ...carry, toolChoice: "none", reasoning: stepReasoning(runSettings, runReasoning, stepNumber, true) };
       }
-      // The configured effort on every step: the first, which plans what to read, most of all.
-      return { ...carry, reasoning: runReasoning };
+      // Step 0 plans with full effort; intermediate tool-dispatch steps step down to cut latency (40.0).
+      return { ...carry, reasoning: stepReasoning(runSettings, runReasoning, stepNumber, false) };
     },
     prepareCall: async ({ toolsContext, runtimeContext: incomingRuntime, ...rest }) => {
       budget.used = 0;
@@ -338,6 +345,7 @@ export function createDocAgent() {
       clearLookImages();
 
       const settings = await loadSettings();
+      runSettings = settings;
       const runtime =
         (incomingRuntime as PageWiseRuntimeContext | undefined) ??
         buildRuntimeContext(null);
@@ -346,12 +354,6 @@ export function createDocAgent() {
       // The reader's boxed region rides with the question on a model that sees (v34): its
       // first step reads the box instead of spending a step asking `look` for it.
       const region = await firstStepRegion(runtime.activeDocPath, viewCtx?.selection ?? null, sees);
-      // Facts about the reader's view, never a guess at what the question means: the
-      // model decides whether it needs one page or the whole document (v33).
-      let viewHint = viewCtx ? buildViewContextInstructions(viewCtx, { regionAttached: !!region }) : "";
-      viewHint += buildDocumentMapInstructions(runtime.activeDocPath, viewCtx?.viewingPage ?? 0);
-      viewHint += buildRecordInstructions(runtime.activeDocPath);
-      viewHint += labelHintFor(runtime.activeDocPath);
       // The window Ollama really runs the model in, before anything is sized to it (39.0).
       const ollamaWindow = await probeOllamaContext(settings);
       const contextNote = settings.provider === "ollama" ? ollamaContextWarning(settings.model, ollamaWindow) : null;
@@ -363,6 +365,15 @@ export function createDocAgent() {
       runReasoning = resolveReasoning(settings);
       // Page text with the question (39.0): spent from the run's budget like a read.
       const opening = buildOpeningText(runtime.activeDocPath, viewCtx?.viewingPage ?? 0, budget.max);
+      // Facts about the reader's view, never a guess at what the question means: the
+      // model decides whether it needs one page or the whole document (v33).
+      const viewingPageAttached = !!viewCtx && viewCtx.viewingPage > 0 && opening.pages.includes(viewCtx.viewingPage);
+      let viewHint = viewCtx
+        ? buildViewContextInstructions(viewCtx, { regionAttached: !!region, viewingPageAttached })
+        : "";
+      viewHint += buildDocumentMapInstructions(runtime.activeDocPath, viewCtx?.viewingPage ?? 0);
+      viewHint += buildRecordInstructions(runtime.activeDocPath);
+      viewHint += labelHintFor(runtime.activeDocPath);
       viewHint += opening.text;
       budget.used += opening.tokens;
       noteOpeningPages(opening.pages);

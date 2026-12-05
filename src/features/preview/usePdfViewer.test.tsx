@@ -16,13 +16,17 @@ afterEach(() => {
 const doc = (path: string): LoadedDocument => ({ path, name: path, kind: "pdf", totalPages: 5, pages: [] });
 
 describe("B19: the viewer (16.0)", () => {
-  it("opens at the saved zoom, and a newly opened document too", () => {
-    localStorage.setItem("pagewise.zoom", "1.5");
+  it("opens a document at its saved zoom and defaults a brand-new document to fit-width (40.0)", () => {
+    const a = doc("/a.pdf");
+    const b = doc("/b.pdf");
     const { result, rerender } = renderHook((p: { d: LoadedDocument }) => usePdfViewer({ doc: p.d, page: 1, onPageChange: () => {} }), {
-      initialProps: { d: doc("/a.pdf") },
+      initialProps: { d: a },
     });
+    act(() => result.current.handleZoomChange(1.5));
     expect(result.current.zoom).toBe(1.5);
-    rerender({ d: doc("/b.pdf") });
+    rerender({ d: b });
+    expect(result.current.zoom).toBe("fit-width");
+    rerender({ d: a });
     expect(result.current.zoom).toBe(1.5);
   });
 
@@ -38,9 +42,9 @@ describe("B19: the viewer (16.0)", () => {
   });
 
   it("zooms a standalone image on the same chord as a PDF (v31.1)", () => {
-    localStorage.setItem("pagewise.zoom", "1");
     const image: LoadedDocument = { path: "/a.png", name: "a.png", kind: "image", totalPages: 1, pages: [] };
     const { result } = renderHook(() => usePdfViewer({ doc: image, page: 1, onPageChange: () => {} }));
+    act(() => result.current.handleZoomChange(1));
     act(() => {
       window.dispatchEvent(new KeyboardEvent("keydown", { key: "=", ctrlKey: true, cancelable: true }));
     });
@@ -48,7 +52,7 @@ describe("B19: the viewer (16.0)", () => {
   });
 });
 
-describe("zoom per document (39.0)", () => {
+describe("zoom per document (39.0 / 40.0)", () => {
   const press = (init: KeyboardEventInit) =>
     act(() => {
       window.dispatchEvent(new KeyboardEvent("keydown", { ...init, cancelable: true }));
@@ -57,19 +61,22 @@ describe("zoom per document (39.0)", () => {
   const mount = (d: LoadedDocument) =>
     renderHook((p: P) => usePdfViewer({ doc: p.d, page: 1, onPageChange: () => {} }), { initialProps: { d } });
 
-  it("remembers each document's zoom, by identity, and falls back to the last chosen", () => {
+  it("remembers each document's zoom by identity, isolates new documents, and preserves zoom across hot-reload", () => {
     const deck: LoadedDocument = { ...doc("/deck.pdf"), identity: "id-deck" };
     const book: LoadedDocument = { ...doc("/book.pdf"), identity: "id-book" };
     const { result, rerender } = mount(deck);
     act(() => result.current.handleZoomChange("fit-page"));
     rerender({ d: book });
-    // A document never opened before starts at the last zoom chosen anywhere.
-    expect(result.current.zoom).toBe("fit-page");
+    // A document never opened before starts at fit-width, not the slide deck's fit-page.
+    expect(result.current.zoom).toBe("fit-width");
     act(() => result.current.handleZoomChange(1.25));
     rerender({ d: deck });
     expect(result.current.zoom).toBe("fit-page");
     // Moved or renamed, the same content keeps its zoom.
     rerender({ d: { ...book, path: "/moved/book.pdf" } });
+    expect(result.current.zoom).toBe(1.25);
+    // Recompiled in place (new content identity, same path) keeps its zoom too.
+    rerender({ d: { ...book, identity: "id-book-v2" } });
     expect(result.current.zoom).toBe(1.25);
   });
 
@@ -80,8 +87,8 @@ describe("zoom per document (39.0)", () => {
   });
 
   it("⌘0 resets to fit-width every time — pressing it twice does not undo it", () => {
-    localStorage.setItem("pagewise.zoom", "1.5");
     const { result } = mount(doc("/a.pdf"));
+    act(() => result.current.handleZoomChange(1.5));
     press({ key: "0", ctrlKey: true });
     expect(result.current.zoom).toBe("fit-width");
     press({ key: "0", ctrlKey: true });

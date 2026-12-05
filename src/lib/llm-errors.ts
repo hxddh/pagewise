@@ -343,7 +343,7 @@ function formatLlmErrorWith(
     ) {
       return (
         t?.("llm.providerReturnedError") ??
-        "The upstream model provider rejected the request — try openai/gpt-4o-mini (OpenRouter), another provider, or retry shortly. Page context still works via text when “Include current page” is on."
+        "The upstream model provider rejected the request — try openai/gpt-4o-mini (OpenRouter), another provider, or retry shortly. Text-based page reading still works without a vision model."
       );
     }
     if (msg.includes("/responses")) {

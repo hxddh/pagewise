@@ -92,6 +92,7 @@ export async function generateVisionText(
   const dataUrl = imageBytesToDataUrl(imageJpeg, options.mediaType ?? "image/jpeg");
 
   let response: Response;
+  let raw: string;
   try {
     response = await modelFetch(settings)(url, {
       method: "POST",
@@ -110,6 +111,7 @@ export async function generateVisionText(
         ],
       }),
     });
+    raw = await response.text();
   } catch (err) {
     if (options.signal?.aborted || (err instanceof Error && err.name === "AbortError")) {
       throw err;
@@ -124,7 +126,6 @@ export async function generateVisionText(
     throw new Error(formatLlmError(apiErr, undefined));
   }
 
-  const raw = await response.text();
   if (!response.ok) {
     const apiErr = new APICallError({
       message: response.statusText || `HTTP ${response.status}`,
@@ -138,23 +139,42 @@ export async function generateVisionText(
     throw new Error(formatLlmError(apiErr, undefined));
   }
 
+  let parsed: unknown;
   try {
-    const parsed = JSON.parse(raw);
-    const usage = parseChatCompletionUsage(parsed);
-    // Only count usage the caller attributes to the current agent run (a tool
-    // page-read). Background sweeps, on-view prefetch, and the connection probe
-    // pass false so their tokens don't land on an unrelated chat message — the
-    // prefetch's go to the document instead (18.0).
-    if (usage && options.attributeUsage) {
-      addIndexUsage({
-        inputTokens: usage.inputTokens ?? 0,
-        outputTokens: usage.outputTokens ?? 0,
-      });
-    } else if (usage && options.attributeToDocument) {
-      addDocumentVisionUsage(options.attributeToDocument, usage);
-    }
-    return parseChatCompletionText(parsed);
+    parsed = JSON.parse(raw);
   } catch {
     throw new Error(formatLlmError(new Error("Invalid response from vision model")));
   }
+  const errObj = (parsed as { error?: { message?: unknown } | string } | null)?.error;
+  if (errObj) {
+    const msg =
+      typeof errObj === "string"
+        ? errObj
+        : typeof errObj.message === "string" && errObj.message
+          ? errObj.message
+          : "Vision provider returned an error";
+    const apiErr = new APICallError({
+      message: msg,
+      url,
+      requestBodyValues: {},
+      statusCode: 502,
+      responseBody: raw,
+      isRetryable: true,
+    });
+    throw new Error(formatLlmError(apiErr, undefined));
+  }
+  const usage = parseChatCompletionUsage(parsed);
+  // Only count usage the caller attributes to the current agent run (a tool
+  // page-read). Background sweeps, on-view prefetch, and the connection probe
+  // pass false so their tokens don't land on an unrelated chat message — the
+  // prefetch's go to the document instead (18.0).
+  if (usage && options.attributeUsage) {
+    addIndexUsage({
+      inputTokens: usage.inputTokens ?? 0,
+      outputTokens: usage.outputTokens ?? 0,
+    });
+  } else if (usage && options.attributeToDocument) {
+    addDocumentVisionUsage(options.attributeToDocument, usage);
+  }
+  return parseChatCompletionText(parsed);
 }

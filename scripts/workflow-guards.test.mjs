@@ -1,7 +1,8 @@
 import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 
-const workflow = (name) => readFileSync(new URL(`../.github/workflows/${name}.yml`, import.meta.url), "utf8");
+const workflow = (name) =>
+  readFileSync(new URL(`../.github/workflows/${name}.yml`, import.meta.url), "utf8").replace(/\r\n/g, "\n");
 
 /** The `if:` of a job, folded block scalars joined onto one line. */
 function jobIf(text, job) {
@@ -18,8 +19,10 @@ describe("release and review workflows (v31.1)", () => {
     expect(cond).not.toContain("always()");
   });
 
-  it("skips the Codex gate's status on a fork's pull request events", () => {
-    const cond = jobIf(workflow("codex-gate"), "gate");
+  it("skips the Codex gate's status on a fork's pull request events and checks out the default branch", () => {
+    const raw = workflow("codex-gate");
+    const cond = jobIf(raw, "gate");
     expect(cond).toContain("github.event.pull_request.head.repo.full_name == github.repository");
+    expect(raw).toContain("ref: ${{ github.event.repository.default_branch }}");
   });
 });
