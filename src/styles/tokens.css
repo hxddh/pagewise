@@ -241,7 +241,7 @@
    * Named for the layer, not for a rank, so a new surface answers "what is
    * this?" rather than "how big was the last number I saw?". Nine raw numbers
    * lived beside these: the page's own layers (text over the canvas, the index
-   * badge, the region-select sheet), the preview toolbar, the Zen layer, the mark
+   * badge, the region-select sheet), the preview toolbar, the mark
    * note, the selection actions, the search dropdown and the confirm prompt.
    * Every one of them now has a name.
    */
@@ -251,7 +251,6 @@
   --z-region: 5;
   --z-toolbar: 20;
   --z-doc-search: 30;
-  --z-zen: 30;
   --z-library: 50;
   --z-selection: 50;
   --z-doc-search-results: 50;

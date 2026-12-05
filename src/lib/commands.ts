@@ -93,7 +93,6 @@ export function getShortcutRows(
       keys: "Alt\u2191 / Alt\u2193",
       description: t("commands.walkConversation"),
     },
-    { section: "view", keys: `${mod}\u21e7F`, description: t("commands.zen") },
     { section: "view", keys: "Esc", description: t("commands.closeOverlay") },
   ];
 }

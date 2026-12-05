@@ -141,8 +141,6 @@ function AppContent() {
     setRevealedFindingId(null);
     setSelectedMarkId(null);
     setRevealedCitation(null);
-    setZen(false);
-    setMarginAskOpen(false);
     setMarginSessionActive(false);
     setDismissedMarginReplyId(null);
   }, [doc?.path]);
@@ -271,14 +269,10 @@ function AppContent() {
   const [settingsEverOpened, setSettingsEverOpened] = useState(false);
   const [focusComposerNonce, setFocusComposerNonce] = useState(0);
   const [marginFocusNonce, setMarginFocusNonce] = useState(0);
-  const [marginAskOpen, setMarginAskOpen] = useState(false);
   const [marginSessionActive, setMarginSessionActive] = useState(false);
   const [dismissedMarginReplyId, setDismissedMarginReplyId] = useState<string | null>(null);
   const [passwordDraft, setPasswordDraft] = useState("");
   const passwordInputRef = useRef<HTMLInputElement | null>(null);
-  // Zen (18.0): the rail, the header and the panel leave; the page and a
-  // progress hairline stay. Not persisted — a posture for this sitting.
-  const [zen, setZen] = useState(false);
 
   useEffect(() => {
     if (overlays.libraryOpen) setLibraryEverOpened(true);
@@ -353,14 +347,13 @@ function AppContent() {
       const insert = text.trim();
       if (!insert) return;
       seedComposer(insert);
-      if (s.assistant.open && !zen) {
+      if (s.assistant.open) {
         setFocusComposerNonce((n) => n + 1);
       } else {
-        setMarginAskOpen(true);
         setMarginFocusNonce((n) => n + 1);
       }
     },
-    [s.assistant.open, zen, seedComposer],
+    [s.assistant.open, seedComposer],
   );
 
   useEffect(() => {
@@ -368,19 +361,6 @@ function AppContent() {
     const id = requestAnimationFrame(() => requestAnimationFrame(() => chatRef.current?.focusComposer()));
     return () => cancelAnimationFrame(id);
   }, [focusComposerNonce]);
-
-  const toggleZen = useCallback(() => {
-    setZen((z) => {
-      const next = !z;
-      if (!next) setMarginAskOpen(false);
-      return next;
-    });
-  }, []);
-  /** The pill in Zen: open the floating margin ask bar in-place without leaving Zen or mutating the saved panel state. */
-  const askFromZen = useCallback(() => {
-    setMarginAskOpen(true);
-    setMarginFocusNonce((n) => n + 1);
-  }, []);
 
   const openableRecents = openableRecentFiles(s.library.recentFiles);
 
@@ -432,7 +412,6 @@ function AppContent() {
 
   // The core loop from the palette (v32): the Record, keep the latest answer, the report.
   const openRecord = useCallback(() => {
-    setZen(false);
     setPanelTab("record");
     s.assistant.setOpen(true, false);
   }, [s.assistant.setOpen]);
@@ -453,7 +432,6 @@ function AppContent() {
     onOpenDocument: s.library.openFileDialog,
     onOpenSettings: overlays.openSettings,
     onToggleAgent: () => s.assistant.setOpen(!s.assistant.open),
-    onToggleZen: toggleZen,
     onClearChat: overlays.openClearConfirm,
     onStop: agent.run.stop,
     onOpenExport: openExport,
@@ -482,8 +460,7 @@ function AppContent() {
       if (!isModL && !isSlash) return;
       e.preventDefault();
       // In the Living Margin `/` asks in the margin; ⌘L brings the panel, for now (P1).
-      if (zen || (isSlash && !s.assistant.open)) {
-        setMarginAskOpen(true);
+      if (isSlash && !s.assistant.open) {
         setMarginFocusNonce((n) => n + 1);
         return;
       }
@@ -495,7 +472,7 @@ function AppContent() {
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [doc, zen, s.assistant, panelTab]);
+  }, [doc, s.assistant, panelTab]);
 
   // True while the reader is dragging the divider: the width transition is
   // for opening and closing, and interpolating every pointer move would make
@@ -516,7 +493,6 @@ function AppContent() {
   // a hit in front of the reader.
   const gotoMessage = useCallback(
     (id: string) => {
-      setZen(false);
       setPanelTab("chat");
       s.assistant.setOpen(true, false);
       // The panel mounts when it opens (v34), so the row may take a few frames to exist.
@@ -548,7 +524,7 @@ function AppContent() {
   // The margin column's entries (20.0): every sentence of every answer that
   // cites a page, with the state its evidence put it in. Recomputed when a
   // check lands — the column has no chip of its own to re-render it.
-  const marginColumnActive = Boolean(doc && (!s.assistant.open || zen));
+  const marginColumnActive = Boolean(doc && !s.assistant.open);
   const checksRev = useSyncExternalStore(
     marginColumnActive ? subscribeChecks : noopSubscribe,
     marginColumnActive ? checksRevision : zeroSnapshot,
@@ -563,7 +539,7 @@ function AppContent() {
 
   const marginStarter = useMemo(() => buildSmartStarters(doc, s.document.page, doc?.totalPages, t)[0], [doc, s.document.page, t]);
   const marginReply = useMemo(() => {
-    if (!doc || (s.assistant.open && !zen) || !marginSessionActive) return null;
+    if (!doc || s.assistant.open || !marginSessionActive) return null;
     const onPage = marginNotes?.get(s.document.page);
     return marginReplyFor(agent.messages.list, {
       dismissedId: dismissedMarginReplyId,
@@ -572,7 +548,6 @@ function AppContent() {
     });
   }, [
     doc,
-    zen,
     s.assistant.open,
     marginSessionActive,
     agent.messages.list,
@@ -630,7 +605,7 @@ function AppContent() {
   );
 
   return (
-    <div className={`app v3${zen && doc ? " zen" : ""}`}>
+    <div className="app v3">
       {(paletteOpen || paletteEverOpened) && (
         <Suspense fallback={null}>
           <CommandPalette
@@ -792,27 +767,6 @@ function AppContent() {
         </Suspense>
       )}
 
-      {zen && doc && (
-        <>
-          {/* Reading progress, not scroll position. */}
-          <div className="zen-progress" aria-hidden>
-            <span
-              className="zen-progress-fill"
-              style={{ height: `${Math.round((s.document.page / Math.max(1, doc.totalPages)) * 100)}%` }}
-            />
-          </div>
-          <Button variant="ghost" size="sm" className="zen-exit" onClick={toggleZen}>
-            {t("zen.exit")}
-          </Button>
-          {!marginAskOpen && (
-            <Button variant="secondary" size="lg" className="zen-ask" onClick={askFromZen}>
-              {t("zen.ask")}
-            </Button>
-          )}
-        </>
-      )}
-
-
       <div className="v3-main">
         {!doc ? (
           <WelcomeView
@@ -851,14 +805,8 @@ function AppContent() {
                       revealedCitation={revealedCitation}
                       citations={citedPages}
                       notes={marginNotes}
-                      marginColumn={!s.assistant.open || zen}
+                      marginColumn={!s.assistant.open}
                       marginAsk={{
-                        visible:
-                          !zen ||
-                          marginAskOpen ||
-                          agentBusy ||
-                          Boolean(agent.run.errorMessage) ||
-                          Boolean(marginReply),
                         draft: composerDraft,
                         busy: agentBusy,
                         progress: agent.run.progress,
@@ -878,7 +826,6 @@ function AppContent() {
                           if (!conn.canUseAgent) {
                             // Not connected: the panel is where the question waits and Settings is offered.
                             setComposerDraft(text);
-                            if (zen) setZen(false);
                             s.assistant.setOpen(true, false);
                             if (chatRef.current) chatRef.current.submitQuestion(text);
                             else pendingPanelQuestionRef.current = text;
@@ -887,7 +834,6 @@ function AppContent() {
                           void sendFromMargin(text);
                         },
                         onStop: agent.run.stop,
-                        onDismiss: zen ? () => setMarginAskOpen(false) : undefined,
                       }}
                       onRevealMessage={gotoMessage}
                       onReadRest={requestScanAll}
@@ -917,7 +863,7 @@ function AppContent() {
                     <Suspense fallback={<PanelFallback />}>
                       {/* Mounted only while the column shows (v34): closed, the margin asks through
                           the session's own send, and a hidden panel no longer re-renders per token. */}
-                      {s.assistant.open && !zen && (
+                      {s.assistant.open && (
                         <ChatPanel
                           ref={bindChatRef}
                           doc={doc}

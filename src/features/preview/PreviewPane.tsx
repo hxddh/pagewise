@@ -1013,7 +1013,7 @@ function PreviewPaneInner({
           In the chrome rather than on a page: a sweep is the document's, and
           it outlives any one page being scrolled past. */}
       <ReadingLine path={doc.path} onReadRest={onReadRest} />
-      {marginColumn && marginAsk?.visible && (
+      {marginColumn && marginAsk && (
         <MarginAsk
           ask={marginAsk}
           path={doc.path}
@@ -1026,7 +1026,7 @@ function PreviewPaneInner({
     </>
   );
 
-  const hasBottomAsk = Boolean(marginColumn && marginAsk?.visible);
+  const hasBottomAsk = Boolean(marginColumn && marginAsk);
 
   const mod = modKey();
   const contextItems: CanvasMenuItem[] = contextMenu?.sel

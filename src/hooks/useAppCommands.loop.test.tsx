@@ -37,7 +37,6 @@ function mount(over: Partial<Parameters<typeof useAppCommands>[0]> = {}) {
       onOpenDocument: noop,
       onOpenSettings: noop,
       onToggleAgent: noop,
-      onToggleZen: noop,
       onClearChat: noop,
       onStop: noop,
       onOpenExport: noop,

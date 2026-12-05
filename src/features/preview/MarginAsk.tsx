@@ -12,7 +12,6 @@ import { CitationContext, type CitationEnv } from "../../components/CitationChip
 
 /** The Living Margin's ask bar when the chat column is closed, and the answer it got. */
 export interface MarginAskState {
-  visible: boolean;
   draft: string;
   busy: boolean;
   progress?: string | null;
@@ -25,7 +24,6 @@ export interface MarginAskState {
   onDraftChange: (value: string) => void;
   onSubmit: (text: string) => void;
   onStop: () => void;
-  onDismiss?: () => void;
   onRevealCitation: CitationEnv["onReveal"];
   /** An empty conversation's prompt: this page's first suggested question (P4). */
   placeholder?: string;
@@ -146,18 +144,14 @@ export function MarginAsk({ ask, path, totalPages, onJump, onOpenAiSettings, onR
           rows={1}
           className="margin-ask-input"
           value={ask.draft}
-          placeholder={ask.busy ? t("agent.placeholderSteer") : ask.placeholder || t("zen.ask")}
-          aria-label={t("zen.ask")}
+          placeholder={ask.busy ? t("agent.placeholderSteer") : ask.placeholder || t("agent.marginAsk")}
+          aria-label={t("agent.marginAsk")}
           onChange={(e) => ask.onDraftChange(e.target.value)}
           onKeyDown={(e) => {
             if (isImeComposing(e)) return;
             if (e.key === "Enter" && !e.shiftKey) {
               e.preventDefault();
               e.currentTarget.form?.requestSubmit();
-            }
-            if (e.key === "Escape" && ask.onDismiss) {
-              e.stopPropagation();
-              ask.onDismiss();
             }
           }}
         />

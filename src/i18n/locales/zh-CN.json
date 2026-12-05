@@ -224,7 +224,8 @@
     "scrollToBottom": "回到最新回复",
     "activityShow": "正在显示第 {{page}} 页…",
     "truncated": "这条回答在长度上限处停止，可能不完整。可以重新生成，或请它接着写。",
-    "citationCorrected": "引用核对：{{count}} 处引文与原文不符，已更正"
+    "citationCorrected": "引用核对：{{count}} 处引文与原文不符，已更正",
+    "marginAsk": "问这份文档…"
   },
   "empty": {
     "agentLead": "配置 AI 后即可分析文档",
@@ -356,7 +357,7 @@
     "navigate": "↑↓ 选择",
     "run": "↵ 执行",
     "close": "esc 关闭",
-    "closeOverlay": "关闭菜单或对话框（退出专注模式用上一行的快捷键）",
+    "closeOverlay": "关闭菜单或对话框",
     "sectionFile": "文件",
     "sectionDocument": "文档",
     "sectionExport": "导出",
@@ -380,8 +381,7 @@
     "focusComposer": "聚焦提问输入框",
     "copyCitation": "复制选中文字与页码出处",
     "export": "导出…",
-    "keepLatest": "保留最新回答",
-    "zen": "专注模式：隐藏界面"
+    "keepLatest": "保留最新回答"
   },
   "toast": {
     "citationCopied": "已复制带页码的原文引文",
@@ -593,9 +593,5 @@
     "chatEmpty": "还没有对话。",
     "busy": "请等回答结束。",
     "includeText": "附上文档全文"
-  },
-  "zen": {
-    "exit": "退出专注",
-    "ask": "问这份文档…"
   }
 }

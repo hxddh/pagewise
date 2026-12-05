@@ -497,11 +497,6 @@ button.pages-read-chip:hover
 .message-action-labelled
 .panel-tabs .sidebar-tab
 .panel-tab-count
-.app.zen .preview-toolbar, .app.zen .chat-column, .app.zen .resize-handle
-.zen-progress
-.zen-progress-fill
-.zen-exit
-.zen-ask
 # 14-states.css
 .list-row.active, .settings-nav-item.active, .model-select-option.active
 .list-row:hover:not(.active), .model-select-option:hover:not(.active)

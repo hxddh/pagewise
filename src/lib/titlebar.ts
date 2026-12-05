@@ -12,7 +12,7 @@ import { isTauriRuntime } from "./runtime";
  * Windows and the browser harness lay out exactly as before.
  *
  * Full screen hides the lights, so the inset is dropped there
- * (`data-fullscreen`); Zen hides the header, so it has no inset to keep.
+ * (`data-fullscreen`).
  */
 export function hasOverlayTitlebar(): boolean {
   return isTauriRuntime() && typeof navigator !== "undefined" && /Macintosh/.test(navigator.userAgent);

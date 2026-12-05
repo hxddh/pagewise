@@ -20,7 +20,7 @@
  *              library and settings in v34), the page sidebar,
  *              Chat, Record, the palette, document search (⌘F, both
  *              sections), settings, export, the library, the welcome screen,
- *              the mark note, the selection popover, the Zen layer. Transient
+ *              the mark note, the selection popover (the Zen layer went in 39.0). Transient
  *              status (toast, banner, drop, loading) is not a face. The list
  *              lives in FACES below.
  *   tabs       Tab stops across the three tab strips (page sidebar, panel,
@@ -66,7 +66,6 @@ const FACES = [
   "library-drawer", // recents
   "welcome-view", // no document open
   "selection-popover", // Ask about this / Mark
-  "zen-layer", // the pill, the progress hairline, the exit
   // Not faces: the page margin's dots (19.0) are part of the page, like the
   // mark and finding layers it draws from; the reading line is transient
   // status, like the toast and the index badge.

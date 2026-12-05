@@ -24,7 +24,6 @@ function mount(activeDocName: string | null) {
       onOpenDocument: noop,
       onOpenSettings: noop,
       onToggleAgent: noop,
-      onToggleZen: noop,
       onClearChat: noop,
       onStop: noop,
       onOpenExport: noop,

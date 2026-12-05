@@ -22,8 +22,6 @@ interface UseAppCommandsOptions {
   onOpenDocument: () => void;
   onOpenSettings: () => void;
   onToggleAgent: () => void;
-  /** Zen: chrome out of the way, the page alone. */
-  onToggleZen: () => void;
   onClearChat: () => void;
   onStop: () => void;
   /** Open the one export dialog (16.0). */
@@ -65,7 +63,6 @@ export function useAppCommands({
   onOpenDocument,
   onOpenSettings,
   onToggleAgent,
-  onToggleZen,
   onClearChat,
   onStop,
   onOpenExport,
@@ -125,15 +122,6 @@ export function useAppCommands({
           if (!latest || !activeDocPath) return;
           onKept?.(await keepAnswer(activeDocPath, totalPages, latest.messageId, latest.markdown, latest.parts));
         }),
-      },
-      {
-        id: "zen",
-        label: t("commands.zen"),
-        section: "view",
-        shortcut: `${mod}\u21e7F`,
-        keywords: ["zen", "focus", "immersive", "hide chrome"],
-        disabled: !activeDocName,
-        run: wrapRun("zen", onToggleZen),
       },
       {
         id: "clear-chat",
@@ -217,13 +205,6 @@ export function useAppCommands({
           onToggleAgent();
         }
       }
-      if (mod && e.shiftKey && e.key.toLowerCase() === "f") {
-        if (overlayOpen || !activeDocName) return;
-        e.preventDefault();
-        recordCommand("zen");
-        onToggleZen();
-        return;
-      }
       if (mod && e.key === ",") {
         e.preventDefault();
         recordCommand("settings");
@@ -241,7 +222,7 @@ export function useAppCommands({
 
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [paletteOpen, activeDocName, onOpenDocument, onToggleAgent, onToggleZen, onOpenSettings]);
+  }, [paletteOpen, activeDocName, onOpenDocument, onToggleAgent, onOpenSettings]);
 
   return { commands, paletteOpen, setPaletteOpen };
 }
