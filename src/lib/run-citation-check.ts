@@ -183,8 +183,10 @@ function replaceSentenceAt(text: string, raw: string, sentence: string, at: numb
   // Boundaries are looked for outside citation markers: a quoted "Annual fee. Tax included."
   // is not where the sentence ends. Same length, so offsets carry over to `text`.
   const scan = text.replace(/〔[^〕]*〕/g, (m) => `〔${"_".repeat(m.length - 2)}〕`);
-  const head = scan.slice(0, at).replace(/[。！？!?.]\s*$/, "");
-  const afterStop = head.length < at;
+  // Sibling citations before this one belong to the same group (`$500.〔p3 …〕 〔p4 …〕`).
+  const beforeGroup = scan.slice(0, at).replace(/(?:[ \t]*〔[^〕]*〕)*[ \t]*$/, "");
+  const head = beforeGroup.replace(/[。！？!?.]\s*$/, "");
+  const afterStop = head.length < beforeGroup.length;
   let start = 0;
   for (const m of head.matchAll(SENTENCE_END)) start = m.index! + m[0].length;
   // The previous sentence's own citations, written after its stop (`years.〔p2 "…"〕 The fee`), stay with it.

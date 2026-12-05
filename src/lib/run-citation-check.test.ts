@@ -131,6 +131,12 @@ describe("corrections in place (38.0)", () => {
     expect(note).toContain('- 〔p4 "y"〕: not on the page');
   });
 
+  it("takes in the sentence before a group of citations after its stop", () => {
+    expect(replaceSentence('The fee is $500.〔p3 "fee"〕 〔p4 "bad"〕 Next.', '〔p4 "bad"〕', 'The fee is $350.〔p4 "350"〕'))
+      .toBe('The fee is $350.〔p4 "350"〕 Next.');
+    expect(replaceSentence('A holds 〔p1 "a"〕 〔p2 "b"〕. Next.', '〔p2 "b"〕', "")).toBe("Next.");
+  });
+
   it("keeps a sentence whose stop comes right before its citation", () => {
     expect(replaceSentence('The term is two years.〔p2 "two years"〕 The fee is $500.〔p3 "fee"〕', '〔p3 "fee"〕', 'The fee is $350.〔p3 "350"〕'))
       .toBe('The term is two years.〔p2 "two years"〕 The fee is $350.〔p3 "350"〕');
