@@ -164,6 +164,12 @@ export function noteOpeningPages(pages: readonly number[]): void {
   runOpeningPages = [...pages];
 }
 
+/** Notes the app itself has about this run (39.0), shown with the SDK's warnings. */
+let runNotes: string[] = [];
+export function noteRunWarnings(lines: readonly string[]): void {
+  runNotes = [...lines];
+}
+
 /** Build a usage metadata callback for `toUIMessageStream`. */
 export function createUsageMetadataTracker(model: string): {
   reset: () => void;
@@ -294,7 +300,7 @@ export function createUsageMetadataTracker(model: string): {
           ...(stepUsage.length > 0 ? { stepUsage: [...stepUsage] } : {}),
           ...(part.finishReason ? { finishReason: part.finishReason } : {}),
           ...(part.stoppedBy ? { stoppedBy: part.stoppedBy } : {}),
-          ...(warnings.size > 0 ? { warnings: [...warnings] } : {}),
+          ...(warnings.size + runNotes.length > 0 ? { warnings: [...runNotes, ...warnings] } : {}),
           ...(runOpeningPages.length > 0 ? { openingPages: [...runOpeningPages] } : {}),
         };
       }

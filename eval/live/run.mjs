@@ -321,8 +321,17 @@ async function ask(browser, q, run) {
         sanitizeEvalRequestBody(body, MODEL);
       }
       if (OLLAMA && body.options?.num_ctx) sentNumCtx = body.options.num_ctx;
-      const res = await forward(route, body, deadline, responses ? "/responses" : "/chat/completions");
-      sse = await res.text();
+      let res;
+      try {
+        res = await forward(route, body, deadline, responses ? "/responses" : "/chat/completions");
+        sse = await res.text();
+      } catch (err) {
+        // A slow local model can outlast the question's time; that question fails, the run goes on (39.0).
+        steps.push({ error: String(err?.message ?? err).split("\n")[0] });
+        await route.abort().catch(() => {});
+        answered({ error: "timed out" });
+        return;
+      }
       if (!res.ok()) {
         steps.push({ error: `HTTP ${res.status()}`, body: sse.slice(0, 500) });
         await route.fulfill({ status: res.status(), headers: { "content-type": "application/json" }, body: sse });

@@ -44,7 +44,8 @@ import {
 } from "./agent-tools";
 import { clearLookImages, LOOK_IMAGE_TOKENS, selectionImage, takeLookImage } from "./agent-tools/tools/look";
 import { getAgentRunAbortSignal } from "./agent-abort";
-import { noteOpeningPages } from "./message-metadata";
+import { noteOpeningPages, noteRunWarnings } from "./message-metadata";
+import { ollamaContextWarning, probeOllamaContext } from "./ollama-context";
 
 export {
   createAgentTools,
@@ -351,6 +352,10 @@ export function createDocAgent() {
       viewHint += buildDocumentMapInstructions(runtime.activeDocPath, viewCtx?.viewingPage ?? 0);
       viewHint += buildRecordInstructions(runtime.activeDocPath);
       viewHint += labelHintFor(runtime.activeDocPath);
+      // The window Ollama really runs the model in, before anything is sized to it (39.0).
+      const ollamaWindow = await probeOllamaContext(settings);
+      const contextNote = settings.provider === "ollama" ? ollamaContextWarning(settings.model, ollamaWindow) : null;
+      noteRunWarnings(contextNote ? [contextNote] : []);
       runMaxSteps = resolveRunMaxSteps(viewCtx?.totalPages ?? 0);
       runKeepTokens = runKeepRecentTokens(settings.provider, settings.model);
       budget.max = runTokenBudget(settings.provider, settings.model);

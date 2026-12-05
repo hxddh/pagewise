@@ -250,8 +250,30 @@ export function runKeepRecentTokens(provider: ProviderId, model: string): number
  */
 export const OLLAMA_NUM_CTX = 32_768;
 
+/**
+ * The window Ollama really runs each model in, from its `/api/ps` (39.0).
+ *
+ * Ollama's OpenAI-compatible endpoint ignores the `num_ctx` above: the server
+ * runs a model in its own default (often 4,096 tokens) unless it was started
+ * with OLLAMA_CONTEXT_LENGTH. The app sized its reading for 32k, and the
+ * prompt was cut from the front, instructions first, with nothing saying so.
+ */
+const ollamaContext = new Map<string, number>();
+
+export function noteOllamaContext(model: string, tokens: number): void {
+  if (Number.isFinite(tokens) && tokens > 0) ollamaContext.set(model.trim(), Math.floor(tokens));
+}
+
+export function ollamaContextOf(model: string): number | undefined {
+  return ollamaContext.get(model.trim());
+}
+
+/** Below this the instructions, the tools and a page do not fit together. */
+export const OLLAMA_MIN_CONTEXT = 16_384;
+
 function runContextTokens(provider: ProviderId, model: string): number {
-  return provider === "ollama" ? OLLAMA_NUM_CTX : modelContextTokens(provider, model);
+  if (provider !== "ollama") return modelContextTokens(provider, model);
+  return ollamaContextOf(model) ?? OLLAMA_NUM_CTX;
 }
 
 /**

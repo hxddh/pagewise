@@ -96,10 +96,11 @@ jobs:
       - name: Install Ollama and the model
         run: |
           curl -fsSL https://ollama.com/install.sh | sh
-          if ! curl -sf http://localhost:11434/api/version > /dev/null; then
-            nohup ollama serve > ollama.log 2>&1 &
-            for _ in $(seq 1 30); do curl -sf http://localhost:11434/api/version > /dev/null && break; sleep 1; done
-          fi
+          # The installer starts a service with Ollama's default window; replace it with one in the
+          # window the app sizes its reading for, since /v1 ignores the num_ctx it sends (39.0).
+          sudo systemctl stop ollama 2>/dev/null || true
+          OLLAMA_CONTEXT_LENGTH=32768 nohup ollama serve > ollama.log 2>&1 &
+          for _ in $(seq 1 30); do curl -sf http://localhost:11434/api/version > /dev/null && break; sleep 1; done
           curl -s http://localhost:11434/api/version
           ollama pull "$MODEL"
 
