@@ -495,6 +495,11 @@ mod tests {
                 assert!(!req.contains("authorization"), "no key for a non-configured origin");
                 let status = if body.starts_with('{') { "401 Unauthorized" } else { "200 OK" };
                 let _ = write!(s, "HTTP/1.1 {status}\r\ncontent-type: application/json\r\ncontent-length: {}\r\nconnection: close\r\n\r\n{body}", body.len());
+                // Close only after the client has: closing with unread bytes makes Windows
+                // reset the connection, and the client sees error 10054 instead of the body.
+                let _ = s.shutdown(std::net::Shutdown::Write);
+                let _ = s.set_read_timeout(Some(std::time::Duration::from_secs(5)));
+                while matches!(s.read(&mut buf), Ok(n) if n > 0) {}
             }
         });
         let r = request(&format!("http://127.0.0.1:{port}/v1/chat/completions"), &[("Authorization", "Bearer sk-leak")]);

@@ -4,3 +4,8 @@
 # carriage return, and the check fails on a difference nobody can see — which is
 # how the 7.6.0 Windows release build broke.
 scripts/css-order.snapshot text eol=lf
+
+# Test PDFs are bytes, not text: a Windows checkout turned their LF into CRLF,
+# which broke their cross-reference offsets and the export test that compares
+# the source byte for byte (39.0, the first Rust run on Windows).
+*.pdf binary
