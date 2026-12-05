@@ -23,6 +23,8 @@ export interface PageWiseMessageMetadata {
   finishedAt?: number;
   /** Citation corrections placed on their sentences when the run ended (39.0); the check's note says how many. */
   citationFixesApplied?: number;
+  /** Pages whose text rode with the question (39.0): read as surely as by `read`, for the trail under the answer. */
+  openingPages?: number[];
   /** Agent loop tokens (from provider finish event). */
   inputTokens?: number;
   outputTokens?: number;
@@ -156,6 +158,12 @@ export function warningLine(w: { type?: string; feature?: string; details?: stri
   return said ? `${head} — ${said}` : head;
 }
 
+/** The pages the current run's question carried (`buildOpeningText`), set as the run is prepared. */
+let runOpeningPages: number[] = [];
+export function noteOpeningPages(pages: readonly number[]): void {
+  runOpeningPages = [...pages];
+}
+
 /** Build a usage metadata callback for `toUIMessageStream`. */
 export function createUsageMetadataTracker(model: string): {
   reset: () => void;
@@ -287,6 +295,7 @@ export function createUsageMetadataTracker(model: string): {
           ...(part.finishReason ? { finishReason: part.finishReason } : {}),
           ...(part.stoppedBy ? { stoppedBy: part.stoppedBy } : {}),
           ...(warnings.size > 0 ? { warnings: [...warnings] } : {}),
+          ...(runOpeningPages.length > 0 ? { openingPages: [...runOpeningPages] } : {}),
         };
       }
 

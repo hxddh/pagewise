@@ -23,6 +23,7 @@ import {
   READ_TOOL,
   SEARCH_TOOL,
 } from "./document-tool-names";
+import { extractCitations } from "./citations";
 
 /** Synthesized output for a tool call that never produced a real result. */
 export const CANCELLED_OUTPUT = "[cancelled]";
@@ -32,6 +33,20 @@ export const COMPACTED_SUFFIX = "— omitted from chat history]";
 
 /** Max chars of tool outputs kept warm on the latest assistant turn for follow-ups. */
 export const WARM_TURN_MAX_CHARS = 12_000;
+
+/**
+ * Max chars of the pages the latest answer cited, kept word for word past the
+ * warm budget (39.0): "and the next clause?" is answered from them instead of
+ * by reading — and paying for — the same pages again.
+ */
+export const CITED_PAGES_MAX_CHARS = 24_000;
+
+/** A read cut down to the pages its answer cited; the summary still names every page it read. */
+export const KEPT_READ = "otherPages";
+
+export function isKeptRead(value: unknown): value is { pages: Array<{ page: number; text: string }>; otherPages: string } {
+  return !!value && typeof value === "object" && typeof (value as Record<string, unknown>)[KEPT_READ] === "string";
+}
 
 export function isCompactedSummary(value: unknown): boolean {
   if (typeof value !== "string" || !value.startsWith("[")) return false;
@@ -59,6 +74,7 @@ export function pruneToolOutputsForHistory(
   const next = messages.map((msg, idx) => {
     if (msg.role !== "assistant") return msg;
 
+    const keep = idx === lastAssistantIdx ? { pages: citedPages(msg), left: CITED_PAGES_MAX_CHARS } : undefined;
     const warmIndices = new Set<number>();
     if (idx === lastAssistantIdx && warmMaxChars > 0) {
       let usedWarm = 0;
@@ -67,7 +83,7 @@ export function pruneToolOutputsForHistory(
         if (!part || !isToolUIPart(part) || part.state !== "output-available") continue;
         const name = getToolName(part);
         if (!PRUNE_DOCUMENT_TOOLS.has(name as DocumentToolName)) continue;
-        if (isCompactedSummary(part.output) || part.output === CANCELLED_OUTPUT) continue;
+        if (isCompactedSummary(part.output) || isKeptRead(part.output) || part.output === CANCELLED_OUTPUT) continue;
         const len = textLength(part.output);
         if (usedWarm + len <= warmMaxChars) {
           warmIndices.add(pi);
@@ -84,7 +100,7 @@ export function pruneToolOutputsForHistory(
       const name = getToolName(part);
       if (!PRUNE_DOCUMENT_TOOLS.has(name as DocumentToolName)) return part;
 
-      const compact = compactToolOutput(name, part.input, part.output);
+      const compact = compactToolOutput(name, part.input, part.output, keep);
       if (compact === part.output) return part;
 
       msgChanged = true;
@@ -190,12 +206,25 @@ export function extractPageDigest(raw: string, maxChars = 175): string {
   return joined.length <= maxChars ? joined : `${joined.slice(0, maxChars - 1).trimEnd()}…`;
 }
 
+/** The pages an answer's citations name. */
+function citedPages(msg: UIMessage): Set<number> {
+  const pages = new Set<number>();
+  for (const part of msg.parts) {
+    if (part.type !== "text" || !part.text) continue;
+    for (const c of extractCitations(part.text)) for (const p of c.pages) pages.add(p);
+  }
+  return pages;
+}
+
 export function compactToolOutput(
   name: string,
   input: unknown,
   output: unknown,
+  keep?: { pages: ReadonlySet<number>; left: number },
 ): string | Record<string, unknown> {
   if (isCompactedSummary(output)) return output as string;
+  // Kept for the answer after it only: older, it is the summary like any read.
+  if (isKeptRead(output)) return keep ? (output as Record<string, unknown>) : output.otherPages;
   if (output === CANCELLED_OUTPUT) return output;
   const inp = input && typeof input === "object" ? (input as Record<string, unknown>) : {};
 
@@ -209,7 +238,18 @@ export function compactToolOutput(
     const text = read.map((p) => p.text).join("\n");
     const digest = extractPageDigest(text);
     const which = read.length === 1 ? `page ${read[0]!.page}` : `pages ${compressPages(read.map((p) => p.page))}`;
-    return `[Read ${which}, ${text.length} chars${digest ? `: ${digest}` : ""} — read again to quote verbatim]`;
+    const summary = `[Read ${which}, ${text.length} chars${digest ? `: ${digest}` : ""} — read again to quote verbatim]`;
+    // The pages the answer cited stay word for word, while they fit.
+    const kept = keep
+      ? read.filter((p) => {
+          if (!keep.pages.has(p.page) || p.text.length > keep.left) return false;
+          keep.left -= p.text.length;
+          return true;
+        })
+      : [];
+    if (kept.length === 0) return summary;
+    if (kept.length === read.length) return output as Record<string, unknown>;
+    return { pages: kept.map((p) => ({ page: p.page, text: p.text })), [KEPT_READ]: summary };
   }
 
   if (name === SEARCH_TOOL) {

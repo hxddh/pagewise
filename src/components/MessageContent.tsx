@@ -215,7 +215,11 @@ function MessageContentInner({
   const { t } = useI18n();
   const parts = messageParts(message);
   const stepDurations = (getPageWiseMetadata(message)?.stepUsage ?? []).map((s) => s.durationMs);
-  const readPages = message.role === "assistant" && !live ? collectReadPages(parts) : [];
+  // Pages read by `read`, and pages whose text rode with the question (39.0).
+  const readPages =
+    message.role === "assistant" && !live
+      ? [...new Set([...collectReadPages(parts), ...(getPageWiseMetadata(message)?.openingPages ?? [])])].sort((a, b) => a - b)
+      : [];
   const showReasoningAsAnswer = message.role === "assistant" && !hasAnswerText(parts);
   const segments = segmentMessageParts(parts);
   // Which step each part belongs to: a part follows the step-start that opened its step. A tool
