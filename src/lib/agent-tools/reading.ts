@@ -130,7 +130,6 @@ export function newReadBudget(tokenBudget: number = RUN_TOKEN_BUDGET): ReadBudge
   };
 }
 
-/** Reject any model-supplied path that is not a currently-loaded document. */
 /**
  * Why a page list cannot be written against this document, or null when it can.
  *
