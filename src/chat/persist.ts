@@ -6,6 +6,7 @@ import {
   deleteStoreFiles,
   listStoreDir,
   readStoreFile,
+  restoreStoreFile,
   writeStoreFile,
   type StoreHandle,
 } from "../lib/atomic-store";
@@ -31,12 +32,22 @@ function isSidecarRef(value: unknown): value is ChatSidecarRef {
 
 async function resolveStoredPayload(raw: unknown): Promise<unknown> {
   if (!isSidecarRef(raw)) return raw;
-  const text = await readStoreFile(chatFileName(raw.sidecar));
+  const name = chatFileName(raw.sidecar);
+  const parsed = parseChat(await readStoreFile(name));
+  if (parsed !== undefined) return parsed;
+  // A conversation file that does not parse is put back from its newest good
+  // backup (39.0), the damaged one kept beside it; read as empty only when there is none.
+  const restored = await restoreStoreFile(name).catch(() => false);
+  return (restored ? parseChat(await readStoreFile(name).catch(() => null)) : undefined) ?? [];
+}
+
+/** A conversation file's messages; undefined when it exists and does not parse. */
+function parseChat(text: string | null): unknown {
   if (typeof text !== "string") return [];
   try {
     return JSON.parse(text);
   } catch {
-    return [];
+    return undefined;
   }
 }
 
