@@ -410,6 +410,37 @@ async function ask(browser, q, run) {
   }
   const chips = await p.$$eval("button.cite", (els) => els.map((e) => ({ label: e.textContent, status: e.className.replace(/^cite cite-/, ""), title: e.title })));
   const tally = await p.$eval(".citation-tally", (e) => e.textContent).catch(() => null);
+  // Read the settled assistant transcript persisted after `fixCitations` ran (40.0),
+  // rather than concatenating raw SSE steps (which would include pre-fix sentences
+  // alongside raw `〔…〕 → …` correction lines).
+  const settledAnswer = result.error
+    ? null
+    : await p
+        .evaluate(async () => {
+          const invoke = window.__TAURI_INTERNALS__?.invoke;
+          if (typeof invoke !== "function") return null;
+          const names = await invoke("store_list_cmd", { dir: "chats" }).catch(() => []);
+          for (const name of [...(Array.isArray(names) ? names : [])].reverse()) {
+            const raw = await invoke("store_read_cmd", { name: `chats/${name}` }).catch(() => null);
+            if (typeof raw !== "string") continue;
+            try {
+              const msgs = JSON.parse(raw);
+              if (!Array.isArray(msgs)) continue;
+              const last = [...msgs].reverse().find((m) => m?.role === "assistant" && Array.isArray(m.parts));
+              if (!last) continue;
+              const text = last.parts
+                .filter((part) => part?.type === "text" && typeof part.text === "string")
+                .map((part) => part.text.trim())
+                .filter(Boolean)
+                .join("\n");
+              if (text) return text;
+            } catch {
+              // Ignore unparseable sidecar.
+            }
+          }
+          return null;
+        })
+        .catch(() => null);
   await context.close();
   // What the scorer needs travels with the answer (24.0): a recording stays
   // scoreable against the wordings and facts it was asked with, even after
@@ -424,7 +455,7 @@ async function ask(browser, q, run) {
     answerWordings: answerWordings(q),
     facts: q.facts ?? [],
     model: MODEL,
-    answer: result.text ?? "",
+    answer: settledAnswer ?? result.text ?? "",
     error: result.error ?? null,
     steps: steps.length,
     toolCalls: steps.map((s) => s.tools ?? []),
