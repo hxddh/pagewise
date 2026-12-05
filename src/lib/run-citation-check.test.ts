@@ -75,6 +75,15 @@ describe("corrections in place (38.0)", () => {
     expect(replaceSentence("A holds 〔p1 \"a\"〕. B holds 〔p9 \"b\"〕. C holds.", "〔p9 \"b\"〕", "")).toBe("A holds 〔p1 \"a\"〕. C holds.");
   });
 
+  it("does not end a sentence at an abbreviation's period", () => {
+    const raw = "〔p3 \"fee\"〕";
+    expect(replaceSentence(`Intro. The fee is $500 under Art. 5 ${raw}. Next.`, raw, "")).toBe("Intro. Next.");
+    expect(replaceSentence(`Intro. The fee is $500 under Art. 5 ${raw}. Next.`, raw, `The fee is $400 ${raw}.`)).toBe(
+      `Intro. The fee is $400 ${raw}. Next.`,
+    );
+    expect(replaceSentence(`Intro. The fee ${raw} applies, e.g. to filings. Next.`, raw, "")).toBe("Intro. Next.");
+  });
+
   it("takes in the sentence before a citation placed after its stop", () => {
     expect(replaceSentence("前言。费用为500元。〔p3 \"费用\"〕其他不变。", "〔p3 \"费用\"〕", "费用为350元〔p3 \"350元\"〕。"))
       .toBe("前言。费用为350元〔p3 \"350元\"〕。其他不变。");

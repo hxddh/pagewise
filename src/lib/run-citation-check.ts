@@ -1,4 +1,4 @@
-import { citationRe, extractCitations } from "./citations";
+import { citationRe, extractCitations, isAbbreviationStop } from "./citations";
 import { checkCitation, withClaim } from "./citation-check";
 import { claimBefore, coCitationsBefore } from "./answer-tables";
 
@@ -165,7 +165,10 @@ export function applyCitationFixes<P extends { type: string; text?: string; id?:
 const CLOSERS = "[*_`\"'”’」』）)\\]]*";
 const SENTENCE_END = new RegExp(`[。！？!?]${CLOSERS}|\\.${CLOSERS}(?=\\s|〔)|\\||\\n`, "g");
 const TRAILING_STOP = new RegExp(`[。！？!?.]${CLOSERS}\\s*$`);
-const NEXT_STOP = new RegExp(`[。！？!?；;]${CLOSERS}|\\.${CLOSERS}(?=\\s|$|〔)|\\||\\n`);
+const NEXT_STOP = new RegExp(`[。！？!?；;]${CLOSERS}|\\.${CLOSERS}(?=\\s|$|〔)|\\||\\n`, "g");
+/** A `.` that ends an abbreviation (`Art.`, `e.g.`) does not end the sentence. */
+const isStop = (text: string, m: RegExpMatchArray, offset = 0) =>
+  !(m[0][0] === "." && isAbbreviationStop(text, offset + m.index!));
 
 /** `text` with the sentence that carries `raw` replaced by `sentence` (removed when empty); unchanged when `raw` is not there. */
 export function replaceSentence(text: string, raw: string, sentence: string): string {
@@ -192,17 +195,18 @@ function replaceSentenceAt(text: string, raw: string, sentence: string, at: numb
   const scan = text.replace(citationRe(), (m) => `〔${"_".repeat(m.length - 2)}〕`);
   // Sibling citations before this one belong to the same group (`$500.〔p3 …〕 〔p4 …〕`).
   const beforeGroup = scan.slice(0, at).replace(/(?:[ \t]*〔[^〕]*〕)*[ \t]*$/, "");
-  const head = beforeGroup.replace(TRAILING_STOP, "");
+  const trailing = TRAILING_STOP.exec(beforeGroup);
+  const head = trailing && isStop(beforeGroup, trailing) ? beforeGroup.slice(0, trailing.index) : beforeGroup;
   const afterStop = head.length < beforeGroup.length;
   let start = 0;
-  for (const m of head.matchAll(SENTENCE_END)) start = m.index! + m[0].length;
+  for (const m of head.matchAll(SENTENCE_END)) if (isStop(scan, m)) start = m.index! + m[0].length;
   // The previous sentence's own citations, written after its stop (`years.〔p2 "…"〕 The fee`), stay with it.
   start += /^(?:[ \t]*〔[^〕]*〕)*/.exec(scan.slice(start, at))![0].length;
   let end = at + raw.length;
   if (!afterStop) {
     // The rest of the sentence, through its stop; a table cell or a line ends it without one.
     const rest = scan.slice(end);
-    const stop = NEXT_STOP.exec(rest);
+    const stop = [...rest.matchAll(NEXT_STOP)].find((m) => isStop(scan, m, end));
     if (!stop) end += rest.length;
     else if (stop[0] === "|" || stop[0] === "\n") end += rest.slice(0, stop.index).replace(/[ \t]+$/, "").length;
     else end += stop.index + stop[0].length;
