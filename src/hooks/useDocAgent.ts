@@ -196,8 +196,10 @@ export function useDocAgent(chatId: string | null = null) {
       // A deadline aborts inside the run: the stream then closes normally, so `isAbort` is false (v31.4).
       const timedOut = consumeRunTimedOut();
       if (timedOut) setSendError(Object.assign(new Error(tRef.current("agent.timedOut")), { i18nKey: "agent.timedOut" }));
-      const meta = getPageWiseMetadata(message);
-      if (!isAbort && !timedOut && meta?.finishedAt == null) {
+      if (!isAbort && !timedOut) {
+        // The transport stamps `finishedAt` on the stream's finish event, so a
+        // completed run usually has it already: the corrections are applied
+        // either way, the stamp only when missing.
         setMessagesRef.current?.((prev) =>
           prev.map((m) => {
             if (m.id !== message.id) return m;
@@ -206,7 +208,7 @@ export function useDocAgent(chatId: string | null = null) {
               ...m,
               // The run's own citation corrections, moved onto the sentences they correct (38.0).
               parts: applyCitationFixes(m.parts as Array<(typeof m.parts)[number] & { text?: string; id?: string }>) as typeof m.parts,
-              metadata: { ...existing, finishedAt: Date.now() },
+              ...(existing.finishedAt == null ? { metadata: { ...existing, finishedAt: Date.now() } } : {}),
             };
           }),
         );

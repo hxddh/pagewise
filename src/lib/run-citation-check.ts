@@ -119,8 +119,11 @@ const SENTENCE_END = /[。！？!?]|\.(?=\s)|\||\n/g;
 export function replaceSentence(text: string, raw: string, sentence: string): string {
   const at = text.indexOf(raw);
   if (at < 0) return text;
+  // A citation placed after its sentence's stop (`费用为500元。〔p3 "费用"〕`) belongs to
+  // that sentence: look for the boundary before the stop, not at it.
+  const head = text.slice(0, at).replace(/[。！？!?.]\s*$/, "");
   let start = 0;
-  for (const m of text.slice(0, at).matchAll(SENTENCE_END)) start = m.index! + m[0].length;
+  for (const m of head.matchAll(SENTENCE_END)) start = m.index! + m[0].length;
   let end = at + raw.length;
   // The sentence's own closing stop, and further citations that close it with this one.
   const tail = /^(?:\s*〔[^〕]*〕)*(?:\s*[。.！!？?；;])?/.exec(text.slice(end));

@@ -1,0 +1,53 @@
+// @vitest-environment jsdom
+import { act, cleanup, render } from "@testing-library/react";
+import { afterEach, describe, expect, it, vi } from "vitest";
+import type { UIMessageChunk } from "ai";
+
+function streamOf(chunks: UIMessageChunk[]): ReadableStream<UIMessageChunk> {
+  return new ReadableStream({ start(c) { for (const ch of chunks) c.enqueue(ch); c.close(); } });
+}
+const text = (id: string, t: string) =>
+  [
+    { type: "text-start", id },
+    { type: "text-delta", id, delta: t },
+    { type: "text-end", id },
+  ] as UIMessageChunk[];
+vi.mock("../lib/pagewise-chat-transport", () => ({
+  PagewiseChatTransport: class {
+    async sendMessages() {
+      return streamOf([
+        { type: "start" } as UIMessageChunk,
+        ...text("a", 'The fee is 5% 〔p4 "five percent"〕. Done.'),
+        { type: "steering-message", id: "citation-check:1", parts: [{ type: "text", text: "check" }] } as UIMessageChunk,
+        ...text("b", '〔p4 "five percent"〕 → The fee is 7% 〔p4 "seven percent"〕.'),
+        // The real transport stamps finishedAt here, on the finish event.
+        { type: "finish", messageMetadata: { startedAt: 1, finishedAt: 2 } } as unknown as UIMessageChunk,
+      ]);
+    }
+    async reconnectToStream() { return null; }
+  },
+}));
+vi.mock("../lib/agent", () => ({ createDocAgent: () => ({ tools: {} }) }));
+vi.mock("../lib/settings", () => ({
+  loadSettings: async () => ({ provider: "openai", model: "gpt-4o-mini", apiKey: "sk-test" }),
+}));
+vi.mock("../lib/pdf", () => ({ capturePageFilePart: async () => null }));
+vi.mock("../i18n", () => ({ useI18n: () => ({ t: (k: string) => k }) }));
+
+const { useDocAgent } = await import("../hooks/useDocAgent");
+afterEach(cleanup);
+
+describe("citation corrections on a completed run (38.0)", () => {
+  it("are applied in place even when the finish event already stamped the message", async () => {
+    const cap: { current: ReturnType<typeof useDocAgent> | null } = { current: null };
+    function Probe() { cap.current = useDocAgent("doc-c"); return null; }
+    render(<Probe />);
+    await act(async () => {
+      await cap.current!.run.send({ path: "/a.pdf", docName: "a.pdf", docKind: "pdf", viewingPage: 1, totalPages: 9, text: "fee?" });
+    });
+    await act(async () => { await new Promise((r) => setTimeout(r, 150)); });
+    const answer = cap.current!.messages.list.find((m) => m.role === "assistant")!;
+    const texts = answer.parts.filter((p) => p.type === "text").map((p) => (p as { text: string }).text);
+    expect(texts).toEqual(['The fee is 7% 〔p4 "seven percent"〕. Done.']);
+  });
+});

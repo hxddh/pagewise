@@ -75,6 +75,12 @@ describe("corrections in place (38.0)", () => {
     expect(replaceSentence("A holds 〔p1 \"a\"〕. B holds 〔p9 \"b\"〕. C holds.", "〔p9 \"b\"〕", "")).toBe("A holds 〔p1 \"a\"〕. C holds.");
   });
 
+  it("takes in the sentence before a citation placed after its stop", () => {
+    expect(replaceSentence("前言。费用为500元。〔p3 \"费用\"〕其他不变。", "〔p3 \"费用\"〕", "费用为350元〔p3 \"350元\"〕。"))
+      .toBe("前言。费用为350元〔p3 \"350元\"〕。其他不变。");
+    expect(replaceSentence("Intro. The fee is $500. 〔p3 \"fee\"〕 Next.", "〔p3 \"fee\"〕", "")).toBe("Intro. Next.");
+  });
+
   it("leaves what it cannot place where it was written", () => {
     const parts = [
       { type: "text", text: "X 〔p1 \"x\"〕." },
