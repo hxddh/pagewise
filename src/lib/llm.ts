@@ -61,6 +61,19 @@ function catalogEffort(settings: LlmSettings): ReasoningEffort | undefined {
 }
 
 /**
+ * The least thinking a model takes, for calls that need none — a section's
+ * summary (39.0). The weakest effort an OpenAI model lists in the SDK catalog;
+ * elsewhere nothing, the provider's default.
+ */
+export function leastReasoning(settings: LlmSettings): ReasoningEffort | undefined {
+  if (settings.provider !== "openai") return undefined;
+  const endpoints = openaiModelCapabilities(settings.model.trim())?.endpoints;
+  const efforts = (endpoints?.responses ?? endpoints?.chat)?.capabilities.reasoning.efforts;
+  if (!efforts?.length) return undefined;
+  return EFFORT_ORDER.find((e) => (efforts as readonly string[]).includes(e));
+}
+
+/**
  * Portable reasoning control for generate/stream/agent calls. Off sends
  * nothing: the provider's own default. On asks to think longer — `high` where
  * the model lists it (37.0; it was `medium` unless the name said "pro").

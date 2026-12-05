@@ -2,7 +2,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import { useMemoryStoreBackend } from "../lib/store-testkit";
 import { cleanSummary, MAX_SECTIONS, pageSpan, planSections, sectionText } from "./section-map";
 import { MockLanguageModelV4 } from "ai/test";
-import { sectionMap } from "../lib/section-map-build";
+import { __resetMapAttemptsForTests, sectionMap } from "../lib/section-map-build";
 import { getIndexUsageSnapshot, resetIndexUsageTracker } from "../lib/usage-tracker";
 import { __resetSectionMapsForTests, getSectionMapCount, loadSectionMap, sectionMapFor } from "../lib/section-map-store";
 
@@ -78,6 +78,7 @@ describe("sectionMap", () => {
   beforeEach(() => {
     store.reset();
     __resetSectionMapsForTests();
+    __resetMapAttemptsForTests();
   });
 
   const pages = Array.from({ length: 40 }, (_, i) => ({ page: i + 1, text: `Text of page ${i + 1}.` }));
@@ -145,23 +146,46 @@ describe("sectionMap", () => {
     expect(getIndexUsageSnapshot()).toMatchObject({ inputTokens: 500, outputTokens: 35 });
   });
 
-  it("stops the other calls when one fails, and keeps nothing", async () => {
+  it("stops the other calls when one fails, keeps what finished, and finishes the rest next time", async () => {
     let calls = 0;
-    const summarise = vi.fn(async (_m: unknown, _t: string, sig?: AbortSignal) => {
+    const summarise = vi.fn(async (_m: unknown, text: string, sig?: AbortSignal) => {
       calls += 1;
-      if (calls === 1) throw new Error("HTTP 500");
+      const n = calls;
+      if (n === 2) throw new Error("HTTP 429");
       await new Promise((r) => setTimeout(r, 5));
-      sig?.throwIfAborted();
-      return "ok";
+      // The first had its reply before the failure; the third is cut off by it.
+      if (n !== 1) sig?.throwIfAborted();
+      return `About ${text.match(/\[p(\d+)\]/)![1]}.`;
     });
-    await expect(sectionMap(source, model, undefined, summarise)).rejects.toThrow("HTTP 500");
+    const got = await sectionMap(source, model, undefined, summarise);
+    expect(got.error).toBe("HTTP 429");
+    expect(got.sections[0]!.summary).toBe("About 1.");
+    expect(got.missing).toBe(4);
     await new Promise((r) => setTimeout(r, 50));
     // Three started together; none was started after the failure.
     expect(summarise.mock.calls.length).toBeLessThanOrEqual(3);
-    expect(await loadSectionMap("/b.pdf", "id-1", "s1")).toBeNull();
+    // Kept: the paid-for summary survives a new session, and the next call does only the rest.
+    __resetSectionMapsForTests();
+    expect((await loadSectionMap("/b.pdf", "id-1", "s1"))?.[0]?.summary).toBe("About 1.");
+    const done = await sectionMap(source, model, undefined, async (_m, text) => `About ${text.match(/\[p(\d+)\]/)![1]}.`);
+    expect(done.calls).toBe(4);
+    expect(done.missing).toBe(0);
+    expect(done.sections.map((s) => s.summary)).toEqual(["About 1.", "About 10.", "About 20.", "About 30.", "About 35."]);
   });
 
-  it("keeps nothing when the run is stopped partway", async () => {
+  it("stops at its time budget and says how many sections are left", async () => {
+    const summarise = vi.fn(async (_m: unknown, _t: string, sig?: AbortSignal) => {
+      await new Promise((r) => setTimeout(r, 30));
+      sig?.throwIfAborted();
+      return "ok";
+    });
+    const got = await sectionMap(source, model, undefined, summarise, 45);
+    expect(got.error).toBe("time ran out");
+    expect(got.missing).toBeGreaterThan(0);
+    expect(got.sections.filter((s) => s.summary).length).toBe(5 - got.missing);
+  });
+
+  it("keeps what finished when the run is stopped partway, and still stops", async () => {
     const ctl = new AbortController();
     const summarise = vi.fn(async () => {
       ctl.abort();
@@ -169,7 +193,15 @@ describe("sectionMap", () => {
     });
     await expect(sectionMap(source, model, ctl.signal, summarise)).rejects.toThrow();
     __resetSectionMapsForTests();
-    expect(await loadSectionMap("/b.pdf", "id-1", "s1")).toBeNull();
+    expect((await loadSectionMap("/b.pdf", "id-1", "s1"))?.filter((s) => s.summary).length).toBeGreaterThan(0);
+  });
+
+  it("does not ask again, in one session, for a section the model left empty", async () => {
+    const summarise = vi.fn(async (_m: unknown, text: string) => (text.includes("[p10]") ? "" : "ok"));
+    await sectionMap(source, model, undefined, summarise);
+    expect(summarise).toHaveBeenCalledTimes(5);
+    expect((await sectionMap(source, model, undefined, summarise)).built).toBe(false);
+    expect(summarise).toHaveBeenCalledTimes(5);
   });
 
   it("does not send a section with no text", async () => {

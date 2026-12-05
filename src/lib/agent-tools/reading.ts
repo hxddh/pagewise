@@ -273,7 +273,7 @@ export function hasStruckMarkup(text: string): boolean {
   return /<(?:s|del|strike)\b[^>]*>|~~[^\n~]+~~/i.test(text);
 }
 
-type ToolExecuteOptions = { context?: PageWiseDocToolContext; toolCallId?: string };
+type ToolExecuteOptions = { context?: PageWiseDocToolContext; toolCallId?: string; abortSignal?: AbortSignal };
 
 /** Wrap tool execution so WebKit can paint streaming UI between agent steps. */
 export function bindToolExecute<T, R>(

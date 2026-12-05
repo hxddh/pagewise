@@ -2,7 +2,7 @@
 
 A local-first desktop PDF reader where **every AI answer cites the exact page and verbatim passage it rests on — and verifies both on your machine**.
 
-Built with **Tauri 2**, **React 19**, and the [Vercel AI SDK](https://ai-sdk.dev). Reading, instant full-text search (`⌘F`), highlights, margin notes, and scanned-page OCR work offline out of the box with no account and no API key. When you connect an LLM, only the pages the assistant reads are sent to the provider you choose.
+Built with **Tauri 2**, **React 19**, and the [Vercel AI SDK](https://ai-sdk.dev). Reading, instant full-text search (`⌘F`), highlights, margin notes, and scanned-page OCR work offline out of the box with no account and no API key. When you connect an LLM, only the pages the assistant reads are sent to the provider you choose — and, the first time you ask about the whole of a document of 30 pages or more, each section's text, so your model can write that document's section map.
 
 ## Download
 
