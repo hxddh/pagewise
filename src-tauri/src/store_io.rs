@@ -397,7 +397,13 @@ pub(crate) fn keep_last_good(path: &Path, next: &str, generations: usize) {
         return;
     }
     let newest_count = std::fs::read_to_string(&newest).ok().and_then(|t| parse(&t)).map(|v| count_entries(&v));
-    let mut keep_oldest_anchor = false;
+    let anchor = (generations >= 3).then(|| backup_path(path, generations - 1));
+    let mut anchor_count = anchor
+        .as_ref()
+        .and_then(|p| std::fs::read_to_string(p).ok())
+        .and_then(|t| parse(&t))
+        .map(|v| count_entries(&v));
+    let mut keep_oldest_anchor = anchor_count.is_some_and(|c| drops_more_than_half(c, now_count));
     if let Some(kept) = newest_count {
         if drops_more_than_half(kept, now_count) {
             if newest_age.is_none_or(|age| age < SHRINK_FREEZE_WINDOW) {
@@ -408,11 +414,17 @@ pub(crate) fn keep_last_good(path: &Path, next: &str, generations: usize) {
                 return;
             }
             // After 24h of new work post-clear, preserve the pre-wipe snapshot in
-            // the oldest slot and resume rolling younger slots (40.0).
-            keep_oldest_anchor = generations >= 3;
-            let anchor = backup_path(path, generations - 1);
-            if !anchor.exists() {
-                let _ = write_atomic(&anchor, std::fs::read(&newest).unwrap_or_default().as_slice());
+            // the oldest slot (replacing any smaller copy there) and keep it pinned
+            // across subsequent rolls until the store regrows past half its size (40.0).
+            if let Some(ref anchor_path) = anchor {
+                if anchor_count.is_none_or(|c| c < kept) {
+                    if let Ok(bytes) = std::fs::read(&newest) {
+                        if write_atomic(anchor_path, &bytes).is_ok() {
+                            anchor_count = Some(kept);
+                        }
+                    }
+                }
+                keep_oldest_anchor = anchor_count.is_some_and(|c| drops_more_than_half(c, now_count));
             }
         }
     }
@@ -703,6 +715,29 @@ mod tests {
         age(&backup_path(&path, 0), 11);
         write_store(&path, &marks(7));
         assert_eq!(count_entries(&parse(&std::fs::read_to_string(backup_path(&path, 0)).unwrap()).unwrap()), 6);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn a_post_wipe_anchor_survives_many_resumed_rolls_after_24_hours() {
+        let dir = std::env::temp_dir().join(format!("pw-wipe-anchor-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let path = dir.join("findings.json");
+        std::fs::write(&path, marks(100)).unwrap();
+        write_store(&path, &marks(2)); // wipe: newest backup holds 100
+        assert_eq!(count_entries(&parse(&std::fs::read_to_string(backup_path(&path, 0)).unwrap()).unwrap()), 100);
+        // Age newest past the 24-hour freeze window, then perform 8 subsequent rolls of small work.
+        age(&backup_path(&path, 0), 25 * 60);
+        for i in 0..8 {
+            write_store(&path, &marks(2 + (i % 3)));
+            age(&backup_path(&path, 0), 11);
+        }
+        // Newest backup tracks recent work, while the oldest slot still retains the 100-entry anchor.
+        let newest = count_entries(&parse(&std::fs::read_to_string(backup_path(&path, 0)).unwrap()).unwrap());
+        let anchor = count_entries(&parse(&std::fs::read_to_string(backup_path(&path, BACKUP_GENERATIONS - 1)).unwrap()).unwrap());
+        assert!(newest <= 4, "recent work should resume rolling into younger slots (got {newest})");
+        assert_eq!(anchor, 100, "pre-wipe anchor must survive repeated resumed rolls");
         let _ = std::fs::remove_dir_all(&dir);
     }
 
