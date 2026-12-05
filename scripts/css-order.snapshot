@@ -360,8 +360,7 @@ button.pages-read-chip:hover
 .pdf-region-layer
 .preview-panel[data-alt-ready="true"] .pdf-page-slot, .preview-panel[data-alt-ready="true"] .pdf-text-layer span, .preview-panel[data-alt-ready="true"] .pdf-link, .preview-panel[data-alt-ready="true"] .pdf-mark
 .pdf-region-band
-.preview-jump-pill, .region-mode-pill
-.preview-jump-pill
+.region-mode-pill
 .region-mode-pill
 @media (prefers-reduced-motion: reduce)
   *, *::before, *::after

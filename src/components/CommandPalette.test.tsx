@@ -31,7 +31,6 @@ describe("command palette keyboard order", () => {
         onOpenSettings: noop,
         onToggleAgent: noop,
         onClearChat: noop,
-        onStop: noop,
         onOpenExport: noop,
         onOpenRecord: noop,
       }),

@@ -63,11 +63,7 @@
       "sparse": "文本过少"
     },
     "fitWidth": "适应宽度",
-    "fitWidthShort": "适应",
     "fitPage": "适应整页",
-    "fitPageShort": "整页",
-    "fitComfortable": "舒适页宽",
-    "fitComfortableShort": "适读",
     "zoom100": "100%",
     "zoom125": "125%",
     "zoom150": "150%",
@@ -87,8 +83,8 @@
     "pageHit": "第 {{page}} 页",
     "pageTitle": "第 {{page}} 页",
     "pages": "页面",
-    "thumbnailsHide": "隐藏缩略图",
-    "thumbnailsShow": "显示缩略图",
+    "thumbnailsHide": "隐藏侧栏",
+    "thumbnailsShow": "显示侧栏",
     "renderFailed": "页面渲染失败",
     "closeSearch": "关闭搜索",
     "searchIndexing": "暂无匹配 — 部分页面仍在索引中，结果可能不完整。",
@@ -117,7 +113,9 @@
     "nextMatch": "下一处匹配",
     "askAboutRegion": "第 {{page}} 页框选区域里是什么内容？",
     "notSaved": "未保存",
-    "sectionPages": "第 {{pages}} 页"
+    "sectionPages": "第 {{pages}} 页",
+    "zoomLabel": "缩放 {{zoom}} — 选择大小",
+    "forwardToPage": "前进到第 {{page}} 页"
   },
   "marks": {
     "markSelection": "标记",
@@ -369,7 +367,6 @@
     "prevPage": "上一页",
     "nextPage": "下一页",
     "clearChat": "清空对话",
-    "stopGen": "停止生成",
     "toggleAgent": "收起助手面板",
     "showAgent": "展开助手面板",
     "openSettings": "打开设置",
@@ -381,7 +378,9 @@
     "focusComposer": "聚焦提问输入框",
     "copyCitation": "复制选中文字与页码出处",
     "export": "导出…",
-    "keepLatest": "保留最新回答"
+    "keepLatest": "保留最新回答",
+    "allCommands": "全部命令…",
+    "print": "打印…"
   },
   "toast": {
     "citationCopied": "已复制带页码的原文引文",
@@ -422,7 +421,9 @@
       "findings": "记录未能保存 —— 已保留在此处，PageWise 会再试"
     },
     "storeRestore": "恢复上一份完好的副本",
-    "storeRestoreNone": "没有 {{file}} 的早先副本可恢复"
+    "storeRestoreNone": "没有 {{file}} 的早先副本可恢复",
+    "printOpened": "已在系统的 PDF 阅读器中打开，请在那里打印",
+    "printFailed": "无法交给 PDF 阅读器：{{reason}}"
   },
   "errors": {
     "unsupportedFile": "PageWise 打不开这种文件。请打开 PDF，或 PNG、JPEG、WebP、GIF、BMP 图片；其他文件（Word 文档、HEIC 照片）请先转成 PDF 或 JPEG。",

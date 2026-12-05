@@ -27,6 +27,7 @@ const FILE: &[Entry] = &[
     ("library", "Open Recent…", None),
     ("-", "", None),
     ("export", "Export…", None),
+    ("print", "Print…", Some("CmdOrCtrl+P")),
 ];
 
 const VIEW: &[Entry] = &[

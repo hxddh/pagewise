@@ -63,11 +63,7 @@
       "sparse": "too little text"
     },
     "fitWidth": "Fit width",
-    "fitWidthShort": "Fit",
     "fitPage": "Fit page",
-    "fitPageShort": "Page",
-    "fitComfortable": "Comfortable width",
-    "fitComfortableShort": "Read",
     "zoom100": "100%",
     "zoom125": "125%",
     "zoom150": "150%",
@@ -87,8 +83,8 @@
     "pageHit": "p. {{page}}",
     "pageTitle": "Page {{page}}",
     "pages": "Pages",
-    "thumbnailsHide": "Hide thumbnails",
-    "thumbnailsShow": "Show thumbnails",
+    "thumbnailsHide": "Hide sidebar",
+    "thumbnailsShow": "Show sidebar",
     "renderFailed": "Failed to render page",
     "closeSearch": "Close search",
     "searchIndexing": "No matches yet — some pages are still being indexed. Results may be incomplete.",
@@ -117,7 +113,9 @@
     "nextMatch": "Next match",
     "askAboutRegion": "What is shown in this boxed region on page {{page}}?",
     "notSaved": "Not saved",
-    "sectionPages": "pp. {{pages}}"
+    "sectionPages": "pp. {{pages}}",
+    "zoomLabel": "Zoom {{zoom}} — choose a size",
+    "forwardToPage": "Forward to page {{page}}"
   },
   "marks": {
     "markSelection": "Mark",
@@ -369,7 +367,6 @@
     "prevPage": "Previous page",
     "nextPage": "Next page",
     "clearChat": "Clear chat",
-    "stopGen": "Stop generation",
     "toggleAgent": "Hide assistant panel",
     "showAgent": "Show assistant panel",
     "openSettings": "Open settings",
@@ -381,7 +378,9 @@
     "focusComposer": "Focus assistant input",
     "copyCitation": "Copy selected quote with citation",
     "export": "Export…",
-    "keepLatest": "Keep the latest answer"
+    "keepLatest": "Keep the latest answer",
+    "allCommands": "All commands…",
+    "print": "Print…"
   },
   "toast": {
     "citationCopied": "Copied quote with page citation",
@@ -422,7 +421,9 @@
       "findings": "The record could not be saved — it is kept here, and PageWise will try again"
     },
     "storeRestore": "Restore the last good copy",
-    "storeRestoreNone": "There is no earlier copy of {{file}} to restore"
+    "storeRestoreNone": "There is no earlier copy of {{file}} to restore",
+    "printOpened": "Opened in your PDF viewer — print from there",
+    "printFailed": "Could not hand the document to a PDF viewer: {{reason}}"
   },
   "errors": {
     "unsupportedFile": "PageWise can't open this type of file. Open a PDF, or a PNG, JPEG, WebP, GIF or BMP image — convert anything else (a Word document, a HEIC photo) to PDF or JPEG first.",

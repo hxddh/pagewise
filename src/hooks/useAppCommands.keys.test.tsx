@@ -25,7 +25,6 @@ function mount(activeDocName: string | null) {
       onOpenSettings: noop,
       onToggleAgent: noop,
       onClearChat: noop,
-      onStop: noop,
       onOpenExport: noop,
       onOpenRecord: noop,
     }),
@@ -59,5 +58,53 @@ describe("B18: ⌘[ and ⌘] turn the page (16.0)", () => {
     mount(null);
     press("]");
     expect(nextPage).not.toHaveBeenCalled();
+  });
+});
+
+describe("print and region from the palette (39.0)", () => {
+  function mountPdf(onPrint: () => void, isPdf = true) {
+    return renderHook(() =>
+      useAppCommands({
+        activeDocName: "doc.pdf",
+        activeDocPath: "/doc.pdf",
+        activeDocIsPdf: isPdf,
+        messages: [],
+        busy: false,
+        agentOpen: true,
+        totalPages: 5,
+        onOpenDocument: noop,
+        onOpenSettings: noop,
+        onToggleAgent: noop,
+        onClearChat: noop,
+        onPrint,
+        onOpenExport: noop,
+        onOpenRecord: noop,
+      }),
+    );
+  }
+
+  it("⌘P / Ctrl+P hands a PDF to print, and holds the webview's own print back", () => {
+    const onPrint = vi.fn();
+    mountPdf(onPrint);
+    const e = new KeyboardEvent("keydown", { key: "p", ctrlKey: true, bubbles: true, cancelable: true });
+    window.dispatchEvent(e);
+    expect(onPrint).toHaveBeenCalledTimes(1);
+    expect(e.defaultPrevented).toBe(true);
+  });
+
+  it("does not print an image, and the palette shows print disabled there", () => {
+    const onPrint = vi.fn();
+    const { result } = mountPdf(onPrint, false);
+    press("p");
+    expect(onPrint).not.toHaveBeenCalled();
+    expect(result.current.commands.find((c) => c.id === "print")?.disabled).toBe(true);
+  });
+
+  it("turns region mode on through the viewer", () => {
+    const toggleRegion = vi.fn();
+    registerPreviewActions({ prevPage: noop, nextPage: noop, goToPage: noop, toggleRegion });
+    const { result } = mountPdf(noop);
+    void result.current.commands.find((c) => c.id === "region")!.run();
+    expect(toggleRegion).toHaveBeenCalledTimes(1);
   });
 });

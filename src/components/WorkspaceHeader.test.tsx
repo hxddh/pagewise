@@ -22,7 +22,6 @@ function setup(chromeOverrides: Record<string, unknown> = {}) {
     agentOpen: true,
     hasMessages: true,
     busy: false,
-    canScanAll: false,
     onOpenExport: vi.fn(),
     onClearChat: vi.fn(),
     onToggleAgent: vi.fn(),
@@ -32,7 +31,8 @@ function setup(chromeOverrides: Record<string, unknown> = {}) {
     filename: "/docs/report.pdf",
     page: 12,
     totalPages: 120,
-    zoom: { kind: "fit-width" as const },
+    zoom: "fit-width" as const,
+    zoomScale: 1.5,
     onZoomChange: vi.fn(),
     onPageChange: vi.fn(),
     thumbsVisible: false,
@@ -50,20 +50,54 @@ function setup(chromeOverrides: Record<string, unknown> = {}) {
 afterEach(cleanup);
 
 describe("WorkspaceHeader", () => {
-  it("is one strip: file name, page position, the panel's tabs, one overflow", () => {
+  it("is one strip: file name, page position with zoom, the panel's tabs, one overflow", () => {
     const { view } = setup();
-    // Four persistent controls, the number the 19.0 review asks to be ≤6.
     expect(view.getByText("report.pdf")).toBeTruthy();
     expect(view.getByText("12")).toBeTruthy();
     expect(view.getByRole("tab", { name: "record.tabChat" })).toBeTruthy();
     expect(view.getByRole("tab", { name: "record.tabRecord" })).toBeTruthy();
     expect(view.getByLabelText("agent.more")).toBeTruthy();
-    // Nothing from the old two strips is still in the open: no zoom label, no
-    // thumbnails or region buttons, no collapse button.
-    expect(view.queryByLabelText("preview.zoom")).toBeNull();
-    expect(view.queryByLabelText("preview.thumbnailsShow")).toBeNull();
+    // 39.0: the zoom percentage reads out in the page pill; the sidebar and the
+    // assistant panel each have one button; region mode stays in ⋯.
+    expect(view.getByText("150%")).toBeTruthy();
+    expect(view.getByLabelText("preview.thumbnailsShow")).toBeTruthy();
+    expect(view.getByLabelText("agent.hidePanel")).toBeTruthy();
     expect(view.queryByLabelText("marks.regionMode")).toBeNull();
-    expect(view.queryByLabelText("agent.hidePanel")).toBeNull();
+  });
+
+  it("opens the zoom presets from the readout (39.0)", () => {
+    const { view, props } = setup();
+    fireEvent.click(view.getByText("150%"));
+    const presets = view.getAllByRole("menuitemradio");
+    expect(presets[0]!.textContent).toMatch(/^preview\.fitWidth/);
+    // Fit width, fit page, four percentages; "Comfortable" folded into fit width.
+    expect(presets).toHaveLength(6);
+    fireEvent.click(view.getByText("preview.fitPage"));
+    expect(props.onZoomChange).toHaveBeenCalledWith("fit-page");
+  });
+
+  it("names the section in the page pill when the document has one (39.0)", () => {
+    const { chrome } = setup();
+    cleanup();
+    const view = render(
+      <WorkspaceChromeProvider value={chrome as never}>
+        <WorkspaceHeader
+          {...({
+            filename: "/docs/report.pdf", page: 12, totalPages: 120, zoom: "fit-width", onZoomChange: vi.fn(),
+            onPageChange: vi.fn(), thumbsVisible: false, onToggleThumbs: vi.fn(), section: "3. Results",
+          } as unknown as Parameters<typeof WorkspaceHeader>[0])}
+        />
+      </WorkspaceChromeProvider>,
+    );
+    expect(view.container.querySelector(".toolbar-page-section")?.textContent).toBe("3. Results");
+  });
+
+  it("toggles the sidebar and the panel from their header buttons", () => {
+    const { view, chrome, props } = setup();
+    fireEvent.click(view.getByLabelText("preview.thumbnailsShow"));
+    expect(props.onToggleThumbs).toHaveBeenCalled();
+    fireEvent.click(view.getByLabelText("agent.hidePanel"));
+    expect(chrome.onToggleAgent).toHaveBeenCalled();
   });
 
   it("switches the panel's half through the tabs", () => {
@@ -77,33 +111,26 @@ describe("WorkspaceHeader", () => {
     expect(view.queryByRole("tab", { name: "record.tabChat" })).toBeNull();
   });
 
-  it("keeps the moved controls reachable in the overflow", () => {
-    const { view, chrome, props, openMenu } = setup({ canScanAll: true, onScanAll: vi.fn() });
+  it("keeps ⋯ to what has no other home (39.0)", () => {
+    const onOpenPalette = vi.fn();
+    const { view, chrome, openMenu } = setup({ onOpenPalette, onOpenSettings: vi.fn() });
     openMenu();
-
-    // Thumbnails/outline, document search, zoom presets, export, scan-all and
-    // the panel toggle all live here now.
-    expect(view.getByText("preview.thumbnailsShow")).toBeTruthy();
-    // The search row carries its shortcut beside the label.
-    expect(view.getByRole("menuitem", { name: /commands\.searchDoc/ })).toBeTruthy();
-    expect(view.getByText("preview.fitWidth")).toBeTruthy();
+    const rows = view.getAllByRole("menuitem").map((r) => r.textContent ?? "");
+    expect(rows.length).toBeLessThanOrEqual(7);
     expect(view.getByText("agent.export")).toBeTruthy();
-    expect(view.getByText("preview.scanAllAction")).toBeTruthy();
-    expect(view.getByText("agent.hidePanel")).toBeTruthy();
     expect(view.getByText("agent.clear")).toBeTruthy();
-    // The follow toggle is not here: since 19.0 its one home is the Reading
-    // group in Settings, where the preference belongs.
-    expect(view.queryByText("commands.enableFollow")).toBeNull();
-    expect(view.queryByText("commands.disableFollow")).toBeNull();
+    // Search is ⌘F, the sidebar and the panel have buttons, zoom is the pill.
+    expect(view.queryByText("commands.searchDoc")).toBeNull();
+    expect(view.queryByText("preview.thumbnailsShow")).toBeNull();
+    expect(view.queryByText("agent.hidePanel")).toBeNull();
+    expect(view.queryByText("preview.fitWidth")).toBeNull();
+    expect(view.queryByText("preview.scanAllAction")).toBeNull();
 
-    fireEvent.click(view.getByText("preview.thumbnailsShow"));
-    expect(props.onToggleThumbs).toHaveBeenCalled();
-    openMenu();
     fireEvent.click(view.getByText("agent.export"));
     expect(chrome.onOpenExport).toHaveBeenCalled();
     openMenu();
-    fireEvent.click(view.getByText("agent.hidePanel"));
-    expect(chrome.onToggleAgent).toHaveBeenCalled();
+    fireEvent.click(view.getByText("commands.allCommands"));
+    expect(onOpenPalette).toHaveBeenCalled();
   });
 
   it("turns the page from the position control", () => {
@@ -126,7 +153,6 @@ describe("WorkspaceHeader", () => {
       agentOpen: true,
       hasMessages: true,
       busy: false,
-      canScanAll: false,
       onOpenExport: vi.fn(),
       onClearChat: vi.fn(),
       onToggleAgent: vi.fn(),
@@ -216,5 +242,23 @@ describe("the header after the rail (v34)", () => {
     expect(back).not.toBeNull();
     fireEvent.click(back);
     expect(onGoBack).toHaveBeenCalledTimes(1);
+  });
+
+  it("puts Forward beside Back after going back — the jump pill's other half (39.0)", () => {
+    const onGoForward = vi.fn();
+    const { chrome } = setup();
+    cleanup();
+    const view = render(
+      <WorkspaceChromeProvider value={chrome as never}>
+        <WorkspaceHeader
+          {...({
+            filename: "/docs/report.pdf", page: 3, totalPages: 120, zoom: "fit-width", onZoomChange: vi.fn(),
+            onPageChange: vi.fn(), thumbsVisible: false, onToggleThumbs: vi.fn(), canGoForward: true, forwardPage: 12, onGoForward,
+          } as unknown as Parameters<typeof WorkspaceHeader>[0])}
+        />
+      </WorkspaceChromeProvider>,
+    );
+    fireEvent.click(view.getByLabelText("preview.forwardToPage"));
+    expect(onGoForward).toHaveBeenCalledTimes(1);
   });
 });

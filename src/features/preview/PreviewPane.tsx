@@ -1,7 +1,6 @@
 import { openUrl } from "@tauri-apps/plugin-opener";
 import { ConfirmDialog } from "../../components/overlays/ConfirmDialog";
 import { memo, useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
-import { ArrowLeft, ArrowRight } from "lucide-react";
 import { useI18n } from "../../i18n";
 import { useToast } from "../../hooks/useToast";
 import {
@@ -43,7 +42,7 @@ import { CitationHighlight, type RevealedCitation } from "./CitationHighlight";
 import { pdfRectToBox, topLeftRectToBox, type HighlightBox } from "./search-highlight";
 import { sidebarTabState } from "./sidebar-tabs";
 import { addMark, getMarks } from "../../lib/mark-store";
-import { getFindings } from "../../lib/finding-store";
+import { activeFindings, getFindings } from "../../lib/finding-store";
 import { placeFinding } from "../../lib/finding-anchors";
 import { getPageGeometry } from "../../lib/pdf";
 import { clientRectToPageRect } from "./selection-quote";
@@ -53,7 +52,7 @@ import { Button } from "../../components/ui/Button";
 import { PreviewToolbar } from "../../components/PreviewToolbar";
 import { ThumbnailSidebar } from "../../components/ThumbnailSidebar";
 import { OutlineSidebar } from "../../components/OutlineSidebar";
-import { usableOutline } from "../../lib/outline-nav";
+import { activeHeadingIndex, usableOutline } from "../../lib/outline-nav";
 import { sectionMapFor, subscribeSectionMaps } from "../../lib/section-map-store";
 import { pageSpan } from "../../document/section-map";
 import { DocumentSearch } from "../../components/DocumentSearch";
@@ -148,7 +147,6 @@ function PreviewPaneInner({
     nonce: number;
   } | null>(null);
   const altSeedNonceRef = useRef(0);
-  const [jumpPillVisible, setJumpPillVisible] = useState(false);
   const [selOffscreen, setSelOffscreen] = useState(false);
   const hovered = useSyncExternalStore(subscribeHoveredHighlight, getHoveredHighlight);
   const [pendingRegion, setPendingRegion] = useState<{
@@ -161,6 +159,18 @@ function PreviewPaneInner({
     reading?: boolean;
   } | null>(null);
   const markRevision = useMarkRevision(doc.path);
+  // Whether the margin column has anything to hold (39.0): only then does the page give up
+  // the column's width. Per document, not per page, so scrolling never moves the page sideways.
+  const marginHasCards = useMemo(
+    () =>
+      marginColumn &&
+      (getMarks(doc.path).length > 0 ||
+        activeFindings(doc.path).some((f) => f.pages.length > 0) ||
+        [...(notes?.values() ?? [])].some((list) => list.length > 0)),
+    // `markRevision` is the subscription to both stores.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [marginColumn, doc.path, markRevision, notes],
+  );
   // The section map, once the assistant has built one (38.0): each section's line under its outline entry.
   const sectionMap = useSyncExternalStore(subscribeSectionMaps, () => sectionMapFor(doc.path, doc.identity, doc.stamp ?? ""));
   // What the reader searched for when they jumped here, so the hit can be
@@ -175,6 +185,7 @@ function PreviewPaneInner({
   const targetNonceRef = useRef(0);
 
   const toggleThumbs = useCallback(() => setThumbsVisible((v) => !v), []);
+  const toggleRegion = useCallback(() => setRegionMode((v) => !v), []);
   const handleRestorePlace = useCallback((place: { page: number; topFraction: number }) => {
     targetNonceRef.current += 1;
     setScrollTarget({
@@ -191,6 +202,7 @@ function PreviewPaneInner({
     onPageChange,
     prefsRevision,
     onToggleThumbs: toggleThumbs,
+    onToggleRegion: toggleRegion,
     onRestorePlace: handleRestorePlace,
   });
 
@@ -201,17 +213,6 @@ function PreviewPaneInner({
     },
     [viewer, onPageChange],
   );
-
-  // Show a quiet transient jump-back / forward pill whenever reading history changes.
-  useEffect(() => {
-    if (!viewer.canGoBack && !viewer.canGoForward) {
-      setJumpPillVisible(false);
-      return;
-    }
-    setJumpPillVisible(true);
-    const id = window.setTimeout(() => setJumpPillVisible(false), 8000);
-    return () => window.clearTimeout(id);
-  }, [viewer.canGoBack, viewer.canGoForward, viewer.backPage, viewer.forwardPage, page]);
 
   useEffect(() => {
     const clearAttr = () => panelRef.current?.removeAttribute("data-alt-ready");
@@ -925,36 +926,6 @@ function PreviewPaneInner({
           {t("marks.regionPill")}
         </div>
       )}
-      {jumpPillVisible && doc.kind === "pdf" && (viewer.canGoBack || viewer.canGoForward) && (
-        <div className="preview-jump-pill" role="group" aria-label={t("commands.jumpHistory")}>
-          {viewer.canGoBack && (
-            <Button
-              variant="ghost"
-              size="sm"
-              onClick={() => {
-                viewer.goBack();
-              }}
-              title={`${t("toast.backToPage", { page: viewer.backPage })} (Alt+←)`}
-            >
-              <ArrowLeft size={12} aria-hidden />
-              {t("preview.pageHit", { page: viewer.backPage })}
-            </Button>
-          )}
-          {viewer.canGoForward && (
-            <Button
-              variant="ghost"
-              size="sm"
-              onClick={() => {
-                viewer.goForward();
-              }}
-              title={`${t("preview.pageHit", { page: viewer.forwardPage })} (Alt+→)`}
-            >
-              {t("preview.pageHit", { page: viewer.forwardPage })}
-              <ArrowRight size={12} aria-hidden />
-            </Button>
-          )}
-        </div>
-      )}
       {indexHint &&
         (indexFailed ? (
           // A failed index always offers Retry (for vision_failed — often a
@@ -989,7 +960,7 @@ function PreviewPaneInner({
           onScaleResolved={viewer.onScaleResolved}
           onPinchZoom={viewer.handlePinchZoom}
           scrollTarget={scrollTarget}
-          marginColumn={marginColumn}
+          marginColumn={marginHasCards}
           containerRef={bindScroller}
           renderOverlays={renderOverlays}
           renderGutter={renderGutter}
@@ -1054,28 +1025,6 @@ function PreviewPaneInner({
         ]
       : [];
 
-  const toolbar = (
-    <PreviewToolbar
-      filename={doc.name}
-      page={doc.kind === "pdf" ? page : 1}
-      totalPages={totalPages}
-      pageLabels={doc.pageLabels}
-      zoom={viewer.zoom}
-      onZoomChange={viewer.handleZoomChange}
-      onZoomIn={viewer.zoomIn}
-      onZoomOut={viewer.zoomOut}
-      onPageChange={jumpWithHistory}
-      onStepPage={onPageChange}
-      canGoBack={viewer.canGoBack}
-      backPage={viewer.backPage}
-      onGoBack={viewer.goBack}
-      thumbsVisible={thumbsVisible}
-      onToggleThumbs={toggleThumbs}
-      regionMode={regionMode}
-      onToggleRegionMode={() => setRegionMode((v) => !v)}
-    />
-  );
-
   // Recovered from the page text when the document was opened; a document with
   // no headings simply has no tab to switch to.
   const bookmarks = usableOutline(doc.outline, doc.totalPages);
@@ -1084,6 +1033,35 @@ function PreviewPaneInner({
     bookmarks.length > 0
       ? bookmarks
       : (sectionMap ?? []).map((s) => ({ title: s.title || t("preview.sectionPages", { pages: pageSpan(s) }), page: s.from, level: 1 }));
+  // The section the reader is in, for the page pill (39.0): the outline's active entry.
+  const sectionIndex = doc.kind === "pdf" ? activeHeadingIndex(outline, page) : -1;
+  const currentSection = sectionIndex >= 0 ? outline[sectionIndex]!.title.trim() : null;
+
+  const toolbar = (
+    <PreviewToolbar
+      filename={doc.name}
+      page={doc.kind === "pdf" ? page : 1}
+      totalPages={totalPages}
+      pageLabels={doc.pageLabels}
+      zoom={viewer.zoom}
+      zoomScale={viewer.resolvedScale}
+      onZoomChange={viewer.handleZoomChange}
+      onPageChange={jumpWithHistory}
+      onStepPage={onPageChange}
+      section={currentSection}
+      canGoBack={viewer.canGoBack}
+      backPage={viewer.backPage}
+      onGoBack={viewer.goBack}
+      canGoForward={viewer.canGoForward}
+      forwardPage={viewer.forwardPage}
+      onGoForward={viewer.goForward}
+      thumbsVisible={thumbsVisible}
+      onToggleThumbs={toggleThumbs}
+      regionMode={regionMode}
+      onToggleRegionMode={toggleRegion}
+    />
+  );
+
   const sectionSummaries = new Map((sectionMap ?? []).filter((s) => s.summary).map((s) => [s.from, s.summary]));
   // Derived together, so the two cannot disagree — see `sidebar-tabs.ts` for
   // the two-tabs-selected-at-once bug that is about.

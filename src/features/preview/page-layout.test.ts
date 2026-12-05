@@ -1,9 +1,11 @@
 import { describe, expect, it } from "vitest";
 import {
-  COMFORTABLE_MAX_PAGE_WIDTH,
-  fitComfortableScale,
+  FIT_WIDTH_MAX_PAGE_WIDTH,
+  FRAME_PADDING,
+  MARGIN_COLUMN_WIDTH,
   fitPageScale,
   fitWidthScale,
+  framePadding,
   layoutPages,
   offsetForPage,
   offsetForPageRect,
@@ -207,14 +209,17 @@ describe("offsetForPage", () => {
 });
 
 describe("fitWidthScale", () => {
-  it("fits the widest page, not the first", () => {
-    // One landscape page mid-document must not reflow the column as the
-    // reader passes it.
-    const sizes = [A4, { width: 1000, height: 600 }, A4];
-    expect(fitWidthScale(sizes, 1020, { left: 10, right: 10 })).toBeCloseTo(1);
+  it("fits page 1, so a landscape page met later does not rezoom the document (39.0)", () => {
+    const sizes = [A4, { width: 800, height: 600 }, A4];
+    expect(fitWidthScale(sizes, 620, { left: 10, right: 10 })).toBeCloseTo(1);
   });
 
-  it("ignores pages that have not been measured", () => {
+  it("fits the widest page when the parse measured every page up front", () => {
+    const sizes = [A4, { width: 800, height: 600 }, A4];
+    expect(fitWidthScale(sizes, 820, { left: 10, right: 10 }, true)).toBeCloseTo(1);
+  });
+
+  it("stands in the first known page until page 1 is measured", () => {
     expect(fitWidthScale([undefined, A4], 620, { left: 10, right: 10 })).toBeCloseTo(1);
   });
 
@@ -222,16 +227,32 @@ describe("fitWidthScale", () => {
     expect(fitWidthScale([], 800, { left: 10, right: 10 })).toBe(1);
   });
 
-  it("reserves an asymmetric margin — the page keeps its left edge", () => {
-    // The margin column (20.0): 24px on the left, 240 on the right. A page
-    // fitted to the width fills what is left between them, so its left edge is
-    // the same 24px whether the column is there or not.
+  it("caps the page at a book-like measure on a wide window — what Comfortable was", () => {
     const sizes = [A4];
-    const withColumn = fitWidthScale(sizes, 1200, { left: 24, right: 240 });
-    const withDots = fitWidthScale(sizes, 1200, { left: 24, right: 24 });
-    expect(withColumn * A4.width).toBeCloseTo(1200 - 24 - 240);
-    expect(withDots * A4.width).toBeCloseTo(1200 - 24 - 24);
-    expect(withColumn).toBeLessThan(withDots);
+    expect(fitWidthScale(sizes, 1600, { left: 24, right: 24 }) * A4.width).toBeCloseTo(FIT_WIDTH_MAX_PAGE_WIDTH);
+    expect(fitWidthScale(sizes, 700, { left: 24, right: 24 }) * A4.width).toBeCloseTo(700 - 48);
+  });
+});
+
+describe("framePadding", () => {
+  it("is symmetric without margin cards, so the page is centred", () => {
+    expect(framePadding(1440, false)).toEqual({ left: FRAME_PADDING, right: FRAME_PADDING });
+    expect(framePadding(700, false)).toEqual({ left: FRAME_PADDING, right: FRAME_PADDING });
+  });
+
+  it("keeps the page centred with cards where the window holds a capped page and two columns", () => {
+    expect(framePadding(1440, true)).toEqual({ left: MARGIN_COLUMN_WIDTH, right: MARGIN_COLUMN_WIDTH });
+  });
+
+  it("gives the left margin up first, continuously, on a narrower window", () => {
+    const at = (w: number) => framePadding(w, true);
+    expect(at(1000)).toEqual({ left: FRAME_PADDING, right: MARGIN_COLUMN_WIDTH });
+    const mid = at(FIT_WIDTH_MAX_PAGE_WIDTH + MARGIN_COLUMN_WIDTH + 100);
+    expect(mid).toEqual({ left: 100, right: MARGIN_COLUMN_WIDTH });
+    // The page stays at the cap through the whole range: no jump at either end.
+    expect(fitWidthScale([A4], FIT_WIDTH_MAX_PAGE_WIDTH + MARGIN_COLUMN_WIDTH + 100, mid) * A4.width).toBeCloseTo(
+      FIT_WIDTH_MAX_PAGE_WIDTH,
+    );
   });
 });
 
@@ -336,19 +357,7 @@ describe("scrollShiftForScale", () => {
   });
 });
 
-describe("fitComfortableScale, fitPageScale, and offsetForPageRect", () => {
-  it("caps comfortable width on wide screens while fitting narrow viewports", () => {
-    const sizes = [A4];
-    expect(fitComfortableScale(sizes, 1600, { left: 24, right: 24 })).toBeCloseTo(
-      COMFORTABLE_MAX_PAGE_WIDTH / A4.width,
-      4,
-    );
-    expect(fitComfortableScale(sizes, 700, { left: 24, right: 24 })).toBeCloseTo(
-      fitWidthScale(sizes, 700, { left: 24, right: 24 }),
-      4,
-    );
-  });
-
+describe("fitPageScale and offsetForPageRect", () => {
   it("fits the whole page within both width and height", () => {
     const sizes = [A4];
     const scale = fitPageScale(sizes, 1400, 640, { left: 24, right: 24 }, 1, 16);

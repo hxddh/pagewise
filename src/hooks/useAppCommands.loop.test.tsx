@@ -38,7 +38,6 @@ function mount(over: Partial<Parameters<typeof useAppCommands>[0]> = {}) {
       onOpenSettings: noop,
       onToggleAgent: noop,
       onClearChat: noop,
-      onStop: noop,
       onOpenExport: noop,
       onOpenRecord: noop,
       ...over,

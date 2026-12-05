@@ -24,6 +24,7 @@ import { getVisionCallCount } from "./lib/usage-tracker";
 import type { ExportAvailability, ExportChoice } from "./components/ExportDialog";
 import { activeFindings, subscribeFindings } from "./lib/finding-store";
 import { useAppCommands } from "./hooks/useAppCommands";
+import { printDocument } from "./lib/print-document";
 import { useWorkbenchOverlays } from "./hooks/useWorkbenchOverlays";
 import { useWorkbenchPrefs } from "./hooks/useWorkbenchPrefs";
 import { openableRecentFiles } from "./lib/recent-files";
@@ -415,6 +416,13 @@ function AppContent() {
     setPanelTab("record");
     s.assistant.setOpen(true, false);
   }, [s.assistant.setOpen]);
+  // Print (39.0): the system viewer prints; say where the document went, or why it did not.
+  const printOpenDocument = useCallback(() => {
+    if (!doc || doc.kind !== "pdf") return;
+    void printDocument(doc.path).then((r) =>
+      showToast(r.ok ? t("toast.printOpened") : t("toast.printFailed", { reason: r.reason }), r.ok ? "default" : "error"),
+    );
+  }, [doc, showToast, t]);
   const onKept = useCallback(
     (count: number) => {
       if (count > 0) showToast(t("record.kept"), "default");
@@ -425,6 +433,7 @@ function AppContent() {
   const { commands, paletteOpen, setPaletteOpen } = useAppCommands({
     activeDocName: doc?.name ?? null,
     activeDocPath: doc?.path ?? null,
+    activeDocIsPdf: doc?.kind === "pdf",
     messages: agent.messages.list,
     busy: agentBusy,
     agentOpen: s.assistant.open,
@@ -433,7 +442,7 @@ function AppContent() {
     onOpenSettings: overlays.openSettings,
     onToggleAgent: () => s.assistant.setOpen(!s.assistant.open),
     onClearChat: overlays.openClearConfirm,
-    onStop: agent.run.stop,
+    onPrint: printOpenDocument,
     onOpenExport: openExport,
     onOpenRecord: openRecord,
     onKept,
@@ -574,8 +583,6 @@ function AppContent() {
       agentOpen: s.assistant.open,
       hasMessages: agent.messages.list.length > 0,
       busy: agentBusy || loading || s.document.chatLoading,
-      canScanAll: unscannedPages > 0,
-      onScanAll: requestScanAll,
       onOpenExport: openExport,
       onClearChat: overlays.openClearConfirm,
       onToggleAgent: () => s.assistant.setOpen(!s.assistant.open),
@@ -583,6 +590,7 @@ function AppContent() {
       libraryOpen: overlays.libraryOpen,
       onOpenLibrary: overlays.toggleLibrary,
       onOpenSettings: overlays.openSettings,
+      onOpenPalette: () => setPaletteOpen(true),
     }),
     [
       headerSlot,
@@ -597,10 +605,9 @@ function AppContent() {
       agentBusy,
       loading,
       s.document.chatLoading,
-      unscannedPages,
-      requestScanAll,
       openExport,
       overlays.openClearConfirm,
+      setPaletteOpen,
     ],
   );
 

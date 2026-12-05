@@ -5,23 +5,65 @@ import { loadPreferences } from "../../lib/preferences";
 import { registerPreviewActions } from "../../lib/preview-actions";
 import { isOverlayOpen, isTypingTarget } from "../../lib/shortcut-guards";
 import type { LoadedDocument, PreviewQuality } from "../../lib/types";
-import { isSameZoom, stepZoom, type ZoomMode } from "../../lib/zoom";
+import { isSameZoom, parseStoredZoom, stepZoom, type ZoomMode } from "../../lib/zoom";
 
+/** The last zoom the reader chose anywhere: what a document opened for the first time starts at. */
 const ZOOM_KEY = "pagewise.zoom";
+/** Each document's own zoom (39.0), by content identity (path where there is none), newest last. */
+const DOC_ZOOM_KEY = "pagewise.zoomByDocument";
+const MAX_DOC_ZOOMS = 200;
 const MIN_ZOOM = 0.25;
 const MAX_ZOOM = 4;
 
-function loadZoom(): ZoomMode {
+type DocZooms = Record<string, string | number>;
+
+function readDocZooms(): DocZooms {
+  try {
+    const parsed: unknown = JSON.parse(localStorage.getItem(DOC_ZOOM_KEY) ?? "{}");
+    return parsed && typeof parsed === "object" && !Array.isArray(parsed) ? (parsed as DocZooms) : {};
+  } catch {
+    return {};
+  }
+}
+
+/** The key a document's zoom is kept under: the same identity its marks and record follow. */
+export function zoomKeyFor(doc: Pick<LoadedDocument, "path" | "identity">): string {
+  return doc.identity || doc.path;
+}
+
+/**
+ * The zoom a document opens at (39.0): its own, else the last one chosen
+ * anywhere, else fit-width. A stored "comfortable" reads as fit-width, which
+ * absorbed it. Until 39.0 zoom was one global value, so a slide deck opened at
+ * whatever the last book was read at.
+ */
+export function loadZoom(docKey?: string): ZoomMode {
+  if (docKey) {
+    const own = parseStoredZoom(readDocZooms()[docKey], MIN_ZOOM, MAX_ZOOM);
+    if (own !== null) return own;
+  }
   let raw: string | null = null;
   try {
     raw = localStorage.getItem(ZOOM_KEY);
   } catch {
     // Storage refused (private mode): the default.
   }
-  if (raw === "fit-width" || raw === "fit-page" || raw === "comfortable") return raw;
-  const n = raw ? parseFloat(raw) : NaN;
-  if (!Number.isFinite(n)) return "fit-width";
-  return Math.min(MAX_ZOOM, Math.max(MIN_ZOOM, n));
+  return parseStoredZoom(raw, MIN_ZOOM, MAX_ZOOM) ?? "fit-width";
+}
+
+function saveZoom(docKey: string, next: ZoomMode): void {
+  const value = typeof next === "number" ? String(next) : next;
+  try {
+    localStorage.setItem(ZOOM_KEY, value);
+    const zooms = readDocZooms();
+    delete zooms[docKey];
+    zooms[docKey] = value;
+    const keys = Object.keys(zooms);
+    for (const old of keys.slice(0, Math.max(0, keys.length - MAX_DOC_ZOOMS))) delete zooms[old];
+    localStorage.setItem(DOC_ZOOM_KEY, JSON.stringify(zooms));
+  } catch {
+    // Ignore storage errors in restricted contexts.
+  }
 }
 
 const MAX_HISTORY = 32;
@@ -37,6 +79,8 @@ interface UsePdfViewerOptions {
   onPageChange: (page: number) => void;
   prefsRevision?: number;
   onToggleThumbs?: () => void;
+  /** Region mode, for the palette (39.0). */
+  onToggleRegion?: () => void;
   onRestorePlace?: (place: ReaderPlace) => void;
 }
 
@@ -55,9 +99,13 @@ export function usePdfViewer({
   onPageChange,
   prefsRevision = 0,
   onToggleThumbs,
+  onToggleRegion,
   onRestorePlace,
 }: UsePdfViewerOptions) {
-  const [zoom, setZoom] = useState<ZoomMode>(loadZoom);
+  const docKey = zoomKeyFor(doc);
+  const docKeyRef = useRef(docKey);
+  docKeyRef.current = docKey;
+  const [zoom, setZoom] = useState<ZoomMode>(() => loadZoom(docKey));
   const [quality, setQuality] = useState<PreviewQuality>("crisp");
   const [historyState, setHistoryState] = useState({
     back: 0,
@@ -66,12 +114,13 @@ export function usePdfViewer({
     forwardPage: 0,
   });
 
-  const lastNumericRef = useRef(1);
   const resolvedScaleRef = useRef(1);
   const backStackRef = useRef<ReaderPlace[]>([]);
   const forwardStackRef = useRef<ReaderPlace[]>([]);
   const onToggleThumbsRef = useRef(onToggleThumbs);
   onToggleThumbsRef.current = onToggleThumbs;
+  const onToggleRegionRef = useRef(onToggleRegion);
+  onToggleRegionRef.current = onToggleRegion;
   const onRestorePlaceRef = useRef(onRestorePlace);
   onRestorePlaceRef.current = onRestorePlace;
   const pageRef = useRef(page);
@@ -85,9 +134,9 @@ export function usePdfViewer({
     loadPreferences().then((p) => setQuality(p.previewQuality));
   }, [prefsRevision]);
 
-  // A newly opened document starts at the reader's saved zoom. Until 16.0
-  // this reset to fit-width — on mount too, so the saved zoom never applied
-  // at all (B19).
+  // A newly opened document starts at its own saved zoom, or the reader's last
+  // one (39.0). Until 16.0 this reset to fit-width — on mount too, so the
+  // saved zoom never applied at all (B19).
   const zoomPathRef = useRef(doc.path);
   useEffect(() => {
     if (zoomPathRef.current === doc.path) return;
@@ -95,19 +144,19 @@ export function usePdfViewer({
     backStackRef.current = [];
     forwardStackRef.current = [];
     setHistoryState({ back: 0, forward: 0, backPage: 0, forwardPage: 0 });
-    setZoom(loadZoom());
   }, [doc.path]);
+  const zoomKeyRef = useRef(docKey);
+  useEffect(() => {
+    if (zoomKeyRef.current === docKey) return;
+    zoomKeyRef.current = docKey;
+    setZoom(loadZoom(docKey));
+  }, [docKey]);
 
   useEffect(() => {
     // Quality only affects rasterized bitmaps — drop those and re-render, but
     // keep the loaded pdf.js document and cached bytes.
     clearPageBitmapCache();
   }, [quality]);
-
-  useEffect(() => {
-    const initial = loadZoom();
-    if (typeof initial === "number") lastNumericRef.current = initial;
-  }, []);
 
   const bindScroller = useCallback((node: HTMLDivElement | null) => {
     scrollerRef.current = node;
@@ -117,23 +166,21 @@ export function usePdfViewer({
     scrollerRef.current?.focus({ preventScroll: true });
   }, []);
 
+  // The scale fit modes resolve to, as state too: the header shows it (39.0).
+  const [resolvedScale, setResolvedScale] = useState(1);
   const onScaleResolved = useCallback((scale: number) => {
-    if (Number.isFinite(scale) && scale > 0) resolvedScaleRef.current = scale;
-  }, []);
-
-  const persistZoom = useCallback((next: ZoomMode) => {
-    try {
-      localStorage.setItem(ZOOM_KEY, typeof next === "number" ? String(next) : next);
-    } catch {
-      // Ignore storage errors in restricted contexts.
+    if (Number.isFinite(scale) && scale > 0) {
+      resolvedScaleRef.current = scale;
+      setResolvedScale(scale);
     }
   }, []);
+
+  const persistZoom = useCallback((next: ZoomMode) => saveZoom(docKeyRef.current, next), []);
 
   const bumpZoom = useCallback(
     (next: ZoomMode) => {
       setZoom((prev) => {
         if (isSameZoom(prev, next)) return prev;
-        if (typeof next === "number") lastNumericRef.current = next;
         persistZoom(next);
         return next;
       });
@@ -143,7 +190,6 @@ export function usePdfViewer({
 
   const handlePinchZoom = useCallback(
     (next: number, settled = false) => {
-      lastNumericRef.current = next;
       setZoom((prev) => (isSameZoom(prev, next) ? prev : next));
       if (settled) persistZoom(next);
     },
@@ -158,16 +204,14 @@ export function usePdfViewer({
     bumpZoom(stepZoom(zoom, -1, resolvedScaleRef.current));
   }, [bumpZoom, zoom]);
 
-  const toggleFitWidth = useCallback(() => {
-    bumpZoom(zoom === "fit-width" ? lastNumericRef.current : "fit-width");
-  }, [bumpZoom, zoom]);
+  // ⌘0 resets to fit-width, every time (39.0). It used to toggle between
+  // fit-width and the last percentage, so pressing it twice undid itself.
+  const resetZoom = useCallback(() => bumpZoom("fit-width"), [bumpZoom]);
+  const fitPage = useCallback(() => bumpZoom("fit-page"), [bumpZoom]);
 
+  // Smart zoom (double-click) goes between the two fits.
   const toggleFitPage = useCallback(() => {
     bumpZoom(zoom === "fit-page" ? "fit-width" : "fit-page");
-  }, [bumpZoom, zoom]);
-
-  const toggleComfortable = useCallback(() => {
-    bumpZoom(zoom === "comfortable" ? "fit-width" : "comfortable");
   }, [bumpZoom, zoom]);
 
   const syncHistoryState = useCallback(() => {
@@ -288,15 +332,16 @@ export function usePdfViewer({
       focus: focusPreview,
       zoomIn,
       zoomOut,
-      fitWidth: toggleFitWidth,
+      fitWidth: resetZoom,
       toggleThumbs: () => {
         if (totalRef.current > 1) onToggleThumbsRef.current?.();
       },
+      toggleRegion: () => onToggleRegionRef.current?.(),
       back: () => void goBack(),
       forward: () => void goForward(),
     });
     return () => registerPreviewActions(null);
-  }, [prevPage, nextPage, goToPage, jumpToPage, focusPreview, zoomIn, zoomOut, toggleFitWidth, goBack, goForward]);
+  }, [prevPage, nextPage, goToPage, jumpToPage, focusPreview, zoomIn, zoomOut, resetZoom, goBack, goForward]);
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
@@ -344,17 +389,12 @@ export function usePdfViewer({
           return;
         }
         if (e.key === "0") {
-          toggleFitWidth();
-          e.preventDefault();
-          return;
-        }
-        if (e.key === "8") {
-          toggleComfortable();
+          resetZoom();
           e.preventDefault();
           return;
         }
         if (e.key === "9") {
-          toggleFitPage();
+          fitPage();
           e.preventDefault();
           return;
         }
@@ -431,22 +471,22 @@ export function usePdfViewer({
     scrollToEnd,
     zoomIn,
     zoomOut,
-    toggleFitWidth,
-    toggleComfortable,
-    toggleFitPage,
+    resetZoom,
+    fitPage,
     goBack,
     goForward,
   ]);
 
   return {
     zoom,
+    resolvedScale,
     quality,
     handleZoomChange: bumpZoom,
     handlePinchZoom,
     onScaleResolved,
     zoomIn,
     zoomOut,
-    toggleFitWidth,
+    resetZoom,
     toggleFitPage,
     bindScroller,
     focusPreview,
