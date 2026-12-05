@@ -22,6 +22,8 @@ export function isCitationCheckMessage(id: string): boolean {
 
 export interface CitationProblem {
   raw: string;
+  /** Which of the answer's identical citations this is (1-based), when it has twins: one may hold and another not. */
+  occurrence?: number;
   why: "not on the page" | "page out of range" | "figures not in the passage";
   unstated?: string[];
 }
@@ -33,42 +35,45 @@ export async function citationProblems(path: string, totalPages: number, answer:
   // Every quote located first: a claim's figures may be stated by a sibling citation's passage,
   // which counts only once that sibling is checked (Codex on #212).
   const checks = await Promise.all(quoted.map((c) => checkCitation(path, totalPages, c)));
+  const twins = (raw: string) => quoted.filter((q) => q.raw === raw).length;
   for (let i = 0; i < quoted.length; i += 1) {
     const c = quoted[i]!;
     const located = checks[i]!;
+    const nth = twins(c.raw) > 1 ? { occurrence: quoted.slice(0, i + 1).filter((q) => q.raw === c.raw).length } : {};
     if (located.status === "outOfRange") {
-      out.push({ raw: c.raw, why: "page out of range" });
+      out.push({ raw: c.raw, ...nth, why: "page out of range" });
       continue;
     }
     if (located.status === "unlocated") {
-      out.push({ raw: c.raw, why: "not on the page" });
+      out.push({ raw: c.raw, ...nth, why: "not on the page" });
       continue;
     }
     const claim = claimBefore(answer, c.index);
     // The claim's other citations, as the chips read them: the same words on another page count (Codex on #212).
     const siblings = coCitationsBefore(answer, c.index);
     const read = withClaim(located, claim, c.quote, path, siblings);
-    if (read?.status === "mismatch") out.push({ raw: c.raw, why: "figures not in the passage", unstated: read.unstated });
+    if (read?.status === "mismatch") out.push({ raw: c.raw, ...nth, why: "figures not in the passage", unstated: read.unstated });
   }
   return out;
 }
 
 /** The note the run receives: which citations, and why — data the model acts on, briefly. */
 export function citationCheckMessage(problems: readonly CitationProblem[]): string {
-  const lines = problems.map((p) =>
-    p.why === "figures not in the passage" && p.unstated?.length
-      ? `- ${p.raw}: the passage does not state ${p.unstated.join(", ")}`
-      : `- ${p.raw}: ${p.why}`,
-  );
+  const lines = problems.map((p) => {
+    const cite = p.occurrence ? `${p.raw} (occurrence ${p.occurrence})` : p.raw;
+    return p.why === "figures not in the passage" && p.unstated?.length
+      ? `- ${cite}: the passage does not state ${p.unstated.join(", ")}`
+      : `- ${cite}: ${p.why}`;
+  });
   return (
     "Citation check — these quotes in your answer do not hold against the document:\n" +
     `${lines.join("\n")}\n` +
-    "Read the pages, then reply with one line per citation and nothing else: the citation exactly as listed above, then →, then the whole sentence as it should read, with exact quotes. Leave nothing after → when the statement cannot be supported."
+    "Read the pages, then reply with one line per citation and nothing else: the citation exactly as listed above (with its occurrence when it has one), then →, then the whole sentence as it should read, with exact quotes. Leave nothing after → when the statement cannot be supported."
   );
 }
 
 /** One line of a correction: `〔p3 "old"〕 → The sentence as it should read 〔p4 "new"〕.` */
-const FIX_LINE = /^\s*(?:[-*•]\s*)?(〔[^〕]*〕)\s*(?:→|->|=>)\s*(.*)$/;
+const FIX_LINE = /^\s*(?:[-*•]\s*)?(〔[^〕]*〕)(?:\s*\(occurrence (\d+)\))?\s*(?:→|->|=>)\s*(.*)$/;
 
 /**
  * Corrections applied where they belong (38.0).
@@ -84,32 +89,64 @@ const FIX_LINE = /^\s*(?:[-*•]\s*)?(〔[^〕]*〕)\s*(?:→|->|=>)\s*(.*)$/;
 export function applyCitationFixes<P extends { type: string; text?: string; id?: string }>(parts: readonly P[]): P[] {
   const at = parts.findIndex((p) => p.type === "steering-message" && typeof p.id === "string" && isCitationCheckMessage(p.id));
   if (at < 0) return [...parts];
-  const answerIdx = parts.map((p, i) => (i < at && p.type === "text" && p.text ? i : -1)).filter((i) => i >= 0);
+  // The check read the last step's text (the parts after its step-start); occurrences count there.
+  const lastText = parts.slice(0, at).map((p) => (p.type === "text" && p.text ? "t" : p.type)).lastIndexOf("t");
+  const stepStart = parts.slice(0, Math.max(0, lastText)).map((p) => p.type).lastIndexOf("step-start");
+  const answerIdx = parts.map((p, i) => (i > stepStart && i < at && p.type === "text" && p.text ? i : -1)).filter((i) => i >= 0);
   if (answerIdx.length === 0) return [...parts];
   const out = [...parts];
   const emptied = new Set<number>();
-  // Sentences already put in by a correction, per answer part: a later line whose
-  // citation the earlier one kept must find the next original occurrence, not that.
-  const placed = new Map<number, Array<[number, number]>>();
+  // Every original occurrence of a citation, in answer order, kept up to date as
+  // corrections change lengths; one inside a replaced sentence is gone (null).
+  // A correction's own citations are never among them, so a later line cannot land on an earlier fix.
+  const sites = new Map<string, Array<{ j: number; pos: number } | null>>();
+  const siteList = (raw: string) => {
+    let list = sites.get(raw);
+    if (!list) {
+      list = [];
+      for (const j of answerIdx) {
+        const text = out[j]!.text!;
+        for (let k = text.indexOf(raw); k >= 0; k = text.indexOf(raw, k + raw.length)) list.push({ j, pos: k });
+      }
+      sites.set(raw, list);
+    }
+    return list;
+  };
+  const shift = (j: number, start: number, oldEnd: number, delta: number) => {
+    for (const list of sites.values()) {
+      list.forEach((site, n) => {
+        if (!site || site.j !== j || site.pos < start) return;
+        list[n] = site.pos < oldEnd ? null : { j, pos: site.pos + delta };
+      });
+    }
+  };
+  // Every list read before the first edit.
+  for (const p of out.slice(at + 1)) {
+    if (p.type !== "text" || !p.text) continue;
+    for (const line of p.text.split("\n")) {
+      const m = FIX_LINE.exec(line);
+      if (m) siteList(m[1]!);
+    }
+  }
   for (let i = at + 1; i < out.length; i += 1) {
     const part = out[i]!;
     if (part.type !== "text" || !part.text) continue;
     const kept: string[] = [];
     for (const line of part.text.split("\n")) {
       const m = FIX_LINE.exec(line);
-      const applied = m && answerIdx.some((j) => {
-        const spans = placed.get(j) ?? [];
-        const edit = replaceSentenceAt(out[j]!.text!, m[1]!, m[2]!.trim(), spans);
-        if (!edit) return false;
-        out[j] = { ...out[j]!, text: edit.text };
-        const delta = edit.newEnd - edit.oldEnd;
-        const moved = spans
-          .filter(([a]) => a < edit.start || a >= edit.oldEnd)
-          .map(([a, b]): [number, number] => (a >= edit.oldEnd ? [a + delta, b + delta] : [a, b]));
-        if (edit.newEnd > edit.start) moved.push([edit.start, edit.newEnd]);
-        placed.set(j, moved);
-        return true;
-      });
+      let applied = false;
+      if (m) {
+        const list = siteList(m[1]!);
+        const site = m[2] ? list[Number(m[2]) - 1] : list.find(Boolean);
+        if (site) {
+          const edit = replaceSentenceAt(out[site.j]!.text!, m[1]!, m[3]!.trim(), site.pos);
+          if (edit) {
+            out[site.j] = { ...out[site.j]!, text: edit.text };
+            shift(site.j, edit.start, edit.oldEnd, edit.newEnd - edit.oldEnd);
+            applied = true;
+          }
+        }
+      }
       if (!applied) kept.push(line);
     }
     const rest = kept.join("\n").trim();
@@ -126,7 +163,8 @@ const SENTENCE_END = /[。！？!?]|\.(?=\s|〔)|\||\n/g;
 
 /** `text` with the sentence that carries `raw` replaced by `sentence` (removed when empty); unchanged when `raw` is not there. */
 export function replaceSentence(text: string, raw: string, sentence: string): string {
-  return replaceSentenceAt(text, raw, sentence, [])?.text ?? text;
+  const at = text.indexOf(raw);
+  return at < 0 ? text : replaceSentenceAt(text, raw, sentence, at)?.text ?? text;
 }
 
 interface SentenceEdit {
@@ -137,10 +175,9 @@ interface SentenceEdit {
   newEnd: number;
 }
 
-function replaceSentenceAt(text: string, raw: string, sentence: string, skip: ReadonlyArray<[number, number]>): SentenceEdit | null {
-  let at = text.indexOf(raw);
-  while (at >= 0 && skip.some(([a, b]) => at >= a && at < b)) at = text.indexOf(raw, at + 1);
-  if (at < 0) return null;
+/** The sentence carrying the citation `raw` found at `at` (an offset into `text`), replaced or removed. */
+function replaceSentenceAt(text: string, raw: string, sentence: string, at: number): SentenceEdit | null {
+  if (text.slice(at, at + raw.length) !== raw) return null;
   // A citation placed after its sentence's stop (`费用为500元。〔p3 "费用"〕`) belongs to
   // that sentence: look for the boundary before the stop, not at it.
   // Boundaries are looked for outside citation markers: a quoted "Annual fee. Tax included."

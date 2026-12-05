@@ -58,15 +58,26 @@ export async function sectionMap(
   const indices = todo ?? plan.map((_, i) => i);
   const m = await model();
   const out: MappedSection[] = held ? [...held] : new Array(plan.length);
+  // The first failure stops the others: a map missing a section is not kept, so
+  // every call after it would be paid for and thrown away.
+  const stop = new AbortController();
+  const live = signal ? AbortSignal.any([signal, stop.signal]) : stop.signal;
   let next = 0;
+  let failure: { error: unknown } | null = null;
   const worker = async () => {
-    while (next < indices.length) {
-      signal?.throwIfAborted();
-      const i = indices[next++]!;
-      out[i] = await summariseSection(m, source, plan[i]!, signal, summarise);
+    try {
+      while (next < indices.length && !failure) {
+        live.throwIfAborted();
+        const i = indices[next++]!;
+        out[i] = await summariseSection(m, source, plan[i]!, live, summarise);
+      }
+    } catch (error) {
+      failure ??= { error };
+      stop.abort();
     }
   };
   await Promise.all(Array.from({ length: Math.min(PARALLEL, indices.length) }, worker));
+  if (failure) throw (failure as { error: unknown }).error;
   await saveSectionMap(source.path, source.identity, source.stamp, out);
   return { sections: out, built: true };
 }

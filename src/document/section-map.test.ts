@@ -134,6 +134,22 @@ describe("sectionMap", () => {
     expect(getIndexUsageSnapshot()).toMatchObject({ inputTokens: 500, outputTokens: 35 });
   });
 
+  it("stops the other calls when one fails, and keeps nothing", async () => {
+    let calls = 0;
+    const summarise = vi.fn(async (_m: unknown, _t: string, sig?: AbortSignal) => {
+      calls += 1;
+      if (calls === 1) throw new Error("HTTP 500");
+      await new Promise((r) => setTimeout(r, 5));
+      sig?.throwIfAborted();
+      return "ok";
+    });
+    await expect(sectionMap(source, model, undefined, summarise)).rejects.toThrow("HTTP 500");
+    await new Promise((r) => setTimeout(r, 50));
+    // Three started together; none was started after the failure.
+    expect(summarise.mock.calls.length).toBeLessThanOrEqual(3);
+    expect(await loadSectionMap("/b.pdf", "id-1", "s1")).toBeNull();
+  });
+
   it("keeps nothing when the run is stopped partway", async () => {
     const ctl = new AbortController();
     const summarise = vi.fn(async () => {

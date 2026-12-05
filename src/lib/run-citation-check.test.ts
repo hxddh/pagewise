@@ -104,6 +104,33 @@ describe("corrections in place (38.0)", () => {
     expect(applyCitationFixes(parts)[0]!.text).toBe('The fee is $350 〔p3 "fee"〕. The renewal fee is $350 〔p3 "fee"〕.');
   });
 
+  it("corrects the occurrence the check named, not an earlier twin that holds", () => {
+    const parts = [
+      { type: "text", text: 'The setup fee is $350 〔p3 "fee is $350"〕. The renewal fee is $500 〔p3 "fee is $350"〕.' },
+      check,
+      { type: "text", text: '〔p3 "fee is $350"〕 (occurrence 2) → The renewal fee is $350 〔p3 "fee is $350"〕.' },
+    ];
+    expect(applyCitationFixes(parts)[0]!.text).toBe('The setup fee is $350 〔p3 "fee is $350"〕. The renewal fee is $350 〔p3 "fee is $350"〕.');
+  });
+
+  it("counts occurrences in the step the check read, wherever the next step starts", () => {
+    const fix = { type: "text", text: '〔p3 "a"〕 (occurrence 1) → B 〔p3 "b"〕.' };
+    const earlier = { type: "text", text: 'Earlier step 〔p3 "a"〕.' };
+    const answer = { type: "text", text: 'A 〔p3 "a"〕.' };
+    const s: { type: string; text?: string } = { type: "step-start" };
+    for (const parts of [[s, earlier, s, answer, check, s, fix], [s, earlier, s, answer, s, check, fix]]) {
+      const out = applyCitationFixes(parts);
+      expect(out[1]!.text).toBe('Earlier step 〔p3 "a"〕.');
+      expect(out[3]!.text).toBe('B 〔p3 "b"〕.');
+    }
+  });
+
+  it("names the occurrence in the check's note when a citation has twins", () => {
+    const note = citationCheckMessage([{ raw: '〔p3 "x"〕', occurrence: 2, why: "not on the page" }, { raw: '〔p4 "y"〕', why: "not on the page" }]);
+    expect(note).toContain('- 〔p3 "x"〕 (occurrence 2): not on the page');
+    expect(note).toContain('- 〔p4 "y"〕: not on the page');
+  });
+
   it("keeps a sentence whose stop comes right before its citation", () => {
     expect(replaceSentence('The term is two years.〔p2 "two years"〕 The fee is $500.〔p3 "fee"〕', '〔p3 "fee"〕', 'The fee is $350.〔p3 "350"〕'))
       .toBe('The term is two years.〔p2 "two years"〕 The fee is $350.〔p3 "350"〕');
