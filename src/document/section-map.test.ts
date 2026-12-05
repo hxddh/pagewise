@@ -1,7 +1,9 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { useMemoryStoreBackend } from "../lib/store-testkit";
 import { cleanSummary, MAX_SECTIONS, pageSpan, planSections, sectionText } from "./section-map";
+import { MockLanguageModelV4 } from "ai/test";
 import { sectionMap } from "../lib/section-map-build";
+import { getIndexUsageSnapshot, resetIndexUsageTracker } from "../lib/usage-tracker";
 import { __resetSectionMapsForTests, getSectionMapCount, loadSectionMap, sectionMapFor } from "../lib/section-map-store";
 
 const store = useMemoryStoreBackend();
@@ -98,6 +100,38 @@ describe("sectionMap", () => {
     expect(sectionMapFor("/b.pdf", "id-2", "s2")).toBeNull();
     expect(await loadSectionMap("/b.pdf", "id-2", "s2")).toBeNull();
     expect(sectionMapFor("/b.pdf")).toBeNull();
+  });
+
+  it("summarises a section whose pages have been read since, and keeps the rest", async () => {
+    const blank = { ...source, pages: pages.map((p) => (p.page < 10 ? { ...p, text: "" } : p)) };
+    const summarise = vi.fn(async (_m: unknown, text: string) => `About ${text.match(/\[p(\d+)\]/)![1]}.`);
+    await sectionMap(blank, model, undefined, summarise);
+    expect(summarise).toHaveBeenCalledTimes(4);
+    // OCR has since read pages 1–9.
+    const again = await sectionMap(source, model, undefined, summarise);
+    expect(again.built).toBe(true);
+    expect(summarise).toHaveBeenCalledTimes(5);
+    expect(again.sections[0]!.summary).toBe("About 1.");
+    expect(again.sections[1]!.summary).toBe("About 10.");
+    expect((await sectionMap(source, model, undefined, summarise)).built).toBe(false);
+  });
+
+  it("counts the summary calls in the run's usage", async () => {
+    resetIndexUsageTracker();
+    const mock = new MockLanguageModelV4({
+      doGenerate: async () => ({
+        content: [{ type: "text", text: "A summary." }],
+        finishReason: { unified: "stop", raw: "stop" },
+        usage: {
+          inputTokens: { total: 100, noCache: 100, cacheRead: 0, cacheWrite: 0 },
+          outputTokens: { total: 7, text: 7, reasoning: 0 },
+        },
+        warnings: [],
+      }),
+    } as never);
+    const got = await sectionMap(source, async () => ({ model: mock }));
+    expect(got.sections[0]!.summary).toBe("A summary.");
+    expect(getIndexUsageSnapshot()).toMatchObject({ inputTokens: 500, outputTokens: 35 });
   });
 
   it("keeps nothing when the run is stopped partway", async () => {

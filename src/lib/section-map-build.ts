@@ -18,6 +18,7 @@ import {
   type PlannedSection,
 } from "../document/section-map";
 import { loadSectionMap, saveSectionMap, sectionMapFor } from "./section-map-store";
+import { addIndexUsage } from "./usage-tracker";
 
 export interface MapSource {
   path: string;
@@ -46,20 +47,26 @@ export async function sectionMap(
   summarise: (m: MapModel, text: string, signal?: AbortSignal) => Promise<string> = summariseWith,
 ): Promise<{ sections: MappedSection[]; built: boolean }> {
   const held = sectionMapFor(source.path, source.identity, source.stamp ?? "") ?? (await loadSectionMap(source.path, source.identity, source.stamp));
-  if (held) return { sections: held, built: false };
-  const plan = planSections(source.headings, source.totalPages);
+  // A section that had no text when the map was made (a scan not yet read) is
+  // summarised once its pages have been read; the rest of the map is kept.
+  const todo = held
+    ? held.flatMap((s, i) => (!s.summary && sectionText(source.pages, s).trim() ? [i] : []))
+    : null;
+  if (held && todo!.length === 0) return { sections: held, built: false };
+  const plan: PlannedSection[] = held ?? planSections(source.headings, source.totalPages);
   if (plan.length === 0) return { sections: [], built: false };
+  const indices = todo ?? plan.map((_, i) => i);
   const m = await model();
-  const out: MappedSection[] = new Array(plan.length);
+  const out: MappedSection[] = held ? [...held] : new Array(plan.length);
   let next = 0;
   const worker = async () => {
-    while (next < plan.length) {
+    while (next < indices.length) {
       signal?.throwIfAborted();
-      const i = next++;
+      const i = indices[next++]!;
       out[i] = await summariseSection(m, source, plan[i]!, signal, summarise);
     }
   };
-  await Promise.all(Array.from({ length: Math.min(PARALLEL, plan.length) }, worker));
+  await Promise.all(Array.from({ length: Math.min(PARALLEL, indices.length) }, worker));
   await saveSectionMap(source.path, source.identity, source.stamp, out);
   return { sections: out, built: true };
 }
@@ -79,7 +86,7 @@ async function summariseSection(
 }
 
 async function summariseWith(m: MapModel, text: string, signal?: AbortSignal): Promise<string> {
-  const { text: out } = await generateText({
+  const { text: out, usage } = await generateText({
     model: m.model,
     providerOptions: m.providerOptions,
     system: SECTION_PROMPT,
@@ -87,5 +94,7 @@ async function summariseWith(m: MapModel, text: string, signal?: AbortSignal): P
     maxOutputTokens: 300,
     abortSignal: signal ? AbortSignal.any([signal, AbortSignal.timeout(SECTION_TIMEOUT_MS)]) : AbortSignal.timeout(SECTION_TIMEOUT_MS),
   });
+  // Billed like any of the run's calls: counted in its usage, as vision reads are.
+  addIndexUsage(usage);
   return out;
 }

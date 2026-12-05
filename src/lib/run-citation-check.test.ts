@@ -89,6 +89,12 @@ describe("corrections in place (38.0)", () => {
       .toBe("| Fee | 7% a year 〔p4 \"7%\"〕 |\n");
   });
 
+  it("does not take a stop inside another citation's quote for the sentence's end", () => {
+    const text = 'The fee is $500 〔p3 "fee"〕 〔p4 "Annual fee. Tax included."〕. Next.';
+    expect(replaceSentence(text, '〔p3 "fee"〕', 'The fee is $350 〔p3 "350"〕.')).toBe('The fee is $350 〔p3 "350"〕. Next.');
+    expect(replaceSentence(text, '〔p4 "Annual fee. Tax included."〕', "")).toBe("Next.");
+  });
+
   it("leaves what it cannot place where it was written", () => {
     const parts = [
       { type: "text", text: "X 〔p1 \"x\"〕." },
