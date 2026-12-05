@@ -15,6 +15,7 @@ import {
   appendContextToLastUserMessage,
   appendImageToLastUserMessage,
   buildDocumentMapInstructions,
+  buildOpeningText,
   buildViewContextInstructions,
 } from "./agent-view-context";
 import { AGENT_TIMEOUT } from "./agent-timeouts";
@@ -43,6 +44,8 @@ import {
 } from "./agent-tools";
 import { clearLookImages, LOOK_IMAGE_TOKENS, selectionImage, takeLookImage } from "./agent-tools/tools/look";
 import { getAgentRunAbortSignal } from "./agent-abort";
+import { noteOpeningPages, noteRunWarnings } from "./message-metadata";
+import { ollamaContextWarning, probeOllamaContext } from "./ollama-context";
 
 export {
   createAgentTools,
@@ -349,11 +352,20 @@ export function createDocAgent() {
       viewHint += buildDocumentMapInstructions(runtime.activeDocPath, viewCtx?.viewingPage ?? 0);
       viewHint += buildRecordInstructions(runtime.activeDocPath);
       viewHint += labelHintFor(runtime.activeDocPath);
+      // The window Ollama really runs the model in, before anything is sized to it (39.0).
+      const ollamaWindow = await probeOllamaContext(settings);
+      const contextNote = settings.provider === "ollama" ? ollamaContextWarning(settings.model, ollamaWindow) : null;
+      noteRunWarnings(contextNote ? [contextNote] : []);
       runMaxSteps = resolveRunMaxSteps(viewCtx?.totalPages ?? 0);
       runKeepTokens = runKeepRecentTokens(settings.provider, settings.model);
       budget.max = runTokenBudget(settings.provider, settings.model);
       budget.maxScans = getAgentScanCap();
       runReasoning = resolveReasoning(settings);
+      // Page text with the question (39.0): spent from the run's budget like a read.
+      const opening = buildOpeningText(runtime.activeDocPath, viewCtx?.viewingPage ?? 0, budget.max);
+      viewHint += opening.text;
+      budget.used += opening.tokens;
+      noteOpeningPages(opening.pages);
       // Paid for as a `look` would be: the run's budget sees the image either way.
       if (region) budget.used += LOOK_IMAGE_TOKENS;
 

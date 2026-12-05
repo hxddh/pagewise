@@ -296,7 +296,6 @@
   pointer-events: none;
 }
 
-.preview-jump-pill,
 .region-mode-pill {
   position: absolute;
   z-index: var(--z-page-badge);
@@ -312,11 +311,6 @@
   color: var(--text-secondary);
   font-size: var(--text-xs);
   animation: search-highlight-in var(--transition-fast);
-}
-
-.preview-jump-pill {
-  top: var(--space-md);
-  left: var(--space-lg);
 }
 
 .region-mode-pill {

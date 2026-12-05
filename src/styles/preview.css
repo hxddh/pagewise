@@ -169,6 +169,32 @@
   font-weight: 500;
 }
 
+/*
+ * The section the reader is in (39.0), ahead of the page number: cut short, so a
+ * long chapter title never pushes the header's balance.
+ */
+.toolbar-page-section {
+  max-width: 180px;
+  margin-right: var(--space-sm);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--text-secondary);
+}
+
+/* The zoom readout (39.0): the pill's last segment, set off from the page by a hairline. */
+.toolbar-zoom {
+  min-width: 48px;
+  border-left: 1px solid var(--border-subtle);
+  border-top-left-radius: 0;
+  border-bottom-left-radius: 0;
+  color: var(--text-secondary);
+}
+
+.toolbar-group-page > .toolbar-zoom:first-child {
+  border-left: none;
+}
+
 .toolbar-page-sep,
 .toolbar-page-total {
   color: var(--text-muted);
@@ -454,17 +480,20 @@
      page any more. */
   overscroll-behavior: contain;
   /*
-   * The page's margins, as the scroller's own padding: fixed on the left, the
-   * margin column's reserve on the right (set inline by `PageScroller`).
+   * The page's margins, as the scroller's own padding (set inline by
+   * `PageScroller`): equal on both sides, so the page is centred, unless the
+   * margin column has cards to hold (39.0).
    *
-   * The right is a MOVEMENT (20.0): the column arrives as the panel leaves,
-   * both on the same transition, so the page never narrows for a column and
-   * then widens again as the panel finishes. The value is read back from the
-   * computed style for the fit, so the page follows it frame by frame.
+   * Both are a MOVEMENT (20.0): the column arrives as the panel leaves, on the
+   * same transition, so the page never narrows for a column and then widens
+   * again as the panel finishes. The values are read back from the computed
+   * style for the fit, so the page follows them frame by frame.
    */
   padding-left: 24px;
   padding-right: 24px;
-  transition: padding-right var(--transition);
+  transition:
+    padding-left var(--transition),
+    padding-right var(--transition);
 }
 
 .pdf-scroller-column {
@@ -484,11 +513,9 @@
 .pdf-page-slot {
   position: absolute;
   /*
-   * Centred in the scroller's content box, which excludes the two reserves:
-   * the left is fixed and the right is the margin column's, so a page fitted
-   * to the width lands exactly the left reserve from the left whether the
-   * column is there or not — toggling it moves nothing the reader is looking
-   * at.
+   * Centred in the scroller's content box, which excludes the two margins
+   * (`framePadding` in page-layout.ts): equal margins put the page in the
+   * middle of the window.
    */
   left: 50%;
   transform: translateX(-50%);

@@ -22,6 +22,9 @@ export function collectReadPages(parts: UIMessage["parts"] | undefined): number[
       for (const p of pagesInSummary(part.output)) if (set.size < MAX_PAGES) set.add(p);
       continue;
     }
+    // Cut to the pages its answer cited (39.0): the summary names the rest.
+    const others = (part.output as { otherPages?: unknown } | undefined)?.otherPages;
+    if (typeof others === "string") for (const p of pagesInSummary(others)) if (set.size < MAX_PAGES) set.add(p);
     const pages = (part.output as { pages?: unknown } | undefined)?.pages;
     if (!Array.isArray(pages)) continue;
     for (const p of pages as Array<{ page?: unknown; text?: unknown }>) {

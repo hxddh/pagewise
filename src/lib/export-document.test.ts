@@ -1,7 +1,6 @@
 import { beforeEach, describe, expect, it } from "vitest";
 
-
-import { documentToMarkdown, emptyExportPages } from "./export-document";
+import { documentToMarkdown} from "./export-document";
 import { addMark, __resetMarkStoreForTests } from "./mark-store";
 import type { LoadedDocument } from "./types";
 
@@ -52,14 +51,6 @@ describe("documentToMarkdown", () => {
       doc({ pages: [{ page: 2, text: "second" }, { page: 1, text: "first" }] }),
     );
     expect(md.indexOf("first")).toBeLessThan(md.indexOf("second"));
-  });
-});
-
-describe("emptyExportPages", () => {
-  it("reports the pages an export would leave out", () => {
-    expect(
-      emptyExportPages(doc({ pages: [{ page: 1, text: "a" }, { page: 2, text: "" }] })),
-    ).toEqual([2]);
   });
 });
 

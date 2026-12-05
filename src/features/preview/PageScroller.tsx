@@ -5,9 +5,11 @@ import type { ZoomMode } from "../../lib/zoom";
 import { PageSlot } from "./PageSlot";
 import type { PageMarginBox } from "./PageGutter";
 import {
-  fitComfortableScale,
   fitPageScale,
   fitWidthScale,
+  framePadding,
+  FRAME_PADDING,
+  MARGIN_COLUMN_WIDTH,
   layoutPages,
   offsetForPage,
   offsetForPageRect,
@@ -19,29 +21,6 @@ import {
   type PageSize,
 } from "./page-layout";
 
-const PAD_LEFT = 24;
-/**
- * The margin the page keeps on its right when the column is showing dots
- * (panel open) — the strip the dots sit in.
- */
-const DOT_PADDING = 24;
-/**
- * The margin column's width when the panel is closed (20.0).
- *
- * The column is where a short answer, its sentence states, a finding and the
- * reader's own marks sit beside the page — so the panel does not have to open
- * for the common case. It is reserved only while the panel is closed: with the
- * panel open the reader has already bought those answers, and a column would
- * spend a quarter of the page's width on something already on screen.
- *
- * It is the scroller's own right padding, set inline and transitioned
- * (`preview.css`), so the column arrives as the panel leaves — one movement,
- * not a page that first narrows for a column and then grows as the panel
- * finishes leaving. (188 since the collapsed panel's 52px dock left in v31.1:
- * the page kept that width.) 240 since 38.0: at 188 a card was about 160px of
- * text, four or five words a line, and three lines held one short clause.
- */
-const COLUMN_PADDING = 240;
 const MIN_ZOOM = 0.25;
 const MAX_ZOOM = 4;
 /** Below this, a scroll is treated as reading rather than seeking. */
@@ -73,11 +52,11 @@ interface PageScrollerProps {
   /** Sub-page target box to scroll smoothly into the comfortable reading band. */
   scrollTarget?: SubPageScrollTarget | null;
   /**
-   * True while the panel is closed and the margin column is showing.
+   * True while the panel is closed AND the margin has cards to show (39.0).
    *
-   * The column reserves width then, and only then (20.0): the page narrows and
-   * fit-width zooms out so the notes fit beside it, while with the panel open
-   * the margin collapses back to its dots.
+   * The column reserves width then, and only then: the page narrows (and, on a
+   * window too narrow to keep it centred, moves left) so the cards fit beside
+   * it. Otherwise the page is centred between two equal margins.
    */
   marginColumn?: boolean;
   /** Rendered inside each page, positioned against that page. */
@@ -148,7 +127,8 @@ export function PageScroller({
   // The scroller's right padding, read back from the computed style: it is
   // what the margin column reserves, and it is transitioned, so the value
   // mid-animation is the one the fit has to use.
-  const [padRight, setPadRight] = useState(DOT_PADDING);
+  const [padLeft, setPadLeft] = useState(FRAME_PADDING);
+  const [padRight, setPadRight] = useState(FRAME_PADDING);
   const [hurried, setHurried] = useState(false);
   const [pinching, setPinching] = useState(false);
   const [columnTransitioning, setColumnTransitioning] = useState(false);
@@ -194,31 +174,29 @@ export function PageScroller({
     return () => window.clearTimeout(columnTimerRef.current);
   }, [marginColumn]);
 
-  // Fit-width fits the widest page measured so far, so arriving at a landscape
-  // page mid-document narrows the column once. Measuring every page up front to
-  // avoid that costs an unbounded chain of `getPage` on every open, for pages
-  // most readers never reach — the one reflow is the cheaper of the two.
+  // Fit-width fits page 1, or the widest page when the parse measured them all
+  // (39.0): a landscape page met mid-document no longer rezooms every page
+  // around the reader. Measuring every page up front to know the widest costs
+  // an unbounded chain of `getPage` on every open, for pages most readers never
+  // reach; a page wider than page 1 scrolls sideways instead.
   //
-  // The right padding is what the margin column reserves; the scroller carries
-  // it as its own padding, so the page is laid out in what is left between the
-  // two reserves and keeps its left edge whether the column is there or not.
+  // The paddings are the page's margins (`framePadding`); the scroller carries
+  // them as its own padding, so the page is laid out in what is left.
+  const allMeasured = (doc.initialPageSizes?.length ?? 0) >= pageCount;
   const scale = useMemo(() => {
     if (typeof zoom === "number") return Math.min(MAX_ZOOM, Math.max(MIN_ZOOM, zoom));
     if (containerWidth <= 0) return 1;
-    if (zoom === "comfortable") {
-      return fitComfortableScale(sizes, containerWidth, { left: PAD_LEFT, right: padRight });
-    }
     if (zoom === "fit-page") {
       return fitPageScale(
         sizes,
         containerWidth,
         viewportHeight,
-        { left: PAD_LEFT, right: padRight },
+        { left: padLeft, right: padRight },
         page,
       );
     }
-    return fitWidthScale(sizes, containerWidth, { left: PAD_LEFT, right: padRight });
-  }, [zoom, sizes, containerWidth, viewportHeight, padRight, page]);
+    return fitWidthScale(sizes, containerWidth, { left: padLeft, right: padRight }, allMeasured);
+  }, [zoom, sizes, containerWidth, viewportHeight, padLeft, padRight, page, allMeasured]);
 
   const scaleRef = useRef(scale);
   scaleRef.current = scale;
@@ -265,7 +243,7 @@ export function PageScroller({
     if (nextTarget < 1 || nextTarget > pageCount) return;
     let cancelled = false;
     let idleId = 0;
-    const scaleKey = buildScaleKey(zoom, containerWidth, scale, PAD_LEFT + padRight);
+    const scaleKey = buildScaleKey(zoom, containerWidth, scale, padLeft + padRight);
     const run = () => {
       if (cancelled) return;
       if (typeof document !== "undefined" && document.querySelector(".markdown-stream-caret")) return;
@@ -340,15 +318,18 @@ export function PageScroller({
     if (!node) return;
     setContainerWidth(node.clientWidth);
     setViewportHeight(node.clientHeight);
-    setPadRight(parseFloat(getComputedStyle(node).paddingRight) || 0);
+    const style = getComputedStyle(node);
+    setPadLeft(parseFloat(style.paddingLeft) || 0);
+    setPadRight(parseFloat(style.paddingRight) || 0);
   }, []);
 
   // Re-read when the reserve is told to change as well: in a browser the
   // transition is only starting here (the observer follows it), but without a
   // layout engine the inline padding is the whole truth.
+  const frame = framePadding(containerWidth, marginColumn);
   useEffect(() => {
     readLayout();
-  }, [readLayout, marginColumn]);
+  }, [readLayout, marginColumn, frame.left, frame.right]);
 
   const bind = useCallback(
     (node: HTMLDivElement | null) => {
@@ -452,8 +433,8 @@ export function PageScroller({
 
       const prevWidest = prev.layout.widths.length > 0 ? Math.max(...prev.layout.widths) : 0;
       const nextWidest = layout.widths.length > 0 ? Math.max(...layout.widths) : 0;
-      const prevContentW = Math.max(node.clientWidth, prevWidest + PAD_LEFT + padRight);
-      const nextContentW = Math.max(node.clientWidth, nextWidest + PAD_LEFT + padRight);
+      const prevContentW = Math.max(node.clientWidth, prevWidest + padLeft + padRight);
+      const nextContentW = Math.max(node.clientWidth, nextWidest + padLeft + padRight);
       let nextScrollLeft = node.scrollLeft;
       if (nextContentW > node.clientWidth || node.scrollLeft > 0) {
         const anchorX = pointer ? pointer.x : node.clientWidth / 2;
@@ -629,7 +610,7 @@ export function PageScroller({
         pinching={pinching || columnTransitioning}
         isVisible={p >= visFirst && p <= visLast}
         containerWidth={containerWidth}
-        reservedWidth={padRight}
+        reservedWidth={padLeft + padRight}
         zoom={zoom}
         renderOverlays={renderOverlays}
       />,
@@ -646,7 +627,7 @@ export function PageScroller({
             top: layout.tops[i] ?? 0,
             left: `calc(50% + ${Math.round((layout.widths[i] ?? 0) / 2)}px)`,
             height: layout.heights[i] ?? 0,
-            width: marginColumn ? COLUMN_PADDING : DOT_PADDING,
+            width: marginColumn ? MARGIN_COLUMN_WIDTH : FRAME_PADDING,
           })}
         </div>,
       );
@@ -659,12 +640,12 @@ export function PageScroller({
       className="pdf-scroller preview-focusable"
       onScroll={onScroll}
       tabIndex={0}
-      // The column's reserve, as the scroller's own padding: the page is laid
-      // out in what is left, and the padding is transitioned (preview.css) so
-      // the column arrives as the panel leaves.
+      // The page's margins, as the scroller's own padding: the page is laid
+      // out (centred) in what is left, and the padding is transitioned
+      // (preview.css) so the column arrives as the panel leaves.
       style={{
-        paddingLeft: PAD_LEFT,
-        paddingRight: marginColumn ? COLUMN_PADDING : DOT_PADDING,
+        paddingLeft: frame.left,
+        paddingRight: frame.right,
       }}
     >
       <div className="pdf-scroller-column" style={{ height: layout.total, minWidth: widest }}>

@@ -37,6 +37,3 @@ export function settingsPersistSnapshot(settings: LlmSettings, visionModel = "")
   });
 }
 
-export function settingsSnapshot(settings: LlmSettings): string {
-  return JSON.stringify(redactSettings(settings));
-}

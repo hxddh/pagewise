@@ -48,6 +48,52 @@ describe("B19: the viewer (16.0)", () => {
   });
 });
 
+describe("zoom per document (39.0)", () => {
+  const press = (init: KeyboardEventInit) =>
+    act(() => {
+      window.dispatchEvent(new KeyboardEvent("keydown", { ...init, cancelable: true }));
+    });
+  type P = { d: LoadedDocument };
+  const mount = (d: LoadedDocument) =>
+    renderHook((p: P) => usePdfViewer({ doc: p.d, page: 1, onPageChange: () => {} }), { initialProps: { d } });
+
+  it("remembers each document's zoom, by identity, and falls back to the last chosen", () => {
+    const deck: LoadedDocument = { ...doc("/deck.pdf"), identity: "id-deck" };
+    const book: LoadedDocument = { ...doc("/book.pdf"), identity: "id-book" };
+    const { result, rerender } = mount(deck);
+    act(() => result.current.handleZoomChange("fit-page"));
+    rerender({ d: book });
+    // A document never opened before starts at the last zoom chosen anywhere.
+    expect(result.current.zoom).toBe("fit-page");
+    act(() => result.current.handleZoomChange(1.25));
+    rerender({ d: deck });
+    expect(result.current.zoom).toBe("fit-page");
+    // Moved or renamed, the same content keeps its zoom.
+    rerender({ d: { ...book, path: "/moved/book.pdf" } });
+    expect(result.current.zoom).toBe(1.25);
+  });
+
+  it("reads a stored Comfortable as fit-width", () => {
+    localStorage.setItem("pagewise.zoom", "comfortable");
+    const { result } = mount(doc("/a.pdf"));
+    expect(result.current.zoom).toBe("fit-width");
+  });
+
+  it("⌘0 resets to fit-width every time — pressing it twice does not undo it", () => {
+    localStorage.setItem("pagewise.zoom", "1.5");
+    const { result } = mount(doc("/a.pdf"));
+    press({ key: "0", ctrlKey: true });
+    expect(result.current.zoom).toBe("fit-width");
+    press({ key: "0", ctrlKey: true });
+    expect(result.current.zoom).toBe("fit-width");
+    // ⌘8 (Comfortable) is gone; ⌘9 fits the page.
+    press({ key: "8", ctrlKey: true });
+    expect(result.current.zoom).toBe("fit-width");
+    press({ key: "9", ctrlKey: true });
+    expect(result.current.zoom).toBe("fit-page");
+  });
+});
+
 describe("Space reads on (v34)", () => {
   function mountWithScroller() {
     const { result } = renderHook(() => usePdfViewer({ doc: doc("/a.pdf"), page: 1, onPageChange: () => {} }));

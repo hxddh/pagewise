@@ -172,6 +172,8 @@ mod tests {
         a.iter().map(|s| s.to_string()).collect()
     }
 
+    // Unix paths: on Windows "/home/reader" is not absolute.
+    #[cfg(unix)]
     #[test]
     fn reads_the_first_path_after_the_program() {
         let cwd = Path::new("/home/reader");
@@ -207,6 +209,8 @@ mod tests {
         );
     }
 
+    // Unix paths: on Windows "/home/reader" is not absolute.
+    #[cfg(unix)]
     #[test]
     fn decodes_a_file_uri_from_a_desktop_launcher() {
         let cwd = Path::new("/home/reader");

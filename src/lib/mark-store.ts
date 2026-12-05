@@ -307,14 +307,6 @@ function mutate(path: string, next: Mark[]): void {
   listeners.notify(path);
 }
 
-export function canUndoMarkChange(path: string): boolean {
-  return (historyByPath.get(path)?.undo.length ?? 0) > 0;
-}
-
-export function canRedoMarkChange(path: string): boolean {
-  return (historyByPath.get(path)?.redo.length ?? 0) > 0;
-}
-
 export function undoMarkChange(path: string): boolean {
   const h = historyByPath.get(path);
   if (!h || h.undo.length === 0) return false;

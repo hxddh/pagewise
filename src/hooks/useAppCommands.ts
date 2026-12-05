@@ -6,7 +6,7 @@ import { requestOpenDocSearch } from "../lib/events";
 import { visibleText } from "../lib/conversation-search";
 import { keepAnswer, keepPagesFor } from "../lib/keep-answer";
 import { recordCommand } from "../lib/onboarding-hints";
-import { previewNextPage, previewPrevPage } from "../lib/preview-actions";
+import { previewNextPage, previewPrevPage, runPreviewAction } from "../lib/preview-actions";
 import { modKey } from "../lib/shortcut-display";
 import { isOverlayOpen } from "../lib/overlay-state";
 import { isTypingTarget } from "../lib/shortcut-guards";
@@ -15,6 +15,8 @@ interface UseAppCommandsOptions {
   activeDocName: string | null;
   /** The open document's path, for keeping the latest answer to its record. */
   activeDocPath?: string | null;
+  /** A PDF can be printed; an image cannot. */
+  activeDocIsPdf?: boolean;
   messages: UIMessage[];
   busy: boolean;
   agentOpen: boolean;
@@ -22,10 +24,9 @@ interface UseAppCommandsOptions {
   onOpenDocument: () => void;
   onOpenSettings: () => void;
   onToggleAgent: () => void;
-  /** Zen: chrome out of the way, the page alone. */
-  onToggleZen: () => void;
   onClearChat: () => void;
-  onStop: () => void;
+  /** Print (39.0): the open PDF to the system viewer, from ⌘P / Ctrl+P too. */
+  onPrint?: () => void;
   /** Open the one export dialog (16.0). */
   onOpenExport: () => void;
   /** The core loop (v32): the Record, Keep the latest answer (`onKept` gets how many entries), the report. */
@@ -58,6 +59,7 @@ function wrapRun(id: string, run: () => void | Promise<void>): () => void | Prom
 export function useAppCommands({
   activeDocName,
   activeDocPath = null,
+  activeDocIsPdf = false,
   messages,
   busy,
   agentOpen,
@@ -65,9 +67,8 @@ export function useAppCommands({
   onOpenDocument,
   onOpenSettings,
   onToggleAgent,
-  onToggleZen,
   onClearChat,
-  onStop,
+  onPrint,
   onOpenExport,
   onOpenRecord,
   onKept,
@@ -80,6 +81,8 @@ export function useAppCommands({
     [activeDocName, activeDocPath, messages, busy, totalPages],
   );
 
+  // Every row of ⋯ is here too (39.0), so the palette is the one place that has everything:
+  // ⋯ keeps only what has no other home on screen.
   const commands = useMemo<CommandItem[]>(
     () => [
       {
@@ -98,6 +101,23 @@ export function useAppCommands({
         keywords: ["find"],
         disabled: !activeDocName,
         run: wrapRun("search-doc", () => requestOpenDocSearch()),
+      },
+      {
+        id: "print",
+        label: t("commands.print"),
+        section: "file",
+        shortcut: `${mod}P`,
+        keywords: ["print", "paper", "viewer"],
+        disabled: !activeDocName || !activeDocIsPdf || !onPrint,
+        run: wrapRun("print", () => onPrint?.()),
+      },
+      {
+        id: "region",
+        label: t("marks.regionMode"),
+        section: "document",
+        keywords: ["region", "box", "figure", "area", "keep"],
+        disabled: !activeDocName,
+        run: wrapRun("region", () => void runPreviewAction("toggleRegion")),
       },
       {
         id: "export",
@@ -127,27 +147,11 @@ export function useAppCommands({
         }),
       },
       {
-        id: "zen",
-        label: t("commands.zen"),
-        section: "view",
-        shortcut: `${mod}\u21e7F`,
-        keywords: ["zen", "focus", "immersive", "hide chrome"],
-        disabled: !activeDocName,
-        run: wrapRun("zen", onToggleZen),
-      },
-      {
         id: "clear-chat",
         label: t("commands.clearChat"),
         section: "agent",
         disabled: messages.length === 0 || busy,
         run: wrapRun("clear-chat", onClearChat),
-      },
-      {
-        id: "stop",
-        label: t("commands.stopGen"),
-        section: "agent",
-        disabled: !busy,
-        run: wrapRun("stop", onStop),
       },
       {
         id: "toggle-agent",
@@ -168,6 +172,7 @@ export function useAppCommands({
     [
       activeDocName,
       activeDocPath,
+      activeDocIsPdf,
       agentOpen,
       busy,
       latest,
@@ -179,7 +184,7 @@ export function useAppCommands({
       onOpenExport,
       onOpenRecord,
       onOpenSettings,
-      onStop,
+      onPrint,
       onToggleAgent,
       t,
       totalPages,
@@ -217,11 +222,15 @@ export function useAppCommands({
           onToggleAgent();
         }
       }
-      if (mod && e.shiftKey && e.key.toLowerCase() === "f") {
+      // Print (39.0): ⌘P / Ctrl+P. On Windows WebView2's own print is off (lib.rs), so the key
+      // arrives here and nowhere else; on macOS the File menu's item has the same accelerator.
+      if (mod && !e.shiftKey && !e.altKey && e.key.toLowerCase() === "p") {
         if (overlayOpen || !activeDocName) return;
         e.preventDefault();
-        recordCommand("zen");
-        onToggleZen();
+        if (activeDocIsPdf && onPrint) {
+          recordCommand("print");
+          onPrint();
+        }
         return;
       }
       if (mod && e.key === ",") {
@@ -241,7 +250,7 @@ export function useAppCommands({
 
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [paletteOpen, activeDocName, onOpenDocument, onToggleAgent, onToggleZen, onOpenSettings]);
+  }, [paletteOpen, activeDocName, activeDocIsPdf, onOpenDocument, onToggleAgent, onOpenSettings, onPrint]);
 
   return { commands, paletteOpen, setPaletteOpen };
 }

@@ -1,5 +1,5 @@
 import { memo, useContext, useMemo } from "react";
-import { isCitationCheckMessage } from "../lib/run-citation-check";
+import { isCitationCheckMessage, withoutFixLines } from "../lib/run-citation-check";
 import type { UIMessage } from "ai";
 
 /** Local runtime check matching AI SDK v7 `isToolUIPart` so rendering chat history never pulls the `ai-sdk` runtime chunk (30.0). */
@@ -215,7 +215,11 @@ function MessageContentInner({
   const { t } = useI18n();
   const parts = messageParts(message);
   const stepDurations = (getPageWiseMetadata(message)?.stepUsage ?? []).map((s) => s.durationMs);
-  const readPages = message.role === "assistant" && !live ? collectReadPages(parts) : [];
+  // Pages read by `read`, and pages whose text rode with the question (39.0).
+  const readPages =
+    message.role === "assistant" && !live
+      ? [...new Set([...collectReadPages(parts), ...(getPageWiseMetadata(message)?.openingPages ?? [])])].sort((a, b) => a - b)
+      : [];
   const showReasoningAsAnswer = message.role === "assistant" && !hasAnswerText(parts);
   const segments = segmentMessageParts(parts);
   // Which step each part belongs to: a part follows the step-start that opened its step. A tool
@@ -254,6 +258,10 @@ function MessageContentInner({
   }, [segments, live]);
 
   let sawAnswerBody = false;
+  // While the run's correction streams, its `〔…〕 → …` lines are not answer text:
+  // they are placed on their sentences when it ends (39.0).
+  let afterCheck = false;
+  const fixesApplied = getPageWiseMetadata(message)?.citationFixesApplied;
 
   const body = orderedSegments.map(({ segment, index: segmentIndex }) => {
     if (segment.kind === "tools") {
@@ -274,8 +282,8 @@ function MessageContentInner({
     if (part.type === "text") {
       if (!part.text?.trim() && !live) return null;
       if (!part.text) return null;
-      const displayText =
-        message.role === "assistant" ? stripDsmlToolMarkup(part.text) : part.text;
+      const stripped = message.role === "assistant" ? stripDsmlToolMarkup(part.text) : part.text;
+      const displayText = live && afterCheck ? withoutFixLines(stripped) : stripped;
       if (!displayText.trim() && !live) return null;
       sawAnswerBody = true;
       return markdown ? (
@@ -295,10 +303,19 @@ function MessageContentInner({
       if (!said) return null;
       // The app's own check of the answer's quotes, not the reader's words (run-citation-check.ts).
       if (isCitationCheckMessage(part.id)) {
+        afterCheck = true;
         const count = said.split("\n").filter((l) => l.startsWith("- ")).length;
+        // What was actually placed, once known: a run that settled none says so, not "corrected".
+        const key = live
+          ? "agent.citationCheck"
+          : fixesApplied === undefined || fixesApplied >= count
+            ? "agent.citationCorrected"
+            : fixesApplied === 0
+              ? "agent.citationNotCorrected"
+              : "agent.citationCorrectedSome";
         return (
           <p key={index} className="message-steer">
-            <span className="message-steer-label">{t(live ? "agent.citationCheck" : "agent.citationCorrected", { count })}</span>
+            <span className="message-steer-label">{t(key, { count, applied: fixesApplied ?? count })}</span>
           </p>
         );
       }

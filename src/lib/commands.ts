@@ -50,6 +50,7 @@ export function getShortcutRows(
     { section: "app", keys: `${mod}K`, description: t("commands.title") },
     { section: "app", keys: `${mod},`, description: t("commands.openSettings") },
     { section: "file", keys: `${mod}O`, description: t("commands.openDoc") },
+    { section: "file", keys: `${mod}P`, description: t("commands.print") },
     { section: "document", keys: `${mod}F`, description: t("commands.searchDoc") },
     {
       section: "document",
@@ -58,8 +59,8 @@ export function getShortcutRows(
     },
     {
       section: "document",
-      keys: `${mod}0 / ${mod}8 / ${mod}9`,
-      description: `${t("preview.fitWidth")} / ${t("preview.fitComfortable")} / ${t("preview.fitPage")}`,
+      keys: `${mod}0 / ${mod}9`,
+      description: `${t("preview.fitWidth")} / ${t("preview.fitPage")}`,
     },
     {
       section: "document",
@@ -93,7 +94,6 @@ export function getShortcutRows(
       keys: "Alt\u2191 / Alt\u2193",
       description: t("commands.walkConversation"),
     },
-    { section: "view", keys: `${mod}\u21e7F`, description: t("commands.zen") },
     { section: "view", keys: "Esc", description: t("commands.closeOverlay") },
   ];
 }

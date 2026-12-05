@@ -145,3 +145,41 @@ describe("a summary pruned again", () => {
     expect(compactToolOutput("read", { pages: 4 }, summary)).toBe(summary);
   });
 });
+
+describe("the pages the latest answer cited (39.0)", () => {
+  const big = (n: number) => `Page ${n} words. `.repeat(600);
+  const answer = (): UIMessage =>
+    ({
+      id: "a1",
+      role: "assistant",
+      parts: [
+        {
+          type: "tool-read",
+          toolCallId: "t1",
+          state: "output-available",
+          input: { pages: "1-3" },
+          output: { pages: [1, 2, 3].map((page) => ({ page, text: big(page) })) },
+        },
+        { type: "text", text: 'The term is two years 〔p2 "Page 2 words."〕.' },
+      ],
+    }) as UIMessage;
+
+  it("stay word for word past the warm budget, and the trail still names every page read", async () => {
+    const out = pruneToolOutputsForHistory([answer()]);
+    const kept = firstOutput(out) as { pages: Array<{ page: number; text: string }>; otherPages: string };
+    expect(kept.pages).toEqual([{ page: 2, text: big(2) }]);
+    expect(kept.otherPages).toMatch(/^\[Read pages 1–3, /);
+    const { collectReadPages } = await import("./read-pages");
+    expect(collectReadPages(out[0]!.parts)).toEqual([1, 2, 3]);
+    // Idempotent.
+    expect(pruneToolOutputsForHistory(out)).toBe(out);
+  });
+
+  it("are digested like the rest once a newer answer exists", () => {
+    const later = { id: "a2", role: "assistant", parts: [{ type: "text", text: "Ok." }] } as UIMessage;
+    expect(typeof firstOutput(pruneToolOutputsForHistory([answer(), later]), 0)).toBe("string");
+    // Kept on the turn before, it becomes the summary when a newer answer arrives.
+    const kept = pruneToolOutputsForHistory([answer()]);
+    expect(firstOutput(pruneToolOutputsForHistory([...kept, later]), 0)).toMatch(/^\[Read pages 1–3, /);
+  });
+});

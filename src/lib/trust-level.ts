@@ -58,9 +58,3 @@ export function recordLevel(trust: Trust): TrustLevel {
   return RECORD[trust];
 }
 
-/** Citations counted by level, for the line under an answer. */
-export function countLevels(statuses: Iterable<TrustLevel>): Record<TrustLevel, number> {
-  const out: Record<TrustLevel, number> = { verified: 0, check: 0, notFound: 0, none: 0 };
-  for (const s of statuses) out[s] += 1;
-  return out;
-}

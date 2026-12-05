@@ -258,19 +258,3 @@ export function searchDocumentPages(
   return selected.sort((a, b) => a.page - b.page || a.start - b.start).map(toHit);
 }
 
-export function countSearchHits(pages: PageText[], query: string): number {
-  const foldedQuery = foldWithMap(query.trim().normalize("NFC")).folded.trim();
-  if (!foldedQuery) return 0;
-  let count = 0;
-  for (const { text } of pages) {
-    const { folded } = getFoldedPage(text);
-    let from = 0;
-    for (;;) {
-      const idx = folded.indexOf(foldedQuery, from);
-      if (idx === -1) break;
-      count += 1;
-      from = idx + Math.max(1, foldedQuery.length);
-    }
-  }
-  return count;
-}

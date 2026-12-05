@@ -11,10 +11,10 @@ import * as R from "../reading";
 import type { ReadBudget } from "../reading";
 import { getAgentRunAbortSignal } from "../../agent-abort";
 import { loadSettings } from "../../settings";
-import { providerOptionsFor, resolveModel } from "../../llm";
-import { sectionMap } from "../../section-map-build";
+import { leastReasoning, providerOptionsFor, resolveModel } from "../../llm";
+import { mapTodo, sectionMap } from "../../section-map-build";
 import { sectionMapFor } from "../../section-map-store";
-import { pageSpan, type MappedSection } from "../../../document/section-map";
+import { MAP_MIN_PAGES, pageSpan, type MappedSection } from "../../../document/section-map";
 
 /**
  * The `outline` tool: the document's structure and where things are. Local and
@@ -77,30 +77,40 @@ export function createOutlineTool(
             : rawBookmarks;
           const pageLabelsNote = describeLabels(doc.pageLabels ?? null);
           // The section map (38.0): returned whenever one is kept — it is free
-          // then — and built when asked for.
+          // then — and built when asked for, for a document long enough to need
+          // one (39.0: a 5-page paper with 30 subheadings cost 30 calls). A kept
+          // map with sections still unsummarised — a failure, the time budget,
+          // pages OCR has read since — is finished by the next ask.
+          const totalPages = doc.totalPages || pages.length;
+          const mapSource = { path, identity: doc.identity, stamp: doc.stamp, totalPages, pages, headings: rawBookmarks };
           let map: MappedSection[] | null = sectionMapFor(path, doc.identity, doc.stamp ?? "");
           let mapNote: string | undefined;
-          if (sections && !map) {
+          if (sections && !map && totalPages < MAP_MIN_PAGES) {
+            mapNote = `No section map for a ${totalPages}-page document: read it instead.`;
+          } else if (sections && (!map || mapTodo(mapSource, map).length > 0)) {
+            const signals = [getAgentRunAbortSignal(), options.abortSignal].filter((x): x is AbortSignal => !!x);
             try {
               const got = await sectionMap(
-                {
-                  path,
-                  identity: doc.identity,
-                  stamp: doc.stamp,
-                  totalPages: doc.totalPages || pages.length,
-                  pages,
-                  headings: rawBookmarks,
-                },
+                mapSource,
                 async () => {
                   const settings = await loadSettings();
-                  return { model: resolveModel(settings), providerOptions: providerOptionsFor(settings) };
+                  return {
+                    model: resolveModel(settings),
+                    providerOptions: providerOptionsFor(settings),
+                    reasoning: leastReasoning(settings),
+                  };
                 },
-                getAgentRunAbortSignal(),
+                signals.length > 0 ? AbortSignal.any(signals) : undefined,
               );
               map = got.sections;
-              if (got.built) mapNote = `Built now, ${got.sections.length} model calls; kept for this document.`;
+              const made = got.calls > 0 ? `Built now, ${got.calls} model calls; kept for this document.` : "";
+              const left =
+                got.missing > 0
+                  ? ` ${got.missing} of ${got.sections.length} sections are not summarised yet${got.error ? ` (${got.error})` : ""}: ask outline for sections again to finish them.`
+                  : "";
+              mapNote = `${made}${left}`.trim() || undefined;
             } catch (e) {
-              if (getAgentRunAbortSignal()?.aborted) throw e;
+              if (signals.some((x) => x.aborted)) throw e;
               mapNote = `The section map could not be built: ${e instanceof Error ? e.message : String(e)}`.slice(0, 300);
             }
           }

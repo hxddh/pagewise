@@ -18,6 +18,8 @@ import {
 } from "./llm-errors";
 import { isVisionModel, OLLAMA_NUM_CTX, registerModelCatalog } from "./model-capabilities";
 import { generateVisionText } from "./vision-api";
+import { STORED_KEY_PLACEHOLDER } from "./api-key-store";
+import { modelFetch } from "./model-fetch";
 import {
   DEFAULT_SETTINGS,
   PROVIDER_PRESETS,
@@ -58,6 +60,19 @@ function catalogEffort(settings: LlmSettings): ReasoningEffort | undefined {
   const efforts = (endpoints?.responses ?? endpoints?.chat)?.capabilities.reasoning.efforts;
   if (!efforts?.length) return undefined;
   return [...EFFORT_ORDER].reverse().find((e) => (efforts as readonly string[]).includes(e));
+}
+
+/**
+ * The least thinking a model takes, for calls that need none — a section's
+ * summary (39.0). The weakest effort an OpenAI model lists in the SDK catalog;
+ * elsewhere nothing, the provider's default.
+ */
+export function leastReasoning(settings: LlmSettings): ReasoningEffort | undefined {
+  if (settings.provider !== "openai") return undefined;
+  const endpoints = openaiModelCapabilities(settings.model.trim())?.endpoints;
+  const efforts = (endpoints?.responses ?? endpoints?.chat)?.capabilities.reasoning.efforts;
+  if (!efforts?.length) return undefined;
+  return EFFORT_ORDER.find((e) => (efforts as readonly string[]).includes(e));
 }
 
 /**
@@ -384,9 +399,15 @@ function rewriteOpenRouterErrorFrames(res: Response): Response {
   });
 }
 
-export function providerFetch(settings: LlmSettings): typeof fetch | undefined {
-  if (settings.provider === "openai") return undefined;
-  if (settings.provider === "custom" && !isDeepseekModel(settings)) return undefined;
+/**
+ * The SDK's `fetch` for a connection: every request goes through `modelFetch`
+ * (39.0 — Rust adds the key), with OpenRouter's headers and error frames and
+ * DeepSeek's reasoning replay layered on where they apply.
+ */
+export function providerFetch(settings: LlmSettings): typeof fetch {
+  const base = modelFetch(settings);
+  if (settings.provider === "openai") return base;
+  if (settings.provider === "custom" && !isDeepseekModel(settings)) return base;
 
   return async (input, init) => {
     const headers = new Headers(init?.headers);
@@ -398,7 +419,7 @@ export function providerFetch(settings: LlmSettings): typeof fetch | undefined {
       typeof init?.body === "string"
         ? transformProviderRequestBody(settings, init.body)
         : init?.body;
-    let res = await globalThis.fetch(input, { ...init, headers, body });
+    let res = await base(input, { ...init, headers, body });
     if (settings.provider === "openrouter") res = rewriteOpenRouterErrorFrames(res);
     return isDeepseekModel(settings) ? tapDeepseekResponse(settings, res) : res;
   };
@@ -484,13 +505,12 @@ export function resolveModel(settings: LlmSettings = DEFAULT_SETTINGS): Language
 
   const baseURL = resolveBaseURL(settings);
 
-  const apiKey =
-    settings.apiKey?.trim() || (settings.provider === "ollama" ? "ollama" : "");
-
   const modelId = settings.model?.trim() || preset?.defaultModel || "gpt-4o-mini";
 
   const client = createOpenAI({
-    apiKey,
+    // A stand-in the SDK puts in a header that is never sent: `providerFetch`
+    // drops it, and Rust adds the real key for the provider's host (39.0).
+    apiKey: STORED_KEY_PLACEHOLDER,
     baseURL,
     fetch: providerFetch(settings),
   });

@@ -107,3 +107,12 @@ describe("read tools used while the document is still extracting", () => {
     expect(vi.mocked(lookImage).mock.calls[0]![3]).toEqual(FIGURE.rect);
   });
 });
+
+describe("outline's section map", () => {
+  it("is not built for a short document, which the model is told to read instead", async () => {
+    commit(true);
+    const out = await tools().outline.execute({ sections: true }, options);
+    expect(out.sectionMap).toBeUndefined();
+    expect(out.sectionMapNote ?? out.note ?? JSON.stringify(out)).toContain("10-page document: read it instead");
+  });
+});

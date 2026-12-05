@@ -109,6 +109,19 @@
   color: var(--text);
 }
 
+/* The fold (39.0): an entry with entries under it opens and closes here; a leaf keeps the width so titles align. */
+.outline-fold {
+  display: inline-flex;
+  flex-shrink: 0;
+  align-self: center;
+  width: 12px;
+  color: var(--text-muted);
+}
+
+.outline-fold:hover {
+  color: var(--text);
+}
+
 
 .outline-title {
   flex: 1;

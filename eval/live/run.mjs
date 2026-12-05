@@ -40,8 +40,14 @@ import { QUESTIONS, answerWordings } from "../questions.ts";
 
 const root = join(dirname(fileURLToPath(import.meta.url)), "../..");
 const arg = (name) => process.argv.find((a) => a.startsWith(`--${name}=`))?.split("=").slice(1).join("=");
-const BASE = (process.env.PW_EVAL_BASE_URL ?? "https://api.openai.com/v1").replace(/\/+$/, "");
-const KEY = process.env.PW_EVAL_API_KEY ?? "";
+/**
+ * `PW_EVAL_PROVIDER=ollama` (39.0): the app set up for a local Ollama, as a
+ * reader would — its own request shaping and reading budgets — against
+ * PW_EVAL_BASE_URL (default http://localhost:11434/v1). No key is needed.
+ */
+const OLLAMA = process.env.PW_EVAL_PROVIDER === "ollama";
+const BASE = (process.env.PW_EVAL_BASE_URL ?? (OLLAMA ? "http://localhost:11434/v1" : "https://api.openai.com/v1")).replace(/\/+$/, "");
+const KEY = process.env.PW_EVAL_API_KEY ?? (OLLAMA ? "ollama" : "");
 const MODEL = process.env.PW_EVAL_MODEL ?? (KEY ? "gpt-4o-mini" : "scripted");
 const SCRIPTED = !KEY;
 const OPENAI_BACKEND = !SCRIPTED && new URL(BASE).hostname === "api.openai.com";
@@ -239,6 +245,9 @@ function sanitizeEvalRequestBody(body, model) {
   }
 }
 
+/** The context the app asked Ollama for, as sent (39.0: whether `/v1` honours it is checked below). */
+let sentNumCtx = null;
+
 async function forward(route, body, deadline, path = "/chat/completions") {
   let attempt = 0;
   for (let wait = 2_000; ; wait = Math.min(60_000, wait * 2)) {
@@ -281,14 +290,14 @@ async function ask(browser, q, run) {
     runsByPage,
     settings: {
       llm: {
-        provider: "openai",
+        provider: OLLAMA ? "ollama" : "openai",
         model: SCRIPTED ? "gpt-4o" : MODEL,
         // Against OpenAI itself the app takes the Responses API, as it ships;
         // any other backend (GitHub Models, a proxy) and the scripted replies
         // speak Chat Completions, so the app is pointed there instead (36.0).
         ...(OPENAI_BACKEND ? {} : { baseURL: SCRIPTED ? "https://scripted.invalid/v1" : BASE }),
         connectionVerified: true,
-        apiKeys: { openai: "sk-eval-placeholder" },
+        apiKeys: OLLAMA ? {} : { openai: "sk-eval-placeholder" },
       },
     },
   });
@@ -311,8 +320,18 @@ async function ask(browser, q, run) {
         body.stream_options = { include_usage: true };
         sanitizeEvalRequestBody(body, MODEL);
       }
-      const res = await forward(route, body, deadline, responses ? "/responses" : "/chat/completions");
-      sse = await res.text();
+      if (OLLAMA && body.options?.num_ctx) sentNumCtx = body.options.num_ctx;
+      let res;
+      try {
+        res = await forward(route, body, deadline, responses ? "/responses" : "/chat/completions");
+        sse = await res.text();
+      } catch (err) {
+        // A slow local model can outlast the question's time; that question fails, the run goes on (39.0).
+        steps.push({ error: String(err?.message ?? err).split("\n")[0] });
+        await route.abort().catch(() => {});
+        answered({ error: "timed out" });
+        return;
+      }
       if (!res.ok()) {
         steps.push({ error: `HTTP ${res.status()}`, body: sse.slice(0, 500) });
         await route.fulfill({ status: res.status(), headers: { "content-type": "application/json" }, body: sse });
@@ -412,3 +431,12 @@ for (let run = 1; run <= REPEAT; run += 1) {
 }
 await browser.close();
 console.log(`recorded ${lines.length} answers to ${outFile}`);
+if (OLLAMA) {
+  // What the loaded model actually runs with, against what the app asked for.
+  try {
+    const ps = await (await fetch(`${BASE.replace(/\/v1$/, "")}/api/ps`)).json();
+    for (const m of ps.models ?? []) console.log(`ollama: ${m.name} runs with context_length ${m.context_length ?? "?"}; the app sent num_ctx ${sentNumCtx ?? "none"}`);
+  } catch (err) {
+    console.log(`ollama: /api/ps unreadable (${err})`);
+  }
+}

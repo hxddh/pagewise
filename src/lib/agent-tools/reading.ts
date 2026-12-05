@@ -130,7 +130,6 @@ export function newReadBudget(tokenBudget: number = RUN_TOKEN_BUDGET): ReadBudge
   };
 }
 
-/** Reject any model-supplied path that is not a currently-loaded document. */
 /**
  * Why a page list cannot be written against this document, or null when it can.
  *
@@ -273,7 +272,7 @@ export function hasStruckMarkup(text: string): boolean {
   return /<(?:s|del|strike)\b[^>]*>|~~[^\n~]+~~/i.test(text);
 }
 
-type ToolExecuteOptions = { context?: PageWiseDocToolContext; toolCallId?: string };
+type ToolExecuteOptions = { context?: PageWiseDocToolContext; toolCallId?: string; abortSignal?: AbortSignal };
 
 /** Wrap tool execution so WebKit can paint streaming UI between agent steps. */
 export function bindToolExecute<T, R>(

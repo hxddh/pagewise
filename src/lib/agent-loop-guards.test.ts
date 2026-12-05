@@ -1,7 +1,6 @@
 import { describe, expect, it } from "vitest";
 import {
   isDsmlToolLeak,
-  isDsmlOnlyAssistantText,
   isMetaToolOnlyLoop,
   stripDsmlToolMarkup,
 } from "./agent-loop-guards";
@@ -99,7 +98,6 @@ describe("agent-loop-guards", () => {
       '< | | DSML | | tool_calls> < | | DSML | | invoke name="list_documents">\n</ | | DSML | | invoke></ | | DSML | | tool_calls>';
     expect(isDsmlToolLeak(raw)).toBe(true);
     expect(stripDsmlToolMarkup(raw)).toBe("");
-    expect(isDsmlOnlyAssistantText(raw)).toBe(true);
   });
 
   it("does not truncate legitimate prose mentioning DSML and invoke name=", () => {

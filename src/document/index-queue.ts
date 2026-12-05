@@ -65,10 +65,6 @@ export function setAutoIndexCap(pages: number): void {
   autoIndexCap = Number.isFinite(pages) && pages >= 0 ? Math.floor(pages) : DEFAULT_AUTO_INDEX_PAGES;
 }
 
-export function getAutoIndexCap(): number {
-  return autoIndexCap;
-}
-
 /**
  * Pages the assistant may send to the vision model while answering ONE
  * question. The automatic sweep budget above does not govern this path: an

@@ -89,13 +89,48 @@ const FIX_LINE = new RegExp(`^\\s*(?:[-*•]\\s*)?(${MARKER})(?:\\s*\\(occurrenc
  * written, as before; so does anything else the model said.
  */
 export function applyCitationFixes<P extends { type: string; text?: string; id?: string }>(parts: readonly P[]): P[] {
+  return fixCitations(parts).parts;
+}
+
+export interface CitationFixOutcome<P> {
+  parts: P[];
+  /** Correction lines placed on their sentences. */
+  applied: number;
+}
+
+/**
+ * `applyCitationFixes` with what it did (39.0), for a run that finished or was
+ * stopped (`finished: false`: a last line still being written is dropped, not
+ * applied half-written). When removing the unsupported sentences would take
+ * away more than half of the answer, they are kept instead — with the check's
+ * failed marks on them — rather than leaving the reader a gutted reply.
+ */
+export function fixCitations<P extends { type: string; text?: string; id?: string }>(
+  parts: readonly P[],
+  opts: { finished?: boolean } = {},
+): CitationFixOutcome<P> {
+  const first = fixCitationsWith(parts, opts.finished ?? true, true);
+  return first.deleted * 2 > first.answerChars ? fixCitationsWith(parts, opts.finished ?? true, false) : first;
+}
+
+function fixCitationsWith<P extends { type: string; text?: string; id?: string }>(
+  parts: readonly P[],
+  finished: boolean,
+  allowDelete: boolean,
+): CitationFixOutcome<P> & { deleted: number; answerChars: number } {
+  const none = { parts: [...parts], applied: 0, deleted: 0, answerChars: 0 };
   const at = parts.findIndex((p) => p.type === "steering-message" && typeof p.id === "string" && isCitationCheckMessage(p.id));
-  if (at < 0) return [...parts];
+  if (at < 0) return none;
   // The check read the last step's text (the parts after its step-start); occurrences count there.
   const lastText = parts.slice(0, at).map((p) => (p.type === "text" && p.text ? "t" : p.type)).lastIndexOf("t");
   const stepStart = parts.slice(0, Math.max(0, lastText)).map((p) => p.type).lastIndexOf("step-start");
   const answerIdx = parts.map((p, i) => (i > stepStart && i < at && p.type === "text" && p.text ? i : -1)).filter((i) => i >= 0);
-  if (answerIdx.length === 0) return [...parts];
+  if (answerIdx.length === 0) return none;
+  const answerChars = answerIdx.reduce((n, j) => n + parts[j]!.text!.length, 0);
+  let applied = 0;
+  let deleted = 0;
+  // A stopped run's last line may still have been arriving.
+  const lastFixPart = parts.map((p, i) => (i > at && p.type === "text" && p.text ? i : -1)).reduce((a, b) => Math.max(a, b), -1);
   const out = [...parts];
   const emptied = new Set<number>();
   // Every original occurrence of a citation, in answer order, kept up to date as
@@ -134,10 +169,16 @@ export function applyCitationFixes<P extends { type: string; text?: string; id?:
     const part = out[i]!;
     if (part.type !== "text" || !part.text) continue;
     const kept: string[] = [];
-    for (const line of part.text.split("\n")) {
+    const lines = part.text.split("\n");
+    lines.forEach((line, n) => {
       const m = FIX_LINE.exec(line);
-      let applied = false;
-      if (m) {
+      const unfinished = !finished && i === lastFixPart && n === lines.length - 1;
+      let done = false;
+      if (m && unfinished) {
+        done = true; // dropped, not applied half-written
+      } else if (m && !m[3]!.trim() && !allowDelete) {
+        done = true; // the sentence stays, its failed mark says why
+      } else if (m) {
         const list = siteList(m[1]!);
         const site = m[2] ? list[Number(m[2]) - 1] : list.find(Boolean);
         if (site) {
@@ -145,19 +186,29 @@ export function applyCitationFixes<P extends { type: string; text?: string; id?:
           if (edit) {
             out[site.j] = { ...out[site.j]!, text: edit.text };
             shift(site.j, edit.start, edit.oldEnd, edit.newEnd - edit.oldEnd);
-            applied = true;
+            applied += 1;
+            if (!m[3]!.trim()) deleted += edit.oldEnd - edit.start;
+            done = true;
           }
         }
       }
-      if (!applied) kept.push(line);
-    }
+      if (!done) kept.push(line);
+    });
     const rest = kept.join("\n").trim();
     // A lead-in with nothing left under it ("Corrected:") goes with the lines it introduced.
     if (rest === part.text.trim()) continue;
     if (!rest || /^[^\n]{0,40}[:：]$/.test(rest)) emptied.add(i);
     else out[i] = { ...part, text: rest };
   }
-  return out.filter((_, i) => !emptied.has(i));
+  return { parts: out.filter((_, i) => !emptied.has(i)), applied, deleted, answerChars };
+}
+
+/** Text with correction lines taken out: what a live answer shows while its correction streams (39.0). */
+export function withoutFixLines(text: string): string {
+  return text
+    .split("\n")
+    .filter((line) => !FIX_LINE.test(line) && !/^\s*(?:[-*•]\s*)?〔[^\n]*$/.test(line))
+    .join("\n");
 }
 
 /** Where a sentence ends: CJK and Latin full stops, a table cell's bar, a line break. */
@@ -220,7 +271,8 @@ function replaceSentenceAt(text: string, raw: string, sentence: string, at: numb
     const b = before.replace(/[ \t]+$/, "");
     const a = after.replace(/^[ \t]+/, "");
     const sep = b && a && !b.endsWith("\n") && !a.startsWith("\n") ? " " : "";
-    return { text: b + sep + a, start: b.length, oldEnd: end, newEnd: b.length + sep.length };
+    // The spaces trimmed after the sentence went with it: offsets past them shift by them too.
+    return { text: b + sep + a, start: b.length, oldEnd: end + (after.length - a.length), newEnd: b.length + sep.length };
   }
   // A space between Latin sentences; none after CJK, whose sentences run on.
   const gap = after && !/^[\s|]/.test(after) && !/[\u3000-\u303f\u4e00-\u9fff\uff00-\uffef]$/.test(sentence) ? " " : "";

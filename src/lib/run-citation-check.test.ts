@@ -13,7 +13,7 @@ vi.mock("./pdf", () => ({ pageTextItems: async (_p: string, page: number) => pag
 vi.mock("./ocr/ocr-service", () => ({ ocrEnabled: () => false, ocrPage: async () => null }));
 vi.mock("./doc-cache", () => ({ docCache: { get: () => ({ kind: "pdf", totalPages: 5 }) } }));
 
-import { citationCheckMessage, citationProblems } from "./run-citation-check";
+import { citationCheckMessage, citationProblems, fixCitations, withoutFixLines } from "./run-citation-check";
 
 const PATH = "/docs/contract.pdf";
 
@@ -62,6 +62,54 @@ describe("corrections in place (38.0)", () => {
     const out = applyCitationFixes(parts);
     expect(out).toHaveLength(2);
     expect(out[0]!.text).toBe("The term is two years 〔p3 \"two years\"〕. The fee is 7% 〔p4 \"seven percent\"〕. Done.");
+  });
+
+  it("counts what it placed, and drops a stopped run's half-written last line", () => {
+    const parts = [
+      { type: "text", text: 'A is 1 〔p1 "one"〕. B is 2 〔p2 "two"〕. C is 3.' },
+      check,
+      { type: "text", text: '〔p1 "one"〕 → A is 4 〔p1 "four"〕.\n〔p2 "two"〕 → B is' },
+    ];
+    const stopped = fixCitations(parts, { finished: false });
+    expect(stopped.applied).toBe(1);
+    expect(stopped.parts).toHaveLength(2);
+    expect(stopped.parts[0]!.text).toBe('A is 4 〔p1 "four"〕. B is 2 〔p2 "two"〕. C is 3.');
+    // Finished, the same line is a whole correction and is placed.
+    expect(fixCitations(parts).applied).toBe(2);
+  });
+
+  it("keeps the sentences rather than removing most of the answer", () => {
+    const parts = [
+      { type: "text", text: 'The fee is 5% 〔p4 "five"〕. It renews yearly 〔p5 "yearly"〕. Ok.' },
+      check,
+      { type: "text", text: '〔p4 "five"〕 →\n〔p5 "yearly"〕 →' },
+    ];
+    const out = fixCitations(parts);
+    expect(out.applied).toBe(0);
+    expect(out.parts).toHaveLength(2);
+    expect(out.parts[0]!.text).toBe(parts[0]!.text);
+    // One unsupported sentence out of several is still removed.
+    const one = [
+      { type: "text", text: 'A holds 〔p1 "a"〕. B holds 〔p2 "b"〕. C holds 〔p3 "c"〕. D holds.' },
+      check,
+      { type: "text", text: '〔p2 "b"〕 →' },
+    ];
+    expect(fixCitations(one).parts[0]!.text).toBe('A holds 〔p1 "a"〕. C holds 〔p3 "c"〕. D holds.');
+  });
+
+  it("places a second correction after a removal earlier in the same answer", () => {
+    const parts = [
+      { type: "text", text: 'A holds 〔p1 "a"〕. B holds 〔p2 "b"〕. C holds 〔p3 "c"〕. D holds. E holds. F holds.' },
+      check,
+      { type: "text", text: '〔p1 "a"〕 →\n〔p3 "c"〕 → C holds 〔p3 "cc"〕.' },
+    ];
+    const out = fixCitations(parts);
+    expect(out.applied).toBe(2);
+    expect(out.parts[0]!.text).toBe('B holds 〔p2 "b"〕. C holds 〔p3 "cc"〕. D holds. E holds. F holds.');
+  });
+
+  it("hides correction lines, whole or still arriving, from a live answer", () => {
+    expect(withoutFixLines('Intro.\n〔p4 "x"〕 → The fee is 7%.\n〔p5 "y')).toBe("Intro.");
   });
 
   it("works on CJK sentences and table cells", () => {

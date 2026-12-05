@@ -27,6 +27,7 @@ const FILE: &[Entry] = &[
     ("library", "Open Recent…", None),
     ("-", "", None),
     ("export", "Export…", None),
+    ("print", "Print…", Some("CmdOrCtrl+P")),
 ];
 
 const VIEW: &[Entry] = &[
@@ -40,7 +41,6 @@ const VIEW: &[Entry] = &[
     ("thumbnails", "Pages Sidebar", Some("CmdOrCtrl+B")),
     ("toggle-agent", "Assistant Panel", Some("CmdOrCtrl+\\")),
     ("record", "Record", None),
-    ("zen", "Zen", Some("CmdOrCtrl+Shift+F")),
 ];
 
 const GO: &[Entry] = &[

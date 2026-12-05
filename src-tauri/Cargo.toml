@@ -1,6 +1,6 @@
 [package]
 name = "pagewise"
-version = "38.0.0"
+version = "39.0.0"
 description = "Local desktop PDF agent — page-wise AI analysis"
 authors = ["hxddh"]
 edition = "2021"
@@ -37,6 +37,12 @@ image = { version = "0.25.10", default-features = false, features = ["png", "jpe
 # user space, so inspect.rs adds the origin back. Same version pdf-inspector
 # already builds, so it adds nothing to the dependency tree.
 lopdf = "0.45"
+# The HTTP client `model_proxy.rs` sends model requests with (39.0), so the API
+# key is added in Rust and never reaches the webview. Already in the tree —
+# pdf-inspector downloads OCR models with it — and named here with exactly the
+# features pdf-inspector enables, so Cargo.lock does not change: no gzip (the
+# proxy asks for identity encoding), rustls with the platform's verifier.
+ureq = { version = "3.5.2", default-features = false, features = ["rustls", "platform-verifier"] }
 rayon = "1.12"
 tauri-plugin-dialog = "2.9.0"
 # Remembering the window, and being one app rather than several.

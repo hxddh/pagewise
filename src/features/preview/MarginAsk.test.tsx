@@ -38,7 +38,6 @@ const REPLY = [
 
 function mount(onRevealCitation = vi.fn(), onJump = vi.fn(), extra: Partial<MarginAskState> = {}) {
   const ask: MarginAskState = {
-    visible: true,
     draft: "",
     busy: false,
     focusNonce: 0,

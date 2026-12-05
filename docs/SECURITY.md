@@ -14,6 +14,8 @@ Implementation: `src-tauri/src/secrets.rs`, `src/lib/api-key-store.ts`.
 
 ### Fallback behavior
 
+Since 39.0 the stored key does not reach the webview. Model requests are made in Rust (`src-tauri/src/model_proxy.rs`), which adds the key only when the request's scheme, host and port match the provider's configured base URL, never for Ollama; the webview can ask whether a key is stored, not read it. A key typed for a connection test before it is saved goes with that one request, wherever it points: the page holds it already, and a new custom endpoint has no saved address to check against. Incoming auth, cookie and hop-by-hop headers are dropped. Requests use `HTTPS_PROXY` / `ALL_PROXY` / `NO_PROXY`, otherwise the macOS or Windows proxy setting (`src-tauri/src/system_proxy.rs`, no PAC). A webview that rewrote the provider's base URL in settings would still send the key there, and the plaintext fallback below is still readable by the webview.
+
 If the keychain is unavailable, the app may temporarily persist the key in the local `settings.json` inside the Tauri app data directory. This file is **never** committed to git (see `.gitignore`). Users should prefer environments where keychain access works.
 
 The mirror is not a dead end: it is offered to the keychain again whenever Settings is opened, and after any later successful keychain write, and it is removed from disk once the keychain has read the key back (20.0 — before that, nothing ever re-offered, so a key that landed on disk once stayed there). A keychain holding a *different* key is never written over.

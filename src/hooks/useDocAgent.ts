@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { applyCitationFixes, isCitationCheckMessage } from "../lib/run-citation-check";
+import { fixCitations, isCitationCheckMessage } from "../lib/run-citation-check";
 import { useChat } from "@ai-sdk/react";
 import type { ChatStatus } from "ai";
 import { beginAgentMessage, rollbackAgentMessage, type AgentMessageContext } from "../lib/agent-view-context";
@@ -196,40 +196,27 @@ export function useDocAgent(chatId: string | null = null) {
       // A deadline aborts inside the run: the stream then closes normally, so `isAbort` is false (v31.4).
       const timedOut = consumeRunTimedOut();
       if (timedOut) setSendError(Object.assign(new Error(tRef.current("agent.timedOut")), { i18nKey: "agent.timedOut" }));
-      if (!isAbort && !timedOut) {
-        // The transport stamps `finishedAt` on the stream's finish event, so a
-        // completed run usually has it already: the corrections are applied
-        // either way, the stamp only when missing.
-        setMessagesRef.current?.((prev) =>
-          prev.map((m) => {
+      // The run's own citation corrections, moved onto the sentences they correct
+      // (38.0) — when the reader stopped it or a deadline did too (39.0), with a
+      // last line still being written dropped, not applied half-written.
+      const finished = !isAbort && !timedOut;
+      setMessagesRef.current?.((prev) =>
+        prev
+          .filter((m) => finished || !(m.id === message.id && m.parts.length === 0))
+          .map((m) => {
             if (m.id !== message.id) return m;
             const existing = getPageWiseMetadata(m) ?? {};
-            return {
-              ...m,
-              // The run's own citation corrections, moved onto the sentences they correct (38.0).
-              parts: applyCitationFixes(m.parts as Array<(typeof m.parts)[number] & { text?: string; id?: string }>) as typeof m.parts,
-              ...(existing.finishedAt == null ? { metadata: { ...existing, finishedAt: Date.now() } } : {}),
+            const fixed = fixCitations(m.parts as Array<(typeof m.parts)[number] & { text?: string; id?: string }>, { finished });
+            const touched = fixed.parts.length !== m.parts.length || fixed.parts.some((p, i) => p !== m.parts[i]);
+            if (!touched && fixed.applied === 0 && existing.finishedAt != null) return m;
+            const metadata = {
+              ...existing,
+              ...(existing.finishedAt == null ? { finishedAt: Date.now() } : {}),
+              ...(touched || fixed.applied > 0 ? { citationFixesApplied: fixed.applied } : {}),
             };
+            return { ...m, ...(touched ? { parts: fixed.parts as typeof m.parts } : {}), metadata };
           }),
-        );
-      } else if (isAbort || timedOut) {
-        // Stopped by a deadline, not by the reader: said above, or a dead
-        // connection looks like a run the reader cancelled themselves.
-        setMessagesRef.current?.((prev) => {
-          const next = prev
-            .filter((m) => !(m.id === message.id && m.parts.length === 0))
-            .map((m) => {
-              if (m.id !== message.id) return m;
-              const existing = getPageWiseMetadata(m) ?? {};
-              if (existing.finishedAt != null) return m;
-              return {
-                ...m,
-                metadata: { ...existing, finishedAt: Date.now() },
-              };
-            });
-          return next;
-        });
-      }
+      );
 
       if (isAbort || message.role !== "assistant") return;
     },

@@ -143,7 +143,6 @@ import {
   pendingIndexPages,
   reindexDocument,
   getAgentScanCap,
-  getAutoIndexCap,
   indexPageInBackground,
   OCR_TRUSTED_CONFIDENCE,
   scheduleIndex,
@@ -481,7 +480,6 @@ describe("agent scan allowance", () => {
     // allowed to scan for a question the user actually asked.
     setAutoIndexCap(0);
     setAgentScanCap(20);
-    expect(getAutoIndexCap()).toBe(0);
     expect(getAgentScanCap()).toBe(20);
   });
 });

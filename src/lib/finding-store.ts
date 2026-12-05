@@ -331,13 +331,6 @@ export function findingsOnPage(path: string, page: number): Finding[] {
   return getFindings(path).filter((f) => f.pages.includes(page));
 }
 
-/** Pages carrying at least one finding, ascending. */
-export function pagesWithFindings(path: string): number[] {
-  const pages = new Set<number>();
-  for (const f of getFindings(path)) for (const p of f.pages) pages.add(p);
-  return [...pages].sort((a, b) => a - b);
-}
-
 /**
  * Findings written against a different version of the file than the one open.
  *

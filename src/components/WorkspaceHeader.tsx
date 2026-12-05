@@ -9,10 +9,13 @@ import {
 } from "react";
 import {
   ChevronDown,
-  LayoutGrid,
+  Command,
   MoreHorizontal,
+  PanelLeftClose,
+  PanelLeftOpen,
   PanelRightClose,
   PanelRightOpen,
+  Redo2,
   Settings,
   SquareDashedMousePointer,
   Undo2,
@@ -25,8 +28,7 @@ import { Input } from "./ui/Field";
 import { ListRow } from "./ui/ListRow";
 import { Tabs } from "./ui/Tabs";
 import { labelForPage, pageForLabel } from "../lib/page-labels";
-import { isSameZoom, ZOOM_PRESETS, type ZoomMode } from "../lib/zoom";
-import { requestOpenDocSearch } from "../lib/events";
+import { formatZoomLabel, isSameZoom, ZOOM_PRESETS, type ZoomMode } from "../lib/zoom";
 import { modKey } from "../lib/shortcut-display";
 import { subscribeWriteHealth, unsavedWrites } from "../lib/store-health";
 import { dragRegion } from "../lib/titlebar";
@@ -40,6 +42,12 @@ import { dragRegion } from "../lib/titlebar";
  * They are one strip now: file name, page position, the panel's tabs, and one
  * overflow menu; everything else moved into the overflow or stayed a shortcut
  * (⌘F, ⌘+, ⌘-, ⌘\, ⌘[, ⌘]).
+ *
+ * 39.0 made the strip honest about the reading state rather than adding to it:
+ * the zoom percentage sits in the page pill and opens the presets (they were
+ * seven rows of ⋯), the page pill names the section, the sidebar has a button
+ * where it had only ⌘B and a ⋯ row, and the assistant button stays put as a
+ * toggle. ⋯ keeps only what has no other home; the palette (⌘K) lists all of it.
  *
  * It is rendered by the preview pane's toolbar component, which still receives
  * the zoom/thumbnail/region state from the viewer; where it draws — a slot
@@ -57,9 +65,6 @@ export interface WorkspaceChrome {
    *  conditions Clear chat stands down under. */
   hasMessages: boolean;
   busy: boolean;
-  /** Pages with no text yet; the overflow offers to read them. */
-  canScanAll: boolean;
-  onScanAll?: () => void;
   onOpenExport: () => void;
   onClearChat: () => void;
   onToggleAgent: () => void;
@@ -67,6 +72,8 @@ export interface WorkspaceChrome {
   libraryOpen?: boolean;
   onOpenLibrary?: () => void;
   onOpenSettings?: () => void;
+  /** The command palette (⌘K): every command, the overflow's included. */
+  onOpenPalette?: () => void;
 }
 
 const WorkspaceChromeContext = createContext<WorkspaceChrome | null>(null);
@@ -92,16 +99,20 @@ export interface WorkspaceHeaderProps {
   /** What the pages call themselves, when that differs from where they sit. */
   pageLabels?: string[];
   zoom: ZoomMode;
+  /** The scale a fit mode resolved to, for the readout (39.0). */
+  zoomScale?: number;
   onZoomChange: (zoom: ZoomMode) => void;
-  /** Accepted from the preview pane; zoom in/out stay keyboard shortcuts. */
-  onZoomIn?: () => void;
-  onZoomOut?: () => void;
   onPageChange: (page: number) => void;
   /** Single-page step (< / >), so stepping one sheet does not push jump history. */
   onStepPage?: (page: number) => void;
+  /** The section the reader is in, when the document has an outline (39.0). */
+  section?: string | null;
   canGoBack?: boolean;
   backPage?: number;
   onGoBack?: () => void;
+  canGoForward?: boolean;
+  forwardPage?: number;
+  onGoForward?: () => void;
   thumbsVisible: boolean;
   onToggleThumbs: () => void;
   /** Region-marking mode. Absent on documents that cannot be marked. */
@@ -109,18 +120,80 @@ export interface WorkspaceHeaderProps {
   onToggleRegionMode?: () => void;
 }
 
+/**
+ * The zoom readout (39.0): the percentage the page is drawn at, in the page
+ * pill, opening the presets. `formatZoomLabel` existed for this and nothing
+ * called it, so no reader could tell what zoom they were at.
+ */
+function ZoomReadout({
+  zoom,
+  zoomScale,
+  onZoomChange,
+}: {
+  zoom: ZoomMode;
+  zoomScale?: number;
+  onZoomChange: (zoom: ZoomMode) => void;
+}) {
+  const { t } = useI18n();
+  const [open, setOpen] = useState(false);
+  const ref = useRef<HTMLButtonElement>(null);
+  const mod = modKey();
+  const label = formatZoomLabel(zoom, zoomScale);
+  return (
+    <>
+      <Button
+        ref={ref}
+        variant="ghost"
+        size="md"
+        className="toolbar-btn toolbar-zoom"
+        aria-haspopup="menu"
+        aria-expanded={open}
+        onClick={() => setOpen((o) => !o)}
+        title={t("preview.zoomLabel", { zoom: label })}
+        aria-label={t("preview.zoomLabel", { zoom: label })}
+      >
+        {label}
+      </Button>
+      <AnchoredMenu open={open} onClose={() => setOpen(false)} anchorRef={ref} align="start" className="anchored-popover">
+        {ZOOM_PRESETS.map((z) => (
+          <ListRow
+            key={z.labelKey}
+            role="menuitemradio"
+            aria-checked={isSameZoom(zoom, z.value)}
+            className="zoom-menu-item"
+            active={isSameZoom(zoom, z.value)}
+            label={t(z.labelKey)}
+            trailing={
+              z.value === "fit-width" ? <kbd>{mod + "0"}</kbd> : z.value === "fit-page" ? <kbd>{mod + "9"}</kbd> : undefined
+            }
+            onClick={() => {
+              setOpen(false);
+              onZoomChange(z.value);
+            }}
+          />
+        ))}
+      </AnchoredMenu>
+    </>
+  );
+}
+
 function PageNav({
   page,
   totalPages,
   pageLabels,
+  section,
   onPageChange,
   onStepPage,
+  zoom,
 }: {
   page: number;
   totalPages: number;
   pageLabels?: string[];
+  section?: string | null;
   onPageChange: (page: number) => void;
   onStepPage?: (page: number) => void;
+  /** The zoom readout, the pill's last segment. */
+  zoom: ReactNode;
 }) {
   const { t } = useI18n();
   // What is printed on this page, when it is not simply the page's position.
@@ -137,10 +210,9 @@ function PageNav({
     if (editing) inputRef.current?.select();
   }, [editing]);
 
-  // A one-page document has nowhere to go, but the strip keeps its centre:
-  // returning nothing let the file name and the tabs slide into the middle,
-  // so the header's balance changed with the document (21.0). Not a control.
-  if (totalPages <= 1) return <div className="toolbar-group toolbar-group-page" aria-hidden="true" />;
+  // A one-page document has nowhere to go, but the strip keeps its centre
+  // (21.0) — and since 39.0 the pill still carries the zoom readout.
+  if (totalPages <= 1) return <div className="toolbar-group toolbar-group-page">{zoom}</div>;
 
   function commit() {
     // A printed number first, when the document prints any: a reader looking
@@ -212,9 +284,11 @@ function PageNav({
           size="md"
           className="toolbar-btn toolbar-page-label"
           onClick={() => setEditing(true)}
-          title={t("preview.pageOf", { page, total: totalPages })}
+          title={section ? `${section} · ${t("preview.pageOf", { page, total: totalPages })}` : t("preview.pageOf", { page, total: totalPages })}
           aria-label={t("preview.pageOf", { page, total: totalPages })}
         >
+          {/* Where in a long document, not only which sheet (39.0): the section, cut short. */}
+          {section ? <span className="toolbar-page-section">{section}</span> : null}
           {/* The printed number leads; the position follows, quieter. Shown
               only where the two disagree. */}
           {printed ? <span className="toolbar-page-printed">{printed}</span> : null}
@@ -234,6 +308,7 @@ function PageNav({
       >
         <IconChevronRight size={14} />
       </Button>
+      {zoom}
     </div>
   );
 }
@@ -265,12 +340,17 @@ export function WorkspaceHeader({
   totalPages,
   pageLabels,
   zoom,
+  zoomScale,
   onZoomChange,
   onPageChange,
   onStepPage,
+  section,
   canGoBack = false,
   backPage = 0,
   onGoBack,
+  canGoForward = false,
+  forwardPage = 0,
+  onGoForward,
   thumbsVisible,
   onToggleThumbs,
   regionMode,
@@ -296,6 +376,21 @@ export function WorkspaceHeader({
   return (
     <header className="preview-toolbar preview-toolbar-slim" {...drag}>
       <div className="toolbar-left" {...drag}>
+        {/* The page sidebar (thumbnails / outline) had no way in on screen, only ⌘B and a ⋯ row (39.0). */}
+        {totalPages > 1 && (
+          <Button
+            variant="ghost"
+            size="md"
+            icon
+            className="toolbar-btn header-sidebar-toggle"
+            aria-pressed={thumbsVisible}
+            onClick={onToggleThumbs}
+            aria-label={thumbsVisible ? t("preview.thumbnailsHide") : t("preview.thumbnailsShow")}
+            title={`${thumbsVisible ? t("preview.thumbnailsHide") : t("preview.thumbnailsShow")} (${mod}B)`}
+          >
+            {thumbsVisible ? <PanelLeftClose size={16} aria-hidden /> : <PanelLeftOpen size={16} aria-hidden />}
+          </Button>
+        )}
         {/* The file name is the way to the other documents (v34): the library drawer the rail
             used to open, from the edge it opens on. */}
         {chrome?.onOpenLibrary ? (
@@ -335,12 +430,28 @@ export function WorkspaceHeader({
             <Undo2 size={14} aria-hidden />
           </Button>
         )}
+        {/* Forward, after going back: what the canvas's jump pill carried, now beside Back (39.0). */}
+        {canGoForward && forwardPage > 0 && onGoForward && (
+          <Button
+            variant="ghost"
+            size="md"
+            icon
+            className="toolbar-btn toolbar-back"
+            onClick={onGoForward}
+            title={`${t("preview.forwardToPage", { page: forwardPage })} (Alt→)`}
+            aria-label={t("preview.forwardToPage", { page: forwardPage })}
+          >
+            <Redo2 size={14} aria-hidden />
+          </Button>
+        )}
         <PageNav
           page={page}
           totalPages={totalPages}
           pageLabels={pageLabels}
+          section={section}
           onPageChange={onPageChange}
           onStepPage={onStepPage}
+          zoom={<ZoomReadout zoom={zoom} zoomScale={zoomScale} onZoomChange={onZoomChange} />}
         />
       </div>
 
@@ -365,16 +476,18 @@ export function WorkspaceHeader({
         )}
         <div className="header-actions">
           {/* The conversation, one press away while the answers sit in the margin (38.0): until
-              then its only way in was a row inside ⋯, and a first-time reader never found it. */}
-          {chrome && !chrome.agentOpen && (
+              then its only way in was a row inside ⋯, and a first-time reader never found it.
+              A toggle since 39.0, so the ⋯ row that hid the panel could go. */}
+          {chrome && (
             <Button
               variant="ghost" size="md" icon
               className="toolbar-btn header-show-agent"
+              aria-pressed={chrome.agentOpen}
               onClick={chrome.onToggleAgent}
-              aria-label={t("agent.showPanel")}
-              title={`${t("agent.showPanel")} (${mod}\\)`}
+              aria-label={chrome.agentOpen ? t("agent.hidePanel") : t("agent.showPanel")}
+              title={`${chrome.agentOpen ? t("agent.hidePanel") : t("agent.showPanel")} (${mod}\\)`}
             >
-              <PanelRightOpen size={16} aria-hidden />
+              {chrome.agentOpen ? <PanelRightClose size={16} aria-hidden /> : <PanelRightOpen size={16} aria-hidden />}
             </Button>
           )}
           <Button
@@ -394,99 +507,54 @@ export function WorkspaceHeader({
             anchorRef={moreBtnRef}
             className="anchored-popover"
           >
-            <ListRow
-              role="menuitem"
-              label={t("commands.searchDoc")}
-              // Its own element (24.0): two bare strings are one flex item, so the
-              // row's gap never reached the shortcut.
-              trailing={<kbd>{mod + "F"}</kbd>}
-              onClick={run(requestOpenDocSearch)}
-            />
-            {totalPages > 1 && (
-              <ListRow
-                role="menuitem"
-                leading={<LayoutGrid size={14} aria-hidden />}
-                label={thumbsVisible ? t("preview.thumbnailsHide") : t("preview.thumbnailsShow")}
-                trailing={<kbd>{mod + "B"}</kbd>}
-                onClick={run(onToggleThumbs)}
-              />
-            )}
+            {/* What has no other home (39.0): search is ⌘F, the sidebar and the assistant have
+                header buttons, zoom is the page pill, the pages left to read are on the reading line. */}
             {onToggleRegionMode && (
               <ListRow
                 role="menuitem"
+                data-command="region"
                 leading={<SquareDashedMousePointer size={14} aria-hidden />}
                 label={t("marks.regionMode")}
                 active={!!regionMode}
                 onClick={run(onToggleRegionMode)}
               />
             )}
-            <div className="zoom-menu-divider" role="separator" />
-            {ZOOM_PRESETS.map((z) => (
-              <ListRow
-                key={z.labelKey}
-                role="menuitemradio"
-                aria-checked={isSameZoom(zoom, z.value)}
-                className="zoom-menu-item"
-                active={isSameZoom(zoom, z.value)}
-                label={t(z.labelKey)}
-                trailing={
-                  z.value === "fit-width" ? (
-                    <kbd>{mod + "0"}</kbd>
-                  ) : z.value === "comfortable" ? (
-                    <kbd>{mod + "8"}</kbd>
-                  ) : z.value === "fit-page" ? (
-                    <kbd>{mod + "9"}</kbd>
-                  ) : undefined
-                }
-                onClick={run(() => onZoomChange(z.value))}
-              />
-            ))}
             {chrome && (
               <>
-                <div className="zoom-menu-divider" role="separator" />
                 <ListRow
                   role="menuitem"
+                  data-command="export"
                   label={t("agent.export")}
                   onClick={run(chrome.onOpenExport)}
                 />
-                {chrome.onScanAll && chrome.canScanAll && (
-                  <ListRow
-                    role="menuitem"
-                    label={t("preview.scanAllAction")}
-                    onClick={run(chrome.onScanAll)}
-                  />
-                )}
-                <div className="zoom-menu-divider" role="separator" />
                 <ListRow
                   role="menuitem"
-                  leading={
-                    chrome.agentOpen ? (
-                      <PanelRightClose size={14} aria-hidden />
-                    ) : (
-                      <PanelRightOpen size={14} aria-hidden />
-                    )
-                  }
-                  label={chrome.agentOpen ? t("agent.hidePanel") : t("agent.showPanel")}
-                  onClick={run(chrome.onToggleAgent)}
-                />
-                <ListRow
-                  role="menuitem"
+                  data-command="clear-chat"
                   className="danger"
                   label={t("agent.clear")}
                   onClick={run(chrome.onClearChat)}
                   disabled={chrome.busy || !chrome.hasMessages}
                 />
+                <div className="zoom-menu-divider" role="separator" />
+                {chrome.onOpenPalette && (
+                  <ListRow
+                    role="menuitem"
+                    data-command="palette"
+                    leading={<Command size={14} aria-hidden />}
+                    label={t("commands.allCommands")}
+                    trailing={<kbd>{mod + "K"}</kbd>}
+                    onClick={run(chrome.onOpenPalette)}
+                  />
+                )}
                 {chrome.onOpenSettings && (
-                  <>
-                    <div className="zoom-menu-divider" role="separator" />
-                    <ListRow
-                      role="menuitem"
-                      leading={<Settings size={14} aria-hidden />}
-                      label={t("settings.title")}
-                      trailing={<kbd>{mod + ","}</kbd>}
-                      onClick={run(chrome.onOpenSettings)}
-                    />
-                  </>
+                  <ListRow
+                    role="menuitem"
+                    data-command="settings"
+                    leading={<Settings size={14} aria-hidden />}
+                    label={t("settings.title")}
+                    trailing={<kbd>{mod + ","}</kbd>}
+                    onClick={run(chrome.onOpenSettings)}
+                  />
                 )}
               </>
             )}

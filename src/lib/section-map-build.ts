@@ -4,9 +4,8 @@
  * One call per section, three at a time, each reading only that section's
  * text (`section-map.ts`), with no reasoning asked for: a two-sentence summary
  * of text in front of the model needs none, and a thinking model would bill a
- * long book's worth of it. The run's abort stops the remaining calls; sections
- * already summarised are kept only when every one finished — a half map would
- * read as the whole document.
+ * long book's worth of it. The run's abort stops the remaining calls; what was
+ * summarised is kept, and the tool tells the model which sections are missing.
  */
 import { generateText, type LanguageModel } from "ai";
 import {
@@ -32,77 +31,125 @@ export interface MapSource {
 export interface MapModel {
   model: LanguageModel;
   providerOptions?: Parameters<typeof generateText>[0]["providerOptions"];
+  /** The least thinking the model takes; a reasoning model otherwise spends the output cap on it. */
+  reasoning?: Parameters<typeof generateText>[0]["reasoning"];
 }
 
 /** Concurrent section calls. */
 const PARALLEL = 3;
 /** One section's deadline. */
 const SECTION_TIMEOUT_MS = 60_000;
+/**
+ * How long one `outline` call spends building (39.0): under the run's tool
+ * deadline (`agent-timeouts.ts`, 75 s), so a long book's map is built across a
+ * few calls — each keeping what it finished — instead of being cut off whole.
+ */
+export const BUILD_BUDGET_MS = 55_000;
 
-/** The map for a document: memory, then the store, then built. */
+/** Sections summarised this session, so an empty reply is not asked for again and again. */
+const attempted = new Set<string>();
+const attemptKey = (source: MapSource, s: PlannedSection) => `${source.identity || source.path}#${s.from}-${s.to}`;
+
+/** Sections of a kept map still to summarise: no summary yet, text now, not tried this session. */
+export function mapTodo(source: MapSource, held: readonly MappedSection[]): number[] {
+  return held.flatMap((s, i) => (!s.summary && !attempted.has(attemptKey(source, s)) && sectionText(source.pages, s).trim() ? [i] : []));
+}
+
+export interface MapResult {
+  sections: MappedSection[];
+  /** Whether any section was summarised by this call. */
+  built: boolean;
+  /** Summary calls made by this call. */
+  calls: number;
+  /** Sections with text still unsummarised (a failure or the time budget); the next call carries on. */
+  missing: number;
+  /** Why they are missing, when a call failed. */
+  error?: string;
+}
+
+/**
+ * The map for a document: memory, then the store, then built. What a call
+ * finishes is kept even when another section fails or time runs out (39.0:
+ * one 429 used to throw away every summary already paid for); the sections
+ * left are summarised by the next call, and the tool says how many remain.
+ */
 export async function sectionMap(
   source: MapSource,
   model: () => Promise<MapModel>,
   signal?: AbortSignal,
   summarise: (m: MapModel, text: string, signal?: AbortSignal) => Promise<string> = summariseWith,
-): Promise<{ sections: MappedSection[]; built: boolean }> {
+  budgetMs = BUILD_BUDGET_MS,
+): Promise<MapResult> {
   const held = sectionMapFor(source.path, source.identity, source.stamp ?? "") ?? (await loadSectionMap(source.path, source.identity, source.stamp));
-  // A section that had no text when the map was made (a scan not yet read) is
-  // summarised once its pages have been read; the rest of the map is kept.
-  const todo = held
-    ? held.flatMap((s, i) => (!s.summary && sectionText(source.pages, s).trim() ? [i] : []))
-    : null;
-  if (held && todo!.length === 0) return { sections: held, built: false };
+  const todo = held ? mapTodo(source, held) : null;
+  if (held && todo!.length === 0) return { sections: held, built: false, calls: 0, missing: 0 };
   const plan: PlannedSection[] = held ?? planSections(source.headings, source.totalPages);
-  if (plan.length === 0) return { sections: [], built: false };
+  if (plan.length === 0) return { sections: [], built: false, calls: 0, missing: 0 };
   const indices = todo ?? plan.map((_, i) => i);
   const m = await model();
-  const out: MappedSection[] = held ? [...held] : new Array(plan.length);
-  // The first failure stops the others: a map missing a section is not kept, so
-  // every call after it would be paid for and thrown away.
+  const out: MappedSection[] = held ? [...held] : plan.map((s) => ({ ...s, summary: "" }));
+  // The first failure, or the time budget, stops the others: calls after it would
+  // likely fail too. The reader's Stop does as well, through `signal`.
   const stop = new AbortController();
+  const timer = setTimeout(() => stop.abort(new DOMException("The map's time budget ran out", "TimeoutError")), budgetMs);
   const live = signal ? AbortSignal.any([signal, stop.signal]) : stop.signal;
   let next = 0;
+  let calls = 0;
+  let done = 0;
   let failure: { error: unknown } | null = null;
   const worker = async () => {
     try {
       while (next < indices.length && !failure) {
         live.throwIfAborted();
         const i = indices[next++]!;
-        out[i] = await summariseSection(m, source, plan[i]!, live, summarise);
+        const section = plan[i]!;
+        const text = sectionText(source.pages, section);
+        // A section with no text (a scan nobody has read, a run of figures) is
+        // listed with its pages and no summary rather than sent to be guessed at.
+        if (!text.trim()) continue;
+        calls += 1;
+        const summary = cleanSummary(await summarise(m, text, live));
+        attempted.add(attemptKey(source, section));
+        out[i] = { ...section, summary };
+        done += 1;
       }
     } catch (error) {
-      failure ??= { error };
+      failure ??= { error: stop.signal.aborted && !signal?.aborted ? (stop.signal.reason ?? error) : error };
       stop.abort();
     }
   };
-  await Promise.all(Array.from({ length: Math.min(PARALLEL, indices.length) }, worker));
-  if (failure) throw (failure as { error: unknown }).error;
-  await saveSectionMap(source.path, source.identity, source.stamp, out);
-  return { sections: out, built: true };
+  try {
+    await Promise.all(Array.from({ length: Math.min(PARALLEL, indices.length) }, worker));
+  } finally {
+    clearTimeout(timer);
+  }
+  // Paid for, so kept — even when the reader stopped the run.
+  if (done > 0 || !held) await saveSectionMap(source.path, source.identity, source.stamp, out);
+  signal?.throwIfAborted();
+  const missing = out.filter((s) => !s.summary && sectionText(source.pages, s).trim()).length;
+  const error = failure ? describe((failure as { error: unknown }).error) : undefined;
+  return { sections: out, built: done > 0, calls, missing, ...(error ? { error } : {}) };
 }
 
-async function summariseSection(
-  m: MapModel,
-  source: MapSource,
-  section: PlannedSection,
-  signal: AbortSignal | undefined,
-  summarise: (m: MapModel, text: string, signal?: AbortSignal) => Promise<string>,
-): Promise<MappedSection> {
-  const text = sectionText(source.pages, section);
-  // A section with no text (a scan nobody has read, a run of figures) is
-  // listed with its pages and no summary rather than sent to be guessed at.
-  if (!text.trim()) return { ...section, summary: "" };
-  return { ...section, summary: cleanSummary(await summarise(m, text, signal)) };
+function describe(e: unknown): string {
+  if (e && typeof e === "object" && (e as { name?: unknown }).name === "TimeoutError") return "time ran out";
+  return (e instanceof Error ? e.message : String(e)).slice(0, 200);
+}
+
+/** Test seam: forget which sections were tried this session. */
+export function __resetMapAttemptsForTests(): void {
+  attempted.clear();
 }
 
 async function summariseWith(m: MapModel, text: string, signal?: AbortSignal): Promise<string> {
   const { text: out, usage } = await generateText({
     model: m.model,
     providerOptions: m.providerOptions,
+    ...(m.reasoning ? { reasoning: m.reasoning } : {}),
     system: SECTION_PROMPT,
     prompt: `<section>\n${text}\n</section>`,
-    maxOutputTokens: 300,
+    // Room for a reasoning model's least thinking as well as two sentences.
+    maxOutputTokens: m.reasoning ? 1_200 : 300,
     abortSignal: signal ? AbortSignal.any([signal, AbortSignal.timeout(SECTION_TIMEOUT_MS)]) : AbortSignal.timeout(SECTION_TIMEOUT_MS),
   });
   // Billed like any of the run's calls: counted in its usage, as vision reads are.

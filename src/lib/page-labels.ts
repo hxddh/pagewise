@@ -88,15 +88,6 @@ function foldLabel(value: string): string {
     .replace(/[\s._-]+/g, "");
 }
 
-/** Suffix for range/section headers when a printed label differs from physical order. */
-export function formatPageHeaderLabel(
-  labels: readonly string[] | null | undefined,
-  page: number,
-): string {
-  const label = labelForPage(labels ?? null, page);
-  return label ? ` (printed "${label}")` : "";
-}
-
 /**
  * One sentence for the model: that printed numbers differ, and where.
  *

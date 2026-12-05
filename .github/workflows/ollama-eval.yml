@@ -1,0 +1,144 @@
+name: Local model eval
+
+# A real model, every week, for nothing (39.0). The live baseline
+# (live-eval.yml) needs a provider: GitHub Models answered its requests with a
+# bare "OK" (docs/reviews/2026-12-05-pagewise-v39-review.md §0), and there is
+# no key. This installs Ollama on the runner and asks a small tool-calling
+# model a subset of the questions through the app as it ships, with the app
+# set up for Ollama exactly as a reader would set it up — so it also checks
+# the app's Ollama path (the context it asks for, its reading budgets).
+#
+# A 3B model on a CPU runner is a floor, not a verdict on the assistant: the
+# numbers worth reading are the behaviour ones — calls per question, whether
+# citations are on their pages, whether a correction gutted an answer — and
+# the context line the run prints at the end. Nothing here gates anything.
+
+on:
+  workflow_dispatch:
+    inputs:
+      model:
+        description: "Ollama model (must call tools)"
+        required: true
+        default: qwen2.5:3b
+        type: string
+      limit:
+        description: "At most this many questions, round-robin across kinds"
+        required: true
+        default: "12"
+        type: string
+      docs:
+        description: "Only these documents, comma-separated; empty for all"
+        required: false
+        default: "contract-zh,paper-en,gpl-3.0"
+        type: string
+  schedule:
+    - cron: "17 4 * * 1"
+  # A change to the harness, or to this file, is tried on its pull request.
+  pull_request:
+    paths:
+      - ".github/workflows/ollama-eval.yml"
+      - "eval/live/**"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ollama-eval
+  cancel-in-progress: false
+
+jobs:
+  local:
+    runs-on: ubuntu-latest
+    timeout-minutes: 180
+    env:
+      MODEL: ${{ inputs.model || 'qwen2.5:3b' }}
+      LIMIT: ${{ inputs.limit || '12' }}
+      DOCS: ${{ inputs.docs || 'contract-zh,paper-en,gpl-3.0' }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: npm
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Install Rust
+        uses: dtolnay/rust-toolchain@stable
+
+      - name: Cache Rust build
+        uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: eval/extract
+
+      - name: Install Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Install the page renderer the OCR suite reads the corpus with
+        run: pip install pypdfium2 pillow
+
+      - name: Install Chromium for Playwright
+        run: npx playwright install --with-deps chromium
+
+      - name: Fetch the third-party documents the evaluation corpus includes
+        run: npm run eval:fetch
+
+      - name: Extract the corpus
+        run: npx vitest run --config eval/vitest.config.ts --exclude eval/ocr.eval.ts
+
+      - name: Point the runner at the browser Playwright installed
+        run: echo "PLAYWRIGHT_CHROMIUM_PATH=$(node -p 'require("playwright").chromium.executablePath()')" >> "$GITHUB_ENV"
+
+      - name: Install Ollama and the model
+        run: |
+          curl -fsSL https://ollama.com/install.sh | sh
+          # The installer starts a service with Ollama's default window; replace it with one in the
+          # window the app sizes its reading for, since /v1 ignores the num_ctx it sends (39.0).
+          sudo systemctl stop ollama 2>/dev/null || true
+          OLLAMA_CONTEXT_LENGTH=32768 nohup ollama serve > ollama.log 2>&1 &
+          for _ in $(seq 1 30); do curl -sf http://localhost:11434/api/version > /dev/null && break; sleep 1; done
+          curl -s http://localhost:11434/api/version
+          ollama pull "$MODEL"
+
+      - name: Start the dev server
+        run: |
+          nohup npm run dev > dev-server.log 2>&1 &
+          for _ in $(seq 1 60); do
+            if curl -sf -o /dev/null http://localhost:1420/; then exit 0; fi
+            sleep 2
+          done
+          echo "::error::the dev server never answered on :1420"
+          cat dev-server.log
+          exit 1
+
+      - name: Ask the model
+        run: |
+          export PW_EVAL_PROVIDER=ollama PW_EVAL_MODEL="$MODEL"
+          args=("--repeat=1" "--limit=$LIMIT" "--timeout=600000")
+          if [ -n "$DOCS" ]; then args+=("--docs=$DOCS"); fi
+          npm run eval:live -- "${args[@]}" | tee ask.log
+          grep '^ollama:' ask.log >> "$GITHUB_STEP_SUMMARY" || true
+
+      - name: Score the recording
+        if: always()
+        run: |
+          npx vitest run --config eval/vitest.config.ts eval/live-score.eval.ts --disableConsoleIntercept
+          if [ -f eval/out/live-score.md ]; then cat eval/out/live-score.md >> "$GITHUB_STEP_SUMMARY"; fi
+
+      - name: Upload the recording and its score
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: ollama-eval-${{ github.run_id }}
+          path: |
+            eval/out/live/*.jsonl
+            eval/out/live-score.md
+            eval/out/live-score.json
+            ask.log
+            ollama.log
+            dev-server.log
+          if-no-files-found: warn

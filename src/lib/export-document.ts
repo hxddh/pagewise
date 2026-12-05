@@ -53,11 +53,6 @@ export function documentToMarkdown(doc: LoadedDocument, options?: ExportDocOptio
   return parts.join("\n").trimEnd() + "\n";
 }
 
-/** Pages that would contribute nothing to an export — nothing was read from them. */
-export function emptyExportPages(doc: LoadedDocument): number[] {
-  return doc.pages.filter((p) => !p.text.trim()).map((p) => p.page);
-}
-
 export function marksToMarkdown(doc: LoadedDocument, locale: "en" | "zh-CN" = "en"): string {
   const section = marksSection(doc.path, locale);
   if (section.length === 0) return "";

@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { cleanup, render } from "@testing-library/react";
+import { cleanup, fireEvent, render } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { OutlineSidebar } from "./OutlineSidebar";
 import type { DocHeading } from "../lib/types";
@@ -50,5 +50,65 @@ describe("outline indentation", () => {
   it("treats a malformed level as top level rather than a negative indent", () => {
     // `level` comes from the document, not from us.
     expect(depths([0, -3, 1])).toEqual([0, 0, 0]);
+  });
+});
+
+/**
+ * A long book's outline folds (39.0): the path to the reader's section is open,
+ * the rest folded, and an entry the reader opens or closes stays that way.
+ */
+describe("a collapsible outline", () => {
+  const book: DocHeading[] = [
+    { title: "1 Intro", page: 1, level: 1 },
+    { title: "1.1 Scope", page: 2, level: 2 },
+    { title: "2 Method", page: 10, level: 1 },
+    { title: "2.1 Data", page: 11, level: 2 },
+    { title: "2.1.1 Sources", page: 12, level: 3 },
+    { title: "3 Results", page: 20, level: 1 },
+    { title: "3.1 Tables", page: 21, level: 2 },
+  ];
+  const titles = (c: HTMLElement) => [...c.querySelectorAll(".outline-title")].map((el) => el.textContent);
+  const mount = (page: number) =>
+    render(<OutlineSidebar outline={book} currentPage={page} tabs={null} onPageSelect={() => {}} />);
+
+  it("opens the path to the current section and folds the rest", () => {
+    const { container } = mount(12);
+    expect(titles(container)).toEqual(["1 Intro", "2 Method", "2.1 Data", "2.1.1 Sources", "3 Results"]);
+    expect(container.querySelector('[data-index="2"]')!.getAttribute("aria-expanded")).toBe("true");
+    expect(container.querySelector('[data-index="0"]')!.getAttribute("aria-expanded")).toBe("false");
+    // A leaf is not a fold.
+    expect(container.querySelector('[data-index="4"]')!.hasAttribute("aria-expanded")).toBe(false);
+  });
+
+  it("follows the reader into the next chapter", () => {
+    const { container, rerender } = mount(1);
+    expect(titles(container)).toEqual(["1 Intro", "1.1 Scope", "2 Method", "3 Results"]);
+    rerender(<OutlineSidebar outline={book} currentPage={21} tabs={null} onPageSelect={() => {}} />);
+    expect(titles(container)).toEqual(["1 Intro", "2 Method", "3 Results", "3.1 Tables"]);
+  });
+
+  it("opens and closes an entry by its fold and by → / ←, without turning the page", () => {
+    const onPageSelect = vi.fn();
+    const { container } = render(<OutlineSidebar outline={book} currentPage={1} tabs={null} onPageSelect={onPageSelect} />);
+    fireEvent.click(container.querySelector('[data-index="5"] .outline-fold')!);
+    expect(titles(container)).toContain("3.1 Tables");
+    expect(onPageSelect).not.toHaveBeenCalled();
+    const intro = container.querySelector<HTMLButtonElement>('[data-index="0"]')!;
+    fireEvent.keyDown(intro, { key: "ArrowLeft" });
+    expect(titles(container)).not.toContain("1.1 Scope");
+    fireEvent.keyDown(intro, { key: "ArrowRight" });
+    expect(titles(container)).toContain("1.1 Scope");
+  });
+
+  it("keeps what the reader opened when the page turns and the outline arrives as a new array", () => {
+    // PreviewPane filters the outline afresh on every render (Codex, PR #222).
+    const { container, rerender } = render(<OutlineSidebar outline={[...book]} currentPage={1} tabs={null} onPageSelect={() => {}} />);
+    fireEvent.click(container.querySelector('[data-index="5"] .outline-fold')!);
+    expect(titles(container)).toContain("3.1 Tables");
+    rerender(<OutlineSidebar outline={[...book]} currentPage={2} tabs={null} onPageSelect={() => {}} />);
+    expect(titles(container)).toContain("3.1 Tables");
+    // A different document's headings start from the default again.
+    rerender(<OutlineSidebar outline={book.slice(0, 6)} currentPage={2} tabs={null} onPageSelect={() => {}} />);
+    expect(titles(container)).not.toContain("3.1 Tables");
   });
 });

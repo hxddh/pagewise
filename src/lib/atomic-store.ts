@@ -148,10 +148,23 @@ export function deleteStoreFiles(names: string[]): Promise<void> {
   return backend().remove(names);
 }
 
-/** The stores that keep a last good copy (`store_io.rs` BACKED_UP, 38.0). */
-export const BACKED_UP_STORES: readonly string[] = ["marks.json", "findings.json"];
+/** The stores that keep backups (`store_io.rs` BACKED_UP, 38.0; the conversation index since 39.0). */
+export const BACKED_UP_STORES: readonly string[] = ["marks.json", "findings.json", "pagewise-v3-chats.json"];
 
-/** Put a backed-up store's last good copy back in place; false when there is none. The damaged file is kept beside it. */
+/** Generations of backup a store in `BACKED_UP_STORES` keeps (`store_io.rs` BACKUP_GENERATIONS). */
+export const BACKUP_GENERATIONS = 5;
+
+/** `findings.json` → `findings.bak.json`, `findings.bak.1.json`, …: its backups, newest first. Readable, never writable. */
+export function backupFileNames(file: string): string[] {
+  const stem = file.replace(/\.json$/, "");
+  return Array.from({ length: BACKUP_GENERATIONS }, (_, g) => (g === 0 ? `${stem}.bak.json` : `${stem}.bak.${g}.json`));
+}
+
+/**
+ * Put a store's newest good backup back in place; false when there is none. The
+ * damaged file is kept beside it. Also takes a conversation's own file
+ * (`chats/<id>.json`), which keeps backups beside it (39.0).
+ */
 export function restoreStoreFile(name: string): Promise<boolean> {
   return invoke<boolean>("store_restore_cmd", { name });
 }

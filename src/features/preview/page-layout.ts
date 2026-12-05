@@ -287,53 +287,72 @@ export function scrollShiftForScale(
 }
 
 /**
- * Scale that fits the widest known page into `containerWidth`.
- *
- * The widest rather than the current one: a landscape page mid-document must
- * not force the column to reflow every page around it as the reader passes.
- *
- * The padding is asymmetric since 20.0: the left is the usual page margin, the
- * right is whatever the margin column reserves (240px while the panel is
- * closed, a dot's width while it is open). The page keeps its left edge either
- * way — the column takes its width out of the right, so toggling the column
- * moves nothing the reader is looking at.
+ * The widest a page is drawn by fit-width (39.0): a book-like measure on a wide
+ * window instead of poster-sized 10pt type. What "Comfortable" was before it was
+ * folded into fit-width; a reader who wants larger picks a percentage.
  */
-/** Comfortable reading measure ceiling for single-column prose on wide screens. */
-export const COMFORTABLE_MAX_PAGE_WIDTH = 920;
+export const FIT_WIDTH_MAX_PAGE_WIDTH = 920;
 
+/** The page's margin on each side, and the dots' strip when the panel is open. */
+export const FRAME_PADDING = 24;
+
+/**
+ * The margin column's width (20.0; 240 since 38.0): at 188 a card was about
+ * 160px of text, four or five words a line.
+ */
+export const MARGIN_COLUMN_WIDTH = 240;
+
+/**
+ * The scroller's left and right padding (39.0).
+ *
+ * The page is centred. Until 39.0 the right padding was the margin column's
+ * 240px whenever the panel was closed, cards or no cards, so a document with
+ * nothing in its margin sat pushed left with a quarter of the window empty.
+ *
+ * Now the column is reserved only while there are cards to put in it, and even
+ * then the page stays centred where the window is wide enough to hold a capped
+ * page and the column on both sides; narrower, the left margin gives way first
+ * (continuously, so resizing never makes the page jump).
+ */
+export function framePadding(outerWidth: number, cards: boolean): { left: number; right: number } {
+  if (!cards) return { left: FRAME_PADDING, right: FRAME_PADDING };
+  const left = Math.min(
+    MARGIN_COLUMN_WIDTH,
+    Math.max(FRAME_PADDING, Math.round(outerWidth - FIT_WIDTH_MAX_PAGE_WIDTH - MARGIN_COLUMN_WIDTH)),
+  );
+  return { left, right: MARGIN_COLUMN_WIDTH };
+}
+
+/**
+ * The page fit-width fits (39.0): the widest page when the parse measured every
+ * page up front, otherwise page 1 (the first known page until it is measured).
+ *
+ * Until 39.0 this was the widest page measured *so far*, so the first landscape
+ * page a reader scrolled to rezoomed the whole document under them.
+ */
+export function fitWidthReference(
+  sizes: ReadonlyArray<PageSize | undefined>,
+  allMeasured: boolean,
+): PageSize | undefined {
+  if (allMeasured) {
+    let widest: PageSize | undefined;
+    for (const size of sizes) if (size && (!widest || size.width > widest.width)) widest = size;
+    return widest;
+  }
+  return sizes[0] ?? sizes.find((s): s is PageSize => !!s);
+}
+
+/** Scale that fits the reference page's width, capped at `FIT_WIDTH_MAX_PAGE_WIDTH`. */
 export function fitWidthScale(
   sizes: ReadonlyArray<PageSize | undefined>,
   containerWidth: number,
   padding: { left: number; right: number },
+  allMeasured = false,
 ): number {
-  const usable = Math.max(1, containerWidth - padding.left - padding.right);
-  let widest = 0;
-  for (const size of sizes) {
-    if (size && size.width > widest) widest = size.width;
-  }
-  if (widest <= 0) return 1;
-  return usable / widest;
-}
-
-/**
- * Like `fitWidthScale`, capped at `COMFORTABLE_MAX_PAGE_WIDTH` so wide desktop
- * windows keep a comfortable book-like measure instead of poster-sized 10pt type.
- */
-export function fitComfortableScale(
-  sizes: ReadonlyArray<PageSize | undefined>,
-  containerWidth: number,
-  padding: { left: number; right: number },
-): number {
-  const usable = Math.min(
-    COMFORTABLE_MAX_PAGE_WIDTH,
-    Math.max(1, containerWidth - padding.left - padding.right),
-  );
-  let widest = 0;
-  for (const size of sizes) {
-    if (size && size.width > widest) widest = size.width;
-  }
-  if (widest <= 0) return 1;
-  return usable / widest;
+  const usable = Math.min(FIT_WIDTH_MAX_PAGE_WIDTH, Math.max(1, containerWidth - padding.left - padding.right));
+  const ref = fitWidthReference(sizes, allMeasured);
+  if (!ref || ref.width <= 0) return 1;
+  return usable / ref.width;
 }
 
 /**
