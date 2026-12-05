@@ -88,6 +88,9 @@ export function applyCitationFixes<P extends { type: string; text?: string; id?:
   if (answerIdx.length === 0) return [...parts];
   const out = [...parts];
   const emptied = new Set<number>();
+  // Sentences already put in by a correction, per answer part: a later line whose
+  // citation the earlier one kept must find the next original occurrence, not that.
+  const placed = new Map<number, Array<[number, number]>>();
   for (let i = at + 1; i < out.length; i += 1) {
     const part = out[i]!;
     if (part.type !== "text" || !part.text) continue;
@@ -95,10 +98,16 @@ export function applyCitationFixes<P extends { type: string; text?: string; id?:
     for (const line of part.text.split("\n")) {
       const m = FIX_LINE.exec(line);
       const applied = m && answerIdx.some((j) => {
-        const text = out[j]!.text!;
-        const next = replaceSentence(text, m[1]!, m[2]!.trim());
-        if (next === text) return false;
-        out[j] = { ...out[j]!, text: next };
+        const spans = placed.get(j) ?? [];
+        const edit = replaceSentenceAt(out[j]!.text!, m[1]!, m[2]!.trim(), spans);
+        if (!edit) return false;
+        out[j] = { ...out[j]!, text: edit.text };
+        const delta = edit.newEnd - edit.oldEnd;
+        const moved = spans
+          .filter(([a]) => a < edit.start || a >= edit.oldEnd)
+          .map(([a, b]): [number, number] => (a >= edit.oldEnd ? [a + delta, b + delta] : [a, b]));
+        if (edit.newEnd > edit.start) moved.push([edit.start, edit.newEnd]);
+        placed.set(j, moved);
         return true;
       });
       if (!applied) kept.push(line);
@@ -113,12 +122,25 @@ export function applyCitationFixes<P extends { type: string; text?: string; id?:
 }
 
 /** Where a sentence ends: CJK and Latin full stops, a table cell's bar, a line break. */
-const SENTENCE_END = /[。！？!?]|\.(?=\s)|\||\n/g;
+const SENTENCE_END = /[。！？!?]|\.(?=\s|〔)|\||\n/g;
 
 /** `text` with the sentence that carries `raw` replaced by `sentence` (removed when empty); unchanged when `raw` is not there. */
 export function replaceSentence(text: string, raw: string, sentence: string): string {
-  const at = text.indexOf(raw);
-  if (at < 0) return text;
+  return replaceSentenceAt(text, raw, sentence, [])?.text ?? text;
+}
+
+interface SentenceEdit {
+  text: string;
+  /** Where the edit begins, and where it ended before and ends now. */
+  start: number;
+  oldEnd: number;
+  newEnd: number;
+}
+
+function replaceSentenceAt(text: string, raw: string, sentence: string, skip: ReadonlyArray<[number, number]>): SentenceEdit | null {
+  let at = text.indexOf(raw);
+  while (at >= 0 && skip.some(([a, b]) => at >= a && at < b)) at = text.indexOf(raw, at + 1);
+  if (at < 0) return null;
   // A citation placed after its sentence's stop (`费用为500元。〔p3 "费用"〕`) belongs to
   // that sentence: look for the boundary before the stop, not at it.
   // Boundaries are looked for outside citation markers: a quoted "Annual fee. Tax included."
@@ -128,11 +150,13 @@ export function replaceSentence(text: string, raw: string, sentence: string): st
   const afterStop = head.length < at;
   let start = 0;
   for (const m of head.matchAll(SENTENCE_END)) start = m.index! + m[0].length;
+  // The previous sentence's own citations, written after its stop (`years.〔p2 "…"〕 The fee`), stay with it.
+  start += /^(?:[ \t]*〔[^〕]*〕)*/.exec(scan.slice(start, at))![0].length;
   let end = at + raw.length;
   if (!afterStop) {
     // The rest of the sentence, through its stop; a table cell or a line ends it without one.
     const rest = scan.slice(end);
-    const stop = /[。！？!?；;]|\.(?=\s|$)|\||\n/.exec(rest);
+    const stop = /[。！？!?；;]|\.(?=\s|$|〔)|\||\n/.exec(rest);
     if (!stop) end += rest.length;
     else if (stop[0] === "|" || stop[0] === "\n") end += rest.slice(0, stop.index).replace(/[ \t]+$/, "").length;
     else end += stop.index + 1;
@@ -142,8 +166,13 @@ export function replaceSentence(text: string, raw: string, sentence: string): st
   const lead = text.slice(start, at).match(/^\s*/)![0];
   const before = text.slice(0, start) + lead;
   const after = text.slice(end);
-  if (!sentence) return (before.replace(/[ \t]+$/, "") + after.replace(/^[ \t]+/, (s) => (before.endsWith("\n") || !before ? "" : s))).replace(/[ \t]{2,}/g, " ");
+  if (!sentence) {
+    const b = before.replace(/[ \t]+$/, "");
+    const a = after.replace(/^[ \t]+/, "");
+    const sep = b && a && !b.endsWith("\n") && !a.startsWith("\n") ? " " : "";
+    return { text: b + sep + a, start: b.length, oldEnd: end, newEnd: b.length + sep.length };
+  }
   // A space between Latin sentences; none after CJK, whose sentences run on.
   const gap = after && !/^[\s|]/.test(after) && !/[\u3000-\u303f\u4e00-\u9fff\uff00-\uffef]$/.test(sentence) ? " " : "";
-  return before + sentence + gap + after;
+  return { text: before + sentence + gap + after, start: before.length, oldEnd: end, newEnd: before.length + sentence.length + gap.length };
 }

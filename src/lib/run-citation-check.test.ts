@@ -95,6 +95,20 @@ describe("corrections in place (38.0)", () => {
     expect(replaceSentence(text, '〔p4 "Annual fee. Tax included."〕', "")).toBe("Next.");
   });
 
+  it("gives each correction line its own occurrence of a shared citation", () => {
+    const parts = [
+      { type: "text", text: 'The fee is $500 〔p3 "fee"〕. The renewal fee is $500 〔p3 "fee"〕.' },
+      check,
+      { type: "text", text: '〔p3 "fee"〕 → The fee is $350 〔p3 "fee"〕.\n〔p3 "fee"〕 → The renewal fee is $350 〔p3 "fee"〕.' },
+    ];
+    expect(applyCitationFixes(parts)[0]!.text).toBe('The fee is $350 〔p3 "fee"〕. The renewal fee is $350 〔p3 "fee"〕.');
+  });
+
+  it("keeps a sentence whose stop comes right before its citation", () => {
+    expect(replaceSentence('The term is two years.〔p2 "two years"〕 The fee is $500.〔p3 "fee"〕', '〔p3 "fee"〕', 'The fee is $350.〔p3 "350"〕'))
+      .toBe('The term is two years.〔p2 "two years"〕 The fee is $350.〔p3 "350"〕');
+  });
+
   it("leaves what it cannot place where it was written", () => {
     const parts = [
       { type: "text", text: "X 〔p1 \"x\"〕." },
