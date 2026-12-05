@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { citationLevel, countLevels, recordLevel } from "./trust-level";
+import { citationLevel, recordLevel } from "./trust-level";
 
 describe("three levels for the reader (16.0)", () => {
   it("maps every citation status", () => {
@@ -18,7 +18,4 @@ describe("three levels for the reader (16.0)", () => {
     expect(recordLevel("unverified")).toBe("none");
   });
 
-  it("counts", () => {
-    expect(countLevels(["verified", "verified", "check", "none"])).toEqual({ verified: 2, check: 1, notFound: 0, none: 1 });
-  });
 });

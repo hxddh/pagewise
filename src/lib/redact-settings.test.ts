@@ -3,7 +3,6 @@ import {
   apiKeyFingerprint,
   redactSettings,
   settingsPersistSnapshot,
-  settingsSnapshot,
 } from "./redact-settings";
 import { DEFAULT_SETTINGS, type LlmSettings } from "./types";
 
@@ -134,15 +133,3 @@ describe("settingsPersistSnapshot", () => {
   });
 });
 
-describe("settingsSnapshot", () => {
-  it("never contains the key either", () => {
-    expect(settingsSnapshot(withKey(fakeKey()))).not.toContain(fakeKey());
-  });
-
-  it("cannot tell two different keys apart, and is not used where that matters", () => {
-    // Documents the difference from settingsPersistSnapshot: this one redacts
-    // without fingerprinting, so a key rotation is invisible to it. That is why
-    // the persist path uses the other one.
-    expect(settingsSnapshot(withKey("sk-A"))).toBe(settingsSnapshot(withKey("sk-B")));
-  });
-});

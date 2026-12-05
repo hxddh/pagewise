@@ -61,10 +61,6 @@ export function consumePendingAgentContext(): AgentMessageContext | null {
   return pendingQueue.shift() ?? null;
 }
 
-export function getLastAgentMessageContext(): AgentMessageContext | null {
-  return lastMessageContext;
-}
-
 export function clearAgentMessageContext(): void {
   pendingQueue.length = 0;
   lastMessageContext = null;

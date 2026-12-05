@@ -66,22 +66,3 @@ export function searchMessages(
   return out;
 }
 
-/**
- * The match to move to, wrapping at both ends.
- *
- * Wrapping is right here and wrong for Alt+Up/Down: stepping through a search's
- * hits is a closed loop the reader is cycling deliberately, whereas walking the
- * conversation is movement along it, where being thrown to the other end reads
- * as losing your place.
- */
-export function stepMatch(
-  matches: readonly MessageMatch[],
-  current: number,
-  direction: 1 | -1,
-): number {
-  if (matches.length === 0) return -1;
-  const next = current + direction;
-  if (next < 0) return matches.length - 1;
-  if (next >= matches.length) return 0;
-  return next;
-}

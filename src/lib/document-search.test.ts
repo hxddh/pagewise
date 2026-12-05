@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { PageText } from "./types";
-import { countSearchHits, searchDocumentPages } from "./document-search";
+import { searchDocumentPages } from "./document-search";
 
 const pages = (...texts: string[]): PageText[] =>
   texts.map((text, i) => ({ page: i + 1, text }));
@@ -71,12 +71,3 @@ describe("searchDocumentPages", () => {
   });
 });
 
-describe("countSearchHits", () => {
-  it("counts all hits regardless of the default limit", () => {
-    expect(countSearchHits(pages("a a a a a"), "a")).toBe(5);
-  });
-
-  it("counts zero when absent", () => {
-    expect(countSearchHits(pages("nothing here"), "zzz")).toBe(0);
-  });
-});

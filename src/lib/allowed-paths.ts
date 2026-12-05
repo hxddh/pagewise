@@ -102,9 +102,3 @@ export async function openSampleDocument(): Promise<string> {
   }
 }
 
-/** Of these paths, the ones no longer granted (moved, deleted, never granted). */
-export async function ungrantedPaths(paths: readonly string[]): Promise<string[]> {
-  const unique = [...new Set(paths.map((p) => p.trim()).filter(Boolean))];
-  const statuses = await checkRecentPaths(unique);
-  return unique.filter((_, i) => statuses[i] === "denied");
-}

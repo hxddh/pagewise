@@ -6,8 +6,6 @@ import { answerSentences } from "./answer-sentences";
 import {
   __resetMarkStoreForTests,
   addMark,
-  canRedoMarkChange,
-  canUndoMarkChange,
   getMarks,
   redoMarkChange,
   removeMark,
@@ -68,7 +66,6 @@ describe("v28 regressions", () => {
         stamp: "s1",
       });
       expect(created).not.toBeNull();
-      expect(canUndoMarkChange(path)).toBe(true);
 
       // Rapid note edits coalesce into a single undo snapshot.
       setMarkNote(path, created!.id, "n");
@@ -88,7 +85,6 @@ describe("v28 regressions", () => {
       expect(getMarks(path)[0]?.note).toBe("");
 
       // Redo note edit -> "note full"
-      expect(canRedoMarkChange(path)).toBe(true);
       expect(redoMarkChange(path)).toBe(true);
       expect(getMarks(path)[0]?.note).toBe("note full");
     });

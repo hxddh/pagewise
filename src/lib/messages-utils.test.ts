@@ -1,9 +1,7 @@
 import { describe, expect, it } from "vitest";
 import {
   getInFlightAssistantMessage,
-  hasSubstantialAssistantText,
   hasSubstantialAnswerText,
-  isAwaitingAssistantReply,
   dropEmptyPartMessages,
   normalizeUIMessage,
   normalizeUIMessages,
@@ -36,11 +34,7 @@ const assistantMsg = (id: string, text = ""): UIMessage => ({
 describe("in-flight assistant helpers", () => {
   it("detects awaiting assistant when last message is user", () => {
     const messages = [assistantMsg("a1", "previous answer with lots of text"), userMsg("u2")];
-    expect(isAwaitingAssistantReply(messages, true)).toBe(true);
     expect(getInFlightAssistantMessage(messages, true)).toBeUndefined();
-    expect(hasSubstantialAssistantText(getInFlightAssistantMessage(messages, true))).toBe(
-      false,
-    );
   });
 
   it("uses only the streaming assistant row, not the previous turn", () => {
@@ -49,11 +43,7 @@ describe("in-flight assistant helpers", () => {
       userMsg("u2"),
       assistantMsg("a2", ""),
     ];
-    expect(isAwaitingAssistantReply(messages, true)).toBe(false);
     expect(getInFlightAssistantMessage(messages, true)?.id).toBe("a2");
-    expect(hasSubstantialAssistantText(getInFlightAssistantMessage(messages, true))).toBe(
-      false,
-    );
   });
 });
 
@@ -113,13 +103,12 @@ describe("dropEmptyPartMessages", () => {
     expect(out[0]?.id).toBe("u1");
   });
 
-  it("counts reasoning text toward substantial assistant output", () => {
+  it("does not count reasoning text as an answer", () => {
     const msg: UIMessage = {
       id: "r1",
       role: "assistant",
       parts: [{ type: "reasoning", text: "short note" }],
     };
-    expect(hasSubstantialAssistantText(msg)).toBe(true);
     expect(hasSubstantialAnswerText(msg)).toBe(false);
   });
 });

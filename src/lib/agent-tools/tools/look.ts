@@ -140,7 +140,3 @@ export async function selectionImage(
   return lookImage(path, doc, page, await viewRectToPdfRect(path, page, viewRect), signal);
 }
 
-/** Test seam. */
-export function __resetLookImagesForTests(): void {
-  pending.clear();
-}

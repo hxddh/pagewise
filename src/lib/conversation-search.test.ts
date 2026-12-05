@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { UIMessage } from "ai";
-import { searchMessages, stepMatch, visibleText } from "./conversation-search";
+import { searchMessages, visibleText } from "./conversation-search";
 
 function msg(id: string, parts: UIMessage["parts"]): UIMessage {
   return { id, role: "assistant", parts } as UIMessage;
@@ -58,24 +58,3 @@ describe("searchMessages", () => {
   });
 });
 
-describe("stepMatch", () => {
-  const three = [
-    { id: "a", index: 0, excerpt: "" },
-    { id: "b", index: 0, excerpt: "" },
-    { id: "c", index: 0, excerpt: "" },
-  ];
-
-  it("cycles forward and back through the hits", () => {
-    expect(stepMatch(three, 0, 1)).toBe(1);
-    expect(stepMatch(three, 1, -1)).toBe(0);
-  });
-
-  it("wraps at both ends — a hit list is a loop, unlike the conversation", () => {
-    expect(stepMatch(three, 2, 1)).toBe(0);
-    expect(stepMatch(three, 0, -1)).toBe(2);
-  });
-
-  it("has nowhere to go with no matches", () => {
-    expect(stepMatch([], 0, 1)).toBe(-1);
-  });
-});

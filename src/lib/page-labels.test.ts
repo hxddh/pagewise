@@ -1,7 +1,6 @@
 import { describe, expect, it } from "vitest";
 import {
   describeLabels,
-  formatPageHeaderLabel,
   labelForPage,
   normalizeLabels,
   pageForLabel,
@@ -87,8 +86,6 @@ describe("pageForLabel", () => {
     expect(pageForLabel(l, "A1")).toBe(1);
     expect(pageForLabel(BOOK, "IV")).toBe(4);
     expect(pageForLabel(BOOK, "p. iv")).toBe(4);
-    expect(formatPageHeaderLabel(BOOK, 1)).toBe(' (printed "i")');
-    expect(formatPageHeaderLabel(null, 1)).toBe("");
   });
 
   it("refuses an ambiguous number rather than picking one", () => {

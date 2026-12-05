@@ -83,14 +83,6 @@ export const DEFAULT_PREFERENCES: AppPreferences = {
 };
 
 const runtime = createStoreRuntime(() => createAtomicStore(STORE_PATH));
-const prefListeners = new Set<(prefs: AppPreferences) => void>();
-
-export function subscribePreferences(listener: (prefs: AppPreferences) => void): () => void {
-  prefListeners.add(listener);
-  return () => {
-    prefListeners.delete(listener);
-  };
-}
 
 const THEME_MODES: ThemeMode[] = ["dark", "night", "light", "paper", "system"];
 const LOCALE_MODES: LocaleMode[] = ["en", "zh-CN", "system"];
@@ -172,13 +164,7 @@ export async function patchPreferences(
     await writePreferences(next);
     return next;
   });
-  for (const listener of prefListeners) {
-    try {
-      listener(saved);
-    } catch {
-      // Listener errors must never reject preference writes.
-    }
-  }
+
   return saved;
 }
 

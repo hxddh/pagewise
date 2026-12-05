@@ -161,7 +161,3 @@ export function storeFile(
   };
 }
 
-/** Go back to the real Tauri commands. */
-export function uninstallStoreBackend(): void {
-  __setStoreBackendForTests(null);
-}

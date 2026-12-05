@@ -138,15 +138,6 @@ export function getLastMessage(messages: UIMessage[]): UIMessage | undefined {
   return messages.length > 0 ? messages[messages.length - 1] : undefined;
 }
 
-/** True while a user turn was sent but the assistant row is not in messages yet. */
-export function isAwaitingAssistantReply(
-  messages: UIMessage[],
-  busy: boolean,
-): boolean {
-  if (!busy) return false;
-  return getLastMessage(messages)?.role === "user";
-}
-
 /**
  * The assistant message currently being streamed, if any.
  * Avoids mistaking the previous turn's assistant message during a new run.
@@ -159,17 +150,6 @@ export function getInFlightAssistantMessage(
   const last = getLastMessage(messages);
   if (!last || last.role !== "assistant") return undefined;
   return last;
-}
-
-export function hasSubstantialAssistantText(
-  message: UIMessage | undefined,
-  minChars = 8,
-): boolean {
-  if (!message) return false;
-  return message.parts.some((p) => {
-    if (p.type !== "text" && p.type !== "reasoning") return false;
-    return (p.text?.trim().length ?? 0) >= minChars;
-  });
 }
 
 /** True when the assistant is visibly streaming answer text (not reasoning-only). */

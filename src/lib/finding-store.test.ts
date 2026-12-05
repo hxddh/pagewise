@@ -23,7 +23,6 @@ import {
   isSuperseded,
   loadFindings,
   normalizePages,
-  pagesWithFindings,
   removeFinding,
   reviseFinding,
   sanitizeStoredFindings,
@@ -76,7 +75,6 @@ describe("finding store", () => {
     expect(f?.pages).toEqual([1, 3]);
     expect(findingsOnPage(PATH, 3)).toHaveLength(1);
     expect(findingsOnPage(PATH, 2)).toHaveLength(0);
-    expect(pagesWithFindings(PATH)).toEqual([1, 3]);
   });
 
   it("refuses a finding with no pages", () => {

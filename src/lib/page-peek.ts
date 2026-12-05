@@ -87,8 +87,3 @@ export function isPageInView(page: number): boolean {
   return b.bottom > a.top && b.top < a.bottom && b.height > 0;
 }
 
-/** Test seam. */
-export function __resetPeeksForTests(): void {
-  for (const url of peeks.values()) URL.revokeObjectURL(url);
-  peeks.clear();
-}
