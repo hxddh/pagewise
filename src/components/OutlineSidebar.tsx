@@ -51,7 +51,10 @@ export const OutlineSidebar = memo(function OutlineSidebar({
   const tree = useMemo(() => outlineTree(outline), [outline]);
   // What the reader opened or closed by hand; everything else follows `active`.
   const [overrides, setOverrides] = useState<ReadonlyMap<number, boolean>>(new Map());
-  useEffect(() => setOverrides(new Map()), [outline]);
+  // Reset only when the headings themselves change: the parent builds a fresh array
+  // on every render, and a page turn wiped what the reader had opened or closed.
+  const outlineKey = useMemo(() => outline.map((h) => `${h.level}\u0001${h.page}\u0001${h.title}`).join("\u0002"), [outline]);
+  useEffect(() => setOverrides(new Map()), [outlineKey]);
   const rows = useMemo(() => visibleOutlineRows(tree, active, overrides), [tree, active, overrides]);
   const isOpen = useCallback(
     (i: number) => rows.open.has(i),

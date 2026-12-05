@@ -99,4 +99,16 @@ describe("a collapsible outline", () => {
     fireEvent.keyDown(intro, { key: "ArrowRight" });
     expect(titles(container)).toContain("1.1 Scope");
   });
+
+  it("keeps what the reader opened when the page turns and the outline arrives as a new array", () => {
+    // PreviewPane filters the outline afresh on every render (Codex, PR #222).
+    const { container, rerender } = render(<OutlineSidebar outline={[...book]} currentPage={1} tabs={null} onPageSelect={() => {}} />);
+    fireEvent.click(container.querySelector('[data-index="5"] .outline-fold')!);
+    expect(titles(container)).toContain("3.1 Tables");
+    rerender(<OutlineSidebar outline={[...book]} currentPage={2} tabs={null} onPageSelect={() => {}} />);
+    expect(titles(container)).toContain("3.1 Tables");
+    // A different document's headings start from the default again.
+    rerender(<OutlineSidebar outline={book.slice(0, 6)} currentPage={2} tabs={null} onPageSelect={() => {}} />);
+    expect(titles(container)).not.toContain("3.1 Tables");
+  });
 });

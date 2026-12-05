@@ -13,7 +13,9 @@
 //!     URL gets no key. Ollama never gets one;
 //!   - credential headers the webview sent are dropped first, so nothing it
 //!     names reaches a host the key is not for (a key the reader has typed but
-//!     not saved yet is passed separately, for the same origin check);
+//!     not saved yet is passed separately and goes only to the request it
+//!     came with: the page holds it already, and a new custom endpoint has no
+//!     saved address to check it against);
 //!   - the response goes back through a channel: status and headers first, so
 //!     an error body still reaches `llm-errors.ts` (a 4xx/5xx is a response,
 //!     not an error), then the body as it arrives, then an end or an error;
@@ -217,15 +219,27 @@ fn usable_key(key: &str) -> Option<String> {
     usable.then(|| key.to_string())
 }
 
+/// A key typed with this request (never for Ollama), sent with it wherever it goes.
+fn typed_key(request: &ModelRequest) -> Option<String> {
+    if request.provider == "ollama" {
+        return None;
+    }
+    request.api_key.as_deref().and_then(usable_key)
+}
+
 /// The key to send with this request, or None.
 fn resolve_key(app: &AppHandle, request: &ModelRequest, url: &Uri) -> Result<Option<String>, String> {
+    // A key the page typed itself (the connection test before saving) is one the page
+    // already holds: sending it where the page asks reveals nothing. A new custom
+    // endpoint has no saved address yet, and the origin check refused its first test,
+    // so setup could never reach the save. Only the stored key is held to the origin.
+    if let Some(typed) = typed_key(request) {
+        return Ok(Some(typed));
+    }
     let llm = llm_settings(app);
     let base = configured_base_url(llm.as_ref(), &request.provider);
     if !key_allowed_for(url, &request.provider, base.as_deref()) {
         return Ok(None);
-    }
-    if let Some(typed) = request.api_key.as_deref().and_then(usable_key) {
-        return Ok(Some(typed));
     }
     match key_source(llm.as_ref(), &request.provider) {
         KeySource::Mirror(key) => Ok(usable_key(&key)),
@@ -464,6 +478,20 @@ mod tests {
         assert_eq!(built.headers().get("x-title").unwrap(), "PageWise");
         let with_key = build_request(&r, &uri(&r.url), Some("sk-real")).unwrap().body(()).unwrap();
         assert_eq!(with_key.headers().get("authorization").unwrap(), "Bearer sk-real");
+    }
+
+    #[test]
+    fn a_typed_key_goes_to_a_new_custom_endpoint_but_never_to_ollama() {
+        // First-time setup tests a custom endpoint before it is saved (Codex, PR #222).
+        let mut r = request("https://llm.example.com/v1/chat/completions", &[]);
+        r.provider = "custom".into();
+        r.api_key = Some("sk-typed".into());
+        assert_eq!(typed_key(&r).as_deref(), Some("sk-typed"));
+        r.api_key = Some(secrets::STORED_KEY_PLACEHOLDER.into());
+        assert_eq!(typed_key(&r), None);
+        r.api_key = Some("sk-typed".into());
+        r.provider = "ollama".into();
+        assert_eq!(typed_key(&r), None);
     }
 
     #[test]
