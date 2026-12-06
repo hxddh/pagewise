@@ -179,9 +179,17 @@ function localClauseAroundQuote(passage: string, quote: string | null | undefine
     start -= 1;
   }
   let end = Math.min(normP.length, at + normQ.length);
-  while (end < normP.length && end - (at + normQ.length) < 80 && !SENT_END.test(normP[end]!)) {
-    if (normP[end] === "." && !/\d/.test(normP[end - 1] ?? "") && /\s/.test(normP[end + 1] ?? "")) break;
-    end += 1;
+  const quotedSlice = normP.slice(at, end).replace(/["'”’)\]]+\s*$/, "");
+  const quoteEndsSentence =
+    /[。！？!?\n;；]$/.test(quotedSlice) ||
+    (quotedSlice.endsWith(".") &&
+      !/\d\.$/.test(quotedSlice) &&
+      (end >= normP.length || /\s/.test(normP[end]!)));
+  if (!quoteEndsSentence) {
+    while (end < normP.length && end - (at + normQ.length) < 80 && !SENT_END.test(normP[end]!)) {
+      if (normP[end] === "." && !/\d/.test(normP[end - 1] ?? "") && /\s/.test(normP[end + 1] ?? "")) break;
+      end += 1;
+    }
   }
   return normP.slice(start, end);
 }

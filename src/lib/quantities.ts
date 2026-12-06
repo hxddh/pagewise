@@ -733,15 +733,24 @@ export function unstatedQuantities(claim: string, context: string): Quantity[] {
 }
 
 /**
- * Explicit arithmetic/derivation cues required in the claim figure's own clause
- * before `statedAsDerived` will verify a 1-step calculation against passage
- * operands (42.0). Never fires on bare factual statements so hallucinated numbers
- * cannot accidentally match sums/differences of unrelated passage figures.
+ * Explicit operation-specific arithmetic/derivation cues required in the claim
+ * figure's own clause before `statedAsDerived` will verify a 1-step calculation
+ * against passage operands (42.0). Each cue only enables its matching operation
+ * so e.g. a claimed "total" cannot pass by matching a difference, and claimed
+ * "growth" cannot pass by matching a raw ratio.
  */
-const DERIVED_CUE_RE =
-  /\b(?:total(?:ing|ling|ed|s)?|combined|sum(?:\s+of)?|altogether|in\s+total|aggregate|net\s+(?:change|increase|decrease|gain|loss|difference)|difference(?:\s+of)?|delta|spread|grew\s+by|rose\s+by|increased\s+by|up\s+by|fell\s+by|dropped\s+by|declined\s+by|decreased\s+by|down\s+by|increase\s+of|decrease\s+of|decline\s+of|growth\s+(?:of|rate)|yoy|year[- ]over[- ]year|qoq|quarter[- ]over[- ]quarter|margin|ratio|share\s+of|percentage\s+of|average|mean|times|multiple|fold)\b|合计|总计|共计|总共|相加|差额|相差|增长(?:了)?|增加(?:了)?|上升(?:了)?|下降(?:了)?|减少(?:了)?|同比|环比|涨幅|跌幅|增幅|降幅|占比|比率|比例|毛利率|净利率|利润率|平均|均值|倍/i;
-
+const SUM_CUE_RE =
+  /\b(?:total(?:ing|ling|ed|s)?|combined|sum(?:\s+of)?|altogether|in\s+total|aggregate)\b|合计|总计|共计|总共|相加|之和|总额/i;
+const DIFF_CUE_RE =
+  /\b(?:net\s+(?:change|increase|decrease|gain|loss|difference)|difference(?:\s+of)?|delta|spread|grew\s+by|rose\s+by|increased\s+by|up\s+by|fell\s+by|dropped\s+by|declined\s+by|decreased\s+by|down\s+by|increase\s+of|decrease\s+of|decline\s+of|more\s+than|less\s+than|higher\s+by|lower\s+by)\b|差额|相差|净增|净减|净额|增长(?:了)?|增加(?:了)?|上升(?:了)?|下降(?:了)?|减少(?:了)?|涨幅|跌幅|增幅|降幅/i;
+const PCT_CHANGE_CUE_RE =
+  /\b(?:grew(?:\s+by)?|growth(?:\s+(?:of|rate))?|rose(?:\s+by)?|increased?(?:\s+(?:by|of))?|up(?:\s+by)?|fell(?:\s+by)?|dropped?(?:\s+by)?|declined?(?:\s+(?:by|of))?|decreased?(?:\s+(?:by|of))?|down(?:\s+by)?|yoy|year[- ]over[- ]year|qoq|quarter[- ]over[- ]quarter|change|delta)\b|增长(?:了)?|增加(?:了)?|上升(?:了)?|下降(?:了)?|减少(?:了)?|同比|环比|涨幅|跌幅|增幅|降幅/i;
+const PCT_RATIO_CUE_RE =
+  /\b(?:margin|ratio|share(?:\s+of)?|proportion(?:\s+of)?|percentage\s+of|%\s+of|accounted\s+for|represent(?:ed|s|ing)?)\b|占比|比率|比例|比重|毛利率|净利率|利润率/i;
 const AVERAGE_CUE_RE = /\b(?:average|mean)\b|平均|均值/i;
+const SCALE_CUE_RE =
+  /\b(?:total(?:ing|ling|ed|s)?|combined|in\s+total|percent\s+of|%\s+of|times|multiple|fold)\b|合计|总计|共计|倍/i;
+const QUOTIENT_CUE_RE = /\b(?:times|multiple|fold|ratio)\b|倍|比率/i;
 const SKIP_DERIVED_DIM = new Set<Dimension>(["date", "clock", "quarter"]);
 
 function dimsCompatible(a: Dimension, b: Dimension): boolean {
@@ -757,9 +766,9 @@ function approxDerived(computed: number, target: number, isPercent: boolean): bo
 }
 
 /**
- * Verify a 1-step derived figure (`a ± b`, `a + b + c`, `(b - a) / a`, `a / b`,
- * `a × b`, or average) when the figure's own clause explicitly announces a
- * derivation/arithmetic relationship (42.0).
+ * Verify a 1-step derived figure (`a + b`, `a - b`, `a + b + c`, `(b - a) / a`,
+ * `a / b`, `a × b`, or average) strictly for the arithmetic operation explicitly
+ * announced by the figure's own clause (42.0).
  */
 export function statedAsDerived(
   q: Quantity,
@@ -769,7 +778,24 @@ export function statedAsDerived(
   if (SKIP_DERIVED_DIM.has(q.dimension)) return false;
   const text = claim.normalize("NFKC");
   const clause = clauseOf(text, q.text, q.start, q.end);
-  if (!DERIVED_CUE_RE.test(clause)) return false;
+  const allowSum = SUM_CUE_RE.test(clause);
+  const allowDiff = DIFF_CUE_RE.test(clause);
+  const allowPctChange = PCT_CHANGE_CUE_RE.test(clause);
+  const allowPctRatio = PCT_RATIO_CUE_RE.test(clause);
+  const allowAvg = AVERAGE_CUE_RE.test(clause);
+  const allowScale = SCALE_CUE_RE.test(clause);
+  const allowQuotient = QUOTIENT_CUE_RE.test(clause);
+  if (
+    !allowSum &&
+    !allowDiff &&
+    !allowPctChange &&
+    !allowPctRatio &&
+    !allowAvg &&
+    !allowScale &&
+    !allowQuotient
+  ) {
+    return false;
+  }
 
   // Deduplicate usable operands from context (cap at 24 for O(1) latency).
   const operands: Quantity[] = [];
@@ -803,51 +829,54 @@ export function statedAsDerived(
   const matchesTarget = (val: number) =>
     approxDerived(val, target, isPct) || (wantLossMag && approxDerived(val, -target, isPct));
 
-  // Pairwise 1-step arithmetic checks.
+  // Pairwise 1-step arithmetic checks, strictly gated by the claimed operation.
   for (let i = 0; i < operands.length; i += 1) {
     const a = operands[i]!;
     for (let j = i + 1; j < operands.length; j += 1) {
       const b = operands[j]!;
-      // 1. Addition & subtraction of compatible quantities
+      // 1. Addition, subtraction, or average of compatible quantities
       if (a.kind === q.kind && b.kind === q.kind && dimsCompatible(a.dimension, b.dimension) && dimsCompatible(q.dimension, a.dimension ?? b.dimension)) {
         const av = isPct ? a.value : a.base;
         const bv = isPct ? b.value : b.base;
-        if (matchesTarget(av + bv) || matchesTarget(av - bv) || matchesTarget(bv - av)) {
+        if (allowSum && matchesTarget(av + bv)) {
           return true;
         }
-        if (AVERAGE_CUE_RE.test(clause) && matchesTarget((av + bv) / 2)) {
+        if (allowDiff && (matchesTarget(av - bv) || matchesTarget(bv - av))) {
+          return true;
+        }
+        if (allowAvg && matchesTarget((av + bv) / 2)) {
           return true;
         }
       }
 
-      // 2. Percentage change `(b - a) / |a| * 100` or ratio `a / b * 100`
+      // 2. Percentage change `(b - a) / |a| * 100` vs ratio `a / b * 100`
       if (isPct && a.kind === "" && b.kind === "" && dimsCompatible(a.dimension, b.dimension)) {
         if (a.base !== 0) {
-          if (matchesTarget(((b.base - a.base) / Math.abs(a.base)) * 100)) return true;
-          if (matchesTarget((b.base / a.base) * 100)) return true;
+          if (allowPctChange && matchesTarget(((b.base - a.base) / Math.abs(a.base)) * 100)) return true;
+          if (allowPctRatio && matchesTarget((b.base / a.base) * 100)) return true;
         }
         if (b.base !== 0) {
-          if (matchesTarget(((a.base - b.base) / Math.abs(b.base)) * 100)) return true;
-          if (matchesTarget((a.base / b.base) * 100)) return true;
+          if (allowPctChange && matchesTarget(((a.base - b.base) / Math.abs(b.base)) * 100)) return true;
+          if (allowPctRatio && matchesTarget((a.base / b.base) * 100)) return true;
         }
       }
 
       // 3. Percentage of amount (`10% × $500k = $50k`) or dimensionless scaling / multiple
       if (!isPct) {
-        if (a.kind === "%" && b.kind === "" && dimsCompatible(q.dimension, b.dimension)) {
+        if (allowScale && a.kind === "%" && b.kind === "" && dimsCompatible(q.dimension, b.dimension)) {
           if (matchesTarget((a.value / 100) * b.base)) return true;
         }
-        if (b.kind === "%" && a.kind === "" && dimsCompatible(q.dimension, a.dimension)) {
+        if (allowScale && b.kind === "%" && a.kind === "" && dimsCompatible(q.dimension, a.dimension)) {
           if (matchesTarget((b.value / 100) * a.base)) return true;
         }
         if (a.kind === "" && b.kind === "") {
-          if (a.dimension === null && dimsCompatible(q.dimension, b.dimension) && matchesTarget(a.base * b.base)) {
+          if (allowScale && a.dimension === null && dimsCompatible(q.dimension, b.dimension) && matchesTarget(a.base * b.base)) {
             return true;
           }
-          if (b.dimension === null && dimsCompatible(q.dimension, a.dimension) && matchesTarget(a.base * b.base)) {
+          if (allowScale && b.dimension === null && dimsCompatible(q.dimension, a.dimension) && matchesTarget(a.base * b.base)) {
             return true;
           }
-          if (q.dimension === null && dimsCompatible(a.dimension, b.dimension)) {
+          if (allowQuotient && q.dimension === null && dimsCompatible(a.dimension, b.dimension)) {
             if (b.base !== 0 && matchesTarget(a.base / b.base)) return true;
             if (a.base !== 0 && matchesTarget(b.base / a.base)) return true;
           }
@@ -856,19 +885,21 @@ export function statedAsDerived(
     }
   }
 
-  // 4. 3-term sum for multi-installment / 3-part totals (e.g., 30% + 40% + 30% = 100%, or 3 fees).
-  const sameDimOps = operands.filter(
-    (c) => c.kind === q.kind && dimsCompatible(q.dimension, c.dimension) && (isPct ? c.value > 0 : c.base > 0),
-  );
-  if (sameDimOps.length >= 3 && sameDimOps.length <= 12) {
-    for (let i = 0; i < sameDimOps.length; i += 1) {
-      const av = isPct ? sameDimOps[i]!.value : sameDimOps[i]!.base;
-      for (let j = i + 1; j < sameDimOps.length; j += 1) {
-        const bv = isPct ? sameDimOps[j]!.value : sameDimOps[j]!.base;
-        for (let k = j + 1; k < sameDimOps.length; k += 1) {
-          const cv = isPct ? sameDimOps[k]!.value : sameDimOps[k]!.base;
-          if (matchesTarget(av + bv + cv)) return true;
-          if (AVERAGE_CUE_RE.test(clause) && matchesTarget((av + bv + cv) / 3)) return true;
+  // 4. 3-term sum / average for multi-installment totals or 3-point averages
+  if (allowSum || allowAvg) {
+    const sameDimOps = operands.filter(
+      (c) => c.kind === q.kind && dimsCompatible(q.dimension, c.dimension) && (isPct ? c.value > 0 : c.base > 0),
+    );
+    if (sameDimOps.length >= 3 && sameDimOps.length <= 12) {
+      for (let i = 0; i < sameDimOps.length; i += 1) {
+        const av = isPct ? sameDimOps[i]!.value : sameDimOps[i]!.base;
+        for (let j = i + 1; j < sameDimOps.length; j += 1) {
+          const bv = isPct ? sameDimOps[j]!.value : sameDimOps[j]!.base;
+          for (let k = j + 1; k < sameDimOps.length; k += 1) {
+            const cv = isPct ? sameDimOps[k]!.value : sameDimOps[k]!.base;
+            if (allowSum && matchesTarget(av + bv + cv)) return true;
+            if (allowAvg && matchesTarget((av + bv + cv) / 3)) return true;
+          }
         }
       }
     }

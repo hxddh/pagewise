@@ -7,6 +7,7 @@
  * so every extracted row in the matrix carries an exact page and verified quote.
  */
 import { addFinding, getFindings, type Finding, type FindingVerdict } from "./finding-store";
+import { TRUST_DOUBTFUL, TRUST_KNOWN, type Trust } from "./finding-trust";
 
 export interface PlaybookItem {
   group: string;
@@ -145,35 +146,96 @@ export function buildPlaybookPrompt(playbook: Playbook, locale: string): string 
   ].join("\n");
 }
 
+export interface DraftRecordEntry {
+  finding: Finding;
+  trust?: Trust;
+}
+
 /**
- * Build a prompt that synthesizes a clean executive memo strictly from the
- * document's active/confirmed Record findings (42.0).
+ * Build a prompt that synthesizes a clean executive memo from the document's
+ * Record entries while honoring `trustOf` (42.0). Known entries (`confirmed`,
+ * `located`, `unverified`) are listed as verified facts; doubtful entries
+ * (`stale`, `mismatch`, `unlocated`, `unreadable`, `unconfirmed`) are isolated
+ * in a re-check block so the model never presents known-invalid claims as fact.
  */
-export function buildDraftFromRecordPrompt(findings: readonly Finding[], locale: string): string {
+export function buildDraftFromRecordPrompt(
+  entries: ReadonlyArray<Finding | DraftRecordEntry>,
+  locale: string,
+): string {
   const isZh = locale === "zh-CN";
-  const lines = findings.slice(0, 40).map((f, idx) => {
-    const tag = [f.group, f.key, f.verdict ? f.verdict.toUpperCase() : ""].filter(Boolean).join(" · ");
+  const normalized: DraftRecordEntry[] = entries
+    .map((e) => ("finding" in e ? e : { finding: e, trust: undefined }))
+    .filter((e) => e.trust !== "retracted");
+
+  const known = normalized.filter((e) => !e.trust || TRUST_KNOWN.has(e.trust)).slice(0, 40);
+  const doubtful = normalized.filter((e) => e.trust && TRUST_DOUBTFUL.has(e.trust)).slice(0, 20);
+
+  const formatEntry = (e: DraftRecordEntry, idx: number) => {
+    const f = e.finding;
+    const tag = [
+      f.group,
+      f.key,
+      f.verdict ? f.verdict.toUpperCase() : "",
+      e.trust && TRUST_DOUBTFUL.has(e.trust) ? e.trust.toUpperCase() : "",
+    ]
+      .filter(Boolean)
+      .join(" · ");
     const prefix = tag ? `[${tag}] ` : "";
     const pages = f.pages.map((p) => `p${p}`).join(", ");
     const quote = f.evidence ? ` — "${f.evidence.slice(0, 180)}"` : "";
     return `${idx + 1}. ${prefix}${f.claim} (${pages}${quote})`;
-  });
+  };
+
+  const knownLines = known.map(formatEntry);
+  const doubtfulLines = doubtful.map(formatEntry);
 
   if (isZh) {
-    return [
-      "请严格基于以下已留存在「记录」中的核查结论，起草一份结构清晰、可直接发送给团队的执行备忘录（包含核心结论、关键风险/待确认事项与行动建议）。",
-      "请只使用下面列出的事实与原文依据，并在每个关键论点后保留页码与引文标注〔pN \"原文\"〕，不要引入记录之外的未核实信息：",
-      "",
-      ...lines,
-    ].join("\n");
+    const parts: string[] = [];
+    if (knownLines.length > 0) {
+      parts.push(
+        "请严格基于以下已核实的「记录」结论，起草一份结构清晰、可直接发送给团队的执行备忘录（包含核心结论、关键风险/待确认事项与行动建议）。",
+        "请只将下方「已核实条目」作为事实依据，并在每个关键论点后保留页码与引文标注〔pN \"原文\"〕，不要引入记录之外的未核实信息：",
+        "",
+        ...knownLines,
+      );
+    } else {
+      parts.push(
+        "以下「记录」条目目前均存在待复核状态（可能因文档更新、数字不一致或原文未定位）。请在起草执行备忘录之前，先调用 `read` 逐一核对原文，只将核对属实的内容写入结论，未核实项需明确标注为待确认：",
+      );
+    }
+    if (doubtfulLines.length > 0) {
+      parts.push(
+        "",
+        "以下条目存在可疑/过时/未定位标记，严禁直接当作已核实事实引用；如需纳入备忘录，请先重新 `read` 对应页码核验原文，或在「待确认事项」中如实说明其状态：",
+        "",
+        ...doubtfulLines,
+      );
+    }
+    return parts.join("\n");
   }
 
-  return [
-    "Draft a concise, executive-ready memo strictly from the verified Record entries below (Executive Summary, Key Findings, Risks / Items to Resolve, Recommended Next Steps).",
-    "Use only the facts and verbatim evidence listed below, preserving exact page citations 〔pN \"quote\"〕 for every key point without introducing unverified claims:",
-    "",
-    ...lines,
-  ].join("\n");
+  const parts: string[] = [];
+  if (knownLines.length > 0) {
+    parts.push(
+      "Draft a concise, executive-ready memo strictly from the verified Record entries below (Executive Summary, Key Findings, Risks / Items to Resolve, Recommended Next Steps).",
+      "Treat only the verified entries below as established facts, preserving exact page citations 〔pN \"quote\"〕 for every key point without introducing unverified claims:",
+      "",
+      ...knownLines,
+    );
+  } else {
+    parts.push(
+      "All active Record entries below are flagged as doubtful (stale, mismatched, or unlocated). Re-read the cited pages with `read` to verify them before drafting the executive memo, and clearly flag anything that cannot be confirmed:",
+    );
+  }
+  if (doubtfulLines.length > 0) {
+    parts.push(
+      "",
+      "Doubtful entries requiring re-verification (DO NOT present as verified facts without re-reading the cited pages first; otherwise list them under Items to Resolve with their current warning status):",
+      "",
+      ...doubtfulLines,
+    );
+  }
+  return parts.join("\n");
 }
 
 function csvCell(value: string): string {

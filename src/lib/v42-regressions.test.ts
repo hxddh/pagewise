@@ -279,4 +279,64 @@ describe("v42.0 qualitative leap regressions", () => {
     setMarkColor("/m.pdf", mark.id, "green");
     expect(getMarks("/m.pdf")[0]?.color).toBe("green");
   });
+
+  it("enforces operation-specific derived cues, stops clause expansion at terminal punctuation, and isolates doubtful findings in draft prompts (Codex #225)", () => {
+    // 1. Operation-specific derived arithmetic
+    expect(
+      unstatedQuantities("Combined fees total $40.", "Base fee is $120 and onboarding is $80."),
+    ).toHaveLength(1);
+    expect(
+      unstatedQuantities("Fee difference is $40.", "Base fee is $120 and onboarding is $80."),
+    ).toEqual([]);
+    expect(
+      unstatedQuantities("Revenue grew 120%.", "Revenue rose from $100M to $120M."),
+    ).toHaveLength(1);
+    expect(
+      unstatedQuantities("Revenue grew 20%.", "Revenue rose from $100M to $120M."),
+    ).toEqual([]);
+    expect(
+      unstatedQuantities("Current revenue represented a 120% ratio of prior revenue.", "Revenue rose from $100M to $120M."),
+    ).toEqual([]);
+
+    // 2. Terminal punctuation on a verbatim quote stops clause expansion into the next sentence
+    expect(
+      evaluateClaimAgainstPassage(
+        "Supplier shall install the equipment.",
+        "Supplier shall install the equipment. Buyer shall not disclose patient data.",
+        "Supplier shall install the equipment.",
+      ),
+    ).toEqual([]);
+
+    // 3. Trust-aware draft prompt separates doubtful findings from verified facts and excludes retracted ones
+    const verified = addFinding("/draft.pdf", {
+      pages: [1],
+      claim: "Term is 24 months.",
+      evidence: "Initial term is 24 months.",
+      stamp: "s1",
+    })!;
+    const stale = addFinding("/draft.pdf", {
+      pages: [2],
+      claim: "Cap is $1M.",
+      evidence: "Cap is $1M.",
+      stamp: "old",
+    })!;
+    const retracted = addFinding("/draft.pdf", {
+      pages: [3],
+      claim: "Retracted claim.",
+      evidence: "Retracted.",
+      stamp: "s1",
+    })!;
+    const prompt = buildDraftFromRecordPrompt(
+      [
+        { finding: verified, trust: "located" },
+        { finding: stale, trust: "stale" },
+        { finding: retracted, trust: "retracted" },
+      ],
+      "en",
+    );
+    expect(prompt).toContain("Term is 24 months.");
+    expect(prompt).toContain("Doubtful entries requiring re-verification");
+    expect(prompt).toContain("[STALE] Cap is $1M.");
+    expect(prompt).not.toContain("Retracted claim.");
+  });
 });

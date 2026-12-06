@@ -73,7 +73,11 @@ fn entry_path(dir: &Path, path_key: &str) -> PathBuf {
 }
 
 /// Read a cached `DocumentModel` when `(path, stamp)` matches on disk.
+/// Never reads persistent snapshots for session-unlocked encrypted PDFs.
 pub fn load_cached_model(dir: &Path, path_key: &str, expected_stamp: &str) -> Option<DocumentModel> {
+    if crate::doc_check::has_unlocked_session(Path::new(path_key)) {
+        return None;
+    }
     let file_path = entry_path(dir, path_key);
     let raw = std::fs::read(&file_path).ok()?;
     let mut decoder = GzDecoder::new(&raw[..]);
@@ -96,9 +100,21 @@ pub fn load_cached_model(dir: &Path, path_key: &str, expected_stamp: &str) -> Op
     Some(persisted.model)
 }
 
+/// Remove any persisted snapshot for `path_key` (e.g., when a PDF is unlocked
+/// with a session password so unencrypted text cannot linger on disk).
+pub fn remove_cached_model(dir: &Path, path_key: &str) {
+    let _guard = lock_index();
+    let dest = entry_path(dir, path_key);
+    let _ = std::fs::remove_file(dest);
+}
+
 /// Persist a parsed `DocumentModel` compressed atomically, pruning oldest entries
-/// above `MAX_INDEX_DIR_BYTES`.
+/// above `MAX_INDEX_DIR_BYTES`. Never persists session-unlocked encrypted PDFs.
 pub fn save_cached_model(dir: &Path, path_key: &str, stamp: &str, model: &DocumentModel) {
+    if crate::doc_check::has_unlocked_session(Path::new(path_key)) {
+        remove_cached_model(dir, path_key);
+        return;
+    }
     let _guard = lock_index();
     if std::fs::create_dir_all(dir).is_err() {
         return;
@@ -281,6 +297,9 @@ pub fn search_library_dir(dir: &Path, query: &str, limit: usize) -> Vec<LibraryS
         if doc.version != SCHEMA_VERSION {
             continue;
         }
+        if crate::doc_check::has_unlocked_session(Path::new(&doc.path)) {
+            continue;
+        }
         let title = doc
             .model
             .title
@@ -408,6 +427,45 @@ mod tests {
         assert_eq!(hits.len(), 1);
         assert_eq!(hits[0].page, 2);
         assert_eq!(hits[0].title, "Master Services Agreement");
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn excludes_session_unlocked_pdfs_from_persistence_and_search() {
+        let dir = std::env::temp_dir().join(format!("pagewise-doc-index-unlocked-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        let secret_path = dir.join("secret-board-pack.pdf");
+        let _ = std::fs::create_dir_all(&dir);
+        let secret_str = secret_path.to_str().unwrap();
+        let model = sample_model(
+            "Confidential Board Pack",
+            vec![("Top-secret acquisition price is $99,000,000.", 1)],
+        );
+
+        // Pre-seed a stale snapshot, then mark the document as session-unlocked.
+        save_cached_model(&dir, secret_str, "111:222", &model);
+        crate::doc_check::set_session_password(&secret_path, "secret".to_string());
+
+        assert!(
+            load_cached_model(&dir, secret_str, "111:222").is_none(),
+            "session-unlocked document must never load persistent snapshot"
+        );
+        assert!(
+            search_library_dir(&dir, "acquisition", 10).is_empty(),
+            "session-unlocked document must not leak via cross-library search"
+        );
+
+        // Saving while unlocked must purge any existing snapshot rather than persist.
+        save_cached_model(&dir, secret_str, "111:222", &model);
+        crate::doc_check::remove_session_password(&secret_path);
+        assert!(
+            load_cached_model(&dir, secret_str, "111:222").is_none(),
+            "unlocked save must not leave an unencrypted snapshot on disk after session ends"
+        );
+        assert!(
+            search_library_dir(&dir, "acquisition", 10).is_empty(),
+            "after session ends, unlocked PDF must not be searchable"
+        );
         let _ = std::fs::remove_dir_all(&dir);
     }
 }

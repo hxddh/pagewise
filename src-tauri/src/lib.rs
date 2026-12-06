@@ -248,15 +248,19 @@ async fn open_document_cmd(
     let watcher_clone = watcher.inner().clone();
     tauri::async_runtime::spawn_blocking(move || {
         // Fast path (<10 ms reopen): serve compressed persistent snapshot when
-        // `(path, mtime:size)` matches on disk (42.0).
+        // `(path, mtime:size)` matches on disk (42.0). Never read or write
+        // persistent snapshots for session-unlocked encrypted PDFs.
+        let session_unlocked = doc_check::has_unlocked_session(&canon_for_watch);
         let current_stamp = std::fs::metadata(&canon_for_watch)
             .ok()
             .and_then(|m| doc_check::stamp_of_meta(&m).ok());
         let index_dir = doc_index::app_index_dir(&app);
-        if let (Some(dir), Some(stamp)) = (index_dir.as_ref(), current_stamp.as_deref()) {
-            if let Some(cached) = doc_index::load_cached_model(dir, &canon_str, stamp) {
-                watcher_clone.watch(&app, canon_for_watch, stamp.to_string());
-                return Ok(cached);
+        if !session_unlocked {
+            if let (Some(dir), Some(stamp)) = (index_dir.as_ref(), current_stamp.as_deref()) {
+                if let Some(cached) = doc_index::load_cached_model(dir, &canon_str, stamp) {
+                    watcher_clone.watch(&app, canon_for_watch, stamp.to_string());
+                    return Ok(cached);
+                }
             }
         }
         let model = run_blocking_pdf(|| inspect::open_document(&canon_str))?;
@@ -265,12 +269,16 @@ async fn open_document_cmd(
         // change (v31 R-07). The front end re-arms with the stamp it commits.
         if let Some(stamp) = inspect::cached_stamp(&canon_str) {
             if let Some(dir) = index_dir {
-                let path_key = canon_str.clone();
-                let stamp_copy = stamp.clone();
-                let model_copy = model.clone();
-                std::thread::spawn(move || {
-                    doc_index::save_cached_model(&dir, &path_key, &stamp_copy, &model_copy);
-                });
+                if doc_check::has_unlocked_session(&canon_for_watch) {
+                    doc_index::remove_cached_model(&dir, &canon_str);
+                } else {
+                    let path_key = canon_str.clone();
+                    let stamp_copy = stamp.clone();
+                    let model_copy = model.clone();
+                    std::thread::spawn(move || {
+                        doc_index::save_cached_model(&dir, &path_key, &stamp_copy, &model_copy);
+                    });
+                }
             }
             watcher_clone.watch(&app, canon_for_watch, stamp);
         }
@@ -605,11 +613,16 @@ fn read_file_with_cancel(
 async fn unlock_pdf_cmd(
     path: String,
     password: String,
+    app: tauri::AppHandle,
     allowed: State<'_, AllowedPaths>,
 ) -> Result<(), String> {
     let canon = ensure_allowed(&allowed, &path)?;
     tauri::async_runtime::spawn_blocking(move || {
-        run_blocking_pdf(|| inspect::unlock_pdf(&canon, &password))
+        run_blocking_pdf(|| inspect::unlock_pdf(&canon, &password))?;
+        if let (Some(dir), Some(path_str)) = (doc_index::app_index_dir(&app), canon.to_str()) {
+            doc_index::remove_cached_model(&dir, path_str);
+        }
+        Ok(())
     })
     .await
     .map_err(|e| format!("Task join failed: {e}"))?

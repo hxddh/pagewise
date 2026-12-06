@@ -276,7 +276,7 @@ impl CoreMlOcrEngine {
             page: page.page(),
             width: w,
             height: h,
-            to_pdf: coefficients(page.transform()),
+            to_pdf: coefficients(&page.transform()),
             lines,
             confidence,
             ms: 0,

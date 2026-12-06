@@ -384,7 +384,22 @@ export const RecordPanel = memo(function RecordPanel({
               variant="ghost"
               size="sm"
               className="record-draft-btn"
-              onClick={() => onRunPrompt(buildDraftFromRecordPrompt(activeList, locale))}
+              onClick={() => {
+                const draftEntries = activeList
+                  .map((finding) => ({
+                    finding,
+                    trust: trustOf(finding, {
+                      stamp,
+                      totalPages,
+                      all,
+                      placement: cachedPlacement(path, finding.id),
+                    }),
+                  }))
+                  .filter((e) => e.trust !== "retracted");
+                if (draftEntries.length > 0) {
+                  onRunPrompt(buildDraftFromRecordPrompt(draftEntries, locale));
+                }
+              }}
             >
               <FilePenLine size={13} aria-hidden />
               {t("record.draftFromRecord")}
