@@ -130,6 +130,8 @@ describe("v41 regressions — WP3 citations, verification, quantities & search",
     expect(unstatedQuantities("Threshold is 100 units.", "Threshold is 100,000 units.").length).toBeGreaterThan(0);
     expect(unstatedQuantities("保证金为500元", "保证金为人民币500元整")).toEqual([]);
     expect(quantities("Revenue rose 5% while margin fell 5%").map((q) => q.start)).toEqual([13, 34]);
+    // Sentence boundaries prevent an earlier decline sentence from excusing a later positive claim.
+    expect(unstatedQuantities("收入下降5%。利润增长7%", "Revenue: -5%; Profit: -7%").map((q) => q.text)).toEqual(["7%"]);
   });
 
   it("locates concise 4-character CJK quotes without marking them tooShort", () => {
@@ -152,6 +154,19 @@ describe("v41 regressions — WP3 citations, verification, quantities & search",
     expect(passage).toContain("in $ millions");
     expect(passage).toContain("2025");
     expect(passage).toContain("42.5");
+
+    // Headerless table: topmost data row with arbitrary numeric figures must NOT bleed into Profit row.
+    const headerless = [
+      run("Revenue", 72, 700, 90, 12),
+      run("100", 220, 700, 60, 12),
+      run("200", 320, 700, 60, 12),
+      run("Profit", 72, 680, 90, 12),
+      run("10", 220, 680, 60, 12),
+      run("20", 320, 680, 60, 12),
+    ];
+    const profitPassage = passageAround(headerless, [headerless[3]!.rect]);
+    expect(profitPassage).not.toContain("200");
+    expect(profitPassage).toContain("Profit 10 20");
   });
 
   it("detects uncited factual answers, skips refusals, and replaces uncited answers cleanly in fixCitations", () => {

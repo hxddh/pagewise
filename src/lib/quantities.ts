@@ -564,14 +564,16 @@ const LOSS_DIRECTION =
   /\b(?:loss(?:es)?|lost|declin(?:e|ed|es|ing)|decreas(?:e|ed|es|ing)|fell|fall(?:s|en|ing)?|dropp(?:ed|ing)|drops?|deficit|shortfall|negative|down|lower|reduc(?:ed|tion|ing)|shr[ai]nk|shrunk|contract(?:ed|ion)|slump(?:ed)?|plunged?|tumbled?)\b|亏损|亏|下降|减少|下滑|下跌|降低|回落|缩减|萎缩|负增长|跌/i;
 
 /** The clause of `text` (between , ; : and sentence ends) that holds `figure`; the whole text when it is not found. */
-function clauseOf(text: string, figure: string): string {
-  const at = text.indexOf(figure.normalize("NFKC"));
+function clauseOf(text: string, figure: string, startAt?: number, endAt?: number): string {
+  const at = startAt !== undefined ? startAt : text.indexOf(figure.normalize("NFKC"));
   if (at < 0) return text;
-  const BOUNDARY = /[,;:，；：。!?！？]/;
+  const BOUNDARY = /[,;:，；：。!?！？\n]/;
+  const isSentenceDot = (idx: number) =>
+    text[idx] === "." && (!/\d/.test(text[idx - 1] ?? "") || !/\d/.test(text[idx + 1] ?? ""));
   let start = at;
-  while (start > 0 && !BOUNDARY.test(text[start - 1]!)) start -= 1;
-  let end = at + figure.length;
-  while (end < text.length && !BOUNDARY.test(text[end]!)) end += 1;
+  while (start > 0 && !BOUNDARY.test(text[start - 1]!) && !isSentenceDot(start - 1)) start -= 1;
+  let end = endAt !== undefined ? endAt : at + figure.length;
+  while (end < text.length && !BOUNDARY.test(text[end]!) && !isSentenceDot(end)) end += 1;
   return text.slice(start, end);
 }
 
@@ -660,25 +662,7 @@ export function unstatedQuantities(claim: string, context: string): Quantity[] {
 export function statedAsLoss(q: Quantity, claim: string, context: readonly Quantity[]): boolean {
   const text = claim.normalize("NFKC");
   const at = q.start !== undefined ? q.start : text.indexOf(q.text);
-  const clause =
-    q.start !== undefined
-      ? (() => {
-          const before = text.slice(0, q.start);
-          const after = text.slice(q.end ?? q.start + q.text.length);
-          const start = Math.max(
-            before.lastIndexOf(","),
-            before.lastIndexOf(";"),
-            before.lastIndexOf(":"),
-            before.lastIndexOf("，"),
-            before.lastIndexOf("；"),
-            before.lastIndexOf("："),
-            before.lastIndexOf("\n"),
-          );
-          const endMatch = /[,;:，；：\n]/.exec(after);
-          const end = endMatch ? (q.end ?? q.start + q.text.length) + endMatch.index : text.length;
-          return text.slice(start + 1, end);
-        })()
-      : clauseOf(text, q.text);
+  const clause = clauseOf(text, q.text, q.start, q.end);
   return (
     q.value > 0 &&
     !(at >= 0 && DESTINATION_BEFORE.test(text.slice(0, at))) &&

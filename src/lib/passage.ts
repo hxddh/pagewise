@@ -79,6 +79,20 @@ function isSingleTableRowSeed(items: readonly TextItemRect[], seedIndices: Reado
   });
 }
 
+const HEADER_PERIOD_RE =
+  /^(?:FY\s*)?(?:19|20)\d{2}(?:[年年度]|[-–/]\d{2,4})?$|^Q[1-4](?:\s*(?:FY\s*)?(?:19|20)?\d{2})?$|^H[12](?:\s*(?:FY\s*)?(?:19|20)?\d{2})?$/i;
+
+function isTableHeaderRow(items: readonly TextItemRect[], ref: PdfRect): boolean {
+  const rowItems = items.filter((it) => sameRowBand(it.rect, ref) && it.text.trim().length > 0);
+  if (rowItems.length < 2) return false;
+  // Genuine column headers hold labels and/or fiscal periods (2024, FY2025, Q1 2025),
+  // never arbitrary numeric data values (100, $5,000, 30 days) from a headerless data row (41.0).
+  return rowItems.every((it) => {
+    const t = it.text.trim();
+    return !/\d/.test(t) || HEADER_PERIOD_RE.test(t);
+  });
+}
+
 export function passageAround(items: readonly TextItemRect[], rects: readonly PdfRect[]): string {
   const inBlock = new Set<number>();
   items.forEach((it, i) => {
@@ -126,7 +140,7 @@ export function passageAround(items: readonly TextItemRect[], rects: readonly Pd
     }
     if (headerRowY > seedRect.y) {
       const headerRef = items.find((it) => Math.abs(it.rect.y - headerRowY) <= 1)?.rect;
-      if (headerRef) {
+      if (headerRef && isTableHeaderRow(items, headerRef)) {
         items.forEach((it, i) => {
           if (inBlock.size < MAX_RUNS && sameRowBand(it.rect, headerRef)) inBlock.add(i);
         });
