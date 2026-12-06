@@ -34,7 +34,44 @@ export function takeLookImage(toolCallId: string): { page: number; bytes: Uint8A
   return image;
 }
 
-import { getPageGeometry } from "../../pdf";
+import { getPageGeometry, type PageGeometry } from "../../pdf";
+
+/**
+ * Convert a normalized `[x0, y0, x1, y1]` (0–1000 top-left viewport space)
+ * crop box into PDF user-space bounds `{ x, y, width, height }` by mapping all
+ * four viewport corners through `geom.toPdfPoint` (handles `/Rotate 90/180/270`
+ * and non-zero CropBox origins).
+ */
+export function cropToPdfRect(
+  geom: Pick<PageGeometry, "viewportWidth" | "viewportHeight" | "toPdfPoint">,
+  crop: readonly [number, number, number, number],
+): { x: number; y: number; width: number; height: number } {
+  const [cx0, cy0, cx1, cy1] = crop;
+  const x0 = Math.min(cx0, cx1) / 1000;
+  const y0 = Math.min(cy0, cy1) / 1000;
+  const x1 = Math.max(cx0, cx1) / 1000;
+  const y1 = Math.max(cy0, cy1) / 1000;
+  if (x1 - x0 < 0.02 || y1 - y0 < 0.02) {
+    throw new Error("Crop box is too small; span at least 20 units on both axes.");
+  }
+  const vx0 = x0 * geom.viewportWidth;
+  const vy0 = y0 * geom.viewportHeight;
+  const vx1 = x1 * geom.viewportWidth;
+  const vy1 = y1 * geom.viewportHeight;
+  const corners = [
+    geom.toPdfPoint(vx0, vy0),
+    geom.toPdfPoint(vx1, vy0),
+    geom.toPdfPoint(vx0, vy1),
+    geom.toPdfPoint(vx1, vy1),
+  ];
+  const xs = corners.map((c) => c[0]);
+  const ys = corners.map((c) => c[1]);
+  const minX = Math.min(...xs);
+  const maxX = Math.max(...xs);
+  const minY = Math.min(...ys);
+  const maxY = Math.max(...ys);
+  return { x: minX, y: minY, width: maxX - minX, height: maxY - minY };
+}
 
 /**
  * The `look` tool (v33/42.0): see a page, a figure, a normalized crop zoom, or the reader's boxed region.
@@ -84,21 +121,8 @@ export function createLookTool(
           rect = await viewRectToPdfRect(path, page, sel.pdfRect);
           target = "selection";
         } else if (crop) {
-          const [cx0, cy0, cx1, cy1] = crop;
-          const x0 = Math.min(cx0, cx1) / 1000;
-          const y0 = Math.min(cy0, cy1) / 1000;
-          const x1 = Math.max(cx0, cx1) / 1000;
-          const y1 = Math.max(cy0, cy1) / 1000;
-          if (x1 - x0 < 0.02 || y1 - y0 < 0.02) {
-            throw new Error("Crop box is too small; span at least 20 units on both axes.");
-          }
           const geom = await getPageGeometry(path, page);
-          rect = await viewRectToPdfRect(path, page, {
-            x: x0 * geom.viewportWidth,
-            y: y0 * geom.viewportHeight,
-            width: (x1 - x0) * geom.viewportWidth,
-            height: (y1 - y0) * geom.viewportHeight,
-          });
+          rect = cropToPdfRect(geom, crop);
           target = "crop";
         } else if (figure !== undefined) {
           const f = figures[figure - 1];

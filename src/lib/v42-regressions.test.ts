@@ -33,6 +33,7 @@ import {
   setMarkColor,
 } from "./mark-store";
 import { markAnnotations } from "./export-annotated";
+import { cropToPdfRect } from "./agent-tools/tools/look";
 import type { TextItemRect } from "./types";
 
 function run(text: string, x: number, y: number, width = 120, height = 12): TextItemRect {
@@ -338,5 +339,48 @@ describe("v42.0 qualitative leap regressions", () => {
     expect(prompt).toContain("Doubtful entries requiring re-verification");
     expect(prompt).toContain("[STALE] Cap is $1M.");
     expect(prompt).not.toContain("Retracted claim.");
+
+    // 4. Passive-voice recipient must NOT trigger false role swap
+    expect(
+      evaluateClaimAgainstPassage(
+        "Buyer shall be paid $100 by Seller.",
+        "Seller shall pay Buyer $100.",
+        "Seller shall pay Buyer $100.",
+      ),
+    ).toEqual([]);
+    expect(
+      evaluateClaimAgainstPassage(
+        "Buyer shall pay Seller $100.",
+        "Seller shall pay Buyer $100.",
+        "Seller shall pay Buyer $100.",
+      ).length,
+    ).toBeGreaterThan(0);
+    expect(
+      evaluateClaimAgainstPassage(
+        "甲方应由乙方赔偿损失",
+        "乙方应赔偿甲方全部直接损失。",
+        "乙方应赔偿甲方全部直接损失。",
+      ),
+    ).toEqual([]);
+
+    // 5. Rotated 90° page crop maps viewport corners through geom.toPdfPoint
+    // 612x792 PDF page rotated 90° CW has viewport 792x612 with toPdfPoint(vx, vy) = [vy, vx]
+    const rotatedGeom = {
+      viewportWidth: 792,
+      viewportHeight: 612,
+      toPdfPoint: (vx: number, vy: number): [number, number] => [vy, vx],
+    };
+    expect(cropToPdfRect(rotatedGeom, [0, 0, 1000, 1000])).toEqual({
+      x: 0,
+      y: 0,
+      width: 612,
+      height: 792,
+    });
+    expect(cropToPdfRect(rotatedGeom, [0, 500, 500, 1000])).toEqual({
+      x: 306,
+      y: 0,
+      width: 306,
+      height: 396,
+    });
   });
 });

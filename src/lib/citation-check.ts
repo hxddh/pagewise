@@ -228,10 +228,12 @@ function isActiveObligationSubject(text: string, role: string): boolean {
   const isCjk = /[\u4e00-\u9fff]/.test(role);
   const r = escapeRe(role);
   if (isCjk) {
-    return new RegExp(`${r}(?:[（(][^）)]{1,12}[）)])?\\s*(?:应|应当|须|必须|负责|承担|支付|赔偿|保证|有权)`).test(text);
+    return new RegExp(
+      `${r}(?:[（(][^）)]{1,12}[）)])?\\s*(?:(?:应|应当|须|必须)(?!\\s*(?:由|被|获得|享有|收到|接收))|负责|承担|支付|赔偿|保证)`,
+    ).test(text);
   }
   return new RegExp(
-    `\\b${r}\\b(?:\\s*\\([^)]{1,18}\\))?\\s+(?:shall|must|agrees?\\s+to|is\\s+(?:responsible|liable)\\s+for|bears?|pays?|has\\s+to|needs?\\s+to|will\\s+(?:pay|bear|reimburse|indemnify))`,
+    `\\b${r}\\b(?:\\s*\\([^)]{1,18}\\))?\\s+(?:(?:shall|must)(?!\\s+(?:be\\b|receive\\b|obtain\\b|get\\b|have\\s+the\\s+right\\b))|agrees?\\s+to(?!\\s+be\\b)|is\\s+(?:responsible|liable)\\s+for|bears?|pays?|has\\s+to(?!\\s+be\\b)|needs?\\s+to(?!\\s+be\\b)|will\\s+(?:pay|bear|reimburse|indemnify))`,
     "i",
   ).test(text);
 }

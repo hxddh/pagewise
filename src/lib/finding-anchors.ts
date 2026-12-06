@@ -109,6 +109,26 @@ async function recognisedRuns(path: string, page: number): Promise<PageRuns | nu
 
 const itemCache = new Map<string, Promise<PageRuns>>();
 const placementCache = new Map<string, FindingPlacement>();
+const placementListeners = new Set<() => void>();
+let placementRev = 0;
+
+function emitPlacementChange(): void {
+  placementRev += 1;
+  for (const fn of placementListeners) fn();
+}
+
+/** Subscribe to finding placement cache updates (for `useSyncExternalStore`). */
+export function subscribePlacements(listener: () => void): () => void {
+  placementListeners.add(listener);
+  return () => {
+    placementListeners.delete(listener);
+  };
+}
+
+/** Monotonic revision bumped whenever a finding placement resolves or clears. */
+export function placementsRevision(): number {
+  return placementRev;
+}
 
 function key(path: string, page: number | string): string {
   return `${path} ${page}`;
@@ -155,12 +175,22 @@ export function pageRuns(path: string, page: number): Promise<PageRuns> {
 export function clearFindingAnchors(path?: string): void {
   if (path === undefined) {
     itemCache.clear();
-    placementCache.clear();
+    if (placementCache.size > 0) {
+      placementCache.clear();
+      emitPlacementChange();
+    }
     return;
   }
   const prefix = `${path} `;
   for (const k of [...itemCache.keys()]) if (k.startsWith(prefix)) itemCache.delete(k);
-  for (const k of [...placementCache.keys()]) if (k.startsWith(prefix)) placementCache.delete(k);
+  let removed = false;
+  for (const k of [...placementCache.keys()]) {
+    if (k.startsWith(prefix)) {
+      placementCache.delete(k);
+      removed = true;
+    }
+  }
+  if (removed) emitPlacementChange();
 }
 
 // Runs and placements built from words OCR has since replaced (22.0).
@@ -195,6 +225,7 @@ export function cachedPlacement(path: string, findingId: string): FindingPlaceme
 export async function placeFinding(path: string, finding: Finding): Promise<FindingPlacement> {
   const placement = await resolvePlacement(path, finding);
   placementCache.set(key(path, finding.id), placement);
+  emitPlacementChange();
   return placement;
 }
 

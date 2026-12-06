@@ -1,4 +1,4 @@
-import { memo, useEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode } from "react";
+import { memo, useEffect, useMemo, useRef, useState, useSyncExternalStore, type CSSProperties, type ReactNode } from "react";
 import {
   AlertTriangle,
   Check,
@@ -33,7 +33,7 @@ import {
   setFindingStruck,
   type Finding,
 } from "../lib/finding-store";
-import { cachedPlacement } from "../lib/finding-anchors";
+import { cachedPlacement, placementsRevision, subscribePlacements } from "../lib/finding-anchors";
 import { getMarks, marksAreStale, removeMark, restoreMark, type Mark } from "../lib/mark-store";
 import { useFindingPlacement } from "../hooks/useFindingPlacement";
 import { trustNeedsReader, trustOf, type Trust } from "../lib/finding-trust";
@@ -255,8 +255,11 @@ export const RecordPanel = memo(function RecordPanel({
     return getFindings(path);
   }, [path, revision]);
 
+  const placementRev = useSyncExternalStore(subscribePlacements, placementsRevision);
+
   const { rows, total, hasControls, shownMarks, activeList, unconfirmedLocatedIds, hasStructured } = useMemo(() => {
     void revision;
+    void placementRev;
     const allFindings = all;
     const allMarks = getMarks(path);
     const active = allFindings.filter((f) => !f.struck && !isSuperseded(allFindings, f.id));
@@ -320,7 +323,7 @@ export const RecordPanel = memo(function RecordPanel({
       unconfirmedLocatedIds: unconfirmedLocated,
       hasStructured: structured,
     };
-  }, [path, revision, all, filter, thisPageOnly, filterMode, currentPage, stamp, totalPages]);
+  }, [path, revision, placementRev, all, filter, thisPageOnly, filterMode, currentPage, stamp, totalPages]);
 
   const exportStructured = async (format: "csv" | "json") => {
     const targetRows = rows.filter((f) => !f.struck && !isSuperseded(all, f.id));
