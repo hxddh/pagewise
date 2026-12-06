@@ -1,4 +1,5 @@
 import { describe, expect, it, vi } from "vitest";
+import { stopWhenFor } from "./agent";
 import { answerSentences } from "./answer-sentences";
 import { withClaim, type CitationCheck } from "./citation-check";
 import { extractCitations, extractMalformedCitations, hideOpenCitation, sentenceBefore } from "./citations";
@@ -42,6 +43,23 @@ describe("v41 regressions — WP2 stepReasoning", () => {
     expect(stepReasoning(settings, "high", 0, false, true)).toBe("high");
     expect(stepReasoning(settings, "high", 2, false, true)).toBe("high");
     expect(stepReasoning(settings, "high", 2, true, false)).toBe("high");
+  });
+
+  it("exempts resumable outline({ sections: true }) progress from stopWhenFor meta-tool termination", () => {
+    const [, stopMetaLoop] = stopWhenFor(() => 20);
+    const resumableSteps = [1, 2, 3].map(() => ({
+      toolCalls: [{ toolName: "outline" }],
+      toolResults: [{ toolName: "outline", output: { sectionMapNote: "3 sections not summarised yet." } }],
+      text: "",
+    }));
+    expect(stopMetaLoop!({ steps: resumableSteps } as never)).toBe(false);
+
+    const stalledSteps = [1, 2, 3].map(() => ({
+      toolCalls: [{ toolName: "outline" }],
+      toolResults: [{ toolName: "outline", output: { sections: [] } }],
+      text: "",
+    }));
+    expect(stopMetaLoop!({ steps: stalledSteps } as never)).toBe(true);
   });
 });
 

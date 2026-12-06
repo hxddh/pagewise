@@ -453,22 +453,27 @@ pub fn paths_in(dir: &Path) -> OcrPaths {
 
 static LAST_RENDERABLE: Mutex<Option<(usize, u64, Option<Arc<Vec<u8>>>)>> = Mutex::new(None);
 
-/// O(1) snapshot key: hashes length plus head, middle, and tail 4 KiB slices
-/// instead of re-hashing up to 256 MiB on every page call (41.0).
-fn fast_snapshot_key(bytes: &[u8]) -> (usize, u64) {
-    use std::hash::{Hash, Hasher};
-    const SAMPLE: usize = 4096;
-    let mut hasher = std::collections::hash_map::DefaultHasher::new();
-    bytes.len().hash(&mut hasher);
-    if bytes.len() <= SAMPLE * 3 {
-        bytes.hash(&mut hasher);
-    } else {
-        let mid = bytes.len() / 2 - SAMPLE / 2;
-        bytes[..SAMPLE].hash(&mut hasher);
-        bytes[mid..mid + SAMPLE].hash(&mut hasher);
-        bytes[bytes.len() - SAMPLE..].hash(&mut hasher);
+/// Fast full-content digest (u64 word-wise mixing over every byte) so
+/// same-length edits anywhere inside a PDF invalidate the repaired-bytes cache
+/// without paying SipHash's byte-by-byte overhead (41.0).
+fn full_content_key(bytes: &[u8]) -> (usize, u64) {
+    const P1: u64 = 0x9E37_79B1_85EB_CA87;
+    const P2: u64 = 0xC2B2_AE3D_27D4_EB4F;
+    let mut h = (bytes.len() as u64).wrapping_mul(P1) ^ P2;
+    let mut chunks = bytes.chunks_exact(8);
+    for c in &mut chunks {
+        let word = u64::from_le_bytes([c[0], c[1], c[2], c[3], c[4], c[5], c[6], c[7]]);
+        h ^= word.wrapping_mul(P2);
+        h = h.rotate_left(27).wrapping_mul(P1);
     }
-    (bytes.len(), hasher.finish())
+    for &b in chunks.remainder() {
+        h ^= (b as u64).wrapping_mul(P2);
+        h = h.rotate_left(11).wrapping_mul(P1);
+    }
+    h ^= h >> 33;
+    h = h.wrapping_mul(0xFF51_AFD7_ED55_8CCD);
+    h ^= h >> 33;
+    (bytes.len(), h)
 }
 
 /// Release the cached repaired PDF snapshot (including any decrypted password-protected
@@ -482,7 +487,7 @@ pub fn clear_renderable_cache() {
 /// The bytes PDFium should render for OCR (v35): the document with pdf-inspector's
 /// zero-area form `/BBox` repair applied, when one of its forms needs it.
 fn renderable(bytes: &[u8]) -> Option<Arc<Vec<u8>>> {
-    let key = fast_snapshot_key(bytes);
+    let key = full_content_key(bytes);
     if let Ok(last) = LAST_RENDERABLE.lock() {
         if let Some((len, hash, repaired)) = last.as_ref() {
             if (*len, *hash) == key {
@@ -808,6 +813,14 @@ mod tests {
         let read = ocr.pdf_pages(&bytes, &[1], 150.0).unwrap();
         let text: String = read[0].lines.iter().map(|l| l.text.clone()).collect::<Vec<_>>().join(" ");
         assert!(text.contains("4217"), "OCR read: {text:?}");
+    }
+
+    #[test]
+    fn full_content_key_detects_mid_buffer_same_length_edit() {
+        let a = vec![0x42u8; 32 * 1024];
+        let mut b = a.clone();
+        b[7777] ^= 0x01;
+        assert_ne!(full_content_key(&a), full_content_key(&b));
     }
 }
 

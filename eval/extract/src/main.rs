@@ -20,6 +20,9 @@ mod annotate;
 #[path = "../../../src-tauri/src/doc_check.rs"]
 mod doc_check;
 #[allow(dead_code)]
+#[path = "../../../src-tauri/src/fs_atomic.rs"]
+mod fs_atomic;
+#[allow(dead_code)]
 #[path = "../../../src-tauri/src/ocr_native.rs"]
 mod ocr_native;
 

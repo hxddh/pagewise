@@ -142,6 +142,7 @@ function toMetaLoopSnapshot(steps: ReadonlyArray<{ toolCalls: ReadonlyArray<unkn
 }
 
 const stopMetaToolLoop: StopCondition<any, any> = ({ steps }) =>
+  !isResumableOutlineProgress(steps[steps.length - 1]) &&
   isMetaToolOnlyLoop(toMetaLoopSnapshot(steps));
 
 /**
