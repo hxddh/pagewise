@@ -181,6 +181,9 @@ describe("v41 regressions — WP3 citations, verification, quantities & search",
     expect(replaceSentence(row, '〔p2 "12 months"〕', '| 36 months | extra |')).toBe(
       '| Warranty | 36 months / extra | Notes |',
     );
+    expect(replaceSentence(row, '〔p2 "12 months"〕', '36 months 〔p2 "Revenue | 42.5"〕')).toBe(
+      '| Warranty | 36 months 〔p2 "Revenue | 42.5"〕 | Notes |',
+    );
     expect(replaceSentence(row, '〔p2 "12 months"〕', "")).toBe("| Warranty | — | Notes |");
   });
 

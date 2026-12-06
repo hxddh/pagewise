@@ -16,6 +16,7 @@ let gates: Array<() => void> = [];
 const release = () => gates.shift()?.();
 /** Whether `ocr_cache_write` fails. */
 let writes: "ok" | "fail" = "ok";
+let failPage: number | null = null;
 const calls: Array<{ cmd: string; args: Record<string, unknown> }> = [];
 vi.mock("../invoke-cmd", () => ({
   invokeCmd: vi.fn(async (cmd: string, args: Record<string, unknown> = {}) => {
@@ -27,6 +28,7 @@ vi.mock("../invoke-cmd", () => ({
     if (cmd === "ocr_native_page" && hang) return new Promise(() => {});
     if (cmd === "ocr_native_page" && gated) await new Promise<void>((r) => gates.push(r));
     if (cmd === "ocr_native_page") {
+      if (failPage !== null && args.page === failPage) throw new Error("oversized bitmap");
       // One line, 200 px wide at 200 dpi on a Letter page: pixel → PDF as pdf.js would.
       const s = 72 / 200;
       return {
@@ -41,8 +43,10 @@ vi.mock("../invoke-cmd", () => ({
     }
     if (cmd === "ocr_native_pages") {
       if (gated) await new Promise<void>((r) => gates.push(r));
+      const pages = args.pages as number[];
+      if (failPage !== null && pages.includes(failPage)) throw new Error("oversized bitmap");
       const s = 72 / 200;
-      return (args.pages as number[]).map((page) => ({
+      return pages.map((page) => ({
         page,
         width: 1700,
         height: 2200,
@@ -77,6 +81,7 @@ beforeEach(() => {
   gated = false;
   gates = [];
   writes = "ok";
+  failPage = null;
   committed.stamp = "stamp-1";
   __resetOcrServiceForTests();
   __resetNativeOcrForTests();
@@ -311,6 +316,28 @@ describe("background PDF batching (41.0)", () => {
     ]);
     const batchCall = calls.find((c) => c.cmd === "ocr_native_pages");
     expect(batchCall?.args).toMatchObject({ path: PATH, pages: [2, 3, 4], dpi: 300 });
+  });
+
+  it("retries healthy pages individually when one page in a batch fails with a non-timeout error", async () => {
+    await restoreOcr(PATH, ID);
+    gated = true;
+    failPage = 3;
+    const p1 = ocrPage(PATH, 1, { background: true });
+    const p2 = ocrPage(PATH, 2, { background: true });
+    const p3 = ocrPage(PATH, 3, { background: true });
+    const p4 = ocrPage(PATH, 4, { background: true });
+    // Release p1, then batch [2,3,4] (throws), then fallback single calls for 2, 3, 4.
+    for (let i = 0; i < 5; i += 1) {
+      await vi.waitFor(() => expect(gates.length).toBeGreaterThanOrEqual(1));
+      release();
+    }
+    const results = await Promise.all([p1, p2, p3, p4]);
+    expect(results.map((r) => r?.text ?? null)).toEqual([
+      "Native reading here",
+      "Native reading here",
+      null,
+      "Native reading here",
+    ]);
   });
 });
 

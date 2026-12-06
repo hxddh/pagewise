@@ -212,6 +212,7 @@ async function runBatchJobs(path: string, batch: Job[]): Promise<void> {
   const pages = batch.map((j) => j.page!);
   let results = new Map<number, OcrPage>();
   const started = performance.now();
+  let batchFailed = false;
   try {
     if (await checkEngine()) {
       results = await withPageTimeout(
@@ -220,7 +221,21 @@ async function runBatchJobs(path: string, batch: Job[]): Promise<void> {
       );
     }
   } catch (err) {
+    batchFailed = true;
     if (import.meta.env.DEV) console.warn(`[ocr] batch pages ${pages.join(",")}:`, err);
+  }
+  // One unrenderable page must not discard healthy neighbors in the same batch:
+  // on non-timeout errors (`native !== false`), retry each page individually (41.0).
+  if (batchFailed && ocrEnabled() && docs.has(path)) {
+    for (const job of batch) {
+      if (job.signal?.aborted || !docs.has(path) || !ocrEnabled()) continue;
+      try {
+        const one = await recognize(path, job.page!);
+        if (one) results.set(job.page!, one);
+      } catch (err) {
+        if (import.meta.env.DEV) console.warn(`[ocr] fallback page ${job.page}:`, err);
+      }
+    }
   }
   const perPageMs = (performance.now() - started) / Math.max(1, batch.length);
   for (const job of batch) {

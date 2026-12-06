@@ -354,8 +354,9 @@ function replaceSentenceAt(text: string, raw: string, sentence: string, at: numb
     // The spaces trimmed after the sentence went with it: offsets past them shift by them too.
     return { text: b + sep + a, start: b.length, oldEnd: end + (after.length - a.length), newEnd: b.length + sep.length };
   }
-  // Never inject raw `|` inside a Markdown table cell when the model returned a full row (41.0).
-  const safeSentence = inTableCell ? sentence.replace(/^\||\|$/g, "").replace(/\s*\|\s*/g, " / ").trim() : sentence;
+  // Never inject raw `|` inside a Markdown table cell when the model returned a full row,
+  // while preserving verbatim pipes inside citation quotes and escaped `\|` delimiters (41.0).
+  const safeSentence = inTableCell ? sanitizeTableCell(sentence) : sentence;
   // A space between Latin sentences; none after CJK, whose sentences run on.
   const gap = after && !/^[\s|]/.test(after) && !/[\u3000-\u303f\u4e00-\u9fff\uff00-\uffef]$/.test(safeSentence) ? " " : "";
   return {
@@ -364,4 +365,19 @@ function replaceSentenceAt(text: string, raw: string, sentence: string, at: numb
     oldEnd: end,
     newEnd: before.length + safeSentence.length + gap.length,
   };
+}
+
+function sanitizeTableCell(sentence: string): string {
+  const stripped = sentence.replace(/^\||\|$/g, "");
+  const re = citationRe();
+  let out = "";
+  let last = 0;
+  for (const m of stripped.matchAll(re)) {
+    const start = m.index!;
+    out += stripped.slice(last, start).replace(/(?<!\\)\s*\|\s*/g, " / ");
+    out += m[0];
+    last = start + m[0].length;
+  }
+  out += stripped.slice(last).replace(/(?<!\\)\s*\|\s*/g, " / ");
+  return out.trim();
 }
