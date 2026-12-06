@@ -797,7 +797,9 @@ export function statedAsDerived(
     return false;
   }
 
-  // Deduplicate usable operands from context (cap at 24 for O(1) latency).
+  // Collect calendar years in reading order to detect whether source periods
+  // run ascending (e.g. 2024 → 2025) or descending (e.g. 2025 | 2024).
+  const years: Quantity[] = [];
   const operands: Quantity[] = [];
   const seen = new Set<string>();
   for (const c of context) {
@@ -812,6 +814,7 @@ export function statedAsDerived(
       !c.text.includes(",") &&
       !c.text.includes(".")
     ) {
+      years.push(c);
       continue;
     }
     const k = `${c.kind}|${c.dimension ?? ""}|${c.base}`;
@@ -822,42 +825,74 @@ export function statedAsDerived(
   }
   if (operands.length < 2) return false;
 
+  // Detect whether the passage lists periods in reverse chronological order
+  // (e.g. "2025: $120M; 2024: $100M" or a 10-K table "| 2025 | 2024 |").
+  const distinctYears: number[] = [];
+  for (const y of years) {
+    if (!distinctYears.includes(y.value)) distinctYears.push(y.value);
+  }
+  const reverseChronological =
+    distinctYears.length >= 2 && distinctYears[0]! > distinctYears[1]!;
+
   const isPct = q.kind === "%";
   const target = isPct ? q.value : q.base;
-  const wantLossMag =
-    q.value > 0 && !signedPositive(q.text) && LOSS_DIRECTION.test(clause.replace(BOUND_ROLE, " "));
+  const cleanClause = clause.replace(BOUND_ROLE, " ");
+  const claimDecline = LOSS_DIRECTION.test(cleanClause);
+  const claimGrow =
+    /\b(?:grew|growth|rose|increased?|up|gain(?:ed)?|higher)\b|增长|增加|上升|涨幅|增幅/i.test(
+      cleanClause,
+    );
+  const wantLossMag = q.value > 0 && !signedPositive(q.text) && claimDecline;
   const matchesTarget = (val: number) =>
     approxDerived(val, target, isPct) || (wantLossMag && approxDerived(val, -target, isPct));
+  const matchesDirectionalDelta = (delta: number) => {
+    if (claimGrow && !claimDecline) return delta > 0 && approxDerived(delta, target, isPct);
+    if (claimDecline && !claimGrow) {
+      return delta < 0 && (approxDerived(delta, target, isPct) || (wantLossMag && approxDerived(delta, -target, isPct)));
+    }
+    return matchesTarget(delta);
+  };
 
-  // Pairwise 1-step arithmetic checks, strictly gated by the claimed operation.
+  // Pairwise 1-step arithmetic checks, strictly gated by the claimed operation
+  // and bound to source period order for directional changes.
   for (let i = 0; i < operands.length; i += 1) {
     const a = operands[i]!;
     for (let j = i + 1; j < operands.length; j += 1) {
       const b = operands[j]!;
+      // Chronological baseline → current pair based on source period order.
+      const baseOp = reverseChronological ? b : a;
+      const currOp = reverseChronological ? a : b;
+
       // 1. Addition, subtraction, or average of compatible quantities
       if (a.kind === q.kind && b.kind === q.kind && dimsCompatible(a.dimension, b.dimension) && dimsCompatible(q.dimension, a.dimension ?? b.dimension)) {
         const av = isPct ? a.value : a.base;
         const bv = isPct ? b.value : b.base;
+        const baseV = isPct ? baseOp.value : baseOp.base;
+        const currV = isPct ? currOp.value : currOp.base;
         if (allowSum && matchesTarget(av + bv)) {
           return true;
         }
-        if (allowDiff && (matchesTarget(av - bv) || matchesTarget(bv - av))) {
-          return true;
+        if (allowDiff) {
+          if (claimGrow !== claimDecline) {
+            if (matchesDirectionalDelta(currV - baseV)) return true;
+          } else if (matchesTarget(av - bv) || matchesTarget(bv - av)) {
+            return true;
+          }
         }
         if (allowAvg && matchesTarget((av + bv) / 2)) {
           return true;
         }
       }
 
-      // 2. Percentage change `(b - a) / |a| * 100` vs ratio `a / b * 100`
+      // 2. Percentage change `(curr - base) / |base| * 100` (bound to source period order) vs ratio `a / b * 100`
       if (isPct && a.kind === "" && b.kind === "" && dimsCompatible(a.dimension, b.dimension)) {
-        if (a.base !== 0) {
-          if (allowPctChange && matchesTarget(((b.base - a.base) / Math.abs(a.base)) * 100)) return true;
-          if (allowPctRatio && matchesTarget((b.base / a.base) * 100)) return true;
+        if (allowPctChange && baseOp.base !== 0) {
+          const pctDelta = ((currOp.base - baseOp.base) / Math.abs(baseOp.base)) * 100;
+          if (matchesDirectionalDelta(pctDelta)) return true;
         }
-        if (b.base !== 0) {
-          if (allowPctChange && matchesTarget(((a.base - b.base) / Math.abs(b.base)) * 100)) return true;
-          if (allowPctRatio && matchesTarget((a.base / b.base) * 100)) return true;
+        if (allowPctRatio) {
+          if (a.base !== 0 && matchesTarget((b.base / a.base) * 100)) return true;
+          if (b.base !== 0 && matchesTarget((a.base / b.base) * 100)) return true;
         }
       }
 

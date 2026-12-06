@@ -413,5 +413,16 @@ describe("v42.0 qualitative leap regressions", () => {
         { value: "30 days" },
       ),
     ).toEqual([]);
+
+    // 7. Percentage-change operands bind to source chronological order and direction
+    expect(
+      unstatedQuantities("Revenue grew by 20% YoY.", "Revenue was $120M in 2024 and $100M in 2025."),
+    ).toHaveLength(1);
+    expect(
+      unstatedQuantities("Revenue fell by 16.7% YoY.", "Revenue was $120M in 2024 and $100M in 2025."),
+    ).toEqual([]);
+    expect(
+      unstatedQuantities("Revenue grew by 20% YoY.", "2025 revenue was $120M vs 2024 revenue of $100M."),
+    ).toEqual([]);
   });
 });
