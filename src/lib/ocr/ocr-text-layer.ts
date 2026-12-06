@@ -169,8 +169,14 @@ export function populateOcrTextLayer(
   if (!(pageWidthPx > 0 && pageHeightPx > 0)) return 0;
   if (!options?.overNative && hasNativeTextSpans(container)) return 0;
 
-  for (const prev of Array.from(container.querySelectorAll("[data-ocr-word]"))) {
-    prev.remove();
+  if (options?.overNative) {
+    // Drop native stub spans (e.g. "Page 3 of 10") so resetting rotation/scale never leaves
+    // mis-scaled native text behind the OCR spans (41.0).
+    container.replaceChildren();
+  } else {
+    for (const prev of Array.from(container.querySelectorAll("[data-ocr-word]"))) {
+      prev.remove();
+    }
   }
   if (ocrWords.length === 0) return 0;
 
@@ -220,15 +226,18 @@ export function populateOcrTextLayer(
       const scaleX = measureScaleX(b.text, fontPx, b.width);
       span.style.left = `${b.left.toFixed(2)}px`;
       span.style.top = `${b.top.toFixed(2)}px`;
-      span.style.width = `${b.width.toFixed(2)}px`;
       span.style.height = `${b.height.toFixed(2)}px`;
       span.style.fontSize = `${fontPx.toFixed(2)}px`;
       span.style.lineHeight = `${b.height.toFixed(2)}px`;
       span.style.color = "transparent";
       span.style.setProperty("--font-height", `${fontPx.toFixed(2)}px`);
+      // Never set both `width` and `transform: scaleX(target / natural)`: scaling an
+      // explicit width box applies the ratio twice (41.0).
       if (scaleX !== null) {
         span.style.transformOrigin = "0% 0%";
         span.style.transform = `scaleX(${scaleX.toFixed(4)})`;
+      } else {
+        span.style.width = `${b.width.toFixed(2)}px`;
       }
       const nextWord = wi < line.length - 1 ? line[wi + 1]! : null;
       const joinWithoutSpace =

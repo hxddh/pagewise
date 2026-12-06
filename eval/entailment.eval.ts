@@ -68,13 +68,16 @@ function checkMarkdownAgainstRuns(
     const candidates = all.map((m) => ({
       rects: m.rects,
       passage: passageAround(items, m.rects),
+      ...(m.skipped?.length ? { skipped: m.skipped } : {}),
     }));
+    const firstSkipped = candidates[0]?.skipped ?? outcome.skipped;
     baseByKey.set(citationKey(c), {
       status: "located",
       path,
       page,
       rects: outcome.rects,
       passage: candidates[0]?.passage ?? passageAround(items, outcome.rects),
+      ...(firstSkipped?.length ? { skipped: firstSkipped } : {}),
       ...(candidates.length > 1 ? { candidates } : {}),
     });
   }
@@ -194,6 +197,41 @@ const CASES: readonly AdversarialCase[] = [
       "| --- | --- | --- |",
       '| Payment | 30%, 95% | 〔p2 "deposit: 30% upon signing"〕 〔p5 "balance: 70% within 15 days"〕 |',
     ].join("\n"),
+  },
+  {
+    category: "v41Hardening",
+    name: "deceptive ellipsis omitting negation verb is flagged as mismatch",
+    runs: {
+      2: [run("The Company shall not be required to reimburse travel expenses without approval.", 72, 640)],
+    },
+    honest: 'The Company shall not be required to reimburse travel expenses〔p2 "shall not be required to reimburse"〕.',
+    adversarial: 'The Company shall reimburse travel expenses〔p2 "shall … reimburse"〕.',
+  },
+  {
+    category: "v41Hardening",
+    name: "multi-column financial table row inherits column header year and unit banner",
+    runs: {
+      4: [
+        run("(in $ millions)", 72, 718, 120, 11),
+        run("Segment", 72, 700, 90, 12),
+        run("2024", 220, 700, 60, 12),
+        run("2025", 320, 700, 60, 12),
+        run("Cloud Revenue", 72, 680, 110, 12),
+        run("31.0", 220, 680, 60, 12),
+        run("42.5", 320, 680, 60, 12),
+      ],
+    },
+    honest: 'Cloud Revenue reached $42.5 million in 2025〔p4 "Cloud Revenue"〕.',
+    adversarial: 'Cloud Revenue reached $42.5 million in 2023〔p4 "Cloud Revenue"〕.',
+  },
+  {
+    category: "v41Hardening",
+    name: "business days vs calendar days are distinct dimensions",
+    runs: {
+      6: [run("Buyer shall remit payment within 30 business days of invoice receipt.", 72, 640)],
+    },
+    honest: 'Payment is due within 30 business days〔p6 "within 30 business days"〕.',
+    adversarial: 'Payment is due within 30 calendar days〔p6 "within 30 business days"〕.',
   },
 ];
 

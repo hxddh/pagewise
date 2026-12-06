@@ -20,8 +20,8 @@ body
 .pdf-page-slot.image-page
 .preview-canvas, .preview-image
 .preview-canvas
-[data-theme="paper"] .preview-canvas
-[data-theme="night"] .preview-canvas
+[data-theme="paper"] .preview-canvas, [data-theme="paper"] .preview-image
+[data-theme="night"] .preview-canvas, [data-theme="night"] .preview-image
 .pdf-text-layer:not(.pdf-text-layer-active)
 .pdf-text-layer
 .pdf-text-layer :is(span, br)

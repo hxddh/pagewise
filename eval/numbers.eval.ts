@@ -225,6 +225,10 @@ const VARIANTS: Array<{ name: string; answer: string; pages: Record<number, stri
   { name: "USD million scale", answer: 'The liability cap is $5 million〔p4 "liability cap"〕.', pages: { 4: "Total liability cap shall not exceed $5,000,000 (USD)." }, wrong: 'The liability cap is $5〔p4 "liability cap"〕.' },
   { name: "shorthand $5M", answer: 'The liability cap is $5M〔p4 "liability cap"〕.', pages: { 4: "Total liability cap shall not exceed USD 5 million." }, wrong: 'The liability cap is $50M〔p4 "liability cap"〕.' },
   { name: "hyphen range and code", answer: 'Under PW-2026-09, delivery takes 10-15 days〔p5 "delivery"〕.', pages: { 5: "Agreement PW-2026-09 requires delivery within 10-15 days." }, wrong: 'Under PW-2026-09, delivery takes 20-25 days〔p5 "delivery"〕.' },
+  { name: "business days vs calendar days", answer: 'Notice is due within 30 business days〔p6 "notice"〕.', pages: { 6: "Written notice must be delivered within 30 business days." }, wrong: 'Notice is due within 30 calendar days〔p6 "notice"〕.' },
+  { name: "Chinese workday vs calendar day", answer: '审核时限为5个工作日〔p6 "审核时限"〕。', pages: { 6: "甲方应在5个工作日内完成审核。" }, wrong: '审核时限为5天〔p6 "审核时限"〕。' },
+  { name: "standalone 100k shorthand", answer: 'The threshold is 100k units〔p7 "threshold"〕.', pages: { 7: "Minimum order threshold is 100,000 units per year." }, wrong: 'The threshold is 100 units〔p7 "threshold"〕.' },
+  { name: "RMB prefix and suffix", answer: '保证金为500元〔p8 "保证金"〕。', pages: { 8: "履约保证金为人民币500元整。" }, wrong: '保证金为600元〔p8 "保证金"〕。' },
 ];
 
 function flagsOf(answer: string, pages: Record<number, string>): string[] {

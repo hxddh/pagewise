@@ -315,6 +315,7 @@ async function ask(browser, q, run) {
   const steps = [];
   const deadline = Date.now() + PER_QUESTION_MS;
   let lastFinish = null;
+  let citationFixesApplied = 0;
   let inFlight = 0;
   let settleTimer = null;
   let answered = null;
@@ -328,6 +329,7 @@ async function ask(browser, q, run) {
     }, 3_000);
   };
   await p.route(/\/(chat\/completions|responses)$/, async (route) => {
+    if (lastFinish) citationFixesApplied += 1;
     inFlight += 1;
     if (settleTimer) {
       clearTimeout(settleTimer);
@@ -458,6 +460,7 @@ async function ask(browser, q, run) {
     answer: settledAnswer ?? result.text ?? "",
     error: result.error ?? null,
     steps: steps.length,
+    citationFixesApplied,
     toolCalls: steps.map((s) => s.tools ?? []),
     usage: steps.map((s) => s.usage).filter(Boolean),
     chips,

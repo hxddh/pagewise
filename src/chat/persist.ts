@@ -111,24 +111,25 @@ const runtime = createStoreRuntime(() => createAtomicStore(STORE_PATH));
  */
 export async function loadChat(path: string, identity?: string): Promise<UIMessage[]> {
   try {
-    const store = await runtime.store();
-    let raw = await store.get<unknown>(chatKey(path));
-    if ((raw === null || raw === undefined) && identity) {
-      const index = await readIdentityIndex(store);
-      const oldPath = index[identity];
-      if (oldPath && oldPath !== path && !(await stillThere(oldPath))) {
-        const moved = await store.get<unknown>(chatKey(oldPath));
-        if (moved !== null && moved !== undefined) {
-          raw = moved;
-          await runtime.withStoreLock(async () => {
+    const raw = await runtime.withStoreLock(async () => {
+      const store = await runtime.store();
+      let found = await store.get<unknown>(chatKey(path));
+      if ((found === null || found === undefined) && identity) {
+        const index = await readIdentityIndex(store);
+        const oldPath = index[identity];
+        if (oldPath && oldPath !== path && !(await stillThere(oldPath))) {
+          const moved = await store.get<unknown>(chatKey(oldPath));
+          if (moved !== null && moved !== undefined) {
+            found = moved;
             await store.set(chatKey(path), moved);
             await store.delete(chatKey(oldPath));
             await store.set(IDENTITY_INDEX_KEY, { ...index, [identity]: path });
             await store.save();
-          });
+          }
         }
       }
-    }
+      return found;
+    });
     const messages = normalizeUIMessages(await resolveStoredPayload(raw));
     if (messages.length === 0) return [];
     return hydrateChatMessages(messages);

@@ -43,7 +43,7 @@ import {
   newReadBudget,
 } from "./agent-tools";
 import { clearLookImages, LOOK_IMAGE_TOKENS, selectionImage, takeLookImage } from "./agent-tools/tools/look";
-import { getAgentRunAbortSignal } from "./agent-abort";
+import { getAgentRunAbortSignal, isTimeoutReason, noteRunTimedOut } from "./agent-abort";
 import { noteOpeningPages, noteRunWarnings } from "./message-metadata";
 import { ollamaContextWarning, probeOllamaContext } from "./ollama-context";
 
@@ -181,21 +181,23 @@ const OPENAI_CACHE_BREAKPOINT_MODEL = /^gpt-(?:5\.[6-9]|[6-9])(?:$|[-.])/;
 
 export function systemMessageFor(
   settings: Pick<LlmSettings, "provider"> & { model?: string; baseURL?: string },
+  extraContext = "",
 ): Instructions {
+  const content = extraContext ? `${SYSTEM_INSTRUCTIONS}${extraContext}` : SYSTEM_INSTRUCTIONS;
   const model = (settings.model ?? "").trim().toLowerCase();
   // The explicit breakpoint is a Chat Completions option: on the Responses API (OpenAI
   // itself, since v36) the prompt prefix is cached without one, and it would be ignored.
   if (settings.provider === "openai" && !usesResponsesApi(settings) && OPENAI_CACHE_BREAKPOINT_MODEL.test(model)) {
     return {
       role: "system",
-      content: SYSTEM_INSTRUCTIONS,
+      content,
       providerOptions: { openai: { promptCacheBreakpoint: { mode: "explicit" } } },
     };
   }
   // OpenRouter's Anthropic and Gemini routes are cached by the request-body rewrite in
-  // llm.ts: the chat-completions converter reads no `cacheControl` from providerOptions,
-  // so the keys that used to be set here never reached a request (v35).
-  return SYSTEM_INSTRUCTIONS;
+  // llm.ts: placing static whole-document text in the system prompt makes every
+  // follow-up turn hit BP1 instead of re-writing 20k+ tokens on each user message (41.0).
+  return content;
 }
 
 /**
@@ -258,12 +260,24 @@ function withRegion<M extends { role: string; content: unknown }>(
   return region ? appendImageToLastUserMessage(prompt, region.image, `The region the user boxed on page ${region.page}:`) : prompt;
 }
 
+function isResumableOutlineProgress(step: unknown): boolean {
+  const results = (step as { toolResults?: ReadonlyArray<{ toolName?: string; output?: unknown }> } | undefined)?.toolResults;
+  if (!Array.isArray(results) || results.length === 0) return false;
+  return results.some((r) => {
+    if (r.toolName !== OUTLINE_TOOL) return false;
+    const out = r.output as { sectionMapNote?: string } | undefined;
+    return typeof out?.sectionMapNote === "string" && out.sectionMapNote.includes("not summarised yet");
+  });
+}
+
 export function createDocAgent() {
   const budget = newReadBudget();
   let runMaxSteps = DEFAULT_MAX_AGENT_STEPS;
   let runKeepTokens = KEEP_RECENT_TOKENS;
   let runSettings: LlmSettings = DEFAULT_SETTINGS;
   let runReasoning: ReturnType<typeof resolveReasoning> = undefined;
+  let runWholeDocAttached = false;
+  let runHasActiveDoc = false;
   /** Correction steps already answered with read room (see allowCorrectionReads). */
   let grantsSeen = 0;
   const tools = createDocumentTools(budget);
@@ -279,28 +293,16 @@ export function createDocAgent() {
     // the run streaming with no end and no error. See agent-timeouts.ts for why
     // each number is as generous as it is.
     timeout: AGENT_TIMEOUT,
-    // A provider error that arrives after the step's stream has started — an
-    // OpenRouter upstream hiccup, a DeepSeek overload at step 12 — used to end
-    // the whole run, and the retry the reader then pressed paid for every page
-    // again. AI SDK 7.0.91 can rerun just the failed step, keeping the steps
-    // and tool results before it. One retry: a second failure is not a hiccup.
-    // Text the failed attempt already streamed cannot be taken back, so a
-    // retried answering step may repeat its opening; a repeated sentence is a
-    // smaller cost than a discarded run. `ToolLoopAgent` forwards the setting
-    // to `streamText` but its settings type does not declare it yet.
+    // Register `onAbort` on the constructor: in ai@7.1.0, `ToolLoopAgent.stream()`
+    // overwrites call-site `onAbort` with `this.settings.onAbort` (41.0).
+    onAbort: ({ reason }: { reason?: unknown }) => {
+      if (isTimeoutReason(reason)) noteRunTimedOut();
+    },
     ...({ streamRetries: STREAM_RETRIES } as object),
     // The order tools are offered in nudges which one gets picked, without
     // spending prompt on saying so: locate, then read, then the survey.
     toolOrder: [SEARCH_TOOL, READ_TOOL, OUTLINE_TOOL, LOOK_TOOL, SHOW_TOOL, RECORD_TOOL],
     repairToolCall: repairDocumentToolCall,
-    // Force a text answer instead of another tool call when the run is about to
-    // end with no synthesis:
-    //   1. the last allowed step (step ceiling), and
-    //   2. an imminent meta-tool loop — the prior steps already repeat a meta
-    //      call (window 2), so without this the next repeat would trip
-    //      stopMetaToolLoop and the run would end on a tool call → "noReply".
-    // Only sets toolChoice; never mutates messages, so tool-call/result pairing
-    // is safe.
     prepareStep: ({ stepNumber, steps, messages, experimental_steeringMessages }) => {
       const compacted = compactRunMessages(
         messages as ReadonlyArray<{ role: string; content: unknown }> | undefined,
@@ -313,29 +315,45 @@ export function createDocAgent() {
       const carry = withImages && withImages !== messages ? { messages: withImages } : {};
       // The reader spoke mid-run (the SDK's steering, agent-steering.ts): room to act on it,
       // so the words are not met with a forced final answer on the last step (30.0).
-      // Account for correctionStepsGranted() when computing the floor so a citation check that
-      // calls both grantCorrectionSteps(3) and steer() doesn't double-count into +6 steps (40.0).
       const steerCount = experimental_steeringMessages?.length ?? 0;
       const steerArrived = steerCount > 0;
       const granted = correctionStepsGranted();
       const totalCeiling = stepCeilingAfterSteering(runMaxSteps + granted, stepNumber, steerCount);
       runMaxSteps = totalCeiling - granted;
 
+      // Any step that has document content in hand (or no active document at all, whole doc,
+      // a prior read/look, or a steer/citation-repair) may synthesize the final answer and keeps full effort (41.0).
+      const hasEvidence =
+        !runHasActiveDoc ||
+        runWholeDocAttached ||
+        steerArrived ||
+        steps.some((s) =>
+          (s.toolCalls ?? []).some(
+            (tc) => tc.toolName === READ_TOOL || tc.toolName === LOOK_TOOL,
+          ),
+        );
+
       if (stepNumber >= totalCeiling - 1) {
-        return { ...carry, toolChoice: "none", reasoning: stepReasoning(runSettings, runReasoning, stepNumber, true) };
+        return { ...carry, toolChoice: "none", reasoning: stepReasoning(runSettings, runReasoning, stepNumber, true, hasEvidence) };
       }
       // A correction — the reader's words, or the citation check's — gets room to reread
       // and to record/show even when the budget is spent; anything else answers.
       const newCorrections = (steerArrived ? 1 : 0) + (granted > grantsSeen ? 1 : 0);
       grantsSeen = granted;
-      if (!allowCorrectionReads(budget, Math.min(1, newCorrections))) {
-        return { ...carry, toolChoice: "none", reasoning: stepReasoning(runSettings, runReasoning, stepNumber, true) };
+      if (stepNumber > 0 && !allowCorrectionReads(budget, Math.min(1, newCorrections))) {
+        return { ...carry, toolChoice: "none", reasoning: stepReasoning(runSettings, runReasoning, stepNumber, true, hasEvidence) };
       }
-      if (!steerArrived && steps.length >= 2 && isMetaToolOnlyLoop(toMetaLoopSnapshot(steps), 2)) {
-        return { ...carry, toolChoice: "none", reasoning: stepReasoning(runSettings, runReasoning, stepNumber, true) };
+      // Resumable `outline({ sections: true })` builds make forward progress across chunks;
+      // do not mistake them for a stuck meta-tool loop (41.0).
+      if (
+        !steerArrived &&
+        steps.length >= 2 &&
+        !isResumableOutlineProgress(steps[steps.length - 1]) &&
+        isMetaToolOnlyLoop(toMetaLoopSnapshot(steps), 2)
+      ) {
+        return { ...carry, toolChoice: "none", reasoning: stepReasoning(runSettings, runReasoning, stepNumber, true, hasEvidence) };
       }
-      // Step 0 plans with full effort; intermediate tool-dispatch steps step down to cut latency (40.0).
-      return { ...carry, reasoning: stepReasoning(runSettings, runReasoning, stepNumber, false) };
+      return { ...carry, reasoning: stepReasoning(runSettings, runReasoning, stepNumber, false, hasEvidence) };
     },
     prepareCall: async ({ toolsContext, runtimeContext: incomingRuntime, ...rest }) => {
       budget.used = 0;
@@ -349,13 +367,14 @@ export function createDocAgent() {
       const runtime =
         (incomingRuntime as PageWiseRuntimeContext | undefined) ??
         buildRuntimeContext(null);
+      runHasActiveDoc = !!runtime.activeDocPath;
       const viewCtx = runtime.messageContext;
       const sees = isAgentMultimodalModel(settings.provider, settings.model);
       // The reader's boxed region rides with the question on a model that sees (v34): its
       // first step reads the box instead of spending a step asking `look` for it.
       const region = await firstStepRegion(runtime.activeDocPath, viewCtx?.selection ?? null, sees);
       // The window Ollama really runs the model in, before anything is sized to it (39.0).
-      const ollamaWindow = await probeOllamaContext(settings);
+      const ollamaWindow = await probeOllamaContext(settings, getAgentRunAbortSignal());
       const contextNote = settings.provider === "ollama" ? ollamaContextWarning(settings.model, ollamaWindow) : null;
       noteRunWarnings(contextNote ? [contextNote] : []);
       runMaxSteps = resolveRunMaxSteps(viewCtx?.totalPages ?? 0);
@@ -363,8 +382,9 @@ export function createDocAgent() {
       budget.max = runTokenBudget(settings.provider, settings.model);
       budget.maxScans = getAgentScanCap();
       runReasoning = resolveReasoning(settings);
-      // Page text with the question (39.0): spent from the run's budget like a read.
+      // Page text with the question (39.0/41.0): spent from the run's budget like a read.
       const opening = buildOpeningText(runtime.activeDocPath, viewCtx?.viewingPage ?? 0, budget.max);
+      runWholeDocAttached = opening.whole;
       // Facts about the reader's view, never a guess at what the question means: the
       // model decides whether it needs one page or the whole document (v33).
       const viewingPageAttached = !!viewCtx && viewCtx.viewingPage > 0 && opening.pages.includes(viewCtx.viewingPage);
@@ -374,7 +394,12 @@ export function createDocAgent() {
       viewHint += buildDocumentMapInstructions(runtime.activeDocPath, viewCtx?.viewingPage ?? 0);
       viewHint += buildRecordInstructions(runtime.activeDocPath);
       viewHint += labelHintFor(runtime.activeDocPath);
-      viewHint += opening.text;
+      // Static whole-document text belongs in the stable system prompt so every follow-up
+      // turn hits the provider's prompt cache instead of paying 1.25x cache-write each turn;
+      // single viewed pages stay volatile on the newest user message (41.0).
+      if (!opening.whole) {
+        viewHint += opening.text;
+      }
       budget.used += opening.tokens;
       noteOpeningPages(opening.pages);
       // Paid for as a `look` would be: the run's budget sees the image either way.
@@ -382,16 +407,6 @@ export function createDocAgent() {
 
       return {
         ...rest,
-        // The volatile half of the prompt rides on the newest user message, so
-        // the system prompt — the first block every provider caches on — is
-        // byte-identical from turn to turn. See appendContextToLastUserMessage.
-        // `prompt`, not `messages`. prepareCall receives the model messages under
-        // `prompt`; `rest.messages` is undefined, so appending to it built the
-        // hint and threw it away. That was silent for as long as this code has
-        // existed — the view context ("Active document…", "the user is viewing
-        // page N") and the whole-document instructions were all being discarded
-        // with it, and nothing failed. Found by dumping the request body the
-        // provider actually receives, which is the only place it shows.
         prompt: appendContextToLastUserMessage(
           withRegion(rest.prompt as ReadonlyArray<{ role: string; content: unknown }> | undefined, region),
           viewHint,
@@ -401,7 +416,7 @@ export function createDocAgent() {
         providerOptions: providerOptionsFor(settings),
         reasoning: runReasoning,
         maxOutputTokens: MAX_OUTPUT_TOKENS,
-        instructions: systemMessageFor(settings),
+        instructions: systemMessageFor(settings, opening.whole ? opening.text : ""),
         runtimeContext: runtime,
         activeTools: resolveActiveTools(!!runtime.activeDocPath),
         toolsContext: {

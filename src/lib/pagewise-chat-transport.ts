@@ -123,9 +123,13 @@ export class PagewiseChatTransport<
         // Usage, then the citation check: an answer whose quotes are not on their pages
         // gets one step to fix them, in this run (run-citation-check.ts). The SDK awaits
         // this before it decides whether the run goes on.
-        onStepEnd: chainStepEnd(tracker.onStepEnd, checkCitationsOnce(steering, runtimeContext.activeDocPath)),
+        onStepEnd: chainStepEnd(
+          tracker.onStepEnd,
+          checkCitationsOnce(steering, runtimeContext.activeDocPath, abortSignal),
+        ),
         // A deadline and the Stop button both abort the run; only the reason
-        // tells them apart. See `noteRunTimedOut`.
+        // tells them apart. See `noteRunTimedOut` (also wired in `createDocAgent`
+        // constructor because `ToolLoopAgent.stream()` overrides call-site `onAbort`).
         onAbort: ({ reason }: { reason?: unknown }) => {
           if (isTimeoutReason(reason)) noteRunTimedOut();
         },
@@ -195,28 +199,52 @@ function chainStepEnd<S>(...hooks: Array<((step: S) => unknown) | undefined>): (
  * calls is not an answer yet. Every answer step of the run is checked — the
  * answer to a steer that comes after a clean one included — but a run gets at
  * most one correction: once one has been queued, nothing more is checked.
+ * Aborted runs never mutate the next run's global steering state (41.0).
  */
 export function checkCitationsOnce(
   steering: { queue: (message: string, options?: { id?: string }) => unknown },
   path: string | null,
+  abortSignal?: AbortSignal,
 ): (step: { text?: string; toolCalls?: ReadonlyArray<unknown> }) => Promise<void> {
   let corrected = false;
   let lastChecked: string | undefined;
   return async (step) => {
-    if (corrected || !path || (step.toolCalls?.length ?? 0) > 0 || !step.text?.includes("〔")) return;
+    if (corrected || !path || abortSignal?.aborted || (step.toolCalls?.length ?? 0) > 0 || !step.text?.trim()) {
+      return;
+    }
     if (step.text === lastChecked) return;
     lastChecked = step.text;
     const { docCache } = await import("./doc-cache");
-    const { citationProblems, citationCheckMessage, CITATION_CHECK_ID } = await import("./run-citation-check");
-    const totalPages = docCache.get(path)?.totalPages ?? 0;
-    const problems = await citationProblems(path, totalPages, step.text).catch(() => []);
-    if (problems.length > 0 && !corrected) {
+    const {
+      citationProblems,
+      citationCheckMessage,
+      isUncitedFactualAnswer,
+      missingCitationsMessage,
+      CITATION_CHECK_ID,
+      CITATION_MISSING_ID,
+    } = await import("./run-citation-check");
+    if (abortSignal?.aborted || corrected) return;
+    if (step.text.includes("〔")) {
+      const totalPages = docCache.get(path)?.totalPages ?? 0;
+      const problems = await citationProblems(path, totalPages, step.text).catch(() => []);
+      if (abortSignal?.aborted || corrected) return;
+      if (problems.length > 0) {
+        corrected = true;
+        // Room to read the pages and answer, even when this answer used the run's last step.
+        grantCorrectionSteps(CORRECTION_STEPS);
+        const note = citationCheckMessage(problems);
+        noteRunNote(note);
+        void steering.queue(note, { id: `${CITATION_CHECK_ID}:${Date.now()}` });
+      }
+      return;
+    }
+    if (isUncitedFactualAnswer(step.text)) {
+      // Option A (41.0): nudge weak/local models once when a factual answer omits all citations.
       corrected = true;
-      // Room to read the pages and answer, even when this answer used the run's last step.
       grantCorrectionSteps(CORRECTION_STEPS);
-      const note = citationCheckMessage(problems);
+      const note = missingCitationsMessage();
       noteRunNote(note);
-      void steering.queue(note, { id: `${CITATION_CHECK_ID}:${Date.now()}` });
+      void steering.queue(note, { id: `${CITATION_MISSING_ID}:${Date.now()}` });
     }
   };
 }

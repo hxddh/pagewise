@@ -539,11 +539,11 @@ function AppContent() {
     marginColumnActive ? checksRevision : zeroSnapshot,
   );
   const marginNotes = useMemo(
-    () => (marginColumnActive && doc ? answerNotesByPage(doc.path, agent.messages.list) : null),
+    () => (marginColumnActive && doc ? answerNotesByPage(doc.path, settledMessages) : null),
     // `checksRev` is the subscription: it changes exactly when a check lands
     // and a state could have moved.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-    [doc?.path, marginColumnActive, agent.messages.list, checksRev],
+    [doc?.path, marginColumnActive, settledMessages, checksRev],
   );
 
   const marginStarter = useMemo(() => buildSmartStarters(doc, s.document.page, doc?.totalPages, t)[0], [doc, s.document.page, t]);
@@ -565,6 +565,60 @@ function AppContent() {
     s.document.page,
     agentBusy,
   ]);
+  const onSubmitMargin = useCallback(
+    (text: string) => {
+      setMarginSessionActive(true);
+      setDismissedMarginReplyId(null);
+      if (!conn.canUseAgent) {
+        // Not connected: the panel is where the question waits and Settings is offered.
+        setComposerDraft(text);
+        s.assistant.setOpen(true, false);
+        if (chatRef.current) chatRef.current.submitQuestion(text);
+        else pendingPanelQuestionRef.current = text;
+        return;
+      }
+      void sendFromMargin(text);
+    },
+    [conn.canUseAgent, s.assistant, sendFromMargin],
+  );
+  const hasMessages = settledMessages.length > 0;
+  const marginAsk = useMemo(
+    () =>
+      s.assistant.open
+        ? undefined
+        : {
+            draft: composerDraft,
+            busy: agentBusy,
+            progress: agent.run.progress,
+            errorMessage: agent.run.errorMessage,
+            onDismissError: agent.run.clearError,
+            reply: marginReply,
+            onDismissReply: marginReply
+              ? () => setDismissedMarginReplyId(marginReply.messageId)
+              : undefined,
+            onRevealCitation: followCitation,
+            placeholder: hasMessages ? undefined : marginStarter,
+            focusNonce: marginFocusNonce,
+            onDraftChange: setComposerDraft,
+            onSubmit: onSubmitMargin,
+            onStop: agent.run.stop,
+          },
+    [
+      s.assistant.open,
+      composerDraft,
+      agentBusy,
+      agent.run.progress,
+      agent.run.errorMessage,
+      agent.run.clearError,
+      agent.run.stop,
+      marginReply,
+      followCitation,
+      hasMessages,
+      marginStarter,
+      marginFocusNonce,
+      onSubmitMargin,
+    ],
+  );
   // A margin answer whose card lands below the fold is brought into view (37.0).
   // Only this turn's answer: a question that failed before any reply ends on the user message.
   const lastMessage = agent.messages.list[agent.messages.list.length - 1];
@@ -813,35 +867,7 @@ function AppContent() {
                       citations={citedPages}
                       notes={marginNotes}
                       marginColumn={!s.assistant.open}
-                      marginAsk={{
-                        draft: composerDraft,
-                        busy: agentBusy,
-                        progress: agent.run.progress,
-                        errorMessage: agent.run.errorMessage,
-                        onDismissError: agent.run.clearError,
-                        reply: marginReply,
-                        onDismissReply: marginReply
-                          ? () => setDismissedMarginReplyId(marginReply.messageId)
-                          : undefined,
-                        onRevealCitation: followCitation,
-                        placeholder: agent.messages.list.length ? undefined : marginStarter,
-                        focusNonce: marginFocusNonce,
-                        onDraftChange: setComposerDraft,
-                        onSubmit: (text) => {
-                          setMarginSessionActive(true);
-                          setDismissedMarginReplyId(null);
-                          if (!conn.canUseAgent) {
-                            // Not connected: the panel is where the question waits and Settings is offered.
-                            setComposerDraft(text);
-                            s.assistant.setOpen(true, false);
-                            if (chatRef.current) chatRef.current.submitQuestion(text);
-                            else pendingPanelQuestionRef.current = text;
-                            return;
-                          }
-                          void sendFromMargin(text);
-                        },
-                        onStop: agent.run.stop,
-                      }}
+                      marginAsk={marginAsk}
                       onRevealMessage={gotoMessage}
                       onReadRest={requestScanAll}
                     />

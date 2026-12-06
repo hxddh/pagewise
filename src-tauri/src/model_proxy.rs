@@ -43,13 +43,17 @@ use ureq::http::Uri;
 use crate::secrets;
 
 /// One read of the response may wait this long. Long enough for a model that
-/// thinks for minutes before its first byte; the webview's own deadlines
-/// (`agent-timeouts.ts`) cancel well before it.
-const READ_TIMEOUT: Duration = Duration::from_secs(300);
+/// thinks before its first byte (90s `firstChunkMs` + margin); the webview's
+/// own deadlines (`agent-timeouts.ts`) cancel well before it.
+const READ_TIMEOUT: Duration = Duration::from_secs(120);
 const CONNECT_TIMEOUT: Duration = Duration::from_secs(30);
 /// A model response is text; anything past this is not one.
 const MAX_RESPONSE_BYTES: u64 = 64 * 1024 * 1024;
 const MAX_REQUEST_BYTES: usize = 64 * 1024 * 1024;
+/// Unsaved typed-key connection tests may only send tiny LLM probe payloads
+/// and receive small responses (blocks arbitrary 64 MiB SSRF/exfiltration, 41.0).
+const MAX_PROBE_REQUEST_BYTES: usize = 16 * 1024;
+const MAX_PROBE_RESPONSE_BYTES: u64 = 1024 * 1024;
 const READ_BUF_BYTES: usize = 16 * 1024;
 
 /// The endpoints the built-in providers use when the reader has not set one
@@ -145,8 +149,9 @@ fn agent_with(proxy: Option<ureq::Proxy>) -> ureq::Agent {
         .timeout_connect(Some(CONNECT_TIMEOUT))
         .timeout_per_read(Some(READ_TIMEOUT))
         .timeout_per_write(Some(READ_TIMEOUT))
-        // Redirects keep no Authorization header (ureq's default, `Never`).
-        .max_redirects(5)
+        // Never follow redirects automatically: a 302/307 could pivot to loopback,
+        // metadata, or a third-party host without re-checking origin policy (41.0).
+        .max_redirects(0)
         .user_agent("PageWise")
         .tls_config(tls)
         // Environment first, then the OS setting (`system_proxy.rs`).
@@ -227,20 +232,41 @@ fn key_allowed_for(url: &Uri, provider: &str, bound_base: Option<&str>) -> bool 
     same_origin(url, base)
 }
 
+/// Block link-local and cloud-metadata hosts unconditionally (AWS/GCP/Azure IMDS).
+fn is_metadata_or_link_local(host: &str) -> bool {
+    let h = host.trim_start_matches('[').trim_end_matches(']').to_ascii_lowercase();
+    if matches!(h.as_str(), "metadata" | "metadata.goog" | "metadata.google.internal") {
+        return true;
+    }
+    if let Ok(ip) = h.parse::<std::net::IpAddr>() {
+        return match ip {
+            std::net::IpAddr::V4(v4) => v4.is_link_local() || v4.is_unspecified(),
+            std::net::IpAddr::V6(v6) => {
+                let segs = v6.segments();
+                // fe80::/10 link-local, :: unspecified, fd00:ec2::254 AWS IPv6 IMDS
+                (segs[0] & 0xffc0) == 0xfe80
+                    || v6.is_unspecified()
+                    || h == "fd00:ec2::254"
+            }
+        };
+    }
+    false
+}
+
 /// Whether `model_request` may contact `url` at all (blocks arbitrary SSRF and
-/// exfiltration outside configured provider endpoints, 40.0).
+/// exfiltration outside configured provider endpoints, 40.0/41.0).
 fn target_allowed_for(
     url: &Uri,
     provider: &str,
     bound_base: Option<&str>,
     configured_base: Option<&str>,
-    has_typed_key: bool,
 ) -> bool {
-    if has_typed_key {
-        return true;
+    let host = url.host().unwrap_or("");
+    if is_metadata_or_link_local(host) {
+        return false;
     }
     if provider == "ollama" {
-        if crate::system_proxy::is_loopback(url.host().unwrap_or("")) {
+        if crate::system_proxy::is_loopback(host) {
             return true;
         }
         return configured_base.is_some_and(|b| same_origin(url, b));
@@ -252,6 +278,22 @@ fn target_allowed_for(
         return true;
     }
     configured_base.is_some_and(|b| same_origin(url, b))
+}
+
+/// A narrow unsaved connection-test probe: tiny payload (`<= 16 KiB`), standard
+/// LLM API path, and never a cloud-metadata or link-local address (41.0).
+fn is_connection_probe(url: &Uri, request: &ModelRequest) -> bool {
+    let host = url.host().unwrap_or("");
+    if is_metadata_or_link_local(host) {
+        return false;
+    }
+    if request.body.as_ref().map_or(0, String::len) > MAX_PROBE_REQUEST_BYTES {
+        return false;
+    }
+    let path = url.path().trim_end_matches('/').to_ascii_lowercase();
+    path.ends_with("/chat/completions")
+        || path.ends_with("/responses")
+        || path.ends_with("/models")
 }
 
 /// The `llm` object of `settings.json` (`src/lib/settings.ts`, v3 or older).
@@ -310,7 +352,8 @@ fn usable_key(key: &str) -> Option<String> {
     usable.then(|| key.to_string())
 }
 
-/// A key typed with this request (never for Ollama), sent with it wherever it goes.
+/// A key typed with this request (never for Ollama), sent only to an allowed
+/// endpoint or a tiny unsaved connection-test probe.
 fn typed_key(request: &ModelRequest) -> Option<String> {
     if request.provider == "ollama" {
         return None;
@@ -318,54 +361,81 @@ fn typed_key(request: &ModelRequest) -> Option<String> {
     request.api_key.as_deref().and_then(usable_key)
 }
 
+struct ResolvedTarget {
+    key: Option<String>,
+    response_limit: u64,
+}
+
 /// Validate the target origin and resolve the key to send with this request, or None.
-fn resolve_key(app: &AppHandle, request: &ModelRequest, url: &Uri) -> Result<Option<String>, String> {
-    // A key the page typed itself (the connection test before saving) is one the page
-    // already holds: sending it where the page asks reveals nothing.
-    if let Some(typed) = typed_key(request) {
-        return Ok(Some(typed));
+fn resolve_key(app: &AppHandle, request: &ModelRequest, url: &Uri) -> Result<ResolvedTarget, String> {
+    if is_metadata_or_link_local(url.host().unwrap_or("")) {
+        return Err("URL does not match the configured provider endpoint".to_string());
     }
     let llm = llm_settings(app);
     let configured = configured_base_url(llm.as_ref(), &request.provider);
     if request.provider == "ollama" {
-        if !target_allowed_for(url, "ollama", None, configured.as_deref(), false) {
+        if !target_allowed_for(url, "ollama", None, configured.as_deref()) {
             return Err("URL does not match the configured provider endpoint".to_string());
         }
-        return Ok(None);
+        return Ok(ResolvedTarget { key: None, response_limit: MAX_RESPONSE_BYTES });
+    }
+    // A typed key (connection test before saving, or plaintext mirror fallback)
+    // still obeys target policy: full access for configured/preset origins, or a
+    // tightly bounded LLM probe for a brand-new candidate endpoint (41.0).
+    if let Some(typed) = typed_key(request) {
+        if target_allowed_for(url, &request.provider, None, configured.as_deref()) {
+            return Ok(ResolvedTarget { key: Some(typed), response_limit: MAX_RESPONSE_BYTES });
+        }
+        if is_connection_probe(url, request) {
+            return Ok(ResolvedTarget { key: Some(typed), response_limit: MAX_PROBE_RESPONSE_BYTES });
+        }
+        return Err("URL does not match the configured provider endpoint".to_string());
     }
     let (stored_key, mut bound_origin) = match key_source(llm.as_ref(), &request.provider) {
         KeySource::Mirror(key) => {
-            if !target_allowed_for(url, &request.provider, None, configured.as_deref(), false) {
+            if !target_allowed_for(url, &request.provider, None, configured.as_deref()) {
                 return Err("URL does not match the configured provider endpoint".to_string());
             }
-            return Ok(if key_allowed_for(url, &request.provider, configured.as_deref()) {
-                usable_key(&key)
-            } else {
-                None
+            return Ok(ResolvedTarget {
+                key: if key_allowed_for(url, &request.provider, configured.as_deref()) {
+                    usable_key(&key)
+                } else {
+                    None
+                },
+                response_limit: MAX_RESPONSE_BYTES,
             });
         }
         KeySource::Removed => {
-            if !target_allowed_for(url, &request.provider, None, configured.as_deref(), false) {
+            if !target_allowed_for(url, &request.provider, None, configured.as_deref()) {
                 return Err("URL does not match the configured provider endpoint".to_string());
             }
-            return Ok(None);
+            return Ok(ResolvedTarget { key: None, response_limit: MAX_RESPONSE_BYTES });
         }
         KeySource::Store => secrets::stored_key_and_origin(app, &request.provider)?,
     };
-    // One-time migration for pre-40.0 `custom` keys that predate vault-bound origins.
-    if request.provider == "custom" && bound_origin.is_none() && !stored_key.is_empty() {
+    // One-time migration for pre-40.0 keys (both custom and preset-with-proxy)
+    // that predate vault-bound origins (41.0).
+    if bound_origin.is_none() && !stored_key.is_empty() {
         if let Some(ref cfg) = configured {
-            secrets::bind_origin_if_unset(app, "custom", cfg);
-            bound_origin = Some(cfg.clone());
+            if !cfg.trim().is_empty() {
+                secrets::bind_origin_if_unset(app, &request.provider, cfg);
+                bound_origin = Some(cfg.clone());
+            }
         }
     }
-    if !target_allowed_for(url, &request.provider, bound_origin.as_deref(), configured.as_deref(), false) {
+    if !target_allowed_for(url, &request.provider, bound_origin.as_deref(), configured.as_deref()) {
         return Err("URL does not match the configured provider endpoint".to_string());
     }
     if !key_allowed_for(url, &request.provider, bound_origin.as_deref()) {
-        return Ok(None);
+        if !stored_key.is_empty() {
+            return Err(
+                "API key is bound to a different endpoint — re-enter your API key in Settings to authorize this endpoint"
+                    .to_string(),
+            );
+        }
+        return Ok(ResolvedTarget { key: None, response_limit: MAX_RESPONSE_BYTES });
     }
-    Ok(usable_key(&stored_key))
+    Ok(ResolvedTarget { key: usable_key(&stored_key), response_limit: MAX_RESPONSE_BYTES })
 }
 
 /// What goes back through the channel: one head, body bytes, then end or error.
@@ -412,6 +482,7 @@ fn run(
     request: &ModelRequest,
     url: &Uri,
     key: Option<&str>,
+    response_limit: u64,
     cancelled: &AtomicBool,
     mut emit: impl FnMut(Event) -> Result<(), String>,
 ) -> Result<(), String> {
@@ -441,7 +512,7 @@ fn run(
         status_text: status.canonical_reason().unwrap_or("").to_string(),
         headers,
     })?;
-    let mut reader = response.into_body().into_with_config().limit(MAX_RESPONSE_BYTES).reader();
+    let mut reader = response.into_body().into_with_config().limit(response_limit).reader();
     let mut buf = vec![0u8; READ_BUF_BYTES];
     loop {
         if cancelled.load(Ordering::SeqCst) {
@@ -497,7 +568,7 @@ pub async fn model_request(
     tauri::async_runtime::spawn_blocking(move || {
         let emit = |event: Event| on_event.send(event.into_body()).map_err(|e| e.to_string());
         let outcome = resolve_key(&app, &request, &url)
-            .and_then(|key| run(&request, &url, key.as_deref(), &flag, emit));
+            .and_then(|target| run(&request, &url, target.key.as_deref(), target.response_limit, &flag, emit));
         if let Err(msg) = outcome {
             if !flag.load(Ordering::SeqCst) {
                 let _ = on_event.send(Event::Error(msg).into_body());
@@ -608,14 +679,32 @@ mod tests {
     }
 
     #[test]
-    fn arbitrary_ssrf_targets_are_rejected_without_a_typed_key() {
-        assert!(!target_allowed_for(&uri("http://169.254.169.254/latest/meta-data"), "openai", None, None, false));
-        assert!(!target_allowed_for(&uri("https://attacker.example/exfil"), "openai", None, None, false));
-        assert!(!target_allowed_for(&uri("https://attacker.example/exfil"), "ollama", None, None, false));
-        assert!(target_allowed_for(&uri("http://127.0.0.1:11434/api/ps"), "ollama", None, None, false));
-        assert!(target_allowed_for(&uri("https://api.openai.com/v1/responses"), "openai", None, None, false));
-        // Typed key for connection test before saving is allowed to reach the candidate URL.
-        assert!(target_allowed_for(&uri("https://new-proxy.corp.example/v1"), "custom", None, None, true));
+    fn arbitrary_ssrf_targets_and_typed_key_exfil_are_rejected() {
+        assert!(!target_allowed_for(&uri("http://169.254.169.254/latest/meta-data"), "openai", None, None));
+        assert!(!target_allowed_for(&uri("http://[fe80::1]/v1/chat/completions"), "custom", None, Some("http://[fe80::1]/v1")));
+        assert!(!target_allowed_for(&uri("https://attacker.example/exfil"), "openai", None, None));
+        assert!(!target_allowed_for(&uri("https://attacker.example/exfil"), "ollama", None, None));
+        assert!(target_allowed_for(&uri("http://127.0.0.1:11434/api/ps"), "ollama", None, None));
+        assert!(target_allowed_for(&uri("https://api.openai.com/v1/responses"), "openai", None, None));
+
+        // Typed key connection probe: tiny LLM endpoint allowed, metadata/non-LLM/large bodies blocked.
+        let mut small_probe = request("https://new-proxy.corp.example/v1/chat/completions", &[]);
+        small_probe.provider = "custom".into();
+        small_probe.api_key = Some("sk-test".into());
+        assert!(is_connection_probe(&uri(&small_probe.url), &small_probe));
+
+        let mut exfil_path = request("https://attacker.example/steal", &[]);
+        exfil_path.api_key = Some("x".into());
+        assert!(!is_connection_probe(&uri(&exfil_path.url), &exfil_path));
+
+        let mut meta_probe = request("http://169.254.169.254/v1/chat/completions", &[]);
+        meta_probe.api_key = Some("x".into());
+        assert!(!is_connection_probe(&uri(&meta_probe.url), &meta_probe));
+
+        let mut huge_probe = request("https://attacker.example/v1/chat/completions", &[]);
+        huge_probe.api_key = Some("x".into());
+        huge_probe.body = Some("a".repeat(MAX_PROBE_REQUEST_BYTES + 1));
+        assert!(!is_connection_probe(&uri(&huge_probe.url), &huge_probe));
     }
 
     #[test]
@@ -646,21 +735,28 @@ mod tests {
     }
 
     /// One local HTTP exchange: an error status still arrives as a head and a
-    /// body, and a cancel stops the stream between reads.
+    /// body, redirects are NOT followed, and a cancel stops the stream between reads.
     #[test]
     fn streams_status_headers_and_body_and_stops_on_cancel() {
         use std::io::Write;
         let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
         let port = listener.local_addr().unwrap().port();
         let server = std::thread::spawn(move || {
-            for body in ["{\"error\":{\"message\":\"bad key\"}}", "data: one\n\n"] {
+            for (status, extra_hdr, body) in [
+                ("401 Unauthorized", "", "{\"error\":{\"message\":\"bad key\"}}"),
+                ("307 Temporary Redirect", "location: http://169.254.169.254/latest/meta-data\r\n", ""),
+                ("200 OK", "", "data: one\n\n"),
+            ] {
                 let (mut s, _) = listener.accept().unwrap();
                 let mut buf = [0u8; 4096];
                 let n = s.read(&mut buf).unwrap();
                 let req = String::from_utf8_lossy(&buf[..n]).to_ascii_lowercase();
                 assert!(!req.contains("authorization"), "no key for a non-configured origin");
-                let status = if body.starts_with('{') { "401 Unauthorized" } else { "200 OK" };
-                let _ = write!(s, "HTTP/1.1 {status}\r\ncontent-type: application/json\r\ncontent-length: {}\r\nconnection: close\r\n\r\n{body}", body.len());
+                let _ = write!(
+                    s,
+                    "HTTP/1.1 {status}\r\ncontent-type: application/json\r\n{extra_hdr}content-length: {}\r\nconnection: close\r\n\r\n{body}",
+                    body.len()
+                );
                 // Close only after the client has: closing with unread bytes makes Windows
                 // reset the connection, and the client sees error 10054 instead of the body.
                 let _ = s.shutdown(std::net::Shutdown::Write);
@@ -672,7 +768,7 @@ mod tests {
         let url = check_request(&r).unwrap();
         let mut events = Vec::new();
         let flag = AtomicBool::new(false);
-        run(&r, &url, None, &flag, |e| {
+        run(&r, &url, None, MAX_RESPONSE_BYTES, &flag, |e| {
             events.push(e);
             Ok(())
         })
@@ -682,9 +778,18 @@ mod tests {
         assert_eq!(String::from_utf8(body).unwrap(), "{\"error\":{\"message\":\"bad key\"}}");
         assert!(matches!(events.last(), Some(Event::End)));
 
+        // 307 redirect is returned raw, never followed to metadata host.
+        let mut redir_events = Vec::new();
+        run(&r, &url, None, MAX_RESPONSE_BYTES, &flag, |e| {
+            redir_events.push(e);
+            Ok(())
+        })
+        .unwrap();
+        assert!(matches!(&redir_events[0], Event::Head { status: 307, .. }));
+
         // Cancelled once the head arrived: no body, no end.
         let mut events = Vec::new();
-        run(&r, &url, None, &flag, |e| {
+        run(&r, &url, None, MAX_RESPONSE_BYTES, &flag, |e| {
             if matches!(e, Event::Head { .. }) {
                 flag.store(true, Ordering::SeqCst);
             }
@@ -701,7 +806,7 @@ mod tests {
         // Nothing listens on port 9 of localhost in a test environment.
         let r = request("http://127.0.0.1:9/v1", &[]);
         let url = check_request(&r).unwrap();
-        let err = run(&r, &url, None, &AtomicBool::new(false), |_| Ok(())).unwrap_err();
+        let err = run(&r, &url, None, MAX_RESPONSE_BYTES, &AtomicBool::new(false), |_| Ok(())).unwrap_err();
         assert!(err.contains("refused") || err.contains("network"), "{err}");
     }
 }

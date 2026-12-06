@@ -31,11 +31,35 @@ import type { PdfRect } from "./types";
 import { claimBefore, coCitationsBefore } from "./answer-tables";
 import { passageAround } from "./passage";
 import { unstatedQuantities } from "./quantities";
-import { locateAcrossOnPages, locateOnPage } from "./struck-runs";
+import { locateAcrossOnPagesWithItems, locateOnPage } from "./struck-runs";
+
+/**
+ * Negation, exception, or reversal words that invert a legal/factual obligation
+ * when hidden inside an elided quote's `…` gap (41.0).
+ */
+const ELIDED_NEGATION_RE =
+  /\b(?:not|no|never|neither|nor|except|unless|without|excluding|exempt|waive|void|null|forbid(?:den|s)?|prohibit(?:ed|s)?|cannot|can't|won't|wouldn't|shouldn't|mustn't)\b|不得|不可|不应|不承担|不适用|不予|不含|不包括|并非|无权|免除|除外|除非|禁止/gi;
+
+function elidedNegationsMissingFromClaim(skipped: readonly string[] | undefined, claim: string): string[] {
+  if (!skipped?.length) return [];
+  const claimLower = claim.normalize("NFKC").toLowerCase();
+  const claimHasNegation = ELIDED_NEGATION_RE.test(claimLower);
+  ELIDED_NEGATION_RE.lastIndex = 0;
+  if (claimHasNegation) return [];
+  const omitted: string[] = [];
+  for (const gap of skipped) {
+    for (const m of gap.normalize("NFKC").matchAll(ELIDED_NEGATION_RE)) {
+      const word = m[0]!;
+      if (!omitted.includes(word)) omitted.push(word);
+    }
+  }
+  return omitted;
+}
 
 /**
  * A located check, read against the sentence it supports: `mismatch` when the
- * sentence states a number the passage around the quote does not (15.0).
+ * sentence states a number the passage around the quote does not (15.0), or
+ * when an elided quote (`…`) omits a negation/exception absent from the claim (41.0).
  * When a short quote appears more than once on the cited page, disambiguates
  * across all candidate passages on that page before flagging a mismatch.
  * When multiple citations co-sign the exact same claim span, verified (`located`)
@@ -54,7 +78,7 @@ export function withClaim(
   const candidates =
     check.candidates && check.candidates.length > 0
       ? check.candidates
-      : [{ rects: check.rects ?? [], passage: check.passage ?? "" }];
+      : [{ rects: check.rects ?? [], passage: check.passage ?? "", ...(check.skipped ? { skipped: check.skipped } : {}) }];
 
   let siblingNumericContext = "";
   if (docPath && siblings && siblings.length > 0) {
@@ -70,11 +94,14 @@ export function withClaim(
   let firstReasons: string[] | null = null;
   for (const cand of candidates) {
     const context = `${cand.passage}\n${quote ?? ""}`;
-    const reasons = unstatedQuantities(claim, `${context}${siblingNumericContext}`).map((q) => q.text);
+    const reasons = [
+      ...unstatedQuantities(claim, `${context}${siblingNumericContext}`).map((q) => q.text),
+      ...elidedNegationsMissingFromClaim(cand.skipped, claim),
+    ];
     if (reasons.length === 0) {
       return cand.passage === check.passage && cand.rects === check.rects
         ? check
-        : { ...check, rects: cand.rects, passage: cand.passage };
+        : { ...check, rects: cand.rects, passage: cand.passage, skipped: cand.skipped };
     }
     if (firstReasons === null) firstReasons = reasons;
   }
@@ -127,8 +154,10 @@ export interface CitationCheck {
   secondPage?: { page: number; rects: PdfRect[] };
   /** The paragraph the quote was found in, as page text. Only for `located`. */
   passage?: string;
+  /** Original words skipped by ellipses (`…`) in an elided quote (41.0). */
+  skipped?: string[];
   /** Additional occurrences of the same quote on `page`, for disambiguating repeated cells/phrases. */
-  candidates?: Array<{ rects: PdfRect[]; passage: string }>;
+  candidates?: Array<{ rects: PdfRect[]; passage: string; skipped?: string[] }>;
   /** For `mismatch`: the sentence's numbers the passage does not state, as written. */
   unstated?: string[];
   /**
@@ -288,14 +317,20 @@ async function resolve(
     const { outcome, items } = locateOnPage(path, page, runs.items, c.quote);
     if (outcome.status === "located") {
       const all = locateQuoteAll(items, c.quote);
-      const candidates = all.map((m) => ({ rects: m.rects, passage: passageAround(items, m.rects) }));
+      const candidates = all.map((m) => ({
+        rects: m.rects,
+        passage: passageAround(items, m.rects),
+        ...(m.skipped?.length ? { skipped: m.skipped } : {}),
+      }));
       const passage = candidates[0]?.passage ?? passageAround(items, outcome.rects);
+      const skipped = candidates[0]?.skipped ?? outcome.skipped;
       return settled({
         status: "located",
         path,
         page,
         rects: outcome.rects,
         passage,
+        ...(skipped?.length ? { skipped } : {}),
         ...(candidates.length > 1 ? { candidates } : {}),
         ...(runs.doubtful ? { doubtful: true } : {}),
       });
@@ -314,15 +349,15 @@ async function resolve(
     const runsA = await pageRuns(path, pA);
     const runsB = await pageRuns(path, pB);
     if (runsA.items.length === 0 || runsB.items.length === 0) continue;
-    const cross = locateAcrossOnPages(path, pA, runsA.items, runsB.items, c.quote);
+    const cross = locateAcrossOnPagesWithItems(path, pA, runsA.items, runsB.items, c.quote);
     if (cross) {
-      const passage = `${passageAround(runsA.items, cross.first.rects)}\n${passageAround(runsB.items, cross.second.rects)}`;
+      const passage = `${passageAround(cross.itemsA, cross.located.first.rects)}\n${passageAround(cross.itemsB, cross.located.second.rects)}`;
       return settled({
         status: "located",
         path,
         page: pA,
-        rects: cross.first.rects,
-        secondPage: { page: pB, rects: cross.second.rects },
+        rects: cross.located.first.rects,
+        secondPage: { page: pB, rects: cross.located.second.rects },
         passage,
         ...(runsA.doubtful || runsB.doubtful ? { doubtful: true } : {}),
       });

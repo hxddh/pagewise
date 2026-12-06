@@ -167,14 +167,13 @@ export function isVisionModel(provider: ProviderId, model: string): boolean {
   return false;
 }
 
-/** OpenRouter cannot accept AI SDK image parts (raw base64 in image_url). Use text page context instead. */
+/** Whether a provider cannot accept AI SDK image parts (OpenRouter fixed in `@ai-sdk/openai@4`, 41.0; DeepSeek chat API is text-only). */
 export function providerBreaksAgentImageAttachments(provider: ProviderId): boolean {
-  return provider === "openrouter";
+  return provider === "deepseek";
 }
 
 /**
- * Whether the agent may attach a page screenshot to the user message.
- * OpenRouter always uses text page context — AI SDK encodes images as raw base64, which OpenRouter rejects.
+ * Whether the agent may attach a page or boxed-region screenshot directly to the run.
  */
 export function isAgentMultimodalModel(provider: ProviderId, model: string): boolean {
   if (providerBreaksAgentImageAttachments(provider)) return false;
@@ -185,6 +184,9 @@ export function isAgentMultimodalModel(provider: ProviderId, model: string): boo
   if (provider === "openai") {
     // Every current OpenAI chat family sees (v36: gpt-6 was missing, and fell to "text only").
     return /(?:^|\/)gpt-(?:4o|4\.1|[5-9])/.test(model.toLowerCase());
+  }
+  if (provider === "openrouter") {
+    return looksLikeVisionModel(model) && looksLikeToolModel(model);
   }
   return false;
 }
@@ -220,7 +222,7 @@ export function isThinkingCapableModel(provider: ProviderId, model: string): boo
 
 /** Approximate context window in tokens for budget and compaction sizing. */
 export function modelContextTokens(provider: ProviderId, model: string): number {
-  if (provider === "ollama" || provider === "custom") return 32_768;
+  if (provider === "ollama") return 32_768;
   const m = normalizeModelId(model);
   const slug = m.includes("/") ? m.slice(m.lastIndexOf("/") + 1) : m;
   if (/^gemini-(?:1\.5|2|3)/.test(slug) || /^gpt-4\.1/.test(slug)) return 1_000_000;

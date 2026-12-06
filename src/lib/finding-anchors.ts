@@ -283,8 +283,18 @@ async function resolvePlacement(path: string, finding: Finding): Promise<Finding
  * unawaited by its caller: a placement that has not come back yet is simply
  * unverified for that one turn.
  */
-export function prewarmPlacements(path: string, findings: readonly Finding[]): Promise<void> {
-  return Promise.all(findings.map((f) => placeFinding(path, f).catch(() => undefined))).then(
-    () => undefined,
+const PREWARM_CONCURRENCY = 6;
+
+export async function prewarmPlacements(path: string, findings: readonly Finding[]): Promise<void> {
+  if (findings.length === 0) return;
+  let next = 0;
+  const worker = async () => {
+    while (next < findings.length) {
+      const f = findings[next++]!;
+      await placeFinding(path, f).catch(() => undefined);
+    }
+  };
+  await Promise.all(
+    Array.from({ length: Math.min(PREWARM_CONCURRENCY, findings.length) }, worker),
   );
 }

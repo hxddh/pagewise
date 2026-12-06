@@ -141,77 +141,33 @@ fn write_vault_file(path: &Path, payload: &VaultPayload) -> Result<(), String> {
         use std::os::unix::fs::PermissionsExt;
         let _ = std::fs::set_permissions(parent, std::fs::Permissions::from_mode(0o700));
     }
-    // Preserve last known-good vault in `.bak` (`0600`) before replacing `path`.
+    // Preserve last known-good vault atomically in `.bak` (`0600`) before replacing `path`.
     if let Ok(existing) = std::fs::read(path) {
         if serde_json::from_slice::<VaultPayload>(&existing).is_ok() {
             let bak = vault_backup_path(path);
-            let mut bak_opts = std::fs::OpenOptions::new();
-            bak_opts.write(true).create(true).truncate(true);
-            #[cfg(unix)]
-            {
-                use std::os::unix::fs::OpenOptionsExt;
-                bak_opts.mode(0o600);
-            }
-            if let Ok(mut bf) = bak_opts.open(&bak) {
-                let _ = bf.write_all(&existing).and_then(|()| bf.sync_all());
-            }
+            let _ = crate::fs_atomic::write_atomic_bytes(&bak, &existing, &VAULT_TMP_SEQ, 2u64 << 40, true);
         }
     }
     let bytes =
         serde_json::to_vec(payload).map_err(|e| format!("Vault serialize failed: {e}"))?;
-    let seq = VAULT_TMP_SEQ.fetch_add(1, Ordering::Relaxed);
     // Uses `store_io`'s `.pagewise-<pid>-<n>.tmp` format numbered from `2 << 40`
     // so `store_io::sweep_stale_temps` purges any crashed vault temp at launch (28.0).
-    let tmp = parent.join(format!(
-        ".pagewise-{}-{}.tmp",
-        std::process::id(),
-        (2u64 << 40) + seq
-    ));
+    crate::fs_atomic::write_atomic_bytes(path, &bytes, &VAULT_TMP_SEQ, 2u64 << 40, true)
+        .map_err(|e| format!("Failed to commit credential vault: {e}"))
+}
 
-    let mut opts = std::fs::OpenOptions::new();
-    opts.write(true).create_new(true);
-    #[cfg(unix)]
-    {
-        use std::os::unix::fs::OpenOptionsExt;
-        opts.mode(0o600);
+fn validate_api_key(key: &str) -> Result<&str, String> {
+    let trimmed = key.trim();
+    if trimmed.is_empty() || trimmed == STORED_KEY_PLACEHOLDER {
+        return Err("Refusing to store an empty or placeholder API key".to_string());
     }
-    let mut file = opts
-        .open(&tmp)
-        .map_err(|e| format!("Failed to open temp vault: {e}"))?;
-    if let Err(e) = file.write_all(&bytes).and_then(|()| file.sync_all()) {
-        drop(file);
-        let _ = std::fs::remove_file(&tmp);
-        return Err(format!("Failed to write credential vault: {e}"));
+    if trimmed.len() > MAX_API_KEY_BYTES {
+        return Err("API key exceeds maximum length".to_string());
     }
-    drop(file);
-    #[cfg(unix)]
-    {
-        use std::os::unix::fs::PermissionsExt;
-        let _ = std::fs::set_permissions(&tmp, std::fs::Permissions::from_mode(0o600));
+    if !trimmed.bytes().all(|b| (0x21..0x7f).contains(&b)) {
+        return Err("API key contains invalid whitespace or non-ASCII characters".to_string());
     }
-    let mut attempt = 0u32;
-    let renamed = loop {
-        match std::fs::rename(&tmp, path) {
-            Ok(()) => break Ok(()),
-            Err(e)
-                if cfg!(windows)
-                    && e.kind() == std::io::ErrorKind::PermissionDenied
-                    && attempt < 4 =>
-            {
-                std::thread::sleep(std::time::Duration::from_millis(5 << attempt));
-                attempt += 1;
-            }
-            Err(e) => break Err(e),
-        }
-    };
-    if let Err(e) = renamed {
-        let _ = std::fs::remove_file(&tmp);
-        return Err(format!("Failed to commit credential vault: {e}"));
-    }
-    if let Ok(dir) = std::fs::File::open(parent) {
-        let _ = dir.sync_all();
-    }
-    Ok(())
+    Ok(trimmed)
 }
 
 fn update_origin(origins: &mut BTreeMap<String, String>, provider: &str, base_url: Option<&str>) {
@@ -228,9 +184,7 @@ fn update_origin(origins: &mut BTreeMap<String, String>, provider: &str, base_ur
 #[cfg(any(target_os = "macos", test))]
 fn set_file_vault_key_locked(dir: &Path, provider: &str, key: &str, base_url: Option<&str>) -> Result<(), String> {
     validate_provider(provider)?;
-    if key.len() > MAX_API_KEY_BYTES {
-        return Err("API key exceeds maximum length".to_string());
-    }
+    let key = validate_api_key(key)?;
     let path = dir.join(VAULT_FILE_NAME);
     let mut vault = read_vault_file_for_mutation(&path)?;
     vault.keys.insert(provider.to_string(), key.to_string());
@@ -375,9 +329,7 @@ fn read_keychain_vault_for_mutation() -> Result<VaultPayload, String> {
 #[cfg(any(not(target_os = "macos"), test))]
 fn set_keychain_key_locked(provider: &str, key: &str, base_url: Option<&str>) -> Result<(), String> {
     validate_provider(provider)?;
-    if key.len() > MAX_API_KEY_BYTES {
-        return Err("API key exceeds maximum length".to_string());
-    }
+    let key = validate_api_key(key)?;
     let mut vault = read_keychain_vault_for_mutation()?;
     vault.keys.insert(provider.to_string(), key.to_string());
     vault.migrated.insert(provider.to_string());
@@ -438,14 +390,9 @@ fn delete_keychain_key_locked(provider: &str) -> Result<(), String> {
     vault.keys.remove(provider);
     vault.origins.remove(provider);
     vault.migrated.insert(provider.to_string());
-    if vault.keys.is_empty() {
-        match vault_entry()?.delete_credential() {
-            Ok(()) | Err(keyring::Error::NoEntry) => {}
-            Err(e) => return Err(e.to_string()),
-        }
-    } else {
-        write_keychain_vault(&vault)?;
-    }
+    // Persist `migrated` markers even when the last key is removed so subsequent
+    // reads never re-probe deleted legacy entries (41.0).
+    write_keychain_vault(&vault)?;
     if !already_migrated {
         if let Ok(legacy) = legacy_entry(provider) {
             let _ = legacy.delete_credential();
@@ -498,10 +445,7 @@ fn read_stored_entry_locked(app: &AppHandle, provider: &str) -> Result<(String, 
 }
 
 fn write_stored_key_locked(app: &AppHandle, provider: &str, key: &str, base_url: Option<&str>) -> Result<(), String> {
-    let trimmed = key.trim();
-    if trimmed.is_empty() || trimmed == STORED_KEY_PLACEHOLDER {
-        return Err("Refusing to store an empty or placeholder API key".to_string());
-    }
+    let trimmed = validate_api_key(key)?;
     let normalized_base = base_url.map(str::trim).map(str::to_string);
     #[cfg(target_os = "macos")]
     set_file_vault_key_locked(&app_vault_dir(app)?, provider, trimmed, normalized_base.as_deref())?;

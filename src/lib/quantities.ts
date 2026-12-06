@@ -7,6 +7,7 @@ export type QuantityKind = "" | "%" | "‰" | "‱";
 export type Dimension =
   | "month"
   | "day"
+  | "workday"
   | "hour"
   | "minute"
   | "time"
@@ -122,8 +123,8 @@ export function englishNumeral(raw: string): number | null {
 // Sub-month fixed durations normalize to seconds under `"time"`, so
 // `3 days === 72 hours`, `2 hours === 120 minutes`, and `1.8 ms !== 1.8 s`.
 const UNITS: Array<[RegExp, Dimension, number]> = [
-  [/^个?工作日/, null, 1],
-  [/^business\s+days?\b/i, null, 1],
+  [/^个?工作日/, "workday", 1],
+  [/^(?:business|working)\s+days?\b/i, "workday", 1],
   [/^个月/, "month", 1],
   [/^(?:months?)\b/i, "month", 1],
   [/^年/, "month", 12],
@@ -139,7 +140,7 @@ const UNITS: Array<[RegExp, Dimension, number]> = [
   [/^万亿元/, "yuan", 1e12],
   [/^亿元/, "yuan", 1e8],
   [/^万元/, "yuan", 1e4],
-  [/^(?:元|rmb\b|cny\b)/i, "yuan", 1],
+  [/^(?:元|人民币|rmb\b|cny\b)/i, "yuan", 1],
   [/^亿美元/, "usd", 1e8],
   [/^万美元/, "usd", 1e4],
   [/^(?:美元|美金|dollars?|usd\b)/i, "usd", 1],
@@ -449,7 +450,12 @@ export function quantities(input: string, options: { implicit?: boolean } = {}):
     else if (cnScale === "万") scale = 1e4;
     else if (enScale) scale = EN_SCALE[enScale.toLowerCase()] ?? 1;
     else if (shortScale) {
-      if (prefixDim !== null || SUFFIX_CURRENCY_RE.test(text.slice(end, end + 16))) {
+      // Allow currency-qualified short scale (`$5m`, `5m USD`) as well as unambiguous
+      // standalone scales (`100k`, `5M`, `2B`, `1T`) while leaving lowercase `5m` (meters/mins)
+      // untouched when there is no currency context (41.0).
+      const unambiguousStandalone =
+        shortScale === "k" || shortScale === "K" || shortScale === "M" || shortScale === "B" || shortScale === "T";
+      if (prefixDim !== null || SUFFIX_CURRENCY_RE.test(text.slice(end, end + 16)) || unambiguousStandalone) {
         scale = SHORT_SCALE[shortScale.toLowerCase()] ?? 1;
         keepShortScale = true;
       } else {
@@ -579,8 +585,62 @@ const DESTINATION_BEFORE =
 /** Whether a figure carries an explicit plus, also after a currency (`USD +3.2`; Codex on #182). */
 const signedPositive = (text: string) => /^[^\d]*\+/.test(text.normalize("NFKC"));
 
+const TABLE_BANNER_EN_RE =
+  /\b(?:in\s+(?:(?:\$|US\$|USD|€|EUR|£|GBP|¥|RMB|CNY)\s+)?(thousands|millions|billions)|(?:\$|US\$|USD|€|EUR|£|GBP|¥|RMB|CNY)\s+in\s+(thousands|millions|billions))\b/gi;
+const TABLE_BANNER_ZH_RE = /单位\s*[：:]\s*(?:人民币\s*)?(千元|万元|亿元|元)/g;
+
+function extractTableBannerScales(context: string): Array<{ scale: number; dimension: Dimension }> {
+  const out: Array<{ scale: number; dimension: Dimension }> = [];
+  for (const m of context.matchAll(TABLE_BANNER_EN_RE)) {
+    const raw = m[0];
+    const unit = (m[1] ?? m[2] ?? "").toLowerCase();
+    const scale = unit === "billions" ? 1e9 : unit === "millions" ? 1e6 : 1e3;
+    const dimension: Dimension =
+      /\$|USD/i.test(raw) ? "usd"
+      : /€|EUR/i.test(raw) ? "eur"
+      : /£|GBP/i.test(raw) ? "gbp"
+      : /¥|RMB|CNY/i.test(raw) ? "yuan"
+      : null;
+    out.push({ scale, dimension });
+  }
+  for (const m of context.matchAll(TABLE_BANNER_ZH_RE)) {
+    const unit = m[1]!;
+    const scale = unit === "亿元" ? 1e8 : unit === "万元" ? 1e4 : unit === "千元" ? 1e3 : 1;
+    out.push({ scale, dimension: "yuan" });
+  }
+  return out;
+}
+
 export function unstatedQuantities(claim: string, context: string): Quantity[] {
   const ctx = quantities(context, { implicit: true });
+  // Financial tables often declare units once in a banner (`(in $ millions)`,
+  // `单位：万元`) and print bare numbers in cells (`42.5`). Project bare non-year
+  // cell numbers through any banner scale present in the passage (41.0).
+  const banners = extractTableBannerScales(context);
+  if (banners.length > 0) {
+    const baseLen = ctx.length;
+    for (let i = 0; i < baseLen; i += 1) {
+      const q = ctx[i]!;
+      if (q.kind !== "" || q.dimension !== null) continue;
+      const isYear =
+        Number.isInteger(q.value) &&
+        q.value >= 1900 &&
+        q.value <= 2099 &&
+        !q.text.includes(".") &&
+        !q.text.includes(",");
+      if (isYear) continue;
+      for (const b of banners) {
+        const scaled = q.value * b.scale;
+        ctx.push({
+          value: scaled,
+          kind: "",
+          dimension: b.dimension,
+          base: scaled,
+          text: q.text,
+        });
+      }
+    }
+  }
   // v31 R-03: with a loss / decline word in the claim, a positive figure the
   // claim did not sign itself is matched by magnitude against a negative one.
   // `+3.2%` against `-3.2%` is still caught: the claim wrote the sign.
@@ -599,12 +659,31 @@ export function unstatedQuantities(claim: string, context: string): Quantity[] {
  */
 export function statedAsLoss(q: Quantity, claim: string, context: readonly Quantity[]): boolean {
   const text = claim.normalize("NFKC");
-  const at = text.indexOf(q.text);
+  const at = q.start !== undefined ? q.start : text.indexOf(q.text);
+  const clause =
+    q.start !== undefined
+      ? (() => {
+          const before = text.slice(0, q.start);
+          const after = text.slice(q.end ?? q.start + q.text.length);
+          const start = Math.max(
+            before.lastIndexOf(","),
+            before.lastIndexOf(";"),
+            before.lastIndexOf(":"),
+            before.lastIndexOf("，"),
+            before.lastIndexOf("；"),
+            before.lastIndexOf("："),
+            before.lastIndexOf("\n"),
+          );
+          const endMatch = /[,;:，；：\n]/.exec(after);
+          const end = endMatch ? (q.end ?? q.start + q.text.length) + endMatch.index : text.length;
+          return text.slice(start + 1, end);
+        })()
+      : clauseOf(text, q.text);
   return (
     q.value > 0 &&
     !(at >= 0 && DESTINATION_BEFORE.test(text.slice(0, at))) &&
     !signedPositive(q.text) &&
-    LOSS_DIRECTION.test(clauseOf(text, q.text).replace(BOUND_ROLE, " ")) &&
+    LOSS_DIRECTION.test(clause.replace(BOUND_ROLE, " ")) &&
     statedIn({ ...q, value: -q.value, base: -q.base }, context)
   );
 }

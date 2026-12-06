@@ -65,7 +65,7 @@
 import { describe, expect, it } from "vitest";
 import { existsSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { extractCitations, type Citation } from "../src/lib/citations";
+import { extractCitations, extractMalformedCitations, type Citation } from "../src/lib/citations";
 import { claimBefore, coCitationsBefore } from "../src/lib/answer-tables";
 import { locateAcrossPages, locateQuote, locateQuoteAll } from "../src/lib/quote-locate";
 import { passageAround } from "../src/lib/passage";
@@ -76,6 +76,7 @@ import {
   sentenceState,
 } from "../src/lib/answer-sentences";
 import { withClaim, type CitationCheck, type CitationStatus } from "../src/lib/citation-check";
+import { isUncitedFactualAnswer } from "../src/lib/run-citation-check";
 import { OUT, ROOT, corpusFiles, loadDoc, type DumpDoc } from "./lib/corpus";
 import { QUESTIONS, containsFact, type Fact, type QuestionKind } from "./questions";
 
@@ -93,6 +94,8 @@ interface Recording {
   answer: string;
   error: string | null;
   steps: number;
+  /** Follow-up citation correction steps run after the first answer (41.0). */
+  citationFixesApplied?: number;
   /** Tool names called at each step (24.0). */
   toolCalls?: string[][];
 }
@@ -120,6 +123,9 @@ export interface Score {
   errors: number;
   cited: number;
   citations: number;
+  malformed: number;
+  uncitedFactual: number;
+  corrections: number;
   quoted: number;
   located: number;
   mismatch: number;
@@ -150,13 +156,16 @@ function rawCheckOf(c: Pick<Citation, "pages" | "quote">, doc: DumpDoc): Citatio
       const candidates = out.occurrences.map((occ) => ({
         rects: occ.rects,
         passage: passageAround(items, occ.rects),
+        ...(occ.skipped?.length ? { skipped: occ.skipped } : {}),
       }));
+      const firstSkipped = candidates[0]?.skipped ?? out.skipped;
       return {
         status: "located",
         path: doc.id,
         page: p,
         rects: out.rects,
         passage: candidates[0]?.passage ?? passageAround(items, out.rects),
+        ...(firstSkipped?.length ? { skipped: firstSkipped } : {}),
         ...(candidates.length > 1 ? { candidates } : {}),
       };
     }
@@ -230,22 +239,27 @@ function sentenceScore(answer: string, doc: DumpDoc): Pick<Score, "sentences" | 
 }
 
 export function score(recs: Recording[], docs: Map<string, DumpDoc>): Score {
-  const s: Score = { answers: 0, errors: 0, cited: 0, citations: 0, quoted: 0, located: 0, mismatch: 0, unfound: 0, unreadable: 0, outOfRange: 0, paged: 0, rightPage: 0, meanSteps: 0, sentences: 0, marked: 0, verified: 0, unchecked: 0, numbers: 0 };
+  const s: Score = { answers: 0, errors: 0, cited: 0, citations: 0, malformed: 0, uncitedFactual: 0, corrections: 0, quoted: 0, located: 0, mismatch: 0, unfound: 0, unreadable: 0, outOfRange: 0, paged: 0, rightPage: 0, meanSteps: 0, sentences: 0, marked: 0, verified: 0, unchecked: 0, numbers: 0 };
   let steps = 0;
   for (const r of recs) {
     const doc = docs.get(r.doc);
     if (!doc) continue;
     s.answers += 1;
     steps += r.steps;
+    s.corrections += r.citationFixesApplied ?? 0;
     if (r.error) {
       s.errors += 1;
       continue;
     }
     const cites = extractCitations(r.answer);
+    s.malformed += extractMalformedCitations(r.answer).length;
     if (cites.length > 0) s.cited += 1;
     // Graded only where there is a right page (24.0): a "none" question has
     // none, and counting it as a miss would sink the column as the set grew.
-    const { wordings } = asked(r);
+    const { kind, wordings } = asked(r);
+    if (kind !== "none" && cites.length === 0 && isUncitedFactualAnswer(r.answer)) {
+      s.uncitedFactual += 1;
+    }
     if (wordings.length > 0) {
       s.paged += 1;
       if (coversWordings(cites, wordings, doc)) s.rightPage += 1;
@@ -432,11 +446,12 @@ describe("recorded answers from real models", () => {
     }));
     const rows = found.map(({ file, recs }) => ({ file, model: recs[0]?.model ?? "?", ...score(recs, docs) }));
     const overall = [
-      "| recording | model | answers | cited | quoted | located | mismatch | unfound | out of range | right page | steps | sentences | marked | verified | unchecked (of them: numbers) |",
-      "|---|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|",
+      "| recording | model | answers | cited | uncited factual | malformed | fixes | quoted | located | mismatch | unfound | out of range | right page | steps | sentences | marked | verified | unchecked (of them: numbers) |",
+      "|---|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|",
       ...rows.map(
         (r) =>
           `| ${r.file} | ${r.model} | ${r.answers}${r.errors ? ` (${r.errors} failed)` : ""} | ${pct(r.cited, r.answers - r.errors)} | ` +
+          `${r.uncitedFactual} | ${r.malformed} | ${r.corrections} | ` +
           `${r.quoted}/${r.citations} | ${pct(r.located, r.quoted)} | ${r.mismatch} | ${r.unfound} | ${r.outOfRange} | ` +
           `${pct(r.rightPage, r.paged)} | ${r.meanSteps.toFixed(1)} | ${r.sentences} | ${r.marked} | ` +
           `${pct(r.verified, r.marked)} | ${r.unchecked} (${r.numbers}) |`,
@@ -454,6 +469,9 @@ describe("recorded answers from real models", () => {
     if (process.env.PW_EVAL_GATE === "1") {
       for (const r of rows) {
         expect(r.answers - r.errors, `${r.file} had zero successful answers`).toBeGreaterThan(0);
+        if (r.paged > 0) {
+          expect(r.cited, `${r.file} produced zero cited answers across ${r.paged} document questions`).toBeGreaterThan(0);
+        }
       }
     }
   });

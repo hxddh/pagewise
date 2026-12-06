@@ -11,7 +11,7 @@ import { isVisionModel, isToolModel } from "../../lib/model-capabilities";
 import { Field, Input } from "../ui/Field";
 
 interface ModelSelectProps {
-  provider: Exclude<ProviderId, "custom">;
+  provider: ProviderId;
   model: string;
   customModel: boolean;
   purpose: "agent" | "vision";

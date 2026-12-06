@@ -70,13 +70,21 @@ pub struct NativeOcr {
     revision: String,
 }
 
+/// Set `ORT_DYLIB_PATH` once before worker threads read the environment (41.0).
+pub fn configure_onnx_runtime_env(paths: &OcrPaths) {
+    if std::env::var_os(ONNX_RUNTIME_LIBRARY_ENV).as_deref() != Some(paths.onnxruntime.as_os_str()) {
+        std::env::set_var(ONNX_RUNTIME_LIBRARY_ENV, &paths.onnxruntime);
+    }
+}
+
 impl NativeOcr {
     /// Load the renderer and the engine from explicit paths, never from a
     /// search path: Windows can carry an older `onnxruntime.dll` in System32.
     pub fn load(paths: &OcrPaths) -> Result<Self, String> {
         // The engine reads the runtime's location from this variable only.
-        // Set before the engine (and its threads) exist.
-        std::env::set_var(ONNX_RUNTIME_LIBRARY_ENV, &paths.onnxruntime);
+        // In the app this is already set at startup via `configure_onnx_runtime_env`;
+        // only fall back here for tests/CLI that call `NativeOcr::load` directly.
+        configure_onnx_runtime_env(paths);
         let renderer = PdfiumRenderer::load_from_path(&paths.pdfium)
             .map_err(|e| format!("PDFium could not be loaded: {e}"))?;
         let options = OcrOptions::new()
@@ -98,13 +106,18 @@ impl NativeOcr {
 
     /// Recognise `pages` (1-based) of a PDF held in memory. `bytes` are the
     /// snapshot the caller pinned (decrypted already, for an unlocked file).
+    /// Passes the whole batch to `OarOcrEngine::recognize` so its multi-worker
+    /// Rayon pool runs pages in parallel while PDFium loads the PDF once (41.0).
     pub fn pdf_pages(&self, bytes: &[u8], pages: &[u32], dpi: f32) -> Result<Vec<OcrPageOut>, String> {
+        if pages.is_empty() {
+            return Ok(Vec::new());
+        }
         let repaired = renderable(bytes);
         let rendered = self
             .renderer
             .render_pages(repaired.as_deref().map_or(bytes, Vec::as_slice), pages, None, &RenderOptions::new().dpi(dpi))
             .map_err(|e| format!("page could not be rendered: {e}"))?;
-        rendered.iter().map(|page| self.recognise(page)).collect()
+        self.recognise_batch(&rendered)
     }
 
     /// Recognise a standalone image (PNG, JPEG, WebP, TIFF, BMP, GIF). Its
@@ -117,19 +130,49 @@ impl NativeOcr {
     /// Recognise only `rect` of a page (PDF points: x, y, width, height,
     /// bottom-left origin), rendered at `dpi` (v31 A9): a region the reader
     /// drew on a scan, read closer than the page was, with nothing outside it
-    /// to confuse the line detector.
+    /// to confuse the line detector. Falls back to lower DPI on oversized sheets
+    /// (A0/A1 drawings) that would exceed PDFium's 256 MiB bitmap cap (41.0).
     pub fn pdf_region(&self, bytes: &[u8], page: u32, rect: [f64; 4], dpi: f32) -> Result<OcrPageOut, String> {
         let repaired = renderable(bytes);
-        let rendered = self
-            .renderer
-            .render_pages(repaired.as_deref().map_or(bytes, Vec::as_slice), &[page], None, &RenderOptions::new().dpi(dpi))
-            .map_err(|e| format!("page could not be rendered: {e}"))?;
+        let source = repaired.as_deref().map_or(bytes, Vec::as_slice);
+        let mut try_dpi = dpi;
+        let rendered = loop {
+            match self.renderer.render_pages(source, &[page], None, &RenderOptions::new().dpi(try_dpi)) {
+                Ok(pages) => break pages,
+                Err(_) if try_dpi > 200.0 => try_dpi = 200.0,
+                Err(_) if try_dpi > 150.0 => try_dpi = 150.0,
+                Err(_) if try_dpi > 100.0 => try_dpi = 100.0,
+                Err(e) => return Err(format!("page could not be rendered: {e}")),
+            }
+        };
         self.recognise(&crop(rendered.first().ok_or("page could not be rendered")?, rect)?)
     }
 
     /// `pdf_region` for a standalone image, `rect` in its own frame.
     pub fn image_region(&self, bytes: &[u8], rect: [f64; 4]) -> Result<OcrPageOut, String> {
         self.recognise(&crop(&image_page(bytes)?, rect)?)
+    }
+
+    /// Batch-recognise rendered pages in parallel first, then retry orientation
+    /// only on non-blank pages that read poorly (41.0).
+    fn recognise_batch(&self, pages: &[RenderedPage]) -> Result<Vec<OcrPageOut>, String> {
+        if pages.len() <= 1 {
+            return pages.iter().map(|p| self.recognise(p)).collect();
+        }
+        let started = Instant::now();
+        let initial = self.recognise_many(pages)?;
+        let per_page_ms = (started.elapsed().as_millis() as u64) / (pages.len().max(1) as u64);
+        let mut out = Vec::with_capacity(pages.len());
+        for (page, mut best) in pages.iter().zip(initial) {
+            best.ms = per_page_ms;
+            if needs_orientation_retry(page, &best) {
+                let retry_start = Instant::now();
+                best = self.retry_orientations(page, best)?;
+                best.ms = per_page_ms + retry_start.elapsed().as_millis() as u64;
+            }
+            out.push(best);
+        }
+        Ok(out)
     }
 
     /// Recognise a page, turning it when it reads badly: PP-OCR has no
@@ -140,53 +183,75 @@ impl NativeOcr {
     fn recognise(&self, page: &RenderedPage) -> Result<OcrPageOut, String> {
         let started = Instant::now();
         let mut best = self.recognise_once(page)?;
-        if best.confidence < WELL_READ {
-            for quarter in [2u8, 1, 3] {
-                let turned = turn(page, quarter)?;
-                let read = self.recognise_once(&turned)?;
-                if score(&read) > score(&best) {
-                    best = read;
-                }
-                if best.confidence >= WELL_READ {
-                    break;
-                }
-            }
+        if needs_orientation_retry(page, &best) {
+            best = self.retry_orientations(page, best)?;
         }
         best.ms = started.elapsed().as_millis() as u64;
         Ok(best)
     }
 
+    fn retry_orientations(&self, page: &RenderedPage, mut best: OcrPageOut) -> Result<OcrPageOut, String> {
+        for quarter in [2u8, 1, 3] {
+            let turned = turn(page, quarter)?;
+            let read = self.recognise_once(&turned)?;
+            if score(&read) > score(&best) {
+                best = read;
+            }
+            // Require substantial text before early-breaking so a single high-confidence
+            // symmetric glyph ("O", "0", "-") at 180° never aborts before 90°/270° (41.0).
+            if best.confidence >= WELL_READ && char_count(&best) >= MIN_EARLY_BREAK_CHARS {
+                break;
+            }
+        }
+        Ok(best)
+    }
+
     fn recognise_once(&self, page: &RenderedPage) -> Result<OcrPageOut, String> {
         let started = Instant::now();
-        let result = self
+        let mut results = self.recognise_many(std::slice::from_ref(page))?;
+        let mut out = results.pop().ok_or("recognition returned nothing")?;
+        out.ms = started.elapsed().as_millis() as u64;
+        Ok(out)
+    }
+
+    fn recognise_many(&self, pages: &[RenderedPage]) -> Result<Vec<OcrPageOut>, String> {
+        let results = self
             .engine
-            .recognize(std::slice::from_ref(page), &self.options)
+            .recognize(pages, &self.options)
             .map_err(|e| format!("recognition failed: {e}"))?;
-        let ocr = result.into_iter().next().ok_or("recognition returned nothing")?;
-        let lines: Vec<OcrLine> = ocr
-            .spans
-            .into_iter()
-            .filter(|s| !s.text.trim().is_empty())
-            .map(|s| OcrLine {
-                text: s.text,
-                confidence: s.confidence,
-                quad: s.polygon.points.map(|p| [p.x, p.y]),
+        if results.len() != pages.len() {
+            return Err("recognition returned unexpected page count".to_string());
+        }
+        Ok(pages
+            .iter()
+            .zip(results)
+            .map(|(page, ocr)| {
+                let lines: Vec<OcrLine> = ocr
+                    .spans
+                    .into_iter()
+                    .filter(|s| !s.text.trim().is_empty())
+                    .map(|s| OcrLine {
+                        text: s.text,
+                        confidence: s.confidence,
+                        quad: s.polygon.points.map(|p| [p.x, p.y]),
+                    })
+                    .collect();
+                let confidence = if lines.is_empty() {
+                    0.0
+                } else {
+                    lines.iter().map(|l| l.confidence).sum::<f32>() / lines.len() as f32
+                };
+                OcrPageOut {
+                    page: page.page(),
+                    width: page.width(),
+                    height: page.height(),
+                    to_pdf: coefficients(&page.transform()),
+                    lines,
+                    confidence,
+                    ms: 0,
+                }
             })
-            .collect();
-        let confidence = if lines.is_empty() {
-            0.0
-        } else {
-            lines.iter().map(|l| l.confidence).sum::<f32>() / lines.len() as f32
-        };
-        Ok(OcrPageOut {
-            page: page.page(),
-            width: page.width(),
-            height: page.height(),
-            to_pdf: coefficients(&page.transform()),
-            lines,
-            confidence,
-            ms: started.elapsed().as_millis() as u64,
-        })
+            .collect())
     }
 }
 
@@ -263,10 +328,58 @@ fn decode_for_display(bytes: &[u8]) -> Result<image::RgbImage, String> {
 
 /// Mean line confidence at which a page counts as read the right way up.
 const WELL_READ: f32 = 0.8;
+/// Minimum characters required before early-breaking orientation retries.
+const MIN_EARLY_BREAK_CHARS: usize = 10;
+
+fn char_count(page: &OcrPageOut) -> usize {
+    page.lines.iter().map(|l| l.text.chars().count()).sum()
+}
 
 /// Characters read, weighted by confidence: which orientation read best.
 fn score(page: &OcrPageOut) -> f32 {
     page.lines.iter().map(|l| l.confidence * l.text.chars().count() as f32).sum()
+}
+
+/// Fast strided variance check to avoid running 3 extra rotation + ONNX passes
+/// on blank/solid-color pages that yielded zero lines at 0° (41.0).
+fn is_effectively_blank(page: &RenderedPage) -> bool {
+    let bpp = page.format().bytes_per_pixel();
+    if bpp != 3 || page.width() == 0 || page.height() == 0 {
+        return false;
+    }
+    let pixels = page.pixels();
+    let stride = page.stride();
+    let w = page.width() as usize;
+    let h = page.height() as usize;
+    let step_x = (w / 48).max(1);
+    let step_y = (h / 48).max(1);
+    let bg = (pixels[0], pixels[1], pixels[2]);
+    let mut sampled = 0usize;
+    let mut ink = 0usize;
+    for y in (0..h).step_by(step_y) {
+        let row = &pixels[y * stride..];
+        for x in (0..w).step_by(step_x) {
+            let off = x * 3;
+            sampled += 1;
+            if row[off].abs_diff(bg.0) > 24
+                || row[off + 1].abs_diff(bg.1) > 24
+                || row[off + 2].abs_diff(bg.2) > 24
+            {
+                ink += 1;
+            }
+        }
+    }
+    sampled > 0 && ink * 2000 < sampled
+}
+
+fn needs_orientation_retry(page: &RenderedPage, initial: &OcrPageOut) -> bool {
+    if initial.confidence >= WELL_READ && char_count(initial) >= MIN_EARLY_BREAK_CHARS {
+        return false;
+    }
+    if initial.lines.is_empty() && is_effectively_blank(page) {
+        return false;
+    }
+    true
 }
 
 /// `page` turned clockwise by `quarter` quarter-turns, with a transform that
@@ -338,21 +451,39 @@ pub fn paths_in(dir: &Path) -> OcrPaths {
     OcrPaths { models: dir.join("models"), onnxruntime: dir.join(ort), pdfium: dir.join(pdfium) }
 }
 
-/// The bytes PDFium should render for OCR (v35): the document with pdf-inspector's
-/// zero-area form `/BBox` repair applied, when one of its forms needs it. PDFium
-/// draws nothing for a form XObject whose `/BBox` has no area, so a page built from
-/// one rendered blank and OCR read nothing from it; pdf-inspector's own OCR path
-/// already repairs this, and PageWise calls PDFium directly, so it has to ask.
-/// `None` when no repair applies (most files) or the repair fails — render the
-/// bytes as they are. The answer is kept for the last snapshot seen (length and
-/// content hash), so a document's batches of pages parse it once.
-fn renderable(bytes: &[u8]) -> Option<Arc<Vec<u8>>> {
+static LAST_RENDERABLE: Mutex<Option<(usize, u64, Option<Arc<Vec<u8>>>)>> = Mutex::new(None);
+
+/// O(1) snapshot key: hashes length plus head, middle, and tail 4 KiB slices
+/// instead of re-hashing up to 256 MiB on every page call (41.0).
+fn fast_snapshot_key(bytes: &[u8]) -> (usize, u64) {
     use std::hash::{Hash, Hasher};
-    static LAST: Mutex<Option<(usize, u64, Option<Arc<Vec<u8>>>)>> = Mutex::new(None);
+    const SAMPLE: usize = 4096;
     let mut hasher = std::collections::hash_map::DefaultHasher::new();
-    bytes.hash(&mut hasher);
-    let key = (bytes.len(), hasher.finish());
-    if let Ok(last) = LAST.lock() {
+    bytes.len().hash(&mut hasher);
+    if bytes.len() <= SAMPLE * 3 {
+        bytes.hash(&mut hasher);
+    } else {
+        let mid = bytes.len() / 2 - SAMPLE / 2;
+        bytes[..SAMPLE].hash(&mut hasher);
+        bytes[mid..mid + SAMPLE].hash(&mut hasher);
+        bytes[bytes.len() - SAMPLE..].hash(&mut hasher);
+    }
+    (bytes.len(), hasher.finish())
+}
+
+/// Release the cached repaired PDF snapshot (including any decrypted password-protected
+/// PDF bytes) when a document is closed (41.0).
+pub fn clear_renderable_cache() {
+    if let Ok(mut last) = LAST_RENDERABLE.lock() {
+        *last = None;
+    }
+}
+
+/// The bytes PDFium should render for OCR (v35): the document with pdf-inspector's
+/// zero-area form `/BBox` repair applied, when one of its forms needs it.
+fn renderable(bytes: &[u8]) -> Option<Arc<Vec<u8>>> {
+    let key = fast_snapshot_key(bytes);
+    if let Ok(last) = LAST_RENDERABLE.lock() {
         if let Some((len, hash, repaired)) = last.as_ref() {
             if (*len, *hash) == key {
                 return repaired.clone();
@@ -360,7 +491,7 @@ fn renderable(bytes: &[u8]) -> Option<Arc<Vec<u8>>> {
         }
     }
     let repaired = pdf_inspector::widen_degenerate_form_bboxes_mem(bytes).ok().flatten().map(Arc::new);
-    if let Ok(mut last) = LAST.lock() {
+    if let Ok(mut last) = LAST_RENDERABLE.lock() {
         *last = Some((key.0, key.1, repaired.clone()));
     }
     repaired

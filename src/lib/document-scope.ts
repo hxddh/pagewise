@@ -54,15 +54,18 @@ const REGISTRATIONS: DocumentState[] = [
   {
     name: "mark-store",
     dispose: (path) => {
-      // Marks are the reader's own work: flush the durable copy before the
-      // in-memory one goes.
-      void flushMarkStore().then(() => forgetMarks(path));
+      // Mark for eviction-after-flush BEFORE flushing: if the reader reopens this
+      // document while the flush is in flight, `reopen(path)` clears the pending
+      // forget and keeps the in-memory marks instead of wiping them (41.0).
+      forgetMarks(path);
+      void flushMarkStore();
     },
   },
   {
     name: "finding-store",
     dispose: (path) => {
-      void flushFindingStore().then(() => forgetFindings(path));
+      forgetFindings(path);
+      void flushFindingStore();
     },
   },
   { name: "finding-anchors", dispose: (path) => clearFindingAnchors(path) },

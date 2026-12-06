@@ -40,13 +40,13 @@ describe("isVisionModel", () => {
 });
 
 describe("isAgentMultimodalModel", () => {
-  it("never attaches page screenshots on OpenRouter (AI SDK base64 encoding breaks)", () => {
-    expect(isAgentMultimodalModel("openrouter", "openai/gpt-4o-mini")).toBe(false);
+  it("allows multimodal+tool OpenRouter routes (fixed in @ai-sdk/openai@4, 41.0)", () => {
+    expect(isAgentMultimodalModel("openrouter", "openai/gpt-4o-mini")).toBe(true);
     expect(isAgentMultimodalModel("openrouter", "google/gemini-2.5-flash-lite")).toBe(
-      false,
+      true,
     );
     expect(isAgentMultimodalModel("openrouter", "anthropic/claude-3.5-sonnet")).toBe(
-      false,
+      true,
     );
   });
 
@@ -54,15 +54,12 @@ describe("isAgentMultimodalModel", () => {
     expect(isAgentMultimodalModel("openai", "gpt-4o-mini")).toBe(true);
   });
 
-  it("rejects unknown OpenRouter routes even when name sounds multimodal", () => {
+  it("rejects unknown or text-only OpenRouter routes even when name sounds multimodal", () => {
     expect(isVisionModel("openrouter", "vendor/unknown-multimodal-v9")).toBe(false);
     expect(isAgentMultimodalModel("openrouter", "vendor/unknown-multimodal-v9")).toBe(
       false,
     );
     expect(isAgentMultimodalModel("openrouter", "deepseek/deepseek-v4-flash")).toBe(
-      false,
-    );
-    expect(isAgentMultimodalModel("openrouter", "anthropic/claude-3.5-sonnet")).toBe(
       false,
     );
   });

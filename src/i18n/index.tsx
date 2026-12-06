@@ -14,11 +14,29 @@ import {
   type LocaleMode,
 } from "../lib/preferences";
 import en from "./locales/en.json";
-import zhCN from "./locales/zh-CN.json";
 
 export type Locale = "en" | "zh-CN";
 
-const catalogs: Record<Locale, typeof en> = { en, "zh-CN": zhCN };
+const loadedCatalogs: Partial<Record<Locale, typeof en>> = { en };
+const pendingCatalogs: Partial<Record<Locale, Promise<typeof en>>> = {};
+
+export function loadLocaleCatalog(locale: Locale): Promise<typeof en> {
+  const existing = loadedCatalogs[locale];
+  if (existing) return Promise.resolve(existing);
+  const inflight = pendingCatalogs[locale];
+  if (inflight) return inflight;
+  const loader =
+    locale === "zh-CN"
+      ? import("./locales/zh-CN.json").then((m) => m.default)
+      : Promise.resolve(en);
+  const promise = loader.then((cat) => {
+    loadedCatalogs[locale] = cat;
+    delete pendingCatalogs[locale];
+    return cat;
+  });
+  pendingCatalogs[locale] = promise;
+  return promise;
+}
 
 export function resolveLocale(mode: LocaleMode): Locale {
   if (mode === "system") {
@@ -61,10 +79,27 @@ export function I18nProvider({ children }: { children: ReactNode }) {
 
   const localeMode = prefs?.locale ?? "system";
   const locale = resolveLocale(localeMode);
-  const messages = catalogs[locale];
+  const [messages, setMessages] = useState<typeof en>(() => loadedCatalogs[locale] ?? en);
+
+  useEffect(() => {
+    const ready = loadedCatalogs[locale];
+    if (ready) {
+      setMessages(ready);
+      return;
+    }
+    let cancelled = false;
+    void loadLocaleCatalog(locale).then((cat) => {
+      if (!cancelled) setMessages(cat);
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, [locale]);
 
   const refreshFromPreferences = useCallback(async () => {
-    setPrefs(await loadPreferences());
+    const next = await loadPreferences();
+    await loadLocaleCatalog(resolveLocale(next.locale));
+    setPrefs(next);
   }, []);
 
   useEffect(() => {
@@ -79,7 +114,10 @@ export function I18nProvider({ children }: { children: ReactNode }) {
     async (mode: LocaleMode) => {
       // Patch inside the prefs lock (read-modify-write) so a concurrent locked
       // writer's field can't be reverted by a stale snapshot.
-      const next = await patchPreferences({ locale: mode });
+      const [next] = await Promise.all([
+        patchPreferences({ locale: mode }),
+        loadLocaleCatalog(resolveLocale(mode)),
+      ]);
       setPrefs(next);
     },
     [],

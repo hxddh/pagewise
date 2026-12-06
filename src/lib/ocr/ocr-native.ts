@@ -108,6 +108,41 @@ export async function recognizeNative(path: string, page: number, dpi: number): 
 }
 
 /**
+ * Read a batch of PDF pages in one PDFium load and one parallel ONNX
+ * recognition call (`ocr_native_pages`, 41.0).
+ */
+export async function recognizeNativeBatch(
+  path: string,
+  pages: readonly number[],
+  dpi: number,
+): Promise<Map<number, OcrPage>> {
+  if (pages.length === 0) return new Map();
+  const expectedStamp = docCache.get(path)?.stamp;
+  const outs = await withDeadline(
+    invokeCmd<NativePageOut[]>("ocr_native_pages", {
+      path,
+      pages: [...pages],
+      dpi,
+      ...(expectedStamp ? { expectedStamp } : {}),
+    }),
+    OCR_PAGE_DEADLINE_MS * Math.min(pages.length, 4),
+    "ocr-timeout",
+  );
+  const result = new Map<number, OcrPage>();
+  if (!Array.isArray(outs)) {
+    for (const page of pages) result.set(page, await recognizeNative(path, page, dpi));
+    return result;
+  }
+  for (const out of outs) {
+    const [a, b, c, d, e, f] = out.toPdf;
+    const toPdf: PixelToPdf = (x, y) => [a * x + b * y + e, c * x + d * y + f];
+    const read = ocrPageFrom(nativeLayout(out.lines), toPdf);
+    result.set(out.page, { ...read, confidence: calibrated(read.confidence) });
+  }
+  return result;
+}
+
+/**
  * Only the lines whose centre falls inside one of `rects` (PDF points): the text inside a page's figures (v31 A4).
  * A line whose words the page's text layer already has is dropped — a caption drawn over an image, say.
  */

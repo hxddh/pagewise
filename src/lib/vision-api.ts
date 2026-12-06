@@ -91,6 +91,28 @@ export async function generateVisionText(
   const url = `${baseURL}/chat/completions`;
   const dataUrl = imageBytesToDataUrl(imageJpeg, options.mediaType ?? "image/jpeg");
 
+  const lowerModel = settings.model.trim().toLowerCase();
+  const isReasoningVision =
+    /(?:^|[-/:])(?:o[1-9]|gpt-[5-9]|gemini-(?:2\.5|3)|qwen3|qwq|reasoner|thinking)/.test(lowerModel);
+  const payload: Record<string, unknown> = {
+    model: settings.model,
+    messages: [
+      {
+        role: "user",
+        content: [
+          { type: "text", text: prompt },
+          { type: "image_url", image_url: { url: dataUrl } },
+        ],
+      },
+    ],
+  };
+  if (isReasoningVision && settings.provider !== "ollama") {
+    payload.reasoning_effort = "low";
+  }
+  if (settings.provider === "ollama") {
+    payload.options = { num_ctx: 8192 };
+  }
+
   let response: Response;
   let raw: string;
   try {
@@ -98,18 +120,7 @@ export async function generateVisionText(
       method: "POST",
       headers: visionHeaders(settings),
       signal: options.signal,
-      body: JSON.stringify({
-        model: settings.model,
-        messages: [
-          {
-            role: "user",
-            content: [
-              { type: "text", text: prompt },
-              { type: "image_url", image_url: { url: dataUrl } },
-            ],
-          },
-        ],
-      }),
+      body: JSON.stringify(payload),
     });
     raw = await response.text();
   } catch (err) {

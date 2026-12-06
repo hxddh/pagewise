@@ -96,7 +96,8 @@ describe("OpenAI capabilities from the SDK's catalog (v36)", () => {
   it("leaves other providers to the table", async () => {
     await import("./llm");
     const caps = await import("./model-capabilities");
-    expect(caps.isAgentMultimodalModel("openrouter", "openai/gpt-4o")).toBe(false);
+    expect(caps.isAgentMultimodalModel("openrouter", "openai/gpt-4o")).toBe(true);
+    expect(caps.isAgentMultimodalModel("deepseek", "deepseek-chat")).toBe(false);
     expect(caps.isThinkingCapableModel("deepseek", "deepseek-v4-pro")).toBe(true);
   });
 });

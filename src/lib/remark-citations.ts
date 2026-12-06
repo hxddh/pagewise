@@ -174,6 +174,19 @@ function wrapClaimSpan(nodes: MdNode[]): MdNode[] {
 const offsetOf = (n: MdNode, edge: "start" | "end") =>
   (n.position as Record<string, { offset?: number } | undefined> | undefined)?.[edge]?.offset;
 
+function findBalancedClose(source: string, openOffset: number, limit: number): number {
+  let depth = 1;
+  for (let k = openOffset + 1; k < limit; k += 1) {
+    const ch = source[k];
+    if (ch === CITATION_OPEN) depth += 1;
+    else if (ch === CITATION_CLOSE) {
+      depth -= 1;
+      if (depth === 0) return k;
+    }
+  }
+  return -1;
+}
+
 // A marker whose quote GFM split into several nodes (a URL, an email, `code`, `__x__`, `[2](x)`) showed as raw
 // text: its nodes become one text node again, from the source (v31.3).
 function rejoinSplitMarkers(children: MdNode[], source: string): MdNode[] {
@@ -182,8 +195,12 @@ function rejoinSplitMarkers(children: MdNode[], source: string): MdNode[] {
     const [child, start, end] = [children[i]!, offsetOf(children[i]!, "start"), offsetOf(children[i]!, "end")];
     const raw = child.type === "text" && start !== undefined && end !== undefined ? source.slice(start, end) : "";
     const open = raw.lastIndexOf(CITATION_OPEN);
-    const closeAt = open >= 0 && !raw.slice(open).includes(CITATION_CLOSE) ? source.indexOf(CITATION_CLOSE, end) : -1;
-    const lineEnd = source.indexOf("\n", end);
+    const lineEnd = end !== undefined ? source.indexOf("\n", end) : -1;
+    const closeLimit = lineEnd >= 0 ? lineEnd : source.length;
+    const closeAt =
+      open >= 0 && start !== undefined && end !== undefined && !raw.slice(open).includes(CITATION_CLOSE)
+        ? findBalancedClose(source, start + open, closeLimit)
+        : -1;
     // Only a marker: "财税〔[2024](x)〕3号" is a bracket around a link, and stays as parsed.
     const marker = closeAt >= 0 && parseCitation(source.slice(start! + open + 1, closeAt)) !== null;
     const j = !marker || (lineEnd >= 0 && lineEnd < closeAt) ? -1 : children.findIndex((c, k) => k > i && (offsetOf(c, "end") ?? -1) > closeAt);

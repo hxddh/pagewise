@@ -2,6 +2,7 @@ mod annotate;
 mod app_menu;
 mod doc_check;
 mod file_watch;
+mod fs_atomic;
 mod grants;
 mod inspect;
 mod model_proxy;
@@ -96,23 +97,35 @@ async fn print_document_cmd(
 ) -> Result<(), String> {
     use tauri_plugin_opener::OpenerExt;
     let canon = ensure_allowed(&allowed, &path)?;
-    let is_pdf = doc_check::read_head(&canon)
-        .ok()
-        .and_then(|head| doc_check::sniff(&head))
-        == Some(doc_check::DocumentKind::Pdf);
-    if !is_pdf {
-        return Err("only a PDF is handed to the system viewer to print".to_string());
-    }
-    let path_str = canon.to_string_lossy().into_owned();
-    let viewer = print_viewer();
-    match app.opener().open_path(path_str.clone(), viewer.as_deref()) {
-        Ok(()) => Ok(()),
-        Err(first_err) if cfg!(windows) && viewer.is_some() => app
-            .opener()
-            .open_path(path_str, None::<&str>)
-            .map_err(|e| format!("Could not open the system viewer ({first_err}; fallback: {e})")),
-        Err(e) => Err(format!("Could not open the system viewer: {e}")),
-    }
+    tauri::async_runtime::spawn_blocking(move || {
+        // Require BOTH a `.pdf` extension and `%PDF-` content sniffing so a polyglot
+        // `.bat`/`.html`/`.vbs` carrying `%PDF-` can never be executed by OS openers (41.0).
+        let has_pdf_ext = canon
+            .extension()
+            .and_then(|e| e.to_str())
+            .is_some_and(|e| e.eq_ignore_ascii_case("pdf"));
+        let is_pdf = has_pdf_ext
+            && doc_check::read_head(&canon)
+                .ok()
+                .and_then(|head| doc_check::sniff(&head))
+                == Some(doc_check::DocumentKind::Pdf);
+        if !is_pdf {
+            return Err("only a PDF is handed to the system viewer to print".to_string());
+        }
+        // Strip Windows `\\?\` verbatim prefix before handing off to msedge/ShellExecute (41.0).
+        let path_str = grants::for_front_end(&canon);
+        let viewer = print_viewer();
+        match app.opener().open_path(path_str.clone(), viewer.as_deref()) {
+            Ok(()) => Ok(()),
+            Err(first_err) if cfg!(windows) && viewer.is_some() => app
+                .opener()
+                .open_path(path_str, None::<&str>)
+                .map_err(|e| format!("Could not open the system viewer ({first_err}; fallback: {e})")),
+            Err(e) => Err(format!("Could not open the system viewer: {e}")),
+        }
+    })
+    .await
+    .map_err(|e| format!("Task join failed: {e}"))?
 }
 
 /// The viewer that prints, named rather than left to the file association
@@ -127,6 +140,7 @@ fn print_viewer() -> Option<String> {
     } else {
         #[cfg(target_os = "linux")]
         {
+            use std::os::unix::fs::PermissionsExt;
             const CANDIDATES: &[&str] = &[
                 "evince", "okular", "atril", "xreader", "qpdfview", "mupdf", "zathura",
                 "firefox", "chromium", "google-chrome",
@@ -134,8 +148,11 @@ fn print_viewer() -> Option<String> {
             let path_env = std::env::var_os("PATH").unwrap_or_default();
             for cmd in CANDIDATES {
                 for dir in std::env::split_paths(&path_env) {
-                    if dir.join(cmd).is_file() {
-                        return Some((*cmd).to_string());
+                    let candidate = dir.join(cmd);
+                    if let Ok(meta) = std::fs::metadata(&candidate) {
+                        if meta.is_file() && (meta.permissions().mode() & 0o111) != 0 {
+                            return Some((*cmd).to_string());
+                        }
                     }
                 }
             }
@@ -186,12 +203,7 @@ fn preflight_document(path: &Path) -> Result<PreflightDocument, String> {
             format!("{len} bytes; max {}", doc_check::MAX_DOCUMENT_BYTES),
         ));
     }
-    let mtime = meta
-        .modified()
-        .map_err(|e| format!("Failed to read file metadata: {e}"))?
-        .duration_since(std::time::UNIX_EPOCH)
-        .map_err(|e| format!("Failed to read file metadata: {e}"))?;
-    let stamp = format!("{}.{:09}:{len}", mtime.as_secs(), mtime.subsec_nanos());
+    let stamp = doc_check::stamp_of_meta(&meta)?;
 
     let mut head = [0u8; 1024];
     let read = file.read(&mut head).map_err(|e| format!("Read failed: {e}"))?;
@@ -293,6 +305,7 @@ type OcrSlot<E> = Result<std::sync::Mutex<Option<E>>, String>;
 struct NativeOcrState(Arc<std::sync::OnceLock<OcrSlot<ocr_native::NativeOcr>>>);
 
 fn native_ocr_paths(app: &tauri::AppHandle) -> Result<ocr_native::OcrPaths, String> {
+    #[cfg(any(debug_assertions, test))]
     if let Some(dir) = std::env::var_os("PAGEWISE_OCR_ASSETS") {
         return Ok(ocr_native::paths_in(Path::new(&dir)));
     }
@@ -402,6 +415,7 @@ async fn ocr_native_page(
     let state = ocr.inner().clone();
     let paths = native_ocr_paths(&app);
     tauri::async_runtime::spawn_blocking(move || {
+        doc_check::check_size(&canon)?;
         let mut head = [0u8; 1024];
         let n = File::open(&canon).and_then(|mut f| f.read(&mut head)).map_err(|e| format!("Failed to read file: {e}"))?;
         if doc_check::sniff(&head[..n]) == Some(doc_check::DocumentKind::Pdf) {
@@ -418,6 +432,37 @@ async fn ocr_native_page(
                 None => o.image(&bytes),
             })
         }
+    })
+    .await
+    .map_err(|e| format!("Task join failed: {e}"))?
+}
+
+/// Recognise a batch of PDF pages in one PDFium load and one parallel ONNX
+/// recognition call so multi-worker `OarOcrEngine` runs at full speed (41.0).
+#[tauri::command]
+async fn ocr_native_pages(
+    path: String,
+    pages: Vec<u32>,
+    expected_stamp: Option<String>,
+    dpi: f32,
+    allowed: State<'_, AllowedPaths>,
+    app: tauri::AppHandle,
+    ocr: State<'_, NativeOcrState>,
+) -> Result<Vec<ocr_native::OcrPageOut>, String> {
+    if pages.is_empty() {
+        return Ok(Vec::new());
+    }
+    if pages.len() > 8 {
+        return Err("OCR batch too large (max 8 pages)".to_string());
+    }
+    let canon = ensure_allowed(&allowed, &path)?;
+    let state = ocr.inner().clone();
+    let paths = native_ocr_paths(&app);
+    tauri::async_runtime::spawn_blocking(move || {
+        doc_check::check_size(&canon)?;
+        let bytes = inspect::cached_pdf_for_stamp(&canon, expected_stamp.as_deref())?;
+        let dpi = dpi.clamp(72.0, 400.0);
+        with_native_ocr(&state, paths, |o| o.pdf_pages(&bytes, &pages, dpi))
     })
     .await
     .map_err(|e| format!("Task join failed: {e}"))?
@@ -493,7 +538,7 @@ fn read_file_with_cancel(
         ));
     }
     let mut buf = Vec::with_capacity(len.min(MAX_READ_BYTES) as usize);
-    let mut chunk = [0u8; READ_CHUNK_BYTES];
+    let mut chunk = vec![0u8; READ_CHUNK_BYTES];
     loop {
         if is_read_cancelled(cancel, req_gen, gen_at_start) {
             return Err("Read cancelled".to_string());
@@ -540,6 +585,7 @@ async fn close_document_cmd(
         watcher_clone.unwatch_if_matches(&key);
         doc_check::remove_session_password(&key);
         inspect::evict_cached_pdf(&key);
+        ocr_native::clear_renderable_cache();
         // Also clear non-canonical fallback key in case the file was deleted/unlinked before close.
         if raw_path != key {
             doc_check::remove_session_password(raw_path);
@@ -660,11 +706,7 @@ fn file_bytes(
     if is_pdf() {
         return inspect::load_or_cached_pdf_arc(canon).map(FileBytes::Shared);
     }
-    let raw = read_file_with_cancel(canon, cancel_gen, gen, gen_at_start)?;
-    match doc_check::session_password(canon) {
-        Some(pw) => inspect::decrypt_pdf_bytes(&raw, &pw).map(FileBytes::Owned),
-        None => Ok(FileBytes::Owned(raw)),
-    }
+    read_file_with_cancel(canon, cancel_gen, gen, gen_at_start).map(FileBytes::Owned)
 }
 
 
@@ -868,6 +910,10 @@ pub fn run() {
         .manage(file_watch::ActiveFileWatch::default())
         .setup(|app| {
             let handle = app.handle();
+            // Set ORT_DYLIB_PATH once before background workers start reading env (41.0).
+            if let Ok(paths) = native_ocr_paths(handle) {
+                ocr_native::configure_onnx_runtime_env(&paths);
+            }
             create_main_window(handle)?;
             // The menu bar (v34): macOS only — elsewhere a menu is a strip inside the window.
             #[cfg(target_os = "macos")]
@@ -911,6 +957,7 @@ pub fn run() {
             page_text_items_cmd,
             ocr_native_status,
             ocr_native_page,
+            ocr_native_pages,
             read_file_bytes,
             write_text_file,
             export_annotated_pdf,

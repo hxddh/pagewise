@@ -93,8 +93,15 @@ function foldItems(items: readonly TextItemRect[]): FoldedPage {
 const EDGE_ELISION = /^\s*\[?\s*(?:…|\.{3,}|⋯)\s*\]?\s*|\s*\[?\s*(?:…|\.{3,}|⋯)\s*\]?\s*$/g;
 const trimEdges = (quote: string | null | undefined) => (quote ?? "").replace(EDGE_ELISION, "");
 
+/** Weighted character count: a CJK ideograph carries a word's weight (v31.3/41.0). */
+function quoteWeight(folded: string): number {
+  let n = 0;
+  for (const c of folded) n += /[\u3400-\u9fff\uac00-\ud7af\u3040-\u30ff]/.test(c) ? 2 : 1;
+  return n;
+}
+
 export function locateQuote(items: readonly TextItemRect[], quote: string): LocateOutcome {
-  if (fold(trimEdges(quote).normalize("NFC")).folded.length < MIN_QUOTE_CHARS) return { status: "uncheckable" };
+  if (quoteWeight(fold(trimEdges(quote).normalize("NFC")).folded) < MIN_QUOTE_CHARS) return { status: "uncheckable" };
   if (items.length === 0) return { status: "unreadable" };
   const [first] = locateQuoteAll(items, quote, 1);
   return first ? { status: "located", ...first } : { status: "absent" };
@@ -114,7 +121,7 @@ export function locateQuoteAll(
 ): Match[] {
   quote = trimEdges(quote);
   const { folded: needle } = fold(quote.normalize("NFC"));
-  if (needle.length < MIN_QUOTE_CHARS || items.length === 0) return [];
+  if (quoteWeight(needle) < MIN_QUOTE_CHARS || items.length === 0) return [];
 
   const page = foldItems(items);
   const matches: Match[] = [];

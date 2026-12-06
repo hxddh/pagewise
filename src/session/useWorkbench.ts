@@ -8,21 +8,19 @@ import {
   loadDocument,
 } from "../lib/load-document";
 import { docCache } from "../lib/doc-cache";
-import { flushMarks, getMarks, loadMarks, subscribeMarks } from "../lib/mark-store";
+import { flushMarks, getMarks, loadMarks } from "../lib/mark-store";
 import { restoreEvidence } from "../lib/evidence-roundtrip";
-import { flushFindings, loadFindings, subscribeFindings } from "../lib/finding-store";
+import { flushFindings, getFindings, loadFindings, subscribeFindings } from "../lib/finding-store";
 import { flushIndexStore, forgetIndexIdentity } from "../lib/index-store";
 import { unsavedWrites } from "../lib/store-health";
 import { flushOcrService, forgetOcr, restoreOcr } from "../lib/ocr/ocr-service";
 import { forgetFigureText } from "../lib/ocr/figure-text";
-import { checkCitation } from "../lib/citation-check";
 import { prewarmPlacements } from "../lib/finding-anchors";
 import { clearDocumentIndexState } from "../lib/index-events";
 import { clearSearchFoldCache } from "../lib/document-search";
 import { isTauriRuntime } from "../lib/runtime";
 import { trustedFindings } from "../lib/agent-record-context";
 import { TRUST_DOUBTFUL } from "../lib/finding-trust";
-import { briefToMarkdown, BRIEF_LABELS_EN, BRIEF_LABELS_ZH } from "../lib/export-brief";
 import {
   addRecentFile,
   getRecentFiles,
@@ -36,12 +34,7 @@ import { classifyOpenError, openErrorMessage } from "../lib/open-error";
 import { invokeCmd } from "../lib/invoke-cmd";
 import { clearPdfCache, pinPdfSnapshot } from "../lib/pdf";
 import { cancelIndex, reindexDocument, scheduleIndex } from "../document/index-queue";
-import {
-  evidenceAnnotations,
-  saveAnnotatedPdfWithPath,
-  type AnnotationLabels,
-} from "../lib/export-annotated";
-import { documentToMarkdown, marksToMarkdown } from "../lib/export-document";
+import type { AnnotationLabels } from "../lib/export-annotated";
 import { clearChat as clearChatFile, loadChat, pruneOrphanedChats, saveChat } from "../chat/persist";
 import { flushChat } from "./flush-chat";
 import { createDocumentScope, type DocumentScope } from "../lib/document-scope";
@@ -54,8 +47,6 @@ import { useOpenPathEvent } from "../hooks/useOpenPathEvent";
 import { useI18n } from "../i18n";
 import { useToast } from "../hooks/useToast";
 import { stampMissingFinishedAt, type PageWiseUIMessage } from "../lib/message-metadata";
-import { chatToMarkdown } from "../lib/export-markdown";
-import { saveMarkdownFileWithPath } from "../lib/save-markdown";
 import { fileStamp } from "../lib/file-stamp";
 import type { LoadedDocument } from "../lib/types";
 import type { LoadProgress } from "../lib/load-progress";
@@ -357,15 +348,7 @@ export function useWorkbench(): Workbench {
       if (!doc || doc.path !== path) return;
       void recordProgress(path, previewPageRef.current, doc.totalPages);
     };
-    const unsubFindings = subscribeFindings(bump);
-    const unsubMarks = subscribeMarks(() => {
-      const doc = documentRef.current;
-      if (doc) void recordProgress(doc.path, previewPageRef.current, doc.totalPages);
-    });
-    return () => {
-      unsubFindings();
-      unsubMarks();
-    };
+    return subscribeFindings(bump);
   }, [recordProgress]);
 
   const switchDocument = useCallback(
@@ -897,6 +880,7 @@ export function useWorkbench(): Workbench {
       saveTimerRef.current = undefined;
     }
     agent.messages.clear();
+    setHasConversation(false);
     await clearChatFile(doc.path);
   }, [agent]);
 
@@ -914,6 +898,10 @@ export function useWorkbench(): Workbench {
       showToast(t("toast.noMessages"), "error");
       return;
     }
+    const [{ chatToMarkdown }, { saveMarkdownFileWithPath }] = await Promise.all([
+      import("../lib/export-markdown"),
+      import("../lib/save-markdown"),
+    ]);
     const md = chatToMarkdown(agent.messages.list, doc.name, locale);
     const name = doc.name.replace(/\.[^.]+$/, "") + "-chat.md";
     try {
@@ -928,19 +916,20 @@ export function useWorkbench(): Workbench {
     async (options: { includeText?: boolean } = {}) => {
       const doc = documentRef.current;
       if (!doc) return;
+      // Prewarm finding anchors BEFORE snapshotting `trustedFindings`: background
+      // PDF annotation loading clears `placementCache`, and `checkCitation` does
+      // not populate `placementCache` (41.0).
+      const [, { briefToMarkdown, BRIEF_LABELS_EN, BRIEF_LABELS_ZH }, { documentToMarkdown, marksToMarkdown }, { saveMarkdownFileWithPath }] =
+        await Promise.all([
+          Promise.race([
+            prewarmPlacements(doc.path, getFindings(doc.path)),
+            new Promise((resolve) => setTimeout(resolve, EXPORT_CHECK_WAIT_MS)),
+          ]),
+          import("../lib/export-brief"),
+          import("../lib/export-document"),
+          import("../lib/save-markdown"),
+        ]);
       const entries = trustedFindings(doc.path).filter((e) => e.trust !== "retracted");
-      await Promise.race([
-        Promise.all(
-          entries.map(({ finding }) =>
-            finding.evidence.trim()
-              ? checkCitation(doc.path, doc.totalPages, { pages: finding.pages, quote: finding.evidence.trim() }).catch(
-                  () => null,
-                )
-              : null,
-          ),
-        ),
-        new Promise((resolve) => setTimeout(resolve, EXPORT_CHECK_WAIT_MS)),
-      ]);
       const parts: string[] = [];
       if (entries.length > 0) {
         parts.push(briefToMarkdown(doc, entries, locale === "zh-CN" ? BRIEF_LABELS_ZH : BRIEF_LABELS_EN).trimEnd());
@@ -979,6 +968,14 @@ export function useWorkbench(): Workbench {
     };
     const snapshotStamp = doc.stamp ?? "";
     try {
+      // Re-resolve any cleared or un-prewarmed finding anchors before filtering `WRITABLE` (41.0).
+      const [, { evidenceAnnotations, saveAnnotatedPdfWithPath }] = await Promise.all([
+        Promise.race([
+          prewarmPlacements(doc.path, getFindings(doc.path)),
+          new Promise((resolve) => setTimeout(resolve, EXPORT_CHECK_WAIT_MS)),
+        ]),
+        import("../lib/export-annotated"),
+      ]);
       const entries = trustedFindings(doc.path);
       const annotations = await evidenceAnnotations(doc.path, snapshotStamp, entries, getMarks(doc.path), labels);
       if (annotations.length === 0) {
@@ -994,8 +991,6 @@ export function useWorkbench(): Workbench {
         snapshotStamp,
       );
       if (written !== null) {
-        // The copy is written decrypted (annotations cannot be added to an
-        // encrypted file without its owner password): say so (v31 R-14).
         const unencrypted = unlockedPathsRef.current.has(doc.path);
         showToast(
           t(unencrypted ? "toast.annotatedExportedUnencrypted" : "toast.annotatedExported", { count: written.count }),
@@ -1005,7 +1000,6 @@ export function useWorkbench(): Workbench {
       }
     } catch (e) {
       if (import.meta.env.DEV) console.warn("[export] annotated PDF failed", e);
-      // Why, when it is a reason the reader can act on (v25 B-13, checked in v31).
       showToast(openErrorMessage(e, t) ?? t("toast.exportFailed"), "error");
     }
   }, [revealAction, showToast, t]);

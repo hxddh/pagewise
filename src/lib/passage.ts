@@ -92,6 +92,46 @@ export function passageAround(items: readonly TextItemRect[], rects: readonly Pd
       if (inBlock.size >= MAX_RUNS) return;
       if (sameRowBand(it.rect, seedRect)) inBlock.add(i);
     });
+    // Include the table's top header row (column years/labels) and any immediate
+    // unit banner (`in $ millions`, `单位：万元`) above it so accurate financial claims
+    // are not falsely flagged as mismatches (41.0).
+    const seedCols = rowCellsAt(items, seedRect);
+    const rowStep = Math.max(1, seedRect.height) * 3.5;
+    let topY = seedRect.y;
+    let headerRowY = seedRect.y;
+    const aboveRows = items
+      .filter((it) => it.rect.y > seedRect.y)
+      .sort((a, b) => a.rect.y - b.rect.y);
+    const seenRowYs: number[] = [];
+    for (const it of aboveRows) {
+      if (seenRowYs.some((y) => Math.abs(y - it.rect.y) <= Math.max(it.rect.height, 1) * 0.65)) continue;
+      if (it.rect.y - topY > rowStep) break;
+      const cols = rowCellsAt(items, it.rect);
+      if (cols.length >= 2 && cols.length <= seedCols.length + 1) {
+        seenRowYs.push(it.rect.y);
+        topY = it.rect.y;
+        headerRowY = it.rect.y;
+      } else if (
+        /(?:in\s+[\$€£¥]?\s*(?:thousands?|millions?|billions?)|单位|万元|亿元|千元|美元|人民币|\$|%|FY\s*\d{2,4}|\b20\d{2}\b)/i.test(
+          it.text,
+        )
+      ) {
+        seenRowYs.push(it.rect.y);
+        topY = it.rect.y;
+        items.forEach((u, idx) => {
+          if (inBlock.size < MAX_RUNS && sameRowBand(u.rect, it.rect)) inBlock.add(idx);
+        });
+        break;
+      }
+    }
+    if (headerRowY > seedRect.y) {
+      const headerRef = items.find((it) => Math.abs(it.rect.y - headerRowY) <= 1)?.rect;
+      if (headerRef) {
+        items.forEach((it, i) => {
+          if (inBlock.size < MAX_RUNS && sameRowBand(it.rect, headerRef)) inBlock.add(i);
+        });
+      }
+    }
     return [...inBlock]
       .map((i) => items[i]!)
       .sort((a, b) => b.rect.y - a.rect.y || a.rect.x - b.rect.x)

@@ -80,12 +80,26 @@ export function locateOnPage(
   return retry.status === "located" ? { outcome: retry, items: unstruck } : { outcome, items };
 }
 
+/** `locateAcrossPages` from `page` onto the next, returning the run lists that matched (unstruck when redlines were stripped, 41.0). */
+export function locateAcrossOnPagesWithItems(
+  path: string | undefined,
+  page: number,
+  itemsA: readonly TextItemRect[],
+  itemsB: readonly TextItemRect[],
+  quote: string,
+): { located: CrossPageLocated; itemsA: readonly TextItemRect[]; itemsB: readonly TextItemRect[] } | null {
+  const found = locateAcrossPages(itemsA, itemsB, quote);
+  if (found) return { located: found, itemsA, itemsB };
+  if (!path) return null;
+  const [a, b] = [unstruckRuns(path, page, itemsA), unstruckRuns(path, page + 1, itemsB)];
+  if (a === itemsA && b === itemsB) return null;
+  const retry = locateAcrossPages(a, b, quote);
+  return retry ? { located: retry, itemsA: a, itemsB: b } : null;
+}
+
 /** `locateAcrossPages` from `page` onto the next, with `locateOnPage`'s retry without struck-out words (v31.1). */
 export function locateAcrossOnPages(
   path: string | undefined, page: number, itemsA: readonly TextItemRect[], itemsB: readonly TextItemRect[], quote: string,
 ): CrossPageLocated | null {
-  const found = locateAcrossPages(itemsA, itemsB, quote);
-  if (found || !path) return found;
-  const [a, b] = [unstruckRuns(path, page, itemsA), unstruckRuns(path, page + 1, itemsB)];
-  return a !== itemsA || b !== itemsB ? locateAcrossPages(a, b, quote) : null;
+  return locateAcrossOnPagesWithItems(path, page, itemsA, itemsB, quote)?.located ?? null;
 }

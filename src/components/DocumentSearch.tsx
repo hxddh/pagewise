@@ -59,6 +59,15 @@ export function DocumentSearch({ doc, onJumpToPage, onClearHighlight, containerR
   shownRef.current.hit = hits[activeIndex] ?? null;
 
   useEffect(() => {
+    setQuery("");
+    setHits([]);
+    setRelatedHits([]);
+    setMessageMatches([]);
+    setActiveIndex(0);
+    hasJumpedRef.current = false;
+  }, [doc.path]);
+
+  useEffect(() => {
     return docCache.subscribe((path) => {
       if (path === doc.path) setCacheRevision((r) => r + 1);
     });

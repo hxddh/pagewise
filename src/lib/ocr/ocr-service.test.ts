@@ -39,6 +39,19 @@ vi.mock("../invoke-cmd", () => ({
         ms: 5,
       };
     }
+    if (cmd === "ocr_native_pages") {
+      if (gated) await new Promise<void>((r) => gates.push(r));
+      const s = 72 / 200;
+      return (args.pages as number[]).map((page) => ({
+        page,
+        width: 1700,
+        height: 2200,
+        toPdf: [s, 0, 0, -s, 0, 792],
+        lines: [{ text: `Batch page ${page}`, confidence: 0.97, quad: [[200, 300], [800, 300], [800, 340], [200, 340]] }],
+        confidence: 0.97,
+        ms: 5,
+      }));
+    }
     return null;
   }),
 }));
@@ -275,3 +288,29 @@ describe("a page read while a reload is loading (v31.2)", () => {
     expect((await ocrPage(PATH, 1))?.text).toBe("Native reading here");
   });
 });
+
+describe("background PDF batching (41.0)", () => {
+  it("coalesces queued background PDF pages into a single ocr_native_pages IPC call", async () => {
+    await restoreOcr(PATH, ID);
+    gated = true;
+    const p1 = ocrPage(PATH, 1, { background: true });
+    const p2 = ocrPage(PATH, 2, { background: true });
+    const p3 = ocrPage(PATH, 3, { background: true });
+    const p4 = ocrPage(PATH, 4, { background: true });
+    // Page 1 started alone; pages 2-4 sit queued behind it.
+    await vi.waitFor(() => expect(gates).toHaveLength(1));
+    release();
+    await vi.waitFor(() => expect(gates).toHaveLength(1));
+    release();
+    const results = await Promise.all([p1, p2, p3, p4]);
+    expect(results.map((r) => r?.text)).toEqual([
+      "Native reading here",
+      "Batch page 2",
+      "Batch page 3",
+      "Batch page 4",
+    ]);
+    const batchCall = calls.find((c) => c.cmd === "ocr_native_pages");
+    expect(batchCall?.args).toMatchObject({ path: PATH, pages: [2, 3, 4], dpi: 300 });
+  });
+});
+

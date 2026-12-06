@@ -72,31 +72,34 @@ export function leastReasoning(settings: LlmSettings): ReasoningEffort | undefin
   if (settings.provider === "openai") {
     const endpoints = openaiModelCapabilities(settings.model.trim())?.endpoints;
     const efforts = (endpoints?.responses ?? endpoints?.chat)?.capabilities.reasoning.efforts;
-    if (!efforts?.length) return undefined;
-    return EFFORT_ORDER.find((e) => (efforts as readonly string[]).includes(e));
+    if (efforts?.length) {
+      return EFFORT_ORDER.find((e) => (efforts as readonly string[]).includes(e));
+    }
   }
   const m = settings.model.trim().toLowerCase();
   const looksReasoning =
     settings.thinkingEnabled ||
-    /(?:^|[-/:])(?:o[1-9]|r1|qwq|qwen3|deepseek-r|reasoner|thinking)/.test(m);
+    /(?:^|[-/:])(?:o[1-9]|r1|qwq|qwen3|deepseek-r|reasoner|thinking|gemini-(?:2\.5|3))/.test(m);
   return looksReasoning ? "low" : undefined;
 }
 
 /**
- * Reasoning effort for one step of an agent run (40.0): Step 0 (planning what
- * to read) and the final answering step use the reader's configured effort;
- * intermediate tool-dispatch steps step down to `leastReasoning` / `"low"` to
- * cut latency and token spend without hurting plan or answer quality.
+ * Reasoning effort for one step of an agent run (40.0/41.0): once the run has
+ * document evidence (whole document attached, any `read`/`look` completed, a
+ * steer/citation-repair arrived, or forced final synthesis), use full configured
+ * effort so multi-page synthesis and exact citation writing never downgrade to
+ * `"none"`/`"low"`. Blind pre-read search/outline steps use `"low"` to cut latency.
  */
 export function stepReasoning(
   settings: LlmSettings,
   configured: LanguageModelV4CallOptions["reasoning"] | undefined,
   stepNumber: number,
   finalStep: boolean,
+  hasEvidence = stepNumber > 0,
 ): LanguageModelV4CallOptions["reasoning"] | undefined {
-  if (!configured || stepNumber === 0 || finalStep) return configured;
+  if (!configured || finalStep || hasEvidence) return configured;
   if (isDeepseekModel(settings)) return configured;
-  return leastReasoning(settings) ?? "low";
+  return "low";
 }
 
 /**
@@ -229,9 +232,9 @@ function transformProviderRequestBody(settings: LlmSettings, source: string): st
                   )
                   .join("\n")
               : "";
-        // A note given to the run mid-way — the reader's or the citation check's — is a user
-        // message too, but not where the turn began (v35; before v33 notes carried a wrapper).
-        if (isRunNote(text)) continue;
+        // A note given to the run mid-way — the reader's, the citation check's, or a
+        // `look` image turn — is a user message too, but not where the turn began.
+        if (isRunNote(text) || /^Page \d+, as `look` sees it\./.test(text.trim())) continue;
         activeTurnStart = i;
         break;
       }
@@ -298,14 +301,21 @@ async function tapDeepseekResponse(settings: LlmSettings, res: Response): Promis
           choices?: Array<{
             delta?: {
               reasoning_content?: unknown;
+              reasoning?: unknown;
               tool_calls?: Array<{ id?: unknown }>;
             };
           }>;
         };
         const delta = frame.choices?.[0]?.delta;
         if (!delta) return;
-        if (typeof delta.reasoning_content === "string") {
-          reasoningBuf += delta.reasoning_content;
+        const reasoningDelta =
+          typeof delta.reasoning_content === "string"
+            ? delta.reasoning_content
+            : typeof delta.reasoning === "string"
+              ? delta.reasoning
+              : null;
+        if (reasoningDelta) {
+          reasoningBuf += reasoningDelta;
         }
         if (Array.isArray(delta.tool_calls)) {
           for (const tc of delta.tool_calls) {
@@ -352,6 +362,7 @@ async function tapDeepseekResponse(settings: LlmSettings, res: Response): Promis
         choices?: Array<{
           message?: {
             reasoning_content?: unknown;
+            reasoning?: unknown;
             tool_calls?: Array<{ id?: unknown }>;
           };
         }>;
@@ -362,8 +373,14 @@ async function tapDeepseekResponse(settings: LlmSettings, res: Response): Promis
             .map((tc) => (typeof tc?.id === "string" ? tc.id : ""))
             .filter(Boolean)
         : [];
-      if (ids.length > 0 && typeof msg?.reasoning_content === "string") {
-        rememberDeepseekReasoning(ids, msg.reasoning_content);
+      const reasoning =
+        typeof msg?.reasoning_content === "string"
+          ? msg.reasoning_content
+          : typeof msg?.reasoning === "string"
+            ? msg.reasoning
+            : null;
+      if (ids.length > 0 && reasoning !== null) {
+        rememberDeepseekReasoning(ids, reasoning);
       }
     } catch {
       /* ignore non-completion JSON */
