@@ -54,6 +54,18 @@ describe("v41 regressions — WP2 stepReasoning", () => {
     }));
     expect(stopMetaLoop!({ steps: resumableSteps } as never)).toBe(false);
 
+    // Completing chunk (3rd step finishes the map and drops "not summarised yet")
+    // must still allow the next step to read or synthesize rather than stopping.
+    const completingSteps = [
+      ...resumableSteps.slice(0, 2),
+      {
+        toolCalls: [{ toolName: "outline" }],
+        toolResults: [{ toolName: "outline", output: { sections: [{ title: "All done" }] } }],
+        text: "",
+      },
+    ];
+    expect(stopMetaLoop!({ steps: completingSteps } as never)).toBe(false);
+
     const stalledSteps = [1, 2, 3].map(() => ({
       toolCalls: [{ toolName: "outline" }],
       toolResults: [{ toolName: "outline", output: { sections: [] } }],

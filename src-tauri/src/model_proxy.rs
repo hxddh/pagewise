@@ -413,9 +413,11 @@ fn resolve_key(app: &AppHandle, request: &ModelRequest, url: &Uri) -> Result<Res
         }
         KeySource::Store => secrets::stored_key_and_origin(app, &request.provider)?,
     };
-    // One-time migration for pre-40.0 keys (both custom and preset-with-proxy)
-    // that predate vault-bound origins (41.0).
-    if bound_origin.is_none() && !stored_key.is_empty() {
+    // One-time migration for pre-40.0 `custom` keys that predate vault-bound
+    // origins. Preset providers (`openai`, `deepseek`, `openrouter`) keep
+    // strict official-origin restriction unless explicitly re-entered for a
+    // custom proxy, preventing `settings.json` tampering from redirecting keys.
+    if request.provider == "custom" && bound_origin.is_none() && !stored_key.is_empty() {
         if let Some(ref cfg) = configured {
             if !cfg.trim().is_empty() {
                 secrets::bind_origin_if_unset(app, &request.provider, cfg);

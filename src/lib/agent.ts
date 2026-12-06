@@ -142,7 +142,7 @@ function toMetaLoopSnapshot(steps: ReadonlyArray<{ toolCalls: ReadonlyArray<unkn
 }
 
 const stopMetaToolLoop: StopCondition<any, any> = ({ steps }) =>
-  !isResumableOutlineProgress(steps[steps.length - 1]) &&
+  !steps.slice(-3).some(isResumableOutlineProgress) &&
   isMetaToolOnlyLoop(toMetaLoopSnapshot(steps));
 
 /**
@@ -349,7 +349,7 @@ export function createDocAgent() {
       if (
         !steerArrived &&
         steps.length >= 2 &&
-        !isResumableOutlineProgress(steps[steps.length - 1]) &&
+        !steps.slice(-2).some(isResumableOutlineProgress) &&
         isMetaToolOnlyLoop(toMetaLoopSnapshot(steps), 2)
       ) {
         return { ...carry, toolChoice: "none", reasoning: stepReasoning(runSettings, runReasoning, stepNumber, true, hasEvidence) };
