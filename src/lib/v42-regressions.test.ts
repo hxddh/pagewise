@@ -34,6 +34,7 @@ import {
 } from "./mark-store";
 import { markAnnotations } from "./export-annotated";
 import { cropToPdfRect } from "./agent-tools/tools/look";
+import { compactRunMessages, lookImageLabel } from "./compact-run-messages";
 import type { TextItemRect } from "./types";
 
 function run(text: string, x: number, y: number, width = 120, height = 12): TextItemRect {
@@ -424,5 +425,38 @@ describe("v42.0 qualitative leap regressions", () => {
     expect(
       unstatedQuantities("Revenue grew by 20% YoY.", "2025 revenue was $120M vs 2024 revenue of $100M."),
     ).toEqual([]);
+
+    // 8. Historical redline claim preserves deleted quote as numeric evidence while active claim rejects it
+    expect(
+      evaluateClaimAgainstPassage(
+        "The fee was previously $100.",
+        "The fee is $200.",
+        "The fee is $100.",
+        { struckOnly: true },
+      ),
+    ).toEqual([]);
+    expect(
+      evaluateClaimAgainstPassage(
+        "The fee is $100.",
+        "The fee is $200.",
+        "The fee is $100.",
+        { struckOnly: true },
+      ).length,
+    ).toBeGreaterThan(0);
+
+    // 9. Stale `look` image user turns emitted with lookImageLabel are pruned beyond the latest 2
+    const makeLookTurn = (page: number) => ({
+      role: "user",
+      content: [
+        { type: "text", text: lookImageLabel(page) },
+        { type: "image", image: new Uint8Array([1, 2, 3]), mediaType: "image/png" },
+      ],
+    });
+    const compacted = compactRunMessages([makeLookTurn(1), makeLookTurn(2), makeLookTurn(3)], 12_000);
+    expect(compacted[0]?.content).toEqual([
+      { type: "text", text: "[Page 1 image previously viewed — call look again if needed.]" },
+    ]);
+    expect((compacted[1]?.content as Array<{ type: string }>).some((p) => p.type === "image")).toBe(true);
+    expect((compacted[2]?.content as Array<{ type: string }>).some((p) => p.type === "image")).toBe(true);
   });
 });

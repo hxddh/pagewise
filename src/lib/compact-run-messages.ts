@@ -11,6 +11,13 @@ export const KEEP_RECENT_MIN = 1;
 /** Batch compaction target ratio so consecutive steps stay append-only (KV cache friendly). */
 const HYSTERESIS_TARGET_RATIO = 0.65;
 
+/** Shared label emitted on `look` image turns by `agent.ts` and matched during compaction. */
+export function lookImageLabel(page: number): string {
+  return `Page ${page}, as \`look\` sees it.`;
+}
+
+const LOOK_IMAGE_LABEL_RE = /^Page (\d+), as `look` sees it\.$/;
+
 interface ToolCallPart {
   type: string;
   toolCallId?: unknown;
@@ -106,44 +113,9 @@ export function compactRunMessages<M extends ModelMessageLike>(
     });
   });
 
-  if (sites.length === 0) return messages;
-
-  const totalUncompacted = sites.reduce((sum, s) => sum + s.chars, 0);
-  if (totalUncompacted <= keepTokens) return messages;
-
-  const targetChars = Math.max(1, Math.floor(keepTokens * HYSTERESIS_TARGET_RATIO));
-  let kept = 0;
-  let keptChars = 0;
-  const keepSite = new Set<number>();
-
-  for (let i = sites.length - 1; i >= 0; i -= 1) {
-    const s = sites[i]!;
-    if (s.latestStep) {
-      keepSite.add(i);
-      kept += 1;
-      keptChars += s.chars;
-      continue;
-    }
-    if (s.compacted) continue;
-    if (kept >= KEEP_RECENT_MIN && keptChars + s.chars > targetChars) break;
-    keepSite.add(i);
-    kept += 1;
-    keptChars += s.chars;
-  }
-
-  const byMessage = new Map<number, Set<number>>();
-  sites.forEach((site, idx) => {
-    if (keepSite.has(idx) || site.compacted) return;
-    let set = byMessage.get(site.message);
-    if (!set) {
-      set = new Set<number>();
-      byMessage.set(site.message, set);
-    }
-    set.add(site.part);
-  });
-
-  // Also prune stale `look` image user turns older than the latest 2 image turns
-  // so multi-figure runs do not accumulate megabytes of base64 images (42.0).
+  // Prune stale `look` image user turns older than the latest 2 image turns
+  // independently of text tool-result token count so visual-heavy runs do not
+  // accumulate megabytes of base64 images (42.0).
   const lookImageTurns: number[] = [];
   messages.forEach((m, mi) => {
     if (m.role !== "user" || !Array.isArray(m.content)) return;
@@ -153,7 +125,7 @@ export function compactRunMessages<M extends ModelMessageLike>(
         typeof p === "object" &&
         (p as { type?: string }).type === "text" &&
         typeof (p as { text?: string }).text === "string" &&
-        /^Page \d+ as requested by look\.$/.test((p as { text: string }).text),
+        LOOK_IMAGE_LABEL_RE.test((p as { text: string }).text),
     );
     const hasImage = m.content.some(
       (p) => p && typeof p === "object" && (p as { type?: string }).type === "image",
@@ -164,6 +136,40 @@ export function compactRunMessages<M extends ModelMessageLike>(
     lookImageTurns.length > 2 ? lookImageTurns.slice(0, lookImageTurns.length - 2) : [],
   );
 
+  const byMessage = new Map<number, Set<number>>();
+  const totalUncompacted = sites.reduce((sum, s) => sum + s.chars, 0);
+  if (sites.length > 0 && totalUncompacted > keepTokens) {
+    const targetChars = Math.max(1, Math.floor(keepTokens * HYSTERESIS_TARGET_RATIO));
+    let kept = 0;
+    let keptChars = 0;
+    const keepSite = new Set<number>();
+
+    for (let i = sites.length - 1; i >= 0; i -= 1) {
+      const s = sites[i]!;
+      if (s.latestStep) {
+        keepSite.add(i);
+        kept += 1;
+        keptChars += s.chars;
+        continue;
+      }
+      if (s.compacted) continue;
+      if (kept >= KEEP_RECENT_MIN && keptChars + s.chars > targetChars) break;
+      keepSite.add(i);
+      kept += 1;
+      keptChars += s.chars;
+    }
+
+    sites.forEach((site, idx) => {
+      if (keepSite.has(idx) || site.compacted) return;
+      let set = byMessage.get(site.message);
+      if (!set) {
+        set = new Set<number>();
+        byMessage.set(site.message, set);
+      }
+      set.add(site.part);
+    });
+  }
+
   if (byMessage.size === 0 && pruneLookTurns.size === 0) return messages;
 
   let changed = false;
@@ -172,7 +178,7 @@ export function compactRunMessages<M extends ModelMessageLike>(
       const label = message.content.find(
         (p) => p && typeof p === "object" && (p as { type?: string }).type === "text",
       ) as { text?: string } | undefined;
-      const pageNum = label?.text?.match(/^Page (\d+)/)?.[1] ?? "?";
+      const pageNum = label?.text?.match(LOOK_IMAGE_LABEL_RE)?.[1] ?? "?";
       changed = true;
       return {
         ...message,

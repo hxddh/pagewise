@@ -278,14 +278,18 @@ export function evaluateClaimAgainstPassage(
   options: ClaimEvaluationOptions = {},
 ): string[] {
   const reasons: string[] = [];
-  if (options.struckOnly && !REVISION_ACK_RE.test(claim)) {
+  const isHistorical = Boolean(options.struckOnly && REVISION_ACK_RE.test(claim));
+  if (options.struckOnly && !isHistorical) {
     reasons.push("struck-out text");
   }
   // Prefer the located passage (already stripped of struck-out runs on revised
   // pages) over raw `quote` so a deleted figure inside a redline quote cannot
-  // silently validate a claim about active terms (42.0).
+  // silently validate a claim about active terms (42.0). When the claim
+  // explicitly describes the historical/deleted wording, include the located
+  // deleted quote as numeric evidence so truthful historical claims pass.
   const baseContext = passage.trim().length > 0 ? passage : (quote ?? "");
-  const numericContext = `${baseContext}${options.siblingNumericContext ?? ""}`;
+  const historicalContext = isHistorical && quote ? `\n${quote}` : "";
+  const numericContext = `${baseContext}${historicalContext}${options.siblingNumericContext ?? ""}`;
   reasons.push(...unstatedQuantities(claim, numericContext).map((q) => q.text));
   reasons.push(...elidedNegationsMissingFromClaim(options.skipped, claim));
   reasons.push(...tableColumnMismatch(claim, options.tableSlice));

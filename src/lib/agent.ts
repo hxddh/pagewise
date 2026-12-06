@@ -21,7 +21,7 @@ import {
 import { AGENT_TIMEOUT } from "./agent-timeouts";
 import { buildRecordInstructions } from "./agent-record-context";
 import { labelHintFor } from "./agent-label-context";
-import { compactRunMessages, KEEP_RECENT_TOKENS } from "./compact-run-messages";
+import { compactRunMessages, KEEP_RECENT_TOKENS, lookImageLabel } from "./compact-run-messages";
 import { providerOptionsFor, resolveModel, resolveReasoning, stepReasoning, usesResponsesApi } from "./llm";
 import { isAgentMultimodalModel, runKeepRecentTokens, runTokenBudget } from "./model-capabilities";
 import { loadSettings } from "./settings";
@@ -123,7 +123,7 @@ export function lookImagesFor(
     out.push({
       role: "user" as const,
       content: [
-        { type: "text" as const, text: `Page ${image.page}, as \`look\` sees it.` },
+        { type: "text" as const, text: lookImageLabel(image.page) },
         { type: "image" as const, image: image.bytes, mediaType: image.mediaType },
       ],
     });
