@@ -200,16 +200,17 @@ function hasValidNegativeBoundary(text: string, signPos: number, signChar: strin
 }
 
 function withoutReferences(text: string): string {
+  const mask = (m: string) => " ".repeat(m.length);
   return text
-    .replace(/第\s*[\d一二三四五六七八九十百]+\s*页/g, " ")
-    .replace(/第\s*[\d零〇一二三四五六七八九十百.]+\s*(?:条款|条|款|项|章|节|部分)/g, " ")
-    .replace(/(?:附件|附表|附图|表|图)\s*[\d一二三四五六七八九十]+(?:\.\d+)*/g, " ")
+    .replace(/第\s*[\d一二三四五六七八九十百]+\s*页/g, mask)
+    .replace(/第\s*[\d零〇一二三四五六七八九十百.]+\s*(?:条款|条|款|项|章|节|部分)/g, mask)
+    .replace(/(?:附件|附表|附图|表|图)\s*[\d一二三四五六七八九十]+(?:\.\d+)*/g, mask)
     .replace(
       /(?:\b(?:sections?|clauses?|articles?|sec\.|tables?|figures?|figs?\.|exhibits?|appendi(?:x|ces)|schedules?)|§)\s*\d+(?:\.\d+)*(?:\s*(?:,|and|or|to|through|[-–])\s*(?:and\s+)?\d+(?:\.\d+)*)*/gi,
-      " ",
+      mask,
     )
-    .replace(/\bpp?\.\s*\d+(?:\s*[-–]\s*\d+)?/gi, " ")
-    .replace(/\bpages?\s+\d+(?:\s*(?:[-–]|and|to)\s*\d+)?/gi, " ");
+    .replace(/\bpp?\.\s*\d+(?:\s*[-–]\s*\d+)?/gi, mask)
+    .replace(/\bpages?\s+\d+(?:\s*(?:[-–]|and|to)\s*\d+)?/gi, mask);
 }
 
 const IMPLICIT: Array<[RegExp, number]> = [
@@ -624,7 +625,7 @@ export function unstatedQuantities(claim: string, context: string): Quantity[] {
   // per-share / EPS rows (`except per share amounts`) so they stay unscaled (41.0).
   const banners = extractTableBannerScales(context);
   if (banners.length > 0) {
-    const rowContext = context.replace(BANNER_EXCEPT_RE, (m) => " ".repeat(m.length));
+    const rowContext = context.normalize("NFKC").replace(BANNER_EXCEPT_RE, (m) => " ".repeat(m.length));
     const baseLen = ctx.length;
     for (let i = 0; i < baseLen; i += 1) {
       const q = ctx[i]!;

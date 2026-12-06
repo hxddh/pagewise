@@ -157,6 +157,14 @@ describe("v41 regressions — WP3 citations, verification, quantities & search",
         "(in $ millions, except per share amounts) Cloud revenue 42.5",
       ),
     ).toEqual([]);
+    // Section/article references must preserve character offsets for clauseOf in statedAsLoss and per-share rows.
+    expect(unstatedQuantities("Under Sections 1, 2, 3, 4 and 5, loss was 5%.", "-5%")).toEqual([]);
+    expect(
+      unstatedQuantities(
+        "Earnings per share were $2.50 million.",
+        "Sections 1, 2 and 3 (in $ millions, except per share amounts) Earnings per share 2.50",
+      ).map((q) => q.text),
+    ).toEqual(["$2.50 million"]);
   });
 
   it("locates concise 4-character CJK quotes without marking them tooShort", () => {

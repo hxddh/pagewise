@@ -8,7 +8,7 @@ Each round of work takes a new major number: v23 is 23.0.0. The v22 round was th
 
 ## [41.0.0] - 2026-12-06
 
-v41, "correct, cached, faster": closes every P0/P1 reliability, security, reasoning, verification, OCR, and bundle gap found in the v40 deep review in one unified release. No new face, tool, setting, or package; platforms unchanged (macOS 14+ Apple Silicon ad-hoc signed, Windows x64, Linux x64). `faces: 11`, `tabs: 7`, `commands: 10`, `scanKnobs: 2`, `settingsRows: 10`, `copyKeys: 512` unchanged; `cssLines` 6,422 → 6,424, `srcLines` 52,319 → 53,097.
+v41, "correct, cached, faster": closes every P0/P1 reliability, security, reasoning, verification, OCR, and bundle gap found in the v40 deep review in one unified release. No new face, tool, setting, or package; platforms unchanged (macOS 14+ Apple Silicon ad-hoc signed, Windows x64, Linux x64). `faces: 11`, `tabs: 7`, `commands: 10`, `scanKnobs: 2`, `settingsRows: 10`, `copyKeys: 512` unchanged; `cssLines` 6,422 → 6,424, `srcLines` 52,319 → 53,098.
 
 **Security, Atomic I/O & Desktop Backend (WP1)**
 - **Shared crash-safe atomic writes & Windows lock retry** (`src-tauri/src/fs_atomic.rs`, `src-tauri/src/store_io.rs`, `src-tauri/src/secrets.rs`, `src-tauri/src/annotate.rs`). Extracted `fs_atomic` with temp-file + `sync_all` + Windows rename backoff matching both `PermissionDenied` and Win32 `ERROR_ACCESS_DENIED` / `ERROR_SHARING_VIOLATION` / `ERROR_LOCK_VIOLATION` (`5 | 32 | 33`), and applied it uniformly across JSON stores, the API-key vault (with `0o600` perms), and annotated PDF exports.

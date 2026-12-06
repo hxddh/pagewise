@@ -244,7 +244,7 @@ fn open_and_read(name: &str, bytes: &[u8], budget: Duration) -> (u32, Duration) 
 
 #[test]
 fn a_thousand_page_document_opens_within_budget() {
-    let _cache = inspect::tests::shared_cache();
+    let _cache = inspect::tests::exclusive_cache();
     let bytes = generated_pdf(1_000, 0);
     // A debug build on a CI runner; a release build is several times faster.
     let (pages, took) = open_and_read("thousand.pdf", &bytes, Duration::from_secs(60));
@@ -258,7 +258,7 @@ fn a_thousand_page_document_opens_within_budget() {
 #[test]
 #[ignore]
 fn two_hundred_megabytes_open_within_budget() {
-    let _cache = inspect::tests::shared_cache();
+    let _cache = inspect::tests::exclusive_cache();
     let bytes = generated_pdf(1_000, 200 * 1024);
     assert!(bytes.len() > 190 * 1024 * 1024, "{} bytes", bytes.len());
     let (pages, took) = open_and_read("two-hundred.pdf", &bytes, Duration::from_secs(180));

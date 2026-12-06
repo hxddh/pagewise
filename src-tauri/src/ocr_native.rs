@@ -506,12 +506,36 @@ fn renderable(bytes: &[u8]) -> Option<Arc<Vec<u8>>> {
 mod tests {
     use super::*;
 
+    /// Guard holding the shared test OCR engine and a read lock on `PDF_CACHE_TESTS`
+    /// so the OCR tests load ONNX Runtime + PP-OCRv6 once instead of per-test and
+    /// never allocate ~1 GiB concurrently while `robustness_tests` measures process RSS.
+    struct TestOcr {
+        guard: std::sync::MutexGuard<'static, NativeOcr>,
+        _cache: std::sync::RwLockReadGuard<'static, ()>,
+    }
+
+    impl std::ops::Deref for TestOcr {
+        type Target = NativeOcr;
+        fn deref(&self) -> &NativeOcr {
+            &self.guard
+        }
+    }
+
     /// Runtime pieces for these tests: a directory laid out like the bundle's
     /// `ocr/` (`models/`, the ONNX Runtime and PDFium libraries). Tests that
     /// need it are skipped, with a note, when `PAGEWISE_OCR_ASSETS` is unset.
-    fn assets() -> Option<NativeOcr> {
-        let dir = std::env::var_os("PAGEWISE_OCR_ASSETS")?;
-        Some(NativeOcr::load(&paths_in(Path::new(&dir))).expect("PAGEWISE_OCR_ASSETS is set but the OCR runtime did not load"))
+    fn assets() -> Option<TestOcr> {
+        static ENGINE: std::sync::OnceLock<Option<Mutex<NativeOcr>>> = std::sync::OnceLock::new();
+        let cache = crate::inspect::tests::shared_cache();
+        let engine = ENGINE.get_or_init(|| {
+            let dir = std::env::var_os("PAGEWISE_OCR_ASSETS")?;
+            Some(Mutex::new(
+                NativeOcr::load(&paths_in(Path::new(&dir)))
+                    .expect("PAGEWISE_OCR_ASSETS is set but the OCR runtime did not load"),
+            ))
+        });
+        let guard = engine.as_ref()?.lock().unwrap_or_else(|e| e.into_inner());
+        Some(TestOcr { guard, _cache: cache })
     }
 
     fn fixture_path(name: &str) -> String {
