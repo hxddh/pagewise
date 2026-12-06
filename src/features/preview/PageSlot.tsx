@@ -82,6 +82,10 @@ export const PageSlot = memo(function PageSlot({
   const [textLayerActive, setTextLayerActive] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [drawn, setDrawn] = useState(false);
+  const drawnRef = useRef(false);
+  drawnRef.current = drawn;
+  const isVisibleRef = useRef(isVisible);
+  isVisibleRef.current = isVisible;
 
   const path = doc.path;
   const stamp = doc.stamp ?? "";
@@ -94,7 +98,7 @@ export const PageSlot = memo(function PageSlot({
     // While actively pinching an already-drawn page, CSS hardware-stretches the
     // existing canvas to 100%×100% at 120fps; crisp HiDPI rasterization runs
     // once the gesture settles (27.0).
-    if (pinching && drawn) return;
+    if (pinching && drawnRef.current) return;
     let cancelled = false;
     const isStale = () => cancelled;
     // A scanned page is a photograph: rasterizing it crisply costs a lot and
@@ -110,6 +114,7 @@ export const PageSlot = memo(function PageSlot({
       // round trip, which is what keeps a fast scroll from flashing blank.
       const cacheHit = tryApplyCachedPage(path, page, scaleKey, effective, canvas);
       if (cacheHit) {
+        drawnRef.current = true;
         setDrawn(true);
         setError(null);
       }
@@ -120,13 +125,14 @@ export const PageSlot = memo(function PageSlot({
             page,
             canvas,
             scale,
-            isVisible ? "high" : "low",
+            isVisibleRef.current ? "high" : "low",
             effective,
             scaleKey,
             isStale,
           );
           if (result.cancelled && isStale()) return;
           if (isStale()) return;
+          drawnRef.current = true;
           setDrawn(true);
         }
         setError(null);
@@ -138,7 +144,7 @@ export const PageSlot = memo(function PageSlot({
     return () => {
       cancelled = true;
     };
-  }, [path, stamp, page, scale, quality, hurried, pinching, isVisible, drawn, zoom, containerWidth, reservedWidth, textLen, t, paintEpoch]);
+  }, [path, stamp, page, scale, quality, hurried, pinching, zoom, containerWidth, reservedWidth, textLen, t, paintEpoch]);
 
   const [ocrEpoch, setOcrEpoch] = useState(0);
   useEffect(() => {

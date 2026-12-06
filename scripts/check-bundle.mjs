@@ -89,8 +89,10 @@ for (const [file, code] of assetCodes) {
   staticDeps.set(file, deps);
 }
 
+const coldClosure = new Set();
 for (const file of assetCodes.keys()) {
   if (!COLD_ENTRY.test(file)) continue;
+  coldClosure.add(file);
   const seen = new Set([file]);
   const queue = [{ chunk: file, chain: [file] }];
   while (queue.length > 0) {
@@ -103,10 +105,19 @@ for (const file of assetCodes.keys()) {
       }
       if (!seen.has(target) && staticDeps.has(target)) {
         seen.add(target);
+        coldClosure.add(target);
         queue.push({ chunk: target, chain: [...chain, target] });
       }
     }
   }
+}
+
+// Cold-boot JS closure ceiling (41.0): keeps `index-*`, `vendor-*`, and their
+// static helper chunks bounded after deferring locale & export modules (measured ~516 KiB).
+const COLD_BOOT_MAX_BYTES = 580 * 1024;
+let coldBootBytes = 0;
+for (const file of coldClosure) {
+  coldBootBytes += Buffer.byteLength(assetCodes.get(file) ?? "", "utf8");
 }
 
 if (scanned === 0) {
@@ -121,8 +132,18 @@ if (coldBootLeaks.length > 0) {
   process.exit(1);
 }
 
+if (coldBootBytes > COLD_BOOT_MAX_BYTES) {
+  console.error(
+    `Cold-boot JS closure exceeded budget: ${(coldBootBytes / 1024).toFixed(1)} KiB > ${(COLD_BOOT_MAX_BYTES / 1024).toFixed(1)} KiB ` +
+      `(${[...coldClosure].sort().join(", ")}).`,
+  );
+  process.exit(1);
+}
+
 if (offenders.length === 0) {
-  console.log(`Bundle check passed — ${scanned} chunk(s), no console calls or cold-boot leaks shipped.`);
+  console.log(
+    `Bundle check passed — ${scanned} chunk(s), cold-boot ${(coldBootBytes / 1024).toFixed(1)} KiB / ${(COLD_BOOT_MAX_BYTES / 1024).toFixed(0)} KiB, no console calls or cold-boot leaks shipped.`,
+  );
   process.exit(0);
 }
 

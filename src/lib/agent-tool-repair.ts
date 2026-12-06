@@ -11,7 +11,7 @@
 /** Tool-input fields that must be numbers across the document tools. */
 const NUMERIC_TOOL_FIELDS = ["page", "offset", "maxChars", "maxResults", "figure"] as const;
 
-const BOOLEAN_TOOL_FIELDS = ["selection", "previews", "pageStats"] as const;
+const BOOLEAN_TOOL_FIELDS = ["selection", "previews", "pageStats", "sections"] as const;
 
 function parsePageToken(raw: string): number[] | null {
   const trimmed = raw.trim().replace(/^(?:pages?|p\.?)\s*/i, "");

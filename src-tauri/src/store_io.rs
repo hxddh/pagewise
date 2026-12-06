@@ -154,58 +154,7 @@ pub(crate) fn sweep_stale_temps(dir: &Path) {
 /// the cache renamed an unsynced temp file and the export wrote in place.
 /// (The annotated PDF does the same steps inline in `annotate.rs`.)
 pub(crate) fn write_atomic(path: &Path, bytes: &[u8]) -> std::io::Result<()> {
-    let parent = path.parent().unwrap_or_else(|| Path::new("."));
-    std::fs::create_dir_all(parent)?;
-    // A name no file of the reader's has, created exclusively (22.0): the
-    // temp used to be `<file>.tmp`, opened with `create` — an existing file
-    // of that name in the reader's folder was truncated and renamed away, and
-    // a symlink there was followed. `create_new` refuses anything already at
-    // the name, a symlink included. Short and not built from the file's name
-    // (21.1.2): `<file>.<pid>.<n>.pagewise-tmp` pushed a long but legal name
-    // past the 255-byte limit, and the export failed.
-    let tmp = parent.join(temp_name(TMP_SEQ.fetch_add(1, Ordering::Relaxed)));
-
-    // A file already at the name is not ours: refused, and left where it is.
-    let mut file = std::fs::OpenOptions::new().write(true).create_new(true).open(&tmp)?;
-    if let Err(e) = file.write_all(bytes).and_then(|()| file.sync_all()) {
-        drop(file);
-        // Ours from here: never left behind for the next write to trip over.
-        let _ = std::fs::remove_file(&tmp);
-        return Err(e);
-    }
-    drop(file);
-    commit_temp(&tmp, path)
-}
-
-/// Make a fully written and fsynced temp file the file at `path`: rename it
-/// over `path` (retrying transient Windows sharing/AV locks), then fsync the
-/// directory (best-effort — Windows cannot open a directory as a file). The
-/// temp file is removed if rename fails.
-fn commit_temp(tmp: &Path, path: &Path) -> std::io::Result<()> {
-    let mut attempt = 0u32;
-    let result = loop {
-        match std::fs::rename(tmp, path) {
-            Ok(()) => break Ok(()),
-            Err(e)
-                if cfg!(windows)
-                    && e.kind() == std::io::ErrorKind::PermissionDenied
-                    && attempt < 4 =>
-            {
-                std::thread::sleep(std::time::Duration::from_millis(5 << attempt));
-                attempt += 1;
-            }
-            Err(e) => break Err(e),
-        }
-    };
-    if let Err(e) = result {
-        let _ = std::fs::remove_file(tmp);
-        return Err(e);
-    }
-    let parent = path.parent().unwrap_or_else(|| Path::new("."));
-    if let Ok(dir) = std::fs::File::open(parent) {
-        let _ = dir.sync_all();
-    }
-    Ok(())
+    crate::fs_atomic::write_atomic_bytes(path, bytes, &TMP_SEQ, 0, false)
 }
 
 /// The text of a store file, `None` when it does not exist.
@@ -348,21 +297,7 @@ fn drops_more_than_half(old: usize, new: usize) -> bool {
 }
 
 fn rename_with_retry(from: &Path, to: &Path) -> std::io::Result<()> {
-    let mut attempt = 0u32;
-    loop {
-        match std::fs::rename(from, to) {
-            Ok(()) => return Ok(()),
-            Err(e)
-                if cfg!(windows)
-                    && e.kind() == std::io::ErrorKind::PermissionDenied
-                    && attempt < 4 =>
-            {
-                std::thread::sleep(std::time::Duration::from_millis(5 << attempt));
-                attempt += 1;
-            }
-            Err(e) => return Err(e),
-        }
-    }
+    crate::fs_atomic::rename_with_retry(from, to)
 }
 
 /// After a shrink (e.g. clearing an old project), keep the pre-wipe backup frozen

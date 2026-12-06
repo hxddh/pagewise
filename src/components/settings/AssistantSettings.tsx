@@ -288,7 +288,7 @@ export function AssistantSettings({
       </div>
       {modelOpen && (
         <ModelSelect
-          provider={settings.provider as Exclude<ProviderId, "custom">}
+          provider={settings.provider}
           model={settings.model}
           customModel={customModel}
           purpose="agent"

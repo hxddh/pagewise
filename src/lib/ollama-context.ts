@@ -42,12 +42,17 @@ export function contextFromShow(body: unknown): number | undefined {
  * Ollama restart), clears any stale cached value and checks `/api/show` for a
  * Modelfile `num_ctx`. Never throws.
  */
-export async function probeOllamaContext(settings: LlmSettings): Promise<number | undefined> {
-  if (settings.provider !== "ollama") return undefined;
+export async function probeOllamaContext(
+  settings: LlmSettings,
+  abortSignal?: AbortSignal,
+): Promise<number | undefined> {
+  if (settings.provider !== "ollama" || abortSignal?.aborted) return undefined;
   const root = ollamaApiRoot(resolveBaseURL(settings));
   const fetcher = modelFetch(settings);
+  const probeSignal = () =>
+    abortSignal ? AbortSignal.any([AbortSignal.timeout(PROBE_TIMEOUT_MS), abortSignal]) : AbortSignal.timeout(PROBE_TIMEOUT_MS);
   try {
-    const res = await fetcher(`${root}/api/ps`, { signal: AbortSignal.timeout(PROBE_TIMEOUT_MS) });
+    const res = await fetcher(`${root}/api/ps`, { signal: probeSignal() });
     if (!res.ok) return ollamaContextOf(settings.model);
     const tokens = contextFromPs(await res.json(), settings.model);
     if (tokens !== undefined) {
@@ -61,7 +66,7 @@ export async function probeOllamaContext(settings: LlmSettings): Promise<number 
       method: "POST",
       headers: { "content-type": "application/json" },
       body: JSON.stringify({ model: settings.model.trim() }),
-      signal: AbortSignal.timeout(PROBE_TIMEOUT_MS),
+      signal: probeSignal(),
     });
     if (showRes.ok) {
       const showTokens = contextFromShow(await showRes.json());

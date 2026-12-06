@@ -266,9 +266,19 @@ export function getFindings(path: string): Finding[] {
   return findings.cached(path) ?? [];
 }
 
-/** True when some later finding replaced this one. */
-export function isSuperseded(findings: readonly Finding[], id: string): boolean {
-  return findings.some((f) => f.supersedes === id);
+const supersededCache = new WeakMap<readonly Finding[], Set<string>>();
+
+/** True when some later finding replaced this one — O(1) amortized via WeakMap (41.0). */
+export function isSuperseded(list: readonly Finding[], id: string): boolean {
+  let set = supersededCache.get(list);
+  if (!set) {
+    set = new Set<string>();
+    for (const f of list) {
+      if (f.supersedes) set.add(f.supersedes);
+    }
+    supersededCache.set(list, set);
+  }
+  return set.has(id);
 }
 
 /**

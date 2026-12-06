@@ -113,6 +113,28 @@ export function extractCitations(markdown: string): Citation[] {
   return out;
 }
 
+/**
+ * Markers that look like page citations (`〔p5-10 "…"〕`, `〔p0 "…"〕`) yet failed
+ * `parseCitation` (e.g. a range wider than `MAX_CITATION_PAGES` or invalid page
+ * numbers). Surfacing these lets citation-check and eval catch them instead of
+ * silently dropping them to 0 citations (41.0).
+ */
+const MALFORMED_CITE_INNER_RE = /^(?:d\d+\s*)?(?:p|P|pp?\.?\s*)\s*\d/;
+
+export function extractMalformedCitations(markdown: string): Array<{ raw: string; index: number }> {
+  const out: Array<{ raw: string; index: number }> = [];
+  const re = citationRe();
+  let m: RegExpExecArray | null;
+  while ((m = re.exec(markdown)) !== null) {
+    const inner = m[1]!.trim();
+    if (parseCitation(inner) !== null) continue;
+    if (MALFORMED_CITE_INNER_RE.test(inner)) {
+      out.push({ raw: m[0], index: m.index });
+    }
+  }
+  return out;
+}
+
 /** The key a citation's check is cached and looked up by. */
 export function citationKey(c: Pick<Citation, "pages" | "quote">): string {
   return `${c.pages.join(",")} ${c.quote ?? ""}`;
@@ -146,7 +168,7 @@ export function hideOpenCitation(text: string): string {
   const outerUnclosed = stack[0]!;
   // Only hide if the unclosed `〔` looks like the start of a citation marker (`p`, `P`, `d`, or empty so far).
   const after = text.slice(outerUnclosed + 1).trimStart();
-  if (after.length > 0 && !/^(?:d\d*\s*)?[pP\d]?/.test(after) && !/^[dpDP]/.test(after)) {
+  if (after.length > 0 && !/^(?:d\d*(?:\s*[pP]|\s*$)|[pP])/.test(after)) {
     return text;
   }
   return text.slice(0, outerUnclosed);
@@ -156,7 +178,7 @@ export function hideOpenCitation(text: string): string {
 const SENTENCE_END = /(?<!\d)\.|\.(?!\d)|[!?。！？\n]/g;
 
 const ABBREVIATION_BEFORE_DOT_RE =
-  /(?:^|[\s(（[{["“'‘])(?:sec|art|fig|figs|eq|eqs|no|nos|vol|ch|chap|para|subpara|cl|dr|mr|mrs|ms|prof|sr|jr|st|vs|v|cf|viz|approx|ca|al|jan|feb|mar|apr|jun|jul|aug|sep|sept|oct|nov|dec|e\.g|i\.e)$/i;
+  /(?:^|[\s(（[{["“'‘])(?:sec|art|fig|figs|eq|eqs|no|nos|vol|ch|chap|para|subpara|cl|dr|mr|mrs|ms|prof|sr|jr|st|vs|v|cf|viz|approx|ca|al|inc|ltd|corp|co|llc|p|pp|u\.s|u\.k|jan|feb|mar|apr|jun|jul|aug|sep|sept|oct|nov|dec|e\.g|i\.e)$/i;
 
 /** True when `.` at `dotIndex` closes a standard title, section, or Latin abbreviation (`Sec. 4`, `e.g.`, `Dr. Lee`). */
 export function isAbbreviationStop(text: string, dotIndex: number): boolean {

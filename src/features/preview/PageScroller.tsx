@@ -436,8 +436,13 @@ export function PageScroller({
       const wholeShift = Math.trunc(totalShift);
       zoomSubpixelYRef.current = totalShift - wholeShift;
 
-      const prevWidest = prev.layout.widths.length > 0 ? Math.max(...prev.layout.widths) : 0;
-      const nextWidest = layout.widths.length > 0 ? Math.max(...layout.widths) : 0;
+      const maxWidth = (ws: readonly number[]) => {
+        let m = 0;
+        for (let i = 0; i < ws.length; i++) if (ws[i]! > m) m = ws[i]!;
+        return m;
+      };
+      const prevWidest = maxWidth(prev.layout.widths);
+      const nextWidest = maxWidth(layout.widths);
       const prevContentW = Math.max(node.clientWidth, prevWidest + prev.padLeft + prev.padRight);
       const nextContentW = Math.max(node.clientWidth, nextWidest + padLeft + padRight);
       let nextScrollLeft = node.scrollLeft;
@@ -609,7 +614,7 @@ export function PageScroller({
     const i = p - 1;
     slots.push(
       <PageSlot
-        key={p}
+        key={`${doc.path}:${p}`}
         doc={doc}
         page={p}
         top={layout.tops[i] ?? 0}

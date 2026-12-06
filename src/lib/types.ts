@@ -231,8 +231,8 @@ export const LEGACY_MODEL_MAP: Record<string, { model: string; thinkingEnabled: 
   "deepseek-reasoner": { model: "deepseek-v4-flash", thinkingEnabled: true },
 };
 
-export function agentPresetModels(provider: Exclude<ProviderId, "custom">): string[] {
-  return PROVIDER_AGENT_MODELS[provider];
+export function agentPresetModels(provider: ProviderId): string[] {
+  return provider === "custom" ? [] : PROVIDER_AGENT_MODELS[provider];
 }
 
 /** Default vision model for background page indexing. */
@@ -243,6 +243,6 @@ export function defaultVisionModel(provider: Exclude<ProviderId, "custom">): str
   return "";
 }
 
-export function visionPresetModels(provider: Exclude<ProviderId, "custom">): string[] {
-  return PROVIDER_VISION_MODELS[provider];
+export function visionPresetModels(provider: ProviderId): string[] {
+  return provider === "custom" ? [] : PROVIDER_VISION_MODELS[provider];
 }

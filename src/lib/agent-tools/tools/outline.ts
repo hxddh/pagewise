@@ -124,6 +124,10 @@ export function createOutlineTool(
           const statsOmitted = includeStats
             ? Math.max(0, allStats.length - R.MAX_OUTLINE_PAGE_STATS)
             : 0;
+          const MAX_OUTLINE_BOOKMARKS = 120;
+          const bookmarksOmitted = Math.max(0, bookmarks.length - MAX_OUTLINE_BOOKMARKS);
+          const cappedBookmarks =
+            bookmarksOmitted > 0 ? bookmarks.slice(0, MAX_OUTLINE_BOOKMARKS) : bookmarks;
           const result = {
             totalPages: doc.totalPages || pages.length,
             totalChars,
@@ -139,7 +143,8 @@ export function createOutlineTool(
             // rest of the run — changes the tool block and throws away the
             // cached prefix on every remaining step.
             ...(statsOmitted > 0 ? { pageStatsOmitted: statsOmitted } : {}),
-            ...(bookmarks.length > 0 ? { bookmarks } : {}),
+            ...(cappedBookmarks.length > 0 ? { bookmarks: cappedBookmarks } : {}),
+            ...(bookmarksOmitted > 0 ? { bookmarksOmitted } : {}),
             ...(map && map.length > 0
               ? {
                   sectionMap: map.map((m) => ({

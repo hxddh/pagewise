@@ -111,6 +111,7 @@ export async function sectionMap(
         calls += 1;
         const summary = cleanSummary(await summarise(m, text, live));
         attempted.add(attemptKey(source, section));
+        if (!summary) continue;
         out[i] = { ...section, summary };
         done += 1;
       }

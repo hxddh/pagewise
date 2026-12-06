@@ -49,17 +49,17 @@ const DELIMITER = /^\s*\|?\s*:?-{3,}:?\s*(\|\s*:?-{3,}:?\s*)*\|?\s*$/;
 function splitCells(line: string): string[] {
   const cells: string[] = [];
   let cur = "";
-  let inMarker = false;
+  let markerDepth = 0;
   for (let i = 0; i < line.length; i++) {
     const ch = line[i]!;
-    if (ch === "〔") inMarker = true;
-    if (ch === "〕") inMarker = false;
+    if (ch === "〔") markerDepth += 1;
+    if (ch === "〕" && markerDepth > 0) markerDepth -= 1;
     if (ch === "\\" && line[i + 1] === "|") {
       cur += "|";
       i += 1;
       continue;
     }
-    if (ch === "|" && !inMarker) {
+    if (ch === "|" && markerDepth === 0) {
       cells.push(cur);
       cur = "";
       continue;
@@ -200,17 +200,17 @@ function splitCellSpans(line: string, lineStart: number): CellSpan[] {
   const spans: Array<{ raw: string; start: number; end: number }> = [];
   let cur = "";
   let cellStart = 0;
-  let inMarker = false;
+  let markerDepth = 0;
   for (let i = 0; i < line.length; i += 1) {
     const ch = line[i]!;
-    if (ch === "〔") inMarker = true;
-    if (ch === "〕") inMarker = false;
+    if (ch === "〔") markerDepth += 1;
+    if (ch === "〕" && markerDepth > 0) markerDepth -= 1;
     if (ch === "\\" && line[i + 1] === "|") {
       cur += "\\|";
       i += 1;
       continue;
     }
-    if (ch === "|" && !inMarker) {
+    if (ch === "|" && markerDepth === 0) {
       spans.push({ raw: cur, start: lineStart + cellStart, end: lineStart + i });
       cur = "";
       cellStart = i + 1;

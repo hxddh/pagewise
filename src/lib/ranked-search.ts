@@ -85,12 +85,12 @@ export function tokenize(text: string, options?: TokenizeOptions): string[] {
   }
   for (const word of words(joined.normalize("NFKC").toLowerCase())) {
     if (!CJK.test(word)) {
-      if (word.length >= 2 && !STOP.has(word)) out.push(stem(word));
+      if ((word.length >= 2 || /^\d$/.test(word)) && !STOP.has(word)) out.push(stem(word));
       continue;
     }
     for (const part of word.match(/[㐀-䶿一-鿿豈-﫿぀-ヿ가-힯]+|[^㐀-䶿一-鿿豈-﫿぀-ヿ가-힯]+/g) ?? []) {
       if (!CJK.test(part)) {
-        if (part.length >= 2 && !STOP.has(part)) out.push(stem(part));
+        if ((part.length >= 2 || /^\d$/.test(part)) && !STOP.has(part)) out.push(stem(part));
         continue;
       }
       const chars = [...part];

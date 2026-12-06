@@ -64,7 +64,6 @@ export function planSections(headings: readonly Heading[], totalPages: number): 
       break;
     }
     chosen = candidate;
-    if (candidate.length >= MIN_SECTIONS * 2) break;
   }
   if (chosen.length < MIN_SECTIONS) return chunked(totalPages);
 
@@ -77,10 +76,22 @@ export function planSections(headings: readonly Heading[], totalPages: number): 
   return sections;
 }
 
-/** Every k-th heading, so a flat list of hundreds still gives at most MAX_SECTIONS. */
+/** Group every k headings so a flat list of hundreds stays <= MAX_SECTIONS without dropping end titles (41.0). */
 function mergeToCap(list: Heading[]): Heading[] {
   const step = Math.ceil(list.length / MAX_SECTIONS);
-  return list.filter((_, i) => i % step === 0);
+  const out: Heading[] = [];
+  for (let i = 0; i < list.length; i += step) {
+    const first = list[i]!;
+    const last = list[Math.min(list.length - 1, i + step - 1)]!;
+    const firstTitle = first.title.trim().replace(/\s+/g, " ");
+    const lastTitle = last.title.trim().replace(/\s+/g, " ");
+    const title =
+      last !== first && lastTitle && lastTitle !== firstTitle
+        ? `${firstTitle.slice(0, 56)} – ${lastTitle.slice(0, 56)}`
+        : firstTitle;
+    out.push({ ...first, title });
+  }
+  return out;
 }
 
 function chunked(totalPages: number): PlannedSection[] {

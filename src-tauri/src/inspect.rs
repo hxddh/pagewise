@@ -1124,13 +1124,20 @@ fn insert_cached_pdf(entry: Arc<CachedPdf>) {
     }
 }
 
+/// Bounded `lopdf::LoadOptions` matching `pdf-inspector`'s 8 MiB object-stream
+/// decompression cap so direct `lopdf` loads cannot OOM on decompression bombs (41.0).
+pub(crate) fn bounded_load_options(password: Option<String>) -> lopdf::LoadOptions {
+    lopdf::LoadOptions {
+        password,
+        max_decompressed_size: Some(8 * 1024 * 1024),
+        ..Default::default()
+    }
+}
+
 /// Decrypt a user-encrypted PDF in memory into clean unencrypted PDF bytes.
 /// Never touches disk.
 pub fn decrypt_pdf_bytes(raw: &[u8], password: &str) -> Result<Vec<u8>, String> {
-    let opts = lopdf::LoadOptions {
-        password: Some(password.to_string()),
-        ..Default::default()
-    };
+    let opts = bounded_load_options(Some(password.to_string()));
     let mut doc = lopdf::Document::load_mem_with_options(raw, opts)
         .map_err(|_| doc_check::coded(doc_check::PDF_ENCRYPTED, "incorrect password"))?;
     if doc.is_encrypted() {
@@ -1449,15 +1456,44 @@ fn resolve_dest_value(
     page_count: u32,
     named_dests: Option<&HashMap<String, u32>>,
 ) -> Option<u32> {
+    let mut visited = std::collections::HashSet::new();
+    resolve_dest_value_bounded(doc, val, obj_to_page, page_count, named_dests, 0, &mut visited)
+}
+
+fn resolve_dest_value_bounded(
+    doc: &lopdf::Document,
+    val: &lopdf::Object,
+    obj_to_page: &HashMap<lopdf::ObjectId, u32>,
+    page_count: u32,
+    named_dests: Option<&HashMap<String, u32>>,
+    depth: usize,
+    visited: &mut std::collections::HashSet<lopdf::ObjectId>,
+) -> Option<u32> {
+    if depth > 16 {
+        return None;
+    }
     let resolved = match val {
-        lopdf::Object::Reference(id) => doc.get_object(*id).ok()?,
+        lopdf::Object::Reference(id) => {
+            if !visited.insert(*id) {
+                return None;
+            }
+            doc.get_object(*id).ok()?
+        }
         other => other,
     };
     match resolved {
         lopdf::Object::Array(arr) => resolve_dest_array_page(arr, obj_to_page, page_count),
         lopdf::Object::Dictionary(d) => {
             let inner = d.get(b"D").ok()?;
-            resolve_dest_value(doc, inner, obj_to_page, page_count, named_dests)
+            resolve_dest_value_bounded(
+                doc,
+                inner,
+                obj_to_page,
+                page_count,
+                named_dests,
+                depth + 1,
+                visited,
+            )
         }
         lopdf::Object::String(_, _) | lopdf::Object::Name(_) => {
             let name = pdf_string_text(resolved)?;
@@ -1538,12 +1574,9 @@ fn annot_rect(doc: &lopdf::Document, dict: &lopdf::Dictionary) -> Option<Rect> {
 fn parse_lopdf_meta(bytes: &[u8]) -> LopdfMeta {
     let Ok(mut doc) = lopdf::Document::load_mem_with_options(
         bytes,
-        lopdf::LoadOptions {
-            password: Some(String::new()),
-            ..Default::default()
-        },
+        bounded_load_options(Some(String::new())),
     )
-    .or_else(|_| lopdf::Document::load_mem(bytes))
+    .or_else(|_| lopdf::Document::load_mem_with_options(bytes, bounded_load_options(None)))
     else {
         return LopdfMeta {
             origins: Vec::new(),
@@ -3590,4 +3623,17 @@ pub(crate) mod tests {
         let _ = std::fs::remove_dir_all(&dir);
     }
 
+    #[test]
+    fn cyclic_dest_dictionary_does_not_overflow_stack() {
+        let mut doc = lopdf::Document::with_version("1.5");
+        let id = (10, 0);
+        let mut dict = lopdf::Dictionary::new();
+        dict.set("D", lopdf::Object::Reference(id));
+        doc.objects.insert(id, lopdf::Object::Dictionary(dict));
+        let obj_to_page = HashMap::new();
+        assert_eq!(
+            resolve_dest_value(&doc, &lopdf::Object::Reference(id), &obj_to_page, 1, None),
+            None
+        );
+    }
 }

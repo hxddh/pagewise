@@ -1,36 +1,94 @@
-import { citationRe, extractCitations, isAbbreviationStop } from "./citations";
+import {
+  citationRe,
+  extractCitations,
+  extractMalformedCitations,
+  isAbbreviationStop,
+} from "./citations";
 import { checkCitation, withClaim } from "./citation-check";
 import { claimBefore, coCitationsBefore } from "./answer-tables";
 
 /**
- * Citations checked inside the run that wrote them (v33).
+ * Citations checked inside the run that wrote them (v33/41.0).
  *
  * Every quote in an answer is located on the page it cites — deterministic, no
  * second model, no word lists. Until v33 a quote that was not there was shown
  * to the reader as a red chip and told to the model on the *next* question.
- * Now, when an answer ends with quotes that are not on their pages, or with a
- * figure its quote does not state, the run gets one more step to fix them
- * itself: the app's note arrives as a steering message (agent-steering.ts),
- * tagged so the transcript shows it as the citation check, not as the reader.
+ * Now, when an answer ends with quotes that are not on their pages, malformed
+ * range markers (`〔p5-10 "…"〕`), a figure/negation its quote does not support,
+ * or a substantive factual answer with zero citations at all, the run gets one
+ * more step to fix them itself.
  */
 export const CITATION_CHECK_ID = "citation-check";
+export const CITATION_MISSING_ID = `${CITATION_CHECK_ID}:missing`;
 
 /** Whether a steering message is the app's citation check rather than the reader's words. */
 export function isCitationCheckMessage(id: string): boolean {
   return id.startsWith(CITATION_CHECK_ID);
 }
 
+export function isMissingCitationCheckMessage(id: string): boolean {
+  return id.startsWith(CITATION_MISSING_ID);
+}
+
 export interface CitationProblem {
   raw: string;
   /** Which of the answer's identical citations this is (1-based), when it has twins: one may hold and another not. */
   occurrence?: number;
-  why: "not on the page" | "page out of range" | "figures not in the passage";
+  why:
+    | "not on the page"
+    | "page out of range"
+    | "figures not in the passage"
+    | "page range too wide or malformed";
   unstated?: string[];
+}
+
+/** Answers that explicitly state the document does not contain the answer: no citation expected. */
+const REFUSAL_ANSWER_RE =
+  /(?:does\s+not\s+(?:mention|state|specify|contain|include|address|provide|discuss)|not\s+(?:mentioned|stated|specified|found|included|addressed|provided|present)\s+in\s+(?:the\s+)?(?:document|text|pdf|contract|file)|no\s+(?:mention|information|record|provision|clause)\s+(?:of|about|regarding|in\s+the)|cannot\s+be\s+found\s+in\s+the\s+document|文中未提及|文档(?:中)?未(?:提及|说明|规定|包含|列出|记载)|没有(?:提及|提到|说明|规定|包含|找到)|未在(?:文档|合同|原文)中(?:提及|出现|找到|规定)|并未(?:提及|提到|规定|说明))/i;
+
+/**
+ * Whether `answer` is a substantive factual answer that omitted inline citations
+ * altogether (Option A, 41.0). Refusals ("not in the document") and short
+ * clarifications/greetings do not trigger a citation nudge.
+ */
+export function isUncitedFactualAnswer(answer: string): boolean {
+  const trimmed = answer.trim();
+  const minChars = /\p{Script=Han}/u.test(trimmed) ? 24 : 50;
+  if (trimmed.length < minChars) return false;
+  if (extractCitations(trimmed).length > 0 || extractMalformedCitations(trimmed).length > 0) {
+    return false;
+  }
+  if (REFUSAL_ANSWER_RE.test(trimmed)) return false;
+  const sentences = trimmed
+    .split(/[。！？!?\n]+|(?<!\d)\.(?!\d)(?=\s|$)/)
+    .map((s) => s.trim())
+    .filter((s) => s.length >= 8);
+  return sentences.length >= 2 || /\d/.test(trimmed);
+}
+
+/** The note the run receives when a factual answer has zero inline citations (41.0). */
+export function missingCitationsMessage(): string {
+  return (
+    "Citation check — your answer has no inline 〔pN \"exact quote\"〕 citations.\n" +
+    "Rewrite your answer in the same language as the reader's question, citing every factual claim right after it as 〔pN \"exact words from page N\"〕 (one exact page number or adjacent pair like p5-6, with a short verbatim quote from the document)."
+  );
 }
 
 /** The citations in `answer` that do not hold, read against the document at `path`. */
 export async function citationProblems(path: string, totalPages: number, answer: string): Promise<CitationProblem[]> {
   const out: CitationProblem[] = [];
+  const malformed = extractMalformedCitations(answer);
+  const malformedCounts = new Map<string, number>();
+  for (const m of malformed) {
+    const total = malformed.filter((x) => x.raw === m.raw).length;
+    const seen = (malformedCounts.get(m.raw) ?? 0) + 1;
+    malformedCounts.set(m.raw, seen);
+    out.push({
+      raw: m.raw,
+      ...(total > 1 ? { occurrence: seen } : {}),
+      why: "page range too wide or malformed",
+    });
+  }
   const quoted = extractCitations(answer).filter((c) => c.quote);
   // Every quote located first: a claim's figures may be stated by a sibling citation's passage,
   // which counts only once that sibling is checked (Codex on #212).
@@ -79,14 +137,6 @@ const FIX_LINE = new RegExp(`^\\s*(?:(?:[-*•]|\\d+[.)])\\s*)?(${MARKER})(?:\\s
 
 /**
  * Corrections applied where they belong (38.0).
- *
- * Until 38.0 the run's correction was a second block under the answer: the
- * reader met the wrong sentence first and its correction somewhere below. Now
- * the correction step answers one line per citation — the citation as the
- * check listed it, an arrow, the sentence as it should read — and once the run
- * has finished each line replaces the sentence that carried that citation.
- * A line that does not match a citation in the answer stays where it was
- * written, as before; so does anything else the model said.
  */
 export function applyCitationFixes<P extends { type: string; text?: string; id?: string }>(parts: readonly P[]): P[] {
   return fixCitations(parts).parts;
@@ -94,12 +144,12 @@ export function applyCitationFixes<P extends { type: string; text?: string; id?:
 
 export interface CitationFixOutcome<P> {
   parts: P[];
-  /** Correction lines placed on their sentences. */
+  /** Correction lines placed on their sentences (or 1 when a missing-citation rewrite replaced the uncited answer). */
   applied: number;
 }
 
 /**
- * `applyCitationFixes` with what it did (39.0), for a run that finished or was
+ * `applyCitationFixes` with what it did (39.0/41.0), for a run that finished or was
  * stopped (`finished: false`: a last line still being written is dropped, not
  * applied half-written). When removing the unsupported sentences would take
  * away more than half of the answer, they are kept instead — with the check's
@@ -127,6 +177,25 @@ function fixCitationsWith<P extends { type: string; text?: string; id?: string }
   const answerIdx = parts.map((p, i) => (i > stepStart && i < at && p.type === "text" && p.text ? i : -1)).filter((i) => i >= 0);
   if (answerIdx.length === 0) return none;
   const answerChars = answerIdx.reduce((n, j) => n + parts[j]!.text!.length, 0);
+
+  // Missing-citations nudge: when the follow-up step produced a newly cited rewrite,
+  // drop the prior uncited answer parts so the reader sees one clean cited answer (41.0).
+  const steerPart = parts[at]!;
+  if (typeof steerPart.id === "string" && isMissingCitationCheckMessage(steerPart.id)) {
+    const rewriteParts = parts.slice(at + 1).filter((p) => p.type === "text" && p.text);
+    const rewriteText = rewriteParts.map((p) => p.text!).join("\n").trim();
+    if (finished && rewriteText.length >= 20 && extractCitations(rewriteText).length > 0) {
+      const drop = new Set<number>(answerIdx);
+      return {
+        parts: parts.filter((_, i) => !drop.has(i)),
+        applied: 1,
+        deleted: 0,
+        answerChars,
+      };
+    }
+    return none;
+  }
+
   let applied = 0;
   let deleted = 0;
   // A stopped run's last line may still have been arriving.
@@ -241,13 +310,11 @@ interface SentenceEdit {
   newEnd: number;
 }
 
+const LIST_PREFIX_RE = /^([ \t]*(?:[-*•]|\d+[.)])[ \t]+)/;
+
 /** The sentence carrying the citation `raw` found at `at` (an offset into `text`), replaced or removed. */
 function replaceSentenceAt(text: string, raw: string, sentence: string, at: number): SentenceEdit | null {
   if (text.slice(at, at + raw.length) !== raw) return null;
-  // A citation placed after its sentence's stop (`费用为500元。〔p3 "费用"〕`) belongs to
-  // that sentence: look for the boundary before the stop, not at it.
-  // Boundaries are looked for outside citation markers: a quoted "Annual fee. Tax included."
-  // is not where the sentence ends. Same length, so offsets carry over to `text`.
   // Masked whole (inner brackets too), so the patterns below can treat a marker as `〔[^〕]*〕`.
   const scan = text.replace(citationRe(), (m) => `〔${"_".repeat(m.length - 2)}〕`);
   // Sibling citations before this one belong to the same group (`$500.〔p3 …〕 〔p4 …〕`).
@@ -270,17 +337,47 @@ function replaceSentenceAt(text: string, raw: string, sentence: string, at: numb
   }
   // Further citations that close the sentence with this one.
   end += /^(?:[ \t]*〔[^〕]*〕)*/.exec(scan.slice(end))![0].length;
-  const lead = text.slice(start, at).match(/^\s*/)![0];
+  const inTableCell = (start > 0 && text[start - 1] === "|") || text[end] === "|";
+  const rawLead = text.slice(start, at);
+  const listLead = !inTableCell ? LIST_PREFIX_RE.exec(rawLead)?.[1] : undefined;
+  const lead = listLead && sentence && !LIST_PREFIX_RE.test(sentence) ? listLead : rawLead.match(/^\s*/)![0];
   const before = text.slice(0, start) + lead;
   const after = text.slice(end);
   if (!sentence) {
+    if (inTableCell) {
+      // Keep cell intact with "—" rather than collapsing into `||` (41.0).
+      return { text: `${before}—${after}`, start: before.length, oldEnd: end, newEnd: before.length + 1 };
+    }
     const b = before.replace(/[ \t]+$/, "");
     const a = after.replace(/^[ \t]+/, "");
     const sep = b && a && !b.endsWith("\n") && !a.startsWith("\n") ? " " : "";
     // The spaces trimmed after the sentence went with it: offsets past them shift by them too.
     return { text: b + sep + a, start: b.length, oldEnd: end + (after.length - a.length), newEnd: b.length + sep.length };
   }
+  // Never inject raw `|` inside a Markdown table cell when the model returned a full row,
+  // while preserving verbatim pipes inside citation quotes and escaped `\|` delimiters (41.0).
+  const safeSentence = inTableCell ? sanitizeTableCell(sentence) : sentence;
   // A space between Latin sentences; none after CJK, whose sentences run on.
-  const gap = after && !/^[\s|]/.test(after) && !/[\u3000-\u303f\u4e00-\u9fff\uff00-\uffef]$/.test(sentence) ? " " : "";
-  return { text: before + sentence + gap + after, start: before.length, oldEnd: end, newEnd: before.length + sentence.length + gap.length };
+  const gap = after && !/^[\s|]/.test(after) && !/[\u3000-\u303f\u4e00-\u9fff\uff00-\uffef]$/.test(safeSentence) ? " " : "";
+  return {
+    text: before + safeSentence + gap + after,
+    start: before.length,
+    oldEnd: end,
+    newEnd: before.length + safeSentence.length + gap.length,
+  };
+}
+
+function sanitizeTableCell(sentence: string): string {
+  const stripped = sentence.replace(/^\||\|$/g, "");
+  const re = citationRe();
+  let out = "";
+  let last = 0;
+  for (const m of stripped.matchAll(re)) {
+    const start = m.index!;
+    out += stripped.slice(last, start).replace(/(?<!\\)\s*\|\s*/g, " / ");
+    out += m[0];
+    last = start + m[0].length;
+  }
+  out += stripped.slice(last).replace(/(?<!\\)\s*\|\s*/g, " / ");
+  return out.trim();
 }

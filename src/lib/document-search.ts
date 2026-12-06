@@ -217,7 +217,22 @@ export function searchDocumentPages(
     while (pageHits.length < pageCap) {
       const idx = folded.indexOf(foldedQuery, from);
       if (idx === -1) break;
-      if (wordStart && /^[a-z0-9]/.test(foldedQuery) && /[\p{Script=Latin}\p{N}]/u.test(folded[idx - 1] ?? "")) { from = idx + 1; continue; }
+      if (wordStart && /^[a-z0-9]/.test(foldedQuery)) {
+        if (/[\p{Script=Latin}\p{N}]/u.test(folded[idx - 1] ?? "")) {
+          from = idx + 1;
+          continue;
+        }
+        // Short acronyms and bare numbers (`AI`, `US`, `10`) must end on a word
+        // boundary too, otherwise `AI` matches `air`/`aim` across hundreds of pages (41.0).
+        if (
+          foldedQuery.length <= 3 &&
+          /^[a-z0-9]+$/.test(foldedQuery) &&
+          /[\p{Script=Latin}\p{N}]/u.test(folded[idx + foldedQuery.length] ?? "")
+        ) {
+          from = idx + 1;
+          continue;
+        }
+      }
 
       const startOrig = map[idx] ?? 0;
       const lastFoldIdx = idx + foldedQuery.length - 1;

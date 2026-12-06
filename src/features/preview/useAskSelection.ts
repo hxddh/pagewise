@@ -110,35 +110,45 @@ export function useAskSelection<T extends HTMLElement>(
   const [sel, setSel] = useState<AskSelection | null>(null);
 
   useEffect(() => {
+    let hasActiveSel = false;
+    const setSelection = (next: AskSelection | null) => {
+      hasActiveSel = next !== null;
+      setSel(next);
+    };
     const update = () => {
       const s = window.getSelection();
       const container = containerRef.current;
-      if (!s || s.isCollapsed || !container) return setSel(null);
+      if (!s || s.isCollapsed || !container) return setSelection(null);
       const { anchorNode, focusNode } = s;
-      if (!anchorNode || !focusNode || !container.contains(anchorNode) || !container.contains(focusNode)) return setSel(null);
+      if (!anchorNode || !focusNode || !container.contains(anchorNode) || !container.contains(focusNode)) return setSelection(null);
       const text = s.toString().replace(/\s+/g, " ").trim();
-      if (text.length < 2) return setSel(null);
+      if (text.length < 2) return setSelection(null);
       // A rectangle means something only against its own page: the page comes from the selection, not "current".
       const slot = slotOf(anchorNode);
-      if (!slot) return setSel(null);
+      if (!slot) return setSelection(null);
       const pageAttr = Number(slot.dataset.page);
-      if (!Number.isInteger(pageAttr) || pageAttr < 1) return setSel(null);
+      if (!Number.isInteger(pageAttr) || pageAttr < 1) return setSelection(null);
       const slotBox = slot.getBoundingClientRect();
       const range = s.getRangeAt(0);
       const rect = range.getBoundingClientRect();
-      if (rect.width === 0 && rect.height === 0) return setSel(null);
+      if (rect.width === 0 && rect.height === 0) return setSelection(null);
       const allRects = lineRects(range, rect);
-      const mountedSlots = Array.from(container.querySelectorAll<HTMLElement>(".pdf-page-slot[data-page]"));
+      const mountedSlots = Array.from(container.querySelectorAll<HTMLElement>(".pdf-page-slot[data-page]")).map(
+        (el) => ({
+          el,
+          page: Number(el.dataset.page),
+          box: el.getBoundingClientRect(),
+        }),
+      );
       const byPage = new Map<number, PageSelectionSlice>();
       for (const r of allRects) {
         const cy = r.top + r.height / 2;
-        const within = (el: HTMLElement, b = el.getBoundingClientRect()) => cy >= b.top - 2 && cy <= b.bottom + 2;
-        const owner = mountedSlots.find((el) => within(el)) ?? slot;
-        const p = Number(owner.dataset.page);
+        const owner = mountedSlots.find((s) => cy >= s.box.top - 2 && cy <= s.box.bottom + 2);
+        const p = owner ? owner.page : pageAttr;
         if (!Number.isInteger(p) || p < 1) continue;
         let entry = byPage.get(p);
         if (!entry) {
-          const b = owner.getBoundingClientRect();
+          const b = owner ? owner.box : slotBox;
           entry = { page: p, pageBox: { left: b.left, top: b.top, width: b.width, height: b.height }, rects: [] };
           byPage.set(p, entry);
         }
@@ -147,14 +157,15 @@ export function useAskSelection<T extends HTMLElement>(
       const pages = [...byPage.values()].sort((a, b) => a.page - b.page);
       if (pages.length > 1) {
         for (const pSlice of pages) {
-          const owner = mountedSlots.find((el) => Number(el.dataset.page) === pSlice.page);
+          const owner = mountedSlots.find((s) => s.page === pSlice.page)?.el;
           const sub = owner ? sliceTextForSlot(range, owner) : "";
           if (sub) pSlice.text = sub;
         }
       }
-      const primary = pages.find((p) => p.page === pageAttr) ?? pages[0];
+      // Document reading order: dragging upward from p.2 to p.1 starts on p.1, not p.2 (41.0).
+      const primary = pages[0];
       const quote = selectionText(text, pages);
-      setSel({
+      setSelection({
         text: capQuote(quote),
         x: rect.left + rect.width / 2,
         y: rect.top,
@@ -226,13 +237,20 @@ export function useAskSelection<T extends HTMLElement>(
     window.addEventListener("pointerup", stopAutoScroll, true);
     window.addEventListener("pointercancel", stopAutoScroll, true);
     window.addEventListener("blur", stopAutoScroll);
+    const onScroll = () => {
+      if (!hasActiveSel) {
+        const s = window.getSelection();
+        if (!s || s.isCollapsed || s.rangeCount === 0) return;
+      }
+      onChange();
+    };
     // Scrolling does not fire selectionchange, and these are viewport
     // coordinates: while the preview flipped, a selection could not move once
     // made, so computing its position once was computing it forever. On a
     // scrolling surface the passage slides away and the buttons anchored to it
     // stay pinned to the window. Scroll events do not bubble, so this listens
     // in the capture phase to hear the preview's own container.
-    window.addEventListener("scroll", onChange, true);
+    window.addEventListener("scroll", onScroll, true);
     window.addEventListener("resize", onChange);
     return () => {
       cancelAnimationFrame(raf);
@@ -243,7 +261,7 @@ export function useAskSelection<T extends HTMLElement>(
       window.removeEventListener("pointerup", stopAutoScroll, true);
       window.removeEventListener("pointercancel", stopAutoScroll, true);
       window.removeEventListener("blur", stopAutoScroll);
-      window.removeEventListener("scroll", onChange, true);
+      window.removeEventListener("scroll", onScroll, true);
       window.removeEventListener("resize", onChange);
     };
   }, [containerRef]);

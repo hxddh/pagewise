@@ -22,7 +22,8 @@
  */
 import { docCache } from "../doc-cache";
 import { flushOcrStoreWrites, NATIVE_SECTION, readOcrDoc, writeOcrDoc, type StoredOcrPage } from "./ocr-store";
-import { disableNativeOcr, nativeOcrAvailable, recognizeNative } from "./ocr-native";
+import { disableNativeOcr, nativeOcrAvailable, recognizeNative, recognizeNativeBatch } from "./ocr-native";
+import type { OcrPage } from "./ocr-result";
 import type { PageText, TextItemRect } from "../types";
 
 /**
@@ -126,6 +127,9 @@ export function getCachedOcrWords(docPathOrIdentity: string, page: number): Text
 
 // ---------------------------------------------------------------- the queue
 
+/** Max background PDF pages dispatched to `ocr_native_pages` in one IPC call (41.0). */
+const OCR_BATCH_SIZE = 4;
+
 interface Job {
   path: string;
   page: number | null; // null: not a whole page (a region, a page's figures)
@@ -134,6 +138,8 @@ interface Job {
   /** When the engine took this job; null while it waits in the queue. */
   startedAt: number | null;
   run: () => Promise<void>;
+  /** Optional batch completion hook for whole-page PDF jobs (41.0). */
+  finishBatch?: (read: OcrPage | null, readStamp: string | undefined, ms: number) => void;
   drop: () => void;
 }
 
@@ -201,6 +207,42 @@ export function cancelQueuedOcr(path: string): number {
   return dropped;
 }
 
+async function runBatchJobs(path: string, batch: Job[]): Promise<void> {
+  const readStamp = docCache.get(path)?.stamp;
+  const pages = batch.map((j) => j.page!);
+  let results = new Map<number, OcrPage>();
+  const started = performance.now();
+  let batchFailed = false;
+  try {
+    if (await checkEngine()) {
+      results = await withPageTimeout(
+        recognizeNativeBatch(path, pages, OCR_DPI),
+        PAGE_TIMEOUT_MS * batch.length,
+      );
+    }
+  } catch (err) {
+    batchFailed = true;
+    if (import.meta.env.DEV) console.warn(`[ocr] batch pages ${pages.join(",")}:`, err);
+  }
+  // One unrenderable page must not discard healthy neighbors in the same batch:
+  // on non-timeout errors (`native !== false`), retry each page individually (41.0).
+  if (batchFailed && ocrEnabled() && docs.has(path)) {
+    for (const job of batch) {
+      if (job.signal?.aborted || !docs.has(path) || !ocrEnabled()) continue;
+      try {
+        const one = await recognize(path, job.page!);
+        if (one) results.set(job.page!, one);
+      } catch (err) {
+        if (import.meta.env.DEV) console.warn(`[ocr] fallback page ${job.page}:`, err);
+      }
+    }
+  }
+  const perPageMs = (performance.now() - started) / Math.max(1, batch.length);
+  for (const job of batch) {
+    job.finishBatch?.(results.get(job.page!) ?? null, readStamp, perPageMs);
+  }
+}
+
 function pump(): void {
   while (!busy && queue.some((j) => j.startedAt === null)) {
     const waiting = queue.findIndex((j) => j.startedAt === null && !j.background);
@@ -210,6 +252,45 @@ function pump(): void {
       queue.splice(index, 1);
       job.drop();
       continue;
+    }
+    // Coalesce queued background PDF whole-page jobs for the same file into one
+    // Rust batch IPC call so PDFium opens once and Rayon runs in parallel (41.0).
+    if (
+      job.background &&
+      job.page !== null &&
+      job.finishBatch &&
+      docCache.get(job.path)?.kind === "pdf"
+    ) {
+      const batch: Job[] = [job];
+      for (let i = index + 1; i < queue.length && batch.length < OCR_BATCH_SIZE; i++) {
+        const candidate = queue[i]!;
+        if (
+          candidate.startedAt === null &&
+          candidate.background &&
+          candidate.page !== null &&
+          candidate.finishBatch &&
+          candidate.path === job.path &&
+          !candidate.signal?.aborted
+        ) {
+          batch.push(candidate);
+        }
+      }
+      if (batch.length >= 2) {
+        busy = true;
+        const now = performance.now();
+        for (const b of batch) b.startedAt = now;
+        notifyQueue();
+        void runBatchJobs(job.path, batch).finally(() => {
+          for (const b of batch) {
+            const at = queue.indexOf(b);
+            if (at >= 0) queue.splice(at, 1);
+          }
+          busy = false;
+          notifyQueue();
+          pump();
+        });
+        return;
+      }
     }
     busy = true;
     job.startedAt = performance.now();
@@ -224,8 +305,8 @@ function pump(): void {
   }
 }
 
-/** One reading, given `PAGE_TIMEOUT_MS`; past it, it still holds the Rust engine, so the engine is off (Codex on #186). */
-async function withPageTimeout<T>(reading: Promise<T>): Promise<T> {
+/** One reading, given `timeoutMs`; past it, it still holds the Rust engine, so the engine is off (Codex on #186). */
+async function withPageTimeout<T>(reading: Promise<T>, timeoutMs = PAGE_TIMEOUT_MS): Promise<T> {
   let timer: ReturnType<typeof setTimeout> | undefined;
   try {
     return await Promise.race([
@@ -235,7 +316,7 @@ async function withPageTimeout<T>(reading: Promise<T>): Promise<T> {
           native = false;
           disableNativeOcr();
           reject(new Error("OCR timed out"));
-        }, PAGE_TIMEOUT_MS);
+        }, timeoutMs);
       }),
     ]);
   } finally {
@@ -248,6 +329,22 @@ async function recognize(path: string, page: number): Promise<StoredOcrPage | nu
   const started = performance.now();
   const read = await withPageTimeout(recognizeNative(path, page, OCR_DPI));
   return { ...read, page, ms: performance.now() - started };
+}
+
+function commitPage(
+  path: string,
+  state: DocState,
+  page: number,
+  readStamp: string | undefined,
+  result: StoredOcrPage | null,
+): StoredOcrPage | null {
+  // The document closed, or OCR was turned off, while this page was read.
+  if (!result || docs.get(path) !== state || !enabled || (state.stamp && readStamp && readStamp !== state.stamp)) {
+    return null;
+  }
+  state.pages.set(page, result);
+  scheduleFlush(path, state);
+  return result;
 }
 
 /**
@@ -273,23 +370,39 @@ export function ocrPage(
     }
     return inflight;
   }
-  const promise = schedule(path, page, options, async () => {
-    let result: StoredOcrPage | null = null;
-    // The version the engine reads: during a reload still the old file, whose words are not the new one's (v31.2).
-    const readStamp = docCache.get(path)?.stamp;
-    try {
-      result = await recognize(path, page);
-    } catch (err) {
-      if (import.meta.env.DEV) console.warn(`[ocr] page ${page}:`, err);
-    }
-    // The document closed, or OCR was turned off, while this page was read.
-    if (!result || docs.get(path) !== state || !enabled || (state.stamp && readStamp && readStamp !== state.stamp)) return null;
-    state.pages.set(page, result);
-    scheduleFlush(path, state);
-    return result;
-  }).catch(() => null).finally(() => {
-    if (state.inflight.get(page) === promise) state.inflight.delete(page);
-  });
+  const promise = new Promise<StoredOcrPage | null>((resolve, reject) => {
+    const { signal, background = false } = options;
+    const job: Job = {
+      path,
+      page,
+      background,
+      signal,
+      startedAt: null,
+      drop: () => reject(new Error("OCR cancelled")),
+      finishBatch: (read, readStamp, ms) => {
+        const stored = read ? { ...read, page, ms } : null;
+        resolve(commitPage(path, state, page, readStamp, stored));
+      },
+      run: async () => {
+        let result: StoredOcrPage | null = null;
+        // The version the engine reads: during a reload still the old file, whose words are not the new one's (v31.2).
+        const readStamp = docCache.get(path)?.stamp;
+        try {
+          result = await recognize(path, page);
+        } catch (err) {
+          if (import.meta.env.DEV) console.warn(`[ocr] page ${page}:`, err);
+        }
+        resolve(commitPage(path, state, page, readStamp, result));
+      },
+    };
+    queue.push(job);
+    notifyQueue();
+    pump();
+  })
+    .catch(() => null)
+    .finally(() => {
+      if (state.inflight.get(page) === promise) state.inflight.delete(page);
+    });
   state.inflight.set(page, promise);
   return promise;
 }

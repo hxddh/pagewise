@@ -154,10 +154,40 @@ function protectedSpans(markdown: string, line: Line): Array<[number, number]> {
   let i = line.start;
   while (i < line.end) {
     const ch = markdown[i]!;
-    if (ch === "〔" || ch === "`" || ch === "$") {
-      const close = ch === "〔" ? "〕" : ch;
-      const at = markdown.indexOf(close, i + 1);
-      const math = ch !== "$" || (at > i + 1 && !/\s/.test(markdown[i + 1]!) && !/\s/.test(markdown[at - 1]!));
+    if (ch === "〔") {
+      // Depth-track so nested statutory brackets (`财税〔2024〕3号`) inside a citation
+      // quote stay inside one protected span (41.0).
+      let depth = 1;
+      let j = i + 1;
+      while (j < line.end && depth > 0) {
+        if (markdown[j] === "〔") depth += 1;
+        else if (markdown[j] === "〕") depth -= 1;
+        j += 1;
+      }
+      if (depth === 0) {
+        out.push([i, j]);
+        i = j;
+        continue;
+      }
+    } else if (ch === "`") {
+      const at = markdown.indexOf("`", i + 1);
+      if (at >= 0 && at < line.end) {
+        out.push([i, at + 1]);
+        i = at + 1;
+        continue;
+      }
+    } else if (ch === "$") {
+      // A `$` followed immediately by a digit (`$500`, `($1,000)`) is almost always
+      // currency, not inline LaTeX math; never pair it across sentence punctuation (41.0).
+      const at = markdown.indexOf("$", i + 1);
+      const startsCurrency = /\d/.test(markdown[i + 1] ?? "");
+      const closesCurrency = /\d/.test(markdown[at + 1] ?? "");
+      const hasSentenceStop = at > i + 1 && /[。！？!?]|\.\s/.test(markdown.slice(i + 1, at));
+      const math =
+        at > i + 1 &&
+        !/\s/.test(markdown[i + 1]!) &&
+        !/\s/.test(markdown[at - 1]!) &&
+        !(startsCurrency && (closesCurrency || hasSentenceStop));
       if (at >= 0 && at < line.end && math) {
         out.push([i, at + 1]);
         i = at + 1;

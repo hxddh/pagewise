@@ -77,6 +77,7 @@ async function viaRust(settings: KeyedSettings, input: RequestInfo | URL, init?:
     // A key typed but not yet saved (a connection test); the stored one stays in Rust.
     apiKey: isRealKey(settings.apiKey) ? settings.apiKey.trim() : null,
   };
+  if (signal?.aborted) throw abortReason(signal);
   const cancel = () => void invoke("model_request_cancel", { id: request.id }).catch(() => {});
 
   return new Promise<Response>((resolve, reject) => {

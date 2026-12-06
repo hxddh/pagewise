@@ -435,12 +435,9 @@ fn load_annotated_doc(
     let pw_str = password.unwrap_or("").to_string();
     let mut doc = Document::load_mem_with_options(
         bytes,
-        lopdf::LoadOptions {
-            password: Some(pw_str),
-            ..Default::default()
-        },
+        crate::inspect::bounded_load_options(Some(pw_str)),
     )
-    .or_else(|_| Document::load_mem(bytes))
+    .or_else(|_| Document::load_mem_with_options(bytes, crate::inspect::bounded_load_options(None)))
     .map_err(|e| {
         if bytes.windows(8).any(|w| w == b"/Encrypt") {
             doc_check::coded(doc_check::PDF_ENCRYPTED, "PDF requires a password")
@@ -479,7 +476,7 @@ fn unix_now() -> u64 {
 /// zero `xref_start` means lopdf rebuilt the table by scanning, and an update
 /// pointing back at it would point at nothing).
 fn incremental_base(bytes: &[u8]) -> Option<Document> {
-    let doc = Document::load_mem(bytes).ok()?;
+    let doc = Document::load_mem_with_options(bytes, crate::inspect::bounded_load_options(None)).ok()?;
     if doc.is_encrypted() || doc.encryption_state.is_some() || doc.trailer.get(b"Encrypt").is_ok() || doc.xref_start == 0 {
         return None;
     }
@@ -544,12 +541,7 @@ pub fn annotate_file_checked(
 
     static SEQ: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
     let parent = out.parent().unwrap_or_else(|| Path::new("."));
-    let seq = SEQ.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
-    let tmp = parent.join(format!(".pagewise-{}-{}.tmp", std::process::id(), (1u64 << 40) + seq));
-    let file = std::fs::OpenOptions::new()
-        .write(true)
-        .create_new(true)
-        .open(&tmp)
+    let (tmp, file) = crate::fs_atomic::create_temp_file(parent, &SEQ, 1u64 << 40, false)
         .map_err(|e| format!("Failed to write PDF: {e}"))?;
     // Annotating can fail on the source itself (a password it needs): that
     // message is passed on as it is, coded, and the temporary file goes.
@@ -570,25 +562,7 @@ pub fn annotate_file_checked(
             inner.sync_all()
         })();
         saved?;
-        let mut attempt = 0u32;
-        loop {
-            match std::fs::rename(&tmp, out) {
-                Ok(()) => break,
-                Err(e)
-                    if cfg!(windows)
-                        && e.kind() == std::io::ErrorKind::PermissionDenied
-                        && attempt < 4 =>
-                {
-                    std::thread::sleep(std::time::Duration::from_millis(5 << attempt));
-                    attempt += 1;
-                }
-                Err(e) => return Err(e),
-            }
-        }
-        if let Some(dir) = out.parent().and_then(|p| std::fs::File::open(p).ok()) {
-            let _ = dir.sync_all();
-        }
-        Ok(())
+        crate::fs_atomic::commit_temp(&tmp, out)
     })();
     commit.map_err(|e| {
         let _ = std::fs::remove_file(&tmp);

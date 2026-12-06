@@ -54,7 +54,8 @@ function rawSearch(
   limit: number,
   sections: readonly SearchSection[],
 ): AgentSearchHit[] {
-  const exact = searchDocumentPages(pages, query, EXACT_SCAN, true);
+  const exactScan = Math.max(EXACT_SCAN, pages.length * 4);
+  const exact = searchDocumentPages(pages, query, exactScan, true);
   if (exact.length === 0) {
     return rankPages(pages, query, limit).map((h) => ({ page: h.page, snippet: h.snippet, match: "terms" as const }));
   }
@@ -64,8 +65,8 @@ function rawSearch(
     list.push({ page: h.page, snippet: h.snippet });
     byPage.set(h.page, list);
   }
-  if (byPage.size === 1) return exact.slice(0, limit).map((h) => ({ page: h.page, snippet: h.snippet }));
-  const relevance = new Map(rankPages(pages, query, pages.length).map((h) => [h.page, h.score]));
+  const ranked = rankPages(pages, query, pages.length);
+  const relevance = new Map(ranked.map((h) => [h.page, h.score]));
   const textOf = new Map(pages.map((p) => [p.page, p.text]));
   const q = fold(query);
   const titled = new Set(sections.filter((s) => fold(s.title).includes(q)).map((s) => s.page));
@@ -89,6 +90,16 @@ function rawSearch(
     }
     if (!added) break;
   }
+  // When exact phrase matches appear on very few pages (e.g. a single footnote),
+  // supplement with non-overlapping BM25 hits so paraphrased governing clauses
+  // are never hidden behind one incidental mention (41.0).
+  if (byPage.size < 4 && out.length < limit) {
+    for (const h of ranked) {
+      if (byPage.has(h.page)) continue;
+      out.push({ page: h.page, snippet: h.snippet, match: "terms" as const });
+      if (out.length >= limit) break;
+    }
+  }
   return out;
 }
 
@@ -106,7 +117,7 @@ function labelSections(hits: AgentSearchHit[], sections: readonly SearchSection[
   });
 }
 
-/** Exact hits read before ordering: enough for a book, bounded for a pathological query. */
+/** Floor for exact hits scanned before ordering; scaled with document length above. */
 const EXACT_SCAN = 500;
 
 const fold = (s: string) => s.normalize("NFKC").toLowerCase().replace(/\s+/g, " ").trim();

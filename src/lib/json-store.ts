@@ -233,6 +233,8 @@ export function createDocumentStore<Doc extends { path: string; identity?: strin
   const identityByPath = new Map<string, string>();
   /** Paths with edits the store does not have yet. */
   const dirty = new Set<string>();
+  /** Paths currently being written by an in-flight flush (41.0). */
+  const flushing = new Set<string>();
   /** Closed documents whose unsaved copy must outlive a failed write (B6). */
   const forgetAfterFlush = new Set<string>();
   let flushTimer: ReturnType<typeof setTimeout> | null = null;
@@ -291,7 +293,7 @@ export function createDocumentStore<Doc extends { path: string; identity?: strin
 
     reopen(path) {
       forgetAfterFlush.delete(path);
-      if (dirty.has(path) && byPath.has(path)) return byPath.get(path)!;
+      if ((dirty.has(path) || flushing.has(path)) && byPath.has(path)) return byPath.get(path)!;
       return null;
     },
 
@@ -332,7 +334,7 @@ export function createDocumentStore<Doc extends { path: string; identity?: strin
 
     forget(path) {
       forgetAfterFlush.add(path);
-      if (!dirty.has(path)) forgetNow(path);
+      if (!dirty.has(path) && !flushing.has(path)) forgetNow(path);
     },
 
     async flush() {
@@ -346,6 +348,7 @@ export function createDocumentStore<Doc extends { path: string; identity?: strin
       }
       const paths = [...dirty];
       dirty.clear();
+      for (const path of paths) flushing.add(path);
       flushInFlight = runtime
         .withStoreLock(async () => {
           const { docs, newer } = await readStored();
@@ -367,13 +370,6 @@ export function createDocumentStore<Doc extends { path: string; identity?: strin
               stored.set(path, build(path, entries.slice(0, maxPerDoc), identity));
             }
           }
-          // The total cap. A document this flush did not touch is on disk
-          // already and keeps its place whatever the count: until 21.0 the cap
-          // skipped whole documents in file order, so one edit near the total
-          // could make another document's record vanish (and its bodies be
-          // pruned) while the screen still showed it. Now only an edited
-          // document can be refused, it falls back to what the disk had, its
-          // edit stays in memory for when there is room, and the reader is told.
           const touched = new Set(paths);
           let total = 0;
           for (const doc of stored.values()) if (!touched.has(doc.path)) total += entriesOf(doc).length;
@@ -394,13 +390,8 @@ export function createDocumentStore<Doc extends { path: string; identity?: strin
             } else stored.delete(path);
           }
           const kept = [...stored.values()];
-          // The side files first: a crash between the two writes leaves a body
-          // nothing refers to (pruned later), never a finding that refers to a
-          // body that is not there.
           const index = sidecar ? await sidecar.externalize(kept) : kept;
           await writeDocs(index);
-          // Dropping a body whose finding is gone is housekeeping: a failure
-          // costs a file, never the reader's record.
           if (sidecar) await sidecar.prune(kept).catch(() => {});
           if (refused.length > 0) {
             for (const path of refused) dirty.add(path);
@@ -410,7 +401,6 @@ export function createDocumentStore<Doc extends { path: string; identity?: strin
             retryCount = 0;
             if (writeKind) reportWriteSucceeded(file);
           }
-          for (const path of paths) if (!dirty.has(path)) forgetNow(path);
         })
         .catch((err) => {
           for (const path of paths) dirty.add(path);
@@ -420,6 +410,12 @@ export function createDocumentStore<Doc extends { path: string; identity?: strin
               retryCount += 1;
               scheduleFlush(flushDelayMs * 2 ** retryCount);
             }
+          }
+        })
+        .finally(() => {
+          for (const path of paths) {
+            flushing.delete(path);
+            if (!dirty.has(path)) forgetNow(path);
           }
         });
       await flushInFlight;

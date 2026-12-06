@@ -43,6 +43,7 @@ vi.mock("../lib/mark-store", () => ({
 }));
 vi.mock("../lib/finding-store", () => ({
   flushFindings: vi.fn(async () => undefined),
+  getFindings: () => [],
   loadFindings: vi.fn(async () => []),
   subscribeFindings: () => () => undefined,
 }));

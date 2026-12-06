@@ -60,6 +60,16 @@ describe("citation check across a run (v34)", () => {
     await hook({ text: "no markers" });
     expect(verdict.calls).toBe(0);
   });
+
+  it("nudges uncited factual answers even when they contain ordinary non-citation 〔2024〕 brackets", async () => {
+    verdict.calls = 0;
+    verdict.byText = new Map();
+    const queue = vi.fn();
+    const hook = checkCitationsOnce({ queue }, "/d.pdf");
+    await hook({ text: "该项目依据财税〔2024〕12号执行，合同金额为500万元，付款期限为30个工作日。" });
+    expect(queue).toHaveBeenCalledTimes(1);
+    expect(queue.mock.calls[0]?.[1]?.id).toMatch(/^citation-check:missing:/);
+  });
 });
 
 describe("the scan-limit hint names real controls", () => {
