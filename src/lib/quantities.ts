@@ -613,13 +613,18 @@ function extractTableBannerScales(context: string): Array<{ scale: number; dimen
   return out;
 }
 
+const BANNER_EXCEPT_RE = /\bexcept\s+[^)\n;]*/gi;
+const PER_SHARE_ROW_RE = /\b(?:per\s+share|eps|earnings\s+per\s+share|dividends?\s+per\s+share)\b|每股/i;
+
 export function unstatedQuantities(claim: string, context: string): Quantity[] {
   const ctx = quantities(context, { implicit: true });
   // Financial tables often declare units once in a banner (`(in $ millions)`,
   // `单位：万元`) and print bare numbers in cells (`42.5`). Project bare non-year
-  // cell numbers through any banner scale present in the passage (41.0).
+  // cell numbers through any banner scale present in the passage, while honoring
+  // per-share / EPS rows (`except per share amounts`) so they stay unscaled (41.0).
   const banners = extractTableBannerScales(context);
   if (banners.length > 0) {
+    const rowContext = context.replace(BANNER_EXCEPT_RE, (m) => " ".repeat(m.length));
     const baseLen = ctx.length;
     for (let i = 0; i < baseLen; i += 1) {
       const q = ctx[i]!;
@@ -631,6 +636,8 @@ export function unstatedQuantities(claim: string, context: string): Quantity[] {
         !q.text.includes(".") &&
         !q.text.includes(",");
       if (isYear) continue;
+      const localClause = clauseOf(rowContext, q.text, q.start, q.end);
+      if (PER_SHARE_ROW_RE.test(localClause)) continue;
       for (const b of banners) {
         const scaled = q.value * b.scale;
         ctx.push({

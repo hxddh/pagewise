@@ -40,6 +40,10 @@ import { locateAcrossOnPagesWithItems, locateOnPage } from "./struck-runs";
 const ELIDED_NEGATION_RE =
   /\b(?:not|no|never|neither|nor|except|unless|without|excluding|exempt|waive|void|null|forbid(?:den|s)?|prohibit(?:ed|s)?|cannot|can't|won't|wouldn't|shouldn't|mustn't)\b|不得|不可|不应|不承担|不适用|不予|不含|不包括|并非|无权|免除|除外|除非|禁止/gi;
 
+/** Additive or non-restrictive phrases whose `not`/`without` does not reverse an obligation (41.0). */
+const NON_NEGATING_ELISION_RE =
+  /\b(?:not\s+(?:only|merely|just|less\s+than|limited\s+to)|without\s+(?:limitation|limiting|prejudice))\b|不仅|不但|不止|不限于|包括但不限于|无限制/gi;
+
 function elidedNegationsMissingFromClaim(skipped: readonly string[] | undefined, claim: string): string[] {
   if (!skipped?.length) return [];
   const claimLower = claim.normalize("NFKC").toLowerCase();
@@ -48,7 +52,8 @@ function elidedNegationsMissingFromClaim(skipped: readonly string[] | undefined,
   if (claimHasNegation) return [];
   const omitted: string[] = [];
   for (const gap of skipped) {
-    for (const m of gap.normalize("NFKC").matchAll(ELIDED_NEGATION_RE)) {
+    const cleaned = gap.normalize("NFKC").replace(NON_NEGATING_ELISION_RE, " ");
+    for (const m of cleaned.matchAll(ELIDED_NEGATION_RE)) {
       const word = m[0]!;
       if (!omitted.includes(word)) omitted.push(word);
     }

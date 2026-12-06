@@ -119,6 +119,18 @@ describe("v41 regressions — WP3 citations, verification, quantities & search",
 
     const honest = withClaim(check, "The Company shall not reimburse travel expenses.", "shall … reimburse");
     expect(honest?.status).toBe("located");
+
+    // Non-negating additive phrases ("not only", "without limitation") must not trigger false alarms.
+    const additive = withClaim(
+      {
+        ...check,
+        passage: "The Tenant shall not only pay rent but also maintain insurance.",
+        skipped: ["not only"],
+      },
+      "The Tenant shall pay rent.",
+      "Tenant shall … pay rent",
+    );
+    expect(additive?.status).toBe("located");
   });
 
   it("separates business/working days from calendar days and supports 100k shorthand and 人民币元", () => {
@@ -132,6 +144,19 @@ describe("v41 regressions — WP3 citations, verification, quantities & search",
     expect(quantities("Revenue rose 5% while margin fell 5%").map((q) => q.start)).toEqual([13, 34]);
     // Sentence boundaries prevent an earlier decline sentence from excusing a later positive claim.
     expect(unstatedQuantities("收入下降5%。利润增长7%", "Revenue: -5%; Profit: -7%").map((q) => q.text)).toEqual(["7%"]);
+    // Banner scale must NOT multiply per-share rows ("except per share amounts").
+    expect(
+      unstatedQuantities(
+        "Earnings per share were $2.50 million.",
+        "(in $ millions, except per share amounts) Earnings per share 2.50",
+      ).map((q) => q.text),
+    ).toEqual(["$2.50 million"]);
+    expect(
+      unstatedQuantities(
+        "Cloud revenue was $42.5 million.",
+        "(in $ millions, except per share amounts) Cloud revenue 42.5",
+      ),
+    ).toEqual([]);
   });
 
   it("locates concise 4-character CJK quotes without marking them tooShort", () => {
