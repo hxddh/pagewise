@@ -254,6 +254,7 @@ async function resolvePlacement(path: string, finding: Finding): Promise<Finding
           skipped: cand.skipped,
           tableSlice,
           struckOnly,
+          value: finding.value,
         });
         if (reasons.length === 0) return { status: "located", anchor };
         if (!firstMismatch) firstMismatch = { anchor, reasons };
@@ -298,6 +299,7 @@ async function resolvePlacement(path: string, finding: Finding): Promise<Finding
         const passage = `${passageAround(cross.itemsA, cross.located.first.rects)}\n${passageAround(cross.itemsB, cross.located.second.rects)}`;
         const reasons = evaluateClaimAgainstPassage(finding.claim, passage, quote, {
           struckOnly: cross.struckOnly,
+          value: finding.value,
         });
         // Either page read poorly: the disagreement may be a misreading (v31 A7).
         if (reasons.length > 0 && (runsA.doubtful || runsB.doubtful)) return { status: "unconfirmed" };

@@ -337,7 +337,7 @@ const SAMPLE_SEED_ENTRIES: readonly SampleSeedEntry[] = [
     group: "Operations",
     key: "Warranty & Uptime",
     verdict: "ok",
-    value: "36m / 60m · 98.5%",
+    value: "36 months / 60 months · 98.5%",
     claimEn: "System warranty is 36 months (60 months for flat-panel detectors) with a 98.5% annual uptime guarantee.",
     claimZh: "整机质保 36 个月（平板探测器 60 个月），并承诺年可用率不低于 98.5%。",
     evidence: "The complete system carries a 36-month warranty from final acceptance, while flat-panel detector modules are covered for 60 months.",
@@ -354,14 +354,34 @@ const SAMPLE_SEED_ENTRIES: readonly SampleSeedEntry[] = [
   },
 ];
 
+function normalizeForSampleMatch(text: string): string {
+  return text.normalize("NFKC").replace(/\s+/g, " ").trim().toLowerCase();
+}
+
 /**
  * Pre-seed three verified Playbook entries on first open of the bundled sample
  * PDF (`PageWise-Sample-Brief.pdf`) so first-time readers experience Living
  * Margin cards, clickable highlights, and the Structured Extraction Matrix
- * before configuring any API key (42.0).
+ * before configuring any API key (42.0). Verifies both the exact basename and
+ * the presence of every seeded verbatim quote on its cited page so edited or
+ * unrelated documents sharing a filename are never polluted.
  */
-export function seedSampleFindings(path: string, stamp: string, locale: string): number {
-  if (!/PageWise-Sample-Brief\.pdf$/i.test(path)) return 0;
+export function seedSampleFindings(
+  path: string,
+  stamp: string,
+  locale: string,
+  pages?: ReadonlyArray<{ page: number; text: string }>,
+): number {
+  const baseName = path.split(/[/\\]/).pop() ?? "";
+  if (!/^PageWise-Sample-Brief\.pdf$/i.test(baseName)) return 0;
+  if (!pages || pages.length < 2) return 0;
+  const byPage = new Map(pages.map((p) => [p.page, normalizeForSampleMatch(p.text)]));
+  for (const item of SAMPLE_SEED_ENTRIES) {
+    const pageText = byPage.get(item.pages[0]!) ?? "";
+    if (!pageText.includes(normalizeForSampleMatch(item.evidence))) {
+      return 0;
+    }
+  }
   if (getFindings(path).length > 0) return 0;
   const isZh = locale === "zh-CN";
   let added = 0;

@@ -20,7 +20,7 @@ export interface TraceabilityRefusal {
 
 export async function checkTraceable(
   path: string,
-  draft: { pages: number[]; claim: string; evidence?: string; stamp: string },
+  draft: { pages: number[]; claim: string; evidence?: string; stamp: string; value?: string },
 ): Promise<TraceabilityRefusal | null> {
   const quote = (draft.evidence ?? "").trim();
   const pages = docCache.getPages(path);
@@ -42,6 +42,7 @@ export async function checkTraceable(
     evidence: quote,
     createdAt: Date.now(),
     stamp: draft.stamp,
+    ...(draft.value?.trim() ? { value: draft.value.trim() } : {}),
   };
   const placement = await placeFinding(path, probe).catch(() => null);
   if (placement?.status === "absent") {
@@ -62,7 +63,7 @@ export async function checkTraceable(
 
 export async function untraceable(
   path: string,
-  draft: { pages: number[]; claim: string; evidence?: string; stamp: string },
+  draft: { pages: number[]; claim: string; evidence?: string; stamp: string; value?: string },
 ): Promise<string | null> {
   return (await checkTraceable(path, draft))?.reason ?? null;
 }

@@ -261,12 +261,15 @@ export interface ClaimEvaluationOptions {
   tableSlice?: TableSlice | null;
   struckOnly?: boolean;
   siblingNumericContext?: string;
+  /** Optional concise structured matrix value displayed alongside `claim` (42.0). */
+  value?: string;
 }
 
 /**
- * Shared deterministic verification of a claim against its located source
- * passage, quote, table slice, and redline status (42.0). Used by both answer
- * citation verification (`withClaim`) and Record finding placement (`placeFinding`).
+ * Shared deterministic verification of a claim (and optional structured matrix
+ * `value`) against its located source passage, quote, table slice, and redline
+ * status (42.0). Used by both answer citation verification (`withClaim`) and
+ * Record finding placement (`placeFinding`).
  */
 export function evaluateClaimAgainstPassage(
   claim: string,
@@ -289,6 +292,12 @@ export function evaluateClaimAgainstPassage(
   reasons.push(...clauseNegationMismatch(claim, passage, quote));
   reasons.push(...boundDirectionMismatch(claim, passage, quote));
   reasons.push(...roleSwapMismatch(claim, passage, quote));
+  const val = options.value?.trim();
+  if (val) {
+    reasons.push(...unstatedQuantities(val, numericContext).map((q) => q.text));
+    reasons.push(...tableColumnMismatch(val, options.tableSlice));
+    reasons.push(...boundDirectionMismatch(val, passage, quote));
+  }
   return [...new Set(reasons)];
 }
 

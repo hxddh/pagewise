@@ -74,7 +74,7 @@ export function createRecordTool() {
           const struck = duplicateFinding(path, { pages, claim, evidence }, true);
           if (struck) return { recorded: false, reason: "the reader struck this out", id: findingHandle(struck.id) };
         }
-        const refused = await checkTraceable(path, { pages, claim, evidence, stamp: doc.stamp ?? "" });
+        const refused = await checkTraceable(path, { pages, claim, evidence, stamp: doc.stamp ?? "", value });
         if (refused) {
           return {
             recorded: false,

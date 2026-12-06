@@ -70,27 +70,31 @@ pub struct AllowedPaths {
 }
 
 impl AllowedPaths {
-    pub fn can_read(&self, canon: &Path) -> Result<bool, String> {
-        let mut files = self
+    /// Whether `canon` has already been granted in this session (both IPC
+    /// allowlist and Tauri asset-protocol scope).
+    pub fn in_session(&self, canon: &Path) -> Result<bool, String> {
+        let files = self
             .files
             .lock()
             .map_err(|_| "allowlist lock poisoned".to_string())?;
-        if files.contains(canon) {
+        Ok(files.contains(canon))
+    }
+
+    pub fn can_read(&self, canon: &Path) -> Result<bool, String> {
+        if self.in_session(canon)? {
             return Ok(true);
         }
         // Close the startup race while `restore` is still populating `files` in
-        // `spawn_blocking` (42.0): if `canon` is already in `persisted` and passes
-        // document content validation, promote it immediately.
+        // `spawn_blocking` (42.0): allow Rust IPC reads for remembered documents
+        // without inserting into `files`, so `path_granted` / `check_recent_paths`
+        // still promote through `grant_file_in_session` (which also restores
+        // `asset_protocol_scope`).
         let remembered = self
             .persisted
             .lock()
             .map_err(|_| "persisted lock poisoned".to_string())
             .map(|list| persisted_contains(&list, canon))?;
-        if remembered && canon.is_file() && (has_document_extension(canon) || is_document(canon)) {
-            files.insert(canon.to_path_buf());
-            return Ok(true);
-        }
-        Ok(false)
+        Ok(remembered && canon.is_file() && (has_document_extension(canon) || is_document(canon)))
     }
 
     /// Whether `target` (canonical parent + name) was returned by a save
@@ -401,7 +405,7 @@ pub async fn path_granted(path: String, app: AppHandle) -> Result<bool, String> 
         let Ok(canon) = std::fs::canonicalize(&raw) else {
             return Ok(false);
         };
-        if app.state::<AllowedPaths>().can_read(&canon)? {
+        if app.state::<AllowedPaths>().in_session(&canon)? {
             return Ok(true);
         }
         Ok(try_regrant_remembered(&app, &raw, &canon))
@@ -419,7 +423,7 @@ pub async fn check_recent_paths(paths: Vec<String>, app: AppHandle) -> Result<Ve
         for p in paths {
             let raw = PathBuf::from(&p);
             if let Ok(canon) = std::fs::canonicalize(&raw) {
-                let granted = app.state::<AllowedPaths>().can_read(&canon).unwrap_or(false)
+                let granted = app.state::<AllowedPaths>().in_session(&canon).unwrap_or(false)
                     || try_regrant_remembered(&app, &raw, &canon);
                 out.push(if granted { "granted".into() } else { "denied".into() });
             } else {

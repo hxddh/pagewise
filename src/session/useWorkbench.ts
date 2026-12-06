@@ -576,7 +576,7 @@ export function useWorkbench(): Workbench {
             ])
           )[1];
         if (findings.length === 0) {
-          seedSampleFindings(doc.path, doc.stamp ?? "", locale);
+          seedSampleFindings(doc.path, doc.stamp ?? "", locale, doc.pages);
         }
         void prewarmPlacements(doc.path, getFindings(doc.path));
         if (!isSilentHotReload) {

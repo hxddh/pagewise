@@ -227,9 +227,22 @@ describe("v42.0 qualitative leap regressions", () => {
     expect(migrated[0]?.findings[0]?.claim).toBe("Legacy v2 finding");
 
     // Sample PDF zero-key seeding + batch confirmation + CSV/JSON export
+    const samplePages = [
+      {
+        page: 1,
+        text: 'Supplier delivers two digital radiography units and one diagnostic workstation to Riverside Clinic ("Buyer") within 45 calendar days for $320,000.',
+      },
+      {
+        page: 2,
+        text: "The complete system carries a 36-month warranty from final acceptance, while flat-panel detector modules are covered for 60 months. Aggregate liability of either party under this Agreement shall not exceed 100% of the total contract value ($320,000), except for breaches of confidentiality or patient data protection.",
+      },
+    ];
     const samplePath = "/tmp/PageWise-Sample-Brief.pdf";
-    expect(seedSampleFindings(samplePath, "stamp-1", "en")).toBe(3);
-    expect(seedSampleFindings(samplePath, "stamp-1", "en")).toBe(0); // idempotent
+    // Edited or unrelated files sharing a suffix/filename must NEVER be seeded.
+    expect(seedSampleFindings("/tmp/Updated-PageWise-Sample-Brief.pdf", "stamp-1", "en", samplePages)).toBe(0);
+    expect(seedSampleFindings(samplePath, "stamp-1", "en", [{ page: 1, text: "Unrelated PDF" }, { page: 2, text: "Other text" }])).toBe(0);
+    expect(seedSampleFindings(samplePath, "stamp-1", "en", samplePages)).toBe(3);
+    expect(seedSampleFindings(samplePath, "stamp-1", "en", samplePages)).toBe(0); // idempotent
     const seeded = getFindings(samplePath);
     expect(seeded.some((f) => f.verdict === "risk")).toBe(true);
     expect(confirmFindingsBatch(samplePath, seeded.map((f) => f.id), "stamp-1")).toBe(3);
@@ -382,5 +395,23 @@ describe("v42.0 qualitative leap regressions", () => {
       width: 306,
       height: 396,
     });
+
+    // 6. Structured matrix `value` is verified alongside `claim`
+    expect(
+      evaluateClaimAgainstPassage(
+        "Payment is due within 30 days.",
+        "Payment is due within 30 days of invoice.",
+        "Payment is due within 30 days",
+        { value: "60 days" },
+      ),
+    ).toContain("60");
+    expect(
+      evaluateClaimAgainstPassage(
+        "Payment is due within 30 days.",
+        "Payment is due within 30 days of invoice.",
+        "Payment is due within 30 days",
+        { value: "30 days" },
+      ),
+    ).toEqual([]);
   });
 });
