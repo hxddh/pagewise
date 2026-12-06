@@ -206,10 +206,17 @@ export function checkCitationsOnce(
   path: string | null,
   abortSignal?: AbortSignal,
 ): (step: { text?: string; toolCalls?: ReadonlyArray<unknown> }) => Promise<void> {
-  let corrected = false;
+  let citationsRepaired = false;
+  let missingNudged = false;
   let lastChecked: string | undefined;
   return async (step) => {
-    if (corrected || !path || abortSignal?.aborted || (step.toolCalls?.length ?? 0) > 0 || !step.text?.trim()) {
+    if (
+      (citationsRepaired && missingNudged) ||
+      !path ||
+      abortSignal?.aborted ||
+      (step.toolCalls?.length ?? 0) > 0 ||
+      !step.text?.trim()
+    ) {
       return;
     }
     if (step.text === lastChecked) return;
@@ -223,13 +230,13 @@ export function checkCitationsOnce(
       CITATION_CHECK_ID,
       CITATION_MISSING_ID,
     } = await import("./run-citation-check");
-    if (abortSignal?.aborted || corrected) return;
-    if (step.text.includes("〔")) {
+    if (abortSignal?.aborted) return;
+    if (!citationsRepaired && step.text.includes("〔")) {
       const totalPages = docCache.get(path)?.totalPages ?? 0;
       const problems = await citationProblems(path, totalPages, step.text).catch(() => []);
-      if (abortSignal?.aborted || corrected) return;
+      if (abortSignal?.aborted || citationsRepaired) return;
       if (problems.length > 0) {
-        corrected = true;
+        citationsRepaired = true;
         // Room to read the pages and answer, even when this answer used the run's last step.
         grantCorrectionSteps(CORRECTION_STEPS);
         const note = citationCheckMessage(problems);
@@ -238,9 +245,10 @@ export function checkCitationsOnce(
         return;
       }
     }
-    if (isUncitedFactualAnswer(step.text)) {
-      // Option A (41.0): nudge weak/local models once when a factual answer omits all citations.
-      corrected = true;
+    if (!missingNudged && !citationsRepaired && isUncitedFactualAnswer(step.text)) {
+      // Two-stage repair (42.0): nudging for missing citations does NOT burn
+      // `citationsRepaired`, so newly added citations are still verified on the next step.
+      missingNudged = true;
       grantCorrectionSteps(CORRECTION_STEPS);
       const note = missingCitationsMessage();
       noteRunNote(note);

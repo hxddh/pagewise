@@ -380,6 +380,19 @@ button.pages-read-chip:hover
 .pdf-finding-margin
 .pdf-finding-tab
 .pdf-finding-tab-selected, .pdf-finding-tab-hovered
+.pdf-mark-text.pdf-mark-color-red
+.pdf-mark-text.pdf-mark-color-blue
+.pdf-mark-text.pdf-mark-color-green
+.pdf-mark-region.pdf-mark-color-red
+.pdf-mark-region.pdf-mark-color-blue
+.pdf-mark-region.pdf-mark-color-green
+.gutter-mark-colors
+.gutter-color-dot
+.gutter-color-yellow
+.gutter-color-red
+.gutter-color-blue
+.gutter-color-green
+button.pdf-annotation
 # 12-shell-rail.css
 .app.v3
 .library-drawer-root
@@ -498,9 +511,70 @@ button.pages-read-chip:hover
 .message-action-labelled
 .panel-tabs .sidebar-tab
 .panel-tab-count
+.cite-diff-block
+.cite-diff-label
+.cite-diff-text
+.verify-strip
+.verify-strip-toggle
+.verify-strip-toggle:hover
+.verify-strip-card
+.verify-strip-nav
+.verify-strip-counter
+.verify-strip-badge
+.verify-strip-badge-verified
+.verify-strip-badge-check
+.verify-strip-badge-notFound
+.verify-strip-arrows
+.verify-strip-btn
+.verify-strip-btn:hover
+.verify-strip-quote
+.record-playbook-bar
+.record-playbook-drawer
+.record-playbook-presets
+.record-playbook-card
+.record-playbook-card:hover
+.record-playbook-card-title
+.record-playbook-card-desc
+.record-playbook-custom
+.record-subbar
+.record-filter-chips
+.record-filter-chip
+.record-batch-actions
+.record-mini-btn
+.record-meta-tag
+.record-verdict-badge
+.record-verdict-ok
+.record-verdict-risk
+.record-verdict-missing
+.record-verdict-info
+.record-matrix-wrap
+.record-matrix-table
+.record-matrix-table th, .record-matrix-table td
+.record-matrix-table th
+.record-matrix-key
+.record-matrix-group
+.record-matrix-field
+.record-matrix-short
+.record-matrix-claim
+.record-matrix-jump
+.record-matrix-level-verified
+.record-matrix-level-check
+.record-matrix-level-notFound
+.library-search-wrap
+.library-search-input
+.library-search-list
+.library-search-hit
+.library-search-hit:hover
+.library-search-hit-head
+.library-search-hit-name
+.library-search-hit-meta
+.library-search-hit-snippet
+.library-search-empty
 # 14-states.css
 .list-row.active, .settings-nav-item.active, .model-select-option.active
 .list-row:hover:not(.active), .model-select-option:hover:not(.active)
-.sidebar-tab.active, .toolbar-btn.active, .settings-pill.active, .message-action-btn.active, .provider-cell.active, .record-page-chip.here, .ui-btn--ghost[aria-pressed="true"], .ui-btn--secondary[aria-pressed="true"]
+.sidebar-tab.active, .toolbar-btn.active, .settings-pill.active, .message-action-btn.active, .provider-cell.active, .record-page-chip.here, .record-filter-chip.active, .ui-btn--ghost[aria-pressed="true"], .ui-btn--secondary[aria-pressed="true"]
+.gutter-color-dot.active
+button.pdf-annotation.pdf-annotation-selected
 .settings-nav-item.active svg
 :where(button, [role="tab"], [role="option"], [role="menuitem"], a[href], input, select, textarea, summary):focus-visible

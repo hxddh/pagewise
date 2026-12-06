@@ -82,7 +82,7 @@ pub struct Rect {
     pub height: f32,
 }
 
-#[derive(Debug, Clone, Serialize)]
+#[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct Page {
     /// 1-based.
     pub page: u32,
@@ -94,7 +94,7 @@ pub struct Page {
     pub has_table: bool,
 }
 
-#[derive(Debug, Clone, Serialize, PartialEq)]
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
 pub struct Heading {
     pub title: String,
     /// 1-based.
@@ -103,7 +103,7 @@ pub struct Heading {
     pub level: u8,
 }
 
-#[derive(Debug, Clone, Serialize)]
+#[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct Link {
     pub page: u32,
     pub url: String,
@@ -116,14 +116,14 @@ pub struct Link {
     pub rect: Rect,
 }
 
-#[derive(Debug, Clone, Serialize)]
+#[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct Figure {
     pub page: u32,
     /// Bottom-left origin. See module docs.
     pub rect: Rect,
 }
 
-#[derive(Debug, Clone, Serialize)]
+#[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct DocumentModel {
     pub page_count: u32,
     pub title: Option<String>,
@@ -2373,7 +2373,14 @@ fn large_page_text_items(cached: &CachedPdf, page: u32) -> Result<Vec<TextItemRe
     let mut by_page = HashMap::from([(page, page_items)]);
     reorder_two_column_blocks(&mut by_page);
     let page_items = by_page.remove(&page).unwrap_or_default();
-    lock_unpoisoned(&cached.large_positions).insert(page, page_items.clone());
+    let mut cache = lock_unpoisoned(&cached.large_positions);
+    const MAX_LARGE_POSITION_PAGES: usize = 64;
+    if cache.len() >= MAX_LARGE_POSITION_PAGES {
+        if let Some(evict_key) = cache.keys().copied().find(|k| *k != page) {
+            cache.remove(&evict_key);
+        }
+    }
+    cache.insert(page, page_items.clone());
     Ok(page_items)
 }
 

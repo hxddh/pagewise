@@ -160,8 +160,10 @@ describe("read (v33): one reader for every span", () => {
 
   it("parses what models write", () => {
     expect(parsePages("3, 7, 12–14")?.pages).toEqual([3, 7, 12, 13, 14]);
+    expect(parsePages("p12")?.pages).toEqual([12]);
+    expect(parsePages("pages 5-7")?.pages).toEqual([5, 6, 7]);
     expect(parsePages("12-10")).toBeNull();
-    expect(parsePages("p12")).toBeNull();
+    expect(parsePages("not-a-page")).toBeNull();
   });
 
   it("expands no further than the document goes (Codex on #211)", async () => {

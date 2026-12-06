@@ -99,6 +99,13 @@ describe("the keyboard's walk through the record panel", () => {
       // The list's own controls, in the order they are drawn.
       "record.filterPlaceholder",
       "record.thisPage",
+      "record.viewMatrix",
+      "record.filter.all",
+      "record.filter.check",
+      "record.filter.risk",
+      "record.filter.confirmed",
+      "CSV",
+      "JSON",
       // The entry: what it is, then how to change it.
       "record.editClaim",
       "marks.strike",

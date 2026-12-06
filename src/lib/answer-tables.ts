@@ -252,6 +252,14 @@ export function claimBefore(markdown: string, index: number): string {
     return claimSpanBefore(cell.raw, index - cell.start);
   }
   if (cellText && cellText !== "—" && cellText !== "-") {
+    const colHeader = (inRow.table.headers[cell.col] ?? "").trim();
+    if (
+      cell.col > 0 &&
+      /^(?:FY\s*)?(?:19|20)\d{2}(?:[年年度])?$|^Q[1-4](?:\s*(?:FY\s*)?(?:19|20)?\d{2})?$/i.test(colHeader) &&
+      !cellText.includes(colHeader)
+    ) {
+      return `${colHeader} ${cellText}`;
+    }
     return cellText;
   }
   // Pure citation cell (e.g. `| Late fee | 25% | 〔p3 "Section 4"〕 |`):

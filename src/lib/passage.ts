@@ -30,12 +30,18 @@ function sameRowBand(a: PdfRect, b: PdfRect): boolean {
   return Math.abs(a.y - b.y) <= tol;
 }
 
-function rowCellsAt(items: readonly TextItemRect[], ref: PdfRect): PdfRect[] {
+export interface TableSlice {
+  headers: string[];
+  cells: string[];
+  banner?: string;
+}
+
+function rowCellsAt(items: readonly TextItemRect[], ref: PdfRect, minCols = 2): PdfRect[] {
   const row = items
     .map((it) => it.rect)
     .filter((r) => sameRowBand(r, ref))
     .sort((a, b) => a.x - b.x);
-  if (row.length < 3) return [];
+  if (row.length < minCols) return [];
   const merged: PdfRect[] = [{ ...row[0]! }];
   for (let i = 1; i < row.length; i += 1) {
     const r = row[i]!;
@@ -48,35 +54,52 @@ function rowCellsAt(items: readonly TextItemRect[], ref: PdfRect): PdfRect[] {
       prev.width = right - prev.x;
     }
   }
-  return merged.length >= 3 && merged.every((c) => c.width < 180) ? merged : [];
+  const maxWidth = merged.length === 2 ? 220 : 180;
+  return merged.length >= minCols && merged.every((c) => c.width < maxWidth) ? merged : [];
+}
+
+function cellTextAt(items: readonly TextItemRect[], band: PdfRect, col: PdfRect): string {
+  return items
+    .filter((it) => sameRowBand(it.rect, band) && overlapsX(it.rect, col.x - 4, col.x + col.width + 4))
+    .sort((a, b) => a.rect.x - b.rect.x)
+    .map((it) => it.text.trim())
+    .filter(Boolean)
+    .join(" ");
 }
 
 /**
- * True only when `seedIndices` sit on a single row of a structured >=3-column
- * data table whose column x-starts align vertically with at least one adjacent
- * row — preventing cross-row figure bleed without truncating prose or metadata.
+ * True when `seedIndices` sit on a single row of a structured data table:
+ * - >=3 columns: column x-starts align vertically with at least 1 adjacent row;
+ * - 2 columns: column x-starts align with >=2 adjacent rows with a clear gutter
+ *   (>=18pt) and compact tabular right-column cells so 2-column prose is never misclassified (42.0).
  */
 function isSingleTableRowSeed(items: readonly TextItemRect[], seedIndices: ReadonlySet<number>): boolean {
   const seedRects = [...seedIndices].map((i) => items[i]!.rect);
   if (seedRects.length === 0) return false;
   const first = seedRects[0]!;
   if (!seedRects.every((r) => sameRowBand(r, first))) return false;
-  const seedCols = rowCellsAt(items, first);
-  if (seedCols.length < 3) return false;
+  const seedCols = rowCellsAt(items, first, 2);
+  if (seedCols.length < 2) return false;
 
   const h = Math.max(1, ...seedRects.map((r) => r.height));
   const neighborSeeds: PdfRect[] = [];
   for (const it of items) {
     if (sameRowBand(it.rect, first)) continue;
-    if (Math.abs(it.rect.y - first.y) > h * 4.5) continue;
+    if (Math.abs(it.rect.y - first.y) > h * 6.0) continue;
     if (neighborSeeds.some((n) => sameRowBand(n, it.rect))) continue;
     neighborSeeds.push(it.rect);
   }
-  return neighborSeeds.some((n) => {
-    const otherCols = rowCellsAt(items, n);
+  const alignedCount = neighborSeeds.filter((n) => {
+    const otherCols = rowCellsAt(items, n, seedCols.length);
     if (otherCols.length !== seedCols.length) return false;
     return seedCols.every((c, idx) => Math.abs(c.x - otherCols[idx]!.x) <= 24);
-  });
+  }).length;
+
+  if (seedCols.length >= 3) return alignedCount >= 1;
+  // 2-column table guard: require >=2 aligned neighbors, >=18pt gutter, and concise cell text.
+  const gutter = seedCols[1]!.x - (seedCols[0]!.x + seedCols[0]!.width);
+  const rightText = cellTextAt(items, first, seedCols[1]!);
+  return alignedCount >= 2 && gutter >= 18 && rightText.length <= 60;
 }
 
 const HEADER_PERIOD_RE =
@@ -93,6 +116,88 @@ function isTableHeaderRow(items: readonly TextItemRect[], ref: PdfRect): boolean
   });
 }
 
+function resolveTableHeaderAndBanner(
+  items: readonly TextItemRect[],
+  seedRect: PdfRect,
+  seedCols: readonly PdfRect[],
+): { headerRef: PdfRect | null; bannerRef: PdfRect | null } {
+  const rowStep = Math.max(1, seedRect.height) * 3.5;
+  let topY = seedRect.y;
+  let headerRowY = seedRect.y;
+  let bannerRef: PdfRect | null = null;
+  const aboveRows = items
+    .filter((it) => it.rect.y > seedRect.y)
+    .sort((a, b) => a.rect.y - b.rect.y);
+  const seenRowYs: number[] = [];
+  for (const it of aboveRows) {
+    if (seenRowYs.some((y) => Math.abs(y - it.rect.y) <= Math.max(it.rect.height, 1) * 0.65)) continue;
+    if (it.rect.y - topY > rowStep) break;
+    const cols = rowCellsAt(items, it.rect, 2);
+    if (cols.length >= 2 && cols.length <= seedCols.length + 1) {
+      seenRowYs.push(it.rect.y);
+      topY = it.rect.y;
+      headerRowY = it.rect.y;
+    } else if (
+      /(?:in\s+[\$€£¥]?\s*(?:thousands?|millions?|billions?)|单位|万元|亿元|千元|美元|人民币|\$|%|FY\s*\d{2,4}|\b20\d{2}\b)/i.test(
+        it.text,
+      )
+    ) {
+      seenRowYs.push(it.rect.y);
+      topY = it.rect.y;
+      bannerRef = it.rect;
+      break;
+    }
+  }
+  let headerRef: PdfRect | null = null;
+  if (headerRowY > seedRect.y) {
+    const ref = items.find((it) => Math.abs(it.rect.y - headerRowY) <= 1)?.rect ?? null;
+    if (ref && isTableHeaderRow(items, ref)) headerRef = ref;
+  }
+  return { headerRef, bannerRef };
+}
+
+/**
+ * Extract column-aligned headers and row cells when `rects` sit inside a
+ * structured table row, enabling period/column swap checks (e.g. 2024 vs 2025, 42.0).
+ */
+export function tableSliceAround(items: readonly TextItemRect[], rects: readonly PdfRect[]): TableSlice | null {
+  const inBlock = new Set<number>();
+  items.forEach((it, i) => {
+    if (rects.some((r) => intersects(it.rect, r))) inBlock.add(i);
+  });
+  if (inBlock.size === 0 || !isSingleTableRowSeed(items, inBlock)) return null;
+  const seedRect = items[[...inBlock][0]!]!.rect;
+  const seedCols = rowCellsAt(items, seedRect, 2);
+  if (seedCols.length < 2) return null;
+  const { headerRef, bannerRef } = resolveTableHeaderAndBanner(items, seedRect, seedCols);
+  if (!headerRef) return null;
+  const headerCols = rowCellsAt(items, headerRef, 2);
+  if (headerCols.length < 2) return null;
+  const cells = seedCols.map((col) => cellTextAt(items, seedRect, col));
+  const headers = seedCols.map((col) => {
+    const cx = col.x + col.width / 2;
+    let best: PdfRect | null = null;
+    let bestDist = Infinity;
+    for (const hc of headerCols) {
+      const hcx = hc.x + hc.width / 2;
+      const dist = Math.abs(cx - hcx);
+      if (dist < bestDist) {
+        bestDist = dist;
+        best = hc;
+      }
+    }
+    return best && bestDist <= 80 ? cellTextAt(items, headerRef, best) : "";
+  });
+  const banner = bannerRef
+    ? items
+        .filter((it) => sameRowBand(it.rect, bannerRef))
+        .sort((a, b) => a.rect.x - b.rect.x)
+        .map((it) => it.text.trim())
+        .join(" ")
+    : undefined;
+  return { headers, cells, ...(banner ? { banner } : {}) };
+}
+
 export function passageAround(items: readonly TextItemRect[], rects: readonly PdfRect[]): string {
   const inBlock = new Set<number>();
   items.forEach((it, i) => {
@@ -106,45 +211,17 @@ export function passageAround(items: readonly TextItemRect[], rects: readonly Pd
       if (inBlock.size >= MAX_RUNS) return;
       if (sameRowBand(it.rect, seedRect)) inBlock.add(i);
     });
-    // Include the table's top header row (column years/labels) and any immediate
-    // unit banner (`in $ millions`, `单位：万元`) above it so accurate financial claims
-    // are not falsely flagged as mismatches (41.0).
-    const seedCols = rowCellsAt(items, seedRect);
-    const rowStep = Math.max(1, seedRect.height) * 3.5;
-    let topY = seedRect.y;
-    let headerRowY = seedRect.y;
-    const aboveRows = items
-      .filter((it) => it.rect.y > seedRect.y)
-      .sort((a, b) => a.rect.y - b.rect.y);
-    const seenRowYs: number[] = [];
-    for (const it of aboveRows) {
-      if (seenRowYs.some((y) => Math.abs(y - it.rect.y) <= Math.max(it.rect.height, 1) * 0.65)) continue;
-      if (it.rect.y - topY > rowStep) break;
-      const cols = rowCellsAt(items, it.rect);
-      if (cols.length >= 2 && cols.length <= seedCols.length + 1) {
-        seenRowYs.push(it.rect.y);
-        topY = it.rect.y;
-        headerRowY = it.rect.y;
-      } else if (
-        /(?:in\s+[\$€£¥]?\s*(?:thousands?|millions?|billions?)|单位|万元|亿元|千元|美元|人民币|\$|%|FY\s*\d{2,4}|\b20\d{2}\b)/i.test(
-          it.text,
-        )
-      ) {
-        seenRowYs.push(it.rect.y);
-        topY = it.rect.y;
-        items.forEach((u, idx) => {
-          if (inBlock.size < MAX_RUNS && sameRowBand(u.rect, it.rect)) inBlock.add(idx);
-        });
-        break;
-      }
+    const seedCols = rowCellsAt(items, seedRect, 2);
+    const { headerRef, bannerRef } = resolveTableHeaderAndBanner(items, seedRect, seedCols);
+    if (bannerRef) {
+      items.forEach((u, idx) => {
+        if (inBlock.size < MAX_RUNS && sameRowBand(u.rect, bannerRef)) inBlock.add(idx);
+      });
     }
-    if (headerRowY > seedRect.y) {
-      const headerRef = items.find((it) => Math.abs(it.rect.y - headerRowY) <= 1)?.rect;
-      if (headerRef && isTableHeaderRow(items, headerRef)) {
-        items.forEach((it, i) => {
-          if (inBlock.size < MAX_RUNS && sameRowBand(it.rect, headerRef)) inBlock.add(i);
-        });
-      }
+    if (headerRef) {
+      items.forEach((it, i) => {
+        if (inBlock.size < MAX_RUNS && sameRowBand(it.rect, headerRef)) inBlock.add(i);
+      });
     }
     return [...inBlock]
       .map((i) => items[i]!)

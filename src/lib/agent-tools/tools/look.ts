@@ -34,8 +34,10 @@ export function takeLookImage(toolCallId: string): { page: number; bytes: Uint8A
   return image;
 }
 
+import { getPageGeometry } from "../../pdf";
+
 /**
- * The `look` tool (v33): see a page, a figure or the reader's boxed region.
+ * The `look` tool (v33/42.0): see a page, a figure, a normalized crop zoom, or the reader's boxed region.
  *
  * A model that can see gets the image itself — what a figure shows is the
  * model's to read, not a second model's paraphrase of it. One that cannot gets
@@ -49,18 +51,21 @@ export function createLookTool(
 ) {
   return tool({
     description:
-      "See a page as an image: the whole page, one of its figures (1 = largest), or the region the reader boxed. " +
-      "For charts, diagrams, scans and layout the text does not carry.",
+      "See a page as an image: the whole page, one of its figures (1 = largest), a normalized crop `[x0,y0,x1,y1]` (0–1000 top-left) to zoom into dense tables/charts, or the region the reader boxed.",
     inputSchema: z.object({
       page: z.number().int().min(1),
       figure: z.number().int().min(1).optional().describe("Which figure on the page, largest first"),
       selection: z.boolean().optional().describe("The region the reader boxed on this page"),
+      crop: z
+        .tuple([z.number().min(0).max(1000), z.number().min(0).max(1000), z.number().min(0).max(1000), z.number().min(0).max(1000)])
+        .optional()
+        .describe("Optional zoom box `[x0, y0, x1, y1]` in 0–1000 top-left page coordinates"),
       question: z.string().optional().describe("What to look for (used when a separate vision model looks)"),
     }),
     contextSchema: R.docToolContextSchema,
     execute: R.bindToolExecute(
       () => budget.gen,
-      async ({ page, figure, selection, question }, options, runGen) => {
+      async ({ page, figure, selection, crop, question }, options, runGen) => {
         const path = R.activeDocPath(options);
         await waitForDocumentExtraction(path);
         const doc = R.requireLoadedDoc(path);
@@ -68,7 +73,7 @@ export function createLookTool(
 
         const figures = figuresOnPage(doc.figures, page);
         let rect;
-        let target: "page" | "figure" | "selection" = "page";
+        let target: "page" | "figure" | "selection" | "crop" = "page";
         if (selection) {
           const sel = getRunOrActiveReaderSelection(path);
           if (sel?.kind !== "region" || sel.page !== page || !sel.pdfRect) {
@@ -78,6 +83,23 @@ export function createLookTool(
           // cut from it rather than sending the whole image (v34).
           rect = await viewRectToPdfRect(path, page, sel.pdfRect);
           target = "selection";
+        } else if (crop) {
+          const [cx0, cy0, cx1, cy1] = crop;
+          const x0 = Math.min(cx0, cx1) / 1000;
+          const y0 = Math.min(cy0, cy1) / 1000;
+          const x1 = Math.max(cx0, cx1) / 1000;
+          const y1 = Math.max(cy0, cy1) / 1000;
+          if (x1 - x0 < 0.02 || y1 - y0 < 0.02) {
+            throw new Error("Crop box is too small; span at least 20 units on both axes.");
+          }
+          const geom = await getPageGeometry(path, page);
+          rect = await viewRectToPdfRect(path, page, {
+            x: x0 * geom.viewportWidth,
+            y: y0 * geom.viewportHeight,
+            width: (x1 - x0) * geom.viewportWidth,
+            height: (y1 - y0) * geom.viewportHeight,
+          });
+          target = "crop";
         } else if (figure !== undefined) {
           const f = figures[figure - 1];
           if (!f) throw new Error(`Page ${page} has ${figures.length} figure(s).`);

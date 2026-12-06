@@ -41,6 +41,10 @@ export const MAX_NOTE_TEXT = 2_000;
 /** Coalesce a burst of edits into one write. */
 const FLUSH_DELAY_MS = 400;
 
+export type MarkColor = "yellow" | "red" | "blue" | "green";
+export const MARK_COLORS: readonly MarkColor[] = ["yellow", "red", "blue", "green"];
+const VALID_MARK_COLORS = new Set<string>(MARK_COLORS);
+
 export interface Mark {
   id: string;
   /** 1-based. */
@@ -59,6 +63,8 @@ export interface Mark {
    * drawing differs — both are located by their rectangles.
    */
   kind?: "text" | "region";
+  /** Semantic highlight color; absent means default yellow (42.0). */
+  color?: MarkColor;
   createdAt: number;
   /** The file's stamp when the mark was made — see `marksAreStale`. */
   stamp: string;
@@ -138,7 +144,8 @@ function isValidMark(value: unknown): value is Mark {
     typeof m.createdAt === "number" &&
     Number.isFinite(m.createdAt) &&
     typeof m.stamp === "string" &&
-    (m.kind === undefined || m.kind === "text" || m.kind === "region")
+    (m.kind === undefined || m.kind === "text" || m.kind === "region") &&
+    (m.color === undefined || (typeof m.color === "string" && VALID_MARK_COLORS.has(m.color)))
   );
 }
 
@@ -336,6 +343,7 @@ export interface NewMark {
   note?: string;
   stamp: string;
   kind?: "text" | "region";
+  color?: MarkColor;
 }
 
 /** Add a mark and return it, or null when the document is already at its cap. */
@@ -354,10 +362,33 @@ export function addMark(path: string, input: NewMark): Mark | null {
     ...(openIdentity.has(path) ? { identity: openIdentity.get(path) } : {}),
     // Omitted for text marks, so a document of them stores nothing extra.
     ...(input.kind === "region" ? { kind: "region" as const } : {}),
+    ...(input.color && input.color !== "yellow" && VALID_MARK_COLORS.has(input.color)
+      ? { color: input.color }
+      : {}),
   };
   recordUndoSnapshot(path, existing);
   mutate(path, [...existing, mark]);
   return mark;
+}
+
+export function setMarkColor(path: string, id: string, color: MarkColor): void {
+  if (!VALID_MARK_COLORS.has(color)) return;
+  const existing = getMarks(path);
+  const stored = color === "yellow" ? undefined : color;
+  let changed = false;
+  const next = existing.map((m) => {
+    if (m.id !== id || m.color === stored) return m;
+    changed = true;
+    if (!stored) {
+      const { color: _dropped, ...rest } = m;
+      return rest;
+    }
+    return { ...m, color: stored };
+  });
+  if (changed) {
+    recordUndoSnapshot(path, existing);
+    mutate(path, next);
+  }
 }
 
 export function setMarkNote(path: string, id: string, note: string): void {

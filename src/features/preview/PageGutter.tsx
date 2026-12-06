@@ -3,7 +3,18 @@ import { useI18n } from "../../i18n";
 import { useOptionalToast } from "../../hooks/useToast";
 import type { AnswerNote, PageCitation } from "../../lib/page-citations";
 import { columnEntries, columnTops, cardExcerpt, gutterEntries, type GutterEntry } from "./page-gutter";
-import { getMarks, MAX_NOTE_TEXT, removeMark, restoreMark, setMarkNote, type Mark } from "../../lib/mark-store";
+import {
+  getMarks,
+  MAX_NOTE_TEXT,
+  removeMark,
+  restoreMark,
+  setMarkColor,
+  setMarkNote,
+  type Mark,
+  type MarkColor,
+} from "../../lib/mark-store";
+
+const COLOR_OPTIONS: readonly MarkColor[] = ["yellow", "red", "blue", "green"];
 import { findingHandle, getFindings } from "../../lib/finding-store";
 import { placeFinding } from "../../lib/finding-anchors";
 import { cachedCitationCheck, checkCitation } from "../../lib/citation-check";
@@ -163,6 +174,25 @@ function MarkNotePopoverBody({
         {currentStamp && mark.stamp && mark.stamp !== currentStamp && (
           <p className="mark-stale-note">{t("marks.staleMark")}</p>
         )}
+        <div className="gutter-mark-colors" role="radiogroup" aria-label={t("marks.colorLabel")}>
+          {COLOR_OPTIONS.map((color) => {
+            const active = (mark.color ?? "yellow") === color;
+            const label = t(`marks.color.${color}`);
+            return (
+              // raw-button: a compact 16px circular swatch inside the mark note popover
+              <button
+                key={color}
+                type="button"
+                role="radio"
+                aria-checked={active}
+                aria-label={label}
+                title={label}
+                className={`gutter-color-dot gutter-color-${color}${active ? " active" : ""}`}
+                onClick={() => setMarkColor?.(path, mark.id, color)}
+              />
+            );
+          })}
+        </div>
         <TextArea
           ref={textareaRef}
           className="gutter-mark-input"

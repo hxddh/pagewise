@@ -71,11 +71,26 @@ pub struct AllowedPaths {
 
 impl AllowedPaths {
     pub fn can_read(&self, canon: &Path) -> Result<bool, String> {
-        Ok(self
+        let mut files = self
             .files
             .lock()
-            .map_err(|_| "allowlist lock poisoned".to_string())?
-            .contains(canon))
+            .map_err(|_| "allowlist lock poisoned".to_string())?;
+        if files.contains(canon) {
+            return Ok(true);
+        }
+        // Close the startup race while `restore` is still populating `files` in
+        // `spawn_blocking` (42.0): if `canon` is already in `persisted` and passes
+        // document content validation, promote it immediately.
+        let remembered = self
+            .persisted
+            .lock()
+            .map_err(|_| "persisted lock poisoned".to_string())
+            .map(|list| persisted_contains(&list, canon))?;
+        if remembered && canon.is_file() && (has_document_extension(canon) || is_document(canon)) {
+            files.insert(canon.to_path_buf());
+            return Ok(true);
+        }
+        Ok(false)
     }
 
     /// Whether `target` (canonical parent + name) was returned by a save

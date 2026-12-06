@@ -1,6 +1,7 @@
 mod annotate;
 mod app_menu;
 mod doc_check;
+mod doc_index;
 mod file_watch;
 mod fs_atomic;
 mod grants;
@@ -246,11 +247,31 @@ async fn open_document_cmd(
     let canon_for_watch = canon.clone();
     let watcher_clone = watcher.inner().clone();
     tauri::async_runtime::spawn_blocking(move || {
+        // Fast path (<10 ms reopen): serve compressed persistent snapshot when
+        // `(path, mtime:size)` matches on disk (42.0).
+        let current_stamp = std::fs::metadata(&canon_for_watch)
+            .ok()
+            .and_then(|m| doc_check::stamp_of_meta(&m).ok());
+        let index_dir = doc_index::app_index_dir(&app);
+        if let (Some(dir), Some(stamp)) = (index_dir.as_ref(), current_stamp.as_deref()) {
+            if let Some(cached) = doc_index::load_cached_model(dir, &canon_str, stamp) {
+                watcher_clone.watch(&app, canon_for_watch, stamp.to_string());
+                return Ok(cached);
+            }
+        }
         let model = run_blocking_pdf(|| inspect::open_document(&canon_str))?;
         // Armed with the stamp of the bytes just parsed, not the file's stamp
         // now: a recompile that landed during the parse must still read as a
         // change (v31 R-07). The front end re-arms with the stamp it commits.
         if let Some(stamp) = inspect::cached_stamp(&canon_str) {
+            if let Some(dir) = index_dir {
+                let path_key = canon_str.clone();
+                let stamp_copy = stamp.clone();
+                let model_copy = model.clone();
+                std::thread::spawn(move || {
+                    doc_index::save_cached_model(&dir, &path_key, &stamp_copy, &model_copy);
+                });
+            }
             watcher_clone.watch(&app, canon_for_watch, stamp);
         }
         Ok(model)
@@ -291,18 +312,30 @@ async fn page_text_items_cmd(
     .map_err(|e| format!("Task join failed: {e}"))?
 }
 
-/// The local OCR engine (v31), loaded on first use from the bundle's `ocr/`
-/// directory (or `PAGEWISE_OCR_ASSETS` in development). A failed first load is
-/// kept: the front end then reports local OCR unavailable.
-///
-/// The slot inside the mutex is `None` after a recognition panicked (39.0): the
-/// engine is in an unknown state, so it is dropped and loaded again by the next
-/// call. A poisoned mutex is recovered the same way. Before, one panic poisoned
-/// the lock and local OCR failed for the rest of the session.
+/// The local OCR engine (v31/42.0), loaded on first use from the bundle's `ocr/`
+/// directory (or `PAGEWISE_OCR_ASSETS` in development). Transient first-load
+/// failures are retried on the next call rather than permanently poisoning the
+/// session; interactive region/page requests preempt background sweeps.
 type OcrSlot<E> = Result<std::sync::Mutex<Option<E>>, String>;
 
 #[derive(Default, Clone)]
-struct NativeOcrState(Arc<std::sync::OnceLock<OcrSlot<ocr_native::NativeOcr>>>);
+struct NativeOcrState {
+    engine: Arc<std::sync::OnceLock<OcrSlot<ocr_native::NativeOcr>>>,
+    interactive_waiters: Arc<std::sync::atomic::AtomicUsize>,
+}
+
+struct InteractiveGuard(Arc<std::sync::atomic::AtomicUsize>);
+impl InteractiveGuard {
+    fn acquire(counter: &Arc<std::sync::atomic::AtomicUsize>) -> Self {
+        counter.fetch_add(1, Ordering::SeqCst);
+        Self(Arc::clone(counter))
+    }
+}
+impl Drop for InteractiveGuard {
+    fn drop(&mut self) {
+        self.0.fetch_sub(1, Ordering::SeqCst);
+    }
+}
 
 fn native_ocr_paths(app: &tauri::AppHandle) -> Result<ocr_native::OcrPaths, String> {
     #[cfg(any(debug_assertions, test))]
@@ -316,9 +349,19 @@ fn native_ocr_paths(app: &tauri::AppHandle) -> Result<ocr_native::OcrPaths, Stri
 fn with_native_ocr<T>(
     state: &NativeOcrState,
     paths: Result<ocr_native::OcrPaths, String>,
+    interactive: bool,
     f: impl FnOnce(&ocr_native::NativeOcr) -> Result<T, String>,
 ) -> Result<T, String> {
-    with_ocr_engine(&state.0, || paths.clone().and_then(|p| ocr_native::NativeOcr::load(&p)), f)
+    let _guard = interactive.then(|| InteractiveGuard::acquire(&state.interactive_waiters));
+    if !interactive {
+        let yield_until = std::time::Instant::now() + std::time::Duration::from_secs(15);
+        while state.interactive_waiters.load(Ordering::SeqCst) > 0
+            && std::time::Instant::now() < yield_until
+        {
+            std::thread::sleep(std::time::Duration::from_millis(25));
+        }
+    }
+    with_ocr_engine(&state.engine, || paths.clone().and_then(|p| ocr_native::NativeOcr::load(&p)), f)
 }
 
 fn load_ocr_safely<E>(load: &impl Fn() -> Result<E, String>) -> Result<E, String> {
@@ -328,15 +371,15 @@ fn load_ocr_safely<E>(load: &impl Fn() -> Result<E, String>) -> Result<E, String
     }
 }
 
-/// Run `f` on the engine in `cell`: loaded on first use, the lock waited for at
-/// most 100 s, an engine a panic left behind reloaded, and a panic inside `f`
-/// or `load` turned into an error, as `run_blocking_pdf` does for parsing (39.0/40.0).
+/// Run `f` on the engine in `cell`: loaded on first use (retryable on transient
+/// failure), the lock waited for at most 100 s, an engine a panic left behind
+/// reloaded, and a panic inside `f` or `load` turned into an error (39.0/42.0).
 fn with_ocr_engine<E, T>(
     cell: &std::sync::OnceLock<OcrSlot<E>>,
     load: impl Fn() -> Result<E, String>,
     f: impl FnOnce(&E) -> Result<T, String>,
 ) -> Result<T, String> {
-    let slot = cell.get_or_init(|| load_ocr_safely(&load).map(|e| std::sync::Mutex::new(Some(e))));
+    let slot = cell.get_or_init(|| Ok(std::sync::Mutex::new(None)));
     let engine = slot.as_ref().map_err(Clone::clone)?;
     // Bounded: a recognition that never returns must not queue every later
     // page behind it forever; the front end stops asking for the session.
@@ -353,13 +396,13 @@ fn with_ocr_engine<E, T>(
                 break guard;
             }
             Err(std::sync::TryLockError::WouldBlock) if std::time::Instant::now() < deadline => {
-                std::thread::sleep(std::time::Duration::from_millis(50));
+                std::thread::sleep(std::time::Duration::from_millis(25));
             }
             Err(std::sync::TryLockError::WouldBlock) => return Err("OCR engine busy".to_string()),
         }
     };
     if guard.is_none() {
-        // A reload that fails leaves the slot empty: the next call tries again.
+        // A load/reload that fails leaves the slot empty so the next call retries.
         *guard = Some(load_ocr_safely(&load)?);
     }
     let Some(ocr) = guard.as_ref() else {
@@ -387,7 +430,7 @@ async fn ocr_native_status(app: tauri::AppHandle, ocr: State<'_, NativeOcrState>
     let state = ocr.inner().clone();
     let paths = native_ocr_paths(&app);
     tauri::async_runtime::spawn_blocking(move || {
-        Ok(match with_native_ocr(&state, paths, |o| Ok(o.revision().to_string())) {
+        Ok(match with_native_ocr(&state, paths, true, |o| Ok(o.revision().to_string())) {
             Ok(revision) => NativeOcrStatus { available: true, revision: Some(revision), error: None },
             Err(e) => NativeOcrStatus { available: false, revision: None, error: Some(e) },
         })
@@ -421,13 +464,13 @@ async fn ocr_native_page(
         if doc_check::sniff(&head[..n]) == Some(doc_check::DocumentKind::Pdf) {
             let bytes = inspect::cached_pdf_for_stamp(&canon, expected_stamp.as_deref())?;
             let dpi = dpi.clamp(72.0, 400.0);
-            with_native_ocr(&state, paths, |o| match region {
+            with_native_ocr(&state, paths, true, |o| match region {
                 Some(rect) => o.pdf_region(&bytes, page, rect, dpi),
                 None => o.pdf_pages(&bytes, &[page], dpi)?.into_iter().next().ok_or_else(|| "page not rendered".to_string()),
             })
         } else {
             let bytes = std::fs::read(&canon).map_err(|e| format!("Failed to read file: {e}"))?;
-            with_native_ocr(&state, paths, |o| match region {
+            with_native_ocr(&state, paths, true, |o| match region {
                 Some(rect) => o.image_region(&bytes, rect),
                 None => o.image(&bytes),
             })
@@ -462,7 +505,7 @@ async fn ocr_native_pages(
         doc_check::check_size(&canon)?;
         let bytes = inspect::cached_pdf_for_stamp(&canon, expected_stamp.as_deref())?;
         let dpi = dpi.clamp(72.0, 400.0);
-        with_native_ocr(&state, paths, |o| o.pdf_pages(&bytes, &pages, dpi))
+        with_native_ocr(&state, paths, false, |o| o.pdf_pages(&bytes, &pages, dpi))
     })
     .await
     .map_err(|e| format!("Task join failed: {e}"))?
@@ -976,6 +1019,7 @@ pub fn run() {
             ocr_cache::ocr_cache_write,
             ocr_cache::ocr_cache_stats,
             ocr_cache::ocr_cache_clear,
+            doc_index::library_search_cmd,
             open_path::take_pending_open,
             open_path::take_pending_open_error,
         ])

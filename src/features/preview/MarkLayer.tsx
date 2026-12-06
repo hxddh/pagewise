@@ -76,7 +76,7 @@ export function MarkLayer({ path, page, revision, selectedId, onSelect }: MarkLa
             data-mark-id={i === 0 ? mark.id : undefined}
             // A region mark is an outline, not a wash: filling it would hide
             // the figure the reader boxed in order to see it.
-            className={`pdf-mark pdf-mark-${mark.kind ?? "text"}${
+            className={`pdf-mark pdf-mark-${mark.kind ?? "text"} pdf-mark-color-${mark.color ?? "yellow"}${
               mark.note ? " pdf-mark-noted" : ""
             }${mark.id === selectedId ? " pdf-mark-selected" : ""}${
               mark.id === hoveredMarkId ? " pdf-mark-hovered" : ""

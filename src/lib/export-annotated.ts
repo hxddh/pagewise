@@ -50,9 +50,15 @@ export interface AnnotationLabels {
   confirmed: string;
 }
 
-/** The assistant's violet and a highlighter's yellow, as the app draws them. */
+/** The assistant's violet and the 4 semantic highlight colors written into PDF annotations (42.0). */
 const FINDING_COLOR: [number, number, number] = [0.62, 0.45, 0.98];
-const MARK_COLOR: [number, number, number] = [1, 0.84, 0.25];
+const MARK_COLORS_RGB: Record<string, [number, number, number]> = {
+  yellow: [1, 0.84, 0.25],
+  red: [0.96, 0.42, 0.42],
+  blue: [0.38, 0.68, 0.98],
+  green: [0.36, 0.82, 0.56],
+};
+const MARK_COLOR: [number, number, number] = MARK_COLORS_RGB.yellow!;
 
 /** Trust states whose wording is on the page, and so can be highlighted. */
 const WRITABLE: ReadonlySet<Trust> = new Set(["located", "confirmed"]);
@@ -121,7 +127,7 @@ export function markAnnotations(marks: readonly Mark[], stamp: string, labels: A
       // pdf.js exposes neither /NM nor /Subj, only /T: the author is how a reopened export knows its own (v32).
       author: `${labels.reader} · ${PAGEWISE_AUTHOR}`,
       subject: labels.mark,
-      color: MARK_COLOR,
+      color: (m.color && MARK_COLORS_RGB[m.color]) || MARK_COLOR,
     }));
 }
 

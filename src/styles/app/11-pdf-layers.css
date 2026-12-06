@@ -476,3 +476,59 @@
   height: 20px;
   background: var(--finding);
 }
+
+/* Semantic highlight colors (42.0): yellow (default), red (risk), blue (question), green (key). */
+.pdf-mark-text.pdf-mark-color-red {
+  background: color-mix(in srgb, var(--danger) 36%, transparent);
+}
+.pdf-mark-text.pdf-mark-color-blue {
+  background: color-mix(in srgb, var(--accent) 34%, transparent);
+}
+.pdf-mark-text.pdf-mark-color-green {
+  background: color-mix(in srgb, var(--success) 36%, transparent);
+}
+.pdf-mark-region.pdf-mark-color-red {
+  border-color: var(--danger);
+}
+.pdf-mark-region.pdf-mark-color-blue {
+  border-color: var(--accent);
+}
+.pdf-mark-region.pdf-mark-color-green {
+  border-color: var(--success);
+}
+
+.gutter-mark-colors {
+  display: flex;
+  align-items: center;
+  gap: var(--space-xs);
+  margin-bottom: var(--space-xs);
+}
+
+.gutter-color-dot {
+  width: 16px;
+  height: 16px;
+  padding: 0;
+  border-radius: var(--radius-pill);
+  border: 2px solid transparent;
+  cursor: pointer;
+}
+
+.gutter-color-yellow {
+  background: var(--mark-highlight);
+}
+.gutter-color-red {
+  background: var(--danger);
+}
+.gutter-color-blue {
+  background: var(--accent);
+}
+.gutter-color-green {
+  background: var(--success);
+}
+
+button.pdf-annotation {
+  padding: 0;
+  background: transparent;
+  cursor: pointer;
+  pointer-events: auto;
+}

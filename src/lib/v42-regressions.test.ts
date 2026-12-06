@@ -1,0 +1,282 @@
+import { describe, expect, it, beforeEach } from "vitest";
+import {
+  buildKnowledgeGraph,
+  pageCrossRefHints,
+} from "../document/knowledge-graph";
+import { rankPages } from "./ranked-search";
+import { searchForAgent } from "../document/search";
+import { unstatedQuantities } from "./quantities";
+import { evaluateClaimAgainstPassage } from "./citation-check";
+import { claimBefore } from "./answer-tables";
+import { isUncitedFactualAnswer } from "./run-citation-check";
+import { passageAround, tableSliceAround } from "./passage";
+import {
+  BUILTIN_PLAYBOOKS,
+  buildDraftFromRecordPrompt,
+  buildPlaybookPrompt,
+  findingsToCsv,
+  findingsToJson,
+  parseCustomPlaybook,
+  seedSampleFindings,
+} from "./playbooks";
+import {
+  __resetFindingStoreForTests,
+  addFinding,
+  confirmFindingsBatch,
+  getFindings,
+  sanitizeStoredFindings,
+} from "./finding-store";
+import {
+  __resetMarkStoreForTests,
+  addMark,
+  getMarks,
+  setMarkColor,
+} from "./mark-store";
+import { markAnnotations } from "./export-annotated";
+import type { TextItemRect } from "./types";
+
+function run(text: string, x: number, y: number, width = 120, height = 12): TextItemRect {
+  return { text, rect: { x, y, width, height } };
+}
+
+describe("v42.0 qualitative leap regressions", () => {
+  beforeEach(() => {
+    __resetFindingStoreForTests();
+    __resetMarkStoreForTests();
+  });
+
+  it("builds a zero-LLM Document Knowledge Graph with EN/ZH defined terms, cross-ref overrides, and table catalog", () => {
+    const pages = [
+      {
+        page: 1,
+        text: [
+          '1.1 "Confidential Information" means all non-public technical and business data disclosed by either party.',
+          '1.2 “交付日”指乙方将设备运抵甲方指定地点并经甲方签收之日。',
+        ].join("\n"),
+      },
+      {
+        page: 4,
+        text: [
+          "Table 1: Quarterly Revenue Breakdown",
+          "| Quarter | 2024 | 2025 |",
+          "| --- | --- | --- |",
+          "| Q1 | 10.0 | 12.5 |",
+          "Notwithstanding Section 1.1, public benchmarks are excluded.",
+        ].join("\n"),
+      },
+      {
+        page: 7,
+        text: "除第 1.2 款另有约定外，双方应按交付日验收。",
+      },
+    ];
+    const graph = buildKnowledgeGraph(pages);
+    expect(graph.definitions.some((d) => d.term.includes("Confidential Information") && d.page === 1)).toBe(true);
+    expect(graph.definitions.some((d) => d.term.includes("交付日") && d.page === 1)).toBe(true);
+    expect(graph.tables.length).toBe(1);
+    expect(graph.tables[0]?.page).toBe(4);
+    expect(graph.overrideCount).toBeGreaterThanOrEqual(2);
+    const hints = pageCrossRefHints(graph, [pages[2]!]);
+    expect(hints?.definedTerms?.some((t) => t.term === "交付日" && t.page === 1)).toBe(true);
+  });
+
+  it("indexes PDF bookmark titles and legal/financial morphology in BM25 power retrieval", () => {
+    const pages = [
+      { page: 1, text: "Introduction and overview of agreement scope." },
+      { page: 6, text: "The Vendor shall indemnify the Client against third-party claims." },
+    ];
+    const hits = rankPages(pages, "indemnification", 5);
+    expect(hits[0]?.page).toBe(6);
+
+    const bookmarkHits = rankPages(
+      [
+        { page: 1, text: "General overview." },
+        { page: 9, text: "Detailed schedule text without repeating the chapter title." },
+      ],
+      "Disaster Recovery",
+      5,
+      [{ title: "Appendix B: Disaster Recovery Plan", page: 9 }],
+    );
+    expect(bookmarkHits[0]?.page).toBe(9);
+
+    const supplemented = searchForAgent(
+      [
+        { page: 1, text: "See Warranty in Section 8." },
+        { page: 8, text: "## 8. Warranty & Support\nEquipment carries a 36-month warranty from acceptance." },
+      ],
+      "Warranty",
+      10,
+    );
+    expect(supplemented[0]?.page).toBe(8);
+  });
+
+  it("normalizes global currencies, physical/tech units, and cue-gated 1-step derived arithmetic without leaking", () => {
+    expect(unstatedQuantities("Storage requires 2 GB of RAM", "Minimum memory is 2000 MB")).toEqual([]);
+    expect(unstatedQuantities("Storage requires 2 GB of RAM", "Minimum memory is 200 MB")).toHaveLength(1);
+    expect(unstatedQuantities("Total weight is 1.5 kg", "Unit mass: 1500 grams")).toEqual([]);
+    expect(unstatedQuantities("Fee is CHF 5,000", "The charge equals 5,000 CHF")).toEqual([]);
+    expect(unstatedQuantities("Fee is CHF 5,000", "The charge equals USD 5,000")).toHaveLength(1);
+
+    // Cue-gated derived arithmetic: honest passes, wrong fails, uncued fails
+    expect(
+      unstatedQuantities("Combined fees total $200.", "Base fee is $120 and onboarding is $80."),
+    ).toEqual([]);
+    expect(
+      unstatedQuantities("Combined fees total $250.", "Base fee is $120 and onboarding is $80."),
+    ).toHaveLength(1);
+    expect(
+      unstatedQuantities("The fee is $200.", "Base fee is $120 and onboarding is $80."),
+    ).toHaveLength(1);
+    expect(
+      unstatedQuantities("Revenue grew by 20% YoY.", "Revenue was $100M in 2024 and $120M in 2025."),
+    ).toEqual([]);
+    expect(
+      unstatedQuantities("Revenue grew by 32% YoY.", "Revenue was $100M in 2024 and $120M in 2025."),
+    ).toHaveLength(1);
+  });
+
+  it("catches table period swaps, 2-column row isolation, prohibitive negations, bound flips, and role swaps", () => {
+    const items = [
+      run("(in $ millions)", 72, 720, 110, 11),
+      run("Metric", 72, 700, 90, 12),
+      run("2024", 220, 700, 50, 12),
+      run("2025", 320, 700, 50, 12),
+      run("Revenue", 72, 680, 90, 12),
+      run("100.0", 220, 680, 50, 12),
+      run("120.0", 320, 680, 50, 12),
+    ];
+    const seed = [items[4]!.rect];
+    const slice = tableSliceAround(items, seed);
+    expect(slice?.headers).toEqual(["Metric", "2024", "2025"]);
+    const passage = passageAround(items, seed);
+    expect(evaluateClaimAgainstPassage("Revenue was $120.0 million in 2025", passage, "Revenue", { tableSlice: slice })).toEqual([]);
+    expect(
+      evaluateClaimAgainstPassage("Revenue was $100.0 million in 2025", passage, "Revenue", { tableSlice: slice }).length,
+    ).toBeGreaterThan(0);
+
+    // Prohibitive negation drop
+    expect(
+      evaluateClaimAgainstPassage(
+        "乙方可以复制患者数据",
+        "9.2 乙方不得复制、存储、传输患者影像及个人信息。",
+        "乙方不得复制、存储、传输",
+      ).length,
+    ).toBeGreaterThan(0);
+
+    // Bound-direction flip
+    expect(
+      evaluateClaimAgainstPassage(
+        "Liquidated damages are at least 5%.",
+        "Liquidated damages are capped at 5% of total contract value.",
+        "capped at 5%",
+      ).length,
+    ).toBeGreaterThan(0);
+
+    // Binary contractual role swap (EN + ZH)
+    expect(
+      evaluateClaimAgainstPassage(
+        "甲方应承担全部安装调试费用",
+        "乙方应承担全部安装调试费用与运输保险。",
+        "乙方应承担全部安装调试费用",
+      ).length,
+    ).toBeGreaterThan(0);
+    expect(
+      evaluateClaimAgainstPassage(
+        "乙方应承担全部安装调试费用",
+        "乙方应承担全部安装调试费用与运输保险。",
+        "乙方应承担全部安装调试费用",
+      ),
+    ).toEqual([]);
+  });
+
+  it("prepends fiscal-period headers in Markdown answer table claimBefore and catches mixed uncited answers", () => {
+    const md = [
+      "| Metric | 2024 | 2025 |",
+      "| --- | --- | --- |",
+      '| Revenue | $100M〔p2 "Revenue 100"〕 | $120M〔p2 "Revenue 120"〕 |',
+    ].join("\n");
+    const secondCiteAt = md.lastIndexOf("〔p2");
+    expect(claimBefore(md, secondCiteAt)).toContain("2025");
+
+    const mixedUncited = [
+      'The contract total is $320,000〔p1 "Total Contract Value $320,000"〕.',
+      "Delivery takes place within 90 days of execution across three regional hubs.",
+      "Payment is split into four equal quarterly installments with 2% late interest.",
+      "Arbitration takes place in London under ICC rules.",
+    ].join(" ");
+    expect(isUncitedFactualAnswer(mixedUncited)).toBe(true);
+  });
+
+  it("supports Verified Playbooks, custom Markdown checklists, Record CSV/JSON export, v3 migration, and semantic mark colors", () => {
+    expect(BUILTIN_PLAYBOOKS).toHaveLength(3);
+    const custom = parseCustomPlaybook("## Commercial\n- [ ] Cap: Liability cap\n- Termination notice");
+    expect(custom?.items).toHaveLength(2);
+    expect(custom?.items[0]?.group).toBe("Commercial");
+    expect(buildPlaybookPrompt(custom!, "en")).toContain("Liability cap");
+
+    // Lossless v2 -> v3 migration
+    const migrated = sanitizeStoredFindings({
+      version: 2,
+      docs: [
+        {
+          path: "/a.pdf",
+          findings: [{ id: "f1", pages: [1], claim: "Legacy v2 finding", evidence: "quote", createdAt: 1, stamp: "s" }],
+        },
+      ],
+    });
+    expect(migrated[0]?.findings[0]?.claim).toBe("Legacy v2 finding");
+
+    // Sample PDF zero-key seeding + batch confirmation + CSV/JSON export
+    const samplePath = "/tmp/PageWise-Sample-Brief.pdf";
+    expect(seedSampleFindings(samplePath, "stamp-1", "en")).toBe(3);
+    expect(seedSampleFindings(samplePath, "stamp-1", "en")).toBe(0); // idempotent
+    const seeded = getFindings(samplePath);
+    expect(seeded.some((f) => f.verdict === "risk")).toBe(true);
+    expect(confirmFindingsBatch(samplePath, seeded.map((f) => f.id), "stamp-1")).toBe(3);
+
+    const csv = findingsToCsv(
+      [
+        {
+          finding: addFinding("/formula.pdf", {
+            pages: [1],
+            claim: "=CMD('calc')",
+            evidence: "+sum",
+            stamp: "s",
+            group: "Risk",
+            key: "Injection",
+            verdict: "risk",
+            value: "@test",
+          })!,
+          trustLabel: "found",
+        },
+      ],
+      { group: "Group", key: "Item", verdict: "Verdict", value: "Value", claim: "Claim", pages: "Page", evidence: "Evidence", status: "Status" },
+    );
+    expect(csv).toContain("'=CMD('calc')");
+    expect(csv).toContain("'@test");
+    expect(csv).toContain("'+sum");
+    const confirmedSeeded = getFindings(samplePath);
+    expect(JSON.parse(findingsToJson([{ finding: confirmedSeeded[0]!, trust: "confirmed" }]))[0].confirmed).toBe(true);
+    expect(buildDraftFromRecordPrompt(seeded, "zh-CN")).toContain("执行备忘录");
+
+    // Semantic highlight colors & PDF annotation RGB export
+    const mark = addMark("/m.pdf", {
+      page: 1,
+      rects: [{ x: 10, y: 20, width: 100, height: 12 }],
+      text: "Liability cap",
+      stamp: "s1",
+      color: "red",
+    })!;
+    expect(mark.color).toBe("red");
+    const annots = markAnnotations(getMarks("/m.pdf"), "s1", {
+      assistant: "PageWise",
+      reader: "Reader",
+      finding: "Finding",
+      mark: "Mark",
+      foundOnPage: (p) => `p${p}`,
+      confirmed: "ok",
+    });
+    expect(annots[0]?.color).toEqual([0.96, 0.42, 0.42]);
+    setMarkColor("/m.pdf", mark.id, "green");
+    expect(getMarks("/m.pdf")[0]?.color).toBe("green");
+  });
+});

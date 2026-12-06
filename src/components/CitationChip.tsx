@@ -158,10 +158,10 @@ export function CitationChip({ link, children }: { link: CitationLink; children?
   const headline = level === "none" ? "" : `${t(`level.${level}`)} — `;
   const title = (link.quote ? `“${link.quote}”\n${headline}${verdict}` : `${headline}${verdict}`);
 
-  // A red chip opens its explanation where it is (24.0). Until then the click
-  // turned the page, lit nothing, and said why in a toast at the far corner
-  // of the window — and the hover title is not shown in every webview.
-  const flagged = level === "notFound";
+  // Red chips (not found) and yellow mismatch chips (claim disagrees with passage)
+  // open an actionable comparison popover right beside the chip (24.0/42.0).
+  const isMismatch = status === "mismatch";
+  const flagged = level === "notFound" || isMismatch;
   const target = read?.page ?? link.pages[0]!;
   // `outOfRange` cites a page the document does not have: nothing to open.
   const canOpen = status !== "outOfRange";
@@ -251,6 +251,11 @@ export function CitationChip({ link, children }: { link: CitationLink; children?
     </button>
   );
 
+  const passageExcerpt =
+    read?.passage && read.passage.length > 260
+      ? `${read.passage.slice(0, 259).trimEnd()}…`
+      : read?.passage;
+
   return (
     <>
       {flagged ? (
@@ -300,10 +305,49 @@ export function CitationChip({ link, children }: { link: CitationLink; children?
               {headline}
               {verdict}
             </p>
-            {link.quote && <blockquote className="cite-popover-quote">“{link.quote}”</blockquote>}
+            {isMismatch && link.claim && (
+              <div className="cite-diff-block">
+                <p className="cite-diff-label">{t("cite.popover.claimSays")}</p>
+                <p className="cite-diff-text">{link.claim}</p>
+              </div>
+            )}
+            {isMismatch && passageExcerpt ? (
+              <div className="cite-diff-block">
+                <p className="cite-diff-label">{t("cite.popover.passageSays", { page: String(target) })}</p>
+                <blockquote className="cite-popover-quote">“{passageExcerpt}”</blockquote>
+              </div>
+            ) : (
+              link.quote && <blockquote className="cite-popover-quote">“{link.quote}”</blockquote>
+            )}
             <p className="cite-popover-page">{t("cite.popover.quoted", { pages })}</p>
           </div>
           <div className="cite-popover-actions">
+            {canOpen && isMismatch && (
+              <ListRow
+                label={t("cite.popover.jumpToPage", { page: String(target) })}
+                onClick={() => {
+                  setOpen(false);
+                  reveal();
+                }}
+              />
+            )}
+            {env.onAsk && (
+              <ListRow
+                label={isMismatch ? t("cite.popover.reconcile") : t("cite.popover.ask")}
+                onClick={() => {
+                  setOpen(false);
+                  env.onAsk!(
+                    isMismatch
+                      ? t("cite.popover.reconcilePrompt", {
+                          pages,
+                          claim: link.claim || link.quote || "",
+                          reasons: (read?.unstated ?? []).join(locale === "zh-CN" ? "、" : ", "),
+                        })
+                      : t("cite.popover.askPrompt", { pages, claim: link.claim || link.quote || "" }),
+                  );
+                }}
+              />
+            )}
             {link.quote && env.onSearch && (
               <ListRow
                 label={t("cite.popover.search")}
@@ -313,16 +357,7 @@ export function CitationChip({ link, children }: { link: CitationLink; children?
                 }}
               />
             )}
-            {env.onAsk && (
-              <ListRow
-                label={t("cite.popover.ask")}
-                onClick={() => {
-                  setOpen(false);
-                  env.onAsk!(t("cite.popover.askPrompt", { pages, claim: link.claim || link.quote || "" }));
-                }}
-              />
-            )}
-            {canOpen && (
+            {canOpen && !isMismatch && (
               <ListRow
                 label={t("cite.popover.open")}
                 onClick={() => {

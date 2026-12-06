@@ -148,7 +148,6 @@ function PreviewPaneInner({
   } | null>(null);
   const altSeedNonceRef = useRef(0);
   const [selOffscreen, setSelOffscreen] = useState(false);
-  const hovered = useSyncExternalStore(subscribeHoveredHighlight, getHoveredHighlight);
   const [pendingRegion, setPendingRegion] = useState<{
     page: number;
     pdfRect: PdfRect;
@@ -764,13 +763,7 @@ function PreviewPaneInner({
           ? citation.rects
           : citation?.secondPage?.page === slotPage
             ? citation.secondPage.rects
-            : hovered?.kind === "citation" && hovered.path === doc.path
-              ? hovered.page === slotPage
-                ? hovered.rects
-                : hovered.secondPage?.page === slotPage
-                  ? hovered.secondPage.rects
-                  : null
-              : null;
+            : null;
       return (
         <>
           {searchHit?.page === slotPage && (
@@ -782,8 +775,10 @@ function PreviewPaneInner({
               onFocusBox={handleSearchFocusBox}
             />
           )}
-          {citationRects && citationRects.length > 0 && (
+          {citationRects && citationRects.length > 0 ? (
             <CitationHighlight path={doc.path} page={slotPage} rects={citationRects} />
+          ) : (
+            <HoverCitationHighlight path={doc.path} page={slotPage} />
           )}
           {pendingRegion?.page === slotPage && <div className="pdf-region-band" style={pendingRegion.box} />}
           <RegionSelectLayer
@@ -849,7 +844,13 @@ function PreviewPaneInner({
           />
         )}
         {doc.annotations && doc.annotations.length > 0 && (
-          <AnnotationLayer path={doc.path} page={slotPage} annotations={doc.annotations} />
+          <AnnotationLayer
+            path={doc.path}
+            page={slotPage}
+            annotations={doc.annotations}
+            stamp={doc.stamp ?? ""}
+            onAskAboutAnnotation={onAskAboutSelection}
+          />
         )}
         </>
       );
@@ -861,7 +862,6 @@ function PreviewPaneInner({
       doc.stamp,
       searchHit,
       citation,
-      hovered,
       regionMode,
       altRegionActive,
       altDragSeed,
@@ -1243,6 +1243,30 @@ function PreviewPaneInner({
 }
 
 export const PreviewPane = memo(PreviewPaneInner);
+
+/**
+ * Isolated subscriber for hovered citation highlights (42.0). Keeping this
+ * subscription inside each mounted page avoids invalidating `PreviewPane`'s
+ * `renderOverlays` callback and re-rendering all `PageSlot`s on every hover.
+ */
+const HoverCitationHighlight = memo(function HoverCitationHighlight({
+  path,
+  page,
+}: {
+  path: string;
+  page: number;
+}) {
+  const hovered = useSyncExternalStore(subscribeHoveredHighlight, getHoveredHighlight);
+  if (hovered?.kind !== "citation" || hovered.path !== path) return null;
+  const rects =
+    hovered.page === page
+      ? hovered.rects
+      : hovered.secondPage?.page === page
+        ? hovered.secondPage.rects
+        : null;
+  if (!rects || rects.length === 0) return null;
+  return <CitationHighlight path={path} page={page} rects={rects} />;
+});
 
 /** A double-click that asks for smart zoom rather than for a word (see `onDoubleClick`). */
 export function wantsSmartZoom(e: { altKey: boolean; target: EventTarget | null }): boolean {

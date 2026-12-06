@@ -142,10 +142,43 @@ export function compactRunMessages<M extends ModelMessageLike>(
     set.add(site.part);
   });
 
-  if (byMessage.size === 0) return messages;
+  // Also prune stale `look` image user turns older than the latest 2 image turns
+  // so multi-figure runs do not accumulate megabytes of base64 images (42.0).
+  const lookImageTurns: number[] = [];
+  messages.forEach((m, mi) => {
+    if (m.role !== "user" || !Array.isArray(m.content)) return;
+    const hasLookText = m.content.some(
+      (p) =>
+        p &&
+        typeof p === "object" &&
+        (p as { type?: string }).type === "text" &&
+        typeof (p as { text?: string }).text === "string" &&
+        /^Page \d+ as requested by look\.$/.test((p as { text: string }).text),
+    );
+    const hasImage = m.content.some(
+      (p) => p && typeof p === "object" && (p as { type?: string }).type === "image",
+    );
+    if (hasLookText && hasImage) lookImageTurns.push(mi);
+  });
+  const pruneLookTurns = new Set<number>(
+    lookImageTurns.length > 2 ? lookImageTurns.slice(0, lookImageTurns.length - 2) : [],
+  );
+
+  if (byMessage.size === 0 && pruneLookTurns.size === 0) return messages;
 
   let changed = false;
   const next = messages.map((message, mi) => {
+    if (pruneLookTurns.has(mi) && Array.isArray(message.content)) {
+      const label = message.content.find(
+        (p) => p && typeof p === "object" && (p as { type?: string }).type === "text",
+      ) as { text?: string } | undefined;
+      const pageNum = label?.text?.match(/^Page (\d+)/)?.[1] ?? "?";
+      changed = true;
+      return {
+        ...message,
+        content: [{ type: "text", text: `[Page ${pageNum} image previously viewed — call look again if needed.]` }],
+      } as M;
+    }
     const parts = byMessage.get(mi);
     if (!parts || !Array.isArray(message.content)) return message;
     let messageChanged = false;

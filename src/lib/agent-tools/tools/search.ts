@@ -9,13 +9,31 @@ import { activeFindings } from "../../finding-store";
 import * as R from "../reading";
 import type { ReadBudget } from "../reading";
 
+import { buildKnowledgeGraph } from "../../../document/knowledge-graph";
+import { tokenize } from "../../ranked-search";
+import { parsePages } from "./read";
+
 /** The `search` tool. Everything shared with the other five lives in ../reading. */
-type Source = "text" | "note" | "mark" | "record";
+type Source = "text" | "note" | "mark" | "record" | "definition" | "table";
+
+function matchesQueryTokens(hay: string, query: string): boolean {
+  const lower = hay.toLowerCase();
+  const qLower = query.toLowerCase();
+  if (lower.includes(qLower)) return true;
+  const qTokens = [...new Set(tokenize(query, { joinCjkSpaces: false }))];
+  if (qTokens.length === 0) return false;
+  const hTokens = new Set(tokenize(hay, { joinCjkSpaces: true }));
+  let matched = 0;
+  for (const t of qTokens) {
+    if (hTokens.has(t)) matched += 1;
+  }
+  return matched >= Math.max(1, Math.ceil(qTokens.length * 0.6));
+}
 
 /**
- * The `search` tool (v33). Local and free, so never refused for budget; each hit
+ * The `search` tool (v33/42.0). Local and free, so never refused for budget; each hit
  * says where it came from — the page's text, a note written on the PDF, the
- * reader's mark, or the record — as a field, and `in` narrows to some of them.
+ * reader's marks, the record, defined terms, or tables — and `in` / `pages` narrow it.
  */
 export function createSearchTool(
   budget: ReadBudget,
@@ -23,8 +41,8 @@ export function createSearchTool(
 ) {
   return tool({
       description:
-        "Find words in the document: its text, notes written on the PDF, the reader's marks and the record. " +
-        "Pass `query` or up to 5 `queries`; `truncated` means more hits exist.",
+        "Find words in the document: its text, notes written on the PDF, the reader's marks, the record, defined terms, and tables. " +
+        "Pass `query` or up to 5 `queries`; optionally narrow with `in` or `pages` (e.g. \"10-40\"). `truncated` means more hits exist.",
       inputSchema: z.object({
         query: z.string().min(1).optional(),
         queries: z
@@ -34,10 +52,14 @@ export function createSearchTool(
           .optional()
           .describe("Up to 5 synonyms or terms to search in one call"),
         in: z
-          .array(z.enum(["text", "note", "mark", "record"]))
+          .array(z.enum(["text", "note", "mark", "record", "definition", "table"]))
           .min(1)
           .optional()
           .describe("Where to look (default everywhere)"),
+        pages: z
+          .union([z.number().int().min(1), z.string().min(1), z.array(z.number().int().min(1)).min(1)])
+          .optional()
+          .describe('Optional page range to restrict search, e.g. "10-40"'),
         maxResults: z
           .number()
           .int()
@@ -49,11 +71,14 @@ export function createSearchTool(
       contextSchema: R.docToolContextSchema,
       execute: R.bindToolExecute(
         () => budget.gen,
-        async ({ query, queries, in: scope, maxResults = R.DEFAULT_SEARCH_HITS }, options, runGen) => {
+        async ({ query, queries, in: scope, pages: pageScope, maxResults = R.DEFAULT_SEARCH_HITS }, options, runGen) => {
           const path = R.activeDocPath(options);
           await waitForDocumentExtraction(path);
           const doc = R.requireLoadedDoc(path);
-          const wants = (s: Source) => !scope || scope.includes(s);
+          const wants = (s: Source) =>
+            !scope ? s !== "definition" && s !== "table" : scope.includes(s);
+          const wantsDefinitions = !scope || scope.includes("definition");
+          const wantsTables = scope?.includes("table") ?? false;
           const terms = [
             ...(query ? [query] : []),
             ...(queries ?? []),
@@ -64,39 +89,69 @@ export function createSearchTool(
           if (terms.length === 0) {
             return { hits: [], truncated: false };
           }
-          const pages = docCache.getPages(path);
+          const allPages = docCache.getPages(path);
+          const allowedPages =
+            pageScope !== undefined
+              ? new Set(parsePages(pageScope, doc.totalPages || allPages.length)?.pages ?? [])
+              : null;
+          const pages = allowedPages ? allPages.filter((p) => allowedPages.has(p.page)) : allPages;
           // Bookmarks order a long document's exact hits and label each with its section (38.0).
           const sections = R.resolveOutline(doc);
+          const graph = wantsDefinitions || wantsTables ? buildKnowledgeGraph(allPages, sections) : null;
           const seenAcrossTerms = new Set<string>();
           // Each term's hits, then taken in turn: a second term is not crowded out by the first (v31.3).
           type Hit = AgentSearchHit & { in: Source };
           const perTerm: Hit[][] = [];
           for (const term of terms) {
             const termHits: Hit[] = [];
+            if (wantsDefinitions && graph) {
+              for (const d of graph.definitions) {
+                if (allowedPages && !allowedPages.has(d.page)) continue;
+                if (!matchesQueryTokens(`${d.term} ${d.snippet}`, term)) continue;
+                const snippet = `[Defined: ${d.term}] ${d.snippet}`.slice(0, 180);
+                const key = `${d.page}:def:${d.term.toLowerCase()}`;
+                if (seenAcrossTerms.has(key)) continue;
+                seenAcrossTerms.add(key);
+                termHits.push({ page: d.page, snippet, in: "definition" });
+              }
+            }
+            if (wantsTables && graph) {
+              for (const t of graph.tables) {
+                if (allowedPages && !allowedPages.has(t.page)) continue;
+                const hay = [t.title, t.banner, ...t.columns].filter(Boolean).join(" | ");
+                if (!matchesQueryTokens(hay, term)) continue;
+                const snippet = `[Table] ${hay}`.slice(0, 180);
+                const key = `${t.page}:tbl:${snippet}`;
+                if (seenAcrossTerms.has(key)) continue;
+                seenAcrossTerms.add(key);
+                termHits.push({ page: t.page, snippet, in: "table" });
+              }
+            }
             if (wants("text")) for (const h of searchForAgent(pages, term, maxResults + 1, sections)) {
               const key = `${h.page}:${h.snippet}`;
               if (terms.length > 1 && seenAcrossTerms.has(key)) continue;
               seenAcrossTerms.add(key);
               termHits.push({ ...h, in: "text" });
             }
-            // Also search third-party PDF annotations / sticky notes / form values (29.0).
-            const lower = term.toLowerCase();
+            // Also search third-party PDF annotations / sticky notes / form values (29.0/42.0).
             if (wants("note")) for (const a of doc.annotations ?? []) {
+              if (allowedPages && !allowedPages.has(a.page)) continue;
               const hay = `${a.quoted ?? ""} ${a.contents ?? ""}`.trim();
-              if (!hay || !hay.toLowerCase().includes(lower)) continue;
+              if (!hay || !matchesQueryTokens(hay, term)) continue;
               const snippet = `[${a.subtype}${a.author ? ` · ${a.author}` : ""}] ${hay}`.slice(0, 180);
               const key = `${a.page}:annot:${snippet}`;
               if (seenAcrossTerms.has(key)) continue;
               seenAcrossTerms.add(key);
               termHits.push({ page: a.page, snippet, in: "note" });
             }
-            // And the reader's own marks and the record: what they and the assistant noted is searchable too (v32).
+            // And the reader's own marks and the record: token-scored for multi-word queries (42.0).
             const notes = [
               ...(wants("mark") ? getMarks(path).map((m) => ({ page: m.page, tag: "mark" as const, hay: [m.text, m.note].filter(Boolean).join(" — ") })) : []),
               ...(wants("record") ? activeFindings(path).map((f) => ({ page: f.pages[0]!, tag: "record" as const, hay: f.claim })) : []),
             ];
             for (const n of notes) {
-              if (!n.hay || !n.hay.toLowerCase().includes(lower)) continue;
+              if (allowedPages && !allowedPages.has(n.page)) continue;
+              if (!n.hay || !matchesQueryTokens(n.hay, term)) continue;
               const snippet = n.hay.slice(0, 180);
               const key = `${n.page}:${n.tag}:${snippet}`;
               if (seenAcrossTerms.has(key)) continue;

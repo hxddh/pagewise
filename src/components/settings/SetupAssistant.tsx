@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import { useI18n } from "../../i18n";
 import { formatLlmError, testConnection } from "../../lib/llm";
+import { modelFetch } from "../../lib/model-fetch";
 import { loadProviderSettings, saveProviderProfile, setActiveProvider } from "../../lib/settings";
 import { isToolModel } from "../../lib/model-capabilities";
 import {
@@ -27,6 +28,22 @@ const SETUP_PROVIDERS: Array<Exclude<ProviderId, "custom">> = [
   "ollama",
 ];
 
+async function probeOllamaModels(baseUrl: string, signal: AbortSignal): Promise<string[]> {
+  try {
+    const origin = (baseUrl || "http://127.0.0.1:11434").replace(/\/v1\/?$/, "").replace(/\/+$/, "");
+    const res = await modelFetch({ provider: "ollama", apiKey: "" })(`${origin}/api/tags`, {
+      method: "GET",
+      signal,
+    });
+    if (!res.ok) return [];
+    const data = (await res.json()) as { models?: Array<{ name?: string }> };
+    if (!Array.isArray(data.models)) return [];
+    return data.models.map((m) => (typeof m.name === "string" ? m.name.trim() : "")).filter(Boolean);
+  } catch {
+    return [];
+  }
+}
+
 export function SetupAssistant({ onDone, onSkip, onSaveError, onRefreshConnection }: SetupAssistantProps) {
   const { t } = useI18n();
   const [provider, setProvider] = useState<ProviderId>("deepseek");
@@ -37,6 +54,7 @@ export function SetupAssistant({ onDone, onSkip, onSaveError, onRefreshConnectio
   const [baseURL, setBaseURL] = useState("");
   const [model, setModel] = useState("");
   const [existing, setExisting] = useState<LlmSettings | null>(null);
+  const [ollamaModels, setOllamaModels] = useState<string[]>([]);
 
   useEffect(() => {
     let cancelled = false;
@@ -50,6 +68,27 @@ export function SetupAssistant({ onDone, onSkip, onSaveError, onRefreshConnectio
       cancelled = true;
     };
   }, [provider]);
+
+  useEffect(() => {
+    if (provider !== "ollama") {
+      setOllamaModels([]);
+      return;
+    }
+    const controller = new AbortController();
+    const timer = window.setTimeout(() => controller.abort(), 2000);
+    void probeOllamaModels(baseURL, controller.signal).then((found) => {
+      window.clearTimeout(timer);
+      if (controller.signal.aborted) return;
+      setOllamaModels(found);
+      if (found.length > 0) {
+        setModel((cur) => (cur && found.includes(cur) ? cur : found[0]!));
+      }
+    });
+    return () => {
+      window.clearTimeout(timer);
+      controller.abort();
+    };
+  }, [provider, baseURL]);
 
   const preset = provider !== "custom" ? PROVIDER_PRESETS[provider] : null;
   const effectiveModel = model || preset?.defaultModel || "";
@@ -168,17 +207,40 @@ export function SetupAssistant({ onDone, onSkip, onSaveError, onRefreshConnectio
               </Field>
             </>
           ) : (
-            <Field label={t("settings.model")} hint={t("settings.setupModelHint")}>
-              {({ id, "aria-describedby": describedBy }) => (
-                <Input
-                  id={id}
-                  aria-describedby={describedBy}
-                  className="settings-input"
-                  type="text"
-                  value={model}
-                  onChange={(e) => setModel(e.target.value)}
-                />
-              )}
+            <Field
+              label={t("settings.model")}
+              hint={
+                provider === "ollama" && ollamaModels.length > 0
+                  ? t("settings.ollamaDetected", { count: ollamaModels.length })
+                  : t("settings.setupModelHint")
+              }
+            >
+              {({ id, "aria-describedby": describedBy }) =>
+                provider === "ollama" && ollamaModels.length > 0 ? (
+                  <select
+                    id={id}
+                    aria-describedby={describedBy}
+                    className="settings-input settings-select"
+                    value={ollamaModels.includes(model) ? model : ollamaModels[0]}
+                    onChange={(e) => setModel(e.target.value)}
+                  >
+                    {ollamaModels.map((name) => (
+                      <option key={name} value={name}>
+                        {name}
+                      </option>
+                    ))}
+                  </select>
+                ) : (
+                  <Input
+                    id={id}
+                    aria-describedby={describedBy}
+                    className="settings-input"
+                    type="text"
+                    value={model}
+                    onChange={(e) => setModel(e.target.value)}
+                  />
+                )
+              }
             </Field>
           )}
         </div>

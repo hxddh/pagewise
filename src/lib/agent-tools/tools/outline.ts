@@ -16,9 +16,13 @@ import { mapTodo, sectionMap } from "../../section-map-build";
 import { sectionMapFor } from "../../section-map-store";
 import { MAP_MIN_PAGES, pageSpan, type MappedSection } from "../../../document/section-map";
 
+import { buildKnowledgeGraph } from "../../../document/knowledge-graph";
+import { parsePages } from "./read";
+
 /**
  * The `outline` tool: the document's structure and where things are. Local and
- * free, so never refused for budget (v33); facts only — no standing notes.
+ * free, so never refused for budget (v33/42.0); supports bookmark filtering and
+ * returns zero-LLM defined-term, cross-reference override, and table catalogs.
  */
 export function createOutlineTool(
   budget: ReadBudget,
@@ -27,9 +31,9 @@ export function createOutlineTool(
   return tool({
       description:
         "Document overview: the bookmark/section tree (title → page) when there is " +
-        "one, the total length, and which pages are densest, unreadable, or carry " +
-        "figures, tables, links or the reader's marks. Jump to a section with it, " +
-        "or plan reads of a large document.",
+        "one, the total length, table catalog, defined-term/override counts, and which pages " +
+        "are densest, unreadable, or carry figures, tables, links or marks. " +
+        "Use `filter`, `level`, or `pages` to drill into long bookmark trees.",
       inputSchema: z.object({
         previews: z
           .boolean()
@@ -45,11 +49,27 @@ export function createOutlineTool(
           .describe(
             "A one- or two-sentence summary of every section, with its pages: for a question about the whole of a long document. Built once with a model call per section, then kept for this document.",
           ),
+        filter: z
+          .string()
+          .min(1)
+          .optional()
+          .describe("Case-insensitive substring filter on bookmark titles (for >120 bookmarks)"),
+        level: z
+          .number()
+          .int()
+          .min(1)
+          .max(6)
+          .optional()
+          .describe("Only include bookmarks up to this heading depth (e.g. 1 or 2)"),
+        pages: z
+          .union([z.number().int().min(1), z.string().min(1), z.array(z.number().int().min(1)).min(1)])
+          .optional()
+          .describe('Only include bookmarks inside this page range, e.g. "100-200"'),
       }),
       contextSchema: R.docToolContextSchema,
       execute: R.bindToolExecute(
         () => budget.gen,
-        async ({ previews = false, pageStats = false, sections = false }, options, runGen) => {
+        async ({ previews = false, pageStats = false, sections = false, filter, level, pages: bookmarkPages }, options, runGen) => {
           const path = R.activeDocPath(options);
           // During fast-shell extraction the cache holds empty pages and no outline.
           await waitForDocumentExtraction(path);
@@ -69,19 +89,31 @@ export function createOutlineTool(
             .filter((p) => p.text.trim().length < MIN_INDEX_CHARS)
             .map((p) => p.page);
           const rawBookmarks = R.resolveOutline(doc);
+          const totalPages = doc.totalPages || pages.length;
+          const allowedBookmarkPages =
+            bookmarkPages !== undefined
+              ? new Set(parsePages(bookmarkPages, totalPages)?.pages ?? [])
+              : null;
+          const filterFold = filter?.trim().toLowerCase();
+          const filteredRaw = rawBookmarks.filter((b) => {
+            if (level !== undefined && b.level > level) return false;
+            if (allowedBookmarkPages && !allowedBookmarkPages.has(b.page)) return false;
+            if (filterFold && !b.title.toLowerCase().includes(filterFold)) return false;
+            return true;
+          });
           const bookmarks = doc.pageLabels
-            ? rawBookmarks.map((b) => {
+            ? filteredRaw.map((b) => {
                 const printedAs = R.printedLabel(doc, b.page);
                 return printedAs ? { ...b, printedAs } : b;
               })
-            : rawBookmarks;
+            : filteredRaw;
           const pageLabelsNote = describeLabels(doc.pageLabels ?? null);
+          const graph = buildKnowledgeGraph(pages, rawBookmarks);
           // The section map (38.0): returned whenever one is kept — it is free
           // then — and built when asked for, for a document long enough to need
           // one (39.0: a 5-page paper with 30 subheadings cost 30 calls). A kept
           // map with sections still unsummarised — a failure, the time budget,
           // pages OCR has read since — is finished by the next ask.
-          const totalPages = doc.totalPages || pages.length;
           const mapSource = { path, identity: doc.identity, stamp: doc.stamp, totalPages, pages, headings: rawBookmarks };
           let map: MappedSection[] | null = sectionMapFor(path, doc.identity, doc.stamp ?? "");
           let mapNote: string | undefined;
@@ -145,6 +177,18 @@ export function createOutlineTool(
             ...(statsOmitted > 0 ? { pageStatsOmitted: statsOmitted } : {}),
             ...(cappedBookmarks.length > 0 ? { bookmarks: cappedBookmarks } : {}),
             ...(bookmarksOmitted > 0 ? { bookmarksOmitted } : {}),
+            ...(graph.definitions.length > 0 ? { definedTermCount: graph.definitions.length } : {}),
+            ...(graph.overrideCount > 0 ? { crossRefOverrideCount: graph.overrideCount } : {}),
+            ...(graph.tables.length > 0
+              ? {
+                  tableCatalog: graph.tables.slice(0, 15).map((t) => ({
+                    page: t.page,
+                    ...(t.title ? { title: t.title } : {}),
+                    ...(t.banner ? { banner: t.banner } : {}),
+                    columns: t.columns.slice(0, 6),
+                  })),
+                }
+              : {}),
             ...(map && map.length > 0
               ? {
                   sectionMap: map.map((m) => ({

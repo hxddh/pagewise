@@ -492,20 +492,55 @@ pub fn save_annotated<W: std::io::Write>(
     password: Option<&str>,
     out: &mut W,
 ) -> Result<usize, String> {
-    if let Some(prev) = incremental_base(bytes) {
-        let mut edited = prev.clone();
-        let written = annotate_document(&mut edited, annotations, unix_now())?;
-        let mut update = IncrementalDocument::create_from(bytes.to_vec(), prev);
-        // What the annotation pass changed or added; what it deleted (PageWise's
-        // own earlier annotations) stays in the earlier revision, unreferenced.
-        let changed: Vec<(ObjectId, Object)> = edited
+    if let Some(mut doc) = incremental_base(bytes) {
+        // Snapshot only page dictionaries and indirect `/Annots` arrays before
+        // annotating instead of deep-cloning the entire parsed PDF (which doubled
+        // memory on 200 MiB documents, 42.0).
+        let prev_max_id = doc.max_id;
+        let page_ids: Vec<ObjectId> = doc.get_pages().into_values().collect();
+        let mut orig_objects: std::collections::HashMap<ObjectId, Object> =
+            std::collections::HashMap::with_capacity(page_ids.len() * 2);
+        for pid in &page_ids {
+            if let Ok(obj) = doc.get_object(*pid) {
+                orig_objects.insert(*pid, obj.clone());
+                if let Ok(dict) = obj.as_dict() {
+                    if let Ok(Object::Reference(annots_id)) = dict.get(b"Annots") {
+                        if let Ok(annots_obj) = doc.get_object(*annots_id) {
+                            orig_objects.insert(*annots_id, annots_obj.clone());
+                        }
+                    }
+                }
+            }
+        }
+        let written = annotate_document(&mut doc, annotations, unix_now())?;
+        let new_max_id = doc.max_id;
+        let mut changed: Vec<(ObjectId, Object)> = Vec::new();
+        // Collect newly created annotation objects (`id.0 > prev_max_id`).
+        let new_ids: Vec<ObjectId> = doc
             .objects
-            .iter()
-            .filter(|(id, obj)| update.get_prev_documents().objects.get(id) != Some(obj))
-            .map(|(id, obj)| (*id, obj.clone()))
+            .keys()
+            .copied()
+            .filter(|id| id.0 > prev_max_id)
             .collect();
+        for id in new_ids {
+            if let Some(obj) = doc.objects.remove(&id) {
+                changed.push((id, obj));
+            }
+        }
+        // Collect mutated page/Annots objects and restore `doc` back to `prev`.
+        for (id, orig) in orig_objects {
+            if let Some(cur) = doc.objects.get(&id) {
+                if cur != &orig {
+                    changed.push((id, cur.clone()));
+                }
+            }
+            doc.objects.insert(id, orig);
+        }
+        doc.max_id = prev_max_id;
+
+        let mut update = IncrementalDocument::create_from(bytes.to_vec(), doc);
         update.new_document.objects.extend(changed);
-        update.new_document.max_id = edited.max_id;
+        update.new_document.max_id = new_max_id;
         // The update's own section is a plain table or stream; a hybrid file's
         // pointer to its old stream belongs to the revision that has one.
         update.new_document.trailer.remove(b"XRefStm");

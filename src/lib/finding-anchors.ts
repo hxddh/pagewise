@@ -39,9 +39,9 @@ import { docCache } from "./doc-cache";
 import { ocrStandsInForTextLayer } from "./doc-text";
 import { MIN_INDEX_CHARS } from "./page-text-merge";
 import { locateQuoteAll, unionRect } from "./quote-locate";
-import { passageAround } from "./passage";
-import { unstatedQuantities } from "./quantities";
-import { locateAcrossOnPages, locateOnPage } from "./struck-runs";
+import { passageAround, tableSliceAround } from "./passage";
+import { evaluateClaimAgainstPassage } from "./citation-check";
+import { locateAcrossOnPagesWithItems, locateOnPage } from "./struck-runs";
 import type { Finding } from "./finding-store";
 import type { PdfRect, TextItemRect } from "./types";
 
@@ -207,8 +207,8 @@ async function resolvePlacement(path: string, finding: Finding): Promise<Finding
   let sawRecognised = false;
   for (const page of finding.pages) {
     const runs = await pageRuns(path, page);
-    // Among the runs as they are, or with the page's struck-out words taken out (v31 R-02).
-    const { outcome, items } = locateOnPage(path, page, runs.items, quote);
+    // Among active (unstruck) runs first on revised pages, falling back to raw runs flagged `struckOnly` (42.0).
+    const { outcome, items, struckOnly } = locateOnPage(path, page, runs.items, quote);
     if (outcome.status === "located") {
       const all = locateQuoteAll(items, quote);
       const candidates = all.length > 0 ? all : [outcome];
@@ -217,8 +217,13 @@ async function resolvePlacement(path: string, finding: Finding): Promise<Finding
         const bounds = unionRect(cand.rects);
         if (!bounds) continue;
         const anchor: FindingAnchor = { page, rects: cand.rects, bounds };
-        const passage = `${passageAround(items, cand.rects)}\n${quote}`;
-        const reasons = unstatedQuantities(finding.claim, passage).map((q) => q.text);
+        const passage = passageAround(items, cand.rects);
+        const tableSlice = tableSliceAround(items, cand.rects);
+        const reasons = evaluateClaimAgainstPassage(finding.claim, passage, quote, {
+          skipped: cand.skipped,
+          tableSlice,
+          struckOnly,
+        });
         if (reasons.length === 0) return { status: "located", anchor };
         if (!firstMismatch) firstMismatch = { anchor, reasons };
       }
@@ -249,18 +254,20 @@ async function resolvePlacement(path: string, finding: Finding): Promise<Finding
     const runsA = await pageRuns(path, pA);
     const runsB = await pageRuns(path, pB);
     if (runsA.items.length === 0 || runsB.items.length === 0) continue;
-    const cross = locateAcrossOnPages(path, pA, runsA.items, runsB.items, quote);
+    const cross = locateAcrossOnPagesWithItems(path, pA, runsA.items, runsB.items, quote);
     if (cross) {
-      const bounds = unionRect(cross.first.rects);
+      const bounds = unionRect(cross.located.first.rects);
       if (bounds) {
         const anchor: FindingAnchor = {
           page: pA,
-          rects: cross.first.rects,
+          rects: cross.located.first.rects,
           bounds,
-          secondPage: { page: pB, rects: cross.second.rects },
+          secondPage: { page: pB, rects: cross.located.second.rects },
         };
-        const passage = `${passageAround(runsA.items, cross.first.rects)}\n${passageAround(runsB.items, cross.second.rects)}\n${quote}`;
-        const reasons = unstatedQuantities(finding.claim, passage).map((q) => q.text);
+        const passage = `${passageAround(cross.itemsA, cross.located.first.rects)}\n${passageAround(cross.itemsB, cross.located.second.rects)}`;
+        const reasons = evaluateClaimAgainstPassage(finding.claim, passage, quote, {
+          struckOnly: cross.struckOnly,
+        });
         // Either page read poorly: the disagreement may be a misreading (v31 A7).
         if (reasons.length > 0 && (runsA.doubtful || runsB.doubtful)) return { status: "unconfirmed" };
         if (reasons.length > 0) {

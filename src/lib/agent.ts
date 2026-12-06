@@ -278,6 +278,7 @@ export function createDocAgent() {
   let runSettings: LlmSettings = DEFAULT_SETTINGS;
   let runReasoning: ReturnType<typeof resolveReasoning> = undefined;
   let runWholeDocAttached = false;
+  let runInitialEvidenceAttached = false;
   let runHasActiveDoc = false;
   /** Correction steps already answered with read room (see allowCorrectionReads). */
   let grantsSeen = 0;
@@ -322,11 +323,12 @@ export function createDocAgent() {
       const totalCeiling = stepCeilingAfterSteering(runMaxSteps + granted, stepNumber, steerCount);
       runMaxSteps = totalCeiling - granted;
 
-      // Any step that has document content in hand (or no active document at all, whole doc,
-      // a prior read/look, or a steer/citation-repair) may synthesize the final answer and keeps full effort (41.0).
+      // Any step that has document content in hand (no active doc, whole doc, attached viewing page
+      // or boxed region on Step 0, a prior read/look, or a steer/citation-repair) keeps full effort (41.0/42.0).
       const hasEvidence =
         !runHasActiveDoc ||
         runWholeDocAttached ||
+        runInitialEvidenceAttached ||
         steerArrived ||
         steps.some((s) =>
           (s.toolCalls ?? []).some(
@@ -389,6 +391,7 @@ export function createDocAgent() {
       // Facts about the reader's view, never a guess at what the question means: the
       // model decides whether it needs one page or the whole document (v33).
       const viewingPageAttached = !!viewCtx && viewCtx.viewingPage > 0 && opening.pages.includes(viewCtx.viewingPage);
+      runInitialEvidenceAttached = viewingPageAttached || !!region;
       let viewHint = viewCtx
         ? buildViewContextInstructions(viewCtx, { regionAttached: !!region, viewingPageAttached })
         : "";

@@ -29,8 +29,8 @@ import {
 } from "./citations";
 import type { PdfRect } from "./types";
 import { claimBefore, coCitationsBefore } from "./answer-tables";
-import { passageAround } from "./passage";
-import { unstatedQuantities } from "./quantities";
+import { passageAround, tableSliceAround, type TableSlice } from "./passage";
+import { quantities, statedIn, unstatedQuantities } from "./quantities";
 import { locateAcrossOnPagesWithItems, locateOnPage } from "./struck-runs";
 
 /**
@@ -43,6 +43,52 @@ const ELIDED_NEGATION_RE =
 /** Additive or non-restrictive phrases whose `not`/`without` does not reverse an obligation (41.0). */
 const NON_NEGATING_ELISION_RE =
   /\b(?:not\s+(?:only|merely|just|less\s+than|limited\s+to)|without\s+(?:limitation|limiting|prejudice))\b|不仅|不但|不止|不限于|包括但不限于|无限制/gi;
+
+/** Claim words acknowledging that the cited text was deleted/revised (42.0). */
+const REVISION_ACK_RE =
+  /\b(?:revised|deleted|struck(?:\s*-?\s*out)?|crossed\s+out|removed|replaced|previously|formerly|originally|changed\s+from|redline(?:d)?|prior\s+(?:version|draft)|superseded|omitted\s+in\s+the\s+revision)\b|修订|修改前|删除|删去|划掉|划除|原为|原条款|原本|改为|变更前|红线/i;
+
+/** Safe non-prohibitive uses of `no`/`not`/`without`/`无` stripped before clause negation checks (42.0). */
+const SAFE_CLAUSE_NEG_RE =
+  /\b(?:not\s+(?:only|merely|just|less\s+than|more\s+than|later\s+than|earlier\s+than|limited\s+to|to\s+exceed)|no\s+(?:later|less|more|fewer|earlier)\s+than|no\s+(?:further|additional)\s+(?:cost|charge|fee)|without\s+(?:limitation|limiting|prejudice|delay|prior\s+notice|charge))\b|无故障|不超过|不少于|不低于|不高于|不晚于|不限于|不止|不仅|无限制/gi;
+
+/** Hard prohibitive / exculpatory obligation predicates in a source clause (42.0). */
+const PROHIBITIVE_PREDICATE_RE =
+  /\b(?:shall\s+not|must\s+not|may\s+not|will\s+not\s+be\s+liable|is\s+not\s+liable|are\s+not\s+liable|not\s+responsible|no\s+warranty|without\s+warranty|non[- ]refundable|is\s+prohibited|are\s+prohibited|strictly\s+forbidden|never\s+be\s+liable|exempt\s+from\s+liability|disclaims?\s+all\s+warrant(?:y|ies))\b|不得|严禁|禁止|不承担(?:任何)?(?:责任|义务|赔偿)|不予退还|不可退还|概不负责|免除(?:其)?(?:责任|义务)/i;
+
+/** Broad negation/disclaimer recognition in a claim so any honest negative restatement passes (42.0). */
+const CLAIM_NEG_ACK_RE =
+  /\b(?:not|no|never|neither|nor|cannot|can't|won't|wouldn't|shouldn't|mustn't|prohibit\w*|forbid\w*|ban(?:ned|s)?|bar(?:red|s)?|disclaim\w*|waiv\w*|exempt\w*|exclud\w*|except|unless|without|non[- ]?refundable|lack\w*|absent|none|denied|refus\w*|restrict\w*|barring|as[- ]is)\b|不|无|未|免|非|禁|严禁|除外|除非|否|没|零/i;
+
+const UPPER_BOUND_RE =
+  /\b(?:at\s+most|up\s+to|not\s+to\s+exceed|no\s+more\s+than|not\s+more\s+than|maximum\s+of|capped\s+at|no\s+later\s+than|not\s+later\s+than)\b|不超过|至多|最多|上限|不晚于|不高于/i;
+const LOWER_BOUND_RE =
+  /\b(?:at\s+least|no\s+less\s+than|not\s+less\s+than|minimum\s+of|at\s+a\s+minimum|no\s+fewer\s+than|not\s+fewer\s+than)\b|不少于|不低于|至少|最少|下限/i;
+
+const PERIOD_TOKEN_RE =
+  /\b(?:FY\s*)?(19\d{2}|20\d{2})\b|(19\d{2}|20\d{2})年|\b(Q[1-4](?:\s*(?:FY\s*)?(?:19|20)?\d{2})?)\b|\b(H[12](?:\s*(?:FY\s*)?(?:19|20)?\d{2})?)\b/gi;
+
+const ROLE_PAIRS: ReadonlyArray<readonly [string, string]> = [
+  ["buyer", "seller"],
+  ["purchaser", "supplier"],
+  ["licensor", "licensee"],
+  ["lessor", "lessee"],
+  ["landlord", "tenant"],
+  ["borrower", "lender"],
+  ["client", "vendor"],
+  ["customer", "provider"],
+  ["party a", "party b"],
+  ["甲方", "乙方"],
+  ["买方", "卖方"],
+  ["采购方", "供应方"],
+  ["出租人", "承租人"],
+  ["许可方", "被许可方"],
+  ["借款人", "贷款人"],
+];
+
+function escapeRe(s: string): string {
+  return s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+}
 
 function elidedNegationsMissingFromClaim(skipped: readonly string[] | undefined, claim: string): string[] {
   if (!skipped?.length) return [];
@@ -61,10 +107,188 @@ function elidedNegationsMissingFromClaim(skipped: readonly string[] | undefined,
   return omitted;
 }
 
+function extractPeriods(text: string): string[] {
+  const out: string[] = [];
+  for (const m of text.normalize("NFKC").matchAll(PERIOD_TOKEN_RE)) {
+    const raw = (m[1] ?? m[2] ?? m[3] ?? m[4] ?? "").toUpperCase().replace(/\s+/g, " ").trim();
+    if (raw && !out.includes(raw)) out.push(raw);
+  }
+  return out;
+}
+
+/**
+ * Catch period/column swaps inside structured multi-period tables (e.g. claiming
+ * 2024's revenue figure as 2025's revenue, 42.0). Only fires when the claim
+ * names exactly ONE of the table's period columns, avoiding false positives on
+ * multi-period comparisons.
+ */
+function tableColumnMismatch(claim: string, slice: TableSlice | null | undefined): string[] {
+  if (!slice || slice.headers.length < 2) return [];
+  const colPeriods = slice.headers.map((h) => extractPeriods(h));
+  const distinctPeriods = [...new Set(colPeriods.flat())];
+  if (distinctPeriods.length < 2) return [];
+
+  const claimPeriods = extractPeriods(claim).filter((p) => distinctPeriods.includes(p));
+  if (claimPeriods.length !== 1) return [];
+  const namedPeriod = claimPeriods[0]!;
+  const namedIndices = colPeriods
+    .map((ps, idx) => (ps.includes(namedPeriod) ? idx : -1))
+    .filter((idx) => idx >= 0);
+  if (namedIndices.length === 0) return [];
+
+  const bannerPrefix = slice.banner ? `${slice.banner}\n` : "";
+  const namedText = `${bannerPrefix}${namedIndices.map((idx) => `${slice.headers[idx] ?? ""} ${slice.cells[idx] ?? ""}`).join(" ")}`;
+  const namedQs = quantities(namedText, { implicit: true });
+  // Also include scaled values when a table banner is present via unstatedQuantities.
+  const otherCols = colPeriods
+    .map((ps, idx) => ({ period: ps[0] ?? "", idx }))
+    .filter(({ idx, period }) => period && period !== namedPeriod && !namedIndices.includes(idx));
+  if (otherCols.length === 0) return [];
+
+  const namedYearNum = /^\d{4}$/.test(namedPeriod) ? Number(namedPeriod) : null;
+  const reasons: string[] = [];
+  for (const q of quantities(claim)) {
+    if (q.dimension === "date" || q.dimension === "quarter" || q.dimension === "clock") continue;
+    if (namedYearNum !== null && q.kind === "" && (q.dimension === null || q.dimension === "month") && q.value === namedYearNum) {
+      continue;
+    }
+    if (statedIn(q, namedQs) || unstatedQuantities(q.text, namedText).length === 0) continue;
+    // Check if this figure actually belongs to a different period column in the same row.
+    for (const other of otherCols) {
+      const otherText = `${bannerPrefix}${slice.headers[other.idx] ?? ""} ${slice.cells[other.idx] ?? ""}`;
+      if (unstatedQuantities(q.text, otherText).length === 0) {
+        reasons.push(`${q.text} (${other.period}, not ${namedPeriod})`);
+        break;
+      }
+    }
+  }
+  return reasons;
+}
+
+/** Isolate the source sentence (or local window around `quote`) inside `passage`. */
+function localClauseAroundQuote(passage: string, quote: string | null | undefined): string {
+  const normP = passage.normalize("NFKC");
+  const normQ = (quote ?? "").normalize("NFKC").trim();
+  if (!normQ) return normP;
+  const at = normP.toLowerCase().indexOf(normQ.toLowerCase().slice(0, 32));
+  if (at < 0) return normQ;
+  const SENT_END = /[。！？!?\n]/;
+  let start = at;
+  while (start > 0 && at - start < 120 && !SENT_END.test(normP[start - 1]!)) {
+    if (normP[start - 1] === "." && !/\d/.test(normP[start - 2] ?? "") && /\s/.test(normP[start] ?? "")) break;
+    start -= 1;
+  }
+  let end = Math.min(normP.length, at + normQ.length);
+  while (end < normP.length && end - (at + normQ.length) < 80 && !SENT_END.test(normP[end]!)) {
+    if (normP[end] === "." && !/\d/.test(normP[end - 1] ?? "") && /\s/.test(normP[end + 1] ?? "")) break;
+    end += 1;
+  }
+  return normP.slice(start, end);
+}
+
+/** Catch claims that drop a hard prohibitive/exculpatory negation from the quoted clause (42.0). */
+function clauseNegationMismatch(claim: string, passage: string, quote: string | null | undefined): string[] {
+  const normClaim = claim.normalize("NFKC");
+  if (CLAIM_NEG_ACK_RE.test(normClaim)) return [];
+  const local = localClauseAroundQuote(passage, quote).replace(SAFE_CLAUSE_NEG_RE, " ");
+  const m = PROHIBITIVE_PREDICATE_RE.exec(local);
+  if (!m) return [];
+  return [m[0]];
+}
+
+/** Catch upper/lower bound direction flips on the same stated quantity (42.0). */
+function boundDirectionMismatch(claim: string, passage: string, quote: string | null | undefined): string[] {
+  const local = localClauseAroundQuote(passage, quote);
+  const pUpper = UPPER_BOUND_RE.test(local);
+  const pLower = LOWER_BOUND_RE.test(local);
+  if (pUpper === pLower) return [];
+  const cUpper = UPPER_BOUND_RE.test(claim);
+  const cLower = LOWER_BOUND_RE.test(claim);
+  if (cUpper === cLower) return [];
+  if ((pUpper && cLower) || (pLower && cUpper)) {
+    // Confirm both sides talk about at least one shared quantity value.
+    const cQs = quantities(claim);
+    const pQs = quantities(local, { implicit: true });
+    if (cQs.some((q) => statedIn(q, pQs))) {
+      return [pUpper ? "upper bound flipped to lower" : "lower bound flipped to upper"];
+    }
+  }
+  return [];
+}
+
+function isActiveObligationSubject(text: string, role: string): boolean {
+  const isCjk = /[\u4e00-\u9fff]/.test(role);
+  const r = escapeRe(role);
+  if (isCjk) {
+    return new RegExp(`${r}(?:[（(][^）)]{1,12}[）)])?\\s*(?:应|应当|须|必须|负责|承担|支付|赔偿|保证|有权)`).test(text);
+  }
+  return new RegExp(
+    `\\b${r}\\b(?:\\s*\\([^)]{1,18}\\))?\\s+(?:shall|must|agrees?\\s+to|is\\s+(?:responsible|liable)\\s+for|bears?|pays?|has\\s+to|needs?\\s+to|will\\s+(?:pay|bear|reimburse|indemnify))`,
+    "i",
+  ).test(text);
+}
+
+/** Catch active-voice obligation swaps between binary contractual counterparties (42.0). */
+function roleSwapMismatch(claim: string, passage: string, quote: string | null | undefined): string[] {
+  const local = localClauseAroundQuote(passage, quote);
+  const normClaim = claim.normalize("NFKC");
+  const normLocal = local.normalize("NFKC");
+  for (const [a, b] of ROLE_PAIRS) {
+    const pA = isActiveObligationSubject(normLocal, a);
+    const pB = isActiveObligationSubject(normLocal, b);
+    if (pA === pB) continue;
+    const cA = isActiveObligationSubject(normClaim, a);
+    const cB = isActiveObligationSubject(normClaim, b);
+    if (cA === cB) continue;
+    if (pA && cB) return [`role swap: ${b} vs ${a}`];
+    if (pB && cA) return [`role swap: ${a} vs ${b}`];
+  }
+  return [];
+}
+
+export interface ClaimEvaluationOptions {
+  skipped?: readonly string[];
+  tableSlice?: TableSlice | null;
+  struckOnly?: boolean;
+  siblingNumericContext?: string;
+}
+
+/**
+ * Shared deterministic verification of a claim against its located source
+ * passage, quote, table slice, and redline status (42.0). Used by both answer
+ * citation verification (`withClaim`) and Record finding placement (`placeFinding`).
+ */
+export function evaluateClaimAgainstPassage(
+  claim: string,
+  passage: string,
+  quote: string | null | undefined,
+  options: ClaimEvaluationOptions = {},
+): string[] {
+  const reasons: string[] = [];
+  if (options.struckOnly && !REVISION_ACK_RE.test(claim)) {
+    reasons.push("struck-out text");
+  }
+  // Prefer the located passage (already stripped of struck-out runs on revised
+  // pages) over raw `quote` so a deleted figure inside a redline quote cannot
+  // silently validate a claim about active terms (42.0).
+  const baseContext = passage.trim().length > 0 ? passage : (quote ?? "");
+  const numericContext = `${baseContext}${options.siblingNumericContext ?? ""}`;
+  reasons.push(...unstatedQuantities(claim, numericContext).map((q) => q.text));
+  reasons.push(...elidedNegationsMissingFromClaim(options.skipped, claim));
+  reasons.push(...tableColumnMismatch(claim, options.tableSlice));
+  reasons.push(...clauseNegationMismatch(claim, passage, quote));
+  reasons.push(...boundDirectionMismatch(claim, passage, quote));
+  reasons.push(...roleSwapMismatch(claim, passage, quote));
+  return [...new Set(reasons)];
+}
+
 /**
  * A located check, read against the sentence it supports: `mismatch` when the
- * sentence states a number the passage around the quote does not (15.0), or
- * when an elided quote (`…`) omits a negation/exception absent from the claim (41.0).
+ * sentence states a number the passage around the quote does not (15.0), when
+ * an elided quote (`…`) omits a negation/exception absent from the claim (41.0),
+ * or when it quotes struck-out text without noting the revision, swaps table
+ * period columns, drops a hard prohibitive negation, flips a bound direction,
+ * or swaps binary contractual roles (42.0).
  * When a short quote appears more than once on the cited page, disambiguates
  * across all candidate passages on that page before flagging a mismatch.
  * When multiple citations co-sign the exact same claim span, verified (`located`)
@@ -83,7 +307,14 @@ export function withClaim(
   const candidates =
     check.candidates && check.candidates.length > 0
       ? check.candidates
-      : [{ rects: check.rects ?? [], passage: check.passage ?? "", ...(check.skipped ? { skipped: check.skipped } : {}) }];
+      : [
+          {
+            rects: check.rects ?? [],
+            passage: check.passage ?? "",
+            ...(check.skipped ? { skipped: check.skipped } : {}),
+            ...(check.tableSlice ? { tableSlice: check.tableSlice } : {}),
+          },
+        ];
 
   let siblingNumericContext = "";
   if (docPath && siblings && siblings.length > 0) {
@@ -98,15 +329,22 @@ export function withClaim(
 
   let firstReasons: string[] | null = null;
   for (const cand of candidates) {
-    const context = `${cand.passage}\n${quote ?? ""}`;
-    const reasons = [
-      ...unstatedQuantities(claim, `${context}${siblingNumericContext}`).map((q) => q.text),
-      ...elidedNegationsMissingFromClaim(cand.skipped, claim),
-    ];
+    const reasons = evaluateClaimAgainstPassage(claim, cand.passage, quote, {
+      skipped: cand.skipped,
+      tableSlice: cand.tableSlice,
+      struckOnly: check.struckOnly,
+      siblingNumericContext,
+    });
     if (reasons.length === 0) {
       return cand.passage === check.passage && cand.rects === check.rects
         ? check
-        : { ...check, rects: cand.rects, passage: cand.passage, skipped: cand.skipped };
+        : {
+            ...check,
+            rects: cand.rects,
+            passage: cand.passage,
+            skipped: cand.skipped,
+            tableSlice: cand.tableSlice,
+          };
     }
     if (firstReasons === null) firstReasons = reasons;
   }
@@ -161,9 +399,13 @@ export interface CitationCheck {
   passage?: string;
   /** Original words skipped by ellipses (`…`) in an elided quote (41.0). */
   skipped?: string[];
+  /** Column-aligned table header + cell slice when the quote lands in a table row (42.0). */
+  tableSlice?: TableSlice;
+  /** True when the quote matched only in struck-out / deleted redline runs (42.0). */
+  struckOnly?: boolean;
   /** Additional occurrences of the same quote on `page`, for disambiguating repeated cells/phrases. */
-  candidates?: Array<{ rects: PdfRect[]; passage: string; skipped?: string[] }>;
-  /** For `mismatch`: the sentence's numbers the passage does not state, as written. */
+  candidates?: Array<{ rects: PdfRect[]; passage: string; skipped?: string[]; tableSlice?: TableSlice }>;
+  /** For `mismatch`: the sentence's numbers/conditions the passage does not support, as written. */
   unstated?: string[];
   /**
    * Located in words OCR read poorly (v31 A7): a disagreement with the claim
@@ -318,17 +560,22 @@ async function resolve(
       continue;
     }
     if (runs.items.length === 0) emptyPage = true;
-    // Among the runs as they are, or with the page's struck-out words taken out (v31 R-02).
-    const { outcome, items } = locateOnPage(path, page, runs.items, c.quote);
+    // Among active (unstruck) runs first on revised pages, falling back to raw runs flagged `struckOnly` (42.0).
+    const { outcome, items, struckOnly } = locateOnPage(path, page, runs.items, c.quote);
     if (outcome.status === "located") {
       const all = locateQuoteAll(items, c.quote);
-      const candidates = all.map((m) => ({
-        rects: m.rects,
-        passage: passageAround(items, m.rects),
-        ...(m.skipped?.length ? { skipped: m.skipped } : {}),
-      }));
+      const candidates = all.map((m) => {
+        const tableSlice = tableSliceAround(items, m.rects);
+        return {
+          rects: m.rects,
+          passage: passageAround(items, m.rects),
+          ...(m.skipped?.length ? { skipped: m.skipped } : {}),
+          ...(tableSlice ? { tableSlice } : {}),
+        };
+      });
       const passage = candidates[0]?.passage ?? passageAround(items, outcome.rects);
       const skipped = candidates[0]?.skipped ?? outcome.skipped;
+      const tableSlice = candidates[0]?.tableSlice ?? tableSliceAround(items, outcome.rects) ?? undefined;
       return settled({
         status: "located",
         path,
@@ -336,6 +583,8 @@ async function resolve(
         rects: outcome.rects,
         passage,
         ...(skipped?.length ? { skipped } : {}),
+        ...(tableSlice ? { tableSlice } : {}),
+        ...(struckOnly ? { struckOnly: true } : {}),
         ...(candidates.length > 1 ? { candidates } : {}),
         ...(runs.doubtful ? { doubtful: true } : {}),
       });
@@ -364,6 +613,7 @@ async function resolve(
         rects: cross.located.first.rects,
         secondPage: { page: pB, rects: cross.located.second.rects },
         passage,
+        ...(cross.struckOnly ? { struckOnly: true } : {}),
         ...(runsA.doubtful || runsB.doubtful ? { doubtful: true } : {}),
       });
     }

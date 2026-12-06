@@ -134,7 +134,14 @@
     "unstrike": "恢复",
     "struck": "已划掉",
     "replaced": "已被修正",
-    "markHint": "高亮留存 —— 按 N 添加批注"
+    "markHint": "高亮留存 —— 按 N 添加批注",
+    "colorLabel": "高亮颜色",
+    "color": {
+      "yellow": "黄色",
+      "red": "红色（风险）",
+      "blue": "蓝色（疑问）",
+      "green": "绿色（重点）"
+    }
   },
   "gutter": {
     "label": "页边",
@@ -334,6 +341,7 @@
     "setupAdvanced": "高级",
     "setupNote": "模型会自动选择，之后可在设置中更改。",
     "setupModelHint": "除非你明确知道自己要用的模型，否则不用改。",
+    "ollamaDetected": "已检测到 {{count}} 个本机 Ollama 模型。",
     "customNeedsEndpoint": "Base URL 与模型 ID 都需要填写。",
     "updates": "更新",
     "checkForUpdates": "检查更新",
@@ -453,7 +461,16 @@
     "close": "关闭书库",
     "readTo": "读到第 {{page}} / {{total}} 页",
     "findingCount": "记录 {{count}} 条",
-    "openCount": "{{count}} 条待复核"
+    "openCount": "{{count}} 条待复核",
+    "searchPlaceholder": "跨文档搜索本地书库…",
+    "searching": "正在搜索本地书库…",
+    "searchResults": "在本地书库中找到 {{count}} 条匹配",
+    "searchNoMatch": "未找到匹配的页面、记录或留存内容。",
+    "hitSource": {
+      "page": "正文",
+      "record": "记录",
+      "mark": "留存"
+    }
   },
   "record": {
     "tabChat": "对话",
@@ -480,7 +497,48 @@
     "bodyOf": "这条结论所来自的完整回答",
     "keepShort": "留存",
     "keptShort": "已留存",
-    "deleteFinding": "彻底删除"
+    "deleteFinding": "彻底删除",
+    "viewList": "切换为列表视图",
+    "viewMatrix": "切换为结构化矩阵视图",
+    "filterByStatus": "按状态筛选",
+    "filter": {
+      "all": "全部",
+      "check": "待核对",
+      "risk": "风险项",
+      "confirmed": "已核对"
+    },
+    "verdict": {
+      "ok": "正常",
+      "risk": "风险",
+      "missing": "缺失",
+      "info": "信息"
+    },
+    "confirmAll": "批量确认全部已定位条目",
+    "confirmAllShort": "批量确认 {{count}}",
+    "confirmedBatchToast": "已批量确认 {{count}} 条核对记录",
+    "exportCsv": "将记录导出为 CSV",
+    "exportJson": "将记录导出为 JSON",
+    "exportedToast": "记录已导出为 {{format}}",
+    "draftFromRecord": "起草备忘录",
+    "colGroup": "分组",
+    "colItem": "核查项",
+    "colVerdict": "结论级别",
+    "colValue": "核查结果",
+    "colPages": "页码",
+    "colEvidence": "原文依据"
+  },
+  "playbooks": {
+    "title": "核查清单",
+    "contractRisk": "合同风险审阅",
+    "contractRiskDesc": "8 项必查：金额标的、付款违约、责任上限与除外、赔偿、解除、隐私、SLA、管辖。",
+    "financialFigures": "财报核心指标提取",
+    "financialFiguresDesc": "6 项必查：营收增速、毛利/营业利润、净利润/EPS、现金流、指引风险、单位口径。",
+    "paperCritique": "学术论文精读评估",
+    "paperCritiqueDesc": "5 项必查：核心主张、方法设计、数据集与基线、核心量化结果、局限与失效场景。",
+    "customTitle": "自定义核查清单",
+    "customDesc": "用户自定义的 Markdown 核查清单。",
+    "customPlaceholder": "粘贴自定义清单（每行一项，如 - [ ] 解除合同通知期限）…",
+    "runCustom": "执行自定义清单"
   },
   "annotations": {
     "byAuthor": "{{author}}：{{text}}",
@@ -489,11 +547,18 @@
     "finding": "结论（PageWise）",
     "mark": "留存",
     "foundOnPage": "PageWise 已在第 {{page}} 页找到原文",
-    "confirmed": "读者已核对"
+    "confirmed": "读者已核对",
+    "askAi": "就这条批注问 AI",
+    "askPrompt": "关于第 {{page}} 页的 PDF 原有批注（「{{text}}」）：请解释其上下文，并核对周围原文是否支持该意见。",
+    "keepToRecord": "留存到记录",
+    "keptToast": "已将该批注留存到记录"
   },
   "cite": {
     "keepVerified": "只留存已核对的句子（{{count}}）",
     "keptVerified": "已将 {{count}} 句已核对内容留存到记录",
+    "verifyStrip": "逐条核对引文（{{count}}）",
+    "verifyPrev": "上一条引文",
+    "verifyNext": "下一条引文",
     "tallyLevel": {
       "verified": "{{count}} 句已核对",
       "check": "{{count}} 句请看原页",
@@ -505,6 +570,11 @@
     "popover": {
       "label": "这条引文为什么被标出",
       "quoted": "标注出自第 {{pages}} 页",
+      "claimSays": "回答表述",
+      "passageSays": "第 {{page}} 页原文段落",
+      "jumpToPage": "跳到第 {{page}} 页核对",
+      "reconcile": "让助手核对并修正",
+      "reconcilePrompt": "第 {{pages}} 页中，你的表述「{{claim}}」被标出异常（{{reasons}}）。请重读第 {{pages}} 页原文，修正该表述或附精确原文说明差异原因。",
       "search": "在文档里搜这段话",
       "ask": "让助手重新引用",
       "open": "仍然打开这一页",

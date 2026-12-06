@@ -1,10 +1,12 @@
-import { memo, useCallback } from "react";
+import { memo, useCallback, useEffect, useState } from "react";
 import { X } from "lucide-react";
 import { useI18n } from "../i18n";
+import { searchLibrary, type LibrarySearchHit } from "../lib/library-search";
 import type { RecentFile } from "../lib/recent-files";
 import { RecentFilesList } from "./RecentFilesList";
 import { Modal } from "./ui/Modal";
 import { Button } from "./ui/Button";
+import { Input } from "./ui/Field";
 
 interface RecentFilesDrawerProps {
   open: boolean;
@@ -13,7 +15,7 @@ interface RecentFilesDrawerProps {
   opening?: boolean;
   onClose: () => void;
   onOpenFile: () => void;
-  onOpenRecent: (path: string) => void;
+  onOpenRecent: (path: string, page?: number) => void;
   onRemoveRecent: (path: string) => void;
 }
 
@@ -28,13 +30,57 @@ function RecentFilesDrawerInner({
   onRemoveRecent,
 }: RecentFilesDrawerProps) {
   const { t } = useI18n();
+  const [query, setQuery] = useState("");
+  const [hits, setHits] = useState<LibrarySearchHit[]>([]);
+  const [searching, setSearching] = useState(false);
 
   const requestClose = useCallback(() => onClose(), [onClose]);
 
-  const handleOpenRecent = (path: string) => {
+  useEffect(() => {
+    if (!open) {
+      setQuery("");
+      setHits([]);
+      setSearching(false);
+    }
+  }, [open]);
+
+  useEffect(() => {
+    const trimmed = query.trim();
+    if (!open || trimmed.length < 2) {
+      setHits([]);
+      setSearching(false);
+      return;
+    }
+    let cancelled = false;
+    setSearching(true);
+    const timer = window.setTimeout(() => {
+      void searchLibrary(trimmed, 24).then(
+        (res) => {
+          if (!cancelled) {
+            setHits(res);
+            setSearching(false);
+          }
+        },
+        () => {
+          if (!cancelled) {
+            setHits([]);
+            setSearching(false);
+          }
+        },
+      );
+    }, 150);
+    return () => {
+      cancelled = true;
+      window.clearTimeout(timer);
+    };
+  }, [open, query]);
+
+  const handleOpenRecent = (path: string, page?: number) => {
     onClose();
-    onOpenRecent(path);
+    onOpenRecent(path, page);
   };
+
+  const showingSearch = query.trim().length >= 2;
 
   return (
     <Modal
@@ -66,16 +112,62 @@ function RecentFilesDrawerInner({
         {opening ? t("sidebar.opening") : t("sidebar.openDocument")}
       </Button>
 
-      <div className="library-drawer-body document-library">
-        <p className="library-section-label">{t("sidebar.recent")}</p>
-        <RecentFilesList
-          files={recentFiles}
-          layout="drawer"
-          activePath={activePath}
-          opening={opening}
-          onOpen={handleOpenRecent}
-          onRemove={onRemoveRecent}
+      <div className="library-search-wrap">
+        <Input
+          type="search"
+          size="sm"
+          className="library-search-input"
+          value={query}
+          placeholder={t("library.searchPlaceholder")}
+          aria-label={t("library.searchPlaceholder")}
+          onChange={(e) => setQuery(e.target.value)}
         />
+      </div>
+
+      <div className="library-drawer-body document-library">
+        {showingSearch ? (
+          <>
+            <p className="library-section-label">
+              {searching ? t("library.searching") : t("library.searchResults", { count: hits.length })}
+            </p>
+            {hits.length === 0 && !searching ? (
+              <p className="library-search-empty">{t("library.searchNoMatch")}</p>
+            ) : (
+              <ul className="library-search-list">
+                {hits.map((hit) => (
+                  <li key={`${hit.path}#${hit.page}#${hit.source}`}>
+                    {/* raw-button: a multi-line library search hit card inside the drawer */}
+                    <button
+                      type="button"
+                      className="library-search-hit"
+                      onClick={() => handleOpenRecent(hit.path, hit.page)}
+                    >
+                      <span className="library-search-hit-head">
+                        <span className="library-search-hit-name">{hit.name}</span>
+                        <span className="library-search-hit-meta">
+                          {t(`library.hitSource.${hit.source}`)} · p.{hit.page}
+                        </span>
+                      </span>
+                      <span className="library-search-hit-snippet">{hit.snippet}</span>
+                    </button>
+                  </li>
+                ))}
+              </ul>
+            )}
+          </>
+        ) : (
+          <>
+            <p className="library-section-label">{t("sidebar.recent")}</p>
+            <RecentFilesList
+              files={recentFiles}
+              layout="drawer"
+              activePath={activePath}
+              opening={opening}
+              onOpen={(path) => handleOpenRecent(path)}
+              onRemove={onRemoveRecent}
+            />
+          </>
+        )}
       </div>
     </Modal>
   );

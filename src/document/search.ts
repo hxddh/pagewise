@@ -57,7 +57,11 @@ function rawSearch(
   const exactScan = Math.max(EXACT_SCAN, pages.length * 4);
   const exact = searchDocumentPages(pages, query, exactScan, true);
   if (exact.length === 0) {
-    return rankPages(pages, query, limit).map((h) => ({ page: h.page, snippet: h.snippet, match: "terms" as const }));
+    return rankPages(pages, query, limit, sections).map((h) => ({
+      page: h.page,
+      snippet: h.snippet,
+      match: "terms" as const,
+    }));
   }
   const byPage = new Map<number, AgentSearchHit[]>();
   for (const h of exact) {
@@ -65,7 +69,7 @@ function rawSearch(
     list.push({ page: h.page, snippet: h.snippet });
     byPage.set(h.page, list);
   }
-  const ranked = rankPages(pages, query, pages.length);
+  const ranked = rankPages(pages, query, pages.length, sections);
   const relevance = new Map(ranked.map((h) => [h.page, h.score]));
   const textOf = new Map(pages.map((p) => [p.page, p.text]));
   const q = fold(query);
@@ -90,12 +94,14 @@ function rawSearch(
     }
     if (!added) break;
   }
-  // When exact phrase matches appear on very few pages (e.g. a single footnote),
-  // supplement with non-overlapping BM25 hits so paraphrased governing clauses
-  // are never hidden behind one incidental mention (41.0).
-  if (byPage.size < 4 && out.length < limit) {
+  // Supplement with non-overlapping high-scoring BM25 pages when exact hits are
+  // sparse or still leave room, so paraphrased governing clauses are never hidden
+  // behind a handful of incidental footnotes or ToC mentions (41.0/42.0).
+  const topScore = ranked[0]?.score ?? 0;
+  if (out.length < limit && topScore > 0) {
+    const minScore = byPage.size < 4 ? 0 : topScore * 0.55;
     for (const h of ranked) {
-      if (byPage.has(h.page)) continue;
+      if (byPage.has(h.page) || h.score < minScore) continue;
       out.push({ page: h.page, snippet: h.snippet, match: "terms" as const });
       if (out.length >= limit) break;
     }

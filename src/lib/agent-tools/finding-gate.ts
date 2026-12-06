@@ -13,10 +13,15 @@ import { findingsLoaded } from "../finding-store";
  *
  * Returns why the claim was refused, for the model to correct, or null.
  */
-export async function untraceable(
+export interface TraceabilityRefusal {
+  reason: string;
+  mismatch?: string[];
+}
+
+export async function checkTraceable(
   path: string,
   draft: { pages: number[]; claim: string; evidence?: string; stamp: string },
-): Promise<string | null> {
+): Promise<TraceabilityRefusal | null> {
   const quote = (draft.evidence ?? "").trim();
   const pages = docCache.getPages(path);
   const hasText = draft.pages.some(
@@ -24,7 +29,10 @@ export async function untraceable(
   );
   if (!quote) {
     return hasText
-      ? "not recorded: quote the cited page's own words in `evidence`, so the reader can see them on the page"
+      ? {
+          reason:
+            "not recorded: quote the cited page's own words in `evidence`, so the reader can see them on the page",
+        }
       : null;
   }
   const probe: Finding = {
@@ -36,9 +44,27 @@ export async function untraceable(
     stamp: draft.stamp,
   };
   const placement = await placeFinding(path, probe).catch(() => null);
-  return placement?.status === "absent"
-    ? "not recorded: `evidence` is not on the cited page(s) word for word — quote the page exactly, or cite the page that has it"
-    : null;
+  if (placement?.status === "absent") {
+    return {
+      reason:
+        "not recorded: `evidence` is not on the cited page(s) word for word — quote the page exactly, or cite the page that has it",
+    };
+  }
+  if (placement?.status === "mismatch") {
+    const detail = placement.unstated?.length ? ` (${placement.unstated.join(", ")})` : "";
+    return {
+      reason: `not recorded: \`claim\` disagrees with the cited passage${detail} — verify the exact wording and figures before recording`,
+      mismatch: placement.unstated ?? [],
+    };
+  }
+  return null;
+}
+
+export async function untraceable(
+  path: string,
+  draft: { pages: number[]; claim: string; evidence?: string; stamp: string },
+): Promise<string | null> {
+  return (await checkTraceable(path, draft))?.reason ?? null;
 }
 
 /**

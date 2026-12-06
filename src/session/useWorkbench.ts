@@ -29,6 +29,7 @@ import {
   updateRecentProgress,
   type RecentFile,
 } from "../lib/recent-files";
+import { seedSampleFindings } from "../lib/playbooks";
 import { checkRecentPaths, openSampleDocument, pickDocument } from "../lib/allowed-paths";
 import { classifyOpenError, openErrorMessage } from "../lib/open-error";
 import { invokeCmd } from "../lib/invoke-cmd";
@@ -84,7 +85,7 @@ export interface Workbench {
     recentFiles: RecentFile[];
     openFileDialog: () => void;
     openSample: () => void;
-    openPath: (path: string) => void;
+    openPath: (path: string, targetPage?: number) => void;
     removeRecent: (path: string) => Promise<void>;
   };
   assistant: {
@@ -574,7 +575,10 @@ export function useWorkbench(): Workbench {
               loadFindings(doc.path, doc.identity).then((f) => (void restoreEvidence(doc.path), f)),
             ])
           )[1];
-        void prewarmPlacements(doc.path, findings);
+        if (findings.length === 0) {
+          seedSampleFindings(doc.path, doc.stamp ?? "", locale);
+        }
+        void prewarmPlacements(doc.path, getFindings(doc.path));
         if (!isSilentHotReload) {
           chatHydrateRef.current = { path: doc.path, messages };
           setChatHydrateNonce((n) => n + 1);
@@ -801,8 +805,16 @@ export function useWorkbench(): Workbench {
   }, [watchedPath, watchedStamp]);
 
   const openPath = useCallback(
-    (path: string) => {
-      void switchDocument(path);
+    (path: string, targetPage?: number) => {
+      if (targetPage && targetPage >= 1 && !loadingRef.current && documentRef.current?.path === path) {
+        setPreviewPage(Math.min(targetPage, Math.max(1, documentRef.current.totalPages)));
+        return;
+      }
+      void switchDocument(path).then(() => {
+        if (targetPage && targetPage >= 1 && documentRef.current?.path === path) {
+          setPreviewPage(Math.min(targetPage, Math.max(1, documentRef.current.totalPages)));
+        }
+      });
     },
     [switchDocument],
   );

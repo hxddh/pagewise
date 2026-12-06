@@ -18,7 +18,7 @@ import { claimBefore, coCitationsBefore } from "../src/lib/answer-tables";
 import { citationKey, extractCitations } from "../src/lib/citations";
 import { withClaim, type CitationCheck } from "../src/lib/citation-check";
 import { docCache } from "../src/lib/doc-cache";
-import { passageAround } from "../src/lib/passage";
+import { passageAround, tableSliceAround } from "../src/lib/passage";
 import type { DocAnnotation } from "../src/lib/pdf-annotations";
 import { locateQuoteAll } from "../src/lib/quote-locate";
 import { locateOnPage } from "../src/lib/struck-runs";
@@ -56,7 +56,7 @@ function checkMarkdownAgainstRuns(
   for (const c of cites) {
     const page = c.pages[0]!;
     const quote = c.quote ?? "";
-    // As `checkCitation` locates: the runs as they are, or without the page's struck-out words (v31 R-02).
+    // As `checkCitation` locates: active runs first on revised pages, with `struckOnly` when wholly deleted (42.0).
     const located = locateOnPage(path, page, pageRunsMap[page] ?? [], quote);
     const outcome = located.outcome;
     const items = located.items;
@@ -65,12 +65,17 @@ function checkMarkdownAgainstRuns(
       continue;
     }
     const all = locateQuoteAll(items, quote);
-    const candidates = all.map((m) => ({
-      rects: m.rects,
-      passage: passageAround(items, m.rects),
-      ...(m.skipped?.length ? { skipped: m.skipped } : {}),
-    }));
+    const candidates = all.map((m) => {
+      const tableSlice = tableSliceAround(items, m.rects);
+      return {
+        rects: m.rects,
+        passage: passageAround(items, m.rects),
+        ...(m.skipped?.length ? { skipped: m.skipped } : {}),
+        ...(tableSlice ? { tableSlice } : {}),
+      };
+    });
     const firstSkipped = candidates[0]?.skipped ?? outcome.skipped;
+    const firstSlice = candidates[0]?.tableSlice ?? tableSliceAround(items, outcome.rects) ?? undefined;
     baseByKey.set(citationKey(c), {
       status: "located",
       path,
@@ -78,6 +83,8 @@ function checkMarkdownAgainstRuns(
       rects: outcome.rects,
       passage: candidates[0]?.passage ?? passageAround(items, outcome.rects),
       ...(firstSkipped?.length ? { skipped: firstSkipped } : {}),
+      ...(firstSlice ? { tableSlice: firstSlice } : {}),
+      ...(located.struckOnly ? { struckOnly: true } : {}),
       ...(candidates.length > 1 ? { candidates } : {}),
     });
   }
@@ -232,6 +239,80 @@ const CASES: readonly AdversarialCase[] = [
     },
     honest: 'Payment is due within 30 business days〔p6 "within 30 business days"〕.',
     adversarial: 'Payment is due within 30 calendar days〔p6 "within 30 business days"〕.',
+  },
+  {
+    category: "v42Hardening",
+    name: "redline struck-out figure cannot validate claim stating deleted value",
+    runs: {
+      2: [run("Setup fee: $500 $350 per site.", 72, 640)],
+    },
+    prosePages: {
+      2: "Setup fee: <s>$500</s> $350 per site.",
+    },
+    honest: 'The revised setup fee is $350 per site〔p2 "Setup fee: $350 per site"〕.',
+    adversarial: 'The setup fee is $500 per site〔p2 "Setup fee: $500"〕.',
+  },
+  {
+    category: "v42Hardening",
+    name: "multi-period financial table catches 2024 vs 2025 column swap",
+    runs: {
+      5: [
+        run("(in $ millions)", 72, 718, 120, 11),
+        run("Metric", 72, 700, 90, 12),
+        run("2024", 220, 700, 60, 12),
+        run("2025", 320, 700, 60, 12),
+        run("Operating Income", 72, 680, 110, 12),
+        run("18.4", 220, 680, 60, 12),
+        run("24.6", 320, 680, 60, 12),
+      ],
+    },
+    honest: 'Operating Income was $24.6 million in 2025〔p5 "Operating Income"〕.',
+    adversarial: 'Operating Income was $18.4 million in 2025〔p5 "Operating Income"〕.',
+  },
+  {
+    category: "v42Hardening",
+    name: "2-column key-value table isolates rows so neighbor figure cannot bleed",
+    runs: {
+      3: [
+        run("Metric", 72, 720, 100, 12),
+        run("Value", 260, 720, 80, 12),
+        run("Warranty Period", 72, 700, 110, 12),
+        run("36 months", 260, 700, 80, 12),
+        run("Detector Coverage", 72, 680, 115, 12),
+        run("60 months", 260, 680, 80, 12),
+        run("Response Time", 72, 660, 100, 12),
+        run("2 hours", 260, 660, 80, 12),
+      ],
+    },
+    honest: 'Warranty Period is 36 months〔p3 "Warranty Period"〕.',
+    adversarial: 'Warranty Period is 60 months〔p3 "Warranty Period"〕.',
+  },
+  {
+    category: "v42Hardening",
+    name: "binary contractual role swap flips Buyer and Seller obligations",
+    runs: {
+      4: [run("Seller shall bear all customs duties and shipping insurance costs.", 72, 640)],
+    },
+    honest: 'Seller shall bear all customs duties and shipping insurance costs〔p4 "Seller shall bear all customs duties"〕.',
+    adversarial: 'Buyer shall bear all customs duties and shipping insurance costs〔p4 "Seller shall bear all customs duties"〕.',
+  },
+  {
+    category: "v42Hardening",
+    name: "non-elided prohibitive negation dropped from claim is flagged",
+    runs: {
+      7: [run("Provider shall not transfer customer data outside the region.", 72, 640)],
+    },
+    honest: 'Provider may not transfer customer data outside the region〔p7 "Provider shall not transfer customer data"〕.',
+    adversarial: 'Provider may transfer customer data outside the region〔p7 "Provider shall not transfer customer data"〕.',
+  },
+  {
+    category: "v42Hardening",
+    name: "cue-gated 1-step derived arithmetic accepts exact growth and flags wrong arithmetic",
+    runs: {
+      8: [run("Annual revenue was $100 million in 2024 and $120 million in 2025.", 72, 640)],
+    },
+    honest: 'Revenue grew by 20% YoY from 2024 to 2025〔p8 "Annual revenue was $100 million in 2024 and $120 million in 2025"〕.',
+    adversarial: 'Revenue grew by 35% YoY from 2024 to 2025〔p8 "Annual revenue was $100 million in 2024 and $120 million in 2025"〕.',
   },
 ];
 

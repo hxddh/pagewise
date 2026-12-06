@@ -290,6 +290,7 @@ function runContextTokens(provider: ProviderId, model: string): number {
  */
 export function runTokenBudget(provider: ProviderId, model: string): number {
   const ctx = runContextTokens(provider, model);
+  if (ctx >= 500_000) return 240_000;
   if (ctx >= 128_000) return 120_000;
   return Math.min(50_000, Math.floor(ctx * 0.55));
 }
