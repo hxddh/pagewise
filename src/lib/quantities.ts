@@ -808,16 +808,9 @@ export function statedAsDerived(
   const seen = new Set<string>();
   for (const c of context) {
     if (SKIP_DERIVED_DIM.has(c.dimension)) continue;
-    // Skip bare 4-digit calendar years as arithmetic operands unless q itself is a year/month.
-    if (
-      c.kind === "" &&
-      c.dimension === null &&
-      Number.isInteger(c.value) &&
-      c.value >= 1900 &&
-      c.value <= 2099 &&
-      !c.text.includes(",") &&
-      !c.text.includes(".")
-    ) {
+    // Skip bare 4-digit calendar years as arithmetic operands even when
+    // `quantities(..., { implicit: true })` inherited a nearby currency dimension.
+    if (c.kind === "" && /^(?:19|20)\d{2}$/.test(c.text.trim())) {
       years.push(c);
       continue;
     }

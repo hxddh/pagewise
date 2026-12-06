@@ -482,5 +482,13 @@ describe("v42.0 qualitative leap regressions", () => {
     expect(
       unstatedQuantities("Profit margin is 25%.", "Revenue is $100 and profit is $25."),
     ).toEqual([]);
+
+    // 12. Calendar years inheriting implicit currency never enter derived arithmetic operands
+    expect(
+      unstatedQuantities("Combined fees total $2144.", "Fees were $120 in 2024 and $100 in 2025."),
+    ).toHaveLength(1);
+    expect(
+      unstatedQuantities("Combined fees total $220.", "Fees were $120 in 2024 and $100 in 2025."),
+    ).toEqual([]);
   });
 });
