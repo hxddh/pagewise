@@ -458,5 +458,29 @@ describe("v42.0 qualitative leap regressions", () => {
     ]);
     expect((compacted[1]?.content as Array<{ type: string }>).some((p) => p.type === "image")).toBe(true);
     expect((compacted[2]?.content as Array<{ type: string }>).some((p) => p.type === "image")).toBe(true);
+
+    // 10. Upper-bound 'shall not exceed' allows affirmative cap restatement while catching bound flips
+    expect(
+      evaluateClaimAgainstPassage(
+        "Liability is capped at $100.",
+        "Liability shall not exceed $100.",
+        "Liability shall not exceed $100.",
+      ),
+    ).toEqual([]);
+    expect(
+      evaluateClaimAgainstPassage(
+        "Liability is at least $100.",
+        "Liability shall not exceed $100.",
+        "Liability shall not exceed $100.",
+      ).length,
+    ).toBeGreaterThan(0);
+
+    // 11. Margin/share ratios reject reciprocal whole/part (e.g. 400%) while passing part/whole (25%)
+    expect(
+      unstatedQuantities("Profit margin is 400%.", "Revenue is $100 and profit is $25."),
+    ).toHaveLength(1);
+    expect(
+      unstatedQuantities("Profit margin is 25%.", "Revenue is $100 and profit is $25."),
+    ).toEqual([]);
   });
 });

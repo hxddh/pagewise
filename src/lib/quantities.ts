@@ -745,8 +745,10 @@ const DIFF_CUE_RE =
   /\b(?:net\s+(?:change|increase|decrease|gain|loss|difference)|difference(?:\s+of)?|delta|spread|grew\s+by|rose\s+by|increased\s+by|up\s+by|fell\s+by|dropped\s+by|declined\s+by|decreased\s+by|down\s+by|increase\s+of|decrease\s+of|decline\s+of|more\s+than|less\s+than|higher\s+by|lower\s+by)\b|差额|相差|净增|净减|净额|增长(?:了)?|增加(?:了)?|上升(?:了)?|下降(?:了)?|减少(?:了)?|涨幅|跌幅|增幅|降幅/i;
 const PCT_CHANGE_CUE_RE =
   /\b(?:grew(?:\s+by)?|growth(?:\s+(?:of|rate))?|rose(?:\s+by)?|increased?(?:\s+(?:by|of))?|up(?:\s+by)?|fell(?:\s+by)?|dropped?(?:\s+by)?|declined?(?:\s+(?:by|of))?|decreased?(?:\s+(?:by|of))?|down(?:\s+by)?|yoy|year[- ]over[- ]year|qoq|quarter[- ]over[- ]quarter|change|delta)\b|增长(?:了)?|增加(?:了)?|上升(?:了)?|下降(?:了)?|减少(?:了)?|同比|环比|涨幅|跌幅|增幅|降幅/i;
+const PCT_PART_WHOLE_CUE_RE =
+  /\b(?:margin|share(?:\s+of)?|proportion(?:\s+of)?|accounted\s+for)\b|占比|比重|毛利率|净利率|利润率/i;
 const PCT_RATIO_CUE_RE =
-  /\b(?:margin|ratio|share(?:\s+of)?|proportion(?:\s+of)?|percentage\s+of|%\s+of|accounted\s+for|represent(?:ed|s|ing)?)\b|占比|比率|比例|比重|毛利率|净利率|利润率/i;
+  /\b(?:ratio|percentage\s+of|%\s+of|represent(?:ed|s|ing)?)\b|比率|比例/i;
 const AVERAGE_CUE_RE = /\b(?:average|mean)\b|平均|均值/i;
 const SCALE_CUE_RE =
   /\b(?:total(?:ing|ling|ed|s)?|combined|in\s+total|percent\s+of|%\s+of|times|multiple|fold)\b|合计|总计|共计|倍/i;
@@ -781,6 +783,7 @@ export function statedAsDerived(
   const allowSum = SUM_CUE_RE.test(clause);
   const allowDiff = DIFF_CUE_RE.test(clause);
   const allowPctChange = PCT_CHANGE_CUE_RE.test(clause);
+  const allowPctPartWhole = PCT_PART_WHOLE_CUE_RE.test(clause);
   const allowPctRatio = PCT_RATIO_CUE_RE.test(clause);
   const allowAvg = AVERAGE_CUE_RE.test(clause);
   const allowScale = SCALE_CUE_RE.test(clause);
@@ -789,6 +792,7 @@ export function statedAsDerived(
     !allowSum &&
     !allowDiff &&
     !allowPctChange &&
+    !allowPctPartWhole &&
     !allowPctRatio &&
     !allowAvg &&
     !allowScale &&
@@ -884,15 +888,21 @@ export function statedAsDerived(
         }
       }
 
-      // 2. Percentage change `(curr - base) / |base| * 100` (bound to source period order) vs ratio `a / b * 100`
+      // 2. Percentage change `(curr - base) / |base| * 100`, part-of-whole margin/share
+      //    (`part / whole * 100` where `|part| <= |whole|`), or ordered ratio `curr / base * 100`
       if (isPct && a.kind === "" && b.kind === "" && dimsCompatible(a.dimension, b.dimension)) {
         if (allowPctChange && baseOp.base !== 0) {
           const pctDelta = ((currOp.base - baseOp.base) / Math.abs(baseOp.base)) * 100;
           if (matchesDirectionalDelta(pctDelta)) return true;
         }
-        if (allowPctRatio) {
-          if (a.base !== 0 && matchesTarget((b.base / a.base) * 100)) return true;
-          if (b.base !== 0 && matchesTarget((a.base / b.base) * 100)) return true;
+        if (allowPctPartWhole) {
+          // Margin / share / proportion is part-over-whole (`|numerator| <= |denominator|`),
+          // never the reciprocal `whole / part` (e.g. $100 / $25 = 400%).
+          const [part, whole] = Math.abs(a.base) <= Math.abs(b.base) ? [a.base, b.base] : [b.base, a.base];
+          if (whole !== 0 && matchesTarget((part / whole) * 100)) return true;
+        }
+        if (allowPctRatio && !allowPctPartWhole && baseOp.base !== 0) {
+          if (matchesTarget((currOp.base / baseOp.base) * 100)) return true;
         }
       }
 

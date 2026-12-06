@@ -50,7 +50,7 @@ const REVISION_ACK_RE =
 
 /** Safe non-prohibitive uses of `no`/`not`/`without`/`无` stripped before clause negation checks (42.0). */
 const SAFE_CLAUSE_NEG_RE =
-  /\b(?:not\s+(?:only|merely|just|less\s+than|more\s+than|later\s+than|earlier\s+than|limited\s+to|to\s+exceed)|no\s+(?:later|less|more|fewer|earlier)\s+than|no\s+(?:further|additional)\s+(?:cost|charge|fee)|without\s+(?:limitation|limiting|prejudice|delay|prior\s+notice|charge))\b|无故障|不超过|不少于|不低于|不高于|不晚于|不限于|不止|不仅|无限制/gi;
+  /\b(?:(?:(?:shall|must|will|may)\s+)?not\s+(?:(?:to\s+)?(?:exceed|surpass)|be\s+(?:more|greater|less|fewer|higher|lower|later|earlier)\s+than)|not\s+(?:only|merely|just|less\s+than|more\s+than|later\s+than|earlier\s+than|limited\s+to)|no\s+(?:later|less|more|fewer|earlier)\s+than|no\s+(?:further|additional)\s+(?:cost|charge|fee)|without\s+(?:limitation|limiting|prejudice|delay|prior\s+notice|charge))\b|无故障|不得(?:超过|低于|高于|少于|多于|晚于|早于)|不超过|不少于|不低于|不高于|不晚于|不限于|不止|不仅|无限制/gi;
 
 /** Hard prohibitive / exculpatory obligation predicates in a source clause (42.0). */
 const PROHIBITIVE_PREDICATE_RE =
@@ -61,9 +61,9 @@ const CLAIM_NEG_ACK_RE =
   /\b(?:not|no|never|neither|nor|cannot|can't|won't|wouldn't|shouldn't|mustn't|prohibit\w*|forbid\w*|ban(?:ned|s)?|bar(?:red|s)?|disclaim\w*|waiv\w*|exempt\w*|exclud\w*|except|unless|without|non[- ]?refundable|lack\w*|absent|none|denied|refus\w*|restrict\w*|barring|as[- ]is)\b|不|无|未|免|非|禁|严禁|除外|除非|否|没|零/i;
 
 const UPPER_BOUND_RE =
-  /\b(?:at\s+most|up\s+to|not\s+to\s+exceed|no\s+more\s+than|not\s+more\s+than|maximum\s+of|capped\s+at|no\s+later\s+than|not\s+later\s+than)\b|不超过|至多|最多|上限|不晚于|不高于/i;
+  /\b(?:at\s+most|up\s+to|not\s+(?:to\s+)?exceed|no\s+more\s+than|not\s+more\s+than|maximum\s+of|capped\s+at|no\s+later\s+than|not\s+later\s+than)\b|不得(?:超过|高于|晚于)|不超过|至多|最多|上限|不晚于|不高于/i;
 const LOWER_BOUND_RE =
-  /\b(?:at\s+least|no\s+less\s+than|not\s+less\s+than|minimum\s+of|at\s+a\s+minimum|no\s+fewer\s+than|not\s+fewer\s+than)\b|不少于|不低于|至少|最少|下限/i;
+  /\b(?:at\s+least|no\s+less\s+than|not\s+less\s+than|minimum\s+of|at\s+a\s+minimum|no\s+fewer\s+than|not\s+fewer\s+than)\b|不得(?:低于|少于)|不少于|不低于|至少|最少|下限/i;
 
 const PERIOD_TOKEN_RE =
   /\b(?:FY\s*)?(19\d{2}|20\d{2})\b|(19\d{2}|20\d{2})年|\b(Q[1-4](?:\s*(?:FY\s*)?(?:19|20)?\d{2})?)\b|\b(H[12](?:\s*(?:FY\s*)?(?:19|20)?\d{2})?)\b/gi;
