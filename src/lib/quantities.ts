@@ -850,6 +850,11 @@ export function statedAsDerived(
     return matchesTarget(delta);
   };
 
+  const allowPctPointDiff =
+    /\b(?:percentage\s+points?|pp|pts|basis\s+points?|bps|difference|spread|gap)\b|百分点|基点|差额|相差/i.test(
+      cleanClause,
+    );
+
   // Pairwise 1-step arithmetic checks, strictly gated by the claimed operation
   // and bound to source period order for directional changes.
   for (let i = 0; i < operands.length; i += 1) {
@@ -869,14 +874,27 @@ export function statedAsDerived(
         if (allowSum && matchesTarget(av + bv)) {
           return true;
         }
-        if (allowDiff) {
+        if (allowDiff && (!isPct || allowPctPointDiff)) {
           if (claimGrow !== claimDecline) {
             if (matchesDirectionalDelta(currV - baseV)) return true;
           } else if (matchesTarget(av - bv) || matchesTarget(bv - av)) {
             return true;
           }
         }
+        if (isPct && allowPctChange && !allowPctPointDiff && baseV !== 0) {
+          const pctDelta = ((currV - baseV) / Math.abs(baseV)) * 100;
+          if (matchesDirectionalDelta(pctDelta)) return true;
+        }
         if (allowAvg && matchesTarget((av + bv) / 2)) {
+          return true;
+        }
+      }
+
+      // 1b. Explicit percentage-point difference (`"rose by 20 percentage points"` on 10% → 30%)
+      if (!isPct && q.dimension === null && allowPctPointDiff && a.kind === "%" && b.kind === "%") {
+        if (claimGrow !== claimDecline) {
+          if (matchesDirectionalDelta(currOp.value - baseOp.value)) return true;
+        } else if (matchesTarget(a.value - b.value) || matchesTarget(b.value - a.value)) {
           return true;
         }
       }

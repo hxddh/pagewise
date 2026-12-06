@@ -490,5 +490,19 @@ describe("v42.0 qualitative leap regressions", () => {
     expect(
       unstatedQuantities("Combined fees total $220.", "Fees were $120 in 2024 and $100 in 2025."),
     ).toEqual([]);
+
+    // 13. Percentage-point differences require explicit percentage-point wording; relative growth uses baseline
+    expect(
+      unstatedQuantities("Margin grew by 20%.", "Margin was 10% in 2024 and 30% in 2025."),
+    ).toHaveLength(1);
+    expect(
+      unstatedQuantities("Margin grew by 200%.", "Margin was 10% in 2024 and 30% in 2025."),
+    ).toEqual([]);
+    expect(
+      unstatedQuantities("Margin rose by 20 percentage points.", "Margin was 10% in 2024 and 30% in 2025."),
+    ).toEqual([]);
+    expect(
+      unstatedQuantities("Margin rose by 2000 bps.", "Margin was 10% in 2024 and 30% in 2025."),
+    ).toEqual([]);
   });
 });
