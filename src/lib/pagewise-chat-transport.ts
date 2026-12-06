@@ -235,8 +235,8 @@ export function checkCitationsOnce(
         const note = citationCheckMessage(problems);
         noteRunNote(note);
         void steering.queue(note, { id: `${CITATION_CHECK_ID}:${Date.now()}` });
+        return;
       }
-      return;
     }
     if (isUncitedFactualAnswer(step.text)) {
       // Option A (41.0): nudge weak/local models once when a factual answer omits all citations.
