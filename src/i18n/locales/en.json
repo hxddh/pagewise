@@ -134,7 +134,14 @@
     "unstrike": "Restore",
     "struck": "Struck out",
     "replaced": "Replaced",
-    "markHint": "Keeps it highlighted — press N to add a note"
+    "markHint": "Keeps it highlighted — press N to add a note",
+    "colorLabel": "Highlight color",
+    "color": {
+      "yellow": "Yellow",
+      "red": "Red (risk)",
+      "blue": "Blue (question)",
+      "green": "Green (key)"
+    }
   },
   "gutter": {
     "label": "Page margin",
@@ -334,6 +341,7 @@
     "setupAdvanced": "Advanced",
     "setupNote": "The model is chosen automatically. Change it later in Settings.",
     "setupModelHint": "Only change this if you know the model you want.",
+    "ollamaDetected": "{{count}} local Ollama model(s) detected.",
     "customNeedsEndpoint": "A base URL and a model id are both required.",
     "updates": "Updates",
     "checkForUpdates": "Check for updates",
@@ -453,7 +461,16 @@
     "close": "Close library",
     "readTo": "Read to page {{page}} of {{total}}",
     "findingCount": "{{count}} in the record",
-    "openCount": "{{count}} to re-check"
+    "openCount": "{{count}} to re-check",
+    "searchPlaceholder": "Search across library…",
+    "searching": "Searching library…",
+    "searchResults": "{{count}} matches across library",
+    "searchNoMatch": "No matching passages, findings, or marks found.",
+    "hitSource": {
+      "page": "Page",
+      "record": "Record",
+      "mark": "Mark"
+    }
   },
   "record": {
     "tabChat": "Chat",
@@ -480,7 +497,48 @@
     "bodyOf": "The whole answer this was kept from",
     "keepShort": "Keep",
     "keptShort": "Kept",
-    "deleteFinding": "Delete permanently"
+    "deleteFinding": "Delete permanently",
+    "viewList": "Switch to list view",
+    "viewMatrix": "Switch to matrix view",
+    "filterByStatus": "Filter by status",
+    "filter": {
+      "all": "All",
+      "check": "To check",
+      "risk": "Risks",
+      "confirmed": "Confirmed"
+    },
+    "verdict": {
+      "ok": "OK",
+      "risk": "Risk",
+      "missing": "Missing",
+      "info": "Info"
+    },
+    "confirmAll": "Confirm all verified entries",
+    "confirmAllShort": "Confirm {{count}}",
+    "confirmedBatchToast": "Confirmed {{count}} verified entries",
+    "exportCsv": "Export record as CSV",
+    "exportJson": "Export record as JSON",
+    "exportedToast": "Record exported as {{format}}",
+    "draftFromRecord": "Draft memo",
+    "colGroup": "Group",
+    "colItem": "Item",
+    "colVerdict": "Verdict",
+    "colValue": "Finding",
+    "colPages": "Page",
+    "colEvidence": "Evidence"
+  },
+  "playbooks": {
+    "title": "Playbooks",
+    "contractRisk": "Contract Risk Review",
+    "contractRiskDesc": "8-point check: value, payment, liability cap, indemnity, termination, privacy, SLA, venue.",
+    "financialFigures": "Financial Key Figures",
+    "financialFiguresDesc": "6-point check: revenue, margins, net income/EPS, cash flow, guidance, unit scale.",
+    "paperCritique": "Academic Paper Critique",
+    "paperCritiqueDesc": "5-point check: core claim, methodology, datasets/baselines, results, limitations.",
+    "customTitle": "Custom Checklist",
+    "customDesc": "User-defined Markdown checklist.",
+    "customPlaceholder": "Paste a custom checklist (one item per line, e.g. - [ ] Termination notice period)…",
+    "runCustom": "Run custom checklist"
   },
   "annotations": {
     "byAuthor": "{{author}}: {{text}}",
@@ -489,11 +547,18 @@
     "finding": "Finding (PageWise)",
     "mark": "Kept",
     "foundOnPage": "Wording found on page {{page}} by PageWise",
-    "confirmed": "Checked by the reader"
+    "confirmed": "Checked by the reader",
+    "askAi": "Ask AI about this note",
+    "askPrompt": "Regarding the PDF annotation on page {{page}} (“{{text}}”): explain its context and check whether the surrounding text supports it.",
+    "keepToRecord": "Keep in the record",
+    "keptToast": "Annotation kept in the record"
   },
   "cite": {
     "keepVerified": "Keep the verified sentences ({{count}})",
     "keptVerified": "Kept {{count}} verified sentences in the record",
+    "verifyStrip": "Verify citations ({{count}})",
+    "verifyPrev": "Previous citation",
+    "verifyNext": "Next citation",
     "tallyLevel": {
       "verified": "{{count}} verified",
       "check": "{{count}} to check",
@@ -505,6 +570,11 @@
     "popover": {
       "label": "Why this citation is flagged",
       "quoted": "Quoted as from page {{pages}}",
+      "claimSays": "Answer states",
+      "passageSays": "Page {{page}} passage",
+      "jumpToPage": "Jump to page {{page}}",
+      "reconcile": "Ask AI to reconcile",
+      "reconcilePrompt": "On page {{pages}}, your claim “{{claim}}” was flagged because of {{reasons}}. Re-read the exact passage on page {{pages}} and correct the statement or explain the discrepancy with exact quotes.",
       "search": "Search the document for this text",
       "ask": "Ask the assistant to cite again",
       "open": "Open the page anyway",

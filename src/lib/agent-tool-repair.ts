@@ -48,6 +48,23 @@ export function coerceNumericToolInput(inputJson: string): string | null {
 
   const obj = parsed as Record<string, unknown>;
   let changed = false;
+  // Normalize common hallucinated parameter aliases from weak/local models (42.0).
+  if (obj.query === undefined && obj.queries === undefined) {
+    const alias = obj.q ?? obj.keyword ?? obj.term ?? obj.search;
+    if (typeof alias === "string" && alias.trim()) {
+      obj.query = alias;
+      delete obj.q;
+      delete obj.keyword;
+      delete obj.term;
+      delete obj.search;
+      changed = true;
+    }
+  }
+  if (obj.section === undefined && typeof obj.heading === "string" && obj.heading.trim()) {
+    obj.section = obj.heading;
+    delete obj.heading;
+    changed = true;
+  }
   for (const field of NUMERIC_TOOL_FIELDS) {
     const value = obj[field];
     if (typeof value === "string" && value.trim() !== "") {

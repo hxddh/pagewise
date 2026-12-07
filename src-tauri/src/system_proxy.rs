@@ -64,6 +64,9 @@ pub(crate) fn host_matches_bypass(host: &str, entry: &str) -> bool {
     if entry == "*" || host == entry {
         return true;
     }
+    if entry == "<local>" {
+        return !host.contains('.') && !host.contains(':');
+    }
     if let Some((net_str, prefix_str)) = entry.split_once('/') {
         if let (Ok(ip), Ok(net), Ok(bits)) = (
             host.parse::<std::net::IpAddr>(),
@@ -129,7 +132,12 @@ pub(crate) fn resolve_proxy() -> ResolvedProxy {
 fn to_ureq(system: &SystemProxy, env_no_proxy: &str) -> Option<Proxy> {
     let mut builder = Proxy::builder(ProxyProtocol::Http).host(&system.host).port(system.port);
     let extra = env_no_proxy.split(',').map(str::trim).filter(|s| !s.is_empty());
-    for entry in LOOPBACK.iter().copied().chain(system.bypass.iter().map(String::as_str)).chain(extra) {
+    for entry in LOOPBACK
+        .iter()
+        .copied()
+        .chain(system.bypass.iter().map(String::as_str).filter(|s| *s != "<local>"))
+        .chain(extra)
+    {
         builder = builder.no_proxy(entry);
     }
     builder.build().ok()
@@ -228,13 +236,13 @@ pub(crate) fn parse_reg_query(text: &str) -> Option<SystemProxy> {
         .unwrap_or_default()
         .split(';')
         .map(str::trim)
-        .filter(|s| !s.is_empty() && *s != "<local>")
+        .filter(|s| !s.is_empty())
         .map(str::to_string)
         .collect();
     Some(SystemProxy { host, port, bypass })
 }
 
-/// `ProxyServer`: `host:port`, or per scheme `http=h:p;https=h:p;socks=h:p`.
+/// `ProxyServer`: `host:port`, `[ipv6]:port`, or per scheme `http=h:p;https=h:p;socks=h:p`.
 /// The HTTPS entry wins, then HTTP; a SOCKS-only setting is not used.
 fn parse_proxy_server(value: &str) -> Option<(String, u16)> {
     let value = value.trim();
@@ -253,8 +261,22 @@ fn parse_proxy_server(value: &str) -> Option<(String, u16)> {
     if chosen.is_empty() {
         return None;
     }
+    if let Some(rest) = chosen.strip_prefix('[') {
+        let (host, after) = rest.split_once(']')?;
+        if host.is_empty() {
+            return None;
+        }
+        let port = if let Some(p) = after.strip_prefix(':') {
+            p.parse().ok()?
+        } else if after.is_empty() {
+            80
+        } else {
+            return None;
+        };
+        return Some((host.to_string(), port));
+    }
     match chosen.rsplit_once(':') {
-        Some((host, port)) if !host.is_empty() && !host.ends_with(':') => Some((host.to_string(), port.parse().ok()?)),
+        Some((host, port)) if !host.is_empty() && !host.contains(':') => Some((host.to_string(), port.parse().ok()?)),
         _ => Some((chosen.to_string(), 80)),
     }
 }
@@ -314,7 +336,10 @@ HKEY_CURRENT_USER\\Software\\Microsoft\\Windows\\CurrentVersion\\Internet Settin
     fn reg_query_plain_server_and_override() {
         let p = parse_reg_query(REG_PLAIN).unwrap();
         assert_eq!((p.host.as_str(), p.port), ("127.0.0.1", 7890));
-        assert_eq!(p.bypass, ["localhost", "127.*", "10.*", "*.corp.example"]);
+        assert_eq!(p.bypass, ["localhost", "127.*", "10.*", "*.corp.example", "<local>"]);
+        assert!(is_bypassed("intranet", &p.bypass));
+        assert!(!is_bypassed("api.openai.com", &p.bypass));
+        assert_eq!(parse_proxy_server("[::1]:7890"), Some(("::1".to_string(), 7890)));
 
         let off = REG_PLAIN.replace("0x1", "0x0");
         assert_eq!(parse_reg_query(&off), None);

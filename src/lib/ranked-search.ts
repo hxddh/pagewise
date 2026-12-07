@@ -16,12 +16,72 @@ const STOP = new Set(
   ).split(" "),
 );
 
+const IRREGULAR_STEMS: Record<string, string> = {
+  paid: "pay",
+  withheld: "withhold",
+  held: "hold",
+  kept: "keep",
+  written: "write",
+  bound: "bind",
+  lost: "lose",
+  sent: "send",
+  sold: "sell",
+  made: "make",
+  given: "give",
+  taken: "take",
+  found: "find",
+  known: "know",
+  shown: "show",
+  broken: "break",
+  chosen: "choose",
+  fallen: "fall",
+  grown: "grow",
+  risen: "rise",
+  spent: "spend",
+  liabilities: "liabil",
+  liability: "liabil",
+  liable: "liabil",
+  indemnification: "indemnif",
+  indemnify: "indemnif",
+  indemnifies: "indemnif",
+  indemnified: "indemnif",
+  indemnity: "indemnif",
+  indemnities: "indemnif",
+  termination: "terminat",
+  terminate: "terminat",
+  terminated: "terminat",
+  terminates: "terminat",
+  terminating: "terminat",
+  acquisition: "acquir",
+  acquisitions: "acquir",
+  acquire: "acquir",
+  acquired: "acquir",
+  acquiring: "acquir",
+  confidentiality: "confident",
+  confidential: "confident",
+  modifications: "modif",
+  modification: "modif",
+  modify: "modif",
+  modified: "modif",
+  modifies: "modif",
+  notifications: "notif",
+  notification: "notif",
+  notify: "notif",
+  notified: "notif",
+};
+
 function stem(word: string): string {
   if (word.length < 4 || /\d/.test(word)) return word;
+  const irregular = IRREGULAR_STEMS[word];
+  if (irregular) return irregular;
   if (word.length === 4) {
     if (word === "used" || word === "uses") return "use";
     return word;
   }
+  if (word.endsWith("ations") && word.length - 6 >= 4) return word.slice(0, -5);
+  if (word.endsWith("ation") && word.length - 5 >= 4) return word.slice(0, -4);
+  if (word.endsWith("ments") && word.length - 5 >= 4) return word.slice(0, -5);
+  if (word.endsWith("ment") && word.length - 4 >= 4) return word.slice(0, -4);
   if (word.endsWith("ings") && word.length - 4 >= 3) return word.slice(0, -4);
   if (word.endsWith("ing") && word.length - 3 >= 3) return word.slice(0, -3);
   if (word.endsWith("ies") && word.length - 3 >= 3) return `${word.slice(0, -3)}y`;
@@ -32,6 +92,7 @@ function stem(word: string): string {
       ? word.slice(0, -1)
       : base;
   }
+  if (word.endsWith("ly") && word.length - 2 >= 4) return word.slice(0, -2);
   if (word.endsWith("s") && !word.endsWith("ss") && word.length - 1 >= 3) {
     return word.slice(0, -1);
   }
@@ -134,19 +195,31 @@ interface TokenizedPageEntry {
 }
 
 const HEADING_LINE_RE =
-  /^(?:#{2,4}\s+.+|\*\*[^*\n]{2,90}\*\*|第[一二三四五六七八九十百零〇\d]+[条章节]\s+\S.{0,60}|\d+(?:\.\d+)+\.?\s+[A-Z\u4e00-\u9fff][^\n]{1,80})$/;
+  /^(?:#{1,4}\s+.+|\*\*[^*\n]{2,90}\*\*|第[一二三四五六七八九十百零〇\d]+[条章节回]\s+\S.{0,60}|(?:ARTICLE|SECTION|SCHEDULE|EXHIBIT|APPENDIX)\s+(?:[IVX\d]+[A-Z]?|[A-Z])\b[^\n]{0,60}|\d+(?:\.\d+)*\.?\s+[A-Z\u4e00-\u9fff][^\n]{1,70})$/;
+
+const RUN_IN_HEADING_RE =
+  /^(\d+(?:\.\d+)*\.\s+[A-Z][A-Za-z0-9 ,/&'-]{2,60})\.(?:\s|$)/;
 
 function extractHeadingTokens(rawMarkdown: string): Set<string> {
   const out = new Set<string>();
   const lines = rawMarkdown.split("\n");
   for (let i = 0; i < lines.length; i += 1) {
     const trimmed = lines[i]!.trim();
-    if (!trimmed || trimmed.length > 100 || trimmed.startsWith("|")) continue;
-    const underlined =
-      i + 1 < lines.length && /^[-=]{3,}\s*$/.test(lines[i + 1]!.trim());
-    if (HEADING_LINE_RE.test(trimmed) || underlined) {
-      const plainLine = markdownToPlainText(trimmed);
-      for (const t of tokenize(plainLine, { joinCjkSpaces: true, includeHyphenParts: true })) {
+    if (!trimmed || trimmed.startsWith("|")) continue;
+    if (trimmed.length <= 100) {
+      const underlined =
+        i + 1 < lines.length && /^[-=]{3,}\s*$/.test(lines[i + 1]!.trim());
+      if (HEADING_LINE_RE.test(trimmed) || underlined) {
+        const plainLine = markdownToPlainText(trimmed);
+        for (const t of tokenize(plainLine, { joinCjkSpaces: true, includeHyphenParts: true })) {
+          out.add(t);
+        }
+        continue;
+      }
+    }
+    const runIn = RUN_IN_HEADING_RE.exec(trimmed);
+    if (runIn) {
+      for (const t of tokenize(runIn[1]!, { joinCjkSpaces: true, includeHyphenParts: true })) {
         out.add(t);
       }
     }
@@ -217,12 +290,83 @@ export interface RankedHit {
   terms: string[];
 }
 
+export interface RankSection {
+  title: string;
+  page: number;
+}
+
 const K1 = 1.2;
 const B = 0.75;
 const UNI_WEIGHT = 0.32;
-const HEADING_BOOST = 1.2;
+const HEADING_BOOST = 1.25;
 
-export function rankPages(pages: PageText[], query: string, limit = 12): RankedHit[] {
+/**
+ * Compute a calibrated proximity multiplier based on the highest fraction of
+ * distinct query terms that co-occur inside a single paragraph-sized window
+ * (<= 240 chars) on the page (42.0).
+ */
+function proximityMultiplier(
+  plain: string,
+  foundTerms: readonly string[],
+  totalTerms: number,
+): number {
+  if (foundTerms.length < 2 || totalTerms < 2) return 1;
+  const lower = plain.toLowerCase();
+  const sample = foundTerms.slice(0, 6);
+  const occurrences: Array<{ pos: number; termIdx: number }> = [];
+  for (let ti = 0; ti < sample.length; ti += 1) {
+    const t = sample[ti]!;
+    const isAscii = /^[a-z0-9]+$/.test(t);
+    let from = 0;
+    let count = 0;
+    while (count < 8) {
+      const idx = lower.indexOf(t, from);
+      if (idx < 0) break;
+      if (!isAscii || idx === 0 || !/[a-z0-9]/.test(lower[idx - 1]!)) {
+        occurrences.push({ pos: idx, termIdx: ti });
+        count += 1;
+      }
+      from = idx + Math.max(1, t.length);
+    }
+  }
+  if (occurrences.length < 2) return 1;
+  occurrences.sort((a, b) => a.pos - b.pos);
+  const WINDOW = 240;
+  let bestDistinct = 1;
+  let bestTight = false;
+  for (let i = 0; i < occurrences.length; i += 1) {
+    const startPos = occurrences[i]!.pos;
+    const seen = new Set<number>([occurrences[i]!.termIdx]);
+    let lastNonAdjacent = startPos;
+    let maxDist = 0;
+    for (let j = i + 1; j < occurrences.length; j += 1) {
+      const dist = occurrences[j]!.pos - startPos;
+      if (dist > WINDOW) break;
+      // Ignore immediately overlapping CJK bigrams of the same 3-char substring (offset delta 1).
+      if (occurrences[j]!.pos - lastNonAdjacent >= 2) {
+        seen.add(occurrences[j]!.termIdx);
+        lastNonAdjacent = occurrences[j]!.pos;
+        maxDist = dist;
+      }
+    }
+    if (seen.size > bestDistinct) {
+      bestDistinct = seen.size;
+      bestTight = maxDist <= 90;
+    } else if (seen.size === bestDistinct && maxDist <= 90) {
+      bestTight = true;
+    }
+  }
+  if (bestDistinct < 2) return 1;
+  const coverage = bestDistinct / Math.min(totalTerms, sample.length);
+  return 1 + 0.14 * coverage + (bestTight ? 0.04 : 0);
+}
+
+export function rankPages(
+  pages: PageText[],
+  query: string,
+  limit = 12,
+  sections: readonly RankSection[] = [],
+): RankedHit[] {
   const terms = [...new Set(tokenize(query, { joinCjkSpaces: false }))];
   if (terms.length === 0 || pages.length === 0) return [];
   const uniTerms = [...new Set(cjkUnigrams(query))];
@@ -231,23 +375,40 @@ export function rankPages(pages: PageText[], query: string, limit = 12): RankedH
   const need = Math.max(1, Math.ceil(terms.length / 2));
   const needUni = uniTerms.length > 0 ? Math.max(1, Math.ceil(uniTerms.length / 2)) : Infinity;
 
+  // Map bookmark title tokens to their anchor pages so outline headings participate in BM25 (42.0).
+  const bookmarkTermsByPage = new Map<number, Set<string>>();
+  for (const s of sections) {
+    let set = bookmarkTermsByPage.get(s.page);
+    if (!set) {
+      set = new Set<string>();
+      bookmarkTermsByPage.set(s.page, set);
+    }
+    for (const t of tokenize(s.title, { joinCjkSpaces: true, includeHyphenParts: true })) {
+      set.add(t);
+    }
+  }
+
   const tier1: RankedHit[] = [];
   const tier2: RankedHit[] = [];
 
   for (let i = 0; i < n; i += 1) {
+    const pageNum = pages[i]!.page;
     const counts = index.tf[i]!;
     const headings = index.headingTerms[i]!;
+    const bookmarkTerms = bookmarkTermsByPage.get(pageNum);
     const lenNorm = K1 * (1 - B + (B * index.lengths[i]!) / index.avgLength);
     let primaryScore = 0;
     const found: string[] = [];
     for (const term of terms) {
       const f = counts.get(term) ?? 0;
-      if (f === 0) continue;
+      const inBookmark = bookmarkTerms?.has(term) ?? false;
+      if (f === 0 && !inBookmark) continue;
       found.push(term);
       const df = index.df.get(term) ?? 0;
       const idf = Math.log(1 + (n - df + 0.5) / (df + 0.5));
-      const boost = headings.has(term) ? HEADING_BOOST : 1;
-      primaryScore += boost * idf * ((f * (K1 + 1)) / (f + lenNorm));
+      const effFreq = f + (inBookmark ? 1 : 0);
+      const boost = headings.has(term) || inBookmark ? HEADING_BOOST : 1;
+      primaryScore += boost * idf * ((effFreq * (K1 + 1)) / (effFreq + lenNorm));
     }
 
     let uniScore = 0;
@@ -264,17 +425,20 @@ export function rankPages(pages: PageText[], query: string, limit = 12): RankedH
       }
     }
 
+    const prox = found.length >= 2 ? proximityMultiplier(index.plain[i] ?? "", found, terms.length) : 1;
+    const total = (primaryScore + uniScore) * prox;
+
     if (found.length >= need) {
       tier1.push({
-        page: pages[i]!.page,
-        score: primaryScore + uniScore,
+        page: pageNum,
+        score: total,
         snippet: "",
         terms: found,
       });
     } else if (found.length >= 1 || foundUni.length >= needUni) {
       tier2.push({
-        page: pages[i]!.page,
-        score: primaryScore + uniScore,
+        page: pageNum,
+        score: total,
         snippet: "",
         terms: found.length > 0 ? found : foundUni,
       });
@@ -324,23 +488,42 @@ function findSurfaceMatch(text: string, term: string): { at: number; len: number
   return null;
 }
 
-function snippetFor(text: string, terms: string[], index: Index, radius = 80): string {
+/**
+ * Center the snippet around the highest-coverage multi-term window on the page
+ * (falling back to the rarest term when terms are dispersed, 42.0).
+ */
+function snippetFor(text: string, terms: string[], index: Index, radius = 90): string {
   const rarest = [...terms].sort(
     (a, b) =>
       (index.df.get(a) ?? index.uniDf.get(`\0${a}`) ?? 0) -
       (index.df.get(b) ?? index.uniDf.get(`\0${b}`) ?? 0),
   );
-  let at = -1;
-  let len = 0;
-  for (const term of rarest) {
+  const hits: Array<{ at: number; len: number; weight: number }> = [];
+  for (const term of rarest.slice(0, 6)) {
     const hit = findSurfaceMatch(text, term);
     if (hit) {
-      at = hit.at;
-      len = hit.len;
-      break;
+      const df = index.df.get(term) ?? index.uniDf.get(`\0${term}`) ?? 1;
+      hits.push({ ...hit, weight: 1 / Math.log2(df + 2) });
     }
   }
-  if (at < 0) at = 0;
+  let at = 0;
+  let len = 0;
+  if (hits.length > 0) {
+    let bestScore = -1;
+    for (const anchor of hits) {
+      const winStart = anchor.at - radius;
+      const winEnd = anchor.at + anchor.len + radius;
+      let score = 0;
+      for (const h of hits) {
+        if (h.at >= winStart && h.at <= winEnd) score += h.weight;
+      }
+      if (score > bestScore) {
+        bestScore = score;
+        at = anchor.at;
+        len = anchor.len;
+      }
+    }
+  }
   const start = Math.max(0, at - radius);
   const end = Math.min(text.length, at + len + radius);
   const chunk = text.slice(start, end).replace(/\s+/g, " ").trim();

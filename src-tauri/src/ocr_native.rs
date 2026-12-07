@@ -62,10 +62,232 @@ pub struct OcrPageOut {
     pub ms: u64,
 }
 
+/// OCR backend: CPU multi-worker `OarOcrEngine`, or hardware-accelerated CoreML
+/// on Apple Silicon macOS with automatic CPU fallback (42.0).
+enum OcrBackend {
+    Cpu(OarOcrEngine),
+    #[cfg(all(target_os = "macos", feature = "coreml-ocr"))]
+    CoreMl(CoreMlOcrEngine),
+}
+
+#[cfg(all(target_os = "macos", feature = "coreml-ocr"))]
+struct CoreMlOcrEngine {
+    detector: oar_ocr::predictors::TextDetectionPredictor,
+    recognizer: oar_ocr::predictors::TextRecognitionPredictor,
+    detection_path: PathBuf,
+    cache_dir: Option<String>,
+    escalated: std::sync::OnceLock<Option<oar_ocr::predictors::TextDetectionPredictor>>,
+}
+
+#[cfg(all(target_os = "macos", feature = "coreml-ocr"))]
+impl CoreMlOcrEngine {
+    fn session_config(cache_dir: Option<&str>) -> oar_ocr::core::config::onnx::OrtSessionConfig {
+        use oar_ocr::core::config::onnx::{OrtCoreMLConfig, OrtExecutionProvider, OrtSessionConfig};
+        let coreml_cfg = OrtCoreMLConfig {
+            model_cache_dir: cache_dir.map(str::to_string),
+            ..Default::default()
+        };
+        OrtSessionConfig::new()
+            .with_intra_threads(2)
+            .with_inter_threads(1)
+            .with_parallel_execution(false)
+            .with_coreml_config(coreml_cfg)
+            .with_execution_providers(vec![
+                OrtExecutionProvider::CoreML {
+                    ane_only: Some(false),
+                    subgraphs: Some(true),
+                },
+                OrtExecutionProvider::CPU,
+            ])
+    }
+
+    fn det_config(limit: u32) -> oar_ocr::domain::tasks::TextDetectionConfig {
+        oar_ocr::domain::tasks::TextDetectionConfig {
+            limit_side_len: Some(limit),
+            limit_type: Some(oar_ocr::processors::LimitType::Max),
+            max_side_len: Some(4000),
+            unclip_ratio: 2.0,
+            ..Default::default()
+        }
+    }
+
+    fn try_load(onnxruntime: &Path, models: &pdf_inspector::vision::ModelPaths) -> Result<Self, String> {
+        use pdf_inspector::vision::ModelArtifactKind;
+        let _ = ort::init_from(onnxruntime)
+            .map_err(|e| format!("ONNX Runtime init failed: {e}"))?;
+        let det = models
+            .get(ModelArtifactKind::TextDetection)
+            .ok_or_else(|| "missing text detection model".to_string())?
+            .to_path_buf();
+        let rec = models
+            .get(ModelArtifactKind::TextRecognition)
+            .ok_or_else(|| "missing text recognition model".to_string())?;
+        let dict = models
+            .get(ModelArtifactKind::CharacterDictionary)
+            .ok_or_else(|| "missing character dictionary".to_string())?;
+        let cache_dir = std::env::temp_dir().join("pagewise-coreml-cache");
+        let _ = std::fs::create_dir_all(&cache_dir);
+        let cache_str = cache_dir.to_str().map(str::to_string);
+        let detector = oar_ocr::predictors::TextDetectionPredictor::builder()
+            .with_config(Self::det_config(960))
+            .with_ort_config(Self::session_config(cache_str.as_deref()))
+            .build(&det)
+            .map_err(|e| format!("CoreML detector failed: {e}"))?;
+        let recognizer = oar_ocr::predictors::TextRecognitionPredictor::builder()
+            .dict_path(dict)
+            .with_ort_config(Self::session_config(cache_str.as_deref()))
+            .build(rec)
+            .map_err(|e| format!("CoreML recognizer failed: {e}"))?;
+        Ok(Self {
+            detector,
+            recognizer,
+            detection_path: det,
+            cache_dir: cache_str,
+            escalated: std::sync::OnceLock::new(),
+        })
+    }
+
+    fn escalated_detector(&self) -> Option<&oar_ocr::predictors::TextDetectionPredictor> {
+        self.escalated
+            .get_or_init(|| {
+                oar_ocr::predictors::TextDetectionPredictor::builder()
+                    .with_config(Self::det_config(2560))
+                    .with_ort_config(Self::session_config(self.cache_dir.as_deref()))
+                    .build(&self.detection_path)
+                    .ok()
+            })
+            .as_ref()
+    }
+
+    fn recognize_page(&self, page: &RenderedPage) -> Result<OcrPageOut, String> {
+        use oar_ocr::oarocr::{EdgeProcessor, TextCroppingProcessor};
+        let (w, h) = (page.width(), page.height());
+        let mut tight = Vec::with_capacity((w as usize) * (h as usize) * 3);
+        for row in page.pixels().chunks(page.stride()).take(h as usize) {
+            tight.extend_from_slice(&row[..(w as usize) * 3]);
+        }
+        let img = Arc::new(
+            image::RgbImage::from_raw(w, h, tight)
+                .ok_or_else(|| "invalid RGB render buffer".to_string())?,
+        );
+        let longest = w.max(h) as f32;
+        let mut boxes = if longest > 1920.0 {
+            if let Some(esc) = self.escalated_detector() {
+                esc.predict(vec![(*img).clone()])
+                    .ok()
+                    .and_then(|mut r| r.detections.pop())
+                    .map(|d| d.into_iter().map(|x| x.bbox).collect::<Vec<_>>())
+            } else {
+                None
+            }
+        } else {
+            None
+        };
+        if boxes.is_none() {
+            let mut det = self
+                .detector
+                .predict(vec![(*img).clone()])
+                .map_err(|e| format!("CoreML detection failed: {e}"))?;
+            let std_boxes: Vec<_> = det
+                .detections
+                .pop()
+                .unwrap_or_default()
+                .into_iter()
+                .map(|x| x.bbox)
+                .collect();
+            let downscale = (960.0 / longest).min(1.0);
+            if downscale < 1.0 && std_boxes.len() >= 80 {
+                let mut heights: Vec<f32> = std_boxes
+                    .iter()
+                    .map(|b| {
+                        let (mut lo, mut hi) = (f32::MAX, f32::MIN);
+                        for p in &b.points {
+                            lo = lo.min(p.y);
+                            hi = hi.max(p.y);
+                        }
+                        (hi - lo).max(0.0)
+                    })
+                    .collect();
+                heights.sort_by(|a, b| a.total_cmp(b));
+                let med = heights[heights.len() / 2] * downscale;
+                if med < 15.0 {
+                    if let Some(esc) = self.escalated_detector() {
+                        if let Ok(mut er) = esc.predict(vec![(*img).clone()]) {
+                            boxes = Some(
+                                er.detections
+                                    .pop()
+                                    .unwrap_or_default()
+                                    .into_iter()
+                                    .map(|x| x.bbox)
+                                    .collect(),
+                            );
+                        }
+                    }
+                }
+            }
+            if boxes.is_none() {
+                boxes = Some(std_boxes);
+            }
+        }
+        let boxes = oar_ocr::processors::sort_quad_boxes(&boxes.unwrap_or_default());
+        let crops = TextCroppingProcessor::new(true)
+            .process((Arc::clone(&img), boxes.clone()))
+            .map_err(|e| format!("crop failed: {e}"))?;
+        let mut lines = Vec::with_capacity(boxes.len());
+        let mut conf_sum = 0.0f32;
+        for (bbox, crop) in boxes.iter().zip(crops) {
+            let Some(crop) = crop else { continue };
+            let crop = Arc::try_unwrap(crop).unwrap_or_else(|shared| (*shared).clone());
+            let rec = self
+                .recognizer
+                .predict(vec![crop])
+                .map_err(|e| format!("CoreML recognition failed: {e}"))?;
+            let (Some(text), Some(conf)) =
+                (rec.texts.into_iter().next(), rec.scores.into_iter().next())
+            else {
+                continue;
+            };
+            if text.trim().is_empty() || !conf.is_finite() {
+                continue;
+            }
+            let conf = conf.clamp(0.0, 1.0);
+            if bbox.points.len() < 4 {
+                continue;
+            }
+            let quad = [
+                [bbox.points[0].x, bbox.points[0].y],
+                [bbox.points[1].x, bbox.points[1].y],
+                [bbox.points[2].x, bbox.points[2].y],
+                [bbox.points[3].x, bbox.points[3].y],
+            ];
+            conf_sum += conf;
+            lines.push(OcrLine {
+                text,
+                confidence: conf,
+                quad,
+            });
+        }
+        let confidence = if lines.is_empty() {
+            0.0
+        } else {
+            conf_sum / lines.len() as f32
+        };
+        Ok(OcrPageOut {
+            page: page.page(),
+            width: w,
+            height: h,
+            to_pdf: coefficients(&page.transform()),
+            lines,
+            confidence,
+            ms: 0,
+        })
+    }
+}
+
 /// Renderer and engine, loaded once and reused.
 pub struct NativeOcr {
     renderer: PdfiumRenderer,
-    engine: OarOcrEngine,
+    backend: OcrBackend,
     options: OcrOptions,
     revision: String,
 }
@@ -94,9 +316,26 @@ impl NativeOcr {
         let models = ModelStore::from_options(&options)
             .and_then(|store| store.resolve(&PP_OCR_V6_SMALL))
             .map_err(|e| format!("OCR models missing or damaged: {e}"))?;
+        let revision = models.revision().to_string();
+        #[cfg(all(target_os = "macos", feature = "coreml-ocr"))]
+        if std::env::var_os("PAGEWISE_OCR_DISABLE_COREML").is_none() {
+            if let Ok(coreml) = CoreMlOcrEngine::try_load(&paths.onnxruntime, &models) {
+                return Ok(Self {
+                    renderer,
+                    backend: OcrBackend::CoreMl(coreml),
+                    options,
+                    revision: format!("{revision}+coreml"),
+                });
+            }
+        }
         let engine = OarOcrEngine::from_models(&models)
             .map_err(|e| format!("OCR engine could not start: {e}"))?;
-        Ok(Self { renderer, engine, options, revision: models.revision().to_string() })
+        Ok(Self {
+            renderer,
+            backend: OcrBackend::Cpu(engine),
+            options,
+            revision,
+        })
     }
 
     /// The model revision, recorded with every cached result.
@@ -215,43 +454,50 @@ impl NativeOcr {
     }
 
     fn recognise_many(&self, pages: &[RenderedPage]) -> Result<Vec<OcrPageOut>, String> {
-        let results = self
-            .engine
-            .recognize(pages, &self.options)
-            .map_err(|e| format!("recognition failed: {e}"))?;
-        if results.len() != pages.len() {
-            return Err("recognition returned unexpected page count".to_string());
-        }
-        Ok(pages
-            .iter()
-            .zip(results)
-            .map(|(page, ocr)| {
-                let lines: Vec<OcrLine> = ocr
-                    .spans
-                    .into_iter()
-                    .filter(|s| !s.text.trim().is_empty())
-                    .map(|s| OcrLine {
-                        text: s.text,
-                        confidence: s.confidence,
-                        quad: s.polygon.points.map(|p| [p.x, p.y]),
-                    })
-                    .collect();
-                let confidence = if lines.is_empty() {
-                    0.0
-                } else {
-                    lines.iter().map(|l| l.confidence).sum::<f32>() / lines.len() as f32
-                };
-                OcrPageOut {
-                    page: page.page(),
-                    width: page.width(),
-                    height: page.height(),
-                    to_pdf: coefficients(&page.transform()),
-                    lines,
-                    confidence,
-                    ms: 0,
+        match &self.backend {
+            #[cfg(all(target_os = "macos", feature = "coreml-ocr"))]
+            OcrBackend::CoreMl(coreml) => {
+                pages.iter().map(|page| coreml.recognize_page(page)).collect()
+            }
+            OcrBackend::Cpu(engine) => {
+                let results = engine
+                    .recognize(pages, &self.options)
+                    .map_err(|e| format!("recognition failed: {e}"))?;
+                if results.len() != pages.len() {
+                    return Err("recognition returned unexpected page count".to_string());
                 }
-            })
-            .collect())
+                Ok(pages
+                    .iter()
+                    .zip(results)
+                    .map(|(page, ocr)| {
+                        let lines: Vec<OcrLine> = ocr
+                            .spans
+                            .into_iter()
+                            .filter(|s| !s.text.trim().is_empty())
+                            .map(|s| OcrLine {
+                                text: s.text,
+                                confidence: s.confidence,
+                                quad: s.polygon.points.map(|p| [p.x, p.y]),
+                            })
+                            .collect();
+                        let confidence = if lines.is_empty() {
+                            0.0
+                        } else {
+                            lines.iter().map(|l| l.confidence).sum::<f32>() / lines.len() as f32
+                        };
+                        OcrPageOut {
+                            page: page.page(),
+                            width: page.width(),
+                            height: page.height(),
+                            to_pdf: coefficients(&page.transform()),
+                            lines,
+                            confidence,
+                            ms: 0,
+                        }
+                    })
+                    .collect())
+            }
+        }
     }
 }
 
@@ -305,13 +551,19 @@ fn crop(page: &RenderedPage, rect: [f64; 4]) -> Result<RenderedPage, String> {
 /// `createImageBitmap` do, so OCR boxes match the preview), and transparency
 /// composited onto white (dropping alpha can turn transparent pixels black).
 fn decode_for_display(bytes: &[u8]) -> Result<image::RgbImage, String> {
-    use image::ImageDecoder;
+    use image::{ImageDecoder, Limits};
     let err = |e: &dyn std::fmt::Display| format!("image could not be decoded: {e}");
-    let mut decoder = image::ImageReader::new(std::io::Cursor::new(bytes))
+    let mut reader = image::ImageReader::new(std::io::Cursor::new(bytes))
         .with_guessed_format()
-        .map_err(|e| err(&e))?
-        .into_decoder()
         .map_err(|e| err(&e))?;
+    // Cap decoded image dimensions and allocation to 64 MiB to defeat PNG/TIFF
+    // decompression bombs before allocating RGBA/RGB buffers (42.0).
+    let mut limits = Limits::default();
+    limits.max_image_width = Some(16_384);
+    limits.max_image_height = Some(16_384);
+    limits.max_alloc = Some(64 * 1024 * 1024);
+    reader.limits(limits);
+    let mut decoder = reader.into_decoder().map_err(|e| err(&e))?;
     let orientation = decoder.orientation().unwrap_or(image::metadata::Orientation::NoTransforms);
     let mut img = image::DynamicImage::from_decoder(decoder).map_err(|e| err(&e))?;
     img.apply_orientation(orientation);
@@ -341,7 +593,9 @@ fn score(page: &OcrPageOut) -> f32 {
 }
 
 /// Fast strided variance check to avoid running 3 extra rotation + ONNX passes
-/// on blank/solid-color pages that yielded zero lines at 0° (41.0).
+/// on blank/solid-color pages that yielded zero lines at 0° (41.0/42.0).
+/// Uses the median of 5 interior/corner probe pixels as background so a dark
+/// scanner bezel at `(0, 0)` never defeats blank-page detection.
 fn is_effectively_blank(page: &RenderedPage) -> bool {
     let bpp = page.format().bytes_per_pixel();
     if bpp != 3 || page.width() == 0 || page.height() == 0 {
@@ -351,9 +605,29 @@ fn is_effectively_blank(page: &RenderedPage) -> bool {
     let stride = page.stride();
     let w = page.width() as usize;
     let h = page.height() as usize;
+    let px = |x: usize, y: usize| -> (u8, u8, u8) {
+        let row = &pixels[y * stride..];
+        let off = x * 3;
+        (row[off], row[off + 1], row[off + 2])
+    };
+    let probes = [
+        px(w / 8, h / 8),
+        px(w.saturating_sub(1).min((w * 7) / 8), h / 8),
+        px(w / 8, h.saturating_sub(1).min((h * 7) / 8)),
+        px(w.saturating_sub(1).min((w * 7) / 8), h.saturating_sub(1).min((h * 7) / 8)),
+        px(w / 2, h / 2),
+    ];
+    let median = |mut vals: [u8; 5]| {
+        vals.sort_unstable();
+        vals[2]
+    };
+    let bg = (
+        median([probes[0].0, probes[1].0, probes[2].0, probes[3].0, probes[4].0]),
+        median([probes[0].1, probes[1].1, probes[2].1, probes[3].1, probes[4].1]),
+        median([probes[0].2, probes[1].2, probes[2].2, probes[3].2, probes[4].2]),
+    );
     let step_x = (w / 48).max(1);
     let step_y = (h / 48).max(1);
-    let bg = (pixels[0], pixels[1], pixels[2]);
     let mut sampled = 0usize;
     let mut ink = 0usize;
     for y in (0..h).step_by(step_y) {

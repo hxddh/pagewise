@@ -16,7 +16,6 @@ use std::path::{Path, PathBuf};
 use std::sync::{LazyLock, Mutex};
 use std::time::SystemTime;
 
-use serde_json::{json, Map, Value};
 use tauri::{AppHandle, Manager};
 
 /// A document's cache may not exceed this. A 1,000-page scan encodes to ~20 MB.
@@ -32,42 +31,6 @@ fn lock_ocr() -> std::sync::MutexGuard<'static, ()> {
         Ok(g) => g,
         Err(poisoned) => poisoned.into_inner(),
     }
-}
-
-fn merge_section_json(existing_raw: Option<&str>, section: &str, pages_json: &str) -> Result<Vec<u8>, String> {
-    let pages_val: Value =
-        serde_json::from_str(pages_json).map_err(|e| format!("Invalid OCR section JSON: {e}"))?;
-    if !pages_val.is_array() {
-        return Err("Invalid OCR section JSON: expected array".to_string());
-    }
-    let mut sections = Map::new();
-    if let Some(raw) = existing_raw {
-        if let Ok(parsed) = serde_json::from_str::<Value>(raw) {
-            if parsed.get("v").and_then(Value::as_u64) == Some(1) {
-                if let (Some(langs), Some(pages)) = (
-                    parsed.get("langs").and_then(Value::as_str),
-                    parsed.get("pages").filter(|p| p.is_array()),
-                ) {
-                    sections.insert(langs.to_string(), pages.clone());
-                }
-            } else if parsed.get("v").and_then(Value::as_u64) == Some(2) {
-                if let Some(obj) = parsed.get("sections").and_then(Value::as_object) {
-                    for (k, v) in obj {
-                        if v.is_array() {
-                            sections.insert(k.clone(), v.clone());
-                        }
-                    }
-                }
-            }
-        }
-    }
-    sections.insert(section.to_string(), pages_val);
-    let merged = json!({ "v": 2, "sections": sections });
-    let bytes = serde_json::to_vec(&merged).map_err(|e| format!("Failed to encode OCR cache: {e}"))?;
-    if bytes.len() > MAX_FILE_BYTES {
-        return Err("OCR cache entry too large".to_string());
-    }
-    Ok(bytes)
 }
 
 /// `fnv1a64:<16 hex>:<length>` → `fnv1a64-<16 hex>-<length>.json`, or None.
@@ -95,34 +58,128 @@ fn cache_path(app: &AppHandle, identity: &str) -> Result<PathBuf, String> {
     Ok(cache_dir(app)?.join(name))
 }
 
+fn section_dir_for(path: &Path) -> PathBuf {
+    let mut os = path.as_os_str().to_os_string();
+    os.push(".d");
+    PathBuf::from(os)
+}
+
+fn section_file_name(section: &str) -> String {
+    let mut h: u64 = 0xcbf2_9ce4_8422_2325;
+    for b in section.as_bytes() {
+        h ^= u64::from(*b);
+        h = h.wrapping_mul(0x0000_0100_0000_01b3);
+    }
+    format!("s-{h:016x}.json")
+}
+
+fn entry_size(path: &Path) -> u64 {
+    let mut size = std::fs::metadata(path).map(|m| m.len()).unwrap_or(0);
+    let sdir = section_dir_for(path);
+    if let Ok(rd) = std::fs::read_dir(&sdir) {
+        for e in rd.filter_map(Result::ok) {
+            if let Ok(m) = e.metadata() {
+                if m.is_file() {
+                    size += m.len();
+                }
+            }
+        }
+    }
+    size
+}
+
+fn remove_entry(path: &Path) -> bool {
+    let mut removed = false;
+    if std::fs::remove_file(path).is_ok() {
+        removed = true;
+    }
+    let sdir = section_dir_for(path);
+    if std::fs::remove_dir_all(&sdir).is_ok() {
+        removed = true;
+    }
+    removed
+}
+
+fn read_merged_entry(path: &Path) -> Result<Option<String>, String> {
+    let base_raw = match std::fs::read_to_string(path) {
+        Ok(s) => Some(s),
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => None,
+        Err(e) => return Err(format!("Failed to read OCR cache: {e}")),
+    };
+    let sdir = section_dir_for(path);
+    let Ok(rd) = std::fs::read_dir(&sdir) else {
+        return Ok(base_raw);
+    };
+    let mut section_files: Vec<PathBuf> = rd
+        .filter_map(Result::ok)
+        .map(|e| e.path())
+        .filter(|p| p.extension().is_some_and(|x| x == "json"))
+        .collect();
+    if section_files.is_empty() {
+        return Ok(base_raw);
+    }
+    section_files.sort();
+    let mut root: serde_json::Map<String, serde_json::Value> = base_raw
+        .as_deref()
+        .and_then(|s| serde_json::from_str::<serde_json::Value>(s).ok())
+        .and_then(|v| v.as_object().cloned())
+        .unwrap_or_default();
+    for sf in section_files {
+        let Ok(raw) = std::fs::read_to_string(&sf) else {
+            continue;
+        };
+        if let Ok(serde_json::Value::Object(mut obj)) = serde_json::from_str(&raw) {
+            if let (Some(serde_json::Value::String(sec)), Some(val)) =
+                (obj.remove("section"), obj.remove("value"))
+            {
+                root.insert(sec, val);
+            }
+        }
+    }
+    if root.is_empty() {
+        return Ok(None);
+    }
+    serde_json::to_string(&serde_json::Value::Object(root))
+        .map(Some)
+        .map_err(|e| format!("Failed to serialize OCR cache: {e}"))
+}
+
 /// Delete the least recently written files until the directory fits `budget`.
 /// `keep` is never deleted: it is the file just written.
 pub fn prune(dir: &Path, budget: u64, keep: &Path) -> std::io::Result<()> {
-    let mut files: Vec<(SystemTime, u64, PathBuf)> = std::fs::read_dir(dir)?
-        .filter_map(Result::ok)
-        .filter_map(|e| {
-            let meta = e.metadata().ok()?;
-            let path = e.path();
-            let json = path.extension().is_some_and(|x| x == "json");
-            (meta.is_file() && json).then(|| {
-                (
-                    meta.modified().unwrap_or(SystemTime::UNIX_EPOCH),
-                    meta.len(),
-                    path,
-                )
-            })
-        })
-        .collect();
-    let mut total: u64 = files.iter().map(|f| f.1).sum();
-    files.sort_by_key(|f| f.0);
-    for (_, len, path) in files {
+    let mut seen = std::collections::HashSet::new();
+    let mut entries: Vec<(SystemTime, u64, PathBuf)> = Vec::new();
+    for e in std::fs::read_dir(dir)?.filter_map(Result::ok) {
+        let p = e.path();
+        let base = if p.is_dir() && p.extension().is_some_and(|x| x == "d") {
+            let s = p.to_string_lossy();
+            PathBuf::from(s.trim_end_matches(".d"))
+        } else if p.is_file() && p.extension().is_some_and(|x| x == "json") {
+            p
+        } else {
+            continue;
+        };
+        if !seen.insert(base.clone()) {
+            continue;
+        }
+        let mtime = e
+            .metadata()
+            .ok()
+            .and_then(|m| m.modified().ok())
+            .unwrap_or(SystemTime::UNIX_EPOCH);
+        let len = entry_size(&base);
+        entries.push((mtime, len, base));
+    }
+    let mut total: u64 = entries.iter().map(|f| f.1).sum();
+    entries.sort_by_key(|f| f.0);
+    for (_, len, path) in entries {
         if total <= budget {
             break;
         }
         if path == keep {
             continue;
         }
-        if std::fs::remove_file(&path).is_ok() {
+        if remove_entry(&path) {
             total = total.saturating_sub(len);
         }
     }
@@ -139,13 +196,9 @@ pub fn write_atomic(path: &Path, content: &[u8]) -> std::io::Result<()> {
 #[tauri::command]
 pub async fn ocr_cache_read(app: AppHandle, identity: String) -> Result<Option<String>, String> {
     let path = cache_path(&app, &identity)?;
-    tauri::async_runtime::spawn_blocking(move || match std::fs::read_to_string(&path) {
-        Ok(s) => Ok(Some(s)),
-        Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(None),
-        Err(e) => Err(format!("Failed to read OCR cache: {e}")),
-    })
-    .await
-    .map_err(|e| format!("Task join failed: {e}"))?
+    tauri::async_runtime::spawn_blocking(move || read_merged_entry(&path))
+        .await
+        .map_err(|e| format!("Task join failed: {e}"))?
 }
 
 #[tauri::command]
@@ -163,18 +216,26 @@ pub async fn ocr_cache_write(
     tauri::async_runtime::spawn_blocking(move || {
         let _guard = lock_ocr();
         std::fs::create_dir_all(&dir).map_err(|e| format!("Failed to create OCR cache: {e}"))?;
-        let payload: Vec<u8> = if let Some(sec) = section {
-            let existing = match std::fs::read_to_string(&path) {
-                Ok(s) => Some(s),
-                Err(e) if e.kind() == std::io::ErrorKind::NotFound => None,
-                Err(e) => return Err(format!("Failed to read existing OCR cache: {e}")),
-            };
-            merge_section_json(existing.as_deref(), &sec, &json)?
+        if let Some(sec) = section {
+            // O(1) incremental section write under `<key>.d/` — eliminates O(N²)
+            // re-parse and full-file rewrite on every OCR batch (42.0).
+            let val: serde_json::Value =
+                serde_json::from_str(&json).map_err(|e| format!("Invalid OCR cache section JSON: {e}"))?;
+            let wrapped = serde_json::json!({ "section": sec, "value": val });
+            let payload = serde_json::to_vec(&wrapped)
+                .map_err(|e| format!("Failed to encode OCR cache section: {e}"))?;
+            let sdir = section_dir_for(&path);
+            std::fs::create_dir_all(&sdir)
+                .map_err(|e| format!("Failed to create OCR cache section dir: {e}"))?;
+            let sfile = sdir.join(section_file_name(&sec));
+            write_atomic(&sfile, &payload)
+                .map_err(|e| format!("Failed to write OCR cache section: {e}"))?;
         } else {
-            json.into_bytes()
-        };
-        write_atomic(&path, &payload)
-            .map_err(|e| format!("Failed to write OCR cache: {e}"))?;
+            let sdir = section_dir_for(&path);
+            let _ = std::fs::remove_dir_all(&sdir);
+            write_atomic(&path, json.as_bytes())
+                .map_err(|e| format!("Failed to write OCR cache: {e}"))?;
+        }
         // Best-effort: a failed prune costs disk, not correctness.
         let _ = prune(&dir, MAX_DIR_BYTES, &path);
         Ok(())
@@ -191,13 +252,21 @@ pub async fn ocr_cache_stats(app: AppHandle) -> Result<(u64, u64), String> {
         let Ok(entries) = std::fs::read_dir(&dir) else {
             return Ok((0, 0));
         };
+        let mut seen = std::collections::HashSet::new();
         let (mut bytes, mut docs) = (0u64, 0u64);
         for e in entries.filter_map(Result::ok) {
-            if let Ok(meta) = e.metadata() {
-                if meta.is_file() && e.path().extension().is_some_and(|x| x == "json") {
-                    bytes += meta.len();
-                    docs += 1;
-                }
+            let p = e.path();
+            let base = if p.is_dir() && p.extension().is_some_and(|x| x == "d") {
+                let s = p.to_string_lossy();
+                PathBuf::from(s.trim_end_matches(".d"))
+            } else if p.is_file() && p.extension().is_some_and(|x| x == "json") {
+                p
+            } else {
+                continue;
+            };
+            if seen.insert(base.clone()) {
+                bytes += entry_size(&base);
+                docs += 1;
             }
         }
         Ok((bytes, docs))

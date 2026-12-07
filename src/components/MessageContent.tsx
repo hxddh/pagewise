@@ -1,5 +1,10 @@
-import { memo, useContext, useMemo } from "react";
+import { memo, useContext, useMemo, useState, useSyncExternalStore } from "react";
+import { ChevronLeft, ChevronRight, ShieldCheck } from "lucide-react";
 import { isCitationCheckMessage, withoutFixLines } from "../lib/run-citation-check";
+import { extractCitations } from "../lib/citations";
+import { checksRevision, readCitation, subscribeChecks } from "../lib/citation-check";
+import { citationLevel } from "../lib/trust-level";
+import { CitationContext } from "./CitationChip";
 import type { UIMessage } from "ai";
 
 /** Local runtime check matching AI SDK v7 `isToolUIPart` so rendering chat history never pulls the `ai-sdk` runtime chunk (30.0). */
@@ -164,6 +169,115 @@ function isRunningTool(part: UIMessage["parts"][number]): boolean {
   if (!isToolUIPart(part)) return false;
   const state = (part as { state?: string }).state;
   return state !== "output-available" && state !== "output-error";
+}
+
+/**
+ * Compact collapsible Verification Strip (42.0): lets readers step through every
+ * citation in an answer (`1/N ← →`) and jump directly to each verified passage
+ * on the PDF without pogo-sticking across the answer.
+ */
+function VerificationStrip({ markdownText }: { markdownText: string }) {
+  const { t } = useI18n();
+  const env = useContext(CitationContext);
+  const [open, setOpen] = useState(false);
+  const [index, setIndex] = useState(0);
+  const checkRev = useSyncExternalStore(subscribeChecks, checksRevision);
+
+  const items = useMemo(() => {
+    void checkRev;
+    if (!env || !markdownText) return [];
+    const seen = new Set<string>();
+    const out: Array<{
+      key: string;
+      pages: number[];
+      quote: string;
+      check: ReturnType<typeof readCitation>;
+    }> = [];
+    for (const c of extractCitations(markdownText)) {
+      if (!c.quote) continue;
+      const k = `${c.pages.join(",")}|${c.quote}`;
+      if (seen.has(k)) continue;
+      seen.add(k);
+      out.push({
+        key: k,
+        pages: c.pages,
+        quote: c.quote,
+        check: readCitation(env.path, markdownText, c),
+      });
+    }
+    return out;
+  }, [env, markdownText, checkRev]);
+
+  if (!env || items.length < 2) return null;
+
+  const safeIdx = Math.min(index, items.length - 1);
+  const current = items[safeIdx]!;
+  const status = current.check?.status ?? "pending";
+  const level = citationLevel(status);
+  const targetPage = current.check?.page ?? current.pages[0]!;
+
+  const jumpTo = (item: (typeof items)[number]) => {
+    const p = item.check?.page ?? item.pages[0]!;
+    env.onReveal(p, item.check?.rects ?? null, undefined, item.check?.secondPage);
+  };
+
+  const step = (delta: number) => {
+    const nextIdx = (safeIdx + delta + items.length) % items.length;
+    setIndex(nextIdx);
+    jumpTo(items[nextIdx]!);
+  };
+
+  return (
+    <div className="verify-strip">
+      {/* raw-button: compact inline toggle bar inside an answer */}
+      <button
+        type="button"
+        className="verify-strip-toggle"
+        aria-expanded={open}
+        onClick={() => {
+          const next = !open;
+          setOpen(next);
+          if (next) jumpTo(current);
+        }}
+      >
+        <ShieldCheck size={12} aria-hidden />
+        <span>{t("cite.verifyStrip", { count: items.length })}</span>
+      </button>
+      {open && (
+        <div className="verify-strip-card" data-level={level}>
+          <div className="verify-strip-nav">
+            <span className="verify-strip-counter">
+              {safeIdx + 1} / {items.length} · p.{targetPage}
+            </span>
+            {level !== "none" && (
+              <span className={`verify-strip-badge verify-strip-badge-${level}`}>{t(`level.${level}`)}</span>
+            )}
+            <div className="verify-strip-arrows">
+              {/* raw-button: compact stepper arrows inside the verification strip */}
+              <button
+                type="button"
+                className="verify-strip-btn"
+                aria-label={t("cite.verifyPrev")}
+                onClick={() => step(-1)}
+              >
+                <ChevronLeft size={13} />
+              </button>
+              {/* raw-button: compact stepper arrows inside the verification strip */}
+              <button
+                type="button"
+                className="verify-strip-btn"
+                aria-label={t("cite.verifyNext")}
+                onClick={() => step(1)}
+              >
+                <ChevronRight size={13} />
+              </button>
+            </div>
+          </div>
+          <blockquote className="verify-strip-quote">“{current.quote}”</blockquote>
+        </div>
+      )}
+    </div>
+  );
 }
 
 /** Clickable "pages read" trail: the pages the agent actually read this turn. */
@@ -378,6 +492,14 @@ function MessageContentInner({
       {/* Cut at the output ceiling (v35): said, so a partial answer is not read as a whole one. */}
       {!live && sawAnswerBody && message.role === "assistant" && wasTruncated(message) && (
         <EmptyState variant="inline" className="message-empty-reply">{t("agent.truncated")}</EmptyState>
+      )}
+      {!live && sawAnswerBody && message.role === "assistant" && (
+        <VerificationStrip
+          markdownText={parts
+            .filter((p): p is { type: "text"; text: string } => p.type === "text")
+            .map((p) => stripDsmlToolMarkup(p.text))
+            .join("\n")}
+        />
       )}
       <PagesReadTrail pages={readPages} />
     </div>

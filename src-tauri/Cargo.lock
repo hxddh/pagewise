@@ -3721,11 +3721,14 @@ dependencies = [
 
 [[package]]
 name = "pagewise"
-version = "41.0.0"
+version = "42.0.0"
 dependencies = [
+ "flate2",
  "image",
  "keyring",
  "lopdf",
+ "oar-ocr",
+ "ort",
  "pdf-inspector",
  "rayon",
  "serde",

@@ -9,6 +9,7 @@ vi.mock("../../lib/citation-check", () => ({
   withClaim: (c: unknown) => c,
   subscribeChecks: () => () => {},
   checksEpoch: () => 0,
+  checksRevision: () => 0,
 }));
 vi.mock("@tauri-apps/plugin-opener", () => ({ openUrl: vi.fn() }));
 const keep = vi.hoisted(() => ({ fn: vi.fn(async (..._args: unknown[]) => 1) }));

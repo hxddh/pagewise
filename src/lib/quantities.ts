@@ -18,6 +18,20 @@ export type Dimension =
   | "gbp"
   | "hkd"
   | "jpy"
+  | "chf"
+  | "cad"
+  | "aud"
+  | "sgd"
+  | "krw"
+  | "inr"
+  | "data"
+  | "mass"
+  | "length"
+  | "volume"
+  | "power"
+  | "freq"
+  | "area"
+  | "temp"
   /** A time of day, valued in hours (`10:30 a.m.` → 10.5) (v31 R-21). */
   | "clock"
   /** A calendar quarter by its ordinal (`Q3`, "third quarter", 第三季度) (v31 R-21). */
@@ -155,13 +169,63 @@ const UNITS: Array<[RegExp, Dimension, number]> = [
   [/^(?:亿日元|亿日圆)/, "jpy", 1e8],
   [/^(?:万日元|万日圆)/, "jpy", 1e4],
   [/^(?:日元|日圆|jpy\b|yen\b)/i, "jpy", 1],
+  [/^(?:瑞士法郎|chf\b)/i, "chf", 1],
+  [/^(?:加元|加拿大元|cad\b|ca\$|c\$)/i, "cad", 1],
+  [/^(?:澳元|澳大利亚元|aud\b|au\$|a\$)/i, "aud", 1],
+  [/^(?:新元|新加坡元|sgd\b|s\$)/i, "sgd", 1],
+  [/^(?:韩元|krw\b)/i, "krw", 1],
+  [/^(?:卢比|inr\b|rupees?\b)/i, "inr", 1],
+  // Tech / data storage (42.0)
+  [/^(?:TiB\b)/i, "data", 1024 ** 4],
+  [/^(?:GiB\b)/i, "data", 1024 ** 3],
+  [/^(?:MiB\b)/i, "data", 1024 ** 2],
+  [/^(?:KiB\b)/i, "data", 1024],
+  [/^(?:PB\b|petabytes?\b)/i, "data", 1e15],
+  [/^(?:TB\b|terabytes?\b)/i, "data", 1e12],
+  [/^(?:GB\b|gigabytes?\b)/i, "data", 1e9],
+  [/^(?:MB\b|megabytes?\b)/i, "data", 1e6],
+  [/^(?:KB\b|kilobytes?\b)/i, "data", 1e3],
+  [/^(?:bytes?\b|字节)/i, "data", 1],
+  // Mass (normalized to grams)
+  [/^(?:metric\s+tons?\b|tonnes?\b|吨)/i, "mass", 1e6],
+  [/^(?:kilograms?\b|kg\b|公斤|千克)/i, "mass", 1e3],
+  [/^(?:milligrams?\b|mg\b|毫克)/i, "mass", 1e-3],
+  [/^(?:micrograms?\b|µg\b|ug\b|微克)/i, "mass", 1e-6],
+  [/^(?:grams?\b|克)/i, "mass", 1],
+  // Area (before length so `km²` / `m²` / `平方米` match area first)
+  [/^(?:sq\.?\s*km\b|km²|km2\b|平方公里|平方千米)/i, "area", 1e6],
+  [/^(?:hectares?\b|公顷)/i, "area", 1e4],
+  [/^(?:sq\.?\s*m\b|m²|m2\b|平方米|平米)/i, "area", 1],
+  [/^(?:sq\.?\s*ft\b|square\s+feet\b|平方英尺)/i, "area", 0.09290304],
+  // Length (normalized to meters)
+  [/^(?:kilomet(?:er|re)s?\b|km\b|公里|千米)/i, "length", 1e3],
+  [/^(?:centimet(?:er|re)s?\b|cm\b|厘米)/i, "length", 0.01],
+  [/^(?:millimet(?:er|re)s?\b|mm\b|毫米)/i, "length", 0.001],
+  [/^(?:micromet(?:er|re)s?\b|µm\b|um\b|微米)/i, "length", 1e-6],
+  [/^(?:nanomet(?:er|re)s?\b|nm\b|纳米)/i, "length", 1e-9],
+  [/^(?:met(?:er|re)s?\b|米)/i, "length", 1],
+  // Volume (normalized to milliliters)
+  [/^(?:millilit(?:er|re)s?\b|ml\b|毫升)/i, "volume", 1],
+  [/^(?:lit(?:er|re)s?\b|升)/i, "volume", 1e3],
+  // Power (normalized to watts)
+  [/^(?:gigawatts?\b|GW\b|吉瓦)/i, "power", 1e9],
+  [/^(?:megawatts?\b|MW\b|兆瓦)/i, "power", 1e6],
+  [/^(?:kilowatts?\b|kW\b|千瓦)/i, "power", 1e3],
+  [/^(?:watts?\b|瓦特?)/i, "power", 1],
+  // Frequency (normalized to Hz)
+  [/^(?:gigahertz\b|GHz\b|千兆赫)/i, "freq", 1e9],
+  [/^(?:megahertz\b|MHz\b|兆赫)/i, "freq", 1e6],
+  [/^(?:kilohertz\b|kHz\b|千赫)/i, "freq", 1e3],
+  [/^(?:hertz\b|Hz\b|赫兹)/i, "freq", 1],
+  // Temperature (Celsius)
+  [/^(?:°C|℃|摄氏度)/i, "temp", 1],
 ];
 
-const CN_FOLLOW = /^(?:个?工作日|个月|个?季度|年|周|星期|日|天|个?小时|学时|分钟|秒钟?|毫秒|万亿元|亿元|万元|元|亿美元|万美元|美元|美金|亿欧元|万欧元|欧元|万英镑|英镑|亿港元|亿港币|万港元|万港币|港元|港币|亿日元|万日元|日元|日圆|个?基点|份|次|期|倍|名|台|套|项|人|页|条|款|%)/;
+const CN_FOLLOW = /^(?:个?工作日|个月|个?季度|年|周|星期|日|天|个?小时|学时|分钟|秒钟?|毫秒|万亿元|亿元|万元|元|亿美元|万美元|美元|美金|亿欧元|万欧元|欧元|万英镑|英镑|亿港元|亿港币|万港元|万港币|港元|港币|亿日元|万日元|日元|日圆|瑞士法郎|加元|澳元|新元|韩元|卢比|字节|吨|公斤|千克|克|毫克|微克|平方公里|平方千米|公顷|平方米|平米|平方英尺|公里|千米|厘米|毫米|微米|纳米|米|毫升|升|吉瓦|兆瓦|千瓦|瓦特?|千兆赫|兆赫|千赫|赫兹|摄氏度|个?基点|份|次|期|倍|名|台|套|项|人|页|条|款|%)/;
 const CN_STANDALONE_SCALE = /^[一二两三四五六七八九十壹贰叁肆伍陆柒捌玖拾]+(?:[百佰千仟万亿])+$/;
-const SUFFIX_CURRENCY_RE = /^\s*(?:usd|eur|gbp|rmb|cny|hkd|jpy|dollars?|euros?|pounds?|yen)\b/i;
+const SUFFIX_CURRENCY_RE = /^\s*(?:usd|eur|gbp|rmb|cny|hkd|jpy|chf|cad|aud|sgd|krw|inr|dollars?|euros?|pounds?|yen|rupees?)\b/i;
 const EN_WORD_UNIT_FOLLOW =
-  /^\s*(?:\(\s*\d+\s*\)\s*)?(?:business\s+days?|calendar\s+days?|years?|months?|quarters?|weeks?|days?|hours?|minutes?|seconds?|percent\b|per\s+cent\b|basis\s+points?\b|bps\b|dollars?|usd\b|euros?|eur\b|pounds?|gbp\b|million\b|billion\b|thousand\b)/i;
+  /^\s*(?:\(\s*\d+\s*\)\s*)?(?:business\s+days?|calendar\s+days?|years?|months?|quarters?|weeks?|days?|hours?|minutes?|seconds?|percent\b|per\s+cent\b|basis\s+points?\b|bps\b|dollars?|usd\b|euros?|eur\b|pounds?|gbp\b|chf\b|cad\b|aud\b|sgd\b|million\b|billion\b|thousand\b)/i;
 
 function unitAfter(rest: string): [Dimension, number] {
   const r = rest.replace(/^\s+/, "");
@@ -181,6 +245,12 @@ function currencyFromPrefix(raw: string | undefined): Dimension {
   if (s === "£" || s === "GBP") return "gbp";
   if (s === "HK$" || s === "HKD") return "hkd";
   if (s === "JPY") return "jpy";
+  if (s === "CHF") return "chf";
+  if (s === "CAD" || s === "CA$" || s === "C$") return "cad";
+  if (s === "AUD" || s === "AU$" || s === "A$") return "aud";
+  if (s === "SGD" || s === "S$") return "sgd";
+  if (s === "KRW" || s === "₩") return "krw";
+  if (s === "INR" || s === "₹") return "inr";
   if (s === "¥" || s === "￥" || s === "RMB" || s === "CNY" || s === "人民币") return "yuan";
   return null;
 }
@@ -232,7 +302,7 @@ const EN_WORD_RE =
   /\b((?:twenty|thirty|forty|fifty|sixty|seventy|eighty|ninety)(?:[-\s]+(?:one|two|three|four|five|six|seven|eight|nine))?|ten|eleven|twelve|thirteen|fourteen|fifteen|sixteen|seventeen|eighteen|nineteen|one|two|three|four|five|six|seven|eight|nine)\b/gi;
 
 const NUMBER_RE =
-  /(?:([+\-\u2212\u2013])(?=\S))?(?:(USD|US\$|HK\$|HKD|JPY|EUR|GBP|RMB|CNY|人民币|[$€£¥￥])\s*)?(?:([+\-\u2212\u2013])(?=\d))?(\d{1,3}(?:,\d{3})+|\d+)(\.\d+)?(?:\s*(万亿|[万亿])(?!元)|\s+(thousand|million|billion|trillion)\b|([kKmMbBtT])\b)?\s*(%|‰|‱|percent\b|per\s+cent\b)?/gi;
+  /(?:([+\-\u2212\u2013])(?=\S))?(?:(USD|US\$|HK\$|HKD|JPY|EUR|GBP|CHF|CAD|CA\$|C\$|AUD|AU\$|A\$|SGD|S\$|KRW|INR|RMB|CNY|人民币|[$€£¥￥₩₹])\s*)?(?:([+\-\u2212\u2013])(?=\d))?(\d{1,3}(?:,\d{3})+|\d+)(\.\d+)?(?:\s*(万亿|[万亿])(?!元)|\s+(thousand|million|billion|trillion)\b|([kKmMbBtT])\b)?\s*(%|‰|‱|percent\b|per\s+cent\b)?/gi;
 
 function parseIntOrCn(raw: string): number | null {
   return /^\d+$/.test(raw) ? Number(raw) : chineseNumeral(raw);
@@ -254,8 +324,8 @@ const QUARTER_ORDINAL: Record<string, number> = { first: 1, second: 2, third: 3,
  * keeps every offset where it was.
  */
 const SPACE_GROUPED_RE = /(?<![\d.,])(\d{1,3})((?:[    ]\d{3})+)(?![\d]|[.,]\d)/g;
-const CURRENCY_BEFORE_RE = /(?:EUR|USD|GBP|CHF|HKD|JPY|RMB|CNY|SEK|NOK|DKK|PLN|[$€£¥￥])\s?$/i;
-const CURRENCY_AFTER_RE = /^\s?(?:EUR|USD|GBP|CHF|HKD|JPY|RMB|CNY|SEK|NOK|DKK|PLN|euros?|dollars?|pounds?|[€£$])/i;
+const CURRENCY_BEFORE_RE = /(?:EUR|USD|GBP|CHF|CAD|AUD|SGD|KRW|INR|HKD|JPY|RMB|CNY|SEK|NOK|DKK|PLN|[$€£¥￥₩₹])\s?$/i;
+const CURRENCY_AFTER_RE = /^\s?(?:EUR|USD|GBP|CHF|CAD|AUD|SGD|KRW|INR|HKD|JPY|RMB|CNY|SEK|NOK|DKK|PLN|euros?|dollars?|pounds?|rupees?|[€£$₩₹])/i;
 
 function joinSpaceGroups(input: string): string {
   return input.replace(SPACE_GROUPED_RE, (whole, lead: string, groups: string, at: number, all: string) => {
@@ -657,7 +727,241 @@ export function unstatedQuantities(claim: string, context: string): Quantity[] {
   // The direction word must be in the figure's own clause: "Despite a loss in
   // customers, net income was $3.2 million" says nothing about net income's
   // sign (Codex on #182).
-  return quantities(claim).filter((q) => !statedIn(q, ctx) && !statedAsLoss(q, claim, ctx));
+  return quantities(claim).filter(
+    (q) => !statedIn(q, ctx) && !statedAsLoss(q, claim, ctx) && !statedAsDerived(q, claim, ctx),
+  );
+}
+
+/**
+ * Explicit operation-specific arithmetic/derivation cues required in the claim
+ * figure's own clause before `statedAsDerived` will verify a 1-step calculation
+ * against passage operands (42.0). Each cue only enables its matching operation
+ * so e.g. a claimed "total" cannot pass by matching a difference, and claimed
+ * "growth" cannot pass by matching a raw ratio.
+ */
+const SUM_CUE_RE =
+  /\b(?:total(?:ing|ling|ed|s)?|combined|sum(?:\s+of)?|altogether|in\s+total|aggregate)\b|合计|总计|共计|总共|相加|之和|总额/i;
+const DIFF_CUE_RE =
+  /\b(?:net\s+(?:change|increase|decrease|gain|loss|difference)|difference(?:\s+of)?|delta|spread|grew\s+by|rose\s+by|increased\s+by|up\s+by|fell\s+by|dropped\s+by|declined\s+by|decreased\s+by|down\s+by|increase\s+of|decrease\s+of|decline\s+of|more\s+than|less\s+than|higher\s+by|lower\s+by)\b|差额|相差|净增|净减|净额|增长(?:了)?|增加(?:了)?|上升(?:了)?|下降(?:了)?|减少(?:了)?|涨幅|跌幅|增幅|降幅/i;
+const PCT_CHANGE_CUE_RE =
+  /\b(?:grew(?:\s+by)?|growth(?:\s+(?:of|rate))?|rose(?:\s+by)?|increased?(?:\s+(?:by|of))?|up(?:\s+by)?|fell(?:\s+by)?|dropped?(?:\s+by)?|declined?(?:\s+(?:by|of))?|decreased?(?:\s+(?:by|of))?|down(?:\s+by)?|yoy|year[- ]over[- ]year|qoq|quarter[- ]over[- ]quarter|change|delta)\b|增长(?:了)?|增加(?:了)?|上升(?:了)?|下降(?:了)?|减少(?:了)?|同比|环比|涨幅|跌幅|增幅|降幅/i;
+const PCT_PART_WHOLE_CUE_RE =
+  /\b(?:margin|share(?:\s+of)?|proportion(?:\s+of)?|accounted\s+for)\b|占比|比重|毛利率|净利率|利润率/i;
+const PCT_RATIO_CUE_RE =
+  /\b(?:ratio|percentage\s+of|%\s+of|represent(?:ed|s|ing)?)\b|比率|比例/i;
+const AVERAGE_CUE_RE = /\b(?:average|mean)\b|平均|均值/i;
+const SCALE_CUE_RE =
+  /\b(?:total(?:ing|ling|ed|s)?|combined|in\s+total|percent\s+of|%\s+of|times|multiple|fold)\b|合计|总计|共计|倍/i;
+const QUOTIENT_CUE_RE = /\b(?:times|multiple|fold|ratio)\b|倍|比率/i;
+const SKIP_DERIVED_DIM = new Set<Dimension>(["date", "clock", "quarter"]);
+
+function dimsCompatible(a: Dimension, b: Dimension): boolean {
+  return a === b || a === null || b === null;
+}
+
+function approxDerived(computed: number, target: number, isPercent: boolean): boolean {
+  if (!Number.isFinite(computed)) return false;
+  const tol = isPercent
+    ? Math.max(0.015 * Math.abs(target), 0.06)
+    : Math.max(0.005 * Math.abs(target), 1e-6);
+  return Math.abs(computed - target) <= tol;
+}
+
+/**
+ * Verify a 1-step derived figure (`a + b`, `a - b`, `a + b + c`, `(b - a) / a`,
+ * `a / b`, `a × b`, or average) strictly for the arithmetic operation explicitly
+ * announced by the figure's own clause (42.0).
+ */
+export function statedAsDerived(
+  q: Quantity,
+  claim: string,
+  context: readonly Quantity[],
+): boolean {
+  if (SKIP_DERIVED_DIM.has(q.dimension)) return false;
+  const text = claim.normalize("NFKC");
+  const clause = clauseOf(text, q.text, q.start, q.end);
+  const allowSum = SUM_CUE_RE.test(clause);
+  const allowDiff = DIFF_CUE_RE.test(clause);
+  const allowPctChange = PCT_CHANGE_CUE_RE.test(clause);
+  const allowPctPartWhole = PCT_PART_WHOLE_CUE_RE.test(clause);
+  const allowPctRatio = PCT_RATIO_CUE_RE.test(clause);
+  const allowAvg = AVERAGE_CUE_RE.test(clause);
+  const allowScale = SCALE_CUE_RE.test(clause);
+  const allowQuotient = QUOTIENT_CUE_RE.test(clause);
+  if (
+    !allowSum &&
+    !allowDiff &&
+    !allowPctChange &&
+    !allowPctPartWhole &&
+    !allowPctRatio &&
+    !allowAvg &&
+    !allowScale &&
+    !allowQuotient
+  ) {
+    return false;
+  }
+
+  // Collect calendar years in reading order to detect whether source periods
+  // run ascending (e.g. 2024 → 2025) or descending (e.g. 2025 | 2024).
+  const years: Quantity[] = [];
+  const operands: Quantity[] = [];
+  const seen = new Set<string>();
+  for (const c of context) {
+    if (SKIP_DERIVED_DIM.has(c.dimension)) continue;
+    // Skip bare 4-digit calendar years as arithmetic operands even when
+    // `quantities(..., { implicit: true })` inherited a nearby currency dimension.
+    if (c.kind === "" && /^(?:19|20)\d{2}$/.test(c.text.trim())) {
+      years.push(c);
+      continue;
+    }
+    const k = `${c.kind}|${c.dimension ?? ""}|${c.base}`;
+    if (seen.has(k)) continue;
+    seen.add(k);
+    operands.push(c);
+    if (operands.length >= 24) break;
+  }
+  if (operands.length < 2) return false;
+
+  // Detect whether the passage lists periods in reverse chronological order
+  // (e.g. "2025: $120M; 2024: $100M" or a 10-K table "| 2025 | 2024 |").
+  const distinctYears: number[] = [];
+  for (const y of years) {
+    if (!distinctYears.includes(y.value)) distinctYears.push(y.value);
+  }
+  const reverseChronological =
+    distinctYears.length >= 2 && distinctYears[0]! > distinctYears[1]!;
+
+  const isPct = q.kind === "%";
+  const target = isPct ? q.value : q.base;
+  const cleanClause = clause.replace(BOUND_ROLE, " ");
+  const claimDecline = LOSS_DIRECTION.test(cleanClause);
+  const claimGrow =
+    /\b(?:grew|growth|rose|increased?|up|gain(?:ed)?|higher)\b|增长|增加|上升|涨幅|增幅/i.test(
+      cleanClause,
+    );
+  const wantLossMag = q.value > 0 && !signedPositive(q.text) && claimDecline;
+  const matchesTarget = (val: number) =>
+    approxDerived(val, target, isPct) || (wantLossMag && approxDerived(val, -target, isPct));
+  const matchesDirectionalDelta = (delta: number) => {
+    if (claimGrow && !claimDecline) return delta > 0 && approxDerived(delta, target, isPct);
+    if (claimDecline && !claimGrow) {
+      return delta < 0 && (approxDerived(delta, target, isPct) || (wantLossMag && approxDerived(delta, -target, isPct)));
+    }
+    return matchesTarget(delta);
+  };
+
+  const allowPctPointDiff =
+    /\b(?:percentage\s+points?|pp|pts|basis\s+points?|bps|difference|spread|gap)\b|百分点|基点|差额|相差/i.test(
+      cleanClause,
+    );
+
+  // Pairwise 1-step arithmetic checks, strictly gated by the claimed operation
+  // and bound to source period order for directional changes.
+  for (let i = 0; i < operands.length; i += 1) {
+    const a = operands[i]!;
+    for (let j = i + 1; j < operands.length; j += 1) {
+      const b = operands[j]!;
+      // Chronological baseline → current pair based on source period order.
+      const baseOp = reverseChronological ? b : a;
+      const currOp = reverseChronological ? a : b;
+
+      // 1. Addition, subtraction, or average of compatible quantities
+      if (a.kind === q.kind && b.kind === q.kind && dimsCompatible(a.dimension, b.dimension) && dimsCompatible(q.dimension, a.dimension ?? b.dimension)) {
+        const av = isPct ? a.value : a.base;
+        const bv = isPct ? b.value : b.base;
+        const baseV = isPct ? baseOp.value : baseOp.base;
+        const currV = isPct ? currOp.value : currOp.base;
+        if (allowSum && matchesTarget(av + bv)) {
+          return true;
+        }
+        if (allowDiff && (!isPct || allowPctPointDiff)) {
+          if (claimGrow !== claimDecline) {
+            if (matchesDirectionalDelta(currV - baseV)) return true;
+          } else if (matchesTarget(av - bv) || matchesTarget(bv - av)) {
+            return true;
+          }
+        }
+        if (isPct && allowPctChange && !allowPctPointDiff && baseV !== 0) {
+          const pctDelta = ((currV - baseV) / Math.abs(baseV)) * 100;
+          if (matchesDirectionalDelta(pctDelta)) return true;
+        }
+        if (allowAvg && matchesTarget((av + bv) / 2)) {
+          return true;
+        }
+      }
+
+      // 1b. Explicit percentage-point difference (`"rose by 20 percentage points"` on 10% → 30%)
+      if (!isPct && q.dimension === null && allowPctPointDiff && a.kind === "%" && b.kind === "%") {
+        if (claimGrow !== claimDecline) {
+          if (matchesDirectionalDelta(currOp.value - baseOp.value)) return true;
+        } else if (matchesTarget(a.value - b.value) || matchesTarget(b.value - a.value)) {
+          return true;
+        }
+      }
+
+      // 2. Percentage change `(curr - base) / |base| * 100`, part-of-whole margin/share
+      //    (`part / whole * 100` where `|part| <= |whole|`), or ordered ratio `curr / base * 100`
+      if (isPct && a.kind === "" && b.kind === "" && dimsCompatible(a.dimension, b.dimension)) {
+        if (allowPctChange && baseOp.base !== 0) {
+          const pctDelta = ((currOp.base - baseOp.base) / Math.abs(baseOp.base)) * 100;
+          if (matchesDirectionalDelta(pctDelta)) return true;
+        }
+        if (allowPctPartWhole) {
+          // Margin / share / proportion is part-over-whole (`|numerator| <= |denominator|`),
+          // never the reciprocal `whole / part` (e.g. $100 / $25 = 400%).
+          const [part, whole] = Math.abs(a.base) <= Math.abs(b.base) ? [a.base, b.base] : [b.base, a.base];
+          if (whole !== 0 && matchesTarget((part / whole) * 100)) return true;
+        }
+        if (allowPctRatio && !allowPctPartWhole && baseOp.base !== 0) {
+          if (matchesTarget((currOp.base / baseOp.base) * 100)) return true;
+        }
+      }
+
+      // 3. Percentage of amount (`10% × $500k = $50k`) or dimensionless scaling / multiple
+      if (!isPct) {
+        if (allowScale && a.kind === "%" && b.kind === "" && dimsCompatible(q.dimension, b.dimension)) {
+          if (matchesTarget((a.value / 100) * b.base)) return true;
+        }
+        if (allowScale && b.kind === "%" && a.kind === "" && dimsCompatible(q.dimension, a.dimension)) {
+          if (matchesTarget((b.value / 100) * a.base)) return true;
+        }
+        if (a.kind === "" && b.kind === "") {
+          if (allowScale && a.dimension === null && dimsCompatible(q.dimension, b.dimension) && matchesTarget(a.base * b.base)) {
+            return true;
+          }
+          if (allowScale && b.dimension === null && dimsCompatible(q.dimension, a.dimension) && matchesTarget(a.base * b.base)) {
+            return true;
+          }
+          if (allowQuotient && q.dimension === null && dimsCompatible(a.dimension, b.dimension)) {
+            if (b.base !== 0 && matchesTarget(a.base / b.base)) return true;
+            if (a.base !== 0 && matchesTarget(b.base / a.base)) return true;
+          }
+        }
+      }
+    }
+  }
+
+  // 4. 3-term sum / average for multi-installment totals or 3-point averages
+  if (allowSum || allowAvg) {
+    const sameDimOps = operands.filter(
+      (c) => c.kind === q.kind && dimsCompatible(q.dimension, c.dimension) && (isPct ? c.value > 0 : c.base > 0),
+    );
+    if (sameDimOps.length >= 3 && sameDimOps.length <= 12) {
+      for (let i = 0; i < sameDimOps.length; i += 1) {
+        const av = isPct ? sameDimOps[i]!.value : sameDimOps[i]!.base;
+        for (let j = i + 1; j < sameDimOps.length; j += 1) {
+          const bv = isPct ? sameDimOps[j]!.value : sameDimOps[j]!.base;
+          for (let k = j + 1; k < sameDimOps.length; k += 1) {
+            const cv = isPct ? sameDimOps[k]!.value : sameDimOps[k]!.base;
+            if (allowSum && matchesTarget(av + bv + cv)) return true;
+            if (allowAvg && matchesTarget((av + bv + cv) / 3)) return true;
+          }
+        }
+      }
+    }
+  }
+
+  return false;
 }
 
 /**

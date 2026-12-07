@@ -27,7 +27,7 @@ use crate::grants::{self, AllowedPaths};
 const POLL_INTERVAL: Duration = Duration::from_millis(850);
 const QUIET_WINDOW: Duration = Duration::from_millis(300);
 const MAX_STABILIZE_STEPS: usize = 10;
-const PDF_TAIL_WINDOW: u64 = 1024;
+const PDF_TAIL_WINDOW: u64 = 8192;
 
 #[derive(Clone, Serialize)]
 pub struct DocumentModifiedEvent {

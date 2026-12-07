@@ -48,28 +48,33 @@ const REFUSAL_ANSWER_RE =
 
 /**
  * Whether `answer` is a substantive factual answer that omitted inline citations
- * altogether (Option A, 41.0). Refusals ("not in the document") and short
- * clarifications/greetings do not trigger a citation nudge.
+ * altogether, or left >=60% (and at least 2) of its substantive factual sentences
+ * completely uncited (Option A, 41.0/42.0). Refusals and short replies do not trigger.
  */
 export function isUncitedFactualAnswer(answer: string): boolean {
   const trimmed = answer.trim();
   const minChars = /\p{Script=Han}/u.test(trimmed) ? 24 : 50;
   if (trimmed.length < minChars) return false;
-  if (extractCitations(trimmed).length > 0 || extractMalformedCitations(trimmed).length > 0) {
-    return false;
-  }
+  if (extractMalformedCitations(trimmed).length > 0) return false;
   if (REFUSAL_ANSWER_RE.test(trimmed)) return false;
   const sentences = trimmed
     .split(/[。！？!?\n]+|(?<!\d)\.(?!\d)(?=\s|$)/)
     .map((s) => s.trim())
-    .filter((s) => s.length >= 8);
-  return sentences.length >= 2 || /\d/.test(trimmed);
+    .filter((s) => s.length >= 12 && !/^#{1,6}\s/.test(s) && !/^\|?\s*[-:]+\s*\|/.test(s));
+  const cites = extractCitations(trimmed);
+  if (cites.length === 0) {
+    return sentences.length >= 2 || /\d/.test(trimmed);
+  }
+  // Mixed-answer coverage guard (42.0): 1 cited sentence cannot shield 4+ uncited factual claims.
+  if (sentences.length < 3) return false;
+  const uncited = sentences.filter((s) => extractCitations(s).length === 0 && !REFUSAL_ANSWER_RE.test(s));
+  return uncited.length >= 2 && uncited.length / sentences.length >= 0.6;
 }
 
-/** The note the run receives when a factual answer has zero inline citations (41.0). */
+/** The note the run receives when a factual answer omits required inline citations (41.0/42.0). */
 export function missingCitationsMessage(): string {
   return (
-    "Citation check — your answer has no inline 〔pN \"exact quote\"〕 citations.\n" +
+    "Citation check — factual claims in your answer are missing inline 〔pN \"exact quote\"〕 citations.\n" +
     "Rewrite your answer in the same language as the reader's question, citing every factual claim right after it as 〔pN \"exact words from page N\"〕 (one exact page number or adjacent pair like p5-6, with a short verbatim quote from the document)."
   );
 }

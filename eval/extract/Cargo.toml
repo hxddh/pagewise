@@ -10,6 +10,9 @@ publish = false
 # builds without Tauri's GTK/WebKit system dependencies.
 [workspace]
 
+[features]
+coreml-ocr = []
+
 [dependencies]
 # `ocr` for ocr_native.rs (v31); `ocr-oar` alone does not build in 1.27.2 either.
 pdf-inspector = { version = "=1.27.2", features = ["ocr"] }

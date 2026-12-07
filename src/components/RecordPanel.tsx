@@ -1,36 +1,54 @@
-import { memo, useEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode } from "react";
+import { memo, useEffect, useMemo, useRef, useState, useSyncExternalStore, type CSSProperties, type ReactNode } from "react";
 import {
   AlertTriangle,
   Check,
+  CheckCheck,
   ChevronDown,
   ChevronUp,
+  ClipboardList,
   Crosshair,
+  Download,
+  FilePenLine,
+  LayoutList,
   MessageSquare,
   Pencil,
   Sparkles,
+  Table2,
   Trash2,
   Undo2,
   User,
 } from "lucide-react";
 import { recordLevel } from "../lib/trust-level";
 import { setHoveredHighlight } from "../lib/hover-highlight";
-import { longKey } from "../lib/trust-text";
+import { longKey, shortKey } from "../lib/trust-text";
 import { useI18n } from "../i18n";
 import { useOptionalToast } from "../hooks/useToast";
 import {
   confirmFinding,
+  confirmFindingsBatch,
   getFindings,
+  isSuperseded,
   removeFinding,
   setFindingClaim,
   setFindingStruck,
   type Finding,
 } from "../lib/finding-store";
+import { cachedPlacement, placementsRevision, subscribePlacements } from "../lib/finding-anchors";
 import { getMarks, marksAreStale, removeMark, restoreMark, type Mark } from "../lib/mark-store";
 import { useFindingPlacement } from "../hooks/useFindingPlacement";
 import { trustNeedsReader, trustOf, type Trust } from "../lib/finding-trust";
+import {
+  BUILTIN_PLAYBOOKS,
+  buildDraftFromRecordPrompt,
+  buildPlaybookPrompt,
+  findingsToCsv,
+  findingsToJson,
+  parseCustomPlaybook,
+} from "../lib/playbooks";
+import { saveTextFile } from "../lib/save-markdown";
 import { Button } from "./ui/Button";
 import { EmptyState } from "./EmptyState";
-import { Input } from "./ui/Field";
+import { Input, TextArea } from "./ui/Field";
 import { Markdown } from "./Markdown";
 
 interface RecordPanelProps {
@@ -56,7 +74,12 @@ interface RecordPanelProps {
    * worse than none (16.0, B20).
    */
   hasMessage?: (messageId: string) => boolean;
+  /** Dispatch a structured Playbook or Draft-from-Record prompt to Chat (42.0). */
+  onRunPrompt?: (prompt: string) => void;
 }
+
+type RecordFilterMode = "all" | "check" | "risk" | "confirmed";
+type RecordViewMode = "list" | "matrix";
 
 const EXIT_DURATION_MS = 160;
 const ENTRY_TRANSITION = "opacity 160ms ease-out, transform 160ms ease-out";
@@ -216,17 +239,49 @@ export const RecordPanel = memo(function RecordPanel({
   onSelectMark,
   onRevealMessage,
   hasMessage,
+  onRunPrompt,
 }: RecordPanelProps) {
-  const { t } = useI18n();
+  const { t, locale } = useI18n();
+  const toast = useOptionalToast();
   const [filter, setFilter] = useState("");
   const [thisPageOnly, setThisPageOnly] = useState(false);
+  const [filterMode, setFilterMode] = useState<RecordFilterMode>("all");
+  const [viewMode, setViewMode] = useState<RecordViewMode>("list");
+  const [playbooksOpen, setPlaybooksOpen] = useState(false);
+  const [customChecklist, setCustomChecklist] = useState("");
 
-  const { rows, total, hasControls, shownMarks } = useMemo(() => {
+  const all = useMemo(() => {
     void revision;
-    const allFindings = getFindings(path);
+    return getFindings(path);
+  }, [path, revision]);
+
+  const placementRev = useSyncExternalStore(subscribePlacements, placementsRevision);
+
+  const { rows, total, hasControls, shownMarks, activeList, unconfirmedLocatedIds, hasStructured } = useMemo(() => {
+    void revision;
+    void placementRev;
+    const allFindings = all;
     const allMarks = getMarks(path);
+    const active = allFindings.filter((f) => !f.struck && !isSuperseded(allFindings, f.id));
+    const structured = active.some((f) => Boolean(f.group || f.key || f.verdict || f.value));
+    const unconfirmedLocated = active
+      .filter((f) => {
+        if (f.confirmedAt) return false;
+        const p = cachedPlacement(path, f.id);
+        return p?.status === "located";
+      })
+      .map((f) => f.id);
+
     if (allFindings.length === 0 && allMarks.length === 0) {
-      return { rows: allFindings, total: 0, hasControls: false, shownMarks: allMarks };
+      return {
+        rows: allFindings,
+        total: 0,
+        hasControls: false,
+        shownMarks: allMarks,
+        activeList: active,
+        unconfirmedLocatedIds: unconfirmedLocated,
+        hasStructured: structured,
+      };
     }
     let shown = allFindings;
     let marksFiltered = allMarks;
@@ -234,10 +289,20 @@ export const RecordPanel = memo(function RecordPanel({
       shown = shown.filter((f) => f.pages.includes(currentPage));
       marksFiltered = marksFiltered.filter((m) => m.page === currentPage);
     }
+    if (filterMode !== "all") {
+      shown = shown.filter((f) => {
+        const placement = cachedPlacement(path, f.id);
+        const trust = trustOf(f, { stamp, totalPages, all: allFindings, placement });
+        if (filterMode === "confirmed") return trust === "confirmed";
+        if (filterMode === "risk") return f.verdict === "risk" || f.verdict === "missing";
+        if (filterMode === "check") return trustNeedsReader(trust) || trust === "unlocated";
+        return true;
+      });
+    }
     const needle = filter.trim().normalize("NFC").toLowerCase();
     if (needle) {
       shown = shown.filter((f) =>
-        `${f.claim}\n${f.evidence}\n${f.why ?? ""}\n${f.body ?? ""}`
+        `${f.group ?? ""}\n${f.key ?? ""}\n${f.value ?? ""}\n${f.claim}\n${f.evidence}\n${f.why ?? ""}\n${f.body ?? ""}`
           .normalize("NFC")
           .toLowerCase()
           .includes(needle),
@@ -254,16 +319,138 @@ export const RecordPanel = memo(function RecordPanel({
       total: allFindings.length,
       hasControls: allFindings.length > 0 || allMarks.length > 1,
       shownMarks: marksFiltered,
+      activeList: active,
+      unconfirmedLocatedIds: unconfirmedLocated,
+      hasStructured: structured,
     };
-  }, [path, revision, filter, thisPageOnly, currentPage]);
+  }, [path, revision, placementRev, all, filter, thisPageOnly, filterMode, currentPage, stamp, totalPages]);
 
-  const all = useMemo(() => {
-    void revision;
-    return getFindings(path);
-  }, [path, revision]);
+  const exportStructured = async (format: "csv" | "json") => {
+    const targetRows = rows.filter((f) => !f.struck && !isSuperseded(all, f.id));
+    if (targetRows.length === 0) return;
+    const base = (path.split(/[/\\]/).pop() ?? "record").replace(/\.[^.]+$/, "");
+    const payload = targetRows.map((finding) => {
+      const placement = cachedPlacement(path, finding.id);
+      const trust = trustOf(finding, { stamp, totalPages, all, placement });
+      return { finding, trust, trustLabel: t(shortKey(trust)) };
+    });
+    const content =
+      format === "csv"
+        ? findingsToCsv(payload, {
+            group: t("record.colGroup"),
+            key: t("record.colItem"),
+            verdict: t("record.colVerdict"),
+            value: t("record.colValue"),
+            claim: t("record.claimLabel"),
+            pages: t("record.colPages"),
+            evidence: t("record.colEvidence"),
+            status: t("table.checked"),
+          })
+        : findingsToJson(payload);
+    try {
+      const saved = await saveTextFile(
+        content,
+        `${base}-record.${format}`,
+        format.toUpperCase(),
+        [format],
+      );
+      if (saved) toast?.showToast(t("record.exportedToast", { format: format.toUpperCase() }), "success");
+    } catch {
+      toast?.showToast(t("toast.exportFailed"), "error");
+    }
+  };
+
+  const runCustomPlaybook = () => {
+    const parsed = parseCustomPlaybook(customChecklist);
+    if (!parsed || !onRunPrompt) return;
+    setPlaybooksOpen(false);
+    setCustomChecklist("");
+    onRunPrompt(buildPlaybookPrompt(parsed, locale));
+  };
 
   return (
     <div className="record-panel">
+      {onRunPrompt && (
+        <div className="record-playbook-bar">
+          <Button
+            variant={playbooksOpen ? "secondary" : "ghost"}
+            size="sm"
+            className="record-playbook-toggle"
+            aria-expanded={playbooksOpen}
+            onClick={() => setPlaybooksOpen((v) => !v)}
+          >
+            <ClipboardList size={13} aria-hidden />
+            {t("playbooks.title")}
+          </Button>
+          {activeList.length > 0 && (
+            <Button
+              variant="ghost"
+              size="sm"
+              className="record-draft-btn"
+              onClick={() => {
+                const draftEntries = activeList
+                  .map((finding) => ({
+                    finding,
+                    trust: trustOf(finding, {
+                      stamp,
+                      totalPages,
+                      all,
+                      placement: cachedPlacement(path, finding.id),
+                    }),
+                  }))
+                  .filter((e) => e.trust !== "retracted");
+                if (draftEntries.length > 0) {
+                  onRunPrompt(buildDraftFromRecordPrompt(draftEntries, locale));
+                }
+              }}
+            >
+              <FilePenLine size={13} aria-hidden />
+              {t("record.draftFromRecord")}
+            </Button>
+          )}
+        </div>
+      )}
+
+      {playbooksOpen && onRunPrompt && (
+        <div className="record-playbook-drawer">
+          <div className="record-playbook-presets">
+            {BUILTIN_PLAYBOOKS.map((pb) => (
+              // raw-button: structured playbook preset card inside RecordPanel
+              <button
+                key={pb.id}
+                type="button"
+                className="record-playbook-card"
+                onClick={() => {
+                  setPlaybooksOpen(false);
+                  onRunPrompt(buildPlaybookPrompt(pb, locale));
+                }}
+              >
+                <span className="record-playbook-card-title">{t(pb.titleKey)}</span>
+                <span className="record-playbook-card-desc">{t(pb.descKey)}</span>
+              </button>
+            ))}
+          </div>
+          <div className="record-playbook-custom">
+            <TextArea
+              className="record-playbook-textarea"
+              rows={3}
+              value={customChecklist}
+              placeholder={t("playbooks.customPlaceholder")}
+              aria-label={t("playbooks.customTitle")}
+              onChange={(e) => setCustomChecklist(e.target.value)}
+            />
+            <Button
+              variant="secondary"
+              size="sm"
+              disabled={!customChecklist.trim()}
+              onClick={runCustomPlaybook}
+            >
+              {t("playbooks.runCustom")}
+            </Button>
+          </div>
+        </div>
+      )}
+
       {hasControls && (
         <div className="record-controls">
           <Input
@@ -284,8 +471,82 @@ export const RecordPanel = memo(function RecordPanel({
           >
             {t("record.thisPage", { page: currentPage })}
           </Button>
+          {total > 0 && (
+            <Button
+              variant="ghost"
+              size="sm"
+              icon
+              className="record-view-toggle"
+              title={viewMode === "matrix" ? t("record.viewList") : t("record.viewMatrix")}
+              aria-label={viewMode === "matrix" ? t("record.viewList") : t("record.viewMatrix")}
+              aria-pressed={viewMode === "matrix"}
+              onClick={() => setViewMode((v) => (v === "matrix" ? "list" : "matrix"))}
+            >
+              {viewMode === "matrix" ? <LayoutList size={14} /> : <Table2 size={14} />}
+            </Button>
+          )}
         </div>
       )}
+
+      {total > 0 && (
+        <div className="record-subbar">
+          <div className="record-filter-chips" role="group" aria-label={t("record.filterByStatus")}>
+            {(["all", "check", "risk", "confirmed"] as const).map((mode) => (
+              // raw-button: compact status filter pill inside RecordPanel
+              <button
+                key={mode}
+                type="button"
+                className={`record-filter-chip${filterMode === mode ? " active" : ""}`}
+                aria-pressed={filterMode === mode}
+                onClick={() => setFilterMode(mode)}
+              >
+                {t(`record.filter.${mode}`)}
+              </button>
+            ))}
+          </div>
+          <div className="record-batch-actions">
+            {unconfirmedLocatedIds.length > 0 && (
+              <Button
+                variant="ghost"
+                size="sm"
+                className="record-mini-btn"
+                title={t("record.confirmAll")}
+                onClick={() => {
+                  const n = confirmFindingsBatch(path, unconfirmedLocatedIds, stamp || undefined);
+                  if (n > 0) toast?.showToast(t("record.confirmedBatchToast", { count: n }), "success");
+                }}
+              >
+                <CheckCheck size={12} aria-hidden />
+                {t("record.confirmAllShort", { count: unconfirmedLocatedIds.length })}
+              </Button>
+            )}
+            {activeList.length > 0 && (
+              <>
+                <Button
+                  variant="ghost"
+                  size="sm"
+                  className="record-mini-btn"
+                  title={t("record.exportCsv")}
+                  onClick={() => void exportStructured("csv")}
+                >
+                  <Download size={12} aria-hidden />
+                  CSV
+                </Button>
+                <Button
+                  variant="ghost"
+                  size="sm"
+                  className="record-mini-btn"
+                  title={t("record.exportJson")}
+                  onClick={() => void exportStructured("json")}
+                >
+                  JSON
+                </Button>
+              </>
+            )}
+          </div>
+        </div>
+      )}
+
       {total === 0 ? (
         <EmptyState variant="inline" className="record-empty">
           <p>{t("record.empty")}</p>
@@ -297,7 +558,19 @@ export const RecordPanel = memo(function RecordPanel({
           {rows.length === 0 && shownMarks.length === 0 ? (
             <EmptyState variant="inline" className="record-none">{t("record.noMatch")}</EmptyState>
           ) : (
-            rows.length > 0 && (
+            rows.length > 0 &&
+            (viewMode === "matrix" ? (
+              <RecordMatrixTable
+                path={path}
+                rows={rows}
+                all={all}
+                stamp={stamp}
+                totalPages={totalPages}
+                hasStructured={hasStructured}
+                onJumpToPage={onJumpToPage}
+                onRevealFinding={onRevealFinding}
+              />
+            ) : (
               <ul className="record-list">
                 <AnimatedList
                   items={rows}
@@ -320,7 +593,7 @@ export const RecordPanel = memo(function RecordPanel({
                   )}
                 />
               </ul>
-            )
+            ))
           )}
         </>
       )}
@@ -338,6 +611,125 @@ export const RecordPanel = memo(function RecordPanel({
     </div>
   );
 });
+
+function RecordMatrixTable({
+  path,
+  rows,
+  all,
+  stamp,
+  totalPages,
+  hasStructured,
+  onJumpToPage,
+  onRevealFinding,
+}: {
+  path: string;
+  rows: readonly Finding[];
+  all: readonly Finding[];
+  stamp: string;
+  totalPages: number;
+  hasStructured: boolean;
+  onJumpToPage: (page: number) => void;
+  onRevealFinding?: (id: string, page: number) => void;
+}) {
+  const { t } = useI18n();
+  return (
+    <div className="record-matrix-wrap">
+      <table className="record-matrix-table">
+        <thead>
+          <tr>
+            {hasStructured && <th>{t("record.colItem")}</th>}
+            <th>{hasStructured ? t("record.colValue") : t("record.claimLabel")}</th>
+            <th>{t("record.colPages")}</th>
+          </tr>
+        </thead>
+        <tbody>
+          {rows.map((finding) => (
+            <RecordMatrixRow
+              key={finding.id}
+              path={path}
+              finding={finding}
+              all={all}
+              stamp={stamp}
+              totalPages={totalPages}
+              hasStructured={hasStructured}
+              onJumpToPage={onJumpToPage}
+              onRevealFinding={onRevealFinding}
+            />
+          ))}
+        </tbody>
+      </table>
+    </div>
+  );
+}
+
+function RecordMatrixRow({
+  path,
+  finding,
+  all,
+  stamp,
+  totalPages,
+  hasStructured,
+  onJumpToPage,
+  onRevealFinding,
+}: {
+  path: string;
+  finding: Finding;
+  all: readonly Finding[];
+  stamp: string;
+  totalPages: number;
+  hasStructured: boolean;
+  onJumpToPage: (page: number) => void;
+  onRevealFinding?: (id: string, page: number) => void;
+}) {
+  const { t } = useI18n();
+  const placement = useFindingPlacement(path, finding);
+  const trust = trustOf(finding, { stamp, totalPages, all, placement });
+  const level = recordLevel(trust);
+  const inactive = trust === "retracted";
+  const page = placement?.status === "located" || placement?.status === "mismatch"
+    ? placement.anchor.page
+    : finding.pages[0]!;
+
+  return (
+    <tr
+      className={`record-matrix-row${inactive ? " record-entry-inactive" : ""}`}
+      data-level={level}
+      onMouseEnter={() => {
+        if (!inactive) setHoveredHighlight({ kind: "finding", path, id: finding.id });
+      }}
+      onMouseLeave={() => setHoveredHighlight(null)}
+    >
+      {hasStructured && (
+        <td className="record-matrix-key">
+          {finding.group && <span className="record-matrix-group">{finding.group}</span>}
+          <span className="record-matrix-field">{finding.key || "—"}</span>
+          {finding.verdict && (
+            <span className={`record-verdict-badge record-verdict-${finding.verdict}`}>
+              {t(`record.verdict.${finding.verdict}`)}
+            </span>
+          )}
+        </td>
+      )}
+      <td className="record-matrix-val">
+        {finding.value && <strong className="record-matrix-short">{finding.value}</strong>}
+        <span className="record-matrix-claim">{finding.claim}</span>
+      </td>
+      <td className="record-matrix-page">
+        {/* raw-button: compact page jump button inside the extraction matrix */}
+        <button
+          type="button"
+          className={`record-matrix-jump record-matrix-level-${level}`}
+          title={t(longKey(trust), { page })}
+          onClick={() =>
+            onRevealFinding ? onRevealFinding(finding.id, page) : onJumpToPage(page)
+          }
+        >
+          p.{page}
+        </button>
+      </td>
+    </tr>
+  );
+}
 
 /**
  * The reader's marks, as the document's other half of its ledger.
@@ -499,6 +891,16 @@ function RecordEntry({
           {byReader ? <User size={11} aria-hidden /> : <Sparkles size={11} aria-hidden />}
           {byReader ? t("record.byReader") : t("record.byAssistant")}
         </span>
+        {(finding.group || finding.key) && (
+          <span className="record-meta-tag">
+            {[finding.group, finding.key].filter(Boolean).join(" · ")}
+          </span>
+        )}
+        {finding.verdict && (
+          <span className={`record-verdict-badge record-verdict-${finding.verdict}`}>
+            {t(`record.verdict.${finding.verdict}`)}
+          </span>
+        )}
         {inactive && (
           <span className="record-state">
             {struck

@@ -3,7 +3,7 @@ import { z } from "zod";
 import * as R from "../reading";
 import { waitForDocumentExtraction } from "../../load-document";
 import { placeFinding } from "../../finding-anchors";
-import { closedSince, untraceable } from "../finding-gate";
+import { checkTraceable, closedSince } from "../finding-gate";
 import {
   addFinding,
   duplicateFinding,
@@ -44,11 +44,15 @@ export function createRecordTool() {
         .describe("Exact words from those pages that support it (required when the page has text)"),
       replaces: z.string().min(1).optional().describe("Id of an entry this corrects"),
       why: z.string().max(MAX_CLAIM_TEXT).optional().describe("Why the replaced entry was wrong"),
+      group: z.string().max(64).optional().describe("Optional Playbook section group"),
+      key: z.string().max(80).optional().describe("Optional Playbook field key"),
+      verdict: z.enum(["ok", "risk", "missing", "info"]).optional().describe("Optional structured review verdict"),
+      value: z.string().max(160).optional().describe("Optional short extracted value for matrix view"),
     }),
     contextSchema: R.docToolContextSchema,
     execute: R.bindToolExecute(
       () => 0,
-      async ({ pages, claim, evidence, replaces, why }, options) => {
+      async ({ pages, claim, evidence, replaces, why, group, key, verdict, value }, options) => {
         const path = R.activeDocPath(options);
         // A document still in its fast first open has no text yet: the gate that checks the
         // evidence against the page would see an empty page (v34).
@@ -70,16 +74,27 @@ export function createRecordTool() {
           const struck = duplicateFinding(path, { pages, claim, evidence }, true);
           if (struck) return { recorded: false, reason: "the reader struck this out", id: findingHandle(struck.id) };
         }
-        const refused = await untraceable(path, { pages, claim, evidence, stamp: doc.stamp ?? "" });
-        if (refused) return { recorded: false, reason: refused };
+        const refused = await checkTraceable(path, { pages, claim, evidence, stamp: doc.stamp ?? "", value });
+        if (refused) {
+          return {
+            recorded: false,
+            reason: refused.reason,
+            ...(refused.mismatch
+              ? {
+                  evidence: "mismatch" as const,
+                  ...(refused.mismatch.length > 0 ? { notOnPage: refused.mismatch } : {}),
+                }
+              : {}),
+          };
+        }
         const closed = closedSince(path, doc.stamp);
         if (closed) return { recorded: false, reason: closed };
         // The reader may have taken the entry over while the evidence was checked.
         if (readerOwned()) return readerOwned()!;
 
         const finding = target
-          ? reviseFinding(path, target, { pages, claim, why, evidence, stamp: doc.stamp ?? "" })
-          : addFinding(path, { pages, claim, evidence, stamp: doc.stamp ?? "" });
+          ? reviseFinding(path, target, { pages, claim, why, evidence, stamp: doc.stamp ?? "", group, key, verdict, value })
+          : addFinding(path, { pages, claim, evidence, stamp: doc.stamp ?? "", group, key, verdict, value });
         if (!finding) {
           return { recorded: false, reason: target ? "that entry was already replaced" : "the record for this document is full" };
         }

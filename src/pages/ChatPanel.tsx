@@ -276,6 +276,7 @@ export const ChatPanel = memo(forwardRef<ChatPanelHandle, ChatPanelProps>(functi
                 onSelectMark={reveal.onSelectMark}
                 onRevealMessage={record.revealMessage}
                 hasMessage={record.hasMessage}
+                onRunPrompt={doc ? sendOrQueue : undefined}
               />
             </Suspense>
           ) : (

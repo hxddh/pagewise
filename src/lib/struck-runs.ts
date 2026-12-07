@@ -72,29 +72,63 @@ export function locateOnPage(
   page: number,
   items: readonly TextItemRect[],
   quote: string,
-): { outcome: LocateOutcome; items: readonly TextItemRect[] } {
+): { outcome: LocateOutcome; items: readonly TextItemRect[]; struckOnly?: boolean } {
+  const unstruck = unstruckRuns(path, page, items);
+  if (unstruck !== items) {
+    // Revised page (42.0): prefer active (unstruck) text first so deleted values
+    // are stripped from `passageAround` and cannot validate claims about active terms.
+    const activeOutcome = locateQuote(unstruck, quote);
+    if (activeOutcome.status === "located") {
+      return { outcome: activeOutcome, items: unstruck };
+    }
+    const rawOutcome = locateQuote(items, quote);
+    if (rawOutcome.status === "located") {
+      // Every item in `unstruck` keeps its original `rect`, so computing `passageAround`
+      // from `unstruck` strips deleted figures/words while preserving exact highlight geometry.
+      const survivingChars = unstruck
+        .filter((it) =>
+          rawOutcome.rects.some(
+            (r) =>
+              it.rect.x < r.x + r.width &&
+              it.rect.x + it.rect.width > r.x &&
+              it.rect.y < r.y + r.height &&
+              it.rect.y + it.rect.height > r.y,
+          ),
+        )
+        .map((it) => it.text.trim())
+        .join("")
+        .length;
+      return {
+        outcome: rawOutcome,
+        items: unstruck,
+        ...(survivingChars < 4 ? { struckOnly: true } : {}),
+      };
+    }
+    return { outcome: activeOutcome, items: unstruck };
+  }
   const outcome = locateQuote(items, quote);
-  const unstruck = outcome.status === "absent" ? unstruckRuns(path, page, items) : items;
-  if (unstruck === items) return { outcome, items };
-  const retry = locateQuote(unstruck, quote);
-  return retry.status === "located" ? { outcome: retry, items: unstruck } : { outcome, items };
+  return { outcome, items };
 }
 
-/** `locateAcrossPages` from `page` onto the next, returning the run lists that matched (unstruck when redlines were stripped, 41.0). */
+/** `locateAcrossPages` from `page` onto the next, returning the run lists that matched (preferring unstruck when redlines exist, 41.0/42.0). */
 export function locateAcrossOnPagesWithItems(
   path: string | undefined,
   page: number,
   itemsA: readonly TextItemRect[],
   itemsB: readonly TextItemRect[],
   quote: string,
-): { located: CrossPageLocated; itemsA: readonly TextItemRect[]; itemsB: readonly TextItemRect[] } | null {
+): { located: CrossPageLocated; itemsA: readonly TextItemRect[]; itemsB: readonly TextItemRect[]; struckOnly?: boolean } | null {
+  if (path) {
+    const [a, b] = [unstruckRuns(path, page, itemsA), unstruckRuns(path, page + 1, itemsB)];
+    if (a !== itemsA || b !== itemsB) {
+      const onActive = locateAcrossPages(a, b, quote);
+      if (onActive) return { located: onActive, itemsA: a, itemsB: b };
+      const onRaw = locateAcrossPages(itemsA, itemsB, quote);
+      return onRaw ? { located: onRaw, itemsA, itemsB, struckOnly: true } : null;
+    }
+  }
   const found = locateAcrossPages(itemsA, itemsB, quote);
-  if (found) return { located: found, itemsA, itemsB };
-  if (!path) return null;
-  const [a, b] = [unstruckRuns(path, page, itemsA), unstruckRuns(path, page + 1, itemsB)];
-  if (a === itemsA && b === itemsB) return null;
-  const retry = locateAcrossPages(a, b, quote);
-  return retry ? { located: retry, itemsA: a, itemsB: b } : null;
+  return found ? { located: found, itemsA, itemsB } : null;
 }
 
 /** `locateAcrossPages` from `page` onto the next, with `locateOnPage`'s retry without struck-out words (v31.1). */

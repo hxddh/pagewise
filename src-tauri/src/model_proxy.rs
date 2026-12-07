@@ -109,26 +109,33 @@ fn agent_for(url: &Uri) -> ureq::Agent {
     if crate::system_proxy::is_loopback(host) {
         return DIRECT.clone();
     }
-    let mut cache = PROXY_CACHE.lock().unwrap_or_else(|p| p.into_inner());
-    let fresh = cache
-        .as_ref()
-        .is_some_and(|c| c.checked_at.elapsed() < PROXY_REFRESH_EVERY);
-    if !fresh {
-        let resolved = crate::system_proxy::resolve_proxy();
-        let reuse = cache.as_ref().is_some_and(|c| c.key == resolved.key);
-        if reuse {
-            if let Some(c) = cache.as_mut() {
-                c.checked_at = std::time::Instant::now();
-                c.bypass = resolved.bypass;
+    {
+        let cache = PROXY_CACHE.lock().unwrap_or_else(|p| p.into_inner());
+        if let Some(c) = cache.as_ref() {
+            if c.checked_at.elapsed() < PROXY_REFRESH_EVERY {
+                if crate::system_proxy::is_bypassed(host, &c.bypass) {
+                    return DIRECT.clone();
+                }
+                return c.agent.clone();
             }
-        } else {
-            *cache = Some(CachedProxyAgent {
-                checked_at: std::time::Instant::now(),
-                key: resolved.key,
-                agent: agent_with(resolved.proxy),
-                bypass: resolved.bypass,
-            });
         }
+    }
+    // Resolve outside the lock so spawning `scutil`/`reg.exe` never stalls other requests (42.0).
+    let resolved = crate::system_proxy::resolve_proxy();
+    let mut cache = PROXY_CACHE.lock().unwrap_or_else(|p| p.into_inner());
+    let reuse = cache.as_ref().is_some_and(|c| c.key == resolved.key);
+    if reuse {
+        if let Some(c) = cache.as_mut() {
+            c.checked_at = std::time::Instant::now();
+            c.bypass = resolved.bypass;
+        }
+    } else {
+        *cache = Some(CachedProxyAgent {
+            checked_at: std::time::Instant::now(),
+            key: resolved.key,
+            agent: agent_with(resolved.proxy),
+            bypass: resolved.bypass,
+        });
     }
     if let Some(c) = cache.as_ref() {
         if crate::system_proxy::is_bypassed(host, &c.bypass) {
@@ -232,25 +239,66 @@ fn key_allowed_for(url: &Uri, provider: &str, bound_base: Option<&str>) -> bool 
     same_origin(url, base)
 }
 
-/// Block link-local and cloud-metadata hosts unconditionally (AWS/GCP/Azure IMDS).
+/// Whether an IP address is cloud-metadata, link-local, or unspecified (42.0).
+fn is_blocked_ip(ip: std::net::IpAddr) -> bool {
+    match ip {
+        std::net::IpAddr::V4(v4) => {
+            let o = v4.octets();
+            v4.is_link_local()
+                || v4.is_unspecified()
+                // Alibaba Cloud IMDS (100.100.100.200) and Oracle Cloud IMDS (192.0.0.192).
+                || o == [100, 100, 100, 200]
+                || o == [192, 0, 0, 192]
+        }
+        std::net::IpAddr::V6(v6) => {
+            if let Some(mapped) = v6.to_ipv4_mapped() {
+                return is_blocked_ip(std::net::IpAddr::V4(mapped));
+            }
+            let segs = v6.segments();
+            // fe80::/10 link-local, :: unspecified, fd00:ec2::254 canonical AWS IPv6 IMDS
+            const AWS_IMDS_V6: std::net::Ipv6Addr =
+                std::net::Ipv6Addr::new(0xfd00, 0x0ec2, 0, 0, 0, 0, 0, 0x0254);
+            (segs[0] & 0xffc0) == 0xfe80 || v6.is_unspecified() || v6 == AWS_IMDS_V6
+        }
+    }
+}
+
+/// Block link-local and cloud-metadata hosts unconditionally (AWS/GCP/Azure/Alibaba/Oracle IMDS).
 fn is_metadata_or_link_local(host: &str) -> bool {
     let h = host.trim_start_matches('[').trim_end_matches(']').to_ascii_lowercase();
-    if matches!(h.as_str(), "metadata" | "metadata.goog" | "metadata.google.internal") {
+    if matches!(
+        h.as_str(),
+        "metadata" | "metadata.goog" | "metadata.google.internal" | "instance-data"
+    ) {
         return true;
     }
     if let Ok(ip) = h.parse::<std::net::IpAddr>() {
-        return match ip {
-            std::net::IpAddr::V4(v4) => v4.is_link_local() || v4.is_unspecified(),
-            std::net::IpAddr::V6(v6) => {
-                let segs = v6.segments();
-                // fe80::/10 link-local, :: unspecified, fd00:ec2::254 AWS IPv6 IMDS
-                (segs[0] & 0xffc0) == 0xfe80
-                    || v6.is_unspecified()
-                    || h == "fd00:ec2::254"
-            }
-        };
+        return is_blocked_ip(ip);
     }
     false
+}
+
+/// Reject hostnames whose DNS records resolve to a blocked metadata or link-local IP (42.0).
+fn check_resolved_ips(url: &Uri) -> Result<(), String> {
+    let Some(host) = url.host() else {
+        return Err("Missing host".to_string());
+    };
+    if is_metadata_or_link_local(host) {
+        return Err("Refusing to contact link-local or cloud metadata host".to_string());
+    }
+    let clean = host.trim_start_matches('[').trim_end_matches(']');
+    if clean.parse::<std::net::IpAddr>().is_ok() {
+        return Ok(());
+    }
+    let port = url.port_u16().unwrap_or(443);
+    if let Ok(addrs) = std::net::ToSocketAddrs::to_socket_addrs(&(clean, port)) {
+        for addr in addrs {
+            if is_blocked_ip(addr.ip()) {
+                return Err("Refusing to contact host resolving to link-local or metadata IP".to_string());
+            }
+        }
+    }
+    Ok(())
 }
 
 /// Whether `model_request` may contact `url` at all (blocks arbitrary SSRF and
@@ -491,6 +539,7 @@ fn run(
     if cancelled.load(Ordering::SeqCst) {
         return Ok(());
     }
+    check_resolved_ips(url)?;
     let builder = build_request(request, url, key)?;
     let agent = agent_for(url);
     let response = match request.method.as_str() {
@@ -576,7 +625,10 @@ pub async fn model_request(
                 let _ = on_event.send(Event::Error(msg).into_body());
             }
         }
-        registry.lock().remove(&request.id);
+        let mut map = registry.lock();
+        if map.get(&request.id).is_some_and(|cur| Arc::ptr_eq(cur, &flag)) {
+            map.remove(&request.id);
+        }
     })
     .await
     .map_err(|e| format!("Task join failed: {e}"))

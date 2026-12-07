@@ -1,6 +1,6 @@
 [package]
 name = "pagewise"
-version = "41.0.0"
+version = "42.0.0"
 description = "Local desktop PDF agent — page-wise AI analysis"
 authors = ["hxddh"]
 edition = "2021"
@@ -76,6 +76,19 @@ tauri-plugin-single-instance = "2.5.5"
 # Service, and these calls already run inside `spawn_blocking`, so nothing about
 # this code's threading changes.
 keyring = { version = "4.2.0", default-features = false, features = ["v1"] }
+# Already in Cargo.lock (via pdf-inspector/lopdf); used by doc_index.rs for
+# gzip-compressed persistent document snapshots (42.0).
+flate2 = "1.1"
+
+[features]
+default = ["coreml-ocr"]
+# Hardware-accelerated CoreML execution provider for PP-OCRv6 on Apple Silicon
+# (reuses libonnxruntime.dylib's built-in CoreML EP, 42.0).
+coreml-ocr = []
+
+[target.'cfg(target_os = "macos")'.dependencies]
+oar-ocr = { version = "0.9.2", default-features = false, features = ["simd", "coreml"] }
+ort = { version = "=2.0.0-rc.13", default-features = false, features = ["load-dynamic", "coreml"] }
 
 [profile.release]
 lto = true

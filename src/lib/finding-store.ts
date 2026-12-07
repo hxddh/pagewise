@@ -48,18 +48,21 @@ import {
 const STORE_PATH = "findings.json";
 const KEY = "findings";
 /**
- * 2 since 12.0. The bump itself changes nothing in the shape — every new field
- * is optional — and that is the point of bumping it now: the first version
- * change is the one that proves `migrateStored` keeps a 1-era record intact,
- * before a change that actually needs it.
+ * 3 since 42.0: adds optional Playbook / Matrix metadata (`group`, `key`,
+ * `verdict`, `value`) on `Finding`. Lossless migration from v1 and v2.
  */
-const VERSION = 2;
+const VERSION = 3;
 
 const MIGRATIONS: readonly Migration[] = [
   // 1 → 2: `body`, `source`, `confirmedAt` on a finding and `identity` on a
   // document are all optional additions. A v1 blob is a valid v2 blob.
   { from: 1, migrate: (raw) => raw },
+  // 2 → 3: `group`, `key`, `verdict`, `value` are optional additions.
+  { from: 2, migrate: (raw) => raw },
 ];
+
+export type FindingVerdict = "ok" | "risk" | "missing" | "info";
+const VALID_VERDICTS = new Set<string>(["ok", "risk", "missing", "info"]);
 
 /** Findings kept for one document. A defence against runaway state, not a policy. */
 export const MAX_FINDINGS_PER_DOC = 500;
@@ -134,6 +137,14 @@ export interface Finding {
    * grant — see `finding-trust.ts`.
    */
   confirmedAt?: number;
+  /** Optional Playbook / Matrix section group (e.g. "Liability", "Profitability", 42.0). */
+  group?: string;
+  /** Optional Playbook / Matrix field name (e.g. "Liability Cap", "Revenue", 42.0). */
+  key?: string;
+  /** Optional review verdict for structured extraction matrices (42.0). */
+  verdict?: FindingVerdict;
+  /** Optional short extracted value shown in Matrix view (42.0). */
+  value?: string;
 }
 
 interface StoredDoc {
@@ -212,7 +223,11 @@ function isValidFinding(value: unknown): value is Finding {
         f.source !== null &&
         typeof (f.source as { messageId?: unknown }).messageId === "string")) &&
     (f.confirmedAt === undefined ||
-      (typeof f.confirmedAt === "number" && Number.isFinite(f.confirmedAt)))
+      (typeof f.confirmedAt === "number" && Number.isFinite(f.confirmedAt))) &&
+    (f.group === undefined || typeof f.group === "string") &&
+    (f.key === undefined || typeof f.key === "string") &&
+    (f.verdict === undefined || (typeof f.verdict === "string" && VALID_VERDICTS.has(f.verdict))) &&
+    (f.value === undefined || typeof f.value === "string")
   );
 }
 
@@ -413,6 +428,10 @@ export interface NewFinding {
   /** The whole answer, when a reader keeps one. See `Finding.body`. */
   body?: string;
   source?: { messageId: string };
+  group?: string;
+  key?: string;
+  verdict?: FindingVerdict;
+  value?: string;
 }
 
 /**
@@ -492,6 +511,11 @@ export function addFinding(path: string, input: NewFinding): Finding | null {
 
   if (existing.length >= MAX_FINDINGS_PER_DOC) return null;
 
+  const group = input.group?.trim().slice(0, 64);
+  const key = input.key?.trim().slice(0, 80);
+  const value = input.value?.trim().slice(0, 160);
+  const verdict = input.verdict && VALID_VERDICTS.has(input.verdict) ? input.verdict : undefined;
+
   const finding: Finding = {
     id: crypto.randomUUID(),
     pages,
@@ -504,6 +528,10 @@ export function addFinding(path: string, input: NewFinding): Finding | null {
     ...(input.why ? { why: input.why.trim().slice(0, MAX_CLAIM_TEXT) } : {}),
     ...(input.body?.trim() ? { body: input.body.trim().slice(0, MAX_BODY_TEXT) } : {}),
     ...(input.source?.messageId ? { source: { messageId: input.source.messageId } } : {}),
+    ...(group ? { group } : {}),
+    ...(key ? { key } : {}),
+    ...(verdict ? { verdict } : {}),
+    ...(value ? { value } : {}),
   };
   if (finding.body) markBodyPending(finding.id);
   mutate(path, [...existing, finding]);
@@ -590,6 +618,28 @@ export function confirmFinding(
     return { ...f, confirmedAt: Date.now(), ...(restamped ? { stamp } : {}) };
   });
   if (changed) mutate(path, next);
+}
+
+/** Confirm multiple findings in a single atomic mutation (42.0). */
+export function confirmFindingsBatch(
+  path: string,
+  ids: readonly string[],
+  stamp?: string,
+): number {
+  if (ids.length === 0) return 0;
+  const wanted = new Set(ids);
+  const existing = getFindings(path);
+  const now = Date.now();
+  let count = 0;
+  const next = existing.map((f) => {
+    if (!wanted.has(f.id) || f.struck) return f;
+    const restamped = stamp && f.stamp !== stamp;
+    if (f.confirmedAt && !restamped) return f;
+    count += 1;
+    return { ...f, confirmedAt: now, ...(restamped ? { stamp } : {}) };
+  });
+  if (count > 0) mutate(path, next);
+  return count;
 }
 
 export function setFindingClaim(

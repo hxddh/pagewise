@@ -6,6 +6,9 @@ import { pageForLabel } from "../../page-labels";
 import * as R from "../reading";
 import type { ReadBudget } from "../reading";
 
+import { docCache } from "../../doc-cache";
+import { buildKnowledgeGraph, pageCrossRefHints } from "../../../document/knowledge-graph";
+
 /** Characters a read returns unless asked for more: a few dense pages. */
 export const DEFAULT_READ_CHARS = 20_000;
 
@@ -27,9 +30,9 @@ export interface ReadPage {
 
 /**
  * Sheet numbers from what a model writes: 12, "12", "12-15", "3, 7, 12–15",
- * [3, 7] — at most `limit` (the document's last page), so "1-1000000" costs no
- * more than the pages there are (Codex on #211). `beyond` names what was asked
- * past the end. Null when any part is not a page or a range of them.
+ * "p. 12", "pages 5-8", [3, 7] — at most `limit` (the document's last page),
+ * so "1-1000000" costs no more than the pages there are (Codex on #211).
+ * `beyond` names what was asked past the end. Null when any part is invalid.
  */
 export function parsePages(
   input: number | string | readonly number[],
@@ -39,7 +42,10 @@ export function parsePages(
   if (typeof input === "number") spans.push([input, input]);
   else if (Array.isArray(input)) for (const p of input) spans.push([p, p]);
   else {
-    for (const part of (input as string).split(/[,，、;\s]+/).filter(Boolean)) {
+    const cleaned = (input as string)
+      .replace(/\b(?:pages?|pp?\.?)\s*(?=\d)/gi, "")
+      .trim();
+    for (const part of cleaned.split(/[,，、;\s]+/).filter(Boolean)) {
       const m = /^(\d{1,9})(?:\s*[-–—~]\s*(\d{1,9}))?$/.exec(part);
       if (!m) return null;
       spans.push([Number(m[1]), m[2] === undefined ? Number(m[1]) : Number(m[2])]);
@@ -60,12 +66,12 @@ export function parsePages(
 }
 
 /**
- * The `read` tool (v33): one reader for every span. Until v33 there were three —
+ * The `read` tool (v33/42.0): one reader for every span. Until v33 there were three —
  * a page (or up to eight), a range and a section — each with its own way to
  * resume, its own minimum and its own notes, and a run that had read a page was
  * answered "already returned" when it asked again. Now a read returns each page
- * it was asked for as data, a `next` to continue from, and where the run's
- * budget stands. What to read, and whether to read it again, is the model's call.
+ * it was asked for as data, a `next` to continue from, where the run's budget
+ * stands, and compact zero-LLM cross-reference/definition pointers.
  */
 export function createReadTool(
   budget: ReadBudget,
@@ -161,6 +167,7 @@ export function createReadTool(
 
         const out: ReadPage[] = [];
         const carried: number[] = [];
+        const carriedTexts: Array<{ page: number; text: string }> = [];
         let chars = 0;
         let next: { pages: string; offset?: number } | undefined;
 
@@ -200,6 +207,7 @@ export function createReadTool(
           chars += slice.length;
           chargeBudget(runGen, R.estimateTokens(slice));
           carried.push(page);
+          carriedTexts.push({ page, text: slice });
           out.push({
             page,
             ...(printedAs ? { printedAs } : {}),
@@ -214,11 +222,17 @@ export function createReadTool(
           }
         }
 
+        const crossRefs =
+          total >= 5 && carriedTexts.length > 0
+            ? pageCrossRefHints(buildKnowledgeGraph(docCache.getPages(path), R.resolveOutline(doc)), carriedTexts)
+            : undefined;
+
         return {
           ...(sectionTitle ? { section: sectionTitle } : {}),
           pages: out,
           ...(next ? { next } : {}),
           ...(beyond.length > 0 ? { outOfRange: beyond.join(", "), totalPages: total } : {}),
+          ...(crossRefs ? { crossRefs } : {}),
           budget: R.budgetState(budget),
           ...R.chargedAttachments(doc, path, carried, runGen, chargeBudget),
         };

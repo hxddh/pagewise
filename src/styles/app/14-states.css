@@ -79,6 +79,7 @@
 .message-action-btn.active,
 .provider-cell.active,
 .record-page-chip.here,
+.record-filter-chip.active,
 .ui-btn--ghost[aria-pressed="true"],
 .ui-btn--secondary[aria-pressed="true"] {
   background: var(--accent-muted);
@@ -86,6 +87,15 @@
   /* `--accent-text`, not `--accent`: an active tab is a label, and the fill is
      only 12% of the panel — 3.7:1 became 5.9:1 with no change of hue family. */
   color: var(--accent-text);
+}
+
+.gutter-color-dot.active {
+  border-color: var(--text);
+}
+
+button.pdf-annotation.pdf-annotation-selected {
+  outline: 2px solid var(--accent);
+  outline-offset: 1px;
 }
 
 /* The nav row's icon follows its label rather than staying half-lit. */

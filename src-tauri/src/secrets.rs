@@ -302,7 +302,37 @@ fn legacy_keychain_delete(provider: &str) {
 
 #[cfg(any(not(target_os = "macos"), test))]
 fn read_keychain_vault() -> Result<VaultPayload, String> {
-    match vault_entry()?.get_password() {
+    let entry = vault_entry()?;
+    // On Windows, `set_password` encodes UTF-16LE (halving CRED_MAX_CREDENTIAL_BLOB_SIZE
+    // from 2,560 bytes to 1,280 ASCII chars). Read raw UTF-8 `get_secret` first and fall
+    // back to legacy `get_password` for pre-v42 credentials (42.0).
+    #[cfg(target_os = "windows")]
+    {
+        match entry.get_secret() {
+            Ok(bytes) => {
+                if let Ok(parsed) = serde_json::from_slice::<VaultPayload>(&bytes) {
+                    return Ok(parsed);
+                }
+                // Legacy UTF-16LE blob written by `set_password` in <= v41.
+                if bytes.len() % 2 == 0 {
+                    let u16s: Vec<u16> = bytes
+                        .chunks_exact(2)
+                        .map(|c| u16::from_le_bytes([c[0], c[1]]))
+                        .collect();
+                    if let Ok(decoded) = String::from_utf16(&u16s) {
+                        if let Ok(parsed) = serde_json::from_str::<VaultPayload>(&decoded) {
+                            return Ok(parsed);
+                        }
+                    }
+                }
+                return Err("Corrupt credential vault: invalid JSON payload".to_string());
+            }
+            Err(keyring::Error::NoEntry) => return Ok(VaultPayload::default()),
+            Err(e) => return Err(e.to_string()),
+        }
+    }
+    #[cfg(not(target_os = "windows"))]
+    match entry.get_password() {
         Ok(raw) => {
             serde_json::from_str(&raw).map_err(|e| format!("Corrupt credential vault: {e}"))
         }
@@ -314,6 +344,19 @@ fn read_keychain_vault() -> Result<VaultPayload, String> {
 #[cfg(any(not(target_os = "macos"), test))]
 fn write_keychain_vault(vault: &VaultPayload) -> Result<(), String> {
     let raw = serde_json::to_string(vault).map_err(|e| e.to_string())?;
+    #[cfg(target_os = "windows")]
+    {
+        if raw.len() > 2560 {
+            return Err(format!(
+                "Credential vault exceeds Windows 2560-byte limit ({} bytes); remove unused keys",
+                raw.len()
+            ));
+        }
+        return vault_entry()?
+            .set_secret(raw.as_bytes())
+            .map_err(|e| e.to_string());
+    }
+    #[cfg(not(target_os = "windows"))]
     vault_entry()?.set_password(&raw).map_err(|e| e.to_string())
 }
 

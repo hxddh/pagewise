@@ -5,6 +5,7 @@ import {
   useEffect,
   useMemo,
   useRef,
+  useSyncExternalStore,
   type HTMLAttributes,
   type ReactNode,
 } from "react";
@@ -17,6 +18,7 @@ import { useStreamingReveal } from "../hooks/useStreamingReveal";
 import { remarkPageRefs, PAGE_REF_SCHEME } from "../lib/remark-page-refs";
 import { remarkCitations, parseCitationUrl, CITATION_SCHEME } from "../lib/remark-citations";
 import { hideOpenCitation } from "../lib/citations";
+import { checksRevision, subscribeChecks } from "../lib/citation-check";
 import { CitationChip } from "./CitationChip";
 
 /** Handler that jumps the preview to a page when a page citation is clicked. */
@@ -137,44 +139,34 @@ function CiteClaimSpan({
 }: HTMLAttributes<HTMLSpanElement> & { node?: unknown }) {
   const ref = useRef<HTMLSpanElement | null>(null);
   const isCiteClaim = typeof className === "string" && className.split(/\s+/).includes("cite-claim");
+  const checkRev = useSyncExternalStore(subscribeChecks, checksRevision);
 
   useEffect(() => {
     const el = ref.current;
-    if (!el || !isCiteClaim || !el.parentElement) return;
-    const sync = () => {
-      let sib = el.nextElementSibling;
-      let idx = 0;
-      let laterChipNotFound = false;
-      while (sib && sib.classList.contains("cite")) {
-        if (idx > 0 && sib.classList.contains("cite-level-notFound")) {
-          laterChipNotFound = true;
-          break;
-        }
-        idx += 1;
-        sib = sib.nextElementSibling;
+    if (!el || !isCiteClaim) return;
+    let sib = el.nextElementSibling;
+    let idx = 0;
+    let laterChipNotFound = false;
+    while (sib && sib.classList.contains("cite")) {
+      if (idx > 0 && sib.classList.contains("cite-level-notFound")) {
+        laterChipNotFound = true;
+        break;
       }
-      if (laterChipNotFound) {
-        el.dataset.citeNotFound = "true";
-        el.style.textDecoration = "underline dashed var(--danger)";
-        el.style.textDecorationThickness = "1px";
-        el.style.textUnderlineOffset = "3px";
-      } else {
-        delete el.dataset.citeNotFound;
-        el.style.textDecoration = "";
-        el.style.textDecorationThickness = "";
-        el.style.textUnderlineOffset = "";
-      }
-    };
-    sync();
-    const obs = new MutationObserver(sync);
-    obs.observe(el.parentElement, {
-      subtree: true,
-      childList: true,
-      attributes: true,
-      attributeFilter: ["class"],
-    });
-    return () => obs.disconnect();
-  }, [isCiteClaim, children]);
+      idx += 1;
+      sib = sib.nextElementSibling;
+    }
+    if (laterChipNotFound) {
+      el.dataset.citeNotFound = "true";
+      el.style.textDecoration = "underline dashed var(--danger)";
+      el.style.textDecorationThickness = "1px";
+      el.style.textUnderlineOffset = "3px";
+    } else {
+      delete el.dataset.citeNotFound;
+      el.style.textDecoration = "";
+      el.style.textDecorationThickness = "";
+      el.style.textUnderlineOffset = "";
+    }
+  }, [isCiteClaim, children, checkRev]);
 
   return (
     <span ref={ref} {...rest} className={className}>
