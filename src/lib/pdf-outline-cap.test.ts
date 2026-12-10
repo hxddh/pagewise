@@ -23,7 +23,10 @@ vi.mock("@tauri-apps/api/core", () => ({
     cmd === "read_file_bytes" ? new Uint8Array([0x25, 0x50, 0x44, 0x46]) : null,
   convertFileSrc: (p: string) => `asset://${p}`,
   Channel: class {
-    constructor(readonly onmessage: (m: unknown) => void = () => {}) {}
+    readonly onmessage: (m: unknown) => void;
+    constructor(onmessage: (m: unknown) => void = () => {}) {
+      this.onmessage = onmessage;
+    }
   },
 }));
 

@@ -316,6 +316,7 @@ export function useDocAgent(chatId: string | null = null) {
         setHistorySettling(false);
       };
     }
+    return undefined;
   }, [chat.status, chat.setMessages, resolvedChatId]);
 
   const [sendError, setSendError] = useState<Error | undefined>();

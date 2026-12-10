@@ -1,3 +1,5 @@
+// @isolate — reads the per-document finding and page caches as a fresh run sees them;
+// another file sharing the module graph leaves entries behind.
 import { asSchema } from "ai";
 import { beforeEach, describe, expect, it } from "vitest";
 

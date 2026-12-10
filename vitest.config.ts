@@ -23,17 +23,19 @@ const TEST_GLOBS = ["src/**/*.test.{ts,tsx}", "scripts/**/*.test.mjs"];
  * The comment is still the opt-in to a DOM, so a new component test needs
  * nothing here; a new pure test lands in `shared` on its own. If a shared file
  * ever starts to depend on fresh module state (a module-level cache it assumes
- * is empty), the fix is a reset hook in that module, or a `vi.resetModules`
- * call, which moves the file to `node` by the rule above.
+ * is empty), the fix is a reset hook in that module, or an `// @isolate`
+ * comment in the file, which moves it to `node`.
  */
 const MOCKS = /vi\.(?:mock|doMock|stubGlobal|stubEnv|resetModules|useFakeTimers|spyOn)\(/;
 const JSDOM = /@vitest-environment\s+jsdom/;
+/** A file that relies on fresh module state without mocking says so: `// @isolate`. */
+const ISOLATE = /\/\/\s*@isolate\b/;
 
 const buckets = { jsdom: [] as string[], node: [] as string[], shared: [] as string[] };
 for (const file of TEST_GLOBS.flatMap((glob) => globSync(glob))) {
   const source = readFileSync(file, "utf8");
   if (JSDOM.test(source)) buckets.jsdom.push(file);
-  else if (MOCKS.test(source)) buckets.node.push(file);
+  else if (MOCKS.test(source) || ISOLATE.test(source)) buckets.node.push(file);
   else buckets.shared.push(file);
 }
 

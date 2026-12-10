@@ -58,7 +58,7 @@ describe("a tool's stated default is its real default", () => {
     for (const name of Object.keys(tools) as (keyof typeof tools)[]) {
       for (const [, n] of (await prose(name)).matchAll(/default\s+([\d,]+)/gi)) {
         expect(live, `${String(name)} documents a default of ${n}`).toContain(
-          n.replace(/,/g, ""),
+          n!.replace(/,/g, ""),
         );
       }
     }

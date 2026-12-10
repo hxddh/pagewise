@@ -1179,7 +1179,7 @@ function TrustLine({
   // the reason is only given for a placement that has them (finding-trust.ts).
   const mismatch = placement?.status === "mismatch" ? placement : null;
   const text = t(longKey(trust), {
-    page: mismatch?.anchor.page ?? finding.pages[0],
+    page: mismatch?.anchor.page ?? finding.pages[0] ?? "",
     numbers: mismatch ? mismatch.unstated.join(locale === "zh-CN" ? "、" : ", ") : "",
   });
   return (

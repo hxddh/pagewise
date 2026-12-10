@@ -38,9 +38,9 @@ export default defineConfig(async () => ({
     // Keep heavy deferred feature chunks out of `index.html`'s cold-boot
     // `<link rel="modulepreload">` list (27.0–28.0).
     modulePreload: {
-      resolveDependencies(_filename, deps) {
+      resolveDependencies(_filename: string, deps: string[]) {
         return deps.filter(
-          (d) => !/(?:^|\/)(?:ai-sdk|ai-openai|zod|pdfjs|markdown)-/.test(d),
+          (d: string) => !/(?:^|\/)(?:ai-sdk|ai-openai|zod|pdfjs|markdown)-/.test(d),
         );
       },
     },
