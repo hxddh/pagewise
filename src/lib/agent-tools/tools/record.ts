@@ -35,7 +35,7 @@ export function createRecordTool() {
       "Keep something you established about the document in the reader's record, with the pages and the page's exact words " +
       "that support it. Pass `replaces` with an entry's id to correct it.",
     inputSchema: z.object({
-      pages: z.array(z.number().int().min(1)).min(1).describe("Pages the claim comes from"),
+      pages: z.array(z.coerce.number().int().min(1)).min(1).describe("Pages the claim comes from"),
       claim: z.string().min(1).max(MAX_CLAIM_TEXT).describe("What you established"),
       evidence: z
         .string()

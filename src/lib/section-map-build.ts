@@ -80,6 +80,8 @@ export async function sectionMap(
   signal?: AbortSignal,
   summarise: (m: MapModel, text: string, signal?: AbortSignal) => Promise<string> = summariseWith,
   budgetMs = BUILD_BUDGET_MS,
+  /** Called as each section is finished (summarised, empty or skipped), for the tool's progress. */
+  onProgress?: (done: number, total: number) => void,
 ): Promise<MapResult> {
   const held = sectionMapFor(source.path, source.identity, source.stamp ?? "") ?? (await loadSectionMap(source.path, source.identity, source.stamp));
   const todo = held ? mapTodo(source, held) : null;
@@ -98,6 +100,16 @@ export async function sectionMap(
   let calls = 0;
   let done = 0;
   let failure: { error: unknown } | null = null;
+  let finished = 0;
+  const progress = () => {
+    finished += 1;
+    try {
+      onProgress?.(finished, indices.length);
+    } catch {
+      /* progress is advisory */
+    }
+  };
+  onProgress?.(0, indices.length);
   const worker = async () => {
     try {
       while (next < indices.length && !failure) {
@@ -107,10 +119,14 @@ export async function sectionMap(
         const text = sectionText(source.pages, section);
         // A section with no text (a scan nobody has read, a run of figures) is
         // listed with its pages and no summary rather than sent to be guessed at.
-        if (!text.trim()) continue;
+        if (!text.trim()) {
+          progress();
+          continue;
+        }
         calls += 1;
         const summary = cleanSummary(await summarise(m, text, live));
         attempted.add(attemptKey(source, section));
+        progress();
         if (!summary) continue;
         out[i] = { ...section, summary };
         done += 1;

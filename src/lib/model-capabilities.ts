@@ -277,7 +277,8 @@ export function ollamaContextOf(model: string): number | undefined {
 /** Below this the instructions, the tools and a page do not fit together. */
 export const OLLAMA_MIN_CONTEXT = 16_384;
 
-function runContextTokens(provider: ProviderId, model: string): number {
+/** The window a run really works in: the model's, or what Ollama runs it in. */
+export function runContextTokens(provider: ProviderId, model: string): number {
   if (provider !== "ollama") return modelContextTokens(provider, model);
   return ollamaContextOf(model) ?? OLLAMA_NUM_CTX;
 }

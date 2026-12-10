@@ -1,4 +1,6 @@
 import { tool } from "ai";
+import type { ToolResultOutput } from "@ai-sdk/provider-utils";
+import { lookImageLabel } from "../../compact-run-messages";
 import { z } from "zod";
 import { getRunOrActiveReaderSelection } from "../../active-selection";
 import { describeImage, figuresOnPage, lookImage, viewRectToPdfRect } from "../../read-figure";
@@ -32,6 +34,45 @@ export function takeLookImage(toolCallId: string): { page: number; bytes: Uint8A
   const image = pending.get(toolCallId) ?? null;
   pending.delete(toolCallId);
   return image;
+}
+
+/**
+ * Whether this run's `look` images ride inside the tool result itself (42.x).
+ * The Responses API takes images in a function call's output (`input_image`),
+ * so on OpenAI's own API the image goes where it belongs — with the call that
+ * asked for it — and no extra user turn is needed. Chat Completions providers
+ * take images only in user turns, so they keep the turn after the call
+ * (`lookImagesFor` in agent.ts). Set by the agent as each run is prepared.
+ */
+let imagesInToolResults = false;
+
+export function setLookImagesInToolResults(on: boolean): void {
+  imagesInToolResults = on;
+}
+
+export function lookImagesRideInToolResults(): boolean {
+  return imagesInToolResults;
+}
+
+/**
+ * `toModelOutput` for `look`: on the Responses API, the result and the image
+ * it attached, as content parts. The image is read, not taken — the SDK may
+ * build the step's messages more than once — and `clearLookImages` drops it
+ * when the run ends, so a later turn's history never carries it.
+ */
+export function lookToModelOutput({ toolCallId, output }: { toolCallId: string; output: unknown }): ToolResultOutput {
+  const json: ToolResultOutput = { type: "json", value: (output ?? null) as never };
+  if (!imagesInToolResults || !(output as { attached?: unknown } | null)?.attached) return json;
+  const image = pending.get(toolCallId);
+  if (!image) return json;
+  return {
+    type: "content",
+    value: [
+      { type: "text", text: JSON.stringify(output) },
+      { type: "text", text: lookImageLabel(image.page) },
+      { type: "file", data: { type: "data", data: image.bytes }, mediaType: image.mediaType },
+    ],
+  };
 }
 
 import { getPageGeometry, type PageGeometry } from "../../pdf";
@@ -90,8 +131,8 @@ export function createLookTool(
     description:
       "See a page as an image: the whole page, one of its figures (1 = largest), a normalized crop `[x0,y0,x1,y1]` (0–1000 top-left) to zoom into dense tables/charts, or the region the reader boxed.",
     inputSchema: z.object({
-      page: z.number().int().min(1),
-      figure: z.number().int().min(1).optional().describe("Which figure on the page, largest first"),
+      page: z.coerce.number().int().min(1),
+      figure: z.coerce.number().int().min(1).optional().describe("Which figure on the page, largest first"),
       selection: z.boolean().optional().describe("The region the reader boxed on this page"),
       crop: z
         .tuple([z.number().min(0).max(1000), z.number().min(0).max(1000), z.number().min(0).max(1000), z.number().min(0).max(1000)])
@@ -100,6 +141,7 @@ export function createLookTool(
       question: z.string().optional().describe("What to look for (used when a separate vision model looks)"),
     }),
     contextSchema: R.docToolContextSchema,
+    toModelOutput: lookToModelOutput,
     execute: R.bindToolExecute(
       () => budget.gen,
       async ({ page, figure, selection, crop, question }, options, runGen) => {

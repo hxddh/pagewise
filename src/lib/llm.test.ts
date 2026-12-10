@@ -1,7 +1,7 @@
 import { afterEach, describe, expect, it } from "vitest";
 import { APICallError, RetryError, StreamProviderError } from "ai";
 import {
-  __clearDeepseekReasoningCacheForTests,
+  applyDeepseekCompatReasoning,
   formatLlmError,
   isImageInputError,
   providerFetch,
@@ -208,9 +208,6 @@ describe("validateModel", () => {
 });
 
 describe("RetryError unwrapping & providerFetch protocol fixes (v25)", () => {
-  afterEach(() => {
-    __clearDeepseekReasoningCacheForTests();
-  });
 
   it("preserves statusCode and url when AI SDK wraps APICallError in RetryError", () => {
     const inner = new APICallError({
@@ -247,19 +244,12 @@ describe("RetryError unwrapping & providerFetch protocol fixes (v25)", () => {
     expect(msg).not.toMatch(/check your connection/i);
   });
 
-  it("injects num_ctx: 32768 for Ollama and preserves DeepSeek reasoning_content across tool steps", async () => {
+  it("injects num_ctx: 32768 for Ollama", async () => {
     const originalFetch = globalThis.fetch;
     const seenBodies: Array<Record<string, unknown>> = [];
     globalThis.fetch = (async (_input, init) => {
       if (typeof init?.body === "string") seenBodies.push(JSON.parse(init.body));
-      const sse = [
-        'data: {"choices":[{"delta":{"reasoning_content":"step-1 chain","tool_calls":[{"id":"call_42"}]}}]}\n\n',
-        "data: [DONE]\n\n",
-      ].join("");
-      return new Response(sse, {
-        status: 200,
-        headers: { "Content-Type": "text/event-stream" },
-      });
+      return new Response("data: [DONE]\n\n", { status: 200, headers: { "Content-Type": "text/event-stream" } });
     }) as typeof fetch;
 
     try {
@@ -273,67 +263,54 @@ describe("RetryError unwrapping & providerFetch protocol fixes (v25)", () => {
         body: JSON.stringify({ model: "qwen3:8b", messages: [] }),
       });
       expect(seenBodies[0]?.options).toEqual({ num_ctx: 32_768 });
-
-      const dsFetch = providerFetch({
-        provider: "deepseek",
-        apiKey: "sk-ds",
-        model: "deepseek-v4-pro",
-        thinkingEnabled: true,
-      })!;
-      const res1 = await dsFetch("https://api.deepseek.com/chat/completions", {
-        method: "POST",
-        body: JSON.stringify({ model: "deepseek-v4-pro", messages: [] }),
-      });
-      await res1.text(); // drain SSE tap
-
-      await dsFetch("https://api.deepseek.com/chat/completions", {
-        method: "POST",
-        body: JSON.stringify({
-          model: "deepseek-v4-pro",
-          messages: [
-            { role: "assistant", content: "", tool_calls: [{ id: "call_42", type: "function" }] },
-          ],
-        }),
-      });
-      const sentMessages = seenBodies[2]?.messages as Array<Record<string, unknown>>;
-      expect(sentMessages[0]?.reasoning_content).toBe("step-1 chain");
     } finally {
       globalThis.fetch = originalFetch;
     }
   });
 });
 
-describe("DeepSeek's reasoning replay keeps the turn through a mid-run note (v35)", () => {
-  it("keeps reasoning_content on the turn's tool-call step after a steer or a citation-check note", async () => {
+describe("DeepSeek's reasoning replay on an OpenAI-compatible route keeps the turn through a mid-run note (v35)", () => {
+  afterEach(async () => {
+    (await import("./agent-steering")).__resetRunSteeringForTests();
+  });
+
+  it("keeps the turn's reasoning_content after a steer or a citation-check note, drops earlier turns'", async () => {
     const { openRunSteering, steerRun, noteRunNote, __resetRunSteeringForTests } = await import("./agent-steering");
     __resetRunSteeringForTests();
     openRunSteering({ steer: async () => ({ type: "delivered" }) } as never);
-    const originalFetch = globalThis.fetch;
-    const bodies: Array<Record<string, unknown>> = [];
-    globalThis.fetch = (async (_i, init) => {
-      if (typeof init?.body === "string") bodies.push(JSON.parse(init.body));
-      const sse = 'data: {"choices":[{"delta":{"reasoning_content":"chain-1","tool_calls":[{"id":"call_v35"}]}}]}\n\ndata: [DONE]\n\n';
-      return new Response(sse, { status: 200, headers: { "Content-Type": "text/event-stream" } });
-    }) as typeof fetch;
-    try {
-      const f = providerFetch({ provider: "deepseek", apiKey: "k", model: "deepseek-v4-pro", thinkingEnabled: true } as never)!;
-      await (await f("https://api.deepseek.com/chat/completions", { method: "POST", body: JSON.stringify({ model: "m", messages: [{ role: "user", content: "Q" }] }) })).text();
-      steerRun("also check page 5");
-      noteRunNote("Citation check — these quotes do not hold");
-      const msgs = [
+    steerRun("also check page 5");
+    noteRunNote("Citation check — these quotes do not hold");
+    const out = applyDeepseekCompatReasoning({ thinkingEnabled: true }, {
+      model: "deepseek/deepseek-v4-pro",
+      messages: [
+        { role: "user", content: "earlier question" },
+        { role: "assistant", content: null, reasoning_content: "old chain", tool_calls: [{ id: "old" }] },
+        { role: "tool", tool_call_id: "old", content: "{}" },
+        { role: "assistant", content: "earlier answer" },
         { role: "user", content: "Q" },
-        { role: "assistant", content: "", tool_calls: [{ id: "call_v35", type: "function" }] },
+        { role: "assistant", content: null, reasoning_content: "chain-1", tool_calls: [{ id: "call_v35" }] },
         { role: "tool", tool_call_id: "call_v35", content: "{}" },
+        { role: "assistant", content: null, tool_calls: [{ id: "call_2" }] },
+        { role: "tool", tool_call_id: "call_2", content: "{}" },
         { role: "user", content: "also check page 5" },
         { role: "user", content: [{ type: "text", text: "Citation check — these quotes do not hold" }] },
-      ];
-      await f("https://api.deepseek.com/chat/completions", { method: "POST", body: JSON.stringify({ model: "m", messages: msgs }) });
-      const sent = bodies[bodies.length - 1]!.messages as Array<Record<string, unknown>>;
-      expect(sent[1]!.reasoning_content).toBe("chain-1");
-    } finally {
-      globalThis.fetch = originalFetch;
-      __resetRunSteeringForTests();
-    }
+      ],
+    });
+    const sent = out.messages as Array<Record<string, unknown>>;
+    expect(sent[1]!.reasoning_content).toBeUndefined();
+    expect(sent[5]!.reasoning_content).toBe("chain-1");
+    // A tool-call step of the turn with no reasoning still carries the field DeepSeek asks for.
+    expect(sent[7]!.reasoning_content).toBe("");
+  });
+
+  it("adds nothing when thinking is off and no effort is asked for", () => {
+    const out = applyDeepseekCompatReasoning({ thinkingEnabled: false }, {
+      messages: [
+        { role: "user", content: "Q" },
+        { role: "assistant", content: null, tool_calls: [{ id: "c" }] },
+      ],
+    });
+    expect((out.messages as Array<Record<string, unknown>>)[1]!.reasoning_content).toBeUndefined();
   });
 });
 

@@ -1,4 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
+import { finalToolOutput } from "./final-output";
 
 // The vision model is the one billed call; what is sent to it is the module's own logic.
 vi.mock("../read-figure", async (importOriginal) => {
@@ -62,7 +63,7 @@ function load(pages: Array<{ page: number; text: string; source?: string }>, ext
 type Tool = { execute: (input: unknown, options: unknown) => Promise<never> };
 let budget = newReadBudget();
 let tools: Record<string, Tool>;
-const run = (name: string, input: unknown) => tools[name]!.execute(input, options) as Promise<Record<string, any>>;
+const run = (name: string, input: unknown) => finalToolOutput<Record<string, any>>(tools[name]!.execute(input, options));
 
 beforeEach(() => {
   budget = newReadBudget();

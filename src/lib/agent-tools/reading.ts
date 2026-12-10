@@ -65,7 +65,7 @@ export { estimateTokens };
 export function affordableChars(text: string, budget: ReadBudget): number {
   const left = budget.max - budget.used;
   if (left <= 0) return 0;
-  const tokens = estimateTokens(text);
+  const tokens = estimateTokens(text) * tokenScaleOf(budget);
   if (tokens <= 0) return text.length;
   return Math.floor((text.length * left) / tokens);
 }
@@ -99,6 +99,18 @@ export interface ReadBudget {
    * next run's budget after the reset.
    */
   gen: number;
+  /**
+   * Real tokens per estimated token, measured from the provider's reported
+   * `inputTokens` as the run goes (agent.ts, `measuredTokenScale`). 1 — the
+   * estimate as is — until a run has grown enough to measure.
+   */
+  tokenScale?: number;
+}
+
+/** The budget's measured token scale, or 1. */
+export function tokenScaleOf(budget: Pick<ReadBudget, "tokenScale">): number {
+  const s = budget.tokenScale;
+  return s !== undefined && Number.isFinite(s) && s > 0 ? s : 1;
 }
 
 /**

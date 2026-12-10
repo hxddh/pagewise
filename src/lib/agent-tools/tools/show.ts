@@ -19,7 +19,7 @@ export function createShowTool() {
       "Turn the reader's view to a page, and highlight a passage on it when given its exact words. " +
       "Use when showing the place is part of the answer.",
     inputSchema: z.object({
-      page: z.number().int().min(1),
+      page: z.coerce.number().int().min(1),
       quote: z.string().min(1).optional().describe("Exact words on that page to highlight"),
     }),
     contextSchema: R.docToolContextSchema,
