@@ -1,8 +1,9 @@
-import { memo, useContext, useMemo, useState, useSyncExternalStore } from "react";
+import { memo, useContext, useMemo, useState } from "react";
 import { ChevronLeft, ChevronRight, ShieldCheck } from "lucide-react";
 import { isCitationCheckMessage, withoutFixLines } from "../lib/run-citation-check";
 import { extractCitations } from "../lib/citations";
-import { checksRevision, readCitation, subscribeChecks } from "../lib/citation-check";
+import { readCitation } from "../lib/citation-check";
+import { useCitationChecks } from "../hooks/useCitationChecks";
 import { citationLevel } from "../lib/trust-level";
 import { CitationContext } from "./CitationChip";
 import type { UIMessage } from "ai";
@@ -176,37 +177,46 @@ function isRunningTool(part: UIMessage["parts"][number]): boolean {
  * citation in an answer (`1/N ← →`) and jump directly to each verified passage
  * on the PDF without pogo-sticking across the answer.
  */
+/**
+ * The strip's stops: each distinct quoted citation with its reading. `checks`
+ * is what this reads, in the store (`readCitation` looks them up, with their
+ * co-citations); it is an argument so the compiled strip re-reads when it moves.
+ */
+function stripItems(
+  path: string,
+  markdownText: string,
+  citations: ReturnType<typeof extractCitations>,
+  checks: readonly unknown[],
+) {
+  void checks;
+  const seen = new Set<string>();
+  const out: Array<{
+    key: string;
+    pages: number[];
+    quote: string;
+    check: ReturnType<typeof readCitation>;
+  }> = [];
+  for (const c of citations) {
+    if (!c.quote) continue;
+    const k = `${c.pages.join(",")}|${c.quote}`;
+    if (seen.has(k)) continue;
+    seen.add(k);
+    out.push({ key: k, pages: c.pages, quote: c.quote, check: readCitation(path, markdownText, c) });
+  }
+  return out;
+}
+
 function VerificationStrip({ markdownText }: { markdownText: string }) {
   const { t } = useI18n();
   const env = useContext(CitationContext);
   const [open, setOpen] = useState(false);
   const [index, setIndex] = useState(0);
-  const checkRev = useSyncExternalStore(subscribeChecks, checksRevision);
-
-  const items = useMemo(() => {
-    void checkRev;
-    if (!env || !markdownText) return [];
-    const seen = new Set<string>();
-    const out: Array<{
-      key: string;
-      pages: number[];
-      quote: string;
-      check: ReturnType<typeof readCitation>;
-    }> = [];
-    for (const c of extractCitations(markdownText)) {
-      if (!c.quote) continue;
-      const k = `${c.pages.join(",")}|${c.quote}`;
-      if (seen.has(k)) continue;
-      seen.add(k);
-      out.push({
-        key: k,
-        pages: c.pages,
-        quote: c.quote,
-        check: readCitation(env.path, markdownText, c),
-      });
-    }
-    return out;
-  }, [env, markdownText, checkRev]);
+  // Parsed once per answer; subscribed to by key (42.x): the strip re-reads
+  // when one of *this answer's* checks lands, not on every check in the chat —
+  // which made a long conversation O(answers × citations) per check.
+  const citations = useMemo(() => (env && markdownText ? extractCitations(markdownText) : []), [env, markdownText]);
+  const checks = useCitationChecks(env ? env.path : null, citations);
+  const items = env ? stripItems(env.path, markdownText, citations, checks) : [];
 
   if (!env || items.length < 2) return null;
 
@@ -360,20 +370,21 @@ function MessageContentInner({
    * Segment indices are carried through so React keys stay stable across the
    * reorder.
    */
-  const orderedSegments = useMemo(() => {
-    const indexed = segments.map((segment, index) => ({ segment, index }));
-    if (live) return indexed;
-    if (!segments.some((s) => s.kind !== "tools")) return indexed;
-    return [
-      ...indexed.filter(({ segment }) => segment.kind !== "tools"),
-      ...indexed.filter(({ segment }) => segment.kind === "tools"),
-    ];
-  }, [segments, live]);
+  const indexed = segments.map((segment, index) => ({ segment, index }));
+  const orderedSegments =
+    live || !segments.some((s) => s.kind !== "tools")
+      ? indexed
+      : [
+          ...indexed.filter(({ segment }) => segment.kind !== "tools"),
+          ...indexed.filter(({ segment }) => segment.kind === "tools"),
+        ];
 
-  let sawAnswerBody = false;
-  // While the run's correction streams, its `〔…〕 → …` lines are not answer text:
-  // they are placed on their sentences when it ends (39.0).
-  let afterCheck = false;
+  // What the walk below has seen: an answer body, and — while the run's
+  // correction streams, its `〔…〕 → …` lines are not answer text, they are
+  // placed on their sentences when it ends (39.0) — the check's message. One
+  // local object rather than two reassigned `let`s, which the compiler cannot
+  // follow into the `map` callback (42.x).
+  const seen = { answerBody: false, afterCheck: false };
   const fixesApplied = getPageWiseMetadata(message)?.citationFixesApplied;
 
   const body = orderedSegments.map(({ segment, index: segmentIndex }) => {
@@ -396,9 +407,9 @@ function MessageContentInner({
       if (!part.text?.trim() && !live) return null;
       if (!part.text) return null;
       const stripped = message.role === "assistant" ? stripDsmlToolMarkup(part.text) : part.text;
-      const displayText = live && afterCheck ? withoutFixLines(stripped) : stripped;
+      const displayText = live && seen.afterCheck ? withoutFixLines(stripped) : stripped;
       if (!displayText.trim() && !live) return null;
-      sawAnswerBody = true;
+      seen.answerBody = true;
       return markdown ? (
         <Markdown key={index} live={live}>
           {displayText}
@@ -416,7 +427,7 @@ function MessageContentInner({
       if (!said) return null;
       // The app's own check of the answer's quotes, not the reader's words (run-citation-check.ts).
       if (isCitationCheckMessage(part.id)) {
-        afterCheck = true;
+        seen.afterCheck = true;
         const count = said.split("\n").filter((l) => l.startsWith("- ")).length;
         // What was actually placed, once known: a run that settled none says so, not "corrected".
         const key = live
@@ -442,7 +453,7 @@ function MessageContentInner({
     if (part.type === "reasoning") {
       if (!part.text?.trim()) return null;
       if (showReasoningAsAnswer) {
-        sawAnswerBody = true;
+        seen.answerBody = true;
         const displayText = stripDsmlToolMarkup(part.text);
         if (!displayText.trim() && !live) return null;
         return markdown ? (
@@ -468,7 +479,7 @@ function MessageContentInner({
 
   const showEmptyReply =
     message.role === "assistant" &&
-    !sawAnswerBody &&
+    !seen.answerBody &&
     !live &&
     parts.some((p) => isToolUIPart(p) && p.state === "output-available");
 
@@ -490,10 +501,10 @@ function MessageContentInner({
         <EmptyState variant="inline" className="message-empty-reply">{t("agent.noReply")}</EmptyState>
       )}
       {/* Cut at the output ceiling (v35): said, so a partial answer is not read as a whole one. */}
-      {!live && sawAnswerBody && message.role === "assistant" && wasTruncated(message) && (
+      {!live && seen.answerBody && message.role === "assistant" && wasTruncated(message) && (
         <EmptyState variant="inline" className="message-empty-reply">{t("agent.truncated")}</EmptyState>
       )}
-      {!live && sawAnswerBody && message.role === "assistant" && (
+      {!live && seen.answerBody && message.role === "assistant" && (
         <VerificationStrip
           markdownText={parts
             .filter((p): p is { type: "text"; text: string } => p.type === "text")

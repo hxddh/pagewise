@@ -2,10 +2,8 @@ import {
   createContext,
   memo,
   useContext,
-  useEffect,
   useMemo,
-  useRef,
-  useSyncExternalStore,
+  type CSSProperties,
   type HTMLAttributes,
   type ReactNode,
 } from "react";
@@ -16,10 +14,12 @@ import { isSafeLink, schemeOf } from "../lib/safe-link";
 import type { AnchorHTMLAttributes, ImgHTMLAttributes } from "react";
 import { useStreamingReveal } from "../hooks/useStreamingReveal";
 import { remarkPageRefs, PAGE_REF_SCHEME } from "../lib/remark-page-refs";
-import { remarkCitations, parseCitationUrl, CITATION_SCHEME } from "../lib/remark-citations";
+import { remarkCitations, parseCitationUrl, CITATION_SCHEME, type CitationLink } from "../lib/remark-citations";
 import { hideOpenCitation } from "../lib/citations";
-import { checksRevision, subscribeChecks } from "../lib/citation-check";
-import { CitationChip } from "./CitationChip";
+import { cachedCitationCheck, withClaim } from "../lib/citation-check";
+import { citationLevel } from "../lib/trust-level";
+import { useCitationCheckSelector } from "../hooks/useCitationChecks";
+import { CitationChip, CitationContext } from "./CitationChip";
 
 /** Handler that jumps the preview to a page when a page citation is clicked. */
 export const PageRefContext = createContext<((page: number) => void) | null>(null);
@@ -131,45 +131,63 @@ function TableWrap({ children, node: _node, ...rest }: CellProps) {
   );
 }
 
+/** The markers after the first of a claim's group, parsed from its span's `data-cites`. */
+function laterCitations(cites: string | undefined): CitationLink[] {
+  if (!cites) return [];
+  return cites
+    .split(" ")
+    .slice(1)
+    .map(parseCitationUrl)
+    .filter((link): link is CitationLink => link !== null);
+}
+
+/** Whether a chip drawn for `link` would be red — the chip's own reading, from the store. */
+function chipNotFound(path: string, link: CitationLink): boolean {
+  const read = withClaim(cachedCitationCheck(path, link), link.claim ?? "", link.quote, path, link.siblings);
+  return citationLevel(read?.status ?? "pending") === "notFound";
+}
+
+const NOT_FOUND_STYLE: CSSProperties = {
+  textDecoration: "underline dashed var(--danger)",
+  textDecorationThickness: "1px",
+  textUnderlineOffset: "3px",
+};
+
+/**
+ * The sentence a group of citations supports, drawn in doubt when a chip after
+ * the first is red (the stylesheet's `:has(+ .cite-level-notFound)` covers the
+ * first, the only one adjacent to the span).
+ *
+ * Until 42.x this walked its sibling chips' DOM classes on every check that
+ * landed anywhere — every claim of every answer, per check — and could read a
+ * chip before it had re-rendered with the new level, leaving a stale
+ * underline. It now reads the same checks the chips read, subscribed to those
+ * citations alone, and derives the state from the results themselves.
+ */
 function CiteClaimSpan({
   children,
   className,
   node: _node,
+  "data-cites": cites,
   ...rest
-}: HTMLAttributes<HTMLSpanElement> & { node?: unknown }) {
-  const ref = useRef<HTMLSpanElement | null>(null);
+}: HTMLAttributes<HTMLSpanElement> & { node?: unknown; "data-cites"?: string }) {
+  const env = useContext(CitationContext);
   const isCiteClaim = typeof className === "string" && className.split(/\s+/).includes("cite-claim");
-  const checkRev = useSyncExternalStore(subscribeChecks, checksRevision);
-
-  useEffect(() => {
-    const el = ref.current;
-    if (!el || !isCiteClaim) return;
-    let sib = el.nextElementSibling;
-    let idx = 0;
-    let laterChipNotFound = false;
-    while (sib && sib.classList.contains("cite")) {
-      if (idx > 0 && sib.classList.contains("cite-level-notFound")) {
-        laterChipNotFound = true;
-        break;
-      }
-      idx += 1;
-      sib = sib.nextElementSibling;
-    }
-    if (laterChipNotFound) {
-      el.dataset.citeNotFound = "true";
-      el.style.textDecoration = "underline dashed var(--danger)";
-      el.style.textDecorationThickness = "1px";
-      el.style.textUnderlineOffset = "3px";
-    } else {
-      delete el.dataset.citeNotFound;
-      el.style.textDecoration = "";
-      el.style.textDecorationThickness = "";
-      el.style.textUnderlineOffset = "";
-    }
-  }, [isCiteClaim, children, checkRev]);
+  const later = useMemo(() => (isCiteClaim ? laterCitations(cites) : []), [isCiteClaim, cites]);
+  // The chips read their co-citations' checks as well (`withClaim`).
+  const watched = useMemo(() => later.flatMap((link) => [link, ...(link.siblings ?? [])]), [later]);
+  const path = env && later.length > 0 ? env.path : null;
+  const notFound = useCitationCheckSelector(path, watched, () =>
+    path ? later.some((link) => chipNotFound(path, link)) : false,
+  );
 
   return (
-    <span ref={ref} {...rest} className={className}>
+    <span
+      {...rest}
+      className={className}
+      data-cite-not-found={notFound ? "true" : undefined}
+      style={notFound ? NOT_FOUND_STYLE : undefined}
+    >
       {children}
     </span>
   );

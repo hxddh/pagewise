@@ -1,4 +1,4 @@
-import { forwardRef, type ButtonHTMLAttributes } from "react";
+import type { ButtonHTMLAttributes, Ref } from "react";
 
 export type ButtonVariant = "primary" | "secondary" | "ghost" | "link";
 export type ButtonSize = "sm" | "md" | "lg";
@@ -8,6 +8,8 @@ export interface ButtonProps extends ButtonHTMLAttributes<HTMLButtonElement> {
   size?: ButtonSize;
   /** Square, sized for a single glyph. Needs an aria-label. */
   icon?: boolean;
+  /** A prop since React 19 — no `forwardRef` (42.x). */
+  ref?: Ref<HTMLButtonElement>;
 }
 
 /**
@@ -52,10 +54,15 @@ export interface ButtonProps extends ButtonHTMLAttributes<HTMLButtonElement> {
  * The point of writing this down is that the ratio of <Button> to <button> is
  * not a to-do list, and nobody has to make these calls a second time.
  */
-export const Button = forwardRef<HTMLButtonElement, ButtonProps>(function Button(
-  { variant = "secondary", size = "md", icon = false, className = "", type, ...rest },
+export function Button({
+  variant = "secondary",
+  size = "md",
+  icon = false,
+  className = "",
+  type,
   ref,
-) {
+  ...rest
+}: ButtonProps) {
   const classes = [
     "ui-btn",
     `ui-btn--${variant}`,
@@ -69,4 +76,4 @@ export const Button = forwardRef<HTMLButtonElement, ButtonProps>(function Button
   // Defaulting to "button" rather than the HTML default: a button inside a form
   // that submits it by accident is a class of bug nobody enjoys finding.
   return <button ref={ref} type={type ?? "button"} className={classes} {...rest} />;
-});
+}

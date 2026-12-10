@@ -136,7 +136,12 @@ function splitAtLastSentenceBoundary(text: string): { head: string; tail: string
   return { head: text.slice(0, start + lead), tail: text.slice(start + lead) };
 }
 
-function wrapClaimSpan(nodes: MdNode[]): MdNode[] {
+/**
+ * Wrap a claim in its span. `cites` are the URLs of the markers that follow it,
+ * space-separated (they are URI-encoded, so hold no spaces): the span draws its
+ * own state from their checks (42.x) instead of reading its sibling chips' DOM.
+ */
+function wrapClaimSpan(nodes: MdNode[], cites = ""): MdNode[] {
   if (nodes.length === 0) return [];
   const trimmed = [...nodes];
   if (trimmed[0]?.type === "text" && typeof trimmed[0].value === "string") {
@@ -145,13 +150,13 @@ function wrapClaimSpan(nodes: MdNode[]): MdNode[] {
       const rest = trimmed[0].value.slice(lead.length);
       if (!rest) {
         trimmed.shift();
-        const wrapped = wrapClaimSpan(trimmed);
+        const wrapped = wrapClaimSpan(trimmed, cites);
         return [{ type: "text", value: lead }, ...wrapped];
       }
       trimmed[0] = { ...trimmed[0], value: rest };
       return [
         { type: "text", value: lead },
-        ...wrapClaimSpan(trimmed),
+        ...wrapClaimSpan(trimmed, cites),
       ];
     }
   }
@@ -165,7 +170,7 @@ function wrapClaimSpan(nodes: MdNode[]): MdNode[] {
   return [
     {
       type: "citeClaim",
-      data: { hName: "span", hProperties: { className: ["cite-claim"] } },
+      data: { hName: "span", hProperties: { className: ["cite-claim"], ...(cites ? { dataCites: cites } : {}) } },
       children: trimmed,
     },
   ];
@@ -290,7 +295,7 @@ function transformInlineChildren(children: MdNode[], source: string): MdNode[] {
       break;
     }
 
-    out.push(...wrapClaimSpan(sentenceBuf), ...markerLinks);
+    out.push(...wrapClaimSpan(sentenceBuf, markerLinks.map((l) => l.url ?? "").join(" ")), ...markerLinks);
     sentenceBuf = [];
     i = j;
   }

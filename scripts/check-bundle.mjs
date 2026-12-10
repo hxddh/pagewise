@@ -39,14 +39,15 @@ const ROOT = fileURLToPath(new URL("..", import.meta.url));
 const ASSETS = join(ROOT, "dist/assets");
 
 /**
- * The pdf.js worker is vendored, not built from this repo's source.
+ * The pdf.js workers are vendored, not built from this repo's source.
  *
- * It is copied in whole by `prepare:pdfjs` and never passes through the
- * bundler, so its contents are upstream's business. Holding it to this rule
+ * The document worker and the page-renderer worker (pdf.js 6) are emitted
+ * whole as `?url` assets and never pass through the bundler's transforms, so
+ * their contents are upstream's business. Holding it to this rule
  * would mean either patching someone else's minified worker or turning the
  * check off, and both are worse than naming the exception.
  */
-const VENDORED = /^pdf\.worker/;
+const VENDORED = /^pdf\.(?:worker|renderer)/;
 
 if (!existsSync(ASSETS)) {
   console.error("No dist/assets — run `npm run build` first.");
