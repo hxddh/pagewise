@@ -145,7 +145,7 @@ function RecentFilesDrawerInner({
                       <span className="library-search-hit-head">
                         <span className="library-search-hit-name">{hit.name}</span>
                         <span className="library-search-hit-meta">
-                          {t(`library.hitSource.${hit.source}`)} · p.{hit.page}
+                          {t(`library.hitSource.${hit.source}`)} · {t("library.pageShort", { page: hit.page })}
                         </span>
                       </span>
                       <span className="library-search-hit-snippet">{hit.snippet}</span>

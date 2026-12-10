@@ -575,10 +575,12 @@ export function useWorkbench(): Workbench {
               loadFindings(doc.path, doc.identity).then((f) => (void restoreEvidence(doc.path), f)),
             ])
           )[1];
-        if (findings.length === 0) {
-          seedSampleFindings(doc.path, doc.stamp ?? "", locale, doc.pages);
-        }
-        void prewarmPlacements(doc.path, getFindings(doc.path));
+        // Seeded once per sample fingerprint, not whenever its record is empty:
+        // a reader who deleted the seeds must not see them return (v42.1).
+        const seeded = findings.length === 0
+          ? seedSampleFindings(doc.path, doc.stamp ?? "", locale, doc.pages, doc.identity).catch(() => 0)
+          : Promise.resolve(0);
+        void seeded.then(() => prewarmPlacements(doc.path, getFindings(doc.path)));
         if (!isSilentHotReload) {
           chatHydrateRef.current = { path: doc.path, messages };
           setChatHydrateNonce((n) => n + 1);

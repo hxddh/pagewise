@@ -104,8 +104,8 @@ describe("the keyboard's walk through the record panel", () => {
       "record.filter.check",
       "record.filter.risk",
       "record.filter.confirmed",
-      "CSV",
-      "JSON",
+      "record.csvShort",
+      "record.jsonShort",
       // The entry: what it is, then how to change it.
       "record.editClaim",
       "marks.strike",
