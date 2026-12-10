@@ -3721,7 +3721,7 @@ dependencies = [
 
 [[package]]
 name = "pagewise"
-version = "42.0.0"
+version = "43.0.0"
 dependencies = [
  "flate2",
  "image",

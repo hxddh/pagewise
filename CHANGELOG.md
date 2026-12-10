@@ -6,6 +6,10 @@ Each round of work takes a new major number: v23 is 23.0.0. The v22 round was th
 
 ## [Unreleased]
 
+## [43.0.0] - 2026-12-10
+
+The first release under the semver rule in `docs/RELEASE.md` ("from 43.0 on"). It ships four days after 42.0.0 because it carries security fixes (decrypted text on disk, SSRF, CSV injection) that cannot wait for the weekly feature slot, and they were asked to ship together with the rest of the round.
+
 Fixes every finding of the v42 review (PR #226) and puts the unused capabilities of the current dependencies to work. Budget: `copyKeys` 572 → 584, `cssLines` 6,888 → 6,908, `srcLines` 56,499 → 59,338 (reasons in the PR).
 
 **Security and privacy**
