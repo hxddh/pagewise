@@ -807,8 +807,12 @@ mod tests {
             .unwrap();
         // `a` was written first and is older; using it makes it the newest.
         assert!(load_cached_model(&idx, &a, &sa).is_some());
+        // A budget one byte short of both snapshots evicts exactly one. (Sizing it
+        // from `b` alone flaked: the two compressed files can differ by a byte or
+        // two, since each header carries its own path and stamp.)
+        let size_a = std::fs::metadata(entry_path(&idx, &a)).unwrap().len();
         let size_b = std::fs::metadata(entry_path(&idx, &b)).unwrap().len();
-        prune_dir(&idx, size_b + 1, &PathBuf::new()).unwrap();
+        prune_dir(&idx, size_a + size_b - 1, &PathBuf::new()).unwrap();
         assert!(
             entry_path(&idx, &a).exists(),
             "the recently used snapshot survives"

@@ -150,12 +150,12 @@ pub fn content_identity(mut reader: impl Read, len: u64) -> std::io::Result<Stri
                 n => filled += n,
             }
         }
-        let mut words = buf[..filled].chunks_exact(8);
-        for w in &mut words {
-            hash = (hash ^ u64::from_le_bytes(w.try_into().unwrap_or([0; 8]))).wrapping_mul(PRIME);
+        let (words, rest) = buf[..filled].as_chunks::<8>();
+        for w in words {
+            hash = (hash ^ u64::from_le_bytes(*w)).wrapping_mul(PRIME);
             hash ^= hash >> 32;
         }
-        for b in words.remainder() {
+        for b in rest {
             hash = (hash ^ u64::from(*b)).wrapping_mul(PRIME);
         }
         if filled < buf.len() {

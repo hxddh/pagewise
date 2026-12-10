@@ -951,13 +951,13 @@ fn full_content_key(bytes: &[u8]) -> (usize, u64) {
     const P1: u64 = 0x9E37_79B1_85EB_CA87;
     const P2: u64 = 0xC2B2_AE3D_27D4_EB4F;
     let mut h = (bytes.len() as u64).wrapping_mul(P1) ^ P2;
-    let mut chunks = bytes.chunks_exact(8);
-    for c in &mut chunks {
-        let word = u64::from_le_bytes([c[0], c[1], c[2], c[3], c[4], c[5], c[6], c[7]]);
+    let (chunks, rest) = bytes.as_chunks::<8>();
+    for c in chunks {
+        let word = u64::from_le_bytes(*c);
         h ^= word.wrapping_mul(P2);
         h = h.rotate_left(27).wrapping_mul(P1);
     }
-    for &b in chunks.remainder() {
+    for &b in rest {
         h ^= (b as u64).wrapping_mul(P2);
         h = h.rotate_left(11).wrapping_mul(P1);
     }

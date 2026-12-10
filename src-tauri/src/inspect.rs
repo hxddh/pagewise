@@ -1406,8 +1406,10 @@ fn pdf_string_text(obj: &lopdf::Object) -> Option<String> {
         lopdf::Object::String(bytes, _) => {
             if bytes.starts_with(&[0xFE, 0xFF]) && bytes.len() >= 2 {
                 let units: Vec<u16> = bytes[2..]
-                    .chunks_exact(2)
-                    .map(|c| u16::from_be_bytes([c[0], c[1]]))
+                    .as_chunks::<2>()
+                    .0
+                    .iter()
+                    .map(|c| u16::from_be_bytes(*c))
                     .collect();
                 String::from_utf16(&units).ok()
             } else {
@@ -1462,7 +1464,7 @@ fn collect_name_tree_dests(
             _ => None,
         };
         if let Some(arr) = arr {
-            for pair in arr.chunks_exact(2) {
+            for pair in arr.as_chunks::<2>().0 {
                 if let Some(name) = pdf_string_text(&pair[0]) {
                     if let Some(p) =
                         resolve_dest_value(doc, &pair[1], obj_to_page, page_count, None)
