@@ -106,6 +106,10 @@ describe("number formats (#13)", () => {
     expect(u("合同金额为3千万元。", "合同金额为30,000,000元。")).toEqual([]);
     expect(u("合同金额为3千元。", "合同金额为30,000,000元。")).toHaveLength(1);
     expect(u("Revenue was $1,950 million.", "(in $ millions) Revenue 1950 1800")).toEqual([]);
+    // A year header above a row of figures is not an amount (Codex on #226).
+    expect(u("Revenue was $2025 million.", "(in $ millions)\n2024 2025\n100 120")).toHaveLength(1);
+    expect(u("Revenue was $2024 million.", "(in $ millions)\n2024 2025\r\n100 120")).toHaveLength(1);
+    expect(u("Revenue was $120 million.", "(in $ millions)\n2024 2025\n100 120")).toEqual([]);
     expect(u("The term is 5-10 years.", "The term is five to ten years.")).toEqual([]);
     expect(u("Signed 01/03/2025.", "Signed on 1 March 2025.")).toEqual([]);
     expect(u("Signed 01/03/2025.", "Signed on 3 January 2025.")).toEqual([]);

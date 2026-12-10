@@ -863,6 +863,12 @@ export function unstatedQuantities(claim: string, context: string): Quantity[] {
       const besideData = [placed[k - 1], placed[k + 1]].some((n) => {
         if (!n || n.kind !== "" || n.dimension !== null || yearLike(n)) return false;
         const gap = n.start! > q.start! ? rowContext.slice(q.end, n.start) : rowContext.slice(n.end, q.start);
+        // Same row only: a header line of years over a line of figures is not
+        // a data row (Codex on #226). Spans can take trailing whitespace, so
+        // the whole stretch from one figure to the other is checked for a break.
+        const from = Math.min(q.start!, n.start!);
+        const to = Math.max(q.end!, n.end!);
+        if (/[\n\r\u2028\u2029]/.test(rowContext.slice(from, to).trimEnd())) return false;
         return /^[\s|]*$/.test(gap);
       });
       if (besideData) dataYears.add(q);
