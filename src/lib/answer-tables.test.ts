@@ -90,9 +90,21 @@ describe("tables leave as CSV with their evidence", () => {
   });
 
   it("writes a cell a spreadsheet would run as a formula as text (16.0)", () => {
-    const csv = tablesToCsv(PATH, "| A |\n|---|\n| =HYPERLINK(1) |\n| -5% |", labels);
-    expect(csv).toContain("'=HYPERLINK(1)");
-    expect(csv).toContain("'-5%");
+    const csv = tablesToCsv(
+      PATH,
+      "| A |\n|---|\n| =HYPERLINK(1) |\n| -5% |\n| ​=1+1 |\n| ＝SUM(A1) |\n| ＋1+1 |\n| ＠cmd |\n| -cmd |",
+      labels,
+    );
+    const cells = csv.slice(1).trim().split("\r\n").slice(1);
+    expect(cells[0]).toMatch(/^'=HYPERLINK\(1\),/);
+    // A plain number is what the cell means, and no spreadsheet runs it (v43: csvSafeCell).
+    expect(cells[1]).toMatch(/^-5%,/);
+    // Zero-width characters cannot hide a leading `=`; full-width forms are formulas too.
+    expect(cells[2]).toMatch(/^'=1\+1,/);
+    expect(cells[3]).toMatch(/^'＝SUM\(A1\),/);
+    expect(cells[4]).toMatch(/^'＋1\+1,/);
+    expect(cells[5]).toMatch(/^'＠cmd,/);
+    expect(cells[6]).toMatch(/^'-cmd,/);
   });
 
   it("quotes fields a spreadsheet would split", () => {

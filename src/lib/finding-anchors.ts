@@ -239,9 +239,11 @@ async function resolvePlacement(path: string, finding: Finding): Promise<Finding
   for (const page of finding.pages) {
     const runs = await pageRuns(path, page);
     // Among active (unstruck) runs first on revised pages, falling back to raw runs flagged `struckOnly` (42.0).
-    const { outcome, items, struckOnly } = locateOnPage(path, page, runs.items, quote);
+    const { outcome, items, matched, struckOnly, struckWords } = locateOnPage(path, page, runs.items, quote);
     if (outcome.status === "located") {
-      const all = locateQuoteAll(items, quote);
+      // Occurrences among the runs the quote was found in (raw ones when only
+      // the struck wording has it, v43), passages from the live ones.
+      const all = locateQuoteAll(matched, quote);
       const candidates = all.length > 0 ? all : [outcome];
       let firstMismatch: { anchor: FindingAnchor; reasons: string[] } | null = null;
       for (const cand of candidates) {
@@ -254,6 +256,7 @@ async function resolvePlacement(path: string, finding: Finding): Promise<Finding
           skipped: cand.skipped,
           tableSlice,
           struckOnly,
+          struckWords,
           value: finding.value,
         });
         if (reasons.length === 0) return { status: "located", anchor };
@@ -299,6 +302,7 @@ async function resolvePlacement(path: string, finding: Finding): Promise<Finding
         const passage = `${passageAround(cross.itemsA, cross.located.first.rects)}\n${passageAround(cross.itemsB, cross.located.second.rects)}`;
         const reasons = evaluateClaimAgainstPassage(finding.claim, passage, quote, {
           struckOnly: cross.struckOnly,
+          struckWords: cross.struckWords,
           value: finding.value,
         });
         // Either page read poorly: the disagreement may be a misreading (v31 A7).
