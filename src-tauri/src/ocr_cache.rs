@@ -482,6 +482,27 @@ mod tests {
         std::fs::remove_dir_all(&dir).unwrap();
     }
 
+    /// Set a directory's mtime. Windows opens a directory only with backup
+    /// semantics (`FILE_FLAG_BACKUP_SEMANTICS`) and needs the attribute-write
+    /// right asked for explicitly; a plain `File::open` is refused there.
+    fn set_dir_mtime(dir: &Path, secs: u64) {
+        let when = SystemTime::UNIX_EPOCH + std::time::Duration::from_secs(secs);
+        #[cfg(windows)]
+        let file = {
+            use std::os::windows::fs::OpenOptionsExt;
+            const FILE_WRITE_ATTRIBUTES: u32 = 0x0100;
+            const FILE_FLAG_BACKUP_SEMANTICS: u32 = 0x0200_0000;
+            std::fs::OpenOptions::new()
+                .access_mode(FILE_WRITE_ATTRIBUTES)
+                .custom_flags(FILE_FLAG_BACKUP_SEMANTICS)
+                .open(dir)
+                .unwrap()
+        };
+        #[cfg(not(windows))]
+        let file = std::fs::File::open(dir).unwrap();
+        file.set_modified(when).unwrap();
+    }
+
     /// An entry's age is its newest part: a document whose base file is old
     /// but whose sections were just written is not pruned as the oldest.
     #[test]
@@ -497,10 +518,7 @@ mod tests {
         write_atomic(&section, &[b'y'; 100]).unwrap();
         set_mtime(&busy, 1_000);
         set_mtime(&idle, 2_000);
-        std::fs::File::open(&sdir)
-            .unwrap()
-            .set_modified(SystemTime::UNIX_EPOCH + std::time::Duration::from_secs(1_000))
-            .ok();
+        set_dir_mtime(&sdir, 1_000);
         set_mtime(&section, 3_000);
         assert_eq!(
             entry_mtime(&busy),

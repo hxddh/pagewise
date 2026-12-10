@@ -857,7 +857,9 @@ mod tests {
     fn the_extractor_version_matches_cargo_lock() {
         let lock =
             std::fs::read_to_string(Path::new(env!("CARGO_MANIFEST_DIR")).join("Cargo.lock"))
-                .unwrap();
+                .unwrap()
+                // A Windows checkout may carry CRLF line endings.
+                .replace("\r\n", "\n");
         let at = lock
             .find("name = \"pdf-inspector\"\nversion = \"")
             .expect("pdf-inspector in Cargo.lock");
