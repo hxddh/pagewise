@@ -57,7 +57,14 @@ export function isUncitedFactualAnswer(answer: string): boolean {
   if (trimmed.length < minChars) return false;
   if (extractMalformedCitations(trimmed).length > 0) return false;
   if (REFUSAL_ANSWER_RE.test(trimmed)) return false;
-  const sentences = trimmed
+  // v43: a citation's quote is the page's words, and its `. ` or `。` ends no
+  // sentence of the answer. Each 〔…〕 is masked to one marker before the answer
+  // is split, so a fully cited answer whose quotes hold sentence ends is not
+  // read as cited fragments followed by "uncited" ones.
+  const CITE_MARK = "⁣CITED⁣";
+  const masked = trimmed.replace(/〔[^〔〕]*〕/g, CITE_MARK);
+  const isCited = (s: string) => s.includes(CITE_MARK) || extractCitations(s).length > 0;
+  const sentences = masked
     .split(/[。！？!?\n]+|(?<!\d)\.(?!\d)(?=\s|$)/)
     .map((s) => s.trim())
     .filter((s) => s.length >= 12 && !/^#{1,6}\s/.test(s) && !/^\|?\s*[-:]+\s*\|/.test(s));
@@ -67,7 +74,7 @@ export function isUncitedFactualAnswer(answer: string): boolean {
   }
   // Mixed-answer coverage guard (42.0): 1 cited sentence cannot shield 4+ uncited factual claims.
   if (sentences.length < 3) return false;
-  const uncited = sentences.filter((s) => extractCitations(s).length === 0 && !REFUSAL_ANSWER_RE.test(s));
+  const uncited = sentences.filter((s) => !isCited(s) && !REFUSAL_ANSWER_RE.test(s));
   return uncited.length >= 2 && uncited.length / sentences.length >= 0.6;
 }
 

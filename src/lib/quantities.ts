@@ -46,7 +46,22 @@ export interface Quantity {
   text: string;
   start?: number;
   end?: number;
+  /**
+   * v43: the other reading of an ambiguous slash date — `01/03/2025` is
+   * 3 January in the US and 1 March elsewhere. Either reading matches.
+   */
+  alt?: number;
+  /**
+   * v43: a bare figure that counts things (`5000 units`, `3000 employees`,
+   * `12人`). It never stands for an amount in a unit — `5 kg` is not
+   * "5000 units".
+   */
+  counted?: boolean;
 }
+
+/** Nouns of counted things after a bare figure (v43). */
+const COUNT_NOUN_RE =
+  /^\s*(?:units?|items?|pieces?|pcs\b|employees?|staff|people|persons?|workers?|customers?|clients?|users?|members?|shares?|copies|sites?|stores?|locations?|offices?|branches|vehicles?|devices?|licen[cs]es?|seats?|beds?|patients?|students?|accounts?|orders?|transactions?|cases?|claims?|households?|countries|cities|projects?|products?|SKUs?|人|名|位|个(?!月|工作日|小时|季度)|件|台|套|份|家|辆|张|户|座|间|只|头|部)/i;
 
 const DIGIT: Record<string, number> = {
   零: 0, 〇: 0, 一: 1, 壹: 1, 二: 2, 两: 2, 贰: 2, 三: 3, 叁: 3, 四: 4, 肆: 4,
@@ -301,8 +316,9 @@ const EN_DMY_DATE_RE =
 const EN_WORD_RE =
   /\b((?:twenty|thirty|forty|fifty|sixty|seventy|eighty|ninety)(?:[-\s]+(?:one|two|three|four|five|six|seven|eight|nine))?|ten|eleven|twelve|thirteen|fourteen|fifteen|sixteen|seventeen|eighteen|nineteen|one|two|three|four|five|six|seven|eight|nine)\b/gi;
 
+const CN_SCALE_OF: Record<string, number> = { 百: 100, 千: 1e3, 万: 1e4, 亿: 1e8, 兆: 1e12 };
 const NUMBER_RE =
-  /(?:([+\-\u2212\u2013])(?=\S))?(?:(USD|US\$|HK\$|HKD|JPY|EUR|GBP|CHF|CAD|CA\$|C\$|AUD|AU\$|A\$|SGD|S\$|KRW|INR|RMB|CNY|人民币|[$€£¥￥₩₹])\s*)?(?:([+\-\u2212\u2013])(?=\d))?(\d{1,3}(?:,\d{3})+|\d+)(\.\d+)?(?:\s*(万亿|[万亿])(?!元)|\s+(thousand|million|billion|trillion)\b|([kKmMbBtT])\b)?\s*(%|‰|‱|percent\b|per\s+cent\b)?/gi;
+  /(?:([+\-\u2212\u2013])(?=\S))?(?:(USD|US\$|HK\$|HKD|JPY|EUR|GBP|CHF|CAD|CA\$|C\$|AUD|AU\$|A\$|SGD|S\$|KRW|INR|RMB|CNY|人民币|[$€£¥￥₩₹])\s*)?(?:([+\-\u2212\u2013])(?=\d))?(\d{1,3}(?:,\d{3})+|\d+)(\.\d+)?(?:\s*((?:[百千](?=[万亿]))?(?:万亿|[万亿])(?!元)|[百千](?=[万亿]?(?:元|美元|欧元|英镑|港元|港币|日元))|[百千](?![万亿\d零〇一二两三四五六七八九十百千米克瓦赫兆分]))|\s+(thousand|million|billion|trillion)\b|([kKmMbBtT])\b)?\s*(%|‰|‱|percent\b|per\s+cent\b)?/gi;
 
 function parseIntOrCn(raw: string): number | null {
   return /^\d+$/.test(raw) ? Number(raw) : chineseNumeral(raw);
@@ -327,25 +343,65 @@ const SPACE_GROUPED_RE = /(?<![\d.,])(\d{1,3})((?:[    ]\d{3})+)(?![\d]|[.,
 const CURRENCY_BEFORE_RE = /(?:EUR|USD|GBP|CHF|CAD|AUD|SGD|KRW|INR|HKD|JPY|RMB|CNY|SEK|NOK|DKK|PLN|[$€£¥￥₩₹])\s?$/i;
 const CURRENCY_AFTER_RE = /^\s?(?:EUR|USD|GBP|CHF|CAD|AUD|SGD|KRW|INR|HKD|JPY|RMB|CNY|SEK|NOK|DKK|PLN|euros?|dollars?|pounds?|rupees?|[€£$₩₹])/i;
 
+const pricedAt = (all: string, at: number, len: number) =>
+  CURRENCY_BEFORE_RE.test(all.slice(Math.max(0, at - 4), at)) ||
+  CURRENCY_AFTER_RE.test(all.slice(at + len, at + len + 8));
+
+/**
+ * v43: continental grouping — `1.234,56 €`, `1 234,56 €`, `EUR 1.500`,
+ * `1.234.567`. Rewritten to `1,234.56` / `1,500` / `1,234,567`, the same
+ * length, so every offset stays where it was.
+ *
+ * Taken for grouping only where nothing else reads it: a decimal comma after
+ * the groups, two or more dot groups, or a single dot group of three digits
+ * on a currency amount (a price is not written to three decimals). A bare
+ * `1.500` stays 1.5: an ambiguous figure is never read as the one a thousand
+ * times larger, so `EUR 1.5` cannot be "verified" by `EUR 1.500`.
+ */
+const DOT_GROUPED_RE = /(?<![\d.,])(\d{1,3})((?:\.\d{3})+)(?:,(\d{1,2}))?(?![\d]|[.,]\d)/g;
+const SPACE_COMMA_DECIMAL_RE = /(?<![\d.,])(\d{1,3})((?:[    ]\d{3})+),(\d{1,2})(?![\d]|[.,]\d)/g;
+const COMMA_DECIMAL_RE = /(?<![\d.,])(\d{1,3}),(\d{2})(?![\d]|[.,]\d)/g;
+
 function joinSpaceGroups(input: string): string {
-  return input.replace(SPACE_GROUPED_RE, (whole, lead: string, groups: string, at: number, all: string) => {
-    const hard = /[   ]/.test(groups);
-    const priced =
-      CURRENCY_BEFORE_RE.test(all.slice(Math.max(0, at - 4), at)) ||
-      CURRENCY_AFTER_RE.test(all.slice(at + whole.length, at + whole.length + 8));
-    return hard || priced ? `${lead}${groups.replace(/[    ]/g, ",")}` : whole;
-  });
+  return input
+    .replace(SPACE_COMMA_DECIMAL_RE, (whole, lead: string, groups: string, dec: string, at: number, all: string) => {
+      const hard = /[   ]/.test(groups);
+      return hard || pricedAt(all, at, whole.length) ? `${lead}${groups.replace(/[    ]/g, ",")}.${dec}` : whole;
+    })
+    .replace(DOT_GROUPED_RE, (whole, lead: string, groups: string, dec: string | undefined, at: number, all: string) => {
+      const many = groups.length > 4;
+      if (!dec && !many && !pricedAt(all, at, whole.length)) return whole;
+      return `${lead}${groups.replace(/\./g, ",")}${dec ? `.${dec}` : ""}`;
+    })
+    // `12,50 €`: two digits after a comma on a currency amount are cents, not a group.
+    .replace(COMMA_DECIMAL_RE, (whole, lead: string, dec: string, at: number, all: string) =>
+      pricedAt(all, at, whole.length) ? `${lead}.${dec}` : whole,
+    )
+    .replace(SPACE_GROUPED_RE, (whole, lead: string, groups: string, at: number, all: string) => {
+      const hard = /[   ]/.test(groups);
+      return hard || pricedAt(all, at, whole.length) ? `${lead}${groups.replace(/[    ]/g, ",")}` : whole;
+    });
+}
+
+/** The text `quantities` reads figures from; every `start` / `end` is an offset into it. */
+function prepareText(input: string): string {
+  return withoutReferences(joinSpaceGroups(input).normalize("NFKC"));
 }
 
 export function quantities(input: string, options: { implicit?: boolean } = {}): Quantity[] {
-  const text = withoutReferences(joinSpaceGroups(input).normalize("NFKC"));
+  const text = prepareText(input);
   // A figure is shown as the passage spells it (`EUR 1 000`, not the joined
   // `EUR 1,000`) (Codex on #182). Joining keeps every offset, so the two line up.
   const source = withoutReferences(input.normalize("NFKC"));
   const shown = source.length === text.length ? source : text;
   const out: Quantity[] = [];
-  const taken: Array<[number, number]> = [];
-  const overlaps = (a: number, b: number) => taken.some(([s, e]) => a < e && b > s);
+  // One flag per character taken by a figure already read (v43): a list of
+  // spans searched on every push made a page of 25 000 figures quadratic.
+  const takenAt = new Uint8Array(text.length + 1);
+  const overlaps = (a: number, b: number) => {
+    for (let i = Math.max(0, a); i < b && i < takenAt.length; i += 1) if (takenAt[i]) return true;
+    return false;
+  };
   const push = (
     start: number,
     end: number,
@@ -355,7 +411,7 @@ export function quantities(input: string, options: { implicit?: boolean } = {}):
     forcedDim: Dimension = null,
   ) => {
     if (!Number.isFinite(value) || overlaps(start, end)) return;
-    taken.push([start, end]);
+    takenAt.fill(1, Math.max(0, start), Math.min(end, takenAt.length));
     if (!kind && isBasisPointsAfter(rest)) {
       [value, kind] = [value / 100, "%"];
     } else if (kind === "‰") {
@@ -387,13 +443,17 @@ export function quantities(input: string, options: { implicit?: boolean } = {}):
       text: shown.slice(start, end).trim(),
       start,
       end,
+      ...(!kind && dimension === null && COUNT_NOUN_RE.test(rest) ? { counted: true } : {}),
     });
   };
 
-  const pushDate = (start: number, end: number, y: number, m: number, d: number) => {
+  const pushDate = (start: number, end: number, y: number, m: number, d: number, ambiguous = false) => {
     if (overlaps(start, end) || y < 1900 || y > 2100 || m < 1 || m > 12 || d < 1 || d > 31) return;
     const encoded = y * 10_000 + m * 100 + d;
+    const count = out.length;
     push(start, end, encoded, "", "", "date");
+    // v43: `01/03/2025` read day-first as well, when both readings are dates.
+    if (ambiguous && d <= 12 && d !== m && out.length > count) out[out.length - 1]!.alt = y * 10_000 + d * 100 + m;
     // In passage context (`implicit: true`), a full date also substantiates its
     // standalone calendar year (e.g. "协议于二〇二五年生效" against "2025年1月1日").
     if (options.implicit) {
@@ -408,7 +468,7 @@ export function quantities(input: string, options: { implicit?: boolean } = {}):
     pushDate(m.index!, m.index! + m[0].length, Number(m[1]), Number(m[2]), Number(m[3]));
   }
   for (const m of text.matchAll(US_SLASH_DATE_RE)) {
-    pushDate(m.index!, m.index! + m[0].length, Number(m[3]), Number(m[1]), Number(m[2]));
+    pushDate(m.index!, m.index! + m[0].length, Number(m[3]), Number(m[1]), Number(m[2]), true);
   }
   for (const m of text.matchAll(ZH_DATE_RE)) {
     const y = parseIntOrCn(m[1]!);
@@ -461,11 +521,24 @@ export function quantities(input: string, options: { implicit?: boolean } = {}):
     const kind = ({ 百: "%", 千: "‰", 万: "‱" } as const)[m[1] as "百" | "千" | "万"];
     if (v !== null) push(m.index!, m.index! + m[0].length, v, kind, "");
   }
-  for (const m of text.matchAll(new RegExp(`(\\d+|[${CN}]+)?\\s*(个月|年)半|半\\s*(个月|年)`, "g"))) {
-    const whole = m[1] ? (/\d/.test(m[1]) ? Number(m[1]) : chineseNumeral(m[1])) : 0;
-    if (whole === null) continue;
-    const unit = m[2] ?? m[3]!;
-    push(m.index!, m.index! + m[0].length, whole + 0.5, "", unit);
+  // `三年半`, `18个月半`, `半年`. Anchored on the unit-and-半 itself and read
+  // backwards for its number (v43): the old `(\d+|[一二…]+)?\s*(个月|年)半`
+  // let every numeral of a long run start a match of its own, which took
+  // seconds on a page of numerals.
+  for (const m of text.matchAll(/(个月|年)半|半\s*(个月|年)/g)) {
+    let at = m.index!;
+    let whole = 0;
+    if (m[1]) {
+      const before = new RegExp(`(\\d{1,6}|[${CN}]{1,12})\\s*$`).exec(text.slice(Math.max(0, at - 14), at));
+      if (before) {
+        const v = /\d/.test(before[1]!) ? Number(before[1]) : chineseNumeral(before[1]!);
+        if (v === null) continue;
+        whole = v;
+        at -= before[0].length;
+      }
+    }
+    const unit = m[1] ?? m[2]!;
+    push(at, m.index! + m[0].length, whole + 0.5, "", unit);
   }
   for (const m of text.matchAll(NUMBER_RE)) {
     const matchStart = m.index!;
@@ -516,9 +589,9 @@ export function quantities(input: string, options: { implicit?: boolean } = {}):
     let scale = 1;
     let end = wrappedInAccountingParens ? rawEnd + 1 : rawEnd;
     let keepShortScale = false;
-    if (cnScale === "万亿") scale = 1e12;
-    else if (cnScale === "亿") scale = 1e8;
-    else if (cnScale === "万") scale = 1e4;
+    // `3万`, `3千万`, `3千` (v43: a 千/百 after digits scales them, as it
+    // does after Chinese numerals — `3千万元` was read as 3 and 千万).
+    if (cnScale) scale = cnScale.replace("万亿", "兆").split("").reduce((acc, ch) => acc * (CN_SCALE_OF[ch] ?? 1), 1);
     else if (enScale) scale = EN_SCALE[enScale.toLowerCase()] ?? 1;
     else if (shortScale) {
       // Allow currency-qualified short scale (`$5m`, `5m USD`) as well as unambiguous
@@ -557,8 +630,15 @@ export function quantities(input: string, options: { implicit?: boolean } = {}):
   for (const m of text.matchAll(EN_WORD_RE)) {
     const start = m.index!;
     const end = start + m[0].length;
-    const afterRaw = text.slice(end, end + 32);
-    if (!EN_WORD_UNIT_FOLLOW.test(afterRaw)) continue;
+    let afterRaw = text.slice(end, end + 32);
+    if (!EN_WORD_UNIT_FOLLOW.test(afterRaw)) {
+      // v43: the low end of a worded range takes the unit of its high end —
+      // "five to ten years" is 5–10 years, as `5-10 years` is.
+      const range = new RegExp(`^\\s*(?:to|or|through|-|–)\\s*${EN_WORD_RE.source}`, "i").exec(afterRaw);
+      const tail = range ? text.slice(end + range[0].length, end + range[0].length + 32) : "";
+      if (!range || !EN_WORD_UNIT_FOLLOW.test(tail)) continue;
+      afterRaw = tail;
+    }
     const val = englishNumeral(m[0]);
     if (val === null) continue;
     const strippedAfter = afterRaw.replace(/^\s*\(\s*\d+\s*\)\s*/, " ");
@@ -607,14 +687,34 @@ function same(a: number, b: number): boolean {
   return Math.abs(a - b) <= 1e-9 * Math.max(1, Math.abs(a), Math.abs(b));
 }
 
+const CURRENCY_DIMS = new Set<Dimension>(["yuan", "usd", "eur", "gbp", "hkd", "jpy", "chf", "cad", "aud", "sgd", "krw", "inr"]);
+
+/** A bare four-digit calendar year as written (`2024`), not `2,024` nor `2024.0`. */
+const isBareYear = (c: Quantity) =>
+  c.kind === "" && c.value >= 1900 && c.value <= 2100 && /^(?:FY\s*)?\d{4}$/i.test(c.text.trim());
+
 export function statedIn(q: Quantity, context: readonly Quantity[]): boolean {
   return context.some((c) => {
     if (c.kind !== q.kind) return false;
     if (q.dimension === "date" || c.dimension === "date") {
-      return q.dimension === "date" && c.dimension === "date" && same(c.base, q.base);
+      if (q.dimension !== "date" || c.dimension !== "date") return false;
+      const qs = q.alt !== undefined ? [q.base, q.alt] : [q.base];
+      const cs = c.alt !== undefined ? [c.base, c.alt] : [c.base];
+      return qs.some((a) => cs.some((b) => same(a, b)));
     }
     if (q.dimension !== null && c.dimension !== null) {
       return q.dimension === c.dimension && same(c.base, q.base);
+    }
+    if (q.dimension !== null) {
+      // v43: a bare passage figure stands for a claim's amount in a unit only
+      // as the same number (its unit may be the passage's implicit one) — never
+      // as a year (`dated 2024` is not `$2,024`), never as a count (`5000
+      // units` is not `5 kg`), and never through the claim's unit conversion
+      // (`3000 employees` is not `3 km`). A currency's scale words are scales
+      // of the same unit, so `5万元` is still a bare `50,000`.
+      if (c.counted || isBareYear(c)) return false;
+      if (same(c.value, q.value)) return true;
+      return CURRENCY_DIMS.has(q.dimension) && same(c.base, q.base);
     }
     if (same(c.value, q.value)) return true;
     const dim = q.dimension ?? c.dimension;
@@ -646,6 +746,38 @@ function clauseOf(text: string, figure: string, startAt?: number, endAt?: number
   let end = endAt !== undefined ? endAt : at + figure.length;
   while (end < text.length && !BOUNDARY.test(text[end]!) && !isSentenceDot(end)) end += 1;
   return text.slice(start, end);
+}
+
+/**
+ * `clauseOf` for many figures of one text (v43): the clause boundaries are
+ * found once, and each figure's clause by binary search. Calling `clauseOf`
+ * per figure walked the text from each one, quadratic on a table of figures
+ * with no punctuation between them.
+ */
+function clauseFinder(text: string): (start: number, end: number) => string {
+  const BOUNDARY = /[,;:，；：。!?！？\n]/;
+  const cuts: number[] = [];
+  for (let i = 0; i < text.length; i += 1) {
+    const ch = text[i]!;
+    if (BOUNDARY.test(ch) || (ch === "." && (!/\d/.test(text[i - 1] ?? "") || !/\d/.test(text[i + 1] ?? "")))) cuts.push(i);
+  }
+  const firstCutAtOrAfter = (pos: number) => {
+    let lo = 0;
+    let hi = cuts.length;
+    while (lo < hi) {
+      const mid = (lo + hi) >> 1;
+      if (cuts[mid]! < pos) lo = mid + 1;
+      else hi = mid;
+    }
+    return lo;
+  };
+  return (start, end) => {
+    const k = firstCutAtOrAfter(start);
+    const from = k > 0 ? cuts[k - 1]! + 1 : 0;
+    const e = firstCutAtOrAfter(end);
+    const to = e < cuts.length ? cuts[e]! : text.length;
+    return text.slice(from, to);
+  };
 }
 
 /** "lower bound", "lower limit": the figure's role, not its sign (Codex on #182). */
@@ -696,18 +828,35 @@ export function unstatedQuantities(claim: string, context: string): Quantity[] {
   const banners = extractTableBannerScales(context);
   if (banners.length > 0) {
     const rowContext = context.normalize("NFKC").replace(BANNER_EXCEPT_RE, (m) => " ".repeat(m.length));
+    const clauseAt = clauseFinder(rowContext);
     const baseLen = ctx.length;
+    const yearLike = (q: Quantity) =>
+      q.kind === "" &&
+      q.dimension === null &&
+      Number.isInteger(q.value) &&
+      q.value >= 1900 &&
+      q.value <= 2099 &&
+      !q.text.includes(".") &&
+      !q.text.includes(",");
+    // v43: a year-like cell is an amount when a bare non-year figure sits right
+    // beside it in the same row (`Revenue 1950 1800` under `(in $ millions)`);
+    // a header run of years (`2024 2025`) stays years.
+    const placed = ctx.slice(0, baseLen).filter((q) => q.start !== undefined).sort((a, b) => a.start! - b.start!);
+    const dataYears = new Set<Quantity>();
+    placed.forEach((q, k) => {
+      if (!yearLike(q)) return;
+      const besideData = [placed[k - 1], placed[k + 1]].some((n) => {
+        if (!n || n.kind !== "" || n.dimension !== null || yearLike(n)) return false;
+        const gap = n.start! > q.start! ? rowContext.slice(q.end, n.start) : rowContext.slice(n.end, q.start);
+        return /^[\s|]*$/.test(gap);
+      });
+      if (besideData) dataYears.add(q);
+    });
     for (let i = 0; i < baseLen; i += 1) {
       const q = ctx[i]!;
       if (q.kind !== "" || q.dimension !== null) continue;
-      const isYear =
-        Number.isInteger(q.value) &&
-        q.value >= 1900 &&
-        q.value <= 2099 &&
-        !q.text.includes(".") &&
-        !q.text.includes(",");
-      if (isYear) continue;
-      const localClause = clauseOf(rowContext, q.text, q.start, q.end);
+      if (yearLike(q) && !dataYears.has(q)) continue;
+      const localClause = q.start !== undefined && q.end !== undefined ? clauseAt(q.start, q.end) : rowContext;
       if (PER_SHARE_ROW_RE.test(localClause)) continue;
       for (const b of banners) {
         const scaled = q.value * b.scale;
@@ -717,6 +866,7 @@ export function unstatedQuantities(claim: string, context: string): Quantity[] {
           dimension: b.dimension,
           base: scaled,
           text: q.text,
+          ...(q.start !== undefined ? { start: q.start, end: q.end } : {}),
         });
       }
     }
@@ -728,7 +878,7 @@ export function unstatedQuantities(claim: string, context: string): Quantity[] {
   // customers, net income was $3.2 million" says nothing about net income's
   // sign (Codex on #182).
   return quantities(claim).filter(
-    (q) => !statedIn(q, ctx) && !statedAsLoss(q, claim, ctx) && !statedAsDerived(q, claim, ctx),
+    (q) => !statedIn(q, ctx) && !statedAsLoss(q, claim, ctx) && !statedAsDerived(q, claim, ctx, context),
   );
 }
 
@@ -742,7 +892,7 @@ export function unstatedQuantities(claim: string, context: string): Quantity[] {
 const SUM_CUE_RE =
   /\b(?:total(?:ing|ling|ed|s)?|combined|sum(?:\s+of)?|altogether|in\s+total|aggregate)\b|合计|总计|共计|总共|相加|之和|总额/i;
 const DIFF_CUE_RE =
-  /\b(?:net\s+(?:change|increase|decrease|gain|loss|difference)|difference(?:\s+of)?|delta|spread|grew\s+by|rose\s+by|increased\s+by|up\s+by|fell\s+by|dropped\s+by|declined\s+by|decreased\s+by|down\s+by|increase\s+of|decrease\s+of|decline\s+of|more\s+than|less\s+than|higher\s+by|lower\s+by)\b|差额|相差|净增|净减|净额|增长(?:了)?|增加(?:了)?|上升(?:了)?|下降(?:了)?|减少(?:了)?|涨幅|跌幅|增幅|降幅/i;
+  /\b(?:net\s+(?:change|increase|decrease|gain|loss|difference)|difference(?:\s+of)?|delta|spread|grew\s+by|rose\s+by|increased\s+by|up\s+by|fell\s+by|dropped\s+by|declined\s+by|decreased\s+by|down\s+by|increase\s+of|decrease\s+of|decline\s+of|higher\s+by|lower\s+by)\b|差额|相差|净增|净减|净额|增长(?:了)?|增加(?:了)?|上升(?:了)?|下降(?:了)?|减少(?:了)?|涨幅|跌幅|增幅|降幅/i;
 const PCT_CHANGE_CUE_RE =
   /\b(?:grew(?:\s+by)?|growth(?:\s+(?:of|rate))?|rose(?:\s+by)?|increased?(?:\s+(?:by|of))?|up(?:\s+by)?|fell(?:\s+by)?|dropped?(?:\s+by)?|declined?(?:\s+(?:by|of))?|decreased?(?:\s+(?:by|of))?|down(?:\s+by)?|yoy|year[- ]over[- ]year|qoq|quarter[- ]over[- ]quarter|change|delta)\b|增长(?:了)?|增加(?:了)?|上升(?:了)?|下降(?:了)?|减少(?:了)?|同比|环比|涨幅|跌幅|增幅|降幅/i;
 const PCT_PART_WHOLE_CUE_RE =
@@ -768,16 +918,265 @@ function approxDerived(computed: number, target: number, isPercent: boolean): bo
 }
 
 /**
+ * Words that say nothing about WHAT a figure measures (v43): function words,
+ * the arithmetic and direction cues themselves, periods, units and scales.
+ * What is left of a claim's clause is its subject — "revenue", "net income",
+ * "Asia", "fee" — and a passage figure is an operand of the claim only when
+ * the words labelling it share that subject.
+ */
+const SUBJECT_STOP = new Set(
+  (
+    "a an the of in on at to from by for with and or as was were is are be been being has have had its it this that these those " +
+    "than then which who whose per vs versus compared against over under about approximately around roughly nearly almost some all " +
+    "each every both either our their his her we they us company group year years yearly annual annually month months quarter quarters " +
+    "fiscal fy period periods prior previous last current next first second third fourth half h1 h2 q1 q2 q3 q4 metric metrics item " +
+    "grew grow grows growth rose rise rises risen increase increased increases increasing decrease decreased decreases decreasing fell " +
+    "fall falls fallen decline declined declines declining dropped drop drops up down higher lower gain gained reached reach amounted " +
+    "amount amounts totaled totalled total totals totaling totalling combined sum altogether aggregate average mean difference delta " +
+    "spread gap change changed changes yoy qoq percent percentage point points pp pts bps basis share shares proportion ratio represented " +
+    "represents representing accounted account accounts times multiple fold more less respectively stood came only just new end ended " +
+    "million millions billion billions thousand thousands mn bn usd eur gbp dollar dollars euro euros rmb cny yuan value figure " +
+    "january february march april may june july august september october november december jan feb mar apr jun jul aug sep sept oct nov dec " +
+    "while whereas also same other by when after before since during respectively"
+  ).split(" "),
+);
+/** Same measure, different word (v43). */
+const SUBJECT_SYNONYM: Record<string, string> = {
+  sale: "revenue",
+  turnover: "revenue",
+  income: "profit",
+  earning: "profit",
+  expense: "cost",
+  expenditure: "cost",
+  spending: "cost",
+  营收: "revenue",
+  收入: "revenue",
+  销售: "revenue",
+  利润: "profit",
+  净利: "profit",
+  毛利: "profit",
+  成本: "cost",
+  费用: "cost",
+};
+/** CJK bigrams that are cues or generic, not subjects (v43). */
+const CJK_STOP = new Set(
+  "增长 增加 上升 下降 减少 同比 环比 合计 总计 共计 总共 平均 均值 占比 比重 比例 比率 年度 本年 上年 去年 今年 期间 金额 人民 民币 万元 亿元 百分 分点 达到 约为 分别 相比 较上 实现 其中 以上 以下 涨幅 跌幅 增幅 降幅 差额 相差 净增 净减 净额".split(
+    " ",
+  ),
+);
+/** The measure a part is a share OF, by default (v43). */
+const WHOLE_WORDS = new Set(["revenue", "total", "合计", "总计", "总额"]);
+const PART_WHOLE_CUE_WORDS = new Set(["margin", "利率", "润率", "毛利率", "净利率", "利润率"]);
+
+function stemWord(w: string): string {
+  let s = w.toLowerCase().replace(/['’]s$/, "");
+  if (s.length > 4 && s.endsWith("ies")) s = `${s.slice(0, -3)}y`;
+  else if (s.length > 3 && s.endsWith("s") && !s.endsWith("ss")) s = s.slice(0, -1);
+  return SUBJECT_SYNONYM[s] ?? s;
+}
+
+/** The subject words of `text`: Latin words stemmed, CJK as bigrams (v43). */
+function subjectWords(text: string): Set<string> {
+  const out = new Set<string>();
+  for (const m of text.normalize("NFKC").matchAll(/[A-Za-z][A-Za-z&'’]*|[一-鿿]+/g)) {
+    const w = m[0];
+    if (/[一-鿿]/.test(w)) {
+      for (let i = 0; i + 1 < w.length; i += 1) {
+        const bi = w.slice(i, i + 2);
+        if (CJK_STOP.has(bi)) continue;
+        out.add(bi);
+        const syn = SUBJECT_SYNONYM[bi];
+        if (syn) out.add(syn);
+        if (bi === "净利") out.add("net");
+        if (bi === "毛利") out.add("gross");
+      }
+      continue;
+    }
+    const s = stemWord(w);
+    // Single letters are item names (`Fee A`, `Tranche B`), not what is measured.
+    if (s.length < 2) continue;
+    if (SUBJECT_STOP.has(s) || SUBJECT_STOP.has(w.toLowerCase())) continue;
+    out.add(s);
+  }
+  return out;
+}
+
+const overlapCount = (a: ReadonlySet<string>, b: ReadonlySet<string>) => {
+  let n = 0;
+  for (const w of a) if (b.has(w)) n += 1;
+  return n;
+};
+
+/** Nouns that name a measure (stemmed, after `SUBJECT_SYNONYM`). */
+const MEASURE_WORDS = new Set(
+  (
+    "revenue cost profit margin tax price fee rate debt cash asset liability equity dividend interest salary wage rent deposit " +
+    "capex ebitda ebit ep r&d sg&a headcount employee unit volume payment penalty premium loss saving budget spend " +
+    "营收 收入 利润 成本 费用 税费 毛利 净利 现金 资产 负债 股息 利息 租金 押金 价格 费率"
+  ).split(" "),
+);
+
+/**
+ * How well a figure's label names `subject`: each shared word counts, and
+ * each OTHER measure the label names counts a little against — `Revenue`
+ * names "revenue" better than `Cost of sales` does, `Net income` names "net
+ * income" better than `Gross profit` (v43). Zero when nothing is shared.
+ */
+const labelScore = (label: ReadonlySet<string>, subject: ReadonlySet<string>) => {
+  const shared = overlapCount(label, subject);
+  if (shared === 0) return 0;
+  let otherMeasures = 0;
+  for (const w of label) if (!subject.has(w) && MEASURE_WORDS.has(w)) otherMeasures += 1;
+  return shared * 10 - otherMeasures;
+};
+
+/** Sorted cut positions of `re` in `text`, and the index of the span a position falls in (v43). */
+function spanIndexer(text: string, isCut: (i: number) => boolean): (pos: number) => number {
+  const cuts: number[] = [];
+  for (let i = 0; i < text.length; i += 1) if (isCut(i)) cuts.push(i);
+  return (pos) => {
+    let lo = 0;
+    let hi = cuts.length;
+    while (lo < hi) {
+      const mid = (lo + hi) >> 1;
+      if (cuts[mid]! < pos) lo = mid + 1;
+      else hi = mid;
+    }
+    return lo;
+  };
+}
+
+const isSentenceCut = (text: string, i: number) => {
+  const ch = text[i]!;
+  if (/[!?。！？\n]/.test(ch)) return true;
+  return ch === "." && !/\d/.test(text[i + 1] ?? "") && /\s|$/.test(text[i + 1] ?? "");
+};
+
+const YEAR_AT_RE = /(?<![\d.,])((?:19|20)\d{2})(?![\d.,]\d|\d)/g;
+const TRAILING_YEAR_RE = /^\s*(?:in|for|during|of|\(|,)?\s*(?:FY\s*)?((?:19|20)\d{2})(?!\d)/i;
+
+interface Operand {
+  q: Quantity;
+  label: Set<string>;
+  year: number | null;
+  /** Reading order. */
+  order: number;
+  sentence: number;
+}
+
+/**
+ * The passage figures a derived claim may compute from, each with the words
+ * that label it and the year bound to it (v43).
+ *
+ * A figure's label is the text between it and the figure before it, cut at
+ * the start of its sentence — `Net income $60M`, `; 2025 $120M` — and when
+ * that text names nothing (`; 2025`, ` and `, ` to `) it inherits the label of
+ * the figure before: `Revenue 2024 $100M; 2025 $120M` labels both `revenue`.
+ *
+ * A figure's year is the one written right after it (`$100M in 2024`,
+ * `$100M (2024)`) or else the last one in its own label (`Revenue 2024 $100M`,
+ * `2025 revenue was $120M`) — never a year of another sentence ("Report dated
+ * 2025 covering 2024.") nor one of a header run of years (`2024 2025`), which
+ * belongs to columns, not to any one figure.
+ */
+function placeOperands(text: string, context: readonly Quantity[]): { ops: Operand[]; descendingHeader: boolean } {
+  const isYearQ = (c: Quantity) => c.kind === "" && /^(?:19|20)\d{2}$/.test(c.text.trim());
+  const placed = context
+    .filter((c) => c.start !== undefined && c.end !== undefined && !SKIP_DERIVED_DIM.has(c.dimension))
+    .sort((a, b) => a.start! - b.start! || (a.dimension === null ? -1 : 1));
+  const sentenceAt = spanIndexer(text, (i) => isSentenceCut(text, i));
+
+  // Years in a header run (two or more years with only spaces / bars between).
+  const yearsAt = [...text.matchAll(YEAR_AT_RE)].map((m) => ({ at: m.index!, end: m.index! + m[0].length, y: Number(m[1]) }));
+  const inRun = new Set<number>();
+  let descendingHeader = false;
+  for (let k = 0; k + 1 < yearsAt.length; k += 1) {
+    const a = yearsAt[k]!;
+    const b = yearsAt[k + 1]!;
+    if (/^[\s|]*(?:FY\s*)?$/i.test(text.slice(a.end, b.at))) {
+      inRun.add(a.at);
+      inRun.add(b.at);
+      if (a.y > b.y) descendingHeader = true;
+    }
+  }
+
+  const ops: Operand[] = [];
+  const seen = new Set<string>();
+  let prevEnd = 0;
+  let prevLabel = new Set<string>();
+  let lastStart = -1;
+  let segStart = 0;
+  for (const c of placed) {
+    if (isYearQ(c)) continue;
+    // `H1`, `Q3`, `FY24`, `R2`: a digit glued to a letter names a period or an item, not an amount.
+    if (/[A-Za-z]/.test(text[c.start! - 1] ?? "")) continue;
+    if (c.start! !== lastStart) {
+      segStart = Math.min(prevEnd, c.start!);
+      const seg = text.slice(segStart, c.start!);
+      let cut = -1;
+      for (let i = seg.length - 1; i >= 0; i -= 1) {
+        if (isSentenceCut(seg, i)) {
+          cut = i;
+          break;
+        }
+      }
+      const own = subjectWords(seg.slice(cut + 1));
+      // A label that names nothing (`; 2025`, ` and `, ` to `) inherits the one before.
+      if (own.size > 0) prevLabel = own;
+      lastStart = c.start!;
+      prevEnd = Math.max(prevEnd, c.end!);
+    }
+    const key = `${c.kind}|${c.dimension ?? ""}|${c.base}|${c.start}`;
+    if (seen.has(key)) continue;
+    seen.add(key);
+    let year: number | null = null;
+    const trailing = TRAILING_YEAR_RE.exec(text.slice(c.end!, c.end! + 16));
+    if (trailing && !inRun.has(c.end! + trailing[0].length - 4)) year = Number(trailing[1]);
+    if (year === null) {
+      const sentenceStart = sentenceAt(c.start!);
+      for (const y of yearsAt) {
+        if (y.end > c.start!) break;
+        if (y.at < segStart || inRun.has(y.at) || sentenceAt(y.at) !== sentenceStart) continue;
+        year = y.y;
+      }
+    }
+    ops.push({ q: c, label: prevLabel, year, order: c.start!, sentence: sentenceAt(c.start!) });
+    if (ops.length >= 48) break;
+  }
+  return { ops, descendingHeader };
+}
+
+/**
  * Verify a 1-step derived figure (`a + b`, `a - b`, `a + b + c`, `(b - a) / a`,
- * `a / b`, `a × b`, or average) strictly for the arithmetic operation explicitly
- * announced by the figure's own clause (42.0).
+ * `a / b`, `a × b`, part / whole, or average) strictly for the arithmetic
+ * operation explicitly announced by the figure's own clause (42.0), and only
+ * over passage figures that are about what the claim is about (v43).
+ *
+ * v42 tried every pair of up to 24 passage figures under every operation its
+ * cue allowed, and on a realistic income statement a random wrong ratio or
+ * growth figure came out "derived" a third of the time (R&D / revenue read as
+ * net margin). Now:
+ * - every operand must carry the claim's subject in its label, and only the
+ *   best-labelled figures count ("net income" over "gross profit" for a net
+ *   figure);
+ * - a margin / share is a part whose label names the claim's part (net, gross,
+ *   Asia) over a whole labelled revenue or total (or the noun after "of");
+ * - an average is the mean of ALL the subject's figures, not of a chosen pair;
+ * - a change runs from the earlier to the later figure by the years bound to
+ *   each (see `placeOperands`), else in reading order (reversed under a
+ *   descending header run of years);
+ * - a plain total or a non-directional difference may take the other figures
+ *   of a sentence that names the subject ("Base fee is $120 and onboarding is
+ *   $80": combined fees $200).
  */
 export function statedAsDerived(
   q: Quantity,
   claim: string,
   context: readonly Quantity[],
+  contextText?: string,
 ): boolean {
   if (SKIP_DERIVED_DIM.has(q.dimension)) return false;
+  if (contextText === undefined) return false;
   const text = claim.normalize("NFKC");
   const clause = clauseOf(text, q.text, q.start, q.end);
   const allowSum = SUM_CUE_RE.test(clause);
@@ -801,44 +1200,42 @@ export function statedAsDerived(
     return false;
   }
 
-  // Collect calendar years in reading order to detect whether source periods
-  // run ascending (e.g. 2024 → 2025) or descending (e.g. 2025 | 2024).
-  const years: Quantity[] = [];
-  const operands: Quantity[] = [];
-  const seen = new Set<string>();
-  for (const c of context) {
-    if (SKIP_DERIVED_DIM.has(c.dimension)) continue;
-    // Skip bare 4-digit calendar years as arithmetic operands even when
-    // `quantities(..., { implicit: true })` inherited a nearby currency dimension.
-    if (c.kind === "" && /^(?:19|20)\d{2}$/.test(c.text.trim())) {
-      years.push(c);
-      continue;
-    }
-    const k = `${c.kind}|${c.dimension ?? ""}|${c.base}`;
-    if (seen.has(k)) continue;
-    seen.add(k);
-    operands.push(c);
-    if (operands.length >= 24) break;
-  }
-  if (operands.length < 2) return false;
+  // The claim's subject: its figure's clause, or the whole sentence when the
+  // clause names nothing ("…, up from $100.0M").
+  const sansFigures = (s: string) => s.replace(/\d[\d,.]*/g, " ");
+  let subject = subjectWords(sansFigures(clause));
+  if (subject.size === 0) subject = subjectWords(sansFigures(text));
+  if (subject.size === 0) return false;
 
-  // Detect whether the passage lists periods in reverse chronological order
-  // (e.g. "2025: $120M; 2024: $100M" or a 10-K table "| 2025 | 2024 |").
-  const distinctYears: number[] = [];
-  for (const y of years) {
-    if (!distinctYears.includes(y.value)) distinctYears.push(y.value);
-  }
-  const reverseChronological =
-    distinctYears.length >= 2 && distinctYears[0]! > distinctYears[1]!;
+  const ctxText = prepareText(contextText);
+  const { ops, descendingHeader } = placeOperands(ctxText, context);
+  if (ops.length < 2) return false;
+  // A claim about one year computes from that year's figures (`Net margin
+  // was 12.1% in 2025`); a change ends in it.
+  const claimYears = [
+    ...new Set(quantities(text).filter((c) => c.dimension === null && isBareYear(c)).map((c) => c.value)),
+  ];
+  const claimYear = claimYears.length === 1 ? claimYears[0]! : null;
+  const inClaimYear = (o: Operand) => claimYear === null || o.year === null || o.year === claimYear;
+
+  const bestLabelled = (pool: readonly Operand[], words: ReadonlySet<string>) => {
+    const scores = pool.map((o) => labelScore(o.label, words));
+    const top = Math.max(0, ...scores);
+    return top > 0 ? pool.filter((_, k) => scores[k] === top) : [];
+  };
+  const bound = bestLabelled(ops, subject);
+  if (bound.length === 0) return false;
+  const boundSentences = new Set(bound.map((o) => o.sentence));
+  // Same-sentence companions, for a plain total or difference only.
+  const companions = ops.filter((o) => boundSentences.has(o.sentence) && inClaimYear(o));
 
   const isPct = q.kind === "%";
   const target = isPct ? q.value : q.base;
   const cleanClause = clause.replace(BOUND_ROLE, " ");
   const claimDecline = LOSS_DIRECTION.test(cleanClause);
   const claimGrow =
-    /\b(?:grew|growth|rose|increased?|up|gain(?:ed)?|higher)\b|增长|增加|上升|涨幅|增幅/i.test(
-      cleanClause,
-    );
+    /\b(?:grew|growth|rose|increased?|up|gain(?:ed)?|higher)\b|增长|增加|上升|涨幅|增幅/i.test(cleanClause);
+  const directional = claimGrow !== claimDecline;
   const wantLossMag = q.value > 0 && !signedPositive(q.text) && claimDecline;
   const matchesTarget = (val: number) =>
     approxDerived(val, target, isPct) || (wantLossMag && approxDerived(val, -target, isPct));
@@ -849,113 +1246,124 @@ export function statedAsDerived(
     }
     return matchesTarget(delta);
   };
-
   const allowPctPointDiff =
-    /\b(?:percentage\s+points?|pp|pts|basis\s+points?|bps|difference|spread|gap)\b|百分点|基点|差额|相差/i.test(
-      cleanClause,
-    );
+    /\b(?:percentage\s+points?|pp|pts|basis\s+points?|bps|difference|spread|gap)\b|百分点|基点|差额|相差/i.test(cleanClause);
 
-  // Pairwise 1-step arithmetic checks, strictly gated by the claimed operation
-  // and bound to source period order for directional changes.
-  for (let i = 0; i < operands.length; i += 1) {
-    const a = operands[i]!;
-    for (let j = i + 1; j < operands.length; j += 1) {
-      const b = operands[j]!;
-      // Chronological baseline → current pair based on source period order.
-      const baseOp = reverseChronological ? b : a;
-      const currOp = reverseChronological ? a : b;
+  /** Earlier → later: by bound years when both differ, else reading order (reversed under a descending header). */
+  const chrono = (a: Operand, b: Operand): [Operand, Operand] => {
+    if (a.year !== null && b.year !== null && a.year !== b.year) return a.year < b.year ? [a, b] : [b, a];
+    const [first, second] = a.order <= b.order ? [a, b] : [b, a];
+    return descendingHeader && a.year === null && b.year === null ? [second, first] : [first, second];
+  };
+  const val = (o: Operand) => (isPct ? o.q.value : o.q.base);
+  const sameUnit = (a: Operand, b: Operand) =>
+    a.q.kind === q.kind && b.q.kind === q.kind && a.q.dimension === b.q.dimension && dimsCompatible(q.dimension, a.q.dimension);
 
-      // 1. Addition, subtraction, or average of compatible quantities
-      if (a.kind === q.kind && b.kind === q.kind && dimsCompatible(a.dimension, b.dimension) && dimsCompatible(q.dimension, a.dimension ?? b.dimension)) {
-        const av = isPct ? a.value : a.base;
-        const bv = isPct ? b.value : b.base;
-        const baseV = isPct ? baseOp.value : baseOp.base;
-        const currV = isPct ? currOp.value : currOp.base;
-        if (allowSum && matchesTarget(av + bv)) {
-          return true;
-        }
-        if (allowDiff && (!isPct || allowPctPointDiff)) {
-          if (claimGrow !== claimDecline) {
-            if (matchesDirectionalDelta(currV - baseV)) return true;
-          } else if (matchesTarget(av - bv) || matchesTarget(bv - av)) {
-            return true;
-          }
-        }
-        if (isPct && allowPctChange && !allowPctPointDiff && baseV !== 0) {
-          const pctDelta = ((currV - baseV) / Math.abs(baseV)) * 100;
-          if (matchesDirectionalDelta(pctDelta)) return true;
-        }
-        if (allowAvg && matchesTarget((av + bv) / 2)) {
-          return true;
-        }
+  const pairs = function* (list: readonly Operand[]) {
+    for (let i = 0; i < list.length; i += 1) {
+      for (let j = i + 1; j < list.length; j += 1) {
+        if (list[i]!.order !== list[j]!.order) yield [list[i]!, list[j]!] as const;
       }
+    }
+  };
 
-      // 1b. Explicit percentage-point difference (`"rose by 20 percentage points"` on 10% → 30%)
-      if (!isPct && q.dimension === null && allowPctPointDiff && a.kind === "%" && b.kind === "%") {
-        if (claimGrow !== claimDecline) {
-          if (matchesDirectionalDelta(currOp.value - baseOp.value)) return true;
-        } else if (matchesTarget(a.value - b.value) || matchesTarget(b.value - a.value)) {
-          return true;
-        }
+  // 1. Plain total / non-directional difference (subject's sentences).
+  if (allowSum || (allowDiff && !directional && (!isPct || allowPctPointDiff))) {
+    for (const [a, b] of pairs(companions)) {
+      if (!sameUnit(a, b)) continue;
+      if (allowSum && matchesTarget(val(a) + val(b))) return true;
+      if (allowDiff && !directional && (!isPct || allowPctPointDiff) && (matchesTarget(val(a) - val(b)) || matchesTarget(val(b) - val(a)))) {
+        return true;
       }
-
-      // 2. Percentage change `(curr - base) / |base| * 100`, part-of-whole margin/share
-      //    (`part / whole * 100` where `|part| <= |whole|`), or ordered ratio `curr / base * 100`
-      if (isPct && a.kind === "" && b.kind === "" && dimsCompatible(a.dimension, b.dimension)) {
-        if (allowPctChange && baseOp.base !== 0) {
-          const pctDelta = ((currOp.base - baseOp.base) / Math.abs(baseOp.base)) * 100;
-          if (matchesDirectionalDelta(pctDelta)) return true;
-        }
-        if (allowPctPartWhole) {
-          // Margin / share / proportion is part-over-whole (`|numerator| <= |denominator|`),
-          // never the reciprocal `whole / part` (e.g. $100 / $25 = 400%).
-          const [part, whole] = Math.abs(a.base) <= Math.abs(b.base) ? [a.base, b.base] : [b.base, a.base];
-          if (whole !== 0 && matchesTarget((part / whole) * 100)) return true;
-        }
-        if (allowPctRatio && !allowPctPartWhole && baseOp.base !== 0) {
-          if (matchesTarget((currOp.base / baseOp.base) * 100)) return true;
-        }
-      }
-
-      // 3. Percentage of amount (`10% × $500k = $50k`) or dimensionless scaling / multiple
-      if (!isPct) {
-        if (allowScale && a.kind === "%" && b.kind === "" && dimsCompatible(q.dimension, b.dimension)) {
-          if (matchesTarget((a.value / 100) * b.base)) return true;
-        }
-        if (allowScale && b.kind === "%" && a.kind === "" && dimsCompatible(q.dimension, a.dimension)) {
-          if (matchesTarget((b.value / 100) * a.base)) return true;
-        }
-        if (a.kind === "" && b.kind === "") {
-          if (allowScale && a.dimension === null && dimsCompatible(q.dimension, b.dimension) && matchesTarget(a.base * b.base)) {
-            return true;
-          }
-          if (allowScale && b.dimension === null && dimsCompatible(q.dimension, a.dimension) && matchesTarget(a.base * b.base)) {
-            return true;
-          }
-          if (allowQuotient && q.dimension === null && dimsCompatible(a.dimension, b.dimension)) {
-            if (b.base !== 0 && matchesTarget(a.base / b.base)) return true;
-            if (a.base !== 0 && matchesTarget(b.base / a.base)) return true;
+    }
+    if (allowSum) {
+      const same = companions.filter((c) => c.q.kind === q.kind && dimsCompatible(q.dimension, c.q.dimension) && val(c) > 0);
+      if (same.length >= 3 && same.length <= 12) {
+        for (let i = 0; i < same.length; i += 1) {
+          for (let j = i + 1; j < same.length; j += 1) {
+            for (let k = j + 1; k < same.length; k += 1) {
+              const [a, b, c] = [same[i]!, same[j]!, same[k]!];
+              if (a.q.dimension !== b.q.dimension || b.q.dimension !== c.q.dimension) continue;
+              if (matchesTarget(val(a) + val(b) + val(c))) return true;
+            }
           }
         }
       }
     }
   }
 
-  // 4. 3-term sum / average for multi-installment totals or 3-point averages
-  if (allowSum || allowAvg) {
-    const sameDimOps = operands.filter(
-      (c) => c.kind === q.kind && dimsCompatible(q.dimension, c.dimension) && (isPct ? c.value > 0 : c.base > 0),
+  // 2. Average: the mean of every figure of the subject, in one unit.
+  if (allowAvg) {
+    const dims = new Set(bound.map((o) => o.q.dimension));
+    for (const d of dims) {
+      const members = bound.filter((o) => inClaimYear(o) && o.q.kind === q.kind && o.q.dimension === d && dimsCompatible(q.dimension, d));
+      if (members.length >= 2 && matchesTarget(members.reduce((s, o) => s + val(o), 0) / members.length)) return true;
+    }
+  }
+
+  // 3. Directional change between two figures of the subject.
+  for (const [x, y] of pairs(bound)) {
+    const [baseOp, currOp] = chrono(x, y);
+    if (!inClaimYear(currOp)) continue;
+    if (sameUnit(x, y)) {
+      if (allowDiff && directional && (!isPct || allowPctPointDiff) && matchesDirectionalDelta(val(currOp) - val(baseOp))) {
+        return true;
+      }
+      if (isPct && allowPctChange && !allowPctPointDiff && val(baseOp) !== 0) {
+        if (matchesDirectionalDelta(((val(currOp) - val(baseOp)) / Math.abs(val(baseOp))) * 100)) return true;
+      }
+    }
+    // Percentage-point difference (`rose by 20 percentage points` on 10% → 30%).
+    if (!isPct && q.dimension === null && allowPctPointDiff && x.q.kind === "%" && y.q.kind === "%") {
+      if (directional) {
+        if (matchesDirectionalDelta(currOp.q.value - baseOp.q.value)) return true;
+      } else if (matchesTarget(x.q.value - y.q.value) || matchesTarget(y.q.value - x.q.value)) {
+        return true;
+      }
+    }
+    if (isPct && x.q.kind === "" && y.q.kind === "" && x.q.dimension === y.q.dimension) {
+      if (allowPctChange && baseOp.q.base !== 0) {
+        if (matchesDirectionalDelta(((currOp.q.base - baseOp.q.base) / Math.abs(baseOp.q.base)) * 100)) return true;
+      }
+      if (allowPctRatio && !allowPctPartWhole && baseOp.q.base !== 0) {
+        if (matchesTarget((currOp.q.base / baseOp.q.base) * 100)) return true;
+      }
+    }
+    // 4. Scaling / multiple between two figures of the subject.
+    if (!isPct && x.q.kind === "" && y.q.kind === "") {
+      if (allowQuotient && q.dimension === null && x.q.dimension === y.q.dimension) {
+        if (y.q.base !== 0 && matchesTarget(x.q.base / y.q.base)) return true;
+        if (x.q.base !== 0 && matchesTarget(y.q.base / x.q.base)) return true;
+      }
+      if (allowScale && ((x.q.dimension === null && dimsCompatible(q.dimension, y.q.dimension)) || (y.q.dimension === null && dimsCompatible(q.dimension, x.q.dimension)))) {
+        if (matchesTarget(x.q.base * y.q.base)) return true;
+      }
+    }
+    if (!isPct && allowScale) {
+      const [pct, amt] = x.q.kind === "%" && y.q.kind === "" ? [x, y] : y.q.kind === "%" && x.q.kind === "" ? [y, x] : [null, null];
+      if (pct && amt && dimsCompatible(q.dimension, amt.q.dimension) && matchesTarget((pct.q.value / 100) * amt.q.base)) return true;
+    }
+  }
+
+  // 5. Part of a whole: margin / share / proportion.
+  if (isPct && allowPctPartWhole) {
+    const ofNoun = /\b(?:of|in)\s+(?:the\s+|total\s+|group\s+)?([A-Za-z][\w&'’-]*(?:\s+[A-Za-z][\w&'’-]*)?)/i.exec(
+      clause.slice(clause.search(PCT_PART_WHOLE_CUE_RE)),
     );
-    if (sameDimOps.length >= 3 && sameDimOps.length <= 12) {
-      for (let i = 0; i < sameDimOps.length; i += 1) {
-        const av = isPct ? sameDimOps[i]!.value : sameDimOps[i]!.base;
-        for (let j = i + 1; j < sameDimOps.length; j += 1) {
-          const bv = isPct ? sameDimOps[j]!.value : sameDimOps[j]!.base;
-          for (let k = j + 1; k < sameDimOps.length; k += 1) {
-            const cv = isPct ? sameDimOps[k]!.value : sameDimOps[k]!.base;
-            if (allowSum && matchesTarget(av + bv + cv)) return true;
-            if (allowAvg && matchesTarget((av + bv + cv) / 3)) return true;
-          }
+    const wholeWords = new Set(WHOLE_WORDS);
+    if (ofNoun) for (const w of subjectWords(ofNoun[1]!)) wholeWords.add(w);
+    if (/\btotal\b/i.test(clause)) wholeWords.add("total");
+    const partSubject = new Set([...subject].filter((w) => !wholeWords.has(w) && !PART_WHOLE_CUE_WORDS.has(w)));
+    if (partSubject.size === 0 && /\bmargin\b|利润率|净利率|毛利率/i.test(clause)) partSubject.add("profit");
+    const yearOps = ops.filter((o) => o.q.kind === "" && inClaimYear(o));
+    const parts = bestLabelled(yearOps, partSubject);
+    {
+      const wholes = yearOps.filter((o) => overlapCount(o.label, wholeWords) > 0);
+      for (const part of parts) {
+        for (const whole of wholes) {
+          if (whole.order === part.order || whole.q.dimension !== part.q.dimension) continue;
+          if (whole.q.base === 0 || Math.abs(part.q.base) > Math.abs(whole.q.base)) continue;
+          if (matchesTarget((part.q.base / whole.q.base) * 100)) return true;
         }
       }
     }
