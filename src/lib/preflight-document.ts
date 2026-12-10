@@ -6,6 +6,8 @@ export interface PreflightInfo {
   kind: "pdf" | "image";
   stamp: string;
   identity: string;
+  /** An encrypted PDF (43): its decrypted text is never written to disk. */
+  encrypted?: boolean;
 }
 
 /**

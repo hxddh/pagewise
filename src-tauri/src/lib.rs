@@ -7,12 +7,12 @@ mod fs_atomic;
 mod grants;
 mod inspect;
 mod model_proxy;
-mod system_proxy;
-mod ocr_native;
 mod ocr_cache;
+mod ocr_native;
 mod open_path;
 mod secrets;
 mod store_io;
+mod system_proxy;
 
 use std::fs::File;
 use std::io::Read;
@@ -74,8 +74,8 @@ where
 async fn file_stamp_cmd(path: String, allowed: State<'_, AllowedPaths>) -> Result<String, String> {
     let canon = ensure_allowed(&allowed, &path)?;
     tauri::async_runtime::spawn_blocking(move || {
-        let meta = std::fs::metadata(&canon)
-            .map_err(|e| format!("Failed to read file metadata: {e}"))?;
+        let meta =
+            std::fs::metadata(&canon).map_err(|e| format!("Failed to read file metadata: {e}"))?;
         doc_check::stamp_of_meta(&meta)
     })
     .await
@@ -118,10 +118,11 @@ async fn print_document_cmd(
         let viewer = print_viewer();
         match app.opener().open_path(path_str.clone(), viewer.as_deref()) {
             Ok(()) => Ok(()),
-            Err(first_err) if cfg!(windows) && viewer.is_some() => app
-                .opener()
-                .open_path(path_str, None::<&str>)
-                .map_err(|e| format!("Could not open the system viewer ({first_err}; fallback: {e})")),
+            Err(first_err) if cfg!(windows) && viewer.is_some() => {
+                app.opener().open_path(path_str, None::<&str>).map_err(|e| {
+                    format!("Could not open the system viewer ({first_err}; fallback: {e})")
+                })
+            }
             Err(e) => Err(format!("Could not open the system viewer: {e}")),
         }
     })
@@ -143,8 +144,16 @@ fn print_viewer() -> Option<String> {
         {
             use std::os::unix::fs::PermissionsExt;
             const CANDIDATES: &[&str] = &[
-                "evince", "okular", "atril", "xreader", "qpdfview", "mupdf", "zathura",
-                "firefox", "chromium", "google-chrome",
+                "evince",
+                "okular",
+                "atril",
+                "xreader",
+                "qpdfview",
+                "mupdf",
+                "zathura",
+                "firefox",
+                "chromium",
+                "google-chrome",
             ];
             let path_env = std::env::var_os("PATH").unwrap_or_default();
             for cmd in CANDIDATES {
@@ -176,8 +185,20 @@ async fn file_identity_cmd(
 
 fn file_identity(path: &std::path::Path) -> Result<String, String> {
     let file = std::fs::File::open(path).map_err(|e| format!("Failed to open file: {e}"))?;
-    let len = file.metadata().map_err(|e| format!("Failed to read file metadata: {e}"))?.len();
-    doc_check::content_identity(file, len).map_err(|e| format!("Failed to read file: {e}"))
+    let meta = file
+        .metadata()
+        .map_err(|e| format!("Failed to read file metadata: {e}"))?;
+    let len = meta.len();
+    let (identity, encrypted) = doc_check::content_identity_and_encryption(file, len)
+        .map_err(|e| format!("Failed to read file: {e}"))?;
+    let is_pdf = doc_check::read_head(path)
+        .ok()
+        .and_then(|h| doc_check::sniff(&h))
+        == Some(doc_check::DocumentKind::Pdf);
+    if let Ok(stamp) = doc_check::stamp_of_meta(&meta) {
+        doc_check::record_encryption(path, &stamp, Some(&identity), encrypted && is_pdf);
+    }
+    Ok(identity)
 }
 
 #[derive(serde::Serialize)]
@@ -185,6 +206,8 @@ struct PreflightDocument {
     kind: doc_check::DocumentKind,
     stamp: String,
     identity: String,
+    /// The PDF declares encryption: nothing read from it may be persisted.
+    encrypted: bool,
 }
 
 fn preflight_document(path: &Path) -> Result<PreflightDocument, String> {
@@ -207,17 +230,31 @@ fn preflight_document(path: &Path) -> Result<PreflightDocument, String> {
     let stamp = doc_check::stamp_of_meta(&meta)?;
 
     let mut head = [0u8; 1024];
-    let read = file.read(&mut head).map_err(|e| format!("Read failed: {e}"))?;
+    let read = file
+        .read(&mut head)
+        .map_err(|e| format!("Read failed: {e}"))?;
     let kind = doc_check::sniff(&head[..read]).ok_or_else(|| {
-        doc_check::coded(doc_check::UNSUPPORTED_TYPE, "not a PDF or a supported image")
+        doc_check::coded(
+            doc_check::UNSUPPORTED_TYPE,
+            "not a PDF or a supported image",
+        )
     })?;
-    file.seek(SeekFrom::Start(0)).map_err(|e| format!("Read failed: {e}"))?;
-    let identity = doc_check::content_identity(&mut file, len).map_err(|e| format!("Read failed: {e}"))?;
+    file.seek(SeekFrom::Start(0))
+        .map_err(|e| format!("Read failed: {e}"))?;
+    // The same pass notes whether the bytes declare encryption (43): text
+    // read from an encrypted PDF is never written to disk, by the document
+    // index or the OCR cache, and the front end is told so it keeps such
+    // text in memory only.
+    let (identity, encrypted) = doc_check::content_identity_and_encryption(&mut file, len)
+        .map_err(|e| format!("Read failed: {e}"))?;
+    let encrypted = encrypted && kind == doc_check::DocumentKind::Pdf;
+    doc_check::record_encryption(path, &stamp, Some(&identity), encrypted);
 
     Ok(PreflightDocument {
         kind,
         stamp,
         identity,
+        encrypted,
     })
 }
 
@@ -249,13 +286,18 @@ async fn open_document_cmd(
     tauri::async_runtime::spawn_blocking(move || {
         // Fast path (<10 ms reopen): serve compressed persistent snapshot when
         // `(path, mtime:size)` matches on disk (42.0). Never read or write
-        // persistent snapshots for session-unlocked encrypted PDFs.
-        let session_unlocked = doc_check::has_unlocked_session(&canon_for_watch);
+        // persistent snapshots for encrypted PDFs: `load_cached_model` checks
+        // the session and the file's own bytes.
+        //
+        // Captured BEFORE the parse (43): a close during the parse clears the
+        // session password, and the save below must still know these bytes
+        // were decrypted.
+        let unlocked_before = doc_check::has_unlocked_session(&canon_for_watch);
         let current_stamp = std::fs::metadata(&canon_for_watch)
             .ok()
             .and_then(|m| doc_check::stamp_of_meta(&m).ok());
         let index_dir = doc_index::app_index_dir(&app);
-        if !session_unlocked {
+        if !unlocked_before {
             if let (Some(dir), Some(stamp)) = (index_dir.as_ref(), current_stamp.as_deref()) {
                 if let Some(cached) = doc_index::load_cached_model(dir, &canon_str, stamp) {
                     watcher_clone.watch(&app, canon_for_watch, stamp.to_string());
@@ -269,14 +311,24 @@ async fn open_document_cmd(
         // change (v31 R-07). The front end re-arms with the stamp it commits.
         if let Some(stamp) = inspect::cached_stamp(&canon_str) {
             if let Some(dir) = index_dir {
-                if doc_check::has_unlocked_session(&canon_for_watch) {
+                let was_unlocked =
+                    unlocked_before || doc_check::has_unlocked_session(&canon_for_watch);
+                if was_unlocked {
                     doc_index::remove_cached_model(&dir, &canon_str);
                 } else {
                     let path_key = canon_str.clone();
                     let stamp_copy = stamp.clone();
                     let model_copy = model.clone();
+                    // `save_cached_model` checks the session again, and the
+                    // file's bytes for encryption, before writing anything.
                     std::thread::spawn(move || {
-                        doc_index::save_cached_model(&dir, &path_key, &stamp_copy, &model_copy);
+                        doc_index::save_cached_model(
+                            &dir,
+                            &path_key,
+                            &stamp_copy,
+                            &model_copy,
+                            was_unlocked,
+                        );
                     });
                 }
             }
@@ -314,22 +366,74 @@ async fn page_text_items_cmd(
     let canon = ensure_allowed(&allowed, &path)?;
     let canon_str = canon.to_str().ok_or("Invalid path encoding")?.to_string();
     tauri::async_runtime::spawn_blocking(move || {
-        run_blocking_pdf(|| inspect::page_text_items_checked(&canon_str, page, expected_stamp.as_deref()))
+        run_blocking_pdf(|| {
+            inspect::page_text_items_checked(&canon_str, page, expected_stamp.as_deref())
+        })
     })
     .await
     .map_err(|e| format!("Task join failed: {e}"))?
 }
 
 /// The local OCR engine (v31/42.0), loaded on first use from the bundle's `ocr/`
-/// directory (or `PAGEWISE_OCR_ASSETS` in development). Transient first-load
-/// failures are retried on the next call rather than permanently poisoning the
-/// session; interactive region/page requests preempt background sweeps.
-type OcrSlot<E> = Result<std::sync::Mutex<Option<E>>, String>;
+/// directory (or `PAGEWISE_OCR_ASSETS` in development); interactive
+/// region/page requests preempt background sweeps.
+///
+/// A failed load is remembered (43): until `OCR_LOAD_BACKOFF` has passed, or
+/// the runtime files on disk change, every call answers with that failure
+/// instead of loading PDFium, the models and (on macOS) CoreML again under the
+/// lock — a missing runtime used to cost a full load attempt per page.
+struct OcrEngineCell<E> {
+    slot: std::sync::Mutex<Option<E>>,
+    failure: std::sync::Mutex<Option<LoadFailure>>,
+    backoff: std::time::Duration,
+}
+
+#[derive(Clone)]
+struct LoadFailure {
+    at: std::time::Instant,
+    error: String,
+    /// The runtime files' stamp when it failed (`ocr_native::assets_stamp`).
+    assets: Option<String>,
+}
+
+const OCR_LOAD_BACKOFF: std::time::Duration = std::time::Duration::from_secs(30);
+
+impl<E> Default for OcrEngineCell<E> {
+    fn default() -> Self {
+        Self::with_backoff(OCR_LOAD_BACKOFF)
+    }
+}
+
+impl<E> OcrEngineCell<E> {
+    fn with_backoff(backoff: std::time::Duration) -> Self {
+        Self {
+            slot: std::sync::Mutex::new(None),
+            failure: std::sync::Mutex::new(None),
+            backoff,
+        }
+    }
+
+    /// The remembered load failure, while it still stands for these assets.
+    fn recent_failure(&self, assets: Option<&str>) -> Option<String> {
+        let failure = self.failure.lock().unwrap_or_else(|p| p.into_inner());
+        failure
+            .as_ref()
+            .filter(|f| f.at.elapsed() < self.backoff && f.assets.as_deref() == assets)
+            .map(|f| f.error.clone())
+    }
+
+    fn set_failure(&self, failure: Option<LoadFailure>) {
+        *self.failure.lock().unwrap_or_else(|p| p.into_inner()) = failure;
+    }
+}
 
 #[derive(Default, Clone)]
 struct NativeOcrState {
-    engine: Arc<std::sync::OnceLock<OcrSlot<ocr_native::NativeOcr>>>,
+    engine: Arc<OcrEngineCell<ocr_native::NativeOcr>>,
     interactive_waiters: Arc<std::sync::atomic::AtomicUsize>,
+    /// The loaded engine's revision, so `ocr_native_status` answers without
+    /// the engine lock once it has loaded.
+    revision: Arc<std::sync::Mutex<Option<String>>>,
 }
 
 struct InteractiveGuard(Arc<std::sync::atomic::AtomicUsize>);
@@ -350,8 +454,22 @@ fn native_ocr_paths(app: &tauri::AppHandle) -> Result<ocr_native::OcrPaths, Stri
     if let Some(dir) = std::env::var_os("PAGEWISE_OCR_ASSETS") {
         return Ok(ocr_native::paths_in(Path::new(&dir)));
     }
-    let resources = app.path().resource_dir().map_err(|e| format!("No resource directory: {e}"))?;
+    let resources = app
+        .path()
+        .resource_dir()
+        .map_err(|e| format!("No resource directory: {e}"))?;
     Ok(ocr_native::bundled_paths(&resources))
+}
+
+/// How long a background request waits for interactive ones to go first.
+const BACKGROUND_YIELD: std::time::Duration = std::time::Duration::from_secs(15);
+
+/// Wait (bounded) while interactive requests are queued for the engine.
+fn yield_to_interactive(waiters: &std::sync::atomic::AtomicUsize) {
+    let yield_until = std::time::Instant::now() + BACKGROUND_YIELD;
+    while waiters.load(Ordering::SeqCst) > 0 && std::time::Instant::now() < yield_until {
+        std::thread::sleep(std::time::Duration::from_millis(25));
+    }
 }
 
 fn with_native_ocr<T>(
@@ -360,16 +478,61 @@ fn with_native_ocr<T>(
     interactive: bool,
     f: impl FnOnce(&ocr_native::NativeOcr) -> Result<T, String>,
 ) -> Result<T, String> {
-    let _guard = interactive.then(|| InteractiveGuard::acquire(&state.interactive_waiters));
-    if !interactive {
-        let yield_until = std::time::Instant::now() + std::time::Duration::from_secs(15);
-        while state.interactive_waiters.load(Ordering::SeqCst) > 0
-            && std::time::Instant::now() < yield_until
-        {
-            std::thread::sleep(std::time::Duration::from_millis(25));
-        }
+    let assets = paths.as_ref().ok().map(ocr_native::assets_stamp);
+    let result = with_engine_queued(
+        &state.engine,
+        &state.interactive_waiters,
+        interactive,
+        assets.as_deref(),
+        || paths.clone().and_then(|p| ocr_native::NativeOcr::load(&p)),
+        |o| {
+            *state.revision.lock().unwrap_or_else(|p| p.into_inner()) =
+                Some(o.revision().to_string());
+            f(o)
+        },
+    );
+    if state.engine.recent_failure(assets.as_deref()).is_some() {
+        *state.revision.lock().unwrap_or_else(|p| p.into_inner()) = None;
     }
-    with_ocr_engine(&state.engine, || paths.clone().and_then(|p| ocr_native::NativeOcr::load(&p)), f)
+    result
+}
+
+/// `with_ocr_engine` behind the interactive queue: an interactive request
+/// counts itself as waiting while it waits and runs; a background one first
+/// lets any waiting interactive requests go (bounded by `BACKGROUND_YIELD`).
+fn with_engine_queued<E, T>(
+    cell: &OcrEngineCell<E>,
+    waiters: &Arc<std::sync::atomic::AtomicUsize>,
+    interactive: bool,
+    assets: Option<&str>,
+    load: impl Fn() -> Result<E, String>,
+    f: impl FnOnce(&E) -> Result<T, String>,
+) -> Result<T, String> {
+    let _guard = interactive.then(|| InteractiveGuard::acquire(waiters));
+    if !interactive {
+        yield_to_interactive(waiters);
+    }
+    with_ocr_engine(cell, assets, load, f)
+}
+
+/// Pages a background OCR batch recognises per hold of the engine lock (43).
+/// A whole 8-page batch used to hold it for one parallel call, so a region the
+/// reader drew waited for all eight; between chunks, the lock is released and
+/// queued interactive requests go first. Two keeps the engine's workers busy.
+const BACKGROUND_CHUNK_PAGES: usize = 2;
+
+/// Run `pages` in chunks of `chunk`, each its own engine call, so the lock is
+/// released (and interactive requests can go) between them.
+fn in_background_chunks<T>(
+    pages: &[u32],
+    chunk: usize,
+    mut run: impl FnMut(&[u32]) -> Result<Vec<T>, String>,
+) -> Result<Vec<T>, String> {
+    let mut out = Vec::with_capacity(pages.len());
+    for part in pages.chunks(chunk.max(1)) {
+        out.extend(run(part)?);
+    }
+    Ok(out)
 }
 
 fn load_ocr_safely<E>(load: &impl Fn() -> Result<E, String>) -> Result<E, String> {
@@ -379,16 +542,17 @@ fn load_ocr_safely<E>(load: &impl Fn() -> Result<E, String>) -> Result<E, String
     }
 }
 
-/// Run `f` on the engine in `cell`: loaded on first use (retryable on transient
-/// failure), the lock waited for at most 100 s, an engine a panic left behind
-/// reloaded, and a panic inside `f` or `load` turned into an error (39.0/42.0).
+/// Run `f` on the engine in `cell`: loaded on first use, a failed load
+/// remembered for the cell's backoff (or until `assets` changes), the lock
+/// waited for at most 100 s, an engine a panic left behind reloaded, and a
+/// panic inside `f` or `load` turned into an error (39.0/42.0/43).
 fn with_ocr_engine<E, T>(
-    cell: &std::sync::OnceLock<OcrSlot<E>>,
+    cell: &OcrEngineCell<E>,
+    assets: Option<&str>,
     load: impl Fn() -> Result<E, String>,
     f: impl FnOnce(&E) -> Result<T, String>,
 ) -> Result<T, String> {
-    let slot = cell.get_or_init(|| Ok(std::sync::Mutex::new(None)));
-    let engine = slot.as_ref().map_err(Clone::clone)?;
+    let engine = &cell.slot;
     // Bounded: a recognition that never returns must not queue every later
     // page behind it forever; the front end stops asking for the session.
     let deadline = std::time::Instant::now() + std::time::Duration::from_secs(100);
@@ -410,8 +574,23 @@ fn with_ocr_engine<E, T>(
         }
     };
     if guard.is_none() {
-        // A load/reload that fails leaves the slot empty so the next call retries.
-        *guard = Some(load_ocr_safely(&load)?);
+        if let Some(error) = cell.recent_failure(assets) {
+            return Err(error);
+        }
+        match load_ocr_safely(&load) {
+            Ok(loaded) => {
+                cell.set_failure(None);
+                *guard = Some(loaded);
+            }
+            Err(error) => {
+                cell.set_failure(Some(LoadFailure {
+                    at: std::time::Instant::now(),
+                    error: error.clone(),
+                    assets: assets.map(str::to_string),
+                }));
+                return Err(error);
+            }
+        }
     }
     let Some(ocr) = guard.as_ref() else {
         return Err("OCR engine unavailable".to_string());
@@ -433,15 +612,52 @@ struct NativeOcrStatus {
 }
 
 /// Whether local OCR runs natively, loading the engine if it has not been.
+///
+/// Not an interactive request (43): it neither holds back background sweeps
+/// nor needs the engine lock once the engine has loaded (or failed to, within
+/// the backoff) — the answer is read from state.
 #[tauri::command]
-async fn ocr_native_status(app: tauri::AppHandle, ocr: State<'_, NativeOcrState>) -> Result<NativeOcrStatus, String> {
+async fn ocr_native_status(
+    app: tauri::AppHandle,
+    ocr: State<'_, NativeOcrState>,
+) -> Result<NativeOcrStatus, String> {
     let state = ocr.inner().clone();
     let paths = native_ocr_paths(&app);
     tauri::async_runtime::spawn_blocking(move || {
-        Ok(match with_native_ocr(&state, paths, true, |o| Ok(o.revision().to_string())) {
-            Ok(revision) => NativeOcrStatus { available: true, revision: Some(revision), error: None },
-            Err(e) => NativeOcrStatus { available: false, revision: None, error: Some(e) },
-        })
+        let assets = paths.as_ref().ok().map(ocr_native::assets_stamp);
+        if let Some(error) = state.engine.recent_failure(assets.as_deref()) {
+            return Ok(NativeOcrStatus {
+                available: false,
+                revision: None,
+                error: Some(error),
+            });
+        }
+        if let Some(revision) = state
+            .revision
+            .lock()
+            .unwrap_or_else(|p| p.into_inner())
+            .clone()
+        {
+            return Ok(NativeOcrStatus {
+                available: true,
+                revision: Some(revision),
+                error: None,
+            });
+        }
+        Ok(
+            match with_native_ocr(&state, paths, false, |o| Ok(o.revision().to_string())) {
+                Ok(revision) => NativeOcrStatus {
+                    available: true,
+                    revision: Some(revision),
+                    error: None,
+                },
+                Err(e) => NativeOcrStatus {
+                    available: false,
+                    revision: None,
+                    error: Some(e),
+                },
+            },
+        )
     })
     .await
     .map_err(|e| format!("Task join failed: {e}"))?
@@ -452,6 +668,9 @@ async fn ocr_native_status(app: tauri::AppHandle, ocr: State<'_, NativeOcrState>
 /// standalone image as displayed. With `region` (PDF points: x, y, width,
 /// height, bottom-left origin), only that part of it (v31 A9).
 #[tauri::command]
+// Each argument is a field of the IPC call the front end makes (`invoke`
+// names them); bundling them in a struct would change that contract.
+#[allow(clippy::too_many_arguments)]
 async fn ocr_native_page(
     path: String,
     page: u32,
@@ -468,13 +687,19 @@ async fn ocr_native_page(
     tauri::async_runtime::spawn_blocking(move || {
         doc_check::check_size(&canon)?;
         let mut head = [0u8; 1024];
-        let n = File::open(&canon).and_then(|mut f| f.read(&mut head)).map_err(|e| format!("Failed to read file: {e}"))?;
+        let n = File::open(&canon)
+            .and_then(|mut f| f.read(&mut head))
+            .map_err(|e| format!("Failed to read file: {e}"))?;
         if doc_check::sniff(&head[..n]) == Some(doc_check::DocumentKind::Pdf) {
             let bytes = inspect::cached_pdf_for_stamp(&canon, expected_stamp.as_deref())?;
             let dpi = dpi.clamp(72.0, 400.0);
             with_native_ocr(&state, paths, true, |o| match region {
                 Some(rect) => o.pdf_region(&bytes, page, rect, dpi),
-                None => o.pdf_pages(&bytes, &[page], dpi)?.into_iter().next().ok_or_else(|| "page not rendered".to_string()),
+                None => o
+                    .pdf_pages(&bytes, &[page], dpi)?
+                    .into_iter()
+                    .next()
+                    .ok_or_else(|| "page not rendered".to_string()),
             })
         } else {
             let bytes = std::fs::read(&canon).map_err(|e| format!("Failed to read file: {e}"))?;
@@ -513,7 +738,11 @@ async fn ocr_native_pages(
         doc_check::check_size(&canon)?;
         let bytes = inspect::cached_pdf_for_stamp(&canon, expected_stamp.as_deref())?;
         let dpi = dpi.clamp(72.0, 400.0);
-        with_native_ocr(&state, paths, false, |o| o.pdf_pages(&bytes, &pages, dpi))
+        in_background_chunks(&pages, BACKGROUND_CHUNK_PAGES, |part| {
+            with_native_ocr(&state, paths.clone(), false, |o| {
+                o.pdf_pages(&bytes, part, dpi)
+            })
+        })
     })
     .await
     .map_err(|e| format!("Task join failed: {e}"))?
@@ -531,7 +760,9 @@ async fn extract_region_cmd(
     let canon = ensure_allowed(&allowed, &path)?;
     let canon_str = canon.to_str().ok_or("Invalid path encoding")?.to_string();
     tauri::async_runtime::spawn_blocking(move || {
-        run_blocking_pdf(|| inspect::extract_region_checked(&canon_str, page, rect, expected_stamp.as_deref()))
+        run_blocking_pdf(|| {
+            inspect::extract_region_checked(&canon_str, page, rect, expected_stamp.as_deref())
+        })
     })
     .await
     .map_err(|e| format!("Task join failed: {e}"))?
@@ -581,7 +812,10 @@ fn read_file_with_cancel(
         return Err("Read cancelled".to_string());
     }
     let mut file = File::open(path).map_err(|e| format!("Read failed: {e}"))?;
-    let len = file.metadata().map_err(|e| format!("Read failed: {e}"))?.len();
+    let len = file
+        .metadata()
+        .map_err(|e| format!("Read failed: {e}"))?
+        .len();
     if len > MAX_READ_BYTES {
         return Err(doc_check::coded(
             doc_check::FILE_TOO_LARGE,
@@ -594,7 +828,9 @@ fn read_file_with_cancel(
         if is_read_cancelled(cancel, req_gen, gen_at_start) {
             return Err("Read cancelled".to_string());
         }
-        let n = file.read(&mut chunk).map_err(|e| format!("Read failed: {e}"))?;
+        let n = file
+            .read(&mut chunk)
+            .map_err(|e| format!("Read failed: {e}"))?;
         if n == 0 {
             break;
         }
@@ -619,6 +855,11 @@ async fn unlock_pdf_cmd(
     let canon = ensure_allowed(&allowed, &path)?;
     tauri::async_runtime::spawn_blocking(move || {
         run_blocking_pdf(|| inspect::unlock_pdf(&canon, &password))?;
+        // Whatever the preflight saw, this document's identity is now known
+        // to be an encrypted one: the OCR cache refuses to persist under it.
+        if let Ok(identity) = file_identity(&canon) {
+            doc_check::mark_identity_encrypted(&identity);
+        }
         if let (Some(dir), Some(path_str)) = (doc_index::app_index_dir(&app), canon.to_str()) {
             doc_index::remove_cached_model(&dir, path_str);
         }
@@ -721,7 +962,13 @@ async fn read_file_bytes(
     let gen_at_start = cancel_gen.load(Ordering::SeqCst);
     tauri::async_runtime::spawn_blocking(move || {
         let cancelled = || is_read_cancelled(&cancel_gen, gen, gen_at_start);
-        let bytes = file_bytes(&canon, expected_stamp.as_deref(), &cancel_gen, gen, gen_at_start)?;
+        let bytes = file_bytes(
+            &canon,
+            expected_stamp.as_deref(),
+            &cancel_gen,
+            gen,
+            gen_at_start,
+        )?;
         if cancelled() {
             return Err("Read cancelled".to_string());
         }
@@ -744,7 +991,12 @@ fn file_bytes(
     if is_read_cancelled(cancel_gen, gen, gen_at_start) {
         return Err("Read cancelled".to_string());
     }
-    let is_pdf = || doc_check::read_head(canon).ok().and_then(|h| doc_check::sniff(&h)) == Some(doc_check::DocumentKind::Pdf);
+    let is_pdf = || {
+        doc_check::read_head(canon)
+            .ok()
+            .and_then(|h| doc_check::sniff(&h))
+            == Some(doc_check::DocumentKind::Pdf)
+    };
     // The snapshot the document on screen was read from (v31 R-08): after a
     // reload that failed and was rolled back, the newest cached snapshot is
     // the file that failed, not the one whose text is shown.
@@ -764,7 +1016,6 @@ fn file_bytes(
     }
     read_file_with_cancel(canon, cancel_gen, gen, gen_at_start).map(FileBytes::Owned)
 }
-
 
 /// Where a save-as write may go: `(authorized parent, target)`.
 ///
@@ -787,11 +1038,7 @@ fn write_target(allowed: &AllowedPaths, path: &str) -> Result<(PathBuf, PathBuf)
     let name_str = file_name
         .to_str()
         .ok_or_else(|| "Invalid path: bad file name encoding".to_string())?;
-    if name_str == ".."
-        || name_str == "."
-        || name_str.contains('/')
-        || name_str.contains('\\')
-    {
+    if name_str == ".." || name_str == "." || name_str.contains('/') || name_str.contains('\\') {
         return Err("path not authorized".to_string());
     }
 
@@ -838,7 +1085,8 @@ async fn write_text_file(
         check_write_leaf(&resolved, &canon_parent)?;
         // Atomic like every other write (21.0): an export that fails midway
         // leaves the file that was there, not half of a new one.
-        store_io::write_atomic(&resolved, content.as_bytes()).map_err(|e| format!("Write failed: {e}"))
+        store_io::write_atomic(&resolved, content.as_bytes())
+            .map_err(|e| format!("Write failed: {e}"))
     })
     .await
     .map_err(|e| format!("Task join failed: {e}"))?
@@ -874,7 +1122,6 @@ async fn export_annotated_pdf(
     .map_err(|e| format!("Task join failed: {e}"))?
 }
 
-
 /// The main window, from its entry in tauri.conf.json (`"create": false`, so it is
 /// made here, once). Built rather than declared because two settings are
 /// platform-only and the platform config files replace the whole `windows` array:
@@ -894,10 +1141,46 @@ fn create_main_window<R: tauri::Runtime>(app: &tauri::AppHandle<R>) -> tauri::Re
     if app.get_webview_window("main").is_some() {
         return Ok(());
     }
-    let Some(config) = app.config().app.windows.iter().find(|w| w.label == "main").cloned() else {
+    let Some(config) = app
+        .config()
+        .app
+        .windows
+        .iter()
+        .find(|w| w.label == "main")
+        .cloned()
+    else {
         return Ok(());
     };
-    let builder = tauri::WebviewWindowBuilder::from_config(app, &config)?;
+    let dev_url = if cfg!(debug_assertions) {
+        app.config().build.dev_url.clone()
+    } else {
+        None
+    };
+    let nav_app = app.clone();
+    let popup_app = app.clone();
+    // The webview only ever shows the app itself (43). A link the page did
+    // not mean to follow in place — a URL in a model answer, a PDF's link —
+    // opens in the system browser; anything else is refused. Before, a
+    // navigation away replaced the whole app (the conversation with it) by
+    // a page that would then have had the app's IPC bridge.
+    let builder = tauri::WebviewWindowBuilder::from_config(app, &config)?
+        .on_navigation(
+            move |url| match navigation_decision(url, dev_url.as_ref()) {
+                Navigation::Allow => true,
+                Navigation::OpenExternal => {
+                    open_externally(&nav_app, url);
+                    false
+                }
+                Navigation::Deny => false,
+            },
+        )
+        // `window.open` / `target=_blank`: never a second webview window.
+        .on_new_window(move |url, _features| {
+            if navigation_decision(&url, None) == Navigation::OpenExternal {
+                open_externally(&popup_app, &url);
+            }
+            tauri::webview::NewWindowResponse::Deny
+        });
     #[cfg(target_os = "macos")]
     let builder = builder
         .title_bar_style(tauri::TitleBarStyle::Overlay)
@@ -908,9 +1191,50 @@ fn create_main_window<R: tauri::Runtime>(app: &tauri::AppHandle<R>) -> tauri::Re
     Ok(())
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Navigation {
+    Allow,
+    OpenExternal,
+    Deny,
+}
+
+/// Where the main webview may go: the app's own origin (`tauri://localhost`
+/// on macOS/Linux, `http(s)://tauri.localhost` on Windows), the dev server in
+/// a debug build, and `about:blank`. Web links open in the system browser;
+/// every other scheme (`file:`, `javascript:`, custom protocols) is refused.
+fn navigation_decision(url: &tauri::Url, dev_url: Option<&tauri::Url>) -> Navigation {
+    let host = url.host_str().unwrap_or("");
+    let app_origin = match url.scheme() {
+        "tauri" => host == "localhost",
+        "http" | "https" => host == "tauri.localhost",
+        _ => false,
+    };
+    let dev_origin = dev_url.is_some_and(|d| d.origin() == url.origin());
+    if app_origin || dev_origin || url.as_str() == "about:blank" {
+        return Navigation::Allow;
+    }
+    if matches!(url.scheme(), "http" | "https" | "mailto") {
+        return Navigation::OpenExternal;
+    }
+    Navigation::Deny
+}
+
+fn open_externally<R: tauri::Runtime>(app: &tauri::AppHandle<R>, url: &tauri::Url) {
+    use tauri_plugin_opener::OpenerExt;
+    let _ = app.opener().open_url(url.as_str(), None::<&str>);
+}
+
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
-    let result = tauri::Builder::default()
+    let builder = tauri::Builder::default();
+    // WebKit can kill the web content process (memory pressure, a crash in a
+    // decoder); the window is then blank until reloaded (43). macOS/iOS only:
+    // Tauri offers the hook nowhere else.
+    #[cfg(any(target_os = "macos", target_os = "ios"))]
+    let builder = builder.on_web_content_process_terminate(|webview| {
+        let _ = webview.reload();
+    });
+    let result = builder
         // Single instance FIRST. The plugin's own docs are emphatic about it:
         // registered after another plugin, the second launch has already done
         // that plugin's setup before it is told to bow out.

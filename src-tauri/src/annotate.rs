@@ -24,7 +24,9 @@
 use std::collections::BTreeMap;
 use std::path::Path;
 
-use lopdf::{dictionary, Dictionary, Document, IncrementalDocument, Object, ObjectId, Stream, StringFormat};
+use lopdf::{
+    dictionary, Dictionary, Document, IncrementalDocument, Object, ObjectId, Stream, StringFormat,
+};
 use serde::Deserialize;
 
 use crate::doc_check;
@@ -86,7 +88,10 @@ pub struct AnnotationIn {
 /// user space only translates from the visible box's top-left without rotating
 /// a second time.
 fn absolute(r: &Rect, frame: Frame, kind: Kind, view: [f32; 4], rotation: u16) -> Option<[f32; 4]> {
-    if ![r.x, r.y, r.width, r.height].iter().all(|v| v.is_finite()) || r.width <= 0.0 || r.height <= 0.0 {
+    if ![r.x, r.y, r.width, r.height].iter().all(|v| v.is_finite())
+        || r.width <= 0.0
+        || r.height <= 0.0
+    {
         return None;
     }
     Some(match frame {
@@ -172,7 +177,9 @@ fn name_of(doc: &Document, annot: &Object) -> Option<Vec<u8>> {
 
 /// The page's `/Annots` entries, resolved to an owned list.
 fn annots_of(doc: &Document, page: ObjectId) -> Vec<Object> {
-    let Ok(dict) = doc.get_dictionary(page) else { return vec![] };
+    let Ok(dict) = doc.get_dictionary(page) else {
+        return vec![];
+    };
     match dict.get(b"Annots") {
         Ok(Object::Array(a)) => a.clone(),
         Ok(Object::Reference(r)) => match doc.get_object(*r) {
@@ -276,16 +283,27 @@ fn build_appearance_stream(
     doc.add_object(Stream::new(form_dict, ops.into_bytes()))
 }
 
-fn delete_annot_tree(doc: &mut Document, annot: &Object) {
+/// Objects changed while annotating, each as it was before its first change
+/// (deleted objects included), so an incremental update can carry exactly
+/// what changed and the base document can be put back as it was.
+pub(crate) type Originals = std::collections::HashMap<ObjectId, Object>;
+
+fn record_original(doc: &Document, id: ObjectId, originals: &mut Originals) {
+    if let Some(obj) = doc.objects.get(&id) {
+        originals.entry(id).or_insert_with(|| obj.clone());
+    }
+}
+
+/// The ids of an annotation and of its appearance streams.
+fn annot_tree_ids(doc: &Document, annot: &Object, out: &mut std::collections::HashSet<ObjectId>) {
     let Object::Reference(annot_id) = annot else {
         return;
     };
-    let mut ap_refs = Vec::new();
     if let Ok(dict) = doc.get_dictionary(*annot_id) {
         if let Ok(ap_obj) = dict.get(b"AP") {
             let ap_dict = match ap_obj {
                 Object::Reference(id) => {
-                    ap_refs.push(*id);
+                    out.insert(*id);
                     doc.get_dictionary(*id).ok()
                 }
                 Object::Dictionary(d) => Some(d),
@@ -294,20 +312,106 @@ fn delete_annot_tree(doc: &mut Document, annot: &Object) {
             if let Some(d) = ap_dict {
                 for (_, v) in d.iter() {
                     if let Object::Reference(stream_id) = v {
-                        ap_refs.push(*stream_id);
+                        out.insert(*stream_id);
                     }
                 }
             }
         }
     }
-    for id in ap_refs {
-        doc.delete_object(id);
+    out.insert(*annot_id);
+}
+
+fn refers_to_any(obj: &Object, ids: &std::collections::HashSet<ObjectId>) -> bool {
+    match obj {
+        Object::Reference(r) => ids.contains(r),
+        Object::Array(a) => a.iter().any(|o| refers_to_any(o, ids)),
+        Object::Dictionary(d) => d.iter().any(|(_, v)| refers_to_any(v, ids)),
+        Object::Stream(s) => s.dict.iter().any(|(_, v)| refers_to_any(v, ids)),
+        _ => false,
     }
-    doc.delete_object(*annot_id);
+}
+
+/// Remove every reference to `ids`: array elements go, dictionary entries go.
+fn strip_refs(obj: &mut Object, ids: &std::collections::HashSet<ObjectId>) {
+    let strip_dict = |d: &mut Dictionary| {
+        let keys: Vec<Vec<u8>> = d
+            .iter()
+            .filter(|(_, v)| matches!(v, Object::Reference(r) if ids.contains(r)))
+            .map(|(k, _)| k.clone())
+            .collect();
+        for k in keys {
+            d.remove(&k);
+        }
+        for (_, v) in d.iter_mut() {
+            strip_refs(v, ids);
+        }
+    };
+    match obj {
+        Object::Array(a) => {
+            a.retain(|o| !matches!(o, Object::Reference(r) if ids.contains(r)));
+            for o in a.iter_mut() {
+                strip_refs(o, ids);
+            }
+        }
+        Object::Dictionary(d) => strip_dict(d),
+        Object::Stream(s) => strip_dict(&mut s.dict),
+        _ => {}
+    }
+}
+
+/// Delete annotations and their appearance streams, and every reference to
+/// them anywhere in the document — a Popup's `/Parent`, a reply's `/IRT`, a
+/// structure tree `OBJR`, an AcroForm `/Fields` entry — recording each object
+/// touched in `originals` (43).
+///
+/// `lopdf::Document::delete_object` edits the same referencing objects but
+/// says nothing of which, so an incremental update built after it left them
+/// out: the update's page no longer listed the annotation while the file still
+/// referenced it from everywhere else.
+fn delete_annot_trees(doc: &mut Document, annots: &[Object], originals: &mut Originals) {
+    let mut ids = std::collections::HashSet::new();
+    for a in annots {
+        annot_tree_ids(doc, a, &mut ids);
+    }
+    if ids.is_empty() {
+        return;
+    }
+    let referencing: Vec<ObjectId> = doc
+        .objects
+        .iter()
+        .filter(|(oid, obj)| !ids.contains(*oid) && refers_to_any(obj, &ids))
+        .map(|(oid, _)| *oid)
+        .collect();
+    for oid in referencing {
+        record_original(doc, oid, originals);
+        if let Some(obj) = doc.objects.get_mut(&oid) {
+            strip_refs(obj, &ids);
+        }
+    }
+    for id in ids {
+        if let Some(obj) = doc.objects.remove(&id) {
+            originals.entry(id).or_insert(obj);
+        }
+    }
 }
 
 /// Annotate `doc` in memory; returns how many annotations were written.
-pub fn annotate_document(doc: &mut Document, annotations: &[AnnotationIn], now: u64) -> Result<usize, String> {
+pub fn annotate_document(
+    doc: &mut Document,
+    annotations: &[AnnotationIn],
+    now: u64,
+) -> Result<usize, String> {
+    annotate_document_tracked(doc, annotations, now, &mut Originals::new())
+}
+
+/// `annotate_document`, recording every pre-existing object it changes or
+/// deletes in `originals`. New objects get ids above the document's `max_id`.
+fn annotate_document_tracked(
+    doc: &mut Document,
+    annotations: &[AnnotationIn],
+    now: u64,
+    originals: &mut Originals,
+) -> Result<usize, String> {
     if annotations.len() > MAX_ANNOTATIONS {
         return Err("Too many annotations".into());
     }
@@ -316,6 +420,7 @@ pub fn annotate_document(doc: &mut Document, annotations: &[AnnotationIn], now: 
 
     // What PageWise wrote last time goes first, on every page — including its
     // indirect annotation and `/AP` stream objects so re-exports never bloat.
+    let mut removed_all = Vec::new();
     for &page in pages.values() {
         let before = annots_of(doc, page);
         if before.is_empty() {
@@ -331,17 +436,20 @@ pub fn annotate_document(doc: &mut Document, annotations: &[AnnotationIn], now: 
             }
         }
         if !removed.is_empty() {
+            record_original(doc, page, originals);
             set_annots(doc, page, kept)?;
-            for old in &removed {
-                delete_annot_tree(doc, old);
-            }
+            removed_all.extend(removed);
         }
     }
+    // One pass over the document for all of them.
+    delete_annot_trees(doc, &removed_all, originals);
 
     let mut written = 0;
     let mut by_page: BTreeMap<ObjectId, Vec<Object>> = BTreeMap::new();
     for a in annotations {
-        let Some(&page) = pages.get(&a.page) else { continue };
+        let Some(&page) = pages.get(&a.page) else {
+            continue;
+        };
         let view = visible_box(doc, page);
         let rotation = inherited_rotation(doc, page);
         let rects: Vec<[f32; 4]> = a
@@ -353,18 +461,33 @@ pub fn annotate_document(doc: &mut Document, annotations: &[AnnotationIn], now: 
         if rects.is_empty() {
             continue;
         }
-        let bounds = rects.iter().fold([f32::MAX, f32::MAX, f32::MIN, f32::MIN], |b, r| {
-            [b[0].min(r[0]), b[1].min(r[1]), b[2].max(r[2]), b[3].max(r[3])]
-        });
+        let bounds = rects
+            .iter()
+            .fold([f32::MAX, f32::MAX, f32::MIN, f32::MIN], |b, r| {
+                [
+                    b[0].min(r[0]),
+                    b[1].min(r[1]),
+                    b[2].max(r[2]),
+                    b[3].max(r[3]),
+                ]
+            });
         let quads: Vec<Object> = rects
             .iter()
             .flat_map(|r| quad_for_rect(*r, rotation))
             .map(Object::Real)
             .collect();
         let ap_stream = build_appearance_stream(doc, a.kind, bounds, &rects, a.color);
-        let color: Vec<Object> = a.color.iter().map(|c| Object::Real(c.clamp(0.0, 1.0))).collect();
+        let color: Vec<Object> = a
+            .color
+            .iter()
+            .map(|c| Object::Real(c.clamp(0.0, 1.0)))
+            .collect();
         let contents: String = a.contents.chars().take(MAX_CONTENTS).collect();
-        let id: String = a.id.chars().filter(|c| c.is_ascii_alphanumeric() || *c == '-' || *c == '_').take(64).collect();
+        let id: String =
+            a.id.chars()
+                .filter(|c| c.is_ascii_alphanumeric() || *c == '-' || *c == '_')
+                .take(64)
+                .collect();
         let mut dict: Dictionary = dictionary! {
             "Type" => "Annot",
             "Rect" => bounds.iter().map(|v| Object::Real(*v)).collect::<Vec<_>>(),
@@ -391,13 +514,17 @@ pub fn annotate_document(doc: &mut Document, annotations: &[AnnotationIn], now: 
             }
         }
         let annot = doc.add_object(dict);
-        by_page.entry(page).or_default().push(Object::Reference(annot));
+        by_page
+            .entry(page)
+            .or_default()
+            .push(Object::Reference(annot));
         written += 1;
     }
 
     for (page, added) in by_page {
         let mut annots = annots_of(doc, page);
         annots.extend(added);
+        record_original(doc, page, originals);
         set_annots(doc, page, annots)?;
     }
     Ok(written)
@@ -423,7 +550,10 @@ fn ensure_decrypted(doc: &mut Document, password: Option<&str>) -> Result<(), St
 
 /// Annotate a PDF byte buffer in memory, returning `(pdf_bytes, count_written)`.
 #[allow(dead_code)]
-pub fn annotate_bytes(bytes: &[u8], annotations: &[AnnotationIn]) -> Result<(Vec<u8>, usize), String> {
+pub fn annotate_bytes(
+    bytes: &[u8],
+    annotations: &[AnnotationIn],
+) -> Result<(Vec<u8>, usize), String> {
     annotate_bytes_with_password(bytes, annotations, None)
 }
 
@@ -433,18 +563,18 @@ fn load_annotated_doc(
     password: Option<&str>,
 ) -> Result<(Document, usize), String> {
     let pw_str = password.unwrap_or("").to_string();
-    let mut doc = Document::load_mem_with_options(
-        bytes,
-        crate::inspect::bounded_load_options(Some(pw_str)),
-    )
-    .or_else(|_| Document::load_mem_with_options(bytes, crate::inspect::bounded_load_options(None)))
-    .map_err(|e| {
-        if bytes.windows(8).any(|w| w == b"/Encrypt") {
-            doc_check::coded(doc_check::PDF_ENCRYPTED, "PDF requires a password")
-        } else {
-            format!("Failed to read PDF: {e}")
-        }
-    })?;
+    let mut doc =
+        Document::load_mem_with_options(bytes, crate::inspect::bounded_load_options(Some(pw_str)))
+            .or_else(|_| {
+                Document::load_mem_with_options(bytes, crate::inspect::bounded_load_options(None))
+            })
+            .map_err(|e| {
+                if bytes.windows(8).any(|w| w == b"/Encrypt") {
+                    doc_check::coded(doc_check::PDF_ENCRYPTED, "PDF requires a password")
+                } else {
+                    format!("Failed to read PDF: {e}")
+                }
+            })?;
     ensure_decrypted(&mut doc, password)?;
     doc.trailer.remove(b"Encrypt");
     doc.encryption_state = None;
@@ -476,8 +606,13 @@ fn unix_now() -> u64 {
 /// zero `xref_start` means lopdf rebuilt the table by scanning, and an update
 /// pointing back at it would point at nothing).
 fn incremental_base(bytes: &[u8]) -> Option<Document> {
-    let doc = Document::load_mem_with_options(bytes, crate::inspect::bounded_load_options(None)).ok()?;
-    if doc.is_encrypted() || doc.encryption_state.is_some() || doc.trailer.get(b"Encrypt").is_ok() || doc.xref_start == 0 {
+    let doc =
+        Document::load_mem_with_options(bytes, crate::inspect::bounded_load_options(None)).ok()?;
+    if doc.is_encrypted()
+        || doc.encryption_state.is_some()
+        || doc.trailer.get(b"Encrypt").is_ok()
+        || doc.xref_start == 0
+    {
         return None;
     }
     Some(doc)
@@ -493,26 +628,15 @@ pub fn save_annotated<W: std::io::Write>(
     out: &mut W,
 ) -> Result<usize, String> {
     if let Some(mut doc) = incremental_base(bytes) {
-        // Snapshot only page dictionaries and indirect `/Annots` arrays before
-        // annotating instead of deep-cloning the entire parsed PDF (which doubled
-        // memory on 200 MiB documents, 42.0).
+        // Every pre-existing object annotating changes or deletes is recorded
+        // as it was (43) — page dictionaries, and whatever referred to a
+        // deleted annotation: Popups, replies, struct tree OBJRs, AcroForm
+        // fields — rather than snapshotting only pages and `/Annots` arrays
+        // up front and missing the rest. No deep clone of the whole document.
         let prev_max_id = doc.max_id;
-        let page_ids: Vec<ObjectId> = doc.get_pages().into_values().collect();
-        let mut orig_objects: std::collections::HashMap<ObjectId, Object> =
-            std::collections::HashMap::with_capacity(page_ids.len() * 2);
-        for pid in &page_ids {
-            if let Ok(obj) = doc.get_object(*pid) {
-                orig_objects.insert(*pid, obj.clone());
-                if let Ok(dict) = obj.as_dict() {
-                    if let Ok(Object::Reference(annots_id)) = dict.get(b"Annots") {
-                        if let Ok(annots_obj) = doc.get_object(*annots_id) {
-                            orig_objects.insert(*annots_id, annots_obj.clone());
-                        }
-                    }
-                }
-            }
-        }
-        let written = annotate_document(&mut doc, annotations, unix_now())?;
+        let mut orig_objects = Originals::new();
+        let written =
+            annotate_document_tracked(&mut doc, annotations, unix_now(), &mut orig_objects)?;
         let new_max_id = doc.max_id;
         let mut changed: Vec<(ObjectId, Object)> = Vec::new();
         // Collect newly created annotation objects (`id.0 > prev_max_id`).
@@ -527,8 +651,13 @@ pub fn save_annotated<W: std::io::Write>(
                 changed.push((id, obj));
             }
         }
-        // Collect mutated page/Annots objects and restore `doc` back to `prev`.
+        // Changed objects go in the update; every recorded object, deleted
+        // ones included, is put back so `doc` is the base revision again.
+        // A deleted object needs no entry: nothing in the update refers to it.
         for (id, orig) in orig_objects {
+            if id.0 > prev_max_id {
+                continue;
+            }
             if let Some(cur) = doc.objects.get(&id) {
                 if cur != &orig {
                     changed.push((id, cur.clone()));
@@ -550,13 +679,18 @@ pub fn save_annotated<W: std::io::Write>(
         return Ok(written);
     }
     let (mut doc, written) = load_annotated_doc(bytes, annotations, password)?;
-    doc.save_to(out).map_err(|e| format!("Failed to write PDF: {e}"))?;
+    doc.save_to(out)
+        .map_err(|e| format!("Failed to write PDF: {e}"))?;
     Ok(written)
 }
 
 /// Load `src`, annotate it, and save the result to `out`.
 #[allow(dead_code)]
-pub fn annotate_file(src: &Path, out: &Path, annotations: &[AnnotationIn]) -> Result<usize, String> {
+pub fn annotate_file(
+    src: &Path,
+    out: &Path,
+    annotations: &[AnnotationIn],
+) -> Result<usize, String> {
     annotate_file_checked(src, out, annotations, None)
 }
 
@@ -601,7 +735,9 @@ pub fn annotate_file_checked(
     })();
     commit.map_err(|e| {
         let _ = std::fs::remove_file(&tmp);
-        annotate_error.take().unwrap_or_else(|| format!("Failed to write PDF: {e}"))
+        annotate_error
+            .take()
+            .unwrap_or_else(|| format!("Failed to write PDF: {e}"))
     })?;
     Ok(written)
 }
@@ -649,24 +785,39 @@ mod tests {
     }
 
     fn reals(o: &Object) -> Vec<f32> {
-        o.as_array().unwrap().iter().map(|v| v.as_float().unwrap()).collect()
+        o.as_array()
+            .unwrap()
+            .iter()
+            .map(|v| v.as_float().unwrap())
+            .collect()
     }
 
     #[test]
     fn writes_a_highlight_with_quad_points_and_contents() {
         let _cache = crate::inspect::tests::shared_cache();
         let mut doc = Document::load(fixture("text-pages.pdf")).unwrap();
-        let r = Rect { x: 72.0, y: 640.0, width: 330.0, height: 12.0 };
-        let n = annotate_document(&mut doc, &[annot("a1", 2, Frame::Pdf, r, "负责：乙方")], 0).unwrap();
+        let r = Rect {
+            x: 72.0,
+            y: 640.0,
+            width: 330.0,
+            height: 12.0,
+        };
+        let n =
+            annotate_document(&mut doc, &[annot("a1", 2, Frame::Pdf, r, "负责：乙方")], 0).unwrap();
         assert_eq!(n, 1);
         let annots = page_annots(&doc, 2);
         assert_eq!(annots.len(), 1);
         let a = &annots[0];
         assert_eq!(a.get(b"Subtype").unwrap().as_name().unwrap(), b"Highlight");
         // Reaching 0.29 of the line below the baseline, for descenders & subscripts.
-        assert_eq!(reals(a.get(b"QuadPoints").unwrap()), vec![72.0, 652.0, 402.0, 652.0, 72.0, 636.52, 402.0, 636.52]);
+        assert_eq!(
+            reals(a.get(b"QuadPoints").unwrap()),
+            vec![72.0, 652.0, 402.0, 652.0, 72.0, 636.52, 402.0, 636.52]
+        );
         // Non-ASCII contents travel as UTF-16BE with a byte-order mark.
-        let Object::String(bytes, _) = a.get(b"Contents").unwrap() else { panic!() };
+        let Object::String(bytes, _) = a.get(b"Contents").unwrap() else {
+            panic!()
+        };
         assert_eq!(&bytes[..2], &[0xFE, 0xFF]);
         assert!(page_annots(&doc, 1).is_empty());
     }
@@ -676,7 +827,12 @@ mod tests {
         let _cache = crate::inspect::tests::shared_cache();
         // CropBox [100 100 512 692]: a mark 10pt in from the visible top-left.
         let mut doc = Document::load(fixture("cropped.pdf")).unwrap();
-        let r = Rect { x: 10.0, y: 10.0, width: 50.0, height: 12.0 };
+        let r = Rect {
+            x: 10.0,
+            y: 10.0,
+            width: 50.0,
+            height: 12.0,
+        };
         annotate_document(&mut doc, &[annot("m1", 1, Frame::View, r, "note")], 0).unwrap();
         // The fixture carries a link of its own; this is the one just written.
         let annots = page_annots(&doc, 1);
@@ -684,7 +840,10 @@ mod tests {
             .iter()
             .find(|a| a.get(b"Subtype").unwrap().as_name().unwrap() == b"Highlight")
             .unwrap();
-        assert_eq!(reals(a.get(b"Rect").unwrap()), vec![110.0, 670.0, 160.0, 682.0]);
+        assert_eq!(
+            reals(a.get(b"Rect").unwrap()),
+            vec![110.0, 670.0, 160.0, 682.0]
+        );
     }
 
     #[test]
@@ -698,24 +857,59 @@ mod tests {
             "Contents" => Object::string_literal("theirs"),
         });
         set_annots(&mut doc, page, vec![Object::Reference(foreign)]).unwrap();
-        let r = Rect { x: 72.0, y: 660.0, width: 100.0, height: 12.0 };
+        let r = Rect {
+            x: 72.0,
+            y: 660.0,
+            width: 100.0,
+            height: 12.0,
+        };
         annotate_document(&mut doc, &[annot("a", 1, Frame::Pdf, r, "one")], 0).unwrap();
-        annotate_document(&mut doc, &[annot("a", 1, Frame::Pdf, r, "two"), annot("b", 1, Frame::Pdf, r, "three")], 0).unwrap();
+        annotate_document(
+            &mut doc,
+            &[
+                annot("a", 1, Frame::Pdf, r, "two"),
+                annot("b", 1, Frame::Pdf, r, "three"),
+            ],
+            0,
+        )
+        .unwrap();
         let annots = page_annots(&doc, 1);
         assert_eq!(annots.len(), 3, "their note, and this export's two");
-        let subtypes: Vec<_> = annots.iter().map(|a| a.get(b"Subtype").unwrap().as_name().unwrap().to_vec()).collect();
-        assert_eq!(subtypes.iter().filter(|s| s.as_slice() == b"Highlight").count(), 2);
+        let subtypes: Vec<_> = annots
+            .iter()
+            .map(|a| a.get(b"Subtype").unwrap().as_name().unwrap().to_vec())
+            .collect();
+        assert_eq!(
+            subtypes
+                .iter()
+                .filter(|s| s.as_slice() == b"Highlight")
+                .count(),
+            2
+        );
     }
 
     #[test]
     fn skips_what_cannot_be_placed() {
         let _cache = crate::inspect::tests::shared_cache();
         let mut doc = Document::load(fixture("text-pages.pdf")).unwrap();
-        let bad = Rect { x: f32::NAN, y: 0.0, width: 1.0, height: 1.0 };
-        let good = Rect { x: 72.0, y: 660.0, width: 100.0, height: 12.0 };
+        let bad = Rect {
+            x: f32::NAN,
+            y: 0.0,
+            width: 1.0,
+            height: 1.0,
+        };
+        let good = Rect {
+            x: 72.0,
+            y: 660.0,
+            width: 100.0,
+            height: 12.0,
+        };
         let n = annotate_document(
             &mut doc,
-            &[annot("x", 1, Frame::Pdf, bad, ""), annot("y", 99, Frame::Pdf, good, "")],
+            &[
+                annot("x", 1, Frame::Pdf, bad, ""),
+                annot("y", 99, Frame::Pdf, good, ""),
+            ],
             0,
         )
         .unwrap();
@@ -725,9 +919,20 @@ mod tests {
     #[test]
     fn round_trips_through_a_saved_file() {
         let _cache = crate::inspect::tests::shared_cache();
-        let out = std::env::temp_dir().join(format!("pagewise-annotate-{}.pdf", std::process::id()));
-        let r = Rect { x: 72.0, y: 640.0, width: 330.0, height: 12.0 };
-        let n = annotate_file(&fixture("text-pages.pdf"), &out, &[annot("rt", 3, Frame::Pdf, r, "claim")]).unwrap();
+        let out =
+            std::env::temp_dir().join(format!("pagewise-annotate-{}.pdf", std::process::id()));
+        let r = Rect {
+            x: 72.0,
+            y: 640.0,
+            width: 330.0,
+            height: 12.0,
+        };
+        let n = annotate_file(
+            &fixture("text-pages.pdf"),
+            &out,
+            &[annot("rt", 3, Frame::Pdf, r, "claim")],
+        )
+        .unwrap();
         assert_eq!(n, 1);
         let back = Document::load(&out).unwrap();
         assert_eq!(page_annots(&back, 3).len(), 1);
@@ -738,7 +943,18 @@ mod tests {
     fn a_region_is_outlined_not_washed() {
         let _cache = crate::inspect::tests::shared_cache();
         let mut doc = Document::load(fixture("text-pages.pdf")).unwrap();
-        let mut a = annot("r", 1, Frame::Pdf, Rect { x: 72.0, y: 400.0, width: 200.0, height: 100.0 }, "figure");
+        let mut a = annot(
+            "r",
+            1,
+            Frame::Pdf,
+            Rect {
+                x: 72.0,
+                y: 400.0,
+                width: 200.0,
+                height: 100.0,
+            },
+            "figure",
+        );
         a.kind = Kind::Square;
         annotate_document(&mut doc, &[a], 0).unwrap();
         let d = &page_annots(&doc, 1)[0];
@@ -782,8 +998,14 @@ mod tests {
     fn owner_only_encrypted_pdf_can_be_annotated_while_user_encrypted_is_refused() {
         let _cache = crate::inspect::tests::shared_cache();
         let owner_bytes = std::fs::read(fixture("encrypted-owner-only.pdf")).unwrap();
-        let r = Rect { x: 72.0, y: 640.0, width: 120.0, height: 12.0 };
-        let (out, n) = annotate_bytes(&owner_bytes, &[annot("own", 1, Frame::Pdf, r, "verified")]).unwrap();
+        let r = Rect {
+            x: 72.0,
+            y: 640.0,
+            width: 120.0,
+            height: 12.0,
+        };
+        let (out, n) =
+            annotate_bytes(&owner_bytes, &[annot("own", 1, Frame::Pdf, r, "verified")]).unwrap();
         assert_eq!(n, 1);
         let reopened = Document::load_mem(&out).unwrap();
         assert_eq!(page_annots(&reopened, 1).len(), 1);
@@ -800,7 +1022,8 @@ mod tests {
         )
         .expect("session password unlocks and exports");
         assert_eq!(unlocked_n, 1);
-        let unlocked_reopened = Document::load_mem(&unlocked_out).expect("reopens without password");
+        let unlocked_reopened =
+            Document::load_mem(&unlocked_out).expect("reopens without password");
         assert!(!unlocked_reopened.is_encrypted());
         assert_eq!(page_annots(&unlocked_reopened, 1).len(), 1);
     }
@@ -809,7 +1032,12 @@ mod tests {
     fn view_frame_marks_do_not_double_rotate() {
         let _cache = crate::inspect::tests::shared_cache();
         let view = [100.0, 100.0, 512.0, 692.0];
-        let r = Rect { x: 10.0, y: 20.0, width: 50.0, height: 12.0 };
+        let r = Rect {
+            x: 10.0,
+            y: 20.0,
+            width: 50.0,
+            height: 12.0,
+        };
         assert_eq!(
             absolute(&r, Frame::View, Kind::Square, view, 0),
             Some([110.0, 660.0, 160.0, 672.0])
@@ -821,13 +1049,23 @@ mod tests {
         let _cache = crate::inspect::tests::shared_cache();
         let view = [0.0, 0.0, 612.0, 792.0];
         // Short 2-letter word ("of"): width < height still gets full baseline descent.
-        let short = Rect { x: 100.0, y: 500.0, width: 8.0, height: 10.0 };
+        let short = Rect {
+            x: 100.0,
+            y: 500.0,
+            width: 8.0,
+            height: 10.0,
+        };
         assert_eq!(
             absolute(&short, Frame::Pdf, Kind::Highlight, view, 0),
             Some([100.0, 500.0 - 10.0 * DESCENT, 108.0, 510.0])
         );
         // Rotated /Rotate 90 and /Rotate 270 extend along the baseline's perpendicular X axis.
-        let rot = Rect { x: 200.0, y: 300.0, width: 10.0, height: 40.0 };
+        let rot = Rect {
+            x: 200.0,
+            y: 300.0,
+            width: 10.0,
+            height: 40.0,
+        };
         assert_eq!(
             absolute(&rot, Frame::Pdf, Kind::Highlight, view, 90),
             Some([200.0, 300.0, 200.0 + 10.0 * (1.0 + DESCENT), 340.0])
@@ -838,7 +1076,12 @@ mod tests {
         );
         // Portrait-stream page turned via `/Rotate 90` or `/Rotate 270` (`rotated.pdf`):
         // horizontal lines (`width: 290, height: 11`) must extend descent along Y, NOT +84pt along X!
-        let portrait_line = Rect { x: 72.0, y: 720.0, width: 290.0, height: 11.0 };
+        let portrait_line = Rect {
+            x: 72.0,
+            y: 720.0,
+            width: 290.0,
+            height: 11.0,
+        };
         assert_eq!(
             absolute(&portrait_line, Frame::Pdf, Kind::Highlight, view, 90),
             Some([72.0, 720.0 - 11.0 * DESCENT, 362.0, 731.0])
@@ -853,7 +1096,12 @@ mod tests {
     fn writes_ap_appearance_and_deletes_orphan_objects_on_re_export() {
         let _cache = crate::inspect::tests::shared_cache();
         let mut doc = Document::load(fixture("text-pages.pdf")).unwrap();
-        let r = Rect { x: 72.0, y: 640.0, width: 120.0, height: 12.0 };
+        let r = Rect {
+            x: 72.0,
+            y: 640.0,
+            width: 120.0,
+            height: 12.0,
+        };
         annotate_document(&mut doc, &[annot("ap1", 1, Frame::Pdf, r, "first")], 0).unwrap();
         let count_after_first = doc.objects.len();
         let first_annot = &page_annots(&doc, 1)[0];
@@ -864,8 +1112,15 @@ mod tests {
         // Re-exporting 1 annotation replaces both the Annot dict and its /AP stream
         // without accumulating dead objects in `doc.objects`.
         annotate_document(&mut doc, &[annot("ap1", 1, Frame::Pdf, r, "second")], 0).unwrap();
-        assert!(doc.get_object(ap_ref).is_err(), "old /AP stream should be deleted");
-        assert_eq!(doc.objects.len(), count_after_first, "object count should stay flat on re-export");
+        assert!(
+            doc.get_object(ap_ref).is_err(),
+            "old /AP stream should be deleted"
+        );
+        assert_eq!(
+            doc.objects.len(),
+            count_after_first,
+            "object count should stay flat on re-export"
+        );
     }
 
     // 35.0: the export is the source's bytes plus an incremental update.
@@ -874,42 +1129,79 @@ mod tests {
     fn export_keeps_the_source_bytes_and_appends_an_update() {
         let _cache = crate::inspect::tests::shared_cache();
         let src = std::fs::read(fixture("text-pages.pdf")).unwrap();
-        let r = Rect { x: 72.0, y: 640.0, width: 120.0, height: 12.0 };
-        let (out, written) = annotate_bytes(&src, &[annot("inc1", 1, Frame::Pdf, r, "kept")]).unwrap();
+        let r = Rect {
+            x: 72.0,
+            y: 640.0,
+            width: 120.0,
+            height: 12.0,
+        };
+        let (out, written) =
+            annotate_bytes(&src, &[annot("inc1", 1, Frame::Pdf, r, "kept")]).unwrap();
         assert_eq!(written, 1);
         // Every byte a signature over the source could cover is still there, unchanged.
         assert!(out.len() > src.len());
-        assert_eq!(&out[..src.len()], &src[..], "the source must be a prefix of the export");
+        assert_eq!(
+            &out[..src.len()],
+            &src[..],
+            "the source must be a prefix of the export"
+        );
         // The update is the change, not a second copy of the file.
-        assert!(out.len() - src.len() < src.len(), "the appended update should be smaller than the file");
+        assert!(
+            out.len() - src.len() < src.len(),
+            "the appended update should be smaller than the file"
+        );
         let back = Document::load_mem(&out).unwrap();
         let annots = page_annots(&back, 1);
         assert_eq!(annots.len(), 1);
-        assert_eq!(annots[0].get(b"Contents").unwrap().as_str().unwrap(), b"kept");
+        assert_eq!(
+            annots[0].get(b"Contents").unwrap().as_str().unwrap(),
+            b"kept"
+        );
     }
 
     #[test]
     fn re_exporting_an_export_replaces_its_annotations_in_a_second_update() {
         let _cache = crate::inspect::tests::shared_cache();
         let src = std::fs::read(fixture("text-pages.pdf")).unwrap();
-        let r = Rect { x: 72.0, y: 640.0, width: 120.0, height: 12.0 };
+        let r = Rect {
+            x: 72.0,
+            y: 640.0,
+            width: 120.0,
+            height: 12.0,
+        };
         let (first, _) = annotate_bytes(&src, &[annot("a", 1, Frame::Pdf, r, "first")]).unwrap();
-        let (second, _) = annotate_bytes(&first, &[annot("a", 1, Frame::Pdf, r, "second")]).unwrap();
+        let (second, _) =
+            annotate_bytes(&first, &[annot("a", 1, Frame::Pdf, r, "second")]).unwrap();
         assert_eq!(&second[..first.len()], &first[..]);
         let back = Document::load_mem(&second).unwrap();
         let annots = page_annots(&back, 1);
-        assert_eq!(annots.len(), 1, "the earlier PageWise annotation is replaced, not stacked");
-        assert_eq!(annots[0].get(b"Contents").unwrap().as_str().unwrap(), b"second");
+        assert_eq!(
+            annots.len(),
+            1,
+            "the earlier PageWise annotation is replaced, not stacked"
+        );
+        assert_eq!(
+            annots[0].get(b"Contents").unwrap().as_str().unwrap(),
+            b"second"
+        );
     }
 
     #[test]
     fn an_encrypted_source_is_written_whole_and_decrypted_as_before() {
         let _cache = crate::inspect::tests::shared_cache();
         let src = std::fs::read(fixture("encrypted-owner-only.pdf")).unwrap();
-        let r = Rect { x: 72.0, y: 640.0, width: 120.0, height: 12.0 };
+        let r = Rect {
+            x: 72.0,
+            y: 640.0,
+            width: 120.0,
+            height: 12.0,
+        };
         let (out, written) = annotate_bytes(&src, &[annot("e", 1, Frame::Pdf, r, "x")]).unwrap();
         assert_eq!(written, 1);
-        assert!(!out.starts_with(&src), "no incremental update over an encrypted source");
+        assert!(
+            !out.starts_with(&src),
+            "no incremental update over an encrypted source"
+        );
         let back = Document::load_mem(&out).unwrap();
         assert!(!back.is_encrypted());
     }
@@ -920,18 +1212,134 @@ mod tests {
         // and object streams, which none of the fixtures use. Skipped without it.
         let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
             .join("../eval/corpus/fetched/geobase-data-model.pdf");
-        let Ok(src) = std::fs::read(&path) else { return };
+        let Ok(src) = std::fs::read(&path) else {
+            return;
+        };
         let _cache = crate::inspect::tests::shared_cache();
-        let r = Rect { x: 72.0, y: 600.0, width: 120.0, height: 12.0 };
-        let (out, written) = annotate_bytes(&src, &[annot("x", 1, Frame::Pdf, r, "streams")]).unwrap();
+        let r = Rect {
+            x: 72.0,
+            y: 600.0,
+            width: 120.0,
+            height: 12.0,
+        };
+        let (out, written) =
+            annotate_bytes(&src, &[annot("x", 1, Frame::Pdf, r, "streams")]).unwrap();
         assert_eq!(written, 1);
         assert_eq!(&out[..src.len()], &src[..]);
         let back = Document::load_mem(&out).unwrap();
-        assert!(page_annots(&back, 1).iter().any(|a| a.get(b"Contents").ok().and_then(|c| c.as_str().ok()) == Some(b"streams".as_slice())));
+        assert!(page_annots(&back, 1).iter().any(|a| a
+            .get(b"Contents")
+            .ok()
+            .and_then(|c| c.as_str().ok())
+            == Some(b"streams".as_slice())));
         let scratch = std::env::var("PAGEWISE_EXPORT_SAMPLE").ok();
         if let Some(p) = scratch {
             std::fs::write(p, &out).unwrap();
         }
     }
-}
 
+    /// Re-exporting deletes the earlier PageWise annotation; everything that
+    /// referred to it — a Popup's `/Parent`, a reply's `/IRT`, an AcroForm
+    /// `/Fields` entry — must change in the same incremental update (43: only
+    /// the page did, so the file still pointed at the deleted annotation).
+    #[test]
+    fn re_export_updates_popups_replies_and_form_fields_of_a_deleted_annotation() {
+        let _cache = crate::inspect::tests::shared_cache();
+        let src = std::fs::read(fixture("text-pages.pdf")).unwrap();
+        let r = Rect {
+            x: 72.0,
+            y: 640.0,
+            width: 120.0,
+            height: 12.0,
+        };
+        let (first, _) = annotate_bytes(&src, &[annot("a", 1, Frame::Pdf, r, "first")]).unwrap();
+
+        // Another reader adds a popup and a reply to it, and a form lists it.
+        let mut doc = Document::load_mem(&first).unwrap();
+        let page = doc.get_pages()[&1];
+        let ours = match annots_of(&doc, page).as_slice() {
+            [Object::Reference(id)] => *id,
+            other => panic!("one PageWise annotation expected, got {other:?}"),
+        };
+        let popup = doc.add_object(dictionary! {
+            "Type" => "Annot", "Subtype" => "Popup", "Rect" => vec![0.into(), 0.into(), 10.into(), 10.into()],
+            "Parent" => ours,
+        });
+        let reply = doc.add_object(dictionary! {
+            "Type" => "Annot", "Subtype" => "Text", "Rect" => vec![0.into(), 0.into(), 10.into(), 10.into()],
+            "IRT" => ours, "Contents" => text_string("a reply"),
+        });
+        let mut annots = annots_of(&doc, page);
+        annots.extend([Object::Reference(popup), Object::Reference(reply)]);
+        set_annots(&mut doc, page, annots).unwrap();
+        let catalog = doc.trailer.get(b"Root").unwrap().as_reference().unwrap();
+        doc.get_dictionary_mut(catalog).unwrap().set(
+            "AcroForm",
+            dictionary! { "Fields" => vec![Object::Reference(ours)] },
+        );
+        let mut base = Vec::new();
+        doc.save_to(&mut base).unwrap();
+
+        let (out, written) =
+            annotate_bytes(&base, &[annot("a", 1, Frame::Pdf, r, "second")]).unwrap();
+        assert_eq!(written, 1);
+        assert_eq!(&out[..base.len()], &base[..], "still an incremental update");
+
+        let back = Document::load_mem(&out).unwrap();
+        let page = back.get_pages()[&1];
+        let listed = annots_of(&back, page);
+        assert!(
+            !listed.contains(&Object::Reference(ours)),
+            "the page no longer lists it"
+        );
+        assert!(
+            listed.contains(&Object::Reference(popup))
+                && listed.contains(&Object::Reference(reply))
+        );
+        let popup = back.get_dictionary(popup).unwrap();
+        assert!(
+            popup.get(b"Parent").is_err(),
+            "the popup's /Parent went with it: {popup:?}"
+        );
+        let reply = back.get_dictionary(reply).unwrap();
+        assert!(
+            reply.get(b"IRT").is_err(),
+            "the reply's /IRT went with it: {reply:?}"
+        );
+        assert_eq!(
+            reply.get(b"Contents").unwrap().as_str().unwrap(),
+            b"a reply",
+            "the reply itself is kept"
+        );
+        let catalog = back
+            .get_dictionary(back.trailer.get(b"Root").unwrap().as_reference().unwrap())
+            .unwrap();
+        let fields = catalog
+            .get(b"AcroForm")
+            .unwrap()
+            .as_dict()
+            .unwrap()
+            .get(b"Fields")
+            .unwrap()
+            .as_array()
+            .unwrap();
+        assert!(fields.is_empty(), "the form no longer lists it: {fields:?}");
+        // Nothing anywhere in the final revision points at the deleted annotation.
+        let gone: std::collections::HashSet<ObjectId> = [ours].into();
+        for (id, obj) in &back.objects {
+            if *id != ours {
+                assert!(
+                    !refers_to_any(obj, &gone),
+                    "{id:?} still refers to it: {obj:?}"
+                );
+            }
+        }
+        let ours_now: Vec<_> = page_annots(&back, 1)
+            .into_iter()
+            .filter(|a| {
+                a.get(b"Contents").ok().and_then(|c| c.as_str().ok()) == Some(b"second".as_slice())
+            })
+            .collect();
+        assert_eq!(ours_now.len(), 1);
+    }
+}

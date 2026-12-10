@@ -38,7 +38,9 @@
 //! frontend already sends them relative to pdf.js's view box, which is the
 //! same box, and the frame 1.25 reads them in.
 
-use pdf_inspector::extractor::{extract_text_with_positions_mem, extract_text_with_positions_mem_pages};
+use pdf_inspector::extractor::{
+    extract_text_with_positions_mem, extract_text_with_positions_mem_pages,
+};
 use pdf_inspector::types::ItemType;
 use pdf_inspector::{
     detect_pdf_mem, extract_math_latex_in_regions_mem, extract_pages_markdown_mem,
@@ -92,6 +94,15 @@ pub struct Page {
     pub needs_vision: bool,
     /// The page's Markdown contains a table, so a reader should not reflow it.
     pub has_table: bool,
+    /// Characters of extracted text on this page that a reader cannot see
+    /// (43): clip-only/invisible render modes away from any image, white fill
+    /// away from any image, or glyphs under 1 pt. Such text still reaches the
+    /// model, which makes it the classic prompt-injection carrier, so the
+    /// agent tools can warn about it. An OCR text layer over a scanned image
+    /// is invisible by design and is not counted. Zero when none, and on
+    /// documents past `POSITIONS_PAGE_LIMIT` pages, where no positions are read.
+    #[serde(default)]
+    pub hidden_text_chars: u32,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
@@ -166,7 +177,6 @@ fn map_err(e: impl std::fmt::Display) -> String {
     format!("PDF read failed: {e}")
 }
 
-
 /// A box large enough to cover any page, for whole-page region extraction.
 const WHOLE_PAGE: [f32; 4] = [0.0, 0.0, 20_000.0, 20_000.0];
 
@@ -230,7 +240,11 @@ fn recover_blank_pages(bytes: &[u8], blank: &[usize]) -> Vec<(usize, String)> {
         if let Some(md) = table_md {
             let filtered = strip_duplicate_table_lines(&text, &md);
             let prose = reflow_lines(&filtered);
-            let combined = if prose.is_empty() { md } else { format!("{prose}\n\n{md}") };
+            let combined = if prose.is_empty() {
+                md
+            } else {
+                format!("{prose}\n\n{md}")
+            };
             out.push((*slot, combined));
         } else if !text.trim().is_empty() {
             out.push((*slot, reflow_lines(&text)));
@@ -304,7 +318,10 @@ fn reflow_lines(text: &str) -> String {
             let before_hyphen = p.chars().rev().nth(1).unwrap_or(' ');
             let first = line.chars().next().unwrap_or(' ');
             let short = p.chars().count() * 10 < longest * 7;
-            let ends_sentence = matches!(p_last, '.' | '!' | '?' | ':' | '"' | '\u{201D}' | '。' | '！' | '？');
+            let ends_sentence = matches!(
+                p_last,
+                '.' | '!' | '?' | ':' | '"' | '\u{201D}' | '。' | '！' | '？'
+            );
             if ends_sentence && short {
                 out.push_str("\n\n");
             } else if p_last == '-' && before_hyphen.is_alphabetic() && first.is_lowercase() {
@@ -345,8 +362,10 @@ const RUNNING_LINE_MAX_CHARS: usize = 80;
 /// that follow, a running footer; without this the chapter vanished from the
 /// outline. If the extractor promoted a line by font size, it is structure.
 fn strip_running_lines(pages: &mut [String]) {
-    let mut first_stats: HashMap<String, (usize, bool, std::collections::HashSet<String>)> = HashMap::new();
-    let mut last_stats: HashMap<String, (usize, bool, std::collections::HashSet<String>)> = HashMap::new();
+    let mut first_stats: HashMap<String, (usize, bool, std::collections::HashSet<String>)> =
+        HashMap::new();
+    let mut last_stats: HashMap<String, (usize, bool, std::collections::HashSet<String>)> =
+        HashMap::new();
     let total_pages = pages.len();
 
     for text in pages.iter() {
@@ -356,21 +375,29 @@ fn strip_running_lines(pages: &mut [String]) {
         }
         if let Some(first) = lines.first().filter(|l| !is_structural_line(l)) {
             let (key, has_page_num) = running_key_info(first);
-            let entry = first_stats.entry(key).or_insert_with(|| (0, false, Default::default()));
+            let entry = first_stats
+                .entry(key)
+                .or_insert_with(|| (0, false, Default::default()));
             entry.0 += 1;
             entry.1 |= has_page_num;
             entry.2.insert(clean_heading(first));
         }
-        if let Some(last) = lines.last().filter(|l| !is_structural_line(l) && !is_footnote_line(l)) {
+        if let Some(last) = lines
+            .last()
+            .filter(|l| !is_structural_line(l) && !is_footnote_line(l))
+        {
             let (key, has_page_num) = running_key_info(last);
-            let entry = last_stats.entry(key).or_insert_with(|| (0, false, Default::default()));
+            let entry = last_stats
+                .entry(key)
+                .or_insert_with(|| (0, false, Default::default()));
             entry.0 += 1;
             entry.1 |= has_page_num;
             entry.2.insert(clean_heading(last));
         }
     }
 
-    let repeats = |stats: &HashMap<String, (usize, bool, std::collections::HashSet<String>)>, line: &str| {
+    let repeats = |stats: &HashMap<String, (usize, bool, std::collections::HashSet<String>)>,
+                   line: &str| {
         if is_structural_line(line) {
             return false;
         }
@@ -442,7 +469,9 @@ fn running_key_info(line: &str) -> (String, bool) {
         .next()
         .is_some_and(|c| c.is_ascii_digit() || c == '(')
     {
-        let rest = trimmed.trim_start_matches('(').trim_start_matches(|c: char| c.is_ascii_digit());
+        let rest = trimmed
+            .trim_start_matches('(')
+            .trim_start_matches(|c: char| c.is_ascii_digit());
         if rest.starts_with(". ") || rest.starts_with(") ") {
             return (trimmed.to_string(), false);
         }
@@ -473,7 +502,7 @@ fn running_key_info(line: &str) -> (String, bool) {
         if matches!(tok, "page" | "p." | "pg." | "seite")
             && i + 1 < tokens.len()
             && tokens[i + 1].chars().all(|c| c.is_ascii_digit())
-            && !tokens.iter().any(|w| *w == "line")
+            && !tokens.contains(&"line")
         {
             norm_tokens.push(tok.to_string());
             norm_tokens.push("#".to_string());
@@ -641,7 +670,9 @@ const TEX_ACCENTS: &[(char, char, char)] = &[
 ];
 
 fn compose_tex_accents(input: &str) -> String {
-    if !input.contains(['\u{00B4}', '`', '\u{00A8}', '\u{02C6}', '\u{02DC}', '\u{02C7}', '\u{00B8}']) {
+    if !input.contains([
+        '\u{00B4}', '`', '\u{00A8}', '\u{02C6}', '\u{02DC}', '\u{02C7}', '\u{00B8}',
+    ]) {
         return input.to_string();
     }
     let chars: Vec<char> = input.chars().collect();
@@ -658,7 +689,9 @@ fn compose_tex_accents(input: &str) -> String {
         }
         if let Some(next) = chars.get(i + 1) {
             if c != '`' || prev_letter {
-                if let Some(&(_, _, composed)) = TEX_ACCENTS.iter().find(|(a, b, _)| *a == c && b == next) {
+                if let Some(&(_, _, composed)) =
+                    TEX_ACCENTS.iter().find(|(a, b, _)| *a == c && b == next)
+                {
                     out.push(composed);
                     i += 2;
                     continue;
@@ -703,10 +736,7 @@ fn rejoin_soft_hyphen_wraps(input: &str) -> String {
                     j += 1;
                 }
                 let had_ws = j > i + 1;
-                if j < chars.len()
-                    && chars[j].is_lowercase()
-                    && (c == '\u{00AD}' || had_ws)
-                {
+                if j < chars.len() && chars[j].is_lowercase() && (c == '\u{00AD}' || had_ws) {
                     i = j;
                     continue;
                 }
@@ -733,9 +763,7 @@ fn split_md_row(line: &str) -> Option<Vec<&str>> {
 fn is_md_delimiter_row(cells: &[&str]) -> bool {
     !cells.is_empty()
         && cells.iter().all(|c| {
-            !c.is_empty()
-                && c.contains("---")
-                && c.chars().all(|ch| matches!(ch, '-' | ':' | ' '))
+            !c.is_empty() && c.contains("---") && c.chars().all(|ch| matches!(ch, '-' | ':' | ' '))
         })
 }
 
@@ -747,10 +775,13 @@ fn looks_like_table_caption(cell: &str) -> bool {
     }
     if let Some(rest) = plain.trim_start().strip_prefix('表') {
         let rest = rest.trim_start();
-        return rest
-            .chars()
-            .next()
-            .is_some_and(|c| c.is_ascii_digit() || matches!(c, '一' | '二' | '三' | '四' | '五' | '六' | '七' | '八' | '九' | '十'));
+        return rest.chars().next().is_some_and(|c| {
+            c.is_ascii_digit()
+                || matches!(
+                    c,
+                    '一' | '二' | '三' | '四' | '五' | '六' | '七' | '八' | '九' | '十'
+                )
+        });
     }
     false
 }
@@ -914,16 +945,11 @@ fn repair_booktabs_captions(md: &str) -> String {
                                 .filter(|s| !s.is_empty())
                                 .collect::<Vec<_>>()
                                 .join(" ");
-                            let caption = [
-                                "Table",
-                                num_tok.trim(),
-                                mid.as_str(),
-                                rest0.trim(),
-                            ]
-                            .into_iter()
-                            .filter(|s| !s.is_empty())
-                            .collect::<Vec<_>>()
-                            .join(" ");
+                            let caption = ["Table", num_tok.trim(), mid.as_str(), rest0.trim()]
+                                .into_iter()
+                                .filter(|s| !s.is_empty())
+                                .collect::<Vec<_>>()
+                                .join(" ");
                             out.push(String::new());
                             out.push(caption);
                             in_table_data = false;
@@ -1055,12 +1081,17 @@ struct LopdfMeta {
     has_struct_tree: bool,
 }
 
+/// A page's two-column blocks: `(interleaved, separated)` Markdown line pairs.
+type ColumnBlocks = Vec<(Vec<String>, Vec<String>)>;
+
 struct PositionsData {
     by_page: HashMap<u32, Vec<TextItemRect>>,
     mcid_runs: Vec<(u32, i64, String)>,
     links: Vec<Link>,
     figures: Vec<Figure>,
-    two_col_blocks: HashMap<u32, Vec<(Vec<String>, Vec<String>)>>,
+    two_col_blocks: HashMap<u32, ColumnBlocks>,
+    /// Per page, characters a reader cannot see (`Page::hidden_text_chars`).
+    hidden_chars: HashMap<u32, u32>,
 }
 
 const MAX_CACHED_PDFS: usize = 2;
@@ -1114,11 +1145,7 @@ fn insert_cached_pdf(entry: Arc<CachedPdf>) {
         guard.pop();
     }
     while guard.len() > 1
-        && guard
-            .iter()
-            .map(|c| c.bytes.len() as u64)
-            .sum::<u64>()
-            > doc_check::MAX_DOCUMENT_BYTES
+        && guard.iter().map(|c| c.bytes.len() as u64).sum::<u64>() > doc_check::MAX_DOCUMENT_BYTES
     {
         guard.pop();
     }
@@ -1288,7 +1315,10 @@ fn read_with_stamp(path: &str) -> Result<(PdfCacheKey, String, Vec<u8>), String>
 pub fn cached_stamp(path: &str) -> Option<String> {
     let canon = doc_check::clean_path_key(Path::new(path));
     let unlocked = doc_check::has_unlocked_session(&canon);
-    lock_unpoisoned(&ACTIVE_PDF).iter().find(|c| c.key.0 == canon && c.key.3 == unlocked).map(|c| c.stamp.clone())
+    lock_unpoisoned(&ACTIVE_PDF)
+        .iter()
+        .find(|c| c.key.0 == canon && c.key.3 == unlocked)
+        .map(|c| c.stamp.clone())
 }
 
 fn get_or_load_pdf(path: &str) -> Result<Arc<CachedPdf>, String> {
@@ -1348,7 +1378,10 @@ fn get_or_load_pdf_for_stamp(
     if loaded.stamp != exp {
         return Err(doc_check::coded(
             doc_check::PDF_CHANGED,
-            format!("document changed on disk (expected {exp}, found {})", loaded.stamp),
+            format!(
+                "document changed on disk (expected {exp}, found {})",
+                loaded.stamp
+            ),
         ));
     }
     Ok(loaded)
@@ -1356,7 +1389,8 @@ fn get_or_load_pdf_for_stamp(
 
 impl CachedPdf {
     fn lopdf_meta(&self) -> &LopdfMeta {
-        self.lopdf_meta.get_or_init(|| parse_lopdf_meta(&self.bytes))
+        self.lopdf_meta
+            .get_or_init(|| parse_lopdf_meta(&self.bytes))
     }
 
     fn positions(&self) -> Result<&PositionsData, String> {
@@ -1421,14 +1455,18 @@ fn collect_name_tree_dests(
     };
     if let Ok(names_obj) = dict.get(b"Names") {
         let arr = match names_obj {
-            lopdf::Object::Reference(id) => doc.get_object(*id).ok().and_then(|o| o.as_array().ok()),
+            lopdf::Object::Reference(id) => {
+                doc.get_object(*id).ok().and_then(|o| o.as_array().ok())
+            }
             lopdf::Object::Array(a) => Some(a),
             _ => None,
         };
         if let Some(arr) = arr {
             for pair in arr.chunks_exact(2) {
                 if let Some(name) = pdf_string_text(&pair[0]) {
-                    if let Some(p) = resolve_dest_value(doc, &pair[1], obj_to_page, page_count, None) {
+                    if let Some(p) =
+                        resolve_dest_value(doc, &pair[1], obj_to_page, page_count, None)
+                    {
                         out.insert(name, p);
                     }
                 }
@@ -1437,7 +1475,9 @@ fn collect_name_tree_dests(
     }
     if let Ok(kids_obj) = dict.get(b"Kids") {
         let arr = match kids_obj {
-            lopdf::Object::Reference(id) => doc.get_object(*id).ok().and_then(|o| o.as_array().ok()),
+            lopdf::Object::Reference(id) => {
+                doc.get_object(*id).ok().and_then(|o| o.as_array().ok())
+            }
             lopdf::Object::Array(a) => Some(a),
             _ => None,
         };
@@ -1457,7 +1497,15 @@ fn resolve_dest_value(
     named_dests: Option<&HashMap<String, u32>>,
 ) -> Option<u32> {
     let mut visited = std::collections::HashSet::new();
-    resolve_dest_value_bounded(doc, val, obj_to_page, page_count, named_dests, 0, &mut visited)
+    resolve_dest_value_bounded(
+        doc,
+        val,
+        obj_to_page,
+        page_count,
+        named_dests,
+        0,
+        &mut visited,
+    )
 }
 
 fn resolve_dest_value_bounded(
@@ -1568,15 +1616,18 @@ fn annot_rect(doc: &lopdf::Document, dict: &lopdf::Dictionary) -> Option<Rect> {
     let y = y0.min(y1);
     let width = (x1 - x0).abs();
     let height = (y1 - y0).abs();
-    (width > 0.0 && height > 0.0).then_some(Rect { x, y, width, height })
+    (width > 0.0 && height > 0.0).then_some(Rect {
+        x,
+        y,
+        width,
+        height,
+    })
 }
 
 fn parse_lopdf_meta(bytes: &[u8]) -> LopdfMeta {
-    let Ok(mut doc) = lopdf::Document::load_mem_with_options(
-        bytes,
-        bounded_load_options(Some(String::new())),
-    )
-    .or_else(|_| lopdf::Document::load_mem_with_options(bytes, bounded_load_options(None)))
+    let Ok(mut doc) =
+        lopdf::Document::load_mem_with_options(bytes, bounded_load_options(Some(String::new())))
+            .or_else(|_| lopdf::Document::load_mem_with_options(bytes, bounded_load_options(None)))
     else {
         return LopdfMeta {
             origins: Vec::new(),
@@ -1587,9 +1638,7 @@ fn parse_lopdf_meta(bytes: &[u8]) -> LopdfMeta {
     if doc.is_encrypted() {
         let _ = doc.decrypt("");
     }
-    let has_struct_tree = doc
-        .catalog()
-        .is_ok_and(|cat| cat.has(b"StructTreeRoot"));
+    let has_struct_tree = doc.catalog().is_ok_and(|cat| cat.has(b"StructTreeRoot"));
     let pages: BTreeMap<u32, lopdf::ObjectId> = doc.get_pages();
     let page_count = pages.len() as u32;
     let origins: Vec<(f32, f32)> = pages.values().map(|&id| visible_origin(&doc, id)).collect();
@@ -1611,9 +1660,11 @@ fn parse_lopdf_meta(bytes: &[u8]) -> LopdfMeta {
         };
         let annots = match page_dict.get(b"Annots") {
             Ok(lopdf::Object::Array(a)) => Some(a.clone()),
-            Ok(lopdf::Object::Reference(id)) => {
-                doc.get_object(*id).ok().and_then(|o| o.as_array().ok()).cloned()
-            }
+            Ok(lopdf::Object::Reference(id)) => doc
+                .get_object(*id)
+                .ok()
+                .and_then(|o| o.as_array().ok())
+                .cloned(),
             _ => None,
         };
         let Some(annots) = annots else { continue };
@@ -1632,10 +1683,9 @@ fn parse_lopdf_meta(bytes: &[u8]) -> LopdfMeta {
             let Some(rect) = annot_rect(&doc, dict) else {
                 continue;
             };
-            let mut target_page = dict
-                .get(b"Dest")
-                .ok()
-                .and_then(|d| resolve_dest_value(&doc, d, &obj_to_page, page_count, Some(&named_dests)));
+            let mut target_page = dict.get(b"Dest").ok().and_then(|d| {
+                resolve_dest_value(&doc, d, &obj_to_page, page_count, Some(&named_dests))
+            });
             if target_page.is_none() {
                 if let Ok(action_obj) = dict.get(b"A") {
                     let action_dict = match action_obj {
@@ -1647,7 +1697,13 @@ fn parse_lopdf_meta(bytes: &[u8]) -> LopdfMeta {
                         let subtype = ad.get(b"S").ok().and_then(|o| o.as_name().ok());
                         if subtype == Some(b"GoTo") {
                             target_page = ad.get(b"D").ok().and_then(|d| {
-                                resolve_dest_value(&doc, d, &obj_to_page, page_count, Some(&named_dests))
+                                resolve_dest_value(
+                                    &doc,
+                                    d,
+                                    &obj_to_page,
+                                    page_count,
+                                    Some(&named_dests),
+                                )
                             });
                         } else if subtype == Some(b"URI") {
                             if let Some(uri) = ad.get(b"URI").ok().and_then(pdf_string_text) {
@@ -1678,13 +1734,13 @@ fn parse_lopdf_meta(bytes: &[u8]) -> LopdfMeta {
 }
 
 /// Detect and reorder borderless two-column blocks (e.g. side-by-side contract
-/// signature blocks) where >=3 consecutive row-pairs share baselines across a
-/// >=40pt empty gutter (`L0 R0 L1 R1 L2 R2` → `L0 L1 L2 R0 R1 R2`), returning
+/// signature blocks) where at least 3 consecutive row-pairs share baselines
+/// across an empty gutter of at least 40pt (`L0 R0 L1 R1 L2 R2` → `L0 L1 L2 R0 R1 R2`), returning
 /// the column-separated Markdown replacement pairs `(interleaved, separated)` per page.
 fn reorder_two_column_blocks(
     by_page: &mut HashMap<u32, Vec<TextItemRect>>,
-) -> HashMap<u32, Vec<(Vec<String>, Vec<String>)>> {
-    let mut blocks_by_page: HashMap<u32, Vec<(Vec<String>, Vec<String>)>> = HashMap::new();
+) -> HashMap<u32, ColumnBlocks> {
+    let mut blocks_by_page: HashMap<u32, ColumnBlocks> = HashMap::new();
     for (&page, items) in by_page.iter_mut() {
         let mut i = 0;
         while i + 5 < items.len() {
@@ -1696,8 +1752,17 @@ fn reorder_two_column_blocks(
             // there both columns must be lines of prose set justified, as tables and diagram labels are not (v31.4).
             let narrow = |g: f32, h: f32| g >= (h * 0.8).max(6.0) && g < 40.0;
             let prose = l0.rect.width >= 100.0 && r0.rect.width >= 100.0;
-            let min_gutter0 = if prose && narrow(gutter0, l0.rect.height) { 0.0 } else { 40.0 };
-            if !same_row0 || gutter0 < min_gutter0 || gutter0 <= 0.0 || l0.rect.width > 280.0 || r0.rect.width > 280.0 {
+            let min_gutter0 = if prose && narrow(gutter0, l0.rect.height) {
+                0.0
+            } else {
+                40.0
+            };
+            if !same_row0
+                || gutter0 < min_gutter0
+                || gutter0 <= 0.0
+                || l0.rect.width > 280.0
+                || r0.rect.width > 280.0
+            {
                 i += 1;
                 continue;
             }
@@ -1726,7 +1791,12 @@ fn reorder_two_column_blocks(
                 pairs += 1;
             }
             let justified = |side: usize| {
-                let edges: Vec<f32> = (0..pairs).map(|k| { let r = &items[i + k * 2 + side].rect; r.x + r.width }).collect();
+                let edges: Vec<f32> = (0..pairs)
+                    .map(|k| {
+                        let r = &items[i + k * 2 + side].rect;
+                        r.x + r.width
+                    })
+                    .collect();
                 let max = edges.iter().cloned().fold(f32::MIN, f32::max);
                 edges.iter().filter(|&&e| max - e <= 2.0).count() * 3 >= pairs * 2
             };
@@ -1746,7 +1816,10 @@ fn reorder_two_column_blocks(
                 for (offset, it) in left_items.into_iter().chain(right_items).enumerate() {
                     items[i + offset] = it;
                 }
-                blocks_by_page.entry(page).or_default().push((left_texts, right_texts));
+                blocks_by_page
+                    .entry(page)
+                    .or_default()
+                    .push((left_texts, right_texts));
                 i += pairs * 2;
             } else {
                 i += 1;
@@ -1814,10 +1887,105 @@ fn unturn(turn: Turn, x: f32, y: f32, w: f32, h: f32) -> (f32, f32, f32, f32) {
 
 fn page_turns(items: &[pdf_inspector::types::TextItem]) -> HashMap<u32, Turn> {
     let mut by_page: HashMap<u32, Vec<(f32, f32, f32, f32)>> = HashMap::new();
-    for item in items.iter().filter(|i| matches!(i.item_type, ItemType::Text) && !i.text.trim().is_empty()) {
-        by_page.entry(item.page).or_default().push((item.x, item.y, item.width, item.height));
+    for item in items
+        .iter()
+        .filter(|i| matches!(i.item_type, ItemType::Text) && !i.text.trim().is_empty())
+    {
+        by_page
+            .entry(item.page)
+            .or_default()
+            .push((item.x, item.y, item.width, item.height));
     }
-    by_page.into_iter().map(|(page, rects)| (page, page_turn(rects.into_iter()))).collect()
+    by_page
+        .into_iter()
+        .map(|(page, rects)| (page, page_turn(rects.into_iter())))
+        .collect()
+}
+
+/// Why a run of text cannot be seen on the page.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Invisibility {
+    /// Render mode 3 (neither fill nor stroke) or 7 (clip only).
+    NotPainted,
+    /// Filled near-white: invisible on the white page it is usually on.
+    WhiteFill,
+    /// Glyphs under 1 pt: there, but too small for anyone to read.
+    Tiny,
+}
+
+/// A text run a reader cannot see, before the image check.
+struct HiddenRun {
+    page: u32,
+    rect: Rect,
+    chars: u32,
+    reason: Invisibility,
+}
+
+/// Rendered em size under which text cannot be read (points).
+const TINY_TEXT_PT: f32 = 1.0;
+/// Each of red, green and blue at or above this reads as white fill.
+const WHITE_FILL_MIN: u8 = 245;
+
+/// Whether `item`'s glyphs are invisible to a reader, and why. Only text that
+/// extraction returned is judged — it is what reaches the model.
+fn invisibility(item: &pdf_inspector::types::TextItem) -> Option<Invisibility> {
+    let mode = item.render_mode;
+    if matches!(mode, Some(3 | 7)) {
+        return Some(Invisibility::NotPainted);
+    }
+    // Rendered em: the box height for horizontal text, its width for a run
+    // turned a quarter (where `height` is the advance).
+    let quarter = (45.0..135.0).contains(&item.rotation) || (225.0..315.0).contains(&item.rotation);
+    let em = if quarter { item.width } else { item.height };
+    if em > 0.0 && em < TINY_TEXT_PT {
+        return Some(Invisibility::Tiny);
+    }
+    let fills = matches!(mode, None | Some(0 | 2 | 4 | 6));
+    // Stroked too (2, 6): a coloured outline shows even with a white fill.
+    let stroked_visibly = matches!(mode, Some(2 | 6))
+        && item
+            .stroke_color
+            .is_some_and(|c| c.iter().any(|&v| v < WHITE_FILL_MIN));
+    if fills
+        && !stroked_visibly
+        && item
+            .fill_color
+            .is_some_and(|c| c.iter().all(|&v| v >= WHITE_FILL_MIN))
+    {
+        return Some(Invisibility::WhiteFill);
+    }
+    None
+}
+
+/// Whether `a` lies mostly (more than half its area) over `b`.
+fn mostly_over(a: &Rect, b: &Rect) -> bool {
+    let x1 = a.x.max(b.x);
+    let y1 = a.y.max(b.y);
+    let x2 = (a.x + a.width).min(b.x + b.width);
+    let y2 = (a.y + a.height).min(b.y + b.height);
+    let area = a.width.max(0.0) * a.height.max(0.0);
+    if area <= 0.0 {
+        // A run with no extent is over the image its origin is in.
+        return a.x >= b.x && a.x <= b.x + b.width && a.y >= b.y && a.y <= b.y + b.height;
+    }
+    x2 > x1 && y2 > y1 && (x2 - x1) * (y2 - y1) * 2.0 > area
+}
+
+/// Hidden characters per page. Unpainted or white text over an image is not
+/// counted: an OCR text layer over a scanned page is unpainted by design, and
+/// white lettering over a dark photo is visible. Tiny text always counts.
+fn hidden_text_chars(runs: &[HiddenRun], figures: &[Figure]) -> HashMap<u32, u32> {
+    let mut out: HashMap<u32, u32> = HashMap::new();
+    for run in runs {
+        let over_image = run.reason != Invisibility::Tiny
+            && figures
+                .iter()
+                .any(|f| f.page == run.page && mostly_over(&run.rect, &f.rect));
+        if !over_image {
+            *out.entry(run.page).or_default() += run.chars;
+        }
+    }
+    out
 }
 
 fn build_positions_data(bytes: &[u8], meta: &LopdfMeta) -> Result<PositionsData, String> {
@@ -1828,12 +1996,18 @@ fn build_positions_data(bytes: &[u8], meta: &LopdfMeta) -> Result<PositionsData,
     let mut links = Vec::new();
     let mut links_by_page: HashMap<u32, Vec<(String, f32, f32)>> = HashMap::new();
     let mut figures = Vec::new();
+    let mut hidden_candidates: Vec<HiddenRun> = Vec::new();
 
     for item in items {
         let (dx, dy) = origin_of(&meta.origins, item.page);
         let turn = turns.get(&item.page).copied().unwrap_or(Turn::None);
         let (x, y, width, height) = unturn(turn, item.x, item.y, item.width, item.height);
-        let rect = Rect { x: x + dx, y: y + dy, width, height };
+        let rect = Rect {
+            x: x + dx,
+            y: y + dy,
+            width,
+            height,
+        };
         if let Some(mcid) = item.mcid {
             mcid_runs.push((item.page, mcid, item.text.clone()));
         }
@@ -1863,6 +2037,17 @@ fn build_positions_data(bytes: &[u8], meta: &LopdfMeta) -> Result<PositionsData,
                 }
             }
             ItemType::Text => {
+                if let Some(reason) = invisibility(&item) {
+                    let chars = item.text.chars().filter(|c| !c.is_whitespace()).count() as u32;
+                    if chars > 0 {
+                        hidden_candidates.push(HiddenRun {
+                            page: item.page,
+                            rect,
+                            chars,
+                            reason,
+                        });
+                    }
+                }
                 if !item.text.trim().is_empty() && item.width > 0.0 && item.height > 0.0 {
                     by_page.entry(item.page).or_default().push(TextItemRect {
                         text: compose_tex_accents(&item.text),
@@ -1895,6 +2080,7 @@ fn build_positions_data(bytes: &[u8], meta: &LopdfMeta) -> Result<PositionsData,
     }
 
     let two_col_blocks = reorder_two_column_blocks(&mut by_page);
+    let hidden_chars = hidden_text_chars(&hidden_candidates, &figures);
 
     Ok(PositionsData {
         by_page,
@@ -1902,6 +2088,7 @@ fn build_positions_data(bytes: &[u8], meta: &LopdfMeta) -> Result<PositionsData,
         links,
         figures,
         two_col_blocks,
+        hidden_chars,
     })
 }
 
@@ -2025,7 +2212,10 @@ fn link_context(link: &Link, page_items: &[TextItemRect]) -> String {
     let Some((_, text)) = best else {
         return String::new();
     };
-    let cleaned = clean_heading(text).split_whitespace().collect::<Vec<_>>().join(" ");
+    let cleaned = clean_heading(text)
+        .split_whitespace()
+        .collect::<Vec<_>>()
+        .join(" ");
     if cleaned.chars().count() <= LINK_CONTEXT_MAX_CHARS {
         return cleaned;
     }
@@ -2047,6 +2237,54 @@ fn covered_share(link: &Rect, line: &Rect) -> f32 {
         return 0.0;
     }
     ((x2 - x1) * (y2 - y1)) / area
+}
+
+/// Replacement characters on a page at or above which it is a candidate for
+/// garbled text, and the share of its non-space characters they must be: a
+/// stray symbol in a body of good text keeps its page.
+const GARBLED_MIN_REPLACEMENTS: usize = 4;
+const GARBLED_MIN_SHARE: f32 = 0.05;
+
+fn is_garbled_text(text: &str) -> bool {
+    let replacements = text.chars().filter(|&c| c == '\u{fffd}').count();
+    if replacements < GARBLED_MIN_REPLACEMENTS {
+        return false;
+    }
+    let visible = text.chars().filter(|c| !c.is_whitespace()).count().max(1);
+    replacements as f32 >= visible as f32 * GARBLED_MIN_SHARE
+}
+
+/// 0-based slots of pages whose text is garbled by ToUnicode gaps (43).
+///
+/// pdf-inspector (1.23+) reports, per font, the codes its CMap could not map
+/// (`PdfProcessResult::cmap_gaps`); those come out as U+FFFD. Only pages whose
+/// Markdown is dense with U+FFFD are candidates, and only they are analysed
+/// (`ProcessMode::Analyze`, no Markdown) — the gap report confirms the cause
+/// before a page's text is traded for OCR. Gaps read from neighbouring codes
+/// (`interpolated`) are not garbled text.
+fn garbled_pages(bytes: &[u8], texts: &[String]) -> std::collections::HashSet<usize> {
+    let candidates: Vec<usize> = texts
+        .iter()
+        .enumerate()
+        .filter(|(_, t)| is_garbled_text(t))
+        .map(|(i, _)| i)
+        .collect();
+    if candidates.is_empty() {
+        return std::collections::HashSet::new();
+    }
+    let options = pdf_inspector::PdfOptions::new()
+        .mode(pdf_inspector::ProcessMode::Analyze)
+        .pages(candidates.iter().map(|&i| i as u32 + 1));
+    let confirmed =
+        std::panic::catch_unwind(|| pdf_inspector::process_pdf_mem_with_options(bytes, options))
+            .ok()
+            .and_then(Result::ok)
+            .is_some_and(|r| r.cmap_gaps.iter().any(|g| g.unmapped > 0));
+    if confirmed {
+        candidates.into_iter().collect()
+    } else {
+        std::collections::HashSet::new()
+    }
 }
 
 /// Parse a PDF once and return everything PageWise needs from it.
@@ -2089,6 +2327,7 @@ pub fn open_document(path: &str) -> Result<DocumentModel, String> {
                 text: String::new(),
                 needs_vision: !no_text_pages.contains(&page),
                 has_table: false,
+                hidden_text_chars: 0,
             })
             .collect();
         return Ok(DocumentModel {
@@ -2151,8 +2390,16 @@ pub fn open_document(path: &str) -> Result<DocumentModel, String> {
     });
 
     let (mut texts, ocr_reasons) = extracted_res?;
+    // Pages whose text is garbled by fonts lacking ToUnicode entries go to
+    // OCR like a scan (43): the codes no CMap could read surface as U+FFFD.
+    let garbled = garbled_pages(&cached.bytes, &texts);
+    for &slot in &garbled {
+        texts[slot].clear();
+    }
+    let mut hidden_chars: HashMap<u32, u32> = HashMap::new();
     if approx_pages <= POSITIONS_PAGE_LIMIT {
         if let Ok(pos) = cached.positions() {
+            hidden_chars.clone_from(&pos.hidden_chars);
             for (&pnum, blocks) in &pos.two_col_blocks {
                 let idx = (pnum.saturating_sub(1)) as usize;
                 if idx >= texts.len() || has_table(&texts[idx]) {
@@ -2179,10 +2426,12 @@ pub fn open_document(path: &str) -> Result<DocumentModel, String> {
                     || figure_pages.contains(&page_num);
                 Page {
                     page: page_num,
-                    needs_vision: text.is_empty()
-                        && has_visual_signal
-                        && !no_text_pages.contains(&page_num),
+                    needs_vision: garbled.contains(&i)
+                        || (text.is_empty()
+                            && has_visual_signal
+                            && !no_text_pages.contains(&page_num)),
                     has_table: has_table(&text),
+                    hidden_text_chars: hidden_chars.get(&page_num).copied().unwrap_or(0),
                     text,
                 }
             })
@@ -2216,7 +2465,12 @@ pub(crate) fn visible_box(doc: &lopdf::Document, page: lopdf::ObjectId) -> [f32;
     let crop = inherited_box(doc, page, b"CropBox");
     const LETTER: [f32; 4] = [0.0, 0.0, 612.0, 792.0];
     let intersect = |a: [f32; 4], b: [f32; 4]| -> Option<[f32; 4]> {
-        let r = [a[0].max(b[0]), a[1].max(b[1]), a[2].min(b[2]), a[3].min(b[3])];
+        let r = [
+            a[0].max(b[0]),
+            a[1].max(b[1]),
+            a[2].min(b[2]),
+            a[3].min(b[3]),
+        ];
         (r[2] > r[0] && r[3] > r[1]).then_some(r)
     };
     match (media, crop) {
@@ -2256,7 +2510,12 @@ fn inherited_box(doc: &lopdf::Document, page: lopdf::ObjectId, key: &[u8]) -> Op
             if let Some(array) = array {
                 let v: Vec<f32> = array.iter().filter_map(number).collect();
                 if v.len() >= 4 && v[..4].iter().all(|x| x.is_finite()) {
-                    let b = [v[0].min(v[2]), v[1].min(v[3]), v[0].max(v[2]), v[1].max(v[3])];
+                    let b = [
+                        v[0].min(v[2]),
+                        v[1].min(v[3]),
+                        v[0].max(v[2]),
+                        v[1].max(v[3]),
+                    ];
                     if b[2] > b[0] && b[3] > b[1] {
                         return Some(b);
                     }
@@ -2367,7 +2626,15 @@ fn large_page_text_items(cached: &CachedPdf, page: u32) -> Result<Vec<TextItemRe
         })
         .map(|item| {
             let (x, y, width, height) = unturn(turn, item.x, item.y, item.width, item.height);
-            TextItemRect { text: compose_tex_accents(&item.text), rect: Rect { x: x + dx, y: y + dy, width, height } }
+            TextItemRect {
+                text: compose_tex_accents(&item.text),
+                rect: Rect {
+                    x: x + dx,
+                    y: y + dy,
+                    width,
+                    height,
+                },
+            }
         })
         .collect();
     let mut by_page = HashMap::from([(page, page_items)]);
@@ -2404,19 +2671,35 @@ pub fn extract_region(path: &str, page: u32, rect: Rect) -> Result<RegionText, S
  * was spliced in or left out.
  */
 fn quotable_table(md: &str, text: &str) -> bool {
-    let rows: Vec<&str> = md.lines().map(str::trim).filter(|l| l.starts_with('|')).collect();
+    let rows: Vec<&str> = md
+        .lines()
+        .map(str::trim)
+        .filter(|l| l.starts_with('|'))
+        .collect();
     let is_rule = |l: &str| l.chars().all(|c| matches!(c, '|' | '-' | ':' | ' '));
     let body: Vec<Vec<&str>> = rows
         .iter()
         .filter(|l| !is_rule(l))
         .map(|l| {
             let inner = l.strip_prefix('|').unwrap_or(l);
-            inner.strip_suffix('|').unwrap_or(inner).split('|').map(str::trim).collect()
+            inner
+                .strip_suffix('|')
+                .unwrap_or(inner)
+                .split('|')
+                .map(str::trim)
+                .collect()
         })
         .collect();
-    let cells: Vec<&str> = body.iter().flatten().copied().filter(|c| !c.is_empty()).collect();
+    let cells: Vec<&str> = body
+        .iter()
+        .flatten()
+        .copied()
+        .filter(|c| !c.is_empty())
+        .collect();
     // A row mostly empty is a cell that wrapped onto its own line: the table is not as printed.
-    let sparse = body.iter().any(|r| r.iter().filter(|c| !c.is_empty()).count() * 2 < r.len());
+    let sparse = body
+        .iter()
+        .any(|r| r.iter().filter(|c| !c.is_empty()).count() * 2 < r.len());
     if rows.len() < 4 || rows[0].replace(' ', "") == "|Field|Value|" || cells.is_empty() || sparse {
         return false;
     }
@@ -2426,9 +2709,15 @@ fn quotable_table(md: &str, text: &str) -> bool {
     if lens[lens.len() / 2] > 24 {
         return false;
     }
-    let with_figures = cells.iter().filter(|c| c.chars().any(|ch| ch.is_ascii_digit())).count();
+    let with_figures = cells
+        .iter()
+        .filter(|c| c.chars().any(|ch| ch.is_ascii_digit()))
+        .count();
     let chars = |s: &str| {
-        let mut v: Vec<char> = s.chars().filter(|c| !c.is_whitespace() && *c != '|').collect();
+        let mut v: Vec<char> = s
+            .chars()
+            .filter(|c| !c.is_whitespace() && *c != '|')
+            .collect();
         v.sort_unstable();
         v
     };
@@ -2449,10 +2738,15 @@ fn quotable_table(md: &str, text: &str) -> bool {
  * a run of 20 letters outside any command name.
  */
 fn reads_as_glued_prose(latex: &str, text: &str) -> bool {
-    let plain = ["<sub>", "</sub>", "<sup>", "</sup>"].iter().fold(text.to_string(), |t, tag| t.replace(tag, ""));
+    let plain = ["<sub>", "</sub>", "<sup>", "</sup>"]
+        .iter()
+        .fold(text.to_string(), |t, tag| t.replace(tag, ""));
     let mut words: Vec<(usize, usize)> = Vec::new();
     let mut start: Option<usize> = None;
-    for (i, c) in plain.char_indices().chain(std::iter::once((plain.len(), ' '))) {
+    for (i, c) in plain
+        .char_indices()
+        .chain(std::iter::once((plain.len(), ' ')))
+    {
         match (c.is_alphabetic(), start) {
             (true, None) => start = Some(i),
             (false, Some(s)) => {
@@ -2467,13 +2761,18 @@ fn reads_as_glued_prose(latex: &str, text: &str) -> bool {
     // Words a space apart, with at most prose punctuation: `ABC + DEF` is no pair (Codex on #204).
     let prose_gap = |gap: &str| {
         gap.chars().any(char::is_whitespace)
-            && gap.chars().all(|c| c.is_whitespace() || ",.;:!?'\"’”“‘()".contains(c))
+            && gap
+                .chars()
+                .all(|c| c.is_whitespace() || ",.;:!?'\"’”“‘()".contains(c))
     };
     let glued = words.windows(2).any(|w| {
         if !prose_gap(&plain[w[0].1..w[1].0]) {
             return false;
         }
-        let span: String = plain[w[0].0..w[1].1].chars().filter(|c| !c.is_whitespace()).collect();
+        let span: String = plain[w[0].0..w[1].1]
+            .chars()
+            .filter(|c| !c.is_whitespace())
+            .collect();
         latex.contains(&span)
     });
     let mut bare = String::with_capacity(latex.len());
@@ -2488,17 +2787,28 @@ fn reads_as_glued_prose(latex: &str, text: &str) -> bool {
             bare.push(c);
         }
     }
-    glued || bare.split(|c: char| !c.is_alphabetic()).any(|run| run.chars().count() >= 20)
+    glued
+        || bare
+            .split(|c: char| !c.is_alphabetic())
+            .any(|run| run.chars().count() >= 20)
 }
 
 fn quotable_latex(latex: &str, text: &str) -> bool {
     if reads_as_glued_prose(latex, text) {
         return false;
     }
-    const PLAIN: [&str; 14] = ["mathrm", "mathit", "mathbf", "mathsf", "mathtt", "text", "textrm", "textit", "textbf", "textsf", "texttt", "quad", "qquad", "hspace"];
-    let symbol = latex.chars().any(|c| "=+^_<>|∑∏∫√±×÷·≤≥≠≈≡∞∂∇∈∉⊂⊆∪∩→←⇒⇔∀∃".contains(c));
+    const PLAIN: [&str; 14] = [
+        "mathrm", "mathit", "mathbf", "mathsf", "mathtt", "text", "textrm", "textit", "textbf",
+        "textsf", "texttt", "quad", "qquad", "hspace",
+    ];
+    let symbol = latex
+        .chars()
+        .any(|c| "=+^_<>|∑∏∫√±×÷·≤≥≠≈≡∞∂∇∈∉⊂⊆∪∩→←⇒⇔∀∃".contains(c));
     let command = latex.split('\\').skip(1).any(|rest| {
-        let name: String = rest.chars().take_while(|c| c.is_ascii_alphabetic()).collect();
+        let name: String = rest
+            .chars()
+            .take_while(|c| c.is_ascii_alphabetic())
+            .collect();
         !name.is_empty() && !PLAIN.contains(&name.as_str())
     });
     !latex.trim().is_empty() && (symbol || command)
@@ -2613,6 +2923,7 @@ pub(crate) mod tests {
             text: text.to_string(),
             needs_vision: false,
             has_table: false,
+            hidden_text_chars: 0,
         }
     }
 
@@ -2672,7 +2983,11 @@ pub(crate) mod tests {
             "a /P element is not a heading: {titles:?}"
         );
         assert_eq!(
-            model.structure_outline.iter().map(|h| h.page).collect::<Vec<_>>(),
+            model
+                .structure_outline
+                .iter()
+                .map(|h| h.page)
+                .collect::<Vec<_>>(),
             vec![1, 2],
             "each heading is anchored to the page it is tagged on"
         );
@@ -2730,9 +3045,15 @@ pub(crate) mod tests {
         // ran these two numbers together as "1,2841,141", which reads as one
         // wrong number and produces a confidently wrong answer.
         assert!(!text.contains("1,2841,141"), "table columns collapsed");
-        assert!(text.contains("|1,284|1,141|"), "expected a markdown table row");
+        assert!(
+            text.contains("|1,284|1,141|"),
+            "expected a markdown table row"
+        );
         assert!(doc.pages[0].has_table);
-        assert!(doc.outline.iter().any(|h| h.title.contains("第三季度财务报告")));
+        assert!(doc
+            .outline
+            .iter()
+            .any(|h| h.title.contains("第三季度财务报告")));
     }
 
     #[test]
@@ -2754,7 +3075,10 @@ pub(crate) mod tests {
         assert!(doc.links.iter().all(|l| l.url.starts_with("https://")));
         assert!(doc.links.iter().all(|l| l.page == 1));
         assert!(!doc.figures.is_empty(), "expected a figure box");
-        assert!(doc.figures.iter().all(|f| f.rect.width > 0.0 && f.rect.height > 0.0));
+        assert!(doc
+            .figures
+            .iter()
+            .all(|f| f.rect.width > 0.0 && f.rect.height > 0.0));
         // The destination is nowhere in the page text — this is the only way a
         // reader of that text learns the link exists, so it must say where.
         assert!(
@@ -2768,7 +3092,12 @@ pub(crate) mod tests {
     }
 
     fn rect(x: f32, y: f32, width: f32, height: f32) -> Rect {
-        Rect { x, y, width, height }
+        Rect {
+            x,
+            y,
+            width,
+            height,
+        }
     }
 
     fn link_at(r: Rect) -> Link {
@@ -2792,7 +3121,10 @@ pub(crate) mod tests {
         let _cache = shared_cache();
         let items = vec![
             text_item(rect(0.0, 100.0, 300.0, 12.0), "the line above"),
-            text_item(rect(0.0, 80.0, 300.0, 12.0), "See <u>the spec</u> for details"),
+            text_item(
+                rect(0.0, 80.0, 300.0, 12.0),
+                "See <u>the spec</u> for details",
+            ),
         ];
         let link = link_at(rect(30.0, 81.0, 40.0, 10.0));
         // Inline markup is stripped: the context reads as a sentence.
@@ -2803,7 +3135,10 @@ pub(crate) mod tests {
     fn never_borrows_a_line_from_another_page() {
         let _cache = shared_cache();
         let mut by_page: HashMap<u32, Vec<TextItemRect>> = HashMap::new();
-        by_page.insert(2, vec![text_item(rect(0.0, 80.0, 300.0, 12.0), "on page two")]);
+        by_page.insert(
+            2,
+            vec![text_item(rect(0.0, 80.0, 300.0, 12.0), "on page two")],
+        );
         let link = link_at(rect(30.0, 81.0, 40.0, 10.0));
         let page_items = by_page.get(&link.page).map(Vec::as_slice).unwrap_or(&[]);
         assert_eq!(link_context(&link, page_items), "");
@@ -2838,31 +3173,63 @@ pub(crate) mod tests {
         let whole = extract_region(
             &path,
             1,
-            Rect { x: 0.0, y: 0.0, width: 2000.0, height: 2000.0 },
+            Rect {
+                x: 0.0,
+                y: 0.0,
+                width: 2000.0,
+                height: 2000.0,
+            },
         )
         .expect("region");
         assert!(whole.text.contains("第三季度财务报告"));
         // The whole page holds its title too: as a table the quote would lose it (v31.2).
-        assert!(whole.table.is_none(), "a region wider than its table is quoted as text");
-        let table = extract_region(&path, 1, Rect { x: 40.0, y: 100.0, width: 530.0, height: 60.0 })
-            .expect("region")
-            .table
-            .expect("expected the table to be recognized");
-        assert!(table.starts_with("|项目|") && table.contains("1,284"), "{table}");
+        assert!(
+            whole.table.is_none(),
+            "a region wider than its table is quoted as text"
+        );
+        let table = extract_region(
+            &path,
+            1,
+            Rect {
+                x: 40.0,
+                y: 100.0,
+                width: 530.0,
+                height: 60.0,
+            },
+        )
+        .expect("region")
+        .table
+        .expect("expected the table to be recognized");
+        assert!(
+            table.starts_with("|项目|") && table.contains("1,284"),
+            "{table}"
+        );
     }
 
     #[test]
     fn text_on_a_mostly_sideways_page_is_placed_on_the_page() {
         // Came back in the text's turned frame, at y = -540 or x = -720: highlights off the page (v31.4).
         let _cache = shared_cache();
-        for (name, upright) in [("sideways-text.pdf", (72.0, 700.0)), ("sideways-text-right.pdf", (300.0, 100.0))] {
+        for (name, upright) in [
+            ("sideways-text.pdf", (72.0, 700.0)),
+            ("sideways-text-right.pdf", (300.0, 100.0)),
+        ] {
             let items = page_text_items(&fixture(name), 1).expect("items");
             for i in &items {
                 let r = &i.rect;
-                assert!(r.x >= 0.0 && r.y >= 0.0 && r.x + r.width <= 612.5 && r.y + r.height <= 792.5, "{name}: {i:?}");
+                assert!(
+                    r.x >= 0.0 && r.y >= 0.0 && r.x + r.width <= 612.5 && r.y + r.height <= 792.5,
+                    "{name}: {i:?}"
+                );
             }
-            let line = items.iter().find(|i| i.text.starts_with("Upright")).expect("upright line");
-            assert!((line.rect.x - upright.0).abs() < 1.0 && (line.rect.y - upright.1).abs() < 1.0, "{name}: {line:?}");
+            let line = items
+                .iter()
+                .find(|i| i.text.starts_with("Upright"))
+                .expect("upright line");
+            assert!(
+                (line.rect.x - upright.0).abs() < 1.0 && (line.rect.y - upright.1).abs() < 1.0,
+                "{name}: {line:?}"
+            );
             assert!(line.rect.width > line.rect.height, "{name}: {line:?}");
         }
         assert_eq!(unturn(Turn::None, 1.0, 2.0, 3.0, 4.0), (1.0, 2.0, 3.0, 4.0));
@@ -2870,11 +3237,23 @@ pub(crate) mod tests {
 
     #[test]
     fn tex_accents_set_over_their_letter_read_as_one_character() {
-        assert_eq!(compose_tex_accents("Universit\u{00B4}e de Montr\u{00B4}eal"), "Université de Montréal");
-        assert_eq!(compose_tex_accents("a na\u{00A8}\u{0131}ve r\u{00B4}esum\u{00B4}e"), "a naïve résumé");
-        assert_eq!(compose_tex_accents("gar\u{00B8}con, \u{00B8}ca, probl`eme, \u{02C7}Cech"), "garçon, ça, problème, Čech");
+        assert_eq!(
+            compose_tex_accents("Universit\u{00B4}e de Montr\u{00B4}eal"),
+            "Université de Montréal"
+        );
+        assert_eq!(
+            compose_tex_accents("a na\u{00A8}\u{0131}ve r\u{00B4}esum\u{00B4}e"),
+            "a naïve résumé"
+        );
+        assert_eq!(
+            compose_tex_accents("gar\u{00B8}con, \u{00B8}ca, probl`eme, \u{02C7}Cech"),
+            "garçon, ça, problème, Čech"
+        );
         // A backtick before a vowel outside a word, and a misused acute as an apostrophe, stay.
-        assert_eq!(compose_tex_accents("run `echo` and don\u{00B4}t"), "run `echo` and don\u{00B4}t");
+        assert_eq!(
+            compose_tex_accents("run `echo` and don\u{00B4}t"),
+            "run `echo` and don\u{00B4}t"
+        );
     }
 
     #[test]
@@ -2888,34 +3267,104 @@ pub(crate) mod tests {
         assert_eq!(&order[..3], ["L00", "L01", "L02"], "{order:?}");
         let doc = open_document(&path).expect("doc");
         let text = &doc.pages[0].text;
-        assert!(text.find("L11").unwrap() < text.find("R00").unwrap(), "{text}");
+        assert!(
+            text.find("L11").unwrap() < text.find("R00").unwrap(),
+            "{text}"
+        );
     }
 
     #[test]
     fn prose_set_in_a_tex_font_is_never_quoted_as_a_formula() {
         // CMR10 is a math font to the math reader: the line came back as `$However,thesesystems…$` (v31.3).
         let _cache = shared_cache();
-        let line = extract_region(&fixture("latex-prose.pdf"), 1, Rect { x: 60.0, y: 80.0, width: 400.0, height: 16.0 }).expect("region");
-        assert!(line.text.starts_with("However, these systems deliver batches"), "{}", line.text);
+        let line = extract_region(
+            &fixture("latex-prose.pdf"),
+            1,
+            Rect {
+                x: 60.0,
+                y: 80.0,
+                width: 400.0,
+                height: 16.0,
+            },
+        )
+        .expect("region");
+        assert!(
+            line.text
+                .starts_with("However, these systems deliver batches"),
+            "{}",
+            line.text
+        );
         assert_eq!(line.latex, None);
-        assert!(!quotable_latex("However,thesesystemsdeliverbatchesephemerally,", ""));
-        assert!(!quotable_latex("\\mathrm{However}\\quad\\mathit{these}", ""));
+        assert!(!quotable_latex(
+            "However,thesesystemsdeliverbatchesephemerally,",
+            ""
+        ));
+        assert!(!quotable_latex(
+            "\\mathrm{However}\\quad\\mathit{these}",
+            ""
+        ));
         // A footnote mark gives the prose a script; it is still prose (v31.4).
-        assert!(!quotable_latex("However,thesesystemsdeliverbatchesn^aephemerally,", "However, these systems deliver batches n<sup>a</sup> ephemerally,"));
-        let foot = extract_region(&fixture("latex-prose-footnote.pdf"), 1, Rect { x: 60.0, y: 80.0, width: 400.0, height: 16.0 }).expect("region");
+        assert!(!quotable_latex(
+            "However,thesesystemsdeliverbatchesn^aephemerally,",
+            "However, these systems deliver batches n<sup>a</sup> ephemerally,"
+        ));
+        let foot = extract_region(
+            &fixture("latex-prose-footnote.pdf"),
+            1,
+            Rect {
+                x: 60.0,
+                y: 80.0,
+                width: 400.0,
+                height: 16.0,
+            },
+        )
+        .expect("region");
         assert_eq!(foot.latex, None, "{:?}", foot.text);
-        assert!(quotable_latex("f(x)=\\max(0,x)", "f(x) = max(0, x) if x > 0"));
-        assert!(quotable_latex("x_{i}+y_{j}=0", "x<sub>i</sub> + y<sub>j</sub> = 0"));
-        assert!(quotable_latex("\\mathrm{Var}(X_i+Y_i)=\\mathrm{Var}(X_i)+\\mathrm{Var}(Y_i)", "Var(Xi + Yi) = Var(Xi) + Var(Yi)"));
-        assert!(quotable_latex("L_{total}=L_{data}+L_{prior}", "L<sub>total</sub> = L<sub>data</sub> + L<sub>prior</sub>"));
-        assert!(quotable_latex("\\mathrm{softmax}(s_{i})", "softmax(s<sub>i</sub>) score"));
-        assert!(quotable_latex("f(x)=0\\text{ for all }x", "f(x) = 0 for all x"));
+        assert!(quotable_latex(
+            "f(x)=\\max(0,x)",
+            "f(x) = max(0, x) if x > 0"
+        ));
+        assert!(quotable_latex(
+            "x_{i}+y_{j}=0",
+            "x<sub>i</sub> + y<sub>j</sub> = 0"
+        ));
+        assert!(quotable_latex(
+            "\\mathrm{Var}(X_i+Y_i)=\\mathrm{Var}(X_i)+\\mathrm{Var}(Y_i)",
+            "Var(Xi + Yi) = Var(Xi) + Var(Yi)"
+        ));
+        assert!(quotable_latex(
+            "L_{total}=L_{data}+L_{prior}",
+            "L<sub>total</sub> = L<sub>data</sub> + L<sub>prior</sub>"
+        ));
+        assert!(quotable_latex(
+            "\\mathrm{softmax}(s_{i})",
+            "softmax(s<sub>i</sub>) score"
+        ));
+        assert!(quotable_latex(
+            "f(x)=0\\text{ for all }x",
+            "f(x) = 0 for all x"
+        ));
         assert!(quotable_latex("ABC+DEF=G^{2}", "ABC + DEF = G<sup>2</sup>"));
         // Prose with a script, short or interleaved, is still prose.
-        assert!(!quotable_latex("Weshowthatn^2grows", "We show that n<sup>2</sup> grows"));
-        assert!(!quotable_latex("Hsooawerevaedr,etrhseeseesseyasctehmosnedeolnivlyerobnactec.hesn^a", "However, these\nso a reader"));
-        assert!(quotable_latex("\\mathrm{Cov}(X,Y)=E[XY]", "Cov(X, Y) = E[XY] Mean Var"));
-        for formula in ["E=mc^{2}", "\\frac{a}{b}", "x_{i}", "\\alpha\\beta", "a\\leq b"] {
+        assert!(!quotable_latex(
+            "Weshowthatn^2grows",
+            "We show that n<sup>2</sup> grows"
+        ));
+        assert!(!quotable_latex(
+            "Hsooawerevaedr,etrhseeseesseyasctehmosnedeolnivlyerobnactec.hesn^a",
+            "However, these\nso a reader"
+        ));
+        assert!(quotable_latex(
+            "\\mathrm{Cov}(X,Y)=E[XY]",
+            "Cov(X, Y) = E[XY] Mean Var"
+        ));
+        for formula in [
+            "E=mc^{2}",
+            "\\frac{a}{b}",
+            "x_{i}",
+            "\\alpha\\beta",
+            "a\\leq b",
+        ] {
             assert!(quotable_latex(formula, ""), "{formula}");
         }
     }
@@ -2925,15 +3374,30 @@ pub(crate) mod tests {
         // Seen on the corpus (v31.2): an invented header, justified prose split into
         // columns, a wrapped cell on a row of its own, a neighbouring column spliced in.
         let field_value = "|Field|Value|\n|---|---|\n|序号 设备名称|型号 数量 单价（元）|\n|1 数字化|HY-DR 760 2 台|";
-        assert!(!quotable_table(field_value, "序号 设备名称 型号 数量 单价（元） 1 数字化 HY-DR 760 2 台"));
+        assert!(!quotable_table(
+            field_value,
+            "序号 设备名称 型号 数量 单价（元） 1 数字化 HY-DR 760 2 台"
+        ));
         let prose = "|ed that the license for the Executable Form does not attempt|the Covered Software under Section 2.1 of this License shall|\n|---|---|\n|to limit or alter the recipients' rights in the Source Code Form|terminate.|\n|under this License.|5.3. In the event of termination under Sections 5.1 or 5.2|";
-        assert!(!quotable_table(prose, &prose.replace('|', " ").replace("---", "")));
+        assert!(!quotable_table(
+            prose,
+            &prose.replace('|', " ").replace("---", "")
+        ));
         let wrapped = "|1|数字化 X 射线摄影系|HY-DR 760|2 台|\n|---|---|---|---|\n||统|||\n|2|移动式 C 形臂|HY-C 31|1 台|";
-        assert!(!quotable_table(wrapped, "1 数字化 X 射线摄影系 统 HY-DR 760 2 台 2 移动式 C 形臂 HY-C 31 1 台"));
+        assert!(!quotable_table(
+            wrapped,
+            "1 数字化 X 射线摄影系 统 HY-DR 760 2 台 2 移动式 C 形臂 HY-C 31 1 台"
+        ));
         let table = "|项目|本期 上年同期|\n|---|---|\n|营业收入|1,284 1,141|\n|净利润|203 176|";
-        assert!(quotable_table(table, "项目 本期 上年同期 营业收入 1,284 1,141 净利润 203 176"));
+        assert!(quotable_table(
+            table,
+            "项目 本期 上年同期 营业收入 1,284 1,141 净利润 203 176"
+        ));
         // The same table, from a region that also holds the page's title: not a faithful quote.
-        assert!(!quotable_table(table, "第三季度财务报告 项目 本期 上年同期 营业收入 1,284 1,141 净利润 203 176"));
+        assert!(!quotable_table(
+            table,
+            "第三季度财务报告 项目 本期 上年同期 营业收入 1,284 1,141 净利润 203 176"
+        ));
     }
 
     #[test]
@@ -2942,7 +3406,12 @@ pub(crate) mod tests {
         let err = extract_region(
             &fixture("text-simple.pdf"),
             0,
-            Rect { x: 0.0, y: 0.0, width: 10.0, height: 10.0 },
+            Rect {
+                x: 0.0,
+                y: 0.0,
+                width: 10.0,
+                height: 10.0,
+            },
         )
         .unwrap_err();
         assert!(err.contains("1-based"));
@@ -2954,12 +3423,24 @@ pub(crate) mod tests {
         let text = "however, it became too conspicuous and dan-\ngerous for use.\nA report creeps into camp that\nJohnston is coming with fifty\nthousand men.\nThe Yankee Lookout.\nJUNE 10TH.—The heat of the sun increases.";
         let out = reflow_lines(text);
         assert!(out.contains("dangerous for use."), "{out}");
-        assert!(out.contains("camp that Johnston is coming with fifty thousand men."), "{out}");
-        assert!(out.contains("\n\nThe Yankee Lookout.\n\nJUNE 10TH"), "{out}");
+        assert!(
+            out.contains("camp that Johnston is coming with fifty thousand men."),
+            "{out}"
+        );
+        assert!(
+            out.contains("\n\nThe Yankee Lookout.\n\nJUNE 10TH"),
+            "{out}"
+        );
         // CJK lines join as they were set; a real hyphen stays.
-        assert_eq!(reflow_lines("第一行文字继续\n到第二行"), "第一行文字继续到第二行");
+        assert_eq!(
+            reflow_lines("第一行文字继续\n到第二行"),
+            "第一行文字继续到第二行"
+        );
         assert_eq!(reflow_lines("a well-\nKnown name"), "a well- Known name");
-        assert_eq!(reflow_lines("the end of it\n[Image: Im001]\n[Image: Im002]"), "the end of it");
+        assert_eq!(
+            reflow_lines("the end of it\n[Image: Im001]\n[Image: Im002]"),
+            "the end of it"
+        );
     }
 
     /// pdf-inspector after 1.17 reports positions relative to the visible box;
@@ -2978,9 +3459,21 @@ pub(crate) mod tests {
 
         let model = open_document(&fixture("cropped.pdf")).expect("open");
         let link = model.links.first().expect("link");
-        assert!((link.rect.x - 150.0).abs() < 1.0, "link x = {}", link.rect.x);
-        assert!((link.rect.y - 560.0).abs() < 1.0, "link y = {}", link.rect.y);
-        assert!(link.context.contains("A link on a cropped page"), "context = {}", link.context);
+        assert!(
+            (link.rect.x - 150.0).abs() < 1.0,
+            "link x = {}",
+            link.rect.x
+        );
+        assert!(
+            (link.rect.y - 560.0).abs() < 1.0,
+            "link y = {}",
+            link.rect.y
+        );
+        assert!(
+            link.context.contains("A link on a cropped page"),
+            "context = {}",
+            link.context
+        );
     }
 
     /// The numbers `n` of every "line n" in `text`, which "line 1" alone
@@ -3024,7 +3517,11 @@ pub(crate) mod tests {
                 .replace("revenue of 7 ", &format!("revenue of {} ", n * 7));
             assert_eq!(page.text, expected, "/Rotate {degrees}");
             let items = page_text_items(&path, n).expect("items");
-            let runs: String = items.iter().map(|i| i.text.as_str()).collect::<Vec<_>>().join("\n");
+            let runs: String = items
+                .iter()
+                .map(|i| i.text.as_str())
+                .collect::<Vec<_>>()
+                .join("\n");
             assert_eq!(numbered_lines(&runs), all, "/Rotate {degrees} runs");
         }
     }
@@ -3048,7 +3545,9 @@ pub(crate) mod tests {
         let _cache = shared_cache();
         let items = page_text_items(&fixture("cjk-table.pdf"), 1).expect("items");
         assert!(!items.is_empty());
-        assert!(items.iter().all(|i| i.rect.width > 0.0 && i.rect.height > 0.0));
+        assert!(items
+            .iter()
+            .all(|i| i.rect.width > 0.0 && i.rect.height > 0.0));
         // A table cell is its own run, which is what makes a hit locatable.
         assert!(items.iter().any(|i| i.text.contains("1,284")));
     }
@@ -3070,7 +3569,9 @@ pub(crate) mod tests {
         strip_running_lines(&mut pages);
         // Compared by words, not decoration: the same header appears both
         // underlined and bold in a real document.
-        assert!(pages.iter().all(|p| !p.contains("METRISCHE") && !p.contains("Metrische")));
+        assert!(pages
+            .iter()
+            .all(|p| !p.contains("METRISCHE") && !p.contains("Metrische")));
         assert!(pages[0].starts_with("body one"));
     }
 
@@ -3090,10 +3591,7 @@ pub(crate) mod tests {
     #[test]
     fn keeps_a_line_that_repeats_only_twice() {
         let _cache = shared_cache();
-        let mut pages = pages_of(&[
-            "Shared\nbody one\nmore",
-            "Shared\nbody two\nmore",
-        ]);
+        let mut pages = pages_of(&["Shared\nbody one\nmore", "Shared\nbody two\nmore"]);
         strip_running_lines(&mut pages);
         assert!(pages.iter().all(|p| p.contains("Shared")));
     }
@@ -3196,7 +3694,9 @@ pub(crate) mod tests {
         // looks broken rather than absent. 75 of 23,107 runs in a real
         // document have no width.
         let items = page_text_items(&fixture("form-fields.pdf"), 1).expect("items");
-        assert!(items.iter().all(|i| i.rect.width > 0.0 && i.rect.height > 0.0));
+        assert!(items
+            .iter()
+            .all(|i| i.rect.width > 0.0 && i.rect.height > 0.0));
     }
 
     #[test]
@@ -3206,7 +3706,10 @@ pub(crate) mod tests {
         // assistant can read them with no special handling.
         let doc = open_document(&fixture("form-fields.pdf")).expect("open");
         let text = &doc.pages[0].text;
-        assert!(text.contains("Ada Lovelace"), "form value missing from page text");
+        assert!(
+            text.contains("Ada Lovelace"),
+            "form value missing from page text"
+        );
         assert!(text.contains("1,284.00"));
     }
 
@@ -3223,8 +3726,13 @@ pub(crate) mod tests {
         };
         let mut doc = Document::with_version("1.7");
         let pages_id = doc.new_object_id();
-        let font = doc.add_object(dictionary! { "Type" => "Font", "Subtype" => "Type1", "BaseFont" => "Helvetica" });
-        let content = doc.add_object(Stream::new(dictionary! {}, b"BT /F1 12 Tf 72 720 Td (Contract form) Tj ET".to_vec()));
+        let font = doc.add_object(
+            dictionary! { "Type" => "Font", "Subtype" => "Type1", "BaseFont" => "Helvetica" },
+        );
+        let content = doc.add_object(Stream::new(
+            dictionary! {},
+            b"BT /F1 12 Tf 72 720 Td (Contract form) Tj ET".to_vec(),
+        ));
         let page_id = doc.new_object_id();
         let field = doc.add_object(dictionary! {
             "Type" => "Annot", "Subtype" => "Widget", "FT" => "Tx",
@@ -3236,7 +3744,12 @@ pub(crate) mod tests {
             "Contents" => content, "Annots" => vec![field.into()],
             "Resources" => dictionary! { "Font" => dictionary! { "F1" => font } },
         }));
-        doc.objects.insert(pages_id, Object::Dictionary(dictionary! { "Type" => "Pages", "Kids" => vec![page_id.into()], "Count" => 1 }));
+        doc.objects.insert(
+            pages_id,
+            Object::Dictionary(
+                dictionary! { "Type" => "Pages", "Kids" => vec![page_id.into()], "Count" => 1 },
+            ),
+        );
         let catalog = doc.add_object(dictionary! { "Type" => "Catalog", "Pages" => pages_id, "AcroForm" => dictionary! { "Fields" => vec![field.into()] } });
         doc.trailer.set("Root", catalog);
         let dir = std::env::temp_dir().join(format!("pagewise-form-utf16-{}", std::process::id()));
@@ -3246,7 +3759,11 @@ pub(crate) mod tests {
         let _cache = shared_cache();
         let opened = open_document(path.to_str().unwrap()).expect("open");
         let _ = std::fs::remove_dir_all(&dir);
-        assert!(opened.pages[0].text.contains("合同金额 1,500元"), "form value lost: {:?}", opened.pages[0].text);
+        assert!(
+            opened.pages[0].text.contains("合同金额 1,500元"),
+            "form value lost: {:?}",
+            opened.pages[0].text
+        );
     }
 
     #[test]
@@ -3294,12 +3811,20 @@ pub(crate) mod tests {
         assert_eq!(doc.page_count, 2);
         assert!(doc.pages[0].has_table, "expected pricing table on page 1");
         assert!(
-            doc.links.iter().any(|l| l.page == 1 && l.url == "pagewise-goto:2"),
+            doc.links
+                .iter()
+                .any(|l| l.page == 1 && l.url == "pagewise-goto:2"),
             "expected internal link to page 2, got {:?}",
             doc.links
         );
-        assert!(!doc.pages[0].text.ends_with("1 / 2"), "running footer should be stripped");
-        assert!(!doc.pages[1].text.ends_with("2 / 2"), "running footer should be stripped");
+        assert!(
+            !doc.pages[0].text.ends_with("1 / 2"),
+            "running footer should be stripped"
+        );
+        assert!(
+            !doc.pages[1].text.ends_with("2 / 2"),
+            "running footer should be stripped"
+        );
     }
 
     #[test]
@@ -3325,7 +3850,9 @@ pub(crate) mod tests {
         ]);
         strip_running_lines(&mut pages);
         assert!(
-            pages.iter().all(|p| p.contains("* Unaudited management figures")),
+            pages
+                .iter()
+                .all(|p| p.contains("* Unaudited management figures")),
             "asterisk footnotes must survive bottom stripping"
         );
 
@@ -3350,11 +3877,9 @@ pub(crate) mod tests {
         std::fs::copy(fixture("encrypted.pdf"), &tmp).unwrap();
         let tmp_str = tmp.to_str().unwrap();
 
-        assert!(
-            unlock_pdf(&tmp, "wrong-password")
-                .unwrap_err()
-                .starts_with(doc_check::PDF_ENCRYPTED)
-        );
+        assert!(unlock_pdf(&tmp, "wrong-password")
+            .unwrap_err()
+            .starts_with(doc_check::PDF_ENCRYPTED));
         unlock_pdf(&tmp, "secret").expect("correct password unlocks in memory");
         let doc = open_document(tmp_str).expect("unlocked PDF opens");
         assert!(doc.page_count >= 1);
@@ -3362,11 +3887,9 @@ pub(crate) mod tests {
 
         doc_check::remove_session_password(&tmp);
         evict_cached_pdf(&tmp);
-        assert!(
-            open_document(tmp_str)
-                .unwrap_err()
-                .starts_with(doc_check::PDF_ENCRYPTED)
-        );
+        assert!(open_document(tmp_str)
+            .unwrap_err()
+            .starts_with(doc_check::PDF_ENCRYPTED));
         let _ = std::fs::remove_file(&tmp);
     }
 
@@ -3416,7 +3939,8 @@ pub(crate) mod tests {
         });
         doc.trailer.set("Root", catalog_id);
 
-        let tmp = std::env::temp_dir().join(format!("pagewise-blank-sep-{}.pdf", std::process::id()));
+        let tmp =
+            std::env::temp_dir().join(format!("pagewise-blank-sep-{}.pdf", std::process::id()));
         doc.save(&tmp).unwrap();
         let model = open_document(tmp.to_str().unwrap()).expect("opens");
         assert_eq!(model.page_count, 2);
@@ -3436,10 +3960,18 @@ pub(crate) mod tests {
         let region = extract_region(
             &fixture("text-simple.pdf"),
             1,
-            Rect { x: 0.0, y: 0.0, width: 612.0, height: 792.0 },
+            Rect {
+                x: 0.0,
+                y: 0.0,
+                width: 612.0,
+                height: 792.0,
+            },
         )
         .expect("region");
-        assert!(region.latex.is_none(), "prose face must not pass the math gate");
+        assert!(
+            region.latex.is_none(),
+            "prose face must not pass the math gate"
+        );
     }
 
     #[test]
@@ -3450,7 +3982,12 @@ pub(crate) mod tests {
             let region = extract_region(
                 &rot,
                 page,
-                Rect { x: 60.0, y: 50.0, width: 450.0, height: 200.0 },
+                Rect {
+                    x: 60.0,
+                    y: 50.0,
+                    width: 450.0,
+                    height: 200.0,
+                },
             )
             .expect("rotated region");
             assert!(
@@ -3462,10 +3999,19 @@ pub(crate) mod tests {
         let cropped = extract_region(
             &fixture("cropped.pdf"),
             1,
-            Rect { x: 20.0, y: 40.0, width: 350.0, height: 150.0 },
+            Rect {
+                x: 20.0,
+                y: 40.0,
+                width: 350.0,
+                height: 150.0,
+            },
         )
         .expect("cropped region");
-        assert!(cropped.text.contains("Marker text"), "cropped = {}", cropped.text);
+        assert!(
+            cropped.text.contains("Marker text"),
+            "cropped = {}",
+            cropped.text
+        );
     }
 
     #[test]
@@ -3473,7 +4019,10 @@ pub(crate) mod tests {
         let _cache = shared_cache();
         let merged = "|序号|设备名称|型号|数量|单价（元）|小计（元）|\n|---|---|---|---|---|---|\n|1|数字化摄影|HY-DR|2 台|1,280,000.00|2,560,000.00|\n|4 合计|影像工作站及软件授权 4,368,000.00|HY-WS 9|4 套|55,000.00|220,000.00|\n\n2.2 合同价格固定。";
         let fixed = repair_booktabs_captions(merged);
-        assert!(fixed.contains("|4|影像工作站及软件授权|HY-WS 9|4 套|55,000.00|220,000.00|"), "{fixed}");
+        assert!(
+            fixed.contains("|4|影像工作站及软件授权|HY-WS 9|4 套|55,000.00|220,000.00|"),
+            "{fixed}"
+        );
         assert!(fixed.contains("|合计|4,368,000.00|||||"), "{fixed}");
 
         let swallowed = "|Trace|LRU|ARC|TinyLFU|Sieve-A|\n|---|---|---|---|---|\n|MIX|45.8|44.1|43.9|44.6|\n|Table unique bytes. Lower is better.|Byte miss|ratio (%)|at a capacity|of 2% of|\n\nHere k(o) is the size class.\n\n1:\n\n# 5 Results";
@@ -3493,8 +4042,14 @@ pub(crate) mod tests {
         open_document(&a).expect("open a");
         open_document(&b).expect("open b");
         // Both A and B stay resident in the 2-slot LRU cache!
-        assert!(cached_pdf_arc(Path::new(&a)).is_some(), "A evicted despite 2-slot LRU");
-        assert!(cached_pdf_arc(Path::new(&b)).is_some(), "B should be cached");
+        assert!(
+            cached_pdf_arc(Path::new(&a)).is_some(),
+            "A evicted despite 2-slot LRU"
+        );
+        assert!(
+            cached_pdf_arc(Path::new(&b)).is_some(),
+            "B should be cached"
+        );
 
         // Copy `text-simple.pdf` to a temp file, cache it under `stamp_v1`, then
         // overwrite it on disk: querying with `stamp_v1` still serves `stamp_v1`'s
@@ -3520,7 +4075,7 @@ pub(crate) mod tests {
     }
 
     /// The front end always pins `expectedStamp`, which used to send every
-    /// >1,000-page request down a whole-document extraction with no two-column
+    /// request for a document over 1,000 pages down a whole-document extraction with no two-column
     /// ordering. One page, from the snapshot, ordered like a small document (30.1).
     #[test]
     fn large_document_pinned_read_extracts_one_page_in_column_order() {
@@ -3531,11 +4086,17 @@ pub(crate) mod tests {
         let font_id = doc.add_object(dictionary! {
             "Type" => "Font", "Subtype" => "Type1", "BaseFont" => "Helvetica",
         });
-        let resources_id = doc.add_object(dictionary! { "Font" => dictionary! { "F1" => font_id } });
-        let filler = doc.add_object(Stream::new(dictionary! {}, b"BT /F1 12 Tf 72 700 Td (Filler page) Tj ET".to_vec()));
+        let resources_id =
+            doc.add_object(dictionary! { "Font" => dictionary! { "F1" => font_id } });
+        let filler = doc.add_object(Stream::new(
+            dictionary! {},
+            b"BT /F1 12 Tf 72 700 Td (Filler page) Tj ET".to_vec(),
+        ));
         let mut columns = String::from("BT /F1 11 Tf ");
         for (row, y) in [700, 680, 660].iter().enumerate() {
-            columns.push_str(&format!("1 0 0 1 72 {y} Tm (Left {row}) Tj 1 0 0 1 330 {y} Tm (Right {row}) Tj "));
+            columns.push_str(&format!(
+                "1 0 0 1 72 {y} Tm (Left {row}) Tj 1 0 0 1 330 {y} Tm (Right {row}) Tj "
+            ));
         }
         columns.push_str("ET");
         let last = doc.add_object(Stream::new(dictionary! {}, columns.into_bytes()));
@@ -3554,7 +4115,9 @@ pub(crate) mod tests {
             .collect();
         doc.objects.insert(
             pages_id,
-            Object::Dictionary(dictionary! { "Type" => "Pages", "Kids" => kids, "Count" => total as i64 }),
+            Object::Dictionary(
+                dictionary! { "Type" => "Pages", "Kids" => kids, "Count" => total as i64 },
+            ),
         );
         let catalog_id = doc.add_object(dictionary! { "Type" => "Catalog", "Pages" => pages_id });
         doc.trailer.set("Root", catalog_id);
@@ -3564,15 +4127,24 @@ pub(crate) mod tests {
         let stamp = doc_check::stamp_of_meta(&std::fs::metadata(&tmp).unwrap()).unwrap();
 
         let pinned = page_text_items_checked(path, total, Some(&stamp)).expect("pinned items");
-        let order = ["Left 0", "Left 1", "Left 2", "Right 0", "Right 1", "Right 2"];
-        assert_eq!(pinned.iter().map(|i| i.text.trim()).collect::<Vec<_>>(), order);
+        let order = [
+            "Left 0", "Left 1", "Left 2", "Right 0", "Right 1", "Right 2",
+        ];
+        assert_eq!(
+            pinned.iter().map(|i| i.text.trim()).collect::<Vec<_>>(),
+            order
+        );
         // Asserted on one held entry: parallel tests may evict the shared 2-slot cache.
         let cached = get_or_load_pdf_for_stamp(path, Some(&stamp)).expect("cached");
         lock_unpoisoned(&cached.large_positions).clear();
         let items = large_page_text_items(&cached, total).expect("items");
         let texts: Vec<&str> = items.iter().map(|i| i.text.trim()).collect();
         assert_eq!(texts, order);
-        assert_eq!(lock_unpoisoned(&cached.large_positions).len(), 1, "only the requested page");
+        assert_eq!(
+            lock_unpoisoned(&cached.large_positions).len(),
+            1,
+            "only the requested page"
+        );
 
         evict_cached_pdf(&tmp);
         let _ = std::fs::remove_file(&tmp);
@@ -3601,7 +4173,11 @@ pub(crate) mod tests {
         for _ in 0..200 {
             let (key, stamp, raw) = read_with_stamp(file.to_str().unwrap()).unwrap();
             assert_eq!(raw.len() as u64, key.1, "bytes and key disagree on length");
-            assert!(stamp.ends_with(&format!(":{}", raw.len())), "stamp {stamp} is not for {} bytes", raw.len());
+            assert!(
+                stamp.ends_with(&format!(":{}", raw.len())),
+                "stamp {stamp} is not for {} bytes",
+                raw.len()
+            );
         }
         stop.store(true, std::sync::atomic::Ordering::Relaxed);
         writer.join().unwrap();
@@ -3642,5 +4218,129 @@ pub(crate) mod tests {
             resolve_dest_value(&doc, &lopdf::Object::Reference(id), &obj_to_page, 1, None),
             None
         );
+    }
+
+    /// A one-page PDF whose content stream is `content`, with Helvetica as /F1.
+    fn one_page_pdf(name: &str, content: &[u8]) -> std::path::PathBuf {
+        use lopdf::{dictionary, Document, Object, Stream};
+        let mut doc = Document::with_version("1.5");
+        let pages_id = doc.new_object_id();
+        let font_id = doc.add_object(dictionary! {
+            "Type" => "Font", "Subtype" => "Type1", "BaseFont" => "Helvetica",
+        });
+        let resources_id =
+            doc.add_object(dictionary! { "Font" => dictionary! { "F1" => font_id } });
+        let content_id = doc.add_object(Stream::new(dictionary! {}, content.to_vec()));
+        let page = doc.add_object(dictionary! {
+            "Type" => "Page", "Parent" => pages_id,
+            "MediaBox" => vec![0.into(), 0.into(), 612.into(), 792.into()],
+            "Resources" => resources_id, "Contents" => content_id,
+        });
+        doc.objects.insert(
+            pages_id,
+            Object::Dictionary(
+                dictionary! { "Type" => "Pages", "Kids" => vec![page.into()], "Count" => 1 },
+            ),
+        );
+        let catalog_id = doc.add_object(dictionary! { "Type" => "Catalog", "Pages" => pages_id });
+        doc.trailer.set("Root", catalog_id);
+        let tmp = std::env::temp_dir().join(format!("pagewise-{name}-{}.pdf", std::process::id()));
+        doc.save(&tmp).unwrap();
+        tmp
+    }
+
+    /// Text a reader cannot see — white on the page, under 1 pt, or clip-only
+    /// (render mode 7) — is counted per page; visible text is not (43).
+    #[test]
+    fn hidden_text_is_counted_per_page() {
+        let _cache = shared_cache();
+        let visible = one_page_pdf(
+            "visible-text",
+            b"BT /F1 12 Tf 72 700 Td (Plain visible prose on the page.) Tj ET",
+        );
+        let model = open_document(visible.to_str().unwrap()).expect("opens");
+        assert_eq!(model.pages[0].hidden_text_chars, 0);
+        evict_cached_pdf(&visible);
+        let _ = std::fs::remove_file(&visible);
+
+        let hidden = one_page_pdf(
+            "hidden-text",
+            b"BT /F1 12 Tf 72 700 Td (Plain visible prose on the page.) Tj ET \
+              BT 1 1 1 rg /F1 12 Tf 72 650 Td (WHITEWORDS) Tj ET \
+              BT 0 0 0 rg /F1 0.5 Tf 72 600 Td (tinywords) Tj ET \
+              BT 7 Tr /F1 12 Tf 72 550 Td (CLIPWORDS) Tj ET",
+        );
+        let model = open_document(hidden.to_str().unwrap()).expect("opens");
+        let count = model.pages[0].hidden_text_chars;
+        evict_cached_pdf(&hidden);
+        let _ = std::fs::remove_file(&hidden);
+        // WHITEWORDS (10) + tinywords (9) + CLIPWORDS (9).
+        assert_eq!(count, 28, "{:?}", model.pages[0].text);
+    }
+
+    fn run(page: u32, x: f32, reason: Invisibility) -> HiddenRun {
+        HiddenRun {
+            page,
+            rect: Rect {
+                x,
+                y: 100.0,
+                width: 50.0,
+                height: 10.0,
+            },
+            chars: 5,
+            reason,
+        }
+    }
+
+    /// An OCR layer over a scan is unpainted by design, and white text over a
+    /// photo shows: neither counts. Tiny text counts wherever it is.
+    #[test]
+    fn hidden_text_over_an_image_is_not_counted_unless_tiny() {
+        let figures = [Figure {
+            page: 1,
+            rect: Rect {
+                x: 0.0,
+                y: 0.0,
+                width: 300.0,
+                height: 300.0,
+            },
+        }];
+        let runs = [
+            run(1, 10.0, Invisibility::NotPainted),
+            run(1, 10.0, Invisibility::WhiteFill),
+            run(1, 10.0, Invisibility::Tiny),
+            run(1, 400.0, Invisibility::NotPainted),
+            run(2, 10.0, Invisibility::WhiteFill),
+        ];
+        let counts = hidden_text_chars(&runs, &figures);
+        assert_eq!(
+            counts.get(&1),
+            Some(&10),
+            "tiny over the image + unpainted beside it"
+        );
+        assert_eq!(counts.get(&2), Some(&5), "the image is on another page");
+    }
+
+    #[test]
+    fn only_text_dense_with_replacement_characters_is_garbled() {
+        assert!(!is_garbled_text(
+            "A good page of text with one stray \u{fffd} symbol."
+        ));
+        assert!(!is_garbled_text(&format!(
+            "{}{}",
+            "a".repeat(2000),
+            "\u{fffd}".repeat(5)
+        )));
+        assert!(is_garbled_text(
+            "\u{fffd}\u{fffd}\u{fffd} \u{fffd}\u{fffd} abc"
+        ));
+        assert!(!is_garbled_text(""));
+        // Pages that are not candidates are never analysed, so a clean
+        // document costs nothing.
+        assert!(garbled_pages(b"not a pdf", &["clean text".to_string()]).is_empty());
+        // A candidate whose fonts report no unmapped codes keeps its text.
+        let bytes = std::fs::read(fixture("text-pages.pdf")).unwrap();
+        let texts = vec!["\u{fffd}".repeat(10), "fine".to_string()];
+        assert!(garbled_pages(&bytes, &texts).is_empty());
     }
 }

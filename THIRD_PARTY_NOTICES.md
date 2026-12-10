@@ -14,7 +14,7 @@ Scanned pages are read on your computer by these, loaded from the app's own
 | Component | Version | License | Source |
 |---|---|---|---|
 | ONNX Runtime | 1.28.0 | MIT, © Microsoft Corporation. It includes further third-party software, listed in `ocr/licenses/onnxruntime/ThirdPartyNotices.txt` | https://github.com/microsoft/onnxruntime (binaries from https://pypi.org/project/onnxruntime/1.28.0/) |
-| PDFium | chromium/7988 | BSD-3-Clause, © The PDFium Authors; built and packaged by Benoit Blanchon (MIT). It includes FreeType, ICU, libjpeg-turbo, libpng, libtiff, OpenJPEG, Little CMS, zlib, Abseil and others, each listed in `ocr/licenses/pdfium/` | https://pdfium.googlesource.com/pdfium/ (binaries from https://github.com/bblanchon/pdfium-binaries) |
+| PDFium | chromium/8206 | BSD-3-Clause, © The PDFium Authors; built and packaged by Benoit Blanchon (MIT). It includes FreeType, ICU, libjpeg-turbo, libpng, libtiff, OpenJPEG, Little CMS, zlib, Abseil and others, each listed in `ocr/licenses/pdfium/` | https://pdfium.googlesource.com/pdfium/ (binaries from https://github.com/bblanchon/pdfium-binaries) |
 | PP-OCRv6 Small (detection and recognition models, character dictionary) | as published by oar-ocr v0.7.0 | Apache License 2.0, © PaddlePaddle Authors; converted to ONNX by the oar-ocr project (Apache License 2.0) | https://github.com/PaddlePaddle/PaddleOCR, https://github.com/GreatV/oar-ocr |
 | Microsoft Visual C++ Runtime (Windows only: `msvcp140.dll`, `msvcp140_1.dll`, `vcruntime140.dll`, `vcruntime140_1.dll`) | as on the build machine | Redistributable under the Visual Studio license terms, as an application-local copy | https://learn.microsoft.com/cpp/windows/redistributing-visual-cpp-files |
 

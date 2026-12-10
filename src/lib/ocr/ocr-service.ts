@@ -72,6 +72,8 @@ interface DocState {
   inflight: Map<number, Promise<StoredOcrPage | null>>;
   flushTimer: ReturnType<typeof setTimeout> | null;
   dirty: boolean;
+  /** An encrypted PDF (43): its pages are kept in memory only, never flushed. */
+  memoryOnly?: boolean;
 }
 
 const docs = new Map<string, DocState>();
@@ -90,8 +92,17 @@ function stateFor(path: string): DocState {
  * document being opened. Call before the document is committed, so a scan
  * opens with its words already in place. What tesseract read before v31 is
  * not trusted: those pages are read again (A11).
+ *
+ * `encrypted` (43): the file is an encrypted PDF. What is read from it stays in
+ * memory for this session and is never written to disk (the Rust cache refuses
+ * it too), so there is nothing stored to load.
  */
-export async function restoreOcr(path: string, identity?: string, stamp?: string): Promise<PageText[]> {
+export async function restoreOcr(
+  path: string,
+  identity?: string,
+  stamp?: string,
+  encrypted?: boolean,
+): Promise<PageText[]> {
   const existing = docs.get(path);
   if (existing && existing.identity && existing.identity !== identity) {
     // Content changed at the same path (in-place reload / silent hot-reload):
@@ -102,7 +113,11 @@ export async function restoreOcr(path: string, identity?: string, stamp?: string
   const state = stateFor(path);
   if (identity) state.identity = identity;
   if (stamp) state.stamp = stamp;
+  // Sticky for the life of this state: a later restore without the flag does
+  // not turn persistence back on (a changed identity starts a new state).
+  if (encrypted) state.memoryOnly = true;
   if (!enabled || !identity || !(await checkEngine())) return [];
+  if (state.memoryOnly) return [];
   const stored = await readOcrDoc(identity, NATIVE_SECTION);
   for (const p of stored) if (!state.pages.has(p.page)) state.pages.set(p.page, p);
   return stored.map((p) => ({ page: p.page, text: p.text, source: "ocr" as const }));
@@ -443,6 +458,8 @@ export async function flushOcr(path: string): Promise<void> {
     state.flushTimer = null;
   }
   state.dirty = false;
+  // The decrypted text of an encrypted PDF never goes to disk (43).
+  if (state.memoryOnly) return;
   try {
     await writeOcrDoc(state.identity, NATIVE_SECTION, state.pages.values());
   } catch (err) {

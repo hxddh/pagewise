@@ -117,8 +117,9 @@ pub fn is_document(path: &Path) -> bool {
 
 /// The extensions PageWise has ever granted, TIFF included. Only `restore`
 /// reads it; see there.
-const GRANTED_EXTENSIONS: &[&str] =
-    &["pdf", "png", "jpg", "jpeg", "webp", "tif", "tiff", "bmp", "gif"];
+const GRANTED_EXTENSIONS: &[&str] = &[
+    "pdf", "png", "jpg", "jpeg", "webp", "tif", "tiff", "bmp", "gif",
+];
 
 fn has_document_extension(path: &Path) -> bool {
     path.extension()
@@ -299,7 +300,9 @@ pub fn for_front_end(canon: &Path) -> String {
     if let Some(rest) = s.strip_prefix(r"\\?\UNC\") {
         return format!(r"\\{rest}");
     }
-    s.strip_prefix(r"\\?\").map(str::to_owned).unwrap_or_else(|| s.into_owned())
+    s.strip_prefix(r"\\?\")
+        .map(str::to_owned)
+        .unwrap_or_else(|| s.into_owned())
 }
 
 fn legacy_documents(app: &AppHandle) -> Vec<PathBuf> {
@@ -328,7 +331,9 @@ pub fn legacy_paths(bytes: &[u8]) -> Vec<PathBuf> {
 #[tauri::command]
 pub async fn pick_document(app: AppHandle) -> Result<Option<String>, String> {
     let picker = app.clone();
-    let documents: Vec<&str> = std::iter::once("pdf").chain(IMAGE_EXTENSIONS.iter().copied()).collect();
+    let documents: Vec<&str> = std::iter::once("pdf")
+        .chain(IMAGE_EXTENSIONS.iter().copied())
+        .collect();
     let picked = tauri::async_runtime::spawn_blocking(move || {
         picker
             .dialog()
@@ -343,7 +348,9 @@ pub async fn pick_document(app: AppHandle) -> Result<Option<String>, String> {
     let Some(picked) = picked else {
         return Ok(None);
     };
-    let path = picked.into_path().map_err(|e| format!("Invalid path: {e}"))?;
+    let path = picked
+        .into_path()
+        .map_err(|e| format!("Invalid path: {e}"))?;
     let canon = grant_document(&app, &path)?;
     Ok(Some(for_front_end(&canon)))
 }
@@ -373,7 +380,9 @@ pub async fn pick_save_path(
     let Some(picked) = picked else {
         return Ok(None);
     };
-    let path = picked.into_path().map_err(|e| format!("Invalid path: {e}"))?;
+    let path = picked
+        .into_path()
+        .map_err(|e| format!("Invalid path: {e}"))?;
     grant_write_target(&app, &path)?;
     Ok(Some(path.to_string_lossy().into_owned()))
 }
@@ -423,9 +432,16 @@ pub async fn check_recent_paths(paths: Vec<String>, app: AppHandle) -> Result<Ve
         for p in paths {
             let raw = PathBuf::from(&p);
             if let Ok(canon) = std::fs::canonicalize(&raw) {
-                let granted = app.state::<AllowedPaths>().in_session(&canon).unwrap_or(false)
+                let granted = app
+                    .state::<AllowedPaths>()
+                    .in_session(&canon)
+                    .unwrap_or(false)
                     || try_regrant_remembered(&app, &raw, &canon);
-                out.push(if granted { "granted".into() } else { "denied".into() });
+                out.push(if granted {
+                    "granted".into()
+                } else {
+                    "denied".into()
+                });
             } else {
                 let remembered = app
                     .state::<AllowedPaths>()
@@ -433,7 +449,11 @@ pub async fn check_recent_paths(paths: Vec<String>, app: AppHandle) -> Result<Ve
                     .lock()
                     .map(|list| persisted_contains(&list, &raw))
                     .unwrap_or(false);
-                out.push(if remembered { "offline".into() } else { "denied".into() });
+                out.push(if remembered {
+                    "offline".into()
+                } else {
+                    "denied".into()
+                });
             }
         }
         Ok(out)
@@ -524,7 +544,10 @@ mod tests {
 
     #[test]
     fn a_drop_names_the_files_it_could_not_open() {
-        let paths = [PathBuf::from("/a/report.docx"), PathBuf::from("/a/paper.pdf")];
+        let paths = [
+            PathBuf::from("/a/report.docx"),
+            PathBuf::from("/a/paper.pdf"),
+        ];
         let (granted, refused) = split_drop(&paths, |p| {
             (p.extension().and_then(|e| e.to_str()) == Some("pdf")).then(|| p.to_path_buf())
         });
@@ -535,14 +558,21 @@ mod tests {
     #[test]
     fn reads_the_paths_twenty_point_zero_kept() {
         let got = legacy_paths(br#"{"paths":["/a/paper.pdf","/a/out"]}"#);
-        assert_eq!(got, vec![PathBuf::from("/a/paper.pdf"), PathBuf::from("/a/out")]);
+        assert_eq!(
+            got,
+            vec![PathBuf::from("/a/paper.pdf"), PathBuf::from("/a/out")]
+        );
         assert!(legacy_paths(b"not json").is_empty());
         assert!(legacy_paths(br#"{"paths":"nope"}"#).is_empty());
     }
 
     #[test]
     fn a_grant_before_restore_joins_the_list_instead_of_replacing_it() {
-        let stored = vec![PathBuf::from("/a.pdf"), PathBuf::from("/b.pdf"), PathBuf::from("/c.pdf")];
+        let stored = vec![
+            PathBuf::from("/a.pdf"),
+            PathBuf::from("/b.pdf"),
+            PathBuf::from("/c.pdf"),
+        ];
         let early = vec![PathBuf::from("/b.pdf"), PathBuf::from("/new.pdf")];
         assert_eq!(
             merge_persisted(stored, &early),
@@ -553,7 +583,9 @@ mod tests {
                 PathBuf::from("/new.pdf"),
             ],
         );
-        let many: Vec<PathBuf> = (0..MAX_PERSISTED + 5).map(|i| PathBuf::from(format!("/{i}.pdf"))).collect();
+        let many: Vec<PathBuf> = (0..MAX_PERSISTED + 5)
+            .map(|i| PathBuf::from(format!("/{i}.pdf")))
+            .collect();
         let merged = merge_persisted(many, &[PathBuf::from("/last.pdf")]);
         assert_eq!(merged.len(), MAX_PERSISTED);
         assert_eq!(merged.last(), Some(&PathBuf::from("/last.pdf")));
@@ -561,8 +593,14 @@ mod tests {
 
     #[test]
     fn the_front_end_gets_a_path_without_the_verbatim_prefix() {
-        assert_eq!(for_front_end(Path::new(r"\\?\C:\Docs\a.pdf")), r"C:\Docs\a.pdf");
-        assert_eq!(for_front_end(Path::new(r"\\?\UNC\srv\share\a.pdf")), r"\\srv\share\a.pdf");
+        assert_eq!(
+            for_front_end(Path::new(r"\\?\C:\Docs\a.pdf")),
+            r"C:\Docs\a.pdf"
+        );
+        assert_eq!(
+            for_front_end(Path::new(r"\\?\UNC\srv\share\a.pdf")),
+            r"\\srv\share\a.pdf"
+        );
         assert_eq!(for_front_end(Path::new("/home/me/a.pdf")), "/home/me/a.pdf");
     }
 
@@ -571,7 +609,10 @@ mod tests {
         let allowed = AllowedPaths::default();
         let target = PathBuf::from("/out/notes.md");
         allowed.write_targets.lock().unwrap().insert(target.clone());
-        assert!(!allowed.take_write(Path::new("/out/.bashrc")).unwrap(), "only the file chosen");
+        assert!(
+            !allowed.take_write(Path::new("/out/.bashrc")).unwrap(),
+            "only the file chosen"
+        );
         assert!(allowed.take_write(&target).unwrap());
         assert!(!allowed.take_write(&target).unwrap(), "and only once");
     }

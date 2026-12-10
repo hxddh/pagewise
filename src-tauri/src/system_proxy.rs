@@ -7,7 +7,8 @@
 //!
 //!   1. `HTTPS_PROXY` / `ALL_PROXY` (either case) set: ureq's own reading of
 //!      the environment, with `NO_PROXY`, is used as before.
-//!   2. Otherwise the OS setting, read once per run (the agent is built once):
+//!   2. Otherwise the OS setting, re-read at most every 5 s (`model_proxy.rs`
+//!      `PROXY_REFRESH_EVERY`; the agent is rebuilt when it changes):
 //!      macOS from `scutil --proxy` (HTTPS proxy, else HTTP proxy;
 //!      `ExceptionsList` as the bypass list), Windows from the registry key
 //!      Internet Options writes (`ProxyEnable` / `ProxyServer` /
@@ -15,9 +16,9 @@
 //!   3. Otherwise `HTTP_PROXY` from the environment, as ureq reads it.
 //!
 //! Not honoured: PAC files and WPAD ("automatic proxy configuration"), which
-//! need a JavaScript evaluator; `<local>` in Windows' bypass list (it has no
-//! NO_PROXY equivalent); and a proxy switched on after the app started (read
-//! once, so it takes effect on the next start). Bypass entries are matched as
+//! need a JavaScript evaluator; and `<local>` in Windows' bypass list (it has no
+//! NO_PROXY equivalent). A proxy switched on or off while the app runs takes
+//! effect within about 5 seconds. Bypass entries are matched as
 //! NO_PROXY is: an exact host, or `*.suffix` / `.suffix` for subdomains.
 //! Loopback is always bypassed, so a local Ollama is never sent to the proxy:
 //! `model_proxy.rs` sends requests for this machine through an agent with no
@@ -41,7 +42,9 @@ const LOOPBACK: &[&str] = &["localhost", "127.0.0.1", "::1", "[::1]"];
 pub(crate) fn is_loopback(host: &str) -> bool {
     let host = host.trim_start_matches('[').trim_end_matches(']');
     host.eq_ignore_ascii_case("localhost")
-        || host.parse::<std::net::IpAddr>().is_ok_and(|ip| ip.is_loopback())
+        || host
+            .parse::<std::net::IpAddr>()
+            .is_ok_and(|ip| ip.is_loopback())
 }
 
 /// Resolved proxy settings: the ureq Proxy plus raw bypass rules (for CIDR and
@@ -56,8 +59,16 @@ pub(crate) struct ResolvedProxy {
 /// Whether `host` matches a bypass entry: exact host, suffix (`.example` / `*.example`),
 /// IPv4 prefix wildcard (`127.*`, `192.168.*`), or IPv4/IPv6 CIDR (`192.168.0.0/16`).
 pub(crate) fn host_matches_bypass(host: &str, entry: &str) -> bool {
-    let host = host.trim().trim_start_matches('[').trim_end_matches(']').to_ascii_lowercase();
-    let entry = entry.trim().trim_start_matches('[').trim_end_matches(']').to_ascii_lowercase();
+    let host = host
+        .trim()
+        .trim_start_matches('[')
+        .trim_end_matches(']')
+        .to_ascii_lowercase();
+    let entry = entry
+        .trim()
+        .trim_start_matches('[')
+        .trim_end_matches(']')
+        .to_ascii_lowercase();
     if host.is_empty() || entry.is_empty() {
         return false;
     }
@@ -75,11 +86,19 @@ pub(crate) fn host_matches_bypass(host: &str, entry: &str) -> bool {
         ) {
             return match (ip, net) {
                 (std::net::IpAddr::V4(a), std::net::IpAddr::V4(b)) if bits <= 32 => {
-                    let mask = if bits == 0 { 0u32 } else { !0u32 << (32 - bits) };
+                    let mask = if bits == 0 {
+                        0u32
+                    } else {
+                        !0u32 << (32 - bits)
+                    };
                     (u32::from(a) & mask) == (u32::from(b) & mask)
                 }
                 (std::net::IpAddr::V6(a), std::net::IpAddr::V6(b)) if bits <= 128 => {
-                    let mask = if bits == 0 { 0u128 } else { !0u128 << (128 - bits) };
+                    let mask = if bits == 0 {
+                        0u128
+                    } else {
+                        !0u128 << (128 - bits)
+                    };
                     (u128::from(a) & mask) == (u128::from(b) & mask)
                 }
                 _ => false,
@@ -104,13 +123,32 @@ pub(crate) fn is_bypassed(host: &str, bypass: &[String]) -> bool {
 /// The proxy for the model agent, by the order in the module comment (40.0:
 /// falls through to OS proxy if env proxy cannot be parsed, e.g. `socks5://`).
 pub(crate) fn resolve_proxy() -> ResolvedProxy {
-    let env_var = |name: &str| std::env::var(name).ok().map(|v| v.trim().to_string()).filter(|v| !v.is_empty());
-    let env_no_proxy = env_var("NO_PROXY").or_else(|| env_var("no_proxy")).unwrap_or_default();
-    let env_bypass: Vec<String> = env_no_proxy.split(',').map(str::trim).filter(|s| !s.is_empty()).map(str::to_string).collect();
-    if ["HTTPS_PROXY", "https_proxy", "ALL_PROXY", "all_proxy"].iter().any(|n| env_var(n).is_some()) {
+    let env_var = |name: &str| {
+        std::env::var(name)
+            .ok()
+            .map(|v| v.trim().to_string())
+            .filter(|v| !v.is_empty())
+    };
+    let env_no_proxy = env_var("NO_PROXY")
+        .or_else(|| env_var("no_proxy"))
+        .unwrap_or_default();
+    let env_bypass: Vec<String> = env_no_proxy
+        .split(',')
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .map(str::to_string)
+        .collect();
+    if ["HTTPS_PROXY", "https_proxy", "ALL_PROXY", "all_proxy"]
+        .iter()
+        .any(|n| env_var(n).is_some())
+    {
         if let Some(proxy) = Proxy::try_from_env() {
             let key = format!("env:{}:{}:{}", proxy.host(), proxy.port(), env_no_proxy);
-            return ResolvedProxy { key, proxy: Some(proxy), bypass: env_bypass };
+            return ResolvedProxy {
+                key,
+                proxy: Some(proxy),
+                bypass: env_bypass,
+            };
         }
     }
     if let Some(system) = read_system_proxy() {
@@ -118,24 +156,55 @@ pub(crate) fn resolve_proxy() -> ResolvedProxy {
         bypass.extend(env_bypass.iter().cloned());
         if let Some(proxy) = to_ureq(&system, &env_no_proxy) {
             let key = format!("sys:{}:{}:{}", system.host, system.port, bypass.join(","));
-            return ResolvedProxy { key, proxy: Some(proxy), bypass };
+            return ResolvedProxy {
+                key,
+                proxy: Some(proxy),
+                bypass,
+            };
         }
-        eprintln!("[model-proxy] the system proxy {}:{} could not be used", system.host, system.port);
+        eprintln!(
+            "[model-proxy] the system proxy {}:{} could not be used",
+            system.host, system.port
+        );
     }
     if let Some(proxy) = Proxy::try_from_env() {
-        let key = format!("http-env:{}:{}:{}", proxy.host(), proxy.port(), env_no_proxy);
-        return ResolvedProxy { key, proxy: Some(proxy), bypass: env_bypass };
+        let key = format!(
+            "http-env:{}:{}:{}",
+            proxy.host(),
+            proxy.port(),
+            env_no_proxy
+        );
+        return ResolvedProxy {
+            key,
+            proxy: Some(proxy),
+            bypass: env_bypass,
+        };
     }
-    ResolvedProxy { key: "direct".to_string(), proxy: None, bypass: env_bypass }
+    ResolvedProxy {
+        key: "direct".to_string(),
+        proxy: None,
+        bypass: env_bypass,
+    }
 }
 
 fn to_ureq(system: &SystemProxy, env_no_proxy: &str) -> Option<Proxy> {
-    let mut builder = Proxy::builder(ProxyProtocol::Http).host(&system.host).port(system.port);
-    let extra = env_no_proxy.split(',').map(str::trim).filter(|s| !s.is_empty());
+    let mut builder = Proxy::builder(ProxyProtocol::Http)
+        .host(&system.host)
+        .port(system.port);
+    let extra = env_no_proxy
+        .split(',')
+        .map(str::trim)
+        .filter(|s| !s.is_empty());
     for entry in LOOPBACK
         .iter()
         .copied()
-        .chain(system.bypass.iter().map(String::as_str).filter(|s| *s != "<local>"))
+        .chain(
+            system
+                .bypass
+                .iter()
+                .map(String::as_str)
+                .filter(|s| *s != "<local>"),
+        )
         .chain(extra)
     {
         builder = builder.no_proxy(entry);
@@ -145,7 +214,10 @@ fn to_ureq(system: &SystemProxy, env_no_proxy: &str) -> Option<Proxy> {
 
 #[cfg(target_os = "macos")]
 fn read_system_proxy() -> Option<SystemProxy> {
-    let out = std::process::Command::new("/usr/sbin/scutil").arg("--proxy").output().ok()?;
+    let out = std::process::Command::new("/usr/sbin/scutil")
+        .arg("--proxy")
+        .output()
+        .ok()?;
     if !out.status.success() {
         return None;
     }
@@ -157,7 +229,10 @@ fn read_system_proxy() -> Option<SystemProxy> {
     use std::os::windows::process::CommandExt;
     const CREATE_NO_WINDOW: u32 = 0x0800_0000;
     let out = std::process::Command::new("reg")
-        .args(["query", r"HKCU\Software\Microsoft\Windows\CurrentVersion\Internet Settings"])
+        .args([
+            "query",
+            r"HKCU\Software\Microsoft\Windows\CurrentVersion\Internet Settings",
+        ])
         .creation_flags(CREATE_NO_WINDOW)
         .output()
         .ok()?;
@@ -190,7 +265,9 @@ pub(crate) fn parse_scutil(text: &str) -> Option<SystemProxy> {
             }
             continue;
         }
-        let Some((key, value)) = line.split_once(" : ") else { continue };
+        let Some((key, value)) = line.split_once(" : ") else {
+            continue;
+        };
         let (key, value) = (key.trim(), value.trim());
         if key == "ExceptionsList" && value.starts_with("<array>") {
             in_exceptions = !value.ends_with('}');
@@ -202,8 +279,14 @@ pub(crate) fn parse_scutil(text: &str) -> Option<SystemProxy> {
         if values.get(&format!("{scheme}Enable")).map(String::as_str) != Some("1") {
             return None;
         }
-        let host = values.get(&format!("{scheme}Proxy")).filter(|h| !h.is_empty())?.clone();
-        let port = values.get(&format!("{scheme}Port")).and_then(|p| p.parse().ok()).unwrap_or(80);
+        let host = values
+            .get(&format!("{scheme}Proxy"))
+            .filter(|h| !h.is_empty())?
+            .clone();
+        let port = values
+            .get(&format!("{scheme}Port"))
+            .and_then(|p| p.parse().ok())
+            .unwrap_or(80);
         Some((host, port))
     };
     let (host, port) = pick("HTTPS").or_else(|| pick("HTTP"))?;
@@ -220,7 +303,9 @@ pub(crate) fn parse_reg_query(text: &str) -> Option<SystemProxy> {
             // The name must end here (ProxyServer, not ProxyServerFoo).
             let rest = rest.strip_prefix(|c: char| c.is_whitespace())?.trim_start();
             let after_type = rest.strip_prefix("REG_")?;
-            let data = after_type.split_once(char::is_whitespace).map_or("", |(_, d)| d);
+            let data = after_type
+                .split_once(char::is_whitespace)
+                .map_or("", |(_, d)| d);
             Some(data.trim().to_string())
         })
     };
@@ -257,7 +342,10 @@ fn parse_proxy_server(value: &str) -> Option<(String, u16)> {
     } else {
         value.split(';').next()?.trim()
     };
-    let chosen = chosen.split_once("://").map_or(chosen, |(_, rest)| rest).trim_end_matches('/');
+    let chosen = chosen
+        .split_once("://")
+        .map_or(chosen, |(_, rest)| rest)
+        .trim_end_matches('/');
     if chosen.is_empty() {
         return None;
     }
@@ -276,7 +364,9 @@ fn parse_proxy_server(value: &str) -> Option<(String, u16)> {
         return Some((host.to_string(), port));
     }
     match chosen.rsplit_once(':') {
-        Some((host, port)) if !host.is_empty() && !host.contains(':') => Some((host.to_string(), port.parse().ok()?)),
+        Some((host, port)) if !host.is_empty() && !host.contains(':') => {
+            Some((host.to_string(), port.parse().ok()?))
+        }
         _ => Some((chosen.to_string(), 80)),
     }
 }
@@ -310,7 +400,16 @@ mod tests {
     fn scutil_https_first_then_http_and_the_exceptions() {
         let p = parse_scutil(SCUTIL_CLASH).unwrap();
         assert_eq!((p.host.as_str(), p.port), ("127.0.0.2", 7891));
-        assert_eq!(p.bypass, ["127.0.0.1", "192.168.0.0/16", "localhost", "*.local", "corp.example"]);
+        assert_eq!(
+            p.bypass,
+            [
+                "127.0.0.1",
+                "192.168.0.0/16",
+                "localhost",
+                "*.local",
+                "corp.example"
+            ]
+        );
 
         let http_only = SCUTIL_CLASH.replace("HTTPSEnable : 1", "HTTPSEnable : 0");
         let p = parse_scutil(&http_only).unwrap();
@@ -336,10 +435,16 @@ HKEY_CURRENT_USER\\Software\\Microsoft\\Windows\\CurrentVersion\\Internet Settin
     fn reg_query_plain_server_and_override() {
         let p = parse_reg_query(REG_PLAIN).unwrap();
         assert_eq!((p.host.as_str(), p.port), ("127.0.0.1", 7890));
-        assert_eq!(p.bypass, ["localhost", "127.*", "10.*", "*.corp.example", "<local>"]);
+        assert_eq!(
+            p.bypass,
+            ["localhost", "127.*", "10.*", "*.corp.example", "<local>"]
+        );
         assert!(is_bypassed("intranet", &p.bypass));
         assert!(!is_bypassed("api.openai.com", &p.bypass));
-        assert_eq!(parse_proxy_server("[::1]:7890"), Some(("::1".to_string(), 7890)));
+        assert_eq!(
+            parse_proxy_server("[::1]:7890"),
+            Some(("::1".to_string(), 7890))
+        );
 
         let off = REG_PLAIN.replace("0x1", "0x0");
         assert_eq!(parse_reg_query(&off), None);
@@ -349,7 +454,14 @@ HKEY_CURRENT_USER\\Software\\Microsoft\\Windows\\CurrentVersion\\Internet Settin
     #[test]
     fn loopback_hosts_are_recognised_whatever_proxy_is_set() {
         // Codex, PR #222: HTTPS_PROXY without NO_PROXY sent localhost:11434 to the proxy.
-        for host in ["localhost", "LOCALHOST", "127.0.0.1", "127.0.0.2", "::1", "[::1]"] {
+        for host in [
+            "localhost",
+            "LOCALHOST",
+            "127.0.0.1",
+            "127.0.0.2",
+            "::1",
+            "[::1]",
+        ] {
             assert!(is_loopback(host), "{host}");
         }
         for host in ["api.openai.com", "10.0.0.5", "localhost.example.com", ""] {
@@ -359,14 +471,26 @@ HKEY_CURRENT_USER\\Software\\Microsoft\\Windows\\CurrentVersion\\Internet Settin
 
     #[test]
     fn reg_query_per_scheme_server() {
-        let text = REG_PLAIN.replace("127.0.0.1:7890", "http=proxy.corp:8080;https=secure.corp:8443;socks=s.corp:1080");
+        let text = REG_PLAIN.replace(
+            "127.0.0.1:7890",
+            "http=proxy.corp:8080;https=secure.corp:8443;socks=s.corp:1080",
+        );
         let p = parse_reg_query(&text).unwrap();
         assert_eq!((p.host.as_str(), p.port), ("secure.corp", 8443));
 
-        assert_eq!(parse_proxy_server("http=proxy.corp:8080;ftp=f:21"), Some(("proxy.corp".into(), 8080)));
+        assert_eq!(
+            parse_proxy_server("http=proxy.corp:8080;ftp=f:21"),
+            Some(("proxy.corp".into(), 8080))
+        );
         assert_eq!(parse_proxy_server("socks=s.corp:1080"), None);
-        assert_eq!(parse_proxy_server("http://proxy.corp:3128/"), Some(("proxy.corp".into(), 3128)));
-        assert_eq!(parse_proxy_server("proxy.corp"), Some(("proxy.corp".into(), 80)));
+        assert_eq!(
+            parse_proxy_server("http://proxy.corp:3128/"),
+            Some(("proxy.corp".into(), 3128))
+        );
+        assert_eq!(
+            parse_proxy_server("proxy.corp"),
+            Some(("proxy.corp".into(), 80))
+        );
     }
 
     #[test]

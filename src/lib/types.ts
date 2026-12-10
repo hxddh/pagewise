@@ -96,7 +96,14 @@ export interface DocFigure {
 export interface DocumentModel {
   page_count: number;
   title: string | null;
-  pages: { page: number; text: string; needs_vision: boolean; has_table: boolean }[];
+  pages: {
+    page: number;
+    text: string;
+    needs_vision: boolean;
+    has_table: boolean;
+    /** Characters a reader cannot see (white, under 1 pt, or clip-only text) — 43. */
+    hidden_text_chars?: number;
+  }[];
   outline: DocHeading[];
   /** Headings the document declares itself, when it is a tagged PDF. */
   structure_outline: DocHeading[];

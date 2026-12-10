@@ -1,7 +1,5 @@
 use std::collections::{BTreeMap, BTreeSet};
 #[cfg(any(target_os = "macos", test))]
-use std::io::Write;
-#[cfg(any(target_os = "macos", test))]
 use std::path::Path;
 #[cfg(target_os = "macos")]
 use std::path::PathBuf;
@@ -116,7 +114,10 @@ fn read_vault_file(path: &Path) -> Result<VaultPayload, String> {
             }
             Ok(VaultPayload::default())
         }
-        Err(e) => Err(format!("Failed to read credential vault {}: {e}", path.display())),
+        Err(e) => Err(format!(
+            "Failed to read credential vault {}: {e}",
+            path.display()
+        )),
     }
 }
 
@@ -145,11 +146,16 @@ fn write_vault_file(path: &Path, payload: &VaultPayload) -> Result<(), String> {
     if let Ok(existing) = std::fs::read(path) {
         if serde_json::from_slice::<VaultPayload>(&existing).is_ok() {
             let bak = vault_backup_path(path);
-            let _ = crate::fs_atomic::write_atomic_bytes(&bak, &existing, &VAULT_TMP_SEQ, 2u64 << 40, true);
+            let _ = crate::fs_atomic::write_atomic_bytes(
+                &bak,
+                &existing,
+                &VAULT_TMP_SEQ,
+                2u64 << 40,
+                true,
+            );
         }
     }
-    let bytes =
-        serde_json::to_vec(payload).map_err(|e| format!("Vault serialize failed: {e}"))?;
+    let bytes = serde_json::to_vec(payload).map_err(|e| format!("Vault serialize failed: {e}"))?;
     // Uses `store_io`'s `.pagewise-<pid>-<n>.tmp` format numbered from `2 << 40`
     // so `store_io::sweep_stale_temps` purges any crashed vault temp at launch (28.0).
     crate::fs_atomic::write_atomic_bytes(path, &bytes, &VAULT_TMP_SEQ, 2u64 << 40, true)
@@ -182,7 +188,12 @@ fn update_origin(origins: &mut BTreeMap<String, String>, provider: &str, base_ur
 }
 
 #[cfg(any(target_os = "macos", test))]
-fn set_file_vault_key_locked(dir: &Path, provider: &str, key: &str, base_url: Option<&str>) -> Result<(), String> {
+fn set_file_vault_key_locked(
+    dir: &Path,
+    provider: &str,
+    key: &str,
+    base_url: Option<&str>,
+) -> Result<(), String> {
     validate_provider(provider)?;
     let key = validate_api_key(key)?;
     let path = dir.join(VAULT_FILE_NAME);
@@ -256,7 +267,11 @@ where
 }
 
 #[cfg(any(target_os = "macos", test))]
-fn delete_file_vault_key_locked<F>(dir: &Path, provider: &str, legacy_delete: F) -> Result<(), String>
+fn delete_file_vault_key_locked<F>(
+    dir: &Path,
+    provider: &str,
+    legacy_delete: F,
+) -> Result<(), String>
 where
     F: FnOnce(&str),
 {
@@ -333,9 +348,7 @@ fn read_keychain_vault() -> Result<VaultPayload, String> {
     }
     #[cfg(not(target_os = "windows"))]
     match entry.get_password() {
-        Ok(raw) => {
-            serde_json::from_str(&raw).map_err(|e| format!("Corrupt credential vault: {e}"))
-        }
+        Ok(raw) => serde_json::from_str(&raw).map_err(|e| format!("Corrupt credential vault: {e}")),
         Err(keyring::Error::NoEntry) => Ok(VaultPayload::default()),
         Err(e) => Err(e.to_string()),
     }
@@ -370,7 +383,11 @@ fn read_keychain_vault_for_mutation() -> Result<VaultPayload, String> {
 }
 
 #[cfg(any(not(target_os = "macos"), test))]
-fn set_keychain_key_locked(provider: &str, key: &str, base_url: Option<&str>) -> Result<(), String> {
+fn set_keychain_key_locked(
+    provider: &str,
+    key: &str,
+    base_url: Option<&str>,
+) -> Result<(), String> {
     validate_provider(provider)?;
     let key = validate_api_key(key)?;
     let mut vault = read_keychain_vault_for_mutation()?;
@@ -462,22 +479,34 @@ fn app_vault_dir(app: &AppHandle) -> Result<PathBuf, String> {
 /// and a write of this value is refused so it can never replace the key.
 pub(crate) const STORED_KEY_PLACEHOLDER: &str = "pagewise-stored-key";
 
+/// Provider → (key, bound origin).
+type SessionKeys = std::collections::HashMap<String, (String, Option<String>)>;
+
 /// Keys and bound origins read this session, always accessed under `VAULT_LOCK`
 /// so concurrent reads, writes, and deletes can never resurrect a deleted key (40.0).
-static SESSION_KEYS: LazyLock<Mutex<std::collections::HashMap<String, (String, Option<String>)>>> =
+static SESSION_KEYS: LazyLock<Mutex<SessionKeys>> =
     LazyLock::new(|| Mutex::new(std::collections::HashMap::new()));
 
-fn session_keys() -> std::sync::MutexGuard<'static, std::collections::HashMap<String, (String, Option<String>)>> {
+fn session_keys(
+) -> std::sync::MutexGuard<'static, std::collections::HashMap<String, (String, Option<String>)>> {
     SESSION_KEYS.lock().unwrap_or_else(|p| p.into_inner())
 }
 
-fn read_stored_entry_locked(app: &AppHandle, provider: &str) -> Result<(String, Option<String>), String> {
+fn read_stored_entry_locked(
+    app: &AppHandle,
+    provider: &str,
+) -> Result<(String, Option<String>), String> {
     validate_provider(provider)?;
     if let Some(entry) = session_keys().get(provider) {
         return Ok(entry.clone());
     }
     #[cfg(target_os = "macos")]
-    let entry = get_file_vault_entry_locked(&app_vault_dir(app)?, provider, legacy_keychain_lookup, legacy_keychain_delete)?;
+    let entry = get_file_vault_entry_locked(
+        &app_vault_dir(app)?,
+        provider,
+        legacy_keychain_lookup,
+        legacy_keychain_delete,
+    )?;
     #[cfg(not(target_os = "macos"))]
     let entry = {
         let _ = app;
@@ -487,11 +516,21 @@ fn read_stored_entry_locked(app: &AppHandle, provider: &str) -> Result<(String, 
     Ok(entry)
 }
 
-fn write_stored_key_locked(app: &AppHandle, provider: &str, key: &str, base_url: Option<&str>) -> Result<(), String> {
+fn write_stored_key_locked(
+    app: &AppHandle,
+    provider: &str,
+    key: &str,
+    base_url: Option<&str>,
+) -> Result<(), String> {
     let trimmed = validate_api_key(key)?;
     let normalized_base = base_url.map(str::trim).map(str::to_string);
     #[cfg(target_os = "macos")]
-    set_file_vault_key_locked(&app_vault_dir(app)?, provider, trimmed, normalized_base.as_deref())?;
+    set_file_vault_key_locked(
+        &app_vault_dir(app)?,
+        provider,
+        trimmed,
+        normalized_base.as_deref(),
+    )?;
     #[cfg(not(target_os = "macos"))]
     {
         let _ = app;
@@ -508,7 +547,10 @@ fn write_stored_key_locked(app: &AppHandle, provider: &str, key: &str, base_url:
 }
 
 /// The stored key and bound base URL for `provider`, for `model_proxy` only — blocking; never a command.
-pub(crate) fn stored_key_and_origin(app: &AppHandle, provider: &str) -> Result<(String, Option<String>), String> {
+pub(crate) fn stored_key_and_origin(
+    app: &AppHandle,
+    provider: &str,
+) -> Result<(String, Option<String>), String> {
     let _guard = lock_vault();
     read_stored_entry_locked(app, provider)
 }
@@ -713,7 +755,10 @@ mod tests {
                 .permissions()
                 .mode()
                 & 0o777;
-            assert_eq!(mode, 0o600, "vault file must be owner-only 0600, got {mode:o}");
+            assert_eq!(
+                mode, 0o600,
+                "vault file must be owner-only 0600, got {mode:o}"
+            );
         }
 
         delete_file_vault_key(&dir, "openai", |_| unreachable!("already migrated"))
@@ -754,7 +799,9 @@ mod tests {
             "Platform secure storage failure: DBus error: The name \
              org.freedesktop.secrets was not provided by any .service files"
         ));
-        assert!(!keychain_unavailable("Platform secure storage failure: access denied"));
+        assert!(!keychain_unavailable(
+            "Platform secure storage failure: access denied"
+        ));
         assert!(!keychain_unavailable("No entry found"));
     }
 
