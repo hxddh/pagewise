@@ -17,8 +17,7 @@ const WINDOWS_RENAME_RETRIES: u32 = 7;
 
 /// Whether a rename error on Windows is a transient sharing, lock, or access-denied race.
 pub(crate) fn is_retryable_windows_rename_err(e: &io::Error) -> bool {
-    e.kind() == io::ErrorKind::PermissionDenied
-        || matches!(e.raw_os_error(), Some(5 | 32 | 33))
+    e.kind() == io::ErrorKind::PermissionDenied || matches!(e.raw_os_error(), Some(5 | 32 | 33))
 }
 
 /// Rename `from` over `to`, retrying transient Windows sharing/AV/indexer locks.
@@ -27,7 +26,11 @@ pub(crate) fn rename_with_retry(from: &Path, to: &Path) -> io::Result<()> {
     loop {
         match std::fs::rename(from, to) {
             Ok(()) => return Ok(()),
-            Err(e) if cfg!(windows) && is_retryable_windows_rename_err(&e) && attempt < WINDOWS_RENAME_RETRIES => {
+            Err(e)
+                if cfg!(windows)
+                    && is_retryable_windows_rename_err(&e)
+                    && attempt < WINDOWS_RENAME_RETRIES =>
+            {
                 std::thread::sleep(Duration::from_millis(5u64 << attempt));
                 attempt += 1;
             }
@@ -109,9 +112,15 @@ mod tests {
             io::ErrorKind::PermissionDenied,
             "denied"
         )));
-        assert!(is_retryable_windows_rename_err(&io::Error::from_raw_os_error(5)));
-        assert!(is_retryable_windows_rename_err(&io::Error::from_raw_os_error(32)));
-        assert!(is_retryable_windows_rename_err(&io::Error::from_raw_os_error(33)));
+        assert!(is_retryable_windows_rename_err(
+            &io::Error::from_raw_os_error(5)
+        ));
+        assert!(is_retryable_windows_rename_err(
+            &io::Error::from_raw_os_error(32)
+        ));
+        assert!(is_retryable_windows_rename_err(
+            &io::Error::from_raw_os_error(33)
+        ));
         assert!(!is_retryable_windows_rename_err(&io::Error::new(
             io::ErrorKind::NotFound,
             "missing"

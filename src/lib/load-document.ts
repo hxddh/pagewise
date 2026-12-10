@@ -105,7 +105,8 @@ export async function loadDocument(
   // Start reading cached vision & OCR pages immediately in parallel with PDF open (29.0).
   const storedPagesPromise = Promise.all([
     stamp ? loadIndexedPages(path, stamp, identity) : Promise.resolve([]),
-    restoreOcr(path, identity, stamp),
+    // An encrypted PDF's OCR stays in memory for the session (43).
+    restoreOcr(path, identity, stamp, preflight?.encrypted === true),
   ]);
   // A section map built in an earlier session (38.0): read into memory for the outline and the assistant.
   void loadSectionMap(path, identity, stamp);

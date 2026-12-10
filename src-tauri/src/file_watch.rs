@@ -152,7 +152,13 @@ fn worker_loop(inner: Arc<WatchInner>, app: AppHandle) {
                 Ok(pair) => pair,
                 Err(p) => p.into_inner(),
             };
-            guard.as_ref().map(|w| (w.canon.clone(), w.display_path.clone(), w.last_stamp.clone()))
+            guard.as_ref().map(|w| {
+                (
+                    w.canon.clone(),
+                    w.display_path.clone(),
+                    w.last_stamp.clone(),
+                )
+            })
         };
 
         let Some((canon, display_path, known_stamp)) = snapshot else {

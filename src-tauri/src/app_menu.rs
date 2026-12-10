@@ -51,7 +51,11 @@ const GO: &[Entry] = &[
     ("forward", "Forward", Some("Alt+Right")),
 ];
 
-fn items<R: Runtime>(app: &AppHandle<R>, menu: &Submenu<R>, entries: &[Entry]) -> tauri::Result<()> {
+fn items<R: Runtime>(
+    app: &AppHandle<R>,
+    menu: &Submenu<R>,
+    entries: &[Entry],
+) -> tauri::Result<()> {
     for (id, label, accel) in entries {
         if *id == "-" {
             menu.append(&PredefinedMenuItem::separator(app)?)?;
@@ -136,7 +140,10 @@ pub fn forward<R: Runtime>(app: &AppHandle<R>, id: &str) {
 }
 
 fn is_command(id: &str) -> bool {
-    id == "settings" || [FILE, VIEW, GO].iter().any(|entries| entries.iter().any(|(e, _, _)| *e == id && *e != "-"))
+    id == "settings"
+        || [FILE, VIEW, GO]
+            .iter()
+            .any(|entries| entries.iter().any(|(e, _, _)| *e == id && *e != "-"))
 }
 
 #[cfg(test)]
