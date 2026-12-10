@@ -1,5 +1,12 @@
 import { describe, expect, it } from "vitest";
-import { compactRunMessages, KEEP_RECENT_TOKENS } from "./compact-run-messages";
+import {
+  checkRunMessages,
+  compactRunMessages,
+  estimateMessagesTokens,
+  KEEP_RECENT_TOKENS,
+  measuredTokenScale,
+} from "./compact-run-messages";
+import { readToModelOutput } from "./agent-tools/model-output";
 
 type Msg = { role: string; content: unknown };
 
@@ -199,5 +206,105 @@ describe("the step being worked on (24.0)", () => {
     ];
     const compacted = compactRunMessages(parallelStep, 16_000) as Msg[];
     expect(compacted).toBe(parallelStep);
+  });
+});
+
+
+/** A read whose model output is the plain-text rendering (42.x), as the SDK sends it. */
+function textRead(id: string, page: number, chars: number): Msg[] {
+  const rendered = readToModelOutput({ output: { pages: [{ page, text: "y".repeat(chars) }], budget: { usedTokens: 0, maxTokens: 1, scansLeft: 0 } } });
+  return [
+    { role: "assistant", content: [{ type: "tool-call", toolCallId: id, toolName: "read", input: { pages: page } }] },
+    { role: "tool", content: [{ type: "tool-result", toolCallId: id, toolName: "read", output: rendered }] },
+  ];
+}
+
+describe("plain-text tool outputs (42.x)", () => {
+  it("compacts a rendered read the way it compacted the JSON one", () => {
+    const messages: Msg[] = [{ role: "user", content: "summarize" }];
+    for (let i = 1; i <= 10; i++) messages.push(...textRead(`t${i}`, i, 6000));
+    const values = outputs(compactRunMessages(messages) as Msg[]);
+    expect(String(values[0])).toBe("[Read page 1, 6000 chars — read again to quote verbatim]");
+    expect(String(values[values.length - 1])).toMatch(/^--- Page 10 ---/);
+  });
+
+  it("keeps the latest exchange (mapToolResults' exchangesFromEnd 0) whole, after a look image turn too", () => {
+    const messages: Msg[] = [{ role: "user", content: "q" }];
+    for (let i = 1; i <= 6; i++) messages.push(...textRead(`l${i}`, i, 12_000));
+    messages.push({ role: "user", content: [{ type: "text", text: "Page 2, as `look` sees it." }, { type: "image", image: new Uint8Array([1]), mediaType: "image/png" }] });
+    const values = outputs(compactRunMessages(messages, 8_000) as Msg[]);
+    expect(String(values[5])).toMatch(/^--- Page 6 ---/);
+    expect(String(values[4])).toMatch(/^\[Read page 5/);
+  });
+});
+
+describe("real token counts drive compaction (42.x)", () => {
+  it("a measured scale above 1 compacts what the estimate thought fit", () => {
+    const english: Msg[] = [{ role: "user", content: "q" }];
+    for (let i = 1; i <= 4; i++) english.push(...read(`s${i}`, i, 3_600));
+    expect(compactRunMessages(english, 12_000)).toBe(english);
+    expect(compactRunMessages(english, 12_000, { tokenScale: 4 })).not.toBe(english);
+  });
+
+  it("measures the scale on growth, so the fixed prompt cancels out, and clamps it", () => {
+    expect(measuredTokenScale([])).toBe(1);
+    expect(measuredTokenScale([{ estimated: 1_000, actual: 5_000 }])).toBe(1);
+    // 4,000 more estimated, 8,000 more counted: two real tokens per estimated one.
+    expect(measuredTokenScale([{ estimated: 1_000, actual: 5_000 }, { estimated: 5_000, actual: 13_000 }])).toBe(2);
+    // Too little growth to measure.
+    expect(measuredTokenScale([{ estimated: 1_000, actual: 5_000 }, { estimated: 1_500, actual: 9_000 }])).toBe(1);
+    expect(measuredTokenScale([{ estimated: 0, actual: 0 }, { estimated: 2_000, actual: 100_000 }])).toBe(4);
+  });
+
+  it("estimates a step's messages, images at a fixed price", () => {
+    expect(estimateMessagesTokens([{ role: "user", content: "abcd".repeat(10) }])).toBe(10);
+    expect(estimateMessagesTokens([{ role: "user", content: [{ type: "image", image: new Uint8Array(1) }] }])).toBe(1_600);
+  });
+});
+
+describe("look images riding in tool results (Responses API, 42.x)", () => {
+  const lookResult = (id: string, page: number): Msg[] => [
+    { role: "assistant", content: [{ type: "tool-call", toolCallId: id, toolName: "look", input: { page } }] },
+    {
+      role: "tool",
+      content: [
+        {
+          type: "tool-result",
+          toolCallId: id,
+          toolName: "look",
+          output: {
+            type: "content",
+            value: [
+              { type: "text", text: `{"page":${page},"attached":true}` },
+              { type: "text", text: `Page ${page}, as \`look\` sees it.` },
+              { type: "file", data: { type: "data", data: new Uint8Array([page]) }, mediaType: "image/png" },
+            ],
+          },
+        },
+      ],
+    },
+  ];
+
+  it("keeps the newest two images and says the older ones were seen", () => {
+    const messages: Msg[] = [{ role: "user", content: "q" }];
+    for (let p = 1; p <= 4; p++) messages.push(...lookResult(`k${p}`, p));
+    const after = compactRunMessages(messages) as Msg[];
+    const outs = after.flatMap((m) => (m.role === "tool" ? (m.content as Array<{ output: { type: string; value: unknown } }>) : [])).map((p) => p.output);
+    expect(outs.map((o) => o.type)).toEqual(["text", "text", "content", "content"]);
+    expect(outs[0]!.value).toBe('{"page":1,"attached":true}\n[Page 1 image previously viewed — call look again if needed.]');
+  });
+});
+
+describe("checkRunMessages: every tool call keeps its result (42.x)", () => {
+  const good: Msg[] = [{ role: "user", content: "q" }, ...read("v1", 1, 100)];
+
+  it("passes a sound history through", () => {
+    const candidate = [...good];
+    expect(checkRunMessages(candidate, good)).toBe(candidate);
+  });
+
+  it("throws in development and tests when compaction broke the pairing", () => {
+    const broken = good.slice(0, 2).concat([{ role: "user", content: "next" }]);
+    expect(() => checkRunMessages(broken, good)).toThrow(/missing-tool-result/);
   });
 });

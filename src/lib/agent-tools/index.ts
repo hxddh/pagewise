@@ -1,4 +1,4 @@
-import { newReadBudget, type ReadBudget } from "./reading";
+import { newReadBudget, tokenScaleOf, type ReadBudget } from "./reading";
 import { compactToolSchemas } from "./compact-schema";
 import { createReadTool } from "./tools/read";
 import { createSearchTool } from "./tools/search";
@@ -26,7 +26,8 @@ export function createDocumentTools(
     budget.max = options.tokenBudget;
   }
   const chargeBudget = (runGen: number, tokens: number): void => {
-    if (budget.gen === runGen) budget.used += tokens;
+    // Estimated tokens, scaled to what the provider has been counting this run.
+    if (budget.gen === runGen) budget.used += tokens * tokenScaleOf(budget);
   };
 
   return compactToolSchemas({

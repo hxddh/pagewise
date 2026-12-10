@@ -138,3 +138,86 @@ describe("thinking longer (37.0)", () => {
     expect(resolveReasoning(deepseek("deepseek-v4-flash"))).toBe("medium");
   });
 });
+
+describe("reasoning summaries on the Responses API (42.x)", () => {
+  it("asks for an `auto` summary with Think longer on, and none with it off", async () => {
+    const { resolveModel, providerOptionsFor, __resetReasoningSummaryForTests } = await import("./llm");
+    __resetReasoningSummaryForTests();
+    const seen = capture();
+    const on = openai("gpt-5.6");
+    await generateText({ model: resolveModel(on), prompt: "q", reasoning: "high", providerOptions: providerOptionsFor(on) } as never);
+    expect((seen[0]!.body.reasoning as { summary?: string }).summary).toBe("auto");
+    const off = { ...(on as object), thinkingEnabled: false } as never;
+    expect(providerOptionsFor(off)?.openai.reasoningSummary).toBeUndefined();
+  });
+
+  it("retries once without the summary when the organization is not verified, and stops asking", async () => {
+    const { resolveModel, providerOptionsFor, __resetReasoningSummaryForTests } = await import("./llm");
+    __resetReasoningSummaryForTests();
+    const bodies: Array<Record<string, unknown>> = [];
+    vi.stubGlobal("fetch", vi.fn(async (url: unknown, init?: RequestInit) => {
+      const body = JSON.parse(String(init?.body)) as Record<string, unknown>;
+      bodies.push(body);
+      if ((body.reasoning as { summary?: string } | undefined)?.summary) {
+        return new Response(
+          JSON.stringify({ error: { message: "Your organization must be verified to generate reasoning summaries.", type: "invalid_request_error", param: "reasoning.summary", code: "unsupported_value" } }),
+          { status: 400, headers: { "content-type": "application/json" } },
+        );
+      }
+      return new Response(JSON.stringify(reply(String(url))), { status: 200, headers: { "content-type": "application/json" } });
+    }));
+    const settings = openai("gpt-5.6");
+    const r = await generateText({ model: resolveModel(settings), prompt: "q", reasoning: "high", providerOptions: providerOptionsFor(settings) } as never);
+    expect(r.text).toBe("ok");
+    expect(bodies).toHaveLength(2);
+    expect((bodies[1]!.reasoning as { effort?: string; summary?: string }).summary).toBeUndefined();
+    expect((bodies[1]!.reasoning as { effort?: string }).effort).toBe("high");
+    // Remembered for the session: the next call does not ask again — not even the
+    // SDK's own default ("detailed" whenever an effort is set).
+    expect(providerOptionsFor(settings)?.openai.reasoningSummary).toBeUndefined();
+    await generateText({ model: resolveModel(settings), prompt: "q", reasoning: "high", providerOptions: { openai: { store: false } } } as never);
+    expect(bodies).toHaveLength(3);
+    expect((bodies[2]!.reasoning as { summary?: string }).summary).toBeUndefined();
+    __resetReasoningSummaryForTests();
+  });
+
+  it("does not retry other 400s", async () => {
+    const { isReasoningSummaryRefusal } = await import("./llm");
+    const { APICallError } = await import("ai");
+    const err = (body: string, statusCode = 400) =>
+      new APICallError({ message: "Bad Request", url: "https://api.openai.com/v1/responses", requestBodyValues: {}, statusCode, responseBody: body, isRetryable: false });
+    expect(isReasoningSummaryRefusal(err('{"error":{"message":"Unsupported value: reasoning.summary"}}'))).toBe(true);
+    expect(isReasoningSummaryRefusal(err('{"error":{"message":"Your organization must be verified to use this model"}}'))).toBe(true);
+    expect(isReasoningSummaryRefusal(err('{"error":{"message":"max_output_tokens too large"}}'))).toBe(false);
+    expect(isReasoningSummaryRefusal(err('{"error":{"message":"reasoning summary"}}', 500))).toBe(false);
+  });
+});
+
+describe("prompt caching keyed by the document (42.x)", () => {
+  it("hashes the content fingerprint locally — never the path or the name", async () => {
+    const { promptCacheKeyFor } = await import("./llm");
+    const a = promptCacheKeyFor("sha256:abc123|1048576");
+    expect(a).toMatch(/^pw-[0-9a-f]{16}$/);
+    expect(promptCacheKeyFor("sha256:abc123|1048576")).toBe(a);
+    expect(promptCacheKeyFor("sha256:abc124|1048576")).not.toBe(a);
+    expect(a).not.toContain("abc123");
+    expect(promptCacheKeyFor("")).toBeUndefined();
+    expect(promptCacheKeyFor(undefined)).toBeUndefined();
+  });
+
+  it("sends the key, with 24h retention only where the model's catalog entry allows it", async () => {
+    const { resolveModel, providerOptionsFor } = await import("./llm");
+    const seen = capture();
+    const key = "pw-0123456789abcdef";
+    const luna = openai("gpt-5.6-luna");
+    await generateText({ model: resolveModel(luna), prompt: "q", providerOptions: providerOptionsFor(luna, { promptCacheKey: key }) } as never);
+    expect(seen[0]!.body.prompt_cache_key).toBe(key);
+    expect(seen[0]!.body.prompt_cache_retention).toBe("24h");
+    // GPT-6 models reject `promptCacheRetention` (their catalog says so): the key alone.
+    expect(providerOptionsFor(openai("gpt-6.2-astra"), { promptCacheKey: key })?.openai).toMatchObject({ promptCacheKey: key });
+    expect(providerOptionsFor(openai("gpt-6.2-astra"), { promptCacheKey: key })?.openai.promptCacheRetention).toBeUndefined();
+    // Never on another provider, nor without a key.
+    expect(providerOptionsFor({ provider: "openrouter", baseURL: "" }, { promptCacheKey: key })).toBeUndefined();
+    expect(providerOptionsFor(openai("gpt-5.6-luna"))?.openai.promptCacheKey).toBeUndefined();
+  });
+});
