@@ -93,6 +93,15 @@ describe("number formats (#13)", () => {
     expect(u("The total is €1,234.56.", "The total is 1 234,56 €.")).toEqual([]);
     expect(u("The total is €1,234.56.", "The total is 1.234,56 €.")).toEqual([]);
   });
+  it("keeps three-decimal currency amounts as decimals (Codex on #226)", () => {
+    // A dividend of an eighth of a dollar is not $125.
+    expect(u("The dividend is $125 per share.", "The dividend is $0.125 per share.")).toHaveLength(1);
+    expect(u("The dividend is $0.125 per share.", "The dividend is $0.125 per share.")).toEqual([]);
+    expect(u("The price is £1,375.", "The price is £1.375 per unit.")).toHaveLength(1);
+    expect(u("The fee is €125.", "The fee is €0.125.")).toHaveLength(1);
+    // Two or more dot groups are grouping in any currency.
+    expect(u("The total is $1,234,567.", "The total is $1.234.567.")).toEqual([]);
+  });
   it("reads 千 after a digit, banner cells that look like years, ranges in words, ambiguous slash dates", () => {
     expect(u("合同金额为3千万元。", "合同金额为30,000,000元。")).toEqual([]);
     expect(u("合同金额为3千元。", "合同金额为30,000,000元。")).toHaveLength(1);

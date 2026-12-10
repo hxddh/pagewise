@@ -348,13 +348,26 @@ const pricedAt = (all: string, at: number, len: number) =>
   CURRENCY_AFTER_RE.test(all.slice(at + len, at + len + 8));
 
 /**
+ * Currencies conventionally written with a dot for thousands. `$0.125` or
+ * `£1.375` per share is a decimal (dividends and unit prices go to three
+ * places), so only these make a lone `x.xxx` read as grouping (Codex on #226).
+ */
+const CONTINENTAL_BEFORE_RE = /(?:EUR|CHF|SEK|NOK|DKK|PLN|€)\s?$/i;
+const CONTINENTAL_AFTER_RE = /^\s?(?:EUR|CHF|SEK|NOK|DKK|PLN|euros?|€)/i;
+
+const continentalPricedAt = (all: string, at: number, len: number) =>
+  CONTINENTAL_BEFORE_RE.test(all.slice(Math.max(0, at - 4), at)) ||
+  CONTINENTAL_AFTER_RE.test(all.slice(at + len, at + len + 8));
+
+/**
  * v43: continental grouping — `1.234,56 €`, `1 234,56 €`, `EUR 1.500`,
  * `1.234.567`. Rewritten to `1,234.56` / `1,500` / `1,234,567`, the same
  * length, so every offset stays where it was.
  *
  * Taken for grouping only where nothing else reads it: a decimal comma after
  * the groups, two or more dot groups, or a single dot group of three digits
- * on a currency amount (a price is not written to three decimals). A bare
+ * on an amount in a currency written with dot grouping (EUR, CHF, ...), not
+ * led by zero; `$0.125` stays an eighth of a dollar. A bare
  * `1.500` stays 1.5: an ambiguous figure is never read as the one a thousand
  * times larger, so `EUR 1.5` cannot be "verified" by `EUR 1.500`.
  */
@@ -370,7 +383,9 @@ function joinSpaceGroups(input: string): string {
     })
     .replace(DOT_GROUPED_RE, (whole, lead: string, groups: string, dec: string | undefined, at: number, all: string) => {
       const many = groups.length > 4;
-      if (!dec && !many && !pricedAt(all, at, whole.length)) return whole;
+      // A lone `x.xxx` is grouping only on a dot-grouping currency, and never
+      // with a leading zero: `$0.125` and `€0.125` are fractions.
+      if (!dec && !many && (lead === "0" || !continentalPricedAt(all, at, whole.length))) return whole;
       return `${lead}${groups.replace(/\./g, ",")}${dec ? `.${dec}` : ""}`;
     })
     // `12,50 €`: two digits after a comma on a currency amount are cents, not a group.
