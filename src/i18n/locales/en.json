@@ -470,7 +470,8 @@
       "page": "Page",
       "record": "Record",
       "mark": "Mark"
-    }
+    },
+    "pageShort": "p.{{page}}"
   },
   "record": {
     "tabChat": "Chat",
@@ -513,8 +514,8 @@
       "missing": "Missing",
       "info": "Info"
     },
-    "confirmAll": "Confirm all verified entries",
-    "confirmAllShort": "Confirm {{count}}",
+    "confirmAll": "Confirm the verified entries shown",
+    "confirmAllShort": "Confirm {{count}} shown",
     "confirmedBatchToast": "Confirmed {{count}} verified entries",
     "exportCsv": "Export record as CSV",
     "exportJson": "Export record as JSON",
@@ -525,7 +526,14 @@
     "colVerdict": "Verdict",
     "colValue": "Finding",
     "colPages": "Page",
-    "colEvidence": "Evidence"
+    "colEvidence": "Evidence",
+    "bySample": "Sample",
+    "byAnnotation": "PDF note",
+    "byAnnotationAuthor": "PDF note · {{author}}",
+    "csvShort": "CSV",
+    "jsonShort": "JSON",
+    "noKey": "—",
+    "pageShort": "p.{{page}}"
   },
   "playbooks": {
     "title": "Playbooks",
@@ -549,9 +557,12 @@
     "foundOnPage": "Wording found on page {{page}} by PageWise",
     "confirmed": "Checked by the reader",
     "askAi": "Ask AI about this note",
-    "askPrompt": "Regarding the PDF annotation on page {{page}} (“{{text}}”): explain its context and check whether the surrounding text supports it.",
+    "askPrompt": "Regarding the PDF annotation on page {{page}} quoted below: explain its context and check whether the surrounding text supports it.",
     "keepToRecord": "Keep in the record",
-    "keptToast": "Annotation kept in the record"
+    "keptToast": "Annotation kept in the record",
+    "noteClaim": "PDF annotation note: {{text}}",
+    "highlightClaim": "Highlighted in the PDF: “{{text}}”",
+    "alreadyKept": "This annotation is already in the record"
   },
   "cite": {
     "keepVerified": "Keep the verified sentences ({{count}})",
@@ -578,7 +589,8 @@
       "search": "Search the document for this text",
       "ask": "Ask the assistant to cite again",
       "open": "Open the page anyway",
-      "askPrompt": "The words you quoted from page {{pages}} for “{{claim}}” are not in that page's text. Find the passage that supports it and cite it again with its exact wording."
+      "askPrompt": "The words you quoted from page {{pages}} for “{{claim}}” are not in that page's text. Find the passage that supports it and cite it again with its exact wording.",
+      "reconcileReasonFallback": "a mismatch between the claim and the passage (for example swapped parties, a dropped negation, or a value read from another column)"
     }
   },
   "table": {

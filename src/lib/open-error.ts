@@ -46,14 +46,15 @@ function rawMessage(e: unknown): string {
 }
 
 export function classifyOpenError(e: unknown): OpenError | null {
-  if (e instanceof Error && PDFJS_NAMES[e.name]) return { kind: PDFJS_NAMES[e.name] };
+  const pdfjsKind = e instanceof Error ? PDFJS_NAMES[e.name] : undefined;
+  if (pdfjsKind) return { kind: pdfjsKind };
   const raw = rawMessage(e);
   if (raw === "errors.unsupportedFile") return { kind: "unsupported" };
   const match = /^([a-z]+(?:-[a-z]+)+):\s*(.*)$/s.exec(raw);
-  const kind = match ? CODES[match[1]] : undefined;
+  const kind = match?.[1] ? CODES[match[1]] : undefined;
   if (!kind) return null;
   if (kind !== "tooLarge") return { kind };
-  const sizes = /(\d+) bytes; max (\d+)/.exec(match![2]);
+  const sizes = /(\d+) bytes; max (\d+)/.exec(match?.[2] ?? "");
   return sizes ? { kind, size: Number(sizes[1]), max: Number(sizes[2]) } : { kind };
 }
 

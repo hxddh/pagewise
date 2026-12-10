@@ -158,9 +158,11 @@ pub fn opened(app: &AppHandle, urls: &[tauri::Url]) {
     }
     // Off the main UI thread so `canonicalize` + grant list `fsync` never stalls the window.
     let handle = app.clone();
-    tauri::async_runtime::spawn_blocking(move || match crate::grants::grant_document(&handle, &path) {
-        Ok(canon) => enqueue_granted(&handle, canon),
-        Err(err) => refuse_open(&handle, err),
+    tauri::async_runtime::spawn_blocking(move || {
+        match crate::grants::grant_document(&handle, &path) {
+            Ok(canon) => enqueue_granted(&handle, canon),
+            Err(err) => refuse_open(&handle, err),
+        }
     });
 }
 

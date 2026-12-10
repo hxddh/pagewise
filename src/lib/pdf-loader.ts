@@ -1,5 +1,6 @@
 import type { PDFDocumentProxy } from "pdfjs-dist/legacy/build/pdf.mjs";
 import workerUrl from "pdfjs-dist/legacy/build/pdf.worker.min.mjs?url";
+import rendererUrl from "pdfjs-dist/legacy/build/pdf.renderer.min.mjs?url";
 
 /** Lazy-loaded pdf.js module (code-split from app entry). */
 let pdfjsModule: typeof import("pdfjs-dist/legacy/build/pdf.mjs") | null = null;
@@ -8,6 +9,13 @@ export async function getPdfJs() {
   if (!pdfjsModule) {
     pdfjsModule = await import("pdfjs-dist/legacy/build/pdf.mjs");
     pdfjsModule.GlobalWorkerOptions.workerSrc = workerUrl;
+    // pdf.js 6 draws pages in a second, renderer worker when this is set and the
+    // webview has OffscreenCanvas (42.x): the main thread only receives each
+    // finished frame as an ImageBitmap and copies it onto the page's canvas.
+    // Without OffscreenCanvas (WebKitGTK before 2.40), or if the renderer fails
+    // to start, pdf.js renders on the main thread exactly as before — see
+    // `paintPage` in pdf.ts for the per-render fallback.
+    pdfjsModule.GlobalWorkerOptions.rendererSrc = rendererUrl;
   }
   return pdfjsModule;
 }

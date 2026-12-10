@@ -56,9 +56,9 @@ jobs:
       INPUT_DOCS: ${{ inputs.docs }}
       EVENT_NAME: ${{ github.event_name }}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
 
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444 # v5.0.0
         with:
           node-version: "22"
           cache: npm
@@ -67,10 +67,12 @@ jobs:
         run: npm ci
 
       - name: Install Rust
-        uses: dtolnay/rust-toolchain@stable
+        uses: dtolnay/rust-toolchain@e3de266d830a87de7ef0d2a8fd0427848d6e58f1 # stable branch head, 2026-12-10
+        with:
+          toolchain: stable
 
       - name: Cache Rust build
-        uses: Swatinem/rust-cache@v2
+        uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
           workspaces: eval/extract
 
@@ -86,12 +88,28 @@ jobs:
       - name: Point the runner at the browser Playwright installed
         run: echo "PLAYWRIGHT_CHROMIUM_PATH=$(node -p 'require("playwright").chromium.executablePath()')" >> "$GITHUB_ENV"
 
+      # A pinned release, checked against its SHA-256, instead of piping
+      # https://ollama.com/install.sh into a shell (v42 review): that script and
+      # what it downloads changed under every run. The digest is the one the
+      # release publishes in its sha256sum.txt for this asset. To move to a new
+      # release, take OLLAMA_VERSION and the `ollama-linux-amd64.tar.zst` line
+      # of https://github.com/ollama/ollama/releases/download/<tag>/sha256sum.txt.
+      # The archive is ~1.7 GB (CPU, CUDA and Vulkan libraries); the runner
+      # only uses the CPU ones, but there is no smaller official Linux build.
       - name: Install Ollama and the model
+        env:
+          OLLAMA_VERSION: v0.40.21
+          OLLAMA_SHA256: cd138f8e33433ad7d5c227859e7dc04f6333e69fb1ad1729da5d972602064d7b
         run: |
-          curl -fsSL https://ollama.com/install.sh | sh
-          # The installer starts a service with Ollama's default window; replace it with one in the
-          # window the app sizes its reading for, since /v1 ignores the num_ctx it sends (39.0).
-          sudo systemctl stop ollama 2>/dev/null || true
+          curl -fsSL --retry 3 -o ollama-linux-amd64.tar.zst \
+            "https://github.com/ollama/ollama/releases/download/${OLLAMA_VERSION}/ollama-linux-amd64.tar.zst"
+          echo "${OLLAMA_SHA256}  ollama-linux-amd64.tar.zst" | sha256sum -c -
+          # The same layout install.sh writes: bin/ollama and lib/ollama under /usr/local.
+          sudo tar --zstd -xf ollama-linux-amd64.tar.zst -C /usr/local
+          rm ollama-linux-amd64.tar.zst
+          ollama --version
+          # No service is installed; serve in the window the app sizes its
+          # reading for, since /v1 ignores the num_ctx it sends (39.0).
           OLLAMA_CONTEXT_LENGTH=32768 nohup ollama serve > ollama.log 2>&1 &
           for _ in $(seq 1 30); do curl -sf http://localhost:11434/api/version > /dev/null && break; sleep 1; done
           curl -s http://localhost:11434/api/version
@@ -131,7 +149,7 @@ jobs:
 
       - name: Upload the recording and its score
         if: always()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6.0.0
         with:
           name: ollama-eval-${{ github.run_id }}
           path: |

@@ -1,4 +1,4 @@
-import { useCallback, useRef } from "react";
+import { useCallback, useLayoutEffect, useRef } from "react";
 import type { RefObject } from "react";
 import type { LoadedDocument } from "../lib/types";
 import type { DocAgent, SendDocumentMessageOptions } from "./useDocAgent";
@@ -57,7 +57,10 @@ export function useChatSend({
   // onRegenerate, so a footer already rendered can hold an older closure.
   // Reading the page through refs makes Regenerate use the page the reader is on.
   const pageRef = useRef(page);
-  pageRef.current = page;
+  // Copied after commit, not during render, so the compiler keeps this hook (42.x).
+  useLayoutEffect(() => {
+    pageRef.current = page;
+  });
 
   const send = useCallback(
     async (text: string): Promise<boolean> => {

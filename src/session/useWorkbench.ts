@@ -15,7 +15,7 @@ import { flushIndexStore, forgetIndexIdentity } from "../lib/index-store";
 import { unsavedWrites } from "../lib/store-health";
 import { flushOcrService, forgetOcr, restoreOcr } from "../lib/ocr/ocr-service";
 import { forgetFigureText } from "../lib/ocr/figure-text";
-import { prewarmPlacements } from "../lib/finding-anchors";
+import { loadPrewarmPlacements as prewarmPlacements } from "../lib/finding-anchor-cache";
 import { clearDocumentIndexState } from "../lib/index-events";
 import { clearSearchFoldCache } from "../lib/document-search";
 import { isTauriRuntime } from "../lib/runtime";
@@ -575,10 +575,12 @@ export function useWorkbench(): Workbench {
               loadFindings(doc.path, doc.identity).then((f) => (void restoreEvidence(doc.path), f)),
             ])
           )[1];
-        if (findings.length === 0) {
-          seedSampleFindings(doc.path, doc.stamp ?? "", locale, doc.pages);
-        }
-        void prewarmPlacements(doc.path, getFindings(doc.path));
+        // Seeded once per sample fingerprint, not whenever its record is empty:
+        // a reader who deleted the seeds must not see them return (v42.1).
+        const seeded = findings.length === 0
+          ? seedSampleFindings(doc.path, doc.stamp ?? "", locale, doc.pages, doc.identity).catch(() => 0)
+          : Promise.resolve(0);
+        void seeded.then(() => prewarmPlacements(doc.path, getFindings(doc.path)));
         if (!isSilentHotReload) {
           chatHydrateRef.current = { path: doc.path, messages };
           setChatHydrateNonce((n) => n + 1);

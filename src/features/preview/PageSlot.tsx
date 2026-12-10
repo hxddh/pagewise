@@ -1,4 +1,4 @@
-import { memo, useEffect, useRef, useState } from "react";
+import { memo, useEffect, useEffectEvent, useRef, useState } from "react";
 import { useI18n } from "../../i18n";
 import {
   buildScaleKey,
@@ -9,6 +9,7 @@ import {
   renderPageToCanvas,
   renderTextLayer,
   tryApplyCachedPage,
+  type TextLayerHandle,
 } from "../../lib/pdf";
 import { getPageTextLen, ocrStandsInForTextLayer } from "../../lib/doc-text";
 import { labelForPage } from "../../lib/page-labels";
@@ -16,6 +17,30 @@ import { getCachedOcrWords } from "../../lib/ocr/ocr-service";
 import { onOcrTextReplaced } from "../../lib/ocr/ocr-events";
 import { hasNativeTextSpans, populateOcrTextLayer } from "../../lib/ocr/ocr-text-layer";
 import type { LoadedDocument, PreviewQuality } from "../../lib/types";
+
+/**
+ * Whether OCR has words for the page, re-read on each OCR replacement.
+ *
+ * `epoch` is not read; it is a parameter so the call depends on it. The OCR
+ * cache is not React state, and the compiled component reuses a call's result
+ * until an argument changes: without it a scan's text layer would wait for the
+ * page to be scrolled away and back after OCR finished (42.x).
+ */
+function hasOcrWords(path: string, page: number, epoch: number): boolean {
+  void epoch;
+  return (getCachedOcrWords(path, page)?.length ?? 0) > 0;
+}
+
+/** A built text layer: pdf.js's spans, or OCR words laid out at a pixel size. */
+interface BuiltTextLayer {
+  handle: TextLayerHandle;
+  ocr: {
+    words: NonNullable<ReturnType<typeof getCachedOcrWords>>;
+    options: Parameters<typeof populateOcrTextLayer>[4];
+    width: number;
+    height: number;
+  } | null;
+}
 
 export interface PageSlotProps {
   doc: LoadedDocument;
@@ -82,10 +107,13 @@ export const PageSlot = memo(function PageSlot({
   const [textLayerActive, setTextLayerActive] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [drawn, setDrawn] = useState(false);
+  // Written only where `drawn` is set (it never goes back to false), so the
+  // paint effect can ask without re-running when it flips (42.x: the render-
+  // time copy of the state into the ref cost this component the compiler).
   const drawnRef = useRef(false);
-  drawnRef.current = drawn;
-  const isVisibleRef = useRef(isVisible);
-  isVisibleRef.current = isVisible;
+  // Visibility only decides the queue lane of a paint that is starting; a page
+  // scrolling into view must not restart one that is already under way.
+  const paintPriority = useEffectEvent(() => (isVisible ? "high" : "low"));
 
   const path = doc.path;
   const stamp = doc.stamp ?? "";
@@ -125,7 +153,7 @@ export const PageSlot = memo(function PageSlot({
             page,
             canvas,
             scale,
-            isVisibleRef.current ? "high" : "low",
+            paintPriority(),
             effective,
             scaleKey,
             isStale,
@@ -153,7 +181,33 @@ export const PageSlot = memo(function PageSlot({
     });
   }, [path]);
 
-  const wantTextLayer = drawn && !hurried && !pinching && (textLen > 0 || (getCachedOcrWords(path, page)?.length ?? 0) > 0);
+  const wantTextLayer = drawn && !hurried && !pinching && (textLen > 0 || hasOcrWords(path, page, ocrEpoch));
+
+  // The text layer is built once per page and re-fitted on zoom (42.x). It
+  // used to be keyed on `scale`, `width` and `height`, so every zoom step
+  // cleared and re-measured every span of every mounted page; pdf.js 6 lays its
+  // spans out against one CSS factor, and `TextLayerHandle.update` moves that.
+  const builtLayerRef = useRef<BuiltTextLayer | null>(null);
+
+  // Fit the built layer to the current size: called on a size change, and by
+  // a build that finishes after one. OCR words are placed in pixels, so a scan
+  // lays them out again — only scans, and only at the new size.
+  const fitTextLayer = useEffectEvent(() => {
+    const built = builtLayerRef.current;
+    const container = textLayerRef.current;
+    if (!built || !container) return;
+    built.handle.update(scale);
+    const ocr = built.ocr;
+    if (ocr && (ocr.width !== width || ocr.height !== height)) {
+      ocr.width = width;
+      ocr.height = height;
+      populateOcrTextLayer(container, ocr.words, width, height, ocr.options);
+    }
+  });
+
+  // The size the layer is built at; a zoom while it builds is caught by the
+  // `fitTextLayer` the build ends with.
+  const layoutNow = useEffectEvent(() => ({ scale, width, height }));
 
   useEffect(() => {
     if (!wantTextLayer) {
@@ -163,11 +217,15 @@ export const PageSlot = memo(function PageSlot({
     const container = textLayerRef.current;
     if (!container) return;
     let cancelled = false;
-    let cleanup: (() => void) | undefined;
+    let built: BuiltTextLayer | null = null;
     void (async () => {
       try {
-        cleanup = await renderTextLayer(path, page, scale, container, () => cancelled);
-        if (cancelled) return;
+        const handle = await renderTextLayer(path, page, layoutNow().scale, container, () => cancelled);
+        if (cancelled) {
+          handle.dispose();
+          return;
+        }
+        built = { handle, ocr: null };
         // A stamp-only layer ("Page 3 of 10") on a scan does not count as text.
         const overNative = ocrStandsInForTextLayer(path, page);
         if (overNative || !hasNativeTextSpans(container)) {
@@ -180,20 +238,31 @@ export const PageSlot = memo(function PageSlot({
               // Fallback to coordinate inference if geometry cannot be fetched.
             }
             if (!cancelled) {
-              populateOcrTextLayer(container, ocrWords, width, height, { geometry, overNative });
+              const { width: w, height: h } = layoutNow();
+              const options = { geometry, overNative };
+              populateOcrTextLayer(container, ocrWords, w, h, options);
+              built.ocr = { words: ocrWords, options, width: w, height: h };
             }
           }
         }
-        if (!cancelled) setTextLayerActive(true);
+        if (cancelled) return;
+        builtLayerRef.current = built;
+        fitTextLayer();
+        setTextLayerActive(true);
       } catch {
         // A page reads fine without a selectable text layer.
       }
     })();
     return () => {
       cancelled = true;
-      cleanup?.();
+      built?.handle.dispose();
+      if (builtLayerRef.current === built) builtLayerRef.current = null;
     };
-  }, [wantTextLayer, path, stamp, page, scale, width, height, ocrEpoch]);
+  }, [wantTextLayer, path, stamp, page, ocrEpoch]);
+
+  useEffect(() => {
+    fitTextLayer();
+  }, [scale, width, height]);
 
   const printed = labelForPage(doc.pageLabels ?? null, page);
 

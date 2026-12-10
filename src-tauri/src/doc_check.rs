@@ -111,10 +111,20 @@ pub fn stamp_of_meta(meta: &std::fs::Metadata) -> Result<String, String> {
         .modified()
         .map_err(|e| format!("Failed to read file metadata: {e}"))?;
     Ok(match modified.duration_since(std::time::UNIX_EPOCH) {
-        Ok(mtime) => format!("{}.{:09}:{}", mtime.as_secs(), mtime.subsec_nanos(), meta.len()),
+        Ok(mtime) => format!(
+            "{}.{:09}:{}",
+            mtime.as_secs(),
+            mtime.subsec_nanos(),
+            meta.len()
+        ),
         Err(err) => {
             let before = err.duration();
-            format!("-{}.{:09}:{}", before.as_secs(), before.subsec_nanos(), meta.len())
+            format!(
+                "-{}.{:09}:{}",
+                before.as_secs(),
+                before.subsec_nanos(),
+                meta.len()
+            )
         }
     })
 }
@@ -140,12 +150,12 @@ pub fn content_identity(mut reader: impl Read, len: u64) -> std::io::Result<Stri
                 n => filled += n,
             }
         }
-        let mut words = buf[..filled].chunks_exact(8);
-        for w in &mut words {
-            hash = (hash ^ u64::from_le_bytes(w.try_into().unwrap_or([0; 8]))).wrapping_mul(PRIME);
+        let (words, rest) = buf[..filled].as_chunks::<8>();
+        for w in words {
+            hash = (hash ^ u64::from_le_bytes(*w)).wrapping_mul(PRIME);
             hash ^= hash >> 32;
         }
-        for b in words.remainder() {
+        for b in rest {
             hash = (hash ^ u64::from(*b)).wrapping_mul(PRIME);
         }
         if filled < buf.len() {
@@ -154,6 +164,156 @@ pub fn content_identity(mut reader: impl Read, len: u64) -> std::io::Result<Stri
     }
     hash = (hash ^ len).wrapping_mul(PRIME);
     Ok(format!("fnv1a64:{hash:016x}:{len}"))
+}
+
+/// The trailer key every encrypted PDF carries. A trailer (or cross-reference
+/// stream dictionary) is never inside a compressed object stream, so the key
+/// appears in the file's bytes as written whenever the document is encrypted —
+/// user-password and owner-password-only alike.
+const ENCRYPT_MARKER: &[u8] = b"/Encrypt";
+
+/// A reader that notes whether `/Encrypt` went through it, across read
+/// boundaries, so the identity pass that already reads the whole file answers
+/// "is this encrypted?" for free.
+pub struct EncryptScan<R> {
+    inner: R,
+    carry: Vec<u8>,
+    found: bool,
+}
+
+impl<R> EncryptScan<R> {
+    pub fn new(inner: R) -> Self {
+        Self {
+            inner,
+            carry: Vec::with_capacity(ENCRYPT_MARKER.len()),
+            found: false,
+        }
+    }
+
+    pub fn found(&self) -> bool {
+        self.found
+    }
+
+    fn scan(&mut self, chunk: &[u8]) {
+        if self.found || chunk.is_empty() {
+            return;
+        }
+        let keep = ENCRYPT_MARKER.len() - 1;
+        // The seam: the last bytes of the previous chunk with the first of this one.
+        let mut seam = std::mem::take(&mut self.carry);
+        seam.extend_from_slice(&chunk[..chunk.len().min(keep)]);
+        if contains(&seam, ENCRYPT_MARKER) || contains(chunk, ENCRYPT_MARKER) {
+            self.found = true;
+            return;
+        }
+        let tail_from = chunk.len().saturating_sub(keep);
+        if chunk.len() >= keep {
+            self.carry = chunk[tail_from..].to_vec();
+        } else {
+            // A tiny read: keep what is left of the seam's tail.
+            let start = seam.len().saturating_sub(keep);
+            self.carry = seam[start..].to_vec();
+        }
+    }
+}
+
+fn contains(hay: &[u8], needle: &[u8]) -> bool {
+    hay.windows(needle.len()).any(|w| w == needle)
+}
+
+impl<R: Read> Read for EncryptScan<R> {
+    fn read(&mut self, buf: &mut [u8]) -> std::io::Result<usize> {
+        let n = self.inner.read(buf)?;
+        self.scan(&buf[..n]);
+        Ok(n)
+    }
+}
+
+/// `content_identity` plus whether the bytes declare PDF encryption.
+pub fn content_identity_and_encryption(
+    reader: impl Read,
+    len: u64,
+) -> std::io::Result<(String, bool)> {
+    let mut scan = EncryptScan::new(reader);
+    let identity = content_identity(&mut scan, len)?;
+    Ok((identity, scan.found()))
+}
+
+/// What the identity pass learnt about each file this session: its stamp then,
+/// and whether its bytes declare encryption. Process memory only.
+static ENCRYPTION_SEEN: LazyLock<Mutex<HashMap<PathBuf, (String, bool)>>> =
+    LazyLock::new(|| Mutex::new(HashMap::new()));
+/// Content identities of encrypted documents seen this session: nothing read
+/// from them (OCR text included) is written to disk under these.
+static ENCRYPTED_IDENTITIES: LazyLock<Mutex<std::collections::HashSet<String>>> =
+    LazyLock::new(|| Mutex::new(std::collections::HashSet::new()));
+
+/// Remember what a full read of `path` (at `stamp`) found.
+pub fn record_encryption(path: &Path, stamp: &str, identity: Option<&str>, encrypted: bool) {
+    if let Ok(mut map) = ENCRYPTION_SEEN.lock() {
+        map.insert(canon_key(path), (stamp.to_string(), encrypted));
+    }
+    if encrypted {
+        if let Some(id) = identity {
+            mark_identity_encrypted(id);
+        }
+    }
+}
+
+pub fn mark_identity_encrypted(identity: &str) {
+    if let Ok(mut set) = ENCRYPTED_IDENTITIES.lock() {
+        set.insert(identity.to_string());
+    }
+}
+
+/// Whether the document with this content identity is encrypted (as far as
+/// this session has seen it). Unknown identities are not.
+pub fn identity_is_encrypted(identity: &str) -> bool {
+    ENCRYPTED_IDENTITIES
+        .lock()
+        .map(|set| set.contains(identity))
+        .unwrap_or(true)
+}
+
+/// Whether the file at `path` is an encrypted PDF, from its bytes on disk —
+/// not from session state, which a close can clear while a parse of the
+/// decrypted bytes is still in flight. Answered from the identity pass when it
+/// saw the same stamp, else by reading the file. Errors count as encrypted:
+/// the answer decides whether text may be written to disk.
+pub fn is_encrypted_file(path: &Path) -> bool {
+    let key = canon_key(path);
+    let Ok(meta) = std::fs::metadata(&key) else {
+        return true;
+    };
+    let Ok(stamp) = stamp_of_meta(&meta) else {
+        return true;
+    };
+    if let Some((seen_stamp, encrypted)) = ENCRYPTION_SEEN
+        .lock()
+        .ok()
+        .and_then(|map| map.get(&key).cloned())
+    {
+        if seen_stamp == stamp {
+            return encrypted;
+        }
+    }
+    let Ok(file) = std::fs::File::open(&key) else {
+        return true;
+    };
+    let mut scan = EncryptScan::new(file);
+    if std::io::copy(&mut scan, &mut std::io::sink()).is_err() {
+        return true;
+    }
+    let encrypted = scan.found();
+    // Only trust the scan if the file did not change underneath it.
+    let after = std::fs::metadata(&key)
+        .ok()
+        .and_then(|m| stamp_of_meta(&m).ok());
+    if after.as_deref() != Some(stamp.as_str()) {
+        return true;
+    }
+    record_encryption(&key, &stamp, None, encrypted);
+    encrypted
 }
 
 pub fn coded(code: &str, detail: impl Display) -> String {
@@ -218,7 +378,10 @@ pub fn read_head(path: &Path) -> std::io::Result<Vec<u8>> {
 
 /// Whether a file is a document PageWise opens, by its content.
 pub fn is_document_file(path: &Path) -> bool {
-    path.is_file() && read_head(path).map(|h| sniff(&h).is_some()).unwrap_or(false)
+    path.is_file()
+        && read_head(path)
+            .map(|h| sniff(&h).is_some())
+            .unwrap_or(false)
 }
 
 /// Refuse a file larger than `MAX_DOCUMENT_BYTES`, from its metadata alone.
@@ -285,13 +448,18 @@ mod tests {
     #[test]
     fn an_edit_in_the_middle_changes_the_fingerprint() {
         // A 1.4 MB image whose middle is blacked out keeps its size, head and tail (v31.2).
-        let original: Vec<u8> = (0..1_440_054u32).map(|i| (i.wrapping_mul(2_654_435_761) >> 24) as u8).collect();
+        let original: Vec<u8> = (0..1_440_054u32)
+            .map(|i| (i.wrapping_mul(2_654_435_761) >> 24) as u8)
+            .collect();
         let mut redacted = original.clone();
         redacted[600_000..700_000].fill(0);
         let id = |b: &[u8]| content_identity(b, b.len() as u64).unwrap();
         assert_ne!(id(&original), id(&redacted));
         // The same bytes, however they are read, are the same document.
-        assert_eq!(id(&original), content_identity(Trickle(&original, 4097), original.len() as u64).unwrap());
+        assert_eq!(
+            id(&original),
+            content_identity(Trickle(&original, 4097), original.len() as u64).unwrap()
+        );
         assert!(id(&original).ends_with(":1440054"));
     }
 
@@ -299,8 +467,70 @@ mod tests {
         let dir = std::env::temp_dir().join(format!("pagewise-doc-check-{}", std::process::id()));
         std::fs::create_dir_all(&dir).unwrap();
         let path = dir.join(name);
-        std::fs::File::create(&path).unwrap().write_all(bytes).unwrap();
+        std::fs::File::create(&path)
+            .unwrap()
+            .write_all(bytes)
+            .unwrap();
         path
+    }
+
+    #[test]
+    fn the_identity_pass_notices_encryption_across_read_boundaries() {
+        let mut body = vec![b'x'; 3 * 1024 * 1024];
+        let at = (1 << 20) - 3; // straddles the identity pass's 1 MiB buffer
+        body[at..at + 8].copy_from_slice(b"/Encrypt");
+        for step in [1, 3, 7, 8, 4097, 1 << 20] {
+            let (id, enc) =
+                content_identity_and_encryption(Trickle(&body, step), body.len() as u64).unwrap();
+            assert!(enc, "step {step}");
+            assert_eq!(id, content_identity(&body[..], body.len() as u64).unwrap());
+        }
+        let plain = vec![b'/'; 10_000];
+        assert!(
+            !content_identity_and_encryption(Trickle(&plain, 5), 10_000)
+                .unwrap()
+                .1
+        );
+        assert!(
+            !content_identity_and_encryption(&b"/Encryp"[..], 7)
+                .unwrap()
+                .1
+        );
+    }
+
+    #[test]
+    fn encrypted_files_are_known_by_their_bytes_and_identity() {
+        let fixture = |n: &str| {
+            Path::new(env!("CARGO_MANIFEST_DIR"))
+                .join("tests/fixtures")
+                .join(n)
+        };
+        let enc = temp_file(
+            "enc-check.pdf",
+            &std::fs::read(fixture("encrypted.pdf")).unwrap(),
+        );
+        let owner = temp_file(
+            "enc-owner.pdf",
+            &std::fs::read(fixture("encrypted-owner-only.pdf")).unwrap(),
+        );
+        let plain = temp_file(
+            "plain-check.pdf",
+            &std::fs::read(fixture("text-pages.pdf")).unwrap(),
+        );
+        assert!(is_encrypted_file(&enc));
+        assert!(
+            is_encrypted_file(&owner),
+            "owner-password-only counts: it is still encrypted on disk"
+        );
+        assert!(!is_encrypted_file(&plain));
+        assert!(
+            is_encrypted_file(&std::env::temp_dir().join("pagewise-no-such-file.pdf")),
+            "unknown is encrypted"
+        );
+        let id = "fnv1a64:0123456789abcdef:42";
+        assert!(!identity_is_encrypted(id));
+        record_encryption(&plain, "1:1", Some(id), true);
+        assert!(identity_is_encrypted(id));
     }
 
     #[test]
@@ -329,7 +559,10 @@ mod tests {
             assert!(!is_document_file(path));
         }
         // TIFF only where the webview can draw it.
-        assert_eq!(sniff(b"II*\0\x08\0\0\0").is_some(), cfg!(target_os = "macos"));
+        assert_eq!(
+            sniff(b"II*\0\x08\0\0\0").is_some(),
+            cfg!(target_os = "macos")
+        );
         // Text files starting with "BM" must not be misread as BMP images.
         assert_eq!(sniff(b"BM25 algorithm notes and equations\n"), None);
         assert_eq!(sniff(b"BMW maintenance schedule 2026\n"), None);
@@ -340,8 +573,14 @@ mod tests {
         bmp[14..18].copy_from_slice(&40u32.to_le_bytes());
         assert_eq!(sniff(&bmp), Some(DocumentKind::Image));
         // An image whose EXIF/tEXt metadata happens to contain "%PDF-" stays an Image.
-        assert_eq!(sniff(b"\x89PNG\r\n\x1a\n\0\0\0\rIHDR%PDF-1.5"), Some(DocumentKind::Image));
-        assert_eq!(sniff(b"\xFF\xD8\xFF\xE1\0\x10Exif\0\0%PDF-1.7"), Some(DocumentKind::Image));
+        assert_eq!(
+            sniff(b"\x89PNG\r\n\x1a\n\0\0\0\rIHDR%PDF-1.5"),
+            Some(DocumentKind::Image)
+        );
+        assert_eq!(
+            sniff(b"\xFF\xD8\xFF\xE1\0\x10Exif\0\0%PDF-1.7"),
+            Some(DocumentKind::Image)
+        );
     }
 
     #[test]

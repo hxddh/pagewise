@@ -1,6 +1,8 @@
 //! Tests for three 39.0 changes in `lib.rs`: local OCR survives a panic, file
 //! bytes are streamed rather than copied whole, and a big generated document
-//! and hostile ones open (or fail) within bounds.
+//! and hostile ones open (or fail) within bounds. Since 43 also: a failed OCR
+//! load is remembered, background batches yield between chunks, and the main
+//! webview only navigates within the app.
 
 use super::*;
 use std::sync::atomic::{AtomicBool, AtomicUsize};
@@ -12,55 +14,220 @@ struct FakeEngine(usize);
 
 #[test]
 fn a_panicking_recognition_is_an_error_and_the_engine_is_reloaded() {
-    let cell: std::sync::OnceLock<OcrSlot<FakeEngine>> = std::sync::OnceLock::new();
+    let cell: OcrEngineCell<FakeEngine> = OcrEngineCell::default();
     let loads = AtomicUsize::new(0);
     let load = || Ok(FakeEngine(loads.fetch_add(1, Ordering::SeqCst)));
-    assert_eq!(with_ocr_engine(&cell, load, |e| Ok(e.0)), Ok(0));
-    let err = with_ocr_engine(&cell, load, |_| -> Result<usize, String> { panic!("onnx said no") }).unwrap_err();
+    assert_eq!(with_ocr_engine(&cell, None, load, |e| Ok(e.0)), Ok(0));
+    let err = with_ocr_engine(&cell, None, load, |_| -> Result<usize, String> {
+        panic!("onnx said no")
+    })
+    .unwrap_err();
     assert!(err.contains("restarts"), "{err}");
     // The next page gets a fresh engine, not a dead one, and keeps it.
-    assert_eq!(with_ocr_engine(&cell, load, |e| Ok(e.0)), Ok(1));
-    assert_eq!(with_ocr_engine(&cell, load, |e| Ok(e.0)), Ok(1));
+    assert_eq!(with_ocr_engine(&cell, None, load, |e| Ok(e.0)), Ok(1));
+    assert_eq!(with_ocr_engine(&cell, None, load, |e| Ok(e.0)), Ok(1));
 }
 
 #[test]
 fn a_poisoned_engine_lock_is_recovered_by_reloading() {
-    let cell: Arc<std::sync::OnceLock<OcrSlot<FakeEngine>>> = Arc::new(std::sync::OnceLock::new());
+    let cell: Arc<OcrEngineCell<FakeEngine>> = Arc::new(OcrEngineCell::default());
     let loads = Arc::new(AtomicUsize::new(0));
     let load = {
         let loads = Arc::clone(&loads);
         move || Ok(FakeEngine(loads.fetch_add(1, Ordering::SeqCst)))
     };
-    assert_eq!(with_ocr_engine(&cell, &load, |e| Ok(e.0)), Ok(0));
+    assert_eq!(with_ocr_engine(&cell, None, &load, |e| Ok(e.0)), Ok(0));
     // A thread that panics while holding the lock, outside any catch.
     let poisoner = Arc::clone(&cell);
     let _ = std::thread::spawn(move || {
-        let slot = poisoner.get().unwrap().as_ref().unwrap();
-        let _guard = slot.lock().unwrap();
+        let _guard = poisoner.slot.lock().unwrap();
         panic!("poison the lock");
     })
     .join();
-    assert!(cell.get().unwrap().as_ref().unwrap().is_poisoned());
-    assert_eq!(with_ocr_engine(&cell, &load, |e| Ok(e.0)), Ok(1));
-    assert!(!cell.get().unwrap().as_ref().unwrap().is_poisoned());
+    assert!(cell.slot.is_poisoned());
+    assert_eq!(with_ocr_engine(&cell, None, &load, |e| Ok(e.0)), Ok(1));
+    assert!(!cell.slot.is_poisoned());
 }
 
 #[test]
-fn a_failed_reload_is_retried_on_the_next_call() {
-    let cell: std::sync::OnceLock<OcrSlot<FakeEngine>> = std::sync::OnceLock::new();
+fn a_failed_load_is_remembered_until_the_backoff_passes() {
+    let cell: OcrEngineCell<FakeEngine> = OcrEngineCell::with_backoff(Duration::from_millis(200));
     let healthy = AtomicBool::new(true);
-    let load = || if healthy.load(Ordering::SeqCst) { Ok(FakeEngine(7)) } else { Err("runtime missing".to_string()) };
-    assert_eq!(with_ocr_engine(&cell, load, |e| Ok(e.0)), Ok(7));
-    let _ = with_ocr_engine(&cell, load, |_| -> Result<usize, String> { panic!("boom") });
+    let loads = AtomicUsize::new(0);
+    let load = || {
+        loads.fetch_add(1, Ordering::SeqCst);
+        if healthy.load(Ordering::SeqCst) {
+            Ok(FakeEngine(7))
+        } else {
+            Err("runtime missing".to_string())
+        }
+    };
+    assert_eq!(with_ocr_engine(&cell, None, load, |e| Ok(e.0)), Ok(7));
+    let _ = with_ocr_engine(&cell, None, load, |_| -> Result<usize, String> {
+        panic!("boom")
+    });
     healthy.store(false, Ordering::SeqCst);
-    assert_eq!(with_ocr_engine(&cell, load, |e| Ok(e.0)), Err("runtime missing".to_string()));
+    assert_eq!(
+        with_ocr_engine(&cell, None, load, |e| Ok(e.0)),
+        Err("runtime missing".to_string())
+    );
+    let after_failure = loads.load(Ordering::SeqCst);
+    // Within the backoff: the failure is answered without loading again.
+    for _ in 0..5 {
+        assert_eq!(
+            with_ocr_engine(&cell, None, load, |e| Ok(e.0)),
+            Err("runtime missing".to_string())
+        );
+    }
+    assert_eq!(
+        loads.load(Ordering::SeqCst),
+        after_failure,
+        "no reload attempts inside the backoff"
+    );
     healthy.store(true, Ordering::SeqCst);
-    assert_eq!(with_ocr_engine(&cell, load, |e| Ok(e.0)), Ok(7));
+    std::thread::sleep(Duration::from_millis(250));
+    assert_eq!(with_ocr_engine(&cell, None, load, |e| Ok(e.0)), Ok(7));
+}
+
+#[test]
+fn a_failed_load_is_retried_at_once_when_the_assets_change() {
+    let cell: OcrEngineCell<FakeEngine> = OcrEngineCell::default();
+    let healthy = AtomicBool::new(false);
+    let load = || {
+        if healthy.load(Ordering::SeqCst) {
+            Ok(FakeEngine(3))
+        } else {
+            Err("missing".to_string())
+        }
+    };
+    assert!(with_ocr_engine(&cell, Some("v1"), load, |e| Ok(e.0)).is_err());
+    healthy.store(true, Ordering::SeqCst);
+    assert!(
+        with_ocr_engine(&cell, Some("v1"), load, |e| Ok(e.0)).is_err(),
+        "same assets: still backing off"
+    );
+    assert_eq!(
+        with_ocr_engine(&cell, Some("v2"), load, |e| Ok(e.0)),
+        Ok(3),
+        "new assets: loaded"
+    );
+}
+
+/// A background batch runs chunk by chunk; an interactive request that
+/// arrives while the first chunk holds the engine runs before the second.
+#[test]
+fn an_interactive_request_preempts_a_background_batch_between_chunks() {
+    let cell: Arc<OcrEngineCell<FakeEngine>> = Arc::new(OcrEngineCell::default());
+    let waiters = Arc::new(AtomicUsize::new(0));
+    let order = Arc::new(std::sync::Mutex::new(Vec::<String>::new()));
+    let background = {
+        let (cell, waiters, order) = (Arc::clone(&cell), Arc::clone(&waiters), Arc::clone(&order));
+        std::thread::spawn(move || {
+            let queued = Arc::clone(&waiters);
+            in_background_chunks(&[1, 2, 3, 4], 2, |part| {
+                with_engine_queued(
+                    &cell,
+                    &waiters,
+                    false,
+                    None,
+                    || Ok(FakeEngine(0)),
+                    |_| {
+                        order.lock().unwrap().push(format!("bg{part:?}"));
+                        if part[0] == 1 {
+                            // Hold the engine until the interactive request is queued.
+                            let until = Instant::now() + Duration::from_secs(5);
+                            while queued.load(Ordering::SeqCst) == 0 && Instant::now() < until {
+                                std::thread::sleep(Duration::from_millis(2));
+                            }
+                        }
+                        Ok(part.to_vec())
+                    },
+                )
+            })
+        })
+    };
+    // Let the background batch take the engine first.
+    let until = Instant::now() + Duration::from_secs(5);
+    while order.lock().unwrap().is_empty() && Instant::now() < until {
+        std::thread::sleep(Duration::from_millis(2));
+    }
+    let result = with_engine_queued(
+        &cell,
+        &waiters,
+        true,
+        None,
+        || Ok(FakeEngine(0)),
+        |_| {
+            order.lock().unwrap().push("interactive".to_string());
+            Ok(())
+        },
+    );
+    assert_eq!(result, Ok(()));
+    let pages = background.join().unwrap().unwrap();
+    assert_eq!(pages, vec![1, 2, 3, 4]);
+    let order = order.lock().unwrap().clone();
+    assert_eq!(order, vec!["bg[1, 2]", "interactive", "bg[3, 4]"]);
+}
+
+// ---- the main webview stays on the app ------------------------------------
+
+#[test]
+fn navigation_stays_in_the_app_and_web_links_open_outside() {
+    let u = |s: &str| tauri::Url::parse(s).unwrap();
+    let dev = u("http://localhost:1420");
+    assert_eq!(
+        navigation_decision(&u("tauri://localhost/index.html"), None),
+        Navigation::Allow
+    );
+    assert_eq!(
+        navigation_decision(&u("http://tauri.localhost/"), None),
+        Navigation::Allow
+    );
+    assert_eq!(
+        navigation_decision(&u("https://tauri.localhost/x"), None),
+        Navigation::Allow
+    );
+    assert_eq!(
+        navigation_decision(&u("about:blank"), None),
+        Navigation::Allow
+    );
+    assert_eq!(
+        navigation_decision(&u("http://localhost:1420/#/x"), Some(&dev)),
+        Navigation::Allow
+    );
+    // Without a dev server (release), localhost is just another web page.
+    assert_eq!(
+        navigation_decision(&u("http://localhost:1420/"), None),
+        Navigation::OpenExternal
+    );
+    assert_eq!(
+        navigation_decision(&u("https://example.com/paper"), Some(&dev)),
+        Navigation::OpenExternal
+    );
+    assert_eq!(
+        navigation_decision(&u("https://tauri.localhost.evil.example/"), None),
+        Navigation::OpenExternal
+    );
+    assert_eq!(
+        navigation_decision(&u("file:///etc/passwd"), None),
+        Navigation::Deny
+    );
+    assert_eq!(
+        navigation_decision(&u("javascript:alert(1)"), None),
+        Navigation::Deny
+    );
+    assert_eq!(
+        navigation_decision(&u("tauri://evil/"), None),
+        Navigation::Deny
+    );
 }
 
 // ---- file bytes are streamed, not copied whole ---------------------------
 
-fn collect(bytes: FileBytes, cancel_after: Option<usize>) -> (Result<u64, String>, Vec<tauri::ipc::InvokeResponseBody>) {
+fn collect(
+    bytes: FileBytes,
+    cancel_after: Option<usize>,
+) -> (Result<u64, String>, Vec<tauri::ipc::InvokeResponseBody>) {
     let sent = std::cell::RefCell::new(Vec::new());
     let result = send_file_bytes(
         bytes,
@@ -76,13 +243,19 @@ fn collect(bytes: FileBytes, cancel_after: Option<usize>) -> (Result<u64, String
 #[test]
 fn a_shared_buffer_goes_out_as_a_header_and_slices() {
     use tauri::ipc::InvokeResponseBody;
-    let data: Vec<u8> = (0..(SEND_CHUNK_BYTES * 2 + 10)).map(|i| (i % 251) as u8).collect();
+    let data: Vec<u8> = (0..(SEND_CHUNK_BYTES * 2 + 10))
+        .map(|i| (i % 251) as u8)
+        .collect();
     let (result, sent) = collect(FileBytes::Shared(Arc::new(data.clone())), None);
     assert_eq!(result, Ok(data.len() as u64));
-    assert!(matches!(&sent[0], InvokeResponseBody::Json(h) if h == &format!("{{\"len\":{}}}", data.len())));
+    assert!(
+        matches!(&sent[0], InvokeResponseBody::Json(h) if h == &format!("{{\"len\":{}}}", data.len()))
+    );
     let mut joined = Vec::new();
     for body in &sent[1..] {
-        let InvokeResponseBody::Raw(b) = body else { panic!("bytes expected") };
+        let InvokeResponseBody::Raw(b) = body else {
+            panic!("bytes expected")
+        };
         assert!(b.len() <= SEND_CHUNK_BYTES);
         joined.extend_from_slice(b);
     }
@@ -98,7 +271,9 @@ fn an_owned_buffer_is_moved_when_small_chunked_when_large_and_empty_sends_only_h
     let (result, sent) = collect(FileBytes::Owned(small), None);
     assert_eq!(result, Ok(SEND_CHUNK_BYTES as u64));
     assert_eq!(sent.len(), 2);
-    let InvokeResponseBody::Raw(b) = &sent[1] else { panic!("bytes expected") };
+    let InvokeResponseBody::Raw(b) = &sent[1] else {
+        panic!("bytes expected")
+    };
     assert_eq!(b.as_ptr(), ptr, "small owned buffer moved, not copied");
 
     let large = vec![9u8; SEND_CHUNK_BYTES * 3];
@@ -107,7 +282,9 @@ fn an_owned_buffer_is_moved_when_small_chunked_when_large_and_empty_sends_only_h
     assert_eq!(sent.len(), 4, "header + three 4 MiB slices");
     let mut joined = Vec::new();
     for body in &sent[1..] {
-        let InvokeResponseBody::Raw(chunk) = body else { panic!("bytes expected") };
+        let InvokeResponseBody::Raw(chunk) = body else {
+            panic!("bytes expected")
+        };
         assert!(chunk.len() <= SEND_CHUNK_BYTES);
         joined.extend_from_slice(chunk);
     }
@@ -171,7 +348,9 @@ fn generated_pdf(pages: u32, pad_bytes: usize) -> Vec<u8> {
     }
     doc.objects.insert(
         pages_id,
-        Object::Dictionary(dictionary! { "Type" => "Pages", "Kids" => kids, "Count" => pages as i64 }),
+        Object::Dictionary(
+            dictionary! { "Type" => "Pages", "Kids" => kids, "Count" => pages as i64 },
+        ),
     );
     let catalog_id = doc.add_object(dictionary! { "Type" => "Catalog", "Pages" => pages_id });
     doc.trailer.set("Root", catalog_id);
@@ -223,19 +402,28 @@ fn open_and_read(name: &str, bytes: &[u8], budget: Duration) -> (u32, Duration) 
     let started = Instant::now();
     let model = run_blocking_pdf(|| inspect::open_document(&path_str)).expect("the document opens");
     let took = started.elapsed();
-    assert!(took < budget, "{name}: parse took {took:?}, budget {budget:?}");
+    assert!(
+        took < budget,
+        "{name}: parse took {took:?}, budget {budget:?}"
+    );
     // The bytes handed back are the parser's own buffer, not a copy of it.
     let cancel = Arc::new(AtomicU64::new(0));
     let FileBytes::Shared(handed) = file_bytes(path, None, &cancel, None, 0).unwrap() else {
         panic!("a parsed PDF is served from the cache")
     };
     assert_eq!(handed.len(), bytes.len());
-    assert!(Arc::ptr_eq(&handed, &inspect::cached_pdf_arc(path).unwrap()));
+    assert!(Arc::ptr_eq(
+        &handed,
+        &inspect::cached_pdf_arc(path).unwrap()
+    ));
     #[cfg(target_os = "linux")]
     if let (Some(before), Some(after)) = (rss_before, current_rss_bytes()) {
         let delta_mb = after.saturating_sub(before) / (1024 * 1024);
         let max_mb = ((bytes.len() as u64 * 6) / (1024 * 1024)).max(512);
-        assert!(delta_mb <= max_mb, "{name}: RSS grew by {delta_mb} MiB (budget {max_mb} MiB)");
+        assert!(
+            delta_mb <= max_mb,
+            "{name}: RSS grew by {delta_mb} MiB (budget {max_mb} MiB)"
+        );
     }
     drop(handed);
     inspect::evict_cached_pdf(path);
@@ -263,7 +451,10 @@ fn two_hundred_megabytes_open_within_budget() {
     assert!(bytes.len() > 190 * 1024 * 1024, "{} bytes", bytes.len());
     let (pages, took) = open_and_read("two-hundred.pdf", &bytes, Duration::from_secs(180));
     assert_eq!(pages, 1_000);
-    eprintln!("1,000 pages, {} MB: parsed in {took:?}", bytes.len() / (1024 * 1024));
+    eprintln!(
+        "1,000 pages, {} MB: parsed in {took:?}",
+        bytes.len() / (1024 * 1024)
+    );
 }
 
 #[test]
@@ -277,20 +468,30 @@ fn hostile_documents_fail_cleanly_not_with_a_panic() {
     // A content stream whose /Length claims a gigabyte.
     let mut lying = b"%PDF-1.5\n1 0 obj\n<< /Type /Catalog /Pages 2 0 R >>\nendobj\n2 0 obj\n<< /Type /Pages /Kids [3 0 R] /Count 1 >>\nendobj\n3 0 obj\n<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Contents 4 0 R >>\nendobj\n4 0 obj\n<< /Length 1073741824 >>\nstream\nBT /F1 12 Tf (x) Tj ET\nendstream\nendobj\ntrailer\n<< /Root 1 0 R >>\n%%EOF\n".to_vec();
     lying.extend_from_slice(&[0u8; 64]);
-    for (name, bytes) in [("truncated.pdf", truncated), ("cycle.pdf", cycle), ("lying.pdf", lying)] {
+    for (name, bytes) in [
+        ("truncated.pdf", truncated),
+        ("cycle.pdf", cycle),
+        ("lying.pdf", lying),
+    ] {
         let guard = temp_pdf(name, &bytes);
         let path = &guard.0;
         let path_str = path.to_str().unwrap().to_string();
         let started = Instant::now();
         // A panic escaping `run_blocking_pdf` would be the failure.
-        let outcome = std::panic::catch_unwind(|| run_blocking_pdf(|| inspect::open_document(&path_str)));
-        let outcome = outcome.unwrap_or_else(|_| panic!("{name} panicked through run_blocking_pdf"));
+        let outcome =
+            std::panic::catch_unwind(|| run_blocking_pdf(|| inspect::open_document(&path_str)));
+        let outcome =
+            outcome.unwrap_or_else(|_| panic!("{name} panicked through run_blocking_pdf"));
         match outcome {
             Err(e) => assert!(e.starts_with("pdf-"), "{name}: an uncoded error: {e}"),
             // Recovering what a damaged file still holds is fine too, as long as it is bounded.
             Ok(model) => assert!(model.page_count <= 50, "{name}: {} pages", model.page_count),
         }
-        assert!(started.elapsed() < Duration::from_secs(30), "{name} took {:?}", started.elapsed());
+        assert!(
+            started.elapsed() < Duration::from_secs(30),
+            "{name} took {:?}",
+            started.elapsed()
+        );
         inspect::evict_cached_pdf(path);
     }
 }

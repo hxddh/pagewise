@@ -6,6 +6,59 @@ Each round of work takes a new major number: v23 is 23.0.0. The v22 round was th
 
 ## [Unreleased]
 
+## [43.0.0] - 2026-12-10
+
+The first release under the semver rule in `docs/RELEASE.md` ("from 43.0 on"). It ships four days after 42.0.0 because it carries security fixes (decrypted text on disk, SSRF, CSV injection) that cannot wait for the weekly feature slot, and they were asked to ship together with the rest of the round.
+
+Fixes every finding of the v42 review (PR #226) and puts the unused capabilities of the current dependencies to work. Budget: `copyKeys` 572 → 584, `cssLines` 6,888 → 6,908, `srcLines` 56,499 → 59,338 (reasons in the PR).
+
+**Security and privacy**
+- Security: decrypted text of a password-protected PDF is never written to disk. The document index and the OCR cache now detect encryption from the file's own bytes; previously a close during parsing could persist the decrypted model, and OCR text of encrypted scans was always cached in plain text.
+- Security: the document index is owner-only, cleared together with the OCR text, versioned by app and extractor (stale snapshots are dropped), evicted by last use rather than by write time, and library search shows only documents that still exist, are unchanged and are granted.
+- Security: model requests connect only to the addresses that passed the SSRF check (no second DNS lookup), fail closed when resolution fails, and see through IPv4-compatible, NAT64 and 6to4 forms. A connection test with an unsaved key reaches only public hosts or the default local Ollama.
+- Security: CSV exports (Record and "CSV with sources") neutralise formulas hidden behind a lone CR, `|`, full-width `＝＋－＠` or zero-width characters; plain numbers such as `-5%` are left alone.
+- Security: text a reader cannot see (invisible or white-on-white, not an OCR layer over a scan) is counted per page and the assistant is told not to treat it as instructions. Record and checklist text sent to the model is fenced as data.
+- The webview stays on the app origin: other navigation opens in the browser, new windows are refused, and on macOS a crashed web process reloads.
+- PDFium chromium/7988 → chromium/8206; flate2 1.1.11; cookie 0.18.3 (RUSTSEC-2026-0594).
+
+**Citation checks**
+- Derived figures (margins, shares, averages, growth) must come from the claim's own subject; random wrong derived claims on an income statement now pass under 2% of the time (v42: 26%). "More than / less than" are bounds, not subtraction.
+- A reversed prohibition or cap is caught ("may" for "shall not", "may exceed" for "shall not exceed", `maximum`, `a cap of`, 最高, 上限, 不超过); negation is read as words, so 不动产 and 非公开 no longer silence it. 许可方/被许可方 and passive agents ("borne by the Buyer") are told apart.
+- Redlines are judged by the characters a quote covers, on one page or across a break; a claim resting on struck words is flagged.
+- No longer flagged: year-on-year comparisons, an unrelated "shall not" next to the quote, "no later than N days before" vs "at least N days before", full stops inside a quote, European and Chinese number formats (`1.234,56`, `3千万`), word ranges, ambiguous slash dates.
+- A run of 50k Chinese numerals takes ~40 ms instead of 24 s.
+
+**Reader and Record**
+- Text under PDF annotations can be selected and marked again; each annotation opens from a corner handle.
+- Search: "supply" finds "supplies" again; real passages rank before glossary hits; an unreadable page range is an error, not an empty result.
+- `findings.json` is written as version 2 again, so going back to v41 keeps the Record; v42's version-3 files still load.
+- "Confirm all" confirms only the rows shown and can be undone; Draft from Record treats only confirmed or located entries as facts; a kept PDF annotation is credited to its author; sample findings are seeded once; Ollama auto-detect keeps the saved model and skips embedding models; missing zh-CN strings added.
+- Cross-reference overrides are flagged only for real precedence wording.
+
+**Assistant**
+- AI SDK 7.1.4. DeepSeek uses `@ai-sdk/deepseek`; OpenRouter, Ollama and custom endpoints use `@ai-sdk/openai-compatible`, so their reasoning is shown (the hand-written stream tapping is gone). OpenAI shows reasoning summaries when thinking longer, falling back once if the account may not receive them.
+- OpenAI prompt caching uses a per-document key (a local hash, never the path) and 24-hour retention where the model supports it.
+- Read budgets and compaction follow the real token counts of the run; compacted history is validated before it is sent.
+- `read` and `search` reach the model as plain text, so verbatim quotes are not escaped; building the section map reports progress.
+
+**Performance**
+- Pages render in pdf.js's renderer worker (main-thread fallback); zooming rescales the text layer instead of rebuilding it.
+- The React Compiler now covers the page pipeline (compiled functions 104 → 124); citation-check updates reach only the answers they concern.
+- Cold-boot JS 524 KiB (limit 580): the verification engine loads on demand.
+- Build target Safari 15.4 / ES2022; the thumbnail and outline sidebars stay mounted while hidden.
+
+**Build and process**
+- CI: actions pinned by commit SHA on Node 24 majors, Dependabot, `cargo fmt --check` and `clippy -D warnings`, Ollama installed from a checksummed release; an unused signing secret removed from the release build.
+- TypeScript: `noUncheckedIndexedAccess`, `noImplicitReturns`, `noImplicitOverride`, `erasableSyntaxOnly`.
+- Tests run as three Vitest projects (64 s → 47 s).
+- `docs/RELEASE.md`: release policy, signing roadmap; README and SECURITY state where keys can reach the web view.
+
+**Not in this round**
+- ort, oar-ocr and lopdf upgrades: pdf-inspector 1.27.2 pins their versions.
+- ureq 3.6 (aws-lc, +2 MB per binary) and Tauri 3 (alpha).
+- Code signing and notarization: need certificates (`docs/RELEASE.md`, "Signing roadmap").
+- Progressive loading of large PDFs: pdf.js needs the xref at the end of the file first.
+
 ## [42.0.0] - 2026-12-06
 
 v42, "deeper, faster, sharper": transforms PageWise from a verified Q&A reader into a full single-document verified analysis workbench — delivering Verified Playbooks & Structured Extraction Matrix, Zero-Bloat Power Retrieval & Zero-LLM Document Knowledge Graph, GPU/CoreML OCR + persistent Rust document cache, and an honesty leap across redlines, financial tables, derived arithmetic, and contractual obligations. No new face, tab, command, scan knob, settings row, or bundled ML weights (installer size unchanged). `faces: 11`, `tabs: 7`, `commands: 10`, `scanKnobs: 2`, `settingsRows: 10` unchanged; `copyKeys` 512 → 572, `cssLines` 6,424 → 6,888, `srcLines` 53,098 → 56,499.

@@ -21,9 +21,24 @@ import {
 import { AGENT_TIMEOUT } from "./agent-timeouts";
 import { buildRecordInstructions } from "./agent-record-context";
 import { labelHintFor } from "./agent-label-context";
-import { compactRunMessages, KEEP_RECENT_TOKENS, lookImageLabel } from "./compact-run-messages";
-import { providerOptionsFor, resolveModel, resolveReasoning, stepReasoning, usesResponsesApi } from "./llm";
-import { isAgentMultimodalModel, runKeepRecentTokens, runTokenBudget } from "./model-capabilities";
+import {
+  checkRunMessages,
+  compactRunMessages,
+  estimateMessagesTokens,
+  KEEP_RECENT_TOKENS,
+  lookImageLabel,
+  measuredTokenScale,
+} from "./compact-run-messages";
+import {
+  promptCacheKeyFor,
+  providerOptionsFor,
+  resolveModel,
+  resolveReasoning,
+  stepReasoning,
+  usesResponsesApi,
+} from "./llm";
+import { isAgentMultimodalModel, runContextTokens, runKeepRecentTokens, runTokenBudget } from "./model-capabilities";
+import { docCache } from "./doc-cache";
 import { loadSettings } from "./settings";
 import { getAgentScanCap } from "../document/index-queue";
 import { DEFAULT_SETTINGS, type LlmSettings } from "./types";
@@ -42,9 +57,16 @@ import {
   createDocumentTools,
   newReadBudget,
 } from "./agent-tools";
-import { clearLookImages, LOOK_IMAGE_TOKENS, selectionImage, takeLookImage } from "./agent-tools/tools/look";
+import {
+  clearLookImages,
+  LOOK_IMAGE_TOKENS,
+  lookImagesRideInToolResults,
+  selectionImage,
+  setLookImagesInToolResults,
+  takeLookImage,
+} from "./agent-tools/tools/look";
 import { getAgentRunAbortSignal, isTimeoutReason, noteRunTimedOut } from "./agent-abort";
-import { noteOpeningPages, noteRunWarnings } from "./message-metadata";
+import { appendRunWarning, lastStepInputTokens, noteOpeningPages, noteRunWarnings, runInputTokens } from "./message-metadata";
 import { ollamaContextWarning, probeOllamaContext } from "./ollama-context";
 
 export {
@@ -110,12 +132,14 @@ export function allowCorrectionReads(budget: { used: number; max: number }, corr
 
 /**
  * The images `look` rendered in a step, as user turns a chat API accepts: the
- * tool result says the image is attached; this is the attachment.
+ * tool result says the image is attached; this is the attachment. None on the
+ * Responses API, where the image rides in the tool result itself (look.ts).
  */
 export function lookImagesFor(
   step: { toolResults?: ReadonlyArray<{ toolName?: string; toolCallId?: string; output?: unknown }> } | undefined,
 ): Array<{ role: "user"; content: Array<{ type: "text"; text: string } | { type: "image"; image: Uint8Array; mediaType: string }> }> {
   const out = [];
+  if (lookImagesRideInToolResults()) return [];
   for (const r of step?.toolResults ?? []) {
     if (r.toolName !== LOOK_TOOL || !r.toolCallId || !(r.output as { attached?: boolean } | undefined)?.attached) continue;
     const image = takeLookImage(r.toolCallId);
@@ -271,8 +295,27 @@ function isResumableOutlineProgress(step: unknown): boolean {
   });
 }
 
+/**
+ * Share of the context window past which, by the provider's own count of the
+ * last step's input, the run compacts to half its usual keep: the estimate
+ * said there was room, the provider says there is not.
+ */
+const CONTEXT_PRESSURE = 0.75;
+
+/**
+ * The step's compaction window: the run's keep, halved once the provider's
+ * real count of the last step's input is past `CONTEXT_PRESSURE` of the window.
+ */
+export function keepTokensFor(keep: number, lastInputTokens: number | undefined, contextTokens: number): number {
+  if (lastInputTokens === undefined || contextTokens <= 0) return keep;
+  return lastInputTokens > contextTokens * CONTEXT_PRESSURE ? Math.floor(keep / 2) : keep;
+}
+
 export function createDocAgent() {
   const budget = newReadBudget();
+  /** What each step's messages were estimated at, by step number, against the provider's count. */
+  const sentEstimates = new Map<number, number>();
+  let runContext = 0;
   let runMaxSteps = DEFAULT_MAX_AGENT_STEPS;
   let runKeepTokens = KEEP_RECENT_TOKENS;
   let runSettings: LlmSettings = DEFAULT_SETTINGS;
@@ -305,16 +348,40 @@ export function createDocAgent() {
     // spending prompt on saying so: locate, then read, then the survey.
     toolOrder: [SEARCH_TOOL, READ_TOOL, OUTLINE_TOOL, LOOK_TOOL, SHOW_TOOL, RECORD_TOOL],
     repairToolCall: repairDocumentToolCall,
+    // A step that failed before it produced a result: kept with the run's local notes
+    // (message metadata, the diagnostics panel), never sent anywhere.
+    onStepError: ({ stepNumber, error }: { stepNumber?: number; error: unknown }) => {
+      const said = error instanceof Error ? error.message : String(error);
+      appendRunWarning(`step ${stepNumber ?? "?"} failed — ${said.slice(0, 240)}`);
+    },
     prepareStep: ({ stepNumber, steps, messages, experimental_steeringMessages }) => {
+      // What the provider counted (message-metadata.ts, `tokenUsage()`), against what was
+      // estimated for the same requests: the scale the estimates are read at from here on.
+      const samples = runInputTokens().flatMap((r) =>
+        r.stepNumber !== undefined && sentEstimates.has(r.stepNumber)
+          ? [{ estimated: sentEstimates.get(r.stepNumber)!, actual: r.inputTokens }]
+          : [],
+      );
+      const tokenScale = measuredTokenScale(samples);
+      budget.tokenScale = tokenScale;
       const compacted = compactRunMessages(
         messages as ReadonlyArray<{ role: string; content: unknown }> | undefined,
-        runKeepTokens,
+        keepTokensFor(runKeepTokens, lastStepInputTokens(), runContext),
+        { tokenScale },
       ) as typeof messages;
       // What `look` rendered for a model that sees: the image rides in the turn after
       // the call, where chat APIs take images (tools/look.ts). Carried for the rest of the run.
       const images = lookImagesFor(steps[steps.length - 1]);
       const withImages = images.length > 0 ? ([...(compacted ?? messages ?? []), ...images] as typeof messages) : compacted;
-      const carry = withImages && withImages !== messages ? { messages: withImages } : {};
+      // Every tool call must still have its result: thrown in development, the SDK's own
+      // messages in the app (with a local note) — a provider rejects a broken history whole.
+      const sent = withImages && messages
+        ? (checkRunMessages(withImages, messages, (issues) =>
+            appendRunWarning(`compaction skipped on step ${stepNumber} — ${issues.join("; ")}`),
+          ) as typeof messages)
+        : withImages;
+      sentEstimates.set(stepNumber, estimateMessagesTokens(sent ?? messages));
+      const carry = sent && sent !== messages ? { messages: sent } : {};
       // The reader spoke mid-run (the SDK's steering, agent-steering.ts): room to act on it,
       // so the words are not met with a forced final answer on the last step (30.0).
       const steerCount = experimental_steeringMessages?.length ?? 0;
@@ -364,6 +431,8 @@ export function createDocAgent() {
       budget.gen += 1;
       grantsSeen = 0;
       clearLookImages();
+      sentEstimates.clear();
+      budget.tokenScale = undefined;
 
       const settings = await loadSettings();
       runSettings = settings;
@@ -382,6 +451,8 @@ export function createDocAgent() {
       noteRunWarnings(contextNote ? [contextNote] : []);
       runMaxSteps = resolveRunMaxSteps(viewCtx?.totalPages ?? 0);
       runKeepTokens = runKeepRecentTokens(settings.provider, settings.model);
+      runContext = runContextTokens(settings.provider, settings.model);
+      setLookImagesInToolResults(usesResponsesApi(settings));
       budget.max = runTokenBudget(settings.provider, settings.model);
       budget.maxScans = getAgentScanCap();
       runReasoning = resolveReasoning(settings);
@@ -417,7 +488,10 @@ export function createDocAgent() {
         ) as typeof rest.prompt,
         stopWhen: stopWhenFor(() => runMaxSteps + correctionStepsGranted()),
         model: resolveModel(settings),
-        providerOptions: providerOptionsFor(settings),
+        // One cache key per document (its content fingerprint, hashed — never its path or name).
+        providerOptions: providerOptionsFor(settings, {
+          promptCacheKey: promptCacheKeyFor(runtime.activeDocPath ? docCache.get(runtime.activeDocPath)?.identity : undefined),
+        }),
         reasoning: runReasoning,
         maxOutputTokens: MAX_OUTPUT_TOKENS,
         instructions: systemMessageFor(settings, opening.whole ? opening.text : ""),

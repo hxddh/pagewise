@@ -344,9 +344,12 @@
  * claim they never made. Marks are a wash you drew; these are a dashed edge
  * somebody sent you, in a hue the reader's palette does not use.
  *
- * Not interactive. A mark is yours to select, note and delete; a note in the
- * file is somebody else's and there is nothing to do to it here — so it takes
- * no pointer events and lets the click reach the text layer underneath.
+ * The outline takes no pointer events: a drag, a double-click or a margin
+ * question over a highlighted sentence reaches the text layer underneath, the
+ * same as anywhere else on the page (v42.1 — 42.0 made the whole rectangle a
+ * button, and the sentence somebody marked became the one you could not
+ * select). Only the small tab at its top-right corner (`.pdf-annotation-handle`)
+ * takes the pointer and the keyboard; it opens the note.
  */
 .pdf-annotation-layer {
   position: absolute;
@@ -375,8 +378,32 @@
   border-style: solid;
   border-radius: 50%;
   background: color-mix(in srgb, var(--annotation) 55%, transparent);
+}
+
+/* The one part of an annotation that takes the pointer: a tab straddling the
+   outline's top-right corner, so it never covers the text it marks. */
+.pdf-annotation-handle {
+  position: absolute;
+  top: 0;
+  right: 0;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 16px;
+  height: 16px;
+  padding: 0;
+  transform: translate(50%, -50%);
+  border: 1px solid color-mix(in srgb, var(--annotation) 80%, transparent);
+  border-radius: 50%;
+  background: var(--bg-elevated);
+  color: var(--annotation);
+  cursor: pointer;
   pointer-events: auto;
-  cursor: help;
+}
+
+.pdf-annotation-handle:hover,
+.pdf-annotation-handle:focus-visible {
+  background: color-mix(in srgb, var(--annotation) 22%, var(--bg-elevated));
 }
 
 /*
@@ -524,11 +551,4 @@
 }
 .gutter-color-green {
   background: var(--success);
-}
-
-button.pdf-annotation {
-  padding: 0;
-  background: transparent;
-  cursor: pointer;
-  pointer-events: auto;
 }

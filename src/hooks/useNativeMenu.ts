@@ -1,4 +1,4 @@
-import { useEffect, useRef } from "react";
+import { useEffect, useLayoutEffect, useRef } from "react";
 import { listen } from "@tauri-apps/api/event";
 import { isTauriRuntime } from "../lib/runtime";
 import { isOverlayOpen } from "../lib/shortcut-guards";
@@ -46,7 +46,10 @@ export function runMenuCommand(id: string, h: NativeMenuHandlers): boolean {
 /** The native menu bar's items, bridged to the commands the app already has. */
 export function useNativeMenu(handlers: NativeMenuHandlers): void {
   const ref = useRef(handlers);
-  ref.current = handlers;
+  // Copied after commit, not during render (42.x: the compiler refuses that write).
+  useLayoutEffect(() => {
+    ref.current = handlers;
+  });
   useEffect(() => {
     if (!isTauriRuntime()) return;
     let unlisten: (() => void) | null = null;

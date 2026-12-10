@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useEffectEvent, useState } from "react";
 
 /** Where the reader landed from a search, and what they were looking for. */
 export interface SearchHit {
@@ -54,9 +54,12 @@ export function useRevealedCitation<
 >(page: number, incoming: T | null) {
   const [shown, setShown] = useState<T | null>(incoming);
   // A new click — including a second click on the same citation — replaces it.
+  // Keyed on the click's nonce, not the object: a parent re-render that hands
+  // down an equal citation must not bring back one the reader scrolled away from.
+  const adopt = useEffectEvent(() => setShown(incoming));
   useEffect(() => {
-    setShown(incoming);
-  }, [incoming?.nonce]); // eslint-disable-line react-hooks/exhaustive-deps
+    adopt();
+  }, [incoming?.nonce]);
   useEffect(() => {
     setShown((current) =>
       current && current.page !== page && current.secondPage?.page !== page ? null : current,

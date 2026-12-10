@@ -420,9 +420,9 @@ function layoutOf(items: readonly TextItemRect[], parts: readonly string[]): Lay
     }
     right[i] = best;
     adjRowRight[i] = rowBest;
-    if (best >= 0 && left[best] < 0) left[best] = i;
-    if (best >= 0 && rowLeft[best] < 0) rowLeft[best] = i;
-    if (rowBest >= 0 && rowLeft[rowBest] < 0) rowLeft[rowBest] = i;
+    if (best >= 0 && left[best]! < 0) left[best] = i;
+    if (best >= 0 && rowLeft[best]! < 0) rowLeft[best] = i;
+    if (rowBest >= 0 && rowLeft[rowBest]! < 0) rowLeft[rowBest] = i;
   }
   const segLeft = items.map((item, i) => {
     let k = i;

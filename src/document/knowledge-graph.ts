@@ -57,13 +57,58 @@ const EN_DEF_PAREN_RE =
 const ZH_DEF_RE =
   /(?:以下(?:简称|统称|称为)|本(?:协议|合同|报告|办法|条款)所称)\s*[“"「『]([^”"」』\n]{2,24})[”"」』]|[“"「『]([^”"」』\n]{2,24})[”"」』]\s*(?:是指|系指|指代|定义为|指(?![定出导示明]))/g;
 
+/**
+ * A reference label. The keyword is matched in any case; the label is a
+ * number, an UPPERCASE roman numeral, or ONE UPPERCASE letter (v42.1). With
+ * `/i` on the whole pattern, "see note a" and "the table I prepared" were
+ * references — a lowercase letter is a word, not a label. A letter or roman
+ * label also needs a capitalised keyword (`Note A`, `Table IV`); a numbered
+ * one does not (`section 3`). See `isReferenceLabel`.
+ */
 const REF_LABEL_EN_RE =
-  /\b(Section|Sec\.|Article|Clause|Schedule|Exhibit|Appendix|Annex|Note|Table)\s+(\d+(?:\.\d+)*|[IVX]{1,6}|[A-Z](?=\b|\s|[.,;:)]))/gi;
+  /\b((?:[Ss]ection|SECTION|[Ss]ec\.|SEC\.|[Aa]rticle|ARTICLE|[Cc]lause|CLAUSE|[Ss]chedule|SCHEDULE|[Ee]xhibit|EXHIBIT|[Aa]ppendix|APPENDIX|[Aa]nnex|ANNEX|[Nn]ote|NOTE|[Tt]able|TABLE))\s+(\d+(?:\.\d+)*|[IVX]{1,6}(?![A-Za-z])|[A-Z](?![A-Za-z]))/g;
 const REF_LABEL_ZH_RE =
   /(第\s*(?:[一二三四五六七八九十百零〇]+|\d+(?:\.\d+)*)\s*[条章节款]|附[件表录]\s*[一二三四五六七八九十\dA-Z]+)/g;
 
-const OVERRIDE_CONTEXT_RE =
-  /\b(?:notwithstanding|subject\s+to|except\s+as\s+(?:otherwise\s+)?(?:provided|set\s+forth|stated)|supersedes?|amends?|modif(?:y|ies|ied)|overrides?|prevails?\s+over|in\s+lieu\s+of)\b|除.{0,16}(?:另有约定|另有规定|外)|尽管.{0,16}(?:规定|约定)|优先适用|修订|替代|变更/i;
+function isReferenceLabel(keyword: string, label: string): boolean {
+  if (/^\d/.test(label)) return true;
+  return /^[A-Z]/.test(keyword);
+}
+
+/**
+ * True override constructions, bound to the one reference they govern (v42.1).
+ *
+ * 42.0 flagged every reference within ±80 characters of any of "modify",
+ * "amends", "subject to", 修订, 变更 or 除…外 — so "We may modify Section 3"
+ * and a clause that merely mentioned an amendment beside three references
+ * marked all three as overrides. An override is a precedence rule, and its
+ * wording sits right against the reference it ranks: the text immediately
+ * before it (`notwithstanding Section 4`, `subject to Section 4`, `except as
+ * otherwise provided in Section 4`, `除第4条…外`, `以第4条…为准`) or
+ * immediately after it (`… conflict …, Section 4 shall prevail`, `第4条优先`).
+ */
+const OVERRIDE_BEFORE_EN_RE =
+  /\b(?:notwithstanding\s+(?:anything\s+(?:to\s+the\s+contrary\s+)?(?:in|contained\s+in)\s+)?|subject\s+to\s+|except\s+as\s+(?:otherwise\s+)?(?:provided|set\s+forth|stated|specified)\s+(?:in|under|by)\s+|(?:supersedes?|overrides?|prevails?\s+over|shall\s+prevail\s+over)\s+)(?:the\s+(?:provisions?|terms?)\s+of\s+)?$/i;
+const OVERRIDE_CONFLICT_EN_RE = /\b(?:conflicts?|inconsisten(?:cy|cies|t)|discrepanc(?:y|ies))\b/i;
+const OVERRIDE_AFTER_EN_RE = /^\s*(?:of\s+[^.;]{0,30}?\s*)?(?:shall|will)\s+(?:prevail|govern|control)\b|^\s*(?:prevails|governs|controls)\b/i;
+const OVERRIDE_BEFORE_ZH_RE = /(?:除|以|尽管(?:有)?)(?:本(?:协议|合同|条款))?\s*$/;
+
+function overridesReference(text: string, index: number, matchLen: number, zh: boolean): boolean {
+  // Same sentence only: a precedence rule does not reach across a full stop.
+  const before = text.slice(Math.max(0, index - 80), index);
+  const sentenceStart = Math.max(before.lastIndexOf("."), before.lastIndexOf("。"), before.lastIndexOf(";"), before.lastIndexOf("；"));
+  const sentenceBefore = sentenceStart >= 0 ? before.slice(sentenceStart + 1) : before;
+  const after = text.slice(index + matchLen, index + matchLen + 60);
+  if (zh) {
+    const lead = OVERRIDE_BEFORE_ZH_RE.exec(sentenceBefore)?.[0]?.trim() ?? "";
+    if (!lead) return /^\s*(?:的)?(?:规定|约定)?\s*优先/.test(after);
+    if (lead.startsWith("除")) return /^\s*(?:的)?(?:另有(?:约定|规定)|规定|约定)?(?:的(?:情形|事项))?\s*外/.test(after);
+    if (lead.startsWith("以")) return /^\s*(?:的)?(?:规定|约定)?\s*为准/.test(after);
+    return /^\s*(?:的)?(?:规定|约定)/.test(after);
+  }
+  if (OVERRIDE_BEFORE_EN_RE.test(sentenceBefore)) return true;
+  return OVERRIDE_CONFLICT_EN_RE.test(sentenceBefore) && OVERRIDE_AFTER_EN_RE.test(after);
+}
 
 const UNIT_BANNER_RE =
   /\((?:[^)\n]{0,40}\b(?:in\s+(?:(?:\$|US\$|USD|€|EUR|£|GBP|¥|RMB|CNY)\s+)?(?:thousands|millions|billions)|(?:\$|US\$|USD|€|EUR|£|GBP)\s+in\s+(?:thousands|millions|billions))\b[^)\n]{0,40})\)|单位\s*[：:]\s*(?:人民币\s*)?(?:千元|万元|亿元|元)/i;
@@ -180,12 +225,9 @@ export function buildKnowledgeGraph(
     }
 
     // 3. Cross-references and explicit overrides
-    const recordRef = (rawLabel: string, index: number, matchLen: number) => {
+    const recordRef = (rawLabel: string, index: number, matchLen: number, zh: boolean) => {
       const key = normalizeRefLabel(rawLabel);
-      const windowStart = Math.max(0, index - 80);
-      const windowEnd = Math.min(text.length, index + matchLen + 80);
-      const ctx = text.slice(windowStart, windowEnd);
-      const isOverride = OVERRIDE_CONTEXT_RE.test(ctx);
+      const isOverride = overridesReference(text, index, matchLen, zh);
       let list = referencesByTarget.get(key);
       if (!list) {
         list = [];
@@ -212,10 +254,11 @@ export function buildKnowledgeGraph(
     };
 
     for (const m of text.matchAll(REF_LABEL_EN_RE)) {
-      recordRef(`${m[1]} ${m[2]}`, m.index!, m[0].length);
+      if (!isReferenceLabel(m[1]!, m[2]!)) continue;
+      recordRef(`${m[1]} ${m[2]}`, m.index!, m[0].length, false);
     }
     for (const m of text.matchAll(REF_LABEL_ZH_RE)) {
-      recordRef(m[1]!, m.index!, m[0].length);
+      recordRef(m[1]!, m.index!, m[0].length, true);
     }
   }
 

@@ -9,6 +9,8 @@ import {
   Crosshair,
   Download,
   FilePenLine,
+  FlaskConical,
+  StickyNote,
   LayoutList,
   MessageSquare,
   Pencil,
@@ -26,14 +28,21 @@ import { useOptionalToast } from "../hooks/useToast";
 import {
   confirmFinding,
   confirmFindingsBatch,
+  confirmationSnapshot,
   getFindings,
   isSuperseded,
   removeFinding,
+  restoreConfirmations,
   setFindingClaim,
   setFindingStruck,
   type Finding,
 } from "../lib/finding-store";
-import { cachedPlacement, placementsRevision, subscribePlacements } from "../lib/finding-anchors";
+import {
+  cachedPlacement,
+  placeFinding,
+  placementsRevision,
+  subscribePlacements,
+} from "../lib/finding-anchors";
 import { getMarks, marksAreStale, removeMark, restoreMark, type Mark } from "../lib/mark-store";
 import { useFindingPlacement } from "../hooks/useFindingPlacement";
 import { trustNeedsReader, trustOf, type Trust } from "../lib/finding-trust";
@@ -79,6 +88,44 @@ interface RecordPanelProps {
 }
 
 type RecordFilterMode = "all" | "check" | "risk" | "confirmed";
+
+type Translate = (key: string, vars?: Record<string, string | number>) => string;
+
+/** Who an entry is by, as its byline says it (v42.1: samples and PDF notes are neither of the two). */
+export function bylineLabel(
+  finding: Pick<Finding, "author" | "origin" | "originAuthor">,
+  t: Translate,
+): string {
+  if (finding.origin === "sample") return t("record.bySample");
+  if (finding.origin === "pdf-annotation") {
+    return finding.originAuthor
+      ? t("record.byAnnotationAuthor", { author: finding.originAuthor })
+      : t("record.byAnnotation");
+  }
+  return finding.author === "reader" ? t("record.byReader") : t("record.byAssistant");
+}
+
+/**
+ * The entries a memo is drafted from, with their trust resolved first (v42.1).
+ *
+ * A placement nobody has looked up yet reads as `unverified`, and 42.0 drafted
+ * from whatever the cache held at the click — so an entry the panel had not
+ * placed yet went out with no check at all. Each is placed now, then judged.
+ */
+export async function draftEntriesFor(
+  path: string,
+  active: readonly Finding[],
+  ctx: { stamp: string; totalPages: number; all: readonly Finding[] },
+): Promise<Array<{ finding: Finding; trust: Trust }>> {
+  const placed = await Promise.all(
+    active.map(async (finding) => {
+      const placement =
+        cachedPlacement(path, finding.id) ?? (await placeFinding(path, finding).catch(() => null));
+      return { finding, trust: trustOf(finding, { ...ctx, placement }) };
+    }),
+  );
+  return placed.filter((e) => e.trust !== "retracted");
+}
 type RecordViewMode = "list" | "matrix";
 
 const EXIT_DURATION_MS = 160;
@@ -249,6 +296,18 @@ export const RecordPanel = memo(function RecordPanel({
   const [viewMode, setViewMode] = useState<RecordViewMode>("list");
   const [playbooksOpen, setPlaybooksOpen] = useState(false);
   const [customChecklist, setCustomChecklist] = useState("");
+  const [drafting, setDrafting] = useState(false);
+  // A draft waits on placement lookups; it is sent only if the panel is still
+  // mounted on the same document when they finish (switching documents or
+  // closing the panel bumps the generation, so the stale draft is dropped).
+  const draftGenRef = useRef(0);
+  useEffect(() => {
+    draftGenRef.current += 1;
+    setDrafting(false);
+    return () => {
+      draftGenRef.current += 1;
+    };
+  }, [path]);
 
   const all = useMemo(() => {
     void revision;
@@ -264,13 +323,19 @@ export const RecordPanel = memo(function RecordPanel({
     const allMarks = getMarks(path);
     const active = allFindings.filter((f) => !f.struck && !isSuperseded(allFindings, f.id));
     const structured = active.some((f) => Boolean(f.group || f.key || f.verdict || f.value));
-    const unconfirmedLocated = active
-      .filter((f) => {
-        if (f.confirmedAt) return false;
-        const p = cachedPlacement(path, f.id);
-        return p?.status === "located";
-      })
-      .map((f) => f.id);
+    // "Confirm N shown" acts on the rows the reader can see, and only on those
+    // whose quote was found on the cited page of THIS file (v42.1). 42.0 took
+    // every active entry, filtered out or not, and restamped stale ones as if
+    // they had been re-checked.
+    const confirmableIn = (list: readonly Finding[]) =>
+      list
+        .filter((f) => {
+          if (f.confirmedAt || f.struck || isSuperseded(allFindings, f.id)) return false;
+          const placement = cachedPlacement(path, f.id);
+          return trustOf(f, { stamp, totalPages, all: allFindings, placement }) === "located";
+        })
+        .map((f) => f.id);
+    const unconfirmedLocated = confirmableIn(active);
 
     if (allFindings.length === 0 && allMarks.length === 0) {
       return {
@@ -320,7 +385,7 @@ export const RecordPanel = memo(function RecordPanel({
       hasControls: allFindings.length > 0 || allMarks.length > 1,
       shownMarks: marksFiltered,
       activeList: active,
-      unconfirmedLocatedIds: unconfirmedLocated,
+      unconfirmedLocatedIds: confirmableIn(shown),
       hasStructured: structured,
     };
   }, [path, revision, placementRev, all, filter, thisPageOnly, filterMode, currentPage, stamp, totalPages]);
@@ -345,6 +410,12 @@ export const RecordPanel = memo(function RecordPanel({
             pages: t("record.colPages"),
             evidence: t("record.colEvidence"),
             status: t("table.checked"),
+            verdicts: {
+              ok: t("record.verdict.ok"),
+              risk: t("record.verdict.risk"),
+              missing: t("record.verdict.missing"),
+              info: t("record.verdict.info"),
+            },
           })
         : findingsToJson(payload);
     try {
@@ -361,7 +432,7 @@ export const RecordPanel = memo(function RecordPanel({
   };
 
   const runCustomPlaybook = () => {
-    const parsed = parseCustomPlaybook(customChecklist);
+    const parsed = parseCustomPlaybook(customChecklist, undefined, locale);
     if (!parsed || !onRunPrompt) return;
     setPlaybooksOpen(false);
     setCustomChecklist("");
@@ -387,21 +458,20 @@ export const RecordPanel = memo(function RecordPanel({
               variant="ghost"
               size="sm"
               className="record-draft-btn"
+              disabled={drafting}
               onClick={() => {
-                const draftEntries = activeList
-                  .map((finding) => ({
-                    finding,
-                    trust: trustOf(finding, {
-                      stamp,
-                      totalPages,
-                      all,
-                      placement: cachedPlacement(path, finding.id),
-                    }),
-                  }))
-                  .filter((e) => e.trust !== "retracted");
-                if (draftEntries.length > 0) {
-                  onRunPrompt(buildDraftFromRecordPrompt(draftEntries, locale));
-                }
+                const gen = ++draftGenRef.current;
+                setDrafting(true);
+                void draftEntriesFor(path, activeList, { stamp, totalPages, all })
+                  .then((draftEntries) => {
+                    if (gen !== draftGenRef.current) return;
+                    if (draftEntries.length > 0) {
+                      onRunPrompt(buildDraftFromRecordPrompt(draftEntries, locale));
+                    }
+                  })
+                  .finally(() => {
+                    if (gen === draftGenRef.current) setDrafting(false);
+                  });
               }}
             >
               <FilePenLine size={13} aria-hidden />
@@ -512,8 +582,17 @@ export const RecordPanel = memo(function RecordPanel({
                 className="record-mini-btn"
                 title={t("record.confirmAll")}
                 onClick={() => {
-                  const n = confirmFindingsBatch(path, unconfirmedLocatedIds, stamp || undefined);
-                  if (n > 0) toast?.showToast(t("record.confirmedBatchToast", { count: n }), "success");
+                  const ids = unconfirmedLocatedIds;
+                  const before = confirmationSnapshot(path, ids);
+                  const n = confirmFindingsBatch(path, ids, stamp || undefined);
+                  if (n > 0) {
+                    toast?.showToast(t("record.confirmedBatchToast", { count: n }), "success", {
+                      label: t("toast.undoAction"),
+                      onClick: () => {
+                        restoreConfirmations(path, before);
+                      },
+                    });
+                  }
                 }}
               >
                 <CheckCheck size={12} aria-hidden />
@@ -530,7 +609,7 @@ export const RecordPanel = memo(function RecordPanel({
                   onClick={() => void exportStructured("csv")}
                 >
                   <Download size={12} aria-hidden />
-                  CSV
+                  {t("record.csvShort")}
                 </Button>
                 <Button
                   variant="ghost"
@@ -539,7 +618,7 @@ export const RecordPanel = memo(function RecordPanel({
                   title={t("record.exportJson")}
                   onClick={() => void exportStructured("json")}
                 >
-                  JSON
+                  {t("record.jsonShort")}
                 </Button>
               </>
             )}
@@ -702,7 +781,7 @@ function RecordMatrixRow({
       {hasStructured && (
         <td className="record-matrix-key">
           {finding.group && <span className="record-matrix-group">{finding.group}</span>}
-          <span className="record-matrix-field">{finding.key || "—"}</span>
+          <span className="record-matrix-field">{finding.key || t("record.noKey")}</span>
           {finding.verdict && (
             <span className={`record-verdict-badge record-verdict-${finding.verdict}`}>
               {t(`record.verdict.${finding.verdict}`)}
@@ -724,7 +803,7 @@ function RecordMatrixRow({
             onRevealFinding ? onRevealFinding(finding.id, page) : onJumpToPage(page)
           }
         >
-          p.{page}
+          {t("record.pageShort", { page })}
         </button>
       </td>
     </tr>
@@ -888,8 +967,16 @@ function RecordEntry({
     >
       <div className="record-entry-head">
         <span className={`record-byline ${byReader ? "record-byline-reader" : ""}`}>
-          {byReader ? <User size={11} aria-hidden /> : <Sparkles size={11} aria-hidden />}
-          {byReader ? t("record.byReader") : t("record.byAssistant")}
+          {finding.origin === "sample" ? (
+            <FlaskConical size={11} aria-hidden />
+          ) : finding.origin === "pdf-annotation" ? (
+            <StickyNote size={11} aria-hidden />
+          ) : byReader ? (
+            <User size={11} aria-hidden />
+          ) : (
+            <Sparkles size={11} aria-hidden />
+          )}
+          {bylineLabel(finding, t)}
         </span>
         {(finding.group || finding.key) && (
           <span className="record-meta-tag">
@@ -1107,7 +1194,7 @@ function TrustLine({
   // the reason is only given for a placement that has them (finding-trust.ts).
   const mismatch = placement?.status === "mismatch" ? placement : null;
   const text = t(longKey(trust), {
-    page: mismatch?.anchor.page ?? finding.pages[0],
+    page: mismatch?.anchor.page ?? finding.pages[0] ?? "",
     numbers: mismatch ? mismatch.unstated.join(locale === "zh-CN" ? "、" : ", ") : "",
   });
   return (

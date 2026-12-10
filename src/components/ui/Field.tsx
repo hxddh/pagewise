@@ -1,4 +1,4 @@
-import { forwardRef, useId, type InputHTMLAttributes, type ReactNode, type TextareaHTMLAttributes } from "react";
+import { useId, type InputHTMLAttributes, type ReactNode, type Ref, type TextareaHTMLAttributes } from "react";
 
 type Size = "sm" | "md";
 
@@ -8,6 +8,8 @@ export interface InputProps extends Omit<InputHTMLAttributes<HTMLInputElement>, 
   size?: Size;
   /** Right-aligned digits, for page numbers and zoom levels. */
   numeric?: boolean;
+  /** A prop since React 19 — no `forwardRef` (42.x). */
+  ref?: Ref<HTMLInputElement>;
 }
 
 /**
@@ -18,29 +20,24 @@ export interface InputProps extends Omit<InputHTMLAttributes<HTMLInputElement>, 
  * the search box, the mark note. Same disease the buttons had before 7.0: none
  * of them wrong, no two of them alike.
  */
-export const Input = forwardRef<HTMLInputElement, InputProps>(function Input(
-  { size = "md", numeric = false, className = "", ...rest },
-  ref,
-) {
+export function Input({ size = "md", numeric = false, className = "", ref, ...rest }: InputProps) {
   const classes = ["ui-input", `ui-input--${size}`, numeric ? "ui-input--numeric" : "", className]
     .filter(Boolean)
     .join(" ");
   return <input ref={ref} className={classes} {...rest} />;
-});
+}
 
 export interface TextAreaProps extends TextareaHTMLAttributes<HTMLTextAreaElement> {
   size?: Size;
+  ref?: Ref<HTMLTextAreaElement>;
 }
 
-export const TextArea = forwardRef<HTMLTextAreaElement, TextAreaProps>(function TextArea(
-  { size = "md", className = "", ...rest },
-  ref,
-) {
+export function TextArea({ size = "md", className = "", ref, ...rest }: TextAreaProps) {
   const classes = ["ui-input", "ui-textarea", `ui-input--${size}`, className]
     .filter(Boolean)
     .join(" ");
   return <textarea ref={ref} className={classes} {...rest} />;
-});
+}
 
 export interface FieldControlProps {
   id: string;

@@ -133,6 +133,14 @@ function createTransport(
 }
 
 export function useDocAgent(chatId: string | null = null) {
+  // Opted out of the React Compiler, on purpose and in the open (42.x). The
+  // hook is the session's send/stream state machine: its async sends use
+  // `try`/`finally`, `throw` inside `try` and a dynamic `import()`, none of
+  // which the compiler lowers yet, and its stable callbacks read the latest
+  // run through refs by design. It renders once per run-state change, not per
+  // frame, so memoizing it buys nothing a rewrite would be worth; the
+  // directive keeps it from reporting 28 bail-outs on every build.
+  "use no memo";
   const { t } = useI18n();
 
   const formatErrorRef = useRef<(error: unknown) => string>((error) =>
@@ -308,6 +316,7 @@ export function useDocAgent(chatId: string | null = null) {
         setHistorySettling(false);
       };
     }
+    return undefined;
   }, [chat.status, chat.setMessages, resolvedChatId]);
 
   const [sendError, setSendError] = useState<Error | undefined>();

@@ -133,9 +133,11 @@ export function toolStepLabel(
 
 export function toolStepFromPart(part: ToolPart, t: TranslateFn): ToolStepInfo {
   const toolName = getToolName(part as Parameters<typeof getToolName>[0]);
-  const state = (part as { state?: string }).state;
+  const { state, preliminary } = part as { state?: string; preliminary?: boolean };
   const isError = state === "output-error";
-  const running = state !== "output-available" && state !== "output-error";
+  // A preliminary output is a running tool's progress (the outline streams
+  // `{ status: "building", done, total }`), not its result.
+  const running = (state !== "output-available" || preliminary === true) && state !== "output-error";
   if (isError) {
     const { label, key, bucket, page } = toolStepLabel(
       toolName,
@@ -318,9 +320,10 @@ export function liveActivity(message: UIMessage | undefined, t: TranslateFn): st
   for (let i = message.parts.length - 1; i >= 0; i -= 1) {
     const part = message.parts[i]!;
     if (!isToolUIPart(part)) continue;
-    const state = (part as { state?: string }).state;
+    const { state, preliminary } = part as { state?: string; preliminary?: boolean };
     // A step's tools run together: a finished one does not mean none is still running (Codex on #213).
-    if (state === "output-available" || state === "output-error") continue;
+    // A preliminary output is progress, not the result: that tool is still running.
+    if ((state === "output-available" && preliminary !== true) || state === "output-error") continue;
     return toolActivityLabel(getToolName(part as Parameters<typeof getToolName>[0]), t, (part as { input?: unknown }).input);
   }
   return null;

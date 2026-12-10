@@ -370,6 +370,8 @@ button.pages-read-chip:hover
 .pdf-annotation
 .pdf-annotation-noted
 .pdf-annotation-text
+.pdf-annotation-handle
+.pdf-annotation-handle:hover, .pdf-annotation-handle:focus-visible
 .pdf-finding-layer
 .pdf-finding
 .pdf-finding::after
@@ -392,7 +394,6 @@ button.pages-read-chip:hover
 .gutter-color-red
 .gutter-color-blue
 .gutter-color-green
-button.pdf-annotation
 # 12-shell-rail.css
 .app.v3
 .library-drawer-root
@@ -575,6 +576,6 @@ button.pdf-annotation
 .list-row:hover:not(.active), .model-select-option:hover:not(.active)
 .sidebar-tab.active, .toolbar-btn.active, .settings-pill.active, .message-action-btn.active, .provider-cell.active, .record-page-chip.here, .record-filter-chip.active, .ui-btn--ghost[aria-pressed="true"], .ui-btn--secondary[aria-pressed="true"]
 .gutter-color-dot.active
-button.pdf-annotation.pdf-annotation-selected
+.pdf-annotation.pdf-annotation-selected
 .settings-nav-item.active svg
 :where(button, [role="tab"], [role="option"], [role="menuitem"], a[href], input, select, textarea, summary):focus-visible

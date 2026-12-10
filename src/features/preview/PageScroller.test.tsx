@@ -37,7 +37,7 @@ vi.mock("../../lib/pdf", () => ({
     return Promise.resolve();
   },
   renderPageToCanvas: () => Promise.resolve({ cancelled: false }),
-  renderTextLayer: () => Promise.resolve(() => {}),
+  renderTextLayer: () => Promise.resolve({ update: () => {}, dispose: () => {} }),
   tryApplyCachedPage: () => true,
   buildScaleKey: () => "k",
   effectiveRenderQuality: () => "high",

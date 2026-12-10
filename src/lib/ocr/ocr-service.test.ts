@@ -114,6 +114,21 @@ describe("local OCR with the native engine (v31)", () => {
     expect(back.map((p) => p.text)).toEqual(["Native reading here"]);
   });
 
+  it("keeps an encrypted PDF's readings in memory and never writes them (43)", async () => {
+    disk.set(ID, JSON.stringify({ v: 2, sections: { [NATIVE_SECTION]: [] } }));
+    expect(await restoreOcr(PATH, ID, "stamp-1", true)).toEqual([]);
+    expect(calls.some((c) => c.cmd === "ocr_cache_read")).toBe(false);
+    expect((await ocrPage(PATH, 1))?.text).toBe("Native reading here");
+    await flushOcr(PATH);
+    // A later restore without the flag (switching back to the tab) keeps it memory-only.
+    await restoreOcr(PATH, ID, "stamp-1");
+    await ocrPage(PATH, 2);
+    await flushOcr(PATH);
+    expect(calls.some((c) => c.cmd === "ocr_cache_write")).toBe(false);
+    // What was read is still served from memory.
+    expect((await ocrPage(PATH, 1))?.text).toBe("Native reading here");
+  });
+
   it("reads again what the engine read before its layout and confidence changed (Codex on #179)", async () => {
     // Written by the first native build: raw confidence, tables as prose.
     disk.set(ID, JSON.stringify({ v: 2, sections: { native: [{ p: 1, c: 92, ms: 1, t: "old native text", w: [], b: [] }] } }));

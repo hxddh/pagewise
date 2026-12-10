@@ -53,8 +53,12 @@ export function RegionSelectLayer({ active, seed = null, onRegion }: RegionSelec
   const [band, setBand] = useState<Band | null>(null);
   const bandRef = useRef<Band | null>(null);
   const pointerIdRef = useRef<number | null>(null);
+  // The latest handler, for a drag that ends after a re-render; copied after
+  // commit, not during render, so the compiler keeps this layer (42.x).
   const onRegionRef = useRef(onRegion);
-  onRegionRef.current = onRegion;
+  useLayoutEffect(() => {
+    onRegionRef.current = onRegion;
+  });
 
   const updateBand = useCallback((next: Band | null) => {
     bandRef.current = next;

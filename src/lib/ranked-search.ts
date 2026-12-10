@@ -70,6 +70,11 @@ const IRREGULAR_STEMS: Record<string, string> = {
   notified: "notif",
 };
 
+/** `quickly` → `quick`; a word too short to be an adverb keeps its `-ly`. */
+function stripLy(word: string): string {
+  return word.endsWith("ly") && word.length - 2 >= 4 ? word.slice(0, -2) : word;
+}
+
 function stem(word: string): string {
   if (word.length < 4 || /\d/.test(word)) return word;
   const irregular = IRREGULAR_STEMS[word];
@@ -84,7 +89,14 @@ function stem(word: string): string {
   if (word.endsWith("ment") && word.length - 4 >= 4) return word.slice(0, -4);
   if (word.endsWith("ings") && word.length - 4 >= 3) return word.slice(0, -4);
   if (word.endsWith("ing") && word.length - 3 >= 3) return word.slice(0, -3);
-  if (word.endsWith("ies") && word.length - 3 >= 3) return `${word.slice(0, -3)}y`;
+  if (word.endsWith("ies") && word.length - 3 >= 3) {
+    // The singular goes through the same `-ly` rule its own spelling would,
+    // so `supplies`/`supply`, `families`/`family` and `assemblies`/`assembly`
+    // meet on one stem again (v42.1). 42.0's adverb rule cut `supply` to
+    // `supp` while `supplies` stopped at `supply`, and a search for "supply"
+    // found nothing on a page that said "supplies".
+    return stripLy(`${word.slice(0, -3)}y`);
+  }
   if (/(?:sh|ch|x|z|ss)es$/.test(word) && word.length - 2 >= 3) return word.slice(0, -2);
   if (word.endsWith("ed") && word.length - 2 >= 3) {
     const base = word.slice(0, -2);
@@ -92,7 +104,7 @@ function stem(word: string): string {
       ? word.slice(0, -1)
       : base;
   }
-  if (word.endsWith("ly") && word.length - 2 >= 4) return word.slice(0, -2);
+  if (word.endsWith("ly")) return stripLy(word);
   if (word.endsWith("s") && !word.endsWith("ss") && word.length - 1 >= 3) {
     return word.slice(0, -1);
   }

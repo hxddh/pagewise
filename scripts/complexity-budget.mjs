@@ -2,8 +2,10 @@
 /**
  * The complexity budget: the numbers 19.0 is supposed to move down.
  *
- *   npm run check:budget           # check against the recorded numbers
- *   npm run check:budget -- --update   # re-record (say why in the commit)
+ *   npm run check:budget               # check against the recorded numbers
+ *   npm run check:budget -- --explain  # the same check, plus what each measure
+ *                                      # over budget counts and what to do
+ *   npm run check:budget -- --update   # re-record (say why in the PR)
  *
  * 19.0's whole thesis is "fewer things, done deeper", and a thesis you cannot
  * count is a slogan. Every number below was measured by hand during the 19.0
@@ -38,7 +40,10 @@
  *   srcLines   Non-test .ts/.tsx/.css lines under src/.
  *
  * A number that has to go UP is fine — but it has to be re-recorded here, in
- * the commit that raises it, so the diff says which surface came back.
+ * the commit that raises it, so the diff says which surface came back, AND the
+ * pull request has to say in writing why (v42, docs/RELEASE.md "Complexity
+ * budget"). Re-recording alone makes the check pass; it is the written reason
+ * that makes the raise reviewable. `--update` prints which measures rose.
  *
  * Where it runs (20.0): in `prebuild` — so `npm run build`, and CI's `test`
  * job, go red — and as its own step in the `windows-checks` job. Until then
@@ -177,38 +182,79 @@ function measure() {
   };
 }
 
+/** One line per measure, for `--explain`: what is counted, from the header above. */
+const DEFINITIONS = {
+  faces: "surfaces a reader can open as a panel or overlay (FACES in this script)",
+  tabs: "tab stops across the page sidebar, the panel and settings",
+  commands: "command palette entries (`id:` in src/hooks/useAppCommands.ts)",
+  scanKnobs: "user-facing controls for reading scans in Settings",
+  settingsRows: "Settings rows visible with Connection closed",
+  copyKeys: "leaf keys in src/i18n/locales/en.json",
+  cssLines: "lines across src/styles/**/*.css",
+  srcLines: "non-test .ts/.tsx/.css lines under src/",
+};
+
+const POLICY =
+  "Raising the budget is allowed, but not silently: re-record with `npm run check:budget -- --update` " +
+  "in the commit that adds the thing, and write in the pull request which measure rose, by how much, " +
+  "and why the reader is better off (docs/RELEASE.md, \"Complexity budget\"). " +
+  "A raise with no written reason should not be merged.";
+
+function readBudget() {
+  try {
+    return JSON.parse(readFileSync(SNAPSHOT, "utf8"));
+  } catch {
+    return null;
+  }
+}
+
 const measured = measure();
 const update = process.argv.includes("--update");
+const explain = process.argv.includes("--explain");
 
 if (update) {
+  const previous = readBudget() ?? {};
   writeFileSync(SNAPSHOT, `${JSON.stringify(measured, null, 2)}\n`);
   console.log(`Recorded complexity to ${SNAPSHOT.replace(ROOT, "")}:`);
   console.log(JSON.stringify(measured, null, 2));
+  const raised = Object.entries(measured).filter(
+    ([key, value]) => typeof previous[key] === "number" && value > previous[key],
+  );
+  if (raised.length > 0) {
+    console.log("\nRaised:");
+    for (const [key, value] of raised) console.log(`  ${key}: ${previous[key]} -> ${value} (+${value - previous[key]})`);
+    console.log(`\n${POLICY}`);
+  }
   process.exit(0);
 }
 
-let budget;
-try {
-  budget = JSON.parse(readFileSync(SNAPSHOT, "utf8"));
-} catch {
+const budget = readBudget();
+if (!budget) {
   console.error("scripts/complexity.snapshot.json is missing — run `npm run check:budget -- --update`.");
   process.exit(2);
 }
 
 const pad = (s, n) => String(s).padEnd(n);
 console.log(`${pad("measure", 14)} ${pad("now", 8)} ${pad("budget", 8)} ok`);
-let failed = 0;
+const over = [];
 for (const [key, value] of Object.entries(measured)) {
   const limit = budget[key];
   const ok = typeof limit !== "number" || value <= limit;
-  if (!ok) failed += 1;
+  if (!ok) over.push([key, value, limit]);
   console.log(`${pad(key, 14)} ${pad(value, 8)} ${pad(limit ?? "-", 8)} ${ok ? "yes" : "NO"}`);
 }
 
-if (failed > 0) {
+if (over.length > 0) {
+  if (explain) {
+    console.error("");
+    for (const [key, value, limit] of over) {
+      console.error(`${key}: ${value} against ${limit} (+${value - limit}) — counts ${DEFINITIONS[key] ?? "see the header of this script"}`);
+    }
+  }
   console.error(
-    `\n${failed} measure(s) above the recorded budget. Either remove the thing that came back, ` +
-      `or re-record with \`npm run check:budget -- --update\` in the commit that adds it, and say which surface it is.`,
+    `\n${over.length} measure(s) above the recorded budget. Either remove the thing that came back, or keep it ` +
+      `and justify it.\n${POLICY}` +
+      (explain ? "" : "\nRun `npm run check:budget -- --explain` for what each measure counts."),
   );
   process.exit(1);
 }

@@ -12,6 +12,34 @@ import type { ReadBudget } from "../reading";
 import { buildKnowledgeGraph } from "../../../document/knowledge-graph";
 import { tokenize } from "../../ranked-search";
 import { parsePages } from "./read";
+import { searchToModelOutput } from "../model-output";
+
+/**
+ * Definition hits a search without an explicit `in: ["definition"]` returns at
+ * most: a defined-term entry is a pointer, and before this cap a common term's
+ * glossary entries came first and filled `maxResults`, so the passages that
+ * actually used the term were cut as `truncated`.
+ */
+export function definitionHitCap(maxResults: number): number {
+  return Math.max(2, Math.floor(maxResults * 0.25));
+}
+
+/**
+ * The pages a `pages` argument names, or an error the model can act on. An
+ * unparseable value used to become an empty set and every search in it found
+ * nothing, silently — which reads as "the term is not there".
+ */
+export function scopePages(pages: number | string | readonly number[], totalPages: number): Set<number> {
+  const parsed = parsePages(pages, totalPages > 0 ? totalPages : undefined);
+  const shown = Array.isArray(pages) ? pages.join(", ") : String(pages);
+  if (!parsed) {
+    throw new Error(`could not parse pages '${shown}'; use e.g. '5', '5-8', 'p. 12'`);
+  }
+  if (parsed.pages.length === 0) {
+    throw new Error(`pages '${shown}' are outside this document (pages 1–${totalPages})`);
+  }
+  return new Set(parsed.pages);
+}
 
 /** The `search` tool. Everything shared with the other five lives in ../reading. */
 type Source = "text" | "note" | "mark" | "record" | "definition" | "table";
@@ -57,10 +85,10 @@ export function createSearchTool(
           .optional()
           .describe("Where to look (default everywhere)"),
         pages: z
-          .union([z.number().int().min(1), z.string().min(1), z.array(z.number().int().min(1)).min(1)])
+          .union([z.number().int().min(1), z.string().min(1), z.array(z.coerce.number().int().min(1)).min(1)])
           .optional()
           .describe('Optional page range to restrict search, e.g. "10-40"'),
-        maxResults: z
+        maxResults: z.coerce
           .number()
           .int()
           .min(1)
@@ -69,6 +97,8 @@ export function createSearchTool(
           .describe(`Max hits to return (default ${R.DEFAULT_SEARCH_HITS})`),
       }),
       contextSchema: R.docToolContextSchema,
+      // One hit per line, snippets verbatim (model-output.ts).
+      toModelOutput: searchToModelOutput,
       execute: R.bindToolExecute(
         () => budget.gen,
         async ({ query, queries, in: scope, pages: pageScope, maxResults = R.DEFAULT_SEARCH_HITS }, options, runGen) => {
@@ -91,9 +121,7 @@ export function createSearchTool(
           }
           const allPages = docCache.getPages(path);
           const allowedPages =
-            pageScope !== undefined
-              ? new Set(parsePages(pageScope, doc.totalPages || allPages.length)?.pages ?? [])
-              : null;
+            pageScope !== undefined ? scopePages(pageScope, doc.totalPages || allPages.length) : null;
           const pages = allowedPages ? allPages.filter((p) => allowedPages.has(p.page)) : allPages;
           // Bookmarks order a long document's exact hits and label each with its section (38.0).
           const sections = R.resolveOutline(doc);
@@ -104,29 +132,6 @@ export function createSearchTool(
           const perTerm: Hit[][] = [];
           for (const term of terms) {
             const termHits: Hit[] = [];
-            if (wantsDefinitions && graph) {
-              for (const d of graph.definitions) {
-                if (allowedPages && !allowedPages.has(d.page)) continue;
-                if (!matchesQueryTokens(`${d.term} ${d.snippet}`, term)) continue;
-                const snippet = `[Defined: ${d.term}] ${d.snippet}`.slice(0, 180);
-                const key = `${d.page}:def:${d.term.toLowerCase()}`;
-                if (seenAcrossTerms.has(key)) continue;
-                seenAcrossTerms.add(key);
-                termHits.push({ page: d.page, snippet, in: "definition" });
-              }
-            }
-            if (wantsTables && graph) {
-              for (const t of graph.tables) {
-                if (allowedPages && !allowedPages.has(t.page)) continue;
-                const hay = [t.title, t.banner, ...t.columns].filter(Boolean).join(" | ");
-                if (!matchesQueryTokens(hay, term)) continue;
-                const snippet = `[Table] ${hay}`.slice(0, 180);
-                const key = `${t.page}:tbl:${snippet}`;
-                if (seenAcrossTerms.has(key)) continue;
-                seenAcrossTerms.add(key);
-                termHits.push({ page: t.page, snippet, in: "table" });
-              }
-            }
             if (wants("text")) for (const h of searchForAgent(pages, term, maxResults + 1, sections)) {
               const key = `${h.page}:${h.snippet}`;
               if (terms.length > 1 && seenAcrossTerms.has(key)) continue;
@@ -158,13 +163,42 @@ export function createSearchTool(
               seenAcrossTerms.add(key);
               termHits.push({ page: n.page, snippet, in: n.tag });
             }
+            // Defined terms and tables after the passages themselves (42.x): they point at
+            // a page, the passages are the evidence.
+            if (wantsDefinitions && graph) {
+              for (const d of graph.definitions) {
+                if (allowedPages && !allowedPages.has(d.page)) continue;
+                if (!matchesQueryTokens(`${d.term} ${d.snippet}`, term)) continue;
+                const snippet = `[Defined: ${d.term}] ${d.snippet}`.slice(0, 180);
+                const key = `${d.page}:def:${d.term.toLowerCase()}`;
+                if (seenAcrossTerms.has(key)) continue;
+                seenAcrossTerms.add(key);
+                termHits.push({ page: d.page, snippet, in: "definition" });
+              }
+            }
+            if (wantsTables && graph) {
+              for (const t of graph.tables) {
+                if (allowedPages && !allowedPages.has(t.page)) continue;
+                const hay = [t.title, t.banner, ...t.columns].filter(Boolean).join(" | ");
+                if (!matchesQueryTokens(hay, term)) continue;
+                const snippet = `[Table] ${hay}`.slice(0, 180);
+                const key = `${t.page}:tbl:${snippet}`;
+                if (seenAcrossTerms.has(key)) continue;
+                seenAcrossTerms.add(key);
+                termHits.push({ page: t.page, snippet, in: "table" });
+              }
+            }
             perTerm.push(termHits);
           }
-          const merged: Hit[] = [];
+          const roundRobin: Hit[] = [];
           for (let k = 0; perTerm.some((hits) => k < hits.length); k += 1) {
-            for (const hits of perTerm) if (k < hits.length) merged.push(hits[k]!);
+            for (const hits of perTerm) if (k < hits.length) roundRobin.push(hits[k]!);
           }
-          const truncated = merged.length > maxResults;
+          // Unless definitions were asked for by name, a few of them, not a page of them.
+          const defCap = scope?.includes("definition") ? Infinity : definitionHitCap(maxResults);
+          let defs = 0;
+          const merged = roundRobin.filter((h) => h.in !== "definition" || (defs += 1) <= defCap);
+          const truncated = merged.length > maxResults || merged.length < roundRobin.length;
           const sliced = truncated ? merged.slice(0, maxResults) : merged;
           const hits = doc.pageLabels
             ? sliced.map((h) => {

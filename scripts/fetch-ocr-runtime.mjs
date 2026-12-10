@@ -23,7 +23,7 @@
  * the models from oar-ocr's release, the digests pdf-inspector itself pins
  * (src/vision/models.rs); ONNX Runtime 1.28.0 from Microsoft's PyPI wheels
  * (its GitHub release has no assets for 1.28, and there is no Intel macOS
- * build — the reason PageWise 31 needs Apple Silicon); PDFium chromium/7988
+ * build — the reason PageWise 31 needs Apple Silicon); PDFium chromium/8206
  * from bblanchon/pdfium-binaries.
  */
 import { createHash } from "node:crypto";
@@ -35,7 +35,7 @@ import { gunzipSync, inflateRawSync } from "node:zlib";
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), "..");
 
 const MODELS = "https://github.com/GreatV/oar-ocr/releases/download/v0.7.0";
-const PDFIUM = "https://github.com/bblanchon/pdfium-binaries/releases/download/chromium%2F7988";
+const PDFIUM = "https://github.com/bblanchon/pdfium-binaries/releases/download/chromium%2F8206";
 const PYPI = "https://files.pythonhosted.org/packages";
 
 /** Files fetched as they are. */
@@ -59,7 +59,7 @@ const PLATFORMS = {
     },
     pdfium: {
       url: `${PDFIUM}/pdfium-win-x64.tgz`,
-      sha256: "654daf488d9357d2787cec439d0dbdb93d7e180e2cb28e5f1d41c66d2645daec",
+      sha256: "6b24b1d1247e2471ef90042546ec8500bffc3d6948b03c367bc148e87dd45489",
       member: "bin/pdfium.dll",
       as: "pdfium.dll",
     },
@@ -73,7 +73,7 @@ const PLATFORMS = {
     },
     pdfium: {
       url: `${PDFIUM}/pdfium-mac-arm64.tgz`,
-      sha256: "2229b8a6ffa0fb1634aa78886ed5425a10a8a0bd01762f7f0c9244081d86a921",
+      sha256: "ff8b91a67548f723170700a4b6ca68d4facf40c12996b503f33b7a8b440fbc45",
       member: "lib/libpdfium.dylib",
       as: "libpdfium.dylib",
     },
@@ -87,7 +87,7 @@ const PLATFORMS = {
     },
     pdfium: {
       url: `${PDFIUM}/pdfium-linux-x64.tgz`,
-      sha256: "7358c15e26a746cd67854887ea11b3b807c436056788eee9294fb972b8f8e0be",
+      sha256: "d9a0530e58ba813240eb699ad47c1c699e4dd6f967941b4a76ca1e9e61f38d89",
       member: "lib/libpdfium.so",
       as: "libpdfium.so",
     },

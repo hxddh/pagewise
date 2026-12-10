@@ -1,19 +1,37 @@
 # Release guide
 
-## When to release (v23)
+## When to release (v42)
 
-From 17.0 to 21.1 a release went out with almost every merge — eleven on
-14–15 October alone — to a product with no updater and, on macOS, one
-`xattr` step per installed version. Anyone who installed was behind within
-the day. So:
+The v23 rule said everything else "ships at most once a week". It was not
+kept: 31.0 to 42.0 — seventeen releases, twelve of them major — went out
+between 29 November and 6 December. A rule nothing checks is a wish, so this
+one is smaller and says who checks it.
 
-- **A fix that loses or corrupts the reader's data ships as a patch at once**
-  (21.0.1 is the example).
-- **Everything else collects on `main` and ships at most once a week**, with
-  one changelog section.
-- **Each round of work (vN, from its evaluation in `docs/reviews/`) ships as
-  N.0.0**; fixes to it are N.0.x. (v22 was the exception: it shipped as
-  21.1.x. See the note at the top of `CHANGELOG.md`.)
+- **A fix for a security hole, or for anything that loses or corrupts the
+  reader's data, ships at once as a patch release (N.M.x), on its own.** It
+  carries no feature work, so it can be read and shipped the same day
+  (21.0.1 is the example). Everything else waits.
+- **Feature work ships at most once a week**, as one release with one
+  changelog section. A round that is ready sooner waits on `main`; the
+  reviewer checks the previous release's date on the Releases page, and a
+  second feature release inside seven days needs a written reason in its pull
+  request.
+- **The version number means something** (semver, from 43.0 on):
+  - **major** only for a break: stored data or settings a previous version
+    cannot read or that this version cannot read from a previous one, a
+    removed feature, or a change to supported platforms (31.0 dropping Intel
+    macOS is the model);
+  - **minor** for new features and behaviour changes that keep everything a
+    reader has;
+  - **patch** for fixes only.
+  An evaluation round (vN in `docs/reviews/`) is a unit of work, not a version
+  number: it ships as whatever its contents are, usually a minor.
+- **The complexity budget is not raised quietly.** A commit that pushes a
+  measure over `scripts/complexity.snapshot.json` and re-records the snapshot
+  in the same change passes the check, so the check alone does not hold the
+  line: the pull request has to say which measure rose, by how much, and why
+  (`npm run check:budget -- --explain` prints what each measure counts). A
+  raise without that written reason is sent back in review.
 
 ## Version bump
 
@@ -66,7 +84,7 @@ Ubuntu 22.04 rather than `ubuntu-latest` on purpose: a binary's glibc floor is t
 
 **Still not produced:** any ARM Linux or ARM Windows build.
 
-`fail-fast` is off and the release job runs even when a platform fails, so one broken runner degrades the release to the platforms that did build rather than cancelling it. A release with every platform failed is refused.
+`fail-fast` is off, so one broken runner does not cancel the others and every platform's failure is seen in one run. The release job then publishes **every platform or none** (v31.1): it runs only when `needs.build.result == 'success'`, because 31.0 shipped with one installer missing after the job ran past a failed build. Re-run the failed job and the release follows. `scripts/workflow-guards.test.mjs` holds the condition.
 
 ## GitHub release
 
@@ -86,14 +104,57 @@ The macOS bundle is **ad-hoc signed** — `bundle.macOS.signingIdentity: "-"` in
 
 Why it is not optional: on Apple Silicon, macOS requires every executable to carry a signature, and a **downloaded** `.app` that has none is not reported as an unverified developer — it is reported as *"PageWise is damaged and can't be opened. You should move it to the Trash."* 17.0.0 shipped that way and produced exactly that message: the published `.app` had no `Contents/_CodeSignature` at all. Ad-hoc signing gives the bundle a real signature, so the failure mode is the ordinary unverified-developer prompt, which has a way through (right-click → **Open** before macOS 15; **System Settings → Privacy & Security → Open Anyway** from macOS 15 on).
 
-What it does **not** do is remove the prompt. Only notarization does, and notarization needs:
+What it does **not** do is remove the prompt. Only notarization does, and its requirements are listed under "Signing roadmap" below.
 
-- an Apple Developer account with a `Developer ID Application` certificate
-- `APPLE_CERTIFICATE` (base64 `.p12`) + `APPLE_CERTIFICATE_PASSWORD` secrets, imported into a temporary keychain in the macOS job
-- `APPLE_ID` + `APPLE_PASSWORD` (app-specific) + `APPLE_TEAM_ID` for `notarytool`, which Tauri drives when these are present
-- `APPLE_SIGNING_IDENTITY` set to the certificate's name instead of `-`
+Until then, the README's install section is the user-facing instruction, and it is the place to keep current: the "damaged" wording, the one-line `xattr -dr com.apple.quarantine` fix, and the macOS 15 change to the manual bypass are all recorded there.
 
-With those in place, `tauri build` signs and notarizes in one pass and the download opens with no prompt at all. Until then, the README's install section is the user-facing instruction, and it is the place to keep current: the "damaged" wording, the one-line `xattr -dr com.apple.quarantine` fix, and the macOS 15 change to the manual bypass are all recorded there.
+### Signing roadmap
+
+Nothing below is configured; it is the list of what would be, so the work is
+a known size when the certificates exist. No secret named here is set today,
+and `release.yml` passes none to the build.
+
+**macOS — Developer ID + notarization.** Needs an Apple Developer Program
+membership (USD 99/year) and a `Developer ID Application` certificate. Then:
+
+1. Repository secrets: `APPLE_CERTIFICATE` (base64 `.p12`),
+   `APPLE_CERTIFICATE_PASSWORD`, `APPLE_SIGNING_IDENTITY` (e.g.
+   `Developer ID Application: … (TEAMID)`), and for `notarytool` either
+   `APPLE_ID` + `APPLE_PASSWORD` (app-specific) + `APPLE_TEAM_ID`, or an App
+   Store Connect API key (`APPLE_API_ISSUER`, `APPLE_API_KEY`,
+   `APPLE_API_KEY_PATH`).
+2. In `release.yml`'s `Build` step, an `env:` that passes those only on the
+   macOS runner (`if: runner.os == 'macOS'` on a separate step, or
+   `${{ runner.os == 'macOS' && secrets.X || '' }}`); Tauri imports the
+   certificate into a temporary keychain, signs, notarizes and staples when
+   they are present.
+3. `bundle.macOS.signingIdentity` stays `"-"` in `tauri.conf.json` for local
+   builds; the env var overrides it in CI.
+4. The README's `xattr` / "Open Anyway" instructions are removed in the same
+   release, and the bundled OCR libraries (`ocr/*.dylib`) must be signed with
+   the same identity or notarization rejects the bundle.
+
+**Windows — Authenticode.** Today the installers are unsigned, so SmartScreen
+warns ("Windows protected your PC") until the download builds reputation.
+Two options:
+
+- **Azure Trusted Signing** (no hardware token; for an individual or
+  organisation that passes Microsoft's identity validation): an Azure
+  account, a Trusted Signing account and certificate profile, and
+  `AZURE_CLIENT_ID` / `AZURE_CLIENT_SECRET` / `AZURE_TENANT_ID` secrets.
+  `bundle.windows.signCommand` in `tauri.windows.conf.json` calls
+  `trusted-signing-cli` (installed in a step before `Build`) with the
+  endpoint, account and profile names.
+- **An OV/EV code-signing certificate** from a CA: since 2023 the key must live
+  on a hardware token or a cloud HSM, so in CI this is again a
+  `signCommand` around the vendor's signing tool rather than a `.pfx` secret.
+
+Either way the signature must cover the `.msi`, the NSIS `.exe` and the
+bundled `onnxruntime.dll` / `pdfium.dll`.
+
+**Linux** needs nothing to run; a detached GPG signature or a published
+`SHA256SUMS` for the release assets would let readers verify downloads, and
+is the cheapest of the three.
 
 ## Window material (18.0)
 
@@ -106,8 +167,17 @@ The main window is `transparent: true` with `macOSPrivateApi: true`, and the app
 
 - **ci.yml** — secret scan, unit tests, frontend typecheck/build, version-sync
   drift check (including `Cargo.lock`), capability/workflow security guards,
-  Windows checks, and `cargo test --locked` (Rust) on pushes to `main` and PRs
-  targeting `main`
+  Windows checks, `cargo fmt --check` and `cargo clippy --all-targets --locked
+  -- -D warnings` (Linux only, v42), and `cargo test --locked` (Rust, on all
+  three platforms) on pushes to `main` and PRs targeting `main`
+- **Action pinning** (v42) — every `uses:` names a full commit SHA with its
+  tag in a trailing comment (`@<sha> # v4.4.0`); a tag can be moved, a SHA
+  cannot. `dtolnay/rust-toolchain` has no release tags, so it is pinned to a
+  commit of its `stable` branch and given `toolchain: stable` explicitly.
+  `.github/dependabot.yml` proposes updates weekly (npm, cargo, actions), and
+  `scripts/workflow-guards.test.mjs` fails on an unpinned action or a
+  `curl … | sh`. The Ollama eval installs a pinned Ollama release checked
+  against the SHA-256 in that release's `sha256sum.txt`.
 - **codex-gate.yml** (31.0) — sets a `codex-review` commit status on each pull
   request (checking out the trusted default branch): pending until Codex's
   review of the head commit completes (after another push, comment `@codex

@@ -1,6 +1,6 @@
 import { docCache } from "./doc-cache";
 import { findingsLoaded, getFindings } from "./finding-store";
-import { pageRuns } from "./finding-anchors";
+import { loadPageRuns as pageRuns } from "./finding-anchor-cache";
 import { evidenceRestored, getMarks, importMarks, marksLoaded, noteEvidenceRestored, type NewMark } from "./mark-store";
 import { getPageGeometry, hideBakedAnnotations } from "./pdf";
 import type { LoadedDocument, PdfRect, TextItemRect } from "./types";

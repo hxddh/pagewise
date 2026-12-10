@@ -11,19 +11,36 @@ export default defineConfig(async () => ({
   // MessageContent and the memo boundaries that three refs existed to work
   // around. 18.0 deleted those by hand first, so the compiler has less to
   // correct — what it adds is the next component that would have needed one.
-  plugins: [react({ compiler: true })],
+  //
+  // `reportDiagnostics` (42.x): a component the compiler bails out of used to
+  // fall back to plain React without a word — a stray rule suppression or a
+  // latest-value ref written during render silently cost PageSlot, PageScroller
+  // and usePdfViewer their memoization. Recoverable diagnostics now surface as
+  // build warnings, so the next one is seen when it is written, not in an audit.
+  plugins: [react({ compiler: { reportDiagnostics: true } })],
 
   build: {
-    // The app ships inside macOS WKWebView (minimumSystemVersion ~ macOS 12,
-    // i.e. Safari 15), NOT Chrome. Targeting chrome110 emits syntax WKWebView
-    // can't parse and white-screens on the minimum supported OS.
-    target: "safari15",
+    // The floor is the oldest engine any shipped bundle can run in, and it is
+    // not macOS's (42.x re-derivation):
+    //   - macOS: WKWebView, `minimumSystemVersion` 14.0 → Safari 17.
+    //   - Windows: WebView2, evergreen Chromium — always current.
+    //   - Linux: WebKitGTK through `libwebkit2gtk-4.1`, built on Ubuntu 22.04
+    //     (docs/RELEASE.md) whose release shipped WebKitGTK 2.36 — WebKit of
+    //     Safari 15.4's vintage. Ubuntu does backport WebKitGTK, but the .deb
+    //     declares no minimum, so an un-updated 22.04 is a real install.
+    // So `safari15.4`, not `safari16.4`/`es2022`: class static blocks (ES2022)
+    // and OffscreenCanvas 2D both arrived with Safari 16.4 / WebKitGTK 2.40, and
+    // emitting a static block white-screens a 2.36 webview. OffscreenCanvas is
+    // feature-detected by pdf.js at run time (worker rendering, src/lib/pdf.ts)
+    // and needs nothing from the syntax target. Never target Chrome here: an
+    // older Chromium target emits syntax WebKit can't parse.
+    target: "safari15.4",
     // Keep heavy deferred feature chunks out of `index.html`'s cold-boot
     // `<link rel="modulepreload">` list (27.0–28.0).
     modulePreload: {
-      resolveDependencies(_filename, deps) {
+      resolveDependencies(_filename: string, deps: string[]) {
         return deps.filter(
-          (d) => !/(?:^|\/)(?:ai-sdk|ai-openai|zod|pdfjs|markdown)-/.test(d),
+          (d: string) => !/(?:^|\/)(?:ai-sdk|ai-openai|zod|pdfjs|markdown)-/.test(d),
         );
       },
     },

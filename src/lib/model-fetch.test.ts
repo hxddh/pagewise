@@ -9,7 +9,10 @@ let script: (send: (m: unknown) => void, args: Record<string, unknown>) => void 
 
 vi.mock("@tauri-apps/api/core", () => ({
   Channel: class {
-    constructor(readonly onmessage: (m: unknown) => void = () => {}) {}
+    readonly onmessage: (m: unknown) => void;
+    constructor(onmessage: (m: unknown) => void = () => {}) {
+      this.onmessage = onmessage;
+    }
   },
   invoke: async (cmd: string, args: Record<string, unknown>) => {
     calls.push({ cmd, args });

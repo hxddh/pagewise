@@ -27,6 +27,7 @@ import {
 import { citationLevel, type TrustLevel } from "./trust-level";
 import { readCitation, type CitationStatus } from "./citation-check";
 import { markdownToPlainText } from "./markdown-text";
+import { csvSafeCell } from "./csv-cell";
 
 export interface AnswerRow {
   /** Raw cell Markdown, markers included. */
@@ -133,10 +134,14 @@ export interface CsvLabels {
   none: string;
 }
 
+/**
+ * A cell a spreadsheet would run as a formula is written as text (16.0) —
+ * through the shared `csvSafeCell` (v43), so a leading `|`, the full-width
+ * ＝＋－＠, a lone CR and zero-width characters before `=` are neutralised
+ * too, while a plain number like `-5%` stays a number.
+ */
 function csvField(raw: string): string {
-  // A cell a spreadsheet would run as a formula is written as text (16.0).
-  const value = /^[=+\-@\t\r]/.test(raw) ? `'${raw}` : raw;
-  return /[",\r\n]/.test(value) ? `"${value.replace(/"/g, '""')}"` : value;
+  return csvSafeCell(raw);
 }
 
 function pagesOf(c: Pick<Citation, "pages">): string {

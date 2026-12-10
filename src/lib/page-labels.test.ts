@@ -49,7 +49,7 @@ describe("normalizeLabels", () => {
   it("trims a label that is really a sentence", () => {
     const l = normalizeLabels([" A-1 ", "x".repeat(80)], 2);
     expect(l![0]).toBe("A-1");
-    expect(l![1].length).toBeLessThanOrEqual(24);
+    expect(l![1]!.length).toBeLessThanOrEqual(24);
   });
 });
 
@@ -108,7 +108,7 @@ describe("pageForLabel", () => {
     for (let page = 1; page <= 32; page += 1) {
       const label = BOOK![page - 1];
       const unique = BOOK!.filter((l) => l === label).length === 1;
-      if (unique) expect(pageForLabel(BOOK, label), `label "${label}"`).toBe(page);
+      if (unique) expect(pageForLabel(BOOK, label!), `label "${label}"`).toBe(page);
     }
   });
 });

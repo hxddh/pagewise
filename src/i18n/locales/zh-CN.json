@@ -470,7 +470,8 @@
       "page": "正文",
       "record": "记录",
       "mark": "留存"
-    }
+    },
+    "pageShort": "第 {{page}} 页"
   },
   "record": {
     "tabChat": "对话",
@@ -513,9 +514,9 @@
       "missing": "缺失",
       "info": "信息"
     },
-    "confirmAll": "批量确认全部已定位条目",
-    "confirmAllShort": "批量确认 {{count}}",
-    "confirmedBatchToast": "已批量确认 {{count}} 条核对记录",
+    "confirmAll": "确认当前显示的已核实条目",
+    "confirmAllShort": "确认显示的 {{count}} 条",
+    "confirmedBatchToast": "已确认 {{count}} 条已核实条目",
     "exportCsv": "将记录导出为 CSV",
     "exportJson": "将记录导出为 JSON",
     "exportedToast": "记录已导出为 {{format}}",
@@ -525,7 +526,14 @@
     "colVerdict": "结论级别",
     "colValue": "核查结果",
     "colPages": "页码",
-    "colEvidence": "原文依据"
+    "colEvidence": "原文依据",
+    "bySample": "示例",
+    "byAnnotation": "PDF 批注",
+    "byAnnotationAuthor": "PDF 批注 · {{author}}",
+    "csvShort": "CSV",
+    "jsonShort": "JSON",
+    "noKey": "—",
+    "pageShort": "第 {{page}} 页"
   },
   "playbooks": {
     "title": "核查清单",
@@ -549,9 +557,12 @@
     "foundOnPage": "PageWise 已在第 {{page}} 页找到原文",
     "confirmed": "读者已核对",
     "askAi": "就这条批注问 AI",
-    "askPrompt": "关于第 {{page}} 页的 PDF 原有批注（「{{text}}」）：请解释其上下文，并核对周围原文是否支持该意见。",
+    "askPrompt": "关于下方引用的第 {{page}} 页 PDF 原有批注：请解释其上下文，并核对周围原文是否支持该意见。",
     "keepToRecord": "留存到记录",
-    "keptToast": "已将该批注留存到记录"
+    "keptToast": "已将该批注留存到记录",
+    "noteClaim": "PDF 批注：{{text}}",
+    "highlightClaim": "PDF 中的高亮：「{{text}}」",
+    "alreadyKept": "这条批注已在记录中"
   },
   "cite": {
     "keepVerified": "只留存已核对的句子（{{count}}）",
@@ -578,7 +589,8 @@
       "search": "在文档里搜这段话",
       "ask": "让助手重新引用",
       "open": "仍然打开这一页",
-      "askPrompt": "你为「{{claim}}」引用的第 {{pages}} 页的文字，不在那一页的文本里。请找到支持这句话的原文，按原文逐字重新引用。"
+      "askPrompt": "你为「{{claim}}」引用的第 {{pages}} 页的文字，不在那一页的文本里。请找到支持这句话的原文，按原文逐字重新引用。",
+      "reconcileReasonFallback": "表述与原文不一致（例如主体对调、遗漏否定，或取自另一列的数值）"
     }
   },
   "table": {

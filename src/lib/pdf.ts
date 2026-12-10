@@ -555,6 +555,36 @@ export async function pageTextItems(
   });
 }
 
+/**
+ * Memory guards for scans (42.x), in place of pdf.js's defaults of "no limit"
+ * and "probe the canvas until it fails".
+ *
+ * `canvasMaxAreaInBytes`: an image larger than this (as RGBA) is downsampled by
+ * a power of two while it is decoded in the worker. 256 MiB is 64 megapixels —
+ * an A4 page at ~800 dpi — far past what the reader or OCR (300 dpi) shows, and
+ * a 1,200 dpi poster scan no longer decodes at full size to be drawn at 1,000px.
+ * Setting it also skips pdf.js's trial-and-error OffscreenCanvas probe. (The
+ * worker shifts it right by two as an int32, so it must stay below 2^31.)
+ *
+ * `maxImageSize`: an image above 2^28 pixels (≥ 768 MiB decoded as RGB) is not
+ * drawn at all. That is a decompression-bomb guard, not a quality setting: an
+ * image that size takes the webview down with it rather than rendering.
+ */
+const PDF_CANVAS_MAX_AREA_BYTES = 2 ** 28;
+const PDF_MAX_IMAGE_PIXELS = 2 ** 28;
+
+/**
+ * Why the document is handed over whole rather than streamed (42.x, weighed
+ * against pdf.js 6's `PDFDataRangeTransport.onDataProgressiveRead`): `invokeBytes`
+ * receives the file in order, front to back, but pdf.js cannot parse a page
+ * before it has read the cross-reference table, and in every PDF that is not
+ * linearized (almost all of them) that table is at the END of the file. Fed in
+ * order, the parser waits for the last chunk exactly as it does now, and the
+ * range requests it makes meanwhile could only be answered by a second,
+ * random-access read path in Rust. The file is local, so the whole read is a
+ * small share of opening a large PDF; the byte cache, stamp pinning and
+ * stale-load epochs stay as simple as one buffer makes them.
+ */
 function pdfDocumentInit(data: Uint8Array) {
   return {
     data,
@@ -562,6 +592,8 @@ function pdfDocumentInit(data: Uint8Array) {
     disableRange: true,
     disableStream: true,
     disableAutoFetch: true,
+    maxImageSize: PDF_MAX_IMAGE_PIXELS,
+    canvasMaxAreaInBytes: PDF_CANVAS_MAX_AREA_BYTES,
     cMapUrl: pdfCMapUrl(),
     cMapPacked: true,
     standardFontDataUrl: pdfStandardFontUrl(),
@@ -614,7 +646,7 @@ async function loadPdfBytes(path: string, epochAtStart: number): Promise<Uint8Ar
 async function loadPdfDocumentOnce(path: string, epochAtStart: number): Promise<PDFDocumentProxy> {
   const existing = pdfDocCache.get(path);
   if (existing) return existing;
-  const pdfjs = await getPdfJs();
+  const pdfjs = await loadPdfJs();
   const data = await loadPdfBytes(path, epochAtStart);
   // Release our reference before handing `data` to pdf.js so the Worker takes
   // ownership of the underlying ArrayBuffer directly with zero `.slice()` copy.
@@ -677,6 +709,49 @@ export async function getPdfDocument(path: string): Promise<PDFDocumentProxy> {
   }
 }
 
+type RenderParameters = Parameters<PDFPageProxy["render"]>[0];
+
+function isRenderCancelled(e: unknown): boolean {
+  return (e as { name?: string })?.name === "RenderingCancelledException";
+}
+
+/** Set once a worker render has failed; every later render stays on the main thread. */
+let workerRenderingFailed = false;
+
+/**
+ * Start a page render, in pdf.js 6's renderer worker where it can (42.x).
+ *
+ * The render is given only `canvas`: passing `canvasContext` is what kept every
+ * page on the main thread before, because a context cannot cross to another
+ * thread. With `GlobalWorkerOptions.rendererSrc` set (pdf-loader.ts) and
+ * OffscreenCanvas available, the operator list runs in the renderer worker and
+ * the main thread only `drawImage`s the finished frame onto `canvas` — which
+ * stays an ordinary 2D canvas, so the staging double-buffer and the bitmap
+ * cache read it exactly as they did. pdf.js already falls back to the main
+ * thread by itself when the worker is unavailable or fails to start; this
+ * covers the remaining case, a worker that started and then failed a render:
+ * that render is retried once on the main thread (`ctx`), and the session stays
+ * there. `onStart` sees each task, for cancellation.
+ */
+async function renderWithFallback(
+  page: PDFPageProxy,
+  params: RenderParameters,
+  ctx: CanvasRenderingContext2D,
+  onStart: (task: RenderTask) => void,
+): Promise<void> {
+  const task = page.render(workerRenderingFailed ? { ...params, canvasContext: ctx } : params);
+  onStart(task);
+  try {
+    await task.promise;
+  } catch (e) {
+    if (isRenderCancelled(e) || workerRenderingFailed || !task.isWorkerRendering) throw e;
+    workerRenderingFailed = true;
+    const retry = page.render({ ...params, canvasContext: ctx });
+    onStart(retry);
+    await retry.promise;
+  }
+}
+
 async function paintPage(
   page: PDFPageProxy,
   scale: number,
@@ -731,22 +806,28 @@ async function paintPage(
   ctx.clearRect(0, 0, pixelWidth, pixelHeight);
 
   countEvent("raster");
-  const task = page.render({
-    canvasContext: ctx,
-    viewport,
-    canvas: targetCanvas,
-    intent,
-    // ENABLE_STORAGE: as ENABLE, but an annotation stored with `noView` is not painted — how restored
-    // PageWise evidence stops being drawn twice (v32, `hideBakedAnnotations`).
-    annotationMode: 3,
-  });
-
-  activeRenderTasks.set(canvas, task);
-  const paintHandle = { cancel: () => task.cancel() };
+  let task: RenderTask | null = null;
+  const cancelTask = () => task?.cancel();
+  const paintHandle = { cancel: cancelTask };
   activePaints.add(paintHandle);
 
   try {
-    await task.promise;
+    await renderWithFallback(
+      page,
+      {
+        viewport,
+        canvas: targetCanvas,
+        intent,
+        // ENABLE_STORAGE: as ENABLE, but an annotation stored with `noView` is not painted — how restored
+        // PageWise evidence stops being drawn twice (v32, `hideBakedAnnotations`).
+        annotationMode: 3,
+      },
+      ctx,
+      (started) => {
+        task = started;
+        activeRenderTasks.set(canvas, started);
+      },
+    );
     if (staging) {
       canvas.width = pixelWidth;
       canvas.height = pixelHeight;
@@ -762,8 +843,8 @@ async function paintPage(
       }
     }
   } catch (e) {
-    if ((e as { name?: string })?.name === "RenderingCancelledException") {
-      return { cssWidth, cssHeight, cancel: () => task.cancel(), cancelled: true };
+    if (isRenderCancelled(e)) {
+      return { cssWidth, cssHeight, cancel: cancelTask, cancelled: true };
     }
     throw e;
   } finally {
@@ -777,7 +858,7 @@ async function paintPage(
     }
   }
 
-  return { cssWidth, cssHeight, cancel: () => task.cancel() };
+  return { cssWidth, cssHeight, cancel: cancelTask };
 }
 
 function applySnapshot(canvas: HTMLCanvasElement, snap: PageRenderSnapshot): void {
@@ -1140,13 +1221,36 @@ export function prerenderPageInIdle(
  */
 let textLayerRunSeq = 0;
 
+/** pdf.js, once something here has loaded it (for teardown that must not load it). */
+let pdfJsLoaded: Awaited<ReturnType<typeof getPdfJs>> | null = null;
+
+async function loadPdfJs(): Promise<Awaited<ReturnType<typeof getPdfJs>>> {
+  pdfJsLoaded ??= await getPdfJs();
+  return pdfJsLoaded;
+}
+
+/** A rendered page text layer, for the slot that owns it. */
+export interface TextLayerHandle {
+  /**
+   * Re-fit the layer to a new zoom in place (42.x). pdf.js 6 positions every
+   * span through CSS custom properties scaled by `--total-scale-factor`, so a
+   * zoom step is one property and the layer's size — not a cleared container
+   * and every span created and measured again, which is what the old effect
+   * keyed on `scale` did to each mounted page on every step.
+   */
+  update(scale: number): void;
+  dispose(): void;
+}
+
+const NO_TEXT_LAYER: TextLayerHandle = { update() {}, dispose() {} };
+
 export async function renderTextLayer(
   path: string,
   pageNumber: number,
   scale: number,
   container: HTMLElement,
   isStale?: () => boolean,
-): Promise<() => void> {
+): Promise<TextLayerHandle> {
   const runId = String(++textLayerRunSeq);
   container.dataset.pwTextLayerRun = runId;
   const ownsContainer = () => container.dataset.pwTextLayerRun === runId;
@@ -1155,20 +1259,20 @@ export async function renderTextLayer(
   // same page's text at every zoom level.
   const layerKey = `${path}|${pageNumber}`;
   const doc = await getPdfDocument(path);
-  if (isStale?.() || !ownsContainer()) return () => {};
+  if (isStale?.() || !ownsContainer()) return NO_TEXT_LAYER;
   const page = await doc.getPage(pageNumber);
-  if (isStale?.() || !ownsContainer()) return () => {};
+  if (isStale?.() || !ownsContainer()) return NO_TEXT_LAYER;
   const viewport = page.getViewport({ scale });
 
   let textContent = getTextLayerCache(layerKey);
   if (!textContent) {
     textContent = await page.getTextContent();
-    if (isStale?.() || !ownsContainer()) return () => {};
+    if (isStale?.() || !ownsContainer()) return NO_TEXT_LAYER;
     setTextLayerCache(layerKey, textContent);
   }
 
-  const { TextLayer } = await getPdfJs();
-  if (isStale?.() || !ownsContainer()) return () => {};
+  const { TextLayer } = await loadPdfJs();
+  if (isStale?.() || !ownsContainer()) return NO_TEXT_LAYER;
 
   // Render into an off-DOM staging element and commit atomically: two
   // overlapping runs (rapid page flips) must never interleave appends into the
@@ -1184,23 +1288,26 @@ export async function renderTextLayer(
   await layer.render();
   if (isStale?.() || !ownsContainer()) {
     layer.cancel();
-    return () => {};
+    return NO_TEXT_LAYER;
   }
 
   // Commit: adopt the spans plus the inline sizing/vars pdf.js set on staging.
   // Explicit px size is the fallback for engines without CSS round() —
   // setLayerDimensions' round()-based values are used where supported (an
   // invalid assignment is simply ignored by CSSOM).
-  container.style.width = `${Math.round(viewport.width)}px`;
-  container.style.height = `${Math.round(viewport.height)}px`;
-  if (staging.style.width) container.style.width = staging.style.width;
-  if (staging.style.height) container.style.height = staging.style.height;
-  // pdf.js v6 positions text spans through CSS custom properties; the layer
-  // contract requires --total-scale-factor (CSS px per PDF unit) plus the
-  // span rules in App.css (.pdf-text-layer) consuming --font-height /
-  // --scale-x / --rotate. Without this, spans render at the inherited font
-  // size and selection geometry is wrong at every zoom.
-  container.style.setProperty("--total-scale-factor", String(viewport.scale));
+  const fit = (vp: typeof viewport) => {
+    container.style.width = `${Math.round(vp.width)}px`;
+    container.style.height = `${Math.round(vp.height)}px`;
+    if (staging.style.width) container.style.width = staging.style.width;
+    if (staging.style.height) container.style.height = staging.style.height;
+    // pdf.js v6 positions text spans through CSS custom properties; the layer
+    // contract requires --total-scale-factor (CSS px per PDF unit) plus the
+    // span rules in App.css (.pdf-text-layer) consuming --font-height /
+    // --scale-x / --rotate. Without this, spans render at the inherited font
+    // size and selection geometry is wrong at every zoom.
+    container.style.setProperty("--total-scale-factor", String(vp.scale));
+  };
+  fit(viewport);
   const minFontSize = staging.style.getPropertyValue("--min-font-size");
   if (minFontSize) container.style.setProperty("--min-font-size", minFontSize);
   // Carry the page's intrinsic rotation (pdf.js sets data-main-rotation from
@@ -1213,9 +1320,21 @@ export async function renderTextLayer(
   );
   container.replaceChildren(...staging.childNodes);
 
-  return () => {
-    layer.cancel();
-    if (ownsContainer()) container.innerHTML = "";
+  let currentScale = scale;
+  return {
+    update(nextScale) {
+      if (nextScale === currentScale || !ownsContainer()) return;
+      currentScale = nextScale;
+      const next = page.getViewport({ scale: nextScale });
+      // The `round()` sizes on staging are written in terms of the custom
+      // property and so stay correct; only the px fallback is recomputed.
+      layer.update({ viewport: next });
+      fit(next);
+    },
+    dispose() {
+      layer.cancel();
+      if (ownsContainer()) container.innerHTML = "";
+    },
   };
 }
 
@@ -1338,6 +1457,10 @@ export function disposeDocumentResources(onlyPath?: string, scopePath?: string):
           ]),
         ].filter((p) => p !== stagedPdfPath);
   clearPdfCache(onlyPath);
+  // pdf.js keeps per-font measuring canvases and an ascent cache for every text
+  // layer it has laid out; they outlive any one document. It declines on its
+  // own while a layer is still rendering (42.x).
+  pdfJsLoaded?.TextLayer.cleanup?.();
   if (isTauriRuntime()) {
     for (const p of closingPaths) {
       if (p) {
@@ -1599,22 +1722,29 @@ export async function renderRegionToJpegBytes(
     ctx.fillStyle = "#ffffff";
     ctx.fillRect(0, 0, crop.width, crop.height);
     countEvent("raster");
-    const task = page.render({
-      canvasContext: ctx,
-      viewport,
-      canvas: crop,
-      transform: [1, 0, 0, 1, -sx, -sy],
-      intent: "print",
-      annotationMode: 3,
-    });
-    const paintHandle = { cancel: () => task.cancel() };
+    let task: RenderTask | null = null;
+    const paintHandle = { cancel: () => task?.cancel() };
     activePaints.add(paintHandle);
-    const onAbort = () => task.cancel();
+    const onAbort = () => task?.cancel();
     signal?.addEventListener("abort", onAbort);
     try {
-      await task.promise;
+      await renderWithFallback(
+        page,
+        {
+          viewport,
+          canvas: crop,
+          transform: [1, 0, 0, 1, -sx, -sy],
+          intent: "print",
+          annotationMode: 3,
+        },
+        ctx,
+        (started) => {
+          task = started;
+          if (signal?.aborted) started.cancel();
+        },
+      );
     } catch (e) {
-      if ((e as { name?: string })?.name === "RenderingCancelledException") {
+      if (isRenderCancelled(e)) {
         throw new DOMException("Page render cancelled", "AbortError");
       }
       throw e;

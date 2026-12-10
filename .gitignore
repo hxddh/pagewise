@@ -60,3 +60,6 @@ eval/out/
 
 # Agent worktrees
 .claude/worktrees/
+
+# TypeScript incremental build info (tsc -p tsconfig.node.json)
+*.tsbuildinfo

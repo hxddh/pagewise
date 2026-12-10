@@ -32,7 +32,14 @@
  */
 import { pageTextItems } from "./pdf";
 import { ocrEnabled, ocrPage } from "./ocr/ocr-service";
-import { onOcrTextReplaced } from "./ocr/ocr-events";
+import {
+  anchorKey,
+  itemCache,
+  storePlacement,
+  type FindingAnchor,
+  type FindingPlacement,
+  type PageRuns,
+} from "./finding-anchor-cache";
 import { figureRuns } from "./ocr/figure-text";
 import { OCR_TRUSTED_CONFIDENCE } from "./ocr/ocr-result";
 import { docCache } from "./doc-cache";
@@ -43,53 +50,19 @@ import { passageAround, tableSliceAround } from "./passage";
 import { evaluateClaimAgainstPassage } from "./citation-check";
 import { locateAcrossOnPagesWithItems, locateOnPage } from "./struck-runs";
 import type { Finding } from "./finding-store";
-import type { PdfRect, TextItemRect } from "./types";
+import type { TextItemRect } from "./types";
 
-export interface FindingAnchor {
-  /** The page the quote was found on — always one of the finding's own pages. */
-  page: number;
-  /** One rectangle per text run the quote spans. */
-  rects: PdfRect[];
-  /** All of them as one, for placing a margin note beside the passage. */
-  bounds: PdfRect;
-  /** Continuation rectangles on `page + 1` when the evidence spans a page break (28.0). */
-  secondPage?: { page: number; rects: PdfRect[] };
-}
-
-export type FindingPlacement =
-  /** The evidence was found, on the page it was attributed to. */
-  | { status: "located"; anchor: FindingAnchor }
-  /**
-   * The evidence was found, but the claim states a number the passage around
-   * it does not (15.0). Placeable — the words are there — and doubted.
-   */
-  | { status: "mismatch"; anchor: FindingAnchor; unstated: string[] }
-  /** Every cited page has text, and the wording is on none of them. */
-  | { status: "absent" }
-  /**
-   * Not in the words OCR recognised on a scanned page (14.0). Recognition can
-   * misread, so this is not "absent": the reader is told to look, not that
-   * the evidence is wrong.
-   */
-  | { status: "unconfirmed" }
-  /** No evidence to check, or too little of it to mean anything. */
-  | { status: "uncheckable" }
-  /** No cited page could be read: no text layer, or the runs failed to load. */
-  | { status: "unreadable" };
-
-/** A page's runs, and why they might be empty. */
-export interface PageRuns {
-  items: TextItemRect[];
-  /** `ok` may still carry an empty list: a page with no text layer. */
-  reason: "ok" | "failed";
-  /**
-   * `ocr` when the runs are words local OCR recognised on a scan, not the
-   * page's own text layer. A quote absent from them may be a misreading.
-   */
-  source?: "text" | "ocr";
-  /** OCR read the page poorly: a disagreement with the claim may be a misread word (v31 A7). */
-  doubtful?: boolean;
-}
+// The caches (and the types they hold) live in `finding-anchor-cache.ts`, so
+// the app shell can clear and read them without loading the locator.
+export {
+  cachedPlacement,
+  clearFindingAnchors,
+  placementsRevision,
+  subscribePlacements,
+  type FindingAnchor,
+  type FindingPlacement,
+  type PageRuns,
+} from "./finding-anchor-cache";
 
 /**
  * A scanned page's recognised words, when there is no text layer. Only a PDF
@@ -107,36 +80,9 @@ async function recognisedRuns(path: string, page: number): Promise<PageRuns | nu
   return { items: read.items, reason: "ok", source: "ocr", ...(read.confidence < OCR_TRUSTED_CONFIDENCE ? { doubtful: true } : {}) };
 }
 
-const itemCache = new Map<string, Promise<PageRuns>>();
-const placementCache = new Map<string, FindingPlacement>();
-const placementListeners = new Set<() => void>();
-let placementRev = 0;
-
-function emitPlacementChange(): void {
-  placementRev += 1;
-  for (const fn of placementListeners) fn();
-}
-
-/** Subscribe to finding placement cache updates (for `useSyncExternalStore`). */
-export function subscribePlacements(listener: () => void): () => void {
-  placementListeners.add(listener);
-  return () => {
-    placementListeners.delete(listener);
-  };
-}
-
-/** Monotonic revision bumped whenever a finding placement resolves or clears. */
-export function placementsRevision(): number {
-  return placementRev;
-}
-
-function key(path: string, page: number | string): string {
-  return `${path} ${page}`;
-}
-
 /** A page's text runs, fetched once per open document. */
 export function pageRuns(path: string, page: number): Promise<PageRuns> {
-  const cacheKey = key(path, page);
+  const cacheKey = anchorKey(path, page);
   const hit = itemCache.get(cacheKey);
   if (hit) return hit;
   // A standalone image has no text layer to ask for, only what OCR reads (v31.1).
@@ -171,42 +117,6 @@ export function pageRuns(path: string, page: number): Promise<PageRuns> {
   return pending;
 }
 
-/** Drop cached runs and placements. Called when the open document changes. */
-export function clearFindingAnchors(path?: string): void {
-  if (path === undefined) {
-    itemCache.clear();
-    if (placementCache.size > 0) {
-      placementCache.clear();
-      emitPlacementChange();
-    }
-    return;
-  }
-  const prefix = `${path} `;
-  for (const k of [...itemCache.keys()]) if (k.startsWith(prefix)) itemCache.delete(k);
-  let removed = false;
-  for (const k of [...placementCache.keys()]) {
-    if (k.startsWith(prefix)) {
-      placementCache.delete(k);
-      removed = true;
-    }
-  }
-  if (removed) emitPlacementChange();
-}
-
-// Runs and placements built from words OCR has since replaced (22.0).
-onOcrTextReplaced((path) => clearFindingAnchors(path));
-
-/**
- * The last placement resolved for this finding, if any surface has asked.
- *
- * Synchronous on purpose: the record note is assembled inside `prepareCall`,
- * which cannot wait on IPC. `null` means "not looked yet", and the caller
- * treats that as unverified rather than as anything stronger.
- */
-export function cachedPlacement(path: string, findingId: string): FindingPlacement | null {
-  return placementCache.get(key(path, findingId)) ?? null;
-}
-
 /**
  * Place one finding.
  *
@@ -224,8 +134,7 @@ export function cachedPlacement(path: string, findingId: string): FindingPlaceme
  */
 export async function placeFinding(path: string, finding: Finding): Promise<FindingPlacement> {
   const placement = await resolvePlacement(path, finding);
-  placementCache.set(key(path, finding.id), placement);
-  emitPlacementChange();
+  storePlacement(path, finding.id, placement);
   return placement;
 }
 
@@ -239,9 +148,11 @@ async function resolvePlacement(path: string, finding: Finding): Promise<Finding
   for (const page of finding.pages) {
     const runs = await pageRuns(path, page);
     // Among active (unstruck) runs first on revised pages, falling back to raw runs flagged `struckOnly` (42.0).
-    const { outcome, items, struckOnly } = locateOnPage(path, page, runs.items, quote);
+    const { outcome, items, matched, struckOnly, struckWords } = locateOnPage(path, page, runs.items, quote);
     if (outcome.status === "located") {
-      const all = locateQuoteAll(items, quote);
+      // Occurrences among the runs the quote was found in (raw ones when only
+      // the struck wording has it, v43), passages from the live ones.
+      const all = locateQuoteAll(matched, quote);
       const candidates = all.length > 0 ? all : [outcome];
       let firstMismatch: { anchor: FindingAnchor; reasons: string[] } | null = null;
       for (const cand of candidates) {
@@ -254,6 +165,7 @@ async function resolvePlacement(path: string, finding: Finding): Promise<Finding
           skipped: cand.skipped,
           tableSlice,
           struckOnly,
+          struckWords,
           value: finding.value,
         });
         if (reasons.length === 0) return { status: "located", anchor };
@@ -299,6 +211,7 @@ async function resolvePlacement(path: string, finding: Finding): Promise<Finding
         const passage = `${passageAround(cross.itemsA, cross.located.first.rects)}\n${passageAround(cross.itemsB, cross.located.second.rects)}`;
         const reasons = evaluateClaimAgainstPassage(finding.claim, passage, quote, {
           struckOnly: cross.struckOnly,
+          struckWords: cross.struckWords,
           value: finding.value,
         });
         // Either page read poorly: the disagreement may be a misreading (v31 A7).
