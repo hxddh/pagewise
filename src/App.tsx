@@ -30,7 +30,8 @@ import { useWorkbenchOverlays } from "./hooks/useWorkbenchOverlays";
 import { useWorkbenchPrefs } from "./hooks/useWorkbenchPrefs";
 import { openableRecentFiles } from "./lib/recent-files";
 import { getMarks, subscribeMarks } from "./lib/mark-store";
-import { citationsByPage, answerNotesByPage } from "./lib/page-citations";
+import { citationsByPage } from "./lib/page-citations";
+import { lazyModule, useLazyModule } from "./hooks/useLazyModule";
 import { extractCitations, type Citation } from "./lib/citations";
 import { visibleText } from "./lib/conversation-search";
 import { useCitationChecks } from "./hooks/useCitationChecks";
@@ -112,11 +113,6 @@ function settledCitations(messages: readonly UIMessage[]): Citation[] {
   return out;
 }
 
-/**
- * `answerNotesByPage` as of `checks` — the checks of those answers'
- * citations, which it reads through the store. They are an argument so the
- * compiled `App` re-reads the notes exactly when one of them lands (42.x).
- */
 /** Findings and marks on `path`, as of the record's `revision` (an argument for the compiler). */
 function recordCountAsOf(path: string, revision: number): number {
   void revision;
@@ -132,13 +128,28 @@ function unscannedAsOf(path: string, pages: unknown): number {
   return pendingIndexPages(path).length;
 }
 
+/**
+ * The margin column's sentences run the verification engine, which is not on
+ * the cold-boot path (42.x): it loads once a document's answers cite something
+ * — by then the chat has usually loaded it already.
+ */
+const answerNotes = lazyModule(() => import("./lib/answer-notes"));
+
+type AnswerNotesModule = typeof import("./lib/answer-notes");
+
+/**
+ * `answerNotesByPage` as of `checks` — the checks of those answers'
+ * citations, which it reads through the store. They are an argument so the
+ * compiled `App` re-reads the notes exactly when one of them lands (42.x).
+ */
 function answerNotesAsOf(
+  notes: AnswerNotesModule,
   path: string,
   messages: readonly UIMessage[],
   checks: readonly unknown[],
-): ReturnType<typeof answerNotesByPage> {
+): ReturnType<AnswerNotesModule["answerNotesByPage"]> {
   void checks;
-  return answerNotesByPage(path, messages);
+  return notes.answerNotesByPage(path, messages);
 }
 
 function AppContent() {
@@ -581,7 +592,9 @@ function AppContent() {
     [marginPath, settledMessages],
   );
   const marginChecks = useCitationChecks(marginPath, marginCitations);
-  const marginNotes = marginPath ? answerNotesAsOf(marginPath, settledMessages, marginChecks) : null;
+  const notesModule = useLazyModule(answerNotes, marginCitations.length > 0);
+  const marginNotes =
+    marginPath && notesModule ? answerNotesAsOf(notesModule, marginPath, settledMessages, marginChecks) : null;
 
   const marginStarter = useMemo(() => buildSmartStarters(doc, s.document.page, doc?.totalPages, t)[0], [doc, s.document.page, t]);
   const marginReply = useMemo(() => {

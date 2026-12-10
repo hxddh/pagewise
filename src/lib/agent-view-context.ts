@@ -10,7 +10,7 @@ import { marksOnPage } from "./mark-store";
 import { estimateTokens } from "./token-estimate";
 import { MIN_INDEX_CHARS } from "./page-text-merge";
 import { compressPageRanges } from "./page-ranges";
-import { pageRuns } from "./finding-anchors";
+import { loadPageRuns as pageRuns } from "./finding-anchor-cache";
 import { cachedOcrPage } from "./ocr/ocr-service";
 
 export interface AgentMessageContext {

@@ -29,7 +29,7 @@
  */
 import { activeFindings, findingHandle, getFindings, type Finding } from "./finding-store";
 import { sanitizeForPrompt } from "./agent-view-context";
-import { cachedPlacement } from "./finding-anchors";
+import { cachedPlacement } from "./finding-anchor-cache";
 import { docCache } from "./doc-cache";
 import { TRUST_DOUBTFUL, TRUST_KNOWN, trustOf, type Trust } from "./finding-trust";
 

@@ -1,5 +1,5 @@
 import { useCallback, useSyncExternalStore } from "react";
-import { cachedCitationCheck, subscribeChecks, type CitationCheck } from "../lib/citation-check";
+import { cachedCitationCheck, subscribeChecks, type CitationCheck } from "../lib/citation-check-store";
 import { citationKey, type Citation } from "../lib/citations";
 
 /**

@@ -17,10 +17,10 @@
 import { clearActiveReaderSelection } from "./active-selection";
 import { clearHoveredHighlight } from "./hover-highlight";
 import { clearAgentMessageContext } from "./agent-view-context";
-import { clearCitationChecks } from "./citation-check";
+import { clearCitationChecks } from "./citation-check-store";
 import { docCache } from "./doc-cache";
 import { clearSearchFoldCache } from "./document-search";
-import { clearFindingAnchors } from "./finding-anchors";
+import { clearFindingAnchors } from "./finding-anchor-cache";
 import { flushFindingStore, forgetFindings } from "./finding-store";
 import { clearDocumentIndexState } from "./index-events";
 import { flushMarkStore, forgetMarks } from "./mark-store";
