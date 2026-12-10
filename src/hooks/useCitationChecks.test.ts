@@ -1,13 +1,13 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 // A stand-in for the check store: results by key, and one "something landed"
-// broadcast, which is all `citation-check.ts` offers its subscribers.
+// broadcast, which is all `citation-check-store.ts` offers its subscribers.
 const store = vi.hoisted(() => ({
   results: new Map<string, unknown>(),
   listeners: new Set<() => void>(),
 }));
 
-vi.mock("../lib/citation-check", () => ({
+vi.mock("../lib/citation-check-store", () => ({
   cachedCitationCheck: (path: string, c: { pages: number[]; quote: string }) =>
     store.results.get(`${path}|${c.pages.join(",")}|${c.quote}`) ?? null,
   subscribeChecks: (listener: () => void) => {

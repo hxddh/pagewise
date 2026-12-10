@@ -311,11 +311,19 @@ export const PageGutter = memo(function PageGutter({
   );
 
   // `revision` is the marks/findings subscription: both read stores that are
-  // not React state, so it is an argument and the compiled component re-reads
-  // when it moves (42.x — as a `useMemo` dependency the body never read, it
-  // was an "extra dependency" that kept the compiler off this component).
-  const entries = entriesAsOf(column, path, page, citations, notes, revision);
-  const selectedMark = selectedMarkAsOf(path, page, selectedMarkId, revision);
+  // not React state, so it is an argument and the memo re-reads when it moves
+  // (42.x — as a dependency the body never read, it was an "extra dependency"
+  // that kept the compiler off this component). Still memoized by hand: the
+  // placement effect below is keyed on `entries`, and a fresh array per render
+  // would loop it wherever the compiler does not run (the test suite).
+  const entries = useMemo(
+    () => entriesAsOf(column, path, page, citations, notes, revision),
+    [column, path, page, citations, notes, revision],
+  );
+  const selectedMark = useMemo(
+    () => selectedMarkAsOf(path, page, selectedMarkId, revision),
+    [path, page, selectedMarkId, revision],
+  );
 
   useEffect(() => {
     setExpandedAnswerIdx(null);

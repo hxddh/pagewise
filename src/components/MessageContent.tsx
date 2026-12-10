@@ -168,8 +168,10 @@ function ToolStepsBlock({
 
 function isRunningTool(part: UIMessage["parts"][number]): boolean {
   if (!isToolUIPart(part)) return false;
-  const state = (part as { state?: string }).state;
-  return state !== "output-available" && state !== "output-error";
+  const { state, preliminary } = part as { state?: string; preliminary?: boolean };
+  // A preliminary output is progress from a tool still running (the outline's
+  // `{ status: "building" }`), not its result.
+  return (state !== "output-available" || preliminary === true) && state !== "output-error";
 }
 
 /**

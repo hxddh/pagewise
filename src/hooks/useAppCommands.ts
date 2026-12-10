@@ -5,6 +5,17 @@ import type { CommandItem } from "../lib/commands";
 import { requestOpenDocSearch } from "../lib/events";
 import { visibleText } from "../lib/conversation-search";
 import { keepPagesFor } from "../lib/keep-pages";
+
+/**
+ * `keepAnswer`, loading the verification engine it runs on first use rather
+ * than at boot (42.x). Outside the hook: the compiler does not lower `import()`.
+ */
+async function keepAnswerLazily(
+  ...args: Parameters<typeof import("../lib/keep-answer").keepAnswer>
+): ReturnType<typeof import("../lib/keep-answer").keepAnswer> {
+  const { keepAnswer } = await import("../lib/keep-answer");
+  return keepAnswer(...args);
+}
 import { recordCommand } from "../lib/onboarding-hints";
 import { previewNextPage, previewPrevPage, runPreviewAction } from "../lib/preview-actions";
 import { modKey } from "../lib/shortcut-display";
@@ -143,9 +154,7 @@ export function useAppCommands({
         disabled: !latest,
         run: wrapRun("keep-latest", async () => {
           if (!latest || !activeDocPath) return;
-          // The verification engine loads here, not at boot (42.x).
-          const { keepAnswer } = await import("../lib/keep-answer");
-          onKept?.(await keepAnswer(activeDocPath, totalPages, latest.messageId, latest.markdown, latest.parts));
+          onKept?.(await keepAnswerLazily(activeDocPath, totalPages, latest.messageId, latest.markdown, latest.parts));
         }),
       },
       {

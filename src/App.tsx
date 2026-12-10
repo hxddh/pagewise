@@ -593,8 +593,10 @@ function AppContent() {
   );
   const marginChecks = useCitationChecks(marginPath, marginCitations);
   const notesModule = useLazyModule(answerNotes, marginCitations.length > 0);
-  const marginNotes =
-    marginPath && notesModule ? answerNotesAsOf(notesModule, marginPath, settledMessages, marginChecks) : null;
+  const marginNotes = useMemo(
+    () => (marginPath && notesModule ? answerNotesAsOf(notesModule, marginPath, settledMessages, marginChecks) : null),
+    [notesModule, marginPath, settledMessages, marginChecks],
+  );
 
   const marginStarter = useMemo(() => buildSmartStarters(doc, s.document.page, doc?.totalPages, t)[0], [doc, s.document.page, t]);
   const marginReply = useMemo(() => {

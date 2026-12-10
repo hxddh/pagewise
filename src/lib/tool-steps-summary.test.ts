@@ -2,9 +2,11 @@ import { describe, expect, it } from "vitest";
 import type { UIMessage } from "ai";
 import { DOCUMENT_TOOL_NAMES } from "./document-tool-names";
 import {
+  liveActivity,
   segmentMessageParts,
   summarizeToolSteps,
   toolActivityLabel,
+  toolStepFromPart,
   toolStepLabel,
   type ToolStepInfo,
 } from "./tool-steps-summary";
@@ -286,5 +288,30 @@ describe("every document tool has its own step sentence (21.0)", () => {
     expect(toolStepLabel("look", { page: 4 }, tKeys).page).toBe(4);
     expect(toolStepLabel("read", { section: "Terms" }, tKeys).label).toBe('agent.activityReadSection:{"title":"Terms"}');
     expect(toolStepLabel("read", { section: "Terms" }, tKeys).bucket).toBe("read");
+  });
+});
+
+describe("preliminary tool outputs", () => {
+  // The outline tool streams `{ status: "building", done, total }` before its
+  // result; those outputs arrive as `output-available` with `preliminary`.
+  const building = {
+    type: "tool-outline",
+    toolCallId: "call-1",
+    state: "output-available",
+    preliminary: true,
+    input: {},
+    output: { status: "building", done: 3, total: 40 },
+  };
+  const finished = { ...building, preliminary: undefined, output: { status: "done" } };
+
+  it("counts a step with only a preliminary output as still running", () => {
+    expect(toolStepFromPart(building as never, t).running).toBe(true);
+    expect(toolStepFromPart(finished as never, t).running).toBe(false);
+  });
+
+  it("reports the step as the run's live activity until its final output", () => {
+    const message = (part: object) => ({ id: "m", role: "assistant", parts: [part] }) as unknown as UIMessage;
+    expect(liveActivity(message(building), t)).not.toBeNull();
+    expect(liveActivity(message(finished), t)).toBeNull();
   });
 });
