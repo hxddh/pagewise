@@ -1,0 +1,55 @@
+# Dependency update pull requests (v42 review). Weekly, grouped, so an update
+# round is one pull request per ecosystem rather than one per package; a
+# major version still arrives on its own, because it needs reading.
+#
+# Every pull request this opens goes through CI and the Codex gate like any
+# other, and none of them is a release: docs/RELEASE.md decides when updates ship.
+version: 2
+updates:
+  - package-ecosystem: npm
+    directory: /
+    schedule:
+      interval: weekly
+      day: monday
+    open-pull-requests-limit: 5
+    groups:
+      npm-minor-and-patch:
+        update-types: [minor, patch]
+    ignore:
+      # @vitejs/plugin-react 6.3.1 accepts oxc-transform-react up to 0.156 in
+      # its peer range; 0.158 fails `npm ci` (CHANGELOG 42.0, dependency
+      # review 2026-12-04). Lift this when plugin-react widens its range.
+      - dependency-name: oxc-transform-react
+        versions: [">=0.157.0"]
+
+  - package-ecosystem: cargo
+    directory: /src-tauri
+    schedule:
+      interval: weekly
+      day: monday
+    open-pull-requests-limit: 5
+    groups:
+      cargo-minor-and-patch:
+        update-types: [minor, patch]
+    ignore:
+      # These three are the versions pdf-inspector builds against, named in
+      # Cargo.toml only to reach one API or a feature (see the comments there).
+      # Moving them alone splits the tree into two copies or breaks the OCR
+      # build; they move when pdf-inspector moves. `ort` is an exact `=` pin
+      # of a release candidate, and in 0.x a minor version is a breaking one.
+      - dependency-name: ort
+      - dependency-name: oar-ocr
+        update-types: ["version-update:semver-major", "version-update:semver-minor"]
+      - dependency-name: lopdf
+        update-types: ["version-update:semver-major", "version-update:semver-minor"]
+
+  # The workflows pin every action to a commit SHA with its tag in a trailing
+  # comment; Dependabot updates both together.
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: weekly
+      day: monday
+    groups:
+      github-actions:
+        patterns: ["*"]

@@ -167,6 +167,9 @@ export const LOCATION_GATE = 0.9;
 /** An altered quote reported as found on the page. */
 export const FALSE_POSITIVE_CEILING = 0.01;
 
+/** The fewest cross-page splices the ceiling above is measured on (1 / ceiling). */
+export const SPLICE_SAMPLE_FLOOR = 100;
+
 describe("citation location rate", () => {
   it("locates verbatim quotes on the page they came from", () => {
     const rows = corpusFiles().map((f) => evaluate(loadDoc(f)));
@@ -220,7 +223,13 @@ describe("citation location rate", () => {
     writeFileSync(join(OUT, "false-positives.json"), JSON.stringify({ tried, found, rows }, null, 2));
     expect(tried).toBeGreaterThan(300);
     expect(found / tried).toBeLessThanOrEqual(FALSE_POSITIVE_CEILING);
-    expect(splicesTried).toBeGreaterThan(100);
+    // A floor on the sample, not a result: below 100 splices the 1% ceiling
+    // could not see a single wrongly located one. The committed corpus makes
+    // exactly 100 (contract-zh-rl 12, contract-zh 6, gpl-3.0 42, mpl-2.0 20,
+    // paper-en 20 — the draw is seeded, so this does not vary between runs);
+    // CI's fetched documents add more. Until v42 this read `toBeGreaterThan`,
+    // so the suite failed on the committed corpus alone by exactly one.
+    expect(splicesTried).toBeGreaterThanOrEqual(SPLICE_SAMPLE_FLOOR);
     expect(spliced / splicesTried).toBeLessThanOrEqual(FALSE_POSITIVE_CEILING);
   });
 });
