@@ -1,4 +1,5 @@
-import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
+import { lazy, Suspense, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import type { UIMessage } from "ai";
 import { ToastProvider, useToast } from "./hooks/useToast";
 import { subscribeStoreProblem, subscribeStoreUnreadable, subscribeWriteHealth } from "./lib/store-health";
 import { BACKED_UP_STORES, restoreStoreFile } from "./lib/atomic-store";
@@ -29,8 +30,11 @@ import { useWorkbenchOverlays } from "./hooks/useWorkbenchOverlays";
 import { useWorkbenchPrefs } from "./hooks/useWorkbenchPrefs";
 import { openableRecentFiles } from "./lib/recent-files";
 import { getMarks, subscribeMarks } from "./lib/mark-store";
-import { citationsByPage, answerNotesByPage } from "./lib/page-citations";
-import { subscribeChecks, checksRevision } from "./lib/citation-check";
+import { citationsByPage } from "./lib/page-citations";
+import { lazyModule, useLazyModule } from "./hooks/useLazyModule";
+import { extractCitations, type Citation } from "./lib/citations";
+import { visibleText } from "./lib/conversation-search";
+import { useCitationChecks } from "./hooks/useCitationChecks";
 import { subscribeReclaimedSteer } from "./lib/agent-steering";
 import { SearchScopeProvider, focusMessageRow } from "./components/SearchScope";
 import { WorkspaceChromeProvider } from "./components/WorkspaceHeader";
@@ -99,8 +103,54 @@ function PanelFallback() {
   );
 }
 
-const noopSubscribe = () => () => {};
-const zeroSnapshot = () => 0;
+/** Every citation in the settled answers — what the margin column's states are read from. */
+function settledCitations(messages: readonly UIMessage[]): Citation[] {
+  const out: Citation[] = [];
+  for (const message of messages) {
+    if (message.role !== "assistant") continue;
+    out.push(...extractCitations(visibleText(message)));
+  }
+  return out;
+}
+
+/** Findings and marks on `path`, as of the record's `revision` (an argument for the compiler). */
+function recordCountAsOf(path: string, revision: number): number {
+  void revision;
+  return activeFindings(path).length + getMarks(path).length;
+}
+
+/**
+ * Pages still without usable text, as of the document's `pages` (which the
+ * index replaces when it reads one). Read from the index queue's own record.
+ */
+function unscannedAsOf(path: string, pages: unknown): number {
+  void pages;
+  return pendingIndexPages(path).length;
+}
+
+/**
+ * The margin column's sentences run the verification engine, which is not on
+ * the cold-boot path (42.x): it loads once a document's answers cite something
+ * — by then the chat has usually loaded it already.
+ */
+const answerNotes = lazyModule(() => import("./lib/answer-notes"));
+
+type AnswerNotesModule = typeof import("./lib/answer-notes");
+
+/**
+ * `answerNotesByPage` as of `checks` — the checks of those answers'
+ * citations, which it reads through the store. They are an argument so the
+ * compiled `App` re-reads the notes exactly when one of them lands (42.x).
+ */
+function answerNotesAsOf(
+  notes: AnswerNotesModule,
+  path: string,
+  messages: readonly UIMessage[],
+  checks: readonly unknown[],
+): ReturnType<AnswerNotesModule["answerNotesByPage"]> {
+  void checks;
+  return notes.answerNotesByPage(path, messages);
+}
 
 function AppContent() {
   const { t } = useI18n();
@@ -130,8 +180,17 @@ function AppContent() {
   // header, and the badge beside them is drawn from the same subscription.
   const [panelTab, setPanelTab] = useState<"chat" | "record">("chat");
   const [recordRevision, setRecordRevision] = useState(0);
+  // Declared before the effect below that resets them on a document switch:
+  // the compiler reads a setter used ahead of its `useState` as a use before
+  // initialisation (42.x).
+  const [marginSessionActive, setMarginSessionActive] = useState(false);
+  const [dismissedMarginReplyId, setDismissedMarginReplyId] = useState<string | null>(null);
+  const [passwordDraft, setPasswordDraft] = useState("");
 
   const doc = s.document.doc;
+  // Taken off `s.assistant` once: a callback calling `s.assistant.setOpen(…)`
+  // depends, to the compiler, on all of `s.assistant`.
+  const setAssistantOpen = s.assistant.setOpen;
   const agent = s.assistant.agent;
   const conn = s.assistant.connection;
   const agentBusy = agent.run.isBusy();
@@ -253,13 +312,7 @@ function AppContent() {
     };
   }, [doc?.path]);
 
-  const recordCount = useMemo(
-    () =>
-      doc
-        ? (void recordRevision, activeFindings(doc.path).length + getMarks(doc.path).length)
-        : 0,
-    [doc, recordRevision],
-  );
+  const recordCount = doc ? recordCountAsOf(doc.path, recordRevision) : 0;
 
   const chatRef = useRef<ChatPanelHandle | null>(null);
   // A margin question asked before a provider is connected waits for the panel, which queues it
@@ -270,9 +323,6 @@ function AppContent() {
   const [settingsEverOpened, setSettingsEverOpened] = useState(false);
   const [focusComposerNonce, setFocusComposerNonce] = useState(0);
   const [marginFocusNonce, setMarginFocusNonce] = useState(0);
-  const [marginSessionActive, setMarginSessionActive] = useState(false);
-  const [dismissedMarginReplyId, setDismissedMarginReplyId] = useState<string | null>(null);
-  const [passwordDraft, setPasswordDraft] = useState("");
   const passwordInputRef = useRef<HTMLInputElement | null>(null);
 
   useEffect(() => {
@@ -294,7 +344,9 @@ function AppContent() {
   // Asking from the margin goes through the same send the panel uses, held here in the
   // session layer (v34): the panel no longer has to be mounted, hidden, for the margin to ask.
   const composerDraftRef = useRef(composerDraft);
-  composerDraftRef.current = composerDraft;
+  useLayoutEffect(() => {
+    composerDraftRef.current = composerDraft;
+  });
   const marginStickRef = useRef(true);
   const readComposerDraft = useCallback(() => composerDraftRef.current, []);
   const { send: sendFromMargin } = useChatSend({
@@ -367,10 +419,7 @@ function AppContent() {
 
   // Pages with no usable text yet — i.e. what a whole-document scan would send
   // to the vision model, and therefore bill for.
-  const unscannedPages = useMemo(
-    () => (doc ? pendingIndexPages(doc.path).length : 0),
-    [doc?.path, doc?.pages],
-  );
+  const unscannedPages = doc ? unscannedAsOf(doc.path, doc.pages) : 0;
   const [scanAllPrompt, setScanAllPrompt] = useState<number | null>(null);
   // With local OCR on, "scan all" reads locally first and bills only the rest.
   const scanAllKey = ocrEnabled() ? "preview.scanAllConfirmLocal" : "preview.scanAllConfirm";
@@ -414,8 +463,8 @@ function AppContent() {
   // The core loop from the palette (v32): the Record, keep the latest answer, the report.
   const openRecord = useCallback(() => {
     setPanelTab("record");
-    s.assistant.setOpen(true, false);
-  }, [s.assistant.setOpen]);
+    setAssistantOpen(true, false);
+  }, [setAssistantOpen]);
   // Print (39.0): the system viewer prints; say where the document went, or why it did not.
   const printOpenDocument = useCallback(() => {
     if (!doc || doc.kind !== "pdf") return;
@@ -440,7 +489,7 @@ function AppContent() {
     totalPages: doc?.totalPages ?? 1,
     onOpenDocument: s.library.openFileDialog,
     onOpenSettings: overlays.openSettings,
-    onToggleAgent: () => s.assistant.setOpen(!s.assistant.open),
+    onToggleAgent: () => setAssistantOpen(!s.assistant.open),
     onClearChat: overlays.openClearConfirm,
     onPrint: printOpenDocument,
     onOpenExport: openExport,
@@ -503,7 +552,7 @@ function AppContent() {
   const gotoMessage = useCallback(
     (id: string) => {
       setPanelTab("chat");
-      s.assistant.setOpen(true, false);
+      setAssistantOpen(true, false);
       // The panel mounts when it opens (v34), so the row may take a few frames to exist.
       let tries = 0;
       const find = () => {
@@ -511,16 +560,17 @@ function AppContent() {
       };
       requestAnimationFrame(find);
     },
-    [s.assistant.setOpen],
+    [setAssistantOpen],
   );
   // Stabilize messages fed to the PDF column (`SearchScope` and `citationsByPage`)
   // while a stream is actively emitting tokens every few milliseconds, so
   // `PreviewPane`, `PageGutter`, and `DocumentSearch` never re-render per token.
-  const settledMessagesRef = useRef(agent.messages.list);
-  if (!agentBusy) {
-    settledMessagesRef.current = agent.messages.list;
+  // Held as state and adjusted while rendering (React's "storing information
+  // from previous renders"), not written into a ref during render (42.x).
+  const [settledMessages, setSettledMessages] = useState(agent.messages.list);
+  if (!agentBusy && settledMessages !== agent.messages.list) {
+    setSettledMessages(agent.messages.list);
   }
-  const settledMessages = settledMessagesRef.current;
 
   const searchScope = useMemo(
     () => ({ messages: settledMessages, gotoMessage }),
@@ -531,19 +581,21 @@ function AppContent() {
   const citedPages = useMemo(() => citationsByPage(settledMessages), [settledMessages]);
 
   // The margin column's entries (20.0): every sentence of every answer that
-  // cites a page, with the state its evidence put it in. Recomputed when a
-  // check lands — the column has no chip of its own to re-render it.
+  // cites a page, with the state its evidence put it in. Recomputed when one
+  // of *those* citations' checks lands (42.x) — the column has no chip of its
+  // own to re-render it. It used to subscribe to every check in the app, so
+  // the whole of `App` re-rendered for each chip of a streaming answer.
   const marginColumnActive = Boolean(doc && !s.assistant.open);
-  const checksRev = useSyncExternalStore(
-    marginColumnActive ? subscribeChecks : noopSubscribe,
-    marginColumnActive ? checksRevision : zeroSnapshot,
+  const marginPath = marginColumnActive && doc ? doc.path : null;
+  const marginCitations = useMemo(
+    () => (marginPath ? settledCitations(settledMessages) : []),
+    [marginPath, settledMessages],
   );
+  const marginChecks = useCitationChecks(marginPath, marginCitations);
+  const notesModule = useLazyModule(answerNotes, marginCitations.length > 0);
   const marginNotes = useMemo(
-    () => (marginColumnActive && doc ? answerNotesByPage(doc.path, settledMessages) : null),
-    // `checksRev` is the subscription: it changes exactly when a check lands
-    // and a state could have moved.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-    [doc?.path, marginColumnActive, settledMessages, checksRev],
+    () => (marginPath && notesModule ? answerNotesAsOf(notesModule, marginPath, settledMessages, marginChecks) : null),
+    [notesModule, marginPath, settledMessages, marginChecks],
   );
 
   const marginStarter = useMemo(() => buildSmartStarters(doc, s.document.page, doc?.totalPages, t)[0], [doc, s.document.page, t]);
@@ -639,7 +691,7 @@ function AppContent() {
       busy: agentBusy || loading || s.document.chatLoading,
       onOpenExport: openExport,
       onClearChat: overlays.openClearConfirm,
-      onToggleAgent: () => s.assistant.setOpen(!s.assistant.open),
+      onToggleAgent: () => setAssistantOpen(!s.assistant.open),
       // The rail's two jobs, in the header since v34: the file name opens the library, ⋯ has Settings.
       libraryOpen: overlays.libraryOpen,
       onOpenLibrary: overlays.toggleLibrary,
@@ -654,7 +706,7 @@ function AppContent() {
       panelTab,
       recordCount,
       s.assistant.open,
-      s.assistant.setOpen,
+      setAssistantOpen,
       agent.messages.list.length,
       agentBusy,
       loading,

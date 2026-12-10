@@ -112,7 +112,7 @@ describe("the record in the prompt", () => {
  * The panel warned the reader; the model was told the opposite.
  */
 describe("what the model is told to re-check", () => {
-  const anchorsMod = () => import("./finding-anchors");
+  const anchorsMod = () => import("./finding-anchor-cache");
   const docCacheMod = () => import("./doc-cache");
 
   beforeEach(async () => {

@@ -1,6 +1,6 @@
 import { openUrl } from "@tauri-apps/plugin-opener";
 import { ConfirmDialog } from "../../components/overlays/ConfirmDialog";
-import { memo, useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
+import { Activity, memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import { useI18n } from "../../i18n";
 import { useToast } from "../../hooks/useToast";
 import {
@@ -75,6 +75,71 @@ function clampSelectionAnchor(
     left: Math.min(maxX, Math.max(minX, x)),
     top: Math.min(maxY, Math.max(minY, y)),
   };
+}
+
+/**
+ * The floating action bar beside a selection, kept inside the panel.
+ *
+ * The clamp needs the panel's box, which is the DOM's to say: it is measured
+ * after the bar mounts, before paint, rather than read from a ref while
+ * rendering (42.x — that read kept the compiler off `PreviewPane`).
+ */
+function SelectionActions({
+  x,
+  y,
+  panelRef,
+  ...rest
+}: { x: number; y: number; panelRef: React.RefObject<HTMLElement | null> } & React.ComponentProps<"div">) {
+  const barRef = useRef<HTMLDivElement>(null);
+  useLayoutEffect(() => {
+    const bar = barRef.current;
+    if (!bar) return;
+    const { left, top } = clampSelectionAnchor(x, y, panelRef.current);
+    bar.style.left = `${left}px`;
+    bar.style.top = `${top}px`;
+  }, [x, y, panelRef]);
+  return <div ref={barRef} className="selection-actions" {...rest} />;
+}
+
+/**
+ * Whether the margin column has anything to hold (39.0): a mark, an active
+ * finding with a page, or an answer note.
+ *
+ * `revision` is `useMarkRevision`'s count for both stores and is not read: it
+ * is a parameter so the call depends on it. The stores are read through plain
+ * functions, and the React Compiler memoizes a call on its arguments — without
+ * the revision a new mark would leave the column closed until something else
+ * changed (42.x, replacing a `useMemo` whose dependency list said the same with
+ * a rule suppression, which kept the compiler off the whole component).
+ */
+function hasMarginCards(
+  path: string,
+  notes: Map<number, AnswerNote[]> | null | undefined,
+  revision: number,
+): boolean {
+  void revision;
+  return (
+    getMarks(path).length > 0 ||
+    activeFindings(path).some((f) => f.pages.length > 0) ||
+    [...(notes?.values() ?? [])].some((list) => list.length > 0)
+  );
+}
+
+/**
+ * The page's text length from the document text store, re-read when the
+ * page's index state moves — which is when that store gains the page's text.
+ * The state is a parameter for the compiler's sake, as `hasMarginCards`'s
+ * revision is: a compiled component reuses a call's result until an argument
+ * changes, and the store is not React state.
+ */
+function pageTextLenAsOf(
+  path: string,
+  page: number,
+  pages: LoadedDocument["pages"],
+  indexState: unknown,
+): number {
+  void indexState;
+  return getPageTextLen(path, page, pages);
 }
 
 /** How long the page has to stay put before it counts as being read. */
@@ -160,16 +225,7 @@ function PreviewPaneInner({
   const markRevision = useMarkRevision(doc.path);
   // Whether the margin column has anything to hold (39.0): only then does the page give up
   // the column's width. Per document, not per page, so scrolling never moves the page sideways.
-  const marginHasCards = useMemo(
-    () =>
-      marginColumn &&
-      (getMarks(doc.path).length > 0 ||
-        activeFindings(doc.path).some((f) => f.pages.length > 0) ||
-        [...(notes?.values() ?? [])].some((list) => list.length > 0)),
-    // `markRevision` is the subscription to both stores.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-    [marginColumn, doc.path, markRevision, notes],
-  );
+  const marginHasCards = marginColumn && hasMarginCards(doc.path, notes, markRevision);
   // The section map, once the assistant has built one (38.0): each section's line under its outline entry.
   const sectionMap = useSyncExternalStore(subscribeSectionMaps, () => sectionMapFor(doc.path, doc.identity, doc.stamp ?? ""));
   // What the reader searched for when they jumped here, so the hit can be
@@ -660,7 +716,7 @@ function PreviewPaneInner({
   const indexSettleMs = ocrEnabled() ? INDEX_SETTLE_LOCAL_OCR_MS : INDEX_SETTLE_MS;
   const indexPage = useSettled(doc.kind === "pdf" ? page : 1, indexSettleMs);
   const indexState = usePageIndexStatus(doc.path, indexPage);
-  const pageTextLen = getPageTextLen(doc.path, indexPage, doc.pages);
+  const pageTextLen = pageTextLenAsOf(doc.path, indexPage, doc.pages, indexState);
 
   useEffect(() => {
     if (pageHasIndexableText(doc.path, indexPage, doc.pages)) return;
@@ -918,8 +974,8 @@ function PreviewPaneInner({
       notes,
       totalPages,
       selectedMarkId,
-      onPageChange,
       jumpWithHistory,
+      onAskAboutSelection,
       onSelectMark,
       onSelectFinding,
       onRevealMessage,
@@ -1100,29 +1156,39 @@ function PreviewPaneInner({
         onClearHighlight={() => setSearchHit(null)}
       />
 
-      {thumbsVisible && doc.kind === "pdf" &&
-        (showOutline ? (
-          <OutlineSidebar
-            outline={outline}
-            summaries={sectionSummaries}
-            currentPage={page}
-            pageLabels={doc.pageLabels}
-            tabs={sidebarTabs}
-            onPageSelect={(target) => {
-              jumpWithHistory(target);
-              viewer.focusPreview();
-            }}
-          />
-        ) : (
-          <ThumbnailSidebar
-            path={doc.path}
-            totalPages={doc.totalPages}
-            currentPage={page}
-            pageLabels={doc.pageLabels}
-            tabs={sidebarTabs}
-            onPageSelect={jumpWithHistory}
-          />
-        ))}
+      {/* Both sidebars stay mounted while the strip is open (42.x): switching
+          tabs used to unmount the other one, so coming back to Pages lost its
+          scroll position and painted every visible thumbnail again. A hidden
+          <Activity> keeps the tree and its state, and pauses its effects. */}
+      {thumbsVisible && doc.kind === "pdf" && (
+        <>
+          {outline.length > 0 && (
+            <Activity mode={showOutline ? "visible" : "hidden"}>
+              <OutlineSidebar
+                outline={outline}
+                summaries={sectionSummaries}
+                currentPage={page}
+                pageLabels={doc.pageLabels}
+                tabs={sidebarTabs}
+                onPageSelect={(target) => {
+                  jumpWithHistory(target);
+                  viewer.focusPreview();
+                }}
+              />
+            </Activity>
+          )}
+          <Activity mode={showOutline ? "hidden" : "visible"}>
+            <ThumbnailSidebar
+              path={doc.path}
+              totalPages={doc.totalPages}
+              currentPage={page}
+              pageLabels={doc.pageLabels}
+              tabs={sidebarTabs}
+              onPageSelect={jumpWithHistory}
+            />
+          </Activity>
+        </>
+      )}
 
       <div className="preview-main">
         {toolbar}
@@ -1162,20 +1228,22 @@ function PreviewPaneInner({
         </div>
       </div>
       {(askButton || markButton) && askSel && !selOffscreen && (
-        <div
-          className="selection-actions"
-          style={clampSelectionAnchor(askSel.x, askSel.y, panelRef.current)}
+        <SelectionActions
+          x={askSel.x}
+          y={askSel.y}
+          panelRef={panelRef}
           title={`${t("commands.copyCitation")} · ${modKey()}\u21e7C`}
           aria-keyshortcuts="Meta+Shift+C Control+Shift+C"
         >
           {askButton}
           {markButton}
-        </div>
+        </SelectionActions>
       )}
       {!askSel && pendingRegion && (
-        <div
-          className="selection-actions"
-          style={clampSelectionAnchor(pendingRegion.x, pendingRegion.y, panelRef.current)}
+        <SelectionActions
+          x={pendingRegion.x}
+          y={pendingRegion.y}
+          panelRef={panelRef}
           aria-busy={pendingRegion.reading}
         >
           {onAskAboutSelection && (
@@ -1222,7 +1290,7 @@ function PreviewPaneInner({
           >
             {t("marks.markSelection")}
           </Button>
-        </div>
+        </SelectionActions>
       )}
 
       <CanvasContextMenu at={contextMenu} items={contextItems} onClose={closeContextMenu} />

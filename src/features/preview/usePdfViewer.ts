@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { clearPageBitmapCache } from "../../lib/pdf";
 import { redoMarkChange, undoMarkChange } from "../../lib/mark-store";
 import { loadPreferences } from "../../lib/preferences";
@@ -112,9 +112,7 @@ export function usePdfViewer({
 }: UsePdfViewerOptions) {
   const docKey = zoomKeyFor(doc);
   const docKeyRef = useRef(docKey);
-  docKeyRef.current = docKey;
   const docPathRef = useRef(doc.path);
-  docPathRef.current = doc.path;
   // Track which document owns `zoomState` so switching documents renders immediately
   // at the incoming document's zoom instead of wasting a first render at the old one (40.0).
   const [zoomState, setZoomState] = useState<{ key: string; mode: ZoomMode }>(() => ({
@@ -134,17 +132,27 @@ export function usePdfViewer({
   const backStackRef = useRef<ReaderPlace[]>([]);
   const forwardStackRef = useRef<ReaderPlace[]>([]);
   const onToggleThumbsRef = useRef(onToggleThumbs);
-  onToggleThumbsRef.current = onToggleThumbs;
   const onToggleRegionRef = useRef(onToggleRegion);
-  onToggleRegionRef.current = onToggleRegion;
   const onRestorePlaceRef = useRef(onRestorePlace);
-  onRestorePlaceRef.current = onRestorePlace;
   const pageRef = useRef(page);
-  const totalRef = useRef(doc.kind === "pdf" ? doc.totalPages : 1);
+  const total = doc.kind === "pdf" ? doc.totalPages : 1;
+  const totalRef = useRef(total);
   const scrollerRef = useRef<HTMLDivElement | null>(null);
 
-  pageRef.current = page;
-  totalRef.current = doc.kind === "pdf" ? doc.totalPages : 1;
+  // The latest values, for the stable callbacks below and the actions this
+  // hook registers app-wide. Copied after each commit rather than while
+  // rendering (42.x): a render-time ref write is a side effect the React
+  // Compiler refuses, and it kept this hook — and `PreviewPane` with it — off
+  // the compiler. A layout effect runs before any event can call them.
+  useLayoutEffect(() => {
+    docKeyRef.current = docKey;
+    docPathRef.current = doc.path;
+    onToggleThumbsRef.current = onToggleThumbs;
+    onToggleRegionRef.current = onToggleRegion;
+    onRestorePlaceRef.current = onRestorePlace;
+    pageRef.current = page;
+    totalRef.current = total;
+  });
 
   useEffect(() => {
     loadPreferences().then((p) => setQuality(p.previewQuality));

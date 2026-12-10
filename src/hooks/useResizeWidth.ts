@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 
 const STORAGE_KEY = "pagewise.chatWidth";
 const MIN = 360;
@@ -57,7 +57,9 @@ export function useResizeWidth(min = MIN, max = MAX) {
   // running localStorage.setItem inside a setState updater (impure; would
   // double-write under StrictMode).
   const widthRef = useRef(width);
-  widthRef.current = width;
+  useLayoutEffect(() => {
+    widthRef.current = width;
+  });
 
   const persistWidth = useCallback((w: number) => {
     localStorage.setItem(STORAGE_KEY, String(w));

@@ -1,7 +1,7 @@
 import { loadSectionMap } from "./section-map-store";
 import { docCache, mergeTablePages } from "./doc-cache";
-import { clearCitationChecks } from "./citation-check";
-import { clearFindingAnchors } from "./finding-anchors";
+import { clearCitationChecks } from "./citation-check-store";
+import { clearFindingAnchors } from "./finding-anchor-cache";
 import { invokeCmd } from "./invoke-cmd";
 import { isTauriRuntime } from "./runtime";
 import {

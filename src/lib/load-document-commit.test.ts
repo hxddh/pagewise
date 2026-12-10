@@ -9,8 +9,8 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
  */
 const clearChecks = vi.fn();
 const clearAnchors = vi.fn();
-vi.mock("./citation-check", () => ({ clearCitationChecks: (p?: string) => clearChecks(p) }));
-vi.mock("./finding-anchors", () => ({ clearFindingAnchors: (p?: string) => clearAnchors(p) }));
+vi.mock("./citation-check-store", () => ({ clearCitationChecks: (p?: string) => clearChecks(p) }));
+vi.mock("./finding-anchor-cache", () => ({ clearFindingAnchors: (p?: string) => clearAnchors(p) }));
 vi.mock("../document/index-queue", () => ({ scheduleIndex: () => {} }));
 
 const { commitLoadedDocument } = await import("./load-document");

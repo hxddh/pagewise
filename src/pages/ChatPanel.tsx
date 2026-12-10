@@ -1,11 +1,11 @@
 import {
-  forwardRef,
   lazy,
   memo,
   Suspense,
   useCallback,
   useEffect,
   useImperativeHandle,
+  useLayoutEffect,
   useMemo,
   useRef,
   useState,
@@ -93,7 +93,8 @@ interface QueuedQuestion {
   text: string;
 }
 
-export const ChatPanel = memo(forwardRef<ChatPanelHandle, ChatPanelProps>(function ChatPanel(
+// `ref` is a prop (React 19): `memo(forwardRef(…))` is the shape it replaces.
+export const ChatPanel = memo(function ChatPanel(
   {
     doc,
     page,
@@ -107,22 +108,28 @@ export const ChatPanel = memo(forwardRef<ChatPanelHandle, ChatPanelProps>(functi
     scan,
     onConfigureApi,
     settingsOpen = false,
-  },
-  ref,
+    ref,
+  }: ChatPanelProps & { ref?: React.Ref<ChatPanelHandle> },
 ) {
   const { t } = useI18n();
   // Citations lead back to the open document; with none open they are text.
+  // Keyed on the document's path and length, not the `doc` object: every chip
+  // reads this context, and a new `doc` with the same file must not re-render
+  // them all.
+  const docPath = doc ? doc.path : null;
+  const docTotalPages = doc ? (doc.totalPages ?? 0) : 0;
+  const { onRevealCitation, onJumpToPage } = reveal;
   const citationEnv = useMemo<CitationEnv | null>(
     () =>
-      doc
+      docPath !== null
         ? {
-            path: doc.path,
-            totalPages: doc.totalPages ?? 0,
+            path: docPath,
+            totalPages: docTotalPages,
             onReveal: (target, rects, notice, secondPage) => {
-              if (reveal.onRevealCitation) {
-                reveal.onRevealCitation(target, rects, notice, secondPage);
+              if (onRevealCitation) {
+                onRevealCitation(target, rects, notice, secondPage);
               } else {
-                reveal.onJumpToPage?.(target);
+                onJumpToPage?.(target);
               }
             },
             // A red chip's next steps (24.0): look for the words elsewhere in
@@ -136,7 +143,7 @@ export const ChatPanel = memo(forwardRef<ChatPanelHandle, ChatPanelProps>(functi
             },
           }
         : null,
-    [doc?.path, doc?.totalPages, reveal.onRevealCitation, reveal.onJumpToPage, onComposerDraftChange],
+    [docPath, docTotalPages, onRevealCitation, onJumpToPage, onComposerDraftChange],
   );
   // Keyed by path: dismissing the scan offer must not hide it for the next doc.
   const [scanHintDismissed, setScanHintDismissed] = useState<string | null>(null);
@@ -144,10 +151,14 @@ export const ChatPanel = memo(forwardRef<ChatPanelHandle, ChatPanelProps>(functi
   const stickToBottomRef = useRef(true);
   const composerRef = useRef<HTMLTextAreaElement>(null);
   const composerDraftRef = useRef(composerDraft);
-  composerDraftRef.current = composerDraft;
   // Read through a ref: the error prop settles a render after a reject.
   const errorMessageRef = useRef(agent.run.errorMessage);
-  errorMessageRef.current = agent.run.errorMessage;
+  // Copied after each commit, not while rendering (42.x: a render-time ref
+  // write kept the compiler off the panel).
+  useLayoutEffect(() => {
+    composerDraftRef.current = composerDraft;
+    errorMessageRef.current = agent.run.errorMessage;
+  });
 
   const busy = agent.run.status === "streaming" || agent.run.status === "submitted";
   const agentBusy = agent.run.isBusy();
@@ -352,4 +363,4 @@ export const ChatPanel = memo(forwardRef<ChatPanelHandle, ChatPanelProps>(functi
       </CitationContext.Provider>
     </PageRefContext.Provider>
   );
-}));
+});

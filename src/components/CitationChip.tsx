@@ -1,4 +1,4 @@
-import { createContext, useContext, useEffect, useRef, useState, useSyncExternalStore, type ReactNode } from "react";
+import { createContext, useContext, useEffect, useEffectEvent, useRef, useState, useSyncExternalStore, type ReactNode } from "react";
 import { HoverCard } from "radix-ui";
 import { setHoveredHighlight } from "../lib/hover-highlight";
 import { isPageInView, peekRegion, renderPeek } from "../lib/page-peek";
@@ -14,6 +14,8 @@ import {
 } from "../lib/citation-check";
 import { citationLabel, type CitationLink } from "../lib/remark-citations";
 import { citationLevel } from "../lib/trust-level";
+import { useCitationChecks } from "../hooks/useCitationChecks";
+import { reconcileReasons } from "../lib/reconcile-reasons";
 import { longKey, type CitationReason } from "../lib/trust-text";
 import type { PdfRect } from "../lib/types";
 import { AnchoredMenu } from "./AnchoredMenu";
@@ -84,23 +86,39 @@ export function searchSeed(quote: string): string {
  * The check runs once per citation per open document (`citation-check.ts`),
  * so a chip re-created by every streamed chunk costs nothing after the first.
  */
+const NO_SIBLINGS: NonNullable<CitationLink["siblings"]> = [];
+
+/**
+ * The chip's check read against its sentence and co-citations. `siblingChecks`
+ * is not read here — `withClaim` looks the siblings up itself — but it is an
+ * argument so a compiled chip reads again when one of them lands.
+ */
+function readAgainstClaim(
+  check: CitationCheck | null,
+  link: CitationLink,
+  path: string,
+  siblingChecks: readonly unknown[],
+): CitationCheck | null {
+  void siblingChecks;
+  return withClaim(check, link.claim ?? "", link.quote, path, link.siblings);
+}
+
 export function CitationChip({ link, children }: { link: CitationLink; children?: ReactNode }) {
   const env = useContext(CitationContext);
   const { t, locale } = useI18n();
   const [check, setCheck] = useState<CitationCheck | null>(() => (env ? cachedCitationCheck(env.path, link) : null));
-  const [, setSiblingTick] = useState(0);
   const pagesKey = link.pages.join(",");
   // Checks forgotten — the page's words were read again (22.0): check again.
   const epoch = useSyncExternalStore(subscribeChecks, checksEpoch);
-  const hasSiblings = Boolean(link.siblings && link.siblings.length > 0);
+  // The co-citations' checks, which `withClaim` reads (42.x): subscribed to
+  // by key, so a chip re-renders when one of *its* siblings lands rather than
+  // on every check anywhere in the chat.
+  const siblingChecks = useCitationChecks(env ? env.path : null, link.siblings ?? NO_SIBLINGS);
 
-  useEffect(() => {
-    if (!env || !hasSiblings) return;
-    return subscribeChecks(() => setSiblingTick((n) => n + 1));
-  }, [env, hasSiblings]);
-
-  useEffect(() => {
-    if (!env) return;
+  // `link` is rebuilt on every render from its URL; its content is the key, so
+  // the effect below is keyed on that and reads `link` and `env` through this.
+  const runCheck = useEffectEvent(() => {
+    if (!env) return undefined;
     let live = true;
     setCheck(cachedCitationCheck(env.path, link));
     checkCitation(env.path, env.totalPages, link).then(
@@ -110,9 +128,8 @@ export function CitationChip({ link, children }: { link: CitationLink; children?
     return () => {
       live = false;
     };
-    // `link` is rebuilt on every render from its URL; its content is the key.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [env?.path, env?.totalPages, pagesKey, link.quote, epoch]);
+  });
+  useEffect(() => runCheck(), [env?.path, env?.totalPages, pagesKey, link.quote, epoch]);
   // `link.claim` does not change what is checked, only how it is read.
 
   // The red chip's popover (24.0), plus quiet non-modal hover card (29.0; Radix's
@@ -143,7 +160,7 @@ export function CitationChip({ link, children }: { link: CitationLink; children?
 
   // Read against the sentence it supports: a number the passage does not state
   // turns a found quote into a doubted one (15.0).
-  const read = withClaim(check, link.claim ?? "", link.quote, env.path, link.siblings);
+  const read = readAgainstClaim(check, link, env.path, siblingChecks);
   const status: CitationChipStatus = read?.status ?? "pending";
   const pages = citationLabel(link.pages);
   // The words the check found, from the one table of them (trust-text.ts):
@@ -341,7 +358,7 @@ export function CitationChip({ link, children }: { link: CitationLink; children?
                       ? t("cite.popover.reconcilePrompt", {
                           pages,
                           claim: link.claim || link.quote || "",
-                          reasons: (read?.unstated ?? []).join(locale === "zh-CN" ? "、" : ", "),
+                          reasons: reconcileReasons(read?.unstated, locale, t),
                         })
                       : t("cite.popover.askPrompt", { pages, claim: link.claim || link.quote || "" }),
                   );

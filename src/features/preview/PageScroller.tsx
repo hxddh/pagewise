@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useEffectEvent, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { buildScaleKey, measurePages, prerenderPageInIdle } from "../../lib/pdf";
 import type { LoadedDocument, PreviewQuality } from "../../lib/types";
 import type { ZoomMode } from "../../lib/zoom";
@@ -135,15 +135,11 @@ export function PageScroller({
   const [selectionPage, setSelectionPage] = useState<number | null>(null);
 
   const nodeRef = useRef<HTMLDivElement | null>(null);
-  const pageRef = useRef(page);
-  pageRef.current = page;
   // Set while this component is scrolling itself to a page, so the scroll it
   // causes is not read back as the reader having navigated.
   const selfScrollRef = useRef(false);
   const lastScrollRef = useRef(0);
   const scrollDirRef = useRef<1 | -1>(1);
-  const hurriedRef = useRef(false);
-  hurriedRef.current = hurried;
   const prevMarginColumnRef = useRef(marginColumn);
   const columnTimerRef = useRef<number | undefined>(undefined);
   const hurryTimerRef = useRef<number | undefined>(undefined);
@@ -156,13 +152,18 @@ export function PageScroller({
   const requestedRef = useRef<Set<number>>(new Set(initialSeed));
   const measuredRef = useRef<Set<number>>(new Set(initialSeed));
 
-  useEffect(() => {
+  // Re-seeded per document, not per `doc` object: the app hands down a new one
+  // whenever any of its fields changes, and re-seeding would throw away every
+  // page measured since. `doc.stamp`: a hot-reloaded recompile can change page
+  // geometry, not the count (30.1).
+  const reseedSizes = useEffectEvent(() => {
     const { sizes: seededSizes, seeded } = seedInitialSizes(doc, pageCount);
     requestedRef.current = new Set(seeded);
     measuredRef.current = new Set(seeded);
     setSizes(seededSizes);
-    // `doc.stamp`: a hot-reloaded recompile can change page geometry, not the count (30.1).
-    // eslint-disable-next-line react-hooks/exhaustive-deps
+  });
+  useEffect(() => {
+    reseedSizes();
   }, [doc.path, doc.stamp, pageCount]);
 
   useEffect(() => {
@@ -198,16 +199,11 @@ export function PageScroller({
     return fitWidthScale(sizes, containerWidth, { left: padLeft, right: padRight }, allMeasured);
   }, [zoom, sizes, containerWidth, viewportHeight, padLeft, padRight, page, allMeasured]);
 
-  const scaleRef = useRef(scale);
-  scaleRef.current = scale;
+  // The scale the gesture has asked for so far; read only while pinching —
+  // otherwise the settled `scale` is the base.
   const latestPinchScaleRef = useRef(scale);
-  if (!pinching) latestPinchScaleRef.current = scale;
-  const pinchingRef = useRef(pinching);
-  pinchingRef.current = pinching;
   const pinchAnchorRef = useRef<{ x: number; y: number } | null>(null);
   const zoomSubpixelYRef = useRef(0);
-  const onPinchZoomRef = useRef(onPinchZoom);
-  onPinchZoomRef.current = onPinchZoom;
 
   useEffect(() => {
     onScaleResolved?.(scale);
@@ -230,29 +226,32 @@ export function PageScroller({
     if (w > visibleWidest) visibleWidest = w;
   }
 
+  // What a pre-render armed now would draw. Read when the effect below arms,
+  // not a dependency of it: that effect re-arms only when the visible page
+  // window moves during reading scroll, never on a panel resize
+  // (`containerWidth` / `padRight`) or the scroll offset itself.
+  const prerenderSpec = useEffectEvent(() =>
+    scrollTop <= 0 || containerWidth <= 0
+      ? null
+      : { scale, quality, scaleKey: buildScaleKey(zoom, containerWidth, scale, padLeft + padRight) },
+  );
+
   // Speculative directional pre-rasterization after steady user scrolling so
   // reading scroll hits warm ImageBitmaps without competing with open/resize/chat (29.0).
   useEffect(() => {
-    if (
-      doc.kind !== "pdf" ||
-      scrollTop <= 0 ||
-      hurried ||
-      pinching ||
-      columnTransitioning ||
-      containerWidth <= 0 ||
-      pageCount <= 1
-    ) {
+    if (doc.kind !== "pdf" || hurried || pinching || columnTransitioning || pageCount <= 1) {
       return;
     }
+    const spec = prerenderSpec();
+    if (!spec) return;
     const nextTarget = scrollDirRef.current >= 0 ? last + 1 : first - 1;
     if (nextTarget < 1 || nextTarget > pageCount) return;
     let cancelled = false;
     let idleId = 0;
-    const scaleKey = buildScaleKey(zoom, containerWidth, scale, padLeft + padRight);
     const run = () => {
       if (cancelled) return;
       if (typeof document !== "undefined" && document.querySelector(".markdown-stream-caret")) return;
-      prerenderPageInIdle(doc.path, nextTarget, scale, quality, scaleKey, () => cancelled);
+      prerenderPageInIdle(doc.path, nextTarget, spec.scale, spec.quality, spec.scaleKey, () => cancelled);
     };
     const settleTimer = setTimeout(() => {
       if (cancelled) return;
@@ -269,9 +268,6 @@ export function PageScroller({
         window.cancelIdleCallback(idleId);
       }
     };
-    // Only re-arm when the visible page window moves during reading scroll,
-    // never on panel resize (`containerWidth` / `padRight`).
-    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [doc.kind, doc.path, pageCount, first, last, hurried, pinching, columnTransitioning]);
 
   // Measure the window the reader is in, and a margin either side. Measuring
@@ -344,36 +340,10 @@ export function PageScroller({
       readLayout();
       const ro = new ResizeObserver(readLayout);
       ro.observe(node);
-      const onWheel = (e: WheelEvent) => {
-        if (!(e.ctrlKey || e.metaKey) || !onPinchZoomRef.current) return;
-        e.preventDefault();
-        const rect = node.getBoundingClientRect();
-        pinchAnchorRef.current = {
-          x: Math.max(0, Math.min(node.clientWidth, e.clientX - rect.left)),
-          y: Math.max(0, Math.min(node.clientHeight, e.clientY - rect.top)),
-        };
-        const factor = Math.exp(-e.deltaY * 0.0045);
-        const baseScale = pinchingRef.current ? latestPinchScaleRef.current : scaleRef.current;
-        const next = Math.min(
-          MAX_ZOOM,
-          Math.max(MIN_ZOOM, Math.round(baseScale * factor * 1000) / 1000),
-        );
-        latestPinchScaleRef.current = next;
-        setPinching(true);
-        onPinchZoomRef.current(next, false);
-        window.clearTimeout(pinchTimerRef.current);
-        pinchTimerRef.current = window.setTimeout(() => {
-          setPinching(false);
-          zoomSubpixelYRef.current = 0;
-          onPinchZoomRef.current?.(latestPinchScaleRef.current, true);
-        }, 120);
-      };
-      node.addEventListener("wheel", onWheel, { passive: false });
       // React 19 calls this cleanup instead of re-invoking the ref with null,
       // so anything holding the node has to be told here or it keeps pointing
       // at a node that has left the document.
       return () => {
-        node.removeEventListener("wheel", onWheel);
         ro.disconnect();
         nodeRef.current = null;
         containerRef?.(null);
@@ -381,6 +351,47 @@ export function PageScroller({
     },
     [containerRef, readLayout],
   );
+
+  const settlePinch = useEffectEvent(() => {
+    setPinching(false);
+    zoomSubpixelYRef.current = 0;
+    onPinchZoom?.(latestPinchScaleRef.current, true);
+  });
+
+  // Trackpad pinch (`wheel` with ctrl/meta). An Effect Event reads the latest
+  // scale and handler (42.x: they were copied into refs during render, which
+  // kept the compiler off this component).
+  const onPinchWheel = useEffectEvent((e: WheelEvent, node: HTMLDivElement) => {
+    if (!(e.ctrlKey || e.metaKey) || !onPinchZoom) return;
+    e.preventDefault();
+    const rect = node.getBoundingClientRect();
+    pinchAnchorRef.current = {
+      x: Math.max(0, Math.min(node.clientWidth, e.clientX - rect.left)),
+      y: Math.max(0, Math.min(node.clientHeight, e.clientY - rect.top)),
+    };
+    const factor = Math.exp(-e.deltaY * 0.0045);
+    const baseScale = pinching ? latestPinchScaleRef.current : scale;
+    const next = Math.min(
+      MAX_ZOOM,
+      Math.max(MIN_ZOOM, Math.round(baseScale * factor * 1000) / 1000),
+    );
+    latestPinchScaleRef.current = next;
+    setPinching(true);
+    onPinchZoom(next, false);
+    window.clearTimeout(pinchTimerRef.current);
+    pinchTimerRef.current = window.setTimeout(settlePinch, 120);
+  });
+
+  // Not passive: a pinch must `preventDefault` or the webview zooms the whole
+  // page, and React's `onWheel` is passive. The scroller is always rendered,
+  // so the node is there by the time this runs.
+  useEffect(() => {
+    const node = nodeRef.current;
+    if (!node) return;
+    const onWheel = (e: WheelEvent) => onPinchWheel(e, node);
+    node.addEventListener("wheel", onWheel, { passive: false });
+    return () => node.removeEventListener("wheel", onWheel);
+  }, []);
 
   useEffect(() => {
     const onSelection = () => {
@@ -420,8 +431,7 @@ export function PageScroller({
   const scaleAnchoredRef = useRef(false);
   // The latest `onPageChange`, so the anchor effect can report a page that
   // changed under the reader without re-running on every parent render.
-  const onPageChangeRef = useRef(onPageChange);
-  onPageChangeRef.current = onPageChange;
+  const reportPageChange = useEffectEvent((next: number) => onPageChange(next));
   useLayoutEffect(() => {
     const node = nodeRef.current;
     const prev = relayoutRef.current;
@@ -469,8 +479,8 @@ export function PageScroller({
       // must not bounce `page` right back to `prev.page` and oscillate across the boundary (40.0).
       const fitPageStepBounce =
         zoom === "fit-page" && prev.zoom === "fit-page" && prev.page !== page && next === prev.page;
-      if (next !== pageRef.current && !fitPageStepBounce) {
-        onPageChangeRef.current(next);
+      if (next !== page && !fitPageStepBounce) {
+        reportPageChange(next);
         // The page under the reader changed with the scale; the app is about
         // to hear about it. This commit's `page` predates the change, so the
         // page-sync effect must not read it and jump back to that page's top.
@@ -580,15 +590,15 @@ export function PageScroller({
       setHurried(true);
       window.clearTimeout(hurryTimerRef.current);
       hurryTimerRef.current = window.setTimeout(() => setHurried(false), HURRY_IDLE_MS);
-    } else if (hurriedRef.current && jump > 24) {
+    } else if (hurried && jump > 24) {
       window.clearTimeout(hurryTimerRef.current);
       hurryTimerRef.current = window.setTimeout(() => setHurried(false), HURRY_IDLE_MS);
     }
 
     if (selfScrollRef.current) return;
     const next = pageAtScroll(layout, top, node.clientHeight);
-    if (next !== pageRef.current) onPageChange(next);
-  }, [layout, onPageChange]);
+    if (next !== page) onPageChange(next);
+  }, [layout, onPageChange, hurried, page]);
 
   useEffect(
     () => () => {

@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useLayoutEffect, useRef, useState } from "react";
 
 type WordSegmenter = { segment(input: string): Iterable<{ segment: string }> };
 
@@ -37,27 +37,38 @@ export function splitStreamSegments(text: string): string[] {
  * Providers often batch the final answer into one delta; this keeps UI motion smooth
  * while segmenting incrementally in O(delta) instead of O(N²) (29.0).
  */
+interface Segmented {
+  text: string;
+  live: boolean;
+  segments: string[];
+}
+
+/**
+ * The reveal units of `text`, reusing `prev`'s: a stream only appends, so all
+ * but the last unit (a word may still be growing) carry over and only the new
+ * tail is segmented — O(delta) per chunk rather than O(N) (29.0).
+ */
+function segmentAfter(prev: Segmented | null, text: string, live: boolean): Segmented {
+  if (!live) return { text, live, segments: text ? [text] : [] };
+  if (prev?.live && prev.text.length > 0 && text.startsWith(prev.text) && prev.segments.length >= 2) {
+    const stableSegs = prev.segments.slice(0, -1);
+    const stableCharLen = prev.text.length - prev.segments[prev.segments.length - 1]!.length;
+    return { text, live, segments: [...stableSegs, ...splitStreamSegments(text.slice(stableCharLen))] };
+  }
+  return { text, live, segments: splitStreamSegments(text) };
+}
+
 export function useStreamingReveal(text: string, live: boolean): string {
-  const cacheRef = useRef<{ raw: string; segments: string[] }>({ raw: "", segments: [] });
-  const segments = useMemo(() => {
-    if (!live) {
-      cacheRef.current = { raw: "", segments: [] };
-      return text ? [text] : [];
-    }
-    const prev = cacheRef.current;
-    // Incremental append: keep all segments except the last boundary word and only segment the new tail!
-    if (prev.raw.length > 0 && text.startsWith(prev.raw) && prev.segments.length >= 2) {
-      const stableSegs = prev.segments.slice(0, -1);
-      const stableCharLen = prev.raw.length - prev.segments[prev.segments.length - 1]!.length;
-      const tailSegs = splitStreamSegments(text.slice(stableCharLen));
-      const next = [...stableSegs, ...tailSegs];
-      cacheRef.current = { raw: text, segments: next };
-      return next;
-    }
-    const fresh = splitStreamSegments(text);
-    cacheRef.current = { raw: text, segments: fresh };
-    return fresh;
-  }, [text, live]);
+  // The previous segmentation is state, moved on while rendering when the text
+  // changes (42.x) — it was a ref read and written inside a `useMemo`, which
+  // the compiler cannot keep.
+  const [segmented, setSegmented] = useState(() => segmentAfter(null, text, live));
+  let current = segmented;
+  if (segmented.text !== text || segmented.live !== live) {
+    current = segmentAfter(segmented, text, live);
+    setSegmented(current);
+  }
+  const segments = current.segments;
   const [visibleCount, setVisibleCount] = useState(() =>
     live ? 0 : segments.length,
   );
@@ -67,7 +78,9 @@ export function useStreamingReveal(text: string, live: boolean): string {
   // apart) would starve the reveal and the live bubble would render empty
   // exactly when text is arriving fastest.
   const segmentsRef = useRef(segments);
-  segmentsRef.current = segments;
+  useLayoutEffect(() => {
+    segmentsRef.current = segments;
+  });
   // Holds the running ticker so a new-text effect run re-arms it WITHOUT
   // clearing a timer that's already ticking (which would reintroduce the
   // starvation bug on fast streams).
@@ -104,8 +117,7 @@ export function useStreamingReveal(text: string, live: boolean): string {
         return Math.min(total, current + step);
       });
     }, 24);
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [live, segments.length, visibleCount]);
+  }, [live, segments.length, visibleCount, stopTicker]);
 
   useEffect(() => stopTicker, []);
 

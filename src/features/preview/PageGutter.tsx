@@ -1,4 +1,4 @@
-import { Fragment, memo, useEffect, useMemo, useRef, useState } from "react";
+import { Fragment, memo, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { useI18n } from "../../i18n";
 import { useOptionalToast } from "../../hooks/useToast";
 import type { AnswerNote, PageCitation } from "../../lib/page-citations";
@@ -129,6 +129,32 @@ interface ColumnPlacement {
 const COLUMN_TIE_MIN = 0.005;
 const MAX_TIE_LANES = 3;
 
+/** The strip's entries as of the marks/findings `revision` (not read: a dependency for the compiler). */
+function entriesAsOf(
+  column: boolean,
+  path: string,
+  page: number,
+  citations: Parameters<typeof gutterEntries>[2],
+  notes: Map<number, AnswerNote[]> | null | undefined,
+  revision: number,
+): GutterEntry[] {
+  void revision;
+  return column ? columnEntries(path, page, notes) : gutterEntries(path, page, citations);
+}
+
+/** The selected mark if it is on this page, as of `revision` (see `entriesAsOf`). */
+function selectedMarkAsOf(
+  path: string,
+  page: number,
+  selectedMarkId: string | null | undefined,
+  revision: number,
+): Mark | null {
+  void revision;
+  if (!selectedMarkId) return null;
+  const found = getMarks(path).find((m) => m.id === selectedMarkId);
+  return found && found.page === page ? found : null;
+}
+
 function MarkNotePopoverBody({
   path,
   mark,
@@ -146,8 +172,12 @@ function MarkNotePopoverBody({
   const toast = useOptionalToast();
   const [note, setNote] = useState(mark.note);
   const textareaRef = useRef<HTMLTextAreaElement>(null);
+  // What the note says now, for the save on close. Copied after commit, not
+  // during render (42.x: the compiler refuses a render-time ref write).
   const latest = useRef(note);
-  latest.current = note;
+  useLayoutEffect(() => {
+    latest.current = note;
+  });
 
   useEffect(() => {
     setNote(mark.note);
@@ -280,20 +310,20 @@ export const PageGutter = memo(function PageGutter({
     [],
   );
 
+  // `revision` is the marks/findings subscription: both read stores that are
+  // not React state, so it is an argument and the memo re-reads when it moves
+  // (42.x — as a dependency the body never read, it was an "extra dependency"
+  // that kept the compiler off this component). Still memoized by hand: the
+  // placement effect below is keyed on `entries`, and a fresh array per render
+  // would loop it wherever the compiler does not run (the test suite).
   const entries = useMemo(
-    () =>
-      column
-        ? columnEntries(path, page, notes)
-        : gutterEntries(path, page, citations),
-    [column, path, page, revision, citations, notes],
+    () => entriesAsOf(column, path, page, citations, notes, revision),
+    [column, path, page, citations, notes, revision],
   );
-
-  const selectedMark = useMemo(() => {
-    void revision;
-    if (!selectedMarkId) return null;
-    const found = getMarks(path).find((m) => m.id === selectedMarkId);
-    return found && found.page === page ? found : null;
-  }, [path, page, revision, selectedMarkId]);
+  const selectedMark = useMemo(
+    () => selectedMarkAsOf(path, page, selectedMarkId, revision),
+    [path, page, selectedMarkId, revision],
+  );
 
   useEffect(() => {
     setExpandedAnswerIdx(null);
@@ -337,18 +367,19 @@ export const PageGutter = memo(function PageGutter({
     return lanes;
   }, [placement]);
 
-  if (entries.length === 0 && !selectedMark) return null;
-
-  if (selectedMark) {
-    const pageMarkEl =
-      typeof document !== "undefined"
-        ? document.querySelector<HTMLElement>(
-            `.pdf-page-slot[data-page="${page}"] .pdf-mark[data-mark-id="${CSS.escape(selectedMark.id)}"]`,
-          )
-        : null;
+  // The open mark's popover hangs off its entry, else its mark on the page,
+  // else the strip. Resolved after commit — the entry's button is attached by
+  // then — and before Radix's anchor (a passive effect) reads it.
+  useLayoutEffect(() => {
+    if (!selectedMark) return;
+    const pageMarkEl = document.querySelector<HTMLElement>(
+      `.pdf-page-slot[data-page="${page}"] .pdf-mark[data-mark-id="${CSS.escape(selectedMark.id)}"]`,
+    );
     activeAnchorRef.current =
       entryRefs.current.get(`mark-${selectedMark.id}`) ?? pageMarkEl ?? gutterRef.current;
-  }
+  });
+
+  if (entries.length === 0 && !selectedMark) return null;
 
   const clearHovered = () => {
     litByMeRef.current = false;

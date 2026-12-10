@@ -15,7 +15,7 @@ import { flushIndexStore, forgetIndexIdentity } from "../lib/index-store";
 import { unsavedWrites } from "../lib/store-health";
 import { flushOcrService, forgetOcr, restoreOcr } from "../lib/ocr/ocr-service";
 import { forgetFigureText } from "../lib/ocr/figure-text";
-import { prewarmPlacements } from "../lib/finding-anchors";
+import { loadPrewarmPlacements as prewarmPlacements } from "../lib/finding-anchor-cache";
 import { clearDocumentIndexState } from "../lib/index-events";
 import { clearSearchFoldCache } from "../lib/document-search";
 import { isTauriRuntime } from "../lib/runtime";

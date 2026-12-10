@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef } from "react";
+import { useCallback, useEffect, useLayoutEffect, useRef } from "react";
 import { saveSettings } from "../lib/settings";
 import { settingsPersistSnapshot } from "../lib/redact-settings";
 import type { LlmSettings } from "../lib/types";
@@ -30,7 +30,6 @@ export function useDebouncedSave({
 }: UseDebouncedSaveOptions) {
   const settingsRef = useRef(settings);
   const visionModelRef = useRef(visionModel);
-  visionModelRef.current = visionModel;
   const draftRef = useRef(apiKeyDraft);
   const touchedRef = useRef(apiKeyTouched);
   const loadedRef = useRef(loaded);
@@ -41,14 +40,21 @@ export function useDebouncedSave({
   const onStatusRef = useRef(onStatus);
   const onUnchangedRef = useRef(onUnchanged);
 
-  settingsRef.current = settings;
-  draftRef.current = apiKeyDraft;
-  touchedRef.current = apiKeyTouched;
-  loadedRef.current = loaded;
-  dirtyRef.current = dirty;
-  onPersistedRef.current = onPersisted;
-  onStatusRef.current = onStatus;
-  onUnchangedRef.current = onUnchanged;
+  // The latest values, for the debounced save and the save on unmount. Copied
+  // after each commit rather than while rendering (42.x): a render-time ref
+  // write is a side effect the compiler refuses. Declared before the effects
+  // below, so they — and any unmount cleanup — see this commit's values.
+  useLayoutEffect(() => {
+    settingsRef.current = settings;
+    visionModelRef.current = visionModel;
+    draftRef.current = apiKeyDraft;
+    touchedRef.current = apiKeyTouched;
+    loadedRef.current = loaded;
+    dirtyRef.current = dirty;
+    onPersistedRef.current = onPersisted;
+    onStatusRef.current = onStatus;
+    onUnchangedRef.current = onUnchanged;
+  });
 
   const discardPending = useCallback(() => {
     dirtyRef.current = false;
