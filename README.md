@@ -24,7 +24,7 @@ Installers for every release are published on [GitHub Releases](https://github.c
 - **Answers in your language** — Ask in Chinese about an English contract (or the reverse) and the answer comes back in the language you asked in, with the quotes left in the document's own words.
 - **Keep, and the Record** — One verb for saving: **Keep** a highlighted passage or a dragged region (`[Ask about this] [Keep]`), or an answer; attach notes right in the margin; everything kept — and the assistant's verified conclusions — is in the **Record** ledger, persisted locally and carried across file renames/moves by content fingerprint.
 - **Three clean exports** — **Report (`.md`)** with findings, trust status, and what you kept; **PDF with evidence** writing highlights and pop-up notes directly into a standard PDF copy; and **Conversation (`.md`)** (plus **CSV with sources** under any cited table).
-- **Providers & privacy** — First-run setup is a 2×2 grid (**OpenAI**, **DeepSeek**, **OpenRouter**, **Ollama (local)**) plus custom OpenAI-compatible endpoints, verified before saving. Model requests are made by the desktop side, which pins each stored key to its endpoint origin inside the vault and enforces an endpoint allowlist, so keys never reach the web view; proxy settings (`HTTPS_PROXY` / OS proxy with CIDR & wildcard `NO_PROXY`) refresh automatically on network changes. For Ollama, start the server with `OLLAMA_CONTEXT_LENGTH=32768`: its OpenAI-compatible endpoint ignores the window an app asks for, and the app reads what fits in the window Ollama actually runs. API keys live in Windows Credential Manager or the Linux Secret Service; on macOS, where the app is not notarized, in an owner-only file in the app's data folder (see [docs/SECURITY.md](docs/SECURITY.md)). Zero telemetry; at most once a day the app asks GitHub whether a newer release exists, and offers its page.
+- **Providers & privacy** — First-run setup is a 2×2 grid (**OpenAI**, **DeepSeek**, **OpenRouter**, **Ollama (local)**) plus custom OpenAI-compatible endpoints, verified before saving. Model requests are made by the desktop side, which binds each stored key to its endpoint origin inside the vault and sends it only there, so a key in the OS credential store never reaches the web view. Two exceptions: a key you type for a connection test goes with that one request from the web view before it is saved, and where no credential store is available (Linux without a running Secret Service) the key is kept in plain text in `settings.json`, which the web view can read. Proxy settings (`HTTPS_PROXY` / OS proxy with CIDR & wildcard `NO_PROXY`; no PAC) are re-read every few seconds, so a proxy switched on or off applies without a restart. For Ollama, start the server with `OLLAMA_CONTEXT_LENGTH=32768`: its OpenAI-compatible endpoint ignores the window an app asks for, and the app reads what fits in the window Ollama actually runs. API keys live in Windows Credential Manager or the Linux Secret Service; on macOS, where the app is not notarized, in an owner-only file in the app's data folder (see [docs/SECURITY.md](docs/SECURITY.md) for the fallback and how it is moved back into the store). Zero telemetry; at most once a day the app asks GitHub whether a newer release exists, and offers its page.
 
 ## Prerequisites (building from source)
 
@@ -62,20 +62,20 @@ See [docs/SECURITY.md](docs/SECURITY.md) for credential storage details.
 | `npm run tauri build` | Build platform installers |
 | `npm test` | Unit, CSS hygiene, i18n, capability, and carrier tests |
 | `npm run eval` | Offline evaluation suite: search, quote location, number verification, PDF annotations, and OCR (see [eval/README.md](eval/README.md)) |
-| `npm run perf` | Performance probe across 4 scenarios and 22 budgets |
+| `npm run perf` | Performance budgets for boot, open, scrolling, thumbnails, search, a streamed answer, a long chat and a scanned document (`scripts/perf-probe.mjs`) |
 | `npm run ui:inventory` | Verify UI budgets, contrast, layout non-clipping, and sentence tallies against a running dev server |
 | `npm run check:secrets` | Pre-release secret scan |
 | `npm run version:sync` | Sync `VERSION` → `package.json`, Cargo, and fallback constants |
 
 ## macOS & Windows first launch notes
 
-The macOS bundle is ad-hoc signed (`signingIdentity: "-"`). If macOS Gatekeeper blocks first launch after download, run once:
+Releases are not code-signed by a certificate authority yet: the macOS bundle is ad-hoc signed (`signingIdentity: "-"`) and **not notarized**, and the Windows installers are **unsigned**, so both systems warn on first launch. If macOS Gatekeeper blocks first launch after download, run once:
 
 ```bash
 xattr -dr com.apple.quarantine /Applications/PageWise.app
 ```
 
-Or attempt to open PageWise once, then open **System Settings → Privacy & Security** and click **Open Anyway**. On Windows SmartScreen, choose **More info → Run anyway**. See [docs/RELEASE.md](docs/RELEASE.md) for full release and signing details.
+Or attempt to open PageWise once, then open **System Settings → Privacy & Security** and click **Open Anyway**. On Windows SmartScreen, choose **More info → Run anyway**. See [docs/RELEASE.md](docs/RELEASE.md) for release details and the signing roadmap.
 
 ## Architecture
 

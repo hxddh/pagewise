@@ -44,6 +44,38 @@ async function probeOllamaModels(baseUrl: string, signal: AbortSignal): Promise<
   }
 }
 
+/** `llama3:latest` and `llama3` are the same model to Ollama (v42.1). */
+export function normalizeOllamaModel(name: string): string {
+  return name.trim().toLowerCase().replace(/:latest$/, "");
+}
+
+/** Embedding models cannot chat: never offered, never picked as the default. */
+export function isEmbeddingModel(name: string): boolean {
+  const n = normalizeOllamaModel(name);
+  return /embed|(?:^|[/:_-])(?:bge|gte|e5)(?:[-:_.]|$)|minilm|nomic-bert|snowflake-arctic-embed|mxbai-embed|paraphrase-/.test(n);
+}
+
+/** The chat models a tag list offers. */
+export function chatModelsOf(found: readonly string[]): string[] {
+  return found.filter((name) => !isEmbeddingModel(name));
+}
+
+/**
+ * The model to keep after a probe (v42.1). A saved model Ollama has — under
+ * either spelling — is kept exactly as saved; only an empty or missing one is
+ * replaced, and then by a chat model, never an embedding model.
+ */
+export function chooseOllamaModel(current: string, found: readonly string[]): string {
+  const chat = chatModelsOf(found);
+  if (chat.length === 0) return current;
+  const cur = current.trim();
+  if (cur && found.some((name) => normalizeOllamaModel(name) === normalizeOllamaModel(cur))) return current;
+  return chat[0]!;
+}
+
+/** How long the base URL must sit still before Ollama is probed. */
+const OLLAMA_PROBE_DEBOUNCE_MS = 400;
+
 export function SetupAssistant({ onDone, onSkip, onSaveError, onRefreshConnection }: SetupAssistantProps) {
   const { t } = useI18n();
   const [provider, setProvider] = useState<ProviderId>("deepseek");
@@ -74,18 +106,22 @@ export function SetupAssistant({ onDone, onSkip, onSaveError, onRefreshConnectio
       setOllamaModels([]);
       return;
     }
+    // Debounced: typing a base URL is not a probe per keystroke. The pending
+    // probe is aborted whenever the URL changes again.
     const controller = new AbortController();
-    const timer = window.setTimeout(() => controller.abort(), 2000);
-    void probeOllamaModels(baseURL, controller.signal).then((found) => {
-      window.clearTimeout(timer);
-      if (controller.signal.aborted) return;
-      setOllamaModels(found);
-      if (found.length > 0) {
-        setModel((cur) => (cur && found.includes(cur) ? cur : found[0]!));
-      }
-    });
+    let timeout: number | undefined;
+    const debounce = window.setTimeout(() => {
+      timeout = window.setTimeout(() => controller.abort(), 2000);
+      void probeOllamaModels(baseURL, controller.signal).then((found) => {
+        window.clearTimeout(timeout);
+        if (controller.signal.aborted) return;
+        setOllamaModels(chatModelsOf(found));
+        setModel((cur) => chooseOllamaModel(cur, found));
+      });
+    }, OLLAMA_PROBE_DEBOUNCE_MS);
     return () => {
-      window.clearTimeout(timer);
+      window.clearTimeout(debounce);
+      window.clearTimeout(timeout);
       controller.abort();
     };
   }, [provider, baseURL]);
@@ -221,7 +257,10 @@ export function SetupAssistant({ onDone, onSkip, onSaveError, onRefreshConnectio
                     id={id}
                     aria-describedby={describedBy}
                     className="settings-input settings-select"
-                    value={ollamaModels.includes(model) ? model : ollamaModels[0]}
+                    value={
+                      ollamaModels.find((name) => normalizeOllamaModel(name) === normalizeOllamaModel(model)) ??
+                      ollamaModels[0]
+                    }
                     onChange={(e) => setModel(e.target.value)}
                   >
                     {ollamaModels.map((name) => (

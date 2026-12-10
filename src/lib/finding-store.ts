@@ -48,17 +48,30 @@ import {
 const STORE_PATH = "findings.json";
 const KEY = "findings";
 /**
- * 3 since 42.0: adds optional Playbook / Matrix metadata (`group`, `key`,
- * `verdict`, `value`) on `Finding`. Lossless migration from v1 and v2.
+ * Written as 2. 42.0 wrote 3 for its optional Playbook / Matrix fields
+ * (`group`, `key`, `verdict`, `value`), but those are optional additions a 41
+ * build already accepts — and a 41 build treats a v3 file as written by a
+ * later PageWise, hides every finding and refuses every write. So the file
+ * stays at 2, and a v3 file 42.0 already wrote is read as 2 (`READS_AS_CURRENT`).
  */
-const VERSION = 3;
+const VERSION = 2;
+/** Later versions whose shape is exactly a v2 blob's with optional fields added. */
+const READS_AS_CURRENT = new Set([3]);
+
+/** A v3 blob (42.0) is a v2 blob with optional fields: read it as current. */
+export function normalizeFindingsBlob(raw: unknown): unknown {
+  if (!raw || typeof raw !== "object") return raw;
+  const v = (raw as { version?: unknown }).version;
+  if (typeof v === "number" && READS_AS_CURRENT.has(v)) {
+    return { ...(raw as Record<string, unknown>), version: VERSION };
+  }
+  return raw;
+}
 
 const MIGRATIONS: readonly Migration[] = [
   // 1 → 2: `body`, `source`, `confirmedAt` on a finding and `identity` on a
   // document are all optional additions. A v1 blob is a valid v2 blob.
   { from: 1, migrate: (raw) => raw },
-  // 2 → 3: `group`, `key`, `verdict`, `value` are optional additions.
-  { from: 2, migrate: (raw) => raw },
 ];
 
 export type FindingVerdict = "ok" | "risk" | "missing" | "info";
@@ -145,7 +158,24 @@ export interface Finding {
   verdict?: FindingVerdict;
   /** Optional short extracted value shown in Matrix view (42.0). */
   value?: string;
+  /**
+   * Where an entry came from when it was neither the assistant's reading nor
+   * the reader's own words (v42.1). Kept apart from `author` on purpose: a 41
+   * build only accepts an absent or `"reader"` author, and drops a finding
+   * whose author it does not know — so the origin rides in a field 41 ignores.
+   *
+   *   - `sample`: seeded on the bundled sample document; no model ran.
+   *   - `pdf-annotation`: a note somebody wrote in the PDF, kept by the reader.
+   */
+  origin?: FindingOrigin;
+  /** Who wrote the PDF annotation, as the file says (`origin: "pdf-annotation"`). */
+  originAuthor?: string;
+  /** Identifies the PDF annotation this was kept from — page, rect, contents — for dedupe. */
+  annotationRef?: string;
 }
+
+export type FindingOrigin = "sample" | "pdf-annotation";
+const VALID_ORIGINS = new Set<string>(["sample", "pdf-annotation"]);
 
 interface StoredDoc {
   path: string;
@@ -176,6 +206,7 @@ const findings = createDocumentStore<StoredDoc, Finding>(runtime, {
   key: KEY,
   version: VERSION,
   migrations: MIGRATIONS,
+  normalizeRaw: normalizeFindingsBlob,
   flushDelayMs: FLUSH_DELAY_MS,
   maxPerDoc: MAX_FINDINGS_PER_DOC,
   maxTotal: MAX_FINDINGS_TOTAL,
@@ -227,7 +258,10 @@ function isValidFinding(value: unknown): value is Finding {
     (f.group === undefined || typeof f.group === "string") &&
     (f.key === undefined || typeof f.key === "string") &&
     (f.verdict === undefined || (typeof f.verdict === "string" && VALID_VERDICTS.has(f.verdict))) &&
-    (f.value === undefined || typeof f.value === "string")
+    (f.value === undefined || typeof f.value === "string") &&
+    (f.origin === undefined || (typeof f.origin === "string" && VALID_ORIGINS.has(f.origin))) &&
+    (f.originAuthor === undefined || typeof f.originAuthor === "string") &&
+    (f.annotationRef === undefined || typeof f.annotationRef === "string")
   );
 }
 
@@ -239,7 +273,7 @@ function isValidFinding(value: unknown): value is Finding {
  * record must never show, because the reader cannot check it against anything.
  */
 export function sanitizeStoredFindings(raw: unknown): StoredDoc[] {
-  const outcome = migrateStored(raw, VERSION, MIGRATIONS);
+  const outcome = migrateStored(normalizeFindingsBlob(raw), VERSION, MIGRATIONS);
   if (outcome.status !== "current" && outcome.status !== "migrated") return [];
   const parsed = outcome.value as Partial<StoredFindings>;
   if (!Array.isArray(parsed.docs)) return [];
@@ -274,6 +308,15 @@ type FindingListener = (path: string) => void;
 
 export function subscribeFindings(listener: FindingListener): () => void {
   return listeners.subscribe(listener);
+}
+
+/**
+ * Every document's findings as the reader sees them now — stored, with the
+ * open documents' in-memory copies (edits still in the write buffer) in their
+ * place. For library search (v42.1).
+ */
+export async function allFindingDocuments(): Promise<Array<{ path: string; findings: Finding[] }>> {
+  return findings.snapshot();
 }
 
 /** Every finding for `path`, oldest first — including struck and superseded. */
@@ -403,6 +446,35 @@ export async function loadFindings(path: string, identity?: string): Promise<Fin
   }
 }
 
+/**
+ * Whether the bundled sample was already seeded once, keyed by its content
+ * fingerprint (v42.1). Kept beside the record in the same file under its own
+ * key — a 41 build ignores it — so deleting every seeded entry, which removes
+ * the document's entry, does not bring them back on the next open.
+ */
+const SAMPLE_SEEDED_KEY = "sampleSeeded";
+
+export async function sampleWasSeeded(fingerprint: string): Promise<boolean> {
+  try {
+    const s = await runtime.store();
+    const list = await s.get<unknown>(SAMPLE_SEEDED_KEY);
+    return Array.isArray(list) && list.includes(fingerprint);
+  } catch {
+    return false;
+  }
+}
+
+export async function markSampleSeeded(fingerprint: string): Promise<void> {
+  await runtime.withStoreLock(async () => {
+    const s = await runtime.store();
+    const raw = await s.get<unknown>(SAMPLE_SEEDED_KEY);
+    const list = Array.isArray(raw) ? raw.filter((x): x is string => typeof x === "string") : [];
+    if (list.includes(fingerprint)) return;
+    await s.set(SAMPLE_SEEDED_KEY, [...list, fingerprint].slice(-20));
+    await s.save();
+  });
+}
+
 /** Write pending changes now (document close, app quit). */
 export async function flushFindingStore(): Promise<void> {
   await findings.flush();
@@ -432,6 +504,23 @@ export interface NewFinding {
   key?: string;
   verdict?: FindingVerdict;
   value?: string;
+  origin?: FindingOrigin;
+  originAuthor?: string;
+  annotationRef?: string;
+}
+
+/** The live (unstruck, unrevised) finding kept from this PDF annotation, if any (v42.1). */
+export function findingForAnnotation(
+  path: string,
+  annotationRef: string,
+  struck = false,
+): Finding | null {
+  const all = getFindings(path);
+  return (
+    all.find(
+      (f) => f.annotationRef === annotationRef && !!f.struck === struck && !isSuperseded(all, f.id),
+    ) ?? null
+  );
 }
 
 /**
@@ -483,6 +572,7 @@ export function addFinding(path: string, input: NewFinding): Finding | null {
   const pages = normalizePages(input.pages);
   if (pages.length === 0) return null;
   if (duplicateFinding(path, input)) return null;
+  if (input.annotationRef && findingForAnnotation(path, input.annotationRef)) return null;
 
   const evidence = (input.evidence ?? "").trim().slice(0, MAX_EVIDENCE_TEXT);
   const struckMatch = duplicateFinding(path, input, true);
@@ -532,6 +622,9 @@ export function addFinding(path: string, input: NewFinding): Finding | null {
     ...(key ? { key } : {}),
     ...(verdict ? { verdict } : {}),
     ...(value ? { value } : {}),
+    ...(input.origin && VALID_ORIGINS.has(input.origin) ? { origin: input.origin } : {}),
+    ...(input.originAuthor?.trim() ? { originAuthor: input.originAuthor.trim().slice(0, 80) } : {}),
+    ...(input.annotationRef ? { annotationRef: input.annotationRef.slice(0, 200) } : {}),
   };
   if (finding.body) markBodyPending(finding.id);
   mutate(path, [...existing, finding]);
@@ -545,9 +638,15 @@ export function addFinding(path: string, input: NewFinding): Finding | null {
  * opinion is `supersedes`, which takes the old claim out of `activeFindings`
  * while leaving it on screen with the reason it was overturned.
  */
-/** Written or confirmed by the reader: not the assistant's to revise (v32). */
-export function readerOwns(f: Pick<Finding, "author" | "confirmedAt">): boolean {
-  return f.author === "reader" || !!f.confirmedAt;
+/**
+ * Written or confirmed by the reader: not the assistant's to revise (v32). A
+ * PDF annotation the reader kept is somebody's note, not the assistant's to
+ * rewrite either (v42.1).
+ */
+export function readerOwns(
+  f: Pick<Finding, "author" | "confirmedAt"> & Partial<Pick<Finding, "origin">>,
+): boolean {
+  return f.author === "reader" || !!f.confirmedAt || f.origin === "pdf-annotation";
 }
 
 export function reviseFinding(
@@ -564,7 +663,14 @@ export function reviseFinding(
   // Revising something already revised would fork the history into two live
   // claims, and this record is a single timeline by design.
   if (isSuperseded(existing, id)) return null;
-  return addFinding(path, { ...input, supersedes: id });
+  // A revision corrects the claim; it does not move the entry out of its
+  // Matrix row. Group and key carry over unless the revision names new ones.
+  return addFinding(path, {
+    ...input,
+    group: input.group?.trim() ? input.group : target.group,
+    key: input.key?.trim() ? input.key : target.key,
+    supersedes: id,
+  });
 }
 
 /**
@@ -620,6 +726,36 @@ export function confirmFinding(
   if (changed) mutate(path, next);
 }
 
+/** What a batch confirmation changed on one entry, so it can be undone (v42.1). */
+export interface ConfirmationSnapshot {
+  id: string;
+  confirmedAt?: number;
+  stamp: string;
+}
+
+export function confirmationSnapshot(path: string, ids: readonly string[]): ConfirmationSnapshot[] {
+  const wanted = new Set(ids);
+  return getFindings(path)
+    .filter((f) => wanted.has(f.id))
+    .map((f) => ({ id: f.id, stamp: f.stamp, ...(f.confirmedAt ? { confirmedAt: f.confirmedAt } : {}) }));
+}
+
+/** Put entries' confirmation and stamp back as a snapshot recorded them (Undo, v42.1). */
+export function restoreConfirmations(path: string, snapshot: readonly ConfirmationSnapshot[]): number {
+  const byId = new Map(snapshot.map((s) => [s.id, s]));
+  let count = 0;
+  const next = getFindings(path).map((f) => {
+    const prev = byId.get(f.id);
+    if (!prev) return f;
+    if (f.confirmedAt === prev.confirmedAt && f.stamp === prev.stamp) return f;
+    count += 1;
+    const { confirmedAt: _dropped, ...rest } = f;
+    return { ...rest, stamp: prev.stamp, ...(prev.confirmedAt ? { confirmedAt: prev.confirmedAt } : {}) };
+  });
+  if (count > 0) mutate(path, next);
+  return count;
+}
+
 /** Confirm multiple findings in a single atomic mutation (42.0). */
 export function confirmFindingsBatch(
   path: string,
@@ -657,10 +793,16 @@ export function setFindingClaim(
     const restamped = stamp && f.stamp !== stamp;
     if (f.claim === trimmed && f.confirmedAt && !restamped) return f;
     changed = true;
+    // The model's short `value` was cut from the old claim. Once the reader
+    // rewrites the claim it may say something else, and the Matrix and CSV
+    // would keep showing the old figure as if it were theirs (v42.1).
+    const { value: oldValue, ...rest } = f;
+    const keepValue = f.claim === trimmed && oldValue !== undefined;
     return {
-      ...f,
+      ...rest,
       claim: trimmed,
       confirmedAt: Date.now(),
+      ...(keepValue ? { value: oldValue } : {}),
       ...(restamped ? { stamp } : {}),
     };
   });

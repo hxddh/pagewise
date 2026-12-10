@@ -93,7 +93,7 @@
   border-color: var(--text);
 }
 
-button.pdf-annotation.pdf-annotation-selected {
+.pdf-annotation.pdf-annotation-selected {
   outline: 2px solid var(--accent);
   outline-offset: 1px;
 }

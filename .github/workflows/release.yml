@@ -24,9 +24,9 @@ jobs:
     outputs:
       tag: ${{ steps.rel.outputs.tag }}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
 
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
         with:
           node-version: "22"
           cache: npm
@@ -112,7 +112,7 @@ jobs:
       - name: Tests
         run: npm test
 
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
           name: release-notes
           path: release-notes.md
@@ -145,17 +145,19 @@ jobs:
             args: ""
     runs-on: ${{ matrix.os }}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
 
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
         with:
           node-version: "22"
           cache: npm
 
       - name: Install Rust
-        uses: dtolnay/rust-toolchain@stable
+        uses: dtolnay/rust-toolchain@e3de266d830a87de7ef0d2a8fd0427848d6e58f1 # stable branch head, 2026-12-10
+        with:
+          toolchain: stable
 
-      - uses: Swatinem/rust-cache@v2
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
           workspaces: src-tauri
 
@@ -182,10 +184,11 @@ jobs:
       - name: Sync version manifests
         run: npm run version:sync
 
+      # No Tauri updater signing key here: there is no updater plugin and
+      # `createUpdaterArtifacts` is off, so nothing reads it, and a secret in a
+      # step's env that nothing needs is only exposure (v42 review). Code
+      # signing, when it comes, is docs/RELEASE.md "Signing roadmap".
       - name: Build
-        env:
-          TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
-          TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
         run: npm run tauri build -- --bundles ${{ matrix.bundles }} ${{ matrix.args }}
 
       - name: Verify the local-OCR runtime is in the bundle
@@ -219,20 +222,15 @@ jobs:
           # universal macOS build), so bundles land under target/release.
           for bundle in src-tauri/target/release/bundle; do
             [ -d "$bundle" ] || continue
-            for f in "$bundle"/dmg/*.dmg "$bundle"/dmg/*.dmg.sig \
-                     "$bundle"/msi/*.msi "$bundle"/msi/*.msi.sig \
-                     "$bundle"/nsis/*.exe "$bundle"/nsis/*.exe.sig \
-                     "$bundle"/deb/*.deb "$bundle"/appimage/*.AppImage \
-                     "$bundle"/appimage/*.AppImage.sig; do
+            for f in "$bundle"/dmg/*.dmg "$bundle"/msi/*.msi \
+                     "$bundle"/nsis/*.exe "$bundle"/deb/*.deb \
+                     "$bundle"/appimage/*.AppImage; do
               cp "$f" release-artifacts/
             done
             # A raw .app directory cannot be a release asset; tar keeps its
             # symlinks and permissions intact.
             for app in "$bundle"/macos/*.app; do
               tar -czf release-artifacts/PageWise.app.tar.gz -C "$bundle/macos" "$(basename "$app")"
-            done
-            for sig in "$bundle"/macos/*.tar.gz.sig; do
-              cp "$sig" release-artifacts/
             done
           done
           ls -la release-artifacts/
@@ -252,7 +250,7 @@ jobs:
             exit 1
           fi
 
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
           name: pagewise-${{ matrix.name }}
           path: release-artifacts/
@@ -265,9 +263,9 @@ jobs:
     if: needs.prepare.result == 'success' && needs.build.result == 'success'
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
 
-      - uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
         with:
           path: downloaded
 
@@ -282,7 +280,7 @@ jobs:
           fi
 
       - name: Create GitHub Release
-        uses: softprops/action-gh-release@v2
+        uses: softprops/action-gh-release@3bb12739c298aeb8a4eeaf626c5b8d85266b0e65 # v2.6.2
         with:
           tag_name: ${{ needs.prepare.outputs.tag }}
           target_commitish: ${{ github.sha }}
