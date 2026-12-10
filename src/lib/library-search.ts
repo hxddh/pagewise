@@ -3,9 +3,8 @@
  * and saved reader Marks — zero LLM calls, 100% local (42.0).
  */
 import { invoke } from "@tauri-apps/api/core";
-import { createAtomicStore } from "./atomic-store";
-import { sanitizeStoredFindings } from "./finding-store";
-import { sanitizeStoredMarks } from "./mark-store";
+import { allFindingDocuments, isSuperseded } from "./finding-store";
+import { allMarkDocuments } from "./mark-store";
 import { isTauriRuntime } from "./runtime";
 
 export interface LibrarySearchHit {
@@ -50,19 +49,21 @@ export async function searchLibrary(query: string, limit = 24): Promise<LibraryS
 
   const out: LibrarySearchHit[] = [];
 
-  // 1. Search saved Record findings & Marks locally across all documents.
-  const [rawFindings, rawMarks, rustHits] = await Promise.all([
-    createAtomicStore("findings.json").get("findings").catch(() => null),
-    createAtomicStore("marks.json").get("marks").catch(() => null),
+  // 1. Search saved Record findings & Marks locally across all documents —
+  // through the stores, so an edit still in the write buffer is found too and
+  // a file from another version is read the way the store reads it (v42.1).
+  const [findingDocs, markDocs, rustHits] = await Promise.all([
+    allFindingDocuments().catch(() => []),
+    allMarkDocuments().catch(() => []),
     isTauriRuntime()
       ? invoke<RustLibraryHit[]>("library_search_cmd", { query: trimmed, limit }).catch(() => [])
       : Promise.resolve<RustLibraryHit[]>([]),
   ]);
 
-  for (const doc of sanitizeStoredFindings(rawFindings)) {
+  for (const doc of findingDocs) {
     const name = basenameOf(doc.path);
     for (const f of doc.findings) {
-      if (f.struck) continue;
+      if (f.struck || isSuperseded(doc.findings, f.id)) continue;
       const hay = `${f.group ?? ""} ${f.key ?? ""} ${f.value ?? ""} ${f.claim} ${f.evidence}`;
       if (!matchesAll(hay)) continue;
       out.push({
@@ -76,10 +77,11 @@ export async function searchLibrary(query: string, limit = 24): Promise<LibraryS
     }
   }
 
-  for (const doc of sanitizeStoredMarks(rawMarks)) {
+  for (const doc of markDocs) {
     const name = basenameOf(doc.path);
     for (const m of doc.marks) {
-      const hay = `${m.note} ${m.text}`;
+      // A mark with no note must never match a search for the word "undefined".
+      const hay = `${m.note ?? ""} ${m.text ?? ""}`;
       if (!matchesAll(hay)) continue;
       out.push({
         path: doc.path,

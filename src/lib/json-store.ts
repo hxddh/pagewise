@@ -135,6 +135,11 @@ export interface DocumentStoreOptions<Doc, Entry> {
   /** Current schema version, and how older blobs reach it. */
   version: number;
   migrations: readonly Migration[];
+  /**
+   * Rewrite a raw blob before it is version-checked — for a later version
+   * whose shape this build still reads losslessly (findings v3 → 2, v42.1).
+   */
+  normalizeRaw?: (raw: unknown) => unknown;
   /** Coalesce a burst of edits into one write. */
   flushDelayMs: number;
   /** Entries kept for one document, and in total across the store. */
@@ -168,6 +173,11 @@ export interface DocumentStoreOptions<Doc, Entry> {
 export interface DocumentStore<Doc, Entry> {
   /** Everything stored, migrated and validated; read under the lock. */
   documents(): Promise<Doc[]>;
+  /**
+   * Every document as the reader would see it now: the stored ones, with any
+   * held in memory — including edits not yet written — in their place (v42.1).
+   */
+  snapshot(): Promise<Doc[]>;
   /** The entries held in memory for `path`, or null if it is not open. */
   cached(path: string): Entry[] | null;
   /**
@@ -218,6 +228,7 @@ export function createDocumentStore<Doc extends { path: string; identity?: strin
     key,
     version,
     migrations,
+    normalizeRaw = (raw: unknown) => raw,
     flushDelayMs,
     maxPerDoc,
     maxTotal,
@@ -250,7 +261,7 @@ export function createDocumentStore<Doc extends { path: string; identity?: strin
    */
   async function readStored(): Promise<{ docs: Doc[]; newer: boolean }> {
     const s = await runtime.store();
-    const raw = await s.get<unknown>(key);
+    const raw = normalizeRaw(await s.get<unknown>(key));
     const outcome = migrateStored(raw, version, migrations);
     if (outcome.status === "newer") {
       await preserveNewer(s, key, raw).catch(() => {});
@@ -288,6 +299,17 @@ export function createDocumentStore<Doc extends { path: string; identity?: strin
 
   const store: DocumentStore<Doc, Entry> = {
     documents: () => runtime.withStoreLock(readDocs),
+
+    async snapshot() {
+      const stored = await runtime.withStoreLock(readDocs);
+      const byDoc = new Map(stored.map((d) => [d.path, d]));
+      // What is in memory is newer than the file: an edit still in the write
+      // buffer, or one whose write failed.
+      for (const [path, entries] of byPath) {
+        byDoc.set(path, build(path, entries, identityByPath.get(path)));
+      }
+      return [...byDoc.values()].filter((d) => entriesOf(d).length > 0);
+    },
 
     cached: (path) => byPath.get(path) ?? null,
 

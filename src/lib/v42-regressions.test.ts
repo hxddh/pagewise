@@ -208,7 +208,7 @@ describe("v42.0 qualitative leap regressions", () => {
     expect(isUncitedFactualAnswer(mixedUncited)).toBe(true);
   });
 
-  it("supports Verified Playbooks, custom Markdown checklists, Record CSV/JSON export, v3 migration, and semantic mark colors", () => {
+  it("supports Verified Playbooks, custom Markdown checklists, Record CSV/JSON export, v3 migration, and semantic mark colors", async () => {
     expect(BUILTIN_PLAYBOOKS).toHaveLength(3);
     const custom = parseCustomPlaybook("## Commercial\n- [ ] Cap: Liability cap\n- Termination notice");
     expect(custom?.items).toHaveLength(2);
@@ -240,10 +240,10 @@ describe("v42.0 qualitative leap regressions", () => {
     ];
     const samplePath = "/tmp/PageWise-Sample-Brief.pdf";
     // Edited or unrelated files sharing a suffix/filename must NEVER be seeded.
-    expect(seedSampleFindings("/tmp/Updated-PageWise-Sample-Brief.pdf", "stamp-1", "en", samplePages)).toBe(0);
-    expect(seedSampleFindings(samplePath, "stamp-1", "en", [{ page: 1, text: "Unrelated PDF" }, { page: 2, text: "Other text" }])).toBe(0);
-    expect(seedSampleFindings(samplePath, "stamp-1", "en", samplePages)).toBe(3);
-    expect(seedSampleFindings(samplePath, "stamp-1", "en", samplePages)).toBe(0); // idempotent
+    expect(await seedSampleFindings("/tmp/Updated-PageWise-Sample-Brief.pdf", "stamp-1", "en", samplePages)).toBe(0);
+    expect(await seedSampleFindings(samplePath, "stamp-1", "en", [{ page: 1, text: "Unrelated PDF" }, { page: 2, text: "Other text" }])).toBe(0);
+    expect(await seedSampleFindings(samplePath, "stamp-1", "en", samplePages)).toBe(3);
+    expect(await seedSampleFindings(samplePath, "stamp-1", "en", samplePages)).toBe(0); // idempotent
     const seeded = getFindings(samplePath);
     expect(seeded.some((f) => f.verdict === "risk")).toBe(true);
     expect(confirmFindingsBatch(samplePath, seeded.map((f) => f.id), "stamp-1")).toBe(3);
@@ -351,7 +351,7 @@ describe("v42.0 qualitative leap regressions", () => {
     );
     expect(prompt).toContain("Term is 24 months.");
     expect(prompt).toContain("Doubtful entries requiring re-verification");
-    expect(prompt).toContain("[STALE] Cap is $1M.");
+    expect(prompt).toContain("[STALE] \"Cap is $1M.\"");
     expect(prompt).not.toContain("Retracted claim.");
 
     // 4. Passive-voice recipient must NOT trigger false role swap
