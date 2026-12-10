@@ -32,7 +32,9 @@ const JSDOM = /@vitest-environment\s+jsdom/;
 const ISOLATE = /\/\/\s*@isolate\b/;
 
 const buckets = { jsdom: [] as string[], node: [] as string[], shared: [] as string[] };
-for (const file of TEST_GLOBS.flatMap((glob) => globSync(glob))) {
+// `globSync` answers in the platform's separator; Vitest's `include` is a glob
+// and wants forward slashes, or on Windows every project matches nothing.
+for (const file of TEST_GLOBS.flatMap((glob) => globSync(glob)).map((f) => f.replaceAll("\\", "/"))) {
   const source = readFileSync(file, "utf8");
   if (JSDOM.test(source)) buckets.jsdom.push(file);
   else if (MOCKS.test(source) || ISOLATE.test(source)) buckets.node.push(file);
