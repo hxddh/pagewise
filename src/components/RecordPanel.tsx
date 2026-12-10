@@ -297,6 +297,17 @@ export const RecordPanel = memo(function RecordPanel({
   const [playbooksOpen, setPlaybooksOpen] = useState(false);
   const [customChecklist, setCustomChecklist] = useState("");
   const [drafting, setDrafting] = useState(false);
+  // A draft waits on placement lookups; it is sent only if the panel is still
+  // mounted on the same document when they finish (switching documents or
+  // closing the panel bumps the generation, so the stale draft is dropped).
+  const draftGenRef = useRef(0);
+  useEffect(() => {
+    draftGenRef.current += 1;
+    setDrafting(false);
+    return () => {
+      draftGenRef.current += 1;
+    };
+  }, [path]);
 
   const all = useMemo(() => {
     void revision;
@@ -449,14 +460,18 @@ export const RecordPanel = memo(function RecordPanel({
               className="record-draft-btn"
               disabled={drafting}
               onClick={() => {
+                const gen = ++draftGenRef.current;
                 setDrafting(true);
                 void draftEntriesFor(path, activeList, { stamp, totalPages, all })
                   .then((draftEntries) => {
+                    if (gen !== draftGenRef.current) return;
                     if (draftEntries.length > 0) {
                       onRunPrompt(buildDraftFromRecordPrompt(draftEntries, locale));
                     }
                   })
-                  .finally(() => setDrafting(false));
+                  .finally(() => {
+                    if (gen === draftGenRef.current) setDrafting(false);
+                  });
               }}
             >
               <FilePenLine size={13} aria-hidden />

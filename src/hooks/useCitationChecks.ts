@@ -78,41 +78,51 @@ export function subscribeCitationChecks(
   };
 }
 
-/** The checks of `cited` as one value that is the same object until one of them changes. */
-const tuples = new Map<string, Array<CitationCheck | null>>();
+/**
+ * Per distinct list of citations (its signature): one interned array, so an
+ * answer re-parsed into a new but equal array keeps its subscription instead
+ * of resubscribing on every render, and the last snapshot, so the value read
+ * is the same object until one of the checks changes.
+ *
+ * Entries are counted by live subscriptions. The cap evicts only entries no
+ * one is subscribed to: evicting a live one would hand its readers a new
+ * snapshot for unchanged checks, and with enough answers mounted that turns
+ * into a render loop.
+ */
+interface SigEntry {
+  cited: readonly Cited[];
+  tuple: Array<CitationCheck | null> | null;
+  readers: number;
+}
 
-function checksTuple(path: string, cited: readonly Cited[], signature: string): readonly (CitationCheck | null)[] {
-  const prev = tuples.get(signature);
-  let same = prev !== undefined && prev.length === cited.length;
-  const next = cited.map((c, i) => {
+const sigs = new Map<string, SigEntry>();
+const SIG_CAP = 500;
+
+function sigEntry(signature: string, cited: readonly Cited[]): SigEntry {
+  let entry = sigs.get(signature);
+  if (entry) return entry;
+  if (sigs.size >= SIG_CAP) {
+    for (const [k, e] of sigs) if (e.readers === 0) sigs.delete(k);
+  }
+  entry = { cited, tuple: null, readers: 0 };
+  sigs.set(signature, entry);
+  return entry;
+}
+
+function checksTuple(path: string, entry: SigEntry): readonly (CitationCheck | null)[] {
+  const prev = entry.tuple;
+  let same = prev !== null && prev.length === entry.cited.length;
+  const next = entry.cited.map((c, i) => {
     const check = cachedCitationCheck(path, c);
     if (same && prev![i] !== check) same = false;
     return check;
   });
   if (same) return prev!;
-  // Bounded: one entry per distinct set being read; a long session of answers
-  // re-read on reopen should not grow it without end.
-  if (tuples.size > 500) tuples.clear();
-  tuples.set(signature, next);
+  entry.tuple = next;
   return next;
 }
 
 const NONE: readonly (CitationCheck | null)[] = [];
-
-/**
- * One array per distinct list of citations, so that an answer re-parsed into
- * a new but equal array keeps its subscription (and its snapshot) instead of
- * resubscribing on every render.
- */
-const interned = new Map<string, readonly Cited[]>();
-
-function internCited(signature: string, cited: readonly Cited[]): readonly Cited[] {
-  const known = interned.get(signature);
-  if (known) return known;
-  if (interned.size > 500) interned.clear();
-  interned.set(signature, cited);
-  return cited;
-}
 
 function signatureOf(path: string | null, cited: readonly Cited[]): string {
   return path ? `${path}\n${cited.map(citationKey).join("\n")}` : "";
@@ -120,10 +130,20 @@ function signatureOf(path: string | null, cited: readonly Cited[]): string {
 
 function useKeyedSubscription(path: string | null, cited: readonly Cited[]) {
   const signature = signatureOf(path, cited);
-  const stable = internCited(signature, cited);
+  const entry = sigEntry(signature, cited);
+  const stable = entry.cited;
   const subscribe = useCallback(
-    (listener: () => void) => (path ? subscribeCitationChecks(path, stable, listener) : () => {}),
-    [path, stable],
+    (listener: () => void) => {
+      if (!path) return () => {};
+      const held = sigEntry(signature, stable);
+      held.readers += 1;
+      const off = subscribeCitationChecks(path, held.cited, listener);
+      return () => {
+        held.readers -= 1;
+        off();
+      };
+    },
+    [path, stable, signature],
   );
   return { signature, stable, subscribe };
 }
@@ -138,7 +158,7 @@ export function useCitationChecks(
 ): readonly (CitationCheck | null)[] {
   const { signature, stable, subscribe } = useKeyedSubscription(path, cited);
   const snapshot = useCallback(
-    () => (path ? checksTuple(path, stable, signature) : NONE),
+    () => (path ? checksTuple(path, sigEntry(signature, stable)) : NONE),
     [path, stable, signature],
   );
   return useSyncExternalStore(subscribe, snapshot);
@@ -160,8 +180,7 @@ export function useCitationCheckSelector<T>(
 
 export function __resetCitationCheckSubscriptionsForTests(): void {
   entries.clear();
-  tuples.clear();
-  interned.clear();
+  sigs.clear();
   detach?.();
   detach = null;
 }
