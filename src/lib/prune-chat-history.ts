@@ -25,6 +25,12 @@ import {
 } from "./document-tool-names";
 import { compressPageRanges } from "./page-ranges";
 import { extractCitations } from "./citations";
+import {
+  isRenderedRead,
+  isRenderedSearch,
+  pagesInRenderedRead,
+  textOfRenderedRead,
+} from "./agent-tools/model-output";
 
 /** Synthesized output for a tool call that never produced a real result. */
 export const CANCELLED_OUTPUT = "[cancelled]";
@@ -232,6 +238,24 @@ export function compactToolOutput(
   if (output === CANCELLED_OUTPUT) return output;
   const inp = input && typeof input === "object" ? (input as Record<string, unknown>) : {};
 
+  // Inside a run the model's copy is the plain-text rendering (agent-tools/model-output.ts):
+  // its page headers say what was read, as the object's `pages` would.
+  if (name === READ_TOOL && typeof output === "string") {
+    if (!isRenderedRead(output)) return output;
+    const read = pagesInRenderedRead(output).filter((p) => p.chars > 0);
+    if (read.length === 0) return output;
+    const text = textOfRenderedRead(output);
+    const digest = extractPageDigest(text);
+    const which = read.length === 1 ? `page ${read[0]!.page}` : `pages ${compressPageRanges(read.map((p) => p.page), "–")}`;
+    return `[Read ${which}, ${text.length} chars${digest ? `: ${digest}` : ""} — read again to quote verbatim]`;
+  }
+  if (name === SEARCH_TOOL && typeof output === "string") {
+    if (!isRenderedSearch(output)) return output;
+    const q = typeof inp.query === "string" ? inp.query : Array.isArray(inp.queries) ? String(inp.queries[0] ?? "") : "query";
+    const hits = Number(/(\d+) hits?\b/.exec(output)?.[1] ?? 0);
+    return `[Search "${q.slice(0, 40)}", ${hits} hits ${COMPACTED_SUFFIX}`;
+  }
+
   if (name === READ_TOOL) {
     const pages = (output as { pages?: unknown } | null)?.pages;
     if (!Array.isArray(pages)) return output as Record<string, unknown>;
@@ -241,6 +265,7 @@ export function compactToolOutput(
       source?: unknown;
       struck?: unknown;
       printedAs?: unknown;
+      hiddenTextChars?: unknown;
     };
     const read = (pages as Array<Record<string, unknown>>).filter(
       (p): p is ReadPageEntry => typeof p.page === "number" && typeof p.text === "string" && p.text.length > 0,
@@ -268,6 +293,7 @@ export function compactToolOutput(
         ...(p.source !== undefined ? { source: p.source } : {}),
         ...(p.struck !== undefined ? { struck: p.struck } : {}),
         ...(p.printedAs !== undefined ? { printedAs: p.printedAs } : {}),
+        ...(p.hiddenTextChars !== undefined ? { hiddenTextChars: p.hiddenTextChars } : {}),
       })),
       [KEPT_READ]: summary,
     };

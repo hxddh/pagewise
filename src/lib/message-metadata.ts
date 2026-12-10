@@ -1,4 +1,4 @@
-import type { UIMessage } from "ai";
+import { tokenUsage, type LanguageModelUsage, type UIMessage } from "ai";
 import { getIndexUsageSnapshot, resetIndexUsageTracker } from "./usage-tracker";
 
 /** Per agent-loop step usage (debug; persisted with chat sessions). */
@@ -170,6 +170,30 @@ export function noteRunWarnings(lines: readonly string[]): void {
   runNotes = [...lines];
 }
 
+/** One more note about this run (a failed step, a fallback taken), kept with the others. Local only. */
+export function appendRunWarning(line: string): void {
+  if (line && !runNotes.includes(line)) runNotes = [...runNotes, line];
+}
+
+/**
+ * What the provider really counted for this run's requests (`tokenUsage()`,
+ * AI SDK 7.1.3), step by step. `estimateTokens` is a character heuristic —
+ * coarse for CJK and OCR text — so the agent sizes its read budget and its
+ * compaction from these numbers once a run has some (agent.ts).
+ */
+const runUsage = tokenUsage();
+
+/** The provider's input tokens for each recorded step of the current run, in order. */
+export function runInputTokens(): ReadonlyArray<{ stepNumber?: number; inputTokens: number }> {
+  return runUsage.records;
+}
+
+/** Input tokens of the run's latest step, as the provider counted them; undefined before any. */
+export function lastStepInputTokens(): number | undefined {
+  const n = runUsage.last?.inputTokens;
+  return n !== undefined && n > 0 ? n : undefined;
+}
+
 /** Build a usage metadata callback for `toUIMessageStream`. */
 export function createUsageMetadataTracker(model: string): {
   reset: () => void;
@@ -228,6 +252,7 @@ export function createUsageMetadataTracker(model: string): {
       finishedSteps = 0;
       runNotes = [];
       runOpeningPages = [];
+      runUsage.reset();
       resetIndexUsageTracker();
     },
     onStepEnd: (event) => {
@@ -239,6 +264,10 @@ export function createUsageMetadataTracker(model: string): {
         ?.map((call) => call.toolName)
         .filter((name): name is string => Boolean(name));
       upsertStepEntry(event.stepNumber, event.usage, toolNames);
+      // A provider that reports no usage leaves no record: the agent keeps its estimates.
+      if (event.usage?.inputTokens != null && event.usage.inputTokens > 0) {
+        runUsage.record(event.usage as LanguageModelUsage, { stepNumber: event.stepNumber });
+      }
       const now = Date.now();
       const entry = stepUsage.find((s) => s.step === event.stepNumber);
       if (entry) entry.durationMs = Math.max(0, now - (lastStepAt ?? now));

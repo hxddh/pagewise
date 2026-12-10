@@ -1,6 +1,8 @@
+import { createDeepSeek } from "@ai-sdk/deepseek";
 import { createOpenAI, openaiModelCapabilities } from "@ai-sdk/openai";
-import type { LanguageModelV4CallOptions } from "@ai-sdk/provider";
-import { generateText, tool, type LanguageModel } from "ai";
+import { createOpenAICompatible } from "@ai-sdk/openai-compatible";
+import type { LanguageModelV4, LanguageModelV4CallOptions, LanguageModelV4Middleware } from "@ai-sdk/provider";
+import { APICallError, generateText, tool, wrapLanguageModel, type LanguageModel } from "ai";
 import { CONNECTION_TEST_TIMEOUT_MS } from "./agent-timeouts";
 import { isRunNote } from "./agent-steering";
 import {
@@ -126,24 +128,63 @@ export function resolveReasoning(
   return "medium";
 }
 
-const MAX_CACHED_REASONING = 256;
-const reasoningByToolCallId = new Map<string, string>();
-
-export function __clearDeepseekReasoningCacheForTests(): void {
-  reasoningByToolCallId.clear();
+/**
+ * The current user turn's first message index in a Chat Completions `messages`
+ * array: the last `user` message that is not a note given to the run mid-way —
+ * the reader's steer, the citation check's, or a `look` image turn.
+ */
+function activeTurnStart(msgs: ReadonlyArray<Record<string, unknown>>): number {
+  for (let i = msgs.length - 1; i >= 0; i -= 1) {
+    const msg = msgs[i];
+    if (!msg || msg.role !== "user") continue;
+    const text =
+      typeof msg.content === "string"
+        ? msg.content
+        : Array.isArray(msg.content)
+          ? msg.content
+              .map((p) =>
+                p && typeof p === "object" && typeof (p as { text?: unknown }).text === "string"
+                  ? (p as { text: string }).text
+                  : "",
+              )
+              .join("\n")
+          : "";
+    if (isRunNote(text) || /^Page \d+, as `look` sees it\./.test(text.trim())) continue;
+    return i;
+  }
+  return 0;
 }
 
-function rememberDeepseekReasoning(ids: readonly string[], reasoning: string): void {
-  for (const id of ids) {
-    if (!id) continue;
-    if (reasoningByToolCallId.has(id)) reasoningByToolCallId.delete(id);
-    reasoningByToolCallId.set(id, reasoning);
-    while (reasoningByToolCallId.size > MAX_CACHED_REASONING) {
-      const oldest = reasoningByToolCallId.keys().next().value;
-      if (oldest === undefined) break;
-      reasoningByToolCallId.delete(oldest);
+/**
+ * DeepSeek's reasoning policy for a DeepSeek model reached through an
+ * OpenAI-compatible route (OpenRouter `deepseek/*`, a self-hosted `custom`
+ * DeepSeek). The compatible provider replays every stored `reasoning` part as
+ * `reasoning_content`; DeepSeek needs it ONLY on the current turn's tool-call
+ * steps and recommends omitting earlier turns' so old chain-of-thought is not
+ * re-billed (28.0). A tool-call step that produced no reasoning still carries
+ * an empty `reasoning_content` while thinking is on. The DeepSeek provider
+ * itself (`@ai-sdk/deepseek`) applies its own, model-aware version of this.
+ */
+export function applyDeepseekCompatReasoning(
+  settings: Pick<LlmSettings, "thinkingEnabled">,
+  args: Record<string, unknown>,
+): Record<string, unknown> {
+  if (!Array.isArray(args.messages)) return args;
+  const msgs = args.messages as Array<Record<string, unknown>>;
+  const start = activeTurnStart(msgs);
+  const thinking = !!settings.thinkingEnabled || args.reasoning_effort != null;
+  const messages = msgs.map((m, i) => {
+    if (!m || m.role !== "assistant") return m;
+    if (i < start) {
+      if (m.reasoning_content === undefined) return m;
+      const { reasoning_content: _dropped, ...rest } = m;
+      return rest;
     }
-  }
+    const callsTools = Array.isArray(m.tool_calls) && m.tool_calls.length > 0;
+    if (callsTools && m.reasoning_content === undefined && thinking) return { ...m, reasoning_content: "" };
+    return m;
+  });
+  return { ...args, messages };
 }
 
 function transformProviderRequestBody(settings: LlmSettings, source: string): string {
@@ -152,8 +193,7 @@ function transformProviderRequestBody(settings: LlmSettings, source: string): st
   const isEphemeralCacheRoute =
     settings.provider === "openrouter" &&
     (lowerModel.startsWith("anthropic/") || lowerModel.startsWith("google/gemini-"));
-  const isDeepseek = isDeepseekModel(settings);
-  if (!isOllama && !isEphemeralCacheRoute && !isDeepseek) return source;
+  if (!isOllama && !isEphemeralCacheRoute) return source;
 
   try {
     const parsed = JSON.parse(source) as Record<string, unknown>;
@@ -211,188 +251,10 @@ function transformProviderRequestBody(settings: LlmSettings, source: string): st
       }
     }
 
-    if (isDeepseek && Array.isArray(parsed.messages)) {
-      const msgs = parsed.messages as Array<Record<string, unknown>>;
-      // DeepSeek requires `reasoning_content` ONLY on assistant tool-call steps
-      // within the CURRENT user turn, and explicitly recommends omitting prior
-      // turns' `reasoning_content` so historical CoT tokens are not re-billed (28.0).
-      let activeTurnStart = 0;
-      for (let i = msgs.length - 1; i >= 0; i -= 1) {
-        const msg = msgs[i];
-        if (!msg || msg.role !== "user") continue;
-        const text =
-          typeof msg.content === "string"
-            ? msg.content
-            : Array.isArray(msg.content)
-              ? msg.content
-                  .map((p) =>
-                    p && typeof p === "object" && typeof (p as { text?: unknown }).text === "string"
-                      ? (p as { text: string }).text
-                      : "",
-                  )
-                  .join("\n")
-              : "";
-        // A note given to the run mid-way — the reader's, the citation check's, or a
-        // `look` image turn — is a user message too, but not where the turn began.
-        if (isRunNote(text) || /^Page \d+, as `look` sees it\./.test(text.trim())) continue;
-        activeTurnStart = i;
-        break;
-      }
-
-      for (let i = 0; i < msgs.length; i += 1) {
-        const m = msgs[i];
-        if (
-          !m ||
-          m.role !== "assistant" ||
-          !Array.isArray(m.tool_calls) ||
-          m.tool_calls.length === 0
-        ) {
-          continue;
-        }
-        if (i < activeTurnStart) {
-          if (m.reasoning_content !== undefined) {
-            delete m.reasoning_content;
-            mutated = true;
-          }
-          continue;
-        }
-        if (m.reasoning_content !== undefined) continue;
-        let recorded: string | undefined;
-        for (const tc of m.tool_calls as Array<{ id?: unknown }>) {
-          if (typeof tc?.id === "string") {
-            const hit = reasoningByToolCallId.get(tc.id);
-            if (hit !== undefined) {
-              recorded = hit;
-              break;
-            }
-          }
-        }
-        if (recorded !== undefined) {
-          m.reasoning_content = recorded;
-          mutated = true;
-        } else if (settings.thinkingEnabled || parsed.reasoning_effort != null) {
-          m.reasoning_content = "";
-          mutated = true;
-        }
-      }
-    }
-
     return mutated ? JSON.stringify(parsed) : source;
   } catch {
     return source;
   }
-}
-
-async function tapDeepseekResponse(settings: LlmSettings, res: Response): Promise<Response> {
-  const ct = (res.headers.get("content-type") ?? "").toLowerCase();
-  if (ct.includes("text/event-stream") && res.body) {
-    const decoder = new TextDecoder();
-    let sseBuf = "";
-    let reasoningBuf = "";
-    const toolCallIds = new Set<string>();
-
-    const consumeLine = (line: string) => {
-      const trimmed = line.trim();
-      if (!trimmed.startsWith("data:")) return;
-      const payload = trimmed.slice(5).trim();
-      if (!payload || payload === "[DONE]") return;
-      try {
-        const frame = JSON.parse(payload) as {
-          choices?: Array<{
-            delta?: {
-              reasoning_content?: unknown;
-              reasoning?: unknown;
-              tool_calls?: Array<{ id?: unknown }>;
-            };
-          }>;
-        };
-        const delta = frame.choices?.[0]?.delta;
-        if (!delta) return;
-        const reasoningDelta =
-          typeof delta.reasoning_content === "string"
-            ? delta.reasoning_content
-            : typeof delta.reasoning === "string"
-              ? delta.reasoning
-              : null;
-        if (reasoningDelta) {
-          reasoningBuf += reasoningDelta;
-        }
-        if (Array.isArray(delta.tool_calls)) {
-          for (const tc of delta.tool_calls) {
-            if (typeof tc?.id === "string" && tc.id) toolCallIds.add(tc.id);
-          }
-        }
-      } catch {
-        /* ignore malformed SSE frames */
-      }
-    };
-
-    const tap = new TransformStream<Uint8Array, Uint8Array>({
-      transform(chunk, controller) {
-        controller.enqueue(chunk);
-        sseBuf += decoder.decode(chunk, { stream: true });
-        let nl = sseBuf.indexOf("\n");
-        while (nl >= 0) {
-          consumeLine(sseBuf.slice(0, nl));
-          sseBuf = sseBuf.slice(nl + 1);
-          nl = sseBuf.indexOf("\n");
-        }
-      },
-      flush() {
-        sseBuf += decoder.decode();
-        if (sseBuf) {
-          for (const line of sseBuf.split("\n")) consumeLine(line);
-        }
-        if (toolCallIds.size > 0 && (reasoningBuf.length > 0 || settings.thinkingEnabled)) {
-          rememberDeepseekReasoning([...toolCallIds], reasoningBuf);
-        }
-      },
-    });
-    return new Response(res.body.pipeThrough(tap), {
-      status: res.status,
-      statusText: res.statusText,
-      headers: res.headers,
-    });
-  }
-
-  if (ct.includes("application/json")) {
-    const text = await res.text();
-    try {
-      const parsed = JSON.parse(text) as {
-        choices?: Array<{
-          message?: {
-            reasoning_content?: unknown;
-            reasoning?: unknown;
-            tool_calls?: Array<{ id?: unknown }>;
-          };
-        }>;
-      };
-      const msg = parsed.choices?.[0]?.message;
-      const ids = Array.isArray(msg?.tool_calls)
-        ? msg.tool_calls
-            .map((tc) => (typeof tc?.id === "string" ? tc.id : ""))
-            .filter(Boolean)
-        : [];
-      const reasoning =
-        typeof msg?.reasoning_content === "string"
-          ? msg.reasoning_content
-          : typeof msg?.reasoning === "string"
-            ? msg.reasoning
-            : null;
-      if (ids.length > 0 && reasoning !== null) {
-        rememberDeepseekReasoning(ids, reasoning);
-      }
-    } catch {
-      /* ignore non-completion JSON */
-    }
-    return new Response(text, {
-      status: res.status,
-      statusText: res.statusText,
-      headers: res.headers,
-    });
-  }
-
-  return res;
 }
 
 /**
@@ -442,13 +304,14 @@ function rewriteOpenRouterErrorFrames(res: Response): Response {
 
 /**
  * The SDK's `fetch` for a connection: every request goes through `modelFetch`
- * (39.0 — Rust adds the key), with OpenRouter's headers and error frames and
- * DeepSeek's reasoning replay layered on where they apply.
+ * (39.0 — Rust adds the key), with OpenRouter's headers, cache breakpoints and
+ * error frames, and Ollama's context window, layered on where they apply.
+ * Reasoning is read and replayed by the providers themselves (`@ai-sdk/deepseek`,
+ * `@ai-sdk/openai-compatible`), so nothing here taps the stream for it any more.
  */
 export function providerFetch(settings: LlmSettings): typeof fetch {
   const base = modelFetch(settings);
-  if (settings.provider === "openai") return base;
-  if (settings.provider === "custom" && !isDeepseekModel(settings)) return base;
+  if (settings.provider !== "openrouter" && settings.provider !== "ollama") return base;
 
   return async (input, init) => {
     const headers = new Headers(init?.headers);
@@ -460,9 +323,8 @@ export function providerFetch(settings: LlmSettings): typeof fetch {
       typeof init?.body === "string"
         ? transformProviderRequestBody(settings, init.body)
         : init?.body;
-    let res = await base(input, { ...init, headers, body });
-    if (settings.provider === "openrouter") res = rewriteOpenRouterErrorFrames(res);
-    return isDeepseekModel(settings) ? tapDeepseekResponse(settings, res) : res;
+    const res = await base(input, { ...init, headers, body });
+    return settings.provider === "openrouter" ? rewriteOpenRouterErrorFrames(res) : res;
   };
 }
 
@@ -508,7 +370,7 @@ export function usesResponsesApi(settings: OpenAiRouting): boolean {
   return !isChatOnlyOpenAiModel(settings.model?.trim() || PROVIDER_PRESETS.openai.defaultModel);
 }
 
-type OpenAiRouting = Pick<LlmSettings, "provider" | "baseURL"> & { model?: string };
+type OpenAiRouting = Pick<LlmSettings, "provider" | "baseURL"> & { model?: string; thinkingEnabled?: boolean };
 
 /**
  * Models OpenAI serves on Chat Completions only. The SDK's catalog is asked
@@ -525,20 +387,155 @@ function isChatOnlyOpenAiModel(model: string): boolean {
 }
 
 /**
+ * Whether OpenAI's catalog says the model keeps a prompt cache for 24 hours
+ * (`promptCacheRetention: "24h"`). GPT-6 and later use `promptCacheOptions`
+ * instead and reject the field; an unknown model is not sent it.
+ */
+function supportsCacheRetention(model: string | undefined): boolean {
+  const endpoints = openaiModelCapabilities((model ?? "").trim() || PROVIDER_PRESETS.openai.defaultModel)?.endpoints;
+  return endpoints?.responses?.capabilities.promptCache.retention === true;
+}
+
+/** Whether OpenAI's catalog says the model reasons (unknown models: maybe). */
+function mayReason(model: string | undefined): boolean {
+  const endpoints = openaiModelCapabilities((model ?? "").trim() || PROVIDER_PRESETS.openai.defaultModel)?.endpoints;
+  return endpoints?.responses?.capabilities.reasoning.support !== false;
+}
+
+/**
+ * A prompt-cache key for one document (42.x): a local hash of the document's
+ * content fingerprint (`file-identity.ts`), so every conversation about the
+ * same file lands on the same cache shard. Never the path or the name — the
+ * key leaves the machine. Undefined when the document has no fingerprint.
+ */
+export function promptCacheKeyFor(identity: string | null | undefined): string | undefined {
+  if (!identity) return undefined;
+  let h1 = 0x811c9dc5;
+  let h2 = 0x01000193;
+  for (let i = 0; i < identity.length; i += 1) {
+    const c = identity.charCodeAt(i);
+    h1 = Math.imul(h1 ^ c, 0x01000193) >>> 0;
+    h2 = Math.imul(h2 ^ c, 0x5bd1e995) >>> 0;
+    h2 ^= h2 >>> 15;
+  }
+  return `pw-${h1.toString(16).padStart(8, "0")}${h2.toString(16).padStart(8, "0")}`;
+}
+
+/**
+ * Reasoning summaries ("Think longer" on the Responses API) need a verified
+ * OpenAI organization for some models; an unverified one is refused with a
+ * 400. Once refused, PageWise stops asking for the rest of the session.
+ *
+ * Note the SDK asks for one on its own: with a reasoning effort set and no
+ * `reasoningSummary`, `@ai-sdk/openai` sends `summary: "detailed"`. Only an
+ * explicit `null` sends none, so that is what the fallback sets.
+ */
+let reasoningSummaryRefused = false;
+
+export function __resetReasoningSummaryForTests(): void {
+  reasoningSummaryRefused = false;
+}
+
+/** A 400 refusing the reasoning summary (or asking for organization verification). */
+export function isReasoningSummaryRefusal(error: unknown): boolean {
+  if (!APICallError.isInstance(error) || error.statusCode !== 400) return false;
+  const said = `${error.message} ${error.responseBody ?? ""}`;
+  return /reasoning[\s._-]*summar|organi[sz]ation[^"]{0,40}verif/i.test(said);
+}
+
+function withoutReasoningSummary(params: LanguageModelV4CallOptions): LanguageModelV4CallOptions {
+  const openai = (params.providerOptions?.openai ?? {}) as Record<string, unknown>;
+  if (openai.reasoningSummary === null) return params;
+  return { ...params, providerOptions: { ...params.providerOptions, openai: { ...openai, reasoningSummary: null } as never } };
+}
+
+/** Whether the request carries a summary: asked for, or the SDK's default with an effort set. */
+function asksReasoningSummary(params: LanguageModelV4CallOptions): boolean {
+  const asked = (params.providerOptions?.openai as Record<string, unknown> | undefined)?.reasoningSummary;
+  if (asked === null) return false;
+  if (asked !== undefined) return true;
+  return params.reasoning !== undefined && params.reasoning !== "none" && params.reasoning !== "provider-default";
+}
+
+/**
+ * Retries a call once without `reasoningSummary` when OpenAI refuses it, and
+ * remembers the refusal for the session so later calls do not ask again.
+ */
+export const reasoningSummaryFallback: LanguageModelV4Middleware = {
+  specificationVersion: "v4",
+  transformParams: async ({ params }) => (reasoningSummaryRefused ? withoutReasoningSummary(params) : params),
+  wrapGenerate: async ({ doGenerate, params, model }) => {
+    try {
+      return await doGenerate();
+    } catch (error) {
+      if (!asksReasoningSummary(params) || !isReasoningSummaryRefusal(error)) throw error;
+      reasoningSummaryRefused = true;
+      return model.doGenerate(withoutReasoningSummary(params));
+    }
+  },
+  wrapStream: async ({ doStream, params, model }) => {
+    try {
+      return await doStream();
+    } catch (error) {
+      if (!asksReasoningSummary(params) || !isReasoningSummaryRefusal(error)) throw error;
+      reasoningSummaryRefused = true;
+      return model.doStream(withoutReasoningSummary(params));
+    }
+  },
+};
+
+/** What PageWise sets on the Responses API. */
+type OpenAiCallOptions = {
+  store: false;
+  reasoningSummary?: "auto";
+  promptCacheKey?: string;
+  promptCacheRetention?: "24h";
+};
+
+/**
  * Per-call provider options (v36). On the Responses API, `store: false`: by
  * default OpenAI keeps the conversation on its servers, and PageWise sends
  * nothing anywhere it does not have to. The SDK then asks for reasoning as
  * encrypted content so it can be passed between a run's steps.
+ *
+ * With "Think longer" on, a reasoning summary is asked for (`"auto"`), so the
+ * reasoning fold has something to show — unless OpenAI refused one earlier in
+ * the session (`reasoningSummaryFallback`). With a document's `promptCacheKey`
+ * (`promptCacheKeyFor`), requests about the same file share a cache, kept 24
+ * hours where the model's catalog entry says it can be.
  */
 export function providerOptionsFor(
   settings: OpenAiRouting,
-): { openai: { store: false } } | undefined {
-  return usesResponsesApi(settings) ? { openai: { store: false } } : undefined;
+  extra?: { promptCacheKey?: string },
+): { openai: OpenAiCallOptions } | undefined {
+  if (!usesResponsesApi(settings)) return undefined;
+  const openai: OpenAiCallOptions = { store: false };
+  if (settings.thinkingEnabled && !reasoningSummaryRefused && mayReason(settings.model)) {
+    openai.reasoningSummary = "auto";
+  }
+  if (extra?.promptCacheKey) {
+    openai.promptCacheKey = extra.promptCacheKey;
+    if (supportsCacheRetention(settings.model)) openai.promptCacheRetention = "24h";
+  }
+  return { openai };
+}
+
+/** A DeepSeek model reached through an OpenAI-compatible route, not the DeepSeek provider. */
+function isCompatDeepseek(settings: LlmSettings): boolean {
+  return settings.provider !== "deepseek" && isDeepseekModel(settings);
 }
 
 /**
- * The model for a connection: the Responses API for OpenAI itself (see
- * `usesResponsesApi`), Chat Completions for everything else.
+ * The model for a connection:
+ *
+ * - OpenAI itself: the Responses API (see `usesResponsesApi`), else Chat Completions.
+ * - DeepSeek: `@ai-sdk/deepseek`, which reads `reasoning_content` as reasoning
+ *   and replays it as DeepSeek's API requires within a tool-calling turn.
+ * - OpenRouter, Ollama and custom endpoints: `@ai-sdk/openai-compatible`, which
+ *   reads `reasoning_content` / `reasoning` deltas as reasoning too. The OpenAI
+ *   chat model's chunk schema dropped both, so these providers never showed any.
+ *
+ * Every one sends through `providerFetch` (Rust adds the key).
  */
 export function resolveModel(settings: LlmSettings = DEFAULT_SETTINGS): LanguageModel {
   const preset =
@@ -547,16 +544,35 @@ export function resolveModel(settings: LlmSettings = DEFAULT_SETTINGS): Language
   const baseURL = resolveBaseURL(settings);
 
   const modelId = settings.model?.trim() || preset?.defaultModel || "gpt-4o-mini";
+  // A stand-in the SDK puts in a header that is never sent: `modelFetch`
+  // drops it, and Rust adds the real key for the provider's host (39.0).
+  const apiKey = STORED_KEY_PLACEHOLDER;
+  const fetch = providerFetch(settings);
 
-  const client = createOpenAI({
-    // A stand-in the SDK puts in a header that is never sent: `providerFetch`
-    // drops it, and Rust adds the real key for the provider's host (39.0).
-    apiKey: STORED_KEY_PLACEHOLDER,
-    baseURL,
-    fetch: providerFetch(settings),
+  if (settings.provider === "deepseek") {
+    return createDeepSeek({ apiKey, baseURL, fetch }).chat(modelId);
+  }
+
+  if (settings.provider !== "openai") {
+    const compatDeepseek = isCompatDeepseek(settings);
+    return createOpenAICompatible({
+      name: settings.provider,
+      apiKey,
+      baseURL,
+      fetch,
+      includeUsage: true,
+      ...(compatDeepseek
+        ? { transformRequestBody: (args: Record<string, unknown>) => applyDeepseekCompatReasoning(settings, args) }
+        : {}),
+    }).chatModel(modelId);
+  }
+
+  const client = createOpenAI({ apiKey, baseURL, fetch });
+  if (!usesResponsesApi(settings)) return client.chat(modelId);
+  return wrapLanguageModel({
+    model: client.responses(modelId) as LanguageModelV4,
+    middleware: reasoningSummaryFallback,
   });
-
-  return usesResponsesApi(settings) ? client.responses(modelId) : client.chat(modelId);
 }
 
 /** Minimal valid JPEG for scan-model connectivity checks. */

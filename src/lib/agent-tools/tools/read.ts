@@ -5,6 +5,7 @@ import { waitForDocumentExtraction } from "../../load-document";
 import { pageForLabel } from "../../page-labels";
 import * as R from "../reading";
 import type { ReadBudget } from "../reading";
+import { readToModelOutput } from "../model-output";
 
 import { docCache } from "../../doc-cache";
 import { buildKnowledgeGraph, pageCrossRefHints } from "../../../document/knowledge-graph";
@@ -26,6 +27,20 @@ export interface ReadPage {
   /** No words: "empty" (nothing on it), "scan-limit" (the run's scans are spent), "index-failed". */
   status?: "empty" | "scan-limit" | "index-failed";
   reason?: string;
+  /**
+   * Characters on the page the reader cannot see (white on white, off the page,
+   * zero-size), when the page-text payload reports them (`hiddenTextChars`).
+   */
+  hiddenTextChars?: number;
+}
+
+/**
+ * The page-text payload's count of text invisible to the reader, when the
+ * extractor reports one. Read defensively: older payloads have no such field.
+ */
+export function hiddenTextCharsOf(page: unknown): number | undefined {
+  const n = (page as { hiddenTextChars?: unknown } | undefined)?.hiddenTextChars;
+  return typeof n === "number" && Number.isFinite(n) && n > 0 ? Math.round(n) : undefined;
 }
 
 /**
@@ -83,7 +98,7 @@ export function createReadTool(
       "Returns each page's words, and `next` when there is more to continue from.",
     inputSchema: z.object({
       pages: z
-        .union([z.number().int().min(1), z.string().min(1), z.array(z.number().int().min(1)).min(1)])
+        .union([z.number().int().min(1), z.string().min(1), z.array(z.coerce.number().int().min(1)).min(1)])
         .optional()
         .describe('Sheet numbers, as the tools number them: 12, "12-15" or "3, 7, 12-15"'),
       label: z.string().min(1).optional().describe('A page as printed on it, e.g. "xiv"'),
@@ -92,8 +107,8 @@ export function createReadTool(
         .min(1)
         .optional()
         .describe("A heading from outline; with pages, the one at that page when several share the title"),
-      offset: z.number().int().min(0).optional().describe("Characters to skip on the first page (from `next`)"),
-      maxChars: z
+      offset: z.coerce.number().int().min(0).optional().describe("Characters to skip on the first page (from `next`)"),
+      maxChars: z.coerce
         .number()
         .int()
         .min(1_000)
@@ -102,6 +117,8 @@ export function createReadTool(
         .describe(`Most characters to return (default ${DEFAULT_READ_CHARS})`),
     }),
     contextSchema: R.docToolContextSchema,
+    // The model reads pages as plain text: headers and the words verbatim (model-output.ts).
+    toModelOutput: readToModelOutput,
     execute: R.bindToolExecute(
       () => budget.gen,
       async ({ pages, label, section, offset = 0, maxChars }, options, runGen) => {
@@ -208,9 +225,11 @@ export function createReadTool(
           chargeBudget(runGen, R.estimateTokens(slice));
           carried.push(page);
           carriedTexts.push({ page, text: slice });
+          const hiddenTextChars = hiddenTextCharsOf(docCache.getPages(path).find((p) => p.page === page));
           out.push({
             page,
             ...(printedAs ? { printedAs } : {}),
+            ...(hiddenTextChars ? { hiddenTextChars } : {}),
             text: slice,
             ...(complete ? {} : { complete: false }),
             ...(read.source === "ocr" || read.source === "vision" ? { source: read.source } : {}),

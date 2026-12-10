@@ -77,13 +77,18 @@ export class PagewiseChatTransport<
       { convertToModelMessages, toUIMessageStream, experimental_createSteering },
       { validateChatMessagesForSend },
       { resolveStreamingTransform },
+      { clearLookImages },
     ] = await Promise.all([
       this.resolveAgent(),
       this.resolveProvider(),
       import("ai"),
       import("./validate-chat-messages"),
       import("./stream-transform"),
+      import("./agent-tools/tools/look"),
     ]);
+    // An image the last run's `look` attached is that run's: on the Responses API it rides
+    // in the tool result (look.ts), and history must not carry it into this one.
+    clearLookImages();
     const validatedMessages = await validateChatMessagesForSend({
       messages,
       provider,
