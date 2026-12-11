@@ -962,6 +962,18 @@ export function unstatedQuantities(claim: string, context: string): Quantity[] {
 const LOSS_WORD_RE = /\b(?:loss(?:es)?|lost|deficit)\b|亏损|净亏/i;
 const PROFIT_WORD_RE = /\b(?:net\s+income|net\s+profit|net\s+earnings|profits?|earnings|income)\b|净利润|利润|盈利|净收益/i;
 
+/** A bare calendar year (v44): `2024` is when, not how much, so it has no sign (Codex on #229). */
+function bareYear(q: Quantity): boolean {
+  return (
+    q.kind === "" &&
+    (q.dimension === null || q.dimension === "date") &&
+    Number.isInteger(q.value) &&
+    q.value >= 1900 &&
+    q.value <= 2099 &&
+    /^\d{4}$/.test(q.text.trim())
+  );
+}
+
 /** The positive figures of `context` whose own clause names a profit and no loss (v44). */
 function profitFigures(context: string, ctx: readonly Quantity[]): Set<Quantity> {
   const out = new Set<Quantity>();
@@ -983,7 +995,7 @@ function profitFigures(context: string, ctx: readonly Quantity[]): Set<Quantity>
  * every match in the passage is a profit — "net income (loss)" is neither.
  */
 function lossStatedAsProfit(q: Quantity, claim: string, ctx: readonly Quantity[], profitIn: ReadonlySet<Quantity>): boolean {
-  if (profitIn.size === 0 || q.kind !== "" || q.value <= 0 || signedPositive(q.text)) return false;
+  if (profitIn.size === 0 || q.kind !== "" || q.value <= 0 || signedPositive(q.text) || bareYear(q)) return false;
   const clause = clauseOf(claim.normalize("NFKC"), q.text, q.start, q.end);
   if (!LOSS_WORD_RE.test(clause) || PROFIT_WORD_RE.test(clause)) return false;
   const matches = ctx.filter((c) => statedIn(q, [c]));

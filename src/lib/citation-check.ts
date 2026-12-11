@@ -504,7 +504,27 @@ function subjectProhibitionMismatch(claim: string, safeLocal: string): string[] 
   const verbs = prohibitedVerbs(safeLocal, m.index);
   if (verbs.length === 0 || !claimStatesVerb(claim, verbs)) return [];
   if (PROHIBITION_CONDITION_RE.test(safeLocal.slice(m.index))) return [];
+  if (permittedElsewhere(safeLocal, m.index, verbs)) return [];
   return [m[0]];
+}
+
+/** A permission in words (v44): "may", "is entitled to", 可以, 有权. */
+const PERMISSION_RE =
+  /\b(?:may|can|could|is\s+(?:permitted|entitled|allowed|free)\s+to|(?:has|have)\s+the\s+right\s+to)\b(?!\s+not\b)|(?<!不)(?:可以|有权|能够)/gi;
+
+/**
+ * Whether `text` grants one of `verbs` outside the prohibition's own clause
+ * (v44): "The Supplier may disclose information, but the Customer cannot".
+ * Which actor a claim means is not read from words, so a passage that both
+ * allows and forbids the verb is not judged (Codex on #229).
+ */
+function permittedElsewhere(text: string, at: number, verbs: readonly string[]): boolean {
+  const end = at + (/^[^,;.，。；]*/.exec(text.slice(at))?.[0].length ?? 0);
+  for (const p of text.matchAll(PERMISSION_RE)) {
+    if (p.index >= at && p.index < end) continue;
+    if (claimStatesVerb(text.slice(p.index, p.index + p[0].length + 40).split(/[,;.，。；]/)[0]!, verbs)) return true;
+  }
+  return false;
 }
 
 /** A negator in a claim and what follows it (v44). */

@@ -221,6 +221,11 @@ describe("a loss is not a profit (v44 P1-3)", () => {
     expect(u("公司净亏损500万元。", "公司净利润为500万元。")).toHaveLength(1);
   });
 
+  it("does not read a calendar year as a profit figure (Codex on #229)", () => {
+    const p = "Net income in 2024 was $3 million, with an operating loss of $5 million.";
+    expect(u("Operating loss in 2024 was $5 million.", p)).toEqual([]);
+    expect(e("Operating loss in 2024 was $5 million.", p, p)).toEqual([]);
+  });
   it("passes a loss the passage states, and a loss word about another figure", () => {
     expect(u("Net loss was $5 million.", "Net loss was $5 million.")).toEqual([]);
     expect(u("Net loss was $5 million.", "Net income (loss): $5 million")).toEqual([]);
@@ -348,6 +353,12 @@ describe("conditions restated with 'at', and each party's own property", () => {
   it("does not judge a 'shall not' clause with a named exception", () => {
     const p = "The Supplier shall not assign this Agreement except to an Affiliate.";
     expect(e("The Supplier may assign this Agreement to an Affiliate.", p, p)).toEqual([]);
+  });
+  it("does not judge a passage that allows the verb to one actor and forbids it to another (Codex on #229)", () => {
+    const p = "The Supplier may disclose information, but the Customer cannot disclose information.";
+    expect(e("The Supplier may disclose information.", p, p)).toEqual([]);
+    const zh = "供应商可以披露信息，但客户不能披露信息。";
+    expect(e("供应商可以披露信息。", zh, zh)).toEqual([]);
   });
   it("still flags a grant over an unconditional prohibition", () => {
     const p = "Neither party may assign this Agreement.";
