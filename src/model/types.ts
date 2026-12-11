@@ -1,5 +1,5 @@
 /**
- * The model configuration (v45): connections, and the roles that use them.
+ * The model configuration (44.0): connections, and the roles that use them.
  * Design and rules: docs/MODEL-CONFIG.md. No older shape is read.
  */
 

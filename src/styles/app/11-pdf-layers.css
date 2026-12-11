@@ -524,6 +524,17 @@
   border-color: var(--success);
 }
 
+/* The assistant's marks (45.0): the finding's violet, underlined in dashes, so
+   they never pass for the reader's own ink. */
+.pdf-mark-text.pdf-mark-assistant {
+  background: color-mix(in srgb, var(--finding) 22%, transparent);
+  box-shadow: inset 0 -1.5px 0 0 color-mix(in srgb, var(--finding) 80%, transparent);
+}
+.pdf-mark-region.pdf-mark-assistant {
+  border-style: dashed;
+  border-color: var(--finding);
+}
+
 .gutter-mark-colors {
   display: flex;
   align-items: center;

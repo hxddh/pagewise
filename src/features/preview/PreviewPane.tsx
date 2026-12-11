@@ -1,6 +1,7 @@
 import { openUrl } from "@tauri-apps/plugin-opener";
 import { ConfirmDialog } from "../../components/overlays/ConfirmDialog";
 import { Activity, memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
+import { registerSidebarAction } from "../../lib/preview-actions";
 import { useI18n } from "../../i18n";
 import { useToast } from "../../hooks/useToast";
 import {
@@ -240,6 +241,14 @@ function PreviewPaneInner({
   const targetNonceRef = useRef(0);
 
   const toggleThumbs = useCallback(() => setThumbsVisible((v) => !v), []);
+  // The assistant opens the sidebar on a tab the way the toolbar does (45.0).
+  useEffect(() => {
+    registerSidebarAction((tab) => {
+      setSidebarTab(tab);
+      setThumbsVisible(true);
+    });
+    return () => registerSidebarAction(null);
+  }, []);
   const toggleRegion = useCallback(() => setRegionMode((v) => !v), []);
   const handleRestorePlace = useCallback((place: { page: number; topFraction: number }) => {
     targetNonceRef.current += 1;

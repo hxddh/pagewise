@@ -96,4 +96,17 @@ describe("attachments beside a read", () => {
     const mark = (read.marks as MarkOut[])[0]!;
     expect(mark.note).toBe("worth comparing");
   });
+
+  it("keeps the assistant's own marks apart from the reader's (45.0)", async () => {
+    addMark(PATH, {
+      page: 2,
+      rects: [{ x: 0, y: 20, width: 10, height: 10 }],
+      text: "chosen by the assistant",
+      stamp: "",
+      origin: "assistant",
+    });
+    const read = await call(tools, "read", { pages: 2 });
+    expect((read.marks as MarkOut[]).map((m) => m.text)).toEqual([expect.stringMatching(/^z+/)]);
+    expect((read.assistantMarks as MarkOut[]).map((m) => m.text)).toEqual(["chosen by the assistant"]);
+  });
 });

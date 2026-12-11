@@ -44,6 +44,8 @@ export interface ReadAttachments {
   links?: PageLink[];
   /** Passages the reader marked, with their notes. Read-only. */
   marks?: MarkAttachment[];
+  /** Passages the assistant itself left marked with `show` (45.0): never the reader's. */
+  assistantMarks?: MarkAttachment[];
   /** Third-party PDF highlights, redlines, sticky notes, or filled form fields on the page. */
   annotations?: AnnotationAttachment[];
 }

@@ -161,6 +161,7 @@ function measure() {
     (generalSettings.match(/<PageTextCacheRow\b/g)?.length ?? 0) * (cacheRow.match(/className="settings-row"/g)?.length ?? 0) +
     (assistantSettings.match(/<RoleRow\b/g)?.length ?? 0) +
     (assistantSettings.match(/<PillRow\b/g)?.length ?? 0) +
+    (assistantSettings.match(/<ReaderNotesRow\b/g)?.length ?? 0) +
     Math.min(1, assistantSettings.match(/<ConnectionRow\b/g)?.length ?? 0);
 
   const scanKnobs = ["settings.localOcr", "settings.cloudReading"].filter((key) =>

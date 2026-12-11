@@ -46,13 +46,13 @@ const PROMPT_PREFIX_DIGESTS: Record<string, string> = {
   // System prompt 1,965 B + tools 4,369 B = 6,334 B, inside the 9,000 B gate.
   read: "Mu1tIWw-DW_-ootsJD6cX68E1opAjY9bPqPuS6JezmA",
   // v44: `in: ["record"]` with no query lists the whole record (`offset` pages
-  // it); `record` takes `withdraws` to strike out the assistant's own entry.
+  // it); `record` takes op `withdraw` to strike out the assistant's own entry.
   // Paid for by shorter param prose in both.
-  search: "pO4lExOXpY1kILazzXOOYB37uDH6qV2lK_jj3Wovu80",
+  search: "8qo6yWuLd_WzlC5YOj6hDL5NQaXAZvnzxFjwl_OISes",
   outline: "DywJ_jYodeNl-OiTCOx8lwAgPt5COZ4F1wed9S3-dpY",
   look: "I3hQWnrFiyMNDOGyqQtoZ6iJ072e5zpCoj63fTxsWgU",
-  show: "QX3XRiZ8cmG4LlYBh8gxw1lbnUgUmJc_uxdzXa-mQE8",
-  record: "6STgySB4fMK5Ilm19HfvRDV07bcYLGks_sIHRT3YFNY",
+  show: "0ln4KPHZ4trLc3rraeUuLk3Y1xKus07ATrkXx4Mtg9o",
+  record: "OI-Vm6BPK7Mt1gq9-SRgKb1AZ3BFvPF0DVMKeBbk1bA",
 };
 
 /**

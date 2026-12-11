@@ -141,7 +141,10 @@
       "red": "红色（风险）",
       "blue": "蓝色（疑问）",
       "green": "绿色（重点）"
-    }
+    },
+    "byAssistant": "助手",
+    "clearAssistant": "清除助手的标记",
+    "assistantCleared": "已清除助手的 {{count}} 处标记"
   },
   "gutter": {
     "label": "页边",
@@ -241,7 +244,9 @@
     "usageTokens": "输入 {{input}} · 输出 {{output}}",
     "usageCached": "缓存命中 {{tokens}}",
     "usageReasoning": "思考 {{tokens}}",
-    "usageIgnored": "此模型忽略了 {{feature}} 设置"
+    "usageIgnored": "此模型忽略了 {{feature}} 设置",
+    "activityMark": "在第 {{page}} 页标出原文",
+    "activityView": "调整了视图"
   },
   "empty": {
     "agentLead": "配置 AI 后即可分析文档",
@@ -444,7 +449,10 @@
     "setupAddScans": "添加 OpenRouter 识别扫描件",
     "setupAddScansConfirm": "添加并测试",
     "setupNoVisionModel": "OpenRouter 上没有能看图片的模型。",
-    "setupStart": "开始阅读"
+    "setupStart": "开始阅读",
+    "readerNotes": "关于你",
+    "readerNotesHint": "助手在每份文档的每次回答前都会读到：你的身份、代表哪一方、喜欢的回答方式。只有你能修改。",
+    "readerNotesPlaceholder": "例如：我代表承租方。用中文回答，适合时用表格。"
   },
   "commands": {
     "title": "命令面板",

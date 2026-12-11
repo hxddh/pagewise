@@ -27,7 +27,7 @@ import { PillRow } from "./PillRow";
  * caption, and the control. Anything that needs an explanation the caption
  * cannot carry (address, key, headers) lives behind a connection's Edit in
  * the Models card. Which model reads scans is the Models card's Scans role
- * (v45); reading them here or in the cloud, and the text that came of it,
+ * (44.0); reading them here or in the cloud, and the text that came of it,
  * stay in Reading.
  */
 interface GeneralSettingsProps {

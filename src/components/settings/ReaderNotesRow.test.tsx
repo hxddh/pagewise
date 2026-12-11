@@ -1,0 +1,42 @@
+// @vitest-environment jsdom
+import { act, cleanup, fireEvent, render, screen } from "@testing-library/react";
+import { afterEach, describe, expect, it, vi } from "vitest";
+
+const store = vi.hoisted(() => ({ notes: "I act for the tenant.", saved: [] as string[] }));
+vi.mock("../../lib/reader-notes", () => ({
+  MAX_READER_NOTES: 1200,
+  loadReaderNotes: async () => store.notes,
+  saveReaderNotes: async (text: string) => (store.saved.push(text), text),
+}));
+vi.mock("../../i18n", () => ({ useI18n: () => ({ t: (k: string) => k }) }));
+
+import { ReaderNotesRow } from "./ReaderNotesRow";
+
+afterEach(() => {
+  cleanup();
+  store.saved.length = 0;
+  vi.useRealTimers();
+});
+
+describe("the reader's notes in Settings (45.0)", () => {
+  it("shows what is kept, and saves what is written when the field is left", async () => {
+    render(<ReaderNotesRow />);
+    const field = (await screen.findByDisplayValue("I act for the tenant.")) as HTMLTextAreaElement;
+    expect(field.getAttribute("aria-describedby")).toBeTruthy();
+    fireEvent.change(field, { target: { value: "I act for the landlord." } });
+    fireEvent.blur(field);
+    expect(store.saved).toEqual(["I act for the landlord."]);
+  });
+
+  it("saves after a pause in typing, once", async () => {
+    render(<ReaderNotesRow />);
+    const field = await screen.findByDisplayValue("I act for the tenant.");
+    vi.useFakeTimers();
+    fireEvent.change(field, { target: { value: "Answer in English." } });
+    fireEvent.change(field, { target: { value: "Answer in English, briefly." } });
+    await act(async () => {
+      vi.advanceTimersByTime(700);
+    });
+    expect(store.saved).toEqual(["Answer in English, briefly."]);
+  });
+});

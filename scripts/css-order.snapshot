@@ -190,6 +190,8 @@ button.pages-read-chip:hover
 .record-none
 .record-marks
 .record-marks-title
+.record-marks-head
+.record-mark-origin
 .record-mark-list
 .record-mark
 .record-mark-row
@@ -391,6 +393,8 @@ button.pages-read-chip:hover
 .pdf-mark-region.pdf-mark-color-red
 .pdf-mark-region.pdf-mark-color-blue
 .pdf-mark-region.pdf-mark-color-green
+.pdf-mark-text.pdf-mark-assistant
+.pdf-mark-region.pdf-mark-assistant
 .gutter-mark-colors
 .gutter-color-dot
 .gutter-color-yellow

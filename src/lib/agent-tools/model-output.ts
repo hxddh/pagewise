@@ -90,6 +90,7 @@ export function renderReadText(output: Obj & { pages: unknown[] }): string {
     ["Cross-references", "crossRefs"],
     ["Links", "links"],
     ["Reader's marks", "marks"],
+    ["Your marks (left with show)", "assistantMarks"],
     ["Notes on the PDF", "annotations"],
   ] as const) {
     const l = line(label, output[key]);
@@ -150,6 +151,10 @@ export function readToModelOutput({ output }: { output: unknown }): ToolResultOu
 /** `toModelOutput` for `search`. */
 export function searchToModelOutput({ output }: { output: unknown }): ToolResultOutput {
   if (typeof output === "string") return asText(output);
+  // A checklist to run (45.0) is instructions and a numbered list: as text, line for line.
+  if (isObj(output) && typeof output.run === "string" && isObj(output.checklist)) {
+    return asText(`Checklist: ${String(output.checklist.name)} (${String(output.checklist.kind)})\n\n${output.run}`);
+  }
   if (isObj(output) && (Array.isArray(output.hits) || typeof output.error === "string")) {
     return asText(renderSearchText(output));
   }

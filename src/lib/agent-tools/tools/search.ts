@@ -16,6 +16,7 @@ import { searchToModelOutput } from "../model-output";
 import { listRecord } from "../../agent-record-context";
 import { cachedPlacement } from "../../finding-anchor-cache";
 import { placeFinding } from "../../finding-anchors";
+import { searchChecklists } from "../checklists";
 
 /**
  * Definition hits a search without an explicit `in: ["definition"]` returns at
@@ -72,19 +73,19 @@ export function createSearchTool(
 ) {
   return tool({
       description:
-        "Find words in the document: its text, notes written on the PDF, the reader's marks, the record, defined terms, and tables. " +
+        "Find words in the document's text, notes on the PDF, the reader's marks, the record, defined terms and tables. " +
         "Pass `query` or up to 5 `queries`; optionally narrow with `in` or `pages`. `truncated` means more hits exist. " +
-        "`in: [\"record\"]` with no query lists the whole record, newest first, with ids and trust; `offset` pages it.",
+        "`in: [\"record\"]` with no query lists the whole record, newest first, with ids and trust; `offset` pages it. " +
+        "`in: [\"checklist\"]` lists the reader's checklists; a query gets one to run.",
       inputSchema: z.object({
         query: z.string().min(1).optional(),
         queries: z
           .array(z.string().min(1))
           .min(1)
           .max(5)
-          .optional()
-          .describe("Up to 5 synonyms or terms to search in one call"),
+          .optional(),
         in: z
-          .array(z.enum(["text", "note", "mark", "record", "definition", "table"]))
+          .array(z.enum(["text", "note", "mark", "record", "definition", "table", "checklist"]))
           .min(1)
           .optional()
           .describe("Where to look (default everywhere)"),
@@ -98,7 +99,7 @@ export function createSearchTool(
           .min(1)
           .max(200)
           .optional()
-          .describe(`Max hits to return (default ${R.DEFAULT_SEARCH_HITS})`),
+          .describe(`Max hits (default ${R.DEFAULT_SEARCH_HITS})`),
         offset: z.coerce.number().int().min(0).optional(),
       }),
       contextSchema: R.docToolContextSchema,
@@ -107,6 +108,12 @@ export function createSearchTool(
       execute: R.bindToolExecute(
         () => budget.gen,
         async ({ query, queries, in: scope, pages: pageScope, maxResults = R.DEFAULT_SEARCH_HITS, offset }, options, runGen) => {
+          // The reader's checklists are not the document's: looked up apart (45.0).
+          if (scope?.includes("checklist")) {
+            const found = await searchChecklists(query ?? queries?.[0]);
+            chargeBudget(runGen, R.estimateTokens(JSON.stringify(found)));
+            return found;
+          }
           const path = R.activeDocPath(options);
           await waitForDocumentExtraction(path);
           const doc = R.requireLoadedDoc(path);

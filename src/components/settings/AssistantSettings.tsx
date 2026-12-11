@@ -1,4 +1,5 @@
 import { useEffect, useState } from "react";
+import { ReaderNotesRow } from "./ReaderNotesRow";
 import { useI18n } from "../../i18n";
 import { ensureCapabilities, ollamaRunningContext, resolveCapabilities } from "../../model/capabilities";
 import { ollamaContextWarning } from "../../model/context";
@@ -272,6 +273,9 @@ export function AssistantSettings({ onReindexDoc, onTestResult, onSaveError, ses
           onChange={(verbosity) => void option({ verbosity })}
         />
       )}
+
+      <div className="settings-card-divider" />
+      <ReaderNotesRow />
 
       <div className="settings-card-divider" />
       <h5 className="settings-subhead">{t("settings.connections")}</h5>

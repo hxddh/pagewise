@@ -74,11 +74,13 @@ export function toolActivityLabel(toolName: string, t: TranslateFn, input?: unkn
     case SHOW_TOOL: {
       // Its sentence names the page; while the input is still streaming there is none to name yet.
       const page = numArg(args.page);
+      if (toolName === SHOW_TOOL && page === undefined && (args.zoom || args.panel)) return t("agent.activityView");
       if (page === undefined) return t("agent.activityWorking");
+      if (toolName === SHOW_TOOL && args.mark === true) return t("agent.activityMark", { page });
       return t(toolName === LOOK_TOOL ? "agent.activityFigure" : "agent.activityShow", { page });
     }
     case RECORD_TOOL:
-      return t(args.withdraws ? "agent.activityWithdrawFinding" : "agent.activityNoteFinding");
+      return t(args.op === "withdraw" ? "agent.activityWithdrawFinding" : "agent.activityNoteFinding");
     default:
       return t("agent.activityWorking");
   }
@@ -121,13 +123,18 @@ export function toolStepLabel(
       const page = numArg(args.page);
       const label =
         page !== undefined
-          ? t(toolName === LOOK_TOOL ? "agent.activityFigure" : "agent.activityShow", { page })
-          : t("agent.toolWorking");
+          ? t(
+              toolName === LOOK_TOOL ? "agent.activityFigure" : args.mark === true ? "agent.activityMark" : "agent.activityShow",
+              { page },
+            )
+          : toolName === SHOW_TOOL && (args.zoom || args.panel)
+            ? t("agent.activityView")
+            : t("agent.toolWorking");
       return { label, key: `${toolName}:${page ?? "?"}:${numArg(args.figure) ?? ""}`, bucket, page };
     }
     case RECORD_TOOL:
-      return args.withdraws
-        ? { label: t("agent.activityWithdrawFinding"), key: `withdraw:${String(args.withdraws)}`, bucket }
+      return args.op === "withdraw"
+        ? { label: t("agent.activityWithdrawFinding"), key: `withdraw:${String(args.id)}`, bucket }
         : { label: t("agent.activityNoteFinding"), key: `record:${String(args.claim ?? "")}`, bucket };
     default:
       return { label: t("agent.toolWorking"), key: `other:${toolName}`, bucket: "other" };

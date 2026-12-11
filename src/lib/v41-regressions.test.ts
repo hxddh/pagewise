@@ -22,7 +22,7 @@ function run(text: string, x: number, y: number, width = 300, height = 12): Text
   return { text, rect: { x, y, width, height } };
 }
 
-describe("v41 regressions — WP2 step reasoning (v45: assistant `auto`)", () => {
+describe("v41 regressions — WP2 step reasoning (44.0: assistant `auto`)", () => {
   const connection = { id: "c_test", kind: "openai" as const, label: "OpenAI", baseURL: "https://api.openai.com/v1" };
   const role = { capabilities: resolveCapabilities(connection, "gpt-5.6") };
 

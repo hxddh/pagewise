@@ -40,7 +40,7 @@ import {
   placementsRevision,
   subscribePlacements,
 } from "../lib/finding-anchors";
-import { getMarks, marksAreStale, removeMark, restoreMark, type Mark } from "../lib/mark-store";
+import { getMarks, marksAreStale, removeAssistantMarks, removeMark, restoreMark, restoreMarks, type Mark } from "../lib/mark-store";
 import { useFindingPlacement } from "../hooks/useFindingPlacement";
 import { trustNeedsReader, trustOf, type Trust } from "../lib/finding-trust";
 import { findingsToCsv, findingsToJson } from "../lib/playbooks";
@@ -742,9 +742,32 @@ function MarksSection({
   // place, but only the reader can judge that, and the snapshot still says what
   // was marked.
   const stale = marksAreStale(path, stamp);
+  const assistantMarks = marks.filter((m) => m.origin === "assistant").length;
   return (
     <section className="record-marks" aria-label={t("preview.marks")}>
-      <h3 className="record-marks-title">{t("preview.marks")}</h3>
+      <div className="record-marks-head">
+        <h3 className="record-marks-title">{t("preview.marks")}</h3>
+        {/* What the assistant marked goes in one step, undoable (45.0). */}
+        {assistantMarks > 0 && (
+          <Button
+            variant="ghost"
+            size="sm"
+            className="record-mini-btn"
+            onClick={() => {
+              const removed = removeAssistantMarks(path);
+              if (removed.length > 0) {
+                toast?.showToast(t("marks.assistantCleared", { count: removed.length }), "default", {
+                  label: t("toast.undoAction"),
+                  // These marks back, not the latest change: the reader may have marked something since.
+                  onClick: () => restoreMarks(path, removed),
+                });
+              }
+            }}
+          >
+            {t("marks.clearAssistant")}
+          </Button>
+        )}
+      </div>
       {stale && <p className="mark-stale-note">{t("marks.staleFile")}</p>}
       <ul className="record-mark-list">
         {/* Added and deleted the same way the findings above are: the list is
@@ -769,6 +792,9 @@ function MarksSection({
                   onSelectMark ? onSelectMark(mark.page, mark.id) : onJumpToPage(mark.page)
                 }
               >
+                {mark.origin === "assistant" && (
+                  <span className="record-mark-origin">{t("marks.byAssistant")}</span>
+                )}
                 <span className="record-mark-text">
                   {mark.note || mark.text || t("marks.noText")}
                 </span>

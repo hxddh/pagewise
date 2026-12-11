@@ -65,6 +65,11 @@ export interface Mark {
   kind?: "text" | "region";
   /** Semantic highlight color; absent means default yellow (42.0). */
   color?: MarkColor;
+  /**
+   * Who made it (45.0): absent is the reader; "assistant" is a mark the
+   * assistant left with `show`. Drawn apart, listed apart, and cleared together.
+   */
+  origin?: "assistant";
   createdAt: number;
   /** The file's stamp when the mark was made — see `marksAreStale`. */
   stamp: string;
@@ -145,7 +150,8 @@ function isValidMark(value: unknown): value is Mark {
     Number.isFinite(m.createdAt) &&
     typeof m.stamp === "string" &&
     (m.kind === undefined || m.kind === "text" || m.kind === "region") &&
-    (m.color === undefined || (typeof m.color === "string" && VALID_MARK_COLORS.has(m.color)))
+    (m.color === undefined || (typeof m.color === "string" && VALID_MARK_COLORS.has(m.color))) &&
+    (m.origin === undefined || m.origin === "assistant")
   );
 }
 
@@ -353,6 +359,7 @@ export interface NewMark {
   stamp: string;
   kind?: "text" | "region";
   color?: MarkColor;
+  origin?: "assistant";
 }
 
 /** Add a mark and return it, or null when the document is already at its cap. */
@@ -374,10 +381,40 @@ export function addMark(path: string, input: NewMark): Mark | null {
     ...(input.color && input.color !== "yellow" && VALID_MARK_COLORS.has(input.color)
       ? { color: input.color }
       : {}),
+    ...(input.origin === "assistant" ? { origin: "assistant" as const } : {}),
   };
   recordUndoSnapshot(path, existing);
   mutate(path, [...existing, mark]);
   return mark;
+}
+
+/**
+ * Take away every mark the assistant left on a document, in one undoable step
+ * (45.0). Returns how many went; the reader's own marks stay.
+ */
+/** Clears the assistant's marks; returns them, so an undo can put back exactly these. */
+export function removeAssistantMarks(path: string): Mark[] {
+  const existing = getMarks(path);
+  const kept = existing.filter((m) => m.origin !== "assistant");
+  const removed = existing.filter((m) => m.origin === "assistant");
+  if (removed.length === 0) return [];
+  recordUndoSnapshot(path, existing);
+  mutate(path, kept);
+  return removed;
+}
+
+/**
+ * Put back marks taken away together, as one undoable step. Like `restoreMark`,
+ * it leaves every change made since alone, and skips a mark already back.
+ */
+export function restoreMarks(path: string, toRestore: readonly Mark[]): void {
+  if (marks.cached(path) === null) return;
+  const existing = getMarks(path);
+  const have = new Set(existing.map((m) => m.id));
+  const back = toRestore.filter((m) => !have.has(m.id)).slice(0, Math.max(0, MAX_MARKS_PER_DOC - existing.length));
+  if (back.length === 0) return;
+  recordUndoSnapshot(path, existing);
+  mutate(path, [...existing, ...back]);
 }
 
 export function setMarkColor(path: string, id: string, color: MarkColor): void {

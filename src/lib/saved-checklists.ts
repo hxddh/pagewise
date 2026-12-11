@@ -11,8 +11,7 @@
  * agent-native report (§3) would also live in. Small on purpose: a few lists,
  * each a few thousand characters, so it never needs paging or a settings row.
  */
-import { createAtomicStore } from "./atomic-store";
-import { createStoreRuntime } from "./json-store";
+import { readerContextStore } from "./reader-context-store";
 
 export interface SavedChecklist {
   id: string;
@@ -28,9 +27,8 @@ export const MAX_SAVED_CHECKLISTS = 12;
 /** Longest checklist kept, in characters — the parser reads 24 items anyway. */
 export const MAX_CHECKLIST_TEXT = 4_000;
 
-const STORE_PATH = "reader-context.json";
 const KEY = "checklists";
-const runtime = createStoreRuntime(() => createAtomicStore(STORE_PATH));
+const runtime = readerContextStore;
 
 /** A checklist's name: its first heading or line, without list or heading marks. */
 export function checklistName(text: string): string {

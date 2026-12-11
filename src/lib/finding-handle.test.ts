@@ -127,7 +127,7 @@ describe("resolveFindingId", () => {
 describe("record with replaces, given what the note printed", () => {
   const runTool = async (id: string, claim: string) => {
     const tool = createRecordTool();
-    return (await tool.execute!({ replaces: id, pages: [1], claim }, {
+    return (await tool.execute!({ op: "replace", id: id, pages: [1], claim }, {
       context: { defaultDocPath: PATH },
     } as never)) as { recorded: boolean; replaced?: string };
   };

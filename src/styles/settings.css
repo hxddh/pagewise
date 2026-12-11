@@ -187,6 +187,20 @@
   line-height: 1.5;
 }
 
+/* The reader's notes for the assistant (45.0): a label, its hint, and a few
+   lines to write in, full width. */
+.settings-notes {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-xs);
+}
+
+.settings-notes-input {
+  margin-top: var(--space-2xs);
+  resize: vertical;
+  min-height: 4.5em;
+}
+
 .settings-row-toggle input[type="checkbox"] {
   appearance: none;
   width: 36px;
