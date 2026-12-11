@@ -1830,6 +1830,7 @@ version = "0.0.0"
 dependencies = [
  "image",
  "lopdf",
+ "memchr",
  "pdf-inspector",
  "rayon",
  "serde",

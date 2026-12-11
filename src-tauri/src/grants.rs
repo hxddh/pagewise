@@ -553,8 +553,8 @@ mod tests {
         // A file opened before the restore ran is merged in: written.
         assert!(needs_rewrite(
             true,
-            &[a.clone()],
-            &merge_persisted(vec![a.clone()], &[b.clone()])
+            std::slice::from_ref(&a),
+            &merge_persisted(vec![a.clone()], std::slice::from_ref(&b))
         ));
         // Nothing on disk yet (first run, or migrated from the legacy store): written.
         assert!(needs_rewrite(false, &stored, &stored));
