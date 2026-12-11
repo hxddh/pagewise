@@ -6,7 +6,7 @@ vi.mock("../finding-anchors", async (orig) => {
   const { docCache } = await import("../doc-cache");
   return {
     ...real,
-    placeFinding: vi.fn(async (path: string, f: { pages: number[]; evidence: string }) => {
+    resolvePlacement: vi.fn(async (path: string, f: { pages: number[]; evidence: string }) => {
       const text = docCache.getPages(path).filter((p) => f.pages.includes(p.page)).map((p) => p.text).join(" ");
       if (!text.trim()) return { status: "unreadable" };
       return text.includes(f.evidence)
@@ -108,7 +108,7 @@ describe("a document closed while the assistant's evidence was checked (Codex on
     const { forgetFindings } = await import("../finding-store");
     const { loadFindings } = await import("../finding-store");
     await loadFindings(PATH);
-    vi.mocked(anchors.placeFinding).mockImplementationOnce(async () => {
+    vi.mocked(anchors.resolvePlacement).mockImplementationOnce(async () => {
       forgetFindings(PATH);
       return { status: "located", anchor: { page: 1, rects: [], bounds: { x: 0, y: 0, width: 1, height: 1 } } } as never;
     });
@@ -125,7 +125,7 @@ describe("a confirmation that lands while the assistant's evidence is read (Code
   it("still holds", async () => {
     const anchors = await import("../finding-anchors");
     const theirs = addFinding(PATH, { pages: [1], claim: "Rent due on the first.", evidence: "due on the first day", stamp: "s" })!;
-    vi.mocked(anchors.placeFinding).mockImplementationOnce(async () => {
+    vi.mocked(anchors.resolvePlacement).mockImplementationOnce(async () => {
       confirmFinding(PATH, theirs.id, true, "s");
       return { status: "located", anchor: { page: 1, rects: [], bounds: { x: 0, y: 0, width: 1, height: 1 } } } as never;
     });

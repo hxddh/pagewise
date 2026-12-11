@@ -138,7 +138,12 @@ export async function placeFinding(path: string, finding: Finding): Promise<Find
   return placement;
 }
 
-async function resolvePlacement(path: string, finding: Finding): Promise<FindingPlacement> {
+/**
+ * Where a finding would be placed, without caching it (v44): the record gate
+ * checks a draft that may never be written, and storing it left a
+ * `draft-…` entry per call and woke every placement subscriber.
+ */
+export async function resolvePlacement(path: string, finding: Finding): Promise<FindingPlacement> {
   const quote = finding.evidence.trim();
   if (!quote) return { status: "uncheckable" };
 

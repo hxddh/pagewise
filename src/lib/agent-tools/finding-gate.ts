@@ -1,5 +1,5 @@
 import { docCache } from "../doc-cache";
-import { placeFinding } from "../finding-anchors";
+import { resolvePlacement } from "../finding-anchors";
 import type { Finding } from "../finding-store";
 import { MIN_INDEX_CHARS } from "../page-text-merge";
 import { findingsLoaded } from "../finding-store";
@@ -44,7 +44,7 @@ export async function checkTraceable(
     stamp: draft.stamp,
     ...(draft.value?.trim() ? { value: draft.value.trim() } : {}),
   };
-  const placement = await placeFinding(path, probe).catch(() => null);
+  const placement = await resolvePlacement(path, probe).catch(() => null);
   if (placement?.status === "absent") {
     return {
       reason:

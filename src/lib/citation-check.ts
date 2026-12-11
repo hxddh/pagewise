@@ -38,8 +38,12 @@ import {
 } from "./citation-check-store";
 import { claimBefore, coCitationsBefore } from "./answer-tables";
 import { passageAround, tableSliceAround, type TableSlice } from "./passage";
-import { quantities, statedIn, unstatedQuantities } from "./quantities";
+import { isBareYear, prepareText, quantities, statedIn, unstatedQuantities, type Quantity } from "./quantities";
 import { locateAcrossOnPagesWithItems, locateOnPage } from "./struck-runs";
+
+/** Latin party roles a prohibition can name as its subject ("No Licensee shall", v44). */
+const ROLE_WORDS =
+  "buyers?|sellers?|purchasers?|suppliers?|licensors?|licensees?|lessors?|lessees?|landlords?|tenants?|borrowers?|lenders?|clients?|vendors?|customers?|providers?|contractors?|employers?|assignors?|assignees?";
 
 /**
  * Negation, exception, or reversal words that invert a legal/factual obligation
@@ -58,11 +62,30 @@ const REVISION_ACK_RE =
 
 /** Safe non-prohibitive uses of `no`/`not`/`without`/`无` stripped before clause negation checks (42.0). */
 const SAFE_CLAUSE_NEG_RE =
-  /\b(?:(?:(?:shall|must|will|may)\s+)?not\s+(?:(?:to\s+)?(?:exceed|surpass)|be\s+(?:more|greater|less|fewer|higher|lower|later|earlier)\s+than)|not\s+(?:only|merely|just|less\s+than|more\s+than|later\s+than|earlier\s+than|limited\s+to)|no\s+(?:later|less|more|fewer|earlier)\s+than|no\s+(?:further|additional)\s+(?:cost|charge|fee)|without\s+(?:limitation|limiting|prejudice|delay|prior\s+notice|charge))\b|无故障|不得(?:超过|低于|高于|少于|多于|晚于|早于)|不超过|不少于|不低于|不高于|不晚于|不限于|不止|不仅|无限制/gi;
+  /\b(?:(?:(?:shall|must|will|may)\s+)?not\s+(?:(?:to\s+)?(?:exceed|surpass)|be\s+(?:more|greater|less|fewer|higher|lower|later|earlier)\s+than)|not\s+(?:only|merely|just|less\s+than|more\s+than|later\s+than|earlier\s+than|limited\s+to)|no\s+(?:later|less|more|fewer|earlier)\s+than|no\s+(?:further|additional)\s+(?:cost|charge|fee)|without\s+(?:limitation|limiting|prejudice|delay|prior\s+notice|charge)|(?:cannot|can\s*not|can't|will\s+not|won't)\s+(?:[a-z]+\s+){0,3}?(?:more|less|fewer|greater|higher|lower|longer|later|earlier|sooner)\s+than|(?:in\s+no\s+event|under\s+no\s+circumstances)[^.;]{0,80}?\b(?:exceed|surpass|than)|not\s+(?:be\s+)?unreasonably\s+(?:withheld|delayed|conditioned|refused))\b|无故障|不(?:得|能|可|应)?(?:超过|低于|高于|少于|多于|晚于|早于)|不超过|不少于|不低于|不高于|不晚于|不限于|不止|不仅|无限制/gi;
 
 /** Hard prohibitive / exculpatory obligation predicates in a source clause (42.0). */
 const PROHIBITIVE_PREDICATE_RE =
   /\b(?:shall\s+not|must\s+not|may\s+not|will\s+not\s+be\s+liable|is\s+not\s+liable|are\s+not\s+liable|not\s+responsible|no\s+warranty|without\s+warranty|non[- ]refundable|is\s+prohibited|are\s+prohibited|strictly\s+forbidden|never\s+be\s+liable|exempt\s+from\s+liability|disclaims?\s+all\s+warrant(?:y|ies))\b|不得|严禁|禁止|不承担(?:任何)?(?:责任|义务|赔偿)|不予退还|不可退还|概不负责|免除(?:其)?(?:责任|义务)/i;
+
+/**
+ * Prohibitions put on the subject or the event rather than the verb (v44):
+ * "will not", "cannot", "Neither party may", "No party shall", "in no event",
+ * 不能 / 不可以 / 均不 / 在任何情况下…不. Looser than `PROHIBITIVE_PREDICATE_RE`
+ * ("cannot" also describes), so a claim is held to one only when it states
+ * the verb the prohibition governs (`prohibitedVerbs`).
+ */
+const SUBJECT_PROHIBITION_RE = new RegExp(
+  String.raw`\b(?:will\s+not|won't|cannot|can\s*not|can't|neither\s+(?:party|of\s+the\s+parties|the\s+\w+\s+nor\s+the\s+\w+)|no\s+(?:other\s+)?(?:party|parties|person|one|individual|entity|employee|member|director|officer|${ROLE_WORDS})|in\s+no\s+event|under\s+no\s+circumstances)\b|不能|不可以|不可(?!抗力|分割|或缺|避免|思议)|不应(?:当)?|均不|在任何情况下[^，。；;]{0,16}?不`,
+  "i",
+);
+
+/** A prohibition lifted by a condition in its own clause (v44): "cannot assign without consent", "not … until delivery". */
+const PROHIBITION_CONDITION_RE =
+  /\b(?:without|unless|except|other\s+than|until|before|prior\s+to|absent|save\s+(?:as|with))\b|未经|除非|除外|之前|以前|方可|才能/i;
+/** A claim that restates a conditional prohibition as its condition (v44): "only with consent", "on delivery", "must be in writing". */
+const CLAIM_CONDITION_RE =
+  /\b(?:only|if|unless|until|upon|on|after|once|when|following|provided|subject\s+to|requires?|required|must|needs?|with|consent|approval|permission|in\s+writing)\b|须|需|经|同意|批准|许可|方可|才|除非|以前|之前|后/i;
 
 /**
  * Idioms whose `no` / `not` / `without` negate nothing (v43): "at no extra
@@ -270,6 +293,58 @@ function tableColumnMismatch(claim: string, slice: TableSlice | null | undefined
   return reasons;
 }
 
+const YEAR_TOKEN_RE = /\b(?:FY\s*)?((?:19|20)\d{2})\b(?!\s*[-–/.]\s*\d)|((?:19|20)\d{2})\s*年(?!\s*\d{1,2}\s*月)/gi;
+/** A year written right after a figure (v44): "$10 million in 2024", "$8M for fiscal 2023" — not "in 2024 and 2023". */
+const YEAR_AFTER_FIGURE_RE =
+  /^\s*\)?\s*(?:in|for|during|as\s+of|at\s+the\s+end\s+of|by\s+the\s+end\s+of)\s+(?:the\s+)?(?:(?:fiscal|financial|calendar)\s+(?:year\s+)?|FY\s*|year\s+)?((?:19|20)\d{2})\b(?!\s*(?:,|and|or|to|through|-|–|\/)\s*(?:FY\s*)?(?:19|20)\d{2})/i;
+/** A year that opens the figure's clause (v44): "In 2024, revenue was $10 million", "2024年营业收入为1000万元". */
+const YEAR_BEFORE_FIGURE_RE =
+  /(?:\b(?:in|for|during)\s+(?:the\s+)?(?:(?:fiscal|financial|calendar)\s+(?:year\s+)?|FY\s*|year\s+)?((?:19|20)\d{2})\b|((?:19|20)\d{2})\s*年(?:度)?)([^\d.;:!?。；：\n]{0,40})$/i;
+/** Words that put a figure against another period, so the year before it is not its own (v44). */
+const YEAR_BREAK_RE =
+  /\b(?:and|or|from|than|versus|vs|compared|against|up|down|respectively|prior|previous|last|before|after|while|whereas)\b|较|比|相比|从|由|增长|下降|分别|而/i;
+
+/** The year `q` is bound to in `text` by the words beside it, or null (v44). */
+function boundYear(text: string, q: Quantity): string | null {
+  if (q.start === undefined || q.end === undefined) return null;
+  const after = YEAR_AFTER_FIGURE_RE.exec(text.slice(q.end, q.end + 48));
+  if (after) return after[1]!;
+  const before = YEAR_BEFORE_FIGURE_RE.exec(text.slice(Math.max(0, q.start - 72), q.start));
+  if (before && !YEAR_BREAK_RE.test(before[3] ?? "")) return before[1] ?? before[2]!;
+  return null;
+}
+
+/**
+ * A figure put in the wrong year in prose (v44): "$10 million in 2023" over
+ * "Revenue was $10 million in 2024 and $8 million in 2023". The table check
+ * reads columns; MD&A sentences pair a figure with a year by the words beside
+ * it. Held only when the claim names one year and binds the figure to it,
+ * and every place the passage states the figure binds it to another year the
+ * passage also names.
+ */
+function proseYearMismatch(claim: string, context: string, slice: TableSlice | null | undefined): string[] {
+  if (slice) return [];
+  const claimText = prepareText(claim);
+  const years = new Set([...claimText.matchAll(YEAR_TOKEN_RE)].map((m) => m[1] ?? m[2]!));
+  if (years.size !== 1 || /\brespectively\b|分别/i.test(claimText)) return [];
+  const [year] = [...years] as [string];
+  const claimQs = quantities(claim);
+  if (claimQs.some((q) => q.dimension === "date")) return [];
+  const ctxText = prepareText(context);
+  if (!ctxText.includes(year)) return [];
+  const ctxQs = quantities(context).filter((c) => c.start !== undefined && !isBareYear(c) && c.dimension !== "date");
+  const reasons: string[] = [];
+  for (const q of claimQs) {
+    if (isBareYear(q) || q.dimension === "clock" || q.dimension === "quarter") continue;
+    if (boundYear(claimText, q) !== year) continue;
+    const matches = ctxQs.filter((c) => statedIn(q, [c]));
+    if (matches.length === 0) continue;
+    const bound = matches.map((c) => boundYear(ctxText, c));
+    if (bound.every((y) => y !== null && y !== year)) reasons.push(`${q.text} (${bound[0]}, not ${year})`);
+  }
+  return reasons;
+}
+
 /**
  * Where one clause of a passage ends and the next begins (v43): a sentence
  * end, a semicolon, or a coordinated clause with a party of its own — "… of
@@ -312,12 +387,170 @@ function localClauseAroundQuote(passage: string, quote: string | null | undefine
 /** Catch claims that drop a hard prohibitive/exculpatory negation from the quoted clause (42.0). */
 function clauseNegationMismatch(claim: string, passage: string, quote: string | null | undefined): string[] {
   const local = localClauseAroundQuote(passage, quote);
-  const m = PROHIBITIVE_PREDICATE_RE.exec(local.replace(SAFE_CLAUSE_NEG_RE, " "));
-  if (!m) return [];
+  const safe = local.replace(SAFE_CLAUSE_NEG_RE, (x) => " ".repeat(x.length));
+  const m = PROHIBITIVE_PREDICATE_RE.exec(safe);
+  if (!m) return subjectProhibitionMismatch(claim, safe);
   if (claimNegates(claim)) return [];
   // "requires the Seller's consent" restates "shall not … without the Seller's consent" (v43).
   if (PROHIBITED_WITHOUT_CONSENT_RE.test(local) && CLAIM_REQUIRES_CONSENT_RE.test(claim.normalize("NFKC"))) return [];
   return [m[0]];
+}
+
+/** Words between a prohibition and the verb it governs (v44): modals, articles, the subject, "be". */
+const AUX_WORDS = new Set(
+  (
+    "shall will may must can could would should might be been being is are was were have has had to the a an any " +
+    "such ever also either each party parties other its their his her it they he she we you otherwise"
+  ).split(" "),
+);
+const CJK_MODAL = /^[得能可以应当会再予被均都]+/;
+/** An adverb between a modal and its verb ("shall not unreasonably withhold"), not `apply` / `rely`. */
+const isAdverb = (w: string) => w.length > 4 && /ly$/.test(w) && !/ply$/.test(w);
+const CJK_PREP = /^[对向就为与]/;
+
+/** Latin content words (lowercased) of `text`, as written. */
+function latinWords(text: string): string[] {
+  return [...text.toLowerCase().matchAll(/[a-z][a-z'-]*/g)].map((m) => m[0]);
+}
+
+/** Whether two words share a stem (v44): `assign` / `assignment`, `subcontract` / `subcontracting`. */
+function sameStem(a: string, b: string): boolean {
+  const n = Math.min(a.length, b.length);
+  if (n < 4) return a === b;
+  let k = 0;
+  while (k < n && a[k] === b[k]) k += 1;
+  return k >= Math.min(5, n) || (k >= 4 && k === n);
+}
+
+/**
+ * The verbs a prohibition at `at` in `text` governs (v44): the first content
+ * word after it, past modals, the subject and adverbs ("Under no circumstances
+ * may the Supplier subcontract" → subcontract); for Chinese, the two
+ * characters after it, or every pair after a preposition (均不对…承担).
+ */
+function prohibitedVerbs(text: string, at: number): string[] {
+  const rest = text.slice(at);
+  if (/^[\u4e00-\u9fff]/.test(rest)) {
+    const tail = rest.replace(/^在任何情况下[^，。；;]{0,16}?不|^(?:不能|不可以|不可|不应当?|均不)/, "").replace(CJK_MODAL, "");
+    const run = /^[\u4e00-\u9fff]{2,16}/.exec(tail)?.[0] ?? "";
+    if (!CJK_PREP.test(run)) return run.length >= 2 ? [run.slice(0, 2)] : [];
+    const pairs: string[] = [];
+    for (let i = 1; i + 2 <= run.length; i += 1) pairs.push(run.slice(i, i + 2));
+    return pairs;
+  }
+  const words = [...rest.matchAll(/[A-Za-z][A-Za-z'-]*/g)].map((m) => m[0]);
+  // The prohibition's own words.
+  const own = latinWords(rest.slice(0, (SUBJECT_PROHIBITION_RE.exec(rest)?.[0] ?? "").length)).length;
+  for (const w of words.slice(own, own + 8)) {
+    const lw = w.toLowerCase();
+    if (AUX_WORDS.has(lw) || isAdverb(lw) || /^[A-Z]/.test(w)) continue;
+    return lw.length >= 3 ? [lw] : [];
+  }
+  return [];
+}
+
+/** Whether `claim` states one of `verbs` (v44). */
+function claimStatesVerb(claim: string, verbs: readonly string[]): boolean {
+  const norm = claim.normalize("NFKC");
+  if (verbs.some((v) => /[\u4e00-\u9fff]/.test(v))) return verbs.some((v) => norm.includes(v));
+  const words = latinWords(norm);
+  return verbs.some((v) => words.some((w) => sameStem(v, w)));
+}
+
+/**
+ * A claim that states as allowed what the clause prohibits on its subject
+ * (v44): "Either party may assign" over "Neither party may assign". Only when
+ * the claim states the governed verb, does not negate, and — when the
+ * prohibition carries a condition ("without consent", "until delivery") —
+ * does not restate that condition.
+ */
+function subjectProhibitionMismatch(claim: string, safeLocal: string): string[] {
+  const m = SUBJECT_PROHIBITION_RE.exec(safeLocal);
+  if (!m) return [];
+  if (claimNegates(claim)) return [];
+  const verbs = prohibitedVerbs(safeLocal, m.index);
+  if (verbs.length === 0 || !claimStatesVerb(claim, verbs)) return [];
+  const after = safeLocal.slice(m.index);
+  if (PROHIBITION_CONDITION_RE.test(after) && CLAIM_CONDITION_RE.test(claim.normalize("NFKC"))) return [];
+  return [m[0]];
+}
+
+/** A negator in a claim and what follows it (v44). */
+const CLAIM_NEGATOR_RE =
+  /\b(?:not|never|cannot|can't|won't|wouldn't|shouldn't|mustn't|isn't|aren't|doesn't|don't|didn't|wasn't|weren't)\b|\bnon-?([a-z]{4,})\b|(?:不得|不能|不可以|不可|不应当?|不会|不需要?|不必|无权|禁止|严禁)(?!抗力|分割|或缺|避免|思议|超过|低于|高于|少于|多于|晚于|早于)([\u4e00-\u9fff]{2,8})/gi;
+/** A claim negation that states an exception rather than a flat denial (v44): "may not sublet without consent". */
+const CLAIM_EXCEPTION_RE =
+  /\b(?:without|unless|except|other\s+than|until|absent|before|prior\s+to|beyond|only)\b|未经|除非|除外|之前|以前|仅|只/i;
+/** A source clause that limits what it allows (v44): "may disclose only to auditors", "if", "subject to". */
+const CLAUSE_LIMIT_RE =
+  /\b(?:only|solely|exclusively|if|provided|subject\s+to|upon|unless|except|until|with(?:\s+the)?\s+[\w']+\s+(?:consent|approval|permission))\b|仅|只|须|需|经|方可|除非|除外/i;
+
+/**
+ * The verb a claim negates (v44): the first content word after `not`, past
+ * auxiliaries and adverbs, with the content words that follow it.
+ */
+function negatedPhrase(m: RegExpExecArray, claim: string): { verb: string; rest: string[]; text: string } | null {
+  if (m[2]) {
+    const tail = m[2].replace(CJK_MODAL, "");
+    const verb = tail.slice(0, 2);
+    return tail.length >= 2 ? { verb, rest: [], text: `${m[0].slice(0, m[0].length - m[2].length)}${verb}` } : null;
+  }
+  if (m[1]) return { verb: m[1].toLowerCase(), rest: [], text: m[0] };
+  const after = claim.slice(m.index + m[0].length);
+  const words = (/^[^.;,:!?]*/.exec(after)?.[0] ?? "").match(/[A-Za-z][A-Za-z'-]*/g) ?? [];
+  let k = 0;
+  while (k < words.length && (AUX_WORDS.has(words[k]!.toLowerCase()) || isAdverb(words[k]!.toLowerCase()))) k += 1;
+  const verb = words[k]?.toLowerCase();
+  if (!verb || verb.length < 4) return null;
+  const rest = words
+    .slice(k + 1, k + 7)
+    .map((w) => w.toLowerCase())
+    .filter((w) => w.length >= 4 && !AUX_WORDS.has(w));
+  return { verb, rest, text: `${m[0]} ${verb}` };
+}
+
+/**
+ * A claim that adds a negation its clause does not have (v44): "Employees may
+ * not disclose information" over "Employees may disclose information", "not
+ * transferable" over "transferable". Held only when the clause states the
+ * negated verb with no negation and no limit of its own ("only", "if"), every
+ * other content word the claim negates is in the passage, and nowhere in the
+ * passage is that verb or its object negated — a passage that says so in
+ * another sentence supports the claim.
+ */
+function negationAddedMismatch(claim: string, passage: string, quote: string | null | undefined): string[] {
+  const local = localClauseAroundQuote(passage, quote);
+  const localScan = local.normalize("NFKC").replace(CLAIM_NEG_IDIOM_RE, " ");
+  if (CLAIM_NEG_RE.test(localScan) || ELIDED_NEGATION_RE.test(localScan) || CLAUSE_LIMIT_RE.test(localScan)) {
+    ELIDED_NEGATION_RE.lastIndex = 0;
+    return [];
+  }
+  ELIDED_NEGATION_RE.lastIndex = 0;
+  const normClaim = claim.normalize("NFKC").replace(CLAIM_NEG_IDIOM_RE, (x) => " ".repeat(x.length));
+  if (CLAIM_EXCEPTION_RE.test(normClaim) || REVISION_ACK_RE.test(normClaim)) return [];
+  const localWords = latinWords(local);
+  const passageWords = latinWords(passage);
+  const sentences = passage.normalize("NFKC").split(/[.;!?。；！？\n]+/);
+  for (const m of normClaim.matchAll(CLAIM_NEGATOR_RE)) {
+    const phrase = negatedPhrase(m, normClaim);
+    if (!phrase) continue;
+    const cjk = /[\u4e00-\u9fff]/.test(phrase.verb);
+    const inClause = cjk ? local.includes(phrase.verb) : localWords.some((w) => sameStem(phrase.verb, w));
+    if (!inClause) continue;
+    if (!phrase.rest.every((w) => passageWords.some((p) => sameStem(w, p)))) continue;
+    // The passage negates the verb or its object elsewhere: the claim may rest on that sentence.
+    const touched = [phrase.verb, ...phrase.rest];
+    const negatedElsewhere = sentences.some((sent) => {
+      const scan = sent.replace(CLAIM_NEG_IDIOM_RE, " ");
+      if (!CLAIM_NEG_RE.test(scan) && !PROHIBITIVE_PREDICATE_RE.test(scan)) return false;
+      if (cjk) return touched.some((t) => sent.includes(t));
+      const ws = latinWords(sent);
+      return touched.some((t) => ws.some((w) => sameStem(t, w)));
+    });
+    if (negatedElsewhere) continue;
+    return [`${phrase.text.trim()} (negation added)`];
+  }
+  return [];
 }
 
 /** Catch upper/lower bound direction flips on the same stated quantity (42.0; v43: more bound phrases, permissive claims, deadlines). */
@@ -364,20 +597,85 @@ function isActiveObligationSubject(text: string, role: string): boolean {
   );
 }
 
-/** Catch active-voice obligation swaps between binary contractual counterparties (42.0). */
+/**
+ * The Chinese name of a Latin role and back (v44): a Chinese answer about an
+ * English contract says 买方 for "the Buyer". Only names with one reading.
+ */
+const ROLE_TRANSLATIONS: Readonly<Record<string, readonly string[]>> = {
+  buyer: ["买方"],
+  seller: ["卖方"],
+  purchaser: ["采购方"],
+  supplier: ["供应方"],
+  licensor: ["许可方"],
+  licensee: ["被许可方"],
+  lessor: ["出租人", "出租方"],
+  lessee: ["承租人", "承租方"],
+  landlord: ["出租人", "出租方"],
+  tenant: ["承租人", "承租方"],
+  borrower: ["借款人"],
+  lender: ["贷款人"],
+  assignor: ["转让方"],
+  assignee: ["受让方"],
+  "party a": ["甲方"],
+  "party b": ["乙方"],
+};
+function roleNames(role: string): string[] {
+  const out = [role, ...(ROLE_TRANSLATIONS[role] ?? [])];
+  for (const [latin, zh] of Object.entries(ROLE_TRANSLATIONS)) if (zh.includes(role)) out.push(latin);
+  return [...new Set(out)];
+}
+function anyActive(text: string, role: string): boolean {
+  return roleNames(role).some((name) => isActiveObligationSubject(text, name));
+}
+
+/** A party that owns or holds title (v44): "The Licensor owns all IP", 许可方享有…知识产权. */
+function ownsAfter(text: string, role: string): string | null {
+  const r = roleRe(role);
+  const m = /[\u4e00-\u9fff]/.test(role)
+    ? new RegExp(`${r}(?:[（(][^）)]{1,12}[）)])?\\s*(?:拥有|享有|保留)([^，。；;]{1,24})`).exec(text)
+    : new RegExp(
+        `\\b${r}\\b(?:\\s*\\([^)]{1,18}\\))?\\s+(?:(?:solely\\s+|exclusively\\s+)?owns|retains\\s+(?:all\\s+)?(?:ownership|title|rights?)|holds\\s+(?:all\\s+)?(?:title|ownership)|is\\s+the\\s+(?:sole\\s+|exclusive\\s+)?owner)\\b([^.;,]{1,60})`,
+        "i",
+      ).exec(text);
+  return m ? m[1]! : null;
+}
+
+/** Whether two owned objects share a word (v44): "all IP" / "all IP in the Software". */
+function sameObject(a: string, b: string): boolean {
+  if (/[\u4e00-\u9fff]/.test(a + b)) {
+    for (let i = 0; i + 2 <= a.length; i += 1) if (/^[\u4e00-\u9fff]{2}$/.test(a.slice(i, i + 2)) && b.includes(a.slice(i, i + 2))) return true;
+    return false;
+  }
+  const bw = latinWords(b).filter((w) => w.length >= 2 && !AUX_WORDS.has(w) && w !== "all");
+  return latinWords(a).some((w) => w.length >= 2 && !AUX_WORDS.has(w) && w !== "all" && bw.some((x) => sameStem(w, x)));
+}
+
+/** Catch active-voice obligation swaps between binary contractual counterparties (42.0; v44: across languages, and ownership). */
 function roleSwapMismatch(claim: string, passage: string, quote: string | null | undefined): string[] {
   const local = localClauseAroundQuote(passage, quote);
   const normClaim = claim.normalize("NFKC");
   const normLocal = local.normalize("NFKC");
   for (const [a, b] of ROLE_PAIRS) {
-    const pA = isActiveObligationSubject(normLocal, a);
-    const pB = isActiveObligationSubject(normLocal, b);
+    const pA = anyActive(normLocal, a);
+    const pB = anyActive(normLocal, b);
     if (pA === pB) continue;
-    const cA = isActiveObligationSubject(normClaim, a);
-    const cB = isActiveObligationSubject(normClaim, b);
+    const cA = anyActive(normClaim, a);
+    const cB = anyActive(normClaim, b);
     if (cA === cB) continue;
     if (pA && cB) return [`role swap: ${b} vs ${a}`];
     if (pB && cA) return [`role swap: ${a} vs ${b}`];
+  }
+  // v44: who owns, held to the same object — "The Licensee owns all IP" over "The Licensor owns all IP".
+  for (const [a, b] of ROLE_PAIRS) {
+    const own = (text: string, role: string) => roleNames(role).map((n) => ownsAfter(text, n)).find((x) => x !== null) ?? null;
+    const pA = own(normLocal, a);
+    const pB = own(normLocal, b);
+    if ((pA === null) === (pB === null)) continue;
+    const cA = own(normClaim, a);
+    const cB = own(normClaim, b);
+    if ((cA === null) === (cB === null)) continue;
+    if (pA !== null && cB !== null && sameObject(cB, pA)) return [`role swap: ${b} vs ${a}`];
+    if (pB !== null && cA !== null && sameObject(cA, pB)) return [`role swap: ${a} vs ${b}`];
   }
   return [];
 }
@@ -447,7 +745,9 @@ export function evaluateClaimAgainstPassage(
   reasons.push(...unstatedQuantities(claim, numericContext).map((q) => q.text));
   reasons.push(...elidedNegationsMissingFromClaim(options.skipped, claim));
   reasons.push(...tableColumnMismatch(claim, options.tableSlice));
+  reasons.push(...proseYearMismatch(claim, numericContext, options.tableSlice));
   reasons.push(...clauseNegationMismatch(claim, passage, quote));
+  reasons.push(...negationAddedMismatch(claim, passage, quote));
   reasons.push(...boundDirectionMismatch(claim, passage, quote));
   reasons.push(...roleSwapMismatch(claim, passage, quote));
   const val = options.value?.trim();
