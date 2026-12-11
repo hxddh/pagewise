@@ -32,9 +32,12 @@ function subscribeKeyRevision(fn: () => void): () => void {
  */
 export function useModelConfig(): { config: ModelConfig; loaded: boolean; keyRevision: number } {
   const config = useSyncExternalStore(subscribeConfig, getModelConfig, getModelConfig);
+  // Its own snapshot: a first read that finds no file publishes the same
+  // EMPTY_CONFIG object the store started with, which `config` cannot see.
+  const loaded = useSyncExternalStore(subscribeConfig, modelConfigLoaded, modelConfigLoaded);
   const revision = useSyncExternalStore(subscribeKeyRevision, () => keyRevision, () => keyRevision);
   useEffect(() => {
     void loadModelConfig().then((c) => refreshKeyStates(c.connections));
   }, []);
-  return { config, loaded: modelConfigLoaded() || config.connections.length > 0, keyRevision: revision };
+  return { config, loaded: loaded || config.connections.length > 0, keyRevision: revision };
 }
