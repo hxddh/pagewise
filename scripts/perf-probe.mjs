@@ -406,7 +406,7 @@ async function openDocument(page) {
 }
 
 /** A page wired to the mocked shell, the model server and the dist server. */
-async function newPage(browser, { pdf, doc, appPort, modelPort, settings, files }) {
+async function newPage(browser, { pdf, doc, appPort, modelPort, models, files }) {
   const page = await browser.newPage({ viewport: { width: 1440, height: 900 }, deviceScaleFactor: 1 });
   const problems = [];
   page.on("pageerror", (e) => problems.push(String(e)));
@@ -415,17 +415,7 @@ async function newPage(browser, { pdf, doc, appPort, modelPort, settings, files 
     pdfB64: pdf.toString("base64"),
     doc,
     apiKey: "sk-perf",
-    files,
-    settings: settings ?? {
-      llm: {
-        version: 2,
-        activeProvider: "custom",
-        profiles: {
-          custom: { model: "perf-model", baseURL: `http://127.0.0.1:${modelPort}/v1`, connectionVerified: true },
-        },
-        apiKeys: { custom: "sk-perf" },
-      },
-    },
+    files: { "models.json": models ?? perfModels(modelPort), ...files },
   });
   await page.addInitScript((p) => {
     window.__HARNESS_OPEN_PATH__ = p;
@@ -433,6 +423,28 @@ async function newPage(browser, { pdf, doc, appPort, modelPort, settings, files 
   await page.goto(`http://127.0.0.1:${appPort}/`, { waitUntil: "load" });
   await installProbes(page);
   return { page, problems };
+}
+
+/**
+ * `models.json` with the local SSE server as an OpenAI-compatible connection
+ * that declares tools, and the assistant role on it (docs/MODEL-CONFIG.md).
+ */
+function perfModels(modelPort) {
+  return {
+    models: {
+      version: 1,
+      connections: [
+        {
+          id: "c_perf",
+          kind: "openai-compatible",
+          label: "Perf",
+          baseURL: `http://127.0.0.1:${modelPort}/v1`,
+          declared: { vision: false, tools: true, contextTokens: 128000, reasoningEfforts: [] },
+        },
+      ],
+      roles: { assistant: { connection: "c_perf", model: "perf-model", reasoning: "auto", verbosity: "auto" }, vision: null, quick: null },
+    },
+  };
 }
 
 // ---------------------------------------------------------------- scenarios
@@ -626,7 +638,7 @@ async function scenarioLongChat(browser, ctx) {
   }
   const { page, problems } = await newPage(browser, {
     ...ctx,
-    settings: ctx.settings,
+    models: ctx.models,
     files: { "pagewise-v3-chats.json": { [ctx.doc.path ?? "/perf/longchat.pdf"]: history } },
   });
   const out = {};
@@ -834,16 +846,7 @@ async function main() {
   const fixtures = await buildFixtures(browser);
   results.fixtures = fixtures.sizes;
 
-  const textSettings = {
-    llm: {
-      version: 2,
-      activeProvider: "custom",
-      profiles: {
-        custom: { model: "perf-model", baseURL: `http://127.0.0.1:${modelPort}/v1`, connectionVerified: true },
-      },
-      apiKeys: { custom: "sk-perf" },
-    },
-  };
+  const textModels = perfModels(modelPort);
 
   const readerDoc = {
     ...textDoc(120, "Reader 120"),
@@ -867,14 +870,14 @@ async function main() {
       doc: readerDoc,
       appPort,
       modelPort,
-      settings: textSettings,
+      models: textModels,
     });
     results.stages.search = await scenarioSearch(browser, {
       pdf: readFileSync(fixtures.searchPath),
       doc: searchDoc,
       appPort,
       modelPort,
-      settings: textSettings,
+      models: textModels,
     });
     const callsBeforeLongChat = modelLog.length;
     results.stages.longchat = await scenarioLongChat(browser, {
@@ -882,7 +885,7 @@ async function main() {
       doc: readerDoc,
       appPort,
       modelPort,
-      settings: textSettings,
+      models: textModels,
     });
     // The first request the question after 100 turns sends: its body is the
     // history the app chose to resend, which is what this budget is about.
@@ -896,7 +899,7 @@ async function main() {
       },
       appPort,
       modelPort,
-      settings: textSettings,
+      models: textModels,
     });
     results.stages.bm25 = await measureBm25();
     results.stages.largefile = await scenarioLargeFile(browser, {
@@ -904,7 +907,7 @@ async function main() {
       doc: scan,
       appPort,
       modelPort,
-      settings: textSettings,
+      models: textModels,
     });
   } finally {
     results.modelCalls = modelLog.length;
