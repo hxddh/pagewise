@@ -5,7 +5,8 @@ import { withClaim, type CitationCheck } from "./citation-check";
 import { extractCitations, extractMalformedCitations, hideOpenCitation, sentenceBefore } from "./citations";
 import { searchDocumentPages } from "./document-search";
 import { createDocumentStore } from "./json-store";
-import { stepReasoning } from "./llm";
+import { assistantReasoning } from "../model/policy";
+import { resolveCapabilities } from "../model/capabilities";
 import { passageAround } from "./passage";
 import { locateQuote } from "./quote-locate";
 import { quantities, unstatedQuantities } from "./quantities";
@@ -15,34 +16,20 @@ import {
   isUncitedFactualAnswer,
   replaceSentence,
 } from "./run-citation-check";
-import { agentPresetModels, visionPresetModels, type LlmSettings, type TextItemRect } from "./types";
+import type { TextItemRect } from "./types";
 
 function run(text: string, x: number, y: number, width = 300, height = 12): TextItemRect {
   return { text, rect: { x, y, width, height } };
 }
 
-describe("v41 regressions — WP1 custom provider presets", () => {
-  it("returns empty preset arrays for custom provider without throwing", () => {
-    expect(agentPresetModels("custom")).toEqual([]);
-    expect(visionPresetModels("custom")).toEqual([]);
-  });
-});
-
-describe("v41 regressions — WP2 stepReasoning", () => {
-  const settings: LlmSettings = {
-    provider: "openai",
-    model: "gpt-5.6",
-    apiKey: "sk-test",
-    thinkingEnabled: true,
-    connectionVerified: true,
-  };
+describe("v41 regressions — WP2 step reasoning (v45: assistant `auto`)", () => {
+  const connection = { id: "c_test", kind: "openai" as const, label: "OpenAI", baseURL: "https://api.openai.com/v1" };
+  const role = { capabilities: resolveCapabilities(connection, "gpt-5.6") };
 
   it("lowers reasoning only on blind pre-read steps and preserves full effort once evidence is in hand", () => {
-    expect(stepReasoning(settings, "high", 0, false, false)).toBe("low");
-    expect(stepReasoning(settings, "high", 1, false, false)).toBe("low");
-    expect(stepReasoning(settings, "high", 0, false, true)).toBe("high");
-    expect(stepReasoning(settings, "high", 2, false, true)).toBe("high");
-    expect(stepReasoning(settings, "high", 2, true, false)).toBe("high");
+    expect(assistantReasoning(role, "auto", { finalStep: false, hasEvidence: false })).toBe("low");
+    expect(assistantReasoning(role, "auto", { finalStep: false, hasEvidence: true })).toBe("high");
+    expect(assistantReasoning(role, "auto", { finalStep: true, hasEvidence: false })).toBe("high");
   });
 
   it("exempts resumable outline({ sections: true }) progress from stopWhenFor meta-tool termination", () => {

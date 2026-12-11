@@ -20,9 +20,13 @@ vi.mock("../pdf", async (orig) => ({
   ...(await orig<object>()),
   getPageGeometry: vi.fn(async () => ({ view: [0, 0, 800, 600] })),
 }));
-vi.mock("../settings", async (orig) => ({
-  ...(await orig<object>()),
-  loadSettings: vi.fn(async () => ({ provider: "openai", model: "gpt-4o" })),
+vi.mock("../../model/roles", async (importOriginal) => ({
+  ...(await importOriginal<object>()),
+  ensureRole: vi.fn(async () => ({ capabilities: { vision: true, tools: true } })),
+}));
+vi.mock("../../model/vision", async (importOriginal) => ({
+  ...(await importOriginal<object>()),
+  visionAvailable: vi.fn(async () => true),
 }));
 vi.mock("../preview-actions", () => ({ previewReveal: () => (order.calls.push("reveal"), true) }));
 vi.mock("../citation-check", () => ({

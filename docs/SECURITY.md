@@ -2,23 +2,23 @@
 
 ## API keys
 
-PageWise stores LLM API keys in the **operating system credential store**, not in the git repository:
+PageWise stores LLM API keys in the **operating system credential store**, never in the git repository and never in plain text:
 
 | Platform | Storage |
 |----------|---------|
-| macOS | Owner-only `0600` atomic vault (`api-keys.vault` inside `app_data_dir`, unreachable from `store_read_cmd`/`store_write_cmd`; legacy Login Keychain entries `api-key/{provider}` are migrated and deleted once on first read) |
+| macOS | Owner-only `0600` atomic vault (`api-keys.vault` inside `app_data_dir`, unreachable from `store_read_cmd`/`store_write_cmd`) |
 | Windows | Credential Manager (`pagewise` service, consolidated `api-keys-v2` vault) |
-| Linux | Secret Service (`pagewise` service, consolidated `api-keys-v2` vault, when available) |
+| Linux | Secret Service (`pagewise` service, consolidated `api-keys-v2` vault) |
 
-Implementation: `src-tauri/src/secrets.rs`, `src/lib/api-key-store.ts`.
+Implementation: `src-tauri/src/secrets.rs`, `src/model/keys.ts`. The design is in [MODEL-CONFIG.md](MODEL-CONFIG.md).
 
-### Fallback behavior
+### How a key is used
 
-Since 39.0 the stored key does not reach the webview. Model requests are made in Rust (`src-tauri/src/model_proxy.rs`), and since 40.0 each stored key is bound to its endpoint origin inside the credential vault itself (`origins` in `src-tauri/src/secrets.rs`), never for Ollama — rewriting `baseURL` in `settings.json` alone can no longer redirect a stored key to another host. Requests without a typed test key are also restricted to the provider's configured origin or built-in preset to prevent arbitrary SSRF targets through `model_request_cmd`. A key typed for a connection test before it is saved goes with that one request, wherever it points: the page holds it already, and a new custom endpoint has no saved address to check against. Incoming auth, cookie and hop-by-hop headers are dropped. Requests refresh `HTTPS_PROXY` / `ALL_PROXY` / `NO_PROXY` or the macOS / Windows proxy setting with a short TTL (`src-tauri/src/system_proxy.rs`, supporting CIDR and prefix-wildcard bypass rules, no PAC). The plaintext fallback below remains readable by the webview only when the OS credential store is unavailable.
+Keys are stored per connection (`c_` + 4–16 lowercase letters or digits), not per provider, and each is bound to the origin of the connection's base URL at the moment it is saved. Model requests are made in Rust (`src-tauri/src/model_proxy.rs`): a request may only go to the same origin as its connection's `baseURL` in `models.json`, a stored key is sent only when that origin is the one it was bound to, metadata and link-local hosts are always refused, and Ollama connections never carry a key. Changing a connection's base URL to another origin deletes its key, so the key has to be entered again. Every connection is saved before it is tested, so there is no request to an unsaved address. Incoming auth, cookie and hop-by-hop headers are dropped. Requests refresh `HTTPS_PROXY` / `ALL_PROXY` / `NO_PROXY` or the macOS / Windows proxy setting with a short TTL (`src-tauri/src/system_proxy.rs`, supporting CIDR and prefix-wildcard bypass rules, no PAC).
 
-If the keychain is unavailable — in practice Linux without a running Secret Service (no GNOME Keyring / KWallet daemon) — the app may temporarily persist the key **in plain text** in the local `settings.json` inside the Tauri app data directory, where the webview can read it and any process running as your user can too. The README's "never reaches the web view" applies to keys in the credential store, not to this fallback. This file is **never** committed to git (see `.gitignore`). Users should prefer environments where keychain access works.
+### When the credential store refuses a key
 
-The mirror is not a dead end: it is offered to the keychain again whenever Settings is opened, and after any later successful keychain write, and it is removed from disk once the keychain has read the key back (20.0 — before that, nothing ever re-offered, so a key that landed on disk once stayed there). A keychain holding a *different* key is never written over.
+In practice this is Linux without a running Secret Service (no GNOME Keyring / KWallet daemon). Since 44.0 the key is then kept **in memory for this session only**: the web view holds it and sends it with each request to that connection's origin, under the same origin rule as a stored key. Nothing is written to disk, Settings says the key is session-only, and it has to be entered again after a restart. Before 44.0 such a key was mirrored in plain text in `settings.json`; that file and the mirror are gone, and keys stored by earlier versions under provider names are neither read nor kept.
 
 ### Local files
 
@@ -35,7 +35,7 @@ Every JSON store the app keeps is written atomically — a temp file, `fsync`, r
 
 - PDF/image files (read from paths you choose)
 - Chat threads, one file per document (`chats/<id>.json`), with an index (`pagewise-v3-chats.json`) from document path to thread and from content fingerprint to path, so a renamed file keeps its conversation
-- Provider profiles without keys (`settings.json`, `preferences.json`)
+- Connections and model roles without keys (`models.json`), and preferences (`preferences.json`)
 - Recent files list (`recent.json`)
 - The documents you have granted (`granted-documents.list`, written and read only by Rust — see below)
 - The reader's marks (`marks.json`) and the record of findings (`findings.json`), each kept per document by path and content fingerprint, with each kept answer's full text in `finding-bodies/<id>.json` beside it

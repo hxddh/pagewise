@@ -70,24 +70,16 @@ vi.mock("../lib/pdf", () => ({
   VISION_QUALITY: 0.8,
 }));
 
-vi.mock("../lib/settings", () => ({
-  loadVisionSettings: vi.fn(async () => ({
-    provider: "openai",
-    model: "gpt-4o-mini",
-    apiKey: "sk-test",
-  })),
-}));
+/** The vision role `visionRole` answers with: null when nothing can see; `key: false` when its key is missing. */
+const vr = vi.hoisted(() => ({ current: { key: true } as { key: boolean } | null }));
 
-vi.mock("../lib/llm", () => ({
-  assertApiKeyForAgent: vi.fn((settings: { apiKey?: string }) => {
-    if (!settings.apiKey) throw new Error("no key");
+vi.mock("../model/vision", () => ({
+  visionRole: vi.fn(async () => vr.current),
+  assertRoleKey: vi.fn((role: { key?: boolean }) => {
+    if (!role.key) throw new Error("no key");
   }),
-  formatLlmError: vi.fn(() => "vision error detail"),
-}));
-
-vi.mock("../lib/vision-api", () => ({
-  generateVisionText: vi.fn(
-    (_s: unknown, _p: unknown, _b: unknown, opts?: { signal?: AbortSignal }) => {
+  readImage: vi.fn(
+    (_p: unknown, _image: unknown, opts?: { signal?: AbortSignal }) => {
       h.visionOpts.push({ ...(opts ?? {}) });
       if (h.visionMode.current === "immediate") {
         return Promise.resolve(h.visionText.current);
@@ -107,6 +99,11 @@ vi.mock("../lib/vision-api", () => ({
       });
     },
   ),
+}));
+
+vi.mock("../lib/llm-errors", async (orig) => ({
+  ...(await orig<object>()),
+  formatLlmError: vi.fn(() => "vision error detail"),
 }));
 
 vi.mock("../lib/index-events", () => ({
@@ -130,7 +127,6 @@ import { docCache } from "../lib/doc-cache";
 import { renderPageToJpegBytes } from "../lib/pdf";
 import { forgetIndexedPages } from "../lib/index-store";
 import { cancelQueuedOcr } from "../lib/ocr/ocr-service";
-import { loadVisionSettings } from "../lib/settings";
 import {
   cancelIndex,
   cancelReading,
@@ -191,11 +187,7 @@ beforeEach(() => {
   h.ocr.pages.clear();
   h.ocr.calls.length = 0;
   h.ocr.current.clear();
-  vi.mocked(loadVisionSettings).mockImplementation(async () => ({
-    provider: "openai",
-    model: "gpt-4o-mini",
-    apiKey: "sk-test",
-  }) as never);
+  vr.current = { key: true };
   setAutoIndexCap(DEFAULT_AUTO_INDEX_PAGES);
   setAgentScanCap(DEFAULT_AGENT_SCAN_PAGES);
   vi.clearAllMocks();
@@ -536,7 +528,7 @@ describe("local OCR first (14.0)", () => {
 
   it("goes on reading locally without an API key, and fails nothing", async () => {
     h.ocr.enabled = true;
-    vi.mocked(loadVisionSettings).mockImplementation(async () => ({ provider: "openai", model: "m", apiKey: "" }) as never);
+    vr.current = { key: false };
     const path = uniquePath();
     const doc = seed(path, 4);
     h.ocr.pages.set(1, readPoorly);
@@ -556,9 +548,7 @@ describe("local OCR first (14.0)", () => {
     // the chat model, and every unread page was a render and a request bound
     // to fail.
     h.ocr.enabled = true;
-    vi.mocked(loadVisionSettings).mockImplementation(
-      async () => ({ provider: "deepseek", model: "deepseek-v4-flash", apiKey: "k" }) as never,
-    );
+    vr.current = null;
     const path = uniquePath();
     const doc = seed(path, 3);
     h.ocr.pages.set(1, readPoorly);

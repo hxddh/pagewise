@@ -2,6 +2,10 @@ import { createOpenAI } from "@ai-sdk/openai";
 import { ToolLoopAgent } from "ai";
 import { describe, expect, it } from "vitest";
 import { systemMessageFor } from "./agent";
+import type { Connection, ConnectionKind } from "../model/types";
+
+const conn = (kind: ConnectionKind, baseURL: string): Connection => ({ id: "c_test", kind, label: kind, baseURL });
+const OPENAI = conn("openai", "https://api.openai.com/v1");
 
 function capturingFetch(bodies: string[]): typeof fetch {
   return (async (_url: string, init?: { body?: unknown }) => {
@@ -27,28 +31,29 @@ describe("prompt cache breakpoint", () => {
   const PROXY = "http://127.0.0.1:9/v1";
 
   it("leaves the system prompt plain on OpenAI's Responses API (v36)", () => {
-    expect(typeof systemMessageFor({ provider: "openai", model: "gpt-5.6" })).toBe("string");
+    expect(typeof systemMessageFor({ connection: OPENAI, model: "gpt-5.6" })).toBe("string");
+    expect(typeof systemMessageFor(null)).toBe("string");
   });
 
-  it("marks explicit promptCacheBreakpoint only for OpenAI GPT-5.6+ models on Chat Completions", () => {
-    const marked = systemMessageFor({ provider: "openai", model: "gpt-5.6", baseURL: PROXY });
+  it("marks explicit promptCacheBreakpoint where the catalog lists prompt-cache options, on Chat Completions", () => {
+    const marked = systemMessageFor({ connection: conn("openai", PROXY), model: "gpt-5.6" });
     expect(marked).toMatchObject({
       role: "system",
       providerOptions: { openai: { promptCacheBreakpoint: { mode: "explicit" } } },
     });
 
-    for (const model of ["gpt-4o-mini", "gpt-4.1-mini", "gpt-4o", "gpt-5", undefined]) {
-      expect(typeof systemMessageFor({ provider: "openai", model, baseURL: PROXY }), String(model)).toBe("string");
+    for (const model of ["gpt-4o-mini", "gpt-4.1-mini", "gpt-4o", "gpt-5", "unknown-model"]) {
+      expect(typeof systemMessageFor({ connection: conn("openai", PROXY), model }), model).toBe("string");
     }
 
-    for (const provider of ["deepseek", "openrouter", "ollama", "custom"] as const) {
-      expect(typeof systemMessageFor({ provider }), provider).toBe("string");
+    for (const kind of ["deepseek", "openrouter", "ollama", "openai-compatible"] as const) {
+      expect(typeof systemMessageFor({ connection: conn(kind, PROXY), model: "gpt-5.6" }), kind).toBe("string");
     }
   });
 
   it("leaves OpenRouter's caching to the request-body rewrite (v35)", () => {
     // The chat-completions converter never read the `cacheControl` keys this used to set.
-    expect(typeof systemMessageFor({ provider: "openrouter", model: "anthropic/claude-sonnet-4" })).toBe("string");
+    expect(typeof systemMessageFor({ connection: conn("openrouter", "https://openrouter.ai/api/v1"), model: "anthropic/claude-sonnet-4" })).toBe("string");
   });
 
   it("reaches the request body for GPT-5.6+ and omits it for gpt-4o-mini", async () => {
@@ -59,7 +64,7 @@ describe("prompt cache breakpoint", () => {
         baseURL: "http://127.0.0.1:9/v1",
         fetch: capturingFetch(bodies56),
       }).chat("gpt-5.6"),
-      instructions: systemMessageFor({ provider: "openai", model: "gpt-5.6", baseURL: PROXY }),
+      instructions: systemMessageFor({ connection: conn("openai", PROXY), model: "gpt-5.6" }),
       tools: {},
     });
     const res56 = await agent56.stream({ prompt: "hello" });
@@ -73,7 +78,7 @@ describe("prompt cache breakpoint", () => {
         baseURL: "http://127.0.0.1:9/v1",
         fetch: capturingFetch(bodies4o),
       }).chat("gpt-4o-mini"),
-      instructions: systemMessageFor({ provider: "openai", model: "gpt-4o-mini", baseURL: PROXY }),
+      instructions: systemMessageFor({ connection: conn("openai", PROXY), model: "gpt-4o-mini" }),
       tools: {},
     });
     const res4o = await agent4o.stream({ prompt: "hello" });

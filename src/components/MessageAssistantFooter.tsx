@@ -21,6 +21,7 @@ import { useToast } from "../hooks/useToast";
 import { stripDsmlToolMarkup } from "../lib/agent-loop-guards";
 import { getPageWiseMetadata, type PageWiseUIMessage } from "../lib/message-metadata";
 import { Button } from "./ui/Button";
+import { AnswerUsage } from "./AnswerUsage";
 import { hasAnswerTable, tablesToCsv, type CsvLabels } from "../lib/answer-tables";
 import { saveTextFile } from "../lib/save-markdown";
 
@@ -446,6 +447,8 @@ function MessageAssistantFooterInner({
           </p>
         )}
       </div>
+
+      {!live && <AnswerUsage metadata={metadata} />}
 
       <AnchoredMenu
         open={moreOpen && hasMore}

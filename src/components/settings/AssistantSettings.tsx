@@ -1,419 +1,306 @@
-import { useCallback, useEffect, useRef, useState } from "react";
-import { createPortal } from "react-dom";
+import { useEffect, useState } from "react";
 import { useI18n } from "../../i18n";
-import { useDebouncedSave, type SaveStatus } from "../../hooks/useDebouncedSave";
-import { formatLlmError, testConnection, testVisionConnection, validateModel } from "../../lib/llm";
+import { ensureCapabilities, ollamaRunningContext, resolveCapabilities } from "../../model/capabilities";
+import { ollamaContextWarning } from "../../model/context";
+import { keyState } from "../../model/keys";
+import { setAssistantOptions, setRoles } from "../../model/store";
 import {
-  loadLlmStore,
-  loadProviderSettings,
-  saveProviderProfile,
-  setActiveProvider,
-} from "../../lib/settings";
-import { isThinkingCapableModel } from "../../lib/model-capabilities";
-import {
-  agentPresetModels,
-  DEFAULT_SETTINGS,
-  defaultVisionModel,
-  PROVIDER_PRESETS,
-  visionPresetModels,
-  type LlmSettings,
-  type ProviderId,
-  type ProviderProfile,
-} from "../../lib/types";
-import { ApiKeyField } from "./ApiKeyField";
-import { ModelSelect } from "./ModelSelect";
-import { ProviderGrid } from "./ProviderGrid";
+  boundRole,
+  VISION_OFF,
+  type Connection,
+  type ModelCapabilities,
+  type ModelConfig,
+  type ReasoningChoice,
+  type RoleBinding,
+  type RoleChoice,
+  type RoleId,
+  type Verbosity,
+} from "../../model/types";
+import { useModelConfig } from "../../model/use-model-config";
 import { Button } from "../ui/Button";
-import { Field, Input } from "../ui/Field";
+import { StatusLine } from "../ui/StatusLine";
+import { AddConnectionForm, ConnectionEditor } from "./ConnectionEditor";
+import { capabilityDetail, capabilitySources, capabilityTags, unusableFor } from "./model-choice";
+import { PillRow } from "./PillRow";
+import { RolePicker } from "./RolePicker";
 
-/**
- * The assistant, once it is configured.
- *
- * Three rows (37.0). The model is chosen for the reader from the provider's
- * preset table — the row says so and offers "Change" for the reader who wants
- * a specific one. Thinking longer, where the model can, is a visible switch:
- * it is a cost the reader decides. The connection — provider, key, endpoint and
- * the connection test — is one row that says who it connects to and whether a
- * key is saved; it was "Advanced", subtitled with a URL, and held four other
- * things. The scan model is drawn in the Reading group, beside the control
- * that sends pages to it (`scanModelSlot`), but stays saved with the provider
- * profile it belongs to. Switching a provider *is* using it: 18.0 removed the
- * "Set active" step that made editing and using two different things.
- */
 interface AssistantSettingsProps {
-  onLlmSettingsSaved?: () => void;
+  /** The scan model changed: pages already read by the old one may be read again. */
   onReindexDoc?: () => void;
-  onApiReady?: () => void;
   onTestResult?: (message: string, ok: boolean) => void;
   onSaveError?: () => void;
-  onRefreshConnection?: () => void;
-  plaintextKeysOnDisk?: boolean;
-  /** Where the Reading group wants the scan model drawn; null draws nothing. */
-  scanModelSlot?: HTMLElement | null;
+  /** Some API key lives in memory only this session (the OS store refused it). */
+  sessionOnlyKeys?: boolean;
 }
 
-function visionModelOf(profile: ProviderProfile | undefined, provider: ProviderId): string {
-  return (
-    profile?.visionModel?.trim() ||
-    (provider !== "custom" ? defaultVisionModel(provider as Exclude<ProviderId, "custom">) : "")
-  );
-}
+type T = (key: string, vars?: Record<string, string | number>) => string;
 
-export function AssistantSettings({
-  onLlmSettingsSaved,
-  onReindexDoc,
-  onApiReady,
-  onTestResult,
-  onSaveError,
-  onRefreshConnection,
-  plaintextKeysOnDisk = false,
-  scanModelSlot = null,
-}: AssistantSettingsProps) {
-  const { t } = useI18n();
-  const [loaded, setLoaded] = useState(false);
-  const [activeProvider, setActiveProviderId] = useState<ProviderId>(DEFAULT_SETTINGS.provider);
-  const [settings, setSettings] = useState<LlmSettings>(DEFAULT_SETTINGS);
-  const [visionModel, setVisionModel] = useState("");
-  const [apiKeyDraft, setApiKeyDraft] = useState("");
-  const [apiKeyTouched, setApiKeyTouched] = useState(false);
-  const [dirty, setDirty] = useState(false);
-  const [saveStatus, setSaveStatus] = useState<SaveStatus>("idle");
-  const [testing, setTesting] = useState(false);
-  const [error, setError] = useState<string | null>(null);
-  const [modelOpen, setModelOpen] = useState(false);
-  const [connectionOpen, setConnectionOpen] = useState(false);
-  const [customModel, setCustomModel] = useState(false);
-  const [customVisionModel, setCustomVisionModel] = useState(false);
-  const lastPersistedVisionRef = useRef<string | null>(null);
-
-  const applyLoaded = useCallback((next: LlmSettings, nextVision: string) => {
-    setSettings(next);
-    setVisionModel(nextVision);
-    setApiKeyDraft("");
-    setApiKeyTouched(false);
-    setError(null);
-    const presets = next.provider !== "custom" ? agentPresetModels(next.provider) : [];
-    setCustomModel(next.provider === "custom" || !presets.includes(next.model));
-    const visionPresets = next.provider !== "custom" ? visionPresetModels(next.provider) : [];
-    setCustomVisionModel(next.provider === "custom" || !visionPresets.includes(nextVision));
-    lastPersistedVisionRef.current = nextVision;
-  }, []);
-
+/** What a model on a connection can do: what is cached now, then what its sources say. */
+function useCapabilities(connection: Connection | undefined, model: string | undefined): ModelCapabilities | null {
+  const [caps, setCaps] = useState<ModelCapabilities | null>(null);
   useEffect(() => {
-    let cancelled = false;
-    void (async () => {
-      const store = await loadLlmStore();
-      const provider = store.activeProvider;
-      const loadedSettings = await loadProviderSettings(provider);
-      if (cancelled) return;
-      setActiveProviderId(provider);
-      applyLoaded(loadedSettings, visionModelOf(store.profiles[provider], provider));
-      setLoaded(true);
-    })();
-    return () => {
-      cancelled = true;
-    };
-  }, [applyLoaded]);
-
-  const handlePersisted = useCallback(
-    (saved: LlmSettings) => {
-      setSettings(saved);
-      setApiKeyTouched(false);
-      setApiKeyDraft("");
-      setDirty(false);
-      onLlmSettingsSaved?.();
-      onRefreshConnection?.();
-      if (lastPersistedVisionRef.current !== visionModel) {
-        lastPersistedVisionRef.current = visionModel;
-        onReindexDoc?.();
-      }
-    },
-    [visionModel, onLlmSettingsSaved, onReindexDoc, onRefreshConnection],
-  );
-
-  const { persistNow, markSaved } = useDebouncedSave({
-    settings,
-    visionModel,
-    apiKeyDraft,
-    apiKeyTouched,
-    loaded,
-    dirty,
-    onPersisted: handlePersisted,
-    onStatus: setSaveStatus,
-    onUnchanged: () => {
-      setDirty(false);
-      setSaveStatus("idle");
-    },
-  });
-
-  function patchSettings(patch: Partial<LlmSettings>) {
-    setSettings((s) => ({ ...s, ...patch, connectionVerified: false }));
-    setError(null);
-    setDirty(true);
-    setSaveStatus("idle");
-  }
-
-  async function switchProvider(next: ProviderId) {
-    if (next === settings.provider) return;
-    const saved = await persistNow();
-    if (!saved) {
-      setError(t("errors.saveFailed"));
-      onSaveError?.();
+    if (!connection || !model) {
+      setCaps(null);
       return;
     }
-    const loadedSettings = await setActiveProvider(next);
-    const store = await loadLlmStore();
-    applyLoaded(loadedSettings, visionModelOf(store.profiles[next], next));
-    setActiveProviderId(next);
-    setDirty(false);
-    onLlmSettingsSaved?.();
-    onRefreshConnection?.();
-  }
+    let live = true;
+    setCaps(resolveCapabilities(connection, model));
+    void ensureCapabilities(connection, model).then((c) => live && setCaps(c));
+    return () => {
+      live = false;
+    };
+  }, [connection, model]);
+  return caps;
+}
 
-  async function handleTest() {
-    setTesting(true);
-    setError(null);
+function connectionOf(config: ModelConfig, binding: RoleBinding | null): Connection | undefined {
+  return binding ? config.connections.find((c) => c.id === binding.connection) : undefined;
+}
+
+interface RoleRowProps {
+  role: RoleId;
+  config: ModelConfig;
+  caps: ModelCapabilities | null;
+  /** What the row says when the role is not set. */
+  unset: string;
+  open: boolean;
+  onToggle: () => void;
+  onPick: (choice: RoleChoice) => void;
+  t: T;
+}
+
+const ROLE_TITLE: Record<RoleId, string> = {
+  assistant: "settings.roleAssistant",
+  vision: "settings.roleVision",
+  quick: "settings.roleQuick",
+};
+
+/** One role: "connection · model", what it can do and where that is known from, and Change. */
+function RoleRow({ role, config, caps, unset, open, onToggle, onPick, t }: RoleRowProps) {
+  const binding = boundRole(config, role);
+  const off = config.roles[role] === VISION_OFF;
+  const connection = connectionOf(config, binding);
+  const title = t(ROLE_TITLE[role]);
+  const reason = caps ? unusableFor(role, caps) : null;
+  const noKey = connection && keyState(connection) === "missing";
+  return (
+    <>
+      <div className="settings-row">
+        <div>
+          <span className="settings-row-title">{title}</span>
+          <span className="settings-row-hint">
+            {binding && connection ? `${connection.label} · ${binding.model}` : off ? t("settings.visionOff") : unset}
+            {noKey && ` · ${t("settings.keyState.missing")}`}
+          </span>
+          {binding && caps && (
+            <span className="settings-row-hint" title={capabilityDetail(caps, t)}>
+              {t("settings.capsLine", { tags: capabilityTags(caps, t).join(" · "), sources: capabilitySources(caps, t) })}
+            </span>
+          )}
+        </div>
+        <Button variant="ghost" size="sm" aria-expanded={open} aria-label={t("settings.changeRole", { role: title })} onClick={onToggle}>
+          {open ? t("settings.done") : t("settings.change")}
+        </Button>
+      </div>
+      {reason && <StatusLine role="inline" tone="error" message={t(`settings.unusable.${reason}`)} />}
+      {open && (
+        <RolePicker
+          role={role}
+          config={config}
+          binding={binding}
+          off={off}
+          noneLabel={role === "assistant" ? undefined : role === "vision" ? t("settings.visionNone") : t("settings.quickNone")}
+          offLabel={role === "vision" ? t("settings.visionOff") : undefined}
+          onPick={onPick}
+        />
+      )}
+    </>
+  );
+}
+
+/** A connection in the list: its name, address and key state; Edit opens it without changing anything. */
+function ConnectionRow({
+  connection,
+  open,
+  onToggle,
+  t,
+}: {
+  connection: Connection;
+  open: boolean;
+  onToggle: () => void;
+  t: T;
+}) {
+  return (
+    <div className="settings-row">
+      <div>
+        <span className="settings-row-title">{connection.label}</span>
+        <span className="settings-row-hint">
+          {connection.baseURL} · {t(`settings.keyState.${keyState(connection)}`)}
+        </span>
+      </div>
+      <Button variant="ghost" size="sm" aria-expanded={open} aria-label={t("settings.editConnection", { label: connection.label })} onClick={onToggle}>
+        {open ? t("settings.done") : t("settings.edit")}
+      </Button>
+    </div>
+  );
+}
+
+/**
+ * Settings → Models (docs/MODEL-CONFIG.md, "What the reader sees"): the three
+ * roles, the assistant's thinking level and answer length where its model
+ * takes them, and the connections. A role change and an option are saved when
+ * chosen; a connection is edited as a draft and saved with its own button.
+ */
+export function AssistantSettings({ onReindexDoc, onTestResult, onSaveError, sessionOnlyKeys = false }: AssistantSettingsProps) {
+  const { t } = useI18n();
+  const { config, keyRevision } = useModelConfig();
+  // Read so a key change re-renders the key states below.
+  void keyRevision;
+  const [openRole, setOpenRole] = useState<RoleId | null>(null);
+  const [openConnection, setOpenConnection] = useState<string | null>(null);
+  const [adding, setAdding] = useState(false);
+
+  const { assistant, quick } = config.roles;
+  const vision = boundRole(config, "vision");
+  const assistantConnection = connectionOf(config, assistant);
+  const assistantCaps = useCapabilities(assistantConnection, assistant?.model);
+  const visionCaps = useCapabilities(connectionOf(config, vision), vision?.model);
+  const quickCaps = useCapabilities(connectionOf(config, quick), quick?.model);
+
+  const efforts = assistantCaps?.reasoningEfforts ?? [];
+  const smallContext =
+    assistant && assistantConnection?.kind === "ollama" && assistantCaps
+      ? ollamaContextWarning(assistant.model, ollamaRunningContext(assistantConnection, assistant.model))
+      : null;
+
+  async function pick(role: RoleId, binding: RoleChoice) {
     try {
-      // The key as it will be saved: a pasted key often brings a newline or spaces.
-      const draft = { ...settings, apiKey: (apiKeyTouched ? apiKeyDraft : settings.apiKey).trim() };
-      const modelError = validateModel(draft, t);
-      if (modelError) throw new Error(modelError);
-      const reply = await testConnection(draft, t);
-      if (visionModel.trim()) {
-        await testVisionConnection({ ...draft, model: visionModel.trim() }, t);
+      if (role === "assistant") {
+        if (!binding || binding === VISION_OFF) return;
+        const connection = config.connections.find((c) => c.id === binding.connection);
+        const caps = connection ? await ensureCapabilities(connection, binding.model) : null;
+        const prev = config.roles.assistant;
+        // A level or a length the new model does not take falls back to automatic.
+        const reasoning: ReasoningChoice =
+          prev && (prev.reasoning === "auto" || caps?.reasoningEfforts.includes(prev.reasoning)) ? prev.reasoning : "auto";
+        const verbosity: Verbosity = prev && caps?.verbosity ? prev.verbosity : "auto";
+        await setRoles({ assistant: { ...binding, reasoning, verbosity } });
+      } else {
+        await setRoles({ [role]: binding });
+        if (role === "vision") onReindexDoc?.();
       }
-      const saved = await saveProviderProfile(
-        settings.provider,
-        {
-          model: draft.model,
-          visionModel,
-          baseURL: draft.baseURL,
-          thinkingEnabled: draft.thinkingEnabled,
-          connectionVerified: true,
-        },
-        apiKeyTouched ? draft.apiKey : undefined,
-      );
-      markSaved(saved);
-      setSettings(saved);
-      setApiKeyTouched(false);
-      setApiKeyDraft("");
-      setDirty(false);
-      setSaveStatus("saved");
-      onLlmSettingsSaved?.();
-      onRefreshConnection?.();
-      onApiReady?.();
-      onTestResult?.(t("settings.testSuccess", { reply }), true);
-    } catch (e) {
-      const message = e instanceof Error && e.message ? e.message : formatLlmError(e, t);
-      setError(message);
-      setSaveStatus("error");
+      setOpenRole(null);
+    } catch {
       onSaveError?.();
-      onTestResult?.(message, false);
-    } finally {
-      setTesting(false);
     }
   }
 
-  const presets = settings.provider !== "custom" ? agentPresetModels(settings.provider) : [];
-  const automatic = presets.length > 0 && settings.model === presets[0] && !customModel;
-  const showThinking =
-    settings.provider !== "custom" && isThinkingCapableModel(settings.provider, settings.model);
-  const preset = settings.provider !== "custom" ? PROVIDER_PRESETS[settings.provider] : null;
-  const visionPresets = settings.provider !== "custom" ? visionPresetModels(settings.provider) : [];
+  async function option(patch: { reasoning?: ReasoningChoice; verbosity?: Verbosity }) {
+    try {
+      await setAssistantOptions(patch);
+    } catch {
+      onSaveError?.();
+    }
+  }
 
-  // Drawn in the Reading group (see above); saved with this provider's profile.
-  const scanModel = scanModelSlot
-    ? createPortal(
-        <>
-          {settings.provider !== "custom" && visionPresets.length > 0 && (
-            <ModelSelect
-              provider={settings.provider as Exclude<ProviderId, "custom">}
-              model={visionModel}
-              customModel={customVisionModel}
-              purpose="vision"
-              onPresetSelect={(value) => {
-                setCustomVisionModel(false);
-                setVisionModel(value);
-                setDirty(true);
-              }}
-              onCustomChange={(value) => {
-                setCustomVisionModel(true);
-                setVisionModel(value);
-                setDirty(true);
-              }}
-              onEnterCustom={() => setCustomVisionModel(true)}
-            />
-          )}
-          {(settings.provider === "custom" || visionPresets.length === 0) && (
-            <Field label={t("settings.scanModel")} hint={t("settings.scanModelHint")}>
-              {({ id, "aria-describedby": describedBy }) => (
-                <Input
-                  id={id}
-                  aria-describedby={describedBy}
-                  className="settings-input"
-                  type="text"
-                  value={visionModel}
-                  onChange={(e) => {
-                    setVisionModel(e.target.value);
-                    setDirty(true);
-                  }}
-                />
-              )}
-            </Field>
-          )}
-        </>,
-        scanModelSlot,
-      )
-    : null;
+  const toggleRole = (role: RoleId) => setOpenRole((r) => (r === role ? null : role));
 
   return (
     <section className="settings-card">
-      <h4 className="settings-card-title">{t("settings.assistantGroup")}</h4>
+      <h4 className="settings-card-title">{t("settings.modelsGroup")}</h4>
+      {sessionOnlyKeys && <StatusLine role="inline" message={t("settings.sessionKeyNotice")} />}
 
-      <div className="settings-row">
-        <div>
-          <span className="settings-row-title">{t("settings.assistantModel")}</span>
-          <span className="settings-row-hint">
-            {automatic ? t("settings.modelAutomatic") : settings.model}
-          </span>
-        </div>
-        <Button
-          variant="ghost"
-          size="sm"
-          onClick={() => setModelOpen((o) => !o)}
-          aria-expanded={modelOpen}
-        >
-          {modelOpen ? t("settings.modelClose") : t("settings.modelChange")}
-        </Button>
-      </div>
-      {modelOpen && (
-        <ModelSelect
-          provider={settings.provider}
-          model={settings.model}
-          customModel={customModel}
-          purpose="agent"
-          onPresetSelect={(value) => {
-            setCustomModel(false);
-            patchSettings({
-              model: value,
-              ...(isThinkingCapableModel(settings.provider, value) ? {} : { thinkingEnabled: false }),
-            });
-          }}
-          onCustomChange={(value) => {
-            setCustomModel(true);
-            patchSettings({
-              model: value,
-              ...(isThinkingCapableModel(settings.provider, value) ? {} : { thinkingEnabled: false }),
-            });
-          }}
-          onEnterCustom={() => setCustomModel(true)}
+      <RoleRow
+        role="assistant"
+        config={config}
+        caps={assistantCaps}
+        unset={t("settings.roleNotSet")}
+        open={openRole === "assistant"}
+        onToggle={() => toggleRole("assistant")}
+        onPick={(b) => void pick("assistant", b)}
+        t={t}
+      />
+      {smallContext && assistant && (
+        <StatusLine
+          role="inline"
+          message={t("settings.ollamaSmallContext", {
+            model: assistant.model,
+            tokens: assistantConnection ? (ollamaRunningContext(assistantConnection, assistant.model) ?? 0) : 0,
+          })}
+        />
+      )}
+      <RoleRow
+        role="vision"
+        config={config}
+        caps={visionCaps}
+        unset={assistantCaps?.vision ? t("settings.visionSameAsAssistant") : t("settings.visionLocalOnly")}
+        open={openRole === "vision"}
+        onToggle={() => toggleRole("vision")}
+        onPick={(b) => void pick("vision", b)}
+        t={t}
+      />
+      <RoleRow
+        role="quick"
+        config={config}
+        caps={quickCaps}
+        unset={t("settings.quickSameAsAssistant")}
+        open={openRole === "quick"}
+        onToggle={() => toggleRole("quick")}
+        onPick={(b) => void pick("quick", b)}
+        t={t}
+      />
+
+      {assistant && efforts.length > 0 && (
+        <PillRow<ReasoningChoice>
+          label={t("settings.thinking")}
+          hint={t("settings.thinkingHint")}
+          value={assistant.reasoning}
+          options={[{ id: "auto", label: t("settings.automatic") }, ...efforts.map((e) => ({ id: e, label: t(`settings.effort.${e}`) }))]}
+          onChange={(reasoning) => void option({ reasoning })}
+        />
+      )}
+      {assistant && assistantCaps?.verbosity && (
+        <PillRow<Verbosity>
+          label={t("settings.answerLength")}
+          value={assistant.verbosity}
+          options={[
+            { id: "auto", label: t("settings.automatic") },
+            { id: "low", label: t("settings.lengthLow") },
+            { id: "medium", label: t("settings.lengthMedium") },
+            { id: "high", label: t("settings.lengthHigh") },
+          ]}
+          onChange={(verbosity) => void option({ verbosity })}
         />
       )}
 
-      {error && (
-        <p className="settings-error-banner" role="alert">
-          {error}
-        </p>
-      )}
-
       <div className="settings-card-divider" />
-
-      {showThinking && (
-        <label className="settings-row-toggle">
-          <div>
-            <span className="settings-row-title">{t("settings.thinkingMode")}</span>
-            <span className="settings-row-hint">{t("settings.thinkingHint")}</span>
-          </div>
-          <input
-            type="checkbox"
-            checked={!!settings.thinkingEnabled}
-            onChange={(e) => patchSettings({ thinkingEnabled: e.target.checked })}
+      <h5 className="settings-subhead">{t("settings.connections")}</h5>
+      {config.connections.map((connection) => (
+        <div key={connection.id} className="settings-connection">
+          <ConnectionRow
+            connection={connection}
+            open={openConnection === connection.id}
+            onToggle={() => setOpenConnection((id) => (id === connection.id ? null : connection.id))}
+            t={t}
           />
-        </label>
-      )}
-
-      <div className="settings-row">
-        <div>
-          <span className="settings-row-title">{t("settings.connection")}</span>
-          <span className="settings-row-hint">
-            {`${preset ? preset.label : t("settings.providerCustom")} · ${
-              settings.provider === "ollama"
-                ? t("settings.apiKeyNotRequired")
-                : settings.apiKey
-                  ? t("settings.keySaved")
-                  : t("settings.keyMissing")
-            }`}
-          </span>
+          {openConnection === connection.id && (
+            <ConnectionEditor
+              connection={connection}
+              config={config}
+              onClose={() => setOpenConnection(null)}
+              onTestResult={onTestResult}
+              onSaveError={onSaveError}
+            />
+          )}
         </div>
-        <Button
-          variant="ghost"
-          size="sm"
-          onClick={() => setConnectionOpen((o) => !o)}
-          aria-expanded={connectionOpen}
-          aria-label={t("settings.connection")}
-        >
-          {connectionOpen ? t("settings.modelClose") : t("settings.modelChange")}
+      ))}
+      {adding ? (
+        <AddConnectionForm onClose={() => setAdding(false)} onSaveError={onSaveError} />
+      ) : (
+        <Button variant="secondary" size="sm" className="settings-inline-action" onClick={() => setAdding(true)}>
+          {t("settings.addConnection")}
         </Button>
-      </div>
-
-      {connectionOpen && (
-        <div className="settings-advanced">
-          <ProviderGrid preview={settings.provider} active={activeProvider} onSelect={(id) => void switchProvider(id)} />
-          <ApiKeyField
-            provider={settings.provider}
-            value={apiKeyDraft}
-            touched={apiKeyTouched}
-            hasStoredKey={!!settings.apiKey}
-            onChange={(next) => {
-              setApiKeyDraft(next);
-              setApiKeyTouched(true);
-              setSettings((s) => ({ ...s, connectionVerified: false }));
-              setError(null);
-              setDirty(true);
-            }}
-            onCommit={() => void persistNow()}
-          />
-
-          {settings.provider === "custom" && (
-            <Field label={t("settings.baseUrl")}>
-              {({ id }) => (
-                <Input
-                  id={id}
-                  className="settings-input"
-                  type="url"
-                  value={settings.baseURL ?? ""}
-                  onChange={(e) => patchSettings({ baseURL: e.target.value })}
-                  placeholder="https://api.example.com"
-                />
-              )}
-            </Field>
-          )}
-
-          <div className="settings-row">
-            <span className="settings-row-hint">
-              {saveStatus === "saving"
-                ? t("settings.saving")
-                : saveStatus === "saved"
-                  ? t("settings.saved")
-                  : saveStatus === "error"
-                    ? t("settings.saveFailed")
-                    : dirty
-                      ? t("settings.unsaved")
-                      : t("settings.autoSaved")}
-            </span>
-            <Button variant="secondary" size="sm" disabled={testing} onClick={() => void handleTest()}>
-              {testing ? t("settings.testing") : t("settings.testConnection")}
-            </Button>
-          </div>
-
-          {plaintextKeysOnDisk && (
-            <p className="settings-callout settings-callout-warning" role="alert">
-              {t("settings.plaintextKeysWarning")}
-            </p>
-          )}
-        </div>
       )}
-      {scanModel}
     </section>
   );
 }

@@ -1,80 +1,58 @@
-import { useCallback, useEffect, useRef, useState } from "react";
-import { loadSettingsMeta, type LlmSettingsMeta } from "../lib/settings";
-import { isToolModel } from "../lib/model-capabilities";
-import { useI18n } from "../i18n";
-import { PROVIDER_PRESETS, DEFAULT_SETTINGS, type LlmSettings } from "../lib/types";
+import { useEffect, useState } from "react";
+import { hasSessionKeys, keyState, keyStateKnown } from "../model/keys";
+import { loadModelConfig } from "../model/store";
+import { useModelConfig } from "../model/use-model-config";
 
-export function isApiKeyConfigured(settings: LlmSettings | LlmSettingsMeta): boolean {
-  if (settings.provider === "ollama") return true;
-  if ("hasStoredKey" in settings) return settings.hasStoredKey;
-  return settings.apiKey.trim().length > 0;
-}
-
+/**
+ * Whether the assistant can be asked, kept live from the model config and the
+ * key states (`useModelConfig`). Capabilities load the AI SDK, so whether the
+ * assistant's model takes tools is learnt lazily, after first paint.
+ */
 export function useConnectionStatus() {
-  const { t } = useI18n();
-  const [settings, setSettings] = useState<LlmSettingsMeta | null>(null);
-  // Guard against out-of-order resolution of overlapping refresh() calls and
-  // setState after unmount.
-  const refreshSeqRef = useRef(0);
-  const mountedRef = useRef(true);
+  const { config, loaded, keyRevision } = useModelConfig();
+  const [toolsSupported, setToolsSupported] = useState(true);
+
+  const assistant = config.roles.assistant;
+  const connection = assistant ? config.connections.find((c) => c.id === assistant.connection) : undefined;
+  // `keyRevision` moves whenever a key state does; read here so a change re-renders.
+  void keyRevision;
+  const key = connection ? keyState(connection) : "missing";
+  const hasApiKey = !!assistant && !!connection && key !== "missing";
 
   useEffect(() => {
-    mountedRef.current = true;
-    return () => {
-      mountedRef.current = false;
-    };
-  }, []);
-
-  const refresh = useCallback(() => {
-    const seq = ++refreshSeqRef.current;
-    loadSettingsMeta()
-      .then((s) => {
-        if (!mountedRef.current || seq !== refreshSeqRef.current) return;
-        setSettings(s);
+    let live = true;
+    if (!assistant || !connection) {
+      setToolsSupported(true);
+      return;
+    }
+    void import("../model/roles")
+      .then(({ ensureRole }) => ensureRole("assistant"))
+      .then((role) => {
+        if (live) setToolsSupported(role?.capabilities.tools !== false);
       })
-      .catch((err) => {
-        if (!mountedRef.current || seq !== refreshSeqRef.current) return;
-        if (import.meta.env.DEV) console.warn("[connection-status] load failed:", err);
-        setSettings({
-          provider: DEFAULT_SETTINGS.provider,
-          model: "",
-          visionModel: "",
-          baseURL: "",
-          thinkingEnabled: false,
-          connectionVerified: false,
-          hasStoredKey: false,
-          plaintextKeysOnDisk: false,
-        });
-      });
-  }, []);
+      .catch(() => {});
+    return () => {
+      live = false;
+    };
+  }, [assistant, connection]);
 
   useEffect(() => {
-    refresh();
-  }, [refresh]);
-
-  const settingsReady = settings !== null;
-  const hasApiKey = settings ? isApiKeyConfigured(settings) : false;
-  const agentToolsSupported = settings
-    ? isToolModel(settings.provider, settings.model)
-    : true;
-  const canUseAgent = hasApiKey && agentToolsSupported;
-  const verified = settings?.connectionVerified === true;
-  const providerLabel =
-    settings && settings.provider !== "custom"
-      ? PROVIDER_PRESETS[settings.provider].label
-      : settings?.provider === "custom"
-        ? t("settings.providerCustom")
-        : null;
+    void loadModelConfig();
+  }, []);
 
   return {
-    canUseAgent,
+    /** The model config has been read, and the OS store asked about the assistant's key. */
+    settingsReady: loaded && (!connection || keyStateKnown(connection)),
+    /** An assistant model is set, with a key where its connection needs one. */
     hasApiKey,
-    agentToolsSupported,
-    settingsReady,
-    verified,
-    plaintextKeysOnDisk: settings?.plaintextKeysOnDisk ?? false,
-    providerLabel,
-    model: settings?.model ?? null,
-    refresh,
+    /** The assistant's model takes tools (true until a source says otherwise). */
+    agentToolsSupported: toolsSupported,
+    canUseAgent: hasApiKey && toolsSupported,
+    /** How the assistant's key reaches requests. */
+    keyState: key,
+    /** Some key lives in memory only this session (the OS store refused it). */
+    sessionOnlyKeys: hasSessionKeys(),
+    /** "model · connection" for the assistant, or null. */
+    assistantLabel: assistant && connection ? `${assistant.model} · ${connection.label}` : null,
   };
 }

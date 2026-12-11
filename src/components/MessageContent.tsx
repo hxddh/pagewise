@@ -26,7 +26,7 @@ import {
   toolStepFromPart,
 } from "../lib/tool-steps-summary";
 import { stripDsmlToolMarkup } from "../lib/agent-loop-guards";
-import { getPageWiseMetadata, wasTruncated } from "../lib/message-metadata";
+import { getPageWiseMetadata } from "../lib/message-metadata";
 import { Markdown } from "./Markdown";
 import { EmptyState } from "./EmptyState";
 
@@ -502,10 +502,6 @@ function MessageContentInner({
       )}
       {showEmptyReply && (
         <EmptyState variant="inline" className="message-empty-reply">{t("agent.noReply")}</EmptyState>
-      )}
-      {/* Cut at the output ceiling (v35): said, so a partial answer is not read as a whole one. */}
-      {!live && seen.answerBody && message.role === "assistant" && wasTruncated(message) && (
-        <EmptyState variant="inline" className="message-empty-reply">{t("agent.truncated")}</EmptyState>
       )}
       {!live && seen.answerBody && message.role === "assistant" && (
         <VerificationStrip

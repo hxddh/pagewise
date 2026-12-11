@@ -12,7 +12,7 @@ describe("validateChatMessagesForSend", () => {
   it("accepts a minimal valid thread", async () => {
     const out = await validateChatMessagesForSend({
       messages: [user("u1", "hello")],
-      provider: "openai",
+      imagesAllowed: true,
     });
     expect(out).toHaveLength(1);
   });
@@ -34,7 +34,7 @@ describe("validateChatMessagesForSend", () => {
           ],
         },
       ],
-      provider: "openai",
+      imagesAllowed: true,
     });
     expect(out).toHaveLength(2);
     const toolPart = out[1]?.parts[0];
@@ -47,7 +47,7 @@ describe("validateChatMessagesForSend", () => {
   it("drops empty assistant placeholders", async () => {
     const out = await validateChatMessagesForSend({
       messages: [user("u1", "hello"), { id: "a1", role: "assistant", parts: [] }],
-      provider: "openai",
+      imagesAllowed: true,
     });
     expect(out).toHaveLength(1);
   });
@@ -72,7 +72,7 @@ describe("validateChatMessagesForSend", () => {
           ],
         },
       ] as UIMessage[],
-      provider: "openai",
+      imagesAllowed: true,
     });
     expect(out).toHaveLength(2);
     expect(out[1]?.parts.some((p) => p.type.startsWith("tool-"))).toBe(false);
@@ -100,7 +100,7 @@ describe("validateChatMessagesForSend", () => {
         },
         user("u2", "second question"),
       ] as UIMessage[],
-      provider: "openai",
+      imagesAllowed: true,
     });
     const texts = out.flatMap((m) =>
       m.parts.flatMap((p) => (p.type === "text" ? [p.text] : [])),

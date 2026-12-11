@@ -1,308 +1,351 @@
-import { useEffect, useState } from "react";
+import { useRef, useState } from "react";
 import { useI18n } from "../../i18n";
-import { formatLlmError, testConnection } from "../../lib/llm";
-import { modelFetch } from "../../lib/model-fetch";
-import { loadProviderSettings, saveProviderProfile, setActiveProvider } from "../../lib/settings";
-import { isToolModel } from "../../lib/model-capabilities";
-import {
-  defaultVisionModel,
-  PROVIDER_PRESETS,
-  type LlmSettings,
-  type ProviderId,
-} from "../../lib/types";
-import { ApiKeyField } from "./ApiKeyField";
+import { formatLlmError } from "../../lib/llm-errors";
+import { testImage, testToolCall } from "../../model/connection-test";
+import { listModels } from "../../model/discovery";
+import { keyState, needsKey, saveKey } from "../../model/keys";
+import { addConnection, normalizeBaseURL, originOf, removeConnection, setRoles, updateConnection } from "../../model/store";
+import { KIND_PRESETS, VISION_OFF, type Connection, type ConnectionKind } from "../../model/types";
 import { Button } from "../ui/Button";
 import { Field, Input } from "../ui/Field";
+import { StatusLine } from "../ui/StatusLine";
+import { KeyField } from "./KeyField";
+import { capabilitiesFor, pickRoles } from "./model-choice";
+import { PillRow } from "./PillRow";
 
 interface SetupAssistantProps {
   onDone: () => void;
+  /** Leave the setup for the full settings surface. */
   onSkip: () => void;
   onSaveError?: () => void;
-  onRefreshConnection?: () => void;
 }
 
-const SETUP_PROVIDERS: Array<Exclude<ProviderId, "custom">> = [
-  "openai",
-  "deepseek",
-  "openrouter",
-  "ollama",
-];
+const SERVICES = ["openai", "deepseek", "openrouter", "ollama"] as const satisfies readonly ConnectionKind[];
 
-async function probeOllamaModels(baseUrl: string, signal: AbortSignal): Promise<string[]> {
+type Step = "saving" | "listing" | "testing";
+
+/** What the screen still has to say once the assistant works. */
+interface Outcome {
+  service: string;
+  assistant: string;
+  /** The scan model as "connection · model", or null when nothing configured can see. */
+  vision: string | null;
+  /** Some key was kept in memory for this session only. */
+  sessionKey: boolean;
+}
+
+/** The label a new connection is saved under: the service's name, or the address's host. */
+function labelFor(kind: ConnectionKind, baseURL: string): string {
+  if (kind !== "openai-compatible") return KIND_PRESETS[kind].label;
   try {
-    const origin = (baseUrl || "http://127.0.0.1:11434").replace(/\/v1\/?$/, "").replace(/\/+$/, "");
-    const res = await modelFetch({ provider: "ollama", apiKey: "" })(`${origin}/api/tags`, {
-      method: "GET",
-      signal,
-    });
-    if (!res.ok) return [];
-    const data = (await res.json()) as { models?: Array<{ name?: string }> };
-    if (!Array.isArray(data.models)) return [];
-    return data.models.map((m) => (typeof m.name === "string" ? m.name.trim() : "")).filter(Boolean);
+    return new URL(baseURL).host || KIND_PRESETS[kind].label;
   } catch {
-    return [];
+    return KIND_PRESETS[kind].label;
   }
 }
 
-/** `llama3:latest` and `llama3` are the same model to Ollama (v42.1). */
-export function normalizeOllamaModel(name: string): string {
-  return name.trim().toLowerCase().replace(/:latest$/, "");
-}
-
-/** Embedding models cannot chat: never offered, never picked as the default. */
-export function isEmbeddingModel(name: string): boolean {
-  const n = normalizeOllamaModel(name);
-  return /embed|(?:^|[/:_-])(?:bge|gte|e5)(?:[-:_.]|$)|minilm|nomic-bert|snowflake-arctic-embed|mxbai-embed|paraphrase-/.test(n);
-}
-
-/** The chat models a tag list offers. */
-export function chatModelsOf(found: readonly string[]): string[] {
-  return found.filter((name) => !isEmbeddingModel(name));
-}
+const message = (e: unknown) => (e instanceof Error && e.message ? e.message : String(e));
 
 /**
- * The model to keep after a probe (v42.1). A saved model Ollama has — under
- * either spelling — is kept exactly as saved; only an empty or missing one is
- * replaced, and then by a chat model, never an embedding model.
+ * The one-screen setup (docs/MODEL-CONFIG.md, "What the reader sees"): a
+ * service, a key, and Continue. The connection is saved first — every test
+ * runs against a saved origin — then the service's models are listed, one is
+ * picked per role by what it can do, the assistant's model makes one tool call
+ * (and the scan model reads one tiny image), and only then are the roles saved.
+ *
+ * When no model on the service can see, scans are read on this computer only;
+ * the screen says so and offers OpenRouter as a second connection for them.
  */
-export function chooseOllamaModel(current: string, found: readonly string[]): string {
-  const chat = chatModelsOf(found);
-  if (chat.length === 0) return current;
-  const cur = current.trim();
-  if (cur && found.some((name) => normalizeOllamaModel(name) === normalizeOllamaModel(cur))) return current;
-  return chat[0]!;
-}
-
-/** How long the base URL must sit still before Ollama is probed. */
-const OLLAMA_PROBE_DEBOUNCE_MS = 400;
-
-export function SetupAssistant({ onDone, onSkip, onSaveError, onRefreshConnection }: SetupAssistantProps) {
+export function SetupAssistant({ onDone, onSkip, onSaveError }: SetupAssistantProps) {
   const { t } = useI18n();
-  const [provider, setProvider] = useState<ProviderId>("deepseek");
-  const [keyDraft, setKeyDraft] = useState("");
-  const [busy, setBusy] = useState(false);
-  const [error, setError] = useState<string | null>(null);
+  const [kind, setKind] = useState<ConnectionKind>("deepseek");
+  const [baseURL, setBaseURL] = useState(KIND_PRESETS.deepseek.baseURL);
+  const [key, setKey] = useState("");
   const [advanced, setAdvanced] = useState(false);
-  const [baseURL, setBaseURL] = useState("");
-  const [model, setModel] = useState("");
-  const [existing, setExisting] = useState<LlmSettings | null>(null);
-  const [ollamaModels, setOllamaModels] = useState<string[]>([]);
+  const [step, setStep] = useState<Step | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const [outcome, setOutcome] = useState<Outcome | null>(null);
+  /** The connection this screen saved, so Continue again changes it instead of adding another. */
+  const saved = useRef<Connection | null>(null);
 
-  useEffect(() => {
-    let cancelled = false;
-    void loadProviderSettings(provider).then((loaded) => {
-      if (cancelled) return;
-      setExisting(loaded);
-      setBaseURL(loaded.baseURL ?? "");
-      setModel(loaded.model);
-    });
-    return () => {
-      cancelled = true;
-    };
-  }, [provider]);
+  const [scansOpen, setScansOpen] = useState(false);
+  const [scansKey, setScansKey] = useState("");
+  const [scansBusy, setScansBusy] = useState(false);
+  const [scansError, setScansError] = useState<string | null>(null);
+  const scansConnection = useRef<Connection | null>(null);
 
-  useEffect(() => {
-    if (provider !== "ollama") {
-      setOllamaModels([]);
-      return;
+  const busy = step !== null;
+  const keyKept = saved.current?.kind === kind && keyState(saved.current) !== "missing";
+
+  function choose(next: ConnectionKind) {
+    setKind(next);
+    setBaseURL(KIND_PRESETS[next].baseURL);
+    setError(null);
+  }
+
+  async function saveConnection(url: string): Promise<Connection> {
+    const prev = saved.current;
+    if (prev && prev.kind === kind) {
+      if (prev.baseURL === url) return prev;
+      return updateConnection(prev.id, { baseURL: url, label: labelFor(kind, url) });
     }
-    // Debounced: typing a base URL is not a probe per keystroke. The pending
-    // probe is aborted whenever the URL changes again.
-    const controller = new AbortController();
-    let timeout: number | undefined;
-    const debounce = window.setTimeout(() => {
-      timeout = window.setTimeout(() => controller.abort(), 2000);
-      void probeOllamaModels(baseURL, controller.signal).then((found) => {
-        window.clearTimeout(timeout);
-        if (controller.signal.aborted) return;
-        setOllamaModels(chatModelsOf(found));
-        setModel((cur) => chooseOllamaModel(cur, found));
-      });
-    }, OLLAMA_PROBE_DEBOUNCE_MS);
-    return () => {
-      window.clearTimeout(debounce);
-      window.clearTimeout(timeout);
-      controller.abort();
-    };
-  }, [provider, baseURL]);
-
-  const preset = provider !== "custom" ? PROVIDER_PRESETS[provider] : null;
-  const effectiveModel = model || preset?.defaultModel || "";
-  const requiresKey = provider !== "ollama";
-  const hasKeyInput = keyDraft.trim().length > 0 || !!existing?.apiKey;
-  const canStart = (!requiresKey || hasKeyInput) && !busy;
+    if (prev) await removeConnection(prev.id);
+    return addConnection({ kind, label: labelFor(kind, url), baseURL: url });
+  }
 
   async function start() {
-    setBusy(true);
+    if (busy) return;
     setError(null);
+    const url = normalizeBaseURL(kind, baseURL);
+    if (!originOf(url)) {
+      setError(t(url ? "settings.baseUrlInvalid" : "llm.baseUrlRequired"));
+      return;
+    }
+    if (needsKey({ kind }) && !key.trim() && !keyKept) {
+      setError(t("llm.apiKeyRequired"));
+      return;
+    }
     try {
-      if (provider === "custom" && (!baseURL.trim() || !model.trim())) {
-        throw new Error(t("settings.customNeedsEndpoint"));
+      setStep("saving");
+      let connection: Connection;
+      try {
+        connection = await saveConnection(url);
+        saved.current = connection;
+      } catch {
+        onSaveError?.();
+        setError(t("settings.saveFailed"));
+        return;
       }
-      const effectiveKey = keyDraft.trim() || existing?.apiKey || "";
-      const candidate: LlmSettings = {
-        provider,
-        apiKey: effectiveKey,
-        model: effectiveModel,
-        baseURL: provider === "custom" ? baseURL.trim() : baseURL.trim() || undefined,
-      };
-      if (!isToolModel(provider, candidate.model) && provider !== "custom") {
-        throw new Error(t("settings.agentNeedTools"));
+      let sessionKey = keyState(connection) === "session";
+      if (needsKey(connection) && key.trim()) {
+        sessionKey = (await saveKey(connection, key)) === "session";
+        setKey("");
       }
-      await testConnection(candidate, t);
-      await saveProviderProfile(
-        provider,
-        {
-          model: candidate.model,
-          visionModel: provider === "custom" ? "" : defaultVisionModel(provider),
-          baseURL: candidate.baseURL,
-          connectionVerified: true,
-        },
-        keyDraft.trim() ? keyDraft.trim() : undefined,
-      );
-      await setActiveProvider(provider);
-      onRefreshConnection?.();
-      onDone();
-    } catch (e) {
-      setError(e instanceof Error && e.message ? e.message : formatLlmError(e, t));
-      onSaveError?.();
+
+      setStep("listing");
+      let models;
+      try {
+        models = await listModels(connection, { refresh: true });
+      } catch (e) {
+        setError(formatLlmError(e, t));
+        return;
+      }
+      if (models.length === 0) {
+        setError(t("settings.setupNoModels", { service: connection.label }));
+        return;
+      }
+      const picks = pickRoles(kind, models, await capabilitiesFor(connection, models));
+      if (!picks.assistant) {
+        setError(t("settings.setupNoToolModel", { service: connection.label }));
+        return;
+      }
+
+      setStep("testing");
+      try {
+        await testToolCall(connection, picks.assistant, { t });
+      } catch (e) {
+        setError(message(e));
+        return;
+      }
+      let vision = picks.vision;
+      let imageFailed = false;
+      if (vision) {
+        // A model that cannot read the test image is no scan model; the assistant still works.
+        vision = await testImage(connection, vision, { t }).then(
+          () => vision,
+          () => {
+            imageFailed = true;
+            return null;
+          },
+        );
+      }
+
+      try {
+        await setRoles({
+          assistant: { connection: connection.id, model: picks.assistant, reasoning: "auto", verbosity: "auto" },
+          // After a failed image test the role is off, not unset: unset would
+          // fall back to an assistant that claims to see (roles.ts).
+          vision: vision ? { connection: connection.id, model: vision } : imageFailed ? VISION_OFF : null,
+          quick: picks.quick ? { connection: connection.id, model: picks.quick } : null,
+        });
+      } catch {
+        onSaveError?.();
+        setError(t("settings.saveFailed"));
+        return;
+      }
+      if (vision && !sessionKey) {
+        onDone();
+        return;
+      }
+      setOutcome({ service: connection.label, assistant: picks.assistant, vision: vision ? `${connection.label} · ${vision}` : null, sessionKey });
     } finally {
-      setBusy(false);
+      setStep(null);
     }
   }
+
+  async function addScans() {
+    if (scansBusy) return;
+    setScansError(null);
+    const known = scansConnection.current;
+    if (!scansKey.trim() && !(known && keyState(known) !== "missing")) {
+      setScansError(t("llm.apiKeyRequired"));
+      return;
+    }
+    setScansBusy(true);
+    try {
+      let connection: Connection;
+      try {
+        connection = known ?? (await addConnection({ kind: "openrouter", label: KIND_PRESETS.openrouter.label, baseURL: KIND_PRESETS.openrouter.baseURL }));
+        scansConnection.current = connection;
+      } catch {
+        onSaveError?.();
+        setScansError(t("settings.saveFailed"));
+        return;
+      }
+      let sessionKey = keyState(connection) === "session";
+      if (scansKey.trim()) {
+        sessionKey = (await saveKey(connection, scansKey)) === "session";
+        setScansKey("");
+      }
+      let vision: string | null;
+      try {
+        const models = await listModels(connection, { refresh: true });
+        vision = pickRoles("openrouter", models, await capabilitiesFor(connection, models)).vision;
+        if (!vision) throw new Error(t("settings.setupNoVisionModel"));
+        await testImage(connection, vision, { t });
+      } catch (e) {
+        setScansError(e instanceof Error && e.message ? e.message : formatLlmError(e, t));
+        return;
+      }
+      await setRoles({ vision: { connection: connection.id, model: vision } });
+      if (!sessionKey && !outcome?.sessionKey) {
+        onDone();
+        return;
+      }
+      setScansOpen(false);
+      setOutcome((o) => (o ? { ...o, vision: `${connection.label} · ${vision}`, sessionKey: true } : o));
+    } finally {
+      setScansBusy(false);
+    }
+  }
+
+  if (outcome) {
+    return (
+      <div className="settings-page setup-page">
+        <StatusLine role="inline" tone="success" message={t("settings.setupConnected", { model: outcome.assistant, service: outcome.service })} />
+        {outcome.sessionKey && <StatusLine role="inline" message={t("settings.sessionKeyNotice")} />}
+        {outcome.vision ? (
+          <p className="settings-row-hint">{t("settings.setupScansWith", { model: outcome.vision })}</p>
+        ) : (
+          <>
+            <StatusLine role="inline" message={t("settings.setupNoVision", { service: outcome.service })} />
+            {kind !== "openrouter" && (
+              <Button variant="secondary" size="md" className="setup-scans-toggle" aria-expanded={scansOpen} onClick={() => setScansOpen((o) => !o)}>
+                {t("settings.setupAddScans")}
+              </Button>
+            )}
+            {scansOpen && (
+              <div className="setup-scans">
+                <KeyField
+                  kind="openrouter"
+                  label={t("settings.apiKeyFor", { service: KIND_PRESETS.openrouter.label })}
+                  value={scansKey}
+                  onChange={(v) => {
+                    setScansKey(v);
+                    setScansError(null);
+                  }}
+                  saved={scansConnection.current ? keyState(scansConnection.current) : "missing"}
+                  onEnter={() => void addScans()}
+                />
+                {scansError && <StatusLine role="inline" tone="error" message={scansError} />}
+                <Button variant="secondary" size="md" disabled={scansBusy} onClick={() => void addScans()}>
+                  {scansBusy ? t("settings.setupTesting") : t("settings.setupAddScansConfirm")}
+                </Button>
+              </div>
+            )}
+          </>
+        )}
+        <div className="setup-actions">
+          <Button variant="primary" size="lg" disabled={scansBusy} onClick={onDone}>
+            {t("settings.setupStart")}
+          </Button>
+        </div>
+      </div>
+    );
+  }
+
+  const compatible = kind === "openai-compatible";
+  const baseUrlField = (
+    <Field label={t("settings.baseUrl")} hint={compatible ? undefined : t("settings.baseUrlHint")}>
+      {({ id, "aria-describedby": describedBy }) => (
+        <Input
+          id={id}
+          aria-describedby={describedBy}
+          type="url"
+          value={baseURL}
+          placeholder="https://api.example.com/v1"
+          onChange={(e) => {
+            setBaseURL(e.target.value);
+            setError(null);
+          }}
+        />
+      )}
+    </Field>
+  );
 
   return (
     <div className="settings-page setup-page">
-      <div className="setup-providers">
-        {SETUP_PROVIDERS.map((id) => (
-          // raw-button: a provider tile is a card-shaped choice, not a button; Button would give it a box
-          <button
-            key={id}
-            type="button"
-            className={`provider-cell ${provider === id ? "active" : ""}`}
-            aria-pressed={provider === id}
-            onClick={() => {
-              setProvider(id);
-              setError(null);
-            }}
-          >
-            {PROVIDER_PRESETS[id].label}
-          </button>
-        ))}
-      </div>
-      {/* raw-button: a text link into the full settings surface; Button would give it a box */}
-      <button type="button" className="setup-more" onClick={onSkip}>
-        {t("settings.setupSomethingElse")}
-      </button>
+      <PillRow
+        label={t("settings.setupService")}
+        value={kind}
+        options={SERVICES.map((id) => ({ id, label: KIND_PRESETS[id].label }))}
+        onChange={choose}
+      />
+      <Button variant="link" size="sm" className="setup-other" aria-pressed={compatible} onClick={() => choose("openai-compatible")}>
+        {t("settings.setupOtherAddress")}
+      </Button>
 
-      {existing?.apiKey && provider === existing.provider && (
-        <p className="settings-row-hint">{t("settings.apiKeySaved")}</p>
-      )}
+      {compatible && baseUrlField}
 
-      {provider !== "ollama" && (
-        <ApiKeyField
-          provider={provider}
-          value={keyDraft}
-          touched={keyDraft.length > 0}
-          hasStoredKey={!!existing?.apiKey}
-          onChange={(next) => {
-            setKeyDraft(next);
+      {needsKey({ kind }) && (
+        <KeyField
+          kind={kind}
+          value={key}
+          onChange={(v) => {
+            setKey(v);
             setError(null);
           }}
-          onCommit={() => void start()}
+          saved={keyKept && saved.current ? keyState(saved.current) : "missing"}
+          onEnter={() => void start()}
         />
       )}
 
-      {(advanced || provider === "ollama") && (
-        <div className="setup-advanced">
-          {provider === "custom" ? (
-            <>
-              <Field label={t("settings.baseUrl")}>
-                {({ id }) => (
-                  <Input
-                    id={id}
-                    className="settings-input"
-                    type="url"
-                    value={baseURL}
-                    onChange={(e) => setBaseURL(e.target.value)}
-                    placeholder="https://api.example.com"
-                  />
-                )}
-              </Field>
-              <Field label={t("settings.model")}>
-                {({ id }) => (
-                  <Input
-                    id={id}
-                    className="settings-input"
-                    type="text"
-                    value={model}
-                    onChange={(e) => setModel(e.target.value)}
-                    placeholder="model-id"
-                  />
-                )}
-              </Field>
-            </>
-          ) : (
-            <Field
-              label={t("settings.model")}
-              hint={
-                provider === "ollama" && ollamaModels.length > 0
-                  ? t("settings.ollamaDetected", { count: ollamaModels.length })
-                  : t("settings.setupModelHint")
-              }
-            >
-              {({ id, "aria-describedby": describedBy }) =>
-                provider === "ollama" && ollamaModels.length > 0 ? (
-                  <select
-                    id={id}
-                    aria-describedby={describedBy}
-                    className="settings-input settings-select"
-                    value={
-                      ollamaModels.find((name) => normalizeOllamaModel(name) === normalizeOllamaModel(model)) ??
-                      ollamaModels[0]
-                    }
-                    onChange={(e) => setModel(e.target.value)}
-                  >
-                    {ollamaModels.map((name) => (
-                      <option key={name} value={name}>
-                        {name}
-                      </option>
-                    ))}
-                  </select>
-                ) : (
-                  <Input
-                    id={id}
-                    aria-describedby={describedBy}
-                    className="settings-input"
-                    type="text"
-                    value={model}
-                    onChange={(e) => setModel(e.target.value)}
-                  />
-                )
-              }
-            </Field>
-          )}
-        </div>
-      )}
-
-      {error && (
-        <p className="settings-error-banner" role="alert">
-          {error}
-        </p>
-      )}
-
-      <div className="setup-actions">
-        <Button variant="primary" size="lg" disabled={!canStart} onClick={() => void start()}>
-          {busy ? t("settings.setupStarting") : t("settings.setupStart")}
-        </Button>
-        {provider !== "ollama" && (
-          <Button variant="link" size="sm" onClick={() => setAdvanced((a) => !a)} aria-expanded={advanced}>
+      {!compatible && (
+        <>
+          <Button variant="link" size="sm" className="setup-other" aria-expanded={advanced} onClick={() => setAdvanced((a) => !a)}>
             {t("settings.setupAdvanced")}
           </Button>
-        )}
-      </div>
+          {advanced && baseUrlField}
+        </>
+      )}
 
-      <p className="setup-note">{t("settings.setupNote")}</p>
+      {error && <StatusLine role="inline" tone="error" message={error} />}
+
+      <div className="setup-actions">
+        <Button variant="primary" size="lg" disabled={busy} onClick={() => void start()}>
+          {step === "saving"
+            ? t("settings.setupSaving")
+            : step === "listing"
+              ? t("settings.setupListing")
+              : step === "testing"
+                ? t("settings.setupTesting")
+                : t("settings.setupContinue")}
+        </Button>
+        <Button variant="link" size="sm" disabled={busy} onClick={onSkip}>
+          {t("settings.setupSkip")}
+        </Button>
+      </div>
+      <p className="settings-row-hint">{t("settings.setupNote")}</p>
     </div>
   );
 }

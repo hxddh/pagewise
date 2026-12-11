@@ -1,0 +1,92 @@
+import { beforeEach, describe, expect, it, vi } from "vitest";
+
+/** The OS key store, as Rust answers for it: `refuse` makes it throw. */
+const os = vi.hoisted(() => ({
+  refuse: false,
+  keys: new Map<string, string>(),
+  calls: [] as Array<{ cmd: string; args: Record<string, unknown> }>,
+}));
+vi.mock("@tauri-apps/api/core", () => ({
+  invoke: async (cmd: string, args: Record<string, unknown>) => {
+    os.calls.push({ cmd, args });
+    if (os.refuse) throw new Error("no secret service");
+    if (cmd === "set_api_key") os.keys.set(args.connection as string, args.key as string);
+    if (cmd === "delete_api_key") os.keys.delete(args.connection as string);
+    if (cmd === "has_api_key") return os.keys.has(args.connection as string);
+    return null;
+  },
+  Channel: class {},
+}));
+
+const keys = await import("./keys");
+
+const openai = { id: "c_openai01", kind: "openai" as const, baseURL: "https://api.openai.com/v1" };
+const ollama = { id: "c_local001", kind: "ollama" as const, baseURL: "http://localhost:11434/v1" };
+
+beforeEach(() => {
+  os.refuse = false;
+  os.keys.clear();
+  os.calls.length = 0;
+  keys.__resetKeysForTests();
+});
+
+describe("key state", () => {
+  it("is missing until the OS store is asked, then stored or missing as it says", async () => {
+    expect(keys.keyState(openai)).toBe("missing");
+    expect(keys.keyStateKnown(openai)).toBe(false);
+    expect(await keys.refreshKeyState(openai)).toBe("missing");
+    expect(keys.keyStateKnown(openai)).toBe(true);
+    os.keys.set("c_openai01", "sk");
+    expect(await keys.refreshKeyState(openai)).toBe("stored");
+    expect(os.calls).toContainEqual({ cmd: "has_api_key", args: { connection: "c_openai01" } });
+  });
+
+  it("an Ollama connection needs no key and never asks", async () => {
+    expect(keys.keyState(ollama)).toBe("none");
+    expect(keys.keyStateKnown(ollama)).toBe(true);
+    expect(await keys.saveKey(ollama, "anything")).toBe("none");
+    expect(os.calls).toEqual([]);
+  });
+
+  it("an unreachable OS store reads as no key, without throwing", async () => {
+    os.refuse = true;
+    expect(await keys.refreshKeyState(openai)).toBe("missing");
+  });
+});
+
+describe("saving", () => {
+  it("saves a trimmed key bound to the connection's base URL; the webview keeps nothing", async () => {
+    expect(await keys.saveKey(openai, "  sk-live  ")).toBe("stored");
+    expect(os.calls).toContainEqual({ cmd: "set_api_key", args: { connection: "c_openai01", key: "sk-live", baseUrl: "https://api.openai.com/v1" } });
+    expect(keys.sessionKey("c_openai01")).toBeUndefined();
+    expect(keys.hasSessionKeys()).toBe(false);
+  });
+
+  it("keeps the key in memory for this session when the OS store refuses it", async () => {
+    os.refuse = true;
+    const seen = vi.fn();
+    keys.subscribeKeys(seen);
+    expect(await keys.saveKey(openai, "sk-session")).toBe("session");
+    expect(keys.keyState(openai)).toBe("session");
+    expect(keys.sessionKey("c_openai01")).toBe("sk-session");
+    expect(keys.hasSessionKeys()).toBe(true);
+    expect(seen).toHaveBeenCalled();
+  });
+
+  it("a later save the OS store takes replaces the session key", async () => {
+    os.refuse = true;
+    await keys.saveKey(openai, "sk-session");
+    os.refuse = false;
+    expect(await keys.saveKey(openai, "sk-stored")).toBe("stored");
+    expect(keys.sessionKey("c_openai01")).toBeUndefined();
+  });
+
+  it("an empty key deletes, the session key included", async () => {
+    os.refuse = true;
+    await keys.saveKey(openai, "sk-session");
+    os.refuse = false;
+    expect(await keys.saveKey(openai, "   ")).toBe("missing");
+    expect(keys.sessionKey("c_openai01")).toBeUndefined();
+    expect(os.calls).toContainEqual({ cmd: "delete_api_key", args: { connection: "c_openai01" } });
+  });
+});

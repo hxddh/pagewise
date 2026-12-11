@@ -1,6 +1,4 @@
-import { generateVisionText } from "./vision-api";
-import { loadVisionSettings } from "./settings";
-import { assertApiKeyForAgent } from "./llm";
+import { assertRoleKey, readImage, visionRole } from "../model/vision";
 import { recordVisionCall } from "./usage-tracker";
 import {
   getPageGeometry,
@@ -78,17 +76,12 @@ export async function describeImage(
   question?: string,
   signal?: AbortSignal,
 ): Promise<string> {
-  const settings = await loadVisionSettings();
-  assertApiKeyForAgent(settings);
+  const role = await visionRole(signal);
+  if (!role) throw new Error("No vision model is configured");
+  assertRoleKey(role);
   recordVisionCall(path);
   const fetchSignal = signal
     ? AbortSignal.any([signal, AbortSignal.timeout(FIGURE_TIMEOUT_MS)])
     : AbortSignal.timeout(FIGURE_TIMEOUT_MS);
-  return (
-    await generateVisionText(settings, buildFigurePrompt(question), image.bytes, {
-      signal: fetchSignal,
-      mediaType: image.mediaType,
-      attributeUsage: true,
-    })
-  ).trim();
+  return readImage(buildFigurePrompt(question), image, { role, signal: fetchSignal, attributeUsage: true });
 }

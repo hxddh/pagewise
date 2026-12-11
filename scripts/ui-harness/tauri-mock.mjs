@@ -122,6 +122,22 @@ export function sampleDocument(pageCount = FIXTURE_PAGE_COUNT) {
  *
  * Takes its data as one argument because `addInitScript` passes exactly one.
  */
+/**
+ * A `models.json` with one OpenAI connection on a harness host and the
+ * assistant role on `model` (docs/MODEL-CONFIG.md). The harness scripts Chat
+ * Completions; against api.openai.com the app would take the Responses API.
+ * Seed it with `files: { "models.json": harnessModels() }`.
+ */
+export function harnessModels(model = "gpt-4o") {
+  return {
+    models: {
+      version: 1,
+      connections: [{ id: "c_harness", kind: "openai", label: "OpenAI", baseURL: "https://harness.invalid/v1" }],
+      roles: { assistant: { connection: "c_harness", model, reasoning: "auto", verbosity: "auto" }, vision: null, quick: null },
+    },
+  };
+}
+
 export function installTauriMock({ pdfB64, doc, apiKey, settings, files: seedFiles, runs, runsByPage, identity }) {
   const store = new Map(Object.entries(settings ?? {}));
   // The other store files, seeded by name (20.0 split the app's one store into
@@ -209,8 +225,6 @@ export function installTauriMock({ pdfB64, doc, apiKey, settings, files: seedFil
         // The key stays in Rust since 39.0: the webview learns only whether one is stored.
         case "has_api_key":
           return !!apiKey;
-        case "adopt_api_key":
-          return true;
         case "set_api_key":
         case "delete_api_key":
           return null;
@@ -224,7 +238,7 @@ export function installTauriMock({ pdfB64, doc, apiKey, settings, files: seedFil
           const headers = new Headers(request.headers ?? []);
           headers.delete("authorization");
           const key = request.apiKey ?? apiKey;
-          if (key && request.provider !== "ollama") headers.set("authorization", `Bearer ${key}`);
+          if (key) headers.set("authorization", `Bearer ${key}`);
           (async () => {
             try {
               const res = await fetch(request.url, {

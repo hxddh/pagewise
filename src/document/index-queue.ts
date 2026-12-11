@@ -14,8 +14,6 @@
 import { docCache } from "../lib/doc-cache";
 import { ensureProviderCompatibleImage } from "../lib/image-transcode";
 import { sniffImageType } from "../lib/file-type";
-import { loadVisionSettings } from "../lib/settings";
-import { canSeeWith } from "../lib/model-capabilities";
 import { MIN_INDEX_CHARS } from "../lib/page-text-merge";
 import { DEFAULT_AGENT_SCAN_PAGES } from "../lib/scan-defaults";
 import { emitPageIndex } from "../lib/index-events";
@@ -516,20 +514,21 @@ async function indexPage(
 
   emitPageIndex({ path, page, status: "indexing", source: "vision" });
 
-  const [{ generateVisionText }, { assertApiKeyForAgent, formatLlmError }] = await Promise.all([
-    import("../lib/vision-api"),
-    import("../lib/llm"),
+  const [{ assertRoleKey, readImage, visionRole }, { formatLlmError }] = await Promise.all([
+    import("../model/vision"),
+    import("../lib/llm-errors"),
   ]);
 
   try {
-    const settings = await loadVisionSettings();
+    const role = await visionRole(signal);
     if (signal.aborted || !current()) {
       emitIdle(path, page);
       return;
     }
+    if (!role) throw new Error(NO_VISION_MODEL);
 
     try {
-      assertApiKeyForAgent(settings);
+      assertRoleKey(role);
     } catch (keyErr) {
       // No key: the page keeps what OCR read, if anything. A BACKGROUND sweep
       // then stops asking for vision — once, instead of marking every
@@ -551,9 +550,9 @@ async function indexPage(
     }
 
     recordVisionCall(path);
-    const text = await generateVisionText(settings, VISION_PROMPT, bytes, {
+    const text = await readImage(VISION_PROMPT, { bytes, mediaType }, {
+      role,
       signal: visionFetchSignal(signal),
-      mediaType,
       attributeUsage: usage === "run",
       ...(usage === "document" ? { attributeToDocument: path } : {}),
     });
@@ -734,7 +733,8 @@ export function indexPageInBackground(path: string, page: number): void {
 /** Whether the scan model can see; unreadable settings are left to the call to report. */
 async function scanModelCanSee(): Promise<boolean> {
   try {
-    return canSeeWith((await loadVisionSettings()).model);
+    const { visionRole } = await import("../model/vision");
+    return (await visionRole()) !== null;
   } catch {
     return true;
   }

@@ -24,10 +24,12 @@ vi.mock("../lib/pdf", () => ({
   VISION_MAX_EDGE: 1024,
   VISION_QUALITY: 0.8,
 }));
-vi.mock("../lib/settings", () => ({ loadVisionSettings: vi.fn(async () => ({ provider: "openai", model: "gpt-4o-mini", apiKey: "sk" })) }));
-vi.mock("../lib/model-capabilities", () => ({ canSeeWith: () => true }));
-vi.mock("../lib/llm", () => ({ assertApiKeyForAgent: vi.fn(), formatLlmError: vi.fn(() => "err") }));
-vi.mock("../lib/vision-api", () => ({ generateVisionText: vi.fn(async () => "fresh vision transcription of the page") }));
+vi.mock("../model/vision", () => ({
+  visionRole: vi.fn(async () => ({ key: true })),
+  assertRoleKey: vi.fn(),
+  readImage: vi.fn(async () => "fresh vision transcription of the page"),
+}));
+vi.mock("../lib/llm-errors", async (orig) => ({ ...(await orig<object>()), formatLlmError: vi.fn(() => "err") }));
 vi.mock("../lib/index-store", () => ({ rememberIndexedPage: vi.fn(), forgetIndexedPages: vi.fn(async () => {}), flushIndexStore: vi.fn(async () => {}) }));
 vi.mock("../lib/usage-tracker", () => ({ recordVisionCall: vi.fn() }));
 

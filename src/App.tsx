@@ -862,8 +862,6 @@ function AppContent() {
             onClose={overlays.closeSettings}
             assistantConfigured={conn.hasApiKey}
             settingsReady={conn.settingsReady}
-            onLlmSettingsSaved={() => conn.refresh()}
-            onApiReady={() => conn.refresh()}
             onReindexDoc={s.document.reindex}
             onPreferencesSaved={async () => {
               await prefs.refreshPrefs();
@@ -871,8 +869,7 @@ function AppContent() {
             onScanAllPages={requestScanAll}
             onTestResult={(message, ok) => showToast(message, ok ? "success" : "error")}
             onSaveError={() => showToast(t("settings.saveFailed"), "error")}
-            onRefreshConnection={() => conn.refresh()}
-            plaintextKeysOnDisk={conn.plaintextKeysOnDisk}
+            sessionOnlyKeys={conn.sessionOnlyKeys}
             onSetupDone={() => {
               if (!s.document.doc) s.library.openFileDialog();
             }}

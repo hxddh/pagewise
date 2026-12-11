@@ -22,7 +22,7 @@ import { existsSync, mkdirSync, readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { chromium } from "playwright";
-import { installTauriMock, sampleDocument, PAGE_RUNS } from "./ui-harness/tauri-mock.mjs";
+import { harnessModels, installTauriMock, sampleDocument, PAGE_RUNS } from "./ui-harness/tauri-mock.mjs";
 
 // fileURLToPath, not `.pathname` — see scripts/css-hygiene.test.mjs for the two
 // Windows release builds that idiom cost.
@@ -174,17 +174,7 @@ await page.addInitScript(installTauriMock, {
   // A configured provider, so the composer is live rather than showing the
   // "Configure AI" state the other shots exercise.
   apiKey: "sk-harness",
-  settings: {
-    llm: {
-      provider: "openai",
-      model: "gpt-4o",
-      // The harness scripts Chat Completions; api.openai.com would take the
-      // Responses API (36.0).
-      baseURL: "https://harness.invalid/v1",
-      connectionVerified: true,
-      apiKeys: { openai: "sk-harness" },
-    },
-  },
+  files: { "models.json": harnessModels() },
 });
 await page.addInitScript((p) => {
   window.__HARNESS_OPEN_PATH__ = p;
@@ -228,11 +218,11 @@ await page.waitForTimeout(400);
 await page.keyboard.press("Control+,");
 await page.waitForTimeout(1200);
 await shoot(page, "05-settings");
-// The assistant's card with its Connection open (37.0): model, connection,
-// and what the connection holds — provider, key, the test.
-await page.getByRole("button", { name: /^connection$/i }).click();
+// The Models card (v45) with its connection open: the roles, and what the
+// connection holds — address, key, the test.
+await page.getByRole("button", { name: /^edit openai$/i }).click();
 await page.waitForTimeout(400);
-await page.locator(".settings-card").filter({ hasText: /assistant model/i }).scrollIntoViewIfNeeded();
+await page.locator(".settings-card").filter({ hasText: /^Models/ }).scrollIntoViewIfNeeded();
 await page.waitForTimeout(300);
 await shoot(page, "05b-settings-assistant");
 await page.keyboard.press("Escape");

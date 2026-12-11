@@ -9,8 +9,8 @@
  *   - under an answer: at most 4 visible buttons;
  *   - one export entry in the chat menu and one in the palette, both opening
  *     the same dialog of three;
- *   - at most 12 settings rows on the settings surface, and the assistant
- *     group is present on it;
+ *   - at most 12 settings rows on the settings surface, and the Models
+ *     card is present on it;
  *   - citation chips in at most three levels (plus the unmarked "none");
  *   - no page number and no margin card cut by a box that clips it (22.0);
  *   - no button under an answer whose label runs past its own box or into the
@@ -29,7 +29,7 @@ import { chromium } from "playwright";
 import { existsSync, readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { installTauriMock, sampleDocument, PAGE_RUNS } from "./ui-harness/tauri-mock.mjs";
+import { harnessModels, installTauriMock, sampleDocument, PAGE_RUNS } from "./ui-harness/tauri-mock.mjs";
 
 const root = join(dirname(fileURLToPath(import.meta.url)), "..");
 const F = join(root, "src-tauri/tests/fixtures/text-pages.pdf");
@@ -71,7 +71,7 @@ await p.addInitScript(installTauriMock, {
   runs: PAGE_RUNS,
   // A Chat Completions backend is what this harness scripts; against api.openai.com
   // the app would take the Responses API (36.0), so it is pointed elsewhere.
-  settings: { llm: { provider: "openai", model: "gpt-4o", baseURL: "https://harness.invalid/v1", connectionVerified: true, apiKeys: { openai: "sk-harness" } } },
+  files: { "models.json": harnessModels() },
 });
 await p.addInitScript((x) => {
   window.__HARNESS_OPEN_PATH__ = x;
@@ -336,26 +336,27 @@ await p.keyboard.press("Escape");
 // Settings: rows on the one page a reader configures.
 //
 // 18.0 collapsed "General" and "AI Provider" into a single surface (three
-// groups: appearance, reading, assistant). The gate counts the everyday rows
-// with the assistant's Connection disclosure closed — which is how the page
-// opens — so a control added to the everyday surface has to fit the budget.
+// groups: appearance, reading, models). The gate counts the everyday rows
+// with the Models card's pickers and connection editors closed — which is how
+// the page opens — so a control added to the everyday surface has to fit the
+// budget.
 await p.keyboard.press("Control+,");
 await p.waitForTimeout(800);
-// `.settings-row` too: the model row and the Connection row (21.0, 37.0).
+// `.settings-row` too: the role rows and the connection rows (21.0, v45).
 const rowSelector = ".settings-row-toggle, .settings-pill-row, .ui-field, .settings-row";
 const countRows = () => p.$$eval(rowSelector, visible);
 await p.getByRole("tab", { name: /general/i }).click().catch(() => p.getByText(/^General$/).first().click());
 await p.waitForTimeout(400);
 const settingsRows = await countRows();
-// The assistant group is where the model lives now; without it the count above
-// could pass on a page that had lost its configuration surface entirely.
-const assistantGroup = await p.getByText(/^Assistant$/).count();
-// 37.0: no catch-all "Advanced" row; the connection row says who it connects
-// to and whether a key is saved, not a URL.
+// The Models card is where the roles and connections live (v45); without it
+// the count above could pass on a page that had lost its configuration surface.
+const assistantGroup = await p.getByText(/^Models$/).count();
+// 37.0: no catch-all "Advanced" row. v45: each connection row names its
+// address and whether a key is saved.
 const advancedRows = await p.locator(".settings-row-title").filter({ hasText: /^Advanced$/ }).count();
 const connectionHint = await p
   .locator(".settings-row")
-  .filter({ has: p.locator(".settings-row-title", { hasText: /^Connection$/ }) })
+  .filter({ has: p.locator(".settings-row-title", { hasText: /^OpenAI$/ }) })
   .locator(".settings-row-hint")
   .textContent()
   .catch(() => null);
@@ -392,9 +393,9 @@ const results = {
   "one export command in the palette": paletteExports === 1,
   "the export dialog offers three": dialogChoices === 3,
   "settings: at most 12 rows": settingsRows <= 12,
-  "settings: the assistant group is on the page": assistantGroup >= 1,
+  "settings: the Models card is on the page": assistantGroup >= 1,
   "settings: no catch-all Advanced row": advancedRows === 0,
-  "settings: the connection names its provider and key, not a URL": /OpenAI · key saved/.test(connectionHint ?? ""),
+  "settings: the connection row names its address and key state": /harness\.invalid\/v1 · Key saved/.test(connectionHint ?? ""),
   "citations in at most three levels": chipLevels.filter((l) => l !== "cite-level-none").length <= 3,
   "the line counts 3 sentences, not 4 citations": tallyTotal === 3 && chips === 4,
   "panel closed: the page is centred, capped at 920, the margin column beside it": Math.abs(pageClosed.leftGap - pageClosed.rightGap) <= 2 && pageClosed.width <= 920 && pageClosed.rightGap >= 240,

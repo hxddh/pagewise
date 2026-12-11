@@ -1,165 +1,302 @@
 // @vitest-environment jsdom
-import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import type { Connection, ModelCapabilities, ModelConfig } from "../../model/types";
 
 /**
- * The two behaviours that replaced the old panel's races.
- *
- * The 760-line panel this replaces needed three tests for one problem: a
- * network call started for provider A resolving after the reader had moved to
- * provider B. 18.0 removed the thing that caused it — the panel no longer edits
- * a *preview* provider that has to be activated separately, so switching
- * providers saves and activates in one step and there is no "the panel moved"
- * to race. What is left to hold: switching activates, and a save that fails
- * stops the switch instead of leaving two providers disagreeing about which one
- * is in use.
+ * Settings → Models (docs/MODEL-CONFIG.md, "What the reader sees"): roles
+ * picked from a list that greys out what a role cannot use, the assistant's
+ * thinking and length controls only as far as its model takes them, and
+ * connections edited as drafts.
  */
 
 const h = vi.hoisted(() => ({
-  /** When false, the debounced save reports failure. */
-  saveOk: true,
-  savedProfiles: [] as Array<{ provider: string; profile: Record<string, unknown> }>,
-  activated: [] as string[],
-  activeProvider: "openai",
-  /** The key each Test connection was run with. */
-  tested: [] as string[],
+  probed: [] as string[],
+  invoked: [] as Array<{ cmd: string; args: Record<string, unknown> }>,
+  models: {} as Record<string, Array<{ id: string }>>,
+  caps: {} as Record<string, Partial<ModelCapabilities>>,
 }));
 
-const profileFor = (provider: string) => ({
-  provider,
-  model: `${provider}-model`,
-  apiKey: `sk-${provider}`,
-  visionModel: "",
-  baseURL: "",
-  thinkingEnabled: false,
-  connectionVerified: false,
-});
-
-vi.mock("../../i18n", () => ({ useI18n: () => ({ t: (k: string) => k }) }));
-vi.mock("../../hooks/useConnectionStatus", () => ({
-  useConnectionStatus: () => ({ plaintextKeysOnDisk: false }),
-  isApiKeyConfigured: () => true,
-}));
-vi.mock("../../hooks/useDebouncedSave", () => ({
-  useDebouncedSave: () => ({
-    persistNow: async () => (h.saveOk ? profileFor(h.activeProvider) : null),
-    markSaved: () => {},
-    discardPending: () => {},
+vi.mock("../../i18n", () => ({
+  useI18n: () => ({
+    t: (k: string, vars?: Record<string, unknown>) => (vars ? `${k}(${Object.values(vars).join(",")})` : k),
   }),
 }));
-vi.mock("../../lib/llm", () => ({
-  testConnection: async (s: { apiKey: string }) => {
-    h.tested.push(s.apiKey);
-    return "ok";
-  },
-  testVisionConnection: async () => "ok",
-  validateModel: () => undefined,
-  formatLlmError: (e: unknown) => String(e),
-}));
-vi.mock("../../lib/settings", () => ({
-  loadLlmStore: async () => ({
-    version: 3,
-    activeProvider: h.activeProvider,
-    profiles: { openai: profileFor("openai"), deepseek: profileFor("deepseek") },
-  }),
-  loadProviderSettings: async (provider: string) => profileFor(provider),
-  saveProviderProfile: async (provider: string, profile: Record<string, unknown>) => {
-    h.savedProfiles.push({ provider, profile });
-    return { ...profileFor(provider), ...profile };
-  },
-  setActiveProvider: async (provider: string) => {
-    h.activated.push(provider);
-    h.activeProvider = provider;
-    return profileFor(provider);
+vi.mock("@tauri-apps/plugin-opener", () => ({ openUrl: vi.fn() }));
+vi.mock("@tauri-apps/api/core", () => ({
+  invoke: async (cmd: string, args: Record<string, unknown>) => {
+    h.invoked.push({ cmd, args });
+    return cmd === "has_api_key" ? true : null;
   },
 }));
 
+function caps(model: string): ModelCapabilities {
+  return {
+    vision: false,
+    tools: true,
+    reasoningEfforts: [],
+    reasoningDefaultOn: false,
+    verbosity: false,
+    contextTokens: 400_000,
+    maxOutputTokens: null,
+    sources: { vision: "catalog", tools: "catalog", reasoning: "catalog", context: "table" },
+    ...h.caps[model],
+  };
+}
+
+vi.mock("../../model/capabilities", () => ({
+  DEFAULT_CONTEXT_TOKENS: 32_768,
+  OLLAMA_MIN_CONTEXT: 16_384,
+  // Ollama's capabilities are known only once a model is asked about.
+  resolveCapabilities: (c: Connection, m: string) =>
+    c.kind === "ollama"
+      ? { ...caps(m), vision: false, sources: { ...caps(m).sources, vision: "default" } }
+      : c.declared
+        ? { ...caps(m), vision: c.declared.vision, sources: { ...caps(m).sources, vision: "declared" } }
+        : caps(m),
+  ensureCapabilities: async (c: Connection, m: string) => {
+    if (c.kind === "ollama") h.probed.push(m);
+    return c.kind === "ollama" ? { ...caps(m), sources: { ...caps(m).sources, vision: "ollama" } } : caps(m);
+  },
+  ollamaRunningContext: () => undefined,
+}));
+vi.mock("../../model/discovery", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../../model/discovery")>()),
+  listModels: async (c: Connection) => h.models[c.kind] ?? [],
+}));
+vi.mock("../../model/connection-test", () => ({
+  testConnection: async () => ({ tools: { ok: true, reply: "OK" } }),
+  testImage: async () => "OK",
+}));
+
+const { __resetModelStoreForTests, getModelConfig, loadModelConfig, updateConnection } = await import("../../model/store");
 const { AssistantSettings } = await import("./AssistantSettings");
 
-function mount() {
-  return render(
-    <AssistantSettings
-    />,
-  );
+const OPENAI: Connection = { id: "c_openai1", kind: "openai", label: "OpenAI", baseURL: "https://api.openai.com/v1" };
+const COMPAT: Connection = { id: "c_compat1", kind: "openai-compatible", label: "Local", baseURL: "https://llm.example.com/v1" };
+
+function seed(model = "gpt-5.4-mini"): ModelConfig {
+  return {
+    version: 1,
+    connections: [OPENAI, COMPAT],
+    roles: {
+      assistant: { connection: OPENAI.id, model, reasoning: "auto", verbosity: "auto" },
+      vision: null,
+      quick: null,
+    },
+  };
 }
 
-const LABEL: Record<string, string> = { openai: "OpenAI", deepseek: "DeepSeek" };
-
-async function openAdvanced(container: HTMLElement) {
-  const button = container.querySelector<HTMLButtonElement>(
-    `button[aria-label="settings.connection"]`,
-  );
-  if (!button) throw new Error("no advanced disclosure button");
-  await act(async () => {
-    button.click();
-  });
-}
-
-async function selectProvider(container: HTMLElement, provider: string) {
-  const cells = [...container.querySelectorAll<HTMLElement>("button.provider-cell")];
-  const cell = cells.find((c) => c.textContent?.trim().startsWith(LABEL[provider]!));
-  if (!cell) throw new Error(`no provider cell for ${provider}`);
-  await act(async () => {
-    cell.click();
-  });
+async function mount(model?: string) {
+  __resetModelStoreForTests(seed(model));
+  await loadModelConfig();
+  const onReindexDoc = vi.fn();
+  const view = render(<AssistantSettings onReindexDoc={onReindexDoc} />);
+  // Key states arrive from the OS store after the first render.
+  await screen.findAllByText(/settings\.keyState\.stored/);
+  return { ...view, onReindexDoc };
 }
 
 beforeEach(() => {
-  h.saveOk = true;
-  h.savedProfiles.length = 0;
-  h.activated.length = 0;
-  h.activeProvider = "openai";
-  h.tested.length = 0;
+  h.invoked = [];
+  h.probed = [];
+  h.models = {
+    openai: [{ id: "gpt-5.4-mini" }, { id: "gpt-4o" }, { id: "text-only" }],
+  };
+  h.caps = {
+    "gpt-5.4-mini": { reasoningEfforts: ["low", "medium", "high"] },
+    "gpt-4o": { vision: true },
+    "text-only": { tools: false },
+  };
 });
 afterEach(cleanup);
 
-describe("assistant settings", () => {
-  it("switching a provider saves the current one and activates the new one", async () => {
-    const { container } = mount();
-    await waitFor(() => expect(container.querySelector(".settings-card")).toBeTruthy());
-    await openAdvanced(container);
-    await waitFor(() => expect(container.querySelector("button.provider-cell")).toBeTruthy());
-    await selectProvider(container, "deepseek");
-
-    await waitFor(() => expect(h.activated).toEqual(["deepseek"]));
-    // The panel now shows the provider it activated.
-    const active = container.querySelector<HTMLElement>("button.provider-cell.active");
-    expect(active?.textContent?.trim().startsWith("DeepSeek")).toBe(true);
+describe("roles", () => {
+  it("shows each role as connection · model, and the scan role falls back in words", async () => {
+    await mount();
+    expect(screen.getByText("OpenAI · gpt-5.4-mini")).toBeTruthy();
+    expect(screen.getByText("settings.visionLocalOnly")).toBeTruthy();
+    expect(screen.getByText("settings.quickSameAsAssistant")).toBeTruthy();
+    // Where the capabilities were learnt.
+    expect(screen.getByText(/settings\.source\.catalog/)).toBeTruthy();
   });
 
-  it("a failed save stops the switch instead of leaving two providers in use", async () => {
-    h.saveOk = false;
-    const { container } = mount();
-    await waitFor(() => expect(container.querySelector(".settings-card")).toBeTruthy());
-    await openAdvanced(container);
-    await waitFor(() => expect(container.querySelector("button.provider-cell")).toBeTruthy());
-    await selectProvider(container, "deepseek");
+  it("disables models the scan role cannot use, with the reason, and saves a usable pick", async () => {
+    const { onReindexDoc } = await mount();
+    fireEvent.click(screen.getByRole("button", { name: "settings.changeRole(settings.roleVision)" }));
+    const list = await screen.findByRole("list", { name: "settings.modelsOf(OpenAI)" });
 
-    await waitFor(() => expect(screen.getByRole("alert")).toBeTruthy());
-    expect(h.activated).toEqual([]);
-    const active = container.querySelector<HTMLElement>("button.provider-cell.active");
-    expect(active?.textContent?.trim().startsWith("OpenAI")).toBe(true);
+    const blind = within(list).getByRole("button", { name: /gpt-5\.4-mini/ }) as HTMLButtonElement;
+    expect(blind.disabled).toBe(true);
+    expect(document.getElementById(blind.getAttribute("aria-describedby")!)?.textContent).toBe("settings.unusable.noVision");
+
+    const seeing = within(list).getByRole("button", { name: /gpt-4o/ }) as HTMLButtonElement;
+    expect(seeing.disabled).toBe(false);
+    fireEvent.click(seeing);
+    await waitFor(() => expect(getModelConfig().roles.vision).toEqual({ connection: OPENAI.id, model: "gpt-4o" }));
+    expect(onReindexDoc).toHaveBeenCalled();
   });
 
-  it("Test connection uses the key as it will be saved: a pasted key is trimmed", async () => {
-    const { container } = mount();
-    await waitFor(() => expect(container.querySelector(".settings-card")).toBeTruthy());
-    await openAdvanced(container);
-    const input = await waitFor(() => {
-      const el = container.querySelector<HTMLInputElement>('input[type="password"]');
-      if (!el) throw new Error("no key input");
-      return el;
-    });
+  it("disables models without tools for the assistant", async () => {
+    await mount();
+    fireEvent.click(screen.getByRole("button", { name: "settings.changeRole(settings.roleAssistant)" }));
+    const list = await screen.findByRole("list", { name: "settings.modelsOf(OpenAI)" });
+    const noTools = within(list).getByRole("button", { name: /text-only/ }) as HTMLButtonElement;
+    expect(noTools.disabled).toBe(true);
+    expect(noTools.textContent).toContain("settings.unusable.noTools");
+    // The assistant has no "not set" choice; scans and quick tasks do.
+    expect(screen.queryByRole("button", { name: "settings.visionNone" })).toBeNull();
+  });
+
+  it("asks Ollama about models past the first 40 as a search shows them, instead of disabling them on defaults", async () => {
+    const OLLAMA: Connection = { id: "c_ollama1", kind: "ollama", label: "Ollama", baseURL: "http://localhost:11434/v1" };
+    h.models.ollama = Array.from({ length: 45 }, (_, i) => ({ id: i === 44 ? "late-vl" : `text-${i}` }));
+    h.caps = { ...h.caps, "late-vl": { vision: true } };
+    __resetModelStoreForTests({ ...seed(), connections: [OPENAI, COMPAT, OLLAMA] });
+    await loadModelConfig();
+    render(<AssistantSettings />);
+    fireEvent.click(await screen.findByRole("button", { name: "settings.changeRole(settings.roleVision)" }));
+    fireEvent.change(screen.getByLabelText("settings.connectionLabel"), { target: { value: OLLAMA.id } });
+    const list = await screen.findByRole("list", { name: "settings.modelsOf(Ollama)" });
+    // The first pass asks about 40; the rest are asked about once shown.
+    await waitFor(() => expect(h.probed).toContain("late-vl"));
+    await waitFor(() => expect((within(list).getByRole("button", { name: /late-vl/ }) as HTMLButtonElement).disabled).toBe(false));
+    expect(new Set(h.probed).size).toBe(45);
+  });
+
+  it("re-reads what the models can do when the connection's declared capabilities are saved while the picker is open", async () => {
+    h.models["openai-compatible"] = [{ id: "lab-vl" }];
+    await mount();
+    fireEvent.click(screen.getByRole("button", { name: "settings.changeRole(settings.roleVision)" }));
+    fireEvent.change(screen.getByLabelText("settings.connectionLabel"), { target: { value: COMPAT.id } });
+    const list = await screen.findByRole("list", { name: "settings.modelsOf(Local)" });
+    const row = () => within(list).getByRole("button", { name: /lab-vl/ }) as HTMLButtonElement;
+    await waitFor(() => expect(row().disabled).toBe(true));
+    await updateConnection(COMPAT.id, { declared: { vision: true, tools: true, contextTokens: 32_768, reasoningEfforts: [] } });
+    await waitFor(() => expect(row().disabled).toBe(false));
+  });
+
+  it("offers 'same as assistant' for quick tasks, which clears the role", async () => {
+    __resetModelStoreForTests({ ...seed(), roles: { ...seed().roles, quick: { connection: OPENAI.id, model: "gpt-4o" } } });
+    await loadModelConfig();
+    render(<AssistantSettings />);
+    fireEvent.click(await screen.findByRole("button", { name: "settings.changeRole(settings.roleQuick)" }));
+    fireEvent.click(screen.getByRole("button", { name: "settings.quickNone" }));
+    await waitFor(() => expect(getModelConfig().roles.quick).toBeNull());
+  });
+
+  it("can switch scans off, which the row then says, and back to 'same as the assistant'", async () => {
+    const { onReindexDoc } = await mount();
+    fireEvent.click(screen.getByRole("button", { name: "settings.changeRole(settings.roleVision)" }));
+    fireEvent.click(screen.getByRole("button", { name: "settings.visionOff" }));
+    await waitFor(() => expect(getModelConfig().roles.vision).toBe("off"));
+    expect(onReindexDoc).toHaveBeenCalled();
+    expect(screen.getByText("settings.visionOff")).toBeTruthy();
+
+    fireEvent.click(screen.getByRole("button", { name: "settings.changeRole(settings.roleVision)" }));
+    fireEvent.click(screen.getByRole("button", { name: "settings.visionNone" }));
+    await waitFor(() => expect(getModelConfig().roles.vision).toBeNull());
+  });
+});
+
+describe("assistant options", () => {
+  it("offers Automatic plus exactly the model's thinking levels, and saves the choice", async () => {
+    await mount();
+    const group = await screen.findByRole("group", { name: "settings.thinking" });
+    const labels = within(group).getAllByRole("button").map((b) => b.textContent);
+    expect(labels).toEqual(["settings.automatic", "settings.effort.low", "settings.effort.medium", "settings.effort.high"]);
+    fireEvent.click(within(group).getByRole("button", { name: "settings.effort.high" }));
+    await waitFor(() => expect(getModelConfig().roles.assistant?.reasoning).toBe("high"));
+  });
+
+  it("hides the thinking control for a model with no levels", async () => {
+    await mount("gpt-4o");
+    expect(screen.queryByRole("group", { name: "settings.thinking" })).toBeNull();
+  });
+
+  it("shows answer length only when the model takes it", async () => {
+    await mount();
+    expect(screen.queryByRole("group", { name: "settings.answerLength" })).toBeNull();
+    cleanup();
+    h.caps["gpt-5.4-mini"] = { ...h.caps["gpt-5.4-mini"], verbosity: true };
+    await mount();
+    const group = await screen.findByRole("group", { name: "settings.answerLength" });
+    fireEvent.click(within(group).getByRole("button", { name: "settings.lengthLow" }));
+    await waitFor(() => expect(getModelConfig().roles.assistant?.verbosity).toBe("low"));
+  });
+});
+
+describe("connections", () => {
+  it("lists each connection with its address and key state", async () => {
+    await mount();
+    expect(screen.getByText("https://api.openai.com/v1 · settings.keyState.stored")).toBeTruthy();
+    expect(screen.getByText("https://llm.example.com/v1 · settings.keyState.stored")).toBeTruthy();
+  });
+
+  it("changes nothing until Save, warns that another origin needs the key again, and forgets it on save", async () => {
+    await mount();
+    fireEvent.click(screen.getByRole("button", { name: "settings.editConnection(OpenAI)" }));
+    // Opening changes nothing.
+    expect(getModelConfig()).toEqual(seed());
+
+    fireEvent.change(screen.getByLabelText("settings.baseUrl"), { target: { value: "https://proxy.example.com/v1" } });
+    expect(screen.getByText("settings.originChangeWarning(https://api.openai.com)")).toBeTruthy();
+    expect(getModelConfig().connections[0]!.baseURL).toBe(OPENAI.baseURL);
+    expect(h.invoked.some((c) => c.cmd === "delete_api_key")).toBe(false);
+
+    fireEvent.click(screen.getByRole("button", { name: "settings.save" }));
+    await waitFor(() => expect(getModelConfig().connections[0]!.baseURL).toBe("https://proxy.example.com/v1"));
+    await waitFor(() => expect(h.invoked).toContainEqual({ cmd: "delete_api_key", args: { connection: OPENAI.id } }));
+  });
+
+  it("does not warn when the address stays on the same origin", async () => {
+    await mount();
+    fireEvent.click(screen.getByRole("button", { name: "settings.editConnection(OpenAI)" }));
+    fireEvent.change(screen.getByLabelText("settings.baseUrl"), { target: { value: "https://api.openai.com/v2" } });
+    expect(screen.queryByText(/settings\.originChangeWarning/)).toBeNull();
+  });
+
+  it("removes a connection after confirming, and clears the roles on it", async () => {
+    await mount();
+    fireEvent.click(screen.getByRole("button", { name: "settings.editConnection(OpenAI)" }));
+    fireEvent.click(screen.getByRole("button", { name: "settings.remove" }));
+    expect(screen.getByText("settings.removeConfirmRoles(OpenAI,settings.roleAssistant)")).toBeTruthy();
+    expect(getModelConfig().connections).toHaveLength(2);
     await act(async () => {
-      fireEvent.change(input, { target: { value: "  sk-new-key\n" } });
+      fireEvent.click(screen.getByRole("button", { name: "settings.remove" }));
     });
-    const test = [...container.querySelectorAll("button")].find(
-      (b) => b.textContent === "settings.testConnection",
-    )!;
-    await act(async () => {
-      test.click();
-    });
-    await waitFor(() => expect(h.tested.length).toBe(1));
-    expect(h.tested[0]).toBe("sk-new-key");
+    await waitFor(() => expect(getModelConfig().connections.map((c) => c.id)).toEqual([COMPAT.id]));
+    expect(getModelConfig().roles.assistant).toBeNull();
+  });
+
+  it("refuses an Authorization header and saves declared capabilities for an OpenAI-compatible address", async () => {
+    await mount();
+    fireEvent.click(screen.getByRole("button", { name: "settings.editConnection(Local)" }));
+    fireEvent.click(screen.getByRole("button", { name: "settings.headerAdd" }));
+    fireEvent.change(screen.getByLabelText("settings.headerName"), { target: { value: "Authorization" } });
+    expect(screen.getByText("settings.headerNoAuth")).toBeTruthy();
+    const save = screen.getByRole("button", { name: "settings.save" }) as HTMLButtonElement;
+    expect(save.disabled).toBe(true);
+
+    fireEvent.change(screen.getByLabelText("settings.headerName"), { target: { value: "X-Team" } });
+    fireEvent.change(screen.getByLabelText("settings.headerValue"), { target: { value: "reading" } });
+    fireEvent.click(screen.getByLabelText("settings.capVision"));
+    fireEvent.click(within(screen.getByRole("group", { name: "settings.reasoningLevels" })).getByRole("button", { name: "settings.effort.high" }));
+    expect(save.disabled).toBe(false);
+    fireEvent.click(save);
+    await waitFor(() =>
+      expect(getModelConfig().connections[1]).toEqual({
+        ...COMPAT,
+        headers: { "X-Team": "reading" },
+        declared: { vision: true, tools: true, contextTokens: 32_768, reasoningEfforts: ["high"] },
+      }),
+    );
+  });
+
+  it("shows the session-only key notice when a key lives in memory only", async () => {
+    __resetModelStoreForTests(seed());
+    await loadModelConfig();
+    render(<AssistantSettings sessionOnlyKeys />);
+    expect(screen.getByText("settings.sessionKeyNotice")).toBeTruthy();
   });
 });

@@ -7,8 +7,8 @@ import { describeImage, figuresOnPage, lookImage, viewRectToPdfRect } from "../.
 import { combineAbortSignals, getAgentRunAbortSignal } from "../../agent-abort";
 import { throwIfAborted } from "../../abort-utils";
 import { waitForDocumentExtraction } from "../../load-document";
-import { loadSettings, visionModelAvailable } from "../../settings";
-import { isAgentMultimodalModel } from "../../model-capabilities";
+import { ensureRole } from "../../../model/roles";
+import { visionAvailable } from "../../../model/vision";
 import * as R from "../reading";
 import type { ReadBudget } from "../reading";
 
@@ -175,8 +175,7 @@ export function createLookTool(
 
         const signal = combineAbortSignals(getAgentRunAbortSignal(), options.abortSignal);
         throwIfAborted(signal);
-        const settings = await loadSettings();
-        const seesItself = isAgentMultimodalModel(settings.provider, settings.model);
+        const seesItself = (await ensureRole("assistant"))?.capabilities.vision === true;
         const base = {
           page,
           target,
@@ -194,7 +193,7 @@ export function createLookTool(
           return { ...base, attached: true, budget: R.budgetState(budget) };
         }
 
-        if (!(await visionModelAvailable())) return { ...base, visionAvailable: false };
+        if (!(await visionAvailable())) return { ...base, visionAvailable: false };
         if (budget.gen !== runGen || budget.scans >= budget.maxScans) {
           return { ...base, budget: R.budgetState(budget) };
         }

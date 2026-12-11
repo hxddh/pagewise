@@ -1,7 +1,5 @@
-import { isToolModel } from "./model-capabilities";
 import en from "../i18n/locales/en.json";
 import zhCN from "../i18n/locales/zh-CN.json";
-import { PROVIDER_PRESETS, type LlmSettings } from "./types";
 
 /**
  * Whether `msg` names HTTP status `code` as a number of its own, not as digits
@@ -43,46 +41,6 @@ function isStreamProviderError(err: unknown): err is StreamProviderErrorLike {
   return rec[STREAM_PROVIDER_ERROR_SYM] === true || rec.name === "AI_StreamProviderError";
 }
 
-/**
- * A pasted base URL reduced to the API root: no trailing slashes, no
- * `/chat/completions` (the SDK appends it), and a bare Ollama host
- * (`http://localhost:11434`) gets the `/v1` its OpenAI-compatible API lives under.
- */
-function normalizeBaseURL(raw: string): string {
-  let url = raw.trim().replace(/\/+$/, "");
-  url = url.replace(/\/chat\/completions$/i, "").replace(/\/+$/, "");
-  if (/^https?:\/\/[^/]+:11434$/i.test(url)) url += "/v1";
-  return url;
-}
-
-/** Chat Completions base URL (no trailing slash). DeepSeek uses /chat/completions, not /v1. */
-export function resolveBaseURL(settings: LlmSettings): string {
-  if (settings.provider === "custom") {
-    return normalizeBaseURL(settings.baseURL ?? "");
-  }
-
-  const preset = PROVIDER_PRESETS[settings.provider];
-  let baseURL = normalizeBaseURL(settings.baseURL?.trim() || preset.baseURL);
-
-  if (baseURL.includes("api.deepseek.com") && baseURL.endsWith("/v1")) {
-    baseURL = baseURL.slice(0, -3);
-  }
-
-  return baseURL;
-}
-
-export function assertApiKey(settings: LlmSettings, t?: TranslateFn): void {
-  if (settings.provider === "ollama") return;
-  if (!settings.apiKey.trim()) {
-    throw new Error(t?.("llm.apiKeyRequired") ?? "API key is required");
-  }
-}
-
-/** Validate API key before agent send (surfaces error in chat instead of hanging). */
-export function assertApiKeyForAgent(settings: LlmSettings, t?: TranslateFn): void {
-  assertApiKey(settings, t);
-}
-
 /** True when the provider rejected a multimodal / image payload. */
 export function isImageInputError(error: unknown): boolean {
   const unwrapped = unwrapApiError(error);
@@ -108,12 +66,12 @@ export function imageInputErrorMessage(t: TranslateFn | undefined, kind: LlmErro
   if (kind === "agent") {
     return (
       t?.("llm.agentImageNotSupported") ??
-      "The assistant model rejected an image of the page — pick a model that reads images in Settings → Assistant. The page text still works."
+      "The assistant model rejected an image of the page — pick a model that reads images in Settings → Models. The page text still works."
     );
   }
   return (
     t?.("llm.visionNotSupported") ??
-    "This model does not support image input — pick another scan model in Settings → Reading."
+    "This model does not support image input — pick another model for scans in Settings → Models."
   );
 }
 
@@ -264,31 +222,6 @@ function isLocalUrl(url: string | undefined): boolean {
   }
 }
 
-export function validateModel(settings: LlmSettings, t?: TranslateFn): string | null {
-  if (!settings.model.trim()) {
-    return t?.("llm.modelRequired") ?? "Model ID is required";
-  }
-  if (settings.provider === "custom") {
-    if (!resolveBaseURL(settings).trim()) {
-      return t?.("llm.baseUrlRequired") ?? "Base URL is required";
-    }
-    return null;
-  }
-  return null;
-}
-
-export function validateAgentModel(settings: LlmSettings, t?: TranslateFn): string | null {
-  const modelError = validateModel(settings, t);
-  if (modelError) return modelError;
-  if (!isToolModel(settings.provider, settings.model)) {
-    return (
-      t?.("llm.toolsNotSupported", { model: settings.model }) ??
-      `Model "${settings.model}" does not support tool calling required by the agent. Try openai/gpt-4o-mini on OpenRouter, or use the DeepSeek provider directly.`
-    );
-  }
-  return null;
-}
-
 /** HTTP statuses formatLlmErrorWith words specifically. */
 const KNOWN_STATUSES = new Set([401, 402, 403, 404, 429, 503, 529]);
 
@@ -371,7 +304,7 @@ function formatLlmErrorWith(
       (!hasStatus && (mentionsStatus(msg, 401) || msg.toLowerCase().includes("authentication")))
     ) {
       return (
-        t?.("llm.invalidApiKey") ?? "Invalid API key — check Settings → Assistant → Connection."
+        t?.("llm.invalidApiKey") ?? "Invalid API key — check the connection in Settings → Models."
       );
     }
     if (
@@ -380,13 +313,13 @@ function formatLlmErrorWith(
     ) {
       return (
         t?.("llm.toolsNotSupportedOpenRouter") ??
-        "No OpenRouter route supports tool calling for this model. Switch to a tool-capable model (e.g. openai/gpt-4o-mini) in Settings → Assistant → Assistant model."
+        "No OpenRouter route supports tool calling for this model. Switch to a tool-capable model (e.g. openai/gpt-4o-mini) for the assistant in Settings → Models."
       );
     }
     if (lower.includes("does not support tools")) {
       return (
         t?.("llm.modelNoTools") ??
-        "This model can’t use tools, which the assistant needs — choose a model that supports tools in Settings → Assistant."
+        "This model can’t use tools, which the assistant needs — choose a model that supports tools in Settings → Models."
       );
     }
     if (statusCode === 404 || (!hasStatus && mentionsStatus(msg, 404))) {
@@ -460,7 +393,7 @@ function formatLlmErrorWith(
     ) {
       return (
         t?.("llm.reasoningNotSupported") ??
-        "This provider does not support the reasoning setting — turn off “Think longer before answering” in Settings → Assistant."
+        "This provider does not support the reasoning setting — set Thinking to Automatic in Settings → Models."
       );
     }
     return msg;

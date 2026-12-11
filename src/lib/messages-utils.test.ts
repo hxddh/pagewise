@@ -114,7 +114,7 @@ describe("dropEmptyPartMessages", () => {
 });
 
 describe("stripUserFileParts", () => {
-  it("removes file parts from user rows on text-only providers (DeepSeek)", () => {
+  it("removes file parts from user rows when the assistant model takes no images", () => {
     const out = stripUserFileParts(
       [
         {
@@ -126,13 +126,13 @@ describe("stripUserFileParts", () => {
           ],
         },
       ],
-      "deepseek",
+      false,
     );
     expect(out[0]?.parts).toHaveLength(1);
     expect(out[0]?.parts[0]?.type).toBe("text");
   });
 
-  it("keeps file parts on OpenAI and OpenRouter", () => {
+  it("keeps file parts when the assistant model takes images", () => {
     const messages: UIMessage[] = [
       {
         id: "u1",
@@ -143,14 +143,13 @@ describe("stripUserFileParts", () => {
         ],
       },
     ];
-    expect(stripUserFileParts(messages, "openai")).toBe(messages);
-    expect(stripUserFileParts(messages, "openrouter")).toBe(messages);
+    expect(stripUserFileParts(messages, true)).toBe(messages);
   });
 
   it("keeps a minimal text part when stripping leaves an empty user row", () => {
     const out = stripUserFileParts(
       [{ id: "u1", role: "user", parts: [{ type: "file", mediaType: "image/png", url: "data:x" }] }],
-      "deepseek",
+      false,
     );
     expect(out).toHaveLength(1);
     expect(out[0]?.parts[0]?.type).toBe("text");

@@ -232,7 +232,7 @@
  *                   — an input or a track, not a surface. They belong to the
  *                     Button/Input family and are already converged there.
  *
- *   card-shaped     .thumb-item, .welcome-recent-card, .provider-cell
+ *   card-shaped     .thumb-item, .welcome-recent-card
  *   buttons         — these are <button> elements. Panel renders a div, so
  *                     converting them would cost the semantics and the keyboard
  *                     behaviour to gain a background.
@@ -386,6 +386,10 @@
 
 .status-line-inline.status-line-default {
   color: var(--text-muted);
+}
+
+.status-line-inline.status-line-success {
+  color: var(--success);
 }
 
 /* banner — the same, for the whole window. `.file-error-banner` gives it the
