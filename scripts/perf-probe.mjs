@@ -417,7 +417,12 @@ async function newPage(browser, { pdf, doc, appPort, modelPort, models, files })
   const page = await browser.newPage({ viewport: { width: 1440, height: 900 }, deviceScaleFactor: 1 });
   const problems = [];
   page.on("pageerror", (e) => problems.push(String(e)));
-  page.on("console", (m) => m.type() === "error" && problems.push(m.text()));
+  // A failed load's text does not say what failed; its location does.
+  page.on("console", (m) => {
+    if (m.type() !== "error") return;
+    const url = m.location()?.url;
+    problems.push(url ? `${m.text()} (${url})` : m.text());
+  });
   await page.addInitScript(installTauriMock, {
     pdfB64: pdf.toString("base64"),
     doc,
