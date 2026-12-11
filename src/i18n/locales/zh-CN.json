@@ -235,7 +235,11 @@
     "citationCorrected": "引用核对：1 处引文与原文不符，已更正",
     "citationCorrected_plural": "引用核对：{{count}} 处引文与原文不符，已更正",
     "citationCorrectedSome": "引用核对：{{count}} 处引文与原文不符，已更正 {{applied}} 处，其余已在答案中标出",
-    "marginAsk": "问这份文档…"
+    "marginAsk": "问这份文档…",
+    "usageTokens": "输入 {{input}} · 输出 {{output}}",
+    "usageCached": "缓存命中 {{tokens}}",
+    "usageReasoning": "思考 {{tokens}}",
+    "usageIgnored": "此模型忽略了 {{feature}} 设置"
   },
   "empty": {
     "agentLead": "配置 AI 后即可分析文档",

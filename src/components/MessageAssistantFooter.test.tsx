@@ -210,3 +210,32 @@ describe("keeping an answer, after turning away and back", () => {
     await waitFor(() => expect(keepButton(v.container).disabled).toBe(false));
   });
 });
+
+/** The usage line rides under a settled answer (docs/MODEL-CONFIG.md), never under one being written. */
+describe("the usage line in the footer", () => {
+  const finished = (live: boolean) =>
+    render(
+      <MessageAssistantFooter
+        live={live}
+        message={
+          {
+            id: "u1",
+            role: "assistant",
+            parts: [{ type: "text", text: "Done." }],
+            metadata: { startedAt: 1, finishedAt: 2, model: "gpt-5.4-mini", inputTokens: 1200, outputTokens: 300, finishReason: "length" },
+          } as PageWiseUIMessage
+        }
+      />,
+    );
+
+  it("shows the model, the tokens and the cut-off note once the answer has settled", () => {
+    const { container } = finished(false);
+    expect(container.querySelector(".message-usage-line")?.textContent).toContain("gpt-5.4-mini");
+    expect(container.querySelector(".message-usage-line")?.textContent).toContain("agent.usageTokens(");
+    expect(container.querySelector(".message-usage-note")?.textContent).toBe("agent.truncated");
+  });
+
+  it("stays out of the way while the answer streams", () => {
+    expect(finished(true).container.querySelector(".message-usage")).toBeNull();
+  });
+});

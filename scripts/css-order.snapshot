@@ -119,6 +119,9 @@ button.pages-read-chip:hover
 .cite-hover-card[data-level="check"] .cite-popover-quote, .cite-popover-check .cite-popover-quote
 .cite-inert
 .citation-tally
+.message-usage
+.message-usage-line, .message-usage-note
+.message-usage-note
 .citation-tally-verified
 .citation-tally-check
 .citation-tally-notFound

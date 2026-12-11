@@ -1,0 +1,67 @@
+// @vitest-environment jsdom
+import { cleanup, render } from "@testing-library/react";
+import { afterEach, describe, expect, it, vi } from "vitest";
+
+vi.mock("../i18n", () => ({
+  useI18n: () => ({
+    locale: "en",
+    t: (k: string, vars?: Record<string, unknown>) => (vars ? `${k}(${Object.values(vars).join(",")})` : k),
+  }),
+}));
+
+import { AnswerUsage } from "./AnswerUsage";
+
+afterEach(cleanup);
+
+/** Each answer's footer (docs/MODEL-CONFIG.md): who answered, what it cost, and what went wrong quietly. */
+describe("the usage line under an answer", () => {
+  it("names the model that answered and its own tokens, with cache reads and reasoning apart", () => {
+    const { container } = render(
+      <AnswerUsage
+        metadata={{
+          model: "gpt-5.4-mini",
+          respondedModel: "gpt-5.4-mini-2026-03-01",
+          // Scan tokens ride in the totals; the line shows the answer's own.
+          inputTokens: 13_500,
+          indexInputTokens: 1_500,
+          outputTokens: 900,
+          indexOutputTokens: 100,
+          cacheReadTokens: 8_000,
+          reasoningTokens: 320,
+        }}
+      />,
+    );
+    expect(container.querySelector(".message-usage-line")?.textContent).toBe(
+      "gpt-5.4-mini-2026-03-01 · agent.usageTokens(12,000,800) · agent.usageCached(8,000) · agent.usageReasoning(320)",
+    );
+    expect(container.querySelectorAll(".message-usage-note")).toHaveLength(0);
+  });
+
+  it("leaves out cache reads and reasoning when there were none", () => {
+    const { container } = render(<AnswerUsage metadata={{ model: "deepseek-v4-flash", inputTokens: 10, outputTokens: 5 }} />);
+    expect(container.textContent).toBe("deepseek-v4-flash · agent.usageTokens(10,5)");
+  });
+
+  it("says when the answer was cut at the length limit", () => {
+    const { container } = render(<AnswerUsage metadata={{ model: "m", finishReason: "length" }} />);
+    expect(container.querySelector(".message-usage-note")?.textContent).toBe("agent.truncated");
+    cleanup();
+    expect(render(<AnswerUsage metadata={{ model: "m", finishReason: "stop" }} />).container.textContent).not.toContain(
+      "agent.truncated",
+    );
+  });
+
+  it("gives one line per setting the model ignored, with what the provider said on hover", () => {
+    const { container } = render(
+      <AnswerUsage metadata={{ model: "m", unsupported: ["reasoning — not supported by this model", "textVerbosity"] }} />,
+    );
+    const notes = [...container.querySelectorAll(".message-usage-note")];
+    expect(notes.map((n) => n.textContent)).toEqual(["agent.usageIgnored(reasoning)", "agent.usageIgnored(textVerbosity)"]);
+    expect(notes[0]!.getAttribute("title")).toBe("not supported by this model");
+  });
+
+  it("renders nothing without metadata to report", () => {
+    expect(render(<AnswerUsage metadata={undefined} />).container.innerHTML).toBe("");
+    expect(render(<AnswerUsage metadata={{ startedAt: 1 }} />).container.innerHTML).toBe("");
+  });
+});

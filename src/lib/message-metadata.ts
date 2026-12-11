@@ -127,11 +127,6 @@ export function stampMissingFinishedAt<T extends UIMessage>(messages: T[], now: 
   return changed ? next : messages;
 }
 
-/** The answer was cut at the output-token ceiling (v35). */
-export function wasTruncated(message: UIMessage): boolean {
-  return getPageWiseMetadata(message)?.finishReason === "length";
-}
-
 export function formatDuration(ms: number | undefined): string {
   if (ms == null || !Number.isFinite(ms) || ms < 0) return "—";
   if (ms < 1000) return `${Math.round(ms)}ms`;

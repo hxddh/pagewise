@@ -235,7 +235,11 @@
     "citationCorrected": "Citation check: 1 quote did not hold — corrected",
     "citationCorrected_plural": "Citation check: {{count}} quotes did not hold — corrected",
     "citationCorrectedSome": "Citation check: {{applied}} of {{count}} quotes corrected; the rest are marked in the answer",
-    "marginAsk": "Ask about this document…"
+    "marginAsk": "Ask about this document…",
+    "usageTokens": "{{input}} in · {{output}} out",
+    "usageCached": "{{tokens}} from cache",
+    "usageReasoning": "{{tokens}} reasoning",
+    "usageIgnored": "{{feature}} was ignored by this model"
   },
   "empty": {
     "agentLead": "Set up AI to analyze documents",
