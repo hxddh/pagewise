@@ -546,6 +546,10 @@ const CLAIM_EXCEPTION_RE =
 const CLAUSE_LIMIT_RE =
   /\b(?:only|solely|exclusively|if|provided|subject\s+to|upon|unless|except|until|with(?:\s+the)?\s+[\w']+\s+(?:consent|approval|permission))\b|仅|只|须|需|经|方可|除非|除外/i;
 
+/** A negation that lifts a duty rather than forbids (v44): "need not", "not required to", 不必, 无需. */
+const NO_DUTY_RE =
+  /\b(?:needn't|need\s+not|(?:does|do|did)\s*n[o']t\s+(?:need|have)\s+to|(?:is|are|was|were)\s*n[o']t\s+(?:required|obliged|obligated|bound)\s+to|not\s+(?:required|obliged|obligated)\s+to|under\s+no\s+obligation)\b|不必|不需要?|无需|无须|没有义务|无义务/i;
+
 /** A clause that denies by its verb (v44): "prevents the Supplier from disclosing", 阻止, 禁止 (Codex on #229). */
 const CLAUSE_DENIES_RE =
   /\b(?:prevent|prohibit|forbid|bar|preclude|restrict|restrain|stop|ban)(?:s|ed|ing)?\b|\bforbade\b|\bforbidden\b|\brefrains?\s+from\b|阻止|禁止|限制|不允许/i;
@@ -597,6 +601,8 @@ function negationAddedMismatch(claim: string, passage: string, quote: string | n
   const passageWords = latinWords(passage);
   const sentences = passage.normalize("NFKC").split(/[.;!?。；！？\n]+/);
   for (const m of normClaim.matchAll(CLAIM_NEGATOR_RE)) {
+    // "need not", "does not have to", 不必: no duty, not a prohibition (Codex on #229).
+    if (NO_DUTY_RE.test(normClaim.slice(Math.max(0, m.index - 16), m.index + m[0].length + 24))) continue;
     const phrase = negatedPhrase(m, normClaim);
     if (!phrase) continue;
     // The passage states the same negated term itself ("Non-current assets
