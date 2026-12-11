@@ -297,16 +297,28 @@ async function ask(browser, q, run) {
     apiKey: "sk-eval-placeholder",
     doc,
     runsByPage,
-    settings: {
-      llm: {
-        provider: OLLAMA ? "ollama" : "openai",
-        model: SCRIPTED ? "gpt-4o" : MODEL,
-        // Against OpenAI itself the app takes the Responses API, as it ships;
-        // any other backend (GitHub Models, a proxy) and the scripted replies
-        // speak Chat Completions, so the app is pointed there instead (36.0).
-        ...(OPENAI_BACKEND ? {} : { baseURL: SCRIPTED ? "https://scripted.invalid/v1" : BASE }),
-        connectionVerified: true,
-        apiKeys: OLLAMA ? {} : { openai: "sk-eval-placeholder" },
+    files: {
+      // One connection and the assistant role on it (docs/MODEL-CONFIG.md).
+      // Against OpenAI itself the app takes the Responses API, as it ships;
+      // any other backend (GitHub Models, a proxy) and the scripted replies
+      // speak Chat Completions, so the app is pointed there instead (36.0).
+      "models.json": {
+        models: {
+          version: 1,
+          connections: [
+            {
+              id: "c_evalrun",
+              kind: OLLAMA ? "ollama" : "openai",
+              label: OLLAMA ? "Ollama" : "OpenAI",
+              baseURL: OPENAI_BACKEND ? "https://api.openai.com/v1" : SCRIPTED ? "https://scripted.invalid/v1" : BASE,
+            },
+          ],
+          roles: {
+            assistant: { connection: "c_evalrun", model: SCRIPTED ? "gpt-4o" : MODEL, reasoning: "auto", verbosity: "auto" },
+            vision: null,
+            quick: null,
+          },
+        },
       },
     },
   });

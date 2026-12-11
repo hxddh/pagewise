@@ -16,7 +16,11 @@ import { providerOptionsKey, reasoningSummaryWasRefused } from "./registry";
 import { REASONING_ORDER, type ReasoningChoice, type ReasoningEffort, type ResolvedRole, type Verbosity } from "./types";
 
 export const ASSISTANT_MAX_OUTPUT_TOKENS = 8_000;
-export const VISION_MAX_OUTPUT_TOKENS = 1_500;
+/**
+ * A scanned page is transcribed whole: a dense page, CJK above all, can run to
+ * a few thousand tokens before any reasoning, so it gets the assistant's room.
+ */
+export const VISION_MAX_OUTPUT_TOKENS = 8_000;
 export const QUICK_MAX_OUTPUT_TOKENS = 300;
 export const QUICK_MAX_OUTPUT_TOKENS_REASONING = 1_200;
 /** The deadline of one vision or quick call. */
@@ -127,20 +131,25 @@ export function assistantCallOptions(
   extra: { promptCacheKey?: string } = {},
 ): CallOptions {
   const reasoning = assistantReasoning(role, choice, step);
-  const limit = role.capabilities.maxOutputTokens;
   return {
     ...(reasoning !== undefined ? { reasoning } : {}),
-    maxOutputTokens: limit !== null && limit > 0 ? Math.min(limit, ASSISTANT_MAX_OUTPUT_TOKENS) : ASSISTANT_MAX_OUTPUT_TOKENS,
+    maxOutputTokens: cappedOutput(role, ASSISTANT_MAX_OUTPUT_TOKENS),
     providerOptions: providerOptionsFor(role, reasoning, { ...extra, verbosity }),
   };
 }
 
 /** A scan or a figure read: the weakest non-"none" level, or nothing. */
+/** `max`, or the model's own output limit when that is lower. */
+function cappedOutput(role: ResolvedRole, max: number): number {
+  const limit = role.capabilities.maxOutputTokens;
+  return limit !== null && limit > 0 ? Math.min(limit, max) : max;
+}
+
 export function visionCallOptions(role: ResolvedRole): CallOptions {
   const reasoning = weakest(role.capabilities.reasoningEfforts, true);
   return {
     ...(reasoning !== undefined ? { reasoning } : {}),
-    maxOutputTokens: VISION_MAX_OUTPUT_TOKENS,
+    maxOutputTokens: cappedOutput(role, VISION_MAX_OUTPUT_TOKENS),
     providerOptions: providerOptionsFor(role, reasoning),
   };
 }

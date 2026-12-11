@@ -15,6 +15,9 @@ import { languageModel } from "./registry";
 import { ensureRole } from "./roles";
 import type { ResolvedRole } from "./types";
 
+/** Why a page read failed when the model stopped at its output limit. */
+export const SCAN_CUT_OFF = "The scan model stopped before the end of the page, so its text was not kept.";
+
 /** The vision role, ready to call, or null when nothing configured can see. */
 export async function visionRole(signal?: AbortSignal): Promise<ResolvedRole | null> {
   const role = await ensureRole("vision", signal);
@@ -68,7 +71,7 @@ export async function readImage(
     ? AbortSignal.any([options.signal, AbortSignal.timeout(SIDE_CALL_TIMEOUT_MS)])
     : AbortSignal.timeout(SIDE_CALL_TIMEOUT_MS);
   try {
-    const { text, totalUsage } = await generateText({
+    const { text, totalUsage, finishReason } = await generateText({
       model: languageModel(role),
       messages: [
         {
@@ -90,6 +93,9 @@ export async function readImage(
     // the on-view prefetch books to the document.
     if (options.attributeUsage) addIndexUsage(usage);
     else if (options.attributeToDocument) addDocumentVisionUsage(options.attributeToDocument, usage);
+    // A transcription cut off at the output limit is not the page: failing it
+    // keeps a partial text out of the page cache, so the page can be read again.
+    if (finishReason === "length") throw new Error(SCAN_CUT_OFF);
     return text.trim();
   } catch (err) {
     if (options.signal?.aborted || (err instanceof Error && err.name === "AbortError")) throw err;

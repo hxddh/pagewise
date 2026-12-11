@@ -19,7 +19,7 @@ const store = await import("./store");
 const keys = await import("./keys");
 const { clearDiscovery } = await import("./discovery");
 const { __resetProvidersForTests, languageModel } = await import("./registry");
-const { assertRoleKey, readImage, visionAvailable, visionRole } = await import("./vision");
+const { assertRoleKey, readImage, SCAN_CUT_OFF, visionAvailable, visionRole } = await import("./vision");
 import type { Connection, ModelConfig } from "./types";
 
 const PNG = new Uint8Array([0x89, 0x50, 0x4e, 0x47, 1, 2, 3]);
@@ -36,10 +36,12 @@ const compat: Connection = {
   declared: { vision: true, tools: true, contextTokens: 32_768, reasoningEfforts: [] },
 };
 
+let finish = "stop";
 let bodies: Array<{ url: string; auth: string | null; body: Record<string, unknown> }> = [];
 
 beforeEach(() => {
   bodies = [];
+  finish = "stop";
   keys.__resetKeysForTests();
   clearDiscovery();
   __resetProvidersForTests();
@@ -61,7 +63,7 @@ beforeEach(() => {
             object: "chat.completion",
             created: 0,
             model: "m",
-            choices: [{ index: 0, message: { role: "assistant", content: " page text " }, finish_reason: "stop" }],
+            choices: [{ index: 0, message: { role: "assistant", content: " page text " }, finish_reason: finish }],
             usage: { prompt_tokens: 10, completion_tokens: 2, total_tokens: 12 },
           };
       return new Response(JSON.stringify(json), { status: 200, headers: { "content-type": "application/json" } });
@@ -110,7 +112,13 @@ describe("readImage request body", () => {
     expect(imageUrlOf(bodies[0]!.body)).toBe(`data:image/png;base64,${B64}`);
     expect(JSON.stringify(bodies[0]!.body)).toContain("Transcribe this page.");
     const limit = bodies[0]!.body.max_tokens ?? bodies[0]!.body.max_completion_tokens ?? bodies[0]!.body.max_output_tokens;
-    expect(limit).toBe(1500);
+    expect(limit).toBe(8000);
+  });
+
+  it("fails a transcription cut off at the output limit instead of returning part of the page", async () => {
+    await useVision(compat, "lab-vl");
+    finish = "length";
+    await expect(readImage("Transcribe this page.", { bytes: PNG, mediaType: "image/png" })).rejects.toThrow(SCAN_CUT_OFF);
   });
 
   it("deepseek's chat API takes the same data URL", async () => {

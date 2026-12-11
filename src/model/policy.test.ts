@@ -116,10 +116,12 @@ describe("the assistant", () => {
 });
 
 describe("vision and quick calls", () => {
-  it("vision: the weakest level that thinks, 1500 tokens, no summary", () => {
+  it("vision: the weakest level that thinks, room for a whole page, no summary", () => {
     const call = visionCallOptions(role("vision", openai, "gpt-5.6"));
-    expect(call).toEqual({ reasoning: "low", maxOutputTokens: 1500, providerOptions: { openai: { store: false, reasoningSummary: null } } });
-    expect(visionCallOptions(role("vision", openai, "gpt-4o"))).toEqual({ maxOutputTokens: 1500, providerOptions: { openai: { store: false } } });
+    expect(call).toEqual({ reasoning: "low", maxOutputTokens: 8000, providerOptions: { openai: { store: false, reasoningSummary: null } } });
+    expect(visionCallOptions(role("vision", openai, "gpt-4o"))).toEqual({ maxOutputTokens: 8000, providerOptions: { openai: { store: false } } });
+    // A model that can write less is asked for no more than it can.
+    expect(visionCallOptions(role("vision", openai, "gpt-4o", { maxOutputTokens: 4096 })).maxOutputTokens).toBe(4096);
   });
 
   it("quick: the weakest level, 'none' where offered, 300 tokens when it does not think", () => {

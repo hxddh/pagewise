@@ -87,7 +87,7 @@ and role is kept as a starting choice.
 | | assistant | vision | quick |
 |---|---|---|---|
 | `reasoning` | `auto`: low on blind early steps, the model's strongest level up to `high` once evidence exists or on the last step; a chosen level otherwise. Always clamped to the model's efforts; not sent when it has none | the weakest non-`none` level, or not sent | the weakest level (`none` if offered) |
-| `maxOutputTokens` | min(model limit, 8,000) | 1,500 | 300, or 1,200 with reasoning |
+| `maxOutputTokens` | min(model limit, 8,000) | min(model limit, 8,000); a page cut off at it is failed, not kept | 300, or 1,200 with reasoning |
 | `providerOptions` | by kind: OpenAI Responses `store:false`, `reasoningSummary`, `promptCacheKey`/retention, `textVerbosity`; DeepSeek `thinking:{type:"disabled"}` when reasoning is `none` | same rules | same rules |
 | sampling | never sent | never sent | never sent |
 | retries, timeouts | `streamRetries: 1`, `AGENT_TIMEOUT` | SDK `maxRetries`, a 60 s `timeout` | SDK `maxRetries`, a 60 s `timeout` |
