@@ -11,6 +11,7 @@ import type { Connection, ModelCapabilities, ModelConfig } from "../../model/typ
  */
 
 const h = vi.hoisted(() => ({
+  probed: [] as string[],
   invoked: [] as Array<{ cmd: string; args: Record<string, unknown> }>,
   models: {} as Record<string, Array<{ id: string }>>,
   caps: {} as Record<string, Partial<ModelCapabilities>>,
@@ -46,8 +47,13 @@ function caps(model: string): ModelCapabilities {
 vi.mock("../../model/capabilities", () => ({
   DEFAULT_CONTEXT_TOKENS: 32_768,
   OLLAMA_MIN_CONTEXT: 16_384,
-  resolveCapabilities: (_c: Connection, m: string) => caps(m),
-  ensureCapabilities: async (_c: Connection, m: string) => caps(m),
+  // Ollama's capabilities are known only once a model is asked about.
+  resolveCapabilities: (c: Connection, m: string) =>
+    c.kind === "ollama" ? { ...caps(m), vision: false, sources: { ...caps(m).sources, vision: "default" } } : caps(m),
+  ensureCapabilities: async (c: Connection, m: string) => {
+    if (c.kind === "ollama") h.probed.push(m);
+    return c.kind === "ollama" ? { ...caps(m), sources: { ...caps(m).sources, vision: "ollama" } } : caps(m);
+  },
   ollamaRunningContext: () => undefined,
 }));
 vi.mock("../../model/discovery", async (importOriginal) => ({
@@ -89,6 +95,7 @@ async function mount(model?: string) {
 
 beforeEach(() => {
   h.invoked = [];
+  h.probed = [];
   h.models = {
     openai: [{ id: "gpt-5.4-mini" }, { id: "gpt-4o" }, { id: "text-only" }],
   };
@@ -135,6 +142,22 @@ describe("roles", () => {
     expect(noTools.textContent).toContain("settings.unusable.noTools");
     // The assistant has no "not set" choice; scans and quick tasks do.
     expect(screen.queryByRole("button", { name: "settings.visionNone" })).toBeNull();
+  });
+
+  it("asks Ollama about models past the first 40 as a search shows them, instead of disabling them on defaults", async () => {
+    const OLLAMA: Connection = { id: "c_ollama1", kind: "ollama", label: "Ollama", baseURL: "http://localhost:11434/v1" };
+    h.models.ollama = Array.from({ length: 45 }, (_, i) => ({ id: i === 44 ? "late-vl" : `text-${i}` }));
+    h.caps = { ...h.caps, "late-vl": { vision: true } };
+    __resetModelStoreForTests({ ...seed(), connections: [OPENAI, COMPAT, OLLAMA] });
+    await loadModelConfig();
+    render(<AssistantSettings />);
+    fireEvent.click(await screen.findByRole("button", { name: "settings.changeRole(settings.roleVision)" }));
+    fireEvent.change(screen.getByLabelText("settings.connectionLabel"), { target: { value: OLLAMA.id } });
+    const list = await screen.findByRole("list", { name: "settings.modelsOf(Ollama)" });
+    // The first pass asks about 40; the rest are asked about once shown.
+    await waitFor(() => expect(h.probed).toContain("late-vl"));
+    await waitFor(() => expect((within(list).getByRole("button", { name: /late-vl/ }) as HTMLButtonElement).disabled).toBe(false));
+    expect(new Set(h.probed).size).toBe(45);
   });
 
   it("offers 'same as assistant' for quick tasks, which clears the role", async () => {

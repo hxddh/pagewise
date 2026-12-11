@@ -1,4 +1,4 @@
-import { useEffect, useId, useMemo, useState } from "react";
+import { useEffect, useId, useMemo, useRef, useState } from "react";
 import { useI18n } from "../../i18n";
 import { formatLlmError } from "../../lib/llm-errors";
 import { resolveCapabilities } from "../../model/capabilities";
@@ -7,7 +7,7 @@ import { VISION_OFF, type ModelCapabilities, type ModelConfig, type RoleBinding,
 import { Field, Input } from "../ui/Field";
 import { ListRow } from "../ui/ListRow";
 import { StatusLine } from "../ui/StatusLine";
-import { capabilitiesFor, capabilityTags, unusableFor } from "./model-choice";
+import { capabilitiesFor, capabilityTags, probeOllama, unprobed, unusableFor } from "./model-choice";
 
 /** More rows than this and the list asks to be searched instead. */
 const SHOWN_MAX = 150;
@@ -47,6 +47,8 @@ export function RolePicker({ role, config, binding, off = false, noneLabel, offL
   const [query, setQuery] = useState("");
   const [listing, setListing] = useState<Listing | null>(null);
   const [error, setError] = useState<string | null>(null);
+  // Ollama models already asked about here, so one that answers nothing is not asked again.
+  const asked = useRef(new Set<string>());
   const connection = config.connections.find((c) => c.id === connectionId);
 
   useEffect(() => {
@@ -81,6 +83,23 @@ export function RolePicker({ role, config, binding, off = false, noneLabel, offL
     // The recommended model first: it is the starting choice.
     return [...hits].sort((a, b) => Number(b.id === recommended) - Number(a.id === recommended));
   }, [current, query, recommended]);
+  // A long Ollama list is asked about in part; the models a search shows are
+  // asked about as they appear, so none is disabled on defaults alone.
+  useEffect(() => {
+    if (!current || !connection || connection.kind !== "ollama") return;
+    const ids = filtered
+      .slice(0, SHOWN_MAX)
+      .map((m) => m.id)
+      .filter((id) => !asked.current.has(id) && unprobed(connection, current.caps.get(id)));
+    if (ids.length === 0) return;
+    for (const id of ids) asked.current.add(id);
+    // Kept even if the search moved on meanwhile: these models are not asked again.
+    void probeOllama(connection, ids).then((found) => {
+      if (found.size === 0) return;
+      setListing((l) => (l && l.connectionId === connection.id ? { ...l, caps: new Map([...l.caps, ...found]) } : l));
+    });
+  }, [current, connection, filtered]);
+
   const typed = query.trim();
   const offerTyped = !!connection && !!current && typed.length > 0 && !current.models.some((m) => m.id === typed);
 

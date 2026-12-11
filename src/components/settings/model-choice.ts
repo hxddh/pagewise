@@ -19,8 +19,11 @@ export function unusableFor(role: RoleId, caps: ModelCapabilities): Unusable | n
   return null;
 }
 
-/** Ollama answers capabilities one model at a time; a long list is asked about in part. */
-const OLLAMA_SHOW_LIMIT = 40;
+/**
+ * Ollama answers capabilities one model at a time; a long list is asked about
+ * in part, and the rest as a search brings them into view (`probeOllama`).
+ */
+export const OLLAMA_SHOW_LIMIT = 40;
 
 /** Capabilities for every listed model, after fetching what the kind needs. Never throws. */
 export async function capabilitiesFor(
@@ -36,6 +39,22 @@ export async function capabilitiesFor(
     );
   }
   for (const m of models) if (!out.has(m.id)) out.set(m.id, resolveCapabilities(connection, m.id));
+  return out;
+}
+
+/** Whether an Ollama model's capabilities are still the defaults: it has not been asked yet. */
+export function unprobed(connection: Pick<Connection, "kind">, caps: ModelCapabilities | undefined): boolean {
+  return connection.kind === "ollama" && (!caps || caps.sources.vision === "default");
+}
+
+/** Ask Ollama about up to `OLLAMA_SHOW_LIMIT` of `ids`. Never throws. */
+export async function probeOllama(connection: Connection, ids: readonly string[]): Promise<Map<string, ModelCapabilities>> {
+  const out = new Map<string, ModelCapabilities>();
+  await Promise.all(
+    ids.slice(0, OLLAMA_SHOW_LIMIT).map(async (id) => {
+      out.set(id, await ensureCapabilities(connection, id).catch(() => resolveCapabilities(connection, id)));
+    }),
+  );
   return out;
 }
 
