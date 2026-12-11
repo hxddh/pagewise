@@ -19,7 +19,8 @@
  *     prompt never asks for it. It stays accepted only so that a model which
  *     adds one anyway still gets its citation checked rather than shown raw.
  *   - `p<n>` or `p<n>-<m>` — the page or pages, by sheet number, the same
- *     numbering every reading tool uses.
+ *     numbering every reading tool uses (v44: `page <n>`, `pp. <n>-<m>` and
+ *     `第<n>页` too).
  *   - a quote in "…", “…”, 「…」 or 『…』 — optional. Without one, the
  *     citation can only be followed, never checked.
  * Anything that does not parse is left as text: a reader sees exactly what the
@@ -60,14 +61,24 @@ export function citationRe(): RegExp {
   return /〔((?:[^〔〕\n]|〔[^〔〕\n]{1,40}〕){1,700})〕/g;
 }
 
-const PAGES_RE =
-  /^(?:d\d+\s*)?(?:p|P|pp?\.?\s*)\s*(\d{1,5}(?:\s*(?:[-–—~]\s*\d{1,5}|,\s*(?:pp?\.?\s*)?\d{1,5}(?:\s*[-–—~]\s*\d{1,5})?))*)/;
+/**
+ * v44: `page 12`, `pages 3-4`, `pg. 7`, `P.12` and `p12-p13` are read as the
+ * `p` form — a model writes them often enough, and left as text they were
+ * neither checked nor flagged for repair.
+ */
+const PAGE_PREFIX = String.raw`(?:[Pp]ages?(?![a-z])|[Pp]g\.?|[Pp]{1,2}\.?)`;
+const PAGE_NUM = String.raw`(?:${PAGE_PREFIX}\s*)?\d{1,5}`;
+const PAGES_RE = new RegExp(
+  String.raw`^(?:d\d+\s*)?${PAGE_PREFIX}\s*(\d{1,5}(?:\s*(?:[-–—~]\s*${PAGE_NUM}|,\s*${PAGE_NUM}(?:\s*[-–—~]\s*${PAGE_NUM})?))*)`,
+);
+/** v44: `第12页`, `第3-4页`, `第3至4页`. */
+const ZH_PAGES_RE = /^(?:d\d+\s*)?第\s*(\d{1,5}(?:\s*(?:[-–—~至到]|、)\s*(?:第\s*)?\d{1,5})*)\s*页/;
 const QUOTE_RE = /^["“「『'‘«]([\s\S]+)["”」』'’»]$/;
 
 function parsePageSpec(spec: string): number[] | null {
   const seen = new Set<number>();
   for (const rawSeg of spec.split(",")) {
-    const seg = rawSeg.trim().replace(/^(?:pp?\.?\s*)/i, "");
+    const seg = rawSeg.trim().replace(new RegExp(String.raw`(^|[-–—~]\s*)${PAGE_PREFIX}\s*`, "g"), "$1");
     const m = /^(\d{1,5})(?:\s*[-–—~]\s*(\d{1,5}))?$/.exec(seg);
     if (!m) return null;
     const a = parseInt(m[1]!, 10);
@@ -84,9 +95,11 @@ function parsePageSpec(spec: string): number[] | null {
 /** Parse the inside of one marker, or null when it is not a citation. */
 export function parseCitation(inner: string): Omit<Citation, "raw" | "index"> | null {
   const text = inner.trim();
-  const pages = PAGES_RE.exec(text);
+  const zh = ZH_PAGES_RE.exec(text);
+  const pages = zh ?? PAGES_RE.exec(text);
   if (!pages) return null;
-  const list = parsePageSpec(pages[1]!);
+  const spec = zh ? pages[1]!.replace(/[至到]/g, "-").replace(/、/g, ",").replace(/第/g, "") : pages[1]!;
+  const list = parsePageSpec(spec);
   if (!list) return null;
 
   const rest = text.slice(pages[0].length).trim().replace(/^[:：,，]\s*/, "");
@@ -119,7 +132,7 @@ export function extractCitations(markdown: string): Citation[] {
  * numbers). Surfacing these lets citation-check and eval catch them instead of
  * silently dropping them to 0 citations (41.0).
  */
-const MALFORMED_CITE_INNER_RE = /^(?:d\d+\s*)?(?:p|P|pp?\.?\s*)\s*\d/;
+const MALFORMED_CITE_INNER_RE = new RegExp(String.raw`^(?:d\d+\s*)?(?:${PAGE_PREFIX}\s*|第\s*)\d`);
 
 export function extractMalformedCitations(markdown: string): Array<{ raw: string; index: number }> {
   const out: Array<{ raw: string; index: number }> = [];
@@ -168,7 +181,7 @@ export function hideOpenCitation(text: string): string {
   const outerUnclosed = stack[0]!;
   // Only hide if the unclosed `〔` looks like the start of a citation marker (`p`, `P`, `d`, or empty so far).
   const after = text.slice(outerUnclosed + 1).trimStart();
-  if (after.length > 0 && !/^(?:d\d*(?:\s*[pP]|\s*$)|[pP])/.test(after)) {
+  if (after.length > 0 && !/^(?:d\d*(?:\s*[pP第]|\s*$)|[pP第])/.test(after)) {
     return text;
   }
   return text.slice(0, outerUnclosed);
