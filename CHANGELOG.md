@@ -4,9 +4,9 @@ All notable changes to PageWise are documented here. Version numbers follow [Sem
 
 Each round of work takes a new major number: v23 is 23.0.0. The v22 round was the exception — it shipped as 21.1.0–21.1.2 — so there is no 22.0.0 (`docs/RELEASE.md`, "When to release").
 
-## [Unreleased]
+## [44.0.0] - 2026-12-11
 
-Model configuration is rebuilt (`docs/MODEL-CONFIG.md`). **Breaking:** settings, keys and the scan model from earlier versions are not read; after updating, the assistant has to be set up again (one screen). Ships as 44.0.0.
+Model configuration is rebuilt (`docs/MODEL-CONFIG.md`). **Breaking:** settings, keys and the scan model from earlier versions are not read; after updating, the assistant has to be set up again (one screen).
 
 ### Models
 - Connections and roles replace the single provider. Any number of connections (OpenAI, DeepSeek, OpenRouter, Ollama, or another OpenAI-compatible address, each with an editable base URL), and three roles that each name a connection and a model: Assistant, Scans and Quick tasks. Scans and Quick tasks fall back to the assistant when unset. Stored in `models.json`; `settings.json` is no longer used.
