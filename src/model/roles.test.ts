@@ -28,6 +28,15 @@ beforeEach(() => {
 });
 
 describe("resolveRole", () => {
+  it("vision unset falls back to an assistant that sees; vision off never does", () => {
+    const a = { connection: "c_openai01", model: "gpt-4o", reasoning: "auto", verbosity: "auto" };
+    expect(resolveRole("vision", config({ assistant: a }))?.model).toBe("gpt-4o");
+    const off = config({ assistant: a, vision: "off" });
+    expect(off.roles.vision).toBe("off");
+    expect(resolveRole("vision", off)).toBeNull();
+    expect(resolveRole("assistant", off)?.model).toBe("gpt-4o");
+  });
+
   it("quick falls back to the assistant; a set quick role is its own", () => {
     const a = { connection: "c_openai01", model: "gpt-5.6", reasoning: "auto", verbosity: "auto" };
     expect(resolveRole("quick", config({ assistant: a }))?.model).toBe("gpt-5.6");

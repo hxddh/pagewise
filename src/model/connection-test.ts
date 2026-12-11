@@ -13,7 +13,7 @@ import { keyState } from "./keys";
 import { assistantCallOptions, visionCallOptions } from "./policy";
 import { languageModel } from "./registry";
 import { loadModelConfig } from "./store";
-import type { Connection, ResolvedRole, RoleId } from "./types";
+import { boundRole, type Connection, type ResolvedRole, type RoleId } from "./types";
 
 /** Minimal valid JPEG for the image test. */
 const PROBE_JPEG = new Uint8Array([
@@ -148,7 +148,7 @@ export async function testConnection(
     }
   };
   const tools = await run(() => testToolCall(connection, toolModel, opts));
-  const vision = config.roles.vision;
+  const vision = boundRole(config, "vision");
   if (!vision || vision.connection !== connection.id) return { tools };
   return { tools, image: await run(() => testImage(connection, vision.model, opts)) };
 }

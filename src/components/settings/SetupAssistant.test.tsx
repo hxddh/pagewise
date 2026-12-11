@@ -21,6 +21,7 @@ const h = vi.hoisted(() => ({
   toolTests: [] as string[],
   imageTests: [] as string[],
   toolError: null as string | null,
+  imageError: null as string | null,
 }));
 
 vi.mock("../../i18n", () => ({
@@ -77,6 +78,7 @@ vi.mock("../../model/connection-test", () => ({
   },
   testImage: async (c: Connection, model: string) => {
     h.imageTests.push(`${c.kind}:${model}`);
+    if (h.imageError) throw new Error(h.imageError);
     return "OK";
   },
 }));
@@ -96,6 +98,7 @@ beforeEach(() => {
   h.toolTests = [];
   h.imageTests = [];
   h.toolError = null;
+  h.imageError = null;
 });
 afterEach(cleanup);
 
@@ -185,6 +188,21 @@ describe("setup", () => {
     expect(config.roles.vision).toEqual({ connection: openrouter.id, model: "google/gemini-2.5-flash-lite" });
     expect(config.roles.assistant?.connection).toBe(deepseek.id);
     expect(h.imageTests).toEqual(["openrouter:google/gemini-2.5-flash-lite"]);
+  });
+
+  it("switches scans off when the assistant that claims to see fails the image test, so it is not used for scans anyway", async () => {
+    h.models.openai = [{ id: "gpt-5.4-mini" }];
+    h.caps = { "gpt-5.4-mini": { vision: true } };
+    h.imageError = "no image";
+    mount();
+    fillKeyAndContinue("OpenAI");
+
+    expect(await screen.findByText("settings.setupNoVision(OpenAI)")).toBeTruthy();
+    const config = getModelConfig();
+    expect(config.roles.assistant?.model).toBe("gpt-5.4-mini");
+    // Unset would fall back to this same assistant (roles.ts); off does not.
+    expect(config.roles.vision).toBe("off");
+    expect(h.imageTests).toEqual(["openai:gpt-5.4-mini"]);
   });
 
   it("shows a failed test inline and saves no roles; Continue again reuses the saved connection", async () => {

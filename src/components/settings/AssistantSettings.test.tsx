@@ -145,6 +145,19 @@ describe("roles", () => {
     fireEvent.click(screen.getByRole("button", { name: "settings.quickNone" }));
     await waitFor(() => expect(getModelConfig().roles.quick).toBeNull());
   });
+
+  it("can switch scans off, which the row then says, and back to 'same as the assistant'", async () => {
+    const { onReindexDoc } = await mount();
+    fireEvent.click(screen.getByRole("button", { name: "settings.changeRole(settings.roleVision)" }));
+    fireEvent.click(screen.getByRole("button", { name: "settings.visionOff" }));
+    await waitFor(() => expect(getModelConfig().roles.vision).toBe("off"));
+    expect(onReindexDoc).toHaveBeenCalled();
+    expect(screen.getByText("settings.visionOff")).toBeTruthy();
+
+    fireEvent.click(screen.getByRole("button", { name: "settings.changeRole(settings.roleVision)" }));
+    fireEvent.click(screen.getByRole("button", { name: "settings.visionNone" }));
+    await waitFor(() => expect(getModelConfig().roles.vision).toBeNull());
+  });
 });
 
 describe("assistant options", () => {

@@ -5,7 +5,7 @@ import { testImage, testToolCall } from "../../model/connection-test";
 import { listModels } from "../../model/discovery";
 import { keyState, needsKey, saveKey } from "../../model/keys";
 import { addConnection, normalizeBaseURL, originOf, removeConnection, setRoles, updateConnection } from "../../model/store";
-import { KIND_PRESETS, type Connection, type ConnectionKind } from "../../model/types";
+import { KIND_PRESETS, VISION_OFF, type Connection, type ConnectionKind } from "../../model/types";
 import { Button } from "../ui/Button";
 import { Field, Input } from "../ui/Field";
 import { StatusLine } from "../ui/StatusLine";
@@ -148,18 +148,24 @@ export function SetupAssistant({ onDone, onSkip, onSaveError }: SetupAssistantPr
         return;
       }
       let vision = picks.vision;
+      let imageFailed = false;
       if (vision) {
         // A model that cannot read the test image is no scan model; the assistant still works.
         vision = await testImage(connection, vision, { t }).then(
           () => vision,
-          () => null,
+          () => {
+            imageFailed = true;
+            return null;
+          },
         );
       }
 
       try {
         await setRoles({
           assistant: { connection: connection.id, model: picks.assistant, reasoning: "auto", verbosity: "auto" },
-          vision: vision ? { connection: connection.id, model: vision } : null,
+          // After a failed image test the role is off, not unset: unset would
+          // fall back to an assistant that claims to see (roles.ts).
+          vision: vision ? { connection: connection.id, model: vision } : imageFailed ? VISION_OFF : null,
           quick: picks.quick ? { connection: connection.id, model: picks.quick } : null,
         });
       } catch {

@@ -75,6 +75,24 @@ describe("modelFetch through Rust", () => {
     expect((request.headers as [string, string][]).map(([n]) => n.toLowerCase())).not.toContain("authorization");
   });
 
+  it("puts an OpenAI-compatible connection's own headers on every request, without overriding the caller's", async () => {
+    script = (send) => {
+      send({ status: 200, headers: [] });
+      send({ end: true });
+    };
+    const lab = { id: "c_custom01", kind: "openai-compatible" as const, headers: { "X-Org": "lab", "X-Team": "default" } };
+    await modelFetch(lab)("http://127.0.0.1:9/v1/models");
+    await modelFetch(lab)("http://127.0.0.1:9/v1/chat/completions", { method: "POST", headers: { "X-Team": "mine" }, body: "{}" });
+    const [list, chat] = calls.filter((c) => c.cmd === "model_request").map((c) => new Map((c.args.request as { headers: [string, string][] }).headers));
+    expect(list!.get("x-org")).toBe("lab");
+    expect(chat!.get("x-org")).toBe("lab");
+    expect(chat!.get("x-team")).toBe("mine");
+    // Other kinds have no configurable headers.
+    await modelFetch({ ...lab, kind: "openai" as const })("https://api.openai.com/v1/models");
+    const plain = calls.filter((c) => c.cmd === "model_request").pop()!;
+    expect(new Map((plain.args.request as { headers: [string, string][] }).headers).has("x-org")).toBe(false);
+  });
+
   it("passes a typed, unsaved key for Rust's origin check", async () => {
     script = (send) => {
       send({ status: 200, headers: [] });

@@ -7,6 +7,7 @@ import { listModels } from "../../model/discovery";
 import { deleteKey, keyState, needsKey, saveKey } from "../../model/keys";
 import { addConnection, normalizeBaseURL, originOf, removeConnection, updateConnection } from "../../model/store";
 import {
+  boundRole,
   CONNECTION_KINDS,
   KIND_PRESETS,
   REASONING_ORDER,
@@ -59,7 +60,7 @@ export function rolesOn(config: ModelConfig, id: string, t: T): string[] {
     vision: t("settings.roleVision"),
     quick: t("settings.roleQuick"),
   };
-  return (Object.keys(names) as RoleId[]).filter((r) => config.roles[r]?.connection === id).map((r) => names[r]);
+  return (Object.keys(names) as RoleId[]).filter((r) => boundRole(config, r)?.connection === id).map((r) => names[r]);
 }
 
 /** Extra request headers for an OpenAI-compatible endpoint; never Authorization (the key is Rust's to add). */
@@ -235,7 +236,7 @@ export function ConnectionEditor({ connection, config, onClose, onTestResult, on
     setResults([]);
     const on = (b: { connection: string; model: string } | null) => (b && b.connection === connection.id ? b.model : null);
     const toolModel = on(config.roles.assistant) ?? on(config.roles.quick);
-    const visionModel = on(config.roles.vision);
+    const visionModel = on(boundRole(config, "vision"));
     const out: Outcome[] = [];
     try {
       if (toolModel) {

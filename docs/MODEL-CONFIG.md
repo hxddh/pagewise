@@ -25,10 +25,12 @@ unreadable or wrong-shaped file is treated as empty (the reader sets up again).
 
 - `connections[]`: `{ id, kind, label, baseURL, headers?, declared? }`.
   `baseURL` is always present and editable for every kind. `headers` and
-  `declared` exist only for `openai-compatible`.
+  `declared` exist only for `openai-compatible`; its `headers` go on every
+  request to it (model lists and tests too), never overriding the request's own.
 - `roles.assistant`: `{ connection, model, reasoning, verbosity }`.
-- `roles.vision`: `{ connection, model }` or `null` (= the assistant model if it
-  can see, else local OCR only).
+- `roles.vision`: `{ connection, model }`, `null` (= the assistant model if it
+  can see, else local OCR only) or `"off"` (local OCR only, whatever the
+  assistant can do; Setup saves it when the image test fails).
 - `roles.quick`: `{ connection, model }` or `null` (= the assistant model at its
   lowest reasoning level).
 

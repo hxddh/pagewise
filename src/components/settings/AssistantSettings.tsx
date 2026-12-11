@@ -4,7 +4,18 @@ import { ensureCapabilities, ollamaRunningContext, resolveCapabilities } from ".
 import { ollamaContextWarning } from "../../model/context";
 import { keyState } from "../../model/keys";
 import { setAssistantOptions, setRoles } from "../../model/store";
-import type { Connection, ModelCapabilities, ModelConfig, ReasoningChoice, RoleBinding, RoleId, Verbosity } from "../../model/types";
+import {
+  boundRole,
+  VISION_OFF,
+  type Connection,
+  type ModelCapabilities,
+  type ModelConfig,
+  type ReasoningChoice,
+  type RoleBinding,
+  type RoleChoice,
+  type RoleId,
+  type Verbosity,
+} from "../../model/types";
 import { useModelConfig } from "../../model/use-model-config";
 import { Button } from "../ui/Button";
 import { StatusLine } from "../ui/StatusLine";
@@ -54,7 +65,7 @@ interface RoleRowProps {
   unset: string;
   open: boolean;
   onToggle: () => void;
-  onPick: (binding: RoleBinding | null) => void;
+  onPick: (choice: RoleChoice) => void;
   t: T;
 }
 
@@ -66,7 +77,8 @@ const ROLE_TITLE: Record<RoleId, string> = {
 
 /** One role: "connection · model", what it can do and where that is known from, and Change. */
 function RoleRow({ role, config, caps, unset, open, onToggle, onPick, t }: RoleRowProps) {
-  const binding = config.roles[role];
+  const binding = boundRole(config, role);
+  const off = config.roles[role] === VISION_OFF;
   const connection = connectionOf(config, binding);
   const title = t(ROLE_TITLE[role]);
   const reason = caps ? unusableFor(role, caps) : null;
@@ -77,7 +89,7 @@ function RoleRow({ role, config, caps, unset, open, onToggle, onPick, t }: RoleR
         <div>
           <span className="settings-row-title">{title}</span>
           <span className="settings-row-hint">
-            {binding && connection ? `${connection.label} · ${binding.model}` : unset}
+            {binding && connection ? `${connection.label} · ${binding.model}` : off ? t("settings.visionOff") : unset}
             {noKey && ` · ${t("settings.keyState.missing")}`}
           </span>
           {binding && caps && (
@@ -96,7 +108,9 @@ function RoleRow({ role, config, caps, unset, open, onToggle, onPick, t }: RoleR
           role={role}
           config={config}
           binding={binding}
+          off={off}
           noneLabel={role === "assistant" ? undefined : role === "vision" ? t("settings.visionNone") : t("settings.quickNone")}
+          offLabel={role === "vision" ? t("settings.visionOff") : undefined}
           onPick={onPick}
         />
       )}
@@ -146,7 +160,8 @@ export function AssistantSettings({ onReindexDoc, onTestResult, onSaveError, ses
   const [openConnection, setOpenConnection] = useState<string | null>(null);
   const [adding, setAdding] = useState(false);
 
-  const { assistant, vision, quick } = config.roles;
+  const { assistant, quick } = config.roles;
+  const vision = boundRole(config, "vision");
   const assistantConnection = connectionOf(config, assistant);
   const assistantCaps = useCapabilities(assistantConnection, assistant?.model);
   const visionCaps = useCapabilities(connectionOf(config, vision), vision?.model);
@@ -158,10 +173,10 @@ export function AssistantSettings({ onReindexDoc, onTestResult, onSaveError, ses
       ? ollamaContextWarning(assistant.model, ollamaRunningContext(assistantConnection, assistant.model))
       : null;
 
-  async function pick(role: RoleId, binding: RoleBinding | null) {
+  async function pick(role: RoleId, binding: RoleChoice) {
     try {
       if (role === "assistant") {
-        if (!binding) return;
+        if (!binding || binding === VISION_OFF) return;
         const connection = config.connections.find((c) => c.id === binding.connection);
         const caps = connection ? await ensureCapabilities(connection, binding.model) : null;
         const prev = config.roles.assistant;

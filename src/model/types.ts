@@ -62,6 +62,8 @@ export interface AssistantBinding extends RoleBinding {
 /**
  * The whole stored config (`models.json`, key `models`).
  * - `vision: null` → the assistant model when it can see, else local OCR only.
+ * - `vision: "off"` → no model reads pages, even an assistant that can see
+ *   (chosen in Models, or saved by Setup when the image test failed).
  * - `quick: null` → the assistant model at its lowest reasoning level.
  */
 export interface ModelConfig {
@@ -69,7 +71,7 @@ export interface ModelConfig {
   connections: Connection[];
   roles: {
     assistant: AssistantBinding | null;
-    vision: RoleBinding | null;
+    vision: RoleBinding | typeof VISION_OFF | null;
     quick: RoleBinding | null;
   };
 }
@@ -126,6 +128,18 @@ export const KIND_PRESETS: Record<ConnectionKind, KindPreset> = {
   ollama: { label: "Ollama", baseURL: "http://localhost:11434/v1", keyRequired: false },
   "openai-compatible": { label: "OpenAI-compatible", baseURL: "", keyRequired: true },
 };
+
+/** The scan role switched off: pages are read on this computer only. */
+export const VISION_OFF = "off";
+
+/** What a role picker writes: a binding, unset (null), or off (vision only). */
+export type RoleChoice = RoleBinding | typeof VISION_OFF | null;
+
+/** A role's own binding, without fallbacks; null when unset or switched off. */
+export function boundRole(config: ModelConfig, role: RoleId): RoleBinding | null {
+  const b = config.roles[role];
+  return b === VISION_OFF ? null : b;
+}
 
 export const CONNECTION_ID_RE = /^c_[a-z0-9]{4,16}$/;
 

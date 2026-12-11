@@ -319,6 +319,7 @@
     "roleNotSet": "Not set",
     "visionSameAsAssistant": "Same as the assistant",
     "visionLocalOnly": "Not set — scanned pages are read on this computer only",
+    "visionOff": "Off — scanned pages are read on this computer only",
     "quickSameAsAssistant": "Same as the assistant, thinking as little as it can",
     "visionNone": "Same as the assistant, or none when it cannot see",
     "quickNone": "Same as the assistant",

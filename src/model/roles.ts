@@ -3,17 +3,19 @@
  *
  * - `vision: null` → the assistant model when it can see, else no vision role
  *   (pages without text are read on this computer only).
+ * - `vision: "off"` → no vision role, whatever the assistant can do.
  * - `quick: null` → the assistant model (at its lowest reasoning level, policy.ts).
  */
 import { ensureCapabilities, resolveCapabilities } from "./capabilities";
 import { keyState } from "./keys";
 import { getModelConfig, loadModelConfig } from "./store";
-import type { Connection, ModelConfig, ModelCapabilities, ResolvedRole, RoleBinding, RoleId } from "./types";
+import { VISION_OFF, type Connection, type ModelConfig, type ModelCapabilities, type ResolvedRole, type RoleBinding, type RoleId } from "./types";
 
 /** The binding a role uses, after the null fallbacks that need no capabilities. */
 function bindingFor(role: RoleId, config: ModelConfig): RoleBinding | null {
   if (role === "assistant") return config.roles.assistant;
   if (role === "quick") return config.roles.quick ?? config.roles.assistant;
+  if (config.roles.vision === VISION_OFF) return null;
   return config.roles.vision ?? config.roles.assistant;
 }
 

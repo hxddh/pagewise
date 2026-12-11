@@ -44,10 +44,24 @@ function carriedKey(connection: Pick<Connection, "id" | "kind">, opts?: ModelFet
   return sessionKey(connection.id) ?? null;
 }
 
-/** The `fetch` for one connection's requests. */
-export function modelFetch(connection: Pick<Connection, "id" | "kind">, opts?: ModelFetchOptions): typeof fetch {
-  return (input, init) =>
-    isTauriRuntime() ? viaRust(connection, opts, input, init) : direct(connection, opts, input, init);
+/**
+ * The `fetch` for one connection's requests. An OpenAI-compatible
+ * connection's own headers go on every request — model lists and tests as
+ * well as the SDK's — unless the request already sets them.
+ */
+export function modelFetch(
+  connection: Pick<Connection, "id" | "kind" | "headers">,
+  opts?: ModelFetchOptions,
+): typeof fetch {
+  const extra = connection.kind === "openai-compatible" ? Object.entries(connection.headers ?? {}) : [];
+  return (input, init) => {
+    if (extra.length > 0) {
+      const headers = requestHeaders(input, init);
+      for (const [name, value] of extra) if (!headers.has(name)) headers.set(name, value);
+      init = { ...init, headers };
+    }
+    return isTauriRuntime() ? viaRust(connection, opts, input, init) : direct(connection, opts, input, init);
+  };
 }
 
 function requestUrl(input: RequestInfo | URL): string {

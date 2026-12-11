@@ -319,6 +319,7 @@
     "roleNotSet": "未设置",
     "visionSameAsAssistant": "与助手相同",
     "visionLocalOnly": "未设置——扫描页只在本机识别",
+    "visionOff": "关闭——扫描页只在本机识别",
     "quickSameAsAssistant": "与助手相同，并尽量少思考",
     "visionNone": "与助手相同；助手看不了图片时则不使用",
     "quickNone": "与助手相同",

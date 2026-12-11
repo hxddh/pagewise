@@ -17,9 +17,11 @@ import { isTauriRuntime } from "../lib/runtime";
 import { deleteKey } from "./keys";
 import {
   CONNECTION_ID_RE,
+  boundRole,
   CONNECTION_KINDS,
   EMPTY_CONFIG,
   REASONING_ORDER,
+  VISION_OFF,
   type AssistantBinding,
   type Connection,
   type ConnectionKind,
@@ -120,14 +122,18 @@ export function parseModelConfig(raw: unknown): ModelConfig {
     connections.push(c);
   }
   const assistant = parseAssistant(raw.roles.assistant ?? null);
-  const vision = parseBinding(raw.roles.vision ?? null);
+  const vision = raw.roles.vision === VISION_OFF ? VISION_OFF : parseBinding(raw.roles.vision ?? null);
   const quick = parseBinding(raw.roles.quick ?? null);
   if (assistant === undefined || vision === undefined || quick === undefined) return EMPTY_CONFIG;
   const known = (b: RoleBinding | null) => (b && connections.some((c) => c.id === b.connection) ? b : null);
   return {
     version: 1,
     connections,
-    roles: { assistant: known(assistant) as AssistantBinding | null, vision: known(vision), quick: known(quick) },
+    roles: {
+      assistant: known(assistant) as AssistantBinding | null,
+      vision: vision === VISION_OFF ? VISION_OFF : known(vision),
+      quick: known(quick),
+    },
   };
 }
 
@@ -370,7 +376,7 @@ export async function removeConnection(id: string): Promise<void> {
     connections: config.connections.filter((c) => c.id !== id),
     roles: {
       assistant: config.roles.assistant?.connection === id ? null : config.roles.assistant,
-      vision: config.roles.vision?.connection === id ? null : config.roles.vision,
+      vision: boundRole(config, "vision")?.connection === id ? null : config.roles.vision,
       quick: config.roles.quick?.connection === id ? null : config.roles.quick,
     },
   }));

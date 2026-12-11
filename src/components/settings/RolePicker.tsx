@@ -3,7 +3,7 @@ import { useI18n } from "../../i18n";
 import { formatLlmError } from "../../lib/llm-errors";
 import { resolveCapabilities } from "../../model/capabilities";
 import { listModels, RECOMMENDED_MODELS, type ListedModel } from "../../model/discovery";
-import type { ModelCapabilities, ModelConfig, RoleBinding, RoleId } from "../../model/types";
+import { VISION_OFF, type ModelCapabilities, type ModelConfig, type RoleBinding, type RoleChoice, type RoleId } from "../../model/types";
 import { Field, Input } from "../ui/Field";
 import { ListRow } from "../ui/ListRow";
 import { StatusLine } from "../ui/StatusLine";
@@ -17,9 +17,13 @@ interface RolePickerProps {
   config: ModelConfig;
   /** The role's binding now; null = "same as assistant / not set". */
   binding: RoleBinding | null;
+  /** Whether the role is switched off (vision only). */
+  off?: boolean;
   /** What "not set" means for this role, for the first row (vision and quick only). */
   noneLabel?: string;
-  onPick: (binding: RoleBinding | null) => void;
+  /** The row that switches the role off (vision only). */
+  offLabel?: string;
+  onPick: (choice: RoleChoice) => void;
 }
 
 interface Listing {
@@ -34,7 +38,7 @@ interface Listing {
  * with the reason (the assistant needs tools; scans need a model that sees).
  * When a service lists nothing useful, the search text can be used as an id.
  */
-export function RolePicker({ role, config, binding, noneLabel, onPick }: RolePickerProps) {
+export function RolePicker({ role, config, binding, off = false, noneLabel, offLabel, onPick }: RolePickerProps) {
   const { t } = useI18n();
   const baseId = useId();
   const [connectionId, setConnectionId] = useState(
@@ -116,7 +120,10 @@ export function RolePicker({ role, config, binding, noneLabel, onPick }: RolePic
   return (
     <div className="model-picker">
       {noneLabel && (
-        <ListRow className="model-picker-option" active={!binding} onClick={() => onPick(null)} label={<span className="model-picker-name">{noneLabel}</span>} />
+        <ListRow className="model-picker-option" active={!binding && !off} onClick={() => onPick(null)} label={<span className="model-picker-name">{noneLabel}</span>} />
+      )}
+      {offLabel && (
+        <ListRow className="model-picker-option" active={off} onClick={() => onPick(VISION_OFF)} label={<span className="model-picker-name">{offLabel}</span>} />
       )}
       <Field label={t("settings.connectionLabel")}>
         {({ id }) => (
