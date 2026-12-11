@@ -332,3 +332,32 @@ describe("restrictive paraphrases of a prohibition", () => {
     }
   });
 });
+
+// Codex on #229: timing restated with "at"; each party's own background IP.
+describe("conditions restated with 'at', and each party's own property", () => {
+  it("passes recognition at delivery over 'cannot … before delivery'", () => {
+    const p = "Revenue cannot be recognised before delivery.";
+    expect(e("Revenue is recognised at delivery.", p, p)).toEqual([]);
+  });
+  it("still flags 'at any time' over a conditional prohibition", () => {
+    const p = "Neither party may assign this Agreement without the other party's prior written consent.";
+    expect(e("Either party may assign this Agreement at any time.", p, p)).not.toEqual([]);
+  });
+  it("passes ownership of its own background IP where each party keeps its own", () => {
+    const passage =
+      "Each party retains ownership of its background intellectual property. The Licensor owns its background intellectual property.";
+    const quote = "The Licensor owns its background intellectual property.";
+    expect(e("The Licensee owns its background intellectual property.", passage, quote)).toEqual([]);
+  });
+  it("still flags a swapped owner of the same property", () => {
+    const p = "The Licensor owns all intellectual property in the Software.";
+    expect(e("The Licensee owns all intellectual property in the Software.", p, p)).not.toEqual([]);
+  });
+});
+
+describe("the clause check's timing exemption stays narrow", () => {
+  it("still flags 'may assign with notice' over 'shall not assign without consent'", () => {
+    const p = "The Supplier shall not assign this Agreement without the Customer's prior written consent.";
+    expect(e("The Supplier may assign this Agreement with notice.", p, p)).not.toEqual([]);
+  });
+});

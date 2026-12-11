@@ -85,7 +85,32 @@ const PROHIBITION_CONDITION_RE =
   /\b(?:without|unless|except|other\s+than|until|before|prior\s+to|absent|save\s+(?:as|with))\b|未经|除非|除外|之前|以前|方可|才能/i;
 /** A claim that restates a conditional prohibition as its condition (v44): "only with consent", "on delivery", "must be in writing". */
 const CLAIM_CONDITION_RE =
-  /\b(?:only|if|unless|until|upon|on|after|once|when|following|provided|subject\s+to|requires?|required|must|needs?|with|consent|approval|permission|in\s+writing)\b|须|需|经|同意|批准|许可|方可|才|除非|以前|之前|后/i;
+  /\b(?:only|if|unless|until|upon|on|at|as\s+of|after|once|when|following|provided|subject\s+to|requires?|required|must|needs?|with|consent|approval|permission|in\s+writing)\b|须|需|经|同意|批准|许可|方可|才|除非|以前|之前|后|时|起/i;
+/** "at" that names no condition (v44): "may assign at any time" grants the act outright. */
+const UNCONDITIONAL_AT_RE = /\bat\s+(?:any\s+time|all\s+times|will|(?:its|their|his|her)\s+(?:sole\s+)?discretion)\b/gi;
+
+/**
+ * A prohibition until an event, restated as the event (v44, Codex on #229):
+ * "Revenue is recognised at delivery" over "cannot be recognised before
+ * delivery". Timing only: "may assign with notice" still contradicts "shall
+ * not assign without consent".
+ */
+const PROHIBITION_TIMING_RE = /\b(?:until|before|prior\s+to)\b|之前|以前/i;
+const CLAIM_TIMING_RE = /\b(?:at|on|upon|after|once|when|following|from|as\s+of)\b|时|后|起/i;
+function restatesTiming(after: string, claim: string): boolean {
+  if (!PROHIBITION_TIMING_RE.test(after)) return false;
+  return CLAIM_TIMING_RE.test(claim.normalize("NFKC").replace(UNCONDITIONAL_AT_RE, " "));
+}
+
+/**
+ * A claim that restates the condition a prohibition carries (v44): "Revenue
+ * is recognised at delivery" over "cannot be recognised before delivery",
+ * "only with consent" over "shall not … without consent" (Codex on #229).
+ */
+function restatesCondition(after: string, claim: string): boolean {
+  if (!PROHIBITION_CONDITION_RE.test(after)) return false;
+  return CLAIM_CONDITION_RE.test(claim.normalize("NFKC").replace(UNCONDITIONAL_AT_RE, " "));
+}
 
 /**
  * Idioms whose `no` / `not` / `without` negate nothing (v43): "at no extra
@@ -405,6 +430,7 @@ function clauseNegationMismatch(claim: string, passage: string, quote: string | 
   const m = PROHIBITIVE_PREDICATE_RE.exec(safe);
   if (!m) return subjectProhibitionMismatch(claim, safe);
   if (claimKeepsProhibition(claim)) return [];
+  if (restatesTiming(safe.slice(m.index), claim)) return [];
   // "requires the Seller's consent" restates "shall not … without the Seller's consent" (v43).
   if (PROHIBITED_WITHOUT_CONSENT_RE.test(local) && CLAIM_REQUIRES_CONSENT_RE.test(claim.normalize("NFKC"))) return [];
   return [m[0]];
@@ -485,7 +511,7 @@ function subjectProhibitionMismatch(claim: string, safeLocal: string): string[] 
   const verbs = prohibitedVerbs(safeLocal, m.index);
   if (verbs.length === 0 || !claimStatesVerb(claim, verbs)) return [];
   const after = safeLocal.slice(m.index);
-  if (PROHIBITION_CONDITION_RE.test(after) && CLAIM_CONDITION_RE.test(claim.normalize("NFKC"))) return [];
+  if (restatesCondition(after, claim)) return [];
   return [m[0]];
 }
 
@@ -658,6 +684,14 @@ function ownsAfter(text: string, role: string): string | null {
   return m ? m[1]! : null;
 }
 
+/** "Each party retains ownership of its …", 双方各自拥有 (v44): ownership that is not one party's. */
+const EACH_OWNS_RE =
+  /\b(?:each|either|both)\s+part(?:y|ies)\b[^.;]{0,40}?\b(?:owns?|retains?|holds?|keeps?)\b|(?:各方|双方|每一方)(?:各自|均|分别)?[^。；;]{0,12}?(?:拥有|享有|保留)/i;
+/** An owned object named by a possessive (v44): "its background IP", 其自有数据 — each owner's own. */
+function ownPossessive(object: string): boolean {
+  return /^\s*(?:(?:all\s+(?:of\s+)?)?(?:its|their|his|her)\b|own\b)|^\s*(?:其|自己的|自有|各自)/i.test(object);
+}
+
 /** Whether two owned objects share a word (v44): "all IP" / "all IP in the Software". */
 function sameObject(a: string, b: string): boolean {
   if (/[\u4e00-\u9fff]/.test(a + b)) {
@@ -684,6 +718,9 @@ function roleSwapMismatch(claim: string, passage: string, quote: string | null |
     if (pB && cA) return [`role swap: ${a} vs ${b}`];
   }
   // v44: who owns, held to the same object — "The Licensee owns all IP" over "The Licensor owns all IP".
+  // Not where each party owns its own ("Each party retains its background IP"): there the
+  // possessive names a different thing for each owner (Codex on #229).
+  if (EACH_OWNS_RE.test(passage.normalize("NFKC"))) return [];
   for (const [a, b] of ROLE_PAIRS) {
     const own = (text: string, role: string) => roleNames(role).map((n) => ownsAfter(text, n)).find((x) => x !== null) ?? null;
     const pA = own(normLocal, a);
@@ -692,8 +729,8 @@ function roleSwapMismatch(claim: string, passage: string, quote: string | null |
     const cA = own(normClaim, a);
     const cB = own(normClaim, b);
     if ((cA === null) === (cB === null)) continue;
-    if (pA !== null && cB !== null && sameObject(cB, pA)) return [`role swap: ${b} vs ${a}`];
-    if (pB !== null && cA !== null && sameObject(cA, pB)) return [`role swap: ${a} vs ${b}`];
+    if (pA !== null && cB !== null && sameObject(cB, pA) && !ownPossessive(cB)) return [`role swap: ${b} vs ${a}`];
+    if (pB !== null && cA !== null && sameObject(cA, pB) && !ownPossessive(cA)) return [`role swap: ${a} vs ${b}`];
   }
   return [];
 }
