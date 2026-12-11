@@ -7,6 +7,7 @@ import { VISION_OFF, type ModelCapabilities, type ModelConfig, type RoleBinding,
 import { Field, Input } from "../ui/Field";
 import { ListRow } from "../ui/ListRow";
 import { StatusLine } from "../ui/StatusLine";
+import { useModelConfig } from "../../model/use-model-config";
 import { capabilitiesFor, capabilityTags, probeOllama, unprobed, unusableFor } from "./model-choice";
 
 /** More rows than this and the list asks to be searched instead. */
@@ -51,6 +52,8 @@ export function RolePicker({ role, config, binding, off = false, noneLabel, offL
   const asked = useRef(new Set<string>());
   const connection = config.connections.find((c) => c.id === connectionId);
   const settingsKey = JSON.stringify([connection?.headers ?? null, connection?.declared ?? null]);
+  // A key saved or removed meanwhile (an empty, failed listing is worth asking again).
+  const { keyRevision } = useModelConfig();
 
   useEffect(() => {
     if (!connection) return;
@@ -70,9 +73,9 @@ export function RolePicker({ role, config, binding, off = false, noneLabel, offL
       live = false;
     };
     // The connection's identity changes with every config write; its id, address,
-    // headers and declared capabilities are what the list and its tags depend on.
+    // headers, declared capabilities and key are what the list and its tags depend on.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [connection?.id, connection?.baseURL, settingsKey]);
+  }, [connection?.id, connection?.baseURL, settingsKey, keyRevision]);
 
   const current = listing && listing.connectionId === connectionId ? listing : null;
   const recommended = connection ? RECOMMENDED_MODELS[connection.kind][role] : undefined;
