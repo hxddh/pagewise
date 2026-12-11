@@ -7,8 +7,19 @@ import type { PageWiseMessageMetadata } from "../lib/message-metadata";
  * cache reads and reasoning tokens apart, and a line when the answer was cut
  * at the length limit or a setting was ignored by the model. Scan tokens are
  * the scan model's and are left out of this line.
+ *
+ * Since 45.0 the answer has one row under it: the line (model and tokens) is
+ * the first thing in the answer's More menu, and the notes — a cut answer, an
+ * ignored setting — stay in the row, because they change how to read it.
  */
-export function AnswerUsage({ metadata }: { metadata: PageWiseMessageMetadata | undefined }) {
+export function AnswerUsage({
+  metadata,
+  only,
+}: {
+  metadata: PageWiseMessageMetadata | undefined;
+  /** One half: the line (model and tokens, in the answer's More menu) or the notes (inline). */
+  only?: "line" | "notes";
+}) {
   const { t, locale } = useI18n();
   if (!metadata) return null;
   const model = metadata.respondedModel ?? metadata.model;
@@ -16,26 +27,45 @@ export function AnswerUsage({ metadata }: { metadata: PageWiseMessageMetadata | 
   const output = metadata.outputTokens !== undefined ? Math.max(0, metadata.outputTokens - (metadata.indexOutputTokens ?? 0)) : undefined;
   const n = (v: number) => v.toLocaleString(locale ?? undefined);
   const parts: string[] = [];
-  if (model) parts.push(model);
   if (input !== undefined && output !== undefined) parts.push(t("agent.usageTokens", { input: n(input), output: n(output) }));
   if (metadata.cacheReadTokens) parts.push(t("agent.usageCached", { tokens: n(metadata.cacheReadTokens) }));
   if (metadata.reasoningTokens) parts.push(t("agent.usageReasoning", { tokens: n(metadata.reasoningTokens) }));
   const cut = metadata.finishReason === "length";
   const ignored = metadata.unsupported ?? [];
-  if (parts.length === 0 && !cut && ignored.length === 0) return null;
+  const line = only !== "notes" && Boolean(model || parts.length > 0);
+  const notes = only !== "line" && (cut || ignored.length > 0);
+  if (!line && !notes) return null;
   return (
-    <div className="message-usage">
-      {parts.length > 0 && <p className="message-usage-line">{parts.join(" · ")}</p>}
-      {cut && <p className="message-usage-note">{t("agent.truncated")}</p>}
-      {ignored.map((line) => {
+    <span className="message-usage">
+      {line && (
+        <span className="message-usage-line">
+          {model && <span className="message-usage-model">{model}</span>}
+          {parts.length > 0 && (
+            <span className="message-usage-tokens">
+              {model ? " · " : ""}
+              {parts.join(" · ")}
+            </span>
+          )}
+        </span>
+      )}
+      {notes && cut && <span className="message-usage-note">{t("agent.truncated")}</span>}
+      {notes && ignored.map((line) => {
         // Stored as "feature — what the provider said".
         const [feature, ...said] = line.split(" — ");
         return (
-          <p key={line} className="message-usage-note" title={said.join(" — ") || undefined}>
+          <span key={line} className="message-usage-note" title={said.join(" — ") || undefined}>
             {t("agent.usageIgnored", { feature: feature ?? line })}
-          </p>
+          </span>
         );
       })}
-    </div>
+    </span>
+  );
+}
+
+/** Whether `AnswerUsage` has a line to show: a model name or token counts. */
+export function hasUsageLine(metadata: PageWiseMessageMetadata | undefined): boolean {
+  if (!metadata) return false;
+  return Boolean(
+    metadata.respondedModel ?? metadata.model ?? (metadata.inputTokens !== undefined && metadata.outputTokens !== undefined),
   );
 }

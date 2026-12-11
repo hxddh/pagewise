@@ -8,11 +8,13 @@ import {
   type ReactNode,
 } from "react";
 import {
+  applyPageTone,
   applyTheme,
   loadPreferences,
   patchPreferences,
   resolveTheme,
   type AppPreferences,
+  type PageTone,
   type ResolvedTheme,
   type ThemeMode,
 } from "../lib/preferences";
@@ -22,6 +24,8 @@ interface ThemeContextValue {
   theme: ThemeMode;
   resolved: ResolvedTheme;
   setTheme: (theme: ThemeMode) => Promise<void>;
+  pageTone: PageTone;
+  setPageTone: (tone: PageTone) => Promise<void>;
   reloadPreferences: () => Promise<AppPreferences>;
 }
 
@@ -37,6 +41,7 @@ export function ThemeProvider({ children }: { children: ReactNode }) {
 
   useEffect(() => {
     if (!preferences) return;
+    applyPageTone(preferences.pageTone);
     // Keep `resolved` in React state (not just the DOM) so an OS theme change in
     // "system" mode re-renders consumers of useTheme().resolved, not only the
     // <html> attribute.
@@ -63,6 +68,11 @@ export function ThemeProvider({ children }: { children: ReactNode }) {
     applyTheme(resolveTheme(theme));
   }, []);
 
+  const setPageTone = useCallback(async (pageTone: PageTone) => {
+    applyPageTone(pageTone);
+    setPreferences(await patchPreferences({ pageTone }));
+  }, []);
+
   const reloadPreferences = useCallback(async () => {
     const prefs = await loadPreferences();
     setPreferences(prefs);
@@ -74,9 +84,11 @@ export function ThemeProvider({ children }: { children: ReactNode }) {
       theme: preferences?.theme ?? "dark",
       resolved,
       setTheme,
+      pageTone: preferences?.pageTone ?? "white",
+      setPageTone,
       reloadPreferences,
     }),
-    [preferences?.theme, resolved, setTheme, reloadPreferences],
+    [preferences?.theme, preferences?.pageTone, resolved, setTheme, setPageTone, reloadPreferences],
   );
 
   return <ThemeContext.Provider value={value}>{children}</ThemeContext.Provider>;

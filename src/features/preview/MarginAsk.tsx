@@ -77,8 +77,30 @@ export function MarginAsk({ ask, path, totalPages, onJump, onOpenAiSettings, onR
     return () => cancelAnimationFrame(id);
   }, [ask.focusNonce]);
 
+  // The page gives way rather than sitting under the card (45.0): the stack's
+  // reach into the canvas becomes room after the last page.
+  const stackRef = useRef<HTMLDivElement | null>(null);
+  useEffect(() => {
+    const stack = stackRef.current;
+    const wrap = stack?.closest<HTMLElement>(".preview-canvas-wrap");
+    if (!stack || !wrap) return;
+    const publish = () => {
+      const reach = Math.max(0, Math.round(wrap.getBoundingClientRect().bottom - stack.getBoundingClientRect().top));
+      wrap.style.setProperty("--margin-ask-clearance", `${reach}px`);
+    };
+    publish();
+    if (typeof ResizeObserver === "undefined") return () => wrap.style.removeProperty("--margin-ask-clearance");
+    const ro = new ResizeObserver(publish);
+    ro.observe(stack);
+    ro.observe(wrap);
+    return () => {
+      ro.disconnect();
+      wrap.style.removeProperty("--margin-ask-clearance");
+    };
+  }, []);
+
   return (
-    <div className="margin-ask-stack" onClick={(e) => e.stopPropagation()}>
+    <div ref={stackRef} className="margin-ask-stack" onClick={(e) => e.stopPropagation()}>
       {ask.errorMessage && (
         <div className="margin-ask-notice margin-ask-notice-error" role="alert">
           <span className="margin-ask-notice-text">{ask.errorMessage}</span>

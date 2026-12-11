@@ -141,3 +141,29 @@ describe("Keep in the margin (v32)", () => {
     expect(screen.queryByRole("button", { name: "record.keepShort" })).toBeNull();
   });
 });
+
+describe("the page gives way to the margin's answer (45.0)", () => {
+  it("leaves room after the last page for as far as the card reaches into the canvas", () => {
+    const wrap = document.createElement("div");
+    wrap.className = "preview-canvas-wrap";
+    document.body.appendChild(wrap);
+    const rect = (top: number, bottom: number) => ({ top, bottom, left: 0, right: 0, width: 0, height: bottom - top, x: 0, y: top, toJSON: () => ({}) });
+    const spy = vi.spyOn(HTMLElement.prototype, "getBoundingClientRect").mockImplementation(function (this: HTMLElement) {
+      return (this === wrap ? rect(0, 900) : rect(640, 876)) as DOMRect;
+    });
+    const view = render(
+      <MarginAsk
+        ask={{ draft: "", busy: false, focusNonce: 0, onDraftChange: () => {}, onSubmit: () => {}, onStop: () => {}, onRevealCitation: vi.fn() }}
+        path="/doc.pdf"
+        totalPages={9}
+        onJump={() => {}}
+      />,
+      { container: wrap },
+    );
+    expect(wrap.style.getPropertyValue("--margin-ask-clearance")).toBe("260px");
+    view.unmount();
+    expect(wrap.style.getPropertyValue("--margin-ask-clearance")).toBe("");
+    spy.mockRestore();
+    wrap.remove();
+  });
+});

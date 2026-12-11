@@ -64,11 +64,11 @@ describe("the record list's movement", () => {
     addFinding(PATH, { pages: [2], claim: "Beta.", stamp: "s" });
     view();
 
-    // The filter removes Beta from the list; the exit animation is what keeps
+    // The page filter removes Beta from the list; the exit animation is what keeps
     // it on screen for the moment it takes to leave.
-    fireEvent.change(screen.getByLabelText("record.filterPlaceholder"), {
-      target: { value: "alpha" },
-    });
+    // "This page" (page 1) is the narrowing a short record offers; search
+    // comes in once it outgrows a screen (45.0).
+    fireEvent.click(screen.getByRole("button", { name: "record.thisPage" }));
     expect(screen.queryByText("Alpha.")).toBeTruthy();
     expect(
       document.querySelectorAll(".record-entry").length,

@@ -228,11 +228,15 @@ describe("the usage line in the footer", () => {
       />,
     );
 
-  it("shows the model, the tokens and the cut-off note once the answer has settled", () => {
+  it("says in the row that the answer was cut, and puts the model and tokens first in More", () => {
     const { container } = finished(false);
-    expect(container.querySelector(".message-usage-line")?.textContent).toContain("gpt-5.4-mini");
-    expect(container.querySelector(".message-usage-line")?.textContent).toContain("agent.usageTokens(");
+    // One row under the answer (45.0): the note is in it, the cost line is not.
     expect(container.querySelector(".message-usage-note")?.textContent).toBe("agent.truncated");
+    expect(document.querySelector(".message-usage-line")).toBeNull();
+    fireEvent.click(container.querySelector<HTMLElement>("[aria-label=\"agent.moreActions\"]")!);
+    const line = document.querySelector(".message-usage-line")?.textContent;
+    expect(line).toContain("gpt-5.4-mini");
+    expect(line).toContain("agent.usageTokens(");
   });
 
   it("stays out of the way while the answer streams", () => {

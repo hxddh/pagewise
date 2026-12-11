@@ -27,7 +27,7 @@
   box-shadow: inset 0 0 0 2px var(--accent);
 }
 
-:root[data-theme="night"] .search-highlight-focus {
+:root[data-page="dim"] .search-highlight-focus {
   background: color-mix(in srgb, var(--accent) 38%, transparent);
   box-shadow: inset 0 0 0 2px var(--accent);
 }
@@ -56,7 +56,7 @@
   animation: citation-decay var(--transition-slow);
 }
 
-:root[data-theme="night"] .citation-highlight {
+:root[data-page="dim"] .citation-highlight {
   mix-blend-mode: screen;
   background: color-mix(in srgb, var(--finding) 36%, transparent);
 }
@@ -164,7 +164,7 @@
   object-position: center;
 }
 
-[data-theme="night"] .link-peek-thumb {
+[data-page="dim"] .link-peek-thumb {
   filter: invert(0.89) hue-rotate(180deg) brightness(0.96) contrast(0.92);
 }
 
@@ -239,19 +239,19 @@
   mix-blend-mode: multiply;
 }
 
-:root[data-theme="night"] .pdf-mark-text {
+:root[data-page="dim"] .pdf-mark-text {
   mix-blend-mode: screen;
   background: color-mix(in srgb, var(--mark-highlight) 32%, transparent);
 }
 
-:root[data-theme="night"] .pdf-mark-region {
+:root[data-page="dim"] .pdf-mark-region {
   box-shadow: 0 0 0 1px color-mix(in srgb, var(--border-strong) 80%, transparent);
 }
 
-:root[data-theme="night"] .pdf-mark-text:hover,
-:root[data-theme="night"] .pdf-mark-text:focus-visible,
-:root[data-theme="night"] .pdf-mark-text.pdf-mark-selected,
-:root[data-theme="night"] .pdf-mark-text.pdf-mark-hovered {
+:root[data-page="dim"] .pdf-mark-text:hover,
+:root[data-page="dim"] .pdf-mark-text:focus-visible,
+:root[data-page="dim"] .pdf-mark-text.pdf-mark-selected,
+:root[data-page="dim"] .pdf-mark-text.pdf-mark-hovered {
   background: color-mix(in srgb, var(--mark-highlight) 52%, transparent);
 }
 

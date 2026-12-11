@@ -320,14 +320,12 @@ describe("CSS hygiene", () => {
     const base = {
       dark: declarations(tokens, ":root"),
       light: declarations(tokens, '[data-theme="light"]'),
-      paper: declarations(tokens, '[data-theme="paper"]'),
     };
     const raised = {
       dark: declarations(more, ":root"),
       light: declarations(more, '[data-theme="light"]'),
-      paper: declarations(more, '[data-theme="paper"]'),
     };
-    for (const theme of ["dark", "light", "paper"]) {
+    for (const theme of ["dark", "light"]) {
       const surface = base[theme]["--bg-surface"];
       expect(surface, `no --bg-surface for the ${theme} set`).toBeTruthy();
       for (const token of ["--text", "--text-secondary", "--text-muted"]) {

@@ -235,6 +235,13 @@
   max-width: var(--measure-read);
   color: var(--text);
   line-height: var(--leading-read);
+  /* Chinese set the way a typesetter would (45.0): a quarter space between Han
+     and Latin, opening punctuation trimmed to half width at a line's start, and
+     no closing mark left at the head of a line. Engines without these keep the
+     old setting. */
+  text-autospace: normal;
+  text-spacing-trim: trim-start;
+  line-break: strict;
 }
 
 .markdown p {
@@ -657,26 +664,35 @@ button.pages-read-chip:hover {
 }
 
 .citation-tally {
+  order: -2;
   margin: 0;
   font-size: var(--text-xs);
   color: var(--text-muted);
 }
 
-/* What the answer cost and what happened to it: one quiet line, a note per
-   thing worth knowing (a cut answer, a setting the model ignored). */
+/* What the answer cost and what happened to it (45.0): the notes (a cut
+   answer, an ignored setting) in the answer's one toolbar row, after the
+   citation tally and before the actions, which keep the right edge; the line
+   (model and tokens) leads the answer's More menu. */
 .message-usage {
-  margin-top: var(--space-2xs);
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: var(--space-xs);
+  order: -1;
+  min-width: 0;
   font-size: var(--text-xs);
   color: var(--text-muted);
-}
-
-.message-usage-line,
-.message-usage-note {
-  margin: 0;
 }
 
 .message-usage-note {
   color: var(--text-secondary);
+}
+
+.anchored-menu-note {
+  max-width: 280px;
+  padding: var(--space-xs) var(--space-sm);
+  border-bottom: 1px solid var(--border-subtle);
 }
 
 /* Each part in its level's ink, so one citation not found does not turn the
