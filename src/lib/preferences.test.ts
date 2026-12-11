@@ -75,3 +75,11 @@ describe("sanitizePreferences — a file from before 32.0", () => {
     expect("showUsageLine" in prefs).toBe(false);
   });
 });
+
+describe("the per-question scan default (v44)", () => {
+  it("is one number: the live cap before prefs load is the stored default", async () => {
+    const { DEFAULT_AGENT_SCAN_PAGES } = await import("../document/index-queue");
+    expect(DEFAULT_PREFERENCES.agentScanPages).toBe(DEFAULT_AGENT_SCAN_PAGES);
+    expect(AGENT_SCAN_PAGE_CHOICES).toContain(DEFAULT_AGENT_SCAN_PAGES);
+  });
+});
