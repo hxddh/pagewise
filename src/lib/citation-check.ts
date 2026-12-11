@@ -546,6 +546,10 @@ const CLAIM_EXCEPTION_RE =
 const CLAUSE_LIMIT_RE =
   /\b(?:only|solely|exclusively|if|provided|subject\s+to|upon|unless|except|until|with(?:\s+the)?\s+[\w']+\s+(?:consent|approval|permission))\b|仅|只|须|需|经|方可|除非|除外/i;
 
+/** A clause that denies by its verb (v44): "prevents the Supplier from disclosing", 阻止, 禁止 (Codex on #229). */
+const CLAUSE_DENIES_RE =
+  /\b(?:prevent|prohibit|forbid|bar|preclude|restrict|restrain|stop|ban)(?:s|ed|ing)?\b|\bforbade\b|\bforbidden\b|\brefrains?\s+from\b|阻止|禁止|限制|不允许/i;
+
 /**
  * The verb a claim negates (v44): the first content word after `not`, past
  * auxiliaries and adverbs, with the content words that follow it.
@@ -582,7 +586,7 @@ function negatedPhrase(m: RegExpExecArray, claim: string): { verb: string; rest:
 function negationAddedMismatch(claim: string, passage: string, quote: string | null | undefined): string[] {
   const local = localClauseAroundQuote(passage, quote);
   const localScan = local.normalize("NFKC").replace(CLAIM_NEG_IDIOM_RE, " ");
-  if (CLAIM_NEG_RE.test(localScan) || ELIDED_NEGATION_RE.test(localScan) || CLAUSE_LIMIT_RE.test(localScan)) {
+  if (CLAIM_NEG_RE.test(localScan) || ELIDED_NEGATION_RE.test(localScan) || CLAUSE_LIMIT_RE.test(localScan) || CLAUSE_DENIES_RE.test(localScan)) {
     ELIDED_NEGATION_RE.lastIndex = 0;
     return [];
   }

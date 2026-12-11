@@ -390,6 +390,10 @@ describe("conditions restated with 'at', and each party's own property", () => {
     const quote = "The Licensor owns its background intellectual property.";
     expect(e("The Licensee owns its background intellectual property.", passage, quote)).toEqual([]);
   });
+  it("passes a negative restatement of 'prevents … from' (Codex on #229)", () => {
+    const p = "The agreement prevents the Supplier from disclosing confidential information.";
+    expect(e("The Supplier cannot disclose confidential information.", p, p)).toEqual([]);
+  });
   it("passes a claim that denies ownership to the other party (Codex on #229)", () => {
     const p = "The Licensor is the sole owner of all intellectual property.";
     expect(e("The Licensee owns no intellectual property.", p, p)).toEqual([]);
