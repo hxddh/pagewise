@@ -78,7 +78,12 @@ const EN_SCALE: Record<string, number> = {
   trillion: 1e12,
 };
 
+/** v44: `$5bn`, `$5mn`, `$5mm` — read as `$5` before, and shown so in the reason. */
 const SHORT_SCALE: Record<string, number> = {
+  bn: 1e9,
+  mn: 1e6,
+  mm: 1e6,
+  tn: 1e12,
   k: 1e3,
   m: 1e6,
   b: 1e9,
@@ -318,7 +323,7 @@ const EN_WORD_RE =
 
 const CN_SCALE_OF: Record<string, number> = { 百: 100, 千: 1e3, 万: 1e4, 亿: 1e8, 兆: 1e12 };
 const NUMBER_RE =
-  /(?:([+\-\u2212\u2013])(?=\S))?(?:(USD|US\$|HK\$|HKD|JPY|EUR|GBP|CHF|CAD|CA\$|C\$|AUD|AU\$|A\$|SGD|S\$|KRW|INR|RMB|CNY|人民币|[$€£¥￥₩₹])\s*)?(?:([+\-\u2212\u2013])(?=\d))?(\d{1,3}(?:,\d{3})+|\d+)(\.\d+)?(?:\s*((?:[百千](?=[万亿]))?(?:万亿|[万亿])(?!元)|[百千](?=[万亿]?(?:元|美元|欧元|英镑|港元|港币|日元))|[百千](?![万亿\d零〇一二两三四五六七八九十百千米克瓦赫兆分]))|\s+(thousand|million|billion|trillion)\b|([kKmMbBtT])\b)?\s*(%|‰|‱|percent\b|per\s+cent\b)?/gi;
+  /(?:([+\-\u2212\u2013])(?=\S))?(?:(USD|US\$|HK\$|HKD|JPY|EUR|GBP|CHF|CAD|CA\$|C\$|AUD|AU\$|A\$|SGD|S\$|KRW|INR|RMB|CNY|人民币|[$€£¥￥₩₹])\s*)?(?:([+\-\u2212\u2013])(?=\d))?(\d{1,3}(?:,\d{3})+|\d+)(\.\d+)?(?:\s*((?:[百千](?=[万亿]))?(?:万亿|[万亿])(?!元)|[百千](?=[万亿]?(?:元|美元|欧元|英镑|港元|港币|日元))|[百千](?![万亿\d零〇一二两三四五六七八九十百千米克瓦赫兆分]))|\s+(thousand|million|billion|trillion)\b|(bn|Bn|BN|mn|mm|MM|tn|[kKmMbBtT])\b)?\s*(%|‰|‱|percent\b|per\s+cent\b)?/gi;
 
 function parseIntOrCn(raw: string): number | null {
   return /^\d+$/.test(raw) ? Number(raw) : chineseNumeral(raw);
@@ -613,12 +618,15 @@ export function quantities(input: string, options: { implicit?: boolean } = {}):
       // standalone scales (`100k`, `5M`, `2B`, `1T`) while leaving lowercase `5m` (meters/mins)
       // untouched when there is no currency context (41.0).
       const unambiguousStandalone =
-        shortScale === "k" || shortScale === "K" || shortScale === "M" || shortScale === "B" || shortScale === "T";
+        shortScale === "k" || shortScale === "K" || shortScale === "M" || shortScale === "B" || shortScale === "T" ||
+        /^(?:bn|tn)$/i.test(shortScale);
       if (prefixDim !== null || SUFFIX_CURRENCY_RE.test(text.slice(end, end + 16)) || unambiguousStandalone) {
         scale = SHORT_SCALE[shortScale.toLowerCase()] ?? 1;
         keepShortScale = true;
       } else {
-        end -= shortScale.length + (pctRaw ? m[0].slice(m[0].lastIndexOf(shortScale) + shortScale.length).length : 0);
+        // Back to where the letters start (v44): the match also took the space
+        // after them, so `5mm thick` was cut to `5m` and lost its unit.
+        end = matchStart + m[0].lastIndexOf(shortScale);
       }
     }
 
