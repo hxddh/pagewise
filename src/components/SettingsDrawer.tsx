@@ -18,16 +18,13 @@ interface SettingsDrawerProps {
   assistantConfigured: boolean;
   /** False while the stored settings are still being read. */
   settingsReady: boolean;
-  onLlmSettingsSaved?: () => void;
   onReindexDoc?: () => void;
-  onApiReady?: () => void;
   onPreferencesSaved?: () => Promise<void>;
   /** Reading follows the assistant: set in the Reading group (19.0). */
   /** Read every page with no text yet (the `All` end of the cloud row). */
   onScanAllPages?: () => void;
   onTestResult?: (message: string, ok: boolean) => void;
   onSaveError?: () => void;
-  onRefreshConnection?: () => void;
   /** Some API key lives in memory only this session (the OS store refused it). */
   sessionOnlyKeys?: boolean;
 }
@@ -61,14 +58,11 @@ function SettingsDrawerInner({
   onSetupDone,
   assistantConfigured,
   settingsReady,
-  onLlmSettingsSaved,
   onReindexDoc,
-  onApiReady,
   onPreferencesSaved,
   onScanAllPages,
   onTestResult,
   onSaveError,
-  onRefreshConnection,
   sessionOnlyKeys = false,
 }: SettingsDrawerProps) {
   const { t } = useI18n();
@@ -77,10 +71,25 @@ function SettingsDrawerInner({
   const [visited, setVisited] = useState<Set<DrawerTab>>(() => new Set(["general"]));
   /** The reader chose "something else…" on the setup page: show the full surface. */
   const [setupSkipped, setSetupSkipped] = useState(false);
+  /**
+   * The setup page stays up until it says it is done: it saves the roles
+   * before it shows what is left to say (a key kept for this session only, no
+   * model that can see), and that save is what makes the assistant configured.
+   */
+  const [setupHeld, setSetupHeld] = useState(false);
+  /** The full settings were shown this time: removing the last connection there does not swap the page. */
+  const [settingsShown, setSettingsShown] = useState(false);
+  const setupWanted = settingsReady && !assistantConfigured && !settingsShown;
+
+  useEffect(() => {
+    if (open && setupWanted) setSetupHeld(true);
+  }, [open, setupWanted]);
 
   useEffect(() => {
     if (!open) {
       setSetupSkipped(false);
+      setSetupHeld(false);
+      setSettingsShown(false);
       return;
     }
     void loadPreferences().then((p) => {
@@ -127,7 +136,11 @@ function SettingsDrawerInner({
     tabRefs.current[next]?.focus();
   }
 
-  const needsSetup = settingsReady && !assistantConfigured && !setupSkipped;
+  const needsSetup = (setupWanted || setupHeld) && !setupSkipped;
+
+  useEffect(() => {
+    if (open && settingsReady && !needsSetup) setSettingsShown(true);
+  }, [open, settingsReady, needsSetup]);
 
   const tabLabels: Record<DrawerTab, string> = {
     general: t("settings.general"),
@@ -160,12 +173,15 @@ function SettingsDrawerInner({
               <div className="settings-pane">
                 <SetupAssistant
                   onDone={() => {
+                    setSetupHeld(false);
                     onClose();
                     onSetupDone?.();
                   }}
-                  onSkip={() => setSetupSkipped(true)}
+                  onSkip={() => {
+                    setSetupHeld(false);
+                    setSetupSkipped(true);
+                  }}
                   onSaveError={onSaveError}
-                  onRefreshConnection={onRefreshConnection}
                 />
               </div>
             </div>
@@ -212,12 +228,9 @@ function SettingsDrawerInner({
                     <GeneralSettings
                       onScanAllPages={onScanAllPages}
                       onPreferencesSaved={onPreferencesSaved}
-                      onLlmSettingsSaved={onLlmSettingsSaved}
                       onReindexDoc={onReindexDoc}
-                      onApiReady={onApiReady}
                       onTestResult={onTestResult}
                       onSaveError={onSaveError}
-                      onRefreshConnection={onRefreshConnection}
                       sessionOnlyKeys={sessionOnlyKeys}
                     />
                   </div>

@@ -247,6 +247,132 @@
   min-width: 0;
 }
 
+/*
+ * Settings → Models: a role's picker and a connection's editor open under
+ * their row, inside the card, rather than in a popover over it.
+ */
+.settings-subhead {
+  margin: 0;
+  font-size: var(--text-sm);
+  font-weight: 600;
+  color: var(--text-secondary);
+}
+
+.settings-connection {
+  display: flex;
+  flex-direction: column;
+}
+
+.settings-connection .settings-row-hint {
+  overflow-wrap: anywhere;
+}
+
+.settings-connection-editor,
+.model-picker,
+.setup-scans {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-md);
+  padding: var(--space-md);
+  border-radius: var(--radius);
+  border: 1px solid var(--border-subtle);
+  background: var(--bg-base);
+}
+
+.settings-fieldset {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-md);
+  margin: 0;
+  padding: 0;
+  border: none;
+}
+
+.settings-header-row {
+  display: grid;
+  grid-template-columns: 1fr 1fr auto;
+  gap: var(--space-sm);
+  align-items: end;
+}
+
+.settings-editor-actions,
+.setup-actions {
+  display: flex;
+  align-items: center;
+  gap: var(--space-md);
+}
+
+.settings-editor-remove {
+  margin-left: auto;
+  color: var(--danger);
+}
+
+.settings-inline-action,
+.setup-other,
+.setup-scans-toggle {
+  align-self: flex-start;
+}
+
+.settings-key-row {
+  display: flex;
+  gap: var(--space-sm);
+  align-items: center;
+}
+
+.settings-key-row .ui-input {
+  flex: 1;
+}
+
+.settings-key-link {
+  padding: 0;
+  height: auto;
+}
+
+.model-picker-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  max-height: min(320px, 45vh);
+  overflow-y: auto;
+}
+
+.model-picker-option {
+  flex-direction: column;
+  align-items: flex-start;
+  gap: var(--space-2xs);
+}
+
+.model-picker-name {
+  display: flex;
+  align-items: center;
+  gap: var(--space-sm);
+  color: var(--text);
+  overflow-wrap: anywhere;
+}
+
+.model-picker-badge {
+  font-size: var(--text-xs);
+  padding: 1px var(--space-sm);
+  border-radius: var(--radius-pill);
+  background: var(--accent-muted);
+  color: var(--accent-text);
+}
+
+.model-picker-tags {
+  display: flex;
+  flex-direction: column;
+  font-size: var(--text-xs);
+  color: var(--text-muted);
+}
+
+.model-picker-reason {
+  color: var(--danger);
+}
+
+.setup-page {
+  max-width: 420px;
+}
+
 .shortcuts-grid {
   list-style: none;
   margin: 0;

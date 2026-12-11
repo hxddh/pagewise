@@ -66,12 +66,12 @@ export function imageInputErrorMessage(t: TranslateFn | undefined, kind: LlmErro
   if (kind === "agent") {
     return (
       t?.("llm.agentImageNotSupported") ??
-      "The assistant model rejected an image of the page — pick a model that reads images in Settings → Assistant. The page text still works."
+      "The assistant model rejected an image of the page — pick a model that reads images in Settings → Models. The page text still works."
     );
   }
   return (
     t?.("llm.visionNotSupported") ??
-    "This model does not support image input — pick another scan model in Settings → Reading."
+    "This model does not support image input — pick another model for scans in Settings → Models."
   );
 }
 
@@ -304,7 +304,7 @@ function formatLlmErrorWith(
       (!hasStatus && (mentionsStatus(msg, 401) || msg.toLowerCase().includes("authentication")))
     ) {
       return (
-        t?.("llm.invalidApiKey") ?? "Invalid API key — check Settings → Assistant → Connection."
+        t?.("llm.invalidApiKey") ?? "Invalid API key — check the connection in Settings → Models."
       );
     }
     if (
@@ -313,13 +313,13 @@ function formatLlmErrorWith(
     ) {
       return (
         t?.("llm.toolsNotSupportedOpenRouter") ??
-        "No OpenRouter route supports tool calling for this model. Switch to a tool-capable model (e.g. openai/gpt-4o-mini) in Settings → Assistant → Assistant model."
+        "No OpenRouter route supports tool calling for this model. Switch to a tool-capable model (e.g. openai/gpt-4o-mini) for the assistant in Settings → Models."
       );
     }
     if (lower.includes("does not support tools")) {
       return (
         t?.("llm.modelNoTools") ??
-        "This model can’t use tools, which the assistant needs — choose a model that supports tools in Settings → Assistant."
+        "This model can’t use tools, which the assistant needs — choose a model that supports tools in Settings → Models."
       );
     }
     if (statusCode === 404 || (!hasStatus && mentionsStatus(msg, 404))) {
@@ -393,7 +393,7 @@ function formatLlmErrorWith(
     ) {
       return (
         t?.("llm.reasoningNotSupported") ??
-        "This provider does not support the reasoning setting — turn off “Think longer before answering” in Settings → Assistant."
+        "This provider does not support the reasoning setting — set Thinking to Automatic in Settings → Models."
       );
     }
     return msg;

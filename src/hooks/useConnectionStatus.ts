@@ -1,6 +1,6 @@
-import { useCallback, useEffect, useState } from "react";
-import { hasSessionKeys, keyState, keyStateKnown, refreshKeyStates } from "../model/keys";
-import { loadModelConfig, reloadModelConfig } from "../model/store";
+import { useEffect, useState } from "react";
+import { hasSessionKeys, keyState, keyStateKnown } from "../model/keys";
+import { loadModelConfig } from "../model/store";
 import { useModelConfig } from "../model/use-model-config";
 
 /**
@@ -36,10 +36,6 @@ export function useConnectionStatus() {
     };
   }, [assistant, connection]);
 
-  const refresh = useCallback(() => {
-    void reloadModelConfig().then((c) => refreshKeyStates(c.connections));
-  }, []);
-
   useEffect(() => {
     void loadModelConfig();
   }, []);
@@ -58,6 +54,5 @@ export function useConnectionStatus() {
     sessionOnlyKeys: hasSessionKeys(),
     /** "model · connection" for the assistant, or null. */
     assistantLabel: assistant && connection ? `${assistant.model} · ${connection.label}` : null,
-    refresh,
   };
 }

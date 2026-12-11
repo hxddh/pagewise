@@ -388,6 +388,10 @@
   color: var(--text-muted);
 }
 
+.status-line-inline.status-line-success {
+  color: var(--success);
+}
+
 /* banner — the same, for the whole window. `.file-error-banner` gives it the
    corner and the layer; this is what it looks like. */
 .status-line-banner {

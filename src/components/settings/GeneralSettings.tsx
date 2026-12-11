@@ -14,6 +14,7 @@ import { setAgentScanCap, setAutoIndexCap } from "../../document/index-queue";
 import { configureOcr } from "../../lib/ocr/ocr-service";
 import { AssistantSettings } from "./AssistantSettings";
 import { PageTextCacheRow } from "./PageTextCacheRow";
+import { PillRow } from "./PillRow";
 
 /**
  * Everything a reader can change, in three groups.
@@ -22,21 +23,19 @@ import { PageTextCacheRow } from "./PageTextCacheRow";
  * appearance, how the app reads pages, and the assistant. The AI tab's
  * paragraph-long explanations are gone with it — a row is a title, a one-line
  * caption, and the control. Anything that needs an explanation the caption
- * cannot carry (provider, key, endpoint) lives behind the assistant's
- * Connection row. Scanned pages are one place (37.0): reading them here, in the
- * cloud, with which model, and the text that came of it.
+ * cannot carry (address, key, headers) lives behind a connection's Edit in
+ * the Models card. Which model reads scans is the Models card's Scans role
+ * (v45); reading them here or in the cloud, and the text that came of it,
+ * stay in Reading.
  */
 interface GeneralSettingsProps {
   /** Reading follows the assistant: a preference, set from the Reading group. */
   /** Read every page that still has no text (the whole-document scan). */
   onScanAllPages?: () => void;
   onPreferencesSaved?: () => Promise<void>;
-  onLlmSettingsSaved?: () => void;
   onReindexDoc?: () => void;
-  onApiReady?: () => void;
   onTestResult?: (message: string, ok: boolean) => void;
   onSaveError?: () => void;
-  onRefreshConnection?: () => void;
   /** Some API key lives in memory only this session (the OS store refused it). */
   sessionOnlyKeys?: boolean;
 }
@@ -55,50 +54,12 @@ function cloudReadingLabel(step: number, pages: number, t: (key: string, vars?: 
   return t("settings.autoScanUpTo", { n: pages });
 }
 
-function PillRow<T extends string>({
-  label,
-  hint,
-  value,
-  options,
-  onChange,
-}: {
-  label: string;
-  hint?: string;
-  value: T;
-  options: { id: T; label: string }[];
-  onChange: (id: T) => void;
-}) {
-  return (
-    <div className="settings-pill-row">
-      <span className="settings-pill-row-label">{label}</span>
-      {hint && <span className="settings-row-hint">{hint}</span>}
-      <div className="settings-pill-group" role="group" aria-label={label}>
-        {options.map((opt) => (
-          // raw-button: a segment of a segmented control; the group is the control, not each pill
-          <button
-            key={opt.id}
-            type="button"
-            className={`settings-pill ${value === opt.id ? "active" : ""}`}
-            onClick={() => onChange(opt.id)}
-            aria-pressed={value === opt.id}
-          >
-            {opt.label}
-          </button>
-        ))}
-      </div>
-    </div>
-  );
-}
-
 export function GeneralSettings({
   onScanAllPages,
   onPreferencesSaved,
-  onLlmSettingsSaved,
   onReindexDoc,
-  onApiReady,
   onTestResult,
   onSaveError,
-  onRefreshConnection,
   sessionOnlyKeys = false,
 }: GeneralSettingsProps) {
   const { t, localeMode, setLocaleMode } = useI18n();
@@ -228,12 +189,9 @@ export function GeneralSettings({
       </section>
 
       <AssistantSettings
-        onLlmSettingsSaved={onLlmSettingsSaved}
         onReindexDoc={onReindexDoc}
-        onApiReady={onApiReady}
         onTestResult={onTestResult}
         onSaveError={onSaveError}
-        onRefreshConnection={onRefreshConnection}
         sessionOnlyKeys={sessionOnlyKeys}
       />
     </div>

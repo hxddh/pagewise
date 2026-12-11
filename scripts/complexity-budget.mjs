@@ -34,7 +34,8 @@
  *              contextual remedy, shown when a document turns out to have
  *              unscanned pages, and is not a knob; the palette's scan-all
  *              command was folded into the pill row's "All" (A5).
- *   settingsRows  Rows a reader sees in Settings with Connection closed.
+ *   settingsRows  Rows a reader sees in Settings with the Models card's
+ *              pickers and connection editors closed.
  *   copyKeys   Leaf keys in the English catalogue.
  *   cssLines   Lines across every stylesheet.
  *   srcLines   Non-test .ts/.tsx/.css lines under src/.
@@ -139,25 +140,28 @@ function measure() {
   // 5 for a page that shows 7.
   const generalSettings = read("src/components/settings/GeneralSettings.tsx");
   const assistantSettings = read("src/components/settings/AssistantSettings.tsx");
-  // Plain `settings-row`s before the Advanced block are rows too — the model
-  // row and the Advanced row itself, a title, a hint and a button each. They
-  // were in neither this count nor the inventory's selector until 21.0, so
-  // the number said 7 for a page that shows 9.
+  // Plain `settings-row`s are rows too — a title, a hint and a button each.
+  // They were in neither this count nor the inventory's selector until 21.0,
+  // so the number said 7 for a page that shows 9.
   //
-  // 37.0: the disclosure is the Connection row's. The text cache and the scan
-  // model came out of it into the Reading group — the cache as its own
-  // component, the scan model drawn into a slot there — so both count where
-  // they are drawn, or the number would read as though nothing had moved.
-  const assistantVisible = assistantSettings.split("{connectionOpen &&")[0] ?? "";
+  // 37.0: the text cache came out of the assistant's disclosure into the
+  // Reading group as its own component, so it counts where it is drawn.
+  //
+  // v45: the assistant group became Models, drawn by AssistantSettings with
+  // its pickers and connection editors closed: one row per role (`<RoleRow`,
+  // written out once per role), the thinking and answer-length rows
+  // (`<PillRow`, drawn when the model takes them — counted, as the old
+  // thinking switch was), and one connection row (`<ConnectionRow`, drawn per
+  // connection; a fresh setup has one). The scan model's row left the Reading
+  // group for the Models card's Scans role.
   const cacheRow = read("src/components/settings/PageTextCacheRow.tsx");
   const settingsRows =
     (generalSettings.match(/<PillRow\b/g)?.length ?? 0) +
     (generalSettings.match(/className="settings-row-toggle"/g)?.length ?? 0) +
-    (generalSettings.match(/className="settings-scan-model"/g)?.length ?? 0) +
     (generalSettings.match(/<PageTextCacheRow\b/g)?.length ?? 0) * (cacheRow.match(/className="settings-row"/g)?.length ?? 0) +
-    (assistantVisible.match(/className="settings-row-toggle"/g)?.length ?? 0) +
-    (assistantVisible.match(/className="ui-field"/g)?.length ?? 0) +
-    (assistantVisible.match(/className="settings-row"/g)?.length ?? 0);
+    (assistantSettings.match(/<RoleRow\b/g)?.length ?? 0) +
+    (assistantSettings.match(/<PillRow\b/g)?.length ?? 0) +
+    Math.min(1, assistantSettings.match(/<ConnectionRow\b/g)?.length ?? 0);
 
   const scanKnobs = ["settings.localOcr", "settings.cloudReading"].filter((key) =>
     generalSettings.includes(`t("${key}"`),
@@ -188,7 +192,7 @@ const DEFINITIONS = {
   tabs: "tab stops across the page sidebar, the panel and settings",
   commands: "command palette entries (`id:` in src/hooks/useAppCommands.ts)",
   scanKnobs: "user-facing controls for reading scans in Settings",
-  settingsRows: "Settings rows visible with Connection closed",
+  settingsRows: "Settings rows visible with the Models card's pickers and editors closed",
   copyKeys: "leaf keys in src/i18n/locales/en.json",
   cssLines: "lines across src/styles/**/*.css",
   srcLines: "non-test .ts/.tsx/.css lines under src/",
