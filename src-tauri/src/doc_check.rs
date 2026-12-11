@@ -218,7 +218,7 @@ impl<R> EncryptScan<R> {
 }
 
 fn contains(hay: &[u8], needle: &[u8]) -> bool {
-    hay.windows(needle.len()).any(|w| w == needle)
+    memchr::memmem::find(hay, needle).is_some()
 }
 
 impl<R: Read> Read for EncryptScan<R> {

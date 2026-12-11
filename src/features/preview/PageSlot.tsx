@@ -118,6 +118,7 @@ export const PageSlot = memo(function PageSlot({
   const path = doc.path;
   const stamp = doc.stamp ?? "";
   const textLen = getPageTextLen(path, page, doc.pages);
+  const extracting = doc.extracting === true;
   // Bumped when this document's pages must be painted again: its baked PageWise annotations were hidden (v32).
   const [paintEpoch, setPaintEpoch] = useState(0);
   useEffect(() => onPaintInvalidated((p) => { if (p === path) setPaintEpoch((n) => n + 1); }), [path]);
@@ -130,8 +131,10 @@ export const PageSlot = memo(function PageSlot({
     let cancelled = false;
     const isStale = () => cancelled;
     // A scanned page is a photograph: rasterizing it crisply costs a lot and
-    // shows nothing more. Scrolling fast is the same trade for a moment.
-    const raster = isRasterHeavyPage(textLen) || hurried || pinching;
+    // shows nothing more. Scrolling fast is the same trade for a moment. While
+    // the document's text is still being extracted, an empty page is unknown,
+    // not a scan: drawing it as a scan meant drawing it twice (45.0, S3).
+    const raster = (!extracting && isRasterHeavyPage(textLen)) || hurried || pinching;
     const effective = effectiveRenderQuality(quality, raster);
     const scaleKey = buildScaleKey(zoom, containerWidth, scale, reservedWidth);
 
@@ -172,7 +175,7 @@ export const PageSlot = memo(function PageSlot({
     return () => {
       cancelled = true;
     };
-  }, [path, stamp, page, scale, quality, hurried, pinching, zoom, containerWidth, reservedWidth, textLen, t, paintEpoch]);
+  }, [path, stamp, page, scale, quality, hurried, pinching, zoom, containerWidth, reservedWidth, textLen, extracting, t, paintEpoch]);
 
   const [ocrEpoch, setOcrEpoch] = useState(0);
   useEffect(() => {
@@ -181,7 +184,10 @@ export const PageSlot = memo(function PageSlot({
     });
   }, [path]);
 
-  const wantTextLayer = drawn && !hurried && !pinching && (textLen > 0 || hasOcrWords(path, page, ocrEpoch));
+  // pdf.js builds the layer from the page itself, so it need not wait for the whole document's
+  // extraction (45.0, S3); a page that turns out to have no text then drops its empty layer.
+  const wantTextLayer =
+    drawn && !hurried && !pinching && (textLen > 0 || extracting || hasOcrWords(path, page, ocrEpoch));
 
   // The text layer is built once per page and re-fitted on zoom (42.x). It
   // used to be keyed on `scale`, `width` and `height`, so every zoom step

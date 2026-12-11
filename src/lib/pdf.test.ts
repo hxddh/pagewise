@@ -9,6 +9,7 @@ vi.mock("./runtime", () => ({
 }));
 
 vi.mock("./pdf-loader", () => ({
+  getSharedPdfWorker: () => undefined,
   getPdfJs: async () => ({
     getDocument: getDocumentMock,
     TextLayer: class {

@@ -86,8 +86,12 @@ const CHROME =
 /** Budgets: the measured value with room for a slower machine. See the header. */
 const BUDGETS = {
   bootAppReadyMs: 800,
-  openFirstRasterMs: 2000,
-  openFirstTextLayerMs: 2600,
+  // 45.0: the document view no longer suspends behind React's 300 ms fallback
+  // throttle and pdf.js's worker is started before the first open. Measured
+  // 172–194 / 261–304 ms locally (556 / 645 on CI before). The ceilings keep
+  // about 2× room for a slower runner and still fail if that wait comes back.
+  openFirstRasterMs: 450,
+  openFirstTextLayerMs: 600,
   scrollP95Ms: 25,
   scrollFramesOver50: 1,
   scrollLongTasks: 1,
@@ -110,7 +114,10 @@ const BUDGETS = {
   answerP95Ms: 40,
   answerFramesOver50: 1,
   answerLongTasks: 3,
-  longchatRenderMs: 3000,
+  // Measured 627–659 ms locally, 748 on CI (44.0.1). Skipping layout for
+  // off-screen messages (`content-visibility`) saved ~100 ms but opened the
+  // conversation scrolled to the wrong place, so it was not kept (45.0).
+  longchatRenderMs: 1500,
   // 200 messages scrolled by rAF: the same one-or-two-dropped-frames allowance
   // as the fling. Measured 16.8ms on an idle machine, 33.2ms once when the
   // probe's four scenarios shared it — a gate that fails on that is a gate
@@ -410,7 +417,12 @@ async function newPage(browser, { pdf, doc, appPort, modelPort, models, files })
   const page = await browser.newPage({ viewport: { width: 1440, height: 900 }, deviceScaleFactor: 1 });
   const problems = [];
   page.on("pageerror", (e) => problems.push(String(e)));
-  page.on("console", (m) => m.type() === "error" && problems.push(m.text()));
+  // A failed load's text does not say what failed; its location does.
+  page.on("console", (m) => {
+    if (m.type() !== "error") return;
+    const url = m.location()?.url;
+    problems.push(url ? `${m.text()} (${url})` : m.text());
+  });
   await page.addInitScript(installTauriMock, {
     pdfB64: pdf.toString("base64"),
     doc,

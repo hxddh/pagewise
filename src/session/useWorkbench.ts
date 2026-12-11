@@ -51,6 +51,7 @@ import { stampMissingFinishedAt, type PageWiseUIMessage } from "../lib/message-m
 import { fileStamp } from "../lib/file-stamp";
 import type { LoadedDocument } from "../lib/types";
 import type { LoadProgress } from "../lib/load-progress";
+import { PreviewPane } from "../lazy-panels";
 
 /** How long closing waits for the stores to save (it was 750 ms; v25 B-07). */
 const CLOSE_FLUSH_MS = 3_000;
@@ -452,7 +453,7 @@ export function useWorkbench(): Workbench {
 
       // Start warming the PreviewPane chunk in parallel with preflight/open so
       // first document open pays zero lazy-chunk waterfall after `loadDocument` (29.0).
-      void import("../features/preview/PreviewPane").catch(() => {});
+      void PreviewPane.preload().catch(() => {});
 
       // Evict cached PDF proxy, OCR/indexing state, and runs BEFORE in-place reload so
       // `getPdfOutline`, `restoreOcr`, and `scheduleIndex` never read pre-edit state (28.0 / 30.0).

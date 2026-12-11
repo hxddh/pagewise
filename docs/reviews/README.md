@@ -83,4 +83,5 @@ a `# ` title, and add its line here.
 | 2026-12-04 | 38 | direction | [PageWise 38.0 评估：一份文档，读透、答准](2026-12-04-pagewise-v38-qualitative-leap-review.md) |
 | 2026-12-05 | 39 | review | [PageWise 39.0 评估：快、稳、少](2026-12-05-pagewise-v39-review.md) |
 | 2026-12-11 | 44 | review | [PageWise v44 评估：依赖、打磨与 agent native](2026-12-11-pagewise-v44-review.md) |
+| 2026-12-11 | 45 | direction | [PageWise v45 方向评估：快到无感、读得舒服、助手能做读者能做的事、看起来就是本机应用](2026-12-11-pagewise-v45-next-major-review.md) |
 | (undated) | 20 | spike | [v20 OCR spike：换引擎、升级感知、还是维持现状](v20-ocr-spike.md) |

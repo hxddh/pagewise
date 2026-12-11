@@ -25,6 +25,9 @@ tauri-build = { version = "2.8.0", features = [] }
 # which is how 18.0.0's first CI run failed.
 tauri = { version = "2.13.0", features = ["protocol-asset", "macos-private-api"] }
 tauri-plugin-opener = "2.7.3"
+# The `/Encrypt` scan over every byte of an opened file (45.0): SIMD substring
+# search instead of comparing every window. Already in the dependency tree.
+memchr = "2.8"
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 # `ocr` (PDFium rendering + PP-OCRv6) for ocr_native.rs (v31); `ocr-oar` alone

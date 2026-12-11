@@ -4,6 +4,7 @@ import { describe, expect, it, vi } from "vitest";
 const getDocumentMock = vi.fn();
 vi.mock("./runtime", () => ({ isTauriRuntime: () => true }));
 vi.mock("./pdf-loader", () => ({
+  getSharedPdfWorker: () => undefined,
   getPdfJs: async () => ({
     getDocument: getDocumentMock,
     TextLayer: class {

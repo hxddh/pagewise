@@ -20,15 +20,37 @@ export async function getPdfJs() {
   return pdfjsModule;
 }
 
+type PdfWorker = InstanceType<typeof import("pdfjs-dist/legacy/build/pdf.mjs").PDFWorker>;
+let sharedWorker: PdfWorker | null = null;
+
+/**
+ * One pdf.js worker for every document (45.0). Without it `getDocument`
+ * starts a worker per document and tears it down with the document: compiling
+ * and starting `pdf.worker` cost 40–55 ms of every open in the perf probe
+ * (docs/reviews/2026-12-11-pagewise-v45-next-major-review.md §1, S6). A worker
+ * passed in is not destroyed with the loading task, so it outlives documents;
+ * pdf.js keeps each document's state apart by id. Undefined until pdf.js is in.
+ */
+export function getSharedPdfWorker(): PdfWorker | undefined {
+  if (!pdfjsModule) return undefined;
+  if (!sharedWorker || sharedWorker.destroyed) sharedWorker = new pdfjsModule.PDFWorker();
+  return sharedWorker;
+}
+
 /**
  * Fetches pdf.js once the app is idle after boot (44.0.1). It is kept off the
  * startup path so the welcome screen paints sooner. Warming it here means the
- * first document open does not wait for the 0.5 MB download either. Failures
- * are ignored: `getPdfJs` retries when a document is actually opened.
+ * first document open does not wait for the 0.5 MB download or the worker's
+ * start-up either. Failures are ignored: `getPdfJs` retries when a document is
+ * actually opened.
  */
 export function warmPdfJs(): void {
   const run = () => {
-    void getPdfJs().catch(() => {});
+    void getPdfJs()
+      // Only warming: if the worker cannot start, pdf.js reports it to the loading task of
+      // the document that uses it, where the open already handles errors.
+      .then(() => getSharedPdfWorker()?.promise)
+      .catch(() => {});
   };
   if (typeof globalThis.requestIdleCallback === "function") {
     globalThis.requestIdleCallback(run, { timeout: 2000 });
