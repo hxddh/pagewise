@@ -595,6 +595,48 @@ describe("switching to a long document (45.0, S2)", () => {
     expect(wb().document.fileError.message).toBeTruthy();
   });
 
+  it("keeps an unlocked A on screen, not B's shell, so a failed B never asks for A's password", async () => {
+    const docA = makeDoc("/a.pdf", "a.pdf");
+    const docB = makeDoc("/b.pdf", "b.pdf");
+    let failB: ((e: Error) => void) | null = null;
+    let aOpens = 0;
+    loadDocumentMock.mockImplementation((path: string, _p: unknown, _s: unknown, opts?: Opts) => {
+      if (path === "/a.pdf") {
+        aOpens += 1;
+        return aOpens === 1 ? Promise.reject(new Error("pdf-encrypted: PDF requires a password")) : Promise.resolve(docA);
+      }
+      opts?.onFastShell?.({ ...docB, extracting: true } as LoadedDocument);
+      return new Promise<LoadedDocument>((_resolve, reject) => {
+        failB = reject;
+      });
+    });
+    loadChatMock.mockResolvedValue([]);
+    const wb = setup();
+    await act(async () => {
+      wb().library.openPath("/a.pdf");
+    });
+    await waitFor(() => expect(wb().document.passwordPrompt.path).toBe("/a.pdf"));
+    await act(async () => {
+      await wb().document.passwordPrompt.unlock("secret");
+    });
+    await waitFor(() => expect(wb().document.doc?.path).toBe("/a.pdf"));
+
+    act(() => {
+      wb().library.openPath("/b.pdf");
+    });
+    await waitFor(() => expect(failB).not.toBeNull());
+    // B's shell did not go up over the unlocked A.
+    expect(wb().document.doc?.path).toBe("/a.pdf");
+    await act(async () => {
+      failB!(new Error("pdf-damaged"));
+    });
+    await waitFor(() => expect(wb().document.phase).toBe("ready"));
+    expect(wb().document.doc?.path).toBe("/a.pdf");
+    expect(wb().document.passwordPrompt.path).toBeFalsy();
+    // A was put back as it was, not opened again.
+    expect(aOpens).toBe(2);
+  });
+
   it("reopens A with its conversation as it was in memory when saving it failed", async () => {
     const docA = makeDoc("/a.pdf", "a.pdf");
     const docB = makeDoc("/b.pdf", "b.pdf");

@@ -553,6 +553,9 @@ export function useWorkbench(): Workbench {
               if (epochRef.current !== myEpoch || controller.signal.aborted || wasReload) {
                 return;
               }
+              // An unlocked A keeps the old way: closing its scope ends its password session,
+              // and a failed B could then only bring A back by asking for the password again.
+              if (prev && unlockedPathsRef.current.has(prev.path)) return;
               fastShellMounted = true;
               scopeRef.current?.dispose();
               scopeRef.current = createDocumentScope(fastDoc.path);
