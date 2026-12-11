@@ -110,7 +110,9 @@ describe("prohibitions on the subject or the event (v44 P1-1)", () => {
     expect(against(claim, "The Supplier shall in no event subcontract the work.")).toEqual(["in no event"]);
     expect(against(claim, "Under no circumstances may the Supplier subcontract the work.")).toHaveLength(1);
     expect(against("Either party may assign this Agreement.", "Neither party may assign this Agreement.")).toHaveLength(1);
-    expect(against("Either party may assign.", "No party may assign this Agreement without consent.")).toHaveLength(1);
+    // A prohibition with a condition is not judged (Codex on #229: guessing whether a claim keeps
+    // the condition kept producing false alarms), so this one is a known miss.
+    expect(against("Either party may assign.", "No party may assign this Agreement without consent.")).toEqual([]);
   });
 
   it("flags the Chinese forms", () => {
@@ -339,8 +341,16 @@ describe("conditions restated with 'at', and each party's own property", () => {
     const p = "Revenue cannot be recognised before delivery.";
     expect(e("Revenue is recognised at delivery.", p, p)).toEqual([]);
   });
-  it("still flags 'at any time' over a conditional prohibition", () => {
-    const p = "Neither party may assign this Agreement without the other party's prior written consent.";
+  it("does not judge a prohibition with an exception or condition (Codex on #229)", () => {
+    const p = "No party may assign this Agreement except the Supplier.";
+    expect(e("The Supplier may assign this Agreement.", p, p)).toEqual([]);
+  });
+  it("does not judge a 'shall not' clause with a named exception", () => {
+    const p = "The Supplier shall not assign this Agreement except to an Affiliate.";
+    expect(e("The Supplier may assign this Agreement to an Affiliate.", p, p)).toEqual([]);
+  });
+  it("still flags a grant over an unconditional prohibition", () => {
+    const p = "Neither party may assign this Agreement.";
     expect(e("Either party may assign this Agreement at any time.", p, p)).not.toEqual([]);
   });
   it("passes ownership of its own background IP where each party keeps its own", () => {

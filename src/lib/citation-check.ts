@@ -83,9 +83,8 @@ const SUBJECT_PROHIBITION_RE = new RegExp(
 /** A prohibition lifted by a condition in its own clause (v44): "cannot assign without consent", "not … until delivery". */
 const PROHIBITION_CONDITION_RE =
   /\b(?:without|unless|except|other\s+than|until|before|prior\s+to|absent|save\s+(?:as|with))\b|未经|除非|除外|之前|以前|方可|才能/i;
-/** A claim that restates a conditional prohibition as its condition (v44): "only with consent", "on delivery", "must be in writing". */
-const CLAIM_CONDITION_RE =
-  /\b(?:only|if|unless|until|upon|on|at|as\s+of|after|once|when|following|provided|subject\s+to|requires?|required|must|needs?|with|consent|approval|permission|in\s+writing)\b|须|需|经|同意|批准|许可|方可|才|除非|以前|之前|后|时|起/i;
+/** An exception a prohibition names for itself (v44): "except the Supplier", "other than", 除外. */
+const PROHIBITION_EXCEPTION_RE = /\b(?:except|excepting|other\s+than|save\s+(?:as|for|with))\b|除外|但[^。；;]{0,20}?除外/i;
 /** "at" that names no condition (v44): "may assign at any time" grants the act outright. */
 const UNCONDITIONAL_AT_RE = /\bat\s+(?:any\s+time|all\s+times|will|(?:its|their|his|her)\s+(?:sole\s+)?discretion)\b/gi;
 
@@ -100,16 +99,6 @@ const CLAIM_TIMING_RE = /\b(?:at|on|upon|after|once|when|following|from|as\s+of)
 function restatesTiming(after: string, claim: string): boolean {
   if (!PROHIBITION_TIMING_RE.test(after)) return false;
   return CLAIM_TIMING_RE.test(claim.normalize("NFKC").replace(UNCONDITIONAL_AT_RE, " "));
-}
-
-/**
- * A claim that restates the condition a prohibition carries (v44): "Revenue
- * is recognised at delivery" over "cannot be recognised before delivery",
- * "only with consent" over "shall not … without consent" (Codex on #229).
- */
-function restatesCondition(after: string, claim: string): boolean {
-  if (!PROHIBITION_CONDITION_RE.test(after)) return false;
-  return CLAIM_CONDITION_RE.test(claim.normalize("NFKC").replace(UNCONDITIONAL_AT_RE, " "));
 }
 
 /**
@@ -431,6 +420,8 @@ function clauseNegationMismatch(claim: string, passage: string, quote: string | 
   if (!m) return subjectProhibitionMismatch(claim, safe);
   if (claimKeepsProhibition(claim)) return [];
   if (restatesTiming(safe.slice(m.index), claim)) return [];
+  // A named exception ("except to an Affiliate", 除外) is not judged, as in the subject check (v44).
+  if (PROHIBITION_EXCEPTION_RE.test(safe.slice(m.index))) return [];
   // "requires the Seller's consent" restates "shall not … without the Seller's consent" (v43).
   if (PROHIBITED_WITHOUT_CONSENT_RE.test(local) && CLAIM_REQUIRES_CONSENT_RE.test(claim.normalize("NFKC"))) return [];
   return [m[0]];
@@ -499,10 +490,12 @@ function claimStatesVerb(claim: string, verbs: readonly string[]): boolean {
 
 /**
  * A claim that states as allowed what the clause prohibits on its subject
- * (v44): "Either party may assign" over "Neither party may assign". Only when
- * the claim states the governed verb, does not negate, and — when the
- * prohibition carries a condition ("without consent", "until delivery") —
- * does not restate that condition.
+ * (v44): "Either party may assign" over "Neither party may assign". Only an
+ * unconditional prohibition, and only when the claim states the governed verb
+ * and does not negate or restrict it. A prohibition with an exception or a
+ * condition ("except the Supplier", "without consent", "until delivery") is not
+ * judged: whether a claim keeps it cannot be read from words reliably, and a
+ * false alarm costs more than a miss (Codex on #229, three cases).
  */
 function subjectProhibitionMismatch(claim: string, safeLocal: string): string[] {
   const m = SUBJECT_PROHIBITION_RE.exec(safeLocal);
@@ -510,8 +503,7 @@ function subjectProhibitionMismatch(claim: string, safeLocal: string): string[] 
   if (claimKeepsProhibition(claim)) return [];
   const verbs = prohibitedVerbs(safeLocal, m.index);
   if (verbs.length === 0 || !claimStatesVerb(claim, verbs)) return [];
-  const after = safeLocal.slice(m.index);
-  if (restatesCondition(after, claim)) return [];
+  if (PROHIBITION_CONDITION_RE.test(safeLocal.slice(m.index))) return [];
   return [m[0]];
 }
 

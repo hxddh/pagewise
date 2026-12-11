@@ -119,6 +119,7 @@
 - MCP 桥 / deep link（所有者决定，§3.4）。
 - `@ai-sdk/mcp` 客户端、`toolApproval`、`toolSearch`、`<ViewTransition>`（§1）。
 - 去掉 `macos-private-api`、ONNX Runtime 1.32（需要真机或 CI spike）。
+- **带例外或条件的禁止不判**（Codex 在 #229 上连续三次指出误报：「Assignment is restricted」、「recognised at delivery」、「except the Supplier」）：判断说法是否保留了条件，靠措辞猜总会漏掉某种写法，而误报比漏报伤害大。所以「No party may assign without consent」上的「Either party may assign」是已知漏报；无条件的禁止照常判，「restricted / 须经同意」这类限制性说法和「at delivery」这类时点说法视为一致。
 - 「Assignment is prohibited」对「Either party may assign」：名词主语 + prohibited 不在动词否定检查的形状里；跨语言的所有权互换：宾语无法跨语言匹配而不冒误报风险。
 - 多文档、版本对比、长文档后台任务（§2 能力缺口）。
 
