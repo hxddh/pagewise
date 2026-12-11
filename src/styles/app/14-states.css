@@ -115,3 +115,10 @@
   outline: 2px solid var(--accent);
   outline-offset: 2px;
 }
+
+/* What a reader types into stays selectable under the chrome's
+   `user-select: none` (01-base, 45.0). */
+:is(input, textarea, [contenteditable="true"]) {
+  -webkit-user-select: text;
+  user-select: text;
+}

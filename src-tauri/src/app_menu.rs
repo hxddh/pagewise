@@ -1,4 +1,4 @@
-//! The native menu bar (v34): PageWise / File / Edit / View / Go / Window.
+//! The native menu bar (v34): PageWise / File / Edit / View / Go / Window / Help.
 //!
 //! macOS only. Windows and Linux draw a menu bar inside the window, which
 //! would be a new strip of chrome over the header; there the palette (⌘K) and
@@ -30,8 +30,10 @@ const FILE: &[Entry] = &[
     ("print", "Print…", Some("CmdOrCtrl+P")),
 ];
 
+/// Find lives under Edit, as in every Mac app (45.0; it was under View).
+const EDIT: &[Entry] = &[("search-doc", "Find…", Some("CmdOrCtrl+F"))];
+
 const VIEW: &[Entry] = &[
-    ("search-doc", "Find in Document…", Some("CmdOrCtrl+F")),
     ("palette", "Command Palette…", Some("CmdOrCtrl+K")),
     ("-", "", None),
     ("zoom-in", "Zoom In", Some("CmdOrCtrl+=")),
@@ -107,8 +109,10 @@ pub fn build<R: Runtime>(app: &AppHandle<R>) -> tauri::Result<Menu<R>> {
             &PredefinedMenuItem::copy(app, None)?,
             &PredefinedMenuItem::paste(app, None)?,
             &PredefinedMenuItem::select_all(app, None)?,
+            &PredefinedMenuItem::separator(app)?,
         ],
     )?;
+    items(app, &edit, EDIT)?;
 
     let view = Submenu::new(app, "View", true)?;
     items(app, &view, VIEW)?;
@@ -118,6 +122,8 @@ pub fn build<R: Runtime>(app: &AppHandle<R>) -> tauri::Result<Menu<R>> {
     let go = Submenu::new(app, "Go", true)?;
     items(app, &go, GO)?;
 
+    // The standard Window menu (45.0): Zoom, Bring All to Front, and — once it
+    // is the app's windows menu — the list of open windows macOS keeps itself.
     let window = Submenu::with_items(
         app,
         "Window",
@@ -125,15 +131,39 @@ pub fn build<R: Runtime>(app: &AppHandle<R>) -> tauri::Result<Menu<R>> {
         &[
             &PredefinedMenuItem::minimize(app, None)?,
             &PredefinedMenuItem::maximize(app, None)?,
+            &PredefinedMenuItem::separator(app)?,
+            &PredefinedMenuItem::bring_all_to_front(app, None)?,
         ],
     )?;
+    #[cfg(target_os = "macos")]
+    window.set_as_windows_menu_for_nsapp()?;
 
-    Menu::with_items(app, &[&app_menu, &file, &edit, &view, &go, &window])
+    // Help (45.0): marked as the app's help menu, macOS puts its menu search
+    // field at the top — type a command's name to find it in the bar.
+    let help = Submenu::with_items(
+        app,
+        "Help",
+        true,
+        &[&MenuItem::with_id(app, HELP_ID, "PageWise Help", true, None::<&str>)?],
+    )?;
+    #[cfg(target_os = "macos")]
+    help.set_as_help_menu_for_nsapp()?;
+
+    Menu::with_items(app, &[&app_menu, &file, &edit, &view, &go, &window, &help])
 }
+
+/// The one item handled here rather than by the front end: it opens the guide in the browser.
+const HELP_ID: &str = "help";
+const HELP_URL: &str = "https://github.com/hxddh/pagewise#readme";
 
 /// A custom item chosen: hand its id to the front end. Predefined items are
 /// handled by the system and never arrive here with an id of ours.
 pub fn forward<R: Runtime>(app: &AppHandle<R>, id: &str) {
+    if id == HELP_ID {
+        use tauri_plugin_opener::OpenerExt;
+        let _ = app.opener().open_url(HELP_URL, None::<&str>);
+        return;
+    }
     if is_command(id) {
         let _ = app.emit(MENU_EVENT, id.to_string());
     }
@@ -141,7 +171,7 @@ pub fn forward<R: Runtime>(app: &AppHandle<R>, id: &str) {
 
 fn is_command(id: &str) -> bool {
     id == "settings"
-        || [FILE, VIEW, GO]
+        || [FILE, EDIT, VIEW, GO]
             .iter()
             .any(|entries| entries.iter().any(|(e, _, _)| *e == id && *e != "-"))
 }
@@ -155,13 +185,16 @@ mod tests {
         assert!(is_command("open"));
         assert!(is_command("settings"));
         assert!(is_command("back"));
+        assert!(is_command("search-doc"));
+        // Help opens its page in Rust; the front end never sees it.
+        assert!(!is_command(HELP_ID));
         assert!(!is_command("-"));
         assert!(!is_command("quit"));
     }
 
     #[test]
     fn ids_are_unique() {
-        let mut ids: Vec<&str> = [FILE, VIEW, GO]
+        let mut ids: Vec<&str> = [FILE, EDIT, VIEW, GO]
             .iter()
             .flat_map(|e| e.iter().map(|(id, _, _)| *id))
             .filter(|id| *id != "-")

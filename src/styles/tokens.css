@@ -1,4 +1,5 @@
 :root {
+  color-scheme: dark;
   --bg-base: #09090b;
   --bg-surface: #0f0f11;
   --bg-elevated: #141416;
@@ -269,6 +270,7 @@
  * light theme is correct regardless of stylesheet import order.
  */
 [data-theme="light"] {
+  color-scheme: light;
   --bg-base: #fafafa;
   --bg-surface: #ffffff;
   --bg-elevated: #f4f4f5;
@@ -310,6 +312,7 @@
  * are the light theme's (4.5:1 body, 3:1 chrome) measured against #faf7f0.
  */
 [data-theme="paper"] {
+  color-scheme: light;
   --bg-base: #f6f2ea;
   --bg-surface: #fbf8f2;
   --bg-elevated: #f1ece2;
@@ -344,6 +347,7 @@
  * and ink markers un-inverted.
  */
 [data-theme="night"] {
+  color-scheme: dark;
   --bg-base: #0b0c0f;
   --bg-surface: #111318;
   --bg-elevated: #171a21;
@@ -370,6 +374,21 @@
    theme is still one thing and the platform's setting cannot be forgotten by a
    theme that has no entry of its own (it inherits the dark values). Both sets
    are measured in `scripts/css-hygiene.test.mjs`, ratios included. */
+/* The reader's own accent colour (45.0): the one they chose in System Settings
+   on macOS, or Windows' accent, wherever the webview exposes it — every native
+   control is drawn in it, so a fixed indigo marked PageWise as a web page.
+   Fills, rings and tints only: text set in an accent keeps the per-theme
+   `--accent-text`, whose contrast is measured, because a system accent can be
+   yellow. Forced colours (below) still win. */
+@supports (color: AccentColor) {
+  :root,
+  [data-theme] {
+    --accent: AccentColor;
+    --accent-hover: color-mix(in srgb, AccentColor 85%, var(--text));
+    --accent-muted: color-mix(in srgb, AccentColor 12%, transparent);
+  }
+}
+
 @media (prefers-contrast: more) {
   :root { --text: #ffffff; --text-secondary: #dcdce2; --text-muted: #b8b8c2; --border: #5b5b66; --border-subtle: #45454f; --border-strong: #82828f; --accent-text: #aeb7ff; --finding-text: #c0a8ff; }
   [data-theme="night"] { --text: #ffffff; --text-secondary: #dfe2ec; --text-muted: #bcc1d0; --border: #606678; --border-subtle: #484d5c; --border-strong: #8890a4; --accent-text: #b2bbff; --finding-text: #c4adff; }

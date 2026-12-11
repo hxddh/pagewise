@@ -1,5 +1,6 @@
 mod annotate;
 mod app_menu;
+mod confirm;
 mod doc_check;
 mod doc_index;
 mod file_watch;
@@ -1318,6 +1319,7 @@ pub fn run() {
             }
         })
         .invoke_handler(tauri::generate_handler![
+            confirm::confirm_native,
             grants::pick_document,
             grants::pick_save_path,
             grants::path_granted,

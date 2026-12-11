@@ -17,6 +17,7 @@ import { Panel } from "./ui/Panel";
 import { ListRow } from "./ui/ListRow";
 import { Modal } from "./ui/Modal";
 import { EmptyState } from "./EmptyState";
+import { isCommandKey } from "../lib/shortcut-display";
 
 interface DocumentSearchProps {
   doc: LoadedDocument;
@@ -162,7 +163,7 @@ export function DocumentSearch({ doc, onJumpToPage, onClearHighlight, containerR
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
-      if ((e.metaKey || e.ctrlKey) && !e.shiftKey && e.key.toLowerCase() === "f") {
+      if (isCommandKey(e) && !e.shiftKey && e.key.toLowerCase() === "f") {
         if (!open && isOverlayOpen()) return;
         e.preventDefault();
         // A short single-line selection is what to look for (P6).
@@ -179,7 +180,7 @@ export function DocumentSearch({ doc, onJumpToPage, onClearHighlight, containerR
       // Escape hides the bar but leaves the hits lit while the query stands,
       // so the chord goes on stepping through them (v31.1).
       const live = open || (query.trim() !== "" && !isOverlayOpen());
-      if (live && (e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "g") {
+      if (live && isCommandKey(e) && e.key.toLowerCase() === "g") {
         e.preventDefault();
         stepHit(e.shiftKey ? -1 : 1);
       }

@@ -21,6 +21,7 @@ import { previewNextPage, previewPrevPage, runPreviewAction } from "../lib/previ
 import { modKey } from "../lib/shortcut-display";
 import { isOverlayOpen } from "../lib/overlay-state";
 import { isTypingTarget } from "../lib/shortcut-guards";
+import { isCommandKey } from "../lib/shortcut-display";
 
 interface UseAppCommandsOptions {
   activeDocName: string | null;
@@ -204,7 +205,7 @@ export function useAppCommands({
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
-      const mod = e.metaKey || e.ctrlKey;
+      const mod = isCommandKey(e);
 
       if (mod && e.key.toLowerCase() === "k") {
         e.preventDefault();

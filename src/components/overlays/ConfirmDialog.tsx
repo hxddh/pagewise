@@ -1,5 +1,5 @@
 import { AlertDialog } from "radix-ui";
-import { useEffect, useRef } from "react";
+import { useEffect, useEffectEvent, useRef, useState } from "react";
 import { useI18n } from "../../i18n";
 import {
   closeOverlay,
@@ -7,6 +7,8 @@ import {
   popOverlayLayer,
   pushOverlayLayer,
 } from "../../lib/overlay-state";
+import { invokeCmd } from "../../lib/invoke-cmd";
+import { isTauriRuntime } from "../../lib/runtime";
 import { Button } from "../ui/Button";
 import { Panel } from "../ui/Panel";
 
@@ -35,7 +37,56 @@ interface ConfirmDialogProps {
  * markup — this is the same card in the same corner, with the protocol owned by
  * something that has already thought about it.
  */
-export function ConfirmDialog({
+export function ConfirmDialog(props: ConfirmDialogProps) {
+  // The system's own alert in the app (45.0, `src-tauri/src/confirm.rs`); the card in a browser,
+  // and in the app too if the native prompt cannot be shown.
+  const [native, setNative] = useState(isTauriRuntime);
+  return native ? <NativeConfirm {...props} onUnavailable={() => setNative(false)} /> : <CardConfirm {...props} />;
+}
+
+function NativeConfirm({
+  open,
+  message,
+  confirmLabel,
+  cancelLabel,
+  danger,
+  onConfirm,
+  onCancel,
+  onUnavailable,
+}: ConfirmDialogProps & { onUnavailable: () => void }) {
+  const { t } = useI18n();
+  const answer = useEffectEvent((confirmed: boolean) => (confirmed ? onConfirm() : onCancel()));
+  const unavailable = useEffectEvent(onUnavailable);
+  const ask = useEffectEvent(() =>
+    invokeCmd<boolean>("confirm_native", {
+      message,
+      confirmLabel,
+      cancelLabel: cancelLabel ?? t("common.cancel"),
+      danger: danger === true,
+    }),
+  );
+  useEffect(() => {
+    if (!open) return;
+    let current = true;
+    // Shortcuts stay off while the prompt is up, as they do for the card.
+    const token = openOverlay();
+    void ask().then(
+      (confirmed) => {
+        if (current) answer(confirmed);
+      },
+      () => {
+        if (current) unavailable();
+      },
+    );
+    return () => {
+      current = false;
+      closeOverlay(token);
+    };
+  }, [open]);
+  return null;
+}
+
+function CardConfirm({
   open,
   message,
   confirmLabel,

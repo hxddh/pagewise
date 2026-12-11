@@ -380,7 +380,7 @@
   text-align: left;
   padding: var(--space-md) var(--space-md);
   border-radius: var(--radius-sm);
-  cursor: pointer;
+  cursor: default;
   white-space: nowrap;
   transition: background var(--transition-fast), color var(--transition-fast);
 }
@@ -604,7 +604,7 @@
   padding: 0;
   border: none;
   border-radius: 50%;
-  cursor: pointer;
+  cursor: default;
   opacity: 0.8;
   transition: transform var(--transition-fast), opacity var(--transition-fast);
 }
@@ -665,7 +665,7 @@
   font-size: var(--text-sm);
   line-height: 1.35;
   text-align: left;
-  cursor: pointer;
+  cursor: default;
   transition: background var(--transition-fast);
 }
 

@@ -1,6 +1,7 @@
 # 01-base.css
 :root
 *
+:root
 body
 #root
 # 02-shell-layout.css
@@ -583,3 +584,4 @@ button.pages-read-chip:hover
 .pdf-annotation.pdf-annotation-selected
 .settings-nav-item.active svg
 :where(button, [role="tab"], [role="option"], [role="menuitem"], a[href], input, select, textarea, summary):focus-visible
+:is(input, textarea, [contenteditable="true"])
