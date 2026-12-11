@@ -2,7 +2,7 @@ import { tool } from "ai";
 import { z } from "zod";
 import { checkCitation } from "../../citation-check";
 import { previewOpenSidebar, previewReveal, previewZoom } from "../../preview-actions";
-import { addMark, getMarks } from "../../mark-store";
+import { addMark, getMarks, MAX_MARK_TEXT } from "../../mark-store";
 import * as R from "../reading";
 import { waitForDocumentExtraction } from "../../load-document";
 import { getPageGeometry } from "../../pdf";
@@ -73,7 +73,9 @@ export function createShowTool() {
         // that was not located has none.
         if (!located) return { shown, page: at, highlighted: false, marked: false, reason: "words not found on the page", ...done };
         const text = quote.trim();
-        const already = getMarks(path).some((m) => m.origin === "assistant" && m.page === at && m.text === text);
+        // Compared as stored: a mark keeps at most MAX_MARK_TEXT characters of its words.
+        const stored = text.slice(0, MAX_MARK_TEXT);
+        const already = getMarks(path).some((m) => m.origin === "assistant" && m.page === at && m.text === stored);
         const stamp = doc.stamp ?? "";
         const added = already
           ? null
