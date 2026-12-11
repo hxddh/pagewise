@@ -2,7 +2,7 @@ import React from "react";
 import ReactDOM from "react-dom/client";
 import { installPromiseWithResolversPolyfill } from "./lib/polyfills";
 import { I18nProvider, loadLocaleCatalog, resolveLocale } from "./i18n";
-import { applyReadingScale, applyTheme, loadPreferences, resolveTheme } from "./lib/preferences";
+import { applyPageTone, applyReadingScale, applyTheme, loadPreferences, resolveTheme } from "./lib/preferences";
 import { ThemeProvider } from "./hooks/useTheme";
 import { applyWindowMaterial } from "./lib/window-material";
 import { initTitlebar } from "./lib/titlebar";
@@ -19,6 +19,7 @@ if (resolveLocale("system") === "zh-CN") void loadLocaleCatalog("zh-CN");
 
 void loadPreferences().then((prefs) => {
   applyTheme(resolveTheme(prefs.theme));
+  applyPageTone(prefs.pageTone);
   applyReadingScale(prefs.readingScale);
   void applyWindowMaterial(resolveTheme(prefs.theme));
   const locale = resolveLocale(prefs.locale);

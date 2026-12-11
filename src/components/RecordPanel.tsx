@@ -6,7 +6,7 @@ import {
   ChevronDown,
   ChevronUp,
   Crosshair,
-  Download,
+  MoreHorizontal,
   FlaskConical,
   StickyNote,
   LayoutList,
@@ -47,6 +47,8 @@ import { findingsToCsv, findingsToJson } from "../lib/playbooks";
 import { PlaybookBar } from "./PlaybookBar";
 import { saveTextFile } from "../lib/save-markdown";
 import { Button } from "./ui/Button";
+import { AnchoredMenu } from "./AnchoredMenu";
+import { ListRow } from "./ui/ListRow";
 import { EmptyState } from "./EmptyState";
 import { Input } from "./ui/Field";
 import { Markdown } from "./Markdown";
@@ -79,6 +81,9 @@ interface RecordPanelProps {
 }
 
 type RecordFilterMode = "all" | "check" | "risk" | "confirmed";
+
+/** Entries the record shows before it offers search and status filters (45.0): about a screen. */
+export const RECORD_FILTER_MIN = 8;
 
 type Translate = (key: string, vars?: Record<string, string | number>) => string;
 
@@ -263,6 +268,8 @@ export const RecordPanel = memo(function RecordPanel({
   const [filter, setFilter] = useState("");
   const [thisPageOnly, setThisPageOnly] = useState(false);
   const [filterMode, setFilterMode] = useState<RecordFilterMode>("all");
+  const [exportOpen, setExportOpen] = useState(false);
+  const exportBtnRef = useRef<HTMLButtonElement>(null);
   const [viewMode, setViewMode] = useState<RecordViewMode>("list");
 
   const all = useMemo(() => {
@@ -272,7 +279,7 @@ export const RecordPanel = memo(function RecordPanel({
 
   const placementRev = useSyncExternalStore(subscribePlacements, placementsRevision);
 
-  const { rows, total, hasControls, shownMarks, activeList, unconfirmedLocatedIds, hasStructured } = useMemo(() => {
+  const { rows, total, hasControls, filtering, shownMarks, activeList, unconfirmedLocatedIds, hasStructured } = useMemo(() => {
     void revision;
     void placementRev;
     const allFindings = all;
@@ -298,6 +305,7 @@ export const RecordPanel = memo(function RecordPanel({
         rows: allFindings,
         total: 0,
         hasControls: false,
+        filtering: false,
         shownMarks: allMarks,
         activeList: active,
         unconfirmedLocatedIds: unconfirmedLocated,
@@ -339,6 +347,9 @@ export const RecordPanel = memo(function RecordPanel({
       rows: shown,
       total: allFindings.length,
       hasControls: allFindings.length > 0 || allMarks.length > 1,
+      // Search and the status chips come in once the record outgrows a screen
+      // (45.0), and stay while one of them is narrowing it.
+      filtering: allFindings.length + allMarks.length > RECORD_FILTER_MIN || needle !== "" || filterMode !== "all",
       shownMarks: marksFiltered,
       activeList: active,
       unconfirmedLocatedIds: confirmableIn(shown),
@@ -393,6 +404,7 @@ export const RecordPanel = memo(function RecordPanel({
 
       {hasControls && (
         <div className="record-controls">
+          {filtering && (
           <Input
             type="search"
             size="sm"
@@ -402,6 +414,7 @@ export const RecordPanel = memo(function RecordPanel({
             aria-label={t("record.filterPlaceholder")}
             onChange={(e) => setFilter(e.target.value)}
           />
+          )}
           <Button
             variant={thisPageOnly ? "secondary" : "ghost"}
             size="sm"
@@ -430,6 +443,7 @@ export const RecordPanel = memo(function RecordPanel({
 
       {total > 0 && (
         <div className="record-subbar">
+          {filtering && (
           <div className="record-filter-chips" role="group" aria-label={t("record.filterByStatus")}>
             {(["all", "check", "risk", "confirmed"] as const).map((mode) => (
               // raw-button: compact status filter pill inside RecordPanel
@@ -444,6 +458,7 @@ export const RecordPanel = memo(function RecordPanel({
               </button>
             ))}
           </div>
+          )}
           <div className="record-batch-actions">
             {unconfirmedLocatedIds.length > 0 && (
               <Button
@@ -469,27 +484,42 @@ export const RecordPanel = memo(function RecordPanel({
                 {t("record.confirmAllShort", { count: unconfirmedLocatedIds.length })}
               </Button>
             )}
+            {/* Export is a menu, not two buttons (45.0): it is used once in a
+                while, and the bar is for reading the record. */}
             {activeList.length > 0 && (
               <>
                 <Button
+                  ref={exportBtnRef}
                   variant="ghost"
                   size="sm"
+                  icon
                   className="record-mini-btn"
-                  title={t("record.exportCsv")}
-                  onClick={() => void exportStructured("csv")}
+                  aria-haspopup="menu"
+                  aria-expanded={exportOpen}
+                  title={t("commands.export")}
+                  aria-label={t("commands.export")}
+                  onClick={() => setExportOpen((o) => !o)}
                 >
-                  <Download size={12} aria-hidden />
-                  {t("record.csvShort")}
+                  <MoreHorizontal size={14} aria-hidden />
                 </Button>
-                <Button
-                  variant="ghost"
-                  size="sm"
-                  className="record-mini-btn"
-                  title={t("record.exportJson")}
-                  onClick={() => void exportStructured("json")}
+                <AnchoredMenu
+                  open={exportOpen}
+                  onClose={() => setExportOpen(false)}
+                  anchorRef={exportBtnRef}
+                  className="anchored-popover"
+                  align="end"
                 >
-                  {t("record.jsonShort")}
-                </Button>
+                  <ListRow
+                    role="menuitem"
+                    label={t("record.exportCsv")}
+                    onClick={() => { setExportOpen(false); void exportStructured("csv"); }}
+                  />
+                  <ListRow
+                    role="menuitem"
+                    label={t("record.exportJson")}
+                    onClick={() => { setExportOpen(false); void exportStructured("json"); }}
+                  />
+                </AnchoredMenu>
               </>
             )}
           </div>

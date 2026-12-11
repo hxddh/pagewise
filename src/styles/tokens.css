@@ -164,6 +164,8 @@
    * and "bigger text" means the prose, not the buttons.
    */
   --reading-scale: 1;
+  /* How far the margin's ask bar reaches into the canvas; set by `MarginAsk` (45.0). */
+  --margin-ask-clearance: 0px;
   /* Headings sit closer to the line above than prose does; 1.65 is for reading, not for titles. */
   --leading-tight: 1.3;
   /*
@@ -303,72 +305,20 @@
 }
 
 /*
- * The paper theme: a warm page under a warm chrome.
- *
- * Not a lighter light theme. A reader who chooses paper is asking for the
- * document to look like the thing it was printed on, so every surface carries
- * the same warm cast and the page stays the brightest area in the window —
- * the same rule the dark theme follows from the other end. Contrast floors
- * are the light theme's (4.5:1 body, 3:1 chrome) measured against #faf7f0.
+ * The page tone (45.0), apart from the window's appearance: the colour a page
+ * shows before its pixels arrive. Warm is paper; dim is the inverted page for
+ * reading in the dark (the filters are in `03-preview-pane.css`). Until 45.0
+ * these were two whole themes, "paper" and "night", each with its own chrome.
  */
-[data-theme="paper"] {
-  color-scheme: light;
-  --bg-base: #f6f2ea;
-  --bg-surface: #fbf8f2;
-  --bg-elevated: #f1ece2;
-  --bg-hover: #eae4d8;
-  --bg-canvas: #e2dccf;
+[data-page="warm"] {
   --page-surface: #f4efe4;
-  --bg-panel: #fbf8f2;
-  --border: #e0d9cb;
-  --border-subtle: #ece6da;
-  --border-strong: #c9c1b0;
-  --text: #211d17;
-  --text-secondary: #57503f;
-  --text-muted: #655d4b; /* 39.0: 4.77:1 on the canvas (was 4.23) */
-  --accent: #5e6ad2;
-  --accent-hover: #4f5bc4;
-  --accent-text: #4a55b8;
-  --finding-text: #7c3aed;
-  --accent-muted: rgba(94, 106, 210, 0.1);
-  --success: #1a7f4e;
-  --warning: #7d5200;
-  --danger: #b02a2f;
-  --shadow-sm: 0 1px 3px rgba(60, 48, 30, 0.08);
-  --shadow-md: 0 8px 24px rgba(60, 48, 30, 0.1);
-  --shadow-lg: 0 16px 48px rgba(60, 48, 30, 0.14);
-  --shadow-edge: 8px 0 24px rgba(60, 48, 30, 0.1);
-  --scrim: rgba(40, 32, 20, 0.18);
 }
 
-/*
- * Night reading theme: dark chrome paired with a glare-free inverted dark page
- * surface (`.preview-canvas` in `03-preview-pane.css`), while keeping overlays
- * and ink markers un-inverted.
- */
-[data-theme="night"] {
-  color-scheme: dark;
-  --bg-base: #0b0c0f;
-  --bg-surface: #111318;
-  --bg-elevated: #171a21;
-  --bg-hover: #1e222b;
-  --bg-canvas: #0d0e12;
+[data-page="dim"] {
   --page-surface: #1d1e24;
-  --bg-panel: #111318;
-  --border: #252934;
-  --border-subtle: #1c1f28;
-  --border-strong: #373d4d;
-  --text: #e8eaf0;
-  --text-secondary: #a3a8b8;
-  --text-muted: #848a9c; /* 39.0: 4.62:1 on hover, the brightest night surface (was 3.83) */
-  --accent: #5e6ad2;
-  --accent-hover: #6d78d8;
-  --accent-text: #8d98eb;
-  --finding-text: #9d74f7;
-  --accent-muted: rgba(94, 106, 210, 0.14);
 }
 
-/* High contrast (19.0): the same three themes with their floors pushed up —
+/* High contrast (19.0): the same two themes with their floors pushed up —
    7:1 on the text tokens where the base sets sit at the 4.5:1 AA floor, and
    borders that stay visible at 3:1. A media query over the existing sets, so a
    theme is still one thing and the platform's setting cannot be forgotten by a
@@ -391,9 +341,7 @@
 
 @media (prefers-contrast: more) {
   :root { --text: #ffffff; --text-secondary: #dcdce2; --text-muted: #b8b8c2; --border: #5b5b66; --border-subtle: #45454f; --border-strong: #82828f; --accent-text: #aeb7ff; --finding-text: #c0a8ff; }
-  [data-theme="night"] { --text: #ffffff; --text-secondary: #dfe2ec; --text-muted: #bcc1d0; --border: #606678; --border-subtle: #484d5c; --border-strong: #8890a4; --accent-text: #b2bbff; --finding-text: #c4adff; }
   [data-theme="light"] { --text: #09090b; --text-secondary: #3b3b43; --text-muted: #52525b; --border: #a1a1aa; --border-subtle: #d4d4d8; --border-strong: #6b6b74; --accent-text: #2f3a9e; --finding-text: #5b21b6; }
-  [data-theme="paper"] { --text: #17130d; --text-secondary: #40392a; --text-muted: #57503f; --border: #b3a993; --border-subtle: #d8cfbc; --border-strong: #7c7057; --accent-text: #2f3a9e; --finding-text: #5b21b6; }
 }
 
 /* Forced colours (19.0): the platform owns the colours, and every surface,

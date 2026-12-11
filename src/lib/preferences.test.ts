@@ -83,3 +83,20 @@ describe("the per-question scan default (v44)", () => {
     expect(AGENT_SCAN_PAGE_CHOICES).toContain(DEFAULT_AGENT_SCAN_PAGES);
   });
 });
+
+describe("sanitizePreferences — appearance and page tone (45.0)", () => {
+  it("offers the window light, dark or the system's, and the page white, warm or dim", () => {
+    expect(sanitizePreferences({ theme: "light", pageTone: "dim" })).toMatchObject({ theme: "light", pageTone: "dim" });
+    expect(sanitizePreferences({ theme: "sepia", pageTone: "blue" })).toMatchObject({
+      theme: DEFAULT_PREFERENCES.theme,
+      pageTone: "white",
+    });
+  });
+
+  it("splits a 44.x paper or night theme into a window appearance and a page tone", () => {
+    expect(sanitizePreferences({ theme: "paper" })).toMatchObject({ theme: "light", pageTone: "warm" });
+    expect(sanitizePreferences({ theme: "night" })).toMatchObject({ theme: "dark", pageTone: "dim" });
+    // A tone the reader chose since wins over the one read from the old theme.
+    expect(sanitizePreferences({ theme: "night", pageTone: "white" })).toMatchObject({ theme: "dark", pageTone: "white" });
+  });
+});

@@ -964,6 +964,12 @@
 }
 
 /* Lift bottom-left status badges clear of the centered Living Margin ask stack (27.0). */
+/* Room after the last page for the ask bar and its answer (45.0), measured by
+   `MarginAsk`: the reader scrolls a covered line up rather than losing it. */
+.pdf-scroller-tail {
+  height: var(--margin-ask-clearance);
+}
+
 .preview-canvas-has-ask .preview-index-badge,
 .preview-canvas-has-ask .preview-index-badge-row,
 .preview-canvas-has-ask .preview-reading-line {

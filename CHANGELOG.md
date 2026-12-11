@@ -29,6 +29,14 @@ The v45 round: speed, reading, agent native and native look (`docs/reviews/2026-
   - Window has Bring All to Front and lists open windows.
   - A new Help menu opens the guide, and its search field finds any menu command.
 
+### Reading
+- Each answer has one row under it: the citation tally on the left, and Copy, Keep, Retry and "…" on the right. The model and token counts are now at the top of the "…" menu. A cut answer or an ignored setting is still shown in the row.
+- When the citation check asks for quotes and the rewrite still quotes nothing, the original answer is kept instead of showing two answers. The check says "adding quotes" while it runs and "quotes added" afterwards, and shows nothing when it changed nothing.
+- Appearance is now Light, Dark or System. The page tone (White, Warm or Dim) is a separate setting under Reading and changes only the document and its thumbnails. If you chose Paper before, you get Light with a Warm page; Night becomes Dark with a Dim page.
+- The record's search box and status filters appear only once the record has more than eight entries. CSV and JSON export are in a "…" menu.
+- With the panel closed, the answer card and ask bar float over the bottom of the page. You can now scroll past the last page by their height, so no line stays hidden under them.
+- Chinese text in answers gets a small space next to Latin letters and numbers. Opening punctuation at the start of a line is trimmed to half width, and closing punctuation no longer starts a line. Engines that don't support this keep the old layout.
+
 ## [44.0.1] - 2026-12-11
 
 ### Performance

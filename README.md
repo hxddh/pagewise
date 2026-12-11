@@ -16,7 +16,7 @@ Installers for every release are published on [GitHub Releases](https://github.c
 
 ## Highlights
 
-- **First a reader, instant on open** — Smooth virtualized scrolling, per-document **Fit Width** (`⌘0`) and **Fit Page** (`⌘9`), cursor-anchored trackpad pinch-to-zoom, reader **Back / Forward** history (`Alt+←` / `Alt+→`), printed page labels (`iv`, `A-3`), internal GoTo links, top-right non-blocking search (`⌘F`, `Enter` / `⇧Enter` / `⌘G`) with BM25 related-page fallback, session-only in-memory password unlock for encrypted PDFs, and **Dark**, **Light**, **Paper**, and **Night** reading modes.
+- **First a reader, instant on open** — Smooth virtualized scrolling, per-document **Fit Width** (`⌘0`) and **Fit Page** (`⌘9`), cursor-anchored trackpad pinch-to-zoom, reader **Back / Forward** history (`Alt+←` / `Alt+→`), printed page labels (`iv`, `A-3`), internal GoTo links, top-right non-blocking search (`⌘F`, `Enter` / `⇧Enter` / `⌘G`) with BM25 related-page fallback, session-only in-memory password unlock for encrypted PDFs, Light, Dark or System appearance, and a **White**, **Warm** or **Dim** page tone.
 - **Scanned pages you can select, search, and cite** — Local OCR (PP-OCRv6 in Rust, English and Chinese with one model, offline) populates a geometry-calibrated text layer over rotated and cropped scanned pages so you can drag-select text, highlight passages across page breaks, search, and verify citations without spending a cloud call.
 - **The Living Margin** — Close the assistant column and keep asking from the compact floating bar: live tool progress, mid-run steering, uncited summary cards, and cited passages stream directly into the page's outer margin with colour-coded verification ties.
 - **Citations checked in the run** — Every factual sentence cites its page and verbatim wording (`〔p12 "…"〕`). PageWise locates those words on the page — handling Markdown formatting, ligatures, hyphenated line breaks, multi-column tables and struck-out revisions — and checks that the sentence's figures, units and dates are in the quoted passage. When a quote does not hold, the assistant gets one more step, in the same answer, to read the page — and its correction replaces the sentence it corrects.
@@ -46,7 +46,7 @@ npm run tauri dev
 
 Everything lives in one Settings page across three groups:
 
-- **Appearance** — Dark, Light, **Paper** (warm sepia page & chrome), **Night** (smart dark-page mode), or System; English and 简体中文.
+- **Appearance** — Light, Dark or System for the window; the page tone (**White**, **Warm** paper, or **Dim** for reading in the dark) is set apart and changes only the page; English and 简体中文.
 - **Reading** — Reading text scale, local OCR for scanned pages, pages read in the cloud (`Off` / `Auto` / `All`), and the text already read from pages (with the section maps), which can be cleared.
 - **Models** — Three roles, each a connection and a model: **Assistant** (with **Thinking** — Automatic or the levels that model supports — and **Answer length** where the model has it), **Scans** (a model that can see images; same as the assistant if unset) and **Quick tasks** (writing section maps; the assistant if unset). Each role shows what its model can do and where that came from. **Connections**: any number, each with its base URL, key, a test, and for OpenAI-compatible addresses extra headers and declared capabilities. Under each answer: the model that answered, its tokens, cache reads, reasoning tokens, and any setting that model ignored.
 

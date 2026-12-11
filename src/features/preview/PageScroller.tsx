@@ -678,6 +678,10 @@ export function PageScroller({
         {slots}
         {gutters}
       </div>
+      {/* Room after the last page for what floats over the bottom of the
+          canvas — the margin's ask bar and its answer (45.0) — so any line,
+          the last one included, can be scrolled out from under it. */}
+      <div className="pdf-scroller-tail" aria-hidden />
     </div>
   );
 }

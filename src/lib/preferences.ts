@@ -4,13 +4,18 @@ import { createStoreRuntime } from "./json-store";
 import { DEFAULT_AGENT_SCAN_PAGES } from "./scan-defaults";
 
 /**
- * `paper` is the third reading surface, not a variant of light: a warm white
- * page under a warm grey chrome. It exists because a reader who spends an hour
- * in a document wants the page to look like paper, and both of the other two
- * themes are built around the app's own greys.
+ * The window's appearance, as every native app offers it (45.0): light, dark,
+ * or the system's. Until 45.0 there were five, and two of them ("paper",
+ * "night") were really about the page; those are `PageTone` now.
  */
-export type ThemeMode = "dark" | "night" | "light" | "paper" | "system";
-export type ResolvedTheme = "dark" | "night" | "light" | "paper";
+export type ThemeMode = "light" | "dark" | "system";
+export type ResolvedTheme = "light" | "dark";
+/**
+ * The page's own tone, whatever the window's appearance (45.0): white as
+ * printed, warm like paper, or dim (inverted) for reading in the dark. It
+ * changes the document and its thumbnails only, never the interface.
+ */
+export type PageTone = "white" | "warm" | "dim";
 export type LocaleMode = "en" | "zh-CN" | "system";
 /** 18.0: the AI provider tab is gone — one settings surface, three groups. */
 export type SettingsTab = "general" | "shortcuts" | "about";
@@ -18,6 +23,7 @@ export type { PreviewQuality };
 
 export interface AppPreferences {
   theme: ThemeMode;
+  pageTone: PageTone;
   locale: LocaleMode;
   lastSettingsTab: SettingsTab;
   previewQuality: PreviewQuality;
@@ -71,6 +77,7 @@ const KEY = "app";
 
 export const DEFAULT_PREFERENCES: AppPreferences = {
   theme: "dark",
+  pageTone: "white",
   locale: "system",
   lastSettingsTab: "general",
   previewQuality: "crisp",
@@ -85,7 +92,8 @@ export const DEFAULT_PREFERENCES: AppPreferences = {
 
 const runtime = createStoreRuntime(() => createAtomicStore(STORE_PATH));
 
-const THEME_MODES: ThemeMode[] = ["dark", "night", "light", "paper", "system"];
+const THEME_MODES: ThemeMode[] = ["light", "dark", "system"];
+export const PAGE_TONES: readonly PageTone[] = ["white", "warm", "dim"];
 const LOCALE_MODES: LocaleMode[] = ["en", "zh-CN", "system"];
 const SETTINGS_TABS: SettingsTab[] = ["general", "shortcuts", "about"];
 const PREVIEW_QUALITIES: PreviewQuality[] = ["auto", "crisp", "performance"];
@@ -124,8 +132,14 @@ function scanBudget(
 /** Coerce arbitrary stored data into a valid AppPreferences, ignoring corrupt fields. */
 export function sanitizePreferences(raw: unknown): AppPreferences {
   const saved = (raw && typeof raw === "object" ? raw : {}) as Partial<AppPreferences>;
+  // 44.x stored the page tone in the theme: paper was a light window with a
+  // warm page, night a dark window with a dim one.
+  const legacy = saved.theme as string | undefined;
+  const theme = legacy === "paper" ? "light" : legacy === "night" ? "dark" : saved.theme;
+  const tone = saved.pageTone ?? (legacy === "paper" ? "warm" : legacy === "night" ? "dim" : undefined);
   return {
-    theme: pick(saved.theme, THEME_MODES, DEFAULT_PREFERENCES.theme),
+    theme: pick(theme, THEME_MODES, DEFAULT_PREFERENCES.theme),
+    pageTone: pick(tone, PAGE_TONES, DEFAULT_PREFERENCES.pageTone),
     locale: pick(saved.locale, LOCALE_MODES, DEFAULT_PREFERENCES.locale),
     lastSettingsTab: pick(saved.lastSettingsTab, SETTINGS_TABS, DEFAULT_PREFERENCES.lastSettingsTab),
     previewQuality: pick(saved.previewQuality, PREVIEW_QUALITIES, DEFAULT_PREFERENCES.previewQuality),
@@ -178,6 +192,11 @@ export function resolveTheme(mode: ThemeMode): ResolvedTheme {
 
 export function applyTheme(resolved: ResolvedTheme): void {
   document.documentElement.setAttribute("data-theme", resolved);
+}
+
+/** The page tone, as `data-page` on the root; the preview's styles key on it. */
+export function applyPageTone(tone: PageTone): void {
+  document.documentElement.setAttribute("data-page", tone);
 }
 
 /**

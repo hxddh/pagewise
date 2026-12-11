@@ -75,9 +75,9 @@ describe("the record list's movement, reduced", () => {
     addFinding(PATH, { pages: [2], claim: "Beta.", stamp: "s" });
     view(1);
 
-    fireEvent.change(screen.getByLabelText("record.filterPlaceholder"), {
-      target: { value: "alpha" },
-    });
+    // "This page" (page 1) is the narrowing a short record offers; search
+    // comes in once it outgrows a screen (45.0).
+    fireEvent.click(screen.getByRole("button", { name: "record.thisPage" }));
     expect(screen.queryByText("Beta.")).toBeNull();
     expect(document.querySelectorAll(".record-entry")).toHaveLength(1);
   });

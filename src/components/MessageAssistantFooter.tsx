@@ -21,7 +21,7 @@ import { useToast } from "../hooks/useToast";
 import { stripDsmlToolMarkup } from "../lib/agent-loop-guards";
 import { getPageWiseMetadata, type PageWiseUIMessage } from "../lib/message-metadata";
 import { Button } from "./ui/Button";
-import { AnswerUsage } from "./AnswerUsage";
+import { AnswerUsage, hasUsageLine } from "./AnswerUsage";
 import { hasAnswerTable, tablesToCsv, type CsvLabels } from "../lib/answer-tables";
 import { saveTextFile } from "../lib/save-markdown";
 
@@ -364,8 +364,10 @@ function MessageAssistantFooterInner({
   if (!showFooter) return null;
 
   const exportInMore = Boolean(citationEnv && hasTable);
+  // What the answer cost leads the More menu (45.0), so the row stays one row.
+  const usageInMore = !live && hasUsageLine(metadata);
   // More holds only what this answer offers; with nothing to offer it is not shown.
-  const hasMore = exportInMore;
+  const hasMore = exportInMore || usageInMore;
 
   return (
     <div className="message-assistant-footer">
@@ -446,8 +448,9 @@ function MessageAssistantFooterInner({
             )}
           </p>
         )}
-        {/* One row per answer (45.0): what it cost sits at the end of it. */}
-        {!live && <AnswerUsage metadata={metadata} />}
+        {/* One row per answer (45.0): a cut answer or an ignored setting is
+            said here; the model and tokens are in More. */}
+        {!live && <AnswerUsage metadata={metadata} only="notes" />}
       </div>
 
       <AnchoredMenu
@@ -457,6 +460,11 @@ function MessageAssistantFooterInner({
         className="anchored-popover"
         align="start"
       >
+        {usageInMore && (
+          <div className="anchored-menu-note">
+            <AnswerUsage metadata={metadata} only="line" />
+          </div>
+        )}
         {exportInMore && (
           <ListRow
             role="menuitem"

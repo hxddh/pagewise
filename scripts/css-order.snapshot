@@ -20,8 +20,8 @@ body
 .pdf-page-slot.image-page
 .preview-canvas, .preview-image
 .preview-canvas
-[data-theme="paper"] .preview-canvas, [data-theme="paper"] .preview-image
-[data-theme="night"] .preview-canvas, [data-theme="night"] .preview-image
+[data-page="warm"] .preview-canvas, [data-page="warm"] .preview-image
+[data-page="dim"] .preview-canvas, [data-page="dim"] .preview-image
 .pdf-text-layer:not(.pdf-text-layer-active)
 .pdf-text-layer
 .pdf-text-layer :is(span, br)
@@ -121,9 +121,8 @@ button.pages-read-chip:hover
 .cite-inert
 .citation-tally
 .message-usage
-.message-usage-tokens
-.message-assistant-footer:hover .message-usage-tokens, .message-assistant-footer:focus-within .message-usage-tokens
 .message-usage-note
+.anchored-menu-note
 .citation-tally-verified
 .citation-tally-check
 .citation-tally-notFound
@@ -239,8 +238,8 @@ button.pages-read-chip:hover
 .thumb-item
 .thumb-item:hover
 .thumb-canvas
-[data-theme="paper"] .thumb-canvas
-[data-theme="night"] .thumb-canvas
+[data-page="warm"] .thumb-canvas
+[data-page="dim"] .thumb-canvas
 .thumb-label
 .doc-search-input
 .doc-search-step-count
@@ -325,10 +324,10 @@ button.pages-read-chip:hover
 .search-highlight-layer
 .search-highlight
 .search-highlight-focus
-:root[data-theme="night"] .search-highlight-focus
+:root[data-page="dim"] .search-highlight-focus
 .citation-highlight-layer
 .citation-highlight
-:root[data-theme="night"] .citation-highlight
+:root[data-page="dim"] .citation-highlight
 @keyframes citation-decay
   from
   to
@@ -346,7 +345,7 @@ button.pages-read-chip:hover
 .link-peek-thumb
 .cite-peek
 .cite-peek .link-peek-thumb
-[data-theme="night"] .link-peek-thumb
+[data-page="dim"] .link-peek-thumb
 .link-peek-snippet
 .pdf-mark-layer
 .pdf-mark
@@ -357,9 +356,9 @@ button.pages-read-chip:hover
 .pdf-mark-text:hover, .pdf-mark-text:focus-visible, .pdf-mark-text.pdf-mark-selected, .pdf-mark-text.pdf-mark-hovered
 .pdf-mark-region:hover, .pdf-mark-region:focus-visible, .pdf-mark-region.pdf-mark-selected, .pdf-mark-region.pdf-mark-hovered
 :root[data-theme="dark"] .pdf-mark-text
-:root[data-theme="night"] .pdf-mark-text
-:root[data-theme="night"] .pdf-mark-region
-:root[data-theme="night"] .pdf-mark-text:hover, :root[data-theme="night"] .pdf-mark-text:focus-visible, :root[data-theme="night"] .pdf-mark-text.pdf-mark-selected, :root[data-theme="night"] .pdf-mark-text.pdf-mark-hovered
+:root[data-page="dim"] .pdf-mark-text
+:root[data-page="dim"] .pdf-mark-region
+:root[data-page="dim"] .pdf-mark-text:hover, :root[data-page="dim"] .pdf-mark-text:focus-visible, :root[data-page="dim"] .pdf-mark-text.pdf-mark-selected, :root[data-page="dim"] .pdf-mark-text.pdf-mark-hovered
 .mark-selection-btn
 .mark-selection-btn:hover
 .mark-stale-note

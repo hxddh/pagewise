@@ -96,16 +96,11 @@ describe("the keyboard's walk through the record panel", () => {
     );
 
     expect(focusOrder(container)).toEqual([
-      // The list's own controls, in the order they are drawn.
-      "record.filterPlaceholder",
+      // The list's own controls, in the order they are drawn. Search and the
+      // status chips wait until the record outgrows a screen (45.0).
       "record.thisPage",
       "record.viewMatrix",
-      "record.filter.all",
-      "record.filter.check",
-      "record.filter.risk",
-      "record.filter.confirmed",
-      "record.csvShort",
-      "record.jsonShort",
+      "commands.export",
       // The entry: what it is, then how to change it.
       "record.editClaim",
       "marks.strike",
