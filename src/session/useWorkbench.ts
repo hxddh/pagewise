@@ -566,6 +566,9 @@ export function useWorkbench(): Workbench {
                   ? rememberedPage
                   : 1;
               setPreviewPage(resumeFast);
+              // The ref too: B's text can arrive before React renders this, and the success path
+              // reads the ref as where the reader is in B.
+              previewPageRef.current = resumeFast;
               setDocument(committedFast);
               setPhase("ready");
             },

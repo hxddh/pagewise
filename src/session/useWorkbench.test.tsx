@@ -553,6 +553,31 @@ describe("switching to a long document (45.0, S2)", () => {
     expect(wb().document.page).toBe(3);
   });
 
+  it("opens B at its own page when its text arrives right behind its shell, not at A's", async () => {
+    const docA = makeDoc("/a.pdf", "a.pdf");
+    const docB = makeDoc("/b.pdf", "b.pdf");
+    loadDocumentMock.mockImplementation((path: string, _p: unknown, _s: unknown, opts?: Opts) => {
+      if (path === "/a.pdf") return Promise.resolve(docA);
+      opts?.onFastShell?.({ ...docB, extracting: true } as LoadedDocument);
+      return Promise.resolve(docB);
+    });
+    loadChatMock.mockResolvedValue([]);
+    const wb = setup();
+    await act(async () => {
+      wb().library.openPath("/a.pdf");
+    });
+    await waitFor(() => expect(wb().document.doc?.path).toBe("/a.pdf"));
+    act(() => wb().document.setPage(3));
+    await act(async () => {
+      wb().library.openPath("/b.pdf");
+    });
+    await waitFor(() => {
+      expect(wb().document.doc?.path).toBe("/b.pdf");
+      expect(wb().document.chatLoading).toBe(false);
+    });
+    expect(wb().document.page).toBe(1);
+  });
+
   it("reopens A, after saving its conversation, when B fails after its shell went up", async () => {
     const docA = makeDoc("/a.pdf", "a.pdf");
     const docB = makeDoc("/b.pdf", "b.pdf");
