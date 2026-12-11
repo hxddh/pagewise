@@ -221,6 +221,12 @@ describe("a loss is not a profit (v44 P1-3)", () => {
     expect(u("公司净亏损500万元。", "公司净利润为500万元。")).toHaveLength(1);
   });
 
+  it("passes a loss over income the passage calls negative (Codex on #229)", () => {
+    const p = "Net income was negative $5 million.";
+    expect(e("Net loss was $5 million.", p, p)).toEqual([]);
+    const zh = "净利润为负500万元。";
+    expect(e("净亏损500万元。", zh, zh)).toEqual([]);
+  });
   it("does not read a calendar year as a profit figure (Codex on #229)", () => {
     const p = "Net income in 2024 was $3 million, with an operating loss of $5 million.";
     expect(u("Operating loss in 2024 was $5 million.", p)).toEqual([]);

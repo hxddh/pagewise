@@ -962,6 +962,9 @@ export function unstatedQuantities(claim: string, context: string): Quantity[] {
 const LOSS_WORD_RE = /\b(?:loss(?:es)?|lost|deficit)\b|亏损|净亏/i;
 const PROFIT_WORD_RE = /\b(?:net\s+income|net\s+profit|net\s+earnings|profits?|earnings|income)\b|净利润|利润|盈利|净收益/i;
 
+/** A sign in words (v44): "negative $5 million", 负500万 — a profit word over it is a loss (Codex on #229). */
+const NEGATIVE_WORD_RE = /\b(?:negative|minus)\b|负(?=\s*[\d$¥￥(（-]|值|数)/i;
+
 /** A bare calendar year (v44): `2024` is when, not how much, so it has no sign (Codex on #229). */
 function bareYear(q: Quantity): boolean {
   return (
@@ -982,7 +985,7 @@ function profitFigures(context: string, ctx: readonly Quantity[]): Set<Quantity>
   for (const c of ctx) {
     if (c.start === undefined || c.end === undefined || c.value <= 0 || c.kind !== "") continue;
     const clause = clauseAt(c.start, c.end);
-    if (PROFIT_WORD_RE.test(clause) && !LOSS_WORD_RE.test(clause)) out.add(c);
+    if (PROFIT_WORD_RE.test(clause) && !LOSS_WORD_RE.test(clause) && !NEGATIVE_WORD_RE.test(clause)) out.add(c);
   }
   return out;
 }
