@@ -231,6 +231,10 @@ describe("a loss is not a profit (v44 P1-3)", () => {
     const zh = "2024年按2023年不变价格计算的营业收入为1000万元。";
     expect(e("2024年营业收入为1000万元。", zh, zh)).toEqual([]);
   });
+  it("does not read a count as a profit figure (Codex on #229)", () => {
+    const p = "Net income was $5 million after 200 customers departed.";
+    expect(e("The company lost 200 customers.", p, p)).toEqual([]);
+  });
   it("passes a claim that denies a loss over income (Codex on #229)", () => {
     const p = "The company reported net income of $5 million.";
     expect(e("The company did not record a loss of $5 million.", p, p)).toEqual([]);
@@ -398,6 +402,10 @@ describe("conditions restated with 'at', and each party's own property", () => {
     const p = "The Supplier may disclose information at its sole discretion.";
     expect(e("The Supplier need not disclose information.", p, p)).toEqual([]);
     expect(e("The Supplier is not required to disclose information.", p, p)).toEqual([]);
+  });
+  it("passes a negative restatement of 'failed to' (Codex on #229)", () => {
+    const p = "The Supplier failed to deliver the goods.";
+    expect(e("The Supplier did not deliver the goods.", p, p)).toEqual([]);
   });
   it("passes a negative restatement of 'prevents … from' (Codex on #229)", () => {
     const p = "The agreement prevents the Supplier from disclosing confidential information.";

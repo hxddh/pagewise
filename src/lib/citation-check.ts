@@ -552,7 +552,7 @@ const NO_DUTY_RE =
 
 /** A clause that denies by its verb (v44): "prevents the Supplier from disclosing", 阻止, 禁止 (Codex on #229). */
 const CLAUSE_DENIES_RE =
-  /\b(?:prevent|prohibit|forbid|bar|preclude|restrict|restrain|stop|ban)(?:s|ed|ing)?\b|\bforbade\b|\bforbidden\b|\brefrains?\s+from\b|阻止|禁止|限制|不允许/i;
+  /\b(?:prevent|prohibit|forbid|bar|preclude|restrict|restrain|stop|ban)(?:s|ed|ing)?\b|\bforbade\b|\bforbidden\b|\brefrains?\s+from\b|\b(?:fail|refuse|decline|neglect|omit)(?:s|ed|ing)?\s+to\b|\bfailure\s+to\b|阻止|禁止|限制|不允许|未能|拒绝/i;
 
 /**
  * The verb a claim negates (v44): the first content word after `not`, past
