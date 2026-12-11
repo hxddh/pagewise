@@ -229,3 +229,14 @@ describe("highlightOccurrences counts as the search counts (v31.2)", () => {
     expect(box!.left * rotated90.viewportWidth).toBeLessThan(110);
   });
 });
+
+describe("highlightOccurrences lights accent-folded matches on the right characters (v43.1)", () => {
+  it("'cafe' lights 'café' and nothing before it", () => {
+    const item: TextItemRect = { text: "xxxxxxxxxx café", rect: { x: 0, y: 700, width: 150, height: 12 } };
+    const [box] = highlightBoxes([item], "cafe", upright);
+    expect(box).toBeDefined();
+    // 15 characters over 150 units: `café` starts at character 11 (x = 110) and runs to the end.
+    expect(box!.left * PAGE_W).toBeCloseTo(110, 0);
+    expect((box!.left + box!.width) * PAGE_W).toBeCloseTo(150, 0);
+  });
+});

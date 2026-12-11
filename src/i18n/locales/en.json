@@ -199,7 +199,8 @@
     "toolsSummarySep": " · ",
     "toolsSummarySteps": "Completed {{count}} step(s)",
     "toolStepRepeat": "{{label}} (×{{count}})",
-    "citationCheck": "Citation check: {{count}} quote(s) did not hold — correcting",
+    "citationCheck": "Citation check: 1 quote did not hold — correcting",
+    "citationCheck_plural": "Citation check: {{count}} quotes did not hold — correcting",
     "steerSaid": "You said",
     "reasoningSummary": "Reasoning",
     "noReply": "The assistant did not return a text reply. Try again or check the model in AI settings.",
@@ -231,9 +232,9 @@
     "scrollToBottom": "Jump to latest reply",
     "activityShow": "Showing page {{page}}…",
     "truncated": "This answer stopped at the length limit, so it may be incomplete. Regenerate, or ask it to continue.",
-    "citationCorrected": "Citation check: {{count}} quote(s) did not hold — corrected",
-    "citationNotCorrected": "Citation check: {{count}} quote(s) did not hold — marked in the answer",
-    "citationCorrectedSome": "Citation check: {{applied}} of {{count}} quote(s) corrected; the rest are marked in the answer",
+    "citationCorrected": "Citation check: 1 quote did not hold — corrected",
+    "citationCorrected_plural": "Citation check: {{count}} quotes did not hold — corrected",
+    "citationCorrectedSome": "Citation check: {{applied}} of {{count}} quotes corrected; the rest are marked in the answer",
     "marginAsk": "Ask about this document…"
   },
   "empty": {
@@ -629,7 +630,7 @@
     },
     "mismatch": {
       "short": "found, but a number differs",
-      "long": "Wording found on page {{page}}, but {{numbers}} in this sentence is not in that passage — check the page",
+      "long": "Wording found on page {{page}}, but {{numbers}} in this sentence is not in that passage",
       "brief": "wording found, but a number in the claim is not in that passage"
     },
     "unreadable": {

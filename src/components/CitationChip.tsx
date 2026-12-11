@@ -313,7 +313,8 @@ export function CitationChip({ link, children }: { link: CitationLink; children?
           open={open}
           onClose={() => setOpen(false)}
           anchorRef={chipRef}
-          className="anchored-popover cite-popover"
+          // The heading takes the chip's colour (v43.1): a yellow chip's popover is not headed in red.
+          className={`anchored-popover cite-popover cite-popover-${level}`}
           align="start"
           role="dialog"
         >

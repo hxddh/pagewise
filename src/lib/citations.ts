@@ -338,13 +338,27 @@ export function claimSpanBefore(markdown: string, markerIndex: number): string {
   return head ? `${head} ${tail}` : tail;
 }
 
+/** How a conversation export names a citation's pages and what its check found (v44). */
+export interface CitationTextOptions {
+  /** A page as the export names it: the printed label where it differs (`xii (sheet 12)`). Default: its number. */
+  pageRef?: (page: number) => string;
+  /** The pages as words: default `p. 12`, `pp. 12–14`, `pp. 3, 7`. */
+  pagesText?: (refs: string, many: boolean) => string;
+  /** What the check found for this citation, in plain words; null to say nothing. */
+  verdict?: (c: Citation, markdown: string) => string | null;
+}
+
 /**
  * An answer's markers as plain prose, for text that leaves the app — a copied
  * answer, an exported conversation or brief. The quote stays: outside the app
- * it is the only way to find the passage again.
+ * it is the only way to find the passage again. With `verdict`, each marker
+ * also says what its check found, so a quote that was not on the page does
+ * not leave the app looking like one that was.
  */
-export function citationsToText(markdown: string): string {
-  return markdown.replace(citationRe(), (whole, inner: string) => {
+export function citationsToText(markdown: string, options: CitationTextOptions = {}): string {
+  const ref = options.pageRef ?? String;
+  const pagesText = options.pagesText ?? ((refs: string, many: boolean) => `${many ? "pp." : "p."} ${refs}`);
+  return markdown.replace(citationRe(), (whole, inner: string, index: number) => {
     const c = parseCitation(inner);
     if (!c) return whole;
     const first = c.pages[0]!;
@@ -352,11 +366,11 @@ export function citationsToText(markdown: string): string {
     const contiguous = last - first + 1 === c.pages.length;
     const pages =
       c.pages.length > 1
-        ? contiguous
-          ? `pp. ${first}–${last}`
-          : `pp. ${c.pages.join(", ")}`
-        : `p. ${first}`;
-    return c.quote ? ` [${pages}: “${c.quote}”]` : ` [${pages}]`;
+        ? pagesText(contiguous ? `${ref(first)}–${ref(last)}` : c.pages.map(ref).join(", "), true)
+        : pagesText(ref(first), false);
+    const verdict = options.verdict?.({ ...c, raw: whole, index }, markdown);
+    const said = verdict ? ` — ${verdict}` : "";
+    return c.quote ? ` [${pages}: “${c.quote}”${said}]` : ` [${pages}${said}]`;
   }).replace(notInDocumentRe(), "");
 }
 

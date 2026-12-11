@@ -912,11 +912,23 @@ export function useWorkbench(): Workbench {
       showToast(t("toast.noMessages"), "error");
       return;
     }
-    const [{ chatToMarkdown }, { saveMarkdownFileWithPath }] = await Promise.all([
+    const [{ chatToMarkdown }, { saveMarkdownFileWithPath }, { checkAnswer, readCitation }] = await Promise.all([
       import("../lib/export-markdown"),
       import("../lib/save-markdown"),
+      import("../lib/citation-check"),
     ]);
-    const md = chatToMarkdown(agent.messages.list, doc.name, locale);
+    // Every citation checked before it is written down (v43.1): the file says which quotes were found.
+    const answers = agent.messages.list
+      .filter((m) => m.role === "assistant")
+      .map((m) => m.parts.map((p) => (p.type === "text" ? p.text : "")).join("\n"));
+    await Promise.race([
+      Promise.all(answers.map((text) => checkAnswer(doc.path, doc.totalPages, text).catch(() => null))),
+      new Promise((resolve) => setTimeout(resolve, EXPORT_CHECK_WAIT_MS)),
+    ]);
+    const md = chatToMarkdown(agent.messages.list, doc.name, locale, {
+      pageLabels: doc.pageLabels ?? null,
+      read: (markdown, c) => readCitation(doc.path, markdown, c),
+    });
     const name = doc.name.replace(/\.[^.]+$/, "") + "-chat.md";
     try {
       const savedPath = await saveMarkdownFileWithPath(md, name, t("dialog.markdownFilter"));

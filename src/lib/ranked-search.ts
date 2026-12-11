@@ -1,3 +1,4 @@
+import { stripLatinDiacritics } from "./document-search";
 import { markdownToPlainText } from "./markdown-text";
 import type { PageText } from "./types";
 
@@ -75,7 +76,38 @@ function stripLy(word: string): string {
   return word.endsWith("ly") && word.length - 2 >= 4 ? word.slice(0, -2) : word;
 }
 
+/** Doubled final consonants that inflection adds: `shipp(ed)`, `plann(ing)`, `committ(ed)`. */
+const UNDOUBLE = /([aeiou])(bb|dd|gg|mm|nn|pp|rr|tt)$/;
+
+/**
+ * The stem of what is left once `-ed`/`-ing` is cut off, so the inflected
+ * form meets its base word (v43.1): `shipp` -> `ship`, `suppli` -> `supply`
+ * -> `supp`, `leas` -> `lease`, `us` -> `use`, `mak` -> `make`.
+ */
+function inflectedBase(base: string): string {
+  if (UNDOUBLE.test(base) && base.length >= 4) return base.slice(0, -1);
+  if (base.endsWith("i")) return stripLy(`${base.slice(0, -1)}y`);
+  // A short open syllable lost its silent `e`: `us(ing)`, `mak(ing)`, `dat(ed)`, `leas(ing)`.
+  if (/^[^aeiou]*[aeiou][^aeiouwxy]$/.test(base) || /[^aeiou][aeiou]?[aeiou][cgsvz]$/.test(base)) {
+    return `${base}e`;
+  }
+  return stripLy(base);
+}
+
+/**
+ * A final silent `e` is dropped from every stem of five letters or more, so
+ * `lease`, `leases`, `leased` and `leasing` meet on `leas` whichever of them
+ * kept the `e` (v43.1). Four-letter stems keep it: `make`, `use`, `fee`.
+ */
+function dropSilentE(stemmed: string): string {
+  return stemmed.length >= 5 && stemmed.endsWith("e") && !stemmed.endsWith("ee") ? stemmed.slice(0, -1) : stemmed;
+}
+
 function stem(word: string): string {
+  return dropSilentE(stemRaw(word));
+}
+
+function stemRaw(word: string): string {
   if (word.length < 4 || /\d/.test(word)) return word;
   const irregular = IRREGULAR_STEMS[word];
   if (irregular) return irregular;
@@ -87,8 +119,11 @@ function stem(word: string): string {
   if (word.endsWith("ation") && word.length - 5 >= 4) return word.slice(0, -4);
   if (word.endsWith("ments") && word.length - 5 >= 4) return word.slice(0, -5);
   if (word.endsWith("ment") && word.length - 4 >= 4) return word.slice(0, -4);
-  if (word.endsWith("ings") && word.length - 4 >= 3) return word.slice(0, -4);
-  if (word.endsWith("ing") && word.length - 3 >= 3) return word.slice(0, -3);
+  if (word.endsWith("ings") && word.length - 4 >= 3) return inflectedBase(word.slice(0, -4));
+  // `using`, `owing`: a two-letter base with a vowel is still a word (`use`, `owe`).
+  if (word.endsWith("ing") && (word.length - 3 >= 3 || /[aeiou]/.test(word.slice(0, -3)))) {
+    return inflectedBase(word.slice(0, -3));
+  }
   if (word.endsWith("ies") && word.length - 3 >= 3) {
     // The singular goes through the same `-ly` rule its own spelling would,
     // so `supplies`/`supply`, `families`/`family` and `assemblies`/`assembly`
@@ -98,14 +133,13 @@ function stem(word: string): string {
     return stripLy(`${word.slice(0, -3)}y`);
   }
   if (/(?:sh|ch|x|z|ss)es$/.test(word) && word.length - 2 >= 3) return word.slice(0, -2);
-  if (word.endsWith("ed") && word.length - 2 >= 3) {
-    const base = word.slice(0, -2);
-    return /(?:[aeiou][^aeiouy]|[cgsvz])$/.test(base) && word.endsWith("eed") === false
-      ? word.slice(0, -1)
-      : base;
-  }
+  if (word.endsWith("eed")) return word.slice(0, -1);
+  if (word.endsWith("ed") && word.length - 2 >= 3) return inflectedBase(word.slice(0, -2));
   if (word.endsWith("ly")) return stripLy(word);
-  if (word.endsWith("s") && !word.endsWith("ss") && word.length - 1 >= 3) {
+  // `analyses`/`analysis`, `hypotheses`/`hypothesis`: one stem, the singular's.
+  if (/(?:yses|theses)$/.test(word)) return `${word.slice(0, -2)}is`;
+  // `focus`, `status`, `analysis`, `basis` are singular: their `s` stays.
+  if (word.endsWith("s") && !/(?:ss|us|is)$/.test(word) && word.length - 1 >= 3) {
     return word.slice(0, -1);
   }
   return word;
@@ -133,6 +167,26 @@ function* words(text: string): Generator<string> {
   }
 }
 
+/** Any accented Latin letter or loose combining mark: most pages have none, and skip the fold. */
+const MAY_HAVE_ACCENT = /[\u00c0-\u02af\u0300-\u036f\u1e00-\u1eff]/;
+
+/**
+ * NFKC, lowercase, and Latin accents dropped (`Société` -> `societe`, v43.1).
+ * Only a mark on a Latin letter goes: `が` and Hangul come back as they were.
+ */
+export function foldTerm(text: string): string {
+  const lower = text.normalize("NFKC").toLowerCase();
+  if (!MAY_HAVE_ACCENT.test(lower)) return lower;
+  return lower
+    .normalize("NFD")
+    .replace(/(\p{Script=Latin})\p{M}+/gu, "$1")
+    .normalize("NFC")
+    .replace(/[\u00c0-\u02af\u1e00-\u1eff]/g, stripLatinDiacritics);
+}
+
+/** A compound written with a hyphen and no space: `co-operation`, `e-mail`, `non-compete`. */
+const COMPOUND = /(?<![\p{L}\p{N}])\p{L}+(?:[-‐‑]\p{L}+)+(?![\p{L}\p{N}])/gu;
+
 export function tokenize(text: string, options?: TokenizeOptions): string[] {
   const out: string[] = [];
   const joinCjk = options?.joinCjkSpaces ?? true;
@@ -141,11 +195,18 @@ export function tokenize(text: string, options?: TokenizeOptions): string[] {
   if (options?.includeHyphenParts && hyphenated) {
     // Anchored at a word start: unanchored, `[\p{L}]{2,}` retried every shorter
     // prefix at every letter — quadratic in word length, most of a book's index time.
-    for (const hm of text.normalize("NFKC").toLowerCase().matchAll(/(?<!\p{L})(\p{L}{2,})(?:\u00AD\s*|[-‐‑]\s+)(\p{L}{2,})/gu)) {
+    for (const hm of foldTerm(text).matchAll(/(?<!\p{L})(\p{L}{2,})(?:\u00AD\s*|[-‐‑]\s+)(\p{L}{2,})/gu)) {
       const a = hm[1]!;
       const b = hm[2]!;
       if (!CJK.test(a) && !STOP.has(a)) out.push(stem(a));
       if (!CJK.test(b) && !STOP.has(b)) out.push(stem(b));
+    }
+  }
+  if (hyphenated) {
+    // The compound as one word too, so "cooperation" finds "co-operation" and back (v43.1).
+    for (const cm of foldTerm(text).matchAll(COMPOUND)) {
+      const whole = cm[0].replace(/[-‐‑]/g, "");
+      if (!CJK.test(whole)) out.push(stem(whole));
     }
   }
   let joined = hyphenated ? text.replace(LINE_WRAP_JOIN, "$1$2") : text;
@@ -156,7 +217,7 @@ export function tokenize(text: string, options?: TokenizeOptions): string[] {
       joined = next;
     }
   }
-  for (const word of words(joined.normalize("NFKC").toLowerCase())) {
+  for (const word of words(foldTerm(joined))) {
     if (!CJK.test(word)) {
       if ((word.length >= 2 || /^\d$/.test(word)) && !STOP.has(word)) out.push(stem(word));
       continue;
@@ -488,7 +549,7 @@ function findSurfaceMatch(text: string, term: string): { at: number; len: number
   // Match surface word forms whose stem equals `term` (e.g. `indemnities` -> `indemnity`,
   // `used` -> `use`) so the snippet centers on the actual hit instead of offset 0.
   for (const m of text.matchAll(WORD)) {
-    const norm = m[0].normalize("NFKC").toLowerCase();
+    const norm = foldTerm(m[0]);
     if (norm === term || stem(norm) === term || norm.startsWith(term)) {
       return { at: m.index!, len: m[0].length };
     }
