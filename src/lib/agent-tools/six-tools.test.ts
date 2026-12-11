@@ -14,14 +14,14 @@ vi.mock("../read-figure", async (importOriginal) => {
   };
 });
 const model = vi.hoisted(() => ({ sees: true, vision: true }));
-vi.mock("../settings", async (importOriginal) => {
-  const actual = await importOriginal<typeof import("../settings")>();
-  return {
-    ...actual,
-    loadSettings: vi.fn(async () => ({ provider: "openai", model: model.sees ? "gpt-4o" : "o3-mini" })),
-    visionModelAvailable: vi.fn(async () => model.vision),
-  };
-});
+vi.mock("../../model/roles", async (importOriginal) => ({
+  ...(await importOriginal<object>()),
+  ensureRole: vi.fn(async () => ({ capabilities: { vision: model.sees, tools: true } })),
+}));
+vi.mock("../../model/vision", async (importOriginal) => ({
+  ...(await importOriginal<object>()),
+  visionAvailable: vi.fn(async () => model.vision),
+}));
 const shown = vi.hoisted(() => ({ calls: [] as Array<{ page: number; rects: unknown }> }));
 vi.mock("../preview-actions", () => ({
   previewReveal: (page: number, rects: unknown) => (shown.calls.push({ page, rects }), true),

@@ -1,5 +1,4 @@
 import { safeValidateUIMessages, type UIMessage, isToolUIPart } from "ai";
-import type { ProviderId } from "./types";
 import {
   dropEmptyPartMessages,
   stripUserFileParts,
@@ -8,13 +7,13 @@ import { sanitizeDanglingToolParts } from "./prune-chat-history";
 
 function prepareForValidation(
   messages: UIMessage[],
-  provider: ProviderId,
+  imagesAllowed: boolean,
 ): UIMessage[] {
   // sanitizeDanglingToolParts may remove never-completed tool parts, so drop
   // any message it leaves empty (validateUIMessages rejects `parts: []`).
   return dropEmptyPartMessages(
     sanitizeDanglingToolParts(
-      stripUserFileParts(dropEmptyPartMessages(messages), provider),
+      stripUserFileParts(dropEmptyPartMessages(messages), imagesAllowed),
     ),
   );
 }
@@ -44,14 +43,15 @@ function dropTrailingEmptyAssistant(messages: UIMessage[]): UIMessage[] {
  */
 export async function validateChatMessagesForSend<UI_MESSAGE extends UIMessage>({
   messages,
-  provider,
+  imagesAllowed,
   tools,
 }: {
   messages: UI_MESSAGE[];
-  provider: ProviderId;
+  /** Whether the assistant model takes images; screenshots are stripped otherwise. */
+  imagesAllowed: boolean;
   tools?: Parameters<typeof safeValidateUIMessages<UI_MESSAGE>>[0]["tools"];
 }): Promise<UI_MESSAGE[]> {
-  let prepared = prepareForValidation(messages, provider) as UI_MESSAGE[];
+  let prepared = prepareForValidation(messages, imagesAllowed) as UI_MESSAGE[];
 
   for (let attempt = 0; attempt < 6 && prepared.length > 0; attempt++) {
     const result = await safeValidateUIMessages<UI_MESSAGE>({

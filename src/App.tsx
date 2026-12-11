@@ -872,7 +872,7 @@ function AppContent() {
             onTestResult={(message, ok) => showToast(message, ok ? "success" : "error")}
             onSaveError={() => showToast(t("settings.saveFailed"), "error")}
             onRefreshConnection={() => conn.refresh()}
-            plaintextKeysOnDisk={conn.plaintextKeysOnDisk}
+            sessionOnlyKeys={conn.sessionOnlyKeys}
             onSetupDone={() => {
               if (!s.document.doc) s.library.openFileDialog();
             }}

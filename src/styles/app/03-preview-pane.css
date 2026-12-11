@@ -33,10 +33,6 @@
   white-space: nowrap;
 }
 
-.settings-vision-hint {
-  margin-top: var(--space-md);
-}
-
 .preview-canvas-wrap {
   flex: 1;
   /* The scroller inside owns scrolling now; two nested scroll containers

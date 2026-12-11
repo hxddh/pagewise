@@ -10,8 +10,9 @@ import { describeLabels } from "../../page-labels";
 import * as R from "../reading";
 import type { ReadBudget } from "../reading";
 import { getAgentRunAbortSignal } from "../../agent-abort";
-import { loadSettings } from "../../settings";
-import { leastReasoning, providerOptionsFor, resolveModel } from "../../llm";
+import { quickCallOptions } from "../../../model/policy";
+import { languageModel } from "../../../model/registry";
+import { ensureRole } from "../../../model/roles";
 import { mapTodo, sectionMap } from "../../section-map-build";
 import { sectionMapFor } from "../../section-map-store";
 import { MAP_MIN_PAGES, pageSpan, type MappedSection } from "../../../document/section-map";
@@ -186,12 +187,15 @@ export function createOutlineTool(
         const got = await sectionMap(
           mapSource,
           async () => {
-            const settings = await loadSettings();
+            // The quick role: a section's two sentences need the least thinking the model takes.
+            const role = await ensureRole("quick");
+            if (!role) throw new Error("No model is set for section summaries");
+            const call = quickCallOptions(role);
             return {
-              model: resolveModel(settings),
-              // A section summary needs no reasoning summary: it is never shown.
-              providerOptions: providerOptionsFor({ ...settings, thinkingEnabled: false }),
-              reasoning: leastReasoning(settings),
+              model: languageModel(role),
+              providerOptions: call.providerOptions,
+              reasoning: call.reasoning,
+              maxOutputTokens: call.maxOutputTokens,
             };
           },
           signals.length > 0 ? AbortSignal.any(signals) : undefined,

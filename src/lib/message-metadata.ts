@@ -1,5 +1,6 @@
 import { tokenUsage, type LanguageModelUsage, type UIMessage } from "ai";
 import { getIndexUsageSnapshot, resetIndexUsageTracker } from "./usage-tracker";
+import { createAnswerUsageCollector, type UsageLike } from "../model/usage";
 
 /** Per agent-loop step usage (debug; persisted with chat sessions). */
 export interface StepUsageEntry {
@@ -44,6 +45,14 @@ export interface PageWiseMessageMetadata {
   cachedInputTokens?: number;
   /** Model id at send time (for display only). */
   model?: string;
+  /** The model id the provider says answered (`response.modelId`), when it differs or is all there is. */
+  respondedModel?: string;
+  /** The answer's own output tokens spent on reasoning (`outputTokenDetails.reasoningTokens`). */
+  reasoningTokens?: number;
+  /** The answer's own input tokens read from the prompt cache (`inputTokenDetails.cacheReadTokens`), not the scans'. */
+  cacheReadTokens?: number;
+  /** Settings the provider said it ignored (`unsupported` warnings), one line each: "reasoning — …". */
+  unsupported?: string[];
   /** True when input includes tool-loop context, not just the user turn. */
   includesToolContext?: boolean;
   /** Provider-specific metadata from the final model response (AI SDK). */
@@ -147,6 +156,7 @@ function sumStepTokens(steps: StepUsageEntry[]): {
 type StepEndEvent = {
   stepNumber: number;
   usage?: StepUsageInput;
+  response?: { modelId?: string };
   toolCalls?: Array<{ toolName: string }>;
   warnings?: ReadonlyArray<{ type?: string; feature?: string; details?: string; message?: string }>;
 };
@@ -201,8 +211,10 @@ export function createUsageMetadataTracker(model: string): {
   messageMetadata: (options: {
     part: {
       type: string;
-      totalUsage?: { inputTokens?: number; outputTokens?: number; totalTokens?: number };
+      totalUsage?: UsageLike;
       usage?: StepUsageInput;
+      response?: { modelId?: string };
+      warnings?: ReadonlyArray<{ type?: string; feature?: string; details?: string; message?: string }>;
       finishReason?: string;
       stoppedBy?: string;
     };
@@ -211,6 +223,7 @@ export function createUsageMetadataTracker(model: string): {
   let firstTokenAt: number | undefined;
   const stepUsage: StepUsageEntry[] = [];
   const warnings = new Set<string>();
+  const answer = createAnswerUsageCollector();
   // Number of `finish-step` chunks seen so far; the Nth chunk (0-based) is the
   // downstream signal for real step index N. `onStepEnd` fires BEFORE the
   // matching `finish-step` chunk, so both populate the SAME entry — we upsert
@@ -249,6 +262,7 @@ export function createUsageMetadataTracker(model: string): {
       lastStepAt = undefined;
       stepUsage.length = 0;
       warnings.clear();
+      answer.reset();
       finishedSteps = 0;
       runNotes = [];
       runOpeningPages = [];
@@ -256,6 +270,7 @@ export function createUsageMetadataTracker(model: string): {
       resetIndexUsageTracker();
     },
     onStepEnd: (event) => {
+      answer.step(event);
       for (const w of event.warnings ?? []) {
         const line = warningLine(w);
         if (line) warnings.add(line);
@@ -294,6 +309,7 @@ export function createUsageMetadataTracker(model: string): {
         // blindly appending (which double-counted tokens and step count).
         const step = finishedSteps;
         finishedSteps += 1;
+        answer.step(part);
         upsertStepEntry(step, part.usage, undefined);
         const totals = sumStepTokens(stepUsage);
         return {
@@ -311,6 +327,7 @@ export function createUsageMetadataTracker(model: string): {
         const agentIn = usage?.inputTokens ?? 0;
         const agentOut = usage?.outputTokens ?? 0;
         const lastStep = stepUsage[stepUsage.length - 1];
+        const own = answer.finish({ totalUsage: usage, finishReason: part.finishReason });
         const providerMetadata =
           "providerMetadata" in part && part.providerMetadata
             ? (part.providerMetadata as Record<string, unknown>)
@@ -331,6 +348,10 @@ export function createUsageMetadataTracker(model: string): {
           ...(stepUsage.length > 0 ? { stepUsage: [...stepUsage] } : {}),
           ...(part.finishReason ? { finishReason: part.finishReason } : {}),
           ...(part.stoppedBy ? { stoppedBy: part.stoppedBy } : {}),
+          ...(own.modelId ? { respondedModel: own.modelId } : {}),
+          ...(own.reasoningTokens ? { reasoningTokens: own.reasoningTokens } : {}),
+          ...(own.cacheReadTokens ? { cacheReadTokens: own.cacheReadTokens } : {}),
+          ...(own.unsupported?.length ? { unsupported: own.unsupported } : {}),
           ...(warnings.size + runNotes.length > 0 ? { warnings: [...runNotes, ...warnings] } : {}),
           ...(runOpeningPages.length > 0 ? { openingPages: [...runOpeningPages] } : {}),
         };

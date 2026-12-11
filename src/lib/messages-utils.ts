@@ -1,7 +1,5 @@
 import type { UIMessage } from "ai";
-import type { ProviderId } from "./types";
-import { loadSettings } from "./settings";
-import { providerBreaksAgentImageAttachments } from "./model-capabilities";
+import { ensureRole } from "../model/roles";
 
 /** Coerce persisted / legacy chat rows into valid UIMessage shape. */
 export function normalizeUIMessage(raw: unknown): UIMessage | null {
@@ -41,12 +39,12 @@ export function sanitizeMessagesForChat(messages: UIMessage[]): UIMessage[] {
   return dropEmptyPartMessages(messages);
 }
 
-/** Drop page-screenshot file parts when the provider cannot accept AI SDK image encoding. */
+/** Drop page-screenshot file parts when the assistant model cannot take images. */
 export function stripUserFileParts(
   messages: UIMessage[],
-  provider: ProviderId,
+  imagesAllowed: boolean,
 ): UIMessage[] {
-  if (!providerBreaksAgentImageAttachments(provider)) return messages;
+  if (imagesAllowed) return messages;
 
   let changed = false;
   const next: UIMessage[] = [];
@@ -119,8 +117,8 @@ export function stripStaleScreenshotParts(
 
 /** Sanitize persisted rows for useChat, including provider-specific image stripping. */
 export async function hydrateChatMessages(messages: UIMessage[]): Promise<UIMessage[]> {
-  const settings = await loadSettings();
-  return sanitizeMessagesForChat(stripUserFileParts(messages, settings.provider));
+  const sees = (await ensureRole("assistant").catch(() => null))?.capabilities.vision === true;
+  return sanitizeMessagesForChat(stripUserFileParts(messages, sees));
 }
 
 export function normalizeUIMessages(raw: unknown): UIMessage[] {

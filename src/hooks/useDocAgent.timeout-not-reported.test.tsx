@@ -63,8 +63,14 @@ vi.mock("../lib/pagewise-chat-transport", async () => {
   };
 });
 vi.mock("../lib/agent", () => ({ createDocAgent: () => ({ tools: {} }) }));
-vi.mock("../lib/settings", () => ({
-  loadSettings: async () => ({ provider: "openai", model: "gpt-4o-mini", apiKey: "sk-test" }),
+vi.mock("../model/roles", () => ({
+  ensureRole: async () => ({
+    role: "assistant",
+    connection: { id: "c_test0001", kind: "ollama", label: "Test", baseURL: "http://localhost:11434/v1" },
+    model: "test-model",
+    capabilities: { vision: true, tools: true, contextTokens: 32768, efforts: [], verbosity: false, sources: {} },
+  }),
+  assistantBlock: () => null,
 }));
 vi.mock("../lib/pdf", () => ({ capturePageFilePart: async () => null }));
 vi.mock("../i18n", () => ({ useI18n: () => ({ t: (k: string) => k }) }));

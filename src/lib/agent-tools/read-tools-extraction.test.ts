@@ -19,14 +19,14 @@ vi.mock("../read-figure", async (importOriginal) => {
     describeImage: vi.fn(async () => "A bar chart."),
   };
 });
-vi.mock("../settings", async (importOriginal) => {
-  const actual = await importOriginal<typeof import("../settings")>();
-  return {
-    ...actual,
-    visionModelAvailable: vi.fn(async () => true),
-    loadSettings: vi.fn(async () => ({ provider: "openai", model: "o3-mini" })),
-  };
-});
+vi.mock("../../model/roles", async (importOriginal) => ({
+  ...(await importOriginal<object>()),
+  ensureRole: vi.fn(async () => ({ capabilities: { vision: false, tools: true } })),
+}));
+vi.mock("../../model/vision", async (importOriginal) => ({
+  ...(await importOriginal<object>()),
+  visionAvailable: vi.fn(async () => true),
+}));
 
 import { createDocumentTools, newReadBudget } from "./index";
 import { describeImage, lookImage } from "../read-figure";

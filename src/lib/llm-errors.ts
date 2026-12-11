@@ -1,7 +1,5 @@
-import { isToolModel } from "./model-capabilities";
 import en from "../i18n/locales/en.json";
 import zhCN from "../i18n/locales/zh-CN.json";
-import { PROVIDER_PRESETS, type LlmSettings } from "./types";
 
 /**
  * Whether `msg` names HTTP status `code` as a number of its own, not as digits
@@ -41,46 +39,6 @@ function isStreamProviderError(err: unknown): err is StreamProviderErrorLike {
   if (!err || typeof err !== "object") return false;
   const rec = err as Record<PropertyKey, unknown>;
   return rec[STREAM_PROVIDER_ERROR_SYM] === true || rec.name === "AI_StreamProviderError";
-}
-
-/**
- * A pasted base URL reduced to the API root: no trailing slashes, no
- * `/chat/completions` (the SDK appends it), and a bare Ollama host
- * (`http://localhost:11434`) gets the `/v1` its OpenAI-compatible API lives under.
- */
-function normalizeBaseURL(raw: string): string {
-  let url = raw.trim().replace(/\/+$/, "");
-  url = url.replace(/\/chat\/completions$/i, "").replace(/\/+$/, "");
-  if (/^https?:\/\/[^/]+:11434$/i.test(url)) url += "/v1";
-  return url;
-}
-
-/** Chat Completions base URL (no trailing slash). DeepSeek uses /chat/completions, not /v1. */
-export function resolveBaseURL(settings: LlmSettings): string {
-  if (settings.provider === "custom") {
-    return normalizeBaseURL(settings.baseURL ?? "");
-  }
-
-  const preset = PROVIDER_PRESETS[settings.provider];
-  let baseURL = normalizeBaseURL(settings.baseURL?.trim() || preset.baseURL);
-
-  if (baseURL.includes("api.deepseek.com") && baseURL.endsWith("/v1")) {
-    baseURL = baseURL.slice(0, -3);
-  }
-
-  return baseURL;
-}
-
-export function assertApiKey(settings: LlmSettings, t?: TranslateFn): void {
-  if (settings.provider === "ollama") return;
-  if (!settings.apiKey.trim()) {
-    throw new Error(t?.("llm.apiKeyRequired") ?? "API key is required");
-  }
-}
-
-/** Validate API key before agent send (surfaces error in chat instead of hanging). */
-export function assertApiKeyForAgent(settings: LlmSettings, t?: TranslateFn): void {
-  assertApiKey(settings, t);
 }
 
 /** True when the provider rejected a multimodal / image payload. */
@@ -262,31 +220,6 @@ function isLocalUrl(url: string | undefined): boolean {
   } catch {
     return false;
   }
-}
-
-export function validateModel(settings: LlmSettings, t?: TranslateFn): string | null {
-  if (!settings.model.trim()) {
-    return t?.("llm.modelRequired") ?? "Model ID is required";
-  }
-  if (settings.provider === "custom") {
-    if (!resolveBaseURL(settings).trim()) {
-      return t?.("llm.baseUrlRequired") ?? "Base URL is required";
-    }
-    return null;
-  }
-  return null;
-}
-
-export function validateAgentModel(settings: LlmSettings, t?: TranslateFn): string | null {
-  const modelError = validateModel(settings, t);
-  if (modelError) return modelError;
-  if (!isToolModel(settings.provider, settings.model)) {
-    return (
-      t?.("llm.toolsNotSupported", { model: settings.model }) ??
-      `Model "${settings.model}" does not support tool calling required by the agent. Try openai/gpt-4o-mini on OpenRouter, or use the DeepSeek provider directly.`
-    );
-  }
-  return null;
 }
 
 /** HTTP statuses formatLlmErrorWith words specifically. */

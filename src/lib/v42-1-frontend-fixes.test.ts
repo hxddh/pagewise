@@ -34,12 +34,6 @@ import { __resetMarkStoreForTests, addMark, loadMarks, restoreMark, type Mark } 
 import { searchLibrary } from "./library-search";
 import { reconcileReasons } from "./reconcile-reasons";
 import { listRecord } from "./agent-record-context";
-import {
-  chatModelsOf,
-  chooseOllamaModel,
-  isEmbeddingModel,
-  normalizeOllamaModel,
-} from "../components/settings/SetupAssistant";
 import { bylineLabel } from "../components/RecordPanel";
 import { annotationRef } from "../features/preview/AnnotationLayer";
 
@@ -331,20 +325,3 @@ describe("11. library search reads through the stores", () => {
   });
 });
 
-describe("10. Ollama model choice", () => {
-  it("normalises :latest and keeps the saved model", () => {
-    expect(normalizeOllamaModel("llama3:latest")).toBe("llama3");
-    expect(chooseOllamaModel("llama3", ["llama3:latest", "qwen2:7b"])).toBe("llama3");
-    expect(chooseOllamaModel("qwen2:7b", ["llama3:latest", "qwen2:7b"])).toBe("qwen2:7b");
-  });
-
-  it("never defaults to an embedding model", () => {
-    expect(isEmbeddingModel("nomic-embed-text:latest")).toBe(true);
-    expect(isEmbeddingModel("bge-m3")).toBe(true);
-    expect(isEmbeddingModel("mxbai-embed-large")).toBe(true);
-    expect(isEmbeddingModel("llama3.1:8b")).toBe(false);
-    expect(chatModelsOf(["nomic-embed-text", "llama3:latest"])).toEqual(["llama3:latest"]);
-    expect(chooseOllamaModel("", ["nomic-embed-text", "llama3:latest"])).toBe("llama3:latest");
-    expect(chooseOllamaModel("missing", ["bge-large", "mistral"])).toBe("mistral");
-  });
-});

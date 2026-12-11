@@ -21,7 +21,8 @@ import {
   pruneToolOutputsForHistory,
   sanitizeDanglingToolParts,
 } from "../lib/prune-chat-history";
-import { loadSettings } from "../lib/settings";
+import { loadModelConfig } from "../model/store";
+import { keyStateKnown, refreshKeyState } from "../model/keys";
 import { useI18n } from "../i18n";
 import { waitForStreamIdle } from "../lib/agent-stream-idle";
 import { steerRun as steerOpenRun } from "../lib/agent-steering";
@@ -124,11 +125,11 @@ function createTransport(
   return new PagewiseChatTransport({
     getAgent,
     onError,
-    resolveModelLabel: async () => {
-      const settings = await loadSettings();
-      return settings.model?.trim() || settings.provider;
+    resolveModelLabel: async () => (await loadModelConfig()).roles.assistant?.model.trim() ?? "",
+    resolveImagesAllowed: async () => {
+      const { ensureRole } = await import("../model/roles");
+      return (await ensureRole("assistant"))?.capabilities.vision === true;
     },
-    resolveProvider: async () => (await loadSettings()).provider,
   });
 }
 
@@ -335,10 +336,9 @@ export function useDocAgent(chatId: string | null = null) {
     const sendGen = sendGenRef.current;
     const agentGen = agentGenRef.current;
     const chatIdAtStart = resolvedChatId;
-    const [settings, { validateModel, assertApiKeyForAgent }] = await Promise.all([
-      loadSettings(),
-      import("../lib/llm"),
-    ]);
+    const [config, { ensureRole, assistantBlock }] = await Promise.all([loadModelConfig(), import("../model/roles")]);
+    const assistant = await ensureRole("assistant");
+    if (assistant && !keyStateKnown(assistant.connection)) await refreshKeyState(assistant.connection);
     if (
       sendGen !== sendGenRef.current ||
       agentGen !== agentGenRef.current ||
@@ -346,18 +346,15 @@ export function useDocAgent(chatId: string | null = null) {
     ) {
       return false;
     }
-    // Only block a send on hard errors (missing model id / base URL). The
-    // tool-capability check is a heuristic guess; the provider surfaces the
-    // real error instead. Settings still warns via validateAgentModel.
-    const modelError = validateModel(settings, t);
-    if (modelError) {
-      setSendError(new Error(modelError));
+    // Only block a send on hard errors (no model, no key). Whether the model takes
+    // tools is a capability; when no source says, the provider's own error is shown.
+    const block = assistantBlock(config);
+    if (block === "no-model") {
+      setSendError(new Error(t("llm.modelRequired")));
       return false;
     }
-    try {
-      assertApiKeyForAgent(settings, t);
-    } catch (e) {
-      setSendError(e instanceof Error ? e : new Error(String(e)));
+    if (block === "no-key") {
+      setSendError(new Error(t("llm.apiKeyRequired")));
       return false;
     }
     clearSendError();
@@ -377,7 +374,7 @@ export function useDocAgent(chatId: string | null = null) {
           stripStaleScreenshotParts(
             stripUserFileParts(
               sanitizeDanglingToolParts(pruneToolOutputsForHistory(prev)),
-              settings.provider,
+              assistant?.capabilities.vision === true,
             ),
             false,
           ),
