@@ -4,9 +4,9 @@ All notable changes to PageWise are documented here. Version numbers follow [Sem
 
 Each round of work takes a new major number: v23 is 23.0.0. The v22 round was the exception — it shipped as 21.1.0–21.1.2 — so there is no 22.0.0 (`docs/RELEASE.md`, "When to release").
 
-## [Unreleased]
+## [45.0.0] - 2026-12-11
 
-The v45 round: speed, reading, agent native and native look (`docs/reviews/2026-12-11-pagewise-v45-next-major-review.md`).
+The v45 round: speed, reading, agent native and native look (`docs/reviews/2026-12-11-pagewise-v45-next-major-review.md`). Opening a very large file without reading all of it first (S5 in the review) moves to 45.1.
 
 ### Speed
 - A document's first page appears in about 180 ms instead of about 490 ms in the perf probe, and its selectable text in about 285 ms instead of about 580 ms. The document view and the conversation no longer show a loading placeholder first: React keeps one up for at least 300 ms, and that wait was over half of the time to the first page. Both panels are fetched once the app is idle after start-up.
