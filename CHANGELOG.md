@@ -23,7 +23,8 @@ The v45 round: speed, reading, agent native and native look (`docs/reviews/2026-
 - Buttons and list rows show the normal arrow pointer; only links show the hand.
 - Scroll bars and form controls follow the light or dark theme, and Windows shows thin scroll bars.
 - On a Mac, only ⌘ triggers the app's shortcuts. Control+K, Control+F and Control+O work as text-editing keys again in fields.
-- Confirmation prompts, such as clearing the conversation, use the system's own alert attached to the window.
+- Confirmations such as reading every page in the cloud or opening a link now use the system's own alert, attached to the window. Destructive ones, like clearing the conversation, keep the in-app prompt with Cancel selected, because the system alert would make the destructive button the Return key.
+- Buttons filled with the system accent colour use the system's matching text colour, so their labels stay readable on a light accent such as yellow.
 - macOS menus:
   - Find is under Edit.
   - Window has Bring All to Front and lists open windows.
