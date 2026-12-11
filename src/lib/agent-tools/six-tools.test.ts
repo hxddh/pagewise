@@ -38,7 +38,7 @@ vi.mock("../pdf", async (importOriginal) => ({
 }));
 vi.mock("../citation-check", () => ({
   checkCitation: async (_p: string, _t: number, c: { pages: number[]; quote: string }) =>
-    c.quote === "notice by courier"
+    c.quote === "notice by courier" || c.quote.startsWith("long passage")
       ? { status: "located", page: c.pages[0], rects: [{ x: 1, y: 2, width: 3, height: 4 }] }
       : { status: "absent" },
 }));
@@ -292,6 +292,14 @@ describe("show (45.0): the rest of the view, and the assistant's own marks", () 
     expect(marks[0]).toMatchObject({ page: 3, text: "notice by courier", origin: "assistant" });
     // Stored in the mark frame (top-left of the visible box), not the located quote's bottom-left PDF points.
     expect(marks[0]!.rects).toEqual([{ x: 1, y: 786, width: 3, height: 4 }]);
+  });
+
+  it("marks a quote longer than a mark keeps only once", async () => {
+    load([1, 2].map((page) => ({ page, text: text(page) })));
+    const quote = "long passage " + "x".repeat(600);
+    await run("show", { page: 2, quote, mark: true });
+    await run("show", { page: 2, quote, mark: true });
+    expect(getMarks(PATH)).toHaveLength(1);
   });
 
   it("marks nothing when the words are not on the page", async () => {
