@@ -25,7 +25,11 @@ const CJK_CHAR = /[\u3040-\u30ff\u3400-\u4dbf\u4e00-\u9fff\uf900-\ufaff\uac00-\u
  * - expands ligatures (`ﬁ` -> `fi`, `ﬂ` -> `fl`, `ﬀ` -> `ff`) and fullwidth ASCII,
  * - drops soft hyphens (`\u00AD`) and joins hyphenated line wraps (`im-\nprove`, `co‐ ordinated`),
  * - omits whitespace between adjacent CJK characters so wrapped CJK phrases match seamlessly,
- * - collapses other runs of whitespace (including line breaks) into a single `" "`.
+ * - collapses other runs of whitespace (including line breaks) into a single `" "`,
+ * - drops accents from Latin letters (`naïve` -> `naive`, `Société` -> `societe`), never from CJK
+ *   (`が` keeps its voicing mark, Hangul is not split into jamo),
+ * - drops a hyphen joining two letters (`co-operation` -> `cooperation`), so a compound is found
+ *   whichever way it is spelt (v43.1).
  */
 /** Typeset punctuation searched as typed (v31.3): `Seller’s` for "Seller's", `non‑compete`, `2019–2020`. */
 const TYPOGRAPHIC: Record<string, string> = Object.fromEntries([
@@ -33,6 +37,31 @@ const TYPOGRAPHIC: Record<string, string> = Object.fromEntries([
   ...[..."\u201c\u201d\u201e\u201f\u2033"].map((c) => [c, '"']),
   ...[..."\u2010\u2011\u2012\u2013\u2014\u2015\u2212"].map((c) => [c, "-"]),
 ]);
+
+/** Latin letters that carry a diacritic: Latin-1, Extended-A/B, IPA and Latin Extended Additional. */
+const ACCENTED_LATIN = /[\u00c0-\u02af\u1e00-\u1eff]/;
+const COMBINING_MARK = /[\u0300-\u036f\u1ab0-\u1aff\u1dc0-\u1dff\u20d0-\u20ff]/;
+const LATIN_LETTER = /\p{Script=Latin}/u;
+const COMPOUND_HYPHEN = new Set(["-", "\u2010", "\u2011"]);
+
+/** `ï` -> `i`, `é` -> `e`; `ß`, `æ`, `ø` and other letters with no combining mark stay as they are. */
+export function stripLatinDiacritics(unit: string): string {
+  return ACCENTED_LATIN.test(unit) ? unit.normalize("NFD").replace(/\p{M}+/gu, "") : unit;
+}
+
+/** A letter on both sides, neither CJK: a compound's hyphen (`co-operation`, `e-mail`), not a range or a minus. */
+function isCompoundHyphen(text: string, i: number): boolean {
+  const before = text[i - 1];
+  const after = text[i + 1];
+  return (
+    before !== undefined &&
+    after !== undefined &&
+    /\p{L}/u.test(before) &&
+    /\p{L}/u.test(after) &&
+    !CJK_CHAR.test(before) &&
+    !CJK_CHAR.test(after)
+  );
+}
 
 export function foldWithMap(text: string): { folded: string; map: Int32Array } {
   const len = text.length;
@@ -119,7 +148,18 @@ export function foldWithMap(text: string): { folded: string; map: Int32Array } {
       }
     }
 
-    const norm = (TYPOGRAPHIC[ch] ?? ch).normalize("NFKC").toLowerCase();
+    if (COMPOUND_HYPHEN.has(ch) && isCompoundHyphen(text, i)) {
+      i += width;
+      continue;
+    }
+
+    // A combining mark left over from decomposed source text (`nai\u0308ve`) folds away after a Latin letter.
+    if (COMBINING_MARK.test(ch) && LATIN_LETTER.test(lastNonSpaceChar) && !prevWasSpace) {
+      i += width;
+      continue;
+    }
+
+    const norm = stripLatinDiacritics((TYPOGRAPHIC[ch] ?? ch).normalize("NFKC").toLowerCase());
     for (const unit of norm) {
       if (/\s/.test(unit)) {
         if (!prevWasSpace) {
@@ -218,7 +258,9 @@ export function searchDocumentPages(
       const idx = folded.indexOf(foldedQuery, from);
       if (idx === -1) break;
       if (wordStart && /^[a-z0-9]/.test(foldedQuery)) {
-        if (/[\p{Script=Latin}\p{N}]/u.test(folded[idx - 1] ?? "")) {
+        // A folded-away compound hyphen still starts a word: "compete" in "non-compete".
+        const atCompound = COMPOUND_HYPHEN.has(normText[(map[idx] ?? 0) - 1] ?? "");
+        if (!atCompound && /[\p{Script=Latin}\p{N}]/u.test(folded[idx - 1] ?? "")) {
           from = idx + 1;
           continue;
         }
