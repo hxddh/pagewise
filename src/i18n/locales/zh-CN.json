@@ -567,6 +567,7 @@
     "alreadyKept": "这条批注已在记录中"
   },
   "cite": {
+    "notInDocument": "助手判断文档中没有这项内容",
     "keepVerified": "只留存已核对的句子（{{count}}）",
     "keptVerified": "已将 {{count}} 句已核对内容留存到记录",
     "verifyStrip": "逐条核对引文（{{count}}）",

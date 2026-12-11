@@ -47,6 +47,27 @@ export const CITATION_OPEN = "〔";
 export const CITATION_CLOSE = "〕";
 
 /**
+ * The model's own word that a sentence says the document does NOT contain
+ * something (v44): `〔—〕` after it. Until then "this answer was a refusal" was
+ * decided by an English/Chinese regex over the answer, and a reader writing in
+ * any other language paid for a citation-repair round on a correct "not in the
+ * document". The same brackets as a citation, so the stream and the renderer
+ * already treat it as a marker; a hyphen or en dash in place of the em dash is
+ * read the same.
+ */
+export const NOT_IN_DOCUMENT_MARK = "〔—〕";
+
+/** A fresh matcher for every not-in-the-document marker. A factory: see `citationRe`. */
+export function notInDocumentRe(): RegExp {
+  return /〔\s*[—–-]\s*〕/g;
+}
+
+/** Whether the text declares, with `〔—〕`, that the document does not contain something. */
+export function hasNotInDocumentMark(text: string): boolean {
+  return notInDocumentRe().test(text);
+}
+
+/**
  * A fresh matcher for every complete marker in a string.
  *
  * A factory, not a shared `/g` constant: a global regex carries `lastIndex`
@@ -168,7 +189,7 @@ export function hideOpenCitation(text: string): string {
   const outerUnclosed = stack[0]!;
   // Only hide if the unclosed `〔` looks like the start of a citation marker (`p`, `P`, `d`, or empty so far).
   const after = text.slice(outerUnclosed + 1).trimStart();
-  if (after.length > 0 && !/^(?:d\d*(?:\s*[pP]|\s*$)|[pP])/.test(after)) {
+  if (after.length > 0 && !/^(?:d\d*(?:\s*[pP]|\s*$)|[pP]|[—–-]\s*$)/.test(after)) {
     return text;
   }
   return text.slice(0, outerUnclosed);
@@ -336,10 +357,12 @@ export function citationsToText(markdown: string): string {
           : `pp. ${c.pages.join(", ")}`
         : `p. ${first}`;
     return c.quote ? ` [${pages}: “${c.quote}”]` : ` [${pages}]`;
-  });
+  }).replace(notInDocumentRe(), "");
 }
 
 /** An answer with its markers removed — for a one-line claim, where they are noise. */
 export function stripCitations(markdown: string): string {
-  return markdown.replace(citationRe(), (whole, inner: string) => (parseCitation(inner) ? "" : whole));
+  return markdown
+    .replace(citationRe(), (whole, inner: string) => (parseCitation(inner) ? "" : whole))
+    .replace(notInDocumentRe(), "");
 }

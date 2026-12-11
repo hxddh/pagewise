@@ -103,6 +103,8 @@ button.pages-read-chip:hover
 .cite-level-check::after
 .cite-level-notFound::after
 .cite-pending
+.cite.cite-absent
+.cite.cite-absent:hover
 .cite-claim:has(+ .cite-level-notFound)
 .cite-popover
 .cite-popover-body

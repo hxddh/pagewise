@@ -567,6 +567,7 @@
     "alreadyKept": "This annotation is already in the record"
   },
   "cite": {
+    "notInDocument": "The assistant says the document does not contain this",
     "keepVerified": "Keep the verified sentences ({{count}})",
     "keptVerified": "Kept {{count}} verified sentences in the record",
     "verifyStrip": "Verify citations ({{count}})",

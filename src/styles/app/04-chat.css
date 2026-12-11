@@ -557,6 +557,20 @@ button.pages-read-chip:hover {
 }
 
 /*
+ * `〔—〕`: the assistant's own "the document does not contain this" (v44). Drawn
+ * as a chip so it reads as a marker, not prose, but dotted and inert: it names
+ * no source, so there is nothing to click through to.
+ */
+.cite.cite-absent {
+  border-style: dotted;
+  cursor: help;
+}
+
+.cite.cite-absent:hover {
+  background: transparent;
+}
+
+/*
  * The sentence a red chip was meant to support (24.0): a dashed underline in
  * the chip's ink, so the doubt reads on the words and not only on the small
  * mark after them. Every cited sentence carries the span (remark-citations);
@@ -1188,3 +1202,4 @@ button.pages-read-chip:hover {
 .message-steer-label {
   font-weight: 600;
 }
+

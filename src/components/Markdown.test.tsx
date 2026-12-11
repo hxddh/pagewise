@@ -77,3 +77,15 @@ describe("the sentence before a citation (24.0)", () => {
     expect(container.querySelector(".cite-claim")?.textContent).toBe("收入下降了。");
   });
 });
+
+describe("the not-in-the-document mark (v44)", () => {
+  it("draws 〔—〕 as an inert, labelled mark, never as raw brackets", () => {
+    const container = markdown("The contract names no termination fee〔—〕. It does set a notice period.");
+    const mark = container.querySelector(".cite-absent");
+    expect(mark).not.toBeNull();
+    expect(mark?.getAttribute("aria-label")).toBe("cite.notInDocument");
+    expect(mark?.tagName).toBe("SPAN");
+    expect(container.textContent).not.toContain("〔");
+    expect(container.textContent).toContain("It does set a notice period.");
+  });
+});
