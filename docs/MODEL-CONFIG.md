@@ -42,7 +42,7 @@ Removing a connection clears every role that uses it.
 - A stored key is only ever sent to its bound origin. Changing a connection's
   base URL to another origin needs the key entered again.
 - If the OS store refuses the key, the key is kept **in memory for this
-  session only** and sent with each request as `typedKey`. Nothing is written
+  session only** and sent with each request as `apiKey`. Nothing is written
   in plaintext. The UI says so.
 - `model_request` carries `connection` (an id) instead of `provider`. Rust reads
   `models.json` → `models.connections[]` to find that connection's `kind` and
