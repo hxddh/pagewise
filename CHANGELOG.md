@@ -6,6 +6,36 @@ Each round of work takes a new major number: v23 is 23.0.0. The v22 round was th
 
 ## [Unreleased]
 
+The v44 round (`docs/reviews/2026-12-11-pagewise-v44-review.md`): claims that contradict the page no longer pass the check, the assistant sees and corrects its whole Record, search finds what a reader types, and dependencies are held where an update would cost more than it gives. No stored data changes shape, so it ships as a minor.
+
+### Citation checks
+- A claim that contradicts its passage is flagged where 43.0 let it through: prohibitions worded "will not", "cannot", "Neither party may", "No party shall", "in no event" (and 不能 / 不可以 / 均不 / 在任何情况下…不); a negation the claim adds ("may not disclose" over "may disclose", "non-transferable" over "transferable"); a loss stated over a figure the page calls income (净亏损 over 净利润); a rate per month over a rate per year; a figure put in the wrong year in prose ("$10M in 2023" where the page pairs it with 2024); a role swapped across languages (买方 over "the Seller") or in ownership ("the Licensee owns" over "the Licensor owns"). Each has tests of correct restatements that must still pass; on the eval corpus, 0 of 172 honest and 0 of 30 reworded claims are flagged, as before.
+- Citations written `〔page 12 "…"〕`, `〔pp. 3-4 "…"〕`, `〔p12-p13 "…"〕` or `〔第12页 "…"〕` are read and checked instead of showing as raw text.
+- `$5bn`, `$5mn`, `4tn` are read as scaled figures, so a mismatch says "$5bn", not "$5"; "5mm thick" keeps its unit.
+- Checking a Record entry before it is saved no longer leaves a placeholder in the placement cache.
+
+### Assistant
+- The assistant can list its whole Record (`search` in the Record with no query, paged, with each entry's trust), not only the ~2,000 characters it is shown with a question.
+- It can withdraw an entry it wrote and got wrong. The entry stays in the Record, struck out with the reason, and the reader can undo it; entries the reader wrote, confirmed or kept from the PDF are never touched.
+- A sentence saying the document does not contain something ends with `〔—〕`, which the model writes itself; the chat shows it as a small "not in the document" mark. This replaces an English/Chinese-only guess, so answers in other languages are no longer sent back for a needless correction (the guess stays as a fallback).
+- "Think longer" asks for `high` from the model catalog's levels; it no longer guesses from the model's name.
+- One default for how many scanned pages a question may recognise (10); a fresh read budget had 20.
+- Checklists you run are saved (up to 12) and offered again beside the built-in playbooks. Draft from Record is a short prompt: the assistant lists the Record and states only confirmed or located entries as fact.
+
+### Reader
+- Find and the assistant's search fold Latin accents ("cafe" finds "café", "societe" finds "Société") and join hyphenated compounds ("cooperation" finds "co-operation"); CJK is unchanged. Search now treats "re-sign" and "resign" alike.
+- Ranked search gives supply / supplies / supplied, ship / shipped, lease / leasing and use / using one stem.
+- The conversation export says what each citation's check found ("wording found on the page", "not found in the page's text", …) and names pages by their printed labels, as the Report does.
+- The mismatch popover says "check the page" once, in the chip's colour; "1 quote / N quotes did not hold" is pluralised; the grey note no longer stays under an answer whose repair changed nothing.
+
+### Dependencies
+- ureq is held at 3.5.x (Cargo.toml `~3.5.2` and a Dependabot ignore): 3.6 makes the aws-lc-rs backend mandatory, +2 MB per installer, and the grouped weekly update would otherwise have brought it in.
+- Lockfiles refreshed (143 Rust crates within bounds); @ai-sdk/openai-compatible 3.0.104, @ai-sdk/react 4.0.200, jsdom 31.1.0, playwright 1.66.0.
+- Still held: lopdf / oar-ocr / ort (pdf-inspector 1.27.2, still the latest, pins them), oxc-transform-react 0.158 (plugin-react's peer range). GitHub Actions majors arrive through Dependabot's grouped PR.
+
+### Not in this round
+- A local MCP bridge so other agents (Claude Code, Claude Desktop) could read documents through PageWise was designed and, by the owner's decision, not built; the design is in the v44 review.
+
 ## [43.0.0] - 2026-12-10
 
 The first release under the semver rule in `docs/RELEASE.md` ("from 43.0 on"). It ships four days after 42.0.0 because it carries security fixes (decrypted text on disk, SSRF, CSV injection) that cannot wait for the weekly feature slot, and they were asked to ship together with the rest of the round.
