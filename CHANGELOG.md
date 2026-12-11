@@ -15,6 +15,21 @@ The v45 round: speed, reading, agent native and native look (`docs/reviews/2026-
 - Checking a newly opened file for encryption uses a fast byte search, and the list of files the app may open is no longer rewritten to disk at every launch when nothing in it changed.
 - The perf gate's limits for opening a document and for a long conversation are now close to the measured values, so the wait removed above would fail it if it came back.
 
+### Native look and feel
+- Right-clicking the toolbar, sidebars, conversation or settings no longer opens the web view's own menu (Back, Reload, Inspect). Text fields keep their Cut, Copy and Paste menu, and right-clicking selected text keeps Copy and Look Up.
+- The interface's own labels can no longer be selected by dragging or ⌘A. Answers, the record, the page's text and text fields can.
+- The interface uses the system font: San Francisco on macOS, Segoe UI Variable on Windows 11. On Windows, Latin text had been drawn in Microsoft YaHei.
+- Buttons, focus rings and highlights follow the accent colour chosen in system settings. Text keeps the theme's own accent, so it stays readable whatever the system accent is.
+- Buttons and list rows show the normal arrow pointer; only links show the hand.
+- Scroll bars and form controls follow the light or dark theme, and Windows shows thin scroll bars.
+- On a Mac, only ⌘ triggers the app's shortcuts. Control+K, Control+F and Control+O work as text-editing keys again in fields.
+- Confirmations such as reading every page in the cloud or opening a link now use the system's own alert, attached to the window. Destructive ones, like clearing the conversation, keep the in-app prompt with Cancel selected, because the system alert would make the destructive button the Return key.
+- Buttons filled with the system accent colour use the system's matching text colour, so their labels stay readable on a light accent such as yellow.
+- macOS menus:
+  - Find is under Edit.
+  - Window has Bring All to Front and lists open windows.
+  - A new Help menu opens the guide, and its search field finds any menu command.
+
 ## [44.0.1] - 2026-12-11
 
 ### Performance

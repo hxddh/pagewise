@@ -10,7 +10,7 @@ import {
 } from "../../lib/active-selection";
 import { getHoveredHighlight, subscribeHoveredHighlight } from "../../lib/hover-highlight";
 import { isOverlayOpen, isTypingTarget } from "../../lib/shortcut-guards";
-import { modKey } from "../../lib/shortcut-display";
+import { isCommandKey, modKey } from "../../lib/shortcut-display";
 import { usePageIndexStatus } from "../../hooks/usePageIndexStatus";
 import { getPageIndexState, clearPageIndexState } from "../../lib/index-events";
 import { sanitizeIndexErrorDetail } from "../../lib/index-error-display";
@@ -512,7 +512,7 @@ function PreviewPaneInner({
     if (!askSel) return;
     const onKey = (e: KeyboardEvent) => {
       if (e.defaultPrevented || isTypingTarget(e.target) || isOverlayOpen()) return;
-      if ((e.metaKey || e.ctrlKey) && e.shiftKey && !e.altKey && e.key.toLowerCase() === "c") {
+      if (isCommandKey(e) && e.shiftKey && !e.altKey && e.key.toLowerCase() === "c") {
         e.preventDefault();
         copySelectionCitation(askSel);
       }

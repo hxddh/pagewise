@@ -33,7 +33,7 @@
   text-align: left;
   padding: var(--space-md) var(--space-md);
   border-radius: var(--radius);
-  cursor: pointer;
+  cursor: default;
   transition:
     background var(--transition-fast),
     color var(--transition-fast);
@@ -140,7 +140,7 @@
   font-size: var(--text-sm);
   padding: var(--space-sm) var(--space-md);
   border-radius: var(--radius);
-  cursor: pointer;
+  cursor: default;
   transition: background var(--transition-fast), color var(--transition-fast);
 }
 
@@ -166,7 +166,7 @@
   align-items: flex-start;
   justify-content: space-between;
   gap: var(--space-lg);
-  cursor: pointer;
+  cursor: default;
 }
 
 .settings-row-title {
@@ -196,7 +196,7 @@
   border: 1px solid var(--border);
   background: var(--bg-hover);
   position: relative;
-  cursor: pointer;
+  cursor: default;
   transition: background var(--transition-fast), border-color var(--transition-fast);
 }
 

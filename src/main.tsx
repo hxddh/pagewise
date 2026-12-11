@@ -9,8 +9,11 @@ import { initTitlebar } from "./lib/titlebar";
 import App from "./App";
 import { warmPdfJs } from "./lib/pdf-loader";
 import { warmPanels } from "./lazy-panels";
+import { installContextMenuPolicy } from "./lib/native-context-menu";
 
 installPromiseWithResolversPolyfill();
+// In development the webview's menu keeps Inspect Element.
+if (!import.meta.env.DEV) installContextMenuPolicy();
 void initTitlebar();
 if (resolveLocale("system") === "zh-CN") void loadLocaleCatalog("zh-CN");
 

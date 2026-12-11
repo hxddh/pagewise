@@ -84,6 +84,7 @@ const ExportDialog = lazy(() =>
 // Type-only: the panel stays lazily loaded, but its imperative handle is what
 // "Ask about this" uses to put the caret in the composer.
 import type { ChatPanelHandle } from "./pages/ChatPanel";
+import { isCommandKey } from "./lib/shortcut-display";
 
 /** Start-up settles before the one request to GitHub (v31 E8). */
 const UPDATE_CHECK_DELAY_MS = 15_000;
@@ -507,7 +508,7 @@ function AppContent() {
     const onKey = (e: KeyboardEvent) => {
       if (e.defaultPrevented || isOverlayOpen()) return;
       const isModL =
-        (e.metaKey || e.ctrlKey) && !e.shiftKey && !e.altKey && e.key.toLowerCase() === "l";
+        isCommandKey(e) && !e.shiftKey && !e.altKey && e.key.toLowerCase() === "l";
       const isSlash =
         !e.metaKey && !e.ctrlKey && !e.altKey && !e.shiftKey && e.key === "/" && !isTypingTarget(e.target);
       if (!isModL && !isSlash) return;

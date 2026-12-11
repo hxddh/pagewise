@@ -8,9 +8,15 @@
    ========================================================================== */
 
 :root {
+  /* The platform's own UI face first (45.0): San Francisco on macOS, Segoe UI
+     Variable on Windows 11. Inter was never bundled, so it showed only where a
+     reader happened to have it installed, and Microsoft YaHei — listed before
+     Segoe UI — drew the Latin text on Windows. Chinese faces come last, for
+     the characters the UI face lacks. */
   font-family:
-    "Inter", -apple-system, BlinkMacSystemFont, "PingFang SC", "Hiragino Sans GB",
-    "Microsoft YaHei", "Noto Sans CJK SC", "Segoe UI", sans-serif;
+    system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI Variable Text", "Segoe UI",
+    "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei UI", "Microsoft YaHei",
+    "Noto Sans CJK SC", sans-serif;
   font-size: var(--text-base);
   line-height: 1.5;
   font-weight: 400;
@@ -23,6 +29,18 @@
 
 * {
   box-sizing: border-box;
+  /* Windows' own apps use thin scrollbars; WebView2 drew the classic thick
+     ones (45.0). macOS keeps its overlay scrollbars either way. */
+  scrollbar-width: thin;
+}
+
+/* An app's chrome is not text to select (45.0): a drag across the toolbar or
+   ⌘A highlighted every label, which only a web page does. What a reader reads
+   stays selectable — answers and the record (04-chat), the page's own text
+   layer (03-preview-pane) — and so does what they type into (14-states). */
+:root {
+  -webkit-user-select: none;
+  user-select: none;
 }
 
 body {

@@ -117,7 +117,7 @@
   background: transparent;
   color: var(--text-secondary);
   font-size: var(--text-base);
-  cursor: pointer;
+  cursor: default;
   text-align: left;
 }
 
@@ -176,7 +176,7 @@
   border: none;
   background: transparent;
   color: var(--text-muted);
-  cursor: pointer;
+  cursor: default;
   min-width: 28px;
   min-height: 28px;
   margin-left: var(--space-xs);
@@ -207,7 +207,7 @@
   font: inherit;
   font-size: var(--text-sm);
   text-align: left;
-  cursor: pointer;
+  cursor: default;
 }
 
 .doc-search-overlay {
@@ -270,7 +270,7 @@
   color: var(--text);
   font: inherit;
   text-align: left;
-  cursor: pointer;
+  cursor: default;
   transition: background var(--transition-fast), border-color var(--transition-fast);
 }
 

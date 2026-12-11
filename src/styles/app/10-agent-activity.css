@@ -61,7 +61,7 @@
   background: transparent;
   border: none;
   border-radius: var(--radius-sm);
-  cursor: pointer;
+  cursor: default;
 }
 
 .sidebar-tab:hover {
@@ -101,7 +101,7 @@
   color: var(--text-secondary);
   background: transparent;
   border: none;
-  cursor: pointer;
+  cursor: default;
 }
 
 .outline-item:hover {

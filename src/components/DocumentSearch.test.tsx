@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { cleanup, fireEvent, render } from "@testing-library/react";
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { UIMessage } from "ai";
 
 vi.mock("../i18n", () => ({
@@ -12,6 +12,11 @@ const { SearchScopeProvider } = await import("./SearchScope");
 const { docCache } = await import("../lib/doc-cache");
 const { OPEN_DOC_SEARCH_EVENT } = await import("../lib/events");
 import type { LoadedDocument } from "../lib/types";
+
+// These are the Mac chords (⌘F, ⌘G); since 45.0 only ⌘ makes them there, and Ctrl elsewhere.
+beforeEach(() => {
+  vi.spyOn(navigator, "platform", "get").mockReturnValue("MacIntel");
+});
 
 const doc = {
   path: "/docs/report.pdf",
@@ -181,6 +186,12 @@ describe("⌘F with a selection (P6)", () => {
     const { view } = setup();
     press(" beta paragraph ");
     expect(((await view.findByPlaceholderText("preview.searchPlaceholder")) as HTMLInputElement).value).toBe("beta paragraph");
+  });
+
+  it("is not Control+F on a Mac, which moves the caret there", () => {
+    const { view } = setup();
+    fireEvent.keyDown(window, { key: "f", ctrlKey: true });
+    expect(view.queryByPlaceholderText("preview.searchPlaceholder")).toBeNull();
   });
 
   it("leaves a long or multi-line selection out of it", async () => {
