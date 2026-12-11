@@ -106,26 +106,17 @@ export function stepReasoning(
 
 /**
  * Portable reasoning control for generate/stream/agent calls. Off sends
- * nothing: the provider's own default. On asks to think longer — `high` where
- * the model lists it (37.0; it was `medium` unless the name said "pro").
+ * nothing: the provider's own default. On asks to think longer: the strongest
+ * effort up to `high` the SDK catalog lists for the model (37.0), else `high`
+ * (v44). The toggle only shows for a model `isThinkingCapableModel` accepts, so
+ * there is nothing left to guess from the name — until v44 an unlisted model
+ * got `high` only if its name said "pro" or "opus", `medium` otherwise.
  */
 export function resolveReasoning(
   settings: LlmSettings,
 ): LanguageModelV4CallOptions["reasoning"] | undefined {
   if (!settings.thinkingEnabled) return undefined;
-  const listed = catalogEffort(settings);
-  if (listed) return listed;
-
-  const model = settings.model.toLowerCase();
-  if (
-    model.includes("pro") ||
-    model.includes("opus") ||
-    model.includes("v4-pro") ||
-    (isDeepseekModel(settings) && model.includes("reasoner"))
-  ) {
-    return "high";
-  }
-  return "medium";
+  return catalogEffort(settings) ?? "high";
 }
 
 /**
