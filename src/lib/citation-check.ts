@@ -322,12 +322,12 @@ function tableColumnMismatch(claim: string, slice: TableSlice | null | undefined
 }
 
 const YEAR_TOKEN_RE = /\b(?:FY\s*)?((?:19|20)\d{2})\b(?!\s*[-–/.]\s*\d)|((?:19|20)\d{2})\s*年(?!\s*\d{1,2}\s*月)/gi;
-/** A year written right after a figure (v44): "$10 million in 2024", "$8M for fiscal 2023" — not "in 2024 and 2023". */
+/** A year written right after a figure (v44): "$10 million in 2024", "$8M for fiscal 2023" — not "in 2024 and 2023", nor a price base ("in 2023 dollars"). */
 const YEAR_AFTER_FIGURE_RE =
-  /^\s*\)?\s*(?:in|for|during|as\s+of|at\s+the\s+end\s+of|by\s+the\s+end\s+of)\s+(?:the\s+)?(?:(?:fiscal|financial|calendar)\s+(?:year\s+)?|FY\s*|year\s+)?((?:19|20)\d{2})\b(?!\s*(?:,|and|or|to|through|-|–|\/)\s*(?:FY\s*)?(?:19|20)\d{2})/i;
+  /^\s*\)?\s*(?:in|for|during|as\s+of|at\s+the\s+end\s+of|by\s+the\s+end\s+of)\s+(?:the\s+)?(?:(?:fiscal|financial|calendar)\s+(?:year\s+)?|FY\s*|year\s+)?((?:19|20)\d{2})\b(?!\s*(?:,|and|or|to|through|-|–|\/)\s*(?:FY\s*)?(?:19|20)\d{2})(?!\s*(?:constant\s+|real\s+)?(?:dollars?|euros?|pounds?|yen|yuan|RMB|prices?|money|terms)\b)/i;
 /** A year that opens the figure's clause (v44): "In 2024, revenue was $10 million", "2024年营业收入为1000万元". */
 const YEAR_BEFORE_FIGURE_RE =
-  /(?:\b(?:in|for|during)\s+(?:the\s+)?(?:(?:fiscal|financial|calendar)\s+(?:year\s+)?|FY\s*|year\s+)?((?:19|20)\d{2})\b|((?:19|20)\d{2})\s*年(?:度)?)([^\d.;:!?。；：\n]{0,40})$/i;
+  /(?:\b(?:in|for|during)\s+(?:the\s+)?(?:(?:fiscal|financial|calendar)\s+(?:year\s+)?|FY\s*|year\s+)?((?:19|20)\d{2})\b|((?:19|20)\d{2})\s*年(?:度)?(?!(?:不变|可比)?价))([^\d.;:!?。；：\n]{0,40})$/i;
 /** Words that put a figure against another period, so the year before it is not its own (v44). */
 const YEAR_BREAK_RE =
   /\b(?:and|or|from|than|versus|vs|compared|against|up|down|respectively|prior|previous|last|before|after|while|whereas)\b|较|比|相比|从|由|增长|下降|分别|而/i;
@@ -508,23 +508,30 @@ function subjectProhibitionMismatch(claim: string, safeLocal: string): string[] 
   return [m[0]];
 }
 
-/** A permission in words (v44): "may", "is entitled to", 可以, 有权. */
-const PERMISSION_RE =
-  /\b(?:may|can|could|is\s+(?:permitted|entitled|allowed|free)\s+to|(?:has|have)\s+the\s+right\s+to)\b(?!\s+not\b)|(?<!不)(?:可以|有权|能够)/gi;
+/** A negation just before a verb (v44). */
+const NEGATED_BEFORE_RE = /(?:\b(?:not|never|cannot|can't|won't|no)\b[^.;,]{0,24}|[不未无禁]\S{0,3})$/i;
 
 /**
- * Whether `text` grants one of `verbs` outside the prohibition's own clause
- * (v44): "The Supplier may disclose information, but the Customer cannot".
- * Which actor a claim means is not read from words, so a passage that both
- * allows and forbids the verb is not judged (Codex on #229).
+ * Whether `text` states one of `verbs` without a negation anywhere but where
+ * the prohibition at `at` governs it (v44): "The Supplier may disclose…, but
+ * the Customer cannot disclose…", "will not disclose customer data and will
+ * disclose product specifications". Which actor or object a claim means is
+ * not read from words, so such a passage is not judged (Codex on #229).
  */
 function permittedElsewhere(text: string, at: number, verbs: readonly string[]): boolean {
-  const end = at + (/^[^,;.，。；]*/.exec(text.slice(at))?.[0].length ?? 0);
-  for (const p of text.matchAll(PERMISSION_RE)) {
-    if (p.index >= at && p.index < end) continue;
-    if (claimStatesVerb(text.slice(p.index, p.index + p[0].length + 40).split(/[,;.，。；]/)[0]!, verbs)) return true;
+  const spots: number[] = [];
+  if (verbs.some((v) => /[一-鿿]/.test(v))) {
+    for (const v of verbs) for (let i = text.indexOf(v); i >= 0; i = text.indexOf(v, i + 1)) spots.push(i);
+  } else {
+    for (const w of text.matchAll(/[A-Za-z][A-Za-z'-]*/g)) {
+      if (verbs.some((v) => sameStem(v, w[0].toLowerCase()))) spots.push(w.index);
+    }
   }
-  return false;
+  // Chinese pairs after a preposition (均不对…承担) are all the prohibition's own, to its clause end.
+  const cjkEnd = at + (/^[^，。；;]*/.exec(text.slice(at))?.[0].length ?? 0);
+  const governed = spots.filter((i) => i >= at).sort((a, b) => a - b)[0];
+  const own = (i: number) => i === governed || (/[\u4e00-\u9fff]/.test(text[i] ?? "") && i >= at && i < cjkEnd);
+  return spots.some((i) => !own(i) && !NEGATED_BEFORE_RE.test(text.slice(Math.max(0, i - 32), i)));
 }
 
 /** A negator in a claim and what follows it (v44). */

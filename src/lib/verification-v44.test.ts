@@ -221,6 +221,12 @@ describe("a loss is not a profit (v44 P1-3)", () => {
     expect(u("公司净亏损500万元。", "公司净利润为500万元。")).toHaveLength(1);
   });
 
+  it("reads 'in 2023 dollars' as a price base, not the year of the figure (Codex on #229)", () => {
+    const p = "In 2024, revenue was $10 million in 2023 dollars.";
+    expect(e("Revenue in 2024 was $10 million in constant dollars.", p, p)).toEqual([]);
+    const zh = "2024年按2023年不变价格计算的营业收入为1000万元。";
+    expect(e("2024年营业收入为1000万元。", zh, zh)).toEqual([]);
+  });
   it("passes a loss over income the passage calls negative (Codex on #229)", () => {
     const p = "Net income was negative $5 million.";
     expect(e("Net loss was $5 million.", p, p)).toEqual([]);
@@ -365,6 +371,10 @@ describe("conditions restated with 'at', and each party's own property", () => {
     expect(e("The Supplier may disclose information.", p, p)).toEqual([]);
     const zh = "供应商可以披露信息，但客户不能披露信息。";
     expect(e("供应商可以披露信息。", zh, zh)).toEqual([]);
+  });
+  it("does not judge a prohibition when the passage states the verb on another object (Codex on #229)", () => {
+    const p = "The Supplier will not disclose customer data and will disclose product specifications.";
+    expect(e("The Supplier will disclose product specifications.", p, "will disclose product specifications")).toEqual([]);
   });
   it("still flags a grant over an unconditional prohibition", () => {
     const p = "Neither party may assign this Agreement.";
