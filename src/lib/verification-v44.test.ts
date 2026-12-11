@@ -1,4 +1,14 @@
-import { describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it } from "vitest";
+import { checkTraceable } from "./agent-tools/finding-gate";
+import { docCache } from "./doc-cache";
+import {
+  anchorKey,
+  cachedPlacement,
+  clearFindingAnchors,
+  itemCache,
+  placementsRevision,
+} from "./finding-anchor-cache";
+import type { TextItemRect } from "./types";
 import { extractCitations, extractMalformedCitations, hideOpenCitation } from "./citations";
 import { quantities, unstatedQuantities as u } from "./quantities";
 
@@ -53,5 +63,35 @@ describe("a mismatch shows the figure as written (v44 P2-3)", () => {
     expect(quantities("The plate is 5mm thick.")[0]).toMatchObject({ text: "5", dimension: "length" });
     expect(u("The plate is 5mm thick.", "Plate thickness: 5 mm.")).toEqual([]);
     expect(u("The plate is 5mm thick.", "Plate thickness: 5 cm.")).toHaveLength(1);
+  });
+});
+
+describe("the record gate leaves nothing in the placement cache (v44 P2-4)", () => {
+  const PATH = "/v44/gate.pdf";
+  const TEXT = "The Supplier shall deliver 500 units by March 2025.";
+  afterEach(() => {
+    clearFindingAnchors(PATH);
+    docCache.clear();
+  });
+
+  it("checks a draft without storing a `draft-…` placement or waking subscribers", async () => {
+    docCache.set({
+      path: PATH,
+      name: "gate.pdf",
+      kind: "pdf",
+      totalPages: 1,
+      pages: [{ page: 1, text: TEXT, source: "native" as const }],
+    });
+    const runs: TextItemRect[] = [{ text: TEXT, rect: { x: 40, y: 100, width: 420, height: 12 } }];
+    itemCache.set(anchorKey(PATH, 1), Promise.resolve({ items: runs, reason: "ok" as const, source: "text" as const }));
+    const evidence = "shall deliver 500 units";
+    const before = placementsRevision();
+
+    expect(await checkTraceable(PATH, { pages: [1], claim: "The Supplier delivers 500 units.", evidence, stamp: "s" })).toBeNull();
+    const refused = await checkTraceable(PATH, { pages: [1], claim: "The Supplier delivers 600 units.", evidence, stamp: "s" });
+    expect(refused?.mismatch).toEqual(["600"]);
+
+    expect(cachedPlacement(PATH, `draft-1-${evidence.length}`)).toBeNull();
+    expect(placementsRevision()).toBe(before);
   });
 });
