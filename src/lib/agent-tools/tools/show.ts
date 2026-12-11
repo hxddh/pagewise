@@ -2,7 +2,8 @@ import { tool } from "ai";
 import { z } from "zod";
 import { checkCitation } from "../../citation-check";
 import { previewOpenSidebar, previewReveal, previewZoom } from "../../preview-actions";
-import { addMark, getMarks, MAX_MARK_TEXT } from "../../mark-store";
+import { addMark, getMarks, marksLoaded, MAX_MARK_TEXT } from "../../mark-store";
+import { docCache } from "../../doc-cache";
 import * as R from "../reading";
 import { waitForDocumentExtraction } from "../../load-document";
 import { getPageGeometry } from "../../pdf";
@@ -75,14 +76,19 @@ export function createShowTool() {
         const text = quote.trim();
         // Compared as stored: a mark keeps at most MAX_MARK_TEXT characters of its words.
         const stored = text.slice(0, MAX_MARK_TEXT);
-        const already = getMarks(path).some((m) => m.origin === "assistant" && m.page === at && m.text === stored);
         const stamp = doc.stamp ?? "";
-        const added = already
-          ? null
-          : addMark(path, { page: at, rects: await toMarkRects(path, at, check.rects!), text, stamp, origin: "assistant" });
-        if (added && check.secondPage) {
-          const second = check.secondPage;
-          addMark(path, { page: second.page, rects: await toMarkRects(path, second.page, second.rects), text, stamp, origin: "assistant" });
+        const second = check.secondPage;
+        const rects = await toMarkRects(path, at, check.rects!);
+        const secondRects = second ? await toMarkRects(path, second.page, second.rects) : null;
+        // Checked after the awaits, right before writing: a document closed or changed meanwhile
+        // has its marks out of memory, and a write would replace the reader's stored marks with this one.
+        if (!marksLoaded(path) || docCache.get(path)?.stamp !== doc.stamp) {
+          return { shown, page: at, highlighted: true, marked: false, reason: "the document was closed or changed", ...done };
+        }
+        const already = getMarks(path).some((m) => m.origin === "assistant" && m.page === at && m.text === stored);
+        const added = already ? null : addMark(path, { page: at, rects, text, stamp, origin: "assistant" });
+        if (added && second && secondRects) {
+          addMark(path, { page: second.page, rects: secondRects, text, stamp, origin: "assistant" });
         }
         return { shown, page: at, highlighted: true, marked: already || Boolean(added), ...done };
       },
