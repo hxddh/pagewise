@@ -591,4 +591,44 @@ describe("switching to a long document (45.0, S2)", () => {
     // B's error stays up: it is why the reader is back on A.
     expect(wb().document.fileError.message).toBeTruthy();
   });
+
+  it("reopens A with its conversation as it was in memory when saving it failed", async () => {
+    const docA = makeDoc("/a.pdf", "a.pdf");
+    const docB = makeDoc("/b.pdf", "b.pdf");
+    const historyA: PageWiseUIMessage[] = [
+      { id: "u1", role: "user", parts: [{ type: "text", text: "Q" }] },
+      { id: "a1", role: "assistant", parts: [{ type: "text", text: "A" }] },
+    ];
+    let failB: ((e: Error) => void) | null = null;
+    loadDocumentMock.mockImplementation((path: string, _p: unknown, _s: unknown, opts?: Opts) => {
+      if (path === "/a.pdf") return Promise.resolve(docA);
+      opts?.onFastShell?.({ ...docB, extracting: true } as LoadedDocument);
+      return new Promise<LoadedDocument>((_resolve, reject) => {
+        failB = reject;
+      });
+    });
+    // The disk has only what was there before: the save on the way to B fails.
+    let aReads = 0;
+    loadChatMock.mockImplementation(async (path: string) => (path === "/a.pdf" && aReads++ === 0 ? historyA : []));
+    saveChatMock.mockRejectedValueOnce(new Error("disk full"));
+    const wb = setup();
+    await act(async () => {
+      wb().library.openPath("/a.pdf");
+    });
+    await waitFor(() => expect(wb().assistant.agent.messages.list).toHaveLength(2));
+
+    act(() => {
+      wb().library.openPath("/b.pdf");
+    });
+    await waitFor(() => expect(wb().document.doc?.path).toBe("/b.pdf"));
+    await act(async () => {
+      failB!(new Error("pdf-damaged"));
+    });
+
+    await waitFor(() => {
+      expect(wb().document.doc?.path).toBe("/a.pdf");
+      expect(wb().document.phase).toBe("ready");
+    });
+    expect(wb().assistant.agent.messages.list.map((m) => m.id)).toEqual(["u1", "a1"]);
+  });
 });

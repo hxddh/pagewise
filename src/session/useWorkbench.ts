@@ -110,6 +110,15 @@ export interface Workbench {
   agentHost: ReactNode;
 }
 
+type SwitchOptions = {
+  forceReload?: boolean;
+  silentHotReload?: boolean;
+  /** Reopening A after B failed (45.0): B's error stays up. */
+  keepFileError?: boolean;
+  /** Reopening A after B failed (45.0): A's conversation as it was in memory. */
+  restoreMessages?: PageWiseUIMessage[];
+};
+
 export function useWorkbench(): Workbench {
   const { t, locale } = useI18n();
   const { showToast } = useToast();
@@ -174,7 +183,7 @@ export function useWorkbench(): Workbench {
   const silentLoadRef = useRef(false);
   loadingRef.current = loading || silentLoadRef.current;
   const queuedOpenPathRef = useRef<string | null>(null);
-  const queuedOpenOptionsRef = useRef<{ forceReload?: boolean; silentHotReload?: boolean; keepFileError?: boolean } | undefined>(
+  const queuedOpenOptionsRef = useRef<SwitchOptions | undefined>(
     undefined,
   );
   const notifiedStampRef = useRef<string | null>(null);
@@ -354,7 +363,7 @@ export function useWorkbench(): Workbench {
   }, [recordProgress]);
 
   const switchDocument = useCallback(
-    async (path: string, options?: { forceReload?: boolean; silentHotReload?: boolean; keepFileError?: boolean }) => {
+    async (path: string, options?: SwitchOptions) => {
       if (loadingRef.current) {
         queuedOpenPathRef.current = path;
         queuedOpenOptionsRef.current = options;
@@ -413,9 +422,17 @@ export function useWorkbench(): Workbench {
             // An open the reader asked for meanwhile wins; otherwise A comes back.
             if (!queuedOpenPathRef.current) {
               queuedOpenPathRef.current = prev.path;
-              queuedOpenOptionsRef.current = { keepFileError: true };
+              // A's conversation as it was in memory, not as stored: the save on the way
+              // to B may have failed, and the disk copy would then lose its newest turns.
+              queuedOpenOptionsRef.current = {
+                keepFileError: true,
+                ...(messagesToSave.length > 0 ? { restoreMessages: messagesToSave } : {}),
+              };
             }
             notifiedStampRef.current = null;
+            // The state too, not only the ref: a render while A's save is awaited would copy
+            // B back into the ref, and the queued open would then take B for already open.
+            setDocument(null);
             documentRef.current = null;
             setPhase("switching");
             setChatLoading(true);
@@ -570,6 +587,8 @@ export function useWorkbench(): Workbench {
             }
           }
         }
+
+        if (options?.restoreMessages) messages = options.restoreMessages;
 
         if (controller.signal.aborted) {
           const err = new Error("Document open aborted");
