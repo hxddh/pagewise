@@ -20,6 +20,23 @@ export async function getPdfJs() {
   return pdfjsModule;
 }
 
+/**
+ * Fetches pdf.js once the app is idle after boot (44.0.1). It is kept off the
+ * startup path so the welcome screen paints sooner. Warming it here means the
+ * first document open does not wait for the 0.5 MB download either. Failures
+ * are ignored: `getPdfJs` retries when a document is actually opened.
+ */
+export function warmPdfJs(): void {
+  const run = () => {
+    void getPdfJs().catch(() => {});
+  };
+  if (typeof globalThis.requestIdleCallback === "function") {
+    globalThis.requestIdleCallback(run, { timeout: 2000 });
+  } else {
+    globalThis.setTimeout(run, 500);
+  }
+}
+
 export type { PDFDocumentProxy };
 
 /** Resolve bundled pdf.js support files against the live webview origin (Tauri-safe). */

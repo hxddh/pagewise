@@ -13,8 +13,7 @@
  * Nothing is guessed from a model's name. `resolveCapabilities` answers from
  * what is cached this session; `ensureCapabilities` fetches what it needs first.
  */
-import { deepSeekModelCapabilities } from "@ai-sdk/deepseek";
-import { openaiModelCapabilities } from "@ai-sdk/openai";
+import { deepSeekCatalogEntry, loadCatalogs, openaiCatalogEntry } from "./catalogs";
 import {
   cachedOllamaRunningContext,
   cachedOllamaShow,
@@ -121,7 +120,7 @@ export function usesResponsesApi(connection: Pick<Connection, "kind" | "baseURL"
     return false;
   }
   // Models OpenAI serves on Chat Completions only, as the catalog lists them.
-  const endpoints = openaiModelCapabilities(model.trim())?.endpoints;
+  const endpoints = openaiCatalogEntry(model.trim())?.endpoints as Record<string, unknown> | undefined;
   return !(endpoints && !endpoints.responses && endpoints.chat);
 }
 
@@ -137,7 +136,7 @@ export function openAiCatalog(connection: Pick<Connection, "kind" | "baseURL">, 
   language: CatalogLanguage;
   providerOptions?: Record<string, { support?: unknown }>;
 } | undefined {
-  const endpoints = openaiModelCapabilities(model.trim())?.endpoints as
+  const endpoints = openaiCatalogEntry(model.trim())?.endpoints as
     | Record<string, { operation?: string; capabilities?: CatalogLanguage; providerOptions?: Record<string, { support?: unknown }> }>
     | undefined;
   if (!endpoints) return undefined;
@@ -147,7 +146,7 @@ export function openAiCatalog(connection: Pick<Connection, "kind" | "baseURL">, 
 }
 
 function deepSeekCatalog(model: string): CatalogLanguage | undefined {
-  const endpoints = deepSeekModelCapabilities(model.trim())?.endpoints as Record<string, { capabilities?: CatalogLanguage }> | undefined;
+  const endpoints = deepSeekCatalogEntry(model.trim())?.endpoints as Record<string, { capabilities?: CatalogLanguage }> | undefined;
   return endpoints?.chat?.capabilities;
 }
 
@@ -316,6 +315,7 @@ export async function ensureCapabilities(
   signal?: AbortSignal,
   opts: { fresh?: boolean } = {},
 ): Promise<ModelCapabilities> {
+  if (connection.kind === "openai" || connection.kind === "deepseek") await loadCatalogs();
   try {
     if (connection.kind === "openrouter" && !openRouterListed(connection.id)) {
       await listModels(connection, { signal }).catch(() => undefined);

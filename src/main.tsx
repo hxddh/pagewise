@@ -7,6 +7,7 @@ import { ThemeProvider } from "./hooks/useTheme";
 import { applyWindowMaterial } from "./lib/window-material";
 import { initTitlebar } from "./lib/titlebar";
 import App from "./App";
+import { warmPdfJs } from "./lib/pdf-loader";
 
 installPromiseWithResolversPolyfill();
 void initTitlebar();
@@ -30,3 +31,5 @@ ReactDOM.createRoot(document.getElementById("root") as HTMLElement).render(
     </I18nProvider>
   </React.StrictMode>,
 );
+
+warmPdfJs();

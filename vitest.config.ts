@@ -46,6 +46,7 @@ const only = (files: string[]) => (files.length > 0 ? files : ["__no_tests__"]);
 
 export default defineConfig({
   test: {
+    setupFiles: ["./src/test-setup-catalogs.ts"],
     // A file filter on the command line (`vitest run src/lib/x.test.ts`)
     // still works: each project intersects it with its own list.
     projects: [

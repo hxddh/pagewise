@@ -63,7 +63,7 @@ import {
   takeLookImage,
 } from "./agent-tools/tools/look";
 import { getAgentRunAbortSignal, isTimeoutReason, noteRunTimedOut } from "./agent-abort";
-import { appendRunWarning, lastStepInputTokens, noteOpeningPages, noteRunWarnings, runInputTokens } from "./message-metadata";
+import { appendRunWarning, lastStepInputTokens, noteOpeningPages, noteRunWarnings, runInputTokens } from "./run-metadata";
 
 export {
   createAgentTools,

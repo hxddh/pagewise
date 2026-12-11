@@ -12,7 +12,7 @@
  * Everything goes through the proxy fetch (`fetch.ts`) and is cached for the
  * session per connection. Embedding-only models are left out of lists.
  */
-import { openaiModelCapabilities } from "@ai-sdk/openai";
+import { loadCatalogs, openaiCatalogEntry } from "./catalogs";
 import { modelFetch } from "./fetch";
 import { onConnectionInvalidated } from "./store";
 import type { Connection, ConnectionKind, RoleId } from "./types";
@@ -111,7 +111,7 @@ export function parseOpenAiModels(body: unknown, kind: ConnectionKind): ListedMo
     if (kind === "openai") {
       // The SDK's catalog knows which of OpenAI's models are not language models
       // (embeddings, images, speech, transcription).
-      const endpoints = openaiModelCapabilities(id)?.endpoints as Record<string, { operation?: string }> | undefined;
+      const endpoints = openaiCatalogEntry(id)?.endpoints as Record<string, { operation?: string }> | undefined;
       if (endpoints && !Object.values(endpoints).some((e) => e?.operation === "language")) continue;
     }
     out.push({ id });
@@ -177,7 +177,12 @@ export async function listModels(
       openRouter.set(connection.id, parsed.info);
       models = parsed.models;
     } else {
-      models = parseOpenAiModels(await getJson(connection, `${root(connection)}/models`, { signal, apiKey: opts.apiKey }), connection.kind);
+      const [body] = await Promise.all([
+        getJson(connection, `${root(connection)}/models`, { signal, apiKey: opts.apiKey }),
+        // OpenAI's catalog tells its language models from the rest.
+        connection.kind === "openai" ? loadCatalogs() : undefined,
+      ]);
+      models = parseOpenAiModels(body, connection.kind);
     }
     models.sort((a, b) => a.id.localeCompare(b.id));
     lists.set(connection.id, models);

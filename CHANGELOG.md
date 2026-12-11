@@ -4,6 +4,12 @@ All notable changes to PageWise are documented here. Version numbers follow [Sem
 
 Each round of work takes a new major number: v23 is 23.0.0. The v22 round was the exception — it shipped as 21.1.0–21.1.2 — so there is no 22.0.0 (`docs/RELEASE.md`, "When to release").
 
+## [44.0.1] - 2026-12-11
+
+### Performance
+- Opening the app no longer loads pdf.js, the AI SDK, the OpenAI model catalog or zod before the welcome screen. The AI libraries load when an answer is asked for or a model connection is used. pdf.js is fetched in the background once the app is idle, so it is usually ready before the first document is opened. The JavaScript loaded at startup is 628 KiB, down from 670 KiB, and the app is ready about 30 ms sooner in the perf probe.
+- The startup-size check (`scripts/check-bundle.mjs`) now follows minified imports. It had been missing them, so it neither counted those chunks nor caught the four libraries above being loaded at startup. Its ceiling is now the measured 628 KiB plus about 2% headroom, at 640 KiB.
+
 ## [44.0.0] - 2026-12-11
 
 Model configuration is rebuilt (`docs/MODEL-CONFIG.md`). **Breaking:** settings, keys and the scan model from earlier versions are not read; after updating, the assistant has to be set up again (one screen).
