@@ -4,7 +4,7 @@ All notable changes to PageWise are documented here. Version numbers follow [Sem
 
 Each round of work takes a new major number: v23 is 23.0.0. The v22 round was the exception — it shipped as 21.1.0–21.1.2 — so there is no 22.0.0 (`docs/RELEASE.md`, "When to release").
 
-## [Unreleased]
+## [43.1.0] - 2026-12-11
 
 The v44 round (`docs/reviews/2026-12-11-pagewise-v44-review.md`): claims that contradict the page no longer pass the check, the assistant sees and corrects its whole Record, search finds what a reader types, and dependencies are held where an update would cost more than it gives. No stored data changes shape, so it ships as a minor.
 
