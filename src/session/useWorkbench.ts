@@ -630,9 +630,12 @@ export function useWorkbench(): Workbench {
         }
         setDocument(docCache.get(doc.path) ?? doc);
         // A recompile that lost pages keeps the reader at the end, not page 1 (v31 R-13).
+        // Where the reader went in the fast shell stands: it is not undone when the text arrives.
         const resumeAt = wasReload
           ? Math.min(Math.max(1, rememberedPage), Math.max(1, doc.totalPages))
-          : rememberedPage > 1 && rememberedPage <= doc.totalPages
+          : fastShellMounted
+            ? Math.min(Math.max(1, previewPageRef.current), Math.max(1, doc.totalPages))
+            : rememberedPage > 1 && rememberedPage <= doc.totalPages
             ? rememberedPage
             : 1;
         if (!isSilentHotReload || resumeAt !== previewPageRef.current) {

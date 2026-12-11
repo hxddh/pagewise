@@ -543,11 +543,14 @@ describe("switching to a long document (45.0, S2)", () => {
       expect(wb().document.doc?.path).toBe("/b.pdf");
       expect(wb().document.phase).toBe("ready");
     });
+    // The reader moves on in B before its text is in; that page stands when it arrives.
+    act(() => wb().document.setPage(3));
     await act(async () => {
       finishB!(docB);
     });
     await waitFor(() => expect(wb().document.chatLoading).toBe(false));
     expect(wb().document.doc?.path).toBe("/b.pdf");
+    expect(wb().document.page).toBe(3);
   });
 
   it("reopens A, after saving its conversation, when B fails after its shell went up", async () => {
