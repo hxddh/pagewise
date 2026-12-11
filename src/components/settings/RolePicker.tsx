@@ -50,6 +50,7 @@ export function RolePicker({ role, config, binding, off = false, noneLabel, offL
   // Ollama models already asked about here, so one that answers nothing is not asked again.
   const asked = useRef(new Set<string>());
   const connection = config.connections.find((c) => c.id === connectionId);
+  const settingsKey = JSON.stringify([connection?.headers ?? null, connection?.declared ?? null]);
 
   useEffect(() => {
     if (!connection) return;
@@ -68,9 +69,10 @@ export function RolePicker({ role, config, binding, off = false, noneLabel, offL
     return () => {
       live = false;
     };
-    // The connection's identity changes with every config write; its id and address are what matter.
+    // The connection's identity changes with every config write; its id, address,
+    // headers and declared capabilities are what the list and its tags depend on.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [connection?.id, connection?.baseURL]);
+  }, [connection?.id, connection?.baseURL, settingsKey]);
 
   const current = listing && listing.connectionId === connectionId ? listing : null;
   const recommended = connection ? RECOMMENDED_MODELS[connection.kind][role] : undefined;

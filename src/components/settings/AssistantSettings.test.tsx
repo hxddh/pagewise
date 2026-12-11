@@ -49,7 +49,11 @@ vi.mock("../../model/capabilities", () => ({
   OLLAMA_MIN_CONTEXT: 16_384,
   // Ollama's capabilities are known only once a model is asked about.
   resolveCapabilities: (c: Connection, m: string) =>
-    c.kind === "ollama" ? { ...caps(m), vision: false, sources: { ...caps(m).sources, vision: "default" } } : caps(m),
+    c.kind === "ollama"
+      ? { ...caps(m), vision: false, sources: { ...caps(m).sources, vision: "default" } }
+      : c.declared
+        ? { ...caps(m), vision: c.declared.vision, sources: { ...caps(m).sources, vision: "declared" } }
+        : caps(m),
   ensureCapabilities: async (c: Connection, m: string) => {
     if (c.kind === "ollama") h.probed.push(m);
     return c.kind === "ollama" ? { ...caps(m), sources: { ...caps(m).sources, vision: "ollama" } } : caps(m);
@@ -65,7 +69,7 @@ vi.mock("../../model/connection-test", () => ({
   testImage: async () => "OK",
 }));
 
-const { __resetModelStoreForTests, getModelConfig, loadModelConfig } = await import("../../model/store");
+const { __resetModelStoreForTests, getModelConfig, loadModelConfig, updateConnection } = await import("../../model/store");
 const { AssistantSettings } = await import("./AssistantSettings");
 
 const OPENAI: Connection = { id: "c_openai1", kind: "openai", label: "OpenAI", baseURL: "https://api.openai.com/v1" };
@@ -158,6 +162,18 @@ describe("roles", () => {
     await waitFor(() => expect(h.probed).toContain("late-vl"));
     await waitFor(() => expect((within(list).getByRole("button", { name: /late-vl/ }) as HTMLButtonElement).disabled).toBe(false));
     expect(new Set(h.probed).size).toBe(45);
+  });
+
+  it("re-reads what the models can do when the connection's declared capabilities are saved while the picker is open", async () => {
+    h.models["openai-compatible"] = [{ id: "lab-vl" }];
+    await mount();
+    fireEvent.click(screen.getByRole("button", { name: "settings.changeRole(settings.roleVision)" }));
+    fireEvent.change(screen.getByLabelText("settings.connectionLabel"), { target: { value: COMPAT.id } });
+    const list = await screen.findByRole("list", { name: "settings.modelsOf(Local)" });
+    const row = () => within(list).getByRole("button", { name: /lab-vl/ }) as HTMLButtonElement;
+    await waitFor(() => expect(row().disabled).toBe(true));
+    await updateConnection(COMPAT.id, { declared: { vision: true, tools: true, contextTokens: 32_768, reasoningEfforts: [] } });
+    await waitFor(() => expect(row().disabled).toBe(false));
   });
 
   it("offers 'same as assistant' for quick tasks, which clears the role", async () => {
