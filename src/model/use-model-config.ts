@@ -1,19 +1,25 @@
 /**
  * The model config in React, kept live: re-renders on every change written
- * through `store.ts` and on every key-state change (`keys.ts`). Safe on the
- * cold-boot path — neither module loads the AI SDK.
+ * through `store.ts`, on every key-state change (`keys.ts`) and once the SDK's
+ * model catalogs have loaded (`catalogs.ts`). Safe on the cold-boot path: none
+ * of these modules loads the AI SDK; the catalogs are fetched after the config
+ * is read, and only for a connection that uses one.
  */
 import { useEffect, useSyncExternalStore } from "react";
+import { loadCatalogs, subscribeCatalogs } from "./catalogs";
 import { refreshKeyStates, subscribeKeys } from "./keys";
 import { getModelConfig, loadModelConfig, modelConfigLoaded, subscribeModelConfig } from "./store";
 import type { ModelConfig } from "./types";
 
 let keyRevision = 0;
 const keyListeners = new Set<() => void>();
-subscribeKeys(() => {
+function bump(): void {
   keyRevision += 1;
   for (const fn of keyListeners) fn();
-});
+}
+subscribeKeys(bump);
+// What a model can do is read again once the catalogs arrive.
+subscribeCatalogs(bump);
 
 function subscribeConfig(fn: () => void): () => void {
   return subscribeModelConfig(() => fn());
@@ -37,7 +43,10 @@ export function useModelConfig(): { config: ModelConfig; loaded: boolean; keyRev
   const loaded = useSyncExternalStore(subscribeConfig, modelConfigLoaded, modelConfigLoaded);
   const revision = useSyncExternalStore(subscribeKeyRevision, () => keyRevision, () => keyRevision);
   useEffect(() => {
-    void loadModelConfig().then((c) => refreshKeyStates(c.connections));
+    void loadModelConfig().then((c) => {
+      if (c.connections.some((x) => x.kind === "openai" || x.kind === "deepseek")) void loadCatalogs();
+      return refreshKeyStates(c.connections);
+    });
   }, []);
   return { config, loaded: loaded || config.connections.length > 0, keyRevision: revision };
 }

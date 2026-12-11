@@ -56,12 +56,20 @@ export default defineConfig(async () => ({
           groups: [
             {
               name: "vendor",
-              test: /node_modules[\\/](react|react-dom|react-is|scheduler|tslib|use-sync-external-store|@oxc-project)[\\/]/,
+              // The transform's class-field helpers come in as virtual modules
+              // ("\0@oxc-project+runtime@…/helpers/…"), with no node_modules path:
+              // without the second pattern they landed in whichever chunk used them
+              // first — pdfjs — and every first-party class then imported pdf.js at
+              // boot (44.x; check-bundle.mjs could not see it until then).
+              test: /node_modules[\\/](react|react-dom|react-is|scheduler|tslib|use-sync-external-store|@oxc-project)[\\/]|@oxc-project\+runtime@/,
               priority: 100,
             },
             {
               name: "pdfjs",
-              test: /node_modules[\\/]pdfjs-dist[\\/]/,
+              // Not the `?url` asset modules (worker / renderer URLs): they are two
+              // strings pdf-loader needs eagerly, and inside this group they made the
+              // boot-path pdf chunk statically import all of pdf.js.
+              test: /node_modules[\\/]pdfjs-dist[\\/](?!.*\?url$)/,
               priority: 70,
             },
             {

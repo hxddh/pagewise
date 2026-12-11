@@ -8,11 +8,8 @@ import { prepareHistoryForModel } from "./history-window";
 import { setAgentRunAbortSignal, clearAgentRunAbortSignal, isTimeoutReason, noteRunTimedOut, consumeRunTimedOut } from "./agent-abort";
 import { consumePendingAgentContext } from "./agent-view-context";
 import { buildRuntimeContext } from "./agent-runtime-context";
-import {
-  createUsageMetadataTracker,
-  type PageWiseMessageMetadata,
-  type PageWiseUIMessage,
-} from "./message-metadata";
+import type { PageWiseMessageMetadata, PageWiseUIMessage } from "./message-metadata";
+import { createUsageMetadataTracker } from "./run-metadata";
 
 export interface PagewiseChatTransportOptions<
   CALL_OPTIONS,

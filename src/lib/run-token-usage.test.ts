@@ -5,7 +5,7 @@ import {
   lastStepInputTokens,
   noteRunWarnings,
   runInputTokens,
-} from "./message-metadata";
+} from "./run-metadata";
 import { keepTokensFor } from "./agent";
 
 /**
@@ -65,7 +65,7 @@ describe("step errors are noted locally (42.x)", () => {
       urls.push(String(url));
       return new Response(JSON.stringify({ error: { message: "model overloaded" } }), { status: 400, headers: { "content-type": "application/json" } });
     }));
-    const meta = await import("./message-metadata");
+    const meta = await import("./run-metadata");
     const tracker = meta.createUsageMetadataTracker("m");
     tracker.reset();
     const { createDocAgent } = await import("./agent");

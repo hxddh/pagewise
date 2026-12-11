@@ -1,10 +1,7 @@
 import { describe, expect, it } from "vitest";
 import type { UIMessage } from "ai";
-import {
-  createUsageMetadataTracker,
-  formatDuration,
-  stampMissingFinishedAt,
-} from "./message-metadata";
+import { formatDuration, stampMissingFinishedAt } from "./message-metadata";
+import { createUsageMetadataTracker } from "./run-metadata";
 
 describe("message-metadata", () => {
   it("formats durations", () => {
@@ -158,7 +155,7 @@ describe("stampMissingFinishedAt", () => {
 
 describe("why a run stopped (v35)", () => {
   it("records the finish part's finishReason and stoppedBy", async () => {
-    const { createUsageMetadataTracker } = await import("./message-metadata");
+    const { createUsageMetadataTracker } = await import("./run-metadata");
     const tracker = createUsageMetadataTracker("m");
     tracker.reset();
     tracker.messageMetadata({ part: { type: "start" } });
@@ -171,7 +168,7 @@ describe("why a run stopped (v35)", () => {
 
 describe("what the SDK said it changed (v36)", () => {
   it("keeps each step's warnings with the answer, once each", async () => {
-    const { createUsageMetadataTracker } = await import("./message-metadata");
+    const { createUsageMetadataTracker } = await import("./run-metadata");
     const tracker = createUsageMetadataTracker("m");
     tracker.reset();
     tracker.messageMetadata({ part: { type: "start" } });

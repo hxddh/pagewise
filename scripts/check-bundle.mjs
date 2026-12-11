@@ -60,7 +60,12 @@ const COLD_ENTRY = /^(?:index|vendor)-/;
 const DEFERRED_CHUNKS = /^\.\/(?:ai-sdk|ai-openai|zod|markdown|pdfjs)-/;
 let scanned = 0;
 
-const STATIC_IMPORT_RE = /\bimport\s*(?:[^"'`]+?\s+from\s+)?["'](\.\/[^"']+)["']/g;
+// Minified output writes `import{a as b}from"./x.js"` with no whitespace around
+// `from`; until 44.x this pattern required it, so the closure below stopped at
+// the entry chunks and the leak check never saw what they import (44.0 shipped
+// the AI SDK, its OpenAI package, zod and pdf.js on the cold-boot path).
+// `export{…}from"./x"` re-exports load the target too.
+const STATIC_IMPORT_RE = /\b(?:import|export)\s*(?:[^"'`;]*?\bfrom\s*)?["'](\.\/[^"']+)["']/g;
 const assetCodes = new Map();
 
 for (const file of readdirSync(ASSETS)) {
@@ -113,9 +118,12 @@ for (const file of assetCodes.keys()) {
   }
 }
 
-// Cold-boot JS closure ceiling (41.0): keeps `index-*`, `vendor-*`, and their
-// static helper chunks bounded after deferring locale & export modules (measured ~516 KiB).
-const COLD_BOOT_MAX_BYTES = 580 * 1024;
+// Cold-boot JS closure ceiling: `index-*`, `vendor-*`, and every chunk they
+// statically reach. The old "~516 KiB" figure (41.0) was taken while the import
+// regex missed minified `}from"./x"` imports, so it counted little beyond index
+// and vendor. Re-measured with the fixed regex and no deferred-chunk leaks
+// (44.0.1): 628.1 KiB; the ceiling leaves ~2% headroom so real growth still trips it.
+const COLD_BOOT_MAX_BYTES = 640 * 1024;
 let coldBootBytes = 0;
 for (const file of coldClosure) {
   coldBootBytes += Buffer.byteLength(assetCodes.get(file) ?? "", "utf8");

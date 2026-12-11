@@ -5,6 +5,7 @@
  * (docs/MODEL-CONFIG.md, "Capabilities"); nothing is read from a model's name.
  */
 import { ensureCapabilities, resolveCapabilities } from "../../model/capabilities";
+import { loadCatalogs } from "../../model/catalogs";
 import { RECOMMENDED_MODELS, type ListedModel } from "../../model/discovery";
 import type { CapabilitySource, Connection, ConnectionKind, ModelCapabilities, RoleId } from "../../model/types";
 
@@ -31,6 +32,7 @@ export async function capabilitiesFor(
   models: readonly ListedModel[],
 ): Promise<Map<string, ModelCapabilities>> {
   const out = new Map<string, ModelCapabilities>();
+  if (connection.kind === "openai" || connection.kind === "deepseek") await loadCatalogs();
   if (connection.kind === "ollama") {
     await Promise.all(
       models.slice(0, OLLAMA_SHOW_LIMIT).map(async (m) => {
