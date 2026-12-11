@@ -6,9 +6,9 @@ vi.mock("@tauri-apps/api/core", () => ({
   Channel: class {},
 }));
 
-const { parseModelConfig } = await import("./store");
+const { parseModelConfig, __resetModelStoreForTests } = await import("./store");
 const keys = await import("./keys");
-const { assistantBlock, resolveRole, roleLabel } = await import("./roles");
+const { assistantBlock, ensureRole, resolveRole, roleLabel } = await import("./roles");
 
 const openai = { id: "c_openai01", kind: "openai", label: "OpenAI", baseURL: "https://api.openai.com/v1" };
 const compat = {
@@ -25,6 +25,22 @@ const config = (roles: Record<string, unknown>) =>
 beforeEach(() => {
   os.has = false;
   keys.__resetKeysForTests();
+});
+
+describe("ensureRole", () => {
+  it("asks the OS store about the key before answering, so a stored key never reads as missing at launch", async () => {
+    os.has = true;
+    const seeing = { ...compat, declared: { ...compat.declared, vision: true } };
+    __resetModelStoreForTests({
+      version: 1,
+      connections: [seeing],
+      roles: { assistant: null, vision: { connection: seeing.id, model: "lab-vl" }, quick: null },
+    });
+    expect(keys.keyStateKnown(seeing as never)).toBe(false);
+    const role = await ensureRole("vision");
+    expect(role?.model).toBe("lab-vl");
+    expect(keys.keyState(role!.connection)).toBe("stored");
+  });
 });
 
 describe("resolveRole", () => {

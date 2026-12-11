@@ -7,7 +7,7 @@
  * - `quick: null` → the assistant model (at its lowest reasoning level, policy.ts).
  */
 import { ensureCapabilities, resolveCapabilities } from "./capabilities";
-import { keyState } from "./keys";
+import { keyState, keyStateKnown, refreshKeyState } from "./keys";
 import { getModelConfig, loadModelConfig } from "./store";
 import { VISION_OFF, type Connection, type ModelConfig, type ModelCapabilities, type ResolvedRole, type RoleBinding, type RoleId } from "./types";
 
@@ -43,15 +43,21 @@ export function resolveRole(role: RoleId, config: ModelConfig = getModelConfig()
 }
 
 /**
- * `resolveRole` after reading the config and fetching what the capabilities
- * need (OpenRouter's list, Ollama's show/ps; `fresh` asks Ollama's ps again).
+ * `resolveRole` after reading the config, fetching what the capabilities need
+ * (OpenRouter's list, Ollama's show/ps; `fresh` asks Ollama's ps again) and
+ * hearing from the OS store whether the connection has a key, so a caller's
+ * `keyState` check never reads "missing" only because the store has not
+ * answered yet (a scan sweep that starts at launch).
  */
 export async function ensureRole(role: RoleId, signal?: AbortSignal, opts: { fresh?: boolean } = {}): Promise<ResolvedRole | null> {
   const config = await loadModelConfig();
   const binding = bindingFor(role, config);
   const connection = connectionOf(binding, config);
   if (!binding || !connection) return null;
-  const capabilities = await ensureCapabilities(connection, binding.model, signal, opts);
+  const [capabilities] = await Promise.all([
+    ensureCapabilities(connection, binding.model, signal, opts),
+    keyStateKnown(connection) ? null : refreshKeyState(connection),
+  ]);
   return resolved(role, config, () => capabilities);
 }
 
