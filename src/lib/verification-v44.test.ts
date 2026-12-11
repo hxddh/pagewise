@@ -272,3 +272,22 @@ describe("a figure put in the wrong year in prose (v44 P1-4a)", () => {
     expect(u("租金为10至15万元。", "租金为10万元至15万元。")).toEqual([]);
   });
 });
+
+describe("role swaps in ownership and across languages (v44 P2-2)", () => {
+  it("flags the other party as owner, and a Chinese claim naming the other party", () => {
+    expect(against("The Licensee owns all IP.", "The Licensor owns all IP.")).toEqual(["role swap: licensee vs licensor"]);
+    expect(against("买方承担运费。", "All shipping costs are borne by the Seller.")).toEqual(["role swap: buyer vs seller"]);
+    expect(against("The Buyer pays the freight.", "运费由卖方承担。")).toHaveLength(1);
+    expect(against("承租人支付维修费用。", "The Landlord shall pay for all repairs.")).toHaveLength(1);
+  });
+
+  it("passes the same party in either language, another object, or both parties", () => {
+    expect(against("The Licensor owns all IP.", "The Licensor owns all IP.")).toEqual([]);
+    expect(against("卖方承担运费。", "All shipping costs are borne by the Seller.")).toEqual([]);
+    expect(against("The Seller pays the freight.", "运费由卖方承担。")).toEqual([]);
+    expect(against("许可方拥有全部知识产权。", "The Licensor owns all intellectual property.")).toEqual([]);
+    expect(against("The Licensee owns its own data.", "The Licensor owns all IP in the Software.")).toEqual([]);
+    expect(against("The Licensor owns the Software and the Licensee owns its data.", "The Licensor owns the Software.")).toEqual([]);
+    expect(against("Title passes to the Buyer on payment.", "The Seller retains title until the Buyer pays in full.")).toEqual([]);
+  });
+});

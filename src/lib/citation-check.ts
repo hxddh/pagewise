@@ -597,20 +597,85 @@ function isActiveObligationSubject(text: string, role: string): boolean {
   );
 }
 
-/** Catch active-voice obligation swaps between binary contractual counterparties (42.0). */
+/**
+ * The Chinese name of a Latin role and back (v44): a Chinese answer about an
+ * English contract says 买方 for "the Buyer". Only names with one reading.
+ */
+const ROLE_TRANSLATIONS: Readonly<Record<string, readonly string[]>> = {
+  buyer: ["买方"],
+  seller: ["卖方"],
+  purchaser: ["采购方"],
+  supplier: ["供应方"],
+  licensor: ["许可方"],
+  licensee: ["被许可方"],
+  lessor: ["出租人", "出租方"],
+  lessee: ["承租人", "承租方"],
+  landlord: ["出租人", "出租方"],
+  tenant: ["承租人", "承租方"],
+  borrower: ["借款人"],
+  lender: ["贷款人"],
+  assignor: ["转让方"],
+  assignee: ["受让方"],
+  "party a": ["甲方"],
+  "party b": ["乙方"],
+};
+function roleNames(role: string): string[] {
+  const out = [role, ...(ROLE_TRANSLATIONS[role] ?? [])];
+  for (const [latin, zh] of Object.entries(ROLE_TRANSLATIONS)) if (zh.includes(role)) out.push(latin);
+  return [...new Set(out)];
+}
+function anyActive(text: string, role: string): boolean {
+  return roleNames(role).some((name) => isActiveObligationSubject(text, name));
+}
+
+/** A party that owns or holds title (v44): "The Licensor owns all IP", 许可方享有…知识产权. */
+function ownsAfter(text: string, role: string): string | null {
+  const r = roleRe(role);
+  const m = /[\u4e00-\u9fff]/.test(role)
+    ? new RegExp(`${r}(?:[（(][^）)]{1,12}[）)])?\\s*(?:拥有|享有|保留)([^，。；;]{1,24})`).exec(text)
+    : new RegExp(
+        `\\b${r}\\b(?:\\s*\\([^)]{1,18}\\))?\\s+(?:(?:solely\\s+|exclusively\\s+)?owns|retains\\s+(?:all\\s+)?(?:ownership|title|rights?)|holds\\s+(?:all\\s+)?(?:title|ownership)|is\\s+the\\s+(?:sole\\s+|exclusive\\s+)?owner)\\b([^.;,]{1,60})`,
+        "i",
+      ).exec(text);
+  return m ? m[1]! : null;
+}
+
+/** Whether two owned objects share a word (v44): "all IP" / "all IP in the Software". */
+function sameObject(a: string, b: string): boolean {
+  if (/[\u4e00-\u9fff]/.test(a + b)) {
+    for (let i = 0; i + 2 <= a.length; i += 1) if (/^[\u4e00-\u9fff]{2}$/.test(a.slice(i, i + 2)) && b.includes(a.slice(i, i + 2))) return true;
+    return false;
+  }
+  const bw = latinWords(b).filter((w) => w.length >= 2 && !AUX_WORDS.has(w) && w !== "all");
+  return latinWords(a).some((w) => w.length >= 2 && !AUX_WORDS.has(w) && w !== "all" && bw.some((x) => sameStem(w, x)));
+}
+
+/** Catch active-voice obligation swaps between binary contractual counterparties (42.0; v44: across languages, and ownership). */
 function roleSwapMismatch(claim: string, passage: string, quote: string | null | undefined): string[] {
   const local = localClauseAroundQuote(passage, quote);
   const normClaim = claim.normalize("NFKC");
   const normLocal = local.normalize("NFKC");
   for (const [a, b] of ROLE_PAIRS) {
-    const pA = isActiveObligationSubject(normLocal, a);
-    const pB = isActiveObligationSubject(normLocal, b);
+    const pA = anyActive(normLocal, a);
+    const pB = anyActive(normLocal, b);
     if (pA === pB) continue;
-    const cA = isActiveObligationSubject(normClaim, a);
-    const cB = isActiveObligationSubject(normClaim, b);
+    const cA = anyActive(normClaim, a);
+    const cB = anyActive(normClaim, b);
     if (cA === cB) continue;
     if (pA && cB) return [`role swap: ${b} vs ${a}`];
     if (pB && cA) return [`role swap: ${a} vs ${b}`];
+  }
+  // v44: who owns, held to the same object — "The Licensee owns all IP" over "The Licensor owns all IP".
+  for (const [a, b] of ROLE_PAIRS) {
+    const own = (text: string, role: string) => roleNames(role).map((n) => ownsAfter(text, n)).find((x) => x !== null) ?? null;
+    const pA = own(normLocal, a);
+    const pB = own(normLocal, b);
+    if ((pA === null) === (pB === null)) continue;
+    const cA = own(normClaim, a);
+    const cB = own(normClaim, b);
+    if ((cA === null) === (cB === null)) continue;
+    if (pA !== null && cB !== null && sameObject(cB, pA)) return [`role swap: ${b} vs ${a}`];
+    if (pB !== null && cA !== null && sameObject(cA, pB)) return [`role swap: ${a} vs ${b}`];
   }
   return [];
 }
