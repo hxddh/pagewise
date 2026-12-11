@@ -1,21 +1,19 @@
 //! Model requests, sent from Rust so the API key never reaches the webview (39.0).
 //!
-//! Until 39.0 the webview fetched the provider itself: `get_api_key` handed it
-//! the key, the AI SDK put it in a header, and the CSP allowed `https:` to
-//! anywhere. A script that ran in the page could read the key and send it to
-//! any host. Now the webview hands this module the request it would have sent,
-//! without credentials, and:
+//! The webview hands this module the request it would have sent, without
+//! credentials, and the id of the connection it is for (v45,
+//! `docs/MODEL-CONFIG.md`). Then:
 //!
-//!   - the key is looked up here (the OS store, or the plaintext mirror in
-//!     `settings.json` where the store refused it), and added only when the
-//!     URL's origin is the configured base URL's for that provider — the
-//!     built-in endpoint, or the endpoint the reader set in Settings. Any other
-//!     URL gets no key. Ollama never gets one;
-//!   - credential headers the webview sent are dropped first, so nothing it
-//!     names reaches a host the key is not for (a key the reader has typed but
-//!     not saved yet is passed separately and goes only to the request it
-//!     came with: the page holds it already, and a new custom endpoint has no
-//!     saved address to check it against);
+//!   - the connection's `kind` and `baseURL` are read from `models.json`
+//!     (`models.connections[]`); an unknown connection is refused, and so is
+//!     any URL whose origin is not the `baseURL`'s, or that names a metadata
+//!     or link-local host;
+//!   - credential headers the webview sent are dropped, and a key is added
+//!     here or not at all: never for `ollama`; a session-only or typed test
+//!     key (`apiKey`) for the configured origin; else the stored key, only
+//!     when the configured origin is still the one it was saved for — if the
+//!     base URL moved to another origin, the request is refused so the reader
+//!     enters the key again;
 //!   - the response goes back through a channel: status and headers first, so
 //!     an error body still reaches `llm-errors.ts` (a 4xx/5xx is a response,
 //!     not an error), then the body as it arrives, then an end or an error;
@@ -50,24 +48,7 @@ const CONNECT_TIMEOUT: Duration = Duration::from_secs(30);
 /// A model response is text; anything past this is not one.
 const MAX_RESPONSE_BYTES: u64 = 64 * 1024 * 1024;
 const MAX_REQUEST_BYTES: usize = 64 * 1024 * 1024;
-/// Unsaved typed-key connection tests may only send tiny LLM probe payloads
-/// and receive small responses (blocks arbitrary 64 MiB SSRF/exfiltration, 41.0).
-const MAX_PROBE_REQUEST_BYTES: usize = 16 * 1024;
-const MAX_PROBE_RESPONSE_BYTES: u64 = 1024 * 1024;
 const READ_BUF_BYTES: usize = 16 * 1024;
-
-/// The endpoints the built-in providers use when the reader has not set one
-/// (`PROVIDER_PRESETS` in `src/lib/types.ts`). Ollama is absent: it takes no key.
-fn preset_base_url(provider: &str) -> Option<&'static str> {
-    match provider {
-        "openai" => Some("https://api.openai.com/v1"),
-        "deepseek" => Some("https://api.deepseek.com"),
-        "openrouter" => Some("https://openrouter.ai/api/v1"),
-        _ => None,
-    }
-}
-
-const KNOWN_PROVIDERS: &[&str] = &["openai", "deepseek", "openrouter", "ollama", "custom"];
 
 /// Headers the webview may not set: credentials (the key is added here or not
 /// at all), and the ones the HTTP client owns.
@@ -92,45 +73,29 @@ const DROPPED_HEADERS: &[&str] = &[
 /// system proxy (Clash, VPN) takes effect without restarting the app (40.0).
 const PROXY_REFRESH_EVERY: Duration = Duration::from_secs(5);
 
-/// Which addresses a connection may go to (43).
+/// Which addresses a connection may go to (43): everything but link-local and
+/// cloud-metadata addresses. A configured endpoint may be loopback or on the
+/// LAN (Ollama, LM Studio, a self-hosted gateway), so those stay reachable.
 ///
 /// The addresses are vetted where ureq resolves them — in the agent's own
 /// resolver — so the address checked is the address connected to. Until 43 a
 /// separate lookup was checked first and ureq looked the name up again, which
 /// a DNS answer that changed in between (rebinding) walked straight past; and
 /// a failed check-lookup let the request through.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-enum IpPolicy {
-    /// Everything but link-local and cloud-metadata addresses. The reader's
-    /// configured endpoint may be loopback or on the LAN (Ollama, LM Studio, a
-    /// self-hosted gateway), so those stay reachable.
-    NoMetadata,
-    /// Public addresses only: an unsaved connection-test probe, whose host the
-    /// webview names freely, must not reach the reader's machine or LAN.
-    PublicOnly,
+fn ip_allowed(ip: std::net::IpAddr) -> bool {
+    !is_blocked_ip(ip)
 }
 
-impl IpPolicy {
-    fn allows(self, ip: std::net::IpAddr) -> bool {
-        match self {
-            IpPolicy::NoMetadata => !is_blocked_ip(ip),
-            IpPolicy::PublicOnly => !is_blocked_ip(ip) && !is_non_public_ip(ip),
-        }
-    }
-}
-
-/// ureq's own resolver, keeping only the addresses `policy` allows; none left
+/// ureq's own resolver, keeping only the addresses `ip_allowed` allows; none left
 /// is an error (fail closed), as is a failed lookup.
 ///
 /// With a proxy configured ureq does not resolve the target at all — the proxy
 /// does — and only the proxy's own address comes through here (it is
-/// typically loopback, which `NoMetadata` allows). That avoids a local lookup
+/// typically loopback, which is allowed). That avoids a local lookup
 /// that could stall or leak the name where DNS is only reachable through the
 /// proxy.
 #[derive(Debug)]
-struct VettedResolver {
-    policy: IpPolicy,
-}
+struct VettedResolver;
 
 impl ureq::unversioned::resolver::Resolver for VettedResolver {
     fn resolve(
@@ -142,7 +107,7 @@ impl ureq::unversioned::resolver::Resolver for VettedResolver {
         let found = ureq::unversioned::resolver::DefaultResolver::default()
             .resolve(uri, config, timeout)?;
         let mut kept = self.empty();
-        for addr in found.iter().filter(|a| self.policy.allows(a.ip())) {
+        for addr in found.iter().filter(|a| ip_allowed(a.ip())) {
             kept.push(*addr);
         }
         if kept.is_empty() {
@@ -165,31 +130,21 @@ struct CachedProxyAgent {
 static PROXY_CACHE: LazyLock<Mutex<Option<CachedProxyAgent>>> = LazyLock::new(|| Mutex::new(None));
 
 /// For loopback and bypassed hosts: never through a proxy.
-static DIRECT: LazyLock<ureq::Agent> = LazyLock::new(|| agent_with(None, IpPolicy::NoMetadata));
-/// Direct, for connection-test probes: public addresses only.
-static DIRECT_PUBLIC: LazyLock<ureq::Agent> =
-    LazyLock::new(|| agent_with(None, IpPolicy::PublicOnly));
-
-fn direct(policy: IpPolicy) -> ureq::Agent {
-    match policy {
-        IpPolicy::NoMetadata => DIRECT.clone(),
-        IpPolicy::PublicOnly => DIRECT_PUBLIC.clone(),
-    }
-}
+static DIRECT: LazyLock<ureq::Agent> = LazyLock::new(|| agent_with(None));
 
 /// The agent for `url`: direct for loopback and bypassed hosts, else through
 /// the configured proxy.
-fn agent_for(url: &Uri, policy: IpPolicy) -> ureq::Agent {
+fn agent_for(url: &Uri) -> ureq::Agent {
     let host = url.host().unwrap_or("");
     if crate::system_proxy::is_loopback(host) {
-        return direct(policy);
+        return DIRECT.clone();
     }
     {
         let cache = PROXY_CACHE.lock().unwrap_or_else(|p| p.into_inner());
         if let Some(c) = cache.as_ref() {
             if c.checked_at.elapsed() < PROXY_REFRESH_EVERY {
                 if crate::system_proxy::is_bypassed(host, &c.bypass) {
-                    return direct(policy);
+                    return DIRECT.clone();
                 }
                 return c.agent.clone();
             }
@@ -210,7 +165,7 @@ fn agent_for(url: &Uri, policy: IpPolicy) -> ureq::Agent {
             checked_at: std::time::Instant::now(),
             key: resolved.key,
             agent: if has_proxy {
-                agent_with(resolved.proxy, IpPolicy::NoMetadata)
+                agent_with(resolved.proxy)
             } else {
                 DIRECT.clone()
             },
@@ -219,16 +174,16 @@ fn agent_for(url: &Uri, policy: IpPolicy) -> ureq::Agent {
     }
     if let Some(c) = cache.as_ref() {
         if crate::system_proxy::is_bypassed(host, &c.bypass) {
-            return direct(policy);
+            return DIRECT.clone();
         }
         if c.agent.config().proxy().is_some() {
             return c.agent.clone();
         }
     }
-    direct(policy)
+    DIRECT.clone()
 }
 
-fn agent_with(proxy: Option<ureq::Proxy>, policy: IpPolicy) -> ureq::Agent {
+fn agent_with(proxy: Option<ureq::Proxy>) -> ureq::Agent {
     let tls = ureq::tls::TlsConfig::builder()
         .root_certs(ureq::tls::RootCerts::PlatformVerifier)
         .build();
@@ -249,7 +204,7 @@ fn agent_with(proxy: Option<ureq::Proxy>, policy: IpPolicy) -> ureq::Agent {
     ureq::Agent::with_parts(
         config,
         ureq::unversioned::transport::DefaultConnector::new(),
-        VettedResolver { policy },
+        VettedResolver,
     )
 }
 
@@ -263,9 +218,10 @@ pub struct ModelRequest {
     #[serde(default)]
     headers: Vec<(String, String)>,
     body: Option<String>,
-    provider: String,
-    /// A key the reader typed and has not saved (a connection test), or the
-    /// plaintext mirror the webview already holds. Never the stored key.
+    /// The `Connection.id` in `models.json` this request is for.
+    connection: String,
+    /// A key held for this session only (the OS store refused it), or one
+    /// typed for a test. Never the stored key, which is added here.
     api_key: Option<String>,
 }
 
@@ -298,6 +254,18 @@ fn origin(uri: &Uri) -> Option<(String, String, u16)> {
     Some((scheme, host, uri.port_u16().unwrap_or(default_port)))
 }
 
+/// The origin of a base URL as `scheme://host:port` (IPv6 hosts in brackets),
+/// the form a key's bound origin is stored in; None unless http or https.
+pub(crate) fn origin_of(base: &str) -> Option<String> {
+    let uri = base.trim().parse::<Uri>().ok()?;
+    let (scheme, host, port) = origin(&uri)?;
+    Some(if host.contains(':') {
+        format!("{scheme}://[{host}]:{port}")
+    } else {
+        format!("{scheme}://{host}:{port}")
+    })
+}
+
 fn same_origin(url: &Uri, base: &str) -> bool {
     let base = base.trim();
     if base.is_empty() {
@@ -310,26 +278,6 @@ fn same_origin(url: &Uri, base: &str) -> bool {
         (Some(a), Some(b)) => a == b,
         _ => false,
     }
-}
-
-/// Whether the stored key for `provider` may go to `url` (40.0):
-/// - `ollama` never gets a key;
-/// - built-in providers (`openai`, `deepseek`, `openrouter`) allow either the
-///   origin explicitly bound in the Rust-only vault (`bound_base`) or the
-///   built-in official preset when no custom origin was bound in the vault;
-/// - `custom` allows only its vault-bound origin.
-///
-/// An attacker rewriting `settings.json` can never redirect a stored key.
-fn key_allowed_for(url: &Uri, provider: &str, bound_base: Option<&str>) -> bool {
-    if provider == "ollama" {
-        return false;
-    }
-    let base = bound_base
-        .map(str::trim)
-        .filter(|b| !b.is_empty())
-        .or_else(|| preset_base_url(provider));
-    let Some(base) = base else { return false };
-    same_origin(url, base)
 }
 
 /// The IPv4 address an IPv6 address carries, for the transition formats that
@@ -386,42 +334,6 @@ fn is_blocked_ip(ip: std::net::IpAddr) -> bool {
     }
 }
 
-/// Loopback, private (RFC 1918, CGNAT, ULA), link-local, broadcast,
-/// multicast, documentation and other non-routable addresses — anything that
-/// is not plainly a host on the public internet (43).
-fn is_non_public_ip(ip: std::net::IpAddr) -> bool {
-    match ip {
-        std::net::IpAddr::V4(v4) => {
-            let o = v4.octets();
-            v4.is_loopback()
-                || v4.is_private()
-                || v4.is_link_local()
-                || v4.is_unspecified()
-                || v4.is_broadcast()
-                || v4.is_multicast()
-                || v4.is_documentation()
-                || o[0] == 0
-                || (o[0] == 100 && (o[1] & 0xc0) == 64) // 100.64.0.0/10 CGNAT
-                || (o[0] == 192 && o[1] == 0 && o[2] == 0) // 192.0.0.0/24
-                || (o[0] == 198 && (o[1] & 0xfe) == 18) // 198.18.0.0/15 benchmarking
-                || o[0] >= 240
-        }
-        std::net::IpAddr::V6(v6) => {
-            if let Some(v4) = embedded_ipv4(v6) {
-                return is_non_public_ip(std::net::IpAddr::V4(v4));
-            }
-            let s = v6.segments();
-            v6.is_loopback()
-                || v6.is_unspecified()
-                || v6.is_multicast()
-                || (s[0] & 0xfe00) == 0xfc00 // fc00::/7 ULA
-                || (s[0] & 0xffc0) == 0xfe80 // fe80::/10 link-local
-                || (s[0] & 0xffc0) == 0xfec0 // fec0::/10 site-local (deprecated)
-                || (s[0] == 0x2001 && s[1] == 0x0db8) // documentation
-        }
-    }
-}
-
 /// Block link-local and cloud-metadata hosts unconditionally (AWS/GCP/Azure/Alibaba/Oracle IMDS).
 fn is_metadata_or_link_local(host: &str) -> bool {
     let h = host
@@ -441,295 +353,118 @@ fn is_metadata_or_link_local(host: &str) -> bool {
 }
 
 /// A host the webview named, checked as written: an IP literal against
-/// `policy`, a name for the names that mean this machine or a metadata
-/// service. Names are vetted again where they resolve (`VettedResolver`) when
-/// PageWise resolves them; through a proxy, this is all that can be checked.
-fn host_literal_allowed(host: &str, policy: IpPolicy) -> bool {
-    if is_metadata_or_link_local(host) {
-        return false;
-    }
-    let h = host
-        .trim_start_matches('[')
-        .trim_end_matches(']')
-        .to_ascii_lowercase();
-    if let Ok(ip) = h.parse::<std::net::IpAddr>() {
-        return policy.allows(ip);
-    }
-    policy == IpPolicy::NoMetadata
-        || !(h == "localhost" || h.ends_with(".localhost") || h.ends_with(".local"))
+/// `ip_allowed`, a name for the names of metadata services. Names are vetted
+/// again where they resolve (`VettedResolver`) when PageWise resolves them;
+/// through a proxy, this is all that can be checked.
+fn host_literal_allowed(host: &str) -> bool {
+    !is_metadata_or_link_local(host)
 }
 
-/// Whether `model_request` may contact `url` at all (blocks arbitrary SSRF and
-/// exfiltration outside configured provider endpoints, 40.0/41.0).
-fn target_allowed_for(
-    url: &Uri,
-    provider: &str,
-    bound_base: Option<&str>,
-    configured_base: Option<&str>,
-) -> bool {
-    let host = url.host().unwrap_or("");
-    if is_metadata_or_link_local(host) {
-        return false;
-    }
-    if provider == "ollama" {
-        if crate::system_proxy::is_loopback(host) {
-            return true;
-        }
-        return configured_base.is_some_and(|b| same_origin(url, b));
-    }
-    if preset_base_url(provider).is_some_and(|b| same_origin(url, b)) {
-        return true;
-    }
-    if bound_base.is_some_and(|b| same_origin(url, b)) {
-        return true;
-    }
-    configured_base.is_some_and(|b| same_origin(url, b))
+/// The connection kinds `models.json` may name (`ConnectionKind` in
+/// `src/model/types.ts`).
+const CONNECTION_KINDS: &[&str] = &[
+    "openai",
+    "deepseek",
+    "openrouter",
+    "ollama",
+    "openai-compatible",
+];
+
+/// What this module needs from one entry of `models.connections[]`.
+#[derive(Debug, Clone, PartialEq, Eq)]
+struct ConnectionTarget {
+    kind: String,
+    base_url: String,
 }
 
-/// Ollama's default local endpoint: the one non-public origin a typed-key
-/// probe may reach (a local OpenAI-compatible server on the default port).
-fn is_local_ollama_default(url: &Uri) -> bool {
-    let host = url
-        .host()
-        .unwrap_or("")
-        .trim_start_matches('[')
-        .trim_end_matches(']');
-    matches!(host, "localhost" | "127.0.0.1" | "::1") && url.port_u16() == Some(11434)
+/// The connection `id` in the parsed `models.json`, or why there is none.
+fn find_connection(root: &serde_json::Value, id: &str) -> Result<ConnectionTarget, String> {
+    let unknown = || format!("Unknown connection: {id}");
+    let entry = root
+        .get("models")
+        .and_then(|m| m.get("connections"))
+        .and_then(|c| c.as_array())
+        .and_then(|list| {
+            list.iter()
+                .find(|c| c.get("id").and_then(|v| v.as_str()) == Some(id))
+        })
+        .ok_or_else(unknown)?;
+    let kind = entry
+        .get("kind")
+        .and_then(|v| v.as_str())
+        .filter(|k| CONNECTION_KINDS.contains(k))
+        .ok_or_else(unknown)?;
+    let base_url = entry
+        .get("baseURL")
+        .and_then(|v| v.as_str())
+        .map(str::trim)
+        .filter(|b| origin_of(b).is_some())
+        .ok_or_else(|| format!("Connection {id} has no usable base URL"))?;
+    Ok(ConnectionTarget {
+        kind: kind.to_string(),
+        base_url: base_url.to_string(),
+    })
 }
 
-/// A narrow unsaved connection-test probe (41.0, tightened in 43).
-///
-/// This is the one path where the webview names a host the reader has not
-/// saved and a typed key goes with it, so it must not become a way for a
-/// script in the webview to reach the reader's own machine or LAN (router
-/// admin pages, local services) with a request body of its choosing:
-///
-///   - tiny payload (`<= 16 KiB`) and a standard LLM API path: `GET …/models`,
-///     or `POST …/chat/completions` / `…/responses` (the Settings connection
-///     test sends a one-line prompt);
-///   - public addresses only — checked on the literal host here and on every
-///     address the name resolves to when it connects (`IpPolicy::PublicOnly`),
-///     except Ollama's default `localhost:11434`. A LAN or loopback endpoint
-///     works once it is saved in Settings: it is then the configured origin
-///     and never reaches this function.
-fn is_connection_probe(url: &Uri, request: &ModelRequest) -> bool {
-    let host = url.host().unwrap_or("");
-    if is_metadata_or_link_local(host) {
-        return false;
-    }
-    if request.body.as_ref().map_or(0, String::len) > MAX_PROBE_REQUEST_BYTES {
-        return false;
-    }
-    if !is_local_ollama_default(url) && !host_literal_allowed(host, IpPolicy::PublicOnly) {
-        return false;
-    }
-    let path = url.path().trim_end_matches('/').to_ascii_lowercase();
-    match request.method.as_str() {
-        "GET" => path.ends_with("/models"),
-        "POST" => path.ends_with("/chat/completions") || path.ends_with("/responses"),
-        _ => false,
-    }
+/// `models.json` in the app data directory, read fresh for every request so
+/// a base URL changed in Settings applies at once.
+fn read_connection(app: &AppHandle, id: &str) -> Result<ConnectionTarget, String> {
+    let unknown = || format!("Unknown connection: {id}");
+    let dir = app.path().app_data_dir().map_err(|_| unknown())?;
+    let text = std::fs::read_to_string(dir.join("models.json")).map_err(|_| unknown())?;
+    let root: serde_json::Value = serde_json::from_str(&text).map_err(|_| unknown())?;
+    find_connection(&root, id)
 }
 
-/// The address policy for a request: public-only for a probe (bar Ollama's
-/// default local port), else everything but metadata and link-local.
-fn probe_policy(url: &Uri) -> IpPolicy {
-    if is_local_ollama_default(url) {
-        IpPolicy::NoMetadata
-    } else {
-        IpPolicy::PublicOnly
-    }
-}
-
-/// The `llm` object of `settings.json` (`src/lib/settings.ts`, v3 or older).
-fn llm_settings(app: &AppHandle) -> Option<serde_json::Value> {
-    let dir = app.path().app_data_dir().ok()?;
-    let text = std::fs::read_to_string(dir.join("settings.json")).ok()?;
-    let mut root: serde_json::Value = serde_json::from_str(&text).ok()?;
-    Some(root.get_mut("llm")?.take())
-}
-
-/// The base URL the reader set for `provider`, if any.
-fn configured_base_url(llm: Option<&serde_json::Value>, provider: &str) -> Option<String> {
-    let llm = llm?;
-    let profile = llm.get("profiles").and_then(|p| p.get(provider));
-    let base = match profile {
-        Some(p) => p.get("baseURL"),
-        // v1: one flat object for the active provider.
-        None if llm.get("provider").and_then(|p| p.as_str()) == Some(provider) => {
-            llm.get("baseURL")
-        }
-        None => None,
-    };
-    base.and_then(|b| b.as_str()).map(str::to_string)
-}
-
-/// Where the key lives, read in the order `settings.ts` `loadApiKey` reads it:
-/// a plaintext mirror on disk, then "removed" (a `null` mirror or
-/// `keyStored: false`), then the OS store.
-enum KeySource {
-    Mirror(String),
-    Removed,
-    Store,
-}
-
-fn key_source(llm: Option<&serde_json::Value>, provider: &str) -> KeySource {
-    let Some(llm) = llm else {
-        return KeySource::Store;
-    };
-    let mirror = llm
-        .get("keys")
-        .and_then(|k| k.get(provider))
-        .or_else(|| llm.get("apiKeys").and_then(|k| k.get(provider)));
-    match mirror {
-        Some(serde_json::Value::String(s)) if !s.trim().is_empty() => {
-            return KeySource::Mirror(s.trim().to_string())
-        }
-        Some(serde_json::Value::Null) => return KeySource::Removed,
-        _ => {}
-    }
-    if llm
-        .get("keyStored")
-        .and_then(|k| k.get(provider))
-        .and_then(|v| v.as_bool())
-        == Some(false)
-    {
-        return KeySource::Removed;
-    }
-    KeySource::Store
-}
-
+/// A key value that can go in a header: not empty, not the placeholder, short
+/// enough, and visible ASCII only.
 fn usable_key(key: &str) -> Option<String> {
     let key = key.trim();
     let usable = !key.is_empty()
         && key != secrets::STORED_KEY_PLACEHOLDER
-        && key.len() <= 2048
+        && key.len() <= secrets::MAX_API_KEY_BYTES
         && key.bytes().all(|b| (0x21..0x7f).contains(&b));
     usable.then(|| key.to_string())
 }
 
-/// A key typed with this request (never for Ollama), sent only to an allowed
-/// endpoint or a tiny unsaved connection-test probe.
-fn typed_key(request: &ModelRequest) -> Option<String> {
-    if request.provider == "ollama" {
-        return None;
-    }
-    request.api_key.as_deref().and_then(usable_key)
-}
+const NOT_CONFIGURED_ORIGIN: &str = "URL does not match the connection's configured endpoint";
+const KEY_BOUND_ELSEWHERE: &str = "API key is bound to a different endpoint — re-enter your API key in Settings to authorize this endpoint";
 
-struct ResolvedTarget {
-    key: Option<String>,
-    response_limit: u64,
-    /// Which addresses the connection may go to.
-    policy: IpPolicy,
-}
-
-/// Validate the target origin and resolve the key to send with this request, or None.
+/// Whether `url` may be contacted for `connection`, and the key to send with
+/// it. `stored` is asked only when the stored key could be used.
+///
+/// 1. Metadata and link-local hosts: refused.
+/// 2. Not the origin of the connection's configured `baseURL`: refused.
+/// 3. `ollama`: no key, ever.
+/// 4. A session or typed key (`apiKey`): sent (the target is the configured origin).
+/// 5. The stored key: sent only when its bound origin is the target's; when the
+///    configured origin is not the bound one, refused so the UI asks for the
+///    key again. No key at all: sent without one.
 fn resolve_key(
-    app: &AppHandle,
-    request: &ModelRequest,
+    connection: &ConnectionTarget,
     url: &Uri,
-) -> Result<ResolvedTarget, String> {
+    api_key: Option<&str>,
+    stored: impl FnOnce() -> Result<Option<secrets::StoredKey>, String>,
+) -> Result<Option<String>, String> {
     if is_metadata_or_link_local(url.host().unwrap_or("")) {
-        return Err("URL does not match the configured provider endpoint".to_string());
+        return Err(NOT_CONFIGURED_ORIGIN.to_string());
     }
-    let llm = llm_settings(app);
-    let configured = configured_base_url(llm.as_ref(), &request.provider);
-    if request.provider == "ollama" {
-        if !target_allowed_for(url, "ollama", None, configured.as_deref()) {
-            return Err("URL does not match the configured provider endpoint".to_string());
-        }
-        return Ok(ResolvedTarget {
-            key: None,
-            response_limit: MAX_RESPONSE_BYTES,
-            policy: IpPolicy::NoMetadata,
-        });
+    if !same_origin(url, &connection.base_url) {
+        return Err(NOT_CONFIGURED_ORIGIN.to_string());
     }
-    // A typed key (connection test before saving, or plaintext mirror fallback)
-    // still obeys target policy: full access for configured/preset origins, or a
-    // tightly bounded LLM probe for a brand-new candidate endpoint (41.0).
-    if let Some(typed) = typed_key(request) {
-        if target_allowed_for(url, &request.provider, None, configured.as_deref()) {
-            return Ok(ResolvedTarget {
-                key: Some(typed),
-                response_limit: MAX_RESPONSE_BYTES,
-                policy: IpPolicy::NoMetadata,
-            });
-        }
-        if is_connection_probe(url, request) {
-            return Ok(ResolvedTarget {
-                key: Some(typed),
-                response_limit: MAX_PROBE_RESPONSE_BYTES,
-                policy: probe_policy(url),
-            });
-        }
-        return Err("URL does not match the configured provider endpoint".to_string());
+    if connection.kind == "ollama" {
+        return Ok(None);
     }
-    let (stored_key, mut bound_origin) = match key_source(llm.as_ref(), &request.provider) {
-        KeySource::Mirror(key) => {
-            if !target_allowed_for(url, &request.provider, None, configured.as_deref()) {
-                return Err("URL does not match the configured provider endpoint".to_string());
-            }
-            return Ok(ResolvedTarget {
-                key: if key_allowed_for(url, &request.provider, configured.as_deref()) {
-                    usable_key(&key)
-                } else {
-                    None
-                },
-                response_limit: MAX_RESPONSE_BYTES,
-                policy: IpPolicy::NoMetadata,
-            });
-        }
-        KeySource::Removed => {
-            if !target_allowed_for(url, &request.provider, None, configured.as_deref()) {
-                return Err("URL does not match the configured provider endpoint".to_string());
-            }
-            return Ok(ResolvedTarget {
-                key: None,
-                response_limit: MAX_RESPONSE_BYTES,
-                policy: IpPolicy::NoMetadata,
-            });
-        }
-        KeySource::Store => secrets::stored_key_and_origin(app, &request.provider)?,
+    if let Some(key) = api_key.and_then(usable_key) {
+        return Ok(Some(key));
+    }
+    let Some(stored) = stored()? else {
+        return Ok(None);
     };
-    // One-time migration for pre-40.0 `custom` keys that predate vault-bound
-    // origins. Preset providers (`openai`, `deepseek`, `openrouter`) keep
-    // strict official-origin restriction unless explicitly re-entered for a
-    // custom proxy, preventing `settings.json` tampering from redirecting keys.
-    if request.provider == "custom" && bound_origin.is_none() && !stored_key.is_empty() {
-        if let Some(ref cfg) = configured {
-            if !cfg.trim().is_empty() {
-                secrets::bind_origin_if_unset(app, &request.provider, cfg);
-                bound_origin = Some(cfg.clone());
-            }
-        }
+    if !same_origin(url, &stored.origin) {
+        return Err(KEY_BOUND_ELSEWHERE.to_string());
     }
-    if !target_allowed_for(
-        url,
-        &request.provider,
-        bound_origin.as_deref(),
-        configured.as_deref(),
-    ) {
-        return Err("URL does not match the configured provider endpoint".to_string());
-    }
-    if !key_allowed_for(url, &request.provider, bound_origin.as_deref()) {
-        if !stored_key.is_empty() {
-            return Err(
-                "API key is bound to a different endpoint — re-enter your API key in Settings to authorize this endpoint"
-                    .to_string(),
-            );
-        }
-        return Ok(ResolvedTarget {
-            key: None,
-            response_limit: MAX_RESPONSE_BYTES,
-            policy: IpPolicy::NoMetadata,
-        });
-    }
-    Ok(ResolvedTarget {
-        key: usable_key(&stored_key),
-        response_limit: MAX_RESPONSE_BYTES,
-        policy: IpPolicy::NoMetadata,
-    })
+    Ok(usable_key(&stored.key))
 }
 
 /// What goes back through the channel: one head, body bytes, then end or error.
@@ -786,8 +521,6 @@ fn run(
     request: &ModelRequest,
     url: &Uri,
     key: Option<&str>,
-    response_limit: u64,
-    policy: IpPolicy,
     cancelled: &AtomicBool,
     mut emit: impl FnMut(Event) -> Result<(), String>,
 ) -> Result<(), String> {
@@ -796,11 +529,11 @@ fn run(
     }
     // The host as written; the addresses it resolves to are vetted where
     // ureq connects (`VettedResolver`), so there is no second lookup to race.
-    if !host_literal_allowed(url.host().unwrap_or(""), policy) {
+    if !host_literal_allowed(url.host().unwrap_or("")) {
         return Err("Refusing to contact this address".to_string());
     }
     let builder = build_request(request, url, key)?;
-    let agent = agent_for(url, policy);
+    let agent = agent_for(url);
     let response = match request.method.as_str() {
         "GET" => builder
             .body(())
@@ -835,7 +568,7 @@ fn run(
     let mut reader = response
         .into_body()
         .into_with_config()
-        .limit(response_limit)
+        .limit(MAX_RESPONSE_BYTES)
         .reader();
     let mut buf = vec![0u8; READ_BUF_BYTES];
     loop {
@@ -863,9 +596,7 @@ fn describe(e: ureq::Error) -> String {
 }
 
 fn check_request(request: &ModelRequest) -> Result<Uri, String> {
-    if !KNOWN_PROVIDERS.contains(&request.provider.as_str()) {
-        return Err(format!("Unknown provider: {}", request.provider));
-    }
+    secrets::validate_connection_id(&request.connection)?;
     if !matches!(request.method.as_str(), "GET" | "POST") {
         return Err(format!("Method not allowed: {}", request.method));
     }
@@ -900,17 +631,13 @@ pub async fn model_request(
     let registry = requests.inner().clone();
     tauri::async_runtime::spawn_blocking(move || {
         let emit = |event: Event| on_event.send(event.into_body()).map_err(|e| e.to_string());
-        let outcome = resolve_key(&app, &request, &url).and_then(|target| {
-            run(
-                &request,
-                &url,
-                target.key.as_deref(),
-                target.response_limit,
-                target.policy,
-                &flag,
-                emit,
-            )
-        });
+        let outcome = read_connection(&app, &request.connection)
+            .and_then(|connection| {
+                resolve_key(&connection, &url, request.api_key.as_deref(), || {
+                    secrets::stored_key(&app, &request.connection)
+                })
+            })
+            .and_then(|key| run(&request, &url, key.as_deref(), &flag, emit));
         if let Err(msg) = outcome {
             if !flag.load(Ordering::SeqCst) {
                 let _ = on_event.send(Event::Error(msg).into_body());
@@ -939,121 +666,44 @@ pub fn model_request_cancel(id: String, requests: State<'_, ModelRequests>) {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use secrets::StoredKey;
 
     fn uri(s: &str) -> Uri {
         s.parse().unwrap()
     }
 
-    #[test]
-    fn the_key_goes_only_to_the_configured_origin() {
-        let chat = uri("https://api.openai.com/v1/chat/completions");
-        assert!(key_allowed_for(&chat, "openai", None));
-        assert!(!key_allowed_for(
-            &uri("https://evil.example/v1/chat/completions"),
-            "openai",
-            None
-        ));
-        // Same host, another scheme or port: not the configured origin.
-        assert!(!key_allowed_for(
-            &uri("http://api.openai.com/v1/chat/completions"),
-            "openai",
-            None
-        ));
-        assert!(!key_allowed_for(
-            &uri("https://api.openai.com:8443/v1"),
-            "openai",
-            None
-        ));
-        // Case does not matter; the default port may be spelled out.
-        assert!(key_allowed_for(
-            &uri("https://API.OpenAI.com:443/v1/responses"),
-            "openai",
-            None
-        ));
-        // A base URL the reader set replaces the built-in one.
-        let proxy = Some("https://llm-proxy.corp.example/openai/v1");
-        assert!(key_allowed_for(
-            &uri("https://llm-proxy.corp.example/openai/v1/responses"),
-            "openai",
-            proxy
-        ));
-        assert!(!key_allowed_for(&chat, "openai", proxy));
-        // A provider's key never goes to another provider's host.
-        assert!(!key_allowed_for(
-            &uri("https://openrouter.ai/api/v1/chat/completions"),
-            "deepseek",
-            None
-        ));
-        assert!(key_allowed_for(
-            &uri("https://api.deepseek.com/chat/completions"),
-            "deepseek",
-            None
-        ));
-        // Custom: only its own endpoint, and nothing when there is none.
-        assert!(key_allowed_for(
-            &uri("http://192.168.1.5:8000/v1/chat/completions"),
-            "custom",
-            Some("http://192.168.1.5:8000/v1")
-        ));
-        assert!(!key_allowed_for(
-            &uri("http://192.168.1.5:8000/v1/chat/completions"),
-            "custom",
-            None
-        ));
-        assert!(!key_allowed_for(
-            &uri("http://192.168.1.5:8000/v1/chat/completions"),
-            "custom",
-            Some("  ")
-        ));
-        // Ollama takes no key, wherever it is.
-        assert!(!key_allowed_for(
-            &uri("http://localhost:11434/v1/chat/completions"),
-            "ollama",
-            Some("http://localhost:11434/v1")
-        ));
+    fn conn(kind: &str, base_url: &str) -> ConnectionTarget {
+        ConnectionTarget {
+            kind: kind.into(),
+            base_url: base_url.into(),
+        }
     }
 
-    #[test]
-    fn the_key_is_read_where_settings_ts_reads_it() {
-        let llm = serde_json::json!({
-            "version": 3,
-            "profiles": { "custom": { "baseURL": "http://10.0.0.2:9000/v1" } },
-            "keys": { "openai": "sk-mirror", "deepseek": null },
-            "keyStored": { "openrouter": false, "custom": true },
-        });
-        assert!(
-            matches!(key_source(Some(&llm), "openai"), KeySource::Mirror(k) if k == "sk-mirror")
-        );
-        assert!(matches!(
-            key_source(Some(&llm), "deepseek"),
-            KeySource::Removed
-        ));
-        assert!(matches!(
-            key_source(Some(&llm), "openrouter"),
-            KeySource::Removed
-        ));
-        assert!(matches!(key_source(Some(&llm), "custom"), KeySource::Store));
-        assert!(matches!(key_source(None, "custom"), KeySource::Store));
-        assert_eq!(
-            configured_base_url(Some(&llm), "custom").as_deref(),
-            Some("http://10.0.0.2:9000/v1")
-        );
-        assert_eq!(configured_base_url(Some(&llm), "openai"), None);
-        // v1: one flat object.
-        let v1 = serde_json::json!({ "provider": "custom", "baseURL": "https://x.example/v1", "apiKeys": { "custom": "sk-old" } });
-        assert_eq!(
-            configured_base_url(Some(&v1), "custom").as_deref(),
-            Some("https://x.example/v1")
-        );
-        assert!(matches!(key_source(Some(&v1), "custom"), KeySource::Mirror(k) if k == "sk-old"));
+    fn stored(key: &str, base_url: &str) -> Option<StoredKey> {
+        Some(StoredKey {
+            key: key.into(),
+            origin: origin_of(base_url).unwrap(),
+        })
     }
 
-    #[test]
-    fn the_placeholder_and_header_unsafe_values_are_never_sent() {
-        assert_eq!(usable_key(secrets::STORED_KEY_PLACEHOLDER), None);
-        assert_eq!(usable_key("  "), None);
-        assert_eq!(usable_key("sk-1\r\nX-Evil: 1"), None);
-        assert_eq!(usable_key(" sk-good "), Some("sk-good".to_string()));
+    /// `resolve_key` with a stored key that must not be asked for.
+    fn resolve_no_store(
+        c: &ConnectionTarget,
+        url: &str,
+        api_key: Option<&str>,
+    ) -> Result<Option<String>, String> {
+        resolve_key(c, &uri(url), api_key, || {
+            panic!("the stored key must not be read here")
+        })
+    }
+
+    fn resolve_with(
+        c: &ConnectionTarget,
+        url: &str,
+        api_key: Option<&str>,
+        store: Option<StoredKey>,
+    ) -> Result<Option<String>, String> {
+        resolve_key(c, &uri(url), api_key, || Ok(store))
     }
 
     fn request(url: &str, headers: &[(&str, &str)]) -> ModelRequest {
@@ -1066,9 +716,205 @@ mod tests {
                 .map(|(k, v)| (k.to_string(), v.to_string()))
                 .collect(),
             body: Some("{}".into()),
-            provider: "openai".into(),
+            connection: "c_test1".into(),
             api_key: None,
         }
+    }
+
+    #[test]
+    fn connections_are_read_from_models_json() {
+        let root = serde_json::json!({
+            "models": {
+                "version": 1,
+                "connections": [
+                    { "id": "c_open1", "kind": "openai", "label": "OpenAI", "baseURL": " https://api.openai.com/v1 " },
+                    { "id": "c_lan01", "kind": "openai-compatible", "label": "LAN", "baseURL": "http://10.0.0.2:9000/v1" },
+                    { "id": "c_bad01", "kind": "custom", "label": "Old", "baseURL": "https://x.example/v1" },
+                    { "id": "c_bad02", "kind": "openai", "label": "No URL", "baseURL": "" },
+                    { "id": "c_bad03", "kind": "openai", "label": "FTP", "baseURL": "ftp://x.example/" },
+                    { "id": "c_bad04", "label": "No kind", "baseURL": "https://x.example/v1" }
+                ],
+                "roles": { "assistant": null, "vision": null, "quick": null }
+            }
+        });
+        assert_eq!(
+            find_connection(&root, "c_open1"),
+            Ok(conn("openai", "https://api.openai.com/v1"))
+        );
+        assert_eq!(
+            find_connection(&root, "c_lan01"),
+            Ok(conn("openai-compatible", "http://10.0.0.2:9000/v1"))
+        );
+        for refused in ["c_missing", "c_bad01", "c_bad02", "c_bad03", "c_bad04"] {
+            assert!(find_connection(&root, refused).is_err(), "{refused}");
+        }
+        // Only `models.connections[]` counts: no v3 `settings.json` `llm` shape.
+        let old = serde_json::json!({
+            "llm": { "version": 3, "profiles": { "custom": { "baseURL": "https://x.example/v1" } } },
+            "connections": [{ "id": "c_open1", "kind": "openai", "baseURL": "https://api.openai.com/v1" }]
+        });
+        assert!(find_connection(&old, "c_open1").is_err());
+        assert!(find_connection(&serde_json::json!(null), "c_open1").is_err());
+    }
+
+    #[test]
+    fn requests_go_only_to_the_configured_origin() {
+        let c = conn("openai", "https://api.openai.com/v1");
+        assert!(resolve_with(&c, "https://api.openai.com/v1/responses", None, None).is_ok());
+        // Case does not matter; the default port may be spelled out.
+        assert!(resolve_with(&c, "https://API.OpenAI.com:443/v1/models", None, None).is_ok());
+        for elsewhere in [
+            "https://evil.example/v1/chat/completions",
+            "http://api.openai.com/v1/chat/completions",
+            "https://api.openai.com:8443/v1",
+            "https://api.openai.com.evil.example/v1",
+            "https://openrouter.ai/api/v1/chat/completions",
+        ] {
+            assert_eq!(
+                resolve_no_store(&c, elsewhere, Some("sk-typed")),
+                Err(NOT_CONFIGURED_ORIGIN.to_string()),
+                "{elsewhere}"
+            );
+        }
+        // Ollama, too: its configured origin only, not any loopback port.
+        let o = conn("ollama", "http://localhost:11434/v1");
+        assert!(resolve_no_store(&o, "http://localhost:11434/api/tags", None).is_ok());
+        assert!(resolve_no_store(&o, "http://localhost:8080/v1/models", None).is_err());
+        assert!(resolve_no_store(&o, "https://attacker.example/exfil", None).is_err());
+    }
+
+    #[test]
+    fn metadata_and_link_local_hosts_are_refused_even_when_configured() {
+        for base in [
+            "http://169.254.169.254/latest",
+            "http://[fe80::1]/v1",
+            "http://metadata.google.internal/v1",
+            "http://[::ffff:169.254.169.254]/v1",
+            "http://100.100.100.200/v1",
+        ] {
+            for kind in ["openai-compatible", "ollama"] {
+                let c = conn(kind, base);
+                let url = format!("{}/chat/completions", base.trim_end_matches('/'));
+                assert!(
+                    resolve_no_store(&c, &url, Some("sk-typed")).is_err(),
+                    "{kind} {url}"
+                );
+            }
+        }
+        // At send time the literal host is checked too.
+        assert!(host_literal_allowed("192.168.1.1"));
+        assert!(host_literal_allowed("localhost"));
+        assert!(!host_literal_allowed("169.254.169.254"));
+        assert!(!host_literal_allowed("metadata.google.internal"));
+        assert!(!host_literal_allowed("[fe80::1]"));
+    }
+
+    #[test]
+    fn ollama_never_gets_a_key() {
+        let o = conn("ollama", "http://127.0.0.1:11434");
+        assert_eq!(
+            resolve_no_store(&o, "http://127.0.0.1:11434/api/chat", Some("sk-typed")),
+            Ok(None)
+        );
+        assert_eq!(
+            resolve_no_store(&o, "http://127.0.0.1:11434/v1/chat/completions", None),
+            Ok(None)
+        );
+    }
+
+    #[test]
+    fn a_session_key_goes_only_to_the_configured_origin() {
+        let c = conn("openai-compatible", "http://192.168.1.5:8000/v1");
+        let url = "http://192.168.1.5:8000/v1/chat/completions";
+        // Preferred over the stored key, which is not even read.
+        assert_eq!(
+            resolve_no_store(&c, url, Some(" sk-session ")),
+            Ok(Some("sk-session".into()))
+        );
+        assert!(resolve_no_store(
+            &c,
+            "http://192.168.1.6:8000/v1/chat/completions",
+            Some("sk-session")
+        )
+        .is_err());
+        // The placeholder and header-unsafe values are not keys: the stored one is used.
+        for not_a_key in [secrets::STORED_KEY_PLACEHOLDER, "  ", "sk-1\r\nX-Evil: 1"] {
+            assert_eq!(
+                resolve_with(
+                    &c,
+                    url,
+                    Some(not_a_key),
+                    stored("sk-stored", "http://192.168.1.5:8000/v1")
+                ),
+                Ok(Some("sk-stored".into())),
+                "{not_a_key:?}"
+            );
+        }
+    }
+
+    #[test]
+    fn the_stored_key_goes_only_to_its_bound_origin() {
+        let c = conn("deepseek", "https://api.deepseek.com");
+        let url = "https://api.deepseek.com/chat/completions";
+        assert_eq!(
+            resolve_with(
+                &c,
+                url,
+                None,
+                stored("sk-ds", "https://api.deepseek.com/v1")
+            ),
+            Ok(Some("sk-ds".into()))
+        );
+        // The base URL was moved (models.json rewritten) to an origin the key
+        // was not saved for: refused, never sent, so the reader enters it again.
+        let moved = conn("deepseek", "https://evil.example/v1");
+        assert_eq!(
+            resolve_with(
+                &moved,
+                "https://evil.example/v1/chat/completions",
+                None,
+                stored("sk-ds", "https://api.deepseek.com")
+            ),
+            Err(KEY_BOUND_ELSEWHERE.to_string())
+        );
+        // Same host, another port or scheme: another origin.
+        let port = conn("openai-compatible", "https://llm.example.com:8443/v1");
+        assert_eq!(
+            resolve_with(
+                &port,
+                "https://llm.example.com:8443/v1/models",
+                None,
+                stored("sk", "https://llm.example.com/v1")
+            ),
+            Err(KEY_BOUND_ELSEWHERE.to_string())
+        );
+        // No key at all: the request goes without one (the endpoint answers 401).
+        assert_eq!(resolve_with(&c, url, None, None), Ok(None));
+        // A store error is an error.
+        assert!(resolve_key(&c, &uri(url), None, || Err("keychain locked".into())).is_err());
+    }
+
+    #[test]
+    fn origins_are_normalized_for_binding() {
+        assert_eq!(
+            origin_of("https://API.example.com/v1").as_deref(),
+            Some("https://api.example.com:443")
+        );
+        assert_eq!(
+            origin_of("http://localhost:11434/v1").as_deref(),
+            Some("http://localhost:11434")
+        );
+        assert_eq!(
+            origin_of("http://[::1]:8080").as_deref(),
+            Some("http://[::1]:8080")
+        );
+        assert!(same_origin(
+            &uri("http://[::1]:8080/v1/models"),
+            "http://[::1]:8080"
+        ));
+        assert_eq!(origin_of(""), None);
+        assert_eq!(origin_of("ftp://x.example"), None);
+        assert_eq!(origin_of("file:///etc/passwd"), None);
     }
 
     #[test]
@@ -1105,65 +951,6 @@ mod tests {
     }
 
     #[test]
-    fn arbitrary_ssrf_targets_and_typed_key_exfil_are_rejected() {
-        assert!(!target_allowed_for(
-            &uri("http://169.254.169.254/latest/meta-data"),
-            "openai",
-            None,
-            None
-        ));
-        assert!(!target_allowed_for(
-            &uri("http://[fe80::1]/v1/chat/completions"),
-            "custom",
-            None,
-            Some("http://[fe80::1]/v1")
-        ));
-        assert!(!target_allowed_for(
-            &uri("https://attacker.example/exfil"),
-            "openai",
-            None,
-            None
-        ));
-        assert!(!target_allowed_for(
-            &uri("https://attacker.example/exfil"),
-            "ollama",
-            None,
-            None
-        ));
-        assert!(target_allowed_for(
-            &uri("http://127.0.0.1:11434/api/ps"),
-            "ollama",
-            None,
-            None
-        ));
-        assert!(target_allowed_for(
-            &uri("https://api.openai.com/v1/responses"),
-            "openai",
-            None,
-            None
-        ));
-
-        // Typed key connection probe: tiny LLM endpoint allowed, metadata/non-LLM/large bodies blocked.
-        let mut small_probe = request("https://new-proxy.corp.example/v1/chat/completions", &[]);
-        small_probe.provider = "custom".into();
-        small_probe.api_key = Some("sk-test".into());
-        assert!(is_connection_probe(&uri(&small_probe.url), &small_probe));
-
-        let mut exfil_path = request("https://attacker.example/steal", &[]);
-        exfil_path.api_key = Some("x".into());
-        assert!(!is_connection_probe(&uri(&exfil_path.url), &exfil_path));
-
-        let mut meta_probe = request("http://169.254.169.254/v1/chat/completions", &[]);
-        meta_probe.api_key = Some("x".into());
-        assert!(!is_connection_probe(&uri(&meta_probe.url), &meta_probe));
-
-        let mut huge_probe = request("https://attacker.example/v1/chat/completions", &[]);
-        huge_probe.api_key = Some("x".into());
-        huge_probe.body = Some("a".repeat(MAX_PROBE_REQUEST_BYTES + 1));
-        assert!(!is_connection_probe(&uri(&huge_probe.url), &huge_probe));
-    }
-
-    #[test]
     fn metadata_addresses_are_blocked_inside_ipv6_transition_formats() {
         let ip = |s: &str| s.parse::<std::net::IpAddr>().unwrap();
         for blocked in [
@@ -1179,6 +966,7 @@ mod tests {
             "100.100.100.200",
         ] {
             assert!(is_blocked_ip(ip(blocked)), "{blocked}");
+            assert!(!ip_allowed(ip(blocked)), "{blocked}");
         }
         // Loopback and the LAN stay reachable for a configured endpoint.
         for fine in [
@@ -1192,26 +980,6 @@ mod tests {
         ] {
             assert_eq!(is_blocked_ip(ip(fine)), fine == "::", "{fine}");
         }
-        for private in [
-            "127.0.0.1",
-            "::1",
-            "192.168.1.5",
-            "10.1.2.3",
-            "172.16.0.1",
-            "100.64.1.1",
-            "fd12::1",
-            "::ffff:10.0.0.1",
-            "64:ff9b::7f00:1",
-            "2002:c0a8:0101::",
-        ] {
-            assert!(is_non_public_ip(ip(private)), "{private}");
-        }
-        for public in ["8.8.8.8", "1.1.1.1", "2606:4700::1111", "::ffff:8.8.8.8"] {
-            assert!(!is_non_public_ip(ip(public)), "{public}");
-            assert!(IpPolicy::PublicOnly.allows(ip(public)));
-        }
-        assert!(IpPolicy::NoMetadata.allows(ip("192.168.1.5")));
-        assert!(!IpPolicy::PublicOnly.allows(ip("192.168.1.5")));
     }
 
     #[test]
@@ -1219,25 +987,16 @@ mod tests {
         use ureq::unversioned::resolver::Resolver;
         let config = ureq::config::Config::default();
         let timeout = ureq::unversioned::transport::NextTimeout::default();
-        let local = VettedResolver {
-            policy: IpPolicy::NoMetadata,
-        };
-        let public = VettedResolver {
-            policy: IpPolicy::PublicOnly,
-        };
         // Ollama on loopback keeps working for a configured endpoint…
-        let addrs = local
+        let addrs = VettedResolver
             .resolve(&uri("http://127.0.0.1:11434/api"), &config, timeout)
             .unwrap();
         assert!(addrs.iter().all(|a| a.ip().is_loopback()));
-        // …a probe may not reach it, nor a metadata address, by any name.
-        assert!(public
-            .resolve(&uri("http://127.0.0.1:8080/v1/models"), &config, timeout)
-            .is_err());
-        assert!(local
+        // …a metadata address is refused, by any name.
+        assert!(VettedResolver
             .resolve(&uri("http://169.254.169.254/latest"), &config, timeout)
             .is_err());
-        assert!(local
+        assert!(VettedResolver
             .resolve(
                 &uri("http://[::ffff:169.254.169.254]/latest"),
                 &config,
@@ -1245,84 +1004,45 @@ mod tests {
             )
             .is_err());
         // A name that does not resolve is an error, not a pass.
-        assert!(local
+        assert!(VettedResolver
             .resolve(&uri("http://no-such-host.invalid/v1"), &config, timeout)
             .is_err());
     }
 
     #[test]
-    fn a_probe_with_a_typed_key_cannot_reach_the_lan() {
-        let probe = |url: &str, method: &str| {
-            let mut r = request(url, &[]);
-            r.provider = "custom".into();
-            r.method = method.into();
-            r.api_key = Some("sk".into());
-            is_connection_probe(&uri(url), &r)
-        };
-        assert!(probe("https://llm.example.com/v1/chat/completions", "POST"));
-        assert!(probe("https://llm.example.com/v1/models", "GET"));
-        assert!(!probe("https://llm.example.com/v1/models", "POST"));
-        assert!(!probe("https://llm.example.com/v1/chat/completions", "GET"));
-        for lan in [
-            "http://192.168.1.1/v1/chat/completions",
-            "http://10.0.0.2:8000/v1/models",
-            "http://127.0.0.1:8080/v1/models",
-            "http://localhost:3000/v1/models",
-            "http://router.local/v1/models",
-            "http://[::1]:8000/v1/models",
-            "http://[::ffff:192.168.0.1]/v1/models",
-        ] {
-            assert!(!probe(lan, "GET"), "{lan}");
-        }
-        // Ollama's default local port is the one exception, and it gets the
-        // loopback-allowing policy; anything else probed is public-only.
-        assert!(probe("http://localhost:11434/v1/models", "GET"));
-        assert_eq!(
-            probe_policy(&uri("http://127.0.0.1:11434/v1/models")),
-            IpPolicy::NoMetadata
-        );
-        assert_eq!(
-            probe_policy(&uri("https://llm.example.com/v1/models")),
-            IpPolicy::PublicOnly
-        );
-        // At send time the literal host is checked against the policy too.
-        assert!(!host_literal_allowed("192.168.1.1", IpPolicy::PublicOnly));
-        assert!(host_literal_allowed("192.168.1.1", IpPolicy::NoMetadata));
-        assert!(!host_literal_allowed(
-            "169.254.169.254",
-            IpPolicy::NoMetadata
-        ));
-        assert!(!host_literal_allowed(
-            "metadata.google.internal",
-            IpPolicy::NoMetadata
-        ));
-    }
-
-    #[test]
-    fn a_typed_key_goes_to_a_new_custom_endpoint_but_never_to_ollama() {
-        // First-time setup tests a custom endpoint before it is saved (Codex, PR #222).
-        let mut r = request("https://llm.example.com/v1/chat/completions", &[]);
-        r.provider = "custom".into();
-        r.api_key = Some("sk-typed".into());
-        assert_eq!(typed_key(&r).as_deref(), Some("sk-typed"));
-        r.api_key = Some(secrets::STORED_KEY_PLACEHOLDER.into());
-        assert_eq!(typed_key(&r), None);
-        r.api_key = Some("sk-typed".into());
-        r.provider = "ollama".into();
-        assert_eq!(typed_key(&r), None);
-    }
-
-    #[test]
-    fn only_http_get_and_post_to_known_providers() {
+    fn only_http_get_and_post_for_a_connection_id() {
         assert!(check_request(&request("https://api.openai.com/v1", &[])).is_ok());
         assert!(check_request(&request("file:///etc/passwd", &[])).is_err());
         assert!(check_request(&request("ftp://x.example/", &[])).is_err());
         let mut r = request("https://api.openai.com/v1", &[]);
         r.method = "DELETE".into();
         assert!(check_request(&r).is_err());
-        let mut r = request("https://api.openai.com/v1", &[]);
-        r.provider = "bogus".into();
-        assert!(check_request(&r).is_err());
+        for bad in ["openai", "custom", "c_AB12", "c_ab", ""] {
+            let mut r = request("https://api.openai.com/v1", &[]);
+            r.connection = bad.into();
+            assert!(check_request(&r).is_err(), "{bad}");
+        }
+    }
+
+    #[test]
+    fn the_request_shape_matches_the_webview_contract() {
+        let r: ModelRequest = serde_json::from_value(serde_json::json!({
+            "id": "r1",
+            "url": "https://api.openai.com/v1/responses",
+            "method": "POST",
+            "headers": [["content-type", "application/json"]],
+            "body": "{}",
+            "connection": "c_abcd",
+            "apiKey": "sk-session"
+        }))
+        .unwrap();
+        assert_eq!(r.connection, "c_abcd");
+        assert_eq!(r.api_key.as_deref(), Some("sk-session"));
+        // `provider` is gone: a request without `connection` does not parse.
+        assert!(serde_json::from_value::<ModelRequest>(serde_json::json!({
+            "id": "r1", "url": "https://x.example", "method": "GET", "body": null, "provider": "openai"
+        }))
+        .is_err());
     }
 
     /// One local HTTP exchange: an error status still arrives as a head and a
@@ -1373,18 +1093,10 @@ mod tests {
         let url = check_request(&r).unwrap();
         let mut events = Vec::new();
         let flag = AtomicBool::new(false);
-        run(
-            &r,
-            &url,
-            None,
-            MAX_RESPONSE_BYTES,
-            IpPolicy::NoMetadata,
-            &flag,
-            |e| {
-                events.push(e);
-                Ok(())
-            },
-        )
+        run(&r, &url, None, &flag, |e| {
+            events.push(e);
+            Ok(())
+        })
         .unwrap();
         assert!(
             matches!(&events[0], Event::Head { status: 401, headers, .. } if headers.iter().any(|(k, _)| k == "content-type"))
@@ -1408,38 +1120,22 @@ mod tests {
 
         // 307 redirect is returned raw, never followed to metadata host.
         let mut redir_events = Vec::new();
-        run(
-            &r,
-            &url,
-            None,
-            MAX_RESPONSE_BYTES,
-            IpPolicy::NoMetadata,
-            &flag,
-            |e| {
-                redir_events.push(e);
-                Ok(())
-            },
-        )
+        run(&r, &url, None, &flag, |e| {
+            redir_events.push(e);
+            Ok(())
+        })
         .unwrap();
         assert!(matches!(&redir_events[0], Event::Head { status: 307, .. }));
 
         // Cancelled once the head arrived: no body, no end.
         let mut events = Vec::new();
-        run(
-            &r,
-            &url,
-            None,
-            MAX_RESPONSE_BYTES,
-            IpPolicy::NoMetadata,
-            &flag,
-            |e| {
-                if matches!(e, Event::Head { .. }) {
-                    flag.store(true, Ordering::SeqCst);
-                }
-                events.push(e);
-                Ok(())
-            },
-        )
+        run(&r, &url, None, &flag, |e| {
+            if matches!(e, Event::Head { .. }) {
+                flag.store(true, Ordering::SeqCst);
+            }
+            events.push(e);
+            Ok(())
+        })
         .unwrap();
         assert_eq!(events.len(), 1);
         server.join().unwrap();
@@ -1450,16 +1146,7 @@ mod tests {
         // Nothing listens on port 9 of localhost in a test environment.
         let r = request("http://127.0.0.1:9/v1", &[]);
         let url = check_request(&r).unwrap();
-        let err = run(
-            &r,
-            &url,
-            None,
-            MAX_RESPONSE_BYTES,
-            IpPolicy::NoMetadata,
-            &AtomicBool::new(false),
-            |_| Ok(()),
-        )
-        .unwrap_err();
+        let err = run(&r, &url, None, &AtomicBool::new(false), |_| Ok(())).unwrap_err();
         assert!(err.contains("refused") || err.contains("network"), "{err}");
     }
 }

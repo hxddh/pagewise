@@ -1348,7 +1348,6 @@ pub fn run() {
             store_io::store_restore_cmd,
             secrets::set_api_key,
             secrets::has_api_key,
-            secrets::adopt_api_key,
             model_proxy::model_request,
             model_proxy::model_request_cancel,
             secrets::delete_api_key,
