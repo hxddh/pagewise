@@ -59,3 +59,19 @@ describe("〔—〕: not in the document", () => {
     expect(rows.map((r) => r.text)).toEqual(["The term is 36 months."]);
   });
 });
+
+// Codex on #229: the marker exempts the sentence it ends, not the answer.
+describe("a marked absence beside uncited figures", () => {
+  it("still asks for citations for the factual sentences", () => {
+    const answer =
+      "Eine Vertragsstrafe ist im Dokument nicht festgelegt 〔—〕. Der Umsatz betrug 12,4 Mio. EUR im Jahr 2024. Der Gewinn lag bei 1,8 Mio. EUR. Die Schulden beliefen sich auf 5,2 Mio. EUR.";
+    expect(isUncitedFactualAnswer(answer)).toBe(true);
+  });
+  it("lets an answer that is only marked absences stand", () => {
+    expect(
+      isUncitedFactualAnswer(
+        "Eine Vertragsstrafe ist im Dokument nicht festgelegt 〔—〕. Auch eine Kündigungsfrist wird nirgends genannt 〔—〕.",
+      ),
+    ).toBe(false);
+  });
+});

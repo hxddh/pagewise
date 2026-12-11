@@ -291,3 +291,19 @@ describe("role swaps in ownership and across languages (v44 P2-2)", () => {
     expect(against("Title passes to the Buyer on payment.", "The Seller retains title until the Buyer pays in full.")).toEqual([]);
   });
 });
+
+// Codex on #229: a `non-` term the passage itself states is not an added negation.
+describe("non- terms stated by the passage", () => {
+  it("passes a verbatim claim with a non- term beside its positive", () => {
+    for (const s of [
+      "Non-current assets include current investments.",
+      "Non-executive directors oversee executive remuneration.",
+    ]) {
+      expect(e(s, s, s), s).toEqual([]);
+    }
+  });
+  it("still flags a non- term the passage does not have", () => {
+    const passage = "The licence is transferable to affiliates.";
+    expect(e("The licence is non-transferable.", passage, passage)).not.toEqual([]);
+  });
+});

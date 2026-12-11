@@ -3,6 +3,7 @@ import {
   extractCitations,
   extractMalformedCitations,
   hasNotInDocumentMark,
+  notInDocumentRe,
   isAbbreviationStop,
 } from "./citations";
 import { checkCitation, withClaim } from "./citation-check";
@@ -66,21 +67,27 @@ export function isUncitedFactualAnswer(answer: string): boolean {
   const minChars = /\p{Script=Han}/u.test(trimmed) ? 24 : 50;
   if (trimmed.length < minChars) return false;
   if (extractMalformedCitations(trimmed).length > 0) return false;
-  if (hasNotInDocumentMark(trimmed) || REFUSAL_ANSWER_RE.test(trimmed)) return false;
+  // The regex fallback still reads the whole answer as a refusal; the marker
+  // exempts only the sentences it ends (Codex on #229), so one marked absence
+  // cannot shield uncited figures beside it.
+  if (!hasNotInDocumentMark(trimmed) && REFUSAL_ANSWER_RE.test(trimmed)) return false;
   // v43: a citation's quote is the page's words, and its `. ` or `。` ends no
   // sentence of the answer. Each 〔…〕 is masked to one marker before the answer
   // is split, so a fully cited answer whose quotes hold sentence ends is not
   // read as cited fragments followed by "uncited" ones.
   const CITE_MARK = "⁣CITED⁣";
-  const masked = trimmed.replace(/〔[^〔〕]*〕/g, CITE_MARK);
+  const ABSENT_MARK = "⁣ABSENT⁣";
+  const masked = trimmed.replace(notInDocumentRe(), ABSENT_MARK).replace(/〔[^〔〕]*〕/g, CITE_MARK);
   const isCited = (s: string) => s.includes(CITE_MARK) || extractCitations(s).length > 0;
   const sentences = masked
     .split(/[。！？!?\n]+|(?<!\d)\.(?!\d)(?=\s|$)/)
     .map((s) => s.trim())
-    .filter((s) => s.length >= 12 && !/^#{1,6}\s/.test(s) && !/^\|?\s*[-:]+\s*\|/.test(s));
+    .filter((s) => s.length >= 12 && !/^#{1,6}\s/.test(s) && !/^\|?\s*[-:]+\s*\|/.test(s))
+    .filter((s) => !s.includes(ABSENT_MARK));
   const cites = extractCitations(trimmed);
   if (cites.length === 0) {
-    return sentences.length >= 2 || /\d/.test(trimmed);
+    if (sentences.length >= 2) return true;
+    return hasNotInDocumentMark(trimmed) ? /\d/.test(sentences.join(" ")) : /\d/.test(trimmed);
   }
   // Mixed-answer coverage guard (42.0): 1 cited sentence cannot shield 4+ uncited factual claims.
   if (sentences.length < 3) return false;

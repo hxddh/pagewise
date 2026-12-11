@@ -534,6 +534,10 @@ function negationAddedMismatch(claim: string, passage: string, quote: string | n
   for (const m of normClaim.matchAll(CLAIM_NEGATOR_RE)) {
     const phrase = negatedPhrase(m, normClaim);
     if (!phrase) continue;
+    // The passage states the same negated term itself ("Non-current assets
+    // include current investments"): the claim adds nothing (Codex on #229).
+    const fold = (t: string) => t.normalize("NFKC").toLowerCase().replace(/[\s-]+/g, "");
+    if (fold(passage).includes(fold(phrase.text))) continue;
     const cjk = /[\u4e00-\u9fff]/.test(phrase.verb);
     const inClause = cjk ? local.includes(phrase.verb) : localWords.some((w) => sameStem(phrase.verb, w));
     if (!inClause) continue;
