@@ -121,7 +121,8 @@ button.pages-read-chip:hover
 .cite-inert
 .citation-tally
 .message-usage
-.message-usage-line, .message-usage-note
+.message-usage-tokens
+.message-assistant-footer:hover .message-usage-tokens, .message-assistant-footer:focus-within .message-usage-tokens
 .message-usage-note
 .citation-tally-verified
 .citation-tally-check

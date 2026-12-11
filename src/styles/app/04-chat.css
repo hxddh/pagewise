@@ -662,17 +662,28 @@ button.pages-read-chip:hover {
   color: var(--text-muted);
 }
 
-/* What the answer cost and what happened to it: one quiet line, a note per
-   thing worth knowing (a cut answer, a setting the model ignored). */
+/* What the answer cost and what happened to it, at the end of the answer's
+   one toolbar row (45.0): the model name stays, the token counts come up on
+   hover or focus, and a note (a cut answer, an ignored setting) always shows. */
 .message-usage {
-  margin-top: var(--space-2xs);
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: var(--space-xs);
+  margin-left: auto;
+  min-width: 0;
   font-size: var(--text-xs);
   color: var(--text-muted);
 }
 
-.message-usage-line,
-.message-usage-note {
-  margin: 0;
+.message-usage-tokens {
+  opacity: 0;
+  transition: opacity var(--transition-fast);
+}
+
+.message-assistant-footer:hover .message-usage-tokens,
+.message-assistant-footer:focus-within .message-usage-tokens {
+  opacity: 1;
 }
 
 .message-usage-note {

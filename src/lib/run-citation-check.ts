@@ -223,6 +223,12 @@ function fixCitationsWith<P extends { type: string; text?: string; id?: string }
         answerChars,
       };
     }
+    // A rewrite that still quotes nothing is the same answer a second time (45.0: the
+    // reader saw both, one under the other). Keep the one they read first.
+    if (finished && rewriteText.length > 0) {
+      const drop = new Set(parts.map((p, i) => (i > at && p.type === "text" && p.text ? i : -1)).filter((i) => i >= 0));
+      return { parts: parts.filter((_, i) => !drop.has(i)), applied: 0, deleted: 0, answerChars };
+    }
     return none;
   }
 

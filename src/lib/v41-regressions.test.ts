@@ -206,6 +206,18 @@ describe("v41 regressions — WP3 citations, verification, quantities & search",
     expect(texts).toEqual(['The contract total is $500,000〔p1 "total is $500,000"〕.']);
   });
 
+  it("keeps one answer when the rewrite still quotes nothing (45.0: the reader saw it twice)", () => {
+    const uncited = "The contract total is $500,000 payable within 30 business days.";
+    const parts = [
+      { type: "text", text: uncited },
+      { type: "steering-message", id: `${CITATION_MISSING_ID}:1`, text: "Add citations" },
+      { type: "text", text: uncited },
+    ];
+    const fixed = fixCitations(parts, { finished: true });
+    expect(fixed.applied).toBe(0);
+    expect(fixed.parts.filter((p) => p.type === "text").map((p) => p.text)).toEqual([uncited]);
+  });
+
   it("preserves list prefixes and sanitizes table cell pipes in replaceSentence", () => {
     const bullet = '- Fee is $500〔p1 "Fee is $500"〕.\n- Next item.';
     expect(replaceSentence(bullet, '〔p1 "Fee is $500"〕', 'Fee is $350〔p1 "Fee is $350"〕.')).toBe(

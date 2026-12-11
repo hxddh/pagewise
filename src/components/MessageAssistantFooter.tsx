@@ -446,9 +446,9 @@ function MessageAssistantFooterInner({
             )}
           </p>
         )}
+        {/* One row per answer (45.0): what it cost sits at the end of it. */}
+        {!live && <AnswerUsage metadata={metadata} />}
       </div>
-
-      {!live && <AnswerUsage metadata={metadata} />}
 
       <AnchoredMenu
         open={moreOpen && hasMore}

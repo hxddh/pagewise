@@ -48,4 +48,29 @@ describe("the note's count reads as English (v43.1)", () => {
   it("no note says quote(s)", () => {
     expect(JSON.stringify(en)).not.toContain("quote(s)");
   });
+
+  it("names an answer that quoted no pages for what it was (45.0), not \"0 quotes did not hold\"", () => {
+    const missing = (extra: object, live = false) =>
+      render(
+        <MessageContent
+          message={
+            {
+              id: "a2",
+              role: "assistant",
+              parts: [
+                { type: "text", text: "The fee is 5%." },
+                { type: "steering-message", id: "citation-check:missing:1", parts: [{ type: "text", text: "Add quotes" }] },
+                { type: "text", text: 'The fee is 5% 〔p4 "5%"〕.' },
+              ],
+              metadata: { startedAt: 1, ...extra },
+            } as never
+          }
+          live={live}
+        />,
+      ).container.textContent;
+    expect(missing({}, true)).toContain("agent.citationMissing");
+    expect(missing({ finishedAt: 2, citationFixesApplied: 1 })).toContain("agent.citationAdded");
+    expect(missing({ finishedAt: 2, citationFixesApplied: 1 })).not.toContain("agent.citationCorrected");
+    expect(missing({ finishedAt: 2, citationFixesApplied: 0 })).not.toContain("agent.citation");
+  });
 });

@@ -1,6 +1,6 @@
 import { memo, useContext, useMemo, useState } from "react";
 import { ChevronLeft, ChevronRight, ShieldCheck } from "lucide-react";
-import { isCitationCheckMessage, withoutFixLines } from "../lib/run-citation-check";
+import { isCitationCheckMessage, isMissingCitationCheckMessage, withoutFixLines } from "../lib/run-citation-check";
 import { extractCitations } from "../lib/citations";
 import { readCitation } from "../lib/citation-check";
 import { useCitationChecks } from "../hooks/useCitationChecks";
@@ -434,6 +434,17 @@ function MessageContentInner({
         // A repair that placed nothing leaves no note once the run ends (v43.1): the chips and the
         // tally already mark those quotes, and a grey line under the answer read as part of it.
         if (!live && fixesApplied === 0) return null;
+        // An answer that quoted no pages was asked once to add quotes: that is not "N quotes did
+        // not hold" (45.0: it read "0 quotes did not hold — corrected").
+        if (isMissingCitationCheckMessage(part.id)) {
+          if (!live && !fixesApplied) return null;
+          return (
+            <p key={index} className="message-steer">
+              <span className="message-steer-label">{t(live ? "agent.citationMissing" : "agent.citationAdded")}</span>
+            </p>
+          );
+        }
+        if (!live && count === 0) return null;
         // What was actually placed, once known: a partial repair says how much, not "corrected".
         const key = live
           ? "agent.citationCheck"
