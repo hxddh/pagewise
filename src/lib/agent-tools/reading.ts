@@ -359,7 +359,8 @@ export const MAX_OUTLINE_MARK_CHARS = 120;
 export function outlineMarkList(
   path: string,
 ): { page: number; text: string; note?: string }[] | null {
-  const marks = getMarks(path);
+  // The reader's marks: the assistant's own (45.0) are not part of what the reader highlighted.
+  const marks = getMarks(path).filter((m) => m.origin !== "assistant");
   if (marks.length === 0 || marks.length > MAX_OUTLINE_MARKS) return null;
   return marks.map((m) => ({
     page: m.page,

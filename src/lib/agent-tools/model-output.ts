@@ -90,6 +90,7 @@ export function renderReadText(output: Obj & { pages: unknown[] }): string {
     ["Cross-references", "crossRefs"],
     ["Links", "links"],
     ["Reader's marks", "marks"],
+    ["Your marks (left with show)", "assistantMarks"],
     ["Notes on the PDF", "annotations"],
   ] as const) {
     const l = line(label, output[key]);

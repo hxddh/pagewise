@@ -392,14 +392,29 @@ export function addMark(path: string, input: NewMark): Mark | null {
  * Take away every mark the assistant left on a document, in one undoable step
  * (45.0). Returns how many went; the reader's own marks stay.
  */
-export function removeAssistantMarks(path: string): number {
+/** Clears the assistant's marks; returns them, so an undo can put back exactly these. */
+export function removeAssistantMarks(path: string): Mark[] {
   const existing = getMarks(path);
   const kept = existing.filter((m) => m.origin !== "assistant");
-  const removed = existing.length - kept.length;
-  if (removed === 0) return 0;
+  const removed = existing.filter((m) => m.origin === "assistant");
+  if (removed.length === 0) return [];
   recordUndoSnapshot(path, existing);
   mutate(path, kept);
   return removed;
+}
+
+/**
+ * Put back marks taken away together, as one undoable step. Like `restoreMark`,
+ * it leaves every change made since alone, and skips a mark already back.
+ */
+export function restoreMarks(path: string, toRestore: readonly Mark[]): void {
+  if (marks.cached(path) === null) return;
+  const existing = getMarks(path);
+  const have = new Set(existing.map((m) => m.id));
+  const back = toRestore.filter((m) => !have.has(m.id)).slice(0, Math.max(0, MAX_MARKS_PER_DOC - existing.length));
+  if (back.length === 0) return;
+  recordUndoSnapshot(path, existing);
+  mutate(path, [...existing, ...back]);
 }
 
 export function setMarkColor(path: string, id: string, color: MarkColor): void {

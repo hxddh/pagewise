@@ -16,6 +16,7 @@ import {
   pagesWithMarks,
   removeAssistantMarks,
   removeMark,
+  restoreMarks,
   undoMarkChange,
   sanitizeStoredMarks,
   setMarkNote,
@@ -211,11 +212,25 @@ describe("the assistant's marks (45.0)", () => {
     addMark(P, { page: 1, rects, text: "the reader's", stamp: "s" });
     addMark(P, { page: 2, rects, text: "the assistant's", stamp: "s", origin: "assistant" });
     expect(getMarks(P).map((m) => m.origin)).toEqual([undefined, "assistant"]);
-    expect(removeAssistantMarks(P)).toBe(1);
+    expect(removeAssistantMarks(P)).toHaveLength(1);
     expect(getMarks(P).map((m) => m.text)).toEqual(["the reader's"]);
-    expect(removeAssistantMarks(P)).toBe(0);
+    expect(removeAssistantMarks(P)).toEqual([]);
     expect(undoMarkChange(P)).toBe(true);
     expect(getMarks(P)).toHaveLength(2);
+  });
+
+  it("puts back exactly the cleared marks, keeping what the reader did since", () => {
+    const P = "/docs/assistant-marks-restore.pdf";
+    const rects = [{ x: 0, y: 0, width: 10, height: 10 }];
+    addMark(P, { page: 1, rects, text: "a1", stamp: "s", origin: "assistant" });
+    addMark(P, { page: 2, rects, text: "a2", stamp: "s", origin: "assistant" });
+    const removed = removeAssistantMarks(P);
+    addMark(P, { page: 3, rects, text: "made since", stamp: "s" });
+    restoreMarks(P, removed);
+    expect(getMarks(P).map((m) => m.text).sort()).toEqual(["a1", "a2", "made since"]);
+    // Twice is the same as once.
+    restoreMarks(P, removed);
+    expect(getMarks(P)).toHaveLength(3);
   });
 
   it("drops an unknown origin from storage rather than trusting it", () => {

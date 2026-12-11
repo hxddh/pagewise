@@ -244,7 +244,8 @@ export function buildDocumentMapInstructions(docPath: string | null, viewingPage
   }
 
   if (viewingPage > 0) {
-    const marks = marksOnPage(docPath, viewingPage).slice(0, 3);
+    // Only the reader's: the assistant's own marks (45.0) are not what the reader highlighted.
+    const marks = marksOnPage(docPath, viewingPage).filter((m) => m.origin !== "assistant").slice(0, 3);
     if (marks.length > 0) {
       const formatted = marks.map((m) => {
         const quote = sanitizeForPrompt(m.text, 80);

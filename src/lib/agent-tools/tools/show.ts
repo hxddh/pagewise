@@ -5,6 +5,22 @@ import { previewOpenSidebar, previewReveal, previewZoom } from "../../preview-ac
 import { addMark, getMarks } from "../../mark-store";
 import * as R from "../reading";
 import { waitForDocumentExtraction } from "../../load-document";
+import { getPageGeometry } from "../../pdf";
+import type { PdfRect } from "../../types";
+
+/**
+ * A located quote's rects are absolute PDF points, bottom-left origin; a mark's
+ * are offsets from the page's visible box, top-left origin (`Mark.rects`).
+ */
+export function pdfRectToViewRect(view: readonly [number, number, number, number], r: PdfRect): PdfRect {
+  const [left, , , top] = view;
+  return { x: r.x - left, y: top - r.y - r.height, width: r.width, height: r.height };
+}
+
+async function toMarkRects(path: string, page: number, rects: readonly PdfRect[]): Promise<PdfRect[]> {
+  const { view } = await getPageGeometry(path, page);
+  return rects.map((r) => pdfRectToViewRect(view, r));
+}
 
 /**
  * The `show` tool (v33): the assistant turns the reader's view to a page, and
@@ -59,9 +75,12 @@ export function createShowTool() {
         const text = quote.trim();
         const already = getMarks(path).some((m) => m.origin === "assistant" && m.page === at && m.text === text);
         const stamp = doc.stamp ?? "";
-        const added = already ? null : addMark(path, { page: at, rects: check.rects!, text, stamp, origin: "assistant" });
+        const added = already
+          ? null
+          : addMark(path, { page: at, rects: await toMarkRects(path, at, check.rects!), text, stamp, origin: "assistant" });
         if (added && check.secondPage) {
-          addMark(path, { page: check.secondPage.page, rects: check.secondPage.rects, text, stamp, origin: "assistant" });
+          const second = check.secondPage;
+          addMark(path, { page: second.page, rects: await toMarkRects(path, second.page, second.rects), text, stamp, origin: "assistant" });
         }
         return { shown, page: at, highlighted: true, marked: already || Boolean(added), ...done };
       },
