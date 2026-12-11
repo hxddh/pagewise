@@ -44,7 +44,7 @@ vi.mock("../citation-check", () => ({
 }));
 
 import { createDocumentTools, newReadBudget } from "./index";
-import { __resetMarkStoreForTests, getMarks } from "../mark-store";
+import { __resetMarkStoreForTests, getMarks, loadMarks } from "../mark-store";
 import { lookImagesFor } from "../agent";
 import { describeImage, lookImage } from "../read-figure";
 import { docCache } from "../doc-cache";
@@ -285,6 +285,7 @@ describe("show (45.0): the rest of the view, and the assistant's own marks", () 
 
   it("leaves the words it showed marked as the assistant's, once", async () => {
     load([1, 2, 3].map((page) => ({ page, text: text(page) })));
+    await loadMarks(PATH);
     expect(await run("show", { page: 3, quote: "notice by courier", mark: true })).toMatchObject({ highlighted: true, marked: true });
     expect(await run("show", { page: 3, quote: "notice by courier", mark: true })).toMatchObject({ marked: true });
     const marks = getMarks(PATH);
@@ -296,10 +297,19 @@ describe("show (45.0): the rest of the view, and the assistant's own marks", () 
 
   it("marks a quote longer than a mark keeps only once", async () => {
     load([1, 2].map((page) => ({ page, text: text(page) })));
+    await loadMarks(PATH);
     const quote = "long passage " + "x".repeat(600);
     await run("show", { page: 2, quote, mark: true });
     await run("show", { page: 2, quote, mark: true });
     expect(getMarks(PATH)).toHaveLength(1);
+  });
+
+  it("writes no mark once the document's marks have left memory", async () => {
+    // Closed (or switched away from) while the quote was being located: a write now would
+    // replace the reader's stored marks with this one.
+    load([1, 2, 3].map((page) => ({ page, text: text(page) })));
+    expect(await run("show", { page: 3, quote: "notice by courier", mark: true })).toMatchObject({ highlighted: true, marked: false });
+    expect(getMarks(PATH)).toEqual([]);
   });
 
   it("marks nothing when the words are not on the page", async () => {
