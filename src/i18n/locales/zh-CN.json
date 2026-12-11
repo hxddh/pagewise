@@ -239,7 +239,7 @@
     "citationCorrected_plural": "引用核对：{{count}} 处引文与原文不符，已更正",
     "citationCorrectedSome": "引用核对：{{count}} 处引文与原文不符，已更正 {{applied}} 处，其余已在答案中标出",
     "citationMissing": "引用核对：答案没有引用原文，正在补上",
-    "citationAdded": "引用核对：已从原文补上引用",
+    "citationAdded": "引用核对：已对照原文重写答案",
     "marginAsk": "问这份文档…",
     "usageTokens": "输入 {{input}} · 输出 {{output}}",
     "usageCached": "缓存命中 {{tokens}}",

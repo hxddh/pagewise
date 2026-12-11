@@ -39,9 +39,15 @@ interface ConfirmDialogProps {
  */
 export function ConfirmDialog(props: ConfirmDialogProps) {
   // The system's own alert in the app (45.0, `src-tauri/src/confirm.rs`); the card in a browser,
-  // and in the app too if the native prompt cannot be shown.
+  // and in the app too if the native prompt cannot be shown. A destructive prompt keeps the card:
+  // the native dialog's default (Return) is its confirm button on macOS and Windows, and the card
+  // puts the caret on Cancel — Return must never clear a conversation.
   const [native, setNative] = useState(isTauriRuntime);
-  return native ? <NativeConfirm {...props} onUnavailable={() => setNative(false)} /> : <CardConfirm {...props} />;
+  return native && !props.danger ? (
+    <NativeConfirm {...props} onUnavailable={() => setNative(false)} />
+  ) : (
+    <CardConfirm {...props} />
+  );
 }
 
 function NativeConfirm({

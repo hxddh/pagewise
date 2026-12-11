@@ -18,9 +18,8 @@ afterEach(() => {
 
 const props = (over: Partial<Parameters<typeof ConfirmDialog>[0]> = {}) => ({
   open: true,
-  message: "Clear this conversation?",
-  confirmLabel: "Clear",
-  danger: true,
+  message: "Read all 40 pages in the cloud?",
+  confirmLabel: "Read all",
   onConfirm: vi.fn(),
   onCancel: vi.fn(),
   ...over,
@@ -33,12 +32,12 @@ describe("ConfirmDialog (45.0)", () => {
     render(<ConfirmDialog {...p} />);
     await waitFor(() => expect(p.onConfirm).toHaveBeenCalledTimes(1));
     expect(invokeCmd).toHaveBeenCalledWith("confirm_native", {
-      message: "Clear this conversation?",
-      confirmLabel: "Clear",
+      message: "Read all 40 pages in the cloud?",
+      confirmLabel: "Read all",
       cancelLabel: "common.cancel",
-      danger: true,
+      danger: false,
     });
-    expect(screen.queryByText("Clear this conversation?")).toBeNull();
+    expect(screen.queryByText("Read all 40 pages in the cloud?")).toBeNull();
   });
 
   it("cancels when the reader declines", async () => {
@@ -52,13 +51,21 @@ describe("ConfirmDialog (45.0)", () => {
   it("falls back to the card when the native prompt cannot be shown", async () => {
     invokeCmd.mockRejectedValue(new Error("unknown command"));
     render(<ConfirmDialog {...props()} />);
-    expect(await screen.findByText("Clear this conversation?")).toBeTruthy();
+    expect(await screen.findByText("Read all 40 pages in the cloud?")).toBeTruthy();
+  });
+
+  it("keeps the card for a destructive prompt, with Cancel under the caret", async () => {
+    // The native dialog's Return is its confirm button; Return must never clear a conversation.
+    render(<ConfirmDialog {...props({ message: "Clear this conversation?", confirmLabel: "Clear", danger: true })} />);
+    expect(screen.getByText("Clear this conversation?")).toBeTruthy();
+    expect(invokeCmd).not.toHaveBeenCalled();
+    await waitFor(() => expect(document.activeElement?.textContent).toBe("common.cancel"));
   });
 
   it("is the card in a browser", () => {
     tauri.on = false;
     render(<ConfirmDialog {...props()} />);
-    expect(screen.getByText("Clear this conversation?")).toBeTruthy();
+    expect(screen.getByText("Read all 40 pages in the cloud?")).toBeTruthy();
     expect(invokeCmd).not.toHaveBeenCalled();
   });
 });

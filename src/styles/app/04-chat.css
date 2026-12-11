@@ -432,7 +432,7 @@
 
 .ask-selection-btn {
   background: var(--accent);
-  color: #fff;
+  color: var(--accent-on);
 }
 
 .ask-selection-btn:hover {

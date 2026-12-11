@@ -30,6 +30,9 @@
   --accent: #5e6ad2;
   --accent-hover: #6d78d8;
   --accent-muted: rgba(94, 106, 210, 0.12);
+  /* Text on an accent fill (45.0): white on the app's own indigo; the
+     system's paired colour when the accent is the system's (below). */
+  --accent-on: #ffffff;
   --success: #3dd68c;
   --warning: #f0b429;
   --danger: #f26166;
@@ -329,13 +332,15 @@
    control is drawn in it, so a fixed indigo marked PageWise as a web page.
    Fills, rings and tints only: text set in an accent keeps the per-theme
    `--accent-text`, whose contrast is measured, because a system accent can be
-   yellow. Forced colours (below) still win. */
+   yellow; text ON an accent fill takes `--accent-on`, the system's pair for it. Forced colours (below) still win. */
 @supports (color: AccentColor) {
   :root,
   [data-theme] {
     --accent: AccentColor;
     --accent-hover: color-mix(in srgb, AccentColor 85%, var(--text));
     --accent-muted: color-mix(in srgb, AccentColor 12%, transparent);
+    /* What the system draws on its own accent: dark on a yellow one. */
+    --accent-on: AccentColorText;
   }
 }
 
