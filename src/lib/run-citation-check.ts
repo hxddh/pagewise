@@ -214,7 +214,13 @@ function fixCitationsWith<P extends { type: string; text?: string; id?: string }
   if (typeof steerPart.id === "string" && isMissingCitationCheckMessage(steerPart.id)) {
     const rewriteParts = parts.slice(at + 1).filter((p) => p.type === "text" && p.text);
     const rewriteText = rewriteParts.map((p) => p.text!).join("\n").trim();
-    if (finished && rewriteText.length >= 20 && extractCitations(rewriteText).length > 0) {
+    // A rewrite that says the document does not contain it (`〔—〕`) is a retraction the
+    // nudge asks for, not a duplicate: it replaces the unsupported answer too.
+    if (
+      finished &&
+      rewriteText.length >= 20 &&
+      (extractCitations(rewriteText).length > 0 || hasNotInDocumentMark(rewriteText))
+    ) {
       const drop = new Set<number>(answerIdx);
       return {
         parts: parts.filter((_, i) => !drop.has(i)),
@@ -223,8 +229,8 @@ function fixCitationsWith<P extends { type: string; text?: string; id?: string }
         answerChars,
       };
     }
-    // A rewrite that still quotes nothing is the same answer a second time (45.0: the
-    // reader saw both, one under the other). Keep the one they read first.
+    // A rewrite that still quotes nothing, and retracts nothing, is the same answer a second
+    // time (45.0: the reader saw both, one under the other). Keep the one they read first.
     if (finished && rewriteText.length > 0) {
       const drop = new Set(parts.map((p, i) => (i > at && p.type === "text" && p.text ? i : -1)).filter((i) => i >= 0));
       return { parts: parts.filter((_, i) => !drop.has(i)), applied: 0, deleted: 0, answerChars };

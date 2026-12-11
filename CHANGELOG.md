@@ -23,7 +23,8 @@ The v45 round: speed, reading, agent native and native look (`docs/reviews/2026-
 - Buttons and list rows show the normal arrow pointer; only links show the hand.
 - Scroll bars and form controls follow the light or dark theme, and Windows shows thin scroll bars.
 - On a Mac, only ⌘ triggers the app's shortcuts. Control+K, Control+F and Control+O work as text-editing keys again in fields.
-- Confirmation prompts, such as clearing the conversation, use the system's own alert attached to the window.
+- Confirmations such as reading every page in the cloud or opening a link now use the system's own alert, attached to the window. Destructive ones, like clearing the conversation, keep the in-app prompt with Cancel selected, because the system alert would make the destructive button the Return key.
+- Buttons filled with the system accent colour use the system's matching text colour, so their labels stay readable on a light accent such as yellow.
 - macOS menus:
   - Find is under Edit.
   - Window has Bring All to Front and lists open windows.
@@ -31,7 +32,7 @@ The v45 round: speed, reading, agent native and native look (`docs/reviews/2026-
 
 ### Reading
 - Each answer has one row under it: the citation tally on the left, and Copy, Keep, Retry and "…" on the right. The model and token counts are now at the top of the "…" menu. A cut answer or an ignored setting is still shown in the row.
-- When the citation check asks for quotes and the rewrite still quotes nothing, the original answer is kept instead of showing two answers. The check says "adding quotes" while it runs and "quotes added" afterwards, and shows nothing when it changed nothing.
+- When the citation check asks for quotes and the rewrite still quotes nothing, the original answer is kept instead of showing two answers. A rewrite that says the document does not contain the claim (〔—〕) replaces the unsupported answer. The check says "adding quotes" while it runs and "answer rewritten against the pages" afterwards, and shows nothing when it changed nothing.
 - Appearance is now Light, Dark or System. The page tone (White, Warm or Dim) is a separate setting under Reading and changes only the document and its thumbnails. If you chose Paper before, you get Light with a Warm page; Night becomes Dark with a Dim page.
 - The record's search box and status filters appear only once the record has more than eight entries. CSV and JSON export are in a "…" menu.
 - With the panel closed, the answer card and ask bar float over the bottom of the page. You can now scroll past the last page by their height, so no line stays hidden under them.
