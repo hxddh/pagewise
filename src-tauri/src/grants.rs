@@ -224,6 +224,12 @@ fn persisted_contains(list: &[PathBuf], query: &Path) -> bool {
     list.iter().any(|p| p == query || for_front_end(p) == front)
 }
 
+/// Whether the restored grant list must be written back: the file is missing (a
+/// first run, or the list came from the legacy store) or merging changed it.
+fn needs_rewrite(on_disk: bool, stored: &[PathBuf], merged: &[PathBuf]) -> bool {
+    !on_disk || stored != merged
+}
+
 /// Read back what earlier sessions granted, without blocking startup on slow or
 /// offline mounts, and without erasing offline USB/NAS entries or content-validated
 /// documents with non-standard extensions from disk.
@@ -231,16 +237,20 @@ pub fn restore(app: &AppHandle) {
     let Some(file) = list_path(app) else {
         return;
     };
-    let stored: Vec<PathBuf> = match std::fs::read(&file) {
-        Ok(bytes) => serde_json::from_slice(&bytes).unwrap_or_default(),
-        Err(_) => legacy_documents(app),
+    let (stored, on_disk): (Vec<PathBuf>, bool) = match std::fs::read(&file) {
+        Ok(bytes) => (serde_json::from_slice(&bytes).unwrap_or_default(), true),
+        Err(_) => (legacy_documents(app), false),
     };
     {
         let state = app.state::<AllowedPaths>();
         if let Ok(mut list) = state.persisted.lock() {
             let merged = merge_persisted(stored.clone(), &list);
-            if let Ok(json) = serde_json::to_vec(&merged) {
-                let _ = crate::store_io::write_atomic(&file, &json);
+            // Written only when it changed (45.0): this runs in `setup()`, before the window
+            // is useful, and `write_atomic` syncs to disk (a full flush on macOS).
+            if needs_rewrite(on_disk, &stored, &merged) {
+                if let Ok(json) = serde_json::to_vec(&merged) {
+                    let _ = crate::store_io::write_atomic(&file, &json);
+                }
             }
             *list = merged;
             state.restored.store(true, Ordering::SeqCst);
@@ -528,6 +538,19 @@ fn split_drop(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_grant_list_is_rewritten_only_when_needed() {
+        let a = PathBuf::from("/a.pdf");
+        let b = PathBuf::from("/b.pdf");
+        let stored = vec![a.clone(), b.clone()];
+        // Unchanged on disk: no write (and no full disk flush) at every launch.
+        assert!(!needs_rewrite(true, &stored, &merge_persisted(stored.clone(), &[])));
+        // A file opened before the restore ran is merged in: written.
+        assert!(needs_rewrite(true, &[a.clone()], &merge_persisted(vec![a.clone()], &[b.clone()])));
+        // Nothing on disk yet (first run, or migrated from the legacy store): written.
+        assert!(needs_rewrite(false, &stored, &stored));
+    }
 
     #[test]
     fn a_document_is_known_by_its_content() {

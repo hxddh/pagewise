@@ -32,6 +32,7 @@ import { openableRecentFiles } from "./lib/recent-files";
 import { getMarks, subscribeMarks } from "./lib/mark-store";
 import { citationsByPage } from "./lib/page-citations";
 import { lazyModule, useLazyModule } from "./hooks/useLazyModule";
+import { ChatPanel, PreviewPane } from "./lazy-panels";
 import { extractCitations, type Citation } from "./lib/citations";
 import { visibleText } from "./lib/conversation-search";
 import { useCitationChecks } from "./hooks/useCitationChecks";
@@ -68,12 +69,6 @@ import "./styles/app/12-shell-rail.css";
 import "./styles/app/13-chat-late.css";
 import "./styles/app/14-states.css";
 
-const PreviewPane = lazy(() =>
-  import("./features/preview/PreviewPane").then((m) => ({ default: m.PreviewPane })),
-);
-const ChatPanel = lazy(() =>
-  import("./pages/ChatPanel").then((m) => ({ default: m.ChatPanel })),
-);
 const SettingsDrawer = lazy(() =>
   import("./components/SettingsDrawer").then((m) => ({ default: m.SettingsDrawer })),
 );

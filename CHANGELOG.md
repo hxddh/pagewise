@@ -4,6 +4,18 @@ All notable changes to PageWise are documented here. Version numbers follow [Sem
 
 Each round of work takes a new major number: v23 is 23.0.0. The v22 round was the exception — it shipped as 21.1.0–21.1.2 — so there is no 22.0.0 (`docs/RELEASE.md`, "When to release").
 
+## [Unreleased]
+
+The v45 round: speed, reading, agent native and native look (`docs/reviews/2026-12-11-pagewise-v45-next-major-review.md`).
+
+### Speed
+- A document's first page appears in about 180 ms instead of about 490 ms in the perf probe, and its selectable text in about 285 ms instead of about 580 ms. The document view and the conversation no longer show a loading placeholder first: React keeps one up for at least 300 ms, and that wait was over half of the time to the first page. Both panels are fetched once the app is idle after start-up.
+- pdf.js runs in one background worker that is started before the first document is opened and kept for every document after it, instead of a new worker for each document (40–55 ms per open).
+- While a document's text is still being read, its pages are drawn sharp and get selectable text at once. Before, they were treated as scans until the whole document had been read: drawn at lower quality, drawn again, and without selectable text.
+- A long conversation lays out only the messages near the view: 100 turns open in about 550 ms instead of about 650 ms.
+- Checking a newly opened file for encryption uses a fast byte search, and the list of files the app may open is no longer rewritten to disk at every launch when nothing in it changed.
+- The perf gate's limits for opening a document and for a long conversation are now close to the measured values, so the wait removed above would fail it if it came back.
+
 ## [44.0.1] - 2026-12-11
 
 ### Performance

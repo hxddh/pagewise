@@ -86,8 +86,12 @@ const CHROME =
 /** Budgets: the measured value with room for a slower machine. See the header. */
 const BUDGETS = {
   bootAppReadyMs: 800,
-  openFirstRasterMs: 2000,
-  openFirstTextLayerMs: 2600,
+  // 45.0: the document view no longer suspends behind React's 300 ms fallback
+  // throttle and pdf.js's worker is started before the first open. Measured
+  // 172–194 / 261–304 ms locally (556 / 645 on CI before). The ceilings keep
+  // about 2× room for a slower runner and still fail if that wait comes back.
+  openFirstRasterMs: 450,
+  openFirstTextLayerMs: 600,
   scrollP95Ms: 25,
   scrollFramesOver50: 1,
   scrollLongTasks: 1,
@@ -110,7 +114,9 @@ const BUDGETS = {
   answerP95Ms: 40,
   answerFramesOver50: 1,
   answerLongTasks: 3,
-  longchatRenderMs: 3000,
+  // 45.0: off-screen messages skip layout (`content-visibility`). Measured
+  // 541–587 ms locally (748 on CI before); 2× room.
+  longchatRenderMs: 1200,
   // 200 messages scrolled by rAF: the same one-or-two-dropped-frames allowance
   // as the fling. Measured 16.8ms on an idle machine, 33.2ms once when the
   // probe's four scenarios shared it — a gate that fails on that is a gate

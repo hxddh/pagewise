@@ -4,6 +4,7 @@ import { docCache } from "./doc-cache";
 import { invokeBytes, invokeCmd } from "./invoke-cmd";
 import {
   getPdfJs,
+  getSharedPdfWorker,
   pdfCMapUrl,
   pdfStandardFontUrl,
   type PDFDocumentProxy, pdfWasmUrl, pdfIccUrl } from "./pdf-loader";
@@ -651,7 +652,7 @@ async function loadPdfDocumentOnce(path: string, epochAtStart: number): Promise<
   // Release our reference before handing `data` to pdf.js so the Worker takes
   // ownership of the underlying ArrayBuffer directly with zero `.slice()` copy.
   clearPdfBytesCache(path);
-  const doc = await pdfjs.getDocument(pdfDocumentInit(data)).promise;
+  const doc = await pdfjs.getDocument({ ...pdfDocumentInit(data), worker: getSharedPdfWorker() }).promise;
 
   if (!shouldCommitPdfLoad(path, epochAtStart)) {
     void doc.loadingTask.destroy();

@@ -3752,6 +3752,7 @@ dependencies = [
  "image",
  "keyring",
  "lopdf",
+ "memchr",
  "oar-ocr",
  "ort",
  "pdf-inspector",

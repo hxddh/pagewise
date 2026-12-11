@@ -37,6 +37,7 @@ body
 .header-actions
 .messages
 .message
+.messages-panel > .message:not(.message-in-progress)
 .messages-jump-bottom
 .messages-jump-bottom[data-visible="true"]
 .message:focus-visible
