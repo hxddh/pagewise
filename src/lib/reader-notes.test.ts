@@ -37,4 +37,9 @@ describe("the reader's notes (45.0)", () => {
     expect(block).not.toContain("<<<");
     expect(block.split("\n").filter((l) => l.startsWith("- "))).toHaveLength(2);
   });
+
+  it("keep a long paragraph whole, up to what Settings accepts", () => {
+    const para = "I review leases for small retailers. ".repeat(30).trim().slice(0, MAX_READER_NOTES - 10) + " END-MARK";
+    expect(readerNotesInstructions(para)).toContain("END-MARK");
+  });
 });

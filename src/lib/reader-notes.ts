@@ -54,13 +54,14 @@ export function saveReaderNotes(text: string): Promise<string> {
 
 /**
  * The notes as a system-prompt section, or "" when there are none. Each line
- * is folded and capped as data is, so the notes cannot reformat the prompt
+ * is folded as data is, so the notes cannot reformat the prompt
  * around them; the heading says whose they are and that the question wins.
  */
 export function readerNotesInstructions(notes: string): string {
   const lines = notes
     .split(/\r?\n/)
-    .map((l) => inlineData(l, 400))
+    // Capped at what Settings accepts, not tighter: a long paragraph reaches the model whole.
+    .map((l) => inlineData(l, MAX_READER_NOTES))
     .filter(Boolean);
   if (lines.length === 0) return "";
   return (
