@@ -110,6 +110,20 @@ function claimNegates(claim: string): boolean {
 }
 
 /**
+ * A claim that restates a prohibition as a restriction (v44, Codex on #229):
+ * "Assignment is restricted", "Disclosure is limited", "requires consent",
+ * 转让受到限制. It keeps the prohibition, so it is no contradiction of one.
+ * "unrestricted" and "unlimited" are not read: `\b` does not start inside them.
+ */
+const CLAIM_RESTRICTS_RE =
+  /\b(?:restrict(?:s|ed|ion|ions)?|limit(?:s|ed)|requires?\s+(?:[\w'’]+\s+){0,4}?(?:consent|approval|permission|authori[sz]ation)|subject\s+to\s+(?:[\w'’]+\s+){0,4}?(?:consent|approval|permission|authori[sz]ation))\b|受到?限制|受限|限制|须经|需经|须(?:事先)?(?:取得|获得|征得)[^。；;]{0,20}?同意/i;
+
+/** Whether the claim keeps a prohibition: it negates the verb, or states a restriction (v44). */
+function claimKeepsProhibition(claim: string): boolean {
+  return claimNegates(claim) || CLAIM_RESTRICTS_RE.test(claim.normalize("NFKC"));
+}
+
+/**
  * "shall not assign … without the Seller's written consent" is "assignment
  * requires the Seller's consent" (v43): a prohibition lifted by consent is a
  * consent requirement, and a claim that says so states it honestly.
@@ -390,7 +404,7 @@ function clauseNegationMismatch(claim: string, passage: string, quote: string | 
   const safe = local.replace(SAFE_CLAUSE_NEG_RE, (x) => " ".repeat(x.length));
   const m = PROHIBITIVE_PREDICATE_RE.exec(safe);
   if (!m) return subjectProhibitionMismatch(claim, safe);
-  if (claimNegates(claim)) return [];
+  if (claimKeepsProhibition(claim)) return [];
   // "requires the Seller's consent" restates "shall not … without the Seller's consent" (v43).
   if (PROHIBITED_WITHOUT_CONSENT_RE.test(local) && CLAIM_REQUIRES_CONSENT_RE.test(claim.normalize("NFKC"))) return [];
   return [m[0]];
@@ -467,7 +481,7 @@ function claimStatesVerb(claim: string, verbs: readonly string[]): boolean {
 function subjectProhibitionMismatch(claim: string, safeLocal: string): string[] {
   const m = SUBJECT_PROHIBITION_RE.exec(safeLocal);
   if (!m) return [];
-  if (claimNegates(claim)) return [];
+  if (claimKeepsProhibition(claim)) return [];
   const verbs = prohibitedVerbs(safeLocal, m.index);
   if (verbs.length === 0 || !claimStatesVerb(claim, verbs)) return [];
   const after = safeLocal.slice(m.index);

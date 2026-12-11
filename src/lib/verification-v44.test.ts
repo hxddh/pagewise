@@ -307,3 +307,28 @@ describe("non- terms stated by the passage", () => {
     expect(e("The licence is non-transferable.", passage, passage)).not.toEqual([]);
   });
 });
+
+// Codex on #229: a restriction restates a prohibition; it does not contradict it.
+describe("restrictive paraphrases of a prohibition", () => {
+  const kept: [string, string][] = [
+    ["Assignment is restricted.", "Neither party may assign this Agreement."],
+    ["Assignment is restricted.", "The Supplier shall not assign this Agreement."],
+    ["Disclosure is limited.", "The Recipient will not disclose Confidential Information."],
+    ["Assignment requires the other party's consent.", "Neither party may assign this Agreement."],
+    ["Subletting is subject to the Landlord's approval.", "The Tenant shall not sublet the Premises."],
+    ["转让受到限制。", "任何一方均不得转让本协议。"],
+    ["转让须经对方同意。", "任何一方均不得转让本协议。"],
+  ];
+  it("passes them", () => {
+    for (const [claim, passage] of kept) expect(e(claim, passage, passage), claim).toEqual([]);
+  });
+  it("still flags a claim that grants what the clause prohibits", () => {
+    for (const [claim, passage] of [
+      ["Either party may assign this Agreement.", "Neither party may assign this Agreement."],
+      ["The Supplier may assign this Agreement.", "The Supplier shall not assign this Agreement."],
+      ["Assignment is unrestricted.", "Neither party may assign this Agreement."],
+    ] as const) {
+      expect(e(claim, passage, passage), claim).not.toEqual([]);
+    }
+  });
+});
