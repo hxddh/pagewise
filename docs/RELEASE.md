@@ -1,21 +1,15 @@
 # Release guide
 
-## When to release (v42)
-
-The v23 rule said everything else "ships at most once a week". It was not
-kept: 31.0 to 42.0 — seventeen releases, twelve of them major — went out
-between 29 November and 6 December. A rule nothing checks is a wish, so this
-one is smaller and says who checks it.
+## When to release (v45)
 
 - **A fix for a security hole, or for anything that loses or corrupts the
   reader's data, ships at once as a patch release (N.M.x), on its own.** It
   carries no feature work, so it can be read and shipped the same day
-  (21.0.1 is the example). Everything else waits.
-- **Feature work ships at most once a week**, as one release with one
-  changelog section. A round that is ready sooner waits on `main`; the
-  reviewer checks the previous release's date on the Releases page, and a
-  second feature release inside seven days needs a written reason in its pull
-  request.
+  (21.0.1 is the example).
+- **Feature work ships when it is ready**, as one release with one changelog
+  section. There is no weekly slot and no waiting period between releases,
+  major ones included: the maintainer decides when a round ships (the v42
+  "at most once a week" rule was removed at the maintainer's request in v45).
 - **The version number means something** (semver, from 43.0 on):
   - **major** only for a break: stored data or settings a previous version
     cannot read or that this version cannot read from a previous one, a
