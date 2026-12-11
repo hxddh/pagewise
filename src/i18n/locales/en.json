@@ -548,6 +548,8 @@
     "customTitle": "Custom Checklist",
     "customDesc": "User-defined Markdown checklist.",
     "customPlaceholder": "Paste a custom checklist (one item per line, e.g. - [ ] Termination notice period)…",
+    "savedDesc": "Your checklist, saved when you last ran it.",
+    "forget": "Forget “{{name}}”",
     "runCustom": "Run custom checklist"
   },
   "annotations": {

@@ -271,7 +271,7 @@ describe("v42.0 qualitative leap regressions", () => {
     expect(csv).toContain("'+sum");
     const confirmedSeeded = getFindings(samplePath);
     expect(JSON.parse(findingsToJson([{ finding: confirmedSeeded[0]!, trust: "confirmed" }]))[0].confirmed).toBe(true);
-    expect(buildDraftFromRecordPrompt(seeded, "zh-CN")).toContain("执行备忘录");
+    expect(buildDraftFromRecordPrompt("zh-CN")).toContain("执行备忘录");
 
     // Semantic highlight colors & PDF annotation RGB export
     const mark = addMark("/m.pdf", {
@@ -322,37 +322,12 @@ describe("v42.0 qualitative leap regressions", () => {
       ),
     ).toEqual([]);
 
-    // 3. Trust-aware draft prompt separates doubtful findings from verified facts and excludes retracted ones
-    const verified = addFinding("/draft.pdf", {
-      pages: [1],
-      claim: "Term is 24 months.",
-      evidence: "Initial term is 24 months.",
-      stamp: "s1",
-    })!;
-    const stale = addFinding("/draft.pdf", {
-      pages: [2],
-      claim: "Cap is $1M.",
-      evidence: "Cap is $1M.",
-      stamp: "old",
-    })!;
-    const retracted = addFinding("/draft.pdf", {
-      pages: [3],
-      claim: "Retracted claim.",
-      evidence: "Retracted.",
-      stamp: "s1",
-    })!;
-    const prompt = buildDraftFromRecordPrompt(
-      [
-        { finding: verified, trust: "located" },
-        { finding: stale, trust: "stale" },
-        { finding: retracted, trust: "retracted" },
-      ],
-      "en",
-    );
-    expect(prompt).toContain("Term is 24 months.");
-    expect(prompt).toContain("Doubtful entries requiring re-verification");
-    expect(prompt).toContain("[STALE] \"Cap is $1M.\"");
-    expect(prompt).not.toContain("Retracted claim.");
+    // 3. Trust-aware draft prompt: the agent lists the record itself, trust shown (v44),
+    //    and may state only confirmed / located entries as fact.
+    const prompt = buildDraftFromRecordPrompt("en");
+    expect(prompt).toContain('`in: ["record"]`, no query');
+    expect(prompt).toMatch(/only entries whose trust is confirmed or located/);
+    expect(prompt).toMatch(/never present it as verified/);
 
     // 4. Passive-voice recipient must NOT trigger false role swap
     expect(

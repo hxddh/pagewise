@@ -538,6 +538,8 @@ button.pages-read-chip:hover
 .record-playbook-card:hover
 .record-playbook-card-title
 .record-playbook-card-desc
+.record-playbook-saved
+.record-playbook-saved > .record-playbook-card
 .record-playbook-custom
 .record-subbar
 .record-filter-chips

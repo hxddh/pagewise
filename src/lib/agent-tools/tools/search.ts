@@ -14,6 +14,8 @@ import { tokenize } from "../../ranked-search";
 import { parsePages } from "./read";
 import { searchToModelOutput } from "../model-output";
 import { listRecord } from "../../agent-record-context";
+import { cachedPlacement } from "../../finding-anchor-cache";
+import { placeFinding } from "../../finding-anchors";
 
 /**
  * Definition hits a search without an explicit `in: ["definition"]` returns at
@@ -124,7 +126,13 @@ export function createSearchTool(
             pageScope !== undefined ? scopePages(pageScope, doc.totalPages || allPages.length) : null;
           if (terms.length === 0) {
             if (!scope?.includes("record")) return { hits: [], truncated: false };
-            // No words to find: the record itself, listed (v44).
+            // No words to find: the record itself, listed (v44). An entry nobody has placed
+            // yet would read as `unverified`; it is looked up first, as the panel's draft did.
+            await Promise.all(
+              activeFindings(path)
+                .filter((f) => f.evidence.trim() && !cachedPlacement(path, f.id))
+                .map((f) => placeFinding(path, f).catch(() => null)),
+            );
             const listed = listRecord(path, { pages: allowedPages, offset, max: maxResults });
             chargeBudget(runGen, R.estimateTokens(JSON.stringify(listed)));
             return listed;
