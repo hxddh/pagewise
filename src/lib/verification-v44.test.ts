@@ -1,5 +1,6 @@
 import { afterEach, describe, expect, it } from "vitest";
 import { checkTraceable } from "./agent-tools/finding-gate";
+import { evaluateClaimAgainstPassage as e } from "./citation-check";
 import { docCache } from "./doc-cache";
 import {
   anchorKey,
@@ -93,5 +94,98 @@ describe("the record gate leaves nothing in the placement cache (v44 P2-4)", () 
 
     expect(cachedPlacement(PATH, `draft-1-${evidence.length}`)).toBeNull();
     expect(placementsRevision()).toBe(before);
+  });
+});
+
+/** The claim checked against `passage`, quoting all of it. */
+const against = (claim: string, passage: string, quote = passage) => e(claim, passage, quote);
+
+describe("prohibitions on the subject or the event (v44 P1-1)", () => {
+  it("flags a claim that allows what the clause prohibits", () => {
+    const claim = "The Supplier may subcontract the work.";
+    expect(against(claim, "The Supplier will not subcontract the work.")).toEqual(["will not"]);
+    expect(against(claim, "The Supplier cannot subcontract the work.")).toEqual(["cannot"]);
+    expect(against(claim, "Neither party may subcontract the work.")).toEqual(["Neither party"]);
+    expect(against(claim, "No party shall subcontract the work.")).toEqual(["No party"]);
+    expect(against(claim, "The Supplier shall in no event subcontract the work.")).toEqual(["in no event"]);
+    expect(against(claim, "Under no circumstances may the Supplier subcontract the work.")).toHaveLength(1);
+    expect(against("Either party may assign this Agreement.", "Neither party may assign this Agreement.")).toHaveLength(1);
+    expect(against("Either party may assign.", "No party may assign this Agreement without consent.")).toHaveLength(1);
+  });
+
+  it("flags the Chinese forms", () => {
+    expect(against("乙方可以转让本合同。", "乙方不能转让本合同。")).toEqual(["不能"]);
+    expect(against("乙方可以转让本合同。", "乙方不可以转让本合同。")).toEqual(["不可以"]);
+    expect(against("任何一方可以转让本合同。", "任何一方均不得转让本合同。")).toHaveLength(1);
+    expect(against("卖方对间接损失承担责任。", "在任何情况下卖方均不对间接损失承担责任。")).toHaveLength(1);
+  });
+
+  it("passes an honest restatement", () => {
+    const consent = "Neither party may assign this Agreement without the other party's prior written consent.";
+    expect(against("Assignment requires the other party's consent.", consent)).toEqual([]);
+    expect(against("Neither party may assign without consent.", consent)).toEqual([]);
+    expect(against("Assignment requires the other party's consent.", "No party may assign this Agreement without the other party's consent.")).toEqual([]);
+    expect(against("The Supplier may subcontract only with consent.", "The Supplier cannot subcontract the work without the Buyer's consent.")).toEqual([]);
+    expect(against("转让须经对方同意。", "未经对方书面同意，任何一方均不得转让本合同。")).toEqual([]);
+    expect(against("乙方不能转让本合同。", "乙方不能转让本合同。")).toEqual([]);
+    expect(against("The Supplier won't subcontract the work.", "The Supplier cannot subcontract the work.")).toEqual([]);
+  });
+
+  it("leaves `will not be liable`, bounds, `no later than` and `at no extra cost` alone", () => {
+    expect(against("The Supplier is not liable for indirect damages.", "The Supplier will not be liable for indirect damages.")).toEqual([]);
+    expect(against("The Supplier is not liable for indirect damages.", "In no event will the Supplier be liable for indirect damages.")).toEqual([]);
+    expect(against("Liability is capped at $1 million.", "In no event shall liability exceed $1 million.")).toEqual([]);
+    expect(against("The system handles up to 100 requests per second.", "The system cannot handle more than 100 requests per second.")).toEqual([]);
+    expect(against("Payment is due within 30 days.", "Payment will be made no later than 30 days after invoice.")).toEqual([]);
+    expect(against("Upgrades are provided at no extra cost.", "Upgrades will be provided at no extra cost.")).toEqual([]);
+    expect(against("Consent may be withheld only on reasonable grounds.", "Consent will not be unreasonably withheld.")).toEqual([]);
+  });
+
+  it("holds a claim only to the verb the prohibition governs, and to its condition", () => {
+    expect(against("Revenue is recognised on delivery.", "Revenue will not be recognised until delivery.")).toEqual([]);
+    expect(against("Amendments must be in writing.", "No amendment shall be effective unless in writing.")).toEqual([]);
+    expect(against("Each party bears its own costs.", "Neither party shall be entitled to recover its costs from the other.")).toEqual([]);
+    expect(against("The warranty lasts 12 months.", "The warranty cannot be extended beyond 12 months.")).toEqual([]);
+  });
+});
+
+describe("a negation the clause does not have (v44 P1-2)", () => {
+  it("flags a claim that adds one", () => {
+    expect(against("Employees may not disclose information.", "Employees may disclose information.")).toEqual([
+      "not disclose (negation added)",
+    ]);
+    expect(against("The warranty is not transferable.", "The warranty is transferable.")).toHaveLength(1);
+    expect(against("The warranty is non-transferable.", "The warranty is transferable.")).toHaveLength(1);
+    expect(against("The Employee shall not compete.", "The Employee may compete.")).toHaveLength(1);
+    expect(against("The Licensee may use but not sublicense the Software.", "The Licensee may use and sublicense the Software.")).toHaveLength(1);
+    expect(against("员工不得披露该信息。", "员工可以披露该信息。")).toEqual(["不得披露 (negation added)"]);
+  });
+
+  it("passes a negation on both sides, an idiom, or a negation of something else", () => {
+    expect(against("Employees may not disclose information.", "Employees may not disclose information.")).toEqual([]);
+    expect(against("Upgrades are provided at no extra cost.", "Upgrades are provided free of charge.")).toEqual([]);
+    expect(against("Payment is due no later than 30 days after invoice.", "Payment is due within 30 days after invoice.")).toEqual([]);
+    expect(against("It is not only the Seller who pays.", "The Seller pays the freight.")).toEqual([]);
+    expect(against("Revenue did not decline.", "Revenue rose 5%.")).toEqual([]);
+    expect(against("The Supplier is not required to subcontract.", "The Supplier may subcontract the work.")).toEqual([]);
+    expect(against("The price does not include taxes.", "The price includes delivery.")).toEqual([]);
+    expect(against("Nothing prevents the Buyer from reselling the goods.", "The Buyer may resell the goods.")).toEqual([]);
+    expect(against("该合同不可抗力条款适用。", "该合同不可抗力条款适用。")).toEqual([]);
+  });
+
+  it("passes an exception the clause allows, or a negation the passage states elsewhere", () => {
+    expect(against("The tenant may not sublet without consent.", "The tenant may sublet with the landlord's consent.")).toEqual([]);
+    expect(against("Employees may not disclose information to others.", "Employees may disclose information only to auditors.")).toEqual([]);
+    expect(against("员工未经同意不得披露该信息。", "员工经公司同意可以披露该信息。")).toEqual([]);
+    expect(
+      e(
+        "Employees may not disclose information to competitors.",
+        "Employees may disclose information to auditors. Employees may not disclose information to competitors.",
+        "may disclose information to auditors",
+      ),
+    ).toEqual([]);
+    expect(
+      e("The Licensee may not modify the Software.", "The Licensee may use the Software. Modification of the Software is prohibited.", "may use the Software"),
+    ).toEqual([]);
   });
 });
