@@ -38,7 +38,7 @@ import {
 } from "./citation-check-store";
 import { claimBefore, coCitationsBefore } from "./answer-tables";
 import { passageAround, tableSliceAround, type TableSlice } from "./passage";
-import { quantities, statedIn, unstatedQuantities } from "./quantities";
+import { isBareYear, prepareText, quantities, statedIn, unstatedQuantities, type Quantity } from "./quantities";
 import { locateAcrossOnPagesWithItems, locateOnPage } from "./struck-runs";
 
 /** Latin party roles a prohibition can name as its subject ("No Licensee shall", v44). */
@@ -289,6 +289,58 @@ function tableColumnMismatch(claim: string, slice: TableSlice | null | undefined
         break;
       }
     }
+  }
+  return reasons;
+}
+
+const YEAR_TOKEN_RE = /\b(?:FY\s*)?((?:19|20)\d{2})\b(?!\s*[-–/.]\s*\d)|((?:19|20)\d{2})\s*年(?!\s*\d{1,2}\s*月)/gi;
+/** A year written right after a figure (v44): "$10 million in 2024", "$8M for fiscal 2023" — not "in 2024 and 2023". */
+const YEAR_AFTER_FIGURE_RE =
+  /^\s*\)?\s*(?:in|for|during|as\s+of|at\s+the\s+end\s+of|by\s+the\s+end\s+of)\s+(?:the\s+)?(?:(?:fiscal|financial|calendar)\s+(?:year\s+)?|FY\s*|year\s+)?((?:19|20)\d{2})\b(?!\s*(?:,|and|or|to|through|-|–|\/)\s*(?:FY\s*)?(?:19|20)\d{2})/i;
+/** A year that opens the figure's clause (v44): "In 2024, revenue was $10 million", "2024年营业收入为1000万元". */
+const YEAR_BEFORE_FIGURE_RE =
+  /(?:\b(?:in|for|during)\s+(?:the\s+)?(?:(?:fiscal|financial|calendar)\s+(?:year\s+)?|FY\s*|year\s+)?((?:19|20)\d{2})\b|((?:19|20)\d{2})\s*年(?:度)?)([^\d.;:!?。；：\n]{0,40})$/i;
+/** Words that put a figure against another period, so the year before it is not its own (v44). */
+const YEAR_BREAK_RE =
+  /\b(?:and|or|from|than|versus|vs|compared|against|up|down|respectively|prior|previous|last|before|after|while|whereas)\b|较|比|相比|从|由|增长|下降|分别|而/i;
+
+/** The year `q` is bound to in `text` by the words beside it, or null (v44). */
+function boundYear(text: string, q: Quantity): string | null {
+  if (q.start === undefined || q.end === undefined) return null;
+  const after = YEAR_AFTER_FIGURE_RE.exec(text.slice(q.end, q.end + 48));
+  if (after) return after[1]!;
+  const before = YEAR_BEFORE_FIGURE_RE.exec(text.slice(Math.max(0, q.start - 72), q.start));
+  if (before && !YEAR_BREAK_RE.test(before[3] ?? "")) return before[1] ?? before[2]!;
+  return null;
+}
+
+/**
+ * A figure put in the wrong year in prose (v44): "$10 million in 2023" over
+ * "Revenue was $10 million in 2024 and $8 million in 2023". The table check
+ * reads columns; MD&A sentences pair a figure with a year by the words beside
+ * it. Held only when the claim names one year and binds the figure to it,
+ * and every place the passage states the figure binds it to another year the
+ * passage also names.
+ */
+function proseYearMismatch(claim: string, context: string, slice: TableSlice | null | undefined): string[] {
+  if (slice) return [];
+  const claimText = prepareText(claim);
+  const years = new Set([...claimText.matchAll(YEAR_TOKEN_RE)].map((m) => m[1] ?? m[2]!));
+  if (years.size !== 1 || /\brespectively\b|分别/i.test(claimText)) return [];
+  const [year] = [...years] as [string];
+  const claimQs = quantities(claim);
+  if (claimQs.some((q) => q.dimension === "date")) return [];
+  const ctxText = prepareText(context);
+  if (!ctxText.includes(year)) return [];
+  const ctxQs = quantities(context).filter((c) => c.start !== undefined && !isBareYear(c) && c.dimension !== "date");
+  const reasons: string[] = [];
+  for (const q of claimQs) {
+    if (isBareYear(q) || q.dimension === "clock" || q.dimension === "quarter") continue;
+    if (boundYear(claimText, q) !== year) continue;
+    const matches = ctxQs.filter((c) => statedIn(q, [c]));
+    if (matches.length === 0) continue;
+    const bound = matches.map((c) => boundYear(ctxText, c));
+    if (bound.every((y) => y !== null && y !== year)) reasons.push(`${q.text} (${bound[0]}, not ${year})`);
   }
   return reasons;
 }
@@ -628,6 +680,7 @@ export function evaluateClaimAgainstPassage(
   reasons.push(...unstatedQuantities(claim, numericContext).map((q) => q.text));
   reasons.push(...elidedNegationsMissingFromClaim(options.skipped, claim));
   reasons.push(...tableColumnMismatch(claim, options.tableSlice));
+  reasons.push(...proseYearMismatch(claim, numericContext, options.tableSlice));
   reasons.push(...clauseNegationMismatch(claim, passage, quote));
   reasons.push(...negationAddedMismatch(claim, passage, quote));
   reasons.push(...boundDirectionMismatch(claim, passage, quote));

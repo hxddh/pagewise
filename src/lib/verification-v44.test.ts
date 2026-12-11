@@ -234,3 +234,41 @@ describe("a loss is not a profit (v44 P1-3)", () => {
     ).toEqual([]);
   });
 });
+
+describe("a figure put in the wrong year in prose (v44 P1-4a)", () => {
+  const twoYears = "Revenue was $10 million in 2024 and $8 million in 2023.";
+
+  it("flags a figure the passage pairs with another year", () => {
+    expect(e("Revenue rose to $10 million in 2023.", twoYears, "Revenue was $10 million")).toEqual(["$10 million (2024, not 2023)"]);
+    expect(
+      e("Revenue was $8 million in 2024.", "Revenue for 2024 was $10 million, up from $8 million for 2023.", "Revenue for 2024"),
+    ).toEqual(["$8 million (2023, not 2024)"]);
+    expect(
+      e("In 2023, revenue was $10 million.", "In 2024, revenue was $10 million. In 2023, revenue was $8 million.", "revenue was $10 million"),
+    ).toHaveLength(1);
+    expect(e("2023年营业收入为1000万元。", "2024年营业收入为1000万元，2023年营业收入为800万元。", "营业收入为1000万元")).toHaveLength(1);
+  });
+
+  it("passes the right year, a baseline, `respectively`, and a figure the passage gives two years", () => {
+    expect(e("Revenue rose to $10 million in 2024.", twoYears, "Revenue was $10 million")).toEqual([]);
+    expect(e("Revenue rose to $10 million in 2024 from $8 million.", twoYears, "Revenue was $10 million")).toEqual([]);
+    expect(e("Revenue was $10 million in 2024, up from $8 million.", twoYears, "Revenue was $10 million")).toEqual([]);
+    expect(e("Revenue was $8 million in 2023 and $10 million in 2024.", twoYears, "Revenue was $10 million")).toEqual([]);
+    expect(
+      e("Revenue was $10 million in 2024.", "Revenue was $10 million and $8 million in 2024 and 2023, respectively.", "Revenue was"),
+    ).toEqual([]);
+    expect(
+      e("Revenue was $10 million in 2024.", "Revenue was $10 million in 2023; capex was $10 million in 2024.", "Revenue was"),
+    ).toEqual([]);
+    expect(
+      e("Revenue was $10 million in fiscal 2024.", "In fiscal 2024 revenue was $10 million; in fiscal 2023 it was $8 million.", "revenue was"),
+    ).toEqual([]);
+    expect(e("The 2023 revenue figure was restated to $10 million.", twoYears, "Revenue was $10 million")).toEqual([]);
+  });
+
+  it("does not read a year before `and $10 million` as a range in dollars", () => {
+    expect(u("Revenue was $8 million in 2023 and $10 million in 2024.", twoYears)).toEqual([]);
+    expect(u("The fee is 10 to 15 days.", "The fee is 10 to 15 days.")).toEqual([]);
+    expect(u("租金为10至15万元。", "租金为10万元至15万元。")).toEqual([]);
+  });
+});

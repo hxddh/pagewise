@@ -439,7 +439,7 @@ function joinSpaceGroups(input: string): string {
 }
 
 /** The text `quantities` reads figures from; every `start` / `end` is an offset into it. */
-function prepareText(input: string): string {
+export function prepareText(input: string): string {
   return withoutReferences(joinSpaceGroups(input).normalize("NFKC"));
 }
 
@@ -736,7 +736,9 @@ export function quantities(input: string, options: { implicit?: boolean } = {}):
         else if (b.text.includes("‱")) a.value /= 100;
         else if (isBasisPointsAfter(text.slice(bAt + b.text.length, bAt + b.text.length + 18))) a.value /= 100;
         a.base = a.value;
-      } else if (b.dimension !== null && b.value !== 0) {
+      } else if (b.dimension !== null && b.value !== 0 && /^\d/.test(b.text)) {
+        // Only a unit written after the high end is shared (v44): in "$8
+        // million in 2023 and $10 million", `$` is the second figure's own.
         const factor = b.base / b.value;
         a.dimension = b.dimension;
         a.base = a.value * factor;
@@ -754,7 +756,7 @@ function same(a: number, b: number): boolean {
 const CURRENCY_DIMS = new Set<Dimension>(["yuan", "usd", "eur", "gbp", "hkd", "jpy", "chf", "cad", "aud", "sgd", "krw", "inr"]);
 
 /** A bare four-digit calendar year as written (`2024`), not `2,024` nor `2024.0`. */
-const isBareYear = (c: Quantity) =>
+export const isBareYear = (c: Quantity) =>
   c.kind === "" && c.value >= 1900 && c.value <= 2100 && /^(?:FY\s*)?\d{4}$/i.test(c.text.trim());
 
 export function statedIn(q: Quantity, context: readonly Quantity[]): boolean {
