@@ -1,6 +1,7 @@
 import { createAtomicStore } from "./atomic-store";
 import type { PreviewQuality } from "./types";
 import { createStoreRuntime } from "./json-store";
+import { DEFAULT_AGENT_SCAN_PAGES } from "./scan-defaults";
 
 /**
  * `paper` is the third reading surface, not a variant of light: a warm white
@@ -77,7 +78,7 @@ export const DEFAULT_PREFERENCES: AppPreferences = {
   // vision calls on every document opened, and a question could spend 20 more.
   // Full coverage is still one command away, and the reader now sees the count.
   autoIndexPages: 20,
-  agentScanPages: 10,
+  agentScanPages: DEFAULT_AGENT_SCAN_PAGES,
   localOcr: true,
   readingScale: 1,
 };

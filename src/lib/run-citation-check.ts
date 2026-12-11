@@ -2,6 +2,8 @@ import {
   citationRe,
   extractCitations,
   extractMalformedCitations,
+  hasNotInDocumentMark,
+  notInDocumentRe,
   isAbbreviationStop,
 } from "./citations";
 import { checkCitation, withClaim } from "./citation-check";
@@ -42,7 +44,12 @@ export interface CitationProblem {
   unstated?: string[];
 }
 
-/** Answers that explicitly state the document does not contain the answer: no citation expected. */
+/**
+ * Answers that explicitly state the document does not contain the answer: no
+ * citation expected. The FALLBACK since v44 — the model marks such a sentence
+ * with `〔—〕` itself (`NOT_IN_DOCUMENT_MARK`), in any language; this English
+ * and Chinese pattern only catches a model that did not.
+ */
 const REFUSAL_ANSWER_RE =
   /(?:does\s+not\s+(?:mention|state|specify|contain|include|address|provide|discuss)|not\s+(?:mentioned|stated|specified|found|included|addressed|provided|present)\s+in\s+(?:the\s+)?(?:document|text|pdf|contract|file)|no\s+(?:mention|information|record|provision|clause)\s+(?:of|about|regarding|in\s+the)|cannot\s+be\s+found\s+in\s+the\s+document|文中未提及|文档(?:中)?未(?:提及|说明|规定|包含|列出|记载)|没有(?:提及|提到|说明|规定|包含|找到)|未在(?:文档|合同|原文)中(?:提及|出现|找到|规定)|并未(?:提及|提到|规定|说明))/i;
 
@@ -50,27 +57,37 @@ const REFUSAL_ANSWER_RE =
  * Whether `answer` is a substantive factual answer that omitted inline citations
  * altogether, or left >=60% (and at least 2) of its substantive factual sentences
  * completely uncited (Option A, 41.0/42.0). Refusals and short replies do not trigger.
+ *
+ * An answer the model marked `〔—〕` is a refusal by its own declaration (v44),
+ * in whatever language it was written; the regex is only the fallback for a
+ * model that did not mark it.
  */
 export function isUncitedFactualAnswer(answer: string): boolean {
   const trimmed = answer.trim();
   const minChars = /\p{Script=Han}/u.test(trimmed) ? 24 : 50;
   if (trimmed.length < minChars) return false;
   if (extractMalformedCitations(trimmed).length > 0) return false;
-  if (REFUSAL_ANSWER_RE.test(trimmed)) return false;
+  // The regex fallback still reads the whole answer as a refusal; the marker
+  // exempts only the sentences it ends (Codex on #229), so one marked absence
+  // cannot shield uncited figures beside it.
+  if (!hasNotInDocumentMark(trimmed) && REFUSAL_ANSWER_RE.test(trimmed)) return false;
   // v43: a citation's quote is the page's words, and its `. ` or `。` ends no
   // sentence of the answer. Each 〔…〕 is masked to one marker before the answer
   // is split, so a fully cited answer whose quotes hold sentence ends is not
   // read as cited fragments followed by "uncited" ones.
   const CITE_MARK = "⁣CITED⁣";
-  const masked = trimmed.replace(/〔[^〔〕]*〕/g, CITE_MARK);
+  const ABSENT_MARK = "⁣ABSENT⁣";
+  const masked = trimmed.replace(notInDocumentRe(), ABSENT_MARK).replace(/〔[^〔〕]*〕/g, CITE_MARK);
   const isCited = (s: string) => s.includes(CITE_MARK) || extractCitations(s).length > 0;
   const sentences = masked
     .split(/[。！？!?\n]+|(?<!\d)\.(?!\d)(?=\s|$)/)
     .map((s) => s.trim())
-    .filter((s) => s.length >= 12 && !/^#{1,6}\s/.test(s) && !/^\|?\s*[-:]+\s*\|/.test(s));
+    .filter((s) => s.length >= 12 && !/^#{1,6}\s/.test(s) && !/^\|?\s*[-:]+\s*\|/.test(s))
+    .filter((s) => !s.includes(ABSENT_MARK));
   const cites = extractCitations(trimmed);
   if (cites.length === 0) {
-    return sentences.length >= 2 || /\d/.test(trimmed);
+    if (sentences.length >= 2) return true;
+    return hasNotInDocumentMark(trimmed) ? /\d/.test(sentences.join(" ")) : /\d/.test(trimmed);
   }
   // Mixed-answer coverage guard (42.0): 1 cited sentence cannot shield 4+ uncited factual claims.
   if (sentences.length < 3) return false;
@@ -82,7 +99,8 @@ export function isUncitedFactualAnswer(answer: string): boolean {
 export function missingCitationsMessage(): string {
   return (
     "Citation check — factual claims in your answer are missing inline 〔pN \"exact quote\"〕 citations.\n" +
-    "Rewrite your answer in the same language as the reader's question, citing every factual claim right after it as 〔pN \"exact words from page N\"〕 (one exact page number or adjacent pair like p5-6, with a short verbatim quote from the document)."
+    "Rewrite your answer in the same language as the reader's question, citing every factual claim right after it as 〔pN \"exact words from page N\"〕 (one exact page number or adjacent pair like p5-6, with a short verbatim quote from the document). " +
+    "Where the document does not contain something, say so and end that sentence with 〔—〕."
   );
 }
 

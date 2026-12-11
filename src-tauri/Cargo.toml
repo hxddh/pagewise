@@ -1,6 +1,6 @@
 [package]
 name = "pagewise"
-version = "43.0.0"
+version = "43.1.0"
 description = "Local desktop PDF agent — page-wise AI analysis"
 authors = ["hxddh"]
 edition = "2021"
@@ -42,7 +42,10 @@ lopdf = "0.45"
 # pdf-inspector downloads OCR models with it — and named here with exactly the
 # features pdf-inspector enables, so Cargo.lock does not change: no gzip (the
 # proxy asks for identity encoding), rustls with the platform's verifier.
-ureq = { version = "3.5.2", default-features = false, features = ["rustls", "platform-verifier"] }
+# `~3.5`: ureq 3.6 makes rustls' aws-lc-rs backend mandatory, +2 MB in every
+# installer for no reader-visible gain (43.0 dependency review); stay on 3.5.x
+# until that changes.
+ureq = { version = "~3.5.2", default-features = false, features = ["rustls", "platform-verifier"] }
 rayon = "1.12"
 tauri-plugin-dialog = "2.9.0"
 # Remembering the window, and being one app rather than several.

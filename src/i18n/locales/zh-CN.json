@@ -189,6 +189,7 @@
     "toolReadPage": "已读取第 {{page}} 页",
     "toolReadRange": "已读取第 {{start}}–{{end}} 页",
     "toolSearch": "已搜索“{{query}}”",
+    "toolListRecord": "已列出记录",
     "toolIndex": "已浏览文档",
     "toolWorking": "已调用工具",
     "toolsSummarySearch": "已搜索 {{count}} 次",
@@ -198,7 +199,8 @@
     "toolsSummarySep": " · ",
     "toolsSummarySteps": "已完成 {{count}} 个步骤",
     "toolStepRepeat": "{{label}}（×{{count}}）",
-    "citationCheck": "引用核对：{{count}} 处引文与原文不符，正在更正",
+    "citationCheck": "引用核对：1 处引文与原文不符，正在更正",
+    "citationCheck_plural": "引用核对：{{count}} 处引文与原文不符，正在更正",
     "steerSaid": "你补充",
     "reasoningSummary": "思考过程",
     "noReply": "助手未返回文字回答，请重试或检查 AI 设置中的模型。",
@@ -222,6 +224,7 @@
     "steer": "改问这个",
     "placeholderSteer": "输入以改变这次回答的方向…",
     "activityNoteFinding": "记下一条结论…",
+    "activityWithdrawFinding": "撤回一条结论…",
     "timedOut": "模型长时间没有响应，本次运行已停止。请重试；如果反复出现，可以换一个服务商。",
     "export": "导出…",
     "moreActions": "此回答的更多操作",
@@ -229,8 +232,8 @@
     "scrollToBottom": "回到最新回复",
     "activityShow": "正在显示第 {{page}} 页…",
     "truncated": "这条回答在长度上限处停止，可能不完整。可以重新生成，或请它接着写。",
-    "citationCorrected": "引用核对：{{count}} 处引文与原文不符，已更正",
-    "citationNotCorrected": "引用核对：{{count}} 处引文与原文不符，已在答案中标出",
+    "citationCorrected": "引用核对：1 处引文与原文不符，已更正",
+    "citationCorrected_plural": "引用核对：{{count}} 处引文与原文不符，已更正",
     "citationCorrectedSome": "引用核对：{{count}} 处引文与原文不符，已更正 {{applied}} 处，其余已在答案中标出",
     "marginAsk": "问这份文档…"
   },
@@ -546,6 +549,8 @@
     "customTitle": "自定义核查清单",
     "customDesc": "用户自定义的 Markdown 核查清单。",
     "customPlaceholder": "粘贴自定义清单（每行一项，如 - [ ] 解除合同通知期限）…",
+    "savedDesc": "你的清单，上次运行时已保存。",
+    "forget": "移除“{{name}}”",
     "runCustom": "执行自定义清单"
   },
   "annotations": {
@@ -565,6 +570,7 @@
     "alreadyKept": "这条批注已在记录中"
   },
   "cite": {
+    "notInDocument": "助手判断文档中没有这项内容",
     "keepVerified": "只留存已核对的句子（{{count}}）",
     "keptVerified": "已将 {{count}} 句已核对内容留存到记录",
     "verifyStrip": "逐条核对引文（{{count}}）",
@@ -624,7 +630,7 @@
     },
     "mismatch": {
       "short": "已找到，但数字不符",
-      "long": "已在第 {{page}} 页找到原文，但句中的 {{numbers}} 不在该段原文里，请核对",
+      "long": "已在第 {{page}} 页找到原文，但句中的 {{numbers}} 不在该段原文里",
       "brief": "原文找到了，但结论里的数字不在那段原文里"
     },
     "unreadable": {

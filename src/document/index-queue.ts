@@ -17,6 +17,7 @@ import { sniffImageType } from "../lib/file-type";
 import { loadVisionSettings } from "../lib/settings";
 import { canSeeWith } from "../lib/model-capabilities";
 import { MIN_INDEX_CHARS } from "../lib/page-text-merge";
+import { DEFAULT_AGENT_SCAN_PAGES } from "../lib/scan-defaults";
 import { emitPageIndex } from "../lib/index-events";
 import { forgetIndexedPages, rememberIndexedPage } from "../lib/index-store";
 import { recordVisionCall } from "../lib/usage-tracker";
@@ -73,7 +74,7 @@ export function setAutoIndexCap(pages: number): void {
  * run — a question about a 300-page scan could walk the whole document — so
  * agent-triggered scanning carries its own ceiling.
  */
-export const DEFAULT_AGENT_SCAN_PAGES = 20;
+export { DEFAULT_AGENT_SCAN_PAGES };
 
 let agentScanCap = DEFAULT_AGENT_SCAN_PAGES;
 

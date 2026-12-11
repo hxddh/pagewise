@@ -9,9 +9,15 @@ import { docCache } from "../doc-cache";
 import {
   __resetFindingStoreForTests,
   activeFindings,
+  addFinding,
+  confirmFinding,
+  findingHandle,
   getFindings,
   loadFindings,
+  setFindingStruck,
 } from "../finding-store";
+import { buildRecordInstructions } from "../agent-record-context";
+import { renderSearchText } from "./model-output";
 import { PRUNE_DOCUMENT_TOOLS, RECORD_TOOL } from "../document-tool-names";
 
 const PATH = "/docs/paper.pdf";
@@ -174,5 +180,94 @@ describe("the writing tools", () => {
     // the agent able to see it was wrong and unable to say which claim it was
     // wrong about.
     expect(PRUNE_DOCUMENT_TOOLS.has(RECORD_TOOL)).toBe(false);
+  });
+});
+
+type Exec = Record<string, { execute: (i: unknown, o: unknown) => Promise<unknown> }>;
+
+describe("the agent sees its whole record (v44)", () => {
+  it("lists every live entry, newest first, paged, with ids and trust", async () => {
+    for (let i = 1; i <= 60; i += 1) addFinding(PATH, { pages: [1 + (i % 9)], claim: `Claim number ${i}.`, evidence: "", stamp: "stamp-1", group: "G", key: `K${i}` });
+    const all = getFindings(PATH);
+    setFindingStruck(PATH, all[0]!.id, true);
+    const budget = newReadBudget();
+    const tools = createDocumentTools(budget) as never as Exec;
+    const seen: string[] = [];
+    let offset: number | undefined;
+    let pages = 0;
+    do {
+      const out = (await tools.search!.execute({ in: ["record"], maxResults: 25, ...(offset !== undefined ? { offset } : {}) }, options)) as {
+        hits: Array<{ id: string; snippet: string; trust: string; in: string; pages: number[] }>;
+        total: number;
+        retracted: number;
+        next?: { offset: number };
+      };
+      expect(out.total).toBe(59);
+      expect(out.retracted).toBe(1);
+      for (const h of out.hits) {
+        expect(h.in).toBe("record");
+        expect(h.trust).toBe("unverified");
+        seen.push(h.snippet);
+      }
+      if (pages === 0) expect(renderSearchText(out as never)).toMatch(/^25 hits \(truncated[^\n]*\nRecord: 59 entries, 1 struck or replaced not listed\n- \[\w{6} · p\d · unverified · G › K60\] Claim number 60\./);
+      offset = out.next?.offset;
+      pages += 1;
+    } while (offset !== undefined);
+    expect(pages).toBe(3);
+    expect(seen).toHaveLength(59);
+    expect(seen[0]).toBe("Claim number 60.");
+    expect(seen).not.toContain("Claim number 1.");
+    expect(budget.used, "a listing lands in context like any search").toBeGreaterThan(0);
+  });
+
+  it("narrows the listing to a page range", async () => {
+    addFinding(PATH, { pages: [2], claim: "On two.", evidence: "", stamp: "stamp-1" });
+    addFinding(PATH, { pages: [7], claim: "On seven.", evidence: "", stamp: "stamp-1" });
+    const tools = createDocumentTools(newReadBudget()) as never as Exec;
+    const out = (await tools.search!.execute({ in: ["record"], pages: "5-9" }, options)) as { hits: Array<{ snippet: string }> };
+    expect(out.hits.map((h) => h.snippet)).toEqual(["On seven."]);
+    // A search with no words anywhere else still finds nothing.
+    expect(((await tools.search!.execute({ in: ["text"] }, options)) as { hits: unknown[] }).hits).toEqual([]);
+  });
+
+  it("tells the agent how to see what the note leaves out", () => {
+    for (let i = 0; i < 40; i += 1) addFinding(PATH, { pages: [1], claim: `A fairly long claim about the document, entry ${i}, padded out to cost budget.`, evidence: "", stamp: "stamp-1" });
+    expect(buildRecordInstructions(PATH)).toMatch(/older entries not shown; search with in \["record"\] and no query lists them all/);
+  });
+});
+
+describe("the agent withdraws its own entry (v44)", () => {
+  it("strikes it, keeps it visible with why, and the reader can lift it", async () => {
+    const tools = createDocumentTools(newReadBudget()) as never as Exec;
+    const first = (await tools.record!.execute({ pages: [2], claim: "Six weeks." }, options)) as { id: string };
+    const out = (await tools.record!.execute({ withdraws: first.id, why: "Misread the table." }, options)) as { withdrawn?: string };
+    expect(out.withdrawn).toBe(first.id);
+    const entry = getFindings(PATH)[0]!;
+    expect(entry).toMatchObject({ struck: true, why: "Misread the table.", claim: "Six weeks." });
+    expect(activeFindings(PATH)).toHaveLength(0);
+    // Twice is refused, not silently repeated.
+    expect(((await tools.record!.execute({ withdraws: first.id }, options)) as { reason: string }).reason).toMatch(/already struck/);
+    setFindingStruck(PATH, entry.id, false);
+    expect(activeFindings(PATH)).toHaveLength(1);
+  });
+
+  it("never touches an entry the reader wrote, confirmed, or that was seeded", async () => {
+    const reader = addFinding(PATH, { pages: [1], claim: "Mine.", evidence: "", stamp: "stamp-1", author: "reader" })!;
+    const vouched = addFinding(PATH, { pages: [1], claim: "Checked.", evidence: "", stamp: "stamp-1" })!;
+    confirmFinding(PATH, vouched.id);
+    const sample = addFinding(PATH, { pages: [1], claim: "Seeded.", evidence: "", stamp: "stamp-1", origin: "sample" })!;
+    const tools = createDocumentTools(newReadBudget()) as never as Exec;
+    for (const f of [reader, vouched, sample]) {
+      const out = (await tools.record!.execute({ withdraws: findingHandle(f.id) }, options)) as { recorded: boolean; reason: string };
+      expect(out.recorded).toBe(false);
+      expect(out.reason).toMatch(/reader wrote or confirmed/);
+    }
+    expect(getFindings(PATH).some((f) => f.struck)).toBe(false);
+    expect(((await tools.record!.execute({ withdraws: "zzzzzz" }, options)) as { reason: string }).reason).toMatch(/no entry/);
+  });
+
+  it("still needs pages and a claim to write", async () => {
+    const tools = createDocumentTools(newReadBudget()) as never as Exec;
+    expect(((await tools.record!.execute({ claim: "x" }, options)) as { reason: string }).reason).toMatch(/pages and claim/);
   });
 });

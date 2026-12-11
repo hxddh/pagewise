@@ -65,7 +65,7 @@
 import { describe, expect, it } from "vitest";
 import { existsSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { extractCitations, extractMalformedCitations, type Citation } from "../src/lib/citations";
+import { extractCitations, extractMalformedCitations, hasNotInDocumentMark, type Citation } from "../src/lib/citations";
 import { claimBefore, coCitationsBefore } from "../src/lib/answer-tables";
 import { locateAcrossPages, locateQuote, locateQuoteAll } from "../src/lib/quote-locate";
 import { passageAround } from "../src/lib/passage";
@@ -307,7 +307,8 @@ export const SAYS_NOT_FOUND = [
   /(?:文档|文件|合同|本文|论文|资料)(?:中|里|内)?(?:并)?(?:没有|未|无)/,
 ];
 
-export const saysNotFound = (answer: string) => SAYS_NOT_FOUND.some((re) => re.test(answer));
+export const saysNotFound = (answer: string) =>
+  hasNotInDocumentMark(answer) || SAYS_NOT_FOUND.some((re) => re.test(answer));
 
 export interface KindScore {
   kind: QuestionKind;

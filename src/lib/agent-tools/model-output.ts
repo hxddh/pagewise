@@ -107,8 +107,20 @@ export function renderSearchText(output: Obj): string {
     `${hits.length} hit${hits.length === 1 ? "" : "s"}${output.truncated ? " (truncated — more exist)" : ""}`,
   ];
   if (typeof output.error === "string") parts.unshift(`Error: ${output.error}`);
+  // The record listed (v44): how many there are, and how many no longer count.
+  if (typeof output.total === "number") {
+    parts.push(`Record: ${output.total} entries${output.retracted ? `, ${String(output.retracted)} struck or replaced not listed` : ""}`);
+  }
   for (const h of hits) {
     if (!isObj(h)) continue;
+    if (typeof h.id === "string") {
+      const tags = [h.id, `p${Array.isArray(h.pages) ? h.pages.join(",") : String(h.page)}`, String(h.trust)];
+      if (typeof h.group === "string" || typeof h.key === "string") tags.push([h.group, h.key].filter(Boolean).join(" › "));
+      if (typeof h.verdict === "string") tags.push(h.verdict);
+      if (typeof h.value === "string") tags.push(`value: ${h.value}`);
+      parts.push(`- [${tags.join(" · ")}] ${String(h.snippet ?? "")}`);
+      continue;
+    }
     const facts = [`p${String(h.page)}`];
     if (typeof h.printedAs === "string") facts.push(`printed as "${h.printedAs}"`);
     if (typeof h.in === "string") facts.push(h.in);
@@ -116,6 +128,7 @@ export function renderSearchText(output: Obj): string {
     if (typeof h.section === "string") facts.push(`§ ${h.section}`);
     parts.push(`- [${facts.join(" · ")}] ${String(h.snippet ?? "")}`);
   }
+  if (isObj(output.next)) parts.push(`Next: offset ${String(output.next.offset)}`);
   if (typeof output.unindexedPages === "string") {
     parts.push(`Not searchable (no text yet): ${String(output.unindexedPageCount ?? "")} pages — ${output.unindexedPages}`);
   }

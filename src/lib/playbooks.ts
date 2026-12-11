@@ -14,9 +14,9 @@ import {
   type Finding,
   type FindingVerdict,
 } from "./finding-store";
-import { TRUST_DOUBTFUL, type Trust } from "./finding-trust";
 import { csvSafeCell } from "./csv-cell";
-import { fenceData, inlineData, quotedData } from "./prompt-fence";
+import { fenceData, inlineData } from "./prompt-fence";
+import builtinPlaybooks from "./playbooks.json";
 
 export interface PlaybookItem {
   group: string;
@@ -46,48 +46,22 @@ export interface Playbook {
   items: readonly PlaybookItem[];
 }
 
-export const BUILTIN_PLAYBOOKS: readonly Playbook[] = [
-  {
-    id: "contract-risk",
-    titleKey: "playbooks.contractRisk",
-    descKey: "playbooks.contractRiskDesc",
-    items: [
-      { group: "Commercial", key: "Parties & Scope", groupZh: "商务", keyZh: "主体与标的", labelEn: "Parties, deliverables, and contract value", labelZh: "合同主体、标的与总金额" },
-      { group: "Commercial", key: "Payment Terms", groupZh: "商务", keyZh: "付款条款", labelEn: "Payment schedule, milestones, and late-payment penalties", labelZh: "付款节点、比例与逾期违约金" },
-      { group: "Liability", key: "Liability Cap", groupZh: "责任", keyZh: "责任上限", labelEn: "Aggregate liability cap and carve-outs", labelZh: "责任上限及除外情形（无限责任风险）" },
-      { group: "Liability", key: "Indemnification", groupZh: "责任", keyZh: "赔偿", labelEn: "Indemnification obligations and IP infringement coverage", labelZh: "赔偿条款与知识产权侵权责任" },
-      { group: "Term", key: "Termination & Renewal", groupZh: "期限", keyZh: "解除与续期", labelEn: "Termination rights, cure periods, and auto-renewal", labelZh: "解除条件、宽限期与自动续期" },
-      { group: "Compliance", key: "Confidentiality & Data", groupZh: "合规", keyZh: "保密与数据", labelEn: "Confidentiality, data privacy, and security obligations", labelZh: "保密义务、数据隐私与安全限制" },
-      { group: "Operations", key: "Warranty & SLA", groupZh: "运营", keyZh: "质保与 SLA", labelEn: "Warranty period, uptime SLA, and response times", labelZh: "质保期、可用率 SLA 与响应时限" },
-      { group: "Dispute", key: "Governing Law & Venue", groupZh: "争议", keyZh: "适用法律与管辖", labelEn: "Governing law, arbitration, or court jurisdiction", labelZh: "适用法律与争议管辖机构" },
-    ],
-  },
-  {
-    id: "financial-figures",
-    titleKey: "playbooks.financialFigures",
-    descKey: "playbooks.financialFiguresDesc",
-    items: [
-      { group: "Top Line", key: "Revenue", groupZh: "收入", keyZh: "营业收入", labelEn: "Total revenue and period-over-period growth", labelZh: "营业收入及同比/环比增速" },
-      { group: "Profitability", key: "Gross & Operating Margin", groupZh: "盈利能力", keyZh: "毛利率与营业利润率", labelEn: "Gross profit, operating income, and margins", labelZh: "毛利率、营业利润与利润率" },
-      { group: "Profitability", key: "Net Income & EPS", groupZh: "盈利能力", keyZh: "净利润与每股收益", labelEn: "Net income / loss and diluted EPS", labelZh: "净利润/亏损与每股收益" },
-      { group: "Cash & Debt", key: "Cash Flow & Liquidity", groupZh: "现金与负债", keyZh: "现金流与流动性", labelEn: "Operating cash flow, cash balance, and debt", labelZh: "经营现金流、现金储备与负债情况" },
-      { group: "Outlook", key: "Guidance & Risks", groupZh: "展望", keyZh: "业绩指引与风险", labelEn: "Forward guidance, commitments, and material risks", labelZh: "业绩指引、重大承诺与风险提示" },
-      { group: "Accounting", key: "Unit Scale & Non-GAAP", groupZh: "会计", keyZh: "单位与非通用口径", labelEn: "Table unit banners, accounting basis, and adjustments", labelZh: "报表单位、会计准则与非通用口径调整" },
-    ],
-  },
-  {
-    id: "paper-critique",
-    titleKey: "playbooks.paperCritique",
-    descKey: "playbooks.paperCritiqueDesc",
-    items: [
-      { group: "Problem", key: "Core Claim", groupZh: "问题", keyZh: "核心主张", labelEn: "Research problem, thesis, and main contribution", labelZh: "核心问题、假设与主要贡献" },
-      { group: "Method", key: "Methodology", groupZh: "方法", keyZh: "研究方法", labelEn: "System design, algorithm, or experimental setup", labelZh: "方法设计、模型或实验方案" },
-      { group: "Evaluation", key: "Datasets & Baselines", groupZh: "评估", keyZh: "数据集与基线", labelEn: "Datasets, workloads, and baseline comparisons", labelZh: "数据集、测试负载与对比基线" },
-      { group: "Evaluation", key: "Headline Results", groupZh: "评估", keyZh: "核心结果", labelEn: "Key quantitative gains, overhead, and ablations", labelZh: "核心量化指标、开销与消融结果" },
-      { group: "Limits", key: "Limitations & Failures", groupZh: "局限", keyZh: "局限与失效", labelEn: "Stated limitations, failure cases, or threats to validity", labelZh: "局限性、失效场景与有效性威胁" },
-    ],
-  },
-];
+/**
+ * The built-in playbooks are data (v44): `playbooks.json`, one item per line —
+ * the group and key the model records under, and the label it checks, in
+ * English and Chinese. Its title and description are copy, so they stay in
+ * the locale files, named here where the i18n check can see them.
+ */
+const BUILTIN_TITLES = {
+  "contract-risk": { titleKey: "playbooks.contractRisk", descKey: "playbooks.contractRiskDesc" },
+  "financial-figures": { titleKey: "playbooks.financialFigures", descKey: "playbooks.financialFiguresDesc" },
+  "paper-critique": { titleKey: "playbooks.paperCritique", descKey: "playbooks.paperCritiqueDesc" },
+} as const;
+
+export const BUILTIN_PLAYBOOKS: readonly Playbook[] = builtinPlaybooks.map((pb) => ({
+  ...pb,
+  ...BUILTIN_TITLES[pb.id as keyof typeof BUILTIN_TITLES],
+}));
 
 /**
  * Parse a user-supplied Markdown checklist into a runnable Playbook (42.0).
@@ -174,107 +148,24 @@ export function buildPlaybookPrompt(playbook: Playbook, locale: string): string 
   ].join("\n");
 }
 
-export interface DraftRecordEntry {
-  finding: Finding;
-  trust?: Trust;
-}
-
 /**
- * Trust states the memo may state as fact: the reader confirmed it, or its
- * quote was found on the page it cites in the open file (v42.1). `unverified`
- * — no quote, or a placement nobody has resolved yet — is NOT among them; it
- * goes to the re-check block with the doubtful ones. So does an entry passed
- * without a trust state.
+ * The Draft-from-Record prompt (v44): a short instruction over the agent's own
+ * capability to list the record (`search` with `in: ["record"]` and no query),
+ * which shows each entry's trust — `trustOf`, with unplaced entries placed
+ * first. Until v44 the panel resolved trust itself and inlined up to 60 fenced
+ * entries in two en/zh templates; the agent now reads the whole record, not
+ * the first 60, and only `confirmed` / `located` entries may be stated as fact.
  */
-export const TRUST_DRAFT_VERIFIED: ReadonlySet<Trust> = new Set(["confirmed", "located"]);
-
-/**
- * Build a prompt that synthesizes a clean executive memo from the document's
- * Record entries while honoring `trustOf` (42.0). Only `confirmed` and
- * `located` entries are listed as verified facts; everything else (`unverified`,
- * `stale`, `mismatch`, `unlocated`, `unreadable`, `unconfirmed`, or no trust
- * given) is isolated in a re-check block so the model never presents an
- * unchecked claim as fact. Record text is quoted and fenced as data (v42.1).
- */
-export function buildDraftFromRecordPrompt(
-  entries: ReadonlyArray<Finding | DraftRecordEntry>,
-  locale: string,
-): string {
-  const isZh = locale === "zh-CN";
-  const normalized: DraftRecordEntry[] = entries
-    .map((e) => ("finding" in e ? e : { finding: e, trust: undefined }))
-    .filter((e) => e.trust !== "retracted");
-
-  const known = normalized.filter((e) => e.trust && TRUST_DRAFT_VERIFIED.has(e.trust)).slice(0, 40);
-  const doubtful = normalized.filter((e) => !e.trust || !TRUST_DRAFT_VERIFIED.has(e.trust)).slice(0, 20);
-
-  const formatEntry = (e: DraftRecordEntry, idx: number) => {
-    const f = e.finding;
-    const tag = [
-      f.group ? inlineData(f.group, 64) : "",
-      f.key ? inlineData(f.key, 80) : "",
-      f.verdict ? f.verdict.toUpperCase() : "",
-      e.trust && TRUST_DOUBTFUL.has(e.trust) ? e.trust.toUpperCase() : "",
-      !e.trust || e.trust === "unverified" ? "UNVERIFIED" : "",
-    ]
-      .filter(Boolean)
-      .join(" · ");
-    const prefix = tag ? `[${tag}] ` : "";
-    const pages = f.pages.map((p) => `p${p}`).join(", ");
-    const quote = f.evidence ? ` — ${quotedData(f.evidence, 180)}` : "";
-    return `${idx + 1}. ${prefix}${quotedData(f.claim)} (${pages}${quote})`;
-  };
-
-  const knownLines = known.map(formatEntry);
-  const doubtfulLines = doubtful.map(formatEntry);
-
-  if (isZh) {
-    const parts: string[] = [];
-    if (knownLines.length > 0) {
-      parts.push(
-        "请严格基于以下已核实的「记录」结论，起草一份结构清晰、可直接发送给团队的执行备忘录（包含核心结论、关键风险/待确认事项与行动建议）。",
-        "请只将下方「已核实条目」作为事实依据，并在每个关键论点后保留页码与引文标注〔pN \"原文\"〕，不要引入记录之外的未核实信息：",
-        "",
-        fenceData(knownLines, locale),
-      );
-    } else {
-      parts.push(
-        "以下「记录」条目目前均未经核实或存在待复核状态（可能因文档更新、数字不一致或原文未定位）。请在起草执行备忘录之前，先调用 `read` 逐一核对原文，只将核对属实的内容写入结论，未核实项需明确标注为待确认：",
-      );
-    }
-    if (doubtfulLines.length > 0) {
-      parts.push(
-        "",
-        "以下条目未经核实，或存在可疑/过时/未定位标记，严禁直接当作已核实事实引用；如需纳入备忘录，请先重新 `read` 对应页码核验原文，或在「待确认事项」中如实说明其状态：",
-        "",
-        fenceData(doubtfulLines, locale),
-      );
-    }
-    return parts.join("\n");
-  }
-
-  const parts: string[] = [];
-  if (knownLines.length > 0) {
-    parts.push(
-      "Draft a concise, executive-ready memo strictly from the verified Record entries below (Executive Summary, Key Findings, Risks / Items to Resolve, Recommended Next Steps).",
-      "Treat only the verified entries below as established facts, preserving exact page citations 〔pN \"quote\"〕 for every key point without introducing unverified claims:",
-      "",
-      fenceData(knownLines, locale),
-    );
-  } else {
-    parts.push(
-      "None of the active Record entries below is verified yet (unchecked, stale, mismatched, or unlocated). Re-read the cited pages with `read` to verify them before drafting the executive memo, and clearly flag anything that cannot be confirmed:",
-    );
-  }
-  if (doubtfulLines.length > 0) {
-    parts.push(
-      "",
-      "Doubtful entries requiring re-verification (DO NOT present as verified facts without re-reading the cited pages first; otherwise list them under Items to Resolve with their current warning status):",
-      "",
-      fenceData(doubtfulLines, locale),
-    );
-  }
-  return parts.join("\n");
+export function buildDraftFromRecordPrompt(locale: string): string {
+  return locale === "zh-CN"
+    ? "请根据本文档的「记录」起草一份可直接发给团队的执行备忘录（核心结论、关键发现、风险/待确认事项、行动建议）。" +
+        "先用 `search`（`in: [\"record\"]`，不带 query，按 `Next: offset` 翻页直到列完）列出全部记录。" +
+        "只有可信度为 confirmed 或 located 的条目可作为事实，并在每个要点后保留页码引文〔pN \"原文\"〕；" +
+        "其余条目须先重新 `read` 对应页核实，否则列入「待确认事项」并注明其状态，切勿当作已核实事实。"
+    : "Draft a concise, executive-ready memo from this document's Record: Executive Summary, Key Findings, Risks / Items to Resolve, Recommended Next Steps. " +
+        "First list the whole Record with `search` (`in: [\"record\"]`, no query; follow `Next: offset` until none is left). " +
+        "State as fact only entries whose trust is confirmed or located, each with its page citation 〔pN \"quote\"〕. " +
+        "Re-read the page of any other entry before relying on it, or list it under Items to Resolve with its trust; never present it as verified.";
 }
 
 const csvCell = csvSafeCell;

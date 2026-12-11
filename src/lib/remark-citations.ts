@@ -1,4 +1,12 @@
-import { CITATION_CLOSE, CITATION_OPEN, citationRe, isAbbreviationStop, parseCitation, sentenceEndRe } from "./citations";
+import {
+  CITATION_CLOSE,
+  CITATION_OPEN,
+  citationRe,
+  isAbbreviationStop,
+  notInDocumentRe,
+  parseCitation,
+  sentenceEndRe,
+} from "./citations";
 import { claimBefore, coCitationsBefore } from "./answer-tables";
 
 export const CITATION_SCHEME = "pagewise-cite:";
@@ -11,7 +19,19 @@ interface MdNode {
   [k: string]: unknown;
 }
 
-const SKIP = new Set(["link", "linkReference", "inlineCode", "code", "citeClaim"]);
+const SKIP = new Set(["link", "linkReference", "inlineCode", "code", "citeClaim", "citeAbsent"]);
+
+/** Class of the `〔—〕` mark as drawn: a muted chip, not raw brackets (v44). */
+export const NOT_IN_DOCUMENT_CLASS = "cite-absent";
+
+/** `〔—〕` as a node: the model's own "the document does not contain this". */
+function absentNode(): MdNode {
+  return {
+    type: "citeAbsent",
+    data: { hName: "span", hProperties: { className: ["cite", NOT_IN_DOCUMENT_CLASS] } },
+    children: [{ type: "text", value: "—" }],
+  };
+}
 
 export interface CitationLink {
   pages: number[];
@@ -91,9 +111,16 @@ function tokenizeTextChild(value: string, source: string, nodeStart: number): Pi
   const out: Piece[] = [];
   while ((match = re.exec(value)) !== null) {
     const parsed = parseCitation(match[1]!);
-    if (!parsed) continue;
+    const absent = !parsed && new RegExp(`^${notInDocumentRe().source}$`).test(match[0]);
+    if (!parsed && !absent) continue;
     const before = value.slice(last, match.index);
     if (before) out.push({ kind: "node", node: { type: "text", value: before } });
+    if (!parsed) {
+      // `〔—〕` is not a source, so no chip to check and no claim span: just the mark.
+      out.push({ kind: "node", node: absentNode() });
+      last = match.index + match[0].length;
+      continue;
+    }
     const at = source ? sourceIndex(source, nodeStart + match.index, match[0]) : -1;
     const claim = at >= 0 ? claimBefore(source, at) : "";
     const siblings = at >= 0 && claim ? coCitationsBefore(source, at) : [];

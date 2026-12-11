@@ -2,9 +2,36 @@ import type { UIMessage } from "ai";
 import { isCitationCheckMessage } from "./run-citation-check";
 import { isToolUIPart } from "./tool-part";
 import { stripDsmlToolMarkup } from "./agent-loop-guards";
-import { citationsToText } from "./citations";
+import { citationsToText, type Citation, type CitationTextOptions } from "./citations";
+import type { CitationCheck } from "./citation-check-store";
+import { BRIEF_LABELS_EN, BRIEF_LABELS_ZH, pageRef } from "./export-brief";
+import { citationExportReason } from "./trust-text";
 
-function messageText(message: UIMessage): string {
+/**
+ * What the export knows about the document an answer cites (v43.1): its
+ * printed page labels, so a citation names the page the Brief names, and each
+ * citation's check as the chips read it, so a quote that was not found leaves
+ * the app saying so.
+ */
+export interface ChatCitationContext {
+  pageLabels?: readonly string[] | null;
+  /** The check of one citation, read against the answer it sits in; null while unknown. */
+  read?: (markdown: string, c: Citation) => Pick<CitationCheck, "status"> | null;
+}
+
+function citationOptions(locale: "en" | "zh-CN", cite: ChatCitationContext | undefined): CitationTextOptions {
+  if (!cite) return {};
+  const labels = locale === "zh-CN" ? BRIEF_LABELS_ZH : BRIEF_LABELS_EN;
+  const doc = { pageLabels: cite.pageLabels ? [...cite.pageLabels] : undefined };
+  const read = cite.read;
+  return {
+    pageRef: (page) => pageRef(doc, page, labels),
+    pagesText: locale === "zh-CN" ? (refs) => `第 ${refs} 页` : undefined,
+    verdict: read ? (c, markdown) => citationExportReason(read(markdown, c)?.status ?? "pending", locale) : undefined,
+  };
+}
+
+function messageText(message: UIMessage, cite: CitationTextOptions = {}): string {
   const raw = message.parts
     .filter((p): p is { type: "text"; text: string } => p.type === "text")
     .map((p) => p.text)
@@ -13,7 +40,7 @@ function messageText(message: UIMessage): string {
   // at render time — exports must strip it too.
   // Citation markers are spelled out: outside the app the quote is the only
   // way back to the passage.
-  return (message.role === "assistant" ? citationsToText(stripDsmlToolMarkup(raw)) : raw).trim();
+  return (message.role === "assistant" ? citationsToText(stripDsmlToolMarkup(raw), cite) : raw).trim();
 }
 
 /** What the reader said while this answer was written (the SDK's steering-message parts, v33). */
@@ -39,8 +66,14 @@ const CHAT_LABELS = {
 };
 
 /** The conversation as Markdown, headed in the app's language (v31.4). */
-export function chatToMarkdown(messages: UIMessage[], docName?: string, locale: "en" | "zh-CN" = "en"): string {
+export function chatToMarkdown(
+  messages: UIMessage[],
+  docName?: string,
+  locale: "en" | "zh-CN" = "en",
+  cite?: ChatCitationContext,
+): string {
   const L = CHAT_LABELS[locale];
+  const citeOptions = citationOptions(locale, cite);
   const lines: string[] = [`# ${L.title}`, ""];
 
   if (docName) {
@@ -53,7 +86,7 @@ export function chatToMarkdown(messages: UIMessage[], docName?: string, locale: 
     const role = m.role === "user" ? L.you : L.assistant;
     // A correction the reader gave mid-run is theirs: exported as their turn, before the answer it shaped (Codex on #210).
     if (m.role === "assistant") for (const said of steeringSaid(m)) lines.push(`## ${L.you}`, "", said, "");
-    const body = messageText(m);
+    const body = messageText(m, citeOptions);
     if (!body && m.role === "assistant") {
       const tools = m.parts.filter((p) => isToolUIPart(p)).length;
       if (tools > 0) {

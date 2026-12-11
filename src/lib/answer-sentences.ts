@@ -65,6 +65,7 @@ import { cachedCitationCheck, withClaim, type CitationStatus } from "./citation-
 import {
   citationRe,
   extractCitations,
+  hasNotInDocumentMark,
   isAbbreviationStop,
   sentenceBefore,
   sentenceEndRe,
@@ -338,6 +339,8 @@ export function answerSentences(markdown: string): AnswerSentence[] {
     if (!text) continue;
     const mine = citations.filter((_, at) => owners[at] === i);
     if (mine.length === 0 && !unit.row && isFramingSentence(text)) continue;
+    // `〔—〕`: the model says the document does not contain this — no claim about the page to check (v44).
+    if (mine.length === 0 && !unit.row && hasNotInDocumentMark(markdown.slice(unit.start, unit.end))) continue;
     sentences.push({
       text,
       start: unit.start,

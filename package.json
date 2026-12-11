@@ -1,7 +1,7 @@
 {
   "name": "pagewise",
   "private": true,
-  "version": "43.0.0",
+  "version": "43.1.0",
   "description": "Local desktop PDF agent — page-wise AI analysis",
   "license": "MIT",
   "type": "module",
@@ -41,8 +41,8 @@
   "dependencies": {
     "@ai-sdk/deepseek": "^3.0.97",
     "@ai-sdk/openai": "^4.0.133",
-    "@ai-sdk/openai-compatible": "^3.0.103",
-    "@ai-sdk/react": "^4.0.199",
+    "@ai-sdk/openai-compatible": "^3.0.104",
+    "@ai-sdk/react": "^4.0.200",
     "@tauri-apps/api": "^2.13.0",
     "@tauri-apps/plugin-opener": "^2.7.3",
     "ai": "^7.1.4",
@@ -63,9 +63,9 @@
     "@types/react-dom": "^19.3.0",
     "@vitejs/plugin-react": "^6.3.1",
     "hyphen": "^1.14.1",
-    "jsdom": "^31.0.1",
+    "jsdom": "^31.1.0",
     "oxc-transform-react": "^0.156.0",
-    "playwright": "^1.65.2",
+    "playwright": "^1.66.0",
     "typescript": "^7.0.2",
     "vite": "^8.4.2",
     "vitest": "^5.1.2"

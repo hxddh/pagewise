@@ -19,7 +19,8 @@
  *     prompt never asks for it. It stays accepted only so that a model which
  *     adds one anyway still gets its citation checked rather than shown raw.
  *   - `p<n>` or `p<n>-<m>` — the page or pages, by sheet number, the same
- *     numbering every reading tool uses.
+ *     numbering every reading tool uses (v44: `page <n>`, `pp. <n>-<m>` and
+ *     `第<n>页` too).
  *   - a quote in "…", “…”, 「…」 or 『…』 — optional. Without one, the
  *     citation can only be followed, never checked.
  * Anything that does not parse is left as text: a reader sees exactly what the
@@ -47,6 +48,27 @@ export const CITATION_OPEN = "〔";
 export const CITATION_CLOSE = "〕";
 
 /**
+ * The model's own word that a sentence says the document does NOT contain
+ * something (v44): `〔—〕` after it. Until then "this answer was a refusal" was
+ * decided by an English/Chinese regex over the answer, and a reader writing in
+ * any other language paid for a citation-repair round on a correct "not in the
+ * document". The same brackets as a citation, so the stream and the renderer
+ * already treat it as a marker; a hyphen or en dash in place of the em dash is
+ * read the same.
+ */
+export const NOT_IN_DOCUMENT_MARK = "〔—〕";
+
+/** A fresh matcher for every not-in-the-document marker. A factory: see `citationRe`. */
+export function notInDocumentRe(): RegExp {
+  return /〔\s*[—–-]\s*〕/g;
+}
+
+/** Whether the text declares, with `〔—〕`, that the document does not contain something. */
+export function hasNotInDocumentMark(text: string): boolean {
+  return notInDocumentRe().test(text);
+}
+
+/**
  * A fresh matcher for every complete marker in a string.
  *
  * A factory, not a shared `/g` constant: a global regex carries `lastIndex`
@@ -60,14 +82,24 @@ export function citationRe(): RegExp {
   return /〔((?:[^〔〕\n]|〔[^〔〕\n]{1,40}〕){1,700})〕/g;
 }
 
-const PAGES_RE =
-  /^(?:d\d+\s*)?(?:p|P|pp?\.?\s*)\s*(\d{1,5}(?:\s*(?:[-–—~]\s*\d{1,5}|,\s*(?:pp?\.?\s*)?\d{1,5}(?:\s*[-–—~]\s*\d{1,5})?))*)/;
+/**
+ * v44: `page 12`, `pages 3-4`, `pg. 7`, `P.12` and `p12-p13` are read as the
+ * `p` form — a model writes them often enough, and left as text they were
+ * neither checked nor flagged for repair.
+ */
+const PAGE_PREFIX = String.raw`(?:[Pp]ages?(?![a-z])|[Pp]g\.?|[Pp]{1,2}\.?)`;
+const PAGE_NUM = String.raw`(?:${PAGE_PREFIX}\s*)?\d{1,5}`;
+const PAGES_RE = new RegExp(
+  String.raw`^(?:d\d+\s*)?${PAGE_PREFIX}\s*(\d{1,5}(?:\s*(?:[-–—~]\s*${PAGE_NUM}|,\s*${PAGE_NUM}(?:\s*[-–—~]\s*${PAGE_NUM})?))*)`,
+);
+/** v44: `第12页`, `第3-4页`, `第3至4页`. */
+const ZH_PAGES_RE = /^(?:d\d+\s*)?第\s*(\d{1,5}(?:\s*(?:[-–—~至到]|、)\s*(?:第\s*)?\d{1,5})*)\s*页/;
 const QUOTE_RE = /^["“「『'‘«]([\s\S]+)["”」』'’»]$/;
 
 function parsePageSpec(spec: string): number[] | null {
   const seen = new Set<number>();
   for (const rawSeg of spec.split(",")) {
-    const seg = rawSeg.trim().replace(/^(?:pp?\.?\s*)/i, "");
+    const seg = rawSeg.trim().replace(new RegExp(String.raw`(^|[-–—~]\s*)${PAGE_PREFIX}\s*`, "g"), "$1");
     const m = /^(\d{1,5})(?:\s*[-–—~]\s*(\d{1,5}))?$/.exec(seg);
     if (!m) return null;
     const a = parseInt(m[1]!, 10);
@@ -84,9 +116,11 @@ function parsePageSpec(spec: string): number[] | null {
 /** Parse the inside of one marker, or null when it is not a citation. */
 export function parseCitation(inner: string): Omit<Citation, "raw" | "index"> | null {
   const text = inner.trim();
-  const pages = PAGES_RE.exec(text);
+  const zh = ZH_PAGES_RE.exec(text);
+  const pages = zh ?? PAGES_RE.exec(text);
   if (!pages) return null;
-  const list = parsePageSpec(pages[1]!);
+  const spec = zh ? pages[1]!.replace(/[至到]/g, "-").replace(/、/g, ",").replace(/第/g, "") : pages[1]!;
+  const list = parsePageSpec(spec);
   if (!list) return null;
 
   const rest = text.slice(pages[0].length).trim().replace(/^[:：,，]\s*/, "");
@@ -119,7 +153,7 @@ export function extractCitations(markdown: string): Citation[] {
  * numbers). Surfacing these lets citation-check and eval catch them instead of
  * silently dropping them to 0 citations (41.0).
  */
-const MALFORMED_CITE_INNER_RE = /^(?:d\d+\s*)?(?:p|P|pp?\.?\s*)\s*\d/;
+const MALFORMED_CITE_INNER_RE = new RegExp(String.raw`^(?:d\d+\s*)?(?:${PAGE_PREFIX}\s*|第\s*)\d`);
 
 export function extractMalformedCitations(markdown: string): Array<{ raw: string; index: number }> {
   const out: Array<{ raw: string; index: number }> = [];
@@ -168,7 +202,7 @@ export function hideOpenCitation(text: string): string {
   const outerUnclosed = stack[0]!;
   // Only hide if the unclosed `〔` looks like the start of a citation marker (`p`, `P`, `d`, or empty so far).
   const after = text.slice(outerUnclosed + 1).trimStart();
-  if (after.length > 0 && !/^(?:d\d*(?:\s*[pP]|\s*$)|[pP])/.test(after)) {
+  if (after.length > 0 && !/^(?:d\d*(?:\s*[pP第]|\s*$)|[pP第]|[—–-]\s*$)/.test(after)) {
     return text;
   }
   return text.slice(0, outerUnclosed);
@@ -317,13 +351,27 @@ export function claimSpanBefore(markdown: string, markerIndex: number): string {
   return head ? `${head} ${tail}` : tail;
 }
 
+/** How a conversation export names a citation's pages and what its check found (v44). */
+export interface CitationTextOptions {
+  /** A page as the export names it: the printed label where it differs (`xii (sheet 12)`). Default: its number. */
+  pageRef?: (page: number) => string;
+  /** The pages as words: default `p. 12`, `pp. 12–14`, `pp. 3, 7`. */
+  pagesText?: (refs: string, many: boolean) => string;
+  /** What the check found for this citation, in plain words; null to say nothing. */
+  verdict?: (c: Citation, markdown: string) => string | null;
+}
+
 /**
  * An answer's markers as plain prose, for text that leaves the app — a copied
  * answer, an exported conversation or brief. The quote stays: outside the app
- * it is the only way to find the passage again.
+ * it is the only way to find the passage again. With `verdict`, each marker
+ * also says what its check found, so a quote that was not on the page does
+ * not leave the app looking like one that was.
  */
-export function citationsToText(markdown: string): string {
-  return markdown.replace(citationRe(), (whole, inner: string) => {
+export function citationsToText(markdown: string, options: CitationTextOptions = {}): string {
+  const ref = options.pageRef ?? String;
+  const pagesText = options.pagesText ?? ((refs: string, many: boolean) => `${many ? "pp." : "p."} ${refs}`);
+  return markdown.replace(citationRe(), (whole, inner: string, index: number) => {
     const c = parseCitation(inner);
     if (!c) return whole;
     const first = c.pages[0]!;
@@ -331,15 +379,17 @@ export function citationsToText(markdown: string): string {
     const contiguous = last - first + 1 === c.pages.length;
     const pages =
       c.pages.length > 1
-        ? contiguous
-          ? `pp. ${first}–${last}`
-          : `pp. ${c.pages.join(", ")}`
-        : `p. ${first}`;
-    return c.quote ? ` [${pages}: “${c.quote}”]` : ` [${pages}]`;
-  });
+        ? pagesText(contiguous ? `${ref(first)}–${ref(last)}` : c.pages.map(ref).join(", "), true)
+        : pagesText(ref(first), false);
+    const verdict = options.verdict?.({ ...c, raw: whole, index }, markdown);
+    const said = verdict ? ` — ${verdict}` : "";
+    return c.quote ? ` [${pages}: “${c.quote}”${said}]` : ` [${pages}${said}]`;
+  }).replace(notInDocumentRe(), "");
 }
 
 /** An answer with its markers removed — for a one-line claim, where they are noise. */
 export function stripCitations(markdown: string): string {
-  return markdown.replace(citationRe(), (whole, inner: string) => (parseCitation(inner) ? "" : whole));
+  return markdown
+    .replace(citationRe(), (whole, inner: string) => (parseCitation(inner) ? "" : whole))
+    .replace(notInDocumentRe(), "");
 }

@@ -431,14 +431,15 @@ function MessageContentInner({
       if (isCitationCheckMessage(part.id)) {
         seen.afterCheck = true;
         const count = said.split("\n").filter((l) => l.startsWith("- ")).length;
-        // What was actually placed, once known: a run that settled none says so, not "corrected".
+        // A repair that placed nothing leaves no note once the run ends (v43.1): the chips and the
+        // tally already mark those quotes, and a grey line under the answer read as part of it.
+        if (!live && fixesApplied === 0) return null;
+        // What was actually placed, once known: a partial repair says how much, not "corrected".
         const key = live
           ? "agent.citationCheck"
           : fixesApplied === undefined || fixesApplied >= count
             ? "agent.citationCorrected"
-            : fixesApplied === 0
-              ? "agent.citationNotCorrected"
-              : "agent.citationCorrectedSome";
+            : "agent.citationCorrectedSome";
         return (
           <p key={index} className="message-steer">
             <span className="message-steer-label">{t(key, { count, applied: fixesApplied ?? count })}</span>

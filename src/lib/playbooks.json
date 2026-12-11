@@ -1,0 +1,36 @@
+[
+  {
+    "id": "contract-risk",
+    "items": [
+      {"group": "Commercial", "key": "Parties & Scope", "groupZh": "商务", "keyZh": "主体与标的", "labelEn": "Parties, deliverables, and contract value", "labelZh": "合同主体、标的与总金额"},
+      {"group": "Commercial", "key": "Payment Terms", "groupZh": "商务", "keyZh": "付款条款", "labelEn": "Payment schedule, milestones, and late-payment penalties", "labelZh": "付款节点、比例与逾期违约金"},
+      {"group": "Liability", "key": "Liability Cap", "groupZh": "责任", "keyZh": "责任上限", "labelEn": "Aggregate liability cap and carve-outs", "labelZh": "责任上限及除外情形（无限责任风险）"},
+      {"group": "Liability", "key": "Indemnification", "groupZh": "责任", "keyZh": "赔偿", "labelEn": "Indemnification obligations and IP infringement coverage", "labelZh": "赔偿条款与知识产权侵权责任"},
+      {"group": "Term", "key": "Termination & Renewal", "groupZh": "期限", "keyZh": "解除与续期", "labelEn": "Termination rights, cure periods, and auto-renewal", "labelZh": "解除条件、宽限期与自动续期"},
+      {"group": "Compliance", "key": "Confidentiality & Data", "groupZh": "合规", "keyZh": "保密与数据", "labelEn": "Confidentiality, data privacy, and security obligations", "labelZh": "保密义务、数据隐私与安全限制"},
+      {"group": "Operations", "key": "Warranty & SLA", "groupZh": "运营", "keyZh": "质保与 SLA", "labelEn": "Warranty period, uptime SLA, and response times", "labelZh": "质保期、可用率 SLA 与响应时限"},
+      {"group": "Dispute", "key": "Governing Law & Venue", "groupZh": "争议", "keyZh": "适用法律与管辖", "labelEn": "Governing law, arbitration, or court jurisdiction", "labelZh": "适用法律与争议管辖机构"}
+    ]
+  },
+  {
+    "id": "financial-figures",
+    "items": [
+      {"group": "Top Line", "key": "Revenue", "groupZh": "收入", "keyZh": "营业收入", "labelEn": "Total revenue and period-over-period growth", "labelZh": "营业收入及同比/环比增速"},
+      {"group": "Profitability", "key": "Gross & Operating Margin", "groupZh": "盈利能力", "keyZh": "毛利率与营业利润率", "labelEn": "Gross profit, operating income, and margins", "labelZh": "毛利率、营业利润与利润率"},
+      {"group": "Profitability", "key": "Net Income & EPS", "groupZh": "盈利能力", "keyZh": "净利润与每股收益", "labelEn": "Net income / loss and diluted EPS", "labelZh": "净利润/亏损与每股收益"},
+      {"group": "Cash & Debt", "key": "Cash Flow & Liquidity", "groupZh": "现金与负债", "keyZh": "现金流与流动性", "labelEn": "Operating cash flow, cash balance, and debt", "labelZh": "经营现金流、现金储备与负债情况"},
+      {"group": "Outlook", "key": "Guidance & Risks", "groupZh": "展望", "keyZh": "业绩指引与风险", "labelEn": "Forward guidance, commitments, and material risks", "labelZh": "业绩指引、重大承诺与风险提示"},
+      {"group": "Accounting", "key": "Unit Scale & Non-GAAP", "groupZh": "会计", "keyZh": "单位与非通用口径", "labelEn": "Table unit banners, accounting basis, and adjustments", "labelZh": "报表单位、会计准则与非通用口径调整"}
+    ]
+  },
+  {
+    "id": "paper-critique",
+    "items": [
+      {"group": "Problem", "key": "Core Claim", "groupZh": "问题", "keyZh": "核心主张", "labelEn": "Research problem, thesis, and main contribution", "labelZh": "核心问题、假设与主要贡献"},
+      {"group": "Method", "key": "Methodology", "groupZh": "方法", "keyZh": "研究方法", "labelEn": "System design, algorithm, or experimental setup", "labelZh": "方法设计、模型或实验方案"},
+      {"group": "Evaluation", "key": "Datasets & Baselines", "groupZh": "评估", "keyZh": "数据集与基线", "labelEn": "Datasets, workloads, and baseline comparisons", "labelZh": "数据集、测试负载与对比基线"},
+      {"group": "Evaluation", "key": "Headline Results", "groupZh": "评估", "keyZh": "核心结果", "labelEn": "Key quantitative gains, overhead, and ablations", "labelZh": "核心量化指标、开销与消融结果"},
+      {"group": "Limits", "key": "Limitations & Failures", "groupZh": "局限", "keyZh": "局限与失效", "labelEn": "Stated limitations, failure cases, or threats to validity", "labelZh": "局限性、失效场景与有效性威胁"}
+    ]
+  }
+]

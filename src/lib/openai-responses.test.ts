@@ -131,11 +131,15 @@ describe("thinking longer (37.0)", () => {
     expect(resolveReasoning({ ...(openai("gpt-5.6") as object), thinkingEnabled: false } as never)).toBeUndefined();
   });
 
-  it("leaves other providers as they were", async () => {
+  it("asks other providers for high too, whatever the model is called (v44)", async () => {
     const { resolveReasoning } = await import("./llm");
-    const deepseek = (model: string) => ({ provider: "deepseek", model, apiKey: "k", thinkingEnabled: true }) as never;
-    expect(resolveReasoning(deepseek("deepseek-v4-pro"))).toBe("high");
-    expect(resolveReasoning(deepseek("deepseek-v4-flash"))).toBe("medium");
+    const on = (provider: string, model: string) => ({ provider, model, apiKey: "k", thinkingEnabled: true }) as never;
+    // No name sniffing: "pro" and "opus" earned `high`, everything else `medium`.
+    expect(resolveReasoning(on("deepseek", "deepseek-v4-pro"))).toBe("high");
+    expect(resolveReasoning(on("deepseek", "deepseek-v4-flash"))).toBe("high");
+    expect(resolveReasoning(on("openrouter", "anthropic/claude-sonnet-4"))).toBe("high");
+    expect(resolveReasoning(on("ollama", "qwen3:8b"))).toBe("high");
+    expect(resolveReasoning({ ...(on("deepseek", "deepseek-v4-pro") as object), thinkingEnabled: false } as never)).toBeUndefined();
   });
 });
 

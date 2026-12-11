@@ -57,6 +57,41 @@ export interface Quantity {
    * "5000 units".
    */
   counted?: boolean;
+  /**
+   * v44: the period a rate or amount is per — `1.5% per month`, `$500 a
+   * year`, `年利率 5%`. Two figures with different periods differ; a figure
+   * with none matches either.
+   */
+  per?: RatePeriod;
+}
+
+export type RatePeriod = "day" | "week" | "month" | "quarter" | "year";
+
+const PERIOD_OF: Record<string, RatePeriod> = {
+  day: "day", daily: "day", 日: "day", 天: "day",
+  week: "week", weekly: "week", 周: "week",
+  month: "month", monthly: "month", mo: "month", 月: "month",
+  quarter: "quarter", quarterly: "quarter", 季: "quarter", 季度: "quarter",
+  year: "year", yearly: "year", annum: "year", annual: "year", annually: "year", annualized: "year", annualised: "year", yr: "year", 年: "year",
+};
+/** A period right after a figure (v44): `per month`, `a year`, `/yr`, `p.a.`, `monthly`, `/月`. */
+const PER_AFTER_RE =
+  /^\s*(?:(?:per|a|an|each|every)\s+(day|week|month|quarter|year|annum)\b|\/\s*(day|week|month|mo|quarter|year|yr)\b|(p\.\s?a\.?)(?!\w)|(daily|weekly|monthly|quarterly|annually|yearly)\b(?!\s+[a-z])|(?:[万亿]?元|美元|欧元|港元)?\s*\/\s*(天|日|周|月|季度?|年)|每(天|日|周|月|季度?|年))/i;
+/** A period just before a figure (v44): `monthly fee of $500`, `annual rate of 5%`, `年利率 5%`, `每月 5000 元`. */
+const PER_BEFORE_RE =
+  /(?:\b(daily|weekly|monthly|quarterly|annual|annuali[sz]ed|yearly)\s+(?:[a-z]+\s+){0,2}(?:of|is|was|at|=)?\s*|每(天|日|周|月|季度?|年)\s*(?:为|是|按|支付|收取)?\s*|(日|月|年)(?:利率|息|费率|租金|租)\s*(?:为|是|按)?\s*)$/i;
+
+function periodAround(before: string, after: string): { per?: RatePeriod; len: number } {
+  const a = PER_AFTER_RE.exec(after);
+  if (a) {
+    const word = (a[1] ?? a[2] ?? (a[3] ? "annum" : undefined) ?? a[4] ?? a[5] ?? a[6] ?? "").toLowerCase();
+    const per = PERIOD_OF[word];
+    if (per) return { per, len: a[0].length };
+  }
+  const b = PER_BEFORE_RE.exec(before);
+  const word = b ? (b[1] ?? b[2] ?? b[3] ?? "").toLowerCase() : "";
+  const per = PERIOD_OF[word];
+  return per ? { per, len: 0 } : { len: 0 };
 }
 
 /** Nouns of counted things after a bare figure (v43). */
@@ -78,7 +113,12 @@ const EN_SCALE: Record<string, number> = {
   trillion: 1e12,
 };
 
+/** v44: `$5bn`, `$5mn`, `$5mm` — read as `$5` before, and shown so in the reason. */
 const SHORT_SCALE: Record<string, number> = {
+  bn: 1e9,
+  mn: 1e6,
+  mm: 1e6,
+  tn: 1e12,
   k: 1e3,
   m: 1e6,
   b: 1e9,
@@ -318,7 +358,7 @@ const EN_WORD_RE =
 
 const CN_SCALE_OF: Record<string, number> = { 百: 100, 千: 1e3, 万: 1e4, 亿: 1e8, 兆: 1e12 };
 const NUMBER_RE =
-  /(?:([+\-\u2212\u2013])(?=\S))?(?:(USD|US\$|HK\$|HKD|JPY|EUR|GBP|CHF|CAD|CA\$|C\$|AUD|AU\$|A\$|SGD|S\$|KRW|INR|RMB|CNY|人民币|[$€£¥￥₩₹])\s*)?(?:([+\-\u2212\u2013])(?=\d))?(\d{1,3}(?:,\d{3})+|\d+)(\.\d+)?(?:\s*((?:[百千](?=[万亿]))?(?:万亿|[万亿])(?!元)|[百千](?=[万亿]?(?:元|美元|欧元|英镑|港元|港币|日元))|[百千](?![万亿\d零〇一二两三四五六七八九十百千米克瓦赫兆分]))|\s+(thousand|million|billion|trillion)\b|([kKmMbBtT])\b)?\s*(%|‰|‱|percent\b|per\s+cent\b)?/gi;
+  /(?:([+\-\u2212\u2013])(?=\S))?(?:(USD|US\$|HK\$|HKD|JPY|EUR|GBP|CHF|CAD|CA\$|C\$|AUD|AU\$|A\$|SGD|S\$|KRW|INR|RMB|CNY|人民币|[$€£¥￥₩₹])\s*)?(?:([+\-\u2212\u2013])(?=\d))?(\d{1,3}(?:,\d{3})+|\d+)(\.\d+)?(?:\s*((?:[百千](?=[万亿]))?(?:万亿|[万亿])(?!元)|[百千](?=[万亿]?(?:元|美元|欧元|英镑|港元|港币|日元))|[百千](?![万亿\d零〇一二两三四五六七八九十百千米克瓦赫兆分]))|\s+(thousand|million|billion|trillion)\b|(bn|Bn|BN|mn|mm|MM|tn|[kKmMbBtT])\b)?\s*(%|‰|‱|percent\b|per\s+cent\b)?/gi;
 
 function parseIntOrCn(raw: string): number | null {
   return /^\d+$/.test(raw) ? Number(raw) : chineseNumeral(raw);
@@ -399,7 +439,7 @@ function joinSpaceGroups(input: string): string {
 }
 
 /** The text `quantities` reads figures from; every `start` / `end` is an offset into it. */
-function prepareText(input: string): string {
+export function prepareText(input: string): string {
   return withoutReferences(joinSpaceGroups(input).normalize("NFKC"));
 }
 
@@ -426,7 +466,12 @@ export function quantities(input: string, options: { implicit?: boolean } = {}):
     forcedDim: Dimension = null,
   ) => {
     if (!Number.isFinite(value) || overlaps(start, end)) return;
-    takenAt.fill(1, Math.max(0, start), Math.min(end, takenAt.length));
+    // v44: the period the figure is per; a period written after it is shown with it.
+    const period =
+      forcedDim === "date" || forcedDim === "clock" || forcedDim === "quarter"
+        ? { len: 0 }
+        : periodAround(text.slice(Math.max(0, start - 32), start), text.slice(end, end + 24));
+    takenAt.fill(1, Math.max(0, start), Math.min(end + period.len, takenAt.length));
     if (!kind && isBasisPointsAfter(rest)) {
       [value, kind] = [value / 100, "%"];
     } else if (kind === "‰") {
@@ -455,10 +500,11 @@ export function quantities(input: string, options: { implicit?: boolean } = {}):
       kind,
       dimension,
       base: value * factor,
-      text: shown.slice(start, end).trim(),
+      text: shown.slice(start, end + period.len).trim(),
       start,
-      end,
+      end: end + period.len,
       ...(!kind && dimension === null && COUNT_NOUN_RE.test(rest) ? { counted: true } : {}),
+      ...(period.per ? { per: period.per } : {}),
     });
   };
 
@@ -613,12 +659,15 @@ export function quantities(input: string, options: { implicit?: boolean } = {}):
       // standalone scales (`100k`, `5M`, `2B`, `1T`) while leaving lowercase `5m` (meters/mins)
       // untouched when there is no currency context (41.0).
       const unambiguousStandalone =
-        shortScale === "k" || shortScale === "K" || shortScale === "M" || shortScale === "B" || shortScale === "T";
+        shortScale === "k" || shortScale === "K" || shortScale === "M" || shortScale === "B" || shortScale === "T" ||
+        /^(?:bn|tn)$/i.test(shortScale);
       if (prefixDim !== null || SUFFIX_CURRENCY_RE.test(text.slice(end, end + 16)) || unambiguousStandalone) {
         scale = SHORT_SCALE[shortScale.toLowerCase()] ?? 1;
         keepShortScale = true;
       } else {
-        end -= shortScale.length + (pctRaw ? m[0].slice(m[0].lastIndexOf(shortScale) + shortScale.length).length : 0);
+        // Back to where the letters start (v44): the match also took the space
+        // after them, so `5mm thick` was cut to `5m` and lost its unit.
+        end = matchStart + m[0].lastIndexOf(shortScale);
       }
     }
 
@@ -687,7 +736,9 @@ export function quantities(input: string, options: { implicit?: boolean } = {}):
         else if (b.text.includes("‱")) a.value /= 100;
         else if (isBasisPointsAfter(text.slice(bAt + b.text.length, bAt + b.text.length + 18))) a.value /= 100;
         a.base = a.value;
-      } else if (b.dimension !== null && b.value !== 0) {
+      } else if (b.dimension !== null && b.value !== 0 && /^\d/.test(b.text)) {
+        // Only a unit written after the high end is shared (v44): in "$8
+        // million in 2023 and $10 million", `$` is the second figure's own.
         const factor = b.base / b.value;
         a.dimension = b.dimension;
         a.base = a.value * factor;
@@ -705,12 +756,13 @@ function same(a: number, b: number): boolean {
 const CURRENCY_DIMS = new Set<Dimension>(["yuan", "usd", "eur", "gbp", "hkd", "jpy", "chf", "cad", "aud", "sgd", "krw", "inr"]);
 
 /** A bare four-digit calendar year as written (`2024`), not `2,024` nor `2024.0`. */
-const isBareYear = (c: Quantity) =>
+export const isBareYear = (c: Quantity) =>
   c.kind === "" && c.value >= 1900 && c.value <= 2100 && /^(?:FY\s*)?\d{4}$/i.test(c.text.trim());
 
 export function statedIn(q: Quantity, context: readonly Quantity[]): boolean {
   return context.some((c) => {
     if (c.kind !== q.kind) return false;
+    if (q.per && c.per && q.per !== c.per) return false;
     if (q.dimension === "date" || c.dimension === "date") {
       if (q.dimension !== "date" || c.dimension !== "date") return false;
       const qs = q.alt !== undefined ? [q.base, q.alt] : [q.base];
@@ -898,9 +950,67 @@ export function unstatedQuantities(claim: string, context: string): Quantity[] {
   // The direction word must be in the figure's own clause: "Despite a loss in
   // customers, net income was $3.2 million" says nothing about net income's
   // sign (Codex on #182).
+  const profitIn = profitFigures(context, ctx);
   return quantities(claim).filter(
-    (q) => !statedIn(q, ctx) && !statedAsLoss(q, claim, ctx) && !statedAsDerived(q, claim, ctx, context),
+    (q) =>
+      (!statedIn(q, ctx) && !statedAsLoss(q, claim, ctx) && !statedAsDerived(q, claim, ctx, context)) ||
+      lossStatedAsProfit(q, claim, ctx, profitIn),
   );
+}
+
+/** A loss in words (v44): not a decline, which a profit can have. */
+const LOSS_WORD_RE = /\b(?:loss(?:es)?|lost|deficit)\b|亏损|净亏/i;
+const PROFIT_WORD_RE = /\b(?:net\s+income|net\s+profit|net\s+earnings|profits?|earnings|income)\b|净利润|利润|盈利|净收益/i;
+
+/** A sign in words (v44): "negative $5 million", 负500万 — a profit word over it is a loss (Codex on #229). */
+const NEGATIVE_WORD_RE = /\b(?:negative|minus)\b|负(?=\s*[\d$¥￥(（-]|值|数)/i;
+
+/** A denial in the claim's clause (v44): "did not record a loss" asserts no loss (Codex on #229). */
+const LOSS_DENIED_RE = /\b(?:not|no|never|neither|nor|without|didn't|doesn't|wasn't|isn't)\b|未|没有|不是|并非|无/i;
+
+/** A money amount (v44): only money has a profit or loss sign, not "200 customers" (Codex on #229). */
+const MONEY_RE = /[$€£¥￥]|\b(?:USD|EUR|GBP|RMB|CNY|dollars?|euros?|pounds?|yuan)\b|元/i;
+
+/** A bare calendar year (v44): `2024` is when, not how much, so it has no sign (Codex on #229). */
+function bareYear(q: Quantity): boolean {
+  return (
+    q.kind === "" &&
+    (q.dimension === null || q.dimension === "date") &&
+    Number.isInteger(q.value) &&
+    q.value >= 1900 &&
+    q.value <= 2099 &&
+    /^\d{4}$/.test(q.text.trim())
+  );
+}
+
+/** The positive figures of `context` whose own clause names a profit and no loss (v44). */
+function profitFigures(context: string, ctx: readonly Quantity[]): Set<Quantity> {
+  const out = new Set<Quantity>();
+  if (!PROFIT_WORD_RE.test(context)) return out;
+  const clauseAt = clauseFinder(prepareText(context));
+  for (const c of ctx) {
+    if (c.start === undefined || c.end === undefined || c.value <= 0 || c.kind !== "") continue;
+    const clause = clauseAt(c.start, c.end);
+    if (PROFIT_WORD_RE.test(clause) && !LOSS_WORD_RE.test(clause) && !NEGATIVE_WORD_RE.test(clause)) out.add(c);
+  }
+  return out;
+}
+
+/**
+ * Whether `q` is a figure the claim calls a loss that `context` states only as
+ * a profit (v44): "Net loss was $5 million" over "Net income was $5 million".
+ * v31 excused a loss word against a negative figure; nothing caught the
+ * reverse. Held only when the claim's clause says loss and not profit, and
+ * every match in the passage is a profit — "net income (loss)" is neither.
+ */
+function lossStatedAsProfit(q: Quantity, claim: string, ctx: readonly Quantity[], profitIn: ReadonlySet<Quantity>): boolean {
+  if (profitIn.size === 0 || q.kind !== "" || q.value <= 0 || signedPositive(q.text) || bareYear(q)) return false;
+  const around = q.start !== undefined && q.end !== undefined ? claim.normalize("NFKC").slice(Math.max(0, q.start - 1), q.end + 3) : q.text;
+  if (!MONEY_RE.test(around)) return false;
+  const clause = clauseOf(claim.normalize("NFKC"), q.text, q.start, q.end);
+  if (!LOSS_WORD_RE.test(clause) || PROFIT_WORD_RE.test(clause) || LOSS_DENIED_RE.test(clause)) return false;
+  const matches = ctx.filter((c) => statedIn(q, [c]));
+  return matches.length > 0 && matches.every((c) => profitIn.has(c));
 }
 
 /**

@@ -5,6 +5,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 vi.mock("../i18n", () => ({ useI18n: () => ({ t: (k: string) => k, locale: "en" }) }));
 
 import { MessageContent } from "./MessageContent";
+import en from "../i18n/locales/en.json";
 
 afterEach(cleanup);
 
@@ -27,7 +28,24 @@ describe("the citation check's note", () => {
 
   it("says corrected only when the correction was placed", () => {
     expect(render(<MessageContent message={answer({ finishedAt: 2, citationFixesApplied: 1 }, "")} />).container.textContent).toContain("agent.citationCorrected");
-    cleanup();
-    expect(render(<MessageContent message={answer({ finishedAt: 2, citationFixesApplied: 0 })} />).container.textContent).toContain("agent.citationNotCorrected");
+  });
+
+  it("leaves no note under the answer once a repair placed nothing (v43.1)", () => {
+    const { container } = render(<MessageContent message={answer({ finishedAt: 2, citationFixesApplied: 0 })} />);
+    expect(container.textContent).not.toContain("agent.citationCheck");
+    expect(container.querySelector(".message-steer")).toBeNull();
+    // The answer itself is still there.
+    expect(container.textContent).toContain("The fee is 5%");
+  });
+});
+
+describe("the note's count reads as English (v43.1)", () => {
+  const agent = (en as { agent: Record<string, string> }).agent;
+  it.each(["citationCheck", "citationCorrected"])("%s has a singular and a _plural form, and no quote(s)", (key) => {
+    expect(agent[key]).toContain("1 quote did");
+    expect(agent[`${key}_plural`]).toContain("{{count}} quotes did");
+  });
+  it("no note says quote(s)", () => {
+    expect(JSON.stringify(en)).not.toContain("quote(s)");
   });
 });

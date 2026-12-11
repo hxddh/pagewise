@@ -13,6 +13,9 @@ import { buildKnowledgeGraph } from "../../../document/knowledge-graph";
 import { tokenize } from "../../ranked-search";
 import { parsePages } from "./read";
 import { searchToModelOutput } from "../model-output";
+import { listRecord } from "../../agent-record-context";
+import { cachedPlacement } from "../../finding-anchor-cache";
+import { placeFinding } from "../../finding-anchors";
 
 /**
  * Definition hits a search without an explicit `in: ["definition"]` returns at
@@ -70,7 +73,8 @@ export function createSearchTool(
   return tool({
       description:
         "Find words in the document: its text, notes written on the PDF, the reader's marks, the record, defined terms, and tables. " +
-        "Pass `query` or up to 5 `queries`; optionally narrow with `in` or `pages` (e.g. \"10-40\"). `truncated` means more hits exist.",
+        "Pass `query` or up to 5 `queries`; optionally narrow with `in` or `pages`. `truncated` means more hits exist. " +
+        "`in: [\"record\"]` with no query lists the whole record, newest first, with ids and trust; `offset` pages it.",
       inputSchema: z.object({
         query: z.string().min(1).optional(),
         queries: z
@@ -87,7 +91,7 @@ export function createSearchTool(
         pages: z
           .union([z.number().int().min(1), z.string().min(1), z.array(z.coerce.number().int().min(1)).min(1)])
           .optional()
-          .describe('Optional page range to restrict search, e.g. "10-40"'),
+          .describe('Page range, e.g. "10-40"'),
         maxResults: z.coerce
           .number()
           .int()
@@ -95,13 +99,14 @@ export function createSearchTool(
           .max(200)
           .optional()
           .describe(`Max hits to return (default ${R.DEFAULT_SEARCH_HITS})`),
+        offset: z.coerce.number().int().min(0).optional(),
       }),
       contextSchema: R.docToolContextSchema,
       // One hit per line, snippets verbatim (model-output.ts).
       toModelOutput: searchToModelOutput,
       execute: R.bindToolExecute(
         () => budget.gen,
-        async ({ query, queries, in: scope, pages: pageScope, maxResults = R.DEFAULT_SEARCH_HITS }, options, runGen) => {
+        async ({ query, queries, in: scope, pages: pageScope, maxResults = R.DEFAULT_SEARCH_HITS, offset }, options, runGen) => {
           const path = R.activeDocPath(options);
           await waitForDocumentExtraction(path);
           const doc = R.requireLoadedDoc(path);
@@ -116,12 +121,22 @@ export function createSearchTool(
             .map((q) => q.trim().slice(0, 400))
             .filter(Boolean)
             .slice(0, 5);
-          if (terms.length === 0) {
-            return { hits: [], truncated: false };
-          }
           const allPages = docCache.getPages(path);
           const allowedPages =
             pageScope !== undefined ? scopePages(pageScope, doc.totalPages || allPages.length) : null;
+          if (terms.length === 0) {
+            if (!scope?.includes("record")) return { hits: [], truncated: false };
+            // No words to find: the record itself, listed (v44). An entry nobody has placed
+            // yet would read as `unverified`; it is looked up first, as the panel's draft did.
+            await Promise.all(
+              activeFindings(path)
+                .filter((f) => f.evidence.trim() && !cachedPlacement(path, f.id))
+                .map((f) => placeFinding(path, f).catch(() => null)),
+            );
+            const listed = listRecord(path, { pages: allowedPages, offset, max: maxResults });
+            chargeBudget(runGen, R.estimateTokens(JSON.stringify(listed)));
+            return listed;
+          }
           const pages = allowedPages ? allPages.filter((p) => allowedPages.has(p.page)) : allPages;
           // Bookmarks order a long document's exact hits and label each with its section (38.0).
           const sections = R.resolveOutline(doc);

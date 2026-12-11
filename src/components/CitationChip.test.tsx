@@ -193,3 +193,32 @@ describe("searchSeed (24.0)", () => {
     expect(searchSeed("营业收入同比增长百分之十二点五并创历史新高")).toBe("营业收入同比增长百分之十");
   });
 });
+
+describe("the mismatch popover is headed once, in the chip's colour (v43.1)", () => {
+  it("a yellow chip opens a popover marked with the chip's level, not the red one", () => {
+    state.check = { status: "mismatch", page: 2, unstated: ["7"], passage: "labore on page 2" };
+    const view = render(
+      <CitationContext.Provider value={env}>
+        <CitationChip link={link} />
+      </CitationContext.Provider>,
+    );
+    const chip = view.container.querySelector("button.cite")!;
+    expect(chip.className).toContain("cite-level-check");
+    fireEvent.click(chip);
+    const popover = document.querySelector(".cite-popover")!;
+    expect(popover.className).toContain("cite-popover-check");
+    expect(popover.className).not.toContain("cite-popover-notFound");
+  });
+
+  it("the heading says 'check the page' once, in both languages", async () => {
+    for (const locale of ["en", "zh-CN"] as const) {
+      const cat = (await import(`../i18n/locales/${locale}.json`)).default as {
+        level: { check: string };
+        trust: { mismatch: { long: string } };
+      };
+      const heading = `${cat.level.check} — ${cat.trust.mismatch.long}`;
+      expect(heading.toLowerCase().split(cat.level.check.toLowerCase())).toHaveLength(2);
+      expect(cat.trust.mismatch.long).not.toMatch(/check the page|请核对|请看原页/i);
+    }
+  });
+});
