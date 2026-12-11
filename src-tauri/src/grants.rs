@@ -545,9 +545,17 @@ mod tests {
         let b = PathBuf::from("/b.pdf");
         let stored = vec![a.clone(), b.clone()];
         // Unchanged on disk: no write (and no full disk flush) at every launch.
-        assert!(!needs_rewrite(true, &stored, &merge_persisted(stored.clone(), &[])));
+        assert!(!needs_rewrite(
+            true,
+            &stored,
+            &merge_persisted(stored.clone(), &[])
+        ));
         // A file opened before the restore ran is merged in: written.
-        assert!(needs_rewrite(true, &[a.clone()], &merge_persisted(vec![a.clone()], &[b.clone()])));
+        assert!(needs_rewrite(
+            true,
+            &[a.clone()],
+            &merge_persisted(vec![a.clone()], &[b.clone()])
+        ));
         // Nothing on disk yet (first run, or migrated from the legacy store): written.
         assert!(needs_rewrite(false, &stored, &stored));
     }
