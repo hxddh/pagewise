@@ -165,6 +165,20 @@ export function briefReasons(locale: Locale): Record<Exclude<Trust, "retracted">
   };
 }
 
+/**
+ * What a citation's check found, as a conversation export files it beside the
+ * quote (v43.1): the brief's words where the reason has them, else its
+ * sentence when that needs no page filled in, else its one-line label. The
+ * chat export used to print a quote that was not on the page exactly like one
+ * that was.
+ */
+export function citationExportReason(reason: CitationReason, locale: Locale): string {
+  const text = TRUST_TEXT[reason];
+  const long = said(locale, text.long);
+  const words = text.brief ? said(locale, text.brief) : long.includes("{{") ? said(locale, shortKey(reason)) : long;
+  return locale === "en" ? words.charAt(0).toLowerCase() + words.slice(1) : words;
+}
+
 const CATALOGS: Record<Locale, unknown> = { en, "zh-CN": zhCN };
 
 /** The words a key holds; the key itself, as `t` does, when a catalog lacks it. */
