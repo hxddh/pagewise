@@ -57,6 +57,41 @@ export interface Quantity {
    * "5000 units".
    */
   counted?: boolean;
+  /**
+   * v44: the period a rate or amount is per — `1.5% per month`, `$500 a
+   * year`, `年利率 5%`. Two figures with different periods differ; a figure
+   * with none matches either.
+   */
+  per?: RatePeriod;
+}
+
+export type RatePeriod = "day" | "week" | "month" | "quarter" | "year";
+
+const PERIOD_OF: Record<string, RatePeriod> = {
+  day: "day", daily: "day", 日: "day", 天: "day",
+  week: "week", weekly: "week", 周: "week",
+  month: "month", monthly: "month", mo: "month", 月: "month",
+  quarter: "quarter", quarterly: "quarter", 季: "quarter", 季度: "quarter",
+  year: "year", yearly: "year", annum: "year", annual: "year", annually: "year", annualized: "year", annualised: "year", yr: "year", 年: "year",
+};
+/** A period right after a figure (v44): `per month`, `a year`, `/yr`, `p.a.`, `monthly`, `/月`. */
+const PER_AFTER_RE =
+  /^\s*(?:(?:per|a|an|each|every)\s+(day|week|month|quarter|year|annum)\b|\/\s*(day|week|month|mo|quarter|year|yr)\b|(p\.\s?a\.?)(?!\w)|(daily|weekly|monthly|quarterly|annually|yearly)\b(?!\s+[a-z])|(?:[万亿]?元|美元|欧元|港元)?\s*\/\s*(天|日|周|月|季度?|年)|每(天|日|周|月|季度?|年))/i;
+/** A period just before a figure (v44): `monthly fee of $500`, `annual rate of 5%`, `年利率 5%`, `每月 5000 元`. */
+const PER_BEFORE_RE =
+  /(?:\b(daily|weekly|monthly|quarterly|annual|annuali[sz]ed|yearly)\s+(?:[a-z]+\s+){0,2}(?:of|is|was|at|=)?\s*|每(天|日|周|月|季度?|年)\s*(?:为|是|按|支付|收取)?\s*|(日|月|年)(?:利率|息|费率|租金|租)\s*(?:为|是|按)?\s*)$/i;
+
+function periodAround(before: string, after: string): { per?: RatePeriod; len: number } {
+  const a = PER_AFTER_RE.exec(after);
+  if (a) {
+    const word = (a[1] ?? a[2] ?? (a[3] ? "annum" : undefined) ?? a[4] ?? a[5] ?? a[6] ?? "").toLowerCase();
+    const per = PERIOD_OF[word];
+    if (per) return { per, len: a[0].length };
+  }
+  const b = PER_BEFORE_RE.exec(before);
+  const word = b ? (b[1] ?? b[2] ?? b[3] ?? "").toLowerCase() : "";
+  const per = PERIOD_OF[word];
+  return per ? { per, len: 0 } : { len: 0 };
 }
 
 /** Nouns of counted things after a bare figure (v43). */
@@ -431,7 +466,12 @@ export function quantities(input: string, options: { implicit?: boolean } = {}):
     forcedDim: Dimension = null,
   ) => {
     if (!Number.isFinite(value) || overlaps(start, end)) return;
-    takenAt.fill(1, Math.max(0, start), Math.min(end, takenAt.length));
+    // v44: the period the figure is per; a period written after it is shown with it.
+    const period =
+      forcedDim === "date" || forcedDim === "clock" || forcedDim === "quarter"
+        ? { len: 0 }
+        : periodAround(text.slice(Math.max(0, start - 32), start), text.slice(end, end + 24));
+    takenAt.fill(1, Math.max(0, start), Math.min(end + period.len, takenAt.length));
     if (!kind && isBasisPointsAfter(rest)) {
       [value, kind] = [value / 100, "%"];
     } else if (kind === "‰") {
@@ -460,10 +500,11 @@ export function quantities(input: string, options: { implicit?: boolean } = {}):
       kind,
       dimension,
       base: value * factor,
-      text: shown.slice(start, end).trim(),
+      text: shown.slice(start, end + period.len).trim(),
       start,
-      end,
+      end: end + period.len,
       ...(!kind && dimension === null && COUNT_NOUN_RE.test(rest) ? { counted: true } : {}),
+      ...(period.per ? { per: period.per } : {}),
     });
   };
 
@@ -719,6 +760,7 @@ const isBareYear = (c: Quantity) =>
 export function statedIn(q: Quantity, context: readonly Quantity[]): boolean {
   return context.some((c) => {
     if (c.kind !== q.kind) return false;
+    if (q.per && c.per && q.per !== c.per) return false;
     if (q.dimension === "date" || c.dimension === "date") {
       if (q.dimension !== "date" || c.dimension !== "date") return false;
       const qs = q.alt !== undefined ? [q.base, q.alt] : [q.base];

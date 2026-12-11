@@ -189,3 +189,24 @@ describe("a negation the clause does not have (v44 P1-2)", () => {
     ).toEqual([]);
   });
 });
+
+describe("the period a rate is per (v44 P1-4b)", () => {
+  it("flags a rate or amount put per another period", () => {
+    expect(u("The fee is 1.5% per month.", "The fee is 1.5% per year.").map((q) => q.text)).toEqual(["1.5% per month"]);
+    expect(u("Rent is $500 a month.", "The annual rent is $500.").map((q) => q.text)).toEqual(["$500 a month"]);
+    expect(u("Interest is 5% p.a.", "Interest is 5% per month.")).toHaveLength(1);
+    expect(u("年利率为5%。", "月利率为5%。")).toHaveLength(1);
+    expect(u("租金为5000元/年。", "租金为每月5000元。")).toHaveLength(1);
+  });
+
+  it("passes the same period however written, and a figure with no period", () => {
+    expect(u("The fee is 1.5% per month.", "The fee is 1.5% per month.")).toEqual([]);
+    expect(u("The fee is 1.5%.", "The fee is 1.5% per year.")).toEqual([]);
+    expect(u("The fee is 1.5% per month.", "The fee is 1.5%.")).toEqual([]);
+    expect(u("Interest accrues at 18% per annum.", "Interest accrues at 1.5% per month (18% per year).")).toEqual([]);
+    expect(u("Rent is $500 a month.", "The monthly rent is $500.")).toEqual([]);
+    expect(u("The fee rises 3% each year.", "The fee increases by 3% annually.")).toEqual([]);
+    expect(u("租金为5000元/月。", "租金为每月5000元。")).toEqual([]);
+    expect(u("The loan is repaid in 5 payments.", "The loan is repaid in 5 monthly payments.")).toEqual([]);
+  });
+});
