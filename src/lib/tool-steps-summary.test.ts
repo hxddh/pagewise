@@ -315,3 +315,13 @@ describe("preliminary tool outputs", () => {
     expect(liveActivity(message(finished), t)).toBeNull();
   });
 });
+
+describe("record listing and withdrawal steps (v44)", () => {
+  it("names a record listing and a withdrawal for what they are", () => {
+    expect(toolStepLabel("search", { in: ["record"] }, t).label).toBe("agent.toolListRecord");
+    expect(toolStepLabel("search", { in: ["text"] }, t).label).toBe("正在搜索文档…");
+    expect(toolStepLabel("record", { withdraws: "abc123" }, t).label).toBe("agent.activityWithdrawFinding");
+    expect(toolActivityLabel("record", t, { withdraws: "abc123" })).toBe("agent.activityWithdrawFinding");
+    expect(toolActivityLabel("record", t, { claim: "x" })).toBe("agent.activityNoteFinding");
+  });
+});

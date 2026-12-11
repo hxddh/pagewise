@@ -689,6 +689,28 @@ export function setFindingStruck(path: string, id: string, struck: boolean): voi
 }
 
 /**
+ * The assistant takes back one of its own entries (v44): the same strike the
+ * reader makes, so it stays in the record, crossed out, with `why` beside it,
+ * and the reader can lift it. Never an entry the reader wrote, confirmed or
+ * kept from the PDF, nor a seeded sample: those are not the assistant's.
+ * Returns why it was refused, or null once struck.
+ */
+export function withdrawFinding(path: string, id: string, why?: string): string | null {
+  const existing = getFindings(path);
+  const target = existing.find((f) => f.id === id);
+  if (!target) return "no such entry";
+  if (readerOwns(target) || target.origin === "sample") return "the reader wrote or confirmed that entry";
+  if (isSuperseded(existing, id)) return "that entry was already replaced";
+  if (target.struck) return "that entry is already struck out";
+  const reason = why?.trim().slice(0, MAX_CLAIM_TEXT);
+  mutate(
+    path,
+    existing.map((f) => (f.id === id ? { ...f, struck: true, ...(reason ? { why: reason } : {}) } : f)),
+  );
+  return null;
+}
+
+/**
  * The reader says a claim is right — or rewrites it so that it is.
  *
  * Either way the entry becomes theirs to vouch for, which is the one trust

@@ -10,6 +10,7 @@ import {
   findingHandle,
   getFindings,
   readerOwns,
+  withdrawFinding,
   resolveFindingId,
   reviseFinding,
   MAX_CLAIM_TEXT,
@@ -33,27 +34,35 @@ export function createRecordTool() {
   return tool({
     description:
       "Keep something you established about the document in the reader's record, with the pages and the page's exact words " +
-      "that support it. Pass `replaces` with an entry's id to correct it.",
+      "that support it. Pass `replaces` with an entry's id to correct it, or `withdraws` alone to strike out your own wrong entry.",
     inputSchema: z.object({
-      pages: z.array(z.coerce.number().int().min(1)).min(1).describe("Pages the claim comes from"),
-      claim: z.string().min(1).max(MAX_CLAIM_TEXT).describe("What you established"),
+      pages: z.array(z.coerce.number().int().min(1)).min(1).optional().describe("Pages the claim comes from"),
+      claim: z.string().min(1).max(MAX_CLAIM_TEXT).optional().describe("What you established"),
       evidence: z
         .string()
         .max(MAX_EVIDENCE_TEXT)
         .optional()
         .describe("Exact words from those pages that support it (required when the page has text)"),
       replaces: z.string().min(1).optional().describe("Id of an entry this corrects"),
-      why: z.string().max(MAX_CLAIM_TEXT).optional().describe("Why the replaced entry was wrong"),
-      group: z.string().max(64).optional().describe("Optional Playbook section group"),
-      key: z.string().max(80).optional().describe("Optional Playbook field key"),
-      verdict: z.enum(["ok", "risk", "missing", "info"]).optional().describe("Optional structured review verdict"),
-      value: z.string().max(160).optional().describe("Optional short extracted value for matrix view"),
+      withdraws: z.string().min(1).optional(),
+      why: z.string().max(MAX_CLAIM_TEXT).optional().describe("Why the entry was wrong"),
+      group: z.string().max(64).optional().describe("Playbook section group"),
+      key: z.string().max(80).optional().describe("Playbook field key"),
+      verdict: z.enum(["ok", "risk", "missing", "info"]).optional().describe("Review verdict"),
+      value: z.string().max(160).optional().describe("Short value for the matrix view"),
     }),
     contextSchema: R.docToolContextSchema,
     execute: R.bindToolExecute(
       () => 0,
-      async ({ pages, claim, evidence, replaces, why, group, key, verdict, value }, options) => {
+      async ({ pages, claim, evidence, replaces, withdraws, why, group, key, verdict, value }, options) => {
         const path = R.activeDocPath(options);
+        if (withdraws !== undefined) {
+          // Takes back one of the assistant's own entries: struck, not deleted (v44).
+          const id = resolveFindingId(path, withdraws);
+          const refused = id === null ? `no entry ${withdraws}` : withdrawFinding(path, id, why);
+          return refused ? { recorded: false, reason: refused } : { withdrawn: findingHandle(id!) };
+        }
+        if (!pages || !claim) return { recorded: false, reason: "pass pages and claim" };
         // A document still in its fast first open has no text yet: the gate that checks the
         // evidence against the page would see an empty page (v34).
         await waitForDocumentExtraction(path);
