@@ -416,6 +416,11 @@ async function openDocument(page) {
 async function newPage(browser, { pdf, doc, appPort, modelPort, models, files }) {
   const page = await browser.newPage({ viewport: { width: 1440, height: 900 }, deviceScaleFactor: 1 });
   const problems = [];
+  // The app's daily update check asks GitHub for the latest release. Answered here: from a CI runner
+  // GitHub sometimes refuses it (403, rate limit), and that error would fail the probe for nothing it measures.
+  await page.route("https://api.github.com/repos/hxddh/pagewise/releases/latest", (route) =>
+    route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify({ tag_name: "v0.0.0" }) }),
+  );
   page.on("pageerror", (e) => problems.push(String(e)));
   // A failed load's text does not say what failed; its location does.
   page.on("console", (m) => {
