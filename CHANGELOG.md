@@ -4,6 +4,27 @@ All notable changes to PageWise are documented here. Version numbers follow [Sem
 
 Each round of work takes a new major number: v23 is 23.0.0. The v22 round was the exception — it shipped as 21.1.0–21.1.2 — so there is no 22.0.0 (`docs/RELEASE.md`, "When to release").
 
+## [Unreleased]
+
+Model configuration is rebuilt (`docs/MODEL-CONFIG.md`). **Breaking:** settings, keys and the scan model from earlier versions are not read; after updating, the assistant has to be set up again (one screen). Ships as 44.0.0.
+
+### Models
+- Connections and roles replace the single provider. Any number of connections (OpenAI, DeepSeek, OpenRouter, Ollama, or another OpenAI-compatible address, each with an editable base URL), and three roles that each name a connection and a model: Assistant, Scans and Quick tasks. Scans and Quick tasks fall back to the assistant when unset. Stored in `models.json`; `settings.json` is no longer used.
+- What a model can do — see images, use tools, its reasoning levels, its context window and longest answer — comes from the AI SDK's model catalogs, OpenRouter's and Ollama's model metadata, what you declare for an OpenAI-compatible address, and a small table, in that order. Settings shows each one and where it came from. Model names are no longer guessed from regular expressions.
+- Thinking is Automatic or one of the levels the chosen model supports, sent as the AI SDK's `reasoning` setting; "Think longer" is gone. Answer length (verbosity) is offered where the model has it. Output limits, retries and timeouts are set per role by the app and are not settings.
+- Scanned pages are read through the AI SDK like everything else, with the scan model's own limits.
+- Under each answer: the model that answered, its tokens in and out, cache reads and reasoning tokens when there are any, a note when the answer was cut off, and any setting the model ignored.
+
+### Setup
+- One screen: service, key, Continue. The app lists the service's models, picks one for answers and one that can see images, tests both, and only then saves the roles. If the service has none that can see images, scanned pages are read on your computer, or OpenRouter can be added for scans in one step.
+
+### Keys
+- Keys are stored per connection and bound to its origin when saved; changing a connection's base URL to another origin deletes its key. Every connection is saved before it is tested.
+- When the OS credential store refuses a key, it is kept in memory for this session only and never written to disk; Settings says so. The plaintext mirror in `settings.json`, the unsaved-address test and the migration from provider-named keys are removed.
+
+### Release
+- Releases are no longer held to a weekly slot; feature work ships when it is ready (`docs/RELEASE.md`).
+
 ## [43.1.0] - 2026-12-11
 
 The v44 round (`docs/reviews/2026-12-11-pagewise-v44-review.md`): claims that contradict the page no longer pass the check, the assistant sees and corrects its whole Record, search finds what a reader types, and dependencies are held where an update would cost more than it gives. No stored data changes shape, so it ships as a minor.

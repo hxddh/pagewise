@@ -55,7 +55,7 @@ Verify:
 - [ ] Windows installer runs and the app starts (keys land in Credential Manager)
 - [ ] Linux `.AppImage` runs (keys land in Secret Service — needs a running keyring daemon)
 - [ ] Agent works with a tool-capable model
-- [ ] Keychain read/write in Settings → Assistant → Connection
+- [ ] Keychain read/write in Settings → Models → Connections (and the session-only notice when the store refuses)
 - [ ] Local OCR on every platform's installed build (31.0): open a scanned PDF, its pages are read without a cloud call, a quote from it locates; Settings shows local OCR available
 - [ ] The release commit's pull request shows `codex-review` passing (the release job checks it too)
 
