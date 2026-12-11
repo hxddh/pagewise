@@ -499,3 +499,96 @@ describe("the file-changed toast (v31.2)", () => {
     expect(wb.document.doc?.path).toBe("/b.pdf");
   });
 });
+
+describe("switching to a long document (45.0, S2)", () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+  });
+
+  type Opts = { onFastShell?: (doc: LoadedDocument) => void };
+
+  function setup() {
+    let wb!: Workbench;
+    function Probe() {
+      wb = useWorkbench();
+      return <>{wb.agentHost}</>;
+    }
+    render(<Probe />);
+    return () => wb;
+  }
+
+  it("shows B's first frame while B's text is still being read, with A open", async () => {
+    const docA = makeDoc("/a.pdf", "a.pdf");
+    const docB = makeDoc("/b.pdf", "b.pdf");
+    let finishB: ((d: LoadedDocument) => void) | null = null;
+    loadDocumentMock.mockImplementation((path: string, _p: unknown, _s: unknown, opts?: Opts) => {
+      if (path === "/a.pdf") return Promise.resolve(docA);
+      opts?.onFastShell?.({ ...docB, extracting: true } as LoadedDocument);
+      return new Promise<LoadedDocument>((resolve) => {
+        finishB = resolve;
+      });
+    });
+    loadChatMock.mockResolvedValue([]);
+    const wb = setup();
+    await act(async () => {
+      wb().library.openPath("/a.pdf");
+    });
+    await waitFor(() => expect(wb().document.doc?.path).toBe("/a.pdf"));
+
+    act(() => {
+      wb().library.openPath("/b.pdf");
+    });
+    // B is on screen before its load resolves: the fast shell, not A held until B is read.
+    await waitFor(() => {
+      expect(wb().document.doc?.path).toBe("/b.pdf");
+      expect(wb().document.phase).toBe("ready");
+    });
+    await act(async () => {
+      finishB!(docB);
+    });
+    await waitFor(() => expect(wb().document.chatLoading).toBe(false));
+    expect(wb().document.doc?.path).toBe("/b.pdf");
+  });
+
+  it("reopens A, after saving its conversation, when B fails after its shell went up", async () => {
+    const docA = makeDoc("/a.pdf", "a.pdf");
+    const docB = makeDoc("/b.pdf", "b.pdf");
+    const historyA: PageWiseUIMessage[] = [
+      { id: "u1", role: "user", parts: [{ type: "text", text: "Q" }] },
+      { id: "a1", role: "assistant", parts: [{ type: "text", text: "A" }] },
+    ];
+    let failB: ((e: Error) => void) | null = null;
+    loadDocumentMock.mockImplementation((path: string, _p: unknown, _s: unknown, opts?: Opts) => {
+      if (path === "/a.pdf") return Promise.resolve(docA);
+      opts?.onFastShell?.({ ...docB, extracting: true } as LoadedDocument);
+      return new Promise<LoadedDocument>((_resolve, reject) => {
+        failB = reject;
+      });
+    });
+    loadChatMock.mockImplementation(async (path: string) => (path === "/a.pdf" ? historyA : []));
+    const wb = setup();
+    await act(async () => {
+      wb().library.openPath("/a.pdf");
+    });
+    await waitFor(() => expect(wb().assistant.agent.messages.list).toHaveLength(2));
+
+    act(() => {
+      wb().library.openPath("/b.pdf");
+    });
+    await waitFor(() => expect(wb().document.doc?.path).toBe("/b.pdf"));
+    await act(async () => {
+      failB!(new Error("pdf-damaged"));
+    });
+
+    await waitFor(() => {
+      expect(wb().document.doc?.path).toBe("/a.pdf");
+      expect(wb().document.phase).toBe("ready");
+      expect(wb().assistant.agent.messages.list.map((m) => m.id)).toEqual(["u1", "a1"]);
+    });
+    // A came back through an ordinary open, after its conversation was written.
+    expect(loadDocumentMock.mock.calls.map((c) => c[0])).toEqual(["/a.pdf", "/b.pdf", "/a.pdf"]);
+    expect(saveChatMock).toHaveBeenCalledWith("/a.pdf", expect.any(Array), expect.anything());
+    // B's error stays up: it is why the reader is back on A.
+    expect(wb().document.fileError.message).toBeTruthy();
+  });
+});

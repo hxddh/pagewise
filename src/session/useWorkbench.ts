@@ -174,7 +174,7 @@ export function useWorkbench(): Workbench {
   const silentLoadRef = useRef(false);
   loadingRef.current = loading || silentLoadRef.current;
   const queuedOpenPathRef = useRef<string | null>(null);
-  const queuedOpenOptionsRef = useRef<{ forceReload?: boolean; silentHotReload?: boolean } | undefined>(
+  const queuedOpenOptionsRef = useRef<{ forceReload?: boolean; silentHotReload?: boolean; keepFileError?: boolean } | undefined>(
     undefined,
   );
   const notifiedStampRef = useRef<string | null>(null);
@@ -354,7 +354,7 @@ export function useWorkbench(): Workbench {
   }, [recordProgress]);
 
   const switchDocument = useCallback(
-    async (path: string, options?: { forceReload?: boolean; silentHotReload?: boolean }) => {
+    async (path: string, options?: { forceReload?: boolean; silentHotReload?: boolean; keepFileError?: boolean }) => {
       if (loadingRef.current) {
         queuedOpenPathRef.current = path;
         queuedOpenOptionsRef.current = options;
@@ -378,7 +378,8 @@ export function useWorkbench(): Workbench {
 
       loadingRef.current = true;
       silentLoadRef.current = isSilentHotReload;
-      setFileError(null);
+      // Reopening A after B failed keeps B's error up: it is why the reader is back on A.
+      if (!options?.keepFileError) setFileError(null);
       if (!isSilentHotReload) {
         setPhase("switching");
         setLoading(true);
@@ -394,6 +395,12 @@ export function useWorkbench(): Workbench {
       }
 
       let fastShellMounted = false;
+      /**
+       * B's fast shell went up over A (45.0), so A's scope — its marks, record,
+       * OCR and reading — was closed. A failed or abandoned B then reopens A
+       * the ordinary way rather than putting back a document whose state is gone.
+       */
+      let reopenPrevious = false;
 
       const restorePreviousSession = () => {
         if (fastShellMounted) {
@@ -401,6 +408,19 @@ export function useWorkbench(): Workbench {
           scopeRef.current?.dispose();
           scopeRef.current = null;
           docCache.remove?.(path);
+          if (prev && prev.path !== path) {
+            reopenPrevious = true;
+            // An open the reader asked for meanwhile wins; otherwise A comes back.
+            if (!queuedOpenPathRef.current) {
+              queuedOpenPathRef.current = prev.path;
+              queuedOpenOptionsRef.current = { keepFileError: true };
+            }
+            notifiedStampRef.current = null;
+            documentRef.current = null;
+            setPhase("switching");
+            setChatLoading(true);
+            return;
+          }
         }
         if (prev) {
           if (!scopeRef.current) {
@@ -509,10 +529,11 @@ export function useWorkbench(): Workbench {
               ]).then(([messages, , findings]) => ({ messages, findings }));
             },
             onFastShell: (fastDoc) => {
-              // Only mount an early fast-shell from the empty state (`!prev`):
-              // while switching from an open document A to B, preserve A's scope,
-              // caches, and document state intact until B finishes staging (29.0).
-              if (prev || epochRef.current !== myEpoch || controller.signal.aborted || wasReload) {
+              // B's first frame without waiting for its whole text (45.0, S2). Until 45.0 this
+              // happened only from the empty state: a switch from A kept A on screen until B was
+              // fully extracted — seconds on a long book. A is closed here; if B then fails,
+              // `restorePreviousSession` reopens A. A reload keeps its own path (the same file).
+              if (epochRef.current !== myEpoch || controller.signal.aborted || wasReload) {
                 return;
               }
               fastShellMounted = true;
@@ -640,11 +661,14 @@ export function useWorkbench(): Workbench {
         if (epochRef.current !== myEpoch) return;
         if (e instanceof Error && e.name === "AbortError") {
           restorePreviousSession();
+          // A is read back from disk: its conversation must be there first.
+          if (reopenPrevious) await savePrevPromise;
           return;
         }
         if (classifyOpenError(e)?.kind === "encrypted") {
           setPasswordTarget({ path, wrongPassword: false, submitting: false });
           restorePreviousSession();
+          if (reopenPrevious) await savePrevPromise;
           if (!prev) setDocument(null);
           return;
         }
@@ -653,6 +677,7 @@ export function useWorkbench(): Workbench {
           openErrorMessage(e, t) ?? (raw.startsWith("errors.") ? t(raw) : raw || t("load.failed"));
         setFileError(msg);
         restorePreviousSession();
+        if (reopenPrevious) await savePrevPromise;
         if (!prev) {
           setDocument(null);
         }
