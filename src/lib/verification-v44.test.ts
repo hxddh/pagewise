@@ -221,6 +221,10 @@ describe("a loss is not a profit (v44 P1-3)", () => {
     expect(u("公司净亏损500万元。", "公司净利润为500万元。")).toHaveLength(1);
   });
 
+  it("does not bind a figure between two different years (Codex on #229)", () => {
+    const p = "In 2024, the board approved investments of $10 million for 2025.";
+    expect(e("In 2024, the board approved investments of $10 million.", p, p)).toEqual([]);
+  });
   it("reads 'in 2023 dollars' as a price base, not the year of the figure (Codex on #229)", () => {
     const p = "In 2024, revenue was $10 million in 2023 dollars.";
     expect(e("Revenue in 2024 was $10 million in constant dollars.", p, p)).toEqual([]);
@@ -385,6 +389,10 @@ describe("conditions restated with 'at', and each party's own property", () => {
       "Each party retains ownership of its background intellectual property. The Licensor owns its background intellectual property.";
     const quote = "The Licensor owns its background intellectual property.";
     expect(e("The Licensee owns its background intellectual property.", passage, quote)).toEqual([]);
+  });
+  it("passes a claim that denies ownership to the other party (Codex on #229)", () => {
+    const p = "The Licensor is the sole owner of all intellectual property.";
+    expect(e("The Licensee owns no intellectual property.", p, p)).toEqual([]);
   });
   it("still flags a swapped owner of the same property", () => {
     const p = "The Licensor owns all intellectual property in the Software.";

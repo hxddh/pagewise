@@ -335,11 +335,13 @@ const YEAR_BREAK_RE =
 /** The year `q` is bound to in `text` by the words beside it, or null (v44). */
 function boundYear(text: string, q: Quantity): string | null {
   if (q.start === undefined || q.end === undefined) return null;
-  const after = YEAR_AFTER_FIGURE_RE.exec(text.slice(q.end, q.end + 48));
-  if (after) return after[1]!;
-  const before = YEAR_BEFORE_FIGURE_RE.exec(text.slice(Math.max(0, q.start - 72), q.start));
-  if (before && !YEAR_BREAK_RE.test(before[3] ?? "")) return before[1] ?? before[2]!;
-  return null;
+  const after = YEAR_AFTER_FIGURE_RE.exec(text.slice(q.end, q.end + 48))?.[1];
+  const m = YEAR_BEFORE_FIGURE_RE.exec(text.slice(Math.max(0, q.start - 72), q.start));
+  const before = m && !YEAR_BREAK_RE.test(m[3] ?? "") ? (m[1] ?? m[2]) : undefined;
+  // Two different years around one figure name two events ("In 2024 … approved $10M for 2025"):
+  // which one the figure belongs to is not read from words (Codex on #229).
+  if (after && before && after !== before) return null;
+  return after ?? before ?? null;
 }
 
 /**
@@ -703,6 +705,9 @@ function ownsAfter(text: string, role: string): string | null {
   return m ? m[1]! : null;
 }
 
+/** A denial in a claim about ownership (v44): "owns no", "does not own", "is not the owner", 不拥有, 无. */
+const OWNERSHIP_DENIED_RE = /\b(?:no|none|not|never|neither|nor|doesn't|isn't|lacks?)\b|不|无|没有|并非/i;
+
 /** "Each party retains ownership of its …", 双方各自拥有 (v44): ownership that is not one party's. */
 const EACH_OWNS_RE =
   /\b(?:each|either|both)\s+part(?:y|ies)\b[^.;]{0,40}?\b(?:owns?|retains?|holds?|keeps?)\b|(?:各方|双方|每一方)(?:各自|均|分别)?[^。；;]{0,12}?(?:拥有|享有|保留)/i;
@@ -740,6 +745,8 @@ function roleSwapMismatch(claim: string, passage: string, quote: string | null |
   // Not where each party owns its own ("Each party retains its background IP"): there the
   // possessive names a different thing for each owner (Codex on #229).
   if (EACH_OWNS_RE.test(passage.normalize("NFKC"))) return [];
+  // A claim that denies ownership ("The Licensee owns no IP") keeps, not swaps, the owner (Codex on #229).
+  if (OWNERSHIP_DENIED_RE.test(normClaim)) return [];
   for (const [a, b] of ROLE_PAIRS) {
     const own = (text: string, role: string) => roleNames(role).map((n) => ownsAfter(text, n)).find((x) => x !== null) ?? null;
     const pA = own(normLocal, a);
