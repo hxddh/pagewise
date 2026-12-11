@@ -965,6 +965,9 @@ const PROFIT_WORD_RE = /\b(?:net\s+income|net\s+profit|net\s+earnings|profits?|e
 /** A sign in words (v44): "negative $5 million", 负500万 — a profit word over it is a loss (Codex on #229). */
 const NEGATIVE_WORD_RE = /\b(?:negative|minus)\b|负(?=\s*[\d$¥￥(（-]|值|数)/i;
 
+/** A denial in the claim's clause (v44): "did not record a loss" asserts no loss (Codex on #229). */
+const LOSS_DENIED_RE = /\b(?:not|no|never|neither|nor|without|didn't|doesn't|wasn't|isn't)\b|未|没有|不是|并非|无/i;
+
 /** A bare calendar year (v44): `2024` is when, not how much, so it has no sign (Codex on #229). */
 function bareYear(q: Quantity): boolean {
   return (
@@ -1000,7 +1003,7 @@ function profitFigures(context: string, ctx: readonly Quantity[]): Set<Quantity>
 function lossStatedAsProfit(q: Quantity, claim: string, ctx: readonly Quantity[], profitIn: ReadonlySet<Quantity>): boolean {
   if (profitIn.size === 0 || q.kind !== "" || q.value <= 0 || signedPositive(q.text) || bareYear(q)) return false;
   const clause = clauseOf(claim.normalize("NFKC"), q.text, q.start, q.end);
-  if (!LOSS_WORD_RE.test(clause) || PROFIT_WORD_RE.test(clause)) return false;
+  if (!LOSS_WORD_RE.test(clause) || PROFIT_WORD_RE.test(clause) || LOSS_DENIED_RE.test(clause)) return false;
   const matches = ctx.filter((c) => statedIn(q, [c]));
   return matches.length > 0 && matches.every((c) => profitIn.has(c));
 }

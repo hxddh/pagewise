@@ -231,6 +231,10 @@ describe("a loss is not a profit (v44 P1-3)", () => {
     const zh = "2024年按2023年不变价格计算的营业收入为1000万元。";
     expect(e("2024年营业收入为1000万元。", zh, zh)).toEqual([]);
   });
+  it("passes a claim that denies a loss over income (Codex on #229)", () => {
+    const p = "The company reported net income of $5 million.";
+    expect(e("The company did not record a loss of $5 million.", p, p)).toEqual([]);
+  });
   it("passes a loss over income the passage calls negative (Codex on #229)", () => {
     const p = "Net income was negative $5 million.";
     expect(e("Net loss was $5 million.", p, p)).toEqual([]);
