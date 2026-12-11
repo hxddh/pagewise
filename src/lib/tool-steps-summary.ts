@@ -78,7 +78,7 @@ export function toolActivityLabel(toolName: string, t: TranslateFn, input?: unkn
       return t(toolName === LOOK_TOOL ? "agent.activityFigure" : "agent.activityShow", { page });
     }
     case RECORD_TOOL:
-      return t("agent.activityNoteFinding");
+      return t(args.withdraws ? "agent.activityWithdrawFinding" : "agent.activityNoteFinding");
     default:
       return t("agent.activityWorking");
   }
@@ -110,7 +110,8 @@ export function toolStepLabel(
       return { ...readLabel(args, t), bucket };
     case SEARCH_TOOL: {
       const query = typeof args.query === "string" ? args.query : Array.isArray(args.queries) ? String(args.queries[0] ?? "") : "";
-      const label = query ? t("agent.toolSearch", { query }) : t("agent.activitySearch");
+      const listed = !query && Array.isArray(args.in) && args.in.includes("record");
+      const label = query ? t("agent.toolSearch", { query }) : t(listed ? "agent.toolListRecord" : "agent.activitySearch");
       return { label, key: `search:${query}`, bucket };
     }
     case OUTLINE_TOOL:
@@ -125,7 +126,9 @@ export function toolStepLabel(
       return { label, key: `${toolName}:${page ?? "?"}:${numArg(args.figure) ?? ""}`, bucket, page };
     }
     case RECORD_TOOL:
-      return { label: t("agent.activityNoteFinding"), key: `record:${String(args.claim ?? "")}`, bucket };
+      return args.withdraws
+        ? { label: t("agent.activityWithdrawFinding"), key: `withdraw:${String(args.withdraws)}`, bucket }
+        : { label: t("agent.activityNoteFinding"), key: `record:${String(args.claim ?? "")}`, bucket };
     default:
       return { label: t("agent.toolWorking"), key: `other:${toolName}`, bucket: "other" };
   }

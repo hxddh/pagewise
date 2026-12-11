@@ -45,11 +45,14 @@ const PROMPT_PREFIX_DIGESTS: Record<string, string> = {
   // that sees), `show` (turns the reader's view) and one writer, `record`.
   // System prompt 1,965 B + tools 4,369 B = 6,334 B, inside the 9,000 B gate.
   read: "Mu1tIWw-DW_-ootsJD6cX68E1opAjY9bPqPuS6JezmA",
-  search: "Cbp1I4I1BvlhPakmBIYIK6sTQ_rXyE7ADM4Acm-fBZI",
+  // v44: `in: ["record"]` with no query lists the whole record (`offset` pages
+  // it); `record` takes `withdraws` to strike out the assistant's own entry.
+  // Paid for by shorter param prose in both.
+  search: "pO4lExOXpY1kILazzXOOYB37uDH6qV2lK_jj3Wovu80",
   outline: "DywJ_jYodeNl-OiTCOx8lwAgPt5COZ4F1wed9S3-dpY",
   look: "I3hQWnrFiyMNDOGyqQtoZ6iJ072e5zpCoj63fTxsWgU",
   show: "QX3XRiZ8cmG4LlYBh8gxw1lbnUgUmJc_uxdzXa-mQE8",
-  record: "gm13xL8114G-Eag76uIpe6ygn7IcUfgY0LhenHm2cpY",
+  record: "6STgySB4fMK5Ilm19HfvRDV07bcYLGks_sIHRT3YFNY",
 };
 
 /**

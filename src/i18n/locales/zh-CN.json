@@ -189,6 +189,7 @@
     "toolReadPage": "已读取第 {{page}} 页",
     "toolReadRange": "已读取第 {{start}}–{{end}} 页",
     "toolSearch": "已搜索“{{query}}”",
+    "toolListRecord": "已列出记录",
     "toolIndex": "已浏览文档",
     "toolWorking": "已调用工具",
     "toolsSummarySearch": "已搜索 {{count}} 次",
@@ -222,6 +223,7 @@
     "steer": "改问这个",
     "placeholderSteer": "输入以改变这次回答的方向…",
     "activityNoteFinding": "记下一条结论…",
+    "activityWithdrawFinding": "撤回一条结论…",
     "timedOut": "模型长时间没有响应，本次运行已停止。请重试；如果反复出现，可以换一个服务商。",
     "export": "导出…",
     "moreActions": "此回答的更多操作",
@@ -546,6 +548,8 @@
     "customTitle": "自定义核查清单",
     "customDesc": "用户自定义的 Markdown 核查清单。",
     "customPlaceholder": "粘贴自定义清单（每行一项，如 - [ ] 解除合同通知期限）…",
+    "savedDesc": "你的清单，上次运行时已保存。",
+    "forget": "移除“{{name}}”",
     "runCustom": "执行自定义清单"
   },
   "annotations": {
@@ -565,6 +569,7 @@
     "alreadyKept": "这条批注已在记录中"
   },
   "cite": {
+    "notInDocument": "助手判断文档中没有这项内容",
     "keepVerified": "只留存已核对的句子（{{count}}）",
     "keptVerified": "已将 {{count}} 句已核对内容留存到记录",
     "verifyStrip": "逐条核对引文（{{count}}）",

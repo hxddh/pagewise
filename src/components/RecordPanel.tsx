@@ -5,10 +5,8 @@ import {
   CheckCheck,
   ChevronDown,
   ChevronUp,
-  ClipboardList,
   Crosshair,
   Download,
-  FilePenLine,
   FlaskConical,
   StickyNote,
   LayoutList,
@@ -39,25 +37,18 @@ import {
 } from "../lib/finding-store";
 import {
   cachedPlacement,
-  placeFinding,
   placementsRevision,
   subscribePlacements,
 } from "../lib/finding-anchors";
 import { getMarks, marksAreStale, removeMark, restoreMark, type Mark } from "../lib/mark-store";
 import { useFindingPlacement } from "../hooks/useFindingPlacement";
 import { trustNeedsReader, trustOf, type Trust } from "../lib/finding-trust";
-import {
-  BUILTIN_PLAYBOOKS,
-  buildDraftFromRecordPrompt,
-  buildPlaybookPrompt,
-  findingsToCsv,
-  findingsToJson,
-  parseCustomPlaybook,
-} from "../lib/playbooks";
+import { findingsToCsv, findingsToJson } from "../lib/playbooks";
+import { PlaybookBar } from "./PlaybookBar";
 import { saveTextFile } from "../lib/save-markdown";
 import { Button } from "./ui/Button";
 import { EmptyState } from "./EmptyState";
-import { Input, TextArea } from "./ui/Field";
+import { Input } from "./ui/Field";
 import { Markdown } from "./Markdown";
 
 interface RecordPanelProps {
@@ -105,27 +96,6 @@ export function bylineLabel(
   return finding.author === "reader" ? t("record.byReader") : t("record.byAssistant");
 }
 
-/**
- * The entries a memo is drafted from, with their trust resolved first (v42.1).
- *
- * A placement nobody has looked up yet reads as `unverified`, and 42.0 drafted
- * from whatever the cache held at the click — so an entry the panel had not
- * placed yet went out with no check at all. Each is placed now, then judged.
- */
-export async function draftEntriesFor(
-  path: string,
-  active: readonly Finding[],
-  ctx: { stamp: string; totalPages: number; all: readonly Finding[] },
-): Promise<Array<{ finding: Finding; trust: Trust }>> {
-  const placed = await Promise.all(
-    active.map(async (finding) => {
-      const placement =
-        cachedPlacement(path, finding.id) ?? (await placeFinding(path, finding).catch(() => null));
-      return { finding, trust: trustOf(finding, { ...ctx, placement }) };
-    }),
-  );
-  return placed.filter((e) => e.trust !== "retracted");
-}
 type RecordViewMode = "list" | "matrix";
 
 const EXIT_DURATION_MS = 160;
@@ -288,26 +258,12 @@ export const RecordPanel = memo(function RecordPanel({
   hasMessage,
   onRunPrompt,
 }: RecordPanelProps) {
-  const { t, locale } = useI18n();
+  const { t } = useI18n();
   const toast = useOptionalToast();
   const [filter, setFilter] = useState("");
   const [thisPageOnly, setThisPageOnly] = useState(false);
   const [filterMode, setFilterMode] = useState<RecordFilterMode>("all");
   const [viewMode, setViewMode] = useState<RecordViewMode>("list");
-  const [playbooksOpen, setPlaybooksOpen] = useState(false);
-  const [customChecklist, setCustomChecklist] = useState("");
-  const [drafting, setDrafting] = useState(false);
-  // A draft waits on placement lookups; it is sent only if the panel is still
-  // mounted on the same document when they finish (switching documents or
-  // closing the panel bumps the generation, so the stale draft is dropped).
-  const draftGenRef = useRef(0);
-  useEffect(() => {
-    draftGenRef.current += 1;
-    setDrafting(false);
-    return () => {
-      draftGenRef.current += 1;
-    };
-  }, [path]);
 
   const all = useMemo(() => {
     void revision;
@@ -431,95 +387,9 @@ export const RecordPanel = memo(function RecordPanel({
     }
   };
 
-  const runCustomPlaybook = () => {
-    const parsed = parseCustomPlaybook(customChecklist, undefined, locale);
-    if (!parsed || !onRunPrompt) return;
-    setPlaybooksOpen(false);
-    setCustomChecklist("");
-    onRunPrompt(buildPlaybookPrompt(parsed, locale));
-  };
-
   return (
     <div className="record-panel">
-      {onRunPrompt && (
-        <div className="record-playbook-bar">
-          <Button
-            variant={playbooksOpen ? "secondary" : "ghost"}
-            size="sm"
-            className="record-playbook-toggle"
-            aria-expanded={playbooksOpen}
-            onClick={() => setPlaybooksOpen((v) => !v)}
-          >
-            <ClipboardList size={13} aria-hidden />
-            {t("playbooks.title")}
-          </Button>
-          {activeList.length > 0 && (
-            <Button
-              variant="ghost"
-              size="sm"
-              className="record-draft-btn"
-              disabled={drafting}
-              onClick={() => {
-                const gen = ++draftGenRef.current;
-                setDrafting(true);
-                void draftEntriesFor(path, activeList, { stamp, totalPages, all })
-                  .then((draftEntries) => {
-                    if (gen !== draftGenRef.current) return;
-                    if (draftEntries.length > 0) {
-                      onRunPrompt(buildDraftFromRecordPrompt(draftEntries, locale));
-                    }
-                  })
-                  .finally(() => {
-                    if (gen === draftGenRef.current) setDrafting(false);
-                  });
-              }}
-            >
-              <FilePenLine size={13} aria-hidden />
-              {t("record.draftFromRecord")}
-            </Button>
-          )}
-        </div>
-      )}
-
-      {playbooksOpen && onRunPrompt && (
-        <div className="record-playbook-drawer">
-          <div className="record-playbook-presets">
-            {BUILTIN_PLAYBOOKS.map((pb) => (
-              // raw-button: structured playbook preset card inside RecordPanel
-              <button
-                key={pb.id}
-                type="button"
-                className="record-playbook-card"
-                onClick={() => {
-                  setPlaybooksOpen(false);
-                  onRunPrompt(buildPlaybookPrompt(pb, locale));
-                }}
-              >
-                <span className="record-playbook-card-title">{t(pb.titleKey)}</span>
-                <span className="record-playbook-card-desc">{t(pb.descKey)}</span>
-              </button>
-            ))}
-          </div>
-          <div className="record-playbook-custom">
-            <TextArea
-              className="record-playbook-textarea"
-              rows={3}
-              value={customChecklist}
-              placeholder={t("playbooks.customPlaceholder")}
-              aria-label={t("playbooks.customTitle")}
-              onChange={(e) => setCustomChecklist(e.target.value)}
-            />
-            <Button
-              variant="secondary"
-              size="sm"
-              disabled={!customChecklist.trim()}
-              onClick={runCustomPlaybook}
-            >
-              {t("playbooks.runCustom")}
-            </Button>
-          </div>
-        </div>
-      )}
+      {onRunPrompt && <PlaybookBar hasEntries={activeList.length > 0} onRunPrompt={onRunPrompt} />}
 
       {hasControls && (
         <div className="record-controls">

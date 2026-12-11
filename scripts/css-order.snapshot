@@ -103,6 +103,8 @@ button.pages-read-chip:hover
 .cite-level-check::after
 .cite-level-notFound::after
 .cite-pending
+.cite.cite-absent
+.cite.cite-absent:hover
 .cite-claim:has(+ .cite-level-notFound)
 .cite-popover
 .cite-popover-body
@@ -536,6 +538,8 @@ button.pages-read-chip:hover
 .record-playbook-card:hover
 .record-playbook-card-title
 .record-playbook-card-desc
+.record-playbook-saved
+.record-playbook-saved > .record-playbook-card
 .record-playbook-custom
 .record-subbar
 .record-filter-chips

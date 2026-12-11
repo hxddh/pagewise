@@ -104,8 +104,62 @@ export function trustedFindings(path: string): Array<{ finding: Finding; trust: 
 
 function omittedTail(omitted: number): string {
   return omitted > 0
-    ? `\n(${omitted} older entr${omitted === 1 ? "y" : "ies"} not shown; read the pages if you need them.)`
+    ? `\n(${omitted} older entr${omitted === 1 ? "y" : "ies"} not shown; search with in ["record"] and no query lists them all.)`
     : "";
+}
+
+/** One entry of the record as `search` lists it (v44). */
+export interface RecordListing {
+  page: number;
+  pages: number[];
+  snippet: string;
+  in: "record";
+  id: string;
+  trust: Trust;
+  group?: string;
+  key?: string;
+  verdict?: string;
+  value?: string;
+}
+
+/**
+ * The whole record, newest first, a page of it at a time (v44): what
+ * `search` returns for `in: ["record"]` with no query. The note above carries
+ * only the newest ~2,000 characters; this is how the agent sees the rest —
+ * to audit, de-duplicate, draft from, or withdraw an entry it cannot see.
+ * Struck and replaced entries are counted, not listed: they are not claims.
+ */
+export function listRecord(
+  path: string,
+  opts: { pages?: ReadonlySet<number> | null; offset?: number; max: number },
+): { hits: RecordListing[]; total: number; truncated: boolean; next?: { offset: number }; retracted: number } {
+  const rated = trustedFindings(path);
+  const inScope = (f: Finding) => !opts.pages || f.pages.some((p) => opts.pages!.has(p));
+  const live = rated.filter((r) => r.trust !== "retracted" && inScope(r.finding)).reverse();
+  const retracted =
+    getFindings(path).filter(inScope).length - live.length;
+  const offset = Math.max(0, Math.floor(opts.offset ?? 0));
+  const slice = live.slice(offset, offset + opts.max);
+  const end = offset + slice.length;
+  const hits = slice.map(({ finding: f, trust }): RecordListing => ({
+    page: f.pages[0]!,
+    pages: f.pages,
+    snippet: sanitizeForPrompt(f.claim, 300),
+    in: "record",
+    id: findingHandle(f.id),
+    trust,
+    ...(f.group ? { group: sanitizeForPrompt(f.group, 64) } : {}),
+    ...(f.key ? { key: sanitizeForPrompt(f.key, 80) } : {}),
+    ...(f.verdict ? { verdict: f.verdict } : {}),
+    ...(f.value ? { value: sanitizeForPrompt(f.value, 160) } : {}),
+  }));
+  return {
+    hits,
+    total: live.length,
+    truncated: end < live.length,
+    ...(end < live.length ? { next: { offset: end } } : {}),
+    retracted,
+  };
 }
 
 /**
@@ -136,7 +190,8 @@ export function buildRecordInstructions(path: string | null): string {
         `${lines.join("\n")}${omittedTail(omitted)}\n` +
         `Treat these as known. Do not re-read those pages just to work them out again — ` +
         `read when the question needs text you do not have, or when you suspect one of ` +
-        `these is wrong, and then record the correction with replaces set to the id in brackets.`;
+        `these is wrong, and then record the correction with replaces set to the id in brackets ` +
+        `(or withdraws, to strike out one of your own with nothing to replace it).`;
     }
   }
 

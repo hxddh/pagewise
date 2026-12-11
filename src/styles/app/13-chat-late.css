@@ -493,6 +493,17 @@
   color: var(--text-muted);
 }
 
+/* A saved checklist (v44): a card like the presets, with a way to forget it. */
+.record-playbook-saved {
+  display: flex;
+  gap: var(--space-2xs);
+}
+
+.record-playbook-saved > .record-playbook-card {
+  flex: 1;
+  min-width: 0;
+}
+
 .record-playbook-custom {
   display: flex;
   flex-direction: column;

@@ -14,7 +14,14 @@ import { isSafeLink, schemeOf } from "../lib/safe-link";
 import type { AnchorHTMLAttributes, ImgHTMLAttributes } from "react";
 import { useStreamingReveal } from "../hooks/useStreamingReveal";
 import { remarkPageRefs, PAGE_REF_SCHEME } from "../lib/remark-page-refs";
-import { remarkCitations, parseCitationUrl, CITATION_SCHEME, type CitationLink } from "../lib/remark-citations";
+import {
+  remarkCitations,
+  parseCitationUrl,
+  CITATION_SCHEME,
+  NOT_IN_DOCUMENT_CLASS,
+  type CitationLink,
+} from "../lib/remark-citations";
+import { useI18n } from "../i18n";
 import { hideOpenCitation } from "../lib/citations";
 import { cachedCitationCheck, withClaim } from "../lib/citation-check";
 import { citationLevel } from "../lib/trust-level";
@@ -171,6 +178,33 @@ function CiteClaimSpan({
   "data-cites": cites,
   ...rest
 }: HTMLAttributes<HTMLSpanElement> & { node?: unknown; "data-cites"?: string }) {
+  if (typeof className === "string" && className.split(/\s+/).includes(NOT_IN_DOCUMENT_CLASS)) {
+    return <NotInDocumentMark className={className} />;
+  }
+  return (
+    <CiteClaimSpanInner className={className} data-cites={cites} {...rest}>
+      {children}
+    </CiteClaimSpanInner>
+  );
+}
+
+/** `〔—〕`: the assistant says the document does not contain this (v44). Not a source, so not a button. */
+function NotInDocumentMark({ className }: { className: string }) {
+  const { t } = useI18n();
+  const label = t("cite.notInDocument");
+  return (
+    <span className={className} role="note" title={label} aria-label={label}>
+      —
+    </span>
+  );
+}
+
+function CiteClaimSpanInner({
+  children,
+  className,
+  "data-cites": cites,
+  ...rest
+}: HTMLAttributes<HTMLSpanElement> & { "data-cites"?: string }) {
   const env = useContext(CitationContext);
   const isCiteClaim = typeof className === "string" && className.split(/\s+/).includes("cite-claim");
   const later = useMemo(() => (isCiteClaim ? laterCitations(cites) : []), [isCiteClaim, cites]);

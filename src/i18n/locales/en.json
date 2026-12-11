@@ -189,6 +189,7 @@
     "toolReadPage": "Read page {{page}}",
     "toolReadRange": "Read pages {{start}}–{{end}}",
     "toolSearch": "Searched “{{query}}”",
+    "toolListRecord": "Listed the record",
     "toolIndex": "Scanned the document",
     "toolWorking": "Used a tool",
     "toolsSummarySearch": "Searched {{count}} time(s)",
@@ -222,6 +223,7 @@
     "steer": "Send instead",
     "placeholderSteer": "Send to redirect this answer…",
     "activityNoteFinding": "Noting a finding…",
+    "activityWithdrawFinding": "Withdrawing an entry…",
     "timedOut": "The model stopped responding, so the run was ended. Try again — or switch provider if it keeps happening.",
     "export": "Export…",
     "moreActions": "More for this answer",
@@ -546,6 +548,8 @@
     "customTitle": "Custom Checklist",
     "customDesc": "User-defined Markdown checklist.",
     "customPlaceholder": "Paste a custom checklist (one item per line, e.g. - [ ] Termination notice period)…",
+    "savedDesc": "Your checklist, saved when you last ran it.",
+    "forget": "Forget “{{name}}”",
     "runCustom": "Run custom checklist"
   },
   "annotations": {
@@ -565,6 +569,7 @@
     "alreadyKept": "This annotation is already in the record"
   },
   "cite": {
+    "notInDocument": "The assistant says the document does not contain this",
     "keepVerified": "Keep the verified sentences ({{count}})",
     "keptVerified": "Kept {{count}} verified sentences in the record",
     "verifyStrip": "Verify citations ({{count}})",
