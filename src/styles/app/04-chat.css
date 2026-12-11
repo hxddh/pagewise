@@ -556,11 +556,7 @@ button.pages-read-chip:hover {
   opacity: 0.6;
 }
 
-/*
- * `〔—〕`: the assistant's own "the document does not contain this" (v44). Drawn
- * as a chip so it reads as a marker, not prose, but dotted and inert: it names
- * no source, so there is nothing to click through to.
- */
+/* `〔—〕`, "not in the document" (v44): a marker, but inert — it names no source. */
 .cite.cite-absent {
   border-style: dotted;
   cursor: help;
