@@ -113,9 +113,9 @@ button.pages-read-chip:hover
 .cite-popover-actions
 .cite-hover-card
 .cite-hover-verdict
-.cite-hover-card[data-level="check"] .cite-hover-verdict
+.cite-hover-card[data-level="check"] .cite-hover-verdict, .cite-popover-check .cite-popover-verdict
 .cite-hover-card[data-level="verified"] .cite-popover-quote
-.cite-hover-card[data-level="check"] .cite-popover-quote
+.cite-hover-card[data-level="check"] .cite-popover-quote, .cite-popover-check .cite-popover-quote
 .cite-inert
 .citation-tally
 .citation-tally-verified

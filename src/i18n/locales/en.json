@@ -625,7 +625,7 @@
     },
     "mismatch": {
       "short": "found, but a number differs",
-      "long": "Wording found on page {{page}}, but {{numbers}} in this sentence is not in that passage — check the page",
+      "long": "Wording found on page {{page}}, but {{numbers}} in this sentence is not in that passage",
       "brief": "wording found, but a number in the claim is not in that passage"
     },
     "unreadable": {

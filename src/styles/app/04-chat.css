@@ -621,7 +621,8 @@ button.pages-read-chip:hover {
   color: var(--finding-text);
 }
 
-.cite-hover-card[data-level="check"] .cite-hover-verdict {
+.cite-hover-card[data-level="check"] .cite-hover-verdict,
+.cite-popover-check .cite-popover-verdict {
   color: var(--warning);
 }
 
@@ -630,7 +631,8 @@ button.pages-read-chip:hover {
   border-left-style: solid;
 }
 
-.cite-hover-card[data-level="check"] .cite-popover-quote {
+.cite-hover-card[data-level="check"] .cite-popover-quote,
+.cite-popover-check .cite-popover-quote {
   border-left-color: var(--warning);
 }
 
