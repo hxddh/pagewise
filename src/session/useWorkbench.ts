@@ -110,6 +110,15 @@ export interface Workbench {
   agentHost: ReactNode;
 }
 
+type SwitchOptions = {
+  forceReload?: boolean;
+  silentHotReload?: boolean;
+  /** Reopening A after B failed (45.0): B's error stays up. */
+  keepFileError?: boolean;
+  /** Reopening A after B failed (45.0): A's conversation as it was in memory. */
+  restoreMessages?: PageWiseUIMessage[];
+};
+
 export function useWorkbench(): Workbench {
   const { t, locale } = useI18n();
   const { showToast } = useToast();
@@ -174,7 +183,7 @@ export function useWorkbench(): Workbench {
   const silentLoadRef = useRef(false);
   loadingRef.current = loading || silentLoadRef.current;
   const queuedOpenPathRef = useRef<string | null>(null);
-  const queuedOpenOptionsRef = useRef<{ forceReload?: boolean; silentHotReload?: boolean } | undefined>(
+  const queuedOpenOptionsRef = useRef<SwitchOptions | undefined>(
     undefined,
   );
   const notifiedStampRef = useRef<string | null>(null);
@@ -354,7 +363,7 @@ export function useWorkbench(): Workbench {
   }, [recordProgress]);
 
   const switchDocument = useCallback(
-    async (path: string, options?: { forceReload?: boolean; silentHotReload?: boolean }) => {
+    async (path: string, options?: SwitchOptions) => {
       if (loadingRef.current) {
         queuedOpenPathRef.current = path;
         queuedOpenOptionsRef.current = options;
@@ -378,7 +387,8 @@ export function useWorkbench(): Workbench {
 
       loadingRef.current = true;
       silentLoadRef.current = isSilentHotReload;
-      setFileError(null);
+      // Reopening A after B failed keeps B's error up: it is why the reader is back on A.
+      if (!options?.keepFileError) setFileError(null);
       if (!isSilentHotReload) {
         setPhase("switching");
         setLoading(true);
@@ -394,6 +404,12 @@ export function useWorkbench(): Workbench {
       }
 
       let fastShellMounted = false;
+      /**
+       * B's fast shell went up over A (45.0), so A's scope — its marks, record,
+       * OCR and reading — was closed. A failed or abandoned B then reopens A
+       * the ordinary way rather than putting back a document whose state is gone.
+       */
+      let reopenPrevious = false;
 
       const restorePreviousSession = () => {
         if (fastShellMounted) {
@@ -401,6 +417,27 @@ export function useWorkbench(): Workbench {
           scopeRef.current?.dispose();
           scopeRef.current = null;
           docCache.remove?.(path);
+          if (prev && prev.path !== path) {
+            reopenPrevious = true;
+            // An open the reader asked for meanwhile wins; otherwise A comes back.
+            if (!queuedOpenPathRef.current) {
+              queuedOpenPathRef.current = prev.path;
+              // A's conversation as it was in memory, not as stored: the save on the way
+              // to B may have failed, and the disk copy would then lose its newest turns.
+              queuedOpenOptionsRef.current = {
+                keepFileError: true,
+                ...(messagesToSave.length > 0 ? { restoreMessages: messagesToSave } : {}),
+              };
+            }
+            notifiedStampRef.current = null;
+            // The state too, not only the ref: a render while A's save is awaited would copy
+            // B back into the ref, and the queued open would then take B for already open.
+            setDocument(null);
+            documentRef.current = null;
+            setPhase("switching");
+            setChatLoading(true);
+            return;
+          }
         }
         if (prev) {
           if (!scopeRef.current) {
@@ -509,12 +546,16 @@ export function useWorkbench(): Workbench {
               ]).then(([messages, , findings]) => ({ messages, findings }));
             },
             onFastShell: (fastDoc) => {
-              // Only mount an early fast-shell from the empty state (`!prev`):
-              // while switching from an open document A to B, preserve A's scope,
-              // caches, and document state intact until B finishes staging (29.0).
-              if (prev || epochRef.current !== myEpoch || controller.signal.aborted || wasReload) {
+              // B's first frame without waiting for its whole text (45.0, S2). Until 45.0 this
+              // happened only from the empty state: a switch from A kept A on screen until B was
+              // fully extracted — seconds on a long book. A is closed here; if B then fails,
+              // `restorePreviousSession` reopens A. A reload keeps its own path (the same file).
+              if (epochRef.current !== myEpoch || controller.signal.aborted || wasReload) {
                 return;
               }
+              // An unlocked A keeps the old way: closing its scope ends its password session,
+              // and a failed B could then only bring A back by asking for the password again.
+              if (prev && unlockedPathsRef.current.has(prev.path)) return;
               fastShellMounted = true;
               scopeRef.current?.dispose();
               scopeRef.current = createDocumentScope(fastDoc.path);
@@ -525,6 +566,9 @@ export function useWorkbench(): Workbench {
                   ? rememberedPage
                   : 1;
               setPreviewPage(resumeFast);
+              // The ref too: B's text can arrive before React renders this, and the success path
+              // reads the ref as where the reader is in B.
+              previewPageRef.current = resumeFast;
               setDocument(committedFast);
               setPhase("ready");
             },
@@ -549,6 +593,8 @@ export function useWorkbench(): Workbench {
             }
           }
         }
+
+        if (options?.restoreMessages) messages = options.restoreMessages;
 
         if (controller.signal.aborted) {
           const err = new Error("Document open aborted");
@@ -590,9 +636,12 @@ export function useWorkbench(): Workbench {
         }
         setDocument(docCache.get(doc.path) ?? doc);
         // A recompile that lost pages keeps the reader at the end, not page 1 (v31 R-13).
+        // Where the reader went in the fast shell stands: it is not undone when the text arrives.
         const resumeAt = wasReload
           ? Math.min(Math.max(1, rememberedPage), Math.max(1, doc.totalPages))
-          : rememberedPage > 1 && rememberedPage <= doc.totalPages
+          : fastShellMounted
+            ? Math.min(Math.max(1, previewPageRef.current), Math.max(1, doc.totalPages))
+            : rememberedPage > 1 && rememberedPage <= doc.totalPages
             ? rememberedPage
             : 1;
         if (!isSilentHotReload || resumeAt !== previewPageRef.current) {
@@ -640,11 +689,14 @@ export function useWorkbench(): Workbench {
         if (epochRef.current !== myEpoch) return;
         if (e instanceof Error && e.name === "AbortError") {
           restorePreviousSession();
+          // A is read back from disk: its conversation must be there first.
+          if (reopenPrevious) await savePrevPromise;
           return;
         }
         if (classifyOpenError(e)?.kind === "encrypted") {
           setPasswordTarget({ path, wrongPassword: false, submitting: false });
           restorePreviousSession();
+          if (reopenPrevious) await savePrevPromise;
           if (!prev) setDocument(null);
           return;
         }
@@ -653,6 +705,7 @@ export function useWorkbench(): Workbench {
           openErrorMessage(e, t) ?? (raw.startsWith("errors.") ? t(raw) : raw || t("load.failed"));
         setFileError(msg);
         restorePreviousSession();
+        if (reopenPrevious) await savePrevPromise;
         if (!prev) {
           setDocument(null);
         }

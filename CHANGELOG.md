@@ -13,6 +13,7 @@ The v45 round: speed, reading, agent native and native look (`docs/reviews/2026-
 - pdf.js runs in one background worker that is started before the first document is opened and kept for every document after it, instead of a new worker for each document (40–55 ms per open).
 - While a document's text is still being read, its pages are drawn sharp and get selectable text at once. Before, they were treated as scans until the whole document had been read: drawn at lower quality, drawn again, and without selectable text.
 - Checking a newly opened file for encryption uses a fast byte search, and the list of files the app may open is no longer rewritten to disk at every launch when nothing in it changed.
+- Switching to another document shows its first page at once, while the rest of it is still being read, instead of keeping the previous document on screen until the new one has been read through. If the new one fails to open, the previous document comes back, with its conversation, and the error stays on screen.
 - The perf gate's limits for opening a document and for a long conversation are now close to the measured values, so the wait removed above would fail it if it came back.
 
 ### Native look and feel
