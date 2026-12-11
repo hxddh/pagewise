@@ -53,16 +53,6 @@
   max-width: 100%;
 }
 
-/* A long conversation lays out only what is near the viewport (45.0, S8). The
-   size a message last rendered at is remembered (`auto`), so scrolling back up
-   does not shift once each message has been seen; 160px is only the guess for
-   one never laid out. The "working…" placeholder is left out: it is a
-   one-line status, always at the end and in view. */
-.messages-panel > .message:not(.message-in-progress) {
-  content-visibility: auto;
-  contain-intrinsic-size: auto 160px;
-}
-
 .messages-jump-bottom {
   position: absolute;
   right: var(--space-lg);

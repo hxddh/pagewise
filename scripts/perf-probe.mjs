@@ -114,9 +114,10 @@ const BUDGETS = {
   answerP95Ms: 40,
   answerFramesOver50: 1,
   answerLongTasks: 3,
-  // 45.0: off-screen messages skip layout (`content-visibility`). Measured
-  // 541–587 ms locally (748 on CI before); 2× room.
-  longchatRenderMs: 1200,
+  // Measured 627–659 ms locally, 748 on CI (44.0.1). Skipping layout for
+  // off-screen messages (`content-visibility`) saved ~100 ms but opened the
+  // conversation scrolled to the wrong place, so it was not kept (45.0).
+  longchatRenderMs: 1500,
   // 200 messages scrolled by rAF: the same one-or-two-dropped-frames allowance
   // as the fling. Measured 16.8ms on an idle machine, 33.2ms once when the
   // probe's four scenarios shared it — a gate that fails on that is a gate
