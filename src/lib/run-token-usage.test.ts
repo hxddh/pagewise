@@ -54,10 +54,12 @@ describe("step errors are noted locally (42.x)", () => {
 
   it("the agent's onStepError routes a failed step to those notes, not to the network", async () => {
     vi.resetModules();
-    vi.doMock("./settings", async (orig) => ({
-      ...(await orig<object>()),
-      loadSettings: async () => ({ provider: "custom", model: "m", apiKey: "k", baseURL: "https://llm.example.test/v1", thinkingEnabled: false }),
-    }));
+    const store = await import("../model/store");
+    store.__resetModelStoreForTests({
+        version: 1,
+        connections: [{ id: "c_custom01", kind: "openai-compatible", label: "Custom", baseURL: "https://llm.example.test/v1", declared: { vision: false, tools: true, contextTokens: 32768, reasoningEfforts: [] } }],
+        roles: { assistant: { connection: "c_custom01", model: "m", reasoning: "auto", verbosity: "auto" }, vision: null, quick: null },
+    });
     const urls: string[] = [];
     vi.stubGlobal("fetch", vi.fn(async (url: unknown) => {
       urls.push(String(url));

@@ -33,6 +33,8 @@ export interface MapModel {
   providerOptions?: Parameters<typeof generateText>[0]["providerOptions"];
   /** The least thinking the model takes; a reasoning model otherwise spends the output cap on it. */
   reasoning?: Parameters<typeof generateText>[0]["reasoning"];
+  /** The quick role's output limit (policy.ts); 300, or 1,200 with reasoning, when unset. */
+  maxOutputTokens?: number;
 }
 
 /** Concurrent section calls. */
@@ -170,7 +172,7 @@ async function summariseWith(m: MapModel, text: string, signal?: AbortSignal): P
     system: SECTION_PROMPT,
     prompt: `<section>\n${text}\n</section>`,
     // Room for a reasoning model's least thinking as well as two sentences.
-    maxOutputTokens: m.reasoning ? 1_200 : 300,
+    maxOutputTokens: m.maxOutputTokens ?? (m.reasoning ? 1_200 : 300),
     abortSignal: signal ? AbortSignal.any([signal, AbortSignal.timeout(SECTION_TIMEOUT_MS)]) : AbortSignal.timeout(SECTION_TIMEOUT_MS),
   });
   // Billed like any of the run's calls: counted in its usage, as vision reads are.

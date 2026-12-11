@@ -42,7 +42,7 @@ function scripted(steps: unknown[][], stopAfter = 5) {
     stopWhen: isStepCount(stopAfter),
     tools: { echo: tool({ description: "echo", inputSchema: z.object({ n: z.number() }), execute: async ({ n }) => ({ got: n }) }) },
   });
-  const transport = new PagewiseChatTransport({ agent, resolveModelLabel: async () => "m", resolveProvider: async () => "openai" });
+  const transport = new PagewiseChatTransport({ agent, resolveModelLabel: async () => "m", resolveImagesAllowed: async () => true });
   return { transport, prompts };
 }
 
@@ -116,7 +116,7 @@ describe("talking to a run while it works (v33, the SDK's steering)", () => {
     for await (const m of readUIMessageStream({ stream: new ReadableStream({ start(c) { chunks.forEach((x) => c.enqueue(x)); c.close(); } }) })) answered = m;
     // The same clean-up a send does before the next question (useDocAgent).
     const history = sanitizeMessagesForChat(
-      stripStaleScreenshotParts(stripUserFileParts(sanitizeDanglingToolParts(pruneToolOutputsForHistory([...FIRST, answered!])), "openai"), false),
+      stripStaleScreenshotParts(stripUserFileParts(sanitizeDanglingToolParts(pruneToolOutputsForHistory([...FIRST, answered!])), true), false),
     );
     expect(history[1]!.parts.some((p) => p.type === "steering-message")).toBe(true);
     await run(transport, () => {}, [...history, { id: "u2", role: "user", parts: [{ type: "text", text: "Sure?" }] }]);

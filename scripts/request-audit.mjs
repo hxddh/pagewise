@@ -36,7 +36,7 @@ import { chromium } from "playwright";
 import { existsSync, readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { installTauriMock, sampleDocument } from "./ui-harness/tauri-mock.mjs";
+import { harnessModels, installTauriMock, sampleDocument } from "./ui-harness/tauri-mock.mjs";
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), "..");
 const F = join(ROOT, "src-tauri/tests/fixtures/text-pages.pdf");
 const chunk = (d, f = null) =>
@@ -63,9 +63,7 @@ await p.addInitScript(installTauriMock, {
     for (const pg of d.pages) pg.text = `# Section ${pg.page}\n\n` + "Lorem ipsum dolor sit amet, consetetur sadipscing elitr, sed diam nonumy eirmod tempor invidunt ut labore et dolore magna aliquyam erat. ".repeat(44);
     return d;
   })(),
-  // A Chat Completions backend is what this harness scripts; against api.openai.com
-  // the app would take the Responses API (36.0), so it is pointed elsewhere.
-  settings: { llm: { provider: "openai", model: "gpt-4o", baseURL: "https://harness.invalid/v1", connectionVerified: true, apiKeys: { openai: "sk-harness" } } },
+  files: { "models.json": harnessModels() },
 });
 await p.addInitScript((x) => { window.__HARNESS_OPEN_PATH__ = x; }, F);
 

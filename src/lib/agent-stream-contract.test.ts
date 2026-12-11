@@ -64,7 +64,7 @@ function transportFor(agent: ReturnType<typeof twoStepAgent>) {
   return new PagewiseChatTransport({
     agent,
     resolveModelLabel: async () => "mock-model",
-    resolveProvider: async () => "openai",
+    resolveImagesAllowed: async () => true,
   });
 }
 

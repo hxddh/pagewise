@@ -5,7 +5,6 @@ import { closeRunSteering, grantCorrectionSteps, noteRunNote, openRunSteering } 
 const CORRECTION_STEPS = 3;
 import type { Agent, ChatTransport, UIMessageChunk } from "ai";
 import { prepareHistoryForModel } from "./history-window";
-import type { ProviderId } from "./types";
 import { setAgentRunAbortSignal, clearAgentRunAbortSignal, isTimeoutReason, noteRunTimedOut, consumeRunTimedOut } from "./agent-abort";
 import { consumePendingAgentContext } from "./agent-view-context";
 import { buildRuntimeContext } from "./agent-runtime-context";
@@ -26,7 +25,8 @@ export interface PagewiseChatTransportOptions<
     | Agent<CALL_OPTIONS, TOOLS, RUNTIME_CONTEXT>;
   onError?: (error: unknown) => string;
   resolveModelLabel: () => Promise<string>;
-  resolveProvider: () => Promise<ProviderId>;
+  /** Whether the assistant model takes images (page screenshots are stripped otherwise). */
+  resolveImagesAllowed: () => Promise<boolean>;
 }
 
 export class PagewiseChatTransport<
@@ -41,20 +41,20 @@ export class PagewiseChatTransport<
     | Agent<CALL_OPTIONS, TOOLS, RUNTIME_CONTEXT>;
   private readonly onError: (error: unknown) => string;
   private readonly resolveModelLabel: () => Promise<string>;
-  private readonly resolveProvider: () => Promise<ProviderId>;
+  private readonly resolveImagesAllowed: () => Promise<boolean>;
 
   constructor({
     agent,
     getAgent,
     onError = () => "An error occurred.",
     resolveModelLabel,
-    resolveProvider,
+    resolveImagesAllowed,
   }: PagewiseChatTransportOptions<CALL_OPTIONS, TOOLS, RUNTIME_CONTEXT>) {
     this.agent = agent;
     this.getAgent = getAgent;
     this.onError = onError;
     this.resolveModelLabel = resolveModelLabel;
-    this.resolveProvider = resolveProvider;
+    this.resolveImagesAllowed = resolveImagesAllowed;
   }
 
   private async resolveAgent(): Promise<Agent<CALL_OPTIONS, TOOLS, RUNTIME_CONTEXT>> {
@@ -73,14 +73,14 @@ export class PagewiseChatTransport<
   > {
     const [
       agent,
-      provider,
+      imagesAllowed,
       { convertToModelMessages, toUIMessageStream, experimental_createSteering },
       { validateChatMessagesForSend },
       { resolveStreamingTransform },
       { clearLookImages },
     ] = await Promise.all([
       this.resolveAgent(),
-      this.resolveProvider(),
+      this.resolveImagesAllowed(),
       import("ai"),
       import("./validate-chat-messages"),
       import("./stream-transform"),
@@ -91,7 +91,7 @@ export class PagewiseChatTransport<
     clearLookImages();
     const validatedMessages = await validateChatMessagesForSend({
       messages,
-      provider,
+      imagesAllowed,
       tools: agent.tools as Parameters<typeof validateChatMessagesForSend>[0]["tools"],
     });
     // Repairs are made to what the model is sent, never written back over the transcript the

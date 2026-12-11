@@ -29,10 +29,6 @@ const h = vi.hoisted(() => ({
   sendMessage: vi.fn(async (_payload?: unknown) => {}),
   stop: vi.fn(),
   error: undefined as Error | undefined,
-  settings: { provider: "openai", model: "gpt-4o-mini", apiKey: "sk-test" } as Record<
-    string,
-    unknown
-  >,
   steerQueued: null as string | null,
   runOpen: true,
   sendCalls: [] as unknown[],
@@ -69,11 +65,17 @@ vi.mock("../lib/agent", () => ({ createDocAgent: () => ({ tools: {} }) }));
 vi.mock("../lib/pagewise-chat-transport", () => ({
   PagewiseChatTransport: class {},
 }));
-vi.mock("../lib/settings", () => ({ loadSettings: async () => h.settings }));
-vi.mock("../lib/llm", () => ({
+vi.mock("../model/roles", () => ({
+  ensureRole: async () => ({
+    role: "assistant",
+    connection: { id: "c_test0001", kind: "ollama", label: "Test", baseURL: "http://localhost:11434/v1" },
+    model: "test-model",
+    capabilities: { vision: true, tools: true, contextTokens: 32768, efforts: [], verbosity: false, sources: {} },
+  }),
+  assistantBlock: () => null,
+}));
+vi.mock("../lib/llm-errors", () => ({
   formatAgentError: (e: unknown) => String(e),
-  validateModel: () => undefined,
-  assertApiKeyForAgent: () => {},
 }));
 vi.mock("../lib/pdf", () => ({ capturePageFilePart: async () => null }));
 vi.mock("../lib/agent-abort", () => ({ clearAgentRunAbortSignal: vi.fn() }));

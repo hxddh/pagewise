@@ -14,7 +14,6 @@ body
 # 03-preview-pane.css
 .preview-panel
 .preview-filename
-.settings-vision-hint
 .preview-canvas-wrap
 .image-scroller
 .pdf-page-slot.image-page
@@ -200,8 +199,6 @@ button.pages-read-chip:hover
 # 05-chat-empty-composer.css
 .empty-state
 .empty-lead
-.settings-field-help-link
-.settings-field-help-link:hover
 .composer
 .composer textarea
 .composer-footer
@@ -576,9 +573,9 @@ button.pages-read-chip:hover
 .library-search-hit-snippet
 .library-search-empty
 # 14-states.css
-.list-row.active, .settings-nav-item.active, .model-select-option.active
-.list-row:hover:not(.active), .model-select-option:hover:not(.active)
-.sidebar-tab.active, .toolbar-btn.active, .settings-pill.active, .message-action-btn.active, .provider-cell.active, .record-page-chip.here, .record-filter-chip.active, .ui-btn--ghost[aria-pressed="true"], .ui-btn--secondary[aria-pressed="true"]
+.list-row.active, .settings-nav-item.active
+.list-row:hover:not(.active)
+.sidebar-tab.active, .toolbar-btn.active, .settings-pill.active, .message-action-btn.active, .record-page-chip.here, .record-filter-chip.active, .ui-btn--ghost[aria-pressed="true"], .ui-btn--secondary[aria-pressed="true"]
 .gutter-color-dot.active
 .pdf-annotation.pdf-annotation-selected
 .settings-nav-item.active svg

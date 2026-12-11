@@ -37,7 +37,8 @@ interface GeneralSettingsProps {
   onTestResult?: (message: string, ok: boolean) => void;
   onSaveError?: () => void;
   onRefreshConnection?: () => void;
-  plaintextKeysOnDisk?: boolean;
+  /** Some API key lives in memory only this session (the OS store refused it). */
+  sessionOnlyKeys?: boolean;
 }
 
 /**
@@ -98,14 +99,13 @@ export function GeneralSettings({
   onTestResult,
   onSaveError,
   onRefreshConnection,
-  plaintextKeysOnDisk = false,
+  sessionOnlyKeys = false,
 }: GeneralSettingsProps) {
   const { t, localeMode, setLocaleMode } = useI18n();
   const { theme, setTheme } = useTheme();
   const [autoIndexPages, setAutoIndexPages] = useState<number | null>(null);
   const [readingScale, setReadingScale] = useState<number | null>(null);
   const [localOcr, setLocalOcr] = useState<boolean | null>(null);
-  const [scanModelSlot, setScanModelSlot] = useState<HTMLDivElement | null>(null);
 
   useEffect(() => {
     void loadPreferences().then((p) => {
@@ -223,9 +223,6 @@ export function GeneralSettings({
           }))}
           onChange={(id) => void onCloudReading(Number(id))}
         />
-        {/* The scan model is drawn here by AssistantSettings, which saves it
-            with the provider profile; only while pages go to the cloud. */}
-        {autoIndexPages !== 0 && <div ref={setScanModelSlot} className="settings-scan-model" />}
         <div className="settings-card-divider" />
         <PageTextCacheRow />
       </section>
@@ -237,8 +234,7 @@ export function GeneralSettings({
         onTestResult={onTestResult}
         onSaveError={onSaveError}
         onRefreshConnection={onRefreshConnection}
-        plaintextKeysOnDisk={plaintextKeysOnDisk}
-        scanModelSlot={autoIndexPages !== 0 ? scanModelSlot : null}
+        sessionOnlyKeys={sessionOnlyKeys}
       />
     </div>
   );

@@ -48,7 +48,7 @@ describe("PagewiseChatTransport", () => {
     const transport = new PagewiseChatTransport({
       agent,
       resolveModelLabel: async () => "mock-model",
-      resolveProvider: async () => "openai",
+      resolveImagesAllowed: async () => true,
     });
 
     const uiStream = await transport.sendMessages({
@@ -79,7 +79,7 @@ describe("PagewiseChatTransport", () => {
     const transport = new PagewiseChatTransport({
       agent,
       resolveModelLabel: async () => "mock-model",
-      resolveProvider: async () => "openai",
+      resolveImagesAllowed: async () => true,
     });
 
     await expect(
@@ -118,7 +118,7 @@ describe("PagewiseChatTransport", () => {
     const transport = new PagewiseChatTransport({
       agent,
       resolveModelLabel: async () => "mock-model",
-      resolveProvider: async () => "openai",
+      resolveImagesAllowed: async () => true,
     });
 
     const controller = new AbortController();
@@ -151,7 +151,7 @@ describe("PagewiseChatTransport", () => {
     const transport = new PagewiseChatTransport({
       agent,
       resolveModelLabel: async () => "mock-model",
-      resolveProvider: async () => "openai",
+      resolveImagesAllowed: async () => true,
     });
 
     const controller = new AbortController();
@@ -194,7 +194,7 @@ describe("PagewiseChatTransport", () => {
     const transport = new PagewiseChatTransport({
       agent,
       resolveModelLabel: async () => "mock-model",
-      resolveProvider: async () => "openai",
+      resolveImagesAllowed: async () => true,
     });
 
     const uiStream = await transport.sendMessages({

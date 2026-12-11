@@ -35,7 +35,7 @@ async function runOnce(steps: unknown[][], stopWhen: unknown = isStepCount(5)) {
     instructions: "test",
     stopWhen: stopWhen as never,
   });
-  const transport = new PagewiseChatTransport({ agent: agent as never, resolveModelLabel: async () => "m", resolveProvider: async () => "openai" });
+  const transport = new PagewiseChatTransport({ agent: agent as never, resolveModelLabel: async () => "m", resolveImagesAllowed: async () => true });
   const { beginAgentMessage } = await import("./agent-view-context");
   beginAgentMessage({ path: "/d.pdf", docName: "d.pdf", viewingPage: 1, totalPages: 5, userText: "q", selection: null });
   const stream = await transport.sendMessages({

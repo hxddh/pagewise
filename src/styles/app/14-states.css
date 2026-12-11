@@ -54,8 +54,7 @@
    another surface) and the model list's options.
    -------------------------------------------------------------------------- */
 .list-row.active,
-.settings-nav-item.active,
-.model-select-option.active {
+.settings-nav-item.active {
   background: var(--bg-hover);
   color: var(--text);
   box-shadow: inset 2px 0 0 var(--accent);
@@ -64,8 +63,7 @@
 /* The keyboard cursor and the mouse are not the same thing. Hover gets the
    surface; only the cursor gets the bar — which is what makes it findable
    while arrowing through a list of twenty commands. */
-.list-row:hover:not(.active),
-.model-select-option:hover:not(.active) {
+.list-row:hover:not(.active) {
   background: var(--bg-hover);
   color: var(--text);
 }
@@ -77,7 +75,6 @@
 .toolbar-btn.active,
 .settings-pill.active,
 .message-action-btn.active,
-.provider-cell.active,
 .record-page-chip.here,
 .record-filter-chip.active,
 .ui-btn--ghost[aria-pressed="true"],

@@ -16,14 +16,14 @@ vi.mock("../read-figure", async (importOriginal) => {
     describeImage: vi.fn(async () => "A chart."),
   };
 });
-vi.mock("../settings", async (importOriginal) => {
-  const actual = await importOriginal<typeof import("../settings")>();
-  return {
-    ...actual,
-    loadSettings: vi.fn(async () => ({ provider: "openai", model: "gpt-4o", apiKey: "k", baseURL: "" })),
-    visionModelAvailable: vi.fn(async () => true),
-  };
-});
+vi.mock("../../model/roles", async (importOriginal) => ({
+  ...(await importOriginal<object>()),
+  ensureRole: vi.fn(async () => ({ capabilities: { vision: true, tools: true } })),
+}));
+vi.mock("../../model/vision", async (importOriginal) => ({
+  ...(await importOriginal<object>()),
+  visionAvailable: vi.fn(async () => true),
+}));
 const build = vi.hoisted(() => ({ steps: [] as Array<[number, number]> }));
 vi.mock("../section-map-build", async (importOriginal) => {
   const actual = await importOriginal<typeof import("../section-map-build")>();

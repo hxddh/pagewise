@@ -20,21 +20,6 @@
   color: var(--text);
 }
 
-.settings-field-help-link {
-  margin-left: auto;
-  border: none;
-  background: none;
-  padding: 0;
-  font: inherit;
-  font-size: var(--text-sm);
-  color: var(--accent-text);
-  cursor: pointer;
-}
-
-.settings-field-help-link:hover {
-  text-decoration: underline;
-}
-
 /* Composer */
 
 .composer {
