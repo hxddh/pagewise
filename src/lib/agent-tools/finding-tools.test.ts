@@ -65,11 +65,14 @@ describe("the writing tools", () => {
     // is no `safeParse` to reach for.
     const accepts = async (value: unknown) =>
       (await asSchema(record.inputSchema as never).validate?.(value))?.success ?? false;
-    expect(await accepts({ pages: [], claim: "something" }), "empty pages must not validate").toBe(
+    expect(await accepts({ op: "add", pages: [], claim: "something" }), "empty pages must not validate").toBe(
       false,
     );
 
-    expect(await accepts({ pages: [3], claim: "something" })).toBe(true);
+    expect(await accepts({ op: "add", pages: [3], claim: "something" })).toBe(true);
+    // What the call does is said, not inferred (45.0).
+    expect(await accepts({ pages: [3], claim: "something" }), "op is required").toBe(false);
+    expect(await accepts({ op: "amend", pages: [3], claim: "something" })).toBe(false);
   });
 
   it("writes a finding without charging the read budget", async () => {
@@ -106,7 +109,7 @@ describe("the writing tools", () => {
     )) as { id: string };
 
     const revision = (await tools.record!.execute(
-      { replaces: first.id, pages: [5], claim: "Eight weeks.", why: "Page 5 states it directly." },
+      { op: "replace", id: first.id, pages: [5], claim: "Eight weeks.", why: "Page 5 states it directly." },
       options,
     )) as { recorded: boolean; replaced: string };
 
@@ -125,7 +128,7 @@ describe("the writing tools", () => {
       { execute: (i: unknown, o: unknown) => Promise<unknown> }
     >;
     const result = (await tools.record!.execute(
-      { replaces: "no-such-id", pages: [1], claim: "x" },
+      { op: "replace", id: "no-such-id", pages: [1], claim: "x" },
       options,
     )) as { recorded: boolean; reason: string };
     expect(result.recorded).toBe(false);
@@ -165,7 +168,7 @@ describe("the writing tools", () => {
     expect(ok.recorded).toBe(true);
 
     const revised = (await tools.record!.execute(
-      { replaces: ok.id, pages: [2, 4], claim: "Still wrong." },
+      { op: "replace", id: ok.id, pages: [2, 4], claim: "Still wrong." },
       options,
     )) as { recorded: boolean; reason?: string };
     expect(revised.recorded).toBe(false);
@@ -240,13 +243,13 @@ describe("the agent withdraws its own entry (v44)", () => {
   it("strikes it, keeps it visible with why, and the reader can lift it", async () => {
     const tools = createDocumentTools(newReadBudget()) as never as Exec;
     const first = (await tools.record!.execute({ pages: [2], claim: "Six weeks." }, options)) as { id: string };
-    const out = (await tools.record!.execute({ withdraws: first.id, why: "Misread the table." }, options)) as { withdrawn?: string };
+    const out = (await tools.record!.execute({ op: "withdraw", id: first.id, why: "Misread the table." }, options)) as { withdrawn?: string };
     expect(out.withdrawn).toBe(first.id);
     const entry = getFindings(PATH)[0]!;
     expect(entry).toMatchObject({ struck: true, why: "Misread the table.", claim: "Six weeks." });
     expect(activeFindings(PATH)).toHaveLength(0);
     // Twice is refused, not silently repeated.
-    expect(((await tools.record!.execute({ withdraws: first.id }, options)) as { reason: string }).reason).toMatch(/already struck/);
+    expect(((await tools.record!.execute({ op: "withdraw", id: first.id }, options)) as { reason: string }).reason).toMatch(/already struck/);
     setFindingStruck(PATH, entry.id, false);
     expect(activeFindings(PATH)).toHaveLength(1);
   });
@@ -258,16 +261,31 @@ describe("the agent withdraws its own entry (v44)", () => {
     const sample = addFinding(PATH, { pages: [1], claim: "Seeded.", evidence: "", stamp: "stamp-1", origin: "sample" })!;
     const tools = createDocumentTools(newReadBudget()) as never as Exec;
     for (const f of [reader, vouched, sample]) {
-      const out = (await tools.record!.execute({ withdraws: findingHandle(f.id) }, options)) as { recorded: boolean; reason: string };
+      const out = (await tools.record!.execute({ op: "withdraw", id: findingHandle(f.id) }, options)) as { recorded: boolean; reason: string };
       expect(out.recorded).toBe(false);
       expect(out.reason).toMatch(/reader wrote or confirmed/);
     }
     expect(getFindings(PATH).some((f) => f.struck)).toBe(false);
-    expect(((await tools.record!.execute({ withdraws: "zzzzzz" }, options)) as { reason: string }).reason).toMatch(/no entry/);
+    expect(((await tools.record!.execute({ op: "withdraw", id: "zzzzzz" }, options)) as { reason: string }).reason).toMatch(/no entry/);
   });
 
   it("still needs pages and a claim to write", async () => {
     const tools = createDocumentTools(newReadBudget()) as never as Exec;
     expect(((await tools.record!.execute({ claim: "x" }, options)) as { reason: string }).reason).toMatch(/pages and claim/);
+  });
+});
+
+describe("record says what it does (45.0)", () => {
+  it("asks for the entry when replacing or withdrawing without one", async () => {
+    const tools = createDocumentTools(newReadBudget()) as never as Record<string, { execute: (i: unknown, o: unknown) => Promise<unknown> }>;
+    const opts = { context: { defaultDocPath: "/docs/none.pdf" }, toolCallId: "c" };
+    expect(await tools.record!.execute({ op: "replace", pages: [1], claim: "x" }, opts)).toMatchObject({
+      recorded: false,
+      reason: "pass the id of the entry to replace",
+    });
+    expect(await tools.record!.execute({ op: "withdraw" }, opts)).toMatchObject({
+      recorded: false,
+      reason: "pass the id of the entry to withdraw",
+    });
   });
 });

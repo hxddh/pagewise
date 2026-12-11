@@ -29,33 +29,40 @@ import {
  * entry whose evidence is not on its page is not written at all (finding-gate).
  *
  * Nothing is charged to the read budget: writing pulls nothing into context.
+ *
+ * 45.0: what the call does is said by `op` — add, replace or withdraw — and
+ * `id` names the entry the last two act on. Until 45.0 the mode was inferred
+ * from which of ten optional fields were present.
  */
 export function createRecordTool() {
   return tool({
     description:
-      "Keep something you established about the document in the reader's record, with the pages and the page's exact words " +
-      "that support it. Pass `replaces` with an entry's id to correct it, or `withdraws` alone to strike out your own wrong entry.",
+      "Keep what you established in the reader's record, with its pages and the page's exact words. " +
+      "op replace corrects entry id (the old one stays, marked replaced); withdraw strikes out your own entry id.",
     inputSchema: z.object({
+      op: z.enum(["add", "replace", "withdraw"]),
+      id: z.string().min(1).optional(),
       pages: z.array(z.coerce.number().int().min(1)).min(1).optional().describe("Pages the claim comes from"),
-      claim: z.string().min(1).max(MAX_CLAIM_TEXT).optional().describe("What you established"),
+      claim: z.string().min(1).max(MAX_CLAIM_TEXT).optional(),
       evidence: z
         .string()
         .max(MAX_EVIDENCE_TEXT)
         .optional()
         .describe("Exact words from those pages that support it (required when the page has text)"),
-      replaces: z.string().min(1).optional().describe("Id of an entry this corrects"),
-      withdraws: z.string().min(1).optional(),
       why: z.string().max(MAX_CLAIM_TEXT).optional().describe("Why the entry was wrong"),
       group: z.string().max(64).optional().describe("Playbook section group"),
       key: z.string().max(80).optional().describe("Playbook field key"),
-      verdict: z.enum(["ok", "risk", "missing", "info"]).optional().describe("Review verdict"),
+      verdict: z.enum(["ok", "risk", "missing", "info"]).optional(),
       value: z.string().max(160).optional().describe("Short value for the matrix view"),
     }),
     contextSchema: R.docToolContextSchema,
     execute: R.bindToolExecute(
       () => 0,
-      async ({ pages, claim, evidence, replaces, withdraws, why, group, key, verdict, value }, options) => {
+      async ({ op = "add", id, pages, claim, evidence, why, group, key, verdict, value }, options) => {
         const path = R.activeDocPath(options);
+        if (op !== "add" && id === undefined) return { recorded: false, reason: `pass the id of the entry to ${op}` };
+        const withdraws = op === "withdraw" ? id : undefined;
+        const replaces = op === "replace" ? id : undefined;
         if (withdraws !== undefined) {
           // Takes back one of the assistant's own entries: struck, not deleted (v44).
           const id = resolveFindingId(path, withdraws);

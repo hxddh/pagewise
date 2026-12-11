@@ -141,7 +141,10 @@
       "red": "Red (risk)",
       "blue": "Blue (question)",
       "green": "Green (key)"
-    }
+    },
+    "byAssistant": "Assistant",
+    "clearAssistant": "Clear the assistant's marks",
+    "assistantCleared": "{{count}} of the assistant's marks cleared"
   },
   "gutter": {
     "label": "Page margin",
@@ -241,7 +244,9 @@
     "usageTokens": "{{input}} in · {{output}} out",
     "usageCached": "{{tokens}} from cache",
     "usageReasoning": "{{tokens}} reasoning",
-    "usageIgnored": "{{feature}} was ignored by this model"
+    "usageIgnored": "{{feature}} was ignored by this model",
+    "activityMark": "Marked words on page {{page}}",
+    "activityView": "Changed the view"
   },
   "empty": {
     "agentLead": "Set up AI to analyze documents",
@@ -444,7 +449,10 @@
     "setupAddScans": "Add OpenRouter for scans",
     "setupAddScansConfirm": "Add and test",
     "setupNoVisionModel": "No model on OpenRouter can see images.",
-    "setupStart": "Start reading"
+    "setupStart": "Start reading",
+    "readerNotes": "About you",
+    "readerNotesHint": "The assistant reads this before every answer, in every document: who you are, the side you act for, how you like answers. Only you can change it.",
+    "readerNotesPlaceholder": "e.g. I act for the tenant. Answer in English, with tables where they help."
   },
   "commands": {
     "title": "Command palette",

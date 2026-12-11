@@ -22,9 +22,15 @@ vi.mock("../../model/vision", async (importOriginal) => ({
   ...(await importOriginal<object>()),
   visionAvailable: vi.fn(async () => model.vision),
 }));
-const shown = vi.hoisted(() => ({ calls: [] as Array<{ page: number; rects: unknown }> }));
+const shown = vi.hoisted(() => ({
+  calls: [] as Array<{ page: number; rects: unknown }>,
+  zooms: [] as string[],
+  panels: [] as string[],
+}));
 vi.mock("../preview-actions", () => ({
   previewReveal: (page: number, rects: unknown) => (shown.calls.push({ page, rects }), true),
+  previewZoom: (zoom: string) => (shown.zooms.push(zoom), true),
+  previewOpenSidebar: (panel: string) => (shown.panels.push(panel), true),
 }));
 vi.mock("../citation-check", () => ({
   checkCitation: async (_p: string, _t: number, c: { pages: number[]; quote: string }) =>
@@ -34,6 +40,7 @@ vi.mock("../citation-check", () => ({
 }));
 
 import { createDocumentTools, newReadBudget } from "./index";
+import { __resetMarkStoreForTests, getMarks } from "../mark-store";
 import { lookImagesFor } from "../agent";
 import { describeImage, lookImage } from "../read-figure";
 import { docCache } from "../doc-cache";
@@ -247,5 +254,43 @@ describe("show (v33): the assistant turns the reader's view", () => {
     expect(shown.calls[0]).toMatchObject({ page: 3, rects: [{ x: 1 }] });
     expect(await run("show", { page: 2, quote: "not there" })).toEqual({ shown: true, page: 2, highlighted: false });
     expect(shown.calls[1]).toEqual({ page: 2, rects: null });
+  });
+});
+
+describe("show (45.0): the rest of the view, and the assistant's own marks", () => {
+  beforeEach(() => {
+    __resetMarkStoreForTests();
+    shown.calls.length = 0;
+    shown.zooms.length = 0;
+    shown.panels.length = 0;
+  });
+
+  it("zooms and opens a sidebar panel without turning the page", async () => {
+    load([1, 2].map((page) => ({ page, text: text(page) })));
+    expect(await run("show", { zoom: "fit-page", panel: "outline" })).toEqual({ shown: true, zoom: "fit-page", panel: "outline" });
+    expect(shown.zooms).toEqual(["fit-page"]);
+    expect(shown.panels).toEqual(["outline"]);
+    expect(shown.calls).toEqual([]);
+  });
+
+  it("asks for something to show, and for the page a quote or a mark is on", async () => {
+    load([{ page: 1, text: text(1) }]);
+    expect(await run("show", {})).toMatchObject({ shown: false });
+    expect(await run("show", { quote: "notice by courier", mark: true })).toMatchObject({ shown: false });
+  });
+
+  it("leaves the words it showed marked as the assistant's, once", async () => {
+    load([1, 2, 3].map((page) => ({ page, text: text(page) })));
+    expect(await run("show", { page: 3, quote: "notice by courier", mark: true })).toMatchObject({ highlighted: true, marked: true });
+    expect(await run("show", { page: 3, quote: "notice by courier", mark: true })).toMatchObject({ marked: true });
+    const marks = getMarks(PATH);
+    expect(marks).toHaveLength(1);
+    expect(marks[0]).toMatchObject({ page: 3, text: "notice by courier", origin: "assistant" });
+  });
+
+  it("marks nothing when the words are not on the page", async () => {
+    load([1, 2].map((page) => ({ page, text: text(page) })));
+    expect(await run("show", { page: 2, quote: "not there", mark: true })).toMatchObject({ highlighted: false, marked: false });
+    expect(getMarks(PATH)).toEqual([]);
   });
 });

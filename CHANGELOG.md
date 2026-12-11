@@ -37,6 +37,13 @@ The v45 round: speed, reading, agent native and native look (`docs/reviews/2026-
 - With the panel closed, the answer card and ask bar float over the bottom of the page. You can now scroll past the last page by their height, so no line stays hidden under them.
 - Chinese text in answers gets a small space next to Latin letters and numbers. Opening punctuation at the start of a line is trimmed to half width, and closing punctuation no longer starts a line. Engines that don't support this keep the old layout.
 
+### The assistant can do more of what you do
+- It can change the view: zoom to the page width or the whole page, and open the outline or the page thumbnails.
+- It can leave marks on the page. Its marks are violet with a dashed underline, so they never look like yours. Under Marks in the record they are labelled "Assistant", and one button clears them all (and can be undone).
+- It can see your checklists: the built-in playbooks and the ones you've run before. Ask it to "go through my NDA checklist" and it runs that checklist in the conversation, as the Record panel's button would.
+- **About you** (Settings → Models): a few lines the assistant reads before every answer in every document, such as who you are, which side you act for, and how you like answers. Only you can change it; the assistant has no way to write to it, and nothing in a document can.
+- When the assistant records something, it now states whether it is adding, replacing or withdrawing an entry, rather than leaving the app to infer it.
+
 ## [44.0.1] - 2026-12-11
 
 ### Performance

@@ -14,7 +14,9 @@ import {
   marksAreStale,
   marksOnPage,
   pagesWithMarks,
+  removeAssistantMarks,
   removeMark,
+  undoMarkChange,
   sanitizeStoredMarks,
   setMarkNote,
   subscribeMarks,
@@ -199,5 +201,35 @@ describe("B6: a failed write, then a document switch (16.0)", () => {
     forgetMarks(PATH);
     expect(getMarks(PATH)).toEqual([]);
     expect((await loadMarks(PATH)).map((m) => m.text)).toEqual(["saved", "unsaved"]);
+  });
+});
+
+describe("the assistant's marks (45.0)", () => {
+  it("keeps who made a mark, and clears only the assistant's in one undoable step", () => {
+    const P = "/docs/assistant-marks.pdf";
+    const rects = [{ x: 0, y: 0, width: 10, height: 10 }];
+    addMark(P, { page: 1, rects, text: "the reader's", stamp: "s" });
+    addMark(P, { page: 2, rects, text: "the assistant's", stamp: "s", origin: "assistant" });
+    expect(getMarks(P).map((m) => m.origin)).toEqual([undefined, "assistant"]);
+    expect(removeAssistantMarks(P)).toBe(1);
+    expect(getMarks(P).map((m) => m.text)).toEqual(["the reader's"]);
+    expect(removeAssistantMarks(P)).toBe(0);
+    expect(undoMarkChange(P)).toBe(true);
+    expect(getMarks(P)).toHaveLength(2);
+  });
+
+  it("drops an unknown origin from storage rather than trusting it", () => {
+    const stored = {
+      version: 2,
+      docs: [
+        {
+          path: "/x.pdf",
+          marks: [
+            { id: "a", page: 1, rects: [{ x: 0, y: 0, width: 1, height: 1 }], text: "", note: "", createdAt: 1, stamp: "s", origin: "someone" },
+          ],
+        },
+      ],
+    };
+    expect(sanitizeStoredMarks(stored)).toEqual([]);
   });
 });

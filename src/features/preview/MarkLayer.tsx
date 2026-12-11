@@ -78,7 +78,7 @@ export function MarkLayer({ path, page, revision, selectedId, onSelect }: MarkLa
             // the figure the reader boxed in order to see it.
             className={`pdf-mark pdf-mark-${mark.kind ?? "text"} pdf-mark-color-${mark.color ?? "yellow"}${
               mark.note ? " pdf-mark-noted" : ""
-            }${mark.id === selectedId ? " pdf-mark-selected" : ""}${
+            }${mark.origin === "assistant" ? " pdf-mark-assistant" : ""}${mark.id === selectedId ? " pdf-mark-selected" : ""}${
               mark.id === hoveredMarkId ? " pdf-mark-hovered" : ""
             }`}
             title={mark.note || mark.text}

@@ -65,6 +65,11 @@ export interface Mark {
   kind?: "text" | "region";
   /** Semantic highlight color; absent means default yellow (42.0). */
   color?: MarkColor;
+  /**
+   * Who made it (45.0): absent is the reader; "assistant" is a mark the
+   * assistant left with `show`. Drawn apart, listed apart, and cleared together.
+   */
+  origin?: "assistant";
   createdAt: number;
   /** The file's stamp when the mark was made — see `marksAreStale`. */
   stamp: string;
@@ -145,7 +150,8 @@ function isValidMark(value: unknown): value is Mark {
     Number.isFinite(m.createdAt) &&
     typeof m.stamp === "string" &&
     (m.kind === undefined || m.kind === "text" || m.kind === "region") &&
-    (m.color === undefined || (typeof m.color === "string" && VALID_MARK_COLORS.has(m.color)))
+    (m.color === undefined || (typeof m.color === "string" && VALID_MARK_COLORS.has(m.color))) &&
+    (m.origin === undefined || m.origin === "assistant")
   );
 }
 
@@ -353,6 +359,7 @@ export interface NewMark {
   stamp: string;
   kind?: "text" | "region";
   color?: MarkColor;
+  origin?: "assistant";
 }
 
 /** Add a mark and return it, or null when the document is already at its cap. */
@@ -374,10 +381,25 @@ export function addMark(path: string, input: NewMark): Mark | null {
     ...(input.color && input.color !== "yellow" && VALID_MARK_COLORS.has(input.color)
       ? { color: input.color }
       : {}),
+    ...(input.origin === "assistant" ? { origin: "assistant" as const } : {}),
   };
   recordUndoSnapshot(path, existing);
   mutate(path, [...existing, mark]);
   return mark;
+}
+
+/**
+ * Take away every mark the assistant left on a document, in one undoable step
+ * (45.0). Returns how many went; the reader's own marks stay.
+ */
+export function removeAssistantMarks(path: string): number {
+  const existing = getMarks(path);
+  const kept = existing.filter((m) => m.origin !== "assistant");
+  const removed = existing.length - kept.length;
+  if (removed === 0) return 0;
+  recordUndoSnapshot(path, existing);
+  mutate(path, kept);
+  return removed;
 }
 
 export function setMarkColor(path: string, id: string, color: MarkColor): void {

@@ -11,6 +11,8 @@ export interface PreviewPageActions {
   zoomIn?: () => void;
   zoomOut?: () => void;
   fitWidth?: () => void;
+  /** The whole page in view (45.0): the assistant's `show` can ask for it. */
+  fitPage?: () => void;
   toggleThumbs?: () => void;
   /** Region mode on or off (39.0): the palette's "Select a region". */
   toggleRegion?: () => void;
@@ -80,5 +82,32 @@ export function previewReveal(
 ): boolean {
   if (!reveal) return false;
   reveal(page, rects, secondPage);
+  return true;
+}
+
+/**
+ * Open the page sidebar on a tab (45.0): the assistant's `show` opens the
+ * outline or the pages the way the reader's toolbar does. Registered by the
+ * preview; false when no document is open.
+ */
+export type SidebarPanel = "pages" | "outline";
+let openSidebar: ((tab: SidebarPanel) => void) | null = null;
+
+export function registerSidebarAction(next: ((tab: SidebarPanel) => void) | null): void {
+  openSidebar = next;
+}
+
+export function previewOpenSidebar(tab: SidebarPanel): boolean {
+  if (!openSidebar) return false;
+  openSidebar(tab);
+  return true;
+}
+
+/** Change the zoom as the reader's keys do (45.0); false when no document is open. */
+export function previewZoom(zoom: "fit-width" | "fit-page" | "in" | "out"): boolean {
+  const fn =
+    zoom === "fit-width" ? actions?.fitWidth : zoom === "fit-page" ? actions?.fitPage : zoom === "in" ? actions?.zoomIn : actions?.zoomOut;
+  if (!fn) return false;
+  fn();
   return true;
 }

@@ -82,7 +82,7 @@ describe("the assistant's record stays traceable to the page (v32)", () => {
     confirmFinding(PATH, theirs.id, true, "s");
     for (const id of [mine.id, theirs.id]) {
       const out = await tools().record!.execute(
-        { replaces: id, pages: [3], claim: "Notice is ninety days.", evidence: "ninety days' written notice" },
+        { op: "replace", id: id, pages: [3], claim: "Notice is ninety days.", evidence: "ninety days' written notice" },
         options,
       );
       expect(out.recorded).toBe(false);
@@ -130,7 +130,7 @@ describe("a confirmation that lands while the assistant's evidence is read (Code
       return { status: "located", anchor: { page: 1, rects: [], bounds: { x: 0, y: 0, width: 1, height: 1 } } } as never;
     });
     const out = await tools().record!.execute(
-      { replaces: theirs.id, pages: [1], claim: "Rent is due on the first day.", evidence: "due on the first day" },
+      { op: "replace", id: theirs.id, pages: [1], claim: "Rent is due on the first day.", evidence: "due on the first day" },
       options,
     );
     expect(out.recorded).toBe(false);
