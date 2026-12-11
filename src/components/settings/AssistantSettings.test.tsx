@@ -12,6 +12,8 @@ import type { Connection, ModelCapabilities, ModelConfig } from "../../model/typ
 
 const h = vi.hoisted(() => ({
   probed: [] as string[],
+  /** Connections whose model list is refused (a wrong key). */
+  listRefused: new Set<string>(),
   invoked: [] as Array<{ cmd: string; args: Record<string, unknown> }>,
   models: {} as Record<string, Array<{ id: string }>>,
   caps: {} as Record<string, Partial<ModelCapabilities>>,
@@ -62,7 +64,10 @@ vi.mock("../../model/capabilities", () => ({
 }));
 vi.mock("../../model/discovery", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../../model/discovery")>()),
-  listModels: async (c: Connection) => h.models[c.kind] ?? [],
+  listModels: async (c: Connection) => {
+    if (h.listRefused.has(c.id)) throw new Error("401 Unauthorized");
+    return h.models[c.kind] ?? [];
+  },
 }));
 vi.mock("../../model/connection-test", () => ({
   testConnection: async () => ({ tools: { ok: true, reply: "OK" } }),
@@ -70,6 +75,7 @@ vi.mock("../../model/connection-test", () => ({
 }));
 
 const { __resetModelStoreForTests, getModelConfig, loadModelConfig, updateConnection } = await import("../../model/store");
+const { saveKey } = await import("../../model/keys");
 const { AssistantSettings } = await import("./AssistantSettings");
 
 const OPENAI: Connection = { id: "c_openai1", kind: "openai", label: "OpenAI", baseURL: "https://api.openai.com/v1" };
@@ -100,6 +106,7 @@ async function mount(model?: string) {
 beforeEach(() => {
   h.invoked = [];
   h.probed = [];
+  h.listRefused.clear();
   h.models = {
     openai: [{ id: "gpt-5.4-mini" }, { id: "gpt-4o" }, { id: "text-only" }],
   };
@@ -174,6 +181,19 @@ describe("roles", () => {
     await waitFor(() => expect(row().disabled).toBe(true));
     await updateConnection(COMPAT.id, { declared: { vision: true, tools: true, contextTokens: 32_768, reasoningEfforts: [] } });
     await waitFor(() => expect(row().disabled).toBe(false));
+  });
+
+  it("lists the models again once a key is saved for a connection whose list was refused", async () => {
+    h.models["openai-compatible"] = [{ id: "lab-chat" }];
+    h.listRefused.add(COMPAT.id);
+    await mount();
+    fireEvent.click(screen.getByRole("button", { name: "settings.changeRole(settings.roleAssistant)" }));
+    fireEvent.change(screen.getByLabelText("settings.connectionLabel"), { target: { value: COMPAT.id } });
+    await waitFor(() => expect(screen.queryByRole("button", { name: /lab-chat/ })).toBeNull());
+    h.listRefused.delete(COMPAT.id);
+    await saveKey(COMPAT, "sk-right");
+    const list = await screen.findByRole("list", { name: "settings.modelsOf(Local)" });
+    expect(within(list).getByRole("button", { name: /lab-chat/ })).toBeTruthy();
   });
 
   it("offers 'same as assistant' for quick tasks, which clears the role", async () => {
