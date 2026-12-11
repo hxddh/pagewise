@@ -31,7 +31,11 @@ pub async fn confirm_native<R: Runtime>(
         clip(&confirm_label, MAX_LABEL_CHARS),
         clip(&cancel_label, MAX_LABEL_CHARS),
     );
-    let kind = if danger { MessageDialogKind::Warning } else { MessageDialogKind::Info };
+    let kind = if danger {
+        MessageDialogKind::Warning
+    } else {
+        MessageDialogKind::Info
+    };
     // Blocking show off the main thread, as the file pickers do (grants.rs).
     tauri::async_runtime::spawn_blocking(move || {
         window
@@ -55,6 +59,9 @@ mod tests {
     fn long_text_is_clipped_on_a_character_boundary() {
         assert_eq!(clip("清除对话", 2), "清除");
         assert_eq!(clip("Clear", 40), "Clear");
-        assert_eq!(clip(&"x".repeat(700), MAX_MESSAGE_CHARS).len(), MAX_MESSAGE_CHARS);
+        assert_eq!(
+            clip(&"x".repeat(700), MAX_MESSAGE_CHARS).len(),
+            MAX_MESSAGE_CHARS
+        );
     }
 }

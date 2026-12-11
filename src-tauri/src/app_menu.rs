@@ -144,7 +144,13 @@ pub fn build<R: Runtime>(app: &AppHandle<R>) -> tauri::Result<Menu<R>> {
         app,
         "Help",
         true,
-        &[&MenuItem::with_id(app, HELP_ID, "PageWise Help", true, None::<&str>)?],
+        &[&MenuItem::with_id(
+            app,
+            HELP_ID,
+            "PageWise Help",
+            true,
+            None::<&str>,
+        )?],
     )?;
     #[cfg(target_os = "macos")]
     help.set_as_help_menu_for_nsapp()?;
