@@ -210,3 +210,27 @@ describe("the period a rate is per (v44 P1-4b)", () => {
     expect(u("The loan is repaid in 5 payments.", "The loan is repaid in 5 monthly payments.")).toEqual([]);
   });
 });
+
+describe("a loss is not a profit (v44 P1-3)", () => {
+  it("flags a loss over a figure the passage states as income", () => {
+    expect(u("Net loss was $5 million.", "Net income was $5 million.").map((q) => q.text)).toEqual(["$5 million"]);
+    expect(u("The company reported a loss of $5 million.", "The company reported net income of $5 million.")).toHaveLength(1);
+    expect(e("Net loss was $5 million.", "Net income was $5 million.", "Net income was")).toEqual(["$5 million"]);
+    expect(u("公司净亏损500万元。", "公司净利润为500万元。")).toHaveLength(1);
+  });
+
+  it("passes a loss the passage states, and a loss word about another figure", () => {
+    expect(u("Net loss was $5 million.", "Net loss was $5 million.")).toEqual([]);
+    expect(u("Net loss was $5 million.", "Net income (loss): $5 million")).toEqual([]);
+    expect(u("Operating loss was $1.2 million.", "Operating income (loss) ($1,200,000)")).toEqual([]);
+    expect(u("Despite a loss of customers, net income was $5 million.", "Net income was $5 million.")).toEqual([]);
+    expect(
+      u("Net income was $20 million, after a $5 million loss on disposal.", "Net income was $20 million, including a $5 million loss on disposal."),
+    ).toEqual([]);
+    expect(u("Net income fell to $5 million.", "Net income was $5 million.")).toEqual([]);
+    expect(u("The loss ratio was 60%.", "Underwriting profit margin was 60%.")).toEqual([]);
+    expect(
+      u("Net loss was $5 million, compared with net income of $3 million.", "Net income was $3 million in 2023 and net loss was $5 million in 2024."),
+    ).toEqual([]);
+  });
+});

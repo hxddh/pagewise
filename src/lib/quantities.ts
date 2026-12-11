@@ -948,9 +948,44 @@ export function unstatedQuantities(claim: string, context: string): Quantity[] {
   // The direction word must be in the figure's own clause: "Despite a loss in
   // customers, net income was $3.2 million" says nothing about net income's
   // sign (Codex on #182).
+  const profitIn = profitFigures(context, ctx);
   return quantities(claim).filter(
-    (q) => !statedIn(q, ctx) && !statedAsLoss(q, claim, ctx) && !statedAsDerived(q, claim, ctx, context),
+    (q) =>
+      (!statedIn(q, ctx) && !statedAsLoss(q, claim, ctx) && !statedAsDerived(q, claim, ctx, context)) ||
+      lossStatedAsProfit(q, claim, ctx, profitIn),
   );
+}
+
+/** A loss in words (v44): not a decline, which a profit can have. */
+const LOSS_WORD_RE = /\b(?:loss(?:es)?|lost|deficit)\b|亏损|净亏/i;
+const PROFIT_WORD_RE = /\b(?:net\s+income|net\s+profit|net\s+earnings|profits?|earnings|income)\b|净利润|利润|盈利|净收益/i;
+
+/** The positive figures of `context` whose own clause names a profit and no loss (v44). */
+function profitFigures(context: string, ctx: readonly Quantity[]): Set<Quantity> {
+  const out = new Set<Quantity>();
+  if (!PROFIT_WORD_RE.test(context)) return out;
+  const clauseAt = clauseFinder(prepareText(context));
+  for (const c of ctx) {
+    if (c.start === undefined || c.end === undefined || c.value <= 0 || c.kind !== "") continue;
+    const clause = clauseAt(c.start, c.end);
+    if (PROFIT_WORD_RE.test(clause) && !LOSS_WORD_RE.test(clause)) out.add(c);
+  }
+  return out;
+}
+
+/**
+ * Whether `q` is a figure the claim calls a loss that `context` states only as
+ * a profit (v44): "Net loss was $5 million" over "Net income was $5 million".
+ * v31 excused a loss word against a negative figure; nothing caught the
+ * reverse. Held only when the claim's clause says loss and not profit, and
+ * every match in the passage is a profit — "net income (loss)" is neither.
+ */
+function lossStatedAsProfit(q: Quantity, claim: string, ctx: readonly Quantity[], profitIn: ReadonlySet<Quantity>): boolean {
+  if (profitIn.size === 0 || q.kind !== "" || q.value <= 0 || signedPositive(q.text)) return false;
+  const clause = clauseOf(claim.normalize("NFKC"), q.text, q.start, q.end);
+  if (!LOSS_WORD_RE.test(clause) || PROFIT_WORD_RE.test(clause)) return false;
+  const matches = ctx.filter((c) => statedIn(q, [c]));
+  return matches.length > 0 && matches.every((c) => profitIn.has(c));
 }
 
 /**
