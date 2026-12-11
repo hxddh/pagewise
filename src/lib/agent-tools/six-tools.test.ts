@@ -32,6 +32,10 @@ vi.mock("../preview-actions", () => ({
   previewZoom: (zoom: string) => (shown.zooms.push(zoom), true),
   previewOpenSidebar: (panel: string) => (shown.panels.push(panel), true),
 }));
+vi.mock("../pdf", async (importOriginal) => ({
+  ...(await importOriginal<object>()),
+  getPageGeometry: async () => ({ view: [0, 0, 612, 792] }),
+}));
 vi.mock("../citation-check", () => ({
   checkCitation: async (_p: string, _t: number, c: { pages: number[]; quote: string }) =>
     c.quote === "notice by courier"
@@ -286,6 +290,8 @@ describe("show (45.0): the rest of the view, and the assistant's own marks", () 
     const marks = getMarks(PATH);
     expect(marks).toHaveLength(1);
     expect(marks[0]).toMatchObject({ page: 3, text: "notice by courier", origin: "assistant" });
+    // Stored in the mark frame (top-left of the visible box), not the located quote's bottom-left PDF points.
+    expect(marks[0]!.rects).toEqual([{ x: 1, y: 786, width: 3, height: 4 }]);
   });
 
   it("marks nothing when the words are not on the page", async () => {

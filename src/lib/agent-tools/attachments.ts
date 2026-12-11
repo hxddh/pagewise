@@ -56,19 +56,23 @@ export function attachmentsFor(
   const links: PageLink[] = linksOnPages(doc.links, deliveredPages);
   if (links.length > 0) out.links = links;
 
-  const marks: MarkAttachmentOut[] = deliveredPages
-    .flatMap((page) => marksOnPage(path, page))
-    .map((m) => ({
-      page: m.page,
-      text:
-        m.text.length > MARK_SNIPPET_CHARS
-          ? `${m.text.slice(0, MARK_SNIPPET_CHARS)}…`
-          : m.text,
-      // The note is the reader's own words and exists nowhere else in the
-      // document, so unlike the passage it is never truncated here.
-      ...(m.note ? { note: m.note } : {}),
-    }));
+  const onPages = deliveredPages.flatMap((page) => marksOnPage(path, page));
+  const toOut = (m: (typeof onPages)[number]): MarkAttachmentOut => ({
+    page: m.page,
+    text:
+      m.text.length > MARK_SNIPPET_CHARS
+        ? `${m.text.slice(0, MARK_SNIPPET_CHARS)}…`
+        : m.text,
+    // The note is the reader's own words and exists nowhere else in the
+    // document, so unlike the passage it is never truncated here.
+    ...(m.note ? { note: m.note } : {}),
+  });
+  // The assistant's own marks (45.0) travel apart: a question about what the
+  // reader highlighted must not be answered with passages the assistant chose.
+  const marks = onPages.filter((m) => m.origin !== "assistant").map(toOut);
   if (marks.length > 0) out.marks = marks;
+  const assistantMarks = onPages.filter((m) => m.origin === "assistant").map(toOut);
+  if (assistantMarks.length > 0) out.assistantMarks = assistantMarks;
 
   if (doc.annotations && doc.annotations.length > 0) {
     const pageSet = new Set(deliveredPages);
@@ -97,7 +101,7 @@ export function attachmentsFor(
 
 /** Tokens an assembled attachment set costs, for the run's read budget. */
 export function attachmentTokenCost(attachments: ReadAttachments): number {
-  if (!attachments.links && !attachments.marks && !attachments.annotations) return 0;
+  if (!attachments.links && !attachments.marks && !attachments.assistantMarks && !attachments.annotations) return 0;
   try {
     return estimateTokens(JSON.stringify(attachments));
   } catch {

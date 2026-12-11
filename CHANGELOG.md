@@ -40,7 +40,7 @@ The v45 round: speed, reading, agent native and native look (`docs/reviews/2026-
 
 ### The assistant can do more of what you do
 - It can change the view: zoom to the page width or the whole page, and open the outline or the page thumbnails.
-- It can leave marks on the page. Its marks are violet with a dashed underline, so they never look like yours. Under Marks in the record they are labelled "Assistant", and one button clears them all (and can be undone).
+- It can leave marks on the page. Its marks are violet with a dashed underline, so they never look like yours. Under Marks in the record they are labelled "Assistant", and one button clears them all (and can be undone). When it reads a page, it is told which marks are yours and which are its own, so a question about your highlights is answered from yours.
 - It can see your checklists: the built-in playbooks and the ones you've run before. Ask it to "go through my NDA checklist" and it runs that checklist in the conversation, as the Record panel's button would.
 - **About you** (Settings → Models): a few lines the assistant reads before every answer in every document, such as who you are, which side you act for, and how you like answers. Only you can change it; the assistant has no way to write to it, and nothing in a document can.
 - When the assistant records something, it now states whether it is adding, replacing or withdrawing an entry, rather than leaving the app to infer it.

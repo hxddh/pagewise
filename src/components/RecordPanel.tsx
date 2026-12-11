@@ -40,7 +40,7 @@ import {
   placementsRevision,
   subscribePlacements,
 } from "../lib/finding-anchors";
-import { getMarks, marksAreStale, removeAssistantMarks, removeMark, restoreMark, undoMarkChange, type Mark } from "../lib/mark-store";
+import { getMarks, marksAreStale, removeAssistantMarks, removeMark, restoreMark, restoreMarks, type Mark } from "../lib/mark-store";
 import { useFindingPlacement } from "../hooks/useFindingPlacement";
 import { trustNeedsReader, trustOf, type Trust } from "../lib/finding-trust";
 import { findingsToCsv, findingsToJson } from "../lib/playbooks";
@@ -754,13 +754,12 @@ function MarksSection({
             size="sm"
             className="record-mini-btn"
             onClick={() => {
-              const n = removeAssistantMarks(path);
-              if (n > 0) {
-                toast?.showToast(t("marks.assistantCleared", { count: n }), "default", {
+              const removed = removeAssistantMarks(path);
+              if (removed.length > 0) {
+                toast?.showToast(t("marks.assistantCleared", { count: removed.length }), "default", {
                   label: t("toast.undoAction"),
-                  onClick: () => {
-                    undoMarkChange(path);
-                  },
+                  // These marks back, not the latest change: the reader may have marked something since.
+                  onClick: () => restoreMarks(path, removed),
                 });
               }
             }}
