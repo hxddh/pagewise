@@ -105,11 +105,11 @@ describe("opening a large PDF", () => {
     });
     getDocumentMock.mockImplementation((init: { range?: FakeRangeTransport }) => {
       if (!init.range) return { promise: Promise.resolve(doc) };
-      // pdf.js asks for the trailer; the read fails, the task is destroyed and its promise rejects.
-      let reject: (e: unknown) => void = () => {};
-      const promise = new Promise((_, r) => (reject = r));
+      // pdf.js asks for the trailer and the read fails. Destroying the task does NOT
+      // settle its promise (as in the pdf.js this app ships, #242): the load must end anyway.
+      const promise = new Promise(() => {});
       init.range.requestDataRange(0, 65536);
-      return { promise, destroy: vi.fn(async () => reject(new Error("Worker was destroyed"))) };
+      return { promise, destroy: vi.fn(async () => {}) };
     });
     const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
     await expect(getPdfDocument("/big.pdf")).resolves.toBe(doc);

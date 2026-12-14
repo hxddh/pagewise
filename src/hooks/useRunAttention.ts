@@ -7,10 +7,19 @@ export const LONG_RUN_MS = 20_000;
 
 /**
  * What the Dock icon (macOS) or taskbar button (Windows) says about a run
- * (46.0): an indeterminate bar while the assistant works, and when a long run
- * ends while the reader is in another app, one bounce of the Dock icon or a
- * flash of the taskbar button. Nothing is shown to an app in front.
+ * (46.0): when a long run ends while the reader is in another app, one bounce
+ * of the Dock icon or a flash of the taskbar button. Nothing is shown to an
+ * app in front.
+ *
+ * While the assistant works, Windows' taskbar button shows a busy bar. Only
+ * Windows has one: macOS and Linux draw "indeterminate" as an ordinary bar at
+ * its last value, so with no value to give it the Dock showed an empty,
+ * stationary bar for the whole run (#243). There, the bounce at the end is all.
  */
+export function showsBusyBar(userAgent: string): boolean {
+  return /Windows/.test(userAgent);
+}
+
 export function shouldAskForAttention(startedAt: number, endedAt: number, focused: boolean): boolean {
   return !focused && endedAt - startedAt >= LONG_RUN_MS;
 }
@@ -20,14 +29,15 @@ export function useRunAttention(busy: boolean): void {
   useEffect(() => {
     if (!isTauriRuntime()) return;
     const win = getCurrentWindow();
+    const bar = showsBusyBar(navigator.userAgent);
     if (busy) {
       startedAt.current = Date.now();
-      void win.setProgressBar({ status: ProgressBarStatus.Indeterminate }).catch(() => {});
+      if (bar) void win.setProgressBar({ status: ProgressBarStatus.Indeterminate }).catch(() => {});
       return;
     }
     const began = startedAt.current;
     startedAt.current = null;
-    void win.setProgressBar({ status: ProgressBarStatus.None }).catch(() => {});
+    if (bar) void win.setProgressBar({ status: ProgressBarStatus.None }).catch(() => {});
     if (began === null) return;
     void win
       .isFocused()

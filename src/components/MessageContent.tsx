@@ -391,14 +391,7 @@ function MessageContentInner({
   const segments = segmentMessageParts(parts);
   // Which step each part belongs to: a part follows the step-start that opened its step. A tool
   // group's time is its own steps' time, not the whole run's (v33).
-  const stepOfPart: number[] = [];
-  {
-    let step = -1;
-    parts.forEach((p, i) => {
-      if (p.type === "step-start") step += 1;
-      stepOfPart[i] = Math.max(0, step);
-    });
-  }
+  const stepOfPart = stepIndexOfParts(parts);
   const stepsOf = (group: ReadonlyArray<{ index: number }>) => [...new Set(group.map(({ index }) => stepOfPart[index]!))];
   /*
    * Provenance under the answer, once there is an answer (17.0).
@@ -570,6 +563,17 @@ function MessageContentInner({
   );
 }
 
+/** Which step each part belongs to: a part follows the step-start that opened its step. */
+function stepIndexOfParts(parts: ReadonlyArray<{ type: string }>): number[] {
+  const out: number[] = [];
+  let step = -1;
+  parts.forEach((p, i) => {
+    if (p.type === "step-start") step += 1;
+    out[i] = Math.max(0, step);
+  });
+  return out;
+}
+
 /**
  * What a settled answer read and ran, for its footer's "…" menu (46.0): the
  * steps, folded as they were under the answer, and the pages read as chips that
@@ -582,7 +586,10 @@ export function AnswerSources({ message }: { message: UIMessage }) {
   const readPages = answerReadPages(message);
   const toolParts = parts.flatMap((part, index) => (isToolUIPart(part) ? [{ part, index }] : []));
   if (toolParts.length === 0 && readPages.length === 0) return null;
-  const durations = (meta?.stepUsage ?? []).map((s) => s.durationMs);
+  // The tools' own steps' time, as under the answer: not the step that wrote the answer (v33).
+  const stepDurations = (meta?.stepUsage ?? []).map((s) => s.durationMs);
+  const stepOfPart = stepIndexOfParts(parts);
+  const durations = [...new Set(toolParts.map(({ index }) => stepOfPart[index]!))].map((step) => stepDurations[step]);
   return (
     <div className="answer-sources">
       {toolParts.length > 0 && (
