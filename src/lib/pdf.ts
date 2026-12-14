@@ -681,6 +681,28 @@ export const RANGE_READ_MIN_BYTES = 24 * 1024 * 1024;
  */
 const RANGE_CHUNK_BYTES = 65536;
 /**
+ * The most one `read_file_range` call asks for: under the Rust side's 64 MiB
+ * cap, and a multiple of the chunk size. pdf.js can ask for more in one
+ * request (a page with a huge content stream); that is read in pieces and
+ * handed back whole, since pdf.js matches a reply to its request by `begin`.
+ */
+export const RANGE_READ_MAX_BYTES = 32 * 1024 * 1024;
+/** Files whose range reads failed once the document was open: read whole next time. */
+const rangeFailedPaths = new Set<string>();
+
+async function readRange(path: string, begin: number, end: number, stampArg: object): Promise<Uint8Array> {
+  if (end - begin <= RANGE_READ_MAX_BYTES) {
+    return coerceInvokeBytes(await invokeCmd<unknown>("read_file_range", { path, start: begin, end, ...stampArg }));
+  }
+  const out = new Uint8Array(end - begin);
+  for (let at = begin; at < end; at += RANGE_READ_MAX_BYTES) {
+    const to = Math.min(end, at + RANGE_READ_MAX_BYTES);
+    const piece = coerceInvokeBytes(await invokeCmd<unknown>("read_file_range", { path, start: at, end: to, ...stampArg }));
+    out.set(piece, at - begin);
+  }
+  return out;
+}
+/**
  * Open a large PDF by range (46.0), or `null` to read it whole: the file is
  * small, the shell has no range reads, or a range failed (then the whole read
  * is the fallback, so a range path that breaks costs time, not the document).
@@ -690,7 +712,7 @@ async function loadPdfByRange(
   epochAtStart: number,
   pdfjs: Awaited<ReturnType<typeof loadPdfJs>>,
 ): Promise<PDFDocumentProxy | null> {
-  if (pdfBytesCache.has(path)) return null;
+  if (pdfBytesCache.has(path) || rangeFailedPaths.has(path)) return null;
   const expectedStamp = pinnedStamps.get(path) ?? docCache.get(path)?.stamp;
   const stampArg = expectedStamp ? { expectedStamp } : {};
   let length: number;
@@ -703,7 +725,11 @@ async function loadPdfByRange(
   if (!shouldCommitPdfLoad(path, epochAtStart)) throw new StalePdfLoadError(path);
 
   const transport = new pdfjs.PDFDataRangeTransport(length, null);
-  const state: { failure: unknown; task: { destroy: () => Promise<void> } | null } = { failure: null, task: null };
+  const state: { failure: unknown; task: { destroy: () => Promise<void> } | null; opened: boolean } = {
+    failure: null,
+    task: null,
+    opened: false,
+  };
   // A failed range read ends the load here, explicitly: destroying the loading
   // task does not reject `task.promise` in this pdf.js, so waiting on that alone
   // left the document opening forever and never reached the whole read (#242).
@@ -712,15 +738,24 @@ async function loadPdfByRange(
   failed.catch(() => {});
   transport.requestDataRange = (begin: number, end: number) => {
     if (state.failure) return;
-    void invokeCmd<unknown>("read_file_range", { path, start: begin, end, ...stampArg }).then(
-      (raw) => {
-        if (!state.failure) transport.onDataRange(begin, coerceInvokeBytes(raw));
+    void readRange(path, begin, end, stampArg).then(
+      (bytes) => {
+        if (!state.failure) transport.onDataRange(begin, bytes);
       },
       (err: unknown) => {
         if (state.failure) return;
         state.failure = err ?? new Error("range read failed");
         failLoad(state.failure);
-        void state.task?.destroy();
+        if (!state.opened) {
+          void state.task?.destroy();
+          return;
+        }
+        // Open already: drop the document rather than keep a dead one cached,
+        // and read this file whole when it is next asked for.
+        console.warn("[pdf] range read failed after open; the file will be read whole", state.failure);
+        rangeFailedPaths.add(path);
+        if (pdfDocCache.get(path)?.loadingTask === state.task) clearPdfCache(path);
+        else void state.task?.destroy();
       },
     );
   };
@@ -733,6 +768,7 @@ async function loadPdfByRange(
   state.task = task;
   try {
     const doc = await Promise.race([task.promise, failed]);
+    state.opened = true;
     rangeLoaded.set(path, paintsFinished);
     return doc;
   } catch (err) {
@@ -1579,6 +1615,7 @@ export function disposeDocumentResources(onlyPath?: string, scopePath?: string):
 
 export function __resetPdfForTests(): void {
   pinnedStamps.clear();
+  rangeFailedPaths.clear();
   stagedPdfPath = null;
   pdfActivePath = null;
   inFlightDocs.clear();
