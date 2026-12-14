@@ -6,6 +6,8 @@ import {
   startChecklistTask,
   checklistTask,
   endChecklistTask,
+  claimChecklistRun,
+  checklistAnswerIds,
 } from "./checklist-task";
 import type { Playbook } from "./playbooks";
 import type { Finding } from "./finding-store";
@@ -25,7 +27,7 @@ const entry = (key: string, extra: Partial<Finding> = {}): Finding =>
 
 describe("a checklist run as a task (46.0)", () => {
   it("reads each item's state from the record, by its key in either language", () => {
-    const task = startChecklistTask("/d.pdf", playbook, "en", 100);
+    const task = startChecklistTask("/d.pdf", playbook, "en");
     const p = checklistProgress(task, [
       entry("term"),
       entry("责任上限", { verdict: "missing" }),
@@ -39,12 +41,48 @@ describe("a checklist run as a task (46.0)", () => {
   });
 
   it("continues with the open items only, and asks what was covered", () => {
-    const task = startChecklistTask("/d.pdf", playbook, "en", 100);
+    const task = startChecklistTask("/d.pdf", playbook, "en");
     const prompt = continuePrompt(task, checklistProgress(task, [entry("Term"), entry("Liability Cap")]));
     expect(prompt).toMatch(/2 of 3 items are already in the record/);
     expect(prompt).toContain("Termination");
     expect(prompt).not.toContain("Liability Cap");
     expect(prompt).toMatch(/which pages this run read/);
+    endChecklistTask("/d.pdf");
+  });
+
+  it("tells apart items that share a key under different headings by their group", () => {
+    const task = startChecklistTask(
+      "/d.pdf",
+      {
+        ...playbook,
+        items: [
+          { group: "Buyer", key: "Notice", labelEn: "Buyer notice period", labelZh: "买方通知期" },
+          { group: "Seller", groupZh: "卖方", key: "Notice", labelEn: "Seller notice period", labelZh: "卖方通知期" },
+          { group: "Seller", key: "Price", labelEn: "The price", labelZh: "价格" },
+        ],
+      },
+      "en",
+    );
+    const p = checklistProgress(task, [entry("Notice", { group: "Buyer" }), entry("Price")]);
+    expect(p.items.map((i) => i.state)).toEqual(["done", "open", "done"]);
+    const zh = checklistProgress(task, [entry("Notice", { group: "卖方", verdict: "missing" })]);
+    expect(zh.items.map((i) => i.state)).toEqual(["open", "absent", "open"]);
+    endChecklistTask("/d.pdf");
+  });
+
+  it("counts the answers its sends ran, steered or new, and not the questions in between", () => {
+    const task = startChecklistTask("/d.pdf", playbook, "en");
+    claimChecklistRun("/d.pdf", { at: 100, into: "a1" });
+    claimChecklistRun("/d.pdf", { at: 300 });
+    claimChecklistRun("/other.pdf", { at: 300 });
+    const answers = [
+      { id: "a1", startedAt: 50 },
+      { id: "a2", startedAt: 200 },
+      { id: "a3", startedAt: 310 },
+      { id: "a4", startedAt: 400 },
+    ];
+    expect(task.runs).toEqual([]);
+    expect([...checklistAnswerIds(checklistTask("/d.pdf")!, answers)]).toEqual(["a1", "a3"]);
     endChecklistTask("/d.pdf");
   });
 

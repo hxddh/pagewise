@@ -55,6 +55,7 @@ import { ListRow } from "./ui/ListRow";
 import { EmptyState } from "./EmptyState";
 import { Input } from "./ui/Field";
 import { Markdown } from "./Markdown";
+import type { ChecklistTask } from "../lib/checklist-task";
 
 interface RecordPanelProps {
   path: string;
@@ -80,11 +81,11 @@ interface RecordPanelProps {
    */
   hasMessage?: (messageId: string) => boolean;
   /** Dispatch a structured Playbook or Draft-from-Record prompt to Chat (42.0). */
-  onRunPrompt?: (prompt: string) => void;
+  onRunPrompt?: (prompt: string, opts?: { checklist?: boolean }) => void;
   /** A run is going (46.0): a checklist task's Continue waits for it. */
   busy?: boolean;
   /** Pages the answers since a time read: what a checklist task covered (46.0). */
-  pagesRead?: (since: number) => number[];
+  pagesRead?: (task: ChecklistTask) => number[];
 }
 
 type RecordFilterMode = "all" | "check" | "risk" | "confirmed";

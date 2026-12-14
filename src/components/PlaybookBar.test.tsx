@@ -42,6 +42,7 @@ describe("Playbooks bar (v44)", () => {
     fireEvent.click(screen.getByText("playbooks.runCustom"));
     await flush();
     expect(onRunPrompt.mock.calls[0]![0]).toContain("Termination notice period");
+    expect(onRunPrompt.mock.calls[0]![1]).toEqual({ checklist: true });
     expect(disk.list).toHaveLength(1);
 
     // The panel closed and opened again: the checklist is still there.

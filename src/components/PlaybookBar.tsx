@@ -31,7 +31,7 @@ export function PlaybookBar({
   /** The document the checklist runs on: its run becomes a task kept for it (46.0, checklist-task.ts). */
   path: string;
   hasEntries: boolean;
-  onRunPrompt: (prompt: string) => void;
+  onRunPrompt: (prompt: string, opts?: { checklist?: boolean }) => void;
 }) {
   const { t, locale } = useI18n();
   const [open, setOpen] = useState(false);
@@ -50,7 +50,7 @@ export function PlaybookBar({
   const runPlaybook = (pb: Playbook) => {
     setOpen(false);
     startChecklistTask(path, pb, locale);
-    onRunPrompt(buildPlaybookPrompt(pb, locale));
+    onRunPrompt(buildPlaybookPrompt(pb, locale), { checklist: true });
   };
 
   const runChecklist = (text: string) => {

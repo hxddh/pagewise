@@ -19,6 +19,7 @@ import { requestOpenDocSearch } from "../lib/events";
 import { findingsAreStale } from "../lib/finding-store";
 import { getPageWiseMetadata } from "../lib/message-metadata";
 import { answerReadPages } from "../components/MessageContent";
+import { checklistAnswerIds, claimChecklistRun, type ChecklistTask } from "../lib/checklist-task";
 
 const RecordPanel = lazy(() =>
   import("../components/RecordPanel").then((m) => ({ default: m.RecordPanel })),
@@ -270,14 +271,33 @@ export const ChatPanel = memo(function ChatPanel(
   // Alt+Up / Alt+Down walk the conversation, on the panel root so it works
   // while the composer has focus; the find chord is the workspace's search.
   const convKeys = useConversationKeys(messagesRef, stickToBottomRef);
-  // What a checklist task's runs read (46.0): the answers that began after it did.
+  // What a checklist task's runs read (46.0): its own answers, including one
+  // a launch was steered into, and not the questions asked in between.
   const messageList = agent.messages.list;
-  const pagesReadSince = useCallback(
-    (since: number) =>
-      messageList.flatMap((m) =>
-        (getPageWiseMetadata(m)?.startedAt ?? 0) >= since ? answerReadPages(m) : [],
-      ),
+  const pagesRead = useCallback(
+    (task: ChecklistTask) => {
+      const ids = checklistAnswerIds(
+        task,
+        messageList.flatMap((m) =>
+          m.role === "assistant" ? [{ id: m.id, startedAt: getPageWiseMetadata(m)?.startedAt }] : [],
+        ),
+      );
+      return messageList.flatMap((m) => (ids.has(m.id) ? answerReadPages(m) : []));
+    },
     [messageList],
+  );
+  // A checklist prompt sent while a run streams is steered into it (useChatSend):
+  // that answer is the run's. Otherwise the next answer to start is.
+  const runRecordPrompt = useCallback(
+    (text: string, opts?: { checklist?: boolean }) => {
+      if (opts?.checklist && doc) {
+        const last = messageList.at(-1);
+        const steered = busy && !session.chatLoading && last?.role === "assistant";
+        claimChecklistRun(doc.path, { at: Date.now(), into: steered ? last.id : undefined });
+      }
+      void sendOrQueue(text);
+    },
+    [doc, messageList, busy, session.chatLoading, sendOrQueue],
   );
 
   return (
@@ -298,9 +318,9 @@ export const ChatPanel = memo(function ChatPanel(
                 onSelectMark={reveal.onSelectMark}
                 onRevealMessage={record.revealMessage}
                 hasMessage={record.hasMessage}
-                onRunPrompt={doc ? sendOrQueue : undefined}
+                onRunPrompt={doc ? runRecordPrompt : undefined}
                 busy={busy}
-                pagesRead={pagesReadSince}
+                pagesRead={pagesRead}
               />
             </Suspense>
           ) : (

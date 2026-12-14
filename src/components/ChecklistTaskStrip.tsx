@@ -5,6 +5,7 @@ import {
   checklistProgress,
   checklistTask,
   continuePrompt,
+  type ChecklistTask,
   endChecklistTask,
   pagesCovered,
   subscribeChecklistTasks,
@@ -32,9 +33,10 @@ export function ChecklistTaskStrip({
   totalPages: number;
   /** A run is going: Continue waits for it. */
   busy: boolean;
-  /** Pages the answers since `since` read. */
-  pagesRead: (since: number) => number[];
-  onRunPrompt: (prompt: string) => void;
+  /** Pages the task's own answers read. */
+  pagesRead: (task: ChecklistTask) => number[];
+  /** Sends a checklist prompt; `checklist` marks it as the task's run. */
+  onRunPrompt: (prompt: string, opts?: { checklist?: boolean }) => void;
 }) {
   const { t } = useI18n();
   const task = useSyncExternalStore(subscribeChecklistTasks, () => checklistTask(path));
@@ -43,7 +45,7 @@ export function ChecklistTaskStrip({
     return task ? checklistProgress(task, activeFindings(path)) : null;
   }, [task, path, revision]);
   if (!task || !progress) return null;
-  const covered = pagesCovered(pagesRead(task.startedAt));
+  const covered = pagesCovered(pagesRead(task));
   const recorded = progress.total - progress.open;
   const open = progress.items.filter((i) => i.state === "open");
   const name = task.playbook.customTitle ?? t(task.playbook.titleKey);
@@ -78,7 +80,7 @@ export function ChecklistTaskStrip({
           <p className="checklist-task-open">
             {t("checklistTask.open", { items: open.map((i) => i.label).join("; ") })}
           </p>
-          <Button variant="secondary" size="sm" disabled={busy} onClick={() => onRunPrompt(continuePrompt(task, progress))}>
+          <Button variant="secondary" size="sm" disabled={busy} onClick={() => onRunPrompt(continuePrompt(task, progress), { checklist: true })}>
             {t("checklistTask.continue", { count: open.length })}
           </Button>
         </>

@@ -20,8 +20,18 @@ export interface ChecklistTask {
   path: string;
   playbook: Playbook;
   locale: string;
-  /** When the task began: the answers since then are its runs. */
-  startedAt: number;
+  /** The sends that run it: a launch and each Continue. */
+  runs: ChecklistRun[];
+}
+
+/**
+ * One send of the checklist: when it went, and the answer it was steered
+ * into if a run was already going (the prompt then joins that answer instead
+ * of starting one). Without `into`, its answer is the first to start after `at`.
+ */
+export interface ChecklistRun {
+  at: number;
+  into?: string;
 }
 
 /**
@@ -46,8 +56,8 @@ function changed(): void {
   for (const l of listeners) l();
 }
 
-export function startChecklistTask(path: string, playbook: Playbook, locale: string, now = Date.now()): ChecklistTask {
-  const task = { path, playbook, locale, startedAt: now };
+export function startChecklistTask(path: string, playbook: Playbook, locale: string): ChecklistTask {
+  const task: ChecklistTask = { path, playbook, locale, runs: [] };
   tasks.set(path, task);
   changed();
   return task;
@@ -55,6 +65,31 @@ export function startChecklistTask(path: string, playbook: Playbook, locale: str
 
 export function checklistTask(path: string): ChecklistTask | null {
   return tasks.get(path) ?? null;
+}
+
+/** Note a send of the document's checklist task, if it has one. */
+export function claimChecklistRun(path: string, run: ChecklistRun): void {
+  const task = tasks.get(path);
+  if (!task) return;
+  tasks.set(path, { ...task, runs: [...task.runs, run] });
+  changed();
+}
+
+/**
+ * The answers that ran the task: each run's steered-into answer, or else the
+ * first answer that started after it was sent. Questions asked in between
+ * are not the task's, so what they read is not counted as covered.
+ */
+export function checklistAnswerIds(
+  task: ChecklistTask,
+  answers: ReadonlyArray<{ id: string; startedAt?: number }>,
+): Set<string> {
+  const ids = new Set<string>();
+  for (const run of task.runs) {
+    const id = run.into ?? answers.find((a) => (a.startedAt ?? -1) >= run.at)?.id;
+    if (id) ids.add(id);
+  }
+  return ids;
 }
 
 export function endChecklistTask(path: string): void {
@@ -68,7 +103,11 @@ export function subscribeChecklistTasks(listener: () => void): () => void {
 
 const norm = (s: string | undefined) => (s ?? "").trim().toLowerCase();
 
-/** Each item's state, from the document's active (not struck, not replaced) entries. */
+/**
+ * Each item's state, from the document's active (not struck, not replaced)
+ * entries, matched by key in either language. A key two items share (the same
+ * field under two headings) also needs the entry's group to match.
+ */
 export function checklistProgress(task: ChecklistTask, findings: readonly Finding[]): ChecklistProgress {
   const byKey = new Map<string, Finding[]>();
   for (const f of findings) {
@@ -76,8 +115,15 @@ export function checklistProgress(task: ChecklistTask, findings: readonly Findin
     const k = norm(f.key);
     byKey.set(k, [...(byKey.get(k) ?? []), f]);
   }
+  const keysOf = (item: PlaybookItem) => [...new Set([item.key, item.keyZh].filter(Boolean).map(norm))];
+  const keyUses = new Map<string, number>();
+  for (const item of task.playbook.items) for (const k of keysOf(item)) keyUses.set(k, (keyUses.get(k) ?? 0) + 1);
   const items = task.playbook.items.map((item) => {
-    const entries = [item.key, item.keyZh].flatMap((k) => (k ? byKey.get(norm(k)) ?? [] : []));
+    const groups = new Set([item.group, item.groupZh].filter(Boolean).map(norm));
+    const entries = keysOf(item).flatMap((k) => {
+      const found = byKey.get(k) ?? [];
+      return (keyUses.get(k) ?? 0) > 1 ? found.filter((f) => groups.has(norm(f.group))) : found;
+    });
     const state: ItemState =
       entries.length === 0 ? "open" : entries.every((f) => f.verdict === "missing") ? "absent" : "done";
     return { item, label: localizedItem(item, task.locale).label, state };

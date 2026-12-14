@@ -33,7 +33,7 @@ describe("the checklist task strip (46.0)", () => {
   it("shows the count and what was read, and continues with the open items only", () => {
     findings.list = [{ id: "1", key: "Term", pages: [2] } as Finding];
     const onRunPrompt = vi.fn();
-    act(() => void startChecklistTask("/d.pdf", playbook, "en", 10));
+    act(() => void startChecklistTask("/d.pdf", playbook, "en"));
     render(
       <ChecklistTaskStrip
         path="/d.pdf"
@@ -48,6 +48,7 @@ describe("the checklist task strip (46.0)", () => {
     expect(screen.getByText(/"ranges":"1–3, 120","count":4,"total":300/)).toBeTruthy();
     fireEvent.click(screen.getByText(/checklistTask.continue/));
     const prompt = onRunPrompt.mock.calls[0]![0] as string;
+    expect(onRunPrompt.mock.calls[0]![1]).toEqual({ checklist: true });
     expect(prompt).toContain("Cap");
     expect(prompt).toMatch(/1 of 2 items are already in the record/);
   });
@@ -57,7 +58,7 @@ describe("the checklist task strip (46.0)", () => {
       <ChecklistTaskStrip path="/d.pdf" revision={0} totalPages={3} busy pagesRead={() => []} onRunPrompt={() => {}} />,
     );
     expect(container.textContent).toBe("");
-    act(() => void startChecklistTask("/d.pdf", playbook, "en", 10));
+    act(() => void startChecklistTask("/d.pdf", playbook, "en"));
     rerender(<ChecklistTaskStrip path="/d.pdf" revision={1} totalPages={3} busy pagesRead={() => []} onRunPrompt={() => {}} />);
     expect((screen.getByText(/checklistTask.continue/).closest("button") as HTMLButtonElement).disabled).toBe(true);
   });
