@@ -53,6 +53,7 @@ import { fileStamp } from "../lib/file-stamp";
 import type { LoadedDocument } from "../lib/types";
 import type { LoadProgress } from "../lib/load-progress";
 import { PreviewPane } from "../lazy-panels";
+import { flushBeforeExit, registerExitFlush } from "../lib/exit-flush";
 
 /** How long closing waits for the stores to save (it was 750 ms; v25 B-07). */
 const CLOSE_FLUSH_MS = 3_000;
@@ -194,6 +195,8 @@ export function useWorkbench(): Workbench {
   const closeWarnedAtRef = useRef(0);
   const closeToastRef = useRef<() => void>(() => {});
   closeToastRef.current = () => showToast(t("toast.closeUnsaved"), "error");
+  const updateToastRef = useRef<() => void>(() => {});
+  updateToastRef.current = () => showToast(t("toast.updateUnsaved"), "error");
   /** Encrypted PDFs the reader unlocked this session: their exports are not encrypted (v31 R-14). */
   const unlockedPathsRef = useRef(new Set<string>());
   const chatHydrateRef = useRef<{ path: string; messages: PageWiseUIMessage[] } | null>(null);
@@ -282,13 +285,11 @@ export function useWorkbench(): Workbench {
     };
   }, [document?.path, agent.messages.list]);
 
-  useEffect(() => {
-    let unlisten: (() => void) | undefined;
-    let cancelled = false;
-    void (async () => {
-      const win = getCurrentWindow();
-      const fn = await win.onCloseRequested(async (event) => {
-        event.preventDefault();
+  // Stop and save before the app goes away: a window close, or an in-place
+  // update's restart (exit-flush.ts). True once nothing is left unsaved.
+  useEffect(
+    () =>
+      registerExitFlush(async (reason) => {
         try {
           agent.run.stop();
           await Promise.race([
@@ -302,13 +303,28 @@ export function useWorkbench(): Workbench {
             new Promise((resolve) => setTimeout(resolve, CLOSE_FLUSH_MS)),
           ]);
         } catch (e) {
-          if (import.meta.env.DEV) console.warn("[session] flush on close failed", e);
+          if (import.meta.env.DEV) console.warn("[session] flush before exit failed", e);
         }
+        if (unsavedWrites().length === 0) return true;
+        if (reason === "update") updateToastRef.current();
+        return false;
+      }),
+    [],
+  );
+
+  useEffect(() => {
+    let unlisten: (() => void) | undefined;
+    let cancelled = false;
+    void (async () => {
+      const win = getCurrentWindow();
+      const fn = await win.onCloseRequested(async (event) => {
+        event.preventDefault();
+        const saved = await flushBeforeExit("close");
         // Writes still failing ("Not saved" in the header): the first close
         // says so and stays open; a second within a few seconds closes
         // (v25 B-07, checked in v31). There used to be no warning at all.
         const now = Date.now();
-        if (unsavedWrites().length > 0 && now - closeWarnedAtRef.current > CLOSE_AGAIN_MS) {
+        if (!saved && now - closeWarnedAtRef.current > CLOSE_AGAIN_MS) {
           closeWarnedAtRef.current = now;
           closeToastRef.current();
           return;

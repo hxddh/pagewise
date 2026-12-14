@@ -515,6 +515,7 @@
     "resumedAt": "Back at page {{page}}",
     "annotatedExported": "Wrote {{count}} annotations into the PDF copy",
     "closeUnsaved": "Some of your work is not saved yet. Close again to quit anyway.",
+    "updateUnsaved": "Some of your work is not saved yet, so the update waits. Try again once it is saved.",
     "updateAvailable": "PageWise {{version}} is available",
     "updateDownload": "Download",
     "updateInstall": "Install and restart",

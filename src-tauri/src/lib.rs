@@ -1443,6 +1443,7 @@ pub fn run() {
             read_file_range,
             set_recent_menu,
             app_update::app_update_supported,
+            app_update::app_update_download,
             app_update::app_update_install,
             write_text_file,
             export_annotated_pdf,
