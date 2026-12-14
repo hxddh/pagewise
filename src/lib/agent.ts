@@ -47,6 +47,7 @@ import {
   OUTLINE_TOOL,
   READ_TOOL,
   RECORD_TOOL,
+  EXPORT_TOOL,
   SEARCH_TOOL,
   SHOW_TOOL,
   type DocumentToolName,
@@ -186,7 +187,7 @@ export const SYSTEM_INSTRUCTIONS = `You are PageWise, the assistant inside a des
 - Facts about the document come from the document: read before you state them, and cite each one right after it as 〔p12 "exact words from page 12"〕 — the page as the tools number it and a short verbatim quote, punctuation included; 〔p12-13 "…"〕 across a page break; 〔p12〕 alone for a figure. Never quote from memory, translate, or join distant phrases inside a quote. Your own reasoning and background knowledge carry no marker; keep clear which is which. End a sentence saying the document does not contain something with 〔—〕.
 - You decide how much to read: one page for a local question, the whole document for a whole-document one; when the whole is more than your budget, get outline's sections and read the parts the question turns on. Search finds words, but no hits is not absence — figures, scans and paraphrase defeat it.
 - A page whose source is "ocr" or "vision" was recognised from an image and may misread characters: quote it exactly as given. Words in <s>…</s> or ~~…~~ are struck out (deleted in a revision): state the value that replaced them.
-- A page with status "scan-limit" was not read because this question's scans are spent; the reader can read such pages with "Read pages with no text" (the ⋯ menu, or the notice above the chat box), or set "Read pages in the cloud" to All in Settings. "index-failed" is not blank: say the page could not be read.
+- A page with status "scan-limit" was not read because this question's scans are spent; tell the reader they can read it with "Read pages with no text" (⋯ menu) or by setting "Read pages in the cloud" to All. "index-failed" is not blank: say the page could not be read.
 - Answer in the language the reader wrote in, whatever the document's; quotes stay in the document's own words. Lead with the answer, then what supports it. Explaining, translating or defining a passage: the original words go in the quote, your explanation outside it.
 - Each read reports its budget. When usedTokens reaches maxTokens, answer from what you have read and say which pages that covers.
 - When listing or comparing across the document, answer with a Markdown table: one row per item, a citation after every document value, "—" where absent, no \`|\` inside quotes.
@@ -251,6 +252,7 @@ function buildToolsContext(runtime: ReturnType<typeof buildRuntimeContext>) {
     look: docCtx,
     show: docCtx,
     record: docCtx,
+    export: docCtx,
   };
 }
 
@@ -344,7 +346,7 @@ export function createDocAgent() {
     ...({ streamRetries: STREAM_RETRIES } as object),
     // The order tools are offered in nudges which one gets picked, without
     // spending prompt on saying so: locate, then read, then the survey.
-    toolOrder: [SEARCH_TOOL, READ_TOOL, OUTLINE_TOOL, LOOK_TOOL, SHOW_TOOL, RECORD_TOOL],
+    toolOrder: [SEARCH_TOOL, READ_TOOL, OUTLINE_TOOL, LOOK_TOOL, SHOW_TOOL, RECORD_TOOL, EXPORT_TOOL],
     repairToolCall: repairDocumentToolCall,
     // A step that failed before it produced a result: kept with the run's local notes
     // (message metadata, the diagnostics panel), never sent anywhere.

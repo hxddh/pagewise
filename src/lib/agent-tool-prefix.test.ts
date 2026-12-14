@@ -49,10 +49,16 @@ const PROMPT_PREFIX_DIGESTS: Record<string, string> = {
   // it); `record` takes op `withdraw` to strike out the assistant's own entry.
   // Paid for by shorter param prose in both.
   search: "8qo6yWuLd_WzlC5YOj6hDL5NQaXAZvnzxFjwl_OISes",
-  outline: "DywJ_jYodeNl-OiTCOx8lwAgPt5COZ4F1wed9S3-dpY",
-  look: "I3hQWnrFiyMNDOGyqQtoZ6iJ072e5zpCoj63fTxsWgU",
+  // 46.0: the seventh tool, `export`, paid for inside the 9,000 B gate by
+  // shorter prose: outline's param descriptions (the tool description no
+  // longer repeats them), look's crop box said once, and a shorter scan-limit
+  // line in the system prompt. A one-time cache miss for every reader, as any
+  // change to the tool set is.
+  outline: "yx7Ycl2K5MbuCALPt3C7uHy8FKR_3-qAg7vvbZF67EY",
+  look: "yJaGBhjzI16QKWKadFVya8B1KJ7Dw-p1CDPQgEDsEu8",
   show: "0ln4KPHZ4trLc3rraeUuLk3Y1xKus07ATrkXx4Mtg9o",
   record: "OI-Vm6BPK7Mt1gq9-SRgKb1AZ3BFvPF0DVMKeBbk1bA",
+  export: "ut0aHi90GP6KxB4ybATpzEmVCDUx-iX7TYY0XLsz3Hc",
 };
 
 /**

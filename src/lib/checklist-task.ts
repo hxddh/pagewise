@@ -1,0 +1,166 @@
+import { buildPlaybookPrompt, localizedItem, type Playbook, type PlaybookItem } from "./playbooks";
+import type { Finding } from "./finding-store";
+
+/**
+ * A checklist run as a task (46.0).
+ *
+ * Until 45 a checklist was one prompt: the run went through as many items as
+ * its steps allowed, and when they ran out the items it had not reached were
+ * simply not done, with nothing to say which. Now the run is a task the
+ * Record panel keeps for the document: each item's state is read from the
+ * record (the assistant records every item under its key), so the panel can
+ * say "5 of 8 items" and what was read, and "Continue" sends the same
+ * checklist again with only the items still open. Stopping a run is pausing
+ * the task; Continue picks it up.
+ *
+ * Kept in memory for the session: the record itself is what persists, and a
+ * checklist run again after a restart starts from what the record already has.
+ */
+export interface ChecklistTask {
+  path: string;
+  playbook: Playbook;
+  locale: string;
+  /** The sends that run it: a launch and each Continue. */
+  runs: ChecklistRun[];
+}
+
+/**
+ * One send of the checklist: when it went, and the answer it was steered
+ * into if a run was already going (the prompt then joins that answer instead
+ * of starting one). Without `into`, its answer is the first to start after `at`.
+ */
+export interface ChecklistRun {
+  at: number;
+  into?: string;
+}
+
+/**
+ * - `done`: the record has an entry for the item.
+ * - `absent`: its entry says the document does not cover it (`verdict: "missing"`).
+ * - `open`: nothing recorded yet.
+ */
+export type ItemState = "done" | "absent" | "open";
+
+export interface ChecklistProgress {
+  items: Array<{ item: PlaybookItem; label: string; state: ItemState }>;
+  done: number;
+  absent: number;
+  open: number;
+  total: number;
+}
+
+const tasks = new Map<string, ChecklistTask>();
+const listeners = new Set<() => void>();
+
+function changed(): void {
+  for (const l of listeners) l();
+}
+
+export function startChecklistTask(path: string, playbook: Playbook, locale: string): ChecklistTask {
+  const task: ChecklistTask = { path, playbook, locale, runs: [] };
+  tasks.set(path, task);
+  changed();
+  return task;
+}
+
+export function checklistTask(path: string): ChecklistTask | null {
+  return tasks.get(path) ?? null;
+}
+
+/** Note a send of the document's checklist task, if it has one. */
+export function claimChecklistRun(path: string, run: ChecklistRun): void {
+  const task = tasks.get(path);
+  if (!task) return;
+  tasks.set(path, { ...task, runs: [...task.runs, run] });
+  changed();
+}
+
+/**
+ * The answers that ran the task: each run's steered-into answer, or else the
+ * first answer that started after it was sent. Questions asked in between
+ * are not the task's, so what they read is not counted as covered.
+ */
+export function checklistAnswerIds(
+  task: ChecklistTask,
+  answers: ReadonlyArray<{ id: string; startedAt?: number }>,
+): Set<string> {
+  const ids = new Set<string>();
+  for (const run of task.runs) {
+    const id = run.into ?? answers.find((a) => (a.startedAt ?? -1) >= run.at)?.id;
+    if (id) ids.add(id);
+  }
+  return ids;
+}
+
+export function endChecklistTask(path: string): void {
+  if (tasks.delete(path)) changed();
+}
+
+export function subscribeChecklistTasks(listener: () => void): () => void {
+  listeners.add(listener);
+  return () => listeners.delete(listener);
+}
+
+const norm = (s: string | undefined) => (s ?? "").trim().toLowerCase();
+
+/**
+ * Each item's state, from the document's active (not struck, not replaced)
+ * entries, matched by key in either language. A key two items share (the same
+ * field under two headings) also needs the entry's group to match. With the
+ * open file's `stamp`, an entry written against an older version of the file
+ * does not count: it is to be rechecked (finding-trust.ts), so its item stays open.
+ */
+export function checklistProgress(task: ChecklistTask, findings: readonly Finding[], stamp = ""): ChecklistProgress {
+  const byKey = new Map<string, Finding[]>();
+  for (const f of findings) {
+    if (f.struck || !f.key || (stamp && f.stamp !== stamp)) continue;
+    const k = norm(f.key);
+    byKey.set(k, [...(byKey.get(k) ?? []), f]);
+  }
+  const keysOf = (item: PlaybookItem) => [...new Set([item.key, item.keyZh].filter(Boolean).map(norm))];
+  const keyUses = new Map<string, number>();
+  for (const item of task.playbook.items) for (const k of keysOf(item)) keyUses.set(k, (keyUses.get(k) ?? 0) + 1);
+  const items = task.playbook.items.map((item) => {
+    const groups = new Set([item.group, item.groupZh].filter(Boolean).map(norm));
+    const entries = keysOf(item).flatMap((k) => {
+      const found = byKey.get(k) ?? [];
+      return (keyUses.get(k) ?? 0) > 1 ? found.filter((f) => groups.has(norm(f.group))) : found;
+    });
+    const state: ItemState =
+      entries.length === 0 ? "open" : entries.every((f) => f.verdict === "missing") ? "absent" : "done";
+    return { item, label: localizedItem(item, task.locale).label, state };
+  });
+  const count = (s: ItemState) => items.filter((i) => i.state === s).length;
+  return { items, done: count("done"), absent: count("absent"), open: count("open"), total: items.length };
+}
+
+/** The pages read by the task's runs, as ranges ("1–120, 140"), and how many. */
+export function pagesCovered(pages: Iterable<number>): { count: number; ranges: string } {
+  const sorted = [...new Set(pages)].filter((p) => p > 0).sort((a, b) => a - b);
+  const ranges: string[] = [];
+  for (let i = 0; i < sorted.length; ) {
+    let j = i;
+    while (j + 1 < sorted.length && sorted[j + 1] === sorted[j]! + 1) j += 1;
+    ranges.push(i === j ? String(sorted[i]) : `${sorted[i]}–${sorted[j]}`);
+    i = j + 1;
+  }
+  return { count: sorted.length, ranges: ranges.join(", ") };
+}
+
+/**
+ * The same checklist with only the open items, and what is already recorded
+ * named so it is not redone; asks for the run to end on what it covered.
+ */
+export function continuePrompt(task: ChecklistTask, progress: ChecklistProgress): string {
+  const open = progress.items.filter((i) => i.state === "open").map((i) => i.item);
+  const base = buildPlaybookPrompt({ ...task.playbook, items: open }, task.locale);
+  const zh = task.locale === "zh-CN";
+  const recorded = progress.total - progress.open;
+  const head = zh
+    ? `继续核查清单：${progress.total} 项中已有 ${recorded} 项写入记录，不要重做。只核查下列剩余项。`
+    : `Continuing the checklist: ${recorded} of ${progress.total} items are already in the record; do not redo them. Check only the items below.`;
+  const tail = zh
+    ? "结束时说明本次读了哪些页，以及哪些项仍没有结论。"
+    : "End by saying which pages this run read and which items still have no conclusion.";
+  return `${head}\n\n${base}\n${tail}`;
+}

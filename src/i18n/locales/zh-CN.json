@@ -186,6 +186,9 @@
     "errorUnknown": "发生未知错误",
     "activityReadRange": "正在阅读页面…",
     "activityIndex": "正在扫描文档结构…",
+    "activityExport": "等你选择保存位置…",
+    "activitySectionMap": "正在概括各节…",
+    "activitySectionMapProgress": "正在概括各节 {{done}}/{{total}}…",
     "activitySearch": "正在搜索文档…",
     "activityWorking": "处理中…",
     "activityThinking": "思考中…",
@@ -194,6 +197,11 @@
     "toolSearch": "已搜索“{{query}}”",
     "toolListRecord": "已列出记录",
     "toolIndex": "已浏览文档",
+    "toolExportReport": "提供了报告文件",
+    "toolExportPdf": "提供了带标注的 PDF 副本",
+    "toolSectionMap": "读了各节概要",
+    "toolSectionMapBuilt": "用快速模型概括了 {{count}} 节",
+    "toolSectionMapBuilt_plural": "用快速模型概括了 {{count}} 节",
     "toolWorking": "已调用工具",
     "toolsSummarySearch": "已搜索 {{count}} 次",
     "toolsSummaryRead": "已读取 {{count}} 次",
@@ -778,5 +786,16 @@
     "chatEmpty": "还没有对话。",
     "busy": "请等回答结束。",
     "includeText": "附上文档全文"
+  },
+  "checklistTask": {
+    "title": "核查清单：{{name}}",
+    "items": "{{done}}/{{total}} 项",
+    "dismiss": "结束这份清单",
+    "pagesRead": "已读第 {{ranges}} 页（共 {{total}} 页中的 {{count}} 页）",
+    "nothingRead": "还没有读页",
+    "absent": "{{count}} 项文档未提及",
+    "open": "未完成：{{items}}",
+    "continue": "继续剩下的 {{count}} 项",
+    "continue_plural": "继续剩下的 {{count}} 项"
   }
 }

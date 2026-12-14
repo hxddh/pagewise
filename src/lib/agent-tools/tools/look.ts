@@ -136,9 +136,9 @@ export function createLookTool(
       selection: z.boolean().optional().describe("The region the reader boxed on this page"),
       crop: z
         .tuple([z.number().min(0).max(1000), z.number().min(0).max(1000), z.number().min(0).max(1000), z.number().min(0).max(1000)])
-        .optional()
-        .describe("Optional zoom box `[x0, y0, x1, y1]` in 0–1000 top-left page coordinates"),
-      question: z.string().optional().describe("What to look for (used when a separate vision model looks)"),
+        // The box's form is in the description (46.0: said once, not twice, for the prefix budget).
+        .optional(),
+      question: z.string().optional().describe("What to look for"),
     }),
     contextSchema: R.docToolContextSchema,
     toModelOutput: lookToModelOutput,

@@ -45,6 +45,9 @@ import { useFindingPlacement } from "../hooks/useFindingPlacement";
 import { trustNeedsReader, trustOf, type Trust } from "../lib/finding-trust";
 import { findingsToCsv, findingsToJson } from "../lib/playbooks";
 import { PlaybookBar } from "./PlaybookBar";
+import { ChecklistTaskStrip } from "./ChecklistTaskStrip";
+
+const noPages = () => [];
 import { saveTextFile } from "../lib/save-markdown";
 import { Button } from "./ui/Button";
 import { AnchoredMenu } from "./AnchoredMenu";
@@ -52,6 +55,7 @@ import { ListRow } from "./ui/ListRow";
 import { EmptyState } from "./EmptyState";
 import { Input } from "./ui/Field";
 import { Markdown } from "./Markdown";
+import type { ChecklistTask } from "../lib/checklist-task";
 
 interface RecordPanelProps {
   path: string;
@@ -77,7 +81,11 @@ interface RecordPanelProps {
    */
   hasMessage?: (messageId: string) => boolean;
   /** Dispatch a structured Playbook or Draft-from-Record prompt to Chat (42.0). */
-  onRunPrompt?: (prompt: string) => void;
+  onRunPrompt?: (prompt: string, opts?: { checklist?: boolean }) => void;
+  /** A run is going (46.0): a checklist task's Continue waits for it. */
+  busy?: boolean;
+  /** Pages the answers since a time read: what a checklist task covered (46.0). */
+  pagesRead?: (task: ChecklistTask) => number[];
 }
 
 type RecordFilterMode = "all" | "check" | "risk" | "confirmed";
@@ -262,6 +270,8 @@ export const RecordPanel = memo(function RecordPanel({
   onRevealMessage,
   hasMessage,
   onRunPrompt,
+  busy = false,
+  pagesRead,
 }: RecordPanelProps) {
   const { t } = useI18n();
   const toast = useOptionalToast();
@@ -400,7 +410,18 @@ export const RecordPanel = memo(function RecordPanel({
 
   return (
     <div className="record-panel">
-      {onRunPrompt && <PlaybookBar hasEntries={activeList.length > 0} onRunPrompt={onRunPrompt} />}
+      {onRunPrompt && (
+        <ChecklistTaskStrip
+          path={path}
+          revision={revision}
+          totalPages={totalPages}
+          stamp={stamp}
+          busy={busy}
+          pagesRead={pagesRead ?? noPages}
+          onRunPrompt={onRunPrompt}
+        />
+      )}
+      {onRunPrompt && <PlaybookBar path={path} hasEntries={activeList.length > 0} onRunPrompt={onRunPrompt} />}
 
       {hasControls && (
         <div className="record-controls">

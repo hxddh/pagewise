@@ -48,8 +48,7 @@ export function createOutlineTool(
       description:
         "Document overview: the bookmark/section tree (title → page) when there is " +
         "one, the total length, table catalog, defined-term/override counts, and which pages " +
-        "are densest, unreadable, or carry figures, tables, links or marks. " +
-        "Use `filter`, `level`, or `pages` to drill into long bookmark trees.",
+        "are densest, unreadable, or carry figures, tables, links or marks.",
       inputSchema: z.object({
         previews: z
           .boolean()
@@ -63,24 +62,24 @@ export function createOutlineTool(
           .boolean()
           .optional()
           .describe(
-            "A one- or two-sentence summary of every section, with its pages: for a question about the whole of a long document. Built once with a model call per section, then kept for this document.",
+            "Each section's pages and 1–2 sentence summary, for whole-document questions; a model call per section the first time.",
           ),
         filter: z
           .string()
           .min(1)
           .optional()
-          .describe("Case-insensitive substring filter on bookmark titles (for >120 bookmarks)"),
+          .describe("Substring of bookmark titles"),
         level: z.coerce
           .number()
           .int()
           .min(1)
           .max(6)
           .optional()
-          .describe("Only include bookmarks up to this heading depth (e.g. 1 or 2)"),
+          .describe("Bookmarks up to this depth"),
         pages: z
           .union([z.number().int().min(1), z.string().min(1), z.array(z.coerce.number().int().min(1)).min(1)])
           .optional()
-          .describe('Only include bookmarks inside this page range, e.g. "100-200"'),
+          .describe('Bookmarks in this page range, e.g. "100-200"'),
       }),
       contextSchema: R.docToolContextSchema,
       // A generator: a section-map build takes up to a minute, and its progress is
@@ -179,6 +178,8 @@ export function createOutlineTool(
     const mapSource = { path, identity: doc.identity, stamp: doc.stamp, totalPages, pages, headings: rawBookmarks };
     let map: MappedSection[] | null = sectionMapFor(path, doc.identity, doc.stamp ?? "");
     let mapNote: string | undefined;
+    /** Model calls this call made for the map: shown to the reader as the step's own label (46.0). */
+    let mapCalls = 0;
     if (sections && !map && totalPages < MAP_MIN_PAGES) {
       mapNote = `No section map for a ${totalPages}-page document: read it instead.`;
     } else if (sections && (!map || mapTodo(mapSource, map).length > 0)) {
@@ -204,6 +205,7 @@ export function createOutlineTool(
           onProgress,
         );
         map = got.sections;
+        mapCalls = got.calls;
         const made = got.calls > 0 ? `Built now, ${got.calls} model calls; kept for this document.` : "";
         const left =
           got.missing > 0
@@ -269,6 +271,7 @@ export function createOutlineTool(
           }
         : {}),
       ...(!map?.length && mapNote ? { sectionMapNote: mapNote } : {}),
+      ...(mapCalls > 0 ? { sectionMapCalls: mapCalls } : {}),
       ...(pageLabelsNote ? { pageLabelsNote } : {}),
       // Tables must be read whole — a reflowed table merges neighbouring
       // numbers into one wrong number.

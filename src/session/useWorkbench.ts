@@ -1,4 +1,5 @@
 import type { ReactNode } from "react";
+import { registerExporter, type ExportOutcome } from "../lib/export-bridge";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { listen } from "@tauri-apps/api/event";
 import { getCurrentWindow } from "@tauri-apps/api/window";
@@ -99,8 +100,8 @@ export interface Workbench {
     clearChat: () => Promise<void>;
     exports: {
       chat: () => Promise<void>;
-      report: (options?: { includeText?: boolean }) => Promise<void>;
-      annotatedPdf: () => Promise<void>;
+      report: (options?: { includeText?: boolean }) => Promise<ExportOutcome>;
+      annotatedPdf: () => Promise<ExportOutcome>;
     };
     shell: {
       settingsOpen: boolean;
@@ -1009,9 +1010,9 @@ export function useWorkbench(): Workbench {
   }, [agent.messages.list, locale, revealAction, showToast, t]);
 
   const exportReport = useCallback(
-    async (options: { includeText?: boolean } = {}) => {
+    async (options: { includeText?: boolean } = {}): Promise<ExportOutcome> => {
       const doc = documentRef.current;
-      if (!doc) return;
+      if (!doc) return "unavailable";
       // Prewarm finding anchors BEFORE snapshotting `trustedFindings`: background
       // PDF annotation loading clears `placementCache`, and `checkCitation` does
       // not populate `placementCache` (41.0).
@@ -1034,7 +1035,7 @@ export function useWorkbench(): Workbench {
       if (marks) parts.push(marks.trimEnd());
       if (parts.length === 0) {
         showToast(t("toast.noFindings"), "error");
-        return;
+        return "nothing";
       }
       if (options.includeText) {
         parts.push(documentToMarkdown(doc, { includeMarks: false, locale }).trimEnd());
@@ -1043,17 +1044,20 @@ export function useWorkbench(): Workbench {
       const name = doc.name.replace(/\.[^.]+$/, "") + "-report.md";
       try {
         const savedPath = await saveMarkdownFileWithPath(md, name, t("dialog.markdownFilter"));
-        if (savedPath) showToast(t("toast.reportExported"), "success", revealAction(savedPath));
+        if (!savedPath) return "cancelled";
+        showToast(t("toast.reportExported"), "success", revealAction(savedPath));
+        return "saved";
       } catch {
         showToast(t("toast.exportFailed"), "error");
+        return "failed";
       }
     },
     [locale, revealAction, showToast, t],
   );
 
-  const exportAnnotatedPdf = useCallback(async () => {
+  const exportAnnotatedPdf = useCallback(async (): Promise<ExportOutcome> => {
     const doc = documentRef.current;
-    if (!doc || doc.kind !== "pdf") return;
+    if (!doc || doc.kind !== "pdf") return "unavailable";
     const labels: AnnotationLabels = {
       assistant: "PageWise",
       reader: t("annotations.reader"),
@@ -1076,7 +1080,7 @@ export function useWorkbench(): Workbench {
       const annotations = await evidenceAnnotations(doc.path, snapshotStamp, entries, getMarks(doc.path), labels);
       if (annotations.length === 0) {
         showToast(t("toast.annotatedNothing"), "error");
-        return;
+        return "nothing";
       }
       const name = doc.name.replace(/\.[^.]+$/, "") + "-annotated.pdf";
       const written = await saveAnnotatedPdfWithPath(
@@ -1086,19 +1090,29 @@ export function useWorkbench(): Workbench {
         t("dialog.pdfFilter"),
         snapshotStamp,
       );
-      if (written !== null) {
-        const unencrypted = unlockedPathsRef.current.has(doc.path);
-        showToast(
-          t(unencrypted ? "toast.annotatedExportedUnencrypted" : "toast.annotatedExported", { count: written.count }),
-          "success",
-          revealAction(written.path),
-        );
-      }
+      if (written === null) return "cancelled";
+      const unencrypted = unlockedPathsRef.current.has(doc.path);
+      showToast(
+        t(unencrypted ? "toast.annotatedExportedUnencrypted" : "toast.annotatedExported", { count: written.count }),
+        "success",
+        revealAction(written.path),
+      );
+      return "saved";
     } catch (e) {
       if (import.meta.env.DEV) console.warn("[export] annotated PDF failed", e);
       showToast(openErrorMessage(e, t) ?? t("toast.exportFailed"), "error");
+      return "failed";
     }
   }, [revealAction, showToast, t]);
+
+  // The assistant's `export` tool runs these same exports, save dialog and all (46.0).
+  useEffect(
+    () =>
+      registerExporter((kind, options) =>
+        kind === "report" ? exportReport(options) : exportAnnotatedPdf(),
+      ),
+    [exportReport, exportAnnotatedPdf],
+  );
 
   return {
     document: {

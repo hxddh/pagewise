@@ -547,6 +547,11 @@ button.pages-read-chip:hover
 .verify-strip-btn
 .verify-strip-btn:hover
 .verify-strip-quote
+.checklist-task
+.checklist-task-head
+.checklist-task-name
+.checklist-task-count
+.checklist-task-coverage, .checklist-task-open
 .record-playbook-bar
 .record-playbook-drawer
 .record-playbook-presets
