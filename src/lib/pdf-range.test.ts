@@ -44,7 +44,7 @@ vi.mock("@tauri-apps/api/core", () => ({
   },
 }));
 
-import { __resetPdfForTests, getPdfDocument, RANGE_READ_MIN_BYTES } from "./pdf";
+import { __resetPdfForTests, getPdfDocument, RANGE_READ_MAX_BYTES, RANGE_READ_MIN_BYTES } from "./pdf";
 
 const fakeDoc = () => ({ numPages: 1, loadingTask: { destroy: vi.fn() } });
 
@@ -114,6 +114,56 @@ describe("opening a large PDF", () => {
     const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
     await expect(getPdfDocument("/big.pdf")).resolves.toBe(doc);
     expect(invokeMock).toHaveBeenCalledWith("read_file_bytes", expect.anything());
+    warn.mockRestore();
+  });
+  it("reads a request over the per-call cap in pieces and hands it back whole", async () => {
+    invokeMock.mockImplementation(async (cmd: string, args: { start: number; end: number }) => {
+      if (cmd === "pdf_byte_length") return RANGE_READ_MAX_BYTES * 4;
+      if (cmd === "read_file_range") {
+        expect(args.end - args.start).toBeLessThanOrEqual(RANGE_READ_MAX_BYTES);
+        return new Uint8Array(args.end - args.start).fill(args.start === 0 ? 1 : 2).buffer;
+      }
+      throw new Error(`unexpected ${cmd}`);
+    });
+    let transport: FakeRangeTransport | undefined;
+    getDocumentMock.mockImplementation((init: { range?: FakeRangeTransport }) => {
+      transport = init.range;
+      return { promise: Promise.resolve(fakeDoc()), destroy: vi.fn() };
+    });
+    await getPdfDocument("/huge-page.pdf");
+    const end = RANGE_READ_MAX_BYTES + 10;
+    transport!.requestDataRange(0, end);
+    await vi.waitFor(() => expect(transport!.ranges).toHaveLength(1));
+    const [begin, chunk] = transport!.ranges[0]!;
+    expect(begin).toBe(0);
+    expect(chunk!.length).toBe(end);
+    expect([chunk![0], chunk![RANGE_READ_MAX_BYTES - 1], chunk![RANGE_READ_MAX_BYTES], chunk![end - 1]]).toEqual([1, 1, 2, 2]);
+    expect(invokeMock.mock.calls.filter(([cmd]) => cmd === "read_file_range")).toHaveLength(2);
+  });
+
+  it("drops a document whose range read fails after it opened, and reads it whole next time", async () => {
+    invokeMock.mockImplementation(async (cmd: string) => {
+      if (cmd === "pdf_byte_length") return RANGE_READ_MIN_BYTES * 2;
+      if (cmd === "read_file_range") throw new Error("the file changed");
+      if (cmd === "read_file_bytes") return [37, 80, 68, 70];
+      throw new Error(`unexpected ${cmd}`);
+    });
+    const whole = fakeDoc();
+    let transport: FakeRangeTransport | undefined;
+    const rangeTask = { promise: undefined as unknown, destroy: vi.fn(async () => {}) };
+    const opened = { numPages: 2, loadingTask: rangeTask };
+    rangeTask.promise = Promise.resolve(opened);
+    getDocumentMock.mockImplementation((init: { range?: FakeRangeTransport }) => {
+      if (!init.range) return { promise: Promise.resolve(whole) };
+      transport = init.range;
+      return rangeTask;
+    });
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+    await expect(getPdfDocument("/big.pdf")).resolves.toBe(opened);
+    transport!.requestDataRange(65536, 131072);
+    await vi.waitFor(() => expect(rangeTask.destroy).toHaveBeenCalled());
+    await expect(getPdfDocument("/big.pdf")).resolves.toBe(whole);
+    expect(getDocumentMock).toHaveBeenCalledTimes(2);
     warn.mockRestore();
   });
 });
