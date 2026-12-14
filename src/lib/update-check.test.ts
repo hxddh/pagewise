@@ -1,4 +1,5 @@
 // @vitest-environment jsdom
+import { registerExitFlush } from "./exit-flush";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 const invoke = vi.hoisted(() => vi.fn());
 const openUrl = vi.hoisted(() => vi.fn(async () => {}));
@@ -65,10 +66,29 @@ describe("getting a release (46.0)", () => {
     tauri.on = true;
   });
 
-  it("installs in place where the build can", async () => {
+  it("installs in place where the build can, once the work is saved", async () => {
+    const order: string[] = [];
+    invoke.mockImplementation(async (cmd: string) => {
+      order.push(cmd);
+      return cmd === "app_update_supported" ? true : undefined;
+    });
+    const unregister = registerExitFlush(async (reason) => {
+      order.push(`flush:${reason}`);
+      return true;
+    });
+    expect(await getRelease(release)).toBe("done");
+    unregister();
+    expect(invoke).toHaveBeenCalledWith("app_update_download", { version: "46.1.0" });
+    expect(order.slice(1)).toEqual(["app_update_download", "flush:update", "app_update_install"]);
+    expect(openUrl).not.toHaveBeenCalled();
+  });
+
+  it("does not install while some work is not saved, and keeps the offer", async () => {
     invoke.mockImplementation(async (cmd: string) => (cmd === "app_update_supported" ? true : undefined));
-    await getRelease(release);
-    expect(invoke).toHaveBeenCalledWith("app_update_install", { version: "46.1.0" });
+    const unregister = registerExitFlush(async () => false);
+    expect(await getRelease(release)).toBe("unsaved");
+    unregister();
+    expect(invoke).not.toHaveBeenCalledWith("app_update_install");
     expect(openUrl).not.toHaveBeenCalled();
   });
 

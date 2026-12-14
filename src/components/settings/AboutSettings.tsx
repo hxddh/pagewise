@@ -85,12 +85,13 @@ export function AboutSettings() {
                 onClick={() => {
                   const release = { version: update.version, url: update.url };
                   setUpdate({ status: "installing", version: update.version });
-                  // Restarts on success; on failure the release page opens and the offer stays.
-                  void getRelease(release).then(() =>
+                  // Restarts on success; on failure the release page opens and the
+                  // offer stays. Work not yet saved holds the install, to try again.
+                  void getRelease(release).then((outcome) =>
                     setUpdate({
                       ...release,
                       status: "available",
-                      inPlace: false,
+                      inPlace: outcome === "unsaved",
                     }),
                   );
                 }}

@@ -18,6 +18,7 @@
  */
 import { openUrl } from "@tauri-apps/plugin-opener";
 import { invokeCmd } from "./invoke-cmd";
+import { flushBeforeExit } from "./exit-flush";
 import { isTauriRuntime } from "./runtime";
 
 const REPO_URL = "https://github.com/hxddh/pagewise";
@@ -127,18 +128,34 @@ export async function canInstallInPlace(): Promise<boolean> {
 
 /**
  * Take the reader to `release`: installed in place and restarted where this
- * build can, else its release page. An install that fails (offline, a
+ * build can, else its release page. A download that fails (offline, a
  * signature that does not match, the manifest naming another version) opens
  * the page too, so the offer never just stops.
+ *
+ * Between the download and the install the app stops a running answer and
+ * saves (exit-flush.ts), as closing the window does: the install ends the
+ * process. While a write still fails nothing is installed, the reader is told,
+ * and the offer stays: `"unsaved"`.
  */
-export async function getRelease(release: Release): Promise<void> {
+export async function getRelease(release: Release): Promise<"unsaved" | "done"> {
   if (await canInstallInPlace()) {
+    let downloaded = false;
     try {
-      await invokeCmd("app_update_install", { version: release.version });
-      return;
+      await invokeCmd("app_update_download", { version: release.version });
+      downloaded = true;
     } catch {
       // Fall through to the page.
     }
+    if (downloaded) {
+      if (!(await flushBeforeExit("update"))) return "unsaved";
+      try {
+        await invokeCmd("app_update_install");
+        return "done";
+      } catch {
+        // Fall through to the page.
+      }
+    }
   }
   await openUrl(release.url).catch(() => {});
+  return "done";
 }

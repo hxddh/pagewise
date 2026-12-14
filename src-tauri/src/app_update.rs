@@ -43,12 +43,20 @@ pub fn app_update_supported() -> bool {
     cfg!(any(windows, target_os = "linux")) && pubkey().is_some()
 }
 
-/// Download the release the reader was offered, check its signature, install
-/// it and restart. `version` is the one the offer named: if the update
-/// manifest now names another, nothing is installed and the offer's link is
-/// the way instead.
+/// The release downloaded and checked, waiting for the app to save before it
+/// is installed: `app_update_download` fills it, `app_update_install` takes it.
+#[cfg(any(windows, target_os = "linux"))]
+static STAGED: std::sync::Mutex<Option<(tauri_plugin_updater::Update, Vec<u8>)>> =
+    std::sync::Mutex::new(None);
+
+/// Download the release the reader was offered and check its signature,
+/// without installing it. `version` is the one the offer named: if the
+/// update manifest now names another, nothing is downloaded and the offer's
+/// link is the way instead. Installing is a second step (`app_update_install`)
+/// so the app can stop a running answer and save first: the Windows installer
+/// ends the process, and a restart does not pass through the window's close.
 #[tauri::command]
-pub async fn app_update_install(app: tauri::AppHandle, version: String) -> Result<(), String> {
+pub async fn app_update_download(app: tauri::AppHandle, version: String) -> Result<(), String> {
     #[cfg(any(windows, target_os = "linux"))]
     {
         use tauri_plugin_updater::UpdaterExt;
@@ -68,15 +76,37 @@ pub async fn app_update_install(app: tauri::AppHandle, version: String) -> Resul
                 update.version
             ));
         }
-        update
-            .download_and_install(|_, _| {}, || {})
+        let bytes = update
+            .download(|_, _| {}, || {})
             .await
             .map_err(|e| e.to_string())?;
-        app.restart();
+        *STAGED.lock().map_err(|e| e.to_string())? = Some((update, bytes));
+        Ok(())
     }
     #[cfg(not(any(windows, target_os = "linux")))]
     {
         let _ = (app, version);
+        Err("This platform updates from the release page".into())
+    }
+}
+
+/// Install the release `app_update_download` staged and restart into it.
+/// The app calls this only once its work is saved (exit-flush.ts).
+#[tauri::command]
+pub fn app_update_install(app: tauri::AppHandle) -> Result<(), String> {
+    #[cfg(any(windows, target_os = "linux"))]
+    {
+        let (update, bytes) = STAGED
+            .lock()
+            .map_err(|e| e.to_string())?
+            .take()
+            .ok_or_else(|| "No release has been downloaded".to_string())?;
+        update.install(bytes).map_err(|e| e.to_string())?;
+        app.restart();
+    }
+    #[cfg(not(any(windows, target_os = "linux")))]
+    {
+        let _ = app;
         Err("This platform updates from the release page".into())
     }
 }
