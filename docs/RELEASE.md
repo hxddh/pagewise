@@ -102,11 +102,45 @@ What it does **not** do is remove the prompt. Only notarization does, and its re
 
 Until then, the README's install section is the user-facing instruction, and it is the place to keep current: the "damaged" wording, the one-line `xattr -dr com.apple.quarantine` fix, and the macOS 15 change to the manual bypass are all recorded there.
 
+### In-place updates (46.0)
+
+On Windows and Linux PageWise can install a newer release itself
+(`src-tauri/src/app_update.rs`). It downloads the installer, checks its
+signature against a public key compiled into the build, and restarts. macOS
+keeps the link to the release page until it is notarized (below). The code
+and the workflow are in place, but **nothing happens until the owner sets the
+key**. Until then every build offers the link, as before.
+
+The key is a Tauri updater key (minisign). It is unrelated to Apple or Windows
+code signing and costs nothing. Once, on the owner's own computer:
+
+1. `npx tauri signer generate -w ~/.tauri/pagewise.key` and choose a password.
+   Keep the private key file and its password safe: an installer is trusted
+   only if it is signed with them. If the key is lost, the builds that hold the
+   old public key can no longer update in place, and those readers must
+   download the next release by hand.
+2. Repository secrets: `TAURI_SIGNING_PRIVATE_KEY` (the contents of
+   `~/.tauri/pagewise.key`) and `TAURI_SIGNING_PRIVATE_KEY_PASSWORD`.
+3. Repository variable, not a secret, since it is public:
+   `PAGEWISE_UPDATER_PUBKEY` (the contents of `~/.tauri/pagewise.key.pub`).
+
+With all three set, the Windows and Linux builds of the next release
+are signed and compiled to check signatures. The release then carries `.sig`
+files beside the `.exe`, `.msi`, `.AppImage` and `.deb`, and a `latest.json`
+(`scripts/updater-manifest.mjs`), which is what
+`releases/latest/download/latest.json` serves to the updater.
+`requireSignedVersion` is on, so an old installer offered under a newer
+version number is refused.
+
+The first release built with the key still has to be installed by hand. From
+then on, its readers are offered "Install and restart". Readers on 45 and
+earlier keep the link.
+
 ### Signing roadmap
 
 Nothing below is configured; it is the list of what would be, so the work is
-a known size when the certificates exist. No secret named here is set today,
-and `release.yml` passes none to the build.
+a known size when the certificates exist. No secret named here is set today.
+(The updater key above is separate.)
 
 **macOS — Developer ID + notarization.** Needs an Apple Developer Program
 membership (USD 99/year) and a `Developer ID Application` certificate. Then:

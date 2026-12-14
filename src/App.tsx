@@ -5,8 +5,7 @@ import { subscribeStoreProblem, subscribeStoreUnreadable, subscribeWriteHealth }
 import { BACKED_UP_STORES, restoreStoreFile } from "./lib/atomic-store";
 import { useWorkbench } from "./session/useWorkbench";
 import { useI18n } from "./i18n";
-import { openUrl } from "@tauri-apps/plugin-opener";
-import { markReleaseOffered, releaseToOffer } from "./lib/update-check";
+import { canInstallInPlace, getRelease, markReleaseOffered, releaseToOffer } from "./lib/update-check";
 import { resolveAppVersion } from "./lib/app-version";
 import { isTauriRuntime } from "./lib/runtime";
 import { DropOverlay } from "./components/DropOverlay";
@@ -44,6 +43,8 @@ import { isOverlayOpen, isTypingTarget } from "./lib/shortcut-guards";
 import { useDraftSeed } from "./hooks/useDraftSeed";
 import { useChatSend } from "./hooks/useChatSend";
 import { useNativeMenu } from "./hooks/useNativeMenu";
+import { useRecentMenu } from "./hooks/useRecentMenu";
+import { useRunAttention } from "./hooks/useRunAttention";
 import { buildSmartStarters } from "./lib/smart-starters";
 import { marginReplyFor } from "./features/preview/margin-reply";
 import { useRevealSettledAnswer } from "./features/preview/reveal-settled-answer";
@@ -266,11 +267,13 @@ function AppContent() {
       void (async () => {
         const release = await releaseToOffer(await resolveAppVersion());
         if (!release || cancelled) return;
+        const inPlace = await canInstallInPlace();
+        if (cancelled) return;
         showToast(t("toast.updateAvailable", { version: release.version }), "default", {
-          label: t("toast.updateDownload"),
+          label: t(inPlace ? "toast.updateInstall" : "toast.updateDownload"),
           onClick: () => {
             markReleaseOffered(release.version);
-            void openUrl(release.url).catch(() => {});
+            void getRelease(release);
           },
           // Stays until answered; closed unanswered, it comes back with the next check (v31.1).
           onDismiss: () => markReleaseOffered(release.version),
@@ -499,6 +502,9 @@ function AppContent() {
 
   // The macOS menu bar runs the same commands (v34; src-tauri/src/app_menu.rs).
   useNativeMenu({ commands, openPalette: () => setPaletteOpen(true), openLibrary: overlays.toggleLibrary });
+  useRecentMenu(s.library.recentFiles, (path) => void s.library.openPath(path));
+  // The Dock icon / taskbar button shows a run (46.0).
+  useRunAttention(agentBusy);
 
 
   // Global composer focus shortcuts (29.0): ⌘L / Ctrl+L anywhere, or `/` when

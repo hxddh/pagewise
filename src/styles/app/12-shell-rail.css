@@ -514,6 +514,7 @@
 
 :root[data-material="on"] .chat-column,
 :root[data-material="on"] .library-drawer,
+:root[data-material="on"] .thumb-sidebar,
 :root[data-material="on"] .preview-toolbar {
   background: color-mix(in srgb, var(--bg-surface) 72%, transparent);
 }

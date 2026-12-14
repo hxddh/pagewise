@@ -1,6 +1,14 @@
 // @vitest-environment jsdom
+import { registerExitFlush } from "./exit-flush";
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { isNewerSemver, markReleaseOffered, newerRelease, releaseToOffer } from "./update-check";
+const invoke = vi.hoisted(() => vi.fn());
+const openUrl = vi.hoisted(() => vi.fn(async () => {}));
+const tauri = vi.hoisted(() => ({ on: false }));
+vi.mock("./invoke-cmd", () => ({ invokeCmd: invoke }));
+vi.mock("@tauri-apps/plugin-opener", () => ({ openUrl }));
+vi.mock("./runtime", () => ({ isTauriRuntime: () => tauri.on }));
+
+import { getRelease, isNewerSemver, markReleaseOffered, newerRelease, releaseToOffer } from "./update-check";
 
 const latest = (tag: string, url = `https://github.com/hxddh/pagewise/releases/tag/${tag}`) =>
   vi.fn(async () => new Response(JSON.stringify({ tag_name: tag, html_url: url }), { status: 200 })) as unknown as typeof fetch;
@@ -47,5 +55,54 @@ describe("checking for a newer PageWise (v31 E8)", () => {
       throw new TypeError("Failed to fetch");
     }) as unknown as typeof fetch;
     expect(await releaseToOffer("30.1.0", t0 + 3 * DAY, offline)).toBeNull();
+  });
+});
+
+describe("getting a release (46.0)", () => {
+  const release = { version: "46.1.0", url: "https://github.com/hxddh/pagewise/releases/tag/v46.1.0" };
+  beforeEach(() => {
+    invoke.mockReset();
+    openUrl.mockClear();
+    tauri.on = true;
+  });
+
+  it("installs in place where the build can, once the work is saved", async () => {
+    const order: string[] = [];
+    invoke.mockImplementation(async (cmd: string) => {
+      order.push(cmd);
+      return cmd === "app_update_supported" ? true : undefined;
+    });
+    const unregister = registerExitFlush(async (reason) => {
+      order.push(`flush:${reason}`);
+      return true;
+    });
+    expect(await getRelease(release)).toBe("done");
+    unregister();
+    expect(invoke).toHaveBeenCalledWith("app_update_download", { version: "46.1.0" });
+    expect(order.slice(1)).toEqual(["app_update_download", "flush:update", "app_update_install"]);
+    expect(openUrl).not.toHaveBeenCalled();
+  });
+
+  it("does not install while some work is not saved, and keeps the offer", async () => {
+    invoke.mockImplementation(async (cmd: string) => (cmd === "app_update_supported" ? true : undefined));
+    const unregister = registerExitFlush(async () => false);
+    expect(await getRelease(release)).toBe("unsaved");
+    unregister();
+    expect(invoke).not.toHaveBeenCalledWith("app_update_install");
+    expect(openUrl).not.toHaveBeenCalled();
+  });
+
+  it("opens the release page where it cannot, or when the install fails", async () => {
+    invoke.mockImplementation(async () => false);
+    await getRelease(release);
+    expect(openUrl).toHaveBeenCalledWith(release.url);
+
+    openUrl.mockClear();
+    invoke.mockImplementation(async (cmd: string) => {
+      if (cmd === "app_update_supported") return true;
+      throw new Error("signature mismatch");
+    });
+    await getRelease(release);
+    expect(openUrl).toHaveBeenCalledWith(release.url);
   });
 });

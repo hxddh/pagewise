@@ -3,6 +3,9 @@
 .app.v3 .preview-toolbar-slim {
   height: 36px;
   padding: 0 var(--space-lg);
+  /* Clear of the traffic lights (46.0): the shorthand above dropped the
+     .preview-toolbar inset, so on a Mac the first control sat under them. */
+  padding-left: calc(var(--space-lg) + var(--titlebar-inset));
   gap: var(--space-lg);
   background: color-mix(in srgb, var(--bg-panel) 88%, transparent);
   backdrop-filter: blur(14px);
@@ -36,7 +39,7 @@
  * configuration up, so nothing near the threshold is being cut fine.
  */
 @container preview-toolbar (max-width: 960px) { .toolbar-page-section { max-width: 96px; } }
-@container preview-toolbar (max-width: 920px) { .app.v3 .preview-toolbar-slim { gap: var(--space-sm); padding: 0 var(--space-md); } }
+@container preview-toolbar (max-width: 920px) { .app.v3 .preview-toolbar-slim { gap: var(--space-sm); padding: 0 var(--space-md); padding-left: calc(var(--space-md) + var(--titlebar-inset)); } }
 @container preview-toolbar (max-width: 820px) { .toolbar-page-section { display: none; } }
 @container preview-toolbar (max-width: 360px) { .preview-filename { display: none; } }
 

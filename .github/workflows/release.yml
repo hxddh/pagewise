@@ -184,12 +184,28 @@ jobs:
       - name: Sync version manifests
         run: npm run version:sync
 
-      # No Tauri updater signing key here: there is no updater plugin and
-      # `createUpdaterArtifacts` is off, so nothing reads it, and a secret in a
-      # step's env that nothing needs is only exposure (v42 review). Code
-      # signing, when it comes, is docs/RELEASE.md "Signing roadmap".
+      # In-place updates on Windows and Linux (46.0, src-tauri/src/app_update.rs).
+      # With the signing key (secret) and its public half (repository variable)
+      # both set, the installers are signed and the app is built to check them;
+      # with either missing, neither happens and the release is as before. The
+      # key reaches only the Windows and Linux builds: macOS updates from the
+      # release page until it is notarized, so a secret there would be only
+      # exposure (v42 review). docs/RELEASE.md "In-place updates".
       - name: Build
-        run: npm run tauri build -- --bundles ${{ matrix.bundles }} ${{ matrix.args }}
+        shell: bash
+        env:
+          TAURI_SIGNING_PRIVATE_KEY: ${{ matrix.os != 'macos-latest' && secrets.TAURI_SIGNING_PRIVATE_KEY || '' }}
+          TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ matrix.os != 'macos-latest' && secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD || '' }}
+          PAGEWISE_UPDATER_PUBKEY: ${{ matrix.os != 'macos-latest' && vars.PAGEWISE_UPDATER_PUBKEY || '' }}
+        run: |
+          signed=()
+          if [ -n "$TAURI_SIGNING_PRIVATE_KEY" ] && [ -n "$PAGEWISE_UPDATER_PUBKEY" ]; then
+            signed=(--config '{"bundle":{"createUpdaterArtifacts":true}}')
+            echo "Signing installers for in-place updates"
+          else
+            unset TAURI_SIGNING_PRIVATE_KEY TAURI_SIGNING_PRIVATE_KEY_PASSWORD PAGEWISE_UPDATER_PUBKEY
+          fi
+          npm run tauri build -- --bundles ${{ matrix.bundles }} ${{ matrix.args }} "${signed[@]}"
 
       - name: Verify the local-OCR runtime is in the bundle
         # Without it scans are not read on this computer at all (v31: there is
@@ -222,9 +238,12 @@ jobs:
           # universal macOS build), so bundles land under target/release.
           for bundle in src-tauri/target/release/bundle; do
             [ -d "$bundle" ] || continue
+            # The .sig files exist only for a signed build (46.0).
             for f in "$bundle"/dmg/*.dmg "$bundle"/msi/*.msi \
                      "$bundle"/nsis/*.exe "$bundle"/deb/*.deb \
-                     "$bundle"/appimage/*.AppImage; do
+                     "$bundle"/appimage/*.AppImage \
+                     "$bundle"/msi/*.msi.sig "$bundle"/nsis/*.exe.sig \
+                     "$bundle"/deb/*.deb.sig "$bundle"/appimage/*.AppImage.sig; do
               cp "$f" release-artifacts/
             done
             # A raw .app directory cannot be a release asset; tar keeps its
@@ -278,6 +297,16 @@ jobs:
             echo "::error::Every platform build failed — nothing to release"
             exit 1
           fi
+
+      - name: Update manifest
+        # latest.json for in-place updates (46.0): written only when the
+        # Windows or Linux installers were signed.
+        env:
+          TAG: ${{ needs.prepare.outputs.tag }}
+        run: |
+          node scripts/updater-manifest.mjs release-assets "$TAG" > latest.json
+          if [ -s latest.json ]; then mv latest.json release-assets/; else rm latest.json; fi
+          ls -la release-assets/
 
       - name: Create GitHub Release
         uses: softprops/action-gh-release@88b783939ccdbabad21b9a37510aed7fad5f2e60 # v3.0.5

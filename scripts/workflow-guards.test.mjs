@@ -33,8 +33,16 @@ describe("supply chain (v42)", () => {
     expect(workflow(file.replace(/\.yml$/, ""))).not.toMatch(/curl[^\n|]*\|\s*(?:sudo\s+)?(?:ba)?sh\b/);
   });
 
-  it("gives the release build no signing secret nothing reads", () => {
-    expect(workflow("release")).not.toContain("TAURI_SIGNING_PRIVATE_KEY");
+  // Until 46.0 the release build had no signing key at all, since nothing
+  // read it. Now the Windows and Linux builds sign installers for in-place
+  // updates: the key goes only to them, and only into a build that uses it.
+  it("gives the signing key only to the builds that sign with it", () => {
+    const release = workflow("release");
+    const uses = release.split("\n").filter((l) => l.includes("secrets.TAURI_SIGNING_PRIVATE_KEY"));
+    expect(uses.length).toBeGreaterThan(0);
+    for (const line of uses) expect(line).toContain("matrix.os != 'macos-latest' && secrets.");
+    expect(release).toContain('"createUpdaterArtifacts":true');
+    expect(release).toContain("unset TAURI_SIGNING_PRIVATE_KEY");
   });
 
   it("holds Rust formatting and lints in CI", () => {

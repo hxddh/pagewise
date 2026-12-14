@@ -1,5 +1,6 @@
 mod annotate;
 mod app_menu;
+mod app_update;
 mod confirm;
 mod doc_check;
 mod doc_index;
@@ -1194,6 +1195,27 @@ async fn export_annotated_pdf(
     .map_err(|e| format!("Task join failed: {e}"))?
 }
 
+/// Where the traffic lights sit over the overlaid title bar (46.0): the close
+/// button's top-left corner, in points. Before, the system's default put them
+/// a few points above the middle of the 40 px header, and the header's inset
+/// for them was a guess. Now both come from here: y centres the lights' 14 pt
+/// frame in the header, and `--titlebar-inset` in tokens.css is x plus the
+/// 54 pt the three buttons span (checked by a test below).
+#[cfg_attr(not(target_os = "macos"), allow(dead_code))]
+const TRAFFIC_LIGHTS: (f64, f64) = (14.0, 13.0);
+/// The width of the three traffic lights, close button's edge to zoom button's edge.
+#[cfg_attr(not(target_os = "macos"), allow(dead_code))]
+const TRAFFIC_LIGHTS_SPAN: f64 = 54.0;
+
+/// File ▸ Open Recent (46.0): the front end's list of recent files, newest first.
+#[tauri::command]
+fn set_recent_menu(
+    app: tauri::AppHandle,
+    entries: Vec<app_menu::RecentMenuEntry>,
+) -> Result<(), String> {
+    app_menu::set_recent(&app, entries).map_err(|e| e.to_string())
+}
+
 /// The main window, from its entry in tauri.conf.json (`"create": false`, so it is
 /// made here, once). Built rather than declared because two settings are
 /// platform-only and the platform config files replace the whole `windows` array:
@@ -1256,7 +1278,11 @@ fn create_main_window<R: tauri::Runtime>(app: &tauri::AppHandle<R>) -> tauri::Re
     #[cfg(target_os = "macos")]
     let builder = builder
         .title_bar_style(tauri::TitleBarStyle::Overlay)
-        .hidden_title(true);
+        .hidden_title(true)
+        .traffic_light_position(tauri::LogicalPosition::new(
+            TRAFFIC_LIGHTS.0,
+            TRAFFIC_LIGHTS.1,
+        ));
     #[cfg(windows)]
     let builder = builder.browser_accelerator_keys(false);
     builder.build()?;
@@ -1298,7 +1324,7 @@ fn open_externally<R: tauri::Runtime>(app: &tauri::AppHandle<R>, url: &tauri::Ur
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
-    let builder = tauri::Builder::default();
+    let builder = app_update::register(tauri::Builder::default());
     // WebKit can kill the web content process (memory pressure, a crash in a
     // decoder); the window is then blank until reloaded (43). macOS/iOS only:
     // Tauri offers the hook nowhere else.
@@ -1360,6 +1386,7 @@ pub fn run() {
         .manage(FileReadCancel::default())
         .manage(model_proxy::ModelRequests::default())
         .manage(file_watch::ActiveFileWatch::default())
+        .manage(app_menu::RecentMenu::default())
         .setup(|app| {
             let handle = app.handle();
             // Set ORT_DYLIB_PATH once before background workers start reading env (41.0).
@@ -1414,6 +1441,10 @@ pub fn run() {
             read_file_bytes,
             pdf_byte_length,
             read_file_range,
+            set_recent_menu,
+            app_update::app_update_supported,
+            app_update::app_update_download,
+            app_update::app_update_install,
             write_text_file,
             export_annotated_pdf,
             store_io::store_read_cmd,
@@ -1455,3 +1486,34 @@ pub fn run() {
 /// OCR recovery, streamed file bytes, and big and hostile documents (39.0).
 #[cfg(test)]
 mod robustness_tests;
+
+#[cfg(test)]
+mod titlebar_tests {
+    use super::{TRAFFIC_LIGHTS, TRAFFIC_LIGHTS_SPAN};
+
+    /// The header's inset for the traffic lights is where they end, so moving
+    /// the lights without the inset (or the other way round) fails here.
+    #[test]
+    fn the_header_inset_follows_the_traffic_lights() {
+        let css = include_str!("../../src/styles/tokens.css");
+        let block = css
+            .split(":root[data-titlebar=\"overlay\"]:not([data-fullscreen]) {")
+            .nth(1)
+            .expect("overlay block in tokens.css");
+        let px = |name: &str| -> f64 {
+            let rest = block.split(name).nth(1).expect(name);
+            let value = rest.trim_start_matches(':').trim();
+            value[..value.find("px").expect("px")]
+                .trim()
+                .parse()
+                .expect("number")
+        };
+        assert_eq!(
+            px("--titlebar-inset"),
+            TRAFFIC_LIGHTS.0 + TRAFFIC_LIGHTS_SPAN
+        );
+        // Centred in the 40px header the inset sits in.
+        assert_eq!(px("--titlebar-top"), 40.0);
+        assert_eq!(TRAFFIC_LIGHTS.1 * 2.0 + 14.0, 40.0);
+    }
+}

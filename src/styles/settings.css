@@ -5,6 +5,95 @@
   position: relative;
 }
 
+/* Settings as a window (46.0): centred, its height the tab's, the document
+   behind it dimmed but sharp — a blur said "behind a sheet" for the drawer;
+   a window does not blur what it sits over. */
+.drawer-root.settings-root {
+  justify-content: center;
+  /* Top-anchored: switching to a shorter tab shortens the window from the
+     bottom, as a Mac Settings window does, so the title and tabs stay put. */
+  align-items: flex-start;
+  padding-top: 10vh;
+  backdrop-filter: none;
+}
+
+.drawer-panel.settings-window {
+  width: min(640px, 94vw);
+  height: auto;
+  max-height: min(680px, 84vh);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-lg);
+  box-shadow: var(--shadow-lg);
+  overflow: hidden;
+  animation: settings-window-in var(--transition);
+}
+
+.drawer-panel.settings-window[data-state="closed"] {
+  animation: settings-window-out var(--transition);
+}
+
+@keyframes settings-window-in {
+  from { opacity: 0; transform: scale(0.98); }
+  to { opacity: 1; transform: none; }
+}
+
+@keyframes settings-window-out {
+  from { opacity: 1; transform: none; }
+  to { opacity: 0; transform: scale(0.98); }
+}
+
+/* The title is the window's: centred, at title-bar size. */
+.settings-window .drawer-header {
+  justify-content: center;
+  position: relative;
+}
+
+.settings-window .drawer-header h2 {
+  font-size: var(--text-sm);
+}
+
+.settings-window .drawer-header .ui-btn {
+  position: absolute;
+  right: var(--space-md);
+}
+
+/* Mac: the tabs are the toolbar, icon over label, under the title. */
+.settings-window--toolbar .drawer-header {
+  border-bottom: none;
+}
+
+.settings-window--toolbar .settings-layout {
+  flex-direction: column;
+}
+
+.settings-window--toolbar .settings-nav {
+  width: auto;
+  flex-direction: row;
+  justify-content: center;
+  gap: var(--space-xs);
+  border-right: none;
+  border-bottom: 1px solid var(--border-subtle);
+  padding: 0 var(--space-md) var(--space-sm);
+}
+
+.settings-window--toolbar .settings-nav-item {
+  flex-direction: column;
+  gap: var(--space-2xs);
+  min-width: 72px;
+  padding: var(--space-sm) var(--space-md);
+  font-size: var(--text-xs);
+  text-align: center;
+}
+
+/* The tab's name is the window title already. */
+.settings-window--toolbar .settings-page-title {
+  display: none;
+}
+
+.settings-window--toolbar .settings-page {
+  max-width: none;
+}
+
 .settings-layout {
   display: flex;
   flex: 1;
