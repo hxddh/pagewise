@@ -900,10 +900,13 @@
   animation: popover-in var(--transition);
 }
 
-/* The answer as the panel draws it, lists and tables included: bounded, and scrolled. */
+/* The answer as the panel draws it, lists and tables included: bounded, and
+   scrolled. At the panel's reading size and leading (46.0): at 12px it was a
+   size smaller than the same answer in the panel, over a page set larger still. */
 .margin-reply-text {
   color: var(--text);
-  font-size: var(--text-sm);
+  font-size: var(--text-read);
+  line-height: var(--leading-read);
   max-height: min(40vh, 18em);
   overflow-y: auto;
 }

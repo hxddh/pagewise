@@ -43,9 +43,14 @@ export function AnchoredMenu({
   const getItems = useCallback((): HTMLElement[] => {
     const root = menuRef.current;
     if (!root) return [];
+    // A disclosure's summary is a stop too (an answer's sources, 46.0), and
+    // what a closed disclosure holds is not: it cannot take focus.
     return Array.from(
-      root.querySelectorAll<HTMLElement>('button:not([disabled]), [tabindex]:not([tabindex="-1"])'),
-    );
+      root.querySelectorAll<HTMLElement>('button:not([disabled]), summary, [tabindex]:not([tabindex="-1"])'),
+    ).filter((el) => {
+      const from = el.tagName === "SUMMARY" ? el.parentElement?.parentElement : el;
+      return !from?.closest("details:not([open])");
+    });
   }, []);
 
   const onKeyDown = useCallback(

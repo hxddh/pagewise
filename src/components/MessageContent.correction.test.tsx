@@ -26,6 +26,12 @@ describe("the citation check's note", () => {
     expect(container.textContent).not.toContain("→");
   });
 
+  it("is a quiet note, not the bold quote the reader's own words get (46.0)", () => {
+    const { container } = render(<MessageContent message={answer({ finishedAt: 2, citationFixesApplied: 1 }, "")} />);
+    expect(container.querySelector(".message-check-note")?.textContent).toContain("agent.citationCorrected");
+    expect(container.querySelector(".message-steer")).toBeNull();
+  });
+
   it("says corrected only when the correction was placed", () => {
     expect(render(<MessageContent message={answer({ finishedAt: 2, citationFixesApplied: 1 }, "")} />).container.textContent).toContain("agent.citationCorrected");
   });
@@ -33,7 +39,7 @@ describe("the citation check's note", () => {
   it("leaves no note under the answer once a repair placed nothing (v43.1)", () => {
     const { container } = render(<MessageContent message={answer({ finishedAt: 2, citationFixesApplied: 0 })} />);
     expect(container.textContent).not.toContain("agent.citationCheck");
-    expect(container.querySelector(".message-steer")).toBeNull();
+    expect(container.querySelector(".message-check-note, .message-steer")).toBeNull();
     // The answer itself is still there.
     expect(container.textContent).toContain("The fee is 5%");
   });

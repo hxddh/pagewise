@@ -6,7 +6,7 @@ import { MessageContent } from "../../components/MessageContent";
 import { Button } from "../../components/ui/Button";
 import { TextArea } from "../../components/ui/Field";
 import { extractUserText } from "../../lib/messages-utils";
-import type { PageWiseUIMessage } from "../../lib/message-metadata";
+import { assistantFooterShown, type PageWiseUIMessage } from "../../lib/message-metadata";
 import type { VerifiedSentence } from "../../lib/answer-sentences";
 
 export interface MessageRowProps {
@@ -93,6 +93,7 @@ export const MessageRow = memo(function MessageRow({
             live={live}
             settling={settling}
             activity={activity}
+            provenanceInFooter={assistantFooterShown(message, live)}
           />
           <MessageAssistantFooter
             message={message as PageWiseUIMessage}

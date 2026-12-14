@@ -4,6 +4,15 @@ All notable changes to PageWise are documented here. Version numbers follow [Sem
 
 Each round of work takes a new major number: v23 is 23.0.0. The v22 round was the exception — it shipped as 21.1.0–21.1.2 — so there is no 22.0.0 (`docs/RELEASE.md`, "When to release").
 
+## [Unreleased]
+
+The v46 round: what 45 promised, then the rest of the speed, native look and agent work (`docs/reviews/2026-12-14-pagewise-v46-next-major-review.md`). Reading across documents (stage E in the review) is not part of this round.
+
+### Reading
+- A settled answer now really has one row under it. The step that read the pages, the "Verify citations" bar and the "Pages read" chips sat between the answer and that row in 45.0. Now the citation tally opens the quote-by-quote stepper, and the steps and pages read are in the answer's "…" menu. An answer saved before run details were recorded keeps them under it, as before.
+- The citation check's note ("answer rewritten against the pages") is a small grey line instead of a bold quote above the answer's first heading.
+- The answer card that floats over the page uses the same text size and line spacing as answers in the panel, instead of a size smaller.
+
 ## [45.0.0] - 2026-12-11
 
 The v45 round: speed, reading, agent native and native look (`docs/reviews/2026-12-11-pagewise-v45-next-major-review.md`). Opening a very large file without reading all of it first (S5 in the review) moves to 45.1.
