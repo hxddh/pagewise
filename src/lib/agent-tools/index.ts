@@ -6,6 +6,7 @@ import { createOutlineTool } from "./tools/outline";
 import { createLookTool } from "./tools/look";
 import { createShowTool } from "./tools/show";
 import { createRecordTool } from "./tools/record";
+import { createExportTool } from "./tools/export";
 
 export {
   newReadBudget,
@@ -17,7 +18,7 @@ export {
 } from "./reading";
 export { DEFAULT_READ_CHARS } from "./tools/read";
 
-/** The assistant's six tools (document-tool-names.ts), sharing one run budget. */
+/** The assistant's seven tools (document-tool-names.ts), sharing one run budget. */
 export function createDocumentTools(
   budget: ReadBudget = newReadBudget(),
   options?: { tokenBudget?: number },
@@ -37,6 +38,7 @@ export function createDocumentTools(
     look: createLookTool(budget, chargeBudget),
     show: createShowTool(),
     record: createRecordTool(),
+    export: createExportTool(budget),
   });
 }
 

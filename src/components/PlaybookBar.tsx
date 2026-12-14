@@ -7,6 +7,8 @@ import {
   buildPlaybookPrompt,
   parseCustomPlaybook,
 } from "../lib/playbooks";
+import { startChecklistTask } from "../lib/checklist-task";
+import type { Playbook } from "../lib/playbooks";
 import { loadChecklists, removeChecklist, saveChecklist, type SavedChecklist } from "../lib/saved-checklists";
 import { Button } from "./ui/Button";
 import { TextArea } from "./ui/Field";
@@ -22,9 +24,12 @@ import { TextArea } from "./ui/Field";
  * again beside the built-in ones, with a way to forget it.
  */
 export function PlaybookBar({
+  path,
   hasEntries,
   onRunPrompt,
 }: {
+  /** The document the checklist runs on: its run becomes a task kept for it (46.0, checklist-task.ts). */
+  path: string;
   hasEntries: boolean;
   onRunPrompt: (prompt: string) => void;
 }) {
@@ -42,12 +47,17 @@ export function PlaybookBar({
     };
   }, [open]);
 
+  const runPlaybook = (pb: Playbook) => {
+    setOpen(false);
+    startChecklistTask(path, pb, locale);
+    onRunPrompt(buildPlaybookPrompt(pb, locale));
+  };
+
   const runChecklist = (text: string) => {
     const parsed = parseCustomPlaybook(text, undefined, locale);
     if (!parsed) return;
-    setOpen(false);
     setCustom("");
-    onRunPrompt(buildPlaybookPrompt(parsed, locale));
+    runPlaybook(parsed);
     void saveChecklist(text).then(setSaved, () => {});
   };
 
@@ -86,10 +96,7 @@ export function PlaybookBar({
                 key={pb.id}
                 type="button"
                 className="record-playbook-card"
-                onClick={() => {
-                  setOpen(false);
-                  onRunPrompt(buildPlaybookPrompt(pb, locale));
-                }}
+                onClick={() => runPlaybook(pb)}
               >
                 <span className="record-playbook-card-title">{t(pb.titleKey)}</span>
                 <span className="record-playbook-card-desc">{t(pb.descKey)}</span>

@@ -27,7 +27,7 @@ const flush = () => act(async () => void (await new Promise((r) => setTimeout(r,
 describe("Playbooks bar (v44)", () => {
   it("drafts from the record at once: the agent lists it itself", () => {
     const onRunPrompt = vi.fn();
-    render(<PlaybookBar hasEntries onRunPrompt={onRunPrompt} />);
+    render(<PlaybookBar path="/d.pdf" hasEntries onRunPrompt={onRunPrompt} />);
     fireEvent.click(screen.getByText("record.draftFromRecord"));
     expect(onRunPrompt).toHaveBeenCalledTimes(1);
     expect(onRunPrompt.mock.calls[0]![0]).toContain('`in: ["record"]`');
@@ -35,7 +35,7 @@ describe("Playbooks bar (v44)", () => {
 
   it("keeps a checklist the reader runs, offers it again, and can forget it", async () => {
     const onRunPrompt = vi.fn();
-    const view = render(<PlaybookBar hasEntries={false} onRunPrompt={onRunPrompt} />);
+    const view = render(<PlaybookBar path="/d.pdf" hasEntries={false} onRunPrompt={onRunPrompt} />);
     expect(screen.queryByText("record.draftFromRecord")).toBeNull();
     fireEvent.click(screen.getByText("playbooks.title"));
     fireEvent.change(screen.getByLabelText("playbooks.customTitle"), { target: { value: "- Termination notice period" } });
@@ -46,7 +46,7 @@ describe("Playbooks bar (v44)", () => {
 
     // The panel closed and opened again: the checklist is still there.
     view.unmount();
-    render(<PlaybookBar hasEntries={false} onRunPrompt={onRunPrompt} />);
+    render(<PlaybookBar path="/d.pdf" hasEntries={false} onRunPrompt={onRunPrompt} />);
     fireEvent.click(screen.getByText("playbooks.title"));
     await flush();
     fireEvent.click(screen.getByText("Termination notice period"));

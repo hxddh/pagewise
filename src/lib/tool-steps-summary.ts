@@ -1,6 +1,7 @@
 import type { UIMessage } from "ai";
 import { getToolName, isToolUIPart } from "./tool-part";
 import {
+  EXPORT_TOOL,
   LOOK_TOOL,
   OUTLINE_TOOL,
   READ_TOOL,
@@ -67,7 +68,7 @@ export function toolActivityLabel(toolName: string, t: TranslateFn, input?: unkn
         ? t("agent.activityReadSection", { title: args.section })
         : t("agent.activityReadRange");
     case OUTLINE_TOOL:
-      return t("agent.activityIndex");
+      return args.sections === true ? t("agent.activitySectionMap") : t("agent.activityIndex");
     case SEARCH_TOOL:
       return t("agent.activitySearch");
     case LOOK_TOOL:
@@ -81,6 +82,8 @@ export function toolActivityLabel(toolName: string, t: TranslateFn, input?: unkn
     }
     case RECORD_TOOL:
       return t(args.op === "withdraw" ? "agent.activityWithdrawFinding" : "agent.activityNoteFinding");
+    case EXPORT_TOOL:
+      return t("agent.activityExport");
     default:
       return t("agent.activityWorking");
   }
@@ -117,7 +120,9 @@ export function toolStepLabel(
       return { label, key: `search:${query}`, bucket };
     }
     case OUTLINE_TOOL:
-      return { label: t("agent.toolIndex"), key: "index", bucket };
+      return args.sections === true
+        ? { label: t("agent.toolSectionMap"), key: "index:sections", bucket }
+        : { label: t("agent.toolIndex"), key: "index", bucket };
     case LOOK_TOOL:
     case SHOW_TOOL: {
       const page = numArg(args.page);
@@ -136,9 +141,49 @@ export function toolStepLabel(
       return args.op === "withdraw"
         ? { label: t("agent.activityWithdrawFinding"), key: `withdraw:${String(args.id)}`, bucket }
         : { label: t("agent.activityNoteFinding"), key: `record:${String(args.claim ?? "")}`, bucket };
+    case EXPORT_TOOL:
+      return {
+        label: t(args.what === "annotated_pdf" ? "agent.toolExportPdf" : "agent.toolExportReport"),
+        key: `export:${String(args.what)}`,
+        bucket,
+      };
     default:
       return { label: t("agent.toolWorking"), key: `other:${toolName}`, bucket: "other" };
   }
+}
+
+/**
+ * The outline's section summaries, said as what they are (46.0): a model call
+ * per section, made by the quick model. They showed as "Scanned the document",
+ * the same step as the free survey, so the reader never saw the calls; the
+ * step now counts them while they run and after.
+ */
+function sectionMapStep(
+  toolName: string,
+  part: ToolPart,
+  running: boolean,
+  t: TranslateFn,
+): { label: string; key: string; bucket: ToolStepBucket; page?: undefined } | null {
+  if (toolName !== OUTLINE_TOOL) return null;
+  const output = (part as { output?: unknown }).output as
+    | { status?: string; done?: number; total?: number; sectionMapCalls?: number }
+    | undefined;
+  const id = (part as { toolCallId?: string }).toolCallId ?? "running";
+  if (running && output?.status === "building" && typeof output.total === "number") {
+    return {
+      label: t("agent.activitySectionMapProgress", { done: output.done ?? 0, total: output.total }),
+      key: `${toolName}:${id}`,
+      bucket: "index",
+    };
+  }
+  if (!running && typeof output?.sectionMapCalls === "number" && output.sectionMapCalls > 0) {
+    return {
+      label: t("agent.toolSectionMapBuilt", { count: output.sectionMapCalls }),
+      key: "index:sections:built",
+      bucket: "index",
+    };
+  }
+  return null;
 }
 
 export function toolStepFromPart(part: ToolPart, t: TranslateFn): ToolStepInfo {
@@ -172,7 +217,7 @@ export function toolStepFromPart(part: ToolPart, t: TranslateFn): ToolStepInfo {
         page: undefined as number | undefined,
       }
     : toolStepLabel(toolName, (part as { input?: unknown }).input, t);
-  const { label, key, bucket, page } = resolved;
+  const { label, key, bucket, page } = sectionMapStep(toolName, part, running, t) ?? resolved;
   return { toolName, bucket, label, key, running, ...(page !== undefined ? { page } : {}) };
 }
 

@@ -27,6 +27,12 @@ The v46 round: what 45 promised, then the rest of the speed, native look and age
 - On Windows and Linux, a new release can be installed from inside the app ("Install and restart"). The installer's signature is checked first. This needs the release signing key to be set up once (docs/RELEASE.md, "In-place updates"). Until then, and always on macOS, the offer stays a link to the release page.
 - The macOS menu item "Print…" reads **Print in Preview…**, which is what it does.
 
+### Assistant
+- A checklist run from the Record panel is now a task. The panel shows how many items the record has ("5/8 items"), which pages the runs read, and which items are still open or not in the document. **Continue** sends the checklist again with only the open items. Stopping a run pauses the task, and Continue picks it up.
+- The assistant can save the record as a file when you ask: the report, or a copy of the PDF with findings and marks drawn in. It opens your save dialog and you choose where, or cancel. The assistant never writes a file itself, and opens at most one save dialog per answer.
+- Section summaries are a step of their own. They were built by the quick model, one call per section, and showed only as "Scanned the document". The step now counts them while they are written ("Summarising sections 3/12…") and says how many calls they took.
+- To make room for the new tool, a few tool descriptions are shorter. The fixed prompt stays under its 9,000-byte budget. Changing the tool set means one cache miss on each reader's next question.
+
 ## [45.0.0] - 2026-12-11
 
 The v45 round: speed, reading, agent native and native look (`docs/reviews/2026-12-11-pagewise-v45-next-major-review.md`). Opening a very large file without reading all of it first (S5 in the review) moves to 45.1.

@@ -316,6 +316,35 @@ describe("preliminary tool outputs", () => {
   });
 });
 
+describe("section summaries are a step of their own (46.0)", () => {
+  const tKeys = (key: string) => key;
+  const base = { type: "tool-outline", toolCallId: "call-2", input: { sections: true } };
+
+  it("counts the summaries while they are written", () => {
+    const step = toolStepFromPart(
+      { ...base, state: "output-available", preliminary: true, output: { status: "building", done: 3, total: 12 } } as never,
+      tKeys,
+    );
+    expect(step.label).toBe("agent.activitySectionMapProgress");
+    expect(step.running).toBe(true);
+  });
+
+  it("says how many model calls they took once done, and not the free survey's label", () => {
+    const built = toolStepFromPart(
+      { ...base, state: "output-available", output: { totalPages: 300, sectionMapCalls: 12 } } as never,
+      tKeys,
+    );
+    expect(built.label).toBe("agent.toolSectionMapBuilt");
+    const kept = toolStepFromPart({ ...base, state: "output-available", output: { totalPages: 300 } } as never, tKeys);
+    expect(kept.label).toBe("agent.toolSectionMap");
+    const survey = toolStepFromPart(
+      { ...base, input: {}, state: "output-available", output: { totalPages: 300 } } as never,
+      tKeys,
+    );
+    expect(survey.label).toBe("agent.toolIndex");
+  });
+});
+
 describe("record listing and withdrawal steps (v44)", () => {
   it("names a record listing and a withdrawal for what they are", () => {
     expect(toolStepLabel("search", { in: ["record"] }, t).label).toBe("agent.toolListRecord");

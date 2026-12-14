@@ -441,6 +441,49 @@
   color: var(--text);
 }
 
+/* A checklist running as a task (46.0): its count, what was read, what is open. */
+.checklist-task {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: var(--space-2xs);
+  margin-bottom: var(--space-sm);
+  padding: var(--space-sm) var(--space-md);
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--radius);
+  background: var(--bg-elevated);
+}
+
+.checklist-task-head {
+  display: flex;
+  align-items: center;
+  gap: var(--space-xs);
+  width: 100%;
+  font-size: var(--text-sm);
+  color: var(--text);
+}
+
+.checklist-task-name {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-weight: 600;
+}
+
+.checklist-task-count {
+  color: var(--text-secondary);
+  font-variant-numeric: tabular-nums;
+}
+
+.checklist-task-coverage,
+.checklist-task-open {
+  margin: 0;
+  font-size: var(--text-xs);
+  color: var(--text-muted);
+}
+
 .record-playbook-bar {
   display: flex;
   align-items: center;

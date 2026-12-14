@@ -17,6 +17,8 @@ import { CitationContext, type CitationEnv } from "../components/CitationChip";
 import type { PdfRect } from "../lib/types";
 import { requestOpenDocSearch } from "../lib/events";
 import { findingsAreStale } from "../lib/finding-store";
+import { getPageWiseMetadata } from "../lib/message-metadata";
+import { answerReadPages } from "../components/MessageContent";
 
 const RecordPanel = lazy(() =>
   import("../components/RecordPanel").then((m) => ({ default: m.RecordPanel })),
@@ -268,6 +270,15 @@ export const ChatPanel = memo(function ChatPanel(
   // Alt+Up / Alt+Down walk the conversation, on the panel root so it works
   // while the composer has focus; the find chord is the workspace's search.
   const convKeys = useConversationKeys(messagesRef, stickToBottomRef);
+  // What a checklist task's runs read (46.0): the answers that began after it did.
+  const messageList = agent.messages.list;
+  const pagesReadSince = useCallback(
+    (since: number) =>
+      messageList.flatMap((m) =>
+        (getPageWiseMetadata(m)?.startedAt ?? 0) >= since ? answerReadPages(m) : [],
+      ),
+    [messageList],
+  );
 
   return (
     <PageRefContext.Provider value={reveal.onJumpToPage ?? null}>
@@ -288,6 +299,8 @@ export const ChatPanel = memo(function ChatPanel(
                 onRevealMessage={record.revealMessage}
                 hasMessage={record.hasMessage}
                 onRunPrompt={doc ? sendOrQueue : undefined}
+                busy={busy}
+                pagesRead={pagesReadSince}
               />
             </Suspense>
           ) : (
