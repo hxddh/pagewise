@@ -130,3 +130,12 @@ export function formatDuration(ms: number | undefined): string {
   if (ms < 1000) return `${Math.round(ms)}ms`;
   return `${(ms / 1000).toFixed(1)}s`;
 }
+
+/**
+ * Whether an assistant message gets its footer: a live run, or a settled one
+ * with run metadata. The answer's provenance (steps, pages read, the citation
+ * stepper) moves into that footer only when there is one (46.0).
+ */
+export function assistantFooterShown(message: UIMessage, live = false): boolean {
+  return live || getPageWiseMetadata(message)?.startedAt != null;
+}

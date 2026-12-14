@@ -123,6 +123,12 @@ button.pages-read-chip:hover
 .message-usage
 .message-usage-note
 .anchored-menu-note
+.citation-tally-toggle
+.citation-tally-toggle svg
+.citation-tally-toggle:hover, .citation-tally-toggle[aria-expanded="true"]
+.citation-tally-toggle:focus-visible
+.answer-sources-note .tool-fold-wrap, .answer-sources-note .pages-read-trail
+.answer-sources-note .tool-fold-wrap + .pages-read-trail, .answer-sources-note .tool-chip + .pages-read-trail
 .citation-tally-verified
 .citation-tally-check
 .citation-tally-notFound
@@ -202,6 +208,7 @@ button.pages-read-chip:hover
 .record-mark-delete:hover
 .message-steer
 .message-steer-label
+.message-check-note
 # 05-chat-empty-composer.css
 .empty-state
 .empty-lead

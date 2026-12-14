@@ -39,6 +39,13 @@ interface MessageContentProps {
   settling?: boolean;
   /** Inline status while tools run or before answer text arrives. */
   activity?: string | null;
+  /**
+   * A settled answer's footer carries its provenance (46.0): the steps it ran
+   * and the pages it read sit in the footer's "…" menu, and the citation
+   * stepper opens from the tally. Without a footer (no run metadata) they stay
+   * here, under the answer.
+   */
+  provenanceInFooter?: boolean;
 }
 
 function partsSignature(parts: UIMessage["parts"] | undefined): string {
@@ -208,86 +215,118 @@ function stripItems(
   return out;
 }
 
-function VerificationStrip({ markdownText }: { markdownText: string }) {
-  const { t } = useI18n();
+type VerifyItem = ReturnType<typeof stripItems>[number];
+
+/**
+ * The answer's quoted citations as stops for the verification card, read
+ * against the open document. Fewer than two is no list worth stepping through:
+ * the one chip in the answer already jumps.
+ */
+export function useVerifyItems(markdownText: string): VerifyItem[] {
   const env = useContext(CitationContext);
-  const [open, setOpen] = useState(false);
-  const [index, setIndex] = useState(0);
   // Parsed once per answer; subscribed to by key (42.x): the strip re-reads
   // when one of *this answer's* checks lands, not on every check in the chat —
   // which made a long conversation O(answers × citations) per check.
   const citations = useMemo(() => (env && markdownText ? extractCitations(markdownText) : []), [env, markdownText]);
   const checks = useCitationChecks(env ? env.path : null, citations);
   const items = env ? stripItems(env.path, markdownText, citations, checks) : [];
+  return items.length < 2 ? [] : items;
+}
 
-  if (!env || items.length < 2) return null;
+/** Reveal one stop on its page. */
+function useJumpToItem() {
+  const env = useContext(CitationContext);
+  return (item: VerifyItem) => {
+    if (!env) return;
+    const p = item.check?.page ?? item.pages[0]!;
+    env.onReveal(p, item.check?.rects ?? null, undefined, item.check?.secondPage);
+  };
+}
 
+/**
+ * The stepper itself: `1 / N · p.3`, the check's level, ← →, and the quote.
+ * Opened from the answer's citation tally (46.0), or from the strip's own
+ * toggle where there is no footer.
+ */
+export function VerificationCard({ items, index, onIndex }: { items: VerifyItem[]; index: number; onIndex: (i: number) => void }) {
+  const { t } = useI18n();
+  const jumpTo = useJumpToItem();
+  if (items.length === 0) return null;
   const safeIdx = Math.min(index, items.length - 1);
   const current = items[safeIdx]!;
   const status = current.check?.status ?? "pending";
   const level = citationLevel(status);
   const targetPage = current.check?.page ?? current.pages[0]!;
 
-  const jumpTo = (item: (typeof items)[number]) => {
-    const p = item.check?.page ?? item.pages[0]!;
-    env.onReveal(p, item.check?.rects ?? null, undefined, item.check?.secondPage);
-  };
-
   const step = (delta: number) => {
     const nextIdx = (safeIdx + delta + items.length) % items.length;
-    setIndex(nextIdx);
+    onIndex(nextIdx);
     jumpTo(items[nextIdx]!);
   };
 
   return (
+    <div className="verify-strip-card" data-level={level}>
+      <div className="verify-strip-nav">
+        <span className="verify-strip-counter">
+          {safeIdx + 1} / {items.length} · p.{targetPage}
+        </span>
+        {level !== "none" && (
+          <span className={`verify-strip-badge verify-strip-badge-${level}`}>{t(`level.${level}`)}</span>
+        )}
+        <div className="verify-strip-arrows">
+          {/* raw-button: compact stepper arrows inside the verification strip */}
+          <button
+            type="button"
+            className="verify-strip-btn"
+            aria-label={t("cite.verifyPrev")}
+            onClick={() => step(-1)}
+          >
+            <ChevronLeft size={13} />
+          </button>
+          {/* raw-button: compact stepper arrows inside the verification strip */}
+          <button
+            type="button"
+            className="verify-strip-btn"
+            aria-label={t("cite.verifyNext")}
+            onClick={() => step(1)}
+          >
+            <ChevronRight size={13} />
+          </button>
+        </div>
+      </div>
+      <blockquote className="verify-strip-quote">“{current.quote}”</blockquote>
+    </div>
+  );
+}
+
+/** Open the card on its first stop, revealing it on the page. */
+export function useVerifyToggle(items: VerifyItem[]) {
+  const [open, setOpen] = useState(false);
+  const [index, setIndex] = useState(0);
+  const jumpTo = useJumpToItem();
+  const toggle = () => {
+    const next = !open;
+    setOpen(next);
+    if (next && items.length > 0) jumpTo(items[Math.min(index, items.length - 1)]!);
+  };
+  return { open: open && items.length > 0, toggle, index, setIndex };
+}
+
+/** The strip where an answer has no footer to carry it (a transcript without run metadata). */
+function VerificationStrip({ markdownText }: { markdownText: string }) {
+  const { t } = useI18n();
+  const items = useVerifyItems(markdownText);
+  const verify = useVerifyToggle(items);
+  if (items.length === 0) return null;
+
+  return (
     <div className="verify-strip">
       {/* raw-button: compact inline toggle bar inside an answer */}
-      <button
-        type="button"
-        className="verify-strip-toggle"
-        aria-expanded={open}
-        onClick={() => {
-          const next = !open;
-          setOpen(next);
-          if (next) jumpTo(current);
-        }}
-      >
+      <button type="button" className="verify-strip-toggle" aria-expanded={verify.open} onClick={verify.toggle}>
         <ShieldCheck size={12} aria-hidden />
         <span>{t("cite.verifyStrip", { count: items.length })}</span>
       </button>
-      {open && (
-        <div className="verify-strip-card" data-level={level}>
-          <div className="verify-strip-nav">
-            <span className="verify-strip-counter">
-              {safeIdx + 1} / {items.length} · p.{targetPage}
-            </span>
-            {level !== "none" && (
-              <span className={`verify-strip-badge verify-strip-badge-${level}`}>{t(`level.${level}`)}</span>
-            )}
-            <div className="verify-strip-arrows">
-              {/* raw-button: compact stepper arrows inside the verification strip */}
-              <button
-                type="button"
-                className="verify-strip-btn"
-                aria-label={t("cite.verifyPrev")}
-                onClick={() => step(-1)}
-              >
-                <ChevronLeft size={13} />
-              </button>
-              {/* raw-button: compact stepper arrows inside the verification strip */}
-              <button
-                type="button"
-                className="verify-strip-btn"
-                aria-label={t("cite.verifyNext")}
-                onClick={() => step(1)}
-              >
-                <ChevronRight size={13} />
-              </button>
-            </div>
-          </div>
-          <blockquote className="verify-strip-quote">“{current.quote}”</blockquote>
-        </div>
-      )}
+      {verify.open && <VerificationCard items={items} index={verify.index} onIndex={verify.setIndex} />}
     </div>
   );
 }
@@ -336,9 +375,12 @@ function MessageContentInner({
   live = false,
   settling = false,
   activity = null,
+  provenanceInFooter = false,
 }: MessageContentProps) {
   const { t } = useI18n();
   const parts = messageParts(message);
+  const footerOwnsProvenance =
+    provenanceInFooter && !live && message.role === "assistant" && hasAnswerText(parts);
   const stepDurations = (getPageWiseMetadata(message)?.stepUsage ?? []).map((s) => s.durationMs);
   // Pages read by `read`, and pages whose text rode with the question (39.0).
   const readPages =
@@ -391,6 +433,7 @@ function MessageContentInner({
 
   const body = orderedSegments.map(({ segment, index: segmentIndex }) => {
     if (segment.kind === "tools") {
+      if (footerOwnsProvenance) return null;
       return (
         <ToolStepsBlock
           key={`tools-${segmentIndex}`}
@@ -439,8 +482,8 @@ function MessageContentInner({
         if (isMissingCitationCheckMessage(part.id)) {
           if (!live && !fixesApplied) return null;
           return (
-            <p key={index} className="message-steer">
-              <span className="message-steer-label">{t(live ? "agent.citationMissing" : "agent.citationAdded")}</span>
+            <p key={index} className="message-check-note">
+              <span>{t(live ? "agent.citationMissing" : "agent.citationAdded")}</span>
             </p>
           );
         }
@@ -452,8 +495,8 @@ function MessageContentInner({
             ? "agent.citationCorrected"
             : "agent.citationCorrectedSome";
         return (
-          <p key={index} className="message-steer">
-            <span className="message-steer-label">{t(key, { count, applied: fixesApplied ?? count })}</span>
+          <p key={index} className="message-check-note">
+            <span>{t(key, { count, applied: fixesApplied ?? count })}</span>
           </p>
         );
       }
@@ -514,7 +557,7 @@ function MessageContentInner({
       {showEmptyReply && (
         <EmptyState variant="inline" className="message-empty-reply">{t("agent.noReply")}</EmptyState>
       )}
-      {!live && seen.answerBody && message.role === "assistant" && (
+      {!live && !footerOwnsProvenance && seen.answerBody && message.role === "assistant" && (
         <VerificationStrip
           markdownText={parts
             .filter((p): p is { type: "text"; text: string } => p.type === "text")
@@ -522,9 +565,50 @@ function MessageContentInner({
             .join("\n")}
         />
       )}
+      {!footerOwnsProvenance && <PagesReadTrail pages={readPages} />}
+    </div>
+  );
+}
+
+/**
+ * What a settled answer read and ran, for its footer's "…" menu (46.0): the
+ * steps, folded as they were under the answer, and the pages read as chips that
+ * jump. `null` when the run used no tool and read no pages.
+ */
+export function AnswerSources({ message }: { message: UIMessage }) {
+  const { t } = useI18n();
+  const parts = messageParts(message);
+  const meta = getPageWiseMetadata(message);
+  const readPages = answerReadPages(message);
+  const toolParts = parts.flatMap((part, index) => (isToolUIPart(part) ? [{ part, index }] : []));
+  if (toolParts.length === 0 && readPages.length === 0) return null;
+  const durations = (meta?.stepUsage ?? []).map((s) => s.durationMs);
+  return (
+    <div className="answer-sources">
+      {toolParts.length > 0 && (
+        <ToolStepsBlock
+          parts={toolParts as Parameters<typeof ToolStepsBlock>[0]["parts"]}
+          t={t}
+          durations={durations}
+        />
+      )}
       <PagesReadTrail pages={readPages} />
     </div>
   );
+}
+
+/** Pages read by `read`, and pages whose text rode with the question (39.0). */
+export function answerReadPages(message: UIMessage): number[] {
+  if (message.role !== "assistant") return [];
+  const parts = messageParts(message);
+  return [...new Set([...collectReadPages(parts), ...(getPageWiseMetadata(message)?.openingPages ?? [])])].sort(
+    (a, b) => a - b,
+  );
+}
+
+/** Whether `AnswerSources` has anything to show for this answer. */
+export function hasAnswerSources(message: UIMessage): boolean {
+  return messageParts(message).some(isToolUIPart) || answerReadPages(message).length > 0;
 }
 
 export const MessageContent = memo(
@@ -533,6 +617,7 @@ export const MessageContent = memo(
     if (prev.live !== next.live) return false;
     if (prev.settling !== next.settling) return false;
     if (prev.activity !== next.activity) return false;
+    if (prev.provenanceInFooter !== next.provenanceInFooter) return false;
     if (prev.markdown !== next.markdown) return false;
     if (prev.message.id !== next.message.id) return false;
     if (prev.message.metadata !== next.message.metadata) return false;

@@ -1,6 +1,7 @@
 import { memo, useCallback, useContext, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import type { UIMessage } from "ai";
-import { Copy, RotateCcw, BookmarkPlus, BookmarkCheck, MoreHorizontal } from "lucide-react";
+import { Copy, RotateCcw, BookmarkPlus, BookmarkCheck, MoreHorizontal, ShieldCheck } from "lucide-react";
+import { AnswerSources, hasAnswerSources, useVerifyItems, useVerifyToggle, VerificationCard } from "./MessageContent";
 import {
   SENTENCE_STATES,
   sentenceStates,
@@ -19,7 +20,7 @@ import { keptFromMessage, MAX_EVIDENCE_TEXT, subscribeFindings } from "../lib/fi
 import { citationsToText, stripCitations } from "../lib/citations";
 import { useToast } from "../hooks/useToast";
 import { stripDsmlToolMarkup } from "../lib/agent-loop-guards";
-import { getPageWiseMetadata, type PageWiseUIMessage } from "../lib/message-metadata";
+import { assistantFooterShown, getPageWiseMetadata, type PageWiseUIMessage } from "../lib/message-metadata";
 import { Button } from "./ui/Button";
 import { AnswerUsage, hasUsageLine } from "./AnswerUsage";
 import { hasAnswerTable, tablesToCsv, type CsvLabels } from "../lib/answer-tables";
@@ -134,7 +135,7 @@ function MessageAssistantFooterInner({
   const copyTimerRef = useRef<number | undefined>(undefined);
 
   const metadata = getPageWiseMetadata(message);
-  const showFooter = live || metadata?.startedAt != null;
+  const showFooter = assistantFooterShown(message, live);
 
   useEffect(
     () => () => {
@@ -273,6 +274,11 @@ function MessageAssistantFooterInner({
     [live, citationEnv, tally, markdownText],
   );
 
+  // The citation stepper opens from the tally (46.0): one row under the answer,
+  // not a "Verify citations (N)" bar of its own above it.
+  const verifyItems = useVerifyItems(live ? "" : markdownText);
+  const verify = useVerifyToggle(verifyItems);
+
   const hasTable = useMemo(() => !live && hasAnswerTable(markdownText), [live, markdownText]);
   const exportTable = useCallback(async () => {
     if (!citationEnv) return;
@@ -366,8 +372,34 @@ function MessageAssistantFooterInner({
   const exportInMore = Boolean(citationEnv && hasTable);
   // What the answer cost leads the More menu (45.0), so the row stays one row.
   const usageInMore = !live && hasUsageLine(metadata);
+  // The steps it ran and the pages it read (46.0): provenance, one click away.
+  const sourcesInMore = !live && hasAnswerSources(message);
   // More holds only what this answer offers; with nothing to offer it is not shown.
-  const hasMore = exportInMore || usageInMore;
+  const hasMore = exportInMore || usageInMore || sourcesInMore;
+  const tallyParts =
+    counts && counts.total > 0 ? (
+      <>
+        {SENTENCE_STATES.filter((state) => counts[state] > 0).map((state, i) => (
+          <span
+            key={state}
+            className={`citation-tally-${state}`}
+            // What the state means, from the one table of those words —
+            // "nothing says where this sentence came from", for the class
+            // that had no word before 20.0.
+            title={state === "unchecked" ? t(longKey("noMarker")) : undefined}
+          >
+            {i > 0 ? " · " : ""}
+            {t(`cite.tallyLevel.${state}`, { count: String(counts[state]) })}
+          </span>
+        ))}
+        {counts.pending > 0 && (
+          <span className="citation-tally-checking">
+            {counts.total - counts.pending > 0 ? " · " : ""}
+            {t("cite.tallyChecking", { count: String(counts.pending) })}
+          </span>
+        )}
+      </>
+    ) : null;
 
   return (
     <div className="message-assistant-footer">
@@ -425,26 +457,22 @@ function MessageAssistantFooterInner({
         </Button>
         )}
         </div>
-        {counts && counts.total > 0 && (
+        {tallyParts && (
           <p className="citation-tally" aria-live="polite">
-            {SENTENCE_STATES.filter((state) => counts[state] > 0).map((state, i) => (
-              <span
-                key={state}
-                className={`citation-tally-${state}`}
-                // What the state means, from the one table of those words —
-                // "nothing says where this sentence came from", for the class
-                // that had no word before 20.0.
-                title={state === "unchecked" ? t(longKey("noMarker")) : undefined}
+            {verifyItems.length > 0 ? (
+              // raw-button: the tally is the stepper's handle; a control's padding would break the row
+              <button
+                type="button"
+                className="citation-tally-toggle"
+                aria-expanded={verify.open}
+                title={t("cite.verifyStrip", { count: verifyItems.length })}
+                onClick={verify.toggle}
               >
-                {i > 0 ? " · " : ""}
-                {t(`cite.tallyLevel.${state}`, { count: String(counts[state]) })}
-              </span>
-            ))}
-            {counts.pending > 0 && (
-              <span className="citation-tally-checking">
-                {counts.total - counts.pending > 0 ? " · " : ""}
-                {t("cite.tallyChecking", { count: String(counts.pending) })}
-              </span>
+                <ShieldCheck size={12} aria-hidden />
+                {tallyParts}
+              </button>
+            ) : (
+              tallyParts
             )}
           </p>
         )}
@@ -452,6 +480,7 @@ function MessageAssistantFooterInner({
             said here; the model and tokens are in More. */}
         {!live && <AnswerUsage metadata={metadata} only="notes" />}
       </div>
+      {verify.open && <VerificationCard items={verifyItems} index={verify.index} onIndex={verify.setIndex} />}
 
       <AnchoredMenu
         open={moreOpen && hasMore}
@@ -463,6 +492,11 @@ function MessageAssistantFooterInner({
         {usageInMore && (
           <div className="anchored-menu-note">
             <AnswerUsage metadata={metadata} only="line" />
+          </div>
+        )}
+        {sourcesInMore && (
+          <div className="anchored-menu-note answer-sources-note">
+            <AnswerSources message={message} />
           </div>
         )}
         {exportInMore && (
