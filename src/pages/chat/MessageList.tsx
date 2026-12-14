@@ -50,6 +50,13 @@ export interface MessageListProps {
  * back to. The scroll container is passed in — the panel's Alt+Up/Down and the
  * follow-the-tail flag live on it.
  */
+/**
+ * Turns drawn first when a long conversation opens (46.0); the older ones
+ * follow once the app is idle. Opening 100 turns drew every answer before the
+ * panel showed anything, and the reader opens at the newest.
+ */
+export const FIRST_TURNS = 24;
+
 export function MessageList({
   messages,
   chatLoading,
@@ -70,6 +77,24 @@ export function MessageList({
   empty,
 }: MessageListProps) {
   const { t } = useI18n();
+
+  // Which conversation is shown, and whether all of it is drawn yet: decided
+  // when a conversation first appears (its first turn's id), so one that grows
+  // past FIRST_TURNS while the reader is in it never hides its older turns.
+  const headId = messages[0]?.id;
+  const [drawn, setDrawn] = useState(() => ({ head: headId, all: messages.length <= FIRST_TURNS }));
+  if (drawn.head !== headId) setDrawn({ head: headId, all: messages.length <= FIRST_TURNS });
+  const drawFrom = drawn.all ? 0 : Math.max(0, messages.length - FIRST_TURNS);
+  useEffect(() => {
+    if (drawn.all) return;
+    const drawAll = () => setDrawn((d) => (d.head === headId ? { head: headId, all: true } : d));
+    if (typeof window.requestIdleCallback === "function") {
+      const id = window.requestIdleCallback(drawAll, { timeout: 600 });
+      return () => window.cancelIdleCallback(id);
+    }
+    const id = window.setTimeout(drawAll, 50);
+    return () => window.clearTimeout(id);
+  }, [drawn.all, headId]);
 
   const lastAssistant = useMemo(
     () => findLastMessage(messages, (m) => m.role === "assistant"),
@@ -96,7 +121,7 @@ export function MessageList({
   useEffect(() => {
     if (!stickToBottomRef.current || !listRef.current) return;
     listRef.current.scrollTop = listRef.current.scrollHeight;
-  }, [messages, busy, activity, listRef, stickToBottomRef]);
+  }, [messages, busy, activity, listRef, stickToBottomRef, drawn.all]);
 
   useEffect(() => {
     if (!busy) return;
@@ -113,9 +138,19 @@ export function MessageList({
     };
   }, [busy, messages.length, listRef, stickToBottomRef]);
 
+  // A turn the record points back at may be one not drawn yet. A boolean, not
+  // the message list, is what the reveal waits on: with the list as a
+  // dependency every new token replayed a reveal already done, pulling the
+  // reader back from the answer they were reading (#242).
+  const revealUndrawn =
+    reveal !== null && !drawn.all && messages.findIndex((m) => m.id === reveal.id) < drawFrom;
   useEffect(() => {
     if (!reveal) return;
     const id = reveal.id;
+    if (revealUndrawn) {
+      setDrawn({ head: headId, all: true });
+      return;
+    }
     const frame = requestAnimationFrame(() => {
       const row = listRef.current?.querySelector<HTMLElement>(
         `[data-message-id="${CSS.escape(id)}"]`,
@@ -125,7 +160,7 @@ export function MessageList({
       row.focus({ preventScroll: true });
     });
     return () => cancelAnimationFrame(frame);
-  }, [reveal, listRef]);
+  }, [reveal, listRef, revealUndrawn, headId]);
 
   return (
     <>
@@ -140,7 +175,7 @@ export function MessageList({
           empty
         ) : (
           <>
-            {messages.map((m) => {
+            {(drawFrom > 0 ? messages.slice(drawFrom) : messages).map((m) => {
               const isInFlight = busy && m.id === inFlight?.id;
               return (
                 <MessageRow

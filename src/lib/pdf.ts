@@ -1,7 +1,7 @@
 import type { PDFPageProxy, RenderTask } from "pdfjs-dist/legacy/build/pdf.mjs";
 import { convertFileSrc, invoke } from "@tauri-apps/api/core";
 import { docCache } from "./doc-cache";
-import { invokeBytes, invokeCmd } from "./invoke-cmd";
+import { coerceInvokeBytes, invokeBytes, invokeCmd } from "./invoke-cmd";
 import {
   getPdfJs,
   getSharedPdfWorker,
@@ -231,6 +231,26 @@ let queueRunning = false;
 
 /** In-flight paint operations — cancelled on clearPdfCache. */
 const activePaints = new Set<{ cancel: () => void }>();
+/** Paints finished, of any page of any document: what a deferred background scan waits on (46.0). */
+let paintsFinished = 0;
+/**
+ * Documents opened by range (46.0), with `paintsFinished` when each opened:
+ * their background scans wait for a page painted after that.
+ */
+const rangeLoaded = new Map<string, number>();
+
+/**
+ * Wait until a page has been painted since `since` and nothing is painting, or
+ * `maxMs` has passed (46.0). A document read by range has none of its pages
+ * yet: a scan that opens every page asks for a range per page, and would queue
+ * ahead of what the reader is waiting to see.
+ */
+async function afterFirstPaint(since: number, maxMs = 5_000): Promise<void> {
+  const until = performance.now() + maxMs;
+  while (performance.now() < until && (paintsFinished === since || activePaints.size > 0)) {
+    await new Promise<void>((r) => setTimeout(r, 50));
+  }
+}
 
 /** Active render tasks keyed by canvas element (for cancellation). */
 const activeRenderTasks = new WeakMap<HTMLCanvasElement, RenderTask>();
@@ -575,22 +595,26 @@ const PDF_CANVAS_MAX_AREA_BYTES = 2 ** 28;
 const PDF_MAX_IMAGE_PIXELS = 2 ** 28;
 
 /**
- * Why the document is handed over whole rather than streamed (42.x, weighed
- * against pdf.js 6's `PDFDataRangeTransport.onDataProgressiveRead`): `invokeBytes`
- * receives the file in order, front to back, but pdf.js cannot parse a page
- * before it has read the cross-reference table, and in every PDF that is not
- * linearized (almost all of them) that table is at the END of the file. Fed in
- * order, the parser waits for the last chunk exactly as it does now, and the
- * range requests it makes meanwhile could only be answered by a second,
- * random-access read path in Rust. The file is local, so the whole read is a
- * small share of opening a large PDF; the byte cache, stamp pinning and
- * stale-load epochs stay as simple as one buffer makes them.
+ * Whole, or by range (46.0).
+ *
+ * A file under `RANGE_READ_MIN_BYTES` is handed over whole, as it was from
+ * 42.x: one buffer keeps the byte cache, stamp pinning and stale-load epochs
+ * simple, and its transfer is a small share of the open.
+ *
+ * A larger one is read by range. 42.x weighed streaming it front to back and
+ * found nothing to gain: pdf.js cannot parse a page before it has read the
+ * cross-reference table, which in a PDF that is not linearized (almost all of
+ * them) is at the END of the file. Ranges are the random-access path that note
+ * said would be needed: pdf.js asks for the trailer, the table and what page 1
+ * needs, `read_file_range` answers from the same snapshot Rust already holds,
+ * and the rest crosses only as pages are drawn. Measured on a 200 MB scan in
+ * the perf probe (`bigfile`).
  */
-function pdfDocumentInit(data: Uint8Array) {
+function pdfDocumentInit(data: Uint8Array | null) {
   return {
-    data,
+    ...(data ? { data } : {}),
     useSystemFonts: true,
-    disableRange: true,
+    disableRange: data !== null,
     disableStream: true,
     disableAutoFetch: true,
     maxImageSize: PDF_MAX_IMAGE_PIXELS,
@@ -644,15 +668,128 @@ async function loadPdfBytes(path: string, epochAtStart: number): Promise<Uint8Ar
   return data;
 }
 
+/** From this size up a PDF is read by range rather than whole (46.0). */
+export const RANGE_READ_MIN_BYTES = 24 * 1024 * 1024;
+/**
+ * pdf.js's range request size: its own default. pdf.js merges adjacent chunks
+ * into one request, so a 2 MB image is one read; what the size decides is how
+ * much each small object costs. Opening, pdf.js checks the last page exists,
+ * and in a flat page tree that reads every page's dictionary: at 1 MiB a chunk
+ * that was most of a 200 MB scan, at 64 KiB a few MB (measured: first page of
+ * the probe's 200 MB scan in ~500-590 ms at 64 KiB, ~660-730 at 256 KiB,
+ * ~1,030-1,120 at 1 MiB, ~940-1,100 read whole).
+ */
+const RANGE_CHUNK_BYTES = 65536;
+/**
+ * The most one `read_file_range` call asks for: under the Rust side's 64 MiB
+ * cap, and a multiple of the chunk size. pdf.js can ask for more in one
+ * request (a page with a huge content stream); that is read in pieces and
+ * handed back whole, since pdf.js matches a reply to its request by `begin`.
+ */
+export const RANGE_READ_MAX_BYTES = 32 * 1024 * 1024;
+/** Files whose range reads failed once the document was open: read whole next time. */
+const rangeFailedPaths = new Set<string>();
+
+async function readRange(path: string, begin: number, end: number, stampArg: object): Promise<Uint8Array> {
+  if (end - begin <= RANGE_READ_MAX_BYTES) {
+    return coerceInvokeBytes(await invokeCmd<unknown>("read_file_range", { path, start: begin, end, ...stampArg }));
+  }
+  const out = new Uint8Array(end - begin);
+  for (let at = begin; at < end; at += RANGE_READ_MAX_BYTES) {
+    const to = Math.min(end, at + RANGE_READ_MAX_BYTES);
+    const piece = coerceInvokeBytes(await invokeCmd<unknown>("read_file_range", { path, start: at, end: to, ...stampArg }));
+    out.set(piece, at - begin);
+  }
+  return out;
+}
+/**
+ * Open a large PDF by range (46.0), or `null` to read it whole: the file is
+ * small, the shell has no range reads, or a range failed (then the whole read
+ * is the fallback, so a range path that breaks costs time, not the document).
+ */
+async function loadPdfByRange(
+  path: string,
+  epochAtStart: number,
+  pdfjs: Awaited<ReturnType<typeof loadPdfJs>>,
+): Promise<PDFDocumentProxy | null> {
+  if (pdfBytesCache.has(path) || rangeFailedPaths.has(path)) return null;
+  const expectedStamp = pinnedStamps.get(path) ?? docCache.get(path)?.stamp;
+  const stampArg = expectedStamp ? { expectedStamp } : {};
+  let length: number;
+  try {
+    length = await invokeCmd<number>("pdf_byte_length", { path, ...stampArg });
+  } catch {
+    return null;
+  }
+  if (typeof length !== "number" || !Number.isFinite(length) || length < RANGE_READ_MIN_BYTES) return null;
+  if (!shouldCommitPdfLoad(path, epochAtStart)) throw new StalePdfLoadError(path);
+
+  const transport = new pdfjs.PDFDataRangeTransport(length, null);
+  const state: { failure: unknown; task: { destroy: () => Promise<void> } | null; opened: boolean } = {
+    failure: null,
+    task: null,
+    opened: false,
+  };
+  // A failed range read ends the load here, explicitly: destroying the loading
+  // task does not reject `task.promise` in this pdf.js, so waiting on that alone
+  // left the document opening forever and never reached the whole read (#242).
+  let failLoad: (err: unknown) => void = () => {};
+  const failed = new Promise<never>((_, reject) => (failLoad = reject));
+  failed.catch(() => {});
+  transport.requestDataRange = (begin: number, end: number) => {
+    if (state.failure) return;
+    void readRange(path, begin, end, stampArg).then(
+      (bytes) => {
+        if (!state.failure) transport.onDataRange(begin, bytes);
+      },
+      (err: unknown) => {
+        if (state.failure) return;
+        state.failure = err ?? new Error("range read failed");
+        failLoad(state.failure);
+        if (!state.opened) {
+          void state.task?.destroy();
+          return;
+        }
+        // Open already: drop the document rather than keep a dead one cached,
+        // and read this file whole when it is next asked for.
+        console.warn("[pdf] range read failed after open; the file will be read whole", state.failure);
+        rangeFailedPaths.add(path);
+        if (pdfDocCache.get(path)?.loadingTask === state.task) clearPdfCache(path);
+        else void state.task?.destroy();
+      },
+    );
+  };
+  const task = pdfjs.getDocument({
+    ...pdfDocumentInit(null),
+    range: transport,
+    rangeChunkSize: RANGE_CHUNK_BYTES,
+    worker: getSharedPdfWorker(),
+  });
+  state.task = task;
+  try {
+    const doc = await Promise.race([task.promise, failed]);
+    state.opened = true;
+    rangeLoaded.set(path, paintsFinished);
+    return doc;
+  } catch (err) {
+    console.warn("[pdf] range read failed; reading the file whole", state.failure ?? err);
+    return null;
+  }
+}
+
 async function loadPdfDocumentOnce(path: string, epochAtStart: number): Promise<PDFDocumentProxy> {
   const existing = pdfDocCache.get(path);
   if (existing) return existing;
   const pdfjs = await loadPdfJs();
-  const data = await loadPdfBytes(path, epochAtStart);
-  // Release our reference before handing `data` to pdf.js so the Worker takes
-  // ownership of the underlying ArrayBuffer directly with zero `.slice()` copy.
-  clearPdfBytesCache(path);
-  const doc = await pdfjs.getDocument({ ...pdfDocumentInit(data), worker: getSharedPdfWorker() }).promise;
+  const doc =
+    (await loadPdfByRange(path, epochAtStart, pdfjs)) ??
+    (await (async () => {
+      const data = await loadPdfBytes(path, epochAtStart);
+      // Release our reference before handing `data` to pdf.js so the Worker takes
+      // ownership of the underlying ArrayBuffer directly with zero `.slice()` copy.
+      clearPdfBytesCache(path);
+      return pdfjs.getDocument({ ...pdfDocumentInit(data), worker: getSharedPdfWorker() }).promise;
+    })());
 
   if (!shouldCommitPdfLoad(path, epochAtStart)) {
     void doc.loadingTask.destroy();
@@ -854,6 +991,7 @@ async function paintPage(
       staging.height = 0;
     }
     activePaints.delete(paintHandle);
+    paintsFinished += 1;
     if (activeRenderTasks.get(canvas) === task) {
       activeRenderTasks.delete(canvas);
     }
@@ -1030,6 +1168,9 @@ export async function getPdfAnnotations(
 ): Promise<DocAnnotation[] & { complete?: boolean }> {
   if (totalPages <= 0 || totalPages > maxPages || signal?.aborted) return [];
   const startEpoch = getPathEpoch(path);
+  if (!pdfDocCache.has(path)) await getPdfDocument(path).catch(() => undefined);
+  const openedAt = rangeLoaded.get(path);
+  if (openedAt !== undefined) await afterFirstPaint(openedAt);
   const deadline = performance.now() + ANNOTATION_SCAN_BUDGET_MS;
   const aborted = () =>
     Boolean(signal?.aborted) ||
@@ -1386,6 +1527,7 @@ function evictPdfPath(targetPath: string): void {
     void doc.loadingTask.destroy();
   }
   clearPdfBytesCache(targetPath);
+  rangeLoaded.delete(targetPath);
   for (const key of [...textLayerCache.keys()]) {
     if (key.startsWith(`${targetPath}|`)) textLayerCache.delete(key);
   }
@@ -1473,6 +1615,7 @@ export function disposeDocumentResources(onlyPath?: string, scopePath?: string):
 
 export function __resetPdfForTests(): void {
   pinnedStamps.clear();
+  rangeFailedPaths.clear();
   stagedPdfPath = null;
   pdfActivePath = null;
   inFlightDocs.clear();

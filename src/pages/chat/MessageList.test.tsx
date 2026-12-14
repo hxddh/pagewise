@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { cleanup, render } from "@testing-library/react";
+import { act, cleanup, render } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { UIMessage } from "ai";
 
@@ -82,5 +82,68 @@ describe("MessageList", () => {
     const row = view.container.querySelector<HTMLElement>('[data-message-id="u1"]')!;
     await vi.waitFor(() => expect(document.activeElement).toBe(row));
     expect(Element.prototype.scrollIntoView).toHaveBeenCalled();
+  });
+});
+
+describe("MessageList, a long conversation (46.0)", () => {
+  const long = (turns: number) =>
+    Array.from({ length: turns }, (_, i) => [user(`u${i + 1}`), assistant(`a${i + 1}`)]).flat();
+
+  it("draws the newest turns first and the rest once idle", async () => {
+    vi.useFakeTimers();
+    try {
+      const { view } = setup({ messages: long(50) });
+      const ids = () => [...view.container.querySelectorAll(".message")].map((r) => r.getAttribute("data-message-id"));
+      expect(ids()).toHaveLength(24);
+      expect(ids().at(-1)).toBe("a50");
+      await act(() => vi.runAllTimersAsync());
+      expect(ids()).toHaveLength(100);
+      expect(ids()[0]).toBe("u1");
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("draws everything at once when the record points back at an older turn", async () => {
+    const { view } = setup({ messages: long(50), reveal: { id: "u2", nonce: 1 } });
+    await new Promise((r) => setTimeout(r, 0));
+    expect(view.container.querySelectorAll(".message")).toHaveLength(100);
+    expect(view.container.querySelector('[data-message-id="u2"]')).toBeTruthy();
+  });
+});
+
+describe("a reveal is done once (#242)", () => {
+  it("does not scroll back to it when the conversation grows", async () => {
+    const scroll = vi.fn();
+    Element.prototype.scrollIntoView = scroll;
+    // jsdom has no Web Animations; new rows rise in with one (useFlipRows).
+    Element.prototype.animate = vi.fn(() => ({ cancel: () => {} }) as unknown as Animation);
+    const reveal = { id: "u1", nonce: 1 };
+    const stickToBottomRef = { current: false };
+    const { view, listRef } = setup({ messages: [user("u1"), assistant("a1")], reveal, stickToBottomRef });
+    await new Promise((r) => setTimeout(r, 30));
+    expect(scroll).toHaveBeenCalledTimes(1);
+    view.rerender(
+      <MessageList
+        {...({
+          messages: [user("u1"), assistant("a1"), user("u2"), assistant("a2")],
+          chatLoading: false,
+          busy: true,
+          agentBusy: true,
+          settling: false,
+          activity: null,
+          interactionBusy: true,
+          listRef,
+          stickToBottomRef,
+          reveal,
+          canRegenerate: true,
+          onRegenerate: () => {},
+          readEditError: () => undefined,
+          empty: null,
+        } as unknown as Parameters<typeof MessageList>[0])}
+      />,
+    );
+    await new Promise((r) => setTimeout(r, 30));
+    expect(scroll).toHaveBeenCalledTimes(1);
   });
 });

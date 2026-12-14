@@ -40,6 +40,9 @@
  *                   would measure the harness. The bounded caches in
  *                   src/lib/pdf.ts (128MB of bitmaps, three documents of
  *                   bytes) still get exercised by the scroll scenarios.
+ *   bigfile       — a ~200 MB scan-shaped PDF (46.0), served over HTTP with
+ *                   Range support rather than as base64: first raster, heap
+ *                   and long tasks, which is where reading it by range shows.
  *   idle          — main-thread work per second with the document open and
  *                   nothing happening, read from the DevTools protocol's
  *                   TaskDuration (22.0), with the probe's own frame recorder
@@ -70,7 +73,7 @@
 import { chromium } from "playwright";
 import { installTauriMock } from "./ui-harness/tauri-mock.mjs";
 import { createServer } from "node:http";
-import { mkdirSync, readFileSync, writeFileSync, existsSync } from "node:fs";
+import { mkdirSync, readFileSync, writeFileSync, existsSync, openSync, writeSync, closeSync, statSync } from "node:fs";
 import { join, extname } from "node:path";
 import { fileURLToPath } from "node:url";
 import { tmpdir } from "node:os";
@@ -118,6 +121,8 @@ const BUDGETS = {
   // off-screen messages (`content-visibility`) saved ~100 ms but opened the
   // conversation scrolled to the wrong place, so it was not kept (45.0).
   longchatRenderMs: 1500,
+  // Time until the newest turns of a 100-turn chat are drawn (46.0).
+  longchatFirstTurnsMs: 500,
   // 200 messages scrolled by rAF: the same one-or-two-dropped-frames allowance
   // as the fling. Measured 16.8ms on an idle machine, 33.2ms once when the
   // probe's four scenarios shared it — a gate that fails on that is a gate
@@ -125,6 +130,13 @@ const BUDGETS = {
   longchatScrollP95Ms: 40,
   longchatRequestBytesMax: 40_000,
   largeFileFirstRasterMs: 6000,
+  // 46.0: a 200 MB scan is read by range. Measured 502–592 ms to the first
+  // page locally (941–1,095 read whole), 15–16 MB of heap (215 read whole) and
+  // no long task (two or three of ~130 ms read whole). The heap ceiling is what
+  // fails first if the file is read whole again.
+  bigFileFirstRasterMs: 1200,
+  bigFileHeapMb: 64,
+  bigFileLongTasks: 2,
   // The image-only document's text layer only activates once local OCR has
   // read the page. Since 31.0 the engine is in Rust and the harness answers
   // for it at once (tauri-mock.mjs), so this times the app's side of the OCR
@@ -248,9 +260,37 @@ const MIME = {
 };
 
 /** `dist/` over HTTP. One file per request; no caching needed. */
+/** Fixtures too large to hand the page as base64, served by path with Range support (46.0). */
+const servedFixtures = new Map();
+
+/** Fixture bytes held in memory, as the shell holds an open PDF's snapshot. */
+const fixtureBytes = new Map();
+
+function serveFixture(req, res, file) {
+  if (!fixtureBytes.has(file)) fixtureBytes.set(file, readFileSync(file));
+  const bytes = fixtureBytes.get(file);
+  const size = bytes.byteLength;
+  const range = /^bytes=(\d+)-(\d*)$/.exec(req.headers.range ?? "");
+  const head = { "content-type": "application/pdf", "accept-ranges": "bytes", "access-control-allow-origin": "*" };
+  if (!range) {
+    res.writeHead(200, { ...head, "content-length": size });
+    res.end(bytes);
+    return;
+  }
+  const start = Number(range[1]);
+  const end = Math.min(size - 1, range[2] ? Number(range[2]) : size - 1);
+  res.writeHead(206, { ...head, "content-length": end - start + 1, "content-range": `bytes ${start}-${end}/${size}` });
+  res.end(bytes.subarray(start, end + 1));
+}
+
 function serveDist(port) {
   const server = createServer((req, res) => {
     const path = (req.url ?? "/").split("?")[0];
+    const fixture = servedFixtures.get(path);
+    if (fixture) {
+      serveFixture(req, res, fixture);
+      return;
+    }
     const file = join(DIST, path === "/" ? "index.html" : decodeURIComponent(path));
     if (!file.startsWith(DIST) || !existsSync(file)) {
       res.writeHead(404);
@@ -413,7 +453,7 @@ async function openDocument(page) {
 }
 
 /** A page wired to the mocked shell, the model server and the dist server. */
-async function newPage(browser, { pdf, doc, appPort, modelPort, models, files }) {
+async function newPage(browser, { pdf, pdfUrl, pdfLength, doc, appPort, modelPort, models, files }) {
   const page = await browser.newPage({ viewport: { width: 1440, height: 900 }, deviceScaleFactor: 1 });
   const problems = [];
   // The app's daily update check asks GitHub for the latest release. Answered here: from a CI runner
@@ -429,7 +469,9 @@ async function newPage(browser, { pdf, doc, appPort, modelPort, models, files })
     problems.push(url ? `${m.text()} (${url})` : m.text());
   });
   await page.addInitScript(installTauriMock, {
-    pdfB64: pdf.toString("base64"),
+    pdfB64: pdf ? pdf.toString("base64") : "",
+    pdfUrl,
+    pdfLength,
     doc,
     apiKey: "sk-perf",
     files: { "models.json": models ?? perfModels(modelPort), ...files },
@@ -661,6 +703,12 @@ async function scenarioLongChat(browser, ctx) {
   const out = {};
   const mark = await page.evaluate(() => performance.now());
   await page.getByRole("button", { name: /open document/i }).first().click();
+  // What the reader sees first (46.0): the newest turns, drawn before the rest.
+  await page.waitForFunction(() => document.querySelectorAll(".message").length >= 24, null, {
+    timeout: 120_000,
+    polling: 16,
+  });
+  out.firstTurnsMs = Math.round((await page.evaluate(() => performance.now())) - mark);
   await page.waitForFunction(() => document.querySelectorAll(".message").length >= 200, null, {
     timeout: 120_000,
     polling: 32,
@@ -785,6 +833,53 @@ async function scenarioLargeFile(browser, ctx) {
 }
 
 // ---------------------------------------------------------------- fixtures on disk
+/**
+ * A scan-shaped PDF of about `targetBytes` (46.0): one full-page JPEG per page,
+ * repeated until the file is that large, written object by object so the probe
+ * never holds it in memory. Not linearized, like almost every real PDF: its
+ * cross-reference table is at the end. Returns the page count.
+ */
+function writeImagePdf(path, jpeg, width, height, targetBytes) {
+  const pages = Math.max(1, Math.ceil(targetBytes / jpeg.byteLength));
+  const fd = openSync(path, "w");
+  let offset = 0;
+  const offsets = [];
+  const put = (data) => {
+    const buf = typeof data === "string" ? Buffer.from(data, "latin1") : data;
+    writeSync(fd, buf);
+    offset += buf.byteLength;
+  };
+  const obj = (n, body) => {
+    offsets[n] = offset;
+    put(`${n} 0 obj\n`);
+    for (const part of body) put(part);
+    put("\nendobj\n");
+  };
+  put("%PDF-1.7\n%\xe2\xe3\xcf\xd3\n");
+  // 1 catalog, 2 pages; then per page: page, contents, image.
+  const pageObj = (i) => 3 + i * 3;
+  obj(1, ["<< /Type /Catalog /Pages 2 0 R >>"]);
+  obj(2, [`<< /Type /Pages /Count ${pages} /Kids [${Array.from({ length: pages }, (_, i) => `${pageObj(i)} 0 R`).join(" ")}] >>`]);
+  const draw = "q 612 0 0 792 0 0 cm /Im0 Do Q";
+  for (let i = 0; i < pages; i += 1) {
+    const p = pageObj(i);
+    obj(p, [`<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Resources << /XObject << /Im0 ${p + 2} 0 R >> >> /Contents ${p + 1} 0 R >>`]);
+    obj(p + 1, [`<< /Length ${draw.length} >>\nstream\n${draw}\nendstream`]);
+    obj(p + 2, [
+      `<< /Type /XObject /Subtype /Image /Width ${width} /Height ${height} /ColorSpace /DeviceRGB /BitsPerComponent 8 /Filter /DCTDecode /Length ${jpeg.byteLength} >>\nstream\n`,
+      jpeg,
+      "\nendstream",
+    ]);
+  }
+  const count = 3 + pages * 3;
+  const xref = offset;
+  put(`xref\n0 ${count}\n0000000000 65535 f \n`);
+  for (let n = 1; n < count; n += 1) put(`${String(offsets[n]).padStart(10, "0")} 00000 n \n`);
+  put(`trailer\n<< /Size ${count} /Root 1 0 R >>\nstartxref\n${xref}\n%%EOF\n`);
+  closeSync(fd);
+  return pages;
+}
+
 async function buildFixtures(browser) {
   mkdirSync(WORK, { recursive: true });
   const textPath = join(WORK, "reader-120.pdf");
@@ -829,13 +924,16 @@ async function buildFixtures(browser) {
   });
   await print(scanPath, Array.from({ length: 30 }, () => `<section style="page-break-after: always"><img src="${jpeg}" style="width:100%"></section>`).join(""));
   await page.close();
+  const bigPath = join(WORK, "big-200mb.pdf");
+  const bigPages = writeImagePdf(bigPath, Buffer.from(jpeg.split(",")[1], "base64"), 1700, 2200, 200 * 1024 * 1024);
 
   const sizes = {
     reader: readFileSync(textPath).byteLength,
     search: readFileSync(searchPath).byteLength,
     scan: readFileSync(scanPath).byteLength,
+    big: statSync(bigPath).size,
   };
-  return { textPath, searchPath, scanPath, sizes };
+  return { textPath, searchPath, scanPath, bigPath, bigPages, sizes };
 }
 
 // ---------------------------------------------------------------- run
@@ -919,6 +1017,17 @@ async function main() {
       models: textModels,
     });
     results.stages.bm25 = await measureBm25();
+    servedFixtures.set("/__fixture/big.pdf", fixtures.bigPath);
+    // Held in memory before the clock starts, as the shell holds the open PDF.
+    fixtureBytes.set(fixtures.bigPath, readFileSync(fixtures.bigPath));
+    results.stages.bigfile = await scenarioLargeFile(browser, {
+      pdfUrl: `http://127.0.0.1:${appPort}/__fixture/big.pdf`,
+      pdfLength: fixtures.sizes.big,
+      doc: { ...scanDoc(fixtures.bigPages, "Big 200MB"), path: fixtures.bigPath },
+      appPort,
+      modelPort,
+      models: textModels,
+    });
     results.stages.largefile = await scenarioLargeFile(browser, {
       pdf: readFileSync(fixtures.scanPath),
       doc: scan,
@@ -967,6 +1076,7 @@ async function main() {
   check("answer.longTasks", answerStage.longTasks, BUDGETS.answerLongTasks, "tasks");
   check("answer.heapMb", answerStage.heapMb, BUDGETS.heapAfterAnswerMb, "MB");
   check("longchat.renderMs", longchat.renderMs, BUDGETS.longchatRenderMs);
+  check("longchat.firstTurnsMs", longchat.firstTurnsMs, BUDGETS.longchatFirstTurnsMs);
   check("longchat.scroll.p95", longchat.scroll?.p95, BUDGETS.longchatScrollP95Ms);
   // Written into the budgets since the long-chat scenario was added and never
   // compared until 21.0: the probe recorded each body's length and nothing
@@ -974,6 +1084,10 @@ async function main() {
   check("longchat.requestBytes", longchat.requestBytes, BUDGETS.longchatRequestBytesMax, "B");
   check("largefile.firstRasterMs", large.firstRasterMs, BUDGETS.largeFileFirstRasterMs);
   check("largefile.firstTextLayerMs", large.firstTextLayerMs, BUDGETS.largeFileFirstTextLayerMs);
+  const big = results.stages.bigfile ?? {};
+  check("bigfile.firstRasterMs", big.firstRasterMs, BUDGETS.bigFileFirstRasterMs);
+  check("bigfile.heapMb", big.heapMb, BUDGETS.bigFileHeapMb, "MB");
+  check("bigfile.longTasks", big.longTasks?.length, BUDGETS.bigFileLongTasks, "");
   check("idle.cpuMsPerS", reader.idleCpuMsPerS, BUDGETS.idleCpuMsPerS, "ms/s");
   check("open.geometryPerPage", reader.geometryPerPage, BUDGETS.geometryPerPageMax, "calls");
   check("fling.rastersPerSlot", reader.flingRastersPerSlot, BUDGETS.flingRastersPerSlotMax, "x");

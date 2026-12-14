@@ -981,6 +981,77 @@ async fn read_file_bytes(
     .map_err(|e| format!("Task join failed: {e}"))?
 }
 
+/// The largest slice `read_file_range` hands back in one call. pdf.js asks in
+/// `rangeChunkSize` pieces (64 KiB, `pdf.ts`) and merges adjacent ones, so one
+/// large image is one request; past this the web view reads the file whole.
+const MAX_RANGE_BYTES: u64 = 64 * 1024 * 1024;
+
+/// The open PDF's snapshot, for range reads (46.0): the same shared buffer
+/// `read_file_bytes` sends whole, so pdf.js sees one consistent file — the
+/// decrypted one after an unlock, the pinned one after a failed reload — and
+/// only a PDF is served this way.
+fn pdf_snapshot(canon: &Path, expected_stamp: Option<&str>) -> Result<Arc<Vec<u8>>, String> {
+    let never = Arc::new(AtomicU64::new(0));
+    match file_bytes(canon, expected_stamp, &never, None, 0)? {
+        FileBytes::Shared(bytes) => Ok(bytes),
+        FileBytes::Owned(_) => Err("only a PDF is read by range".to_string()),
+    }
+}
+
+/// `[start, end)` clamped to `len`, or why it cannot be served.
+fn clamp_range(start: u64, end: u64, len: u64) -> Result<std::ops::Range<usize>, String> {
+    if start > end || start >= len {
+        return Err(format!(
+            "range {start}..{end} is outside the file ({len} bytes)"
+        ));
+    }
+    let end = end.min(len);
+    if end - start > MAX_RANGE_BYTES {
+        return Err(format!(
+            "range of {} bytes is over the {MAX_RANGE_BYTES}-byte cap",
+            end - start
+        ));
+    }
+    Ok(start as usize..end as usize)
+}
+
+/// The open PDF's length, so pdf.js can ask for ranges of it (46.0).
+#[tauri::command]
+async fn pdf_byte_length(
+    path: String,
+    expected_stamp: Option<String>,
+    allowed: State<'_, AllowedPaths>,
+) -> Result<u64, String> {
+    let canon = ensure_allowed(&allowed, &path)?;
+    tauri::async_runtime::spawn_blocking(move || {
+        pdf_snapshot(&canon, expected_stamp.as_deref()).map(|b| b.len() as u64)
+    })
+    .await
+    .map_err(|e| format!("Task join failed: {e}"))?
+}
+
+/// Bytes `[start, end)` of the open PDF (46.0). A large file's first page no
+/// longer waits for the whole file to cross into the web view: pdf.js reads
+/// the trailer, the cross-reference table and what page 1 needs, and asks for
+/// the rest as it draws.
+#[tauri::command]
+async fn read_file_range(
+    path: String,
+    start: u64,
+    end: u64,
+    expected_stamp: Option<String>,
+    allowed: State<'_, AllowedPaths>,
+) -> Result<tauri::ipc::Response, String> {
+    let canon = ensure_allowed(&allowed, &path)?;
+    tauri::async_runtime::spawn_blocking(move || {
+        let bytes = pdf_snapshot(&canon, expected_stamp.as_deref())?;
+        let range = clamp_range(start, end, bytes.len() as u64)?;
+        Ok(tauri::ipc::Response::new(bytes[range].to_vec()))
+    })
+    .await
+    .map_err(|e| format!("Task join failed: {e}"))?
+}
+
 fn file_bytes(
     canon: &Path,
     expected_stamp: Option<&str>,
@@ -1341,6 +1412,8 @@ pub fn run() {
             ocr_native_page,
             ocr_native_pages,
             read_file_bytes,
+            pdf_byte_length,
+            read_file_range,
             write_text_file,
             export_annotated_pdf,
             store_io::store_read_cmd,

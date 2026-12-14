@@ -55,6 +55,17 @@
   max-width: 100%;
 }
 
+/* A turn off screen is not laid out or painted (46.0): a 100-turn conversation
+   opened in 395–752 ms in the perf probe, most of it laying out answers nobody
+   was looking at. `auto` in the size remembers each turn's real height once
+   it has been drawn, so the scroll bar and the reader's place do not jump. The
+   newest turns are always laid out: they are where the conversation opens and
+   where a streaming answer grows. */
+.message:not(:nth-last-child(-n + 4)) {
+  content-visibility: auto;
+  contain-intrinsic-size: auto 160px;
+}
+
 .messages-jump-bottom {
   position: absolute;
   right: var(--space-lg);
