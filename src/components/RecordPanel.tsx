@@ -415,6 +415,7 @@ export const RecordPanel = memo(function RecordPanel({
           path={path}
           revision={revision}
           totalPages={totalPages}
+          stamp={stamp}
           busy={busy}
           pagesRead={pagesRead ?? noPages}
           onRunPrompt={onRunPrompt}

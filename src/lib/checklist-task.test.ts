@@ -86,6 +86,16 @@ describe("a checklist run as a task (46.0)", () => {
     endChecklistTask("/d.pdf");
   });
 
+  it("leaves an item open while its entry is from an older version of the file", () => {
+    const task = startChecklistTask("/d.pdf", playbook, "en");
+    const findings = [entry("Term", { stamp: "v1" }), entry("Termination", { stamp: "v2" })];
+    expect(checklistProgress(task, findings, "v2").items.map((i) => i.state)).toEqual(["open", "open", "done"]);
+    expect(checklistProgress(task, findings).items.map((i) => i.state)).toEqual(["done", "open", "done"]);
+    const prompt = continuePrompt(task, checklistProgress(task, findings, "v2"));
+    expect(prompt).toContain("How long it runs");
+    endChecklistTask("/d.pdf");
+  });
+
   it("says the pages read as ranges", () => {
     expect(pagesCovered([3, 1, 2, 2, 7, 9, 10])).toEqual({ count: 6, ranges: "1–3, 7, 9–10" });
     expect(pagesCovered([])).toEqual({ count: 0, ranges: "" });

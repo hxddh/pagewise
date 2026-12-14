@@ -106,12 +106,14 @@ const norm = (s: string | undefined) => (s ?? "").trim().toLowerCase();
 /**
  * Each item's state, from the document's active (not struck, not replaced)
  * entries, matched by key in either language. A key two items share (the same
- * field under two headings) also needs the entry's group to match.
+ * field under two headings) also needs the entry's group to match. With the
+ * open file's `stamp`, an entry written against an older version of the file
+ * does not count: it is to be rechecked (finding-trust.ts), so its item stays open.
  */
-export function checklistProgress(task: ChecklistTask, findings: readonly Finding[]): ChecklistProgress {
+export function checklistProgress(task: ChecklistTask, findings: readonly Finding[], stamp = ""): ChecklistProgress {
   const byKey = new Map<string, Finding[]>();
   for (const f of findings) {
-    if (f.struck || !f.key) continue;
+    if (f.struck || !f.key || (stamp && f.stamp !== stamp)) continue;
     const k = norm(f.key);
     byKey.set(k, [...(byKey.get(k) ?? []), f]);
   }

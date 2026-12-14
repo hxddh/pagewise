@@ -23,6 +23,7 @@ export function ChecklistTaskStrip({
   path,
   revision,
   totalPages,
+  stamp,
   busy,
   pagesRead,
   onRunPrompt,
@@ -31,6 +32,8 @@ export function ChecklistTaskStrip({
   /** Changes with the record, so progress re-reads it. */
   revision: number;
   totalPages: number;
+  /** The open file's stamp: entries from an older version leave their item open. */
+  stamp: string;
   /** A run is going: Continue waits for it. */
   busy: boolean;
   /** Pages the task's own answers read. */
@@ -42,8 +45,8 @@ export function ChecklistTaskStrip({
   const task = useSyncExternalStore(subscribeChecklistTasks, () => checklistTask(path));
   const progress = useMemo(() => {
     void revision;
-    return task ? checklistProgress(task, activeFindings(path)) : null;
-  }, [task, path, revision]);
+    return task ? checklistProgress(task, activeFindings(path), stamp) : null;
+  }, [task, path, revision, stamp]);
   if (!task || !progress) return null;
   const covered = pagesCovered(pagesRead(task));
   const recorded = progress.total - progress.open;
