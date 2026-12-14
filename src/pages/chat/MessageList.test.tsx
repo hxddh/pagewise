@@ -111,3 +111,39 @@ describe("MessageList, a long conversation (46.0)", () => {
     expect(view.container.querySelector('[data-message-id="u2"]')).toBeTruthy();
   });
 });
+
+describe("a reveal is done once (#242)", () => {
+  it("does not scroll back to it when the conversation grows", async () => {
+    const scroll = vi.fn();
+    Element.prototype.scrollIntoView = scroll;
+    // jsdom has no Web Animations; new rows rise in with one (useFlipRows).
+    Element.prototype.animate = vi.fn(() => ({ cancel: () => {} }) as unknown as Animation);
+    const reveal = { id: "u1", nonce: 1 };
+    const stickToBottomRef = { current: false };
+    const { view, listRef } = setup({ messages: [user("u1"), assistant("a1")], reveal, stickToBottomRef });
+    await new Promise((r) => setTimeout(r, 30));
+    expect(scroll).toHaveBeenCalledTimes(1);
+    view.rerender(
+      <MessageList
+        {...({
+          messages: [user("u1"), assistant("a1"), user("u2"), assistant("a2")],
+          chatLoading: false,
+          busy: true,
+          agentBusy: true,
+          settling: false,
+          activity: null,
+          interactionBusy: true,
+          listRef,
+          stickToBottomRef,
+          reveal,
+          canRegenerate: true,
+          onRegenerate: () => {},
+          readEditError: () => undefined,
+          empty: null,
+        } as unknown as Parameters<typeof MessageList>[0])}
+      />,
+    );
+    await new Promise((r) => setTimeout(r, 30));
+    expect(scroll).toHaveBeenCalledTimes(1);
+  });
+});
