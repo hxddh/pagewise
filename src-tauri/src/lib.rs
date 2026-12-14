@@ -1001,11 +1001,16 @@ fn pdf_snapshot(canon: &Path, expected_stamp: Option<&str>) -> Result<Arc<Vec<u8
 /// `[start, end)` clamped to `len`, or why it cannot be served.
 fn clamp_range(start: u64, end: u64, len: u64) -> Result<std::ops::Range<usize>, String> {
     if start > end || start >= len {
-        return Err(format!("range {start}..{end} is outside the file ({len} bytes)"));
+        return Err(format!(
+            "range {start}..{end} is outside the file ({len} bytes)"
+        ));
     }
     let end = end.min(len);
     if end - start > MAX_RANGE_BYTES {
-        return Err(format!("range of {} bytes is over the {MAX_RANGE_BYTES}-byte cap", end - start));
+        return Err(format!(
+            "range of {} bytes is over the {MAX_RANGE_BYTES}-byte cap",
+            end - start
+        ));
     }
     Ok(start as usize..end as usize)
 }
