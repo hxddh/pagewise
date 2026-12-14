@@ -38,6 +38,7 @@ body
 .header-actions
 .messages
 .message
+.message:not(:nth-last-child(-n + 4))
 .messages-jump-bottom
 .messages-jump-bottom[data-visible="true"]
 .message:focus-visible

@@ -495,3 +495,26 @@ fn hostile_documents_fail_cleanly_not_with_a_panic() {
         inspect::evict_cached_pdf(path);
     }
 }
+
+// ---- PDF ranges (46.0) ---------------------------------------------------
+
+#[test]
+fn a_range_is_clamped_to_the_file_and_capped() {
+    assert_eq!(clamp_range(0, 10, 100), Ok(0..10));
+    // pdf.js may ask past the end for the last chunk: it gets what there is.
+    assert_eq!(clamp_range(90, 200, 100), Ok(90..100));
+    assert!(clamp_range(100, 110, 100).is_err());
+    assert!(clamp_range(20, 10, 100).is_err());
+    let huge = MAX_RANGE_BYTES + 1;
+    assert!(clamp_range(0, huge, huge * 2).unwrap_err().contains("cap"));
+}
+
+#[test]
+fn only_a_pdf_is_read_by_range() {
+    let dir = std::env::temp_dir().join(format!("pw-range-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let txt = dir.join("notes.txt");
+    std::fs::write(&txt, b"not a pdf at all").unwrap();
+    assert!(pdf_snapshot(&txt, None).unwrap_err().contains("only a PDF"));
+    std::fs::remove_dir_all(&dir).ok();
+}

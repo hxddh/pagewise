@@ -138,7 +138,7 @@ export function harnessModels(model = "gpt-4o") {
   };
 }
 
-export function installTauriMock({ pdfB64, doc, apiKey, settings, files: seedFiles, runs, runsByPage, identity }) {
+export function installTauriMock({ pdfB64, pdfUrl, pdfLength, doc, apiKey, settings, files: seedFiles, runs, runsByPage, identity }) {
   const store = new Map(Object.entries(settings ?? {}));
   // The other store files, seeded by name (20.0 split the app's one store into
   // settings.json, pagewise-v3-chats.json, marks.json, …). Values may be given
@@ -211,12 +211,23 @@ export function installTauriMock({ pdfB64, doc, apiKey, settings, files: seedFil
         }
         // Streamed through a channel since 39.0: a `{ len }` header, the bytes, then the length.
         case "read_file_bytes": {
-          const data = bytes(pdfB64);
+          // A fixture too large for base64 (46.0) comes over HTTP, which is
+          // closer to Tauri's raw IPC body than an array handed across.
+          const data = pdfUrl ? new Uint8Array(await (await fetch(pdfUrl)).arrayBuffer()) : bytes(pdfB64);
           const channel = args?.onChunk;
           if (!channel?.onmessage) return Array.from(data);
           channel.onmessage({ len: data.length });
           channel.onmessage(data.buffer);
           return data.length;
+        }
+        // Ranges of the open PDF (46.0): pdf.js asks for what it parses.
+        case "pdf_byte_length":
+          return pdfUrl ? pdfLength : bytes(pdfB64).length;
+        case "read_file_range": {
+          const { start, end } = args ?? {};
+          if (!pdfUrl) return bytes(pdfB64).slice(start, end).buffer;
+          const res = await fetch(pdfUrl, { headers: { Range: `bytes=${start}-${end - 1}` } });
+          return await res.arrayBuffer();
         }
         case "file_stamp_cmd":
           return "harness-stamp";

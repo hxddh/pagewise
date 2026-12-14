@@ -13,6 +13,11 @@ The v46 round: what 45 promised, then the rest of the speed, native look and age
 - The citation check's note ("answer rewritten against the pages") is a small grey line instead of a bold quote above the answer's first heading.
 - The answer card that floats over the page uses the same text size and line spacing as answers in the panel, instead of a size smaller.
 
+### Speed
+- A PDF of 24 MB or more is read in pieces as pages are drawn, instead of whole before the first page shows. In the probe, a 200 MB scanned PDF shows its first page in about 0.55 s instead of about 1 s, the page's memory use drops from about 215 MB to 16 MB, and the main thread no longer stalls while the file is read. If a piece cannot be read, the file is read whole as before.
+- Notes made in the PDF of a large file are loaded after its first page is drawn, so they no longer compete with it.
+- A long conversation draws its newest 24 turns first and the older ones when the app is idle. Turns that are off screen are skipped by the browser until they are scrolled to. In the probe, a 100-turn chat shows its newest turns in 290–370 ms instead of 370–400 ms. A turn that the record points back at is still found: the older turns are drawn first.
+
 ## [45.0.0] - 2026-12-11
 
 The v45 round: speed, reading, agent native and native look (`docs/reviews/2026-12-11-pagewise-v45-next-major-review.md`). Opening a very large file without reading all of it first (S5 in the review) moves to 45.1.
