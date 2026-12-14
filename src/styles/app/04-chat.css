@@ -749,6 +749,32 @@ button.pages-read-chip:hover {
   margin-top: var(--space-xs);
 }
 
+/* A long run's steps and pages scroll inside the menu rather than push it
+   past a short window. */
+.answer-sources-note {
+  max-height: min(50vh, 320px);
+  overflow-y: auto;
+}
+
+/* The page chips stay chips: the menu's row buttons (preview.css) would
+   stretch each one into a full-width row. */
+.anchored-popover .answer-sources-note button.pages-read-chip {
+  display: inline-block;
+  width: auto;
+  padding: 1px 7px;
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--radius-lg);
+  background: var(--bg-elevated);
+  font-size: var(--text-xs);
+  line-height: 1.5;
+  text-align: center;
+}
+
+.anchored-popover .answer-sources-note button.pages-read-chip:hover {
+  border-color: var(--accent);
+  color: var(--accent-text);
+}
+
 /* Each part in its level's ink, so one citation not found does not turn the
    whole line red (16.0). */
 .citation-tally-verified {
