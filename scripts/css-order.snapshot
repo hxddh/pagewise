@@ -129,6 +129,9 @@ button.pages-read-chip:hover
 .citation-tally-toggle:focus-visible
 .answer-sources-note .tool-fold-wrap, .answer-sources-note .pages-read-trail
 .answer-sources-note .tool-fold-wrap + .pages-read-trail, .answer-sources-note .tool-chip + .pages-read-trail
+.answer-sources-note
+.anchored-popover .answer-sources-note button.pages-read-chip
+.anchored-popover .answer-sources-note button.pages-read-chip:hover
 .citation-tally-verified
 .citation-tally-check
 .citation-tally-notFound
