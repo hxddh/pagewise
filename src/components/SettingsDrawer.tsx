@@ -33,6 +33,16 @@ const TABS = ["general", "shortcuts", "about"] as const satisfies readonly Setti
 
 type DrawerTab = (typeof TABS)[number];
 
+/**
+ * How the tabs are drawn (46.0). On a Mac the tabs are the window's toolbar,
+ * icon over label, and the title is the tab's name, as in System Settings'
+ * older apps and every Mac app's Settings window. Elsewhere they are a list
+ * on the left, as Windows' Settings draws them.
+ */
+export function settingsTabStyle(userAgent: string): "toolbar" | "sidebar" {
+  return /Macintosh/.test(userAgent) ? "toolbar" : "sidebar";
+}
+
 const TAB_ICONS: Record<DrawerTab, typeof Info> = {
   general: SlidersHorizontal,
   shortcuts: Keyboard,
@@ -41,6 +51,12 @@ const TAB_ICONS: Record<DrawerTab, typeof Info> = {
 
 /**
  * The settings surface, and the setup page a new reader gets instead.
+ *
+ * 46.0 drew it as a window, not a drawer: centred over the app at a fixed
+ * width, its height following the tab, the document behind left sharp (no
+ * blur). It is not a second OS window: a second webview is a second copy of
+ * the app's state, and settings writes the same store the main window holds
+ * the lock for, and keys kept for this session only live in the main window.
  *
  * 18.0 removed the "AI Provider" tab: it was a second surface for one subject,
  * and its "Set active" footer made editing and using two different things. An
@@ -66,6 +82,7 @@ function SettingsDrawerInner({
   sessionOnlyKeys = false,
 }: SettingsDrawerProps) {
   const { t } = useI18n();
+  const [tabStyle] = useState(() => settingsTabStyle(typeof navigator === "undefined" ? "" : navigator.userAgent));
   const tabRefs = useRef<(HTMLButtonElement | null)[]>([]);
   const [tab, setTab] = useState<DrawerTab>("general");
   const [visited, setVisited] = useState<Set<DrawerTab>>(() => new Set(["general"]));
@@ -152,12 +169,18 @@ function SettingsDrawerInner({
     <Modal
       open={open}
       onClose={requestClose}
-      overlayClassName="drawer-root"
-      className="drawer-panel settings-drawer"
+      overlayClassName="drawer-root settings-root"
+      className={`drawer-panel settings-drawer settings-window settings-window--${tabStyle}`}
       ariaLabel={needsSetup ? t("settings.setupTitle") : t("settings.title")}
     >
         <header className="drawer-header">
-          <h2>{needsSetup ? t("settings.setupTitle") : t("settings.title")}</h2>
+          <h2>
+            {needsSetup
+              ? t("settings.setupTitle")
+              : tabStyle === "toolbar"
+                ? tabLabels[tab]
+                : t("settings.title")}
+          </h2>
           <Button
             variant="ghost" size="md" icon
             onClick={requestClose}
@@ -208,7 +231,7 @@ function SettingsDrawerInner({
                     onClick={() => void selectTab(id)}
                     onKeyDown={(e) => onTabKeyDown(e, index)}
                   >
-                    <Icon size={14} strokeWidth={1.75} />
+                    <Icon size={tabStyle === "toolbar" ? 20 : 14} strokeWidth={1.75} />
                     {tabLabels[id]}
                   </button>
                 );

@@ -7,10 +7,19 @@
  * page, where the reader downloads it, so the app holds no signing keys and
  * the release process is unchanged (docs/reviews/2026-11-29-pagewise-v31-evaluation.md §3.10).
  *
+ * Since 46.0, on Windows and Linux, a build that carries the release signing
+ * key installs the release itself instead (`src-tauri/src/app_update.rs`):
+ * the installer is downloaded, its signature checked, and the app restarts.
+ * macOS, and any build without the key, keeps the link.
+ *
  * Settings → About checks on request; the app checks by itself at most once a
  * day, and offers each new version until the reader acts on it or dismisses
  * it. Offline or rate-limited, it says nothing.
  */
+import { openUrl } from "@tauri-apps/plugin-opener";
+import { invokeCmd } from "./invoke-cmd";
+import { isTauriRuntime } from "./runtime";
+
 const REPO_URL = "https://github.com/hxddh/pagewise";
 const LATEST_RELEASE_API = "https://api.github.com/repos/hxddh/pagewise/releases/latest";
 
@@ -104,4 +113,32 @@ export async function releaseToOffer(
     return null;
   }
   return release && stored(OFFERED_KEY) !== release.version ? release : null;
+}
+
+/** Whether this build installs a release itself (Windows and Linux with the signing key, 46.0). */
+export async function canInstallInPlace(): Promise<boolean> {
+  if (!isTauriRuntime()) return false;
+  try {
+    return (await invokeCmd<boolean>("app_update_supported")) === true;
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * Take the reader to `release`: installed in place and restarted where this
+ * build can, else its release page. An install that fails (offline, a
+ * signature that does not match, the manifest naming another version) opens
+ * the page too, so the offer never just stops.
+ */
+export async function getRelease(release: Release): Promise<void> {
+  if (await canInstallInPlace()) {
+    try {
+      await invokeCmd("app_update_install", { version: release.version });
+      return;
+    } catch {
+      // Fall through to the page.
+    }
+  }
+  await openUrl(release.url).catch(() => {});
 }

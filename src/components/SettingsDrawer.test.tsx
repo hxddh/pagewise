@@ -50,3 +50,12 @@ describe("the settings drawer's setup page", () => {
     expect(screen.queryByText("setup-page")).toBeNull();
   });
 });
+
+describe("settings as a window (46.0)", () => {
+  it("draws the tabs as a toolbar on a Mac and as a list elsewhere", async () => {
+    const { settingsTabStyle } = await import("./SettingsDrawer");
+    expect(settingsTabStyle("Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15")).toBe("toolbar");
+    expect(settingsTabStyle("Mozilla/5.0 (Windows NT 10.0; Win64; x64)")).toBe("sidebar");
+    expect(settingsTabStyle("Mozilla/5.0 (X11; Linux x86_64)")).toBe("sidebar");
+  });
+});

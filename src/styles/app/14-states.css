@@ -29,6 +29,10 @@
                   "this is on". Filled, because a switch that is on should read
                   as filled.
 
+   46.0 added is-picked (at the end of this file) for controls the platform
+   draws its own way: a segmented control, a page thumbnail, a Mac Settings
+   toolbar tab.
+
    A third idiom for tabs was tried and dropped, and the measurement is why:
    PageWise has no full-width tab bar. Its tab strips — Pages/Outline/Marks, and
    Chat/Record — are 143px of 11px text with 2px of vertical padding, and an
@@ -53,8 +57,8 @@
    are the rows that are not `ListRow`s: the settings drawer's nav (owned by
    another surface) and the model list's options.
    -------------------------------------------------------------------------- */
-.list-row.active,
-.settings-nav-item.active {
+.list-row.active:not(.thumb-item),
+.settings-window--sidebar .settings-nav-item.active {
   background: var(--bg-hover);
   color: var(--text);
   box-shadow: inset 2px 0 0 var(--accent);
@@ -121,4 +125,66 @@
 :is(input, textarea, [contenteditable="true"]) {
   -webkit-user-select: text;
   user-select: text;
+}
+
+/* --------------------------------------------------------------------------
+   is-picked — a picture, a segment, a toolbar tab (46.0)
+
+   The third idiom, for controls the platform draws its own way, so that they
+   look native rather than like this app's lists and switches:
+
+     - "Pages / Outline" is a segmented control: one track, the chosen
+       segment raised on it, as in Preview's and Finder's toolbars. It was
+       two small pills, the chosen one tinted with the accent.
+     - The chosen page in the sidebar is a neutral ground with its number in
+       an accent pill, as Preview marks it. The leading-edge bar of
+       is-current was right for a row of text and wrong beside a picture of
+       a page.
+     - A Mac Settings window's toolbar tab is a neutral ground behind icon
+       and label; the icon takes the accent (the rule further up).
+   -------------------------------------------------------------------------- */
+.thumb-sidebar .sidebar-tabs {
+  flex: 1;
+  padding: 2px;
+  gap: 2px;
+  border-radius: var(--radius);
+  background: var(--bg-hover);
+}
+
+.thumb-sidebar .sidebar-tab {
+  flex: 1;
+  text-transform: none;
+  letter-spacing: normal;
+  border-radius: var(--radius-sm);
+}
+
+.thumb-sidebar .sidebar-tab.active {
+  background: var(--bg-surface);
+  border-color: transparent;
+  color: var(--text);
+  box-shadow: var(--shadow-sm), 0 0 0 0.5px var(--border);
+}
+
+/* Unchosen pages sit on the sidebar itself; only the chosen one has a ground. */
+.thumb-item.list-row:not(.active) {
+  background: transparent;
+  border-color: transparent;
+}
+
+.thumb-item.list-row:not(.active):hover {
+  background: color-mix(in srgb, var(--bg-hover) 50%, transparent);
+}
+
+.thumb-item.list-row.active,
+.settings-window--toolbar .settings-nav-item.active {
+  background: var(--bg-hover);
+  border-color: transparent;
+  color: var(--text);
+}
+
+.thumb-item.active .thumb-label {
+  padding: 0 var(--space-xs);
+  border-radius: var(--radius-pill);
+  background: var(--accent);
+  color: var(--accent-on);
 }

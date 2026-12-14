@@ -3,7 +3,11 @@ import { openUrl } from "@tauri-apps/plugin-opener";
 import { useI18n } from "../../i18n";
 import { APP_VERSION_FALLBACK, resolveAppVersion } from "../../lib/app-version";
 import { issueUrl, platformName } from "../../lib/report-issue";
-import { newerRelease } from "../../lib/update-check";
+import {
+  canInstallInPlace,
+  getRelease,
+  newerRelease,
+} from "../../lib/update-check";
 import { LogoMark } from "../LogoMark";
 import { Button } from "../ui/Button";
 
@@ -12,7 +16,8 @@ type UpdateState =
   | { status: "idle" }
   | { status: "checking" }
   | { status: "upToDate" }
-  | { status: "available"; version: string; url: string }
+  | { status: "available"; version: string; url: string; inPlace: boolean }
+  | { status: "installing"; version: string }
   | { status: "failed" };
 
 export function AboutSettings() {
@@ -28,7 +33,15 @@ export function AboutSettings() {
     setUpdate({ status: "checking" });
     try {
       const release = await newerRelease(appVersion);
-      setUpdate(release ? { status: "available", ...release } : { status: "upToDate" });
+      setUpdate(
+        release
+          ? {
+              status: "available",
+              ...release,
+              inPlace: await canInstallInPlace(),
+            }
+          : { status: "upToDate" },
+      );
     } catch {
       setUpdate({ status: "failed" });
     }
@@ -58,13 +71,37 @@ export function AboutSettings() {
             <span className="settings-info-label">
               {update.status === "upToDate"
                 ? t("settings.updateUpToDate")
-                : update.status === "available"
+                : update.status === "available" ||
+                    update.status === "installing"
                   ? t("settings.updateAvailable", { version: update.version })
                   : update.status === "failed"
                     ? t("settings.updateFailed")
                     : t("settings.updates")}
             </span>
-            {update.status === "available" ? (
+            {update.status === "available" && update.inPlace ? (
+              <Button
+                variant="ghost"
+                size="sm"
+                onClick={() => {
+                  const release = { version: update.version, url: update.url };
+                  setUpdate({ status: "installing", version: update.version });
+                  // Restarts on success; on failure the release page opens and the offer stays.
+                  void getRelease(release).then(() =>
+                    setUpdate({
+                      ...release,
+                      status: "available",
+                      inPlace: false,
+                    }),
+                  );
+                }}
+              >
+                {t("settings.updateInstall")}
+              </Button>
+            ) : update.status === "installing" ? (
+              <Button variant="ghost" size="sm" disabled>
+                {t("settings.updateInstalling")}
+              </Button>
+            ) : update.status === "available" ? (
               <a
                 className="settings-info-link"
                 href={update.url}
@@ -90,15 +127,26 @@ export function AboutSettings() {
           </div>
           <div className="settings-info-row">
             <span className="settings-info-label">{t("settings.github")}</span>
-            <a className="settings-info-link" href={GITHUB_URL} target="_blank" rel="noreferrer">
+            <a
+              className="settings-info-link"
+              href={GITHUB_URL}
+              target="_blank"
+              rel="noreferrer"
+            >
               GitHub
             </a>
           </div>
           <div className="settings-info-row">
-            <span className="settings-info-label">{t("settings.reportProblem")}</span>
+            <span className="settings-info-label">
+              {t("settings.reportProblem")}
+            </span>
             <a
               className="settings-info-link"
-              href={issueUrl({ version: appVersion, platform: platformName(navigator.userAgent), locale })}
+              href={issueUrl({
+                version: appVersion,
+                platform: platformName(navigator.userAgent),
+                locale,
+              })}
               onClick={(e) => {
                 e.preventDefault();
                 void openUrl(e.currentTarget.href);

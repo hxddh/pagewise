@@ -484,7 +484,7 @@ button.pages-read-chip:hover
 .app.v3 .composer-footer
 .app.v3 .composer-hint
 :root[data-material="on"], :root[data-material="on"] body, :root[data-material="on"] .app.v3
-:root[data-material="on"] .chat-column, :root[data-material="on"] .library-drawer, :root[data-material="on"] .preview-toolbar
+:root[data-material="on"] .chat-column, :root[data-material="on"] .library-drawer, :root[data-material="on"] .thumb-sidebar, :root[data-material="on"] .preview-toolbar
 # 13-chat-late.css
 .empty-state-minimal
 .empty-examples
@@ -589,7 +589,7 @@ button.pages-read-chip:hover
 .library-search-hit-snippet
 .library-search-empty
 # 14-states.css
-.list-row.active, .settings-nav-item.active
+.list-row.active:not(.thumb-item), .settings-window--sidebar .settings-nav-item.active
 .list-row:hover:not(.active)
 .sidebar-tab.active, .toolbar-btn.active, .settings-pill.active, .message-action-btn.active, .record-page-chip.here, .record-filter-chip.active, .ui-btn--ghost[aria-pressed="true"], .ui-btn--secondary[aria-pressed="true"]
 .gutter-color-dot.active
@@ -597,3 +597,10 @@ button.pages-read-chip:hover
 .settings-nav-item.active svg
 :where(button, [role="tab"], [role="option"], [role="menuitem"], a[href], input, select, textarea, summary):focus-visible
 :is(input, textarea, [contenteditable="true"])
+.thumb-sidebar .sidebar-tabs
+.thumb-sidebar .sidebar-tab
+.thumb-sidebar .sidebar-tab.active
+.thumb-item.list-row:not(.active)
+.thumb-item.list-row:not(.active):hover
+.thumb-item.list-row.active, .settings-window--toolbar .settings-nav-item.active
+.thumb-item.active .thumb-label
