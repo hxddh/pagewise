@@ -4,7 +4,7 @@ All notable changes to PageWise are documented here. Version numbers follow [Sem
 
 Each round of work takes a new major number: v23 is 23.0.0. The v22 round was the exception — it shipped as 21.1.0–21.1.2 — so there is no 22.0.0 (`docs/RELEASE.md`, "When to release").
 
-## [Unreleased]
+## [46.0.0] - 2026-12-14
 
 The v46 round: what 45 promised, then the rest of the speed, native look and agent work (`docs/reviews/2026-12-14-pagewise-v46-next-major-review.md`). Reading across documents (stage E in the review) is not part of this round.
 
@@ -24,7 +24,7 @@ The v46 round: what 45 promised, then the rest of the speed, native look and age
 - Settings opens as a window instead of a drawer. It is centred, at a fixed width, its height follows the tab, and the document behind stays sharp. On a Mac the tabs are the toolbar (icon over label) and the title is the tab's name. Elsewhere the tabs are a list on the left.
 - The page sidebar lets the window's material through. "Pages / Outline" is a segmented control, and the chosen page has a neutral ground and its number in an accent pill, as in Preview.
 - While the assistant works, the taskbar button shows a busy bar on Windows. When a run of 20 s or more ends while PageWise is in the background, the Dock icon bounces once (macOS) or the taskbar button flashes (Windows).
-- On Windows and Linux, a new release can be installed from inside the app ("Install and restart"). The installer's signature is checked first. This needs the release signing key to be set up once (docs/RELEASE.md, "In-place updates"). Until then, and always on macOS, the offer stays a link to the release page.
+- On Windows and Linux, a new release can be installed from inside the app ("Install and restart"). The installer's signature is checked first, and a running answer is stopped and your work saved before it restarts; if something cannot be saved, nothing is installed and you are told. This needs the release signing key to be set up once (docs/RELEASE.md, "In-place updates"). Until then, and always on macOS, the offer stays a link to the release page.
 - The macOS menu item "Print…" reads **Print in Preview…**, which is what it does.
 
 ### Assistant
