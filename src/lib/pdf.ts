@@ -704,6 +704,12 @@ async function loadPdfByRange(
 
   const transport = new pdfjs.PDFDataRangeTransport(length, null);
   const state: { failure: unknown; task: { destroy: () => Promise<void> } | null } = { failure: null, task: null };
+  // A failed range read ends the load here, explicitly: destroying the loading
+  // task does not reject `task.promise` in this pdf.js, so waiting on that alone
+  // left the document opening forever and never reached the whole read (#242).
+  let failLoad: (err: unknown) => void = () => {};
+  const failed = new Promise<never>((_, reject) => (failLoad = reject));
+  failed.catch(() => {});
   transport.requestDataRange = (begin: number, end: number) => {
     if (state.failure) return;
     void invokeCmd<unknown>("read_file_range", { path, start: begin, end, ...stampArg }).then(
@@ -713,6 +719,7 @@ async function loadPdfByRange(
       (err: unknown) => {
         if (state.failure) return;
         state.failure = err ?? new Error("range read failed");
+        failLoad(state.failure);
         void state.task?.destroy();
       },
     );
@@ -725,7 +732,7 @@ async function loadPdfByRange(
   });
   state.task = task;
   try {
-    const doc = await task.promise;
+    const doc = await Promise.race([task.promise, failed]);
     rangeLoaded.set(path, paintsFinished);
     return doc;
   } catch (err) {

@@ -138,11 +138,16 @@ export function MessageList({
     };
   }, [busy, messages.length, listRef, stickToBottomRef]);
 
+  // A turn the record points back at may be one not drawn yet. A boolean, not
+  // the message list, is what the reveal waits on: with the list as a
+  // dependency every new token replayed a reveal already done, pulling the
+  // reader back from the answer they were reading (#242).
+  const revealUndrawn =
+    reveal !== null && !drawn.all && messages.findIndex((m) => m.id === reveal.id) < drawFrom;
   useEffect(() => {
     if (!reveal) return;
     const id = reveal.id;
-    // A turn the record points back at may be one not drawn yet.
-    if (!drawn.all && messages.findIndex((m) => m.id === id) < drawFrom) {
+    if (revealUndrawn) {
       setDrawn({ head: headId, all: true });
       return;
     }
@@ -155,7 +160,7 @@ export function MessageList({
       row.focus({ preventScroll: true });
     });
     return () => cancelAnimationFrame(frame);
-  }, [reveal, listRef, drawn.all, drawFrom, headId, messages]);
+  }, [reveal, listRef, revealUndrawn, headId]);
 
   return (
     <>

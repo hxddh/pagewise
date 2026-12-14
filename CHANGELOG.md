@@ -23,7 +23,7 @@ The v46 round: what 45 promised, then the rest of the speed, native look and age
 - The traffic lights are centred in the 40 px header. The header's room for them comes from the same numbers, and a test keeps the two in step. On a Mac, the first header control used to sit under the lights: the header's padding dropped the room kept for them. It no longer does.
 - Settings opens as a window instead of a drawer. It is centred, at a fixed width, its height follows the tab, and the document behind stays sharp. On a Mac the tabs are the toolbar (icon over label) and the title is the tab's name. Elsewhere the tabs are a list on the left.
 - The page sidebar lets the window's material through. "Pages / Outline" is a segmented control, and the chosen page has a neutral ground and its number in an accent pill, as in Preview.
-- While the assistant works, the Dock icon (macOS) or taskbar button (Windows) shows progress. When a run of 20 s or more ends while PageWise is in the background, the Dock icon bounces once or the taskbar button flashes.
+- While the assistant works, the taskbar button shows a busy bar on Windows. When a run of 20 s or more ends while PageWise is in the background, the Dock icon bounces once (macOS) or the taskbar button flashes (Windows).
 - On Windows and Linux, a new release can be installed from inside the app ("Install and restart"). The installer's signature is checked first. This needs the release signing key to be set up once (docs/RELEASE.md, "In-place updates"). Until then, and always on macOS, the offer stays a link to the release page.
 - The macOS menu item "Print…" reads **Print in Preview…**, which is what it does.
 
