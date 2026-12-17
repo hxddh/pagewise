@@ -20,7 +20,7 @@ Each round of work takes a new major number: v23 is 23.0.0. The v22 round was th
 - Copy keeps a table a table and an equation its LaTeX. A selection over a table copies its rows as a Markdown table, with no 500-character cut; Copy with citation puts the source line under it instead of wrapping the table in quotes.
 - Contents has two folded groups under the chapters: **Tables**, each with its caption or heading, unit and columns, and **Definitions**, each defined term with the sentence that defines it. Both jump to their page. They come from the same on-device index the assistant reads (no model calls) and are built when the page text settles.
 - Search for a defined term — "Material Adverse Effect", “关联方” — and the clause that defines it is shown above the matches.
-- A section that another clause overrides ("Notwithstanding Section 4…", "除第5条另有约定外…") shows it at the foot of its margin: a § beside the page, or "Overridden on p. 31" in the margin column. It jumps to the clause.
+- A section that another clause overrides ("Notwithstanding Section 4…", "尽管第5条的规定…") shows it at the foot of its margin: a § beside the page, or "Overridden on p. 31" in the margin column. It jumps to the clause. A clause that gives way to the section ("Subject to Section 4", "以第5条为准") does not count: there the section wins.
 
 ### Assistant
 - A table that runs across pages is read as one: when the assistant reads a page that opens with a continued table, it is told the table started on the page before and is given that page's header row.

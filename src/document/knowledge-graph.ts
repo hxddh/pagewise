@@ -21,6 +21,14 @@ export interface CrossRefEntry {
   target: string;
   fromPage: number;
   override: boolean;
+  /**
+   * Set on an override whose referring clause wins ("Notwithstanding Section
+   * 4", "supersedes Section 4", 尽管第4条): the reader of Section 4 should
+   * know. Unset when the target wins ("Subject to Section 4", "Section 4
+   * shall prevail", 除第4条…外, 以第4条为准) — there the referring clause
+   * gives way, and Section 4 is not overridden (47.0).
+   */
+  referrerPrevails?: true;
   snippet: string;
 }
 
@@ -108,6 +116,18 @@ function overridesReference(text: string, index: number, matchLen: number, zh: b
   }
   if (OVERRIDE_BEFORE_EN_RE.test(sentenceBefore)) return true;
   return OVERRIDE_CONFLICT_EN_RE.test(sentenceBefore) && OVERRIDE_AFTER_EN_RE.test(after);
+}
+
+const REFERRER_PREVAILS_EN_RE =
+  /\b(?:notwithstanding|supersedes?|overrides?|prevails?\s+over|shall\s+prevail\s+over)\b[^.;]*$/i;
+const REFERRER_PREVAILS_ZH_RE = /尽管(?:有)?(?:本(?:协议|合同|条款))?\s*$/;
+
+/** For an override: true when the referring clause, not the referenced one, prevails. */
+function referrerPrevails(text: string, index: number, zh: boolean): boolean {
+  const before = text.slice(Math.max(0, index - 80), index);
+  const cut = Math.max(before.lastIndexOf("."), before.lastIndexOf("。"), before.lastIndexOf(";"), before.lastIndexOf("；"));
+  const sentenceBefore = cut >= 0 ? before.slice(cut + 1) : before;
+  return zh ? REFERRER_PREVAILS_ZH_RE.test(sentenceBefore) : REFERRER_PREVAILS_EN_RE.test(sentenceBefore);
 }
 
 const UNIT_BANNER_RE =
@@ -228,6 +248,7 @@ export function buildKnowledgeGraph(
     const recordRef = (rawLabel: string, index: number, matchLen: number, zh: boolean) => {
       const key = normalizeRefLabel(rawLabel);
       const isOverride = overridesReference(text, index, matchLen, zh);
+      const wins = isOverride && referrerPrevails(text, index, zh);
       let list = referencesByTarget.get(key);
       if (!list) {
         list = [];
@@ -240,6 +261,7 @@ export function buildKnowledgeGraph(
             existing.override = true;
             overrideCount += 1;
           }
+          if (existing && wins) existing.referrerPrevails = true;
         }
         return;
       }
@@ -249,6 +271,7 @@ export function buildKnowledgeGraph(
         target: key,
         fromPage: p.page,
         override: isOverride,
+        ...(wins ? { referrerPrevails: true as const } : {}),
         snippet: compactSnippet(text, index, matchLen),
       });
     };
@@ -353,6 +376,7 @@ const overrideCache = new WeakMap<DocumentKnowledgeGraph, Map<number, SectionOve
 /**
  * Overrides by the page the overridden section is headed on (47.0): reading
  * Section 4, the reader learns that page 31 says "notwithstanding Section 4".
+ * Only clauses that win over the section count (`referrerPrevails`).
  * A section that overrides itself on its own page says nothing new.
  */
 export function overridesByAnchorPage(graph: DocumentKnowledgeGraph): Map<number, SectionOverride[]> {
@@ -363,7 +387,10 @@ export function overridesByAnchorPage(graph: DocumentKnowledgeGraph): Map<number
     const anchor = graph.anchors.get(target);
     if (anchor === undefined) continue;
     for (const ref of refs) {
-      if (!ref.override || ref.fromPage === anchor) continue;
+      // Only where the referring clause wins: "Subject to Section 4" on page 12
+      // ranks Section 4 above page 12, and saying "overridden on p. 12" beside
+      // Section 4 would tell the reader the opposite.
+      if (!ref.override || !ref.referrerPrevails || ref.fromPage === anchor) continue;
       const list = byPage.get(anchor) ?? [];
       if (!list.some((o) => o.page === ref.fromPage)) list.push({ target, page: ref.fromPage });
       byPage.set(anchor, list);
