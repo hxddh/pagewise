@@ -154,7 +154,9 @@ export function Workspace({
   useChecklistRelay({
     path: doc.path,
     stamp: doc.stamp ?? "",
-    busy: agent.run.status === "streaming" || agent.run.status === "submitted",
+    // The whole send, preparation included: a launch stopped or failed before the SDK
+    // reaches "submitted" ends the part too, and must end the relay with it.
+    busy: agentBusy,
     failed: agent.run.error !== undefined,
     messages: agent.messages.list,
     // The shared send clears the composer; what the reader is typing meanwhile is theirs, not the relay's.

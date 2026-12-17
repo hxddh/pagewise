@@ -162,89 +162,94 @@ export const OutlineSidebar = memo(function OutlineSidebar({
   const bottomPad = virtualized ? Math.max(0, (rowCount - end) * OUTLINE_ROW_PITCH) : 0;
 
   return (
-    <aside className="thumb-sidebar outline-sidebar" aria-label={t("preview.outline")}>
+    <aside
+      className={`thumb-sidebar outline-sidebar${outline.length === 0 ? " outline-sidebar-catalog-only" : ""}`}
+      aria-label={t("preview.outline")}
+    >
       <div className="thumb-sidebar-header">
         {tabs}
       </div>
-      <nav
-        ref={listRef}
-        className="outline-list"
-        role="tree"
-        aria-label={t("preview.outline")}
-        onScroll={virtualized ? updateWindow : undefined}
-        onKeyDown={(e) => {
-          const target = e.target instanceof HTMLElement ? e.target.closest<HTMLElement>("button.outline-item") : null;
-          const i = target ? Number(target.dataset.index) : NaN;
-          if (e.key === "ArrowRight" || e.key === "ArrowLeft") {
-            if (!Number.isInteger(i)) return;
-            e.preventDefault();
-            if (e.key === "ArrowRight" && tree.hasChildren[i] && !isOpen(i)) setOpen(i, true);
-            else if (e.key === "ArrowLeft" && tree.hasChildren[i] && isOpen(i)) setOpen(i, false);
-            else if (e.key === "ArrowLeft" && tree.parent[i]! >= 0) {
-              const parentRow = visible.indexOf(tree.parent[i]!);
-              focusVisibleRow(parentRow);
+      {outline.length > 0 && (
+        <nav
+          ref={listRef}
+          className="outline-list"
+          role="tree"
+          aria-label={t("preview.outline")}
+          onScroll={virtualized ? updateWindow : undefined}
+          onKeyDown={(e) => {
+            const target = e.target instanceof HTMLElement ? e.target.closest<HTMLElement>("button.outline-item") : null;
+            const i = target ? Number(target.dataset.index) : NaN;
+            if (e.key === "ArrowRight" || e.key === "ArrowLeft") {
+              if (!Number.isInteger(i)) return;
+              e.preventDefault();
+              if (e.key === "ArrowRight" && tree.hasChildren[i] && !isOpen(i)) setOpen(i, true);
+              else if (e.key === "ArrowLeft" && tree.hasChildren[i] && isOpen(i)) setOpen(i, false);
+              else if (e.key === "ArrowLeft" && tree.parent[i]! >= 0) {
+                const parentRow = visible.indexOf(tree.parent[i]!);
+                focusVisibleRow(parentRow);
+              }
+              return;
             }
-            return;
-          }
-          if (e.key !== "ArrowDown" && e.key !== "ArrowUp") return;
-          if (visible.length === 0) return;
-          e.preventDefault();
-          const curRow = Number.isInteger(i) ? visible.indexOf(i) : -1;
-          const delta = e.key === "ArrowDown" ? 1 : -1;
-          const nextRow = curRow < 0 ? 0 : (curRow + delta + visible.length) % visible.length;
-          focusVisibleRow(nextRow);
-        }}
-      >
-        {topPad > 0 && <div style={{ height: topPad, flexShrink: 0 }} aria-hidden />}
-        {visible.slice(start, end).map((i) => {
-          const heading = outline[i]!;
-          const hasChildren = tree.hasChildren[i];
-          const open = hasChildren && isOpen(i);
-          const printed = labelForPage(pageLabels ?? null, heading.page);
-          const pageDisplay = printed ?? String(heading.page);
-          // Under the first entry on the section's page; a virtualized list keeps its row pitch, so there it is the tooltip.
-          const summary = summaries?.get(heading.page) && outline[i - 1]?.page !== heading.page ? summaries.get(heading.page) : undefined;
-          return (
-            <ListRow
-              key={`${heading.page}-${i}-${heading.title}`}
-              ref={i === active ? activeRef : undefined}
-              className={`outline-item level-${heading.level}`}
-              role="treeitem"
-              aria-level={Math.max(1, heading.level)}
-              data-index={i}
-              aria-expanded={hasChildren ? open : undefined}
-              active={i === active}
-              style={
-                {
-                  "--outline-depth": Math.min(Math.max(heading.level, 1), MAX_OUTLINE_DEPTH) - 1,
-                } as CSSProperties
-              }
-              title={`${heading.title} · ${t("preview.pageHit", { page: printed ? `${printed} (${heading.page})` : heading.page })}${summary ? `\n${summary}` : ""}`}
-              onClick={() => onPageSelect(heading.page)}
-              leading={
-                hasChildren ? (
-                  <span
-                    className="outline-fold"
-                    aria-hidden
-                    onClick={(e) => {
-                      e.stopPropagation();
-                      setOpen(i, !open);
-                    }}
-                  >
-                    {open ? <ChevronDown size={12} /> : <ChevronRight size={12} />}
-                  </span>
-                ) : (
-                  <span className="outline-fold" aria-hidden />
-                )
-              }
-              label={<span className="outline-title">{heading.title}</span>}
-              meta={summary && !virtualized ? <span className="outline-summary">{summary}</span> : undefined}
-              trailing={<span className="outline-page">{pageDisplay}</span>}
-            />
-          );
-        })}
-        {bottomPad > 0 && <div style={{ height: bottomPad, flexShrink: 0 }} aria-hidden />}
-      </nav>
+            if (e.key !== "ArrowDown" && e.key !== "ArrowUp") return;
+            if (visible.length === 0) return;
+            e.preventDefault();
+            const curRow = Number.isInteger(i) ? visible.indexOf(i) : -1;
+            const delta = e.key === "ArrowDown" ? 1 : -1;
+            const nextRow = curRow < 0 ? 0 : (curRow + delta + visible.length) % visible.length;
+            focusVisibleRow(nextRow);
+          }}
+        >
+          {topPad > 0 && <div style={{ height: topPad, flexShrink: 0 }} aria-hidden />}
+          {visible.slice(start, end).map((i) => {
+            const heading = outline[i]!;
+            const hasChildren = tree.hasChildren[i];
+            const open = hasChildren && isOpen(i);
+            const printed = labelForPage(pageLabels ?? null, heading.page);
+            const pageDisplay = printed ?? String(heading.page);
+            // Under the first entry on the section's page; a virtualized list keeps its row pitch, so there it is the tooltip.
+            const summary = summaries?.get(heading.page) && outline[i - 1]?.page !== heading.page ? summaries.get(heading.page) : undefined;
+            return (
+              <ListRow
+                key={`${heading.page}-${i}-${heading.title}`}
+                ref={i === active ? activeRef : undefined}
+                className={`outline-item level-${heading.level}`}
+                role="treeitem"
+                aria-level={Math.max(1, heading.level)}
+                data-index={i}
+                aria-expanded={hasChildren ? open : undefined}
+                active={i === active}
+                style={
+                  {
+                    "--outline-depth": Math.min(Math.max(heading.level, 1), MAX_OUTLINE_DEPTH) - 1,
+                  } as CSSProperties
+                }
+                title={`${heading.title} · ${t("preview.pageHit", { page: printed ? `${printed} (${heading.page})` : heading.page })}${summary ? `\n${summary}` : ""}`}
+                onClick={() => onPageSelect(heading.page)}
+                leading={
+                  hasChildren ? (
+                    <span
+                      className="outline-fold"
+                      aria-hidden
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        setOpen(i, !open);
+                      }}
+                    >
+                      {open ? <ChevronDown size={12} /> : <ChevronRight size={12} />}
+                    </span>
+                  ) : (
+                    <span className="outline-fold" aria-hidden />
+                  )
+                }
+                label={<span className="outline-title">{heading.title}</span>}
+                meta={summary && !virtualized ? <span className="outline-summary">{summary}</span> : undefined}
+                trailing={<span className="outline-page">{pageDisplay}</span>}
+              />
+            );
+          })}
+          {bottomPad > 0 && <div style={{ height: bottomPad, flexShrink: 0 }} aria-hidden />}
+        </nav>
+      )}
       {footer}
     </aside>
   );

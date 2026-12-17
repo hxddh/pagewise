@@ -112,3 +112,14 @@ describe("a collapsible outline", () => {
     expect(titles(container)).not.toContain("3.1 Tables");
   });
 });
+
+describe("Contents with no headings (47.0)", () => {
+  it("shows only the tables and definitions when the document has no outline", () => {
+    const { container, getByText } = render(
+      <OutlineSidebar outline={[]} currentPage={1} tabs={null} footer={<div>catalog</div>} onPageSelect={() => {}} />,
+    );
+    expect(container.querySelector('[role="tree"]')).toBeNull();
+    expect(container.querySelector(".outline-sidebar-catalog-only")).not.toBeNull();
+    expect(getByText("catalog")).toBeTruthy();
+  });
+});

@@ -151,6 +151,13 @@
   padding: var(--space-xs) 0;
 }
 
+/* No headings, only tables or definitions: the groups are the whole of Contents. */
+.outline-sidebar-catalog-only .outline-catalog {
+  flex: 1;
+  max-height: none;
+  border-top: none;
+}
+
 .outline-catalog-summary {
   display: flex;
   justify-content: space-between;

@@ -1163,14 +1163,17 @@ function PreviewPaneInner({
   const sectionSummaries = new Map((sectionMap ?? []).filter((s) => s.summary).map((s) => [s.from, s.summary]));
   // Derived together, so the two cannot disagree — see `sidebar-tabs.ts` for
   // the two-tabs-selected-at-once bug that is about.
-  const { showOutline } = sidebarTabState(sidebarTab, outline.length > 0);
+  // Contents opens for a document with tables or definitions and no headings too (47.0).
+  const catalogSize = knowledge ? knowledge.tables.length + knowledge.definitions.length : 0;
+  const hasContents = outline.length > 0 || catalogSize > 0;
+  const { showOutline } = sidebarTabState(sidebarTab, hasContents);
   const sidebarTabs = (
     <Tabs
       items={[
         { id: "pages", label: t("preview.pages") },
         // A document without a recovered outline disables this tab rather than
         // offering one that silently falls back to pages.
-        { id: "outline", label: t("preview.outline"), disabled: outline.length === 0 },
+        { id: "outline", label: t("preview.outline"), disabled: !hasContents },
       ]}
       value={sidebarTab}
       onChange={setSidebarTab}
@@ -1197,7 +1200,7 @@ function PreviewPaneInner({
           <Activity> keeps the tree and its state, and pauses its effects. */}
       {thumbsVisible && doc.kind === "pdf" && (
         <>
-          {outline.length > 0 && (
+          {hasContents && (
             <Activity mode={showOutline ? "visible" : "hidden"}>
               <OutlineSidebar
                 outline={outline}
