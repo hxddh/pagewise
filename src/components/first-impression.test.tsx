@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import { cleanup, render, screen } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { ChatEmptyState } from "./EmptyState";
+import { ChatEmptyState } from "./ChatEmptyState";
 import { WelcomeView } from "./WelcomeView";
 import en from "../i18n/locales/en.json";
 

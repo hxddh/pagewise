@@ -1,5 +1,4 @@
-import { lazy, Suspense, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
-import type { UIMessage } from "ai";
+import { lazy, Suspense, useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { ToastProvider, useToast } from "./hooks/useToast";
 import { subscribeStoreProblem, subscribeStoreUnreadable, subscribeWriteHealth } from "./lib/store-health";
 import { BACKED_UP_STORES, restoreStoreFile } from "./lib/atomic-store";
@@ -9,7 +8,6 @@ import { canInstallInPlace, getRelease, markReleaseOffered, releaseToOffer } fro
 import { resolveAppVersion } from "./lib/app-version";
 import { isTauriRuntime } from "./lib/runtime";
 import { DropOverlay } from "./components/DropOverlay";
-import { ResizeHandle } from "./components/ResizeHandle";
 import { LoadingOverlay } from "./components/LoadingOverlay";
 import { ToastViewport } from "./components/ToastViewport";
 import { Button } from "./components/ui/Button";
@@ -18,26 +16,15 @@ import { Modal } from "./components/ui/Modal";
 import { WelcomeView } from "./components/WelcomeView";
 import { FileErrorBanner } from "./components/FileErrorBanner";
 import { ConfirmDialog } from "./components/overlays/ConfirmDialog";
-import { indexWholeDocument, pendingIndexPages } from "./document/index-queue";
-import { ocrEnabled } from "./lib/ocr/ocr-service";
-import { getVisionCallCount } from "./lib/usage-tracker";
 import type { ExportAvailability, ExportChoice } from "./components/ExportDialog";
-import { activeFindings, subscribeFindings } from "./lib/finding-store";
 import { useAppCommands } from "./hooks/useAppCommands";
 import { printDocument } from "./lib/print-document";
 import { useWorkbenchOverlays } from "./hooks/useWorkbenchOverlays";
 import { useWorkbenchPrefs } from "./hooks/useWorkbenchPrefs";
 import { openableRecentFiles } from "./lib/recent-files";
-import { getMarks, subscribeMarks } from "./lib/mark-store";
-import { citationsByPage } from "./lib/page-citations";
-import { lazyModule, useLazyModule } from "./hooks/useLazyModule";
-import { ChatPanel, PreviewPane } from "./lazy-panels";
-import { extractCitations, type Citation } from "./lib/citations";
-import { visibleText } from "./lib/conversation-search";
-import { useCitationChecks } from "./hooks/useCitationChecks";
+import { Workspace } from "./lazy-panels";
+import { documentRuntime } from "./session/runtime";
 import { subscribeReclaimedSteer } from "./lib/agent-steering";
-import { SearchScopeProvider, focusMessageRow } from "./components/SearchScope";
-import { WorkspaceChromeProvider } from "./components/WorkspaceHeader";
 import { focusReader, previewJumpToPage, registerRevealAction } from "./lib/preview-actions";
 import { isOverlayOpen, isTypingTarget } from "./lib/shortcut-guards";
 import { useDraftSeed } from "./hooks/useDraftSeed";
@@ -45,9 +32,6 @@ import { useChatSend } from "./hooks/useChatSend";
 import { useNativeMenu } from "./hooks/useNativeMenu";
 import { useRecentMenu } from "./hooks/useRecentMenu";
 import { useRunAttention } from "./hooks/useRunAttention";
-import { buildSmartStarters } from "./lib/smart-starters";
-import { marginReplyFor } from "./features/preview/margin-reply";
-import { useRevealSettledAnswer } from "./features/preview/reveal-settled-answer";
 import { syncWindowTitle } from "./lib/titlebar";
 import type { RevealedCitation } from "./features/preview/CitationHighlight";
 import type { PdfRect } from "./lib/types";
@@ -100,55 +84,6 @@ function PanelFallback() {
   );
 }
 
-/** Every citation in the settled answers — what the margin column's states are read from. */
-function settledCitations(messages: readonly UIMessage[]): Citation[] {
-  const out: Citation[] = [];
-  for (const message of messages) {
-    if (message.role !== "assistant") continue;
-    out.push(...extractCitations(visibleText(message)));
-  }
-  return out;
-}
-
-/** Findings and marks on `path`, as of the record's `revision` (an argument for the compiler). */
-function recordCountAsOf(path: string, revision: number): number {
-  void revision;
-  return activeFindings(path).length + getMarks(path).length;
-}
-
-/**
- * Pages still without usable text, as of the document's `pages` (which the
- * index replaces when it reads one). Read from the index queue's own record.
- */
-function unscannedAsOf(path: string, pages: unknown): number {
-  void pages;
-  return pendingIndexPages(path).length;
-}
-
-/**
- * The margin column's sentences run the verification engine, which is not on
- * the cold-boot path (42.x): it loads once a document's answers cite something
- * — by then the chat has usually loaded it already.
- */
-const answerNotes = lazyModule(() => import("./lib/answer-notes"));
-
-type AnswerNotesModule = typeof import("./lib/answer-notes");
-
-/**
- * `answerNotesByPage` as of `checks` — the checks of those answers'
- * citations, which it reads through the store. They are an argument so the
- * compiled `App` re-reads the notes exactly when one of them lands (42.x).
- */
-function answerNotesAsOf(
-  notes: AnswerNotesModule,
-  path: string,
-  messages: readonly UIMessage[],
-  checks: readonly unknown[],
-): ReturnType<AnswerNotesModule["answerNotesByPage"]> {
-  void checks;
-  return notes.answerNotesByPage(path, messages);
-}
-
 function AppContent() {
   const { t } = useI18n();
   const { showToast } = useToast();
@@ -176,12 +111,6 @@ function AppContent() {
   // record holds. Both live here since 19.0: the tabs are in the workspace
   // header, and the badge beside them is drawn from the same subscription.
   const [panelTab, setPanelTab] = useState<"chat" | "record">("chat");
-  const [recordRevision, setRecordRevision] = useState(0);
-  // Declared before the effect below that resets them on a document switch:
-  // the compiler reads a setter used ahead of its `useState` as a use before
-  // initialisation (42.x).
-  const [marginSessionActive, setMarginSessionActive] = useState(false);
-  const [dismissedMarginReplyId, setDismissedMarginReplyId] = useState<string | null>(null);
   const [passwordDraft, setPasswordDraft] = useState("");
 
   const doc = s.document.doc;
@@ -198,8 +127,6 @@ function AppContent() {
     setRevealedFindingId(null);
     setSelectedMarkId(null);
     setRevealedCitation(null);
-    setMarginSessionActive(false);
-    setDismissedMarginReplyId(null);
   }, [doc?.path]);
 
   // The window's title names the document (v34): the Window menu, the Dock and Mission Control read it.
@@ -296,22 +223,6 @@ function AppContent() {
       }),
     [showToast, t],
   );
-
-  useEffect(() => {
-    setRecordRevision((n) => n + 1);
-    // Both stores: the record shows the assistant's findings and the reader's
-    // marks since 19.0, and a counter that only moved for half of it would
-    // leave a deleted mark on screen.
-    const bump = () => setRecordRevision((n) => n + 1);
-    const unsubFindings = subscribeFindings(bump);
-    const unsubMarks = subscribeMarks(bump);
-    return () => {
-      unsubFindings();
-      unsubMarks();
-    };
-  }, [doc?.path]);
-
-  const recordCount = doc ? recordCountAsOf(doc.path, recordRevision) : 0;
 
   const chatRef = useRef<ChatPanelHandle | null>(null);
   // A margin question asked before a provider is connected waits for the panel, which queues it
@@ -416,16 +327,17 @@ function AppContent() {
 
   const openableRecents = openableRecentFiles(s.library.recentFiles);
 
-  // Pages with no usable text yet — i.e. what a whole-document scan would send
-  // to the vision model, and therefore bill for.
-  const unscannedPages = doc ? unscannedAsOf(doc.path, doc.pages) : 0;
   const [scanAllPrompt, setScanAllPrompt] = useState<number | null>(null);
+  // The document runtime has loaded whenever a document is open (47.0): it opened it.
+  const runtime = doc ? documentRuntime() : null;
   // With local OCR on, "scan all" reads locally first and bills only the rest.
-  const scanAllKey = ocrEnabled() ? "preview.scanAllConfirmLocal" : "preview.scanAllConfirm";
+  const scanAllKey = runtime?.ocrEnabled() ? "preview.scanAllConfirmLocal" : "preview.scanAllConfirm";
+  const visionCallsSoFar = doc && runtime ? runtime.getVisionCallCount(doc.path) : 0;
 
   const requestScanAll = useCallback(() => {
-    if (!doc) return;
-    const count = pendingIndexPages(doc.path).length;
+    const rt = documentRuntime();
+    if (!doc || !rt) return;
+    const count = rt.pendingIndexPages(doc.path).length;
     if (count === 0) {
       showToast(t("toast.scanAllNone"), "default");
       return;
@@ -438,9 +350,10 @@ function AppContent() {
   const [exportAvailable, setExportAvailable] = useState<ExportAvailability | null>(null);
   const [lastExportAvailable, setLastExportAvailable] = useState<ExportAvailability | null>(null);
   const openExport = useCallback(() => {
-    if (!doc) return;
-    const findings = activeFindings(doc.path);
-    const marks = getMarks(doc.path);
+    const rt = documentRuntime();
+    if (!doc || !rt) return;
+    const findings = rt.activeFindings(doc.path);
+    const marks = rt.getMarks(doc.path);
     const next: ExportAvailability = {
       report: findings.length > 0 || marks.length > 0,
       pdf: doc.kind === "pdf" && (findings.some((f) => f.pages.length > 0) || marks.length > 0),
@@ -506,6 +419,22 @@ function AppContent() {
   // The Dock icon / taskbar button shows a run (46.0).
   useRunAttention(agentBusy);
 
+  const openPalette = useCallback(() => setPaletteOpen(true), [setPaletteOpen]);
+  const submitMargin = useCallback(
+    (text: string) => {
+      if (!conn.canUseAgent) {
+        // Not connected: the panel is where the question waits and Settings is offered.
+        setComposerDraft(text);
+        setAssistantOpen(true, false);
+        if (chatRef.current) chatRef.current.submitQuestion(text);
+        else pendingPanelQuestionRef.current = text;
+        return;
+      }
+      void sendFromMargin(text);
+    },
+    [conn.canUseAgent, setAssistantOpen, sendFromMargin],
+  );
+
 
   // Global composer focus shortcuts (29.0): ⌘L / Ctrl+L anywhere, or `/` when
   // reading with no text input focused and no modal open.
@@ -533,191 +462,6 @@ function AppContent() {
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
   }, [doc, s.assistant, panelTab]);
-
-  // True while the reader is dragging the divider: the width transition is
-  // for opening and closing, and interpolating every pointer move would make
-  // the divider trail the pointer.
-  const [panelDragging, setPanelDragging] = useState(false);
-  useEffect(() => {
-    if (!panelDragging) return;
-    const end = () => setPanelDragging(false);
-    window.addEventListener("pointerup", end);
-    window.addEventListener("pointercancel", end);
-    return () => {
-      window.removeEventListener("pointerup", end);
-      window.removeEventListener("pointercancel", end);
-    };
-  }, [panelDragging]);
-
-  // The one search's conversation half (⌘F): what to search, and how to bring
-  // a hit in front of the reader.
-  const gotoMessage = useCallback(
-    (id: string) => {
-      setPanelTab("chat");
-      setAssistantOpen(true, false);
-      // The panel mounts when it opens (v34), so the row may take a few frames to exist.
-      let tries = 0;
-      const find = () => {
-        if (!focusMessageRow(id) && (tries += 1) < 30) requestAnimationFrame(find);
-      };
-      requestAnimationFrame(find);
-    },
-    [setAssistantOpen],
-  );
-  // Stabilize messages fed to the PDF column (`SearchScope` and `citationsByPage`)
-  // while a stream is actively emitting tokens every few milliseconds, so
-  // `PreviewPane`, `PageGutter`, and `DocumentSearch` never re-render per token.
-  // Held as state and adjusted while rendering (React's "storing information
-  // from previous renders"), not written into a ref during render (42.x).
-  const [settledMessages, setSettledMessages] = useState(agent.messages.list);
-  if (!agentBusy && settledMessages !== agent.messages.list) {
-    setSettledMessages(agent.messages.list);
-  }
-
-  const searchScope = useMemo(
-    () => ({ messages: settledMessages, gotoMessage }),
-    [settledMessages, gotoMessage],
-  );
-
-  // Which answers cite which page, for the page margin's indigo dots (19.0).
-  const citedPages = useMemo(() => citationsByPage(settledMessages), [settledMessages]);
-
-  // The margin column's entries (20.0): every sentence of every answer that
-  // cites a page, with the state its evidence put it in. Recomputed when one
-  // of *those* citations' checks lands (42.x) — the column has no chip of its
-  // own to re-render it. It used to subscribe to every check in the app, so
-  // the whole of `App` re-rendered for each chip of a streaming answer.
-  const marginColumnActive = Boolean(doc && !s.assistant.open);
-  const marginPath = marginColumnActive && doc ? doc.path : null;
-  const marginCitations = useMemo(
-    () => (marginPath ? settledCitations(settledMessages) : []),
-    [marginPath, settledMessages],
-  );
-  const marginChecks = useCitationChecks(marginPath, marginCitations);
-  const notesModule = useLazyModule(answerNotes, marginCitations.length > 0);
-  const marginNotes = useMemo(
-    () => (marginPath && notesModule ? answerNotesAsOf(notesModule, marginPath, settledMessages, marginChecks) : null),
-    [notesModule, marginPath, settledMessages, marginChecks],
-  );
-
-  const marginStarter = useMemo(() => buildSmartStarters(doc, s.document.page, doc?.totalPages, t)[0], [doc, s.document.page, t]);
-  const marginReply = useMemo(() => {
-    if (!doc || s.assistant.open || !marginSessionActive) return null;
-    const onPage = marginNotes?.get(s.document.page);
-    return marginReplyFor(agent.messages.list, {
-      dismissedId: dismissedMarginReplyId,
-      streaming: agentBusy,
-      hasCardOnPage: (id) => onPage?.some((n) => n.messageId === id) ?? false,
-    });
-  }, [
-    doc,
-    s.assistant.open,
-    marginSessionActive,
-    agent.messages.list,
-    dismissedMarginReplyId,
-    marginNotes,
-    s.document.page,
-    agentBusy,
-  ]);
-  const onSubmitMargin = useCallback(
-    (text: string) => {
-      setMarginSessionActive(true);
-      setDismissedMarginReplyId(null);
-      if (!conn.canUseAgent) {
-        // Not connected: the panel is where the question waits and Settings is offered.
-        setComposerDraft(text);
-        s.assistant.setOpen(true, false);
-        if (chatRef.current) chatRef.current.submitQuestion(text);
-        else pendingPanelQuestionRef.current = text;
-        return;
-      }
-      void sendFromMargin(text);
-    },
-    [conn.canUseAgent, s.assistant, sendFromMargin],
-  );
-  const hasMessages = settledMessages.length > 0;
-  const marginAsk = useMemo(
-    () =>
-      s.assistant.open
-        ? undefined
-        : {
-            draft: composerDraft,
-            busy: agentBusy,
-            progress: agent.run.progress,
-            errorMessage: agent.run.errorMessage,
-            onDismissError: agent.run.clearError,
-            reply: marginReply,
-            onDismissReply: marginReply
-              ? () => setDismissedMarginReplyId(marginReply.messageId)
-              : undefined,
-            onRevealCitation: followCitation,
-            placeholder: hasMessages ? undefined : marginStarter,
-            focusNonce: marginFocusNonce,
-            onDraftChange: setComposerDraft,
-            onSubmit: onSubmitMargin,
-            onStop: agent.run.stop,
-          },
-    [
-      s.assistant.open,
-      composerDraft,
-      agentBusy,
-      agent.run.progress,
-      agent.run.errorMessage,
-      agent.run.clearError,
-      agent.run.stop,
-      marginReply,
-      followCitation,
-      hasMessages,
-      marginStarter,
-      marginFocusNonce,
-      onSubmitMargin,
-    ],
-  );
-  // A margin answer whose card lands below the fold is brought into view (37.0).
-  // Only this turn's answer: a question that failed before any reply ends on the user message.
-  const lastMessage = agent.messages.list[agent.messages.list.length - 1];
-  const marginAnswerId =
-    marginColumnActive && marginSessionActive && lastMessage?.role === "assistant" ? lastMessage.id : null;
-  useRevealSettledAnswer(marginAnswerId, agentBusy);
-
-  // The header's slot, and the chrome it draws (tabs + overflow actions).
-  const [headerSlot, setHeaderSlot] = useState<HTMLElement | null>(null);
-  const workspaceChrome = useMemo(
-    () => ({
-      slot: headerSlot,
-      panelTab,
-      setPanelTab,
-      recordCount,
-      agentOpen: s.assistant.open,
-      hasMessages: agent.messages.list.length > 0,
-      busy: agentBusy || loading || s.document.chatLoading,
-      onOpenExport: openExport,
-      onClearChat: overlays.openClearConfirm,
-      onToggleAgent: () => setAssistantOpen(!s.assistant.open),
-      // The rail's two jobs, in the header since v34: the file name opens the library, ⋯ has Settings.
-      libraryOpen: overlays.libraryOpen,
-      onOpenLibrary: overlays.toggleLibrary,
-      onOpenSettings: overlays.openSettings,
-      onOpenPalette: () => setPaletteOpen(true),
-    }),
-    [
-      headerSlot,
-      overlays.libraryOpen,
-      overlays.toggleLibrary,
-      overlays.openSettings,
-      panelTab,
-      recordCount,
-      s.assistant.open,
-      setAssistantOpen,
-      agent.messages.list.length,
-      agentBusy,
-      loading,
-      s.document.chatLoading,
-      openExport,
-      overlays.openClearConfirm,
-      setPaletteOpen,
-    ],
-  );
 
   return (
     <div className="app v3">
@@ -821,17 +565,18 @@ function AppContent() {
       <ConfirmDialog
         open={scanAllPrompt !== null}
         message={
-          doc && getVisionCallCount(doc.path) > 0
+          visionCallsSoFar > 0
             ? `${t(scanAllKey, { count: scanAllPrompt ?? 0 })} ${t(
                 "preview.scanAllUsed",
-                { used: getVisionCallCount(doc.path) },
+                { used: visionCallsSoFar },
               )}`
             : t(scanAllKey, { count: scanAllPrompt ?? 0 })
         }
         confirmLabel={t("preview.scanAllAction")}
         onConfirm={() => {
-          if (doc) {
-            const started = indexWholeDocument(doc.path);
+          const rt = documentRuntime();
+          if (doc && rt) {
+            const started = rt.indexWholeDocument(doc.path);
             if (started > 0) showToast(t("toast.scanAllStarted", { count: started }), "default");
           }
           setScanAllPrompt(null);
@@ -895,92 +640,32 @@ function AppContent() {
             connected={conn.canUseAgent && conn.settingsReady}
           />
         ) : (
-          <WorkspaceChromeProvider value={workspaceChrome}>
-            <SearchScopeProvider value={searchScope}>
-              <div className={`v3-workspace ${s.assistant.open ? "" : "agent-hidden"}`}>
-                {/* The one header draws here (PreviewToolbar portals into it):
-                    it spans both columns, which is what makes it one strip. */}
-                <div className="workspace-header-slot" ref={setHeaderSlot} />
-                <div className="v3-columns">
-                  <Suspense fallback={<PanelFallback />}>
-                    <PreviewPane
-                      doc={doc}
-                      page={s.document.page}
-                      onPageChange={s.document.setPage}
-                      prefsRevision={prefs.prefsRevision}
-                      onOpenAiSettings={overlays.openSettings}
-                      onAskAboutSelection={askAboutSelection}
-                      selectedFindingId={revealedFindingId}
-                      onSelectFinding={setRevealedFindingId}
-                      selectedMarkId={selectedMarkId}
-                      onSelectMark={setSelectedMarkId}
-                      revealedCitation={revealedCitation}
-                      citations={citedPages}
-                      notes={marginNotes}
-                      marginColumn={!s.assistant.open}
-                      marginAsk={marginAsk}
-                      onRevealMessage={gotoMessage}
-                      onReadRest={requestScanAll}
-                    />
-                  </Suspense>
-
-                  {s.assistant.open && (
-                    <ResizeHandle
-                      onPointerDown={(e) => {
-                        setPanelDragging(true);
-                        s.assistant.shell.resize.onPointerDown(e);
-                      }}
-                      onNudge={s.assistant.shell.resize.nudgeWidth}
-                      onReset={s.assistant.shell.resize.resetWidth}
-                      value={s.assistant.shell.resize.width}
-                      min={s.assistant.shell.resize.min}
-                      max={s.assistant.shell.resize.max}
-                    />
-                  )}
-                  <div
-                    className={`chat-column ${s.assistant.open ? "" : "chat-column-hidden"}${
-                      panelDragging ? " chat-column-dragging" : ""
-                    }`}
-                    style={s.assistant.open ? { width: s.assistant.shell.resize.width } : undefined}
-                    aria-hidden={!s.assistant.open}
-                  >
-                    <Suspense fallback={<PanelFallback />}>
-                      {/* Mounted only while the column shows (v34): closed, the margin asks through
-                          the session's own send, and a hidden panel no longer re-renders per token. */}
-                      {s.assistant.open && (
-                        <ChatPanel
-                          ref={bindChatRef}
-                          doc={doc}
-                          page={s.document.page}
-                          agent={agent}
-                          connection={conn}
-                          session={{ loading, chatLoading: s.document.chatLoading }}
-                          composerDraft={composerDraft}
-                          onComposerDraftChange={setComposerDraft}
-                          panel={{ tab: panelTab, setTab: setPanelTab, revision: recordRevision }}
-                          reveal={{
-                            onJumpToPage: jumpToDocumentPage,
-                            onRevealFinding: (id, target) => {
-                              jumpToDocumentPage(target);
-                              setRevealedFindingId(id);
-                            },
-                            onRevealCitation: followCitation,
-                            onSelectMark: (target, id) => {
-                              jumpToDocumentPage(target);
-                              setSelectedMarkId(id);
-                            },
-                          }}
-                          scan={{ count: unscannedPages, onScanAllPages: requestScanAll }}
-                          onConfigureApi={overlays.openSettings}
-                          settingsOpen={s.assistant.shell.settingsOpen}
-                        />
-                      )}
-                    </Suspense>
-                  </div>
-                </div>
-              </div>
-            </SearchScopeProvider>
-          </WorkspaceChromeProvider>
+          <Suspense fallback={<PanelFallback />}>
+            <Workspace
+              s={s}
+              doc={doc}
+              prefsRevision={prefs.prefsRevision}
+              overlays={overlays}
+              composerDraft={composerDraft}
+              onComposerDraftChange={setComposerDraft}
+              panelTab={panelTab}
+              setPanelTab={setPanelTab}
+              revealedFindingId={revealedFindingId}
+              setRevealedFindingId={setRevealedFindingId}
+              selectedMarkId={selectedMarkId}
+              setSelectedMarkId={setSelectedMarkId}
+              revealedCitation={revealedCitation}
+              askAboutSelection={askAboutSelection}
+              jumpToDocumentPage={jumpToDocumentPage}
+              followCitation={followCitation}
+              bindChatRef={bindChatRef}
+              submitMargin={submitMargin}
+              marginFocusNonce={marginFocusNonce}
+              requestScanAll={requestScanAll}
+              openExport={openExport}
+              openPalette={openPalette}
+            />
+          </Suspense>
         )}
       </div>
       {s.agentHost}

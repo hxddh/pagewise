@@ -24,7 +24,7 @@ import { checklistAnswerIds, claimChecklistRun, type ChecklistMessage, type Chec
 const RecordPanel = lazy(() =>
   import("../components/RecordPanel").then((m) => ({ default: m.RecordPanel })),
 );
-import { ChatEmptyState } from "../components/EmptyState";
+import { ChatEmptyState } from "../components/ChatEmptyState";
 import type { LoadedDocument } from "../lib/types";
 import type { DocAgent } from "../hooks/useDocAgent";
 import { MessageList } from "./chat/MessageList";

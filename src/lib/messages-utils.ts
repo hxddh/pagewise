@@ -1,5 +1,4 @@
 import type { UIMessage } from "ai";
-import { ensureRole } from "../model/roles";
 
 /** Coerce persisted / legacy chat rows into valid UIMessage shape. */
 export function normalizeUIMessage(raw: unknown): UIMessage | null {
@@ -117,7 +116,11 @@ export function stripStaleScreenshotParts(
 
 /** Sanitize persisted rows for useChat, including provider-specific image stripping. */
 export async function hydrateChatMessages(messages: UIMessage[]): Promise<UIMessage[]> {
-  const sees = (await ensureRole("assistant").catch(() => null))?.capabilities.vision === true;
+  // The role registry (capabilities, model discovery) loads when a conversation is
+  // read, not with the chat store at boot (47.0).
+  const sees =
+    (await import("../model/roles").then(({ ensureRole }) => ensureRole("assistant")).catch(() => null))?.capabilities
+      .vision === true;
   return sanitizeMessagesForChat(stripUserFileParts(messages, sees));
 }
 

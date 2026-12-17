@@ -4,8 +4,7 @@ import {
   loadPreferences,
   type AppPreferences,
 } from "../lib/preferences";
-import { configureOcr } from "../lib/ocr/ocr-service";
-import { setAgentScanCap, setAutoIndexCap } from "../document/index-queue";
+import { setRuntimePrefs } from "../session/runtime";
 
 export function useWorkbenchPrefs() {
   const [prefs, setPrefs] = useState<AppPreferences>(DEFAULT_PREFERENCES);
@@ -16,10 +15,9 @@ export function useWorkbenchPrefs() {
       .then((p) => {
         setPrefs(p);
         // The sweep budget is read synchronously when pages are picked, so the
-        // stored value has to be pushed into the queue rather than pulled.
-        setAutoIndexCap(p.autoIndexPages);
-        setAgentScanCap(p.agentScanPages);
-        configureOcr({ enabled: p.localOcr });
+        // stored value has to be pushed into the queue rather than pulled — through
+        // the runtime, which holds it until the document code has loaded (47.0).
+        setRuntimePrefs(p);
       })
       // A store that rejects outright (corrupt JSON) must not become an
       // unhandled rejection — defaults are already in state.
@@ -29,9 +27,7 @@ export function useWorkbenchPrefs() {
   const refreshPrefs = useCallback(async () => {
     const p = await loadPreferences();
     setPrefs(p);
-    setAutoIndexCap(p.autoIndexPages);
-    setAgentScanCap(p.agentScanPages);
-    configureOcr({ enabled: p.localOcr });
+    setRuntimePrefs(p);
     setPrefsRevision((r) => r + 1);
     return p;
   }, []);

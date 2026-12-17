@@ -13,7 +13,8 @@ vi.mock("../lib/onboarding-hints", () => ({ recordCommand: () => {} }));
 const keep = vi.hoisted(() => ({ keepAnswer: vi.fn(async () => 2) }));
 vi.mock("../lib/keep-answer", async (orig) => ({ ...(await orig<object>()), keepAnswer: keep.keepAnswer }));
 
-import { latestKeepableAnswer, useAppCommands } from "./useAppCommands";
+import { useAppCommands } from "./useAppCommands";
+import { latestKeepableAnswer } from "../lib/keepable-answer";
 
 afterEach(() => {
   cleanup();

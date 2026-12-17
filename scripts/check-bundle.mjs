@@ -56,7 +56,22 @@ if (!existsSync(ASSETS)) {
 
 const offenders = [];
 const coldBootLeaks = [];
-const COLD_ENTRY = /^(?:index|vendor)-/;
+/**
+ * The cold-boot entries are what `index.html` itself loads: its module script
+ * and its `modulepreload` links. Until 47.0 they were matched by name,
+ * `^(?:index|vendor)-`, which also took any chunk whose first module happened
+ * to be called `index…` — `index-queue-*` (the background reader) and
+ * `index-browser-*` (an AI SDK dependency) — for an entry, and counted the
+ * document code a window loads only once a file is open as cold boot.
+ */
+const ENTRY_HTML = join(ROOT, "dist/index.html");
+const coldEntries = new Set(
+  existsSync(ENTRY_HTML)
+    ? [...readFileSync(ENTRY_HTML, "utf8").matchAll(/<(?:script|link)\b[^>]*\b(?:src|href)="\/?assets\/([^"]+\.m?js)"/g)].map(
+        (m) => m[1],
+      )
+    : [],
+);
 const DEFERRED_CHUNKS = /^\.\/(?:ai-sdk|ai-openai|zod|markdown|pdfjs)-/;
 let scanned = 0;
 
@@ -95,9 +110,14 @@ for (const [file, code] of assetCodes) {
   staticDeps.set(file, deps);
 }
 
+if (coldEntries.size === 0) {
+  console.error("dist/index.html names no entry script — the cold-boot closure cannot be measured.");
+  process.exit(1);
+}
+
 const coldClosure = new Set();
 for (const file of assetCodes.keys()) {
-  if (!COLD_ENTRY.test(file)) continue;
+  if (!coldEntries.has(file)) continue;
   coldClosure.add(file);
   const seen = new Set([file]);
   const queue = [{ chunk: file, chain: [file] }];
@@ -125,8 +145,13 @@ for (const file of assetCodes.keys()) {
 // (44.0.1): 628.1 KiB; the ceiling leaves ~2% headroom so real growth still trips it.
 // 47.0 stage 1: +6.3 KiB for `citation-fixes.ts` — every view of an answer outside
 // the chat (margin card, search, copy, page citations) shows it as the chat does,
-// without its raw fix lines. 47.0 stage 3 moves the workspace out of cold boot.
-const COLD_BOOT_MAX_BYTES = 648 * 1024;
+// without its raw fix lines.
+// 47.0 stage 3: 640.7 → 444.2 KiB. The document code (loader, PDF engine, record,
+// marks, OCR, background reading, the conversation store) is one runtime chunk
+// fetched on the first open or when the app is idle (src/session/runtime.ts),
+// and the open document's columns are their own chunk (src/components/Workspace.tsx).
+// The welcome screen loads neither. Ceiling re-set with the same ~2% headroom.
+const COLD_BOOT_MAX_BYTES = 456 * 1024;
 let coldBootBytes = 0;
 for (const file of coldClosure) {
   coldBootBytes += Buffer.byteLength(assetCodes.get(file) ?? "", "utf8");
