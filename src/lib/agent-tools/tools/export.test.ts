@@ -51,4 +51,29 @@ describe("the export tool (46.0)", () => {
     const second = setup();
     expect((await second.run({ what: "report" })).outcome).toBe("failed");
   });
+
+  it("keeps the run's one export when no dialog opened (47.0)", async () => {
+    const outcomes = ["nothing", "unavailable", "saved", "saved"] as const;
+    let n = 0;
+    const exporter = vi.fn(async () => outcomes[n++]!);
+    off = registerExporter(exporter);
+    const { run } = setup();
+    expect((await run({ what: "report" })).outcome).toBe("nothing");
+    expect((await run({ what: "annotated_pdf" })).outcome).toBe("unavailable");
+    expect((await run({ what: "report" })).outcome).toBe("saved");
+    expect((await run({ what: "report" })).outcome).toBe("refused");
+    expect(exporter).toHaveBeenCalledTimes(3);
+  });
+
+  it("two calls in one step open one dialog", async () => {
+    let release!: () => void;
+    const exporter = vi.fn(() => new Promise<"saved">((r) => (release = () => r("saved"))));
+    off = registerExporter(exporter);
+    const { run } = setup();
+    const first = run({ what: "report" });
+    const second = await run({ what: "report" });
+    release();
+    expect((await first).outcome).toBe("saved");
+    expect(second.outcome).toBe("refused");
+  });
 });

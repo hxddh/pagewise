@@ -281,6 +281,12 @@ jobs:
           PAGEWISE_OCR_ASSETS: ${{ github.workspace }}/src-tauri/resources/ocr
         run: npm run eval
 
+      # The extraction code built the way the evaluation builds it — by path,
+      # without Tauri — carries its own unit tests (`doc_check.rs`, `inspect.rs`, …);
+      # they ran nowhere until 47.0, and one had been failing on its fixture path.
+      - name: Unit tests of the evaluation's extraction build
+        run: cargo test --quiet --manifest-path eval/extract/Cargo.toml
+
   # The DOM invariants of the running app, `npm run ui:inventory`: at most 4
   # buttons under an answer, one export entry in the chat menu and one in the
   # palette (both opening a dialog of three), at most 12 settings rows, at most

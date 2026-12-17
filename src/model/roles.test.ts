@@ -53,6 +53,15 @@ describe("resolveRole", () => {
     expect(resolveRole("assistant", off)?.model).toBe("gpt-4o");
   });
 
+  it("a vision model the reader named, that nothing lists, is taken to see; one known blind is not (47.0)", () => {
+    const named = resolveRole("vision", config({ vision: { connection: "c_openai01", model: "my-finetune-vl" } }));
+    expect(named?.capabilities.vision).toBe(true);
+    expect(named?.capabilities.sources.vision).toBe("declared");
+    // The lab connection declares its models blind: the reader's word does not override that.
+    const blind = resolveRole("vision", config({ vision: { connection: "c_compat01", model: "lab-x" } }));
+    expect(blind?.capabilities.vision).toBe(false);
+  });
+
   it("quick falls back to the assistant; a set quick role is its own", () => {
     const a = { connection: "c_openai01", model: "gpt-5.6", reasoning: "auto", verbosity: "auto" };
     expect(resolveRole("quick", config({ assistant: a }))?.model).toBe("gpt-5.6");

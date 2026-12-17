@@ -32,6 +32,24 @@ export interface ChecklistTask {
 export interface ChecklistRun {
   at: number;
   into?: string;
+  /**
+   * The prompt it sent (47.0). Its answer is then found by the prompt itself — the
+   * answer right after the user message that says it, or the answer it was steered
+   * into — not by time, which counted the next ordinary answer after a Stop that
+   * kept no message, and lost a prompt steered in before the answer existed.
+   */
+  prompt?: string;
+}
+
+/** What `checklistAnswerIds` reads of a message. */
+export interface ChecklistMessage {
+  id: string;
+  role: string;
+  startedAt?: number;
+  /** A user message's text. */
+  text?: string;
+  /** What was steered into an assistant message while it was written. */
+  said?: readonly string[];
 }
 
 /**
@@ -80,14 +98,31 @@ export function claimChecklistRun(path: string, run: ChecklistRun): void {
  * first answer that started after it was sent. Questions asked in between
  * are not the task's, so what they read is not counted as covered.
  */
-export function checklistAnswerIds(
-  task: ChecklistTask,
-  answers: ReadonlyArray<{ id: string; startedAt?: number }>,
-): Set<string> {
+export function checklistAnswerIds(task: ChecklistTask, messages: readonly ChecklistMessage[]): Set<string> {
   const ids = new Set<string>();
+  let from = 0;
   for (const run of task.runs) {
-    const id = run.into ?? answers.find((a) => (a.startedAt ?? -1) >= run.at)?.id;
-    if (id) ids.add(id);
+    const prompt = run.prompt?.trim();
+    if (!prompt) {
+      const id = run.into ?? messages.find((m) => m.role === "assistant" && (m.startedAt ?? -1) >= run.at)?.id;
+      if (id) ids.add(id);
+      continue;
+    }
+    // Runs are claimed in order, so each one's prompt is looked for after the last one's.
+    for (let i = from; i < messages.length; i += 1) {
+      const m = messages[i]!;
+      if (m.role === "user" && m.text?.trim() === prompt) {
+        const answer = messages[i + 1];
+        if (answer?.role === "assistant") ids.add(answer.id);
+        from = i + 1;
+        break;
+      }
+      if (m.role === "assistant" && m.said?.some((said) => said.trim() === prompt)) {
+        ids.add(m.id);
+        from = i;
+        break;
+      }
+    }
   }
   return ids;
 }

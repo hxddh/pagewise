@@ -8,7 +8,7 @@ import { Field, Input } from "../ui/Field";
 import { ListRow } from "../ui/ListRow";
 import { StatusLine } from "../ui/StatusLine";
 import { useModelConfig } from "../../model/use-model-config";
-import { capabilitiesFor, capabilityTags, probeOllama, unprobed, unusableFor } from "./model-choice";
+import { capabilitiesFor, capabilityTags, probeOllama, typedCapabilities, unprobed, unusableFor } from "./model-choice";
 
 /** More rows than this and the list asks to be searched instead. */
 const SHOWN_MAX = 150;
@@ -48,7 +48,8 @@ export function RolePicker({ role, config, binding, off = false, noneLabel, offL
   const [query, setQuery] = useState("");
   const [listing, setListing] = useState<Listing | null>(null);
   const [error, setError] = useState<string | null>(null);
-  // Ollama models already asked about here, so one that answers nothing is not asked again.
+  // Ollama models already asked about here, by connection and model (47.0: one
+  // model id on two Ollama servers is two models), so one that answers nothing is not asked again.
   const asked = useRef(new Set<string>());
   const connection = config.connections.find((c) => c.id === connectionId);
   const settingsKey = JSON.stringify([connection?.headers ?? null, connection?.declared ?? null]);
@@ -95,9 +96,9 @@ export function RolePicker({ role, config, binding, off = false, noneLabel, offL
     const ids = filtered
       .slice(0, SHOWN_MAX)
       .map((m) => m.id)
-      .filter((id) => !asked.current.has(id) && unprobed(connection, current.caps.get(id)));
+      .filter((id) => !asked.current.has(`${connection.id}\u0000${id}`) && unprobed(connection, current.caps.get(id)));
     if (ids.length === 0) return;
-    for (const id of ids) asked.current.add(id);
+    for (const id of ids) asked.current.add(`${connection.id}\u0000${id}`);
     // Kept even if the search moved on meanwhile: these models are not asked again.
     void probeOllama(connection, ids).then((found) => {
       if (found.size === 0) return;
@@ -168,7 +169,7 @@ export function RolePicker({ role, config, binding, off = false, noneLabel, offL
       {current && (
         <ul className="model-picker-list" aria-label={t("settings.modelsOf", { service: connection?.label ?? "" })}>
           {filtered.slice(0, SHOWN_MAX).map((m) => row(m.id, current.caps.get(m.id) ?? resolveCapabilities(connection!, m.id), m.id))}
-          {offerTyped && row(typed, resolveCapabilities(connection!, typed), "typed")}
+          {offerTyped && row(typed, typedCapabilities(role, resolveCapabilities(connection!, typed)), "typed")}
         </ul>
       )}
       {current && filtered.length > SHOWN_MAX && (

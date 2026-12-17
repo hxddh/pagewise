@@ -4,6 +4,21 @@ All notable changes to PageWise are documented here. Version numbers follow [Sem
 
 Each round of work takes a new major number: v23 is 23.0.0. The v22 round was the exception — it shipped as 21.1.0–21.1.2 — so there is no 22.0.0 (`docs/RELEASE.md`, "When to release").
 
+## [Unreleased]
+
+### Fixes
+- An answer that got both corrections in one run — "add citations", then "these quotes do not hold" — now ends as one answer with the second correction placed in it. The fix lines of the second correction used to stay in the answer as raw `〔p4 "…"〕 → …` lines. A fix line whose sentence cannot be found is dropped once the answer ends, as it was hidden while the answer was written; the sentence it meant keeps its failed mark.
+- The answer card that floats over the page, conversation search, copying the last answer and the citation highlights on the page read an answer as the chat shows it: no raw fix lines, and no uncited first draft once its rewrite is in.
+- The assistant's `export` tool keeps its one save dialog a run when no dialog opened ("nothing to write", "not available for this document"). With the document's text included, the report waits for the text to be read, and an export that started before you switched documents is dropped instead of written for the old one.
+- An API key pasted with `Bearer ` in front, with spaces around it or with invisible characters copied along is cleaned before it is stored. A key that is still not a key is refused with a message, instead of being kept for the session only and failing every request after.
+- A checklist's progress counts the answers the checklist ran, found by the prompt it sent. After a Stop that left no answer, the next ordinary question's answer was counted as the checklist's, and a Continue sent while the answer had not started yet was lost.
+- A model you type in for scans, that the service does not list, can be chosen, and is used as one that sees. A model known to be blind still cannot.
+- The assistant's own marks on a page (`show`) are no longer counted as page text when the conversation is compacted.
+- A large PDF whose piece-by-piece read stops answering is read whole after 30 s instead of waiting forever. A piece that arrives after the document was closed is dropped.
+
+### Development
+- The evaluation's Rust build (`eval/extract`) runs its unit tests in CI; one had been failing on its fixture path.
+
 ## [46.0.0] - 2026-12-14
 
 The v46 round: what 45 promised, then the rest of the speed, native look and agent work (`docs/reviews/2026-12-14-pagewise-v46-next-major-review.md`). Reading across documents (stage E in the review) is not part of this round.

@@ -31,9 +31,14 @@ function resolved(
   const binding = bindingFor(role, config);
   const connection = connectionOf(binding, config);
   if (!binding || !connection) return null;
-  const capabilities = capabilitiesFor(connection, binding.model);
+  let capabilities = capabilitiesFor(connection, binding.model);
   // The assistant stands in for vision only when it can see.
   if (role === "vision" && !config.roles.vision && !capabilities.vision) return null;
+  // A model the reader named for reading pages, that nothing lists as blind or
+  // sighted, is taken at their word (47.0): a typed id no catalog knows.
+  if (role === "vision" && config.roles.vision && !capabilities.vision && capabilities.sources.vision === "default") {
+    capabilities = { ...capabilities, vision: true, sources: { ...capabilities.sources, vision: "declared" } };
+  }
   return { role, connection, model: binding.model.trim(), capabilities };
 }
 

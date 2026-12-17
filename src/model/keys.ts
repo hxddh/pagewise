@@ -69,18 +69,48 @@ export async function refreshKeyStates(connections: readonly Pick<Connection, "i
   await Promise.all(connections.map((c) => refreshKeyState(c)));
 }
 
+/** Invisible characters a copied key brings along: zero-width spaces and joiners, the BOM, word joiner. */
+const INVISIBLE = /[\u200B-\u200D\u2060\uFEFF]/g;
+
+/**
+ * A pasted key as it should be stored (47.0): invisible characters, surrounding
+ * whitespace and a leading `Bearer ` (any case) — which a key copied from a
+ * header brings with it — taken off. What is left is the key.
+ */
+export function cleanKey(raw: string): string {
+  return raw.replace(INVISIBLE, "").trim().replace(/^bearer\s+/i, "").trim();
+}
+
+/** Same rule `secrets.rs` (`validate_api_key`) and the model proxy hold a key to. */
+export function keyIsWellFormed(clean: string): boolean {
+  return clean.length > 0 && clean.length <= 2048 && /^[\x21-\x7e]+$/.test(clean);
+}
+
+/** A key that is not a key even once cleaned: told to the reader, never kept for the session (47.0). */
+export class KeyFormatError extends Error {
+  readonly i18nKey = "llm.apiKeyMalformed";
+  constructor() {
+    super("API key contains whitespace or characters an API key cannot have");
+    this.name = "KeyFormatError";
+  }
+}
+
 /**
  * Save a key for `connection`, bound to its base URL's origin. `"stored"` when
  * the OS store took it, `"session"` when it refused and the key is kept in
- * memory for this session. An empty key deletes.
+ * memory for this session. An empty key deletes. A key that is malformed once
+ * cleaned (`cleanKey`) throws `KeyFormatError` and is stored nowhere.
  */
 export async function saveKey(connection: Pick<Connection, "id" | "kind" | "baseURL">, key: string): Promise<KeyState> {
-  const trimmed = key.trim();
+  const trimmed = cleanKey(key);
   if (!needsKey(connection)) return "none";
   if (!trimmed) {
     await deleteKey(connection);
     return keyState(connection);
   }
+  // A malformed key is the reader's to fix, not the OS store's refusal: keeping it
+  // in memory for the session would only fail every request later (47.0).
+  if (!keyIsWellFormed(trimmed)) throw new KeyFormatError();
   try {
     await invoke("set_api_key", { connection: connection.id, key: trimmed, baseUrl: connection.baseURL });
     session.delete(connection.id);

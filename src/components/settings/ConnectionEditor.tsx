@@ -4,7 +4,7 @@ import { formatLlmError } from "../../lib/llm-errors";
 import { DEFAULT_CONTEXT_TOKENS } from "../../model/capabilities";
 import { testConnection, testImage } from "../../model/connection-test";
 import { listModels } from "../../model/discovery";
-import { deleteKey, keyState, needsKey, saveKey } from "../../model/keys";
+import { cleanKey, deleteKey, keyIsWellFormed, keyState, needsKey, saveKey } from "../../model/keys";
 import { addConnection, normalizeBaseURL, originOf, removeConnection, updateConnection } from "../../model/store";
 import {
   boundRole,
@@ -196,6 +196,10 @@ export function ConnectionEditor({ connection, config, onClose, onTestResult, on
         (declared.maxOutputTokens.trim() !== "" && !positive(declared.maxOutputTokens))));
 
   async function save() {
+    if (!removeKey && key.trim() && !keyIsWellFormed(cleanKey(key))) {
+      setResults([{ ok: false, text: t("llm.apiKeyMalformed") }]);
+      return;
+    }
     setBusy("save");
     setResults([]);
     try {
@@ -381,6 +385,10 @@ export function AddConnectionForm({ onClose, onSaveError }: { onClose: () => voi
   }
 
   async function add() {
+    if (key.trim() && !keyIsWellFormed(cleanKey(key))) {
+      setError(t("llm.apiKeyMalformed"));
+      return;
+    }
     setBusy(true);
     setError(null);
     try {

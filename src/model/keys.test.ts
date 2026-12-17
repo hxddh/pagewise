@@ -90,3 +90,24 @@ describe("saving", () => {
     expect(os.calls).toContainEqual({ cmd: "delete_api_key", args: { connection: "c_openai01" } });
   });
 });
+
+describe("a pasted key (47.0)", () => {
+  it("loses a Bearer prefix, surrounding space and invisible characters before it is stored", async () => {
+    expect(await keys.saveKey(openai, "  BeArEr \u200Bsk-abc123\uFEFF \n")).toBe("stored");
+    expect(os.keys.get("c_openai01")).toBe("sk-abc123");
+  });
+
+  it("is refused with a format error — never kept for the session — when it is still not a key", async () => {
+    await expect(keys.saveKey(openai, "sk-abc 123")).rejects.toBeInstanceOf(keys.KeyFormatError);
+    await expect(keys.saveKey(openai, "sk-ключ")).rejects.toMatchObject({ i18nKey: "llm.apiKeyMalformed" });
+    expect(keys.keyState(openai)).toBe("missing");
+    expect(keys.sessionKey("c_openai01")).toBeUndefined();
+    expect(os.calls.some((c) => c.cmd === "set_api_key")).toBe(false);
+  });
+
+  it("is still kept for the session when the OS store refuses a well-formed key", async () => {
+    os.refuse = true;
+    expect(await keys.saveKey(openai, "Bearer sk-ok")).toBe("session");
+    expect(keys.sessionKey("c_openai01")).toBe("sk-ok");
+  });
+});

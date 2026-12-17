@@ -34,8 +34,13 @@ export function createExportTool(budget: ReadBudget) {
       if (exportedInRun === budget.gen) {
         return { outcome: "refused", note: "One export a run: the reader already had a save dialog this run." };
       }
-      exportedInRun = budget.gen;
+      // Held while this call runs, so two calls in one step cannot both open a dialog;
+      // kept only when the reader actually had a save dialog (47.0). "Nothing to write"
+      // or "not for this document" leaves the run its one export.
+      const gen = budget.gen;
+      exportedInRun = gen;
       const outcome = await runExport(what, { includeText: includeText === true });
+      if (outcome !== "saved" && outcome !== "cancelled" && exportedInRun === gen) exportedInRun = -1;
       return { outcome, note: SAID[outcome] };
     },
   });
