@@ -310,6 +310,8 @@ export function installTauriMock({ pdfB64, pdfUrl, pdfLength, doc, apiKey, setti
           };
         }
         case "watch_document_cmd":
+        case "set_window_document":
+        case "reveal_document_cmd":
         case "close_document_cmd":
           return null;
         default:
@@ -378,6 +380,24 @@ export function installTauriMock({ pdfB64, pdfUrl, pdfLength, doc, apiKey, setti
       // available" in every shot, a toast over the very UI the shots are of.
       if (cmd === "plugin:app|version") return "999.0.0-harness";
       if (cmd === "plugin:app|name") return "PageWise";
+      // The system's right-click menus (47.0, `native-popup-menu.ts`): each menu and
+      // item is a resource; a popup records what it would show, for a shot to read.
+      if (cmd === "plugin:menu|new") {
+        const rid = (window.__HARNESS_MENU_RID__ = (window.__HARNESS_MENU_RID__ ?? 0) + 1);
+        const options = args?.options ?? {};
+        window.__HARNESS_MENU_ITEMS__ ??= new Map();
+        window.__HARNESS_MENU_ITEMS__.set(rid, options);
+        return [rid, options.id ?? `menu-${rid}`];
+      }
+      if (cmd === "plugin:menu|popup") {
+        const options = window.__HARNESS_MENU_ITEMS__?.get(args?.rid) ?? {};
+        window.__HARNESS_LAST_POPUP__ = (options.items ?? []).map((item) => {
+          const [rid] = Array.isArray(item) ? item : [];
+          return window.__HARNESS_MENU_ITEMS__?.get(rid)?.text ?? null;
+        });
+        return null;
+      }
+      if (cmd === "plugin:resources|close") return null;
       return null;
     },
   };

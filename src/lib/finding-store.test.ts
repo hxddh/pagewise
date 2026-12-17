@@ -11,6 +11,7 @@ import { storeKey, useMemoryStoreBackend } from "./store-testkit";
 import {
   __resetFindingStoreForTests,
   activeFindings,
+  activeFindingsSnapshot,
   addFinding,
   confirmFinding,
   duplicateFinding,
@@ -423,5 +424,21 @@ describe("a finding the record already has", () => {
     expect(keptFromMessage(PATH, "m1")).toHaveLength(1);
     removeFinding(PATH, kept!.id);
     expect(keptFromMessage(PATH, "m1")).toHaveLength(0);
+  });
+});
+
+describe("activeFindingsSnapshot (47.0)", () => {
+  it("is the same array until the findings change, and the active ones only", async () => {
+    await loadFindings(PATH);
+    const empty = activeFindingsSnapshot(PATH);
+    expect(activeFindingsSnapshot(PATH)).toBe(empty);
+    const a = write();
+    const first = activeFindingsSnapshot(PATH);
+    expect(first).not.toBe(empty);
+    expect(activeFindingsSnapshot(PATH)).toBe(first);
+    expect(first.map((f) => f.id)).toEqual([a!.id]);
+    setFindingStruck(PATH, a!.id, true);
+    expect(activeFindingsSnapshot(PATH)).toEqual([]);
+    expect(activeFindingsSnapshot(PATH)).toEqual(activeFindings(PATH));
   });
 });

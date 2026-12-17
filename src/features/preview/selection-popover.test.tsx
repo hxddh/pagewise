@@ -9,6 +9,14 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 vi.mock("@tauri-apps/api/core", () => ({ convertFileSrc: (p: string) => `asset://${p}` }));
 vi.mock("@tauri-apps/plugin-opener", () => ({ openUrl: vi.fn() }));
+// The page's right-click menu is the system's (47.0): what it was asked to show.
+const popup = vi.hoisted(() => ({ items: [] as Array<{ id: string; label: string; accelerator?: string; run: () => void }> }));
+vi.mock("../../lib/native-popup-menu", () => ({
+  popupMenu: async (items: typeof popup.items) => {
+    popup.items = items;
+    return true;
+  },
+}));
 vi.mock("../../i18n", () => ({
   useI18n: () => ({ t: (k: string, v?: Record<string, unknown>) => (v ? `${k}:${JSON.stringify(v)}` : k), locale: "en" }),
 }));
@@ -143,19 +151,18 @@ describe("Cite lives on its key (v32)", () => {
   });
 });
 
-describe("the page's right-click menu (v34)", () => {
-  const items = () => [...document.querySelectorAll('[role="menu"] [role="menuitem"]')].map((b) => b.textContent);
+describe("the page's right-click menu (v34; the system's since 47.0)", () => {
+  const items = () => popup.items.map((i) => i.label);
+  beforeEach(() => {
+    popup.items = [];
+  });
 
-  it("offers the selection's actions on selected words", async () => {
+  it("offers the selection's actions on selected words, with their keys", async () => {
     const { view } = mount(PDF);
     fireEvent.contextMenu(view.container.querySelector(".preview-canvas-wrap")!, { clientX: 40, clientY: 40 });
     await waitFor(() => expect(items().length).toBeGreaterThan(0));
-    expect(items()).toEqual([
-      "preview.askAboutSelection",
-      "marks.markSelection",
-      expect.stringContaining("agent.copy"),
-      expect.stringContaining("commands.copyCitation"),
-    ]);
+    expect(items()).toEqual(["preview.askAboutSelection", "marks.markSelection", "agent.copy", "commands.copyCitation"]);
+    expect(popup.items.map((i) => i.accelerator)).toEqual([undefined, undefined, "CmdOrCtrl+C", "CmdOrCtrl+Shift+C"]);
   });
 
   it("offers the page's own on the page", async () => {
@@ -163,14 +170,14 @@ describe("the page's right-click menu (v34)", () => {
     const { view } = mount(PDF);
     fireEvent.contextMenu(view.container.querySelector(".preview-canvas-wrap")!, { clientX: 40, clientY: 40 });
     await waitFor(() => expect(items().length).toBeGreaterThan(0));
-    expect(items()).toEqual(["marks.regionMode", expect.stringContaining("preview.fitWidth"), expect.stringContaining("commands.searchDoc")]);
+    expect(items()).toEqual(["marks.regionMode", "preview.fitWidth", "commands.searchDoc"]);
   });
 
   it("Mark from the menu marks the selection taken when it opened", async () => {
     const { view } = mount(PDF);
     fireEvent.contextMenu(view.container.querySelector(".preview-canvas-wrap")!, { clientX: 40, clientY: 40 });
     await waitFor(() => expect(items().length).toBeGreaterThan(0));
-    fireEvent.click([...document.querySelectorAll('[role="menuitem"]')].find((b) => b.textContent === "marks.markSelection")!);
+    popup.items.find((i) => i.id === "mark")!.run();
     await waitFor(() => expect(marks.add).toHaveBeenCalledTimes(1));
   });
 });

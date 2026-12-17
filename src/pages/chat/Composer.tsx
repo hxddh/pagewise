@@ -1,5 +1,5 @@
 import type { RefObject } from "react";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useState } from "react";
 import { useI18n } from "../../i18n";
 import { Button } from "../../components/ui/Button";
 import { TextArea } from "../../components/ui/Field";
@@ -43,6 +43,13 @@ export interface ComposerProps {
 
 const COMPOSER_MAX_HEIGHT = 200;
 
+/** The agent's code, loaded when the reader starts typing (outside the component, which the compiler cannot lower an `import()` in). */
+function warmAgent(): void {
+  void import("../../hooks/useDocAgent")
+    .then((m) => m.warmDocAgentInIdle())
+    .catch(() => {});
+}
+
 /**
  * The input, and everything that is about the input: the once-only keyboard
  * line, the height driven by the draft, and the late-correction hand-back. The send
@@ -63,8 +70,6 @@ export function Composer({
 }: ComposerProps) {
   const { t } = useI18n();
   const [showHint, setShowHint] = useState(() => !hasSeenComposerHint());
-  const draftRef = useRef(draft);
-  draftRef.current = draft;
 
   useEffect(() => {
     const el = textareaRef.current;
@@ -109,11 +114,7 @@ export function Composer({
         ref={textareaRef}
         value={draft}
         onChange={(e) => onDraftChange(e.target.value)}
-        onFocus={() => {
-          void import("../../hooks/useDocAgent")
-            .then((m) => m.warmDocAgentInIdle())
-            .catch(() => {});
-        }}
+        onFocus={warmAgent}
         onKeyDown={handleKeyDown}
         placeholder={
           busy

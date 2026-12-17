@@ -210,7 +210,8 @@ export async function allMarkDocuments(): Promise<Array<{ path: string; marks: M
   return marks.snapshot();
 }
 
-export function getMarks(path: string): Mark[] {
+export function getMarks(path: string, asOf?: unknown): Mark[] {
+  void asOf; // the revision a memoized caller read at (`getFindings`)
   return marks.cached(path) ?? [];
 }
 

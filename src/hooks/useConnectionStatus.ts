@@ -3,6 +3,11 @@ import { hasSessionKeys, keyState, keyStateKnown } from "../model/keys";
 import { loadModelConfig } from "../model/store";
 import { useModelConfig } from "../model/use-model-config";
 
+/** The assistant's role, its module loaded on demand (outside the hook: the compiler cannot lower `import()`). */
+function assistantRole() {
+  return import("../model/roles").then(({ ensureRole }) => ensureRole("assistant"));
+}
+
 /**
  * Whether the assistant can be asked, kept live from the model config and the
  * key states (`useModelConfig`). Capabilities load the AI SDK, so whether the
@@ -25,8 +30,7 @@ export function useConnectionStatus() {
       setToolsSupported(true);
       return;
     }
-    void import("../model/roles")
-      .then(({ ensureRole }) => ensureRole("assistant"))
+    void assistantRole()
       .then((role) => {
         if (live) setToolsSupported(role?.capabilities.tools !== false);
       })

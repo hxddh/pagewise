@@ -131,7 +131,8 @@ onOcrTextReplaced((path) => clearFindingAnchors(path));
  * which cannot wait on IPC. `null` means "not looked yet", and the caller
  * treats that as unverified rather than as anything stronger.
  */
-export function cachedPlacement(path: string, findingId: string): FindingPlacement | null {
+export function cachedPlacement(path: string, findingId: string, asOf?: unknown): FindingPlacement | null {
+  void asOf; // `placementsRevision()` as a memoized caller read it (`getFindings`)
   return placementCache.get(anchorKey(path, findingId)) ?? null;
 }
 

@@ -84,6 +84,68 @@ async fn file_stamp_cmd(path: String, allowed: State<'_, AllowedPaths>) -> Resul
     .map_err(|e| format!("Task join failed: {e}"))?
 }
 
+/// "Show in Finder" / "Show in folder" for the open document (47.0), from the
+/// header's file name. Through the allowlist every file command checks, so the
+/// webview can reveal the document the reader opened and nothing else.
+#[tauri::command]
+async fn reveal_document_cmd(
+    app: tauri::AppHandle,
+    path: String,
+    allowed: State<'_, AllowedPaths>,
+) -> Result<(), String> {
+    use tauri_plugin_opener::OpenerExt;
+    let canon = ensure_allowed(&allowed, &path)?;
+    app.opener()
+        .reveal_item_in_dir(&canon)
+        .map_err(|e| format!("Could not show the file: {e}"))
+}
+
+/// The window's document (47.0): on macOS its title bar carries the file's proxy
+/// icon — drag it, or ⌘-click the title for the folders it is in — as a document
+/// window does. `None` when no document is open. Elsewhere there is nothing to set.
+#[tauri::command]
+fn set_window_document(
+    window: tauri::WebviewWindow,
+    path: Option<String>,
+    allowed: State<'_, AllowedPaths>,
+) -> Result<(), String> {
+    let canon = match path {
+        Some(p) => Some(ensure_allowed(&allowed, &p)?),
+        None => None,
+    };
+    #[cfg(target_os = "macos")]
+    {
+        let ns_window = window.ns_window().map_err(|e| e.to_string())? as usize;
+        window
+            .run_on_main_thread(move || {
+                macos_window::set_represented_file(ns_window, canon.as_deref())
+            })
+            .map_err(|e| e.to_string())?;
+    }
+    #[cfg(not(target_os = "macos"))]
+    let _ = (window, canon);
+    Ok(())
+}
+
+#[cfg(target_os = "macos")]
+mod macos_window {
+    use objc2_app_kit::NSWindow;
+    use objc2_foundation::{NSString, NSURL};
+    use std::path::Path;
+
+    /// Set (or clear) the file an `NSWindow` represents. Main thread only.
+    pub(super) fn set_represented_file(ns_window: usize, path: Option<&Path>) {
+        if ns_window == 0 {
+            return;
+        }
+        // SAFETY: `ns_window` is the live `NSWindow*` Tauri handed out for this
+        // window, used on the main thread, for the duration of this call.
+        let window: &NSWindow = unsafe { &*(ns_window as *const NSWindow) };
+        let url = path.map(|p| NSURL::fileURLWithPath(&NSString::from_str(&p.to_string_lossy())));
+        window.setRepresentedURL(url.as_deref());
+    }
+}
+
 /// Print (39.0): hand the open PDF to the system's default viewer for it, which
 /// prints it. PageWise draws pages for reading, not for paper, and a viewer the
 /// system already has does print dialogs, page ranges and duplex properly.
@@ -1417,6 +1479,8 @@ pub fn run() {
             }
         })
         .invoke_handler(tauri::generate_handler![
+            reveal_document_cmd,
+            set_window_document,
             confirm::confirm_native,
             grants::pick_document,
             grants::pick_save_path,

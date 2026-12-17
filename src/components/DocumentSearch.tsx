@@ -1,5 +1,5 @@
 import type { ReactNode, RefObject } from "react";
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useEffectEvent, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { ChevronDown, ChevronUp } from "lucide-react";
 import { useI18n } from "../i18n";
 import { MAX_SEARCH_HITS, searchDocumentPages, type SearchHit } from "../lib/document-search";
@@ -56,8 +56,14 @@ export function DocumentSearch({ doc, onJumpToPage, onClearHighlight, containerR
 
   const [cacheRevision, setCacheRevision] = useState(0);
   /** The search the results on screen answer, and the hit the reader is on (v31 R-11). */
-  const shownRef = useRef<{ key: string; hit: SearchHit | null }>({ key: "", hit: null });
-  shownRef.current.hit = hits[activeIndex] ?? null;
+  const shownRef = useRef<{ key: string }>({ key: "" });
+  // The hit on screen when a search lands, read then (47.0: not copied into a ref during render).
+  const shownHit = useEffectEvent((): SearchHit | null => hits[activeIndex] ?? null);
+  // The element the bar is placed in, once it is there: a ref read during render kept the compiler off.
+  const [container, setContainer] = useState<HTMLElement | null>(null);
+  useLayoutEffect(() => {
+    setContainer(containerRef?.current ?? null);
+  }, [containerRef, open]);
 
   useEffect(() => {
     setQuery("");
@@ -99,7 +105,7 @@ export function DocumentSearch({ doc, onJumpToPage, onClearHighlight, containerR
       // Background reading changes a page and the search runs again: the
       // reader stays on the hit they were on, and is not moved (v31 R-11).
       const key = `${doc.path}\u0000${query}`;
-      const prev = shownRef.current.key === key ? shownRef.current.hit : null;
+      const prev = shownRef.current.key === key ? shownHit() : null;
       shownRef.current.key = key;
       const kept = prev
         ? results.findIndex((h) => h.page === prev.page && h.snippet === prev.snippet)
@@ -210,7 +216,7 @@ export function DocumentSearch({ doc, onJumpToPage, onClearHighlight, containerR
       onClose={dismissBar}
       overlayClassName="doc-search-overlay"
       className="doc-search-panel"
-      container={containerRef?.current ?? null}
+      container={container}
       ariaLabel={t("preview.search")}
       initialFocus={inputRef}
     >

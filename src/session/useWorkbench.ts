@@ -878,6 +878,14 @@ export function useWorkbench(): Workbench {
     void invokeCmd("watch_document_cmd", { path: watchedPath, stamp: watchedStamp }).catch(() => {});
   }, [watchedPath, watchedStamp]);
 
+  // The window's document (47.0): on macOS the title bar's proxy icon is this file —
+  // drag it, or ⌘-click the title for its folders. Cleared when no document is open.
+  const windowPath = document?.path ?? null;
+  useEffect(() => {
+    if (!isTauriRuntime()) return;
+    void invokeCmd("set_window_document", { path: windowPath }).catch(() => {});
+  }, [windowPath]);
+
   const openPath = useCallback(
     (path: string, targetPage?: number) => {
       if (targetPage && targetPage >= 1 && !loadingRef.current && documentRef.current?.path === path) {

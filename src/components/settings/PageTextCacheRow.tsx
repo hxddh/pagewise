@@ -41,14 +41,14 @@ export function PageTextCacheRow() {
   /** Both stores of text read from pages — by OCR and by the cloud — cleared together. */
   async function onClearCache() {
     setClearingCache(true);
-    try {
-      await Promise.all([clearIndexCache(), clearOcrCache(), clearSectionMaps()]);
-      setCacheStats({ docs: 0, pages: 0, chars: 0 });
-      setOcrStats({ bytes: 0, docs: 0 });
-      setMapCount(0);
-    } finally {
-      setClearingCache(false);
-    }
+    // `.finally`, not `try … finally`, which the compiler cannot lower (47.0).
+    await Promise.all([clearIndexCache(), clearOcrCache(), clearSectionMaps()])
+      .then(() => {
+        setCacheStats({ docs: 0, pages: 0, chars: 0 });
+        setOcrStats({ bytes: 0, docs: 0 });
+        setMapCount(0);
+      })
+      .finally(() => setClearingCache(false));
   }
 
   return (

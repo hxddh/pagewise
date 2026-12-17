@@ -1,4 +1,4 @@
-import { useMemo, useSyncExternalStore } from "react";
+import { useSyncExternalStore } from "react";
 import { ListChecks, X } from "lucide-react";
 import { useI18n } from "../i18n";
 import {
@@ -10,7 +10,7 @@ import {
   pagesCovered,
   subscribeChecklistTasks,
 } from "../lib/checklist-task";
-import { activeFindings } from "../lib/finding-store";
+import { activeFindingsSnapshot, subscribeFindings } from "../lib/finding-store";
 import { Button } from "./ui/Button";
 
 /**
@@ -21,7 +21,6 @@ import { Button } from "./ui/Button";
  */
 export function ChecklistTaskStrip({
   path,
-  revision,
   totalPages,
   stamp,
   busy,
@@ -29,8 +28,6 @@ export function ChecklistTaskStrip({
   onRunPrompt,
 }: {
   path: string;
-  /** Changes with the record, so progress re-reads it. */
-  revision: number;
   totalPages: number;
   /** The open file's stamp: entries from an older version leave their item open. */
   stamp: string;
@@ -43,10 +40,10 @@ export function ChecklistTaskStrip({
 }) {
   const { t } = useI18n();
   const task = useSyncExternalStore(subscribeChecklistTasks, () => checklistTask(path));
-  const progress = useMemo(() => {
-    void revision;
-    return task ? checklistProgress(task, activeFindings(path), stamp) : null;
-  }, [task, path, revision, stamp]);
+  // The record as a store (47.0): a revision counter read inside a memo was a
+  // dependency the compiler could not see, and kept it off this component.
+  const findings = useSyncExternalStore(subscribeFindings, () => activeFindingsSnapshot(path));
+  const progress = task ? checklistProgress(task, findings, stamp) : null;
   if (!task || !progress) return null;
   const covered = pagesCovered(pagesRead(task));
   const recorded = progress.total - progress.open;

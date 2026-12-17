@@ -116,7 +116,10 @@
     "notSaved": "未保存",
     "sectionPages": "第 {{pages}} 页",
     "zoomLabel": "缩放 {{zoom}} — 选择大小",
-    "forwardToPage": "前进到第 {{page}} 页"
+    "forwardToPage": "前进到第 {{page}} 页",
+    "showInFinder": "在访达中显示",
+    "showInFolder": "在文件夹中显示",
+    "copyPath": "复制路径"
   },
   "marks": {
     "markSelection": "留存",

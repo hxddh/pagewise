@@ -406,8 +406,14 @@ function citedPassages(path: string, sentences: readonly AnswerSentence[]): stri
 /**
  * Every sentence of the answer with the state of its evidence, read from the
  * checks the chips already ran (`citation-check.ts`).
+ *
+ * `asOf` is what those checks stood at when the caller read them (the answer's
+ * tally): unused here, it makes a memoized caller read the states again when a
+ * check lands — a dependency the React Compiler can see, where an
+ * eslint-suppressed extra one kept it off the component (47.0).
  */
-export function sentenceStates(path: string, markdown: string): SentenceRow[] {
+export function sentenceStates(path: string, markdown: string, asOf?: unknown): SentenceRow[] {
+  void asOf;
   const sentences = answerSentences(markdown);
   // Read once: the answer's own cited text is the evidence every sentence with
   // no marker is checked against.

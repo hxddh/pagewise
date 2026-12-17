@@ -407,7 +407,6 @@
 }
 
 
-
 .thumb-sidebar-header .toolbar-btn {
   width: 24px;
   height: 24px;
@@ -994,10 +993,3 @@
   outline: none;
 }
 
-/* Where the page's right-click menu opens (v34): a point, not a box. */
-.canvas-menu-anchor {
-  position: fixed;
-  width: 0;
-  height: 0;
-  pointer-events: none;
-}
