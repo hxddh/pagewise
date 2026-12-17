@@ -7,7 +7,9 @@ import {
   continuePrompt,
   type ChecklistTask,
   endChecklistTask,
+  MAX_RELAY_LEGS,
   pagesCovered,
+  setChecklistRelay,
   subscribeChecklistTasks,
 } from "../lib/checklist-task";
 import { activeFindingsSnapshot, subscribeFindings } from "../lib/finding-store";
@@ -17,7 +19,8 @@ import { Button } from "./ui/Button";
  * The checklist running on this document, as a task (46.0): how many items
  * the record has, what the runs read, which items are still open, and
  * Continue for those. Stopping a run (the composer's stop) pauses it; Continue
- * picks it up. Shown only while a task exists, at the top of the Record panel.
+ * picks it up. Since 47.0 a run continues itself for up to four parts while
+ * each records something new, and says which part it is on. Shown only while a task exists, at the top of the Record panel.
  */
 export function ChecklistTaskStrip({
   path,
@@ -75,6 +78,15 @@ export function ChecklistTaskStrip({
           : t("checklistTask.nothingRead")}
         {progress.absent > 0 && ` · ${t("checklistTask.absent", { count: progress.absent })}`}
       </p>
+      {task.relay && open.length > 0 && (
+        // The run continues itself (47.0): which part this is, and the way to stop at the end of it.
+        <p className="checklist-task-coverage" role="status">
+          {t("checklistTask.relaying", { leg: task.relay.leg, max: MAX_RELAY_LEGS })}{" "}
+          <Button variant="ghost" size="sm" onClick={() => setChecklistRelay(path, undefined)}>
+            {t("checklistTask.relayStop")}
+          </Button>
+        </p>
+      )}
       {open.length > 0 && (
         <>
           <p className="checklist-task-open">

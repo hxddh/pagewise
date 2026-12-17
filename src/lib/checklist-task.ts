@@ -22,7 +22,26 @@ export interface ChecklistTask {
   locale: string;
   /** The sends that run it: a launch and each Continue. */
   runs: ChecklistRun[];
+  /** The run continuing on its own, part by part (47.0); absent when it is not. */
+  relay?: ChecklistRelay;
 }
+
+/**
+ * A checklist continuing itself (47.0). Until 47 a run that ran out of steps
+ * stopped with items open, and Continue waited for the reader. Now, after a
+ * launch or a Continue the reader sends, each part that ends normally and
+ * recorded something new sends the next itself, up to `MAX_RELAY_LEGS` parts
+ * in all. A Stop, an error, a part that recorded nothing, or the reader's
+ * "Don't continue" ends it; the Continue button is there as before.
+ */
+export interface ChecklistRelay {
+  /** The part running now: 1 is the reader's own send. */
+  leg: number;
+  /** Items the record had when this part was sent: the next is sent only if it grew. */
+  recordedAtSend: number;
+}
+
+export const MAX_RELAY_LEGS = 4;
 
 /**
  * One send of the checklist: when it went, and the answer it was steered
@@ -129,6 +148,37 @@ export function checklistAnswerIds(task: ChecklistTask, messages: readonly Check
     }
   }
   return ids;
+}
+
+/** Start, advance or end the task's relay (`undefined` ends it). */
+export function setChecklistRelay(path: string, relay: ChecklistRelay | undefined): void {
+  const task = tasks.get(path);
+  if (!task || task.relay === relay) return;
+  const { relay: _old, ...rest } = task;
+  void _old;
+  tasks.set(path, relay ? { ...rest, relay } : rest);
+  changed();
+}
+
+/** How a part of a relayed run ended, as its answer's metadata says. */
+export interface RelayLegEnd {
+  /** The SDK's finish reason; absent when the run was stopped before it finished. */
+  finishReason?: string;
+  /** The run ended in an error. */
+  failed: boolean;
+}
+
+/**
+ * Whether the relay sends its next part. `recorded` is what the record holds
+ * now (items done or found absent).
+ */
+export function relayNext(task: ChecklistTask, progress: ChecklistProgress, end: RelayLegEnd): ChecklistRelay | null {
+  const relay = task.relay;
+  if (!relay || progress.open === 0 || relay.leg >= MAX_RELAY_LEGS) return null;
+  if (end.failed || !end.finishReason || end.finishReason === "error") return null;
+  const recorded = progress.total - progress.open;
+  if (recorded <= relay.recordedAtSend) return null;
+  return { leg: relay.leg + 1, recordedAtSend: recorded };
 }
 
 export function endChecklistTask(path: string): void {

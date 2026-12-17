@@ -1,0 +1,101 @@
+// @vitest-environment jsdom
+import { act, renderHook } from "@testing-library/react";
+import { afterEach, describe, expect, it, vi } from "vitest";
+import type { UIMessage } from "ai";
+import type { Finding } from "../lib/finding-store";
+import type { Playbook } from "../lib/playbooks";
+
+const store = vi.hoisted(() => ({ findings: [] as Finding[] }));
+vi.mock("../lib/finding-store", async (importOriginal) => ({
+  ...(await importOriginal<object>()),
+  activeFindings: () => store.findings,
+}));
+
+const {
+  checklistProgress,
+  checklistTask,
+  claimChecklistRun,
+  endChecklistTask,
+  MAX_RELAY_LEGS,
+  relayNext,
+  setChecklistRelay,
+  startChecklistTask,
+} = await import("../lib/checklist-task");
+const { startChecklistRelay, useChecklistRelay } = await import("./useChecklistRelay");
+
+const PATH = "/d.pdf";
+const playbook: Playbook = {
+  id: "custom",
+  titleKey: "t",
+  descKey: "d",
+  items: [
+    { group: "Terms", key: "Term", labelEn: "How long it runs", labelZh: "期限" },
+    { group: "Terms", key: "Cap", labelEn: "The cap", labelZh: "上限" },
+    { group: "Exit", key: "Termination", labelEn: "How it ends", labelZh: "终止" },
+  ],
+};
+const entry = (key: string): Finding =>
+  ({ id: key, key, pages: [1], claim: "c", evidence: "e", createdAt: 1, stamp: "s" }) as Finding;
+const user = (id: string, text: string): UIMessage => ({ id, role: "user", parts: [{ type: "text", text }] });
+const answer = (id: string, finishReason?: string): UIMessage =>
+  ({ id, role: "assistant", parts: [{ type: "text", text: "…" }], metadata: { startedAt: 1, ...(finishReason ? { finishReason } : {}) } }) as UIMessage;
+
+afterEach(() => {
+  endChecklistTask(PATH);
+  store.findings = [];
+});
+
+describe("relayNext (47.0)", () => {
+  it("sends the next part only after a finished part that recorded something new, up to the limit", () => {
+    const task = startChecklistTask(PATH, playbook, "en");
+    setChecklistRelay(PATH, { leg: 1, recordedAtSend: 0 });
+    const relayed = checklistTask(PATH)!;
+    const grew = checklistProgress(task, [entry("Term")], "s");
+    expect(relayNext(relayed, grew, { finishReason: "stop", failed: false })).toEqual({ leg: 2, recordedAtSend: 1 });
+    // Stopped by the reader, failed, or nothing new: the relay ends.
+    expect(relayNext(relayed, grew, { failed: false })).toBeNull();
+    expect(relayNext(relayed, grew, { finishReason: "stop", failed: true })).toBeNull();
+    expect(relayNext(relayed, checklistProgress(task, [], "s"), { finishReason: "stop", failed: false })).toBeNull();
+    // Everything recorded, or the last part ran.
+    expect(relayNext(relayed, checklistProgress(task, ["Term", "Cap", "Termination"].map(entry), "s"), { finishReason: "stop", failed: false })).toBeNull();
+    setChecklistRelay(PATH, { leg: MAX_RELAY_LEGS, recordedAtSend: 0 });
+    expect(relayNext(checklistTask(PATH)!, grew, { finishReason: "stop", failed: false })).toBeNull();
+  });
+});
+
+describe("useChecklistRelay (47.0)", () => {
+  function launch(messages: UIMessage[], prompt: string) {
+    startChecklistTask(PATH, playbook, "en");
+    claimChecklistRun(PATH, { at: 0, prompt, after: messages.at(-1)?.id });
+    startChecklistRelay(PATH, "s");
+  }
+
+  it("continues on its own when a part ends having recorded something, and says which part it is on", () => {
+    const send = vi.fn();
+    launch([], "Check the contract");
+    const messages = [user("u1", "Check the contract"), answer("a1", "stop")];
+    const { rerender } = renderHook((props: { busy: boolean }) =>
+      useChecklistRelay({ path: PATH, stamp: "s", busy: props.busy, failed: false, messages, send }),
+      { initialProps: { busy: true } },
+    );
+    store.findings = [entry("Term")];
+    act(() => rerender({ busy: false }));
+    expect(send).toHaveBeenCalledOnce();
+    expect(send.mock.calls[0]![0]).toContain("Check only the items below");
+    expect(checklistTask(PATH)!.relay).toEqual({ leg: 2, recordedAtSend: 1 });
+  });
+
+  it("ends the relay when the reader stopped the part, and sends nothing", () => {
+    const send = vi.fn();
+    launch([], "Check the contract");
+    const messages = [user("u1", "Check the contract"), answer("a1")];
+    const { rerender } = renderHook((props: { busy: boolean }) =>
+      useChecklistRelay({ path: PATH, stamp: "s", busy: props.busy, failed: false, messages, send }),
+      { initialProps: { busy: true } },
+    );
+    store.findings = [entry("Term")];
+    act(() => rerender({ busy: false }));
+    expect(send).not.toHaveBeenCalled();
+    expect(checklistTask(PATH)!.relay).toBeUndefined();
+  });
+});

@@ -795,6 +795,8 @@
     "absent": "{{count}} 项文档未提及",
     "open": "未完成：{{items}}",
     "continue": "继续剩下的 {{count}} 项",
-    "continue_plural": "继续剩下的 {{count}} 项"
+    "continue_plural": "继续剩下的 {{count}} 项",
+    "relaying": "第 {{leg}} 段，最多 {{max}} 段——有新结论就自动继续",
+    "relayStop": "本段结束后停止"
   }
 }
