@@ -21,6 +21,16 @@ export function unusableFor(role: RoleId, caps: ModelCapabilities): Unusable | n
 }
 
 /**
+ * What a typed id the service does not list can do, for the picker (47.0): for
+ * scans, a model nothing says is blind can be chosen — the reader names it as one
+ * that sees, and `roles.ts` takes it so.
+ */
+export function typedCapabilities(role: RoleId, caps: ModelCapabilities): ModelCapabilities {
+  if (role !== "vision" || caps.vision || caps.sources.vision !== "default") return caps;
+  return { ...caps, vision: true, sources: { ...caps.sources, vision: "declared" } };
+}
+
+/**
  * Ollama answers capabilities one model at a time; a long list is asked about
  * in part, and the rest as a search brings them into view (`probeOllama`).
  */

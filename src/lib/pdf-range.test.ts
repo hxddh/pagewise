@@ -22,6 +22,7 @@ class FakeRangeTransport {
     this.ranges.push([begin, chunk]);
   }
   requestDataRange(_begin: number, _end: number) {}
+  abort() {}
 }
 
 vi.mock("./runtime", () => ({ isTauriRuntime: () => true }));
@@ -44,7 +45,7 @@ vi.mock("@tauri-apps/api/core", () => ({
   },
 }));
 
-import { __resetPdfForTests, getPdfDocument, RANGE_READ_MAX_BYTES, RANGE_READ_MIN_BYTES } from "./pdf";
+import { __resetPdfForTests, getPdfDocument, RANGE_READ_MAX_BYTES, RANGE_READ_MIN_BYTES, RANGE_READ_TIMEOUT_MS } from "./pdf";
 
 const fakeDoc = () => ({ numPages: 1, loadingTask: { destroy: vi.fn() } });
 
@@ -165,5 +166,50 @@ describe("opening a large PDF", () => {
     await expect(getPdfDocument("/big.pdf")).resolves.toBe(whole);
     expect(getDocumentMock).toHaveBeenCalledTimes(2);
     warn.mockRestore();
+  });
+
+  it("counts a range read that never answers as failed, and reads the file whole (47.0)", async () => {
+    vi.useFakeTimers();
+    try {
+      const doc = fakeDoc();
+      invokeMock.mockImplementation((cmd: string) => {
+        if (cmd === "pdf_byte_length") return Promise.resolve(RANGE_READ_MIN_BYTES * 2);
+        if (cmd === "read_file_range") return new Promise(() => {});
+        if (cmd === "read_file_bytes") return Promise.resolve([37, 80, 68, 70]);
+        return Promise.reject(new Error(`unexpected ${cmd}`));
+      });
+      getDocumentMock.mockImplementation((init: { range?: FakeRangeTransport }) => {
+        if (!init.range) return { promise: Promise.resolve(doc) };
+        init.range.requestDataRange(0, 65536);
+        return { promise: new Promise(() => {}), destroy: vi.fn(async () => {}) };
+      });
+      const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+      const loading = getPdfDocument("/big.pdf");
+      await vi.advanceTimersByTimeAsync(RANGE_READ_TIMEOUT_MS + 1);
+      await expect(loading).resolves.toBe(doc);
+      warn.mockRestore();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("drops a reply that arrives after pdf.js aborted the transport", async () => {
+    let answer!: (b: ArrayBuffer) => void;
+    invokeMock.mockImplementation((cmd: string) => {
+      if (cmd === "pdf_byte_length") return Promise.resolve(RANGE_READ_MIN_BYTES * 2);
+      if (cmd === "read_file_range") return new Promise((r) => (answer = r));
+      return Promise.reject(new Error(`unexpected ${cmd}`));
+    });
+    let transport: FakeRangeTransport | undefined;
+    getDocumentMock.mockImplementation((init: { range?: FakeRangeTransport }) => {
+      transport = init.range;
+      return { promise: Promise.resolve(fakeDoc()), destroy: vi.fn() };
+    });
+    await getPdfDocument("/big.pdf");
+    transport!.requestDataRange(0, 3);
+    transport!.abort();
+    answer(new Uint8Array([1, 2, 3]).buffer);
+    await new Promise((r) => setTimeout(r, 0));
+    expect(transport!.ranges).toHaveLength(0);
   });
 });

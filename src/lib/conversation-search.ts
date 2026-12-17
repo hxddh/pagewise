@@ -1,4 +1,5 @@
 import type { UIMessage } from "ai";
+import { answerTextParts } from "./citation-fixes";
 
 /**
  * Finding something you already read, in a conversation you have scrolled past.
@@ -33,11 +34,16 @@ const EXCERPT_AFTER = 60;
  * searched for is nowhere visible.
  */
 export function visibleText(message: UIMessage): string {
-  const parts = Array.isArray(message.parts) ? message.parts : [];
-  const text = parts
-    .filter((p): p is { type: "text"; text: string } => p?.type === "text")
-    .map((p) => p.text)
-    .join("\n");
+  const parts = Array.isArray(message.parts) ? message.parts.filter(Boolean) : [];
+  // An assistant answer as the chat shows it: corrections placed, no `〔…〕 → …` lines (47.0).
+  const finished = (message.metadata as { finishedAt?: unknown } | undefined)?.finishedAt != null;
+  const text =
+    message.role === "assistant"
+      ? answerTextParts(parts as Array<{ type: string; text?: string; id?: string }>, finished).join("\n")
+      : parts
+          .filter((p): p is { type: "text"; text: string } => p?.type === "text")
+          .map((p) => p.text)
+          .join("\n");
   if (text) return text;
   const legacy = (message as { content?: unknown }).content;
   return typeof legacy === "string" ? legacy : "";

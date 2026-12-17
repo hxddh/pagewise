@@ -13,6 +13,7 @@
   },
   "llm": {
     "apiKeyRequired": "API key is required",
+    "apiKeyMalformed": "The key has spaces or characters an API key cannot have — paste the key alone.",
     "modelRequired": "Model ID is required",
     "baseUrlRequired": "Base URL is required",
     "misconfiguredEndpoint": "Provider misconfiguration: expected Chat Completions endpoint.",

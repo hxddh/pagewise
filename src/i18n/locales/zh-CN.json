@@ -13,6 +13,7 @@
   },
   "llm": {
     "apiKeyRequired": "请填写 API 密钥",
+    "apiKeyMalformed": "密钥里有空格或 API 密钥不会有的字符——请只粘贴密钥本身。",
     "modelRequired": "请填写模型 ID",
     "baseUrlRequired": "请填写接口地址",
     "misconfiguredEndpoint": "提供商配置错误：需要 Chat Completions 端点。",

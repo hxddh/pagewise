@@ -19,7 +19,7 @@ import { requestOpenDocSearch } from "../lib/events";
 import { findingsAreStale } from "../lib/finding-store";
 import { getPageWiseMetadata } from "../lib/message-metadata";
 import { answerReadPages } from "../components/MessageContent";
-import { checklistAnswerIds, claimChecklistRun, type ChecklistTask } from "../lib/checklist-task";
+import { checklistAnswerIds, claimChecklistRun, type ChecklistMessage, type ChecklistTask } from "../lib/checklist-task";
 
 const RecordPanel = lazy(() =>
   import("../components/RecordPanel").then((m) => ({ default: m.RecordPanel })),
@@ -32,6 +32,15 @@ import { Composer, focusComposerInput } from "./chat/Composer";
 import { ChatNotices } from "./chat/ChatNotices";
 import { useChatSend } from "../hooks/useChatSend";
 import { useRecordBridge } from "./chat/useRecordBridge";
+
+/** A message as the checklist task finds its answers by (47.0): a prompt's text, what was steered in. */
+function checklistMessage(m: { id: string; role: string; parts: ReadonlyArray<{ type: string; text?: string; parts?: ReadonlyArray<{ type: string; text?: string }> }> }): ChecklistMessage {
+  const textOf = (parts: ReadonlyArray<{ type: string; text?: string }>) =>
+    parts.map((p) => (p.type === "text" ? (p.text ?? "") : "")).join("");
+  if (m.role === "user") return { id: m.id, role: m.role, text: textOf(m.parts) };
+  const said = m.parts.flatMap((p) => (p.type === "steering-message" && p.parts ? [p.parts.map((q) => (q.type === "text" ? (q.text ?? "") : "")).join(" ")] : []));
+  return { id: m.id, role: m.role, startedAt: getPageWiseMetadata(m as Parameters<typeof getPageWiseMetadata>[0])?.startedAt, said };
+}
 
 export interface ChatPanelHandle {
   focusComposer: () => void;
@@ -278,9 +287,7 @@ export const ChatPanel = memo(function ChatPanel(
     (task: ChecklistTask) => {
       const ids = checklistAnswerIds(
         task,
-        messageList.flatMap((m) =>
-          m.role === "assistant" ? [{ id: m.id, startedAt: getPageWiseMetadata(m)?.startedAt }] : [],
-        ),
+        messageList.map((m) => checklistMessage(m)),
       );
       return messageList.flatMap((m) => (ids.has(m.id) ? answerReadPages(m) : []));
     },
@@ -293,7 +300,7 @@ export const ChatPanel = memo(function ChatPanel(
       if (opts?.checklist && doc) {
         const last = messageList.at(-1);
         const steered = busy && !session.chatLoading && last?.role === "assistant";
-        claimChecklistRun(doc.path, { at: Date.now(), into: steered ? last.id : undefined });
+        claimChecklistRun(doc.path, { at: Date.now(), into: steered ? last.id : undefined, prompt: text, after: last?.id });
       }
       void sendOrQueue(text);
     },

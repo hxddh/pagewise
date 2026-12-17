@@ -7,6 +7,7 @@ import { revealItemInDir } from "@tauri-apps/plugin-opener";
 import {
   commitLoadedDocument,
   loadDocument,
+  waitForDocumentExtraction,
 } from "../lib/load-document";
 import { docCache } from "../lib/doc-cache";
 import { flushMarks, getMarks, loadMarks } from "../lib/mark-store";
@@ -1026,6 +1027,11 @@ export function useWorkbench(): Workbench {
           import("../lib/export-document"),
           import("../lib/save-markdown"),
         ]);
+      // The document text is read once extraction has finished (47.0); a switch to
+      // another document, or a reload, while this waited ends the export.
+      if (options.includeText) await waitForDocumentExtraction(doc.path);
+      const now = documentRef.current;
+      if (!now || now.path !== doc.path || (now.stamp ?? "") !== (doc.stamp ?? "")) return "unavailable";
       const entries = trustedFindings(doc.path).filter((e) => e.trust !== "retracted");
       const parts: string[] = [];
       if (entries.length > 0) {
@@ -1038,7 +1044,7 @@ export function useWorkbench(): Workbench {
         return "nothing";
       }
       if (options.includeText) {
-        parts.push(documentToMarkdown(doc, { includeMarks: false, locale }).trimEnd());
+        parts.push(documentToMarkdown(docCache.get(doc.path) ?? now, { includeMarks: false, locale }).trimEnd());
       }
       const md = `${parts.join("\n\n---\n\n")}\n`;
       const name = doc.name.replace(/\.[^.]+$/, "") + "-report.md";

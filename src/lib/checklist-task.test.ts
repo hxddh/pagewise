@@ -76,13 +76,54 @@ describe("a checklist run as a task (46.0)", () => {
     claimChecklistRun("/d.pdf", { at: 300 });
     claimChecklistRun("/other.pdf", { at: 300 });
     const answers = [
-      { id: "a1", startedAt: 50 },
-      { id: "a2", startedAt: 200 },
-      { id: "a3", startedAt: 310 },
-      { id: "a4", startedAt: 400 },
+      { id: "a1", role: "assistant", startedAt: 50 },
+      { id: "a2", role: "assistant", startedAt: 200 },
+      { id: "a3", role: "assistant", startedAt: 310 },
+      { id: "a4", role: "assistant", startedAt: 400 },
     ];
     expect(task.runs).toEqual([]);
     expect([...checklistAnswerIds(checklistTask("/d.pdf")!, answers)]).toEqual(["a1", "a3"]);
+    endChecklistTask("/d.pdf");
+  });
+
+  it("finds a run's answer by its prompt: a Stop that kept no answer does not hand it the next question's (47.0)", () => {
+    startChecklistTask("/d.pdf", playbook, "en");
+    claimChecklistRun("/d.pdf", { at: 100, prompt: "Run the checklist" });
+    const messages = [
+      { id: "u1", role: "user", text: "Run the checklist" },
+      // Stopped before anything was written: no answer kept. The reader then asked something else.
+      { id: "u2", role: "user", text: "What is the fee?" },
+      { id: "a2", role: "assistant", startedAt: 300 },
+    ];
+    expect([...checklistAnswerIds(checklistTask("/d.pdf")!, messages)]).toEqual([]);
+    endChecklistTask("/d.pdf");
+  });
+
+  it("finds a prompt steered in before its answer existed, and a fresh one after it", () => {
+    startChecklistTask("/d.pdf", playbook, "en");
+    // Sent while the run was still `submitted`: no assistant message to name yet.
+    claimChecklistRun("/d.pdf", { at: 100, prompt: "Run the checklist" });
+    claimChecklistRun("/d.pdf", { at: 500, prompt: "Continue: items 4-8" });
+    const messages = [
+      { id: "u0", role: "user", text: "Summarize" },
+      { id: "a0", role: "assistant", startedAt: 90, said: ["Run the checklist"] },
+      { id: "u1", role: "user", text: "Continue: items 4-8" },
+      { id: "a1", role: "assistant", startedAt: 510 },
+    ];
+    expect([...checklistAnswerIds(checklistTask("/d.pdf")!, messages)]).toEqual(["a0", "a1"]);
+    endChecklistTask("/d.pdf");
+  });
+
+  it("the same checklist run again does not take the last run's answer (Codex on #247)", () => {
+    startChecklistTask("/d.pdf", playbook, "en");
+    const earlier = [
+      { id: "u1", role: "user", text: "Run the checklist" },
+      { id: "a1", role: "assistant", startedAt: 10 },
+    ];
+    claimChecklistRun("/d.pdf", { at: 100, prompt: "Run the checklist", after: "a1" });
+    expect([...checklistAnswerIds(checklistTask("/d.pdf")!, earlier)]).toEqual([]);
+    const now = [...earlier, { id: "u2", role: "user", text: "Run the checklist" }, { id: "a2", role: "assistant", startedAt: 110 }];
+    expect([...checklistAnswerIds(checklistTask("/d.pdf")!, now)]).toEqual(["a2"]);
     endChecklistTask("/d.pdf");
   });
 

@@ -215,7 +215,9 @@ describe("corrections in place (38.0)", () => {
       .toBe('The term is two years.〔p2 "two years"〕 The fee is $350.〔p3 "350"〕');
   });
 
-  it("leaves what it cannot place where it was written", () => {
+  it("drops a fix line it cannot place and keeps the prose around it (47.0)", () => {
+    // Was 38.0 "leaves what it cannot place": the raw `〔…〕 → …` line then showed in
+    // the finished answer although the live view had hidden it.
     const parts = [
       { type: "text", text: "X 〔p1 \"x\"〕." },
       check,
@@ -223,7 +225,7 @@ describe("corrections in place (38.0)", () => {
     ];
     const out = applyCitationFixes(parts);
     expect(out[0]!.text).toBe("X 〔p1 \"x\"〕.");
-    expect(out[2]!.text).toContain("nowhere");
+    expect(out[2]!.text).toBe("Also note the annex.");
   });
 
   it("changes nothing without a citation check", () => {

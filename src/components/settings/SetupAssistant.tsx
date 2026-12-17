@@ -3,7 +3,7 @@ import { useI18n } from "../../i18n";
 import { formatLlmError } from "../../lib/llm-errors";
 import { testImage, testToolCall } from "../../model/connection-test";
 import { listModels } from "../../model/discovery";
-import { keyState, needsKey, saveKey } from "../../model/keys";
+import { cleanKey, keyIsWellFormed, keyState, needsKey, saveKey } from "../../model/keys";
 import { addConnection, normalizeBaseURL, originOf, removeConnection, setRoles, updateConnection } from "../../model/store";
 import { KIND_PRESETS, VISION_OFF, type Connection, type ConnectionKind } from "../../model/types";
 import { Button } from "../ui/Button";
@@ -105,6 +105,10 @@ export function SetupAssistant({ onDone, onSkip, onSaveError }: SetupAssistantPr
       setError(t("llm.apiKeyRequired"));
       return;
     }
+    if (key.trim() && !keyIsWellFormed(cleanKey(key))) {
+      setError(t("llm.apiKeyMalformed"));
+      return;
+    }
     try {
       setStep("saving");
       let connection: Connection;
@@ -189,6 +193,10 @@ export function SetupAssistant({ onDone, onSkip, onSaveError }: SetupAssistantPr
     const known = scansConnection.current;
     if (!scansKey.trim() && !(known && keyState(known) !== "missing")) {
       setScansError(t("llm.apiKeyRequired"));
+      return;
+    }
+    if (scansKey.trim() && !keyIsWellFormed(cleanKey(scansKey))) {
+      setScansError(t("llm.apiKeyMalformed"));
       return;
     }
     setScansBusy(true);

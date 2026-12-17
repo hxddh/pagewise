@@ -162,6 +162,14 @@ export function searchToModelOutput({ output }: { output: unknown }): ToolResult
 }
 
 /** Pages a rendered read carried, and how many characters of text each, from its headers. */
+/**
+ * The lines a rendered read adds after a page's text — every label the renderer
+ * above writes. Not page text: counting them made a page look read, and the
+ * assistant's marks' JSON went into compaction summaries (47.0: "Your marks").
+ */
+const NOTE_LINE_RE =
+  /^(?:Caution: page \d+|Next: |Out of range: |Cross-references: |Links: |Reader's marks: |Your marks \(left with show\): |Notes on the PDF: |Budget: )/;
+
 export function pagesInRenderedRead(text: string): Array<{ page: number; chars: number }> {
   const out: Array<{ page: number; chars: number }> = [];
   const headers = [...text.matchAll(PAGE_HEADER_RE)];
@@ -171,7 +179,7 @@ export function pagesInRenderedRead(text: string): Array<{ page: number; chars: 
     const body = text
       .slice(start, end)
       .split("\n")
-      .filter((l) => !/^(?:Caution: page \d+|Next: |Out of range: |Cross-references: |Links: |Reader's marks: |Notes on the PDF: |Budget: )/.test(l))
+      .filter((l) => !NOTE_LINE_RE.test(l))
       .join("\n")
       .trim();
     out.push({ page: Number(m[1]), chars: body.length });
@@ -183,7 +191,7 @@ export function pagesInRenderedRead(text: string): Array<{ page: number; chars: 
 export function textOfRenderedRead(text: string): string {
   return text
     .split("\n")
-    .filter((l) => !/^(?:--- Page \d+|Section: |Caution: page \d+|Next: |Out of range: |Cross-references: |Links: |Reader's marks: |Notes on the PDF: |Budget: )/.test(l))
+    .filter((l) => !/^(?:--- Page \d+|Section: )/.test(l) && !NOTE_LINE_RE.test(l))
     .join("\n")
     .trim();
 }

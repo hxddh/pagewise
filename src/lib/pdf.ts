@@ -687,6 +687,12 @@ const RANGE_CHUNK_BYTES = 65536;
  * handed back whole, since pdf.js matches a reply to its request by `begin`.
  */
 export const RANGE_READ_MAX_BYTES = 32 * 1024 * 1024;
+/**
+ * How long one range read may take before it counts as failed (47.0). A local
+ * read of the largest piece takes well under a second; a call that never
+ * answers left pdf.js waiting on that range with nothing to settle it.
+ */
+export const RANGE_READ_TIMEOUT_MS = 30_000;
 /** Files whose range reads failed once the document was open: read whole next time. */
 const rangeFailedPaths = new Set<string>();
 
@@ -725,10 +731,11 @@ async function loadPdfByRange(
   if (!shouldCommitPdfLoad(path, epochAtStart)) throw new StalePdfLoadError(path);
 
   const transport = new pdfjs.PDFDataRangeTransport(length, null);
-  const state: { failure: unknown; task: { destroy: () => Promise<void> } | null; opened: boolean } = {
+  const state: { failure: unknown; task: { destroy: () => Promise<void> } | null; opened: boolean; aborted: boolean } = {
     failure: null,
     task: null,
     opened: false,
+    aborted: false,
   };
   // A failed range read ends the load here, explicitly: destroying the loading
   // task does not reject `task.promise` in this pdf.js, so waiting on that alone
@@ -736,14 +743,26 @@ async function loadPdfByRange(
   let failLoad: (err: unknown) => void = () => {};
   const failed = new Promise<never>((_, reject) => (failLoad = reject));
   failed.catch(() => {});
+  // pdf.js calls this when the loading task or document is destroyed (47.0): a
+  // reply that arrives after is dropped, and a load still opening ends now rather
+  // than wait on a promise destroy does not settle.
+  transport.abort = () => {
+    if (state.aborted) return;
+    state.aborted = true;
+    if (!state.opened) failLoad(new Error("range load aborted"));
+  };
   transport.requestDataRange = (begin: number, end: number) => {
-    if (state.failure) return;
-    void readRange(path, begin, end, stampArg).then(
+    if (state.failure || state.aborted) return;
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const timedOut = new Promise<never>((_, reject) => {
+      timer = setTimeout(() => reject(new Error(`range ${begin}-${end} timed out`)), RANGE_READ_TIMEOUT_MS);
+    });
+    void Promise.race([readRange(path, begin, end, stampArg), timedOut]).finally(() => clearTimeout(timer)).then(
       (bytes) => {
-        if (!state.failure) transport.onDataRange(begin, bytes);
+        if (!state.failure && !state.aborted) transport.onDataRange(begin, bytes);
       },
       (err: unknown) => {
-        if (state.failure) return;
+        if (state.failure || state.aborted) return;
         state.failure = err ?? new Error("range read failed");
         failLoad(state.failure);
         if (!state.opened) {
@@ -772,6 +791,8 @@ async function loadPdfByRange(
     rangeLoaded.set(path, paintsFinished);
     return doc;
   } catch (err) {
+    // Aborted because the document was closed or replaced meanwhile: nothing to fall back to.
+    if (state.aborted && !shouldCommitPdfLoad(path, epochAtStart)) throw new StalePdfLoadError(path);
     console.warn("[pdf] range read failed; reading the file whole", state.failure ?? err);
     return null;
   }

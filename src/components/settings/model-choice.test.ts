@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { ModelCapabilities } from "../../model/types";
-import { formatTokens, pickRoles, unusableFor } from "./model-choice";
+import { formatTokens, pickRoles, typedCapabilities, unusableFor } from "./model-choice";
 
 const caps = (patch: Partial<ModelCapabilities> = {}): ModelCapabilities => ({
   vision: false,
@@ -77,5 +77,17 @@ describe("what a role needs", () => {
     expect(formatTokens(1_050_000)).toBe("1.05M");
     expect(formatTokens(1_000_000)).toBe("1M");
     expect(formatTokens(512)).toBe("512");
+  });
+});
+
+describe("a typed id for scans (47.0)", () => {
+  const unknown: ModelCapabilities = { vision: false, tools: true, reasoningEfforts: [], reasoningDefaultOn: false, verbosity: false, contextTokens: 8192, maxOutputTokens: null, sources: { vision: "default", tools: "default", reasoning: "default", context: "default" } };
+  it("can be chosen when nothing says it is blind", () => {
+    expect(unusableFor("vision", typedCapabilities("vision", { ...unknown, sources: { ...unknown.sources } }))).toBeNull();
+  });
+  it("stays disabled when something does", () => {
+    const blind = { ...unknown, sources: { ...unknown.sources, vision: "declared" as const } };
+    expect(unusableFor("vision", typedCapabilities("vision", blind))).toBe("noVision");
+    expect(typedCapabilities("assistant", { ...unknown, sources: { ...unknown.sources } }).vision).toBe(false);
   });
 });

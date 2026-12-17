@@ -123,7 +123,10 @@ for (const file of assetCodes.keys()) {
 // regex missed minified `}from"./x"` imports, so it counted little beyond index
 // and vendor. Re-measured with the fixed regex and no deferred-chunk leaks
 // (44.0.1): 628.1 KiB; the ceiling leaves ~2% headroom so real growth still trips it.
-const COLD_BOOT_MAX_BYTES = 640 * 1024;
+// 47.0 stage 1: +6.3 KiB for `citation-fixes.ts` — every view of an answer outside
+// the chat (margin card, search, copy, page citations) shows it as the chat does,
+// without its raw fix lines. 47.0 stage 3 moves the workspace out of cold boot.
+const COLD_BOOT_MAX_BYTES = 648 * 1024;
 let coldBootBytes = 0;
 for (const file of coldClosure) {
   coldBootBytes += Buffer.byteLength(assetCodes.get(file) ?? "", "utf8");

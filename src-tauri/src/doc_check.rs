@@ -500,9 +500,17 @@ mod tests {
 
     #[test]
     fn encrypted_files_are_known_by_their_bytes_and_identity() {
+        // Also built into `eval/extract` (`#[path]`), whose manifest dir has no
+        // fixtures of its own: fall back to src-tauri's, as `inspect.rs` does.
         let fixture = |n: &str| {
-            Path::new(env!("CARGO_MANIFEST_DIR"))
+            let local = Path::new(env!("CARGO_MANIFEST_DIR"))
                 .join("tests/fixtures")
+                .join(n);
+            if local.exists() {
+                return local;
+            }
+            Path::new(env!("CARGO_MANIFEST_DIR"))
+                .join("../../src-tauri/tests/fixtures")
                 .join(n)
         };
         let enc = temp_file(
