@@ -1,4 +1,4 @@
-import { memo, useCallback, useContext, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
+import { memo, useCallback, useContext, useEffect, useEffectEvent, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import type { UIMessage } from "ai";
 import { Copy, RotateCcw, BookmarkPlus, BookmarkCheck, MoreHorizontal, ShieldCheck } from "lucide-react";
 import { AnswerSources, hasAnswerSources, useVerifyItems, useVerifyToggle, VerificationCard } from "./MessageContent";
@@ -205,8 +205,8 @@ function MessageAssistantFooterInner({
   const [throttledMarkdown, setThrottledMarkdown] = useState(markdownText);
   const throttleTimerRef = useRef<number | undefined>(undefined);
   const lastThrottleAtRef = useRef(0);
-  const latestMarkdownRef = useRef(markdownText);
-  latestMarkdownRef.current = markdownText;
+  // The timer takes the answer as it is when it fires (47.0: an effect event, not a ref written during render).
+  const catchUp = useEffectEvent(() => setThrottledMarkdown(markdownText));
 
   useEffect(() => {
     if (!live) {
@@ -228,7 +228,7 @@ function MessageAssistantFooterInner({
     throttleTimerRef.current = window.setTimeout(() => {
       throttleTimerRef.current = undefined;
       lastThrottleAtRef.current = Date.now();
-      setThrottledMarkdown(latestMarkdownRef.current);
+      catchUp();
     }, 220 - elapsed);
   }, [live, markdownText]);
 
@@ -259,10 +259,9 @@ function MessageAssistantFooterInner({
       alive = false;
     };
   }, [citationEnv, effectiveCheckText, checksEpochNow]);
+  // `tally` is what changes when a check lands: read again then.
   const sentences = useMemo(
-    () => (citationEnv ? sentenceStates(citationEnv.path, effectiveCheckText) : null),
-    // `tally` is what changes when a check lands.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
+    () => (citationEnv ? sentenceStates(citationEnv.path, effectiveCheckText, tally) : null),
     [citationEnv, tally, effectiveCheckText],
   );
   const counts = useMemo(() => (sentences ? sentenceTally(sentences) : null), [sentences]);

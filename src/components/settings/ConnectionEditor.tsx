@@ -230,9 +230,9 @@ export function ConnectionEditor({ connection, config, onClose, onTestResult, on
     } catch {
       onSaveError?.();
       setResults([{ ok: false, text: t("settings.saveFailed") }]);
-    } finally {
-      setBusy(null);
     }
+    // After the catch rather than in a `finally`, which the compiler cannot lower: the catch never rethrows.
+    setBusy(null);
   }
 
   async function test() {
@@ -259,9 +259,9 @@ export function ConnectionEditor({ connection, config, onClose, onTestResult, on
       }
     } catch (e) {
       out.push({ ok: false, text: formatLlmError(e, t) });
-    } finally {
-      setBusy(null);
     }
+    // After the catch rather than in a `finally`, which the compiler cannot lower: the catch never rethrows.
+    setBusy(null);
     setResults(out);
     const failed = out.find((o) => !o.ok);
     onTestResult?.(failed ? failed.text : out.map((o) => o.text).join(" · "), !failed);
@@ -398,9 +398,9 @@ export function AddConnectionForm({ onClose, onSaveError }: { onClose: () => voi
     } catch {
       onSaveError?.();
       setError(t("settings.saveFailed"));
-    } finally {
-      setBusy(false);
     }
+    // After the catch rather than in a `finally`, which the compiler cannot lower: the catch never rethrows.
+    setBusy(false);
   }
 
   return (

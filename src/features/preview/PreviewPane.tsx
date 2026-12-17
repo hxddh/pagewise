@@ -22,7 +22,7 @@ import { useSettled } from "../../lib/use-settled";
 import { isImeComposing } from "../../lib/ime";
 import { usePdfViewer } from "./usePdfViewer";
 import { useAskSelection, type AskSelection } from "./useAskSelection";
-import { CanvasContextMenu, type CanvasMenuItem } from "./CanvasContextMenu";
+import { popupMenu, type PopupMenuItem } from "../../lib/native-popup-menu";
 import { requestOpenDocSearch } from "../../lib/events";
 import { selectionQuote } from "./selection-quote";
 import { SearchHighlight } from "./SearchHighlight";
@@ -592,20 +592,6 @@ function PreviewPaneInner({
     return () => window.removeEventListener("keydown", onKey);
   }, [doc.path, onSelectMark]);
 
-  // The page's right-click menu (v34): the selection's actions on selected words, the page's
-  // own on the page. The selection is taken when the menu opens, so focusing the menu
-  // cannot lose it.
-  const [contextMenu, setContextMenu] = useState<{ x: number; y: number; sel: AskSelection | null } | null>(null);
-  const openContextMenu = useCallback(
-    (e: React.MouseEvent) => {
-      if (e.shiftKey) return; // Shift+right-click: the webview's own menu, as an escape hatch.
-      if ((e.target as HTMLElement | null)?.closest("input, textarea, [contenteditable], .gutter-note, .margin-ask-stack")) return;
-      e.preventDefault();
-      setContextMenu({ x: e.clientX, y: e.clientY, sel: askSel });
-    },
-    [askSel],
-  );
-  const closeContextMenu = useCallback(() => setContextMenu(null), []);
 
   const askAboutSelection = useCallback(
     (target: AskSelection | null = askSel) => {
@@ -1071,31 +1057,36 @@ function PreviewPaneInner({
 
   const hasBottomAsk = Boolean(marginColumn && marginAsk);
 
-  const mod = modKey();
-  const contextItems: CanvasMenuItem[] = contextMenu?.sel
-    ? [
-        ...(onAskAboutSelection
-          ? [{ id: "ask", label: t("preview.askAboutSelection"), run: () => askAboutSelection(contextMenu.sel) }]
-          : []),
-        { id: "mark", label: t("marks.markSelection"), run: () => createSelectionMarks(contextMenu.sel) },
-        {
-          id: "copy",
-          label: t("agent.copy"),
-          shortcut: `${mod}C`,
-          run: () => {
-            const text = contextMenu.sel?.text ?? "";
-            void navigator.clipboard?.writeText(text).catch(() => showToast(t("toast.copyFailed"), "error"));
-          },
-        },
-        { id: "copy-cite", label: t("commands.copyCitation"), shortcut: `${mod}\u21e7C`, run: () => copySelectionCitation(contextMenu.sel) },
-      ]
-    : contextMenu
+  // The page's right-click menu (v34; the system's own since 47.0, `native-popup-menu.ts`):
+  // the selection's actions on selected words, the page's own on the page. The selection
+  // is taken when the menu opens, so the menu taking focus cannot lose it.
+  const openContextMenu = (e: React.MouseEvent) => {
+    if (e.shiftKey) return; // Shift+right-click: the webview's own menu, as an escape hatch.
+    if ((e.target as HTMLElement | null)?.closest("input, textarea, [contenteditable], .gutter-note, .margin-ask-stack")) return;
+    e.preventDefault();
+    const sel = askSel;
+    const items: PopupMenuItem[] = sel
       ? [
-          { id: "region", label: t("marks.regionMode"), run: () => setRegionMode(true) },
-          { id: "fit-width", label: t("preview.fitWidth"), shortcut: `${mod}0`, run: () => viewer.handleZoomChange("fit-width") },
-          { id: "search", label: t("commands.searchDoc"), shortcut: `${mod}F`, run: () => requestOpenDocSearch() },
+          ...(onAskAboutSelection ? [{ id: "ask", label: t("preview.askAboutSelection"), run: () => askAboutSelection(sel) }] : []),
+          { id: "mark", label: t("marks.markSelection"), run: () => createSelectionMarks(sel) },
+          {
+            id: "copy",
+            label: t("agent.copy"),
+            accelerator: "CmdOrCtrl+C",
+            run: () => {
+              void navigator.clipboard?.writeText(sel.text ?? "").catch(() => showToast(t("toast.copyFailed"), "error"));
+            },
+          },
+          { id: "copy-cite", label: t("commands.copyCitation"), accelerator: "CmdOrCtrl+Shift+C", run: () => copySelectionCitation(sel) },
         ]
-      : [];
+      : [
+          { id: "region", label: t("marks.regionMode"), run: () => setRegionMode(true) },
+          { id: "fit-width", label: t("preview.fitWidth"), accelerator: "CmdOrCtrl+0", run: () => viewer.handleZoomChange("fit-width") },
+          { id: "search", label: t("commands.searchDoc"), accelerator: "CmdOrCtrl+F", run: () => requestOpenDocSearch() },
+        ];
+    void popupMenu(items, { x: e.clientX, y: e.clientY }).catch(() => {});
+  };
+
 
   // Recovered from the page text when the document was opened; a document with
   // no headings simply has no tab to switch to.
@@ -1112,6 +1103,7 @@ function PreviewPaneInner({
   const toolbar = (
     <PreviewToolbar
       filename={doc.name}
+      path={doc.path}
       page={doc.kind === "pdf" ? page : 1}
       totalPages={totalPages}
       pageLabels={doc.pageLabels}
@@ -1302,7 +1294,6 @@ function PreviewPaneInner({
         </SelectionActions>
       )}
 
-      <CanvasContextMenu at={contextMenu} items={contextItems} onClose={closeContextMenu} />
 
       <ConfirmDialog
         open={pendingLink !== null}

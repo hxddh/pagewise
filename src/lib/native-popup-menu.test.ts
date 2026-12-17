@@ -38,10 +38,19 @@ describe("the system's right-click menu (47.0)", () => {
   it("shows the items at the pointer, with their keys, and runs the one chosen", async () => {
     const run = vi.fn();
     expect(await popupMenu([{ id: "copy", label: "Copy", accelerator: "CmdOrCtrl+C", run }], { x: 12, y: 34 })).toBe(true);
-    expect(shown.items.map((i) => [i.id, i.text, i.accelerator])).toEqual([["copy", "Copy", "CmdOrCtrl+C"]]);
+    expect(shown.items.map((i) => [i.id.replace(/#\d+$/, ""), i.text, i.accelerator])).toEqual([["copy", "Copy", "CmdOrCtrl+C"]]);
     expect(shown.at).toEqual({ x: 12, y: 34 });
     shown.items[0]!.action!();
     expect(run).toHaveBeenCalledOnce();
+  });
+
+  it("gives each popup its own native ids, so a menu still being released cannot unregister the next one's actions (Codex on #248)", async () => {
+    await popupMenu([{ id: "copy", label: "Copy", run: () => {} }], { x: 0, y: 0 });
+    const first = shown.items[0]!.id;
+    await popupMenu([{ id: "copy", label: "Copy", run: () => {} }], { x: 0, y: 0 });
+    const second = shown.items[0]!.id;
+    expect(first).not.toBe(second);
+    expect([first, second].every((id) => id.startsWith("copy#"))).toBe(true);
   });
 
   it("shows nothing without a native shell or items", async () => {

@@ -29,7 +29,9 @@ import { ListRow } from "./ui/ListRow";
 import { Tabs } from "./ui/Tabs";
 import { labelForPage, pageForLabel } from "../lib/page-labels";
 import { formatZoomLabel, isSameZoom, ZOOM_PRESETS, type ZoomMode } from "../lib/zoom";
-import { modKey } from "../lib/shortcut-display";
+import { invoke } from "@tauri-apps/api/core";
+import { isApple, modKey } from "../lib/shortcut-display";
+import { popupMenu } from "../lib/native-popup-menu";
 import { subscribeWriteHealth, unsavedWrites } from "../lib/store-health";
 import { dragRegion } from "../lib/titlebar";
 
@@ -94,6 +96,8 @@ export function useWorkspaceChrome(): WorkspaceChrome | null {
 
 export interface WorkspaceHeaderProps {
   filename: string;
+  /** The document's path, for the file name's right-click menu (47.0). */
+  path?: string;
   page: number;
   totalPages: number;
   /** What the pages call themselves, when that differs from where they sit. */
@@ -337,6 +341,7 @@ function NotSaved() {
 
 export function WorkspaceHeader({
   filename,
+  path,
   page,
   totalPages,
   pageLabels,
@@ -373,6 +378,24 @@ export function WorkspaceHeader({
     action();
   };
 
+  // The file name's right-click menu (47.0), as a document window's title has one:
+  // where the file is, and its path. The reveal goes through Rust's allowlist.
+  const openFileMenu = (e: React.MouseEvent) => {
+    if (!path) return;
+    e.preventDefault();
+    void popupMenu(
+      [
+        {
+          id: "reveal",
+          label: t(isApple() ? "preview.showInFinder" : "preview.showInFolder"),
+          run: () => void invoke("reveal_document_cmd", { path }).catch(() => {}),
+        },
+        { id: "copy-path", label: t("preview.copyPath"), run: () => void navigator.clipboard?.writeText(path).catch(() => {}) },
+      ],
+      { x: e.clientX, y: e.clientY },
+    ).catch(() => {});
+  };
+
   const drag = dragRegion();
   return (
     <header className="preview-toolbar preview-toolbar-slim" {...drag}>
@@ -404,12 +427,13 @@ export function WorkspaceHeader({
             aria-expanded={!!chrome.libraryOpen}
             aria-label={`${basename} — ${t("sidebar.library")}`}
             title={filename}
+            onContextMenu={openFileMenu}
           >
             <span className="preview-filename-text">{basename}</span>
             <ChevronDown size={12} aria-hidden />
           </Button>
         ) : (
-          <span className="preview-filename" title={filename}>
+          <span className="preview-filename" title={filename} onContextMenu={openFileMenu}>
             {basename}
           </span>
         )}

@@ -116,7 +116,10 @@
     "notSaved": "Not saved",
     "sectionPages": "pp. {{pages}}",
     "zoomLabel": "Zoom {{zoom}} — choose a size",
-    "forwardToPage": "Forward to page {{page}}"
+    "forwardToPage": "Forward to page {{page}}",
+    "showInFinder": "Show in Finder",
+    "showInFolder": "Show in Folder",
+    "copyPath": "Copy Path"
   },
   "marks": {
     "markSelection": "Keep",

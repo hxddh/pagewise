@@ -16,8 +16,17 @@ Each round of work takes a new major number: v23 is 23.0.0. The v22 round was th
 - The assistant's own marks on a page (`show`) are no longer counted as page text when the conversation is compacted.
 - A large PDF whose piece-by-piece read stops answering is read whole after 30 s instead of waiting forever. A piece that arrives after the document was closed is dropped.
 
+### Native
+- The page's right-click menu is the system's own menu (NSMenu on macOS, the Windows and GTK menus elsewhere), with its look, keyboard handling and screen-edge placement, and the keys for Copy, Copy with citation, Fit width and Search shown in it.
+- On a Mac, the window's title bar has the open file's proxy icon: drag it, or ⌘-click the title for the folders it is in.
+- Right-click the file name in the header for **Show in Finder** (**Show in Folder** on Windows and Linux) and **Copy Path**. The file is shown only if it is the document you opened.
+
+### Speed
+- More of the reading panels (the record, the citation tally, search, the composer, the model picker and connection settings) are optimized by the React Compiler. Before, a pattern in each of them made the compiler skip the whole component.
+
 ### Development
 - The evaluation's Rust build (`eval/extract`) runs its unit tests in CI; one had been failing on its fixture path.
+- AI SDK 7.1.10 (OpenAI 4.0.138, OpenAI-compatible 3.0.107, DeepSeek 3.0.100, React 4.0.206), Tauri 2.13.1 (build 2.8.1, CLI 2.13.1), Vite 8.4.4, lucide-react 1.94.0, jsdom 31.3.0. The Tauri update drops a dozen crates from the dependency tree. Vite 8.4.4 put its preload helper in the AI SDK's chunk, which would have loaded the SDK at startup; the helper now has its own chunk.
 
 ## [46.0.0] - 2026-12-14
 

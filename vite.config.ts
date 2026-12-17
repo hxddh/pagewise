@@ -65,6 +65,14 @@ export default defineConfig(async () => ({
               priority: 100,
             },
             {
+              name: "preload-helper",
+              // Vite's `__vitePreload` (the `\0vite/preload-helper` virtual module). Vite
+              // 8.4.4 began placing it in whichever chunk used it first — `ai-sdk` — and
+              // every dynamic import at boot then imported the AI SDK statically (47.0).
+              test: /vite[\\/]preload-helper/,
+              priority: 90,
+            },
+            {
               name: "pdfjs",
               // Not the `?url` asset modules (worker / renderer URLs): they are two
               // strings pdf-loader needs eagerly, and inside this group they made the
@@ -84,7 +92,9 @@ export default defineConfig(async () => ({
             },
             {
               name: "ai-sdk",
-              test: /node_modules[\\/](ai|@ai-sdk[\\/](react|provider|provider-utils))[\\/]/,
+              // `@vercel/oidc` comes with `ai` (its gateway); on its own it was a chunk
+              // named `index-browser`, which reads as a boot entry (47.0).
+              test: /node_modules[\\/](ai|@ai-sdk[\\/](react|provider|provider-utils)|@vercel[\\/]oidc)[\\/]/,
               priority: 50,
             },
             {

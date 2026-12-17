@@ -136,46 +136,35 @@ function AnimatedList<T>({
   renderItem: (item: T, style: CSSProperties | undefined) => ReactNode;
 }) {
   const reduced = prefersReducedMotion();
-  const mountedRef = useRef(false);
-  const seenRef = useRef<Set<string> | null>(null);
-  const settledRef = useRef<Set<string> | null>(null);
-  const prevItemsRef = useRef<readonly T[]>(items);
-  const exitingRef = useRef<Map<string, { item: T; index: number }>>(new Map());
-  const [, setTick] = useState(0);
-
-  if (!seenRef.current) {
+  // What the list showed last, what has finished arriving, and what is leaving —
+  // state adjusted while rendering when `items` changes (47.0), where refs written
+  // during render kept the React Compiler off the whole panel.
+  const [shown, setShown] = useState(() => {
     const initial = new Set(items.map(keyOf));
-    seenRef.current = new Set(initial);
-    settledRef.current = new Set(initial);
+    return { prev: items, settled: initial, exiting: new Map<string, { item: T; index: number }>() };
+  });
+  if (shown.prev !== items) {
+    const currentKeys = new Set(items.map(keyOf));
+    if (reduced) {
+      setShown({ prev: items, settled: currentKeys, exiting: new Map() });
+    } else {
+      const exiting = new Map(shown.exiting);
+      const settled = new Set(shown.settled);
+      for (const k of currentKeys) exiting.delete(k);
+      shown.prev.forEach((prevItem, idx) => {
+        const k = keyOf(prevItem);
+        if (!currentKeys.has(k) && !exiting.has(k)) {
+          exiting.set(k, { item: prevItem, index: idx });
+          settled.delete(k);
+        }
+      });
+      setShown({ prev: items, settled, exiting });
+    }
   }
 
-  const currentKeys = new Set(items.map(keyOf));
-  if (reduced) {
-    exitingRef.current.clear();
-    seenRef.current = new Set(currentKeys);
-    settledRef.current = new Set(currentKeys);
-    prevItemsRef.current = items;
-  } else if (mountedRef.current) {
-    for (const k of currentKeys) exitingRef.current.delete(k);
-    prevItemsRef.current.forEach((prevItem, idx) => {
-      const k = keyOf(prevItem);
-      if (!currentKeys.has(k) && !exitingRef.current.has(k)) {
-        exitingRef.current.set(k, { item: prevItem, index: idx });
-        seenRef.current?.delete(k);
-        settledRef.current?.delete(k);
-      }
-    });
-    for (const k of currentKeys) seenRef.current.add(k);
-    prevItemsRef.current = items;
-  }
-
-  useEffect(() => {
-    mountedRef.current = true;
-  }, []);
-
+  const { settled, exiting } = shown;
   useEffect(() => {
     if (reduced) return;
-    const settled = settledRef.current!;
     const entering: string[] = [];
     for (const item of items) {
       const k = keyOf(item);
@@ -184,22 +173,20 @@ function AnimatedList<T>({
     let rafId: number | undefined;
     if (entering.length > 0) {
       rafId = requestAnimationFrame(() => {
-        for (const k of entering) settled.add(k);
-        setTick((n) => n + 1);
+        setShown((s) => ({ ...s, settled: new Set([...s.settled, ...entering]) }));
       });
     }
     let exitTimer: number | undefined;
-    if (exitingRef.current.size > 0) {
+    if (exiting.size > 0) {
       exitTimer = window.setTimeout(() => {
-        exitingRef.current.clear();
-        setTick((n) => n + 1);
+        setShown((s) => (s.exiting.size === 0 ? s : { ...s, exiting: new Map() }));
       }, EXIT_DURATION_MS);
     }
     return () => {
       if (rafId !== undefined) cancelAnimationFrame(rafId);
       if (exitTimer !== undefined) window.clearTimeout(exitTimer);
     };
-  });
+  }, [reduced, items, keyOf, settled, exiting]);
 
   if (reduced) {
     return <>{items.map((item) => renderItem(item, undefined))}</>;
@@ -207,9 +194,9 @@ function AnimatedList<T>({
 
   const combined: Array<{ item: T; phase: "steady" | "enter" | "exit" }> = items.map((item) => ({
     item,
-    phase: settledRef.current!.has(keyOf(item)) ? "steady" : "enter",
+    phase: settled.has(keyOf(item)) ? "steady" : "enter",
   }));
-  const exits = [...exitingRef.current.values()].sort((a, b) => a.index - b.index);
+  const exits = [...exiting.values()].sort((a, b) => a.index - b.index);
   for (const ex of exits) {
     const at = Math.min(combined.length, Math.max(0, ex.index));
     combined.splice(at, 0, { item: ex.item, phase: "exit" });
@@ -282,18 +269,13 @@ export const RecordPanel = memo(function RecordPanel({
   const exportBtnRef = useRef<HTMLButtonElement>(null);
   const [viewMode, setViewMode] = useState<RecordViewMode>("list");
 
-  const all = useMemo(() => {
-    void revision;
-    return getFindings(path);
-  }, [path, revision]);
+  const all = useMemo(() => getFindings(path, revision), [path, revision]);
 
   const placementRev = useSyncExternalStore(subscribePlacements, placementsRevision);
 
   const { rows, total, hasControls, filtering, shownMarks, activeList, unconfirmedLocatedIds, hasStructured } = useMemo(() => {
-    void revision;
-    void placementRev;
     const allFindings = all;
-    const allMarks = getMarks(path);
+    const allMarks = getMarks(path, revision);
     const active = allFindings.filter((f) => !f.struck && !isSuperseded(allFindings, f.id));
     const structured = active.some((f) => Boolean(f.group || f.key || f.verdict || f.value));
     // "Confirm N shown" acts on the rows the reader can see, and only on those
@@ -304,7 +286,7 @@ export const RecordPanel = memo(function RecordPanel({
       list
         .filter((f) => {
           if (f.confirmedAt || f.struck || isSuperseded(allFindings, f.id)) return false;
-          const placement = cachedPlacement(path, f.id);
+          const placement = cachedPlacement(path, f.id, placementRev);
           return trustOf(f, { stamp, totalPages, all: allFindings, placement }) === "located";
         })
         .map((f) => f.id);
@@ -413,7 +395,6 @@ export const RecordPanel = memo(function RecordPanel({
       {onRunPrompt && (
         <ChecklistTaskStrip
           path={path}
-          revision={revision}
           totalPages={totalPages}
           stamp={stamp}
           busy={busy}

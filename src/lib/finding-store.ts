@@ -320,7 +320,12 @@ export async function allFindingDocuments(): Promise<Array<{ path: string; findi
 }
 
 /** Every finding for `path`, oldest first — including struck and superseded. */
-export function getFindings(path: string): Finding[] {
+/**
+ * `asOf` is unused here: the store revision a memoized caller read at, passed so
+ * the React Compiler sees the read depends on it (47.0).
+ */
+export function getFindings(path: string, asOf?: unknown): Finding[] {
+  void asOf;
   return findings.cached(path) ?? [];
 }
 
@@ -393,6 +398,25 @@ export function resolveFindingId(path: string, handle: string): string | null {
 export function activeFindings(path: string): Finding[] {
   const all = getFindings(path);
   return all.filter((f) => !f.struck && !isSuperseded(all, f.id));
+}
+
+const NO_FINDINGS: readonly Finding[] = Object.freeze([]);
+const activeCache = new WeakMap<readonly Finding[], readonly Finding[]>();
+
+/**
+ * `activeFindings` as a store snapshot (47.0): the same array until the
+ * document's findings change, so a component can read it with
+ * `useSyncExternalStore(subscribeFindings, …)` instead of a revision counter.
+ */
+export function activeFindingsSnapshot(path: string): readonly Finding[] {
+  const all = findings.cached(path);
+  if (!all || all.length === 0) return NO_FINDINGS;
+  let active = activeCache.get(all);
+  if (!active) {
+    active = all.filter((f) => !f.struck && !isSuperseded(all, f.id));
+    activeCache.set(all, active);
+  }
+  return active;
 }
 
 export function findingsOnPage(path: string, page: number): Finding[] {

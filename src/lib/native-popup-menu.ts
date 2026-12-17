@@ -12,6 +12,14 @@ export interface PopupMenuItem {
 const RELEASE_AFTER_MS = 5_000;
 
 /**
+ * Each popup's native item ids are its own. Tauri routes an item's action by
+ * its id and drops that route when the item is released, so a second menu
+ * opened within `RELEASE_AFTER_MS` that reused the first one's ids had its
+ * actions unregistered by the first menu's delayed release, and did nothing.
+ */
+let popupSeq = 0;
+
+/**
  * A right-click menu drawn by the system (47.0): `NSMenu` on macOS, the
  * Windows and GTK menus elsewhere — its look, keyboard handling, accessibility
  * and placement at the screen's edge are the platform's, which the webview menu
@@ -25,10 +33,11 @@ export async function popupMenu(items: readonly PopupMenuItem[], at: { x: number
     import("@tauri-apps/api/menu"),
     import("@tauri-apps/api/dpi"),
   ]);
+  const seq = (popupSeq += 1);
   const entries = await Promise.all(
     items.map((item) =>
       MenuItem.new({
-        id: item.id,
+        id: `${item.id}#${seq}`,
         text: item.label,
         ...(item.accelerator ? { accelerator: item.accelerator } : {}),
         action: () => item.run(),

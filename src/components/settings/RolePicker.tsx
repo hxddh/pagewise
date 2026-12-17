@@ -1,4 +1,4 @@
-import { useEffect, useId, useMemo, useRef, useState } from "react";
+import { useEffect, useEffectEvent, useId, useMemo, useRef, useState } from "react";
 import { useI18n } from "../../i18n";
 import { formatLlmError } from "../../lib/llm-errors";
 import { resolveCapabilities } from "../../model/capabilities";
@@ -56,27 +56,33 @@ export function RolePicker({ role, config, binding, off = false, noneLabel, offL
   // A key saved or removed meanwhile (an empty, failed listing is worth asking again).
   const { keyRevision } = useModelConfig();
 
-  useEffect(() => {
+  // The listing, read with the connection and words as they are when it runs (47.0:
+  // an effect event, rather than an effect with a suppressed dependency rule).
+  const listFor = useEffectEvent((alive: () => boolean) => {
     if (!connection) return;
-    let live = true;
     setError(null);
     void listModels(connection)
       .then(async (models) => {
         const caps = await capabilitiesFor(connection, models);
-        if (live) setListing({ connectionId: connection.id, models, caps });
+        if (alive()) setListing({ connectionId: connection.id, models, caps });
       })
       .catch((e) => {
-        if (!live) return;
+        if (!alive()) return;
         setListing({ connectionId: connection.id, models: [], caps: new Map() });
         setError(formatLlmError(e, t));
       });
+  });
+  // The connection's identity changes with every config write; its id, address,
+  // headers, declared capabilities and key are what the list and its tags depend on.
+  const connectionKey = JSON.stringify([connection?.id ?? null, connection?.baseURL ?? null, settingsKey, keyRevision]);
+  useEffect(() => {
+    let live = true;
+    void connectionKey;
+    listFor(() => live);
     return () => {
       live = false;
     };
-    // The connection's identity changes with every config write; its id, address,
-    // headers, declared capabilities and key are what the list and its tags depend on.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [connection?.id, connection?.baseURL, settingsKey, keyRevision]);
+  }, [connectionKey]);
 
   const current = listing && listing.connectionId === connectionId ? listing : null;
   const recommended = connection ? RECOMMENDED_MODELS[connection.kind][role] : undefined;

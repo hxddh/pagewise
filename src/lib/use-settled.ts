@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useState } from "react";
 import { createSettler, type Settler } from "./settle";
 
 /**
@@ -11,16 +11,14 @@ import { createSettler, type Settler } from "./settle";
  */
 export function useSettled<T>(value: T, delayMs: number): T {
   const [settled, setSettled] = useState(value);
-  const settlerRef = useRef<Settler<T> | null>(null);
-  if (!settlerRef.current) {
-    settlerRef.current = createSettler<T>(delayMs, setSettled);
-  }
+  // Made once, in state rather than a ref filled during render (47.0: the compiler keeps the hook).
+  const [settler] = useState<Settler<T>>(() => createSettler<T>(delayMs, setSettled));
 
   useEffect(() => {
-    settlerRef.current?.push(value);
-  }, [value]);
+    settler.push(value);
+  }, [settler, value]);
 
-  useEffect(() => () => settlerRef.current?.cancel(), []);
+  useEffect(() => () => settler.cancel(), [settler]);
 
   return settled;
 }
