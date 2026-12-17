@@ -118,10 +118,20 @@ beforeEach(() => {
 });
 afterEach(cleanup);
 
+/** The Assistant row's Change also shows the Scans and Quick tasks rows (47.0). */
+function openRoles() {
+  fireEvent.click(screen.getByRole("button", { name: "settings.changeRole(settings.roleAssistant)" }));
+}
+
 describe("roles", () => {
   it("shows each role as connection · model, and the scan role falls back in words", async () => {
     await mount();
     expect(screen.getByText("OpenAI · gpt-5.4-mini")).toBeTruthy();
+    // 47.0: folded into one line under the assistant until the roles are changed.
+    expect(screen.getByText("settings.otherRolesLine(settings.visionLocalOnly,settings.quickSameAsAssistant)")).toBeTruthy();
+    expect(screen.queryByRole("button", { name: "settings.changeRole(settings.roleVision)" })).toBeNull();
+    openRoles();
+    expect(screen.queryByText(/^settings\.otherRolesLine/)).toBeNull();
     expect(screen.getByText("settings.visionLocalOnly")).toBeTruthy();
     expect(screen.getByText("settings.quickSameAsAssistant")).toBeTruthy();
     // Where the capabilities were learnt.
@@ -130,6 +140,7 @@ describe("roles", () => {
 
   it("disables models the scan role cannot use, with the reason, and saves a usable pick", async () => {
     const { onReindexDoc } = await mount();
+    openRoles();
     fireEvent.click(screen.getByRole("button", { name: "settings.changeRole(settings.roleVision)" }));
     const list = await screen.findByRole("list", { name: "settings.modelsOf(OpenAI)" });
 
@@ -162,7 +173,8 @@ describe("roles", () => {
     __resetModelStoreForTests({ ...seed(), connections: [OPENAI, COMPAT, OLLAMA] });
     await loadModelConfig();
     render(<AssistantSettings />);
-    fireEvent.click(await screen.findByRole("button", { name: "settings.changeRole(settings.roleVision)" }));
+    fireEvent.click(await screen.findByRole("button", { name: "settings.changeRole(settings.roleAssistant)" }));
+    fireEvent.click(screen.getByRole("button", { name: "settings.changeRole(settings.roleVision)" }));
     fireEvent.change(screen.getByLabelText("settings.connectionLabel"), { target: { value: OLLAMA.id } });
     const list = await screen.findByRole("list", { name: "settings.modelsOf(Ollama)" });
     // The first pass asks about 40; the rest are asked about once shown.
@@ -174,6 +186,7 @@ describe("roles", () => {
   it("re-reads what the models can do when the connection's declared capabilities are saved while the picker is open", async () => {
     h.models["openai-compatible"] = [{ id: "lab-vl" }];
     await mount();
+    openRoles();
     fireEvent.click(screen.getByRole("button", { name: "settings.changeRole(settings.roleVision)" }));
     fireEvent.change(screen.getByLabelText("settings.connectionLabel"), { target: { value: COMPAT.id } });
     const list = await screen.findByRole("list", { name: "settings.modelsOf(Local)" });
@@ -200,19 +213,22 @@ describe("roles", () => {
     __resetModelStoreForTests({ ...seed(), roles: { ...seed().roles, quick: { connection: OPENAI.id, model: "gpt-4o" } } });
     await loadModelConfig();
     render(<AssistantSettings />);
-    fireEvent.click(await screen.findByRole("button", { name: "settings.changeRole(settings.roleQuick)" }));
+    fireEvent.click(await screen.findByRole("button", { name: "settings.changeRole(settings.roleAssistant)" }));
+    fireEvent.click(screen.getByRole("button", { name: "settings.changeRole(settings.roleQuick)" }));
     fireEvent.click(screen.getByRole("button", { name: "settings.quickNone" }));
     await waitFor(() => expect(getModelConfig().roles.quick).toBeNull());
   });
 
   it("can switch scans off, which the row then says, and back to 'same as the assistant'", async () => {
     const { onReindexDoc } = await mount();
+    openRoles();
     fireEvent.click(screen.getByRole("button", { name: "settings.changeRole(settings.roleVision)" }));
     fireEvent.click(screen.getByRole("button", { name: "settings.visionOff" }));
     await waitFor(() => expect(getModelConfig().roles.vision).toBe("off"));
     expect(onReindexDoc).toHaveBeenCalled();
-    expect(screen.getByText("settings.visionOff")).toBeTruthy();
+    expect(screen.getByText("settings.otherRolesLine(settings.visionOff,settings.quickSameAsAssistant)")).toBeTruthy();
 
+    openRoles();
     fireEvent.click(screen.getByRole("button", { name: "settings.changeRole(settings.roleVision)" }));
     fireEvent.click(screen.getByRole("button", { name: "settings.visionNone" }));
     await waitFor(() => expect(getModelConfig().roles.vision).toBeNull());
@@ -234,15 +250,21 @@ describe("assistant options", () => {
     expect(screen.queryByRole("group", { name: "settings.thinking" })).toBeNull();
   });
 
-  it("shows answer length only when the model takes it", async () => {
-    await mount();
-    expect(screen.queryByRole("group", { name: "settings.answerLength" })).toBeNull();
-    cleanup();
+  it("has no answer length control, and a new assistant model that takes one keeps the stored length (47.0)", async () => {
     h.caps["gpt-5.4-mini"] = { ...h.caps["gpt-5.4-mini"], verbosity: true };
-    await mount();
-    const group = await screen.findByRole("group", { name: "settings.answerLength" });
-    fireEvent.click(within(group).getByRole("button", { name: "settings.lengthLow" }));
-    await waitFor(() => expect(getModelConfig().roles.assistant?.verbosity).toBe("low"));
+    h.caps["gpt-4o"] = { ...h.caps["gpt-4o"], verbosity: true };
+    __resetModelStoreForTests({
+      ...seed(),
+      roles: { ...seed().roles, assistant: { ...seed().roles.assistant!, verbosity: "low" } },
+    });
+    await loadModelConfig();
+    render(<AssistantSettings />);
+    expect(screen.queryByRole("group", { name: "settings.answerLength" })).toBeNull();
+    fireEvent.click(await screen.findByRole("button", { name: "settings.changeRole(settings.roleAssistant)" }));
+    const list = await screen.findByRole("list", { name: "settings.modelsOf(OpenAI)" });
+    fireEvent.click(within(list).getByRole("button", { name: /gpt-4o/ }));
+    await waitFor(() => expect(getModelConfig().roles.assistant?.model).toBe("gpt-4o"));
+    expect(getModelConfig().roles.assistant?.verbosity).toBe("low");
   });
 });
 

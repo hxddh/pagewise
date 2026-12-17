@@ -29,6 +29,8 @@ import { ListRow } from "./ui/ListRow";
 import { Tabs } from "./ui/Tabs";
 import { labelForPage, pageForLabel } from "../lib/page-labels";
 import { formatZoomLabel, isSameZoom, ZOOM_PRESETS, type ZoomMode } from "../lib/zoom";
+import { PAGE_TONES, type PageTone } from "../lib/preferences";
+import { useThemeIfProvided } from "../hooks/useTheme";
 import { invoke } from "@tauri-apps/api/core";
 import { isApple, modKey } from "../lib/shortcut-display";
 import { popupMenu } from "../lib/native-popup-menu";
@@ -124,10 +126,20 @@ export interface WorkspaceHeaderProps {
   onToggleRegionMode?: () => void;
 }
 
+const PAGE_TONE_LABEL = {
+  white: "settings.pageToneWhite",
+  warm: "settings.pageToneWarm",
+  dim: "settings.pageToneDim",
+} as const satisfies Record<PageTone, string>;
+
 /**
  * The zoom readout (39.0): the percentage the page is drawn at, in the page
  * pill, opening the presets. `formatZoomLabel` existed for this and nothing
  * called it, so no reader could tell what zoom they were at.
+ *
+ * The page's tone is chosen here too since 47.0, under the sizes: both are how
+ * the page is drawn, and the tone is tried while looking at the page, not from
+ * a Settings row the page is hidden behind.
  */
 function ZoomReadout({
   zoom,
@@ -139,6 +151,7 @@ function ZoomReadout({
   onZoomChange: (zoom: ZoomMode) => void;
 }) {
   const { t } = useI18n();
+  const theme = useThemeIfProvided();
   const [open, setOpen] = useState(false);
   const ref = useRef<HTMLButtonElement>(null);
   const mod = modKey();
@@ -176,6 +189,22 @@ function ZoomReadout({
             }}
           />
         ))}
+        {theme && <div className="zoom-menu-divider" role="separator" />}
+        {theme &&
+          PAGE_TONES.map((tone) => (
+            <ListRow
+              key={tone}
+              role="menuitemradio"
+              aria-checked={theme.pageTone === tone}
+              className="zoom-menu-item"
+              active={theme.pageTone === tone}
+              label={t("preview.pageToneOption", { tone: t(PAGE_TONE_LABEL[tone]) })}
+              onClick={() => {
+                setOpen(false);
+                void theme.setPageTone(tone);
+              }}
+            />
+          ))}
       </AnchoredMenu>
     </>
   );

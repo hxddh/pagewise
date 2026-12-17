@@ -276,6 +276,14 @@
   line-height: 1.5;
 }
 
+/* The read-pages cache, a note under "Reading pages" with its Clear (47.0). */
+.settings-cache-note {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-sm);
+}
+
 /* The reader's notes for the assistant (45.0): a label, its hint, and a few
    lines to write in, full width. */
 .settings-notes {

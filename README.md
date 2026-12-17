@@ -46,9 +46,9 @@ npm run tauri dev
 
 Everything lives in one Settings page across three groups:
 
-- **Appearance** — Light, Dark or System for the window; the page tone (**White**, **Warm** paper, or **Dim** for reading in the dark) is set apart and changes only the page; English and 简体中文.
-- **Reading** — Reading text scale, local OCR for scanned pages, pages read in the cloud (`Off` / `Auto` / `All`), and the text already read from pages (with the section maps), which can be cleared.
-- **Models** — Three roles, each a connection and a model: **Assistant** (with **Thinking** — Automatic or the levels that model supports — and **Answer length** where the model has it), **Scans** (a model that can see images; same as the assistant if unset) and **Quick tasks** (writing section maps; the assistant if unset). Each role shows what its model can do and where that came from. **Connections**: any number, each with its base URL, key, a test, and for OpenAI-compatible addresses extra headers and declared capabilities. Under each answer: the model that answered, its tokens, cache reads, reasoning tokens, and any setting that model ignored.
+- **Appearance** — Light, Dark or System for the window; English and 简体中文. The page tone (**White**, **Warm** paper, or **Dim** for reading in the dark) changes only the page and is chosen in the zoom menu, beside the page sizes.
+- **Reading** — Reading text scale, local OCR for scanned pages, pages read in the cloud (`Off` / `Auto` / `All`), and, under the last, how much text has been read from pages (with the section maps), which can be cleared.
+- **Models** — Three roles, each a connection and a model: **Assistant** (with **Thinking** — Automatic or the levels that model supports), **Scans** (a model that can see images; same as the assistant if unset) and **Quick tasks** (writing section maps; the assistant if unset). Scans and Quick tasks are one line under the Assistant until its **Change** is pressed. Each role shows what its model can do and where that came from. **Connections**: any number, each with its base URL, key, a test, and for OpenAI-compatible addresses extra headers and declared capabilities. Under each answer: the model that answered, its tokens, cache reads, reasoning tokens, and any setting that model ignored.
 
 See [docs/SECURITY.md](docs/SECURITY.md) for credential storage details.
 

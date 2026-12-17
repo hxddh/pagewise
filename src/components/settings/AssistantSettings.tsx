@@ -67,6 +67,8 @@ interface RoleRowProps {
   open: boolean;
   onToggle: () => void;
   onPick: (choice: RoleChoice) => void;
+  /** One more line under the binding (47.0: where the other two roles stand, while they are folded in). */
+  note?: string;
   t: T;
 }
 
@@ -77,7 +79,7 @@ const ROLE_TITLE: Record<RoleId, string> = {
 };
 
 /** One role: "connection · model", what it can do and where that is known from, and Change. */
-function RoleRow({ role, config, caps, unset, open, onToggle, onPick, t }: RoleRowProps) {
+function RoleRow({ role, config, caps, unset, open, onToggle, onPick, note, t }: RoleRowProps) {
   const binding = boundRole(config, role);
   const off = config.roles[role] === VISION_OFF;
   const connection = connectionOf(config, binding);
@@ -98,6 +100,7 @@ function RoleRow({ role, config, caps, unset, open, onToggle, onPick, t }: RoleR
               {t("settings.capsLine", { tags: capabilityTags(caps, t).join(" · "), sources: capabilitySources(caps, t) })}
             </span>
           )}
+          {note && <span className="settings-row-hint">{note}</span>}
         </div>
         <Button variant="ghost" size="sm" aria-expanded={open} aria-label={t("settings.changeRole", { role: title })} onClick={onToggle}>
           {open ? t("settings.done") : t("settings.change")}
@@ -148,8 +151,15 @@ function ConnectionRow({
 
 /**
  * Settings → Models (docs/MODEL-CONFIG.md, "What the reader sees"): the three
- * roles, the assistant's thinking level and answer length where its model
- * takes them, and the connections. A role change and an option are saved when
+ * roles, the assistant's thinking level where its model takes it, and the
+ * connections.
+ *
+ * 47.0: the Scans and Quick tasks rows show while the roles are being changed
+ * (the Assistant row's Change, or one of theirs still open); otherwise one
+ * line under the Assistant row says where they stand, and a binding that
+ * cannot work still says so. Nothing about them is reset by folding them in.
+ * Answer length left the card: the stored choice still goes with every
+ * request, and a new assistant model keeps it where the model takes one. A role change and an option are saved when
  * chosen; a connection is edited as a draft and saved with its own button.
  */
 export function AssistantSettings({ onReindexDoc, onTestResult, onSaveError, sessionOnlyKeys = false }: AssistantSettingsProps) {
@@ -205,6 +215,21 @@ export function AssistantSettings({ onReindexDoc, onTestResult, onSaveError, ses
   }
 
   const toggleRole = (role: RoleId) => setOpenRole((r) => (r === role ? null : role));
+  const rolesOpen = openRole !== null;
+  const roleText = (role: "vision" | "quick", unset: string) => {
+    const binding = boundRole(config, role);
+    const connection = connectionOf(config, binding);
+    if (binding && connection) return `${connection.label} · ${binding.model}`;
+    return config.roles[role] === VISION_OFF ? t("settings.visionOff") : unset;
+  };
+  const visionUnset = assistantCaps?.vision ? t("settings.visionSameAsAssistant") : t("settings.visionLocalOnly");
+  const quickUnset = t("settings.quickSameAsAssistant");
+  const otherRolesNote = t("settings.otherRolesLine", {
+    vision: roleText("vision", visionUnset),
+    quick: roleText("quick", quickUnset),
+  });
+  const visionReason = visionCaps && vision ? unusableFor("vision", visionCaps) : null;
+  const quickReason = quickCaps && quick ? unusableFor("quick", quickCaps) : null;
 
   return (
     <section className="settings-card">
@@ -219,6 +244,7 @@ export function AssistantSettings({ onReindexDoc, onTestResult, onSaveError, ses
         open={openRole === "assistant"}
         onToggle={() => toggleRole("assistant")}
         onPick={(b) => void pick("assistant", b)}
+        note={rolesOpen ? undefined : otherRolesNote}
         t={t}
       />
       {smallContext && assistant && (
@@ -230,26 +256,35 @@ export function AssistantSettings({ onReindexDoc, onTestResult, onSaveError, ses
           })}
         />
       )}
-      <RoleRow
-        role="vision"
-        config={config}
-        caps={visionCaps}
-        unset={assistantCaps?.vision ? t("settings.visionSameAsAssistant") : t("settings.visionLocalOnly")}
-        open={openRole === "vision"}
-        onToggle={() => toggleRole("vision")}
-        onPick={(b) => void pick("vision", b)}
-        t={t}
-      />
-      <RoleRow
-        role="quick"
-        config={config}
-        caps={quickCaps}
-        unset={t("settings.quickSameAsAssistant")}
-        open={openRole === "quick"}
-        onToggle={() => toggleRole("quick")}
-        onPick={(b) => void pick("quick", b)}
-        t={t}
-      />
+      {rolesOpen ? (
+        <>
+          <RoleRow
+            role="vision"
+            config={config}
+            caps={visionCaps}
+            unset={visionUnset}
+            open={openRole === "vision"}
+            onToggle={() => toggleRole("vision")}
+            onPick={(b) => void pick("vision", b)}
+            t={t}
+          />
+          <RoleRow
+            role="quick"
+            config={config}
+            caps={quickCaps}
+            unset={quickUnset}
+            open={openRole === "quick"}
+            onToggle={() => toggleRole("quick")}
+            onPick={(b) => void pick("quick", b)}
+            t={t}
+          />
+        </>
+      ) : (
+        <>
+          {visionReason && <StatusLine role="inline" tone="error" message={t(`settings.unusable.${visionReason}`)} />}
+          {quickReason && <StatusLine role="inline" tone="error" message={t(`settings.unusable.${quickReason}`)} />}
+        </>
+      )}
 
       {assistant && efforts.length > 0 && (
         <PillRow<ReasoningChoice>
@@ -260,20 +295,6 @@ export function AssistantSettings({ onReindexDoc, onTestResult, onSaveError, ses
           onChange={(reasoning) => void option({ reasoning })}
         />
       )}
-      {assistant && assistantCaps?.verbosity && (
-        <PillRow<Verbosity>
-          label={t("settings.answerLength")}
-          value={assistant.verbosity}
-          options={[
-            { id: "auto", label: t("settings.automatic") },
-            { id: "low", label: t("settings.lengthLow") },
-            { id: "medium", label: t("settings.lengthMedium") },
-            { id: "high", label: t("settings.lengthHigh") },
-          ]}
-          onChange={(verbosity) => void option({ verbosity })}
-        />
-      )}
-
       <div className="settings-card-divider" />
       <ReaderNotesRow />
 

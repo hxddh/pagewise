@@ -1,3 +1,5 @@
+import type { ReactNode } from "react";
+
 /**
  * A labelled segmented control: one choice among a few, each a pill. Used by
  * the General page and the Models card.
@@ -8,12 +10,15 @@ export function PillRow<T extends string>({
   value,
   options,
   onChange,
+  note,
 }: {
   label: string;
   hint?: string;
   value: T;
   options: { id: T; label: string }[];
   onChange: (id: T) => void;
+  /** A line under the pills about what the choice fills (47.0: the read-pages cache). */
+  note?: ReactNode;
 }) {
   return (
     <div className="settings-pill-row">
@@ -33,6 +38,7 @@ export function PillRow<T extends string>({
           </button>
         ))}
       </div>
+      {note}
     </div>
   );
 }

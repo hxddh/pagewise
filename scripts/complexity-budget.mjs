@@ -154,15 +154,25 @@ function measure() {
   // thinking switch was), and one connection row (`<ConnectionRow`, drawn per
   // connection; a fresh setup has one). The scan model's row left the Reading
   // group for the Models card's Scans role.
-  const cacheRow = read("src/components/settings/PageTextCacheRow.tsx");
+  //
+  // 47.0: the read-pages cache is a note under "Reading pages", not a row; the
+  // Scans and Quick tasks roles show only while the roles are being changed
+  // (`{rolesOpen ? (…) : (…)}` — cut out before counting, so a role row written
+  // outside that fold counts again).
+  const foldStart = assistantSettings.indexOf("{rolesOpen ? (");
+  const foldEnd = foldStart >= 0 ? assistantSettings.indexOf(") : (", foldStart) : -1;
+  const assistantClosed =
+    foldStart >= 0 && foldEnd > foldStart
+      ? assistantSettings.slice(0, foldStart) + assistantSettings.slice(foldEnd)
+      : assistantSettings;
   const settingsRows =
     (generalSettings.match(/<PillRow\b/g)?.length ?? 0) +
     (generalSettings.match(/className="settings-row-toggle"/g)?.length ?? 0) +
-    (generalSettings.match(/<PageTextCacheRow\b/g)?.length ?? 0) * (cacheRow.match(/className="settings-row"/g)?.length ?? 0) +
-    (assistantSettings.match(/<RoleRow\b/g)?.length ?? 0) +
-    (assistantSettings.match(/<PillRow\b/g)?.length ?? 0) +
-    (assistantSettings.match(/<ReaderNotesRow\b/g)?.length ?? 0) +
-    Math.min(1, assistantSettings.match(/<ConnectionRow\b/g)?.length ?? 0);
+    (generalSettings.match(/className="settings-row"/g)?.length ?? 0) +
+    (assistantClosed.match(/<RoleRow\b/g)?.length ?? 0) +
+    (assistantClosed.match(/<PillRow\b/g)?.length ?? 0) +
+    (assistantClosed.match(/<ReaderNotesRow\b/g)?.length ?? 0) +
+    Math.min(1, assistantClosed.match(/<ConnectionRow\b/g)?.length ?? 0);
 
   const scanKnobs = ["settings.localOcr", "settings.cloudReading"].filter((key) =>
     generalSettings.includes(`t("${key}"`),

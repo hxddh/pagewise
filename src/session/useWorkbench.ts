@@ -4,25 +4,12 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { listen } from "@tauri-apps/api/event";
 import { getCurrentWindow } from "@tauri-apps/api/window";
 import { revealItemInDir } from "@tauri-apps/plugin-opener";
-import {
-  commitLoadedDocument,
-  loadDocument,
-  waitForDocumentExtraction,
-} from "../lib/load-document";
 import { docCache } from "../lib/doc-cache";
-import { flushMarks, getMarks, loadMarks } from "../lib/mark-store";
-import { restoreEvidence } from "../lib/evidence-roundtrip";
-import { flushFindings, getFindings, loadFindings, subscribeFindings } from "../lib/finding-store";
 import { flushIndexStore, forgetIndexIdentity } from "../lib/index-store";
 import { unsavedWrites } from "../lib/store-health";
-import { flushOcrService, forgetOcr, restoreOcr } from "../lib/ocr/ocr-service";
-import { forgetFigureText } from "../lib/ocr/figure-text";
-import { loadPrewarmPlacements as prewarmPlacements } from "../lib/finding-anchor-cache";
 import { clearDocumentIndexState } from "../lib/index-events";
 import { clearSearchFoldCache } from "../lib/document-search";
 import { isTauriRuntime } from "../lib/runtime";
-import { trustedFindings } from "../lib/agent-record-context";
-import { TRUST_DOUBTFUL } from "../lib/finding-trust";
 import {
   addRecentFile,
   getRecentFiles,
@@ -31,16 +18,13 @@ import {
   updateRecentProgress,
   type RecentFile,
 } from "../lib/recent-files";
-import { seedSampleFindings } from "../lib/playbooks";
 import { checkRecentPaths, openSampleDocument, pickDocument } from "../lib/allowed-paths";
 import { classifyOpenError, openErrorMessage } from "../lib/open-error";
 import { invokeCmd } from "../lib/invoke-cmd";
-import { clearPdfCache, pinPdfSnapshot } from "../lib/pdf";
-import { cancelIndex, reindexDocument, scheduleIndex } from "../document/index-queue";
 import type { AnnotationLabels } from "../lib/export-annotated";
-import { clearChat as clearChatFile, loadChat, pruneOrphanedChats, saveChat } from "../chat/persist";
 import { flushChat } from "./flush-chat";
-import { createDocumentScope, type DocumentScope } from "../lib/document-scope";
+import type { DocumentScope } from "../lib/document-scope";
+import { documentRuntime, loadDocumentRuntime, type DocumentRuntime } from "./runtime";
 import type { DocAgent } from "../hooks/useDocAgent";
 import { useLazyDocAgent } from "./useLazyDocAgent";
 import { useConnectionStatus } from "../hooks/useConnectionStatus";
@@ -53,7 +37,7 @@ import { stampMissingFinishedAt, type PageWiseUIMessage } from "../lib/message-m
 import { fileStamp } from "../lib/file-stamp";
 import type { LoadedDocument } from "../lib/types";
 import type { LoadProgress } from "../lib/load-progress";
-import { PreviewPane } from "../lazy-panels";
+import { PreviewPane, Workspace } from "../lazy-panels";
 import { flushBeforeExit, registerExitFlush } from "../lib/exit-flush";
 
 /** How long closing waits for the stores to save (it was 750 ms; v25 B-07). */
@@ -121,6 +105,11 @@ type SwitchOptions = {
   /** Reopening A after B failed (45.0): A's conversation as it was in memory. */
   restoreMessages?: PageWiseUIMessage[];
 };
+
+/** The conversation store is part of the document runtime (47.0): a save loads it if it has not yet. */
+function saveChatLazily(...args: Parameters<DocumentRuntime["saveChat"]>): Promise<void> {
+  return loadDocumentRuntime().then((rt) => rt.saveChat(...args));
+}
 
 export function useWorkbench(): Workbench {
   const { t, locale } = useI18n();
@@ -222,7 +211,7 @@ export function useWorkbench(): Workbench {
         );
         const kept = await reconcileRecentFiles(statusMap);
         setRecentFiles(kept);
-        void pruneOrphanedChats(kept.map((f) => f.path));
+        void loadDocumentRuntime().then((rt) => rt.pruneOrphanedChats(kept.map((f) => f.path)), () => {});
       })
       .catch(() => {});
   }, []);
@@ -262,7 +251,7 @@ export function useWorkbench(): Workbench {
             saveTimerRef.current = undefined;
           }
         },
-        saveChat,
+        saveChat: saveChatLazily,
       }),
     [agent],
   );
@@ -277,7 +266,7 @@ export function useWorkbench(): Workbench {
       const path = documentRef.current?.path;
       const msgs = messagesRef.current;
       if (!path || msgs.length === 0) return;
-      void saveChat(path, msgs, documentRef.current?.identity).catch((e) => {
+      void saveChatLazily(path, msgs, documentRef.current?.identity).catch((e) => {
         if (import.meta.env.DEV) console.warn("[session] autosave failed", e);
       });
     }, 500);
@@ -293,13 +282,13 @@ export function useWorkbench(): Workbench {
       registerExitFlush(async (reason) => {
         try {
           agent.run.stop();
+          // Without the runtime no document was ever open: there is no record, mark or OCR write to wait for.
+          const rt = documentRuntime();
           await Promise.race([
             Promise.allSettled([
               flushChatNowRef.current(),
-              flushFindings(),
-              flushMarks(),
               flushIndexStore(),
-              flushOcrService(),
+              ...(rt ? [rt.flushFindings(), rt.flushMarks(), rt.flushOcrService()] : []),
             ]),
             new Promise((resolve) => setTimeout(resolve, CLOSE_FLUSH_MS)),
           ]);
@@ -347,12 +336,13 @@ export function useWorkbench(): Workbench {
   const recordProgress = useCallback(
     async (path: string, page: number, totalPages: number) => {
       try {
-        const rated = trustedFindings(path);
+        const rt = await loadDocumentRuntime();
+        const rated = rt.trustedFindings(path);
         const updated = await updateRecentProgress(path, {
           lastPage: Math.max(1, Math.round(page)),
           ...(totalPages > 0 ? { totalPages } : {}),
           findingCount: rated.length,
-          openCount: rated.filter((r) => TRUST_DOUBTFUL.has(r.trust)).length,
+          openCount: rated.filter((r) => rt.TRUST_DOUBTFUL.has(r.trust)).length,
         });
         setRecentFiles(updated);
       } catch {
@@ -371,14 +361,28 @@ export function useWorkbench(): Workbench {
     return () => window.clearTimeout(timer);
   }, [previewPage, phase, recordProgress]);
 
+  // Subscribed once a document is open: the record's store is part of the runtime (47.0).
+  const anyDocument = document !== null;
   useEffect(() => {
+    if (!anyDocument) return;
     const bump = (path: string) => {
       const doc = documentRef.current;
       if (!doc || doc.path !== path) return;
       void recordProgress(path, previewPageRef.current, doc.totalPages);
     };
-    return subscribeFindings(bump);
-  }, [recordProgress]);
+    let unsubscribe: (() => void) | null = null;
+    let disposed = false;
+    void loadDocumentRuntime().then(
+      (rt) => {
+        if (!disposed) unsubscribe = rt.subscribeFindings(bump);
+      },
+      () => {},
+    );
+    return () => {
+      disposed = true;
+      unsubscribe?.();
+    };
+  }, [anyDocument, recordProgress]);
 
   const switchDocument = useCallback(
     async (path: string, options?: SwitchOptions) => {
@@ -457,9 +461,11 @@ export function useWorkbench(): Workbench {
             return;
           }
         }
-        if (prev) {
+        // A previous document means the runtime has loaded: it was open.
+        const rt = documentRuntime();
+        if (prev && rt) {
           if (!scopeRef.current) {
-            scopeRef.current = createDocumentScope(prev.path);
+            scopeRef.current = rt.createDocumentScope(prev.path);
           }
           if (!docCache.get(prev.path)) {
             docCache.set?.(prev);
@@ -468,10 +474,10 @@ export function useWorkbench(): Workbench {
             // What the reload tore down before it failed (v31 R-08): the OCR
             // pages, the background reading and the PDF
             // render, which now reads the snapshot the restored text is from.
-            if (prev.identity) void restoreOcr(prev.path, prev.identity, prev.stamp);
-            pinPdfSnapshot(prev.path, prev.stamp);
-            clearPdfCache(prev.path);
-            scheduleIndex(docCache.get(prev.path) ?? prev);
+            if (prev.identity) void rt.restoreOcr(prev.path, prev.identity, prev.stamp);
+            rt.pinPdfSnapshot(prev.path, prev.stamp);
+            rt.clearPdfCache(prev.path);
+            rt.scheduleIndex(docCache.get(prev.path) ?? prev);
           }
           notifiedStampRef.current = prevStamp;
           setPreviewPage(prevPage);
@@ -499,7 +505,7 @@ export function useWorkbench(): Workbench {
         // Nothing to keep is never written over what is stored: a chat that failed to read shows as empty,
         // and clearing one removes it on its own path (v31.2).
         if (messagesToSave.length > 0) {
-          savePrevPromise = saveChat(prevPath, messagesToSave, prev?.identity).catch((e) => {
+          savePrevPromise = saveChatLazily(prevPath, messagesToSave, prev?.identity).catch((e) => {
             if (import.meta.env.DEV) console.warn("[session] save chat on switch failed", e);
           });
         }
@@ -509,17 +515,22 @@ export function useWorkbench(): Workbench {
       // Start warming the PreviewPane chunk in parallel with preflight/open so
       // first document open pays zero lazy-chunk waterfall after `loadDocument` (29.0).
       void PreviewPane.preload().catch(() => {});
+      void Workspace.preload().catch(() => {});
+      // The document code too (47.0): usually already fetched while the app sat idle.
+      const runtimePromise = loadDocumentRuntime();
+      runtimePromise.catch(() => {});
 
       // Evict cached PDF proxy, OCR/indexing state, and runs BEFORE in-place reload so
       // `getPdfOutline`, `restoreOcr`, and `scheduleIndex` never read pre-edit state (28.0 / 30.0).
-      if (wasReload) {
-        cancelIndex(path);
-        forgetOcr(path);
-        forgetFigureText(path);
+      const reloadRt = wasReload ? documentRuntime() : null;
+      if (reloadRt) {
+        reloadRt.cancelIndex(path);
+        reloadRt.forgetOcr(path);
+        reloadRt.forgetFigureText(path);
         clearDocumentIndexState(path);
         forgetIndexIdentity(path);
         clearSearchFoldCache();
-        clearPdfCache(path);
+        reloadRt.clearPdfCache(path);
       }
 
       const rememberedPage = options?.forceReload
@@ -528,17 +539,18 @@ export function useWorkbench(): Workbench {
 
       type PreflightStores = {
         messages: PageWiseUIMessage[];
-        findings: Awaited<ReturnType<typeof loadFindings>> | null;
+        findings: Awaited<ReturnType<DocumentRuntime["loadFindings"]>> | null;
       };
       let earlyStoresPromise: Promise<PreflightStores> | null = null;
 
       try {
+        const rt = await runtimePromise;
         if (controller.signal.aborted) {
           const err = new Error("Document open aborted");
           err.name = "AbortError";
           throw err;
         }
-        const staged = await loadDocument(
+        const staged = await rt.loadDocument(
           path,
           (p) => {
             if (epochRef.current === myEpoch) setProgress(p);
@@ -553,14 +565,14 @@ export function useWorkbench(): Workbench {
             onPreflight: ({ stamp, identity }) => {
               if (wasReload) return;
               earlyStoresPromise = Promise.all([
-                loadChat(path, identity)
+                rt.loadChat(path, identity)
                   .then((m) => m as PageWiseUIMessage[])
                   .catch((e) => {
                     if (import.meta.env.DEV) console.warn("[session] chat history load failed", e);
                     return [] as PageWiseUIMessage[];
                   }),
-                loadMarks(path, identity, stamp).then((m) => (void restoreEvidence(path), m), () => []),
-                loadFindings(path, identity).then((f) => (void restoreEvidence(path), f), () => []),
+                rt.loadMarks(path, identity, stamp).then((m) => (void rt.restoreEvidence(path), m), () => []),
+                rt.loadFindings(path, identity).then((f) => (void rt.restoreEvidence(path), f), () => []),
               ]).then(([messages, , findings]) => ({ messages, findings }));
             },
             onFastShell: (fastDoc) => {
@@ -576,8 +588,8 @@ export function useWorkbench(): Workbench {
               if (prev && unlockedPathsRef.current.has(prev.path)) return;
               fastShellMounted = true;
               scopeRef.current?.dispose();
-              scopeRef.current = createDocumentScope(fastDoc.path);
-              const committedFast = commitLoadedDocument(fastDoc, { deferScheduleIndex: true });
+              scopeRef.current = rt.createDocumentScope(fastDoc.path);
+              const committedFast = rt.commitLoadedDocument(fastDoc, { deferScheduleIndex: true });
               notifiedStampRef.current = committedFast.stamp ?? null;
               const resumeFast =
                 rememberedPage > 1 && rememberedPage <= committedFast.totalPages
@@ -596,7 +608,7 @@ export function useWorkbench(): Workbench {
         if (epochRef.current !== myEpoch) return;
 
         let messages: PageWiseUIMessage[] = messagesToSave;
-        let preloadedFindings: Awaited<ReturnType<typeof loadFindings>> | null = null;
+        let preloadedFindings: Awaited<ReturnType<DocumentRuntime["loadFindings"]>> | null = null;
         if (!isSilentHotReload) {
           messages = [];
           if (earlyStoresPromise) {
@@ -605,7 +617,7 @@ export function useWorkbench(): Workbench {
             preloadedFindings = resolved.findings;
           } else {
             try {
-              messages = (await loadChat(path, staged.identity)) as PageWiseUIMessage[];
+              messages = (await rt.loadChat(path, staged.identity)) as PageWiseUIMessage[];
             } catch (e) {
               if (import.meta.env.DEV) console.warn("[session] chat history load failed", e);
             }
@@ -626,26 +638,26 @@ export function useWorkbench(): Workbench {
           scopeRef.current = null;
         }
 
-        const doc = commitLoadedDocument(staged, { deferScheduleIndex: true });
+        const doc = rt.commitLoadedDocument(staged, { deferScheduleIndex: true });
         notifiedStampRef.current = doc.stamp ?? null;
         pendingExternalStampRef.current = null;
         if (!fastShellMounted && !scopeRef.current) {
-          scopeRef.current = createDocumentScope(doc.path);
+          scopeRef.current = rt.createDocumentScope(doc.path);
         }
         const findings =
           preloadedFindings ??
           (
             await Promise.all([
-              loadMarks(doc.path, doc.identity, doc.stamp).then((m) => (void restoreEvidence(doc.path), m)),
-              loadFindings(doc.path, doc.identity).then((f) => (void restoreEvidence(doc.path), f)),
+              rt.loadMarks(doc.path, doc.identity, doc.stamp).then((m) => (void rt.restoreEvidence(doc.path), m)),
+              rt.loadFindings(doc.path, doc.identity).then((f) => (void rt.restoreEvidence(doc.path), f)),
             ])
           )[1];
         // Seeded once per sample fingerprint, not whenever its record is empty:
         // a reader who deleted the seeds must not see them return (v42.1).
         const seeded = findings.length === 0
-          ? seedSampleFindings(doc.path, doc.stamp ?? "", locale, doc.pages, doc.identity).catch(() => 0)
+          ? rt.seedSampleFindings(doc.path, doc.stamp ?? "", locale, doc.pages, doc.identity).catch(() => 0)
           : Promise.resolve(0);
-        void seeded.then(() => prewarmPlacements(doc.path, getFindings(doc.path)));
+        void seeded.then(() => rt.prewarmPlacements(doc.path, rt.getFindings(doc.path)));
         if (!isSilentHotReload) {
           chatHydrateRef.current = { path: doc.path, messages };
           setChatHydrateNonce((n) => n + 1);
@@ -672,7 +684,7 @@ export function useWorkbench(): Workbench {
         const startSweep = () => {
           if (epochRef.current !== myEpoch) return;
           const liveDoc = docCache.get(doc.path) ?? doc;
-          scheduleIndex(liveDoc, { startPage: resumeAt });
+          rt.scheduleIndex(liveDoc, { startPage: resumeAt });
         };
         if (typeof window !== "undefined" && typeof window.requestAnimationFrame === "function") {
           window.requestAnimationFrame(() => {
@@ -769,7 +781,7 @@ export function useWorkbench(): Workbench {
       const targetPath = passwordTarget.path;
       setPasswordTarget({ path: targetPath, wrongPassword: false, submitting: true });
       try {
-        clearPdfCache(targetPath);
+        (await loadDocumentRuntime()).clearPdfCache(targetPath);
         await invokeCmd<void>("unlock_pdf_cmd", { path: targetPath, password });
         unlockedPathsRef.current.add(targetPath);
         setPasswordTarget(null);
@@ -951,7 +963,9 @@ export function useWorkbench(): Workbench {
   const reindex = useCallback(() => {
     const path = documentRef.current?.path;
     if (!path) return;
-    const pages = reindexDocument(path);
+    const rt = documentRuntime();
+    if (!rt) return;
+    const pages = rt.reindexDocument(path);
     if (pages === 0) {
       showToast(t("toast.reindexNothingToDo"), "default");
       return;
@@ -975,7 +989,7 @@ export function useWorkbench(): Workbench {
     }
     agent.messages.clear();
     setHasConversation(false);
-    await clearChatFile(doc.path);
+    await (await loadDocumentRuntime()).clearChat(doc.path);
   }, [agent]);
 
   const revealAction = useCallback(
@@ -1022,13 +1036,14 @@ export function useWorkbench(): Workbench {
     async (options: { includeText?: boolean } = {}): Promise<ExportOutcome> => {
       const doc = documentRef.current;
       if (!doc) return "unavailable";
+      const rt = await loadDocumentRuntime();
       // Prewarm finding anchors BEFORE snapshotting `trustedFindings`: background
       // PDF annotation loading clears `placementCache`, and `checkCitation` does
       // not populate `placementCache` (41.0).
       const [, { briefToMarkdown, BRIEF_LABELS_EN, BRIEF_LABELS_ZH }, { documentToMarkdown, marksToMarkdown }, { saveMarkdownFileWithPath }] =
         await Promise.all([
           Promise.race([
-            prewarmPlacements(doc.path, getFindings(doc.path)),
+            rt.prewarmPlacements(doc.path, rt.getFindings(doc.path)),
             new Promise((resolve) => setTimeout(resolve, EXPORT_CHECK_WAIT_MS)),
           ]),
           import("../lib/export-brief"),
@@ -1037,10 +1052,10 @@ export function useWorkbench(): Workbench {
         ]);
       // The document text is read once extraction has finished (47.0); a switch to
       // another document, or a reload, while this waited ends the export.
-      if (options.includeText) await waitForDocumentExtraction(doc.path);
+      if (options.includeText) await rt.waitForDocumentExtraction(doc.path);
       const now = documentRef.current;
       if (!now || now.path !== doc.path || (now.stamp ?? "") !== (doc.stamp ?? "")) return "unavailable";
-      const entries = trustedFindings(doc.path).filter((e) => e.trust !== "retracted");
+      const entries = rt.trustedFindings(doc.path).filter((e) => e.trust !== "retracted");
       const parts: string[] = [];
       if (entries.length > 0) {
         parts.push(briefToMarkdown(doc, entries, locale === "zh-CN" ? BRIEF_LABELS_ZH : BRIEF_LABELS_EN).trimEnd());
@@ -1082,16 +1097,17 @@ export function useWorkbench(): Workbench {
     };
     const snapshotStamp = doc.stamp ?? "";
     try {
+      const rt = await loadDocumentRuntime();
       // Re-resolve any cleared or un-prewarmed finding anchors before filtering `WRITABLE` (41.0).
       const [, { evidenceAnnotations, saveAnnotatedPdfWithPath }] = await Promise.all([
         Promise.race([
-          prewarmPlacements(doc.path, getFindings(doc.path)),
+          rt.prewarmPlacements(doc.path, rt.getFindings(doc.path)),
           new Promise((resolve) => setTimeout(resolve, EXPORT_CHECK_WAIT_MS)),
         ]),
         import("../lib/export-annotated"),
       ]);
-      const entries = trustedFindings(doc.path);
-      const annotations = await evidenceAnnotations(doc.path, snapshotStamp, entries, getMarks(doc.path), labels);
+      const entries = rt.trustedFindings(doc.path);
+      const annotations = await evidenceAnnotations(doc.path, snapshotStamp, entries, rt.getMarks(doc.path), labels);
       if (annotations.length === 0) {
         showToast(t("toast.annotatedNothing"), "error");
         return "nothing";

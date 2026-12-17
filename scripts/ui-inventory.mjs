@@ -392,7 +392,7 @@ const results = {
   "the zoom reads out as a percentage in the header": /^\d+%$/.test((zoomReadout ?? "").trim()),
   "one export command in the palette": paletteExports === 1,
   "the export dialog offers three": dialogChoices === 3,
-  "settings: at most 12 rows": settingsRows <= 12,
+  "settings: at most 9 rows": settingsRows <= 9,
   "settings: the Models card is on the page": assistantGroup >= 1,
   "settings: no catch-all Advanced row": advancedRows === 0,
   "settings: the connection row names its address and key state": /harness\.invalid\/v1 · Key saved/.test(connectionHint ?? ""),

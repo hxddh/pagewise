@@ -3,8 +3,7 @@ import type { UIMessage } from "ai";
 import { useI18n } from "../i18n";
 import type { CommandItem } from "../lib/commands";
 import { requestOpenDocSearch } from "../lib/events";
-import { visibleText } from "../lib/conversation-search";
-import { keepPagesFor } from "../lib/keep-pages";
+import { lazyModule, useLazyModule } from "./useLazyModule";
 
 /**
  * `keepAnswer`, loading the verification engine it runs on first use rather
@@ -46,20 +45,12 @@ interface UseAppCommandsOptions {
   onKept?: (count: number) => void;
 }
 
-/** The last message, if it is a settled answer citing a page here; an unanswered question has none. */
-export function latestKeepableAnswer(
-  messages: UIMessage[],
-  busy: boolean,
-  totalPages: number,
-): { messageId: string; markdown: string; parts: UIMessage["parts"] } | null {
-  if (busy) return null;
-  const last = messages[messages.length - 1];
-  if (!last || last.role !== "assistant") return null;
-  const markdown = visibleText(last).trim();
-  if (!markdown) return null;
-  // The same pages the panel's Keep anchors to (keep-answer.ts): cited, read or looked at.
-  return keepPagesFor(markdown, last.parts, totalPages).length > 0 ? { messageId: last.id, markdown, parts: last.parts } : null;
-}
+/**
+ * Whether the last answer can be kept reads its visible text and the pages it
+ * cites (47.0): that code is the citation-fix pass and the keep-page rules,
+ * which a window without a conversation has no use for at boot.
+ */
+const keepableAnswer = lazyModule(() => import("../lib/keepable-answer"));
 
 function wrapRun(id: string, run: () => void | Promise<void>): () => void | Promise<void> {
   return () => {
@@ -88,9 +79,11 @@ export function useAppCommands({
   const { t } = useI18n();
   const [paletteOpen, setPaletteOpen] = useState(false);
   const mod = modKey();
+  const keepable = useLazyModule(keepableAnswer, Boolean(activeDocPath) && messages.length > 0);
   const latest = useMemo(
-    () => (activeDocName && activeDocPath ? latestKeepableAnswer(messages, busy, totalPages) : null),
-    [activeDocName, activeDocPath, messages, busy, totalPages],
+    () =>
+      activeDocName && activeDocPath && keepable ? keepable.latestKeepableAnswer(messages, busy, totalPages) : null,
+    [activeDocName, activeDocPath, keepable, messages, busy, totalPages],
   );
 
   // Every row of ⋯ is here too (39.0), so the palette is the one place that has everything:

@@ -99,3 +99,12 @@ export function useTheme(): ThemeContextValue {
   if (!ctx) throw new Error("useTheme must be used within ThemeProvider");
   return ctx;
 }
+
+/**
+ * The theme where there is one: a surface drawn both in the app and alone (the
+ * workspace header's zoom menu, which has the page tone since 47.0) leaves out
+ * what needs it rather than failing without a provider.
+ */
+export function useThemeIfProvided(): ThemeContextValue | null {
+  return useContext(ThemeContext);
+}
