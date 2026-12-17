@@ -24,7 +24,7 @@ import { usePdfViewer } from "./usePdfViewer";
 import { useAskSelection, type AskSelection } from "./useAskSelection";
 import { popupMenu, type PopupMenuItem } from "../../lib/native-popup-menu";
 import { requestOpenDocSearch } from "../../lib/events";
-import { selectionQuote } from "./selection-quote";
+import { selectionCopyText, selectionQuote } from "./selection-quote";
 import { SearchHighlight } from "./SearchHighlight";
 import { LinkLayer } from "./LinkLayer";
 import { AnnotationLayer } from "./AnnotationLayer";
@@ -500,13 +500,20 @@ function PreviewPaneInner({
     const run = quoteRun.current;
     clearAskSel();
     window.getSelection()?.removeAllRanges();
-    void selectionQuote(doc.path, selPage, rawText, selectionRect, box, selPages).then(
+    void selectionCopyText(doc.path, selPage, rawText, selectionRect, box, selPages).then(
       async (resolved) => {
         if (quoteRun.current !== run) return;
-        const quote = (resolved || rawText).trim();
+        const quote = (resolved.text || rawText).trim();
         if (!quote) return;
         const shortName = doc.name.replace(/\.pdf$/i, "");
-        const formatted = `“${quote}” (${shortName}, ${t("preview.pageHit", { page: selPage })})`;
+        const source = `(${shortName}, ${t("preview.pageHit", { page: selPage })})`;
+        // A table is copied as a block with its source under it; quotation marks around rows would be pasted into cells.
+        const formatted =
+          resolved.structured === "table"
+            ? `${quote}\n\n${source}`
+            : resolved.structured === "latex"
+              ? `${quote} ${source}`
+              : `“${quote}” ${source}`;
         try {
           await navigator.clipboard.writeText(formatted);
           showToast(t("toast.citationCopied"), "default");
@@ -516,6 +523,15 @@ function PreviewPaneInner({
       },
     );
   }, [askSel, clearAskSel, doc.name, doc.path, showToast, t]);
+
+  // The menu's Copy (47.0): a table or a formula under the selection is copied as the extractor read it,
+  // whole — the text layer runs a table's cells together. Anything else is the selected words.
+  const copySelection = (target: AskSelection) => {
+    const fallback = target.text ?? "";
+    void selectionCopyText(doc.path, target.page, fallback, target.rect, target.pageBox, target.pages)
+      .then((resolved) => navigator.clipboard.writeText(resolved.structured ? resolved.text : fallback))
+      .catch(() => showToast(t("toast.copyFailed"), "error"));
+  };
 
   useEffect(() => {
     if (!askSel) return;
@@ -1073,9 +1089,7 @@ function PreviewPaneInner({
             id: "copy",
             label: t("agent.copy"),
             accelerator: "CmdOrCtrl+C",
-            run: () => {
-              void navigator.clipboard?.writeText(sel.text ?? "").catch(() => showToast(t("toast.copyFailed"), "error"));
-            },
+            run: () => copySelection(sel),
           },
           { id: "copy-cite", label: t("commands.copyCitation"), accelerator: "CmdOrCtrl+Shift+C", run: () => copySelectionCitation(sel) },
         ]

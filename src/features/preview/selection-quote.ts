@@ -83,14 +83,22 @@ function sliceEnvelope(rects: readonly ClientRect[]): ClientRect | null {
   return width > 0 && height > 0 ? { left, top, width, height } : null;
 }
 
-export async function selectionQuote(
+/** What a selection reads as: the structured text under it, uncapped, or the text layer's own words. */
+export interface SelectionText {
+  text: string;
+  /** A table or a formula was read under the selection (on any of its pages). */
+  structured: "table" | "latex" | null;
+}
+
+async function resolveSelection(
   path: string,
   page: number,
   domText: string,
   selection: ClientRect,
   pageBox: ClientRect | null,
   pages?: PageSelectionSlice[],
-): Promise<string> {
+): Promise<SelectionText> {
+  const plain: SelectionText = { text: domText, structured: null };
   if (pages && pages.length > 1) {
     try {
       const parts = await Promise.all(
@@ -102,29 +110,63 @@ export async function selectionQuote(
           if (rect.width <= 0 || rect.height <= 0) return null;
           // A page's own selected words unless its region holds a table or a formula (v31.4): its
           // region text carries the envelope's extra words and the extractor's markup, and is empty on a scan.
-          return structuredQuote(await extractRegion(path, slice.page, rect))?.value ?? null;
+          return structuredQuote(await extractRegion(path, slice.page, rect));
         }),
       );
       if (parts.some((p) => p !== null)) {
-        const joined = parts.map((p, i) => p ?? pages[i]!.text?.trim() ?? "").filter(Boolean).join("\n\n").trim();
-        if (joined) return truncate(joined);
+        const joined = parts
+          .map((p, i) => p?.value ?? pages[i]!.text?.trim() ?? "")
+          .filter(Boolean)
+          .join("\n\n")
+          .trim();
+        const kind = parts.some((p) => p?.kind === "table") ? "table" : "latex";
+        if (joined) return { text: joined, structured: kind };
       }
-      return truncate(domText);
+      return plain;
     } catch {
-      return truncate(domText);
+      return plain;
     }
   }
 
-  if (!pageBox || pageBox.width <= 0 || docCache.get(path)?.kind === "image") return truncate(domText);
+  if (!pageBox || pageBox.width <= 0 || docCache.get(path)?.kind === "image") return plain;
   try {
     const geometry = await getPageGeometry(path, page);
     const rect = clientRectToPageRect(selection, pageBox, geometry);
-    if (rect.width <= 0 || rect.height <= 0) return truncate(domText);
+    if (rect.width <= 0 || rect.height <= 0) return plain;
 
     // A table or reconstructed LaTeX formula is worth quoting verbatim; plain
     // prose is not obviously better than what the user visibly selected.
-    return truncate(structuredQuote(await extractRegion(path, page, rect))?.value ?? domText);
+    const structured = structuredQuote(await extractRegion(path, page, rect));
+    return structured ? { text: structured.value, structured: structured.kind } : plain;
   } catch {
-    return truncate(domText);
+    return plain;
   }
+}
+
+/** The selection as a quote for the composer: capped, so a large selection cannot flood it. */
+export async function selectionQuote(
+  path: string,
+  page: number,
+  domText: string,
+  selection: ClientRect,
+  pageBox: ClientRect | null,
+  pages?: PageSelectionSlice[],
+): Promise<string> {
+  return truncate((await resolveSelection(path, page, domText, selection, pageBox, pages)).text);
+}
+
+/**
+ * The selection as the clipboard gets it (47.0): whole. A table copied through
+ * Copy or Copy with citation used to stop at 500 characters, mid-row, with an
+ * ellipsis — a table that no longer adds up. The cap is for the composer.
+ */
+export function selectionCopyText(
+  path: string,
+  page: number,
+  domText: string,
+  selection: ClientRect,
+  pageBox: ClientRect | null,
+  pages?: PageSelectionSlice[],
+): Promise<SelectionText> {
+  return resolveSelection(path, page, domText, selection, pageBox, pages);
 }

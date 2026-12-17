@@ -260,3 +260,22 @@ describe("the read budget counts at the measured token scale (42.x)", () => {
     expect(scaled.used).toBeCloseTo(plain.used * 2, 5);
   });
 });
+
+describe("a table over a page break (47.0)", () => {
+  const P11 = "Segment results\n| Region | 2023 | 2024 |\n| --- | --- | --- |\n| North | 120 | 131 |\n| South | 98 | 104 |";
+  const P12 = "| East | 77 | 81 |\n| West | 65 | 70 |\n\nThe figures exclude discontinued operations.".padEnd(120, " ");
+
+  it("gives the continued page the header of the table it continues, when that page was not read with it", async () => {
+    load([{ page: 1, text: "Contents".padEnd(120, " ") }, { page: 2, text: P11 }, { page: 3, text: P12 }]);
+    const out = await run("read", { pages: 3 });
+    expect(out.pages[0].continuesTable).toEqual({ from: 2, header: "| Region | 2023 | 2024 |\n| --- | --- | --- |" });
+    const value = (readToModelOutput({ output: out }) as { value: string }).value;
+    expect(value).toContain("(The table at the top continues from page 2; its header there:)\n| Region | 2023 | 2024 |");
+  });
+
+  it("adds nothing when the page before was read in the same call", async () => {
+    load([{ page: 1, text: "Contents".padEnd(120, " ") }, { page: 2, text: P11 }, { page: 3, text: P12 }]);
+    const out = await run("read", { pages: "2-3" });
+    expect(out.pages.map((p: { continuesTable?: unknown }) => p.continuesTable)).toEqual([undefined, undefined]);
+  });
+});
