@@ -4,18 +4,16 @@ import { useTheme } from "../../hooks/useTheme";
 import {
   AGENT_SCAN_PAGE_CHOICES,
   AUTO_INDEX_PAGE_CHOICES,
-  PAGE_TONES,
   READING_SCALE_CHOICES,
   applyReadingScale,
   loadPreferences,
   patchPreferences,
   type LocaleMode,
-  type PageTone,
 } from "../../lib/preferences";
 import { setAgentScanCap, setAutoIndexCap } from "../../document/index-queue";
 import { configureOcr } from "../../lib/ocr/ocr-service";
 import { AssistantSettings } from "./AssistantSettings";
-import { PageTextCacheRow } from "./PageTextCacheRow";
+import { PageTextCacheNote } from "./PageTextCacheNote";
 import { PillRow } from "./PillRow";
 
 /**
@@ -56,11 +54,6 @@ function cloudReadingLabel(step: number, pages: number, t: (key: string, vars?: 
   return t("settings.autoScanUpTo", { n: pages });
 }
 
-const PAGE_TONE_LABEL = {
-  white: "settings.pageToneWhite",
-  warm: "settings.pageToneWarm",
-  dim: "settings.pageToneDim",
-} as const satisfies Record<PageTone, string>;
 
 export function GeneralSettings({
   onScanAllPages,
@@ -71,7 +64,7 @@ export function GeneralSettings({
   sessionOnlyKeys = false,
 }: GeneralSettingsProps) {
   const { t, localeMode, setLocaleMode } = useI18n();
-  const { theme, setTheme, pageTone, setPageTone } = useTheme();
+  const { theme, setTheme } = useTheme();
   const [autoIndexPages, setAutoIndexPages] = useState<number | null>(null);
   const [readingScale, setReadingScale] = useState<number | null>(null);
   const [localOcr, setLocalOcr] = useState<boolean | null>(null);
@@ -154,13 +147,6 @@ export function GeneralSettings({
       <section className="settings-card">
         <h4 className="settings-card-title">{t("settings.readingGroup")}</h4>
         <PillRow
-          label={t("settings.pageTone")}
-          hint={t("settings.pageToneHint")}
-          value={pageTone}
-          options={PAGE_TONES.map((tone) => ({ id: tone, label: t(PAGE_TONE_LABEL[tone]) }))}
-          onChange={(id: PageTone) => void setPageTone(id)}
-        />
-        <PillRow
           label={t("settings.readingScale")}
           value={String(readingScale ?? 1)}
           options={READING_SCALE_CHOICES.map((scale) => ({
@@ -196,9 +182,8 @@ export function GeneralSettings({
             label: cloudReadingLabel(step, pages, t),
           }))}
           onChange={(id) => void onCloudReading(Number(id))}
+          note={<PageTextCacheNote />}
         />
-        <div className="settings-card-divider" />
-        <PageTextCacheRow />
       </section>
 
       <AssistantSettings

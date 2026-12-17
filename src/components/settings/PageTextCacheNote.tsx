@@ -9,8 +9,12 @@ import { Button } from "../ui/Button";
  * The text read from pages, and the one action that clears it (37.0: in the
  * Reading group, beside the controls that fill it; it had sat behind the
  * assistant's Advanced disclosure, with a connection it has nothing to do with).
+ *
+ * 47.0: a note under "Reading pages" rather than a row of its own. What it
+ * reports is what that setting (and local OCR) fills, and a title, a hint and a
+ * button of its own made it read as a fourth reading setting.
  */
-export function PageTextCacheRow() {
+export function PageTextCacheNote() {
   const { t } = useI18n();
   const [cacheStats, setCacheStats] = useState<IndexCacheStats | null>(null);
   const [ocrStats, setOcrStats] = useState<{ bytes: number; docs: number } | null>(null);
@@ -51,29 +55,23 @@ export function PageTextCacheRow() {
       .finally(() => setClearingCache(false));
   }
 
+  const empty = cacheStats !== null && ocrStats !== null && cacheStats.pages === 0 && ocrStats.docs === 0 && mapCount === 0;
   return (
-    <div className="settings-row">
-      <div>
-        <span className="settings-row-title">{t("settings.readPagesCache")}</span>
-        <span className="settings-row-hint">
-          {cacheStats === null || ocrStats === null
-            ? t("settings.scanCacheLoading")
-            : cacheStats.pages === 0 && ocrStats.docs === 0 && mapCount === 0
-              ? t("settings.scanCacheEmpty")
-              : t("settings.readPagesCacheStats", {
-                  docs: Math.max(cacheStats.docs, ocrStats.docs, mapCount),
-                  size: formatChars(cacheStats.chars + ocrStats.bytes),
-                })}
-        </span>
-      </div>
-      <Button
-        variant="ghost" size="md"
-        disabled={clearingCache || !cacheStats || !ocrStats || (cacheStats.pages === 0 && ocrStats.docs === 0 && mapCount === 0)}
-        onClick={() => void onClearCache()}
-      >
-        {clearingCache ? t("settings.scanCacheClearing") : t("settings.scanCacheClear")}
-      </Button>
-    </div>
+    <span className="settings-row-hint settings-cache-note">
+      {cacheStats === null || ocrStats === null
+        ? t("settings.scanCacheLoading")
+        : empty
+          ? t("settings.scanCacheEmpty")
+          : t("settings.readPagesCacheStats", {
+              docs: Math.max(cacheStats.docs, ocrStats.docs, mapCount),
+              size: formatChars(cacheStats.chars + ocrStats.bytes),
+            })}
+      {!empty && cacheStats !== null && ocrStats !== null && (
+        <Button variant="ghost" size="sm" disabled={clearingCache} onClick={() => void onClearCache()}>
+          {clearingCache ? t("settings.scanCacheClearing") : t("settings.scanCacheClear")}
+        </Button>
+      )}
+    </span>
   );
 }
 

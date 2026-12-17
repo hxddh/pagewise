@@ -109,11 +109,14 @@ reasoning rules as every other call.
   screen says scans will be read on this computer only, and offers to add a
   connection that can.
 - **Settings → Models**: the three roles (connection · model, a searchable
-  list labelled with capabilities; unusable models greyed with the reason),
-  the assistant's thinking level (auto or the model's own levels) and answer
-  length (only when supported), and the connections (base URL, key state,
+  list labelled with capabilities; unusable models greyed with the reason —
+  since 47.0 Scans and Quick tasks are one line under the Assistant until its
+  Change is pressed, and an unusable binding still says so), the assistant's
+  thinking level (auto or the model's own levels), and the connections (base URL, key state,
   test; headers and declared capabilities for OpenAI-compatible). Opening a
-  connection changes nothing.
+  connection changes nothing. Answer length has no control since 47.0: a
+  value stored before then still goes with each request where the model
+  takes it, and survives a change of assistant model.
 - **Each answer's footer**: the model that answered, tokens in and out (cache
   reads and reasoning tokens apart), a note when the answer was cut off
   (`finishReason: "length"`) or a setting was ignored (`unsupported` warning).

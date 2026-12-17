@@ -16,15 +16,20 @@ Each round of work takes a new major number: v23 is 23.0.0. The v22 round was th
 - The assistant's own marks on a page (`show`) are no longer counted as page text when the conversation is compacted.
 - A large PDF whose piece-by-piece read stops answering is read whole after 30 s instead of waiting forever. A piece that arrives after the document was closed is dropped.
 
+### Settings
+- Settings shows 9 rows instead of 14. The page tone (White, Warm, Dim) is in the zoom menu with the page sizes, where its effect is seen as it is chosen. How much text has been read from pages, and its Clear, is a note under "Reading pages". Scans and Quick tasks are one line under the Assistant until its Change is pressed; a scan or quick model that cannot work still says so. Answer length has no control: a length chosen before keeps applying where the model takes it.
+
 ### Native
 - The page's right-click menu is the system's own menu (NSMenu on macOS, the Windows and GTK menus elsewhere), with its look, keyboard handling and screen-edge placement, and the keys for Copy, Copy with citation, Fit width and Search shown in it.
 - On a Mac, the window's title bar has the open file's proxy icon: drag it, or ⌘-click the title for the folders it is in.
 - Right-click the file name in the header for **Show in Finder** (**Show in Folder** on Windows and Linux) and **Copy Path**. The file is shown only if it is the document you opened.
 
 ### Speed
+- The window starts with less code: 444 KiB of script instead of 641 KiB (−31%). The welcome screen no longer loads the document's code — the PDF engine, OCR, the record, the marks, the background reading and the conversation store — or the open document's two columns. They are fetched once the app is idle, or as you pick a file if that comes first.
 - More of the reading panels (the record, the citation tally, search, the composer, the model picker and connection settings) are optimized by the React Compiler. Before, a pattern in each of them made the compiler skip the whole component.
 
 ### Development
+- `check-bundle` reads the cold-boot entries from `index.html`. It matched chunk names, so a chunk whose first module was named `index…` (`index-queue-*`) was taken for an entry.
 - The evaluation's Rust build (`eval/extract`) runs its unit tests in CI; one had been failing on its fixture path.
 - AI SDK 7.1.10 (OpenAI 4.0.138, OpenAI-compatible 3.0.107, DeepSeek 3.0.100, React 4.0.206), Tauri 2.13.1 (build 2.8.1, CLI 2.13.1), Vite 8.4.4, lucide-react 1.94.0, jsdom 31.3.0. The Tauri update drops a dozen crates from the dependency tree. Vite 8.4.4 put its preload helper in the AI SDK's chunk, which would have loaded the SDK at startup; the helper now has its own chunk.
 
