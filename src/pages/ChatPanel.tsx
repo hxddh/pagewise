@@ -300,7 +300,7 @@ export const ChatPanel = memo(function ChatPanel(
       if (opts?.checklist && doc) {
         const last = messageList.at(-1);
         const steered = busy && !session.chatLoading && last?.role === "assistant";
-        claimChecklistRun(doc.path, { at: Date.now(), into: steered ? last.id : undefined, prompt: text });
+        claimChecklistRun(doc.path, { at: Date.now(), into: steered ? last.id : undefined, prompt: text, after: last?.id });
       }
       void sendOrQueue(text);
     },

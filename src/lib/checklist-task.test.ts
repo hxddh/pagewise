@@ -114,6 +114,19 @@ describe("a checklist run as a task (46.0)", () => {
     endChecklistTask("/d.pdf");
   });
 
+  it("the same checklist run again does not take the last run's answer (Codex on #247)", () => {
+    startChecklistTask("/d.pdf", playbook, "en");
+    const earlier = [
+      { id: "u1", role: "user", text: "Run the checklist" },
+      { id: "a1", role: "assistant", startedAt: 10 },
+    ];
+    claimChecklistRun("/d.pdf", { at: 100, prompt: "Run the checklist", after: "a1" });
+    expect([...checklistAnswerIds(checklistTask("/d.pdf")!, earlier)]).toEqual([]);
+    const now = [...earlier, { id: "u2", role: "user", text: "Run the checklist" }, { id: "a2", role: "assistant", startedAt: 110 }];
+    expect([...checklistAnswerIds(checklistTask("/d.pdf")!, now)]).toEqual(["a2"]);
+    endChecklistTask("/d.pdf");
+  });
+
   it("leaves an item open while its entry is from an older version of the file", () => {
     const task = startChecklistTask("/d.pdf", playbook, "en");
     const findings = [entry("Term", { stamp: "v1" }), entry("Termination", { stamp: "v2" })];

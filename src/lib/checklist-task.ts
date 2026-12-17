@@ -39,6 +39,8 @@ export interface ChecklistRun {
    * kept no message, and lost a prompt steered in before the answer existed.
    */
   prompt?: string;
+  /** The last message when it was sent: its answer comes after it (the same checklist run again matches nothing earlier). */
+  after?: string;
 }
 
 /** What `checklistAnswerIds` reads of a message. */
@@ -103,13 +105,15 @@ export function checklistAnswerIds(task: ChecklistTask, messages: readonly Check
   let from = 0;
   for (const run of task.runs) {
     const prompt = run.prompt?.trim();
-    if (!prompt) {
+    if (run.into || !prompt) {
       const id = run.into ?? messages.find((m) => m.role === "assistant" && (m.startedAt ?? -1) >= run.at)?.id;
       if (id) ids.add(id);
       continue;
     }
-    // Runs are claimed in order, so each one's prompt is looked for after the last one's.
-    for (let i = from; i < messages.length; i += 1) {
+    // Runs are claimed in order, so each one's prompt is looked for after the last
+    // one's, and after the message that was last when it was sent.
+    const after = run.after ? messages.findIndex((m) => m.id === run.after) : -1;
+    for (let i = Math.max(from, after + 1); i < messages.length; i += 1) {
       const m = messages[i]!;
       if (m.role === "user" && m.text?.trim() === prompt) {
         const answer = messages[i + 1];
