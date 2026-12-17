@@ -2,6 +2,7 @@ import { useEffect, useEffectEvent, useRef } from "react";
 import type { UIMessage } from "ai";
 import {
   checklistAnswerIds,
+  claimChecklistRun,
   checklistProgress,
   checklistTask,
   continuePrompt,
@@ -62,8 +63,19 @@ export function useChecklistRelay({
       failed,
     });
     setChecklistRelay(path, next ?? undefined);
-    if (next) send(continuePrompt(task, progress));
+    if (!next) return;
+    const prompt = continuePrompt(task, progress);
+    // Claimed here, not by whoever sends: the part's answer is the first one after the last message.
+    claimChecklistRun(path, { at: Date.now(), prompt, after: messages.at(-1)?.id });
+    send(prompt);
   });
+  // A relay this hook did not see end — the document was closed mid-part — is
+  // not continued on reopening, which would send without the reader, and is
+  // not left saying "Continuing…" either.
+  const onMount = useEffectEvent(() => {
+    if (path && !busy && checklistTask(path)?.relay) setChecklistRelay(path, undefined);
+  });
+  useEffect(() => onMount(), [path]);
   const wasBusy = useRef(busy);
   useEffect(() => {
     const ended = wasBusy.current && !busy;

@@ -19,7 +19,7 @@ import { requestOpenDocSearch } from "../lib/events";
 import { findingsAreStale } from "../lib/finding-store";
 import { answerReadPages } from "../components/MessageContent";
 import { checklistAnswerIds, claimChecklistRun, type ChecklistTask } from "../lib/checklist-task";
-import { checklistMessage, startChecklistRelay, useChecklistRelay } from "../hooks/useChecklistRelay";
+import { checklistMessage, startChecklistRelay } from "../hooks/useChecklistRelay";
 
 const RecordPanel = lazy(() =>
   import("../components/RecordPanel").then((m) => ({ default: m.RecordPanel })),
@@ -287,26 +287,19 @@ export const ChatPanel = memo(function ChatPanel(
   // A checklist prompt sent while a run streams is steered into it (useChatSend):
   // that answer is the run's. Otherwise the next answer to start is.
   const runRecordPrompt = useCallback(
-    (text: string, opts?: { checklist?: boolean; relayed?: boolean }) => {
+    (text: string, opts?: { checklist?: boolean }) => {
       if (opts?.checklist && doc) {
         const last = messageList.at(-1);
         const steered = busy && !session.chatLoading && last?.role === "assistant";
         claimChecklistRun(doc.path, { at: Date.now(), into: steered ? last.id : undefined, prompt: text, after: last?.id });
-        // The reader's own launch or Continue starts a relay; a part the relay sends continues it.
-        if (!opts.relayed) startChecklistRelay(doc.path, doc.stamp ?? "");
+        // The reader's own launch or Continue starts a relay; the Workspace's
+        // `useChecklistRelay` sends the parts after it, panel open or closed.
+        startChecklistRelay(doc.path, doc.stamp ?? "");
       }
       void sendOrQueue(text);
     },
     [doc, messageList, busy, session.chatLoading, sendOrQueue],
   );
-  useChecklistRelay({
-    path: doc?.path ?? null,
-    stamp: doc?.stamp ?? "",
-    busy,
-    failed: agent.run.error !== undefined,
-    messages: messageList,
-    send: (prompt) => runRecordPrompt(prompt, { checklist: true, relayed: true }),
-  });
 
   return (
     <PageRefContext.Provider value={reveal.onJumpToPage ?? null}>

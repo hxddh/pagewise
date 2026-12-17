@@ -85,6 +85,28 @@ describe("useChecklistRelay (47.0)", () => {
     expect(checklistTask(PATH)!.relay).toEqual({ leg: 2, recordedAtSend: 1 });
   });
 
+  it("claims the part it sends, after the last message, so its answer is counted", () => {
+    const send = vi.fn();
+    launch([], "Check the contract");
+    const messages = [user("u1", "Check the contract"), answer("a1", "stop")];
+    const { rerender } = renderHook((props: { busy: boolean }) =>
+      useChecklistRelay({ path: PATH, stamp: "s", busy: props.busy, failed: false, messages, send }),
+      { initialProps: { busy: true } },
+    );
+    store.findings = [entry("Term")];
+    act(() => rerender({ busy: false }));
+    const runs = checklistTask(PATH)!.runs;
+    expect(runs.at(-1)).toMatchObject({ prompt: send.mock.calls[0]![0], after: "a1" });
+  });
+
+  it("drops a relay it did not see end (the document was closed mid-part) without sending", () => {
+    const send = vi.fn();
+    launch([], "Check the contract");
+    renderHook(() => useChecklistRelay({ path: PATH, stamp: "s", busy: false, failed: false, messages: [], send }));
+    expect(send).not.toHaveBeenCalled();
+    expect(checklistTask(PATH)!.relay).toBeUndefined();
+  });
+
   it("ends the relay when the reader stopped the part, and sends nothing", () => {
     const send = vi.fn();
     launch([], "Check the contract");

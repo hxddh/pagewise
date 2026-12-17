@@ -21,6 +21,7 @@ import { useRevealSettledAnswer } from "../features/preview/reveal-settled-answe
 import type { RevealedCitation } from "../features/preview/CitationHighlight";
 import type { PdfRect } from "../lib/types";
 import type { ChatPanelHandle } from "../pages/ChatPanel";
+import { useChecklistRelay } from "../hooks/useChecklistRelay";
 import type { LoadedDocument } from "../lib/types";
 
 /**
@@ -147,6 +148,22 @@ export function Workspace({
   const agentBusy = agent.run.isBusy();
   const loading = s.document.phase === "switching";
   const assistantOpen = s.assistant.open;
+
+  // A checklist's later parts (47.0). Here, not in ChatPanel: the panel is
+  // unmounted while it is closed, and a part that ends then must still relay.
+  useChecklistRelay({
+    path: doc.path,
+    stamp: doc.stamp ?? "",
+    busy: agent.run.status === "streaming" || agent.run.status === "submitted",
+    failed: agent.run.error !== undefined,
+    messages: agent.messages.list,
+    // The shared send clears the composer; what the reader is typing meanwhile is theirs, not the relay's.
+    send: (prompt) => {
+      const kept = composerDraft;
+      submitMargin(prompt);
+      if (kept.trim()) onComposerDraftChange(kept);
+    },
+  });
 
   const [recordRevision, setRecordRevision] = useState(0);
   const [marginSessionActive, setMarginSessionActive] = useState(false);
