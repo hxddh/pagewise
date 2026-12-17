@@ -24,7 +24,7 @@ import { usePdfViewer } from "./usePdfViewer";
 import { useAskSelection, type AskSelection } from "./useAskSelection";
 import { popupMenu, type PopupMenuItem } from "../../lib/native-popup-menu";
 import { requestOpenDocSearch } from "../../lib/events";
-import { selectionQuote } from "./selection-quote";
+import { selectionCopyText, selectionQuote } from "./selection-quote";
 import { SearchHighlight } from "./SearchHighlight";
 import { LinkLayer } from "./LinkLayer";
 import { AnnotationLayer } from "./AnnotationLayer";
@@ -53,6 +53,10 @@ import { Button } from "../../components/ui/Button";
 import { PreviewToolbar } from "../../components/PreviewToolbar";
 import { ThumbnailSidebar } from "../../components/ThumbnailSidebar";
 import { OutlineSidebar } from "../../components/OutlineSidebar";
+import { OutlineCatalog } from "../../components/OutlineCatalog";
+import { overridesByAnchorPage } from "../../document/knowledge-graph";
+import { useKnowledgeGraph } from "../../hooks/useKnowledgeGraph";
+import { OverrideChip } from "./OverrideChip";
 import { activeHeadingIndex, usableOutline } from "../../lib/outline-nav";
 import { sectionMapFor, subscribeSectionMaps } from "../../lib/section-map-store";
 import { pageSpan } from "../../document/section-map";
@@ -500,13 +504,20 @@ function PreviewPaneInner({
     const run = quoteRun.current;
     clearAskSel();
     window.getSelection()?.removeAllRanges();
-    void selectionQuote(doc.path, selPage, rawText, selectionRect, box, selPages).then(
+    void selectionCopyText(doc.path, selPage, rawText, selectionRect, box, selPages).then(
       async (resolved) => {
         if (quoteRun.current !== run) return;
-        const quote = (resolved || rawText).trim();
+        const quote = (resolved.text || rawText).trim();
         if (!quote) return;
         const shortName = doc.name.replace(/\.pdf$/i, "");
-        const formatted = `“${quote}” (${shortName}, ${t("preview.pageHit", { page: selPage })})`;
+        const source = `(${shortName}, ${t("preview.pageHit", { page: selPage })})`;
+        // A table is copied as a block with its source under it; quotation marks around rows would be pasted into cells.
+        const formatted =
+          resolved.structured === "table"
+            ? `${quote}\n\n${source}`
+            : resolved.structured === "latex"
+              ? `${quote} ${source}`
+              : `“${quote}” ${source}`;
         try {
           await navigator.clipboard.writeText(formatted);
           showToast(t("toast.citationCopied"), "default");
@@ -516,6 +527,15 @@ function PreviewPaneInner({
       },
     );
   }, [askSel, clearAskSel, doc.name, doc.path, showToast, t]);
+
+  // The menu's Copy (47.0): a table or a formula under the selection is copied as the extractor read it,
+  // whole — the text layer runs a table's cells together. Anything else is the selected words.
+  const copySelection = (target: AskSelection) => {
+    const fallback = target.text ?? "";
+    void selectionCopyText(doc.path, target.page, fallback, target.rect, target.pageBox, target.pages)
+      .then((resolved) => navigator.clipboard.writeText(resolved.structured ? resolved.text : fallback))
+      .catch(() => showToast(t("toast.copyFailed"), "error"));
+  };
 
   useEffect(() => {
     if (!askSel) return;
@@ -930,37 +950,53 @@ function PreviewPaneInner({
     ],
   );
 
+  // The document's structure for the reader (47.0): Contents' tables and
+  // definitions, and the margin's override chips. Built in idle time.
+  const knowledge = useKnowledgeGraph(doc.path, doc.pages, doc.outline, doc.kind === "pdf");
+  const sectionOverrides = knowledge ? overridesByAnchorPage(knowledge) : null;
+
   // The margin, one strip per mounted page. Its dots are the three things the
   // page carries beyond its own text — what the reader marked, what the
   // assistant concluded, and which answers talked about it. While the panel is
   // closed the strip is the column (20.0) and the entries carry their words.
   const renderGutter = useCallback(
     (slotPage: number, box: PageMarginBox) => (
-      <PageGutter
-        path={doc.path}
-        page={slotPage}
-        box={box}
-        revision={markRevision}
-        column={marginColumn}
-        citations={citations}
-        notes={notes}
-        totalPages={totalPages}
-        selectedMarkId={selectedMarkId}
-        currentStamp={doc.stamp ?? ""}
-        onCloseMark={() => onSelectMark?.(null)}
-        onFollowUp={onAskAboutSelection}
-        onSelectMark={(target, id) => {
-          jumpWithHistory(target);
-          onSelectMark?.(id);
-        }}
-        onSelectFinding={(id, target) => {
-          jumpWithHistory(target);
-          onSelectFinding?.(id);
-        }}
-        onRevealMessage={onRevealMessage}
-      />
+      <>
+        <PageGutter
+          path={doc.path}
+          page={slotPage}
+          box={box}
+          revision={markRevision}
+          column={marginColumn}
+          citations={citations}
+          notes={notes}
+          totalPages={totalPages}
+          selectedMarkId={selectedMarkId}
+          currentStamp={doc.stamp ?? ""}
+          onCloseMark={() => onSelectMark?.(null)}
+          onFollowUp={onAskAboutSelection}
+          onSelectMark={(target, id) => {
+            jumpWithHistory(target);
+            onSelectMark?.(id);
+          }}
+          onSelectFinding={(id, target) => {
+            jumpWithHistory(target);
+            onSelectFinding?.(id);
+          }}
+          onRevealMessage={onRevealMessage}
+        />
+        {sectionOverrides?.has(slotPage) && (
+          <OverrideChip
+            overrides={sectionOverrides.get(slotPage)!}
+            box={box}
+            column={marginColumn}
+            onJump={jumpWithHistory}
+          />
+        )}
+      </>
     ),
     [
+      sectionOverrides,
       doc.path,
       doc.stamp,
       markRevision,
@@ -1073,9 +1109,7 @@ function PreviewPaneInner({
             id: "copy",
             label: t("agent.copy"),
             accelerator: "CmdOrCtrl+C",
-            run: () => {
-              void navigator.clipboard?.writeText(sel.text ?? "").catch(() => showToast(t("toast.copyFailed"), "error"));
-            },
+            run: () => copySelection(sel),
           },
           { id: "copy-cite", label: t("commands.copyCitation"), accelerator: "CmdOrCtrl+Shift+C", run: () => copySelectionCitation(sel) },
         ]
@@ -1129,14 +1163,17 @@ function PreviewPaneInner({
   const sectionSummaries = new Map((sectionMap ?? []).filter((s) => s.summary).map((s) => [s.from, s.summary]));
   // Derived together, so the two cannot disagree — see `sidebar-tabs.ts` for
   // the two-tabs-selected-at-once bug that is about.
-  const { showOutline } = sidebarTabState(sidebarTab, outline.length > 0);
+  // Contents opens for a document with tables or definitions and no headings too (47.0).
+  const catalogSize = knowledge ? knowledge.tables.length + knowledge.definitions.length : 0;
+  const hasContents = outline.length > 0 || catalogSize > 0;
+  const { showOutline } = sidebarTabState(sidebarTab, hasContents);
   const sidebarTabs = (
     <Tabs
       items={[
         { id: "pages", label: t("preview.pages") },
         // A document without a recovered outline disables this tab rather than
         // offering one that silently falls back to pages.
-        { id: "outline", label: t("preview.outline"), disabled: outline.length === 0 },
+        { id: "outline", label: t("preview.outline"), disabled: !hasContents },
       ]}
       value={sidebarTab}
       onChange={setSidebarTab}
@@ -1163,7 +1200,7 @@ function PreviewPaneInner({
           <Activity> keeps the tree and its state, and pauses its effects. */}
       {thumbsVisible && doc.kind === "pdf" && (
         <>
-          {outline.length > 0 && (
+          {hasContents && (
             <Activity mode={showOutline ? "visible" : "hidden"}>
               <OutlineSidebar
                 outline={outline}
@@ -1171,6 +1208,19 @@ function PreviewPaneInner({
                 currentPage={page}
                 pageLabels={doc.pageLabels}
                 tabs={sidebarTabs}
+                footer={
+                  showOutline && knowledge ? (
+                    <OutlineCatalog
+                      tables={knowledge.tables}
+                      definitions={knowledge.definitions}
+                      pageLabels={doc.pageLabels}
+                      onPageSelect={(target) => {
+                        jumpWithHistory(target);
+                        viewer.focusPreview();
+                      }}
+                    />
+                  ) : null
+                }
                 onPageSelect={(target) => {
                   jumpWithHistory(target);
                   viewer.focusPreview();

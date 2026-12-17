@@ -81,6 +81,11 @@
     "zoomIn": "Zoom in",
     "zoomOut": "Zoom out",
     "pageOf": "Page {{page}} of {{total}}",
+    "catalogTables": "Tables",
+    "catalogDefinitions": "Definitions",
+    "catalogTableOn": "Table, p. {{page}}",
+    "overriddenBy": "Overridden on p. {{pages}}",
+    "overriddenByTitle": "{{target}} is overridden on p. {{page}}",
     "pageHit": "p. {{page}}",
     "pageTitle": "Page {{page}}",
     "pages": "Pages",
@@ -108,6 +113,7 @@
     "stopReading": "Stop reading pages",
     "readPoorly": "Read from a scan ({{confidence}}% sure) — some words may be misread; check the page",
     "searchDocHeading": "This document",
+    "searchDefinitionHeading": "Defined in this document",
     "searchRelatedHeading": "Related pages",
     "searchConversationHeading": "This conversation",
     "previousMatch": "Previous match",
@@ -795,6 +801,8 @@
     "absent": "{{count}} not in the document",
     "open": "Still open: {{items}}",
     "continue": "Continue with {{count}} open item",
-    "continue_plural": "Continue with {{count}} open items"
+    "continue_plural": "Continue with {{count}} open items",
+    "relaying": "Part {{leg}} of up to {{max}} — continues on its own while it finds more",
+    "relayStop": "Stop after this part"
   }
 }

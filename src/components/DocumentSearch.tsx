@@ -5,6 +5,7 @@ import { useI18n } from "../i18n";
 import { MAX_SEARCH_HITS, searchDocumentPages, type SearchHit } from "../lib/document-search";
 import { rankPages, type RankedHit } from "../lib/ranked-search";
 import { searchMessages } from "../lib/conversation-search";
+import { buildKnowledgeGraph, definitionFor, type DefinedTermEntry } from "../document/knowledge-graph";
 import { useSearchScope } from "./SearchScope";
 import { docCache } from "../lib/doc-cache";
 import { MIN_INDEX_CHARS } from "../lib/page-text-merge";
@@ -33,6 +34,7 @@ export function DocumentSearch({ doc, onJumpToPage, onClearHighlight, containerR
   const [query, setQuery] = useState("");
   const [hits, setHits] = useState<SearchHit[]>([]);
   const [relatedHits, setRelatedHits] = useState<RankedHit[]>([]);
+  const [definition, setDefinition] = useState<DefinedTermEntry | null>(null);
   const [messageMatches, setMessageMatches] = useState<ReturnType<typeof searchMessages>>([]);
   const [activeIndex, setActiveIndex] = useState(0);
   const [resultsCollapsed, setResultsCollapsed] = useState(false);
@@ -84,6 +86,7 @@ export function DocumentSearch({ doc, onJumpToPage, onClearHighlight, containerR
     if (!query.trim()) {
       setHits([]);
       setRelatedHits([]);
+      setDefinition(null);
       setMessageMatches([]);
       setActiveIndex(0);
       hasJumpedRef.current = false;
@@ -98,8 +101,11 @@ export function DocumentSearch({ doc, onJumpToPage, onClearHighlight, containerR
       const results = searchDocumentPages(pages, query, MAX_SEARCH_HITS);
       const related = results.length === 0 && query.trim().length >= 2 ? rankPages(pages, query, 5) : [];
       const convHits = scope ? searchMessages(scope.messages, query) : [];
+      // Cached per page array, so this builds once per document state, not per keystroke.
+      const defined = pages.length > 0 ? definitionFor(buildKnowledgeGraph(pages, doc.outline), query) : null;
       if (gen !== searchGenRef.current) return;
       setHits(results);
+      setDefinition(defined);
       setRelatedHits(related);
       setMessageMatches(convHits);
       // Background reading changes a page and the search runs again: the
@@ -122,7 +128,7 @@ export function DocumentSearch({ doc, onJumpToPage, onClearHighlight, containerR
     return () => {
       window.clearTimeout(id);
     };
-  }, [query, doc.path, cacheRevision, scope]);
+  }, [query, doc.path, doc.outline, cacheRevision, scope]);
 
   const totalNavItems = useMemo(
     () => hits.length + (scope && scope.messages.length > 0 ? messageMatches.length : 0),
@@ -320,6 +326,20 @@ export function DocumentSearch({ doc, onJumpToPage, onClearHighlight, containerR
             </EmptyState>
           ) : (
             <>
+              {definition && (
+                <section className="doc-search-section doc-search-definition">
+                  <p className="doc-search-count">{t("preview.searchDefinitionHeading")}</p>
+                  <ListRow
+                    className="doc-search-hit"
+                    onClick={() => {
+                      onJumpToPage(definition.page, definition.term);
+                      setResultsCollapsed(true);
+                    }}
+                    label={<span className="hit-page">{t("preview.pageHit", { page: definition.page })}</span>}
+                    meta={<span className="hit-snippet">{highlightTerms(definition.snippet, definition.term)}</span>}
+                  />
+                </section>
+              )}
               <section className="doc-search-section">
                 <p className="doc-search-count">
                   {t("preview.searchDocHeading")}

@@ -81,6 +81,11 @@
     "zoomIn": "放大",
     "zoomOut": "缩小",
     "pageOf": "第 {{page}} / {{total}} 页",
+    "catalogTables": "表格",
+    "catalogDefinitions": "定义",
+    "catalogTableOn": "第 {{page}} 页的表格",
+    "overriddenBy": "第 {{pages}} 页另有优先规定",
+    "overriddenByTitle": "{{target}} 被第 {{page}} 页的条款优先适用",
     "pageHit": "第 {{page}} 页",
     "pageTitle": "第 {{page}} 页",
     "pages": "页面",
@@ -108,6 +113,7 @@
     "stopReading": "停止读取页面",
     "readPoorly": "从扫描件识别（把握 {{confidence}}%）— 个别文字可能有误，请看原页",
     "searchDocHeading": "本文档",
+    "searchDefinitionHeading": "本文的定义",
     "searchRelatedHeading": "相关页面",
     "searchConversationHeading": "本次会话",
     "previousMatch": "上一处匹配",
@@ -795,6 +801,8 @@
     "absent": "{{count}} 项文档未提及",
     "open": "未完成：{{items}}",
     "continue": "继续剩下的 {{count}} 项",
-    "continue_plural": "继续剩下的 {{count}} 项"
+    "continue_plural": "继续剩下的 {{count}} 项",
+    "relaying": "第 {{leg}} 段，最多 {{max}} 段——有新结论就自动继续",
+    "relayStop": "本段结束后停止"
   }
 }

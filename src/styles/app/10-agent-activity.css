@@ -142,6 +142,37 @@
   flex-wrap: wrap;
 }
 
+/* Tables and definitions under Contents (47.0): folded groups below the tree, a third of the column at most once open. */
+.outline-catalog {
+  flex-shrink: 0;
+  max-height: 40%;
+  overflow-y: auto;
+  border-top: 1px solid var(--border-subtle);
+  padding: var(--space-xs) 0;
+}
+
+/* No headings, only tables or definitions: the groups are the whole of Contents. */
+.outline-sidebar-catalog-only .outline-catalog {
+  flex: 1;
+  max-height: none;
+  border-top: none;
+}
+
+.outline-catalog-summary {
+  display: flex;
+  justify-content: space-between;
+  gap: var(--space-sm);
+  padding: var(--space-sm) var(--space-md);
+  font-size: var(--text-xs);
+  font-weight: 600;
+  color: var(--text-secondary);
+  cursor: default;
+}
+
+.outline-catalog-summary:hover {
+  color: var(--text);
+}
+
 .outline-summary {
   order: 3;
   flex-basis: 100%;

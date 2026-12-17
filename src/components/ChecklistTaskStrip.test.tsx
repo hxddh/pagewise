@@ -10,7 +10,7 @@ vi.mock("../i18n", () => ({
 vi.mock("../lib/finding-store", () => ({ activeFindingsSnapshot: () => findings.list, subscribeFindings: () => () => {} }));
 
 const { ChecklistTaskStrip } = await import("./ChecklistTaskStrip");
-const { startChecklistTask, endChecklistTask } = await import("../lib/checklist-task");
+const { startChecklistTask, endChecklistTask, setChecklistRelay, checklistTask } = await import("../lib/checklist-task");
 
 const playbook = {
   id: "custom",
@@ -61,5 +61,15 @@ describe("the checklist task strip (46.0)", () => {
     act(() => void startChecklistTask("/d.pdf", playbook, "en"));
     rerender(<ChecklistTaskStrip path="/d.pdf" totalPages={3} stamp="" busy pagesRead={() => []} onRunPrompt={() => {}} />);
     expect((screen.getByText(/checklistTask.continue/).closest("button") as HTMLButtonElement).disabled).toBe(true);
+  });
+
+  it("says which part a relayed run is on, and stops relaying when asked (47.0)", () => {
+    act(() => void startChecklistTask("/d.pdf", playbook, "en"));
+    act(() => setChecklistRelay("/d.pdf", { leg: 2, recordedAtSend: 0 }));
+    render(<ChecklistTaskStrip path="/d.pdf" totalPages={3} stamp="" busy pagesRead={() => []} onRunPrompt={() => {}} />);
+    expect(screen.getByRole("status").textContent).toContain('checklistTask.relaying {"leg":2,"max":4}');
+    act(() => void fireEvent.click(screen.getByText("checklistTask.relayStop")));
+    expect(checklistTask("/d.pdf")!.relay).toBeUndefined();
+    expect(screen.queryByRole("status")).toBeNull();
   });
 });

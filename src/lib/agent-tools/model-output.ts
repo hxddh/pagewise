@@ -56,6 +56,10 @@ function renderPages(pages: unknown[]): string[] {
     out.push(pageHeader(raw));
     const caution = hiddenTextCaution(raw.page, raw.hiddenTextChars);
     if (caution) out.push(caution);
+    const cont = raw.continuesTable;
+    if (isObj(cont) && typeof cont.from === "number" && typeof cont.header === "string") {
+      out.push(`(The table at the top continues from page ${cont.from}; its header there:)\n${cont.header}`);
+    }
     if (typeof raw.text === "string" && raw.text.length > 0) out.push(raw.text);
   }
   return out;

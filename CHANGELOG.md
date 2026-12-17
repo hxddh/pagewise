@@ -16,6 +16,16 @@ Each round of work takes a new major number: v23 is 23.0.0. The v22 round was th
 - The assistant's own marks on a page (`show`) are no longer counted as page text when the conversation is compacted.
 - A large PDF whose piece-by-piece read stops answering is read whole after 30 s instead of waiting forever. A piece that arrives after the document was closed is dropped.
 
+### Reading
+- Copy keeps a table a table and an equation its LaTeX. A selection over a table copies its rows as a Markdown table, with no 500-character cut; Copy with citation puts the source line under it instead of wrapping the table in quotes.
+- Contents has two folded groups under the chapters: **Tables**, each with its caption or heading, unit and columns, and **Definitions**, each defined term with the sentence that defines it. Both jump to their page, and a document with no headings gets a Contents tab for them alone. They come from the same on-device index the assistant reads (no model calls) and are built when the page text settles.
+- Search for a defined term — "Material Adverse Effect", “关联方” — and the clause that defines it is shown above the matches.
+- A section that another clause overrides ("Notwithstanding Section 4…", "尽管第5条的规定…") shows it at the foot of its margin: a § beside the page, or "Overridden on p. 31" in the margin column. It jumps to the clause. A clause that gives way to the section ("Subject to Section 4", "以第5条为准") does not count: there the section wins.
+
+### Assistant
+- A table that runs across pages is read as one: when the assistant reads a page that opens with a continued table, it is told the table started on the page before and is given that page's header row.
+- A checklist that stops part-way — the answer ran out of length, not an error — continues on its own, up to four parts, as long as each part recorded something new. The strip shows that it is continuing, with **Stop after this part**.
+
 ### Settings
 - Settings shows 9 rows instead of 14. The page tone (White, Warm, Dim) is in the zoom menu with the page sizes, where its effect is seen as it is chosen. How much text has been read from pages, and its Clear, is a note under "Reading pages". Scans and Quick tasks are one line under the Assistant until its Change is pressed; a scan or quick model that cannot work still says so. Answer length has no control: a length chosen before keeps applying where the model takes it.
 

@@ -9,6 +9,7 @@ import { readToModelOutput } from "../model-output";
 
 import { docCache } from "../../doc-cache";
 import { buildKnowledgeGraph, pageCrossRefHints } from "../../../document/knowledge-graph";
+import { continuedTableHeader } from "../continued-table";
 
 /** Characters a read returns unless asked for more: a few dense pages. */
 export const DEFAULT_READ_CHARS = 20_000;
@@ -32,6 +33,11 @@ export interface ReadPage {
    * zero-size), when the page-text payload reports them (`hiddenTextChars`).
    */
   hiddenTextChars?: number;
+  /**
+   * The page opens on rows of a table begun on `from`, which this read did not
+   * return: that table's header, so the rows have their columns (47.0).
+   */
+  continuesTable?: { from: number; header: string };
 }
 
 /**
@@ -225,11 +231,20 @@ export function createReadTool(
           chargeBudget(runGen, R.estimateTokens(slice));
           carried.push(page);
           carriedTexts.push({ page, text: slice });
-          const hiddenTextChars = hiddenTextCharsOf(docCache.getPages(path).find((p) => p.page === page));
+          const cachedPages = docCache.getPages(path);
+          const hiddenTextChars = hiddenTextCharsOf(cachedPages.find((p) => p.page === page));
+          // From the page's start only, and not when the page before was just returned with its header.
+          const previousText =
+            start === 0 && page > 1 && !carried.includes(page - 1)
+              ? cachedPages.find((p) => p.page === page - 1)?.text
+              : undefined;
+          const tableHeader = previousText ? continuedTableHeader(previousText, slice) : null;
+          if (tableHeader) chargeBudget(runGen, R.estimateTokens(tableHeader));
           out.push({
             page,
             ...(printedAs ? { printedAs } : {}),
             ...(hiddenTextChars ? { hiddenTextChars } : {}),
+            ...(tableHeader ? { continuesTable: { from: page - 1, header: tableHeader } } : {}),
             text: slice,
             ...(complete ? {} : { complete: false }),
             ...(read.source === "ocr" || read.source === "vision" ? { source: read.source } : {}),

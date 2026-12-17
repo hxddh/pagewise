@@ -332,6 +332,10 @@ button.pages-read-chip:hover
 .outline-title
 .outline-page
 .outline-item:has(.outline-summary)
+.outline-catalog
+.outline-sidebar-catalog-only .outline-catalog
+.outline-catalog-summary
+.outline-catalog-summary:hover
 .outline-summary
 # 11-pdf-layers.css
 .search-highlight-layer
