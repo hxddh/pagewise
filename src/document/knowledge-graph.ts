@@ -324,3 +324,52 @@ export function pageCrossRefHints(
     ...(referencedOrOverriddenBy.length > 0 ? { referencedOrOverriddenBy } : {}),
   };
 }
+
+/**
+ * The definition a search query names (47.0): the query, without quotes, is a
+ * defined term — case and width ignored, the whole term, nothing fuzzy. A
+ * reader who types "Material Adverse Effect" wants the clause that says what
+ * it means before the forty places that use it.
+ */
+export function definitionFor(graph: DocumentKnowledgeGraph, query: string): DefinedTermEntry | null {
+  const key = foldTerm(query.replace(/^[\s“”"'「『]+|[\s“”"'」』]+$/g, ""));
+  if (key.length < 2) return null;
+  return graph.definitions.find((d) => foldTerm(d.term) === key) ?? null;
+}
+
+function foldTerm(s: string): string {
+  return s.normalize("NFKC").trim().replace(/\s+/g, " ").toLowerCase();
+}
+
+export interface SectionOverride {
+  /** The normalised label of the overridden section, as the reference wrote it. */
+  target: string;
+  /** The page whose text overrides it. */
+  page: number;
+}
+
+const overrideCache = new WeakMap<DocumentKnowledgeGraph, Map<number, SectionOverride[]>>();
+
+/**
+ * Overrides by the page the overridden section is headed on (47.0): reading
+ * Section 4, the reader learns that page 31 says "notwithstanding Section 4".
+ * A section that overrides itself on its own page says nothing new.
+ */
+export function overridesByAnchorPage(graph: DocumentKnowledgeGraph): Map<number, SectionOverride[]> {
+  const cached = overrideCache.get(graph);
+  if (cached) return cached;
+  const byPage = new Map<number, SectionOverride[]>();
+  for (const [target, refs] of graph.referencesByTarget) {
+    const anchor = graph.anchors.get(target);
+    if (anchor === undefined) continue;
+    for (const ref of refs) {
+      if (!ref.override || ref.fromPage === anchor) continue;
+      const list = byPage.get(anchor) ?? [];
+      if (!list.some((o) => o.page === ref.fromPage)) list.push({ target, page: ref.fromPage });
+      byPage.set(anchor, list);
+    }
+  }
+  for (const list of byPage.values()) list.sort((a, b) => a.page - b.page);
+  overrideCache.set(graph, byPage);
+  return byPage;
+}

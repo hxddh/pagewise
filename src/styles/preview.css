@@ -623,6 +623,32 @@
   transform: scale(1.4);
 }
 
+/* A section overridden elsewhere (47.0): the document's own structure, so text
+   in the secondary colour rather than a fourth ink. At the foot of the page's
+   margin, lifted by its own height; a § in the 24px margin, words in the column. */
+.override-chip {
+  position: absolute;
+  transform: translateY(-100%);
+  margin-left: var(--space-sm);
+  padding: 0;
+  font-size: var(--text-xs);
+  line-height: 1.4;
+  color: var(--text-muted);
+  background: transparent;
+  border: none;
+  cursor: default;
+  text-align: left;
+}
+
+.override-chip-column {
+  padding: 0 var(--space-sm);
+}
+
+.override-chip:hover,
+.override-chip:focus-visible {
+  color: var(--text);
+}
+
 /*
  * The margin column (20.0). While the panel is closed the margin carries its
  * entries' words — the sentences of answers that cite this page with the state

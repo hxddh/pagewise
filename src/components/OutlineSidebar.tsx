@@ -19,6 +19,8 @@ interface OutlineSidebarProps {
   summaries?: ReadonlyMap<number, string>;
   /** Rendered in the header so the two sidebars switch in place. */
   tabs: React.ReactNode;
+  /** Under the tree, outside it: the tables and definitions groups (47.0). */
+  footer?: React.ReactNode;
   onPageSelect: (page: number) => void;
 }
 
@@ -42,6 +44,7 @@ export const OutlineSidebar = memo(function OutlineSidebar({
   pageLabels,
   summaries,
   tabs,
+  footer,
   onPageSelect,
 }: OutlineSidebarProps) {
   const { t } = useI18n();
@@ -242,6 +245,7 @@ export const OutlineSidebar = memo(function OutlineSidebar({
         })}
         {bottomPad > 0 && <div style={{ height: bottomPad, flexShrink: 0 }} aria-hidden />}
       </nav>
+      {footer}
     </aside>
   );
 });

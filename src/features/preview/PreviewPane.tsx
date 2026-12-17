@@ -53,6 +53,10 @@ import { Button } from "../../components/ui/Button";
 import { PreviewToolbar } from "../../components/PreviewToolbar";
 import { ThumbnailSidebar } from "../../components/ThumbnailSidebar";
 import { OutlineSidebar } from "../../components/OutlineSidebar";
+import { OutlineCatalog } from "../../components/OutlineCatalog";
+import { overridesByAnchorPage } from "../../document/knowledge-graph";
+import { useKnowledgeGraph } from "../../hooks/useKnowledgeGraph";
+import { OverrideChip } from "./OverrideChip";
 import { activeHeadingIndex, usableOutline } from "../../lib/outline-nav";
 import { sectionMapFor, subscribeSectionMaps } from "../../lib/section-map-store";
 import { pageSpan } from "../../document/section-map";
@@ -946,37 +950,53 @@ function PreviewPaneInner({
     ],
   );
 
+  // The document's structure for the reader (47.0): Contents' tables and
+  // definitions, and the margin's override chips. Built in idle time.
+  const knowledge = useKnowledgeGraph(doc.path, doc.pages, doc.outline, doc.kind === "pdf");
+  const sectionOverrides = knowledge ? overridesByAnchorPage(knowledge) : null;
+
   // The margin, one strip per mounted page. Its dots are the three things the
   // page carries beyond its own text — what the reader marked, what the
   // assistant concluded, and which answers talked about it. While the panel is
   // closed the strip is the column (20.0) and the entries carry their words.
   const renderGutter = useCallback(
     (slotPage: number, box: PageMarginBox) => (
-      <PageGutter
-        path={doc.path}
-        page={slotPage}
-        box={box}
-        revision={markRevision}
-        column={marginColumn}
-        citations={citations}
-        notes={notes}
-        totalPages={totalPages}
-        selectedMarkId={selectedMarkId}
-        currentStamp={doc.stamp ?? ""}
-        onCloseMark={() => onSelectMark?.(null)}
-        onFollowUp={onAskAboutSelection}
-        onSelectMark={(target, id) => {
-          jumpWithHistory(target);
-          onSelectMark?.(id);
-        }}
-        onSelectFinding={(id, target) => {
-          jumpWithHistory(target);
-          onSelectFinding?.(id);
-        }}
-        onRevealMessage={onRevealMessage}
-      />
+      <>
+        <PageGutter
+          path={doc.path}
+          page={slotPage}
+          box={box}
+          revision={markRevision}
+          column={marginColumn}
+          citations={citations}
+          notes={notes}
+          totalPages={totalPages}
+          selectedMarkId={selectedMarkId}
+          currentStamp={doc.stamp ?? ""}
+          onCloseMark={() => onSelectMark?.(null)}
+          onFollowUp={onAskAboutSelection}
+          onSelectMark={(target, id) => {
+            jumpWithHistory(target);
+            onSelectMark?.(id);
+          }}
+          onSelectFinding={(id, target) => {
+            jumpWithHistory(target);
+            onSelectFinding?.(id);
+          }}
+          onRevealMessage={onRevealMessage}
+        />
+        {sectionOverrides?.has(slotPage) && (
+          <OverrideChip
+            overrides={sectionOverrides.get(slotPage)!}
+            box={box}
+            column={marginColumn}
+            onJump={jumpWithHistory}
+          />
+        )}
+      </>
     ),
     [
+      sectionOverrides,
       doc.path,
       doc.stamp,
       markRevision,
@@ -1185,6 +1205,19 @@ function PreviewPaneInner({
                 currentPage={page}
                 pageLabels={doc.pageLabels}
                 tabs={sidebarTabs}
+                footer={
+                  showOutline && knowledge ? (
+                    <OutlineCatalog
+                      tables={knowledge.tables}
+                      definitions={knowledge.definitions}
+                      pageLabels={doc.pageLabels}
+                      onPageSelect={(target) => {
+                        jumpWithHistory(target);
+                        viewer.focusPreview();
+                      }}
+                    />
+                  ) : null
+                }
                 onPageSelect={(target) => {
                   jumpWithHistory(target);
                   viewer.focusPreview();
