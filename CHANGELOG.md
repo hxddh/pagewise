@@ -4,7 +4,9 @@ All notable changes to PageWise are documented here. Version numbers follow [Sem
 
 Each round of work takes a new major number: v23 is 23.0.0. The v22 round was the exception — it shipped as 21.1.0–21.1.2 — so there is no 22.0.0 (`docs/RELEASE.md`, "When to release").
 
-## [Unreleased]
+## [47.0.0] - 2026-12-18
+
+The v47 round (#247–#250): the v46 defects fixed, the window starting with 31% less code, Settings in 9 rows, the system's own context menus, and the document's structure (tables, definitions, overriding clauses) shown to the reader.
 
 ### Fixes
 - An answer that got both corrections in one run — "add citations", then "these quotes do not hold" — now ends as one answer with the second correction placed in it. The fix lines of the second correction used to stay in the answer as raw `〔p4 "…"〕 → …` lines. A fix line whose sentence cannot be found is dropped once the answer ends, as it was hidden while the answer was written; the sentence it meant keeps its failed mark.
