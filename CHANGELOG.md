@@ -4,7 +4,7 @@ All notable changes to PageWise are documented here. Version numbers follow [Sem
 
 Each round of work takes a new major number: v23 is 23.0.0. The v22 round was the exception — it shipped as 21.1.0–21.1.2 — so there is no 22.0.0 (`docs/RELEASE.md`, "When to release").
 
-## [Unreleased]
+## [47.1.0] - 2026-12-21
 
 The v47 review (`docs/reviews/2026-12-21-pagewise-v47-review.md`) fixed in full: answers checked in both directions, a tighter security surface, pages that render right at any zoom and release their memory, and the v47 features finished.
 
