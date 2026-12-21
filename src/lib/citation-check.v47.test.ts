@@ -232,3 +232,17 @@ describe("qualified levels in °F and bps (v47 review follow-up)", () => {
     expect(unstatedQuantities("The fee rose to about 1.5%.", "The fee rose to about 150 bps.")).toEqual([]);
   });
 });
+
+// Codex on #254, sixth pass.
+describe("a plus sign and the figure's own statement (v47 review follow-up)", () => {
+  it("reads +10°C as a reading, while +12% in a table is still a rise", () => {
+    expect(directionMismatch("The temperature was +10°C.", "The temperature fell to 10°C.")).toEqual([]);
+    expect(directionMismatch("| Revenue | +12% |", "Revenue fell 12%.").length).toBeGreaterThan(0);
+  });
+
+  it("does not let another statement's change word make a reading a change", () => {
+    expect(unstatedQuantities("The temperature was 50°C.", "The temperature was 90°F and pressure increased.")).toHaveLength(1);
+    expect(unstatedQuantities("The temperature was 35°C.", "The temperature was 95°F and pressure increased.")).toEqual([]);
+    expect(unstatedQuantities("The fee was 1.5%.", "The fee was 150 bps and volume increased.")).toEqual([]);
+  });
+});

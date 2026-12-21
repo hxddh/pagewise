@@ -319,15 +319,23 @@ const POINT_CLAUSE_CUT_RE = /[,;:，；：。!?！？\n]|\.(?!\d)/;
 /** "to 150 bps", "from about 90°F", 升至约…: a level, with an approximation between (Codex on #254). */
 const LEVEL_LEAD_RE =
   /(?:\bto|\bfrom|至|到|从|由)\s*(?:(?:about|approximately|approx\.?|around|roughly|nearly|almost|some|over|under|just|an\s+estimated|estimated|约|大约|近|超过)\s*)*$/i;
+/** A conjunction that starts another statement, as `STATEMENT_JOIN_RE` below. */
+const STATEMENT_JOIN_ONE_RE = /\b(?:and|but|while|whilst|whereas|although|though)\b|而|但|同时|并且|、/gi;
 function inPointChangeClause(text: string, start: number, end: number): boolean {
   const before = text.slice(Math.max(0, start - 80), start);
   const cut = Math.max(...[...before.matchAll(new RegExp(POINT_CLAUSE_CUT_RE.source, "g"))].map((m) => m.index! + 1), 0);
-  const head = before.slice(cut);
+  let head = before.slice(cut);
+  // Only the figure's own statement: "was 90°F and pressure increased" is a reading (Codex on #254).
+  const joins = [...head.matchAll(STATEMENT_JOIN_ONE_RE)];
+  if (joins.length > 0) head = head.slice(joins.at(-1)!.index! + joins.at(-1)![0].length);
   // A level reached ("to 150 bps") or started from ("from 150 bps") is a rate.
   if (LEVEL_LEAD_RE.test(head)) return false;
   const after = text.slice(end, end + 80);
   const tailCut = POINT_CLAUSE_CUT_RE.exec(after);
-  return POINT_CHANGE_RE.test(`${head} ${tailCut ? after.slice(0, tailCut.index) : after}`);
+  let tail = tailCut ? after.slice(0, tailCut.index) : after;
+  const tailJoin = new RegExp(STATEMENT_JOIN_ONE_RE.source, "i").exec(tail);
+  if (tailJoin) tail = tail.slice(0, tailJoin.index);
+  return POINT_CHANGE_RE.test(`${head} ${tail}`);
 }
 
 function currencyFromPrefix(raw: string | undefined): Dimension {
@@ -1732,7 +1740,8 @@ function clauseDirection(clause: string, q: Quantity, figureText: string): { dir
   const rest = clause.replace(NEGATIVE_GROWTH_RE, " ");
   const up = [...rest.matchAll(UP_WORD_RE)].map((m) => m[0]);
   const down = [...neg, ...[...rest.matchAll(DOWN_WORD_RE)].map((m) => m[0])];
-  if (signedPositive(figureText) && q.value > 0) up.push("+");
+  // "+12%" in a table is a change; "+10°C" is a reading above zero (Codex on #254).
+  if (signedPositive(figureText) && q.value > 0 && (q.kind === "%" || q.points)) up.push("+");
   if (up.length > 0 && down.length > 0) return null;
   if (up.length > 0) {
     if (up.every((w) => EVALUATIVE_RE.test(w)) && LOWER_IS_BETTER_RE.test(clause)) return null;
