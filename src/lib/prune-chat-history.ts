@@ -266,6 +266,8 @@ export function compactToolOutput(
       struck?: unknown;
       printedAs?: unknown;
       hiddenTextChars?: unknown;
+      continuesTable?: unknown;
+      complete?: unknown;
     };
     const read = (pages as Array<Record<string, unknown>>).filter(
       (p): p is ReadPageEntry => typeof p.page === "number" && typeof p.text === "string" && p.text.length > 0,
@@ -294,7 +296,14 @@ export function compactToolOutput(
         ...(p.struck !== undefined ? { struck: p.struck } : {}),
         ...(p.printedAs !== undefined ? { printedAs: p.printedAs } : {}),
         ...(p.hiddenTextChars !== undefined ? { hiddenTextChars: p.hiddenTextChars } : {}),
+        // v47: a continued table keeps its header, and a page read in part still says so.
+        ...(p.continuesTable !== undefined ? { continuesTable: p.continuesTable } : {}),
+        ...(p.complete !== undefined ? { complete: p.complete } : {}),
       })),
+      // Where a kept page that stops short resumes.
+      ...(kept.some((p) => p.complete === false) && (output as { next?: unknown }).next !== undefined
+        ? { next: (output as { next?: unknown }).next }
+        : {}),
       [KEPT_READ]: summary,
     };
   }

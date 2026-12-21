@@ -88,7 +88,8 @@ export function stripReasoningParts<M extends UIMessage>(messages: M[]): M[] {
 }
 
 /**
- * Replace everything before the last `keep` turns with a single note.
+ * Replace everything before the last `keep` turns with a single note, put at
+ * the front of the first question kept.
  *
  * The note is assembled locally from the messages themselves — no model call to
  * summarize a conversation, which would be paying to save money.
@@ -138,6 +139,14 @@ export function windowHistory<M extends UIMessage>(
       : "") +
     ". Their full text is omitted here; ask the user if you need it.]";
 
+  // The note opens the first kept question (v47), rather than standing as a
+  // user message of its own before it: two user messages in a row are
+  // rejected by chat templates that require turns to alternate (some local
+  // Mistral and Llama ones). The cut is always at a user turn.
+  const first = messages[cutIndex]!;
+  if (first.role === "user") {
+    return [{ ...first, parts: [{ type: "text", text: note }, ...first.parts] } as M, ...messages.slice(cutIndex + 1)];
+  }
   const summary = {
     id: `history-window-${cutIndex}`,
     role: "user",
