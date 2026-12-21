@@ -65,6 +65,8 @@ interface ThumbnailSidebarProps {
   pageLabels?: string[];
   /** Replaces the header label so the sidebars can switch in place. */
   tabs?: React.ReactNode;
+  /** The id the sidebar tabs name this panel by (`aria-controls`); with it, the sidebar is their tabpanel. */
+  panelId?: string;
   onPageSelect: (page: number) => void;
 }
 
@@ -142,6 +144,7 @@ export const ThumbnailSidebar = memo(function ThumbnailSidebar({
   currentPage,
   pageLabels,
   tabs,
+  panelId,
   onPageSelect,
 }: ThumbnailSidebarProps) {
   const { t } = useI18n();
@@ -194,7 +197,7 @@ export const ThumbnailSidebar = memo(function ThumbnailSidebar({
   for (let p = range.start; p <= range.end; p++) pages.push(p);
 
   return (
-    <aside className="thumb-sidebar" aria-label={t("preview.pages")}>
+    <aside className="thumb-sidebar" aria-label={t("preview.pages")} id={panelId} role={panelId ? "tabpanel" : undefined}>
       <div className="thumb-sidebar-header">
         {tabs ?? <span>{t("preview.pages")}</span>}
       </div>

@@ -19,6 +19,8 @@ interface OutlineSidebarProps {
   summaries?: ReadonlyMap<number, string>;
   /** Rendered in the header so the two sidebars switch in place. */
   tabs: React.ReactNode;
+  /** The id the sidebar tabs name this panel by (`aria-controls`); with it, the sidebar is their tabpanel. */
+  panelId?: string;
   /** Under the tree, outside it: the tables and definitions groups (47.0). */
   footer?: React.ReactNode;
   onPageSelect: (page: number) => void;
@@ -44,6 +46,7 @@ export const OutlineSidebar = memo(function OutlineSidebar({
   pageLabels,
   summaries,
   tabs,
+  panelId,
   footer,
   onPageSelect,
 }: OutlineSidebarProps) {
@@ -67,6 +70,31 @@ export const OutlineSidebar = memo(function OutlineSidebar({
     setOverrides((prev) => new Map(prev).set(i, open));
   }, []);
   const visible = rows.indices;
+  /**
+   * Each entry's place among its siblings, for `aria-posinset`/`aria-setsize`:
+   * a virtualised list renders only a window of rows, and a screen reader
+   * counts only what it is given (v47 review).
+   */
+  const siblings = useMemo(() => {
+    const byParent = new Map<number, number[]>();
+    tree.parent.forEach((p, i) => {
+      const list = byParent.get(p);
+      if (list) list.push(i);
+      else byParent.set(p, [i]);
+    });
+    const pos: number[] = [];
+    const size: number[] = [];
+    for (const list of byParent.values()) {
+      list.forEach((i, at) => {
+        pos[i] = at + 1;
+        size[i] = list.length;
+      });
+    }
+    return { pos, size };
+  }, [tree]);
+  // One Tab stop for the whole tree (roving tabindex): the entry last focused,
+  // else the reader's section, else the first; the arrows move within.
+  const [focusedEntry, setFocusedEntry] = useState<number | null>(null);
   const virtualized = visible.length > VIRTUALIZE_THRESHOLD;
   const [windowRange, setWindowRange] = useState({
     start: 0,
@@ -158,6 +186,11 @@ export const OutlineSidebar = memo(function OutlineSidebar({
 
   const start = virtualized ? windowRange.start : 0;
   const end = virtualized ? windowRange.end : rowCount;
+  const rendered = visible.slice(start, end);
+  const preferredStop =
+    focusedEntry !== null && visible.includes(focusedEntry) ? focusedEntry : visible.includes(active) ? active : visible[0];
+  // A stop scrolled out of a virtualised window is not in the DOM: the first row drawn stands in.
+  const tabStop = preferredStop !== undefined && rendered.includes(preferredStop) ? preferredStop : rendered[0];
   const topPad = virtualized ? start * OUTLINE_ROW_PITCH : 0;
   const bottomPad = virtualized ? Math.max(0, (rowCount - end) * OUTLINE_ROW_PITCH) : 0;
 
@@ -165,6 +198,8 @@ export const OutlineSidebar = memo(function OutlineSidebar({
     <aside
       className={`thumb-sidebar outline-sidebar${outline.length === 0 ? " outline-sidebar-catalog-only" : ""}`}
       aria-label={t("preview.outline")}
+      id={panelId}
+      role={panelId ? "tabpanel" : undefined}
     >
       <div className="thumb-sidebar-header">
         {tabs}
@@ -176,6 +211,11 @@ export const OutlineSidebar = memo(function OutlineSidebar({
           role="tree"
           aria-label={t("preview.outline")}
           onScroll={virtualized ? updateWindow : undefined}
+          onFocus={(e) => {
+            const row = e.target instanceof HTMLElement ? e.target.closest<HTMLElement>("button.outline-item") : null;
+            const i = row ? Number(row.dataset.index) : NaN;
+            if (Number.isInteger(i)) setFocusedEntry(i);
+          }}
           onKeyDown={(e) => {
             const target = e.target instanceof HTMLElement ? e.target.closest<HTMLElement>("button.outline-item") : null;
             const i = target ? Number(target.dataset.index) : NaN;
@@ -200,7 +240,7 @@ export const OutlineSidebar = memo(function OutlineSidebar({
           }}
         >
           {topPad > 0 && <div style={{ height: topPad, flexShrink: 0 }} aria-hidden />}
-          {visible.slice(start, end).map((i) => {
+          {rendered.map((i) => {
             const heading = outline[i]!;
             const hasChildren = tree.hasChildren[i];
             const open = hasChildren && isOpen(i);
@@ -215,6 +255,9 @@ export const OutlineSidebar = memo(function OutlineSidebar({
                 className={`outline-item level-${heading.level}`}
                 role="treeitem"
                 aria-level={Math.max(1, heading.level)}
+                aria-posinset={siblings.pos[i]}
+                aria-setsize={siblings.size[i]}
+                tabIndex={i === tabStop ? 0 : -1}
                 data-index={i}
                 aria-expanded={hasChildren ? open : undefined}
                 active={i === active}

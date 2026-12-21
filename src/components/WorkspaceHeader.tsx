@@ -32,6 +32,7 @@ import { formatZoomLabel, isSameZoom, ZOOM_PRESETS, type ZoomMode } from "../lib
 import { PAGE_TONES, type PageTone } from "../lib/preferences";
 import { useThemeIfProvided } from "../hooks/useTheme";
 import { useOptionalToast } from "../hooks/useToast";
+import { ASSISTANT_PANEL_ID } from "../lib/panel-ids";
 import { invoke } from "@tauri-apps/api/core";
 import { isApple, modKey } from "../lib/shortcut-display";
 import { popupMenu } from "../lib/native-popup-menu";
@@ -528,6 +529,8 @@ export function WorkspaceHeader({
             ]}
             value={chrome.panelTab}
             onChange={chrome.setPanelTab}
+            // One panel switches its contents in place (ChatPanel).
+            panelIds={{ chat: ASSISTANT_PANEL_ID, record: ASSISTANT_PANEL_ID }}
           />
         )}
         <div className="header-actions">

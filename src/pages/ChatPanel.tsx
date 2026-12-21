@@ -32,6 +32,7 @@ import { Composer, focusComposerInput } from "./chat/Composer";
 import { ChatNotices } from "./chat/ChatNotices";
 import { useChatSend } from "../hooks/useChatSend";
 import { useRecordBridge } from "./chat/useRecordBridge";
+import { ASSISTANT_PANEL_ID } from "../lib/panel-ids";
 
 export interface ChatPanelHandle {
   focusComposer: () => void;
@@ -304,7 +305,13 @@ export const ChatPanel = memo(function ChatPanel(
   return (
     <PageRefContext.Provider value={reveal.onJumpToPage ?? null}>
       <CitationContext.Provider value={citationEnv}>
-        <section className="chat-panel" aria-label={t("agent.title")} onKeyDown={convKeys.onKeyDown}>
+        <section
+          className="chat-panel"
+          id={ASSISTANT_PANEL_ID}
+          role="tabpanel"
+          aria-label={t("agent.title")}
+          onKeyDown={convKeys.onKeyDown}
+        >
           {panel.tab === "record" ? (
             <Suspense fallback={null}>
               <RecordPanel
