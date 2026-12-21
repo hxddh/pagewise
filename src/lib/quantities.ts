@@ -829,6 +829,9 @@ export function statedIn(q: Quantity, context: readonly Quantity[]): boolean {
   return context.some((c) => {
     if (c.kind !== q.kind) return false;
     if (q.per && c.per && q.per !== c.per) return false;
+    // A change in basis points is in percentage points, never an amount in a unit
+    // ("rose 200 bps" is not "$2"; Codex on #254).
+    if ((q.points || c.points) && (q.dimension !== null || c.dimension !== null)) return false;
     if (q.dimension === "date" || c.dimension === "date") {
       if (q.dimension !== "date" || c.dimension !== "date") return false;
       const qs = q.alt !== undefined ? [q.base, q.alt] : [q.base];

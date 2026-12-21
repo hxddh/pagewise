@@ -212,3 +212,14 @@ describe("temperature changes in °F (v47 review follow-up)", () => {
     expect(unstatedQuantities("The temperature rose to 10°C.", "The temperature rose to 50°F.")).toEqual([]);
   });
 });
+
+// Codex on #254, fourth pass: a change in basis points is not an amount in a unit.
+describe("basis-point changes against amounts in units (v47 review follow-up)", () => {
+  it("does not let a change in bps stand for dollars, weights or durations", () => {
+    expect(unstatedQuantities("The fee increased by $2.", "The fee increased by 200 bps.")).toHaveLength(1);
+    expect(unstatedQuantities("The fee increased by 200 bps.", "The fee increased by $2.")).toHaveLength(1);
+    expect(unstatedQuantities("It rose by 2 kg.", "It rose by 200 bps.")).toHaveLength(1);
+    // Still matches percentage points and bare points.
+    expect(unstatedQuantities("The fee increased by 2 percentage points.", "The fee increased by 200 bps.")).toEqual([]);
+  });
+});
