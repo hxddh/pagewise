@@ -63,6 +63,8 @@ export interface Quantity {
    * with none matches either.
    */
   per?: RatePeriod;
+  /** v47: a change in basis points, read as percentage points (`rose 200 bps` = 2 points). */
+  points?: boolean;
 }
 
 export type RatePeriod = "day" | "week" | "month" | "quarter" | "year";
@@ -111,6 +113,13 @@ const EN_SCALE: Record<string, number> = {
   million: 1e6,
   billion: 1e9,
   trillion: 1e12,
+  // v47: Indian scales (`5 crore` = 50 million, `5 lakh` = 500 thousand).
+  crore: 1e7,
+  crores: 1e7,
+  lakh: 1e5,
+  lakhs: 1e5,
+  lac: 1e5,
+  lacs: 1e5,
 };
 
 /** v44: `$5bn`, `$5mn`, `$5mm` — read as `$5` before, and shown so in the reason. */
@@ -209,7 +218,7 @@ const UNITS: Array<[RegExp, Dimension, number]> = [
   [/^万亿元/, "yuan", 1e12],
   [/^亿元/, "yuan", 1e8],
   [/^万元/, "yuan", 1e4],
-  [/^(?:元|人民币|rmb\b|cny\b)/i, "yuan", 1],
+  [/^(?:元|人民币|rmb\b|cny\b|(?:chinese\s+)?yuan\b|renminbi\b)/i, "yuan", 1],
   [/^亿美元/, "usd", 1e8],
   [/^万美元/, "usd", 1e4],
   [/^(?:美元|美金|dollars?|usd\b)/i, "usd", 1],
@@ -224,11 +233,12 @@ const UNITS: Array<[RegExp, Dimension, number]> = [
   [/^(?:亿日元|亿日圆)/, "jpy", 1e8],
   [/^(?:万日元|万日圆)/, "jpy", 1e4],
   [/^(?:日元|日圆|jpy\b|yen\b)/i, "jpy", 1],
-  [/^(?:瑞士法郎|chf\b)/i, "chf", 1],
+  [/^(?:瑞士法郎|chf\b|(?:swiss\s+)?francs?\b)/i, "chf", 1],
   [/^(?:加元|加拿大元|cad\b|ca\$|c\$)/i, "cad", 1],
   [/^(?:澳元|澳大利亚元|aud\b|au\$|a\$)/i, "aud", 1],
   [/^(?:新元|新加坡元|sgd\b|s\$)/i, "sgd", 1],
-  [/^(?:韩元|krw\b)/i, "krw", 1],
+  // "won" only as money: not "2019 won the award" (v47).
+  [/^(?:韩元|krw\b|(?:korean\s+)?won\b(?!\s+(?:the|a|an|by|over|against|in|at|on|its|their|his|her|our|first|second|third)\b))/i, "krw", 1],
   [/^(?:卢比|inr\b|rupees?\b)/i, "inr", 1],
   // Tech / data storage (42.0)
   [/^(?:TiB\b)/i, "data", 1024 ** 4],
@@ -272,15 +282,18 @@ const UNITS: Array<[RegExp, Dimension, number]> = [
   [/^(?:megahertz\b|MHz\b|兆赫)/i, "freq", 1e6],
   [/^(?:kilohertz\b|kHz\b|千赫)/i, "freq", 1e3],
   [/^(?:hertz\b|Hz\b|赫兹)/i, "freq", 1],
-  // Temperature (Celsius)
-  [/^(?:°C|℃|摄氏度)/i, "temp", 1],
+  // Temperature (Celsius); Fahrenheit is converted in `push` (v47)
+  [/^(?:°\s?C\b|℃|摄氏度|degrees?\s+(?:celsius|centigrade)\b)/i, "temp", 1],
 ];
+
+/** v47: a Fahrenheit reading, compared as the Celsius it is (`50°F` = `10°C`, not `50°C`). */
+const FAHRENHEIT_AFTER_RE = /^\s*(?:°\s?F\b|℉|华氏度?|degrees?\s+fahrenheit\b)/i;
 
 const CN_FOLLOW = /^(?:个?工作日|个月|个?季度|年|周|星期|日|天|个?小时|学时|分钟|秒钟?|毫秒|万亿元|亿元|万元|元|亿美元|万美元|美元|美金|亿欧元|万欧元|欧元|万英镑|英镑|亿港元|亿港币|万港元|万港币|港元|港币|亿日元|万日元|日元|日圆|瑞士法郎|加元|澳元|新元|韩元|卢比|字节|吨|公斤|千克|克|毫克|微克|平方公里|平方千米|公顷|平方米|平米|平方英尺|公里|千米|厘米|毫米|微米|纳米|米|毫升|升|吉瓦|兆瓦|千瓦|瓦特?|千兆赫|兆赫|千赫|赫兹|摄氏度|个?基点|份|次|期|倍|名|台|套|项|人|页|条|款|%)/;
 const CN_STANDALONE_SCALE = /^[一二两三四五六七八九十壹贰叁肆伍陆柒捌玖拾]+(?:[百佰千仟万亿])+$/;
-const SUFFIX_CURRENCY_RE = /^\s*(?:usd|eur|gbp|rmb|cny|hkd|jpy|chf|cad|aud|sgd|krw|inr|dollars?|euros?|pounds?|yen|rupees?)\b/i;
+const SUFFIX_CURRENCY_RE = /^\s*(?:usd|eur|gbp|rmb|cny|hkd|jpy|chf|cad|aud|sgd|krw|inr|dollars?|euros?|pounds?|yen|rupees?|yuan|renminbi|won|francs?)\b/i;
 const EN_WORD_UNIT_FOLLOW =
-  /^\s*(?:\(\s*\d+\s*\)\s*)?(?:business\s+days?|calendar\s+days?|years?|months?|quarters?|weeks?|days?|hours?|minutes?|seconds?|percent\b|per\s+cent\b|basis\s+points?\b|bps\b|dollars?|usd\b|euros?|eur\b|pounds?|gbp\b|chf\b|cad\b|aud\b|sgd\b|million\b|billion\b|thousand\b)/i;
+  /^\s*(?:\(\s*\d+\s*\)\s*)?(?:business\s+days?|calendar\s+days?|years?|months?|quarters?|weeks?|days?|hours?|minutes?|seconds?|percent\b|per\s+cent\b|basis\s+points?\b|bps\b|dollars?|usd\b|euros?|eur\b|pounds?|gbp\b|chf\b|cad\b|aud\b|sgd\b|yuan\b|renminbi\b|francs?\b|million\b|billion\b|thousand\b|crores?\b|lakhs?\b)/i;
 
 function unitAfter(rest: string): [Dimension, number] {
   const r = rest.replace(/^\s+/, "");
@@ -290,6 +303,25 @@ function unitAfter(rest: string): [Dimension, number] {
 
 function isBasisPointsAfter(rest: string): boolean {
   return /^\s*(?:bps\b|basis\s+points?\b|个?基点)/i.test(rest);
+}
+
+/**
+ * A change word in the clause around a figure (v47): "rose 200 basis points",
+ * 上升200个基点. A change in basis points is a change in percentage points —
+ * "rose 200 basis points" is not "rose 2%" — while a level stays a rate
+ * ("a fee of 150 bps" is 1.5%). Not a level reached ("rose to 150 bps").
+ */
+const POINT_CHANGE_RE =
+  /\b(?:r[io]se[sn]?|rising|increas\w*|gr[eo]w\w*|gained|fell|fall(?:s|en|ing)?|declin\w*|decreas\w*|dropp?\w*|widen\w*|narrow\w*|expand\w*|improv\w*|deteriorat\w*|up|down|chang\w*|moved?)\b|上升|下降|增加|减少|提高|降低|扩大|收窄|上调|下调|变动|增长|下滑|上涨|下跌/i;
+const POINT_CLAUSE_CUT_RE = /[,;:，；：。!?！？\n]|\.(?!\d)/;
+function inPointChangeClause(text: string, start: number, end: number): boolean {
+  const before = text.slice(Math.max(0, start - 80), start);
+  const cut = Math.max(...[...before.matchAll(new RegExp(POINT_CLAUSE_CUT_RE.source, "g"))].map((m) => m.index! + 1), 0);
+  const head = before.slice(cut);
+  if (/(?:\bto|至|到)\s*$/i.test(head)) return false;
+  const after = text.slice(end, end + 80);
+  const tailCut = POINT_CLAUSE_CUT_RE.exec(after);
+  return POINT_CHANGE_RE.test(`${head} ${tailCut ? after.slice(0, tailCut.index) : after}`);
 }
 
 function currencyFromPrefix(raw: string | undefined): Dimension {
@@ -358,7 +390,7 @@ const EN_WORD_RE =
 
 const CN_SCALE_OF: Record<string, number> = { 百: 100, 千: 1e3, 万: 1e4, 亿: 1e8, 兆: 1e12 };
 const NUMBER_RE =
-  /(?:([+\-\u2212\u2013])(?=\S))?(?:(USD|US\$|HK\$|HKD|JPY|EUR|GBP|CHF|CAD|CA\$|C\$|AUD|AU\$|A\$|SGD|S\$|KRW|INR|RMB|CNY|人民币|[$€£¥￥₩₹])\s*)?(?:([+\-\u2212\u2013])(?=\d))?(\d{1,3}(?:,\d{3})+|\d+)(\.\d+)?(?:\s*((?:[百千](?=[万亿]))?(?:万亿|[万亿])(?!元)|[百千](?=[万亿]?(?:元|美元|欧元|英镑|港元|港币|日元))|[百千](?![万亿\d零〇一二两三四五六七八九十百千米克瓦赫兆分]))|\s+(thousand|million|billion|trillion)\b|(bn|Bn|BN|mn|mm|MM|tn|[kKmMbBtT])\b)?\s*(%|‰|‱|percent\b|per\s+cent\b)?/gi;
+  /(?:([+\-\u2212\u2013])(?=\S))?(?:(USD|US\$|HK\$|HKD|JPY|EUR|GBP|CHF|CAD|CA\$|C\$|AUD|AU\$|A\$|SGD|S\$|KRW|INR|RMB|CNY|人民币|[$€£¥￥₩₹])\s*)?(?:([+\-\u2212\u2013])(?=\d))?(\d{1,3}(?:,\d{3})+|\d+)(\.\d+)?(?:\s*((?:[百千](?=[万亿]))?(?:万亿|[万亿])(?!元)|[百千](?=[万亿]?(?:元|美元|欧元|英镑|港元|港币|日元))|[百千](?![万亿\d零〇一二两三四五六七八九十百千米克瓦赫兆分]))|\s+(thousand|million|billion|trillion|crores?|lakhs?|lacs?)\b|(\s?(?:bn|mn|tn)|mm|MM|[kKmMbBtT])\b)?\s*(%|‰|‱|percent\b|per\s+cent\b)?/gi;
 
 function parseIntOrCn(raw: string): number | null {
   return /^\d+$/.test(raw) ? Number(raw) : chineseNumeral(raw);
@@ -473,7 +505,12 @@ export function quantities(input: string, options: { implicit?: boolean } = {}):
         : periodAround(text.slice(Math.max(0, start - 32), start), text.slice(end, end + 24));
     takenAt.fill(1, Math.max(0, start), Math.min(end + period.len, takenAt.length));
     if (!kind && isBasisPointsAfter(rest)) {
-      [value, kind] = [value / 100, "%"];
+      // v47: a change in basis points is in percentage points, which are bare figures.
+      [value, kind] = [value / 100, inPointChangeClause(text, start, end) ? "" : "%"];
+      if (!kind) {
+        out.push({ value, kind, dimension: null, base: value, text: shown.slice(start, end + period.len).trim(), start, end: end + period.len, points: true });
+        return;
+      }
     } else if (kind === "‰") {
       [value, kind] = [value / 10, "%"];
     } else if (kind === "‱") {
@@ -495,11 +532,13 @@ export function quantities(input: string, options: { implicit?: boolean } = {}):
         }
       }
     }
+    const fahrenheit = !kind && dimension === null && forcedDim === null && FAHRENHEIT_AFTER_RE.test(rest);
+    if (fahrenheit) dimension = "temp";
     out.push({
       value,
       kind,
       dimension,
-      base: value * factor,
+      base: fahrenheit ? ((value - 32) * 5) / 9 : value * factor,
       text: shown.slice(start, end + period.len).trim(),
       start,
       end: end + period.len,
@@ -610,7 +649,7 @@ export function quantities(input: string, options: { implicit?: boolean } = {}):
     const decPart = m[5] ?? "";
     const cnScale = m[6];
     const enScale = m[7];
-    const shortScale = m[8];
+    const shortScale = m[8]?.trim();
     const pctRaw = m[9];
 
     const prefixDim =
@@ -660,7 +699,7 @@ export function quantities(input: string, options: { implicit?: boolean } = {}):
       // untouched when there is no currency context (41.0).
       const unambiguousStandalone =
         shortScale === "k" || shortScale === "K" || shortScale === "M" || shortScale === "B" || shortScale === "T" ||
-        /^(?:bn|tn)$/i.test(shortScale);
+        /^(?:bn|mn|tn)$/i.test(shortScale);
       if (prefixDim !== null || SUFFIX_CURRENCY_RE.test(text.slice(end, end + 16)) || unambiguousStandalone) {
         scale = SHORT_SCALE[shortScale.toLowerCase()] ?? 1;
         keepShortScale = true;
@@ -721,15 +760,20 @@ export function quantities(input: string, options: { implicit?: boolean } = {}):
   for (let i = 0; i + 1 < out.length; i += 1) {
     const a = out[i]!;
     const b = out[i + 1]!;
-    if (a.kind !== "" || a.dimension !== null) continue;
-    if (b.kind === "" && b.dimension === null) continue;
+    if (a.kind !== "" || a.dimension !== null || a.points) continue;
+    if (b.kind === "" && b.dimension === null && !b.points) continue;
     const aAt = a.start ?? text.indexOf(a.text);
     const aEnd = a.end ?? (aAt >= 0 ? aAt + a.text.length : -1);
     const bAt = b.start ?? (aEnd >= 0 ? text.indexOf(b.text, aEnd) : -1);
     if (aAt < 0 || aEnd < 0 || bAt < 0) continue;
     const between = text.slice(aEnd, bAt);
     if (/^\s*(?:[-–—~]|至|到|\bto\b|\band\b)\s*$/i.test(between)) {
-      if (b.kind !== "") {
+      if (b.points) {
+        // "100-200 bps" in a change clause: both ends are points (v47).
+        a.value /= 100;
+        a.base = a.value;
+        a.points = true;
+      } else if (b.kind !== "") {
         a.kind = b.kind;
         // Match b's scaling (e.g. `‰` already divided by 10, `bps` divided by 100)
         if (b.text.includes("‰")) a.value /= 10;
@@ -886,7 +930,17 @@ function extractTableBannerScales(context: string): Array<{ scale: number; dimen
 const BANNER_EXCEPT_RE = /\bexcept\s+[^)\n;]*/gi;
 const PER_SHARE_ROW_RE = /\b(?:per\s+share|eps|earnings\s+per\s+share|dividends?\s+per\s+share)\b|每股/i;
 
-export function unstatedQuantities(claim: string, context: string): Quantity[] {
+/**
+ * A two-digit fiscal year written out (v47): `FY24` → `FY2024`, `FY'99` →
+ * `FY1999`, so the number, year and period checks read it as the year it is.
+ */
+export function withFullFiscalYears(text: string): string {
+  return text.replace(/\b(FY\s*)['’]?(\d{2})\b(?![-–/.]\d)/gi, (_, fy: string, yy: string) => `${fy}${Number(yy) < 70 ? "20" : "19"}${yy}`);
+}
+
+export function unstatedQuantities(rawClaim: string, rawContext: string): Quantity[] {
+  const claim = withFullFiscalYears(rawClaim);
+  const context = withFullFiscalYears(rawContext);
   const ctx = quantities(context, { implicit: true });
   // Financial tables often declare units once in a banner (`(in $ millions)`,
   // `单位：万元`) and print bare numbers in cells (`42.5`). Project bare non-year
@@ -951,11 +1005,49 @@ export function unstatedQuantities(claim: string, context: string): Quantity[] {
   // customers, net income was $3.2 million" says nothing about net income's
   // sign (Codex on #182).
   const profitIn = profitFigures(context, ctx);
-  return quantities(claim).filter(
-    (q) =>
-      (!statedIn(q, ctx) && !statedAsLoss(q, claim, ctx) && !statedAsDerived(q, claim, ctx, context)) ||
-      lossStatedAsProfit(q, claim, ctx, profitIn),
-  );
+  const lossIn = lossFigures(context, ctx);
+  const claimQs = quantities(claim);
+  return claimQs.filter((q) => {
+    const own = inNamedCurrency(q, claim, claimQs, ctx);
+    return (
+      (!statedIn(q, own) && !statedAsLoss(q, claim, own) && !statedAsDerived(q, claim, own, context)) ||
+      lossStatedAsProfit(q, claim, ctx, profitIn) ||
+      profitStatedAsLoss(q, claim, ctx, lossIn)
+    );
+  });
+}
+
+/** A currency named in words or signs (v47), by the dimension it is, or "other" for one this file has none for. */
+const CURRENCY_NAMES: Array<[RegExp, Dimension | "other"]> = [
+  [/US\$|\bUSD\b|\b(?:US\s+)?dollars?\b|美元|美金/i, "usd"],
+  [/€|\bEUR\b|\beuros?\b|欧元/i, "eur"],
+  [/£|\bGBP\b|\bpounds?(?:\s+sterling)?\b|\bsterling\b|英镑/i, "gbp"],
+  [/HK\$|\bHKD\b|港元|港币/i, "hkd"],
+  [/\bJPY\b|\byen\b|日元|日圆/i, "jpy"],
+  [/\bRMB\b|\bCNY\b|\byuan\b|\brenminbi\b|人民币|(?<![美欧日韩港加澳新])元/i, "yuan"],
+  [/\bCHF\b|\bfrancs?\b|瑞士法郎/i, "chf"],
+  [/\bKRW\b|₩|\bwon\b(?=\s*[.,;:)]|\s*$)|韩元/i, "krw"],
+  [/\bINR\b|₹|\brupees?\b|卢比/i, "inr"],
+  [/\b(?:pesos?|rubles?|roubles?|lira|lire|kronor|krona|kroner|krone|rand|baht|ringgit|rupiah|dirhams?|riyals?|rials?|shekels?|zloty|zlotys|forints?|hryvnias?|naira|lei)\b|卢布|比索|里拉|克朗|兰特|泰铢|林吉特/i, "other"],
+];
+
+/**
+ * The passage figures a bare claim figure can stand for (v47): when its own
+ * clause names a currency ("10 million pesos", "revenue in yuan was 10
+ * million"), a passage amount in another currency is not it. Left alone when
+ * another figure in the clause carries the currency — "$5 million and 10
+ * million units" names dollars for the first figure only.
+ */
+function inNamedCurrency(q: Quantity, claim: string, claimQs: readonly Quantity[], ctx: readonly Quantity[]): readonly Quantity[] {
+  if (q.kind !== "" || q.dimension !== null || q.counted || bareYear(q) || q.start === undefined) return ctx;
+  const text = prepareText(claim);
+  const clause = clauseOf(text, q.text, q.start, q.end);
+  const named = new Set(CURRENCY_NAMES.filter(([re]) => re.test(clause)).map(([, dim]) => dim));
+  if (named.size === 0) return ctx;
+  const from = text.indexOf(clause);
+  const to = from + clause.length;
+  if (claimQs.some((o) => o !== q && o.start !== undefined && o.start >= from && o.start < to && CURRENCY_DIMS.has(o.dimension))) return ctx;
+  return ctx.filter((c) => !CURRENCY_DIMS.has(c.dimension) || named.has(c.dimension));
 }
 
 /** A loss in words (v44): not a decline, which a profit can have. */
@@ -969,7 +1061,7 @@ const NEGATIVE_WORD_RE = /\b(?:negative|minus)\b|负(?=\s*[\d$¥￥(（-]|值|�
 const LOSS_DENIED_RE = /\b(?:not|no|never|neither|nor|without|didn't|doesn't|wasn't|isn't)\b|未|没有|不是|并非|无/i;
 
 /** A money amount (v44): only money has a profit or loss sign, not "200 customers" (Codex on #229). */
-const MONEY_RE = /[$€£¥￥]|\b(?:USD|EUR|GBP|RMB|CNY|dollars?|euros?|pounds?|yuan)\b|元/i;
+const MONEY_RE = /[$€£¥￥₩₹]|\b(?:USD|EUR|GBP|RMB|CNY|JPY|CHF|KRW|INR|HKD|dollars?|euros?|pounds?|yuan|renminbi|yen|won|francs?|rupees?)\b|元/i;
 
 /** A bare calendar year (v44): `2024` is when, not how much, so it has no sign (Codex on #229). */
 function bareYear(q: Quantity): boolean {
@@ -994,6 +1086,39 @@ function profitFigures(context: string, ctx: readonly Quantity[]): Set<Quantity>
     if (PROFIT_WORD_RE.test(clause) && !LOSS_WORD_RE.test(clause) && !NEGATIVE_WORD_RE.test(clause)) out.add(c);
   }
   return out;
+}
+
+/** A charge against a profit (v47): a figure beside one is not the profit itself. */
+const CHARGE_WORD_RE = /\b(?:impairments?|charges?|expenses?|write-?(?:downs?|offs?)|costs?|provisions?|tax(?:es)?)\b|减值|费用|成本|计提|税/i;
+
+/** The positive figures of `context` whose own clause names a loss and no profit (v47). */
+function lossFigures(context: string, ctx: readonly Quantity[]): Set<Quantity> {
+  const out = new Set<Quantity>();
+  if (!LOSS_WORD_RE.test(context)) return out;
+  const clauseAt = clauseFinder(prepareText(context));
+  for (const c of ctx) {
+    if (c.start === undefined || c.end === undefined || c.value <= 0 || c.kind !== "") continue;
+    const clause = clauseAt(c.start, c.end);
+    if (LOSS_WORD_RE.test(clause) && !PROFIT_WORD_RE.test(clause) && !LOSS_DENIED_RE.test(clause)) out.add(c);
+  }
+  return out;
+}
+
+/**
+ * The mirror of `lossStatedAsProfit` (v47): "Net income was $3 million" over
+ * "Net loss was $3 million". Held only when the claim's clause says profit and
+ * not loss, and every match in the passage is a loss.
+ */
+function profitStatedAsLoss(q: Quantity, claim: string, ctx: readonly Quantity[], lossIn: ReadonlySet<Quantity>): boolean {
+  if (lossIn.size === 0 || q.kind !== "" || q.value <= 0 || bareYear(q)) return false;
+  const around = q.start !== undefined && q.end !== undefined ? claim.normalize("NFKC").slice(Math.max(0, q.start - 1), q.end + 3) : q.text;
+  if (!MONEY_RE.test(around)) return false;
+  const clause = clauseOf(claim.normalize("NFKC"), q.text, q.start, q.end);
+  if (!PROFIT_WORD_RE.test(clause) || LOSS_WORD_RE.test(clause) || NEGATIVE_WORD_RE.test(clause) || LOSS_DENIED_RE.test(clause)) return false;
+  // "Operating income included a $3 million impairment": the figure is a charge against the profit, not the profit.
+  if (CHARGE_WORD_RE.test(clause)) return false;
+  const matches = ctx.filter((c) => statedIn(q, [c]));
+  return matches.length > 0 && matches.every((c) => lossIn.has(c));
 }
 
 /**
@@ -1521,4 +1646,66 @@ export function statedAsLoss(q: Quantity, claim: string, context: readonly Quant
     LOSS_DIRECTION.test(clause.replace(BOUND_ROLE, " ")) &&
     statedIn({ ...q, value: -q.value, base: -q.base }, context)
   );
+}
+
+/**
+ * Which way a clause says a figure went (v47). English and Chinese word lists;
+ * "up"/"down" only before an amount ("up 10%", "down by $2 million"), so "up
+ * to 10%" and "down payment" say nothing. 负增长 / "negative growth" is down.
+ */
+const UP_WORD_RE =
+  /\b(?:r[io]se[sn]?|rising|increas(?:e|ed|es|ing)|gr[eo]w(?:s|n|ing|th)?|gained|improv(?:e|ed|es|ing|ement)|up(?=\s+(?:(?:by|from|about|approximately|nearly|almost|roughly|some|over)\s+)?[-+$€£¥￥(]?\d))\b|增长|上升|提高|增加|上涨|攀升|增幅/gi;
+const DOWN_WORD_RE =
+  /\b(?:fell|fall(?:s|en|ing)?(?!\s+(?:within|under|into|outside|on|due|short|back|below\s+the\s+threshold))|declin(?:e|ed|es|ing)|decreas(?:e|ed|es|ing)|dropp(?:ed|ing)|drops?|shr(?:a|i|u)nk(?:s|ing)?|reduc(?:e|ed|es|ing|tion)|down(?=\s+(?:(?:by|from|about|approximately|nearly|almost|roughly|some|over)\s+)?[-+$€£¥￥(]?\d))\b|下降|减少|下滑|降低|下跌|回落|降幅|缩减|萎缩/gi;
+const NEGATIVE_GROWTH_RE = /负增长|\bnegative\s+growth\b/gi;
+/** A denial or a hedge in the clause leaves its direction unread: "did not increase", 未增长, "increase or decrease". */
+const DIRECTION_DENIED_RE = /\b(?:not|no|never|neither|nor|without|didn't|doesn't|wasn't|isn't|weren't|aren't|cannot|unchanged|flat)\b|未|没有|并非|不|无/i;
+/** "improved" is up for income and down for a loss or a cost, so it is not read where those are named. */
+const LOWER_IS_BETTER_RE = /\b(?:loss(?:es)?|deficit|costs?|expenses?|debt|churn|ratio|days?)\b|亏损|成本|费用|负债/i;
+const EVALUATIVE_RE = /\bimprov/i;
+
+type Direction = "up" | "down";
+
+function clauseDirection(clause: string, q: Quantity, figureText: string): { dir: Direction; word: string } | null {
+  if (DIRECTION_DENIED_RE.test(clause)) return null;
+  const neg = [...clause.matchAll(NEGATIVE_GROWTH_RE)].map((m) => m[0]);
+  const rest = clause.replace(NEGATIVE_GROWTH_RE, " ");
+  const up = [...rest.matchAll(UP_WORD_RE)].map((m) => m[0]);
+  const down = [...neg, ...[...rest.matchAll(DOWN_WORD_RE)].map((m) => m[0])];
+  if (signedPositive(figureText) && q.value > 0) up.push("+");
+  if (up.length > 0 && down.length > 0) return null;
+  if (up.length > 0) {
+    if (up.every((w) => EVALUATIVE_RE.test(w)) && LOWER_IS_BETTER_RE.test(clause)) return null;
+    return { dir: "up", word: up[0]! };
+  }
+  if (down.length > 0) return { dir: "down", word: down[0]! };
+  return null;
+}
+
+/**
+ * A figure the claim and the passage share, said to have gone opposite ways
+ * (v47): "Revenue increased by 10%" over "Revenue decreased by 10%", 收入增长10%
+ * over 收入下降10%, a table cell `+12%` over "revenue fell 12%". The figure is
+ * found, so the number check passes it; only the words beside it differ. Held
+ * only when the claim's clause reads one way and every place the passage
+ * states the figure reads the other.
+ */
+export function directionMismatch(claim: string, context: string): string[] {
+  const claimText = prepareText(claim);
+  const claimClause = clauseFinder(claimText);
+  const ctxText = prepareText(context);
+  const ctxClause = clauseFinder(ctxText);
+  const ctx = quantities(context, { implicit: true }).filter((c) => c.start !== undefined && c.end !== undefined);
+  const reasons: string[] = [];
+  for (const q of quantities(claim)) {
+    if (q.start === undefined || q.end === undefined || q.value <= 0 || bareYear(q)) continue;
+    if (q.dimension === "date" || q.dimension === "clock" || q.dimension === "quarter") continue;
+    const mine = clauseDirection(claimClause(q.start, q.end), q, q.text);
+    if (!mine) continue;
+    const matches = ctx.filter((c) => c.value > 0 && statedIn(q, [c]));
+    if (matches.length === 0) continue;
+    const theirs = matches.map((c) => clauseDirection(ctxClause(c.start!, c.end!), c, c.text));
+    if (theirs.every((t) => t !== null && t.dir !== mine.dir)) reasons.push(`${q.text} (${theirs[0]!.word}, not ${mine.word})`);
+  }
+  return reasons;
 }

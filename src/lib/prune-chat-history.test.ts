@@ -183,3 +183,40 @@ describe("the pages the latest answer cited (39.0)", () => {
     expect(firstOutput(pruneToolOutputsForHistory([...kept, later]), 0)).toMatch(/^\[Read pages 1–3, /);
   });
 });
+
+// v47 review §3.2-1: a kept page lost the header of the table it continues, and
+// a page read in part looked read through.
+describe("a page kept word for word keeps what the read said about it (v47)", () => {
+  it("carries continuesTable, complete: false and the read's next", () => {
+    const output = {
+      pages: [
+        { page: 4, text: "Revenue 120 98" },
+        { page: 5, text: "Cost 40 37", continuesTable: { from: 4, header: "Item 2024 2023" } },
+        { page: 6, text: "Tax 12 ".repeat(30), complete: false },
+      ],
+      next: { pages: "6-9", offset: 210 },
+    };
+    const kept = compactToolOutput("read", { pages: "4-9" }, output, { pages: new Set([5, 6]), left: 100_000 }) as {
+      pages: Array<Record<string, unknown>>;
+      next?: unknown;
+    };
+    expect(kept.pages).toEqual([
+      { page: 5, text: "Cost 40 37", continuesTable: { from: 4, header: "Item 2024 2023" } },
+      { page: 6, text: "Tax 12 ".repeat(30), complete: false },
+    ]);
+    expect(kept.next).toEqual({ pages: "6-9", offset: 210 });
+  });
+
+  it("does not carry next when every kept page is complete", () => {
+    const output = {
+      pages: [
+        { page: 4, text: "Revenue 120 98" },
+        { page: 5, text: "Tax 12", complete: false },
+      ],
+      next: { pages: "5-9", offset: 6 },
+    };
+    const kept = compactToolOutput("read", { pages: "4-9" }, output, { pages: new Set([4]), left: 100_000 }) as Record<string, unknown>;
+    expect(kept.pages).toEqual([{ page: 4, text: "Revenue 120 98" }]);
+    expect("next" in kept).toBe(false);
+  });
+});

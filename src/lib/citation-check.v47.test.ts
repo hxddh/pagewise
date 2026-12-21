@@ -1,0 +1,173 @@
+import { describe, expect, it } from "vitest";
+import { evaluateClaimAgainstPassage } from "./citation-check";
+import { directionMismatch, unstatedQuantities } from "./quantities";
+
+const flags = (claim: string, passage: string) => evaluateClaimAgainstPassage(claim, passage, null);
+
+// v47 review §2.1: opposite statements were marked verified.
+describe("profit claimed where the page says loss (v47 §2.1a)", () => {
+  it.each([
+    ["Net income was $3 million.", "Net loss was $3 million."],
+    ["Operating profit was $3 million.", "Operating loss was $3 million."],
+    ["The company made a profit of $3 million.", "The company recorded a loss of $3 million."],
+    ["2024年净利润为500万元。", "2024年净亏损500万元。"],
+    ["公司盈利500万元。", "公司亏损500万元。"],
+  ])("flags %s over %s", (claim, passage) => {
+    expect(flags(claim, passage)).not.toEqual([]);
+  });
+
+  it("still flags the v44 direction: loss claimed where the page says profit", () => {
+    expect(flags("Net loss was $3 million.", "Net income was $3 million.")).not.toEqual([]);
+    expect(flags("2024年净亏损500万元。", "2024年净利润500万元。")).not.toEqual([]);
+  });
+
+  it.each([
+    ["Net income was $3 million.", "Net income was $3 million."],
+    ["Net loss was $3 million.", "Net loss was $3 million."],
+    ["2024年净利润为500万元。", "2024年净利润500万元。"],
+    ["2024年净亏损500万元。", "2024年净亏损500万元。"],
+    // A match stated as a profit somewhere in the passage is enough.
+    ["Net income was $3 million.", "Net loss was $3 million in 2023, and net income was $3 million in 2024."],
+    // A charge against the profit is not the profit.
+    ["Operating income included a $3 million impairment.", "The Company recorded an impairment loss of $3 million."],
+    // A denial is not a claim of profit.
+    ["The company did not earn a profit of $3 million.", "Net loss was $3 million."],
+  ])("passes %s over %s", (claim, passage) => {
+    expect(flags(claim, passage)).toEqual([]);
+  });
+});
+
+describe("direction of change (v47 §2.1b)", () => {
+  it.each([
+    ["Revenue increased by 10%.", "Revenue decreased by 10%."],
+    ["Revenue decreased by 10%.", "Revenue increased by 10%."],
+    ["Revenue rose 10% to $11 million.", "Revenue fell 10% to $11 million."],
+    ["Revenue was up 10%.", "Revenue was down 10%."],
+    ["Revenue grew 10%.", "Revenue declined 10%."],
+    ["Costs shrank by $2 million.", "Costs grew by $2 million."],
+    ["收入增长10%。", "收入下降10%。"],
+    ["收入下降10%。", "收入增长10%。"],
+    ["利润提高了5%。", "利润降低了5%。"],
+    ["Revenue +12%", "revenue fell 12%"],
+    ["收入增长10%。", "收入负增长10%。"],
+  ])("flags %s over %s", (claim, passage) => {
+    expect(flags(claim, passage)).not.toEqual([]);
+  });
+
+  it("says which way the page has it", () => {
+    expect(directionMismatch("Revenue increased by 10%.", "Revenue decreased by 10%.")).toEqual(["10% (decreased, not increased)"]);
+  });
+
+  it.each([
+    ["Revenue increased by 10%.", "Revenue rose 10% year over year."],
+    ["Revenue fell 10%.", "Revenue declined 10%."],
+    ["收入增长10%。", "收入同比上升10%。"],
+    ["Revenue grew 10%.", "Revenue grew 10% despite a decline in units."],
+    // One place reads the same way: not every match is opposite.
+    ["Revenue rose 5%.", "Revenue rose 5%, while costs fell 5%."],
+    ["Costs fell 5%.", "Revenue rose 5% and costs fell 5%."],
+    // "up to" is a bound, "down payment" a thing, not directions.
+    ["Fees may rise by 5%.", "Fees may go up to 5% higher; a down payment of 5% is due."],
+    // A hedge or a denial reads no direction.
+    ["Prices may increase by 5%.", "Prices may increase or decrease by 5%."],
+    ["Revenue did not fall 10%.", "Revenue fell 10%."],
+    // "improved" is down for a loss.
+    ["The net loss improved by 10%.", "The net loss decreased 10%."],
+    // No direction word on the page.
+    ["Revenue rose 10%.", "Revenue growth: 10%."],
+    ["Revenue rose 10%.", "Revenue 10%"],
+  ])("passes %s over %s", (claim, passage) => {
+    expect(flags(claim, passage)).toEqual([]);
+  });
+});
+
+describe("currency words (v47 §2.1c)", () => {
+  it.each([
+    ["Revenue was 10 million yuan.", "Revenue was US$10 million."],
+    ["Revenue was 10 million renminbi.", "Revenue was €10 million."],
+    ["The fine was 5 billion won.", "The fine was $5 billion."],
+    ["The fee is 2 million Swiss francs.", "The fee is £2 million."],
+    ["Revenue was 10 million pesos.", "Revenue was US$10 million."],
+    ["Revenue in yuan was 10 million.", "Revenue was US$10 million."],
+  ])("flags %s over %s", (claim, passage) => {
+    expect(flags(claim, passage)).not.toEqual([]);
+  });
+
+  it.each([
+    ["Revenue was 10 million yuan.", "Revenue was RMB 10 million."],
+    ["Revenue was 10 million yuan.", "营业收入为1000万元。"],
+    ["The fine was 5 billion won.", "The fine was KRW 5 billion."],
+    ["The fee is 2 million Swiss francs.", "The fee is CHF 2 million."],
+    ["Revenue was 10 million pesos.", "Revenue was 10 million."],
+    // Dollars name the first figure; the bare one is matched as before.
+    ["Revenue was $5 million and 10 million units shipped.", "Revenue was $5 million; €10 million was spent; 10 million units shipped."],
+    // "won" as a verb is not money.
+    ["In 2019 won the award with 3 entries.", "In 2019 won the award with 3 entries."],
+  ])("passes %s over %s", (claim, passage) => {
+    expect(flags(claim, passage)).toEqual([]);
+  });
+});
+
+describe("two-digit fiscal years (v47 §2.1d)", () => {
+  const passage = "Revenue was $10 million in FY23 and $12 million in FY24.";
+
+  it("flags a figure put in the wrong fiscal year", () => {
+    expect(flags("In FY24 revenue was $10 million.", passage)).toEqual(["$10 million (2023, not 2024)"]);
+    expect(flags("In FY2024 revenue was $10 million.", passage)).not.toEqual([]);
+    expect(flags("Revenue was $12 million in FY23.", passage)).not.toEqual([]);
+  });
+
+  it("passes the right year, however it is written", () => {
+    expect(flags("In FY24 revenue was $12 million.", passage)).toEqual([]);
+    expect(flags("In FY2024 revenue was $12 million.", passage)).toEqual([]);
+    expect(flags("Revenue was $10 million in fiscal 2023.", passage)).toEqual([]);
+    expect(flags("In FY24 revenue was $12 million.", "Revenue was $10 million in fiscal 2023 and $12 million in fiscal 2024.")).toEqual([]);
+  });
+});
+
+// v47 review §3.2-3: a change in basis points is in percentage points.
+describe("basis points (v47 §3.2-3)", () => {
+  it("flags a change in basis points over a change in percent, as percentage points are", () => {
+    expect(unstatedQuantities("Margin rose 200 basis points.", "Margin rose 2%.")).toHaveLength(1);
+    expect(unstatedQuantities("Margin rose 2 percentage points.", "Margin rose 2%.")).toHaveLength(1);
+    expect(unstatedQuantities("利润率上升200个基点。", "利润率上升2%。")).toHaveLength(1);
+    expect(unstatedQuantities("The spread widened by 50 bps.", "The spread widened by 0.5%.")).toHaveLength(1);
+  });
+
+  it("passes a change in basis points over the same change in percentage points, or in basis points", () => {
+    expect(unstatedQuantities("Margin rose 200 basis points.", "Margin rose 2 percentage points.")).toEqual([]);
+    expect(unstatedQuantities("Margin rose 200 basis points.", "Margin rose 200 bps.")).toEqual([]);
+    expect(unstatedQuantities("Margin rose 2 percentage points.", "Margin rose 200 basis points.")).toEqual([]);
+    expect(unstatedQuantities("Margins rose 100-200 bps.", "Margins rose 1-2 percentage points.")).toEqual([]);
+  });
+
+  it("still reads a level in basis points as a rate", () => {
+    expect(unstatedQuantities("Fee is 1.5%", "Management fee is 150 bps per annum.")).toEqual([]);
+    expect(unstatedQuantities("The fee is 150 bps.", "The fee is 1.5% per annum.")).toEqual([]);
+    expect(unstatedQuantities("The rate rose to 150 bps.", "The rate rose to 1.5%.")).toEqual([]);
+  });
+});
+
+// v47 review §3.2-4: units the check did not compare.
+describe("more units (v47 §3.2-4)", () => {
+  it("tells Fahrenheit from Celsius, and converts between them", () => {
+    expect(unstatedQuantities("The limit is 50°F.", "The limit is 50°C.")).toHaveLength(1);
+    expect(unstatedQuantities("The limit is 50°C.", "The limit is 50°F.")).toHaveLength(1);
+    expect(unstatedQuantities("The limit is 10°C.", "The limit is 50°F.")).toEqual([]);
+    expect(unstatedQuantities("The limit is 50 degrees Fahrenheit.", "The limit is 10 ℃.")).toEqual([]);
+  });
+
+  it("reads bn and mn with a space as scales", () => {
+    expect(unstatedQuantities("Revenue was 5.2 bn.", "Revenue was 5.2 mn.")).toHaveLength(1);
+    expect(unstatedQuantities("Revenue was $5.2 mn.", "Revenue was $5.2 bn.")).toHaveLength(1);
+    expect(unstatedQuantities("Revenue was 5.2 bn.", "Revenue was 5.2 billion.")).toEqual([]);
+    expect(unstatedQuantities("Revenue was $5.2 mn.", "Revenue was $5,200,000.")).toEqual([]);
+    expect(unstatedQuantities("The part is 5 mm thick.", "The part is 5 mm thick.")).toEqual([]);
+  });
+
+  it("reads crore and lakh", () => {
+    expect(unstatedQuantities("Revenue was 5 crore.", "Revenue was 5 lakh.")).toHaveLength(1);
+    expect(unstatedQuantities("Revenue was 50 lakh.", "Revenue was 5,000,000.")).toEqual([]);
+    expect(unstatedQuantities("Revenue was 2 crore.", "Revenue was 200 lakh.")).toEqual([]);
+  });
+});

@@ -60,9 +60,27 @@ function renderPages(pages: unknown[]): string[] {
     if (isObj(cont) && typeof cont.from === "number" && typeof cont.header === "string") {
       out.push(`(The table at the top continues from page ${cont.from}; its header there:)\n${cont.header}`);
     }
-    if (typeof raw.text === "string" && raw.text.length > 0) out.push(raw.text);
+    if (typeof raw.text === "string" && raw.text.length > 0) out.push(escapeFrameLines(raw.text));
   }
   return out;
+}
+
+/**
+ * A page line that reads like a line the renderer writes (v47): a page
+ * header, a section line, or one of the notes after the pages (`Budget: `,
+ * `Next: `…). Printed on a page, such a line forged a page boundary in the
+ * compaction summary ("Read pages 3, 9") or a spent budget the model obeyed.
+ */
+const FRAME_LOOKALIKE_RE =
+  /^\s*(?:--- Page \d+|Section: |Out of range: |\(The table at the top continues |Caution: page \d+|Next: |Cross-references: |Links: |Reader's marks: |Your marks \(left with show\): |Notes on the PDF: |Budget: )/;
+/** What such a page line is shown behind, so it cannot be taken for the renderer's own. */
+const PAGE_TEXT_MARK = "[page text] ";
+
+function escapeFrameLines(text: string): string {
+  return text
+    .split("\n")
+    .map((l) => (FRAME_LOOKALIKE_RE.test(l) ? `${PAGE_TEXT_MARK}${l}` : l))
+    .join("\n");
 }
 
 function budgetLine(budget: unknown): string | null {
