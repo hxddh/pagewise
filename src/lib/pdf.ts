@@ -1328,6 +1328,7 @@ export function tryApplyCachedPage(
   const cached = getCachedPage(key);
   if (!cached) return false;
   applySnapshot(canvas, cached);
+  countEvent("cacheHit");
   return true;
 }
 
@@ -1346,6 +1347,7 @@ async function renderAndCache(
     const cached = getCachedPage(existingKey);
     if (cached && !isStale()) {
       applySnapshot(canvas, cached);
+      countEvent("cacheHit");
       const doc = await getPdfDocument(path);
       return { totalPages: doc.numPages, cacheHit: true };
     }

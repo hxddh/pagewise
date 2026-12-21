@@ -10,7 +10,7 @@ type Counters = Record<string, number>;
 
 const counters: Counters = ((globalThis as { __pagewiseCounters?: Counters }).__pagewiseCounters ??= {});
 
-export function countEvent(name: "raster" | "geometry" | "pageCleanup" | "pagePainted"): void {
+export function countEvent(name: "raster" | "geometry" | "cacheHit" | "pageCleanup" | "pagePainted"): void {
   counters[name] = (counters[name] ?? 0) + 1;
 }
 
