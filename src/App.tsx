@@ -31,6 +31,7 @@ import { isOverlayOpen, isTypingTarget } from "./lib/shortcut-guards";
 import { useDraftSeed } from "./hooks/useDraftSeed";
 import { useChatSend } from "./hooks/useChatSend";
 import { useNativeMenu } from "./hooks/useNativeMenu";
+import { useMenuLabels } from "./hooks/useMenuLabels";
 import { useRecentMenu } from "./hooks/useRecentMenu";
 import { useRunAttention } from "./hooks/useRunAttention";
 import { syncWindowTitle } from "./lib/titlebar";
@@ -418,6 +419,7 @@ function AppContent() {
   // The macOS menu bar runs the same commands (v34; src-tauri/src/app_menu.rs).
   useNativeMenu({ commands, openPalette: () => setPaletteOpen(true), openLibrary: overlays.toggleLibrary });
   useRecentMenu(s.library.recentFiles, (path) => void s.library.openPath(path));
+  useMenuLabels(t);
   // The Dock icon / taskbar button shows a run (46.0).
   useRunAttention(agentBusy);
 

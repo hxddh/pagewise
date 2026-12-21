@@ -1506,6 +1506,7 @@ pub fn run() {
             pdf_byte_length,
             read_file_range,
             set_recent_menu,
+            app_menu::set_menu_labels,
             app_update::app_update_supported,
             app_update::app_update_download,
             app_update::app_update_install,
