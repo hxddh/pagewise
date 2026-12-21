@@ -186,3 +186,19 @@ describe("basis-point levels and Fahrenheit ranges (v47 review follow-up)", () =
     expect(unstatedQuantities("Temperature ranged from 6.4 to 10°C.", "Temperature ranged from 32 to 50°F.")).toHaveLength(1);
   });
 });
+
+// Codex on #254, second pass.
+describe("direction bound to its own figure, and bps periods (v47 review follow-up)", () => {
+  it("does not give one figure the direction another figure's statement has", () => {
+    expect(directionMismatch("Revenue was $10 million and costs fell 5%.", "Revenue increased to $10 million. Costs decreased by 5%.")).toEqual([]);
+    expect(directionMismatch("收入为1000万元，成本下降5%。", "收入增长至1000万元。成本下降5%。")).toEqual([]);
+    // Still caught when the statement about the figure is the one reversed.
+    expect(directionMismatch("Revenue was $10 million and costs rose 5%.", "Revenue was $10 million. Costs decreased by 5%.")).toHaveLength(1);
+    expect(directionMismatch("Sales rose 8% to $10 million.", "Sales fell 8% to $10 million.").length).toBeGreaterThan(0);
+  });
+
+  it("keeps the period of a change in basis points", () => {
+    expect(unstatedQuantities("The annual increase was 100 bps.", "The monthly increase was 100 bps.")).toHaveLength(1);
+    expect(unstatedQuantities("The monthly increase was 100 bps.", "The monthly increase was 100 bps.")).toEqual([]);
+  });
+});

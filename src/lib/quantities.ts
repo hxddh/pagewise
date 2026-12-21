@@ -511,7 +511,17 @@ export function quantities(input: string, options: { implicit?: boolean } = {}):
       // v47: a change in basis points is in percentage points, which are bare figures.
       [value, kind] = [value / 100, inPointChangeClause(text, start, end) ? "" : "%"];
       if (!kind) {
-        out.push({ value, kind, dimension: null, base: value, text: shown.slice(start, end + period.len).trim(), start, end: end + period.len, points: true });
+        out.push({
+          value,
+          kind,
+          dimension: null,
+          base: value,
+          text: shown.slice(start, end + period.len).trim(),
+          start,
+          end: end + period.len,
+          points: true,
+          ...(period.per ? { per: period.per } : {}),
+        });
         return;
       }
     } else if (kind === "‰") {
@@ -1676,6 +1686,38 @@ const EVALUATIVE_RE = /\bimprov/i;
 
 type Direction = "up" | "down";
 
+/**
+ * The part of a clause that speaks of one figure (Codex on #254): in "Revenue
+ * was $10 million and costs fell 5%", "fell" is the costs', not the revenue's.
+ * Cut at a conjunction that starts another statement, around the figure's own
+ * place in the clause (two equal figures in one clause each get their own part).
+ */
+const STATEMENT_JOIN_RE = /\b(?:and|but|while|whilst|whereas|although|though)\b|而|但|同时|并且|，|、/gi;
+function segmentOf(clause: string, at: number, len: number): string {
+  if (at < 0 || at + len > clause.length) return clause;
+  let from = 0;
+  let to = clause.length;
+  for (const m of clause.matchAll(STATEMENT_JOIN_RE)) {
+    const i = m.index!;
+    if (i + m[0].length <= at) from = i + m[0].length;
+    else if (i >= at + len) {
+      to = i;
+      break;
+    }
+  }
+  return clause.slice(from, to);
+}
+
+/** The statement about the figure at `start..end` of `text`. */
+function statementFinder(text: string): (start: number, end: number) => string {
+  const clauseAt = clauseFinder(text);
+  return (start, end) => {
+    const clause = clauseAt(start, end);
+    const from = text.lastIndexOf(clause, start);
+    return from < 0 ? clause : segmentOf(clause, start - from, end - start);
+  };
+}
+
 function clauseDirection(clause: string, q: Quantity, figureText: string): { dir: Direction; word: string } | null {
   if (DIRECTION_DENIED_RE.test(clause)) return null;
   const neg = [...clause.matchAll(NEGATIVE_GROWTH_RE)].map((m) => m[0]);
@@ -1702,9 +1744,9 @@ function clauseDirection(clause: string, q: Quantity, figureText: string): { dir
  */
 export function directionMismatch(claim: string, context: string): string[] {
   const claimText = prepareText(claim);
-  const claimClause = clauseFinder(claimText);
+  const claimClause = statementFinder(claimText);
   const ctxText = prepareText(context);
-  const ctxClause = clauseFinder(ctxText);
+  const ctxClause = statementFinder(ctxText);
   const ctx = quantities(context, { implicit: true }).filter((c) => c.start !== undefined && c.end !== undefined);
   const reasons: string[] = [];
   for (const q of quantities(claim)) {
