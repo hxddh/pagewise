@@ -45,7 +45,7 @@ vi.mock("@tauri-apps/api/core", () => ({
   },
 }));
 
-import { __resetPdfForTests, getPdfDocument, RANGE_READ_MAX_BYTES, RANGE_READ_MIN_BYTES, RANGE_READ_TIMEOUT_MS } from "./pdf";
+import { __resetPdfForTests, clearPdfCache, getPdfDocument, RANGE_READ_MAX_BYTES, RANGE_READ_MIN_BYTES, RANGE_READ_TIMEOUT_MS } from "./pdf";
 
 const fakeDoc = () => ({ numPages: 1, loadingTask: { destroy: vi.fn() } });
 
@@ -165,6 +165,43 @@ describe("opening a large PDF", () => {
     await vi.waitFor(() => expect(rangeTask.destroy).toHaveBeenCalled());
     await expect(getPdfDocument("/big.pdf")).resolves.toBe(whole);
     expect(getDocumentMock).toHaveBeenCalledTimes(2);
+    warn.mockRestore();
+  });
+
+  it("reads whole once after a failure, then tries ranges again (v47 review §3.3-4)", async () => {
+    let failRanges = true;
+    invokeMock.mockImplementation(async (cmd: string) => {
+      if (cmd === "pdf_byte_length") return RANGE_READ_MIN_BYTES * 2;
+      if (cmd === "read_file_range") {
+        if (failRanges) throw new Error("timed out");
+        return new Uint8Array([1]).buffer;
+      }
+      if (cmd === "read_file_bytes") return [37, 80, 68, 70];
+      throw new Error(`unexpected ${cmd}`);
+    });
+    let transport: FakeRangeTransport | undefined;
+    const rangeTask = () => {
+      const task = { promise: undefined as unknown, destroy: vi.fn(async () => {}) };
+      task.promise = Promise.resolve({ numPages: 2, loadingTask: task });
+      return task;
+    };
+    const whole = fakeDoc();
+    getDocumentMock.mockImplementation((init: { range?: FakeRangeTransport }) => {
+      if (!init.range) return { promise: Promise.resolve(whole) };
+      transport = init.range;
+      return rangeTask();
+    });
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+    const first = await getPdfDocument("/big.pdf");
+    transport!.requestDataRange(65536, 131072);
+    await vi.waitFor(() => expect((first as { loadingTask: { destroy: () => void } }).loadingTask.destroy).toHaveBeenCalled());
+    await expect(getPdfDocument("/big.pdf")).resolves.toBe(whole);
+    // The file is opened again later: one timeout no longer means whole reads for the session.
+    failRanges = false;
+    clearPdfCache("/big.pdf");
+    const again = await getPdfDocument("/big.pdf");
+    expect(again).not.toBe(whole);
+    expect(getDocumentMock.mock.calls.filter(([init]) => (init as { range?: unknown }).range)).toHaveLength(2);
     warn.mockRestore();
   });
 

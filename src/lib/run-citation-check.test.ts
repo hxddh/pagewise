@@ -233,3 +233,26 @@ describe("corrections in place (38.0)", () => {
     expect(applyCitationFixes(parts)).toEqual(parts);
   });
 });
+
+// v47 review §3.2-2: a quote was cut to its first 600 characters and checked on
+// those, so an invented tail between 600 and 700 characters passed.
+describe("a quote longer than a citation can be (v47)", () => {
+  const head = Array.from({ length: 40 }, (_, i) => `Clause ${i + 1} binds the Supplier.`).join(" ").slice(0, 610);
+  pages[6] = runs(head);
+
+  it("is kept whole, and is neither located nor checked on its first 600 characters", async () => {
+    const { parseCitation, MAX_CITATION_QUOTE } = await import("./citations");
+    const { checkCitation } = await import("./citation-check");
+    const quote = `${head} and the Buyer waives every claim`;
+    expect(quote.length).toBeGreaterThan(MAX_CITATION_QUOTE);
+    expect(parseCitation(`p6 "${quote}"`)?.quote).toBe(quote);
+    expect((await checkCitation(PATH, 6, { pages: [6], quote })).status).toBe("unchecked");
+    const problems = await citationProblems(PATH, 6, `The Buyer waives every claim.〔p6 "${quote}"〕`);
+    expect(problems.map((p) => p.why)).toEqual(["quote too long to check"]);
+  });
+
+  it("a quote up to the limit is still checked", async () => {
+    const { checkCitation } = await import("./citation-check");
+    expect((await checkCitation(PATH, 6, { pages: [6], quote: head.slice(0, 600) })).status).toBe("located");
+  });
+});

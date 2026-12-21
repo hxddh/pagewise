@@ -8,12 +8,33 @@ import { TextArea } from "../ui/Field";
  * documents. Saved as it is written (after a pause) and when the field is
  * left; only the reader writes here — see `reader-notes.ts`.
  */
-export function ReaderNotesRow() {
+export function ReaderNotesRow({ onSaveError }: { onSaveError?: () => void } = {}) {
   const { t } = useI18n();
   const id = useId();
   const [notes, setNotes] = useState<string | null>(null);
   const timer = useRef<number | undefined>(undefined);
   const pending = useRef<string | null>(null);
+  // Which save is the newest: a failed older save must not bring back its text
+  // over a newer edit that is pending or already saved.
+  const saveSeq = useRef(0);
+  // Read when a save fails, which can be after the row has gone (the save on
+  // unmount); copied after commit, not during render, for the compiler.
+  const onSaveErrorRef = useRef(onSaveError);
+  useEffect(() => {
+    onSaveErrorRef.current = onSaveError;
+  });
+
+  /**
+   * Save, and say so when it fails (v47 review: it failed silently). The text
+   * stays pending, so leaving the field or typing again tries once more.
+   */
+  const save = (text: string) => {
+    const seq = ++saveSeq.current;
+    saveReaderNotes(text).catch(() => {
+      if (seq === saveSeq.current) pending.current ??= text;
+      onSaveErrorRef.current?.();
+    });
+  };
 
   useEffect(() => {
     let alive = true;
@@ -23,7 +44,7 @@ export function ReaderNotesRow() {
     return () => {
       alive = false;
       window.clearTimeout(timer.current);
-      if (pending.current !== null) void saveReaderNotes(pending.current);
+      if (pending.current !== null) save(pending.current);
     };
   }, []);
 
@@ -32,7 +53,7 @@ export function ReaderNotesRow() {
     if (pending.current === null) return;
     const text = pending.current;
     pending.current = null;
-    void saveReaderNotes(text);
+    save(text);
   };
 
   return (

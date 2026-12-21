@@ -4,6 +4,50 @@ All notable changes to PageWise are documented here. Version numbers follow [Sem
 
 Each round of work takes a new major number: v23 is 23.0.0. The v22 round was the exception — it shipped as 21.1.0–21.1.2 — so there is no 22.0.0 (`docs/RELEASE.md`, "When to release").
 
+## [Unreleased]
+
+The v47 review (`docs/reviews/2026-12-21-pagewise-v47-review.md`) fixed in full: answers checked in both directions, a tighter security surface, pages that render right at any zoom and release their memory, and the v47 features finished.
+
+### Fixes
+- A citation is no longer marked as checked when the answer turns the page around: profit stated where the page says loss, "rose" where it says "fell" (增长/下降 alike), an amount in yuan, won or francs matched against dollars, FY24 read as another year, or basis points read as percent. The record's evidence gate uses the same check. Temperatures (°F/°C), "bn"/"mn" with a space, crore and lakh are compared too.
+- A quote longer than the checker reads is shown as unchecked instead of being checked on its first 600 characters.
+- Text inside the document can no longer close the block the assistant reads it in, or pose as a page header, a budget line or another page in what the assistant reads.
+- A follow-up that reuses an earlier read keeps the continued table's header and the "page continues" note.
+- A conversation of more than 12 turns no longer sends two user messages in a row, which some local models refused.
+- A file rebuilt on disk while open (LaTeX) no longer shows the old file's pages next to the new file's text.
+- Zooming in and out quickly no longer leaves a page magnified or cropped with its highlights out of line.
+- Pages scrolled past release their decoded images, so a long scan no longer grows in memory as you read it.
+- A page is drawn with at most 16 million pixels, so 400% on a Retina screen no longer pushes every other page out of the cache, and a large drawing at 400% no longer fails to draw.
+- Moving the window to a screen with a different resolution redraws the pages sharp.
+- Search: "pre- and post-war" is found by "pre and post"; the "Text in figures" heading is no longer a hit that shifts the highlights; a search left open while pages are being read no longer re-runs for every page.
+- One slow read of a large file no longer makes PageWise read that file whole for the rest of the session.
+- "Overridden" marks: "Notwithstanding …, but subject to Section 4" and "supersedes …, except as provided in Section 4" no longer mark Section 4 as overridden, and the mark sits on the section's heading, not on a contents page or a sentence that mentions it.
+- A table that runs over three or more pages carries its header to every page, including the tables pdf-inspector writes with a ruled first row.
+- On Linux, a right-click menu left open stays usable; if the system menu cannot open, PageWise shows its own.
+- Checklists: a Continue clicked while a question is still being prepared, or while a run is starting, no longer loses the part or counts the wrong answer; a part that fails to send no longer puts the checklist's prompt in your composer.
+- The answer length you chose survives switching to a model without that setting and back.
+- A damaged preferences file is replaced on the next change instead of blocking every change; failed saves of notes, settings and the read-pages cache now say so.
+- A conversation moved with a renamed document keeps its age and is not cleaned up first.
+- Escape on a dialog opened from the command palette returns focus where it was.
+- An API key copied with direction marks, isolates or soft hyphens is cleaned instead of refused.
+- English counts of one read correctly ("1 document").
+
+### Security
+- The window can no longer ask the system to show any file in Finder or Explorer: only the open document or a file PageWise just saved.
+- macOS: a deleted or replaced API key is no longer kept in the key file's backup.
+- A connection to this computer or the local network (Ollama, LM Studio) asks you once per address before PageWise sends anything there. Numeric and encoded host names are refused, and through a proxy the name is checked here first.
+- Installing an update and opening a document on a slow drive no longer block the window.
+- A remembered file must still be a document inside, not only by its name.
+- docs/MODEL-CONFIG.md says where macOS keeps keys (a 0600 file, included in backups) and why.
+
+### Accessibility and language
+- The macOS menu bar follows the language you choose.
+- Tab strips and the Contents tree are one Tab stop each, name their panels and their place in the list. Each page an "Overridden" mark lists can be reached by keyboard, and a search's definition card is the first item in its list.
+
+### Performance
+- The welcome screen no longer loads the document code to clean up old conversations; that waits until the app is idle.
+- New perf checks: Retina (DPR 2), 400% zoom canvas size and cache, and pages held after scrolling a large file.
+
 ## [47.0.0] - 2026-12-18
 
 The v47 round (#247–#250): the v46 defects fixed, the window starting with 31% less code, Settings in 9 rows, the system's own context menus, and the document's structure (tables, definitions, overriding clauses) shown to the reader.

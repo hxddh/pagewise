@@ -56,10 +56,11 @@ describe("windowHistory", () => {
     }
 
     // Dropping is quantized (see WINDOW_STEP): with keep=5 and step=1 this is
-    // the old sliding behaviour — one summary plus the last five exchanges.
+    // the old sliding behaviour — the last five exchanges, the summary at the
+    // front of the first of them (v47: not a user message of its own).
     const out = windowHistory(messages, 5, 1);
 
-    expect(out).toHaveLength(1 + 5 * 2);
+    expect(out).toHaveLength(5 * 2);
     const note = (out[0]!.parts[0] as { text: string }).text;
     expect(note).toContain("15 exchanges");
     // The newest turn is untouched and still last.
@@ -142,7 +143,7 @@ describe("windowHistory and the prompt cache", () => {
     // keep and keep + step - 1, and never grow past that.
     for (let turns = 13; turns <= 120; turns++) {
       const out = windowHistory(conversation(turns));
-      const kept = out.filter((m) => m.role === "user").length - (out.length === turns * 2 ? 0 : 1);
+      const kept = out.filter((m) => m.role === "user").length;
       expect(kept).toBeLessThanOrEqual(KEEP_RECENT_TURNS + WINDOW_STEP - 1);
       expect(kept).toBeGreaterThanOrEqual(Math.min(turns, KEEP_RECENT_TURNS));
     }
@@ -152,6 +153,24 @@ describe("windowHistory and the prompt cache", () => {
     const messages: UIMessage[] = [];
     for (let i = 0; i < KEEP_RECENT_TURNS; i++) messages.push(user(`q${i}`), assistant(`a${i}`));
     expect(windowHistory(messages)).toBe(messages);
+  });
+});
+
+describe("windowHistory and strictly alternating chat templates (v47)", () => {
+  it("never sends two user messages in a row: the note opens the first kept question", () => {
+    const messages: UIMessage[] = [];
+    for (let i = 1; i <= 30; i++) messages.push(user(`q${i}`), assistant(`a${i}`));
+    const out = windowHistory(messages);
+    const roles = out.map((m) => m.role);
+    for (let i = 1; i < roles.length; i += 1) expect(roles[i] === "user" && roles[i - 1] === "user").toBe(false);
+    expect(out[0]!.role).toBe("user");
+    expect(out[0]!.parts).toHaveLength(2);
+    expect((out[0]!.parts[0] as { text: string }).text).toMatch(/^\[Earlier in this conversation: \d+ exchanges/);
+    const firstKept = messages.indexOf(out[1]!) - 1;
+    expect(out[0]!.id).toBe(messages[firstKept]!.id);
+    expect(out[0]!.parts[1]).toBe(messages[firstKept]!.parts[0]);
+    // The original message is not changed.
+    expect(messages[firstKept]!.parts).toHaveLength(1);
   });
 });
 

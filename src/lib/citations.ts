@@ -41,8 +41,11 @@ export interface Citation {
 /** Most pages one citation may name; a wider range is not a citation of a passage. */
 export const MAX_CITATION_PAGES = 5;
 
-/** Longest quote kept. A "quote" longer than this is a pasted page, not a citation. */
+/** Longest quote checked. A "quote" longer than this is a pasted page, not a citation, and is left unchecked. */
 export const MAX_CITATION_QUOTE = 600;
+
+/** Whether a quote is too long to check (v47): see `MAX_CITATION_QUOTE`. */
+export const quoteTooLong = (quote: string): boolean => quote.length > MAX_CITATION_QUOTE;
 
 export const CITATION_OPEN = "〔";
 export const CITATION_CLOSE = "〕";
@@ -130,7 +133,10 @@ export function parseCitation(inner: string): Omit<Citation, "raw" | "index"> | 
     // Something after the page that is not a quote: not a form we promised to
     // read, so it is left as text rather than half-understood.
     if (!q) return null;
-    quote = q[1]!.trim().slice(0, MAX_CITATION_QUOTE) || null;
+    // Kept whole (v47): cut to its first 600 characters, a quote with an
+    // invented tail was checked on its true head. `checkCitation` leaves one
+    // this long unchecked instead.
+    quote = q[1]!.trim() || null;
   }
   return { pages: list, quote };
 }

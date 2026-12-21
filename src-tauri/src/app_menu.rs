@@ -13,7 +13,13 @@
 //!
 //! Edit and Window are the system's own items — without Edit, ⌘C/⌘V/⌘A stop
 //! working in a macOS webview the moment the default menu is replaced.
+//!
+//! The labels are the front end's (v47 review): the bar is built in English at
+//! start-up, and `set_menu_labels` rebuilds it in the reader's language once
+//! the catalog is loaded and whenever the language changes. A label the front
+//! end does not send stays English.
 
+use std::collections::HashMap;
 use std::sync::Mutex;
 use tauri::menu::{AboutMetadata, Menu, MenuItem, PredefinedMenuItem, Submenu};
 use tauri::{AppHandle, Emitter, Manager, Runtime};
@@ -32,10 +38,92 @@ const RECENT_CLEAR_ID: &str = "recent-clear";
 /// As many as Preview and TextEdit list by default.
 pub const RECENT_MENU_MAX: usize = 10;
 
-/// The paths behind File ▸ Open Recent, in menu order. An item's id is its
-/// index here, so a path never travels through the menu itself.
+/// The files behind File ▸ Open Recent, in menu order, and the labels the bar
+/// is drawn with. An item's id is its index here, so a path never travels
+/// through the menu itself. The labels are kept so a rebuild can redraw the
+/// recent files, and Open Recent can be redrawn in the reader's language.
 #[derive(Default)]
-pub struct RecentMenu(Mutex<Vec<String>>);
+pub struct RecentMenu {
+    entries: Mutex<Vec<RecentMenuEntry>>,
+    labels: Mutex<Labels>,
+}
+
+/// Menu text by item or submenu key (see `LABEL_KEYS`), from the front end.
+pub type Labels = HashMap<String, String>;
+
+/// Every key `set_menu_labels` takes: the custom items by id, the submenus,
+/// and the system items, whose English text the bar would otherwise keep.
+pub const LABEL_KEYS: &[&str] = &[
+    // Submenus.
+    "file",
+    "edit",
+    "view",
+    "go",
+    "window",
+    "help-menu",
+    "open-recent",
+    // Custom items (their ids).
+    "settings",
+    "open",
+    "library",
+    "export",
+    "print",
+    "search-doc",
+    "palette",
+    "zoom-in",
+    "zoom-out",
+    "fit-width",
+    "thumbnails",
+    "toggle-agent",
+    "record",
+    "prev-page",
+    "next-page",
+    "back",
+    "forward",
+    "help",
+    "recent-clear",
+    // System items.
+    "about",
+    "services",
+    "hide",
+    "hide-others",
+    "show-all",
+    "quit",
+    "close-window",
+    "undo",
+    "redo",
+    "cut",
+    "copy",
+    "paste",
+    "select-all",
+    "fullscreen",
+    "minimize",
+    "maximize",
+    "bring-all-to-front",
+];
+
+/// Longest label kept: a menu item is a few words.
+const MAX_LABEL_CHARS: usize = 80;
+
+/// The labels worth keeping: known keys only, trimmed, without control
+/// characters, not empty and not absurdly long. Anything else stays English.
+fn clean_labels(raw: Labels) -> Labels {
+    raw.into_iter()
+        .filter(|(k, _)| LABEL_KEYS.contains(&k.as_str()))
+        .filter_map(|(k, v)| {
+            let v = v.trim();
+            let ok = !v.is_empty()
+                && v.chars().count() <= MAX_LABEL_CHARS
+                && !v.chars().any(char::is_control);
+            ok.then(|| (k, v.to_string()))
+        })
+        .collect()
+}
+
+/// The text for `key`: the front end's, or the English the bar starts with.
+fn text<'a>(labels: &'a Labels, key: &str, english: &'a str) -> &'a str {
+    labels.get(key).map(String::as_str).unwrap_or(english)
+}
 
 /// A file the front end wants listed under File ▸ Open Recent.
 #[derive(serde::Deserialize, Clone, Debug)]
@@ -85,86 +173,110 @@ fn items<R: Runtime>(
     app: &AppHandle<R>,
     menu: &Submenu<R>,
     entries: &[Entry],
+    labels: &Labels,
 ) -> tauri::Result<()> {
     for (id, label, accel) in entries {
         if *id == "-" {
             menu.append(&PredefinedMenuItem::separator(app)?)?;
         } else {
-            menu.append(&MenuItem::with_id(app, *id, *label, true, *accel)?)?;
+            let label = text(labels, id, label);
+            menu.append(&MenuItem::with_id(app, *id, label, true, *accel)?)?;
         }
     }
     Ok(())
 }
 
-/// The whole bar. Built once at start-up; the items stay enabled and the front
-/// end ignores one whose command is unavailable (no document open, say), as the
-/// palette does for a disabled row.
+/// The whole bar, in English. Built once at start-up; the items stay enabled
+/// and the front end ignores one whose command is unavailable (no document
+/// open, say), as the palette does for a disabled row.
 #[cfg_attr(not(target_os = "macos"), allow(dead_code))]
 pub fn build<R: Runtime>(app: &AppHandle<R>) -> tauri::Result<Menu<R>> {
+    build_with(app, &Labels::new(), &[])
+}
+
+/// The bar with the front end's labels and the files Open Recent lists.
+fn build_with<R: Runtime>(
+    app: &AppHandle<R>,
+    labels: &Labels,
+    recent_entries: &[RecentMenuEntry],
+) -> tauri::Result<Menu<R>> {
+    // A system item without a label keeps the system's own text, as before.
+    let l = |key: &str| labels.get(key).map(String::as_str);
     let app_menu = Submenu::with_items(
         app,
         "PageWise",
         true,
         &[
-            &PredefinedMenuItem::about(app, None, Some(AboutMetadata::default()))?,
+            &PredefinedMenuItem::about(app, l("about"), Some(AboutMetadata::default()))?,
             &PredefinedMenuItem::separator(app)?,
-            &MenuItem::with_id(app, "settings", "Settings…", true, Some("CmdOrCtrl+,"))?,
+            &MenuItem::with_id(
+                app,
+                "settings",
+                text(labels, "settings", "Settings…"),
+                true,
+                Some("CmdOrCtrl+,"),
+            )?,
             &PredefinedMenuItem::separator(app)?,
-            &PredefinedMenuItem::services(app, None)?,
+            &PredefinedMenuItem::services(app, l("services"))?,
             &PredefinedMenuItem::separator(app)?,
-            &PredefinedMenuItem::hide(app, None)?,
-            &PredefinedMenuItem::hide_others(app, None)?,
-            &PredefinedMenuItem::show_all(app, None)?,
+            &PredefinedMenuItem::hide(app, l("hide"))?,
+            &PredefinedMenuItem::hide_others(app, l("hide-others"))?,
+            &PredefinedMenuItem::show_all(app, l("show-all"))?,
             &PredefinedMenuItem::separator(app)?,
-            &PredefinedMenuItem::quit(app, None)?,
+            &PredefinedMenuItem::quit(app, l("quit"))?,
         ],
     )?;
 
-    let file = Submenu::with_id(app, FILE_ID, "File", true)?;
-    items(app, &file, FILE)?;
-    let recent = Submenu::with_id(app, RECENT_SUBMENU_ID, "Open Recent", true)?;
-    fill_recent(app, &recent, &[])?;
+    let file = Submenu::with_id(app, FILE_ID, text(labels, "file", "File"), true)?;
+    items(app, &file, FILE, labels)?;
+    let recent = Submenu::with_id(
+        app,
+        RECENT_SUBMENU_ID,
+        text(labels, "open-recent", "Open Recent"),
+        true,
+    )?;
+    fill_recent(app, &recent, recent_entries, labels)?;
     file.append(&recent)?;
-    items(app, &file, FILE_REST)?;
+    items(app, &file, FILE_REST, labels)?;
     file.append(&PredefinedMenuItem::separator(app)?)?;
-    file.append(&PredefinedMenuItem::close_window(app, None)?)?;
+    file.append(&PredefinedMenuItem::close_window(app, l("close-window"))?)?;
 
     let edit = Submenu::with_items(
         app,
-        "Edit",
+        text(labels, "edit", "Edit"),
         true,
         &[
-            &PredefinedMenuItem::undo(app, None)?,
-            &PredefinedMenuItem::redo(app, None)?,
+            &PredefinedMenuItem::undo(app, l("undo"))?,
+            &PredefinedMenuItem::redo(app, l("redo"))?,
             &PredefinedMenuItem::separator(app)?,
-            &PredefinedMenuItem::cut(app, None)?,
-            &PredefinedMenuItem::copy(app, None)?,
-            &PredefinedMenuItem::paste(app, None)?,
-            &PredefinedMenuItem::select_all(app, None)?,
+            &PredefinedMenuItem::cut(app, l("cut"))?,
+            &PredefinedMenuItem::copy(app, l("copy"))?,
+            &PredefinedMenuItem::paste(app, l("paste"))?,
+            &PredefinedMenuItem::select_all(app, l("select-all"))?,
             &PredefinedMenuItem::separator(app)?,
         ],
     )?;
-    items(app, &edit, EDIT)?;
+    items(app, &edit, EDIT, labels)?;
 
-    let view = Submenu::new(app, "View", true)?;
-    items(app, &view, VIEW)?;
+    let view = Submenu::new(app, text(labels, "view", "View"), true)?;
+    items(app, &view, VIEW, labels)?;
     view.append(&PredefinedMenuItem::separator(app)?)?;
-    view.append(&PredefinedMenuItem::fullscreen(app, None)?)?;
+    view.append(&PredefinedMenuItem::fullscreen(app, l("fullscreen"))?)?;
 
-    let go = Submenu::new(app, "Go", true)?;
-    items(app, &go, GO)?;
+    let go = Submenu::new(app, text(labels, "go", "Go"), true)?;
+    items(app, &go, GO, labels)?;
 
     // The standard Window menu (45.0): Zoom, Bring All to Front, and — once it
     // is the app's windows menu — the list of open windows macOS keeps itself.
     let window = Submenu::with_items(
         app,
-        "Window",
+        text(labels, "window", "Window"),
         true,
         &[
-            &PredefinedMenuItem::minimize(app, None)?,
-            &PredefinedMenuItem::maximize(app, None)?,
+            &PredefinedMenuItem::minimize(app, l("minimize"))?,
+            &PredefinedMenuItem::maximize(app, l("maximize"))?,
             &PredefinedMenuItem::separator(app)?,
-            &PredefinedMenuItem::bring_all_to_front(app, None)?,
+            &PredefinedMenuItem::bring_all_to_front(app, l("bring-all-to-front"))?,
         ],
     )?;
     #[cfg(target_os = "macos")]
@@ -174,12 +286,12 @@ pub fn build<R: Runtime>(app: &AppHandle<R>) -> tauri::Result<Menu<R>> {
     // field at the top — type a command's name to find it in the bar.
     let help = Submenu::with_items(
         app,
-        "Help",
+        text(labels, "help-menu", "Help"),
         true,
         &[&MenuItem::with_id(
             app,
             HELP_ID,
-            "PageWise Help",
+            text(labels, HELP_ID, "PageWise Help"),
             true,
             None::<&str>,
         )?],
@@ -217,6 +329,7 @@ fn fill_recent<R: Runtime>(
     app: &AppHandle<R>,
     menu: &Submenu<R>,
     entries: &[RecentMenuEntry],
+    labels: &Labels,
 ) -> tauri::Result<()> {
     for item in menu.items()? {
         menu.remove(&item)?;
@@ -231,7 +344,7 @@ fn fill_recent<R: Runtime>(
     menu.append(&MenuItem::with_id(
         app,
         RECENT_CLEAR_ID,
-        "Clear Menu",
+        text(labels, RECENT_CLEAR_ID, "Clear Menu"),
         !entries.is_empty(),
         None::<&str>,
     )?)?;
@@ -245,19 +358,58 @@ pub fn set_recent<R: Runtime>(
     mut entries: Vec<RecentMenuEntry>,
 ) -> tauri::Result<()> {
     entries.truncate(RECENT_MENU_MAX);
-    if let Some(state) = app.try_state::<RecentMenu>() {
-        *state.0.lock().unwrap_or_else(|p| p.into_inner()) =
-            entries.iter().map(|e| e.path.clone()).collect();
-    }
+    let labels = match app.try_state::<RecentMenu>() {
+        Some(state) => {
+            *state.entries.lock().unwrap_or_else(|p| p.into_inner()) = entries.clone();
+            state
+                .labels
+                .lock()
+                .unwrap_or_else(|p| p.into_inner())
+                .clone()
+        }
+        None => Labels::new(),
+    };
     let submenu = app
         .menu()
         .and_then(|m| m.get(FILE_ID))
         .and_then(|f| f.as_submenu().and_then(|f| f.get(RECENT_SUBMENU_ID)))
         .and_then(|r| r.as_submenu().cloned());
     match submenu {
-        Some(recent) => fill_recent(app, &recent, &entries),
+        Some(recent) => fill_recent(app, &recent, &entries, &labels),
         None => Ok(()),
     }
+}
+
+/// The bar in the reader's language (v47 review): the front end's labels,
+/// sent once its catalog is loaded and again whenever the language changes.
+/// macOS rebuilds the bar with them (Open Recent's files included); elsewhere
+/// there is no bar and they are only kept.
+#[tauri::command]
+pub fn set_menu_labels(app: AppHandle, labels: Labels) -> Result<(), String> {
+    apply_labels(&app, labels).map_err(|e| e.to_string())
+}
+
+fn apply_labels<R: Runtime>(app: &AppHandle<R>, labels: Labels) -> tauri::Result<()> {
+    let labels = clean_labels(labels);
+    let Some(state) = app.try_state::<RecentMenu>() else {
+        return Ok(());
+    };
+    {
+        let mut kept = state.labels.lock().unwrap_or_else(|p| p.into_inner());
+        if *kept == labels {
+            return Ok(());
+        }
+        *kept = labels.clone();
+    }
+    if cfg!(target_os = "macos") {
+        let entries = state
+            .entries
+            .lock()
+            .unwrap_or_else(|p| p.into_inner())
+            .clone();
+        app.set_menu(build_with(app, &labels, &entries)?)?;
+    }
+    Ok(())
 }
 
 /// What an Open Recent item stands for: a path, Clear Menu, or not one of them.
@@ -273,7 +425,13 @@ fn recent_choice(id: &str, paths: &[String]) -> Option<Option<String>> {
 /// handled by the system and never arrive here with an id of ours.
 pub fn forward<R: Runtime>(app: &AppHandle<R>, id: &str) {
     if let Some(state) = app.try_state::<RecentMenu>() {
-        let paths = state.0.lock().unwrap_or_else(|p| p.into_inner()).clone();
+        let paths: Vec<String> = state
+            .entries
+            .lock()
+            .unwrap_or_else(|p| p.into_inner())
+            .iter()
+            .map(|e| e.path.clone())
+            .collect();
         if let Some(choice) = recent_choice(id, &paths) {
             let _ = app.emit(RECENT_EVENT, choice);
             return;
@@ -344,6 +502,64 @@ mod tests {
             labels,
             ["report.pdf — Downloads", "report.pdf — Work", "memo.pdf"]
         );
+    }
+
+    #[test]
+    fn every_item_and_submenu_has_a_label_key() {
+        for entries in [FILE, FILE_REST, EDIT, VIEW, GO] {
+            for (id, _, _) in entries.iter().filter(|(id, _, _)| *id != "-") {
+                assert!(LABEL_KEYS.contains(id), "{id} has no label key");
+            }
+        }
+        for id in [
+            "settings",
+            HELP_ID,
+            RECENT_CLEAR_ID,
+            FILE_ID,
+            RECENT_SUBMENU_ID,
+        ] {
+            assert!(LABEL_KEYS.contains(&id), "{id} has no label key");
+        }
+    }
+
+    #[test]
+    fn both_catalogs_carry_every_label() {
+        for (name, raw) in [
+            ("en", include_str!("../../src/i18n/locales/en.json")),
+            ("zh-CN", include_str!("../../src/i18n/locales/zh-CN.json")),
+        ] {
+            let catalog: serde_json::Value = serde_json::from_str(raw).expect("catalog parses");
+            for key in LABEL_KEYS {
+                let label = catalog["nativeMenu"][key].as_str();
+                assert!(
+                    label.is_some_and(|l| !l.trim().is_empty()),
+                    "{name}: nativeMenu.{key} missing"
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn labels_keep_known_keys_only_and_fall_back_to_english() {
+        let raw: Labels = [
+            ("file", " 文件 "),
+            ("open", "打开…"),
+            ("unknown", "x"),
+            ("view", ""),
+            ("go", "a\u{7}b"),
+            ("edit", &"长".repeat(MAX_LABEL_CHARS + 1)),
+        ]
+        .into_iter()
+        .map(|(k, v)| (k.to_string(), v.to_string()))
+        .collect();
+        let labels = clean_labels(raw);
+        assert_eq!(text(&labels, "file", "File"), "文件");
+        assert_eq!(text(&labels, "open", "Open…"), "打开…");
+        assert!(!labels.contains_key("unknown"));
+        assert_eq!(text(&labels, "view", "View"), "View");
+        assert_eq!(text(&labels, "go", "Go"), "Go");
+        assert_eq!(text(&labels, "edit", "Edit"), "Edit");
+        assert_eq!(text(&labels, "help", "PageWise Help"), "PageWise Help");
     }
 
     #[test]

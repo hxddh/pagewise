@@ -92,16 +92,23 @@ pub async fn app_update_download(app: tauri::AppHandle, version: String) -> Resu
 
 /// Install the release `app_update_download` staged and restart into it.
 /// The app calls this only once its work is saved (exit-flush.ts).
+///
+/// Async, the install on a blocking thread (47.0.1): it was a sync command, so
+/// it ran on the main thread, and on Linux the .deb install waits on a
+/// pkexec/zenity password prompt — the window stopped answering behind it.
+/// A failed install (a cancelled prompt, say) puts the download back, so a
+/// second try does not need a second download.
 #[tauri::command]
-pub fn app_update_install(app: tauri::AppHandle) -> Result<(), String> {
+pub async fn app_update_install(app: tauri::AppHandle) -> Result<(), String> {
     #[cfg(any(windows, target_os = "linux"))]
     {
-        let (update, bytes) = STAGED
-            .lock()
-            .map_err(|e| e.to_string())?
-            .take()
-            .ok_or_else(|| "No release has been downloaded".to_string())?;
-        update.install(bytes).map_err(|e| e.to_string())?;
+        tauri::async_runtime::spawn_blocking(|| {
+            install_staged(&STAGED, |(update, bytes)| {
+                update.install(bytes).map_err(|e| e.to_string())
+            })
+        })
+        .await
+        .map_err(|e| format!("Task join failed: {e}"))??;
         app.restart();
     }
     #[cfg(not(any(windows, target_os = "linux")))]
@@ -109,6 +116,28 @@ pub fn app_update_install(app: tauri::AppHandle) -> Result<(), String> {
         let _ = app;
         Err("This platform updates from the release page".into())
     }
+}
+
+/// Take what is staged in `slot` and install it; on failure put it back,
+/// unless a newer download was staged meanwhile.
+#[cfg_attr(not(any(windows, target_os = "linux")), allow(dead_code))]
+fn install_staged<T>(
+    slot: &std::sync::Mutex<Option<T>>,
+    install: impl FnOnce(&T) -> Result<(), String>,
+) -> Result<(), String> {
+    let staged = slot
+        .lock()
+        .map_err(|e| e.to_string())?
+        .take()
+        .ok_or_else(|| "No release has been downloaded".to_string())?;
+    let outcome = install(&staged);
+    if outcome.is_err() {
+        let mut guard = slot.lock().unwrap_or_else(|p| p.into_inner());
+        if guard.is_none() {
+            *guard = Some(staged);
+        }
+    }
+    outcome
 }
 
 /// `46.1.0` and `v46.1.0` are one version.
@@ -126,6 +155,34 @@ mod tests {
     fn versions_compare_without_the_v() {
         assert!(same_version("46.1.0", "v46.1.0"));
         assert!(!same_version("46.1.0", "46.0.9"));
+    }
+
+    #[test]
+    fn a_failed_install_keeps_the_download_for_another_try() {
+        let slot = std::sync::Mutex::new(Some(("47.0.1", vec![1u8, 2, 3])));
+        let err = install_staged(&slot, |_| Err("cancelled".into())).unwrap_err();
+        assert_eq!(err, "cancelled");
+        assert_eq!(
+            slot.lock().unwrap().as_ref().unwrap().0,
+            "47.0.1",
+            "put back"
+        );
+        // A success consumes it; nothing staged is an error.
+        install_staged(&slot, |(v, bytes)| {
+            assert_eq!((*v, bytes.len()), ("47.0.1", 3));
+            Ok(())
+        })
+        .unwrap();
+        assert!(slot.lock().unwrap().is_none());
+        assert!(install_staged(&slot, |_| Ok(())).is_err());
+        // A newer download staged during a failed install is kept, not replaced.
+        let slot = std::sync::Mutex::new(Some(("old", Vec::<u8>::new())));
+        let _ = install_staged(&slot, |_| {
+            // The lock is free while installing.
+            *slot.lock().unwrap() = Some(("newer", Vec::new()));
+            Err("failed".into())
+        });
+        assert_eq!(slot.lock().unwrap().as_ref().unwrap().0, "newer");
     }
 
     #[test]

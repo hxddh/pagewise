@@ -625,18 +625,16 @@
 
 /* A section overridden elsewhere (47.0): the document's own structure, so text
    in the secondary colour rather than a fourth ink. At the foot of the page's
-   margin, lifted by its own height; a § in the 24px margin, words in the column. */
+   margin, lifted by its own height; a § in the 24px margin, words in the column.
+   Each listed page is its own button (47.0.1). */
 .override-chip {
   position: absolute;
   transform: translateY(-100%);
-  margin-left: var(--space-sm);
+  margin: 0 0 0 var(--space-sm);
   padding: 0;
   font-size: var(--text-xs);
   line-height: 1.4;
   color: var(--text-muted);
-  background: transparent;
-  border: none;
-  cursor: default;
   text-align: left;
 }
 
@@ -644,9 +642,46 @@
   padding: 0 var(--space-sm);
 }
 
-.override-chip:hover,
-.override-chip:focus-visible {
+.override-chip-page {
+  padding: 0;
+  font: inherit;
+  color: inherit;
+  background: transparent;
+  border: none;
+  cursor: default;
+}
+
+.override-chip-column .override-chip-page {
+  text-decoration: underline;
+  text-decoration-color: var(--border);
+  text-underline-offset: 2px;
+}
+
+.override-chip-page:hover,
+.override-chip-page:focus-visible {
   color: var(--text);
+}
+
+/* The 24px margin: the pages after the first are under the §, out of sight until
+   it is hovered or focused — still in the tab order and read by a screen reader. */
+.override-chip-more {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+
+.override-chip:hover .override-chip-more,
+.override-chip:focus-within .override-chip-more {
+  position: static;
+  display: flex;
+  flex-direction: column;
+  width: auto;
+  height: auto;
+  overflow: visible;
+  clip-path: none;
 }
 
 /*
@@ -1019,3 +1054,11 @@
   outline: none;
 }
 
+
+/* Where a right-click menu opens when the system's cannot (47.0.1): a point, not a box. */
+.popup-menu-anchor {
+  position: fixed;
+  width: 0;
+  height: 0;
+  pointer-events: none;
+}

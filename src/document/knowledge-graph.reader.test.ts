@@ -49,6 +49,66 @@ describe("knowledge graph, reader surfaces (47.0)", () => {
     expect(overridesByAnchorPage(graph).get(5)).toEqual([{ target: "第5条", page: 10 }]);
   });
 
+  it("decides who wins by the lead right before the reference (47.0.1, review §3.1-1)", () => {
+    const prevails = (text: string) => {
+      const graph = buildKnowledgeGraph([{ page: 2, text }]);
+      const refs = [...graph.referencesByTarget.values()].flat().filter((r) => r.override);
+      expect(refs).toHaveLength(1);
+      return Boolean(refs[0]!.referrerPrevails);
+    };
+    // The review's two sentences: Section 4 wins, though a prevail word comes first.
+    expect(prevails("Notwithstanding anything to the contrary herein, but subject to Section 4, fees are fixed.")).toBe(false);
+    expect(prevails("This Agreement supersedes all prior agreements, except as provided in Section 4.")).toBe(false);
+    expect(prevails("This Agreement overrides the order form, except as otherwise provided in Section 4.")).toBe(false);
+    expect(prevails("尽管有本协议其他约定，除第4条另有规定外，费用固定。")).toBe(false);
+    // Counter-examples: the referring clause still wins.
+    expect(prevails("Notwithstanding Section 4, fees for pilots are waived.")).toBe(true);
+    expect(prevails("Notwithstanding anything to the contrary in Section 4, fees are fixed.")).toBe(true);
+    expect(prevails("Subject to the order form, this Section supersedes Section 4.")).toBe(true);
+    expect(prevails("This Section prevails over the terms of Section 4.")).toBe(true);
+    expect(prevails("尽管第4条的规定，试点费用免除。")).toBe(true);
+    // The target wins in the "… shall prevail" form.
+    expect(prevails("Notwithstanding the above, in case of conflict, Section 4 shall prevail.")).toBe(false);
+  });
+
+  it("puts the reader's chip on a heading-like line, not prose or contents (47.0.1, review §3.1-2)", () => {
+    const pages = [
+      { page: 2, text: "Contents\nSection 1 Definitions ........ 1\nSection 4 Fees ........ 4\nSection 9 Term ........ 9" },
+      {
+        page: 3,
+        text: "The Supplier shall invoice the Customer in accordance with\nSection 4 of this Agreement, and the Customer shall pay\nSection 4 below, within thirty days.",
+      },
+      { page: 4, text: "Section 4 Fees\nFees are payable monthly." },
+      { page: 9, text: "Section 9 Term\nNotwithstanding Section 4, fees for pilots are waived." },
+    ];
+    const graph = buildKnowledgeGraph(pages);
+    expect(overridesByAnchorPage(graph).get(4)).toEqual([{ target: "section 4", page: 9 }]);
+    expect(overridesByAnchorPage(graph).has(2)).toBe(false);
+    expect(overridesByAnchorPage(graph).has(3)).toBe(false);
+    // The agent's anchors are unchanged: the first mention of any kind.
+    expect(graph.anchors.get("section 4")).toBe(2);
+  });
+
+  it("prefers the bookmark for the reader's chip, and skips a mid-sentence or lowercase line", () => {
+    const pages = [
+      { page: 2, text: "Section 4 hereof applies to renewals,\nand to nothing else." },
+      { page: 3, text: "Section 4 Fees\nFees are payable monthly." },
+      { page: 4, text: "Section 4 Fees (continued)\nLate fees accrue." },
+      { page: 9, text: "Notwithstanding Section 4, fees for pilots are waived." },
+    ];
+    expect(overridesByAnchorPage(buildKnowledgeGraph([...pages])).get(3)).toEqual([{ target: "section 4", page: 9 }]);
+    const withOutline = buildKnowledgeGraph([...pages], [{ title: "Section 4 Fees", page: 4 }]);
+    expect(overridesByAnchorPage(withOutline).get(4)).toEqual([{ target: "section 4", page: 9 }]);
+    // Counter-example: a bare heading or a Chinese heading line still anchors.
+    const bare = buildKnowledgeGraph([
+      { page: 5, text: "SECTION 4\nFEES" },
+      { page: 6, text: "第5条 价格\n价格按月结算。" },
+      { page: 9, text: "Notwithstanding Section 4, fees are waived. 尽管第5条的规定，试点费用免除。" },
+    ]);
+    expect(overridesByAnchorPage(bare).get(5)).toEqual([{ target: "section 4", page: 9 }]);
+    expect(overridesByAnchorPage(bare).get(6)).toEqual([{ target: "第5条", page: 9 }]);
+  });
+
   it("says nothing of a section that overrides itself on its own page", () => {
     const graph = buildKnowledgeGraph(
       [{ page: 4, text: "Section 4 Fees\nSubject to Section 4, fees are fixed." }],

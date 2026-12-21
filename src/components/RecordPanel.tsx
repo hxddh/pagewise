@@ -84,6 +84,8 @@ interface RecordPanelProps {
   onRunPrompt?: (prompt: string, opts?: { checklist?: boolean }) => void;
   /** A run is going (46.0): a checklist task's Continue waits for it. */
   busy?: boolean;
+  /** A prompt sent now would be refused, not steered (47.0.1): the playbooks wait. */
+  sendBlocked?: boolean;
   /** Pages the answers since a time read: what a checklist task covered (46.0). */
   pagesRead?: (task: ChecklistTask) => number[];
 }
@@ -258,6 +260,7 @@ export const RecordPanel = memo(function RecordPanel({
   hasMessage,
   onRunPrompt,
   busy = false,
+  sendBlocked = false,
   pagesRead,
 }: RecordPanelProps) {
   const { t } = useI18n();
@@ -402,7 +405,9 @@ export const RecordPanel = memo(function RecordPanel({
           onRunPrompt={onRunPrompt}
         />
       )}
-      {onRunPrompt && <PlaybookBar path={path} hasEntries={activeList.length > 0} onRunPrompt={onRunPrompt} />}
+      {onRunPrompt && (
+        <PlaybookBar path={path} hasEntries={activeList.length > 0} disabled={sendBlocked} onRunPrompt={onRunPrompt} />
+      )}
 
       {hasControls && (
         <div className="record-controls">

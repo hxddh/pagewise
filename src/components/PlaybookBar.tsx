@@ -26,11 +26,14 @@ import { TextArea } from "./ui/Field";
 export function PlaybookBar({
   path,
   hasEntries,
+  disabled = false,
   onRunPrompt,
 }: {
   /** The document the checklist runs on: its run becomes a task kept for it (46.0, checklist-task.ts). */
   path: string;
   hasEntries: boolean;
+  /** A send is being prepared (47.0.1): what would start a run waits, so no task or relay starts for nothing. */
+  disabled?: boolean;
   onRunPrompt: (prompt: string, opts?: { checklist?: boolean }) => void;
 }) {
   const { t, locale } = useI18n();
@@ -48,12 +51,14 @@ export function PlaybookBar({
   }, [open]);
 
   const runPlaybook = (pb: Playbook) => {
+    if (disabled) return;
     setOpen(false);
     startChecklistTask(path, pb, locale);
     onRunPrompt(buildPlaybookPrompt(pb, locale), { checklist: true });
   };
 
   const runChecklist = (text: string) => {
+    if (disabled) return;
     const parsed = parseCustomPlaybook(text, undefined, locale);
     if (!parsed) return;
     setCustom("");
@@ -79,6 +84,7 @@ export function PlaybookBar({
             variant="ghost"
             size="sm"
             className="record-draft-btn"
+            disabled={disabled}
             onClick={() => onRunPrompt(buildDraftFromRecordPrompt(locale))}
           >
             <FilePenLine size={13} aria-hidden />
@@ -96,6 +102,7 @@ export function PlaybookBar({
                 key={pb.id}
                 type="button"
                 className="record-playbook-card"
+                disabled={disabled}
                 onClick={() => runPlaybook(pb)}
               >
                 <span className="record-playbook-card-title">{t(pb.titleKey)}</span>
@@ -105,7 +112,7 @@ export function PlaybookBar({
             {saved.map((c) => (
               <div key={c.id} className="record-playbook-saved">
                 {/* raw-button: the reader's saved checklist, a card like the presets beside it */}
-                <button type="button" className="record-playbook-card" onClick={() => runChecklist(c.text)}>
+                <button type="button" className="record-playbook-card" disabled={disabled} onClick={() => runChecklist(c.text)}>
                   <span className="record-playbook-card-title">{c.name || t("playbooks.customTitle")}</span>
                   <span className="record-playbook-card-desc">{t("playbooks.savedDesc")}</span>
                 </button>
@@ -131,7 +138,7 @@ export function PlaybookBar({
               aria-label={t("playbooks.customTitle")}
               onChange={(e) => setCustom(e.target.value)}
             />
-            <Button variant="secondary" size="sm" disabled={!custom.trim()} onClick={() => runChecklist(custom)}>
+            <Button variant="secondary" size="sm" disabled={disabled || !custom.trim()} onClick={() => runChecklist(custom)}>
               {t("playbooks.runCustom")}
             </Button>
           </div>

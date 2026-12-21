@@ -24,6 +24,7 @@ import { locateQuoteAll } from "./quote-locate";
 import {
   citationKey,
   extractCitations,
+  quoteTooLong,
   type Citation,
 } from "./citations";
 import {
@@ -38,7 +39,16 @@ import {
 } from "./citation-check-store";
 import { claimBefore, coCitationsBefore } from "./answer-tables";
 import { passageAround, tableSliceAround, type TableSlice } from "./passage";
-import { isBareYear, prepareText, quantities, statedIn, unstatedQuantities, type Quantity } from "./quantities";
+import {
+  directionMismatch,
+  isBareYear,
+  prepareText,
+  quantities,
+  statedIn,
+  unstatedQuantities,
+  withFullFiscalYears,
+  type Quantity,
+} from "./quantities";
 import { locateAcrossOnPagesWithItems, locateOnPage } from "./struck-runs";
 
 /** Latin party roles a prohibition can name as its subject ("No Licensee shall", v44). */
@@ -252,7 +262,7 @@ function elidedNegationsMissingFromClaim(skipped: readonly string[] | undefined,
 
 function extractPeriods(text: string): string[] {
   const out: string[] = [];
-  for (const m of text.normalize("NFKC").matchAll(PERIOD_TOKEN_RE)) {
+  for (const m of withFullFiscalYears(text.normalize("NFKC")).matchAll(PERIOD_TOKEN_RE)) {
     const raw = (m[1] ?? m[2] ?? m[3] ?? m[4] ?? "").toUpperCase().replace(/\s+/g, " ").trim();
     if (raw && !out.includes(raw)) out.push(raw);
   }
@@ -352,8 +362,10 @@ function boundYear(text: string, q: Quantity): string | null {
  * and every place the passage states the figure binds it to another year the
  * passage also names.
  */
-function proseYearMismatch(claim: string, context: string, slice: TableSlice | null | undefined): string[] {
+function proseYearMismatch(rawClaim: string, rawContext: string, slice: TableSlice | null | undefined): string[] {
   if (slice) return [];
+  const claim = withFullFiscalYears(rawClaim.normalize("NFKC"));
+  const context = withFullFiscalYears(rawContext.normalize("NFKC"));
   const claimText = prepareText(claim);
   const years = new Set([...claimText.matchAll(YEAR_TOKEN_RE)].map((m) => m[1] ?? m[2]!));
   if (years.size !== 1 || /\brespectively\b|分别/i.test(claimText)) return [];
@@ -841,6 +853,7 @@ export function evaluateClaimAgainstPassage(
   reasons.push(...negationAddedMismatch(claim, passage, quote));
   reasons.push(...boundDirectionMismatch(claim, passage, quote));
   reasons.push(...roleSwapMismatch(claim, passage, quote));
+  reasons.push(...directionMismatch(claim, numericContext));
   const val = options.value?.trim();
   if (val) {
     reasons.push(...unstatedQuantities(val, numericContext).map((q) => q.text));
@@ -977,6 +990,9 @@ async function resolve(
   const settled = (check: CitationCheck) => ({ check, failedRead: false });
   if (totalPages > 0 && c.pages.some((p) => p > totalPages)) return settled({ status: "outOfRange" });
   if (!c.quote) return settled({ status: "unchecked" });
+  // Longer than a citation can be (v47): not checked on a part of it, which
+  // would pass an invented tail on the strength of a real head.
+  if (quoteTooLong(c.quote)) return settled({ status: "unchecked" });
 
   let sawAbsent = false;
   let sawUnreadable = false;

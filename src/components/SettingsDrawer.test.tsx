@@ -1,10 +1,18 @@
 // @vitest-environment jsdom
-import { cleanup, fireEvent, render, screen } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 vi.mock("../i18n", () => ({ useI18n: () => ({ t: (k: string) => k }) }));
+const prefs = vi.hoisted(() => ({
+  /** When set, loadPreferences waits for it (a slow read). */
+  gate: null as Promise<void> | null,
+  lastSettingsTab: "general",
+}));
 vi.mock("../lib/preferences", () => ({
-  loadPreferences: async () => ({ lastSettingsTab: "general" }),
+  loadPreferences: async () => {
+    if (prefs.gate) await prefs.gate;
+    return { lastSettingsTab: prefs.lastSettingsTab };
+  },
   patchPreferences: async () => ({}),
 }));
 vi.mock("./settings/GeneralSettings", () => ({ GeneralSettings: () => <p>general-page</p> }));
@@ -57,5 +65,36 @@ describe("settings as a window (46.0)", () => {
     expect(settingsTabStyle("Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15")).toBe("toolbar");
     expect(settingsTabStyle("Mozilla/5.0 (Windows NT 10.0; Win64; x64)")).toBe("sidebar");
     expect(settingsTabStyle("Mozilla/5.0 (X11; Linux x86_64)")).toBe("sidebar");
+  });
+});
+
+describe("the remembered tab (v47 review)", () => {
+  it("does not take the reader back to the stored tab when the read lands after they picked one", async () => {
+    let release!: () => void;
+    prefs.gate = new Promise<void>((r) => (release = r));
+    prefs.lastSettingsTab = "about";
+    try {
+      render(drawer({ assistantConfigured: true }));
+      fireEvent.click(screen.getByRole("tab", { name: /settings\.shortcuts/ }));
+      expect(screen.getByRole("tab", { name: /settings\.shortcuts/ }).getAttribute("aria-selected")).toBe("true");
+      await act(async () => {
+        release();
+        await prefs.gate;
+      });
+      expect(screen.getByRole("tab", { name: /settings\.shortcuts/ }).getAttribute("aria-selected")).toBe("true");
+    } finally {
+      prefs.gate = null;
+      prefs.lastSettingsTab = "general";
+    }
+  });
+
+  it("still opens on the stored tab when the reader has not picked one", async () => {
+    prefs.lastSettingsTab = "about";
+    try {
+      render(drawer({ assistantConfigured: true }));
+      await screen.findByRole("tab", { name: /settings\.about/, selected: true });
+    } finally {
+      prefs.lastSettingsTab = "general";
+    }
   });
 });

@@ -86,6 +86,8 @@ function SettingsDrawerInner({
   const tabRefs = useRef<(HTMLButtonElement | null)[]>([]);
   const [tab, setTab] = useState<DrawerTab>("general");
   const [visited, setVisited] = useState<Set<DrawerTab>>(() => new Set(["general"]));
+  /** The reader chose a tab since the drawer opened: the stored last tab no longer applies. */
+  const tabPicked = useRef(false);
   /** The reader chose "something else…" on the setup page: show the full surface. */
   const [setupSkipped, setSetupSkipped] = useState(false);
   /**
@@ -109,23 +111,31 @@ function SettingsDrawerInner({
       setSettingsShown(false);
       return;
     }
-    void loadPreferences().then((p) => {
-      const resolved = TABS.includes(p.lastSettingsTab as DrawerTab)
-        ? (p.lastSettingsTab as DrawerTab)
-        : "general";
-      setTab(resolved);
-      setVisited(new Set([resolved]));
-    });
+    tabPicked.current = false;
+    loadPreferences().then(
+      (p) => {
+        // The reader picked a tab while this was read: theirs stands (v47 review).
+        if (tabPicked.current) return;
+        const resolved = TABS.includes(p.lastSettingsTab as DrawerTab)
+          ? (p.lastSettingsTab as DrawerTab)
+          : "general";
+        setTab(resolved);
+        setVisited(new Set([resolved]));
+      },
+      () => {},
+    );
   }, [open]);
 
   const requestClose = useCallback(() => {
     onClose();
   }, [onClose]);
 
-  async function selectTab(next: DrawerTab) {
+  function selectTab(next: DrawerTab) {
+    tabPicked.current = true;
     setTab(next);
     setVisited((prev) => new Set(prev).add(next));
-    await patchPreferences({ lastSettingsTab: next });
+    // Remembering the tab is a convenience: a failed write is not worth a word.
+    patchPreferences({ lastSettingsTab: next }).catch(() => {});
   }
 
   function onTabKeyDown(e: React.KeyboardEvent, index: number) {
@@ -149,7 +159,7 @@ function SettingsDrawerInner({
         return;
     }
     e.preventDefault();
-    void selectTab(TABS[next]!);
+    selectTab(TABS[next]!);
     tabRefs.current[next]?.focus();
   }
 
@@ -228,7 +238,7 @@ function SettingsDrawerInner({
                     aria-controls={`settings-panel-${id}`}
                     tabIndex={tab === id ? 0 : -1}
                     className={`settings-nav-item ${tab === id ? "active" : ""}`}
-                    onClick={() => void selectTab(id)}
+                    onClick={() => selectTab(id)}
                     onKeyDown={(e) => onTabKeyDown(e, index)}
                   >
                     <Icon size={tabStyle === "toolbar" ? 20 : 14} strokeWidth={1.75} />

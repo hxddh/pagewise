@@ -53,6 +53,34 @@ Removing a connection clears every role that uses it.
   as it is. `ollama` connections never send a key.
 - Every connection is saved before it is tested, so a test always has a
   configured origin. There is no unsaved-probe path.
+- A connection on this computer or the local network — a loopback, private
+  (`10/8`, `172.16/12`, `192.168/16`, `100.64/10`) or IPv6 ULA address, by
+  IP or by a name that resolves to one — is contacted only after the reader
+  allows it, once per origin, in a dialog the system draws (47.0.1,
+  `src-tauri/src/local_endpoints.rs`). The webview writes `models.json`, so a
+  base URL there is not the reader's word on its own. Approvals are kept in
+  `local-endpoints.list` in the app data directory, a file no webview command
+  can name. Ollama on `127.0.0.1:11434` asks once, then works as before.
+  IPv4 hosts written in forms only a resolver reads (`2852039166`,
+  `0xa9fea9fe`, `0251.0376.0251.0376`) are refused, and through a proxy the
+  target name is looked up here first and vetted the same way.
+
+### Where a key is kept on macOS
+
+On macOS the keys are **not** in the Keychain. They are in one JSON file,
+`api-keys.vault`, in the app's Application Support folder, readable and
+writable by your user account only (`0600`, folder `0700`), written
+atomically, with the previous good copy in `api-keys.vault.bak`. The reason is
+signing: PageWise for macOS is ad-hoc signed (docs/RELEASE.md), and the
+Keychain ties an item to the signature of the app that wrote it, so every
+update asked for the login password again, or lost the keys (27.0). The file
+is not encrypted beyond what FileVault does for the disk, and it is included
+in Time Machine and other backups of your home folder. Anything running as
+your user can read it. Deleting or replacing a key rewrites both the file and
+its `.bak`, so a removed key is not kept in either (47.0.1); a backup taken
+before then may still hold it — revoke a leaked key at its provider. Windows
+and Linux use the system credential store (Credential Manager, Secret
+Service).
 
 ## Capabilities
 
@@ -116,7 +144,8 @@ reasoning rules as every other call.
   test; headers and declared capabilities for OpenAI-compatible). Opening a
   connection changes nothing. Answer length has no control since 47.0: a
   value stored before then still goes with each request where the model
-  takes it, and survives a change of assistant model.
+  takes it, and survives a change of assistant model, including a pass
+  through a model that takes none.
 - **Each answer's footer**: the model that answered, tokens in and out (cache
   reads and reasoning tokens apart), a note when the answer was cut off
   (`finishReason: "length"`) or a setting was ignored (`unsupported` warning).

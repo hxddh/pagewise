@@ -51,6 +51,28 @@ interface ModalProps {
   children: ReactNode;
 }
 
+/**
+ * Where each open dialog's focus goes back to, by its content element: what
+ * had focus when it opened, and — when that was inside another dialog, as a
+ * dialog opened from the command palette — where that dialog's focus would
+ * have gone (v47 review: the palette's input was gone by the time the dialog
+ * closed, and Escape left the focus on BODY).
+ */
+interface FocusReturn {
+  opener: HTMLElement | null;
+  fallback: HTMLElement | null;
+}
+const focusReturns = new WeakMap<Element, FocusReturn>();
+
+/** Where the dialog that closed last would have sent the focus. */
+let lastClosedReturn: HTMLElement | null = null;
+
+function returnTarget(entry: FocusReturn | undefined): HTMLElement | null {
+  if (!entry) return null;
+  if (entry.opener?.isConnected && entry.opener !== document.body) return entry.opener;
+  return entry.fallback?.isConnected ? entry.fallback : null;
+}
+
 export function Modal({
   open,
   onClose,
@@ -64,7 +86,15 @@ export function Modal({
   initialFocus,
   children,
 }: ModalProps) {
-  const openerRef = useRef<HTMLElement | null>(null);
+  const returnRef = useRef<FocusReturn>({ opener: null, fallback: null });
+
+  useEffect(() => {
+    if (!open) return;
+    // A dialog a palette command opens in the same moment finds the reader here.
+    return () => {
+      lastClosedReturn = returnTarget(returnRef.current);
+    };
+  }, [open]);
 
   useEffect(() => {
     if (!open || !modal) return;
@@ -98,7 +128,14 @@ export function Modal({
               if (!modal) event.preventDefault();
             }}
             onOpenAutoFocus={(event) => {
-              openerRef.current = document.activeElement as HTMLElement | null;
+              const opener = document.activeElement as HTMLElement | null;
+              const host = opener?.closest?.('[role="dialog"]');
+              // Opened from inside a dialog, or once it had already gone (focus on BODY).
+              const fallback =
+                (host ? returnTarget(focusReturns.get(host)) : null) ??
+                (!opener || opener === document.body || host ? lastClosedReturn : null);
+              returnRef.current = { opener, fallback };
+              if (event.target instanceof Element) focusReturns.set(event.target, returnRef.current);
               if (initialFocus?.current) {
                 event.preventDefault();
                 initialFocus.current.focus();
@@ -106,7 +143,11 @@ export function Modal({
             }}
             onCloseAutoFocus={(event) => {
               event.preventDefault();
-              openerRef.current?.focus?.();
+              // Focus already moved on — into the dialog a palette command
+              // opened — stays where it is.
+              const active = document.activeElement;
+              if (active && active !== document.body && active.isConnected) return;
+              returnTarget(returnRef.current)?.focus?.();
             }}
           >
             {tone ? (

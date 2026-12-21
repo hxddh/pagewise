@@ -31,9 +31,12 @@ import { labelForPage, pageForLabel } from "../lib/page-labels";
 import { formatZoomLabel, isSameZoom, ZOOM_PRESETS, type ZoomMode } from "../lib/zoom";
 import { PAGE_TONES, type PageTone } from "../lib/preferences";
 import { useThemeIfProvided } from "../hooks/useTheme";
+import { useOptionalToast } from "../hooks/useToast";
+import { ASSISTANT_PANEL_ID } from "../lib/panel-ids";
 import { invoke } from "@tauri-apps/api/core";
 import { isApple, modKey } from "../lib/shortcut-display";
 import { popupMenu } from "../lib/native-popup-menu";
+import { PopupMenuFallback, type FallbackMenu } from "./PopupMenuFallback";
 import { subscribeWriteHealth, unsavedWrites } from "../lib/store-health";
 import { dragRegion } from "../lib/titlebar";
 
@@ -152,6 +155,7 @@ function ZoomReadout({
 }) {
   const { t } = useI18n();
   const theme = useThemeIfProvided();
+  const toast = useOptionalToast();
   const [open, setOpen] = useState(false);
   const ref = useRef<HTMLButtonElement>(null);
   const mod = modKey();
@@ -201,7 +205,7 @@ function ZoomReadout({
               label={t("preview.pageToneOption", { tone: t(PAGE_TONE_LABEL[tone]) })}
               onClick={() => {
                 setOpen(false);
-                void theme.setPageTone(tone);
+                theme.setPageTone(tone).catch(() => toast?.showToast(t("settings.saveFailed"), "error"));
               }}
             />
           ))}
@@ -394,6 +398,7 @@ export function WorkspaceHeader({
   const { t } = useI18n();
   const chrome = useWorkspaceChrome();
   const [menuOpen, setMenuOpen] = useState(false);
+  const [fileMenu, setFileMenu] = useState<FallbackMenu | null>(null);
   const moreBtnRef = useRef<HTMLButtonElement>(null);
   const mod = modKey();
 
@@ -412,17 +417,19 @@ export function WorkspaceHeader({
   const openFileMenu = (e: React.MouseEvent) => {
     if (!path) return;
     e.preventDefault();
-    void popupMenu(
-      [
-        {
-          id: "reveal",
-          label: t(isApple() ? "preview.showInFinder" : "preview.showInFolder"),
-          run: () => void invoke("reveal_document_cmd", { path }).catch(() => {}),
-        },
-        { id: "copy-path", label: t("preview.copyPath"), run: () => void navigator.clipboard?.writeText(path).catch(() => {}) },
-      ],
-      { x: e.clientX, y: e.clientY },
-    ).catch(() => {});
+    const at = { x: e.clientX, y: e.clientY };
+    const items = [
+      {
+        id: "reveal",
+        label: t(isApple() ? "preview.showInFinder" : "preview.showInFolder"),
+        run: () => void invoke("reveal_document_cmd", { path }).catch(() => {}),
+      },
+      { id: "copy-path", label: t("preview.copyPath"), run: () => void navigator.clipboard?.writeText(path).catch(() => {}) },
+    ];
+    // The system's menu, else the webview's (47.0.1): the right-click is already taken.
+    void popupMenu(items, at).then((shown) => {
+      if (!shown) setFileMenu({ items, at });
+    });
   };
 
   const drag = dragRegion();
@@ -526,6 +533,8 @@ export function WorkspaceHeader({
             ]}
             value={chrome.panelTab}
             onChange={chrome.setPanelTab}
+            // One panel switches its contents in place (ChatPanel).
+            panelIds={{ chat: ASSISTANT_PANEL_ID, record: ASSISTANT_PANEL_ID }}
           />
         )}
         <div className="header-actions">
@@ -615,6 +624,7 @@ export function WorkspaceHeader({
           </AnchoredMenu>
         </div>
       </div>
+      <PopupMenuFallback menu={fileMenu} onClose={() => setFileMenu(null)} />
     </header>
   );
 }

@@ -22,6 +22,7 @@ import type { RevealedCitation } from "../features/preview/CitationHighlight";
 import type { PdfRect } from "../lib/types";
 import type { ChatPanelHandle } from "../pages/ChatPanel";
 import { useChecklistRelay } from "../hooks/useChecklistRelay";
+import type { SendOptions } from "../hooks/useChatSend";
 import type { LoadedDocument } from "../lib/types";
 
 /**
@@ -51,7 +52,7 @@ export interface WorkspaceProps {
   followCitation: (target: number, rects: PdfRect[] | null, notice?: string, secondPage?: RevealedCitation["secondPage"]) => void;
   bindChatRef: (handle: ChatPanelHandle | null) => void;
   /** Sends a margin question, or hands it to the panel when no provider is connected. */
-  submitMargin: (text: string) => void;
+  submitMargin: (text: string, opts?: SendOptions) => Promise<boolean>;
   marginFocusNonce: number;
   requestScanAll: () => void;
   openExport: () => void;
@@ -159,12 +160,9 @@ export function Workspace({
     busy: agentBusy,
     failed: agent.run.error !== undefined,
     messages: agent.messages.list,
-    // The shared send clears the composer; what the reader is typing meanwhile is theirs, not the relay's.
-    send: (prompt) => {
-      const kept = composerDraft;
-      submitMargin(prompt);
-      if (kept.trim()) onComposerDraftChange(kept);
-    },
+    // Not from the composer (47.0.1): what the reader is typing meanwhile stays, and a
+    // part that fails does not leave its long prompt there for them.
+    send: (prompt, opts) => submitMargin(prompt, { ...opts, fromComposer: false }),
   });
 
   const [recordRevision, setRecordRevision] = useState(0);
@@ -276,7 +274,7 @@ export function Workspace({
     (text: string) => {
       setMarginSessionActive(true);
       setDismissedMarginReplyId(null);
-      submitMargin(text);
+      void submitMargin(text);
     },
     [submitMargin],
   );

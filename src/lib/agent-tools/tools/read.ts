@@ -9,7 +9,7 @@ import { readToModelOutput } from "../model-output";
 
 import { docCache } from "../../doc-cache";
 import { buildKnowledgeGraph, pageCrossRefHints } from "../../../document/knowledge-graph";
-import { continuedTableHeader } from "../continued-table";
+import { continuedTableHeaderAcross } from "../continued-table";
 
 /** Characters a read returns unless asked for more: a few dense pages. */
 export const DEFAULT_READ_CHARS = 20_000;
@@ -234,17 +234,18 @@ export function createReadTool(
           const cachedPages = docCache.getPages(path);
           const hiddenTextChars = hiddenTextCharsOf(cachedPages.find((p) => p.page === page));
           // From the page's start only, and not when the page before was just returned with its header.
-          const previousText =
+          // A table over three or more pages: its header is on the first page that has one (47.0.1).
+          const continued =
             start === 0 && page > 1 && !carried.includes(page - 1)
-              ? cachedPages.find((p) => p.page === page - 1)?.text
-              : undefined;
-          const tableHeader = previousText ? continuedTableHeader(previousText, slice) : null;
+              ? continuedTableHeaderAcross(slice, (back) => cachedPages.find((p) => p.page === page - back)?.text)
+              : null;
+          const tableHeader = continued?.header ?? null;
           if (tableHeader) chargeBudget(runGen, R.estimateTokens(tableHeader));
           out.push({
             page,
             ...(printedAs ? { printedAs } : {}),
             ...(hiddenTextChars ? { hiddenTextChars } : {}),
-            ...(tableHeader ? { continuesTable: { from: page - 1, header: tableHeader } } : {}),
+            ...(continued ? { continuesTable: { from: page - continued.back, header: continued.header } } : {}),
             text: slice,
             ...(complete ? {} : { complete: false }),
             ...(read.source === "ocr" || read.source === "vision" ? { source: read.source } : {}),

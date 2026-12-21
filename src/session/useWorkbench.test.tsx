@@ -24,7 +24,6 @@ vi.mock("@tauri-apps/api/window", () => ({
   }),
 }));
 vi.mock("../lib/store-health", () => ({ unsavedWrites: () => unsaved }));
-vi.mock("@tauri-apps/plugin-opener", () => ({ revealItemInDir: vi.fn() }));
 vi.mock("../lib/load-document", () => ({
   loadDocument: (...args: unknown[]) => loadDocumentMock(...args),
   commitLoadedDocument: (staged: LoadedDocument) => commitLoadedDocumentMock(staged),

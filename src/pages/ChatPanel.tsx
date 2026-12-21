@@ -18,7 +18,7 @@ import type { PdfRect } from "../lib/types";
 import { requestOpenDocSearch } from "../lib/events";
 import { findingsAreStale } from "../lib/finding-store";
 import { answerReadPages } from "../components/MessageContent";
-import { checklistAnswerIds, claimChecklistRun, type ChecklistTask } from "../lib/checklist-task";
+import { checklistAnswerIds, checklistTask, claimChecklistRun, setChecklistRelay, type ChecklistTask } from "../lib/checklist-task";
 import { checklistMessage, startChecklistRelay } from "../hooks/useChecklistRelay";
 
 const RecordPanel = lazy(() =>
@@ -30,8 +30,9 @@ import type { DocAgent } from "../hooks/useDocAgent";
 import { MessageList } from "./chat/MessageList";
 import { Composer, focusComposerInput } from "./chat/Composer";
 import { ChatNotices } from "./chat/ChatNotices";
-import { useChatSend } from "../hooks/useChatSend";
+import { useChatSend, type SendOptions } from "../hooks/useChatSend";
 import { useRecordBridge } from "./chat/useRecordBridge";
+import { ASSISTANT_PANEL_ID } from "../lib/panel-ids";
 
 export interface ChatPanelHandle {
   focusComposer: () => void;
@@ -94,6 +95,8 @@ export interface ChatPanelProps {
 /** A question asked before a provider was connected, waiting to go (24.0). */
 interface QueuedQuestion {
   text: string;
+  /** A checklist's claim and relay start (v47): they run when it is sent, not when it was queued. */
+  opts?: SendOptions;
 }
 
 // `ref` is a prop (React 19): `memo(forwardRef(…))` is the shape it replaces.
@@ -200,7 +203,7 @@ export const ChatPanel = memo(function ChatPanel(
   }, []);
 
   const sendOrQueue = useCallback(
-    (text: string) => {
+    (text: string, opts?: SendOptions) => {
       if (panel.tab === "record") {
         panel.setTab("chat");
       }
@@ -210,10 +213,10 @@ export const ChatPanel = memo(function ChatPanel(
         const trimmed = text.trim();
         if (trimmed) {
           if (composerDraftRef.current.trim() !== trimmed) onComposerDraftChange(trimmed);
-          setQueued({ text: trimmed });
+          setQueued({ text: trimmed, ...(opts ? { opts } : {}) });
         }
       }
-      return send(text);
+      return send(text, opts);
     },
     [doc, connection.settingsReady, connection.hasApiKey, interactionBusy, panel, onComposerDraftChange, send, setQueued],
   );
@@ -221,7 +224,9 @@ export const ChatPanel = memo(function ChatPanel(
   const handleConfigureApi = useCallback(() => {
     const trimmed = composerDraftRef.current.trim();
     if (doc && connection.settingsReady && !connection.hasApiKey && trimmed && !interactionBusy) {
-      setQueued({ text: trimmed });
+      // Keep a queued checklist's options when the same question is queued again.
+      const kept = queuedRef.current?.text === trimmed ? queuedRef.current.opts : undefined;
+      setQueued({ text: trimmed, ...(kept ? { opts: kept } : {}) });
     }
     onConfigureApi();
   }, [doc, connection.settingsReady, connection.hasApiKey, interactionBusy, onConfigureApi, setQueued]);
@@ -246,7 +251,7 @@ export const ChatPanel = memo(function ChatPanel(
     }
     if (settingsOpen || !connection.hasApiKey || !doc) return;
     setQueued(null);
-    void send(queued.text);
+    void send(queued.text, queued.opts);
   }, [composerDraft, settingsOpen, connection.hasApiKey, doc, send, setQueued]);
 
   const record = useRecordBridge({ doc, messages: agent.messages.list, setTab: panel.setTab });
@@ -285,26 +290,47 @@ export const ChatPanel = memo(function ChatPanel(
     [messageList],
   );
   // A checklist prompt sent while a run streams is steered into it (useChatSend):
-  // that answer is the run's. Otherwise the next answer to start is.
+  // that answer is the run's. Otherwise the next answer to start is. Claimed
+  // inside the send (47.0.1), once it is known which it was, and only if it goes:
+  // a steer that found no run open yet becomes a new question, and a click while
+  // a send is being prepared is refused and must not restart the relay.
   const runRecordPrompt = useCallback(
     (text: string, opts?: { checklist?: boolean }) => {
-      if (opts?.checklist && doc) {
-        const last = messageList.at(-1);
-        const steered = busy && !session.chatLoading && last?.role === "assistant";
-        claimChecklistRun(doc.path, { at: Date.now(), into: steered ? last.id : undefined, prompt: text, after: last?.id });
-        // The reader's own launch or Continue starts a relay; the Workspace's
-        // `useChecklistRelay` sends the parts after it, panel open or closed.
-        startChecklistRelay(doc.path, doc.stamp ?? "");
+      if (!opts?.checklist || !doc) {
+        void sendOrQueue(text);
+        return;
       }
-      void sendOrQueue(text);
+      const path = doc.path;
+      const stamp = doc.stamp ?? "";
+      const last = messageList.at(-1);
+      void sendOrQueue(text, {
+        onDispatch: ({ steered }) => {
+          const into = steered && last?.role === "assistant" ? last.id : undefined;
+          claimChecklistRun(path, { at: Date.now(), into, prompt: text, after: last?.id });
+          // The reader's own launch or Continue starts a relay; the Workspace's
+          // `useChecklistRelay` sends the parts after it, panel open or closed.
+          const before = checklistTask(path)?.relay;
+          startChecklistRelay(path, stamp);
+          const started = checklistTask(path)?.relay;
+          return () => {
+            if (started && checklistTask(path)?.relay === started) setChecklistRelay(path, before);
+          };
+        },
+      });
     },
-    [doc, messageList, busy, session.chatLoading, sendOrQueue],
+    [doc, messageList, sendOrQueue],
   );
 
   return (
     <PageRefContext.Provider value={reveal.onJumpToPage ?? null}>
       <CitationContext.Provider value={citationEnv}>
-        <section className="chat-panel" aria-label={t("agent.title")} onKeyDown={convKeys.onKeyDown}>
+        <section
+          className="chat-panel"
+          id={ASSISTANT_PANEL_ID}
+          role="tabpanel"
+          aria-label={t("agent.title")}
+          onKeyDown={convKeys.onKeyDown}
+        >
           {panel.tab === "record" ? (
             <Suspense fallback={null}>
               <RecordPanel
@@ -320,7 +346,10 @@ export const ChatPanel = memo(function ChatPanel(
                 onRevealMessage={record.revealMessage}
                 hasMessage={record.hasMessage}
                 onRunPrompt={doc ? runRecordPrompt : undefined}
-                busy={busy}
+                // The whole send, its preparation included (47.0.1): Continue waits for it,
+                // and a playbook waits where the send would be refused rather than steered.
+                busy={interactionBusy}
+                sendBlocked={interactionBusy && !(busy && !session.chatLoading)}
                 pagesRead={pagesRead}
               />
             </Suspense>

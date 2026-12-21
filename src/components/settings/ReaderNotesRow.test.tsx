@@ -2,11 +2,14 @@
 import { act, cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
-const store = vi.hoisted(() => ({ notes: "I act for the tenant.", saved: [] as string[] }));
+const store = vi.hoisted(() => ({ notes: "I act for the tenant.", saved: [] as string[], fail: false }));
 vi.mock("../../lib/reader-notes", () => ({
   MAX_READER_NOTES: 1200,
   loadReaderNotes: async () => store.notes,
-  saveReaderNotes: async (text: string) => (store.saved.push(text), text),
+  saveReaderNotes: async (text: string) => {
+    if (store.fail) throw new Error("disk full");
+    return (store.saved.push(text), text);
+  },
 }));
 vi.mock("../../i18n", () => ({ useI18n: () => ({ t: (k: string) => k }) }));
 
@@ -15,6 +18,7 @@ import { ReaderNotesRow } from "./ReaderNotesRow";
 afterEach(() => {
   cleanup();
   store.saved.length = 0;
+  store.fail = false;
   vi.useRealTimers();
 });
 
@@ -38,5 +42,55 @@ describe("the reader's notes in Settings (45.0)", () => {
       vi.advanceTimersByTime(700);
     });
     expect(store.saved).toEqual(["Answer in English, briefly."]);
+  });
+
+  it("says when the notes could not be saved, and tries again when the field is left (v47 review)", async () => {
+    const onSaveError = vi.fn();
+    render(<ReaderNotesRow onSaveError={onSaveError} />);
+    const field = await screen.findByDisplayValue("I act for the tenant.");
+    store.fail = true;
+    fireEvent.change(field, { target: { value: "Answer in English." } });
+    await act(async () => {
+      fireEvent.blur(field);
+    });
+    expect(onSaveError).toHaveBeenCalledTimes(1);
+    store.fail = false;
+    await act(async () => {
+      fireEvent.blur(field);
+    });
+    expect(store.saved).toEqual(["Answer in English."]);
+    expect(onSaveError).toHaveBeenCalledTimes(1);
+  });
+
+  it("says so when the save on closing fails", async () => {
+    const onSaveError = vi.fn();
+    const view = render(<ReaderNotesRow onSaveError={onSaveError} />);
+    const field = await screen.findByDisplayValue("I act for the tenant.");
+    store.fail = true;
+    fireEvent.change(field, { target: { value: "Tables please." } });
+    await act(async () => {
+      view.unmount();
+    });
+    expect(onSaveError).toHaveBeenCalledTimes(1);
+  });
+
+  it("does not bring back older notes when an older save fails after a newer one was sent (Codex on #254)", async () => {
+    const onSaveError = vi.fn();
+    render(<ReaderNotesRow onSaveError={onSaveError} />);
+    const field = await screen.findByDisplayValue("I act for the tenant.");
+    await act(async () => {
+      store.fail = true;
+      fireEvent.change(field, { target: { value: "Older." } });
+      fireEvent.blur(field);
+      store.fail = false;
+      fireEvent.change(field, { target: { value: "Newer." } });
+      fireEvent.blur(field);
+    });
+    expect(onSaveError).toHaveBeenCalledTimes(1);
+    expect(store.saved).toEqual(["Newer."]);
+    await act(async () => {
+      fireEvent.blur(field);
+    });
+    expect(store.saved).toEqual(["Newer."]);
   });
 });

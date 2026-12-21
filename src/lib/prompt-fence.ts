@@ -28,6 +28,17 @@ export function inlineData(text: string, max = 500): string {
   return oneLine.length > max ? `${oneLine.slice(0, max)}…` : oneLine;
 }
 
+/**
+ * Break every look-alike of the `<name>` / `</name>` tags in `text` (v47), so
+ * text placed between those tags cannot close them early or open a new block:
+ * `</document_text>` on a PDF page becomes `&lt;/document_text>`. Spaces and
+ * letter case inside the tag do not hide it, nor do full-width brackets. Other text is left as it is.
+ */
+export function escapeTagLookalikes(text: string, name: string): string {
+  const escaped = name.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+  return text.replace(new RegExp(`[<＜](?=\\s*[/／]?\\s*${escaped}\\b)`, "gi"), "&lt;");
+}
+
 /** `inlineData`, then quoted with its quotes and backslashes escaped. */
 export function quotedData(text: string, max = 500): string {
   return JSON.stringify(inlineData(text, max));

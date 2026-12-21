@@ -1,6 +1,13 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 
-const shown = vi.hoisted(() => ({ items: [] as Array<{ id: string; text: string; accelerator?: string; action?: () => void }>, at: null as unknown, tauri: true }));
+const shown = vi.hoisted(() => ({
+  items: [] as Array<{ id: string; text: string; accelerator?: string; action?: () => void }>,
+  at: null as unknown,
+  tauri: true,
+  closed: [] as string[],
+  failItem: null as string | null,
+  failPopup: false,
+}));
 
 vi.mock("./runtime", () => ({ isTauriRuntime: () => shown.tauri }));
 vi.mock("@tauri-apps/api/dpi", () => ({
@@ -14,14 +21,20 @@ vi.mock("@tauri-apps/api/dpi", () => ({
   },
 }));
 vi.mock("@tauri-apps/api/menu", () => ({
-  MenuItem: { new: async (opts: (typeof shown.items)[number]) => ({ ...opts, close: async () => {} }) },
+  MenuItem: {
+    new: async (opts: (typeof shown.items)[number]) => {
+      if (shown.failItem && opts.id.startsWith(`${shown.failItem}#`)) throw new Error("no item");
+      return { ...opts, close: async () => void shown.closed.push(opts.id) };
+    },
+  },
   Menu: {
     new: async ({ items }: { items: typeof shown.items }) => ({
       popup: async (at: unknown) => {
+        if (shown.failPopup) throw new Error("no popup");
         shown.items = items;
         shown.at = at;
       },
-      close: async () => {},
+      close: async () => void shown.closed.push("menu"),
     }),
   },
 }));
@@ -32,6 +45,72 @@ afterEach(() => {
   shown.items = [];
   shown.at = null;
   shown.tauri = true;
+  shown.closed = [];
+  shown.failItem = null;
+  shown.failPopup = false;
+  vi.useRealTimers();
+  vi.unstubAllGlobals();
+});
+
+describe("when the menu's items are released (47.0.1, review §3.1-4)", () => {
+  const platform = (p: string) => vi.stubGlobal("navigator", { platform: p, userAgent: p });
+  const flush = () => vi.advanceTimersByTimeAsync(0);
+
+  it("on Linux keeps an open GTK menu's items past five seconds, until the next menu", async () => {
+    platform("Linux x86_64");
+    vi.useFakeTimers();
+    const run = vi.fn();
+    await popupMenu([{ id: "copy", label: "Copy", run }], { x: 0, y: 0 });
+    const first = shown.items[0]!;
+    await vi.advanceTimersByTimeAsync(60_000);
+    expect(shown.closed).toEqual([]);
+    first.action!();
+    expect(run).toHaveBeenCalledOnce();
+    // Chosen: released after the action's turn.
+    await flush();
+    expect(shown.closed.sort()).toEqual([first.id, "menu"].sort());
+  });
+
+  it("on Linux releases the last menu when the next one opens, or after the long fallback", async () => {
+    platform("Linux x86_64");
+    vi.useFakeTimers();
+    await popupMenu([{ id: "a", label: "A", run: () => {} }], { x: 0, y: 0 });
+    const a = shown.items[0]!.id;
+    await popupMenu([{ id: "b", label: "B", run: () => {} }], { x: 0, y: 0 });
+    const b = shown.items[0]!.id;
+    expect(shown.closed).toContain(a);
+    expect(shown.closed).not.toContain(b);
+    await vi.advanceTimersByTimeAsync(10 * 60_000);
+    expect(shown.closed).toContain(b);
+  });
+
+  it("on macOS and Windows, where the popup blocks until closed, releases after five seconds", async () => {
+    platform("MacIntel");
+    vi.useFakeTimers();
+    await popupMenu([{ id: "a", label: "A", run: () => {} }], { x: 0, y: 0 });
+    await vi.advanceTimersByTimeAsync(4_000);
+    expect(shown.closed).toEqual([]);
+    await vi.advanceTimersByTimeAsync(1_000);
+    expect(shown.closed).toHaveLength(2);
+  });
+
+  it("closes what it made and says false when an item or the popup fails, so the caller can show its own", async () => {
+    shown.failItem = "b";
+    const ok = await popupMenu(
+      [
+        { id: "a", label: "A", run: () => {} },
+        { id: "b", label: "B", run: () => {} },
+      ],
+      { x: 0, y: 0 },
+    );
+    expect(ok).toBe(false);
+    expect(shown.closed.map((id) => id.replace(/#\d+$/, ""))).toEqual(["a"]);
+    shown.failItem = null;
+    shown.closed = [];
+    shown.failPopup = true;
+    expect(await popupMenu([{ id: "a", label: "A", run: () => {} }], { x: 0, y: 0 })).toBe(false);
+    expect(shown.closed.map((id) => id.replace(/#\d+$/, "")).sort()).toEqual(["a", "menu"]);
+  });
 });
 
 describe("the system's right-click menu (47.0)", () => {

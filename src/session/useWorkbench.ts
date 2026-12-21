@@ -3,7 +3,6 @@ import { registerExporter, type ExportOutcome } from "../lib/export-bridge";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { listen } from "@tauri-apps/api/event";
 import { getCurrentWindow } from "@tauri-apps/api/window";
-import { revealItemInDir } from "@tauri-apps/plugin-opener";
 import { docCache } from "../lib/doc-cache";
 import { flushIndexStore, forgetIndexIdentity } from "../lib/index-store";
 import { unsavedWrites } from "../lib/store-health";
@@ -24,7 +23,7 @@ import { invokeCmd } from "../lib/invoke-cmd";
 import type { AnnotationLabels } from "../lib/export-annotated";
 import { flushChat } from "./flush-chat";
 import type { DocumentScope } from "../lib/document-scope";
-import { documentRuntime, loadDocumentRuntime, type DocumentRuntime } from "./runtime";
+import { documentRuntime, loadDocumentRuntime, pruneChatsWhenIdle, type DocumentRuntime } from "./runtime";
 import type { DocAgent } from "../hooks/useDocAgent";
 import { useLazyDocAgent } from "./useLazyDocAgent";
 import { useConnectionStatus } from "../hooks/useConnectionStatus";
@@ -211,7 +210,8 @@ export function useWorkbench(): Workbench {
         );
         const kept = await reconcileRecentFiles(statusMap);
         setRecentFiles(kept);
-        void loadDocumentRuntime().then((rt) => rt.pruneOrphanedChats(kept.map((f) => f.path)), () => {});
+        // Not now: it needs the runtime chunk, which the cold boot leaves for idle time (47.0.1).
+        pruneChatsWhenIdle(kept.map((f) => f.path));
       })
       .catch(() => {});
   }, []);
@@ -995,7 +995,8 @@ export function useWorkbench(): Workbench {
   const revealAction = useCallback(
     (savedPath: string) => ({
       label: t("toast.revealFile"),
-      onClick: () => void revealItemInDir(savedPath).catch(() => {}),
+      // Through Rust's allowlist (47.0.1): the plugin's unscoped reveal is not granted.
+      onClick: () => void invokeCmd("reveal_document_cmd", { path: savedPath }).catch(() => {}),
     }),
     [t],
   );

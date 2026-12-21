@@ -17,6 +17,8 @@ const h = vi.hoisted(() => ({
   invoked: [] as Array<{ cmd: string; args: Record<string, unknown> }>,
   models: {} as Record<string, Array<{ id: string }>>,
   caps: {} as Record<string, Partial<ModelCapabilities>>,
+  /** When set, ensureCapabilities waits for it (a slow capability fetch). */
+  gate: null as Promise<void> | null,
 }));
 
 vi.mock("../../i18n", () => ({
@@ -57,6 +59,7 @@ vi.mock("../../model/capabilities", () => ({
         ? { ...caps(m), vision: c.declared.vision, sources: { ...caps(m).sources, vision: "declared" } }
         : caps(m),
   ensureCapabilities: async (c: Connection, m: string) => {
+    if (h.gate) await h.gate;
     if (c.kind === "ollama") h.probed.push(m);
     return c.kind === "ollama" ? { ...caps(m), sources: { ...caps(m).sources, vision: "ollama" } } : caps(m);
   },
@@ -107,6 +110,7 @@ beforeEach(() => {
   h.invoked = [];
   h.probed = [];
   h.listRefused.clear();
+  h.gate = null;
   h.models = {
     openai: [{ id: "gpt-5.4-mini" }, { id: "gpt-4o" }, { id: "text-only" }],
   };
@@ -265,6 +269,46 @@ describe("assistant options", () => {
     fireEvent.click(within(list).getByRole("button", { name: /gpt-4o/ }));
     await waitFor(() => expect(getModelConfig().roles.assistant?.model).toBe("gpt-4o"));
     expect(getModelConfig().roles.assistant?.verbosity).toBe("low");
+  });
+
+  it("keeps the stored length through a model that does not take one: gpt-5.4-mini → gpt-4o → gpt-5.4-mini stays low", async () => {
+    h.caps["gpt-5.4-mini"] = { ...h.caps["gpt-5.4-mini"], verbosity: true };
+    // gpt-4o takes no answer length (verbosity: false by default).
+    __resetModelStoreForTests({
+      ...seed(),
+      roles: { ...seed().roles, assistant: { ...seed().roles.assistant!, verbosity: "low" } },
+    });
+    await loadModelConfig();
+    render(<AssistantSettings />);
+    for (const model of ["gpt-4o", "gpt-5.4-mini"]) {
+      fireEvent.click(await screen.findByRole("button", { name: "settings.changeRole(settings.roleAssistant)" }));
+      const list = await screen.findByRole("list", { name: "settings.modelsOf(OpenAI)" });
+      fireEvent.click(within(list).getByRole("button", { name: new RegExp(`^${model}`) }));
+      await waitFor(() => expect(getModelConfig().roles.assistant?.model).toBe(model));
+      expect(getModelConfig().roles.assistant?.verbosity).toBe("low");
+    }
+  });
+
+  it("keeps a thinking level chosen while the new model's capabilities were being fetched", async () => {
+    h.caps["gpt-5.4-nano"] = { reasoningEfforts: ["low", "medium", "high"] };
+    h.models.openai!.push({ id: "gpt-5.4-nano" });
+    await mount();
+    let release!: () => void;
+    h.gate = new Promise<void>((r) => (release = r));
+    openRoles();
+    const list = await screen.findByRole("list", { name: "settings.modelsOf(OpenAI)" });
+    fireEvent.click(within(list).getByRole("button", { name: /^gpt-5\.4-nano/ }));
+    // The pick waits on the capability fetch; the reader picks a level meanwhile.
+    const { setAssistantOptions } = await import("../../model/store");
+    await act(async () => {
+      await setAssistantOptions({ reasoning: "high" });
+    });
+    expect(getModelConfig().roles.assistant?.reasoning).toBe("high");
+    await act(async () => {
+      release();
+    });
+    await waitFor(() => expect(getModelConfig().roles.assistant?.model).toBe("gpt-5.4-nano"));
+    expect(getModelConfig().roles.assistant?.reasoning).toBe("high");
   });
 });
 

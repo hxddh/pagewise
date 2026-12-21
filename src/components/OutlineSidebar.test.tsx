@@ -113,6 +113,50 @@ describe("a collapsible outline", () => {
   });
 });
 
+describe("the outline tree for a keyboard and a screen reader (v47 review)", () => {
+  const book: DocHeading[] = [
+    { title: "1 Intro", page: 1, level: 1 },
+    { title: "1.1 Scope", page: 2, level: 2 },
+    { title: "1.2 Terms", page: 3, level: 2 },
+    { title: "2 Method", page: 10, level: 1 },
+    { title: "3 Results", page: 20, level: 1 },
+  ];
+  const stops = (c: HTMLElement) =>
+    [...c.querySelectorAll<HTMLElement>(".outline-item")].filter((el) => el.tabIndex === 0).map((el) => el.dataset.index);
+
+  it("is one Tab stop, on the reader's section, that follows the arrow keys", () => {
+    const { container } = render(<OutlineSidebar outline={book} currentPage={10} tabs={null} onPageSelect={() => {}} />);
+    expect(stops(container)).toEqual(["3"]);
+    const method = container.querySelector<HTMLButtonElement>('[data-index="3"]')!;
+    method.focus();
+    fireEvent.keyDown(method, { key: "ArrowDown" });
+    expect(document.activeElement).toBe(container.querySelector('[data-index="4"]'));
+    expect(stops(container)).toEqual(["4"]);
+  });
+
+  it("says where each entry sits among its siblings", () => {
+    const { container } = render(<OutlineSidebar outline={book} currentPage={2} tabs={null} onPageSelect={() => {}} />);
+    const at = (i: number) => {
+      const el = container.querySelector(`[data-index="${i}"]`)!;
+      return [el.getAttribute("aria-posinset"), el.getAttribute("aria-setsize")];
+    };
+    expect(at(0)).toEqual(["1", "3"]);
+    expect(at(1)).toEqual(["1", "2"]);
+    expect(at(2)).toEqual(["2", "2"]);
+    expect(at(4)).toEqual(["3", "3"]);
+  });
+
+  it("gives the rows a virtualised list draws their place in the whole list", () => {
+    const long: DocHeading[] = Array.from({ length: 200 }, (_, i) => ({ title: `Chapter ${i + 1}`, page: i + 1, level: 1 }));
+    const { container } = render(<OutlineSidebar outline={long} currentPage={1} tabs={null} onPageSelect={() => {}} />);
+    const drawn = [...container.querySelectorAll<HTMLElement>(".outline-item")];
+    expect(drawn.length).toBeLessThan(200);
+    expect(drawn[0]!.getAttribute("aria-posinset")).toBe("1");
+    expect(drawn.every((el) => el.getAttribute("aria-setsize") === "200")).toBe(true);
+    expect(stops(container)).toHaveLength(1);
+  });
+});
+
 describe("Contents with no headings (47.0)", () => {
   it("shows only the tables and definitions when the document has no outline", () => {
     const { container, getByText } = render(

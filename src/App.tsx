@@ -2,6 +2,7 @@ import { lazy, Suspense, useCallback, useEffect, useLayoutEffect, useRef, useSta
 import { ToastProvider, useToast } from "./hooks/useToast";
 import { subscribeStoreProblem, subscribeStoreUnreadable, subscribeWriteHealth } from "./lib/store-health";
 import { BACKED_UP_STORES, restoreStoreFile } from "./lib/atomic-store";
+import { PREFERENCES_FILE } from "./lib/preferences";
 import { useWorkbench } from "./session/useWorkbench";
 import { useI18n } from "./i18n";
 import { canInstallInPlace, getRelease, markReleaseOffered, releaseToOffer } from "./lib/update-check";
@@ -28,8 +29,9 @@ import { subscribeReclaimedSteer } from "./lib/agent-steering";
 import { focusReader, previewJumpToPage, registerRevealAction } from "./lib/preview-actions";
 import { isOverlayOpen, isTypingTarget } from "./lib/shortcut-guards";
 import { useDraftSeed } from "./hooks/useDraftSeed";
-import { useChatSend } from "./hooks/useChatSend";
+import { useChatSend, type SendOptions } from "./hooks/useChatSend";
 import { useNativeMenu } from "./hooks/useNativeMenu";
+import { useMenuLabels } from "./hooks/useMenuLabels";
 import { useRecentMenu } from "./hooks/useRecentMenu";
 import { useRunAttention } from "./hooks/useRunAttention";
 import { syncWindowTitle } from "./lib/titlebar";
@@ -152,7 +154,8 @@ function AppContent() {
     () =>
       subscribeStoreUnreadable((store) =>
         showToast(
-          t("toast.storeUnreadable", { file: store.file }),
+          // The preferences are replaced by the next change, not kept (v47 review).
+          store.file === PREFERENCES_FILE ? t("toast.preferencesUnreadable") : t("toast.storeUnreadable", { file: store.file }),
           "error",
           // The marks and the record keep a last good copy (38.0): one press puts it back and reloads.
           BACKED_UP_STORES.includes(store.file)
@@ -416,21 +419,24 @@ function AppContent() {
   // The macOS menu bar runs the same commands (v34; src-tauri/src/app_menu.rs).
   useNativeMenu({ commands, openPalette: () => setPaletteOpen(true), openLibrary: overlays.toggleLibrary });
   useRecentMenu(s.library.recentFiles, (path) => void s.library.openPath(path));
+  useMenuLabels(t);
   // The Dock icon / taskbar button shows a run (46.0).
   useRunAttention(agentBusy);
 
   const openPalette = useCallback(() => setPaletteOpen(true), [setPaletteOpen]);
   const submitMargin = useCallback(
-    (text: string) => {
+    (text: string, opts?: SendOptions): Promise<boolean> => {
+      // A relay's next part is not the reader's question: it does not wait in the composer.
+      if (!conn.canUseAgent && opts?.fromComposer === false) return Promise.resolve(false);
       if (!conn.canUseAgent) {
         // Not connected: the panel is where the question waits and Settings is offered.
         setComposerDraft(text);
         setAssistantOpen(true, false);
         if (chatRef.current) chatRef.current.submitQuestion(text);
         else pendingPanelQuestionRef.current = text;
-        return;
+        return Promise.resolve(false);
       }
-      void sendFromMargin(text);
+      return sendFromMargin(text, opts);
     },
     [conn.canUseAgent, setAssistantOpen, sendFromMargin],
   );

@@ -36,7 +36,9 @@ export function ThemeProvider({ children }: { children: ReactNode }) {
   const [resolved, setResolved] = useState<ResolvedTheme>("dark");
 
   useEffect(() => {
-    loadPreferences().then(setPreferences);
+    // A read that fails (an unreadable file reads as the defaults) leaves the
+    // window as main.tsx styled it; nothing else to do here.
+    loadPreferences().then(setPreferences, () => {});
   }, []);
 
   useEffect(() => {
@@ -62,14 +64,17 @@ export function ThemeProvider({ children }: { children: ReactNode }) {
     return () => mq.removeEventListener("change", apply);
   }, [preferences]);
 
+  // The choice shows at once; a save that fails rejects, and the caller says
+  // so (the settings' save-failed toast) rather than leaving an unhandled rejection.
   const setTheme = useCallback(async (theme: ThemeMode) => {
-    const next = await patchPreferences({ theme });
-    setPreferences(next);
     applyTheme(resolveTheme(theme));
+    setPreferences((prev) => (prev ? { ...prev, theme } : prev));
+    setPreferences(await patchPreferences({ theme }));
   }, []);
 
   const setPageTone = useCallback(async (pageTone: PageTone) => {
     applyPageTone(pageTone);
+    setPreferences((prev) => (prev ? { ...prev, pageTone } : prev));
     setPreferences(await patchPreferences({ pageTone }));
   }, []);
 

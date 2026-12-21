@@ -123,6 +123,12 @@ export async function loadChat(path: string, identity?: string): Promise<UIMessa
             found = moved;
             await store.set(chatKey(path), moved);
             await store.delete(chatKey(oldPath));
+            // Its age moves with it: a chat with no saved-at sorts oldest of
+            // all, and was the first the prune dropped (v47 review).
+            const savedAt = await readSavedAt(store);
+            savedAt[chatKey(path)] = savedAt[chatKey(oldPath)] ?? Date.now();
+            delete savedAt[chatKey(oldPath)];
+            await store.set(SAVED_AT_KEY, savedAt);
             await store.set(IDENTITY_INDEX_KEY, { ...index, [identity]: path });
             await store.save();
           }
