@@ -23,6 +23,7 @@ import { isImeComposing } from "../../lib/ime";
 import { usePdfViewer } from "./usePdfViewer";
 import { useAskSelection, type AskSelection } from "./useAskSelection";
 import { popupMenu, type PopupMenuItem } from "../../lib/native-popup-menu";
+import { PopupMenuFallback, type FallbackMenu } from "../../components/PopupMenuFallback";
 import { requestOpenDocSearch } from "../../lib/events";
 import { selectionCopyText, selectionQuote } from "./selection-quote";
 import { SearchHighlight } from "./SearchHighlight";
@@ -1096,6 +1097,7 @@ function PreviewPaneInner({
   // The page's right-click menu (v34; the system's own since 47.0, `native-popup-menu.ts`):
   // the selection's actions on selected words, the page's own on the page. The selection
   // is taken when the menu opens, so the menu taking focus cannot lose it.
+  const [fallbackMenu, setFallbackMenu] = useState<FallbackMenu | null>(null);
   const openContextMenu = (e: React.MouseEvent) => {
     if (e.shiftKey) return; // Shift+right-click: the webview's own menu, as an escape hatch.
     if ((e.target as HTMLElement | null)?.closest("input, textarea, [contenteditable], .gutter-note, .margin-ask-stack")) return;
@@ -1118,7 +1120,11 @@ function PreviewPaneInner({
           { id: "fit-width", label: t("preview.fitWidth"), accelerator: "CmdOrCtrl+0", run: () => viewer.handleZoomChange("fit-width") },
           { id: "search", label: t("commands.searchDoc"), accelerator: "CmdOrCtrl+F", run: () => requestOpenDocSearch() },
         ];
-    void popupMenu(items, { x: e.clientX, y: e.clientY }).catch(() => {});
+    const at = { x: e.clientX, y: e.clientY };
+    // The system's menu, else the webview's (47.0.1): the right-click is already taken.
+    void popupMenu(items, at).then((shown) => {
+      if (!shown) setFallbackMenu({ items, at });
+    });
   };
 
 
@@ -1344,6 +1350,7 @@ function PreviewPaneInner({
         </SelectionActions>
       )}
 
+      <PopupMenuFallback menu={fallbackMenu} onClose={() => setFallbackMenu(null)} />
 
       <ConfirmDialog
         open={pendingLink !== null}

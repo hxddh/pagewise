@@ -1019,3 +1019,11 @@
   outline: none;
 }
 
+
+/* Where a right-click menu opens when the system's cannot (47.0.1): a point, not a box. */
+.popup-menu-anchor {
+  position: fixed;
+  width: 0;
+  height: 0;
+  pointer-events: none;
+}

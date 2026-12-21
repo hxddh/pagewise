@@ -205,6 +205,33 @@ describe("Not saved (24.0)", () => {
 });
 
 describe("the header after the rail (v34)", () => {
+  it("falls back to the webview's menu on the file name when the system's cannot show (47.0.1)", async () => {
+    const view = render(
+      <WorkspaceChromeProvider value={{ slot: null, panelTab: "chat", setPanelTab: vi.fn() } as unknown as Parameters<typeof WorkspaceChromeProvider>[0]["value"]}>
+        <WorkspaceHeader
+          {...({
+            filename: "/docs/report.pdf",
+            path: "/docs/report.pdf",
+            page: 1,
+            totalPages: 3,
+            zoom: "fit-width",
+            zoomScale: 1,
+            onZoomChange: vi.fn(),
+            onPageChange: vi.fn(),
+            thumbsVisible: false,
+            onToggleThumbs: vi.fn(),
+          } as unknown as Parameters<typeof WorkspaceHeader>[0])}
+        />
+      </WorkspaceChromeProvider>,
+    );
+    const event = new MouseEvent("contextmenu", { bubbles: true, cancelable: true, clientX: 5, clientY: 5 });
+    await act(async () => {
+      view.getByText("report.pdf").dispatchEvent(event);
+    });
+    expect(event.defaultPrevented).toBe(true);
+    expect(view.getAllByRole("menuitem").map((r) => r.textContent)).toEqual(["preview.showInFolder", "preview.copyPath"]);
+  });
+
   it("opens the library from the file name", () => {
     const onOpenLibrary = vi.fn();
     const { view } = setup({ onOpenLibrary, libraryOpen: false });

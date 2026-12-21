@@ -10,11 +10,11 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 vi.mock("@tauri-apps/api/core", () => ({ convertFileSrc: (p: string) => `asset://${p}` }));
 vi.mock("@tauri-apps/plugin-opener", () => ({ openUrl: vi.fn() }));
 // The page's right-click menu is the system's (47.0): what it was asked to show.
-const popup = vi.hoisted(() => ({ items: [] as Array<{ id: string; label: string; accelerator?: string; run: () => void }> }));
+const popup = vi.hoisted(() => ({ items: [] as Array<{ id: string; label: string; accelerator?: string; run: () => void }>, native: true }));
 vi.mock("../../lib/native-popup-menu", () => ({
   popupMenu: async (items: typeof popup.items) => {
     popup.items = items;
-    return true;
+    return popup.native;
   },
 }));
 vi.mock("../../i18n", () => ({
@@ -155,6 +155,22 @@ describe("the page's right-click menu (v34; the system's since 47.0)", () => {
   const items = () => popup.items.map((i) => i.label);
   beforeEach(() => {
     popup.items = [];
+    popup.native = true;
+  });
+
+  it("shows the webview's menu when the system's cannot be shown (47.0.1, review §3.1-4)", async () => {
+    popup.native = false;
+    selection.current = null;
+    const { view } = mount(PDF);
+    fireEvent.contextMenu(view.container.querySelector(".preview-canvas-wrap")!, { clientX: 40, clientY: 40 });
+    const rows = await waitFor(() => {
+      const found = Array.from(document.querySelectorAll<HTMLElement>('[role="menuitem"]'));
+      expect(found.length).toBeGreaterThan(0);
+      return found;
+    });
+    expect(rows.map((r) => r.textContent?.replace(/(Ctrl\+|⌘).*$/, ""))).toEqual(["marks.regionMode", "preview.fitWidth", "commands.searchDoc"]);
+    fireEvent.click(rows[0]!);
+    await waitFor(() => expect(document.querySelectorAll('[role="menuitem"]')).toHaveLength(0));
   });
 
   it("offers the selection's actions on selected words, with their keys", async () => {
