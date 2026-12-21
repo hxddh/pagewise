@@ -44,6 +44,8 @@ function setup(opts: {
   steer?: () => boolean;
   sent?: boolean;
   messages?: UIMessage[];
+  hasApiKey?: boolean;
+  composerDraft?: string;
 }) {
   const send = vi.fn(async () => opts.sent ?? true);
   const props = {
@@ -69,17 +71,27 @@ function setup(opts: {
       },
       history: { settling: false, chatId: "pagewise-local" },
     },
-    connection: { hasApiKey: true, agentToolsSupported: true, settingsReady: true },
+    connection: { hasApiKey: opts.hasApiKey ?? true, agentToolsSupported: true, settingsReady: true },
     session: { loading: false, chatLoading: false },
-    composerDraft: "",
+    composerDraft: opts.composerDraft ?? "",
     onComposerDraftChange: vi.fn(),
     panel: { tab: "record" as const, setTab: vi.fn(), revision: 0 },
     reveal: {},
     scan: { count: 0 },
     onConfigureApi: vi.fn(),
   };
-  render(<ChatPanel {...(props as unknown as React.ComponentProps<typeof ChatPanel>)} />);
-  return { send };
+  const view = render(<ChatPanel {...(props as unknown as React.ComponentProps<typeof ChatPanel>)} />);
+  const rerender = (next: { hasApiKey: boolean; composerDraft: string }) =>
+    view.rerender(
+      <ChatPanel
+        {...({
+          ...props,
+          connection: { ...props.connection, hasApiKey: next.hasApiKey },
+          composerDraft: next.composerDraft,
+        } as unknown as React.ComponentProps<typeof ChatPanel>)}
+      />,
+    );
+  return { send, props, rerender };
 }
 
 afterEach(() => {
@@ -132,5 +144,21 @@ describe("a checklist launched from the record (47.0.1)", () => {
     fireEvent.click(await screen.findByText(/checklistTask.continue/));
     await waitFor(() => expect(send).toHaveBeenCalledOnce());
     await waitFor(() => expect(checklistTask(PATH)!.relay).toBeUndefined());
+  });
+
+  it("claims a checklist queued before a provider was connected when it is sent (Codex on #254)", async () => {
+    const { send, props, rerender } = setup({ status: "ready", isBusy: false, hasApiKey: false });
+    fireEvent.click(await screen.findByText("playbooks.title"));
+    fireEvent.click(document.querySelector<HTMLButtonElement>(".record-playbook-card")!);
+    // Queued, not sent: nothing is claimed yet.
+    await waitFor(() => expect(props.onComposerDraftChange).toHaveBeenCalled());
+    const queued = (props.onComposerDraftChange.mock.calls.at(-1) as unknown as [string])[0];
+    expect(send).not.toHaveBeenCalled();
+    expect(checklistTask(PATH)?.runs ?? []).toHaveLength(0);
+    // A key is saved and Settings closes: the queued checklist goes, and is claimed and relayed.
+    rerender({ hasApiKey: true, composerDraft: queued });
+    await waitFor(() => expect(send).toHaveBeenCalledOnce());
+    await waitFor(() => expect(checklistTask(PATH)?.runs).toHaveLength(1));
+    expect(checklistTask(PATH)!.relay).toMatchObject({ leg: 1 });
   });
 });

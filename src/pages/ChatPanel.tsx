@@ -95,6 +95,8 @@ export interface ChatPanelProps {
 /** A question asked before a provider was connected, waiting to go (24.0). */
 interface QueuedQuestion {
   text: string;
+  /** A checklist's claim and relay start (v47): they run when it is sent, not when it was queued. */
+  opts?: SendOptions;
 }
 
 // `ref` is a prop (React 19): `memo(forwardRef(…))` is the shape it replaces.
@@ -211,7 +213,7 @@ export const ChatPanel = memo(function ChatPanel(
         const trimmed = text.trim();
         if (trimmed) {
           if (composerDraftRef.current.trim() !== trimmed) onComposerDraftChange(trimmed);
-          setQueued({ text: trimmed });
+          setQueued({ text: trimmed, ...(opts ? { opts } : {}) });
         }
       }
       return send(text, opts);
@@ -222,7 +224,9 @@ export const ChatPanel = memo(function ChatPanel(
   const handleConfigureApi = useCallback(() => {
     const trimmed = composerDraftRef.current.trim();
     if (doc && connection.settingsReady && !connection.hasApiKey && trimmed && !interactionBusy) {
-      setQueued({ text: trimmed });
+      // Keep a queued checklist's options when the same question is queued again.
+      const kept = queuedRef.current?.text === trimmed ? queuedRef.current.opts : undefined;
+      setQueued({ text: trimmed, ...(kept ? { opts: kept } : {}) });
     }
     onConfigureApi();
   }, [doc, connection.settingsReady, connection.hasApiKey, interactionBusy, onConfigureApi, setQueued]);
@@ -247,7 +251,7 @@ export const ChatPanel = memo(function ChatPanel(
     }
     if (settingsOpen || !connection.hasApiKey || !doc) return;
     setQueued(null);
-    void send(queued.text);
+    void send(queued.text, queued.opts);
   }, [composerDraft, settingsOpen, connection.hasApiKey, doc, send, setQueued]);
 
   const record = useRecordBridge({ doc, messages: agent.messages.list, setTab: panel.setTab });
