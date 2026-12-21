@@ -58,3 +58,34 @@ describe("translation placeholders", () => {
     expect(mismatched).toEqual([]);
   });
 });
+
+/**
+ * v47 review §3.5-7: strings with a count read wrong at one ("1 documents").
+ * `t` picks `<key>_plural` for any count but 1; these keys carry both forms,
+ * and the singular never says the plural noun.
+ */
+describe("counted strings have a singular and a plural (v47 review)", () => {
+  const strings = flatten(en);
+  const zh = flatten(zhCN);
+  const counted: Array<[string, RegExp]> = [
+    ["toast.annotatedExported", /annotations/],
+    ["toast.annotatedExportedUnencrypted", /annotations/],
+    ["record.confirmedBatchToast", /entries/],
+    ["cite.keptVerified", /sentences/],
+    ["library.searchResults", /matches/],
+    ["settings.testReachable", /models/],
+    ["settings.readPagesCacheStats", /documents/],
+    ["empty.starterMarks", /passages/],
+    ["empty.starterAnnotations", /annotations/],
+    ["marks.assistantCleared", /marks/],
+  ];
+  for (const [key, plural] of counted) {
+    it(key, () => {
+      expect(strings.get(key)).toBeDefined();
+      expect(strings.get(key)).not.toMatch(plural);
+      expect(strings.get(`${key}_plural`)).toMatch(plural);
+      expect(strings.get(`${key}_plural`)).toContain("{{count}}");
+      expect(zh.get(`${key}_plural`)).toContain("{{count}}");
+    });
+  }
+});

@@ -42,6 +42,7 @@ import { useRevealedCitation, useSearchHit } from "./useSearchHit";
 import { CitationHighlight, type RevealedCitation } from "./CitationHighlight";
 import { pdfRectToBox, topLeftRectToBox, type HighlightBox } from "./search-highlight";
 import { sidebarTabState } from "./sidebar-tabs";
+import { SIDEBAR_PANEL_IDS } from "../../lib/panel-ids";
 import { addMark, getMarks } from "../../lib/mark-store";
 import { activeFindings, getFindings } from "../../lib/finding-store";
 import { placeFinding } from "../../lib/finding-anchors";
@@ -1177,6 +1178,7 @@ function PreviewPaneInner({
       ]}
       value={sidebarTab}
       onChange={setSidebarTab}
+      panelIds={hasContents ? SIDEBAR_PANEL_IDS : { pages: SIDEBAR_PANEL_IDS.pages }}
     />
   );
 
@@ -1208,6 +1210,7 @@ function PreviewPaneInner({
                 currentPage={page}
                 pageLabels={doc.pageLabels}
                 tabs={sidebarTabs}
+                panelId={SIDEBAR_PANEL_IDS.outline}
                 footer={
                   showOutline && knowledge ? (
                     <OutlineCatalog
@@ -1235,6 +1238,7 @@ function PreviewPaneInner({
               currentPage={page}
               pageLabels={doc.pageLabels}
               tabs={sidebarTabs}
+              panelId={SIDEBAR_PANEL_IDS.pages}
               onPageSelect={jumpWithHistory}
             />
           </Activity>

@@ -4,10 +4,12 @@ import { useTheme } from "../../hooks/useTheme";
 import {
   AGENT_SCAN_PAGE_CHOICES,
   AUTO_INDEX_PAGE_CHOICES,
+  DEFAULT_PREFERENCES,
   READING_SCALE_CHOICES,
   applyReadingScale,
   loadPreferences,
   patchPreferences,
+  type AppPreferences,
   type LocaleMode,
 } from "../../lib/preferences";
 import { setAgentScanCap, setAutoIndexCap } from "../../document/index-queue";
@@ -70,18 +72,34 @@ export function GeneralSettings({
   const [localOcr, setLocalOcr] = useState<boolean | null>(null);
 
   useEffect(() => {
-    void loadPreferences().then((p) => {
+    const show = (p: AppPreferences) => {
       setAutoIndexPages(p.autoIndexPages);
       setLocalOcr(p.localOcr);
       setReadingScale(p.readingScale);
-    });
+    };
+    // A store that cannot be reached shows the defaults rather than controls that never enable.
+    loadPreferences().then(show, () => show(DEFAULT_PREFERENCES));
   }, []);
+
+  /**
+   * Save a change; a write that fails says so with the settings' save-failed
+   * toast (v47 review: these rejected unhandled, and the reader heard nothing).
+   */
+  async function save(patch: Partial<AppPreferences>): Promise<AppPreferences | null> {
+    try {
+      const p = await patchPreferences(patch);
+      await onPreferencesSaved?.();
+      return p;
+    } catch {
+      onSaveError?.();
+      return null;
+    }
+  }
 
   async function onLocalOcr(next: boolean) {
     setLocalOcr(next);
-    const p = await patchPreferences({ localOcr: next });
-    configureOcr({ enabled: p.localOcr });
-    await onPreferencesSaved?.();
+    const p = await save({ localOcr: next });
+    if (p) configureOcr({ enabled: p.localOcr });
   }
 
   /**
@@ -104,16 +122,14 @@ export function GeneralSettings({
     // when a document schedules its pages.
     setAutoIndexCap(next);
     setAgentScanCap(agent);
-    await patchPreferences({ autoIndexPages: next, agentScanPages: agent });
-    await onPreferencesSaved?.();
+    if (!(await save({ autoIndexPages: next, agentScanPages: agent }))) return;
     if (next === AUTO_INDEX_PAGE_CHOICES[AUTO_INDEX_PAGE_CHOICES.length - 1]) onScanAllPages?.();
   }
 
   async function onReadingScale(next: number) {
     setReadingScale(next);
     applyReadingScale(next);
-    await patchPreferences({ readingScale: next });
-    await onPreferencesSaved?.();
+    await save({ readingScale: next });
   }
 
   return (
@@ -130,7 +146,7 @@ export function GeneralSettings({
             { id: "dark", label: t("settings.themeDark") },
             { id: "system", label: t("settings.themeSystem") },
           ]}
-          onChange={(id) => void setTheme(id)}
+          onChange={(id) => setTheme(id).catch(() => onSaveError?.())}
         />
         <PillRow
           label={t("settings.language")}
@@ -140,7 +156,7 @@ export function GeneralSettings({
             { id: "en", label: t("settings.langEn") },
             { id: "zh-CN", label: t("settings.langZh") },
           ]}
-          onChange={(id) => void setLocaleMode(id as LocaleMode)}
+          onChange={(id) => setLocaleMode(id as LocaleMode).catch(() => onSaveError?.())}
         />
       </section>
 

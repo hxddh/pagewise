@@ -356,7 +356,7 @@ function MessageAssistantFooterInner({
           verified: true,
           done: keptVerified,
           label: keptVerified
-            ? t("cite.keptVerified", { count: String(verified.length) })
+            ? t("cite.keptVerified", { count: verified.length })
             : t("cite.keepVerified", { count: String(verified.length) }),
           run: () => {
             onKeepVerified(verified, message.id);

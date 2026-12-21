@@ -21,8 +21,7 @@ describe("Tabs", () => {
   });
 
   it("walks the strip with the arrow keys, skipping a disabled tab", () => {
-    // Reachability is Tab's job, and every tab is in the tab order. This is the
-    // tablist behaviour a keyboard user expects on top of that.
+    // The strip is one Tab stop; the arrows are how a keyboard moves along it.
     const onChange = vi.fn();
     const view = render(<Tabs items={items} value="pages" onChange={onChange} />);
 
@@ -56,5 +55,23 @@ describe("Tabs", () => {
     const pages = view.getByRole("tab", { name: "Pages" });
     fireEvent.keyDown(pages, { key: "Tab" });
     expect(onChange).not.toHaveBeenCalled();
+  });
+
+  it("is one Tab stop, on the selected tab (v47 review)", () => {
+    const view = render(<Tabs items={items} value="notes" onChange={() => {}} />);
+    const stops = view.getAllByRole("tab").map((tab) => tab.tabIndex);
+    expect(stops).toEqual([-1, -1, 0]);
+  });
+
+  it("puts the Tab stop on the first tab that can be chosen when the selected one cannot", () => {
+    const view = render(<Tabs items={items} value="outline" onChange={() => {}} />);
+    expect(view.getAllByRole("tab").map((tab) => tab.tabIndex)).toEqual([0, -1, -1]);
+  });
+
+  it("names the panel each tab controls where the caller gives one", () => {
+    const view = render(<Tabs items={items} value="pages" onChange={() => {}} panelIds={{ pages: "pages-panel", notes: "notes-panel" }} />);
+    expect(view.getByRole("tab", { name: "Pages" }).getAttribute("aria-controls")).toBe("pages-panel");
+    expect(view.getByRole("tab", { name: "Notes" }).getAttribute("aria-controls")).toBe("notes-panel");
+    expect(view.getByRole("tab", { name: "Outline" }).hasAttribute("aria-controls")).toBe(false);
   });
 });

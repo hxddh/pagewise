@@ -97,6 +97,19 @@ describe("a pasted key (47.0)", () => {
     expect(os.keys.get("c_openai01")).toBe("sk-abc123");
   });
 
+  it("loses bidi marks, embeddings, isolates and soft hyphens too (v47 review)", async () => {
+    for (const mark of ["\u200E", "\u200F", "\u00AD", "\u202A", "\u202B", "\u202C", "\u202D", "\u202E", "\u2066", "\u2067", "\u2068", "\u2069"]) {
+      expect(keys.cleanKey(`${mark}sk-abc${mark}123${mark}`)).toBe("sk-abc123");
+    }
+    expect(await keys.saveKey(openai, "\u2067\u200Fsk-rtl\u00AD456\u2069")).toBe("stored");
+    expect(os.keys.get("c_openai01")).toBe("sk-rtl456");
+  });
+
+  it("still refuses visible characters a key cannot have, next to the cleaned ones", async () => {
+    await expect(keys.saveKey(openai, "\u200Esk-abc\u00A0123")).rejects.toBeInstanceOf(keys.KeyFormatError);
+    await expect(keys.saveKey(openai, "\u202Bsk-é")).rejects.toBeInstanceOf(keys.KeyFormatError);
+  });
+
   it("is refused with a format error — never kept for the session — when it is still not a key", async () => {
     await expect(keys.saveKey(openai, "sk-abc 123")).rejects.toBeInstanceOf(keys.KeyFormatError);
     await expect(keys.saveKey(openai, "sk-ключ")).rejects.toMatchObject({ i18nKey: "llm.apiKeyMalformed" });

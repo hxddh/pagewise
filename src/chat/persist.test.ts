@@ -78,6 +78,47 @@ describe("a chat follows its file", () => {
     expect(await loadChat("/new/paper.pdf")).toEqual([{ id: "m1" }]);
   });
 
+  it("keeps its age when it moves, so the prune does not take it first (v47 review)", async () => {
+    vi.useFakeTimers();
+    try {
+      vi.setSystemTime(1_000);
+      const { loadChat, pruneOrphanedChats, saveChat } = await import("./persist");
+      await saveChat("/old/paper.pdf", [{ id: "m1" }] as never, "fnv1a64:abc:1");
+      vi.setSystemTime(2_000);
+      await saveChat("/a.pdf", [{ id: "m" }] as never);
+      vi.setSystemTime(3_000);
+      await saveChat("/b.pdf", [{ id: "m" }] as never);
+      vi.setSystemTime(4_000);
+      expect(await loadChat("/new/paper.pdf", "fnv1a64:abc:1")).toEqual([{ id: "m1" }]);
+      const savedAt = store.get<Record<string, number>>("pagewise:saved-at")!;
+      expect(savedAt["/new/paper.pdf"]).toBe(1_000);
+      expect("/old/paper.pdf" in savedAt).toBe(false);
+      // The moved chat is still the oldest, and only it goes; a chat moved
+      // without its age would sort as 0 and go, and a stale key would linger.
+      await pruneOrphanedChats([], 2);
+      expect(store.has("/new/paper.pdf")).toBe(false);
+      expect(store.has("/a.pdf")).toBe(true);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("a moved chat with no recorded age counts as saved now, not as the oldest", async () => {
+    store.write({
+      "/old/paper.pdf": [{ id: "m1" }],
+      "/a.pdf": [{ id: "m" }],
+      "/b.pdf": [{ id: "m" }],
+      "pagewise:saved-at": { "/a.pdf": 1_000, "/b.pdf": 1_001 },
+      "pagewise:identity-index": { "fnv1a64:abc:1": "/old/paper.pdf" },
+    });
+    const { loadChat, pruneOrphanedChats } = await import("./persist");
+    expect(await loadChat("/new/paper.pdf", "fnv1a64:abc:1")).toEqual([{ id: "m1" }]);
+    await pruneOrphanedChats([], 2);
+    expect(store.has("/new/paper.pdf")).toBe(true);
+    expect(store.has("/a.pdf")).toBe(false);
+    expect(store.has("/b.pdf")).toBe(true);
+  });
+
   it("stays with the original when a byte-identical copy is opened (30.1)", async () => {
     const { loadChat, saveChat } = await import("./persist");
     await saveChat("/tpl/template.pdf", [{ id: "m1" }] as never, "fnv1a64:abc:1");

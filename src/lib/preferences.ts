@@ -1,4 +1,4 @@
-import { createAtomicStore } from "./atomic-store";
+import { createAtomicStore, deleteStoreFiles, StoreUnreadableError } from "./atomic-store";
 import type { PreviewQuality } from "./types";
 import { createStoreRuntime } from "./json-store";
 import { DEFAULT_AGENT_SCAN_PAGES } from "./scan-defaults";
@@ -26,6 +26,10 @@ export interface AppPreferences {
   pageTone: PageTone;
   locale: LocaleMode;
   lastSettingsTab: SettingsTab;
+  /**
+   * Always "crisp" (v47 review): the control went long ago, and a reader who had
+   * picked "performance" could never get the sharp preview back.
+   */
   previewQuality: PreviewQuality;
   /**
    * Pages one automatic sweep may send to the model per document (0 = none).
@@ -72,7 +76,8 @@ export const AGENT_SCAN_PAGE_CHOICES = [0, 10, 50] as const;
 /** The answer column's text scale: small, default, large. */
 export const READING_SCALE_CHOICES = [0.95, 1, 1.1] as const;
 
-const STORE_PATH = "preferences.json";
+export const PREFERENCES_FILE = "preferences.json";
+const STORE_PATH = PREFERENCES_FILE;
 const KEY = "app";
 
 export const DEFAULT_PREFERENCES: AppPreferences = {
@@ -96,7 +101,6 @@ const THEME_MODES: ThemeMode[] = ["light", "dark", "system"];
 export const PAGE_TONES: readonly PageTone[] = ["white", "warm", "dim"];
 const LOCALE_MODES: LocaleMode[] = ["en", "zh-CN", "system"];
 const SETTINGS_TABS: SettingsTab[] = ["general", "shortcuts", "about"];
-const PREVIEW_QUALITIES: PreviewQuality[] = ["auto", "crisp", "performance"];
 
 function pick<T>(value: unknown, allowed: readonly T[], fallback: T): T {
   return allowed.includes(value as T) ? (value as T) : fallback;
@@ -142,7 +146,8 @@ export function sanitizePreferences(raw: unknown): AppPreferences {
     pageTone: pick(tone, PAGE_TONES, DEFAULT_PREFERENCES.pageTone),
     locale: pick(saved.locale, LOCALE_MODES, DEFAULT_PREFERENCES.locale),
     lastSettingsTab: pick(saved.lastSettingsTab, SETTINGS_TABS, DEFAULT_PREFERENCES.lastSettingsTab),
-    previewQuality: pick(saved.previewQuality, PREVIEW_QUALITIES, DEFAULT_PREFERENCES.previewQuality),
+    // No control has set this for many versions: whatever is stored, the preview is crisp.
+    previewQuality: DEFAULT_PREFERENCES.previewQuality,
     autoIndexPages: scanBudget(
       saved.autoIndexPages,
       DEFAULT_PREFERENCES.autoIndexPages,
@@ -158,16 +163,39 @@ export function sanitizePreferences(raw: unknown): AppPreferences {
   };
 }
 
+/**
+ * The stored preferences. A `preferences.json` that cannot be read reads as
+ * the defaults, as `models.json` does: it holds only choices the reader can
+ * make again, and refusing every change for the rest of time (the 47.0
+ * behaviour) left a hand-deleted file as the only way out. The atomic store
+ * reports the unreadable file once, and the app says it will be replaced.
+ */
 export async function loadPreferences(): Promise<AppPreferences> {
-  const s = await runtime.store();
-  const saved = await s.get<unknown>(KEY);
-  return sanitizePreferences(saved);
+  try {
+    const s = await runtime.store();
+    const saved = await s.get<unknown>(KEY);
+    return sanitizePreferences(saved);
+  } catch (err) {
+    if (err instanceof StoreUnreadableError) return sanitizePreferences(undefined);
+    throw err;
+  }
 }
 
 async function writePreferences(prefs: AppPreferences): Promise<void> {
   const s = await runtime.store();
-  await s.set(KEY, prefs);
-  await s.save();
+  try {
+    await s.set(KEY, prefs);
+    await s.save();
+  } catch (err) {
+    if (!(err instanceof StoreUnreadableError)) throw err;
+    // The unreadable file is replaced by the reader's next change, the way
+    // `models.json` is (model/store.ts).
+    await deleteStoreFiles([STORE_PATH]);
+    runtime.resetStore();
+    const fresh = await runtime.store();
+    await fresh.set(KEY, prefs);
+    await fresh.save();
+  }
 }
 
 export async function patchPreferences(

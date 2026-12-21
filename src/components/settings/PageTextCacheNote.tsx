@@ -21,22 +21,27 @@ export function PageTextCacheNote() {
   const [clearingCache, setClearingCache] = useState(false);
   // Section maps (38.0) are kept for text-layer PDFs too, where the other two stores stay empty.
   const [mapCount, setMapCount] = useState(0);
+  /**
+   * A read or the clear that failed (v47 review): the note said "Reading…"
+   * for good when a stats read failed, and a failed clear said nothing.
+   */
+  const [failure, setFailure] = useState<"read" | "clear" | null>(null);
 
   useEffect(() => {
     let alive = true;
-    // Stats are best-effort: a failed read leaves the row on its placeholder
-    // rather than breaking the settings page.
-    getIndexCacheStats()
-      .then((stats) => {
-        if (alive) setCacheStats(stats);
-      })
-      .catch(() => {});
-    void getOcrCacheStats().then((stats) => {
-      if (alive) setOcrStats(stats);
-    });
-    void getSectionMapCount().then((n) => {
-      if (alive) setMapCount(n);
-    });
+    // Best-effort, but never silent: a failed read says so, and Clear stays
+    // offered, rather than the placeholder standing for good.
+    Promise.all([getIndexCacheStats(), getOcrCacheStats(), getSectionMapCount()]).then(
+      ([index, ocr, maps]) => {
+        if (!alive) return;
+        setCacheStats(index);
+        setOcrStats(ocr);
+        setMapCount(maps);
+      },
+      () => {
+        if (alive) setFailure("read");
+      },
+    );
     return () => {
       alive = false;
     };
@@ -47,26 +52,35 @@ export function PageTextCacheNote() {
     setClearingCache(true);
     // `.finally`, not `try … finally`, which the compiler cannot lower (47.0).
     await Promise.all([clearIndexCache(), clearOcrCache(), clearSectionMaps()])
-      .then(() => {
-        setCacheStats({ docs: 0, pages: 0, chars: 0 });
-        setOcrStats({ bytes: 0, docs: 0 });
-        setMapCount(0);
-      })
+      .then(
+        () => {
+          setFailure(null);
+          setCacheStats({ docs: 0, pages: 0, chars: 0 });
+          setOcrStats({ bytes: 0, docs: 0 });
+          setMapCount(0);
+        },
+        () => setFailure("clear"),
+      )
       .finally(() => setClearingCache(false));
   }
 
-  const empty = cacheStats !== null && ocrStats !== null && cacheStats.pages === 0 && ocrStats.docs === 0 && mapCount === 0;
+  const known = cacheStats !== null && ocrStats !== null;
+  const empty = known && cacheStats.pages === 0 && ocrStats.docs === 0 && mapCount === 0;
   return (
     <span className="settings-row-hint settings-cache-note">
-      {cacheStats === null || ocrStats === null
-        ? t("settings.scanCacheLoading")
-        : empty
-          ? t("settings.scanCacheEmpty")
-          : t("settings.readPagesCacheStats", {
-              docs: Math.max(cacheStats.docs, ocrStats.docs, mapCount),
-              size: formatChars(cacheStats.chars + ocrStats.bytes),
-            })}
-      {!empty && cacheStats !== null && ocrStats !== null && (
+      {failure === "clear"
+        ? t("settings.scanCacheClearFailed")
+        : failure === "read"
+          ? t("settings.scanCacheUnreadable")
+          : !known
+            ? t("settings.scanCacheLoading")
+            : empty
+              ? t("settings.scanCacheEmpty")
+              : t("settings.readPagesCacheStats", {
+                  count: Math.max(cacheStats.docs, ocrStats.docs, mapCount),
+                  size: formatChars(cacheStats.chars + ocrStats.bytes),
+                })}
+      {!empty && (known || failure !== null) && (
         <Button variant="ghost" size="sm" disabled={clearingCache} onClick={() => void onClearCache()}>
           {clearingCache ? t("settings.scanCacheClearing") : t("settings.scanCacheClear")}
         </Button>
