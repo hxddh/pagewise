@@ -3,6 +3,7 @@ import {
   extractMalformedCitations,
   hasNotInDocumentMark,
   notInDocumentRe,
+  quoteTooLong,
 } from "./citations";
 import { checkCitation, withClaim } from "./citation-check";
 import { claimBefore, coCitationsBefore } from "./answer-tables";
@@ -38,6 +39,7 @@ export interface CitationProblem {
     | "not on the page"
     | "page out of range"
     | "figures not in the passage"
+    | "quote too long to check"
     | "page range too wide or malformed";
   unstated?: string[];
 }
@@ -132,6 +134,10 @@ export async function citationProblems(path: string, totalPages: number, answer:
     }
     if (located.status === "unlocated") {
       out.push({ raw: c.raw, ...nth, why: "not on the page" });
+      continue;
+    }
+    if (c.quote && quoteTooLong(c.quote)) {
+      out.push({ raw: c.raw, ...nth, why: "quote too long to check" });
       continue;
     }
     const claim = claimBefore(answer, c.index);
