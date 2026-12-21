@@ -171,3 +171,18 @@ describe("more units (v47 §3.2-4)", () => {
     expect(unstatedQuantities("Revenue was 2 crore.", "Revenue was 200 lakh.")).toEqual([]);
   });
 });
+
+// Codex on #254: a level started from is a rate, and °F ranges convert both ends.
+describe("basis-point levels and Fahrenheit ranges (v47 review follow-up)", () => {
+  it("reads a starting level in basis points as a rate, like the level reached", () => {
+    expect(unstatedQuantities("The fee increased from 1.5% to 2%.", "The fee increased from 150 bps to 200 bps.")).toEqual([]);
+    expect(unstatedQuantities("费率从1.5%上升到2%。", "费率从150个基点上升到200个基点。")).toEqual([]);
+    // A change is still in points.
+    expect(unstatedQuantities("The fee rose 2%.", "The fee rose 50 bps from 150 bps.")).toHaveLength(1);
+  });
+
+  it("converts both ends of a range written once in °F", () => {
+    expect(unstatedQuantities("Temperature ranged from 0 to 10°C.", "Temperature ranged from 32 to 50°F.")).toEqual([]);
+    expect(unstatedQuantities("Temperature ranged from 6.4 to 10°C.", "Temperature ranged from 32 to 50°F.")).toHaveLength(1);
+  });
+});

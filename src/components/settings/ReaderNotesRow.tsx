@@ -14,6 +14,9 @@ export function ReaderNotesRow({ onSaveError }: { onSaveError?: () => void } = {
   const [notes, setNotes] = useState<string | null>(null);
   const timer = useRef<number | undefined>(undefined);
   const pending = useRef<string | null>(null);
+  // Which save is the newest: a failed older save must not bring back its text
+  // over a newer edit that is pending or already saved.
+  const saveSeq = useRef(0);
   // Read when a save fails, which can be after the row has gone (the save on
   // unmount); copied after commit, not during render, for the compiler.
   const onSaveErrorRef = useRef(onSaveError);
@@ -26,8 +29,9 @@ export function ReaderNotesRow({ onSaveError }: { onSaveError?: () => void } = {
    * stays pending, so leaving the field or typing again tries once more.
    */
   const save = (text: string) => {
+    const seq = ++saveSeq.current;
     saveReaderNotes(text).catch(() => {
-      pending.current ??= text;
+      if (seq === saveSeq.current) pending.current ??= text;
       onSaveErrorRef.current?.();
     });
   };

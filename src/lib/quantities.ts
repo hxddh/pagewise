@@ -57,6 +57,8 @@ export interface Quantity {
    * "5000 units".
    */
   counted?: boolean;
+  /** v47: written in °F; `base` is in °C. A range's low end converts the same way. */
+  fahrenheit?: boolean;
   /**
    * v44: the period a rate or amount is per — `1.5% per month`, `$500 a
    * year`, `年利率 5%`. Two figures with different periods differ; a figure
@@ -318,7 +320,8 @@ function inPointChangeClause(text: string, start: number, end: number): boolean 
   const before = text.slice(Math.max(0, start - 80), start);
   const cut = Math.max(...[...before.matchAll(new RegExp(POINT_CLAUSE_CUT_RE.source, "g"))].map((m) => m.index! + 1), 0);
   const head = before.slice(cut);
-  if (/(?:\bto|至|到)\s*$/i.test(head)) return false;
+  // A level reached ("to 150 bps") or started from ("from 150 bps") is a rate.
+  if (/(?:\bto|\bfrom|至|到|从|由)\s*$/i.test(head)) return false;
   const after = text.slice(end, end + 80);
   const tailCut = POINT_CLAUSE_CUT_RE.exec(after);
   return POINT_CHANGE_RE.test(`${head} ${tailCut ? after.slice(0, tailCut.index) : after}`);
@@ -542,6 +545,7 @@ export function quantities(input: string, options: { implicit?: boolean } = {}):
       text: shown.slice(start, end + period.len).trim(),
       start,
       end: end + period.len,
+      ...(fahrenheit ? { fahrenheit: true } : {}),
       ...(!kind && dimension === null && COUNT_NOUN_RE.test(rest) ? { counted: true } : {}),
       ...(period.per ? { per: period.per } : {}),
     });
@@ -783,9 +787,15 @@ export function quantities(input: string, options: { implicit?: boolean } = {}):
       } else if (b.dimension !== null && b.value !== 0 && /^\d/.test(b.text)) {
         // Only a unit written after the high end is shared (v44): in "$8
         // million in 2023 and $10 million", `$` is the second figure's own.
-        const factor = b.base / b.value;
         a.dimension = b.dimension;
-        a.base = a.value * factor;
+        if (b.fahrenheit) {
+          // "32 to 50°F": the offset applies to both ends, not a ratio (v47).
+          a.fahrenheit = true;
+          a.base = ((a.value - 32) * 5) / 9;
+        } else {
+          const factor = b.base / b.value;
+          a.base = a.value * factor;
+        }
       }
     }
   }

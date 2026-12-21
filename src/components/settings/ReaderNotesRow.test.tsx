@@ -73,4 +73,24 @@ describe("the reader's notes in Settings (45.0)", () => {
     });
     expect(onSaveError).toHaveBeenCalledTimes(1);
   });
+
+  it("does not bring back older notes when an older save fails after a newer one was sent (Codex on #254)", async () => {
+    const onSaveError = vi.fn();
+    render(<ReaderNotesRow onSaveError={onSaveError} />);
+    const field = await screen.findByDisplayValue("I act for the tenant.");
+    await act(async () => {
+      store.fail = true;
+      fireEvent.change(field, { target: { value: "Older." } });
+      fireEvent.blur(field);
+      store.fail = false;
+      fireEvent.change(field, { target: { value: "Newer." } });
+      fireEvent.blur(field);
+    });
+    expect(onSaveError).toHaveBeenCalledTimes(1);
+    expect(store.saved).toEqual(["Newer."]);
+    await act(async () => {
+      fireEvent.blur(field);
+    });
+    expect(store.saved).toEqual(["Newer."]);
+  });
 });
