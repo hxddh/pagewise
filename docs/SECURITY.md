@@ -2,11 +2,11 @@
 
 ## API keys
 
-PageWise stores LLM API keys in the **operating system credential store**, never in the git repository and never in plain text:
+PageWise stores LLM API keys outside the webview and never in the git repository: in the **operating system credential store** on Windows and Linux, and on macOS in an owner-only file that is not encrypted by PageWise (why: [MODEL-CONFIG.md, "Where a key is kept on macOS"](MODEL-CONFIG.md#where-a-key-is-kept-on-macos)):
 
 | Platform | Storage |
 |----------|---------|
-| macOS | Owner-only `0600` atomic vault (`api-keys.vault` inside `app_data_dir`, unreachable from `store_read_cmd`/`store_write_cmd`) |
+| macOS | Owner-only `0600` atomic vault (`api-keys.vault` inside `app_data_dir`, plain JSON, included in backups, unreachable from `store_read_cmd`/`store_write_cmd`); deleting or replacing a key rewrites its `.bak` too (47.0.1) |
 | Windows | Credential Manager (`pagewise` service, consolidated `api-keys-v2` vault) |
 | Linux | Secret Service (`pagewise` service, consolidated `api-keys-v2` vault) |
 
@@ -14,7 +14,7 @@ Implementation: `src-tauri/src/secrets.rs`, `src/model/keys.ts`. The design is i
 
 ### How a key is used
 
-Keys are stored per connection (`c_` + 4–16 lowercase letters or digits), not per provider, and each is bound to the origin of the connection's base URL at the moment it is saved. Model requests are made in Rust (`src-tauri/src/model_proxy.rs`): a request may only go to the same origin as its connection's `baseURL` in `models.json`, a stored key is sent only when that origin is the one it was bound to, metadata and link-local hosts are always refused, and Ollama connections never carry a key. Changing a connection's base URL to another origin deletes its key, so the key has to be entered again. Every connection is saved before it is tested, so there is no request to an unsaved address. Incoming auth, cookie and hop-by-hop headers are dropped. Requests refresh `HTTPS_PROXY` / `ALL_PROXY` / `NO_PROXY` or the macOS / Windows proxy setting with a short TTL (`src-tauri/src/system_proxy.rs`, supporting CIDR and prefix-wildcard bypass rules, no PAC).
+Keys are stored per connection (`c_` + 4–16 lowercase letters or digits), not per provider, and each is bound to the origin of the connection's base URL at the moment it is saved. Model requests are made in Rust (`src-tauri/src/model_proxy.rs`): a request may only go to the same origin as its connection's `baseURL` in `models.json`, a stored key is sent only when that origin is the one it was bound to, metadata and link-local hosts are always refused, an address on this computer or the local network is contacted only once the reader has allowed that origin in a native dialog (47.0.1, `src-tauri/src/local_endpoints.rs`), and Ollama connections never carry a key. Changing a connection's base URL to another origin deletes its key, so the key has to be entered again. Every connection is saved before it is tested, so there is no request to an unsaved address. Incoming auth, cookie and hop-by-hop headers are dropped. Requests refresh `HTTPS_PROXY` / `ALL_PROXY` / `NO_PROXY` or the macOS / Windows proxy setting with a short TTL (`src-tauri/src/system_proxy.rs`, supporting CIDR and prefix-wildcard bypass rules, no PAC).
 
 ### When the credential store refuses a key
 

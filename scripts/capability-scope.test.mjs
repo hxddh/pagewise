@@ -143,6 +143,15 @@ describe("the file allowlist", () => {
     expect(name.endsWith(".json")).toBe(false);
   });
 
+  it("keeps the approved local model endpoints where no store command can reach them", () => {
+    // 47.0.1: the webview writes models.json; which local origins the reader
+    // allowed is Rust's alone to write.
+    const local = read("src-tauri/src/local_endpoints.rs");
+    const name = local.match(/const LIST_FILE: &str = "([^"]+)"/)?.[1];
+    expect(name).toBeTruthy();
+    expect(name.endsWith(".json")).toBe(false);
+  });
+
   it("grants every Window API method called on getCurrentWindow()", () => {
     const cap = JSON.parse(read("src-tauri/capabilities/default.json"));
     const granted = new Set(
@@ -204,5 +213,82 @@ describe("key isolation, CSP and backup immutability (39.0/40.0)", () => {
     const storeIo = read("src-tauri/src/store_io.rs");
     const writeCmd = storeIo.slice(storeIo.indexOf("pub async fn store_write_cmd"));
     expect(writeCmd).toMatch(/if\s+is_backup_name\(&name\)/);
+  });
+});
+
+/**
+ * The opener plugin (47.0.1). `opener:default` carries `allow-reveal-item-in-dir`,
+ * and the plugin's `reveal_item_in_dir(paths)` has no scope: any script in the
+ * webview could show any path in the file manager, and probe whether a file
+ * exists from the error. The app's own `reveal_document_cmd` goes through the
+ * allowlist; the plugin command must not be reachable beside it. The front end
+ * uses `openUrl` and nothing else from the plugin.
+ */
+describe("the opener capability", () => {
+  const OPENER = join(
+    process.env.HOME ?? "",
+    ".cargo/registry/src",
+  );
+  // Permission sets in the plugin that include the reveal command (or the
+  // unscoped `open_path`). Read from the crate when it is on disk, so a new set
+  // in a later plugin version is caught too; the known ones are listed anyway.
+  const forbidden = new Set([
+    "opener:default",
+    "opener:allow-reveal-item-in-dir",
+    "opener:allow-open-path",
+  ]);
+  try {
+    for (const index of readdirSync(OPENER)) {
+      for (const crate of readdirSync(join(OPENER, index))) {
+        if (!crate.startsWith("tauri-plugin-opener-")) continue;
+        const dir = join(OPENER, index, crate, "permissions");
+        for (const file of readdirSync(dir).filter((f) => f.endsWith(".toml"))) {
+          const toml = readFileSync(join(dir, file), "utf8");
+          if (!/allow-reveal-item-in-dir|allow-open-path/.test(toml)) continue;
+          if (/^\[default\]/m.test(toml)) forbidden.add("opener:default");
+          for (const m of toml.matchAll(/identifier\s*=\s*"([^"]+)"[\s\S]*?(?=identifier\s*=|$)/g)) {
+            if (/allow-reveal-item-in-dir|allow-open-path/.test(m[0])) forbidden.add(`opener:${m[1]}`);
+          }
+        }
+      }
+    }
+  } catch {
+    // No cargo registry here: the listed sets stand.
+  }
+
+  function grantedEverywhere() {
+    const out = [];
+    for (const file of readdirSync(join(ROOT, "src-tauri/capabilities")).filter((f) => f.endsWith(".json"))) {
+      const capability = JSON.parse(read(`src-tauri/capabilities/${file}`));
+      for (const p of capability.permissions) out.push(typeof p === "string" ? p : p.identifier);
+    }
+    return out;
+  }
+
+  it("grants neither the unscoped reveal nor any set that includes it", () => {
+    const granted = grantedEverywhere();
+    for (const p of granted) {
+      expect(forbidden.has(p), `${p} grants the opener plugin's unscoped reveal/open_path`).toBe(false);
+      expect(p).not.toMatch(/reveal-item-in-dir|open-path/);
+    }
+  });
+
+  it("still grants openUrl with the default URL scope (http, https, mailto)", () => {
+    const granted = grantedEverywhere();
+    expect(granted).toContain("opener:allow-open-url");
+    expect(granted).toContain("opener:allow-default-urls");
+    expect(granted.filter((p) => p.startsWith("opener:")).sort()).toEqual([
+      "opener:allow-default-urls",
+      "opener:allow-open-url",
+    ]);
+  });
+
+  it("calls nothing from the plugin but openUrl", () => {
+    for (const file of sourceFiles("src")) {
+      if (/\.test\.(ts|tsx)$/.test(file)) continue;
+      const m = read(file).match(/import\s*\{([^}]*)\}\s*from\s*["']@tauri-apps\/plugin-opener["']/);
+      if (!m) continue;
+      expect(m[1].split(",").map((s) => s.trim()).filter(Boolean), file).toEqual(["openUrl"]);
+    }
   });
 });
