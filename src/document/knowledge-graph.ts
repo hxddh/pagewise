@@ -43,6 +43,13 @@ export interface DocumentKnowledgeGraph {
   definitions: DefinedTermEntry[];
   /** Normalized section/schedule/article label -> anchor page where it is headed. */
   anchors: Map<string, number>;
+  /**
+   * The same, for what the reader is shown (47.0.1): a bookmark, else a line
+   * that looks like a heading — short, not continuing in lowercase ("Section
+   * 4 of this Agreement…", "Section 4 below"), not on a contents page. The
+   * agent keeps `anchors`, which takes the first mention of any kind.
+   */
+  readerAnchors: Map<string, number>;
   /** Normalized section/schedule/article label -> pages referencing or overriding it. */
   referencesByTarget: Map<string, CrossRefEntry[]>;
   tables: TableCatalogEntry[];
@@ -118,8 +125,15 @@ function overridesReference(text: string, index: number, matchLen: number, zh: b
   return OVERRIDE_CONFLICT_EN_RE.test(sentenceBefore) && OVERRIDE_AFTER_EN_RE.test(after);
 }
 
-const REFERRER_PREVAILS_EN_RE =
-  /\b(?:notwithstanding|supersedes?|overrides?|prevails?\s+over|shall\s+prevail\s+over)\b[^.;]*$/i;
+/**
+ * The lead words that rank the referring clause above the reference. Only the
+ * construction right against the reference counts (47.0.1): in
+ * "Notwithstanding anything to the contrary herein, but subject to Section 4"
+ * and "supersedes all prior agreements, except as provided in Section 4" the
+ * lead is "subject to" / "except as provided in", and Section 4 wins even
+ * though a prevail word appears earlier in the sentence.
+ */
+const REFERRER_PREVAILS_LEAD_EN_RE = /^(?:notwithstanding|supersedes?|overrides?|prevails?\s+over|shall\s+prevail\s+over)\b/i;
 const REFERRER_PREVAILS_ZH_RE = /尽管(?:有)?(?:本(?:协议|合同|条款))?\s*$/;
 
 /** For an override: true when the referring clause, not the referenced one, prevails. */
@@ -127,7 +141,11 @@ function referrerPrevails(text: string, index: number, zh: boolean): boolean {
   const before = text.slice(Math.max(0, index - 80), index);
   const cut = Math.max(before.lastIndexOf("."), before.lastIndexOf("。"), before.lastIndexOf(";"), before.lastIndexOf("；"));
   const sentenceBefore = cut >= 0 ? before.slice(cut + 1) : before;
-  return zh ? REFERRER_PREVAILS_ZH_RE.test(sentenceBefore) : REFERRER_PREVAILS_EN_RE.test(sentenceBefore);
+  if (zh) return REFERRER_PREVAILS_ZH_RE.test(sentenceBefore);
+  // The lead `OVERRIDE_BEFORE_EN_RE` binds to this reference; with none (the
+  // "… Section 4 shall prevail" form), the reference wins.
+  const lead = OVERRIDE_BEFORE_EN_RE.exec(sentenceBefore)?.[0].trim() ?? "";
+  return REFERRER_PREVAILS_LEAD_EN_RE.test(lead);
 }
 
 const UNIT_BANNER_RE =
@@ -135,6 +153,34 @@ const UNIT_BANNER_RE =
 
 const HEADING_ANCHOR_LINE_RE =
   /^\s*(?:#{1,6}\s+)?(?:\*\*)?\s*((?:Section|Sec\.|Article|Clause|Schedule|Exhibit|Appendix|Annex|Note)\s+(?:\d+(?:\.\d+)*|[IVX]{1,6}|[A-Z])|第\s*(?:[一二三四五六七八九十百零〇]+|\d+(?:\.\d+)*)\s*[条章节]|附[件表录]\s*[一二三四五六七八九十\dA-Z]+)(?:\b|[\s.:：\-—]|$)/i;
+
+const READER_HEADING_MAX_CHARS = 80;
+const CONTENTS_TITLE_RE = /^\s*(?:#{1,6}\s+)?(?:\*\*)?\s*(?:table\s+of\s+contents|contents|目\s*录)\s*(?:\*\*)?\s*$/im;
+const DOT_LEADER_RE = /(?:\.{3,}|…+|·{3,})\s*\d+\s*$/;
+
+/** A contents page: titled so, or three or more dot-leader entries. */
+function isContentsPage(text: string, lines: readonly string[]): boolean {
+  if (CONTENTS_TITLE_RE.test(text)) return true;
+  let leaders = 0;
+  for (const l of lines) if (DOT_LEADER_RE.test(l) && ++leaders >= 3) return true;
+  return false;
+}
+
+/**
+ * A line the reader would call a heading, given it starts with a section label
+ * (`hm` from `HEADING_ANCHOR_LINE_RE`): short, its title (if any) not running
+ * on in lowercase as prose does ("of this Agreement", "below", "hereof"), not
+ * ending mid-sentence, no dot leader to a page number.
+ */
+function isReaderHeading(line: string, hm: RegExpExecArray): boolean {
+  const bare = line.replace(/^#+\s*/, "").replace(/\*\*/g, "").trim();
+  if (bare.length > READER_HEADING_MAX_CHARS) return false;
+  if (DOT_LEADER_RE.test(bare)) return false;
+  const rest = line.slice(hm.index + hm[0].length).replace(/\*\*/g, "").replace(/^[\s.:：\-—]+/, "").trim();
+  if (!rest) return true;
+  if (/^[a-z]/.test(rest)) return false;
+  return !/[,;，；、]$/.test(rest);
+}
 
 function normalizeRefLabel(raw: string): string {
   const s = raw.normalize("NFKC").trim().replace(/\s+/g, " ");
@@ -163,6 +209,7 @@ export function buildKnowledgeGraph(
   const definitions: DefinedTermEntry[] = [];
   const seenDefs = new Set<string>();
   const anchors = new Map<string, number>();
+  const readerAnchors = new Map<string, number>();
   const referencesByTarget = new Map<string, CrossRefEntry[]>();
   const tables: TableCatalogEntry[] = [];
   let overrideCount = 0;
@@ -173,6 +220,7 @@ export function buildKnowledgeGraph(
     if (m?.[1]) {
       const key = normalizeRefLabel(m[1]);
       if (!anchors.has(key)) anchors.set(key, h.page);
+      if (!readerAnchors.has(key)) readerAnchors.set(key, h.page);
     }
   }
 
@@ -201,6 +249,7 @@ export function buildKnowledgeGraph(
 
     // 2. Heading anchors + Table catalog per line
     const lines = text.split("\n");
+    const contentsPage = isContentsPage(text, lines);
     let lastHeading: string | undefined;
     let lastBanner: string | undefined;
     let tableAddedOnPage = false;
@@ -212,6 +261,7 @@ export function buildKnowledgeGraph(
       if (hm?.[1]) {
         const key = normalizeRefLabel(hm[1]);
         if (!anchors.has(key)) anchors.set(key, p.page);
+        if (!contentsPage && !readerAnchors.has(key) && isReaderHeading(line, hm)) readerAnchors.set(key, p.page);
         lastHeading = line.replace(/^#+\s*/, "").replace(/\*\*/g, "").slice(0, 80);
       } else if (/^#{1,4}\s+\S/.test(line)) {
         lastHeading = line.replace(/^#+\s*/, "").slice(0, 80);
@@ -288,6 +338,7 @@ export function buildKnowledgeGraph(
   const graph: DocumentKnowledgeGraph = {
     definitions,
     anchors,
+    readerAnchors,
     referencesByTarget,
     tables,
     overrideCount,
@@ -384,7 +435,9 @@ export function overridesByAnchorPage(graph: DocumentKnowledgeGraph): Map<number
   if (cached) return cached;
   const byPage = new Map<number, SectionOverride[]>();
   for (const [target, refs] of graph.referencesByTarget) {
-    const anchor = graph.anchors.get(target);
+    // Shown to the reader: a bookmark or a heading-like line, never a
+    // wrapped prose line or a contents entry that happens to start "Section 4".
+    const anchor = graph.readerAnchors.get(target);
     if (anchor === undefined) continue;
     for (const ref of refs) {
       // Only where the referring clause wins: "Subject to Section 4" on page 12

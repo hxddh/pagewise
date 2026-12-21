@@ -23,7 +23,7 @@ import { invokeCmd } from "../lib/invoke-cmd";
 import type { AnnotationLabels } from "../lib/export-annotated";
 import { flushChat } from "./flush-chat";
 import type { DocumentScope } from "../lib/document-scope";
-import { documentRuntime, loadDocumentRuntime, type DocumentRuntime } from "./runtime";
+import { documentRuntime, loadDocumentRuntime, pruneChatsWhenIdle, type DocumentRuntime } from "./runtime";
 import type { DocAgent } from "../hooks/useDocAgent";
 import { useLazyDocAgent } from "./useLazyDocAgent";
 import { useConnectionStatus } from "../hooks/useConnectionStatus";
@@ -210,7 +210,8 @@ export function useWorkbench(): Workbench {
         );
         const kept = await reconcileRecentFiles(statusMap);
         setRecentFiles(kept);
-        void loadDocumentRuntime().then((rt) => rt.pruneOrphanedChats(kept.map((f) => f.path)), () => {});
+        // Not now: it needs the runtime chunk, which the cold boot leaves for idle time (47.0.1).
+        pruneChatsWhenIdle(kept.map((f) => f.path));
       })
       .catch(() => {});
   }, []);

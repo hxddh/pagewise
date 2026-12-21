@@ -273,6 +273,13 @@ describe("a table over a page break (47.0)", () => {
     expect(value).toContain("(The table at the top continues from page 2; its header there:)\n| Region | 2023 | 2024 |");
   });
 
+  it("names the page the header is on for a table over three pages (47.0.1)", async () => {
+    const mid = "| Central | 50 | 52 |\n| Coast | 44 | 46 |";
+    load([{ page: 1, text: "Contents".padEnd(120, " ") }, { page: 2, text: P11 }, { page: 3, text: mid }, { page: 4, text: P12 }]);
+    const out = await run("read", { pages: 4 });
+    expect(out.pages[0].continuesTable).toEqual({ from: 2, header: "| Region | 2023 | 2024 |\n| --- | --- | --- |" });
+  });
+
   it("adds nothing when the page before was read in the same call", async () => {
     load([{ page: 1, text: "Contents".padEnd(120, " ") }, { page: 2, text: P11 }, { page: 3, text: P12 }]);
     const out = await run("read", { pages: "2-3" });
