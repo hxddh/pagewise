@@ -319,6 +319,15 @@ const POINT_CLAUSE_CUT_RE = /[,;:，；：。!?！？\n]|\.(?!\d)/;
 /** "to 150 bps", "from about 90°F", 升至约…: a level, with an approximation between (Codex on #254). */
 const LEVEL_LEAD_RE =
   /(?:\bto|\bfrom|至|到|从|由)\s*(?:(?:about|approximately|approx\.?|around|roughly|nearly|almost|some|over|under|just|an\s+estimated|estimated|约|大约|近|超过)\s*)*$/i;
+/** An approximation between a change word and its figure: "rose about 2%", 上升了约. */
+const APPROX_WORDS = String.raw`(?:about|approximately|approx\.?|around|roughly|nearly|almost|some|over|under|just|an\s+estimated|estimated|a\s+further|further|another|了|约|大约|近|超过)`;
+/** A change word, or "by", right before the figure (with an approximation between). */
+const CHANGE_HEAD_RE = new RegExp(String.raw`(?:(?:${POINT_CHANGE_RE.source})\s*(?:by\s*)?|\bby\s*)(?:${APPROX_WORDS}\s*)*$`, "i");
+/** A change named after the figure: "a 200 bps increase", "50 bps higher", "200个基点的增长". */
+const CHANGE_TAIL_RE =
+  /^\s*(?:bps\b|basis\s+points?\b|个?基点(?:的)?|°\s?F\b|℉|degrees?\s+fahrenheit\b|华氏度?(?:的)?)?\s*(?:increases?|rises?|gains?|declines?|drops?|falls?|reductions?|higher|lower|up\b|down\b|changes?|improvements?|deteriorations?|widening|narrowing|expansion|contraction|上升|下降|增长|增加|减少|提高|降低|扩大|收窄)(?!\s*(?:到|至|\bto\b))/i;
+/** The low end of a range written before the figure: "100-", "100 to ", "100至". */
+const RANGE_LOW_END_RE = /[-+]?\d[\d.,]*\s*(?:%|bps|basis\s+points?|个?基点|°\s?F|℉)?\s*(?:[-–—~]|\bto\b|至|到)\s*$/i;
 /** A conjunction that starts another statement, as `STATEMENT_JOIN_RE` below. */
 const STATEMENT_JOIN_ONE_RE = /\b(?:and|but|while|whilst|whereas|although|though)\b|而|但|同时|并且|、/gi;
 function inPointChangeClause(text: string, start: number, end: number): boolean {
@@ -328,14 +337,17 @@ function inPointChangeClause(text: string, start: number, end: number): boolean 
   // Only the figure's own statement: "was 90°F and pressure increased" is a reading (Codex on #254).
   const joins = [...head.matchAll(STATEMENT_JOIN_ONE_RE)];
   if (joins.length > 0) head = head.slice(joins.at(-1)!.index! + joins.at(-1)![0].length);
-  // A level reached ("to 150 bps") or started from ("from 150 bps") is a rate.
+  // The high end of a range is read as its low end is: "rose 100-200 bps", "rose 100 to 200 bps".
+  head = head.replace(RANGE_LOW_END_RE, "");
+  // "from 150 bps", "to about 200 bps": a level, whatever follows.
   if (LEVEL_LEAD_RE.test(head)) return false;
   const after = text.slice(end, end + 80);
   const tailCut = POINT_CLAUSE_CUT_RE.exec(after);
-  let tail = tailCut ? after.slice(0, tailCut.index) : after;
-  const tailJoin = new RegExp(STATEMENT_JOIN_ONE_RE.source, "i").exec(tail);
-  if (tailJoin) tail = tail.slice(0, tailJoin.index);
-  return POINT_CHANGE_RE.test(`${head} ${tail}`);
+  const tail = tailCut ? after.slice(0, tailCut.index) : after;
+  // A change only where the wording says so, right at the figure: "rose 200 bps",
+  // "widened by 50 bps", "a 200 bps increase". Anything else — "rose to", "from",
+  // "above", "below", "was", "at" — is a level or a reading (Codex on #254).
+  return CHANGE_HEAD_RE.test(head) || CHANGE_TAIL_RE.test(tail);
 }
 
 function currencyFromPrefix(raw: string | undefined): Dimension {
@@ -1055,10 +1067,15 @@ export function unstatedQuantities(rawClaim: string, rawContext: string): Quanti
 
 /** A currency named in words or signs (v47), by the dimension it is, or "other" for one this file has none for. */
 const CURRENCY_NAMES: Array<[RegExp, Dimension | "other"]> = [
-  [/US\$|\bUSD\b|\b(?:US\s+)?dollars?\b|美元|美金/i, "usd"],
+  // Qualified dollars first (Codex on #254): "Canadian dollars" is not the US dollar.
+  [/\bC\$|\bCA\$|\bCAD\b|\bcanadian\s+dollars?\b|加元|加币/i, "cad"],
+  [/\bA\$|\bAU\$|\bAUD\b|\baustralian\s+dollars?\b|澳元|澳币/i, "aud"],
+  [/\bS\$|\bSGD\b|\bsingapore\s+dollars?\b|新加坡元|新元/i, "sgd"],
+  [/\b(?:new\s+zealand|taiwan(?:ese)?|NT|jamaican|bahamian|fijian|zimbabwe(?:an)?|namibian|liberian|guyanese|barbados|belize|brunei|trinidad\s+and\s+tobago|east\s+caribbean)\s+dollars?\b|新台币|纽元/i, "other"],
+  [/US\$|\bUSD\b|(?<!\b(?:canadian|australian|singapore|hong\s+kong|new\s+zealand|taiwan(?:ese)?|NT|jamaican|bahamian|fijian|zimbabwe(?:an)?|namibian|liberian|guyanese|barbados|belize|brunei|tobago|caribbean)\s+)\b(?:US\s+|U\.S\.\s+|american\s+)?dollars?\b|美元|美金/i, "usd"],
   [/€|\bEUR\b|\beuros?\b|欧元/i, "eur"],
   [/£|\bGBP\b|\bpounds?(?:\s+sterling)?\b|\bsterling\b|英镑/i, "gbp"],
-  [/HK\$|\bHKD\b|港元|港币/i, "hkd"],
+  [/HK\$|\bHKD\b|\bhong\s+kong\s+dollars?\b|港元|港币/i, "hkd"],
   [/\bJPY\b|\byen\b|日元|日圆/i, "jpy"],
   [/\bRMB\b|\bCNY\b|\byuan\b|\brenminbi\b|人民币|(?<![美欧日韩港加澳新])元/i, "yuan"],
   [/\bCHF\b|\bfrancs?\b|瑞士法郎/i, "chf"],

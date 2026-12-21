@@ -246,3 +246,22 @@ describe("a plus sign and the figure's own statement (v47 review follow-up)", ()
     expect(unstatedQuantities("The fee was 1.5%.", "The fee was 150 bps and volume increased.")).toEqual([]);
   });
 });
+
+// Codex on #254, seventh pass.
+describe("thresholds are readings, and qualified dollars (v47 review follow-up)", () => {
+  it("reads a °F threshold as a reading, and only an explicit change as a change", () => {
+    expect(unstatedQuantities("The temperature rose above 50°C.", "The temperature rose above 90°F.")).toHaveLength(1);
+    expect(unstatedQuantities("The temperature stayed below 35°C.", "The temperature stayed below 95°F.")).toEqual([]);
+    expect(unstatedQuantities("Temperatures rose 10°C.", "Temperatures rose 18°F.")).toEqual([]);
+    expect(unstatedQuantities("It was a 10°C increase.", "It was an 18°F increase.")).toEqual([]);
+    expect(unstatedQuantities("The fee was above 1.5%.", "The fee was above 150 bps.")).toEqual([]);
+    expect(unstatedQuantities("Margins rose 1 to 2 percentage points.", "Margins rose 100 to 200 bps.")).toEqual([]);
+  });
+
+  it("knows Canadian, Australian and Singapore dollars from US dollars", () => {
+    expect(unstatedQuantities("Revenue in Canadian dollars was 10 million.", "Revenue was CAD 10 million.")).toEqual([]);
+    expect(unstatedQuantities("Revenue in Australian dollars was 10 million.", "Revenue was A$10 million.")).toEqual([]);
+    expect(unstatedQuantities("Revenue in Canadian dollars was 10 million.", "Revenue was US$10 million.")).toHaveLength(1);
+    expect(unstatedQuantities("Revenue in dollars was 10 million.", "Revenue was US$10 million.")).toEqual([]);
+  });
+});
