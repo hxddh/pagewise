@@ -21,9 +21,28 @@ import {
   readableAnnotations,
   type DocAnnotation,
 } from "./pdf-annotations";
-import { countEvent } from "./perf-counters";
+import { countEvent, setGauge } from "./perf-counters";
 
 const MAX_CACHE_BYTES = 128 * 1024 * 1024;
+/**
+ * The largest bitmap the page cache keeps (v47 review §2.9). One over a quarter
+ * of the cache would push out most of the other pages to make room, and one over
+ * the whole cache was stored and evicted at once, taking every other page with it.
+ * A larger raster is kept as a smaller copy when that copy still has at least a
+ * device pixel per CSS pixel (crisp oversamples by 1.25, so it usually does),
+ * and not kept at all when it would not: see `cacheableRaster`.
+ */
+export const MAX_CACHED_BITMAP_BYTES = MAX_CACHE_BYTES / 4;
+/**
+ * The most pixels one page canvas holds, and the longest side it may have (v47
+ * review §2.9). Past these the page is drawn at a lower output scale and the CSS
+ * size stretches it: 400% × DPR 2 on a Letter page asked for 6120×7920 (185 MB
+ * per canvas, twice with the staging copy), and an A0 page at 400% for a canvas
+ * WebKit refuses outright ("Canvas not supported"). 16 Mpx is pdf.js's own
+ * `maxCanvasPixels` on mobile and half its desktop default.
+ */
+export const MAX_CANVAS_PIXELS = 16 * 1024 * 1024;
+export const MAX_CANVAS_SIDE = 16_384;
 const RASTER_TEXT_THRESHOLD = 48;
 const WIDTH_QUANTUM = 32;
 const MAX_OUTPUT_SCALE = 2.5;
@@ -74,9 +93,31 @@ function bumpPathEpoch(path: string): void {
  */
 const pinnedStamps = new Map<string, string>();
 
+/** The stamp each cached document was read at (v47 review §2.6). */
+const loadedStamps = new Map<string, string | undefined>();
+
+function snapshotStampFor(path: string): string | undefined {
+  return pinnedStamps.get(path) ?? docCache.get(path)?.stamp;
+}
+
 export function pinPdfSnapshot(path: string, stamp: string | undefined): void {
+  const before = snapshotStampFor(path);
   if (stamp) pinnedStamps.set(path, stamp);
   else pinnedStamps.delete(path);
+  const after = snapshotStampFor(path);
+  if (before === after) return;
+  // A document read at the old snapshot must not outlive the pin (v47 review
+  // §2.6). During a silent reload a queued render, the idle pre-render or a
+  // measure can reopen the file between `clearPdfCache` and this pin, while
+  // Rust still holds the old snapshot: that document was cached, and the canvas,
+  // outline, labels and page sizes came from the old file from then on.
+  const cachedAtOther = pdfDocCache.has(path) && loadedStamps.get(path) !== after;
+  if (cachedAtOther || inFlightDocs.has(path)) {
+    const active = pdfActivePath;
+    evictPdfPath(path);
+    cancelPathRenders(path);
+    if (active === path) pdfActivePath = active;
+  }
 }
 
 /** Mark `nextPath` as staging so `A → B` scope teardown of `A` preserves `B`. */
@@ -166,6 +207,9 @@ type RenderIntent = "display" | "print";
 interface QueueItem {
   priority: RenderPriority;
   epoch: number;
+  /** The document it paints, and that document's epoch when it was queued (v47 review §2.6). */
+  path?: string;
+  pathEpoch?: number;
   run: () => Promise<void>;
   cancel: () => void;
 }
@@ -182,6 +226,8 @@ interface PageRenderSnapshot {
 interface PaintResult {
   cssWidth: number;
   cssHeight: number;
+  /** Device pixels per CSS pixel the page was painted at, after the canvas cap. */
+  outputScale?: number;
   cancel: () => void;
   cancelled?: boolean;
 }
@@ -230,7 +276,7 @@ const renderQueue: QueueItem[] = [];
 let queueRunning = false;
 
 /** In-flight paint operations — cancelled on clearPdfCache. */
-const activePaints = new Set<{ cancel: () => void }>();
+const activePaints = new Set<{ cancel: () => void; path?: string }>();
 /** Paints finished, of any page of any document: what a deferred background scan waits on (46.0). */
 let paintsFinished = 0;
 /**
@@ -252,8 +298,115 @@ async function afterFirstPaint(since: number, maxMs = 5_000): Promise<void> {
   }
 }
 
+/**
+ * Releasing what pdf.js holds for pages nobody shows (v47 review §2.8).
+ *
+ * A display render keeps its page's operator list and decoded images, on this
+ * side and in the worker, until `page.cleanup()` — pdf.js does not set its own
+ * pending cleanup for that intent, and its viewer calls cleanup as a page leaves
+ * its buffer (`PDFPageViewBuffer`). Here a page is held by each slot that shows
+ * it (`retainPdfPage`, mounted within the overscan window) and by each render of
+ * it under way; when the last hold goes, the page is cleaned up. What the reader
+ * sees again comes back from the bitmap cache, or is drawn anew from the file.
+ */
+const pageHolds = new Map<string, number>();
+/** Renders under way per page proxy, of any kind: cleanup never runs under one. */
+const pageRendersInFlight = new WeakMap<PDFPageProxy, number>();
+/** Pages painted for display whose resources pdf.js still holds: the gauge the perf probe reads. */
+const livePages = new Set<string>();
+const pageHoldKey = (path: string, page: number) => `${path}|${page}`;
+
+function publishLivePages(): void {
+  setGauge("livePages", livePages.size);
+}
+
+function beginPageRender(page: PDFPageProxy): void {
+  pageRendersInFlight.set(page, (pageRendersInFlight.get(page) ?? 0) + 1);
+}
+
+function endPageRender(page: PDFPageProxy): void {
+  const n = (pageRendersInFlight.get(page) ?? 1) - 1;
+  if (n > 0) pageRendersInFlight.set(page, n);
+  else pageRendersInFlight.delete(page);
+}
+
+function holdPage(path: string, page: number): void {
+  const key = pageHoldKey(path, page);
+  pageHolds.set(key, (pageHolds.get(key) ?? 0) + 1);
+}
+
+function unholdPage(path: string, page: number): void {
+  const key = pageHoldKey(path, page);
+  const n = (pageHolds.get(key) ?? 1) - 1;
+  if (n > 0) {
+    pageHolds.set(key, n);
+    return;
+  }
+  pageHolds.delete(key);
+  cleanupPageIfUnheld(path, page);
+}
+
+/** Free what pdf.js holds for a page no slot shows and no render is drawing. */
+function cleanupPageIfUnheld(path: string, pageNumber: number): void {
+  const key = pageHoldKey(path, pageNumber);
+  const doc = pdfDocCache.get(path);
+  if (!doc || !livePages.has(key) || pageHolds.has(key)) return;
+  void doc.getPage(pageNumber).then(
+    (page) => {
+      if (pageHolds.has(key) || pdfDocCache.get(path) !== doc || pageRendersInFlight.has(page)) return;
+      if (page.cleanup?.()) {
+        livePages.delete(key);
+        countEvent("pageCleanup");
+        publishLivePages();
+      }
+    },
+    () => {},
+  );
+}
+
+/**
+ * Hold a page while a slot shows it; the returned function lets go, and the
+ * page is cleaned up once nothing else holds it (v47 review §2.8).
+ */
+export function retainPdfPage(path: string, page: number): () => void {
+  holdPage(path, page);
+  let released = false;
+  return () => {
+    if (released) return;
+    released = true;
+    unholdPage(path, page);
+  };
+}
+
+/** A display render holds its page until it is drawn. */
+function retainPdfPageWhile(path: string, page: number): void {
+  holdPage(path, page);
+  const key = pageHoldKey(path, page);
+  if (!livePages.has(key)) {
+    livePages.add(key);
+    countEvent("pagePainted");
+    publishLivePages();
+  }
+}
+
+function releasePdfPageAfterRender(path: string, page: number): void {
+  unholdPage(path, page);
+}
+
 /** Active render tasks keyed by canvas element (for cancellation). */
 const activeRenderTasks = new WeakMap<HTMLCanvasElement, RenderTask>();
+/**
+ * What was last put on each canvas (v47 review §2.7): a paint that finishes
+ * after something newer — a cached bitmap, another paint — reached the same
+ * canvas must not copy its older raster over it.
+ */
+const canvasGenerations = new WeakMap<HTMLCanvasElement, number>();
+
+function nextCanvasGeneration(canvas: HTMLCanvasElement): number {
+  const gen = (canvasGenerations.get(canvas) ?? 0) + 1;
+  canvasGenerations.set(canvas, gen);
+  return gen;
+}
 
 export function quantizeWidth(width: number): number {
   return Math.max(WIDTH_QUANTUM, Math.round(width / WIDTH_QUANTUM) * WIDTH_QUANTUM);
@@ -319,6 +472,44 @@ export function effectiveDevicePixelRatio(): number {
   if (typeof window === "undefined") return 1;
   const reported = window.devicePixelRatio || 1;
   return Math.min(2, Math.max(1, reported));
+}
+
+const dprListeners = new Set<() => void>();
+let stopWatchingDpr: (() => void) | null = null;
+
+/**
+ * Watch for the window moving to a screen of another pixel density: a
+ * `resolution` query that matches only the current ratio, asked again each time
+ * it stops matching (the pattern MDN gives for `devicePixelRatio`).
+ */
+function watchDevicePixelRatio(): void {
+  if (typeof window === "undefined" || typeof window.matchMedia !== "function") return;
+  const query = window.matchMedia(`(resolution: ${window.devicePixelRatio || 1}dppx)`);
+  const onChange = () => {
+    stopWatchingDpr?.();
+    stopWatchingDpr = null;
+    if (dprListeners.size > 0) watchDevicePixelRatio();
+    for (const fn of [...dprListeners]) fn();
+  };
+  query.addEventListener?.("change", onChange);
+  stopWatchingDpr = () => query.removeEventListener?.("change", onChange);
+}
+
+/**
+ * Called when the device pixel ratio changes (v47 review §3.3-3): a window
+ * dragged from a 1× screen to a 2× one kept its mounted pages at the old
+ * resolution, blurred, until something else made them paint again.
+ */
+export function onDevicePixelRatioChange(fn: () => void): () => void {
+  dprListeners.add(fn);
+  if (!stopWatchingDpr) watchDevicePixelRatio();
+  return () => {
+    dprListeners.delete(fn);
+    if (dprListeners.size === 0) {
+      stopWatchingDpr?.();
+      stopWatchingDpr = null;
+    }
+  };
 }
 
 export function effectiveRenderQuality(
@@ -429,6 +620,11 @@ function evictPageCache(): void {
 }
 
 function storePageCache(key: string, snap: PageRenderSnapshot): void {
+  if (snap.bytes > MAX_CACHED_BITMAP_BYTES) {
+    // Painted, not kept (v47 review §2.9): see MAX_CACHED_BITMAP_BYTES.
+    snap.bitmap.close();
+    return;
+  }
   const prev = pageCache.get(key);
   if (prev) {
     pageCacheBytes -= prev.bytes;
@@ -448,8 +644,9 @@ function storePageCache(key: string, snap: PageRenderSnapshot): void {
  */
 const displayGate = createRenderIdleGate();
 
-function enqueueRender(priority: RenderPriority, run: () => Promise<void>): Promise<void> {
+function enqueueRender(priority: RenderPriority, run: () => Promise<void>, path?: string): Promise<void> {
   const epoch = renderEpoch;
+  const pathEpoch = path !== undefined ? getPathEpoch(path) : undefined;
   // Only what the reader is waiting for holds the gate. Thumbnails are
   // detached work too: nobody is waiting on a thumbnail to read a page.
   if (priority === "high") displayGate.hold();
@@ -464,9 +661,10 @@ function enqueueRender(priority: RenderPriority, run: () => Promise<void>): Prom
     const item: QueueItem = {
       priority,
       epoch,
+      ...(path !== undefined ? { path, pathEpoch } : {}),
       run: async () => {
         if (settled) return;
-        if (item.epoch !== renderEpoch) {
+        if (item.epoch !== renderEpoch || (path !== undefined && pathEpoch !== getPathEpoch(path))) {
           settle(resolve);
           return;
         }
@@ -491,6 +689,20 @@ function enqueueRender(priority: RenderPriority, run: () => Promise<void>): Prom
 
     void drainQueue();
   });
+}
+
+/** Drop the queued renders of one document and stop the ones painting it (v47 review §2.6). */
+function cancelPathRenders(path: string): void {
+  for (let i = renderQueue.length - 1; i >= 0; i--) {
+    const item = renderQueue[i]!;
+    if (item.path === path) {
+      renderQueue.splice(i, 1);
+      item.cancel();
+    }
+  }
+  for (const paint of activePaints) {
+    if (paint.path === path) paint.cancel();
+  }
 }
 
 async function drainQueue(): Promise<void> {
@@ -693,8 +905,14 @@ export const RANGE_READ_MAX_BYTES = 32 * 1024 * 1024;
  * answers left pdf.js waiting on that range with nothing to settle it.
  */
 export const RANGE_READ_TIMEOUT_MS = 30_000;
-/** Files whose range reads failed once the document was open: read whole next time. */
-const rangeFailedPaths = new Set<string>();
+/**
+ * Snapshots (`path` + stamp) whose range reads failed once the document was
+ * open: read whole the next time they are opened, once (v47 review §3.3-4).
+ * Keyed by path alone and never cleared, one timeout used to put a 500 MB file
+ * into the JS heap on every open for the rest of the session.
+ */
+const rangeFailedSnapshots = new Set<string>();
+const rangeFailKey = (path: string, stamp: string | undefined) => `${path}\u0000${stamp ?? ""}`;
 
 async function readRange(path: string, begin: number, end: number, stampArg: object): Promise<Uint8Array> {
   if (end - begin <= RANGE_READ_MAX_BYTES) {
@@ -718,8 +936,11 @@ async function loadPdfByRange(
   epochAtStart: number,
   pdfjs: Awaited<ReturnType<typeof loadPdfJs>>,
 ): Promise<PDFDocumentProxy | null> {
-  if (pdfBytesCache.has(path) || rangeFailedPaths.has(path)) return null;
-  const expectedStamp = pinnedStamps.get(path) ?? docCache.get(path)?.stamp;
+  const expectedStamp = snapshotStampFor(path);
+  const failKey = rangeFailKey(path, expectedStamp);
+  if (pdfBytesCache.has(path)) return null;
+  // The one whole read this failure earns; the next open tries ranges again.
+  if (rangeFailedSnapshots.delete(failKey)) return null;
   const stampArg = expectedStamp ? { expectedStamp } : {};
   let length: number;
   try {
@@ -772,7 +993,7 @@ async function loadPdfByRange(
         // Open already: drop the document rather than keep a dead one cached,
         // and read this file whole when it is next asked for.
         console.warn("[pdf] range read failed after open; the file will be read whole", state.failure);
-        rangeFailedPaths.add(path);
+        rangeFailedSnapshots.add(failKey);
         if (pdfDocCache.get(path)?.loadingTask === state.task) clearPdfCache(path);
         else void state.task?.destroy();
       },
@@ -801,6 +1022,7 @@ async function loadPdfByRange(
 async function loadPdfDocumentOnce(path: string, epochAtStart: number): Promise<PDFDocumentProxy> {
   const existing = pdfDocCache.get(path);
   if (existing) return existing;
+  const stampAtStart = snapshotStampFor(path);
   const pdfjs = await loadPdfJs();
   const doc =
     (await loadPdfByRange(path, epochAtStart, pdfjs)) ??
@@ -818,6 +1040,7 @@ async function loadPdfDocumentOnce(path: string, epochAtStart: number): Promise<
   }
   pdfDocCache.delete(path);
   pdfDocCache.set(path, doc);
+  loadedStamps.set(path, stampAtStart);
   while (pdfDocCache.size > MAX_PDF_DOC_CACHE) {
     const candidate =
       [...pdfDocCache.keys()].find(
@@ -911,24 +1134,47 @@ async function renderWithFallback(
   }
 }
 
+/**
+ * The output scale a page of `cssWidth` × `cssHeight` CSS px is painted at:
+ * `outputScale`, lowered until the canvas fits {@link MAX_CANVAS_PIXELS} and
+ * {@link MAX_CANVAS_SIDE} (v47 review §2.9). The page keeps its CSS size; past
+ * the cap the browser stretches a canvas with fewer pixels to fill it.
+ */
+export function cappedOutputScale(cssWidth: number, cssHeight: number, outputScale: number): number {
+  const w = Math.max(1, cssWidth);
+  const h = Math.max(1, cssHeight);
+  let s = outputScale;
+  // A hair under the cap, so rounding a side up cannot carry the canvas over it.
+  const budget = MAX_CANVAS_PIXELS * 0.999;
+  if (w * h * s * s > budget) s = Math.sqrt(budget / (w * h));
+  s = Math.min(s, (MAX_CANVAS_SIDE - 1) / w, (MAX_CANVAS_SIDE - 1) / h);
+  return s;
+}
+
 async function paintPage(
   page: PDFPageProxy,
   scale: number,
   quality: PreviewQuality,
   canvas: HTMLCanvasElement,
   intent: RenderIntent = "display",
+  isStale?: () => boolean,
+  path?: string,
 ): Promise<PaintResult> {
-  const outputScale = getOutputScale(quality);
+  const base = page.getViewport({ scale });
+  const outputScale = cappedOutputScale(base.width, base.height, getOutputScale(quality));
   const renderScale = scale * outputScale;
   const viewport = page.getViewport({ scale: renderScale });
 
-  const cssWidth = Math.round(viewport.width / outputScale);
-  const cssHeight = Math.round(viewport.height / outputScale);
+  const cssWidth = Math.round(base.width);
+  const cssHeight = Math.round(base.height);
   const pixelWidth = Math.max(1, Math.round(viewport.width));
   const pixelHeight = Math.max(1, Math.round(viewport.height));
 
   const prev = activeRenderTasks.get(canvas);
   prev?.cancel();
+  const generation = nextCanvasGeneration(canvas);
+  // Superseded: the slot moved on, or something newer reached this canvas.
+  const superseded = () => canvasGenerations.get(canvas) !== generation || Boolean(isStale?.());
 
   // Double-buffer re-renders of an already-painted display canvas so zoom,
   // panel resize, and rough→crisp settle never flash blank while pdf.js paints (29.0).
@@ -967,8 +1213,9 @@ async function paintPage(
   countEvent("raster");
   let task: RenderTask | null = null;
   const cancelTask = () => task?.cancel();
-  const paintHandle = { cancel: cancelTask };
+  const paintHandle = { cancel: cancelTask, ...(path !== undefined ? { path } : {}) };
   activePaints.add(paintHandle);
+  beginPageRender(page);
 
   try {
     await renderWithFallback(
@@ -987,6 +1234,12 @@ async function paintPage(
         activeRenderTasks.set(canvas, started);
       },
     );
+    if (superseded()) {
+      // A late finish (v47 review §2.7): the cached raster or newer paint now on
+      // the canvas is the right one; copying this over it showed the page at an
+      // old size until something else changed.
+      return { cssWidth, cssHeight, cancel: cancelTask, cancelled: true };
+    }
     if (staging) {
       canvas.width = pixelWidth;
       canvas.height = pixelHeight;
@@ -1016,12 +1269,38 @@ async function paintPage(
     if (activeRenderTasks.get(canvas) === task) {
       activeRenderTasks.delete(canvas);
     }
+    endPageRender(page);
   }
 
-  return { cssWidth, cssHeight, cancel: cancelTask };
+  return { cssWidth, cssHeight, outputScale, cancel: cancelTask };
+}
+
+/**
+ * What of a painted canvas goes into the page cache (v47 review §2.9): the
+ * canvas itself when it is within {@link MAX_CACHED_BITMAP_BYTES}; else a copy
+ * scaled down to that size, if the copy still has a device pixel per CSS pixel;
+ * else nothing, and the page is drawn again when the reader returns to it.
+ */
+function cacheableRaster(canvas: HTMLCanvasElement, outputScale: number): HTMLCanvasElement | null {
+  const bytes = canvas.width * canvas.height * 4;
+  if (bytes <= MAX_CACHED_BITMAP_BYTES) return canvas;
+  const shrink = Math.sqrt(MAX_CACHED_BITMAP_BYTES / bytes) * 0.999;
+  if (outputScale * shrink < effectiveDevicePixelRatio() || typeof document === "undefined") return null;
+  const copy = document.createElement("canvas");
+  copy.width = Math.max(1, Math.floor(canvas.width * shrink));
+  copy.height = Math.max(1, Math.floor(canvas.height * shrink));
+  const ctx = copy.getContext("2d", { alpha: false });
+  if (!ctx) return null;
+  ctx.imageSmoothingEnabled = true;
+  ctx.drawImage(canvas, 0, 0, copy.width, copy.height);
+  return copy;
 }
 
 function applySnapshot(canvas: HTMLCanvasElement, snap: PageRenderSnapshot): void {
+  // What the cache puts here wins over a paint still running for this canvas (v47 review §2.7).
+  activeRenderTasks.get(canvas)?.cancel();
+  activeRenderTasks.delete(canvas);
+  nextCanvasGeneration(canvas);
   canvas.width = snap.pixelWidth;
   canvas.height = snap.pixelHeight;
   canvas.style.width = `${snap.cssWidth}px`;
@@ -1077,34 +1356,51 @@ async function renderAndCache(
     return { totalPages: doc.numPages, cacheHit: false };
   }
 
+  const epoch = getPathEpoch(path);
   const doc = await getPdfDocument(path);
-  if (isStale()) {
+  // The document was replaced while this waited (v47 review §2.6): its raster is the old file's.
+  const stale = () => isStale() || getPathEpoch(path) !== epoch || pdfDocCache.get(path) !== doc;
+  if (stale()) {
     return { totalPages: doc.numPages, cacheHit: false, cancelled: true };
   }
   const page = await doc.getPage(pageNumber);
-  if (isStale()) {
+  if (stale()) {
     return { totalPages: doc.numPages, cacheHit: false, cancelled: true };
   }
-  const paint = await paintPage(page, scale, quality, canvas, intent);
+  retainPdfPageWhile(path, pageNumber);
+  try {
+    const paint = await paintPage(page, scale, quality, canvas, intent, stale, path);
 
-  if (paint.cancelled || isStale()) {
-    paint.cancel();
-    return { totalPages: doc.numPages, cacheHit: false, cancelled: true };
+    if (paint.cancelled || stale()) {
+      paint.cancel();
+      return { totalPages: doc.numPages, cacheHit: false, cancelled: true };
+    }
+
+    const source = cacheableRaster(canvas, paint.outputScale ?? getOutputScale(quality));
+    if (source) {
+      try {
+        const bitmap = await createImageBitmap(source);
+        const key = cacheKey(path, pageNumber, scaleKey, quality);
+        storePageCache(key, {
+          bitmap,
+          pixelWidth: source.width,
+          pixelHeight: source.height,
+          cssWidth: paint.cssWidth,
+          cssHeight: paint.cssHeight,
+          bytes: source.width * source.height * 4,
+        });
+      } finally {
+        if (source !== canvas) {
+          source.width = 0;
+          source.height = 0;
+        }
+      }
+    }
+
+    return { totalPages: doc.numPages, cacheHit: false };
+  } finally {
+    releasePdfPageAfterRender(path, pageNumber);
   }
-
-  const bitmap = await createImageBitmap(canvas);
-  const key = cacheKey(path, pageNumber, scaleKey, quality);
-  const bytes = canvas.width * canvas.height * 4;
-  storePageCache(key, {
-    bitmap,
-    pixelWidth: canvas.width,
-    pixelHeight: canvas.height,
-    cssWidth: paint.cssWidth,
-    cssHeight: paint.cssHeight,
-    bytes,
-  });
-
-  return { totalPages: doc.numPages, cacheHit: false };
 }
 
 export interface RenderResult {
@@ -1139,7 +1435,7 @@ export async function renderPageToCanvas(
       "display",
       stale,
     );
-  });
+  }, path);
 
   return result;
 }
@@ -1374,7 +1670,7 @@ export function prerenderPageInIdle(
       scratch.width = 0;
       scratch.height = 0;
     }
-  }).catch(() => {});
+  }, path).catch(() => {});
 }
 
 /**
@@ -1547,8 +1843,13 @@ function evictPdfPath(targetPath: string): void {
     pdfDocCache.delete(targetPath);
     void doc.loadingTask.destroy();
   }
+  loadedStamps.delete(targetPath);
   clearPdfBytesCache(targetPath);
   rangeLoaded.delete(targetPath);
+  for (const key of [...livePages]) {
+    if (key.startsWith(`${targetPath}|`)) livePages.delete(key);
+  }
+  publishLivePages();
   for (const key of [...textLayerCache.keys()]) {
     if (key.startsWith(`${targetPath}|`)) textLayerCache.delete(key);
   }
@@ -1569,6 +1870,8 @@ export function clearPdfCache(onlyPath?: string): void {
   if (onlyPath !== undefined) {
     if (stagedPdfPath === onlyPath) stagedPdfPath = null;
     evictPdfPath(onlyPath);
+    // Its queued and painting renders were for the document just dropped (v47 review §2.6).
+    cancelPathRenders(onlyPath);
     if (inFlightDocs.size === 0) bumpFileReadGeneration();
     return;
   }
@@ -1599,6 +1902,9 @@ export function clearPdfCache(onlyPath?: string): void {
   if (inFlightDocs.size === 0) bumpFileReadGeneration();
   for (const doc of pdfDocCache.values()) void doc.loadingTask.destroy();
   pdfDocCache.clear();
+  loadedStamps.clear();
+  livePages.clear();
+  publishLivePages();
   clearPdfBytesCache();
   textLayerCache.clear();
   geometryCache.clear();
@@ -1636,7 +1942,8 @@ export function disposeDocumentResources(onlyPath?: string, scopePath?: string):
 
 export function __resetPdfForTests(): void {
   pinnedStamps.clear();
-  rangeFailedPaths.clear();
+  rangeFailedSnapshots.clear();
+  pageHolds.clear();
   stagedPdfPath = null;
   pdfActivePath = null;
   inFlightDocs.clear();
@@ -1682,8 +1989,13 @@ export async function renderThumbnail(
     if (isStale?.()) return;
     const base = page.getViewport({ scale: 1 });
     const scale = maxWidth / base.width;
-    await paintPage(page, scale, "performance", canvas, "display");
-  });
+    retainPdfPageWhile(path, pageNumber);
+    try {
+      await paintPage(page, scale, "performance", canvas, "display", isStale, path);
+    } finally {
+      releasePdfPageAfterRender(path, pageNumber);
+    }
+  }, path);
 }
 
 function settledAcrossReset<T>(path: string, epoch: number, work: Promise<T>): Promise<T> {
@@ -2038,6 +2350,9 @@ export async function measurePages(
       const page = await doc.getPage(p);
       const viewport = page.getViewport({ scale: 1 });
       batch.push({ page: p, size: { width: viewport.width, height: viewport.height } });
+      // Measuring loads no operator list, so it holds nothing; a page drawn
+      // earlier and since let go is freed here if its cleanup was put off (v47 review §2.8).
+      cleanupPageIfUnheld(path, p);
     } catch {
       // A page that will not open keeps the fallback size; the rest still lay
       // out, and rendering it will surface the real error.

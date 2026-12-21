@@ -5,8 +5,10 @@ import {
   effectiveRenderQuality,
   getPageGeometry,
   isRasterHeavyPage,
+  onDevicePixelRatioChange,
   onPaintInvalidated,
   renderPageToCanvas,
+  retainPdfPage,
   renderTextLayer,
   tryApplyCachedPage,
   type TextLayerHandle,
@@ -122,6 +124,10 @@ export const PageSlot = memo(function PageSlot({
   // Bumped when this document's pages must be painted again: its baked PageWise annotations were hidden (v32).
   const [paintEpoch, setPaintEpoch] = useState(0);
   useEffect(() => onPaintInvalidated((p) => { if (p === path) setPaintEpoch((n) => n + 1); }), [path]);
+  // A move to a screen of another pixel density paints again, at its resolution (v47 review §3.3-3).
+  useEffect(() => onDevicePixelRatioChange(() => setPaintEpoch((n) => n + 1)), []);
+  // pdf.js keeps a shown page's operator list and images until it is let go (v47 review §2.8).
+  useEffect(() => retainPdfPage(path, page), [path, stamp, page]);
 
   useEffect(() => {
     // While actively pinching an already-drawn page, CSS hardware-stretches the

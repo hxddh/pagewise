@@ -10,6 +10,11 @@ type Counters = Record<string, number>;
 
 const counters: Counters = ((globalThis as { __pagewiseCounters?: Counters }).__pagewiseCounters ??= {});
 
-export function countEvent(name: "raster" | "geometry"): void {
+export function countEvent(name: "raster" | "geometry" | "pageCleanup" | "pagePainted"): void {
   counters[name] = (counters[name] ?? 0) + 1;
+}
+
+/** A level rather than a count (v47 review §2.8): pages pdf.js still holds resources for. */
+export function setGauge(name: "livePages", value: number): void {
+  counters[name] = value;
 }
