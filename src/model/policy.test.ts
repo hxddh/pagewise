@@ -93,6 +93,11 @@ describe("the assistant", () => {
     expect(call.providerOptions).toEqual({ openai: { store: false } });
   });
 
+  it("OpenAI Responses: a stored length is dropped for a model that takes none (it stays stored)", () => {
+    const call = assistantCallOptions(role("assistant", openai, "gpt-5.6", { verbosity: false }), "none", "low", last);
+    expect(call.providerOptions).toEqual({ openai: { store: false } });
+  });
+
   it("OpenAI Chat Completions elsewhere: no Responses options", () => {
     expect(assistantCallOptions(role("assistant", openaiProxy, "gpt-5.6"), "auto", "low", last).providerOptions).toBeUndefined();
   });

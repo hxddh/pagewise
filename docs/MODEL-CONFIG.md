@@ -116,7 +116,8 @@ reasoning rules as every other call.
   test; headers and declared capabilities for OpenAI-compatible). Opening a
   connection changes nothing. Answer length has no control since 47.0: a
   value stored before then still goes with each request where the model
-  takes it, and survives a change of assistant model.
+  takes it, and survives a change of assistant model, including a pass
+  through a model that takes none.
 - **Each answer's footer**: the model that answered, tokens in and out (cache
   reads and reasoning tokens apart), a note when the answer was cut off
   (`finishReason: "length"`) or a setting was ignored (`unsupported` warning).

@@ -4,7 +4,7 @@ import { useI18n } from "../../i18n";
 import { ensureCapabilities, ollamaRunningContext, resolveCapabilities } from "../../model/capabilities";
 import { ollamaContextWarning } from "../../model/context";
 import { keyState } from "../../model/keys";
-import { setAssistantOptions, setRoles } from "../../model/store";
+import { setAssistantOptions, setRoles, updateModelConfig } from "../../model/store";
 import {
   boundRole,
   VISION_OFF,
@@ -159,7 +159,7 @@ function ConnectionRow({
  * line under the Assistant row says where they stand, and a binding that
  * cannot work still says so. Nothing about them is reset by folding them in.
  * Answer length left the card: the stored choice still goes with every
- * request, and a new assistant model keeps it where the model takes one. A role change and an option are saved when
+ * request where the model takes one, and a change of assistant model keeps it. A role change and an option are saved when
  * chosen; a connection is edited as a draft and saved with its own button.
  */
 export function AssistantSettings({ onReindexDoc, onTestResult, onSaveError, sessionOnlyKeys = false }: AssistantSettingsProps) {
@@ -190,12 +190,18 @@ export function AssistantSettings({ onReindexDoc, onTestResult, onSaveError, ses
         if (!binding || binding === VISION_OFF) return;
         const connection = config.connections.find((c) => c.id === binding.connection);
         const caps = connection ? await ensureCapabilities(connection, binding.model) : null;
-        const prev = config.roles.assistant;
-        // A level or a length the new model does not take falls back to automatic.
-        const reasoning: ReasoningChoice =
-          prev && (prev.reasoning === "auto" || caps?.reasoningEfforts.includes(prev.reasoning)) ? prev.reasoning : "auto";
-        const verbosity: Verbosity = prev && caps?.verbosity ? prev.verbosity : "auto";
-        await setRoles({ assistant: { ...binding, reasoning, verbosity } });
+        // Read the binding inside the update, not from this render: a level
+        // chosen while the capabilities were being fetched must not be lost.
+        await updateModelConfig((latest) => {
+          const prev = latest.roles.assistant;
+          // A level the new model does not take falls back to automatic. The
+          // answer length is kept as stored: a model that does not take one
+          // simply does not get it (policy.ts), and the next model may.
+          const reasoning: ReasoningChoice =
+            prev && (prev.reasoning === "auto" || caps?.reasoningEfforts.includes(prev.reasoning)) ? prev.reasoning : "auto";
+          const verbosity: Verbosity = prev?.verbosity ?? "auto";
+          return { ...latest, roles: { ...latest.roles, assistant: { ...binding, reasoning, verbosity } } };
+        });
       } else {
         await setRoles({ [role]: binding });
         if (role === "vision") onReindexDoc?.();
