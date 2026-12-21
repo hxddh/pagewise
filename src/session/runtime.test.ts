@@ -5,6 +5,7 @@ vi.mock("./document-runtime", () => ({
   setAutoIndexCap: (n: number) => calls.push(`auto:${n}`),
   setAgentScanCap: (n: number) => calls.push(`agent:${n}`),
   configureOcr: (o: { enabled: boolean }) => calls.push(`ocr:${o.enabled}`),
+  pruneOrphanedChats: async (keep: string[]) => void calls.push(`prune:${keep.join(",")}`),
 }));
 
 describe("document runtime (47.0)", () => {
@@ -34,5 +35,22 @@ describe("document runtime (47.0)", () => {
     await loadDocumentRuntime();
     setRuntimePrefs({ autoIndexPages: 5, agentScanPages: 6, localOcr: false });
     expect(calls).toEqual(["auto:5", "agent:6", "ocr:false"]);
+  });
+
+  it("prunes old chats only once the app is idle, not as the recents are checked (47.0.1, review §3.1-8)", async () => {
+    const idle: Array<() => void> = [];
+    vi.stubGlobal("requestIdleCallback", (cb: () => void) => idle.push(cb));
+    try {
+      const { documentRuntime, pruneChatsWhenIdle } = await import("./runtime");
+      pruneChatsWhenIdle(["/a.pdf", "/b.pdf"]);
+      await new Promise((r) => setTimeout(r, 0));
+      // The runtime chunk is not fetched at boot.
+      expect(documentRuntime()).toBeNull();
+      expect(calls).toEqual([]);
+      idle.forEach((cb) => cb());
+      await vi.waitFor(() => expect(calls).toEqual(["prune:/a.pdf,/b.pdf"]));
+    } finally {
+      vi.unstubAllGlobals();
+    }
   });
 });
