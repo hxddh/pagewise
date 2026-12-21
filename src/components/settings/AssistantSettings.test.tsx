@@ -291,7 +291,7 @@ describe("assistant options", () => {
 
   it("keeps a thinking level chosen while the new model's capabilities were being fetched", async () => {
     h.caps["gpt-5.4-nano"] = { reasoningEfforts: ["low", "medium", "high"] };
-    h.models.openai.push({ id: "gpt-5.4-nano" });
+    h.models.openai!.push({ id: "gpt-5.4-nano" });
     await mount();
     let release!: () => void;
     h.gate = new Promise<void>((r) => (release = r));

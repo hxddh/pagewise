@@ -2,6 +2,7 @@ import { lazy, Suspense, useCallback, useEffect, useLayoutEffect, useRef, useSta
 import { ToastProvider, useToast } from "./hooks/useToast";
 import { subscribeStoreProblem, subscribeStoreUnreadable, subscribeWriteHealth } from "./lib/store-health";
 import { BACKED_UP_STORES, restoreStoreFile } from "./lib/atomic-store";
+import { PREFERENCES_FILE } from "./lib/preferences";
 import { useWorkbench } from "./session/useWorkbench";
 import { useI18n } from "./i18n";
 import { canInstallInPlace, getRelease, markReleaseOffered, releaseToOffer } from "./lib/update-check";
@@ -152,7 +153,8 @@ function AppContent() {
     () =>
       subscribeStoreUnreadable((store) =>
         showToast(
-          t("toast.storeUnreadable", { file: store.file }),
+          // The preferences are replaced by the next change, not kept (v47 review).
+          store.file === PREFERENCES_FILE ? t("toast.preferencesUnreadable") : t("toast.storeUnreadable", { file: store.file }),
           "error",
           // The marks and the record keep a last good copy (38.0): one press puts it back and reloads.
           BACKED_UP_STORES.includes(store.file)

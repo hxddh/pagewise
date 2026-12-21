@@ -25,7 +25,8 @@ void loadPreferences().then((prefs) => {
   const locale = resolveLocale(prefs.locale);
   if (locale === "zh-CN") void loadLocaleCatalog("zh-CN");
   document.documentElement.lang = locale === "zh-CN" ? "zh-CN" : "en";
-});
+  // Unreachable store: the window keeps its built-in look until the providers read again.
+}, () => {});
 
 ReactDOM.createRoot(document.getElementById("root") as HTMLElement).render(
   <React.StrictMode>

@@ -302,7 +302,7 @@ export function AssistantSettings({ onReindexDoc, onTestResult, onSaveError, ses
         />
       )}
       <div className="settings-card-divider" />
-      <ReaderNotesRow />
+      <ReaderNotesRow onSaveError={onSaveError} />
 
       <div className="settings-card-divider" />
       <h5 className="settings-subhead">{t("settings.connections")}</h5>

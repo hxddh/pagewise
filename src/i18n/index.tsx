@@ -103,7 +103,8 @@ export function I18nProvider({ children }: { children: ReactNode }) {
   }, []);
 
   useEffect(() => {
-    void refreshFromPreferences();
+    // Unreachable store: the language stays the system's (an unreadable file reads as the defaults).
+    refreshFromPreferences().catch(() => {});
   }, [refreshFromPreferences]);
 
   useEffect(() => {
