@@ -316,12 +316,15 @@ function isBasisPointsAfter(rest: string): boolean {
 const POINT_CHANGE_RE =
   /\b(?:r[io]se[sn]?|rising|increas\w*|gr[eo]w\w*|gained|fell|fall(?:s|en|ing)?|declin\w*|decreas\w*|dropp?\w*|widen\w*|narrow\w*|expand\w*|improv\w*|deteriorat\w*|up|down|chang\w*|moved?)\b|上升|下降|增加|减少|提高|降低|扩大|收窄|上调|下调|变动|增长|下滑|上涨|下跌/i;
 const POINT_CLAUSE_CUT_RE = /[,;:，；：。!?！？\n]|\.(?!\d)/;
+/** "to 150 bps", "from about 90°F", 升至约…: a level, with an approximation between (Codex on #254). */
+const LEVEL_LEAD_RE =
+  /(?:\bto|\bfrom|至|到|从|由)\s*(?:(?:about|approximately|approx\.?|around|roughly|nearly|almost|some|over|under|just|an\s+estimated|estimated|约|大约|近|超过)\s*)*$/i;
 function inPointChangeClause(text: string, start: number, end: number): boolean {
   const before = text.slice(Math.max(0, start - 80), start);
   const cut = Math.max(...[...before.matchAll(new RegExp(POINT_CLAUSE_CUT_RE.source, "g"))].map((m) => m.index! + 1), 0);
   const head = before.slice(cut);
   // A level reached ("to 150 bps") or started from ("from 150 bps") is a rate.
-  if (/(?:\bto|\bfrom|至|到|从|由)\s*$/i.test(head)) return false;
+  if (LEVEL_LEAD_RE.test(head)) return false;
   const after = text.slice(end, end + 80);
   const tailCut = POINT_CLAUSE_CUT_RE.exec(after);
   return POINT_CHANGE_RE.test(`${head} ${tailCut ? after.slice(0, tailCut.index) : after}`);

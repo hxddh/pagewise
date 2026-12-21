@@ -223,3 +223,12 @@ describe("basis-point changes against amounts in units (v47 review follow-up)", 
     expect(unstatedQuantities("The fee increased by 2 percentage points.", "The fee increased by 200 bps.")).toEqual([]);
   });
 });
+
+// Codex on #254, fifth pass: a level reached with an approximation is still a reading.
+describe("qualified levels in °F and bps (v47 review follow-up)", () => {
+  it("reads \"to about 90°F\" as a reading, not a change", () => {
+    expect(unstatedQuantities("The temperature rose to 50°C.", "The temperature rose to about 90°F.")).toHaveLength(1);
+    expect(unstatedQuantities("The temperature rose to about 32°C.", "The temperature rose to about 89.6°F.")).toEqual([]);
+    expect(unstatedQuantities("The fee rose to about 1.5%.", "The fee rose to about 150 bps.")).toEqual([]);
+  });
+});
