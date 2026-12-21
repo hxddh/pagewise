@@ -20,6 +20,14 @@ import { Modal } from "./ui/Modal";
 import { EmptyState } from "./EmptyState";
 import { isCommandKey } from "../lib/shortcut-display";
 
+/**
+ * While background reading lands page after page, the search and the knowledge
+ * graph run again at most this often (v47 review §3.3-5): each run is the whole
+ * document, and once per landed page was most of the main thread on a long scan.
+ * The run after the last page lands still happens, so the results end complete.
+ */
+export const BACKGROUND_RESEARCH_MS = 750;
+
 interface DocumentSearchProps {
   doc: LoadedDocument;
   onJumpToPage: (page: number, query?: string, matchOnPage?: number) => void;
@@ -37,6 +45,8 @@ export function DocumentSearch({ doc, onJumpToPage, onClearHighlight, containerR
   const [definition, setDefinition] = useState<DefinedTermEntry | null>(null);
   const [messageMatches, setMessageMatches] = useState<ReturnType<typeof searchMessages>>([]);
   const [activeIndex, setActiveIndex] = useState(0);
+  // The definition card is navigation item 0 when there is one (v47 review §3.1-9).
+  const [onDefinition, setOnDefinition] = useState(false);
   const [resultsCollapsed, setResultsCollapsed] = useState(false);
   const [searching, setSearching] = useState(false);
   const inputRef = useRef<HTMLInputElement | null>(null);
@@ -57,10 +67,13 @@ export function DocumentSearch({ doc, onJumpToPage, onClearHighlight, containerR
   }, []);
 
   const [cacheRevision, setCacheRevision] = useState(0);
+  /** When the search last ran, and for which query: what a re-run for landed pages is spaced from. */
+  const lastRunRef = useRef<{ at: number; key: string }>({ at: 0, key: "" });
   /** The search the results on screen answer, and the hit the reader is on (v31 R-11). */
   const shownRef = useRef<{ key: string }>({ key: "" });
   // The hit on screen when a search lands, read then (47.0: not copied into a ref during render).
   const shownHit = useEffectEvent((): SearchHit | null => hits[activeIndex] ?? null);
+  const onDefinitionNow = useEffectEvent(() => onDefinition);
   // The element the bar is placed in, once it is there: a ref read during render kept the compiler off.
   const [container, setContainer] = useState<HTMLElement | null>(null);
   useLayoutEffect(() => {
@@ -84,6 +97,8 @@ export function DocumentSearch({ doc, onJumpToPage, onClearHighlight, containerR
 
   useEffect(() => {
     if (!query.trim()) {
+      lastRunRef.current = { at: 0, key: "" };
+      setOnDefinition(false);
       setHits([]);
       setRelatedHits([]);
       setDefinition(null);
@@ -94,9 +109,17 @@ export function DocumentSearch({ doc, onJumpToPage, onClearHighlight, containerR
       return;
     }
     const gen = ++searchGenRef.current;
-    setSearching(true);
-    setResultsCollapsed(false);
+    const runKey = `${doc.path}\u0000${query}`;
+    // Same query, new page text: background reading. Spaced out, and the results
+    // on screen stay up meanwhile rather than flashing "Searching…".
+    const rerun = lastRunRef.current.key === runKey;
+    const delay = rerun ? Math.max(100, lastRunRef.current.at + BACKGROUND_RESEARCH_MS - performance.now()) : 100;
+    if (!rerun) {
+      setSearching(true);
+      setResultsCollapsed(false);
+    }
     const id = window.setTimeout(() => {
+      lastRunRef.current = { at: performance.now(), key: runKey };
       const pages = docCache.getPages(doc.path);
       const results = searchDocumentPages(pages, query, MAX_SEARCH_HITS);
       const related = results.length === 0 && query.trim().length >= 2 ? rankPages(pages, query, 5) : [];
@@ -110,21 +133,28 @@ export function DocumentSearch({ doc, onJumpToPage, onClearHighlight, containerR
       setMessageMatches(convHits);
       // Background reading changes a page and the search runs again: the
       // reader stays on the hit they were on, and is not moved (v31 R-11).
-      const key = `${doc.path}\u0000${query}`;
-      const prev = shownRef.current.key === key ? shownHit() : null;
+      const key = runKey;
+      const sameSearch = shownRef.current.key === key;
+      const stayOnDefinition = sameSearch && onDefinitionNow();
+      const prev = sameSearch && !stayOnDefinition ? shownHit() : null;
       shownRef.current.key = key;
       const kept = prev
         ? results.findIndex((h) => h.page === prev.page && h.snippet === prev.snippet)
         : -1;
       const samePage = prev && kept < 0 ? results.findIndex((h) => h.page === prev.page) : -1;
-      if (prev && (kept >= 0 || samePage >= 0)) {
+      if (stayOnDefinition && defined) {
+        setOnDefinition(true);
+      } else if (prev && (kept >= 0 || samePage >= 0)) {
+        setOnDefinition(false);
         setActiveIndex(kept >= 0 ? kept : samePage);
       } else {
+        // A new search starts on its definition when it has one.
+        setOnDefinition(defined !== null);
         setActiveIndex(0);
         hasJumpedRef.current = false;
       }
       setSearching(false);
-    }, 100);
+    }, delay);
     return () => {
       window.clearTimeout(id);
     };
@@ -138,7 +168,7 @@ export function DocumentSearch({ doc, onJumpToPage, onClearHighlight, containerR
   useEffect(() => {
     const activeRow = resultsRef.current?.querySelector<HTMLElement>(".doc-search-hit.active");
     activeRow?.scrollIntoView({ block: "nearest" });
-  }, [activeIndex]);
+  }, [activeIndex, onDefinition]);
 
   const ordinalOnPage = useCallback(
     (idx: number) => {
@@ -165,13 +195,22 @@ export function DocumentSearch({ doc, onJumpToPage, onClearHighlight, containerR
     (delta: 1 | -1) => {
       if (hits.length === 0) return;
       hasJumpedRef.current = true;
-      const next = (activeIndex + delta + hits.length) % hits.length;
+      const from = onDefinition ? (delta === 1 ? -1 : 0) : activeIndex;
+      const next = (from + delta + hits.length) % hits.length;
+      setOnDefinition(false);
       setActiveIndex(next);
       const hit = hits[next]!;
       jumpToMatch(hit.page, query, ordinalOnPage(next));
     },
-    [activeIndex, hits, jumpToMatch, ordinalOnPage, query],
+    [activeIndex, hits, jumpToMatch, ordinalOnPage, onDefinition, query],
   );
+
+  const goToDefinition = useCallback(() => {
+    if (!definition) return;
+    hasJumpedRef.current = true;
+    setOnDefinition(true);
+    onJumpToPage(definition.page, definition.term);
+  }, [definition, onJumpToPage]);
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
@@ -236,11 +275,20 @@ export function DocumentSearch({ doc, onJumpToPage, onClearHighlight, containerR
         onFocus={() => setResultsCollapsed(false)}
         onKeyDown={(e) => {
           if (e.nativeEvent.isComposing || e.keyCode === 229) return;
-          if ((e.key === "ArrowDown" || e.key === "ArrowUp") && totalNavItems > 0) {
+          const defOffset = definition ? 1 : 0;
+          if ((e.key === "ArrowDown" || e.key === "ArrowUp") && totalNavItems + defOffset > 0) {
             e.preventDefault();
             setResultsCollapsed(false);
             const delta = e.key === "ArrowDown" ? 1 : -1;
-            const next = (activeIndex + delta + totalNavItems) % totalNavItems;
+            const total = totalNavItems + defOffset;
+            const at = onDefinition && definition ? 0 : activeIndex + defOffset;
+            const nav = (at + delta + total) % total;
+            if (definition && nav === 0) {
+              goToDefinition();
+              return;
+            }
+            const next = nav - defOffset;
+            setOnDefinition(false);
             setActiveIndex(next);
             if (next < hits.length) {
               const target = hits[next]!;
@@ -250,6 +298,18 @@ export function DocumentSearch({ doc, onJumpToPage, onClearHighlight, containerR
             return;
           }
           if (e.key === "Enter") {
+            if (onDefinition && definition && !e.shiftKey) {
+              e.preventDefault();
+              if (!hasJumpedRef.current || hits.length === 0) {
+                goToDefinition();
+              } else {
+                // From the definition, Enter goes on to the first use.
+                setOnDefinition(false);
+                setActiveIndex(0);
+                jumpToMatch(hits[0]!.page, query, 0);
+              }
+              return;
+            }
             if (activeIndex >= hits.length && conversation) {
               const msgMatch = messageMatches[activeIndex - hits.length];
               if (msgMatch) {
@@ -330,9 +390,9 @@ export function DocumentSearch({ doc, onJumpToPage, onClearHighlight, containerR
                 <section className="doc-search-section doc-search-definition">
                   <p className="doc-search-count">{t("preview.searchDefinitionHeading")}</p>
                   <ListRow
-                    className="doc-search-hit"
+                    className={`doc-search-hit${onDefinition ? " active" : ""}`}
                     onClick={() => {
-                      onJumpToPage(definition.page, definition.term);
+                      goToDefinition();
                       setResultsCollapsed(true);
                     }}
                     label={<span className="hit-page">{t("preview.pageHit", { page: definition.page })}</span>}
@@ -383,7 +443,7 @@ export function DocumentSearch({ doc, onJumpToPage, onClearHighlight, containerR
                     {hits.map((hit, i) => (
                       <li key={`${hit.page}-${hit.index}-${i}`}>
                         <ListRow
-                          className={`doc-search-hit${i === activeIndex ? " active" : ""}`}
+                          className={`doc-search-hit${i === activeIndex && !onDefinition ? " active" : ""}`}
                           onClick={() => {
                             hasJumpedRef.current = true;
                             setActiveIndex(i);
@@ -420,7 +480,7 @@ export function DocumentSearch({ doc, onJumpToPage, onClearHighlight, containerR
                           <li key={match.id}>
                             <ListRow
                               className="doc-search-hit"
-                              active={navIdx === activeIndex}
+                              active={navIdx === activeIndex && !onDefinition}
                               onClick={() => {
                                 setActiveIndex(navIdx);
                                 conversation.gotoMessage(match.id);

@@ -17,13 +17,28 @@ function snippetAround(text: string, index: number, matchLen: number, radius = 8
   return start > 0 ? `…${chunk}` : chunk;
 }
 
-const LINE_WRAP_HYPHEN_STICKY = /(?:[\u2010\u2011]\s+|-\r?\n\s*|-\s+(?=\p{Ll}))/uy;
+/**
+ * A hyphen that ends a line, and the break after it: `im-\nprove`. Only an actual line
+ * break (v47 review §3.3-2): "pre- and post-war" is a suspended hyphen, and joining it
+ * across the space made "preand", so "pre and post" found nothing.
+ */
+const LINE_WRAP_HYPHEN_STICKY = /[-\u2010\u2011][^\S\r\n]*\r?\n\s*/uy;
+/** A suspended hyphen: after a letter, before a space on the same line or the end of the text. */
+const SUSPENDED_HYPHEN_STICKY = /[-\u2010\u2011](?=[^\S\r\n]|$)/uy;
+
+/**
+ * Heads the text read inside a page's figures, after the page's own text (v31 A4).
+ * Searched as blank (v47 review §3.3-1): it is not on the page, so it has no run to
+ * light, and a hit on it shifted every later hit's number on that page by one.
+ */
+export const FIGURE_TEXT_HEADING = "[Text in figures]";
 const CJK_CHAR = /[\u3040-\u30ff\u3400-\u4dbf\u4e00-\u9fff\uf900-\ufaff\uac00-\ud7af]/;
 
 /**
  * NFKC + lowercase fold with exact source UTF-16 index mapping:
  * - expands ligatures (`ﬁ` -> `fi`, `ﬂ` -> `fl`, `ﬀ` -> `ff`) and fullwidth ASCII,
- * - drops soft hyphens (`\u00AD`) and joins hyphenated line wraps (`im-\nprove`, `co‐ ordinated`),
+ * - drops soft hyphens (`\u00AD`) and joins hyphenated line wraps (`im-\nprove`), only across a line break,
+ * - drops a suspended hyphen (`pre- and post-war` -> `pre and postwar`),
  * - omits whitespace between adjacent CJK characters so wrapped CJK phrases match seamlessly,
  * - collapses other runs of whitespace (including line breaks) into a single `" "`,
  * - drops accents from Latin letters (`naïve` -> `naive`, `Société` -> `societe`), never from CJK
@@ -146,6 +161,11 @@ export function foldWithMap(text: string): { folded: string; map: Int32Array } {
         i += m[0].length;
         continue;
       }
+      SUSPENDED_HYPHEN_STICKY.lastIndex = i;
+      if (!CJK_CHAR.test(text[i - 1]!) && SUSPENDED_HYPHEN_STICKY.test(text)) {
+        i += width;
+        continue;
+      }
     }
 
     if (COMPOUND_HYPHEN.has(ch) && isCompoundHyphen(text, i)) {
@@ -212,7 +232,11 @@ function getFoldedPage(rawMarkdown: string): FoldedPageEntry {
     return hit;
   }
   const normText = markdownToPlainText(rawMarkdown).normalize("NFC");
-  const { folded, map } = foldWithMap(normText);
+  // Blanked to the same length, so positions in `map` still index `normText`.
+  const searched = normText.includes(FIGURE_TEXT_HEADING)
+    ? normText.replaceAll(FIGURE_TEXT_HEADING, " ".repeat(FIGURE_TEXT_HEADING.length))
+    : normText;
+  const { folded, map } = foldWithMap(searched);
   const entry: FoldedPageEntry = { normText, folded, map };
   foldPageCache.set(rawMarkdown, entry);
   while (foldPageCache.size > MAX_FOLD_CACHE) {
