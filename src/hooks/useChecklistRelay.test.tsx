@@ -22,6 +22,7 @@ const {
   startChecklistTask,
 } = await import("../lib/checklist-task");
 const { startChecklistRelay, useChecklistRelay } = await import("./useChecklistRelay");
+type SendOptions = import("./useChatSend").SendOptions;
 
 const PATH = "/d.pdf";
 const playbook: Playbook = {
@@ -86,7 +87,8 @@ describe("useChecklistRelay (47.0)", () => {
   });
 
   it("claims the part it sends, after the last message, so its answer is counted", () => {
-    const send = vi.fn();
+    // Claimed when the send hands it over (47.0.1).
+    const send = vi.fn((_prompt: string, opts: SendOptions) => void opts.onDispatch?.({ steered: false }));
     launch([], "Check the contract");
     const messages = [user("u1", "Check the contract"), answer("a1", "stop")];
     const { rerender } = renderHook((props: { busy: boolean }) =>
@@ -119,5 +121,54 @@ describe("useChecklistRelay (47.0)", () => {
     act(() => rerender({ busy: false }));
     expect(send).not.toHaveBeenCalled();
     expect(checklistTask(PATH)!.relay).toBeUndefined();
+  });
+
+  it("claims nothing and ends the relay when the part is not sent (47.0.1, review §3.1-5)", async () => {
+    const send = vi.fn(async () => false);
+    launch([], "Check the contract");
+    const runsBefore = checklistTask(PATH)!.runs.length;
+    const messages = [user("u1", "Check the contract"), answer("a1", "stop")];
+    const { rerender } = renderHook((props: { busy: boolean }) =>
+      useChecklistRelay({ path: PATH, stamp: "s", busy: props.busy, failed: false, messages, send }),
+      { initialProps: { busy: true } },
+    );
+    store.findings = [entry("Term")];
+    await act(async () => rerender({ busy: false }));
+    expect(send).toHaveBeenCalledOnce();
+    expect(checklistTask(PATH)!.runs).toHaveLength(runsBefore);
+    expect(checklistTask(PATH)!.relay).toBeUndefined();
+  });
+
+  it("ends the relay when a part handed over fails, and sends it as not the reader's (47.0.1, review §3.1-7)", async () => {
+    const send = vi.fn(async (_prompt: string, opts: SendOptions) => {
+      const undo = opts.onDispatch?.({ steered: false });
+      if (undo) undo();
+      return false;
+    });
+    launch([], "Check the contract");
+    const messages = [user("u1", "Check the contract"), answer("a1", "stop")];
+    const { rerender } = renderHook((props: { busy: boolean }) =>
+      useChecklistRelay({ path: PATH, stamp: "s", busy: props.busy, failed: false, messages, send }),
+      { initialProps: { busy: true } },
+    );
+    store.findings = [entry("Term")];
+    await act(async () => rerender({ busy: false }));
+    expect(checklistTask(PATH)!.relay).toBeUndefined();
+  });
+
+  it("keeps the relay going while the part it handed over runs", async () => {
+    const send = vi.fn(async (_prompt: string, opts: SendOptions) => {
+      opts.onDispatch?.({ steered: false });
+      return true;
+    });
+    launch([], "Check the contract");
+    const messages = [user("u1", "Check the contract"), answer("a1", "stop")];
+    const { rerender } = renderHook((props: { busy: boolean }) =>
+      useChecklistRelay({ path: PATH, stamp: "s", busy: props.busy, failed: false, messages, send }),
+      { initialProps: { busy: true } },
+    );
+    store.findings = [entry("Term")];
+    await act(async () => rerender({ busy: false }));
+    expect(checklistTask(PATH)!.relay).toEqual({ leg: 2, recordedAtSend: 1 });
   });
 });

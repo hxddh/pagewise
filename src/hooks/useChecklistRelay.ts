@@ -12,6 +12,7 @@ import {
 } from "../lib/checklist-task";
 import { activeFindings } from "../lib/finding-store";
 import { getPageWiseMetadata } from "../lib/message-metadata";
+import type { SendOptions } from "./useChatSend";
 
 /** A message as the checklist task finds its answers by (47.0): a prompt's text, what was steered in. */
 export function checklistMessage(m: { id: string; role: string; parts: ReadonlyArray<{ type: string; text?: string; parts?: ReadonlyArray<{ type: string; text?: string }> }> }): ChecklistMessage {
@@ -34,7 +35,9 @@ export function startChecklistRelay(path: string, stamp: string): void {
  * The checklist relay (47.0; `ChecklistRelay`): when a run ends, the part that
  * just ran is judged by its answer — finished, not failed, and the record
  * grew — and the next part is sent with the items still open, or the relay
- * ends. `send` claims the run as the task's without restarting the relay.
+ * ends. The part is claimed as the task's run when `send` hands it over
+ * (`onDispatch`), without restarting the relay; a part that is not sent
+ * after all ends the relay (47.0.1).
  */
 export function useChecklistRelay({
   path,
@@ -49,7 +52,7 @@ export function useChecklistRelay({
   busy: boolean;
   failed: boolean;
   messages: readonly UIMessage[];
-  send: (prompt: string) => void;
+  send: (prompt: string, opts: SendOptions) => Promise<boolean> | void;
 }): void {
   const onRunEnded = useEffectEvent(() => {
     if (!path) return;
@@ -65,9 +68,19 @@ export function useChecklistRelay({
     setChecklistRelay(path, next ?? undefined);
     if (!next) return;
     const prompt = continuePrompt(task, progress);
-    // Claimed here, not by whoever sends: the part's answer is the first one after the last message.
-    claimChecklistRun(path, { at: Date.now(), prompt, after: messages.at(-1)?.id });
-    send(prompt);
+    const after = messages.at(-1)?.id;
+    const ended = () => {
+      if (checklistTask(path)?.relay === next) setChecklistRelay(path, undefined);
+    };
+    const sent = send(prompt, {
+      // Claimed by the relay, not by whoever sends: the part's answer is the first one after the last message.
+      onDispatch: () => {
+        claimChecklistRun(path, { at: Date.now(), prompt, after });
+        return ended;
+      },
+    });
+    // Refused before it went (a send already being prepared): no part runs, so none ends the relay.
+    if (sent) void sent.then((ok) => !ok && ended(), ended);
   });
   // A relay this hook did not see end — the document was closed mid-part — is
   // not continued on reopening, which would send without the reader, and is

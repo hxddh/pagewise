@@ -3,9 +3,26 @@ import type { RefObject } from "react";
 import type { LoadedDocument } from "../lib/types";
 import type { DocAgent, SendDocumentMessageOptions } from "./useDocAgent";
 
+export interface SendOptions {
+  /**
+   * Called once it is known how the text goes — steered into the open run, or
+   * sent as a new question — and only if it goes (47.0.1). A checklist launch
+   * claims its run here: a click refused while a send is being prepared claims
+   * nothing, and a launch whose steer found no run open yet (still starting)
+   * is claimed as the new question it became. What it returns is run if the
+   * new question is then not sent after all.
+   */
+  onDispatch?: (how: { steered: boolean }) => (() => void) | void;
+  /**
+   * False for a prompt the reader never typed (a checklist relay's next part):
+   * the composer is neither cleared for it nor given it back when it fails.
+   */
+  fromComposer?: boolean;
+}
+
 export interface ChatSend {
   /** Attempt a send. True when the text left the composer. */
-  send: (text: string) => Promise<boolean>;
+  send: (text: string, opts?: SendOptions) => Promise<boolean>;
   /** Regenerate the newest answer, reusing the page the reader is on now. */
   regenerate: () => Promise<void>;
 }
@@ -63,7 +80,8 @@ export function useChatSend({
   });
 
   const send = useCallback(
-    async (text: string): Promise<boolean> => {
+    async (text: string, opts?: SendOptions): Promise<boolean> => {
+      const fromComposer = opts?.fromComposer !== false;
       const steering = busy && !chatLoading;
       if (interactionBusy && !steering) return false;
       if (steering && !hasApiKey) {
@@ -74,7 +92,8 @@ export function useChatSend({
         // The run takes the note at its next step and records it where it did;
         // one it does not take comes back to the composer (agent-steering.ts).
         if (agent.run.steer(text)) {
-          onComposerDraftChange("");
+          opts?.onDispatch?.({ steered: true });
+          if (fromComposer) onComposerDraftChange("");
           stickToBottomRef.current = true;
           return true;
         }
@@ -93,7 +112,7 @@ export function useChatSend({
         if (!idle) return false;
       }
       stickToBottomRef.current = true;
-      onComposerDraftChange("");
+      if (fromComposer) onComposerDraftChange("");
       const payload: SendDocumentMessageOptions = {
         text,
         path: doc.path,
@@ -102,13 +121,16 @@ export function useChatSend({
         viewingPage: page,
         totalPages: doc.totalPages,
       };
+      const undo = opts?.onDispatch?.({ steered: false });
       try {
         const sent = await agent.run.send(payload);
+        if (!sent) undo?.();
         // Restore a failed send's text only if no newer draft exists.
-        if (!sent && !readDraft()) onComposerDraftChange(text);
+        if (!sent && fromComposer && !readDraft()) onComposerDraftChange(text);
         return sent;
       } catch {
-        if (!readDraft()) onComposerDraftChange(text);
+        undo?.();
+        if (fromComposer && !readDraft()) onComposerDraftChange(text);
         return false;
       }
     },

@@ -28,7 +28,7 @@ import { subscribeReclaimedSteer } from "./lib/agent-steering";
 import { focusReader, previewJumpToPage, registerRevealAction } from "./lib/preview-actions";
 import { isOverlayOpen, isTypingTarget } from "./lib/shortcut-guards";
 import { useDraftSeed } from "./hooks/useDraftSeed";
-import { useChatSend } from "./hooks/useChatSend";
+import { useChatSend, type SendOptions } from "./hooks/useChatSend";
 import { useNativeMenu } from "./hooks/useNativeMenu";
 import { useRecentMenu } from "./hooks/useRecentMenu";
 import { useRunAttention } from "./hooks/useRunAttention";
@@ -421,16 +421,18 @@ function AppContent() {
 
   const openPalette = useCallback(() => setPaletteOpen(true), [setPaletteOpen]);
   const submitMargin = useCallback(
-    (text: string) => {
+    (text: string, opts?: SendOptions): Promise<boolean> => {
+      // A relay's next part is not the reader's question: it does not wait in the composer.
+      if (!conn.canUseAgent && opts?.fromComposer === false) return Promise.resolve(false);
       if (!conn.canUseAgent) {
         // Not connected: the panel is where the question waits and Settings is offered.
         setComposerDraft(text);
         setAssistantOpen(true, false);
         if (chatRef.current) chatRef.current.submitQuestion(text);
         else pendingPanelQuestionRef.current = text;
-        return;
+        return Promise.resolve(false);
       }
-      void sendFromMargin(text);
+      return sendFromMargin(text, opts);
     },
     [conn.canUseAgent, setAssistantOpen, sendFromMargin],
   );
