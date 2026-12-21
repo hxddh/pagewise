@@ -446,6 +446,7 @@ export function DocumentSearch({ doc, onJumpToPage, onClearHighlight, containerR
                           className={`doc-search-hit${i === activeIndex && !onDefinition ? " active" : ""}`}
                           onClick={() => {
                             hasJumpedRef.current = true;
+                            setOnDefinition(false);
                             setActiveIndex(i);
                             jumpToMatch(hit.page, query, ordinalOnPage(i));
                             setResultsCollapsed(true);
@@ -482,6 +483,7 @@ export function DocumentSearch({ doc, onJumpToPage, onClearHighlight, containerR
                               className="doc-search-hit"
                               active={navIdx === activeIndex && !onDefinition}
                               onClick={() => {
+                                setOnDefinition(false);
                                 setActiveIndex(navIdx);
                                 conversation.gotoMessage(match.id);
                                 setResultsCollapsed(true);

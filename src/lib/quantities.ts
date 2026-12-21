@@ -57,7 +57,7 @@ export interface Quantity {
    * "5000 units".
    */
   counted?: boolean;
-  /** v47: written in °F; `base` is in °C. A range's low end converts the same way. */
+  /** v47: a reading in °F; `base` is in °C. A range's low end converts the same way. A change in °F is not marked. */
   fahrenheit?: boolean;
   /**
    * v44: the period a rate or amount is per — `1.5% per month`, `$500 a
@@ -547,15 +547,17 @@ export function quantities(input: string, options: { implicit?: boolean } = {}):
     }
     const fahrenheit = !kind && dimension === null && forcedDim === null && FAHRENHEIT_AFTER_RE.test(rest);
     if (fahrenheit) dimension = "temp";
+    const fahrenheitChange = fahrenheit && inPointChangeClause(text, start, end);
     out.push({
       value,
       kind,
       dimension,
-      base: fahrenheit ? ((value - 32) * 5) / 9 : value * factor,
+      // A change in °F is a change in size only (5/9 °C a degree); a reading is offset by 32.
+      base: fahrenheit ? (fahrenheitChange ? (value * 5) / 9 : ((value - 32) * 5) / 9) : value * factor,
       text: shown.slice(start, end + period.len).trim(),
       start,
       end: end + period.len,
-      ...(fahrenheit ? { fahrenheit: true } : {}),
+      ...(fahrenheit && !fahrenheitChange ? { fahrenheit: true } : {}),
       ...(!kind && dimension === null && COUNT_NOUN_RE.test(rest) ? { counted: true } : {}),
       ...(period.per ? { per: period.per } : {}),
     });

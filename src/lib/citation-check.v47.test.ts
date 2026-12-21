@@ -202,3 +202,13 @@ describe("direction bound to its own figure, and bps periods (v47 review follow-
     expect(unstatedQuantities("The monthly increase was 100 bps.", "The monthly increase was 100 bps.")).toEqual([]);
   });
 });
+
+// Codex on #254, third pass: a change in °F has no offset.
+describe("temperature changes in °F (v47 review follow-up)", () => {
+  it("converts a change by 5/9 only, and a reading with the offset", () => {
+    expect(unstatedQuantities("The temperature increased by 10°C.", "The temperature increased by 50°F.")).toHaveLength(1);
+    expect(unstatedQuantities("The temperature increased by 10°C.", "The temperature increased by 18°F.")).toEqual([]);
+    expect(unstatedQuantities("The temperature was 10°C.", "The temperature was 50°F.")).toEqual([]);
+    expect(unstatedQuantities("The temperature rose to 10°C.", "The temperature rose to 50°F.")).toEqual([]);
+  });
+});

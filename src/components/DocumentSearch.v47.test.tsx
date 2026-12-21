@@ -81,6 +81,19 @@ describe("the definition card is reachable by keyboard (v47 review §3.1-9)", ()
     expect(definitionRow()?.className).toContain("active");
   });
 
+  it("a clicked hit becomes the place the keyboard moves on from, not the definition (Codex on #254)", async () => {
+    docCache.set(doc);
+    const { view, input, onJumpToPage } = await openAndSearch("Material Adverse Effect");
+    await vi.waitFor(() => expect(view.getByText("preview.searchDefinitionHeading")).toBeTruthy());
+    const firstHit = [...document.querySelectorAll(".doc-search-hit")].find((el) => !el.closest(".doc-search-definition"));
+    fireEvent.click(firstHit!);
+    expect(onJumpToPage).toHaveBeenLastCalledWith(1, "Material Adverse Effect");
+    // From the clicked first hit, the next item is the second hit (p3), not the first hit again.
+    fireEvent.keyDown(input, { key: "ArrowDown" });
+    expect(onJumpToPage).toHaveBeenLastCalledWith(3, "Material Adverse Effect");
+    expect(onJumpToPage).toHaveBeenCalledTimes(2);
+  });
+
   it("a search with no definition starts on its first hit as before", async () => {
     docCache.set(doc);
     const { view, input, onJumpToPage } = await openAndSearch("prose");
