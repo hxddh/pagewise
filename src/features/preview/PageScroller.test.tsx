@@ -24,6 +24,8 @@ const flushMeasurements = () => {
 
 vi.mock("../../lib/pdf", () => ({
   onPaintInvalidated: () => () => {},
+  onDevicePixelRatioChange: () => () => {},
+  retainPdfPage: () => () => {},
   measurePages: (
     _path: string,
     pages: number[],

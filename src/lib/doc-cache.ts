@@ -1,6 +1,6 @@
 import { mergePageTextsOnReload, pickBetterPageText } from "./page-text-merge";
 import type { LoadedDocument, PageText, PageTextSource } from "./types";
-import { searchDocumentPages } from "./document-search";
+import { FIGURE_TEXT_HEADING, searchDocumentPages } from "./document-search";
 import { clearDocumentIndexState } from "./index-events";
 import { flushIndexStore } from "./index-store";
 
@@ -8,7 +8,7 @@ type DocCacheListener = (path: string) => void;
 
 const MAX_CACHED_DOCS = 1;
 /** Heads the text read inside a page's figures, after the page's own text (v31 A4). */
-export const FIGURE_TEXT_HEADING = "[Text in figures]";
+export { FIGURE_TEXT_HEADING };
 const PIPE_SEP_RE = /^\s*\|?(?:\s*:?-{3,}:?\s*\|)+\s*(?::?-{3,}:?\s*\|?)?\s*$/;
 
 /** True when `text` contains a Markdown pipe table (header row + `| --- |` separator). */

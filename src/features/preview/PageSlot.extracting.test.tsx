@@ -8,6 +8,8 @@ const textLayers: number[] = [];
 
 vi.mock("../../lib/pdf", () => ({
   onPaintInvalidated: () => () => {},
+  onDevicePixelRatioChange: () => () => {},
+  retainPdfPage: () => () => {},
   getPageGeometry: () => Promise.resolve(undefined),
   renderPageToCanvas: (_p: string, _page: number, _c: unknown, _s: number, _pr: unknown, quality: string) => {
     renders.push(quality);

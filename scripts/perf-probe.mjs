@@ -54,6 +54,17 @@
  *                   the question is whether it re-renders more (22.0).
  *   outline       — a 1,000-entry outline (the Rust cap on a synthesized
  *                   one): time to the first row, rows mounted, long tasks.
+ *   dpr2          — the reader's open and reading-pace scroll on a 2× screen
+ *                   (v47 review): what a retina window costs, and that no
+ *                   canvas passes the pixel cap.
+ *   zoom400       — the 120-page document at 400%: on a 2× screen, where the
+ *                   canvas cap binds, the largest canvas and its CSS size; on a
+ *                   1× screen, scrolled two pages down and back, whether the
+ *                   pages it comes back to are painted from the cache.
+ *   bigScroll     — the ~200 MB scan scrolled from first page to last: pages
+ *                   painted, pages cleaned up, and pages pdf.js still holds
+ *                   resources for at the end (`livePages`, v47 review §2.8),
+ *                   plus the worker's heap where the DevTools protocol gives it.
  *   bm25          — `rankPages` over 500 pages, in Node: the first call builds
  *                   (and, since 38.0, the assistant's search for a word on every
  *                   page of a 1,000-page book, whose exact hits are ranked)
@@ -171,6 +182,23 @@ const BUDGETS = {
   // builds the index over 500 pages not yet tokenized. CI: 540ms with a quadratic hyphen
   // pattern, 360ms after; 140ms on a dev container. The budget sits below the regression.
   exactBookFirstMs: 500,
+  // v47 review, first recorded with generous room. A 2× screen paints four
+  // times the pixels: 367–426 ms to the first page here. Reading-pace scroll
+  // drops two or three frames as new pages raster (p95 50–83 ms, the same on
+  // 47.0.0 before these changes); a raster on the scroll path is hundreds.
+  dpr2FirstRasterMs: 900,
+  dpr2ScrollP95Ms: 120,
+  // pdf.js's canvas, capped (src/lib/pdf.ts MAX_CANVAS_PIXELS): 400% on a 2× screen asks for ~48 Mpx.
+  maxCanvasPixels: 16 * 1024 * 1024,
+  // Two pages down at 400% and back: the pages returned to come from the cache.
+  zoom400ReturnCacheHitsMin: 1,
+  // Pages pdf.js holds resources for after a scroll through the whole scan:
+  // the mounted window and what is still being cleaned up, not every page seen.
+  // Measured 2 of 124 painted. (Worker heap from the DevTools protocol is
+  // reported too, but it is the file's bytes — pdf.js sizes its range buffer
+  // to the whole file at open — and moved 221 → 226–229 MB with or without
+  // cleanup, so it is not what this gates on.)
+  bigScrollLivePagesMax: 12,
 };
 
 // ---------------------------------------------------------------- fixtures
@@ -453,8 +481,15 @@ async function openDocument(page) {
 }
 
 /** A page wired to the mocked shell, the model server and the dist server. */
-async function newPage(browser, { pdf, pdfUrl, pdfLength, doc, appPort, modelPort, models, files }) {
-  const page = await browser.newPage({ viewport: { width: 1440, height: 900 }, deviceScaleFactor: 1 });
+async function newPage(browser, { pdf, pdfUrl, pdfLength, doc, appPort, modelPort, models, files, dpr = 1, zoom }) {
+  const page = await browser.newPage({ viewport: { width: 1440, height: 900 }, deviceScaleFactor: dpr });
+  if (zoom !== undefined) {
+    // The document's own saved zoom (usePdfViewer.ts), so it opens at it.
+    await page.addInitScript(
+      ([path, z]) => localStorage.setItem("pagewise.zoomByDocument", JSON.stringify({ [path]: z })),
+      [doc.path ?? `/perf/${doc.title}.pdf`, zoom],
+    );
+  }
   const problems = [];
   // The app's daily update check asks GitHub for the latest release. Answered here: from a CI runner
   // GitHub sometimes refuses it (403, rate limit), and that error would fail the probe for nothing it measures.
@@ -654,6 +689,200 @@ async function scenarioReader(browser, ctx) {
   };
 
   out.problems = problems;
+  return out;
+}
+
+/** The largest canvas on the page, in pixels, and the CSS width of the first page's. */
+async function canvasSizes(page) {
+  return page.evaluate(() => {
+    const canvases = [...document.querySelectorAll(".pdf-page-slot canvas")];
+    const px = canvases.map((c) => c.width * c.height);
+    return {
+      maxCanvasPx: px.length ? Math.max(...px) : 0,
+      firstCssWidth: canvases[0] ? Math.round(parseFloat(canvases[0].style.width || "0")) : 0,
+      firstPixelWidth: canvases[0]?.width ?? 0,
+    };
+  });
+}
+
+async function waitForPaintedSlots(page, timeout = 30_000) {
+  await page.waitForFunction(
+    () => {
+      const slots = [...document.querySelectorAll(".pdf-page-slot")];
+      return slots.length > 0 && slots.every((s) => (s.querySelector("canvas")?.width ?? 0) > 0);
+    },
+    null,
+    { timeout, polling: 32 },
+  );
+}
+
+/** Open and read at pace on a 2× screen (v47 review). */
+async function scenarioDpr2(browser, ctx) {
+  const { page, problems } = await newPage(browser, { ...ctx, dpr: 2 });
+  const out = {};
+  Object.assign(out, await openDocument(page));
+  await page.waitForTimeout(1500);
+  const f0 = await page.evaluate(() => {
+    window.__perf.long.length = 0;
+    return window.__perf.frames.length;
+  });
+  await page.evaluate(async () => {
+    const sc = document.querySelector(".pdf-scroller");
+    await new Promise((resolve) => {
+      let i = 0;
+      const step = () => {
+        sc.scrollTop += 80;
+        if (++i >= 60) return resolve();
+        requestAnimationFrame(step);
+      };
+      requestAnimationFrame(step);
+    });
+  });
+  out.scroll = { ...(await frameStats(page, f0)), longTasks: await page.evaluate(() => window.__perf.long.length) };
+  await page.waitForTimeout(800);
+  await waitForPaintedSlots(page);
+  Object.assign(out, await canvasSizes(page));
+  out.problems = problems;
+  await page.close();
+  return out;
+}
+
+/**
+ * The document at 400% (v47 review §2.9). On a 2× screen the canvas cap binds:
+ * the largest canvas and the first page's CSS width say it is capped and still
+ * drawn at full size. On a 1× screen the reader scrolls two pages down and back,
+ * and the pages they come back to should be cache hits, not rasters.
+ */
+async function scenarioZoom400(browser, ctx, dpr) {
+  const { page, problems } = await newPage(browser, { ...ctx, dpr, zoom: 4 });
+  const out = { dpr };
+  await openDocument(page);
+  await page.waitForTimeout(1500);
+  await waitForPaintedSlots(page);
+  Object.assign(out, await canvasSizes(page));
+  if (dpr === 1) {
+    const pageStep = await page.evaluate(() => {
+      const slots = [...document.querySelectorAll(".pdf-page-slot")];
+      return slots.length > 1 ? slots[1].offsetTop - slots[0].offsetTop : slots[0]?.offsetHeight ?? 0;
+    });
+    await page.evaluate((y) => {
+      document.querySelector(".pdf-scroller").scrollTop = y;
+    }, pageStep * 2);
+    await page.waitForTimeout(600);
+    await waitForPaintedSlots(page);
+    await page.waitForTimeout(1200);
+    const before = await counters(page);
+    await page.evaluate(() => {
+      document.querySelector(".pdf-scroller").scrollTop = 0;
+    });
+    await page.waitForTimeout(600);
+    await waitForPaintedSlots(page);
+    await page.waitForTimeout(600);
+    const after = await counters(page);
+    out.returnRasters = after.raster - before.raster;
+    out.returnCacheHits = (after.cacheHit ?? 0) - (before.cacheHit ?? 0);
+    Object.assign(out, { maxCanvasPxAfterScroll: (await canvasSizes(page)).maxCanvasPx });
+  }
+  out.problems = problems;
+  await page.close();
+  return out;
+}
+
+/** The DevTools ids of the browser's workers now: what a scenario started is the ones added after. */
+async function workerTargets(browser) {
+  const session = await browser.newBrowserCDPSession();
+  try {
+    const { targetInfos } = await session.send("Target.getTargets");
+    return targetInfos.filter((t) => t.type === "worker").map((t) => t.targetId);
+  } finally {
+    await session.detach().catch(() => {});
+  }
+}
+
+/**
+ * The heap of the given workers (pdf.js's and its renderer's), in MB, summed,
+ * through the DevTools protocol: JS heap plus array-buffer backing stores where
+ * this Chromium reports them. Null where it gives nothing.
+ */
+async function workerHeapMb(browser, targetIds) {
+  let session;
+  try {
+    session = await browser.newBrowserCDPSession();
+    let total = 0;
+    let measured = 0;
+    for (const targetId of targetIds) {
+      const { sessionId } = await session.send("Target.attachToTarget", { targetId, flatten: false });
+      const reply = new Promise((resolve) => {
+        const onMessage = (e) => {
+          if (e.sessionId !== sessionId) return;
+          const msg = JSON.parse(e.message);
+          if (msg.id !== 1) return;
+          session.off("Target.receivedMessageFromTarget", onMessage);
+          resolve(msg.result ?? null);
+        };
+        session.on("Target.receivedMessageFromTarget", onMessage);
+      });
+      await session.send("Target.sendMessageToTarget", {
+        sessionId,
+        message: JSON.stringify({ id: 1, method: "Runtime.getHeapUsage" }),
+      });
+      const usage = await Promise.race([reply, new Promise((r) => setTimeout(() => r(null), 2000))]);
+      await session.send("Target.detachFromTarget", { sessionId }).catch(() => {});
+      if (usage) {
+        total += (usage.usedSize ?? 0) + (usage.backingStorageSize ?? 0) + (usage.embedderHeapUsedSize ?? 0);
+        measured += 1;
+      }
+    }
+    return measured ? Math.round(total / 1048576) : null;
+  } catch {
+    return null;
+  } finally {
+    await session?.detach().catch(() => {});
+  }
+}
+
+/**
+ * The ~200 MB scan scrolled from first page to last (v47 review §2.8): what
+ * pdf.js still holds at the end should be the pages near the reader, not every
+ * page they passed. `livePages` is the app's own count of pages painted and not
+ * yet cleaned up; worker heap is reported where Chromium gives it.
+ */
+async function scenarioBigScroll(browser, ctx) {
+  const known = new Set(await workerTargets(browser));
+  const { page, problems } = await newPage(browser, ctx);
+  const out = {};
+  await openDocument(page);
+  await page.waitForTimeout(1500);
+  // This page's workers: the ones that were not there before it opened.
+  const mine = (await workerTargets(browser)).filter((id) => !known.has(id));
+  out.workers = mine.length;
+  out.workerHeapMbBefore = await workerHeapMb(browser, mine);
+  const started = Date.now();
+  let steps = 0;
+  for (;;) {
+    const done = await page.evaluate(() => {
+      const sc = document.querySelector(".pdf-scroller");
+      const atEnd = sc.scrollTop + sc.clientHeight >= sc.scrollHeight - 2;
+      if (!atEnd) sc.scrollTop += sc.clientHeight;
+      return atEnd;
+    });
+    if (done || steps > 2000) break;
+    steps += 1;
+    await page.waitForTimeout(60);
+    await waitForPaintedSlots(page, 5_000).catch(() => {});
+  }
+  out.scrollMs = Date.now() - started;
+  out.steps = steps;
+  await page.waitForTimeout(1500);
+  const c = await counters(page);
+  out.pagesPainted = c.pagePainted ?? 0;
+  out.pagesCleanedUp = c.pageCleanup ?? 0;
+  out.livePages = c.livePages ?? null;
+  out.slots = (await state(page)).slots;
+  out.heapMb = (await state(page)).heapMb;
+  out.workerHeapMbAfter = await workerHeapMb(browser, mine);
+  out.problems = problems;
+  await page.close();
   return out;
 }
 
@@ -1028,6 +1257,20 @@ async function main() {
       modelPort,
       models: textModels,
     });
+    results.stages.bigScroll = await scenarioBigScroll(browser, {
+      pdfUrl: `http://127.0.0.1:${appPort}/__fixture/big.pdf`,
+      pdfLength: fixtures.sizes.big,
+      doc: { ...scanDoc(fixtures.bigPages, "Big 200MB"), path: fixtures.bigPath },
+      appPort,
+      modelPort,
+      models: textModels,
+    });
+    const readerCtx = { pdf: readFileSync(fixtures.textPath), doc: readerDoc, appPort, modelPort, models: textModels };
+    results.stages.dpr2 = await scenarioDpr2(browser, readerCtx);
+    results.stages.zoom400 = {
+      dpr2: await scenarioZoom400(browser, readerCtx, 2),
+      dpr1: await scenarioZoom400(browser, readerCtx, 1),
+    };
     results.stages.largefile = await scenarioLargeFile(browser, {
       pdf: readFileSync(fixtures.scanPath),
       doc: scan,
@@ -1096,13 +1339,26 @@ async function main() {
   check("bm25.buildMs", bm25.buildMs, BUDGETS.bm25BuildMs);
   check("bm25.exactBookFirstMs", bm25.exactBookFirstMs, BUDGETS.exactBookFirstMs);
 
+  const dpr2 = results.stages.dpr2 ?? {};
+  const zoom = results.stages.zoom400 ?? {};
+  const bigScroll = results.stages.bigScroll ?? {};
+  check("dpr2.firstRasterMs", dpr2.firstRasterMs, BUDGETS.dpr2FirstRasterMs);
+  check("dpr2.scroll.p95", dpr2.scroll?.p95, BUDGETS.dpr2ScrollP95Ms);
+  check("dpr2.maxCanvasPx", dpr2.maxCanvasPx, BUDGETS.maxCanvasPixels, "px");
+  check("zoom400.dpr2.maxCanvasPx", zoom.dpr2?.maxCanvasPx, BUDGETS.maxCanvasPixels, "px");
+  // Capped, the page is still laid out at 400%: 612 pt × 4.
+  check("zoom400.dpr2.cssWidth", zoom.dpr2?.firstCssWidth, 612 * 4, "px", false);
+  check("zoom400.dpr1.maxCanvasPx", zoom.dpr1?.maxCanvasPxAfterScroll, BUDGETS.maxCanvasPixels, "px");
+  check("zoom400.dpr1.returnHits", zoom.dpr1?.returnCacheHits, BUDGETS.zoom400ReturnCacheHitsMin, "hits", false);
+  check("bigScroll.livePages", bigScroll.livePages, BUDGETS.bigScrollLivePagesMax, "pages");
+
   const pad = (s, n) => String(s).padEnd(n);
   console.log(`\nfixtures: ${JSON.stringify(results.fixtures)} (bytes)\n`);
   console.log(`${pad("check", 28)} ${pad("value", 10)} ${pad("budget", 10)} ok`);
   for (const c of checks) {
     console.log(`${pad(c.name, 28)} ${pad(c.value ?? "-", 10)} ${pad(c.budget, 10)} ${c.ok ? "yes" : "NO"}`);
   }
-  const problems = Object.values(results.stages).flatMap((s) => s.problems ?? []);
+  const problems = [...Object.values(results.stages), ...Object.values(results.stages.zoom400 ?? {})].flatMap((s) => s.problems ?? []);
   if (problems.length > 0) {
     console.log(`\n${new Set(problems).size} distinct console/page error(s):`);
     for (const p of new Set(problems)) console.log(`  ${p}`);
