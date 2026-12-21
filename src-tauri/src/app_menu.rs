@@ -207,11 +207,7 @@ fn build_with<R: Runtime>(
         "PageWise",
         true,
         &[
-            &PredefinedMenuItem::about(
-                app,
-                l("about"),
-                Some(AboutMetadata::default()),
-            )?,
+            &PredefinedMenuItem::about(app, l("about"), Some(AboutMetadata::default()))?,
             &PredefinedMenuItem::separator(app)?,
             &MenuItem::with_id(
                 app,
@@ -243,10 +239,7 @@ fn build_with<R: Runtime>(
     file.append(&recent)?;
     items(app, &file, FILE_REST, labels)?;
     file.append(&PredefinedMenuItem::separator(app)?)?;
-    file.append(&PredefinedMenuItem::close_window(
-        app,
-        l("close-window"),
-    )?)?;
+    file.append(&PredefinedMenuItem::close_window(app, l("close-window"))?)?;
 
     let edit = Submenu::with_items(
         app,
@@ -268,10 +261,7 @@ fn build_with<R: Runtime>(
     let view = Submenu::new(app, text(labels, "view", "View"), true)?;
     items(app, &view, VIEW, labels)?;
     view.append(&PredefinedMenuItem::separator(app)?)?;
-    view.append(&PredefinedMenuItem::fullscreen(
-        app,
-        l("fullscreen"),
-    )?)?;
+    view.append(&PredefinedMenuItem::fullscreen(app, l("fullscreen"))?)?;
 
     let go = Submenu::new(app, text(labels, "go", "Go"), true)?;
     items(app, &go, GO, labels)?;
@@ -286,10 +276,7 @@ fn build_with<R: Runtime>(
             &PredefinedMenuItem::minimize(app, l("minimize"))?,
             &PredefinedMenuItem::maximize(app, l("maximize"))?,
             &PredefinedMenuItem::separator(app)?,
-            &PredefinedMenuItem::bring_all_to_front(
-                app,
-                l("bring-all-to-front"),
-            )?,
+            &PredefinedMenuItem::bring_all_to_front(app, l("bring-all-to-front"))?,
         ],
     )?;
     #[cfg(target_os = "macos")]
@@ -374,7 +361,11 @@ pub fn set_recent<R: Runtime>(
     let labels = match app.try_state::<RecentMenu>() {
         Some(state) => {
             *state.entries.lock().unwrap_or_else(|p| p.into_inner()) = entries.clone();
-            state.labels.lock().unwrap_or_else(|p| p.into_inner()).clone()
+            state
+                .labels
+                .lock()
+                .unwrap_or_else(|p| p.into_inner())
+                .clone()
         }
         None => Labels::new(),
     };
@@ -520,7 +511,13 @@ mod tests {
                 assert!(LABEL_KEYS.contains(id), "{id} has no label key");
             }
         }
-        for id in ["settings", HELP_ID, RECENT_CLEAR_ID, FILE_ID, RECENT_SUBMENU_ID] {
+        for id in [
+            "settings",
+            HELP_ID,
+            RECENT_CLEAR_ID,
+            FILE_ID,
+            RECENT_SUBMENU_ID,
+        ] {
             assert!(LABEL_KEYS.contains(&id), "{id} has no label key");
         }
     }

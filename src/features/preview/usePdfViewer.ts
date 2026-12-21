@@ -155,7 +155,9 @@ export function usePdfViewer({
   });
 
   useEffect(() => {
-    loadPreferences().then((p) => setQuality(p.previewQuality));
+    // Crisp is the default and the only value sanitizePreferences returns (v47); a
+    // store that cannot be read leaves it as it is.
+    loadPreferences().then((p) => setQuality(p.previewQuality), () => {});
   }, [prefsRevision]);
 
   const zoomPathRef = useRef(doc.path);
