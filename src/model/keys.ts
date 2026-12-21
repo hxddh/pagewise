@@ -69,8 +69,13 @@ export async function refreshKeyStates(connections: readonly Pick<Connection, "i
   await Promise.all(connections.map((c) => refreshKeyState(c)));
 }
 
-/** Invisible characters a copied key brings along: zero-width spaces and joiners, the BOM, word joiner. */
-const INVISIBLE = /[\u200B-\u200D\u2060\uFEFF]/g;
+/**
+ * Invisible characters a copied key brings along: zero-width spaces and
+ * joiners, the BOM, word joiner, the soft hyphen, and the bidi marks,
+ * embeddings and isolates (LRM, RLM, U+202A–202E, U+2066–2069) a page in a
+ * right-to-left language wraps around a token.
+ */
+const INVISIBLE = /[\u00AD\u200B-\u200F\u202A-\u202E\u2060\u2066-\u2069\uFEFF]/g;
 
 /**
  * A pasted key as it should be stored (47.0): invisible characters, surrounding
