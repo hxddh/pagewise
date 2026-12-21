@@ -254,6 +254,10 @@ describe("thresholds are readings, and qualified dollars (v47 review follow-up)"
     expect(unstatedQuantities("The temperature stayed below 35°C.", "The temperature stayed below 95°F.")).toEqual([]);
     expect(unstatedQuantities("Temperatures rose 10°C.", "Temperatures rose 18°F.")).toEqual([]);
     expect(unstatedQuantities("It was a 10°C increase.", "It was an 18°F increase.")).toEqual([]);
+    expect(unstatedQuantities("The temperature decreased by 10°C.", "The temperature had a 50°F decrease.")).toHaveLength(1);
+    expect(unstatedQuantities("The temperature decreased by 10°C.", "The temperature had an 18°F decrease.")).toEqual([]);
+    expect(unstatedQuantities("The temperature fell by 10°C.", "The temperature saw an 18°F drop.")).toEqual([]);
+    expect(unstatedQuantities("利润率下降了2个百分点。", "利润率有200个基点的降幅。")).toEqual([]);
     expect(unstatedQuantities("The fee was above 1.5%.", "The fee was above 150 bps.")).toEqual([]);
     expect(unstatedQuantities("Margins rose 1 to 2 percentage points.", "Margins rose 100 to 200 bps.")).toEqual([]);
   });

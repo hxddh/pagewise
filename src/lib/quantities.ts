@@ -325,7 +325,7 @@ const APPROX_WORDS = String.raw`(?:about|approximately|approx\.?|around|roughly|
 const CHANGE_HEAD_RE = new RegExp(String.raw`(?:(?:${POINT_CHANGE_RE.source})\s*(?:by\s*)?|\bby\s*)(?:${APPROX_WORDS}\s*)*$`, "i");
 /** A change named after the figure: "a 200 bps increase", "50 bps higher", "200个基点的增长". */
 const CHANGE_TAIL_RE =
-  /^\s*(?:bps\b|basis\s+points?\b|个?基点(?:的)?|°\s?F\b|℉|degrees?\s+fahrenheit\b|华氏度?(?:的)?)?\s*(?:increases?|rises?|gains?|declines?|drops?|falls?|reductions?|higher|lower|up\b|down\b|changes?|improvements?|deteriorations?|widening|narrowing|expansion|contraction|上升|下降|增长|增加|减少|提高|降低|扩大|收窄)(?!\s*(?:到|至|\bto\b))/i;
+  /^\s*(?:bps\b|basis\s+points?\b|个?基点|°\s?F\b|℉|degrees?\s+fahrenheit\b|华氏度?)?\s*的?\s*(?:increases?|decreases?|rises?|gains?|jumps?|climbs?|surges?|declines?|drops?|falls?|dips?|slides?|cuts?|reductions?|swings?|shifts?|moves?|higher|lower|up\b|down\b|changes?|improvements?|deteriorations?|widening|narrowing|expansion|contraction|上升|下降|增长|增加|减少|提高|降低|扩大|收窄|增幅|降幅|涨幅|跌幅|升幅)(?!\s*(?:到|至|\bto\b))/i;
 /** The low end of a range written before the figure: "100-", "100 to ", "100至". */
 const RANGE_LOW_END_RE = /[-+]?\d[\d.,]*\s*(?:%|bps|basis\s+points?|个?基点|°\s?F|℉)?\s*(?:[-–—~]|\bto\b|至|到)\s*$/i;
 /** A conjunction that starts another statement, as `STATEMENT_JOIN_RE` below. */
