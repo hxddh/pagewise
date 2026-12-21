@@ -183,7 +183,7 @@ fn read_vault_file(path: &Path) -> Result<VaultPayload, String> {
                 let bak = vault_backup_path(path);
                 if let Ok(bak_bytes) = std::fs::read(&bak) {
                     if let Ok(recovered) = serde_json::from_slice::<VaultPayload>(&bak_bytes) {
-                        let _ = write_vault_file(path, &recovered);
+                        let _ = write_vault_file(path, &recovered, Backup::Rolling);
                         return Ok(recovered);
                     }
                 }
@@ -197,7 +197,7 @@ fn read_vault_file(path: &Path) -> Result<VaultPayload, String> {
             let bak = vault_backup_path(path);
             if let Ok(bak_bytes) = std::fs::read(&bak) {
                 if let Ok(recovered) = serde_json::from_slice::<VaultPayload>(&bak_bytes) {
-                    let _ = write_vault_file(path, &recovered);
+                    let _ = write_vault_file(path, &recovered, Backup::Rolling);
                     return Ok(recovered);
                 }
             }
@@ -221,8 +221,22 @@ fn read_vault_file_for_mutation(path: &Path) -> Result<VaultPayload, String> {
     }
 }
 
+/// What `write_vault_file` does with `.bak` (47.0.1).
 #[cfg(any(target_os = "macos", test))]
-fn write_vault_file(path: &Path, payload: &VaultPayload) -> Result<(), String> {
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Backup {
+    /// Copy the previous good primary to `.bak` first: an ordinary add, where
+    /// the old vault holds nothing the reader asked to be rid of.
+    Rolling,
+    /// Write the new payload to `.bak` too, after the primary: a delete or a
+    /// replaced key. The old primary holds the key being removed, and `.bak`
+    /// is read back when the primary is lost — a deleted (perhaps leaked) key
+    /// would come back from it and be sent again.
+    Mirror,
+}
+
+#[cfg(any(target_os = "macos", test))]
+fn write_vault_file(path: &Path, payload: &VaultPayload, backup: Backup) -> Result<(), String> {
     let parent = path.parent().unwrap_or_else(|| Path::new("."));
     std::fs::create_dir_all(parent)
         .map_err(|e| format!("Failed to create credential directory: {e}"))?;
@@ -231,24 +245,40 @@ fn write_vault_file(path: &Path, payload: &VaultPayload) -> Result<(), String> {
         use std::os::unix::fs::PermissionsExt;
         let _ = std::fs::set_permissions(parent, std::fs::Permissions::from_mode(0o700));
     }
+    let bak = vault_backup_path(path);
     // Preserve last known-good vault atomically in `.bak` (`0600`) before replacing `path`.
-    if let Ok(existing) = std::fs::read(path) {
-        if serde_json::from_slice::<VaultPayload>(&existing).is_ok() {
-            let bak = vault_backup_path(path);
-            let _ = crate::fs_atomic::write_atomic_bytes(
-                &bak,
-                &existing,
-                &VAULT_TMP_SEQ,
-                2u64 << 40,
-                true,
-            );
+    if backup == Backup::Rolling {
+        if let Ok(existing) = std::fs::read(path) {
+            if serde_json::from_slice::<VaultPayload>(&existing).is_ok() {
+                let _ = crate::fs_atomic::write_atomic_bytes(
+                    &bak,
+                    &existing,
+                    &VAULT_TMP_SEQ,
+                    2u64 << 40,
+                    true,
+                );
+            }
         }
     }
     let bytes = serde_json::to_vec(payload).map_err(|e| format!("Vault serialize failed: {e}"))?;
     // Uses `store_io`'s `.pagewise-<pid>-<n>.tmp` format numbered from `2 << 40`
     // so `store_io::sweep_stale_temps` purges any crashed vault temp at launch (28.0).
     crate::fs_atomic::write_atomic_bytes(path, &bytes, &VAULT_TMP_SEQ, 2u64 << 40, true)
-        .map_err(|e| format!("Failed to commit credential vault: {e}"))
+        .map_err(|e| format!("Failed to commit credential vault: {e}"))?;
+    if backup == Backup::Mirror {
+        // The same bytes, so `.bak` never holds what was just removed. If this
+        // write fails, remove `.bak` instead: no backup beats a stale one.
+        if crate::fs_atomic::write_atomic_bytes(&bak, &bytes, &VAULT_TMP_SEQ, 2u64 << 40, true)
+            .is_err()
+        {
+            match std::fs::remove_file(&bak) {
+                Ok(()) => {}
+                Err(e) if e.kind() == std::io::ErrorKind::NotFound => {}
+                Err(e) => return Err(format!("Failed to clear credential backup: {e}")),
+            }
+        }
+    }
+    Ok(())
 }
 
 #[cfg(any(target_os = "macos", test))]
@@ -260,8 +290,14 @@ fn set_file_vault_key_locked(
     validate_connection_id(connection)?;
     let path = dir.join(VAULT_FILE_NAME);
     let mut vault = read_vault_file_for_mutation(&path)?;
+    // A key that replaces another must not leave the old one in `.bak`.
+    let backup = if vault.keys.contains_key(connection) || vault.origins.contains_key(connection) {
+        Backup::Mirror
+    } else {
+        Backup::Rolling
+    };
     vault.put(connection, stored);
-    write_vault_file(&path, &vault)
+    write_vault_file(&path, &vault, backup)
 }
 
 #[cfg(any(target_os = "macos", test))]
@@ -276,7 +312,7 @@ fn delete_file_vault_key_locked(dir: &Path, connection: &str) -> Result<(), Stri
     let path = dir.join(VAULT_FILE_NAME);
     let mut vault = read_vault_file_for_mutation(&path)?;
     vault.remove(connection);
-    write_vault_file(&path, &vault)
+    write_vault_file(&path, &vault, Backup::Mirror)
 }
 
 #[cfg(any(not(target_os = "macos"), test))]
@@ -703,6 +739,62 @@ mod tests {
         assert_eq!(get_file(&dir, "c_fresh").unwrap().key, "sk-fresh");
         delete_file(&dir, "c_fresh").expect("self-heal delete");
 
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    fn bak_text(dir: &Path) -> String {
+        std::fs::read_to_string(vault_backup_path(&dir.join(VAULT_FILE_NAME))).unwrap_or_default()
+    }
+
+    #[test]
+    fn a_deleted_key_is_not_left_in_the_backup_or_revived_from_it() {
+        let dir = temp_dir("bak-delete");
+        let vault_path = dir.join(VAULT_FILE_NAME);
+        set_file(&dir, A, "sk-LEAKED", "https://api.openai.com/v1").unwrap();
+        set_file(&dir, B, "sk-keep", "https://api.deepseek.com").unwrap();
+        delete_file(&dir, A).unwrap();
+        assert!(!bak_text(&dir).contains("sk-LEAKED"), "{}", bak_text(&dir));
+        assert!(
+            bak_text(&dir).contains("sk-keep"),
+            "the backup still backs up"
+        );
+
+        // The primary lost: what comes back is the vault after the delete.
+        std::fs::remove_file(&vault_path).unwrap();
+        assert_eq!(get_file(&dir, A), None);
+        assert_eq!(get_file(&dir, B).unwrap().key, "sk-keep");
+        // And corrupted.
+        std::fs::write(&vault_path, b"{trunc").unwrap();
+        assert_eq!(get_file(&dir, A), None);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn a_replaced_key_is_not_left_in_the_backup() {
+        let dir = temp_dir("bak-replace");
+        let vault_path = dir.join(VAULT_FILE_NAME);
+        set_file(&dir, A, "sk-OLD", "https://api.openai.com/v1").unwrap();
+        set_file(&dir, B, "sk-other", "https://api.deepseek.com").unwrap();
+        set_file(&dir, A, "sk-new", "https://api.openai.com/v1").unwrap();
+        assert!(!bak_text(&dir).contains("sk-OLD"), "{}", bak_text(&dir));
+        std::fs::remove_file(&vault_path).unwrap();
+        assert_eq!(get_file(&dir, A).unwrap().key, "sk-new");
+        assert_eq!(get_file(&dir, B).unwrap().key, "sk-other");
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn an_ordinary_add_keeps_the_previous_vault_as_its_backup() {
+        let dir = temp_dir("bak-add");
+        let vault_path = dir.join(VAULT_FILE_NAME);
+        set_file(&dir, A, "sk-first", "https://api.openai.com/v1").unwrap();
+        set_file(&dir, B, "sk-second", "https://api.deepseek.com").unwrap();
+        // `.bak` is the vault before the add: a corrupt write of the new one
+        // still leaves the earlier keys.
+        assert!(bak_text(&dir).contains("sk-first"));
+        assert!(!bak_text(&dir).contains("sk-second"));
+        std::fs::write(&vault_path, b"{trunc").unwrap();
+        assert_eq!(get_file(&dir, A).unwrap().key, "sk-first");
         let _ = std::fs::remove_dir_all(&dir);
     }
 }

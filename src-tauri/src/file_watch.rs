@@ -15,11 +15,12 @@
 
 use std::io::{Read, Seek, SeekFrom};
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Condvar, Mutex, OnceLock};
 use std::time::Duration;
 
 use serde::Serialize;
-use tauri::{AppHandle, Emitter, State};
+use tauri::{AppHandle, Emitter, Manager};
 
 use crate::doc_check;
 use crate::grants::{self, AllowedPaths};
@@ -238,16 +239,44 @@ fn worker_loop(inner: Arc<WatchInner>, app: AppHandle) {
     }
 }
 
+/// Which of several overlapping calls is the latest (47.0.1). A command that
+/// moved its file work off the main thread no longer finishes in the order it
+/// was called: a slow check of the previous document must not land after the
+/// next one's and win. Each call takes a ticket first; only the newest acts.
+#[derive(Default)]
+pub(crate) struct Latest(AtomicU64);
+
+impl Latest {
+    pub(crate) const fn new() -> Self {
+        Self(AtomicU64::new(0))
+    }
+
+    pub(crate) fn ticket(&self) -> u64 {
+        self.0.fetch_add(1, Ordering::SeqCst) + 1
+    }
+
+    pub(crate) fn is_current(&self, ticket: u64) -> bool {
+        self.0.load(Ordering::SeqCst) == ticket
+    }
+}
+
+static WATCH_CALLS: Latest = Latest::new();
+
+/// Watch the open document for changes on disk. Async (47.0.1): `ensure_allowed`
+/// canonicalizes and may read the file, and on a sleeping network share that
+/// held the main thread — the window — until the share answered.
 #[tauri::command]
-pub fn watch_document_cmd(
-    path: String,
-    stamp: String,
-    app: AppHandle,
-    allowed: State<'_, AllowedPaths>,
-    watcher: State<'_, ActiveFileWatch>,
-) -> Result<(), String> {
-    let canon = crate::ensure_allowed(&allowed, &path)?;
-    watcher.watch(&app, canon, stamp);
+pub async fn watch_document_cmd(path: String, stamp: String, app: AppHandle) -> Result<(), String> {
+    let ticket = WATCH_CALLS.ticket();
+    let handle = app.clone();
+    let canon = tauri::async_runtime::spawn_blocking(move || {
+        crate::ensure_allowed(&handle.state::<AllowedPaths>(), &path)
+    })
+    .await
+    .map_err(|e| format!("Task join failed: {e}"))??;
+    if WATCH_CALLS.is_current(ticket) {
+        app.state::<ActiveFileWatch>().watch(&app, canon, stamp);
+    }
     Ok(())
 }
 
@@ -255,6 +284,18 @@ pub fn watch_document_cmd(
 mod tests {
     use super::*;
     use std::io::Write;
+
+    #[test]
+    fn only_the_latest_of_overlapping_calls_acts() {
+        let calls = Latest::new();
+        let a = calls.ticket();
+        let b = calls.ticket();
+        // A finished last, but B was asked for after it: B is the one.
+        assert!(!calls.is_current(a));
+        assert!(calls.is_current(b));
+        let c = calls.ticket();
+        assert!(!calls.is_current(b) && calls.is_current(c));
+    }
 
     #[test]
     fn complete_pdf_requires_eof_trailer_while_truncated_pdf_waits() {

@@ -8,6 +8,7 @@ mod file_watch;
 mod fs_atomic;
 mod grants;
 mod inspect;
+mod local_endpoints;
 mod model_proxy;
 mod ocr_cache;
 mod ocr_native;
@@ -86,7 +87,11 @@ async fn file_stamp_cmd(path: String, allowed: State<'_, AllowedPaths>) -> Resul
 
 /// "Show in Finder" / "Show in folder" for the open document (47.0), from the
 /// header's file name. Through the allowlist every file command checks, so the
-/// webview can reveal the document the reader opened and nothing else.
+/// webview can reveal the document the reader opened, or a file it just saved
+/// through a save dialog (the export toast's action), and nothing else. That
+/// holds only because the capability does not grant the plugin's own unscoped
+/// `reveal_item_in_dir` (`opener:default` did, until 47.0.1);
+/// `scripts/capability-scope.test.mjs` keeps it out.
 #[tauri::command]
 async fn reveal_document_cmd(
     app: tauri::AppHandle,
@@ -94,7 +99,10 @@ async fn reveal_document_cmd(
     allowed: State<'_, AllowedPaths>,
 ) -> Result<(), String> {
     use tauri_plugin_opener::OpenerExt;
-    let canon = ensure_allowed(&allowed, &path)?;
+    let canon = canonicalize(&path)?;
+    if !allowed.can_reveal(&canon)? {
+        return Err("path not authorized".to_string());
+    }
     app.opener()
         .reveal_item_in_dir(&canon)
         .map_err(|e| format!("Could not show the file: {e}"))
@@ -103,22 +111,40 @@ async fn reveal_document_cmd(
 /// The window's document (47.0): on macOS its title bar carries the file's proxy
 /// icon — drag it, or ⌘-click the title for the folders it is in — as a document
 /// window does. `None` when no document is open. Elsewhere there is nothing to set.
+///
+/// Async (47.0.1): `ensure_allowed` canonicalizes and may read the file, which on
+/// a sleeping network share held the main thread. The check runs on a blocking
+/// thread; only the AppKit call goes to the main thread. Of overlapping calls,
+/// only the latest sets anything.
 #[tauri::command]
-fn set_window_document(
+async fn set_window_document(
     window: tauri::WebviewWindow,
     path: Option<String>,
-    allowed: State<'_, AllowedPaths>,
 ) -> Result<(), String> {
+    static CALLS: file_watch::Latest = file_watch::Latest::new();
+    let ticket = CALLS.ticket();
+    let app = window.app_handle().clone();
     let canon = match path {
-        Some(p) => Some(ensure_allowed(&allowed, &p)?),
+        Some(p) => Some(
+            tauri::async_runtime::spawn_blocking(move || {
+                ensure_allowed(&app.state::<AllowedPaths>(), &p)
+            })
+            .await
+            .map_err(|e| format!("Task join failed: {e}"))??,
+        ),
         None => None,
     };
+    if !CALLS.is_current(ticket) {
+        return Ok(());
+    }
     #[cfg(target_os = "macos")]
     {
         let ns_window = window.ns_window().map_err(|e| e.to_string())? as usize;
         window
             .run_on_main_thread(move || {
-                macos_window::set_represented_file(ns_window, canon.as_deref())
+                if CALLS.is_current(ticket) {
+                    macos_window::set_represented_file(ns_window, canon.as_deref())
+                }
             })
             .map_err(|e| e.to_string())?;
     }
@@ -151,7 +177,8 @@ mod macos_window {
 /// system already has does print dialogs, page ranges and duplex properly.
 ///
 /// From Rust rather than the opener plugin's `open_path` command, which the
-/// webview is not granted (`opener:default` allows URLs and reveal only): a
+/// webview is not granted (it holds `opener:allow-open-url` with the default
+/// URL scope and nothing else from the opener plugin): a
 /// capability scope cannot say "the document that is open", but the allowlist
 /// every file command checks can — only a PDF the reader opened goes out.
 #[tauri::command]

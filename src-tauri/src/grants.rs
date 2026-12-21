@@ -61,6 +61,10 @@ pub struct AllowedPaths {
     /// dialog's whole folder, for the session — a reader who exported to
     /// `$HOME` once let any webview script write any file there afterwards.
     write_targets: Mutex<HashSet<PathBuf>>,
+    /// The save-dialog targets already written (47.0.1), so the export toast's
+    /// "Show in folder" can reveal what was just saved — and only that — now
+    /// that the webview has no unscoped reveal. Never persisted; never readable.
+    saved: Mutex<HashSet<PathBuf>>,
     /// The persisted documents, oldest first, as they are written to disk.
     persisted: Mutex<Vec<PathBuf>>,
     /// Whether `restore` has read the list back. Until it has, the list in
@@ -94,17 +98,39 @@ impl AllowedPaths {
             .lock()
             .map_err(|_| "persisted lock poisoned".to_string())
             .map(|list| persisted_contains(&list, canon))?;
-        Ok(remembered && canon.is_file() && (has_document_extension(canon) || is_document(canon)))
+        // By content, not extension (47.0.1): a remembered `x.pdf` whose bytes
+        // were replaced with something else is not a document any more.
+        Ok(remembered && is_document(canon))
     }
 
     /// Whether `target` (canonical parent + name) was returned by a save
     /// dialog, consuming the grant: one dialog, one write.
     pub fn take_write(&self, target: &Path) -> Result<bool, String> {
-        Ok(self
+        let taken = self
             .write_targets
             .lock()
             .map_err(|_| "allowlist lock poisoned".to_string())?
-            .remove(target))
+            .remove(target);
+        if taken {
+            self.saved
+                .lock()
+                .map_err(|_| "allowlist lock poisoned".to_string())?
+                .insert(target.to_path_buf());
+        }
+        Ok(taken)
+    }
+
+    /// Whether `canon` may be shown in the file manager: a readable document,
+    /// or a file a save dialog chose and the app then wrote (47.0.1).
+    pub fn can_reveal(&self, canon: &Path) -> Result<bool, String> {
+        if self.can_read(canon)? {
+            return Ok(true);
+        }
+        Ok(self
+            .saved
+            .lock()
+            .map_err(|_| "allowlist lock poisoned".to_string())?
+            .contains(canon))
     }
 }
 
@@ -116,7 +142,7 @@ pub fn is_document(path: &Path) -> bool {
 }
 
 /// The extensions PageWise has ever granted, TIFF included. Only `restore`
-/// reads it; see there.
+/// reads it, to keep (not grant) a remembered file it cannot sniff now; see there.
 const GRANTED_EXTENSIONS: &[&str] = &[
     "pdf", "png", "jpg", "jpeg", "webp", "tif", "tiff", "bmp", "gif",
 ];
@@ -266,9 +292,15 @@ pub fn restore(app: &AppHandle) {
                 // keep the entry in `persisted` so it re-grants when reconnected.
                 continue;
             };
-            let known = canon.is_file() && (has_document_extension(&canon) || is_document(&canon));
-            if known {
+            // Granted again only if its content is still a document (47.0.1;
+            // it was its extension alone). One that keeps a document's name
+            // but not its content — unreadable for now, or replaced — stays
+            // in the list without a grant, so a transient read error does not
+            // cost the reader their recent file.
+            if is_document(&canon) {
                 let _ = grant_file_in_session(&handle, &canon);
+            } else if canon.is_file() && has_document_extension(&canon) {
+                continue;
             } else {
                 invalid.push(path);
                 invalid.push(canon);
@@ -405,10 +437,7 @@ fn try_regrant_remembered(app: &AppHandle, raw: &Path, canon: &Path) -> bool {
         };
         persisted_contains(&list, canon) || persisted_contains(&list, raw)
     };
-    if !remembered || !canon.is_file() {
-        return false;
-    }
-    if !(has_document_extension(canon) || is_document(canon)) {
+    if !remembered || !is_document(canon) {
         return false;
     }
     grant_file_in_session(app, canon).is_ok()
@@ -434,7 +463,8 @@ pub async fn path_granted(path: String, app: AppHandle) -> Result<bool, String> 
 }
 
 /// Classify recent paths into `"granted"`, `"offline"` (remembered in
-/// `granted-documents.list`, currently unreachable on disk), or `"denied"`.
+/// `granted-documents.list`, currently unreachable on disk, or there but not
+/// readable as a document now), or `"denied"`.
 #[tauri::command]
 pub async fn check_recent_paths(paths: Vec<String>, app: AppHandle) -> Result<Vec<String>, String> {
     tauri::async_runtime::spawn_blocking(move || {
@@ -447,8 +477,24 @@ pub async fn check_recent_paths(paths: Vec<String>, app: AppHandle) -> Result<Ve
                     .in_session(&canon)
                     .unwrap_or(false)
                     || try_regrant_remembered(&app, &raw, &canon);
+                // Remembered, named like a document, but not one by its content
+                // right now (unreadable, or replaced): not granted, and not
+                // dropped from the recents either (47.0.1, as `restore` keeps it).
+                let kept = !granted
+                    && canon.is_file()
+                    && has_document_extension(&canon)
+                    && app
+                        .state::<AllowedPaths>()
+                        .persisted
+                        .lock()
+                        .map(|list| {
+                            persisted_contains(&list, &canon) || persisted_contains(&list, &raw)
+                        })
+                        .unwrap_or(false);
                 out.push(if granted {
                     "granted".into()
+                } else if kept {
+                    "offline".into()
                 } else {
                     "denied".into()
                 });
@@ -567,7 +613,7 @@ mod tests {
         assert!(!is_document(&fixtures.join("README.md")));
         assert!(!is_document(&fixtures));
         assert!(!is_document(Path::new("/home/me/.ssh/id_rsa")));
-        // A remembered grant is still known by its extension, without a read.
+        // The extension only keeps a remembered entry on the list (`restore`).
         assert!(has_document_extension(Path::new("/a/paper.PDF")));
         assert!(has_document_extension(Path::new("/a/scan.tiff")));
         assert!(!has_document_extension(Path::new("/home/me/.bashrc")));
@@ -646,6 +692,55 @@ mod tests {
         );
         assert!(allowed.take_write(&target).unwrap());
         assert!(!allowed.take_write(&target).unwrap(), "and only once");
+    }
+
+    #[test]
+    fn a_remembered_grant_needs_a_document_inside_not_only_its_name() {
+        let dir = std::env::temp_dir().join(format!("pagewise-grant-sniff-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let dir = std::fs::canonicalize(&dir).unwrap();
+        let pdf = dir.join("report.pdf");
+        let allowed = AllowedPaths::default();
+        allowed.persisted.lock().unwrap().push(pdf.clone());
+
+        std::fs::write(&pdf, b"%PDF-1.7\n1 0 obj\n<<>>\nendobj\n%%EOF\n").unwrap();
+        assert!(
+            allowed.can_read(&pdf).unwrap(),
+            "a remembered PDF still opens"
+        );
+
+        std::fs::write(&pdf, b"ssh-rsa AAAA... secrets\n").unwrap();
+        assert!(
+            !allowed.can_read(&pdf).unwrap(),
+            "the name alone is not enough"
+        );
+
+        // A PDF saved without an extension is known by its content, as before.
+        let bare = dir.join("scan");
+        std::fs::write(&bare, b"%PDF-1.4\n%%EOF\n").unwrap();
+        allowed.persisted.lock().unwrap().push(bare.clone());
+        assert!(allowed.can_read(&bare).unwrap());
+        // Not remembered: no.
+        assert!(!allowed.can_read(&dir.join("other.pdf")).unwrap());
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn only_a_saved_file_or_a_granted_document_can_be_revealed() {
+        let allowed = AllowedPaths::default();
+        let target = PathBuf::from("/out/notes.md");
+        allowed.write_targets.lock().unwrap().insert(target.clone());
+        assert!(
+            !allowed.can_reveal(&target).unwrap(),
+            "chosen, not yet written"
+        );
+        assert!(allowed.take_write(&target).unwrap());
+        assert!(allowed.can_reveal(&target).unwrap(), "written by the app");
+        assert!(!allowed.can_reveal(Path::new("/etc/passwd")).unwrap());
+        assert!(
+            !allowed.can_read(&target).unwrap(),
+            "revealable is not readable"
+        );
     }
 
     #[test]
