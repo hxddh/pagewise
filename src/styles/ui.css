@@ -460,7 +460,7 @@
 /* One segmented control: tabs, and the settings that have a few answers. */
 .segmented{display:flex;min-width:0;padding:2px;border-radius:var(--radius);background:var(--bg-hover);}
 .segment {
-  flex: 1;
+  flex: 1 0 auto;
   display: inline-flex;
   align-items: center;
   justify-content: center;

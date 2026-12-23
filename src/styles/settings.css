@@ -284,7 +284,7 @@
 }
 
 .settings-row > .segmented {
-  flex: 0 1 auto;
+  flex: 0 0 auto;
 }
 
 /* Rows are told apart by a line, not by a box around each group (49.0). */
