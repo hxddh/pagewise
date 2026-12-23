@@ -7,6 +7,7 @@ import type { LoadedDocument } from "../../lib/types";
 const measured: number[][] = [];
 /** Per-page heights the fake measurer reports. Default: every page is Letter. */
 let heightFor: (page: number) => number = () => 792;
+let widthFor: (page: number) => number = () => 612;
 /**
  * Answers held back until the test releases them.
  *
@@ -33,7 +34,7 @@ vi.mock("../../lib/pdf", () => ({
   ) => {
     measured.push([...pages]);
     const answer = () =>
-      onMeasured(pages.map((page) => ({ page, size: { width: 612, height: heightFor(page) } })));
+      onMeasured(pages.map((page) => ({ page, size: { width: widthFor(page), height: heightFor(page) } })));
     if (deferred) deferred.push(answer);
     else answer();
     return Promise.resolve();
@@ -68,6 +69,7 @@ function doc(totalPages: number): LoadedDocument {
 beforeEach(() => {
   measured.length = 0;
   heightFor = () => 792;
+  widthFor = () => 612;
   deferred = null;
   globalThis.ResizeObserver = class {
     observe() {}
@@ -417,5 +419,66 @@ describe("hot-reload (30.1)", () => {
     heightFor = () => 400;
     rerender(<PageScroller doc={{ ...doc(3), stamp: "b" }} {...props} />);
     await waitFor(() => expect(measured.slice(before).flat()).toContain(1));
+  });
+});
+
+describe("two pages side by side (48.0)", () => {
+  function Paired() {
+    const [page, setPage] = useState(3);
+    const [zoom, setZoom] = useState<number | "two-page">("two-page");
+    return (
+      <>
+        <output>{page}</output>
+        <PageScroller doc={doc(10)} page={page} onPageChange={setPage} zoom={zoom} quality="crisp" onPinchZoom={(z) => setZoom(z)} />
+      </>
+    );
+  }
+
+  it("keeps the whole of the next row mounted", async () => {
+    const { container } = render(<Paired />);
+    await frame();
+    const pages = mountedPages(container);
+    expect(pages).toContain(5);
+    expect(pages).toContain(6);
+    expect(pages).toContain(1);
+  });
+
+  it("zooms into the page under the fingers", async () => {
+    const { container } = render(<Paired />);
+    await frame();
+    const slot = container.querySelector('.pdf-page-slot[data-page="4"]')!;
+    act(() => {
+      fireEvent(slot, new WheelEvent("wheel", { ctrlKey: true, deltaY: -20, clientX: 600, clientY: 200, bubbles: true, cancelable: true }));
+    });
+    await frame();
+    expect(container.querySelector("output")!.textContent).toBe("4");
+  });
+});
+
+describe("a target across pages of different widths (48.0)", () => {
+  // Page 1 is 900 wide and page 2 is 1800: both show, so the column is 1800 wide
+  // and page 1 starts 450 into it.
+  function open(scrollLeft: number, leftFraction: number) {
+    widthFor = (page) => (page === 1 ? 900 : 1800);
+    heightFor = () => 400;
+    const props = { doc: doc(2), page: 1, onPageChange: () => {}, zoom: 1, onZoomChange: () => {} };
+    const view = render(<PageScroller {...(props as unknown as Parameters<typeof PageScroller>[0])} />);
+    const node = view.container.querySelector<HTMLElement>(".pdf-scroller")!;
+    node.scrollLeft = scrollLeft;
+    const scrollTarget = { page: 1, topFraction: 0.1, heightFraction: 0.05, leftFraction, widthFraction: 0.05, nonce: 1 };
+    view.rerender(<PageScroller {...({ ...props, scrollTarget } as unknown as Parameters<typeof PageScroller>[0])} />);
+    return { node, column: view.container.querySelector<HTMLElement>(".pdf-scroller-column")! };
+  }
+
+  it("leaves a target that shows where it is", () => {
+    const { node, column } = open(1000, 0.9);
+    expect(column.style.minWidth).toBe("1800px");
+    expect(node.scrollLeft).toBe(1000);
+  });
+
+  it("brings one that does not show to the middle", () => {
+    const { node } = open(0, 0.9);
+    const left = 450 + 0.9 * 900;
+    expect(Math.abs(node.scrollLeft + VIEWPORT_W / 2 - (left + 22.5))).toBeLessThan(40);
   });
 });

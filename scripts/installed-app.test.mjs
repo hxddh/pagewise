@@ -1,0 +1,61 @@
+import { deflateSync } from "node:zlib";
+import { describe, expect, it } from "vitest";
+import { decodePng, fixturePdf, markShare } from "./installed-app.mjs";
+
+const chunk = (type, body) => {
+  const out = Buffer.alloc(body.length + 12);
+  out.writeUInt32BE(body.length, 0);
+  out.write(type, 4, "latin1");
+  body.copy(out, 8);
+  return out;
+};
+
+/** A PNG whose rows use every filter in turn. */
+function png(width, height, at) {
+  const rows = [];
+  const px = (x, y) => (x < 0 || y < 0 ? [0, 0, 0] : at(x, y));
+  const paeth = (a, b, c) => {
+    const p = a + b - c;
+    const [pa, pb, pc] = [p - a, p - b, p - c].map(Math.abs);
+    return pa <= pb && pa <= pc ? a : pb <= pc ? b : c;
+  };
+  for (let y = 0; y < height; y++) {
+    const f = y % 5;
+    const row = [f];
+    for (let x = 0; x < width; x++) {
+      for (let c = 0; c < 3; c++) {
+        const [l, u, d] = [px(x - 1, y)[c], px(x, y - 1)[c], px(x - 1, y - 1)[c]];
+        row.push((px(x, y)[c] - [0, l, u, (l + u) >> 1, paeth(l, u, d)][f]) & 255);
+      }
+    }
+    rows.push(Buffer.from(row));
+  }
+  const header = Buffer.alloc(13);
+  header.writeUInt32BE(width, 0);
+  header.writeUInt32BE(height, 4);
+  header.set([8, 2, 0, 0, 0], 8);
+  return Buffer.concat([Buffer.alloc(8), chunk("IHDR", header), chunk("IDAT", deflateSync(Buffer.concat(rows))), chunk("IEND", Buffer.alloc(0))]);
+}
+
+describe("the installed-app check (48.0)", () => {
+  it("reads a screenshot's pixels through every PNG filter", () => {
+    const at = (x, y) => [(x * 37 + y * 11) & 255, (x * y * 7) & 255, (200 - x * 3 + y) & 255];
+    const { pixels } = decodePng(png(13, 11, at));
+    for (let y = 0; y < 11; y++) for (let x = 0; x < 13; x++) expect([...pixels.subarray((y * 13 + x) * 3, (y * 13 + x) * 3 + 3)]).toEqual(at(x, y));
+  });
+
+  it("finds the document's colour, and not in a screen that has none", () => {
+    const page = png(10, 10, (x, y) => (x < 3 && y < 5 ? [217, 13, 153] : [24, 24, 27]));
+    expect(markShare(decodePng(page))).toBe(0.15);
+    // The app's own blues, reds and white, and a runner's desktop.
+    const palette = [[255, 255, 255], [37, 99, 235], [220, 38, 38], [0, 120, 215], [16, 124, 16], [128, 60, 200]];
+    expect(markShare(decodePng(png(6, 1, (x) => palette[x])))).toBe(0);
+  });
+
+  it("writes a PDF whose cross-reference table points at its objects", () => {
+    const pdf = fixturePdf().toString("latin1");
+    const offsets = [...pdf.matchAll(/^(\d{10}) 00000 n $/gm)].map((m) => Number(m[1]));
+    offsets.forEach((o, i) => expect(pdf.slice(o, o + 7)).toBe(`${i + 1} 0 obj`));
+    expect(Number(pdf.match(/startxref\n(\d+)/)[1])).toBe(pdf.indexOf("xref\n0 6"));
+  });
+});

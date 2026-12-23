@@ -21,6 +21,7 @@
     "notFound": "Model or endpoint not found — verify base URL and model name.",
     "rateLimited": "Rate limited — try again shortly.",
     "networkError": "Network error — check your connection. Using Ollama? Make sure it is running.",
+    "localRefused": "You did not allow PageWise to contact this address. Try again in half a minute to be asked once more.",
     "localServerUnreachable": "Could not reach the local model server — is Ollama running?",
     "insufficientBalance": "Your {{provider}} account is out of credit — top up your balance at {{provider}}, then try again.",
     "insufficientBalanceGeneric": "Your provider account is out of credit — top up your balance with the provider, then try again.",
@@ -65,6 +66,7 @@
     },
     "fitWidth": "Fit width",
     "fitPage": "Fit page",
+    "twoPage": "Two pages",
     "zoom100": "100%",
     "zoom125": "125%",
     "zoom150": "150%",
@@ -734,6 +736,7 @@
     "alreadyKept": "This annotation is already in the record"
   },
   "cite": {
+    "unsettled": "The passage does not state {{numbers}} as such; it may be worked out from it.",
     "notInDocument": "The assistant says the document does not contain this",
     "keepVerified": "Keep the verified sentences ({{count}})",
     "keptVerified": "Kept {{count}} verified sentence in the record",

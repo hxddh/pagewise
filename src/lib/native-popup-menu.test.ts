@@ -52,7 +52,7 @@ afterEach(() => {
   vi.unstubAllGlobals();
 });
 
-describe("when the menu's items are released (47.0.1, review §3.1-4)", () => {
+describe("when the menu's items are released (47.1.0, review §3.1-4)", () => {
   const platform = (p: string) => vi.stubGlobal("navigator", { platform: p, userAgent: p });
   const flush = () => vi.advanceTimersByTimeAsync(0);
 

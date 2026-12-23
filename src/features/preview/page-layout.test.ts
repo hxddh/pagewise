@@ -1,5 +1,7 @@
 import { describe, expect, it } from "vitest";
 import {
+  frameAround,
+  scrollLeftForBox,
   FIT_WIDTH_MAX_PAGE_WIDTH,
   FRAME_PADDING,
   MARGIN_COLUMN_WIDTH,
@@ -372,5 +374,21 @@ describe("fitPageScale and offsetForPageRect", () => {
     const scrolled = offsetForPageRect(l, 1, 0.9, 0.04, 800, 0);
     expect(scrolled).not.toBeNull();
     expect(scrolled!).toBeGreaterThan(800);
+  });
+});
+
+describe("bringing a box into view across the page (48.0)", () => {
+  it("leaves the scroll alone when the box shows, and centres one that does not", () => {
+    expect(scrollLeftForBox(100, 200, 800, 0)).toBeNull();
+    expect(scrollLeftForBox(984, 220, 800, 0)).toBe(694);
+    expect(scrollLeftForBox(300, 1200, 800, 900)).toBe(276);
+  });
+
+  it("frames all of a quote's lines", () => {
+    expect(frameAround([])).toBeNull();
+    const f = frameAround([{ left: 0.5, top: 0.1, width: 0.4, height: 0.02 }, { left: 0.1, top: 0.12, width: 0.3, height: 0.02 }])!;
+    expect([f.leftFraction, f.topFraction]).toEqual([0.1, 0.1]);
+    expect(f.widthFraction).toBeCloseTo(0.8);
+    expect(f.heightFraction).toBeCloseTo(0.04);
   });
 });

@@ -90,16 +90,18 @@ pub async fn app_update_download(app: tauri::AppHandle, version: String) -> Resu
     }
 }
 
-/// Install the release `app_update_download` staged and restart into it.
-/// The app calls this only once its work is saved (exit-flush.ts).
+/// Install the release `app_update_download` staged. The app calls this only
+/// once its work is saved (exit-flush.ts), as on Windows the installer ends
+/// the process; elsewhere the app saves again and calls `app_update_restart`,
+/// since the reader may have worked on behind the password prompt.
 ///
-/// Async, the install on a blocking thread (47.0.1): it was a sync command, so
+/// Async, the install on a blocking thread (47.1.0): it was a sync command, so
 /// it ran on the main thread, and on Linux the .deb install waits on a
 /// pkexec/zenity password prompt — the window stopped answering behind it.
 /// A failed install (a cancelled prompt, say) puts the download back, so a
 /// second try does not need a second download.
 #[tauri::command]
-pub async fn app_update_install(app: tauri::AppHandle) -> Result<(), String> {
+pub async fn app_update_install() -> Result<(), String> {
     #[cfg(any(windows, target_os = "linux"))]
     {
         tauri::async_runtime::spawn_blocking(|| {
@@ -108,14 +110,18 @@ pub async fn app_update_install(app: tauri::AppHandle) -> Result<(), String> {
             })
         })
         .await
-        .map_err(|e| format!("Task join failed: {e}"))??;
-        app.restart();
+        .map_err(|e| format!("Task join failed: {e}"))?
     }
     #[cfg(not(any(windows, target_os = "linux")))]
     {
-        let _ = app;
         Err("This platform updates from the release page".into())
     }
+}
+
+/// Restart into the release `app_update_install` put in place.
+#[tauri::command]
+pub fn app_update_restart(app: tauri::AppHandle) {
+    app.restart();
 }
 
 /// Take what is staged in `slot` and install it; on failure put it back,
@@ -159,17 +165,17 @@ mod tests {
 
     #[test]
     fn a_failed_install_keeps_the_download_for_another_try() {
-        let slot = std::sync::Mutex::new(Some(("47.0.1", vec![1u8, 2, 3])));
+        let slot = std::sync::Mutex::new(Some(("47.1.0", vec![1u8, 2, 3])));
         let err = install_staged(&slot, |_| Err("cancelled".into())).unwrap_err();
         assert_eq!(err, "cancelled");
         assert_eq!(
             slot.lock().unwrap().as_ref().unwrap().0,
-            "47.0.1",
+            "47.1.0",
             "put back"
         );
         // A success consumes it; nothing staged is an error.
         install_staged(&slot, |(v, bytes)| {
-            assert_eq!((*v, bytes.len()), ("47.0.1", 3));
+            assert_eq!((*v, bytes.len()), ("47.1.0", 3));
             Ok(())
         })
         .unwrap();

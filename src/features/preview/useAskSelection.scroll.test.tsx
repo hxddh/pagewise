@@ -115,3 +115,25 @@ describe("useAskSelection while the document scrolls", () => {
     expect(sel.rect.left - sel.pageBox.left).toBe(20);
   });
 });
+
+describe("two pages side by side (48.0)", () => {
+  it("gives a selection on the right-hand page to that page", async () => {
+    const container = document.createElement("div");
+    document.body.appendChild(container);
+    const left = buildPage(container);
+    left.slot.dataset.page = "2";
+    const right = buildPage(container);
+    const at = (x: number) => () =>
+      ({ left: x, top: pageTop, width: 600, height: 800, right: x + 600, bottom: pageTop + 800 }) as DOMRect;
+    left.slot.getBoundingClientRect = at(-580);
+    right.slot.getBoundingClientRect = at(40);
+    stubSelection(right.text);
+    const { result } = renderHook(() => useAskSelection(useRef<HTMLElement | null>(container)));
+    act(() => {
+      document.dispatchEvent(new Event("selectionchange"));
+    });
+    await frame();
+    expect(result.current[0]?.page).toBe(3);
+    expect(result.current[0]?.pageBox?.left).toBe(40);
+  });
+});

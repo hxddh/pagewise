@@ -13,6 +13,8 @@
     "isolatedModules": true,
     "noEmit": true,
     "jsx": "react-jsx",
+    /* The app runs in a webview: no Node globals from @types/node (eval/ asks for them itself). */
+    "types": [],
 
     /* Linting */
     "strict": true,

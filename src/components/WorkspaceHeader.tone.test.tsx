@@ -50,9 +50,9 @@ describe("the page tone in the zoom menu (47.0)", () => {
     );
     fireEvent.click(view.getByText("100%"));
     const items = view.getAllByRole("menuitemradio");
-    // Six sizes, then White, Warm, Dim.
-    expect(items).toHaveLength(9);
-    const tones = items.slice(6);
+    // Seven sizes, then White, Warm, Dim.
+    expect(items).toHaveLength(10);
+    const tones = items.slice(7);
     expect(tones.map((i) => i.textContent)).toEqual([
       "preview.pageToneOption(settings.pageToneWhite)",
       "preview.pageToneOption(settings.pageToneWarm)",

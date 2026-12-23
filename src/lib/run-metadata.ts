@@ -51,6 +51,9 @@ let runOpeningPages: number[] = [];
 export function noteOpeningPages(pages: readonly number[]): void {
   runOpeningPages = [...pages];
 }
+export function openingPages(): readonly number[] {
+  return runOpeningPages;
+}
 
 /** Notes the app itself has about this run (39.0), shown with the SDK's warnings. */
 let runNotes: string[] = [];

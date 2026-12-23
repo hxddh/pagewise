@@ -11,6 +11,7 @@ import { claimBefore, coCitationsBefore } from "./answer-tables";
 export {
   CITATION_CHECK_ID,
   CITATION_MISSING_ID,
+  CITATION_UNREAD_ID,
   isCitationCheckMessage,
   isMissingCitationCheckMessage,
   applyCitationFixes,
@@ -52,6 +53,11 @@ export interface CitationProblem {
  */
 const REFUSAL_ANSWER_RE =
   /(?:does\s+not\s+(?:mention|state|specify|contain|include|address|provide|discuss)|not\s+(?:mentioned|stated|specified|found|included|addressed|provided|present)\s+in\s+(?:the\s+)?(?:document|text|pdf|contract|file)|no\s+(?:mention|information|record|provision|clause)\s+(?:of|about|regarding|in\s+the)|cannot\s+be\s+found\s+in\s+the\s+document|文中未提及|文档(?:中)?未(?:提及|说明|规定|包含|列出|记载)|没有(?:提及|提到|说明|规定|包含|找到)|未在(?:文档|合同|原文)中(?:提及|出现|找到|规定)|并未(?:提及|提到|规定|说明))/i;
+
+/** Whether the answer says, in words, that the document does not have it. */
+export function saysNotInDocument(answer: string): boolean {
+  return REFUSAL_ANSWER_RE.test(answer);
+}
 
 /**
  * Whether `answer` is a substantive factual answer that omitted inline citations

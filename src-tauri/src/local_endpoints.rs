@@ -1,5 +1,5 @@
 //! Model endpoints on this computer or the local network, as the reader
-//! approved them (47.0.1).
+//! approved them (47.1.0).
 //!
 //! `model_proxy` sends a request wherever the connection's `baseURL` in
 //! `models.json` points, and the webview writes `models.json`. So a script in
@@ -25,8 +25,7 @@
 
 use std::net::IpAddr;
 use std::path::PathBuf;
-use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::{LazyLock, Mutex};
+use std::sync::{LazyLock, Mutex, Once};
 use std::time::{Duration, Instant};
 
 use tauri::{AppHandle, Manager};
@@ -40,7 +39,7 @@ const DENIAL_HOLD: Duration = Duration::from_secs(30);
 
 /// Approved origins, `scheme://host:port` as `model_proxy::origin_of` writes them.
 static APPROVED: LazyLock<Mutex<Vec<String>>> = LazyLock::new(|| Mutex::new(Vec::new()));
-static LOADED: AtomicBool = AtomicBool::new(false);
+static LOADED: Once = Once::new();
 /// Recent refusals, by origin.
 static DENIED: LazyLock<Mutex<Vec<(String, Instant)>>> = LazyLock::new(|| Mutex::new(Vec::new()));
 /// One dialog at a time: requests that arrive while one is up wait for its answer.
@@ -131,8 +130,13 @@ pub(crate) fn decide(origin: &str, now: Instant) -> Decision {
 
 /// Whether `origin` may be contacted: approved already, or approved now by
 /// `ask` (which is the dialog in the app). One question at a time; whoever
-/// waited behind it gets its answer without a second dialog.
-pub(crate) fn ensure_approved(origin: &str, ask: impl FnOnce(&str) -> bool) -> bool {
+/// waited behind it gets its answer without a second dialog. A request given
+/// up on while it waited (`wanted`) asks nothing, and its silence is no refusal.
+pub(crate) fn ensure_approved(
+    origin: &str,
+    wanted: impl FnOnce() -> bool,
+    ask: impl FnOnce(&str) -> bool,
+) -> bool {
     if decide(origin, Instant::now()) == Decision::Send {
         return true;
     }
@@ -140,6 +144,7 @@ pub(crate) fn ensure_approved(origin: &str, ask: impl FnOnce(&str) -> bool) -> b
     match decide(origin, Instant::now()) {
         Decision::Send => true,
         Decision::Refuse => false,
+        Decision::Ask if !wanted() => false,
         Decision::Ask => {
             if ask(origin) {
                 remember(origin);
@@ -166,19 +171,20 @@ fn parse_list(bytes: &[u8]) -> Vec<String> {
         .collect()
 }
 
-/// Read the approvals back, once per launch.
+/// Read the approvals back, once per launch. A request that arrives while
+/// another is reading waits for it (`Once`): seen as loaded before it was, the
+/// list was empty and an approved address was asked about again.
 pub(crate) fn load_once(app: &AppHandle) {
-    if LOADED.swap(true, Ordering::SeqCst) {
-        return;
-    }
-    let Some(file) = list_path(app) else {
-        return;
-    };
-    if let Ok(bytes) = std::fs::read(file) {
-        for origin in parse_list(&bytes) {
-            remember(&origin);
+    LOADED.call_once(|| {
+        let Some(file) = list_path(app) else {
+            return;
+        };
+        if let Ok(bytes) = std::fs::read(file) {
+            for origin in parse_list(&bytes) {
+                remember(&origin);
+            }
         }
-    }
+    });
 }
 
 fn persist(app: &AppHandle) {
@@ -219,12 +225,12 @@ fn dialog_text(origin: &str, chinese: bool) -> (String, &'static str, &'static s
     }
 }
 
-/// Whether a locale preference (and, for "system", the environment) is Chinese.
-fn prefers_chinese(pref: Option<&str>, env_lang: Option<&str>) -> bool {
+/// Whether a locale preference (and, for "system", the system's language) is Chinese.
+fn prefers_chinese(pref: Option<&str>, system: Option<&str>) -> bool {
     match pref {
         Some("zh-CN") => true,
         Some("en") => false,
-        _ => env_lang.is_some_and(|l| l.to_ascii_lowercase().starts_with("zh")),
+        _ => system.is_some_and(|l| l.to_ascii_lowercase().starts_with("zh")),
     }
 }
 
@@ -236,10 +242,9 @@ fn reader_prefers_chinese(app: &AppHandle) -> bool {
         .and_then(|d| std::fs::read(d.join("preferences.json")).ok())
         .and_then(|b| serde_json::from_slice::<serde_json::Value>(&b).ok())
         .and_then(|v| v.get("app")?.get("locale")?.as_str().map(str::to_string));
-    let env_lang = ["LC_ALL", "LC_MESSAGES", "LANG"]
-        .iter()
-        .find_map(|n| std::env::var(n).ok().filter(|v| !v.is_empty()));
-    prefers_chinese(pref.as_deref(), env_lang.as_deref())
+    // The system's own setting: an app started from the Finder or the Start
+    // menu has no `LANG`.
+    prefers_chinese(pref.as_deref(), sys_locale::get_locale().as_deref())
 }
 
 /// Ask the reader in a native dialog, and keep a yes. Blocking: call it off
@@ -335,14 +340,22 @@ mod tests {
     fn the_reader_is_asked_once_per_origin_and_a_yes_is_kept() {
         let origin = "http://127.0.0.1:41001";
         let mut asked = 0;
-        assert!(ensure_approved(origin, |_| {
-            asked += 1;
-            true
-        }));
-        assert!(ensure_approved(origin, |_| {
-            asked += 1;
-            false
-        }));
+        assert!(ensure_approved(
+            origin,
+            || true,
+            |_| {
+                asked += 1;
+                true
+            }
+        ));
+        assert!(ensure_approved(
+            origin,
+            || true,
+            |_| {
+                asked += 1;
+                false
+            }
+        ));
         assert_eq!(asked, 1, "approved once, not asked again");
         assert_eq!(decide(origin, Instant::now()), Decision::Send);
         // Another port is another origin.
@@ -355,12 +368,16 @@ mod tests {
     #[test]
     fn a_no_refuses_a_burst_then_asks_again() {
         let origin = "http://192.168.77.1:41003";
-        assert!(!ensure_approved(origin, |_| false));
+        assert!(!ensure_approved(origin, || true, |_| false));
         let mut asked = false;
-        assert!(!ensure_approved(origin, |_| {
-            asked = true;
-            true
-        }));
+        assert!(!ensure_approved(
+            origin,
+            || true,
+            |_| {
+                asked = true;
+                true
+            }
+        ));
         assert!(!asked, "a burst behind a no is not asked again");
         let later = Instant::now() + DENIAL_HOLD + Duration::from_secs(1);
         assert_eq!(decide(origin, later), Decision::Ask);

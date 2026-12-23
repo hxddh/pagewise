@@ -3,6 +3,7 @@ import type { UIMessage } from "ai";
 import { keepAnswer, keepPagesFor } from "../../lib/keep-answer";
 import { keptFromMessage, subscribeFindings } from "../../lib/finding-store";
 import { useI18n } from "../../i18n";
+import { hideWhileReadingOn } from "./hide-while-reading";
 import { isImeComposing } from "../../lib/ime";
 import { Markdown, PageRefContext } from "../../components/Markdown";
 import { Button } from "../../components/ui/Button";
@@ -98,6 +99,17 @@ export function MarginAsk({ ask, path, totalPages, onJump, onOpenAiSettings, onR
       wrap.style.removeProperty("--margin-ask-clearance");
     };
   }, []);
+
+  // Out of the way while the reader reads on (48.0): it goes as the page is
+  // scrolled down and is back once the scroll stops, turns, or the pointer comes
+  // near. Never while it holds something: a draft, a run, an answer, an error.
+  const holds = ask.busy || !!ask.draft.trim() || !!reply || !!ask.errorMessage;
+  useEffect(() => {
+    const stack = stackRef.current;
+    const wrap = stack?.closest<HTMLElement>(".preview-canvas-wrap");
+    if (!stack || !wrap || holds) return;
+    return hideWhileReadingOn(wrap, stack);
+  }, [holds]);
 
   return (
     <div ref={stackRef} className="margin-ask-stack" onClick={(e) => e.stopPropagation()}>

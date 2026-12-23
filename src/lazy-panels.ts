@@ -1,3 +1,4 @@
+import { afterFirstPaint } from "./lib/after-first-paint";
 import { preloadable } from "./lib/preloadable";
 import { loadDocumentRuntime } from "./session/runtime";
 
@@ -14,19 +15,14 @@ export const ChatPanel = preloadable(() => import("./pages/ChatPanel").then((m) 
 export const Workspace = preloadable(() => import("./components/Workspace").then((m) => m.Workspace));
 
 /**
- * Fetch them, and the document runtime, once the app is idle after boot, so
- * the first open renders them directly and waits on no chunk (47.0).
+ * Fetch them, and the document runtime, right after the first frame, so the
+ * first open renders them directly and waits on no chunk (47.0, 48.0). The
+ * assistant's panel last: the page is what the reader opened the file for.
  */
 export function warmPanels(): void {
-  const run = () => {
-    void Workspace.preload().catch(() => {});
-    void PreviewPane.preload().catch(() => {});
-    void ChatPanel.preload().catch(() => {});
-    void loadDocumentRuntime().catch(() => {});
-  };
-  if (typeof globalThis.requestIdleCallback === "function") {
-    globalThis.requestIdleCallback(run, { timeout: 1500 });
-  } else {
-    globalThis.setTimeout(run, 300);
-  }
+  afterFirstPaint(() => {
+    void Promise.allSettled([Workspace.preload(), PreviewPane.preload(), loadDocumentRuntime()]).then(() =>
+      ChatPanel.preload().catch(() => {}),
+    );
+  });
 }

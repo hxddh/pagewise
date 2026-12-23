@@ -18,13 +18,15 @@ function snippetAround(text: string, index: number, matchLen: number, radius = 8
 }
 
 /**
- * A hyphen that ends a line, and the break after it: `im-\nprove`. Only an actual line
- * break (v47 review §3.3-2): "pre- and post-war" is a suspended hyphen, and joining it
- * across the space made "preand", so "pre and post" found nothing.
+ * A hyphen that ends a line, and the break after it: `im-\nprove`. The extractor writes a
+ * line break inside a paragraph as a space, so `de- fendant` is one word too (v47.1 review
+ * §2.2) — unless what follows is a conjunction: "pre- and post-war" is a suspended hyphen,
+ * and joining it made "preand", so "pre and post" found nothing (v47 review §3.3-2).
  */
-const LINE_WRAP_HYPHEN_STICKY = /[-\u2010\u2011][^\S\r\n]*\r?\n\s*/uy;
-/** A suspended hyphen: after a letter, before a space on the same line or the end of the text. */
-const SUSPENDED_HYPHEN_STICKY = /[-\u2010\u2011](?=[^\S\r\n]|$)/uy;
+const LINE_WRAP_HYPHEN_STICKY =
+  /[-\u2010\u2011]\s+(?!(?:and|or|nor|to|und|oder|bis|et|ou|y|o|e|en|of)(?!\p{L}))/iuy;
+/** A suspended hyphen: after a letter, before a space or the end of the text. */
+const SUSPENDED_HYPHEN_STICKY = /[-\u2010\u2011](?=\s|$)/uy;
 
 /**
  * Heads the text read inside a page's figures, after the page's own text (v31 A4).
@@ -37,7 +39,7 @@ const CJK_CHAR = /[\u3040-\u30ff\u3400-\u4dbf\u4e00-\u9fff\uf900-\ufaff\uac00-\u
 /**
  * NFKC + lowercase fold with exact source UTF-16 index mapping:
  * - expands ligatures (`ﬁ` -> `fi`, `ﬂ` -> `fl`, `ﬀ` -> `ff`) and fullwidth ASCII,
- * - drops soft hyphens (`\u00AD`) and joins hyphenated line wraps (`im-\nprove`), only across a line break,
+ * - drops soft hyphens (`\u00AD`) and joins hyphenated line wraps (`im-\nprove`, `im- prove`),
  * - drops a suspended hyphen (`pre- and post-war` -> `pre and postwar`),
  * - omits whitespace between adjacent CJK characters so wrapped CJK phrases match seamlessly,
  * - collapses other runs of whitespace (including line breaks) into a single `" "`,
@@ -157,7 +159,9 @@ export function foldWithMap(text: string): { folded: string; map: Int32Array } {
     ) {
       LINE_WRAP_HYPHEN_STICKY.lastIndex = i;
       const m = LINE_WRAP_HYPHEN_STICKY.exec(text);
-      if (m && i + m[0].length < len && /\p{L}/u.test(text[i + m[0].length]!)) {
+      // A capital after a space opens a word of its own: "Section A- Payment terms" (48.0).
+      const next = m ? text[i + m[0].length] ?? "" : "";
+      if (m && /\p{L}/u.test(next) && (/\n/.test(m[0]) || !/\p{Lu}/u.test(next))) {
         i += m[0].length;
         continue;
       }

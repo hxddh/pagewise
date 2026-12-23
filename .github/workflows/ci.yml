@@ -365,3 +365,38 @@ jobs:
 
       - name: Performance budgets
         run: npm run perf
+
+  # The same opens against the last release, built here and timed in turn on
+  # this runner (48.0). The ceilings above have room for a slow machine, and
+  # 47.0 opened a document a quarter slower than 45.0 inside every one of them.
+  perf-against-last-release:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+
+      - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444 # v5.0.0
+        with:
+          node-version: "22"
+          cache: npm
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Install Chromium for Playwright
+        run: npx playwright install --with-deps chromium
+
+      - name: Point the probe at the browser Playwright installed
+        run: echo "PLAYWRIGHT_CHROMIUM_PATH=$(node -p 'require("playwright").chromium.executablePath()')" >> "$GITHUB_ENV"
+
+      - name: Build the last release and this commit
+        run: |
+          last=$(git ls-remote --tags --refs --sort=-v:refname origin 'v*' | head -n 1 | sed 's|.*refs/tags/||')
+          echo "last release: $last"
+          git fetch --depth 1 origin "refs/tags/$last:refs/tags/$last"
+          git worktree add --detach "$RUNNER_TEMP/last" "$last"
+          (cd "$RUNNER_TEMP/last" && npm ci && npm run prepare:pdfjs && npx vite build) &
+          (npm run prepare:pdfjs && npx vite build)
+          wait %1
+
+      - name: Open times against the last release
+        run: node scripts/perf-compare.mjs --runs 9 --gate 15 last="$RUNNER_TEMP/last/dist" this=dist

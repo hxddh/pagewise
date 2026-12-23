@@ -70,8 +70,8 @@ describe("WorkspaceHeader", () => {
     fireEvent.click(view.getByText("150%"));
     const presets = view.getAllByRole("menuitemradio");
     expect(presets[0]!.textContent).toMatch(/^preview\.fitWidth/);
-    // Fit width, fit page, four percentages; "Comfortable" folded into fit width.
-    expect(presets).toHaveLength(6);
+    // Fit width, fit page, two pages, four percentages; "Comfortable" folded into fit width.
+    expect(presets).toHaveLength(7);
     fireEvent.click(view.getByText("preview.fitPage"));
     expect(props.onZoomChange).toHaveBeenCalledWith("fit-page");
   });
@@ -205,7 +205,7 @@ describe("Not saved (24.0)", () => {
 });
 
 describe("the header after the rail (v34)", () => {
-  it("falls back to the webview's menu on the file name when the system's cannot show (47.0.1)", async () => {
+  it("falls back to the webview's menu on the file name when the system's cannot show (47.1.0)", async () => {
     const view = render(
       <WorkspaceChromeProvider value={{ slot: null, panelTab: "chat", setPanelTab: vi.fn() } as unknown as Parameters<typeof WorkspaceChromeProvider>[0]["value"]}>
         <WorkspaceHeader

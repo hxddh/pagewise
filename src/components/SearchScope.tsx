@@ -31,19 +31,3 @@ export function SearchScopeProvider({
 export function useSearchScope(): SearchScope | null {
   return useContext(SearchScopeContext);
 }
-
-/**
- * Put a turn of the conversation in front of the reader.
- *
- * The message list is rendered by the chat panel, but the overlay that points
- * at it is mounted by the preview pane, so the two cannot share a ref. The
- * rows already carry `data-message-id` (the panel's own Alt+Up/Down and the
- * record's reveal both use it); this is the same lookup from outside.
- */
-export function focusMessageRow(id: string): boolean {
-  const row = document.querySelector<HTMLElement>(`[data-message-id="${CSS.escape(id)}"]`);
-  if (!row) return false;
-  row.scrollIntoView({ block: "center" });
-  row.focus({ preventScroll: true });
-  return true;
-}

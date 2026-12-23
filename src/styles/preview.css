@@ -626,7 +626,7 @@
 /* A section overridden elsewhere (47.0): the document's own structure, so text
    in the secondary colour rather than a fourth ink. At the foot of the page's
    margin, lifted by its own height; a § in the 24px margin, words in the column.
-   Each listed page is its own button (47.0.1). */
+   Each listed page is its own button (47.1.0). */
 .override-chip {
   position: absolute;
   transform: translateY(-100%);
@@ -922,6 +922,15 @@
   align-items: stretch;
   gap: var(--space-xs);
   width: min(480px, calc(100% - 120px));
+  transition: opacity var(--transition), transform var(--transition);
+}
+
+/* Gone while the reader scrolls on (48.0, hide-while-reading.ts); focus reaches
+   it all the same, and brings it back. */
+.margin-ask-stack[data-away]:not(:focus-within) {
+  opacity: 0;
+  transform: translate(-50%, var(--space-md));
+  pointer-events: none;
 }
 
 .margin-ask-notice {
@@ -1055,7 +1064,7 @@
 }
 
 
-/* Where a right-click menu opens when the system's cannot (47.0.1): a point, not a box. */
+/* Where a right-click menu opens when the system's cannot (47.1.0): a point, not a box. */
 .popup-menu-anchor {
   position: fixed;
   width: 0;

@@ -79,7 +79,7 @@ describe("getting a release (46.0)", () => {
     expect(await getRelease(release)).toBe("done");
     unregister();
     expect(invoke).toHaveBeenCalledWith("app_update_download", { version: "46.1.0" });
-    expect(order.slice(1)).toEqual(["app_update_download", "flush:update", "app_update_install"]);
+    expect(order.slice(1)).toEqual(["app_update_download", "flush:update", "app_update_install", "flush:update", "app_update_restart"]);
     expect(openUrl).not.toHaveBeenCalled();
   });
 
@@ -89,6 +89,20 @@ describe("getting a release (46.0)", () => {
     expect(await getRelease(release)).toBe("unsaved");
     unregister();
     expect(invoke).not.toHaveBeenCalledWith("app_update_install");
+    expect(openUrl).not.toHaveBeenCalled();
+  });
+
+  it("does not restart over work done behind the password prompt that will not save, and only restarts next time", async () => {
+    const later = { ...release, version: "46.2.0" };
+    invoke.mockImplementation(async (cmd: string) => (cmd === "app_update_supported" ? true : undefined));
+    let saves = 0;
+    const unregister = registerExitFlush(async () => ++saves !== 2);
+    expect(await getRelease(later)).toBe("unsaved");
+    expect(invoke).not.toHaveBeenCalledWith("app_update_restart");
+    invoke.mockClear();
+    expect(await getRelease(later)).toBe("done");
+    unregister();
+    expect(invoke.mock.calls.map((c) => c[0])).toEqual(["app_update_restart"]);
     expect(openUrl).not.toHaveBeenCalled();
   });
 

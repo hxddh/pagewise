@@ -12,6 +12,8 @@
  * Everything goes through the proxy fetch (`fetch.ts`) and is cached for the
  * session per connection. Embedding-only models are left out of lists.
  */
+import { invokeCmd } from "../lib/invoke-cmd";
+import { isTauriRuntime } from "../lib/runtime";
 import { loadCatalogs, openaiCatalogEntry } from "./catalogs";
 import { modelFetch } from "./fetch";
 import { onConnectionInvalidated } from "./store";
@@ -83,6 +85,21 @@ export function ollamaApiRoot(baseURL: string): string {
 
 function root(connection: Pick<Connection, "baseURL">): string {
   return connection.baseURL.trim().replace(/\/+$/, "");
+}
+
+/**
+ * The reader's word on a local address, before a request with a time limit
+ * (v47.1 review §2.3): the limit used to run while the dialog was up, so a
+ * first Ollama setup timed out and a first question ran on default
+ * capabilities. Nothing to ask is the usual case and returns at once.
+ */
+async function endpointApproved(connection: Pick<Connection, "id">): Promise<void> {
+  if (!isTauriRuntime()) return;
+  try {
+    await invokeCmd("model_endpoint_approve", { connection: connection.id });
+  } catch (err) {
+    throw new TypeError(`Failed to fetch: ${err instanceof Error ? err.message : String(err)}`);
+  }
 }
 
 async function getJson(connection: Connection, url: string, init: RequestInit & { apiKey?: string } = {}): Promise<unknown> {
@@ -168,6 +185,7 @@ export async function listModels(
     if (inflight) return inflight;
   }
   const task = (async () => {
+    await endpointApproved(connection);
     const signal = timeoutSignal(PROBE_TIMEOUT_MS, opts.signal);
     let models: ListedModel[];
     if (connection.kind === "ollama") {
@@ -216,6 +234,7 @@ export async function fetchOllamaShow(connection: Connection, model: string, sig
   const key = showKey(connection.id, model);
   if (ollamaShow.has(key) && ollamaShow.get(key) !== null) return ollamaShow.get(key)!;
   try {
+    await endpointApproved(connection);
     const body = (await getJson(connection, `${ollamaApiRoot(connection.baseURL)}/api/show`, {
       method: "POST",
       headers: { "content-type": "application/json" },
@@ -239,6 +258,7 @@ export function cachedOllamaShow(connectionId: string, model: string): OllamaSho
 /** Ollama's `/api/ps` (the loaded models), asked again on every call; null when Ollama does not answer. */
 export async function fetchOllamaPs(connection: Connection, signal?: AbortSignal): Promise<OllamaPsEntry[] | null> {
   try {
+    await endpointApproved(connection);
     const body = (await getJson(connection, `${ollamaApiRoot(connection.baseURL)}/api/ps`, {
       signal: timeoutSignal(OLLAMA_PROBE_TIMEOUT_MS, signal),
     })) as { models?: unknown };

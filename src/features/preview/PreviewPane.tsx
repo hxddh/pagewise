@@ -1,3 +1,4 @@
+import { frameAround } from "./page-layout";
 import { openUrl } from "@tauri-apps/plugin-opener";
 import { ConfirmDialog } from "../../components/overlays/ConfirmDialog";
 import { Activity, memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
@@ -230,9 +231,6 @@ function PreviewPaneInner({
     reading?: boolean;
   } | null>(null);
   const markRevision = useMarkRevision(doc.path);
-  // Whether the margin column has anything to hold (39.0): only then does the page give up
-  // the column's width. Per document, not per page, so scrolling never moves the page sideways.
-  const marginHasCards = marginColumn && hasMarginCards(doc.path, notes, markRevision);
   // The section map, once the assistant has built one (38.0): each section's line under its outline entry.
   const sectionMap = useSyncExternalStore(subscribeSectionMaps, () => sectionMapFor(doc.path, doc.identity, doc.stamp ?? ""));
   // What the reader searched for when they jumped here, so the hit can be
@@ -275,6 +273,13 @@ function PreviewPaneInner({
     onToggleRegion: toggleRegion,
     onRestorePlace: handleRestorePlace,
   });
+
+  // Two pages side by side leave no room for the cards: each page's marks are
+  // dots in its own outer margin then, as they are beside an open panel (48.0).
+  const noteColumn = marginColumn && viewer.zoom !== "two-page";
+  // Whether the margin column has anything to hold (39.0): only then does the page give up
+  // the column's width. Per document, not per page, so scrolling never moves the page sideways.
+  const marginHasCards = noteColumn && hasMarginCards(doc.path, notes, markRevision);
 
   const jumpWithHistory = useCallback(
     (target: number) => {
@@ -338,6 +343,8 @@ function PreviewPaneInner({
         page: searchHit.page,
         topFraction: box.top,
         heightFraction: box.height,
+        leftFraction: box.left,
+        widthFraction: box.width,
         nonce: targetNonceRef.current,
       });
     },
@@ -350,14 +357,12 @@ function PreviewPaneInner({
     void getPageGeometry(doc.path, revealedCitation.page)
       .then((geometry) => {
         if (cancelled) return;
-        const boxes = revealedCitation.rects.map((r) => pdfRectToBox(r, geometry));
-        const top = Math.min(...boxes.map((b) => b.top));
-        const bottom = Math.max(...boxes.map((b) => b.top + b.height));
+        const frame = frameAround(revealedCitation.rects.map((r) => pdfRectToBox(r, geometry)));
+        if (!frame) return;
         targetNonceRef.current += 1;
         setScrollTarget({
           page: revealedCitation.page,
-          topFraction: top,
-          heightFraction: Math.max(0.02, bottom - top),
+          ...frame,
           nonce: targetNonceRef.current,
         });
       })
@@ -392,6 +397,8 @@ function PreviewPaneInner({
             page,
             topFraction: box.top,
             heightFraction: box.height,
+            leftFraction: box.left,
+            widthFraction: box.width,
             nonce: targetNonceRef.current,
           });
         }
@@ -402,22 +409,29 @@ function PreviewPaneInner({
     };
   }, [doc.path, page, selectedFindingId]);
 
+  // Once per selection (48.0): its page becoming current again, on the way back
+  // through the document, is reading and not another request to see the mark.
+  const revealedMarkRef = useRef<string | null>(null);
   useEffect(() => {
-    if (!selectedMarkId) return;
+    if (!selectedMarkId) {
+      revealedMarkRef.current = null;
+      return;
+    }
+    const key = `${doc.path}\0${selectedMarkId}`;
+    if (revealedMarkRef.current === key) return;
     const mark = getMarks(doc.path).find((m) => m.id === selectedMarkId);
     if (!mark || mark.page !== page || mark.rects.length === 0) return;
     let cancelled = false;
     void getPageGeometry(doc.path, mark.page)
       .then((geometry) => {
         if (cancelled) return;
-        const boxes = mark.rects.map((r) => topLeftRectToBox(r, geometry));
-        const top = Math.min(...boxes.map((b) => b.top));
-        const bottom = Math.max(...boxes.map((b) => b.top + b.height));
+        const frame = frameAround(mark.rects.map((r) => topLeftRectToBox(r, geometry)));
+        if (!frame) return;
+        revealedMarkRef.current = key;
         targetNonceRef.current += 1;
         setScrollTarget({
           page: mark.page,
-          topFraction: top,
-          heightFraction: Math.max(0.02, bottom - top),
+          ...frame,
           nonce: targetNonceRef.current,
         });
       })
@@ -969,7 +983,7 @@ function PreviewPaneInner({
           page={slotPage}
           box={box}
           revision={markRevision}
-          column={marginColumn}
+          column={noteColumn}
           citations={citations}
           notes={notes}
           totalPages={totalPages}
@@ -991,7 +1005,7 @@ function PreviewPaneInner({
           <OverrideChip
             overrides={sectionOverrides.get(slotPage)!}
             box={box}
-            column={marginColumn}
+            column={noteColumn}
             onJump={jumpWithHistory}
           />
         )}
@@ -1002,7 +1016,7 @@ function PreviewPaneInner({
       doc.path,
       doc.stamp,
       markRevision,
-      marginColumn,
+      noteColumn,
       citations,
       notes,
       totalPages,
@@ -1122,7 +1136,7 @@ function PreviewPaneInner({
           { id: "search", label: t("commands.searchDoc"), accelerator: "CmdOrCtrl+F", run: () => requestOpenDocSearch() },
         ];
     const at = { x: e.clientX, y: e.clientY };
-    // The system's menu, else the webview's (47.0.1): the right-click is already taken.
+    // The system's menu, else the webview's (47.1.0): the right-click is already taken.
     void popupMenu(items, at).then((shown) => {
       if (!shown) setFallbackMenu({ items, at });
     });
@@ -1240,6 +1254,7 @@ function PreviewPaneInner({
           <Activity mode={showOutline ? "hidden" : "visible"}>
             <ThumbnailSidebar
               path={doc.path}
+              stamp={doc.stamp}
               totalPages={doc.totalPages}
               currentPage={page}
               pageLabels={doc.pageLabels}

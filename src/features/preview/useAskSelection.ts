@@ -143,7 +143,12 @@ export function useAskSelection<T extends HTMLElement>(
       const byPage = new Map<number, PageSelectionSlice>();
       for (const r of allRects) {
         const cy = r.top + r.height / 2;
-        const owner = mountedSlots.find((s) => cy >= s.box.top - 2 && cy <= s.box.bottom + 2);
+        const cx = r.left + r.width / 2;
+        // Two pages can stand side by side (48.0): of those at this height, the nearest across.
+        const across = (b: DOMRect) => Math.max(b.left - cx, cx - b.right, 0);
+        const owner = mountedSlots
+          .filter((s) => cy >= s.box.top - 2 && cy <= s.box.bottom + 2)
+          .sort((a, b) => across(a.box) - across(b.box))[0];
         const p = owner ? owner.page : pageAttr;
         if (!Number.isInteger(p) || p < 1) continue;
         let entry = byPage.get(p);

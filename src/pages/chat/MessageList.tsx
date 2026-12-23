@@ -1,5 +1,5 @@
 import type { ReactNode, RefObject } from "react";
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { startTransition, useCallback, useEffect, useEffectEvent, useMemo, useState } from "react";
 import { ArrowDown } from "lucide-react";
 import type { UIMessage } from "ai";
 import { useI18n } from "../../i18n";
@@ -33,6 +33,8 @@ export interface MessageListProps {
   stickToBottomRef: RefObject<boolean>;
   /** Scroll to and focus this turn — a record entry pointing back at an answer. */
   reveal: { id: string; nonce: number } | null;
+  /** It has been shown: a list drawn again later must not go back to it. */
+  onRevealed?: () => void;
   /** Regenerate is available at all (an answer exists and a handler was given). */
   canRegenerate: boolean;
   onRegenerate: () => void;
@@ -52,10 +54,11 @@ export interface MessageListProps {
  */
 /**
  * Turns drawn first when a long conversation opens (46.0); the older ones
- * follow once the app is idle. Opening 100 turns drew every answer before the
- * panel showed anything, and the reader opens at the newest.
+ * follow in slices. Opening 100 turns drew every answer before the
+ * panel showed anything, and the reader opens at the newest. More than a tall
+ * panel shows; 24 until 48.0, whose drawing held the page itself back 120 ms.
  */
-export const FIRST_TURNS = 24;
+export const FIRST_TURNS = 10;
 
 export function MessageList({
   messages,
@@ -68,6 +71,7 @@ export function MessageList({
   listRef,
   stickToBottomRef,
   reveal,
+  onRevealed,
   canRegenerate,
   onRegenerate,
   onKeep,
@@ -87,13 +91,12 @@ export function MessageList({
   const drawFrom = drawn.all ? 0 : Math.max(0, messages.length - FIRST_TURNS);
   useEffect(() => {
     if (drawn.all) return;
-    const drawAll = () => setDrawn((d) => (d.head === headId ? { head: headId, all: true } : d));
-    if (typeof window.requestIdleCallback === "function") {
-      const id = window.requestIdleCallback(drawAll, { timeout: 600 });
-      return () => window.cancelIdleCallback(id);
-    }
-    const id = window.setTimeout(drawAll, 50);
-    return () => window.clearTimeout(id);
+    // A transition: the hundred answers are drawn in slices, and the page being
+    // painted, typing and scrolling go first — so it need not wait for idle.
+    const frame = requestAnimationFrame(() =>
+      startTransition(() => setDrawn((d) => (d.head === headId ? { head: headId, all: true } : d))),
+    );
+    return () => cancelAnimationFrame(frame);
   }, [drawn.all, headId]);
 
   const lastAssistant = useMemo(
@@ -142,8 +145,10 @@ export function MessageList({
   // the message list, is what the reveal waits on: with the list as a
   // dependency every new token replayed a reveal already done, pulling the
   // reader back from the answer they were reading (#242).
-  const revealUndrawn =
-    reveal !== null && !drawn.all && messages.findIndex((m) => m.id === reveal.id) < drawFrom;
+  // All of it is drawn first, not only down to that turn: the older ones arriving
+  // above it moved it off screen where the webview keeps no scroll anchor (48.0).
+  const revealUndrawn = reveal !== null && !drawn.all;
+  const revealed = useEffectEvent(() => onRevealed?.());
   useEffect(() => {
     if (!reveal) return;
     const id = reveal.id;
@@ -155,6 +160,7 @@ export function MessageList({
       const row = listRef.current?.querySelector<HTMLElement>(
         `[data-message-id="${CSS.escape(id)}"]`,
       );
+      revealed();
       if (!row) return;
       row.scrollIntoView({ block: "center" });
       row.focus({ preventScroll: true });

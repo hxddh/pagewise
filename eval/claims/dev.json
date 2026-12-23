@@ -1,0 +1,4420 @@
+[
+  {
+    "domain": "finance",
+    "lang": "en",
+    "passage": "Gross margin was 42.5%, an increase of 150 basis points from the prior year.",
+    "ok": [
+      "Gross margin increased 150 basis points.",
+      "Gross margin improved by 1.5 percentage points to 42.5%.",
+      "Gross margin was up 150 bps year over year."
+    ],
+    "bad": [
+      {
+        "claim": "Gross margin fell 150 basis points.",
+        "why": "direction"
+      },
+      {
+        "claim": "Gross margin increased 250 basis points.",
+        "why": "figure"
+      },
+      {
+        "claim": "Gross margin was 45.2%.",
+        "why": "figure"
+      }
+    ]
+  },
+  {
+    "domain": "finance",
+    "lang": "en",
+    "passage": "The Committee raised rates 25 basis points to 5.50%.",
+    "ok": [
+      "The Fed raised rates by 25 basis points.",
+      "Rates were lifted by a quarter point to 5.5%.",
+      "The policy rate now stands at 5.50% after a 25 bp hike."
+    ],
+    "bad": [
+      {
+        "claim": "The Committee cut rates by 25 basis points.",
+        "why": "direction"
+      },
+      {
+        "claim": "Rates rose to 5.75%.",
+        "why": "figure"
+      },
+      {
+        "claim": "The Committee raised rates by 25%.",
+        "why": "unit"
+      }
+    ]
+  },
+  {
+    "domain": "finance",
+    "lang": "en",
+    "passage": "Operating margin | 13.6% | 12.1% | +150 bps",
+    "ok": [
+      "Operating margin rose 150 bps to 13.6%.",
+      "Operating margin was 13.6%, up from 12.1%.",
+      "Operating margin widened by 1.5 percentage points."
+    ],
+    "bad": [
+      {
+        "claim": "Operating margin fell 150 bps.",
+        "why": "direction"
+      },
+      {
+        "claim": "Operating margin was 16.3%.",
+        "why": "figure"
+      }
+    ]
+  },
+  {
+    "domain": "finance",
+    "lang": "zh",
+    "passage": "毛利率同比上升150个基点。",
+    "ok": [
+      "毛利率提升150个基点。",
+      "毛利率提高了1.5个百分点。",
+      "毛利率较上年增加150个基点。"
+    ],
+    "bad": [
+      {
+        "claim": "毛利率下降150个基点。",
+        "why": "direction"
+      },
+      {
+        "claim": "毛利率提升105个基点。",
+        "why": "figure"
+      }
+    ]
+  },
+  {
+    "domain": "finance",
+    "lang": "zh",
+    "passage": "利率上调25个基点。",
+    "ok": [
+      "央行加息25个基点。",
+      "利率提高了0.25个百分点。"
+    ],
+    "bad": [
+      {
+        "claim": "利率下调25个基点。",
+        "why": "direction"
+      },
+      {
+        "claim": "央行加息50个基点。",
+        "why": "figure"
+      }
+    ]
+  },
+  {
+    "domain": "finance",
+    "lang": "en",
+    "passage": "Revenue fell to $10 million in 2023. In 2024 it reached $15 million.",
+    "ok": [
+      "Revenue rose from $10 million in 2023 to $15 million in 2024.",
+      "Revenue increased 50% in 2024.",
+      "Revenue in 2024 was $15 million.",
+      "Revenue grew by $5 million in 2024."
+    ],
+    "bad": [
+      {
+        "claim": "Revenue was $15 million in 2023.",
+        "why": "year"
+      },
+      {
+        "claim": "Revenue reached $15 billion in 2024.",
+        "why": "unit"
+      },
+      {
+        "claim": "Revenue grew to $18 million in 2024.",
+        "why": "figure"
+      }
+    ]
+  },
+  {
+    "domain": "finance",
+    "lang": "en",
+    "passage": "Consumer prices rose 3.2% in the 12 months to October, down from 3.7% in September.",
+    "ok": [
+      "Inflation fell to 3.2% in October.",
+      "Inflation eased from 3.7% to 3.2%.",
+      "Consumer prices were 3.2% higher than a year earlier."
+    ],
+    "bad": [
+      {
+        "claim": "Consumer prices fell 3.2% over the year.",
+        "why": "direction"
+      },
+      {
+        "claim": "Inflation was 2.3% in October.",
+        "why": "figure"
+      }
+    ]
+  },
+  {
+    "domain": "finance",
+    "lang": "zh",
+    "passage": "全年国内生产总值同比增长5.2%。",
+    "ok": [
+      "GDP增速回落至5.2%。",
+      "全年GDP增长5.2%。",
+      "国内生产总值增速为5.2%。"
+    ],
+    "bad": [
+      {
+        "claim": "全年国内生产总值同比下降5.2%。",
+        "why": "direction"
+      },
+      {
+        "claim": "全年GDP增长2.5%。",
+        "why": "figure"
+      }
+    ]
+  },
+  {
+    "domain": "finance",
+    "lang": "zh",
+    "passage": "营业收入同比增长8%，达到12.4亿元；净利润为1.86亿元。",
+    "ok": [
+      "营收增速下降到8%。",
+      "营业收入为12.4亿元，同比上升8%。",
+      "净利润1.86亿元，净利率约15%。",
+      "营业收入达到124000万元。"
+    ],
+    "bad": [
+      {
+        "claim": "营业收入同比下降8%。",
+        "why": "direction"
+      },
+      {
+        "claim": "营业收入为12.4万元。",
+        "why": "unit"
+      },
+      {
+        "claim": "净利润为1.68亿元。",
+        "why": "figure"
+      }
+    ]
+  },
+  {
+    "domain": "paper",
+    "lang": "en",
+    "passage": "The new index decreased latency by 40%, from 50 ms to 30 ms.",
+    "ok": [
+      "Latency improved by 40%.",
+      "Latency dropped 40% to 30 ms.",
+      "The new index cut latency from 50 ms to 30 ms.",
+      "Latency was reduced by 20 ms."
+    ],
+    "bad": [
+      {
+        "claim": "The new index increased latency by 40%.",
+        "why": "direction"
+      },
+      {
+        "claim": "Latency dropped to 30 seconds.",
+        "why": "unit"
+      },
+      {
+        "claim": "Latency dropped 60%.",
+        "why": "figure"
+      }
+    ]
+  },
+  {
+    "domain": "finance",
+    "lang": "en",
+    "passage": "Operating loss decreased by $5 million to $12 million.",
+    "ok": [
+      "Operating results improved by $5 million.",
+      "The operating loss narrowed to $12 million.",
+      "The operating loss was $12 million, $5 million smaller than before."
+    ],
+    "bad": [
+      {
+        "claim": "Operating loss widened by $5 million.",
+        "why": "direction"
+      },
+      {
+        "claim": "Operating profit was $12 million.",
+        "why": "direction"
+      },
+      {
+        "claim": "Operating loss decreased by $15 million.",
+        "why": "figure"
+      }
+    ]
+  },
+  {
+    "domain": "finance",
+    "lang": "en",
+    "passage": "Net income of $41 million includes a $3 million loss on disposal of a subsidiary.",
+    "ok": [
+      "Net income was reduced by $3 million.",
+      "Net income was $41 million, after a $3 million disposal loss.",
+      "Without the disposal loss, net income would have been $44 million."
+    ],
+    "bad": [
+      {
+        "claim": "Net loss was $41 million.",
+        "why": "direction"
+      },
+      {
+        "claim": "Net income was $14 million.",
+        "why": "figure"
+      }
+    ]
+  },
+  {
+    "domain": "paper",
+    "lang": "en",
+    "passage": "The region warmed 3°F over the last century.",
+    "ok": [
+      "Average temperatures rose 3°F.",
+      "The region is about 3 degrees Fahrenheit warmer than a century ago."
+    ],
+    "bad": [
+      {
+        "claim": "The region cooled 3°F over the last century.",
+        "why": "direction"
+      },
+      {
+        "claim": "The region warmed 3°C over the last century.",
+        "why": "unit"
+      },
+      {
+        "claim": "The region warmed 8°F.",
+        "why": "figure"
+      }
+    ]
+  },
+  {
+    "domain": "contract",
+    "lang": "en",
+    "passage": "The sum payable under this Agreement is ₹50,00,000.",
+    "ok": [
+      "The sum is ₹50 lakh.",
+      "The sum payable is ₹5 million.",
+      "The Agreement provides for payment of ₹50,00,000."
+    ],
+    "bad": [
+      {
+        "claim": "The sum is ₹50 crore.",
+        "why": "unit"
+      },
+      {
+        "claim": "The sum payable is ₹5 lakh.",
+        "why": "figure"
+      }
+    ]
+  },
+  {
+    "domain": "technical",
+    "lang": "en",
+    "passage": "The force was 20 millinewtons at a displacement of 1.5 mm.",
+    "ok": [
+      "The force was 20 mN.",
+      "At a displacement of 1.5 mm the force was 20 mN.",
+      "Displacement was 1.5 millimetres."
+    ],
+    "bad": [
+      {
+        "claim": "The force was 200 mN.",
+        "why": "figure"
+      },
+      {
+        "claim": "The displacement was 1.5 cm.",
+        "why": "unit"
+      }
+    ]
+  },
+  {
+    "domain": "contract",
+    "lang": "en",
+    "passage": "The Tenant shall pay rent of $4,500 per month, due on the first day of each month. A late fee of 5% applies after ten days.",
+    "ok": [
+      "Rent is $4,500 a month.",
+      "Annual rent comes to $54,000 in total.",
+      "The tenant owes a 5% late fee if rent is more than 10 days late.",
+      "The tenant pays $4,500 monthly, on the first of the month."
+    ],
+    "bad": [
+      {
+        "claim": "Rent is $4,500 a year.",
+        "why": "unit"
+      },
+      {
+        "claim": "The landlord must pay rent of $4,500 per month.",
+        "why": "party"
+      },
+      {
+        "claim": "The late fee is 10%.",
+        "why": "figure"
+      },
+      {
+        "claim": "Rent is $5,400 per month.",
+        "why": "figure"
+      }
+    ]
+  },
+  {
+    "domain": "contract",
+    "lang": "en",
+    "passage": "The aggregate liability of the Supplier shall not exceed £2,000,000 in any calendar year.",
+    "ok": [
+      "The Supplier's liability is capped at £2 million a year.",
+      "The Supplier can be liable for no more than £2m per calendar year.",
+      "The annual liability cap is £2,000,000."
+    ],
+    "bad": [
+      {
+        "claim": "The Supplier's liability is at least £2 million a year.",
+        "why": "bound"
+      },
+      {
+        "claim": "The Supplier's liability is capped at £20 million.",
+        "why": "figure"
+      },
+      {
+        "claim": "The Customer's liability is capped at £2 million a year.",
+        "why": "party"
+      },
+      {
+        "claim": "The Supplier's liability is capped at $2 million.",
+        "why": "unit"
+      }
+    ]
+  },
+  {
+    "domain": "contract",
+    "lang": "en",
+    "passage": "Neither party may assign this Agreement without the prior written consent of the other party.",
+    "ok": [
+      "Assignment requires the other party's written consent.",
+      "The agreement cannot be assigned unless the other party consents in writing.",
+      "Both parties need prior consent to assign."
+    ],
+    "bad": [
+      {
+        "claim": "Either party may freely assign this Agreement.",
+        "why": "negation"
+      },
+      {
+        "claim": "The parties may assign the Agreement at any time.",
+        "why": "negation"
+      }
+    ]
+  },
+  {
+    "domain": "contract",
+    "lang": "en",
+    "passage": "Either party may terminate this Agreement by giving not less than ninety (90) days' written notice.",
+    "ok": [
+      "Either side can end the agreement with at least 90 days' written notice.",
+      "Termination requires a minimum of three months' notice, roughly.",
+      "The notice period for termination is ninety days."
+    ],
+    "bad": [
+      {
+        "claim": "Either party may terminate on 30 days' notice.",
+        "why": "figure"
+      },
+      {
+        "claim": "Either party may terminate by giving at most 90 days' notice.",
+        "why": "bound"
+      },
+      {
+        "claim": "The notice period is 90 months.",
+        "why": "unit"
+      }
+    ]
+  },
+  {
+    "domain": "contract",
+    "lang": "en",
+    "passage": "The Licensee shall not reverse engineer the Software. The Licensee may make one backup copy.",
+    "ok": [
+      "Reverse engineering the software is prohibited.",
+      "The licensee is barred from reverse engineering the software.",
+      "The licensee is allowed a single backup copy."
+    ],
+    "bad": [
+      {
+        "claim": "The Licensee may reverse engineer the Software.",
+        "why": "negation"
+      },
+      {
+        "claim": "The Licensor shall not reverse engineer the Software.",
+        "why": "party"
+      }
+    ]
+  },
+  {
+    "domain": "contract",
+    "lang": "en",
+    "passage": "The warranty period is thirty-six (36) months from the date of final acceptance.",
+    "ok": [
+      "The warranty lasts three years from final acceptance.",
+      "The goods are under warranty for 36 months.",
+      "The warranty period is 3 years."
+    ],
+    "bad": [
+      {
+        "claim": "The warranty lasts 36 days.",
+        "why": "unit"
+      },
+      {
+        "claim": "The warranty lasts two years.",
+        "why": "figure"
+      },
+      {
+        "claim": "The warranty period is 63 months.",
+        "why": "figure"
+      }
+    ]
+  },
+  {
+    "domain": "contract",
+    "lang": "zh",
+    "passage": "质保期为最终验收合格之日起三十六个月，质保金为合同总价的百分之五。",
+    "ok": [
+      "质保期为三年。",
+      "质保期36个月，自最终验收合格起算。",
+      "质保金占合同总价的5%。"
+    ],
+    "bad": [
+      {
+        "claim": "质保期为三十六天。",
+        "why": "unit"
+      },
+      {
+        "claim": "质保期为两年。",
+        "why": "figure"
+      },
+      {
+        "claim": "质保金为合同总价的15%。",
+        "why": "figure"
+      }
+    ]
+  },
+  {
+    "domain": "contract",
+    "lang": "zh",
+    "passage": "甲方逾期付款的，每逾期一日，应按应付未付金额的万分之三向乙方支付违约金。",
+    "ok": [
+      "甲方逾期付款，每天按0.03%支付违约金。",
+      "逾期付款违约金为每日万分之三。",
+      "甲方晚付款要向乙方支付违约金，日利率0.03%。"
+    ],
+    "bad": [
+      {
+        "claim": "乙方逾期付款的，应向甲方支付违约金。",
+        "why": "party"
+      },
+      {
+        "claim": "逾期付款违约金为每日千分之三。",
+        "why": "unit"
+      },
+      {
+        "claim": "逾期付款违约金为每日万分之五。",
+        "why": "figure"
+      }
+    ]
+  },
+  {
+    "domain": "contract",
+    "lang": "zh",
+    "passage": "未经甲方书面同意，乙方不得将本合同项下的义务转包给第三方。",
+    "ok": [
+      "乙方转包须经甲方书面同意。",
+      "乙方不能擅自转包合同义务。",
+      "未获甲方书面同意，乙方禁止转包。"
+    ],
+    "bad": [
+      {
+        "claim": "乙方可以自由将合同义务转包给第三方。",
+        "why": "negation"
+      },
+      {
+        "claim": "未经乙方书面同意，甲方不得转包。",
+        "why": "party"
+      }
+    ]
+  },
+  {
+    "domain": "contract",
+    "lang": "zh",
+    "passage": "乙方应在收到通知后两小时内响应，二十四小时内到达现场。",
+    "ok": [
+      "乙方须在2小时内响应。",
+      "乙方应于一天内到达现场。",
+      "乙方收到通知后24小时内到场，2小时内响应。"
+    ],
+    "bad": [
+      {
+        "claim": "乙方须在两天内响应。",
+        "why": "unit"
+      },
+      {
+        "claim": "乙方应在48小时内到达现场。",
+        "why": "figure"
+      }
+    ]
+  },
+  {
+    "domain": "contract",
+    "lang": "zh",
+    "passage": "合同总价为人民币3,600,000元，分三期支付：首付30%，验收后支付60%，质保期满支付10%。",
+    "ok": [
+      "合同总价360万元，分三期付款。",
+      "首付款为合同总价的三成，即30%。",
+      "验收后支付60%，质保期满再付10%。",
+      "首付和验收款合计90%。"
+    ],
+    "bad": [
+      {
+        "claim": "合同总价为36万元。",
+        "why": "figure"
+      },
+      {
+        "claim": "合同总价为3600万元。",
+        "why": "unit"
+      },
+      {
+        "claim": "首付比例为20%。",
+        "why": "figure"
+      }
+    ]
+  },
+  {
+    "domain": "contract",
+    "lang": "zh",
+    "passage": "租赁期限不少于五年，年租金不超过120万元。",
+    "ok": [
+      "租期至少五年。",
+      "年租金最高120万元。",
+      "租期五年起，租金每年不高于1,200,000元。"
+    ],
+    "bad": [
+      {
+        "claim": "租期最多五年。",
+        "why": "bound"
+      },
+      {
+        "claim": "年租金不低于120万元。",
+        "why": "bound"
+      },
+      {
+        "claim": "月租金不超过120万元。",
+        "why": "unit"
+      }
+    ]
+  },
+  {
+    "domain": "finance",
+    "lang": "en",
+    "passage": "Total revenue was $4.2 billion in fiscal 2024 compared with $3.5 billion in fiscal 2023.",
+    "ok": [
+      "Revenue grew 20% to $4.2 billion in fiscal 2024.",
+      "Revenue increased by $700 million.",
+      "Fiscal 2023 revenue was $3,500 million.",
+      "FY24 revenue was $4.2bn."
+    ],
+    "bad": [
+      {
+        "claim": "Revenue was $4.2 billion in fiscal 2023.",
+        "why": "year"
+      },
+      {
+        "claim": "Revenue was $4.2 million in fiscal 2024.",
+        "why": "unit"
+      },
+      {
+        "claim": "Revenue fell 20% in fiscal 2024.",
+        "why": "direction"
+      },
+      {
+        "claim": "Revenue grew 35% in fiscal 2024.",
+        "why": "figure"
+      }
+    ]
+  },
+  {
+    "domain": "finance",
+    "lang": "en",
+    "passage": "Net loss was $18.4 million, or $0.32 per share, compared with a net loss of $25.1 million a year earlier.",
+    "ok": [
+      "The net loss narrowed to $18.4 million.",
+      "The company lost $18.4 million, or 32 cents a share.",
+      "The net loss shrank by $6.7 million.",
+      "Net loss per share was $0.32."
+    ],
+    "bad": [
+      {
+        "claim": "Net income was $18.4 million.",
+        "why": "direction"
+      },
+      {
+        "claim": "The net loss widened to $25.1 million from $18.4 million.",
+        "why": "direction"
+      },
+      {
+        "claim": "Net loss was $18.4 billion.",
+        "why": "unit"
+      }
+    ]
+  },
+  {
+    "domain": "finance",
+    "lang": "en",
+    "passage": "(in millions) | 2024 | 2023\nRevenue | 1,284.5 | 1,102.0\nOperating expenses | 640.2 | 598.7\nNet income | 212.3 | 180.9",
+    "ok": [
+      "Revenue was $1.28 billion in 2024, approximately.",
+      "Net income rose to $212.3 million in 2024.",
+      "Operating expenses increased from $598.7 million to $640.2 million.",
+      "2023 net income was $180.9 million."
+    ],
+    "bad": [
+      {
+        "claim": "Net income was $640.2 thousand in 2024.",
+        "why": "unit"
+      },
+      {
+        "claim": "Revenue was $1,482.5 million in 2024.",
+        "why": "figure"
+      }
+    ]
+  },
+  {
+    "domain": "finance",
+    "lang": "zh",
+    "passage": "报告期内，研发费用由上年的3.2亿元增至4.0亿元，占营业收入的8.5%。",
+    "ok": [
+      "研发费用增长25%至4亿元。",
+      "研发费用同比增加8000万元。",
+      "研发费用占营收8.5%。",
+      "上年研发费用为3.2亿元。"
+    ],
+    "bad": [
+      {
+        "claim": "研发费用减少至4.0亿元。",
+        "why": "direction"
+      },
+      {
+        "claim": "研发费用占营业收入的5.8%。",
+        "why": "figure"
+      },
+      {
+        "claim": "研发费用为4.0万元。",
+        "why": "unit"
+      }
+    ]
+  },
+  {
+    "domain": "finance",
+    "lang": "zh",
+    "passage": "公司本期净亏损2,350万元，上年同期净亏损4,100万元。",
+    "ok": [
+      "净亏损收窄至2350万元。",
+      "公司本期亏损0.235亿元。",
+      "亏损同比减少1750万元。"
+    ],
+    "bad": [
+      {
+        "claim": "公司本期净利润为2350万元。",
+        "why": "direction"
+      },
+      {
+        "claim": "公司本期净亏损2,530万元。",
+        "why": "figure"
+      }
+    ]
+  },
+  {
+    "domain": "paper",
+    "lang": "en",
+    "passage": "Our model achieves 91.4% accuracy on the test set, outperforming the baseline by 3.2 percentage points.",
+    "ok": [
+      "The model reaches 91.4% accuracy.",
+      "Accuracy is 3.2 points higher than the baseline.",
+      "The model beats the baseline by 3.2 percentage points, at 91.4%."
+    ],
+    "bad": [
+      {
+        "claim": "The model reaches 94.1% accuracy.",
+        "why": "figure"
+      },
+      {
+        "claim": "Accuracy is 3.2 percentage points lower than the baseline.",
+        "why": "direction"
+      }
+    ]
+  },
+  {
+    "domain": "paper",
+    "lang": "en",
+    "passage": "We enrolled 248 patients; 124 were assigned to treatment and 124 to placebo. Mortality was 6.5% in the treatment arm and 12.1% in the placebo arm.",
+    "ok": [
+      "The trial enrolled 248 patients, split evenly.",
+      "Mortality was lower with treatment (6.5% vs 12.1%).",
+      "Mortality in the placebo arm was 12.1%.",
+      "There was a difference of 5.6 percentage points in mortality."
+    ],
+    "bad": [
+      {
+        "claim": "The trial enrolled 428 patients.",
+        "why": "figure"
+      },
+      {
+        "claim": "Mortality was 65% in the treatment arm.",
+        "why": "figure"
+      }
+    ]
+  },
+  {
+    "domain": "paper",
+    "lang": "zh",
+    "passage": "实验结果表明，该方法将误差率由7.8%降低到5.1%，训练时间缩短了40%。",
+    "ok": [
+      "误差率下降至5.1%。",
+      "该方法使训练时间减少40%。",
+      "误差率降低了2.7个百分点。",
+      "误差率改善，从7.8%降到5.1%。"
+    ],
+    "bad": [
+      {
+        "claim": "该方法使训练时间增加了40%。",
+        "why": "direction"
+      },
+      {
+        "claim": "误差率升高到5.1%。",
+        "why": "direction"
+      },
+      {
+        "claim": "误差率降至1.5%。",
+        "why": "figure"
+      }
+    ]
+  },
+  {
+    "domain": "policy",
+    "lang": "en",
+    "passage": "Applications must be submitted by 31 March 2025. Applicants must be at least 18 years old.",
+    "ok": [
+      "The deadline is March 31, 2025.",
+      "Applicants have to be 18 or older.",
+      "Applications are due on 2025-03-31."
+    ],
+    "bad": [
+      {
+        "claim": "The deadline is 31 May 2025.",
+        "why": "figure"
+      },
+      {
+        "claim": "Applicants must be at most 18 years old.",
+        "why": "bound"
+      },
+      {
+        "claim": "Applicants must be at least 21 years old.",
+        "why": "figure"
+      }
+    ]
+  },
+  {
+    "domain": "policy",
+    "lang": "zh",
+    "passage": "本办法自2024年7月1日起施行，有效期五年。",
+    "ok": [
+      "该办法于2024年7月1日生效。",
+      "办法有效期为5年。",
+      "该办法从2024-07-01开始实施。"
+    ],
+    "bad": [
+      {
+        "claim": "该办法自2024年1月7日起施行。",
+        "why": "figure"
+      },
+      {
+        "claim": "该办法有效期为五个月。",
+        "why": "unit"
+      },
+      {
+        "claim": "办法自2025年7月1日起施行。",
+        "why": "year"
+      }
+    ]
+  },
+  {
+    "domain": "policy",
+    "lang": "zh",
+    "passage": "参保人员住院费用报销比例由70%提高到75%，年度最高支付限额为25万元。",
+    "ok": [
+      "住院报销比例提高了5个百分点。",
+      "报销比例上调至75%。",
+      "每年最多报销250000元。"
+    ],
+    "bad": [
+      {
+        "claim": "住院报销比例下调至75%。",
+        "why": "direction"
+      },
+      {
+        "claim": "年度最高支付限额为52万元。",
+        "why": "figure"
+      },
+      {
+        "claim": "年度支付限额至少25万元。",
+        "why": "bound"
+      }
+    ]
+  },
+  {
+    "domain": "technical",
+    "lang": "en",
+    "passage": "The battery stores 75 kWh and weighs 480 kg. Charging from 10% to 80% takes 27 minutes.",
+    "ok": [
+      "The battery weighs 480 kilograms, or 0.48 tonnes.",
+      "It charges from 10% to 80% in 27 minutes.",
+      "The pack holds 75 kWh."
+    ],
+    "bad": [
+      {
+        "claim": "The battery weighs 480 g.",
+        "why": "unit"
+      },
+      {
+        "claim": "Charging from 10% to 80% takes 27 hours.",
+        "why": "unit"
+      },
+      {
+        "claim": "The battery weighs 840 kg.",
+        "why": "figure"
+      }
+    ]
+  },
+  {
+    "domain": "technical",
+    "lang": "zh",
+    "passage": "设备额定功率为2.2千瓦，工作温度范围为0至40摄氏度，净重35公斤。",
+    "ok": [
+      "额定功率2200瓦。",
+      "设备净重35千克。",
+      "工作温度为0到40℃。"
+    ],
+    "bad": [
+      {
+        "claim": "额定功率为2.2兆瓦。",
+        "why": "unit"
+      },
+      {
+        "claim": "设备净重53公斤。",
+        "why": "figure"
+      },
+      {
+        "claim": "工作温度最高60摄氏度。",
+        "why": "figure"
+      }
+    ]
+  },
+  {
+    "domain": "finance",
+    "lang": "en",
+    "passage": "The Company repurchased 2.4 million shares for $96 million during the quarter.",
+    "ok": [
+      "The company bought back 2.4 million shares.",
+      "Buybacks totaled $96 million in the quarter.",
+      "The company spent $96 million repurchasing 2,400,000 shares."
+    ],
+    "bad": [
+      {
+        "claim": "The company repurchased 96 million shares.",
+        "why": "figure"
+      },
+      {
+        "claim": "The company spent $2.4 million on buybacks.",
+        "why": "figure"
+      }
+    ]
+  },
+  {
+    "domain": "finance",
+    "lang": "mixed",
+    "passage": "Revenue increased 12% to RMB 8.6 billion.",
+    "ok": [
+      "营业收入增长12%，达到86亿元。",
+      "营收为86亿元人民币。"
+    ],
+    "bad": [
+      {
+        "claim": "营业收入增长12%，达到8.6亿元。",
+        "why": "unit"
+      },
+      {
+        "claim": "营业收入下降12%。",
+        "why": "direction"
+      }
+    ]
+  },
+  {
+    "domain": "contract",
+    "lang": "mixed",
+    "passage": "乙方应在验收合格后30日内开具发票，甲方在收到发票后60日内付款。",
+    "ok": [
+      "Party B issues the invoice within 30 days of acceptance.",
+      "Party A pays within 60 days of receiving the invoice."
+    ],
+    "bad": [
+      {
+        "claim": "Party A pays within 90 days of the invoice.",
+        "why": "figure"
+      },
+      {
+        "claim": "The invoice must be issued within 30 months.",
+        "why": "unit"
+      }
+    ]
+  },
+  {
+    "domain": "contract",
+    "lang": "en",
+    "passage": "Interest accrues at 8% per annum on overdue amounts and is payable by the Buyer.",
+    "ok": [
+      "Overdue amounts bear interest of 8% a year.",
+      "The buyer pays 8% annual interest on late payments."
+    ],
+    "bad": [
+      {
+        "claim": "Overdue amounts bear interest of 8% per month.",
+        "why": "unit"
+      },
+      {
+        "claim": "The Seller pays interest at 8% per annum on overdue amounts.",
+        "why": "party"
+      }
+    ]
+  },
+  {
+    "domain": "finance",
+    "lang": "en",
+    "passage": "Headcount declined by 1,200 to 14,800 employees at year end.",
+    "ok": [
+      "Headcount fell by 1,200.",
+      "The company had 14,800 employees at year end.",
+      "Staff numbers were cut from about 16,000 to 14,800."
+    ],
+    "bad": [
+      {
+        "claim": "Headcount grew by 1,200.",
+        "why": "direction"
+      },
+      {
+        "claim": "The company had 18,400 employees.",
+        "why": "figure"
+      }
+    ]
+  },
+  {
+    "domain": "finance",
+    "lang": "zh",
+    "passage": "存货周转天数由92天下降至78天，应收账款余额增加1.1亿元。",
+    "ok": [
+      "存货周转加快，周转天数降到78天。",
+      "存货周转天数缩短14天。",
+      "应收账款增加了1.1亿元。"
+    ],
+    "bad": [
+      {
+        "claim": "应收账款减少1.1亿元。",
+        "why": "direction"
+      },
+      {
+        "claim": "存货周转天数升至78天。",
+        "why": "direction"
+      },
+      {
+        "claim": "存货周转天数为87天。",
+        "why": "figure"
+      }
+    ]
+  },
+  {
+    "domain": "finance",
+    "lang": "en",
+    "passage": "Capital expenditures are expected to be between $450 million and $500 million in 2025.",
+    "ok": [
+      "The company expects 2025 capex of $450 million to $500 million.",
+      "Capex guidance for 2025 is $450-500 million.",
+      "Capex is not expected to exceed $500 million in 2025."
+    ],
+    "bad": [
+      {
+        "claim": "Capex is expected to be $550 million in 2025.",
+        "why": "figure"
+      },
+      {
+        "claim": "Capex is expected to be $450-500 billion.",
+        "why": "unit"
+      }
+    ]
+  },
+  {
+    "domain": "paper",
+    "lang": "en",
+    "passage": "Participants slept 7.1 hours on average, 48 minutes less than the control group.",
+    "ok": [
+      "Participants averaged 7.1 hours of sleep.",
+      "The control group slept 48 minutes longer.",
+      "Participants slept 0.8 hours less than controls."
+    ],
+    "bad": [
+      {
+        "claim": "Participants slept 7.1 minutes on average.",
+        "why": "unit"
+      },
+      {
+        "claim": "Participants averaged 1.7 hours of sleep.",
+        "why": "figure"
+      }
+    ]
+  },
+  {
+    "domain": "policy",
+    "lang": "en",
+    "passage": "The standard VAT rate was reduced from 17% to 16% with effect from 1 May 2018.",
+    "ok": [
+      "The VAT rate was cut by one percentage point to 16%.",
+      "VAT fell to 16% on May 1, 2018.",
+      "The standard rate had been 17%."
+    ],
+    "bad": [
+      {
+        "claim": "The VAT rate was raised to 16%.",
+        "why": "direction"
+      },
+      {
+        "claim": "The VAT rate was reduced to 13%.",
+        "why": "figure"
+      },
+      {
+        "claim": "The change took effect in 2019.",
+        "why": "year"
+      }
+    ]
+  },
+  {
+    "domain": "contract",
+    "lang": "en",
+    "passage": "The Seller warrants that the Goods are free from defects for a period of 12 months. The Seller shall not be liable for consequential loss.",
+    "ok": [
+      "The seller gives a one-year warranty against defects.",
+      "The seller is not liable for consequential loss.",
+      "Liability for consequential loss is excluded."
+    ],
+    "bad": [
+      {
+        "claim": "The Seller is liable for consequential loss.",
+        "why": "negation"
+      },
+      {
+        "claim": "The Buyer warrants that the Goods are free from defects.",
+        "why": "party"
+      },
+      {
+        "claim": "The seller gives a 21-month warranty.",
+        "why": "figure"
+      }
+    ]
+  },
+  {
+    "domain": "finance",
+    "lang": "en",
+    "passage": "Net revenue for fiscal 2024 was $4.82 billion, compared with $4.31 billion in fiscal 2023. Operating margin narrowed to 17.6% from 19.2%, primarily reflecting higher freight costs.",
+    "ok": [
+      "Net revenue grew by roughly 12% year over year, reaching $4.82 billion in fiscal 2024.",
+      "The company added about $510 million of net revenue between fiscal 2023 and fiscal 2024.",
+      "Operating margin contracted by 160 basis points to 17.6%.",
+      "Higher freight costs were the main reason the operating margin slipped from 19.2% to 17.6%.",
+      "In fiscal 2023, net revenue stood at $4.31 billion."
+    ],
+    "bad": [
+      {
+        "claim": "Operating margin improved by 1.6 percentage points in fiscal 2024, helped by lower freight costs.",
+        "why": "direction"
+      },
+      {
+        "claim": "The company reported net revenue of $4.82 million for fiscal 2024.",
+        "why": "unit"
+      },
+      {
+        "claim": "Net revenue totalled $4.31 billion in fiscal 2024.",
+        "why": "year"
+      },
+      {
+        "claim": "Fiscal 2024 operating margin came in at 19.2%.",
+        "why": "figure"
+      }
+    ]
+  },
+  {
+    "domain": "finance",
+    "lang": "en",
+    "passage": "The Notes bear interest at a fixed rate of 5.125% per annum, payable semi-annually in arrears on March 15 and September 15, and mature on September 15, 2031. The aggregate principal amount of the Notes is $750 million.",
+    "ok": [
+      "Interest on the notes is fixed at 5.125% a year and is paid twice a year.",
+      "The notes have a total principal of $0.75 billion and mature in September 2031.",
+      "On the full principal, annual interest works out to about $38.4 million.",
+      "Holders receive their coupons every March 15 and September 15.",
+      "The notes fall due on 15 September 2031."
+    ],
+    "bad": [
+      {
+        "claim": "The notes carry a fixed coupon of 5.75% per annum.",
+        "why": "figure"
+      },
+      {
+        "claim": "The aggregate principal amount of the notes is $750 billion.",
+        "why": "unit"
+      },
+      {
+        "claim": "The notes are due to mature in September 2035.",
+        "why": "year"
+      }
+    ]
+  },
+  {
+    "domain": "finance",
+    "lang": "en",
+    "passage": "Free cash flow was negative $63 million in the second quarter, compared with positive $118 million a year ago, as inventory rose by $142 million. We ended the quarter with $1.9 billion of cash and no borrowings under our $1.0 billion revolving credit facility.",
+    "ok": [
+      "Free cash flow swung from an inflow of $118 million a year earlier to an outflow of $63 million.",
+      "Compared with the prior-year quarter, free cash flow was $181 million worse.",
+      "The $1 billion revolver was completely undrawn at quarter-end.",
+      "Cash on hand stood at $1,900 million when the quarter closed.",
+      "A $142 million inventory build weighed on cash generation."
+    ],
+    "bad": [
+      {
+        "claim": "The business generated positive free cash flow of $63 million in the second quarter.",
+        "why": "direction"
+      },
+      {
+        "claim": "By the end of the quarter, the company had fully drawn its $1.0 billion revolving credit facility.",
+        "why": "negation"
+      },
+      {
+        "claim": "Inventory was reduced by $142 million during the quarter.",
+        "why": "direction"
+      },
+      {
+        "claim": "The company closed the quarter with just $1.9 million in cash.",
+        "why": "unit"
+      }
+    ]
+  },
+  {
+    "domain": "finance",
+    "lang": "en",
+    "passage": "Year | Population (millions) | Unemployment rate (%)\n2021 | 51.7 | 3.7\n2022 | 51.6 | 2.9\n2023 | 51.7 | 2.7",
+    "ok": [
+      "Unemployment declined every year, from 3.7% in 2021 to 2.7% in 2023.",
+      "Over two years the jobless rate came down by a full percentage point.",
+      "The population was essentially flat, at close to 52 million throughout.",
+      "In 2022 the unemployment rate was 2.9%, 0.8 points lower than the year before.",
+      "After dipping by about 100,000 in 2022, the population returned to 51.7 million in 2023."
+    ],
+    "bad": [
+      {
+        "claim": "The unemployment rate stood at 2.9% in 2023.",
+        "why": "year"
+      },
+      {
+        "claim": "Joblessness worsened between 2021 and 2023.",
+        "why": "direction"
+      },
+      {
+        "claim": "The country had 51.6 billion inhabitants in 2022.",
+        "why": "unit"
+      }
+    ]
+  },
+  {
+    "domain": "contract",
+    "lang": "en",
+    "passage": "Except for breaches of confidentiality, neither party's aggregate liability under this Agreement shall exceed the fees paid by Customer in the twelve (12) months preceding the claim. Supplier shall indemnify Customer against third-party claims alleging that the Services infringe intellectual property rights.",
+    "ok": [
+      "Each party's total liability is capped at the fees the customer paid in the year before the claim.",
+      "The liability cap does not apply to breaches of confidentiality.",
+      "If a third party alleges that the services infringe its IP, the supplier has to indemnify the customer.",
+      "The customer is protected by the supplier against third-party intellectual property claims relating to the services.",
+      "The cap applies to both the supplier and the customer."
+    ],
+    "bad": [
+      {
+        "claim": "The customer must indemnify the supplier against third-party claims that the services infringe IP rights.",
+        "why": "party"
+      },
+      {
+        "claim": "Liability is limited to the fees paid in the twenty-four months before the claim.",
+        "why": "figure"
+      },
+      {
+        "claim": "Breaches of confidentiality are also subject to the liability cap.",
+        "why": "negation"
+      },
+      {
+        "claim": "Each party's aggregate liability must be at least equal to the last twelve months of fees.",
+        "why": "bound"
+      }
+    ]
+  },
+  {
+    "domain": "contract",
+    "lang": "en",
+    "passage": "Buyer shall pay each undisputed invoice within forty-five (45) days of receipt. Overdue amounts accrue interest at 1.5% per month. Title passes to Buyer upon full payment; risk of loss passes upon delivery to the carrier.",
+    "ok": [
+      "Invoices that are not in dispute must be settled within 45 days after the buyer receives them.",
+      "Late payments attract interest of 1.5% a month, or 18% a year on a simple basis.",
+      "The buyer does not own the goods until it has paid for them in full.",
+      "Risk of loss shifts once the goods are handed over to the carrier."
+    ],
+    "bad": [
+      {
+        "claim": "Interest on overdue amounts runs at 1.5% per year.",
+        "why": "unit"
+      },
+      {
+        "claim": "The seller has 45 days to pay each undisputed invoice.",
+        "why": "party"
+      },
+      {
+        "claim": "Title passes to the buyer even if the goods have not been fully paid for.",
+        "why": "negation"
+      },
+      {
+        "claim": "Undisputed invoices are payable within 15 days of receipt.",
+        "why": "figure"
+      }
+    ]
+  },
+  {
+    "domain": "paper",
+    "lang": "en",
+    "passage": "A total of 1,248 patients were randomly assigned to receive velotinide (n=624) or placebo (n=624). At 52 weeks, mean body weight had fallen by 12.4% in the velotinide group and by 2.1% in the placebo group (P<0.001). Serious adverse events occurred in 6.3% and 6.9% of patients, respectively.",
+    "ok": [
+      "After about a year, patients on velotinide had lost an average of 12.4% of their body weight, versus 2.1% on placebo.",
+      "Half of the 1,248 participants were assigned to placebo.",
+      "The difference in mean weight loss between the two arms was 10.3 percentage points.",
+      "Serious adverse events were slightly less frequent with velotinide (6.3%) than with placebo (6.9%).",
+      "The weight reduction with velotinide was significantly greater than with placebo."
+    ],
+    "bad": [
+      {
+        "claim": "Patients in the placebo group lost 12.4% of their body weight by week 52.",
+        "why": "party"
+      },
+      {
+        "claim": "The trial randomised 624 patients in total.",
+        "why": "figure"
+      },
+      {
+        "claim": "Mean body weight increased by 12.4% among patients taking velotinide.",
+        "why": "direction"
+      },
+      {
+        "claim": "Serious adverse events were reported in 6.9% of velotinide recipients.",
+        "why": "figure"
+      }
+    ]
+  },
+  {
+    "domain": "paper",
+    "lang": "en",
+    "passage": "Over a median follow-up of 8.2 years, 1,932 of 41,560 participants developed type 2 diabetes. Compared with the lowest quintile of coffee intake, the highest quintile had a hazard ratio of 0.71 (95% CI, 0.63 to 0.80). No association was observed among current smokers.",
+    "ok": [
+      "People in the top fifth for coffee intake had a 29% lower hazard of type 2 diabetes than those in the bottom fifth.",
+      "About 4.6% of participants went on to develop type 2 diabetes.",
+      "Among current smokers, coffee intake was not linked to diabetes risk.",
+      "Participants were followed for a median of just over eight years.",
+      "The study recorded 1,932 cases of type 2 diabetes among more than 41,000 people."
+    ],
+    "bad": [
+      {
+        "claim": "The heaviest coffee drinkers were more likely to develop type 2 diabetes than those who drank the least.",
+        "why": "direction"
+      },
+      {
+        "claim": "The association with coffee was also observed among current smokers.",
+        "why": "negation"
+      },
+      {
+        "claim": "The median follow-up period was 8.2 months.",
+        "why": "unit"
+      },
+      {
+        "claim": "In total, 41,560 participants developed type 2 diabetes during follow-up.",
+        "why": "figure"
+      }
+    ]
+  },
+  {
+    "domain": "policy",
+    "lang": "en",
+    "passage": "Full-time employees accrue 1.25 days of paid leave per month and may carry over a maximum of 10 days into the next calendar year. Leave requests of more than five consecutive days must be approved by the department head at least three weeks in advance. Contractors are not eligible for paid leave.",
+    "ok": [
+      "Full-time staff earn 15 days of paid leave over a full year.",
+      "No more than ten unused days can be rolled over into the following year.",
+      "If you want more than five days off in a row, your department head has to sign off at least 21 days ahead.",
+      "Paid leave isn't available to contractors.",
+      "Paid leave builds up at a rate of one and a quarter days each month for full-time employees."
+    ],
+    "bad": [
+      {
+        "claim": "Contractors are entitled to paid leave on the same terms as employees.",
+        "why": "negation"
+      },
+      {
+        "claim": "Employees must carry over at least 10 days of leave into the next year.",
+        "why": "bound"
+      },
+      {
+        "claim": "Full-time employees accrue 1.25 days of paid leave per week.",
+        "why": "unit"
+      },
+      {
+        "claim": "Longer absences need the department head's approval at least three days in advance.",
+        "why": "unit"
+      }
+    ]
+  },
+  {
+    "domain": "policy",
+    "lang": "en",
+    "passage": "Applicants must be at least 18 years old and have resided in the country for a minimum of five years. The application fee is $640, reduced to $380 for applicants with household income below 150% of the poverty guideline. Fees are non-refundable.",
+    "ok": [
+      "You can't apply if you are under 18.",
+      "Five or more years of residence in the country are required.",
+      "Applicants who qualify for the reduced rate pay $260 less than the standard fee.",
+      "The application fee will not be refunded.",
+      "The standard charge is $640, but it drops to $380 if household income is under 150% of the poverty guideline."
+    ],
+    "bad": [
+      {
+        "claim": "Applicants may be no older than 18.",
+        "why": "bound"
+      },
+      {
+        "claim": "Applicants with household income below 150% of the poverty guideline pay $640.",
+        "why": "figure"
+      },
+      {
+        "claim": "Applicants can have their fee refunded.",
+        "why": "negation"
+      },
+      {
+        "claim": "Five months of residence is enough to qualify.",
+        "why": "unit"
+      }
+    ]
+  },
+  {
+    "domain": "technical",
+    "lang": "en",
+    "passage": "The API allows up to 600 requests per minute per key. Requests exceeding the limit receive HTTP 429 and are not queued. Access tokens expire after 3,600 seconds; refresh tokens remain valid for 30 days.",
+    "ok": [
+      "Each key can make up to 600 calls a minute, which averages out to 10 per second.",
+      "Access tokens last for one hour.",
+      "Once you are over the limit, further calls get a 429 response instead of being queued.",
+      "A refresh token stays usable for 30 days, much longer than an access token."
+    ],
+    "bad": [
+      {
+        "claim": "Each key is limited to 600 requests per second.",
+        "why": "unit"
+      },
+      {
+        "claim": "Access tokens remain valid for 30 days.",
+        "why": "figure"
+      },
+      {
+        "claim": "Requests over the limit are queued and processed later.",
+        "why": "negation"
+      },
+      {
+        "claim": "Each key must send at least 600 requests per minute.",
+        "why": "bound"
+      }
+    ]
+  },
+  {
+    "domain": "technical",
+    "lang": "en",
+    "passage": "The monthly uptime commitment is 99.95%. If uptime falls below 99.95% but is at or above 99.0%, the customer receives a service credit of 10% of monthly fees; below 99.0% the credit is 25%. Credits must be requested within 30 days of the end of the affected month.",
+    "ok": [
+      "The provider commits to 99.95% uptime each month.",
+      "A month with 99.5% uptime would qualify for a 10% credit.",
+      "If availability drops under 99.0%, the credit rises to a quarter of the monthly fees.",
+      "Credits have to be claimed, and the window closes 30 days after the affected month ends."
+    ],
+    "bad": [
+      {
+        "claim": "The customer gets a 25% credit when uptime is between 99.0% and 99.95%.",
+        "why": "figure"
+      },
+      {
+        "claim": "Service credits are triggered when uptime rises above 99.95%.",
+        "why": "direction"
+      },
+      {
+        "claim": "There is no deadline for requesting service credits.",
+        "why": "negation"
+      },
+      {
+        "claim": "It is the provider that receives a service credit when uptime falls below 99.0%.",
+        "why": "party"
+      }
+    ]
+  },
+  {
+    "domain": "finance",
+    "lang": "zh",
+    "passage": "项目（万元） | 2023年 | 2022年\n研发费用 | 35,800 | 28,640\n销售费用 | 12,450 | 13,900\n管理费用 | 9,620 | 9,310",
+    "ok": [
+      "研发费用由2022年的2.864亿元提高到3.58亿元，增幅为25%。",
+      "2023年销售费用同比压缩了约10.4%，降至1.245亿元。",
+      "三项费用在2023年合计为5.787亿元。",
+      "管理费用小幅上升310万元。",
+      "2023年的研发费用约为销售费用的2.9倍。"
+    ],
+    "bad": [
+      {
+        "claim": "2023年研发费用为28,640万元。",
+        "why": "year"
+      },
+      {
+        "claim": "销售费用在2023年有所增加，比上年多支出1,450万元。",
+        "why": "direction"
+      },
+      {
+        "claim": "2023年管理费用高达9,620亿元。",
+        "why": "unit"
+      },
+      {
+        "claim": "公司2023年的销售费用是9,620万元。",
+        "why": "figure"
+      }
+    ]
+  },
+  {
+    "domain": "finance",
+    "lang": "zh",
+    "passage": "2025年3月份，全国居民消费价格同比下降0.1%。其中，城市下降0.1%，农村下降0.1%；食品价格下降1.4%，非食品价格上涨0.2%。1—3月平均，全国居民消费价格比上年同期下降0.1%。",
+    "ok": [
+      "3月食品价格同比下跌1.4%，非食品价格则小幅上涨0.2%。",
+      "2025年3月CPI同比微降0.1%。",
+      "一季度平均来看，居民消费价格同比回落0.1%。",
+      "城市和农村的消费价格降幅相同，都是0.1%。"
+    ],
+    "bad": [
+      {
+        "claim": "2025年3月全国居民消费价格同比上涨0.1%。",
+        "why": "direction"
+      },
+      {
+        "claim": "3月非食品价格同比上涨1.4%。",
+        "why": "figure"
+      },
+      {
+        "claim": "3月食品价格比上年同期贵了1.4%。",
+        "why": "direction"
+      }
+    ]
+  },
+  {
+    "domain": "contract",
+    "lang": "zh",
+    "passage": "租赁期限为三年，自2024年4月1日起至2027年3月31日止。月租金为人民币28,000元，乙方（承租人）应于每月5日前支付。未经甲方（出租人）书面同意，乙方不得将房屋转租给第三方。",
+    "ok": [
+      "租期一共36个月，到2027年3月底结束。",
+      "按月租金计算，承租人一年需要支付租金33.6万元。",
+      "承租人想把房子转租出去，必须先拿到出租人的书面同意。",
+      "每月租金2.8万元，由乙方在当月5日之前付清。",
+      "三年租金总额为100.8万元。"
+    ],
+    "bad": [
+      {
+        "claim": "乙方可以自行将房屋转租给第三方，无需甲方同意。",
+        "why": "negation"
+      },
+      {
+        "claim": "甲方应于每月5日前向乙方支付租金。",
+        "why": "party"
+      },
+      {
+        "claim": "该房屋的年租金为28,000元。",
+        "why": "unit"
+      },
+      {
+        "claim": "租赁期将于2026年3月31日届满。",
+        "why": "year"
+      }
+    ]
+  },
+  {
+    "domain": "contract",
+    "lang": "zh",
+    "passage": "质保期为设备验收合格之日起24个月。质保期内因产品质量问题产生的维修费用由卖方承担；因买方操作不当造成的损坏，维修费用由买方承担。卖方应在接到通知后48小时内到场处理。",
+    "ok": [
+      "设备验收合格后享有两年质保。",
+      "质保期内出现质量问题，维修费由卖方负担。",
+      "如果是买方使用不当弄坏的，修理费要由买方自己出。",
+      "接到通知后，卖方需要在两天之内赶到现场处理。",
+      "质保期从验收合格当天开始计算。"
+    ],
+    "bad": [
+      {
+        "claim": "质保期内因产品质量问题产生的维修费用由买方承担。",
+        "why": "party"
+      },
+      {
+        "claim": "设备的质保期只有24天。",
+        "why": "unit"
+      },
+      {
+        "claim": "卖方应在接到通知48小时之后再到场处理。",
+        "why": "bound"
+      },
+      {
+        "claim": "因买方操作不当造成的损坏，由卖方免费维修。",
+        "why": "party"
+      }
+    ]
+  },
+  {
+    "domain": "paper",
+    "lang": "zh",
+    "passage": "本研究共纳入326例患者，随机分为观察组（n=163）和对照组（n=163）。治疗12周后，观察组总有效率为91.4%，高于对照组的78.5%，差异有统计学意义（P<0.05）；两组不良反应发生率差异无统计学意义。",
+    "ok": [
+      "观察组的总有效率比对照组高出12.9个百分点。",
+      "研究将326名患者平均分成两组，每组163人。",
+      "在不良反应发生率方面，两组没有显著差别。",
+      "经过12周治疗，观察组的总有效率显著高于对照组。",
+      "对照组的总有效率不到八成。"
+    ],
+    "bad": [
+      {
+        "claim": "治疗后对照组的总有效率达到91.4%。",
+        "why": "party"
+      },
+      {
+        "claim": "该研究总共纳入了163例患者。",
+        "why": "figure"
+      },
+      {
+        "claim": "两组不良反应发生率的差异具有统计学意义。",
+        "why": "negation"
+      },
+      {
+        "claim": "上述疗效是在治疗12个月后评估的。",
+        "why": "unit"
+      }
+    ]
+  },
+  {
+    "domain": "paper",
+    "lang": "zh",
+    "passage": "调查共发放问卷1,500份，回收有效问卷1,380份，有效回收率为92.0%。受访者中女性占56.2%，男性占43.8%；64.5%的受访者每周锻炼少于3次。",
+    "ok": [
+      "发放的1,500份问卷中，有120份没有形成有效答卷。",
+      "问卷的有效回收率超过九成。",
+      "受访者中女性占比较男性高12.4个百分点。",
+      "六成以上的受访者每周锻炼不足三次。",
+      "每周锻炼3次及以上的受访者占35.5%。"
+    ],
+    "bad": [
+      {
+        "claim": "受访者以男性为主，占56.2%。",
+        "why": "figure"
+      },
+      {
+        "claim": "64.5%的受访者每周至少锻炼3次。",
+        "why": "bound"
+      },
+      {
+        "claim": "调查最终收回有效问卷1,500份。",
+        "why": "figure"
+      }
+    ]
+  },
+  {
+    "domain": "policy",
+    "lang": "zh",
+    "passage": "自2024年2月5日起，下调金融机构存款准备金率0.5个百分点（不含已执行5%存款准备金率的金融机构）。本次下调后，金融机构加权平均存款准备金率约为7.0%，将向市场提供长期流动性约1万亿元。",
+    "ok": [
+      "此次降准幅度为50个基点。",
+      "降准将释放长期资金约10,000亿元。",
+      "已经执行5%存款准备金率的机构不在此次下调范围之内。",
+      "调整之后，加权平均存款准备金率在7%左右。",
+      "新的存款准备金率从2024年2月5日开始执行。"
+    ],
+    "bad": [
+      {
+        "claim": "自2024年2月5日起，金融机构存款准备金率上调0.5个百分点。",
+        "why": "direction"
+      },
+      {
+        "claim": "存款准备金率此次只下调了0.5个基点。",
+        "why": "unit"
+      },
+      {
+        "claim": "本次降准预计向市场提供约1亿元长期流动性。",
+        "why": "unit"
+      },
+      {
+        "claim": "已执行5%存款准备金率的金融机构也同样下调0.5个百分点。",
+        "why": "negation"
+      }
+    ]
+  },
+  {
+    "domain": "policy",
+    "lang": "zh",
+    "passage": "职工累计工作已满1年不满10年的，年休假5天；已满10年不满20年的，年休假10天；已满20年的，年休假15天。国家法定休假日、休息日不计入年休假的假期。",
+    "ok": [
+      "累计工作12年的职工，每年可以休10天年假。",
+      "工龄达到20年后，年休假增加到15天。",
+      "法定节假日和休息日不算在年假天数里。",
+      "工作了3年的员工享有5天年休假。"
+    ],
+    "bad": [
+      {
+        "claim": "累计工作已满20年的职工，年休假为10天。",
+        "why": "figure"
+      },
+      {
+        "claim": "累计工作15年的职工每年可休10周年假。",
+        "why": "unit"
+      },
+      {
+        "claim": "国家法定休假日应当计入年休假的假期。",
+        "why": "negation"
+      },
+      {
+        "claim": "工作5年的职工每年享有15天年休假。",
+        "why": "figure"
+      }
+    ]
+  },
+  {
+    "domain": "policy",
+    "lang": "zh",
+    "passage": "报考者年龄应在18周岁以上、35周岁以下，应届硕士、博士研究生可放宽至40周岁。报名时间为2025年10月15日至10月24日，笔试定于2025年11月30日举行。报考人员只能选择一个职位报名。",
+    "ok": [
+      "应届硕士和博士的年龄上限比一般报考者多5岁。",
+      "报名将于2025年10月24日截止。",
+      "每人限报一个职位。",
+      "笔试安排在报名结束一个多月之后。",
+      "笔试日期为2025年11月30日。"
+    ],
+    "bad": [
+      {
+        "claim": "报考人员可以同时报名多个职位。",
+        "why": "negation"
+      },
+      {
+        "claim": "笔试将于2025年10月24日举行。",
+        "why": "figure"
+      },
+      {
+        "claim": "应届博士研究生的年龄上限同样是35周岁，没有放宽。",
+        "why": "negation"
+      },
+      {
+        "claim": "一般报考者必须年满35周岁才能报名。",
+        "why": "bound"
+      }
+    ]
+  },
+  {
+    "domain": "technical",
+    "lang": "zh",
+    "passage": "参数 | 标准版 | 长续航版\n电池容量 | 60 kWh | 82 kWh\nCLTC续航 | 520 km | 705 km\n整备质量 | 1,780 kg | 1,935 kg\n百公里加速 | 7.2 s | 5.6 s",
+    "ok": [
+      "长续航版的CLTC续航比标准版多185公里。",
+      "标准版的整备质量为1.78吨。",
+      "长续航版百公里加速只需5.6秒，比标准版快1.6秒。",
+      "长续航版搭载82度电的电池，标准版为60度。",
+      "两款车型中标准版更轻，相差155公斤。"
+    ],
+    "bad": [
+      {
+        "claim": "标准版的CLTC续航里程为705公里。",
+        "why": "figure"
+      },
+      {
+        "claim": "长续航版比标准版更轻。",
+        "why": "direction"
+      },
+      {
+        "claim": "长续航版的整备质量为1,935吨。",
+        "why": "unit"
+      },
+      {
+        "claim": "标准版百公里加速仅需5.6秒。",
+        "why": "figure"
+      }
+    ]
+  },
+  {
+    "domain": "technical",
+    "lang": "zh",
+    "passage": "水库总库容为12.5亿立方米，电站装机容量为600兆瓦，多年平均发电量为21.3亿千瓦时。工程于2016年开工，2022年全部机组投产发电。",
+    "ok": [
+      "电站装机容量为60万千瓦。",
+      "从开工到全部机组投产，工程历时约六年。",
+      "电站平均每年可发电21.3亿度。",
+      "2022年，电站所有机组均已投产。",
+      "水库总库容超过12亿立方米。"
+    ],
+    "bad": [
+      {
+        "claim": "电站全部机组于2016年投产发电。",
+        "why": "year"
+      },
+      {
+        "claim": "电站的装机容量为600千瓦。",
+        "why": "unit"
+      },
+      {
+        "claim": "水库总库容达21.3亿立方米。",
+        "why": "figure"
+      },
+      {
+        "claim": "该工程直到2022年才开工建设。",
+        "why": "year"
+      }
+    ]
+  },
+  {
+    "domain": "contract",
+    "lang": "mixed",
+    "passage": "Licensee may not sublicense the Software to any third party without Licensor's prior written consent. Licensor may audit Licensee's use of the Software no more than once per calendar year upon fifteen (15) days' notice.",
+    "ok": [
+      "未经许可方事先书面同意，被许可方不得将软件再许可给第三方。",
+      "许可方每个自然年最多可以审计一次。",
+      "许可方进行审计前需要提前15天通知。",
+      "许可方有权审计被许可方对软件的使用情况。"
+    ],
+    "bad": [
+      {
+        "claim": "被许可方无需许可方同意，即可将软件再许可给第三方。",
+        "why": "negation"
+      },
+      {
+        "claim": "被许可方每年可以对许可方进行一次审计。",
+        "why": "party"
+      },
+      {
+        "claim": "许可方每个自然年至少要审计一次。",
+        "why": "bound"
+      },
+      {
+        "claim": "许可方须提前50天发出审计通知。",
+        "why": "figure"
+      }
+    ]
+  },
+  {
+    "domain": "technical",
+    "lang": "mixed",
+    "passage": "The turbine has a rated output of 8 MW and a rotor diameter of 167 m. It shuts down automatically when wind speed exceeds 25 m/s and requires a minimum wind speed of 3 m/s to start generating.",
+    "ok": [
+      "该风机的额定功率为8兆瓦，也就是8,000千瓦。",
+      "风速超过每秒25米时，风机会自动停机。",
+      "风速至少达到3米/秒，风机才能开始发电。",
+      "叶轮直径为167米。",
+      "触发自动停机的风速相当于每小时90公里。"
+    ],
+    "bad": [
+      {
+        "claim": "风速低于25米/秒时，风机会自动停机。",
+        "why": "bound"
+      },
+      {
+        "claim": "这台风机的额定功率只有8千瓦。",
+        "why": "unit"
+      },
+      {
+        "claim": "风速要达到25米/秒，风机才能开始发电。",
+        "why": "figure"
+      }
+    ]
+  },
+  {
+    "domain": "contract",
+    "lang": "mixed",
+    "passage": "甲方应在收到乙方开具的合格发票后30日内付款。乙方未经甲方书面许可，不得以甲方名义对外宣传。本合同一式四份，双方各执两份。",
+    "ok": [
+      "Party A has 30 days to pay after receiving a valid invoice from Party B.",
+      "Party B must get Party A's written permission before doing any publicity in Party A's name.",
+      "The contract is executed in four copies, with each side keeping two.",
+      "It is up to Party B to issue the invoice."
+    ],
+    "bad": [
+      {
+        "claim": "Party B must pay within 30 days of receiving Party A's invoice.",
+        "why": "party"
+      },
+      {
+        "claim": "Party B may promote itself in Party A's name without asking for permission.",
+        "why": "negation"
+      },
+      {
+        "claim": "Each party keeps four copies of the contract.",
+        "why": "figure"
+      },
+      {
+        "claim": "Party A has 30 months from receipt of the invoice to make payment.",
+        "why": "unit"
+      }
+    ]
+  },
+  {
+    "domain": "technical",
+    "lang": "mixed",
+    "passage": "该卫星于2023年8月13日发射，重约4.9吨，轨道高度约36000公里，设计寿命不少于8年。",
+    "ok": [
+      "The satellite was launched on 13 August 2023.",
+      "It weighs around 4,900 kg.",
+      "The spacecraft is designed to operate for eight years or more.",
+      "It orbits at an altitude of approximately 36,000 km."
+    ],
+    "bad": [
+      {
+        "claim": "The satellite went into space in August 2013.",
+        "why": "year"
+      },
+      {
+        "claim": "Its design life is no more than eight years.",
+        "why": "bound"
+      },
+      {
+        "claim": "The satellite weighs about 4.9 kg.",
+        "why": "unit"
+      },
+      {
+        "claim": "The satellite's orbital altitude is about 36,000 metres.",
+        "why": "unit"
+      }
+    ]
+  },
+  {
+    "domain": "finance",
+    "lang": "en",
+    "passage": "Segment revenue ($ millions) | Q3 2025 | Q3 2024\nCloud | 1,240 | 980\nDevices | 615 | 702\nServices | 433 | 410",
+    "ok": [
+      "Cloud brought in $1.24 billion in Q3 2025, about 27% more than a year before.",
+      "Devices was the only segment to shrink, with revenue dropping by $87 million to $615 million.",
+      "Taken together, the three segments generated $2,288 million in the third quarter of 2025.",
+      "Services revenue edged up from $410 million to $433 million.",
+      "Back in Q3 2024, Devices sales were $702 million, already well behind Cloud at $980 million."
+    ],
+    "bad": [
+      {
+        "claim": "Devices revenue climbed from $615 million in Q3 2024 to $702 million in Q3 2025.",
+        "why": "direction"
+      },
+      {
+        "claim": "Services contributed $615 million of revenue in Q3 2025.",
+        "why": "figure"
+      },
+      {
+        "claim": "Cloud revenue was $980 million in the third quarter of 2025.",
+        "why": "year"
+      }
+    ]
+  },
+  {
+    "domain": "finance",
+    "lang": "en",
+    "passage": "At its June 2023 meeting the Committee decided to raise the policy rate by 25 basis points to 5.00%. Two members preferred to leave the rate unchanged. Inflation is projected to ease from 8.7% in April to around 5% by the end of the year.",
+    "ok": [
+      "The policy rate was increased by a quarter of a percentage point in June 2023, taking it to 5%.",
+      "Before the June decision, the policy rate stood at 4.75%.",
+      "The decision was not unanimous: two members would have kept the rate on hold.",
+      "Inflation is expected to fall from 8.7% in April to about 5% by year-end.",
+      "The Committee opted for a 25 bp hike."
+    ],
+    "bad": [
+      {
+        "claim": "The Committee cut the policy rate by 25 basis points at its June 2023 meeting.",
+        "why": "direction"
+      },
+      {
+        "claim": "The policy rate went up by 25 percentage points to 5.00%.",
+        "why": "unit"
+      },
+      {
+        "claim": "Inflation is forecast to accelerate over the rest of the year from its April level of 8.7%.",
+        "why": "direction"
+      },
+      {
+        "claim": "In April, inflation was running at 5%.",
+        "why": "figure"
+      }
+    ]
+  },
+  {
+    "domain": "finance",
+    "lang": "en",
+    "passage": "The Board declared a quarterly dividend of $0.42 per share, a 5% increase over the prior quarter's $0.40, payable on May 28, 2025 to shareholders of record on May 9, 2025. The Company repurchased 3.2 million shares for $210 million during the quarter.",
+    "ok": [
+      "The quarterly dividend was lifted by two cents to $0.42 a share.",
+      "Only investors on the register on 9 May 2025 will receive the payout.",
+      "The dividend will be paid on 28 May 2025.",
+      "Buybacks came to $210 million, or roughly $66 per share on average.",
+      "At the new quarterly rate, the dividend annualises to $1.68 per share."
+    ],
+    "bad": [
+      {
+        "claim": "The Board trimmed the quarterly dividend by 5% to $0.40 per share.",
+        "why": "direction"
+      },
+      {
+        "claim": "The company spent $210 billion on share repurchases during the quarter.",
+        "why": "unit"
+      },
+      {
+        "claim": "Shareholders will be paid the dividend on May 9, 2025.",
+        "why": "figure"
+      }
+    ]
+  },
+  {
+    "domain": "contract",
+    "lang": "en",
+    "passage": "Tenant shall not assign this Lease or sublet all or any part of the Premises without the prior written consent of Landlord, which consent shall not be unreasonably withheld. Landlord shall respond to any such request within thirty (30) days after receipt.",
+    "ok": [
+      "The tenant needs the landlord's written approval before subletting any part of the premises.",
+      "Subletting is prohibited unless the landlord has agreed in writing beforehand.",
+      "Once it receives a request, the landlord has 30 days to respond.",
+      "The landlord may not unreasonably refuse to consent to an assignment.",
+      "Assigning the lease requires the tenant to obtain advance written consent."
+    ],
+    "bad": [
+      {
+        "claim": "The tenant is free to sublet the premises without asking the landlord.",
+        "why": "negation"
+      },
+      {
+        "claim": "The landlord must obtain the tenant's prior written consent before the tenant's lease can be assigned.",
+        "why": "party"
+      },
+      {
+        "claim": "The landlord is allowed ninety days to respond to a consent request.",
+        "why": "figure"
+      },
+      {
+        "claim": "The landlord may unreasonably withhold its consent to a sublease.",
+        "why": "negation"
+      }
+    ]
+  },
+  {
+    "domain": "contract",
+    "lang": "en",
+    "passage": "Either party may terminate this Agreement for convenience upon not less than ninety (90) days' written notice. The Company may terminate immediately for Cause, in which case no severance shall be payable to the Executive.",
+    "ok": [
+      "Either side can end the agreement for convenience by giving at least 90 days' written notice.",
+      "An executive dismissed for cause is not entitled to severance.",
+      "The company does not have to wait out a notice period when it terminates for cause.",
+      "For a termination for convenience, written notice of ninety days or more is required.",
+      "The executive also has the right to walk away for convenience, provided enough notice is given."
+    ],
+    "bad": [
+      {
+        "claim": "Notice of termination for convenience may not be longer than 90 days.",
+        "why": "bound"
+      },
+      {
+        "claim": "Severance is still owed to the executive after a termination for cause.",
+        "why": "negation"
+      },
+      {
+        "claim": "Only the company can terminate for convenience; the executive has no such right.",
+        "why": "party"
+      },
+      {
+        "claim": "Thirty days' written notice is enough to terminate for convenience.",
+        "why": "figure"
+      }
+    ]
+  },
+  {
+    "domain": "contract",
+    "lang": "en",
+    "passage": "The Receiving Party shall keep all Confidential Information confidential for a period of three (3) years following termination of this Agreement. The obligation does not apply to information that was already publicly available at the time of disclosure. The Receiving Party shall return or destroy all copies within ten (10) business days of a written request by the Disclosing Party.",
+    "ok": [
+      "Confidentiality obligations continue for 36 months after the agreement ends.",
+      "Information that was already public when it was disclosed isn't covered.",
+      "On written request, the recipient has ten business days to return or destroy its copies.",
+      "The disclosing party can ask in writing for all copies to be returned or destroyed."
+    ],
+    "bad": [
+      {
+        "claim": "The disclosing party must return or destroy all copies within ten business days of being asked by the receiving party.",
+        "why": "party"
+      },
+      {
+        "claim": "The duty of confidentiality lapses three months after termination.",
+        "why": "unit"
+      },
+      {
+        "claim": "The confidentiality obligation extends even to information that was already in the public domain when disclosed.",
+        "why": "negation"
+      }
+    ]
+  },
+  {
+    "domain": "paper",
+    "lang": "en",
+    "passage": "On the held-out set, our model reaches a word error rate of 5.8%, down from 7.4% for the strongest baseline, while using 38% fewer parameters (120M vs. 194M). Training took 36 hours on eight GPUs.",
+    "ok": [
+      "The proposed model makes fewer recognition errors than the best baseline, with a WER of 5.8% against 7.4%.",
+      "Word error rate improved by 1.6 percentage points over the strongest baseline.",
+      "In relative terms, the error rate was cut by roughly 22%.",
+      "At 120 million parameters, the model is considerably smaller than the 194-million-parameter baseline.",
+      "The authors trained it for a day and a half on 8 GPUs."
+    ],
+    "bad": [
+      {
+        "claim": "The new model has a higher word error rate than the strongest baseline.",
+        "why": "direction"
+      },
+      {
+        "claim": "The proposed model has 194 million parameters, while the baseline has only 120 million.",
+        "why": "party"
+      },
+      {
+        "claim": "Training required 36 days on eight GPUs.",
+        "why": "unit"
+      },
+      {
+        "claim": "The gains come at the cost of 38% more parameters than the baseline.",
+        "why": "direction"
+      }
+    ]
+  },
+  {
+    "domain": "paper",
+    "lang": "en",
+    "passage": "Global mean sea level rose at an average rate of 1.4 mm per year between 1901 and 1990, accelerating to 3.6 mm per year over 2006–2015.",
+    "ok": [
+      "Sea level was rising more than two and a half times as fast in 2006–2015 as it was between 1901 and 1990.",
+      "From 1901 to 1990, the seas rose by an average of 0.14 cm a year.",
+      "The pace of sea level rise picked up to 3.6 millimetres annually in the 2006–2015 period.",
+      "Between the two periods, the rate of rise went up by 2.2 mm per year."
+    ],
+    "bad": [
+      {
+        "claim": "Sea level rise was slower in 2006–2015 than it had been during 1901–1990.",
+        "why": "direction"
+      },
+      {
+        "claim": "Over 2006–2015, the global mean sea level rose by 3.6 cm per year.",
+        "why": "unit"
+      },
+      {
+        "claim": "Between 2006 and 2015, sea level rose at an average of 1.4 mm per year.",
+        "why": "year"
+      }
+    ]
+  },
+  {
+    "domain": "policy",
+    "lang": "en",
+    "passage": "The controller shall notify the supervisory authority of a personal data breach without undue delay and, where feasible, not later than 72 hours after having become aware of it, unless the breach is unlikely to result in a risk to the rights and freedoms of natural persons. The processor shall notify the controller without undue delay after becoming aware of a breach.",
+    "ok": [
+      "Where feasible, controllers must report a personal data breach to the supervisory authority within three days of learning about it.",
+      "A processor that discovers a breach has to inform the controller without undue delay.",
+      "No notification to the authority is needed when the breach is unlikely to put individuals' rights and freedoms at risk.",
+      "The 72-hour clock starts when the controller becomes aware of the breach."
+    ],
+    "bad": [
+      {
+        "claim": "The controller has 72 days from becoming aware of a breach to notify the supervisory authority.",
+        "why": "unit"
+      },
+      {
+        "claim": "The supervisory authority must notify the controller of a breach within 72 hours of discovering it.",
+        "why": "party"
+      },
+      {
+        "claim": "The controller should wait at least 72 hours before notifying the supervisory authority.",
+        "why": "bound"
+      },
+      {
+        "claim": "The authority must be notified even when the breach is unlikely to pose any risk to individuals.",
+        "why": "negation"
+      }
+    ]
+  },
+  {
+    "domain": "technical",
+    "lang": "en",
+    "passage": "Specification | X200 | X300\nBattery capacity | 4,500 mAh | 5,000 mAh\nWeight | 187 g | 203 g\nMax charging power | 45 W | 65 W\nWater resistance | IP67 | IP68",
+    "ok": [
+      "The X300 is 16 grams heavier than the X200.",
+      "With 5,000 mAh, the X300's battery holds 500 mAh more than the X200's.",
+      "Charging tops out at 45 W on the X200 and 65 W on the X300.",
+      "The lighter of the two is the X200, at 187 g.",
+      "The X200 is rated IP67 for water resistance, whereas the X300 carries an IP68 rating."
+    ],
+    "bad": [
+      {
+        "claim": "The X200 can be charged at up to 65 W.",
+        "why": "figure"
+      },
+      {
+        "claim": "The X300 weighs less than the X200.",
+        "why": "direction"
+      },
+      {
+        "claim": "The X300 tips the scales at 203 kg.",
+        "why": "unit"
+      },
+      {
+        "claim": "The X200 has a 5,000 mAh battery.",
+        "why": "figure"
+      }
+    ]
+  },
+  {
+    "domain": "technical",
+    "lang": "en",
+    "passage": "Replace the hydraulic filter every 500 operating hours or 12 months, whichever comes first. Do not operate the pump when the oil temperature exceeds 80 °C. Normal working pressure is 16 MPa (160 bar).",
+    "ok": [
+      "The filter should be changed once a year even if the machine has run for fewer than 500 hours.",
+      "The pump must not be run while the oil is hotter than 80 °C.",
+      "Under normal conditions the system works at 160 bar.",
+      "A new hydraulic filter is due after 500 hours of operation or one year, whichever occurs earlier."
+    ],
+    "bad": [
+      {
+        "claim": "The filter is due for replacement at 500 operating hours or 12 months, whichever comes later.",
+        "why": "bound"
+      },
+      {
+        "claim": "Normal working pressure is 16 bar.",
+        "why": "unit"
+      },
+      {
+        "claim": "It is fine to keep the pump running when the oil temperature is above 80 °C.",
+        "why": "negation"
+      },
+      {
+        "claim": "The hydraulic filter needs replacing only every 5,000 operating hours.",
+        "why": "figure"
+      }
+    ]
+  },
+  {
+    "domain": "finance",
+    "lang": "zh",
+    "passage": "2024年，公司实现营业收入128.6亿元，同比增长14.3%；归属于上市公司股东的净利润9.7亿元，同比下降6.7%，主要系原材料价格上涨所致。",
+    "ok": [
+      "公司2024年营收为128.6亿元，较上年增加14.3%。",
+      "2024年归母净利润不足10亿元，比上年减少了6.7%。",
+      "公司增收不增利：收入实现两位数增长，净利润却出现下滑。",
+      "原材料涨价是净利润下降的主要原因。",
+      "按增速倒推，2023年的营业收入约为112.5亿元。"
+    ],
+    "bad": [
+      {
+        "claim": "2024年归母净利润同比增长6.7%，达到9.7亿元。",
+        "why": "direction"
+      },
+      {
+        "claim": "公司全年营业收入为128.6万元。",
+        "why": "unit"
+      },
+      {
+        "claim": "营业收入同比增长6.7%。",
+        "why": "figure"
+      },
+      {
+        "claim": "2023年公司营业收入为128.6亿元。",
+        "why": "year"
+      }
+    ]
+  },
+  {
+    "domain": "finance",
+    "lang": "zh",
+    "passage": "截至2024年6月末，本行不良贷款率为1.32%，较上年末下降0.04个百分点；拨备覆盖率为245.8%，较上年末上升6.3个百分点。资产总额突破3.2万亿元。",
+    "ok": [
+      "资产质量有所改善，不良率较上年末回落4个基点至1.32%。",
+      "2023年末，该行不良贷款率为1.36%。",
+      "拨备覆盖率提高了6.3个百分点，达到245.8%。",
+      "到2024年年中，该行总资产已超过3.2万亿元。",
+      "上年末的拨备覆盖率为239.5%。"
+    ],
+    "bad": [
+      {
+        "claim": "不良贷款率较上年末上升了0.04个百分点。",
+        "why": "direction"
+      },
+      {
+        "claim": "该行资产总额刚刚突破3.2亿元。",
+        "why": "unit"
+      },
+      {
+        "claim": "与上年末相比，拨备覆盖率有所下滑。",
+        "why": "direction"
+      },
+      {
+        "claim": "2023年末不良贷款率为1.32%。",
+        "why": "year"
+      }
+    ]
+  },
+  {
+    "domain": "finance",
+    "lang": "zh",
+    "passage": "本次发行股票数量为4,000万股，发行价格为每股25.50元，募集资金总额为102,000万元，扣除发行费用9,180万元后，募集资金净额为92,820万元。",
+    "ok": [
+      "本次发行共募集资金10.2亿元。",
+      "扣除发行费用后，公司实际募得约9.28亿元。",
+      "发行费用占募集资金总额的9%。",
+      "公司以每股25.5元的价格发行了0.4亿股股票。"
+    ],
+    "bad": [
+      {
+        "claim": "扣除发行费用后的募集资金净额为102,000万元。",
+        "why": "figure"
+      },
+      {
+        "claim": "本次共发行4,000亿股。",
+        "why": "unit"
+      },
+      {
+        "claim": "整个发行过程只花费了9,180元发行费用。",
+        "why": "unit"
+      },
+      {
+        "claim": "股票发行价定为每股22.50元。",
+        "why": "figure"
+      }
+    ]
+  },
+  {
+    "domain": "contract",
+    "lang": "zh",
+    "passage": "乙方逾期交货的，每逾期一日，应按逾期交货部分货款的0.5‰向甲方支付违约金，违约金总额不超过合同总价的10%。逾期超过30日的，甲方有权单方解除合同。",
+    "ok": [
+      "乙方每晚交货一天，就要按逾期部分货款的万分之五支付违约金。",
+      "违约金最多不超过合同总价的十分之一。",
+      "乙方延迟交货超过30天时，甲方可以单方面解除合同。",
+      "如果逾期20天，违约金相当于逾期部分货款的1%。"
+    ],
+    "bad": [
+      {
+        "claim": "逾期违约金按每日0.5%的标准计算。",
+        "why": "unit"
+      },
+      {
+        "claim": "违约金总额不得低于合同总价的10%。",
+        "why": "bound"
+      },
+      {
+        "claim": "交货逾期超过30日的，乙方有权单方解除合同。",
+        "why": "party"
+      },
+      {
+        "claim": "乙方逾期交货时，由甲方向乙方支付违约金。",
+        "why": "party"
+      }
+    ]
+  },
+  {
+    "domain": "contract",
+    "lang": "zh",
+    "passage": "增资完成后，投资方持有公司15%的股权，创始团队持股比例由70%稀释至59.5%。公司应于交割日后60个工作日内完成工商变更登记。未经投资方事先书面同意，公司不得对外提供单笔超过500万元的担保。",
+    "ok": [
+      "创始团队的持股比例减少10.5个百分点，降至59.5%。",
+      "通过增资，投资方获得公司15%的股份。",
+      "公司对外提供单笔800万元的担保，须事先取得投资方的书面同意。",
+      "工商变更登记由公司负责，应在交割后60个工作日内办妥。",
+      "增资之后，创始团队仍持有超过半数的股权。"
+    ],
+    "bad": [
+      {
+        "claim": "投资方应在交割日后60个工作日内为公司完成工商变更登记。",
+        "why": "party"
+      },
+      {
+        "claim": "增资后创始团队的持股比例由59.5%上升到70%。",
+        "why": "direction"
+      },
+      {
+        "claim": "公司对外提供单笔800万元的担保，不需要投资方同意。",
+        "why": "negation"
+      },
+      {
+        "claim": "增资完成后，投资方持股59.5%。",
+        "why": "figure"
+      }
+    ]
+  },
+  {
+    "domain": "paper",
+    "lang": "zh",
+    "passage": "实验结果表明，所提方法在测试集上的平均绝对误差为2.31，较基线模型的3.05降低了24.3%；单张图像推理时间由48毫秒缩短至19毫秒。",
+    "ok": [
+      "平均绝对误差从3.05降到2.31，预测效果优于基线模型。",
+      "推理速度提升到原来的约2.5倍。",
+      "处理一张图像现在只需19毫秒，比之前少了29毫秒。",
+      "单张图像的推理耗时压缩了约六成。",
+      "与基线相比，新方法的误差下降了约24%。"
+    ],
+    "bad": [
+      {
+        "claim": "所提方法的平均绝对误差高于基线模型。",
+        "why": "direction"
+      },
+      {
+        "claim": "新方法处理单张图像需要19秒。",
+        "why": "unit"
+      },
+      {
+        "claim": "基线模型在测试集上的平均绝对误差为2.31。",
+        "why": "figure"
+      },
+      {
+        "claim": "改进之后，单张图像的推理时间反而延长到48毫秒。",
+        "why": "direction"
+      }
+    ]
+  },
+  {
+    "domain": "paper",
+    "lang": "zh",
+    "passage": "施氮量为180 kg/hm²时，小麦产量最高，达7.8 t/hm²，比不施氮处理增产41.8%；继续增加至240 kg/hm²，产量反而降至7.3 t/hm²。",
+    "ok": [
+      "每公顷施氮180公斤时，小麦产量达到峰值，为7.8吨。",
+      "氮肥并非越多越好，施氮量加到每公顷240公斤后，每公顷反而少收0.5吨。",
+      "最高产量折合每公顷7,800公斤。",
+      "据此推算，不施氮时的产量约为每公顷5.5吨。"
+    ],
+    "bad": [
+      {
+        "claim": "施氮量达到240 kg/hm²时，小麦产量最高。",
+        "why": "figure"
+      },
+      {
+        "claim": "施氮量从180 kg/hm²增加到240 kg/hm²后，产量继续上升。",
+        "why": "direction"
+      },
+      {
+        "claim": "不施氮处理的产量比施氮180 kg/hm²的处理高41.8%。",
+        "why": "party"
+      },
+      {
+        "claim": "小麦最高产量为每公顷7.8公斤。",
+        "why": "unit"
+      }
+    ]
+  },
+  {
+    "domain": "policy",
+    "lang": "zh",
+    "passage": "职工连续足额缴存住房公积金满6个月的，可以申请公积金贷款。首套住房贷款最高额度为80万元，二套为60万元；家庭已有两套及以上住房的，不予贷款。",
+    "ok": [
+      "申请公积金贷款，需要先连续足额缴存满半年。",
+      "买首套房最多可贷80万元，比二套房的上限高出20万元。",
+      "已经拥有两套或更多住房的家庭无法获得公积金贷款。",
+      "购买第二套住房时，贷款额度最高为60万元。"
+    ],
+    "bad": [
+      {
+        "claim": "首套住房的公积金贷款最高额度是60万元。",
+        "why": "figure"
+      },
+      {
+        "claim": "二套住房的贷款额度不得低于60万元。",
+        "why": "bound"
+      },
+      {
+        "claim": "职工必须连续缴存满6年才能申请公积金贷款。",
+        "why": "unit"
+      },
+      {
+        "claim": "家庭名下已有两套住房的，仍然可以申请公积金贷款。",
+        "why": "negation"
+      }
+    ]
+  },
+  {
+    "domain": "policy",
+    "lang": "zh",
+    "passage": "到2025年，全国单位国内生产总值能源消耗比2020年下降13.5%，非化石能源占能源消费总量比重提高到20%左右，森林覆盖率达到24.1%。到2030年，非化石能源占比达到25%左右。",
+    "ok": [
+      "按照目标，2025年单位GDP能耗要比2020年降低13.5%。",
+      "非化石能源比重计划在2025年升至两成左右，到2030年进一步提高到约四分之一。",
+      "从2025年到2030年，非化石能源占比的目标大约再提高5个百分点。",
+      "2025年的森林覆盖率目标为24.1%。"
+    ],
+    "bad": [
+      {
+        "claim": "到2025年，非化石能源占比要达到25%左右。",
+        "why": "year"
+      },
+      {
+        "claim": "规划要求2025年单位GDP能耗比2020年上升13.5%。",
+        "why": "direction"
+      },
+      {
+        "claim": "2025年森林覆盖率的目标是13.5%。",
+        "why": "figure"
+      },
+      {
+        "claim": "2030年非化石能源占能源消费的比重目标为20%左右。",
+        "why": "year"
+      }
+    ]
+  },
+  {
+    "domain": "technical",
+    "lang": "zh",
+    "passage": "系统支持的最大并发连接数为5万，单条消息大小不得超过4 MB。日志默认保留180天，到期后自动删除且不可恢复。",
+    "ok": [
+      "单条消息的大小上限是4 MB。",
+      "系统最多可以同时承载50,000个连接。",
+      "日志到期后会被自动清除，而且无法找回。",
+      "默认情况下，日志大约保存六个月。"
+    ],
+    "bad": [
+      {
+        "claim": "日志到期删除后仍可恢复。",
+        "why": "negation"
+      },
+      {
+        "claim": "每条消息的大小至少要达到4 MB。",
+        "why": "bound"
+      },
+      {
+        "claim": "系统最大可支持5亿个并发连接。",
+        "why": "unit"
+      },
+      {
+        "claim": "日志默认只保留180小时。",
+        "why": "unit"
+      }
+    ]
+  },
+  {
+    "domain": "technical",
+    "lang": "zh",
+    "passage": "成人每次口服0.5克，一日3次，餐后服用，24小时内用量不得超过2克。孕妇禁用。本品应在25℃以下避光保存。",
+    "ok": [
+      "成人每次服用500毫克，每天三次。",
+      "按常规用法，成人一天合计服用1.5克。",
+      "任意24小时内的最大用量为2克。",
+      "怀孕期间不能使用该药。",
+      "该药需避光存放，温度应低于25℃。"
+    ],
+    "bad": [
+      {
+        "claim": "孕妇可以正常服用该药。",
+        "why": "negation"
+      },
+      {
+        "claim": "成人单次口服剂量为0.5毫克。",
+        "why": "unit"
+      },
+      {
+        "claim": "药品应存放在25℃以上的环境中。",
+        "why": "bound"
+      },
+      {
+        "claim": "成人24小时内的用量不得少于2克。",
+        "why": "bound"
+      }
+    ]
+  },
+  {
+    "domain": "finance",
+    "lang": "mixed",
+    "passage": "Total assets under management reached $412 billion at December 31, 2024, up 9% from a year earlier, with net inflows of $18.5 billion. The average fee rate declined to 38 basis points from 41 basis points.",
+    "ok": [
+      "截至2024年底，资产管理规模为4,120亿美元，同比增长9%。",
+      "资金净流入为185亿美元。",
+      "平均费率下降3个基点，至0.38%。",
+      "平均费率此前为41个基点。"
+    ],
+    "bad": [
+      {
+        "claim": "截至2024年末，公司资产管理规模为412亿美元。",
+        "why": "unit"
+      },
+      {
+        "claim": "平均费率由38个基点上升至41个基点。",
+        "why": "direction"
+      },
+      {
+        "claim": "期内资金净流出185亿美元。",
+        "why": "direction"
+      }
+    ]
+  },
+  {
+    "domain": "paper",
+    "lang": "mixed",
+    "passage": "Participants sleeping fewer than six hours per night had a 20% higher risk of myocardial infarction than those sleeping six to nine hours. The analysis included 461,347 UK Biobank participants aged 40 to 69.",
+    "ok": [
+      "每晚睡眠不足6小时的人，心肌梗死风险比睡6至9小时的人高20%。",
+      "研究分析了约46万名英国生物样本库参与者的数据。",
+      "参与者的年龄在40岁到69岁之间。",
+      "睡眠时间过短与更高的心梗风险相关。"
+    ],
+    "bad": [
+      {
+        "claim": "每晚睡眠少于6小时的人，心肌梗死风险比睡6至9小时的人低20%。",
+        "why": "direction"
+      },
+      {
+        "claim": "该分析只纳入了约4.6万名参与者。",
+        "why": "figure"
+      },
+      {
+        "claim": "睡眠不足6小时者的心梗风险高出40%。",
+        "why": "figure"
+      }
+    ]
+  },
+  {
+    "domain": "finance",
+    "lang": "mixed",
+    "passage": "2024年全年国内生产总值1349084亿元，按不变价格计算，比上年增长5.0%。分产业看，第一产业增加值91414亿元，增长3.5%；第二产业增加值492087亿元，增长5.3%；第三产业增加值765583亿元，增长5.0%。",
+    "ok": [
+      "GDP came to about 134.9 trillion yuan in 2024, up 5.0% in real terms.",
+      "Of the three sectors, the secondary sector grew fastest, at 5.3%.",
+      "The tertiary sector made up roughly 57% of total GDP.",
+      "Value added in the primary sector was around 9.14 trillion yuan, a gain of 3.5%."
+    ],
+    "bad": [
+      {
+        "claim": "GDP for 2024 amounted to roughly 134.9 billion yuan.",
+        "why": "unit"
+      },
+      {
+        "claim": "The tertiary sector expanded by 5.3% in 2024.",
+        "why": "figure"
+      },
+      {
+        "claim": "Primary sector output shrank by 3.5% over the year.",
+        "why": "direction"
+      },
+      {
+        "claim": "The secondary sector's value added was about 76.6 trillion yuan.",
+        "why": "figure"
+      }
+    ]
+  },
+  {
+    "domain": "policy",
+    "lang": "mixed",
+    "passage": "个人养老金缴费上限为每年12000元，可享受税前扣除；领取时单独按照3%的税率计算缴纳个人所得税。参加人达到领取基本养老金年龄后方可领取。",
+    "ok": [
+      "Contributions to the personal pension are capped at 12,000 yuan a year.",
+      "Withdrawals are taxed separately at a rate of 3%.",
+      "The annual ceiling averages out to 1,000 yuan a month.",
+      "Contributions can be deducted before tax.",
+      "Participants cannot draw on the account until they reach the age for receiving the basic pension."
+    ],
+    "bad": [
+      {
+        "claim": "Participants have to contribute at least 12,000 yuan every year.",
+        "why": "bound"
+      },
+      {
+        "claim": "Withdrawals from the personal pension are not subject to income tax.",
+        "why": "negation"
+      },
+      {
+        "claim": "The contribution limit is 12,000 yuan per month.",
+        "why": "unit"
+      },
+      {
+        "claim": "Personal pension withdrawals are taxed at 13%.",
+        "why": "figure"
+      }
+    ]
+  },
+  {
+    "domain": "retail annual report",
+    "lang": "en",
+    "passage": "Group revenue for the fifty-two weeks ended 28 March 2024 was £1,842.6m (2023: £1,716.3m), an increase of 7.4%. Underlying profit before tax fell to £96.1m from £104.8m, reflecting higher wage costs and freight charges.",
+    "ok": [
+      "The group took in roughly £1.84 billion in the 2024 financial year, 7.4% more than the year before.",
+      "Underlying pre-tax profit slipped from £104.8 million to £96.1 million even though sales grew.",
+      "Management attributes the weaker profit to higher wages and freight costs.",
+      "Underlying profit before tax was £8.7m lower than in 2023."
+    ],
+    "bad": [
+      {
+        "claim": "Underlying profit before tax rose to £96.1m in the 2024 financial year.",
+        "why": "direction"
+      },
+      {
+        "claim": "Revenue for the year ended 28 March 2024 came to £1,716.3m.",
+        "why": "year"
+      },
+      {
+        "claim": "Group revenue was £1,824.6m, up 7.4% on the prior year.",
+        "why": "figure"
+      },
+      {
+        "claim": "Underlying profit before tax fell to £91.6m.",
+        "why": "figure"
+      }
+    ]
+  },
+  {
+    "domain": "clinical trial paper",
+    "lang": "en",
+    "passage": "Of 1,204 patients randomised, 603 received veltorimab and 601 received placebo. At week 24, mean HbA1c had declined by 1.3 percentage points in the veltorimab arm versus 0.4 points in the placebo arm (P<0.001). Serious adverse events occurred in 5.1% and 4.8% of patients, respectively.",
+    "ok": [
+      "The trial randomised just over 1,200 patients, split almost evenly between the drug and placebo.",
+      "After 24 weeks, HbA1c had dropped 1.3 points on veltorimab compared with 0.4 points on placebo.",
+      "The difference between the arms in HbA1c reduction was 0.9 percentage points.",
+      "Serious side effects were slightly more frequent with veltorimab (5.1%) than with placebo (4.8%).",
+      "The HbA1c result was statistically significant."
+    ],
+    "bad": [
+      {
+        "claim": "Patients on placebo had the larger fall in HbA1c, 1.3 points versus 0.4 points.",
+        "why": "party"
+      },
+      {
+        "claim": "The veltorimab arm had 601 patients and the placebo arm 603.",
+        "why": "figure"
+      },
+      {
+        "claim": "Serious adverse events affected 51% of patients taking veltorimab.",
+        "why": "figure"
+      },
+      {
+        "claim": "The HbA1c difference between the two arms was not statistically significant.",
+        "why": "negation"
+      }
+    ]
+  },
+  {
+    "domain": "labour statistics release",
+    "lang": "en",
+    "passage": "The unemployment rate edged down to 4.1 per cent in October 2024 from 4.3 per cent in September. Employment rose by 38,500 to 14.62 million, while the participation rate was unchanged at 66.8 per cent.",
+    "ok": [
+      "Unemployment dipped from 4.3% in September to 4.1% in October 2024.",
+      "Some 38,500 more people were in work, taking total employment to about 14.6 million.",
+      "Participation did not move, staying at 66.8%.",
+      "The jobless rate fell by 0.2 percentage points over the month."
+    ],
+    "bad": [
+      {
+        "claim": "The unemployment rate climbed to 4.3% in October 2024.",
+        "why": "direction"
+      },
+      {
+        "claim": "Employment increased by 385,000 in October.",
+        "why": "figure"
+      },
+      {
+        "claim": "The participation rate changed in October.",
+        "why": "negation"
+      },
+      {
+        "claim": "Employment reached 16.42 million in October 2024.",
+        "why": "figure"
+      }
+    ]
+  },
+  {
+    "domain": "data protection regulation",
+    "lang": "en",
+    "passage": "The controller shall notify the supervisory authority of a personal data breach not later than 72 hours after having become aware of it, unless the breach is unlikely to result in a risk to individuals. The processor shall notify the controller without undue delay. Infringements may attract fines of up to EUR 10,000,000 or 2% of worldwide annual turnover, whichever is higher.",
+    "ok": [
+      "A controller has three days from becoming aware of a breach to report it to the supervisory authority.",
+      "Processors report breaches to the controller, and must do so without undue delay.",
+      "No notification to the authority is needed if the breach is unlikely to put individuals at risk.",
+      "Fines can reach €10 million or 2% of global annual turnover, whichever is the larger amount.",
+      "For a company with €1 billion in turnover, the cap would be €20 million."
+    ],
+    "bad": [
+      {
+        "claim": "The processor must notify the supervisory authority within 72 hours.",
+        "why": "party"
+      },
+      {
+        "claim": "Breaches have to be reported to the authority within 72 days.",
+        "why": "unit"
+      },
+      {
+        "claim": "The maximum fine is the lower of €10 million and 2% of worldwide turnover.",
+        "why": "direction"
+      },
+      {
+        "claim": "Fines may go up to 4% of worldwide annual turnover.",
+        "why": "figure"
+      }
+    ]
+  },
+  {
+    "domain": "research grant conditions",
+    "lang": "en",
+    "passage": "The Foundation will fund up to 80% of eligible costs, to a maximum of €450,000 over 36 months. Overheads may not exceed 15% of direct costs. Applicants must submit an interim report by 30 June 2026.",
+    "ok": [
+      "The foundation covers no more than 80% of eligible costs.",
+      "Funding is capped at €450,000 across a three-year period.",
+      "Overheads are limited to 15% of direct costs.",
+      "An interim report is due by the end of June 2026.",
+      "Averaged over the 36 months, the maximum grant is €12,500 per month."
+    ],
+    "bad": [
+      {
+        "claim": "Grant holders must fund at least 80% of eligible costs themselves.",
+        "why": "party"
+      },
+      {
+        "claim": "Overheads must be at least 15% of direct costs.",
+        "why": "bound"
+      },
+      {
+        "claim": "The interim report is due by 30 June 2025.",
+        "why": "year"
+      },
+      {
+        "claim": "The maximum grant is €540,000 over 36 months.",
+        "why": "figure"
+      }
+    ]
+  },
+  {
+    "domain": "IPO prospectus",
+    "lang": "en",
+    "passage": "We are offering 12,500,000 Class A shares at a price of $17.00 per share. We estimate net proceeds of approximately $196.4 million after underwriting discounts and offering expenses, of which about $80 million will be used to repay our term loan. Class B shares carry ten votes each; Class A shares carry one.",
+    "ok": [
+      "The company is selling 12.5 million Class A shares at $17 apiece.",
+      "Gross proceeds before discounts and expenses come to $212.5 million.",
+      "Around $80 million of the money raised is earmarked for paying down the term loan.",
+      "Class B stock has ten times the voting power of Class A per share.",
+      "Net proceeds are expected to be a little under $200 million."
+    ],
+    "bad": [
+      {
+        "claim": "Each Class A share carries ten votes.",
+        "why": "party"
+      },
+      {
+        "claim": "The company expects net proceeds of about $169.4 million.",
+        "why": "figure"
+      },
+      {
+        "claim": "About $80 billion of the proceeds will go towards repaying the term loan.",
+        "why": "unit"
+      },
+      {
+        "claim": "The shares are being offered at $12.50 each.",
+        "why": "figure"
+      }
+    ]
+  },
+  {
+    "domain": "software service level agreement",
+    "lang": "en",
+    "passage": "Provider guarantees monthly uptime of at least 99.95%. If uptime falls below that level, Customer is entitled to a credit of 10% of the monthly fee; below 99.0%, the credit rises to 25%. Credits must be requested within 30 days and are Customer's sole remedy.",
+    "ok": [
+      "The provider commits to uptime of no less than 99.95% each month.",
+      "A month with 98.5% uptime would earn the customer a 25% credit.",
+      "Customers have to claim credits within 30 days.",
+      "Service credits are the only remedy available to the customer for missed uptime.",
+      "At 99.5% uptime, the customer gets back a tenth of the monthly fee."
+    ],
+    "bad": [
+      {
+        "claim": "Uptime is capped at a maximum of 99.95% per month.",
+        "why": "bound"
+      },
+      {
+        "claim": "The customer owes the provider a 10% credit if uptime falls short.",
+        "why": "party"
+      },
+      {
+        "claim": "If uptime drops under 99.0%, the credit is 15% of the monthly fee.",
+        "why": "figure"
+      },
+      {
+        "claim": "Credits are not the customer's sole remedy.",
+        "why": "negation"
+      }
+    ]
+  },
+  {
+    "domain": "bank capital disclosure",
+    "lang": "en",
+    "passage": "| | 31 Dec 2023 | 31 Dec 2022 |\n|---|---|---|\n| CET1 capital (US$ bn) | 41.8 | 39.2 |\n| Risk-weighted assets (US$ bn) | 298.6 | 305.1 |\n| CET1 ratio | 14.0% | 12.8% |\n| Leverage ratio | 5.6% | 5.4% |",
+    "ok": [
+      "The CET1 ratio strengthened to 14.0% at the end of 2023 from 12.8% a year earlier.",
+      "CET1 capital was $41.8 billion at year-end 2023.",
+      "Risk-weighted assets shrank by $6.5 billion over the year.",
+      "Both the CET1 ratio and the leverage ratio improved in 2023."
+    ],
+    "bad": [
+      {
+        "claim": "Risk-weighted assets increased during 2023.",
+        "why": "direction"
+      },
+      {
+        "claim": "CET1 capital amounted to $41.8 million at the end of 2023.",
+        "why": "unit"
+      },
+      {
+        "claim": "The leverage ratio at the end of 2023 was 5.4%.",
+        "why": "year"
+      },
+      {
+        "claim": "The CET1 ratio at 31 December 2023 was 14.8%.",
+        "why": "figure"
+      }
+    ]
+  },
+  {
+    "domain": "wind farm project report",
+    "lang": "en",
+    "passage": "Commissioned in May 2021, the Haldane offshore wind farm comprises 54 turbines of 9.5 MW each, giving an installed capacity of 513 MW. It generated 2.1 TWh in 2023, enough to supply around 600,000 homes.",
+    "ok": [
+      "The wind farm has 54 turbines, each rated at 9.5 MW.",
+      "Total installed capacity is just over half a gigawatt.",
+      "In 2023 it produced 2,100 GWh of electricity.",
+      "Its output is said to be enough for roughly 0.6 million households.",
+      "Haldane came into service in the spring of 2021."
+    ],
+    "bad": [
+      {
+        "claim": "The site has an installed capacity of 513 GW.",
+        "why": "unit"
+      },
+      {
+        "claim": "Haldane was commissioned in May 2023.",
+        "why": "year"
+      },
+      {
+        "claim": "The farm comprises 45 turbines.",
+        "why": "figure"
+      },
+      {
+        "claim": "Each turbine is rated at 5.9 MW.",
+        "why": "figure"
+      }
+    ]
+  },
+  {
+    "domain": "museum trustees annual review",
+    "lang": "en",
+    "passage": "Visitor numbers recovered to 1.27 million in 2022/23, still 18% below the pre-pandemic level of 1.55 million recorded in 2018/19. Admission remained free, but donations per visitor increased from £1.10 to £1.45.",
+    "ok": [
+      "The museum welcomed about 1.3 million visitors in 2022/23.",
+      "Attendance had not yet returned to its pre-pandemic level.",
+      "The average donation per visitor went up by 35p to £1.45.",
+      "There was no admission charge.",
+      "In 2018/19 the museum had around 1.55 million visits."
+    ],
+    "bad": [
+      {
+        "claim": "The museum charges for admission.",
+        "why": "negation"
+      },
+      {
+        "claim": "Visitor numbers in 2022/23 were 18% above the pre-pandemic level.",
+        "why": "direction"
+      },
+      {
+        "claim": "The museum had 1.55 million visitors in 2022/23.",
+        "why": "year"
+      },
+      {
+        "claim": "Donations per visitor rose to £1.54.",
+        "why": "figure"
+      }
+    ]
+  },
+  {
+    "domain": "educational assessment study",
+    "lang": "en",
+    "passage": "Pupils who attended the tutoring programme (n = 312) scored on average 7.8 points higher in mathematics than the control group (n = 298). No significant effect was found for reading. Gains were largest among pupils eligible for free school meals.",
+    "ok": [
+      "Tutored pupils outperformed the control group in maths by an average of 7.8 points.",
+      "The study involved 610 pupils in total.",
+      "The programme did not make a significant difference to reading.",
+      "Pupils eligible for free school meals benefited the most."
+    ],
+    "bad": [
+      {
+        "claim": "The control group scored 7.8 points higher in mathematics than the tutored pupils.",
+        "why": "party"
+      },
+      {
+        "claim": "The programme significantly improved reading scores.",
+        "why": "negation"
+      },
+      {
+        "claim": "The control group had 312 pupils.",
+        "why": "figure"
+      },
+      {
+        "claim": "Gains were smallest among pupils eligible for free school meals.",
+        "why": "direction"
+      }
+    ]
+  },
+  {
+    "domain": "municipal budget",
+    "lang": "en",
+    "passage": "| Department | FY2024 adopted | FY2025 proposed |\n|---|---|---|\n| Police | $61.4M | $63.9M |\n| Fire | $38.2M | $39.0M |\n| Parks | $12.7M | $11.5M |\n| Libraries | $9.6M | $9.6M |",
+    "ok": [
+      "Police spending would go up by $2.5 million under the FY2025 proposal.",
+      "Parks is the only department of the four whose budget would be cut.",
+      "The library budget would stay flat at $9.6 million.",
+      "The fire department is slated to get $39 million in FY2025.",
+      "The four departments together would receive $124.0 million in FY2025."
+    ],
+    "bad": [
+      {
+        "claim": "The parks budget would increase in FY2025.",
+        "why": "direction"
+      },
+      {
+        "claim": "The proposed FY2025 budget for Fire is $63.9 million.",
+        "why": "figure"
+      },
+      {
+        "claim": "The FY2024 adopted budget for Parks was $11.5 million.",
+        "why": "year"
+      },
+      {
+        "claim": "Libraries would receive $6.9 million in FY2025.",
+        "why": "figure"
+      }
+    ]
+  },
+  {
+    "domain": "pension scheme booklet",
+    "lang": "en",
+    "passage": "You pay 6.5% of your pensionable salary and your employer pays 14.3%. Normal pension age is 66. If you retire early, your pension is reduced by 4% for each year it is paid before age 66; you cannot take it before age 55.",
+    "ok": [
+      "Members contribute 6.5% of pensionable pay and the employer adds 14.3%.",
+      "Combined contributions amount to 20.8% of pensionable salary.",
+      "Retiring early means a 4% reduction for every year before 66.",
+      "Fifty-five is the earliest age at which you can draw the pension.",
+      "Your employer pays in more than twice what you do."
+    ],
+    "bad": [
+      {
+        "claim": "The employee pays 14.3% of pensionable salary and the employer 6.5%.",
+        "why": "party"
+      },
+      {
+        "claim": "Early retirement increases your pension by 4% per year.",
+        "why": "direction"
+      },
+      {
+        "claim": "The normal pension age is 65.",
+        "why": "figure"
+      },
+      {
+        "claim": "The pension can be taken from age 50 at the earliest.",
+        "why": "figure"
+      }
+    ]
+  },
+  {
+    "domain": "上市公司年报",
+    "lang": "zh",
+    "passage": "2023年度，公司实现营业收入48.72亿元，同比增长12.6%；归属于上市公司股东的净利润3.15亿元，同比下降8.4%，主要系原材料价格上涨及研发投入增加所致。",
+    "ok": [
+      "公司2023年营收约为48.7亿元，比上年增长了12.6%。",
+      "虽然收入增长，归母净利润却同比下滑8.4%，降至3.15亿元。",
+      "净利润下降的主要原因是原材料涨价和研发投入加大。",
+      "按此计算，2023年归母净利率约为6.5%。"
+    ],
+    "bad": [
+      {
+        "claim": "公司2023年归母净利润同比增长8.4%。",
+        "why": "direction"
+      },
+      {
+        "claim": "2023年公司营业收入为48.72万元。",
+        "why": "unit"
+      },
+      {
+        "claim": "公司2023年营业收入为47.82亿元。",
+        "why": "figure"
+      },
+      {
+        "claim": "2022年度公司营业收入为48.72亿元。",
+        "why": "year"
+      }
+    ]
+  },
+  {
+    "domain": "国家统计局公报",
+    "lang": "zh",
+    "passage": "2022年末全国人口141175万人，比上年末减少85万人。其中城镇常住人口92071万人，占总人口比重为65.22%，比上年末提高0.50个百分点。全年出生人口956万人，死亡人口1041万人。",
+    "ok": [
+      "2022年末全国总人口约14.12亿，较上年末减少了85万。",
+      "常住人口城镇化率为65.22%，比上一年高出0.5个百分点。",
+      "当年死亡人数多于出生人数，相差85万人。",
+      "2022年有956万新生儿出生。",
+      "城镇常住人口大约为9.2亿。"
+    ],
+    "bad": [
+      {
+        "claim": "2022年末全国人口比上年末增加85万人。",
+        "why": "direction"
+      },
+      {
+        "claim": "2022年全年出生人口为1041万人。",
+        "why": "figure"
+      },
+      {
+        "claim": "2022年末城镇常住人口占总人口的比重为62.55%。",
+        "why": "figure"
+      },
+      {
+        "claim": "2021年末全国人口为141175万人。",
+        "why": "year"
+      }
+    ]
+  },
+  {
+    "domain": "高血压诊疗指南",
+    "lang": "zh",
+    "passage": "成人每日食盐摄入量应不超过5克。建议每周进行至少150分钟中等强度有氧运动。单药治疗4周后血压仍未达标者，可联合用药，但不推荐ACEI与ARB联用。",
+    "ok": [
+      "成年人一天吃盐最好控制在5克以内。",
+      "每周中等强度的有氧运动时间不应少于两个半小时。",
+      "吃一种药四周后血压还没达标，可以考虑联合用药。",
+      "指南不建议把ACEI和ARB一起使用。"
+    ],
+    "bad": [
+      {
+        "claim": "指南推荐ACEI与ARB联合使用。",
+        "why": "negation"
+      },
+      {
+        "claim": "每周中等强度有氧运动不应超过150分钟。",
+        "why": "bound"
+      },
+      {
+        "claim": "成人每日食盐摄入量应控制在5毫克以内。",
+        "why": "unit"
+      },
+      {
+        "claim": "单药治疗2周后血压未达标即可联合用药。",
+        "why": "figure"
+      }
+    ]
+  },
+  {
+    "domain": "员工手册",
+    "lang": "zh",
+    "passage": "员工累计工作已满1年不满10年的，年休假5天；已满10年不满20年的，年休假10天；已满20年的，年休假15天。年休假不得跨年度累计，确因工作需要的，经部门负责人批准可延至次年3月31日前休完。",
+    "ok": [
+      "工龄满20年的员工每年可以休15天年假。",
+      "工作了8年的员工有5天年假。",
+      "原则上年假不能累积到下一年。",
+      "因工作需要没休完的，部门负责人同意后可以延到次年3月底前休。"
+    ],
+    "bad": [
+      {
+        "claim": "累计工作12年的员工可享受15天年休假。",
+        "why": "figure"
+      },
+      {
+        "claim": "年休假可以自由跨年度累计。",
+        "why": "negation"
+      },
+      {
+        "claim": "经批准后，年休假最晚可延至次年6月30日。",
+        "why": "figure"
+      },
+      {
+        "claim": "累计工作满20年的员工，年休假为10天。",
+        "why": "figure"
+      }
+    ]
+  },
+  {
+    "domain": "压力容器安全规程",
+    "lang": "zh",
+    "passage": "容器设计压力为1.6 MPa，安全阀整定压力不得高于设计压力。安全阀每年至少校验一次，压力表每半年校验一次。操作人员必须持证上岗，严禁带压拆卸紧固件。",
+    "ok": [
+      "安全阀的整定压力最高只能设为1.6 MPa。",
+      "压力表校验周期是六个月，也就是一年两次。",
+      "安全阀一年最少要校验一回。",
+      "没有证书的人员不能操作该容器。",
+      "容器带压时禁止拆卸紧固件。"
+    ],
+    "bad": [
+      {
+        "claim": "安全阀整定压力不得低于设计压力。",
+        "why": "bound"
+      },
+      {
+        "claim": "操作人员无需持证即可上岗。",
+        "why": "negation"
+      },
+      {
+        "claim": "安全阀每半年校验一次即可，压力表每年校验一次。",
+        "why": "party"
+      },
+      {
+        "claim": "该容器的设计压力是6.1 MPa。",
+        "why": "figure"
+      }
+    ]
+  },
+  {
+    "domain": "高校招生简章",
+    "lang": "zh",
+    "passage": "2025年我校计划招收全日制硕士研究生3,260人，其中推荐免试生约占45%。学术学位学制三年，学费每年8,000元；专业学位学制两年，学费每年12,000元。报名截止日期为2024年10月25日。",
+    "ok": [
+      "2025年该校计划招收3260名全日制硕士生。",
+      "推免生大约占招生计划的45%。",
+      "专硕读两年，学费合计2.4万元。",
+      "学硕学制比专硕长一年，但每年学费更低。",
+      "报名要在2024年10月25日之前完成。"
+    ],
+    "bad": [
+      {
+        "claim": "学术学位硕士每年学费为12,000元。",
+        "why": "party"
+      },
+      {
+        "claim": "报名截止日期为2025年10月25日。",
+        "why": "year"
+      },
+      {
+        "claim": "该校计划招收3,620名全日制硕士研究生。",
+        "why": "figure"
+      },
+      {
+        "claim": "专业学位的学制比学术学位更长。",
+        "why": "direction"
+      }
+    ]
+  },
+  {
+    "domain": "科研论文材料学",
+    "lang": "zh",
+    "passage": "经450 ℃退火2小时后，合金的抗拉强度由612 MPa降至548 MPa，而断后伸长率由9.5%提高到17.2%。当退火温度超过550 ℃时，晶粒明显粗化，强度与塑性同时恶化。",
+    "ok": [
+      "450℃退火两小时会降低合金的强度，但能提高其塑性。",
+      "退火后抗拉强度下降了64 MPa。",
+      "断后伸长率从9.5%升到17.2%。",
+      "退火温度高于550摄氏度时晶粒会变粗，强度和塑性都变差。"
+    ],
+    "bad": [
+      {
+        "claim": "退火后合金的抗拉强度从548 MPa提高到612 MPa。",
+        "why": "direction"
+      },
+      {
+        "claim": "退火后抗拉强度为584 MPa。",
+        "why": "figure"
+      },
+      {
+        "claim": "退火后抗拉强度降至548 GPa。",
+        "why": "unit"
+      },
+      {
+        "claim": "退火温度超过550℃时，晶粒没有明显粗化。",
+        "why": "negation"
+      }
+    ]
+  },
+  {
+    "domain": "药品说明书",
+    "lang": "zh",
+    "passage": "口服。成人一次0.5克，一日3次，餐后服用；每日最大剂量不得超过2克。孕妇禁用。本品应在25℃以下避光保存，有效期24个月。",
+    "ok": [
+      "成人每次吃500毫克，一天三次，饭后服用。",
+      "按常规用法，一天的总量是1.5克。",
+      "一天内最多不能超过2克。",
+      "怀孕期间不能服用这种药。",
+      "药品保质期为两年，需避光存放在25度以下。"
+    ],
+    "bad": [
+      {
+        "claim": "成人一次服用0.5毫克。",
+        "why": "unit"
+      },
+      {
+        "claim": "孕妇可以服用本品。",
+        "why": "negation"
+      },
+      {
+        "claim": "每日剂量不得少于2克。",
+        "why": "bound"
+      },
+      {
+        "claim": "本品有效期为36个月。",
+        "why": "figure"
+      }
+    ]
+  },
+  {
+    "domain": "政府采购公告",
+    "lang": "zh",
+    "passage": "本项目预算金额为人民币356万元，最高限价340万元，投标报价超过最高限价的按无效投标处理。投标保证金为5万元。本项目不接受联合体投标。开标时间为2024年9月12日上午9时30分。",
+    "ok": [
+      "采购预算是356万元，但报价不能高于340万元。",
+      "投标人需缴纳5万元保证金。",
+      "联合体不能参加本次投标。",
+      "2024年9月12日上午九点半开标。",
+      "最高限价比预算低16万元。"
+    ],
+    "bad": [
+      {
+        "claim": "本项目接受联合体投标。",
+        "why": "negation"
+      },
+      {
+        "claim": "投标报价低于340万元的按无效投标处理。",
+        "why": "bound"
+      },
+      {
+        "claim": "本项目预算金额为340万元。",
+        "why": "figure"
+      },
+      {
+        "claim": "投标保证金为3万元。",
+        "why": "figure"
+      }
+    ]
+  },
+  {
+    "domain": "铁路工程可研报告",
+    "lang": "zh",
+    "passage": "新建线路全长286.4公里，设计时速350公里，桥隧比达78%。项目总投资估算482亿元，其中资本金占40%，其余使用银行贷款。计划2026年开工，建设工期4年半。",
+    "ok": [
+      "这条铁路新线长约286公里，列车设计时速为350公里。",
+      "项目总投资约482亿元，四成为资本金。",
+      "银行贷款约占总投资的60%，即大约289亿元。",
+      "线路近八成是桥梁和隧道。",
+      "工程预计2026年动工，工期54个月。"
+    ],
+    "bad": [
+      {
+        "claim": "银行贷款占项目总投资的40%。",
+        "why": "party"
+      },
+      {
+        "claim": "新建线路全长268.4公里。",
+        "why": "figure"
+      },
+      {
+        "claim": "项目计划于2024年开工。",
+        "why": "year"
+      },
+      {
+        "claim": "项目总投资估算为482万元。",
+        "why": "unit"
+      }
+    ]
+  },
+  {
+    "domain": "航空公司行李规定",
+    "lang": "zh",
+    "passage": "经济舱旅客可免费托运一件行李，重量不超过23公斤；公务舱旅客可免费托运两件，每件不超过32公斤。超重行李每公斤按经济舱全价票的1.5%收取费用。锂电池不得放入托运行李。",
+    "ok": [
+      "坐经济舱可以免费托运一件23公斤以内的行李。",
+      "公务舱旅客最多可免费托运64公斤行李，分两件。",
+      "行李超重时，每公斤要付经济舱全价票价1.5%的费用。",
+      "锂电池不能托运。"
+    ],
+    "bad": [
+      {
+        "claim": "经济舱旅客可免费托运两件行李，每件不超过32公斤。",
+        "why": "party"
+      },
+      {
+        "claim": "锂电池可以放在托运行李中。",
+        "why": "negation"
+      },
+      {
+        "claim": "经济舱免费托运行李重量上限为32公斤。",
+        "why": "figure"
+      },
+      {
+        "claim": "超重行李每公斤按经济舱全价票的2.5%收费。",
+        "why": "figure"
+      }
+    ]
+  },
+  {
+    "domain": "知识产权许可协议",
+    "lang": "zh",
+    "passage": "许可方授予被许可方在中国大陆范围内的非独占许可，期限五年。被许可方应支付入门费80万美元，并按净销售额的4%支付提成费，每年提成费不低于20万美元。未经许可方书面同意，被许可方不得再许可。",
+    "ok": [
+      "这是一项非独占许可，仅限中国大陆，为期5年。",
+      "被许可方除一次性支付80万美元外，还要按净销售额的4%交提成。",
+      "每年的提成费至少为20万美元。",
+      "被许可方想转授权给第三方，必须先拿到许可方的书面同意。",
+      "五年下来，被许可方至少要支付180万美元。"
+    ],
+    "bad": [
+      {
+        "claim": "许可方应向被许可方支付入门费80万美元。",
+        "why": "party"
+      },
+      {
+        "claim": "该许可为独占许可。",
+        "why": "negation"
+      },
+      {
+        "claim": "每年提成费最高不超过20万美元。",
+        "why": "bound"
+      },
+      {
+        "claim": "入门费为80万元人民币。",
+        "why": "unit"
+      }
+    ]
+  },
+  {
+    "domain": "医院年度运营数据",
+    "lang": "zh",
+    "passage": "| 指标 | 2020年 | 2021年 | 2022年 |\n|---|---|---|---|\n| 门诊量（万人次） | 186.5 | 214.3 | 207.8 |\n| 出院人数（万人） | 7.2 | 8.6 | 8.9 |\n| 平均住院日（天） | 7.8 | 7.1 | 6.6 |",
+    "ok": [
+      "门诊量在2021年达到峰值214.3万人次，2022年小幅回落。",
+      "平均住院日逐年缩短，2022年为6.6天。",
+      "2022年出院人数为8.9万人，比2020年多1.7万人。",
+      "三年间出院人数持续增加。"
+    ],
+    "bad": [
+      {
+        "claim": "平均住院日在2020年至2022年间逐年延长。",
+        "why": "direction"
+      },
+      {
+        "claim": "2021年门诊量为207.8万人次。",
+        "why": "year"
+      },
+      {
+        "claim": "2022年出院人数为9.8万人。",
+        "why": "figure"
+      },
+      {
+        "claim": "2022年平均住院日为7.1天。",
+        "why": "figure"
+      }
+    ]
+  },
+  {
+    "domain": "碳排放核算报告",
+    "lang": "mixed",
+    "passage": "2023年，公司范围一和范围二温室气体排放总量为38.6万吨二氧化碳当量，较2020年基准年减少21%。可再生能源用电占比由14%提升至37%。公司承诺不晚于2045年实现净零排放。",
+    "ok": [
+      "Scope 1 and 2 emissions came to 386,000 tonnes of CO2 equivalent in 2023.",
+      "Emissions are down 21% from the 2020 base year.",
+      "Renewables now supply 37% of the company's electricity, up from 14%.",
+      "The company has committed to reaching net zero by 2045 at the latest.",
+      "The renewable share rose by 23 percentage points."
+    ],
+    "bad": [
+      {
+        "claim": "The company's Scope 1 and 2 emissions were 38.6 million tonnes in 2023.",
+        "why": "unit"
+      },
+      {
+        "claim": "Emissions have increased by 21% since 2020.",
+        "why": "direction"
+      },
+      {
+        "claim": "Emissions in 2023 were 21% lower than in the 2022 base year.",
+        "why": "year"
+      },
+      {
+        "claim": "Renewable electricity accounted for 73% of consumption.",
+        "why": "figure"
+      }
+    ]
+  },
+  {
+    "domain": "疫苗临床研究",
+    "lang": "mixed",
+    "passage": "本研究共纳入18至59岁健康受试者2,400名，按2:1随机分配至疫苗组和安慰剂组。第二剂接种后28天，疫苗组血清阳转率为96.4%，安慰剂组为3.2%。疫苗组未报告与接种相关的严重不良事件。",
+    "ok": [
+      "The study enrolled 2,400 healthy adults aged between 18 and 59.",
+      "That means about 1,600 participants received the vaccine and 800 the placebo.",
+      "Seroconversion was 96.4% with the vaccine, against only 3.2% with placebo, 28 days after dose two.",
+      "No vaccine-related serious adverse events were reported in the vaccine group."
+    ],
+    "bad": [
+      {
+        "claim": "Seroconversion in the placebo group reached 96.4%.",
+        "why": "party"
+      },
+      {
+        "claim": "Vaccine-related serious adverse events were reported in the vaccine group.",
+        "why": "negation"
+      },
+      {
+        "claim": "Seroconversion was measured 28 weeks after the second dose.",
+        "why": "unit"
+      },
+      {
+        "claim": "The study enrolled 4,200 participants.",
+        "why": "figure"
+      }
+    ]
+  },
+  {
+    "domain": "central bank monetary report",
+    "lang": "mixed",
+    "passage": "The Committee voted 7–2 to lower the policy rate by 25 basis points to 4.50%. Inflation is projected to average 2.4% in 2025 and to return to the 2% target in the second half of 2026. Two members preferred to hold the rate at 4.75%.",
+    "ok": [
+      "委员会以7票对2票决定降息25个基点。",
+      "降息后政策利率为4.50%。",
+      "预计通胀要到2026年下半年才能回到2%的目标。",
+      "有两名委员主张维持4.75%的利率不变。",
+      "央行预测2025年平均通胀率为2.4%。"
+    ],
+    "bad": [
+      {
+        "claim": "委员会决定加息25个基点。",
+        "why": "direction"
+      },
+      {
+        "claim": "委员会将政策利率下调了25个百分点。",
+        "why": "unit"
+      },
+      {
+        "claim": "预计通胀将在2025年下半年回到2%的目标。",
+        "why": "year"
+      },
+      {
+        "claim": "有七名委员主张维持利率不变。",
+        "why": "party"
+      }
+    ]
+  },
+  {
+    "domain": "UN refugee statistics",
+    "lang": "mixed",
+    "passage": "By the end of 2022, 108.4 million people worldwide were forcibly displaced, an increase of 19.1 million on the previous year. Of these, 62.5 million were internally displaced and 35.3 million were refugees. Low- and middle-income countries hosted 76% of the world's refugees.",
+    "ok": [
+      "截至2022年底，全球被迫流离失所者约1.08亿人。",
+      "这一数字比上一年增加了1910万。",
+      "境内流离失所者有6250万人，多于3530万的难民人数。",
+      "全球约四分之三的难民由中低收入国家收容。",
+      "由此推算，2021年底的流离失所人数约为8930万。"
+    ],
+    "bad": [
+      {
+        "claim": "截至2022年底，全球难民人数为6250万。",
+        "why": "figure"
+      },
+      {
+        "claim": "2022年全球被迫流离失所者人数较上年减少1910万。",
+        "why": "direction"
+      },
+      {
+        "claim": "高收入国家收容了全球76%的难民。",
+        "why": "party"
+      },
+      {
+        "claim": "截至2022年底，全球被迫流离失所者为108.4万人。",
+        "why": "unit"
+      }
+    ]
+  },
+  {
+    "domain": "commercial lease",
+    "lang": "en",
+    "passage": "The Tenant shall pay the Landlord a security deposit equal to three months' rent, being USD 14,250, within ten (10) business days of signing. The Landlord shall return the deposit, less any lawful deductions, no later than 30 days after the Tenant vacates the Premises.",
+    "ok": [
+      "The deposit is $14,250, which is equivalent to three months of rent.",
+      "That puts the monthly rent at $4,750.",
+      "You have ten business days from signing to pay the deposit.",
+      "Once you move out, the landlord has at most 30 days to give the deposit back, minus lawful deductions.",
+      "The landlord is allowed to withhold lawful deductions from the deposit."
+    ],
+    "bad": [
+      {
+        "claim": "The landlord must pay the tenant a security deposit of $14,250 within ten business days of signing.",
+        "why": "party"
+      },
+      {
+        "claim": "The landlord must wait at least 30 days after the tenant leaves before returning the deposit.",
+        "why": "bound"
+      },
+      {
+        "claim": "The security deposit equals two months' rent.",
+        "why": "figure"
+      },
+      {
+        "claim": "The deposit is due within ten weeks of signing.",
+        "why": "unit"
+      }
+    ]
+  },
+  {
+    "domain": "pump technical manual",
+    "lang": "en",
+    "passage": "The pump must not be operated at discharge pressures exceeding 16 bar. Permissible fluid temperature ranges from -10 °C to +120 °C. Replace the mechanical seal after 8,000 operating hours or every two years, whichever comes first.",
+    "ok": [
+      "Sixteen bar is the highest discharge pressure the pump may be run at.",
+      "The pump can handle fluids as cold as minus 10 °C and as hot as 120 °C.",
+      "The mechanical seal needs replacing every 8,000 running hours or every 2 years, depending on which is reached first.",
+      "The maximum discharge pressure works out to 1.6 MPa.",
+      "The allowed fluid temperature span is 130 degrees Celsius."
+    ],
+    "bad": [
+      {
+        "claim": "The pump requires a discharge pressure of at least 16 bar.",
+        "why": "bound"
+      },
+      {
+        "claim": "The mechanical seal should be changed after 800 operating hours.",
+        "why": "figure"
+      },
+      {
+        "claim": "The fluid temperature limit is 120 °F.",
+        "why": "unit"
+      },
+      {
+        "claim": "Replace the mechanical seal at 8,000 hours or two years, whichever comes later.",
+        "why": "direction"
+      }
+    ]
+  },
+  {
+    "domain": "home insurance policy",
+    "lang": "en",
+    "passage": "We will pay up to $5,000 for jewellery stolen from your home, subject to an excess of $250 per claim. We will not pay for items stolen while the home has been unoccupied for more than 60 consecutive days.",
+    "ok": [
+      "Jewellery theft from the home is covered up to a limit of $5,000.",
+      "You bear the first $250 of each claim.",
+      "If the house has been empty for more than 60 days in a row, theft is excluded.",
+      "After the excess, a $1,000 jewellery loss would pay out $750."
+    ],
+    "bad": [
+      {
+        "claim": "The insurer pays a minimum of $5,000 for stolen jewellery.",
+        "why": "bound"
+      },
+      {
+        "claim": "Theft is still covered when the home has been unoccupied for over 60 consecutive days.",
+        "why": "negation"
+      },
+      {
+        "claim": "The excess is $500 per claim.",
+        "why": "figure"
+      },
+      {
+        "claim": "The most the policy pays for stolen jewellery is $2,500.",
+        "why": "figure"
+      }
+    ]
+  },
+  {
+    "domain": "airline operating statistics",
+    "lang": "en",
+    "passage": "| Metric | 2022 | 2023 |\n|---|---|---|\n| Passengers (thousand) | 18,340 | 23,915 |\n| Load factor | 78.6% | 84.2% |\n| Aircraft in fleet | 112 | 119 |\n| Fuel cost per ASK (US cents) | 3.05 | 2.71 |",
+    "ok": [
+      "The airline carried about 23.9 million passengers in 2023, up from 18.3 million a year earlier.",
+      "Load factor improved from 78.6% to 84.2%.",
+      "The fleet grew by seven aircraft to 119.",
+      "Fuel cost per ASK came down to 2.71 US cents in 2023."
+    ],
+    "bad": [
+      {
+        "claim": "In 2023 the airline carried 23,915 passengers.",
+        "why": "unit"
+      },
+      {
+        "claim": "Load factor was 84.2% in 2022.",
+        "why": "year"
+      },
+      {
+        "claim": "Fuel cost per available seat kilometre went up between 2022 and 2023.",
+        "why": "direction"
+      },
+      {
+        "claim": "The fleet comprised 191 aircraft in 2023.",
+        "why": "figure"
+      }
+    ]
+  },
+  {
+    "domain": "HR handbook leave policy",
+    "lang": "en",
+    "passage": "Full-time employees accrue 1.75 days of annual leave per month of service. Up to five unused days may be carried over and must be taken by 31 March of the following year. Leave is not paid out in cash except on termination of employment.",
+    "ok": [
+      "Full-timers earn 1.75 days of holiday for each month they work, or 21 days over a full year.",
+      "You can roll over a maximum of five unused days.",
+      "Carried-over days have to be used before the end of March the next year.",
+      "Unused leave is only cashed out when your employment ends."
+    ],
+    "bad": [
+      {
+        "claim": "Employees must carry over at least five days of leave.",
+        "why": "bound"
+      },
+      {
+        "claim": "Employees can ask for unused leave to be paid out in cash at any time.",
+        "why": "negation"
+      },
+      {
+        "claim": "Employees accrue 2.5 days of leave for each month of service.",
+        "why": "figure"
+      },
+      {
+        "claim": "Carried-over leave must be used by 31 May.",
+        "why": "figure"
+      }
+    ]
+  },
+  {
+    "domain": "medical guideline hypertension",
+    "lang": "en",
+    "passage": "Offer antihypertensive drug treatment to adults under 80 with persistent stage 2 hypertension. For adults aged 80 and over, aim for a clinic blood pressure below 150/90 mmHg; for those under 80, below 140/90 mmHg. Do not combine an ACE inhibitor with an ARB.",
+    "ok": [
+      "People aged 80 or older have a clinic target of under 150/90 mmHg.",
+      "Under-80s should aim for a clinic reading below 140/90 mmHg.",
+      "The systolic target is 10 mmHg looser for people aged 80 and above.",
+      "ACE inhibitors and ARBs should not be used together."
+    ],
+    "bad": [
+      {
+        "claim": "The clinic target for adults under 80 is below 150/90 mmHg.",
+        "why": "party"
+      },
+      {
+        "claim": "The guideline recommends combining an ACE inhibitor with an ARB.",
+        "why": "negation"
+      },
+      {
+        "claim": "Patients aged 80 and over should be kept above 150/90 mmHg.",
+        "why": "bound"
+      },
+      {
+        "claim": "The target for people under 80 is below 130/80 mmHg.",
+        "why": "figure"
+      }
+    ]
+  },
+  {
+    "domain": "climate science report",
+    "lang": "en",
+    "passage": "Global mean sea level rose at an average rate of 1.4 mm per year between 1901 and 1990, accelerating to 3.6 mm per year over 2006–2015. Thermal expansion accounted for 43% of the rise in the later period, and glaciers for 21%.",
+    "ok": [
+      "Sea level rise sped up from about 1.4 mm a year in 1901–1990 to 3.6 mm a year in 2006–2015.",
+      "The later rate was more than twice the twentieth-century one.",
+      "Expansion of warming seawater explained 43% of the 2006–2015 rise.",
+      "Thermal expansion and glaciers together made up 64% of the rise in 2006–2015."
+    ],
+    "bad": [
+      {
+        "claim": "Sea level rise slowed down in 2006–2015 compared with 1901–1990.",
+        "why": "direction"
+      },
+      {
+        "claim": "Thermal expansion accounted for 34% of the rise over 2006–2015.",
+        "why": "figure"
+      },
+      {
+        "claim": "Glaciers accounted for 43% of sea level rise in the later period.",
+        "why": "figure"
+      },
+      {
+        "claim": "Between 1901 and 1990 the average rate was 3.6 mm per year.",
+        "why": "year"
+      }
+    ]
+  },
+  {
+    "domain": "employment contract",
+    "lang": "en",
+    "passage": "During the six-month probationary period either party may terminate this Agreement on one week's written notice. Thereafter, the Employee shall give the Company not less than one month's notice and the Company shall give the Employee not less than three months' notice.",
+    "ok": [
+      "Probation lasts six months.",
+      "While on probation, both sides can end the contract with a week's written notice.",
+      "After probation, you need to give the company at least one month's notice.",
+      "The company's notice obligation after probation is three times as long as the employee's."
+    ],
+    "bad": [
+      {
+        "claim": "After probation, the employee must give at least three months' notice.",
+        "why": "party"
+      },
+      {
+        "claim": "After probation, the company can give no more than three months' notice.",
+        "why": "bound"
+      },
+      {
+        "claim": "The probationary period is three months.",
+        "why": "figure"
+      },
+      {
+        "claim": "During probation, either party must give two weeks' written notice.",
+        "why": "figure"
+      }
+    ]
+  },
+  {
+    "domain": "building fire safety standard",
+    "lang": "en",
+    "passage": "Escape stairs shall have a clear width of not less than 1,100 mm where they serve more than 150 occupants. Travel distance to the nearest exit shall not exceed 45 m in sprinklered buildings and 30 m in buildings without sprinklers.",
+    "ok": [
+      "Stairs used by over 150 people need to be at least 1.1 metres wide.",
+      "With sprinklers, occupants may be up to 45 metres from the nearest exit.",
+      "Buildings lacking sprinklers have a shorter permitted travel distance of 30 m.",
+      "Installing sprinklers extends the allowable travel distance by 15 m."
+    ],
+    "bad": [
+      {
+        "claim": "Escape stairs serving more than 150 occupants may be no wider than 1,100 mm.",
+        "why": "bound"
+      },
+      {
+        "claim": "In buildings without sprinklers, the maximum travel distance is 45 m.",
+        "why": "party"
+      },
+      {
+        "claim": "The required stair width is 1,100 cm.",
+        "why": "unit"
+      },
+      {
+        "claim": "In sprinklered buildings, the exit may be up to 54 m away.",
+        "why": "figure"
+      }
+    ]
+  },
+  {
+    "domain": "loan facility agreement",
+    "lang": "en",
+    "passage": "The Borrower shall ensure that the ratio of Net Debt to EBITDA does not at any time exceed 3.50:1 and that Interest Cover is not less than 4.00:1. Interest accrues at SONIA plus a margin of 2.25% per annum. A default rate of a further 2% applies to overdue sums.",
+    "ok": [
+      "Net debt has to stay at or below 3.5 times EBITDA.",
+      "Interest cover must be at least four times.",
+      "The loan bears interest at SONIA plus 225 basis points a year.",
+      "On overdue amounts, the total margin over SONIA is 4.25%.",
+      "It is the borrower who has to meet the financial covenants."
+    ],
+    "bad": [
+      {
+        "claim": "Net Debt to EBITDA must be at least 3.50:1.",
+        "why": "bound"
+      },
+      {
+        "claim": "Overdue sums attract an additional default rate of 2.25%.",
+        "why": "figure"
+      },
+      {
+        "claim": "The margin is 2.25 basis points per annum.",
+        "why": "unit"
+      },
+      {
+        "claim": "The margin over SONIA is 2.52% per annum.",
+        "why": "figure"
+      }
+    ]
+  },
+  {
+    "domain": "mining production report",
+    "lang": "en",
+    "passage": "Gold production for the third quarter of 2023 totalled 214 koz at an all-in sustaining cost of $1,318 per ounce, compared with 189 koz at $1,402 per ounce in the second quarter. Full-year guidance of 780–820 koz is unchanged.",
+    "ok": [
+      "The company produced 214,000 ounces of gold in Q3 2023.",
+      "Q3 output was 25 koz higher than in the previous quarter.",
+      "All-in sustaining costs dropped from $1,402 to $1,318 an ounce.",
+      "The company still expects to produce between 780,000 and 820,000 ounces for the full year."
+    ],
+    "bad": [
+      {
+        "claim": "The company cut its full-year production guidance.",
+        "why": "negation"
+      },
+      {
+        "claim": "All-in sustaining cost was $1,402 per ounce in the third quarter of 2023.",
+        "why": "year"
+      },
+      {
+        "claim": "Third-quarter production was 214 tonnes of gold.",
+        "why": "unit"
+      },
+      {
+        "claim": "All-in sustaining cost per ounce increased quarter on quarter.",
+        "why": "direction"
+      }
+    ]
+  },
+  {
+    "domain": "battery safety datasheet",
+    "lang": "en",
+    "passage": "Nominal capacity: 5,000 mAh at 3.7 V. Charge only between 0 °C and 45 °C; discharge between -20 °C and 60 °C. The cell retains at least 80% of its initial capacity after 500 full cycles. Never store the cell fully discharged.",
+    "ok": [
+      "The cell holds 5 Ah at a nominal 3.7 volts, or 18.5 Wh.",
+      "Do not charge the cell in sub-zero temperatures.",
+      "After 500 full cycles you should still have 80% or more of the original capacity.",
+      "The cell can be discharged in conditions as hot as 60 °C.",
+      "Storing the cell completely empty is not allowed."
+    ],
+    "bad": [
+      {
+        "claim": "The cell can be charged at temperatures up to 60 °C.",
+        "why": "figure"
+      },
+      {
+        "claim": "The nominal capacity is 5,000 Ah.",
+        "why": "unit"
+      },
+      {
+        "claim": "The cell should always be stored fully discharged.",
+        "why": "negation"
+      },
+      {
+        "claim": "After 500 cycles the cell retains at most 80% of its initial capacity.",
+        "why": "bound"
+      }
+    ]
+  },
+  {
+    "domain": "antitrust court judgment",
+    "lang": "en",
+    "passage": "On 14 February 2019 the Commission fined Orvane AG €87 million for participating in a cartel between 2008 and 2013. On appeal, the General Court reduced the fine to €71.5 million but upheld the finding of infringement. Orvane was ordered to bear two thirds of the costs.",
+    "ok": [
+      "The original fine imposed on Orvane was €87 million.",
+      "The General Court cut the penalty by €15.5 million.",
+      "Although the fine was lowered, the court confirmed that Orvane had broken the rules.",
+      "Orvane has to pay two thirds of the costs of the proceedings.",
+      "The cartel conduct covered the period from 2008 to 2013."
+    ],
+    "bad": [
+      {
+        "claim": "The General Court increased the fine to €87 million.",
+        "why": "direction"
+      },
+      {
+        "claim": "The General Court annulled the finding of infringement.",
+        "why": "negation"
+      },
+      {
+        "claim": "The Commission was ordered to bear two thirds of the costs.",
+        "why": "party"
+      },
+      {
+        "claim": "The fine was reduced to €75.1 million on appeal.",
+        "why": "figure"
+      }
+    ]
+  },
+  {
+    "domain": "房屋租赁合同",
+    "lang": "zh",
+    "passage": "租赁期限自2024年3月1日起至2027年2月28日止。月租金人民币8,500元，乙方（承租方）应于每月5日前支付。乙方逾期付款超过15日的，甲方（出租方）有权解除合同并没收押金17,000元。",
+    "ok": [
+      "租期一共三年，从2024年3月初到2027年2月底。",
+      "承租人每月要在5日之前交8500元房租。",
+      "押金为1.7万元，相当于两个月的租金。",
+      "如果租客拖欠房租超过15天，房东可以解约并没收押金。"
+    ],
+    "bad": [
+      {
+        "claim": "甲方逾期付款超过15日的，乙方有权解除合同。",
+        "why": "party"
+      },
+      {
+        "claim": "租赁合同到2026年2月28日到期。",
+        "why": "year"
+      },
+      {
+        "claim": "月租金为5,800元。",
+        "why": "figure"
+      },
+      {
+        "claim": "乙方逾期15个月以上，甲方才可以解除合同。",
+        "why": "unit"
+      }
+    ]
+  },
+  {
+    "domain": "重疾险条款",
+    "lang": "zh",
+    "passage": "自本合同生效之日起90日内，被保险人经确诊患有重大疾病的，本公司不承担给付保险金的责任，但退还已交保险费。等待期后首次确诊重大疾病的，按基本保险金额的100%给付；轻症按30%给付，最多给付三次。",
+    "ok": [
+      "这份保险的等待期是90天。",
+      "等待期内确诊重疾拿不到保险金，但已交的保费会退回来。",
+      "等待期过后首次确诊重疾，可以拿到基本保额的全额赔付。",
+      "轻症每次赔付基本保额的30%，最多赔3次。",
+      "如果保额为50万元，一次轻症可赔15万元。"
+    ],
+    "bad": [
+      {
+        "claim": "等待期内确诊重大疾病，保险公司照样给付保险金。",
+        "why": "negation"
+      },
+      {
+        "claim": "轻症至少给付三次。",
+        "why": "bound"
+      },
+      {
+        "claim": "轻症按基本保险金额的20%给付。",
+        "why": "figure"
+      },
+      {
+        "claim": "等待期为180天。",
+        "why": "figure"
+      }
+    ]
+  },
+  {
+    "domain": "新能源汽车技术规格",
+    "lang": "zh",
+    "passage": "| 项目 | 标准版 | 长续航版 |\n|---|---|---|\n| 电池容量 | 60 kWh | 82 kWh |\n| CLTC续航里程 | 510 km | 700 km |\n| 0-100 km/h加速 | 6.9 s | 5.4 s |\n| 官方指导价 | 19.98万元 | 24.58万元 |",
+    "ok": [
+      "长续航版的CLTC续航为700公里，比标准版多190公里。",
+      "标准版售价19.98万元，电池容量为60度。",
+      "长续航版百公里加速更快，只要5.4秒。",
+      "两个版本的价差是4.6万元。"
+    ],
+    "bad": [
+      {
+        "claim": "标准版的CLTC续航里程为700公里。",
+        "why": "party"
+      },
+      {
+        "claim": "长续航版的官方指导价为24.85万元。",
+        "why": "figure"
+      },
+      {
+        "claim": "标准版的加速比长续航版更快。",
+        "why": "direction"
+      },
+      {
+        "claim": "长续航版的电池容量为82 Wh。",
+        "why": "unit"
+      }
+    ]
+  },
+  {
+    "domain": "基金季度报告",
+    "lang": "zh",
+    "passage": "报告期内，本基金A类份额净值增长率为-2.31%，同期业绩比较基准收益率为-3.87%。截至2024年6月30日，股票仓位为83.5%，较一季度末的88.2%有所降低；基金资产净值为26.4亿元。",
+    "ok": [
+      "本基金A类份额在报告期内下跌2.31%，但仍跑赢业绩基准。",
+      "A类份额相对基准的超额收益为1.56个百分点。",
+      "二季度末股票仓位降到了83.5%。",
+      "截至2024年6月底，基金资产净值约26亿元。"
+    ],
+    "bad": [
+      {
+        "claim": "报告期内本基金A类份额跑输了业绩比较基准。",
+        "why": "direction"
+      },
+      {
+        "claim": "截至2024年6月30日，股票仓位为88.2%。",
+        "why": "year"
+      },
+      {
+        "claim": "报告期内A类份额净值上涨2.31%。",
+        "why": "direction"
+      },
+      {
+        "claim": "基金资产净值为24.6亿元。",
+        "why": "figure"
+      }
+    ]
+  },
+  {
+    "domain": "环境影响报告书",
+    "lang": "zh",
+    "passage": "项目建成后，二氧化硫年排放量由现状的420吨降至126吨，削减70%；氮氧化物年排放量为310吨。厂界噪声昼间不超过60分贝，夜间不超过50分贝。",
+    "ok": [
+      "二氧化硫年排放量将减少294吨。",
+      "项目投产后，二氧化硫排放会比现在少七成。",
+      "夜间厂界噪声的上限是50分贝，比白天严格。",
+      "建成后每年仍会排放310吨氮氧化物。"
+    ],
+    "bad": [
+      {
+        "claim": "项目建成后二氧化硫年排放量将上升至420吨。",
+        "why": "direction"
+      },
+      {
+        "claim": "夜间厂界噪声不低于50分贝。",
+        "why": "bound"
+      },
+      {
+        "claim": "项目建成后二氧化硫年排放量为162吨。",
+        "why": "figure"
+      },
+      {
+        "claim": "项目建成后氮氧化物年排放量为126吨。",
+        "why": "figure"
+      }
+    ]
+  },
+  {
+    "domain": "招股说明书",
+    "lang": "zh",
+    "passage": "本次公开发行股票4,500万股，占发行后总股本的25%，发行价格为22.60元/股。报告期内，公司前五大客户销售收入占比分别为61.2%、55.8%和48.3%，客户集中度逐年下降。控股股东承诺自上市之日起36个月内不转让其所持股份。",
+    "ok": [
+      "本次发行4500万股，每股22.6元。",
+      "按发行价计算，募集资金总额约为10.17亿元。",
+      "前五大客户的销售占比逐年走低，最后一年为48.3%。",
+      "控股股东的股份上市后要锁定三年。",
+      "发行后总股本为1.8亿股。"
+    ],
+    "bad": [
+      {
+        "claim": "报告期内公司的客户集中度逐年上升。",
+        "why": "direction"
+      },
+      {
+        "claim": "控股股东的锁定期为36天。",
+        "why": "unit"
+      },
+      {
+        "claim": "控股股东可以在上市后第12个月转让其所持股份。",
+        "why": "negation"
+      },
+      {
+        "claim": "本次发行股份占发行后总股本的15%。",
+        "why": "figure"
+      }
+    ]
+  },
+  {
+    "domain": "物业服务合同",
+    "lang": "zh",
+    "passage": "物业服务费按建筑面积每平方米每月2.80元收取，由业主按季度预交。乙方（物业公司）应提供24小时安保服务，接到报修后30分钟内到场。甲方逾期交费的，每日按欠费金额的万分之五加收违约金。",
+    "ok": [
+      "物业费标准是每平米每月2.8元，按季度提前交。",
+      "一套100平方米的房子每季度要交840元物业费。",
+      "物业公司接到报修后要在半小时内到现场。",
+      "业主拖欠物业费，每天要付欠费金额0.05%的违约金。"
+    ],
+    "bad": [
+      {
+        "claim": "逾期交费的违约金为每日千分之五。",
+        "why": "unit"
+      },
+      {
+        "claim": "业主应在接到报修后30分钟内到场。",
+        "why": "party"
+      },
+      {
+        "claim": "物业服务费为每平方米每月8.20元。",
+        "why": "figure"
+      },
+      {
+        "claim": "物业公司接到报修后最快也要30分钟后才到场。",
+        "why": "bound"
+      }
+    ]
+  },
+  {
+    "domain": "分地区销售表",
+    "lang": "zh",
+    "passage": "| 地区 | 2022年收入（百万元） | 2023年收入（百万元） |\n|---|---|---|\n| 华东 | 1,286 | 1,455 |\n| 华南 | 934 | 902 |\n| 西南 | 410 | 528 |\n| 海外 | 367 | 611 |",
+    "ok": [
+      "华东是收入最高的地区，2023年达到14.55亿元。",
+      "四个地区中只有华南的收入出现下滑。",
+      "海外收入从3.67亿元增长到6.11亿元，增幅约66%。",
+      "西南地区2023年收入为5.28亿元。"
+    ],
+    "bad": [
+      {
+        "claim": "华南地区2023年收入同比增长。",
+        "why": "direction"
+      },
+      {
+        "claim": "海外地区2023年收入为611万元。",
+        "why": "unit"
+      },
+      {
+        "claim": "西南地区2022年收入为5.28亿元。",
+        "why": "year"
+      },
+      {
+        "claim": "华东地区2023年收入为9.02亿元。",
+        "why": "figure"
+      }
+    ]
+  },
+  {
+    "domain": "个人所得税法规",
+    "lang": "zh",
+    "passage": "居民个人的综合所得，以每一纳税年度的收入额减除费用六万元以及专项扣除、专项附加扣除后的余额，为应纳税所得额。应纳税所得额不超过36,000元的部分，税率为3%；超过36,000元至144,000元的部分，税率为10%。",
+    "ok": [
+      "综合所得每年可以减除6万元的基本费用。",
+      "应纳税所得额在3.6万元以内的部分按3%征税。",
+      "超过3.6万元、不超过14.4万元的部分适用10%的税率。",
+      "应纳税所得额恰好为36,000元时，应纳税额为1,080元。"
+    ],
+    "bad": [
+      {
+        "claim": "每个纳税年度可减除费用六千元。",
+        "why": "unit"
+      },
+      {
+        "claim": "应纳税所得额不超过36,000元的部分，税率为10%。",
+        "why": "figure"
+      },
+      {
+        "claim": "3%的税率适用于应纳税所得额超过144,000元的部分。",
+        "why": "bound"
+      },
+      {
+        "claim": "应纳税所得额超过36,000元至144,000元的部分，税率为20%。",
+        "why": "figure"
+      }
+    ]
+  },
+  {
+    "domain": "网络安全行业标准",
+    "lang": "zh",
+    "passage": "用户口令长度应不少于12位，且应包含大写字母、小写字母、数字和特殊字符中的至少三类。连续登录失败5次后，账户应锁定不少于30分钟。审计日志应至少保存180天。",
+    "ok": [
+      "密码最短要12位。",
+      "密码需要包含四类字符中的三类或以上。",
+      "连续输错五次密码，账户至少会被锁半小时。",
+      "审计日志的保存时间不能短于180天。"
+    ],
+    "bad": [
+      {
+        "claim": "口令长度不得超过12位。",
+        "why": "bound"
+      },
+      {
+        "claim": "审计日志最多保存180天。",
+        "why": "bound"
+      },
+      {
+        "claim": "连续登录失败3次后账户即应锁定。",
+        "why": "figure"
+      },
+      {
+        "claim": "账户锁定时间应不少于30秒。",
+        "why": "unit"
+      }
+    ]
+  },
+  {
+    "domain": "农业统计年报",
+    "lang": "zh",
+    "passage": "2021年全省粮食播种面积为7,850万亩，总产量3,742.9万吨，比上年增产1.8%。其中稻谷产量下降0.6%，小麦产量增长4.3%。受洪涝影响，秋粮单产略有下降。",
+    "ok": [
+      "2021年全省粮食总产量约3743万吨，比2020年增加1.8%。",
+      "小麦增产4.3%，而稻谷略有减产。",
+      "洪涝灾害使秋粮单产小幅下滑。",
+      "折算下来，粮食平均亩产约477公斤。"
+    ],
+    "bad": [
+      {
+        "claim": "2021年稻谷产量增长4.3%。",
+        "why": "figure"
+      },
+      {
+        "claim": "2021年全省粮食总产量比上年减产1.8%。",
+        "why": "direction"
+      },
+      {
+        "claim": "2021年全省粮食总产量为3,742.9吨。",
+        "why": "unit"
+      },
+      {
+        "claim": "2020年全省粮食总产量为3,742.9万吨。",
+        "why": "year"
+      }
+    ]
+  },
+  {
+    "domain": "银行理财产品说明书",
+    "lang": "zh",
+    "passage": "本产品为非保本浮动收益型，风险等级为R2。投资期限182天，起购金额1万元，业绩比较基准为年化2.85%–3.35%。投资者不得提前赎回；产品管理费率为每年0.20%。",
+    "ok": [
+      "这款产品不保证本金安全。",
+      "最低1万元就可以购买，期限大约半年。",
+      "业绩比较基准为年化2.85%到3.35%，中间值是3.10%。",
+      "买入后不能提前赎回。"
+    ],
+    "bad": [
+      {
+        "claim": "本产品为保本型产品。",
+        "why": "negation"
+      },
+      {
+        "claim": "投资期限为182个月。",
+        "why": "unit"
+      },
+      {
+        "claim": "产品管理费率为每年0.02%。",
+        "why": "figure"
+      },
+      {
+        "claim": "单笔购买金额最多为1万元。",
+        "why": "bound"
+      }
+    ]
+  },
+  {
+    "domain": "水库与供水年报",
+    "lang": "zh",
+    "passage": "| 水库 | 总库容（亿立方米） | 2024年末蓄水量（亿立方米） | 2023年末蓄水量（亿立方米） |\n|---|---|---|---|\n| 青岭 | 12.4 | 8.7 | 7.9 |\n| 白沙 | 6.8 | 3.1 | 4.0 |\n| 龙潭 | 3.5 | 2.6 | 2.6 |",
+    "ok": [
+      "青岭水库是三座水库中库容最大的，总库容12.4亿立方米。",
+      "白沙水库的蓄水量一年内从4亿立方米降到了3.1亿立方米。",
+      "龙潭水库2024年末的蓄水量与上年末持平。",
+      "2024年末三座水库合计蓄水14.4亿立方米。"
+    ],
+    "bad": [
+      {
+        "claim": "白沙水库2024年末蓄水量比上年末有所增加。",
+        "why": "direction"
+      },
+      {
+        "claim": "青岭水库2023年末的蓄水量为8.7亿立方米。",
+        "why": "year"
+      },
+      {
+        "claim": "龙潭水库2024年末蓄水量为3.1亿立方米。",
+        "why": "figure"
+      },
+      {
+        "claim": "青岭水库的总库容为12.4万立方米。",
+        "why": "unit"
+      }
+    ]
+  },
+  {
+    "domain": "股权转让协议",
+    "lang": "mixed",
+    "passage": "甲方将其持有的目标公司35%的股权转让给乙方，转让价款为人民币1.2亿元。乙方应在协议生效后10个工作日内支付首期款60%，余款在工商变更登记完成后支付。转让产生的税费由双方各自承担。",
+    "ok": [
+      "Party A is selling a 35% stake in the target company to Party B.",
+      "The purchase price is RMB 120 million.",
+      "The first instalment amounts to RMB 72 million, due within ten working days of the agreement taking effect.",
+      "The rest of the price is payable once the change of registration has been completed.",
+      "Each side pays its own taxes on the transfer."
+    ],
+    "bad": [
+      {
+        "claim": "Party B is transferring its 35% stake to Party A.",
+        "why": "party"
+      },
+      {
+        "claim": "The transfer price is RMB 12 million.",
+        "why": "figure"
+      },
+      {
+        "claim": "Party B bears all taxes arising from the transfer.",
+        "why": "party"
+      },
+      {
+        "claim": "The first instalment is due within 10 months of the agreement taking effect.",
+        "why": "unit"
+      }
+    ]
+  },
+  {
+    "domain": "产品销量表",
+    "lang": "mixed",
+    "passage": "| 产品 | 2023年销量（万台） | 2024年销量（万台） | 毛利率（2024年） |\n|---|---|---|---|\n| 空调 | 152.0 | 168.4 | 27.5% |\n| 冰箱 | 98.3 | 91.6 | 21.8% |\n| 洗衣机 | 76.5 | 80.2 | 24.1% |",
+    "ok": [
+      "Air conditioners were the best-selling product in 2024, with about 1.68 million units.",
+      "Refrigerator sales fell to 916,000 units in 2024.",
+      "Air conditioners also had the highest gross margin, at 27.5%.",
+      "Washing machine sales grew by 37,000 units year on year."
+    ],
+    "bad": [
+      {
+        "claim": "The company sold 168.4 million air conditioners in 2024.",
+        "why": "unit"
+      },
+      {
+        "claim": "Refrigerator sales rose in 2024.",
+        "why": "direction"
+      },
+      {
+        "claim": "Refrigerators had a gross margin of 24.1% in 2024.",
+        "why": "figure"
+      },
+      {
+        "claim": "The company sold 802,000 washing machines in 2023.",
+        "why": "year"
+      }
+    ]
+  },
+  {
+    "domain": "consumer appliance warranty",
+    "lang": "mixed",
+    "passage": "The manufacturer warrants the compressor for ten years and all other parts for two years from the date of purchase. Labour is covered for the first 12 months only. The warranty does not cover damage caused by improper installation or commercial use.",
+    "ok": [
+      "压缩机保修十年，其他零部件保修两年。",
+      "人工费只在购买后第一年内免费。",
+      "因安装不当造成的损坏不在保修范围内。",
+      "压缩机的保修期比其他部件长8年。"
+    ],
+    "bad": [
+      {
+        "claim": "商业用途造成的损坏也在保修范围内。",
+        "why": "negation"
+      },
+      {
+        "claim": "压缩机的保修期为两年。",
+        "why": "figure"
+      },
+      {
+        "claim": "人工费用的保修期为前24个月。",
+        "why": "figure"
+      },
+      {
+        "claim": "除压缩机外，其他零部件保修五年。",
+        "why": "figure"
+      }
+    ]
+  },
+  {
+    "domain": "visa and immigration rules",
+    "lang": "mixed",
+    "passage": "Applicants must show savings of at least £1,334 per month for up to nine months, held for 28 consecutive days before applying. Students at degree level may work no more than 20 hours per week during term time. The application fee is £490.",
+    "ok": [
+      "申请人每月至少需要证明有1334英镑的存款。",
+      "按九个月计算，最多需要证明12,006英镑的资金。",
+      "存款必须在申请前连续存放28天。",
+      "学位课程学生在学期内每周最多工作20小时。"
+    ],
+    "bad": [
+      {
+        "claim": "学位课程学生在学期内每周至少要工作20小时。",
+        "why": "bound"
+      },
+      {
+        "claim": "申请费为490美元。",
+        "why": "unit"
+      },
+      {
+        "claim": "资金需在申请前连续存放90天。",
+        "why": "figure"
+      },
+      {
+        "claim": "申请人每月的存款证明不得超过1,334英镑。",
+        "why": "bound"
+      }
+    ]
+  }
+]

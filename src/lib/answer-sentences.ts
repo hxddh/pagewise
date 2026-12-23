@@ -87,6 +87,9 @@ export const SENTENCE_STATES: readonly SentenceState[] = [
   "unchecked",
 ];
 
+/** The two that ask something of the reader, and so are said beside the answer (48.0). */
+export const ATTENTION_STATES: readonly SentenceState[] = ["check", "notFound"];
+
 /** What put a sentence in its state: a citation's status, or no marker at all. */
 export type SentenceReason = CitationStatus | "pending" | "noMarker";
 

@@ -37,6 +37,7 @@ import {
   transient,
   type CitationCheck,
 } from "./citation-check-store";
+import { statementAround } from "./figures/movement";
 import { claimBefore, coCitationsBefore } from "./answer-tables";
 import { passageAround, tableSliceAround, type TableSlice } from "./passage";
 import {
@@ -45,6 +46,7 @@ import {
   prepareText,
   quantities,
   statedIn,
+  judgeFigures,
   unstatedQuantities,
   withFullFiscalYears,
   type Quantity,
@@ -127,7 +129,7 @@ const CLAIM_NEG_IDIOM_RE =
  * "乙方不得出售该不动产".
  */
 const CLAIM_NEG_RE =
-  /\b(?:not|never|neither|nor|no|none|nothing|nobody|cannot|can't|won't|wouldn't|shouldn't|mustn't|isn't|aren't|doesn't|don't|didn't|wasn't|weren't|unable|prohibit\w*|forbid\w*|ban(?:ned|s)?|barred|disallow\w*|preclud\w*|disclaim\w*|exempt\w*|waive[sd]?|non[- ]?(?:refundable|transferable|assignable|cancell?able|returnable|negotiable|compete|solicit\w*))\b|不(?!动产|可抗力|良|当得利|定期|特定|锈钢|仅|但|止|限于|少于|低于|超过|高于|晚于|早于|多于)|未(?!来|成年|满)|无(?:权|需|须|法|义务|责任)|并非|非经|没有|没|禁止|严禁|免(?:除|于|责)/i;
+  /\b(?:not|never|neither|nor|no|none|nothing|nobody|cannot|can't|won't|wouldn't|shouldn't|mustn't|isn't|aren't|doesn't|don't|didn't|wasn't|weren't|unable|exclud(?:e[ds]?|ing)|prohibit\w*|forbid\w*|ban(?:ned|s)?|barred|disallow\w*|preclud\w*|disclaim\w*|exempt\w*|waive[sd]?|non[- ]?(?:refundable|transferable|assignable|cancell?able|returnable|negotiable|compete|solicit\w*))\b|不(?!动产|可抗力|良|当得利|定期|特定|锈钢|仅|但|止|限于|少于|低于|超过|高于|晚于|早于|多于)|未(?!来|成年|满)|无(?:权|需|须|法|义务|责任)|并非|非经|没有|没|禁止|严禁|免(?:除|于|责)/i;
 
 function claimNegates(claim: string): boolean {
   return CLAIM_NEG_RE.test(claim.normalize("NFKC").replace(CLAIM_NEG_IDIOM_RE, " "));
@@ -155,12 +157,12 @@ function claimKeepsProhibition(claim: string): boolean {
 const PROHIBITED_WITHOUT_CONSENT_RE =
   /\b(?:shall|must|may|will)\s+not\b[^.;]{0,120}?\bwithout\b[^.;]{0,60}?\b(?:consent|approval|permission|authori[sz]ation|agreement)\b|未经[^。；;]{0,30}?(?:同意|批准|许可|授权)[^。；;]{0,6}?不得/i;
 const CLAIM_REQUIRES_CONSENT_RE =
-  /\b(?:requires?|required|subject\s+to|conditional\s+(?:up)?on|needs?|only\s+with|must\s+(?:first\s+)?(?:obtain|get|seek|have))\b[^.;]{0,60}?\b(?:consent|approval|permission|authori[sz]ation|agreement)\b|(?:须|需|需要|必须|应当?)(?:事先|预先)?(?:经|取得|获得|征得)[^。；;]{0,20}?(?:同意|批准|许可|授权)/i;
+  /\b(?:requires?|required|subject\s+to|conditional\s+(?:up)?on|needs?|only\s+with|must\s+(?:first\s+)?(?:obtain|get|seek|have))\b[^.;]{0,60}?\b(?:consent|approval|permission|authori[sz]ation|agreement)\b|(?:须|需|需要|必须|应当?)(?:事先|预先|先)?(?:经|取得|获得|征得|得到|拿到)[^。；;]{0,20}?(?:同意|批准|许可|授权)/i;
 
 const UPPER_BOUND_RE =
-  /\b(?:at\s+most|up\s+to|not\s+(?:to\s+)?exceed|(?:shall|must|may|will|does|do|can)\s*not\s+exceed|cannot\s+exceed|can't\s+exceed|no\s+more\s+than|not\s+more\s+than|no\s+greater\s+than|maximum(?:\s+of)?|max\.?|a\s+cap\s+of|cap(?:ped)?\s+(?:at|of)|capped|ceiling\s+of|limited\s+to|no\s+later\s+than|not\s+later\s+than)\b|不得(?:超过|高于|晚于)|不超过|不高于|至多|最多|最高|上限|封顶|不晚于/gi;
+  /\b(?:at\s+most|up\s+to|not\s+(?:to\s+)?exceed|(?:shall|must|may|will|does|do|can)\s*not\s+exceed|cannot\s+exceed|can't\s+exceed|no\s+more\s+than|not\s+more\s+than|no\s+greater\s+than|maximum(?:\s+of)?|max\.?|a\s+cap\s+of|cap(?:ped)?\s+(?:at|of)|capped|ceiling\s+of|limited\s+to|no\s+later\s+than|not\s+later\s+than)\b|不[得能可应会]?(?:超过|高于|晚于|多于|大于)|至多|最多|最高|上限|封顶/gi;
 const LOWER_BOUND_RE =
-  /\b(?:at\s+least|no\s+less\s+than|not\s+less\s+than|no\s+fewer\s+than|not\s+fewer\s+than|minimum(?:\s+of)?|min\.?|at\s+a\s+minimum|a\s+floor\s+of|floor\s+of)\b|不得(?:低于|少于)|不少于|不低于|至少|最少|最低|下限/gi;
+  /\b(?:at\s+least|no\s+less\s+than|not\s+less\s+than|no\s+fewer\s+than|not\s+fewer\s+than|minimum(?:\s+of)?|min\.?|at\s+a\s+minimum|a\s+floor\s+of|floor\s+of)\b|不[得能可应会]?(?:低于|少于|早于|小于)|至少|最少|最低|下限/gi;
 /**
  * A claim that puts the figure as a floor or lets it be passed (v43):
  * "Liability may exceed $1M" flips "shall not exceed $1M" as surely as "at
@@ -429,10 +431,20 @@ function localClauseAroundQuote(passage: string, quote: string | null | undefine
 /** Catch claims that drop a hard prohibitive/exculpatory negation from the quoted clause (42.0). */
 function clauseNegationMismatch(claim: string, passage: string, quote: string | null | undefined): string[] {
   const local = localClauseAroundQuote(passage, quote);
+  // Several sentences and a claim in another language: no telling which one it restates (v48).
+  const cjk = (t: string) => /[一-鿿]/.test(t);
+  if (cjk(claim) !== cjk(local) && /[.;](?=\s+\S)|[。；](?=\s*\S)/.test(local)) return [];
   const safe = local.replace(SAFE_CLAUSE_NEG_RE, (x) => " ".repeat(x.length));
   const m = PROHIBITIVE_PREDICATE_RE.exec(safe);
   if (!m) return subjectProhibitionMismatch(claim, safe);
   if (claimKeepsProhibition(claim)) return [];
+  // "must not exceed 16 bar" is "16 bar is the highest" (v48).
+  if (/\b(?:exceed(?:s|ed|ing)?|above|over|more\s+than)\b|超过|高于/i.test(safe.slice(m.index)) && /\b(?:highest|maximum|max|most|limit|cap|ceiling)\b|最高|最多|最大|上限/i.test(claim)) return [];
+  // About something else in the clause: "three years' rent comes to…" beside 不得转租 (v48).
+  // Not a claim that allows something: "may subcontract 50%" over "shall not sublet 50%" (48.0).
+  const allows = /\b(?:may|can|could|allowed|permitted|entitled|free)\b|可以|可(?!能)|允许|有权/i.test(claim);
+  const verbs = prohibitedVerbs(safe, m.index);
+  if (!allows && /\d/.test(claim) && verbs.length > 0 && !claimStatesVerb(claim, verbs)) return [];
   if (restatesTiming(safe.slice(m.index), claim)) return [];
   // A named exception ("except to an Affiliate", 除外) is not judged, as in the subject check (v44).
   if (PROHIBITION_EXCEPTION_RE.test(safe.slice(m.index))) return [];
@@ -564,7 +576,7 @@ const NO_DUTY_RE =
 
 /** A clause that denies by its verb (v44): "prevents the Supplier from disclosing", 阻止, 禁止 (Codex on #229). */
 const CLAUSE_DENIES_RE =
-  /\b(?:prevent|prohibit|forbid|bar|preclude|restrict|restrain|stop|ban)(?:s|ed|ing)?\b|\bforbade\b|\bforbidden\b|\brefrains?\s+from\b|\b(?:fail|refuse|decline|neglect|omit)(?:s|ed|ing)?\s+to\b|\bfailure\s+to\b|阻止|禁止|限制|不允许|未能|拒绝/i;
+  /\b(?:prevent|prohibit|forbid|bar|preclude|restrict|restrain|stop|ban)(?:s|ed|ing)?\b|\bforbade\b|\bforbidden\b|\brefrains?\s+from\b|\b(?:fail|refuse|decline|neglect|omit)(?:s|ed|ing)?\s+to\b|\bfailure\s+to\b|阻止|禁[止用忌]|忌用|限制|不允许|未能|拒绝/i;
 
 /**
  * The verb a claim negates (v44): the first content word after `not`, past
@@ -640,9 +652,34 @@ function negationAddedMismatch(claim: string, passage: string, quote: string | n
   return [];
 }
 
+/**
+ * The same flip read figure by figure (v48), so a clause with a floor on one
+ * figure and a cap on another ("不少于五年，年租金不超过120万元") is held to both.
+ */
+function figureBoundFlipped(claim: string, local: string): string | null {
+  const [claimText, text] = [prepareText(claim), prepareText(local)];
+  const bound = (t: string, q: Quantity, permissive: boolean) => {
+    const { head, tail } = statementAround(t, q);
+    const d = boundDirections(`${head}${t.slice(q.start, q.end)}${tail}`, permissive);
+    return d.upper === d.lower ? 0 : d.upper ? 1 : -1;
+  };
+  const ps = quantities(local, { implicit: true }).filter((p) => p.start !== undefined);
+  for (const q of quantities(claim)) {
+    const mine = bound(claimText, q, false);
+    if (mine === 0) continue;
+    const theirs = ps.filter((p) => statedIn(q, [p])).map((p) => bound(text, p, false));
+    if (theirs.length > 0 && theirs.every((t) => t === -mine)) return mine < 0 ? "upper bound flipped to lower" : "lower bound flipped to upper";
+  }
+  return null;
+}
+
 /** Catch upper/lower bound direction flips on the same stated quantity (42.0; v43: more bound phrases, permissive claims, deadlines). */
 function boundDirectionMismatch(claim: string, passage: string, quote: string | null | undefined): string[] {
   const local = localClauseAroundQuote(passage, quote);
+  const flipped = figureBoundFlipped(claim, local);
+  if (flipped) return [flipped];
+  // A table's "Max power" bounds its own row, which the figure check above has read.
+  if (local.includes("|")) return [];
   const p = boundDirections(local, false);
   if (p.upper === p.lower) return [];
   const c = boundDirections(claim, true);
@@ -753,7 +790,10 @@ function roleSwapMismatch(claim: string, passage: string, quote: string | null |
   const local = localClauseAroundQuote(passage, quote);
   const normClaim = claim.normalize("NFKC");
   const normLocal = local.normalize("NFKC");
+  const cjk = (t: string) => /[一-鿿]/.test(t);
   for (const [a, b] of ROLE_PAIRS) {
+    // Both parties act in the passage, and the claim is in another language: no telling which clause it restates (v48).
+    if (cjk(normClaim) !== cjk(normLocal) && [a, b].every((x) => roleNames(x).some((n) => roleRe(n) && new RegExp(roleRe(n), "i").test(normLocal)))) continue;
     const pA = anyActive(normLocal, a);
     const pB = anyActive(normLocal, b);
     if (pA === pB) continue;
@@ -845,7 +885,7 @@ export function evaluateClaimAgainstPassage(
   const baseContext = passage.trim().length > 0 ? passage : (quote ?? "");
   const historicalContext = isHistorical && quote ? `\n${quote}` : "";
   const numericContext = `${baseContext}${historicalContext}${options.siblingNumericContext ?? ""}`;
-  reasons.push(...unstatedQuantities(claim, numericContext).map((q) => q.text));
+  reasons.push(...judgeFigures(claim, numericContext).contradicted.map((q) => q.text));
   reasons.push(...elidedNegationsMissingFromClaim(options.skipped, claim));
   reasons.push(...tableColumnMismatch(claim, options.tableSlice));
   reasons.push(...proseYearMismatch(claim, numericContext, options.tableSlice));
@@ -856,7 +896,7 @@ export function evaluateClaimAgainstPassage(
   reasons.push(...directionMismatch(claim, numericContext));
   const val = options.value?.trim();
   if (val) {
-    reasons.push(...unstatedQuantities(val, numericContext).map((q) => q.text));
+    reasons.push(...judgeFigures(val, numericContext).contradicted.map((q) => q.text));
     reasons.push(...tableColumnMismatch(val, options.tableSlice));
     reasons.push(...boundDirectionMismatch(val, passage, quote));
   }
@@ -918,10 +958,14 @@ export function withClaim(
       siblingNumericContext,
     });
     if (reasons.length === 0) {
+      const open = judgeFigures(claim, `${cand.passage}${siblingNumericContext}`).unsettled.map((q) => q.text);
       return cand.passage === check.passage && cand.rects === check.rects
-        ? check
+        ? open.length > 0
+          ? { ...check, unsettled: open }
+          : check
         : {
             ...check,
+            ...(open.length > 0 ? { unsettled: open } : {}),
             rects: cand.rects,
             passage: cand.passage,
             skipped: cand.skipped,
@@ -961,7 +1005,7 @@ export function checkCitation(
   if (done && !transient.has(k) && !stale) return Promise.resolve(done);
   const inFlight = pending.get(k);
   if (inFlight) return inFlight;
-  const job: Promise<CitationCheck> = resolve(path, totalPages, c).then(({ check, failedRead, emptyPage }) => {
+  const job: Promise<CitationCheck> = resolveCitation(path, totalPages, c).then(({ check, failedRead, emptyPage }) => {
     if (pending.get(k) === job) {
       pending.delete(k);
       results.set(k, check);
@@ -982,10 +1026,17 @@ export function checkCitation(
   return job;
 }
 
-async function resolve(
+/**
+ * One citation read against its pages. `read` is where the page runs come
+ * from: the app's own pages, or the evaluation's extracted ones — so the
+ * scorer (`eval/lib/score.ts`) grades with this function and not a copy of it.
+ * It had a copy until v48, which read every citation as not found from 40.0 on.
+ */
+export async function resolveCitation(
   path: string,
   totalPages: number,
   c: Pick<Citation, "pages" | "quote">,
+  read: typeof pageRuns = pageRuns,
 ): Promise<{ check: CitationCheck; failedRead: boolean; emptyPage?: boolean }> {
   const settled = (check: CitationCheck) => ({ check, failedRead: false });
   if (totalPages > 0 && c.pages.some((p) => p > totalPages)) return settled({ status: "outOfRange" });
@@ -1000,7 +1051,7 @@ async function resolve(
   let failedRead = false;
   let emptyPage = false;
   for (const page of c.pages) {
-    const runs = await pageRuns(path, page);
+    const runs = await read(path, page);
     if (runs.reason === "failed") {
       sawUnreadable = true;
       failedRead = true;
@@ -1051,8 +1102,8 @@ async function resolve(
     const pA = c.pages[idx]!;
     const pB = c.pages[idx + 1]!;
     if (pB !== pA + 1) continue;
-    const runsA = await pageRuns(path, pA);
-    const runsB = await pageRuns(path, pB);
+    const runsA = await read(path, pA);
+    const runsB = await read(path, pB);
     if (runsA.items.length === 0 || runsB.items.length === 0) continue;
     const cross = locateAcrossOnPagesWithItems(path, pA, runsA.items, runsB.items, c.quote);
     if (cross) {
