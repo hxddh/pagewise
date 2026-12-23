@@ -1,6 +1,6 @@
 [package]
 name = "pagewise"
-version = "47.1.0"
+version = "48.0.0"
 description = "Local desktop PDF agent — page-wise AI analysis"
 authors = ["hxddh"]
 edition = "2021"
@@ -85,6 +85,7 @@ keyring = { version = "4.2.0", default-features = false, features = ["v1"] }
 # Already in Cargo.lock (via pdf-inspector/lopdf); used by doc_index.rs for
 # gzip-compressed persistent document snapshots (42.0).
 flate2 = "1.1"
+sys-locale = "0.3.2"
 
 [features]
 default = ["coreml-ocr"]

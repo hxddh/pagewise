@@ -77,7 +77,7 @@ const PROXY_REFRESH_EVERY: Duration = Duration::from_secs(5);
 /// Which addresses a connection may go to (43): everything but link-local and
 /// cloud-metadata addresses. A configured endpoint may be loopback or on the
 /// LAN (Ollama, LM Studio, a self-hosted gateway), so those stay reachable —
-/// once the reader has approved that origin (47.0.1, `local_endpoints`): the
+/// once the reader has approved that origin (47.1.0, `local_endpoints`): the
 /// webview writes `models.json`, so a base URL alone is not the reader's word.
 ///
 /// The addresses are vetted where ureq resolves them — in the agent's own
@@ -92,7 +92,7 @@ fn ip_allowed(ip: std::net::IpAddr) -> bool {
 /// ureq's own resolver, keeping only the addresses `ip_allowed` allows; none left
 /// is an error (fail closed), as is a failed lookup. A local address
 /// (`local_endpoints::is_local_ip`) is kept only for an origin the reader
-/// approved; when that is all a name resolves to, the error says so
+/// approved; when a name resolves to one, the error says so
 /// (`LOCAL_UNAPPROVED`) and `run` asks the reader, then tries once more.
 ///
 /// With a proxy configured ureq does not resolve the target at all — the proxy
@@ -127,26 +127,26 @@ fn is_the_proxy(uri: &Uri, config: &ureq::config::Config) -> bool {
 }
 
 /// The addresses a target may be connected to: blocked ones never, local
-/// ones only when `local_ok`. `Err(true)` when only unapproved local ones
-/// were found, `Err(false)` when nothing usable was.
+/// ones only when `local_ok`. `Err(true)` when an unapproved local one was
+/// found — beside a public one too: a NAS with a public IPv6 address is often
+/// reachable only at its 192.168 one, and dropping that failed with no
+/// question asked. `Err(false)` when nothing usable was.
 fn vet_addrs(
     found: impl IntoIterator<Item = std::net::SocketAddr>,
     local_ok: bool,
 ) -> Result<Vec<std::net::SocketAddr>, bool> {
     let mut kept = Vec::new();
-    let mut held_back = false;
     for addr in found {
         if !ip_allowed(addr.ip()) {
             continue;
         }
         if !local_ok && local_endpoints::is_local_ip(addr.ip()) {
-            held_back = true;
-            continue;
+            return Err(true);
         }
         kept.push(addr);
     }
     if kept.is_empty() {
-        Err(held_back)
+        Err(false)
     } else {
         Ok(kept)
     }
@@ -425,7 +425,7 @@ fn is_metadata_or_link_local(host: &str) -> bool {
     false
 }
 
-/// A host written as an IPv4 address in any form but the dotted quad (47.0.1):
+/// A host written as an IPv4 address in any form but the dotted quad (47.1.0):
 /// `2852039166`, `0xa9fea9fe`, `0251.0376.0251.0376`, `169.254.43518`. Rust
 /// reads none of these as an address, so the checks here would take them for
 /// names — but a proxy, or the system's resolver, reads them as the address
@@ -452,20 +452,27 @@ fn host_literal_allowed(host: &str) -> bool {
     !is_metadata_or_link_local(host) && !is_odd_ipv4_form(host)
 }
 
-/// How long a local lookup of a proxied target may take before the request
-/// goes to the proxy without it.
-const PROXIED_LOOKUP_WAIT: Duration = Duration::from_secs(3);
+/// How long a local lookup may take before the request goes on without it.
+const LOOKUP_WAIT: Duration = Duration::from_secs(3);
+/// How long a name the local DNS did not answer for is not looked up again:
+/// behind a proxy with no local DNS every request waited `LOOKUP_WAIT`.
+const UNANSWERED_FOR: Duration = Duration::from_secs(300);
 
 /// What a local lookup of a proxied target found: `Err` when it names a
-/// blocked address, else whether any address is local.
+/// blocked address, else whether any address is local. `0.0.0.0` and `::` are
+/// how a filtering DNS says "no answer", so they count as none: the proxy
+/// resolves the name itself.
 fn vet_proxied(addrs: &[std::net::IpAddr]) -> Result<bool, String> {
-    if addrs.iter().any(|ip| !ip_allowed(*ip)) {
+    if addrs
+        .iter()
+        .any(|ip| !ip.is_unspecified() && !ip_allowed(*ip))
+    {
         return Err("Refusing to contact this address".to_string());
     }
     Ok(addrs.iter().any(|ip| local_endpoints::is_local_ip(*ip)))
 }
 
-/// A target the proxy will resolve, looked up here first (47.0.1): a name
+/// A target the proxy will resolve, looked up here first (47.1.0): a name
 /// such as `169.254.169.254.nip.io` or `localtest.me` resolves to an address
 /// the resolver above would refuse or ask about, and ureq never shows it the
 /// target when it proxies. Where the lookup fails or is slow — DNS reachable
@@ -481,17 +488,57 @@ fn proxied_target(host: &str, port: u16) -> Result<bool, String> {
     if let Ok(ip) = host.parse::<std::net::IpAddr>() {
         return vet_proxied(&[ip]);
     }
-    let (tx, rx) = std::sync::mpsc::channel();
-    std::thread::spawn(move || {
-        let found = (host.as_str(), port)
+    vet_proxied(&lookup(&host, port, |host, port| {
+        (host, port)
             .to_socket_addrs()
-            .map(|it| it.map(|a| a.ip()).collect::<Vec<_>>());
-        let _ = tx.send(found);
-    });
-    match rx.recv_timeout(PROXIED_LOOKUP_WAIT) {
-        Ok(Ok(addrs)) => vet_proxied(&addrs),
-        _ => Ok(false),
+            .map(|it| it.map(|a| a.ip()).collect())
+            .unwrap_or_default()
+    }))
+}
+
+/// Names whose lookup was too slow, when, and what it found in the end.
+type Slow = std::collections::HashMap<String, (std::time::Instant, Vec<std::net::IpAddr>)>;
+static SLOW_LOOKUPS: LazyLock<Mutex<Slow>> = LazyLock::new(Mutex::default);
+
+fn slow_lookups() -> std::sync::MutexGuard<'static, Slow> {
+    SLOW_LOOKUPS.lock().unwrap_or_else(|p| p.into_inner())
+}
+
+/// The addresses `resolve` finds within `LOOKUP_WAIT`, else none. A name that
+/// was too slow is not waited for again for a while; the answer it gives late
+/// is used from then on.
+fn lookup(
+    host: &str,
+    port: u16,
+    resolve: impl FnOnce(&str, u16) -> Vec<std::net::IpAddr> + Send + 'static,
+) -> Vec<std::net::IpAddr> {
+    if let Some((_, found)) = slow_lookups()
+        .get(host)
+        .filter(|(at, _)| at.elapsed() < UNANSWERED_FOR)
+    {
+        return found.clone();
     }
+    let (tx, rx) = std::sync::mpsc::channel();
+    let name = host.to_string();
+    std::thread::spawn(move || {
+        let found = resolve(&name, port);
+        if let Err(late) = tx.send(found) {
+            if let Some(entry) = slow_lookups().get_mut(&name) {
+                entry.1 = late.0;
+            }
+        }
+    });
+    if let Ok(found) = rx.recv_timeout(LOOKUP_WAIT) {
+        return found;
+    }
+    // Recorded before `rx` is dropped, so a late answer finds its entry — or
+    // was sent in between, and is taken here.
+    slow_lookups().insert(host.to_string(), (std::time::Instant::now(), Vec::new()));
+    let late = rx.try_recv().unwrap_or_default();
+    if let Some(entry) = slow_lookups().get_mut(host) {
+        entry.1.clone_from(&late);
+    }
+    late
 }
 
 /// The connection kinds `models.json` may name (`ConnectionKind` in
@@ -700,9 +747,14 @@ fn run(
     let local = local_endpoints::is_local_host_literal(host)
         || (agent.config().proxy().is_some()
             && proxied_target(host, origin(url).map(|o| o.2).unwrap_or(443))?);
-    let approve = |o: &str| local_endpoints::ensure_approved(o, ask);
+    let given_up = || cancelled.load(Ordering::SeqCst);
+    let approve = |o: &str| local_endpoints::ensure_approved(o, || !given_up(), ask);
     if local && !approve(&target_origin) {
-        return Err(LOCAL_REFUSED.to_string());
+        return if given_up() {
+            Ok(())
+        } else {
+            Err(LOCAL_REFUSED.to_string())
+        };
     }
     // The dialog may have been up a while; the webview may have given up.
     if cancelled.load(Ordering::SeqCst) {
@@ -711,7 +763,11 @@ fn run(
     let response = match send(request, url, key, &agent)? {
         Err(e) if is_local_unapproved(&e) => {
             if !approve(&target_origin) {
-                return Err(LOCAL_REFUSED.to_string());
+                return if given_up() {
+                    Ok(())
+                } else {
+                    Err(LOCAL_REFUSED.to_string())
+                };
             }
             send(request, url, key, &agent)?.map_err(describe)?
         }
@@ -783,6 +839,44 @@ fn check_request(request: &ModelRequest) -> Result<Uri, String> {
         .map_err(|e| format!("Invalid URL: {e}"))?;
     origin(&url).ok_or_else(|| "Only http and https URLs can be requested".to_string())?;
     Ok(url)
+}
+
+/// Get the reader's word on a connection's address before a request with a
+/// time limit is sent (v47.1 review §2.3): the dialog was up while the limit
+/// ran, so a first Ollama setup timed out behind it. Returns at once for an
+/// address that is approved or not local; `Err` when the reader said no.
+#[tauri::command]
+pub async fn model_endpoint_approve(app: AppHandle, connection: String) -> Result<(), String> {
+    secrets::validate_connection_id(&connection)?;
+    tauri::async_runtime::spawn_blocking(move || {
+        local_endpoints::load_once(&app);
+        let target = read_connection(&app, &connection)?;
+        let url: Uri = target
+            .base_url
+            .parse()
+            .map_err(|e| format!("Invalid URL: {e}"))?;
+        approve_endpoint(&url, &|origin| local_endpoints::ask_reader(&app, origin))
+    })
+    .await
+    .map_err(|e| format!("Task join failed: {e}"))?
+}
+
+fn approve_endpoint(url: &Uri, ask: &dyn Fn(&str) -> bool) -> Result<(), String> {
+    let host = url.host().unwrap_or("");
+    let origin_text = origin_string(url)
+        .ok_or_else(|| "Only http and https URLs can be requested".to_string())?;
+    if !host_literal_allowed(host) {
+        return Err("Refusing to contact this address".to_string());
+    }
+    if local_endpoints::is_approved(&origin_text) {
+        return Ok(());
+    }
+    let port = origin(url).map(|o| o.2).unwrap_or(443);
+    let local = local_endpoints::is_local_host_literal(host) || proxied_target(host, port)?;
+    if local && !local_endpoints::ensure_approved(&origin_text, || true, ask) {
+        return Err(LOCAL_REFUSED.to_string());
+    }
+    Ok(())
 }
 
 /// Send one model request for the webview; the answer arrives through `on_event`.
@@ -1167,7 +1261,7 @@ mod tests {
         let config = ureq::config::Config::default();
         let timeout = ureq::unversioned::transport::NextTimeout::default();
         // Loopback that no one approved is held back, and the error says why
-        // (47.0.1: a base URL is the webview's word, not the reader's)…
+        // (47.1.0: a base URL is the webview's word, not the reader's)…
         let err = VettedResolver
             .resolve(&uri("http://127.0.0.1:41020/api"), &config, timeout)
             .unwrap_err();
@@ -1404,11 +1498,11 @@ mod tests {
             vet_addrs([sock("127.0.0.1:80")], true),
             Ok(vec![sock("127.0.0.1:80")])
         );
-        // Public addresses pass, and a local one among them is dropped.
-        assert_eq!(
-            vet_addrs([sock("10.0.0.1:443"), sock("93.184.216.34:443")], false),
-            Ok(vec![sock("93.184.216.34:443")])
-        );
+        // A local address beside a public one is asked about too, not dropped.
+        let mixed = [sock("93.184.216.34:443"), sock("10.0.0.1:443")];
+        assert_eq!(vet_addrs(mixed, false), Err(true));
+        assert_eq!(vet_addrs(mixed, true), Ok(mixed.to_vec()));
+        assert_eq!(vet_addrs([mixed[0]], false), Ok(vec![mixed[0]]));
         // Metadata is refused whatever the reader approved.
         assert_eq!(vet_addrs([sock("169.254.169.254:80")], true), Err(false));
         let err = ureq::Error::Io(std::io::Error::new(
@@ -1484,9 +1578,71 @@ mod tests {
         assert_eq!(vet_proxied(&[ip("93.184.216.34")]), Ok(false));
         // Nothing found (DNS only through the proxy): the proxy resolves it.
         assert_eq!(vet_proxied(&[]), Ok(false));
+        // `0.0.0.0` is a filtering DNS's "no answer", not an address.
+        assert_eq!(vet_proxied(&[ip("0.0.0.0"), ip("::")]), Ok(false));
+        assert!(vet_proxied(&[ip("0.0.0.0"), ip("169.254.169.254")]).is_err());
         // Literals need no lookup.
         assert!(proxied_target("[fe80::1]", 80).is_err());
         assert_eq!(proxied_target("192.168.0.5", 80), Ok(true));
         assert_eq!(proxied_target("8.8.8.8", 443), Ok(false));
+    }
+
+    #[test]
+    fn a_name_the_local_dns_does_not_answer_for_is_waited_for_once() {
+        let ip: std::net::IpAddr = "10.0.0.9".parse().unwrap();
+        let (go, gate) = std::sync::mpsc::channel::<()>();
+        let slow = "slow-lookup.test";
+        let found = lookup(slow, 443, move |_, _| {
+            let _ = gate.recv();
+            vec![ip]
+        });
+        assert!(found.is_empty(), "not waited for past the limit");
+        let started = std::time::Instant::now();
+        assert!(lookup(slow, 443, |_, _| unreachable!()).is_empty());
+        assert!(started.elapsed() < Duration::from_secs(1));
+        // The late answer is used once it is there.
+        go.send(()).unwrap();
+        let deadline = std::time::Instant::now() + Duration::from_secs(5);
+        while lookup(slow, 443, |_, _| unreachable!()).is_empty() {
+            assert!(std::time::Instant::now() < deadline);
+            std::thread::sleep(Duration::from_millis(10));
+        }
+        assert_eq!(lookup(slow, 443, |_, _| unreachable!()), vec![ip]);
+        // A quick answer is not kept: the next lookup is fresh.
+        assert_eq!(
+            lookup("quick-lookup.test", 443, move |_, _| vec![ip]),
+            vec![ip]
+        );
+        assert!(lookup("quick-lookup.test", 443, |_, _| vec![]).is_empty());
+    }
+
+    #[test]
+    fn an_endpoint_is_approved_before_a_timed_request() {
+        let asked = std::cell::Cell::new(0);
+        let answer = |yes: bool| {
+            let asked = &asked;
+            move |_: &str| {
+                asked.set(asked.get() + 1);
+                yes
+            }
+        };
+        let public: Uri = "https://203.0.113.9/v1".parse().unwrap();
+        assert!(approve_endpoint(&public, &answer(false)).is_ok());
+        assert_eq!(asked.get(), 0);
+        let local: Uri = "http://127.0.0.1:41999/v1".parse().unwrap();
+        assert!(approve_endpoint(&local, &answer(true)).is_ok());
+        assert!(
+            approve_endpoint(&local, &answer(false)).is_ok(),
+            "remembered"
+        );
+        assert_eq!(asked.get(), 1);
+        let other: Uri = "http://127.0.0.1:41998/v1".parse().unwrap();
+        assert_eq!(
+            approve_endpoint(&other, &answer(false)).unwrap_err(),
+            LOCAL_REFUSED
+        );
+        let metadata: Uri = "http://169.254.169.254/v1".parse().unwrap();
+        assert!(approve_endpoint(&metadata, &answer(true)).is_err());
+        assert_eq!(asked.get(), 2);
     }
 }

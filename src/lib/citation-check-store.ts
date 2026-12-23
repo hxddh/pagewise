@@ -76,6 +76,8 @@ export interface CitationCheck {
   candidates?: Array<{ rects: PdfRect[]; passage: string; skipped?: string[]; tableSlice?: TableSlice }>;
   /** For `mismatch`: the sentence's numbers/conditions the passage does not support, as written. */
   unstated?: string[];
+  /** For `located`: figures the passage does not state but one step could yield (v48). Said in the details, never flagged. */
+  unsettled?: string[];
   /**
    * Located in words OCR read poorly (v31 A7): a disagreement with the claim
    * is reported `unconfirmed`, since the disagreeing word may be a misreading.

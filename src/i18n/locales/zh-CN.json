@@ -21,6 +21,7 @@
     "notFound": "找不到模型或端点 — 请检查接口地址与模型名称。",
     "rateLimited": "请求过于频繁 — 请稍后再试。",
     "networkError": "网络错误 — 请检查网络连接。使用 Ollama？请确认它正在运行。",
+    "localRefused": "你没有允许 PageWise 访问这个地址。半分钟后重试会再次询问。",
     "localServerUnreachable": "无法连接本地模型服务 — Ollama 是否正在运行？",
     "insufficientBalance": "你的 {{provider}} 账户余额不足 — 请到 {{provider}} 充值后再试。",
     "insufficientBalanceGeneric": "你的提供商账户余额不足 — 请到提供商处充值后再试。",
@@ -65,6 +66,7 @@
     },
     "fitWidth": "适应宽度",
     "fitPage": "适应整页",
+    "twoPage": "双页并排",
     "zoom100": "100%",
     "zoom125": "125%",
     "zoom150": "150%",
@@ -734,6 +736,7 @@
     "alreadyKept": "这条批注已在记录中"
   },
   "cite": {
+    "unsettled": "原文没有直接写出 {{numbers}}，可能是推算所得。",
     "notInDocument": "助手判断文档中没有这项内容",
     "keepVerified": "只留存已核对的句子（{{count}}）",
     "keptVerified": "已将 {{count}} 句已核对内容留存到记录",

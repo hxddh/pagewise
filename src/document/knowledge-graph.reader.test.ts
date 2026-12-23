@@ -49,7 +49,18 @@ describe("knowledge graph, reader surfaces (47.0)", () => {
     expect(overridesByAnchorPage(graph).get(5)).toEqual([{ target: "第5条", page: 10 }]);
   });
 
-  it("decides who wins by the lead right before the reference (47.0.1, review §3.1-1)", () => {
+  it("marks no override that is denied, or of another document's section (v47.1 review P3)", () => {
+    const overrides = (text: string) =>
+      [...buildKnowledgeGraph([{ page: 2, text }]).referencesByTarget.values()].flat().filter((r) => r.override).length;
+    expect(overrides("This Schedule does not override Section 4.")).toBe(0);
+    expect(overrides("This clause shall not supersede Section 4.")).toBe(0);
+    expect(overrides("Notwithstanding Section 4 of the Securities Act, the notes may be sold.")).toBe(0);
+    expect(overrides("Notwithstanding Section 4(a) of the Securities Exchange Act of 1934, notes may be sold.")).toBe(0);
+    expect(overrides("This Schedule overrides Section 4.")).toBe(1);
+    expect(overrides("Notwithstanding Section 4 of this Agreement, the notes may be sold.")).toBe(1);
+  });
+
+  it("decides who wins by the lead right before the reference (47.1.0, review §3.1-1)", () => {
     const prevails = (text: string) => {
       const graph = buildKnowledgeGraph([{ page: 2, text }]);
       const refs = [...graph.referencesByTarget.values()].flat().filter((r) => r.override);
@@ -71,7 +82,7 @@ describe("knowledge graph, reader surfaces (47.0)", () => {
     expect(prevails("Notwithstanding the above, in case of conflict, Section 4 shall prevail.")).toBe(false);
   });
 
-  it("puts the reader's chip on a heading-like line, not prose or contents (47.0.1, review §3.1-2)", () => {
+  it("puts the reader's chip on a heading-like line, not prose or contents (47.1.0, review §3.1-2)", () => {
     const pages = [
       { page: 2, text: "Contents\nSection 1 Definitions ........ 1\nSection 4 Fees ........ 4\nSection 9 Term ........ 9" },
       {

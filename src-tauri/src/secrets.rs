@@ -173,11 +173,32 @@ fn vault_backup_path(path: &Path) -> std::path::PathBuf {
     std::path::PathBuf::from(os)
 }
 
+/// A `.bak` written before 47.1 can still hold a key deleted or replaced since:
+/// one with anything the vault no longer has is written again from the vault.
+#[cfg(any(target_os = "macos", test))]
+fn drop_stale_backup(path: &Path, vault: &VaultPayload) {
+    let bak = vault_backup_path(path);
+    let Ok(bytes) = std::fs::read(&bak) else {
+        return;
+    };
+    let stale = serde_json::from_slice::<VaultPayload>(&bytes).map_or(true, |old| {
+        old.keys
+            .iter()
+            .any(|(id, key)| vault.keys.get(id) != Some(key))
+    });
+    if stale {
+        let _ = write_vault_file(path, vault, Backup::Mirror);
+    }
+}
+
 #[cfg(any(target_os = "macos", test))]
 fn read_vault_file(path: &Path) -> Result<VaultPayload, String> {
     match std::fs::read(path) {
         Ok(bytes) => match serde_json::from_slice::<VaultPayload>(&bytes) {
-            Ok(v) => Ok(v),
+            Ok(v) => {
+                drop_stale_backup(path, &v);
+                Ok(v)
+            }
             Err(primary_err) => {
                 // Fall back to rolling `.bak` when the primary vault was corrupted externally (30.0).
                 let bak = vault_backup_path(path);
@@ -221,7 +242,7 @@ fn read_vault_file_for_mutation(path: &Path) -> Result<VaultPayload, String> {
     }
 }
 
-/// What `write_vault_file` does with `.bak` (47.0.1).
+/// What `write_vault_file` does with `.bak` (47.1.0).
 #[cfg(any(target_os = "macos", test))]
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum Backup {
@@ -795,6 +816,22 @@ mod tests {
         assert!(!bak_text(&dir).contains("sk-second"));
         std::fs::write(&vault_path, b"{trunc").unwrap();
         assert_eq!(get_file(&dir, A).unwrap().key, "sk-first");
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn a_backup_from_before_the_upgrade_loses_the_keys_deleted_since() {
+        let dir = temp_dir("bak-upgrade");
+        let vault_path = dir.join(VAULT_FILE_NAME);
+        set_file(&dir, A, "sk-DELETED", "https://api.openai.com/v1").unwrap();
+        let old = std::fs::read(&vault_path).unwrap();
+        delete_file(&dir, A).unwrap();
+        set_file(&dir, B, "sk-keep", "https://api.deepseek.com").unwrap();
+        // What an older version left: the vault as it was before the delete.
+        std::fs::write(vault_backup_path(&vault_path), old).unwrap();
+        assert_eq!(get_file(&dir, B).unwrap().key, "sk-keep");
+        assert!(!bak_text(&dir).contains("sk-DELETED"), "{}", bak_text(&dir));
+        assert!(bak_text(&dir).contains("sk-keep"));
         let _ = std::fs::remove_dir_all(&dir);
     }
 }

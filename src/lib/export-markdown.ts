@@ -1,7 +1,7 @@
 import type { UIMessage } from "ai";
 import { isCitationCheckMessage } from "./run-citation-check";
 import { isToolUIPart } from "./tool-part";
-import { stripDsmlToolMarkup } from "./agent-loop-guards";
+import { answerAsShown } from "./context-echo";
 import { citationsToText, type Citation, type CitationTextOptions } from "./citations";
 import type { CitationCheck } from "./citation-check-store";
 import { BRIEF_LABELS_EN, BRIEF_LABELS_ZH, pageRef } from "./export-brief";
@@ -40,7 +40,7 @@ function messageText(message: UIMessage, cite: CitationTextOptions = {}): string
   // at render time — exports must strip it too.
   // Citation markers are spelled out: outside the app the quote is the only
   // way back to the passage.
-  return (message.role === "assistant" ? citationsToText(stripDsmlToolMarkup(raw), cite) : raw).trim();
+  return (message.role === "assistant" ? citationsToText(answerAsShown(raw), cite) : raw).trim();
 }
 
 /** What the reader said while this answer was written (the SDK's steering-message parts, v33). */

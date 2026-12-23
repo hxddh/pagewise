@@ -37,7 +37,7 @@ describe("document runtime (47.0)", () => {
     expect(calls).toEqual(["auto:5", "agent:6", "ocr:false"]);
   });
 
-  it("prunes old chats only once the app is idle, not as the recents are checked (47.0.1, review §3.1-8)", async () => {
+  it("prunes old chats only once the app is idle, not as the recents are checked (47.1.0, review §3.1-8)", async () => {
     const idle: Array<() => void> = [];
     vi.stubGlobal("requestIdleCallback", (cb: () => void) => idle.push(cb));
     try {

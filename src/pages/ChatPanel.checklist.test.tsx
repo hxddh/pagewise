@@ -5,7 +5,7 @@ import type { UIMessage } from "ai";
 import type React from "react";
 
 /**
- * A checklist launched from the Record panel (47.0.1, review §3.1-5/6): its
+ * A checklist launched from the Record panel (47.1.0, review §3.1-5/6): its
  * run is claimed, and its relay started, inside the send — once it is known
  * whether it was steered or sent fresh, and only if it went.
  */
@@ -75,7 +75,7 @@ function setup(opts: {
     session: { loading: false, chatLoading: false },
     composerDraft: opts.composerDraft ?? "",
     onComposerDraftChange: vi.fn(),
-    panel: { tab: "record" as const, setTab: vi.fn(), revision: 0 },
+    panel: { tab: "record" as const, setTab: vi.fn(), revision: 0, revealedTurn: null, revealTurn: vi.fn(), onTurnRevealed: vi.fn() },
     reveal: {},
     scan: { count: 0 },
     onConfigureApi: vi.fn(),
@@ -99,7 +99,7 @@ afterEach(() => {
   endChecklistTask(PATH);
 });
 
-describe("a checklist launched from the record (47.0.1)", () => {
+describe("a checklist launched from the record (47.1.0)", () => {
   it("waits, Continue and the playbooks both, while a send is being prepared", async () => {
     act(() => void startChecklistTask(PATH, playbook, "en"));
     setup({ status: "ready", isBusy: true });

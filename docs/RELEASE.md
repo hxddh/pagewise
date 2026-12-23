@@ -92,6 +92,10 @@ Ubuntu 22.04 rather than `ubuntu-latest` on purpose: a binary's glibc floor is t
 
 3. GitHub Actions (`release.yml`) builds all three platforms and attaches them to the release, **or** upload local installers manually via the Releases UI.
 
+### After the release: the installers, installed
+
+`installed-app.yml` runs once `release.yml` has finished (or by hand, with a tag). It installs the published `.dmg`, `.exe`, `.deb` and AppImage on their own systems, opens a PDF, checks that the page is really drawn, and keeps a screenshot of each for you to look at: title bar, icon, and the menu language on macOS. It does not cover the dialog that approves an address on this computer or network, since that needs the app's controls driven from outside; look at that one by hand.
+
 ### Code signing
 
 The macOS bundle is **ad-hoc signed** — `bundle.macOS.signingIdentity: "-"` in `tauri.conf.json`. This is deliberate and is the supported option for a project without an Apple Developer certificate ([Tauri: Ad-Hoc Signing](https://v2.tauri.app/distribute/sign/macos/)).

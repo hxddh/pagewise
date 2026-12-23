@@ -87,7 +87,7 @@ describe("useChecklistRelay (47.0)", () => {
   });
 
   it("claims the part it sends, after the last message, so its answer is counted", () => {
-    // Claimed when the send hands it over (47.0.1).
+    // Claimed when the send hands it over (47.1.0).
     const send = vi.fn((_prompt: string, opts: SendOptions) => void opts.onDispatch?.({ steered: false }));
     launch([], "Check the contract");
     const messages = [user("u1", "Check the contract"), answer("a1", "stop")];
@@ -123,7 +123,7 @@ describe("useChecklistRelay (47.0)", () => {
     expect(checklistTask(PATH)!.relay).toBeUndefined();
   });
 
-  it("claims nothing and ends the relay when the part is not sent (47.0.1, review §3.1-5)", async () => {
+  it("claims nothing and ends the relay when the part is not sent (47.1.0, review §3.1-5)", async () => {
     const send = vi.fn(async () => false);
     launch([], "Check the contract");
     const runsBefore = checklistTask(PATH)!.runs.length;
@@ -139,7 +139,7 @@ describe("useChecklistRelay (47.0)", () => {
     expect(checklistTask(PATH)!.relay).toBeUndefined();
   });
 
-  it("ends the relay when a part handed over fails, and sends it as not the reader's (47.0.1, review §3.1-7)", async () => {
+  it("ends the relay when a part handed over fails, and sends it as not the reader's (47.1.0, review §3.1-7)", async () => {
     const send = vi.fn(async (_prompt: string, opts: SendOptions) => {
       const undo = opts.onDispatch?.({ steered: false });
       if (undo) undo();

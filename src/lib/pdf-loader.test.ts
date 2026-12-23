@@ -6,17 +6,17 @@ afterEach(() => {
 });
 
 describe("warmPdfJs", () => {
-  it("waits for idle time, then loads pdf.js once", async () => {
-    const idle: Array<() => void> = [];
-    vi.stubGlobal("requestIdleCallback", (fn: () => void) => {
-      idle.push(fn);
-      return idle.length;
+  it("waits for the first frame, then loads pdf.js once", async () => {
+    const frames: Array<() => void> = [];
+    vi.stubGlobal("requestAnimationFrame", (fn: () => void) => {
+      frames.push(fn);
+      return frames.length;
     });
     const { warmPdfJs, getPdfJs } = await import("./pdf-loader");
     warmPdfJs();
-    // Nothing is fetched until the browser reports idle time.
-    expect(idle).toHaveLength(1);
-    idle[0]?.();
+    // Nothing is fetched until the window has drawn once.
+    expect(frames).toHaveLength(1);
+    frames[0]?.();
     const mod = await getPdfJs();
     expect(typeof mod.getDocument).toBe("function");
     expect(await getPdfJs()).toBe(mod);

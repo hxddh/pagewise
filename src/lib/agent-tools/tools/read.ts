@@ -234,7 +234,7 @@ export function createReadTool(
           const cachedPages = docCache.getPages(path);
           const hiddenTextChars = hiddenTextCharsOf(cachedPages.find((p) => p.page === page));
           // From the page's start only, and not when the page before was just returned with its header.
-          // A table over three or more pages: its header is on the first page that has one (47.0.1).
+          // A table over three or more pages: its header is on the first page that has one (47.1.0).
           const continued =
             start === 0 && page > 1 && !carried.includes(page - 1)
               ? continuedTableHeaderAcross(slice, (back) => cachedPages.find((p) => p.page === page - back)?.text)

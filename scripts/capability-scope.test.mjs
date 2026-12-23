@@ -144,7 +144,7 @@ describe("the file allowlist", () => {
   });
 
   it("keeps the approved local model endpoints where no store command can reach them", () => {
-    // 47.0.1: the webview writes models.json; which local origins the reader
+    // 47.1.0: the webview writes models.json; which local origins the reader
     // allowed is Rust's alone to write.
     const local = read("src-tauri/src/local_endpoints.rs");
     const name = local.match(/const LIST_FILE: &str = "([^"]+)"/)?.[1];
@@ -217,7 +217,7 @@ describe("key isolation, CSP and backup immutability (39.0/40.0)", () => {
 });
 
 /**
- * The opener plugin (47.0.1). `opener:default` carries `allow-reveal-item-in-dir`,
+ * The opener plugin (47.1.0). `opener:default` carries `allow-reveal-item-in-dir`,
  * and the plugin's `reveal_item_in_dir(paths)` has no scope: any script in the
  * webview could show any path in the file manager, and probe whether a file
  * exists from the error. The app's own `reveal_document_cmd` goes through the

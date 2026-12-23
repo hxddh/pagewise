@@ -7,8 +7,6 @@ import { ThemeProvider } from "./hooks/useTheme";
 import { applyWindowMaterial } from "./lib/window-material";
 import { initTitlebar } from "./lib/titlebar";
 import App from "./App";
-import { warmPdfJs } from "./lib/pdf-loader";
-import { warmPanels } from "./lazy-panels";
 import { installContextMenuPolicy } from "./lib/native-context-menu";
 
 installPromiseWithResolversPolyfill();
@@ -37,6 +35,3 @@ ReactDOM.createRoot(document.getElementById("root") as HTMLElement).render(
     </I18nProvider>
   </React.StrictMode>,
 );
-
-warmPdfJs();
-warmPanels();

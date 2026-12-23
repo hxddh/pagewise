@@ -59,3 +59,22 @@ describe("a suspended hyphen is not a line wrap (v47 review §3.3-2)", () => {
     expect(searchDocumentPages([page("a 2019- and 2020-era change")], "2019- and", 200)).toHaveLength(1);
   });
 });
+
+describe("a word broken over a line the extractor wrote as a space (v47.1 review §2.2)", () => {
+  it("is found whole, in either form", () => {
+    for (const text of ["the de- fendant is liable", "the de-\nfendant is liable", "the de\u2010  fendant is liable"]) {
+      const [hit] = searchDocumentPages([page(text)], "defendant", 200);
+      expect(hit?.index, text).toBe(4);
+    }
+  });
+
+  it("is not joined to a conjunction, in either form", () => {
+    for (const text of ["pre- and post-war", "pre-\nand post-war"]) {
+      expect(searchDocumentPages([page(text)], "pre and post", 200), text).toHaveLength(1);
+      expect(searchDocumentPages([page(text)], "preand", 200), text).toHaveLength(0);
+    }
+    expect(searchDocumentPages([page("Ein- und Ausfuhr")], "ein und ausfuhr", 200)).toHaveLength(1);
+    // A word that only begins like one is a word.
+    expect(searchDocumentPages([page("the hus- bands and thou- sands of is- lands or or- ders")], "orders", 200)).toHaveLength(1);
+  });
+});

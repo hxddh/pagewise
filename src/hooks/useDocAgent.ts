@@ -1,5 +1,7 @@
+import { stripEchoFromParts } from "../lib/context-echo";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { fixCitations, isCitationCheckMessage } from "../lib/run-citation-check";
+import { applyCitationMoves, takeCitationMoves } from "../lib/citation-fixes";
 import { useChat } from "@ai-sdk/react";
 import type { ChatStatus } from "ai";
 import { beginAgentMessage, rollbackAgentMessage, type AgentMessageContext } from "../lib/agent-view-context";
@@ -206,9 +208,12 @@ export function useDocAgent(chatId: string | null = null) {
       const timedOut = consumeRunTimedOut();
       if (timedOut) setSendError(Object.assign(new Error(tRef.current("agent.timedOut")), { i18nKey: "agent.timedOut" }));
       // The run's own citation corrections, moved onto the sentences they correct
-      // (38.0) — when the reader stopped it or a deadline did too (39.0), with a
+      // (38.0) — when the reader stopped it, a deadline, an error or the token limit did too (39.0, 48.0), with a
       // last line still being written dropped, not applied half-written.
       const finished = !isAbort && !timedOut;
+      const whole = finished && !isError && getPageWiseMetadata(message)?.finishReason !== "length";
+      // Page numbers put right first (48.0): the corrections name the citations as they read then.
+      const moves = takeCitationMoves();
       setMessagesRef.current?.((prev) =>
         prev
           .filter((m) => finished || !(m.id === message.id && m.parts.length === 0))
@@ -218,15 +223,26 @@ export function useDocAgent(chatId: string | null = null) {
             const hasCitationCheck = m.parts.some(
               (p) => p.type === "steering-message" && isCitationCheckMessage((p as { id?: string }).id ?? ""),
             );
-            const fixed = fixCitations(m.parts as Array<(typeof m.parts)[number] & { text?: string; id?: string }>, { finished });
+            type Part = (typeof m.parts)[number] & { text?: string; id?: string };
+            const placed = moves.length === 0
+              ? (m.parts as Part[])
+              : (m.parts as Part[]).map((p) => (p.type === "text" && p.text ? { ...p, text: applyCitationMoves(p.text, moves) } : p));
+            const fixed = fixCitations(placed, { finished: whole });
             const touched = fixed.parts.length !== m.parts.length || fixed.parts.some((p, i) => p !== m.parts[i]);
-            if (!touched && !hasCitationCheck && existing.finishedAt != null) return m;
+            // What the model copied out of its instructions and tool results goes (48.0), after the
+            // corrections are placed: what is kept, exported and sent back is what the reader saw.
+            const parts = stripEchoFromParts(
+              fixed.parts,
+              (p) => p.type === "steering-message" && isCitationCheckMessage(p.id ?? ""),
+            );
+            const rewritten = touched || parts !== fixed.parts;
+            if (!rewritten && !hasCitationCheck && existing.finishedAt != null) return m;
             const metadata = {
               ...existing,
               ...(existing.finishedAt == null ? { finishedAt: Date.now() } : {}),
               ...(hasCitationCheck || touched || fixed.applied > 0 ? { citationFixesApplied: fixed.applied } : {}),
             };
-            return { ...m, ...(touched ? { parts: fixed.parts as typeof m.parts } : {}), metadata };
+            return { ...m, ...(rewritten ? { parts: parts as typeof m.parts } : {}), metadata };
           }),
       );
 

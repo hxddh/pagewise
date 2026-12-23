@@ -17,7 +17,7 @@ function keyHint(accelerator: string): string {
 
 /**
  * The same right-click menu, drawn by the webview, for when the system's
- * could not be built or shown (`popupMenu` gave `false`, 47.0.1). The caller
+ * could not be built or shown (`popupMenu` gave `false`, 47.1.0). The caller
  * has already taken the right-click from the webview, so without this the
  * reader got no menu at all. Not a surface of its own: the menu it stands in for.
  */

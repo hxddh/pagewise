@@ -1,12 +1,14 @@
 /**
- * Three ways to size a page (39.0): fit the width (capped at a book-like measure,
- * which is what "Comfortable" used to be), fit the whole page, or a fixed share.
+ * How a page is sized (39.0): fit the width (capped at a book-like measure,
+ * which is what "Comfortable" used to be), fit the whole page, two pages side
+ * by side (48.0), or a fixed share.
  */
-export type ZoomMode = "fit-width" | "fit-page" | number;
+export type ZoomMode = "fit-width" | "fit-page" | "two-page" | number;
 
 export const ZOOM_PRESETS: { labelKey: string; value: ZoomMode }[] = [
   { labelKey: "preview.fitWidth", value: "fit-width" },
   { labelKey: "preview.fitPage", value: "fit-page" },
+  { labelKey: "preview.twoPage", value: "two-page" },
   { labelKey: "preview.zoom100", value: 1 },
   { labelKey: "preview.zoom125", value: 1.25 },
   { labelKey: "preview.zoom150", value: 1.5 },
@@ -57,7 +59,7 @@ export function formatZoomLabel(zoom: ZoomMode, resolvedScale?: number): string 
  */
 export function parseStoredZoom(raw: unknown, min: number, max: number): ZoomMode | null {
   if (raw === "fit-width" || raw === "comfortable") return "fit-width";
-  if (raw === "fit-page") return "fit-page";
+  if (raw === "fit-page" || raw === "two-page") return raw;
   const n = typeof raw === "number" ? raw : typeof raw === "string" ? parseFloat(raw) : NaN;
   if (!Number.isFinite(n)) return null;
   return Math.min(max, Math.max(min, n));

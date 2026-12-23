@@ -67,6 +67,11 @@ export interface ChatPanelProps {
     setTab: (tab: "chat" | "record") => void;
     /** Findings-store revision, so the record redraws when it changes. */
     revision: number;
+    /** A turn to show, from the record, the margin or search: held until the transcript has shown it. */
+    revealedTurn: { id: string; nonce: number } | null;
+    /** Switch to the transcript and point at one turn. */
+    revealTurn: (id: string) => void;
+    onTurnRevealed: () => void;
   };
   /** Turning to pages, from answers, from the record, and from the margin. */
   reveal: {
@@ -254,7 +259,7 @@ export const ChatPanel = memo(function ChatPanel(
     void send(queued.text, queued.opts);
   }, [composerDraft, settingsOpen, connection.hasApiKey, doc, send, setQueued]);
 
-  const record = useRecordBridge({ doc, messages: agent.messages.list, setTab: panel.setTab });
+  const record = useRecordBridge({ doc, messages: agent.messages.list });
 
   const handleRegenerate = useCallback(() => {
     void regenerate();
@@ -291,7 +296,7 @@ export const ChatPanel = memo(function ChatPanel(
   );
   // A checklist prompt sent while a run streams is steered into it (useChatSend):
   // that answer is the run's. Otherwise the next answer to start is. Claimed
-  // inside the send (47.0.1), once it is known which it was, and only if it goes:
+  // inside the send (47.1.0), once it is known which it was, and only if it goes:
   // a steer that found no run open yet becomes a new question, and a click while
   // a send is being prepared is refused and must not restart the relay.
   const runRecordPrompt = useCallback(
@@ -343,10 +348,10 @@ export const ChatPanel = memo(function ChatPanel(
                 onJumpToPage={(target) => reveal.onJumpToPage?.(target)}
                 onRevealFinding={reveal.onRevealFinding}
                 onSelectMark={reveal.onSelectMark}
-                onRevealMessage={record.revealMessage}
+                onRevealMessage={panel.revealTurn}
                 hasMessage={record.hasMessage}
                 onRunPrompt={doc ? runRecordPrompt : undefined}
-                // The whole send, its preparation included (47.0.1): Continue waits for it,
+                // The whole send, its preparation included (47.1.0): Continue waits for it,
                 // and a playbook waits where the send would be refused rather than steered.
                 busy={interactionBusy}
                 sendBlocked={interactionBusy && !(busy && !session.chatLoading)}
@@ -364,7 +369,8 @@ export const ChatPanel = memo(function ChatPanel(
               interactionBusy={interactionBusy}
               listRef={messagesRef}
               stickToBottomRef={stickToBottomRef}
-              reveal={record.revealTarget}
+              reveal={panel.revealedTurn}
+              onRevealed={panel.onTurnRevealed}
               canRegenerate={!!doc}
               onRegenerate={handleRegenerate}
               onKeep={doc ? record.keepClaim : undefined}

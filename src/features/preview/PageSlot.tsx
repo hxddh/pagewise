@@ -44,12 +44,30 @@ interface BuiltTextLayer {
   } | null;
 }
 
+/** A paint cancelled under a page still on screen is tried again, this often in all. */
+const MAX_PAINT_TRIES = 3;
+
+/**
+ * Cancelled with nothing newer to replace it: the document was dropped and
+ * re-opened under this paint (a range read that failed, on a large file).
+ * Counted as drawn, the page stayed blank until a zoom (v47.1 review P2-1).
+ * Outside the component: a `throw` or a loop in its `try` costs it the compiler.
+ */
+async function paintUntilDrawn(isStale: () => boolean, paint: () => Promise<{ cancelled?: boolean }>): Promise<boolean> {
+  for (let tries = 0; tries < MAX_PAINT_TRIES && !isStale(); tries += 1) {
+    if (!(await paint()).cancelled) return true;
+  }
+  return false;
+}
+
 export interface PageSlotProps {
   doc: LoadedDocument;
   /** 1-based. */
   page: number;
   /** Absolute position and size within the scrolling column, in CSS px. */
   top: number;
+  /** The page\'s centre, from the column\'s: 0 unless pages stand side by side. */
+  shift?: number;
   width: number;
   height: number;
   scale: number;
@@ -91,6 +109,7 @@ export const PageSlot = memo(function PageSlot({
   doc,
   page,
   top,
+  shift = 0,
   width,
   height,
   scale,
@@ -129,6 +148,15 @@ export const PageSlot = memo(function PageSlot({
   // pdf.js keeps a shown page's operator list and images until it is let go (v47 review §2.8).
   useEffect(() => retainPdfPage(path, page), [path, stamp, page]);
 
+  // A scanned page is a photograph: rasterizing it crisply costs a lot and
+  // shows nothing more. Scrolling fast is the same trade for a moment. While
+  // the document's text is still being extracted, an empty page is unknown,
+  // not a scan: drawing it as a scan meant drawing it twice (45.0, S3). The
+  // effect depends on the answer, not on the text's length: a scan's OCR text
+  // arriving used to start its first paint over, for the same picture (48.0).
+  const raster = (!extracting && isRasterHeavyPage(textLen)) || hurried || pinching;
+  const effective = effectiveRenderQuality(quality, raster);
+
   useEffect(() => {
     // While actively pinching an already-drawn page, CSS hardware-stretches the
     // existing canvas to 100%×100% at 120fps; crisp HiDPI rasterization runs
@@ -136,12 +164,6 @@ export const PageSlot = memo(function PageSlot({
     if (pinching && drawnRef.current) return;
     let cancelled = false;
     const isStale = () => cancelled;
-    // A scanned page is a photograph: rasterizing it crisply costs a lot and
-    // shows nothing more. Scrolling fast is the same trade for a moment. While
-    // the document's text is still being extracted, an empty page is unknown,
-    // not a scan: drawing it as a scan meant drawing it twice (45.0, S3).
-    const raster = (!extracting && isRasterHeavyPage(textLen)) || hurried || pinching;
-    const effective = effectiveRenderQuality(quality, raster);
     const scaleKey = buildScaleKey(zoom, containerWidth, scale, reservedWidth);
 
     void (async () => {
@@ -157,18 +179,14 @@ export const PageSlot = memo(function PageSlot({
       }
       try {
         if (!cacheHit) {
-          const result = await renderPageToCanvas(
-            path,
-            page,
-            canvas,
-            scale,
-            paintPriority(),
-            effective,
-            scaleKey,
-            isStale,
+          const painted = await paintUntilDrawn(isStale, () =>
+            renderPageToCanvas(path, page, canvas, scale, paintPriority(), effective, scaleKey, isStale),
           );
-          if (result.cancelled && isStale()) return;
           if (isStale()) return;
+          if (!painted) {
+            setError(t("preview.renderFailed"));
+            return;
+          }
           drawnRef.current = true;
           setDrawn(true);
         }
@@ -181,7 +199,7 @@ export const PageSlot = memo(function PageSlot({
     return () => {
       cancelled = true;
     };
-  }, [path, stamp, page, scale, quality, hurried, pinching, zoom, containerWidth, reservedWidth, textLen, extracting, t, paintEpoch]);
+  }, [path, stamp, page, scale, effective, pinching, zoom, containerWidth, reservedWidth, t, paintEpoch]);
 
   const [ocrEpoch, setOcrEpoch] = useState(0);
   useEffect(() => {
@@ -281,7 +299,7 @@ export const PageSlot = memo(function PageSlot({
   return (
     <div
       className="pdf-page-slot"
-      style={{ top, width, height }}
+      style={{ top, width, height, left: shift ? `calc(50% + ${shift}px)` : undefined }}
       data-page={page}
       aria-label={t("preview.pageHit", { page })}
     >

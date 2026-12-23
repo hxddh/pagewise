@@ -36,7 +36,7 @@ describe("a table over a page break (47.0)", () => {
   });
 });
 
-describe("a table over three pages or more (47.0.1, review §3.1-3)", () => {
+describe("a table over three pages or more (47.1.0, review §3.1-3)", () => {
   const HEADER = "| Region | 2023 | 2024 |\n| --- | --- | --- |";
   const MIDDLE = "Annual report 2024\n| Central | 50 | 52 |\n| Coast | 44 | 46 |\nAnnual report 2024 · 12";
   const before = (pages: string[]) => (back: number) => pages[pages.length - back];
@@ -81,5 +81,15 @@ describe("a table over three pages or more (47.0.1, review §3.1-3)", () => {
     const p1 = "| Region | 2023 | 2024 |\n|:--|--:|--|\n| North | 120 | 131 |";
     expect(trailingTableHeader(p1)).toEqual({ header: "| Region | 2023 | 2024 |\n|:--|--:|--|", columns: 3 });
     expect(headerlessOpeningColumns("| Region | 2025 | 2026 |\n|--|--|--|\n| North | 1 | 2 |")).toBeNull();
+  });
+});
+
+describe("a header of evenly stepped numbers (v47.1 review P2-7)", () => {
+  it("is a header of its own, not a row of figures", () => {
+    const aging = "| Customer | 30 | 60 | 90 |\n|---|---|---|---|\n| Acme | 1,200 | 340 | 15 |";
+    const previous = "| Region | 2022 | 2023 | 2024 |\n|---|---|---|---|\n| East | 1 | 5 | 9 |";
+    expect(continuedTableHeaderAcross(aging, () => previous)).toBeNull();
+    const data = "| North | 30 | 62 | 90 |\n|---|---|---|---|\n| South | 12 | 34 | 15 |";
+    expect(continuedTableHeaderAcross(data, () => previous)?.back).toBe(1);
   });
 });

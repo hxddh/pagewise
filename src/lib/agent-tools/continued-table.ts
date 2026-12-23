@@ -7,7 +7,7 @@
  * gives the page that table's header — the header only, a line or two, so a
  * read of the second page does not pay for the first.
  *
- * 47.0.1: a table over three or more pages takes the header from the first
+ * 47.1.0: a table over three or more pages takes the header from the first
  * page that has one, past middle pages that are nothing but its rows. And
  * pdf-inspector (`tables/format.rs` `table_to_markdown`, also
  * `tables/structured.rs` with no header cells) always writes `|---|` after a
@@ -49,10 +49,19 @@ const YEAR_RE = /^(?:19|20)\d{2}$/;
 /**
  * A row of data, not of column labels: some cell is a figure ("9,835", "(12.5)",
  * "4%", "1") that is not a bare year. "| Item | 2023 | 2024 |" is a header;
- * "| East | 77 | 81 |" is data.
+ * "| East | 77 | 81 |" is data. So is not "| Customer | 30 | 60 | 90 |" (days
+ * overdue): bare whole numbers stepping evenly up from the step itself are
+ * labels (v47.1 review P2-7).
  */
 function isDataRow(row: string): boolean {
-  return cells(row).some((c) => FIGURE_RE.test(c) && !YEAR_RE.test(c));
+  const figures = cells(row).filter((c) => FIGURE_RE.test(c) && !YEAR_RE.test(c));
+  return figures.length > 0 && !isScale(figures);
+}
+
+function isScale(figures: readonly string[]): boolean {
+  if (figures.length < 3 || !figures.every((c) => /^\d{1,4}$/.test(c))) return false;
+  const step = Number(figures[0]);
+  return step > 0 && figures.every((c, k) => Number(c) === step * (k + 1));
 }
 
 /** The page's lines without up to `MAX_EDGE_LINES` short running heads or folios at either edge; null if one is long. */

@@ -364,6 +364,13 @@ function formatLlmErrorWith(
         "The provider is overloaded right now — try again in a minute."
       );
     }
+    // `LOCAL_REFUSED` in model_proxy.rs: the reader's own no, not a network fault.
+    if (!hasStatus && lower.includes("was not allowed to contact this address")) {
+      return (
+        t?.("llm.localRefused") ??
+        "You did not allow PageWise to contact this address. Try again in half a minute to be asked once more."
+      );
+    }
     if (
       !hasStatus &&
       (lower.includes("network") ||

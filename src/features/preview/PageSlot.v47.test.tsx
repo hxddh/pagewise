@@ -4,6 +4,8 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { LoadedDocument } from "../../lib/types";
 
 let renders = 0;
+/** How many paints come back cancelled before one is drawn. */
+let cancelledPaints = 0;
 const dprListeners = new Set<() => void>();
 const holds: string[] = [];
 
@@ -20,7 +22,7 @@ vi.mock("../../lib/pdf", () => ({
   getPageGeometry: () => Promise.resolve(undefined),
   renderPageToCanvas: () => {
     renders += 1;
-    return Promise.resolve({ cancelled: false });
+    return Promise.resolve({ cancelled: renders <= cancelledPaints });
   },
   renderTextLayer: () => Promise.resolve({ update: () => {}, dispose: () => {} }),
   tryApplyCachedPage: () => false,
@@ -51,6 +53,7 @@ const slot = (page: number) => (
 
 beforeEach(() => {
   renders = 0;
+  cancelledPaints = 0;
   holds.length = 0;
   dprListeners.clear();
 });
@@ -73,5 +76,18 @@ describe("PageSlot (v47 review)", () => {
     expect(holds).toEqual(["+/doc.pdf|1", "-/doc.pdf|1", "+/doc.pdf|2"]);
     view.unmount();
     expect(holds.at(-1)).toBe("-/doc.pdf|2");
+  });
+
+  it("paints again when its paint was cancelled under it, and says so when that keeps happening (v47.1 review P2-1)", async () => {
+    cancelledPaints = 1;
+    const view = render(slot(1));
+    await waitFor(() => expect(renders).toBe(2));
+    expect(view.queryByText("preview.renderFailed")).toBeNull();
+    view.unmount();
+    renders = 0;
+    cancelledPaints = 99;
+    const failing = render(slot(1));
+    await waitFor(() => expect(failing.queryByText("preview.renderFailed")).not.toBeNull());
+    expect(renders).toBe(3);
   });
 });

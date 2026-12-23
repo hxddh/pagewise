@@ -5,6 +5,7 @@ import { loadPreferences } from "../../lib/preferences";
 import { registerPreviewActions } from "../../lib/preview-actions";
 import { isOverlayOpen, isTypingTarget } from "../../lib/shortcut-guards";
 import type { LoadedDocument, PreviewQuality } from "../../lib/types";
+import { steppedPage } from "./page-layout";
 import { isSameZoom, parseStoredZoom, stepZoom, type ZoomMode } from "../../lib/zoom";
 
 /** The last zoom the reader chose anywhere: what a document opened for the first time starts at. */
@@ -312,8 +313,9 @@ export function usePdfViewer({
     [onPageChange],
   );
 
-  const prevPage = useCallback(() => goToPage(pageRef.current - 1), [goToPage]);
-  const nextPage = useCallback(() => goToPage(pageRef.current + 1), [goToPage]);
+  const paired = zoom === "two-page";
+  const prevPage = useCallback(() => goToPage(steppedPage(pageRef.current, -1, paired)), [goToPage, paired]);
+  const nextPage = useCallback(() => goToPage(steppedPage(pageRef.current, 1, paired)), [goToPage, paired]);
 
   // Page Up/Down move by a screenful rather than by a page: with the document
   // on one surface, a "page" of scrolling is what the reader can see, which is

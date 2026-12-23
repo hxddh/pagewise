@@ -210,7 +210,7 @@ export function useWorkbench(): Workbench {
         );
         const kept = await reconcileRecentFiles(statusMap);
         setRecentFiles(kept);
-        // Not now: it needs the runtime chunk, which the cold boot leaves for idle time (47.0.1).
+        // Not now: it needs the runtime chunk, which the cold boot leaves for idle time (47.1.0).
         pruneChatsWhenIdle(kept.map((f) => f.path));
       })
       .catch(() => {});
@@ -995,7 +995,7 @@ export function useWorkbench(): Workbench {
   const revealAction = useCallback(
     (savedPath: string) => ({
       label: t("toast.revealFile"),
-      // Through Rust's allowlist (47.0.1): the plugin's unscoped reveal is not granted.
+      // Through Rust's allowlist (47.1.0): the plugin's unscoped reveal is not granted.
       onClick: () => void invokeCmd("reveal_document_cmd", { path: savedPath }).catch(() => {}),
     }),
     [t],

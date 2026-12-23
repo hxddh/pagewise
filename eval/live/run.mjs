@@ -423,7 +423,7 @@ async function ask(browser, q, run) {
     await p.waitForTimeout(1500);
   }
   const chips = await p.$$eval("button.cite", (els) => els.map((e) => ({ label: e.textContent, status: e.className.replace(/^cite cite-/, ""), title: e.title })));
-  const tally = await p.$eval(".citation-tally", (e) => e.textContent).catch(() => null);
+  const tally = await p.$eval(".citation-tally", (e) => e.title).catch(() => null);
   // Read the settled assistant transcript persisted after `fixCitations` ran (40.0),
   // rather than concatenating raw SSE steps (which would include pre-fix sentences
   // alongside raw `〔…〕 → …` correction lines).

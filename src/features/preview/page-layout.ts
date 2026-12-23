@@ -25,6 +25,8 @@ export interface PageLayout {
   heights: number[];
   /** Rendered width of each page. */
   widths: number[];
+  /** Each page's centre, from the column's: 0 unless pages stand side by side (48.0). */
+  shifts: number[];
   /** Height of the whole column, including the gap after the last page. */
   total: number;
 }
@@ -45,11 +47,13 @@ export function layoutPages(
   pageCount: number,
   scale: number,
   gap: number = PAGE_GAP,
+  paired = false,
 ): PageLayout {
   const fallback = sizes.find((s): s is PageSize => !!s) ?? { width: 612, height: 792 };
   const tops: number[] = [];
   const heights: number[] = [];
   const widths: number[] = [];
+  const shifts: number[] = [];
   let y = gap;
   for (let i = 0; i < pageCount; i++) {
     const size = sizes[i] ?? fallback;
@@ -58,9 +62,18 @@ export function layoutPages(
     tops.push(y);
     heights.push(h);
     widths.push(w);
-    y += h + gap;
+    if (!paired) {
+      shifts.push(0);
+      y += h + gap;
+      continue;
+    }
+    // Pages 1 and 2 face each other, and 3 and 4: both start at the row's top,
+    // either side of the middle, and the taller one makes the row's height.
+    const right = i % 2 === 1;
+    shifts.push(((w + gap) / 2) * (right ? 1 : -1));
+    if (right || i === pageCount - 1) y += Math.max(h, right ? heights[i - 1]! : 0) + gap;
   }
-  return { tops, heights, widths, total: y };
+  return { tops, heights, widths, shifts, total: y };
 }
 
 /**
@@ -134,6 +147,25 @@ export function pageAtScroll(
 }
 
 /**
+ * The page the reader is on, given the one the app already names. Of two pages
+ * side by side the scroll cannot say which, so the named one stands (48.0).
+ */
+export function currentPageAtScroll(
+  layout: PageLayout,
+  scrollTop: number,
+  viewportHeight: number,
+  named: number,
+): number {
+  const seen = pageAtScroll(layout, scrollTop, viewportHeight);
+  return layout.tops[named - 1] === layout.tops[seen - 1] ? named : seen;
+}
+
+/** The page a step forward or back lands on: the next row's first when pages stand in pairs. */
+export function steppedPage(page: number, direction: 1 | -1, paired: boolean): number {
+  return paired ? page - ((page - 1) % 2) + 2 * direction : page + direction;
+}
+
+/**
  * Pages to keep mounted: those on screen, plus `overscan` either side.
  *
  * Rendering only what is visible makes scrolling arrive at blank pages; the
@@ -199,10 +231,13 @@ export function scrollShiftForRelayout(
   next: PageLayout,
   scrollTop: number,
   viewportHeight: number,
+  /** As in `scrollShiftForScale`: of a pair, the one to hold. */
+  page = 0,
 ): number {
   if (prev === next) return 0;
   if (prev.tops.length !== next.tops.length || prev.tops.length === 0) return 0;
-  const anchor = pageAtScroll(prev, scrollTop, viewportHeight);
+  const at = pageAtScroll(prev, scrollTop, viewportHeight);
+  const anchor = page > 0 && prev.tops[page - 1] === prev.tops[at - 1] ? page : at;
   const before = prev.tops[anchor - 1];
   const after = next.tops[anchor - 1];
   if (before === undefined || after === undefined) return 0;
@@ -231,6 +266,8 @@ function pageIndexAtScroll(layout: PageLayout, scrollTop: number): number {
   let found = 0;
   for (let i = 0; i < layout.tops.length; i++) {
     if (layout.tops[i]! > scrollTop) break;
+    // Of a pair, the left one.
+    if (i > 0 && layout.tops[i] === layout.tops[found]) continue;
     found = i;
   }
   return found;
@@ -263,10 +300,13 @@ export function scrollShiftForScale(
   next: PageLayout,
   scrollTop: number,
   minPx = 1,
+  /** The page the toolbar names: of a pair, the one to hold (48.0). */
+  page = 0,
 ): number {
   if (prev === next) return 0;
   if (prev.tops.length !== next.tops.length || prev.tops.length === 0) return 0;
-  const i = pageIndexAtScroll(prev, scrollTop);
+  const at = pageIndexAtScroll(prev, scrollTop);
+  const i = page > 0 && prev.tops[page - 1] === prev.tops[at] ? page - 1 : at;
   const beforeTop = prev.tops[i];
   const afterTop = next.tops[i];
   if (beforeTop === undefined || afterTop === undefined) return 0;
@@ -356,6 +396,26 @@ export function fitWidthScale(
 }
 
 /**
+ * Scale that fits two facing pages whole (48.0). By the document's reference
+ * page, not the current one: a scale that followed the page would change under
+ * the reader at every odd-sized sheet.
+ */
+export function twoPageScale(
+  sizes: ReadonlyArray<PageSize | undefined>,
+  containerWidth: number,
+  viewportHeight: number,
+  padding: { left: number; right: number },
+  allMeasured = false,
+  gap: number = PAGE_GAP,
+): number {
+  const ref = fitWidthReference(sizes, allMeasured);
+  if (!ref || ref.width <= 0 || ref.height <= 0) return 1;
+  const usableW = Math.max(1, containerWidth - padding.left - padding.right - gap);
+  const usableH = Math.max(1, viewportHeight - gap * 2);
+  return Math.min(usableW / (ref.width * 2), usableH / ref.height);
+}
+
+/**
  * Scale that fits the whole current page (both width and height) inside the viewport.
  */
 export function fitPageScale(
@@ -408,4 +468,37 @@ export function offsetForPageRect(
   const maxScroll = Math.max(0, layout.total - viewportHeight);
   const desired = Math.round(boxTop - viewportHeight * 0.3);
   return Math.min(maxScroll, Math.max(0, desired));
+}
+
+/** The part of a page a reveal brings into view, as fractions of the page. */
+export interface PageFrame {
+  topFraction: number;
+  heightFraction: number;
+  leftFraction: number;
+  widthFraction: number;
+}
+
+/** The frame around `boxes` (one quote's lines, one mark's), `null` for none. */
+export function frameAround(
+  boxes: ReadonlyArray<{ left: number; top: number; width: number; height: number }>,
+): PageFrame | null {
+  if (boxes.length === 0) return null;
+  const top = Math.min(...boxes.map((b) => b.top));
+  const left = Math.min(...boxes.map((b) => b.left));
+  return {
+    topFraction: top,
+    heightFraction: Math.max(0.02, Math.max(...boxes.map((b) => b.top + b.height)) - top),
+    leftFraction: left,
+    widthFraction: Math.max(...boxes.map((b) => b.left + b.width)) - left,
+  };
+}
+
+/**
+ * The scrollLeft that shows `[left, left + width]` in a view `viewWidth` wide, or
+ * `null` when it is in view already (48.0): zoomed in, a search hit near the page's
+ * right edge was scrolled to and stayed off the screen.
+ */
+export function scrollLeftForBox(left: number, width: number, viewWidth: number, scrollLeft: number): number | null {
+  if (left >= scrollLeft && left + width <= scrollLeft + viewWidth) return null;
+  return Math.max(0, Math.round(width < viewWidth ? left - (viewWidth - width) / 2 : left - FRAME_PADDING));
 }

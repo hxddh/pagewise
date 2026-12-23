@@ -37,7 +37,7 @@ export function startChecklistRelay(path: string, stamp: string): void {
  * grew — and the next part is sent with the items still open, or the relay
  * ends. The part is claimed as the task's run when `send` hands it over
  * (`onDispatch`), without restarting the relay; a part that is not sent
- * after all ends the relay (47.0.1).
+ * after all ends the relay (47.1.0).
  */
 export function useChecklistRelay({
   path,

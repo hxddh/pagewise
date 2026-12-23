@@ -36,7 +36,7 @@ export function OverrideChip({ overrides, box, column, onJump }: OverrideChipPro
     .map((o) => t("preview.overriddenByTitle", { target: o.target, page: o.page }))
     .join("\n");
   const style = { top: box.top + box.height, left: box.left, width: column ? box.width : undefined };
-  // One button a page (47.0.1): each listed page is its own stop for the keyboard
+  // One button a page (47.1.0): each listed page is its own stop for the keyboard
   // and a screen reader, named by what it says ("Section 4 is overridden on p. 12").
   const pageButton = (o: SectionOverride) => (
     // raw-button: a page number inside a line of margin text, not a control with a box.

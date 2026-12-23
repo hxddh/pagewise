@@ -61,7 +61,7 @@ pub struct AllowedPaths {
     /// dialog's whole folder, for the session — a reader who exported to
     /// `$HOME` once let any webview script write any file there afterwards.
     write_targets: Mutex<HashSet<PathBuf>>,
-    /// The save-dialog targets already written (47.0.1), so the export toast's
+    /// The save-dialog targets already written (47.1.0), so the export toast's
     /// "Show in folder" can reveal what was just saved — and only that — now
     /// that the webview has no unscoped reveal. Never persisted; never readable.
     saved: Mutex<HashSet<PathBuf>>,
@@ -98,7 +98,7 @@ impl AllowedPaths {
             .lock()
             .map_err(|_| "persisted lock poisoned".to_string())
             .map(|list| persisted_contains(&list, canon))?;
-        // By content, not extension (47.0.1): a remembered `x.pdf` whose bytes
+        // By content, not extension (47.1.0): a remembered `x.pdf` whose bytes
         // were replaced with something else is not a document any more.
         Ok(remembered && is_document(canon))
     }
@@ -121,7 +121,7 @@ impl AllowedPaths {
     }
 
     /// Whether `canon` may be shown in the file manager: a readable document,
-    /// or a file a save dialog chose and the app then wrote (47.0.1).
+    /// or a file a save dialog chose and the app then wrote (47.1.0).
     pub fn can_reveal(&self, canon: &Path) -> Result<bool, String> {
         if self.can_read(canon)? {
             return Ok(true);
@@ -292,7 +292,7 @@ pub fn restore(app: &AppHandle) {
                 // keep the entry in `persisted` so it re-grants when reconnected.
                 continue;
             };
-            // Granted again only if its content is still a document (47.0.1;
+            // Granted again only if its content is still a document (47.1.0;
             // it was its extension alone). One that keeps a document's name
             // but not its content — unreadable for now, or replaced — stays
             // in the list without a grant, so a transient read error does not
@@ -479,7 +479,7 @@ pub async fn check_recent_paths(paths: Vec<String>, app: AppHandle) -> Result<Ve
                     || try_regrant_remembered(&app, &raw, &canon);
                 // Remembered, named like a document, but not one by its content
                 // right now (unreadable, or replaced): not granted, and not
-                // dropped from the recents either (47.0.1, as `restore` keeps it).
+                // dropped from the recents either (47.1.0, as `restore` keeps it).
                 let kept = !granted
                     && canon.is_file()
                     && has_document_extension(&canon)

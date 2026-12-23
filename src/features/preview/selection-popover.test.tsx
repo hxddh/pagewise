@@ -158,7 +158,7 @@ describe("the page's right-click menu (v34; the system's since 47.0)", () => {
     popup.native = true;
   });
 
-  it("shows the webview's menu when the system's cannot be shown (47.0.1, review §3.1-4)", async () => {
+  it("shows the webview's menu when the system's cannot be shown (47.1.0, review §3.1-4)", async () => {
     popup.native = false;
     selection.current = null;
     const { view } = mount(PDF);

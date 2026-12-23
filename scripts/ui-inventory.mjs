@@ -184,7 +184,7 @@ const chipLevels = await p.$$eval("button.cite", (els) => [
  * to citations, the sum becomes 4 and this fails. It also must be there at
  * all while the answer is live, which is the other half of the change.
  */
-const tally = await p.$eval(".message.assistant .citation-tally", (el) => el.textContent ?? "");
+const tally = await p.$eval(".message.assistant .citation-tally", (el) => el.title);
 const tallyTotal = (tally.match(/\d+/g) ?? []).reduce((n, d) => n + Number(d), 0);
 const chips = await p.$$eval(".message.assistant button.cite", (els) => els.length);
 

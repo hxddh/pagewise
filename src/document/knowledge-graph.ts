@@ -44,7 +44,7 @@ export interface DocumentKnowledgeGraph {
   /** Normalized section/schedule/article label -> anchor page where it is headed. */
   anchors: Map<string, number>;
   /**
-   * The same, for what the reader is shown (47.0.1): a bookmark, else a line
+   * The same, for what the reader is shown (47.1.0): a bookmark, else a line
    * that looks like a heading — short, not continuing in lowercase ("Section
    * 4 of this Agreement…", "Section 4 below"), not on a contents page. The
    * agent keeps `anchors`, which takes the first mention of any kind.
@@ -104,6 +104,11 @@ function isReferenceLabel(keyword: string, label: string): boolean {
  */
 const OVERRIDE_BEFORE_EN_RE =
   /\b(?:notwithstanding\s+(?:anything\s+(?:to\s+the\s+contrary\s+)?(?:in|contained\s+in)\s+)?|subject\s+to\s+|except\s+as\s+(?:otherwise\s+)?(?:provided|set\s+forth|stated|specified)\s+(?:in|under|by)\s+|(?:supersedes?|overrides?|prevails?\s+over|shall\s+prevail\s+over)\s+)(?:the\s+(?:provisions?|terms?)\s+of\s+)?$/i;
+/** "does not override Section 4", "without superseding …": no rank at all. */
+const OVERRIDE_NEGATED_EN_RE = /\b(?:not|never|nor|neither|cannot|no\s+longer|without)\s+(?:\w+ly\s+)?(?:be\s+)?$/i;
+/** "Section 4 of the Securities Act": another document's section. */
+const EXTERNAL_REF_EN_RE =
+  /^\s*(?:\([^)]{1,8}\)\s*)*(?:of|under|in)\s+(?:the\s+)?(?:[A-Z][\w.'’&-]*\s+(?:(?:of|and|for|on)\s+(?:the\s+)?)?){0,8}(?:Act|Code|Law|Statute|Regulations?|Directive|Rules|Constitution|Treaty|Convention)\b/;
 const OVERRIDE_CONFLICT_EN_RE = /\b(?:conflicts?|inconsisten(?:cy|cies|t)|discrepanc(?:y|ies))\b/i;
 const OVERRIDE_AFTER_EN_RE = /^\s*(?:of\s+[^.;]{0,30}?\s*)?(?:shall|will)\s+(?:prevail|govern|control)\b|^\s*(?:prevails|governs|controls)\b/i;
 const OVERRIDE_BEFORE_ZH_RE = /(?:除|以|尽管(?:有)?)(?:本(?:协议|合同|条款))?\s*$/;
@@ -121,13 +126,15 @@ function overridesReference(text: string, index: number, matchLen: number, zh: b
     if (lead.startsWith("以")) return /^\s*(?:的)?(?:规定|约定)?\s*为准/.test(after);
     return /^\s*(?:的)?(?:规定|约定)/.test(after);
   }
-  if (OVERRIDE_BEFORE_EN_RE.test(sentenceBefore)) return true;
+  if (EXTERNAL_REF_EN_RE.test(after)) return false;
+  const lead = OVERRIDE_BEFORE_EN_RE.exec(sentenceBefore);
+  if (lead) return !OVERRIDE_NEGATED_EN_RE.test(sentenceBefore.slice(0, lead.index));
   return OVERRIDE_CONFLICT_EN_RE.test(sentenceBefore) && OVERRIDE_AFTER_EN_RE.test(after);
 }
 
 /**
  * The lead words that rank the referring clause above the reference. Only the
- * construction right against the reference counts (47.0.1): in
+ * construction right against the reference counts (47.1.0): in
  * "Notwithstanding anything to the contrary herein, but subject to Section 4"
  * and "supersedes all prior agreements, except as provided in Section 4" the
  * lead is "subject to" / "except as provided in", and Section 4 wins even

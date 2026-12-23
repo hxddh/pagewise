@@ -126,6 +126,15 @@ export async function canInstallInPlace(): Promise<boolean> {
   }
 }
 
+/** The version installed and waiting for its restart. */
+let installed: string | null = null;
+
+async function restartInto(): Promise<"unsaved" | "done"> {
+  if (!(await flushBeforeExit("update"))) return "unsaved";
+  await invokeCmd("app_update_restart");
+  return "done";
+}
+
 /**
  * Take the reader to `release`: installed in place and restarted where this
  * build can, else its release page. A download that fails (offline, a
@@ -135,9 +144,12 @@ export async function canInstallInPlace(): Promise<boolean> {
  * Between the download and the install the app stops a running answer and
  * saves (exit-flush.ts), as closing the window does: the install ends the
  * process. While a write still fails nothing is installed, the reader is told,
- * and the offer stays: `"unsaved"`.
+ * and the offer stays: `"unsaved"`. Where the install returns (Linux, after a
+ * password prompt the reader can work on behind), it saves once more before the
+ * restart; with that save failing, taking the offer again only restarts.
  */
 export async function getRelease(release: Release): Promise<"unsaved" | "done"> {
+  if (installed === release.version) return restartInto();
   if (await canInstallInPlace()) {
     let downloaded = false;
     try {
@@ -150,7 +162,8 @@ export async function getRelease(release: Release): Promise<"unsaved" | "done"> 
       if (!(await flushBeforeExit("update"))) return "unsaved";
       try {
         await invokeCmd("app_update_install");
-        return "done";
+        installed = release.version;
+        return await restartInto();
       } catch {
         // Fall through to the page.
       }
