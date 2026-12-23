@@ -32,7 +32,7 @@ describe("OverrideChip (47.0)", () => {
   });
 });
 
-describe("OverrideChip, every listed page (47.0.1, review §3.1-9)", () => {
+describe("OverrideChip, every listed page (47.1.0, review §3.1-9)", () => {
   const four = [...overrides, { target: "section 4", page: 31 }, { target: "section 4", page: 40 }];
 
   it("gives each page in the column its own button, named by what it says", () => {

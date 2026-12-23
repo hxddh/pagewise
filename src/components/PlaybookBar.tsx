@@ -32,7 +32,7 @@ export function PlaybookBar({
   /** The document the checklist runs on: its run becomes a task kept for it (46.0, checklist-task.ts). */
   path: string;
   hasEntries: boolean;
-  /** A send is being prepared (47.0.1): what would start a run waits, so no task or relay starts for nothing. */
+  /** A send is being prepared (47.1.0): what would start a run waits, so no task or relay starts for nothing. */
   disabled?: boolean;
   onRunPrompt: (prompt: string, opts?: { checklist?: boolean }) => void;
 }) {

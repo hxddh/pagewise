@@ -1122,7 +1122,7 @@ function PreviewPaneInner({
           { id: "search", label: t("commands.searchDoc"), accelerator: "CmdOrCtrl+F", run: () => requestOpenDocSearch() },
         ];
     const at = { x: e.clientX, y: e.clientY };
-    // The system's menu, else the webview's (47.0.1): the right-click is already taken.
+    // The system's menu, else the webview's (47.1.0): the right-click is already taken.
     void popupMenu(items, at).then((shown) => {
       if (!shown) setFallbackMenu({ items, at });
     });
@@ -1240,6 +1240,7 @@ function PreviewPaneInner({
           <Activity mode={showOutline ? "hidden" : "visible"}>
             <ThumbnailSidebar
               path={doc.path}
+              stamp={doc.stamp}
               totalPages={doc.totalPages}
               currentPage={page}
               pageLabels={doc.pageLabels}

@@ -21,6 +21,7 @@
     "notFound": "Model or endpoint not found — verify base URL and model name.",
     "rateLimited": "Rate limited — try again shortly.",
     "networkError": "Network error — check your connection. Using Ollama? Make sure it is running.",
+    "localRefused": "You did not allow PageWise to contact this address. Try again in half a minute to be asked once more.",
     "localServerUnreachable": "Could not reach the local model server — is Ollama running?",
     "insufficientBalance": "Your {{provider}} account is out of credit — top up your balance at {{provider}}, then try again.",
     "insufficientBalanceGeneric": "Your provider account is out of credit — top up your balance with the provider, then try again.",

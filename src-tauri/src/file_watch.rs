@@ -239,7 +239,7 @@ fn worker_loop(inner: Arc<WatchInner>, app: AppHandle) {
     }
 }
 
-/// Which of several overlapping calls is the latest (47.0.1). A command that
+/// Which of several overlapping calls is the latest (47.1.0). A command that
 /// moved its file work off the main thread no longer finishes in the order it
 /// was called: a slow check of the previous document must not land after the
 /// next one's and win. Each call takes a ticket first; only the newest acts.
@@ -262,7 +262,7 @@ impl Latest {
 
 static WATCH_CALLS: Latest = Latest::new();
 
-/// Watch the open document for changes on disk. Async (47.0.1): `ensure_allowed`
+/// Watch the open document for changes on disk. Async (47.1.0): `ensure_allowed`
 /// canonicalizes and may read the file, and on a sleeping network share that
 /// held the main thread — the window — until the share answered.
 #[tauri::command]

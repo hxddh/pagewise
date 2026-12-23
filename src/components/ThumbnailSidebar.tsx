@@ -60,6 +60,8 @@ const OVERSCAN = 4;
 
 interface ThumbnailSidebarProps {
   path: string;
+  /** The file version on screen; a new one draws the thumbnails again. */
+  stamp?: string;
   totalPages: number;
   currentPage: number;
   pageLabels?: string[];
@@ -72,6 +74,7 @@ interface ThumbnailSidebarProps {
 
 const ThumbnailItem = memo(function ThumbnailItem({
   path,
+  stamp,
   page,
   displayNum,
   active,
@@ -80,6 +83,7 @@ const ThumbnailItem = memo(function ThumbnailItem({
   visible,
 }: {
   path: string;
+  stamp?: string;
   page: number;
   displayNum: string;
   active: boolean;
@@ -120,7 +124,8 @@ const ThumbnailItem = memo(function ThumbnailItem({
     return () => {
       cancelled = true;
     };
-  }, [visible, path, page]);
+    // `stamp`: a recompiled file cancels what was queued for the old one.
+  }, [visible, path, stamp, page]);
 
   return (
     <ListRow
@@ -140,6 +145,7 @@ const ThumbnailItem = memo(function ThumbnailItem({
 
 export const ThumbnailSidebar = memo(function ThumbnailSidebar({
   path,
+  stamp,
   totalPages,
   currentPage,
   pageLabels,
@@ -215,6 +221,7 @@ export const ThumbnailSidebar = memo(function ThumbnailSidebar({
             <ThumbnailItem
               key={page}
               path={path}
+              stamp={stamp}
               page={page}
               displayNum={displayNum}
               active={page === currentPage}

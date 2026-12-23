@@ -3,7 +3,7 @@ import { renderHook } from "@testing-library/react";
 import { describe, expect, it, vi } from "vitest";
 import { useChatSend, type ChatSendDeps } from "./useChatSend";
 
-/** How a send is handed over, and what it does to the composer (47.0.1, review §3.1-5/6/7). */
+/** How a send is handed over, and what it does to the composer (47.1.0, review §3.1-5/6/7). */
 function setup(over: { busy?: boolean; interactionBusy?: boolean; steer?: boolean; sent?: boolean; draft?: string } = {}) {
   const run = {
     steer: vi.fn(() => over.steer ?? true),
@@ -28,7 +28,7 @@ function setup(over: { busy?: boolean; interactionBusy?: boolean; steer?: boolea
   return { send: result.current.send, run, onComposerDraftChange };
 }
 
-describe("useChatSend's dispatch (47.0.1)", () => {
+describe("useChatSend's dispatch (47.1.0)", () => {
   it("says a steer was steered", async () => {
     const { send, run } = setup({ busy: true });
     const onDispatch = vi.fn();

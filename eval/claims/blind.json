@@ -1,0 +1,241 @@
+[
+{"domain":"franchise disclosure document","lang":"en","passage":"Franchisee shall pay Franchisor an initial fee of $35,000 on signing and a continuing royalty of 6% of Gross Sales, payable weekly. Franchisor will provide an 11-day training course at its own expense; Franchisee bears travel and lodging. The initial fee is non-refundable.",
+"ok":["Opening a location starts with a one-off $35,000 fee, followed by a weekly royalty of 6% of gross sales.", "Training lasts 11 days and is paid for by the franchisor, although trainees cover their own travel and accommodation.", "Don't count on getting the initial fee back: it isn't refundable.", "On weekly gross sales of $20,000, the royalty would be $1,200."],
+"bad":[{"claim": "Expect to hand over 8% of gross sales as a royalty.", "why": "figure"}, {"claim": "Travel and lodging during training are at the franchisor's expense.", "why": "party"}, {"claim": "The initial fee can be refunded.", "why": "negation"}, {"claim": "Royalties are payable monthly.", "why": "unit"}]},
+
+{"domain":"elevator inspection code","lang":"en","passage":"Traction lifts shall be examined by a competent person at intervals not exceeding six months. Suspension ropes must be discarded once their diameter has decreased by 10% or more from nominal. The car shall stop within ±12 mm of the landing level.",
+"ok":["A competent person has to look over traction lifts at least twice a year.", "Ropes that have lost a tenth or more of their nominal diameter have to be scrapped.", "Levelling accuracy at each landing is plus or minus 12 millimetres.", "For a rope with a 13 mm nominal diameter, the discard point is 11.7 mm."],
+"bad":[{"claim": "Examinations must be spaced no less than six months apart.", "why": "bound"}, {"claim": "The car has to stop within 12 cm of the landing.", "why": "unit"}, {"claim": "Ropes only need discarding after a 20% loss of diameter.", "why": "figure"}, {"claim": "The inspection interval may be as long as nine months.", "why": "figure"}]},
+
+{"domain":"food labelling regulation","lang":"en","passage":"A food may be labelled \"gluten-free\" only if it contains no more than 20 mg/kg of gluten; \"very low gluten\" may be used up to 100 mg/kg. Allergens must be emphasised in the ingredients list. These rules have applied since 20 July 2016.",
+"ok":["To carry a gluten-free claim, a product can have 20 parts per million of gluten at the very most.", "Products with, say, 60 mg/kg of gluten could be described as \"very low gluten\" but not \"gluten-free\".", "Allergens have to stand out within the list of ingredients.", "The rules took effect in July 2016."],
+"bad":[{"claim": "Gluten-free products must contain at least 20 mg/kg of gluten.", "why": "bound"}, {"claim": "The ceiling for \"very low gluten\" is 200 mg/kg.", "why": "figure"}, {"claim": "These requirements came into force on 20 July 2018.", "why": "year"}, {"claim": "There is no need to emphasise allergens in the ingredients list.", "why": "negation"}]},
+
+{"domain":"wildlife field study","lang":"en","passage":"We fitted GPS collars to 23 female and 14 male snow leopards between 2015 and 2019. Mean home range was 207 km² for males and 124 km² for females. Three collars failed within the first month and were excluded from the analysis.",
+"ok":["Researchers collared 37 snow leopards altogether, most of them female.", "Males roamed over much bigger areas than females: 207 versus 124 square kilometres on average.", "Data from three collars that broke down in the first month were left out.", "Collaring took place over the period 2015 to 2019."],
+"bad":[{"claim": "On average, females had the larger home range, at 207 km².", "why": "party"}, {"claim": "Fourteen of the collared animals were female.", "why": "figure"}, {"claim": "Male home ranges averaged 207 hectares.", "why": "unit"}, {"claim": "Data from the three failed collars were kept in the analysis.", "why": "negation"}]},
+
+{"domain":"archaeological excavation report","lang":"en","passage":"Trench 4 yielded 1,316 pottery sherds weighing 18.7 kg, of which roughly 60% are of local manufacture. Radiocarbon dates place the main occupation between 760 and 540 BC. No evidence of burning was encountered in any trench.",
+"ok":["Over 1,300 sherds came out of Trench 4.", "Most of the pottery from the trench, about three sherds in five, was made locally.", "The site was mainly occupied from around 760 to 540 BC, a span of some 220 years.", "Excavators found no signs of fire."],
+"bad":[{"claim": "The Trench 4 pottery weighed 17.8 kg.", "why": "figure"}, {"claim": "Main occupation dates to between 760 and 540 AD.", "why": "year"}, {"claim": "Traces of burning turned up in several trenches.", "why": "negation"}, {"claim": "Around 40% of the sherds were locally made.", "why": "figure"}]},
+
+{"domain":"travel insurance summary","lang":"en","passage":"If you cancel your cruise because of illness, we refund 100% of prepaid costs up to £7,500 per person, provided a doctor certifies you unfit to travel. Claims must reach us within 45 days of the cancellation date. Pre-existing conditions are excluded unless declared.",
+"ok":["Falling ill before a cruise gets you your prepaid costs back in full, within a £7,500 per-person limit.", "A medical certificate stating you are unfit to travel is a condition of the refund.", "Send your claim in no later than 45 days after cancelling.", "A couple could therefore recover at most £15,000 between them.", "Conditions you already had are covered only if you told the insurer about them."],
+"bad":[{"claim": "The per-person cap on cancellation refunds is £5,700.", "why": "figure"}, {"claim": "You have 45 weeks from cancellation to submit a claim.", "why": "unit"}, {"claim": "A doctor's certificate is not required.", "why": "negation"}, {"claim": "Refunds begin at a minimum of £7,500 per person.", "why": "bound"}]},
+
+{"domain":"hand hygiene protocol","lang":"en","passage":"Rub hands with alcohol-based solution for 20–30 seconds; washing with soap and water should take 40–60 seconds. Use soap and water, not alcohol rub, after contact with patients with Clostridioides difficile. Audited compliance rose from 58% in 2017 to 81% in 2021.",
+"ok":["Alcohol rub takes 20 to 30 seconds, about half the time recommended for soap and water.", "After touching a patient with C. difficile, staff should wash with soap and water instead of using alcohol gel.", "Compliance reached 81% in 2021, a gain of 23 percentage points in four years.", "The recommended soap-and-water wash lasts up to one minute."],
+"bad":[{"claim": "Handwashing with soap should last 40–60 minutes.", "why": "unit"}, {"claim": "Alcohol rub is the right choice after contact with C. difficile patients.", "why": "party"}, {"claim": "Compliance worsened between 2017 and 2021.", "why": "direction"}, {"claim": "In 2017, audited compliance stood at 81%.", "why": "year"}]},
+
+{"domain":"patent specification","lang":"en","passage":"The coating comprises 12 to 18 wt% titanium dioxide and less than 0.5 wt% water. In a preferred embodiment the layer is 250 nm thick. Compared with Example 3, the coating of Example 1 reflects 27% more near-infrared light.",
+"ok":["Titanium dioxide makes up between 12% and 18% of the coating by weight.", "Water content stays under half a percent by weight.", "A layer thickness of 0.25 micrometres is preferred.", "Example 1 is the better near-infrared reflector of the two examples mentioned, by 27%."],
+"bad":[{"claim": "Example 3 reflects 27% more near-infrared light than Example 1.", "why": "party"}, {"claim": "The preferred layer is 250 micrometres thick.", "why": "unit"}, {"claim": "The coating contains 21 to 28 wt% titanium dioxide.", "why": "figure"}, {"claim": "Water must be present at more than 0.5 wt%.", "why": "bound"}]},
+
+{"domain":"voyage charter party","lang":"en","passage":"Charterers shall load the cargo at 9,000 metric tons per weather working day. Demurrage is payable by Charterers to Owners at USD 18,500 per day, pro rata for part of a day; despatch at half that rate is payable by Owners. Laytime shall not commence before 0700 hours on 3 May 2022.",
+"ok":["Delays beyond the allowed laytime cost the charterers $18,500 a day.", "If loading finishes early, the owners owe despatch of $9,250 per day.", "The clock on laytime cannot start until 7 a.m. on 3 May 2022.", "Loading should proceed at a rate of 9,000 tonnes per weather working day.", "Twelve hours of demurrage would come to $9,250."],
+"bad":[{"claim": "Owners must pay demurrage to the charterers.", "why": "party"}, {"claim": "Despatch is payable at USD 18,500 per day.", "why": "figure"}, {"claim": "Demurrage accrues at USD 18,500 per hour.", "why": "unit"}, {"claim": "The agreed loading rate is 6,000 metric tons per weather working day.", "why": "figure"}]},
+
+{"domain":"housing census brief","lang":"en","passage":"The 2021 census counted 24.8 million households in England and Wales, up 6.1% since 2011. Owner-occupation slipped from 64.3% to 62.5%, whereas private renting climbed from 16.7% to 20.3%. Some 32.8% of households owned outright and 29.7% owned with a mortgage.",
+"ok":["Nearly 25 million households were recorded in 2021.", "Private renting gained ground over the decade, reaching roughly a fifth of households.", "The proportion of owner-occupiers dropped 1.8 percentage points between the two censuses.", "Outright owners outnumbered households with a mortgage."],
+"bad":[{"claim": "Fewer households rented privately in 2021 than in 2011, with the share dropping to 16.7%.", "why": "direction"}, {"claim": "Household numbers grew by 16% over the ten years.", "why": "figure"}, {"claim": "Owner-occupation was 62.5% in 2011.", "why": "year"}, {"claim": "The share of private renters stood at 23.0% in 2021.", "why": "figure"}]},
+
+{"domain":"drone operating rules","lang":"en","passage":"Unmanned aircraft weighing 250 g or more must be registered. Remote pilots shall keep the aircraft within visual line of sight and shall not fly higher than 400 feet above ground level. Night flights require anti-collision lights visible for at least 3 statute miles.",
+"ok":["Registration is compulsory from 250 grams upwards.", "The altitude ceiling is 400 ft, i.e. roughly 122 metres above the ground.", "Pilots have to be able to see their drone throughout the flight.", "Flying after dark is possible provided the drone has lights that can be seen from 3 miles away or more."],
+"bad":[{"claim": "Drones may climb to 400 metres above ground.", "why": "unit"}, {"claim": "The altitude must be 400 feet or higher.", "why": "bound"}, {"claim": "Pilots may fly the drone beyond visual line of sight.", "why": "negation"}, {"claim": "Anti-collision lights need a visibility of just 2 statute miles.", "why": "figure"}]},
+
+{"domain":"university library regulations","lang":"en","passage":"Undergraduates may borrow 15 items at a time and postgraduates 30. Overdue books incur a charge of 20p per day, capped at £10 per item. Reference works may not be removed from the building.",
+"ok":["Postgraduate students have twice the borrowing allowance of undergraduates.", "Late returns cost 20 pence a day, but never more than £10 for a single item.", "The cap on fines is hit after 50 days.", "Reference books stay in the library."],
+"bad":[{"claim": "An undergraduate can have 30 items out at once.", "why": "party"}, {"claim": "The overdue charge is £20 per day.", "why": "unit"}, {"claim": "Overdue charges stop at £15 per item.", "why": "figure"}, {"claim": "Students are free to take reference works home.", "why": "negation"}]},
+
+{"domain":"streaming company shareholder letter","lang":"en","passage":"| | Q1 2024 | Q2 2024 |\n|---|---|---|\n| Paid subscribers (millions) | 61.9 | 64.6 |\n| Average revenue per user | $9.84 | $9.71 |\n| Monthly churn | 3.9% | 3.4% |\n| Free cash flow ($ millions) | (48) | 73 |",
+"ok":["Paid subscribers climbed by 2.7 million during the second quarter.", "Free cash flow swung from an outflow of $48 million to an inflow of $73 million.", "Each user brought in slightly less money in Q2 than in Q1.", "Churn eased half a percentage point to 3.4% a month."],
+"bad":[{"claim": "Monthly churn got worse in the second quarter.", "why": "direction"}, {"claim": "The company ended the first quarter with 64.6 million paid subscribers.", "why": "year"}, {"claim": "Second-quarter ARPU came in at $9.17.", "why": "figure"}, {"claim": "The service had 64,600 paid subscribers in Q2.", "why": "unit"}]},
+
+{"domain":"microcontroller datasheet","lang":"en","passage":"| Parameter | Min | Typ | Max | Unit |\n|---|---|---|---|---|\n| Supply voltage | 1.8 | 3.3 | 3.6 | V |\n| Sleep current | – | 1.4 | 2.9 | µA |\n| Clock frequency | – | – | 48 | MHz |\n| Wake-up time | – | 5 | 8 | µs |",
+"ok":["The chip runs from any supply between 1.8 and 3.6 volts.", "Typically it draws 1.4 microamps while asleep.", "Waking from sleep takes 8 microseconds in the worst case.", "The clock tops out at 48 MHz."],
+"bad":[{"claim": "Sleep current is typically 1.4 mA.", "why": "unit"}, {"claim": "The minimum supply voltage is 3.3 V.", "why": "figure"}, {"claim": "The maximum clock frequency is 84 MHz.", "why": "figure"}, {"claim": "The clock must run at 48 MHz or faster.", "why": "bound"}]},
+
+{"domain":"vaccine cold-chain guidance","lang":"en","passage":"Unopened vials may be kept in a freezer at −25 °C to −15 °C until the expiry date, or in a refrigerator at 2 °C to 8 °C for up to 30 days. Once punctured, a vial must be used within 12 hours. Thawed vaccine must never be refrozen.",
+"ok":["In an ordinary fridge, sealed vials last a maximum of 30 days.", "Use a vial within half a day of first puncturing it.", "After thawing, the vaccine cannot go back in the freezer.", "Freezer storage calls for a temperature between minus 25 and minus 15 degrees Celsius."],
+"bad":[{"claim": "Leftover thawed vaccine can be refrozen.", "why": "negation"}, {"claim": "Punctured vials remain usable for 12 days.", "why": "unit"}, {"claim": "Unopened vials keep for 60 days in the refrigerator.", "why": "figure"}, {"claim": "Refrigerated vials last longer than those kept in the freezer.", "why": "direction"}]},
+
+{"domain":"housing cooperative bylaws","lang":"en","passage":"A quorum at a general meeting consists of 30 members or 20% of the membership, whichever is fewer. Amendments to these bylaws need a two-thirds majority of votes cast. Directors serve three-year terms and may be re-elected once.",
+"ok":["In a co-op of 100 members, 20 people would be enough for a quorum.", "Changing the bylaws takes two thirds of the votes cast, not merely a simple majority.", "Nobody can sit on the board for more than two terms through re-election, which means six years.", "Each director's term is three years long."],
+"bad":[{"claim": "The quorum is whichever is greater: 30 members or 20% of the membership.", "why": "direction"}, {"claim": "A three-quarters majority is needed to amend the bylaws.", "why": "figure"}, {"claim": "Directors cannot stand for re-election.", "why": "negation"}, {"claim": "Directors are elected for terms of two years.", "why": "figure"}]},
+
+{"domain":"vehicle crash test report","lang":"en","passage":"In the frontal offset test at 64 km/h, the driver dummy recorded a head injury criterion of 412, well under the limit of 700. The passenger-side airbag deployed after 38 milliseconds. Fuel leakage was not observed. The model scored 34.2 out of 38 points for adult protection.",
+"ok":["Head injury readings for the driver were comfortably inside the permitted limit.", "No fuel escaped during the crash.", "Adult occupant protection earned 34.2 points, or 90% of the maximum.", "It took less than four hundredths of a second for the passenger airbag to go off."],
+"bad":[{"claim": "The driver dummy's head injury criterion was 421.", "why": "figure"}, {"claim": "The airbag fired 38 seconds after impact.", "why": "unit"}, {"claim": "The test vehicle leaked fuel.", "why": "negation"}, {"claim": "The driver's head injury value exceeded the limit of 700.", "why": "direction"}]},
+
+{"domain":"orchestra collective agreement","lang":"en","passage":"Musicians are engaged for 42 weeks per season with a minimum weekly salary of $2,310. No more than eight services may be scheduled in any week. On tour, the Employer pays each Musician a per diem of $95; string instruments are insured by the Employer up to $60,000.",
+"ok":["Players are guaranteed at least $2,310 a week over a 42-week season.", "That guarantees a seasonal minimum of $97,020.", "Management can't schedule a ninth service in the same week.", "Touring musicians get $95 a day from the orchestra."],
+"bad":[{"claim": "Musicians must insure their own string instruments under the agreement.", "why": "party"}, {"claim": "Weekly pay is capped at $2,310.", "why": "bound"}, {"claim": "The season lasts 24 weeks.", "why": "figure"}, {"claim": "The touring allowance is $95 per week.", "why": "unit"}]},
+
+{"domain":"exoplanet discovery paper","lang":"en","passage":"The planet orbits an M dwarf 41 light-years away every 8.7 days. We derive a radius of 1.6 Earth radii and a mass of 4.9 Earth masses, implying a rocky composition. No atmosphere was detected in 14 hours of spectroscopy.",
+"ok":["A year on this planet lasts under nine Earth days.", "It is heavier and larger than Earth, at 4.9 times the mass and 1.6 times the radius.", "The density points to a rocky world.", "Spectroscopic observations totalling 14 hours turned up no sign of an atmosphere."],
+"bad":[{"claim": "The planet has 9.4 times the mass of Earth.", "why": "figure"}, {"claim": "The host star lies 41 parsecs away.", "why": "unit"}, {"claim": "The team detected an atmosphere.", "why": "negation"}, {"claim": "The planet is smaller than Earth.", "why": "direction"}]},
+
+{"domain":"drinking water quality report","lang":"en","passage":"| Contaminant | Highest level found | Legal limit | Unit |\n|---|---|---|---|\n| Lead | 6 | 15 | ppb |\n| Nitrate | 4.8 | 10 | ppm |\n| Fluoride | 0.7 | 4.0 | ppm |\n| Total trihalomethanes | 72 | 80 | ppb |",
+"ok":["Every contaminant in the table came in below its legal limit.", "Lead peaked at 6 parts per billion against an allowed 15.", "Trihalomethanes were the closest to breaching, at 90% of the limit.", "Nitrate reached a little under half of what the law allows."],
+"bad":[{"claim": "The highest lead reading was 15 ppb.", "why": "figure"}, {"claim": "Fluoride was found at up to 0.7 ppb.", "why": "unit"}, {"claim": "Trihalomethane levels were above the legal limit.", "why": "direction"}, {"claim": "The legal limit for nitrate is 4.0 ppm.", "why": "figure"}]},
+
+{"domain":"marathon entrant rules","lang":"en","passage":"Runners must be 18 or older on race day, 19 October 2025. The course closes 6 hours 30 minutes after the final wave starts. Entry costs CAD 165 before 1 June and CAD 190 thereafter. Bibs are not transferable to another person.",
+"ok":["You need to have turned 18 by 19 October 2025 to take part.", "Signing up before June saves CAD 25.", "Runners have six and a half hours from the last wave's start before the course shuts.", "Someone else cannot run with your bib."],
+"bad":[{"claim": "Entering from June onwards is cheaper than entering earlier.", "why": "direction"}, {"claim": "The early entry price is CAD 156.", "why": "figure"}, {"claim": "The race takes place on 19 October 2024.", "why": "year"}, {"claim": "Runners may pass their bib to a friend.", "why": "negation"}]},
+
+{"domain":"charity annual accounts","lang":"en","passage":"Total income for the year to 31 March 2022 was €9.3 million, of which legacies contributed €2.6 million. For every euro spent, 86 cent went directly to programmes. Reserves equate to 5.2 months of expenditure, below the trustees' target of six months.",
+"ok":["Legacies brought in €2.6 million of the charity's €9.3 million income.", "Eighty-six cent in each euro of spending reached programmes.", "Reserves fall short of the six-month target set by the trustees.", "Income from sources other than legacies was €6.7 million."],
+"bad":[{"claim": "Reserves are higher than the trustees' target.", "why": "direction"}, {"claim": "Legacies amounted to €6.2 million.", "why": "figure"}, {"claim": "The €9.3 million of income relates to the year ended 31 March 2020.", "why": "year"}, {"claim": "Only 68 cent of every euro spent went to programmes.", "why": "figure"}]},
+
+{"domain":"dietary cohort study","lang":"en","passage":"Over a median follow-up of 11.4 years, 2,087 of 46,350 participants developed type 2 diabetes. Those in the top fifth of whole-grain intake had a 24% lower risk than those in the bottom fifth. The association was unchanged after adjusting for body mass index.",
+"ok":["About 4.5% of the participants went on to develop type 2 diabetes.", "People who ate the most whole grains were roughly a quarter less likely to get the disease than those eating the least.", "Accounting for BMI made no difference to the finding.", "Half the participants were tracked for 11.4 years or longer."],
+"bad":[{"claim": "High whole-grain consumption went hand in hand with a 24% higher risk.", "why": "direction"}, {"claim": "The cohort comprised 43,650 people.", "why": "figure"}, {"claim": "The link disappeared once BMI was adjusted for.", "why": "negation"}, {"claim": "Median follow-up was 11.4 months.", "why": "unit"}]},
+
+{"domain":"bond indenture","lang":"en","passage":"The Notes bear interest at 5.875% per annum, payable semi-annually in arrear on 15 January and 15 July, and mature in 2031. The Issuer may redeem the Notes on or after 15 July 2027 at 102.938% of principal. Upon a Change of Control, Holders may require repurchase at 101%.",
+"ok":["Coupons are paid twice a year, in January and July.", "A holder of $100,000 in notes receives $5,875 of interest a year.", "The issuer's option to call the notes opens in mid-July 2027, at a premium of just under 3%.", "If control of the company changes hands, investors can put the notes back at 101% of face value.", "Final maturity falls in 2031."],
+"bad":[{"claim": "Holders may redeem the Notes at 102.938% from July 2027.", "why": "party"}, {"claim": "The coupon is 5.785% per annum.", "why": "figure"}, {"claim": "The issuer may call the Notes as early as July 2025.", "why": "year"}, {"claim": "The Notes reach maturity in 2029.", "why": "year"}]},
+
+{"domain":"crop yield bulletin","lang":"en","passage":"Soft wheat yields are forecast at 5.92 t/ha this season, 3% above the five-year average of 5.75 t/ha. Persistent drought cut the outlook for grain maize to 6.4 t/ha, 11% below average. Rapeseed is broadly in line with previous years.",
+"ok":["Wheat should beat its five-year average by around 3%.", "Maize has suffered from drought and is expected to come in 11% under the norm.", "Little change from previous years is expected for rapeseed.", "The wheat forecast is 0.17 tonnes per hectare higher than the five-year mean."],
+"bad":[{"claim": "Wheat has been hit by drought and is forecast 11% below average.", "why": "party"}, {"claim": "Soft wheat is expected to yield 5.29 t/ha.", "why": "figure"}, {"claim": "The maize outlook has improved to above-average levels.", "why": "direction"}, {"claim": "Maize is forecast at 6.4 kg per hectare.", "why": "unit"}]},
+
+{"domain":"swimming pool operations guide","lang":"en","passage":"Free chlorine should be held between 1.0 and 3.0 mg/L and pH between 7.2 and 7.8. Close the pool if free chlorine drops below 0.5 mg/L or if the main drain is not visible from the deck. Bather load may not exceed one person per 2.3 m² of water surface.",
+"ok":["Target 1 to 3 milligrams of free chlorine per litre.", "Swimmers must be kept out whenever the main drain can't be seen from the poolside.", "A pool with 230 square metres of water can take 100 bathers at most.", "Chlorine readings under 0.5 mg/L mean the pool has to shut."],
+"bad":[{"claim": "Each bather may have no more than 2.3 m² of water surface.", "why": "bound"}, {"claim": "The pH should be kept between 6.2 and 6.8.", "why": "figure"}, {"claim": "Closure is required only once free chlorine falls below 0.2 mg/L.", "why": "figure"}, {"claim": "The pool may stay open even if the main drain cannot be seen.", "why": "negation"}]},
+
+{"domain":"港口生产统计","lang":"zh","passage":"今年前三季度，全港完成货物吞吐量6.18亿吨，同比增长4.7%；集装箱吞吐量2,206万标箱，同比增长9.2%。外贸货物占比42%，铁矿石进港量减少340万吨。",
+"ok":["前三个季度，该港货物吞吐量超过6亿吨。", "集装箱业务增速快于货物吞吐量整体增速，两者分别为9.2%和4.7%。", "铁矿石进港比去年同期少了340万吨。", "内贸货物所占比例为58%。"],
+"bad":[{"claim": "铁矿石进港量增加了340万吨。", "why": "direction"}, {"claim": "集装箱吞吐量为2,602万标箱。", "why": "figure"}, {"claim": "全港货物吞吐量为6.18万吨。", "why": "unit"}, {"claim": "仅上半年，该港就完成了这6.18亿吨吞吐量。", "why": "year"}]},
+
+{"domain":"地震灾害评估","lang":"zh","passage":"此次6.4级地震震源深度10千米，极震区烈度为Ⅷ度。地震造成3人死亡、27人受伤，倒塌房屋1,430间，直接经济损失约34亿元。截至5月24日，共记录到余震2,310次，最大余震4.1级。",
+"ok":["地震震级为6.4级，震源在地下10公里处。", "伤亡人数合计30人，其中3人遇难。", "有1430间房屋倒塌。", "直接经济损失大约是34亿元。"],
+"bad":[{"claim": "地震共造成27人死亡。", "why": "figure"}, {"claim": "直接经济损失约34万元。", "why": "unit"}, {"claim": "此次地震震级为4.6级。", "why": "figure"}, {"claim": "震源深度为10米。", "why": "unit"}]},
+
+{"domain":"电梯维保合同","lang":"zh","passage":"维保单位应当至少每15日对电梯进行一次清洁、润滑、调整和检查。发生困人故障时，维保人员应在接到通知后30分钟内抵达。年度维保费用每台7,200元，由使用单位分两次等额支付；单价500元以下的配件由维保单位免费更换。",
+"ok":["每台电梯两次例行保养之间最长隔15天。", "有人被困时，维保人员半小时内必须赶到。", "维保费每台一年7200元，每次付3600元。", "价格低于500元的零件，换新不另收钱。"],
+"bad":[{"claim": "单价500元以下的配件费用由使用单位承担。", "why": "party"}, {"claim": "每台电梯的年度维保费为2,700元。", "why": "figure"}, {"claim": "遇到困人故障，维保人员30小时内到场就算合规。", "why": "unit"}, {"claim": "两次例行维保之间至少要间隔15日。", "why": "bound"}]},
+
+{"domain":"快递服务标准","lang":"zh","passage":"同城快件应在24小时内投递，异地快件应在72小时内投递。快件经两次免费投递仍未成功的，可通知收件人自取或收取再次投递费用。无法投递的快件应保存不少于一年。",
+"ok":["寄到外地的包裹，标准时限是三天。", "同城件要在一天之内送到。", "前两次上门投递都不收费。", "送不出去的快件，快递公司至少得保管一年。"],
+"bad":[{"claim": "异地快件须在24小时内送达。", "why": "party"}, {"claim": "免费投递的次数为三次。", "why": "figure"}, {"claim": "无法投递的快件最多保存一年。", "why": "bound"}, {"claim": "同城快件的投递时限为24天。", "why": "unit"}]},
+
+{"domain":"养老机构收费公示","lang":"zh","passage":"自理老人每月收费2,600元，半护理3,900元，全护理5,400元，以上均含床位费，不含餐费。餐费每月900元。入住须缴纳一次性医疗备用金10,000元，退住时无息退还。",
+"ok":["护理等级越高，月费越贵，全护理是5400元。", "伙食费不包含在月费中，每月另交900元。", "半护理老人连同餐费，每月共需4800元。", "一万元的医疗备用金在退住时会还给老人，不过没有利息。"],
+"bad":[{"claim": "上述收费标准已包含餐费。", "why": "negation"}, {"claim": "自理老人的月费为3,900元。", "why": "figure"}, {"claim": "医疗备用金一经缴纳概不退还。", "why": "negation"}, {"claim": "餐费按每天900元收取。", "why": "unit"}]},
+
+{"domain":"机动车保险条款","lang":"zh","passage":"被保险机动车一方负全部事故责任的，保险人实行20%的事故责任免赔率；负主要责任的为15%，负同等责任的为10%。驾驶人饮酒后驾车造成的损失，保险人不负责赔偿。保险人应在达成赔偿协议后10日内支付赔款。",
+"ok":["司机负全责时，有两成损失保险公司不赔。", "事故双方责任对等，免赔率是10%。", "酒后开车出了事，车险不赔。", "双方就赔偿谈妥之后，保险公司要在十天内打款。", "全责情形下损失5万元，扣除免赔部分后为4万元。"],
+"bad":[{"claim": "负主要责任时，免赔率为20%。", "why": "figure"}, {"claim": "酒驾造成的损失也由保险人赔偿。", "why": "negation"}, {"claim": "赔款应由被保险人在达成协议后10日内支付给保险人。", "why": "party"}, {"claim": "责任越大，免赔率越低。", "why": "direction"}]},
+
+{"domain":"图书出版合同","lang":"zh","passage":"著作权人授权出版社在全球范围内以图书形式专有出版本作品，合同有效期八年。出版社按图书定价×实际销售数×9%向著作权人支付版税，首印数为6,000册，并在签约后30日内预付30,000元。出版社应赠送著作权人样书20册。",
+"ok":["作者拿到的版税率是9%，按定价和实际销量计算。", "第一次印刷印6000本。", "签约后一个月左右，作者可收到3万元预付款。", "若定价50元、售出6000册，版税共计2.7万元。", "八年合同期内，出版社享有专有出版权。"],
+"bad":[{"claim": "著作权人须向出版社预付30,000元。", "why": "party"}, {"claim": "版税率为6%。", "why": "figure"}, {"claim": "合同有效期为八个月。", "why": "unit"}, {"claim": "出版社获得的只是非专有出版权。", "why": "negation"}]},
+
+{"domain":"糖尿病筛查指南","lang":"zh","passage":"糖尿病的诊断标准之一为空腹血糖≥7.0 mmol/L，或糖化血红蛋白≥6.5%。年龄40岁以上者建议每年筛查一次。空腹血糖在6.1至7.0 mmol/L之间（不含7.0）为空腹血糖受损，不诊断为糖尿病。",
+"ok":["空腹血糖达到7.0或以上，就符合糖尿病的一项诊断标准。", "糖化血红蛋白的诊断切点是6.5%。", "过了40岁，最好一年查一次。", "空腹血糖6.5 mmol/L的人属于空腹血糖受损，还不算糖尿病。"],
+"bad":[{"claim": "空腹血糖低于7.0 mmol/L即可诊断为糖尿病。", "why": "bound"}, {"claim": "糖化血红蛋白达到5.6%便可诊断糖尿病。", "why": "figure"}, {"claim": "糖尿病的空腹血糖切点是7.0 mg/dL。", "why": "unit"}, {"claim": "筛查建议针对的是30岁以上人群，每年一次。", "why": "figure"}]},
+
+{"domain":"游戏公司季度业绩","lang":"zh","passage":"| 项目 | 2024年第三季度 | 2023年第三季度 |\n|---|---|---|\n| 总收入（亿元） | 71.3 | 64.9 |\n| 手游收入占比 | 78% | 71% |\n| 月活跃用户（万） | 9,640 | 10,250 |\n| 研发费用（亿元） | 11.8 | 12.5 |",
+"ok":["季度总收入从64.9亿元涨到71.3亿元，多了6.4亿元。", "月活用户不增反降，跌破了一亿。", "手游贡献了近八成收入。", "研发支出比上年同期略有压缩。"],
+"bad":[{"claim": "研发费用较上年同期有所上升。", "why": "direction"}, {"claim": "2023年第三季度的总收入是71.3亿元。", "why": "year"}, {"claim": "2024年第三季度月活跃用户只有9,640人。", "why": "unit"}, {"claim": "2024年第三季度手游收入占比为87%。", "why": "figure"}]},
+
+{"domain":"混凝土施工规范","lang":"zh","passage":"混凝土浇筑时的自由倾落高度不宜超过2米。普通硅酸盐水泥拌制的混凝土，养护时间不得少于7天；掺缓凝剂或有抗渗要求的，不得少于14天。日平均气温低于5 ℃时，不得浇水养护。",
+"ok":["倒混凝土时，下落高度最好别超过两米。", "抗渗混凝土至少要养护两周，是普通混凝土最低要求的两倍。", "天冷到日均5度以下时，不能再洒水养护。", "用普通硅酸盐水泥的混凝土，最少养护一星期。"],
+"bad":[{"claim": "有抗渗要求的混凝土，养护时间最长不超过14天。", "why": "bound"}, {"claim": "自由倾落高度可放宽到3米。", "why": "figure"}, {"claim": "日平均气温低于5 ℃时，应当浇水养护。", "why": "negation"}, {"claim": "掺缓凝剂的混凝土养护10天就够了。", "why": "figure"}]},
+
+{"domain":"奖学金评定办法","lang":"zh","passage":"一等奖学金每人每学年6,000元，获奖比例5%；二等3,000元，比例10%；三等1,500元，比例20%。当学年有课程不及格者，不得参评。申请材料须于每年9月20日前提交学院。",
+"ok":["一等奖学金的金额是二等的两倍、三等的四倍。", "各等级加起来，约有35%的学生能拿到奖学金。", "只要当年挂过科，就失去评选资格。", "材料交到学院的截止时间是9月20日。"],
+"bad":[{"claim": "二等奖学金为每学年1,500元。", "why": "figure"}, {"claim": "有不及格课程的学生仍可参评。", "why": "negation"}, {"claim": "获得一等奖的人数比例高于三等奖。", "why": "party"}, {"claim": "一等奖学金为每月6,000元。", "why": "unit"}]},
+
+{"domain":"公司章程","lang":"zh","passage":"董事会由9名董事组成，其中独立董事3名。董事会会议应有过半数的董事出席方可举行。对外担保事项须经出席会议的三分之二以上董事同意。监事会每六个月至少召开一次会议。",
+"ok":["九个董事席位里，独立董事占三分之一。", "至少要有5位董事到场，董事会才开得成。", "公司对外提供担保，需要到会董事三分之二以上点头。", "监事会一年最少开两次会。"],
+"bad":[{"claim": "董事会设有5名独立董事。", "why": "figure"}, {"claim": "对外担保事项由监事会表决，无须董事同意。", "why": "party"}, {"claim": "监事会每六个月最多召开一次会议。", "why": "bound"}, {"claim": "对外担保只要出席董事的二分之一同意即可。", "why": "figure"}]},
+
+{"domain":"旅游市场统计","lang":"zh","passage":"国庆假期七天，全市接待游客1,094.3万人次，按可比口径较2019年同期增长5.6%；实现旅游收入118.7亿元，恢复至2019年同期的97.4%。其中过夜游客占38%。",
+"ok":["游客人次已超过2019年国庆的水平，旅游收入却还差一点。", "七天里全市大约来了1100万人次的游客。", "过夜游客不到四成。", "平均每人次消费约1085元。"],
+"bad":[{"claim": "接待游客人次比2019年同期减少了5.6%。", "why": "direction"}, {"claim": "旅游收入为181.7亿元。", "why": "figure"}, {"claim": "假期旅游收入合计118.7万元。", "why": "unit"}, {"claim": "过夜游客占比达到62%。", "why": "figure"}]},
+
+{"domain":"森林资源清查","lang":"zh","passage":"第九次清查结果显示，全省森林覆盖率由第八次的36.8%提高到40.1%，活立木蓄积量达5.27亿立方米。人工林面积为218万公顷，天然林面积为364万公顷。",
+"ok":["两次清查之间，森林覆盖率上升了3.3个百分点。", "天然林比人工林多146万公顷。", "全省活立木蓄积量超过5亿立方米。", "最新一次清查时，四成土地有森林覆盖。"],
+"bad":[{"claim": "人工林面积大于天然林。", "why": "party"}, {"claim": "第八次清查时，森林覆盖率为40.1%。", "why": "year"}, {"claim": "天然林面积为364万亩。", "why": "unit"}, {"claim": "活立木蓄积量为5.72亿立方米。", "why": "figure"}]},
+
+{"domain":"食品召回通告","lang":"zh","passage":"因检出菌落总数超标，某乳品公司决定召回2024年4月8日至4月12日生产的200毫升装酸奶，共计36,400盒。消费者可凭实物在购买门店全额退款，无需提供购物小票。截至通告发布时，尚未收到健康损害报告。",
+"ok":["召回的起因是细菌总数不合格。", "问题酸奶产于4月8日至12日，每盒200毫升。", "没有小票也能退全款，带上产品去门店就行。", "发布通告时还没有人报告身体受损。"],
+"bad":[{"claim": "退款时必须出示购物小票。", "why": "negation"}, {"claim": "召回数量为34,600盒。", "why": "figure"}, {"claim": "涉事酸奶的规格是每盒200升。", "why": "unit"}, {"claim": "被召回的是2023年4月生产的产品。", "why": "year"}]},
+
+{"domain":"桥梁健康监测报告","lang":"zh","passage":"监测期内，主跨跨中最大下挠值为186毫米，低于预警值240毫米。3号拉索索力较成桥时下降4.2%，其余拉索变化均在2%以内。建议于明年汛期前更换3号墩支座。",
+"ok":["跨中下挠没有达到预警线，还差54毫米。", "索力变化最突出的是3号拉索，降了4.2%。", "除3号外，别的拉索索力变化不超过2%。", "报告建议赶在明年汛期之前换掉3号墩的支座。"],
+"bad":[{"claim": "跨中最大下挠已超过预警值。", "why": "direction"}, {"claim": "主跨跨中最大下挠为186厘米。", "why": "unit"}, {"claim": "预警值设定为204毫米。", "why": "figure"}, {"claim": "3号拉索的索力上升了4.2%。", "why": "direction"}]},
+
+{"domain":"植保无人机说明书","lang":"zh","passage":"药箱容量30升，喷幅5至9米，满载单架次作业时间约11分钟。风力大于3级时禁止喷洒作业。电池充电循环超过1,000次后应报废，低电量返航阈值默认为20%。",
+"ok":["一次最多装30升药液。", "装满药飞一趟，能干大约11分钟。", "刮四级风的时候不允许喷药。", "出厂设置下，电量剩两成时飞机会触发返航。"],
+"bad":[{"claim": "风力达到3级以上才可以进行喷洒作业。", "why": "bound"}, {"claim": "电池可充电循环2,000次后再报废。", "why": "figure"}, {"claim": "药箱容量为30毫升。", "why": "unit"}, {"claim": "默认的低电量返航阈值是10%。", "why": "figure"}]},
+
+{"domain":"预包装食品营养标签","lang":"zh","passage":"| 项目 | 每100克 | NRV% |\n|---|---|---|\n| 能量 | 1,980千焦 | 24% |\n| 蛋白质 | 7.5克 | 13% |\n| 脂肪 | 22.0克 | 37% |\n| 碳水化合物 | 60.5克 | 20% |\n| 钠 | 480毫克 | 24% |",
+"ok":["每100克产品里有22克脂肪，占每日参考值的37%。", "碳水化合物是含量最高的营养素，超过六成。", "吃50克会摄入240毫克钠。", "蛋白质含量不高，每百克只有7.5克。"],
+"bad":[{"claim": "每100克含钠480克。", "why": "unit"}, {"claim": "脂肪的NRV%为24%。", "why": "figure"}, {"claim": "每100克的能量为1,890千焦。", "why": "figure"}, {"claim": "这款食品的脂肪含量比蛋白质低。", "why": "direction"}]},
+
+{"domain":"创新创业竞赛规则","lang":"zh","passage":"每支参赛队伍由3至5人组成，每人限报一支队伍。初赛作品以线上方式提交，决赛路演8分钟、答辩5分钟。获得金奖的团队奖励10万元，银奖5万元，铜奖2万元，各设1、3、6个名额。",
+"ok":["组队人数最少三个，最多五个。", "一个人不能同时加入两支队伍。", "决赛时每队总共有13分钟，包括路演和答辩。", "全部奖金加起来是37万元。"],
+"bad":[{"claim": "同一选手可以报名多支队伍。", "why": "negation"}, {"claim": "银奖团队可获得10万元奖金。", "why": "figure"}, {"claim": "决赛路演时间为8小时。", "why": "unit"}, {"claim": "每支队伍至少要有5人。", "why": "bound"}]},
+
+{"domain":"城市空气质量公报","lang":"zh","passage":"| 城市 | PM2.5年均浓度（微克/立方米） | 优良天数比例 | PM2.5同比变化 |\n|---|---|---|---|\n| 云州 | 28 | 88.2% | -9.7% |\n| 临河 | 41 | 71.5% | +5.1% |\n| 海陵 | 19 | 95.6% | -13.6% |",
+"ok":["三座城市中，海陵空气最好，PM2.5年均浓度才19微克每立方米。", "只有临河的PM2.5浓度比上年升高。", "云州的优良天数比例接近九成。", "临河与海陵的PM2.5浓度相差22微克/立方米。"],
+"bad":[{"claim": "海陵的PM2.5浓度同比上升13.6%。", "why": "direction"}, {"claim": "云州PM2.5年均浓度为41微克/立方米。", "why": "figure"}, {"claim": "临河PM2.5年均浓度为41毫克/立方米。", "why": "unit"}, {"claim": "临河的优良天数比例是75.1%。", "why": "figure"}]},
+
+{"domain":"民事判决书","lang":"zh","passage":"本院判决：被告于本判决生效之日起十日内偿还原告借款本金260,000元，并自2021年6月1日起按年利率3.85%支付利息；驳回原告的其他诉讼请求。案件受理费5,200元，由原告负担1,000元，被告负担4,200元。",
+"ok":["法院要求被告归还26万元本金。", "利息从2021年6月1日开始算，年利率为3.85%。", "诉讼费大部分由被告出，金额为4200元。", "原告的诉求没有全部得到支持。", "照此利率，一年的利息是10,010元。"],
+"bad":[{"claim": "判决要求原告向被告偿还借款本金。", "why": "party"}, {"claim": "案件受理费中，被告承担1,000元。", "why": "figure"}, {"claim": "利息自2020年6月1日起计算。", "why": "year"}, {"claim": "法院支持了原告的全部诉讼请求。", "why": "negation"}]},
+
+{"domain":"水电站运行月报","lang":"zh","passage":"7月份电站发电量5.83亿千瓦时，创投产以来单月新高；平均入库流量每秒1,420立方米，较多年同期均值偏丰17%。受检修影响，2号机组停运96小时，其他机组未停机。",
+"ok":["该电站7月的发电量是投产后最高的一个月。", "来水比往年同期多17%。", "2号机组因检修停了整整四天。", "当月除2号机外，其余机组一直在运行。"],
+"bad":[{"claim": "7月入库流量比多年同期均值偏枯17%。", "why": "direction"}, {"claim": "7月发电量为8.53亿千瓦时。", "why": "figure"}, {"claim": "7月电站发电5.83亿兆瓦时。", "why": "unit"}, {"claim": "停运96小时的是1号机组。", "why": "party"}]},
+
+{"domain":"幼儿园卫生保健制度","lang":"zh","passage":"幼儿每日户外活动时间不少于2小时，午睡时间一般为2至2.5小时。教室每天通风两次以上，每次不少于15分钟。患手足口病的幼儿应隔离治疗，自发病之日起满14天方可返园。",
+"ok":["孩子们每天至少要在室外活动两个小时。", "教室一天最少开窗通风两次，每次至少一刻钟。", "得了手足口病的孩子，发病满两周才能回园。", "午觉通常睡两到两个半小时。"],
+"bad":[{"claim": "户外活动每天不能超过2小时。", "why": "bound"}, {"claim": "手足口病患儿发病满7天即可返园。", "why": "figure"}, {"claim": "每次通风不少于15秒。", "why": "unit"}, {"claim": "每次开窗通风5分钟就符合要求。", "why": "figure"}]},
+
+{"domain":"天文馆参观须知","lang":"zh","passage":"本馆每周一闭馆（法定节假日除外），开放时间9:00至17:00，16:00停止入馆。成人票60元，6至18岁未成年人半价，6岁以下儿童免票。球幕影院禁止3岁以下儿童入场，迟到观众不得进入。",
+"ok":["周一通常不开门，赶上法定假日例外。", "下午四点以后就进不了馆了。", "一名10岁孩子的门票是30元。", "球幕影院不接待三岁以下的小朋友，迟到了也不能进场。"],
+"bad":[{"claim": "球幕影院允许迟到观众入场。", "why": "negation"}, {"claim": "成人票价为90元。", "why": "figure"}, {"claim": "闭馆时间为18:00。", "why": "figure"}, {"claim": "3岁以上的孩子不能进入球幕影院。", "why": "party"}]},
+
+{"domain":"科创企业债券公告","lang":"zh","passage":"本期债券发行规模20亿元，品种一期限3年，票面利率2.68%；品种二期限5年，票面利率2.95%。主体信用等级为AA+，债券信用等级为AAA。本期债券由省担保集团提供不可撤销连带责任保证。",
+"ok":["五年期品种的利率高于三年期，两者差27个基点。", "债项评级比主体评级高一档，达到AAA。", "担保方是省担保集团，承担连带责任。", "这次总共要发20亿元债券。"],
+"bad":[{"claim": "发行人的主体信用等级为AAA，债券信用等级为AA+。", "why": "party"}, {"claim": "品种一的票面利率为2.95%。", "why": "figure"}, {"claim": "本期债券没有担保。", "why": "negation"}, {"claim": "发行规模为20万元。", "why": "unit"}]},
+
+{"domain":"电影市场年度简报","lang":"zh","passage":"2024年全国电影总票房425.02亿元，较2023年的549.15亿元回落22.6%；观影人次10.1亿。国产影片票房占比78.68%。年末银幕总数首次突破9万块，达到90,968块。",
+"ok":["2024年票房只有425亿元左右，比前一年少了124.13亿元。", "将近八成票房来自国产片。", "全国银幕数量在2024年末第一次超过9万块。", "2024年走进影院的观众约有10亿人次。"],
+"bad":[{"claim": "2023年全国电影总票房为425.02亿元。", "why": "year"}, {"claim": "2024年电影票房较上年增长22.6%。", "why": "direction"}, {"claim": "国产影片票房占比为68.78%。", "why": "figure"}, {"claim": "2024年观影人次为10.1万。", "why": "unit"}]},
+
+{"domain":"连锁餐饮经营简报","lang":"mixed","passage":"截至2024年底，公司共有门店1,873家，其中直营门店412家，其余为加盟店。全年新开门店356家，关闭98家。同店销售额下滑3.2%，外卖收入占比升至44%。",
+"ok":["The chain had 1,873 outlets at the close of 2024, the bulk of them franchised.", "Franchisees run 1,461 of the restaurants.", "On a same-store basis, sales shrank by 3.2%.", "Delivery now makes up 44% of revenue."],
+"bad":[{"claim": "The company itself directly operates most of its restaurants.", "why": "party"}, {"claim": "It closed 356 restaurants over the year.", "why": "figure"}, {"claim": "Same-store sales edged up 3.2%.", "why": "direction"}, {"claim": "The store count already stood at 1,873 at the end of 2023.", "why": "year"}]},
+
+{"domain":"地铁客流通告","lang":"mixed","passage":"自2025年1月18日起，地铁4号线末班车由22:30延长至23:15，工作日早高峰发车间隔缩短至2分10秒。票价维持不变，起步价仍为3元，全程最高9元。",
+"ok":["Line 4's last train now leaves 45 minutes later, at 11:15 p.m.", "Trains run every 130 seconds in the weekday morning peak.", "Fares haven't gone up: they still range from 3 to 9 yuan.", "The new timetable started on 18 January 2025."],
+"bad":[{"claim": "The last train on Line 4 has been moved to an earlier time.", "why": "direction"}, {"claim": "The minimum fare is now 4 yuan.", "why": "figure"}, {"claim": "The later service has been running since January 2024.", "why": "year"}, {"claim": "Morning peak trains come every 2 hours and 10 minutes.", "why": "unit"}]},
+
+{"domain":"仲裁规则","lang":"mixed","passage":"争议金额不超过人民币500万元的，适用简易程序，由一名仲裁员审理，并在组庭后三个月内作出裁决。被申请人应在收到仲裁通知后20日内提交答辩书。仲裁不公开进行。",
+"ok":["Disputes worth RMB 5 million or less go through the summary procedure before a sole arbitrator.", "Under that procedure an award is due within three months of the tribunal being formed.", "Hearings are held in private.", "The respondent gets 20 days from receiving the notice to file a defence."],
+"bad":[{"claim": "The claimant has to file the statement of defence within 20 days.", "why": "party"}, {"claim": "Summary cases are decided by three arbitrators.", "why": "figure"}, {"claim": "Arbitration proceedings are open to the public.", "why": "negation"}, {"claim": "The summary procedure applies up to RMB 5 billion.", "why": "unit"}]},
+
+{"domain":"光伏组件规格表","lang":"mixed","passage":"| 型号 | 峰值功率（W） | 转换效率 | 重量（kg） | 功率质保（年） |\n|---|---|---|---|---|\n| HX-430 | 430 | 22.0% | 21.5 | 25 |\n| HX-580 | 580 | 22.5% | 28.0 | 30 |\n| HX-700 | 700 | 22.8% | 38.3 | 30 |",
+"ok":["The most powerful panel, the HX-700, is also the heaviest at 38.3 kg.", "Peak output for the smallest model is 0.43 kW.", "Ten HX-580 panels would add up to 5.8 kW.", "Two of the three models come with a 30-year power warranty.", "Efficiency rises slightly with panel size, from 22.0% to 22.8%."],
+"bad":[{"claim": "The HX-430 is backed by a power warranty of 30 years.", "why": "figure"}, {"claim": "The HX-700 delivers 700 kW at peak.", "why": "unit"}, {"claim": "The HX-580 is less efficient than the HX-430.", "why": "direction"}, {"claim": "The HX-580 weighs 21.5 kg.", "why": "figure"}]},
+
+{"domain":"blood donor eligibility","lang":"mixed","passage":"Donors must weigh at least 50 kg and have a haemoglobin level of 125 g/L or above for women and 130 g/L or above for men. Men may give blood every 12 weeks, women every 16 weeks. You must wait four months after getting a tattoo.",
+"ok":["体重不足50公斤的人不能献血。", "女性两次献血之间要比男性多等四周。", "刚做完纹身，得过四个月才可以献血。", "男性血红蛋白须达到130克/升，女性标准略低，为125克/升。"],
+"bad":[{"claim": "男性每16周才能献一次血，女性则为12周。", "why": "party"}, {"claim": "献血者体重不得超过50公斤。", "why": "bound"}, {"claim": "纹身后等四周就能献血。", "why": "unit"}, {"claim": "女性血红蛋白达到115 g/L即可献血。", "why": "figure"}]},
+
+{"domain":"software licence agreement","lang":"mixed","passage":"Licensee may install the Software on a maximum of three devices and make one backup copy. Licensor's aggregate liability shall not exceed the fees paid in the preceding 12 months. Licensee may not reverse engineer the Software. This Agreement is governed by the laws of Ireland.",
+"ok":["软件最多能装在三台设备上，另外可以留一份备份。", "许可方的赔偿责任以此前一年内收取的费用为上限。", "用户不得对软件做逆向工程。", "协议适用爱尔兰法律。"],
+"bad":[{"claim": "用户可在五台设备上安装该软件。", "why": "figure"}, {"claim": "协议允许被许可方对软件进行反向工程。", "why": "negation"}, {"claim": "许可方的赔偿责任不低于前12个月所付费用。", "why": "bound"}, {"claim": "被许可方可以制作三份备份。", "why": "figure"}]},
+
+{"domain":"foreign trade release","lang":"mixed","passage":"| Partner | Exports 2023 (US$ bn) | Imports 2023 (US$ bn) |\n|---|---|---|\n| Germany | 24.6 | 31.9 |\n| Japan | 17.2 | 12.8 |\n| Brazil | 8.5 | 8.1 |",
+"ok":["三个伙伴国里，对德国的出口额最大，为246亿美元。", "对德贸易存在73亿美元逆差。", "与日本的贸易为顺差，出口多于进口。", "对巴西的进出口大致平衡，分别为81亿和85亿美元。"],
+"bad":[{"claim": "对日本的贸易出现逆差。", "why": "direction"}, {"claim": "自德国的进口额为246亿美元。", "why": "figure"}, {"claim": "2023年对巴西出口8.5亿美元。", "why": "unit"}, {"claim": "对日本的出口额为127亿美元。", "why": "figure"}]},
+
+{"domain":"national park visitor rules","lang":"mixed","passage":"Camp at least 60 metres from any lake or stream. Groups are limited to 12 people, and stays at one site to 14 nights. Bear-resistant food containers are mandatory between 1 April and 30 November. Dogs are not permitted on trails, except service dogs.",
+"ok":["扎营位置离湖泊和溪流不能少于60米。", "每个团队最多12人。", "四月初到十一月底期间，必须使用防熊食品罐。", "除服务犬外，步道上不准带狗。", "同一个营地连续住满两周就得离开。"],
+"bad":[{"claim": "露营地须设在距水源60米以内。", "why": "bound"}, {"claim": "一个团队最多可有21人。", "why": "figure"}, {"claim": "同一地点最多可停留14周。", "why": "unit"}, {"claim": "普通宠物狗可以带上步道。", "why": "negation"}]}
+]

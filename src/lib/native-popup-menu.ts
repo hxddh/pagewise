@@ -14,7 +14,7 @@ const RELEASE_AFTER_MS = 5_000;
  * On Linux the GTK popup does not block: `popup()` settles as the menu
  * appears, and the menu stays open for as long as the reader leaves it. Its
  * items are kept until one is chosen, the next menu opens, or this long
- * (47.0.1) — releasing them on the 5-second timer made a choice made later do
+ * (47.1.0) — releasing them on the 5-second timer made a choice made later do
  * nothing.
  */
 const LINUX_RELEASE_AFTER_MS = 10 * 60_000;
@@ -52,7 +52,7 @@ function releaser(resources: ReadonlyArray<{ close(): Promise<void> }>): () => v
  * window's CSS pixels; `false` when there is no native shell (the browser
  * harness), no item to show, or the system menu could not be built or shown —
  * the caller then shows `PopupMenuFallback`, so a right-click it took from
- * the webview never ends in no menu (47.0.1). Never rejects.
+ * the webview never ends in no menu (47.1.0). Never rejects.
  */
 export async function popupMenu(items: readonly PopupMenuItem[], at: { x: number; y: number }): Promise<boolean> {
   if (items.length === 0 || !isTauriRuntime()) return false;

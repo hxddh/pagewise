@@ -44,6 +44,9 @@ interface BuiltTextLayer {
   } | null;
 }
 
+/** A paint cancelled under a page still on screen is tried again, this often in all. */
+const MAX_PAINT_TRIES = 3;
+
 export interface PageSlotProps {
   doc: LoadedDocument;
   /** 1-based. */
@@ -157,18 +160,25 @@ export const PageSlot = memo(function PageSlot({
       }
       try {
         if (!cacheHit) {
-          const result = await renderPageToCanvas(
-            path,
-            page,
-            canvas,
-            scale,
-            paintPriority(),
-            effective,
-            scaleKey,
-            isStale,
-          );
-          if (result.cancelled && isStale()) return;
-          if (isStale()) return;
+          // Cancelled with nothing newer to replace it: the document was dropped
+          // and re-opened under this paint (a range read that failed, on a large
+          // file). Counted as drawn, the page stayed blank until a zoom (v47.1
+          // review P2-1).
+          let result = { cancelled: true } as { cancelled?: boolean };
+          for (let tries = 0; result.cancelled && tries < MAX_PAINT_TRIES; tries += 1) {
+            result = await renderPageToCanvas(
+              path,
+              page,
+              canvas,
+              scale,
+              paintPriority(),
+              effective,
+              scaleKey,
+              isStale,
+            );
+            if (isStale()) return;
+          }
+          if (result.cancelled) throw new Error(t("preview.renderFailed"));
           drawnRef.current = true;
           setDrawn(true);
         }

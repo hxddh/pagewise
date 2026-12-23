@@ -56,7 +56,7 @@ Removing a connection clears every role that uses it.
 - A connection on this computer or the local network — a loopback, private
   (`10/8`, `172.16/12`, `192.168/16`, `100.64/10`) or IPv6 ULA address, by
   IP or by a name that resolves to one — is contacted only after the reader
-  allows it, once per origin, in a dialog the system draws (47.0.1,
+  allows it, once per origin, in a dialog the system draws (47.1.0,
   `src-tauri/src/local_endpoints.rs`). The webview writes `models.json`, so a
   base URL there is not the reader's word on its own. Approvals are kept in
   `local-endpoints.list` in the app data directory, a file no webview command
@@ -77,7 +77,7 @@ update asked for the login password again, or lost the keys (27.0). The file
 is not encrypted beyond what FileVault does for the disk, and it is included
 in Time Machine and other backups of your home folder. Anything running as
 your user can read it. Deleting or replacing a key rewrites both the file and
-its `.bak`, so a removed key is not kept in either (47.0.1); a backup taken
+its `.bak`, so a removed key is not kept in either (47.1.0); a backup taken
 before then may still hold it — revoke a leaked key at its provider. Windows
 and Linux use the system credential store (Credential Manager, Secret
 Service).

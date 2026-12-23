@@ -626,7 +626,7 @@
 /* A section overridden elsewhere (47.0): the document's own structure, so text
    in the secondary colour rather than a fourth ink. At the foot of the page's
    margin, lifted by its own height; a § in the 24px margin, words in the column.
-   Each listed page is its own button (47.0.1). */
+   Each listed page is its own button (47.1.0). */
 .override-chip {
   position: absolute;
   transform: translateY(-100%);
@@ -1055,7 +1055,7 @@
 }
 
 
-/* Where a right-click menu opens when the system's cannot (47.0.1): a point, not a box. */
+/* Where a right-click menu opens when the system's cannot (47.1.0): a point, not a box. */
 .popup-menu-anchor {
   position: fixed;
   width: 0;

@@ -90,7 +90,7 @@ async fn file_stamp_cmd(path: String, allowed: State<'_, AllowedPaths>) -> Resul
 /// webview can reveal the document the reader opened, or a file it just saved
 /// through a save dialog (the export toast's action), and nothing else. That
 /// holds only because the capability does not grant the plugin's own unscoped
-/// `reveal_item_in_dir` (`opener:default` did, until 47.0.1);
+/// `reveal_item_in_dir` (`opener:default` did, until 47.1.0);
 /// `scripts/capability-scope.test.mjs` keeps it out.
 #[tauri::command]
 async fn reveal_document_cmd(
@@ -112,7 +112,7 @@ async fn reveal_document_cmd(
 /// icon — drag it, or ⌘-click the title for the folders it is in — as a document
 /// window does. `None` when no document is open. Elsewhere there is nothing to set.
 ///
-/// Async (47.0.1): `ensure_allowed` canonicalizes and may read the file, which on
+/// Async (47.1.0): `ensure_allowed` canonicalizes and may read the file, which on
 /// a sleeping network share held the main thread. The check runs on a blocking
 /// thread; only the AppKit call goes to the main thread. Of overlapping calls,
 /// only the latest sets anything.
@@ -1537,6 +1537,7 @@ pub fn run() {
             app_update::app_update_supported,
             app_update::app_update_download,
             app_update::app_update_install,
+            app_update::app_update_restart,
             write_text_file,
             export_annotated_pdf,
             store_io::store_read_cmd,
@@ -1546,6 +1547,7 @@ pub fn run() {
             store_io::store_restore_cmd,
             secrets::set_api_key,
             secrets::has_api_key,
+            model_proxy::model_endpoint_approve,
             model_proxy::model_request,
             model_proxy::model_request_cancel,
             secrets::delete_api_key,

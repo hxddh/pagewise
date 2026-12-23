@@ -160,7 +160,7 @@ export function Workspace({
     busy: agentBusy,
     failed: agent.run.error !== undefined,
     messages: agent.messages.list,
-    // Not from the composer (47.0.1): what the reader is typing meanwhile stays, and a
+    // Not from the composer (47.1.0): what the reader is typing meanwhile stays, and a
     // part that fails does not leave its long prompt there for them.
     send: (prompt, opts) => submitMargin(prompt, { ...opts, fromComposer: false }),
   });

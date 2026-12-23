@@ -426,7 +426,7 @@ export function WorkspaceHeader({
       },
       { id: "copy-path", label: t("preview.copyPath"), run: () => void navigator.clipboard?.writeText(path).catch(() => {}) },
     ];
-    // The system's menu, else the webview's (47.0.1): the right-click is already taken.
+    // The system's menu, else the webview's (47.1.0): the right-click is already taken.
     void popupMenu(items, at).then((shown) => {
       if (!shown) setFileMenu({ items, at });
     });

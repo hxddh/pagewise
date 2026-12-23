@@ -84,7 +84,7 @@ interface RecordPanelProps {
   onRunPrompt?: (prompt: string, opts?: { checklist?: boolean }) => void;
   /** A run is going (46.0): a checklist task's Continue waits for it. */
   busy?: boolean;
-  /** A prompt sent now would be refused, not steered (47.0.1): the playbooks wait. */
+  /** A prompt sent now would be refused, not steered (47.1.0): the playbooks wait. */
   sendBlocked?: boolean;
   /** Pages the answers since a time read: what a checklist task covered (46.0). */
   pagesRead?: (task: ChecklistTask) => number[];

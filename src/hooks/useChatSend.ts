@@ -6,7 +6,7 @@ import type { DocAgent, SendDocumentMessageOptions } from "./useDocAgent";
 export interface SendOptions {
   /**
    * Called once it is known how the text goes — steered into the open run, or
-   * sent as a new question — and only if it goes (47.0.1). A checklist launch
+   * sent as a new question — and only if it goes (47.1.0). A checklist launch
    * claims its run here: a click refused while a send is being prepared claims
    * nothing, and a launch whose steer found no run open yet (still starting)
    * is claimed as the new question it became. What it returns is run if the

@@ -291,7 +291,7 @@ export const ChatPanel = memo(function ChatPanel(
   );
   // A checklist prompt sent while a run streams is steered into it (useChatSend):
   // that answer is the run's. Otherwise the next answer to start is. Claimed
-  // inside the send (47.0.1), once it is known which it was, and only if it goes:
+  // inside the send (47.1.0), once it is known which it was, and only if it goes:
   // a steer that found no run open yet becomes a new question, and a click while
   // a send is being prepared is refused and must not restart the relay.
   const runRecordPrompt = useCallback(
@@ -346,7 +346,7 @@ export const ChatPanel = memo(function ChatPanel(
                 onRevealMessage={record.revealMessage}
                 hasMessage={record.hasMessage}
                 onRunPrompt={doc ? runRecordPrompt : undefined}
-                // The whole send, its preparation included (47.0.1): Continue waits for it,
+                // The whole send, its preparation included (47.1.0): Continue waits for it,
                 // and a playbook waits where the send would be refused rather than steered.
                 busy={interactionBusy}
                 sendBlocked={interactionBusy && !(busy && !session.chatLoading)}
