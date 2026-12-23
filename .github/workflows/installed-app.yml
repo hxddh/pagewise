@@ -1,0 +1,164 @@
+name: Installed app
+
+# What a reader downloads, installed and opened (48.0). CI builds the app and
+# drives its web page; nothing had ever launched an installer after a release,
+# so a missing library or a refused bundle would reach readers first. After
+# each release, on each platform: install from the release page, compare the
+# version, open a PDF with it, and look for that PDF's colour on the screen
+# (scripts/installed-app.mjs). The screenshots stay with the run.
+on:
+  # A release made by a workflow's own token raises no `release` event.
+  workflow_run:
+    workflows: ["Release"]
+    types: [completed]
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: "Release tag; empty for the latest"
+        required: false
+        type: string
+  # A change to the check itself is tried on the latest release.
+  pull_request:
+    paths:
+      - ".github/workflows/installed-app.yml"
+      - "scripts/installed-app.mjs"
+
+permissions:
+  contents: read
+
+jobs:
+  open:
+    if: github.event_name != 'workflow_run' || github.event.workflow_run.conclusion == 'success'
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: macos-latest
+            asset: "*_aarch64.dmg"
+          - os: windows-latest
+            asset: "*_x64-setup.exe"
+          - os: ubuntu-latest
+            asset: "*_amd64.deb"
+          - os: ubuntu-22.04
+            asset: "*_amd64.AppImage"
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 20
+    defaults:
+      run:
+        shell: bash
+    env:
+      GH_TOKEN: ${{ github.token }}
+      TAG: ${{ inputs.tag }}
+      ASSET: ${{ matrix.asset }}
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+
+      - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444 # v5.0.0
+        with:
+          node-version: "22"
+
+      - name: Download the installer
+        run: |
+          tag="${TAG:-$(gh api "repos/$GITHUB_REPOSITORY/releases/latest" --jq .tag_name)}"
+          echo "VERSION_WANTED=${tag#v}" >> "$GITHUB_ENV"
+          mkdir -p installer shots
+          gh release download "$tag" --repo "$GITHUB_REPOSITORY" --pattern "$ASSET" --dir installer
+          ls -la installer
+          node scripts/installed-app.mjs fixture fixture.pdf
+
+      - name: Install and open (Linux, .deb)
+        if: endsWith(matrix.asset, '.deb')
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq ./installer/*.deb xvfb imagemagick dbus-x11
+          test "$(dpkg-query -W -f='${Version}' page-wise)" = "$VERSION_WANTED"
+          echo "APP=pagewise" >> "$GITHUB_ENV"
+
+      - name: Install and open (Linux, AppImage)
+        if: endsWith(matrix.asset, '.AppImage')
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq xvfb imagemagick dbus-x11
+          chmod +x installer/*.AppImage
+          ls installer | grep -qF "_${VERSION_WANTED}_"
+          echo "APP=$PWD/$(ls installer/*.AppImage)" >> "$GITHUB_ENV"
+          echo "APPIMAGE_EXTRACT_AND_RUN=1" >> "$GITHUB_ENV"
+
+      - name: Look at the document (Linux)
+        if: runner.os == 'Linux'
+        run: |
+          cat > look.sh <<'SH'
+          "$APP" "$PWD/fixture.pdf" > app.log 2>&1 &
+          app=$!
+          for _ in $(seq 1 45); do
+            sleep 1
+            import -window root PNG24:shots/document.png
+            node scripts/installed-app.mjs check shots/document.png > check.log 2>&1 && break
+          done
+          cat check.log
+          kill -0 "$app" || { echo "::error::the app is no longer running"; cat app.log; exit 1; }
+          node scripts/installed-app.mjs check shots/document.png
+          SH
+          xvfb-run -a -s "-screen 0 1280x860x24" dbus-run-session -- bash look.sh || { cat app.log; exit 1; }
+
+      - name: Install and open (macOS)
+        if: runner.os == 'macOS'
+        run: |
+          hdiutil attach -nobrowse -mountpoint dmg installer/*.dmg
+          cp -R dmg/PageWise.app /Applications/
+          hdiutil detach dmg
+          test "$(defaults read /Applications/PageWise.app/Contents/Info.plist CFBundleShortVersionString)" = "$VERSION_WANTED"
+          codesign --verify --deep --strict /Applications/PageWise.app
+          look() {
+            for _ in $(seq 1 45); do
+              sleep 1
+              screencapture -x "$1"
+              node scripts/installed-app.mjs check "$1" > check.log 2>&1 && break
+            done
+            cat check.log
+            pgrep -x PageWise > /dev/null || pgrep -f PageWise.app/Contents/MacOS > /dev/null || { echo "::error::the app is no longer running"; return 1; }
+            node scripts/installed-app.mjs check "$1"
+          }
+          open -a /Applications/PageWise.app fixture.pdf
+          look shots/document.png
+          # Again as a Chinese reader has it, for the menu bar's language.
+          osascript -e 'quit app "PageWise"' || pkill -f PageWise.app/Contents/MacOS
+          sleep 3
+          open -a /Applications/PageWise.app fixture.pdf --args -AppleLanguages '(zh-Hans)' -AppleLocale zh_CN
+          look shots/document-zh.png
+
+      - name: Install and open (Windows)
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = "Stop"
+          $setup = (Get-ChildItem installer/*.exe)[0].FullName
+          Start-Process $setup -ArgumentList "/S" -Wait
+          $entry = Get-ItemProperty "HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\*", "HKLM:\Software\Microsoft\Windows\CurrentVersion\Uninstall\*" -ErrorAction SilentlyContinue |
+            Where-Object { $_.DisplayName -eq "PageWise" } | Select-Object -First 1
+          if (-not $entry) { throw "PageWise is not among the installed programs" }
+          if ($entry.DisplayVersion -ne $env:VERSION_WANTED) { throw "installed $($entry.DisplayVersion), wanted $env:VERSION_WANTED" }
+          $exe = (Get-ChildItem ($entry.InstallLocation.Trim('"')) -Filter pagewise.exe)[0].FullName
+          $app = Start-Process $exe -ArgumentList "`"$PWD\fixture.pdf`"" -PassThru
+          Add-Type -AssemblyName System.Windows.Forms, System.Drawing
+          foreach ($i in 1..45) {
+            Start-Sleep 1
+            $screen = [System.Windows.Forms.Screen]::PrimaryScreen.Bounds
+            $shot = New-Object System.Drawing.Bitmap $screen.Width, $screen.Height
+            [System.Drawing.Graphics]::FromImage($shot).CopyFromScreen($screen.Location, [System.Drawing.Point]::Empty, $screen.Size)
+            $shot.Save("$PWD\shots\document.png", [System.Drawing.Imaging.ImageFormat]::Png)
+            node scripts/installed-app.mjs check shots/document.png 2>&1 | Out-File check.log
+            if ($LASTEXITCODE -eq 0) { break }
+          }
+          Get-Content check.log
+          if ($app.HasExited) { throw "the app is no longer running" }
+          node scripts/installed-app.mjs check shots/document.png
+          exit $LASTEXITCODE
+
+      - name: Keep the screenshots
+        if: always()
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6.0.0
+        with:
+          name: installed-${{ matrix.os }}
+          path: shots/
+          if-no-files-found: ignore
