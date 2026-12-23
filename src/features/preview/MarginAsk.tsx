@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import type { UIMessage } from "ai";
+import { ArrowUp } from "lucide-react";
 import { keepAnswer, keepPagesFor } from "../../lib/keep-answer";
 import { keptFromMessage, subscribeFindings } from "../../lib/finding-store";
 import { useI18n } from "../../i18n";
@@ -215,8 +216,8 @@ export function MarginAsk({ ask, path, totalPages, onJump, onOpenAiSettings, onR
             </Button>
           </>
         ) : (
-          <Button type="submit" variant="primary" size="sm" disabled={!ask.draft.trim()}>
-            {t("agent.send")}
+          <Button type="submit" variant="primary" size="md" icon className="ask-send" title={t("agent.send")} aria-label={t("agent.send")} disabled={!ask.draft.trim()}>
+            <ArrowUp size={16} strokeWidth={2.25} aria-hidden />
           </Button>
         )}
       </form>

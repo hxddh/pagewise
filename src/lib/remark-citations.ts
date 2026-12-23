@@ -323,6 +323,15 @@ function transformInlineChildren(children: MdNode[], source: string): MdNode[] {
     }
 
     out.push(...wrapClaimSpan(sentenceBuf, markerLinks.map((l) => l.url ?? "").join(" ")), ...markerLinks);
+    // The stop that closes the sentence stays on the number's line (49.0): "…违约金³" and then "。" alone below it.
+    const after = pieces[j];
+    const stop = after?.kind === "node" && after.node.type === "text" ? /^[，。；：、！？）」』”,.;:!?)]+/.exec(after.node.value ?? "")?.[0] : undefined;
+    if (stop && after?.kind === "node") {
+      const lastLink = out.pop()!;
+      out.push({ type: "citeTail", data: { hName: "span", hProperties: { className: ["cite-tail"] } }, children: [lastLink, { type: "text", value: stop }] });
+      const rest = after.node.value!.slice(stop.length);
+      pieces[j] = { kind: "node", node: { ...after.node, value: rest } };
+    }
     sentenceBuf = [];
     i = j;
   }

@@ -15,7 +15,8 @@ export function activeHeadingIndex(outline: DocHeading[], page: number): number 
   let bestPage = -1;
   for (let i = 0; i < outline.length; i++) {
     const p = outline[i]!.page;
-    if (p <= page && p >= bestPage) {
+    // Of several that start on one page, the first: that is where the page begins (49.0).
+    if (p <= page && p > bestPage) {
       bestPage = p;
       active = i;
     }

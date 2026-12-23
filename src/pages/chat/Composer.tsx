@@ -1,5 +1,6 @@
 import type { RefObject } from "react";
 import { useEffect, useState } from "react";
+import { ArrowUp, Square } from "lucide-react";
 import { useI18n } from "../../i18n";
 import { Button } from "../../components/ui/Button";
 import { TextArea } from "../../components/ui/Field";
@@ -133,14 +134,14 @@ export function Composer({
             the right edge of the footer. */}
         <span className="composer-hint">{showHint ? t("agent.hint") : null}</span>
         {(busy || agentBusy) && !draft.trim() ? (
-          <Button variant="secondary" size="md" onClick={onStop}>
-            {t("agent.stop")}
+          <Button variant="secondary" size="md" icon className="ask-send" title={t("agent.stop")} aria-label={t("agent.stop")} onClick={onStop}>
+            <Square size={11} fill="currentColor" aria-hidden />
           </Button>
         ) : busy && draft.trim() ? (
           // Typing during a run turns Stop into Steer: the same key, and the
           // run it replaces keeps every page it already read.
-          <Button type="submit" variant="primary" size="md" disabled={loading || !hasDocument}>
-            {t("agent.steer")}
+          <Button type="submit" variant="primary" size="md" icon className="ask-send" title={t("agent.steer")} aria-label={t("agent.steer")} disabled={loading || !hasDocument}>
+            <ArrowUp size={16} strokeWidth={2.25} aria-hidden />
           </Button>
         ) : (
           // Send, with or without a provider (24.0). Without one this button
@@ -152,9 +153,13 @@ export function Composer({
             type="submit"
             variant="primary"
             size="md"
+            icon
+            className="ask-send"
+            title={t("agent.send")}
+            aria-label={t("agent.send")}
             disabled={!draft.trim() || loading || !hasDocument}
           >
-            {t("agent.send")}
+            <ArrowUp size={16} strokeWidth={2.25} aria-hidden />
           </Button>
         )}
       </div>

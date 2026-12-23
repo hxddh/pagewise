@@ -34,7 +34,7 @@ export function LogoMark({ size = 28, className }: LogoMarkProps) {
         rx={frontPage.rx}
         fill="currentColor"
       />
-      <circle cx={dot.cx} cy={dot.cy} r={dot.r} fill="var(--success, #3dd68c)" />
+      <circle cx={dot.cx} cy={dot.cy} r={dot.r} fill="var(--bg-surface)" />
     </svg>
   );
 }

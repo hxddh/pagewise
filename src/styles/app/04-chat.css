@@ -596,7 +596,8 @@ button.pages-read-chip:hover {
  * mark after them. Every cited sentence carries the span (remark-citations);
  * only one whose chip turned red is drawn.
  */
-.cite-claim:has(+ .cite-level-notFound) {
+.cite-claim:has(+ .cite-level-notFound),
+.cite-claim:has(+ .cite-tail > .cite-level-notFound:first-child) {
   text-decoration: underline dashed var(--danger);
   text-decoration-thickness: 1px;
   text-underline-offset: 3px;

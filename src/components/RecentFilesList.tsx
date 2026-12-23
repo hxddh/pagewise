@@ -85,15 +85,11 @@ function RecentFilesListInner({
       <div className="welcome-recents">
         <h3 className="welcome-recents-label">{t("sidebar.recent")}</h3>
         <div className="welcome-recent-grid">
-          {items.map((file) => {
-            const Icon = file.kind === "image" ? FileImage : FileText;
+          {items.map((file, i) => {
             const progress = progressSummary(file, t);
-            const subtitle =
-              progress.length > 0
-                ? `${progress.join(" · ")} · ${formatOpenedAt(file.openedAt, t)}`
-                : formatOpenedAt(file.openedAt, t);
+            const read = file.lastPage && file.totalPages ? file.lastPage / file.totalPages : 0;
             return (
-              // raw-button: a card — icon, name and meta in their own layout; Button would flatten it
+              // raw-button: a row — name, meta and progress in their own layout; Button would flatten it
               <button
                 key={file.path}
                 type="button"
@@ -102,11 +98,14 @@ function RecentFilesListInner({
                 title={file.path}
                 onClick={() => onOpen(file.path)}
               >
-                <Icon size={20} strokeWidth={1.5} className="welcome-recent-icon" />
-                <span className="welcome-recent-body">
-                  <span className="welcome-recent-name">{file.name}</span>
-                  <span className="welcome-recent-meta">{subtitle}</span>
-                </span>
+                <span className="welcome-recent-name">{file.name.replace(/\.[^.]+$/, "")}</span>
+                <span className="welcome-recent-when">{formatOpenedAt(file.openedAt, t)}</span>
+                <span className="welcome-recent-meta">{progress.join(" · ") || pathSummary(file.path)}</span>
+                {i === 0 && read > 0 && (
+                  <span className="welcome-recent-progress" aria-hidden>
+                    <span style={{ width: `${Math.round(read * 100)}%` }} />
+                  </span>
+                )}
               </button>
             );
           })}
