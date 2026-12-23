@@ -299,7 +299,8 @@ const reading = await p.evaluate(() => {
     columnWidth: column ? Math.round(column.getBoundingClientRect().width) : 0,
     bodySize: body ? px(getComputedStyle(body).fontSize) : 0,
     h2Size: h2 ? px(getComputedStyle(h2).fontSize) : 0,
-    cellPadding: td ? px(getComputedStyle(td).paddingLeft) : 0,
+    // Between columns: since 49.0 a table has no frame, so the first cell starts on the text's own edge.
+    cellPadding: td ? px(getComputedStyle(td).paddingRight) : 0,
     cellRule: td ? px(getComputedStyle(td).borderBottomWidth) : 0,
     actionSize: label ? px(getComputedStyle(label).fontSize) : 0,
     actionContrast: label ? ratio(toRgb(getComputedStyle(label).color), bgOf(label)) : 0,
