@@ -23,7 +23,8 @@ import { printDocument } from "./lib/print-document";
 import { useWorkbenchOverlays } from "./hooks/useWorkbenchOverlays";
 import { useWorkbenchPrefs } from "./hooks/useWorkbenchPrefs";
 import { openableRecentFiles } from "./lib/recent-files";
-import { Workspace } from "./lazy-panels";
+import { warmPanels, Workspace } from "./lazy-panels";
+import { warmPdfJs } from "./lib/pdf-loader";
 import { documentRuntime } from "./session/runtime";
 import { subscribeReclaimedSteer } from "./lib/agent-steering";
 import { focusReader, previewJumpToPage, registerRevealAction } from "./lib/preview-actions";
@@ -132,6 +133,12 @@ function AppContent() {
   }, [doc?.path]);
 
   // The window's title names the document (v34): the Window menu, the Dock and Mission Control read it.
+  // The document's code, once this window's first screen is drawn and not in its way (48.0).
+  useEffect(() => {
+    warmPdfJs();
+    warmPanels();
+  }, []);
+
   useEffect(() => syncWindowTitle(doc?.name ?? null), [doc?.name]);
 
   useEffect(() => {
