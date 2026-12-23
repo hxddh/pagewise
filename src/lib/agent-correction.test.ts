@@ -10,6 +10,10 @@ vi.mock("./doc-cache", async (orig) => {
   return { docCache: Object.assign(Object.create(actual.docCache), { get: () => ({ kind: "pdf", totalPages: 5, path: "/d.pdf" }) }) };
 });
 
+const moves = vi.hoisted(() => ({ byText: new Map<string, unknown[]>() }));
+vi.mock("./citation-moves", () => ({ citationMoves: async (_p: string, _n: number, text: string) => moves.byText.get(text) ?? [] }));
+
+import { takeCitationMoves } from "./citation-fixes";
 import { allowCorrectionReads, CORRECTION_READ_TOKENS, SYSTEM_INSTRUCTIONS } from "./agent";
 import { checkCitationsOnce } from "./pagewise-chat-transport";
 import { __resetRunSteeringForTests, correctionStepsGranted } from "./agent-steering";
@@ -51,6 +55,22 @@ describe("citation check across a run (v34)", () => {
     await hook({ text: 'Still $500.〔p3 "x"〕' });
     expect(queue).toHaveBeenCalledTimes(1);
     expect(verdict.calls).toBe(2);
+  });
+
+  it("puts a wrong page number right without asking the model (48.0)", async () => {
+    const move = { raw: '〔p9 "y"〕', fixed: '〔p3 "y"〕', page: 3 };
+    moves.byText = new Map([['Fee is $350.〔p9 "y"〕', [move]]]);
+    // What the check would say of the answer as written; it reads the one put right.
+    verdict.byText = new Map([['Fee is $350.〔p9 "y"〕', [{ raw: move.raw, why: "page out of range" }]]]);
+    const queue = vi.fn();
+    const hook = checkCitationsOnce({ queue }, "/d.pdf");
+    await hook({ text: 'Fee is $350.〔p9 "y"〕' });
+    expect(queue).not.toHaveBeenCalled();
+    expect(takeCitationMoves()).toEqual([move]);
+    // An earlier run's are not this one's.
+    await hook({ text: 'Fee is $350.〔p9 "y"〕 ' });
+    checkCitationsOnce({ queue }, "/d.pdf");
+    expect(takeCitationMoves()).toEqual([]);
   });
 
   it("skips tool steps and answers with no citations", async () => {

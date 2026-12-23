@@ -5,6 +5,7 @@ import { closeRunSteering, grantCorrectionSteps, noteRunNote, openRunSteering } 
 const CORRECTION_STEPS = 3;
 import type { Agent, ChatTransport, UIMessageChunk } from "ai";
 import { prepareHistoryForModel } from "./history-window";
+import { applyCitationMoves, noteCitationMoves, takeCitationMoves } from "./citation-fixes";
 import { setAgentRunAbortSignal, clearAgentRunAbortSignal, isTimeoutReason, noteRunTimedOut, consumeRunTimedOut } from "./agent-abort";
 import { consumePendingAgentContext } from "./agent-view-context";
 import { buildRuntimeContext } from "./agent-runtime-context";
@@ -208,12 +209,12 @@ export function checkCitationsOnce(
   path: string | null,
   abortSignal?: AbortSignal,
 ): (step: { text?: string; toolCalls?: ReadonlyArray<unknown> }) => Promise<void> {
+  takeCitationMoves(); // none of an earlier run's
   let citationsRepaired = false;
   let missingNudged = false;
   let lastChecked: string | undefined;
   return async (step) => {
     if (
-      (citationsRepaired && missingNudged) ||
       !path ||
       abortSignal?.aborted ||
       (step.toolCalls?.length ?? 0) > 0 ||
@@ -233,9 +234,19 @@ export function checkCitationsOnce(
       CITATION_MISSING_ID,
     } = await import("./run-citation-check");
     if (abortSignal?.aborted) return;
-    if (!citationsRepaired && step.text.includes("〔")) {
-      const totalPages = docCache.get(path)?.totalPages ?? 0;
-      const problems = await citationProblems(path, totalPages, step.text).catch(() => []);
+    const totalPages = docCache.get(path)?.totalPages ?? 0;
+    let answer = step.text;
+    // A quote that is right with its page number wrong is put right here, on every answer step, and
+    // costs the run nothing (48.0); what is still wrong after that goes to the model, once.
+    if (answer.includes("〔")) {
+      const { citationMoves } = await import("./citation-moves");
+      const moves = await citationMoves(path, totalPages, answer).catch(() => []);
+      if (abortSignal?.aborted) return;
+      noteCitationMoves(moves);
+      answer = applyCitationMoves(answer, moves);
+    }
+    if (!citationsRepaired && answer.includes("〔")) {
+      const problems = await citationProblems(path, totalPages, answer).catch(() => []);
       if (abortSignal?.aborted || citationsRepaired) return;
       if (problems.length > 0) {
         citationsRepaired = true;
@@ -247,7 +258,7 @@ export function checkCitationsOnce(
         return;
       }
     }
-    if (!missingNudged && !citationsRepaired && isUncitedFactualAnswer(step.text)) {
+    if (!missingNudged && !citationsRepaired && isUncitedFactualAnswer(answer)) {
       // Two-stage repair (42.0): nudging for missing citations does NOT burn
       // `citationsRepaired`, so newly added citations are still verified on the next step.
       missingNudged = true;

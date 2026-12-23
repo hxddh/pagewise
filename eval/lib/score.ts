@@ -66,7 +66,7 @@ export interface Score {
 }
 
 /** The document's extracted runs, handed to the app's own check as its pages. */
-const readFrom =
+export const readFrom =
   (doc: DumpDoc) =>
   async (_path: string, page: number): Promise<PageRuns> => {
     const items = doc.pages[page - 1]?.items ?? [];
