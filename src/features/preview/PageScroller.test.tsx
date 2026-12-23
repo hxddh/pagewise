@@ -419,3 +419,36 @@ describe("hot-reload (30.1)", () => {
     await waitFor(() => expect(measured.slice(before).flat()).toContain(1));
   });
 });
+
+describe("two pages side by side (48.0)", () => {
+  function Paired() {
+    const [page, setPage] = useState(3);
+    const [zoom, setZoom] = useState<number | "two-page">("two-page");
+    return (
+      <>
+        <output>{page}</output>
+        <PageScroller doc={doc(10)} page={page} onPageChange={setPage} zoom={zoom} quality="crisp" onPinchZoom={(z) => setZoom(z)} />
+      </>
+    );
+  }
+
+  it("keeps the whole of the next row mounted", async () => {
+    const { container } = render(<Paired />);
+    await frame();
+    const pages = mountedPages(container);
+    expect(pages).toContain(5);
+    expect(pages).toContain(6);
+    expect(pages).toContain(1);
+  });
+
+  it("zooms into the page under the fingers", async () => {
+    const { container } = render(<Paired />);
+    await frame();
+    const slot = container.querySelector('.pdf-page-slot[data-page="4"]')!;
+    act(() => {
+      fireEvent(slot, new WheelEvent("wheel", { ctrlKey: true, deltaY: -20, clientX: 600, clientY: 200, bubbles: true, cancelable: true }));
+    });
+    await frame();
+    expect(container.querySelector("output")!.textContent).toBe("4");
+  });
+});

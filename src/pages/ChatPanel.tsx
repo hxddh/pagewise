@@ -67,6 +67,11 @@ export interface ChatPanelProps {
     setTab: (tab: "chat" | "record") => void;
     /** Findings-store revision, so the record redraws when it changes. */
     revision: number;
+    /** A turn to show, from the record, the margin or search: held until the transcript has shown it. */
+    revealedTurn: { id: string; nonce: number } | null;
+    /** Switch to the transcript and point at one turn. */
+    revealTurn: (id: string) => void;
+    onTurnRevealed: () => void;
   };
   /** Turning to pages, from answers, from the record, and from the margin. */
   reveal: {
@@ -254,7 +259,7 @@ export const ChatPanel = memo(function ChatPanel(
     void send(queued.text, queued.opts);
   }, [composerDraft, settingsOpen, connection.hasApiKey, doc, send, setQueued]);
 
-  const record = useRecordBridge({ doc, messages: agent.messages.list, setTab: panel.setTab });
+  const record = useRecordBridge({ doc, messages: agent.messages.list });
 
   const handleRegenerate = useCallback(() => {
     void regenerate();
@@ -343,7 +348,7 @@ export const ChatPanel = memo(function ChatPanel(
                 onJumpToPage={(target) => reveal.onJumpToPage?.(target)}
                 onRevealFinding={reveal.onRevealFinding}
                 onSelectMark={reveal.onSelectMark}
-                onRevealMessage={record.revealMessage}
+                onRevealMessage={panel.revealTurn}
                 hasMessage={record.hasMessage}
                 onRunPrompt={doc ? runRecordPrompt : undefined}
                 // The whole send, its preparation included (47.1.0): Continue waits for it,
@@ -364,7 +369,8 @@ export const ChatPanel = memo(function ChatPanel(
               interactionBusy={interactionBusy}
               listRef={messagesRef}
               stickToBottomRef={stickToBottomRef}
-              reveal={record.revealTarget}
+              reveal={panel.revealedTurn}
+              onRevealed={panel.onTurnRevealed}
               canRegenerate={!!doc}
               onRegenerate={handleRegenerate}
               onKeep={doc ? record.keepClaim : undefined}

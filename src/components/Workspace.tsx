@@ -13,7 +13,7 @@ import { ChatPanel, PreviewPane } from "../lazy-panels";
 import { extractCitations, type Citation } from "../lib/citations";
 import { visibleText } from "../lib/conversation-search";
 import { useCitationChecks } from "../hooks/useCitationChecks";
-import { SearchScopeProvider, focusMessageRow } from "./SearchScope";
+import { SearchScopeProvider } from "./SearchScope";
 import { WorkspaceChromeProvider } from "./WorkspaceHeader";
 import { buildSmartStarters } from "../lib/smart-starters";
 import { marginReplyFor } from "../features/preview/margin-reply";
@@ -210,19 +210,18 @@ export function Workspace({
 
   // The one search's conversation half (⌘F): what to search, and how to bring
   // a hit in front of the reader.
+  const [revealedTurn, setRevealedTurn] = useState<{ id: string; nonce: number } | null>(null);
   const gotoMessage = useCallback(
     (id: string) => {
       setPanelTab("chat");
       setAssistantOpen(true, false);
-      // The panel mounts when it opens (v34), so the row may take a few frames to exist.
-      let tries = 0;
-      const find = () => {
-        if (!focusMessageRow(id) && (tries += 1) < 30) requestAnimationFrame(find);
-      };
-      requestAnimationFrame(find);
+      // Handed to the transcript (48.0), which draws the turn if it has not yet: looking for
+      // its row from here gave up on an older answer after thirty frames.
+      setRevealedTurn((prev) => ({ id, nonce: (prev?.nonce ?? 0) + 1 }));
     },
     [setAssistantOpen, setPanelTab],
   );
+  const turnRevealed = useCallback(() => setRevealedTurn(null), []);
   // Stabilize messages fed to the PDF column (`SearchScope` and `citationsByPage`)
   // while a stream is actively emitting tokens every few milliseconds, so
   // `PreviewPane`, `PageGutter`, and `DocumentSearch` never re-render per token.
@@ -427,7 +426,14 @@ export function Workspace({
                     session={{ loading, chatLoading: s.document.chatLoading }}
                     composerDraft={composerDraft}
                     onComposerDraftChange={onComposerDraftChange}
-                    panel={{ tab: panelTab, setTab: setPanelTab, revision: recordRevision }}
+                    panel={{
+                      tab: panelTab,
+                      setTab: setPanelTab,
+                      revision: recordRevision,
+                      revealedTurn,
+                      revealTurn: gotoMessage,
+                      onTurnRevealed: turnRevealed,
+                    }}
                     reveal={{
                       onJumpToPage: jumpToDocumentPage,
                       onRevealFinding: (id, target) => {

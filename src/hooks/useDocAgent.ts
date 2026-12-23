@@ -208,9 +208,10 @@ export function useDocAgent(chatId: string | null = null) {
       const timedOut = consumeRunTimedOut();
       if (timedOut) setSendError(Object.assign(new Error(tRef.current("agent.timedOut")), { i18nKey: "agent.timedOut" }));
       // The run's own citation corrections, moved onto the sentences they correct
-      // (38.0) — when the reader stopped it or a deadline did too (39.0), with a
+      // (38.0) — when the reader stopped it, a deadline, an error or the token limit did too (39.0, 48.0), with a
       // last line still being written dropped, not applied half-written.
       const finished = !isAbort && !timedOut;
+      const whole = finished && !isError && getPageWiseMetadata(message)?.finishReason !== "length";
       // Page numbers put right first (48.0): the corrections name the citations as they read then.
       const moves = takeCitationMoves();
       setMessagesRef.current?.((prev) =>
@@ -226,7 +227,7 @@ export function useDocAgent(chatId: string | null = null) {
             const placed = moves.length === 0
               ? (m.parts as Part[])
               : (m.parts as Part[]).map((p) => (p.type === "text" && p.text ? { ...p, text: applyCitationMoves(p.text, moves) } : p));
-            const fixed = fixCitations(placed, { finished });
+            const fixed = fixCitations(placed, { finished: whole });
             const touched = fixed.parts.length !== m.parts.length || fixed.parts.some((p, i) => p !== m.parts[i]);
             // What the model copied out of its instructions and tool results goes (48.0), after the
             // corrections are placed: what is kept, exported and sent back is what the reader saw.

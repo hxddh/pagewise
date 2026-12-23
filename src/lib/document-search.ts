@@ -159,7 +159,9 @@ export function foldWithMap(text: string): { folded: string; map: Int32Array } {
     ) {
       LINE_WRAP_HYPHEN_STICKY.lastIndex = i;
       const m = LINE_WRAP_HYPHEN_STICKY.exec(text);
-      if (m && i + m[0].length < len && /\p{L}/u.test(text[i + m[0].length]!)) {
+      // A capital after a space opens a word of its own: "Section A- Payment terms" (48.0).
+      const next = m ? text[i + m[0].length] ?? "" : "";
+      if (m && /\p{L}/u.test(next) && (/\n/.test(m[0]) || !/\p{Lu}/u.test(next))) {
         i += m[0].length;
         continue;
       }

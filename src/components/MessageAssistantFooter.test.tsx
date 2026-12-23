@@ -173,7 +173,7 @@ describe("keeping an answer, after turning away and back", () => {
   let bridge: RecordBridge | null = null;
   // The footer as the transcript mounts it: Keep wired to the record bridge.
   function Transcript({ text }: { text: string }) {
-    const record = useRecordBridge({ doc, messages: [], setTab: () => undefined });
+    const record = useRecordBridge({ doc, messages: []});
     bridge = record;
     return (
       <CitationContext.Provider value={{ path: PATH, totalPages: 10, onReveal: () => {} }}>

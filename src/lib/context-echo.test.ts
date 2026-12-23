@@ -53,3 +53,9 @@ describe("the app's own lines, copied into an answer (48.0)", () => {
     expect(stripEchoFromParts(clean, () => false)).toBe(clean);
   });
 });
+
+describe("an answer that reads like the document map (48.0)", () => {
+  it.each(["- Tables on pp. 3, 7", "- Figures on pp. 2-4", "- PDF annotations on p3: two notes"])("keeps %s", (line) => {
+    expect(stripContextEcho(line)).toBe(line);
+  });
+});

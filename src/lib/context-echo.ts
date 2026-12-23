@@ -14,13 +14,16 @@ const APP_LINE_RE = new RegExp(
     String.raw`Budget: usedTokens \d`,
     String.raw`Active document: ".*" \(\d+ pages?\)\.`,
     String.raw`Document map:\s*$`,
-    String.raw`- (?:Outline: +p\d+ |(?:Tables|Figures) on pp\. \d|Unindexed\/scan pp\. \d|(?:Reader marks|PDF annotations) on p\d+: |Annotated pp\. \d)`,
     String.raw`--- Page \d+(?: \([^\n]*\))? ---\s*$`,
     String.raw`Read the pages, then reply with one line per citation and nothing else:`,
   ]
     .map((p) => `^\\s*${p}`)
     .join("|"),
 );
+
+/** The document map's rows: the app's only under its heading. "- Tables on pp. 3, 7" alone answers "which pages have tables?". */
+const MAP_ROW_RE = /^\s*- (?:Outline: +p\d+ |(?:Tables|Figures) on pp\. \d|Unindexed\/scan pp\. \d|(?:Reader marks|PDF annotations) on p\d+: |Annotated pp\. \d)/;
+const MAP_HEAD_RE = /^\s*(?:Document map:\s*$|Active document: ")/;
 
 /** The marker's own example, copied out of an instruction instead of filled in. */
 const EXAMPLE_MARKER_RE = /〔pN "exact words from page N"〕/g;
@@ -31,7 +34,8 @@ const LOOSE_FIX_LINE_RE = /^\s*p\d+(?:-\d+)? → /;
 /** `text` without the app's own lines. `afterCheck`: it answers the citation check, so loose correction lines go too. */
 export function stripContextEcho(text: string, afterCheck = false): string {
   const lines = text.split("\n");
-  const kept = lines.filter((l) => !APP_LINE_RE.test(l) && !(afterCheck && LOOSE_FIX_LINE_RE.test(l)));
+  let underMap = false;
+  const kept = lines.filter((l) => !((underMap ||= MAP_HEAD_RE.test(l)) && MAP_ROW_RE.test(l)) && !APP_LINE_RE.test(l) && !(afterCheck && LOOSE_FIX_LINE_RE.test(l)));
   const out = kept.length === lines.length ? text : kept.join("\n").replace(/\n{3,}/g, "\n\n").trim();
   return out.includes("〔pN ") ? out.replace(EXAMPLE_MARKER_RE, "") : out;
 }

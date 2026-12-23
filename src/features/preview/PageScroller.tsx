@@ -13,6 +13,7 @@ import {
   layoutPages,
   offsetForPage,
   offsetForPageRect,
+  scrollLeftForBox,
   currentPageAtScroll,
   PAGE_GAP,
   scrollShiftForRelayout,
@@ -35,6 +36,9 @@ export interface SubPageScrollTarget {
   page: number;
   topFraction: number;
   heightFraction: number;
+  /** Across the page, where what is shown is narrower than it. */
+  leftFraction?: number;
+  widthFraction?: number;
   nonce: number;
   /** Restore exact viewport top offset (`topFraction`) instead of comfort-band framing. */
   exact?: boolean;
@@ -209,7 +213,7 @@ export function PageScroller({
   // The scale the gesture has asked for so far; read only while pinching —
   // otherwise the settled `scale` is the base.
   const latestPinchScaleRef = useRef(scale);
-  const pinchAnchorRef = useRef<{ x: number; y: number } | null>(null);
+  const pinchAnchorRef = useRef<{ x: number; y: number; page?: number } | null>(null);
   const zoomSubpixelYRef = useRef(0);
 
   useEffect(() => {
@@ -222,7 +226,7 @@ export function PageScroller({
   );
 
   const { first: visFirst, last: visLast } = visibleRange(layout, scrollTop, viewportHeight, 0);
-  const { first, last } = visibleRange(layout, scrollTop, viewportHeight, 1);
+  const { first, last } = visibleRange(layout, scrollTop, viewportHeight, paired ? 2 : 1);
 
   // Column width follows only the pages currently in view (40.0): a single wide
   // landscape page elsewhere in a portrait document must not expand the column
@@ -372,7 +376,9 @@ export function PageScroller({
     if (!(e.ctrlKey || e.metaKey) || !onPinchZoom) return;
     e.preventDefault();
     const rect = node.getBoundingClientRect();
+    const slot = e.target instanceof Element ? e.target.closest<HTMLElement>(".pdf-page-slot[data-page]") : null;
     pinchAnchorRef.current = {
+      page: Number(slot?.dataset.page) || undefined,
       x: Math.max(0, Math.min(node.clientWidth, e.clientX - rect.left)),
       y: Math.max(0, Math.min(node.clientHeight, e.clientY - rect.top)),
     };
@@ -448,7 +454,9 @@ export function PageScroller({
       const pointer = pinchAnchorRef.current;
       pinchAnchorRef.current = null;
       const anchorY = pointer ? pointer.y : 0;
-      const rawShift = scrollShiftForScale(prev.layout, layout, node.scrollTop + anchorY, 0, page);
+      // Of a pair, the page under the fingers, not the one the toolbar names (48.0).
+      const held = pointer?.page ?? page;
+      const rawShift = scrollShiftForScale(prev.layout, layout, node.scrollTop + anchorY, 0, held);
       const totalShift = rawShift + zoomSubpixelYRef.current;
       const wholeShift = Math.trunc(totalShift);
       zoomSubpixelYRef.current = totalShift - wholeShift;
@@ -481,7 +489,7 @@ export function PageScroller({
           selfScrollRef.current = false;
         });
       }
-      const next = currentPageAtScroll(layout, node.scrollTop, node.clientHeight, page);
+      const next = currentPageAtScroll(layout, node.scrollTop, node.clientHeight, held);
       // In fit-page mode, a scale change triggered solely by stepping onto a different-sized page
       // must not bounce `page` right back to `prev.page` and oscillate across the boundary (40.0).
       const fitPageStepBounce =
@@ -565,6 +573,19 @@ export function PageScroller({
         node.scrollTop,
       );
     }
+    let across: number | null = null;
+    if (scrollTarget.leftFraction !== undefined) {
+      const i = scrollTarget.page - 1;
+      const width = layout.widths[i] ?? 0;
+      const shift = layout.shifts[i] ?? 0;
+      const room = node.clientWidth - padLeft - padRight;
+      const column = Math.max(room, width + 2 * Math.abs(shift));
+      if (column > room) {
+        const left = padLeft + column / 2 + shift - width / 2 + scrollTarget.leftFraction * width;
+        across = scrollLeftForBox(left, (scrollTarget.widthFraction ?? 0) * width, node.clientWidth, node.scrollLeft);
+      }
+    }
+    if (across !== null) node.scrollLeft = across;
     if (desired === null) return;
     selfScrollRef.current = true;
     node.scrollTop = desired;
@@ -572,7 +593,7 @@ export function PageScroller({
     requestAnimationFrame(() => {
       selfScrollRef.current = false;
     });
-  }, [scrollTarget, layout]);
+  }, [scrollTarget, layout, padLeft, padRight]);
 
   const onScroll = useCallback(() => {
     const node = nodeRef.current;

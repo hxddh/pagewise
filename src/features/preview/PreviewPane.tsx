@@ -1,3 +1,4 @@
+import { frameAround } from "./page-layout";
 import { openUrl } from "@tauri-apps/plugin-opener";
 import { ConfirmDialog } from "../../components/overlays/ConfirmDialog";
 import { Activity, memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
@@ -342,6 +343,8 @@ function PreviewPaneInner({
         page: searchHit.page,
         topFraction: box.top,
         heightFraction: box.height,
+        leftFraction: box.left,
+        widthFraction: box.width,
         nonce: targetNonceRef.current,
       });
     },
@@ -354,14 +357,12 @@ function PreviewPaneInner({
     void getPageGeometry(doc.path, revealedCitation.page)
       .then((geometry) => {
         if (cancelled) return;
-        const boxes = revealedCitation.rects.map((r) => pdfRectToBox(r, geometry));
-        const top = Math.min(...boxes.map((b) => b.top));
-        const bottom = Math.max(...boxes.map((b) => b.top + b.height));
+        const frame = frameAround(revealedCitation.rects.map((r) => pdfRectToBox(r, geometry)));
+        if (!frame) return;
         targetNonceRef.current += 1;
         setScrollTarget({
           page: revealedCitation.page,
-          topFraction: top,
-          heightFraction: Math.max(0.02, bottom - top),
+          ...frame,
           nonce: targetNonceRef.current,
         });
       })
@@ -396,6 +397,8 @@ function PreviewPaneInner({
             page,
             topFraction: box.top,
             heightFraction: box.height,
+            leftFraction: box.left,
+            widthFraction: box.width,
             nonce: targetNonceRef.current,
           });
         }
@@ -406,22 +409,29 @@ function PreviewPaneInner({
     };
   }, [doc.path, page, selectedFindingId]);
 
+  // Once per selection (48.0): its page becoming current again, on the way back
+  // through the document, is reading and not another request to see the mark.
+  const revealedMarkRef = useRef<string | null>(null);
   useEffect(() => {
-    if (!selectedMarkId) return;
+    if (!selectedMarkId) {
+      revealedMarkRef.current = null;
+      return;
+    }
+    const key = `${doc.path}\0${selectedMarkId}`;
+    if (revealedMarkRef.current === key) return;
     const mark = getMarks(doc.path).find((m) => m.id === selectedMarkId);
     if (!mark || mark.page !== page || mark.rects.length === 0) return;
     let cancelled = false;
     void getPageGeometry(doc.path, mark.page)
       .then((geometry) => {
         if (cancelled) return;
-        const boxes = mark.rects.map((r) => topLeftRectToBox(r, geometry));
-        const top = Math.min(...boxes.map((b) => b.top));
-        const bottom = Math.max(...boxes.map((b) => b.top + b.height));
+        const frame = frameAround(mark.rects.map((r) => topLeftRectToBox(r, geometry)));
+        if (!frame) return;
+        revealedMarkRef.current = key;
         targetNonceRef.current += 1;
         setScrollTarget({
           page: mark.page,
-          topFraction: top,
-          heightFraction: Math.max(0.02, bottom - top),
+          ...frame,
           nonce: targetNonceRef.current,
         });
       })

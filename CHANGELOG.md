@@ -27,6 +27,11 @@ The v48 round: answers measured before they are changed, fewer wrong warnings, d
 ### Fixes
 - The defects found reviewing 47.1.0: search across line-end hyphens, restarting after an update only once your work is saved, a slow or unanswered name lookup no longer holding a model request, a refused address said plainly, the approval dialog in your language, a deleted key removed from the key file's backup, scale notes in continued tables, "Overridden" marks on negated clauses, and thumbnails that follow a rebuilt file.
 - A page whose drawing is interrupted is drawn again, instead of staying blank with its text layer live over it.
+- If the connection fails, or the model's length limit is reached, while an answer's citations are being corrected, the sentence being corrected stays as it was. It could be cut to its first word, or removed.
+- A model that writes its whole answer again when asked for corrections no longer leaves you two copies of it.
+- Coming back to the chat no longer returns you to an answer you had opened from the record earlier, and "Open in chat" reaches old answers in a long conversation.
+- Scrolling back past a note you had opened no longer pulls the page to it.
+- A search hit or citation near the page's edge is scrolled into view sideways too when you are zoomed in.
 
 ### Behind the scenes
 - The scorer for recorded answers reads citations with the app's own check. Its own copy had counted every citation as not found since 40.0. A scripted model with known answers now holds the scorer to account.

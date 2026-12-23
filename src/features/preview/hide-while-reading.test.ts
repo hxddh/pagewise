@@ -11,6 +11,10 @@ const scrollTo = (top: number) => {
   scroller.scrollTop = top;
   scroller.dispatchEvent(new Event("scroll"));
 };
+const wheelTo = (top: number) => {
+  scroller.dispatchEvent(new Event("wheel", { bubbles: true }));
+  scrollTo(top);
+};
 const point = (x: number, y: number) =>
   wrap.dispatchEvent(new MouseEvent("pointermove", { clientX: x, clientY: y, bubbles: true }));
 const away = () => bar.dataset.away === "true";
@@ -32,10 +36,10 @@ afterEach(() => {
 
 describe("the margin's ask bar while the reader scrolls (48.0)", () => {
   it("goes on the way down and is back once the scroll stops", () => {
-    scrollTo(160);
+    wheelTo(160);
     expect(away()).toBe(true);
     vi.advanceTimersByTime(500);
-    scrollTo(220);
+    wheelTo(220);
     vi.advanceTimersByTime(500);
     expect(away()).toBe(true);
     vi.advanceTimersByTime(300);
@@ -43,10 +47,10 @@ describe("the margin's ask bar while the reader scrolls (48.0)", () => {
   });
 
   it("is back at once on the way up, or when the pointer comes near", () => {
-    scrollTo(160);
-    scrollTo(120);
+    wheelTo(160);
+    wheelTo(120);
     expect(away()).toBe(false);
-    scrollTo(200);
+    wheelTo(200);
     point(100, 100);
     expect(away()).toBe(true);
     point(500, 740);
@@ -55,17 +59,26 @@ describe("the margin's ask bar while the reader scrolls (48.0)", () => {
 
   it("stays while the pointer is on it or the caret is in it", () => {
     point(500, 820);
-    scrollTo(160);
+    wheelTo(160);
     expect(away()).toBe(false);
     point(100, 100);
     bar.querySelector("input")!.focus();
-    scrollTo(260);
+    wheelTo(260);
     expect(away()).toBe(false);
   });
 
   it("is shown again when it is let go of", () => {
-    scrollTo(160);
+    wheelTo(160);
     off();
+    expect(away()).toBe(false);
+  });
+
+  it("stays when something else moves the document: Next page, a citation, a search hit", () => {
+    scrollTo(900);
+    expect(away()).toBe(false);
+    wheelTo(960);
+    vi.advanceTimersByTime(1500);
+    scrollTo(2000);
     expect(away()).toBe(false);
   });
 });

@@ -1,5 +1,6 @@
 import { searchForAgent } from "../document/search";
 import { extractCitations, hasNotInDocumentMark } from "./citations";
+import { READ_ON_RE } from "./citation-fixes";
 import { docCache } from "./doc-cache";
 import { compressPageRanges } from "./page-ranges";
 import { saysNotInDocument } from "./run-citation-check";
@@ -10,11 +11,9 @@ import { saysNotInDocument } from "./run-citation-check";
  * tell which pages this run has seen, and its own search, given the reader's
  * question as asked, names the pages that answer it: in the evaluation's
  * documents the first three hold every page needed for 78 of 83 questions.
+ *
+ * Whether an answer gives up, or only says what it would read, and quotes nothing.
  */
-const READ_ON_RE =
-  /\b(?:let(?:'|’)?s|let me|i(?:'|’)ll|i will|we(?:'|’)ll|we will|i need to|we (?:would )?need to|you (?:might|would|may) need to)\s+(?:\w+\s+){0,3}?(?:read|search|look at|check|review)\b[^.\n]{0,60}\b(?:pages?|sections?|document)\b|(?:接下来|让我|我将|我会|我需要|需要)[^。\n]{0,12}(?:阅读|读取|查看|搜索|查阅)[^。\n]{0,20}(?:页|文档|章节)/i;
-
-/** Whether an answer gives up, or only says what it would read, and quotes nothing. */
 export function stopsShort(answer: string): boolean {
   if (extractCitations(answer).some((c) => c.quote)) return false;
   return hasNotInDocumentMark(answer) || saysNotInDocument(answer) || READ_ON_RE.test(answer);

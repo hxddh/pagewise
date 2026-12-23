@@ -469,3 +469,36 @@ export function offsetForPageRect(
   const desired = Math.round(boxTop - viewportHeight * 0.3);
   return Math.min(maxScroll, Math.max(0, desired));
 }
+
+/** The part of a page a reveal brings into view, as fractions of the page. */
+export interface PageFrame {
+  topFraction: number;
+  heightFraction: number;
+  leftFraction: number;
+  widthFraction: number;
+}
+
+/** The frame around `boxes` (one quote's lines, one mark's), `null` for none. */
+export function frameAround(
+  boxes: ReadonlyArray<{ left: number; top: number; width: number; height: number }>,
+): PageFrame | null {
+  if (boxes.length === 0) return null;
+  const top = Math.min(...boxes.map((b) => b.top));
+  const left = Math.min(...boxes.map((b) => b.left));
+  return {
+    topFraction: top,
+    heightFraction: Math.max(0.02, Math.max(...boxes.map((b) => b.top + b.height)) - top),
+    leftFraction: left,
+    widthFraction: Math.max(...boxes.map((b) => b.left + b.width)) - left,
+  };
+}
+
+/**
+ * The scrollLeft that shows `[left, left + width]` in a view `viewWidth` wide, or
+ * `null` when it is in view already (48.0): zoomed in, a search hit near the page's
+ * right edge was scrolled to and stayed off the screen.
+ */
+export function scrollLeftForBox(left: number, width: number, viewWidth: number, scrollLeft: number): number | null {
+  if (left >= scrollLeft && left + width <= scrollLeft + viewWidth) return null;
+  return Math.max(0, Math.round(width < viewWidth ? left - (viewWidth - width) / 2 : left - FRAME_PADDING));
+}

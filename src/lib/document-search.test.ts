@@ -71,3 +71,10 @@ describe("searchDocumentPages", () => {
   });
 });
 
+describe("a hyphen before a new word (48.0)", () => {
+  it("finds the word after it, and still joins a word cut at a line's end", () => {
+    expect(searchDocumentPages(pages("Section A- Payment terms"), "payment")).toHaveLength(1);
+    expect(searchDocumentPages(pages("the de- fendant said"), "defendant")).toHaveLength(1);
+    expect(searchDocumentPages(pages("the DE-\nFENDANT said"), "defendant")).toHaveLength(1);
+  });
+});

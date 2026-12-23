@@ -75,7 +75,7 @@ function setup(opts: {
     session: { loading: false, chatLoading: false },
     composerDraft: opts.composerDraft ?? "",
     onComposerDraftChange: vi.fn(),
-    panel: { tab: "record" as const, setTab: vi.fn(), revision: 0 },
+    panel: { tab: "record" as const, setTab: vi.fn(), revision: 0, revealedTurn: null, revealTurn: vi.fn(), onTurnRevealed: vi.fn() },
     reveal: {},
     scan: { count: 0 },
     onConfigureApi: vi.fn(),

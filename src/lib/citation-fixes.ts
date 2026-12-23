@@ -11,6 +11,10 @@ export const CITATION_MISSING_ID = `${CITATION_CHECK_ID}:missing`;
 /** Sent when an answer gave up with the question's pages unread (48.0): settles like the missing-citations note. */
 export const CITATION_UNREAD_ID = `${CITATION_MISSING_ID}:unread`;
 
+/** "Let me read pages 2 to 9": what the model would do next, not an answer. */
+export const READ_ON_RE =
+  /\b(?:let(?:'|’)?s|let me|i(?:'|’)ll|i will|we(?:'|’)ll|we will|i need to|we (?:would )?need to|you (?:might|would|may) need to)\s+(?:\w+\s+){0,3}?(?:read|search|look at|check|review)\b[^.\n]{0,60}\b(?:pages?|sections?|document)\b|(?:接下来|让我|我将|我会|我需要|需要)[^。\n]{0,12}(?:阅读|读取|查看|搜索|查阅)[^。\n]{0,20}(?:页|文档|章节)/i;
+
 /** Whether a steering message is the app's citation check rather than the reader's words. */
 export function isCitationCheckMessage(id: string): boolean {
   return id.startsWith(CITATION_CHECK_ID);
@@ -91,35 +95,47 @@ function fixCitationsAt<P extends { type: string; text?: string; id?: string }>(
   if (answerIdx.length === 0) return none;
   const answerChars = answerIdx.reduce((n, j) => n + parts[j]!.text!.length, 0);
 
+  // What answers the note: up to the reader's next words, which have a reply of their own, and
+  // after the last page read, since "let me read those" is not the answer (48.0).
+  const nextSaid = parts.findIndex((p, i) => i > at && p.type === "steering-message" && !(typeof p.id === "string" && isCitationCheckMessage(p.id)));
+  const replyEnd = nextSaid < 0 ? parts.length : nextSaid;
+  const lastTool = parts.map((p, i) => i > at && i < replyEnd && /^(?:tool-|dynamic-tool)/.test(p.type)).lastIndexOf(true);
+  const texts = parts.map((p, i) => (i > at && i < replyEnd && p.type === "text" && p.text ? i : -1)).filter((i) => i >= 0);
+  const idx = texts.filter((i) => i > lastTool);
+  const reply = { idx, before: texts.filter((i) => i <= lastTool), text: idx.map((i) => parts[i]!.text!).join("\n").trim() };
+  const without = (drop: readonly number[]) => parts.filter((_, i) => !drop.includes(i));
+
   // Missing-citations nudge: when the follow-up step produced a newly cited rewrite,
   // drop the prior uncited answer parts so the reader sees one clean cited answer (41.0).
   const steerPart = parts[at]!;
   if (typeof steerPart.id === "string" && isMissingCitationCheckMessage(steerPart.id)) {
-    const rewriteParts = parts.slice(at + 1).filter((p) => p.type === "text" && p.text);
-    const rewriteText = rewriteParts.map((p) => p.text!).join("\n").trim();
-    // A rewrite that says the document does not contain it (`〔—〕`) is a retraction the
-    // nudge asks for, not a duplicate: it replaces the unsupported answer too.
-    if (
-      finished &&
-      rewriteText.length >= 20 &&
-      // What it wrote once it had read the pages stands for "not in the document", quoted or not.
-      (steerPart.id.startsWith(CITATION_UNREAD_ID) || extractCitations(rewriteText).length > 0 || hasNotInDocumentMark(rewriteText))
-    ) {
-      const drop = new Set<number>(answerIdx);
-      return {
-        parts: parts.filter((_, i) => !drop.has(i)),
-        applied: 1,
-        deleted: 0,
-        answerChars,
-      };
-    }
+    if (!finished) return none;
+    const unread = steerPart.id.startsWith(CITATION_UNREAD_ID);
+    const cited = extractCitations(reply.text).length > 0;
+    const replaces =
+      cited ||
+      // A rewrite that says the document does not contain it (`〔—〕`) is a retraction the
+      // nudge asks for, not a duplicate: it replaces the unsupported answer too.
+      (reply.text.length >= 20 && hasNotInDocumentMark(reply.text)) ||
+      // What it wrote once it had read the pages stands for "not in the document", quoted or
+      // not — unless it only says what it will read next.
+      (unread && reply.text.length > 0 && !READ_ON_RE.test(reply.text));
+    if (replaces) return { parts: without([...answerIdx, ...reply.before]), applied: 1, deleted: 0, answerChars };
     // A rewrite that still quotes nothing, and retracts nothing, is the same answer a second
     // time (45.0: the reader saw both, one under the other). Keep the one they read first.
-    if (finished && rewriteText.length > 0) {
-      const drop = new Set(parts.map((p, i) => (i > at && p.type === "text" && p.text ? i : -1)).filter((i) => i >= 0));
-      return { parts: parts.filter((_, i) => !drop.has(i)), applied: 0, deleted: 0, answerChars };
+    if (reply.idx.length + reply.before.length > 0) {
+      return { parts: without([...reply.idx, ...reply.before]), applied: 0, deleted: 0, answerChars };
     }
     return none;
+  }
+
+  // Asked for one line per citation, some models write the whole answer again (48.0): the reader
+  // saw it twice. The new one stands where it keeps at least half the first one's sentences.
+  if (finished && !reply.text.split("\n").some((l) => FIX_LINE.test(l)) && extractCitations(reply.text).length > 0) {
+    const first = answerIdx.map((i) => parts[i]!.text!).join("\n").trim();
+    if (reply.text === first) return { parts: without(reply.idx), applied: 0, deleted: 0, answerChars };
+    const said = first.split(/(?<=[。！？!?])|(?<=\.)\s+|\n+/).map((x) => x.trim()).filter((x) => x.length > 5);
+    if (said.length > 1 && said.filter((x) => reply.text.includes(x)).length * 2 >= said.length) return { parts: without([...answerIdx, ...reply.before]), applied: 1, deleted: 0, answerChars };
   }
 
   let applied = 0;

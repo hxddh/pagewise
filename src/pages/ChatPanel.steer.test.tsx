@@ -88,7 +88,7 @@ function setup(opts: SetupOptions = {}) {
     session: { loading: false, chatLoading: false },
     composerDraft: opts.composerDraft ?? "page 40, not 4",
     onComposerDraftChange: onDraftChange,
-    panel: { tab: "chat" as const, setTab: vi.fn(), revision: 0 },
+    panel: { tab: "chat" as const, setTab: vi.fn(), revision: 0, revealedTurn: null, revealTurn: vi.fn(), onTurnRevealed: vi.fn() },
     reveal: {},
     scan: { count: 0 },
     onConfigureApi: opts.onConfigureApi ?? vi.fn(),

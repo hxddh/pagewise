@@ -439,10 +439,12 @@ function clauseNegationMismatch(claim: string, passage: string, quote: string | 
   if (!m) return subjectProhibitionMismatch(claim, safe);
   if (claimKeepsProhibition(claim)) return [];
   // "must not exceed 16 bar" is "16 bar is the highest" (v48).
-  if (/exceed|above|over|more\s+than|超过|高于/i.test(safe.slice(m.index)) && /\b(?:highest|maximum|max|most|limit|cap|ceiling)\b|最高|最多|最大|上限/i.test(claim)) return [];
+  if (/\b(?:exceed(?:s|ed|ing)?|above|over|more\s+than)\b|超过|高于/i.test(safe.slice(m.index)) && /\b(?:highest|maximum|max|most|limit|cap|ceiling)\b|最高|最多|最大|上限/i.test(claim)) return [];
   // About something else in the clause: "three years' rent comes to…" beside 不得转租 (v48).
+  // Not a claim that allows something: "may subcontract 50%" over "shall not sublet 50%" (48.0).
+  const allows = /\b(?:may|can|could|allowed|permitted|entitled|free)\b|可以|可(?!能)|允许|有权/i.test(claim);
   const verbs = prohibitedVerbs(safe, m.index);
-  if (/\d/.test(claim) && verbs.length > 0 && !claimStatesVerb(claim, verbs)) return [];
+  if (!allows && /\d/.test(claim) && verbs.length > 0 && !claimStatesVerb(claim, verbs)) return [];
   if (restatesTiming(safe.slice(m.index), claim)) return [];
   // A named exception ("except to an Affiliate", 除外) is not judged, as in the subject check (v44).
   if (PROHIBITION_EXCEPTION_RE.test(safe.slice(m.index))) return [];

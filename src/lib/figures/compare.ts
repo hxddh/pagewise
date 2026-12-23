@@ -195,6 +195,11 @@ const SUPPOSED_CASE_RE = /(?:如果|假如|假设|若|例如|比如|\b(?:if|supp
  */
 const CALCULATES_RE =
   /\b(?:total(?:s|led|ling|ing)?|combined|together|altogether|in\s+all|sum|works?\s+out|comes?\s+to|came\s+to|adds?\s+up|means\s+(?:about|that)|implie[sd]|equivalent|equals?|would|averag(?:e|es|ed|ing)|annuali[sz]e[sd]?|(?:more|fewer|less|higher|lower|longer|shorter|larger|smaller)\s+than|difference|gap|times\s+(?:as|the)|fold|on\s+top\s+of|over\s+the\s+(?:full\s+)?(?:term|year|period))\b|合计|总计|共计|总共|一共|总额|总量|相当于|折合|推算|倒推|推知|算下来|下来|平均|相差|差额|高出|多出|累计|倍|中间值|中点|即(?:大约|约)|比[^，。；]*?[多少高低快慢长短大小重轻]|[多少高低]\d|少收|多收|\b(?:midpoint|span)\b|^\s*(?:如果|假如|若|if\b)/i;
+/** Whether the claim works something out. A word the passage has too is a name, not a sum: "8% of the total price" of its "5% of the total price". */
+const calculates = (text: string, passage: string) => {
+  const said = passage.toLowerCase();
+  return [...text.matchAll(new RegExp(CALCULATES_RE, "gi"))].some((m) => !said.includes(m[0].trim().toLowerCase()));
+};
 const digitsOf = (q: Quantity) => (/\d[\d,]*(?:\.\d+)?/.exec(q.text)?.[0] ?? String(Math.abs(q.value))).replace(/,/g, "").replace(/^0\.0*|\./g, "").replace(/0+$/, "");
 /** The same digits in another unit or scale: "$4.2 million" of $4.2 billion is a slip, not a sum. */
 const sameDigits = (q: Quantity, ctx: readonly Quantity[]) => {
@@ -228,7 +233,7 @@ export function judgeFigures(claim: string, context: string): FigureVerdict {
   const read = quantities(full, { implicit: true });
   const ctx = [...read, ...bannerFigures(full, read)];
   for (const q of missing) {
-    const open = !ctx.some((c) => statedIn(q, [c])) && ((!hasRival(q, ctx) && !changeMisworked(q, text, read, prepareText(full))) || prefixed(q, ctx, full) || workable(q, text, ctx, prepareText(full)) || (CALCULATES_RE.test(text) && !sameDigits(q, ctx)));
+    const open = !ctx.some((c) => statedIn(q, [c])) && ((!hasRival(q, ctx) && !changeMisworked(q, text, read, prepareText(full))) || prefixed(q, ctx, full) || workable(q, text, ctx, prepareText(full)) || (calculates(text, full) && !sameDigits(q, ctx)));
     (open ? verdict.unsettled : verdict.contradicted).push(q);
   }
   return verdict;

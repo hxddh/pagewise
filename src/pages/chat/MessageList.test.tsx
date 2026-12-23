@@ -147,3 +147,17 @@ describe("a reveal is done once (#242)", () => {
     expect(scroll).toHaveBeenCalledTimes(1);
   });
 });
+
+describe("a reveal in a list drawn again (48.0)", () => {
+  it("says when the turn has been shown, and draws every turn before it goes there", async () => {
+    const onRevealed = vi.fn();
+    const messages = Array.from({ length: 40 }, (_, i) => user(`u${i + 1}`));
+    let drawnThen = 0;
+    const { view } = setup({ messages, reveal: { id: "u38", nonce: 1 }, onRevealed });
+    Element.prototype.scrollIntoView = vi.fn(() => {
+      drawnThen = view.container.querySelectorAll(".message").length;
+    });
+    await vi.waitFor(() => expect(onRevealed).toHaveBeenCalledTimes(1));
+    expect(drawnThen).toBe(40);
+  });
+});
