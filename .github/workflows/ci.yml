@@ -6,6 +6,12 @@ on:
   pull_request:
     branches: [main]
 
+# A push to a pull request replaces the run before it: on 2026-12-23 seven outdated runs of one
+# branch held seven places in the macOS queue, ahead of main's. Every commit of main keeps its run.
+concurrency:
+  group: ci-${{ github.event_name == 'pull_request' && github.ref || github.sha }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
 permissions:
   contents: read
 

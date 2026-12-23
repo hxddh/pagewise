@@ -27,4 +27,14 @@ describe("a stated figure, said of something else (49.0)", () => {
     expect(of("疗效优于对照组，达到91.4%。", p)).toBe(false);
     expect(of("The control group reached 91.4%.", p)).toBe(false);
   });
+
+  it("is left alone where either figure is a bound, an estimate or denied (Codex on #261)", () => {
+    const p = "The adult control group had a 20% response. The pediatric treatment group had a 12% response.";
+    expect(of("The adult control group had a 12% response.", p)).toBe(true);
+    for (const bound of ["at least a", "more than a", "a ≥", "no less than a", "not a", "about a"])
+      expect(of(`The adult control group had ${bound} 12% response.`, p)).toBe(false);
+    expect(of("The adult control group had a 12% response.", "The adult control group had at least a 10% response. The pediatric treatment group had a 12% response.")).toBe(false);
+    expect(of("成人对照组有效率至少为12%。", "成人对照组有效率为20%。儿童治疗组有效率为12%。")).toBe(false);
+    expect(of("成人对照组有效率为12%。", "成人对照组有效率为20%。儿童治疗组有效率为12%。")).toBe(true);
+  });
 });

@@ -21,6 +21,9 @@ const STOP = new Set(
 /** Words of a comparison: the other thing is named because it is compared with. */
 const COMPARES_RE =
   /\b(?:than|versus|vs|against|compared|relative|while|whereas|between|both|respectively|either|exceed\w*|above|below|beyond|over|difference|gap|combined|together|sum|total\w*|times|twice|half|out\s+of|from|average\w*|if)\b|比|较|于(?!\d|\s*(?:19|20))|分别|之间|相差|合计|共计|总计|累计|倍|以上|以下|从|由|平均|均|如果|若|都|两/i;
+/** Not one exact figure: "at least 12%" is borne out by another's 20%, and "not 12%" by anything. */
+const OPEN_RE =
+  /[≥≤<>~～]|\b(?:at\s+(?:least|most)|up\s+to|under|fewer|less|more|max\w*|min\w*|no|not|never|without|cannot|neither|nor|about|around|roughly|approximately|nearly|almost|some)\b|n['’]t\b|至少|至多|最多|最少|最高|最低|不|未|没有|超过|超出|大约|约(?!定|束)|近(?!期|年)|左右|上下/i;
 /** Which way it went is the movement check's to read, and names nothing. */
 const MOVES_RE = new RegExp(`\\b(?:${UP_WORDS}|${DOWN_WORDS}|${NEUTRAL_CHANGE})\\b|${UP_ZH}|${DOWN_ZH}|继续|进一步|其中|已满|不满`, "gi");
 /** The same, in another clause of the claim: "better than control, at 91.4%". */
@@ -70,7 +73,7 @@ export function misattributed(rawClaim: string, rawContext: string, statedIn: St
     const at = ctx.filter((c) => statedIn(q, [c]));
     if (at.length === 0) return [];
     const mine = around(claim, q);
-    if (COMPARES_RE.test(mine.text)) return [];
+    if (COMPARES_RE.test(mine.text) || OPEN_RE.test(mine.text)) return [];
     const role = movementOf(claim, q).role;
     const own = at.map((c) => around(context, c));
     const others = ctx.filter((c) => !at.includes(c) && alike(c, q) && (q.kind !== "" || q.dimension !== null || measure(context, c) === measure(claim, q)) && !statedIn(q, [c]) && (movementOf(context, c).role === "change") === (role === "change"));
@@ -80,6 +83,7 @@ export function misattributed(rawClaim: string, rawContext: string, statedIn: St
     const said = names(claim);
     for (const o of others) {
       const theirs = around(context, o);
+      if (OPEN_RE.test(theirs.text)) continue;
       const onlyTheirs = [...theirs.names].filter((w) => !own.some((x) => x.names.has(w)));
       const onlyMine = [...new Set(own.flatMap((x) => [...x.names]))].filter((w) => !theirs.names.has(w));
       // "… and 48.3%", "in 2024 it reached …": the thing is named earlier, so nothing here says whose it is.
