@@ -122,7 +122,7 @@ function AppContent() {
   const setAssistantOpen = s.assistant.setOpen;
   const agent = s.assistant.agent;
   const conn = s.assistant.connection;
-  const agentBusy = agent.run.isBusy();
+  const agentBusy = agent.run.busy;
   const loading = s.document.phase === "switching";
 
   useEffect(() => {
@@ -477,7 +477,7 @@ function AppContent() {
   }, [doc, s.assistant, panelTab]);
 
   return (
-    <div className="app v3">
+    <div className="app">
       {(paletteOpen || paletteEverOpened) && (
         <Suspense fallback={null}>
           <CommandPalette
@@ -609,7 +609,7 @@ function AppContent() {
               overlays.closeLibrary();
               s.library.openFileDialog();
             }}
-            onOpenRecent={(path, targetPage) => void s.library.openPath(path, targetPage)}
+            onOpenRecent={s.library.openPath}
             onRemoveRecent={(path) => void s.library.removeRecent(path)}
           />
         </Suspense>

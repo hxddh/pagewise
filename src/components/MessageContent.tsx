@@ -155,7 +155,7 @@ function ToolStepsBlock({
                   // raw-button: an inline affordance inside a step line — text with a target, not a control
                   <button
                     type="button"
-                    className="tool-step-link"
+                    className="text-action tool-step-link"
                     onClick={() => onJump(page)}
                     title={t("preview.pageTitle", { page })}
                   >
@@ -271,13 +271,13 @@ export function VerificationCard({ items, index, onIndex }: { items: VerifyItem[
           {safeIdx + 1} / {items.length} · p.{targetPage}
         </span>
         {level !== "none" && (
-          <span className={`verify-strip-badge verify-strip-badge-${level}`}>{t(`level.${level}`)}</span>
+          <span className={`tone-${level}`}>{t(`level.${level}`)}</span>
         )}
         <div className="verify-strip-arrows">
           {/* raw-button: compact stepper arrows inside the verification strip */}
           <button
             type="button"
-            className="verify-strip-btn"
+            className="chip verify-strip-btn"
             aria-label={t("cite.verifyPrev")}
             onClick={() => step(-1)}
           >
@@ -286,7 +286,7 @@ export function VerificationCard({ items, index, onIndex }: { items: VerifyItem[
           {/* raw-button: compact stepper arrows inside the verification strip */}
           <button
             type="button"
-            className="verify-strip-btn"
+            className="chip verify-strip-btn"
             aria-label={t("cite.verifyNext")}
             onClick={() => step(1)}
           >
@@ -322,7 +322,7 @@ function VerificationStrip({ markdownText }: { markdownText: string }) {
   return (
     <div className="verify-strip">
       {/* raw-button: compact inline toggle bar inside an answer */}
-      <button type="button" className="verify-strip-toggle" aria-expanded={verify.open} onClick={verify.toggle}>
+      <button type="button" className="chip verify-strip-toggle" aria-expanded={verify.open} onClick={verify.toggle}>
         <ShieldCheck size={12} aria-hidden />
         <span>{t("cite.verifyStrip", { count: items.length })}</span>
       </button>
@@ -350,14 +350,14 @@ function PagesReadTrail({ pages }: { pages: number[] }) {
           <button
             key={p}
             type="button"
-            className="pages-read-chip"
+            className="chip pages-read-chip"
             onClick={() => onJump(p)}
             title={t("preview.pageTitle", { page: p })}
           >
             {p}
           </button>
         ) : (
-          <span key={p} className="pages-read-chip">
+          <span key={p} className="chip pages-read-chip">
             {p}
           </span>
         ),

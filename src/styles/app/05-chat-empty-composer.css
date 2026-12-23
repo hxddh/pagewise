@@ -15,18 +15,28 @@
 
 .empty-lead {
   margin: 0 0 var(--space-md);
-  font-size: var(--text-md);
-  font-weight: 500;
+  font-size: var(--text-lg);
+  font-weight: 600;
   color: var(--text);
 }
 
 /* Composer */
 
 .composer {
-  border-top: 1px solid var(--border-subtle);
-  padding: var(--space-md) var(--space-lg) var(--space-lg);
-  background: var(--bg-surface);
+  padding: 0;
+  background: var(--bg-elevated);
   flex-shrink: 0;
+  position: relative;
+  margin: 0 var(--space-xl) var(--space-xl);
+  border: 1px solid var(--border);
+  border-radius: var(--space-xl);
+  box-shadow: var(--shadow-sm);
+  transition: border-color var(--transition-fast), box-shadow var(--transition-fast);
+}
+
+.composer:focus-within {
+  border-color: var(--border-strong);
+  box-shadow: var(--shadow-md);
 }
 
 .composer textarea {
@@ -34,21 +44,47 @@
   resize: none;
   overflow-y: auto;
   max-height: 200px;
+  display: block;
+  height: 48px;
+  min-height: 48px;
+  padding: 14px 52px 14px var(--space-xl);
+  border: 0;
+  background: none;
+  line-height: 20px;
 }
 
 .composer-footer {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  margin-top: var(--space-md);
-  gap: var(--space-md);
+  position: absolute;
+  right: 9px;
+  bottom: 9px;
+}
+
+.composer:has(.composer-hint) {
+  margin-bottom: 28px;
 }
 
 .composer-hint {
-  /* Said once, and at a readable contrast while it is said: 11px/3.96:1 was
-     the old permanent line (see `onboarding-hints.ts`). */
-  font-size: var(--text-sm);
-  color: var(--text-secondary);
+  position: absolute;
+  top: calc(100% + 4px);
+  left: 0;
+  right: 0;
+  font-size: var(--text-xs);
+  line-height: var(--space-xl);
+  text-align: center;
+  color: var(--text-muted);
 }
 
 /* Buttons */
+
+/* focus-exception: the field around it answers focus; a ring inside a rounded field reads as a second box. */
+.composer textarea:focus-visible {
+  outline: none;
+}
+
+/* The round send button of the one question field, in the panel and over the page. */
+.ask-send{width:30px;height:30px;border-radius:50%;}
+.ask-send:disabled {
+  background: var(--bg-hover);
+  color: var(--text-muted);
+  opacity: 1;
+}

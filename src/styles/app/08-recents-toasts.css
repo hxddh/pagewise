@@ -26,7 +26,7 @@
 .loading-message {
   margin: 0 0 var(--space-md);
   font-size: var(--text-base);
-  color: var(--text-secondary);
+  color: var(--text);
 }
 
 .loading-bar-track {
@@ -56,25 +56,6 @@
  * Bottom left (16.0; beside the rail until it went in v34). At the top right a toast sat over the
  * assistant panel's own buttons — the moment a document opened, "Opened
  * paper.pdf" covered Collapse and More.
- */
-.toast-viewport {
-  position: fixed;
-  bottom: 16px;
-  left: var(--space-xl);
-  z-index: var(--z-toast);
-  display: flex;
-  flex-direction: column-reverse;
-  gap: var(--space-md);
-  align-items: flex-start;
-  pointer-events: none;
-  max-width: min(360px, calc(100vw - 32px));
-}
-
-/*
- * The corner and the stack. What a toast *is* — its surface, its tone and the
- * × — is `StatusLine`, the same component the banner and the chat's own lines
- * come from. (The entry animation moved with it: `toastIn` is defined in
- * ui.css, where the rule that uses it lives.)
  */
 .toast-viewport {
   position: fixed;

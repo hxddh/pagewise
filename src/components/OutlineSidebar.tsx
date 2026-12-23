@@ -61,7 +61,10 @@ export const OutlineSidebar = memo(function OutlineSidebar({
   // on every render, and a page turn wiped what the reader had opened or closed.
   const outlineKey = useMemo(() => outline.map((h) => `${h.level}\u0001${h.page}\u0001${h.title}`).join("\u0002"), [outline]);
   useEffect(() => setOverrides(new Map()), [outlineKey]);
-  const rows = useMemo(() => visibleOutlineRows(tree, active, overrides), [tree, active, overrides]);
+  const rows = useMemo(() => {
+    const here = outline.flatMap((h, i) => (h.page === outline[active]?.page ? [i] : []));
+    return visibleOutlineRows(tree, here, overrides);
+  }, [outline, tree, active, overrides]);
   const isOpen = useCallback(
     (i: number) => rows.open.has(i),
     [rows],

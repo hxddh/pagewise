@@ -424,5 +424,5 @@ export function workable(q: Quantity, claimText: string, ctx: readonly Quantity[
     if (Math.abs(x - target) <= tolerance * 1.000001) hit = true;
     if (x >= target / 2 && x <= target * 2) chance += Math.min(1, (Math.max(tolerance, Math.min(step / 2, 0.025 * target)) * 2) / (1.5 * target));
   }
-  return hit && chance <= (says ? 0.5 : 0.1);
+  return hit && chance <= (says ? 0.5 : 0.2);
 }

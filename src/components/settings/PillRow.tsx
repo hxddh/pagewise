@@ -21,16 +21,19 @@ export function PillRow<T extends string>({
   note?: ReactNode;
 }) {
   return (
-    <div className="settings-pill-row">
-      <span className="settings-pill-row-label">{label}</span>
-      {hint && <span className="settings-row-hint">{hint}</span>}
-      <div className="settings-pill-group" role="group" aria-label={label}>
+    <div className="settings-row">
+      <div>
+        <span className="settings-row-title">{label}</span>
+        {hint && <span className="settings-row-hint">{hint}</span>}
+        {note}
+      </div>
+      <div className="segmented" role="group" aria-label={label}>
         {options.map((opt) => (
           // raw-button: a segment of a segmented control; the group is the control, not each pill
           <button
             key={opt.id}
             type="button"
-            className={`settings-pill ${value === opt.id ? "active" : ""}`}
+            className={`segment ${value === opt.id ? "active" : ""}`}
             onClick={() => onChange(opt.id)}
             aria-pressed={value === opt.id}
           >
@@ -38,7 +41,6 @@ export function PillRow<T extends string>({
           </button>
         ))}
       </div>
-      {note}
     </div>
   );
 }

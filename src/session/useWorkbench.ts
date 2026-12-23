@@ -72,7 +72,7 @@ export interface Workbench {
     recentFiles: RecentFile[];
     openFileDialog: () => void;
     openSample: () => void;
-    openPath: (path: string, targetPage?: number) => void;
+    openPath: (path: string) => void;
     removeRecent: (path: string) => Promise<void>;
   };
   assistant: {
@@ -898,20 +898,7 @@ export function useWorkbench(): Workbench {
     void invokeCmd("set_window_document", { path: windowPath }).catch(() => {});
   }, [windowPath]);
 
-  const openPath = useCallback(
-    (path: string, targetPage?: number) => {
-      if (targetPage && targetPage >= 1 && !loadingRef.current && documentRef.current?.path === path) {
-        setPreviewPage(Math.min(targetPage, Math.max(1, documentRef.current.totalPages)));
-        return;
-      }
-      void switchDocument(path).then(() => {
-        if (targetPage && targetPage >= 1 && documentRef.current?.path === path) {
-          setPreviewPage(Math.min(targetPage, Math.max(1, documentRef.current.totalPages)));
-        }
-      });
-    },
-    [switchDocument],
-  );
+  const openPath = useCallback((path: string) => void switchDocument(path), [switchDocument]);
 
   const openSample = useCallback(() => {
     if (loadingRef.current) return;

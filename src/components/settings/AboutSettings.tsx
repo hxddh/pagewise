@@ -49,7 +49,7 @@ export function AboutSettings() {
 
   return (
     <div className="settings-page">
-      <h3 className="settings-page-title">{t("settings.about")}</h3>
+      <h3 className="sr-only">{t("settings.about")}</h3>
 
       <section className="settings-card">
         <div className="about-brand-row">

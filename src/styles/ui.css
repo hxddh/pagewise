@@ -13,7 +13,7 @@
   justify-content: center;
   gap: var(--space-xs);
   font: inherit;
-  font-size: var(--text-sm);
+  font-size: var(--text-base);
   font-weight: 500;
   line-height: 1;
   white-space: nowrap;
@@ -27,7 +27,8 @@
     filter var(--transition-fast);
 }
 
-.ui-btn:disabled {
+.ui-btn:disabled,
+.ui-input:disabled {
   opacity: 0.5;
   cursor: default;
 }
@@ -43,7 +44,7 @@
 .ui-btn--sm {
   height: 24px;
   padding: 0 var(--space-md);
-  font-size: var(--text-xs);
+  font-size: var(--text-sm);
 }
 
 .ui-btn--md {
@@ -52,9 +53,8 @@
 }
 
 .ui-btn--lg {
-  height: 34px;
+  height: 36px;
   padding: 0 var(--space-xl);
-  font-size: var(--text-base);
 }
 
 .ui-btn--icon {
@@ -86,12 +86,11 @@
 .ui-btn--secondary {
   background: var(--bg-elevated);
   border-color: var(--border);
-  color: var(--text-secondary);
+  color: var(--text);
 }
 
 .ui-btn--secondary:hover:not(:disabled) {
-  border-color: var(--border-strong);
-  color: var(--text);
+  background: color-mix(in srgb, var(--text) 5%, var(--bg-elevated));
 }
 
 .ui-btn--ghost {
@@ -109,7 +108,7 @@
   padding: 0;
   background: none;
   border: none;
-  color: var(--accent-text);
+  color: inherit;
   /*
    * Underlined on hover and focus, not at rest. A permanently underlined
    * accent-coloured string reads as an unstyled browser link, and both places
@@ -119,14 +118,15 @@
    * Focus keeps the underline because a focus ring alone is not enough to tell
    * a keyboard user which of several controls is a link.
    */
-  text-decoration: none;
+  text-decoration: underline;
   text-underline-offset: 2px;
+  text-decoration-color: var(--border-strong);
 }
 
 .ui-btn--link:hover:not(:disabled),
 .ui-btn--link:focus-visible:not(:disabled) {
-  color: var(--accent-text);
-  text-decoration: underline;
+  color: var(--text);
+  text-decoration-color: currentColor;
 }
 
 /* Inputs ----------------------------------------------------------------- */
@@ -135,7 +135,7 @@
   width: 100%;
   border: 1px solid var(--border);
   border-radius: var(--radius);
-  background: var(--bg-base);
+  background: var(--bg-elevated);
   color: var(--text);
   font: inherit;
   font-size: var(--text-base);
@@ -149,20 +149,14 @@
 }
 
 .ui-input:focus-visible {
-  outline: 2px solid var(--accent);
+  outline: 3px solid color-mix(in srgb, var(--accent) 35%, transparent);
   outline-offset: 0;
-  border-color: transparent;
-}
-
-.ui-input:disabled {
-  opacity: 0.5;
-  cursor: default;
+  border-color: var(--accent);
 }
 
 .ui-input--sm {
-  height: 26px;
+  height: 28px;
   padding: 0 var(--space-md);
-  font-size: var(--text-sm);
 }
 
 .ui-input--md {
@@ -220,47 +214,11 @@
 /* Panels ----------------------------------------------------------------- */
 
 /*
- * What is a panel, and what only looks like one.
- *
- * 7.2 converted the obvious cases and left 33 rules still declaring their own
- * background and radius, which reads like unfinished work. It mostly isn't.
- * Going through them one at a time, almost none should become a <Panel>:
- *
- *   controls        .ui-input, .toolbar-page-input, .settings-select-trigger,
- *                   .settings-pill-group, .settings-row-toggle checkbox,
- *                   .loading-bar-track, .thumb-canvas
- *                   — an input or a track, not a surface. They belong to the
- *                     Button/Input family and are already converged there.
- *
- *   card-shaped     .thumb-item, .welcome-recent-card
- *   buttons         — these are <button> elements. Panel renders a div, so
- *                     converting them would cost the semantics and the keyboard
- *                     behaviour to gain a background.
- *
- *   <details>       .tool-fold — same reason: a disclosure element, not a div.
- *
- *   text marks      .markdown code / pre, .tool-debug pre, .provider-endpoint
- *                   code, the three kbd rules — type-level, sized in ch and em.
- *
- *   chips           .tool-chip, .pages-read-chip, .chip, .empty-example-chip —
- *                   inline tokens; their background is a state colour, not a
- *                   surface.
- *
- *   a bubble        .message.user — a speech bubble reads as a bubble, not a
- *                   card; giving it the panel border makes it a card.
- *
- *   deliberate      .anchored-popover — one shared definition covering five
- *                   popovers, with a mutation-checked test guarding the
- *                   transparency regression that shipped in 6.0.0. Moving its
- *                   surface into JSX moves that guarantee out of the test's
- *                   sight. See scripts/critical-css.test.mjs.
- *
- * Five rules in that list turned out to be dead — .agent-dock-preview,
- * .loading-toast, .provider-card, .zoom-menu, .zoom-menu-anchor had no call
- * site left anywhere — and were removed rather than converted.
- *
- * The point of writing this down is that the next person does not have to make
- * these calls again, and does not read the count as a to-do list.
+ * What is a panel, and what only looks like one. A <Panel> is a surface that
+ * holds other things. An input, a track, a chip, a code block, a <details>
+ * and a card that is itself a <button> are not: each keeps its own element
+ * and its semantics. `.anchored-popover` keeps its surface in preview.css,
+ * where critical-css.test.mjs guards it being opaque.
  */
 
 .ui-panel {
@@ -279,7 +237,7 @@
 .ui-panel--elevated {
   background: var(--bg-elevated);
   border-color: var(--border);
-  box-shadow: var(--shadow-md);
+  box-shadow: var(--shadow-lg);
 }
 
 .ui-panel--inset {
@@ -310,9 +268,10 @@
   background: transparent;
   color: var(--text-secondary);
   font: inherit;
-  font-size: var(--text-sm);
+  font-size: var(--text-base);
   text-align: left;
   cursor: default;
+  min-height: 28px;
 }
 
 .list-row:disabled {
@@ -358,23 +317,12 @@
 .status-line-toast {
   pointer-events: auto;
   padding: 9px var(--space-lg);
-  background: color-mix(in srgb, var(--bg-elevated) 96%, transparent);
-  backdrop-filter: blur(12px);
-  -webkit-backdrop-filter: blur(12px);
-  border: 1px solid var(--border-subtle);
+  background: var(--bg-elevated);
+  border: 1px solid var(--border);
   border-radius: var(--radius-lg);
-  color: var(--text-secondary);
+  color: var(--text);
   box-shadow: var(--shadow-md);
-  animation: toastIn var(--transition);
-}
-
-@keyframes toastIn {
-  from { opacity: 0; transform: translateY(8px); }
-  to { opacity: 1; transform: translateY(0); }
-}
-
-.status-line-success {
-  border-color: color-mix(in srgb, var(--success) 35%, var(--border-subtle));
+  animation: popover-in var(--transition);
 }
 
 /* inline — a state of the thing it sits under, in the danger ink unless the
@@ -400,7 +348,7 @@
   padding: var(--space-md) var(--space-lg);
   border-radius: var(--radius-lg);
   border: 1px solid color-mix(in srgb, var(--danger) 35%, var(--border));
-  background: color-mix(in srgb, var(--danger) 10%, var(--bg-elevated));
+  background: var(--bg-elevated);
   color: var(--text);
   box-shadow: var(--shadow-md);
 }
@@ -416,4 +364,111 @@
 .modal-scrim {
   position: absolute;
   inset: 0;
+}
+
+/* Shared parts (49.0) ----------------------------------------------------
+   Each was drawn by every surface that needed one: seven headings over a list, five kinds of
+   small tag, eight floating boxes with their own blur, four ways to write "a word you can
+   press". One of each here; a surface only says where it stands. */
+.section-label {
+  margin: 0 0 var(--space-sm);
+  font-size: var(--text-sm);
+  font-weight: 500;
+  color: var(--text-muted);
+}
+
+.chip {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-xs);
+  height: 22px;
+  min-width: 22px;
+  justify-content: center;
+  padding: 0 var(--space-sm);
+  border: 0;
+  border-radius: var(--radius-sm);
+  background: var(--bg-hover);
+  color: var(--text-secondary);
+  font: inherit;
+  font-size: var(--text-sm);
+  line-height: 1;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+  cursor: default;
+}
+
+.chip:is(button):hover {
+  color: var(--text);
+  background: var(--bg-selected);
+}
+
+/* Something over the page: opaque, so the words under it never show through. */
+.float{border:1px solid var(--border);border-radius:var(--radius-lg);background:var(--bg-elevated);box-shadow:var(--shadow-md);}
+.float-small {
+  border-radius: var(--radius);
+  color: var(--text-secondary);
+  font-size: var(--text-sm);
+}
+
+.text-action {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-xs);
+  padding: 0;
+  border: 0;
+  background: none;
+  color: inherit;
+  font: inherit;
+  text-align: start;
+  cursor: default;
+}
+
+.text-action:hover {
+  color: var(--text);
+}
+
+/* A choice with a title and a line under it: a checklist, an export, a found page. */
+.choice{display:flex;flex-direction:column;align-items:flex-start;gap:var(--space-2xs);width:100%;padding:var(--space-md);border:0;border-radius:var(--radius);background:transparent;color:var(--text);font:inherit;text-align:left;cursor:default;}
+.choice:hover:not(:disabled) {
+  background: var(--bg-hover);
+}
+
+.choice:disabled {
+  opacity: 0.55;
+}
+
+.choice-title {
+  font-weight: 500;
+}
+
+.choice-note {
+  font-size: var(--text-sm);
+  line-height: 1.45;
+  color: var(--text-muted);
+}
+
+/* One segmented control: tabs, and the settings that have a few answers. */
+.segmented{display:flex;min-width:0;padding:2px;border-radius:var(--radius);background:var(--bg-hover);}
+.segment {
+  flex: 1 0 auto;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: var(--space-xs);
+  min-width: 0;
+  height: 24px;
+  padding: 0 var(--space-lg);
+  border: 0;
+  border-radius: var(--radius-sm);
+  background: transparent;
+  color: var(--text-secondary);
+  font: inherit;
+  font-size: var(--text-sm);
+  white-space: nowrap;
+  cursor: default;
+  transition: background var(--transition-fast), color var(--transition-fast);
+}
+
+.segment:hover {
+  color: var(--text);
 }

@@ -87,7 +87,16 @@ await p.keyboard.press("Enter");
 await p.waitForTimeout(6000);
 log(`answered; requests=${reqs.length}`);
 
-const chips = await p.$$eval("button.cite", (els) => els.map((e) => ({ label: e.textContent, cls: e.className, title: e.title })));
+const chips = await p.$$eval("button.cite", (els) => els.map((e) => ({ label: e.textContent, cls: e.className, title: e.title, color: getComputedStyle(e).color })));
+// The levels are told apart by colour, and none is the grey of a number not yet checked.
+const muted = await p.$eval("button.cite", (e) => {
+  const s = document.createElement("span");
+  s.style.color = "var(--text-muted)";
+  e.parentElement.append(s);
+  const c = getComputedStyle(s).color;
+  s.remove();
+  return c;
+});
 const tally = await p.$eval(".citation-tally", (e) => e.title).catch(() => null);
 const rawLeft = await p.$$eval(".markdown", (els) => els.some((e) => /〔|〕/.test(e.textContent ?? "")));
 await p.locator(".messages").screenshot({ path: join(shots, "citations-answer.png") });
@@ -140,6 +149,7 @@ const results = {
   "three chips rendered": chips.length === 3,
   "no raw marker left in the answer": !rawLeft,
   "chip 1 located": /cite-located/.test(chips[0]?.cls ?? "") && /cite-level-verified/.test(chips[0]?.cls ?? ""),
+  "each level has its own colour": new Set(chips.slice(0, 2).map((c) => c.color)).size === 2 && chips.every((c) => c.color !== muted),
   "chip 2 unlocated": /cite-unlocated/.test(chips[1]?.cls ?? "") && /cite-level-notFound/.test(chips[1]?.cls ?? ""),
   "chip 3 out of range": /cite-outOfRange/.test(chips[2]?.cls ?? ""),
   // 20.0 counts sentences, not citations: the second sentence carries both

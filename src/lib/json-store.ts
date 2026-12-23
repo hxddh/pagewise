@@ -173,11 +173,6 @@ export interface DocumentStoreOptions<Doc, Entry> {
 export interface DocumentStore<Doc, Entry> {
   /** Everything stored, migrated and validated; read under the lock. */
   documents(): Promise<Doc[]>;
-  /**
-   * Every document as the reader would see it now: the stored ones, with any
-   * held in memory — including edits not yet written — in their place (v42.1).
-   */
-  snapshot(): Promise<Doc[]>;
   /** The entries held in memory for `path`, or null if it is not open. */
   cached(path: string): Entry[] | null;
   /**
@@ -299,17 +294,6 @@ export function createDocumentStore<Doc extends { path: string; identity?: strin
 
   const store: DocumentStore<Doc, Entry> = {
     documents: () => runtime.withStoreLock(readDocs),
-
-    async snapshot() {
-      const stored = await runtime.withStoreLock(readDocs);
-      const byDoc = new Map(stored.map((d) => [d.path, d]));
-      // What is in memory is newer than the file: an edit still in the write
-      // buffer, or one whose write failed.
-      for (const [path, entries] of byPath) {
-        byDoc.set(path, build(path, entries, identityByPath.get(path)));
-      }
-      return [...byDoc.values()].filter((d) => entriesOf(d).length > 0);
-    },
 
     cached: (path) => byPath.get(path) ?? null,
 

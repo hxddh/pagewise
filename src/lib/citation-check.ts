@@ -18,6 +18,7 @@
  * built at send time that tells the model which of its citations failed — can
  * read what the chips already worked out without waiting on IPC.
  */
+import { misattributed } from "./figures/attribution";
 import { pageRuns } from "./finding-anchors";
 import { ocrEnabled } from "./ocr/ocr-service";
 import { locateQuoteAll } from "./quote-locate";
@@ -894,6 +895,7 @@ export function evaluateClaimAgainstPassage(
   reasons.push(...boundDirectionMismatch(claim, passage, quote));
   reasons.push(...roleSwapMismatch(claim, passage, quote));
   reasons.push(...directionMismatch(claim, numericContext));
+  if (reasons.length === 0 && !options.tableSlice) reasons.push(...misattributed(claim, numericContext, statedIn));
   const val = options.value?.trim();
   if (val) {
     reasons.push(...judgeFigures(val, numericContext).contradicted.map((q) => q.text));

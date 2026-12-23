@@ -172,7 +172,7 @@ export const ChatPanel = memo(function ChatPanel(
   });
 
   const busy = agent.run.status === "streaming" || agent.run.status === "submitted";
-  const agentBusy = agent.run.isBusy();
+  const agentBusy = agent.run.busy;
   const interactionBusy = busy || session.chatLoading || agentBusy;
 
   useEffect(() => {

@@ -4,6 +4,34 @@ All notable changes to PageWise are documented here. Version numbers follow [Sem
 
 Each round of work takes a new major number: v23 is 23.0.0. The v22 round was the exception — it shipped as 21.1.0–21.1.2 — so there is no 22.0.0 (`docs/RELEASE.md`, "When to release").
 
+## [49.0.0] - 2026-12-23
+
+The v49 round: one look for every screen — neutral greys, your system's accent colour, less drawn — and a check that catches more wrong figures while marking fewer right ones.
+
+### Look
+- Every screen is redrawn to one design: neutral greys instead of tinted ones, five text sizes, one way of showing what is selected, one kind of segmented control, one height and shape per kind of button. The only accent is your system's own colour.
+- PageWise follows the system's light or dark setting. If you had changed any setting before, PageWise had saved "dark" with it, and stays dark: choose System under Appearance to follow it.
+- Your question stands as a heading above its answer, with no bubble. Tables in answers have rules between rows and no frame.
+- Quieter: the ⋯ menu has no icons, bars over a selection hold two plain buttons, page notes have no lines tying them to the text, and a quote not found is marked by a red number and a dashed underline, readable in the dark.
+- Settings, the library, search, export, the empty, loading and error states and the setup page follow the same design. Settings rows put the name on the left and its control on the right.
+- What floats over the page now appears one way, instead of seven. "Reduce motion" is respected as before.
+- The outline opens to every heading that starts on the current page. The blue highlighter stays blue, whatever the system's accent.
+
+### Removed
+- The search across all your documents in the library drawer (since 42.0.0). PageWise is for reading one document at a time; Ctrl/⌘F searches the open one and its conversation. The list of recent documents stays, and nothing you saved is touched.
+
+### Answers
+- The figure check now notices a figure that is in the passage but belongs to something else ("the placebo group lost 12.4%", where the passage says the treated group did). On the 488 sentences kept apart from tuning: 129 of 240 wrong ones are missed (131 in 48.0.0), and 27 of 248 correct ones are marked (29).
+
+### Fixes
+- Pressing Stop before the assistant had written a word left the panel on "Thinking…", though the request had stopped.
+
+### Behind the scenes
+- Every pull request shows eight screens before and after it, in light and dark, English and Chinese, drawn on one machine, for a person to look at.
+- The style sheets are 1,300 lines shorter.
+- A small local model (Qwen 2.5 7B) answered the same questions with 47.1.0 and with 48.0.0; both recordings are kept in `eval/baselines/`. On the 15 questions both finished, 48.0.0 cites in 67% of answers (53%), states 76% of the expected facts (72%) and writes no broken citation (4), but gives 5 quotes that are not in the document (1). Too few to call; the app marks such quotes as not found.
+- Not reached: a conversation of 100 turns shows its newest turns in about 0.4 s, but draws all of them in 0.7 to 0.9 s, not the 0.4 s aimed for. Drawing old turns only when scrolled to would reach it, at the cost of a scroll bar that lies and copies that miss text.
+
 ## [48.0.0] - 2026-12-23
 
 The v48 round: answers measured before they are changed, fewer wrong warnings, documents that open sooner, and two pages side by side.
@@ -21,7 +49,7 @@ The v48 round: answers measured before they are changed, fewer wrong warnings, d
 
 ### Performance
 - A file opened as soon as the welcome screen appears is on screen about a tenth sooner than in 47.1.0. The start itself takes as long as before.
-- With a conversation of 100 turns, the page is drawn about a third sooner. The oldest turns finish drawing about a tenth later than before.
+- With a conversation of 100 turns, the page is drawn about a third sooner. The oldest turns finish drawing 10 to 20% later than before (corrected after release; it said about a tenth).
 - A scan is no longer drawn a second time when its recognised text arrives.
 
 ### Fixes

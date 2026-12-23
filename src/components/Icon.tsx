@@ -52,16 +52,3 @@ export function IconCheck(props: IconProps) {
     </Icon>
   );
 }
-
-export function IconDot({ connected, ...props }: IconProps & { connected?: boolean }) {
-  return (
-    <svg width={8} height={8} viewBox="0 0 8 8" aria-hidden {...props}>
-      <circle
-        cx="4"
-        cy="4"
-        r="3"
-        fill={connected ? "var(--success)" : "var(--text-muted)"}
-      />
-    </svg>
-  );
-}

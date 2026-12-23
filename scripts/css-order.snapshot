@@ -43,6 +43,8 @@ body
 .messages-jump-bottom[data-visible="true"]
 .message:focus-visible
 .message.user
+.message.user .message-body
+.message.assistant + .message.user
 .message-edit-form
 .message-edit-input
 .message-edit-input:focus
@@ -52,13 +54,10 @@ body
 .message-assistant-toolbar
 .message-assistant-actions
 .message.assistant:hover .message-assistant-actions, .message-assistant-footer:hover .message-assistant-actions, .message-assistant-footer:focus-within .message-assistant-actions
-.message-action-btn
-.message-action-btn:hover:not(:disabled)
 .message-parts
 .message-body
 .message-empty-reply
 .tool-chip
-.tool-chip-dot
 .markdown
 .markdown p
 .markdown p:last-child
@@ -77,6 +76,8 @@ body
 .markdown table
 .markdown th, .markdown td
 .markdown th
+.markdown tr > :last-child
+.markdown :is(p, li)
 .markdown tr:last-child td
 .markdown .md-num
 .markdown code
@@ -85,62 +86,40 @@ body
 .markdown blockquote
 .markdown-stream-tail
 .selection-actions
-.selection-actions button
-.ask-selection-btn
-.ask-selection-btn:hover
 .pages-read-trail
-.pages-read-label
-.pages-read-chip
-button.pages-read-chip:hover
-.pages-read-more
+.pages-read-label, .pages-read-more, .cite-popover-page, .reasoning-block, .record-state, .record-none
 .page-ref-link
 .page-ref-link:hover
 .cite
 .cite:hover
-.cite-level-verified
-.cite-level-check
-.cite-level-notFound
-.cite-level-check::after, .cite-level-notFound::after
-.cite-level-check::after
-.cite-level-notFound::after
+.cite-tail
 .cite-pending
 .cite.cite-absent
 .cite.cite-absent:hover
-.cite-claim:has(+ .cite-level-notFound)
+.cite-level-check::after
+.cite-claim:has(+ .cite-level-notFound), .cite-claim:has(+ .cite-tail > .cite-level-notFound:first-child)
 .cite-popover
 .cite-popover-body
 .cite-popover-body p
 .cite-popover-verdict
 .cite-popover-quote
-.cite-popover-page
-.cite-popover-actions
 .cite-hover-card
 .cite-hover-verdict
 .cite-hover-card[data-level="check"] .cite-hover-verdict, .cite-popover-check .cite-popover-verdict
-.cite-hover-card[data-level="verified"] .cite-popover-quote
-.cite-hover-card[data-level="check"] .cite-popover-quote, .cite-popover-check .cite-popover-quote
 .cite-inert
 .citation-tally
+.citation-tally[data-quiet]:not(:focus-within)
 .message-usage
 .message-usage-note
 .anchored-menu-note
-.citation-tally-toggle
-.citation-tally-toggle svg
-.citation-tally-toggle:hover, .citation-tally-toggle[aria-expanded="true"]
-.citation-tally-toggle:focus-visible
 .answer-sources-note .tool-fold-wrap, .answer-sources-note .pages-read-trail
 .answer-sources-note .tool-fold-wrap + .pages-read-trail, .answer-sources-note .tool-chip + .pages-read-trail
 .answer-sources-note
-.anchored-popover .answer-sources-note button.pages-read-chip
-.anchored-popover .answer-sources-note button.pages-read-chip:hover
-.citation-tally-verified
-.citation-tally-check
-.citation-tally-notFound
 .citation-tally-checking
 .markdown-stream-caret
 @keyframes markdown-caret-blink
   50%
-.tool-fold-wrap
+.tool-fold-wrap, .record-edit-form
 .tool-fold
 .tool-fold-summary
 .tool-fold-summary::-webkit-details-marker
@@ -151,55 +130,41 @@ button.pages-read-chip:hover
 .tool-fold-label
 .tool-steps-list
 .tool-steps-list li + li
-.reasoning-block
 .reasoning-block pre
 .panel-tabs
 .record-panel
-.record-controls
+.record-controls, .record-entry-head
 .record-filter
 .record-page-toggle
 .record-list
 .record-entry
-.record-entry-head
+.record-entry:first-child
+.record-entry > .ui-btn
 .record-byline
 .record-byline-reader
-.record-entry:has(.record-byline-reader)
 .record-claim
 .record-why
 .record-evidence
 .record-locate
 .record-locate-found
 .record-locate-found:hover
-.record-locate-check
-.record-locate-notFound
 .record-level
 .record-locate-unverified
 .record-locate-confirmed
-.record-trust-action
-.record-trust-action:hover
-.record-body-toggle
-.record-body-toggle:hover
 .record-body
 .record-body > :first-child
 .record-body > :last-child
 .record-body table
 .record-edit
 .record-edit + .record-strike
-.record-edit-form
 .record-edit-actions
-.record-source-chip
-.record-state
 .record-strike
 .record-entry-inactive
 .record-entry-inactive .record-claim
 .record-pages
-.record-page-chip
-.record-page-chip:hover
 .record-empty
 .record-empty-hint
-.record-none
 .record-marks
-.record-marks-title
 .record-marks-head
 .record-mark-origin
 .record-mark-list
@@ -217,20 +182,15 @@ button.pages-read-chip:hover
 .empty-state
 .empty-lead
 .composer
+.composer:focus-within
 .composer textarea
 .composer-footer
+.composer:has(.composer-hint)
 .composer-hint
+.composer textarea:focus-visible
+.ask-send
+.ask-send:disabled
 # 06-drawer-overlay.css
-.drawer-root
-.drawer-root[data-state="closed"]
-.drawer-panel
-.drawer-panel[data-state="closed"]
-@keyframes slideIn
-  from
-  to
-@keyframes slideOut
-  from
-  to
 .drawer-header
 .drawer-header h2
 .drop-overlay
@@ -240,8 +200,6 @@ button.pages-read-chip:hover
 .chat-error
 # 07-preview-chrome.css
 .preview-with-thumbs
-.preview-main
-.preview-toolbar
 .preview-filename-btn
 .preview-filename-text
 .preview-toolbar-center
@@ -249,7 +207,6 @@ button.pages-read-chip:hover
 .thumb-sidebar-header
 .thumb-list
 .thumb-item
-.thumb-item:hover
 .thumb-canvas
 [data-page="warm"] .thumb-canvas
 [data-page="dim"] .thumb-canvas
@@ -262,7 +219,6 @@ button.pages-read-chip:hover
 .doc-search-section-count
 .doc-search-results ul
 .doc-search-hit
-.doc-search-hit:hover
 .hit-page
 .hit-snippet
 .doc-search-input::-webkit-search-cancel-button
@@ -274,7 +230,6 @@ button.pages-read-chip:hover
 .loading-bar-track
 .loading-bar-fill
 .loading-percent
-.toast-viewport
 .toast-viewport
 # 09-palette-status.css
 .palette-root
@@ -295,21 +250,15 @@ button.pages-read-chip:hover
 .empty-state-compact .empty-lead
 .library-remove
 .library-list li:hover .library-remove, .library-list li:focus-within .library-remove
-.zoom-menu-item
 .doc-search-overlay
 .doc-search-panel .doc-search-input
-.doc-search-panel .doc-search-results
 .export-panel
 .export-header
 .export-title
 .export-options
 .export-option
-.export-option:hover:not(:disabled), .export-option:focus-visible
-.export-option:disabled
+.choice-text
 .export-option-icon
-.export-option-text
-.export-option-name
-.export-option-desc
 .export-option-extra
 .password-unlock-form
 .password-unlock-prompt
@@ -321,12 +270,8 @@ button.pages-read-chip:hover
 .message-in-progress
 .message-parts--settling
 .tool-fold-wrap--settling
-.sidebar-tabs
-.sidebar-tab
-.sidebar-tab:hover
 .outline-list
 .outline-item
-.outline-item:hover
 .outline-fold
 .outline-fold:hover
 .outline-title
@@ -338,20 +283,15 @@ button.pages-read-chip:hover
 .outline-catalog-summary:hover
 .outline-summary
 # 11-pdf-layers.css
-.search-highlight-layer
+.search-highlight-layer, .citation-highlight-layer, .pdf-link-layer, .pdf-mark-layer, .pdf-annotation-layer, .pdf-finding-layer, .pdf-finding-margin
 .search-highlight
 .search-highlight-focus
 :root[data-page="dim"] .search-highlight-focus
-.citation-highlight-layer
 .citation-highlight
 :root[data-page="dim"] .citation-highlight
 @keyframes citation-decay
   from
   to
-@keyframes search-highlight-in
-  from
-  to
-.pdf-link-layer
 .pdf-link
 .pdf-link:hover, .pdf-link:focus-visible
 .link-peek-card
@@ -364,7 +304,6 @@ button.pages-read-chip:hover
 .cite-peek .link-peek-thumb
 [data-page="dim"] .link-peek-thumb
 .link-peek-snippet
-.pdf-mark-layer
 .pdf-mark
 .pdf-mark-text
 .pdf-mark-region
@@ -376,8 +315,6 @@ button.pages-read-chip:hover
 :root[data-page="dim"] .pdf-mark-text
 :root[data-page="dim"] .pdf-mark-region
 :root[data-page="dim"] .pdf-mark-text:hover, :root[data-page="dim"] .pdf-mark-text:focus-visible, :root[data-page="dim"] .pdf-mark-text.pdf-mark-selected, :root[data-page="dim"] .pdf-mark-text.pdf-mark-hovered
-.mark-selection-btn
-.mark-selection-btn:hover
 .mark-stale-note
 .pdf-region-layer
 .preview-panel[data-alt-ready="true"] .pdf-page-slot, .preview-panel[data-alt-ready="true"] .pdf-text-layer span, .preview-panel[data-alt-ready="true"] .pdf-link, .preview-panel[data-alt-ready="true"] .pdf-mark
@@ -386,20 +323,17 @@ button.pages-read-chip:hover
 .region-mode-pill
 @media (prefers-reduced-motion: reduce)
   *, *::before, *::after
-.pdf-annotation-layer
 .pdf-annotation
 .pdf-annotation-noted
 .pdf-annotation-text
 .pdf-annotation-handle
 .pdf-annotation-handle:hover, .pdf-annotation-handle:focus-visible
-.pdf-finding-layer
 .pdf-finding
 .pdf-finding::after
 .pdf-finding:hover
 .pdf-finding-doubted::after
 .pdf-finding-selected, .pdf-finding-hovered
 .pdf-finding-selected::after, .pdf-finding-hovered::after
-.pdf-finding-margin
 .pdf-finding-tab
 .pdf-finding-tab-selected, .pdf-finding-tab-hovered
 .pdf-mark-text.pdf-mark-color-red
@@ -417,10 +351,8 @@ button.pages-read-chip:hover
 .gutter-color-blue
 .gutter-color-green
 # 12-shell-rail.css
-.app.v3
 .library-drawer-root
 .library-drawer-root[data-state="closed"]
-.library-drawer[data-state="open"]
 .library-drawer[data-state="closed"]
 @keyframes drawer-in
   from
@@ -434,12 +366,10 @@ button.pages-read-chip:hover
 .library-drawer-open
 .library-drawer-body
 .document-library
-.library-section-label
+.document-library > .section-label
 .library-list
 .library-list li
 .library-item
-.library-item:hover
-.library-item-history
 .library-name
 .library-meta
 .library-empty
@@ -448,49 +378,30 @@ button.pages-read-chip:hover
 .v3-workspace
 .workspace-header-slot
 .v3-columns
-.v3-workspace.agent-hidden .preview-panel
-.v3-workspace .preview-panel
-.v3-workspace .chat-column
 .welcome-view
 .welcome-topbar
 .welcome-settings
-.welcome-settings-dot
 .welcome-inner
 .welcome-brand
 .welcome-logo
 .welcome-title
 .welcome-subtitle
 .welcome-actions
-.welcome-open-btn
-.welcome-sample-btn
 .welcome-drop-hint
 .welcome-api-hint
 .welcome-recents
-.welcome-recents-label
 .welcome-recent-grid
 .welcome-recent-card
 .welcome-recent-card:hover
-.welcome-recent-icon
-.welcome-recent-body
+.welcome-recent-card:first-child
+.welcome-recent-card:first-child .welcome-recent-name
+.welcome-recent-card:first-child .welcome-recent-when
+.welcome-recent-when, .welcome-recent-meta
+.welcome-recent-progress
+.welcome-recent-progress > span
 .welcome-recent-name
 .welcome-recent-meta
-.app.v3 .message.user
-.app.v3 .message.assistant
-.app.v3 .messages
-.app.v3 .message-assistant-actions
-.app.v3 .message.assistant:hover .message-assistant-actions, .app.v3 .message-assistant-footer:hover .message-assistant-actions, .app.v3 .message-assistant-footer:focus-within .message-assistant-actions
-.app.v3 .message-action-btn
-.app.v3 .message-action-btn:hover:not(:disabled)
-.app.v3 .agent-generating-line
-.app.v3 .chat-panel
-.app.v3 .messages
-.app.v3 .message.user
-.app.v3 .message.assistant .message-body
-.app.v3 .composer
-.app.v3 .composer textarea
-.app.v3 .composer-footer
-.app.v3 .composer-hint
-:root[data-material="on"], :root[data-material="on"] body, :root[data-material="on"] .app.v3
+:root[data-material="on"], :root[data-material="on"] body, :root[data-material="on"] .app
 :root[data-material="on"] .chat-column, :root[data-material="on"] .library-drawer, :root[data-material="on"] .thumb-sidebar, :root[data-material="on"] .preview-toolbar
 # 13-chat-late.css
 .empty-state-minimal
@@ -501,7 +412,7 @@ button.pages-read-chip:hover
 .empty-connect .empty-lead
 .empty-connect-note
 .empty-connect-btn
-.empty-connect-queued
+.empty-connect-queued, .confirm-bar-message
 .chat-loading
 .chat-loading .preview-loading-spinner
 .messages-panel
@@ -517,13 +428,11 @@ button.pages-read-chip:hover
 .chat-column-dragging
 .file-error-banner
 .confirm-bar
-.confirm-bar-message
 .confirm-bar-actions
 .tool-steps-list li
 .tool-steps-list li.tool-step-failed
 .tool-step-link
 .tool-step-link:hover
-.tool-step-link:focus-visible
 .tool-step-duration
 .tool-fold-wrap--error .tool-fold-summary
 .message-edit-error
@@ -532,24 +441,15 @@ button.pages-read-chip:hover
 @media (hover: none)
   .message .message-edit-trigger
 .message-action-labelled
-.panel-tabs .sidebar-tab
 .panel-tab-count
 .cite-diff-block
 .cite-diff-label
 .cite-diff-text
 .verify-strip
-.verify-strip-toggle
-.verify-strip-toggle:hover
 .verify-strip-card
 .verify-strip-nav
 .verify-strip-counter
-.verify-strip-badge
-.verify-strip-badge-verified
-.verify-strip-badge-check
-.verify-strip-badge-notFound
 .verify-strip-arrows
-.verify-strip-btn
-.verify-strip-btn:hover
 .verify-strip-quote
 .checklist-task
 .checklist-task-head
@@ -559,60 +459,30 @@ button.pages-read-chip:hover
 .record-playbook-bar
 .record-playbook-drawer
 .record-playbook-presets
-.record-playbook-card
-.record-playbook-card:hover
-.record-playbook-card-title
-.record-playbook-card-desc
 .record-playbook-saved
-.record-playbook-saved > .record-playbook-card
 .record-playbook-custom
-.record-subbar
 .record-filter-chips
-.record-filter-chip
 .record-batch-actions
-.record-mini-btn
 .record-meta-tag
-.record-verdict-badge
-.record-verdict-ok
-.record-verdict-risk
-.record-verdict-missing
-.record-verdict-info
 .record-matrix-wrap
 .record-matrix-table
 .record-matrix-table th, .record-matrix-table td
 .record-matrix-table th
 .record-matrix-key
-.record-matrix-group
 .record-matrix-field
 .record-matrix-short
 .record-matrix-claim
-.record-matrix-jump
-.record-matrix-level-verified
-.record-matrix-level-check
-.record-matrix-level-notFound
-.library-search-wrap
-.library-search-input
-.library-search-list
-.library-search-hit
-.library-search-hit:hover
-.library-search-hit-head
-.library-search-hit-name
-.library-search-hit-meta
-.library-search-hit-snippet
-.library-search-empty
 # 14-states.css
-.list-row.active:not(.thumb-item), .settings-window--sidebar .settings-nav-item.active
-.list-row:hover:not(.active)
-.sidebar-tab.active, .toolbar-btn.active, .settings-pill.active, .message-action-btn.active, .record-page-chip.here, .record-filter-chip.active, .ui-btn--ghost[aria-pressed="true"], .ui-btn--secondary[aria-pressed="true"]
+.list-row.active, .settings-nav-item.active, .toolbar-btn.active, .message-action-btn.active, .chip.here, .chip.active, .ui-btn--ghost[aria-pressed="true"], .ui-btn--secondary[aria-pressed="true"]
+.list-row:hover:not(.active):not(:disabled)
+.segment.active
+.outline-item.active
 .gutter-color-dot.active
 .pdf-annotation.pdf-annotation-selected
-.settings-nav-item.active svg
 :where(button, [role="tab"], [role="option"], [role="menuitem"], a[href], input, select, textarea, summary):focus-visible
 :is(input, textarea, [contenteditable="true"])
-.thumb-sidebar .sidebar-tabs
-.thumb-sidebar .sidebar-tab
-.thumb-sidebar .sidebar-tab.active
-.thumb-item.list-row:not(.active)
-.thumb-item.list-row:not(.active):hover
-.thumb-item.list-row.active, .settings-window--toolbar .settings-nav-item.active
-.thumb-item.active .thumb-label
+@media (forced-colors: active)
+  :is([aria-current], [aria-selected="true"], [aria-pressed="true"], [aria-checked="true"])
+.tone-verified
+.tone-check
+.tone-notFound

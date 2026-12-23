@@ -147,7 +147,10 @@ const BUDGETS = {
   // fails first if the file is read whole again.
   bigFileFirstRasterMs: 1200,
   bigFileHeapMb: 64,
-  bigFileLongTasks: 2,
+  // 49.0: the time lost past 50 ms, summed, in place of a count of long tasks: a
+  // task of 49 ms or 51 moved the count by one from run to run, and moves this
+  // by 1 ms. Two tasks of 130 ms — the file read whole again — make 160.
+  bigFileBlockedMs: 100,
   // The image-only document's text layer only activates once local OCR has
   // read the page. Since 31.0 the engine is in Rust and the harness answers
   // for it at once (tauri-mock.mjs), so this times the app's side of the OCR
@@ -1330,7 +1333,7 @@ async function main() {
   const big = results.stages.bigfile ?? {};
   check("bigfile.firstRasterMs", big.firstRasterMs, BUDGETS.bigFileFirstRasterMs);
   check("bigfile.heapMb", big.heapMb, BUDGETS.bigFileHeapMb, "MB");
-  check("bigfile.longTasks", big.longTasks?.length, BUDGETS.bigFileLongTasks, "");
+  check("bigfile.blockedMs", big.longTasks?.reduce((lost, ms) => lost + Math.max(0, ms - 50), 0), BUDGETS.bigFileBlockedMs);
   check("idle.cpuMsPerS", reader.idleCpuMsPerS, BUDGETS.idleCpuMsPerS, "ms/s");
   check("open.geometryPerPage", reader.geometryPerPage, BUDGETS.geometryPerPageMax, "calls");
   check("fling.rastersPerSlot", reader.flingRastersPerSlot, BUDGETS.flingRastersPerSlotMax, "x");

@@ -310,15 +310,6 @@ export function subscribeFindings(listener: FindingListener): () => void {
   return listeners.subscribe(listener);
 }
 
-/**
- * Every document's findings as the reader sees them now — stored, with the
- * open documents' in-memory copies (edits still in the write buffer) in their
- * place. For library search (v42.1).
- */
-export async function allFindingDocuments(): Promise<Array<{ path: string; findings: Finding[] }>> {
-  return findings.snapshot();
-}
-
 /** Every finding for `path`, oldest first — including struck and superseded. */
 /**
  * `asOf` is unused here: the store revision a memoized caller read at, passed so

@@ -10,6 +10,7 @@ import {
 import {
   applyPageTone,
   applyTheme,
+  lastResolvedTheme,
   loadPreferences,
   patchPreferences,
   resolveTheme,
@@ -33,7 +34,7 @@ const ThemeContext = createContext<ThemeContextValue | null>(null);
 
 export function ThemeProvider({ children }: { children: ReactNode }) {
   const [preferences, setPreferences] = useState<AppPreferences | null>(null);
-  const [resolved, setResolved] = useState<ResolvedTheme>("dark");
+  const [resolved, setResolved] = useState<ResolvedTheme>(() => lastResolvedTheme());
 
   useEffect(() => {
     // A read that fails (an unreadable file reads as the defaults) leaves the
@@ -86,7 +87,7 @@ export function ThemeProvider({ children }: { children: ReactNode }) {
 
   const value = useMemo<ThemeContextValue>(
     () => ({
-      theme: preferences?.theme ?? "dark",
+      theme: preferences?.theme ?? "system",
       resolved,
       setTheme,
       pageTone: preferences?.pageTone ?? "white",

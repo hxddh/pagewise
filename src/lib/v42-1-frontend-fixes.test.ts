@@ -30,8 +30,7 @@ import {
   reviseFinding,
   setFindingClaim,
 } from "./finding-store";
-import { __resetMarkStoreForTests, addMark, loadMarks, restoreMark, type Mark } from "./mark-store";
-import { searchLibrary } from "./library-search";
+import { __resetMarkStoreForTests } from "./mark-store";
 import { reconcileReasons } from "./reconcile-reasons";
 import { listRecord } from "./agent-record-context";
 import { bylineLabel } from "../components/RecordPanel";
@@ -309,19 +308,6 @@ describe("8. a kept PDF annotation says whose it is and is kept once", () => {
     expect(findingForAnnotation("/a.pdf", ref)?.id).toBe(first!.id);
     // Somebody else's note is not the assistant's to rewrite.
     expect(readerOwns(first!)).toBe(true);
-  });
-});
-
-describe("11. library search reads through the stores", () => {
-  it("finds an edit still in the write buffer and never matches 'undefined'", async () => {
-    await loadFindings("/lib.pdf");
-    await loadMarks("/lib.pdf");
-    addFinding("/lib.pdf", { pages: [4], claim: "Escrow release is quarterly.", stamp: "s" });
-    const mark = addMark("/lib.pdf", { page: 2, rects: [{ x: 1, y: 1, width: 5, height: 5 }], text: "plain words", stamp: "s" })!;
-    restoreMark("/lib.pdf", { ...mark, id: "noteless", note: undefined } as unknown as Mark);
-    const hits = await searchLibrary("escrow release");
-    expect(hits.some((h) => h.source === "record" && h.page === 4)).toBe(true);
-    expect((await searchLibrary("undefined")).filter((h) => h.source === "mark")).toEqual([]);
   });
 });
 

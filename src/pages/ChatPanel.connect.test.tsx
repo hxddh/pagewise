@@ -63,6 +63,7 @@ function setup(initial: Partial<State> = {}) {
       error: undefined,
       errorMessage: undefined,
       progress: null,
+      busy: false,
       isBusy: () => false,
       send,
       edit: vi.fn(async () => true),

@@ -9,15 +9,12 @@ import {
 } from "react";
 import {
   ChevronDown,
-  Command,
   MoreHorizontal,
   PanelLeftClose,
   PanelLeftOpen,
   PanelRightClose,
   PanelRightOpen,
   Redo2,
-  Settings,
-  SquareDashedMousePointer,
   Undo2,
 } from "lucide-react";
 import { useI18n } from "../i18n";
@@ -584,7 +581,6 @@ export function WorkspaceHeader({
               <ListRow
                 role="menuitem"
                 data-command="region"
-                leading={<SquareDashedMousePointer size={14} aria-hidden />}
                 label={t("marks.regionMode")}
                 active={!!regionMode}
                 onClick={run(onToggleRegionMode)}
@@ -611,7 +607,6 @@ export function WorkspaceHeader({
                   <ListRow
                     role="menuitem"
                     data-command="palette"
-                    leading={<Command size={14} aria-hidden />}
                     label={t("commands.allCommands")}
                     trailing={<kbd>{mod + "K"}</kbd>}
                     onClick={run(chrome.onOpenPalette)}
@@ -621,7 +616,6 @@ export function WorkspaceHeader({
                   <ListRow
                     role="menuitem"
                     data-command="settings"
-                    leading={<Settings size={14} aria-hidden />}
                     label={t("settings.title")}
                     trailing={<kbd>{mod + ","}</kbd>}
                     onClick={run(chrome.onOpenSettings)}

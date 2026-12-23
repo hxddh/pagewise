@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import type { UIMessage } from "ai";
+import { ArrowUp } from "lucide-react";
 import { keepAnswer, keepPagesFor } from "../../lib/keep-answer";
 import { keptFromMessage, subscribeFindings } from "../../lib/finding-store";
 import { useI18n } from "../../i18n";
@@ -114,7 +115,7 @@ export function MarginAsk({ ask, path, totalPages, onJump, onOpenAiSettings, onR
   return (
     <div ref={stackRef} className="margin-ask-stack" onClick={(e) => e.stopPropagation()}>
       {ask.errorMessage && (
-        <div className="margin-ask-notice margin-ask-notice-error" role="alert">
+        <div className="float float-small margin-ask-notice margin-ask-notice-error" role="alert">
           <span className="margin-ask-notice-text">{ask.errorMessage}</span>
           {onOpenAiSettings && (
             <Button variant="ghost" size="sm" onClick={onOpenAiSettings}>
@@ -130,7 +131,7 @@ export function MarginAsk({ ask, path, totalPages, onJump, onOpenAiSettings, onR
       )}
       {/* Streams as it is written (P2); announced once it is done. */}
       {reply && (
-        <div className="margin-reply-card" role="status" aria-live={ask.busy ? "off" : "polite"}>
+        <div className="float margin-reply-card" role="status" aria-live={ask.busy ? "off" : "polite"}>
           {/* The panel's own renderer and contexts: lists, tables and checked
               citation chips survive, bounded and scrolled (v31.1). */}
           <PageRefContext.Provider value={onJump}>
@@ -173,7 +174,7 @@ export function MarginAsk({ ask, path, totalPages, onJump, onOpenAiSettings, onR
         </div>
       )}
       <form
-        className="margin-ask-bar"
+        className="float margin-ask-bar"
         onSubmit={(e) => {
           e.preventDefault();
           const text = ask.draft.trim();
@@ -215,8 +216,8 @@ export function MarginAsk({ ask, path, totalPages, onJump, onOpenAiSettings, onR
             </Button>
           </>
         ) : (
-          <Button type="submit" variant="primary" size="sm" disabled={!ask.draft.trim()}>
-            {t("agent.send")}
+          <Button type="submit" variant="primary" size="md" icon className="ask-send" title={t("agent.send")} aria-label={t("agent.send")} disabled={!ask.draft.trim()}>
+            <ArrowUp size={16} strokeWidth={2.25} aria-hidden />
           </Button>
         )}
       </form>

@@ -126,9 +126,6 @@ interface ColumnPlacement {
   anchors: Array<number | undefined>;
 }
 
-const COLUMN_TIE_MIN = 0.005;
-const MAX_TIE_LANES = 3;
-
 /** The strip's entries as of the marks/findings `revision` (not read: a dependency for the compiler). */
 function entriesAsOf(
   column: boolean,
@@ -199,7 +196,7 @@ function MarkNotePopoverBody({
       <div className="cite-popover-body">
         <p className="cite-popover-page">{t("marks.onPage", { page: mark.page })}</p>
         {mark.text && (
-          <blockquote className="cite-popover-quote gutter-popover-quote-mark">{mark.text}</blockquote>
+          <blockquote className="cite-popover-quote">{mark.text}</blockquote>
         )}
         {currentStamp && mark.stamp && mark.stamp !== currentStamp && (
           <p className="mark-stale-note">{t("marks.staleMark")}</p>
@@ -355,18 +352,6 @@ export const PageGutter = memo(function PageGutter({
     };
   }, [column, path, page, totalPages, entries]);
 
-  const tieLanes = useMemo(() => {
-    const lanes = new Map<number, number>();
-    placement.tops
-      .map((top, i) => ({ top, anchor: placement.anchors[i], i }))
-      .filter((tie): tie is { top: number; anchor: number; i: number } =>
-        tie.anchor !== undefined && Math.abs(tie.top - tie.anchor) > COLUMN_TIE_MIN,
-      )
-      .sort((a, b) => a.anchor - b.anchor || a.i - b.i)
-      .forEach((tie, rank) => lanes.set(tie.i, Math.min(rank, MAX_TIE_LANES - 1)));
-    return lanes;
-  }, [placement]);
-
   // The open mark's popover hangs off its entry, else its mark on the page,
   // else the strip. Resolved after commit — the entry's button is attached by
   // then — and before Radix's anchor (a passive effect) reads it.
@@ -521,6 +506,8 @@ export const PageGutter = memo(function PageGutter({
 
   const expandedFinding = expandedFindingId ? getFindings(path).find((f) => f.id === expandedFindingId) ?? null : null;
   const expandedReason = expandedEntry?.reason as TrustReason | undefined;
+  const leadLevel = expandedReason ? TRUST_TEXT[expandedReason].level : "verified";
+  const doubted = leadLevel === "verified" ? null : leadLevel;
   const expandedPages = (expandedEntry?.citations ?? [])
     .map((c) => citationLabel(c.pages))
     .join(", ");
@@ -556,25 +543,9 @@ export const PageGutter = memo(function PageGutter({
             })}`
           : note(entry);
         const top = placement.tops[i] ?? 0;
-        let anchor = placement.anchors[i];
-        const displacement = anchor !== undefined ? Math.abs(top - anchor) : 0;
-        const tieSpan =
-          anchor !== undefined && displacement > COLUMN_TIE_MIN
-            ? { top: Math.min(anchor, top), height: displacement }
-            : null;
-        const tieLane = tieLanes.get(i);
-        const tieUp = anchor !== undefined && top < anchor - COLUMN_TIE_MIN;
         const ink = `gutter-note-${entry.kind}${reason ? ` gutter-note-${level}` : ""}`;
         return (
           <Fragment key={`${entry.kind}-${entry.id}-${i}`}>
-            {tieSpan !== null && (
-              <span
-                className={`gutter-note-leader${tieUp ? " gutter-note-leader-up" : ""} ${ink}`}
-                aria-hidden
-                data-tie-lane={tieLane ?? 0}
-                style={{ top: `${tieSpan.top * 100}%`, height: `${tieSpan.height * 100}%` }}
-              />
-            )}
             {/* raw-button: a card in the page margin, not a control with a box
                 of its own — the strip is its frame and the group above is its
                 label. */}
@@ -620,7 +591,7 @@ export const PageGutter = memo(function PageGutter({
           <div className="cite-popover-body" aria-label={t("gutter.label")}>
             <p className="gutter-popover-lead">{expandedFinding.claim}</p>
             {expandedFinding.evidence && (
-              <blockquote className="cite-popover-quote gutter-popover-quote-none">“{expandedFinding.evidence}”</blockquote>
+              <blockquote className="cite-popover-quote">“{expandedFinding.evidence}”</blockquote>
             )}
           </div>
           <div className="cite-popover-actions">
@@ -652,18 +623,15 @@ export const PageGutter = memo(function PageGutter({
         >
           <div className="cite-popover-body" aria-label={t("gutter.label")}>
             <p
-              className={`gutter-popover-lead gutter-popover-${
-                expandedReason ? TRUST_TEXT[expandedReason].level : "none"
-              }`}
+              // The reader's own sentence: coloured only where there is something to look at.
+              className={`gutter-popover-lead ${doubted ? `tone-${doubted}` : ""}`}
             >
               {expandedEntry.text}
             </p>
             {expandedVerdict && <p className="cite-popover-review">{expandedVerdict}</p>}
             {expandedQuote && (
               <blockquote
-                className={`cite-popover-quote gutter-popover-quote-${
-                  expandedReason ? TRUST_TEXT[expandedReason].level : "none"
-                }`}
+                className="cite-popover-quote"
               >
                 “{expandedQuote}”
               </blockquote>

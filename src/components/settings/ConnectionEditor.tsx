@@ -126,15 +126,15 @@ function DeclaredEditor({ value, onChange }: { value: DeclaredDraft; onChange: (
           <Input id={id} aria-describedby={d} numeric inputMode="numeric" value={value.maxOutputTokens} onChange={(e) => set({ maxOutputTokens: e.target.value })} />
         )}
       </Field>
-      <div className="settings-pill-row">
-        <span className="settings-pill-row-label">{t("settings.reasoningLevels")}</span>
-        <div className="settings-pill-group" role="group" aria-label={t("settings.reasoningLevels")}>
+      <div className="settings-row">
+        <span className="settings-row-title">{t("settings.reasoningLevels")}</span>
+        <div className="segmented" role="group" aria-label={t("settings.reasoningLevels")}>
           {REASONING_ORDER.map((e) => (
             // raw-button: a segment of a multi-select segmented control; the group is the control
             <button
               key={e}
               type="button"
-              className={`settings-pill ${value.reasoningEfforts.includes(e) ? "active" : ""}`}
+              className={`segment ${value.reasoningEfforts.includes(e) ? "active" : ""}`}
               aria-pressed={value.reasoningEfforts.includes(e)}
               onClick={() => toggleEffort(e)}
             >
