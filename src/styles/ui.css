@@ -427,16 +427,6 @@
   color: var(--text);
 }
 
-/* The three levels of a check, as words. */
-.tone-verified{color:var(--finding-text);}
-.tone-check {
-  color: var(--warning);
-}
-
-.tone-notFound {
-  color: var(--danger);
-}
-
 /* A choice with a title and a line under it: a checklist, an export, a found page. */
 .choice{display:flex;flex-direction:column;align-items:flex-start;gap:var(--space-2xs);width:100%;padding:var(--space-md);border:0;border-radius:var(--radius);background:transparent;color:var(--text);font:inherit;text-align:left;cursor:default;}
 .choice:hover:not(:disabled) {

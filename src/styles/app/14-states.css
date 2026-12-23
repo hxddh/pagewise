@@ -65,3 +65,17 @@
     outline: 1px solid Highlight;
   }
 }
+
+/* What a check found. Here, last, so that no component's own colour covers it: with these in
+   ui.css every citation mark was grey, a missing source included. */
+.tone-verified {
+  color: var(--finding-text);
+}
+
+.tone-check {
+  color: var(--warning);
+}
+
+.tone-notFound {
+  color: var(--danger);
+}

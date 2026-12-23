@@ -49,6 +49,14 @@ const ratio = (a, b) => {
 };
 
 describe("the design base", () => {
+  it("lets no component's own colour cover what a check found (Codex on #261)", () => {
+    // Equal weight, so the later sheet wins: the levels belong in the one imported last.
+    const holding = Object.keys(css).filter((f) => /\.tone-(?:verified|check|notFound)\b/.test(css[f]));
+    expect(holding).toEqual(["app/14-states.css"]);
+    const imported = [...readFileSync(join(STYLES, "../App.tsx"), "utf8").matchAll(/import "\.\/styles\/([^"]+)"/g)].map((m) => m[1]);
+    expect(imported.at(-1)).toBe("app/14-states.css");
+  });
+
   it("keeps every text colour at 4.5:1 on every ground it is set on, hovered and chosen included", () => {
     const low = [];
     for (const [theme, t] of Object.entries(themes)) {

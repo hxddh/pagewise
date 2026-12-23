@@ -489,3 +489,6 @@ body
 :is(input, textarea, [contenteditable="true"])
 @media (forced-colors: active)
   :is([aria-current], [aria-selected="true"], [aria-pressed="true"], [aria-checked="true"])
+.tone-verified
+.tone-check
+.tone-notFound

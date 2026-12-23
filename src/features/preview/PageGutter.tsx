@@ -506,6 +506,8 @@ export const PageGutter = memo(function PageGutter({
 
   const expandedFinding = expandedFindingId ? getFindings(path).find((f) => f.id === expandedFindingId) ?? null : null;
   const expandedReason = expandedEntry?.reason as TrustReason | undefined;
+  const leadLevel = expandedReason ? TRUST_TEXT[expandedReason].level : "verified";
+  const doubted = leadLevel === "verified" ? null : leadLevel;
   const expandedPages = (expandedEntry?.citations ?? [])
     .map((c) => citationLabel(c.pages))
     .join(", ");
@@ -621,9 +623,8 @@ export const PageGutter = memo(function PageGutter({
         >
           <div className="cite-popover-body" aria-label={t("gutter.label")}>
             <p
-              className={`gutter-popover-lead tone-${
-                expandedReason ? TRUST_TEXT[expandedReason].level : "none"
-              }`}
+              // The reader's own sentence: coloured only where there is something to look at.
+              className={`gutter-popover-lead ${doubted ? `tone-${doubted}` : ""}`}
             >
               {expandedEntry.text}
             </p>
