@@ -86,4 +86,8 @@ a `# ` title, and add its line here.
 | 2026-12-11 | 45 | direction | [PageWise v45 方向评估：快到无感、读得舒服、助手能做读者能做的事、看起来就是本机应用](2026-12-11-pagewise-v45-next-major-review.md) |
 | 2026-12-14 | 46 | direction | [PageWise v46 方向评估：兑现 45 的承诺，再从一份文档走到一个书架](2026-12-14-pagewise-v46-next-major-review.md) |
 | 2026-12-21 | 47 | review | [PageWise v47 review：47.0.0 全面深度复查](2026-12-21-pagewise-v47-review.md) |
+| 2026-12-23 | 47.1 | review | [PageWise v47.1 review：47.1.0 复查，重点是它自己带来的回归](2026-12-23-pagewise-v47-1-review.md) |
+| 2026-12-23 | 48 | direction | [PageWise v48 方向评估：先量得准，再答得准](2026-12-23-pagewise-v48-next-major-review.md) |
+| 2026-12-23 | 48 | review | [PageWise v48 review：48.0.0 发布前全面复查](2026-12-23-pagewise-v48-review.md) |
+| 2026-12-23 | 49 | direction | [PageWise v49 方向评估：精致](2026-12-23-pagewise-v49-next-major-review.md) |
 | (undated) | 20 | spike | [v20 OCR spike：换引擎、升级感知、还是维持现状](v20-ocr-spike.md) |
