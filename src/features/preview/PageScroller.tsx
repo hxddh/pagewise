@@ -448,7 +448,7 @@ export function PageScroller({
       const pointer = pinchAnchorRef.current;
       pinchAnchorRef.current = null;
       const anchorY = pointer ? pointer.y : 0;
-      const rawShift = scrollShiftForScale(prev.layout, layout, node.scrollTop + anchorY, 0);
+      const rawShift = scrollShiftForScale(prev.layout, layout, node.scrollTop + anchorY, 0, page);
       const totalShift = rawShift + zoomSubpixelYRef.current;
       const wholeShift = Math.trunc(totalShift);
       zoomSubpixelYRef.current = totalShift - wholeShift;
@@ -497,7 +497,7 @@ export function PageScroller({
       }
       return;
     }
-    const shift = scrollShiftForRelayout(prev.layout, layout, node.scrollTop, node.clientHeight);
+    const shift = scrollShiftForRelayout(prev.layout, layout, node.scrollTop, node.clientHeight, page);
     if (shift === 0) return;
     selfScrollRef.current = true;
     node.scrollTop += shift;

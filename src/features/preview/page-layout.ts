@@ -231,10 +231,13 @@ export function scrollShiftForRelayout(
   next: PageLayout,
   scrollTop: number,
   viewportHeight: number,
+  /** As in `scrollShiftForScale`: of a pair, the one to hold. */
+  page = 0,
 ): number {
   if (prev === next) return 0;
   if (prev.tops.length !== next.tops.length || prev.tops.length === 0) return 0;
-  const anchor = pageAtScroll(prev, scrollTop, viewportHeight);
+  const at = pageAtScroll(prev, scrollTop, viewportHeight);
+  const anchor = page > 0 && prev.tops[page - 1] === prev.tops[at - 1] ? page : at;
   const before = prev.tops[anchor - 1];
   const after = next.tops[anchor - 1];
   if (before === undefined || after === undefined) return 0;
@@ -297,10 +300,13 @@ export function scrollShiftForScale(
   next: PageLayout,
   scrollTop: number,
   minPx = 1,
+  /** The page the toolbar names: of a pair, the one to hold (48.0). */
+  page = 0,
 ): number {
   if (prev === next) return 0;
   if (prev.tops.length !== next.tops.length || prev.tops.length === 0) return 0;
-  const i = pageIndexAtScroll(prev, scrollTop);
+  const at = pageIndexAtScroll(prev, scrollTop);
+  const i = page > 0 && prev.tops[page - 1] === prev.tops[at] ? page - 1 : at;
   const beforeTop = prev.tops[i];
   const afterTop = next.tops[i];
   if (beforeTop === undefined || afterTop === undefined) return 0;

@@ -4,6 +4,7 @@ import {
   layoutPages,
   offsetForPage,
   PAGE_GAP,
+  scrollShiftForRelayout,
   scrollShiftForScale,
   steppedPage,
   twoPageScale,
@@ -63,6 +64,19 @@ describe("two pages side by side (48.0)", () => {
     const inTwo = at + scrollShiftForScale(one, two, at);
     expect(inTwo).toBeCloseTo(two.tops[4]! + 320, 5);
     expect(inTwo + scrollShiftForScale(two, one, inTwo)).toBeCloseTo(at, 5);
+  });
+
+  it("leaves a pair on the page the reader is on, right or left", () => {
+    const two = layoutPages(sizes(8), 8, 0.5, PAGE_GAP, true);
+    const one = layoutPages(sizes(8), 8, 1);
+    const at = offsetForPage(two, 4);
+    for (const page of [3, 4]) {
+      const top = at + scrollShiftForScale(two, one, at + PAGE_GAP, 0, page);
+      expect(currentPageAtScroll(one, top, 832, page)).toBe(page);
+      // At the scale the pair already had, it is the other correction that moves the page.
+      const same = layoutPages(sizes(8), 8, 0.5);
+      expect(at + scrollShiftForRelayout(two, same, at, 400, page)).toBe(offsetForPage(same, page));
+    }
   });
 
   it("fits the pair whole, by whichever of width and height is short", () => {
