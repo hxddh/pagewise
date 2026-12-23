@@ -185,6 +185,7 @@ body
 .composer:focus-within
 .composer textarea
 .composer-footer
+.composer:has(.composer-hint)
 .composer-hint
 .composer textarea:focus-visible
 .ask-send
@@ -289,9 +290,6 @@ body
 .citation-highlight
 :root[data-page="dim"] .citation-highlight
 @keyframes citation-decay
-  from
-  to
-@keyframes search-highlight-in
   from
   to
 .pdf-link

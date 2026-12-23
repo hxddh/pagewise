@@ -218,7 +218,7 @@
   max-width: min(280px, calc(100% - 24px));
   padding: var(--space-xs) var(--space-md);
   pointer-events: none;
-  animation: badge-in var(--transition);
+  animation: popover-in var(--transition);
 }
 
 .preview-index-badge-row {
@@ -241,17 +241,6 @@
 
 .preview-index-retry-btn {
   flex-shrink: 0;
-}
-
-@keyframes badge-in {
-  from {
-    opacity: 0;
-    transform: translateY(4px);
-  }
-  to {
-    opacity: 1;
-    transform: translateY(0);
-  }
 }
 
 .preview-loading-spinner {
@@ -310,6 +299,8 @@
  * over that for the length of the entry — the panel would appear at the wrong
  * place and then jump to the right one.
  */
+/* Everything that floats over the page comes and goes this one way (49.0);
+   the sidebar (drawer-in) and the margin (gutter-in) move from where they live. */
 @keyframes popover-in {
   from {
     opacity: 0;
@@ -365,23 +356,12 @@
   right: 20px;
   z-index: var(--z-confirm);
   max-width: min(400px, calc(100vw - 40px));
-  animation: confirm-in var(--transition);
+  animation: popover-in var(--transition);
 }
 
 .global-confirm .confirm-bar {
   border-top: none;
   border-radius: var(--radius-lg);
-}
-
-@keyframes confirm-in {
-  from {
-    opacity: 0;
-    transform: translateY(8px) scale(0.98);
-  }
-  to {
-    opacity: 1;
-    transform: translateY(0) scale(1);
-  }
 }
 
 .doc-search-panel {

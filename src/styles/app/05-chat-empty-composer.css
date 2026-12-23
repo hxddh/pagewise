@@ -59,9 +59,13 @@
   bottom: 9px;
 }
 
+.composer:has(.composer-hint) {
+  margin-bottom: 28px;
+}
+
 .composer-hint {
   position: absolute;
-  top: 100%;
+  top: calc(100% + 4px);
   left: 0;
   right: 0;
   font-size: var(--text-xs);

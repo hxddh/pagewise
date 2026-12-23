@@ -1,7 +1,7 @@
 {
   "name": "pagewise",
   "private": true,
-  "version": "48.0.0",
+  "version": "49.0.0",
   "description": "Local desktop PDF agent — page-wise AI analysis",
   "license": "MIT",
   "type": "module",
@@ -26,6 +26,7 @@
     "prebuild": "npm run prepare:pdfjs && npm run check:secrets && npm run check:css && npm run check:css-order && npm run check:buttons && npm run check:i18n && npm run check:budget && npm run check:entitlements",
     "tauri": "tauri",
     "ui:shots": "node scripts/ui-shots.mjs",
+    "ui:compare": "node scripts/ui-compare.mjs",
     "perf": "node scripts/perf-probe.mjs",
     "perf:compare": "node scripts/perf-compare.mjs",
     "postbuild": "node scripts/check-bundle.mjs",

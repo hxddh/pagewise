@@ -28,21 +28,11 @@
   border-radius: var(--radius-lg);
   background: var(--bg-surface);
   box-shadow: var(--shadow-lg);
-  animation: settings-window-in var(--transition);
+  animation: popover-in var(--transition);
 }
 
 .settings-window[data-state="closed"] {
-  animation: settings-window-out var(--transition);
-}
-
-@keyframes settings-window-in {
-  from { opacity: 0; transform: scale(0.98); }
-  to { opacity: 1; transform: none; }
-}
-
-@keyframes settings-window-out {
-  from { opacity: 1; transform: none; }
-  to { opacity: 0; transform: scale(0.98); }
+  animation: popover-out var(--transition);
 }
 
 /* The title is the window's: centred, at title-bar size. */
@@ -151,18 +141,7 @@
 }
 
 .settings-pane {
-  animation: settings-pane-in var(--transition);
-}
-
-@keyframes settings-pane-in {
-  from {
-    opacity: 0;
-    transform: translateY(4px);
-  }
-  to {
-    opacity: 1;
-    transform: translateY(0);
-  }
+  animation: popover-in var(--transition);
 }
 
 .settings-pane[hidden] {

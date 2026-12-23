@@ -322,12 +322,7 @@
   border-radius: var(--radius-lg);
   color: var(--text);
   box-shadow: var(--shadow-md);
-  animation: toastIn var(--transition);
-}
-
-@keyframes toastIn {
-  from { opacity: 0; transform: translateY(8px); }
-  to { opacity: 1; transform: translateY(0); }
+  animation: popover-in var(--transition);
 }
 
 /* inline — a state of the thing it sits under, in the danger ink unless the

@@ -86,6 +86,7 @@
  */
 .palette-input:focus-visible {
   outline: none;
+  border-color: var(--border-subtle);
 }
 
 .palette-list {

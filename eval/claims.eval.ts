@@ -45,14 +45,15 @@ function quoteFor(claim: string, passage: string): string {
 }
 
 /**
- * Set at what 48.0 measured, not at what was hoped for (≤ 2% false alarms on
- * both): blind 29/248 and 133/240, dev 7/667 and 261/571. 47.1 on the same
- * sentences: blind 85/248 and 116/240, dev 228/667 and 243/571. Lower them as
- * the check gets better; never raise one to pass.
+ * Set at what 49.0 measured, not at what was hoped for (≤ 2% false alarms on
+ * both): blind 27/248 and 127/240, dev 6/667 and 233/571. 48.0 on the same
+ * sentences: blind 29/248 and 131/240, dev 7/667 and 256/571; 47.1: blind
+ * 85/248 and 116/240, dev 228/667 and 243/571. Lower them as the check gets
+ * better; never raise one to pass.
  */
 export const CLAIM_GATES = {
-  dev: { falseAlarms: 0.011, missed: 0.46 },
-  blind: { falseAlarms: 0.118, missed: 0.555 },
+  dev: { falseAlarms: 0.009, missed: 0.409 },
+  blind: { falseAlarms: 0.109, missed: 0.53 },
 };
 
 describe.each(["dev", "blind"] as const)("claims against passages: %s", (name) => {

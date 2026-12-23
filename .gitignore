@@ -47,6 +47,7 @@ docs/ui-shots/
 
 # Performance probe output (scripts/perf-probe.mjs)
 .perf/
+.ui-compare/
 
 # Evaluation build output and fetched third-party documents
 eval/extract/target

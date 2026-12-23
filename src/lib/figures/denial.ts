@@ -1,0 +1,56 @@
+/**
+ * A claim that says what the passage denies, or denies what it says (v49).
+ *
+ * "本项目接受联合体投标" over "本项目不接受联合体投标", "combining an ACE
+ * inhibitor with an ARB is recommended" over "Do not combine an ACE inhibitor
+ * with an ARB": the same words, with the one that turns them round left out.
+ * Only the same words count — several in a row, right behind the negation — so
+ * a paraphrase is never judged here, and neither is a denial with a condition,
+ * which a correct claim may state from the side where it is allowed.
+ */
+const NEGATED_ZH_RE = /(?:不(?!得|能|可|应|超|少|低|高|多|晚|早|迟|大|小|足|到|满|仅|但|同|过|论|管|断|当|良|动|锈)|未(?!经|来|必)|没有|并非|非(?!常|典|流|金|营|公))([一-鿿A-Za-z0-9]{4,24})/g;
+/** What may stand between: the denial holds only in some cases, or is taken back. */
+const CONDITION_RE = /除非|除外|未经|如果|若|否则|仅|只|以外|之前|以前|\b(?:unless|except|without|only|until|if|before|other\s+than|merely|solely|necessarily|yet)\b/i;
+const NEGATIVE_RE = /[不未无非没禁勿免拒]|\b(?:no|not|never|none|neither|nor|without|cannot|avoid\w*|against|refus\w*|den(?:y|ied|ies)|fail\w*|lack\w*|prohibit\w*|forbid\w*|exclu\w*|rather|un\w{4,})\b|n['’]t\b/i;
+const NEGATED_EN_RE = /\b(?:(?:do|does|did|is|are|was|were|will|has|have|had)\s*(?:not|n['’]t)|never)\s+([^.;:!?\n]{8,160})/gi;
+const LIGHT = new Set("the a an of in on at to for by with and or as be been being any such that this these those its their it from into".split(" "));
+const stem = (w: string) => w.replace(/['’]s$/, "").replace(/(?:ing|ed|es|e|s)$/, "");
+const words = (t: string) => [...t.toLowerCase().matchAll(/[a-z][a-z'’-]+/g)].map((m) => m[0]).filter((w) => !LIGHT.has(w)).map(stem);
+const clauses = (t: string) => t.normalize("NFKC").split(/[。；！？!?;\n]|\.(?=\s|$)/);
+
+/** The words `denying` turns round that `saying` states as they are, or null. */
+function turnedRound(denying: string, saying: string): string | null {
+  if (NEGATIVE_RE.test(saying)) return null;
+  for (const clause of clauses(denying)) {
+    if (CONDITION_RE.test(clause)) continue;
+    for (const m of clause.matchAll(NEGATED_ZH_RE)) {
+      const said = m[1]!.slice(0, 4);
+      if (!saying.includes(said)) continue;
+      // Stated without the negation too: which of the two is meant is not told by words.
+      if (denying.normalize("NFKC").split(said).length > 2) continue;
+      return m[0].slice(0, m[0].length - m[1]!.length) + said;
+    }
+    for (const m of clause.matchAll(NEGATED_EN_RE)) {
+      const [verb, ...rest] = words(m[1]!).slice(0, 5);
+      if (!verb || verb.length < 4 || rest.length < 2) continue;
+      const theirs = words(saying);
+      if (!theirs.includes(verb) || rest.filter((w) => theirs.includes(w)).length < 2) continue;
+      if (words(denying).filter((w) => w === verb).length > 1) continue;
+      return m[0].split(/\s+/).slice(0, 4).join(" ");
+    }
+  }
+  return null;
+}
+
+/** What the claim says the other way round from the passage, or nothing. */
+export function deniedMismatch(claim: string, passage: string): string[] {
+  const says = claim.normalize("NFKC");
+  const dropped = turnedRound(passage, says);
+  if (dropped) return [dropped];
+  // The other way: the claim denies it, and nothing in the clause it restates does.
+  for (const clause of clauses(passage)) {
+    const added = clause.trim() ? turnedRound(says, clause) : null;
+    if (added && !NEGATIVE_RE.test(passage.replace(clause, ""))) return [`${added} (negation added)`];
+  }
+  return [];
+}

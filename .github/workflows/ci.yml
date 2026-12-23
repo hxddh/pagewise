@@ -331,6 +331,56 @@ jobs:
           fi
           npm run ui:inventory
 
+  # The same screens before and after a change, for a person to look at (49.0).
+  # Both builds are drawn on this runner, so fonts and drawing are the same for
+  # both; no picture is kept as a baseline and no difference fails the job —
+  # only a screen that can no longer be reached does.
+  ui-compare:
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+
+      - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444 # v5.0.0
+        with:
+          node-version: "22"
+          cache: npm
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Install Chromium for Playwright
+        run: npx playwright install --with-deps chromium
+
+      # Without them every Chinese character is the same empty box.
+      - name: Install Chinese fonts
+        run: sudo apt-get install -y -qq fonts-noto-cjk
+
+      - name: Point the script at the browser Playwright installed
+        run: echo "PLAYWRIGHT_CHROMIUM_PATH=$(node -p 'require("playwright").chromium.executablePath()')" >> "$GITHUB_ENV"
+
+      - name: Build the base and this commit
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+        run: |
+          git fetch --depth 1 origin "$BASE_SHA"
+          git worktree add --detach "$RUNNER_TEMP/base" "$BASE_SHA"
+          (cd "$RUNNER_TEMP/base" && npm ci && npm run prepare:pdfjs && npx vite build) &
+          (npm run prepare:pdfjs && npx vite build)
+          wait %1
+
+      - name: Photograph both
+        run: node scripts/ui-compare.mjs base="$RUNNER_TEMP/base/dist" head=dist
+
+      - name: Keep the pictures
+        if: always()
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6.0.0
+        with:
+          name: ui-compare
+          path: .ui-compare/
+          include-hidden-files: true
+          if-no-files-found: ignore
+
   # The running app's performance, `npm run perf`: boot, a 120-page open, two
   # scroll speeds, a fling's settle, a windowed jump, the thumbnail sidebar, a
   # 500-page search, a streamed answer, a 100-turn session and a scan-shaped
