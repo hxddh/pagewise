@@ -20,6 +20,7 @@ import {
   scrollShiftForScale,
   twoPageScale,
   visibleRange,
+  widestInView,
   type PageLayout,
   type PageSize,
 } from "./page-layout";
@@ -141,6 +142,7 @@ export function PageScroller({
   const [selectionPage, setSelectionPage] = useState<number | null>(null);
 
   const nodeRef = useRef<HTMLDivElement | null>(null);
+  const columnRef = useRef<HTMLDivElement | null>(null);
   // Set while this component is scrolling itself to a page, so the scroll it
   // causes is not read back as the reader having navigated.
   const selfScrollRef = useRef(false);
@@ -231,11 +233,7 @@ export function PageScroller({
   // Column width follows only the pages currently in view (40.0): a single wide
   // landscape page elsewhere in a portrait document must not expand the column
   // globally and shove portrait pages and their margin cards off the right edge.
-  let visibleWidest = 0;
-  for (let p = visFirst; p <= visLast; p++) {
-    const w = (layout.widths[p - 1] ?? 0) + 2 * Math.abs(layout.shifts[p - 1] ?? 0);
-    if (w > visibleWidest) visibleWidest = w;
-  }
+  const visibleWidest = widestInView(layout, scrollTop, viewportHeight);
 
   // What a pre-render armed now would draw. Read when the effect below arms,
   // not a dependency of it: that effect re-arms only when the visible page
@@ -573,26 +571,28 @@ export function PageScroller({
         node.scrollTop,
       );
     }
-    let across: number | null = null;
-    if (scrollTarget.leftFraction !== undefined) {
-      const i = scrollTarget.page - 1;
-      const width = layout.widths[i] ?? 0;
-      const shift = layout.shifts[i] ?? 0;
-      const room = node.clientWidth - padLeft - padRight;
-      const column = Math.max(room, width + 2 * Math.abs(shift));
-      if (column > room) {
-        const left = padLeft + column / 2 + shift - width / 2 + scrollTarget.leftFraction * width;
-        across = scrollLeftForBox(left, (scrollTarget.widthFraction ?? 0) * width, node.clientWidth, node.scrollLeft);
-      }
+    if (desired !== null) {
+      selfScrollRef.current = true;
+      node.scrollTop = desired;
+      setScrollTop(desired);
+      requestAnimationFrame(() => {
+        selfScrollRef.current = false;
+      });
     }
+    if (scrollTarget.leftFraction === undefined) return;
+    // Across, once down is settled: the column is as wide as the widest page in
+    // view there, and the target is centred in it with the others.
+    const i = scrollTarget.page - 1;
+    const width = layout.widths[i] ?? 0;
+    const room = node.clientWidth - padLeft - padRight;
+    const widest = Math.max(width, widestInView(layout, desired ?? node.scrollTop, node.clientHeight));
+    if (widest <= room) return;
+    // The next render gives the column this width; `scrollLeft` is held to what
+    // the column is now.
+    if (columnRef.current) columnRef.current.style.minWidth = `${widest}px`;
+    const left = padLeft + widest / 2 + (layout.shifts[i] ?? 0) - width / 2 + scrollTarget.leftFraction * width;
+    const across = scrollLeftForBox(left, (scrollTarget.widthFraction ?? 0) * width, node.clientWidth, node.scrollLeft);
     if (across !== null) node.scrollLeft = across;
-    if (desired === null) return;
-    selfScrollRef.current = true;
-    node.scrollTop = desired;
-    setScrollTop(desired);
-    requestAnimationFrame(() => {
-      selfScrollRef.current = false;
-    });
   }, [scrollTarget, layout, padLeft, padRight]);
 
   const onScroll = useCallback(() => {
@@ -707,7 +707,7 @@ export function PageScroller({
         paddingRight: frame.right,
       }}
     >
-      <div className="pdf-scroller-column" style={{ height: layout.total, minWidth: visibleWidest }}>
+      <div ref={columnRef} className="pdf-scroller-column" style={{ height: layout.total, minWidth: visibleWidest }}>
         {slots}
         {gutters}
       </div>
