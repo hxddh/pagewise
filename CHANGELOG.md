@@ -4,7 +4,7 @@ All notable changes to PageWise are documented here. Version numbers follow [Sem
 
 Each round of work takes a new major number: v23 is 23.0.0. The v22 round was the exception — it shipped as 21.1.0–21.1.2 — so there is no 22.0.0 (`docs/RELEASE.md`, "When to release").
 
-## [49.0.0] - Unreleased
+## [49.0.0] - 2026-12-23
 
 The v49 round: one look for every screen — neutral greys, your system's accent colour, less drawn — and a check that catches more wrong figures while marking fewer right ones.
 
@@ -49,7 +49,7 @@ The v48 round: answers measured before they are changed, fewer wrong warnings, d
 
 ### Performance
 - A file opened as soon as the welcome screen appears is on screen about a tenth sooner than in 47.1.0. The start itself takes as long as before.
-- With a conversation of 100 turns, the page is drawn about a third sooner. The oldest turns finish drawing about a tenth later than before.
+- With a conversation of 100 turns, the page is drawn about a third sooner. The oldest turns finish drawing 10 to 20% later than before (corrected after release; it said about a tenth).
 - A scan is no longer drawn a second time when its recognised text arrives.
 
 ### Fixes
