@@ -4,6 +4,35 @@ All notable changes to PageWise are documented here. Version numbers follow [Sem
 
 Each round of work takes a new major number: v23 is 23.0.0. The v22 round was the exception — it shipped as 21.1.0–21.1.2 — so there is no 22.0.0 (`docs/RELEASE.md`, "When to release").
 
+## [Unreleased]
+
+The v48 round (`docs/reviews/2026-12-23-pagewise-v48-next-major-review.md`): answers measured before they are changed, fewer wrong warnings, documents that open sooner, and two pages side by side.
+
+### Reading
+- **Two pages** in the zoom menu shows facing pages side by side, whole. The page buttons and keys step a pair at a time, and each page keeps its marks in its own outer margin.
+- The ask bar over the page goes away while you scroll on, and is back when you stop, scroll up, or bring the pointer near. It stays while it holds a draft, an answer or an error.
+- Under an answer, only what needs you is shown: sentences to check on their page, and quotes not found. The full count, "not checked" included, is in the answer's More menu.
+
+### Answers
+- The check of figures against the cited passage was rewritten. It now has three outcomes: it agrees, it contradicts, or the passage does not settle it. Only a contradiction is marked. On 248 correct sentences written for this version and never used to tune it, 47.1.0 marked 34% as wrong; this version marks 12%. The cost: of 240 wrong sentences, it misses 55%, where 47.1.0 missed 48%.
+- A quote that is right but carries the wrong page number is given the right one, when its words are on exactly one page, without another call to the model.
+- An answer that says "the document does not contain this", or only says which pages it would read next, is checked against what the assistant has read. If PageWise's own search finds unread pages that fit the question, the assistant is sent to them, once, before you get the answer.
+- Lines PageWise writes for the model (the reading budget, the document map, correction requests) no longer appear in an answer when a small model copies them.
+
+### Performance
+- A file opened as soon as the welcome screen appears is on screen about a tenth sooner than in 47.1.0. The start itself takes as long as before.
+- With a conversation of 100 turns, the page is drawn about a third sooner. The oldest turns finish drawing about a tenth later than before.
+- A scan is no longer drawn a second time when its recognised text arrives.
+
+### Fixes
+- Every item of the v47.1 review (`docs/reviews/2026-12-23-pagewise-v47-1-review.md`): search across line-end hyphens, restarting after an update only once your work is saved, a slow or unanswered name lookup no longer holding a model request, a refused address said plainly, the approval dialog in your language, a deleted key removed from the key file's backup, scale notes in continued tables, "Overridden" marks on negated clauses, and thumbnails that follow a rebuilt file.
+- A page whose drawing is interrupted is drawn again, instead of staying blank with its text layer live over it.
+
+### Behind the scenes
+- The scorer for recorded answers reads citations with the app's own check. Its own copy had counted every citation as not found since 40.0. A scripted model with known answers now holds the scorer to account.
+- 667 correct and 571 wrong claims for tuning, and 488 kept apart, are checked in CI. Each performance figure is compared with the last release on the same machine. After a release, the installers are installed on macOS, Windows and Linux and open a PDF, with screenshots kept.
+- The assistant was measured with local models only. No cloud model was available, so these scores say nothing about how the larger models answer.
+
 ## [47.1.0] - 2026-12-21
 
 The v47 review (`docs/reviews/2026-12-21-pagewise-v47-review.md`) fixed in full: answers checked in both directions, a tighter security surface, pages that render right at any zoom and release their memory, and the v47 features finished.

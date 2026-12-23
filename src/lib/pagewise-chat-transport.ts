@@ -10,7 +10,7 @@ import { setAgentRunAbortSignal, clearAgentRunAbortSignal, isTimeoutReason, note
 import { consumePendingAgentContext } from "./agent-view-context";
 import { buildRuntimeContext } from "./agent-runtime-context";
 import type { PageWiseMessageMetadata, PageWiseUIMessage } from "./message-metadata";
-import { createUsageMetadataTracker } from "./run-metadata";
+import { createUsageMetadataTracker, openingPages } from "./run-metadata";
 
 export interface PagewiseChatTransportOptions<
   CALL_OPTIONS,
@@ -128,7 +128,7 @@ export class PagewiseChatTransport<
         // this before it decides whether the run goes on.
         onStepEnd: chainStepEnd(
           tracker.onStepEnd,
-          checkCitationsOnce(steering, runtimeContext.activeDocPath, abortSignal),
+          checkCitationsOnce(steering, runtimeContext.activeDocPath, abortSignal, questionOf(validatedMessages)),
         ),
         // A deadline and the Stop button both abort the run; only the reason
         // tells them apart. See `noteRunTimedOut` (also wired in `createDocAgent`
@@ -208,12 +208,15 @@ export function checkCitationsOnce(
   steering: { queue: (message: string, options?: { id?: string }) => unknown },
   path: string | null,
   abortSignal?: AbortSignal,
-): (step: { text?: string; toolCalls?: ReadonlyArray<unknown> }) => Promise<void> {
+  question = "",
+): (step: { text?: string; toolCalls?: ReadonlyArray<unknown>; toolResults?: ReadonlyArray<unknown> }) => Promise<void> {
   takeCitationMoves(); // none of an earlier run's
   let citationsRepaired = false;
   let missingNudged = false;
   let lastChecked: string | undefined;
+  const read = new Set<number>();
   return async (step) => {
+    for (const result of step.toolResults ?? []) for (const page of pagesOf(result)) read.add(page);
     if (
       !path ||
       abortSignal?.aborted ||
@@ -232,6 +235,7 @@ export function checkCitationsOnce(
       missingCitationsMessage,
       CITATION_CHECK_ID,
       CITATION_MISSING_ID,
+      CITATION_UNREAD_ID,
     } = await import("./run-citation-check");
     if (abortSignal?.aborted) return;
     const totalPages = docCache.get(path)?.totalPages ?? 0;
@@ -258,6 +262,19 @@ export function checkCitationsOnce(
         return;
       }
     }
+    if (!missingNudged && !citationsRepaired && question) {
+      const { stopsShort, unreadPagesFor, unreadPagesMessage } = await import("./unread-pages");
+      const seen = new Set([...openingPages(), ...read]);
+      const unread = stopsShort(answer) ? unreadPagesFor(path, question, seen) : [];
+      if (unread.length > 0) {
+        missingNudged = true;
+        grantCorrectionSteps(CORRECTION_STEPS);
+        const note = unreadPagesMessage(unread, seen, totalPages);
+        noteRunNote(note);
+        void steering.queue(note, { id: `${CITATION_UNREAD_ID}:${Date.now()}` });
+        return;
+      }
+    }
     if (!missingNudged && !citationsRepaired && isUncitedFactualAnswer(answer)) {
       // Two-stage repair (42.0): nudging for missing citations does NOT burn
       // `citationsRepaired`, so newly added citations are still verified on the next step.
@@ -272,3 +289,15 @@ export function checkCitationsOnce(
 
 export type { PageWiseMessageMetadata };
 
+/** The pages a `read` or `look` result carries. */
+function pagesOf(result: unknown): number[] {
+  const { toolName, output } = (result ?? {}) as { toolName?: string; output?: { page?: number; pages?: Array<{ page?: number }> } };
+  if (toolName === "look") return output?.page ? [output.page] : [];
+  return toolName === "read" && Array.isArray(output?.pages) ? output.pages.flatMap((p) => p?.page ?? []) : [];
+}
+
+/** The reader's last words, as typed. */
+function questionOf(messages: readonly PageWiseUIMessage[]): string {
+  const last = [...messages].reverse().find((m) => m.role === "user");
+  return (last?.parts ?? []).map((p) => (p.type === "text" ? p.text : "")).join(" ").trim();
+}

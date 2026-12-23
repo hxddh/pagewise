@@ -97,6 +97,8 @@ await p.waitForTimeout(1200);
 const lit = await p.$$eval(".citation-highlight", (els) => els.length);
 await p.screenshot({ path: join(shots, "citations-highlight.png") });
 
+// Off the chip first: its card stays open under the pointer, over the row below.
+await p.mouse.move(400, 600);
 await p.getByRole("button", { name: /keep the verified sentences \(1\)/i }).click();
 await p.getByRole("tab", { name: /record/i }).click().catch(() => p.getByText(/^Record$/).first().click());
 await p.waitForTimeout(1200);

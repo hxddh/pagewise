@@ -5,8 +5,8 @@
  *
  * A scripted model answers with two citations whose words are both on page 2
  * of the harness fixture. One sentence states nothing the passage does not;
- * the other states a number ("5 times") that the passage never mentions. This
- * checks, in the running app, that
+ * the other gives the passage's 12 percent as 15: a contradiction, since a
+ * figure the passage merely does not mention is not marked (48.0). This checks, in the running app, that
  *
  *   - the first chip is found, the second is "mismatch", naming the number;
  *   - the tally counts it, and "keep the verified" does not keep it;
@@ -39,9 +39,12 @@ const objectReply = (obj) => JSON.stringify({
   usage: { prompt_tokens: 50, completion_tokens: 10, total_tokens: 60 },
 });
 
+/** A line the fixture's page does not draw; the check reads runs, not pixels. */
+const FEES = { text: "Fees rose by 12 percent in the year.", rect: { x: 72, y: 600, width: 200, height: 12 } };
+
 const ANSWER =
   'Page two opens with the filler text〔p2 "sed diam nonumy eirmod tempor invidunt ut labore on page 2"〕. ' +
-  'Its closing phrase repeats the word labore 5 times〔p2 "invidunt ut labore on page 2"〕.';
+  'Fees rose by 15 percent in the year〔p2 "Fees rose by 12 percent in the year"〕.';
 
 const b = await chromium.launch({
   executablePath:
@@ -53,7 +56,7 @@ await p.addInitScript(installTauriMock, {
   pdfB64: readFileSync(F).toString("base64"),
   apiKey: "sk-harness",
   doc: sampleDocument(),
-  runs: PAGE_RUNS,
+  runs: [...PAGE_RUNS, FEES],
   files: { "models.json": harnessModels() },
 });
 await p.addInitScript((x) => { window.__HARNESS_OPEN_PATH__ = x; }, F);
@@ -104,12 +107,12 @@ const hint = chats.map((r) => userTexts(r).at(-1) ?? "").find((t) => /^Citation 
 
 const results = {
   "the sentence without a stray number is found": /cite-located/.test(chips[0]?.cls ?? ""),
-  "the sentence with '5 times' is found but doubted": /cite-mismatch/.test(chips[1]?.cls ?? "") && /cite-level-check/.test(chips[1]?.cls ?? ""),
-  "its title names the number": /but 5 in this sentence is not in that passage/.test(chips[1]?.title ?? ""),
+  "the sentence with 15 percent is found but doubted": /cite-mismatch/.test(chips[1]?.cls ?? "") && /cite-level-check/.test(chips[1]?.cls ?? ""),
+  "its title names the number": /but 15 percent in this sentence is not in that passage/.test(chips[1]?.title ?? ""),
   "the tally counts it (16.0: in levels)": /1 verified/.test(tally ?? "") && /1 to check/.test(tally ?? ""),
   "keep-verified offers only the sound sentence": /\(1\)/.test(keepLabel ?? ""),
   "the run's citation check names the number to the model (v33)":
-    /〔p2 "invidunt ut labore on page 2"〕: the passage does not state 5/.test(hint),
+    /〔p2 "Fees rose by 12 percent in the year"〕: the passage does not state 15 percent/.test(hint),
   "the located sentence is not in the note": !/sed diam nonumy/.test(hint),
 };
 console.log(JSON.stringify({ chips, tally, keepLabel, hint }, null, 2));

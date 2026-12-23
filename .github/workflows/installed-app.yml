@@ -78,7 +78,9 @@ jobs:
         if: endsWith(matrix.asset, '.AppImage')
         run: |
           sudo apt-get update -qq
-          sudo apt-get install -y -qq xvfb imagemagick dbus-x11
+          # EGL and GL come from a desktop's own graphics driver; an AppImage
+          # leaves them out on purpose, and a bare runner has none.
+          sudo apt-get install -y -qq xvfb imagemagick dbus-x11 libegl1 libgles2 libgl1
           chmod +x installer/*.AppImage
           ls installer | grep -qF "_${VERSION_WANTED}_"
           echo "APP=$PWD/$(ls installer/*.AppImage)" >> "$GITHUB_ENV"

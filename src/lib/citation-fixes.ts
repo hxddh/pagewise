@@ -8,6 +8,9 @@ import { citationRe, extractCitations, hasNotInDocumentMark, isAbbreviationStop 
 export const CITATION_CHECK_ID = "citation-check";
 export const CITATION_MISSING_ID = `${CITATION_CHECK_ID}:missing`;
 
+/** Sent when an answer gave up with the question's pages unread (48.0): settles like the missing-citations note. */
+export const CITATION_UNREAD_ID = `${CITATION_MISSING_ID}:unread`;
+
 /** Whether a steering message is the app's citation check rather than the reader's words. */
 export function isCitationCheckMessage(id: string): boolean {
   return id.startsWith(CITATION_CHECK_ID);
@@ -99,7 +102,8 @@ function fixCitationsAt<P extends { type: string; text?: string; id?: string }>(
     if (
       finished &&
       rewriteText.length >= 20 &&
-      (extractCitations(rewriteText).length > 0 || hasNotInDocumentMark(rewriteText))
+      // What it wrote once it had read the pages stands for "not in the document", quoted or not.
+      (steerPart.id.startsWith(CITATION_UNREAD_ID) || extractCitations(rewriteText).length > 0 || hasNotInDocumentMark(rewriteText))
     ) {
       const drop = new Set<number>(answerIdx);
       return {
