@@ -18,6 +18,20 @@ const stem = (w: string) => w.replace(/['’]s$/, "").replace(/(?:ing|ed|es|e|s)
 const words = (t: string) => [...t.toLowerCase().matchAll(/[a-z][a-z'’-]+/g)].map((m) => m[0]).filter((w) => !LIGHT.has(w)).map(stem);
 const clauses = (t: string) => t.normalize("NFKC").split(/[。；！？!?;\n]|\.(?=\s|$)/);
 
+/**
+ * Whether what stands before a negation, the thing it is said of, is what
+ * `saying` speaks of too: "the adult cohort did not …" says nothing about the
+ * pediatric one. An instruction ("Do not combine …") names no one; of a list
+ * ("A、B 不计入") either will do.
+ */
+function sameSubject(before: string, saying: string): boolean {
+  const own = before.split(/[,，:：]/).at(-1)!;
+  const theirs = new Set(words(saying));
+  if (!words(own).every((w) => theirs.has(w))) return false;
+  const listed = own.replace(/[但并也均都尚仍还则而且的]/g, "").split("、").map((t) => t.match(/[一-鿿]{2,}/g) ?? []);
+  return listed.some((run) => run.every((r) => Array.from({ length: r.length - 1 }, (_, i) => r.slice(i, i + 2)).every((pair) => saying.includes(pair))));
+}
+
 /** The words `denying` turns round that `saying` states as they are, or null. */
 function turnedRound(denying: string, saying: string): string | null {
   if (NEGATIVE_RE.test(saying)) return null;
@@ -26,13 +40,15 @@ function turnedRound(denying: string, saying: string): string | null {
     for (const m of clause.matchAll(NEGATED_ZH_RE)) {
       const said = m[1]!.slice(0, 4);
       if (!saying.includes(said)) continue;
+      // 非独占许可: 非 is part of the word, and what stands before it is not its subject.
+      if (!m[0].startsWith("非") && !sameSubject(clause.slice(0, m.index), saying)) continue;
       // Stated without the negation too: which of the two is meant is not told by words.
       if (denying.normalize("NFKC").split(said).length > 2) continue;
       return m[0].slice(0, m[0].length - m[1]!.length) + said;
     }
     for (const m of clause.matchAll(NEGATED_EN_RE)) {
       const [verb, ...rest] = words(m[1]!).slice(0, 5);
-      if (!verb || verb.length < 4 || rest.length < 2) continue;
+      if (!verb || verb.length < 4 || rest.length < 2 || !sameSubject(clause.slice(0, m.index), saying)) continue;
       const theirs = words(saying);
       if (!theirs.includes(verb) || rest.filter((w) => theirs.includes(w)).length < 2) continue;
       if (words(denying).filter((w) => w === verb).length > 1) continue;

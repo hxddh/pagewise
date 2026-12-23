@@ -36,4 +36,11 @@ describe("the passage's own words turned round (49.0)", () => {
     expect(deniedMismatch("联合体投标不被接受。", "本项目不接受联合体投标。")).toEqual([]);
     expect(deniedMismatch("A项目接受联合体投标。", "A项目接受联合体投标，B项目不接受联合体投标。")).toEqual([]);
   });
+
+  it("is not reported when the negation is said of something else (Codex on #261)", () => {
+    const p = "Serious adverse events occurred in the pediatric cohort. The adult cohort did not experience serious adverse events.";
+    expect(deniedMismatch("The pediatric cohort experienced serious adverse events.", p)).toEqual([]);
+    expect(deniedMismatch("The adult cohort experienced serious adverse events.", p)).toHaveLength(1);
+    expect(deniedMismatch("甲项目接受联合体投标。", "乙项目不接受联合体投标。")).toEqual([]);
+  });
 });
