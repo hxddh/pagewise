@@ -260,7 +260,7 @@ export function DocumentSearch({ doc, onJumpToPage, onClearHighlight, containerR
       modal={false}
       onClose={dismissBar}
       overlayClassName="doc-search-overlay"
-      className="doc-search-panel"
+      className="float doc-search-panel"
       container={container}
       ariaLabel={t("preview.search")}
       initialFocus={inputRef}

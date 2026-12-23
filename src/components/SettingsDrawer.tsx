@@ -179,8 +179,8 @@ function SettingsDrawerInner({
     <Modal
       open={open}
       onClose={requestClose}
-      overlayClassName="drawer-root settings-root"
-      className={`drawer-panel settings-drawer settings-window settings-window--${tabStyle}`}
+      overlayClassName="settings-root"
+      className={`settings-window settings-window--${tabStyle}`}
       ariaLabel={needsSetup ? t("settings.setupTitle") : t("settings.title")}
     >
         <header className="drawer-header">

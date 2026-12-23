@@ -1,0 +1,134 @@
+/**
+ * The base every surface stands on (49.0), held by numbers rather than by eye.
+ *
+ * Before it there were five ways to say "this one is chosen", three greys with
+ * a blue cast, and an accent colour on anything that wanted attention. Each
+ * was reasonable where it was added; what nobody saw was the sum.
+ */
+import { readFileSync, readdirSync } from "node:fs";
+import { join } from "node:path";
+import { fileURLToPath } from "node:url";
+import { describe, expect, it } from "vitest";
+
+const STYLES = fileURLToPath(new URL("../src/styles/", import.meta.url));
+const files = [
+  ...readdirSync(STYLES).filter((f) => f.endsWith(".css")),
+  ...readdirSync(join(STYLES, "app")).map((f) => `app/${f}`),
+];
+const css = Object.fromEntries(
+  files.map((f) => [f, readFileSync(join(STYLES, f), "utf8").replace(/\/\*[\s\S]*?\*\//g, "")]),
+);
+
+/** Innermost rules of a sheet: `{ sel, body }`. */
+const rules = (source) =>
+  [...source.matchAll(/([^{}]+)\{([^{}]*)\}/g)].map((m) => ({ sel: m[1].trim().replace(/\s+/g, " "), body: m[2] }));
+
+const tokens = (selector) => {
+  const body = rules(css["tokens.css"]).find((r) => r.sel.endsWith(selector)).body;
+  return Object.fromEntries([...body.matchAll(/(--[a-z0-9-]+)\s*:\s*([^;]+);/g)].map((m) => [m[1], m[2].trim()]));
+};
+const dark = tokens(":root");
+const themes = { dark, light: { ...dark, ...tokens('[data-theme="light"]') } };
+
+/** [r, g, b, a] of a hex or rgba() value. */
+function colour(value) {
+  const hex = /^#([0-9a-f]{6})$/i.exec(value);
+  if (hex) return [0, 2, 4].map((i) => parseInt(hex[1].slice(i, i + 2), 16)).concat(1);
+  const rgba = /^rgba\(([^)]+)\)$/.exec(value);
+  if (!rgba) throw new Error(`${value} is neither a six-digit hex nor rgba()`);
+  return rgba[1].split(",").map(Number);
+}
+const over = (top, ground) => top.slice(0, 3).map((c, i) => c * top[3] + ground[i] * (1 - top[3]));
+const luminance = (rgb) => {
+  const [r, g, b] = rgb.map((c) => c / 255).map((c) => (c <= 0.03928 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4));
+  return 0.2126 * r + 0.7152 * g + 0.0722 * b;
+};
+const ratio = (a, b) => {
+  const [hi, lo] = [luminance(a), luminance(b)].sort((x, y) => y - x);
+  return (hi + 0.05) / (lo + 0.05);
+};
+
+describe("the design base", () => {
+  it("keeps every text colour at 4.5:1 on every ground it is set on, hovered and chosen included", () => {
+    const low = [];
+    for (const [theme, t] of Object.entries(themes)) {
+      for (const surface of ["--bg-canvas", "--bg-base", "--bg-surface", "--bg-elevated"]) {
+        for (const state of [null, "--bg-hover", "--bg-selected"]) {
+          // Nothing on the canvas itself is a row to hover or choose but a margin note.
+          const ground = state ? over(colour(t[state]), colour(t[surface])) : colour(t[surface]).slice(0, 3);
+          const inks = ["--text", "--text-secondary"];
+          // The chosen rule steps muted words up to secondary; checked below.
+          if (state !== "--bg-selected") inks.push("--text-muted");
+          // The colours of a state are words on a plain ground.
+          if (!state) inks.push("--success", "--warning", "--danger", "--finding-text");
+          for (const ink of inks) {
+            const r = ratio(colour(t[ink]).slice(0, 3), ground);
+            if (r < 4.5) low.push(`${theme} ${ink} on ${surface}${state ? ` + ${state}` : ""}: ${r.toFixed(2)}`);
+          }
+        }
+      }
+    }
+    expect(low.join("\n")).toBe("");
+    const chosen = rules(css["app/14-states.css"]).find((r) => /var\(--bg-selected\)/.test(r.body));
+    expect(chosen.body).toContain("--text-muted: var(--text-secondary);");
+  });
+
+  it("keeps the greys neutral", () => {
+    const tinted = [];
+    for (const [theme, t] of Object.entries(themes)) {
+      for (const [name, value] of Object.entries(t)) {
+        if (!/^--(bg|border|text(-secondary|-muted)?$|segment|scrim)/.test(name) || value.startsWith("var(")) continue;
+        const [r, g, b] = colour(value);
+        if (Math.max(r, g, b) - Math.min(r, g, b) > 8) tinted.push(`${theme} ${name}: ${value}`);
+      }
+    }
+    expect(tinted.join("\n")).toBe("");
+  });
+
+  it("says 'this one is chosen' one way", () => {
+    const grounds = rules(css["app/14-states.css"]).filter((r) => /var\(--bg-selected\)/.test(r.body));
+    expect(grounds).toHaveLength(1);
+    const elsewhere = files
+      .filter((f) => !["tokens.css", "app/14-states.css"].includes(f))
+      .flatMap((f) => rules(css[f]).filter((r) => /var\(--segment\)/.test(r.body)).map((r) => `${f}: ${r.sel}`));
+    expect(elsewhere).toEqual([]);
+  });
+
+  it("draws one segmented control", () => {
+    const defined = files.flatMap((f) => rules(css[f]).map((r) => r.sel).filter((s) => s === ".segmented" || s === ".segment"));
+    expect(defined.sort()).toEqual([".segment", ".segmented"]);
+  });
+
+  it("keeps the accent to its roles", () => {
+    /*
+     * The main action, a switch that is on, focus, progress, what is being
+     * dropped or boxed, and what is selected or being pointed out ON THE PAGE.
+     * Anything else that wants the accent is asking for attention it has not
+     * been given: say it with weight or a ground, or add the role here and why.
+     */
+    const ROLES = [
+      /:focus(-visible)?$/, // focus, everywhere
+      /^\.ui-btn--primary/, // the main action
+      /input\[type="checkbox"\]:checked/, // a switch that is on
+      /progress|^\.loading-bar-fill/, // how far
+      /^\.resize-handle/, // the edge being dragged
+      /^\.(drop-overlay|region-)/, // what is being dropped or boxed
+      /^\.(pdf-|text-layer|textLayer|cite-highlight|link-|page-flash|reading-)/, // on the page itself
+      /search-highlight/,
+      /::selection/,
+    ];
+    const strays = files
+      .filter((f) => f !== "tokens.css")
+      .flatMap((f) =>
+        rules(css[f])
+          .filter((r) => /var\(--accent(-hover|-muted)?\)/.test(r.body) && !ROLES.some((role) => role.test(r.sel)))
+          .map((r) => `${f}: ${r.sel}`),
+      );
+    expect(strays.join("\n")).toBe("");
+  });
+
+  it("has five type steps for the interface", () => {
+    const steps = Object.keys(dark).filter((n) => /^--text-(xs|sm|md|base|lg|xl|display)$/.test(n));
+    expect(steps).toEqual(["--text-xs", "--text-sm", "--text-base", "--text-lg", "--text-display"]);
+  });
+});

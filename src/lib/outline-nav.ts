@@ -49,16 +49,18 @@ export function outlineTree(outline: readonly DocHeading[]): OutlineTree {
 /**
  * The rows a collapsible outline shows (39.0), in order, and which of them are
  * open. By default the path to the reader's section is open — its ancestors and
- * the section itself — and everything else folded; `overrides` are the entries
+ * the section itself, or those of every section starting on the page (49.0) —
+ * and everything else folded; `overrides` are the entries
  * the reader opened or closed by hand, and win.
  */
 export function visibleOutlineRows(
   tree: OutlineTree,
-  active: number,
+  active: number | readonly number[],
   overrides: ReadonlyMap<number, boolean>,
 ): { indices: number[]; open: Set<number> } {
   const onPath = new Set<number>();
-  for (let i = active; i >= 0; i = tree.parent[i]!) onPath.add(i);
+  for (const at of typeof active === "number" ? [active] : active)
+    for (let i = at; i >= 0; i = tree.parent[i]!) onPath.add(i);
   const open = new Set<number>();
   tree.hasChildren.forEach((has, i) => {
     if (has && (overrides.get(i) ?? onPath.has(i))) open.add(i);

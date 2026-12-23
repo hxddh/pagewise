@@ -134,7 +134,7 @@ export function GeneralSettings({
 
   return (
     <div className="settings-page">
-      <h3 className="settings-page-title">{t("settings.general")}</h3>
+      <h3 className="sr-only">{t("settings.general")}</h3>
 
       <section className="settings-card">
         <h4 className="settings-card-title">{t("settings.appearanceGroup")}</h4>

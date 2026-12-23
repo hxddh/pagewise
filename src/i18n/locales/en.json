@@ -36,7 +36,6 @@
     "providerReturnedError": "The upstream model provider rejected the request — try openai/gpt-4o-mini on OpenRouter, switch provider, or retry shortly. Text-based page reading still works without a vision model."
   },
   "welcome": {
-    "title": "Welcome to PageWise",
     "subtitle": "Open a document to read, search and OCR it on this computer. Connect AI to ask questions about it.",
     "apiHint": "Connect an AI provider to start chatting.",
     "toolsHint": "The current model cannot use tools, which the assistant needs — pick another model in Settings.",

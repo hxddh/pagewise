@@ -58,7 +58,7 @@
 }
 
 .resize-handle:hover {
-  background: var(--accent-muted);
+  background: var(--border-strong);
 }
 
 @keyframes pulse {

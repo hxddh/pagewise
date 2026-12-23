@@ -56,7 +56,6 @@ import "./styles/app/11-pdf-layers.css";
 import "./styles/app/12-shell-rail.css";
 import "./styles/app/13-chat-late.css";
 import "./styles/app/14-states.css";
-import "./styles/v49-draft.css";
 
 const SettingsDrawer = lazy(() =>
   import("./components/SettingsDrawer").then((m) => ({ default: m.SettingsDrawer })),

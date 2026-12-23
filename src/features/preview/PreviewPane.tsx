@@ -106,7 +106,7 @@ function SelectionActions({
     bar.style.left = `${left}px`;
     bar.style.top = `${top}px`;
   }, [x, y, panelRef]);
-  return <div ref={barRef} className="selection-actions" {...rest} />;
+  return <div ref={barRef} className="float selection-actions" {...rest} />;
 }
 
 /**
@@ -666,7 +666,7 @@ function PreviewPaneInner({
   const askButton =
     askSel && onAskAboutSelection ? (
       <Button
-        variant="primary"
+        variant="ghost"
         size="md"
         className="ask-selection-btn"
         // Keep the selection alive through the click.
@@ -682,7 +682,7 @@ function PreviewPaneInner({
   const markButton =
     askSel ? (
       <Button
-        variant="secondary"
+        variant="ghost"
         size="md"
         className="mark-selection-btn"
         onMouseDown={(e) => e.preventDefault()}
@@ -1032,7 +1032,7 @@ function PreviewPaneInner({
   const canvasBody = (
     <>
       {regionMode && (
-        <div className="region-mode-pill" role="status">
+        <div className="float float-small region-mode-pill" role="status">
           {t("marks.regionPill")}
         </div>
       )}
@@ -1043,7 +1043,7 @@ function PreviewPaneInner({
           // old settings-only branch hid Retry whenever onOpenAiSettings was
           // present, i.e. always in production.
           <div className="preview-index-badge-row" aria-live="polite">
-            <div className="preview-index-badge">{indexHint}</div>
+            <div className="float float-small preview-index-badge">{indexHint}</div>
             {showRetryOnVisionFailed && (
               <Button variant="secondary" size="sm" className="preview-index-retry-btn" onClick={retryIndex}>
                 {t("preview.retryIndex")}
@@ -1056,7 +1056,7 @@ function PreviewPaneInner({
             )}
           </div>
         ) : (
-          <div className="preview-index-badge" aria-live="polite">
+          <div className="float float-small preview-index-badge" aria-live="polite">
             {indexHint}
           </div>
         ))}
@@ -1324,7 +1324,7 @@ function PreviewPaneInner({
         >
           {onAskAboutSelection && (
             <Button
-              variant="primary"
+              variant="ghost"
               size="md"
               className="ask-selection-btn"
               disabled={pendingRegion.reading}
@@ -1350,7 +1350,7 @@ function PreviewPaneInner({
           )}
           {/* Mark is silent; N opens the note on a PDF page. An image has no page gutter (Codex on #191). */}
           <Button
-            variant="secondary"
+            variant="ghost"
             size="md"
             className="mark-selection-btn"
             disabled={pendingRegion.reading}

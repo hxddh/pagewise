@@ -2,6 +2,7 @@ import { useRef, useState } from "react";
 import { FileText, MessagesSquare, Highlighter } from "lucide-react";
 import { useI18n } from "../i18n";
 import { Button } from "./ui/Button";
+import { IconClose } from "./Icon";
 import { ListRow } from "./ui/ListRow";
 import { Modal } from "./ui/Modal";
 
@@ -75,7 +76,7 @@ export function ExportDialog({ open, available, busy, onExport, onClose }: Expor
           onClick={onClose}
           aria-label={t("common.close")}
         >
-          ×
+          <IconClose size={14} />
         </Button>
       </div>
       <div className="export-options">
@@ -88,9 +89,9 @@ export function ExportDialog({ open, available, busy, onExport, onClose }: Expor
               onClick={() => choose(row.id)}
               leading={<row.icon size={18} aria-hidden className="export-option-icon" />}
               label={
-                <span className="export-option-text">
-                  <span className="export-option-name">{t(`export.${row.id}`)}</span>
-                  <span className="export-option-desc">{row.enabled ? t(`export.${row.id}Desc`) : row.why}</span>
+                <span className="choice-text">
+                  <span className="choice-title">{t(`export.${row.id}`)}</span>
+                  <span className="choice-note">{row.enabled ? t(`export.${row.id}Desc`) : row.why}</span>
                 </span>
               }
             />

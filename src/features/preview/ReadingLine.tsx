@@ -42,7 +42,7 @@ export function ReadingLine({ path, onReadRest }: { path: string; onReadRest?: (
 
   if (progress.state === "stopped") {
     return (
-      <div className="preview-reading-line">
+      <div className="float float-small preview-reading-line">
         <span className="preview-reading-text">
           {t("preview.readingStopped", {
             read: progress.read,
@@ -60,7 +60,7 @@ export function ReadingLine({ path, onReadRest }: { path: string; onReadRest?: (
   }
 
   return (
-    <div className="preview-reading-line">
+    <div className="float float-small preview-reading-line">
       <span className="preview-reading-text">
         {t("preview.readingPageOf", { page: progress.page, done: progress.done, count: progress.total })}
       </span>

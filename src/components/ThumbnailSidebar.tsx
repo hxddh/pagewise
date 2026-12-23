@@ -29,32 +29,18 @@ import { ListRow } from "./ui/ListRow";
  */
 const THUMB_GAP = 8;
 /*
- * How wide a thumbnail is drawn.
- *
- * It was 96, and `.thumb-canvas`'s `width: 100%` was never going to change that
- * — `renderThumbnail` sets the element's width and height inline, and an inline
- * style beats a stylesheet. Measured: computed width 96px inside a 146px card,
- * with 40px of `--bg-base` painted either side of every page in the list.
- *
- * 96 was right when the sidebar was 128 wide. It was widened to 160 so the
- * "Pages / Outline / Marks" strip would stop being cut to "Mar" — see
- * `.thumb-sidebar`, whose own comment says the thumbnails are "~100px and
- * unaffected". They were unaffected; they were also never revisited, and the
- * loose, half-empty look of that column is the whole of what was left behind.
- *
- * 160 sidebar − 12 list padding − 8 item padding − 2 border = 138, less 2 for
- * the scrollbar the list gets on any real document.
+ * How wide a thumbnail is drawn: `renderThumbnail` sets the size inline, which
+ * beats any stylesheet, so the column's width in `.thumb-sidebar` and this
+ * number are one decision. 200 sidebar, less the list's and the button's
+ * padding and the scrollbar any real document brings.
  */
-const THUMB_IMAGE_WIDTH = 136;
+const THUMB_IMAGE_WIDTH = 170;
 /*
- * And the row that holds one, tall enough that a portrait page is not shrunk.
- *
- * A Letter page at 136px across is 176px tall; the label, the gap between them
- * and the button's own padding need about 29 more. Below that, `.thumb-canvas`
- * shrinks to fit — correctly, but on every single page, which is the letterbox
- * again by a different route.
+ * And the row that holds one, tall enough that a portrait page is not shrunk:
+ * a Letter page at 170px across is 220px tall, and the label, the gap and the
+ * button's own padding need about 36 more.
  */
-const THUMB_BUTTON_HEIGHT = 208;
+const THUMB_BUTTON_HEIGHT = 256;
 const THUMB_ROW_HEIGHT = THUMB_BUTTON_HEIGHT + THUMB_GAP;
 const OVERSCAN = 4;
 

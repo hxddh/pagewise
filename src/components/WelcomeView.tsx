@@ -1,6 +1,5 @@
 import { memo } from "react";
 import { Settings } from "lucide-react";
-import { IconDot } from "./Icon";
 import { dragRegion } from "../lib/titlebar";
 import { useI18n } from "../i18n";
 import { LogoMark } from "./LogoMark";
@@ -54,14 +53,13 @@ function WelcomeViewInner({
             aria-label={connected ? t("sidebar.settingsConnected") : t("sidebar.settingsNotConfigured")}
           >
             <Settings size={16} strokeWidth={1.75} aria-hidden />
-            <IconDot connected={connected} className="welcome-settings-dot" />
           </Button>
         )}
       </div>
-      <div className={`welcome-inner${recentFiles.length > 0 ? " has-recents" : ""}`}>
+      <div className={"welcome-inner"}>
         <div className="welcome-brand">
-          <LogoMark size={40} className="welcome-logo" />
-          <h1 className="welcome-title">{recentFiles.length > 0 ? "PageWise" : t("welcome.title")}</h1>
+          <LogoMark size={24} className="welcome-logo" />
+          <h1 className="welcome-title">PageWise</h1>
         </div>
         {recentFiles.length === 0 && <p className="welcome-subtitle">{t(canUseAgent ? "welcome.subtitleReady" : "welcome.subtitle")}</p>}
 
@@ -77,7 +75,6 @@ function WelcomeViewInner({
           <Button
             variant="primary"
             size="lg"
-            className="welcome-open-btn"
             onClick={onOpenFile}
             disabled={opening}
           >
@@ -85,9 +82,8 @@ function WelcomeViewInner({
           </Button>
           {onOpenSample && (
             <Button
-              variant="secondary"
+              variant="ghost"
               size="lg"
-              className="welcome-sample-btn"
               onClick={onOpenSample}
               disabled={opening}
             >

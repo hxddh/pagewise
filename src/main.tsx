@@ -2,7 +2,7 @@ import React from "react";
 import ReactDOM from "react-dom/client";
 import { installPromiseWithResolversPolyfill } from "./lib/polyfills";
 import { I18nProvider, loadLocaleCatalog, resolveLocale } from "./i18n";
-import { applyPageTone, applyReadingScale, applyTheme, loadPreferences, resolveTheme } from "./lib/preferences";
+import { applyPageTone, applyReadingScale, applyTheme, lastResolvedTheme, loadPreferences, resolveTheme } from "./lib/preferences";
 import { ThemeProvider } from "./hooks/useTheme";
 import { applyWindowMaterial } from "./lib/window-material";
 import { initTitlebar } from "./lib/titlebar";
@@ -12,6 +12,7 @@ import { installContextMenuPolicy } from "./lib/native-context-menu";
 installPromiseWithResolversPolyfill();
 // In development the webview's menu keeps Inspect Element.
 if (!import.meta.env.DEV) installContextMenuPolicy();
+document.documentElement.setAttribute("data-theme", lastResolvedTheme());
 void initTitlebar();
 if (resolveLocale("system") === "zh-CN") void loadLocaleCatalog("zh-CN");
 

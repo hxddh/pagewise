@@ -132,7 +132,7 @@ export function CommandPalette({ open, commands, onClose }: CommandPaletteProps)
         ) : (
           sections.map(({ section, items }) => (
             <div key={section} className="palette-section">
-              <p className="palette-section-label">
+              <p className="section-label palette-section-label">
                 {section === "Recent" ? t("commands.recent") : sectionLabel(section as never, t)}
               </p>
               {items.map(

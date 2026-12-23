@@ -116,6 +116,9 @@ type RecordViewMode = "list" | "matrix";
 const EXIT_DURATION_MS = 160;
 const ENTRY_TRANSITION = "opacity 160ms ease-out, transform 160ms ease-out";
 
+/** A verdict in the words' own tone: what asks for the reader is amber, the rest is plain. */
+const VERDICT_TONE: Record<string, string> = { risk: "check", missing: "check" };
+
 function prefersReducedMotion(): boolean {
   return (
     typeof window !== "undefined" &&
@@ -445,27 +448,7 @@ export const RecordPanel = memo(function RecordPanel({
               {viewMode === "matrix" ? <LayoutList size={14} /> : <Table2 size={14} />}
             </Button>
           )}
-        </div>
-      )}
-
-      {total > 0 && (
-        <div className="record-subbar">
-          {filtering && (
-          <div className="record-filter-chips" role="group" aria-label={t("record.filterByStatus")}>
-            {(["all", "check", "risk", "confirmed"] as const).map((mode) => (
-              // raw-button: compact status filter pill inside RecordPanel
-              <button
-                key={mode}
-                type="button"
-                className={`record-filter-chip${filterMode === mode ? " active" : ""}`}
-                aria-pressed={filterMode === mode}
-                onClick={() => setFilterMode(mode)}
-              >
-                {t(`record.filter.${mode}`)}
-              </button>
-            ))}
-          </div>
-          )}
+          {total > 0 && (
           <div className="record-batch-actions">
             {unconfirmedLocatedIds.length > 0 && (
               <Button
@@ -530,7 +513,25 @@ export const RecordPanel = memo(function RecordPanel({
               </>
             )}
           </div>
+          )}
         </div>
+      )}
+
+      {total > 0 && filtering && (
+          <div className="record-filter-chips" role="group" aria-label={t("record.filterByStatus")}>
+            {(["all", "check", "risk", "confirmed"] as const).map((mode) => (
+              // raw-button: compact status filter pill inside RecordPanel
+              <button
+                key={mode}
+                type="button"
+                className={`chip record-filter-chip${filterMode === mode ? " active" : ""}`}
+                aria-pressed={filterMode === mode}
+                onClick={() => setFilterMode(mode)}
+              >
+                {t(`record.filter.${mode}`)}
+              </button>
+            ))}
+          </div>
       )}
 
       {total === 0 ? (
@@ -690,7 +691,7 @@ function RecordMatrixRow({
           {finding.group && <span className="record-matrix-group">{finding.group}</span>}
           <span className="record-matrix-field">{finding.key || t("record.noKey")}</span>
           {finding.verdict && (
-            <span className={`record-verdict-badge record-verdict-${finding.verdict}`}>
+            <span className={`chip tone-${VERDICT_TONE[finding.verdict] ?? "none"}`}>
               {t(`record.verdict.${finding.verdict}`)}
             </span>
           )}
@@ -704,7 +705,7 @@ function RecordMatrixRow({
         {/* raw-button: compact page jump button inside the extraction matrix */}
         <button
           type="button"
-          className={`record-matrix-jump record-matrix-level-${level}`}
+          className={`chip tone-${level}`}
           title={t(longKey(trust), { page })}
           onClick={() =>
             onRevealFinding ? onRevealFinding(finding.id, page) : onJumpToPage(page)
@@ -753,7 +754,7 @@ function MarksSection({
   return (
     <section className="record-marks" aria-label={t("preview.marks")}>
       <div className="record-marks-head">
-        <h3 className="record-marks-title">{t("preview.marks")}</h3>
+        <h3 className="section-label">{t("preview.marks")}</h3>
         {/* What the assistant marked goes in one step, undoable (45.0). */}
         {assistantMarks > 0 && (
           <Button
@@ -917,7 +918,7 @@ function RecordEntry({
           </span>
         )}
         {finding.verdict && (
-          <span className={`record-verdict-badge record-verdict-${finding.verdict}`}>
+          <span className={`chip tone-${VERDICT_TONE[finding.verdict] ?? "none"}`}>
             {t(`record.verdict.${finding.verdict}`)}
           </span>
         )}
@@ -1045,7 +1046,7 @@ function RecordEntry({
             key={page}
             variant="ghost"
             size="sm"
-            className={`record-page-chip ${page === currentPage ? "here" : ""}`}
+            className={`chip record-page-chip ${page === currentPage ? "here" : ""}`}
             title={t("preview.pageTitle", { page })}
             onClick={() => onJumpToPage(page)}
           >
@@ -1056,7 +1057,7 @@ function RecordEntry({
           <Button
             variant="ghost"
             size="sm"
-            className="record-page-chip record-source-chip"
+            className="chip record-page-chip"
             onClick={() => onRevealMessage(finding.source!.messageId)}
           >
             <MessageSquare size={11} aria-hidden />
@@ -1131,7 +1132,7 @@ function TrustLine({
     numbers: mismatch ? mismatch.unstated.join(locale === "zh-CN" ? "、" : ", ") : "",
   });
   return (
-    <p className={`record-locate ${doubtful ? `record-locate-${level}` : "record-locate-unverified"}`}>
+    <p className={`record-locate ${doubtful ? `tone-${level}` : "record-locate-unverified"}`}>
       {doubtful && <AlertTriangle size={11} aria-hidden />}
       {doubtful && <span className="record-level">{t(`level.${level}`)}</span>}
       {text}

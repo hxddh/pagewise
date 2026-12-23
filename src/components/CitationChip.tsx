@@ -235,7 +235,7 @@ export function CitationChip({ link, children }: { link: CitationLink; children?
     <button
       ref={chipRef}
       type="button"
-      className={`cite cite-level-${level} cite-${status}`}
+      className={`cite cite-level-${level} tone-${level} cite-${status}`}
       title={title}
       aria-label={title}
       aria-haspopup={flagged ? "dialog" : undefined}

@@ -87,7 +87,7 @@ export function Tabs<T extends string>({
   }
 
   return (
-    <div className={`sidebar-tabs ${className}`.trim()} role="tablist" aria-label={ariaLabel}>
+    <div className={`segmented ${className}`.trim()} role="tablist" aria-label={ariaLabel}>
       {items.map((item, index) => (
         // raw-button: the primitive itself — a tab is not a button and must not be styled as one
         <button
@@ -101,7 +101,7 @@ export function Tabs<T extends string>({
           aria-controls={panelIds?.[item.id]}
           tabIndex={item.id === tabStop ? 0 : -1}
           disabled={item.disabled}
-          className={`sidebar-tab ${value === item.id ? "active" : ""}`}
+          className={`segment ${value === item.id ? "active" : ""}`}
           onClick={() => onChange(item.id)}
           onKeyDown={(e) => onKeyDown(e, index)}
         >

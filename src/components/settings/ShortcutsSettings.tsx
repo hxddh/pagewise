@@ -10,14 +10,14 @@ export function ShortcutsSettings() {
 
   return (
     <div className="settings-page">
-      <h3 className="settings-page-title">{t("settings.shortcuts")}</h3>
+      <h3 className="sr-only">{t("settings.shortcuts")}</h3>
       <section className="settings-card">
         {SECTION_ORDER.map((section) => {
           const sectionRows = rows.filter((r) => r.section === section);
           if (sectionRows.length === 0) return null;
           return (
             <div key={section}>
-              <div className="shortcuts-section-label">{shortcutSectionLabel(section, t)}</div>
+              <div className="section-label">{shortcutSectionLabel(section, t)}</div>
               <ul className="shortcuts-grid">
                 {sectionRows.map((row) => (
                   <li key={row.keys}>
