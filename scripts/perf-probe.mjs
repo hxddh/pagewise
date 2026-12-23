@@ -84,7 +84,7 @@
 import { chromium } from "playwright";
 import { installTauriMock } from "./ui-harness/tauri-mock.mjs";
 import { createServer } from "node:http";
-import { mkdirSync, readFileSync, writeFileSync, existsSync, openSync, writeSync, closeSync, statSync } from "node:fs";
+import { mkdirSync, readFileSync, writeFileSync, existsSync, openSync, writeSync, closeSync, statSync, realpathSync } from "node:fs";
 import { join, extname } from "node:path";
 import { fileURLToPath } from "node:url";
 import { tmpdir } from "node:os";
@@ -93,7 +93,7 @@ const ROOT = fileURLToPath(new URL("..", import.meta.url));
 const DIST = join(ROOT, "dist");
 const OUT_DIR = join(ROOT, ".perf");
 const WORK = join(tmpdir(), "pagewise-perf");
-const CHROME =
+export const CHROME =
   process.env.PLAYWRIGHT_CHROMIUM_PATH ||
   (existsSync("/opt/pw-browsers/chromium") ? "/opt/pw-browsers/chromium" : undefined);
 
@@ -236,7 +236,7 @@ function pageHtml(page) {
 }
 
 /** The mocked shell's document for a text fixture. */
-function textDoc(pageCount, title) {
+export function textDoc(pageCount, title) {
   return {
     page_count: pageCount,
     title,
@@ -257,7 +257,7 @@ function textDoc(pageCount, title) {
 }
 
 /** An image-only page, the shape of a scan: no text, one full-page raster. */
-function scanDoc(pageCount, title) {
+export function scanDoc(pageCount, title) {
   return {
     page_count: pageCount,
     title,
@@ -311,7 +311,7 @@ function serveFixture(req, res, file) {
   res.end(bytes.subarray(start, end + 1));
 }
 
-function serveDist(port) {
+export function serveDist(port, dist = DIST) {
   const server = createServer((req, res) => {
     const path = (req.url ?? "/").split("?")[0];
     const fixture = servedFixtures.get(path);
@@ -319,8 +319,8 @@ function serveDist(port) {
       serveFixture(req, res, fixture);
       return;
     }
-    const file = join(DIST, path === "/" ? "index.html" : decodeURIComponent(path));
-    if (!file.startsWith(DIST) || !existsSync(file)) {
+    const file = join(dist, path === "/" ? "index.html" : decodeURIComponent(path));
+    if (!file.startsWith(dist) || !existsSync(file)) {
       res.writeHead(404);
       res.end("not found");
       return;
@@ -332,7 +332,7 @@ function serveDist(port) {
 }
 
 /** An OpenAI-compatible endpoint that streams a canned answer word by word. */
-function serveModel(port, answer) {
+export function serveModel(port, answer) {
   let calls = 0;
   const log = [];
   const server = createServer((req, res) => {
@@ -460,7 +460,7 @@ async function counters(page) {
 }
 
 /** Open the mocked document and wait for the first rasterized page. */
-async function openDocument(page) {
+export async function openDocument(page) {
   const mark = await page.evaluate(() => performance.now());
   await page.getByRole("button", { name: /open document/i }).first().click();
   await page.waitForFunction(
@@ -481,7 +481,7 @@ async function openDocument(page) {
 }
 
 /** A page wired to the mocked shell, the model server and the dist server. */
-async function newPage(browser, { pdf, pdfUrl, pdfLength, doc, appPort, modelPort, models, files, dpr = 1, zoom }) {
+export async function newPage(browser, { pdf, pdfUrl, pdfLength, doc, appPort, modelPort, models, files, dpr = 1, zoom }) {
   const page = await browser.newPage({ viewport: { width: 1440, height: 900 }, deviceScaleFactor: dpr });
   if (zoom !== undefined) {
     // The document's own saved zoom (usePdfViewer.ts), so it opens at it.
@@ -523,7 +523,7 @@ async function newPage(browser, { pdf, pdfUrl, pdfLength, doc, appPort, modelPor
  * `models.json` with the local SSE server as an OpenAI-compatible connection
  * that declares tools, and the assistant role on it (docs/MODEL-CONFIG.md).
  */
-function perfModels(modelPort) {
+export function perfModels(modelPort) {
   return {
     models: {
       version: 1,
@@ -1109,7 +1109,7 @@ function writeImagePdf(path, jpeg, width, height, targetBytes) {
   return pages;
 }
 
-async function buildFixtures(browser) {
+export async function buildFixtures(browser) {
   mkdirSync(WORK, { recursive: true });
   const textPath = join(WORK, "reader-120.pdf");
   const searchPath = join(WORK, "search-500.pdf");
@@ -1374,4 +1374,4 @@ async function main() {
   console.log("\nall budgets hold.");
 }
 
-await main();
+if (process.argv[1] && fileURLToPath(import.meta.url) === realpathSync(process.argv[1])) await main();

@@ -1,4 +1,5 @@
 import type { PDFDocumentProxy } from "pdfjs-dist/legacy/build/pdf.mjs";
+import { afterFirstPaint } from "./after-first-paint";
 import workerUrl from "pdfjs-dist/legacy/build/pdf.worker.min.mjs?url";
 import rendererUrl from "pdfjs-dist/legacy/build/pdf.renderer.min.mjs?url";
 
@@ -38,7 +39,7 @@ export function getSharedPdfWorker(): PdfWorker | undefined {
 }
 
 /**
- * Fetches pdf.js once the app is idle after boot (44.0.1). It is kept off the
+ * Fetches pdf.js right after the first frame (44.0.1, 48.0). It is kept off the
  * startup path so the welcome screen paints sooner. Warming it here means the
  * first document open does not wait for the 0.5 MB download or the worker's
  * start-up either. Failures are ignored: `getPdfJs` retries when a document is
@@ -52,11 +53,7 @@ export function warmPdfJs(): void {
       .then(() => getSharedPdfWorker()?.promise)
       .catch(() => {});
   };
-  if (typeof globalThis.requestIdleCallback === "function") {
-    globalThis.requestIdleCallback(run, { timeout: 2000 });
-  } else {
-    globalThis.setTimeout(run, 500);
-  }
+  afterFirstPaint(run);
 }
 
 export type { PDFDocumentProxy };
