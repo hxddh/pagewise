@@ -1,5 +1,5 @@
 import type { ReactNode, RefObject } from "react";
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { startTransition, useCallback, useEffect, useMemo, useState } from "react";
 import { ArrowDown } from "lucide-react";
 import type { UIMessage } from "ai";
 import { useI18n } from "../../i18n";
@@ -52,10 +52,11 @@ export interface MessageListProps {
  */
 /**
  * Turns drawn first when a long conversation opens (46.0); the older ones
- * follow once the app is idle. Opening 100 turns drew every answer before the
- * panel showed anything, and the reader opens at the newest.
+ * follow in slices. Opening 100 turns drew every answer before the
+ * panel showed anything, and the reader opens at the newest. More than a tall
+ * panel shows; 24 until 48.0, whose drawing held the page itself back 120 ms.
  */
-export const FIRST_TURNS = 24;
+export const FIRST_TURNS = 10;
 
 export function MessageList({
   messages,
@@ -87,13 +88,12 @@ export function MessageList({
   const drawFrom = drawn.all ? 0 : Math.max(0, messages.length - FIRST_TURNS);
   useEffect(() => {
     if (drawn.all) return;
-    const drawAll = () => setDrawn((d) => (d.head === headId ? { head: headId, all: true } : d));
-    if (typeof window.requestIdleCallback === "function") {
-      const id = window.requestIdleCallback(drawAll, { timeout: 600 });
-      return () => window.cancelIdleCallback(id);
-    }
-    const id = window.setTimeout(drawAll, 50);
-    return () => window.clearTimeout(id);
+    // A transition: the hundred answers are drawn in slices, and the page being
+    // painted, typing and scrolling go first — so it need not wait for idle.
+    const frame = requestAnimationFrame(() =>
+      startTransition(() => setDrawn((d) => (d.head === headId ? { head: headId, all: true } : d))),
+    );
+    return () => cancelAnimationFrame(frame);
   }, [drawn.all, headId]);
 
   const lastAssistant = useMemo(

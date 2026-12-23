@@ -27,6 +27,7 @@
     "tauri": "tauri",
     "ui:shots": "node scripts/ui-shots.mjs",
     "perf": "node scripts/perf-probe.mjs",
+    "perf:compare": "node scripts/perf-compare.mjs",
     "postbuild": "node scripts/check-bundle.mjs",
     "audit:request": "node scripts/request-audit.mjs",
     "audit:citations": "node scripts/citation-audit.mjs",

@@ -79,7 +79,7 @@ async function timeOpen(page, wantTurns) {
           picture: drawn,
           // The first page's own: 47.1 lit page 2's over a blank canvas while page 1 was still being drawn.
           text: () => !!document.querySelector(".pdf-page-slot")?.querySelector(".pdf-text-layer-active"),
-          ...(turns ? { turns: () => document.querySelectorAll(".message").length >= turns } : {}),
+          ...(turns ? { newest: () => document.querySelectorAll(".message").length > 0, turns: () => document.querySelectorAll(".message").length >= turns } : {}),
         };
         const found = {};
         const button = [...document.querySelectorAll("button")].find((b) => /open document/i.test(b.getAttribute("aria-label") ?? b.textContent ?? ""));
@@ -114,7 +114,7 @@ const history = Array.from({ length: 100 }, (_, i) => i + 1).flatMap((i) => [
 const scenarios = [
   { name: "open", ctx: reader, keys: ["appReady", "raster", "picture", "text"] },
   { name: "scan", ctx: scan, keys: ["raster", "picture", "text"] },
-  { name: "chat100", ctx: { ...reader, files: { "pagewise-v3-chats.json": { [fixtures.textPath]: history } } }, turns: 200, keys: ["turns"] },
+  { name: "chat100", ctx: { ...reader, files: { "pagewise-v3-chats.json": { [fixtures.textPath]: history } } }, turns: 200, keys: ["raster", "picture", "newest", "turns"] },
 ];
 
 const wanted = scenarios.filter((s) => !only || only.split(",").includes(s.name));

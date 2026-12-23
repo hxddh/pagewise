@@ -131,7 +131,7 @@ const BUDGETS = {
   // Measured 627–659 ms locally, 748 on CI (44.0.1). Skipping layout for
   // off-screen messages (`content-visibility`) saved ~100 ms but opened the
   // conversation scrolled to the wrong place, so it was not kept (45.0).
-  longchatRenderMs: 1500,
+  longchatRenderMs: 1200,
   // Time until the newest turns of a 100-turn chat are drawn (46.0).
   longchatFirstTurnsMs: 500,
   // 200 messages scrolled by rAF: the same one-or-two-dropped-frames allowance
@@ -140,7 +140,7 @@ const BUDGETS = {
   // someone deletes.
   longchatScrollP95Ms: 40,
   longchatRequestBytesMax: 40_000,
-  largeFileFirstRasterMs: 6000,
+  largeFileFirstRasterMs: 1200,
   // 46.0: a 200 MB scan is read by range. Measured 502–592 ms to the first
   // page locally (941–1,095 read whole), 15–16 MB of heap (215 read whole) and
   // no long task (two or three of ~130 ms read whole). The heap ceiling is what
@@ -933,7 +933,7 @@ async function scenarioLongChat(browser, ctx) {
   const mark = await page.evaluate(() => performance.now());
   await page.getByRole("button", { name: /open document/i }).first().click();
   // What the reader sees first (46.0): the newest turns, drawn before the rest.
-  await page.waitForFunction(() => document.querySelectorAll(".message").length >= 24, null, {
+  await page.waitForFunction(() => document.querySelectorAll(".message").length >= 10, null, {
     timeout: 120_000,
     polling: 16,
   });

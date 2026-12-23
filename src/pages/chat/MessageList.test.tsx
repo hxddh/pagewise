@@ -15,7 +15,7 @@ vi.mock("../../components/MessageAssistantFooter", () => ({
   MessageAssistantFooter: () => <div data-testid="footer" />,
 }));
 
-const { MessageList } = await import("./MessageList");
+const { FIRST_TURNS, MessageList } = await import("./MessageList");
 
 const user = (id: string): UIMessage =>
   ({ id, role: "user", parts: [{ type: "text", text: id }] }) as UIMessage;
@@ -89,12 +89,12 @@ describe("MessageList, a long conversation (46.0)", () => {
   const long = (turns: number) =>
     Array.from({ length: turns }, (_, i) => [user(`u${i + 1}`), assistant(`a${i + 1}`)]).flat();
 
-  it("draws the newest turns first and the rest once idle", async () => {
+  it("draws the newest turns first and the rest after a frame", async () => {
     vi.useFakeTimers();
     try {
       const { view } = setup({ messages: long(50) });
       const ids = () => [...view.container.querySelectorAll(".message")].map((r) => r.getAttribute("data-message-id"));
-      expect(ids()).toHaveLength(24);
+      expect(ids()).toHaveLength(FIRST_TURNS);
       expect(ids().at(-1)).toBe("a50");
       await act(() => vi.runAllTimersAsync());
       expect(ids()).toHaveLength(100);
