@@ -17,6 +17,12 @@ describe("a stated figure, said of something else (49.0)", () => {
     expect(of("前五大客户的销售占比逐年走低，最后一年为48.3%。", "前五大客户销售收入占比分别为61.2%、55.8%和48.3%，客户集中度逐年下降。")).toBe(false);
   });
 
+  it("takes another's name only from beside the figure (Codex on #261)", () => {
+    const p = "The adult control group had a 12% response. The pediatric treatment group had a 20% response. The adult control group was followed for 6 months.";
+    expect(of("Children achieved a 20% response, with the adult control group followed for 6 months.", p)).toBe(false);
+    expect(of("The adult control group had a 20% response.", p)).toBe(true);
+  });
+
   it("is left alone in a comparison and across languages", () => {
     const p = "观察组总有效率为91.4%，高于对照组的78.5%。";
     expect(of("疗效优于对照组，达到91.4%。", p)).toBe(false);
@@ -49,5 +55,12 @@ describe("the passage's own words turned round (49.0)", () => {
     expect(deniedMismatch("The trial included patients with mild renal impairment.", p)).toEqual([]);
     expect(deniedMismatch("The trial included patients with severe renal impairment.", p)).toHaveLength(1);
     expect(deniedMismatch("本研究纳入肾功能轻度不足的患者。", "本研究未纳入肾功能重度不足的患者。")).toEqual([]);
+  });
+
+  it("is not pieced together from two parts of the claim", () => {
+    const p = "Serious adverse events occurred in the pediatric cohort. The adult cohort did not experience serious adverse events.";
+    for (const join of [", and the", " and the", " while the", "; the"])
+      expect(deniedMismatch(`The pediatric cohort experienced serious adverse events${join} adult cohort was followed.`, p)).toEqual([]);
+    expect(deniedMismatch("甲项目接受联合体投标，乙项目另行招标。", "乙项目不接受联合体投标。")).toEqual([]);
   });
 });

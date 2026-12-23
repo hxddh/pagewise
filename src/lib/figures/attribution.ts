@@ -76,6 +76,7 @@ export function misattributed(rawClaim: string, rawContext: string, statedIn: St
     const others = ctx.filter((c) => !at.includes(c) && alike(c, q) && (q.kind !== "" || q.dimension !== null || measure(context, c) === measure(claim, q)) && !statedIn(q, [c]) && (movementOf(context, c).role === "change") === (role === "change"));
     // A claim that has the other figure too has told them apart, or swaps both: not this check's to say.
     if (others.some((o) => claimQs.some((c) => c !== q && statedIn(c, [o])))) return [];
+    // Its own name anywhere in the claim clears it; another's counts only beside the figure.
     const said = names(claim);
     for (const o of others) {
       const theirs = around(context, o);
@@ -83,7 +84,7 @@ export function misattributed(rawClaim: string, rawContext: string, statedIn: St
       const onlyMine = [...new Set(own.flatMap((x) => [...x.names]))].filter((w) => !theirs.names.has(w));
       // "… and 48.3%", "in 2024 it reached …": the thing is named earlier, so nothing here says whose it is.
       if (own.some((x) => ![...x.names].some((w) => onlyMine.includes(w)))) continue;
-      const forThem = onlyTheirs.filter((w) => said.has(w)).length;
+      const forThem = onlyTheirs.filter((w) => mine.names.has(w)).length;
       const forMe = onlyMine.filter((w) => said.has(w)).length;
       // One shared word can be chance: the claim must say most of what sets the other apart.
       if (forThem >= 2 && forThem * 2 >= onlyTheirs.length && forMe === 0) return [`${q.text} (of another: ${o.text})`];

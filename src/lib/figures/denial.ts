@@ -33,9 +33,20 @@ function sameSubject(before: string, saying: string): boolean {
   return listed.some((run) => run.every((r) => pairs(r).every((pair) => saying.includes(pair))));
 }
 
-/** The words `denying` turns round that `saying` states as they are, or null. */
-function turnedRound(denying: string, saying: string): string | null {
-  if (NEGATIVE_RE.test(saying)) return null;
+/** Where a statement ends inside a sentence: what one part says is not said of the next one's subject. */
+const PART_RE = /[,，;；:：。！？!?\n]|\.(?=\s|$)|\b(?:while|whereas|but)\b|\band\s+(?=(?:the|this|these|those)\b)/i;
+
+/** The words `denying` turns round that one part of `text` states as they are, or null. */
+function turnedRound(denying: string, text: string): string | null {
+  if (NEGATIVE_RE.test(text)) return null;
+  for (const part of text.split(PART_RE)) {
+    const found = part.trim() ? deniedIn(denying, part) : null;
+    if (found) return found;
+  }
+  return null;
+}
+
+function deniedIn(denying: string, saying: string): string | null {
   for (const clause of clauses(denying)) {
     if (CONDITION_RE.test(clause)) continue;
     for (const m of clause.matchAll(NEGATED_ZH_RE)) {

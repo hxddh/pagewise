@@ -18,7 +18,7 @@ The v49 round: one look for every screen — neutral greys, your system's accent
 - The outline opens to every heading that starts on the current page. The blue highlighter stays blue, whatever the system's accent.
 
 ### Answers
-- The figure check now notices a figure that is in the passage but belongs to something else ("the placebo group lost 12.4%", where the passage says the treated group did), and the passage's own words with a "not" dropped or added. On the 488 sentences kept apart from tuning: 127 of 240 wrong ones are missed (131 in 48.0.0), and 27 of 248 correct ones are marked (29).
+- The figure check now notices a figure that is in the passage but belongs to something else ("the placebo group lost 12.4%", where the passage says the treated group did), and the passage's own words with a "not" dropped or added. On the 488 sentences kept apart from tuning: 128 of 240 wrong ones are missed (131 in 48.0.0), and 27 of 248 correct ones are marked (29).
 
 ### Fixes
 - Pressing Stop before the assistant had written a word left the panel on "Thinking…", though the request had stopped.
