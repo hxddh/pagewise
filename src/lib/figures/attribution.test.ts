@@ -37,4 +37,18 @@ describe("a stated figure, said of something else (49.0)", () => {
     expect(of("成人对照组有效率至少为12%。", "成人对照组有效率为20%。儿童治疗组有效率为12%。")).toBe(false);
     expect(of("成人对照组有效率为12%。", "成人对照组有效率为20%。儿童治疗组有效率为12%。")).toBe(true);
   });
+
+  it("is left alone where one thing is measured twice (Codex on #261)", () => {
+    const claim = "The adult control group had a 20% response following therapy.";
+    for (const again of [". Its response reached 20% after treatment.", " and a 20% response after treatment.", ", then a 20% response at week 12 of therapy.", ". This group later had a 20% response with treatment."])
+      expect(of(claim, `The adult control group had a 12% response initially${again}`)).toBe(false);
+    expect(of("成人对照组有效率升至20%。", "成人对照组有效率起初为12%，治疗后为20%。")).toBe(false);
+    expect(of("成人对照组有效率为20%。", "成人对照组有效率为12%。该组治疗结束时有效率为20%。")).toBe(false);
+    expect(of(claim, "The adult control group had a 12% response. The pediatric treatment group had a 20% response.")).toBe(true);
+  });
+
+  it("is left alone where the thing is taken up again by its noun", () => {
+    expect(of("Acme's cloud division earned $30 million.", "Acme's cloud division earned $20 million in Europe. Asian sales of the division earned $30 million.")).toBe(false);
+    expect(of("Net revenue of the retail segment was $5 million.", "The retail segment's gross revenue was $8 million. Net of returns, segment sales were $5 million.")).toBe(false);
+  });
 });

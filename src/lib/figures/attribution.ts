@@ -24,6 +24,13 @@ const COMPARES_RE =
 /** Not one exact figure: "at least 12%" is borne out by another's 20%, and "not 12%" by anything. */
 const OPEN_RE =
   /[≥≤<>~～]|\b(?:at\s+(?:least|most)|up\s+to|under|fewer|less|more|max\w*|min\w*|no|not|never|without|cannot|neither|nor|about|around|roughly|approximately|nearly|almost|some)\b|n['’]t\b|至少|至多|最多|最少|最高|最低|不|未|没有|超过|超出|大约|约(?!定|束)|近(?!期|年)|左右|上下/i;
+/** The thing is named by looking back: whose figure this is, these words do not say. */
+const LOOKS_BACK_RE = /\b(?:its?|they|their|them|this|that|these|those|which|same|he|she|his|her|former|latter)\b|其(?!他|中)|该|它|此|这|前者|后者|上述|同一/i;
+/** "the division", "segment sales": a noun already introduced, taken up again. */
+const TAKEN_UP_RE = /(?:^\s*|\bthe\s+)([a-z][a-z'’-]{2,})/gi;
+/** When, not who: "12% initially and 20% after treatment" is one thing measured twice. */
+const WHEN_RE =
+  /\b(?:after|before|following|during|since|until|upon|once|when|post|pre|at\s+(?:baseline|week|month|day|year|the\s+(?:end|start))|in\s+the\s+(?:first|second|third|final|last|next))\b.*|\b(?:initial(?:ly)?|final(?:ly)?|later|earlier|early|late|first|second|third|last|next|baseline|then|now|subsequent(?:ly)?|eventual(?:ly)?|current(?:ly)?|previous(?:ly)?)\b|[一-鿿]{0,6}(?:之?[前后]|期间|时|阶段|初期|末期|周|月|季度)(?![一-鿿]*[组群])/gi;
 /** Which way it went is the movement check's to read, and names nothing. */
 const MOVES_RE = new RegExp(`\\b(?:${UP_WORDS}|${DOWN_WORDS}|${NEUTRAL_CHANGE})\\b|${UP_ZH}|${DOWN_ZH}|继续|进一步|其中|已满|不满`, "gi");
 /** The same, in another clause of the claim: "better than control, at 91.4%". */
@@ -66,7 +73,7 @@ export function misattributed(rawClaim: string, rawContext: string, statedIn: St
   const ctx = quantities(rawContext).filter((q) => q.start !== undefined && q.end !== undefined);
   const around = (text: string, q: Quantity) => {
     const { head, tail } = statementAround(text, q);
-    return { text: `${head} ${tail}`, names: names(`${head} ${tail}`) };
+    return { text: `${head} ${tail}`, names: names(`${head} ${tail}`), who: names(`${head.replace(WHEN_RE, " ")} ${tail.replace(WHEN_RE, " ")}`) };
   };
   return claimQs.flatMap((q) => {
     if (isTime(q) || isYear(q)) return [];
@@ -76,6 +83,7 @@ export function misattributed(rawClaim: string, rawContext: string, statedIn: St
     if (COMPARES_RE.test(mine.text) || OPEN_RE.test(mine.text)) return [];
     const role = movementOf(claim, q).role;
     const own = at.map((c) => around(context, c));
+    if (own.some((x) => LOOKS_BACK_RE.test(x.text))) return [];
     const others = ctx.filter((c) => !at.includes(c) && alike(c, q) && (q.kind !== "" || q.dimension !== null || measure(context, c) === measure(claim, q)) && !statedIn(q, [c]) && (movementOf(context, c).role === "change") === (role === "change"));
     // A claim that has the other figure too has told them apart, or swaps both: not this check's to say.
     if (others.some((o) => claimQs.some((c) => c !== q && statedIn(c, [o])))) return [];
@@ -84,10 +92,11 @@ export function misattributed(rawClaim: string, rawContext: string, statedIn: St
     for (const o of others) {
       const theirs = around(context, o);
       if (OPEN_RE.test(theirs.text)) continue;
+      if (own.some((x) => [...x.text.matchAll(TAKEN_UP_RE)].map((m) => stem(m[1]!.toLowerCase())).some((w) => said.has(w) && theirs.names.has(w)))) continue;
       const onlyTheirs = [...theirs.names].filter((w) => !own.some((x) => x.names.has(w)));
       const onlyMine = [...new Set(own.flatMap((x) => [...x.names]))].filter((w) => !theirs.names.has(w));
       // "… and 48.3%", "in 2024 it reached …": the thing is named earlier, so nothing here says whose it is.
-      if (own.some((x) => ![...x.names].some((w) => onlyMine.includes(w)))) continue;
+      if (own.some((x) => ![...x.who].some((w) => onlyMine.includes(w)))) continue;
       const forThem = onlyTheirs.filter((w) => mine.names.has(w)).length;
       const forMe = onlyMine.filter((w) => said.has(w)).length;
       // One shared word can be chance: the claim must say most of what sets the other apart.
