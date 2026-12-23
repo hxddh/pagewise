@@ -1,6 +1,6 @@
 /* Preview pane — toolbar, zoom menu, canvas, navigation */
 
-.app.v3 .preview-toolbar-slim {
+.preview-toolbar-slim {
   height: var(--topbar-h);
   padding: 0 var(--space-lg);
   /* Clear of the traffic lights (46.0): the shorthand above dropped the
@@ -37,12 +37,18 @@
  * configuration up, so nothing near the threshold is being cut fine.
  */
 @container preview-toolbar (max-width: 960px) { .toolbar-page-section { max-width: 96px; } }
-@container preview-toolbar (max-width: 920px) { .app.v3 .preview-toolbar-slim { gap: var(--space-sm); padding: 0 var(--space-md); padding-left: calc(var(--space-md) + var(--titlebar-inset)); } }
+@container preview-toolbar (max-width: 920px) { .preview-toolbar-slim { gap: var(--space-sm); padding: 0 var(--space-md); padding-left: calc(var(--space-md) + var(--titlebar-inset)); } }
 @container preview-toolbar (max-width: 820px) { .toolbar-page-section { display: none; } }
 @container preview-toolbar (max-width: 360px) { .preview-filename { display: none; } }
 
-.app.v3 .preview-main {
+.preview-main {
   overflow: hidden;
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  min-height: 0;
+  height: 100%;
 }
 
 /*
@@ -150,7 +156,8 @@
   font-weight: 400;
 }
 
-.toolbar-page-current {
+.toolbar-page-current,
+.gutter-popover-lead {
   color: var(--text);
   font-weight: 500;
 }
@@ -707,11 +714,6 @@
 .gutter-note-check .gutter-note-state,
 .gutter-note-notFound .gutter-note-state {
   color: var(--note-ink);
-}
-
-.gutter-popover-lead {
-  color: var(--text);
-  font-weight: 500;
 }
 
 /* The three inks the margin already draws: the reader's highlighter, the

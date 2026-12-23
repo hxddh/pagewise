@@ -4,7 +4,7 @@
  *
  * `App.css` grew to 3,590 lines by accretion, and later rules in it deliberately
  * override earlier ones — `.tool-steps-list` is written twice, `.message.assistant`
- * twice, and a whole block of `.app.v3 …` rules near the end exists only to win
+ * twice, and a whole block of `.app.v3 …` (until 49.0) rules near the end exists only to win
  * against the chat rules a thousand lines above it. Which declaration applies is
  * decided by source order.
  *

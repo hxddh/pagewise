@@ -87,14 +87,12 @@ body
 .markdown-stream-tail
 .selection-actions
 .pages-read-trail
-.pages-read-label
-.pages-read-more
+.pages-read-label, .pages-read-more, .cite-popover-page, .reasoning-block, .record-state, .record-none
 .page-ref-link
 .page-ref-link:hover
 .cite
 .cite:hover
 .cite-tail
-.cite-level-notFound
 .cite-pending
 .cite.cite-absent
 .cite.cite-absent:hover
@@ -105,7 +103,6 @@ body
 .cite-popover-body p
 .cite-popover-verdict
 .cite-popover-quote
-.cite-popover-page
 .cite-hover-card
 .cite-hover-verdict
 .cite-hover-card[data-level="check"] .cite-hover-verdict, .cite-popover-check .cite-popover-verdict
@@ -122,7 +119,7 @@ body
 .markdown-stream-caret
 @keyframes markdown-caret-blink
   50%
-.tool-fold-wrap
+.tool-fold-wrap, .record-edit-form
 .tool-fold
 .tool-fold-summary
 .tool-fold-summary::-webkit-details-marker
@@ -133,17 +130,16 @@ body
 .tool-fold-label
 .tool-steps-list
 .tool-steps-list li + li
-.reasoning-block
 .reasoning-block pre
 .panel-tabs
 .record-panel
-.record-controls
+.record-controls, .record-entry-head
 .record-filter
 .record-page-toggle
 .record-list
 .record-entry
 .record-entry:first-child
-.record-entry-head
+.record-entry > .ui-btn
 .record-byline
 .record-byline-reader
 .record-claim
@@ -161,16 +157,13 @@ body
 .record-body table
 .record-edit
 .record-edit + .record-strike
-.record-edit-form
 .record-edit-actions
-.record-state
 .record-strike
 .record-entry-inactive
 .record-entry-inactive .record-claim
 .record-pages
 .record-empty
 .record-empty-hint
-.record-none
 .record-marks
 .record-marks-head
 .record-mark-origin
@@ -206,7 +199,6 @@ body
 .chat-error
 # 07-preview-chrome.css
 .preview-with-thumbs
-.preview-main
 .preview-filename-btn
 .preview-filename-text
 .preview-toolbar-center
@@ -290,11 +282,10 @@ body
 .outline-catalog-summary:hover
 .outline-summary
 # 11-pdf-layers.css
-.search-highlight-layer
+.search-highlight-layer, .citation-highlight-layer, .pdf-link-layer, .pdf-mark-layer, .pdf-annotation-layer, .pdf-finding-layer, .pdf-finding-margin
 .search-highlight
 .search-highlight-focus
 :root[data-page="dim"] .search-highlight-focus
-.citation-highlight-layer
 .citation-highlight
 :root[data-page="dim"] .citation-highlight
 @keyframes citation-decay
@@ -303,7 +294,6 @@ body
 @keyframes search-highlight-in
   from
   to
-.pdf-link-layer
 .pdf-link
 .pdf-link:hover, .pdf-link:focus-visible
 .link-peek-card
@@ -316,7 +306,6 @@ body
 .cite-peek .link-peek-thumb
 [data-page="dim"] .link-peek-thumb
 .link-peek-snippet
-.pdf-mark-layer
 .pdf-mark
 .pdf-mark-text
 .pdf-mark-region
@@ -336,20 +325,17 @@ body
 .region-mode-pill
 @media (prefers-reduced-motion: reduce)
   *, *::before, *::after
-.pdf-annotation-layer
 .pdf-annotation
 .pdf-annotation-noted
 .pdf-annotation-text
 .pdf-annotation-handle
 .pdf-annotation-handle:hover, .pdf-annotation-handle:focus-visible
-.pdf-finding-layer
 .pdf-finding
 .pdf-finding::after
 .pdf-finding:hover
 .pdf-finding-doubted::after
 .pdf-finding-selected, .pdf-finding-hovered
 .pdf-finding-selected::after, .pdf-finding-hovered::after
-.pdf-finding-margin
 .pdf-finding-tab
 .pdf-finding-tab-selected, .pdf-finding-tab-hovered
 .pdf-mark-text.pdf-mark-color-red
@@ -367,10 +353,8 @@ body
 .gutter-color-blue
 .gutter-color-green
 # 12-shell-rail.css
-.app.v3
 .library-drawer-root
 .library-drawer-root[data-state="closed"]
-.library-drawer[data-state="open"]
 .library-drawer[data-state="closed"]
 @keyframes drawer-in
   from
@@ -388,7 +372,6 @@ body
 .library-list
 .library-list li
 .library-item
-.library-item-history
 .library-name
 .library-meta
 .library-empty
@@ -397,8 +380,6 @@ body
 .v3-workspace
 .workspace-header-slot
 .v3-columns
-.v3-workspace .preview-panel
-.v3-workspace .chat-column
 .welcome-view
 .welcome-topbar
 .welcome-settings
@@ -422,8 +403,7 @@ body
 .welcome-recent-progress > span
 .welcome-recent-name
 .welcome-recent-meta
-.app.v3 .chat-panel
-:root[data-material="on"], :root[data-material="on"] body, :root[data-material="on"] .app.v3
+:root[data-material="on"], :root[data-material="on"] body, :root[data-material="on"] .app
 :root[data-material="on"] .chat-column, :root[data-material="on"] .library-drawer, :root[data-material="on"] .thumb-sidebar, :root[data-material="on"] .preview-toolbar
 # 13-chat-late.css
 .empty-state-minimal
@@ -434,7 +414,7 @@ body
 .empty-connect .empty-lead
 .empty-connect-note
 .empty-connect-btn
-.empty-connect-queued
+.empty-connect-queued, .confirm-bar-message
 .chat-loading
 .chat-loading .preview-loading-spinner
 .messages-panel
@@ -450,13 +430,11 @@ body
 .chat-column-dragging
 .file-error-banner
 .confirm-bar
-.confirm-bar-message
 .confirm-bar-actions
 .tool-steps-list li
 .tool-steps-list li.tool-step-failed
 .tool-step-link
 .tool-step-link:hover
-.tool-step-link:focus-visible
 .tool-step-duration
 .tool-fold-wrap--error .tool-fold-summary
 .message-edit-error
@@ -484,7 +462,6 @@ body
 .record-playbook-drawer
 .record-playbook-presets
 .record-playbook-saved
-.record-playbook-saved > .record-playbook-card
 .record-playbook-custom
 .record-filter-chips
 .record-batch-actions
@@ -494,13 +471,11 @@ body
 .record-matrix-table th, .record-matrix-table td
 .record-matrix-table th
 .record-matrix-key
-.record-matrix-group
 .record-matrix-field
 .record-matrix-short
 .record-matrix-claim
 .library-search-wrap
 .library-search-input
-.library-search-list
 .library-search-hit-head
 .library-search-hit-name
 .library-search-hit-snippet

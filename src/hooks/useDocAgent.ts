@@ -59,7 +59,14 @@ export interface DocAgent {
     errorMessage: string | undefined;
     /** The activity line while the run is working, already translated. */
     progress: string | null;
-    /** True while a send is being prepared, or a stream is open. */
+    /**
+     * True while a send is being prepared, or a stream is open, as of this
+     * render. Rendering reads this and never `isBusy()`: the compiler keeps a
+     * call's result until a value it can see changes, so a run stopped before
+     * its first word left the panel "thinking" for good (49.0).
+     */
+    busy: boolean;
+    /** The same, as of now: for a handler or a wait. */
     isBusy: () => boolean;
     send: (opts: SendDocumentMessageOptions) => Promise<boolean>;
     edit: (messageId: string, opts: SendDocumentMessageOptions) => Promise<boolean>;
@@ -273,11 +280,8 @@ export function useDocAgent(chatId: string | null = null) {
     if (ctx) rollbackAgentMessage(ctx);
   }, []);
 
-  isAgentBusyRef.current = () =>
-    sendPhase ||
-    sendingRef.current ||
-    chat.status === "streaming" ||
-    chat.status === "submitted";
+  const busy = sendPhase || chat.status === "streaming" || chat.status === "submitted";
+  isAgentBusyRef.current = () => busy || sendingRef.current;
 
   useEffect(() => {
     agentGenRef.current += 1;
@@ -598,6 +602,7 @@ export function useDocAgent(chatId: string | null = null) {
         error: activeError,
         errorMessage,
         progress,
+        busy,
         isBusy: () => isAgentBusyRef.current(),
         send: sendDocumentMessage,
         edit: editUserMessage,
@@ -653,7 +658,7 @@ export function useDocAgent(chatId: string | null = null) {
       resolvedChatId,
       abortPendingSend,
       waitForStreamIdleFn,
-      sendPhase,
+      busy,
     ],
   );
 }

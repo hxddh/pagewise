@@ -21,7 +21,6 @@
   --text-muted: #a2a2a9;
   --accent: #0a66d6;
   --accent-hover: #2a7ae0;
-  --accent-muted: rgba(10, 102, 214, 0.12);
   /* Text on an accent fill (45.0): white on the fallback blue; the
      system's paired colour when the accent is the system's (below). */
   --accent-on: #ffffff;
@@ -160,39 +159,17 @@
   /* Headings sit closer to the line above than prose does; 1.65 is for reading, not for titles. */
   --leading-tight: 1.3;
   /*
-   * Motion. Three durations and one pulse period, where the stylesheets had
-   * `--transition-fast` plus five hand-written timings — and, twice, the same
-   * animation at two different speeds:
-   *
-   *   popover-in   0.14s  (anchored popover)   /  0.16s  (selection popover)
-   *   pulse        1.2s   (rail badge)          /  1s     (chat indicator)
-   *
-   * Nobody chose either pair. They are the `--mark-highlight` problem again —
-   * one thing written out in two places, drifting until the two disagree — and
-   * the drift is visible: two popovers in the same app open at different rates.
-   *
-   * `--transition-fast` keeps its name and value; the two longer steps are for
-   * things that fade rather than snap.
+   * Motion. One curve, three lengths: a control answers, a panel or popover
+   * arrives, something fades. Only a pulse repeats, and it has one period.
    */
   --transition-fast: 120ms cubic-bezier(0.22, 1, 0.36, 1);
   --transition: 180ms cubic-bezier(0.22, 1, 0.36, 1);
   --transition-slow: 250ms cubic-bezier(0.22, 1, 0.36, 1);
   --pulse-period: 1.2s;
   /*
-   * Elevation. Three steps, where twelve hand-written drop shadows had
-   * accumulated across eleven distinct values — `0 1px 3px` at 0.06, `0 1px 4px`
-   * at 0.1 and at 0.18, `0 2px 8px` at 0.28, `0 8px 24px` at 0.08/0.25,
-   * `0 8px 28px` at 0.22, `0 16px 48px` at 0.12/0.35. Meanwhile `--shadow-md`
-   * existed the whole time, at a fourth geometry nothing used, and was
-   * referenced exactly once in the entire app.
-   *
-   * The steps are what a surface is doing, not how big the blur is: resting on
-   * the page, raised above it, or floating over everything.
-   *
-   * Being theme-aware is the point, not a bonus. Three of those twelve rules
-   * existed only to restate the same shadow for the light theme, and they are
-   * gone — a token that switches with the theme makes the override unnecessary
-   * rather than shorter.
+   * Elevation: what a surface is doing, not how big the blur is — resting on
+   * the page, raised above it, or floating over everything. Theme-aware, so no
+   * rule restates a shadow for the light theme.
    */
   --shadow-sm: 0 1px 2px rgba(0, 0, 0, 0.3);
   --shadow-md: 0 1px 2px rgba(0, 0, 0, 0.2), 0 10px 32px rgba(0, 0, 0, 0.35);
@@ -273,7 +250,6 @@
   --accent-hover: #0857b8;
   /* Finding as text: 5.7:1 on white, where `--finding`'s violet is 4.23:1. */
   --finding-text: #7c3aed;
-  --accent-muted: rgba(10, 102, 214, 0.1);
   /* Status colors darkened so small text passes WCAG AA on light surfaces */
   --success: #177547;
   --warning: #7d5200;
@@ -315,7 +291,6 @@
   [data-theme] {
     --accent: AccentColor;
     --accent-hover: color-mix(in srgb, AccentColor 85%, var(--text));
-    --accent-muted: color-mix(in srgb, AccentColor 12%, transparent);
     /* What the system draws on its own accent: dark on a yellow one. */
     --accent-on: AccentColorText;
   }
@@ -336,7 +311,7 @@
     --bg-base: Canvas; --bg-surface: Canvas; --bg-elevated: Canvas; --bg-hover: Canvas; --bg-selected: Canvas; --segment: Canvas; --bg-canvas: Canvas; --page-surface: Canvas; --bg-panel: Canvas;
     --border: ButtonBorder; --border-subtle: ButtonBorder; --border-strong: CanvasText;
     --text: CanvasText; --text-secondary: CanvasText; --text-muted: GrayText;
-    --accent: LinkText; --accent-hover: LinkText; --accent-muted: Canvas;
+    --accent: LinkText; --accent-hover: LinkText;
     --success: CanvasText; --warning: CanvasText; --danger: CanvasText;
     --mark-highlight: Highlight; --mark-highlight-strong: Highlight; --mark-blue: Highlight; --annotation: CanvasText; --finding: CanvasText; --finding-text: CanvasText;
     --scrim: Canvas;

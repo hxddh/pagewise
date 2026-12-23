@@ -442,12 +442,12 @@
   margin-top: var(--space-md);
 }
 
-.pages-read-label {
-  font-size: var(--text-sm);
-  color: var(--text-muted);
-}
-
-.pages-read-more {
+.pages-read-label,
+.pages-read-more,
+.cite-popover-page,
+.reasoning-block,
+.record-state,
+.record-none {
   font-size: var(--text-sm);
   color: var(--text-muted);
 }
@@ -512,10 +512,6 @@
   white-space: nowrap;
 }
 
-.cite-level-notFound {
-  text-decoration: line-through;
-}
-
 .cite-pending {
   opacity: 0.6;
 }
@@ -575,11 +571,6 @@
   border-left: 2px solid var(--border-strong);
   color: var(--text);
   overflow-wrap: anywhere;
-}
-
-.cite-popover-page {
-  font-size: var(--text-sm);
-  color: var(--text-muted);
 }
 
 /* Placed by Radix's HoverCard (v35): it sits under its chip or link, flips at the
@@ -687,7 +678,8 @@
 
 /* Tool folds */
 
-.tool-fold-wrap {
+.tool-fold-wrap,
+.record-edit-form {
   display: flex;
   flex-direction: column;
   gap: var(--space-sm);
@@ -753,11 +745,6 @@
   margin-top: var(--space-xs);
 }
 
-.reasoning-block {
-  font-size: var(--text-sm);
-  color: var(--text-muted);
-}
-
 .reasoning-block pre {
   white-space: pre-wrap;
   font-size: var(--text-xs);
@@ -790,7 +777,8 @@
   gap: var(--space-md);
 }
 
-.record-controls {
+.record-controls,
+.record-entry-head {
   display: flex;
   align-items: center;
   gap: var(--space-sm);
@@ -830,10 +818,8 @@
   border-top: 0;
 }
 
-.record-entry-head {
-  display: flex;
-  align-items: center;
-  gap: var(--space-sm);
+.record-entry > .ui-btn {
+  align-self: flex-start;
 }
 
 .record-byline {
@@ -959,20 +945,9 @@
   margin-left: 0;
 }
 
-.record-edit-form {
-  display: flex;
-  flex-direction: column;
-  gap: var(--space-sm);
-}
-
 .record-edit-actions {
   display: flex;
   gap: var(--space-sm);
-}
-
-.record-state {
-  color: var(--text-muted);
-  font-size: var(--text-sm);
 }
 
 .record-strike {
@@ -1011,11 +986,6 @@
   margin-top: var(--space-md);
   color: var(--text-muted);
   font-size: var(--text-base);
-}
-
-.record-none {
-  color: var(--text-muted);
-  font-size: var(--text-sm);
 }
 
 /*

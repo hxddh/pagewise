@@ -18,14 +18,6 @@
    decided by import order.
    ========================================================================== */
 
-.app.v3 {
-  display: flex;
-  flex-direction: row;
-  height: 100vh;
-  overflow: hidden;
-  background: var(--bg-canvas);
-}
-
 /* Library drawer */
 
 /* The drawer's layer: the wash behind it, and the corner it opens from. */
@@ -41,11 +33,6 @@
   opacity: 0;
   pointer-events: none;
   transition: opacity var(--transition);
-}
-
-/* In from the window's edge, out the same way — see `.palette-panel`. */
-.library-drawer[data-state="open"] {
-  animation: drawer-in var(--transition);
 }
 
 .library-drawer[data-state="closed"] {
@@ -147,12 +134,8 @@
   display: flex;
   flex-direction: column;
   align-items: flex-start;
-  gap: var(--space-2xs);
-  padding: var(--space-md);
-}
-
-.library-item-history {
   gap: 1px;
+  padding: var(--space-md);
 }
 
 .library-name {
@@ -212,17 +195,6 @@
   min-height: 0;
   display: flex;
   flex-direction: row;
-}
-
-.v3-workspace .preview-panel {
-  flex: 1;
-  min-width: 0;
-}
-
-.v3-workspace .chat-column {
-  flex-shrink: 0;
-  border-left: 1px solid var(--border-subtle);
-  background: var(--bg-panel);
 }
 
 /* Welcome */
@@ -306,7 +278,6 @@
 }
 
 .welcome-recents {
-  margin-top: 40px;
   margin: 0 0 32px;
 }
 
@@ -387,10 +358,6 @@
   white-space: nowrap;
 }
 
-.app.v3 .chat-panel {
-  background: var(--bg-panel);
-}
-
 /*
  * With a window material behind it (macOS vibrancy, Windows Mica), the chrome
  * surfaces let it through — a sidebar that is a solid rectangle on top of real
@@ -401,7 +368,7 @@
  */
 :root[data-material="on"],
 :root[data-material="on"] body,
-:root[data-material="on"] .app.v3 {
+:root[data-material="on"] .app {
   background: transparent;
 }
 

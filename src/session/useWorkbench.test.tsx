@@ -103,6 +103,7 @@ vi.mock("../hooks/useDocAgent", async () => {
           error: undefined,
           errorMessage: undefined,
           progress: null,
+          busy: agentState.busy,
           isBusy: () => agentState.busy,
           send: async () => true,
           edit: async () => true,
