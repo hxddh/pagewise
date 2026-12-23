@@ -16,6 +16,7 @@ const NEGATED_EN_RE = /\b(?:(?:do|does|did|is|are|was|were|will|has|have|had)\s*
 const LIGHT = new Set("the a an of in on at to for by with and or as be been being any such that this these those its their it from into".split(" "));
 const stem = (w: string) => w.replace(/['’]s$/, "").replace(/(?:ing|ed|es|e|s)$/, "");
 const words = (t: string) => [...t.toLowerCase().matchAll(/[a-z][a-z'’-]+/g)].map((m) => m[0]).filter((w) => !LIGHT.has(w)).map(stem);
+const pairs = (t: string) => Array.from({ length: Math.max(0, t.length - 1) }, (_, i) => t.slice(i, i + 2));
 const clauses = (t: string) => t.normalize("NFKC").split(/[。；！？!?;\n]|\.(?=\s|$)/);
 
 /**
@@ -29,7 +30,7 @@ function sameSubject(before: string, saying: string): boolean {
   const theirs = new Set(words(saying));
   if (!words(own).every((w) => theirs.has(w))) return false;
   const listed = own.replace(/[但并也均都尚仍还则而且的]/g, "").split("、").map((t) => t.match(/[一-鿿]{2,}/g) ?? []);
-  return listed.some((run) => run.every((r) => Array.from({ length: r.length - 1 }, (_, i) => r.slice(i, i + 2)).every((pair) => saying.includes(pair))));
+  return listed.some((run) => run.every((r) => pairs(r).every((pair) => saying.includes(pair))));
 }
 
 /** The words `denying` turns round that `saying` states as they are, or null. */
@@ -39,7 +40,8 @@ function turnedRound(denying: string, saying: string): string | null {
     if (CONDITION_RE.test(clause)) continue;
     for (const m of clause.matchAll(NEGATED_ZH_RE)) {
       const said = m[1]!.slice(0, 4);
-      if (!saying.includes(said)) continue;
+      // All of what is denied: "did not include patients with severe …" leaves the mild ones open.
+      if (!saying.includes(said) || !pairs(m[1]!).every((pair) => saying.includes(pair))) continue;
       // 非独占许可: 非 is part of the word, and what stands before it is not its subject.
       if (!m[0].startsWith("非") && !sameSubject(clause.slice(0, m.index), saying)) continue;
       // Stated without the negation too: which of the two is meant is not told by words.
@@ -47,10 +49,10 @@ function turnedRound(denying: string, saying: string): string | null {
       return m[0].slice(0, m[0].length - m[1]!.length) + said;
     }
     for (const m of clause.matchAll(NEGATED_EN_RE)) {
-      const [verb, ...rest] = words(m[1]!).slice(0, 5);
+      const [verb, ...rest] = words(m[1]!.split(/[,，]/)[0]!);
       if (!verb || verb.length < 4 || rest.length < 2 || !sameSubject(clause.slice(0, m.index), saying)) continue;
       const theirs = words(saying);
-      if (!theirs.includes(verb) || rest.filter((w) => theirs.includes(w)).length < 2) continue;
+      if (!theirs.includes(verb) || !rest.every((w) => theirs.includes(w))) continue;
       if (words(denying).filter((w) => w === verb).length > 1) continue;
       return m[0].split(/\s+/).slice(0, 4).join(" ");
     }

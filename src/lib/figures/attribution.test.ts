@@ -43,4 +43,11 @@ describe("the passage's own words turned round (49.0)", () => {
     expect(deniedMismatch("The adult cohort experienced serious adverse events.", p)).toHaveLength(1);
     expect(deniedMismatch("甲项目接受联合体投标。", "乙项目不接受联合体投标。")).toEqual([]);
   });
+
+  it("is not reported when what is denied is narrower than what is claimed (Codex on #261)", () => {
+    const p = "The trial enrolled patients with mild renal impairment. The trial did not include patients with severe renal impairment.";
+    expect(deniedMismatch("The trial included patients with mild renal impairment.", p)).toEqual([]);
+    expect(deniedMismatch("The trial included patients with severe renal impairment.", p)).toHaveLength(1);
+    expect(deniedMismatch("本研究纳入肾功能轻度不足的患者。", "本研究未纳入肾功能重度不足的患者。")).toEqual([]);
+  });
 });
