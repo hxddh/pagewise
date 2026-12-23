@@ -38,9 +38,12 @@ describe("remarkCitations (v25)", () => {
     const claimSpan = p.children!.find((c) => c.type === "citeClaim");
     expect(claimSpan).toBeDefined();
     expect(collectText(claimSpan!)).toBe("Revenue fell 14.2% in Q3");
-    const link = p.children!.find((c) => c.type === "link" && c.url?.startsWith(CITATION_SCHEME));
-    expect(link).toBeDefined();
+    const tail = p.children!.find((c) => c.type === "citeTail");
+    const link = tail?.children?.[0];
+    expect(link?.url?.startsWith(CITATION_SCHEME)).toBe(true);
     expect(parseCitationUrl(link!.url!)?.pages).toEqual([2]);
+    // The number and the stop after it break onto a new line together (49.0).
+    expect(collectText(tail!)).toBe("2.");
   });
 
   it("wraps the whole claim across abbreviation dots (`Sec. 4`, `Dr. Smith`, `e.g.`) (30.1)", () => {
@@ -71,6 +74,7 @@ describe("remarkCitations (v25)", () => {
     expect(children[0]?.type).toBe("citeClaim");
     expect(collectText(children[0]!)).toBe("Combined cap applies");
     expect(children[1]?.type).toBe("link");
-    expect(children[2]?.type).toBe("link");
+    expect(children[2]?.type).toBe("citeTail");
+    expect(children[2]?.children?.[0]?.type).toBe("link");
   });
 });

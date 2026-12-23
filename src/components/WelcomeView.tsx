@@ -58,12 +58,20 @@ function WelcomeViewInner({
           </Button>
         )}
       </div>
-      <div className="welcome-inner">
+      <div className={`welcome-inner${recentFiles.length > 0 ? " has-recents" : ""}`}>
         <div className="welcome-brand">
           <LogoMark size={40} className="welcome-logo" />
-          <h1 className="welcome-title">{t("welcome.title")}</h1>
+          <h1 className="welcome-title">{recentFiles.length > 0 ? "PageWise" : t("welcome.title")}</h1>
         </div>
-        <p className="welcome-subtitle">{t(canUseAgent ? "welcome.subtitleReady" : "welcome.subtitle")}</p>
+        {recentFiles.length === 0 && <p className="welcome-subtitle">{t(canUseAgent ? "welcome.subtitleReady" : "welcome.subtitle")}</p>}
+
+        <RecentFilesList
+          files={recentFiles}
+          layout="welcome"
+          limit={3}
+          opening={opening}
+          onOpen={onOpenRecent}
+        />
 
         <div className="welcome-actions">
           <Button
@@ -100,13 +108,6 @@ function WelcomeViewInner({
           </p>
         )}
 
-        <RecentFilesList
-          files={recentFiles}
-          layout="welcome"
-          limit={3}
-          opening={opening}
-          onOpen={onOpenRecent}
-        />
       </div>
     </div>
   );

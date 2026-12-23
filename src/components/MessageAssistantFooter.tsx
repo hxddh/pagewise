@@ -454,7 +454,7 @@ function MessageAssistantFooterInner({
         )}
         </div>
         {fullTally && (
-          <p className="citation-tally" aria-live="polite" title={fullTally}>
+          <p className="citation-tally" data-quiet={concerns.length > 0 ? undefined : ""} aria-live="polite" title={fullTally}>
             {verifyItems.length > 0 ? (
               // raw-button: the tally is the stepper's handle; a control's padding would break the row
               <button
