@@ -734,6 +734,7 @@
     "alreadyKept": "This annotation is already in the record"
   },
   "cite": {
+    "unsettled": "The passage does not state {{numbers}} as such; it may be worked out from it.",
     "notInDocument": "The assistant says the document does not contain this",
     "keepVerified": "Keep the verified sentences ({{count}})",
     "keptVerified": "Kept {{count}} verified sentence in the record",

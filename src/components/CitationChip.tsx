@@ -165,11 +165,14 @@ export function CitationChip({ link, children }: { link: CitationLink; children?
   const pages = citationLabel(link.pages);
   // The words the check found, from the one table of them (trust-text.ts):
   // the same sentence the record shows for the same state.
-  const verdict = t(longKey(status), {
+  const listed = (figures: readonly string[]) => figures.join(locale === "zh-CN" ? "、" : ", ");
+  const said = t(longKey(status), {
     page: String(read?.page ?? link.pages[0]),
     pages,
-    numbers: (read?.unstated ?? []).join(locale === "zh-CN" ? "、" : ", "),
+    numbers: listed(read?.unstated ?? []),
   });
+  // A figure worked out from the passage is not flagged, and not passed off as read there either (v48).
+  const verdict = read?.unsettled?.length ? `${said} ${t("cite.unsettled", { numbers: listed(read.unsettled) })}` : said;
   // Three levels on screen; the precise reason in the title (16.0).
   const level = citationLevel(status);
   const headline = level === "none" ? "" : `${t(`level.${level}`)} — `;

@@ -734,6 +734,7 @@
     "alreadyKept": "这条批注已在记录中"
   },
   "cite": {
+    "unsettled": "原文没有直接写出 {{numbers}}，可能是推算所得。",
     "notInDocument": "助手判断文档中没有这项内容",
     "keepVerified": "只留存已核对的句子（{{count}}）",
     "keptVerified": "已将 {{count}} 句已核对内容留存到记录",
