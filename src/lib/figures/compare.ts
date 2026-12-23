@@ -8,7 +8,7 @@
  * missed one, since a reader who meets it stops believing the rest. The sets
  * that hold this to numbers are `eval/claims/`.
  */
-import { statedAsDerived, workable } from "./derive";
+import { changeMisworked, statedAsDerived, workable } from "./derive";
 import { CURRENCY_DIMS, HEDGE_RE, LOSS_RE, currenciesNamed, type Dimension } from "./lexicon";
 import { movementOf, profitOrLoss, statementAround } from "./movement";
 import { prepareText, quantities, type Quantity } from "./read";
@@ -207,6 +207,8 @@ const prefixed = (q: Quantity, ctx: readonly Quantity[], text: string) =>
 /** A passage figure the claim's could be a wrong copy of: of the same kind and unit, or in the same digits. */
 const hasRival = (q: Quantity, ctx: readonly Quantity[]) =>
   sameDigits(q, ctx) ||
+  // "30 calendar days" of 30 business days: the number is the passage's, the unit is not.
+  ctx.some((c) => q.dimension !== null && c.dimension !== null && c.dimension !== q.dimension && !isWhen(q) && !isWhen(c) && same(c.value, q.value)) ||
   ctx.some((c) => (isWhen(q) || isWhen(c) ? isWhen(q) && isWhen(c) && q.dimension === c.dimension : c.kind === q.kind && (c.dimension === q.dimension || (isMoney(c) && isMoney(q)) || (q.kind === "" && c.dimension === null && !c.counted))));
 
 export interface FigureVerdict {
@@ -226,7 +228,7 @@ export function judgeFigures(claim: string, context: string): FigureVerdict {
   const read = quantities(full, { implicit: true });
   const ctx = [...read, ...bannerFigures(full, read)];
   for (const q of missing) {
-    const open = !ctx.some((c) => statedIn(q, [c])) && (!hasRival(q, ctx) || prefixed(q, ctx, full) || workable(q, text, ctx, prepareText(full)) || (CALCULATES_RE.test(text) && !sameDigits(q, ctx)));
+    const open = !ctx.some((c) => statedIn(q, [c])) && ((!hasRival(q, ctx) && !changeMisworked(q, text, read, prepareText(full))) || prefixed(q, ctx, full) || workable(q, text, ctx, prepareText(full)) || (CALCULATES_RE.test(text) && !sameDigits(q, ctx)));
     (open ? verdict.unsettled : verdict.contradicted).push(q);
   }
   return verdict;

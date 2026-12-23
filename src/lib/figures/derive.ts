@@ -283,6 +283,18 @@ export function statedAsDerived(q: Quantity, claimText: string, ctx: readonly Qu
   return false;
 }
 
+/**
+ * A growth rate the passage settles: it gives this one measure at two times and
+ * nothing else, so a rate `statedAsDerived` could not get from them is wrong.
+ */
+export function changeMisworked(q: Quantity, claimText: string, ctx: readonly Quantity[], ctxText: string): boolean {
+  if (q.kind !== "%" || q.points || movementOf(claimText, q).role !== "change") return false;
+  const ops = operands(ctxText, ctx).ops;
+  const [a, b] = ops;
+  if (ops.length !== 2 || !a || !b || a.q.kind !== "" || a.q.dimension === null || a.q.dimension !== b.q.dimension) return false;
+  return a.year !== null && b.year !== null && a.year !== b.year && shared(a.label, subjectWords(claimText)) > 0;
+}
+
 const REST_RE = /\b(?:rest|remaining|other|not|no|without|at\s+least|or\s+more|fail\w*|non)\b|其余|剩|余下|另|未|不|没|以上|及以上|至少/i;
 const BAND_RE = /满|未满|以上|以下|以内|不足|超过|\b(?:below|above|between|under|over|less\s+than|more\s+than|at\s+least)\b/i;
 /** A case inside a band the passage sets: "worked 12 years" of 满10年不满20年, "99.5%" of 99.0% to 99.95%. */
