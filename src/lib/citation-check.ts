@@ -961,7 +961,7 @@ export function checkCitation(
   if (done && !transient.has(k) && !stale) return Promise.resolve(done);
   const inFlight = pending.get(k);
   if (inFlight) return inFlight;
-  const job: Promise<CitationCheck> = resolve(path, totalPages, c).then(({ check, failedRead, emptyPage }) => {
+  const job: Promise<CitationCheck> = resolveCitation(path, totalPages, c).then(({ check, failedRead, emptyPage }) => {
     if (pending.get(k) === job) {
       pending.delete(k);
       results.set(k, check);
@@ -982,10 +982,17 @@ export function checkCitation(
   return job;
 }
 
-async function resolve(
+/**
+ * One citation read against its pages. `read` is where the page runs come
+ * from: the app's own pages, or the evaluation's extracted ones — so the
+ * scorer (`eval/lib/score.ts`) grades with this function and not a copy of it.
+ * It had a copy until v48, which read every citation as not found from 40.0 on.
+ */
+export async function resolveCitation(
   path: string,
   totalPages: number,
   c: Pick<Citation, "pages" | "quote">,
+  read: typeof pageRuns = pageRuns,
 ): Promise<{ check: CitationCheck; failedRead: boolean; emptyPage?: boolean }> {
   const settled = (check: CitationCheck) => ({ check, failedRead: false });
   if (totalPages > 0 && c.pages.some((p) => p > totalPages)) return settled({ status: "outOfRange" });
@@ -1000,7 +1007,7 @@ async function resolve(
   let failedRead = false;
   let emptyPage = false;
   for (const page of c.pages) {
-    const runs = await pageRuns(path, page);
+    const runs = await read(path, page);
     if (runs.reason === "failed") {
       sawUnreadable = true;
       failedRead = true;
@@ -1051,8 +1058,8 @@ async function resolve(
     const pA = c.pages[idx]!;
     const pB = c.pages[idx + 1]!;
     if (pB !== pA + 1) continue;
-    const runsA = await pageRuns(path, pA);
-    const runsB = await pageRuns(path, pB);
+    const runsA = await read(path, pA);
+    const runsB = await read(path, pB);
     if (runsA.items.length === 0 || runsB.items.length === 0) continue;
     const cross = locateAcrossOnPagesWithItems(path, pA, runsA.items, runsB.items, c.quote);
     if (cross) {

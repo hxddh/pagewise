@@ -4,7 +4,7 @@ import { defineConfig } from "vitest/config";
 // Named, not the default glob: with none, any `*.test.ts` left at the
 // repository root (an audit's scratch measurement, say) joined `npm test`.
 // The evaluation suite has its own config (`eval/vitest.config.ts`).
-const TEST_GLOBS = ["src/**/*.test.{ts,tsx}", "scripts/**/*.test.mjs"];
+const TEST_GLOBS = ["src/**/*.test.{ts,tsx}", "eval/lib/**/*.test.ts", "scripts/**/*.test.mjs"];
 
 /**
  * Which of three projects a test file runs in, read from the file itself.
