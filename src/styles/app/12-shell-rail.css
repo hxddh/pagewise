@@ -92,7 +92,7 @@
 }
 
 .library-drawer-open {
-  margin: 0 var(--space-xl) var(--space-md);
+  margin: 0 var(--space-xl) var(--space-xl);
   width: auto;
 }
 

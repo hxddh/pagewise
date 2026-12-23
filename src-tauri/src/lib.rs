@@ -1555,7 +1555,6 @@ pub fn run() {
             ocr_cache::ocr_cache_write,
             ocr_cache::ocr_cache_stats,
             ocr_cache::ocr_cache_clear,
-            doc_index::library_search_cmd,
             open_path::take_pending_open,
             open_path::take_pending_open_error,
         ])

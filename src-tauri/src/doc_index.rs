@@ -1,23 +1,20 @@
-//! Persistent, gzip-compressed document index & cross-library search (42.0).
+//! Persistent, gzip-compressed document index (42.0).
 //!
 //! Uses only crates already locked in `Cargo.lock` (`flate2`, `serde_json`,
 //! `fs_atomic`):
 //! - Reopening a previously parsed PDF whose `(mtime, size)` stamp has not
 //!   changed skips all 5–7 `lopdf` parses and loads in <10 ms.
-//! - Stores a compact cross-library text summary so the Library drawer can
-//!   search across all previously opened documents locally without reopening
-//!   each PDF.
 //!
 //! Since 43: snapshots are owner-only, never hold an encrypted document's text,
 //! are cleared with "clear the text already read", are least recently *used*
-//! first, carry the app and extractor versions, and the library search only
-//! shows documents that are still there, unchanged and granted.
+//! first, and carry the app and extractor versions. Since 49 each is read for
+//! its own document only: the search across them is gone.
 
 use std::io::{Read, Write};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::AtomicU64;
 use std::sync::{LazyLock, Mutex};
-use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
+use std::time::{SystemTime, UNIX_EPOCH};
 
 use flate2::read::GzDecoder;
 use flate2::write::GzEncoder;
@@ -41,12 +38,6 @@ const APP_VERSION: &str = env!("CARGO_PKG_VERSION");
 pub const EXTRACTOR_VERSION: &str = "pdf-inspector 1.27.2";
 const MAX_INDEX_DIR_BYTES: u64 = 128 * 1024 * 1024;
 const MAX_SNAPSHOT_BYTES: usize = 32 * 1024 * 1024;
-/// At most this many snapshots, most recently used first, are scanned by one
-/// library search — and never for longer than `SEARCH_BUDGET`. The directory
-/// is capped at 128 MiB, which is a few hundred typical documents.
-const MAX_SEARCH_DOCS: usize = 512;
-const SEARCH_BUDGET: Duration = Duration::from_millis(1500);
-
 static INDEX_LOCK: LazyLock<Mutex<()>> = LazyLock::new(|| Mutex::new(()));
 static TMP_SEQ: AtomicU64 = AtomicU64::new(0);
 
@@ -79,16 +70,6 @@ struct PersistedDoc {
     path: String,
     stamp: String,
     model: DocumentModel,
-}
-
-#[derive(Debug, Clone, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub struct LibrarySearchHit {
-    pub path: String,
-    pub title: String,
-    pub page: u32,
-    pub snippet: String,
-    pub score: f64,
 }
 
 fn lock_index() -> std::sync::MutexGuard<'static, ()> {
@@ -140,8 +121,8 @@ fn read_snapshot_json(file_path: &Path) -> Option<Vec<u8>> {
     (json.len() <= MAX_SNAPSHOT_BYTES).then_some(json)
 }
 
-/// Mark a snapshot as just used, so pruning and the search window are least
-/// recently *used* rather than least recently written.
+/// Mark a snapshot as just used, so pruning is least recently *used*
+/// rather than least recently written.
 fn touch(file_path: &Path) {
     if let Ok(f) = std::fs::File::options().write(true).open(file_path) {
         let _ = f.set_modified(SystemTime::now());
@@ -306,306 +287,15 @@ fn prune_dir(dir: &Path, budget: u64, keep: &Path) -> std::io::Result<()> {
     Ok(())
 }
 
-/// Scripts matched as character bigrams (or the character alone) rather than
-/// as space-separated words: Han, kana and Hangul.
-fn is_cjk(ch: char) -> bool {
-    matches!(ch,
-        '\u{3040}'..='\u{30ff}'   // Hiragana, Katakana
-        | '\u{31f0}'..='\u{31ff}' // Katakana phonetic extensions
-        | '\u{3400}'..='\u{4dbf}' // CJK Extension A
-        | '\u{4e00}'..='\u{9fff}' // CJK Unified Ideographs
-        | '\u{f900}'..='\u{faff}' // CJK Compatibility Ideographs
-        | '\u{ff66}'..='\u{ff9f}' // Halfwidth Katakana
-        | '\u{1100}'..='\u{11ff}' // Hangul Jamo
-        | '\u{3130}'..='\u{318f}' // Hangul Compatibility Jamo
-        | '\u{ac00}'..='\u{d7af}' // Hangul Syllables
-        | '\u{20000}'..='\u{2ebef}' // CJK Extensions B–F
-    )
-}
-
-/// Tokenize a query into lowercase words (any script's letters and digits, two
-/// characters or more) and CJK/kana/Hangul bigrams (or the single character)
-/// for cross-library scoring.
-fn query_terms(query: &str) -> Vec<String> {
-    let lower = query.trim().to_lowercase();
-    let mut terms: Vec<String> = Vec::new();
-    let mut word = String::new();
-    let mut cjk: Vec<char> = Vec::new();
-    let flush_word = |buf: &mut String, out: &mut Vec<String>| {
-        if buf.chars().count() >= 2 {
-            out.push(std::mem::take(buf));
-        } else {
-            buf.clear();
-        }
-    };
-    let flush_cjk = |buf: &mut Vec<char>, out: &mut Vec<String>| {
-        if buf.len() == 1 {
-            out.push(buf[0].to_string());
-        } else if buf.len() >= 2 {
-            for w in buf.windows(2) {
-                out.push(w.iter().collect());
-            }
-        }
-        buf.clear();
-    };
-    for ch in lower.chars() {
-        if is_cjk(ch) {
-            flush_word(&mut word, &mut terms);
-            cjk.push(ch);
-        } else if ch.is_alphanumeric() {
-            flush_cjk(&mut cjk, &mut terms);
-            word.push(ch);
-        } else {
-            flush_word(&mut word, &mut terms);
-            flush_cjk(&mut cjk, &mut terms);
-        }
-    }
-    flush_word(&mut word, &mut terms);
-    flush_cjk(&mut cjk, &mut terms);
-    terms.sort();
-    terms.dedup();
-    terms
-}
-
-/// Lowercase `text` and remember, for every byte of the lowercase string, the
-/// byte offset in `text` of the character it came from. Lowercasing can change
-/// a character's length (`İ` → `i̇`, the Kelvin sign → `k`), so offsets found in
-/// the lowercase text are not offsets in the original.
-fn lowercase_with_map(text: &str) -> (String, Vec<usize>) {
-    let mut lower = String::with_capacity(text.len());
-    let mut map = Vec::with_capacity(text.len() + 1);
-    for (offset, ch) in text.char_indices() {
-        for lc in ch.to_lowercase() {
-            let before = lower.len();
-            lower.push(lc);
-            map.extend(std::iter::repeat_n(offset, lower.len() - before));
-        }
-    }
-    map.push(text.len());
-    (lower, map)
-}
-
-/// About this many characters of context before and after a match.
-const SNIPPET_BEFORE_CHARS: usize = 48;
-const SNIPPET_AFTER_CHARS: usize = 96;
-
-fn snippet_around(text: &str, needle: &str) -> String {
-    let (lower, map) = lowercase_with_map(text);
-    let (start_byte, end_byte) = match lower.find(needle) {
-        // The match ends where the next original character begins.
-        Some(pos) => {
-            let last = pos + needle.len();
-            let end = if last >= lower.len() {
-                text.len()
-            } else {
-                // Round up to the start of the next original character.
-                let orig = map[last];
-                if last > 0 && map[last - 1] == orig {
-                    text[orig..]
-                        .chars()
-                        .next()
-                        .map_or(text.len(), |c| orig + c.len_utf8())
-                } else {
-                    orig
-                }
-            };
-            (map[pos], end)
-        }
-        None => (0, 0),
-    };
-    // Widen by characters, not bytes, so a window never splits one.
-    let start = text[..start_byte]
-        .char_indices()
-        .rev()
-        .nth(SNIPPET_BEFORE_CHARS.saturating_sub(1))
-        .map_or(0, |(i, _)| i);
-    let end = text[end_byte..]
-        .char_indices()
-        .nth(SNIPPET_AFTER_CHARS)
-        .map_or(text.len(), |(i, _)| end_byte + i);
-    let raw = text[start..end]
-        .split_whitespace()
-        .collect::<Vec<_>>()
-        .join(" ");
-    let prefix = if start > 0 { "…" } else { "" };
-    let suffix = if end < text.len() { "…" } else { "" };
-    format!("{prefix}{raw}{suffix}")
-}
-
-/// Search across all indexed documents in `dir` without opening PDFs.
-///
-/// `visible(path, stamp)` decides whether a snapshot may be shown at all: the
-/// command passes a check that the file is still there, unchanged since the
-/// snapshot, and readable under the current grants — a deleted, moved,
-/// rewritten or no-longer-granted document never contributes a snippet.
-pub fn search_library_dir(
-    dir: &Path,
-    query: &str,
-    limit: usize,
-    visible: &dyn Fn(&str, &str) -> bool,
-) -> Vec<LibrarySearchHit> {
-    let trimmed = query.trim();
-    if trimmed.is_empty() || limit == 0 {
-        return Vec::new();
-    }
-    let started = Instant::now();
-    let exact_lower = trimmed.to_lowercase();
-    let terms = query_terms(trimmed);
-    let Ok(entries) = std::fs::read_dir(dir) else {
-        return Vec::new();
-    };
-    let mut files: Vec<(u128, PathBuf)> = entries
-        .filter_map(Result::ok)
-        .filter_map(|e| {
-            let p = e.path();
-            if !p.file_name()?.to_str()?.ends_with(".json.gz") {
-                return None;
-            }
-            Some((mtime_nanos(&e.metadata().ok()?), p))
-        })
-        .collect();
-    // Most recently used first (a cache hit refreshes the time).
-    files.sort_by_key(|f| std::cmp::Reverse(f.0));
-    files.truncate(MAX_SEARCH_DOCS);
-
-    let mut hits: Vec<LibrarySearchHit> = Vec::new();
-    for (_, file_path) in files {
-        if started.elapsed() > SEARCH_BUDGET {
-            break;
-        }
-        let Some(json) = read_snapshot_json(&file_path) else {
-            continue;
-        };
-        let Ok(header) = serde_json::from_slice::<PersistedHeader>(&json) else {
-            continue;
-        };
-        if !header.is_current() {
-            let _guard = lock_index();
-            let _ = std::fs::remove_file(&file_path);
-            continue;
-        }
-        if crate::doc_check::has_unlocked_session(Path::new(&header.path))
-            || !visible(&header.path, &header.stamp)
-        {
-            continue;
-        }
-        let Ok(doc) = serde_json::from_slice::<PersistedDoc>(&json) else {
-            continue;
-        };
-        let title = doc
-            .model
-            .title
-            .clone()
-            .filter(|t| !t.trim().is_empty())
-            .unwrap_or_else(|| {
-                Path::new(&doc.path)
-                    .file_name()
-                    .and_then(|n| n.to_str())
-                    .unwrap_or(&doc.path)
-                    .to_string()
-            });
-        let mut best_for_doc: Vec<LibrarySearchHit> = Vec::new();
-        for page in &doc.model.pages {
-            if page.text.trim().is_empty() {
-                continue;
-            }
-            let lower = page.text.to_lowercase();
-            let mut score = 0.0f64;
-            let mut matched_needle: Option<&str> = None;
-            if lower.contains(&exact_lower) {
-                score += 6.0;
-                matched_needle = Some(&exact_lower);
-            }
-            let mut term_hits = 0usize;
-            for t in &terms {
-                if lower.contains(t.as_str()) {
-                    term_hits += 1;
-                    if matched_needle.is_none() {
-                        matched_needle = Some(t.as_str());
-                    }
-                }
-            }
-            if term_hits > 0 {
-                let coverage = term_hits as f64 / terms.len().max(1) as f64;
-                score += coverage * 4.0 + (term_hits as f64).min(6.0) * 0.4;
-            }
-            // Boost when an outline heading on this page matches.
-            if doc
-                .model
-                .outline
-                .iter()
-                .any(|h| h.page == page.page && h.title.to_lowercase().contains(&exact_lower))
-            {
-                score += 3.0;
-            }
-            if score >= 2.0 {
-                best_for_doc.push(LibrarySearchHit {
-                    path: doc.path.clone(),
-                    title: title.clone(),
-                    page: page.page,
-                    snippet: snippet_around(&page.text, matched_needle.unwrap_or(&exact_lower)),
-                    score,
-                });
-            }
-        }
-        best_for_doc.sort_by(|a, b| {
-            b.score
-                .total_cmp(&a.score)
-                .then_with(|| a.page.cmp(&b.page))
-        });
-        hits.extend(best_for_doc.into_iter().take(3));
-    }
-    hits.sort_by(|a, b| {
-        b.score
-            .total_cmp(&a.score)
-            .then_with(|| a.page.cmp(&b.page))
-    });
-    hits.truncate(limit);
-    hits
-}
-
 pub fn app_index_dir(app: &AppHandle) -> Option<PathBuf> {
     index_dir(app).ok()
-}
-
-/// Whether a snapshot of `path` taken at `stamp` may be shown now: the file is
-/// still at that canonical path, unchanged since, and granted.
-fn snapshot_visible(can_read: impl Fn(&Path) -> bool, path: &str, stamp: &str) -> bool {
-    let stored = Path::new(path);
-    let Ok(canon) = std::fs::canonicalize(stored) else {
-        return false;
-    };
-    if canon != stored {
-        return false;
-    }
-    let current = std::fs::metadata(&canon)
-        .ok()
-        .and_then(|m| crate::doc_check::stamp_of_meta(&m).ok());
-    current.as_deref() == Some(stamp) && can_read(&canon)
-}
-
-#[tauri::command]
-pub async fn library_search_cmd(
-    app: AppHandle,
-    query: String,
-    limit: Option<usize>,
-) -> Result<Vec<LibrarySearchHit>, String> {
-    let dir = index_dir(&app)?;
-    let max_hits = limit.unwrap_or(24).clamp(1, 60);
-    tauri::async_runtime::spawn_blocking(move || {
-        let allowed = app.state::<crate::grants::AllowedPaths>();
-        let can_read = |p: &Path| allowed.can_read(p).unwrap_or(false);
-        let visible = |path: &str, stamp: &str| snapshot_visible(can_read, path, stamp);
-        search_library_dir(&dir, &query, max_hits, &visible)
-    })
-    .await
-    .map_err(|e| format!("Task join failed: {e}"))
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
     use crate::inspect::{Heading, Page};
+    use std::time::Duration;
 
     fn sample_model(title: &str, pages: Vec<(&str, u32)>) -> DocumentModel {
         DocumentModel {
@@ -653,12 +343,8 @@ mod tests {
         (canon.to_str().unwrap().to_string(), stamp)
     }
 
-    fn everything(_: &str, _: &str) -> bool {
-        true
-    }
-
     #[test]
-    fn roundtrip_and_cross_library_search() {
+    fn a_snapshot_round_trips_and_a_stale_stamp_misses() {
         let dir = test_dir("roundtrip");
         let idx = dir.join("idx");
         let (doc, stamp) = plain_pdf(&dir, "msa.pdf");
@@ -679,16 +365,11 @@ mod tests {
             load_cached_model(&idx, &doc, "99999:100").is_none(),
             "stale stamp must miss"
         );
-
-        let hits = search_library_dir(&idx, "Indemnification", 10, &everything);
-        assert_eq!(hits.len(), 1);
-        assert_eq!(hits[0].page, 2);
-        assert_eq!(hits[0].title, "Master Services Agreement");
         let _ = std::fs::remove_dir_all(&dir);
     }
 
     #[test]
-    fn excludes_session_unlocked_pdfs_from_persistence_and_search() {
+    fn excludes_session_unlocked_pdfs_from_persistence() {
         let dir = test_dir("unlocked");
         let idx = dir.join("idx");
         let (secret, stamp) = plain_pdf(&dir, "secret-board-pack.pdf");
@@ -699,13 +380,11 @@ mod tests {
         save_cached_model(&idx, &secret, &stamp, &model, false);
         crate::doc_check::set_session_password(Path::new(&secret), "secret".to_string());
         assert!(load_cached_model(&idx, &secret, &stamp).is_none());
-        assert!(search_library_dir(&idx, "acquisition", 10, &everything).is_empty());
 
         // Saving while unlocked purges rather than persists.
         save_cached_model(&idx, &secret, &stamp, &model, false);
         crate::doc_check::remove_session_password(Path::new(&secret));
         assert!(load_cached_model(&idx, &secret, &stamp).is_none());
-        assert!(search_library_dir(&idx, "acquisition", 10, &everything).is_empty());
         let _ = std::fs::remove_dir_all(&dir);
     }
 
@@ -848,7 +527,7 @@ mod tests {
         let mut enc = GzEncoder::new(Vec::new(), Compression::fast());
         enc.write_all(v.to_string().as_bytes()).unwrap();
         std::fs::write(entry_path(&idx, &doc), enc.finish().unwrap()).unwrap();
-        assert!(search_library_dir(&idx, "alpha", 10, &everything).is_empty());
+        assert!(load_cached_model(&idx, &doc, &stamp).is_none());
         assert!(!entry_path(&idx, &doc).exists());
         let _ = std::fs::remove_dir_all(&dir);
     }
@@ -866,65 +545,5 @@ mod tests {
         let rest = &lock[at + "name = \"pdf-inspector\"\nversion = \"".len()..];
         let version = &rest[..rest.find('"').unwrap()];
         assert_eq!(EXTRACTOR_VERSION, format!("pdf-inspector {version}"));
-    }
-
-    #[test]
-    fn library_search_hides_deleted_changed_and_ungranted_documents() {
-        let dir = test_dir("visible");
-        let idx = dir.join("idx");
-        let (kept, sk) = plain_pdf(&dir, "kept.pdf");
-        let (gone, sg) = plain_pdf(&dir, "gone.pdf");
-        let (changed, sc) = plain_pdf(&dir, "changed.pdf");
-        let (ungranted, su) = plain_pdf(&dir, "ungranted.pdf");
-        for (p, s) in [
-            (&kept, &sk),
-            (&gone, &sg),
-            (&changed, &sc),
-            (&ungranted, &su),
-        ] {
-            save_cached_model(
-                &idx,
-                p,
-                s,
-                &sample_model("Doc", vec![("the zebra clause", 1)]),
-                false,
-            );
-        }
-        std::fs::remove_file(&gone).unwrap();
-        std::fs::write(&changed, b"%PDF-1.4\n% rewritten and longer\n%%EOF\n").unwrap();
-        let ungranted_c = ungranted.clone();
-        let visible = move |path: &str, stamp: &str| {
-            snapshot_visible(|p: &Path| p != Path::new(&ungranted_c), path, stamp)
-        };
-        let hits = search_library_dir(&idx, "zebra", 10, &visible);
-        let paths: Vec<&str> = hits.iter().map(|h| h.path.as_str()).collect();
-        assert_eq!(paths, vec![kept.as_str()]);
-        let _ = std::fs::remove_dir_all(&dir);
-    }
-
-    #[test]
-    fn snippets_stay_aligned_when_lowercasing_changes_lengths() {
-        // `İ` lowercases to two characters (3 bytes) and the Kelvin sign to `k`
-        // (1 byte from 3): byte offsets from the lowercase text drift.
-        let text = format!(
-            "{}İİİ \u{212a}elvin target word here and more",
-            "İ".repeat(30)
-        );
-        let s = snippet_around(&text, "target");
-        assert!(s.contains("target word"), "{s}");
-        let s = snippet_around("\u{212a}\u{212a}\u{212a} TARGET", "target");
-        assert!(s.ends_with("TARGET"), "{s}");
-        // Never panics on a needle at the very end or start.
-        assert_eq!(snippet_around("İ", "i̇"), "İ");
-    }
-
-    #[test]
-    fn query_terms_tokenise_every_script() {
-        let t = query_terms("Größe café 東京都 ひらがな 한국어");
-        for want in ["größe", "café", "東京", "京都", "ひら", "한국", "국어"] {
-            assert!(t.iter().any(|x| x == want), "{want} in {t:?}");
-        }
-        assert_eq!(query_terms("Ελληνικά"), vec!["ελληνικά".to_string()]);
-        assert!(query_terms("a").is_empty());
     }
 }

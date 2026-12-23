@@ -629,18 +629,7 @@
     "close": "关闭书库",
     "readTo": "读到第 {{page}} / {{total}} 页",
     "findingCount": "记录 {{count}} 条",
-    "openCount": "{{count}} 条待复核",
-    "searchPlaceholder": "跨文档搜索本地书库…",
-    "searching": "正在搜索本地书库…",
-    "searchResults": "在本地书库中找到 {{count}} 条匹配",
-    "searchResults_plural": "在本地书库中找到 {{count}} 条匹配",
-    "searchNoMatch": "未找到匹配的页面、记录或留存内容。",
-    "hitSource": {
-      "page": "正文",
-      "record": "记录",
-      "mark": "留存"
-    },
-    "pageShort": "第 {{page}} 页"
+    "openCount": "{{count}} 条待复核"
   },
   "record": {
     "tabChat": "对话",

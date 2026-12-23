@@ -609,7 +609,7 @@ function AppContent() {
               overlays.closeLibrary();
               s.library.openFileDialog();
             }}
-            onOpenRecent={(path, targetPage) => void s.library.openPath(path, targetPage)}
+            onOpenRecent={s.library.openPath}
             onRemoveRecent={(path) => void s.library.removeRecent(path)}
           />
         </Suspense>

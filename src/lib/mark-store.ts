@@ -201,15 +201,6 @@ export function subscribeMarks(listener: MarkListener): () => void {
 }
 
 /** Marks for `path`, page order then creation order. */
-/**
- * Every document's marks as the reader sees them now — stored, with the open
- * documents' in-memory copies (edits still in the write buffer) in their
- * place. For library search (v42.1).
- */
-export async function allMarkDocuments(): Promise<Array<{ path: string; marks: Mark[] }>> {
-  return marks.snapshot();
-}
-
 export function getMarks(path: string, asOf?: unknown): Mark[] {
   void asOf; // the revision a memoized caller read at (`getFindings`)
   return marks.cached(path) ?? [];

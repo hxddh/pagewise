@@ -72,7 +72,6 @@ describe("counted strings have a singular and a plural (v47 review)", () => {
     ["toast.annotatedExportedUnencrypted", /annotations/],
     ["record.confirmedBatchToast", /entries/],
     ["cite.keptVerified", /sentences/],
-    ["library.searchResults", /matches/],
     ["settings.testReachable", /models/],
     ["settings.readPagesCacheStats", /documents/],
     ["empty.starterMarks", /passages/],

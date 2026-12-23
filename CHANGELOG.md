@@ -17,6 +17,9 @@ The v49 round: one look for every screen — neutral greys, your system's accent
 - What floats over the page now appears one way, instead of seven. "Reduce motion" is respected as before.
 - The outline opens to every heading that starts on the current page. The blue highlighter stays blue, whatever the system's accent.
 
+### Removed
+- The search across all your documents in the library drawer (since 42.0.0). PageWise is for reading one document at a time; Ctrl/⌘F searches the open one and its conversation. The list of recent documents stays, and nothing you saved is touched.
+
 ### Answers
 - The figure check now notices a figure that is in the passage but belongs to something else ("the placebo group lost 12.4%", where the passage says the treated group did). On the 488 sentences kept apart from tuning: 129 of 240 wrong ones are missed (131 in 48.0.0), and 27 of 248 correct ones are marked (29).
 

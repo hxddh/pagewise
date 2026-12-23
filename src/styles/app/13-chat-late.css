@@ -294,7 +294,7 @@
   color: var(--text-muted);
 }
 
-/* --- v42: Playbooks, Extraction Matrix, Verification Strip, Cross-Library Search --- */
+/* --- v42: Playbooks, Extraction Matrix, Verification Strip --- */
 
 .cite-diff-block {
   margin-top: var(--space-xs);
@@ -493,39 +493,4 @@
 
 .record-matrix-claim {
   color: var(--text-secondary);
-}
-
-.library-search-wrap {
-  padding: 0 var(--space-xl) var(--space-md);
-}
-
-.library-search-input {
-  width: 100%;
-}
-
-.library-search-hit-head {
-  display: flex;
-  align-items: baseline;
-  justify-content: space-between;
-  gap: var(--space-xs);
-}
-
-.library-search-hit-name {
-  font-weight: 500;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-.library-search-hit-snippet {
-  display: -webkit-box;
-  -webkit-line-clamp: 2;
-  -webkit-box-orient: vertical;
-  overflow: hidden;
-}
-
-.library-search-empty {
-  margin: var(--space-sm) 0;
-  font-size: var(--text-base);
-  color: var(--text-muted);
 }

@@ -629,18 +629,7 @@
     "close": "Close library",
     "readTo": "Read to page {{page}} of {{total}}",
     "findingCount": "{{count}} in the record",
-    "openCount": "{{count}} to re-check",
-    "searchPlaceholder": "Search across library…",
-    "searching": "Searching library…",
-    "searchResults": "{{count}} match across library",
-    "searchResults_plural": "{{count}} matches across library",
-    "searchNoMatch": "No matching passages, findings, or marks found.",
-    "hitSource": {
-      "page": "Page",
-      "record": "Record",
-      "mark": "Mark"
-    },
-    "pageShort": "p.{{page}}"
+    "openCount": "{{count}} to re-check"
   },
   "record": {
     "tabChat": "Chat",
