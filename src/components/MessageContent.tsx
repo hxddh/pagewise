@@ -25,7 +25,7 @@ import {
   summarizeToolSteps,
   toolStepFromPart,
 } from "../lib/tool-steps-summary";
-import { stripDsmlToolMarkup } from "../lib/agent-loop-guards";
+import { answerAsShown } from "../lib/context-echo";
 import { getPageWiseMetadata } from "../lib/message-metadata";
 import { Markdown } from "./Markdown";
 import { EmptyState } from "./EmptyState";
@@ -81,14 +81,14 @@ function hasAnswerText(parts: UIMessage["parts"]): boolean {
     // stream stopped before the answer) rendered as an empty collapsed block
     // instead of promoting its reasoning as the visible answer.
     if (p.type !== "text") return false;
-    return !!stripDsmlToolMarkup(p.text ?? "").trim();
+    return !!answerAsShown(p.text ?? "").trim();
   });
 }
 
 function hasAnswerStream(parts: UIMessage["parts"], minChars = 8): boolean {
   return parts.some((p) => {
     if (p.type !== "text") return false;
-    return (stripDsmlToolMarkup(p.text ?? "").trim().length ?? 0) >= minChars;
+    return (answerAsShown(p.text ?? "").trim().length ?? 0) >= minChars;
   });
 }
 
@@ -444,7 +444,7 @@ function MessageContentInner({
     if (part.type === "text") {
       if (!part.text?.trim() && !live) return null;
       if (!part.text) return null;
-      const stripped = message.role === "assistant" ? stripDsmlToolMarkup(part.text) : part.text;
+      const stripped = message.role === "assistant" ? answerAsShown(part.text) : part.text;
       const displayText = live && seen.afterCheck ? withoutFixLines(stripped) : stripped;
       if (!displayText.trim() && !live) return null;
       seen.answerBody = true;
@@ -504,7 +504,7 @@ function MessageContentInner({
       if (!part.text?.trim()) return null;
       if (showReasoningAsAnswer) {
         seen.answerBody = true;
-        const displayText = stripDsmlToolMarkup(part.text);
+        const displayText = answerAsShown(part.text);
         if (!displayText.trim() && !live) return null;
         return markdown ? (
           <Markdown key={index} live={live}>
@@ -554,7 +554,7 @@ function MessageContentInner({
         <VerificationStrip
           markdownText={parts
             .filter((p): p is { type: "text"; text: string } => p.type === "text")
-            .map((p) => stripDsmlToolMarkup(p.text))
+            .map((p) => answerAsShown(p.text))
             .join("\n")}
         />
       )}

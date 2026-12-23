@@ -20,7 +20,7 @@ import { claimFromAnswer, keepPagesFor } from "../lib/keep-answer";
 import { keptFromMessage, MAX_EVIDENCE_TEXT, subscribeFindings } from "../lib/finding-store";
 import { citationsToText, stripCitations } from "../lib/citations";
 import { useToast } from "../hooks/useToast";
-import { stripDsmlToolMarkup } from "../lib/agent-loop-guards";
+import { answerAsShown } from "../lib/context-echo";
 import { assistantFooterShown, getPageWiseMetadata, type PageWiseUIMessage } from "../lib/message-metadata";
 import { Button } from "./ui/Button";
 import { AnswerUsage, hasUsageLine } from "./AnswerUsage";
@@ -81,7 +81,7 @@ function extractCopyableText(message: UIMessage): string {
   const parts: string[] = [];
   for (const part of message.parts) {
     if (part.type === "text" && part.text?.trim()) {
-      parts.push(citationsToText(stripDsmlToolMarkup(part.text)));
+      parts.push(citationsToText(answerAsShown(part.text)));
     } else if (part.type === "reasoning" && part.text?.trim()) {
       parts.push(part.text);
     }
@@ -170,7 +170,7 @@ function MessageAssistantFooterInner({
     () =>
       message.parts.some(
         (p) =>
-          (p.type === "text" && Boolean(stripDsmlToolMarkup(p.text ?? "").trim())) ||
+          (p.type === "text" && Boolean(answerAsShown(p.text ?? "").trim())) ||
           (p.type === "reasoning" && Boolean(p.text?.trim())),
       ),
     [message.parts],
@@ -178,7 +178,7 @@ function MessageAssistantFooterInner({
   // The answer as written — markdown intact — for the record to keep whole.
   const markdownText = useMemo(
     () =>
-      stripDsmlToolMarkup(
+      answerAsShown(
         message.parts
           .filter((p): p is { type: "text"; text: string } => p.type === "text")
           .map((p) => p.text)

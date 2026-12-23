@@ -1,3 +1,4 @@
+import { stripEchoFromParts } from "../lib/context-echo";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { fixCitations, isCitationCheckMessage } from "../lib/run-citation-check";
 import { useChat } from "@ai-sdk/react";
@@ -220,13 +221,20 @@ export function useDocAgent(chatId: string | null = null) {
             );
             const fixed = fixCitations(m.parts as Array<(typeof m.parts)[number] & { text?: string; id?: string }>, { finished });
             const touched = fixed.parts.length !== m.parts.length || fixed.parts.some((p, i) => p !== m.parts[i]);
-            if (!touched && !hasCitationCheck && existing.finishedAt != null) return m;
+            // What the model copied out of its instructions and tool results goes (48.0), after the
+            // corrections are placed: what is kept, exported and sent back is what the reader saw.
+            const parts = stripEchoFromParts(
+              fixed.parts,
+              (p) => p.type === "steering-message" && isCitationCheckMessage(p.id ?? ""),
+            );
+            const rewritten = touched || parts !== fixed.parts;
+            if (!rewritten && !hasCitationCheck && existing.finishedAt != null) return m;
             const metadata = {
               ...existing,
               ...(existing.finishedAt == null ? { finishedAt: Date.now() } : {}),
               ...(hasCitationCheck || touched || fixed.applied > 0 ? { citationFixesApplied: fixed.applied } : {}),
             };
-            return { ...m, ...(touched ? { parts: fixed.parts as typeof m.parts } : {}), metadata };
+            return { ...m, ...(rewritten ? { parts: parts as typeof m.parts } : {}), metadata };
           }),
       );
 
