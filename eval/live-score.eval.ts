@@ -2,7 +2,7 @@
  * Score recorded answers from real models: `npm run eval` after `npm run eval:live`.
  *
  * Every recording under `eval/out/live/` (local, ignored by git) and
- * `eval/baselines/` (committed, when someone chooses to publish one) is read
+ * `eval/baselines/` (committed; the last one of a model is what its later runs are compared with) is read
  * and scored with no model and no network:
  *
  *   cited      answers carrying at least one citation marker
@@ -66,19 +66,19 @@ import { describe, expect, it } from "vitest";
 import { existsSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { OUT, ROOT, corpusFiles, loadDoc } from "./lib/corpus";
-import { kindTable, pct, score, scoreByKind, type Recording } from "./lib/score";
+import { againstBaseline, kindTable, pct, score, scoreByKind, type Recording } from "./lib/score";
 
-function recordings(): Array<{ file: string; recs: Recording[] }> {
-  const dirs = [join(OUT, "live"), join(ROOT, "eval/baselines")];
-  const out: Array<{ file: string; recs: Recording[] }> = [];
-  for (const dir of dirs) {
+function recordings(): Array<{ file: string; recs: Recording[]; baseline: boolean }> {
+  const kept = join(ROOT, "eval/baselines");
+  const out: Array<{ file: string; recs: Recording[]; baseline: boolean }> = [];
+  for (const dir of [join(OUT, "live"), kept]) {
     if (!existsSync(dir)) continue;
     for (const f of readdirSync(dir).filter((x) => x.endsWith(".jsonl")).sort()) {
       const recs = readFileSync(join(dir, f), "utf8")
         .split("\n")
         .filter(Boolean)
         .map((l) => JSON.parse(l) as Recording);
-      out.push({ file: f, recs });
+      out.push({ file: f, recs, baseline: dir === kept });
     }
   }
   return out;
@@ -109,11 +109,18 @@ describe("recorded answers from real models", () => {
     // Per kind, per recording file (24.0).
     const byKind = await Promise.all(found.map(async ({ file, recs }) => ({ file, kinds: await scoreByKind(recs, docs) })));
     const perKind = byKind.map(({ file, kinds }) => kindTable(file, kinds)).join("\n\n");
-    console.log(`${overall}\n\n${perKind}`);
+    // Against the baseline kept for the same model, on the questions both were asked (48.0).
+    const changes: string[] = [];
+    for (const run of found.filter((r) => !r.baseline)) {
+      const then = found.filter((r) => r.baseline && r.recs[0]?.model === run.recs[0]?.model).at(-1);
+      if (then) changes.push(await againstBaseline(run, then, docs));
+    }
+    const report = [overall, ...changes, perKind].join("\n\n");
+    console.log(report);
     // Also as a file (24.0): vitest swallows a passing test's console unless
     // run with --disableConsoleIntercept, and the live-eval workflow uploads
     // this as the readable half of its artifact.
-    writeFileSync(join(OUT, "live-score.md"), `${overall}\n\n${perKind}\n`);
+    writeFileSync(join(OUT, "live-score.md"), `${report}\n`);
     writeFileSync(join(OUT, "live-score.json"), JSON.stringify(rows.map((r, i) => ({ ...r, byKind: byKind[i]!.kinds })), null, 2));
     if (process.env.PW_EVAL_GATE === "1") {
       for (const r of rows) {

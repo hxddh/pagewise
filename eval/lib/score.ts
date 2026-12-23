@@ -321,3 +321,47 @@ export function kindTable(file: string, kinds: KindScore[]): string {
     row("**all**", total, false),
   ].join("\n");
 }
+
+// ---- against a baseline (48.0) --------------------------------------------------
+
+type Run = { file: string; recs: Recording[] };
+
+/** Two recordings side by side, on the questions both answered: one share per line, before and after. */
+export async function againstBaseline(now: Run, then: Run, docs: Map<string, DumpDoc>): Promise<string> {
+  const answered = (run: Run) => new Set(run.recs.filter((r) => r.id && !r.error).map((r) => r.id!));
+  const [a, b] = [answered(then), answered(now)];
+  const both = (run: Run) => run.recs.filter((r) => r.id && !r.error && a.has(r.id) && b.has(r.id));
+  const head = `**${now.file} against ${then.file}**`;
+  if (both(now).length === 0) return `${head}: no question in common`;
+  const measure = async (recs: Recording[]) => {
+    const s = await score(recs, docs);
+    const k = (await scoreByKind(recs, docs)).reduce(
+      (t, x) => ({
+        facts: t.facts + x.factShare,
+        withFacts: t.withFacts + x.withFacts,
+        absent: t.absent + (x.kind === "none" ? x.answers : 0),
+        refused: t.refused + (x.kind === "none" ? x.refused : 0),
+        fabricated: t.fabricated + x.fabricated,
+      }),
+      { facts: 0, withFacts: 0, absent: 0, refused: 0, fabricated: 0 },
+    );
+    return {
+      "answers with a citation": pct(s.cited, s.answers),
+      "quotes found where cited": `${pct(s.located, s.quoted)} (${s.located}/${s.quoted})`,
+      "cited the right page": `${pct(s.rightPage, s.paged)} (${s.rightPage}/${s.paged})`,
+      "facts stated": pct(k.facts, k.withFacts),
+      "said so when it is not there": `${k.refused}/${k.absent}`,
+      "quotes nowhere in the document": String(k.fabricated),
+      "malformed markers": String(s.malformed),
+      "model calls per question": s.meanSteps.toFixed(1),
+    };
+  };
+  const [was, is] = [await measure(both(then)), await measure(both(now))];
+  return [
+    head,
+    "",
+    `| ${both(now).length} answers to the same questions | baseline | this run |`,
+    "|---|---:|---:|",
+    ...Object.keys(is).map((key) => `| ${key} | ${was[key as keyof typeof was]} | ${is[key as keyof typeof is]} |`),
+  ].join("\n");
+}

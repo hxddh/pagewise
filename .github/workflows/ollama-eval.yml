@@ -8,7 +8,8 @@ name: Local model eval
 # set up for Ollama exactly as a reader would set it up — so it also checks
 # the app's Ollama path (the context it asks for, its reading budgets).
 #
-# A 3B model on a CPU runner is a floor, not a verdict on the assistant: the
+# A 7B model (3B until 48.0) on a CPU runner is a floor, not a verdict on the
+# assistant: each run is compared with the recording kept in eval/baselines/, the
 # numbers worth reading are the behaviour ones — calls per question, whether
 # citations are on their pages, whether a correction gutted an answer — and
 # the context line the run prints at the end. Nothing here gates anything.
@@ -19,12 +20,12 @@ on:
       model:
         description: "Ollama model (must call tools)"
         required: true
-        default: qwen2.5:3b
+        default: qwen2.5:7b
         type: string
       limit:
         description: "At most this many questions, round-robin across kinds"
         required: true
-        default: "12"
+        default: "18"
         type: string
       docs:
         description: "Only these documents, comma-separated; empty for all"
@@ -43,7 +44,7 @@ permissions:
   contents: read
 
 concurrency:
-  group: ollama-eval
+  group: ollama-eval-${{ github.event_name }}-${{ github.ref }}
   cancel-in-progress: false
 
 jobs:
@@ -51,8 +52,8 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 180
     env:
-      MODEL: ${{ inputs.model || 'qwen2.5:3b' }}
-      LIMIT: ${{ inputs.limit || '12' }}
+      MODEL: ${{ inputs.model || 'qwen2.5:7b' }}
+      LIMIT: ${{ inputs.limit || '18' }}
       INPUT_DOCS: ${{ inputs.docs }}
       EVENT_NAME: ${{ github.event_name }}
     steps:
