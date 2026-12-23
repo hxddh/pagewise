@@ -66,6 +66,8 @@ export interface PageSlotProps {
   page: number;
   /** Absolute position and size within the scrolling column, in CSS px. */
   top: number;
+  /** The page\'s centre, from the column\'s: 0 unless pages stand side by side. */
+  shift?: number;
   width: number;
   height: number;
   scale: number;
@@ -107,6 +109,7 @@ export const PageSlot = memo(function PageSlot({
   doc,
   page,
   top,
+  shift = 0,
   width,
   height,
   scale,
@@ -296,7 +299,7 @@ export const PageSlot = memo(function PageSlot({
   return (
     <div
       className="pdf-page-slot"
-      style={{ top, width, height }}
+      style={{ top, width, height, left: shift ? `calc(50% + ${shift}px)` : undefined }}
       data-page={page}
       aria-label={t("preview.pageHit", { page })}
     >

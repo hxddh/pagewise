@@ -25,6 +25,8 @@ export interface PageLayout {
   heights: number[];
   /** Rendered width of each page. */
   widths: number[];
+  /** Each page's centre, from the column's: 0 unless pages stand side by side (48.0). */
+  shifts: number[];
   /** Height of the whole column, including the gap after the last page. */
   total: number;
 }
@@ -45,11 +47,13 @@ export function layoutPages(
   pageCount: number,
   scale: number,
   gap: number = PAGE_GAP,
+  paired = false,
 ): PageLayout {
   const fallback = sizes.find((s): s is PageSize => !!s) ?? { width: 612, height: 792 };
   const tops: number[] = [];
   const heights: number[] = [];
   const widths: number[] = [];
+  const shifts: number[] = [];
   let y = gap;
   for (let i = 0; i < pageCount; i++) {
     const size = sizes[i] ?? fallback;
@@ -58,9 +62,18 @@ export function layoutPages(
     tops.push(y);
     heights.push(h);
     widths.push(w);
-    y += h + gap;
+    if (!paired) {
+      shifts.push(0);
+      y += h + gap;
+      continue;
+    }
+    // Pages 1 and 2 face each other, and 3 and 4: both start at the row's top,
+    // either side of the middle, and the taller one makes the row's height.
+    const right = i % 2 === 1;
+    shifts.push(((w + gap) / 2) * (right ? 1 : -1));
+    if (right || i === pageCount - 1) y += Math.max(h, right ? heights[i - 1]! : 0) + gap;
   }
-  return { tops, heights, widths, total: y };
+  return { tops, heights, widths, shifts, total: y };
 }
 
 /**
@@ -131,6 +144,25 @@ export function pageAtScroll(
     return top >= (layout.tops[last] ?? 0) ? count : 1;
   }
   return best + 1;
+}
+
+/**
+ * The page the reader is on, given the one the app already names. Of two pages
+ * side by side the scroll cannot say which, so the named one stands (48.0).
+ */
+export function currentPageAtScroll(
+  layout: PageLayout,
+  scrollTop: number,
+  viewportHeight: number,
+  named: number,
+): number {
+  const seen = pageAtScroll(layout, scrollTop, viewportHeight);
+  return layout.tops[named - 1] === layout.tops[seen - 1] ? named : seen;
+}
+
+/** The page a step forward or back lands on: the next row's first when pages stand in pairs. */
+export function steppedPage(page: number, direction: 1 | -1, paired: boolean): number {
+  return paired ? page - ((page - 1) % 2) + 2 * direction : page + direction;
 }
 
 /**
@@ -231,6 +263,8 @@ function pageIndexAtScroll(layout: PageLayout, scrollTop: number): number {
   let found = 0;
   for (let i = 0; i < layout.tops.length; i++) {
     if (layout.tops[i]! > scrollTop) break;
+    // Of a pair, the left one.
+    if (i > 0 && layout.tops[i] === layout.tops[found]) continue;
     found = i;
   }
   return found;
@@ -353,6 +387,26 @@ export function fitWidthScale(
   const ref = fitWidthReference(sizes, allMeasured);
   if (!ref || ref.width <= 0) return 1;
   return usable / ref.width;
+}
+
+/**
+ * Scale that fits two facing pages whole (48.0). By the document's reference
+ * page, not the current one: a scale that followed the page would change under
+ * the reader at every odd-sized sheet.
+ */
+export function twoPageScale(
+  sizes: ReadonlyArray<PageSize | undefined>,
+  containerWidth: number,
+  viewportHeight: number,
+  padding: { left: number; right: number },
+  allMeasured = false,
+  gap: number = PAGE_GAP,
+): number {
+  const ref = fitWidthReference(sizes, allMeasured);
+  if (!ref || ref.width <= 0 || ref.height <= 0) return 1;
+  const usableW = Math.max(1, containerWidth - padding.left - padding.right - gap);
+  const usableH = Math.max(1, viewportHeight - gap * 2);
+  return Math.min(usableW / (ref.width * 2), usableH / ref.height);
 }
 
 /**

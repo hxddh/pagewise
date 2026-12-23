@@ -88,7 +88,7 @@ await p.waitForTimeout(6000);
 log(`answered; requests=${reqs.length}`);
 
 const chips = await p.$$eval("button.cite", (els) => els.map((e) => ({ label: e.textContent, cls: e.className, title: e.title })));
-const tally = await p.$eval(".citation-tally", (e) => e.textContent).catch(() => null);
+const tally = await p.$eval(".citation-tally", (e) => e.title).catch(() => null);
 const rawLeft = await p.$$eval(".markdown", (els) => els.some((e) => /〔|〕/.test(e.textContent ?? "")));
 await p.locator(".messages").screenshot({ path: join(shots, "citations-answer.png") });
 

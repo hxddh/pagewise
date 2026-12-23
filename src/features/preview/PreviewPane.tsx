@@ -230,9 +230,6 @@ function PreviewPaneInner({
     reading?: boolean;
   } | null>(null);
   const markRevision = useMarkRevision(doc.path);
-  // Whether the margin column has anything to hold (39.0): only then does the page give up
-  // the column's width. Per document, not per page, so scrolling never moves the page sideways.
-  const marginHasCards = marginColumn && hasMarginCards(doc.path, notes, markRevision);
   // The section map, once the assistant has built one (38.0): each section's line under its outline entry.
   const sectionMap = useSyncExternalStore(subscribeSectionMaps, () => sectionMapFor(doc.path, doc.identity, doc.stamp ?? ""));
   // What the reader searched for when they jumped here, so the hit can be
@@ -275,6 +272,13 @@ function PreviewPaneInner({
     onToggleRegion: toggleRegion,
     onRestorePlace: handleRestorePlace,
   });
+
+  // Two pages side by side leave no room for the cards: each page's marks are
+  // dots in its own outer margin then, as they are beside an open panel (48.0).
+  const noteColumn = marginColumn && viewer.zoom !== "two-page";
+  // Whether the margin column has anything to hold (39.0): only then does the page give up
+  // the column's width. Per document, not per page, so scrolling never moves the page sideways.
+  const marginHasCards = noteColumn && hasMarginCards(doc.path, notes, markRevision);
 
   const jumpWithHistory = useCallback(
     (target: number) => {
@@ -969,7 +973,7 @@ function PreviewPaneInner({
           page={slotPage}
           box={box}
           revision={markRevision}
-          column={marginColumn}
+          column={noteColumn}
           citations={citations}
           notes={notes}
           totalPages={totalPages}
@@ -991,7 +995,7 @@ function PreviewPaneInner({
           <OverrideChip
             overrides={sectionOverrides.get(slotPage)!}
             box={box}
-            column={marginColumn}
+            column={noteColumn}
             onJump={jumpWithHistory}
           />
         )}
@@ -1002,7 +1006,7 @@ function PreviewPaneInner({
       doc.path,
       doc.stamp,
       markRevision,
-      marginColumn,
+      noteColumn,
       citations,
       notes,
       totalPages,

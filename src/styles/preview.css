@@ -922,6 +922,15 @@
   align-items: stretch;
   gap: var(--space-xs);
   width: min(480px, calc(100% - 120px));
+  transition: opacity var(--transition), transform var(--transition);
+}
+
+/* Gone while the reader scrolls on (48.0, hide-while-reading.ts); focus reaches
+   it all the same, and brings it back. */
+.margin-ask-stack[data-away]:not(:focus-within) {
+  opacity: 0;
+  transform: translate(-50%, var(--space-md));
+  pointer-events: none;
 }
 
 .margin-ask-notice {

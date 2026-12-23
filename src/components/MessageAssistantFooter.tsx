@@ -3,13 +3,14 @@ import type { UIMessage } from "ai";
 import { Copy, RotateCcw, BookmarkPlus, BookmarkCheck, MoreHorizontal, ShieldCheck } from "lucide-react";
 import { AnswerSources, hasAnswerSources, useVerifyItems, useVerifyToggle, VerificationCard } from "./MessageContent";
 import {
+  ATTENTION_STATES,
   SENTENCE_STATES,
   sentenceStates,
   sentenceTally,
   verifiedSentences,
   type VerifiedSentence,
 } from "../lib/answer-sentences";
-import { longKey, shortKey } from "../lib/trust-text";
+import { shortKey } from "../lib/trust-text";
 import { CitationContext } from "./CitationChip";
 import { checkAnswer, checksEpoch, subscribeChecks, tallyCitations, type CitationTally } from "../lib/citation-check";
 import { AnchoredMenu } from "./AnchoredMenu";
@@ -373,32 +374,28 @@ function MessageAssistantFooterInner({
   const usageInMore = !live && hasUsageLine(metadata);
   // The steps it ran and the pages it read (46.0): provenance, one click away.
   const sourcesInMore = !live && hasAnswerSources(message);
+  const fullTally = counts
+    ? [
+        ...SENTENCE_STATES.filter((state) => counts[state] > 0).map((state) =>
+          t(`cite.tallyLevel.${state}`, { count: String(counts[state]) }),
+        ),
+        ...(counts.pending > 0 ? [t("cite.tallyChecking", { count: String(counts.pending) })] : []),
+      ].join(" · ")
+    : "";
   // More holds only what this answer offers; with nothing to offer it is not shown.
-  const hasMore = exportInMore || usageInMore || sourcesInMore;
-  const tallyParts =
-    counts && counts.total > 0 ? (
-      <>
-        {SENTENCE_STATES.filter((state) => counts[state] > 0).map((state, i) => (
-          <span
-            key={state}
-            className={`citation-tally-${state}`}
-            // What the state means, from the one table of those words —
-            // "nothing says where this sentence came from", for the class
-            // that had no word before 20.0.
-            title={state === "unchecked" ? t(longKey("noMarker")) : undefined}
-          >
-            {i > 0 ? " · " : ""}
-            {t(`cite.tallyLevel.${state}`, { count: String(counts[state]) })}
-          </span>
-        ))}
-        {counts.pending > 0 && (
-          <span className="citation-tally-checking">
-            {counts.total - counts.pending > 0 ? " · " : ""}
-            {t("cite.tallyChecking", { count: String(counts.pending) })}
-          </span>
-        )}
-      </>
-    ) : null;
+  const tallyInMore = !live && fullTally !== "";
+  const hasMore = exportInMore || usageInMore || sourcesInMore || tallyInMore;
+  // Beside the answer, only what asks for the reader's eyes (48.0): sentences to
+  // look at on their page, and quotes not found. The whole count — verified, no
+  // quote, not checked — is in More, and is what hovering the line says.
+  const concerns = counts
+    ? ATTENTION_STATES.filter((state) => counts[state] > 0).map((state, i) => (
+        <span key={state} className={`citation-tally-${state}`}>
+          {i > 0 ? " · " : ""}
+          {t(`cite.tallyLevel.${state}`, { count: String(counts[state]) })}
+        </span>
+      ))
+    : [];
 
   return (
     <div className="message-assistant-footer">
@@ -456,22 +453,22 @@ function MessageAssistantFooterInner({
         </Button>
         )}
         </div>
-        {tallyParts && (
-          <p className="citation-tally" aria-live="polite">
+        {fullTally && (
+          <p className="citation-tally" aria-live="polite" title={fullTally}>
             {verifyItems.length > 0 ? (
               // raw-button: the tally is the stepper's handle; a control's padding would break the row
               <button
                 type="button"
                 className="citation-tally-toggle"
                 aria-expanded={verify.open}
-                title={t("cite.verifyStrip", { count: verifyItems.length })}
+                aria-label={`${t("cite.verifyStrip", { count: verifyItems.length })} — ${fullTally}`}
                 onClick={verify.toggle}
               >
                 <ShieldCheck size={12} aria-hidden />
-                {tallyParts}
+                {concerns}
               </button>
             ) : (
-              tallyParts
+              concerns
             )}
           </p>
         )}
@@ -488,6 +485,7 @@ function MessageAssistantFooterInner({
         className="anchored-popover"
         align="start"
       >
+        {tallyInMore && <div className="anchored-menu-note message-usage">{fullTally}</div>}
         {usageInMore && (
           <div className="anchored-menu-note">
             <AnswerUsage metadata={metadata} only="line" />

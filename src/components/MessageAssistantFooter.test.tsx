@@ -67,9 +67,9 @@ describe("the sentence tally under an answer", () => {
     });
     // One sentence verified, one with no marker at all: the denominator is the
     // answer's sentences, and the unmarked one has a word of its own.
-    await waitFor(() => expect(tally.textContent).toContain("cite.tallyLevel.verified(1)"));
-    expect(tally.textContent).toContain("cite.tallyLevel.unchecked(1)");
-    expect(tally.textContent).not.toContain("cite.tallyChecking");
+    await waitFor(() => expect(tally.getAttribute("title")).toContain("cite.tallyLevel.verified(1)"));
+    expect(tally.getAttribute("title")).toContain("cite.tallyLevel.unchecked(1)");
+    expect(tally.getAttribute("title")).not.toContain("cite.tallyChecking");
   });
 
   it("counts a sentence whose check is still running, and stops when it lands", async () => {
@@ -81,8 +81,8 @@ describe("the sentence tally under an answer", () => {
     });
     // No page text is mocked: the check ends `unreadable`, which is "look at
     // the page" — never `pending` once it has run.
-    await waitFor(() => expect(tally.textContent).toContain("cite.tallyLevel.check(1)"));
-    expect(tally.textContent).not.toContain("cite.tallyChecking");
+    await waitFor(() => expect(tally.getAttribute("title")).toContain("cite.tallyLevel.check(1)"));
+    expect(tally.getAttribute("title")).not.toContain("cite.tallyChecking");
   });
 
   it("keeps the denominator at the answer's sentences, not its citations", async () => {
@@ -94,8 +94,41 @@ describe("the sentence tally under an answer", () => {
       if (!el) throw new Error("no tally while live");
       return el;
     });
-    await waitFor(() => expect(tally.textContent).toContain("cite.tallyLevel.verified(2)"));
-    expect(tally.textContent).not.toContain("cite.tallyLevel.unchecked");
+    await waitFor(() => expect(tally.getAttribute("title")).toContain("cite.tallyLevel.verified(2)"));
+    expect(tally.getAttribute("title")).not.toContain("cite.tallyLevel.unchecked");
+  });
+});
+
+describe("what the line says beside the answer (48.0)", () => {
+  const line = (md: string) => {
+    const v = render(
+      <CitationContext.Provider value={{ path: PATH, totalPages: 10, onReveal: () => {} }}>
+        <MessageAssistantFooter
+          message={{ ...message(md), metadata: { startedAt: 1, finishedAt: 2 } } as PageWiseUIMessage}
+          live={false}
+        />
+      </CitationContext.Provider>,
+    );
+    return waitFor(() => {
+      const el = v.container.querySelector(".citation-tally");
+      if (!el || !/Level\.(verified|check|notFound)/.test(el.getAttribute("title") ?? "")) throw new Error("no tally");
+      return el;
+    });
+  };
+
+  it("nothing when no sentence needs the reader, and the whole count in More", async () => {
+    pages[3] = [run("质保期为最终验收合格之日起三十六个月。")];
+    const el = await line(MD);
+    expect(el.getAttribute("title")).toContain("cite.tallyLevel.unchecked(1)");
+    expect(el.textContent).toBe("");
+    fireEvent.click(document.querySelector('[aria-label="agent.moreActions"]')!);
+    await waitFor(() => expect(document.querySelector(".anchored-menu-note")?.textContent).toBe(el.getAttribute("title")));
+  });
+
+  it("only the quotes not found, when there are some", async () => {
+    pages[3] = [run("乙方负责维修。")];
+    const el = await line(MD);
+    await waitFor(() => expect(el.textContent).toBe("cite.tallyLevel.notFound(1)"));
   });
 });
 
@@ -110,11 +143,11 @@ describe("the line under an answer after the page is read again (21.1.2)", () =>
       if (!el) throw new Error("no tally");
       return el;
     });
-    await waitFor(() => expect(tally.textContent).toContain("cite.tallyLevel.verified(1)"));
+    await waitFor(() => expect(tally.getAttribute("title")).toContain("cite.tallyLevel.verified(1)"));
     // The scan was read again with other models: the quoted words are gone.
     pages[3] = [run("质保期为最终验收合格之日起二十四个月。")];
     act(() => ocrTextReplaced(PATH));
-    await waitFor(() => expect(tally.textContent).not.toContain("cite.tallyLevel.verified(1)"));
+    await waitFor(() => expect(tally.getAttribute("title")).not.toContain("cite.tallyLevel.verified(1)"));
   });
 });
 

@@ -84,7 +84,7 @@ await p.waitForFunction(() => document.querySelectorAll("button.cite").length ==
 log("answered");
 
 const chips = await p.$$eval("button.cite", (els) => els.map((e) => ({ cls: e.className, title: e.title })));
-const tally = await p.$eval(".citation-tally", (e) => e.textContent).catch(() => "");
+const tally = await p.$eval(".citation-tally", (e) => e.title).catch(() => "");
 const keepLabel = await p.getByRole("button", { name: /keep the verified sentences/i }).getAttribute("aria-label").catch(() => "");
 
 await p.locator(".messages").screenshot({ path: join(shots, "claims-answer.png") });

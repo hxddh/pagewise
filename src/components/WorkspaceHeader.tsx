@@ -28,6 +28,7 @@ import { Input } from "./ui/Field";
 import { ListRow } from "./ui/ListRow";
 import { Tabs } from "./ui/Tabs";
 import { labelForPage, pageForLabel } from "../lib/page-labels";
+import { steppedPage } from "../features/preview/page-layout";
 import { formatZoomLabel, isSameZoom, ZOOM_PRESETS, type ZoomMode } from "../lib/zoom";
 import { PAGE_TONES, type PageTone } from "../lib/preferences";
 import { useThemeIfProvided } from "../hooks/useTheme";
@@ -145,10 +146,12 @@ const PAGE_TONE_LABEL = {
  * a Settings row the page is hidden behind.
  */
 function ZoomReadout({
+  pages,
   zoom,
   zoomScale,
   onZoomChange,
 }: {
+  pages: number;
   zoom: ZoomMode;
   zoomScale?: number;
   onZoomChange: (zoom: ZoomMode) => void;
@@ -176,7 +179,7 @@ function ZoomReadout({
         {label}
       </Button>
       <AnchoredMenu open={open} onClose={() => setOpen(false)} anchorRef={ref} align="start" className="anchored-popover">
-        {ZOOM_PRESETS.map((z) => (
+        {ZOOM_PRESETS.filter((z) => z.value !== "two-page" || pages > 1).map((z) => (
           <ListRow
             key={z.labelKey}
             role="menuitemradio"
@@ -221,6 +224,7 @@ function PageNav({
   section,
   onPageChange,
   onStepPage,
+  paired,
   zoom,
 }: {
   page: number;
@@ -229,6 +233,8 @@ function PageNav({
   section?: string | null;
   onPageChange: (page: number) => void;
   onStepPage?: (page: number) => void;
+  /** Pages stand side by side: a step is a pair (48.0). */
+  paired: boolean;
   /** The zoom readout, the pill's last segment. */
   zoom: ReactNode;
 }) {
@@ -275,14 +281,15 @@ function PageNav({
   }
 
   const mod = modKey();
+  const step = (direction: 1 | -1) => (onStepPage ?? onPageChange)(steppedPage(page, direction, paired));
   return (
     <div className="toolbar-group toolbar-group-page">
       <Button
         variant="ghost"
         size="md"
         className="toolbar-btn"
-        disabled={page <= 1}
-        onClick={() => (onStepPage ?? onPageChange)(page - 1)}
+        disabled={steppedPage(page, -1, paired) < 1}
+        onClick={() => step(-1)}
         title={t("preview.previousPageHint", { mod })}
         aria-label={t("preview.previousPage")}
       >
@@ -339,8 +346,8 @@ function PageNav({
         variant="ghost"
         size="md"
         className="toolbar-btn"
-        disabled={page >= totalPages}
-        onClick={() => (onStepPage ?? onPageChange)(page + 1)}
+        disabled={steppedPage(page, 1, paired) > totalPages}
+        onClick={() => step(1)}
         title={t("preview.nextPageHint", { mod })}
         aria-label={t("preview.nextPage")}
       >
@@ -512,7 +519,8 @@ export function WorkspaceHeader({
           section={section}
           onPageChange={onPageChange}
           onStepPage={onStepPage}
-          zoom={<ZoomReadout zoom={zoom} zoomScale={zoomScale} onZoomChange={onZoomChange} />}
+          paired={zoom === "two-page"}
+          zoom={<ZoomReadout pages={totalPages} zoom={zoom} zoomScale={zoomScale} onZoomChange={onZoomChange} />}
         />
       </div>
 
