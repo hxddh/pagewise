@@ -19,7 +19,6 @@
  * read what the chips already worked out without waiting on IPC.
  */
 import { misattributed } from "./figures/attribution";
-import { deniedMismatch } from "./figures/denial";
 import { pageRuns } from "./finding-anchors";
 import { ocrEnabled } from "./ocr/ocr-service";
 import { locateQuoteAll } from "./quote-locate";
@@ -893,7 +892,6 @@ export function evaluateClaimAgainstPassage(
   reasons.push(...proseYearMismatch(claim, numericContext, options.tableSlice));
   reasons.push(...clauseNegationMismatch(claim, passage, quote));
   reasons.push(...negationAddedMismatch(claim, passage, quote));
-  if (reasons.length === 0) reasons.push(...deniedMismatch(claim, passage));
   reasons.push(...boundDirectionMismatch(claim, passage, quote));
   reasons.push(...roleSwapMismatch(claim, passage, quote));
   reasons.push(...directionMismatch(claim, numericContext));

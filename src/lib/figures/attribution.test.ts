@@ -1,7 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { misattributed } from "./attribution";
 import { statedIn } from "./compare";
-import { deniedMismatch } from "./denial";
 
 const of = (claim: string, passage: string) => misattributed(claim, passage, statedIn).length > 0;
 
@@ -27,53 +26,5 @@ describe("a stated figure, said of something else (49.0)", () => {
     const p = "观察组总有效率为91.4%，高于对照组的78.5%。";
     expect(of("疗效优于对照组，达到91.4%。", p)).toBe(false);
     expect(of("The control group reached 91.4%.", p)).toBe(false);
-  });
-});
-
-describe("the passage's own words turned round (49.0)", () => {
-  it("is reported when the negation is dropped or added", () => {
-    expect(deniedMismatch("本项目接受联合体投标。", "投标保证金为5万元。本项目不接受联合体投标。")).toHaveLength(1);
-    expect(deniedMismatch("温度超过550℃时，晶粒没有明显粗化。", "当退火温度超过550℃时，晶粒明显粗化。")).toHaveLength(1);
-    expect(deniedMismatch("The guideline recommends combining an ACE inhibitor with an ARB.", "Do not combine an ACE inhibitor with an ARB.")).toHaveLength(1);
-  });
-
-  it("is not reported for a condition, a kept negation, or words the passage states both ways", () => {
-    expect(deniedMismatch("甲方同意后，乙方可以转让本合同。", "未经甲方同意，乙方不转让本合同。")).toEqual([]);
-    expect(deniedMismatch("联合体投标不被接受。", "本项目不接受联合体投标。")).toEqual([]);
-    expect(deniedMismatch("A项目接受联合体投标。", "A项目接受联合体投标，B项目不接受联合体投标。")).toEqual([]);
-  });
-
-  it("is not reported when the negation is said of something else (Codex on #261)", () => {
-    const p = "Serious adverse events occurred in the pediatric cohort. The adult cohort did not experience serious adverse events.";
-    expect(deniedMismatch("The pediatric cohort experienced serious adverse events.", p)).toEqual([]);
-    expect(deniedMismatch("The adult cohort experienced serious adverse events.", p)).toHaveLength(1);
-    expect(deniedMismatch("甲项目接受联合体投标。", "乙项目不接受联合体投标。")).toEqual([]);
-  });
-
-  it("is not reported when what is denied is narrower than what is claimed (Codex on #261)", () => {
-    const p = "The trial enrolled patients with mild renal impairment. The trial did not include patients with severe renal impairment.";
-    expect(deniedMismatch("The trial included patients with mild renal impairment.", p)).toEqual([]);
-    expect(deniedMismatch("The trial included patients with severe renal impairment.", p)).toHaveLength(1);
-    expect(deniedMismatch("本研究纳入肾功能轻度不足的患者。", "本研究未纳入肾功能重度不足的患者。")).toEqual([]);
-  });
-
-  it("is not pieced together from two parts of the claim", () => {
-    const p = "Serious adverse events occurred in the pediatric cohort. The adult cohort did not experience serious adverse events.";
-    for (const join of [", and the", " and the", " while the", "; the"])
-      expect(deniedMismatch(`The pediatric cohort experienced serious adverse events${join} adult cohort was followed.`, p)).toEqual([]);
-    expect(deniedMismatch("甲项目接受联合体投标，乙项目另行招标。", "乙项目不接受联合体投标。")).toEqual([]);
-  });
-
-  it("keeps apart what only a number, a letter or one character tells apart (Codex on #261)", () => {
-    const p = "The trial enrolled 20 patients with renal impairment. The trial did not include 30 patients with renal impairment.";
-    expect(deniedMismatch("The trial included 20 patients with renal impairment.", p)).toEqual([]);
-    expect(deniedMismatch("The trial included 30 patients with renal impairment.", p)).toHaveLength(1);
-    expect(deniedMismatch("The trial included 1,200 patients with renal impairment.", "The trial did not include 1,500 patients with renal impairment.")).toEqual([]);
-    expect(deniedMismatch("Patients in arm A received rescue medication weekly.", "Patients in arm B did not receive rescue medication weekly.")).toEqual([]);
-    expect(deniedMismatch("乙方承担设备运输费用。", "甲方不承担设备运输费用。")).toEqual([]);
-    expect(deniedMismatch("乙承担设备运输费用。", "甲不承担设备运输费用。")).toEqual([]);
-    expect(deniedMismatch("第1组出现严重不良事件。", "第2组未出现严重不良事件。")).toEqual([]);
-    expect(deniedMismatch("报价包括安装费用1.2万元。", "报价不包括安装费用1.5万元。")).toEqual([]);
-    expect(deniedMismatch("甲承担设备运输费用。", "甲不承担设备运输费用。")).toHaveLength(1);
   });
 });
