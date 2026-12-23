@@ -207,6 +207,19 @@ export function visibleRange(
 }
 
 /**
+ * The width the column needs for the pages in view at `scrollTop`. Every page is
+ * centred in it, so this is also what says where across the view a page lies.
+ */
+export function widestInView(layout: PageLayout, scrollTop: number, viewportHeight: number): number {
+  const { first, last } = visibleRange(layout, scrollTop, viewportHeight, 0);
+  let widest = 0;
+  for (let i = first - 1; i < last; i++) {
+    widest = Math.max(widest, (layout.widths[i] ?? 0) + 2 * Math.abs(layout.shifts[i] ?? 0));
+  }
+  return widest;
+}
+
+/**
  * How far the scroll has to move to keep the reader where they were when the
  * column reflows under them.
  *
