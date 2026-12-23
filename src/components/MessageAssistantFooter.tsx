@@ -390,7 +390,7 @@ function MessageAssistantFooterInner({
   // quote, not checked — is in More, and is what hovering the line says.
   const concerns = counts
     ? ATTENTION_STATES.filter((state) => counts[state] > 0).map((state, i) => (
-        <span key={state} className={`citation-tally-${state}`}>
+        <span key={state} className={`citation-tally-${state} tone-${state}`}>
           {i > 0 ? " · " : ""}
           {t(`cite.tallyLevel.${state}`, { count: String(counts[state]) })}
         </span>
@@ -459,7 +459,7 @@ function MessageAssistantFooterInner({
               // raw-button: the tally is the stepper's handle; a control's padding would break the row
               <button
                 type="button"
-                className="citation-tally-toggle"
+                className="text-action citation-tally-toggle"
                 aria-expanded={verify.open}
                 aria-label={`${t("cite.verifyStrip", { count: verifyItems.length })} — ${fullTally}`}
                 onClick={verify.toggle}

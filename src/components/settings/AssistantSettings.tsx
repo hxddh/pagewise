@@ -305,7 +305,7 @@ export function AssistantSettings({ onReindexDoc, onTestResult, onSaveError, ses
       <ReaderNotesRow onSaveError={onSaveError} />
 
       <div className="settings-card-divider" />
-      <h5 className="settings-subhead">{t("settings.connections")}</h5>
+      <h5 className="section-label">{t("settings.connections")}</h5>
       {config.connections.map((connection) => (
         <div key={connection.id} className="settings-connection">
           <ConnectionRow

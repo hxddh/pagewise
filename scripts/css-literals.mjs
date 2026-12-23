@@ -30,9 +30,9 @@ const ROOT = fileURLToPath(new URL("..", import.meta.url));
 const DIRS = ["src/styles/app", "src/styles"];
 
 /** value → token, per property family. */
-const SPACING = { "4px": "--space-xs", "6px": "--space-sm", "8px": "--space-md", "12px": "--space-lg", "16px": "--space-xl" };
-const FONT = { "11px": "--text-xs", "12px": "--text-sm", "13px": "--text-base", "14px": "--text-md", "15px": "--text-lg", "28px": "--text-display" };
-const RADIUS = { "4px": "--radius-sm", "6px": "--radius", "10px": "--radius-lg", "999px": "--radius-pill", "9999px": "--radius-pill" };
+const SPACING = { "4px": "--space-xs", "6px": "--space-sm", "8px": "--space-md", "12px": "--space-lg", "16px": "--space-xl", "24px": "--space-2xl" };
+const FONT = { "11px": "--text-xs", "12px": "--text-sm", "13px": "--text-base", "15px": "--text-lg", "24px": "--text-display" };
+const RADIUS = { "5px": "--radius-sm", "7px": "--radius", "12px": "--radius-lg", "999px": "--radius-pill", "9999px": "--radius-pill" };
 
 const TABLE = {
   "font-size": FONT,

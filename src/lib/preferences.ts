@@ -81,7 +81,8 @@ const STORE_PATH = PREFERENCES_FILE;
 const KEY = "app";
 
 export const DEFAULT_PREFERENCES: AppPreferences = {
-  theme: "dark",
+  // 49.0: the system's own appearance; it was dark. A stored choice stands.
+  theme: "system",
   pageTone: "white",
   locale: "system",
   lastSettingsTab: "general",
@@ -213,13 +214,35 @@ export async function patchPreferences(
 
 export function resolveTheme(mode: ThemeMode): ResolvedTheme {
   if (mode === "system") {
-    return window.matchMedia("(prefers-color-scheme: dark)").matches ? "dark" : "light";
+    return window.matchMedia?.("(prefers-color-scheme: dark)").matches ? "dark" : "light";
   }
   return mode;
 }
 
+/**
+ * What the last run drew in, for the frame before the preferences are read
+ * (49.0): the default follows the system, and a window that opened dark and
+ * turned light a moment later is a flash the reader sees every time.
+ */
+const LAST_THEME_KEY = "pagewise.last-theme";
+
+export function lastResolvedTheme(): ResolvedTheme {
+  try {
+    const last = localStorage.getItem(LAST_THEME_KEY);
+    if (last === "light" || last === "dark") return last;
+  } catch {
+    // No storage: the system's own appearance is the best guess.
+  }
+  return resolveTheme("system");
+}
+
 export function applyTheme(resolved: ResolvedTheme): void {
   document.documentElement.setAttribute("data-theme", resolved);
+  try {
+    localStorage.setItem(LAST_THEME_KEY, resolved);
+  } catch {
+    // Only the next launch's first frame depends on it.
+  }
 }
 
 /** The page tone, as `data-page` on the root; the preview's styles key on it. */

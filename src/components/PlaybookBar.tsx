@@ -101,20 +101,20 @@ export function PlaybookBar({
               <button
                 key={pb.id}
                 type="button"
-                className="record-playbook-card"
+                className="choice record-playbook-card"
                 disabled={disabled}
                 onClick={() => runPlaybook(pb)}
               >
-                <span className="record-playbook-card-title">{t(pb.titleKey)}</span>
-                <span className="record-playbook-card-desc">{t(pb.descKey)}</span>
+                <span className="choice-title">{t(pb.titleKey)}</span>
+                <span className="choice-note">{t(pb.descKey)}</span>
               </button>
             ))}
             {saved.map((c) => (
               <div key={c.id} className="record-playbook-saved">
                 {/* raw-button: the reader's saved checklist, a card like the presets beside it */}
-                <button type="button" className="record-playbook-card" disabled={disabled} onClick={() => runChecklist(c.text)}>
-                  <span className="record-playbook-card-title">{c.name || t("playbooks.customTitle")}</span>
-                  <span className="record-playbook-card-desc">{t("playbooks.savedDesc")}</span>
+                <button type="button" className="choice record-playbook-card" disabled={disabled} onClick={() => runChecklist(c.text)}>
+                  <span className="choice-title">{c.name || t("playbooks.customTitle")}</span>
+                  <span className="choice-note">{t("playbooks.savedDesc")}</span>
                 </button>
                 <Button
                   variant="ghost"

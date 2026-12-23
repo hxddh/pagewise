@@ -7,59 +7,6 @@
    the app looks like. `npm run check:css-order` fails if that order drifts.
    ========================================================================== */
 
-/* Drawer */
-
-.drawer-root {
-  position: fixed;
-  inset: 0;
-  z-index: var(--z-settings-drawer);
-  display: flex;
-  justify-content: flex-end;
-  background: var(--scrim);
-  backdrop-filter: blur(2px);
-}
-
-/*
- * Behind a sheet, not switched off.
- *
- * 45% black is a fine scrim over dark chrome and a bad one over a document: a
- * white page under it comes out flat mid-grey, which reads as a page that
- * failed to render rather than as a page that is temporarily out of reach.
- * Lighter, plus a small blur, says "behind something" the way no amount of
- * dimming can — and where `backdrop-filter` is unsupported the scrim alone
- * still does its job, only less well.
- */
-.drawer-root[data-state="closed"] {
-  opacity: 0;
-  pointer-events: none;
-  transition: opacity var(--transition);
-}
-
-.drawer-panel {
-  position: relative;
-  width: min(400px, 92vw);
-  height: 100%;
-  background: var(--bg-surface);
-  border-left: 1px solid var(--border);
-  display: flex;
-  flex-direction: column;
-  animation: slideIn var(--transition);
-}
-
-.drawer-panel[data-state="closed"] {
-  animation: slideOut var(--transition);
-}
-
-@keyframes slideIn {
-  from { transform: translateX(16px); opacity: 0; }
-  to { transform: translateX(0); opacity: 1; }
-}
-
-@keyframes slideOut {
-  from { transform: translateX(0); opacity: 1; }
-  to { transform: translateX(16px); opacity: 0; }
-}
-
 .drawer-header {
   display: flex;
   align-items: center;
@@ -70,7 +17,7 @@
 
 .drawer-header h2 {
   margin: 0;
-  font-size: var(--text-md);
+  font-size: var(--text-base);
   font-weight: 600;
 }
 
@@ -94,7 +41,7 @@
   border-radius: var(--radius-lg);
   padding: 40px 48px;
   text-align: center;
-  background: var(--accent-muted);
+  background: var(--bg-elevated);
 }
 
 .drop-title {
@@ -105,7 +52,7 @@
 
 .drop-hint {
   margin: var(--space-md) 0 0;
-  font-size: var(--text-sm);
+  font-size: var(--text-base);
   color: var(--text-muted);
 }
 

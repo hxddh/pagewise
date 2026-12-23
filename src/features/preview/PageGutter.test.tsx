@@ -151,42 +151,15 @@ describe("PageGutter", () => {
     expect(container.querySelector(".gutter-dot-answer")).toBeNull();
   });
 
-  it("ties a card the collision rule pushed to the passage it is about", async () => {
-    // The two marks and the finding are all anchored at the same run, so the
-    // column's no-overlap rule pushes the second and third cards down. The
-    // first card sits at its passage and needs no tie; the pushed ones draw a
-    // line from the passage's own place on the page to the card's top.
+  it("keeps the cards apart, in the order of their passages, with nothing drawn between (49.0)", async () => {
+    // All three are anchored at one run, so the no-overlap rule pushes the
+    // second and third down. Until 49.0 a line tied each to its passage; now a
+    // card points at its passage when it is hovered or opened.
     const { container } = renderGutter({ column: true });
-    await waitFor(() => expect(container.querySelectorAll(".gutter-note-leader")).toHaveLength(2));
-    const cards = [...container.querySelectorAll<HTMLElement>(".gutter-note")];
-    const tops = cards.map((c) => parseFloat(c.style.top));
-    const leaders = [...container.querySelectorAll<HTMLElement>(".gutter-note-leader")];
-    const ties = leaders.map((l) => ({
-      from: parseFloat(l.style.top),
-      to: parseFloat(l.style.top) + parseFloat(l.style.height),
-      lane: l.dataset.tieLane,
-    }));
-    expect(cards).toHaveLength(3);
-    // The tie starts where the card's passage is — the first card's own top,
-    // since it sits at its passage — and ends at the pushed card's top.
-    expect(ties[0]!.from).toBeCloseTo(tops[0]!, 1);
-    expect(ties[0]!.to).toBeCloseTo(tops[1]!, 1);
-    expect(ties[1]!.to).toBeCloseTo(tops[2]!, 1);
-    // Each tie takes its own lane — ranked by the passage it comes from, the
-    // topmost first (20.0) — so a second tie can never run along the first or
-    // hide under a card's edge. The lanes' geometry is `preview.css`'s; this
-    // pins that the two ties are told apart.
-    expect(ties.map((t) => t.lane)).toEqual(["0", "1"]);
-    // And each tie wears the ink of the card it belongs to: the classes that
-    // carry `--note-ink` are the card's own, and `preview.css` draws the tie
-    // with them — so a tie says which card it came from, and two ties are told
-    // apart by hue as well as by lane.
-    const ink = (el: HTMLElement, base: string) =>
-      [...el.classList].filter((c) => c !== base).sort();
-    expect(leaders.map((l) => ink(l, "gutter-note-leader"))).toEqual([
-      ink(cards[1]!, "gutter-note"),
-      ink(cards[2]!, "gutter-note"),
-    ]);
+    const tops = () => [...container.querySelectorAll<HTMLElement>(".gutter-note")].map((c) => parseFloat(c.style.top));
+    await waitFor(() => expect(new Set(tops()).size).toBe(3));
+    expect(tops()).toEqual([...tops()].sort((a, b) => a - b));
+    expect(container.querySelector(".page-gutter")!.childElementCount).toBe(3);
   });
 
   it("says a sentence's state in the reader's words, not the check's own status", () => {
@@ -213,29 +186,6 @@ describe("PageGutter", () => {
     const state = container.querySelector<HTMLElement>(".gutter-note-answer .gutter-note-state");
     expect(state?.textContent).toBe("level.verified");
     expect(state?.textContent).not.toBe("trust.located.short");
-  });
-
-  it("marks upward-pulled bottom ties with gutter-note-leader-up and distinct lanes", async () => {
-    const bottomMarks: Mark[] = [
-      { id: "b1", page: 2, rects: [{ x: 100, y: 760, width: 50, height: 10 }], text: "bottom 1", note: "", createdAt: 1, stamp: "s" },
-      { id: "b2", page: 2, rects: [{ x: 100, y: 770, width: 50, height: 10 }], text: "bottom 2", note: "", createdAt: 2, stamp: "s" },
-    ];
-    marks.splice(0, marks.length, ...bottomMarks);
-    const savedFindings = findings.splice(0, findings.length);
-    try {
-      const { container } = renderGutter({ column: true, citations: new Map() });
-      await waitFor(() =>
-        expect(container.querySelectorAll(".gutter-note-leader-up").length).toBeGreaterThanOrEqual(1),
-      );
-    } finally {
-      marks.splice(
-        0,
-        marks.length,
-        { id: "m1", page: 2, rects: [{ x: 100, y: 100, width: 50, height: 10 }], text: "the passage", note: "", createdAt: 1, stamp: "s" },
-        { id: "m2", page: 2, rects: [{ x: 100, y: 100, width: 50, height: 10 }], text: "", note: "the figure", createdAt: 2, stamp: "s", kind: "region" },
-      );
-      findings.push(...savedFindings);
-    }
   });
 });
 

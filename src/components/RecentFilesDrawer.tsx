@@ -127,7 +127,7 @@ function RecentFilesDrawerInner({
       <div className="library-drawer-body document-library">
         {showingSearch ? (
           <>
-            <p className="library-section-label">
+            <p className="section-label">
               {searching ? t("library.searching") : t("library.searchResults", { count: hits.length })}
             </p>
             {hits.length === 0 && !searching ? (
@@ -139,16 +139,16 @@ function RecentFilesDrawerInner({
                     {/* raw-button: a multi-line library search hit card inside the drawer */}
                     <button
                       type="button"
-                      className="library-search-hit"
+                      className="choice library-search-hit"
                       onClick={() => handleOpenRecent(hit.path, hit.page)}
                     >
                       <span className="library-search-hit-head">
-                        <span className="library-search-hit-name">{hit.name}</span>
-                        <span className="library-search-hit-meta">
+                        <span className="choice-title library-search-hit-name">{hit.name}</span>
+                        <span className="choice-note">
                           {t(`library.hitSource.${hit.source}`)} · {t("library.pageShort", { page: hit.page })}
                         </span>
                       </span>
-                      <span className="library-search-hit-snippet">{hit.snippet}</span>
+                      <span className="choice-note library-search-hit-snippet">{hit.snippet}</span>
                     </button>
                   </li>
                 ))}
@@ -157,7 +157,7 @@ function RecentFilesDrawerInner({
           </>
         ) : (
           <>
-            <p className="library-section-label">{t("sidebar.recent")}</p>
+            <p className="section-label">{t("sidebar.recent")}</p>
             <RecentFilesList
               files={recentFiles}
               layout="drawer"

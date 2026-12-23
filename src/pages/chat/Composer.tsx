@@ -129,10 +129,8 @@ export function Composer({
         rows={1}
         disabled={loading}
       />
+      {showHint && <span className="composer-hint">{t("agent.hint")}</span>}
       <div className="composer-footer">
-        {/* Kept as an element either way: it is what holds the send button at
-            the right edge of the footer. */}
-        <span className="composer-hint">{showHint ? t("agent.hint") : null}</span>
         {(busy || agentBusy) && !draft.trim() ? (
           <Button variant="secondary" size="md" icon className="ask-send" title={t("agent.stop")} aria-label={t("agent.stop")} onClick={onStop}>
             <Square size={11} fill="currentColor" aria-hidden />

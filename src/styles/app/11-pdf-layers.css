@@ -124,16 +124,16 @@
 
 .link-peek-page {
   flex-shrink: 0;
-  font-size: var(--text-xs);
+  font-size: var(--text-sm);
   font-weight: 600;
-  color: var(--accent-text);
+  color: var(--text);
 }
 
 .link-peek-title {
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
-  font-size: var(--text-xs);
+  font-size: var(--text-sm);
   font-weight: 500;
   color: var(--text);
 }
@@ -173,7 +173,7 @@
   -webkit-line-clamp: 3;
   -webkit-box-orient: vertical;
   overflow: hidden;
-  font-size: var(--text-xs);
+  font-size: var(--text-sm);
   line-height: var(--leading-tight);
   color: var(--text-secondary);
 }
@@ -255,21 +255,11 @@
   background: color-mix(in srgb, var(--mark-highlight) 52%, transparent);
 }
 
-.mark-selection-btn {
-  background: var(--bg-elevated);
-  color: var(--text);
-  border: 1px solid var(--border);
-}
-
-.mark-selection-btn:hover {
-  filter: brightness(1.12);
-}
-
 .mark-stale-note {
   margin: 0 0 var(--space-md);
-  padding: var(--space-md) var(--space-lg);
+  padding: 0;
   color: var(--text-secondary);
-  font-size: var(--text-xs);
+  font-size: var(--text-sm);
 }
 
 .pdf-region-layer {
@@ -303,13 +293,6 @@
   align-items: center;
   gap: var(--space-xs);
   padding: var(--space-xs) var(--space-md);
-  border: 1px solid var(--border);
-  border-radius: var(--radius-pill);
-  background: color-mix(in srgb, var(--bg-elevated) 92%, transparent);
-  backdrop-filter: blur(2px);
-  box-shadow: var(--shadow-sm);
-  color: var(--text-secondary);
-  font-size: var(--text-xs);
   animation: search-highlight-in var(--transition-fast);
 }
 
@@ -509,7 +492,7 @@
   background: color-mix(in srgb, var(--danger) 36%, transparent);
 }
 .pdf-mark-text.pdf-mark-color-blue {
-  background: color-mix(in srgb, var(--accent) 34%, transparent);
+  background: color-mix(in srgb, var(--mark-blue) 34%, transparent);
 }
 .pdf-mark-text.pdf-mark-color-green {
   background: color-mix(in srgb, var(--success) 36%, transparent);
@@ -518,7 +501,7 @@
   border-color: var(--danger);
 }
 .pdf-mark-region.pdf-mark-color-blue {
-  border-color: var(--accent);
+  border-color: var(--mark-blue);
 }
 .pdf-mark-region.pdf-mark-color-green {
   border-color: var(--success);
@@ -558,7 +541,7 @@
   background: var(--danger);
 }
 .gutter-color-blue {
-  background: var(--accent);
+  background: var(--mark-blue);
 }
 .gutter-color-green {
   background: var(--success);

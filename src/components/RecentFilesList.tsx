@@ -1,5 +1,5 @@
 import { memo } from "react";
-import { FileImage, FileText } from "lucide-react";
+import { FileImage, FileText, X } from "lucide-react";
 import { useI18n } from "../i18n";
 import type { RecentFile } from "../lib/recent-files";
 import { Button } from "./ui/Button";
@@ -83,7 +83,7 @@ function RecentFilesListInner({
     if (items.length === 0) return null;
     return (
       <div className="welcome-recents">
-        <h3 className="welcome-recents-label">{t("sidebar.recent")}</h3>
+        <h3 className="section-label">{t("sidebar.recent")}</h3>
         <div className="welcome-recent-grid">
           {items.map((file, i) => {
             const progress = progressSummary(file, t);
@@ -173,7 +173,7 @@ function RecentFilesListInner({
                   onRemove(file.path);
                 }}
               >
-                ×
+                <X size={13} aria-hidden />
               </Button>
             )}
           </li>

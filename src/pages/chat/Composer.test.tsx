@@ -58,15 +58,15 @@ describe("Composer", () => {
 
   it("says nothing to send when the draft is blank", () => {
     const { view, textarea } = setup({ draft: "   " });
-    expect((view.getByText("agent.send") as HTMLButtonElement).disabled).toBe(true);
+    expect((view.getByRole("button", { name: "agent.send" }) as HTMLButtonElement).disabled).toBe(true);
     pressEnter(textarea);
-    expect(view.getByText("agent.send")).toBeTruthy();
+    expect(view.getByRole("button", { name: "agent.send" })).toBeTruthy();
   });
 
   it("turns Stop into Steer once the reader types during a run", () => {
     const onStop = vi.fn();
     const { view } = setup({ busy: true, draft: "", onStop });
-    fireEvent.click(view.getByText("agent.stop"));
+    fireEvent.click(view.getByRole("button", { name: "agent.stop" }));
     expect(onStop).toHaveBeenCalled();
 
     view.rerender(
@@ -81,7 +81,7 @@ describe("Composer", () => {
         } as Parameters<typeof Composer>[0])}
       />,
     );
-    expect(view.getByText("agent.steer")).toBeTruthy();
+    expect(view.getByRole("button", { name: "agent.steer" })).toBeTruthy();
   });
 
   it("says the keyboard line once and clears it when a send goes", async () => {

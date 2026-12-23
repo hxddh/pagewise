@@ -1,93 +1,43 @@
 /* ==========================================================================
-   Interaction state — selected, current, on, focused.
+   States: what is chosen, and what has the keyboard. Part 14, imported last.
 
-   THE ONE PLACE ANY OF THIS IS WRITTEN, and the only part of the sequence
-   that is allowed to be about state rather than about a component. It is last
-   on purpose: state has to win over the component that owns the element, and
-   the alternative — repeating the winning declarations inside every component
-   file — is the sediment that produced `13-chat-late.css`.
-
-   WHY IT EXISTS. "This one is selected" had been written out in 29 selectors
-   across nine files, in six different visual dialects: `accent-muted` fill with
-   accent text; `bg-hover` fill with plain text; `bg-hover` plus an inset accent
-   bar; an accent border with a 1px ring; accent text with a tinted border and
-   no fill; and a background wash at its own mix. On the settings screen alone
-   three of them appeared at once — Dark filled with white text, System filled
-   with blue text, Crisp filled with blue text and a lighter border — three
-   spellings of one idea, in one row of controls, on one screen.
-
-   That is the `--mark-highlight` problem one level up. The tokens were
-   consolidated and the app came out tidy; the MEANINGS were never named, so
-   the eye can never learn that the same kind of thing is happening again. This
-   names them.
-
-   TWO, NOT ONE, and each earns its place from what the control is:
-
-     is-current   a row or card in a list — "you are here". Leading-edge bar,
-                  because a list is read down its left side.
-     is-on        a toggle, a segment, or one of this app's small tab strips —
-                  "this is on". Filled, because a switch that is on should read
-                  as filled.
-
-   46.0 added is-picked (at the end of this file) for controls the platform
-   draws its own way: a segmented control, a page thumbnail, a Mac Settings
-   toolbar tab.
-
-   A third idiom for tabs was tried and dropped, and the measurement is why:
-   PageWise has no full-width tab bar. Its tab strips — Pages/Outline/Marks, and
-   Chat/Record — are 143px of 11px text with 2px of vertical padding, and an
-   underline inside a box that size is a text-decoration, not a tab indicator.
-   They behave like segmented switches, so they are styled like segmented
-   switches. The width is not incidental either: `.sidebar-tab`'s own comment
-   records the 8.1.3 revert where this strip did not fit its header.
-
-   Three things are deliberately NOT here, and `css-hygiene.test.mjs` knows why:
-   the reader's marks, the assistant's findings, and their margin tabs are ink
-   on the document rather than chrome — they answer to `--mark-highlight` and
-   `--finding`, not to the accent.
+   One way to say "this one is chosen" (49.0): a neutral ground. There were five — a bar down
+   the leading edge, a tint with accent words, a tint with an accent border, a raised piece, and
+   an accent pill on a page number. Colour now keeps to its meanings: the accent is for the main
+   action, a switch that is on, and focus; the three inks are for what is written on the page.
+   A segmented control raises its piece; that is the control's own shape, not a second rule.
+   `css-hygiene.test.mjs` keeps every other stylesheet from styling a chosen state.
    ========================================================================== */
 
-/* --------------------------------------------------------------------------
-   is-current — the row you are on
-
-   One selector for every list row in the app: a thumbnail, an outline entry, a
-   mark, a recent file, a palette item, a zoom preset, an export option, a
-   search hit, a menu row. They render through `ListRow`, so "you are here" is
-   written once — which is what this file is for. The two selectors beside it
-   are the rows that are not `ListRow`s: the settings drawer's nav (owned by
-   another surface) and the model list's options.
-   -------------------------------------------------------------------------- */
-.list-row.active:not(.thumb-item),
-.settings-window--sidebar .settings-nav-item.active {
-  background: var(--bg-hover);
-  color: var(--text);
-  box-shadow: inset 2px 0 0 var(--accent);
-}
-
-/* The keyboard cursor and the mouse are not the same thing. Hover gets the
-   surface; only the cursor gets the bar — which is what makes it findable
-   while arrowing through a list of twenty commands. */
-.list-row:hover:not(.active) {
-  background: var(--bg-hover);
-  color: var(--text);
-}
-
-/* --------------------------------------------------------------------------
-   is-on — the switch that is on
-   -------------------------------------------------------------------------- */
-.sidebar-tab.active,
+.list-row.active,
+.settings-nav-item.active,
 .toolbar-btn.active,
-.settings-pill.active,
 .message-action-btn.active,
-.record-page-chip.here,
-.record-filter-chip.active,
+.chip.here,
+.chip.active,
 .ui-btn--ghost[aria-pressed="true"],
 .ui-btn--secondary[aria-pressed="true"] {
-  background: var(--accent-muted);
-  border-color: color-mix(in srgb, var(--accent) 35%, transparent);
-  /* `--accent-text`, not `--accent`: an active tab is a label, and the fill is
-     only 12% of the panel — 3.7:1 became 5.9:1 with no change of hue family. */
-  color: var(--accent-text);
+  /* Quiet words on the chosen ground need the step up to stay at 4.5:1. */
+  --text-muted: var(--text-secondary);
+  background: var(--bg-selected);
+  border-color: transparent;
+  color: var(--text);
+}
+
+.list-row:hover:not(.active):not(:disabled) {
+  background: var(--bg-hover);
+  color: var(--text);
+}
+
+.segment.active {
+  background: var(--segment);
+  color: var(--text);
+  font-weight: 500;
+  box-shadow: var(--shadow-sm);
+}
+
+.outline-item.active {
+  font-weight: 600;
 }
 
 .gutter-color-dot.active {
@@ -99,92 +49,19 @@
   outline-offset: 1px;
 }
 
-/* The nav row's icon follows its label rather than staying half-lit. */
-.settings-nav-item.active svg {
-  opacity: 1;
-  color: var(--accent-text);
-}
-
-/* --------------------------------------------------------------------------
-   Focus.
-
-   Sixteen `:focus-visible` rules existed for some sixty families of control,
-   and four places switched the outline off outright — so most of this app,
-   driven from the keyboard, showed nothing at all. Written with `:where()` so
-   it carries zero specificity: it is a floor every control gets, and any
-   component that has a considered focus treatment of its own still wins
-   without needing `!important` or a longer selector.
-   -------------------------------------------------------------------------- */
 :where(button, [role="tab"], [role="option"], [role="menuitem"], a[href], input, select, textarea, summary):focus-visible {
   outline: 2px solid var(--accent);
   outline-offset: 2px;
 }
 
-/* What a reader types into stays selectable under the chrome's
-   `user-select: none` (01-base, 45.0). */
 :is(input, textarea, [contenteditable="true"]) {
   -webkit-user-select: text;
   user-select: text;
 }
 
-/* --------------------------------------------------------------------------
-   is-picked — a picture, a segment, a toolbar tab (46.0)
-
-   The third idiom, for controls the platform draws its own way, so that they
-   look native rather than like this app's lists and switches:
-
-     - "Pages / Outline" is a segmented control: one track, the chosen
-       segment raised on it, as in Preview's and Finder's toolbars. It was
-       two small pills, the chosen one tinted with the accent.
-     - The chosen page in the sidebar is a neutral ground with its number in
-       an accent pill, as Preview marks it. The leading-edge bar of
-       is-current was right for a row of text and wrong beside a picture of
-       a page.
-     - A Mac Settings window's toolbar tab is a neutral ground behind icon
-       and label; the icon takes the accent (the rule further up).
-   -------------------------------------------------------------------------- */
-.thumb-sidebar .sidebar-tabs {
-  flex: 1;
-  padding: 2px;
-  gap: 2px;
-  border-radius: var(--radius);
-  background: var(--bg-hover);
-}
-
-.thumb-sidebar .sidebar-tab {
-  flex: 1;
-  text-transform: none;
-  letter-spacing: normal;
-  border-radius: var(--radius-sm);
-}
-
-.thumb-sidebar .sidebar-tab.active {
-  background: var(--bg-surface);
-  border-color: transparent;
-  color: var(--text);
-  box-shadow: var(--shadow-sm), 0 0 0 0.5px var(--border);
-}
-
-/* Unchosen pages sit on the sidebar itself; only the chosen one has a ground. */
-.thumb-item.list-row:not(.active) {
-  background: transparent;
-  border-color: transparent;
-}
-
-.thumb-item.list-row:not(.active):hover {
-  background: color-mix(in srgb, var(--bg-hover) 50%, transparent);
-}
-
-.thumb-item.list-row.active,
-.settings-window--toolbar .settings-nav-item.active {
-  background: var(--bg-hover);
-  border-color: transparent;
-  color: var(--text);
-}
-
-.thumb-item.active .thumb-label {
-  padding: 0 var(--space-xs);
-  border-radius: var(--radius-pill);
-  background: var(--accent);
-  color: var(--accent-on);
+/* Forced colours paint every ground alike, so there a chosen thing is outlined. */
+@media (forced-colors: active) {
+  :is([aria-current], [aria-selected="true"], [aria-pressed="true"], [aria-checked="true"]) {
+    outline: 1px solid Highlight;
+  }
 }
