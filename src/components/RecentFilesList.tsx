@@ -131,7 +131,7 @@ function RecentFilesListInner({
         return (
           <li key={file.path}>
             <ListRow
-              className="library-item library-item-history"
+              className="library-item"
               active={active}
               onClick={() => onOpen(file.path)}
               disabled={opening}

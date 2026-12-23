@@ -176,7 +176,8 @@
   min-height: 100%;
 }
 
-.settings-card {
+.settings-card,
+.settings-info-rows {
   display: flex;
   flex-direction: column;
   gap: 0;
@@ -278,11 +279,6 @@
   transform: translateX(14px);
 }
 
-.settings-row-toggle input[type="checkbox"]:focus-visible {
-  outline: 2px solid var(--accent);
-  outline-offset: 2px;
-}
-
 /*
  * A settings row with an action instead of a switch: a title, a value, and one
  * quiet button ("Change"). Same geometry as the toggle rows, so the three
@@ -318,6 +314,14 @@
 .settings-connection {
   display: flex;
   flex-direction: column;
+}
+
+.settings-card > .section-label {
+  margin: var(--space-xl) 0 0;
+}
+
+.settings-connection + .settings-inline-action {
+  margin-top: var(--space-md);
 }
 
 .settings-connection .settings-row-hint {
@@ -426,7 +430,7 @@
 }
 
 .setup-page {
-  max-width: 420px;
+  max-width: 460px;
 }
 
 .shortcuts-grid {
@@ -488,12 +492,6 @@
   margin-top: var(--space-2xs);
   font-size: var(--text-sm);
   color: var(--text-muted);
-}
-
-.settings-info-rows {
-  display: flex;
-  flex-direction: column;
-  gap: 0;
 }
 
 .settings-info-row {

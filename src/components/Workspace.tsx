@@ -146,7 +146,7 @@ export function Workspace({
   const setAssistantOpen = s.assistant.setOpen;
   const agent = s.assistant.agent;
   const conn = s.assistant.connection;
-  const agentBusy = agent.run.isBusy();
+  const agentBusy = agent.run.busy;
   const loading = s.document.phase === "switching";
   const assistantOpen = s.assistant.open;
 

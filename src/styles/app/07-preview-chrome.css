@@ -16,16 +16,6 @@
   overflow: hidden;
 }
 
-.preview-main {
-  flex: 1;
-  display: flex;
-  flex-direction: column;
-  min-width: 0;
-  min-height: 0;
-  height: 100%;
-  overflow: hidden;
-}
-
 /* The file name, as the way to the library (v34): reads as the name, not as a button. */
 .preview-filename-btn {
   flex: 0 1 auto;

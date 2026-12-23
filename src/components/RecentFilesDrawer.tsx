@@ -133,7 +133,7 @@ function RecentFilesDrawerInner({
             {hits.length === 0 && !searching ? (
               <p className="library-search-empty">{t("library.searchNoMatch")}</p>
             ) : (
-              <ul className="library-search-list">
+              <ul className="library-list">
                 {hits.map((hit) => (
                   <li key={`${hit.path}#${hit.page}#${hit.source}`}>
                     {/* raw-button: a multi-line library search hit card inside the drawer */}

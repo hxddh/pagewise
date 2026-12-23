@@ -76,7 +76,7 @@ function ActiveDocAgentHost({
 }) {
   const agent = useDocAgentImpl(chatId);
   liveAgentRef.current = agent;
-  const busy = agent.run.isBusy();
+  const busy = agent.run.busy;
 
   useLayoutEffect(() => {
     liveAgentRef.current = agent;
@@ -205,6 +205,7 @@ export function useLazyDocAgent(
         error: snapshot?.error,
         errorMessage: snapshot?.errorMessage,
         progress: snapshot ? snapshot.progress : null,
+        busy: snapshot?.busy ?? false,
         isBusy: () => liveAgentRef.current?.run.isBusy() ?? false,
         send: async (opts: SendDocumentMessageOptions) => {
           const a = await waitForLiveAgent();

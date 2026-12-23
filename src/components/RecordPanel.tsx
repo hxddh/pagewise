@@ -688,7 +688,7 @@ function RecordMatrixRow({
     >
       {hasStructured && (
         <td className="record-matrix-key">
-          {finding.group && <span className="record-matrix-group">{finding.group}</span>}
+          {finding.group && <span>{finding.group}</span>}
           <span className="record-matrix-field">{finding.key || t("record.noKey")}</span>
           {finding.verdict && (
             <span className={`chip tone-${VERDICT_TONE[finding.verdict] ?? "none"}`}>

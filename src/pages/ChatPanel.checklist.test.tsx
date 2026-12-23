@@ -58,6 +58,7 @@ function setup(opts: {
         error: undefined,
         errorMessage: undefined,
         progress: null,
+        busy: opts.isBusy,
         isBusy: () => opts.isBusy,
         send,
         edit: vi.fn(async () => true),

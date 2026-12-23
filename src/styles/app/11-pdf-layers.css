@@ -8,7 +8,13 @@
    ========================================================================== */
 
 /* Search hit markers. Sized as fractions of the page, so they follow zoom. */
-.search-highlight-layer {
+.search-highlight-layer,
+.citation-highlight-layer,
+.pdf-link-layer,
+.pdf-mark-layer,
+.pdf-annotation-layer,
+.pdf-finding-layer,
+.pdf-finding-margin {
   position: absolute;
   inset: 0;
   pointer-events: none;
@@ -30,14 +36,6 @@
 :root[data-page="dim"] .search-highlight-focus {
   background: color-mix(in srgb, var(--accent) 38%, transparent);
   box-shadow: inset 0 0 0 2px var(--accent);
-}
-
-/* The words an answer quoted, lit on the page it cited. The assistant's ink:
-   these are its words, found where it said they were. */
-.citation-highlight-layer {
-  position: absolute;
-  inset: 0;
-  pointer-events: none;
 }
 
 .citation-highlight {
@@ -79,13 +77,6 @@
   to {
     opacity: 1;
   }
-}
-
-/* Clickable regions for the links a PDF already contains. */
-.pdf-link-layer {
-  position: absolute;
-  inset: 0;
-  pointer-events: none;
 }
 
 .pdf-link {
@@ -179,12 +170,6 @@
 }
 
 /* --- Marks: what the reader left on the document ------------------------- */
-
-.pdf-mark-layer {
-  position: absolute;
-  inset: 0;
-  pointer-events: none;
-}
 
 .pdf-mark {
   position: absolute;
@@ -319,27 +304,6 @@
   }
 }
 
-/*
- * Notes somebody else wrote on the document.
- *
- * Never mistakable for the reader's own marks, which is the only requirement
- * that matters here: a reader who confuses the two will eventually answer for a
- * claim they never made. Marks are a wash you drew; these are a dashed edge
- * somebody sent you, in a hue the reader's palette does not use.
- *
- * The outline takes no pointer events: a drag, a double-click or a margin
- * question over a highlighted sentence reaches the text layer underneath, the
- * same as anywhere else on the page (v42.1 — 42.0 made the whole rectangle a
- * button, and the sentence somebody marked became the one you could not
- * select). Only the small tab at its top-right corner (`.pdf-annotation-handle`)
- * takes the pointer and the keyboard; it opens the note.
- */
-.pdf-annotation-layer {
-  position: absolute;
-  inset: 0;
-  pointer-events: none;
-}
-
 .pdf-annotation {
   position: absolute;
   border: 1.5px dashed color-mix(in srgb, var(--annotation) 70%, transparent);
@@ -387,21 +351,6 @@
 .pdf-annotation-handle:hover,
 .pdf-annotation-handle:focus-visible {
   background: color-mix(in srgb, var(--annotation) 22%, var(--bg-elevated));
-}
-
-/*
- * What the assistant established, drawn where its own words were found.
- *
- * An underline, not a wash. The reader's highlighter fills — that is what a
- * highlighter does — and a second fill over the same page would read as a
- * second reader having marked it. This is a citation being shown its source,
- * so it rules the line the way a reference does and leaves the page legible
- * underneath.
- */
-.pdf-finding-layer {
-  position: absolute;
-  inset: 0;
-  pointer-events: none;
 }
 
 .pdf-finding {
@@ -454,18 +403,6 @@
 .pdf-finding-selected::after,
 .pdf-finding-hovered::after {
   background: var(--finding);
-}
-
-/*
- * The margin. A page carries its own white border — this sits in it, where
- * marginalia has always gone, rather than over the text it refers to.
- * `pointer-events` stays off: it is a locator, and the passage itself is the
- * control.
- */
-.pdf-finding-margin {
-  position: absolute;
-  inset: 0;
-  pointer-events: none;
 }
 
 .pdf-finding-tab {
