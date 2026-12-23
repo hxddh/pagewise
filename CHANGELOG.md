@@ -27,7 +27,7 @@ The v49 round: one look for every screen — neutral greys, your system's accent
 - Every pull request shows eight screens before and after it, in light and dark, English and Chinese, drawn on one machine, for a person to look at.
 - The style sheets are 1,300 lines shorter.
 - A small local model (Qwen 2.5 7B) answered the same questions with 47.1.0 and with 48.0.0; both recordings are kept in `eval/baselines/`. On the 15 questions both finished, 48.0.0 cites in 67% of answers (53%), states 76% of the expected facts (72%) and writes no broken citation (4), but gives 5 quotes that are not in the document (1). Too few to call; the app marks such quotes as not found.
-- Not reached: a conversation of 100 turns shows its newest turns in about a third of a second, but draws all of them in about 0.6 s, not the 0.4 s aimed for. Drawing old turns only when scrolled to would reach it, at the cost of a scroll bar that lies and copies that miss text.
+- Not reached: a conversation of 100 turns shows its newest turns in about 0.4 s, but draws all of them in 0.7 to 0.9 s, not the 0.4 s aimed for. Drawing old turns only when scrolled to would reach it, at the cost of a scroll bar that lies and copies that miss text.
 
 ## [48.0.0] - 2026-12-23
 
