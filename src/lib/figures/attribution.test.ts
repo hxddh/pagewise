@@ -63,4 +63,17 @@ describe("the passage's own words turned round (49.0)", () => {
       expect(deniedMismatch(`The pediatric cohort experienced serious adverse events${join} adult cohort was followed.`, p)).toEqual([]);
     expect(deniedMismatch("甲项目接受联合体投标，乙项目另行招标。", "乙项目不接受联合体投标。")).toEqual([]);
   });
+
+  it("keeps apart what only a number, a letter or one character tells apart (Codex on #261)", () => {
+    const p = "The trial enrolled 20 patients with renal impairment. The trial did not include 30 patients with renal impairment.";
+    expect(deniedMismatch("The trial included 20 patients with renal impairment.", p)).toEqual([]);
+    expect(deniedMismatch("The trial included 30 patients with renal impairment.", p)).toHaveLength(1);
+    expect(deniedMismatch("The trial included 1,200 patients with renal impairment.", "The trial did not include 1,500 patients with renal impairment.")).toEqual([]);
+    expect(deniedMismatch("Patients in arm A received rescue medication weekly.", "Patients in arm B did not receive rescue medication weekly.")).toEqual([]);
+    expect(deniedMismatch("乙方承担设备运输费用。", "甲方不承担设备运输费用。")).toEqual([]);
+    expect(deniedMismatch("乙承担设备运输费用。", "甲不承担设备运输费用。")).toEqual([]);
+    expect(deniedMismatch("第1组出现严重不良事件。", "第2组未出现严重不良事件。")).toEqual([]);
+    expect(deniedMismatch("报价包括安装费用1.2万元。", "报价不包括安装费用1.5万元。")).toEqual([]);
+    expect(deniedMismatch("甲承担设备运输费用。", "甲不承担设备运输费用。")).toHaveLength(1);
+  });
 });
