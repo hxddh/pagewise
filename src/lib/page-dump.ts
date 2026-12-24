@@ -1,3 +1,4 @@
+import { rangesOf } from "./answer-markdown";
 import type { CitationMove } from "./citation-fixes";
 
 /**
@@ -35,10 +36,12 @@ function copiedFrom(block: string, page: string): boolean {
 export function pageDumps(answer: string, pages: ReadonlyArray<{ page: number; text: string }>, question: string): CitationMove[] {
   if (answer.length < MIN_HAN || WANTS_TEXT_RE.test(question)) return [];
   const blocks: Array<{ start: number; end: number; words: string }> = [];
+  const made = rangesOf(answer, "table", "blockquote", "code");
   for (const m of answer.matchAll(/[^\n](?:[^\n]|\n(?!\s*\n))*/g)) {
-    // A citation, a quotation or a table is the answer's own doing.
-    const own = /〔p|^\s*[>|]/.test(m[0]);
-    blocks.push({ start: m.index, end: m.index + m[0].length, words: own ? "" : squash(m[0]) });
+    const end = m.index + m[0].length;
+    // A citation, a quotation, a table or code is the answer's own doing.
+    const own = m[0].includes("〔p") || made.some(([from, to]) => from < end && to > m.index);
+    blocks.push({ start: m.index, end, words: own ? "" : squash(m[0]) });
   }
   const out: CitationMove[] = [];
   for (const { page, text } of pages) {

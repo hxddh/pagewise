@@ -22,6 +22,16 @@ describe("a page copied into an answer (50.0)", () => {
     expect(pageDumps("The licence is generous. ".repeat(60), [page], "What is it?")).toEqual([]);
   });
 
+  it("leaves a table, a quotation or code alone, however it is written", () => {
+    const rows = paras.map((p, i) => `Freedom ${i} | ${p}`);
+    const whole = { page: 4, text: rows.join("\n") };
+    const table = ["Term | Definition", "--- | ---", ...rows].join("\n");
+    expect(pageDumps(`The terms are these:\n${table}`, [whole], "Which terms does it define?")).toEqual([]);
+    expect(pageDumps(["~~~", ...rows, "~~~"].join("\n"), [whole], "Which terms does it define?")).toEqual([]);
+    expect(pageDumps(`- one:\n\n  > ${rows.join("\n  ")}`, [whole], "Which terms does it define?")).toEqual([]);
+    expect(pageDumps(rows.join("\n\n"), [whole], "Which terms does it define?")).toHaveLength(1);
+  });
+
   it("reads a citation written in square brackets", () => {
     const moves = bracketCitations('It is 16 KiB [p3 "Memory use is fixed."] and [p3 "x"](y).');
     expect(applyCitationMoves('It is 16 KiB [p3 "Memory use is fixed."].', moves)).toBe('It is 16 KiB 〔p3 "Memory use is fixed."〕.');
