@@ -23,9 +23,29 @@ export function readsAsFormula(body: string): boolean {
   // Signs no amount carries.
   if (/[\\^_{}]/.test(body)) return true;
   // "$1.2M, up from US$": it starts as an amount.
-  if (/^[-+]?[\d.,]/.test(body)) return false;
+  // "$(0.15)/$(0.10)": so does a loss, and the next one follows.
+  if (/^[-+]?[\d.,]|^\([\d.,]+\).*[-–/,;]$/.test(body)) return false;
   // "$x$", "$n + 1$", "$O(n)$"; never words, in any script.
   return !/[A-Za-z]{3,}|[^\x20-\x7e]/.test(body) && /^[A-Za-z(|]/.test(body) && !/[A-Za-z]{2,}\s+[A-Za-z]{2,}/.test(body);
+}
+
+/** An operator, a Greek letter, a power, or a letter made for mathematics (ℝ, 𝑥). */
+const FORMULA_SIGN = /[\\^_{}*\p{Sm}·\u00b2\u00b3\u00b9\u0370-\u03ff\u2070-\u209f\u2100-\u214f\u2190-\u22ff\u{1d400}-\u{1d7ff}]/u;
+
+/**
+ * Brackets a model escaped for Markdown, not a formula's: a contract's
+ * `\[Company Name\]` and `\[●\]`, the source `\[5\]`, the clause `3\(a\)`.
+ * `before` is the character they follow.
+ */
+function readsAsBrackets(body: string, square: boolean, before: Code): boolean {
+  // "max(a, b)", "rate/2", "n!", "log n" are formulas too.
+  if (FORMULA_SIGN.test(body) || /[A-Za-z]\((?!s\))|[A-Za-z]\s*\/\s*\d|!$|^\s*(?:log|ln|exp|min|max|sin|cos|tan|lim|mod|det)\b/.test(body)) return false;
+  if (/[^\P{L}A-Za-z]|^\s*[●•○■□…]+\s*$/u.test(body)) return true;
+  // Round ones hold "ABCD" and "xyz" too: words there are two in a row.
+  if ((square ? /[a-z]{3}|[A-Za-z]{4}/ : /[A-Za-z]{3,}\s+[A-Za-z]{3,}/).test(body)) return true;
+  // "5", "5, 7", "5-7"; spaced, the hyphen is a minus.
+  if (square) return /^\s*(?:\d{1,4}(?:[-–]\d{1,4})?(?:\s*,\s*|\s*$))*$/.test(body);
+  return before !== null && before > 0 && /[A-Za-z0-9)]/.test(String.fromCodePoint(before)) && /^(?:[a-z]|[ivx]+|\d+)$/i.test(body.trim());
 }
 
 const isEol = (code: Code) => code !== null && code < -2;
@@ -42,6 +62,7 @@ function mathConstruct(marker: number, flow: boolean): Construct {
       let single = false;
       let body = "";
       let length = 0;
+      const before = self.previous;
       return start;
 
       function start(code: Code): State | undefined {
@@ -106,6 +127,7 @@ function mathConstruct(marker: number, flow: boolean): Construct {
       }
       function escaped(code: Code): State | undefined {
         if (marker === BACKSLASH && code === close) {
+          if (readsAsBrackets(body.slice(0, -1), close === 93, before)) return nok(code);
           effects.consume(code);
           return body.length > 1 ? after : nok;
         }

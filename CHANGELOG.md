@@ -11,7 +11,7 @@ The v50 round: formulas set as formulas, a check that misses far fewer wrong sen
 ### Answers
 - **Formulas** are set as mathematics in answers, page notes and the record, in your system's own mathematics font, instead of showing their LaTeX source. Copying and exporting give the source. An amount such as $5 stays an amount.
 - **A second reading.** When an answer is complete, the model set for Quick tasks reads its cited sentences once more against the passages they cite, in one call, and its verdict stands in place of the built-in rules'. On the 488 sentences kept apart from tuning, with a small local model (Qwen 2.5 7B): 18 of 240 wrong ones are missed (129 before), and 27 of 248 correct ones are marked (27). Other models have not been measured. Table cells, struck-out words and poorly scanned text stay with the rules, and so does everything when the call fails.
-- Small models: a whole page copied into an answer becomes a link to that page, unless you asked for its text; a model that repeats the same step is made to answer; an answer that states figures without a citation is asked for them even if it adds that something is missing from the document.
+- Small models: a page copied into an answer, most of it or more, becomes a link to that page, unless you asked for its text; lists and tables always stay; a model that repeats the same step is made to answer; an answer that states figures without a citation is asked for them even if it adds that something is missing from the document.
 
 ### Speed
 - A document opened as soon as the welcome screen appears starts drawing its first page about a quarter sooner than in 49.0.0: the PDF engine's worker now starts beside the welcome screen, not after the rest of the engine.

@@ -33,6 +33,16 @@ describe("a page copied into an answer (50.0)", () => {
     expect(pageDumps(rows.join("\n\n"), [whole], "Which terms does it define?")).toHaveLength(1);
   });
 
+  it("leaves a list, part of a page, and what a cited line introduces", () => {
+    const q = "What conditions must be met?";
+    const list = paras.map((p) => `- ${p}`).join("\n");
+    expect(pageDumps(`These are the conditions:\n\n${list}\n\nAll apply.`, [page], q)).toEqual([]);
+    const longer = { page: 4, text: [...paras, ...paras.map((p) => p.replace("licence", "warranty"))].join("\n") };
+    expect(pageDumps(paras.join("\n\n"), [longer], q)).toEqual([]);
+    for (const lead of ['The conditions 〔p4 "same freedoms"〕:', "**规定如下**〔p4〕："]) expect(pageDumps(`${lead}\n\n${paras.join("\n\n")}`, [page], q)).toEqual([]);
+    expect(pageDumps(`Page 4 says more 〔p4〕.\n\n${paras.join("\n\n")}`, [page], q)).toHaveLength(1);
+  });
+
   it("reads a citation written in square brackets", () => {
     const moves = bracketCitations('It is 16 KiB [p3 "Memory use is fixed."] and [p3 "x"](y).');
     expect(applyCitationMoves('It is 16 KiB [p3 "Memory use is fixed."].', moves)).toBe('It is 16 KiB 〔p3 "Memory use is fixed."〕.');

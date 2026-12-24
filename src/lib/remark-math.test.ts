@@ -19,6 +19,13 @@ describe("formulas in an answer", () => {
     ["$$\n\\begin{aligned}\na &= b \\\\\n\nc &= d\n\\end{aligned}\n$$", ["\\begin{aligned}\na &= b \\\\\n\nc &= d\n\\end{aligned}"]],
     ["- one\n  \\[\n  x^2\n  \\]\n- two", ["x^2"]],
     ["> \\[\n> x^2\n> \\]", ["x^2"]],
+    ["let \\(n\\), 令\\(x\\)，\\(AB\\), \\(α\\), \\[\\text{Total Fee} = 3\\]", ["n", "x", "AB", "α", "\\text{Total Fee} = 3"]],
+    ["\\(ℝ\\), \\(𝑥\\), \\(x²\\), \\(x′\\), \\(1, …, n\\), \\[∑ aᵢ\\], \\(a ≤ b\\)", ["ℝ", "𝑥", "x²", "x′", "1, …, n", "∑ aᵢ", "a ≤ b"]],
+    ["\\[5 - 3\\], \\[1 - 2 - 3\\], \\[3.5\\], \\[5/2\\]", ["5 - 3", "1 - 2 - 3", "3.5", "5/2"]],
+    ["$|0|$, $|1-2|$, $(5)$, $(a+b)$, $(2n+1)$", ["|0|", "|1-2|", "(5)", "(a+b)", "(2n+1)"]],
+    ["\\(max(a, b)\\), \\(rate/2\\), \\(n!\\), \\(f(x)\\), \\(-5\\), \\(10\\%\\), \\[a, b\\]", ["max(a, b)", "rate/2", "n!", "f(x)", "-5", "10\\%", "a, b"]],
+    ["\\(log n\\), \\(ABCD\\), \\(xyz\\), \\(rate\\), \\[min x\\]", ["log n", "ABCD", "xyz", "rate", "min x"]],
+    ["\\(km/h\\) and \\(5\\)", ["km/h", "5"]],
     ["| a | b |\n|---|---|\n| \\(x^2\\) | $y_1$ |", ["x^2", "y_1"]],
   ])("reads %j", (md, want) => expect(maths(md)).toEqual(want));
 
@@ -34,6 +41,12 @@ describe("formulas in an answer", () => {
     "\\[ open\n\nnext paragraph",
     "金额为 $100，折合 $90。",
     "\\[not a link\\](x)".slice(0, 3),
+    "Parties: \\[Company Name\\] and \\[●\\], \\[DATE\\], \\[Name(s)\\], \\[DD/MM/YYYY\\], \\[sic\\].",
+    "甲方：\\[公司名称\\]，乙方\\(卖方\\)，\\(the Buyer\\)",
+    "\\[Company Name\\]",
+    "as shown \\[5\\] and \\[5, 7\\], \\[5-7, 12\\], \\[ \\]",
+    "Section 3\\(a\\) and 3\\(a\\)\\(ii\\) apply",
+    "Loss per share $(0.15)/$(0.10), ranged $(12)-$(15) million",
   ])("leaves %j alone", (md) => expect(maths(md)).toEqual([]));
 
   it("keeps the text after an unclosed opener", () => {
