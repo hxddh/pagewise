@@ -9,8 +9,9 @@ const OWN_MS = 400;
 const SCROLL_KEYS = new Set([" ", "ArrowDown", "PageDown", "End"]);
 
 /**
- * Hide `bar` while the document inside `wrap` is scrolled down (48.0); show it
- * when the scroll stops or turns back, or the pointer comes near. An attribute,
+ * Hide `bar` while the document inside `wrap` is scrolled down (48.0), leave it small
+ * when the scroll stops (51.0: back at full size, it covered the lines being read), and
+ * show it when the scroll turns back or the pointer comes near. An attribute,
  * not state: this runs on every scroll event, and nothing else changes.
  * Only a scroll the reader makes counts: Next page, a citation or a search hit
  * moves the document too, and the bar blinked out and back each time.
@@ -40,7 +41,7 @@ export function hideWhileReadingOn(wrap: HTMLElement, bar: HTMLElement): () => v
     if (bar.contains(document.activeElement) || (pointer && near(pointer.x, pointer.y))) return;
     bar.dataset.away = "true";
     window.clearTimeout(timer);
-    timer = window.setTimeout(show, STOPPED_MS);
+    timer = window.setTimeout(() => (bar.dataset.away = "small"), STOPPED_MS);
   };
   const onMove = (e: PointerEvent) => {
     pointer = { x: e.clientX, y: e.clientY };

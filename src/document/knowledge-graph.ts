@@ -201,7 +201,7 @@ function normalizeRefLabel(raw: string): string {
 function compactSnippet(text: string, at: number, len: number): string {
   const start = Math.max(0, at - 36);
   const end = Math.min(text.length, at + len + 72);
-  return text.slice(start, end).replace(/\s+/g, " ").trim().slice(0, 140);
+  return text.slice(start, end).replace(/(^|\n)#{1,6}\s+/g, "$1").replace(/\s+/g, " ").trim().slice(0, 140);
 }
 
 const graphCache = new WeakMap<readonly PageText[], DocumentKnowledgeGraph>();

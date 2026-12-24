@@ -2,7 +2,7 @@ import type { ReactNode, RefObject } from "react";
 import { useCallback, useEffect, useEffectEvent, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { ChevronDown, ChevronUp } from "lucide-react";
 import { useI18n } from "../i18n";
-import { MAX_SEARCH_HITS, searchDocumentPages, type SearchHit } from "../lib/document-search";
+import { MAX_SEARCH_HITS, SNIPPET_RADIUS, searchDocumentPages, type SearchHit } from "../lib/document-search";
 import { rankPages, type RankedHit } from "../lib/ranked-search";
 import { searchMessages } from "../lib/conversation-search";
 import { buildKnowledgeGraph, definitionFor, type DefinedTermEntry } from "../document/knowledge-graph";
@@ -121,7 +121,7 @@ export function DocumentSearch({ doc, onJumpToPage, onClearHighlight, containerR
     const id = window.setTimeout(() => {
       lastRunRef.current = { at: performance.now(), key: runKey };
       const pages = docCache.getPages(doc.path);
-      const results = searchDocumentPages(pages, query, MAX_SEARCH_HITS);
+      const results = searchDocumentPages(pages, query, MAX_SEARCH_HITS, false, radiusFor(query));
       const related = results.length === 0 && query.trim().length >= 2 ? rankPages(pages, query, 5) : [];
       const convHits = scope ? searchMessages(scope.messages, query) : [];
       // Cached per page array, so this builds once per document state, not per keystroke.
@@ -160,6 +160,7 @@ export function DocumentSearch({ doc, onJumpToPage, onClearHighlight, containerR
     };
   }, [query, doc.path, doc.outline, cacheRevision, scope]);
 
+  const rows = useMemo(() => hitRows(hits, radiusFor(query)), [hits, query]);
   const totalNavItems = useMemo(
     () => hits.length + (scope && scope.messages.length > 0 ? messageMatches.length : 0),
     [hits.length, messageMatches.length, scope],
@@ -440,10 +441,11 @@ export function DocumentSearch({ doc, onJumpToPage, onClearHighlight, containerR
                   )
                 ) : (
                   <ul>
-                    {hits.map((hit, i) => (
+                    {rows.map(({ hit, from: i, to, first }) => (
                       <li key={`${hit.page}-${hit.index}-${i}`}>
                         <ListRow
-                          className={`doc-search-hit${i === activeIndex && !onDefinition ? " active" : ""}`}
+                          className={`doc-search-hit${activeIndex >= i && activeIndex < to && !onDefinition ? " active" : ""}`}
+                          title={first ? undefined : t("preview.pageHit", { page: hit.page })}
                           onClick={() => {
                             hasJumpedRef.current = true;
                             setOnDefinition(false);
@@ -451,7 +453,7 @@ export function DocumentSearch({ doc, onJumpToPage, onClearHighlight, containerR
                             jumpToMatch(hit.page, query, ordinalOnPage(i));
                             setResultsCollapsed(true);
                           }}
-                          label={<span className="hit-page">{t("preview.pageHit", { page: hit.page })}</span>}
+                          label={first && <span className="hit-page">{t("preview.pageHit", { page: hit.page })}</span>}
                           meta={<span className="hit-snippet">{highlightTerms(hit.snippet, query)}</span>}
                         />
                       </li>
@@ -503,6 +505,33 @@ export function DocumentSearch({ doc, onJumpToPage, onClearHighlight, containerR
       )}
     </Modal>
   );
+}
+
+/** A Chinese character takes two letters' room, and says as much. */
+const radiusFor = (query: string) => (/\p{Script=Han}/u.test(query) ? SNIPPET_RADIUS / 2 : SNIPPET_RADIUS);
+
+export interface HitRow {
+  hit: SearchHit;
+  /** The hits the row stands for: `from` up to, not including, `to`. */
+  from: number;
+  to: number;
+  /** The page's first row, which names it. */
+  first: boolean;
+}
+
+/**
+ * One row per passage, not per match (51.0): a word three times in a sentence gave three rows
+ * of nearly the same words. A match the row's snippet already shows is in that row.
+ */
+export function hitRows(hits: readonly SearchHit[], radius = SNIPPET_RADIUS): HitRow[] {
+  const rows: HitRow[] = [];
+  hits.forEach((hit, i) => {
+    const row = rows.at(-1);
+    const shown = row && row.hit.page === hit.page && hit.index + hit.match.length <= row.hit.index + row.hit.match.length + radius;
+    if (row && shown) row.to = i + 1;
+    else rows.push({ hit, from: i, to: i + 1, first: row?.hit.page !== hit.page });
+  });
+  return rows;
 }
 
 let cachedHighlightQuery = "";
