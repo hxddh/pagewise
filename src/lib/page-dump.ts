@@ -7,10 +7,16 @@ import type { CitationMove } from "./citation-fixes";
  * characters of it. The page is one click away: the copy becomes its citation.
  *
  * Only words that are the page's, in one run, outside any citation or quotation,
- * and never when the reader asked for the text itself.
+ * and never when the reader asked for the text itself. It must be most of the
+ * page: eight conditions listed as the clause words them are an answer, and are
+ * long too. So is whatever a cited line introduces.
  */
 const MIN_CHARS = 900;
 const MIN_HAN = 400;
+const MIN_SHARE = 0.6;
+
+/** "These are the conditions 〔p5 "…"〕:" */
+const CITED_LEAD_IN_RE = /〔p[^〕]*〕[^\p{L}\p{N}]*[:：][^\p{L}\p{N}]*$/u;
 
 /** "Give me the original text", "translate this page", "quote the clause": the words are the answer. */
 const WANTS_TEXT_RE =
@@ -36,10 +42,10 @@ function copiedFrom(block: string, page: string): boolean {
 export function pageDumps(answer: string, pages: ReadonlyArray<{ page: number; text: string }>, question: string): CitationMove[] {
   if (answer.length < MIN_HAN || WANTS_TEXT_RE.test(question)) return [];
   const blocks: Array<{ start: number; end: number; words: string }> = [];
-  const made = rangesOf(answer, "table", "blockquote", "code", "inlineCode");
+  const made = rangesOf(answer, "list", "table", "blockquote", "code", "inlineCode");
   for (const m of answer.matchAll(/[^\n](?:[^\n]|\n(?!\s*\n))*/g)) {
     const end = m.index + m[0].length;
-    // A citation, a quotation, a table or code is the answer's own doing.
+    // A citation, a quotation, a list, a table or code is the answer's own doing.
     const own = m[0].includes("〔p") || made.some(([from, to]) => from < end && to > m.index);
     blocks.push({ start: m.index, end, words: own ? "" : squash(m[0]) });
   }
@@ -53,7 +59,9 @@ export function pageDumps(answer: string, pages: ReadonlyArray<{ page: number; t
       for (let j = i + 1; j < blocks.length && blocks[j]!.words && copiedFrom(blocks[j]!.words, whole); j += 1) last = j;
       const raw = answer.slice(blocks[i]!.start, blocks[last]!.end);
       const han = raw.match(/\p{Script=Han}/gu)?.length ?? 0;
-      if ((raw.length >= MIN_CHARS || han >= MIN_HAN) && !out.some((m) => m.raw.includes(raw))) out.push({ raw, fixed: `〔p${page}〕`, page });
+      const introduced = i > 0 && CITED_LEAD_IN_RE.test(answer.slice(blocks[i - 1]!.start, blocks[i - 1]!.end));
+      const mostOfPage = squash(raw).length >= whole.length * MIN_SHARE;
+      if (!introduced && mostOfPage && (raw.length >= MIN_CHARS || han >= MIN_HAN) && !out.some((m) => m.raw.includes(raw))) out.push({ raw, fixed: `〔p${page}〕`, page });
       i = last;
     }
   }

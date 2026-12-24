@@ -25,7 +25,21 @@ export function readsAsFormula(body: string): boolean {
   // "$1.2M, up from US$": it starts as an amount.
   if (/^[-+]?[\d.,]/.test(body)) return false;
   // "$x$", "$n + 1$", "$O(n)$"; never words, in any script.
-  return !/[A-Za-z]{3,}|[^\x20-\x7e]/.test(body) && /^[A-Za-z(|]/.test(body) && !/[A-Za-z]{2,}\s+[A-Za-z]{2,}/.test(body);
+  return /[A-Za-z]/.test(body) && !/[A-Za-z]{3,}|[^\x20-\x7e]/.test(body) && /^[A-Za-z(|]/.test(body) && !/[A-Za-z]{2,}\s+[A-Za-z]{2,}/.test(body);
+}
+
+const FORMULA_SIGN = /[\\^_{}=+*<>|×÷±·√∞\u0370-\u03ff\u2190-\u22ff]/;
+
+/**
+ * Brackets a model escaped for Markdown, not a formula's: a contract's
+ * `\[Company Name\]` and `\[●\]`, the source `\[5\]`, the clause `3\(a\)`.
+ * `before` is the character they follow.
+ */
+function readsAsBrackets(body: string, square: boolean, before: Code): boolean {
+  if (FORMULA_SIGN.test(body)) return false;
+  if (/[a-z]{3}|[A-Za-z]{4}|[^\x00-\x7f]/.test(body)) return true;
+  if (square) return /^[\s\d,.–-]*$/.test(body);
+  return before !== null && before > 0 && /[A-Za-z0-9)]/.test(String.fromCodePoint(before)) && /^(?:[a-z]|[ivx]+|\d+)$/i.test(body.trim());
 }
 
 const isEol = (code: Code) => code !== null && code < -2;
@@ -42,6 +56,7 @@ function mathConstruct(marker: number, flow: boolean): Construct {
       let single = false;
       let body = "";
       let length = 0;
+      const before = self.previous;
       return start;
 
       function start(code: Code): State | undefined {
@@ -106,6 +121,7 @@ function mathConstruct(marker: number, flow: boolean): Construct {
       }
       function escaped(code: Code): State | undefined {
         if (marker === BACKSLASH && code === close) {
+          if (readsAsBrackets(body.slice(0, -1), close === 93, before)) return nok(code);
           effects.consume(code);
           return body.length > 1 ? after : nok;
         }
