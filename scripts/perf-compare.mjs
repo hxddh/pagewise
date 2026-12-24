@@ -12,7 +12,10 @@
  * page on animation frames, from the click itself.
  *
  * With `--gate N` the last build named fails when any time is more than N%
- * above the first one's and more than `NOISE_MS` above it.
+ * above the first one's and more than `NOISE_MS` above it, and still is when its
+ * document is timed again over `AGAIN` times the runs (51.0). Nine runs of one
+ * build against itself crossed 15% one time in seven, on the newest message of a
+ * long conversation: it shows before or after the page's own first paint.
  */
 import { chromium } from "playwright";
 import { existsSync, readFileSync, writeFileSync } from "node:fs";
@@ -21,6 +24,7 @@ import { CHROME, buildFixtures, newPage, perfModels, scanDoc, serveDist, serveMo
 
 /** Below this a difference is a frame or two, whatever the percentage. */
 const NOISE_MS = 25;
+const AGAIN = 3;
 
 const args = process.argv.slice(2);
 const option = (name, fallback) => {
@@ -118,12 +122,14 @@ const scenarios = [
 ];
 
 const wanted = scenarios.filter((s) => !only || only.split(",").includes(s.name));
-const samples = {};
 for (const b of builds) b.server = await serveDist(0, b.dist);
-try {
+
+/** Every build's times over `rounds` rounds, the builds taking turns. */
+async function measure(list, rounds) {
+  const samples = {};
   // One round thrown away: the first pages of a browser pay for its own start.
-  for (let run = -1; run < runs; run += 1) {
-    for (const s of wanted) {
+  for (let run = -1; run < rounds; run += 1) {
+    for (const s of list) {
       for (const b of run % 2 ? [...builds].reverse() : builds) {
         const context = await browser.newContext({ viewport: { width: 1440, height: 900 } });
         await context.addInitScript(markWelcome);
@@ -134,25 +140,44 @@ try {
       }
     }
   }
+  return samples;
+}
+
+const [first, last] = [builds[0].name, builds.at(-1).name];
+
+/** Prints the medians; returns them, and the times over the gate. */
+function report(samples, rounds) {
+  const slower = [];
+  const medians = {};
+  console.log(`median of ${rounds}, ms\n${"".padEnd(18)}${builds.map((b) => b.name.padStart(9)).join("")}   ${last} against ${first}`);
+  for (const [key, by] of Object.entries(samples)) {
+    const m = Object.fromEntries(builds.map((b) => [b.name, median(by[b.name])]));
+    medians[key] = m;
+    const change = (m[last] / m[first] - 1) * 100;
+    const bad = gate > 0 && change > gate && m[last] - m[first] > NOISE_MS;
+    if (bad) slower.push(key);
+    console.log(`${key.padEnd(18)}${builds.map((b) => String(m[b.name]).padStart(9)).join("")}   ${change >= 0 ? "+" : ""}${change.toFixed(0)}%${bad ? "  SLOWER" : ""}`);
+  }
+  return { medians, slower };
+}
+
+let slower;
+try {
+  const samples = await measure(wanted, runs);
+  const once = report(samples, runs);
+  if (out) writeFileSync(out, `${JSON.stringify({ runs, settle, medians: once.medians, samples }, null, 2)}\n`);
+  slower = once.slower;
+  if (slower.length > 0) {
+    console.log(`\n${slower.join(", ")}: over the gate. Timed again:`);
+    const again = wanted.filter((s) => slower.some((k) => k.startsWith(`${s.name}.`)));
+    // The new times alone decide, on everything that document is timed for.
+    slower = report(await measure(again, runs * AGAIN), runs * AGAIN).slower;
+  }
 } finally {
   await browser.close();
   modelServer.close();
   for (const b of builds) b.server.close();
 }
-
-const [first, last] = [builds[0].name, builds.at(-1).name];
-const slower = [];
-console.log(`median of ${runs}, ms\n${"".padEnd(18)}${builds.map((b) => b.name.padStart(9)).join("")}   ${last} against ${first}`);
-const medians = {};
-for (const [key, by] of Object.entries(samples)) {
-  const m = Object.fromEntries(builds.map((b) => [b.name, median(by[b.name])]));
-  medians[key] = m;
-  const change = (m[last] / m[first] - 1) * 100;
-  const bad = gate > 0 && change > gate && m[last] - m[first] > NOISE_MS;
-  if (bad) slower.push(key);
-  console.log(`${key.padEnd(18)}${builds.map((b) => String(m[b.name]).padStart(9)).join("")}   ${change >= 0 ? "+" : ""}${change.toFixed(0)}%${bad ? "  SLOWER" : ""}`);
-}
-if (out) writeFileSync(out, `${JSON.stringify({ runs, settle, medians, samples }, null, 2)}\n`);
 if (slower.length > 0) {
   console.error(`\n${slower.join(", ")}: more than ${gate}% slower than ${first}.`);
   process.exit(1);
