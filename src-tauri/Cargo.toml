@@ -98,9 +98,10 @@ coreml-ocr = []
 # Saving before ⌘Q (51.0, src/quit.rs): the application delegate and the quit event.
 # The window buttons' place (51.0, src/lights.rs): a window's own buttons.
 # Already in the tree through tao and wry, at these versions; only the classes used.
+block2 = "0.6.2"
 objc2 = "0.6.5"
 objc2-app-kit = { version = "0.3.2", default-features = false, features = ["std", "NSApplication", "NSButton", "NSControl", "NSGraphics", "NSResponder", "NSView", "NSWindow", "objc2-core-foundation"] }
-objc2-foundation = { version = "0.3.2", default-features = false, features = ["std", "NSAppleEventDescriptor", "NSAppleEventManager", "NSGeometry", "NSString", "NSURL", "objc2-core-foundation"] }
+objc2-foundation = { version = "0.3.2", default-features = false, features = ["std", "NSAppleEventDescriptor", "NSAppleEventManager", "NSGeometry", "NSNotification", "NSOperation", "NSString", "NSURL", "block2", "objc2-core-foundation"] }
 oar-ocr = { version = "0.9.2", default-features = false, features = ["simd", "coreml"] }
 ort = { version = "=2.0.0-rc.13", default-features = false, features = ["load-dynamic", "coreml"] }
 

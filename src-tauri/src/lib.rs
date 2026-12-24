@@ -144,16 +144,10 @@ async fn set_window_document(
     #[cfg(target_os = "macos")]
     {
         let ns_window = window.ns_window().map_err(|e| e.to_string())? as usize;
-        let shown = window.clone();
         window
             .run_on_main_thread(move || {
                 if CALLS.is_current(ticket) {
-                    macos_window::set_represented_file(ns_window, canon.as_deref());
-                    // That put the window's buttons back at the system's place; tao
-                    // restores ours after a title, the same one here (`lights.rs`).
-                    if let Ok(title) = shown.title() {
-                        let _ = shown.set_title(&title);
-                    }
+                    macos_window::set_represented_file(ns_window, canon.as_deref())
                 }
             })
             .map_err(|e| e.to_string())?;
@@ -1298,7 +1292,7 @@ async fn export_annotated_pdf(
 /// button's left edge and the middle of all three, in points from the window's
 /// top-left corner. `--titlebar-inset` in tokens.css is the first plus the width
 /// they span, and the second is the middle of `--topbar-h` (both checked by a
-/// test below). `lights.rs` turns the middle into what tao asks for.
+/// test below). `lights.rs` keeps them there.
 #[cfg_attr(not(target_os = "macos"), allow(dead_code))]
 const TRAFFIC_LIGHTS: (f64, f64) = (14.0, 24.0);
 /// The width of the three traffic lights, close button's edge to zoom button's edge:
@@ -1377,15 +1371,18 @@ fn create_main_window<R: tauri::Runtime>(app: &tauri::AppHandle<R>) -> tauri::Re
     #[cfg(target_os = "macos")]
     let builder = builder
         .title_bar_style(tauri::TitleBarStyle::Overlay)
-        .hidden_title(true)
-        .traffic_light_position(tauri::LogicalPosition::new(
-            TRAFFIC_LIGHTS.0,
-            // 26 pt is macOS 26's answer, for the case that cannot happen.
-            lights::y_for_middle(TRAFFIC_LIGHTS.1).unwrap_or(26.0),
-        ));
+        .hidden_title(true);
     #[cfg(windows)]
     let builder = builder.browser_accelerator_keys(false);
-    builder.build()?;
+    let window = builder.build()?;
+    #[cfg(target_os = "macos")]
+    lights::hold(
+        window.ns_window()? as usize,
+        TRAFFIC_LIGHTS.0,
+        TRAFFIC_LIGHTS.1,
+    );
+    #[cfg(not(target_os = "macos"))]
+    let _ = window;
     Ok(())
 }
 

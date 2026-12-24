@@ -3724,6 +3724,7 @@ dependencies = [
 name = "pagewise"
 version = "51.0.0"
 dependencies = [
+ "block2",
  "flate2",
  "image",
  "keyring",
