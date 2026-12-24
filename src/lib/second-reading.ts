@@ -44,7 +44,7 @@ export interface AfterAnswer {
   path: string;
   totalPages: number;
   signal: AbortSignal;
-  save: (messageId: string, kept: Pick<PageWiseMessageMetadata, "secondReading" | "indexInputTokens" | "indexOutputTokens">) => void;
+  save: (messageId: string, kept: Partial<PageWiseMessageMetadata>) => void;
 }
 
 /** Puts back what earlier answers were told, and reads the one that just finished. Never fails: the rules' verdicts stand. */
@@ -76,12 +76,16 @@ export async function readAnswersAgain({ messages, finished, path, totalPages, s
       if (wrong !== null) said[readingKey(items[i]!.claim, items[i]!.passage)] = wrong;
     });
     noteReadings(said);
-    // Billed like the answer's own side calls, and shown with them.
+    // One of the answer's side calls: in the totals, and in what is taken off them to show the answer's own.
     const spent = getPageWiseMetadata(answer);
+    const [read, wrote] = [usage?.inputTokens ?? 0, usage?.outputTokens ?? 0];
     save(answer.id, {
       secondReading: said,
-      indexInputTokens: (spent?.indexInputTokens ?? 0) + (usage?.inputTokens ?? 0),
-      indexOutputTokens: (spent?.indexOutputTokens ?? 0) + (usage?.outputTokens ?? 0),
+      ...(spent?.inputTokens !== undefined ? { inputTokens: spent.inputTokens + read } : {}),
+      ...(spent?.outputTokens !== undefined ? { outputTokens: spent.outputTokens + wrote } : {}),
+      ...(spent?.totalTokens !== undefined ? { totalTokens: spent.totalTokens + read + wrote } : {}),
+      indexInputTokens: (spent?.indexInputTokens ?? 0) + read,
+      indexOutputTokens: (spent?.indexOutputTokens ?? 0) + wrote,
     });
   } catch {
     // Offline, stopped, or refused: nothing the reader asked for has failed.

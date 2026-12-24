@@ -66,11 +66,24 @@ describe("the second reading (50.0)", () => {
     expect(save.mock.calls[0]![1]).toMatchObject({ indexInputTokens: 400, indexOutputTokens: 5 });
     const said = save.mock.calls[0]![1].secondReading as Record<string, boolean>;
     expect(Object.values(said)).toEqual([true]);
+    // A provider that reported nothing for the answer is not given a total.
+    expect(save.mock.calls[0]![1]).not.toHaveProperty("inputTokens");
 
     forgetReadings();
     await readAnswersAgain({ ...ask, messages: [answer(said)], finished: null });
     expect(generateText).toHaveBeenCalledTimes(1);
     expect(withClaim(located, claim, cite.quote)?.status).toBe("mismatch");
+  });
+
+  it("adds its tokens to the totals as well as the side calls, so the answer's own stay what they were", async () => {
+    generateText.mockResolvedValue({ text: "1D", usage: { inputTokens: 400, outputTokens: 5 } });
+    const save = vi.fn();
+    const spent = { inputTokens: 1100, outputTokens: 60, totalTokens: 1160, indexInputTokens: 100, indexOutputTokens: 10 };
+    const messages = [{ ...answer(), metadata: spent }];
+    await readAnswersAgain({ path, totalPages: 3, signal: new AbortController().signal, save, messages, finished: "m" });
+    expect(save.mock.calls[0]![1]).toMatchObject({
+      inputTokens: 1500, outputTokens: 65, totalTokens: 1565, indexInputTokens: 500, indexOutputTokens: 15,
+    });
   });
 
   it("changes nothing when the call fails or a new question stops it", async () => {
