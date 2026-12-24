@@ -5,8 +5,19 @@ describe("formulas as text", () => {
   it("leaves the app in the form Markdown editors read", () => {
     expect(dollarFormulas("so \\( x^2 \\) and\n\\[\na = b\n\\]\nend")).toBe("so $x^2$ and\n$$\na = b\n$$\nend");
     expect(dollarFormulas("`\\(x\\)` costs $5")).toBe("`\\(x\\)` costs $5");
-    expect(dollarFormulas("```\n\\[x\\]\n``` \\(y\\)")).toBe("```\n\\[x\\]\n``` $y$");
+    expect(dollarFormulas("```\n\\[x\\]\n```\n\\(y\\)")).toBe("```\n\\[x\\]\n```\n$y$");
     expect(dollarFormulas("an open \\( only")).toBe("an open \\( only");
+  });
+
+  it.each([
+    "~~~python\nr\"\\(literal\\)\"\n~~~",
+    "````md\n```\n\\(a\\)\n```\n\\(b\\)\n````",
+    "- in a list:\n  ~~~\n  \\[x\\]\n  ~~~",
+    "~~~\nstill being written \\(x\\)",
+    "``a ` \\(x\\)``",
+  ])("leaves code as it is: %j", (code) => {
+    expect(dollarFormulas(code)).toBe(code);
+    if (!code.includes("still")) expect(dollarFormulas(`${code}\n\n\\(y\\)`)).toBe(`${code}\n\n$y$`);
   });
 
   it.each([

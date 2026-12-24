@@ -1,7 +1,11 @@
 /** Formulas as text (50.0): what is drawn by `remark-math.ts`, for the places that hold the source. */
 
-/** Fenced and inline code, where a delimiter is only a character. */
-const CODE_RE = /(```[\s\S]*?(?:```|$)|`[^`\n]*`)/;
+/**
+ * Code, where a delimiter is only a character: fenced with backticks or tildes
+ * up to a fence as long, or inline; or else a formula, displayed or in a line.
+ */
+const CODE_OR_FORMULA =
+  /(?:^|\n)[ \t>]*(?:(?:[-*+]|\d+[.)])[ \t]+)?(`{3,}|~{3,})[^\n]*(?:\n[\s\S]*?(?:\n[ \t>]*\1[`~]*[ \t]*(?=\n|$)|$)|$)|(`+)(?!`)[^\n]*?[^`\n]\2(?!`)|\\\[([\s\S]+?)\\\]|\\\(((?:[^\n]|\n(?!\s*\n))+?)\\\)/g;
 
 /**
  * `\( \)` and `\[ \]` as `$ $` and `$$ $$`: Markdown editors read the second
@@ -9,16 +13,9 @@ const CODE_RE = /(```[\s\S]*?(?:```|$)|`[^`\n]*`)/;
  */
 export function dollarFormulas(markdown: string): string {
   if (!markdown.includes("\\(") && !markdown.includes("\\[")) return markdown;
-  return markdown
-    .split(CODE_RE)
-    .map((part, i) =>
-      i % 2
-        ? part
-        : part
-            .replace(/\\\[([\s\S]+?)\\\]/g, (_, tex: string) => "$$" + tex + "$$")
-            .replace(/\\\(((?:[^\n]|\n(?!\s*\n))+?)\\\)/g, (_, tex: string) => "$" + tex.trim() + "$"),
-    )
-    .join("");
+  return markdown.replace(CODE_OR_FORMULA, (all: string, _fence, _ticks, wide?: string, inline?: string) =>
+    wide !== undefined ? "$$" + wide + "$$" : inline !== undefined ? "$" + inline.trim() + "$" : all,
+  );
 }
 
 /** Further back than this, an opener is a stray one and not a formula being written. */
