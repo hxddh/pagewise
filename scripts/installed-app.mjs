@@ -117,8 +117,9 @@ export function lightsTilt({ width, height, channels, pixels }) {
     }
     return found.x1 < 0 ? null : found;
   };
-  const [close, zoom] = [box(red), box(green)];
-  if (!close || !zoom || zoom.x0 <= close.x1) return null;
+  const yellow = ([r, g, b]) => r > 215 && g > 160 && b < 110;
+  const [close, minimize, zoom] = [box(red), box(yellow), box(green)];
+  if (!close || !minimize || !zoom || zoom.x0 <= minimize.x1 || minimize.x0 <= close.x1) return null;
   const middle = (close.y0 + close.y1) / 2;
   // The name: what stands out from the header between the buttons and a hundred points on.
   const ground = at(zoom.x1 + 6 * scale, Math.round(middle));
@@ -131,7 +132,10 @@ export function lightsTilt({ width, height, channels, pixels }) {
       bottom = Math.max(bottom, y);
     }
   }
-  return bottom < 0 ? null : (middle - (top + bottom) / 2) / scale;
+  if (bottom < 0) return null;
+  // The one furthest off speaks for all three: the green one stood 8 pt high beside two that were level (51.0).
+  const tilts = [close, minimize, zoom].map((b) => ((b.y0 + b.y1) / 2 - (top + bottom) / 2) / scale);
+  return tilts.reduce((worst, tilt) => (Math.abs(tilt) > Math.abs(worst) ? tilt : worst));
 }
 
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {

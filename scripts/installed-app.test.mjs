@@ -53,16 +53,18 @@ describe("the installed-app check (48.0)", () => {
   });
 
   it("measures the window's buttons against the title (50.0)", () => {
-    const window = (lights) => {
+    const window = (lights, zoom = lights) => {
       const discs = [[255, 95, 87], [254, 188, 46], [40, 200, 64]];
       return decodePng(png(220, 100, (x, y) => {
-        const n = [16, 39, 62].findIndex((c) => Math.hypot(x - c, y - lights) <= 7);
+        const n = [16, 39, 62].findIndex((c) => Math.hypot(x - c, y - (c === 62 ? zoom : lights)) <= 7);
         if (n >= 0) return discs[n];
         return y >= 49 && y <= 60 && x >= 87 && x < 150 && x % 3 ? [29, 29, 31] : [246, 246, 246];
       }));
     };
     expect(lightsTilt(window(46))).toBeCloseTo(-8.5);
     expect(Math.abs(lightsTilt(window(55)))).toBeLessThan(1);
+    // Two level and one not is not level (51.0).
+    expect(lightsTilt(window(55, 47))).toBeLessThan(-7);
     expect(lightsTilt(decodePng(png(120, 95, () => [246, 246, 246])))).toBeNull();
   });
 
