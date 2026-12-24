@@ -3,22 +3,28 @@ import { HoverCard } from "radix-ui";
 import { useI18n } from "../../i18n";
 import { docCache } from "../../lib/doc-cache";
 import { getPageGeometry } from "../../lib/pdf";
+import { pageRuns } from "../../lib/finding-anchors";
+import { passageAt, type JumpSpot } from "../../lib/jump-spot";
 import { cachedPeek, peekKey, renderPeek } from "../../lib/page-peek";
 import { isSafeLink, parseInternalGotoPage } from "../../lib/safe-link";
-import type { DocLink } from "../../lib/types";
-import { pdfRectToBox, type HighlightBox } from "./search-highlight";
+import type { DocLink, LoadedDocument } from "../../lib/types";
+import { refTargets, writtenRefs } from "../../document/written-refs";
+import { boxesForRange, joinRuns, pdfRectToBox, type HighlightBox } from "./search-highlight";
 
 interface LinkLayerProps {
-  path: string;
+  /** The document whose links, and written-out references, this layer draws for `page`. */
+  doc: LoadedDocument;
   page: number;
-  /** Every link in the document; this layer draws the ones on `page`. */
-  links: DocLink[];
-  onActivate: (url: string) => void;
+  /** A link out of the document. */
+  onOpen: (url: string) => void;
+  /** A place in this one. */
+  onJump: (spot: JumpSpot) => void;
 }
 
 interface PlacedLink {
-  url: string;
-  targetPage: number | null;
+  /** Set for a link out of the document; one inside it has a `spot`. */
+  url?: string;
+  spot: JumpSpot | null;
   label: string;
   box: HighlightBox;
 }
@@ -59,17 +65,51 @@ function summarizeTargetPage(path: string, targetPage: number): { heading: strin
  * useful thing available. The line the link sits on names it the way the page
  * does; the URL still follows, since where a link goes is worth hearing.
  */
-function linkLabel(context: string, url: string): string {
+function linkLabel(context: string, where: string): string {
   const trimmed = context.trim();
-  const internalPage = parseInternalGotoPage(url);
-  if (internalPage !== null) {
-    return trimmed ? `${trimmed} — p. ${internalPage}` : `p. ${internalPage}`;
-  }
-  return trimmed ? `${trimmed} — ${url}` : url;
+  return trimmed ? `${trimmed} — ${where}` : where;
 }
 
-export function LinkLayer({ path, page, links, onActivate }: LinkLayerProps) {
+function spotOf(link: DocLink): JumpSpot | null {
+  const page = parseInternalGotoPage(link.url);
+  return page === null ? null : { page, ...(link.target ? { at: link.target } : {}) };
+}
+
+const overlaps = (a: HighlightBox, b: HighlightBox) =>
+  a.left < b.left + b.width && b.left < a.left + a.width && a.top < b.top + b.height && b.top < a.top + a.height;
+
+/** Links the document made, and "Section 7" where it only wrote one (51.0). */
+async function placeLinks(doc: LoadedDocument, page: number): Promise<PlacedLink[]> {
+  const { path } = doc;
+  const onPage = (doc.links ?? []).filter((l) => l.page === page && (isSafeLink(l.url) || parseInternalGotoPage(l.url) !== null));
+  const targets = doc.kind === "pdf" && !doc.extracting ? refTargets(doc.pages, doc.outline) : new Map<string, null>();
+  if (onPage.length === 0 && targets.size === 0) return [];
+  const geometry = await getPageGeometry(path, page);
+  const placed = onPage.map((link): PlacedLink => {
+    const spot = spotOf(link);
+    return {
+      ...(spot ? {} : { url: link.url }),
+      spot,
+      label: linkLabel(link.context, spot ? `p. ${spot.page}` : link.url),
+      box: pdfRectToBox(link.rect, geometry),
+    };
+  });
+  if (targets.size === 0) return placed;
+  const { items } = await pageRuns(path, page);
+  const runs = joinRuns(items);
+  const linked = placed.map((l) => l.box);
+  for (const ref of writtenRefs(runs.joined, page, targets)) {
+    const label = linkLabel(runs.joined.slice(ref.from, ref.to).replace(/\s+/g, " "), `p. ${ref.spot.page}`);
+    for (const box of boxesForRange(items, runs, ref.from, ref.to, geometry)) {
+      if (!linked.some((l) => overlaps(box, l))) placed.push({ spot: ref.spot, label, box });
+    }
+  }
+  return placed;
+}
+
+export function LinkLayer({ doc, page, onOpen, onJump }: LinkLayerProps) {
   const { t } = useI18n();
+  const { path } = doc;
   const [placed, setPlaced] = useState<PlacedLink[]>([]);
   // The one card open on this page (Radix's HoverCard places, delays and dismisses it, v35).
   const [peek, setPeek] = useState<LinkPeekState | null>(null);
@@ -84,71 +124,62 @@ export function LinkLayer({ path, page, links, onActivate }: LinkLayerProps) {
   );
 
   useEffect(() => {
-    const onPage = links.filter(
-      (l) => l.page === page && (isSafeLink(l.url) || parseInternalGotoPage(l.url) !== null),
-    );
-    if (onPage.length === 0) {
-      setPlaced([]);
-      return;
-    }
     let cancelled = false;
-    void (async () => {
-      try {
-        const geometry = await getPageGeometry(path, page);
-        if (cancelled) return;
-        setPlaced(
-          onPage.map((link) => ({
-            url: link.url,
-            targetPage: parseInternalGotoPage(link.url),
-            label: linkLabel(link.context, link.url),
-            box: pdfRectToBox(link.rect, geometry),
-          })),
-        );
-      } catch {
-        // The page still reads fine without clickable links.
+    placeLinks(doc, page).then(
+      (next) => {
+        if (!cancelled) setPlaced((prev) => (prev.length === 0 && next.length === 0 ? prev : next));
+      },
+      // The page still reads fine without clickable links.
+      () => {
         if (!cancelled) setPlaced([]);
-      }
-    })();
+      },
+    );
     return () => {
       cancelled = true;
     };
-  }, [path, page, links]);
+  }, [doc, page]);
 
   if (placed.length === 0) return null;
 
-  /** A link that turns to another page of this document: the ones worth a card. */
-  const peekTarget = (link: PlacedLink): number | null => {
-    const total = docCache.get(path)?.totalPages ?? 0;
-    const target = link.targetPage;
-    return target === null || target === page || target < 1 || (total > 0 && target > total) ? null : target;
+  /** A link worth a card: to another page, or to a named place on this one. */
+  const peekTarget = ({ spot }: PlacedLink): JumpSpot | null => {
+    if (!spot || (doc.totalPages > 0 && spot.page > doc.totalPages)) return null;
+    return spot.page === page && !spot.at && !spot.title ? null : spot;
   };
 
-  const onPeekChange = (key: string, targetPage: number, open: boolean) => {
+  const closePeek = (key: string) => {
     thumbAbortRef.current?.abort();
     thumbAbortRef.current = null;
-    if (!open) {
-      setPeek((cur) => (cur?.key === key ? null : cur));
-      return;
-    }
-    const stamp = docCache.get(path)?.stamp ?? "";
-    const cachedThumb = cachedPeek(peekKey(path, stamp, targetPage));
-    setPeek({ key, targetPage, ...summarizeTargetPage(path, targetPage), thumbUrl: cachedThumb });
-    if (cachedThumb) return;
+    setPeek((cur) => (cur?.key === key ? null : cur));
+  };
+
+  const openPeek = async (key: string, spot: JumpSpot) => {
+    thumbAbortRef.current?.abort();
     const controller = new AbortController();
     thumbAbortRef.current = controller;
-    void renderPeek(path, stamp, targetPage, undefined, controller.signal)
-      .then((blobUrl) => {
-        if (blobUrl && !controller.signal.aborted) {
-          setPeek((cur) => (cur?.key === key ? { ...cur, thumbUrl: blobUrl } : cur));
-        }
-      })
-      .catch(() => {});
+    const { signal } = controller;
+    // The passage the link names when it names one, else what its page is about.
+    const passage = await passageAt(path, spot);
+    if (signal.aborted) return;
+    const { heading, snippet } = passage ?? summarizeTargetPage(path, spot.page);
+    const region = passage?.region;
+    const stamp = docCache.get(path)?.stamp ?? "";
+    const thumbUrl = cachedPeek(peekKey(path, stamp, spot.page, region));
+    setPeek({ key, targetPage: spot.page, heading, snippet, thumbUrl });
+    if (thumbUrl) return;
+    const drawn = await renderPeek(path, stamp, spot.page, region, signal).catch(() => null);
+    if (drawn && !signal.aborted) setPeek((cur) => (cur?.key === key ? { ...cur, thumbUrl: drawn } : cur));
+  };
+
+  const activate = (link: PlacedLink) => {
+    if (link.spot) onJump(link.spot);
+    else if (link.url) onOpen(link.url);
   };
 
   return (
     <div className="pdf-link-layer">
       {placed.map((link, i) => {
-        const key = `${link.url}-${i}`;
+        const key = `${link.url ?? link.label}-${i}`;
         const target = peekTarget(link);
         const hit = (
           // raw-button: a hit area positioned over the page at the link's own PDF coordinates
@@ -168,8 +199,8 @@ export function LinkLayer({ path, page, links, onActivate }: LinkLayerProps) {
               // The text layer sits under this and owns selection; a click meant
               // for the link should not also start one.
               e.stopPropagation();
-              onPeekChange(key, target ?? 0, false);
-              onActivate(link.url);
+              closePeek(key);
+              activate(link);
             }}
           />
         );
@@ -179,7 +210,7 @@ export function LinkLayer({ path, page, links, onActivate }: LinkLayerProps) {
           <HoverCard.Root
             key={key}
             open={!!shown}
-            onOpenChange={(open) => onPeekChange(key, target, open)}
+            onOpenChange={(open) => (open ? void openPeek(key, target) : closePeek(key))}
             openDelay={PEEK_DELAY_MS}
             closeDelay={PEEK_HIDE_GRACE_MS}
           >
@@ -190,15 +221,15 @@ export function LinkLayer({ path, page, links, onActivate }: LinkLayerProps) {
                 <button
                   type="button"
                   className="anchored-popover cite-popover cite-hover-card link-peek-card"
-                  aria-label={t("preview.pageTitle", { page: target })}
+                  aria-label={t("preview.pageTitle", { page: target.page })}
                   onClick={(e) => {
                     e.stopPropagation();
-                    onPeekChange(key, target, false);
-                    onActivate(link.url);
+                    closePeek(key);
+                    activate(link);
                   }}
                 >
                   <span className="link-peek-head">
-                    <span className="link-peek-page">{t("preview.pageTitle", { page: target })}</span>
+                    <span className="link-peek-page">{t("preview.pageTitle", { page: target.page })}</span>
                     {shown?.heading && <span className="link-peek-title">{shown.heading}</span>}
                   </span>
                   {shown?.thumbUrl && (

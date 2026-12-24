@@ -207,6 +207,8 @@
    * Every one of them now has a name.
    */
   --z-page-text: 1;
+  /* Over the words it is made of, or they take the pointer (51.0). */
+  --z-page-link: 2;
   --z-chat-loading: 2;
   --z-page-badge: 4;
   --z-region: 5;

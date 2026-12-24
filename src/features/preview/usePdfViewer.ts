@@ -266,9 +266,10 @@ export function usePdfViewer({
   }, []);
 
   const recordJumpFromCurrent = useCallback(
-    (targetPage: number) => {
+    (targetPage: number, toPlace = false) => {
       const clamped = Math.min(totalRef.current, Math.max(1, targetPage));
-      if (clamped === pageRef.current) return;
+      // A jump to a place counts within a page too (51.0): the way back is to where they were on it.
+      if (clamped === pageRef.current && !toPlace) return;
       const cur = readCurrentPlace();
       const prevTop = backStackRef.current[backStackRef.current.length - 1];
       if (!prevTop || prevTop.page !== cur.page) {

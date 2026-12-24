@@ -122,16 +122,31 @@ export interface HighlightOccurrence {
   occurrence: number;
 }
 
+/** Roughly how wide a character is set, an em being 1: a run says only how wide all of it is. */
+function advance(ch: string): number {
+  if (/[\u1100-\u11ff\u2e80-\u9fff\uac00-\ud7af\uf900-\ufaff\uff00-\uff60]/.test(ch)) return 1;
+  if (/[\sfijlrtI.,;:'!|()[\]]/.test(ch)) return 0.3;
+  return /[mwA-Z]/.test(ch) ? 0.7 : 0.5;
+}
+
+function widthOf(text: string, end: number): number {
+  let sum = 0;
+  for (let i = 0; i < Math.min(end, text.length); i += 1) sum += advance(text[i]!);
+  return sum;
+}
+
 function subRectForSlice(
   rect: { x: number; y: number; width: number; height: number },
   start: number,
   end: number,
-  total: number,
+  text: string,
   geometry?: PageGeometry,
 ): { x: number; y: number; width: number; height: number } {
-  if (total <= 0 || (start <= 0 && end >= total)) return rect;
-  const f0 = Math.max(0, Math.min(1, start / total));
-  const f1 = Math.max(f0, Math.min(1, end / total));
+  const total = widthOf(text, text.length);
+  if (total <= 0 || (start <= 0 && end >= text.length)) return rect;
+  // By width, not by count (51.0): in "10.2 乙方未按第七条", counting put the box two characters to the right.
+  const f0 = widthOf(text, Math.max(0, start)) / total;
+  const f1 = widthOf(text, end) / total;
   if (rect.height > rect.width * 1.5) {
     const span = Math.max(rect.width * 0.4, (f1 - f0) * rect.height);
     // A run reads from its top, unless the page is turned so that its bottom is on the reader's left (/Rotate 90).
@@ -153,6 +168,33 @@ function subRectForSlice(
   };
 }
 
+/** The page's runs as one text, a line each, and where each starts in it. */
+export function joinRuns(items: readonly TextItemRect[]): { texts: string[]; starts: number[]; joined: string } {
+  const texts = items.map((item) => item.text.normalize("NFC"));
+  const starts: number[] = [];
+  let joined = "";
+  for (const t of texts) {
+    starts.push(joined.length);
+    joined += `${t}\n`;
+  }
+  return { texts, starts, joined };
+}
+
+/** A box on each run that `[from, to)` of the joined text touches. */
+export function boxesForRange(
+  items: readonly TextItemRect[],
+  { texts, starts }: { texts: readonly string[]; starts: readonly number[] },
+  from: number,
+  to: number,
+  geometry: PageGeometry,
+): HighlightBox[] {
+  return items.flatMap((item, i) => {
+    const [s0, s1] = [Math.max(from, starts[i]!), Math.min(to, starts[i]! + texts[i]!.length)];
+    if (s0 >= s1) return [];
+    return [pdfRectToBox(subRectForSlice(item.rect, s0 - starts[i]!, s1 - starts[i]!, texts[i]!, geometry), geometry)];
+  });
+}
+
 /** Occurrence-level boxes for `query` on one page, numbered as the search's hits so Enter / ⌘G step to each. */
 export function highlightOccurrences(
   items: TextItemRect[],
@@ -165,24 +207,15 @@ export function highlightOccurrences(
   // Matched as the search matches (v31.2): over the page's runs as one text, whitespace, line wraps and
   // hyphenation folded, so occurrence N here is hit N in the list, across lines too.
   const out: HighlightOccurrence[] = [];
-  const texts = items.map((item) => item.text.normalize("NFC"));
-  const starts: number[] = [];
-  let joined = "";
-  for (const t of texts) {
-    starts.push(joined.length);
-    joined += `${t}\n`;
-  }
-  const { folded, map } = foldWithMap(joined);
+  const runs = joinRuns(items);
+  const { folded, map } = foldWithMap(runs.joined);
   const target = foldWithMap(query.trim().normalize("NFC")).folded.trim();
   let occ = 0;
   for (let at = folded.indexOf(target); at >= 0 && target && occ < MAX_OCCURRENCES; at = folded.indexOf(target, at + Math.max(1, target.length))) {
     const [from, to] = [map[at]!, map[at + target.length - 1]! + 1];
-    items.forEach((item, i) => {
-      const [s0, s1] = [Math.max(from, starts[i]!), Math.min(to, starts[i]! + texts[i]!.length)];
-      if (s0 >= s1) return;
-      const sub = subRectForSlice(item.rect, s0 - starts[i]!, s1 - starts[i]!, texts[i]!.length, geometry);
+    boxesForRange(items, runs, from, to, geometry).forEach((box) => {
       // Past the cap boxes are not drawn, but each occurrence keeps its first box to step and scroll to.
-      if (out.length < MAX_BOXES || !out.some((o) => o.occurrence === occ)) out.push({ box: pdfRectToBox(sub, geometry), occurrence: occ });
+      if (out.length < MAX_BOXES || !out.some((o) => o.occurrence === occ)) out.push({ box, occurrence: occ });
     });
     occ += 1;
   }

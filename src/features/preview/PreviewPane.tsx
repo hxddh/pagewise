@@ -50,7 +50,8 @@ import { activeFindings, getFindings } from "../../lib/finding-store";
 import { placeFinding } from "../../lib/finding-anchors";
 import { getPageGeometry } from "../../lib/pdf";
 import { clientRectToPageRect } from "./selection-quote";
-import { displayUrl, parseInternalGotoPage } from "../../lib/safe-link";
+import { displayUrl } from "../../lib/safe-link";
+import { spotTop, type JumpSpot } from "../../lib/jump-spot";
 import type { LoadedDocument, PdfRect } from "../../lib/types";
 import { Button } from "../../components/ui/Button";
 import { PreviewToolbar } from "../../components/PreviewToolbar";
@@ -287,6 +288,26 @@ function PreviewPaneInner({
       onPageChange(target);
     },
     [viewer, onPageChange],
+  );
+
+  // To a place on a page, not only the page (51.0). Finding it takes a moment; a jump asked for
+  // meanwhile wins, and a place that cannot be found is the page's top, as it always was.
+  const jumpToSpot = useCallback(
+    async (spot: JumpSpot) => {
+      targetNonceRef.current += 1;
+      const nonce = targetNonceRef.current;
+      const target = Math.max(1, Math.min(doc.kind === "pdf" ? doc.totalPages : 1, spot.page));
+      const topFraction = target === spot.page ? await spotTop(doc.path, spot) : null;
+      if (nonce !== targetNonceRef.current) return;
+      if (topFraction === null) {
+        jumpWithHistory(target);
+        return;
+      }
+      viewer.recordJumpFromCurrent(target, true);
+      setScrollTarget({ page: target, topFraction, heightFraction: 0.05, nonce, exact: true });
+      onPageChange(target);
+    },
+    [doc, jumpWithHistory, viewer, onPageChange],
   );
 
   useEffect(() => {
@@ -719,26 +740,19 @@ function PreviewPaneInner({
     if (askSel) setPendingRegion(null);
   }, [askSel]);
 
-  const handleLinkActivate = useCallback(
-    (url: string) => {
-      const gotoTarget = parseInternalGotoPage(url);
-      if (gotoTarget !== null) {
-        const clamped = Math.max(1, Math.min(doc.kind === "pdf" ? doc.totalPages : 1, gotoTarget));
-        const previousPage = page;
-        jumpWithHistory(clamped);
-        if (clamped !== previousPage) {
-          showToast(t("toast.jumpedToPage", { page: clamped }), "default", {
-            label: t("toast.backToPage", { page: previousPage }),
-            onClick: () => {
-              if (!viewer.goBack()) onPageChange(previousPage);
-            },
-          });
-        }
-        return;
-      }
-      setPendingLink(url);
+  const handleLinkJump = useCallback(
+    (spot: JumpSpot) => {
+      const previousPage = page;
+      void jumpToSpot(spot);
+      if (spot.page === previousPage) return;
+      showToast(t("toast.jumpedToPage", { page: spot.page }), "default", {
+        label: t("toast.backToPage", { page: previousPage }),
+        onClick: () => {
+          if (!viewer.goBack()) onPageChange(previousPage);
+        },
+      });
     },
-    [doc, page, jumpWithHistory, viewer, onPageChange, showToast, t],
+    [page, jumpToSpot, viewer, onPageChange, showToast, t],
   );
 
   // A page with no text of its own indexes itself, and on a scan that is a billed vision call: an
@@ -922,14 +936,7 @@ function PreviewPaneInner({
           selectedId={selectedFindingId}
           onSelect={(id) => onSelectFinding?.(id)}
         />
-        {doc.links && doc.links.length > 0 && (
-          <LinkLayer
-            path={doc.path}
-            page={slotPage}
-            links={doc.links}
-            onActivate={handleLinkActivate}
-          />
-        )}
+        {doc.kind === "pdf" && <LinkLayer doc={doc} page={slotPage} onOpen={setPendingLink} onJump={handleLinkJump} />}
         {doc.annotations && doc.annotations.length > 0 && (
           <AnnotationLayer
             path={doc.path}
@@ -959,7 +966,7 @@ function PreviewPaneInner({
       onSelectFinding,
       onSelectMark,
       onAskAboutSelection,
-      handleLinkActivate,
+      handleLinkJump,
       handleSearchFocusBox,
       showToast,
       t,
@@ -1244,8 +1251,8 @@ function PreviewPaneInner({
                     />
                   ) : null
                 }
-                onPageSelect={(target) => {
-                  jumpWithHistory(target);
+                onSelect={(heading) => {
+                  void jumpToSpot(heading);
                   viewer.focusPreview();
                 }}
               />

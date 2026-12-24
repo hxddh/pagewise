@@ -23,7 +23,7 @@ interface OutlineSidebarProps {
   panelId?: string;
   /** Under the tree, outside it: the tables and definitions groups (47.0). */
   footer?: React.ReactNode;
-  onPageSelect: (page: number) => void;
+  onSelect: (heading: DocHeading) => void;
 }
 
 /**
@@ -48,12 +48,15 @@ export const OutlineSidebar = memo(function OutlineSidebar({
   tabs,
   panelId,
   footer,
-  onPageSelect,
+  onSelect,
 }: OutlineSidebarProps) {
   const { t } = useI18n();
   const listRef = useRef<HTMLElement>(null);
   const activeRef = useRef<HTMLButtonElement>(null);
-  const active = activeHeadingIndex(outline, currentPage);
+  // Several sections can start on a page; the one the reader chose is where they are, while they stay on it.
+  const [chosen, setChosen] = useState<DocHeading | null>(null);
+  const chosenAt = chosen?.page === currentPage ? outline.findIndex((h) => h.page === chosen.page && h.title === chosen.title) : -1;
+  const active = chosenAt >= 0 ? chosenAt : activeHeadingIndex(outline, currentPage);
   const tree = useMemo(() => outlineTree(outline), [outline]);
   // What the reader opened or closed by hand; everything else follows `active`.
   const [overrides, setOverrides] = useState<ReadonlyMap<number, boolean>>(new Map());
@@ -270,7 +273,10 @@ export const OutlineSidebar = memo(function OutlineSidebar({
                   } as CSSProperties
                 }
                 title={`${heading.title} · ${t("preview.pageHit", { page: printed ? `${printed} (${heading.page})` : heading.page })}${summary ? `\n${summary}` : ""}`}
-                onClick={() => onPageSelect(heading.page)}
+                onClick={() => {
+                  setChosen(heading);
+                  onSelect(heading);
+                }}
                 leading={
                   hasChildren ? (
                     <span
