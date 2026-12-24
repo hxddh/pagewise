@@ -23,6 +23,7 @@ Scanned pages are read on your computer by these, loaded from the app's own
 | Component | License | Source |
 |---|---|---|
 | PDF.js (`pdfjs-dist`), with its CMaps, standard fonts, ICC profiles and WebAssembly decoders | Apache License 2.0, © Mozilla Foundation | https://github.com/mozilla/pdf.js |
+| Temml, which turns LaTeX in answers into MathML; part of its style sheet is in `src/styles/formula.css` | MIT, © Ron Kok; it derives from KaTeX, MIT, © Khan Academy and other contributors | https://github.com/ronkok/Temml |
 | pdf-inspector | MIT | https://github.com/firecrawl/pdf-inspector |
 | lopdf | MIT | https://github.com/J-F-Liu/lopdf |
 

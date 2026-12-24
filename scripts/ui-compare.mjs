@@ -38,7 +38,7 @@ const LOCALES = {
     ask: "What does the filter keep in memory?",
     find: "cache",
     answer:
-      "The filter keeps a **fixed-size sketch**, so its memory does not grow with the cache〔p1 \"cache\"〕.\n\n### What that means\n\n- It admits an object only when it expects a second request.\n- The paper does not report this for the largest trace〔p2 \"no such words in the paper\"〕.\n\n| Trace | Miss ratio |\n|---|---:|\n| WEB | 35.4 |\n| CDN | 44.6 |",
+      "The filter keeps a **fixed-size sketch**, so its memory does not grow with the cache〔p1 \"cache\"〕. It samples at \\(\\rho = \\frac{1}{64}\\):\n\n\\[m = \\sum_{i=1}^{32} 64 \\times 4 = 8192\\]\n\n### What that means\n\n- It admits an object only when it expects a second request.\n- The paper does not report this for the largest trace〔p2 \"no such words in the paper\"〕.\n\n| Trace | Miss ratio |\n|---|---:|\n| WEB | 35.4 |\n| CDN | 44.6 |",
   },
   "zh-CN": {
     pdf: "eval/corpus/contract-zh.pdf",
@@ -46,7 +46,7 @@ const LOCALES = {
     ask: "付款方式和违约责任是什么？",
     find: "违约金",
     answer:
-      "合同价款分**三期**支付：\n\n| 期次 | 条件 | 比例 |\n|---|---|---:|\n| 第一期 | 合同生效后三十日内 | 30% |\n| 第二期 | 最终验收合格后三十日内 | 60% |\n\n### 违约责任\n\n- 甲方逾期付款，按逾期金额的万分之三支付违约金〔p3 \"按逾期金额的万分之三向乙方支付违约金\"〕。\n- 原文没有约定这一条〔p2 \"合同里没有的一句话\"〕。",
+      "合同价款分**三期**支付，第二期为 \\(4{,}368{,}000 \\times 60\\% = 2{,}620{,}800\\) 元：\n\n| 期次 | 条件 | 比例 |\n|---|---|---:|\n| 第一期 | 合同生效后三十日内 | 30% |\n| 第二期 | 最终验收合格后三十日内 | 60% |\n\n### 违约责任\n\n- 甲方逾期付款，按逾期金额的万分之三支付违约金〔p3 \"按逾期金额的万分之三向乙方支付违约金\"〕。\n- 原文没有约定这一条〔p2 \"合同里没有的一句话\"〕。",
   },
 };
 const THEMES = ["light", "dark"];

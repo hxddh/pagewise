@@ -17,7 +17,12 @@ export default defineConfig(async () => ({
   // latest-value ref written during render silently cost PageSlot, PageScroller
   // and usePdfViewer their memoization. Recoverable diagnostics now surface as
   // build warnings, so the next one is seen when it is written, not in an audit.
-  plugins: [react({ compiler: { reportDiagnostics: true } })],
+  plugins: [
+    {
+      // Temml's fallback for its warnings is a reference to `console.error`, which `dropConsole` (calls only) leaves (50.0).
+      name: "quiet-temml",
+      transform: (code: string, id: string) => (id.includes("/temml/") ? code.replace("|| console.error;", "|| (() => {});") : null),
+    },react({ compiler: { reportDiagnostics: true } })],
 
   build: {
     // The floor is the oldest engine any shipped bundle can run in, and it is

@@ -1,4 +1,5 @@
 // @vitest-environment jsdom
+import { readFileSync } from "node:fs";
 import { cleanup, render, waitFor } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { Markdown, PageRefContext } from "./Markdown";
@@ -98,5 +99,17 @@ describe("formulas in the page (50.0)", () => {
     expect([...container.querySelectorAll(".md-math code")].map((c) => c.textContent)).toContain("\\frac{a}{");
     expect(container.querySelector("a, [href]")).toBeNull();
     expect(container.textContent).toContain("for $5");
+  });
+
+  it("leaves no LaTeX source in any recorded answer", async () => {
+    const answers = ["47.1.0", "48.0.0"].flatMap((v) =>
+      readFileSync(`eval/baselines/${v}-qwen2.5_7b.jsonl`, "utf8").trim().split("\n").map((l) => String((JSON.parse(l) as { answer?: string }).answer ?? "")),
+    );
+    expect(answers.filter((a) => /\\[([]/.test(a)).length).toBeGreaterThan(0);
+    const { container } = render(<>{answers.map((a, i) => <Markdown key={i}>{a}</Markdown>)}</>);
+    await waitFor(() => expect(container.querySelectorAll(".md-math code")).toHaveLength(0));
+    expect(container.querySelectorAll(".md-math math").length).toBeGreaterThan(0);
+    // MathML keeps its source in an attribute, never in what is read.
+    expect(container.textContent).not.toMatch(/\\(?:[()[\]]|frac|rho|times|text)/);
   });
 });
