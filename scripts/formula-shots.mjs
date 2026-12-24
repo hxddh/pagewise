@@ -61,7 +61,7 @@ try {
     await page.locator("textarea").first().fill("How is the rate defined?");
     await page.keyboard.press("Enter");
     await page.waitForTimeout(1500);
-    await page.keyboard.press("Control+Backslash");
+    await page.keyboard.press("ControlOrMeta+Backslash");
     await page.locator(".message-assistant-footer").first().waitFor();
     await page.locator(".md-math math").first().waitFor();
     await page.waitForTimeout(500);
