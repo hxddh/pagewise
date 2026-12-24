@@ -9,11 +9,19 @@ describe("formulas as text", () => {
     expect(dollarFormulas("an open \\( only")).toBe("an open \\( only");
   });
 
+  it("converts inside lists, quotes and tables, and across lines", () => {
+    expect(dollarFormulas("- a \\(x\\)\n\n> \\[\n> y\n> \\]\n\n| a |\n|---|\n| \\(z\\) |")).toBe(
+      "- a $x$\n\n> $$\n> y\n> $$\n\n| a |\n|---|\n| $z$ |",
+    );
+  });
+
   it.each([
     "~~~python\nr\"\\(literal\\)\"\n~~~",
     "````md\n```\n\\(a\\)\n```\n\\(b\\)\n````",
     "- in a list:\n  ~~~\n  \\[x\\]\n  ~~~",
     "~~~\nstill being written \\(x\\)",
+    "    pattern = r\"\\(literal\\)\"",
+    "`over two\nlines \\(x\\)`",
     "``a ` \\(x\\)``",
   ])("leaves code as it is: %j", (code) => {
     expect(dollarFormulas(code)).toBe(code);

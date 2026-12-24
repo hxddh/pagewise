@@ -1,21 +1,35 @@
+import remarkGfm from "remark-gfm";
+import remarkParse from "remark-parse";
+import { unified } from "unified";
+import { remarkMath } from "./remark-math";
+
+type Position = { start: { offset?: number }; end: { offset?: number } };
+
 /** Formulas as text (50.0): what is drawn by `remark-math.ts`, for the places that hold the source. */
 
-/**
- * Code, where a delimiter is only a character: fenced with backticks or tildes
- * up to a fence as long, or inline; or else a formula, displayed or in a line.
- */
-const CODE_OR_FORMULA =
-  /(?:^|\n)[ \t>]*(?:(?:[-*+]|\d+[.)])[ \t]+)?(`{3,}|~{3,})[^\n]*(?:\n[\s\S]*?(?:\n[ \t>]*\1[`~]*[ \t]*(?=\n|$)|$)|$)|(`+)(?!`)[^\n]*?[^`\n]\2(?!`)|\\\[([\s\S]+?)\\\]|\\\(((?:[^\n]|\n(?!\s*\n))+?)\\\)/g;
+const parser = unified().use(remarkParse).use(remarkGfm).use(remarkMath);
 
 /**
  * `\( \)` and `\[ \]` as `$ $` and `$$ $$`: Markdown editors read the second
  * pair, few the first, and models write either. For what leaves the app.
+ * Read by the parser that draws the answer, so what is changed is what was
+ * drawn as a formula, and code of any kind is left alone.
  */
 export function dollarFormulas(markdown: string): string {
   if (!markdown.includes("\\(") && !markdown.includes("\\[")) return markdown;
-  return markdown.replace(CODE_OR_FORMULA, (all: string, _fence, _ticks, wide?: string, inline?: string) =>
-    wide !== undefined ? "$$" + wide + "$$" : inline !== undefined ? "$" + inline.trim() + "$" : all,
-  );
+  let out = "";
+  let done = 0;
+  const walk = (node: { type: string; position?: Position; children?: unknown[] }): void => {
+    const [from, to] = [node.position?.start.offset, node.position?.end.offset];
+    if (node.type === "math" && from !== undefined && to !== undefined && markdown[from] === "\\") {
+      const body = markdown.slice(from + 2, to - 2);
+      out += markdown.slice(done, from) + (markdown[from + 1] === "[" ? "$$" + body + "$$" : "$" + body.trim() + "$");
+      done = to;
+    }
+    for (const child of node.children ?? []) walk(child as typeof node);
+  };
+  walk(parser.parse(markdown));
+  return out + markdown.slice(done);
 }
 
 /** Further back than this, an opener is a stray one and not a formula being written. */
