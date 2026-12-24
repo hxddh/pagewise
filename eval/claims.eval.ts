@@ -18,6 +18,7 @@ import { describe, expect, it } from "vitest";
 import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { evaluateClaimAgainstPassage } from "../src/lib/citation-check";
+import { quoteFor } from "./claims-quote";
 
 interface Entry {
   domain: string;
@@ -25,23 +26,6 @@ interface Entry {
   passage: string;
   ok: string[];
   bad: Array<{ claim: string; why: string }>;
-}
-
-/**
- * The words an answer would quote for this claim: the passage's sentence that
- * shares most with it (a table, or a claim in another language, is quoted whole).
- */
-function quoteFor(claim: string, passage: string): string {
-  if (passage.includes("|")) return passage;
-  const parts = (t: string) => new Set(t.toLowerCase().match(/\d[\d,.]*\d|\d|[a-z]{4,}|[\u4e00-\u9fff]{2}/g) ?? []);
-  const mine = parts(claim);
-  let best = passage;
-  let most = 0;
-  for (const sentence of passage.split(/(?<=[。；])|(?<=[.;])\s+(?=[A-Z])/)) {
-    const shared = [...parts(sentence)].filter((w) => mine.has(w)).length;
-    if (shared > most) [best, most] = [sentence.trim(), shared];
-  }
-  return best;
 }
 
 /**

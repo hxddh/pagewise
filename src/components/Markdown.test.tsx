@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { cleanup, render } from "@testing-library/react";
+import { cleanup, render, waitFor } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { Markdown, PageRefContext } from "./Markdown";
 
@@ -87,5 +87,16 @@ describe("the not-in-the-document mark (v44)", () => {
     expect(mark?.tagName).toBe("SPAN");
     expect(container.textContent).not.toContain("〔");
     expect(container.textContent).toContain("It does set a notice period.");
+  });
+});
+
+describe("formulas in the page (50.0)", () => {
+  it("sets LaTeX as MathML, keeps what it cannot read as source, and refuses links in it", async () => {
+    const { container } = render(<Markdown>{"rate \\(\\rho = 1/64\\), $$\\frac{a}{$$ and $\\href{https://x.test}{y_1}$, for $5"}</Markdown>);
+    await waitFor(() => expect(container.querySelectorAll(".md-math math").length).toBeGreaterThan(0));
+    expect(container.querySelector(".md-math")?.textContent).toContain("ρ");
+    expect([...container.querySelectorAll(".md-math code")].map((c) => c.textContent)).toContain("\\frac{a}{");
+    expect(container.querySelector("a, [href]")).toBeNull();
+    expect(container.textContent).toContain("for $5");
   });
 });

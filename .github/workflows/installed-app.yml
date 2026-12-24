@@ -128,6 +128,7 @@ jobs:
           sleep 3
           open -a /Applications/PageWise.app fixture.pdf --args -AppleLanguages '(zh-Hans)' -AppleLocale zh_CN
           look shots/document-zh.png
+          node scripts/installed-app.mjs lights shots/document.png
 
       - name: Install and open (Windows)
         if: runner.os == 'Windows'

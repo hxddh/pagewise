@@ -46,4 +46,19 @@ describe("command palette keyboard order", () => {
       expect(selected, `after ${step} ArrowDown`).toBe(step);
     }
   });
+
+  it("is not moved by a pointer that only rests where a row appears (50.0)", () => {
+    const commands = ["one", "two", "three"].map((id) => ({ id, label: id, section: "view", run: () => {} }));
+    render(<CommandPalette open commands={commands as never} onClose={() => {}} />);
+    const rows = () => screen.getAllByRole("option");
+    const selected = () => rows().findIndex((el) => el.getAttribute("aria-selected") === "true");
+    fireEvent.mouseEnter(rows()[2]!, { clientX: 50, clientY: 90 });
+    fireEvent.mouseMove(rows()[2]!, { clientX: 50, clientY: 90 });
+    expect(selected()).toBe(0);
+    // Scrolled under the resting pointer.
+    fireEvent.mouseMove(rows()[1]!, { clientX: 50, clientY: 90 });
+    expect(selected()).toBe(0);
+    fireEvent.mouseMove(rows()[1]!, { clientX: 51, clientY: 90 });
+    expect(selected()).toBe(1);
+  });
 });

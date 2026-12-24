@@ -3,6 +3,7 @@ import {
   memo,
   useContext,
   useMemo,
+  type ClipboardEvent as ReactClipboardEvent,
   type CSSProperties,
   type HTMLAttributes,
   type ReactNode,
@@ -21,6 +22,9 @@ import {
   NOT_IN_DOCUMENT_CLASS,
   type CitationLink,
 } from "../lib/remark-citations";
+import { copyWithFormulas, hideOpenFormula, openFormulaAt } from "../lib/formula-text";
+import { MATH_CLASS, remarkMath } from "../lib/remark-math";
+import { Formula } from "./Formula";
 import { useI18n } from "../i18n";
 import { hideOpenCitation } from "../lib/citations";
 import { cachedCitationCheck, withClaim } from "../lib/citation-check";
@@ -57,8 +61,8 @@ const SAFE_IMG_SCHEMES = ["asset:", "data:"];
 
 // Citations before page references: a marker becomes a link first, and
 // `remarkPageRefs` leaves links alone.
-const remarkPlugins = [remarkGfm, remarkCitations, remarkPageRefs];
-const fastTailPlugins = [remarkCitations, remarkPageRefs];
+const remarkPlugins = [remarkGfm, remarkMath, remarkCitations, remarkPageRefs];
+const fastTailPlugins = [remarkMath, remarkCitations, remarkPageRefs];
 const GFM_SYNTAX_RE = /[|~^[\]]|https?:|www\./i;
 
 /**
@@ -176,8 +180,11 @@ function CiteClaimSpan({
   className,
   node: _node,
   "data-cites": cites,
+  "data-tex": tex,
+  "data-display": display,
   ...rest
-}: HTMLAttributes<HTMLSpanElement> & { node?: unknown; "data-cites"?: string }) {
+}: HTMLAttributes<HTMLSpanElement> & { node?: unknown; "data-cites"?: string; "data-tex"?: string; "data-display"?: string }) {
+  if (className === MATH_CLASS && tex !== undefined) return <Formula tex={tex} display={display === "true"} />;
   if (typeof className === "string" && className.split(/\s+/).includes(NOT_IN_DOCUMENT_CLASS)) {
     return <NotInDocumentMark className={className} />;
   }
@@ -318,7 +325,8 @@ export function splitStreamingMarkdown(text: string): { stable: string; tail: st
 
     offset += line.length;
     if (i < lines.length - 1) {
-      if (!inFence && line === "" && i > 0 && lines[i - 1] !== "") {
+      // A blank line inside a displayed formula does not end it (50.0).
+      if (!inFence && line === "" && i > 0 && lines[i - 1] !== "" && openFormulaAt(text.slice(Math.max(0, lastSafeSplit), offset)) < 0) {
         lastSafeSplit = offset;
       }
       offset += 1;
@@ -360,25 +368,27 @@ const ParsedTail = memo(function ParsedTail({ text }: { text: string }) {
   );
 });
 
+const copyFormulas = (e: ReactClipboardEvent<HTMLElement>) => copyWithFormulas(e.nativeEvent, e.currentTarget);
+
 function MarkdownInner({ children, live = false }: MarkdownProps) {
   const revealed = useStreamingReveal(children, live);
   const { stable, tail } = useMemo(() => {
     if (!live) return { stable: "", tail: revealed };
     const split = splitStreamingMarkdown(revealed);
-    // Half a citation marker is noise until its closing bracket arrives.
-    return { stable: split.stable, tail: hideOpenCitation(split.tail) };
+    // Half a citation marker, or half a formula, is noise until it closes.
+    return { stable: split.stable, tail: hideOpenFormula(hideOpenCitation(split.tail)) };
   }, [revealed, live]);
 
   if (!live) {
     return (
-      <div className="markdown">
+      <div className="markdown" onCopy={copyFormulas}>
         <ParsedMarkdown text={children} />
       </div>
     );
   }
 
   return (
-    <div className="markdown markdown-streaming">
+    <div className="markdown markdown-streaming" onCopy={copyFormulas}>
       {stable ? <ParsedMarkdown text={stable} /> : null}
       {tail ? (
         <span className="markdown-stream-tail">

@@ -179,11 +179,37 @@ jobs:
   # never tested. Same steps as `rust`, less the Linux system packages (Tauri
   # needs none on these runners). The OCR runtime is fetched for the build
   # (Tauri refuses missing resources) and its tests read it as on Ubuntu.
+  #
+  # macOS machines are scarce (50.0): on 2026-12-23 the queue for one held a
+  # release back for nine hours. A pull request asks for one only when it
+  # changes something that is built there; every commit of main still does, and
+  # nothing is released without it.
+  desktop:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      pull-requests: read
+    outputs:
+      os: ${{ steps.pick.outputs.os }}
+    steps:
+      - id: pick
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PR: ${{ github.event.pull_request.number }}
+        run: |
+          os='["macos-latest","windows-latest"]'
+          # Unread, or read as empty: both platforms.
+          if [ -n "$PR" ] && files=$(gh api --paginate "repos/$GITHUB_REPOSITORY/pulls/$PR/files?per_page=100" --jq '.[].filename') && [ -n "$files" ]; then
+            grep -qE '^(src-tauri/|\.github/workflows/ci\.yml$|scripts/fetch-ocr-runtime\.mjs$)' <<< "$files" || os='["windows-latest"]'
+          fi
+          echo "os=$os" | tee -a "$GITHUB_OUTPUT"
+
   rust-desktop:
+    needs: desktop
     strategy:
       fail-fast: false
       matrix:
-        os: [macos-latest, windows-latest]
+        os: ${{ fromJSON(needs.desktop.outputs.os) }}
     runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
