@@ -1,22 +1,29 @@
 //! Where macOS draws the window's three buttons (51.0). macOS only.
 //!
 //! The system puts them back at its own place when the window is titled, sized,
-//! given a file to stand for, and at other moments of its own. Tauri's own
-//! setting restores them after some of these: from 47.0 to 50.0 the buttons of
-//! an open document stood 8 pt high, whatever position was asked for, and
-//! asking again after the known ones did not help either. So the buttons are
-//! watched instead: whatever moves them, they are put back before it is drawn.
+//! given a file to stand for, and at other moments. Tauri's own setting restores
+//! them after some of these: from 47.0 to 50.0 the buttons of an open document
+//! stood 8 pt high, whatever position was asked for. So the buttons are watched,
+//! and put back once the system is done with them, before the window is drawn.
+//!
+//! Not while it is still at it: a button takes no other position while the
+//! system moves it, which left the last of the three behind, and in the change
+//! to full screen the two undid each other without end (measured on macOS 15.8).
 
 use block2::RcBlock;
 use objc2::rc::{Retained, Weak};
 use objc2::runtime::AnyObject;
 use objc2_app_kit::{
     NSButton, NSView, NSViewFrameDidChangeNotification, NSWindow, NSWindowButton,
-    NSWindowDidUpdateNotification, NSWindowStyleMask,
+    NSWindowDidExitFullScreenNotification, NSWindowWillEnterFullScreenNotification,
 };
-use objc2_foundation::{NSNotification, NSNotificationCenter, NSPoint, NSRect, NSSize};
+use objc2_foundation::{
+    NSNotification, NSNotificationCenter, NSNotificationName, NSOperationQueue, NSPoint, NSRect,
+    NSSize,
+};
 use std::cell::Cell;
 use std::ptr::NonNull;
+use std::rc::Rc;
 
 /// The place, with what this version of macOS says about its own buttons.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -67,12 +74,8 @@ fn title_bar(close: &NSButton) -> Option<Retained<NSView>> {
     unsafe { close.superview()?.superview() }
 }
 
-/// Moves only what is not there already: this runs with every update of the window.
+/// Moves only what is not there already.
 fn put(window: &NSWindow, place: Place) {
-    // Full screen has a title bar of its own, which slides in with the menu bar.
-    if window.styleMask().contains(NSWindowStyleMask::FullScreen) {
-        return;
-    }
     let Some(buttons) = buttons(window) else {
         return;
     };
@@ -108,22 +111,18 @@ pub fn hold(ns_window: usize, x: f64, middle: f64) {
     let place = Place::new(x, middle, all[0].frame(), all[1].frame());
     put(window, place);
 
-    let weak = Weak::from(window);
-    let busy = Cell::new(false);
-    let block = RcBlock::new(move |_: NonNull<NSNotification>| {
-        // Moving them says so as well.
-        if busy.replace(true) {
-            return;
-        }
-        if let Some(window) = weak.load() {
-            put(&window, place);
-        }
-        busy.set(false);
+    let state = Rc::new(State {
+        window: Weak::from(window),
+        place,
+        due: Cell::new(false),
+        full_screen: Cell::new(false),
     });
     let center = NSNotificationCenter::defaultCenter();
-    let watch = |name, object: &AnyObject| {
-        // SAFETY: AppKit posts both of these on the main thread, where the block
-        // was made; it holds the window weakly. The center keeps the observer.
+    let watch = |name: &NSNotificationName, object: &AnyObject, then: fn(&Rc<State>)| {
+        let state = state.clone();
+        let block = RcBlock::new(move |_: NonNull<NSNotification>| then(&state));
+        // SAFETY: AppKit posts these on the main thread, where the block was
+        // made. The center keeps the observer.
         let _ = unsafe {
             center.addObserverForName_object_queue_usingBlock(
                 Some(name),
@@ -133,16 +132,52 @@ pub fn hold(ns_window: usize, x: f64, middle: f64) {
             )
         };
     };
-    // At once when one of them moves, and with the window's updates in case the
-    // system has replaced them (it does around full screen).
     let views = all.iter().map(|b| -> &NSView { b }).chain([&*bar]);
     for view in views {
         view.setPostsFrameChangedNotifications(true);
-        // SAFETY: a constant of AppKit's.
-        watch(unsafe { NSViewFrameDidChangeNotification }, view);
+        // SAFETY: a constant of AppKit's, as the two below.
+        watch(unsafe { NSViewFrameDidChangeNotification }, view, put_soon);
     }
-    // SAFETY: as above.
-    watch(unsafe { NSWindowDidUpdateNotification }, window);
+    watch(
+        unsafe { NSWindowWillEnterFullScreenNotification },
+        window,
+        |state| state.full_screen.set(true),
+    );
+    watch(
+        unsafe { NSWindowDidExitFullScreenNotification },
+        window,
+        |state| {
+            state.full_screen.set(false);
+            put_soon(state);
+        },
+    );
+}
+
+struct State {
+    window: Weak<NSWindow>,
+    place: Place,
+    /// Already asked for.
+    due: Cell<bool>,
+    /// Full screen has a title bar of its own, which slides in with the menu bar:
+    /// it is the system's from the change to it until the change back is over.
+    full_screen: Cell<bool>,
+}
+
+/// On the main thread's next turn, which comes before anything is drawn.
+fn put_soon(state: &Rc<State>) {
+    if state.full_screen.get() || state.due.replace(true) {
+        return;
+    }
+    let state = state.clone();
+    let block = RcBlock::new(move || {
+        if let (false, Some(window)) = (state.full_screen.get(), state.window.load()) {
+            put(&window, state.place);
+        }
+        // Only now: moving them is heard as well.
+        state.due.set(false);
+    });
+    // SAFETY: made on the main thread and run there.
+    unsafe { NSOperationQueue::mainQueue().addOperationWithBlock(&block) };
 }
 
 #[cfg(test)]
