@@ -84,14 +84,19 @@ export function refTargets(pages: readonly PageText[], outline: readonly DocHead
   const hit = cache.get(pages);
   if (hit) return hit;
   const out: Targets = new Map();
-  const add = (key: string, spot: JumpSpot) => {
+  const titles = new Map<string, string>();
+  const add = (key: string, spot: JumpSpot, from: "outline" | "text" = "text") => {
     const had = out.get(key);
+    const title = (spot.title ?? "").replace(/^#+|[\s*]/g, "").toLowerCase();
+    const before = titles.get(from + key);
+    titles.set(from + key, before ?? title);
     if (had === undefined) out.set(key, spot);
-    // The bookmark and the line it names are one heading; anywhere else is a second.
-    else if (had && had.page !== spot.page) out.set(key, null);
+    // The bookmark and the line it names are one heading, and so is a title repeated on its page;
+    // on another page, or with other words, it is a second.
+    else if (had && (had.page !== spot.page || (before !== undefined && !before.startsWith(title) && !title.startsWith(before)))) out.set(key, null);
   };
   for (const h of outline) {
-    for (const key of headingKeys(h.title, true)) add(key, { page: h.page, title: h.title, ...(h.at ? { at: h.at } : {}) });
+    for (const key of headingKeys(h.title, true)) add(key, { page: h.page, title: h.title, ...(h.at ? { at: h.at } : {}) }, "outline");
   }
   const runIn: Array<[string, JumpSpot]> = [];
   for (const p of pages) {

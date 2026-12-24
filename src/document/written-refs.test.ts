@@ -40,6 +40,11 @@ describe("written references", () => {
   it("makes no link when two headings carry the label, nor on the heading itself", () => {
     const twice = doc("x", "## Section 1 Scope", "## Section 1 Scope of Schedule");
     expect(found("see Section 1", twice)).toEqual([]);
+    // On one page as well (Codex on #265), but not for a title repeated there, nor for a heading and its bookmark.
+    expect(found("see Section 1", doc("x", "## Section 1 Apples\n## Section 1 Oranges"))).toEqual([]);
+    expect(found("see Section 1", doc("x", "**Section 1**\n## Section 1 Apples"))).toEqual(["Section 1→2"]);
+    const bookmarked = refTargets(doc("x", "## Section 1 Apples"), [{ title: "Section 1: All about apples", page: 2, level: 1 }]);
+    expect(writtenRefs("see Section 1", 1, bookmarked)).toHaveLength(1);
     expect(found("第一条 定义\n见第一条", ZH, 2)).toEqual(["第一条→2"]);
   });
 
