@@ -36,7 +36,7 @@ function copiedFrom(block: string, page: string): boolean {
 export function pageDumps(answer: string, pages: ReadonlyArray<{ page: number; text: string }>, question: string): CitationMove[] {
   if (answer.length < MIN_HAN || WANTS_TEXT_RE.test(question)) return [];
   const blocks: Array<{ start: number; end: number; words: string }> = [];
-  const made = rangesOf(answer, "table", "blockquote", "code");
+  const made = rangesOf(answer, "table", "blockquote", "code", "inlineCode");
   for (const m of answer.matchAll(/[^\n](?:[^\n]|\n(?!\s*\n))*/g)) {
     const end = m.index + m[0].length;
     // A citation, a quotation, a table or code is the answer's own doing.

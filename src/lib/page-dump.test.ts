@@ -29,6 +29,7 @@ describe("a page copied into an answer (50.0)", () => {
     expect(pageDumps(`The terms are these:\n${table}`, [whole], "Which terms does it define?")).toEqual([]);
     expect(pageDumps(["~~~", ...rows, "~~~"].join("\n"), [whole], "Which terms does it define?")).toEqual([]);
     expect(pageDumps(`- one:\n\n  > ${rows.join("\n  ")}`, [whole], "Which terms does it define?")).toEqual([]);
+    expect(pageDumps(`It runs \`${rows.join(" ")}\` at start.`, [whole], "Which terms does it define?")).toEqual([]);
     expect(pageDumps(rows.join("\n\n"), [whole], "Which terms does it define?")).toHaveLength(1);
   });
 
