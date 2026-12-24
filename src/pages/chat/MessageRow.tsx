@@ -64,12 +64,12 @@ export const MessageRow = memo(function MessageRow({
     const text = draft.trim();
     if (!text) return;
     setEditError(null);
+    // The question shows as asked while its answer is written; a resend that fails opens the form
+    // again with the reader's words in it (51.0: it stayed open until the answer was finished).
+    setEditing(false);
     void onEdit(message.id, text).then((ok) => {
-      if (ok) {
-        setEditing(false);
-        setEditError(null);
-        return;
-      }
+      if (ok) return;
+      setEditing(true);
       // The agent error state settles a render after the reject; read it next
       // frame so the real provider message shows, not the generic fallback.
       requestAnimationFrame(() => setEditError(readEditError() ?? t("agent.editFailed")));

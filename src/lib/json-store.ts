@@ -209,9 +209,9 @@ export interface DocumentStore<Doc, Entry> {
  *
  * `locate` carries the merge the two stores also share: a document stored under
  * another path whose fingerprint matches is the same file renamed, and it is
- * re-keyed rather than duplicated. The old entry is emptied in memory and both
- * paths are marked dirty, so the next flush writes the file where it is now and
- * drops the entry where it was.
+ * re-keyed rather than duplicated. Once the caller holds the entries (`cache`), the
+ * old path is emptied in memory and both are marked dirty, so the next flush writes
+ * the file where it is now and drops the entry where it was.
  */
 export function createDocumentStore<Doc extends { path: string; identity?: string }, Entry>(
   runtime: StoreRuntime<StoreHandle>,
@@ -239,6 +239,11 @@ export function createDocumentStore<Doc extends { path: string; identity?: strin
   const identityByPath = new Map<string, string>();
   /** Paths with edits the store does not have yet. */
   const dirty = new Set<string>();
+  /**
+   * Renamed files found but not yet in memory. The old entry goes only once the new one is held:
+   * a flush in between (the document being left saves itself) would erase the record (51.0).
+   */
+  const moves = new Map<string, { from: string; identity: string }>();
   /** Paths currently being written by an in-flight flush (41.0). */
   const flushing = new Set<string>();
   /** Closed documents whose unsaved copy must outlive a failed write (B6). */
@@ -319,16 +324,22 @@ export function createDocumentStore<Doc extends { path: string; identity?: strin
           if (!(await stillAt(d.path))) { moved = d; break; }
         }
         if (!moved) return null;
-        byPath.set(moved.path, []);
-        dirty.add(moved.path);
-        dirty.add(path);
-        scheduleFlush();
+        moves.set(path, { from: moved.path, identity });
         return moved;
       });
     },
 
     cache(path, entries) {
       byPath.set(path, entries);
+      const move = moves.get(path);
+      moves.delete(path);
+      // Nothing came back for a record that was found: a failed read, not an empty document.
+      if (!move || entries.length === 0) return;
+      if (!identityByPath.has(path)) identityByPath.set(path, move.identity);
+      byPath.set(move.from, []);
+      dirty.add(move.from);
+      dirty.add(path);
+      scheduleFlush();
     },
 
     replace(path, entries) {
@@ -430,6 +441,7 @@ export function createDocumentStore<Doc extends { path: string; identity?: strin
     reset() {
       retryCount = 0;
       forgetAfterFlush.clear();
+      moves.clear();
       byPath.clear();
       identityByPath.clear();
       dirty.clear();

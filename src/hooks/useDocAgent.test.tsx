@@ -283,9 +283,15 @@ describe("regenerate", () => {
       assistant("a1", "the answer being replaced"),
     ];
     const { agent } = mount();
+    let asking: string[] = [];
+    h.sendMessage.mockImplementationOnce(async () => {
+      asking = h.messages.map((m) => m.id);
+      h.messages = [...h.messages, assistant("a2", "the new answer")];
+    });
     await act(async () => {
       await agent().run.regenerate(OPTS);
     });
-    expect(h.messages.map((m) => m.id)).toEqual(["u1"]);
+    expect(asking).toEqual(["u1"]);
+    expect(h.messages.map((m) => m.id)).toEqual(["u1", "a2"]);
   });
 });

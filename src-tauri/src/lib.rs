@@ -13,6 +13,8 @@ mod model_proxy;
 mod ocr_cache;
 mod ocr_native;
 mod open_path;
+#[cfg(target_os = "macos")]
+mod quit;
 mod secrets;
 mod store_io;
 mod system_proxy;
@@ -1496,6 +1498,8 @@ pub fn run() {
             // The menu bar (v34): macOS only — elsewhere a menu is a strip inside the window.
             #[cfg(target_os = "macos")]
             app.set_menu(app_menu::build(handle)?)?;
+            #[cfg(target_os = "macos")]
+            quit::save_before_quitting(handle);
             if let Ok(dir) = handle.path().app_data_dir() {
                 store_io::sweep_stale_temps(&dir);
             }

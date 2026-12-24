@@ -3,7 +3,7 @@ import { act, cleanup, render } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { UIMessage, UIMessageChunk } from "ai";
 
-const h = vi.hoisted(() => ({ calls: 0, sent: [] as unknown[] }));
+const h = vi.hoisted(() => ({ calls: 0, sent: [] as unknown[], next: null as null | "offline" | "partial" | "silent" }));
 function streamOf(chunks: UIMessageChunk[]): ReadableStream<UIMessageChunk> {
   return new ReadableStream({ start(c) { for (const ch of chunks) c.enqueue(ch); c.close(); } });
 }
@@ -12,6 +12,15 @@ vi.mock("../lib/pagewise-chat-transport", () => ({
     async sendMessages({ messages }: { messages: UIMessage[] }) {
       h.calls += 1;
       h.sent.push(JSON.parse(JSON.stringify(messages)));
+      if (h.next === "offline") throw new Error("offline");
+      if (h.next === "silent") return streamOf([{ type: "start" } as UIMessageChunk, { type: "abort" } as UIMessageChunk]);
+      if (h.next === "partial")
+        return streamOf([
+          { type: "start" } as UIMessageChunk,
+          { type: "text-start", id: "t" } as UIMessageChunk,
+          { type: "text-delta", id: "t", delta: "half an" } as UIMessageChunk,
+          { type: "error", errorText: "the connection dropped" } as UIMessageChunk,
+        ]);
       return streamOf([
         { type: "start" } as UIMessageChunk,
         { type: "text-start", id: "t" } as UIMessageChunk,
@@ -56,5 +65,65 @@ describe("regenerate with real useChat", () => {
       `${m.role}:${m.parts.filter((p) => p.type === "text").map((p) => (p as { text: string }).text).join("|")}`,
     );
     expect(shape).toEqual(["user:q1", "assistant:answer 1", "user:q2", "assistant:answer 3"]);
+  });
+
+  /** Asking again took the old answer away before a new one had come (51.0). */
+  const settle = () => act(async () => { await new Promise((r) => setTimeout(r, 80)); });
+  const shapeOf = (agent: ReturnType<typeof useDocAgent>) =>
+    agent.messages.list.map((m) => `${m.role}:${m.parts.filter((p) => p.type === "text").map((p) => (p as { text: string }).text).join("|")}`);
+  async function twoTurns(id: string) {
+    h.calls = 0;
+    h.next = null;
+    const cap: { current: ReturnType<typeof useDocAgent> | null } = { current: null };
+    function Probe() { cap.current = useDocAgent(id); return null; }
+    render(<Probe />);
+    for (const text of ["q1", "q2"]) {
+      await act(async () => { await cap.current!.run.send({ ...BASE, text }); });
+      await settle();
+    }
+    return cap as { current: ReturnType<typeof useDocAgent> };
+  }
+  const WHOLE = ["user:q1", "assistant:answer 1", "user:q2", "assistant:answer 2"];
+
+  it.each(["offline", "partial", "silent"] as const)("keeps the old answer when the new one fails (%s)", async (how) => {
+    const cap = await twoTurns(`doc-${how}`);
+    h.next = how;
+    let ok: boolean | undefined;
+    await act(async () => { ok = await cap.current.run.regenerate(BASE); });
+    await settle();
+    expect(ok).toBe(false);
+    expect(shapeOf(cap.current)).toEqual(WHOLE);
+    if (how !== "silent") expect(cap.current.run.error).toBeTruthy();
+    // And asking again afterwards still replaces it.
+    h.next = null;
+    await act(async () => { await cap.current.run.regenerate(BASE); });
+    await settle();
+    expect(shapeOf(cap.current)).toEqual(["user:q1", "assistant:answer 1", "user:q2", "assistant:answer 4"]);
+  });
+
+  it("keeps the question, its answer and the turns after it when an edit fails", async () => {
+    const cap = await twoTurns("doc-edit");
+    const first = cap.current.messages.list[0]!.id;
+    h.next = "offline";
+    let ok: boolean | undefined;
+    await act(async () => { ok = await cap.current.run.edit(first, { ...BASE, text: "q1, better" }); });
+    await settle();
+    expect(ok).toBe(false);
+    expect(shapeOf(cap.current)).toEqual(WHOLE);
+    h.next = null;
+    await act(async () => { await cap.current.run.edit(first, { ...BASE, text: "q1, better" }); });
+    await settle();
+    expect(shapeOf(cap.current)).toEqual(["user:q1, better", "assistant:answer 4"]);
+    expect(cap.current.messages.list[0]!.id).toBe(first);
+  });
+
+  it("leaves a new question that failed in the transcript, to be retried there", async () => {
+    const cap = await twoTurns("doc-new");
+    h.next = "offline";
+    const onAsked = vi.fn();
+    await act(async () => { await cap.current.run.send({ ...BASE, text: "q3", onAsked }); });
+    await settle();
+    expect(onAsked).toHaveBeenCalledOnce();
+    expect(shapeOf(cap.current)).toEqual([...WHOLE, "user:q3"]);
   });
 });

@@ -234,7 +234,7 @@
     "regenerate": "Regenerate",
     "editMessage": "Edit",
     "resend": "Resend",
-    "editFailed": "Could not resend the edited message. Check the error above and try again.",
+    "editFailed": "The edited question was not answered. The earlier answer is kept.",
     "toolFailed": "failed",
     "retry": "Retry",
     "dismissError": "Dismiss",

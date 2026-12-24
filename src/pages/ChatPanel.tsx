@@ -376,7 +376,13 @@ export const ChatPanel = memo(function ChatPanel(
               onKeep={doc ? record.keepClaim : undefined}
               onKeepVerified={doc ? record.keepVerified : undefined}
               onEdit={handleEdit}
-              readEditError={() => errorMessageRef.current}
+              // The form says it, so the notice under the transcript goes: its Retry would ask
+              // the question as it was before the edit.
+              readEditError={() => {
+                const said = errorMessageRef.current;
+                agent.run.clearError();
+                return said;
+              }}
               empty={
                 <ChatEmptyState
                   hasApiKey={connection.hasApiKey}

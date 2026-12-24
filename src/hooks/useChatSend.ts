@@ -113,8 +113,12 @@ export function useChatSend({
       }
       stickToBottomRef.current = true;
       if (fromComposer) onComposerDraftChange("");
+      let asked = false;
       const payload: SendDocumentMessageOptions = {
         text,
+        onAsked: () => {
+          asked = true;
+        },
         path: doc.path,
         docName: doc.name,
         docKind: doc.kind,
@@ -125,12 +129,13 @@ export function useChatSend({
       try {
         const sent = await agent.run.send(payload);
         if (!sent) undo?.();
-        // Restore a failed send's text only if no newer draft exists.
-        if (!sent && fromComposer && !readDraft()) onComposerDraftChange(text);
+        // Text that never went comes back, unless a newer draft exists. Once asked, the question
+        // stands in the transcript with Retry under it (51.0: it used to be in both places).
+        if (!sent && !asked && fromComposer && !readDraft()) onComposerDraftChange(text);
         return sent;
       } catch {
         undo?.();
-        if (fromComposer && !readDraft()) onComposerDraftChange(text);
+        if (!asked && fromComposer && !readDraft()) onComposerDraftChange(text);
         return false;
       }
     },

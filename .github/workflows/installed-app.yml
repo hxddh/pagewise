@@ -124,8 +124,11 @@ jobs:
           open -a /Applications/PageWise.app fixture.pdf
           look shots/document.png
           # Again as a Chinese reader has it, for the menu bar's language.
-          osascript -e 'quit app "PageWise"' || pkill -f PageWise.app/Contents/MacOS
-          sleep 3
+          # From 51.0.0 a quit is held until the window has saved, which the script hears as "cancelled";
+          # the app must still be gone soon after.
+          osascript -e 'quit app "PageWise"' || true
+          for _ in $(seq 1 15); do pgrep -f PageWise.app/Contents/MacOS > /dev/null || break; sleep 1; done
+          if pgrep -f PageWise.app/Contents/MacOS > /dev/null; then echo "::error::the app did not quit"; exit 1; fi
           open -a /Applications/PageWise.app fixture.pdf --args -AppleLanguages '(zh-Hans)' -AppleLocale zh_CN
           look shots/document-zh.png
           # 49.0.0 is out with its buttons 8 pt high; anything after it is held to this.

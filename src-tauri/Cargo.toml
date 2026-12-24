@@ -95,9 +95,11 @@ coreml-ocr = []
 
 [target.'cfg(target_os = "macos")'.dependencies]
 # The window's proxy icon (47.0, `set_window_document`): `NSWindow.representedURL`.
+# Saving before ⌘Q (51.0, src/quit.rs): the application delegate and the quit event.
 # Already in the tree through tao and wry, at these versions; only the classes used.
-objc2-app-kit = { version = "0.3.2", default-features = false, features = ["std", "NSResponder", "NSWindow"] }
-objc2-foundation = { version = "0.3.2", default-features = false, features = ["std", "NSString", "NSURL"] }
+objc2 = "0.6.5"
+objc2-app-kit = { version = "0.3.2", default-features = false, features = ["std", "NSApplication", "NSResponder", "NSWindow"] }
+objc2-foundation = { version = "0.3.2", default-features = false, features = ["std", "NSAppleEventDescriptor", "NSAppleEventManager", "NSString", "NSURL"] }
 oar-ocr = { version = "0.9.2", default-features = false, features = ["simd", "coreml"] }
 ort = { version = "=2.0.0-rc.13", default-features = false, features = ["load-dynamic", "coreml"] }
 
