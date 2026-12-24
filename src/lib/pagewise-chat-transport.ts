@@ -240,6 +240,15 @@ export function checkCitationsOnce(
     if (abortSignal?.aborted) return;
     const totalPages = docCache.get(path)?.totalPages ?? 0;
     let answer = step.text;
+    // A whole page copied out, and citations in the wrong brackets, are put right here too (50.0).
+    if (answer.includes("[p") || answer.length >= 400) {
+      const { bracketCitations, pageDumps } = await import("./page-dump");
+      if (abortSignal?.aborted) return;
+      const brackets = bracketCitations(answer);
+      const dumps = pageDumps(applyCitationMoves(answer, brackets), docCache.getPages(path), question);
+      noteCitationMoves([...brackets, ...dumps]);
+      answer = applyCitationMoves(answer, [...brackets, ...dumps]);
+    }
     // A quote that is right with its page number wrong is put right here, on every answer step, and
     // costs the run nothing (48.0); what is still wrong after that goes to the model, once.
     if (answer.includes("〔")) {

@@ -73,10 +73,13 @@ export function isUncitedFactualAnswer(answer: string): boolean {
   const minChars = /\p{Script=Han}/u.test(trimmed) ? 24 : 50;
   if (trimmed.length < minChars) return false;
   if (extractMalformedCitations(trimmed).length > 0) return false;
-  // The regex fallback still reads the whole answer as a refusal; the marker
-  // exempts only the sentences it ends (Codex on #229), so one marked absence
-  // cannot shield uncited figures beside it.
-  if (!hasNotInDocumentMark(trimmed) && REFUSAL_ANSWER_RE.test(trimmed)) return false;
+  // An answer that says in words the document has nothing is a refusal. One that states figures
+  // and adds "the exact breakdown is not provided" is not (50.0): it went out with no citation at all.
+  if (!hasNotInDocumentMark(trimmed) && REFUSAL_ANSWER_RE.test(trimmed)) {
+    const said = trimmed.split(/[。！？!?\n]+|(?<!\d)\.(?!\d)(?=\s|$)/);
+    const stated = said.filter((s) => s.trim().length >= 12 && !REFUSAL_ANSWER_RE.test(s) && /\d/.test(s.replace(/\b(?:pages?|sections?|chapters?|p\.?)\s*\d+|第\s*\d+\s*[页章节条]/gi, "")));
+    if (REFUSAL_ANSWER_RE.test(said[0]!) || stated.length < 2) return false;
+  }
   // v43: a citation's quote is the page's words, and its `. ` or `。` ends no
   // sentence of the answer. Each 〔…〕 is masked to one marker before the answer
   // is split, so a fully cited answer whose quotes hold sentence ends is not
