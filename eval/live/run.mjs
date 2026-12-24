@@ -340,7 +340,30 @@ async function ask(browser, q, run) {
       if (inFlight === 0 && lastFinish) answered(lastFinish);
     }, 3_000);
   };
+  // The app's own side calls — the second reading (50.0) — are not streamed, and not steps of the
+  // answer: taken for one, a finished answer was recorded as a failure.
+  const sideCalls = new Set();
+  const sideCall = async (route, body) => {
+    try {
+      if (SCRIPTED) {
+        const message = { role: "assistant", content: "1S" };
+        await route.fulfill({ json: { id: "s", object: "chat.completion", created: 1, model: "scripted", choices: [{ index: 0, message, finish_reason: "stop" }] } });
+        return;
+      }
+      const responses = route.request().url().endsWith("/responses");
+      const res = await forward(route, { ...body, model: MODEL }, deadline, responses ? "/responses" : "/chat/completions");
+      await route.fulfill({ status: res.status(), headers: { "content-type": "application/json" }, body: await res.text() });
+    } catch {
+      await route.abort().catch(() => {});
+    }
+  };
   await p.route(/\/(chat\/completions|responses)$/, async (route) => {
+    const asked = route.request().postDataJSON();
+    if (!asked.stream) {
+      const call = sideCall(route, asked);
+      sideCalls.add(call);
+      return call;
+    }
     if (lastFinish) citationFixesApplied += 1;
     inFlight += 1;
     if (settleTimer) {
@@ -414,8 +437,12 @@ async function ask(browser, q, run) {
   ]);
   clearTimeout(timer);
   if (settleTimer) clearTimeout(settleTimer);
-  // Give the chips their checks.
+  // Give the chips their checks, and the second reading its say in them.
   await p.waitForTimeout(1500);
+  if (sideCalls.size > 0) {
+    await Promise.all(sideCalls);
+    await p.waitForTimeout(500);
+  }
   // A settled margin answer lives on as gutter notes, which carry no chips
   // (37.0). Open the panel via the header toggle (39.0/40.0) to count chips.
   if ((await p.locator("button.cite").count()) === 0 && (await p.locator('.gutter-note[data-gutter-kind="answer"]').count()) > 0) {
