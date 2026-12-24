@@ -5,7 +5,8 @@ import { closeRunSteering, grantCorrectionSteps, noteRunNote, openRunSteering } 
 const CORRECTION_STEPS = 3;
 import type { Agent, ChatTransport, UIMessageChunk } from "ai";
 import { prepareHistoryForModel } from "./history-window";
-import { applyCitationMoves, noteCitationMoves, takeCitationMoves } from "./citation-fixes";
+import { applyCitationMoves } from "./answer-markdown";
+import { noteCitationMoves, takeCitationMoves } from "./citation-fixes";
 import { setAgentRunAbortSignal, clearAgentRunAbortSignal, isTimeoutReason, noteRunTimedOut, consumeRunTimedOut } from "./agent-abort";
 import { consumePendingAgentContext } from "./agent-view-context";
 import { buildRuntimeContext } from "./agent-runtime-context";

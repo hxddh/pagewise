@@ -1,13 +1,6 @@
-import remarkGfm from "remark-gfm";
-import remarkParse from "remark-parse";
-import { unified } from "unified";
-import { remarkMath } from "./remark-math";
-
-type Position = { start: { offset?: number }; end: { offset?: number } };
+import { rangesOf } from "./answer-markdown";
 
 /** Formulas as text (50.0): what is drawn by `remark-math.ts`, for the places that hold the source. */
-
-const parser = unified().use(remarkParse).use(remarkGfm).use(remarkMath);
 
 /**
  * `\( \)` and `\[ \]` as `$ $` and `$$ $$`: Markdown editors read the second
@@ -19,16 +12,12 @@ export function dollarFormulas(markdown: string): string {
   if (!markdown.includes("\\(") && !markdown.includes("\\[")) return markdown;
   let out = "";
   let done = 0;
-  const walk = (node: { type: string; position?: Position; children?: unknown[] }): void => {
-    const [from, to] = [node.position?.start.offset, node.position?.end.offset];
-    if (node.type === "math" && from !== undefined && to !== undefined && markdown[from] === "\\") {
-      const body = markdown.slice(from + 2, to - 2);
-      out += markdown.slice(done, from) + (markdown[from + 1] === "[" ? "$$" + body + "$$" : "$" + body.trim() + "$");
-      done = to;
-    }
-    for (const child of node.children ?? []) walk(child as typeof node);
-  };
-  walk(parser.parse(markdown));
+  for (const [from, to] of rangesOf(markdown, "math")) {
+    if (markdown[from] !== "\\") continue;
+    const body = markdown.slice(from + 2, to - 2);
+    out += markdown.slice(done, from) + (markdown[from + 1] === "[" ? "$$" + body + "$$" : "$" + body.trim() + "$");
+    done = to;
+  }
   return out + markdown.slice(done);
 }
 

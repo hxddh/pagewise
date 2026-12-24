@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { bracketCitations, pageDumps } from "./page-dump";
-import { applyCitationMoves } from "./citation-fixes";
+import { applyCitationMoves } from "./answer-markdown";
 import { isUncitedFactualAnswer } from "./run-citation-check";
 
 const paras = Array.from({ length: 8 }, (_, i) => `Paragraph ${i} of the licence gives every recipient the same freedoms, sets out the duty to pass on source code number ${i}, and explains why.`);
@@ -27,6 +27,15 @@ describe("a page copied into an answer (50.0)", () => {
     expect(applyCitationMoves('It is 16 KiB [p3 "Memory use is fixed."].', moves)).toBe('It is 16 KiB 〔p3 "Memory use is fixed."〕.');
     expect(moves).toHaveLength(1);
   });
+});
+
+it("changes nothing inside code, even where the same words stand outside it (50.0)", () => {
+  const cite = '[p3 "Memory use is fixed."]';
+  const answer = `It is fixed ${cite}.\n\n~~~python\nref = '${cite}'\n~~~\n\nIn \`${cite}\` and\n\n    ${cite}\n\n- so ${cite}`;
+  const fixed = '〔p3 "Memory use is fixed."〕';
+  expect(applyCitationMoves(answer, bracketCitations(answer))).toBe(
+    `It is fixed ${fixed}.\n\n~~~python\nref = '${cite}'\n~~~\n\nIn \`${cite}\` and\n\n    ${cite}\n\n- so ${fixed}`,
+  );
 });
 
 describe("an answer that should cite (50.0)", () => {

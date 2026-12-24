@@ -1,7 +1,8 @@
 import { stripEchoFromParts } from "../lib/context-echo";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { fixCitations, isCitationCheckMessage } from "../lib/run-citation-check";
-import { applyCitationMoves, takeCitationMoves } from "../lib/citation-fixes";
+import { applyCitationMoves } from "../lib/answer-markdown";
+import { takeCitationMoves } from "../lib/citation-fixes";
 import { useChat } from "@ai-sdk/react";
 import type { ChatStatus } from "ai";
 import { beginAgentMessage, rollbackAgentMessage, type AgentMessageContext } from "../lib/agent-view-context";

@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from "vitest";
-import { applyCitationMoves } from "./citation-fixes";
+import { applyCitationMoves } from "./answer-markdown";
 import { citationMoves } from "./citation-moves";
 import type { TextItemRect } from "./types";
 
