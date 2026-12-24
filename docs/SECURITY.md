@@ -26,7 +26,7 @@ Every JSON store the app keeps is written atomically — a temp file, `fsync`, r
 
 ### What leaves your machine
 
-- Extracted document text sent to your configured LLM endpoint
+- Extracted document text sent to your configured LLM endpoint (since 50.0 also the passages an answer cites, to the model set for quick tasks)
 - Optional vision payloads when using multimodal indexing
 - OpenRouter requests include `HTTP-Referer` and `X-Title` headers (no secrets)
 - The update check (31.0): one `GET https://api.github.com/repos/hxddh/pagewise/releases/latest`, at most once a day, 15 seconds after launch, and again when you choose Check for updates in Settings → About. It carries the webview's ordinary headers and nothing else — no document, setting, key or identifier — and is answered by comparing the release tag with the running version on your computer. A newer version is offered as a link to its GitHub release page; nothing is downloaded or installed by the app. Offline or rate-limited, it is silent (`src/lib/update-check.ts`).

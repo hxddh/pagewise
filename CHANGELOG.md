@@ -4,6 +4,23 @@ All notable changes to PageWise are documented here. Version numbers follow [Sem
 
 Each round of work takes a new major number: v23 is 23.0.0. The v22 round was the exception — it shipped as 21.1.0–21.1.2 — so there is no 22.0.0 (`docs/RELEASE.md`, "When to release").
 
+## [50.0.0] - 2026-12-24
+
+The v50 round: formulas set as formulas, a check that misses far fewer wrong sentences, and small models held to an answer.
+
+### Answers
+- **Formulas** are set as mathematics in answers, page notes and the record, in your system's own mathematics font, instead of showing their LaTeX source. Copying and exporting give the source. An amount such as $5 stays an amount.
+- **A second reading.** When an answer is complete, the model set for Quick tasks reads its cited sentences once more against the passages they cite, in one call, and its verdict stands in place of the built-in rules'. On the 488 sentences kept apart from tuning, with a small local model (Qwen 2.5 7B): 18 of 240 wrong ones are missed (129 before), and 27 of 248 correct ones are marked (27). Other models have not been measured. Table cells, struck-out words and poorly scanned text stay with the rules, and so does everything when the call fails.
+- Small models: a whole page copied into an answer becomes a link to that page, unless you asked for its text; a model that repeats the same step is made to answer; an answer that states figures without a citation is asked for them even if it adds that something is missing from the document.
+
+### Look
+- macOS: the window's buttons are level with the title. They sat 8 points too high in 49.0.0.
+- The command palette no longer selects whichever row happens to appear under a resting pointer.
+
+### Behind the scenes
+- The check of the installed app measures the macOS buttons after every release.
+- Pull requests ask for a macOS machine only when they change what is built there. Every commit of main is still tested on one.
+
 ## [49.0.0] - 2026-12-23
 
 The v49 round: one look for every screen — neutral greys, your system's accent colour, less drawn — and a check that catches more wrong figures while marking fewer right ones.

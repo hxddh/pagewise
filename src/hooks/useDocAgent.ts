@@ -277,9 +277,9 @@ export function useDocAgent(chatId: string | null = null) {
         finished,
         ...askedOfRef.current,
         signal: controller?.signal ?? new AbortController().signal,
-        save: (id, secondReading) =>
+        save: (id, kept) =>
           setMessagesRef.current?.((prev) =>
-            prev.map((x) => (x.id === id ? { ...x, metadata: { ...getPageWiseMetadata(x), secondReading } } : x)),
+            prev.map((x) => (x.id === id ? { ...x, metadata: { ...getPageWiseMetadata(x), ...kept } } : x)),
           ),
       }),
     );

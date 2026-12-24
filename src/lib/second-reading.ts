@@ -6,7 +6,7 @@ import { claimBefore, coCitationsBefore } from "./answer-tables";
 import { answerAsShown } from "./context-echo";
 import { checkCitation, comparedText } from "./citation-check";
 import { extractCitations } from "./citations";
-import { getPageWiseMetadata, type PageWiseUIMessage } from "./message-metadata";
+import { getPageWiseMetadata, type PageWiseMessageMetadata, type PageWiseUIMessage } from "./message-metadata";
 import { noteReadings, readingKey } from "./second-reading-store";
 import { parseSecondReading, SECOND_READING_PROMPT, secondReadingRequest, type Compared } from "./second-reading-prompt";
 
@@ -44,7 +44,7 @@ export interface AfterAnswer {
   path: string;
   totalPages: number;
   signal: AbortSignal;
-  save: (messageId: string, said: Record<string, boolean>) => void;
+  save: (messageId: string, kept: Pick<PageWiseMessageMetadata, "secondReading" | "indexInputTokens" | "indexOutputTokens">) => void;
 }
 
 /** Puts back what earlier answers were told, and reads the one that just finished. Never fails: the rules' verdicts stand. */
@@ -59,7 +59,7 @@ export async function readAnswersAgain({ messages, finished, path, totalPages, s
     const role = await ensureRole("quick", signal);
     if (!role || signal.aborted) return;
     const call = quickCallOptions(role);
-    const { text } = await generateText({
+    const { text, usage } = await generateText({
       model: languageModel(role),
       providerOptions: call.providerOptions,
       ...(call.reasoning !== undefined ? { reasoning: call.reasoning } : {}),
@@ -76,7 +76,13 @@ export async function readAnswersAgain({ messages, finished, path, totalPages, s
       if (wrong !== null) said[readingKey(items[i]!.claim, items[i]!.passage)] = wrong;
     });
     noteReadings(said);
-    save(answer.id, said);
+    // Billed like the answer's own side calls, and shown with them.
+    const spent = getPageWiseMetadata(answer);
+    save(answer.id, {
+      secondReading: said,
+      indexInputTokens: (spent?.indexInputTokens ?? 0) + (usage?.inputTokens ?? 0),
+      indexOutputTokens: (spent?.indexOutputTokens ?? 0) + (usage?.outputTokens ?? 0),
+    });
   } catch {
     // Offline, stopped, or refused: nothing the reader asked for has failed.
   }

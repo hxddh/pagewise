@@ -58,12 +58,13 @@ describe("the second reading (50.0)", () => {
   });
 
   it("asks once per finished answer, keeps the verdict with it, and puts it back without asking", async () => {
-    generateText.mockResolvedValue({ text: "1D" });
+    generateText.mockResolvedValue({ text: "1D", usage: { inputTokens: 400, outputTokens: 5 } });
     const save = vi.fn();
     const ask = { path, totalPages: 3, signal: new AbortController().signal, save };
     await readAnswersAgain({ ...ask, messages: [answer()], finished: "m" });
     expect(generateText).toHaveBeenCalledTimes(1);
-    const said = save.mock.calls[0]![1] as Record<string, boolean>;
+    expect(save.mock.calls[0]![1]).toMatchObject({ indexInputTokens: 400, indexOutputTokens: 5 });
+    const said = save.mock.calls[0]![1].secondReading as Record<string, boolean>;
     expect(Object.values(said)).toEqual([true]);
 
     forgetReadings();
