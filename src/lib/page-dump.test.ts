@@ -59,6 +59,12 @@ describe("an answer that should cite (50.0)", () => {
     expect(isUncitedFactualAnswer([opening, "", "| Clause | Description |", "|---|---|", ...rows.slice(0, 2)].join("\n"))).toBe(false);
     expect(isUncitedFactualAnswer("文档中没有提及违约金。相关章节有：\n- 第三条 付款\n- 第五条 交付\n- 第八条 争议")).toBe(false);
   });
+  it("reads long rows of mixed scripts at once", () => {
+    const row = `| ${"一".repeat(15)}${"a".repeat(4000)}一`;
+    const start = performance.now();
+    isUncitedFactualAnswer(`文档中没有提及。\n${Array(20).fill(row).join("\n")}`);
+    expect(performance.now() - start).toBeLessThan(500);
+  });
   it("is still a refusal when it opens by saying so", () => {
     expect(isUncitedFactualAnswer("The document does not state the court. Section 15 covers warranty and section 16 covers liability. Pages 7 and 8 were read.")).toBe(false);
   });
