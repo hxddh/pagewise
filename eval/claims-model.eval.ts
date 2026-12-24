@@ -7,7 +7,8 @@
  * one is named, and gates nothing:
  *
  *   PW_CLAIMS_MODEL=qwen2.5:7b [PW_CLAIMS_URL=http://localhost:11434] [PW_CLAIMS_SET=dev|blind] \
- *   [PW_CLAIMS_EVERY=3] npx vitest run --config eval/vitest.config.ts eval/claims-model.eval.ts
+ *   [PW_CLAIMS_EVERY=3] npx vitest run --config eval/vitest.config.ts eval/claims-model.eval.ts \
+ *   --disableConsoleIntercept   (without it an agent's terminal shows no totals)
  *
  * Only totals are printed for blind.json, as in `claims.eval.ts`.
  */
