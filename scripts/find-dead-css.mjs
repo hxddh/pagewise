@@ -40,7 +40,7 @@ const SRC = fileURLToPath(new URL("../src", import.meta.url));
 const EXTERNAL = new Map([
   ["markedContent", "pdf.js wraps marked-content spans in the text layer"],
   // Temml writes these into the MathML it makes of a formula (50.0).
-  ...["right", "left", "jot", "small", "tilde-2", "tilde-3", "tilde-4", "hat-1", "hat-2", "hat-3", "hat-4"].map((c) => [`tml-${c}`, "Temml, on a formula"]),
+  ...["right", "left", "overline", "underline", "jot", "small", "tilde-2", "tilde-3", "tilde-4", "hat-1", "hat-2", "hat-3", "hat-4"].map((c) => [`tml-${c}`, "Temml, on a formula"]),
   ...["acc", "sml", "sml-acc", "sml-vec", "med", "med-acc", "med-vec", "lrg", "lrg-acc", "lrg-vec"].map((c) => [`wbk-${c}`, "Temml, on a formula"]),
   ...["sml", "sml-vec", "med", "med-vec", "lrg", "lrg-vec"].map((c) => [`chr-${c}`, "Temml, on a formula"]),
 ]);

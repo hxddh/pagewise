@@ -29,6 +29,8 @@ $$P(A \mid B) = \begin{cases} \dfrac{P(B \mid A)\,P(A)}{P(B)} & P(B) > 0 \\ 0 & 
 
 $$\underbrace{\int_0^\infty e^{-x^2}\,dx}_{\text{Gauss}} = \frac{\sqrt{\pi}}{2}, \quad A = \begin{pmatrix} a & b \\ c & d \end{pmatrix}$$
 
+$$\overbrace{a_1 + a_2 + \cdots + a_n}^{n} + \underbrace{b}_{1} \xrightarrow{\text{as } n \to \infty} \overrightarrow{AB} + \overline{x + y + z}$$
+
 | Class | Size |
 |---|---:|
 | \(k\) | \(2^{k+1} - 1\) |
