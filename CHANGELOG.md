@@ -4,6 +4,32 @@ All notable changes to PageWise are documented here. Version numbers follow [Sem
 
 Each round of work takes a new major number: v23 is 23.0.0. The v22 round was the exception — it shipped as 21.1.0–21.1.2 — so there is no 22.0.0 (`docs/RELEASE.md`, "When to release").
 
+## [51.0.0] - 2026-12-24
+
+The v51 round: a jump lands on the place, not the page, and nothing you made is lost on the way.
+
+### Getting around
+- **Links, the outline and cited clauses go to the place they name.** They stopped at the top of its page. A link's card shows the passage it leads to, and Back returns to the line you left.
+- "Section 5", "clause 7.2" or "第七条" written in the text is a link too, when the document has such a heading.
+- The whole of a link can be clicked: the text used to take the pointer over most of it.
+
+### Nothing lost
+- A document renamed or moved outside PageWise keeps its marks and conclusions, however soon after opening it you go on to another one.
+- An answer you ask for again, or whose question you edit, is replaced only once the new one arrives. If the request fails, the earlier answer stays.
+- macOS: quitting (⌘Q, the Dock) saves first, as closing the window does.
+
+### Answers and export
+- Copying an answer leaves out the model's thinking. The copy and the report say which quotes were not found in the document.
+- A greeting, or a question that has nothing to do with the document, no longer costs a second request for citations.
+- When a provider refuses a request, its own reason is shown, not always "invalid key".
+- In an exported PDF the assistant's marks are violet and signed PageWise, and marks read back from one keep their colour.
+- Ollama: short side tasks no longer make a thinking model think.
+
+### Look
+- Search has one row per passage instead of one per match, and Chinese excerpts read without a space where a line wrapped.
+- After you scroll on, the ask bar rests as a small label at the edge. Move the pointer to it, scroll back or start typing in it, and it is whole again.
+- In the command palette only the selected command is lit, not the one under a resting pointer as well.
+
 ## [50.0.0] - 2026-12-24
 
 The v50 round: formulas set as formulas, a check that misses far fewer wrong sentences, and small models held to an answer.

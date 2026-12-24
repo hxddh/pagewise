@@ -34,3 +34,26 @@ export function parseSecondReading(text: string, count: number): Array<boolean |
   }
   return out;
 }
+
+/**
+ * A sentence the first reading marked, asked about on its own (51.0). To say what each side
+ * states before judging lets go of the right ones ("48 hours", "two days"); to name the clash,
+ * or to answer with a letter alone, let go of wrong ones too.
+ */
+export const COMPARE_PROMPT = `You check whether a claim contradicts the source text it cites.
+First write, in at most 25 words, what the source says on the claim's exact point and what the claim says. Work out any sum, unit, date or rounding.
+Then write one last line: VERDICT: S if both can be true, or VERDICT: D if they cannot both be true.
+Other words, another language, rounding, equal units, a figure worked out from the source, or a detail left out are S. Another number, unit, year, direction, limit, party or row, or a "not" dropped or added, is D.`;
+
+/** The room its answer takes, over a short call's. */
+export const COMPARE_TOKENS = 140;
+
+export function compareRequest(x: Compared): string {
+  return `SOURCE: ${x.passage}\nCLAIM: ${x.claim}`;
+}
+
+/** True for a contradiction, null where no verdict came. */
+export function parseCompared(text: string): boolean | null {
+  const last = [...text.matchAll(/VERDICT\W*([SD])(?![A-Za-z])/g)].at(-1);
+  return last ? last[1] === "D" : null;
+}
