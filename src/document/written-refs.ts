@@ -127,13 +127,13 @@ export function refTargets(pages: readonly PageText[], outline: readonly DocHead
   return out;
 }
 
-const EN_LABEL = String.raw`\d+(?:\.\d+)*|[A-Z](?:\.\d+)+|[IVX]{1,6}(?![A-Za-z])|[A-Z](?![A-Za-z])`;
+const EN_LABEL = String.raw`\d+(?:[.-]\d+)*|[A-Z](?:\.\d+)+|[IVX]{1,6}(?![A-Za-z])|[A-Z](?![A-Za-z])`;
 const EN_REF_RE = new RegExp(
-  String.raw`(?:\b((?:[Ss]ection|SECTION|[Aa]rticle|ARTICLE|[Cc]lause|CLAUSE|[Ss]chedule|SCHEDULE|[Ee]xhibit|EXHIBIT|[Aa]ppendix|APPENDIX|[Aa]nnex|ANNEX|[Tt]able|[Ff]igure)s?|[Ss]ec\.|[Ff]ig\.)|(§+))\s*(${EN_LABEL})((?:\([a-zA-Z0-9]{1,4}\))*)(?!\.[a-z])`,
+  String.raw`(?:\b((?:[Ss]ection|SECTION|[Aa]rticle|ARTICLE|[Cc]lause|CLAUSE|[Ss]chedule|SCHEDULE|[Ee]xhibit|EXHIBIT|[Aa]ppendix|APPENDIX|[Aa]nnex|ANNEX|[Tt]able|[Ff]igure)s?|[Ss]ec\.|[Ff]ig\.)|(§+))\s*(${EN_LABEL})((?:\([a-zA-Z0-9]{1,4}\))*)(?![.-]?\d|\.[a-z]|-[A-Z])`,
   "g",
 );
 /** The rest of "Sections 2.1, 3 and 4(a)". */
-const EN_MORE_RE = /^(\s*(?:,\s*(?:and|or)?|and|or|through|to|&|–)\s*)(\d+(?:\.\d+)*)((?:\([a-zA-Z0-9]{1,4}\))*)(?![\d%])/;
+const EN_MORE_RE = /^(\s*(?:,\s*(?:and|or)?|and|or|through|to|&|–)\s*)(\d+(?:[.-]\d+)*)((?:\([a-zA-Z0-9]{1,4}\))*)(?![\d%])/;
 const ZH_REF_RE = new RegExp(String.raw`第\s*(${ZH_LABEL})\s*([条章节])|(附[件表录])\s*([一二三四五六七八九十]+|\d+|[A-Z])`, "g");
 
 /** "of the Securities Act", "of [RFC5234]", "of GNU GPL": a name, so another document's. */
@@ -170,7 +170,12 @@ export function writtenRefs(text: string, page: number, targets: Targets): Writt
     if (OTHER_AFTER_EN.test(text.slice(at, at + 80)) || OTHER_BEFORE_EN.test(text.slice(Math.max(0, m.index - 30), m.index))) continue;
     // "Section 5, 10 days after": a plain word before a list means one number.
     const plural = /s$|§§/.test(keyword);
-    for (const { label: l, from, to } of plural ? list : list.slice(0, 1)) add([labelKey(keyword, l)], from, to);
+    for (const { label: l, from, to } of plural ? list : list.slice(0, 1)) {
+      const range = plural && l.includes("-") && !targets.has(labelKey(keyword, l));
+      // "Figure 1-2" is that figure or none; "Sections 3-5" are three, and the first is linked.
+      if (range) add([labelKey(keyword, l.split("-")[0]!)], from, text.indexOf(l, from) + l.indexOf("-"));
+      else add([labelKey(keyword, l)], from, to);
+    }
   }
   for (const m of text.matchAll(ZH_REF_RE)) {
     if (OTHER_BEFORE_ZH.test(text.slice(Math.max(0, m.index - 24), m.index).replace(/\n/g, ""))) continue;

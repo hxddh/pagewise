@@ -20,6 +20,14 @@ describe("written references", () => {
     expect(writtenRefs("see Section 7.2", 1, refTargets(pages)).map((r) => r.spot.title)).toEqual(["Section 7.2 Notices"]);
   });
 
+  it("reads a label whole, or not at all (Codex on #265)", () => {
+    const figures = doc("Figure 1: Overview", "Figure 1-2: Detailed results", "Exhibit A Forms\nSection 1 Scope");
+    expect(found("See Figure 1-2, Figure 1 and Figures 1-2", figures, 3)).toEqual(["Figure 1-2→2", "Figure 1→1", "Figures 1-2→2"]);
+    for (const text of ["Figure 1-3", "Figure 1-A", "Exhibit A1", "Section 12.a"]) expect(found(`See ${text}`, figures), text).toEqual([]);
+    // Several, written with a hyphen: the first of them.
+    expect(found("under Sections 1-3 below", EN)).toEqual(["Sections 1→2"]);
+  });
+
   it("reads every number of a list, but one number after a singular word", () => {
     expect(found("under Sections 1, 2 and 3", EN)).toEqual(["Sections 1→2", "2→2", "3→2"]);
     expect(found("under Section 1, 2 days after", EN)).toEqual(["Section 1→2"]);
