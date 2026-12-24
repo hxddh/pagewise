@@ -166,7 +166,7 @@ export function CitationChip({ link, children }: { link: CitationLink; children?
   // The words the check found, from the one table of them (trust-text.ts):
   // the same sentence the record shows for the same state.
   const listed = (figures: readonly string[]) => figures.join(locale === "zh-CN" ? "、" : ", ");
-  const said = t(longKey(status), {
+  const said = t(longKey(status, read?.unstated), {
     page: String(read?.page ?? link.pages[0]),
     pages,
     numbers: listed(read?.unstated ?? []),

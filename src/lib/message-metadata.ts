@@ -22,6 +22,8 @@ export interface PageWiseMessageMetadata {
   finishedAt?: number;
   /** Citation corrections placed on their sentences when the run ended (39.0); the check's note says how many. */
   citationFixesApplied?: number;
+  /** What the quick model said of the answer's cited sentences, by `readingKey` (50.0): true contradicts its passage. */
+  secondReading?: Record<string, boolean>;
   /** Pages whose text rode with the question (39.0): read as surely as by `read`, for the trail under the answer. */
   openingPages?: number[];
   /** Agent loop tokens (from provider finish event). */

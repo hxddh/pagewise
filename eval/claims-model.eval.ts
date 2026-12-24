@@ -15,6 +15,7 @@ import { expect, it } from "vitest";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { evaluateClaimAgainstPassage } from "../src/lib/citation-check";
+import { parseSecondReading, SECOND_READING_PROMPT, secondReadingRequest } from "../src/lib/second-reading-prompt";
 import { quoteFor } from "./claims-quote";
 
 interface Entry {
@@ -30,24 +31,22 @@ const EVERY = Number(process.env.PW_CLAIMS_EVERY ?? 1);
 /** As many sentences as one answer's single call would carry. */
 const BATCH = 6;
 
-const PROMPT = `You check sentences against the source text they cite.
-For each numbered item, compare the CLAIM with its SOURCE and answer:
-- "wrong" if the claim contradicts the source: a different figure, unit, date or year, the opposite direction, a dropped or added "not", a limit turned round (at least / at most), or the wrong party or item.
-- "ok" otherwise. Other words, rounding, unit conversions that come out equal, and leaving details out are all ok.
-Reply with one line per item and nothing else: the number, a colon, a short comparison of the facts that matter, then => ok or => wrong.`;
-
-async function ask(items: Array<{ passage: string; claim: string }>): Promise<Array<boolean | null>> {
-  const body = items.map((x, i) => `${i + 1}. SOURCE: ${x.passage}\n   CLAIM: ${x.claim}`).join("\n\n");
+/** The model's odds that each claim is wrong, 0 to 1; null where it gave no letter. */
+async function ask(items: Array<{ passage: string; claim: string }>): Promise<Array<number | null>> {
   const res = await fetch(`${URL_}/v1/chat/completions`, {
     method: "POST",
     headers: { "content-type": "application/json" },
-    body: JSON.stringify({ model: MODEL, temperature: 0, max_tokens: 600, messages: [{ role: "system", content: PROMPT }, { role: "user", content: body }] }),
+    body: JSON.stringify({ model: MODEL, temperature: 0, max_tokens: 40, logprobs: true, top_logprobs: 5, messages: [{ role: "system", content: SECOND_READING_PROMPT }, { role: "user", content: secondReadingRequest(items) }] }),
   });
-  const text = ((await res.json()) as { choices: Array<{ message: { content: string } }> }).choices[0]!.message.content;
+  type Top = { token: string; logprob: number };
+  const choice = ((await res.json()) as { choices: Array<{ message: { content: string }; logprobs?: { content?: Array<Top & { top_logprobs: Top[] }> } }> }).choices[0]!;
+  const letters = (choice.logprobs?.content ?? []).filter((t) => /^\s*[SD]\s*$/.test(t.token));
+  const plain = parseSecondReading(choice.message.content, items.length);
   return items.map((_, i) => {
-    const line = text.split("\n").find((l) => new RegExp(`^\\W*${i + 1}\\s*[.:]`).test(l));
-    const said = line?.match(/=>\W*(ok|wrong)/i)?.[1];
-    return said ? said.toLowerCase() === "wrong" : null;
+    const t = letters[i];
+    if (!t || plain[i] === null) return plain[i] === null ? null : Number(plain[i]);
+    const p = (l: string) => t.top_logprobs.filter((x) => x.token.trim() === l).reduce((n, x) => n + Math.exp(x.logprob), 0);
+    return p("D") / (p("D") + p("S") || 1);
   });
 }
 
@@ -58,20 +57,23 @@ it.skipIf(!MODEL)("joins the rules and a model", { timeout: 3 * 3600_000 }, asyn
     ...e.bad.map(({ claim, why }) => ({ passage: e.passage, claim, bad: true, why })),
   ]);
   // Spread by a fixed stride, so that a batch does not hold one passage's variants side by side.
-  const picked = all.map((x, i) => ({ x, k: (i * 7919) % 100_003 })).sort((a, b) => a.k - b.k).map((o) => o.x).filter((_, i) => i % EVERY === 0);
+  const picked = all.map((x, i) => ({ x, k: (i * 7919) % 100_003 })).sort((a, b) => a.k - b.k).map((o) => o.x).filter((_, i) => i % EVERY === Math.min(1, EVERY - 1));
   const start = Date.now();
-  const rows: Array<{ bad: boolean; why: string; rule: boolean; model: boolean | null; claim: string; passage: string }> = [];
+  const rows: Array<{ bad: boolean; why: string; rule: boolean; model: number | null; claim: string; passage: string }> = [];
   const score = () => {
     const ok = rows.filter((r) => !r.bad);
     const bad = rows.filter((r) => r.bad);
     const line = (name: string, flag: (r: (typeof rows)[number]) => boolean) =>
-      `  ${name.padEnd(22)} misses ${bad.filter((r) => !flag(r)).length}/${bad.length} (${((100 * bad.filter((r) => !flag(r)).length) / bad.length).toFixed(1)}%)   false marks ${ok.filter(flag).length}/${ok.length} (${((100 * ok.filter(flag).length) / ok.length).toFixed(1)}%)`;
+      `  ${name.padEnd(24)} misses ${bad.filter((r) => !flag(r)).length}/${bad.length} (${((100 * bad.filter((r) => !flag(r)).length) / bad.length).toFixed(1)}%)   false marks ${ok.filter(flag).length}/${ok.length} (${((100 * ok.filter(flag).length) / ok.length).toFixed(1)}%)`;
     return [
       `${SET}, ${MODEL}, ${rows.length} sentences, ${((Date.now() - start) / rows.length).toFixed(0)} ms each, ${rows.filter((r) => r.model === null).length} unanswered`,
       line("rules", (r) => r.rule),
-      line("model", (r) => r.model === true),
-      line("either", (r) => r.rule || r.model === true),
-      line("both", (r) => r.rule && r.model === true),
+      ...[0.5, 0.8, 0.9, 0.95, 0.98, 0.99].flatMap((t) => [
+        line(`model at ${t}`, (r) => (r.model ?? 0) >= t),
+        line(`rules or model at ${t}`, (r) => r.rule || (r.model ?? 0) >= t),
+        // A rule's mark stands unless the model reads the sentence as right.
+        line(t === 0.5 ? "AS SHIPPED" : `${t}, or rule and 0.5`, (r) => (r.model === null ? r.rule : r.model >= (r.rule ? 0.5 : t))),
+      ]),
     ].join("\n");
   };
   for (let i = 0; i < picked.length; i += BATCH) {
@@ -81,6 +83,6 @@ it.skipIf(!MODEL)("joins the rules and a model", { timeout: 3 * 3600_000 }, asyn
     if ((i / BATCH) % 10 === 9) console.log(score());
   }
   console.log(score());
-  if (SET === "dev") for (const r of rows.filter((r) => r.model !== null && r.model !== r.bad)) console.log(`${r.bad ? `missed (${r.why})` : "false mark"}: ${r.claim}  ⟵ ${r.passage}`);
+  if (SET === "dev") for (const r of rows.filter((r) => r.model !== null && r.model >= 0.8 !== r.bad)) console.log(`${r.model!.toFixed(3)} ${r.bad ? `missed (${r.why})` : "false mark"}: ${r.claim}  ⟵ ${r.passage}`);
   expect(rows.length).toBe(picked.length);
 });

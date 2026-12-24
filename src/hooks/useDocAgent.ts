@@ -192,6 +192,11 @@ export function useDocAgent(chatId: string | null = null) {
   pruneChatIdRef.current = resolvedChatId;
   const pendingSendErrorRef = useRef<Error | undefined>(undefined);
 
+  /** The answer that finished and has not had its second reading (50.0), and the document it is about. */
+  const toReadAgainRef = useRef<string | null>(null);
+  const askedOfRef = useRef<{ path: string; totalPages: number }>({ path: "", totalPages: 0 });
+  const readAgainAbortRef = useRef<AbortController | null>(null);
+
   const chat = useChat<PageWiseUIMessage>({
     id: resolvedChatId,
     transport: transportRef.current,
@@ -253,11 +258,32 @@ export function useDocAgent(chatId: string | null = null) {
           }),
       );
 
-      if (isAbort || message.role !== "assistant") return;
+      if (whole && message.role === "assistant") toReadAgainRef.current = message.id;
     },
   });
   setMessagesRef.current = chat.setMessages;
   messagesRef.current = chat.messages;
+
+  useEffect(() => {
+    if (chat.status !== "ready") return;
+    const finished = toReadAgainRef.current;
+    toReadAgainRef.current = null;
+    if (!finished && !chat.messages.some((m) => getPageWiseMetadata(m)?.secondReading)) return;
+    const controller = finished ? new AbortController() : null;
+    if (controller) readAgainAbortRef.current = controller;
+    void import("../lib/second-reading").then((m) =>
+      m.readAnswersAgain({
+        messages: chat.messages,
+        finished,
+        ...askedOfRef.current,
+        signal: controller?.signal ?? new AbortController().signal,
+        save: (id, secondReading) =>
+          setMessagesRef.current?.((prev) =>
+            prev.map((x) => (x.id === id ? { ...x, metadata: { ...getPageWiseMetadata(x), secondReading } } : x)),
+          ),
+      }),
+    );
+  }, [chat.messages, chat.status]);
 
   const prevStatusRef = useRef(chat.status);
   const sendingRef = useRef(false);
@@ -425,6 +451,9 @@ export function useDocAgent(chatId: string | null = null) {
         userText: text,
       };
       pendingSendContextRef.current = ctx;
+      // A new question goes first: a local model answers one request at a time.
+      readAgainAbortRef.current?.abort();
+      askedOfRef.current = { path: opts.path, totalPages: opts.totalPages };
       beginAgentMessage(ctx);
       streamAgentGenRef.current = agentGenRef.current;
 
@@ -629,6 +658,7 @@ export function useDocAgent(chatId: string | null = null) {
           }
           chat.stop();
           clearAgentRunAbortSignal();
+          readAgainAbortRef.current?.abort();
           clearRunReaderSelection();
           chat.clearError();
           setSendError(undefined);
