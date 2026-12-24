@@ -22,6 +22,7 @@ on:
     paths:
       - ".github/workflows/installed-app.yml"
       - "scripts/installed-app.mjs"
+      - "scripts/look-macos.sh"
 
 permissions:
   contents: read
@@ -111,28 +112,11 @@ jobs:
           hdiutil detach dmg
           test "$(defaults read /Applications/PageWise.app/Contents/Info.plist CFBundleShortVersionString)" = "$VERSION_WANTED"
           codesign --verify --deep --strict /Applications/PageWise.app
-          look() {
-            for _ in $(seq 1 45); do
-              sleep 1
-              screencapture -x "$1"
-              node scripts/installed-app.mjs check "$1" > check.log 2>&1 && break
-            done
-            cat check.log
-            pgrep -x PageWise > /dev/null || pgrep -f PageWise.app/Contents/MacOS > /dev/null || { echo "::error::the app is no longer running"; return 1; }
-            node scripts/installed-app.mjs check "$1"
-          }
-          open -a /Applications/PageWise.app fixture.pdf
-          look shots/document.png
-          # Again as a Chinese reader has it, for the menu bar's language.
-          # From 51.0.0 a quit is held until the window has saved, which the script hears as "cancelled";
-          # the app must still be gone soon after.
-          osascript -e 'quit app "PageWise"' || true
-          for _ in $(seq 1 15); do pgrep -f PageWise.app/Contents/MacOS > /dev/null || break; sleep 1; done
-          if pgrep -f PageWise.app/Contents/MacOS > /dev/null; then echo "::error::the app did not quit"; exit 1; fi
-          open -a /Applications/PageWise.app fixture.pdf --args -AppleLanguages '(zh-Hans)' -AppleLocale zh_CN
-          look shots/document-zh.png
-          # 49.0.0 is out with its buttons 8 pt high; anything after it is held to this.
-          node scripts/installed-app.mjs lights shots/document.png || [ "$VERSION_WANTED" = "49.0.0" ]
+          # 49.0.0 and 50.0.0 are out with their buttons 8 pt high; anything after them is held to this.
+          case "$VERSION_WANTED" in
+            49.0.0|50.0.0) scripts/look-macos.sh /Applications/PageWise.app || { node scripts/installed-app.mjs check shots/document-zh.png; echo "::warning::$VERSION_WANTED: the window's buttons are known to be high"; } ;;
+            *) scripts/look-macos.sh /Applications/PageWise.app ;;
+          esac
 
       - name: Install and open (Windows)
         if: runner.os == 'Windows'

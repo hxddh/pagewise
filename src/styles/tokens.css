@@ -321,8 +321,8 @@
 }
 
 /* Derived from TRAFFIC_LIGHTS in src-tauri/src/lib.rs (46.0): the inset is where the
-   lights end (x 14 + 54), the top is the header they are centred in. */
+   lights end (x 14 + 60), the top is the header they are centred in. */
 :root[data-titlebar="overlay"]:not([data-fullscreen]) {
-  --titlebar-inset: 68px;
+  --titlebar-inset: 74px;
   --titlebar-top: var(--topbar-h);
 }

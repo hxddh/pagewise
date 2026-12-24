@@ -8,6 +8,8 @@ mod file_watch;
 mod fs_atomic;
 mod grants;
 mod inspect;
+#[cfg(target_os = "macos")]
+mod lights;
 mod local_endpoints;
 mod model_proxy;
 mod ocr_cache;
@@ -142,10 +144,16 @@ async fn set_window_document(
     #[cfg(target_os = "macos")]
     {
         let ns_window = window.ns_window().map_err(|e| e.to_string())? as usize;
+        let shown = window.clone();
         window
             .run_on_main_thread(move || {
                 if CALLS.is_current(ticket) {
-                    macos_window::set_represented_file(ns_window, canon.as_deref())
+                    macos_window::set_represented_file(ns_window, canon.as_deref());
+                    // That put the window's buttons back at the system's place; tao
+                    // restores ours after a title, the same one here (`lights.rs`).
+                    if let Ok(title) = shown.title() {
+                        let _ = shown.set_title(&title);
+                    }
                 }
             })
             .map_err(|e| e.to_string())?;
@@ -1287,26 +1295,16 @@ async fn export_annotated_pdf(
 }
 
 /// Where the traffic lights sit over the overlaid title bar (46.0): the close
-/// button's top-left corner, in points. Before, the system's default put them
-/// a few points above the middle of the 40 px header, and the header's inset
-/// for them was a guess. Now both come from here: `--titlebar-inset` in
-/// tokens.css is x plus the 54 pt the three buttons span, and y puts their
-/// middle at the middle of `--topbar-h` (both checked by a test below).
-///
-/// y is not the buttons' top edge. tao makes the title bar the button's height
-/// plus y and leaves the button where it was from the *bottom* of it, so the
-/// middle of the lights lands `TRAFFIC_LIGHTS_DROP` below y. Until 50.0 y was
-/// taken for the top edge: the lights sat 4 pt high in 46.0–48.0, and 8 pt when
-/// 49.0 made the header 48 px. Measured on the installed app's screenshots,
-/// which `scripts/installed-app.mjs lights` now does after every release.
+/// button's left edge and the middle of all three, in points from the window's
+/// top-left corner. `--titlebar-inset` in tokens.css is the first plus the width
+/// they span, and the second is the middle of `--topbar-h` (both checked by a
+/// test below). `lights.rs` turns the middle into what tao asks for.
 #[cfg_attr(not(target_os = "macos"), allow(dead_code))]
-const TRAFFIC_LIGHTS: (f64, f64) = (14.0, 21.0);
-/// How far below `TRAFFIC_LIGHTS.1` the middle of the lights is drawn.
+const TRAFFIC_LIGHTS: (f64, f64) = (14.0, 24.0);
+/// The width of the three traffic lights, close button's edge to zoom button's edge:
+/// macOS 26's, the widest (54 before).
 #[cfg(test)]
-const TRAFFIC_LIGHTS_DROP: f64 = 3.0;
-/// The width of the three traffic lights, close button's edge to zoom button's edge.
-#[cfg_attr(not(target_os = "macos"), allow(dead_code))]
-const TRAFFIC_LIGHTS_SPAN: f64 = 54.0;
+const TRAFFIC_LIGHTS_SPAN: f64 = 60.0;
 
 /// File ▸ Open Recent (46.0): the front end's list of recent files, newest first.
 #[tauri::command]
@@ -1382,7 +1380,8 @@ fn create_main_window<R: tauri::Runtime>(app: &tauri::AppHandle<R>) -> tauri::Re
         .hidden_title(true)
         .traffic_light_position(tauri::LogicalPosition::new(
             TRAFFIC_LIGHTS.0,
-            TRAFFIC_LIGHTS.1,
+            // 26 pt is macOS 26's answer, for the case that cannot happen.
+            lights::y_for_middle(TRAFFIC_LIGHTS.1).unwrap_or(26.0),
         ));
     #[cfg(windows)]
     let builder = builder.browser_accelerator_keys(false);
@@ -1596,7 +1595,7 @@ mod robustness_tests;
 
 #[cfg(test)]
 mod titlebar_tests {
-    use super::{TRAFFIC_LIGHTS, TRAFFIC_LIGHTS_DROP, TRAFFIC_LIGHTS_SPAN};
+    use super::{TRAFFIC_LIGHTS, TRAFFIC_LIGHTS_SPAN};
 
     /// The header's inset for the traffic lights is where they end, so moving
     /// the lights without the inset (or the other way round) fails here.
@@ -1625,7 +1624,7 @@ mod titlebar_tests {
             .trim()
             .parse()
             .expect("number");
-        assert_eq!((TRAFFIC_LIGHTS.1 + TRAFFIC_LIGHTS_DROP) * 2.0, header);
+        assert_eq!(TRAFFIC_LIGHTS.1 * 2.0, header);
         assert!(block.contains("--titlebar-top: var(--topbar-h);"));
     }
 }

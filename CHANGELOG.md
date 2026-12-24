@@ -19,6 +19,7 @@ The v51 round: a jump lands on the place, not the page, and nothing you made is 
 - macOS: quitting (⌘Q, the Dock) saves first, as closing the window does.
 
 ### Answers and export
+- **Fewer right sentences marked as wrong.** A sentence the second reading would mark is asked about once more, on its own, before it is marked. On the 488 sentences kept apart from tuning, with a small local model (Qwen 2.5 7B): 15 of 248 correct ones are marked (27 in 50.0.0), and 20 of 240 wrong ones are missed (18). It costs one more short request per marked sentence, at most six per answer.
 - Copying an answer leaves out the model's thinking. The copy and the report say which quotes were not found in the document.
 - A greeting, or a question that has nothing to do with the document, no longer costs a second request for citations.
 - When a provider refuses a request, its own reason is shown, not always "invalid key".
@@ -29,6 +30,11 @@ The v51 round: a jump lands on the place, not the page, and nothing you made is 
 - Search has one row per passage instead of one per match, and Chinese excerpts read without a space where a line wrapped.
 - After you scroll on, the ask bar rests as a small label at the edge. Move the pointer to it, scroll back or start typing in it, and it is whole again.
 - In the command palette only the selected command is lit, not the one under a resting pointer as well.
+- macOS: the window's buttons are level with the title while a document is open. 50.0.0 said so too, and was wrong: naming the open file to the system put them back at its own place, 8 points higher.
+
+### Behind the scenes
+- The app is opened on a real Mac before a change to its native side is merged, not only after a release: the page is drawn, the buttons are level, and quitting ends it.
+- A speed comparison that finds something slower measures it again, over three times the runs, before it fails.
 
 ## [50.0.0] - 2026-12-24
 
