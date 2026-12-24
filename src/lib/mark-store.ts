@@ -18,7 +18,8 @@
 import { createAtomicStore } from "./atomic-store";
 import type { PdfRect } from "./types";
 import { migrateStored, type Migration } from "./store-migrate";
-import { createDocumentStore, createPathListeners, createStoreRuntime } from "./json-store";
+import { createDocumentStore } from "./document-store";
+import { createPathListeners, createStoreRuntime } from "./json-store";
 
 const STORE_PATH = "marks.json";
 const KEY = "marks";
