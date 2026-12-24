@@ -197,7 +197,8 @@ function base(): ModelCapabilities {
 /** OpenRouter's effort levels (its normalised `reasoning.effort`), for a model that takes reasoning. */
 const OPENROUTER_EFFORTS: ReasoningEffort[] = ["low", "medium", "high"];
 /** Ollama's thinking levels on its OpenAI-compatible endpoint, for a model with the `thinking` capability. */
-const OLLAMA_EFFORTS: ReasoningEffort[] = ["low", "medium", "high"];
+// "none" first (51.0): a short side call at "low" thought for 26 s and 580 tokens over six sentences, and at "none" answered them in one.
+const OLLAMA_EFFORTS: ReasoningEffort[] = ["none", "low", "medium", "high"];
 
 /** Capabilities from what is cached this session. Synchronous; see `ensureCapabilities`. */
 export function resolveCapabilities(connection: Connection, model: string): ModelCapabilities {

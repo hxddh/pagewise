@@ -23,6 +23,7 @@ vi.mock("./finding-anchors", () => ({
 import { __resetEvidenceRoundtripForTests, restoreEvidence, stageEvidence } from "./evidence-roundtrip";
 import { readableAnnotations } from "./pdf-annotations";
 import { docCache } from "./doc-cache";
+import { FINDING_RGB, MARK_RGB } from "./evidence-colors";
 import { __resetMarkStoreForTests, addMark, flushMarks, getMarks, loadMarks, removeMark } from "./mark-store";
 import { __resetFindingStoreForTests, addFinding, loadFindings } from "./finding-store";
 import { useMemoryStoreBackend } from "./store-testkit";
@@ -328,5 +329,21 @@ describe("covered text keeps CJK solid (v34)", () => {
     expect(joinRuns(["总额", "：", "USD", "1,500", "元"])).toBe("总额：USD 1,500 元");
     expect(joinRuns(["Total", "fee", "（含税）"])).toBe("Total fee（含税）");
     expect(joinRuns(["第一行末尾", "第二行开头"])).toBe("第一行末尾第二行开头");
+  });
+
+  it("brings a mark back in its own colour, and the assistant's as the assistant's (51.0)", async () => {
+    const byte = (rgb: readonly number[]) => Uint8ClampedArray.from(rgb, (v) => v * 255);
+    const [mark] = RAW;
+    const raw = [
+      { ...mark, id: "1R", color: byte(MARK_RGB.green) },
+      { ...mark, id: "2R", color: byte(MARK_RGB.yellow) },
+      { ...mark, id: "3R", titleObj: { str: "PageWise" }, color: byte(FINDING_RGB) },
+    ];
+    openExport();
+    docCache.set({ ...docCache.get(PATH)!, evidence: readableAnnotations(raw, 3, { includePageWise: true }) });
+    await loadMarks(PATH, "sha:copy", "s1");
+    await loadFindings(PATH, "sha:copy");
+    expect(await restoreEvidence(PATH)).toBe(3);
+    expect(getMarks(PATH).map((m) => [m.color, m.origin])).toEqual([["green", undefined], [undefined, undefined], [undefined, "assistant"]]);
   });
 });

@@ -232,6 +232,7 @@ export function checkCitationsOnce(
     const {
       citationProblems,
       citationCheckMessage,
+      isGeneralAnswer,
       isUncitedFactualAnswer,
       missingCitationsMessage,
       CITATION_CHECK_ID,
@@ -285,7 +286,9 @@ export function checkCitationsOnce(
         return;
       }
     }
-    if (!missingNudged && !citationsRepaired && isUncitedFactualAnswer(answer)) {
+    // A greeting, or a question the document has nothing to do with, is not asked for citations (51.0).
+    const general = () => read.size === 0 && !answer.includes("〔") && isGeneralAnswer(question, answer, docCache.getPages(path));
+    if (!missingNudged && !citationsRepaired && isUncitedFactualAnswer(answer) && !general()) {
       // Two-stage repair (42.0): nudging for missing citations does NOT burn
       // `citationsRepaired`, so newly added citations are still verified on the next step.
       missingNudged = true;

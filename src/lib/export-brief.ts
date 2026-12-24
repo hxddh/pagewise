@@ -18,11 +18,12 @@
  * named here is a page the reader can turn to in any viewer.
  */
 import { dollarFormulas } from "./formula-text";
-import { citationsToText } from "./citations";
+import { citationsToText, type Citation, type CitationTextOptions } from "./citations";
+import type { CitationCheck } from "./citation-check-store";
 import type { Finding } from "./finding-store";
 import { labelForPage } from "./page-labels";
 import { TRUST_KNOWN, type Trust } from "./finding-trust";
-import { briefReasons } from "./trust-text";
+import { briefReasons, citationExportReason } from "./trust-text";
 import type { LoadedDocument } from "./types";
 
 export interface BriefEntry {
@@ -104,6 +105,30 @@ function quote(text: string): string[] {
 }
 
 /**
+ * What the export knows about the document an answer cites (v43.1): its
+ * printed page labels, so a citation names the page the Brief names, and each
+ * citation's check as the chips read it, so a quote that was not found leaves
+ * the app saying so.
+ */
+export interface ChatCitationContext {
+  pageLabels?: readonly string[] | null;
+  /** The check of one citation, read against the answer it sits in; null while unknown. */
+  read?: (markdown: string, c: Citation) => Pick<CitationCheck, "status"> | null;
+}
+
+export function citationOptions(locale: "en" | "zh-CN", cite: ChatCitationContext | undefined): CitationTextOptions {
+  if (!cite) return {};
+  const labels = locale === "zh-CN" ? BRIEF_LABELS_ZH : BRIEF_LABELS_EN;
+  const doc = { pageLabels: cite.pageLabels ? [...cite.pageLabels] : undefined };
+  const read = cite.read;
+  return {
+    pageRef: (page) => pageRef(doc, page, labels),
+    pagesText: locale === "zh-CN" ? (refs) => `第 ${refs} 页` : undefined,
+    verdict: read ? (c, markdown) => citationExportReason(read(markdown, c)?.status ?? "pending", locale) : undefined,
+  };
+}
+
+/**
  * The brief.
  *
  * Entries are numbered once, in the order they were written, and the number
@@ -115,6 +140,8 @@ export function briefToMarkdown(
   entries: readonly BriefEntry[],
   labels: BriefLabels = BRIEF_LABELS_EN,
   now: Date = new Date(),
+  /** How a kept answer's citations are written out: its pages' printed numbers, and what each check found (51.0). */
+  cite: CitationTextOptions = {},
 ): string {
   const heading = doc.title?.trim() || doc.name;
   const standing = entries.filter((e) => e.trust !== "retracted");
@@ -142,7 +169,7 @@ export function briefToMarkdown(
     );
     if (finding.body) {
       lines.push("", `   _${labels.keptFromAnswer}:_`, "");
-      for (const line of citationsToText(finding.body).split(/\r?\n/)) lines.push(line ? `   ${line}` : "");
+      for (const line of citationsToText(finding.body, cite).split(/\r?\n/)) lines.push(line ? `   ${line}` : "");
     }
     lines.push("");
   }

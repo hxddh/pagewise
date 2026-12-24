@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { briefToMarkdown, BRIEF_LABELS_ZH, pageRef, type BriefEntry } from "./export-brief";
+import { briefToMarkdown, BRIEF_LABELS_ZH, citationOptions, pageRef, type BriefEntry } from "./export-brief";
 import type { Finding } from "./finding-store";
 import type { LoadedDocument } from "./types";
 
@@ -105,5 +105,14 @@ describe("briefToMarkdown", () => {
     expect(md).toContain("## 结论");
     expect(md).toContain("第 2 页 · _原文已在页面上找到_");
     expect(md).toContain("## 待复核");
+  });
+
+  it("says beside a kept answer's quote that it was not on its page (51.0)", () => {
+    const body = 'Eight weeks 〔p2 "eight weeks"〕, then ten 〔p3 "ten weeks"〕.';
+    const cite = citationOptions("en", { read: (_md, c) => ({ status: c.quote === "ten weeks" ? "unlocated" : "located" }) });
+    const md = briefToMarkdown(doc(), [{ finding: finding({ body, author: "reader" }), trust: "confirmed" }], undefined, new Date(0), cite);
+    const said = (quote: string) => new RegExp(`“${quote}” — ([^\\]]+)`).exec(md)?.[1];
+    expect(said("ten weeks")).toBeTruthy();
+    expect(said("ten weeks")).not.toBe(said("eight weeks"));
   });
 });

@@ -517,6 +517,8 @@ export function importMarks(path: string, inputs: NewMark[]): number {
       stamp: m.stamp,
       ...(openIdentity.has(path) ? { identity: openIdentity.get(path) } : {}),
       ...(m.kind === "region" ? { kind: "region" as const } : {}),
+      ...(m.origin ? { origin: m.origin } : {}),
+      ...(m.color ? { color: m.color } : {}),
     }));
   if (added.length > 0) mutate(path, [...existing, ...added]);
   return added.length;

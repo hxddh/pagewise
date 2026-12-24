@@ -157,9 +157,11 @@ export function visionCallOptions(role: ResolvedRole): CallOptions {
 /** A short side call (a section summary): the weakest level, "none" when offered. */
 export function quickCallOptions(role: ResolvedRole): CallOptions {
   const reasoning = weakest(role.capabilities.reasoningEfforts, false);
+  // A few local models think whatever they are asked, and need the room to get to their answer.
+  const mayThink = thinks(role, reasoning) || (role.connection.kind === "ollama" && reasoning !== undefined);
   return {
     ...(reasoning !== undefined ? { reasoning } : {}),
-    maxOutputTokens: thinks(role, reasoning) ? QUICK_MAX_OUTPUT_TOKENS_REASONING : QUICK_MAX_OUTPUT_TOKENS,
+    maxOutputTokens: mayThink ? QUICK_MAX_OUTPUT_TOKENS_REASONING : QUICK_MAX_OUTPUT_TOKENS,
     providerOptions: providerOptionsFor(role, reasoning),
   };
 }

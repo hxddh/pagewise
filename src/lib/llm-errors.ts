@@ -300,7 +300,8 @@ function formatLlmErrorWith(
     }
     if (
       statusCode === 401 ||
-      statusCode === 403 ||
+      // A 403 is as often a region, a model this account may not use, or a policy (51.0): only one about the key is the key.
+      (statusCode === 403 && /api[ _-]?key|authenticat|unauthori[sz]ed|credential/i.test(msg)) ||
       (!hasStatus && (mentionsStatus(msg, 401) || msg.toLowerCase().includes("authentication")))
     ) {
       return (
@@ -401,6 +402,13 @@ function formatLlmErrorWith(
       return (
         t?.("llm.reasoningNotSupported") ??
         "This provider does not support the reasoning setting — set Thinking to Automatic in Settings → Models."
+      );
+    }
+    // Refused, with no reason given.
+    if (statusCode === 403 && (/^\s*(?:forbidden|error|403)?[.\s]*$/i.test(msg) || /<html\b|<!doctype\b/i.test(msg))) {
+      return (
+        t?.("llm.providerReturnedError") ??
+        "The upstream model provider rejected the request — try openai/gpt-4o-mini (OpenRouter), another provider, or retry shortly. Text-based page reading still works without a vision model."
       );
     }
     return msg;

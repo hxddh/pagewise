@@ -98,4 +98,11 @@ describe("markAnnotations", () => {
     const out = markAnnotations([mark("old", { stamp: "before" }), mark("new")], "now", labels);
     expect(out.map((a) => a.id)).toEqual(["m-new"]);
   });
+
+  it("signs and colours a mark the assistant left as its own (51.0)", () => {
+    const [hers, green, its] = markAnnotations([mark("a"), mark("b", { color: "green" }), mark("c", { origin: "assistant" })], "now", labels);
+    expect(hers!.author).toContain(labels.reader);
+    expect(its!.author).toBe(labels.assistant);
+    expect(new Set([hers!, green!, its!].map((a) => a.color.join())).size).toBe(3);
+  });
 });

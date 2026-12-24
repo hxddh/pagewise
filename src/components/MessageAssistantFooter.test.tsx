@@ -10,6 +10,7 @@ vi.mock("../lib/pdf", () => ({ pageTextItems: async (_p: string, page: number) =
 vi.mock("../lib/ocr/ocr-service", () => ({ ocrEnabled: () => false, ocrPage: async () => null }));
 vi.mock("../i18n", () => ({
   useI18n: () => ({
+    locale: "en",
     t: (key: string, vars?: Record<string, string>) =>
       vars ? `${key}(${Object.values(vars).join(",")})` : key,
   }),
@@ -274,5 +275,32 @@ describe("the usage line in the footer", () => {
 
   it("stays out of the way while the answer streams", () => {
     expect(finished(true).container.querySelector(".message-usage")).toBeNull();
+  });
+});
+
+describe("copying an answer (51.0)", () => {
+  const written: string[] = [];
+  beforeEach(() => {
+    written.length = 0;
+    Object.defineProperty(navigator, "clipboard", { configurable: true, value: { writeText: async (t: string) => void written.push(t) } });
+  });
+
+  it("leaves the thinking out, and says which quote was not on its page", async () => {
+    pages = { 3: [run("最终验收合格之日起三十六个月")] };
+    const text = '质保三十六个月〔p3 "最终验收合格之日起三十六个月"〕。维修免费〔p3 "一切维修均不收取费用"〕。';
+    const said = { id: "a1", role: "assistant", metadata: { startedAt: 1 }, parts: [{ type: "reasoning", text: "SECRET THOUGHT" }, { type: "text", text }] } as PageWiseUIMessage;
+    const { container } = render(
+      <CitationContext.Provider value={{ path: PATH, totalPages: 10, onReveal: () => {} }}>
+        <MessageAssistantFooter message={said} live={false} />
+      </CitationContext.Provider>,
+    );
+    const copy = [...container.querySelectorAll("button")].find((b) => /^agent.cop/.test(b.getAttribute("aria-label") ?? b.textContent ?? ""))!;
+    await waitFor(async () => {
+      fireEvent.click(copy);
+      await Promise.resolve();
+      expect(written.at(-1)).toMatch(/一切维修均不收取费用” — /);
+    });
+    expect(written.at(-1)).not.toContain("SECRET THOUGHT");
+    expect(written.at(-1)).toContain("“最终验收合格之日起三十六个月”]");
   });
 });
