@@ -52,6 +52,13 @@ describe("an answer that should cite (50.0)", () => {
   it("is not excused by one sentence about what the document leaves out", () => {
     expect(isUncitedFactualAnswer("The filter uses 16 KiB of metadata. The histograms take 8 KiB and the table 8 KiB. The document does not provide the exact breakdown.")).toBe(true);
   });
+  it("is not excused by its opening when a table or list of facts follows", () => {
+    const opening = "The provided text does not contain any additional details about section 6. The clauses are:";
+    const rows = ["a", "b", "c"].map((c) => `| ${c}) | Convey the object code in a physical product, accompanied by its source. |`);
+    expect(isUncitedFactualAnswer([opening, "", "| Clause | Description |", "|---|---|", ...rows].join("\n"))).toBe(true);
+    expect(isUncitedFactualAnswer([opening, "", "| Clause | Description |", "|---|---|", ...rows.slice(0, 2)].join("\n"))).toBe(false);
+    expect(isUncitedFactualAnswer("文档中没有提及违约金。相关章节有：\n- 第三条 付款\n- 第五条 交付\n- 第八条 争议")).toBe(false);
+  });
   it("is still a refusal when it opens by saying so", () => {
     expect(isUncitedFactualAnswer("The document does not state the court. Section 15 covers warranty and section 16 covers liability. Pages 7 and 8 were read.")).toBe(false);
   });
