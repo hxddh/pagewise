@@ -28,7 +28,8 @@ export function readsAsFormula(body: string): boolean {
   return /[A-Za-z]/.test(body) && !/[A-Za-z]{3,}|[^\x20-\x7e]/.test(body) && /^[A-Za-z(|]/.test(body) && !/[A-Za-z]{2,}\s+[A-Za-z]{2,}/.test(body);
 }
 
-const FORMULA_SIGN = /[\\^_{}=+*<>|×÷±·√∞\u0370-\u03ff\u2190-\u22ff]/;
+/** An operator, a Greek letter, a power, or a letter made for mathematics (ℝ, 𝑥). */
+const FORMULA_SIGN = /[\\^_{}*\p{Sm}·\u00b2\u00b3\u00b9\u0370-\u03ff\u2070-\u209f\u2100-\u214f\u2190-\u22ff\u{1d400}-\u{1d7ff}]/u;
 
 /**
  * Brackets a model escaped for Markdown, not a formula's: a contract's
@@ -37,7 +38,7 @@ const FORMULA_SIGN = /[\\^_{}=+*<>|×÷±·√∞\u0370-\u03ff\u2190-\u22ff]/;
  */
 function readsAsBrackets(body: string, square: boolean, before: Code): boolean {
   if (FORMULA_SIGN.test(body)) return false;
-  if (/[a-z]{3}|[A-Za-z]{4}|[^\x00-\x7f]/.test(body)) return true;
+  if (/[a-z]{3}|[A-Za-z]{4}|[^\P{L}A-Za-z]|^\s*[●•○■□…]+\s*$/u.test(body)) return true;
   if (square) return /^[\s\d,.–-]*$/.test(body);
   return before !== null && before > 0 && /[A-Za-z0-9)]/.test(String.fromCodePoint(before)) && /^(?:[a-z]|[ivx]+|\d+)$/i.test(body.trim());
 }
