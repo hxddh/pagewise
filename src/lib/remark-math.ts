@@ -39,7 +39,8 @@ const FORMULA_SIGN = /[\\^_{}*\p{Sm}·\u00b2\u00b3\u00b9\u0370-\u03ff\u2070-\u20
 function readsAsBrackets(body: string, square: boolean, before: Code): boolean {
   if (FORMULA_SIGN.test(body)) return false;
   if (/[a-z]{3}|[A-Za-z]{4}|[^\P{L}A-Za-z]|^\s*[●•○■□…]+\s*$/u.test(body)) return true;
-  if (square) return /^[\s\d,.–-]*$/.test(body);
+  // "5", "5, 7", "5-7"; spaced, the hyphen is a minus.
+  if (square) return /^\s*(?:\d{1,4}(?:[-–]\d{1,4})?(?:\s*,\s*|\s*$))*$/.test(body);
   return before !== null && before > 0 && /[A-Za-z0-9)]/.test(String.fromCodePoint(before)) && /^(?:[a-z]|[ivx]+|\d+)$/i.test(body.trim());
 }
 

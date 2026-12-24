@@ -21,6 +21,7 @@ describe("formulas in an answer", () => {
     ["> \\[\n> x^2\n> \\]", ["x^2"]],
     ["let \\(n\\), 令\\(x\\)，\\(AB\\), \\(α\\), \\[\\text{Total Fee} = 3\\]", ["n", "x", "AB", "α", "\\text{Total Fee} = 3"]],
     ["\\(ℝ\\), \\(𝑥\\), \\(x²\\), \\(x′\\), \\(1, …, n\\), \\[∑ aᵢ\\], \\(a ≤ b\\)", ["ℝ", "𝑥", "x²", "x′", "1, …, n", "∑ aᵢ", "a ≤ b"]],
+    ["\\[5 - 3\\], \\[1 - 2 - 3\\], \\[3.5\\], \\[5/2\\]", ["5 - 3", "1 - 2 - 3", "3.5", "5/2"]],
     ["\\(km/h\\) and \\(5\\)", ["km/h", "5"]],
     ["| a | b |\n|---|---|\n| \\(x^2\\) | $y_1$ |", ["x^2", "y_1"]],
   ])("reads %j", (md, want) => expect(maths(md)).toEqual(want));
@@ -40,7 +41,7 @@ describe("formulas in an answer", () => {
     "Parties: \\[Company Name\\] and \\[●\\], \\[DATE\\].",
     "甲方：\\[公司名称\\]",
     "\\[Company Name\\]",
-    "as shown \\[5\\] and \\[5, 7\\]",
+    "as shown \\[5\\] and \\[5, 7\\], \\[5-7, 12\\], \\[ \\]",
     "Section 3\\(a\\) and 3\\(a\\)\\(ii\\) apply",
     "Loss per share $(0.15)/$(0.10), ranged $(12)-$(15) million",
   ])("leaves %j alone", (md) => expect(maths(md)).toEqual([]));
