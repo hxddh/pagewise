@@ -30,6 +30,13 @@
 .md-math mtable.tml-jot > mtr > mtd { padding-block: 0.7ex; }
 .md-math mtable.tml-small mtd { padding-block: 0.35ex; }
 
+/* A line over or under a term: the font's stops short, floats or is missing, by engine and font.
+   A background, since an older WebKit leaves out a formula's borders. */
+.md-math :is(.tml-overline, .tml-underline) { background: linear-gradient(currentColor, currentColor) top / 100% 0.065em no-repeat; }
+.md-math :is(.tml-overline, .tml-underline) > mo { display: none; }
+.md-math .tml-overline { padding-top: 0.15em; }
+.md-math .tml-underline { padding-bottom: 0.15em; background-position: bottom; }
+
 /* WebKit (macOS, Linux): accents are set too high. */
 @supports (-webkit-backdrop-filter: blur(1px)) {
   .md-math .wbk-acc { transform: translate(0, 0.431em); }
@@ -65,8 +72,4 @@
   /* Chromium takes a stretched brace or arrow for as wide as the plain sign, and does not always
      paint what is beyond: an outline nobody sees makes it look that far. */
   .md-math mo[stretchy="true"] { outline: 40em solid transparent; }
-  /* A line over or under a term does not stretch far enough: a border does. */
-  .md-math .tml-overline { padding-top: 0.1em; border-top: 0.065em solid; }
-  .md-math .tml-underline { padding-bottom: 0.1em; border-bottom: 0.065em solid; }
-  .md-math :is(.tml-overline, .tml-underline) > mo { display: none; }
 }
