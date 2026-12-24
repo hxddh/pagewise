@@ -1,12 +1,11 @@
-import "../styles/formula.css";
 import { useLayoutEffect, useRef, useState } from "react";
 
 type Temml = (typeof import("temml"))["default"];
 let loaded: Temml | null = null;
 let loading: Promise<Temml> | null = null;
 
-/** Only an answer with a formula in it pays for the library (50.0). */
-const load = () => (loading ??= import("temml").then((m) => (loaded = m.default)));
+/** Only an answer with a formula in it pays for the library and its styles (50.0): a stylesheet of the chat's held up a document's first page. */
+const load = () => (loading ??= Promise.all([import("temml"), import("../styles/formula.css")]).then(([m]) => (loaded = m.default)));
 
 /**
  * One formula, set by the webview itself: LaTeX to MathML, no font shipped.
