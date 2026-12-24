@@ -14,6 +14,7 @@ import {
   openDocument,
   pinPdfSnapshot,
   preparePdfSwitch,
+  type PdfBookmark,
 } from "./pdf";
 import { preflightDocument } from "./preflight-document";
 import { classifyOpenError } from "./open-error";
@@ -155,7 +156,7 @@ export async function loadDocument(
         ) {
           const fastOutline = usableOutline(
             rawOutline.filter(
-              (b): b is { title: string; page: number; level: number } => b.page !== null,
+              (b): b is PdfBookmark & { page: number } => b.page !== null,
             ),
             firstSize.numPages,
           );
@@ -211,7 +212,7 @@ export async function loadDocument(
         outline: preferAuthoredOutline(
           usableOutline(
             fastPdf.rawOutline.filter(
-              (b): b is { title: string; page: number; level: number } => b.page !== null,
+              (b): b is PdfBookmark & { page: number } => b.page !== null,
             ),
             model.page_count,
           ),

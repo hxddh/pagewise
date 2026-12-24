@@ -73,4 +73,14 @@ describe("useChatSend's dispatch (47.1.0)", () => {
     await own.send("what about risk?");
     expect(own.onComposerDraftChange).toHaveBeenLastCalledWith("what about risk?");
   });
+
+  it("does not put a question that was asked and failed back into the composer as well (51.0)", async () => {
+    const { send, run, onComposerDraftChange } = setup({ sent: false });
+    run.send.mockImplementation((async (opts: { onAsked?: () => void }) => {
+      opts.onAsked?.();
+      return false;
+    }) as never);
+    expect(await send("what about risk?")).toBe(false);
+    expect(onComposerDraftChange.mock.calls).toEqual([[""]]);
+  });
 });

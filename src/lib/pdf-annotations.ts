@@ -56,6 +56,8 @@ export interface DocAnnotation {
   rects?: PdfRect[];
   /** Written by PageWise's "PDF with evidence" export: the reader's work, to be restored, not a note (v32). */
   pagewise?: true;
+  /** The colour it is drawn in, 0–255 each; kept for PageWise's own, which come back in it (51.0). */
+  color?: number[];
 }
 
 /** pdf.js returns `{str, dir}` here, not a string. */
@@ -240,7 +242,7 @@ export function readableAnnotations(
       quoted,
       rect,
       ...(quadRects.length > 0 ? { rects: quadRects } : {}),
-      ...(ours ? { pagewise: true as const } : {}),
+      ...(ours ? { pagewise: true as const, ...(a.color ? { color: Object.values(a.color as Record<number, number>) } : {}) } : {}),
     });
   }
   return out;

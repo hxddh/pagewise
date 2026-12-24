@@ -7,6 +7,7 @@ import {
 } from "./citations";
 import { checkCitation, withClaim } from "./citation-check";
 import { claimBefore, coCitationsBefore } from "./answer-tables";
+import { foldTerm, tokenize } from "./ranked-search";
 
 export {
   CITATION_CHECK_ID,
@@ -108,6 +109,38 @@ export function isUncitedFactualAnswer(answer: string): boolean {
   if (sentences.length < 3) return false;
   const uncited = sentences.filter((s) => !isCited(s) && !REFUSAL_ANSWER_RE.test(s));
   return uncited.length >= 2 && uncited.length / sentences.length >= 0.6;
+}
+
+/** The whole message is a greeting, thanks, or a question about the assistant itself. */
+const PLEASANTRY_RE =
+  /^\s*(?:hi|hello|hey|thanks?(?: you)?(?: (?:so|very) much)?|ok(?:ay)?|great|bye|good (?:morning|afternoon|evening)|who are you|what can you (?:do|help (?:me )?with)|你好|您好|嗨|谢谢(?:你|您)?|多谢|好的|再见|早上好|晚上好|你是谁|你能(?:做|帮我做)(?:什么|些什么))\s*[!！.。?？~～]*\s*$/i;
+
+/**
+ * Whether an uncited answer is not about the document at all (51.0): a greeting, or a question of
+ * general knowledge. Asking those for citations cost a second model call, and a good answer about
+ * something else came back as "the document does not say". Every sign must agree: no page was read
+ * for it, the document has none of the question's words, and few of the answer's or its figures.
+ * A question in another script than the document's cannot be told this way, and is never general.
+ */
+export function isGeneralAnswer(question: string, answer: string, pages: readonly { text?: string }[]): boolean {
+  if (PLEASANTRY_RE.test(question)) return true;
+  const text = foldTerm(pages.map((p) => p.text ?? "").join("\n"));
+  const isHan = (s: string) => /\p{Script=Han}/u.test(s);
+  if (!text.trim() || isHan(question) !== isHan(text)) return false;
+  const has = (term: string) => {
+    for (let i = text.indexOf(term); i >= 0; i = text.indexOf(term, i + 1)) {
+      // A term is a stem: it begins a word of the document, or is a pair of Chinese characters.
+      if (isHan(term) || i === 0 || !/[\p{L}\p{N}]/u.test(text[i - 1]!)) return true;
+    }
+    return false;
+  };
+  const asked = [...new Set(tokenize(question))];
+  // "Why?" and "more" name nothing to look for.
+  if (asked.length < 2 || asked.some(has)) return false;
+  const said = [...new Set(tokenize(answer))].filter((term) => !asked.includes(term));
+  const figures = [...new Set(answer.match(/\d[\d.,]*\d|\d/g) ?? [])];
+  if (figures.length > 0 && figures.every((f) => text.includes(f))) return false;
+  return said.filter(has).length < said.length * 0.55;
 }
 
 /** The note the run receives when a factual answer omits required inline citations (41.0/42.0). */

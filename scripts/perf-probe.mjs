@@ -1211,7 +1211,13 @@ async function main() {
   const searchDoc = { ...textDoc(500, "Search 500"), path: fixtures.searchPath };
   const scan = { ...scanDoc(30, "Scan 30"), path: fixtures.scanPath };
 
+  // Each scenario has the machine to itself (51.0). The pages of earlier ones stayed open, at work
+  // behind the one being timed: on two busy cores a single one took the 200 MB scan's first page
+  // from 1.1 s to 1.6, in 50.0.0 and 51.0.0 alike, and it failed on a slow runner.
+  const alone = () => Promise.all(browser.contexts().map((c) => c.close()));
+
   try {
+    await alone();
     results.stages.reader = await scenarioReader(browser, {
       pdf: readFileSync(fixtures.textPath),
       doc: readerDoc,
@@ -1219,6 +1225,7 @@ async function main() {
       modelPort,
       models: textModels,
     });
+    await alone();
     results.stages.search = await scenarioSearch(browser, {
       pdf: readFileSync(fixtures.searchPath),
       doc: searchDoc,
@@ -1227,6 +1234,7 @@ async function main() {
       models: textModels,
     });
     const callsBeforeLongChat = modelLog.length;
+    await alone();
     results.stages.longchat = await scenarioLongChat(browser, {
       pdf: readFileSync(fixtures.textPath),
       doc: readerDoc,
@@ -1237,6 +1245,7 @@ async function main() {
     // The first request the question after 100 turns sends: its body is the
     // history the app chose to resend, which is what this budget is about.
     results.stages.longchat.requestBytes = modelLog[callsBeforeLongChat]?.bytes ?? null;
+    await alone();
     results.stages.outline = await scenarioOutline(browser, {
       pdf: readFileSync(fixtures.textPath),
       doc: {
@@ -1252,6 +1261,7 @@ async function main() {
     servedFixtures.set("/__fixture/big.pdf", fixtures.bigPath);
     // Held in memory before the clock starts, as the shell holds the open PDF.
     fixtureBytes.set(fixtures.bigPath, readFileSync(fixtures.bigPath));
+    await alone();
     results.stages.bigfile = await scenarioLargeFile(browser, {
       pdfUrl: `http://127.0.0.1:${appPort}/__fixture/big.pdf`,
       pdfLength: fixtures.sizes.big,
@@ -1260,6 +1270,7 @@ async function main() {
       modelPort,
       models: textModels,
     });
+    await alone();
     results.stages.bigScroll = await scenarioBigScroll(browser, {
       pdfUrl: `http://127.0.0.1:${appPort}/__fixture/big.pdf`,
       pdfLength: fixtures.sizes.big,
@@ -1269,11 +1280,13 @@ async function main() {
       models: textModels,
     });
     const readerCtx = { pdf: readFileSync(fixtures.textPath), doc: readerDoc, appPort, modelPort, models: textModels };
+    await alone();
     results.stages.dpr2 = await scenarioDpr2(browser, readerCtx);
     results.stages.zoom400 = {
-      dpr2: await scenarioZoom400(browser, readerCtx, 2),
-      dpr1: await scenarioZoom400(browser, readerCtx, 1),
+      dpr2: await alone().then(() => scenarioZoom400(browser, readerCtx, 2)),
+      dpr1: await alone().then(() => scenarioZoom400(browser, readerCtx, 1)),
     };
+    await alone();
     results.stages.largefile = await scenarioLargeFile(browser, {
       pdf: readFileSync(fixtures.scanPath),
       doc: scan,

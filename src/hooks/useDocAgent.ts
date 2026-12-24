@@ -37,9 +37,11 @@ export interface SendDocumentMessageOptions {
   docKind: "pdf" | "image";
   viewingPage: number;
   totalPages: number;
+  /** The question is in the transcript from here on: a failure is retried there, not typed again. */
+  onAsked?: () => void;
 }
 
-export type RegenerateDocumentMessageOptions = Omit<SendDocumentMessageOptions, "text">;
+export type RegenerateDocumentMessageOptions = Omit<SendDocumentMessageOptions, "text" | "onAsked">;
 
 /**
  * `useDocAgent`, grouped: the transcript, the run, the history.
@@ -192,6 +194,8 @@ export function useDocAgent(chatId: string | null = null) {
   const pruneInnerTimeoutRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   pruneChatIdRef.current = resolvedChatId;
   const pendingSendErrorRef = useRef<Error | undefined>(undefined);
+  const timedOutRef = useRef(false);
+  const putBackAtRef = useRef(0);
 
   /** The answer that finished and has not had its second reading (50.0), and the document it is about. */
   const toReadAgainRef = useRef<string | null>(null);
@@ -219,6 +223,7 @@ export function useDocAgent(chatId: string | null = null) {
 
       // A deadline aborts inside the run: the stream then closes normally, so `isAbort` is false (v31.4).
       const timedOut = consumeRunTimedOut();
+      timedOutRef.current = timedOut;
       if (timedOut) setSendError(Object.assign(new Error(tRef.current("agent.timedOut")), { i18nKey: "agent.timedOut" }));
       // The run's own citation corrections, moved onto the sentences they correct
       // (38.0) — when the reader stopped it, a deadline, an error or the token limit did too (39.0, 48.0), with a
@@ -369,10 +374,9 @@ export function useDocAgent(chatId: string | null = null) {
 
   const [sendError, setSendError] = useState<Error | undefined>();
 
-  const readSendError = useCallback(
-    () => pendingSendErrorRef.current ?? chat.error,
-    [chat.error],
-  );
+  // This send's own failure. `chat.error` as rendered can still be the one before it, which read
+  // a retry that worked as failed (51.0).
+  const readSendError = useCallback(() => pendingSendErrorRef.current, []);
 
   const clearSendError = useCallback(() => {
     pendingSendErrorRef.current = undefined;
@@ -437,12 +441,38 @@ export function useDocAgent(chatId: string | null = null) {
    */
   const steerRun = useCallback((text: string): boolean => steerOpenRun(text), []);
 
+  /**
+   * A question asked again takes the answer it had, and every turn after it, out of the
+   * transcript before anything has come in their place. When the new run fails, or is stopped
+   * before its first word, they are put back (51.0). Returns whether they were.
+   */
+  const putBack = useCallback(
+    (before: PageWiseUIMessage[], failed: boolean): boolean => {
+      if (pruneChatIdRef.current !== resolvedChatId) return false;
+      let restored = false;
+      chat.setMessages((prev) => {
+        const last = prev[prev.length - 1];
+        const answered =
+          last?.role === "assistant" &&
+          !before.some((m) => m.id === last.id) &&
+          last.parts.some((p) => p.type === "text" && p.text.trim() !== "");
+        restored = failed || !answered;
+        return restored ? before : prev;
+      });
+      if (restored) putBackAtRef.current = Date.now();
+      return restored;
+    },
+    [chat.setMessages, resolvedChatId],
+  );
+
   const runAgentSend = useCallback(
     async (
       opts: SendDocumentMessageOptions,
       text: string,
       messageId: string | undefined,
       sendGen: number,
+      /** The transcript before a question asked again; a new question has nothing to lose. */
+      before?: PageWiseUIMessage[],
     ): Promise<boolean> => {
       const ctx: AgentMessageContext = {
         path: opts.path,
@@ -465,12 +495,15 @@ export function useDocAgent(chatId: string | null = null) {
         }
         clearSendError();
         handedToChatRef.current = true;
+        timedOutRef.current = false;
+        opts.onAsked?.();
         // `sendMessage` reports a failure through the chat's error, not by throwing.
         await chat.sendMessage({ text, messageId });
         const failed = readSendError();
         if (failed) throw failed;
-        return true;
+        return !(before && putBack(before, timedOutRef.current));
       } catch (e) {
+        if (before && handedToChatRef.current) putBack(before, true);
         rollbackAgentMessage(ctx);
         const err = e instanceof Error ? e : new Error(String(e));
         setSendError(err);
@@ -479,20 +512,21 @@ export function useDocAgent(chatId: string | null = null) {
         handedToChatRef.current = false;
       }
     },
-    [chat.sendMessage, readSendError, clearSendError],
+    [chat.sendMessage, readSendError, clearSendError, putBack],
   );
 
   const dispatchDocumentMessage = useCallback(
     async (opts: SendDocumentMessageOptions, messageId?: string): Promise<boolean> => {
       if (isAgentBusyRef.current()) return false;
 
+      const before = messageId ? messagesRef.current : undefined;
       const sendGen = sendGenRef.current;
       sendingRef.current = true;
       setSendPhase(true);
       try {
         if (!(await prepareForAgentSend())) return false;
         if (sendGen !== sendGenRef.current) return false;
-        return await runAgentSend(opts, opts.text, messageId, sendGen);
+        return await runAgentSend(opts, opts.text, messageId, sendGen, before);
       } finally {
         if (sendGen === sendGenRef.current) {
           sendingRef.current = false;
@@ -529,6 +563,7 @@ export function useDocAgent(chatId: string | null = null) {
       const text = said.length > 0 ? [asked, ...said].join("\n\n") : asked;
 
       const sendOpts: SendDocumentMessageOptions = { ...opts, text };
+      const before = messagesRef.current;
 
       const sendGen = sendGenRef.current;
       sendingRef.current = true;
@@ -552,7 +587,7 @@ export function useDocAgent(chatId: string | null = null) {
 
         pendingSendErrorRef.current = undefined;
         clearSendError();
-        return await runAgentSend(sendOpts, text, lastUser.id, sendGen);
+        return await runAgentSend(sendOpts, text, lastUser.id, sendGen, before);
       } finally {
         if (sendGen === sendGenRef.current) {
           sendingRef.current = false;
@@ -604,7 +639,7 @@ export function useDocAgent(chatId: string | null = null) {
   }, [chat.status, chat.stop, abortPendingSend]);
 
   const waitForStreamIdleFn = useCallback(async (): Promise<boolean> => {
-    return waitForStreamIdle({
+    const idle = await waitForStreamIdle({
       isBusy: () => isAgentBusyRef.current(),
       stop: () => chat.stop(),
       abortPendingSend,
@@ -616,6 +651,9 @@ export function useDocAgent(chatId: string | null = null) {
         setSendPhase(false);
           },
     });
+    // The transcript put back reaches the screen, and what is saved from it, a throttle later.
+    if (Date.now() - putBackAtRef.current < 150) await new Promise((r) => setTimeout(r, 150));
+    return idle;
   }, [chat.stop, abortPendingSend]);
 
   return useMemo<DocAgent>(

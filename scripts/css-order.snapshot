@@ -474,7 +474,7 @@ body
 .record-matrix-claim
 # 14-states.css
 .list-row.active, .settings-nav-item.active, .toolbar-btn.active, .message-action-btn.active, .chip.here, .chip.active, .ui-btn--ghost[aria-pressed="true"], .ui-btn--secondary[aria-pressed="true"]
-.list-row:hover:not(.active):not(:disabled)
+.list-row:hover:not(.active, [role="option"], :disabled)
 .segment.active
 .outline-item.active
 .gutter-color-dot.active

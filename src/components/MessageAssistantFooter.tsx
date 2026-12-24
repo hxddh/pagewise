@@ -11,12 +11,12 @@ import {
   verifiedSentences,
   type VerifiedSentence,
 } from "../lib/answer-sentences";
-import { shortKey } from "../lib/trust-text";
+import { citationExportReason, shortKey, type CitationReason } from "../lib/trust-text";
 import { CitationContext } from "./CitationChip";
-import { checkAnswer, checksEpoch, subscribeChecks, tallyCitations, type CitationTally } from "../lib/citation-check";
+import { checkAnswer, checksEpoch, readCitation, subscribeChecks, tallyCitations, type CitationTally } from "../lib/citation-check";
 import { AnchoredMenu } from "./AnchoredMenu";
 import { ListRow } from "./ui/ListRow";
-import { useI18n } from "../i18n";
+import { useI18n, type Locale } from "../i18n";
 import { claimFromAnswer, keepPagesFor } from "../lib/keep-answer";
 import { keptFromMessage, MAX_EVIDENCE_TEXT, subscribeFindings } from "../lib/finding-store";
 import { citationsToText, stripCitations } from "../lib/citations";
@@ -77,18 +77,29 @@ async function writeToClipboard(text: string): Promise<void> {
   }
 }
 
-/** The answer for the clipboard: citation markers spelled out, the quote being the only way back. */
-function extractCopyableText(message: UIMessage): string {
-  const parts: string[] = [];
-  for (const part of message.parts) {
-    if (part.type === "text" && part.text?.trim()) {
-      parts.push(dollarFormulas(citationsToText(answerAsShown(part.text))));
-    } else if (part.type === "reasoning" && part.text?.trim()) {
-      parts.push(part.text);
-    }
-  }
-  return parts.join("\n\n").trim();
+/**
+ * The answer for the clipboard: citation markers spelled out, the quote being the only way back.
+ * Not the model's thinking, which is no part of the answer; and a quote its check did not find on
+ * the page, or whose passage says otherwise, does not leave looking like one it did (51.0).
+ */
+function extractCopyableText(message: UIMessage, path: string | undefined, locale: Locale): string {
+  return message.parts
+    .flatMap((part) => (part.type === "text" && part.text?.trim() ? [answerAsShown(part.text)] : []))
+    .map((text) =>
+      dollarFormulas(
+        citationsToText(text, {
+          verdict: (c, markdown) => {
+            const status = path ? readCitation(path, markdown, c)?.status : undefined;
+            return status && NOT_HELD.has(status) ? citationExportReason(status, locale) : null;
+          },
+        }),
+      ),
+    )
+    .join("\n\n")
+    .trim();
 }
+
+const NOT_HELD: ReadonlySet<CitationReason> = new Set(["unlocated", "mismatch", "outOfRange"]);
 
 /**
  * Structural signature of everything this footer renders (id + parts shape +
@@ -129,7 +140,7 @@ function MessageAssistantFooterInner({
   onKeep,
   onKeepVerified,
 }: MessageAssistantFooterProps) {
-  const { t } = useI18n();
+  const { t, locale } = useI18n();
   const { showToast } = useToast();
   const [moreOpen, setMoreOpen] = useState(false);
   const [copied, setCopied] = useState(false);
@@ -148,8 +159,9 @@ function MessageAssistantFooterInner({
     [],
   );
 
+  const citationEnv = useContext(CitationContext);
   const handleCopy = useCallback(async () => {
-    const text = extractCopyableText(message);
+    const text = extractCopyableText(message, citationEnv?.path, locale);
     if (!text) return;
     try {
       await writeToClipboard(text);
@@ -164,15 +176,13 @@ function MessageAssistantFooterInner({
       // instead of leaving the button looking like a silent no-op.
       showToast(t("toast.copyFailed"), "error");
     }
-  }, [message, onCopy, showToast, t]);
+  }, [message, citationEnv?.path, locale, onCopy, showToast, t]);
 
   // Hooks must run unconditionally — keep this above the early return below.
   const hasCopyable = useMemo(
     () =>
       message.parts.some(
-        (p) =>
-          (p.type === "text" && Boolean(answerAsShown(p.text ?? "").trim())) ||
-          (p.type === "reasoning" && Boolean(p.text?.trim())),
+        (p) => p.type === "text" && Boolean(answerAsShown(p.text ?? "").trim()),
       ),
     [message.parts],
   );
@@ -191,7 +201,6 @@ function MessageAssistantFooterInner({
   // The chips check themselves as each marker closes, so this is computed —
   // and shown — while the answer streams: the counts land as the checks do,
   // instead of a line appearing only once the answer has settled.
-  const citationEnv = useContext(CitationContext);
   // The anchor: the one rule every Keep uses (keep-answer.ts) — the pages the
   // answer cites and the pages its run read or looked at.
   const keepPages = useMemo(

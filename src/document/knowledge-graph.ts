@@ -158,7 +158,7 @@ function referrerPrevails(text: string, index: number, zh: boolean): boolean {
 const UNIT_BANNER_RE =
   /\((?:[^)\n]{0,40}\b(?:in\s+(?:(?:\$|US\$|USD|€|EUR|£|GBP|¥|RMB|CNY)\s+)?(?:thousands|millions|billions)|(?:\$|US\$|USD|€|EUR|£|GBP)\s+in\s+(?:thousands|millions|billions))\b[^)\n]{0,40})\)|单位\s*[：:]\s*(?:人民币\s*)?(?:千元|万元|亿元|元)/i;
 
-const HEADING_ANCHOR_LINE_RE =
+export const HEADING_ANCHOR_LINE_RE =
   /^\s*(?:#{1,6}\s+)?(?:\*\*)?\s*((?:Section|Sec\.|Article|Clause|Schedule|Exhibit|Appendix|Annex|Note)\s+(?:\d+(?:\.\d+)*|[IVX]{1,6}|[A-Z])|第\s*(?:[一二三四五六七八九十百零〇]+|\d+(?:\.\d+)*)\s*[条章节]|附[件表录]\s*[一二三四五六七八九十\dA-Z]+)(?:\b|[\s.:：\-—]|$)/i;
 
 const READER_HEADING_MAX_CHARS = 80;
@@ -166,7 +166,7 @@ const CONTENTS_TITLE_RE = /^\s*(?:#{1,6}\s+)?(?:\*\*)?\s*(?:table\s+of\s+content
 const DOT_LEADER_RE = /(?:\.{3,}|…+|·{3,})\s*\d+\s*$/;
 
 /** A contents page: titled so, or three or more dot-leader entries. */
-function isContentsPage(text: string, lines: readonly string[]): boolean {
+export function isContentsPage(text: string, lines: readonly string[]): boolean {
   if (CONTENTS_TITLE_RE.test(text)) return true;
   let leaders = 0;
   for (const l of lines) if (DOT_LEADER_RE.test(l) && ++leaders >= 3) return true;
@@ -179,7 +179,7 @@ function isContentsPage(text: string, lines: readonly string[]): boolean {
  * on in lowercase as prose does ("of this Agreement", "below", "hereof"), not
  * ending mid-sentence, no dot leader to a page number.
  */
-function isReaderHeading(line: string, hm: RegExpExecArray): boolean {
+export function isReaderHeading(line: string, hm: RegExpExecArray): boolean {
   const bare = line.replace(/^#+\s*/, "").replace(/\*\*/g, "").trim();
   if (bare.length > READER_HEADING_MAX_CHARS) return false;
   if (DOT_LEADER_RE.test(bare)) return false;
@@ -201,7 +201,7 @@ function normalizeRefLabel(raw: string): string {
 function compactSnippet(text: string, at: number, len: number): string {
   const start = Math.max(0, at - 36);
   const end = Math.min(text.length, at + len + 72);
-  return text.slice(start, end).replace(/\s+/g, " ").trim().slice(0, 140);
+  return text.slice(start, end).replace(/(^|\n)#{1,6}\s+/g, "$1").replace(/\s+/g, " ").trim().slice(0, 140);
 }
 
 const graphCache = new WeakMap<readonly PageText[], DocumentKnowledgeGraph>();

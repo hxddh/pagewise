@@ -234,7 +234,7 @@
     "regenerate": "重新生成",
     "editMessage": "编辑",
     "resend": "重新发送",
-    "editFailed": "无法重新发送编辑后的消息，请查看上方错误后重试。",
+    "editFailed": "改过的问题没有得到回答，原来的回答已保留。",
     "toolFailed": "失败",
     "retry": "重试",
     "dismissError": "关闭",

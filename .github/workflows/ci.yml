@@ -200,7 +200,7 @@ jobs:
           os='["macos-latest","windows-latest"]'
           # Unread, or read as empty: both platforms.
           if [ -n "$PR" ] && files=$(gh api --paginate "repos/$GITHUB_REPOSITORY/pulls/$PR/files?per_page=100" --jq '.[].filename') && [ -n "$files" ]; then
-            grep -qE '^(src-tauri/|\.github/workflows/ci\.yml$|scripts/fetch-ocr-runtime\.mjs$)' <<< "$files" || os='["windows-latest"]'
+            grep -qE '^(src-tauri/|\.github/workflows/ci\.yml$|scripts/(fetch-ocr-runtime|installed-app)\.mjs$|scripts/look-macos\.sh$)' <<< "$files" || os='["windows-latest"]'
           fi
           echo "os=$os" | tee -a "$GITHUB_OUTPUT"
 
@@ -242,6 +242,26 @@ jobs:
         env:
           PAGEWISE_OCR_ASSETS: ${{ github.workspace }}/src-tauri/resources/ocr
         run: cargo test --locked
+
+      # The app itself, opened on a Mac before a change is merged (51.0): where the
+      # window's buttons are, and whether it quits, no unit test can say.
+      - name: Build the app (macOS)
+        if: runner.os == 'macOS'
+        run: |
+          npm ci
+          npm run tauri build -- --debug --bundles app
+
+      - name: Open it and look (macOS)
+        if: runner.os == 'macOS'
+        run: scripts/look-macos.sh "$(ls -d src-tauri/target/debug/bundle/macos/*.app)"
+
+      - name: Keep the screenshots (macOS)
+        if: always() && runner.os == 'macOS'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: app-macos
+          path: shots/
+          if-no-files-found: ignore
 
   # The offline evaluation, `npm run eval`: quote location ≥ 90%, the same
   # quotes altered ≤ 1% wrongly located, search, coverage, OCR per kind of

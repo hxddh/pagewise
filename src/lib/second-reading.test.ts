@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { parseSecondReading } from "./second-reading-prompt";
+import { parseCompared, parseSecondReading } from "./second-reading-prompt";
 import { forgetReadings, noteReadings, readingKey } from "./second-reading-store";
 import { withClaim, type CitationCheck } from "./citation-check";
 import { checkKey, clearCitationChecks, results } from "./citation-check-store";
@@ -37,6 +37,7 @@ describe("the second reading (50.0)", () => {
     expect(parseSecondReading("1S 2D 3S", 4)).toEqual([false, true, false, null]);
     expect(parseSecondReading("1: S\n2. D\n2. S\n9D", 2)).toEqual([false, null]);
     expect(parseSecondReading("I think 1 Seems fine", 1)).toEqual([null]);
+    expect(["VERDICT: S", "**VERDICT:** D", "VERDICT: S or D?\nVERDICT: D", "Same", "VERDICT: Same"].map(parseCompared)).toEqual([false, true, true, null, null]);
   });
 
   it("marks a sentence the rules passed, and clears one they marked", () => {
@@ -57,13 +58,14 @@ describe("the second reading (50.0)", () => {
       expect(withClaim({ ...located, ...more }, claim, cite.quote)?.status).toBe("located");
   });
 
-  it("asks once per finished answer, keeps the verdict with it, and puts it back without asking", async () => {
+  it("asks only when an answer finishes, keeps the verdict with it, and puts it back without asking", async () => {
     generateText.mockResolvedValue({ text: "1D", usage: { inputTokens: 400, outputTokens: 5 } });
     const save = vi.fn();
     const ask = { path, totalPages: 3, signal: new AbortController().signal, save };
     await readAnswersAgain({ ...ask, messages: [answer()], finished: "m" });
-    expect(generateText).toHaveBeenCalledTimes(1);
-    expect(save.mock.calls[0]![1]).toMatchObject({ indexInputTokens: 400, indexOutputTokens: 5 });
+    // Once for the answer, once for the sentence it marked.
+    expect(generateText).toHaveBeenCalledTimes(2);
+    expect(save.mock.calls[0]![1]).toMatchObject({ indexInputTokens: 800, indexOutputTokens: 10 });
     const said = save.mock.calls[0]![1].secondReading as Record<string, boolean>;
     expect(Object.values(said)).toEqual([true]);
     // A provider that reported nothing for the answer is not given a total.
@@ -71,12 +73,12 @@ describe("the second reading (50.0)", () => {
 
     forgetReadings();
     await readAnswersAgain({ ...ask, messages: [answer(said)], finished: null });
-    expect(generateText).toHaveBeenCalledTimes(1);
+    expect(generateText).toHaveBeenCalledTimes(2);
     expect(withClaim(located, claim, cite.quote)?.status).toBe("mismatch");
   });
 
   it("adds its tokens to the totals as well as the side calls, so the answer's own stay what they were", async () => {
-    generateText.mockResolvedValue({ text: "1D", usage: { inputTokens: 400, outputTokens: 5 } });
+    generateText.mockResolvedValue({ text: "1S", usage: { inputTokens: 400, outputTokens: 5 } });
     const save = vi.fn();
     const spent = { inputTokens: 1100, outputTokens: 60, totalTokens: 1160, indexInputTokens: 100, indexOutputTokens: 10 };
     const messages = [{ ...answer(), metadata: spent }];
@@ -84,6 +86,25 @@ describe("the second reading (50.0)", () => {
     expect(save.mock.calls[0]![1]).toMatchObject({
       inputTokens: 1500, outputTokens: 65, totalTokens: 1565, indexInputTokens: 500, indexOutputTokens: 15,
     });
+  });
+
+  it("asks again, alone, about what it would mark, and only a clear S lets it go (51.0)", async () => {
+    for (const [again, kept] of [["Both say thirty days.\nVERDICT: S", false], ["VERDICT: D", true], ["Thirty days", true], [null, true]] as const) {
+      const save = vi.fn();
+      generateText.mockReset().mockResolvedValueOnce({ text: "1D", usage: { inputTokens: 400, outputTokens: 5 } });
+      if (again === null) generateText.mockRejectedValueOnce(new Error("offline"));
+      else generateText.mockResolvedValueOnce({ text: again, usage: { inputTokens: 100, outputTokens: 30 } });
+      await readAnswersAgain({ path, totalPages: 3, signal: new AbortController().signal, save, messages: [answer()], finished: "m" });
+      expect(generateText).toHaveBeenCalledTimes(2);
+      expect(Object.values(save.mock.calls[0]![1].secondReading)).toEqual([kept]);
+      expect(save.mock.calls[0]![1].indexInputTokens).toBe(again === null ? 400 : 500);
+    }
+  });
+
+  it("does not ask again about a sentence it passed", async () => {
+    generateText.mockResolvedValue({ text: "1S" });
+    await readAnswersAgain({ path, totalPages: 3, signal: new AbortController().signal, save: vi.fn(), messages: [answer()], finished: "m" });
+    expect(generateText).toHaveBeenCalledTimes(1);
   });
 
   it("changes nothing when the call fails or a new question stops it", async () => {

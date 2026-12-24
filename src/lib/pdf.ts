@@ -1448,9 +1448,23 @@ export interface PdfBookmark {
   page: number | null;
   /** Nesting depth (0 = top level). */
   level: number;
+  /** The point it names on that page, when it names one (51.0). */
+  at?: [number, number];
 }
 
-async function outlineDestToPage(doc: PDFDocumentProxy, dest: unknown): Promise<number | null> {
+/** The point an explicit destination names; the same reading as Rust's `dest_point`. */
+export function destPoint(dest: readonly unknown[]): [number, number] | undefined {
+  const num = (i: number) => (typeof dest[i] === "number" && Number.isFinite(dest[i]) ? (dest[i] as number) : undefined);
+  const fit = (dest[1] as { name?: string } | undefined)?.name;
+  const [x, y] =
+    fit === "XYZ" ? [num(2), num(3)] : fit === "FitH" || fit === "FitBH" ? [undefined, num(2)] : fit === "FitR" ? [num(2), num(5)] : [];
+  return y !== undefined && y > 0 ? [x ?? 0, y] : undefined;
+}
+
+async function resolveOutlineDest(
+  doc: PDFDocumentProxy,
+  dest: unknown,
+): Promise<Pick<PdfBookmark, "page" | "at"> | null> {
   try {
     let explicit: unknown = dest;
     if (typeof dest === "string") explicit = await doc.getDestination(dest);
@@ -1458,7 +1472,8 @@ async function outlineDestToPage(doc: PDFDocumentProxy, dest: unknown): Promise<
     const ref = explicit[0];
     if (!ref || typeof ref !== "object") return null;
     const index = await doc.getPageIndex(ref as Parameters<PDFDocumentProxy["getPageIndex"]>[0]);
-    return index + 1;
+    const at = destPoint(explicit);
+    return { page: index + 1, ...(at ? { at } : {}) };
   } catch {
     return null;
   }
@@ -1615,7 +1630,8 @@ export async function getPdfOutline(
     return await Promise.all(
       rawItems.map(async (item) => ({
         title: item.title,
-        page: item.dest != null ? await outlineDestToPage(doc, item.dest) : null,
+        page: null,
+        ...(item.dest != null ? await resolveOutlineDest(doc, item.dest) : null),
         level: item.level,
       })),
     );

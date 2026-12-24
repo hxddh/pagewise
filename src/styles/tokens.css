@@ -207,6 +207,8 @@
    * Every one of them now has a name.
    */
   --z-page-text: 1;
+  /* Over the words it is made of, or they take the pointer (51.0). */
+  --z-page-link: 2;
   --z-chat-loading: 2;
   --z-page-badge: 4;
   --z-region: 5;
@@ -319,8 +321,8 @@
 }
 
 /* Derived from TRAFFIC_LIGHTS in src-tauri/src/lib.rs (46.0): the inset is where the
-   lights end (x 14 + 54), the top is the header they are centred in. */
+   lights end (x 14 + 60), the top is the header they are centred in. */
 :root[data-titlebar="overlay"]:not([data-fullscreen]) {
-  --titlebar-inset: 68px;
+  --titlebar-inset: 74px;
   --titlebar-top: var(--topbar-h);
 }

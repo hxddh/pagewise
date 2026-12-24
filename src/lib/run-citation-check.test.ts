@@ -48,7 +48,7 @@ describe("citations checked in the run that wrote them (v33)", () => {
   });
 });
 
-import { applyCitationFixes, replaceSentence } from "./run-citation-check";
+import { isGeneralAnswer, applyCitationFixes, replaceSentence } from "./run-citation-check";
 
 describe("corrections in place (38.0)", () => {
   const check = { type: "steering-message", id: "citation-check:1", text: undefined };
@@ -254,5 +254,25 @@ describe("a quote longer than a citation can be (v47)", () => {
   it("a quote up to the limit is still checked", async () => {
     const { checkCitation } = await import("./citation-check");
     expect((await checkCitation(PATH, 6, { pages: [6], quote: head.slice(0, 600) })).status).toBe("located");
+  });
+});
+
+describe("answers that are not about the document (51.0)", () => {
+  const pages = [{ text: "第七条 维护服务\n乙方应提供报修热线，响应时间不超过两小时。\n第十一条 不可抗力" }];
+  const paris = "法国的首都是巴黎。巴黎位于塞纳河畔，人口约210万，每年接待超过3000万游客。";
+
+  it("are a greeting, or have nothing of the document in question or answer", () => {
+    expect(isGeneralAnswer("你好！", "你好！我可以帮你理解这份文档、查找条款、总结内容。", pages)).toBe(true);
+    expect(isGeneralAnswer("法国首都是哪里", paris, pages)).toBe(true);
+  });
+
+  it("are never one the document may answer, or that cannot be told", () => {
+    // The question's words are the document's.
+    expect(isGeneralAnswer("维护服务的响应时间是多久？", "响应时间为三天，由乙方负责安排人员到场处理。", pages)).toBe(false);
+    // Its figures or wording are.
+    expect(isGeneralAnswer("多久会来人处理呢", "乙方应提供报修热线，响应时间不超过两小时。", pages)).toBe(false);
+    // Another script than the document's, and a follow-up that names nothing.
+    expect(isGeneralAnswer("How fast must they respond?", "Within two hours of the report.", pages)).toBe(false);
+    expect(isGeneralAnswer("why?", "Because the parties agreed to it earlier on.", [{ text: "Fees are due." }])).toBe(false);
   });
 });

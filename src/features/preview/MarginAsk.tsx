@@ -87,6 +87,8 @@ export function MarginAsk({ ask, path, totalPages, onJump, onOpenAiSettings, onR
     const wrap = stack?.closest<HTMLElement>(".preview-canvas-wrap");
     if (!stack || !wrap) return;
     const publish = () => {
+      // The room is the full bar's, or the end of the document would move as the bar does.
+      if (stack.dataset.away) return;
       const reach = Math.max(0, Math.round(wrap.getBoundingClientRect().bottom - stack.getBoundingClientRect().top));
       wrap.style.setProperty("--margin-ask-clearance", `${reach}px`);
     };
@@ -102,8 +104,8 @@ export function MarginAsk({ ask, path, totalPages, onJump, onOpenAiSettings, onR
   }, []);
 
   // Out of the way while the reader reads on (48.0): it goes as the page is
-  // scrolled down and is back once the scroll stops, turns, or the pointer comes
-  // near. Never while it holds something: a draft, a run, an answer, an error.
+  // scrolled down, rests small when the scroll stops (51.0), and is back once it turns
+  // or the pointer comes near. Never while it holds something: a draft, a run, an answer, an error.
   const holds = ask.busy || !!ask.draft.trim() || !!reply || !!ask.errorMessage;
   useEffect(() => {
     const stack = stackRef.current;
@@ -187,6 +189,7 @@ export function MarginAsk({ ask, path, totalPages, onJump, onOpenAiSettings, onR
             {ask.progress || t("agent.thinking")}
           </span>
         )}
+        <span className="margin-ask-small" aria-hidden>{t("agent.marginAsk")}</span>
         <TextArea
           ref={inputRef}
           size="sm"

@@ -76,6 +76,8 @@ function saveZoom(docKey: string, next: ZoomMode, fallbackPath?: string): void {
 }
 
 const MAX_HISTORY = 32;
+/** Places on a page closer than this part of its height are one. */
+const SAME_PLACE = 0.02;
 
 export interface ReaderPlace {
   page: number;
@@ -266,16 +268,16 @@ export function usePdfViewer({
   }, []);
 
   const recordJumpFromCurrent = useCallback(
-    (targetPage: number) => {
+    (targetPage: number, toPlace = false) => {
       const clamped = Math.min(totalRef.current, Math.max(1, targetPage));
-      if (clamped === pageRef.current) return;
+      // A jump to a place counts within a page too (51.0): the way back is to where they were on it.
+      if (clamped === pageRef.current && !toPlace) return;
       const cur = readCurrentPlace();
       const prevTop = backStackRef.current[backStackRef.current.length - 1];
-      if (!prevTop || prevTop.page !== cur.page) {
+      // Two places on one page are two steps back; the same place again is one.
+      if (!prevTop || prevTop.page !== cur.page || Math.abs(prevTop.topFraction - cur.topFraction) > SAME_PLACE) {
         backStackRef.current.push(cur);
         if (backStackRef.current.length > MAX_HISTORY) backStackRef.current.shift();
-      } else {
-        prevTop.topFraction = cur.topFraction;
       }
       forwardStackRef.current = [];
       syncHistoryState();

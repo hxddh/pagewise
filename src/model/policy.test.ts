@@ -129,6 +129,14 @@ describe("vision and quick calls", () => {
     expect(visionCallOptions(role("vision", openai, "gpt-4o", { maxOutputTokens: 4096 })).maxOutputTokens).toBe(4096);
   });
 
+  it("quick on Ollama: no thinking, and room for a model that thinks anyway (51.0)", () => {
+    const local: Connection = { id: "c_local001", kind: "ollama", label: "Ollama", baseURL: "http://localhost:11434" };
+    const efforts: ReasoningEffort[] = ["none", "low", "medium", "high"];
+    expect(quickCallOptions(role("quick", local, "qwen3", { reasoningEfforts: efforts }))).toMatchObject({ reasoning: "none", maxOutputTokens: 1200 });
+    expect(quickCallOptions(role("quick", local, "qwen2.5", { reasoningEfforts: [] })).maxOutputTokens).toBe(300);
+    expect(assistantReasoning(role("assistant", local, "qwen3", { reasoningEfforts: efforts }), "auto", blind)).toBe("low");
+  });
+
   it("quick: the weakest level, 'none' where offered, 300 tokens when it does not think", () => {
     expect(quickCallOptions(role("quick", openai, "gpt-5.6"))).toMatchObject({ reasoning: "none", maxOutputTokens: 300 });
     expect(quickCallOptions(role("quick", openai, "gpt-6.2-astra"))).toMatchObject({ reasoning: "low", maxOutputTokens: 1200 });

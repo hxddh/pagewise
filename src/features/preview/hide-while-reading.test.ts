@@ -35,7 +35,7 @@ afterEach(() => {
 });
 
 describe("the margin's ask bar while the reader scrolls (48.0)", () => {
-  it("goes on the way down and is back once the scroll stops", () => {
+  it("goes on the way down and rests small once the scroll stops (51.0), full again on the way up", () => {
     wheelTo(160);
     expect(away()).toBe(true);
     vi.advanceTimersByTime(500);
@@ -43,7 +43,18 @@ describe("the margin's ask bar while the reader scrolls (48.0)", () => {
     vi.advanceTimersByTime(500);
     expect(away()).toBe(true);
     vi.advanceTimersByTime(300);
-    expect(away()).toBe(false);
+    expect(bar.dataset.away).toBe("small");
+    wheelTo(180);
+    expect(bar.dataset.away).toBeUndefined();
+  });
+
+  it("is full again from small when the pointer comes near", () => {
+    wheelTo(160);
+    vi.advanceTimersByTime(800);
+    point(100, 100);
+    expect(bar.dataset.away).toBe("small");
+    point(500, 740);
+    expect(bar.dataset.away).toBeUndefined();
   });
 
   it("is back at once on the way up, or when the pointer comes near", () => {

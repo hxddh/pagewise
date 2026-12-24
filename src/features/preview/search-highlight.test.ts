@@ -235,8 +235,15 @@ describe("highlightOccurrences lights accent-folded matches on the right charact
     const item: TextItemRect = { text: "xxxxxxxxxx café", rect: { x: 0, y: 700, width: 150, height: 12 } };
     const [box] = highlightBoxes([item], "cafe", upright);
     expect(box).toBeDefined();
-    // 15 characters over 150 units: `café` starts at character 11 (x = 110) and runs to the end.
-    expect(box!.left * PAGE_W).toBeCloseTo(110, 0);
+    // By the widths characters are set in (51.0): ten x and a space are 5.3 em of 7.1, and `café` runs to the end.
+    expect(box!.left * PAGE_W).toBeCloseTo((5.3 / 7.1) * 150, 0);
     expect((box!.left + box!.width) * PAGE_W).toBeCloseTo(150, 0);
+  });
+
+  it("places a match in a line of Chinese and digits by width, not by count (51.0)", () => {
+    const line = { text: "10.2 乙方按第七条", rect: { x: 0, y: 700, width: 600, height: 12 } };
+    const [hit] = highlightOccurrences([line], "第七条", upright);
+    // 0.5 + 0.5 + 0.3 + 0.5 + 0.3 = 2.1 em before 乙; 3 more before 第; 8.1 in all.
+    expect(hit!.box.left).toBeCloseTo(5.1 / 8.1, 5);
   });
 });

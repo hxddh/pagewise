@@ -4,7 +4,7 @@ import { answerSentences } from "./answer-sentences";
 import { withClaim, type CitationCheck } from "./citation-check";
 import { extractCitations, extractMalformedCitations, hideOpenCitation, sentenceBefore } from "./citations";
 import { searchDocumentPages } from "./document-search";
-import { createDocumentStore } from "./json-store";
+import { createDocumentStore } from "./document-store";
 import { assistantReasoning } from "../model/policy";
 import { resolveCapabilities } from "../model/capabilities";
 import { passageAround } from "./passage";

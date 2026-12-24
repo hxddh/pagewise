@@ -24,7 +24,8 @@
   color: var(--text);
 }
 
-.list-row:hover:not(.active):not(:disabled) {
+/* Not an option: in a list the arrow keys walk, the one selected is the only one lit (51.0). */
+.list-row:hover:not(.active, [role="option"], :disabled) {
   background: var(--bg-hover);
   color: var(--text);
 }

@@ -745,10 +745,37 @@
 
 /* Gone while the reader scrolls on (48.0, hide-while-reading.ts); focus reaches
    it all the same, and brings it back. */
-.margin-ask-stack[data-away]:not(:focus-within) {
+.margin-ask-stack[data-away="true"]:not(:focus-within) {
   opacity: 0;
   transform: translate(-50%, var(--space-md));
   pointer-events: none;
+}
+
+/* At rest after reading on (51.0): a word at the edge, not a bar over the last lines. */
+.margin-ask-small {
+  display: none;
+  color: var(--text-secondary);
+  font-size: var(--text-sm);
+  white-space: nowrap;
+}
+
+.margin-ask-stack[data-away="small"]:not(:focus-within) {
+  bottom: var(--space-sm);
+  width: max-content;
+
+  & .margin-ask-bar {
+    padding: var(--space-xs) var(--space-lg);
+  }
+
+  & .margin-ask-small {
+    display: inline;
+  }
+
+  & :is(.margin-ask-input, .ask-send) {
+    position: absolute;
+    inset: 0;
+    opacity: 0;
+  }
 }
 
 .margin-ask-notice {

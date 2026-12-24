@@ -10,10 +10,19 @@ export interface SearchHit {
   match: string;
 }
 
-function snippetAround(text: string, index: number, matchLen: number, radius = 80): string {
+/** Characters of a snippet either side of its match. */
+export const SNIPPET_RADIUS = 80;
+/**
+ * The extractor's space where a line of Chinese or Japanese wrapped (51.0): "不超 过两小时".
+ * The one after a heading's number is the page's own: "第七条 维护服务".
+ */
+const CJK_LINE_SPACE =
+  /(?<=[\u3000-\u30ff\u3400-\u9fff\uff00-\uff60])(?<!第[一二三四五六七八九十百零〇\d]{1,6}[条章节]|附[件录表][一二三四五六七八九十\d]{1,3}) (?=[\u3000-\u30ff\u3400-\u9fff\uff00-\uff60])/g;
+
+function snippetAround(text: string, index: number, matchLen: number, radius = SNIPPET_RADIUS): string {
   const start = Math.max(0, index - radius);
   const end = Math.min(text.length, index + matchLen + radius);
-  const chunk = text.slice(start, end).replace(/\s+/g, " ").trim();
+  const chunk = text.slice(start, end).replace(/\s+/g, " ").replace(CJK_LINE_SPACE, "").trim();
   return start > 0 ? `…${chunk}` : chunk;
 }
 
@@ -257,6 +266,7 @@ export function searchDocumentPages(
   limit = 80,
   /** Latin queries match at word starts only: "AI" not in "maintain", but in "本公司的AI" (the assistant's search, v31.3). */
   wordStart = false,
+  radius = SNIPPET_RADIUS,
 ): SearchHit[] {
   const rawQuery = query.trim();
   if (!rawQuery) return [];
@@ -273,7 +283,7 @@ export function searchDocumentPages(
     page: f.page,
     index: f.start,
     match: f.normText.slice(f.start, f.end),
-    snippet: snippetAround(f.normText, f.start, f.end - f.start),
+    snippet: snippetAround(f.normText, f.start, f.end - f.start, radius),
   });
 
   for (const { page, text } of pages) {

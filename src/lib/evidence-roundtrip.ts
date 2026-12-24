@@ -1,8 +1,10 @@
 import { docCache } from "./doc-cache";
+import { markColorOf } from "./evidence-colors";
 import { findingsLoaded, getFindings } from "./finding-store";
 import { loadPageRuns as pageRuns } from "./finding-anchor-cache";
 import { evidenceRestored, getMarks, importMarks, marksLoaded, noteEvidenceRestored, type NewMark } from "./mark-store";
 import { getPageGeometry, hideBakedAnnotations } from "./pdf";
+import { PAGEWISE_AUTHOR } from "./pdf-annotations";
 import type { LoadedDocument, PdfRect, TextItemRect } from "./types";
 
 /**
@@ -71,6 +73,9 @@ export async function restoreEvidence(path: string): Promise<number> {
       }
       covered = coveredText(runs.items, note.rects?.length ? note.rects : [note.rect]);
     }
+    // Signed "PageWise" alone, it is the assistant's; the reader's carry their name before it (`export-annotated.ts`).
+    const assistant = note.author === PAGEWISE_AUTHOR;
+    const color = assistant ? undefined : markColorOf(note.color);
     inputs.push({
       page: note.page,
       rects,
@@ -78,6 +83,8 @@ export async function restoreEvidence(path: string): Promise<number> {
       note: note.contents,
       stamp: doc.stamp ?? "",
       ...(note.subtype === "Square" ? { kind: "region" as const } : {}),
+      ...(assistant ? { origin: "assistant" as const } : {}),
+      ...(color && color !== "yellow" ? { color } : {}),
     });
   }
   // The document may have changed while geometry was read.

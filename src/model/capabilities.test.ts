@@ -114,7 +114,7 @@ describe("Ollama: /api/show and /api/ps", () => {
       "/api/ps": { models: [{ name: "qwen3:latest", context_length: 8192 }] },
     });
     const caps = await ensureCapabilities(ollama, "qwen3");
-    expect(caps).toMatchObject({ vision: true, tools: true, reasoningEfforts: ["low", "medium", "high"], contextTokens: 8192 });
+    expect(caps).toMatchObject({ vision: true, tools: true, reasoningEfforts: ["none", "low", "medium", "high"], contextTokens: 8192 });
     expect(caps.sources).toEqual({ vision: "ollama", tools: "ollama", reasoning: "ollama", context: "ollama" });
   });
 

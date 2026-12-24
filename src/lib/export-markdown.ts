@@ -3,34 +3,10 @@ import type { UIMessage } from "ai";
 import { isCitationCheckMessage } from "./run-citation-check";
 import { isToolUIPart } from "./tool-part";
 import { answerAsShown } from "./context-echo";
-import { citationsToText, type Citation, type CitationTextOptions } from "./citations";
-import type { CitationCheck } from "./citation-check-store";
-import { BRIEF_LABELS_EN, BRIEF_LABELS_ZH, pageRef } from "./export-brief";
-import { citationExportReason } from "./trust-text";
+import { citationsToText, type CitationTextOptions } from "./citations";
+import { citationOptions, type ChatCitationContext } from "./export-brief";
 
-/**
- * What the export knows about the document an answer cites (v43.1): its
- * printed page labels, so a citation names the page the Brief names, and each
- * citation's check as the chips read it, so a quote that was not found leaves
- * the app saying so.
- */
-export interface ChatCitationContext {
-  pageLabels?: readonly string[] | null;
-  /** The check of one citation, read against the answer it sits in; null while unknown. */
-  read?: (markdown: string, c: Citation) => Pick<CitationCheck, "status"> | null;
-}
-
-function citationOptions(locale: "en" | "zh-CN", cite: ChatCitationContext | undefined): CitationTextOptions {
-  if (!cite) return {};
-  const labels = locale === "zh-CN" ? BRIEF_LABELS_ZH : BRIEF_LABELS_EN;
-  const doc = { pageLabels: cite.pageLabels ? [...cite.pageLabels] : undefined };
-  const read = cite.read;
-  return {
-    pageRef: (page) => pageRef(doc, page, labels),
-    pagesText: locale === "zh-CN" ? (refs) => `第 ${refs} 页` : undefined,
-    verdict: read ? (c, markdown) => citationExportReason(read(markdown, c)?.status ?? "pending", locale) : undefined,
-  };
-}
+export type { ChatCitationContext };
 
 function messageText(message: UIMessage, cite: CitationTextOptions = {}): string {
   const raw = message.parts

@@ -125,6 +125,10 @@ pub struct Link {
     pub context: String,
     /// Bottom-left origin. See module docs.
     pub rect: Rect,
+    /// Where on its target page an internal link points, in the same space as
+    /// `rect`; absent when the document names only the page (51.0).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub target: Option<(f32, f32)>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -1421,19 +1425,57 @@ fn pdf_string_text(obj: &lopdf::Object) -> Option<String> {
     }
 }
 
-fn resolve_dest_array_page(
+/// A place a link or a named destination points to.
+#[derive(Debug, Clone, Copy, PartialEq)]
+struct Dest {
+    page: u32,
+    /// The point to bring to the top of the view, in PDF space.
+    at: Option<(f32, f32)>,
+}
+
+/// The point an explicit destination names, by its fit type. A page to show
+/// whole (`/Fit`) names none, nor does an omitted top (`null` keeps the
+/// reader's place) or one at or under the page's foot, which writers use for
+/// "somewhere on this page".
+fn dest_point(doc: &lopdf::Document, arr: &[lopdf::Object]) -> Option<(f32, f32)> {
+    let num = |i: usize| -> Option<f32> {
+        let v = match arr.get(i)? {
+            lopdf::Object::Reference(id) => doc.get_object(*id).ok()?,
+            other => other,
+        };
+        match v {
+            lopdf::Object::Integer(n) => Some(*n as f32),
+            lopdf::Object::Real(r) if r.is_finite() => Some(*r),
+            _ => None,
+        }
+    };
+    let (x, y) = match arr.get(1)?.as_name().ok()? {
+        b"XYZ" => (num(2), num(3)?),
+        b"FitH" | b"FitBH" => (None, num(2)?),
+        b"FitR" => (num(2), num(5)?),
+        _ => return None,
+    };
+    (y > 0.0).then_some((x.unwrap_or(0.0), y))
+}
+
+fn resolve_dest_array(
+    doc: &lopdf::Document,
     arr: &[lopdf::Object],
     obj_to_page: &HashMap<lopdf::ObjectId, u32>,
     page_count: u32,
-) -> Option<u32> {
-    match arr.first()? {
+) -> Option<Dest> {
+    let page = match arr.first()? {
         lopdf::Object::Reference(id) => obj_to_page.get(id).copied(),
         lopdf::Object::Integer(idx) if *idx >= 0 => {
             let p = (*idx as u32) + 1;
             (p >= 1 && p <= page_count).then_some(p)
         }
         _ => None,
-    }
+    }?;
+    Some(Dest {
+        page,
+        at: dest_point(doc, arr),
+    })
 }
 
 fn collect_name_tree_dests(
@@ -1442,7 +1484,7 @@ fn collect_name_tree_dests(
     obj_to_page: &HashMap<lopdf::ObjectId, u32>,
     page_count: u32,
     depth: usize,
-    out: &mut HashMap<String, u32>,
+    out: &mut HashMap<String, Dest>,
 ) {
     if depth > 16 {
         return;
@@ -1496,8 +1538,8 @@ fn resolve_dest_value(
     val: &lopdf::Object,
     obj_to_page: &HashMap<lopdf::ObjectId, u32>,
     page_count: u32,
-    named_dests: Option<&HashMap<String, u32>>,
-) -> Option<u32> {
+    named_dests: Option<&HashMap<String, Dest>>,
+) -> Option<Dest> {
     let mut visited = std::collections::HashSet::new();
     resolve_dest_value_bounded(
         doc,
@@ -1515,10 +1557,10 @@ fn resolve_dest_value_bounded(
     val: &lopdf::Object,
     obj_to_page: &HashMap<lopdf::ObjectId, u32>,
     page_count: u32,
-    named_dests: Option<&HashMap<String, u32>>,
+    named_dests: Option<&HashMap<String, Dest>>,
     depth: usize,
     visited: &mut std::collections::HashSet<lopdf::ObjectId>,
-) -> Option<u32> {
+) -> Option<Dest> {
     if depth > 16 {
         return None;
     }
@@ -1532,7 +1574,7 @@ fn resolve_dest_value_bounded(
         other => other,
     };
     match resolved {
-        lopdf::Object::Array(arr) => resolve_dest_array_page(arr, obj_to_page, page_count),
+        lopdf::Object::Array(arr) => resolve_dest_array(doc, arr, obj_to_page, page_count),
         lopdf::Object::Dictionary(d) => {
             let inner = d.get(b"D").ok()?;
             resolve_dest_value_bounded(
@@ -1557,7 +1599,7 @@ fn build_named_dests(
     doc: &lopdf::Document,
     obj_to_page: &HashMap<lopdf::ObjectId, u32>,
     page_count: u32,
-) -> HashMap<String, u32> {
+) -> HashMap<String, Dest> {
     let mut out = HashMap::new();
     let Ok(catalog) = doc.catalog() else {
         return out;
@@ -1685,10 +1727,10 @@ fn parse_lopdf_meta(bytes: &[u8]) -> LopdfMeta {
             let Some(rect) = annot_rect(&doc, dict) else {
                 continue;
             };
-            let mut target_page = dict.get(b"Dest").ok().and_then(|d| {
+            let mut target = dict.get(b"Dest").ok().and_then(|d| {
                 resolve_dest_value(&doc, d, &obj_to_page, page_count, Some(&named_dests))
             });
-            if target_page.is_none() {
+            if target.is_none() {
                 if let Ok(action_obj) = dict.get(b"A") {
                     let action_dict = match action_obj {
                         lopdf::Object::Reference(id) => doc.get_dictionary(*id).ok(),
@@ -1698,7 +1740,7 @@ fn parse_lopdf_meta(bytes: &[u8]) -> LopdfMeta {
                     if let Some(ad) = action_dict {
                         let subtype = ad.get(b"S").ok().and_then(|o| o.as_name().ok());
                         if subtype == Some(b"GoTo") {
-                            target_page = ad.get(b"D").ok().and_then(|d| {
+                            target = ad.get(b"D").ok().and_then(|d| {
                                 resolve_dest_value(
                                     &doc,
                                     d,
@@ -1710,19 +1752,20 @@ fn parse_lopdf_meta(bytes: &[u8]) -> LopdfMeta {
                         } else if subtype == Some(b"URI") {
                             if let Some(uri) = ad.get(b"URI").ok().and_then(pdf_string_text) {
                                 if let Some(frag) = uri.strip_prefix('#') {
-                                    target_page = named_dests.get(frag).copied();
+                                    target = named_dests.get(frag).copied();
                                 }
                             }
                         }
                     }
                 }
             }
-            if let Some(tp) = target_page {
+            if let Some(tp) = target {
                 goto_links.push(Link {
                     page: page_num,
-                    url: format!("pagewise-goto:{tp}"),
+                    url: format!("pagewise-goto:{}", tp.page),
                     context: String::new(),
                     rect,
+                    target: tp.at,
                 });
             }
         }
@@ -2025,6 +2068,7 @@ fn build_positions_data(bytes: &[u8], meta: &LopdfMeta) -> Result<PositionsData,
                         url,
                         context: String::new(),
                         rect,
+                        target: None,
                     });
                 }
             }
@@ -3108,6 +3152,7 @@ pub(crate) mod tests {
             url: "https://example.com/".into(),
             context: String::new(),
             rect: r,
+            target: None,
         }
     }
 
@@ -3827,6 +3872,51 @@ pub(crate) mod tests {
             !doc.pages[1].text.ends_with("2 / 2"),
             "running footer should be stripped"
         );
+    }
+
+    /// A destination's own point, by fit type (51.0): what names no place on the page gives none.
+    #[test]
+    fn a_destination_keeps_the_point_it_names() {
+        use lopdf::Object::{Name, Null, Real};
+        let doc = lopdf::Document::new();
+        let pages: HashMap<lopdf::ObjectId, u32> = [((7, 0), 3)].into();
+        let dest = |tail: Vec<lopdf::Object>| {
+            let mut arr = vec![lopdf::Object::Reference((7, 0))];
+            arr.extend(tail);
+            resolve_dest_value(&doc, &lopdf::Object::Array(arr), &pages, 5, None).unwrap()
+        };
+        let fit = |name: &str| Name(name.as_bytes().to_vec());
+        assert_eq!(
+            dest(vec![fit("XYZ"), 72.into(), Real(512.5), Null]),
+            Dest {
+                page: 3,
+                at: Some((72.0, 512.5))
+            }
+        );
+        assert_eq!(
+            dest(vec![fit("XYZ"), Null, 300.into()]).at,
+            Some((0.0, 300.0))
+        );
+        assert_eq!(dest(vec![fit("FitH"), 640.into()]).at, Some((0.0, 640.0)));
+        assert_eq!(
+            dest(vec![
+                fit("FitR"),
+                10.into(),
+                20.into(),
+                200.into(),
+                400.into()
+            ])
+            .at,
+            Some((10.0, 400.0))
+        );
+        for whole in [
+            vec![],
+            vec![fit("Fit")],
+            vec![fit("XYZ"), Null, Null, Null],
+            vec![fit("XYZ"), 0.into(), 0.into(), 0.into()],
+        ] {
+            assert_eq!(dest(whole), Dest { page: 3, at: None });
+        }
     }
 
     #[test]

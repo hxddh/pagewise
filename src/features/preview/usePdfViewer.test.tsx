@@ -143,3 +143,28 @@ describe("Space reads on (v34)", () => {
     scroller.remove();
   });
 });
+
+describe("the way back from places on one page (51.0, Codex on #265)", () => {
+  it("returns to each place in turn, and keeps one step for the same place", () => {
+    const restored: number[] = [];
+    const { result } = renderHook(() =>
+      usePdfViewer({ doc: doc("/a.pdf"), page: 1, onPageChange: () => {}, onRestorePlace: (p) => restored.push(p.topFraction) }),
+    );
+    const scroller = document.createElement("div");
+    scroller.innerHTML = '<div class="pdf-page-slot" data-page="1"></div>';
+    Object.defineProperty(scroller.firstElementChild!, "offsetHeight", { value: 1000 });
+    act(() => result.current.bindScroller(scroller as HTMLDivElement));
+    const jumpFrom = (top: number) => {
+      scroller.scrollTop = top;
+      act(() => result.current.recordJumpFromCurrent(1, true));
+    };
+    jumpFrom(100);
+    jumpFrom(100);
+    jumpFrom(500);
+    scroller.scrollTop = 800;
+    act(() => void result.current.goBack());
+    act(() => void result.current.goBack());
+    expect(restored).toEqual([0.5, 0.1]);
+    expect(result.current.canGoBack).toBe(false);
+  });
+});

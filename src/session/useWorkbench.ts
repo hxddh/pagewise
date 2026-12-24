@@ -1028,7 +1028,7 @@ export function useWorkbench(): Workbench {
       // Prewarm finding anchors BEFORE snapshotting `trustedFindings`: background
       // PDF annotation loading clears `placementCache`, and `checkCitation` does
       // not populate `placementCache` (41.0).
-      const [, { briefToMarkdown, BRIEF_LABELS_EN, BRIEF_LABELS_ZH }, { documentToMarkdown, marksToMarkdown }, { saveMarkdownFileWithPath }] =
+      const [, { briefToMarkdown, citationOptions, BRIEF_LABELS_EN, BRIEF_LABELS_ZH }, { documentToMarkdown, marksToMarkdown }, { saveMarkdownFileWithPath }, { checkAnswer, readCitation }] =
         await Promise.all([
           Promise.race([
             rt.prewarmPlacements(doc.path, rt.getFindings(doc.path)),
@@ -1037,6 +1037,7 @@ export function useWorkbench(): Workbench {
           import("../lib/export-brief"),
           import("../lib/export-document"),
           import("../lib/save-markdown"),
+          import("../lib/citation-check"),
         ]);
       // The document text is read once extraction has finished (47.0); a switch to
       // another document, or a reload, while this waited ends the export.
@@ -1046,7 +1047,13 @@ export function useWorkbench(): Workbench {
       const entries = rt.trustedFindings(doc.path).filter((e) => e.trust !== "retracted");
       const parts: string[] = [];
       if (entries.length > 0) {
-        parts.push(briefToMarkdown(doc, entries, locale === "zh-CN" ? BRIEF_LABELS_ZH : BRIEF_LABELS_EN).trimEnd());
+        // A kept answer's citations say what their checks found, as the conversation's export does (51.0).
+        await Promise.race([
+          Promise.all(entries.map((e) => e.finding.body && checkAnswer(doc.path, doc.totalPages, e.finding.body).catch(() => null))),
+          new Promise((resolve) => setTimeout(resolve, EXPORT_CHECK_WAIT_MS)),
+        ]);
+        const cite = citationOptions(locale, { pageLabels: doc.pageLabels ?? null, read: (markdown, c) => readCitation(doc.path, markdown, c) });
+        parts.push(briefToMarkdown(doc, entries, locale === "zh-CN" ? BRIEF_LABELS_ZH : BRIEF_LABELS_EN, new Date(), cite).trimEnd());
       }
       const marks = marksToMarkdown(doc, locale);
       if (marks) parts.push(marks.trimEnd());

@@ -27,6 +27,8 @@ export interface DocHeading {
   title: string;
   page: number;
   level: number;
+  /** Where on the page the document says it starts: a PDF point, bottom-left origin (51.0). */
+  at?: [number, number];
 }
 
 export interface DocLink {
@@ -35,6 +37,8 @@ export interface DocLink {
   /** The line the link sits on, or "" when none could be matched. */
   context: string;
   rect: PdfRect;
+  /** Where on its target page an internal link points; absent when only the page is named (51.0). */
+  target?: [number, number];
 }
 
 export interface DocFigure {
