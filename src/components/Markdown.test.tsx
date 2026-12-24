@@ -92,6 +92,13 @@ describe("the not-in-the-document mark (v44)", () => {
 });
 
 describe("formulas in the page (50.0)", () => {
+  it("keeps the punctuation that touches a formula on its line, and the words as they were", () => {
+    const { container } = render(<Markdown>{"It is (\\(x_1\\)), then \\(y_2\\)。 And \\(z_3\\) alone."}</Markdown>);
+    const lines = [...container.querySelectorAll(".md-math-line")];
+    expect(lines.map((l) => [l.firstChild?.textContent, l.lastChild?.textContent])).toEqual([["(", "),"], ["y_2", "。"]]);
+    expect(container.textContent?.trim()).toBe("It is (x_1), then y_2。 And z_3 alone.");
+  });
+
   it("sets LaTeX as MathML, keeps what it cannot read as source, and refuses links in it", async () => {
     const { container } = render(<Markdown>{"rate \\(\\rho = 1/64\\), $$\\frac{a}{$$ and $\\href{https://x.test}{y_1}$, for $5"}</Markdown>);
     await waitFor(() => expect(container.querySelectorAll(".md-math math").length).toBeGreaterThan(0));

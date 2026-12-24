@@ -183,3 +183,39 @@ export function remarkMath(this: any) {
   (data.micromarkExtensions ??= []).push(syntax);
   (data.fromMarkdownExtensions ??= []).push(fromMarkdown);
 }
+
+const lineClass = "md-math-line";
+const OPENS = /[([{“‘"'（［【《「『]+$/;
+const CLOSES = /^[)\]}.,;:!?%”’"'）］】》」』。，、；：！？…]+/;
+
+/**
+ * Keeps an inline formula on one line with the punctuation that touches it:
+ * WebKit breaks a line between the two, and a full stop then began the next
+ * one. Last of the plugins, so that the others see the text as it was written.
+ */
+export function remarkMathPunctuation() {
+  const walk = (parent: any): void => {
+    const nodes: any[] | undefined = parent.children;
+    if (!nodes) return;
+    for (let i = 0; i < nodes.length; i += 1) {
+      const node = nodes[i];
+      if (node.type !== "math") {
+        walk(node);
+        continue;
+      }
+      if (node.data?.hProperties?.dataDisplay) continue;
+      const [before, after] = [nodes[i - 1], nodes[i + 1]];
+      const open = before?.type === "text" ? OPENS.exec(before.value)?.[0] : undefined;
+      const close = after?.type === "text" ? CLOSES.exec(after.value)?.[0] : undefined;
+      if (!open && !close) continue;
+      if (open) before.value = before.value.slice(0, -open.length);
+      if (close) after.value = after.value.slice(close.length);
+      nodes[i] = {
+        type: "mathWithPunctuation",
+        data: { hName: "span", hProperties: { className: [lineClass] } },
+        children: [...(open ? [{ type: "text", value: open }] : []), node, ...(close ? [{ type: "text", value: close }] : [])],
+      };
+    }
+  };
+  return walk;
+}

@@ -23,7 +23,7 @@ import {
   type CitationLink,
 } from "../lib/remark-citations";
 import { copyWithFormulas, hideOpenFormula, openFormulaAt } from "../lib/formula-text";
-import { MATH_CLASS, remarkMath } from "../lib/remark-math";
+import { MATH_CLASS, remarkMath, remarkMathPunctuation } from "../lib/remark-math";
 import { Formula } from "./Formula";
 import { useI18n } from "../i18n";
 import { hideOpenCitation } from "../lib/citations";
@@ -61,8 +61,8 @@ const SAFE_IMG_SCHEMES = ["asset:", "data:"];
 
 // Citations before page references: a marker becomes a link first, and
 // `remarkPageRefs` leaves links alone.
-const remarkPlugins = [remarkGfm, remarkMath, remarkCitations, remarkPageRefs];
-const fastTailPlugins = [remarkMath, remarkCitations, remarkPageRefs];
+const remarkPlugins = [remarkGfm, remarkMath, remarkCitations, remarkPageRefs, remarkMathPunctuation];
+const fastTailPlugins = [remarkMath, remarkCitations, remarkPageRefs, remarkMathPunctuation];
 const GFM_SYNTAX_RE = /[|~^[\]]|https?:|www\./i;
 
 /**

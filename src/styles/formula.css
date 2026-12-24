@@ -6,6 +6,11 @@
   line-height: normal;
 }
 
+/* A formula and the punctuation that touches it. */
+.md-math-line {
+  white-space: nowrap;
+}
+
 .md-math[data-display] {
   display: block;
   margin: 0.7em 0;
