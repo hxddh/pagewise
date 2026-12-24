@@ -8,7 +8,8 @@
 # the app built from a change, `installed-app.yml` on the one readers download:
 # 49.0.0 and 50.0.0 went out with the buttons 8 pt high, seen only afterwards.
 set -euo pipefail
-app=$1
+# `open -a` takes a relative path for an application's name.
+app=$(cd "$1" && pwd)
 mkdir -p shots
 [ -f fixture.pdf ] || node scripts/installed-app.mjs fixture fixture.pdf
 running() { pgrep -f "PageWise.app/Contents/MacOS" > /dev/null; }

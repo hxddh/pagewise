@@ -15,6 +15,11 @@ describe("written references", () => {
     expect(found("See Section 2, § 7.2(b) and Exhibit A.", EN)).toEqual(["Section 2→2", "§ 7.2(b)→3", "Exhibit A→3"]);
   });
 
+  it("looks a decimal section up by its whole number (Codex on #265)", () => {
+    const pages = doc("## Section 7.1 Terms\n## Section 7.2 Notices. All notices are in writing.");
+    expect(writtenRefs("see Section 7.2", 1, refTargets(pages)).map((r) => r.spot.title)).toEqual(["Section 7.2 Notices"]);
+  });
+
   it("reads every number of a list, but one number after a singular word", () => {
     expect(found("under Sections 1, 2 and 3", EN)).toEqual(["Sections 1→2", "2→2", "3→2"]);
     expect(found("under Section 1, 2 days after", EN)).toEqual(["Section 1→2"]);

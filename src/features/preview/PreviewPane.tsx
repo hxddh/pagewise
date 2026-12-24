@@ -265,10 +265,21 @@ function PreviewPaneInner({
       exact: true,
     });
   }, []);
+  // The reader turned the page: a place still being looked for is no longer wanted (`jumpToSpot`).
+  const turnPage = useCallback(
+    (target: number) => {
+      targetNonceRef.current += 1;
+      onPageChange(target);
+    },
+    [onPageChange],
+  );
+  useEffect(() => {
+    targetNonceRef.current += 1;
+  }, [doc.path]);
   const viewer = usePdfViewer({
     doc,
     page,
-    onPageChange,
+    onPageChange: turnPage,
     prefsRevision,
     onToggleThumbs: toggleThumbs,
     onToggleRegion: toggleRegion,
@@ -285,9 +296,9 @@ function PreviewPaneInner({
   const jumpWithHistory = useCallback(
     (target: number) => {
       viewer.recordJumpFromCurrent(target);
-      onPageChange(target);
+      turnPage(target);
     },
-    [viewer, onPageChange],
+    [viewer, turnPage],
   );
 
   // To a place on a page, not only the page (51.0). Finding it takes a moment; a jump asked for
@@ -1173,7 +1184,7 @@ function PreviewPaneInner({
       zoomScale={viewer.resolvedScale}
       onZoomChange={viewer.handleZoomChange}
       onPageChange={jumpWithHistory}
-      onStepPage={onPageChange}
+      onStepPage={turnPage}
       section={currentSection}
       canGoBack={viewer.canGoBack}
       backPage={viewer.backPage}

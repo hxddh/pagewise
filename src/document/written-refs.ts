@@ -74,9 +74,9 @@ const RUN_IN_RE = /^(\d+(?:\.\d+)*)\.\s+(?=["“']?[A-Z])/;
 /** With this many numbered headings marked as headings, a numbered line that is not one is a list. */
 const MARKED_ENOUGH = 3;
 
-/** The words to look a heading up by: its title, not the clause that may follow on its line. */
+/** The words to look a heading up by: its title, with a number like 7.2 whole, not the clause that may follow on its line. */
 const titleOf = (line: string) =>
-  (/^\S+\s+[^.。]{1,60}/.exec(line.replace(/^#+\s*/, "").replace(/\*\*/g, "")) ?? [line])[0].trim();
+  (/^\S+\s+(?:[^.。]|\.(?=\d)){1,60}/.exec(line.replace(/^#+\s*/, "").replace(/\*\*/g, "")) ?? [line])[0].trim();
 
 const cache = new WeakMap<readonly PageText[], Targets>();
 
