@@ -16,12 +16,12 @@ func run(_ later: Bool) {
     let mids = all().map { b -> String in let r = b.convert(b.bounds, to: nil); return "\(r.minX)/\(w.frame.height - r.midY)" }
     return "left/middle \(mids.joined(separator: " ")) bar \(bar().frame.height)"
   }
-  let step = all()[1].frame.minX - all()[0].frame.minX
+  let gap = all()[1].frame.minX - all()[0].frame.minX
   func put() {
     var r = bar().frame; r.origin.y = w.frame.height - 40; r.size.height = 40
     if bar().frame != r { bar().frame = r }
     for (i, b) in all().enumerated() {
-      let p = NSPoint(x: 14 + Double(i) * step, y: 9)
+      let p = NSPoint(x: 14 + Double(i) * gap, y: 9)
       if b.frame.origin != p { b.setFrameOrigin(p) }
     }
   }
