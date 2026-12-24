@@ -512,7 +512,7 @@ export const PageGutter = memo(function PageGutter({
     .map((c) => citationLabel(c.pages))
     .join(", ");
   const expandedVerdict = expandedReason
-    ? t(longKey(expandedReason), {
+    ? t(longKey(expandedReason, expandedEntry?.unstated), {
         page: String(expandedEntry!.page),
         pages: expandedPages || String(expandedEntry!.page),
         numbers: (expandedEntry?.unstated ?? []).join(listSep),
@@ -536,7 +536,7 @@ export const PageGutter = memo(function PageGutter({
           .map((c) => citationLabel(c.pages))
           .join(", ");
         const title = reason
-          ? `${entry.text}\n${t(longKey(reason), {
+          ? `${entry.text}\n${t(longKey(reason, entry.unstated), {
               page: String(entry.page),
               pages: pages || String(entry.page),
               numbers: (entry.unstated ?? []).join(listSep),

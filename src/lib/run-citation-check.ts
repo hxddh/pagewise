@@ -54,6 +54,10 @@ export interface CitationProblem {
 const REFUSAL_ANSWER_RE =
   /(?:does\s+not\s+(?:mention|state|specify|contain|include|address|provide|discuss)|not\s+(?:mentioned|stated|specified|found|included|addressed|provided|present)\s+in\s+(?:the\s+)?(?:document|text|pdf|contract|file)|no\s+(?:mention|information|record|provision|clause)\s+(?:of|about|regarding|in\s+the)|cannot\s+be\s+found\s+in\s+the\s+document|文中未提及|文档(?:中)?未(?:提及|说明|规定|包含|列出|记载)|没有(?:提及|提到|说明|规定|包含|找到)|未在(?:文档|合同|原文)中(?:提及|出现|找到|规定)|并未(?:提及|提到|规定|说明))/i;
 
+/** A row or an item with something in it, not a table's head or the name of a section. */
+const isListed = (line: string) =>
+  /^\s*(?:\||[-*•]\s|\d+[.)]\s)/.test(line) && (line.trim().length >= 60 || (line.match(/\p{Script=Han}/gu)?.length ?? 0) >= 16);
+
 /** Whether the answer says, in words, that the document does not have it. */
 export function saysNotInDocument(answer: string): boolean {
   return REFUSAL_ANSWER_RE.test(answer);
@@ -73,10 +77,15 @@ export function isUncitedFactualAnswer(answer: string): boolean {
   const minChars = /\p{Script=Han}/u.test(trimmed) ? 24 : 50;
   if (trimmed.length < minChars) return false;
   if (extractMalformedCitations(trimmed).length > 0) return false;
-  // The regex fallback still reads the whole answer as a refusal; the marker
-  // exempts only the sentences it ends (Codex on #229), so one marked absence
-  // cannot shield uncited figures beside it.
-  if (!hasNotInDocumentMark(trimmed) && REFUSAL_ANSWER_RE.test(trimmed)) return false;
+  // An answer that says in words the document has nothing is a refusal. One that states figures
+  // and adds "the exact breakdown is not provided" is not (50.0): it went out with no citation at all.
+  if (!hasNotInDocumentMark(trimmed) && REFUSAL_ANSWER_RE.test(trimmed)) {
+    const said = trimmed.split(/[。！？!?\n]+|(?<!\d)\.(?!\d)(?=\s|$)/);
+    const stated = said.filter((s) => s.trim().length >= 12 && !REFUSAL_ANSWER_RE.test(s) && /\d/.test(s.replace(/\b(?:pages?|sections?|chapters?|p\.?)\s*\d+|第\s*\d+\s*[页章节条]/gi, "")));
+    // Nor is a table or list of what it does say, whatever the first sentence was.
+    const listed = trimmed.split("\n").filter((l) => isListed(l) && !REFUSAL_ANSWER_RE.test(l)).length;
+    if (listed < 3 && (REFUSAL_ANSWER_RE.test(said[0]!) || stated.length < 2)) return false;
+  }
   // v43: a citation's quote is the page's words, and its `. ` or `。` ends no
   // sentence of the answer. Each 〔…〕 is masked to one marker before the answer
   // is split, so a fully cited answer whose quotes hold sentence ends is not

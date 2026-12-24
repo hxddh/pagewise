@@ -1,4 +1,5 @@
 import { memo, useCallback, useContext, useEffect, useEffectEvent, useMemo, useRef, useState, useSyncExternalStore } from "react";
+import { dollarFormulas } from "../lib/formula-text";
 import type { UIMessage } from "ai";
 import { Copy, RotateCcw, BookmarkPlus, BookmarkCheck, MoreHorizontal, ShieldCheck } from "lucide-react";
 import { AnswerSources, hasAnswerSources, useVerifyItems, useVerifyToggle, VerificationCard } from "./MessageContent";
@@ -81,7 +82,7 @@ function extractCopyableText(message: UIMessage): string {
   const parts: string[] = [];
   for (const part of message.parts) {
     if (part.type === "text" && part.text?.trim()) {
-      parts.push(citationsToText(answerAsShown(part.text)));
+      parts.push(dollarFormulas(citationsToText(answerAsShown(part.text))));
     } else if (part.type === "reasoning" && part.text?.trim()) {
       parts.push(part.text);
     }

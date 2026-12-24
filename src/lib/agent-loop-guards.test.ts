@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import {
   isDsmlToolLeak,
   isMetaToolOnlyLoop,
+  isRepeatedCall,
   stripDsmlToolMarkup,
 } from "./agent-loop-guards";
 import { OUTLINE_TOOL } from "./document-tool-names";
@@ -106,5 +107,13 @@ describe("agent-loop-guards", () => {
       "instead of using the native tool API. We strip it so users never see it.";
     expect(isDsmlToolLeak(legit)).toBe(false);
     expect(stripDsmlToolMarkup(legit)).toBe(legit);
+  });
+
+  it("sees the same call made twice running, and not a read that goes on (50.0)", () => {
+    const read = (input: unknown) => ({ toolCalls: [{ toolName: "read", input }] });
+    expect(isRepeatedCall([read({ pages: "1" }), read({ pages: "1" })])).toBe(true);
+    expect(isRepeatedCall([read({ pages: "1" }), read({ pages: "1", offset: 4000 })])).toBe(false);
+    expect(isRepeatedCall([read({ pages: "1" }), read({ pages: "2" }), read({ pages: "1" })])).toBe(false);
+    expect(isRepeatedCall([{ text: "a" }, { text: "b" }])).toBe(false);
   });
 });

@@ -104,7 +104,9 @@ export const TRUST_TEXT: Record<TrustReason, TrustText> = {
 };
 
 /** The sentence the reader is shown for a reason — the chip's tooltip, the record's line. */
-export function longKey(reason: TrustReason): string {
+export function longKey(reason: TrustReason, unstated?: readonly string[]): string {
+  // Marked by the quick model, or for a party or a "not" (50.0): there is no number to name.
+  if (reason === "mismatch" && unstated?.length === 0) return "cite.popover.reconcileReasonFallback";
   return TRUST_TEXT[reason].long;
 }
 

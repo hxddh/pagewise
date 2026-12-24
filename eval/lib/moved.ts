@@ -1,4 +1,4 @@
-import { applyCitationMoves } from "../../src/lib/citation-fixes";
+import { applyCitationMoves } from "../../src/lib/answer-markdown";
 import { citationMoves } from "../../src/lib/citation-moves";
 import type { DumpDoc } from "./corpus";
 import { readFrom, type Recording } from "./score";

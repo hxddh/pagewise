@@ -1,5 +1,6 @@
 // @vitest-environment jsdom
-import { cleanup, render } from "@testing-library/react";
+import { readFileSync } from "node:fs";
+import { cleanup, render, waitFor } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { Markdown, PageRefContext } from "./Markdown";
 
@@ -87,5 +88,35 @@ describe("the not-in-the-document mark (v44)", () => {
     expect(mark?.tagName).toBe("SPAN");
     expect(container.textContent).not.toContain("〔");
     expect(container.textContent).toContain("It does set a notice period.");
+  });
+});
+
+describe("formulas in the page (50.0)", () => {
+  it("keeps the punctuation that touches a formula on its line, and the words as they were", () => {
+    const { container } = render(<Markdown>{"It is (\\(x_1\\)), then \\(y_2\\)。 And \\(z_3\\) alone."}</Markdown>);
+    const lines = [...container.querySelectorAll(".md-math-line")];
+    expect(lines.map((l) => [l.firstChild?.textContent, l.lastChild?.textContent])).toEqual([["(", "),"], ["y_2", "。"]]);
+    expect(container.textContent?.trim()).toBe("It is (x_1), then y_2。 And z_3 alone.");
+  });
+
+  it("sets LaTeX as MathML, keeps what it cannot read as source, and refuses links in it", async () => {
+    const { container } = render(<Markdown>{"rate \\(\\rho = 1/64\\), $$\\frac{a}{$$ and $\\href{https://x.test}{y_1}$, for $5"}</Markdown>);
+    await waitFor(() => expect(container.querySelectorAll(".md-math math").length).toBeGreaterThan(0));
+    expect(container.querySelector(".md-math")?.textContent).toContain("ρ");
+    expect([...container.querySelectorAll(".md-math code")].map((c) => c.textContent)).toContain("\\frac{a}{");
+    expect(container.querySelector("a, [href]")).toBeNull();
+    expect(container.textContent).toContain("for $5");
+  });
+
+  it("leaves no LaTeX source in any recorded answer", async () => {
+    const answers = ["47.1.0", "48.0.0"].flatMap((v) =>
+      readFileSync(`eval/baselines/${v}-qwen2.5_7b.jsonl`, "utf8").trim().split("\n").map((l) => String((JSON.parse(l) as { answer?: string }).answer ?? "")),
+    );
+    expect(answers.filter((a) => /\\[([]/.test(a)).length).toBeGreaterThan(0);
+    const { container } = render(<>{answers.map((a, i) => <Markdown key={i}>{a}</Markdown>)}</>);
+    await waitFor(() => expect(container.querySelectorAll(".md-math code")).toHaveLength(0));
+    expect(container.querySelectorAll(".md-math math").length).toBeGreaterThan(0);
+    // MathML keeps its source in an attribute, never in what is read.
+    expect(container.textContent).not.toMatch(/\\(?:[()[\]]|frac|rho|times|text)/);
   });
 });

@@ -86,20 +86,18 @@ export function searchSeed(quote: string): string {
  * The check runs once per citation per open document (`citation-check.ts`),
  * so a chip re-created by every streamed chunk costs nothing after the first.
  */
-const NO_SIBLINGS: NonNullable<CitationLink["siblings"]> = [];
-
 /**
- * The chip's check read against its sentence and co-citations. `siblingChecks`
- * is not read here — `withClaim` looks the siblings up itself — but it is an
- * argument so a compiled chip reads again when one of them lands.
+ * The chip's check read against its sentence and co-citations. `readChecks`
+ * is not read here — `withClaim` looks them up itself — but it is an argument
+ * so a compiled chip reads again when one of them changes.
  */
 function readAgainstClaim(
   check: CitationCheck | null,
   link: CitationLink,
   path: string,
-  siblingChecks: readonly unknown[],
+  readChecks: readonly unknown[],
 ): CitationCheck | null {
-  void siblingChecks;
+  void readChecks;
   return withClaim(check, link.claim ?? "", link.quote, path, link.siblings);
 }
 
@@ -110,10 +108,11 @@ export function CitationChip({ link, children }: { link: CitationLink; children?
   const pagesKey = link.pages.join(",");
   // Checks forgotten — the page's words were read again (22.0): check again.
   const epoch = useSyncExternalStore(subscribeChecks, checksEpoch);
-  // The co-citations' checks, which `withClaim` reads (42.x): subscribed to
-  // by key, so a chip re-renders when one of *its* siblings lands rather than
-  // on every check anywhere in the chat.
-  const siblingChecks = useCitationChecks(env ? env.path : null, link.siblings ?? NO_SIBLINGS);
+  // Its own check and its co-citations', which `withClaim` reads (42.x):
+  // subscribed to by key, so a chip re-renders when one of *these* changes
+  // rather than on every check anywhere in the chat. Its own changes after it
+  // has landed when the second reading says otherwise (50.0).
+  const readChecks = useCitationChecks(env ? env.path : null, [link, ...(link.siblings ?? [])]);
 
   // `link` is rebuilt on every render from its URL; its content is the key, so
   // the effect below is keyed on that and reads `link` and `env` through this.
@@ -160,13 +159,13 @@ export function CitationChip({ link, children }: { link: CitationLink; children?
 
   // Read against the sentence it supports: a number the passage does not state
   // turns a found quote into a doubted one (15.0).
-  const read = readAgainstClaim(check, link, env.path, siblingChecks);
+  const read = readAgainstClaim(check, link, env.path, readChecks);
   const status: CitationChipStatus = read?.status ?? "pending";
   const pages = citationLabel(link.pages);
   // The words the check found, from the one table of them (trust-text.ts):
   // the same sentence the record shows for the same state.
   const listed = (figures: readonly string[]) => figures.join(locale === "zh-CN" ? "、" : ", ");
-  const said = t(longKey(status), {
+  const said = t(longKey(status, read?.unstated), {
     page: String(read?.page ?? link.pages[0]),
     pages,
     numbers: listed(read?.unstated ?? []),

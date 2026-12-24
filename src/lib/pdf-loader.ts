@@ -18,11 +18,35 @@ export async function getPdfJs() {
     // `paintPage` in pdf.ts for the per-render fallback.
     pdfjsModule.GlobalWorkerOptions.rendererSrc = rendererUrl;
   }
+  // An open needs the worker anyway, and only one that has answered is handed to pdf.js.
+  const early = await earlyWorker;
+  if (early && !sharedWorker) readyWorker = early;
   return pdfjsModule;
 }
 
 type PdfWorker = InstanceType<typeof import("pdfjs-dist/legacy/build/pdf.mjs").PDFWorker>;
 let sharedWorker: PdfWorker | null = null;
+let earlyWorker: Promise<Worker | null> | null = null;
+let readyWorker: Worker | undefined;
+
+/**
+ * Starts pdf.js's worker without waiting for pdf.js (50.0): of all an open
+ * needs it takes the longest, about 70 ms, and it runs beside the page.
+ * Null when it cannot start, and pdf.js then starts its own, with its own
+ * fallback to the main thread.
+ */
+function startWorkerEarly(): void {
+  if (earlyWorker || typeof Worker !== "function") return;
+  earlyWorker = new Promise((resolve) => {
+    try {
+      const worker = new Worker(workerUrl, { type: "module" });
+      worker.addEventListener("message", () => resolve(worker), { once: true });
+      worker.addEventListener("error", () => resolve(null), { once: true });
+    } catch {
+      resolve(null);
+    }
+  });
+}
 
 /**
  * One pdf.js worker for every document (45.0). Without it `getDocument`
@@ -34,18 +58,28 @@ let sharedWorker: PdfWorker | null = null;
  */
 export function getSharedPdfWorker(): PdfWorker | undefined {
   if (!pdfjsModule) return undefined;
-  if (!sharedWorker || sharedWorker.destroyed) sharedWorker = new pdfjsModule.PDFWorker();
+  if (!sharedWorker || sharedWorker.destroyed) {
+    sharedWorker = new pdfjsModule.PDFWorker(
+      // pdf.js's types give `port` as null only.
+      readyWorker && { port: readyWorker as unknown as null },
+    );
+    // Handed over once: a later one is pdf.js's own.
+    readyWorker = undefined;
+    earlyWorker = null;
+  }
   return sharedWorker;
 }
 
 /**
- * Fetches pdf.js right after the first frame (44.0.1, 48.0). It is kept off the
- * startup path so the welcome screen paints sooner. Warming it here means the
- * first document open does not wait for the 0.5 MB download or the worker's
+ * Starts pdf.js's worker at once, as it runs beside the page, and fetches
+ * pdf.js right after the first frame (44.0.1, 48.0, 50.0). pdf.js is kept off
+ * the startup path so the welcome screen paints sooner. Warming both here means
+ * the first document open does not wait for the 0.5 MB download or the worker's
  * start-up either. Failures are ignored: `getPdfJs` retries when a document is
  * actually opened.
  */
 export function warmPdfJs(): void {
+  startWorkerEarly();
   const run = () => {
     void getPdfJs()
       // Only warming: if the worker cannot start, pdf.js reports it to the loading task of

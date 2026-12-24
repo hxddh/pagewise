@@ -1287,11 +1287,21 @@ async fn export_annotated_pdf(
 /// Where the traffic lights sit over the overlaid title bar (46.0): the close
 /// button's top-left corner, in points. Before, the system's default put them
 /// a few points above the middle of the 40 px header, and the header's inset
-/// for them was a guess. Now both come from here: y centres the lights' 14 pt
-/// frame in the header, and `--titlebar-inset` in tokens.css is x plus the
-/// 54 pt the three buttons span (checked by a test below).
+/// for them was a guess. Now both come from here: `--titlebar-inset` in
+/// tokens.css is x plus the 54 pt the three buttons span, and y puts their
+/// middle at the middle of `--topbar-h` (both checked by a test below).
+///
+/// y is not the buttons' top edge. tao makes the title bar the button's height
+/// plus y and leaves the button where it was from the *bottom* of it, so the
+/// middle of the lights lands `TRAFFIC_LIGHTS_DROP` below y. Until 50.0 y was
+/// taken for the top edge: the lights sat 4 pt high in 46.0–48.0, and 8 pt when
+/// 49.0 made the header 48 px. Measured on the installed app's screenshots,
+/// which `scripts/installed-app.mjs lights` now does after every release.
 #[cfg_attr(not(target_os = "macos"), allow(dead_code))]
-const TRAFFIC_LIGHTS: (f64, f64) = (14.0, 13.0);
+const TRAFFIC_LIGHTS: (f64, f64) = (14.0, 21.0);
+/// How far below `TRAFFIC_LIGHTS.1` the middle of the lights is drawn.
+#[cfg(test)]
+const TRAFFIC_LIGHTS_DROP: f64 = 3.0;
 /// The width of the three traffic lights, close button's edge to zoom button's edge.
 #[cfg_attr(not(target_os = "macos"), allow(dead_code))]
 const TRAFFIC_LIGHTS_SPAN: f64 = 54.0;
@@ -1582,7 +1592,7 @@ mod robustness_tests;
 
 #[cfg(test)]
 mod titlebar_tests {
-    use super::{TRAFFIC_LIGHTS, TRAFFIC_LIGHTS_SPAN};
+    use super::{TRAFFIC_LIGHTS, TRAFFIC_LIGHTS_DROP, TRAFFIC_LIGHTS_SPAN};
 
     /// The header's inset for the traffic lights is where they end, so moving
     /// the lights without the inset (or the other way round) fails here.
@@ -1605,8 +1615,13 @@ mod titlebar_tests {
             px("--titlebar-inset"),
             TRAFFIC_LIGHTS.0 + TRAFFIC_LIGHTS_SPAN
         );
-        // Centred in the 40px header the inset sits in.
-        assert_eq!(px("--titlebar-top"), 40.0);
-        assert_eq!(TRAFFIC_LIGHTS.1 * 2.0 + 14.0, 40.0);
+        // Centred in the header as it is, not as it was when this was written.
+        let header = css.split("--topbar-h:").nth(1).expect("--topbar-h");
+        let header: f64 = header[..header.find("px").expect("px")]
+            .trim()
+            .parse()
+            .expect("number");
+        assert_eq!((TRAFFIC_LIGHTS.1 + TRAFFIC_LIGHTS_DROP) * 2.0, header);
+        assert!(block.contains("--titlebar-top: var(--topbar-h);"));
     }
 }

@@ -350,16 +350,12 @@ export function answerTextParts<P extends { type: string; text?: string; id?: st
   return out;
 }
 
-/** A right quote under a wrong page number, and the same quote on the page that has it (48.0, `citation-moves.ts`). */
+/** A right quote under a wrong page number, and the same quote on the page that has it (48.0, `citation-moves.ts`); applied by `answer-markdown.ts`. */
 export interface CitationMove {
   /** The marker as the model wrote it. */
   raw: string;
   fixed: string;
   page: number;
-}
-
-export function applyCitationMoves(text: string, moves: readonly CitationMove[]): string {
-  return moves.reduce((s, m) => s.replaceAll(m.raw, m.fixed), text);
 }
 
 /** The run's moves: found as each answer step ends, applied when the answer settles. */

@@ -1,0 +1,63 @@
+name: Formulas
+
+# Formulas are drawn by the system's webview in the system's mathematics font
+# (50.0), so only a picture from each platform shows how they look. Runs when
+# the code that draws them changes; the pictures stay with the run.
+on:
+  workflow_dispatch:
+  pull_request:
+    paths:
+      - ".github/workflows/formula-shots.yml"
+      - "scripts/formula-shots.mjs"
+      - "src/components/Formula.tsx"
+      - "src/lib/remark-math.ts"
+      - "src/styles/formula.css"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: formulas-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  shots:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: macos-latest
+            engine: webkit
+          - os: windows-latest
+            engine: chromium
+          - os: ubuntu-latest
+            engine: webkit
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: "22"
+          cache: npm
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Install the browser engine
+        run: npx playwright install --with-deps ${{ matrix.engine }}
+
+      - name: Build
+        run: npm run build
+
+      - name: Photograph an answer with formulas
+        run: node scripts/formula-shots.mjs --out shots
+
+      - name: Keep the pictures
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: formulas-${{ matrix.os }}
+          path: shots/
+          if-no-files-found: ignore

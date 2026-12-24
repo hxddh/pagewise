@@ -18,6 +18,7 @@
  * built at send time that tells the model which of its citations failed — can
  * read what the chips already worked out without waiting on IPC.
  */
+import { readingOf } from "./second-reading-store";
 import { misattributed } from "./figures/attribution";
 import { pageRuns } from "./finding-anchors";
 import { ocrEnabled } from "./ocr/ocr-service";
@@ -905,6 +906,40 @@ export function evaluateClaimAgainstPassage(
   return [...new Set(reasons)];
 }
 
+/** The passages of a sentence's other citations, once found. */
+function siblingText(
+  path: string | undefined,
+  siblings: ReadonlyArray<Pick<Citation, "pages" | "quote">> | undefined,
+  lookup: typeof cachedCitationCheck,
+): string {
+  if (!path || !siblings) return "";
+  const parts: string[] = [];
+  for (const sib of siblings) {
+    if (!sib.quote) continue;
+    const sibCheck = lookup(path, sib);
+    if (sibCheck?.status === "located") parts.push(sibCheck.passage ?? "", sib.quote);
+  }
+  return parts.length > 0 ? `\n${parts.join("\n")}` : "";
+}
+
+/**
+ * What a sentence is compared with when the quick model reads it (50.0), or
+ * null when that is left to the rules: struck-out words, table cells (the rules
+ * know the columns), words OCR read poorly, a quote that is on the page more
+ * than once, and a "sentence" too short to be one.
+ */
+export function comparedText(
+  check: CitationCheck,
+  claim: string,
+  path?: string,
+  siblings?: ReadonlyArray<Pick<Citation, "pages" | "quote">>,
+  lookup: typeof cachedCitationCheck = cachedCitationCheck,
+): string | null {
+  if (check.status !== "located" || !check.passage?.trim() || check.tableSlice || check.struckOnly || check.struckWords?.length) return null;
+  if (check.doubtful || (check.candidates?.length ?? 0) > 1 || claim.trim().length < 6) return null;
+  return `${check.passage}${siblingText(path, siblings, lookup)}`;
+}
+
 /**
  * A located check, read against the sentence it supports: `mismatch` when the
  * sentence states a number the passage around the quote does not (15.0), when
@@ -927,6 +962,10 @@ export function withClaim(
 ): CitationCheck | null {
   if (!check || check.status !== "located" || !claim) return check;
   const docPath = path ?? check.path;
+  // The quick model's reading of these very words, when there is one, stands for the rules (50.0).
+  const compared = comparedText(check, claim, docPath, siblings, lookup);
+  const wrong = compared === null ? undefined : readingOf(claim, compared);
+  if (wrong === false) return check;
   const candidates =
     check.candidates && check.candidates.length > 0
       ? check.candidates
@@ -939,16 +978,7 @@ export function withClaim(
           },
         ];
 
-  let siblingNumericContext = "";
-  if (docPath && siblings && siblings.length > 0) {
-    const parts: string[] = [];
-    for (const sib of siblings) {
-      if (!sib.quote) continue;
-      const sibCheck = lookup(docPath, sib);
-      if (sibCheck?.status === "located") parts.push(sibCheck.passage ?? "", sib.quote);
-    }
-    if (parts.length > 0) siblingNumericContext = `\n${parts.join("\n")}`;
-  }
+  const siblingNumericContext = siblingText(docPath, siblings, lookup);
 
   let firstReasons: string[] | null = null;
   for (const cand of candidates) {
@@ -959,6 +989,7 @@ export function withClaim(
       struckWords: check.struckWords,
       siblingNumericContext,
     });
+    if (reasons.length === 0 && wrong) return { ...check, status: "mismatch", unstated: [] };
     if (reasons.length === 0) {
       const open = judgeFigures(claim, `${cand.passage}${siblingNumericContext}`).unsettled.map((q) => q.text);
       return cand.passage === check.passage && cand.rects === check.rects

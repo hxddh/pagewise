@@ -1,7 +1,7 @@
 {
   "name": "pagewise",
   "private": true,
-  "version": "49.0.0",
+  "version": "50.0.0",
   "description": "Local desktop PDF agent — page-wise AI analysis",
   "license": "MIT",
   "type": "module",
@@ -55,6 +55,9 @@
     "react-dom": "^19.3.1",
     "react-markdown": "^10.1.0",
     "remark-gfm": "^4.0.1",
+    "remark-parse": "^11.0.0",
+    "temml": "^0.14.1",
+    "unified": "^11.0.5",
     "zod": "^4.6.7"
   },
   "devDependencies": {

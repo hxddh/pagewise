@@ -1,6 +1,6 @@
 import { deflateSync } from "node:zlib";
 import { describe, expect, it } from "vitest";
-import { decodePng, fixturePdf, markShare } from "./installed-app.mjs";
+import { decodePng, fixturePdf, lightsTilt, markShare } from "./installed-app.mjs";
 
 const chunk = (type, body) => {
   const out = Buffer.alloc(body.length + 12);
@@ -50,6 +50,20 @@ describe("the installed-app check (48.0)", () => {
     // The app's own blues, reds and white, and a runner's desktop.
     const palette = [[255, 255, 255], [37, 99, 235], [220, 38, 38], [0, 120, 215], [16, 124, 16], [128, 60, 200]];
     expect(markShare(decodePng(png(6, 1, (x) => palette[x])))).toBe(0);
+  });
+
+  it("measures the window's buttons against the title (50.0)", () => {
+    const window = (lights) => {
+      const discs = [[255, 95, 87], [254, 188, 46], [40, 200, 64]];
+      return decodePng(png(220, 100, (x, y) => {
+        const n = [16, 39, 62].findIndex((c) => Math.hypot(x - c, y - lights) <= 7);
+        if (n >= 0) return discs[n];
+        return y >= 49 && y <= 60 && x >= 87 && x < 150 && x % 3 ? [29, 29, 31] : [246, 246, 246];
+      }));
+    };
+    expect(lightsTilt(window(46))).toBeCloseTo(-8.5);
+    expect(Math.abs(lightsTilt(window(55)))).toBeLessThan(1);
+    expect(lightsTilt(decodePng(png(120, 95, () => [246, 246, 246])))).toBeNull();
   });
 
   it("writes a PDF whose cross-reference table points at its objects", () => {

@@ -1,0 +1,75 @@
+/* Formulas (50.0). The type is the system's own mathematics font: STIX Two Math on macOS, Cambria
+   Math on Windows, whichever is installed on Linux. */
+.md-math math {
+  font-family: "STIX Two Math", "Cambria Math", "Latin Modern Math", "Noto Sans Math", math;
+  font-size: 1.08em;
+  line-height: normal;
+}
+
+/* A formula and the punctuation that touches it. */
+.md-math-line {
+  white-space: nowrap;
+}
+
+.md-math[data-display] {
+  display: block;
+  margin: 0.7em 0;
+  overflow-x: auto;
+  overflow-y: hidden;
+}
+
+/* WebKit reads `display="block"` only from the stylesheet. */
+.md-math[data-display] math {
+  display: block math;
+}
+
+/* What follows makes up for what each engine's MathML lacks; from Temml's own stylesheet
+   (MIT, © Ron Kok), less its bundled script font and what no answer uses. */
+.md-math .tml-right { text-align: right; }
+.md-math .tml-left { text-align: left; }
+.md-math mtable.tml-jot > mtr > mtd { padding-block: 0.7ex; }
+.md-math mtable.tml-small mtd { padding-block: 0.35ex; }
+
+/* A line over or under a term: the font's stops short, floats or is missing, by engine and font.
+   A background, since an older WebKit leaves out a formula's borders. */
+.md-math :is(.tml-overline, .tml-underline) { background: linear-gradient(currentColor, currentColor) top / 100% 0.065em no-repeat; }
+.md-math :is(.tml-overline, .tml-underline) > mo { display: none; }
+.md-math .tml-overline { padding-top: 0.15em; }
+.md-math .tml-underline { padding-bottom: 0.15em; background-position: bottom; }
+
+/* WebKit (macOS, Linux): accents are set too high. */
+@supports (-webkit-backdrop-filter: blur(1px)) {
+  .md-math .wbk-acc { transform: translate(0, 0.431em); }
+  .md-math .wbk-sml { transform: translate(0.07em, 0); }
+  .md-math .wbk-sml-acc { transform: translate(0.07em, 0.431em); }
+  .md-math .wbk-sml-vec { transform: scale(0.75) translate(0.07em, 0); }
+  .md-math .wbk-med { transform: translate(0.14em, 0); }
+  .md-math .wbk-med-acc { transform: translate(0.14em, 0.431em); }
+  .md-math .wbk-med-vec { transform: scale(0.75) translate(0.14em, 0); }
+  .md-math .wbk-lrg { transform: translate(0.21em, 0); }
+  .md-math .wbk-lrg-acc { transform: translate(0.21em, 0.431em); }
+  .md-math .wbk-lrg-vec { transform: scale(0.75) translate(0.21em, 0); }
+}
+
+/* Chromium (Windows): wide hats and tildes do not stretch, and table cells need its own keyword. */
+@supports not (-webkit-backdrop-filter: blur(1px)) {
+  .md-math .tml-right { text-align: -webkit-right; }
+  .md-math .tml-left { text-align: -webkit-left; }
+  .md-math .tml-tilde-2 { transform: scale(2, 1.1); }
+  .md-math .tml-tilde-3 { transform: scale(3, 1.1); }
+  .md-math .tml-tilde-4 { transform: scale(4, 1.1); }
+  .md-math .tml-hat-1 { transform: scaleX(1.9); }
+  .md-math .tml-hat-2 { transform: scaleX(3.9); }
+  .md-math .tml-hat-3 { transform: scaleX(5.8); }
+  .md-math .tml-hat-4 { transform: scaleX(7.8); }
+  .md-math .chr-sml { transform: translate(0.07em, 0); }
+  .md-math .chr-sml-vec { transform: scale(0.75) translate(0.07em, 0); }
+  .md-math .chr-med { transform: translate(0.14em, 0); }
+  .md-math .chr-med-vec { transform: scale(0.75) translate(0.14em, 0); }
+  .md-math .chr-lrg { transform: translate(0.21em, 0); }
+  .md-math .chr-lrg-vec { transform: scale(0.75) translate(0.21em, 0); }
+
+  /* Chromium takes a stretched brace or arrow for as wide as the plain sign, and does not always
+     paint what is beyond: an outline nobody sees makes it look that far. */
+  .md-math mo[stretchy="true"] { outline: 40em solid transparent; }
+}

@@ -17,6 +17,7 @@
  * the sheet count behind it — the same rule the toolbar follows — so a page
  * named here is a page the reader can turn to in any viewer.
  */
+import { dollarFormulas } from "./formula-text";
 import { citationsToText } from "./citations";
 import type { Finding } from "./finding-store";
 import { labelForPage } from "./page-labels";
@@ -167,5 +168,5 @@ export function briefToMarkdown(
     lines.push("");
   }
 
-  return lines.join("\n").trimEnd() + "\n";
+  return dollarFormulas(lines.join("\n")).trimEnd() + "\n";
 }

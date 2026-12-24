@@ -146,6 +146,7 @@ function tokenizeTextChild(value: string, source: string, nodeStart: number): Pi
 function nodeHasVisibleText(node: MdNode): boolean {
   if (node.type === "text") return typeof node.value === "string" && /\S/.test(node.value);
   if (Array.isArray(node.children)) return node.children.some(nodeHasVisibleText);
+  if (node.type === "math") return true;
   return node.type === "inlineCode" && typeof node.value === "string" && /\S/.test(node.value);
 }
 

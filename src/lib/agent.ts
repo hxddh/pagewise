@@ -40,7 +40,7 @@ import { languageModel } from "../model/registry";
 import { ensureRole } from "../model/roles";
 import { getModelConfig } from "../model/store";
 import type { AssistantBinding, ResolvedRole } from "../model/types";
-import { isMetaToolOnlyLoop } from "./agent-loop-guards";
+import { isMetaToolOnlyLoop, isRepeatedCall } from "./agent-loop-guards";
 import { coerceNumericToolInput } from "./agent-tool-repair";
 import {
   LOOK_TOOL,
@@ -419,7 +419,7 @@ export function createDocAgent() {
         !steerArrived &&
         steps.length >= 2 &&
         !steps.slice(-2).some(isResumableOutlineProgress) &&
-        isMetaToolOnlyLoop(toMetaLoopSnapshot(steps), 2)
+        (isMetaToolOnlyLoop(toMetaLoopSnapshot(steps), 2) || isRepeatedCall(toMetaLoopSnapshot(steps)))
       ) {
         return { ...carry, toolChoice: "none", reasoning: stepReasoning({ finalStep: true, hasEvidence }) };
       }

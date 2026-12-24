@@ -1,3 +1,4 @@
+import { dollarFormulas } from "./formula-text";
 import type { UIMessage } from "ai";
 import { isCitationCheckMessage } from "./run-citation-check";
 import { isToolUIPart } from "./tool-part";
@@ -104,5 +105,5 @@ export function chatToMarkdown(
     lines.push(`## ${role}`, "", body, "");
   }
 
-  return lines.join("\n").trim() + "\n";
+  return dollarFormulas(lines.join("\n")).trim() + "\n";
 }

@@ -372,7 +372,8 @@
   padding-right: 0;
 }
 
-.markdown :is(p, li) {
+/* Not beside a formula: WebKit misjudges its width there, and breaks a line with room left. */
+.markdown :is(p, li):not(:has(.md-math)) {
   text-wrap: pretty;
 }
 

@@ -20,6 +20,10 @@ export function CommandPalette({ open, commands, onClose }: CommandPaletteProps)
   const [activeIndex, setActiveIndex] = useState(0);
   const inputRef = useRef<HTMLInputElement>(null);
   const activeItemRef = useRef<HTMLButtonElement>(null);
+  // Where the pointer rests. A row that appears under it, or scrolls under it, was not
+  // pointed at: until 50.0 it was selected all the same, "Clear chat" included, and
+  // Enter ran it. Only a pointer that moves selects.
+  const pointerRef = useRef<string | null>(null);
 
   const recentCommands = useMemo(() => {
     const ids = loadRecentCommandIds();
@@ -72,6 +76,7 @@ export function CommandPalette({ open, commands, onClose }: CommandPaletteProps)
     if (!open) {
       setQuery("");
       setActiveIndex(0);
+      pointerRef.current = null;
     }
   }, [open]);
 
@@ -149,7 +154,11 @@ export function CommandPalette({ open, commands, onClose }: CommandPaletteProps)
                       aria-selected={isActive}
                       active={isActive}
                       className="palette-item"
-                      onMouseEnter={() => setActiveIndex(idx)}
+                      onMouseMove={(e) => {
+                        const at = `${e.clientX},${e.clientY}`;
+                        if (pointerRef.current !== null && pointerRef.current !== at) setActiveIndex(idx);
+                        pointerRef.current = at;
+                      }}
                       onClick={() => void runCommand(cmd)}
                       label={<span>{cmd.label}</span>}
                       trailing={cmd.shortcut ? <kbd>{cmd.shortcut}</kbd> : undefined}

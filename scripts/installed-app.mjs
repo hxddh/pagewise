@@ -6,6 +6,7 @@
  *
  *   node scripts/installed-app.mjs fixture out.pdf     a one-page PDF, mostly one colour
  *   node scripts/installed-app.mjs check shot.png      fails unless that colour is on screen
+ *   node scripts/installed-app.mjs lights shot.png     macOS: fails unless the window's buttons stand level with the title
  *
  * The page is a block of a colour no part of the app, a desktop or a runner's
  * wallpaper uses, so finding it means the installed app started, took the file
@@ -89,6 +90,50 @@ export function markShare({ width, height, channels, pixels }) {
   return marked / (width * height);
 }
 
+/** The most the middle of the window's buttons may be from the middle of the title beside them, in points. */
+const MAX_TILT = 2.5;
+
+/**
+ * macOS: how far the close, minimise and zoom buttons stand above (negative) or
+ * below the document's name in the header (50.0). They were 4 pt high for two
+ * releases and 8 in a third, in screenshots a person had looked at.
+ */
+export function lightsTilt({ width, height, channels, pixels }) {
+  const at = (x, y) => pixels.subarray((y * width + x) * channels, (y * width + x) * channels + 3);
+  const red = ([r, g, b]) => r > 215 && g < 125 && b < 125;
+  const green = ([r, g, b]) => g > 150 && r < 110 && b < 130;
+  // Below the menu bar, in the window's own corner; a Retina screenshot has two pixels to the point.
+  const scale = width > 1600 ? 2 : 1;
+  const box = (is) => {
+    const found = { x0: Infinity, x1: -1, y0: Infinity, y1: -1 };
+    for (let y = 26 * scale; y < Math.min(height, 90 * scale); y++) {
+      for (let x = 0; x < Math.min(width, 100 * scale); x++) {
+        if (!is(at(x, y))) continue;
+        found.x0 = Math.min(found.x0, x);
+        found.x1 = Math.max(found.x1, x);
+        found.y0 = Math.min(found.y0, y);
+        found.y1 = Math.max(found.y1, y);
+      }
+    }
+    return found.x1 < 0 ? null : found;
+  };
+  const [close, zoom] = [box(red), box(green)];
+  if (!close || !zoom || zoom.x0 <= close.x1) return null;
+  const middle = (close.y0 + close.y1) / 2;
+  // The name: what stands out from the header between the buttons and a hundred points on.
+  const ground = at(zoom.x1 + 6 * scale, Math.round(middle));
+  let [top, bottom] = [Infinity, -1];
+  for (let y = Math.round(middle - 14 * scale); y <= middle + 20 * scale; y++) {
+    for (let x = zoom.x1 + 8 * scale; x < zoom.x1 + 100 * scale; x++) {
+      const p = at(x, y);
+      if (Math.abs(p[0] - ground[0]) + Math.abs(p[1] - ground[1]) + Math.abs(p[2] - ground[2]) < 200) continue;
+      top = Math.min(top, y);
+      bottom = Math.max(bottom, y);
+    }
+  }
+  return bottom < 0 ? null : (middle - (top + bottom) / 2) / scale;
+}
+
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
   const [, , command, path] = process.argv;
   if (command === "fixture" && path) {
@@ -100,8 +145,15 @@ if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) 
       console.error(`::error::the installed app did not draw the document it was opened with (needs ${MIN_SHARE * 100}%)`);
       process.exit(1);
     }
+  } else if (command === "lights" && path) {
+    const tilt = lightsTilt(decodePng(readFileSync(path)));
+    console.log(`${path}: the window's buttons are ${tilt === null ? "not found" : `${tilt.toFixed(1)} pt from the middle of the title`}`);
+    if (tilt === null || Math.abs(tilt) > MAX_TILT) {
+      console.error(`::error::the window's buttons are not level with the title (at most ${MAX_TILT} pt; see TRAFFIC_LIGHTS in src-tauri/src/lib.rs)`);
+      process.exit(1);
+    }
   } else {
-    console.error("usage: installed-app.mjs fixture <out.pdf> | check <shot.png>");
+    console.error("usage: installed-app.mjs fixture <out.pdf> | check <shot.png> | lights <shot.png>");
     process.exit(2);
   }
 }

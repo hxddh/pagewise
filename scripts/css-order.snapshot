@@ -77,7 +77,7 @@ body
 .markdown th, .markdown td
 .markdown th
 .markdown tr > :last-child
-.markdown :is(p, li)
+.markdown :is(p, li):not(:has(.md-math))
 .markdown tr:last-child td
 .markdown .md-num
 .markdown code
