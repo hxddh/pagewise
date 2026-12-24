@@ -23,9 +23,10 @@ export function readsAsFormula(body: string): boolean {
   // Signs no amount carries.
   if (/[\\^_{}]/.test(body)) return true;
   // "$1.2M, up from US$": it starts as an amount.
-  if (/^[-+]?[\d.,]/.test(body)) return false;
+  // "$(0.15)/$(0.10)": so does a loss, and the next one follows.
+  if (/^[-+]?[\d.,]|^\([\d.,]+\).*[-–/,;]$/.test(body)) return false;
   // "$x$", "$n + 1$", "$O(n)$"; never words, in any script.
-  return /[A-Za-z]/.test(body) && !/[A-Za-z]{3,}|[^\x20-\x7e]/.test(body) && /^[A-Za-z(|]/.test(body) && !/[A-Za-z]{2,}\s+[A-Za-z]{2,}/.test(body);
+  return !/[A-Za-z]{3,}|[^\x20-\x7e]/.test(body) && /^[A-Za-z(|]/.test(body) && !/[A-Za-z]{2,}\s+[A-Za-z]{2,}/.test(body);
 }
 
 /** An operator, a Greek letter, a power, or a letter made for mathematics (ℝ, 𝑥). */
@@ -37,8 +38,11 @@ const FORMULA_SIGN = /[\\^_{}*\p{Sm}·\u00b2\u00b3\u00b9\u0370-\u03ff\u2070-\u20
  * `before` is the character they follow.
  */
 function readsAsBrackets(body: string, square: boolean, before: Code): boolean {
-  if (FORMULA_SIGN.test(body)) return false;
-  if (/[a-z]{3}|[A-Za-z]{4}|[^\P{L}A-Za-z]|^\s*[●•○■□…]+\s*$/u.test(body)) return true;
+  // "max(a, b)", "rate/2", "n!", "log n" are formulas too.
+  if (FORMULA_SIGN.test(body) || /[A-Za-z]\((?!s\))|[A-Za-z]\s*\/\s*\d|!$|^\s*(?:log|ln|exp|min|max|sin|cos|tan|lim|mod|det)\b/.test(body)) return false;
+  if (/[^\P{L}A-Za-z]|^\s*[●•○■□…]+\s*$/u.test(body)) return true;
+  // Round ones hold "ABCD" and "xyz" too: words there are two in a row.
+  if ((square ? /[a-z]{3}|[A-Za-z]{4}/ : /[A-Za-z]{3,}\s+[A-Za-z]{3,}/).test(body)) return true;
   // "5", "5, 7", "5-7"; spaced, the hyphen is a minus.
   if (square) return /^\s*(?:\d{1,4}(?:[-–]\d{1,4})?(?:\s*,\s*|\s*$))*$/.test(body);
   return before !== null && before > 0 && /[A-Za-z0-9)]/.test(String.fromCodePoint(before)) && /^(?:[a-z]|[ivx]+|\d+)$/i.test(body.trim());
