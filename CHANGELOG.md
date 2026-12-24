@@ -30,7 +30,7 @@ The v51 round: a jump lands on the place, not the page, and nothing you made is 
 - Search has one row per passage instead of one per match, and Chinese excerpts read without a space where a line wrapped.
 - After you scroll on, the ask bar rests as a small label at the edge. Move the pointer to it, scroll back or start typing in it, and it is whole again.
 - In the command palette only the selected command is lit, not the one under a resting pointer as well.
-- macOS: the window's buttons are level with the title while a document is open. 50.0.0 said so too, and was wrong: the system kept putting them back at its own place, 8 points higher. They are now watched and put back at once.
+- macOS: the window's buttons are level with the title while a document is open. 50.0.0 said so too, and was wrong: the system kept putting them back at its own place, 8 points higher. Their place is now checked before the window is drawn.
 
 ### Behind the scenes
 - The app is opened on a real Mac before a change to its native side is merged, not only after a release: the page is drawn, the buttons are level, and quitting ends it.

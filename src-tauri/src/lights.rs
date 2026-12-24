@@ -3,12 +3,12 @@
 //! The system puts them back at its own place when the window is titled, sized,
 //! given a file to stand for, and at other moments. Tauri's own setting restores
 //! them after some of these: from 47.0 to 50.0 the buttons of an open document
-//! stood 8 pt high, whatever position was asked for. So the buttons are watched,
-//! and put back once the system is done with them, before the window is drawn.
+//! stood 8 pt high, whatever position was asked for. So their place is looked at
+//! each time the main thread is done and about to draw.
 //!
-//! Not while it is still at it: a button takes no other position while the
-//! system moves it, which left the last of the three behind, and in the change
-//! to full screen the two undid each other without end (measured on macOS 15.8).
+//! Not while the system is moving them: a button takes no other position then,
+//! which left the last of the three behind, and in the change to full screen the
+//! two undid each other without end (measured on macOS 15.8 and 26.7).
 
 use block2::RcBlock;
 use objc2::rc::{Retained, Weak};
@@ -17,9 +17,11 @@ use objc2_app_kit::{
     NSButton, NSView, NSViewFrameDidChangeNotification, NSWindow, NSWindowButton,
     NSWindowDidExitFullScreenNotification, NSWindowWillEnterFullScreenNotification,
 };
+use objc2_core_foundation::{
+    kCFRunLoopCommonModes, CFRunLoop, CFRunLoopActivity, CFRunLoopObserver,
+};
 use objc2_foundation::{
-    NSNotification, NSNotificationCenter, NSNotificationName, NSOperationQueue, NSPoint, NSRect,
-    NSSize,
+    NSNotification, NSNotificationCenter, NSNotificationName, NSPoint, NSRect, NSSize,
 };
 use std::cell::Cell;
 use std::ptr::NonNull;
@@ -111,16 +113,43 @@ pub fn hold(ns_window: usize, x: f64, middle: f64) {
     let place = Place::new(x, middle, all[0].frame(), all[1].frame());
     put(window, place);
 
-    let state = Rc::new(State {
-        window: Weak::from(window),
-        place,
-        due: Cell::new(false),
-        full_screen: Cell::new(false),
+    // Full screen has a title bar of its own, which slides in with the menu bar:
+    // it is the system's from the change to it until the change back is over.
+    let full_screen = Rc::new(Cell::new(false));
+    let (weak, away) = (Weak::from(window), full_screen.clone());
+    let look = RcBlock::new(move |_: *mut CFRunLoopObserver, _: CFRunLoopActivity| {
+        if let (false, Some(window)) = (away.get(), weak.load()) {
+            put(&window, place);
+        }
     });
+    // SAFETY: made on the main thread, and called on it by its own run loop.
+    let observer = unsafe {
+        CFRunLoopObserver::with_handler(
+            None,
+            CFRunLoopActivity::BeforeWaiting.0,
+            true,
+            BEFORE_DRAWING,
+            Some(&look),
+        )
+    };
+    let Some(main) = CFRunLoop::main() else {
+        return;
+    };
+    // SAFETY: a constant of Core Foundation's.
+    main.add_observer(observer.as_deref(), unsafe { kCFRunLoopCommonModes });
+
     let center = NSNotificationCenter::defaultCenter();
-    let watch = |name: &NSNotificationName, object: &AnyObject, then: fn(&Rc<State>)| {
-        let state = state.clone();
-        let block = RcBlock::new(move |_: NonNull<NSNotification>| then(&state));
+    let on = |name: &NSNotificationName, object: &AnyObject, away: Option<bool>| {
+        let full_screen = full_screen.clone();
+        let block = RcBlock::new(move |_: NonNull<NSNotification>| {
+            if let Some(away) = away {
+                full_screen.set(away);
+            }
+            // One more turn, for what is moved while drawing.
+            if let Some(main) = CFRunLoop::main() {
+                main.wake_up();
+            }
+        });
         // SAFETY: AppKit posts these on the main thread, where the block was
         // made. The center keeps the observer.
         let _ = unsafe {
@@ -136,49 +165,22 @@ pub fn hold(ns_window: usize, x: f64, middle: f64) {
     for view in views {
         view.setPostsFrameChangedNotifications(true);
         // SAFETY: a constant of AppKit's, as the two below.
-        watch(unsafe { NSViewFrameDidChangeNotification }, view, put_soon);
+        on(unsafe { NSViewFrameDidChangeNotification }, view, None);
     }
-    watch(
+    on(
         unsafe { NSWindowWillEnterFullScreenNotification },
         window,
-        |state| state.full_screen.set(true),
+        Some(true),
     );
-    watch(
+    on(
         unsafe { NSWindowDidExitFullScreenNotification },
         window,
-        |state| {
-            state.full_screen.set(false);
-            put_soon(state);
-        },
+        Some(false),
     );
 }
 
-struct State {
-    window: Weak<NSWindow>,
-    place: Place,
-    /// Already asked for.
-    due: Cell<bool>,
-    /// Full screen has a title bar of its own, which slides in with the menu bar:
-    /// it is the system's from the change to it until the change back is over.
-    full_screen: Cell<bool>,
-}
-
-/// On the main thread's next turn, which comes before anything is drawn.
-fn put_soon(state: &Rc<State>) {
-    if state.full_screen.get() || state.due.replace(true) {
-        return;
-    }
-    let state = state.clone();
-    let block = RcBlock::new(move || {
-        if let (false, Some(window)) = (state.full_screen.get(), state.window.load()) {
-            put(&window, state.place);
-        }
-        // Only now: moving them is heard as well.
-        state.due.set(false);
-    });
-    // SAFETY: made on the main thread and run there.
-    unsafe { NSOperationQueue::mainQueue().addOperationWithBlock(&block) };
-}
+/// Core Animation draws in an observer of the same kind, at 2,000,000.
+const BEFORE_DRAWING: isize = 1_000_000;
 
 #[cfg(test)]
 mod tests {

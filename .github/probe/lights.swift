@@ -19,7 +19,7 @@ func run() {
   let c = all()[0].frame, gap = all()[1].frame.minX - c.minX
   let height = 24 + c.minY + c.height / 2
   print("the system's: \(state()) \(c)")
-  var due = false, full = false, puts = 0, moves = 0
+  var full = false, puts = 0, moves = 0
   func put() {
     puts += 1
     var r = bar().frame; r.origin.y = w.frame.height - height; r.size.height = height
@@ -29,22 +29,20 @@ func run() {
       if b.frame.origin != p { b.setFrameOrigin(p); moves += 1 }
     }
   }
-  func soon() {
-    if full || due { return }
-    due = true
-    OperationQueue.main.addOperation { if !full { put() }; due = false }
-  }
   put()
+  let look = CFRunLoopObserverCreateWithHandler(nil, CFRunLoopActivity.beforeWaiting.rawValue, true, 1_000_000) { _, _ in if !full { put() } }
+  CFRunLoopAddObserver(CFRunLoopGetMain(), look, .commonModes)
   let center = NotificationCenter.default
   for v in all() + [bar()] {
     v.postsFrameChangedNotifications = true
-    center.addObserver(forName: NSView.frameDidChangeNotification, object: v, queue: nil) { _ in soon() }
+    center.addObserver(forName: NSView.frameDidChangeNotification, object: v, queue: nil) { _ in CFRunLoopWakeUp(CFRunLoopGetMain()) }
   }
   center.addObserver(forName: NSWindow.willEnterFullScreenNotification, object: w, queue: nil) { _ in print("    will enter"); full = true }
-  center.addObserver(forName: NSWindow.didExitFullScreenNotification, object: w, queue: nil) { _ in print("    did exit"); full = false; soon() }
+  center.addObserver(forName: NSWindow.didEnterFullScreenNotification, object: w, queue: nil) { _ in print("    did enter") }
+  center.addObserver(forName: NSWindow.didExitFullScreenNotification, object: w, queue: nil) { _ in print("    did exit"); full = false; CFRunLoopWakeUp(CFRunLoopGetMain()) }
   // What is on the way to the screen when the run loop is about to sleep, which is when it is drawn.
   var drawn = ""
-  let watcher = CFRunLoopObserverCreateWithHandler(nil, CFRunLoopActivity.beforeWaiting.rawValue, true, 0) { _, _ in if !full && drawn.isEmpty { drawn = state() } }
+  let watcher = CFRunLoopObserverCreateWithHandler(nil, CFRunLoopActivity.beforeWaiting.rawValue, true, 1_999_999) { _, _ in if !full && drawn.isEmpty { drawn = state() } }
   CFRunLoopAddObserver(CFRunLoopGetMain(), watcher, .commonModes)
   func step(_ name: String, _ wait: Double = 0.5, _ f: () -> Void) {
     puts = 0; moves = 0; drawn = ""
@@ -61,10 +59,10 @@ func run() {
   step("not key") { w.resignKey() }
   step("zoomed") { w.zoom(nil) }
   step("appearance") { w.appearance = NSAppearance(named: .darkAqua) }
-  step("full screen in", 4) { w.toggleFullScreen(nil) }
+  step("full screen in", 15) { w.toggleFullScreen(nil) }
   print("    full screen: \(w.styleMask.contains(.fullScreen))")
   step("title in full screen") { w.title = "c" }
-  step("full screen out", 4) { w.toggleFullScreen(nil) }
+  step("full screen out", 15) { w.toggleFullScreen(nil) }
   print("    full screen: \(w.styleMask.contains(.fullScreen))")
   step("title after") { w.title = "d" }
 }
