@@ -167,6 +167,7 @@
  * long chapter title never pushes the header's balance.
  */
 .toolbar-page-section {
+  line-height: 1.4; /* as the file name's */
   max-width: 180px;
   margin-right: var(--space-sm);
   overflow: hidden;
@@ -800,7 +801,20 @@
   font-size: var(--text-read);
   line-height: var(--leading-read);
   max-height: min(40vh, 18em);
+  margin-bottom: -0.75em; /* half the fade's own height, below */
   overflow-y: auto;
+}
+
+/* Fades while there is more below (53.0): the last line shown was cut through its middle.
+   At the end it lies over its own height, under the last word. */
+.margin-reply-text::after {
+  content: "";
+  position: sticky;
+  bottom: 0;
+  display: block;
+  height: 1.5em;
+  background: linear-gradient(transparent, var(--bg-elevated));
+  pointer-events: none;
 }
 
 .margin-reply-actions {
