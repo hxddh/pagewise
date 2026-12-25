@@ -570,7 +570,7 @@ export const PageGutter = memo(function PageGutter({
               onMouseLeave={clearHovered}
               onClick={(e) => activate(entry, i, e.currentTarget)}
             >
-              <span className="gutter-note-text">{cardExcerpt(entry.text)}</span>
+              <span className="gutter-note-text">{cardExcerpt(entry.clause || entry.text)}</span>
               {entry.state && (
                 <span className="gutter-note-state">{t(stateKey(entry.state, reason))}</span>
               )}

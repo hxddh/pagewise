@@ -9,12 +9,14 @@ import { cachedPeek, peekKey, renderPeek } from "../../lib/page-peek";
 import { isSafeLink, parseInternalGotoPage } from "../../lib/safe-link";
 import type { DocLink, LoadedDocument } from "../../lib/types";
 import { refTargets, writtenRefs } from "../../document/written-refs";
-import { boxesForRange, joinRuns, pdfRectToBox, type HighlightBox } from "./search-highlight";
+import { boxesForRange, joinRuns, layerBoxesForRange, pdfRectToBox, type HighlightBox } from "./search-highlight";
 
 interface LinkLayerProps {
   /** The document whose links, and written-out references, this layer draws for `page`. */
   doc: LoadedDocument;
   page: number;
+  /** The page's text layer is up, so a written reference is boxed by its own words (53.0). */
+  textLayerActive?: boolean;
   /** A link out of the document. */
   onOpen: (url: string) => void;
   /** A place in this one. */
@@ -98,16 +100,18 @@ async function placeLinks(doc: LoadedDocument, page: number): Promise<PlacedLink
   const { items } = await pageRuns(path, page);
   const runs = joinRuns(items);
   const linked = placed.map((l) => l.box);
+  const layer = document.querySelector<HTMLElement>(`.pdf-page-slot[data-page="${page}"] .pdf-text-layer-active`);
   for (const ref of writtenRefs(runs.joined, page, targets)) {
+    const boxes = (layer && layerBoxesForRange(layer, runs.joined, ref.from, ref.to)) ?? boxesForRange(items, runs, ref.from, ref.to, geometry);
     const label = linkLabel(runs.joined.slice(ref.from, ref.to).replace(/\s+/g, " "), `p. ${ref.spot.page}`);
-    for (const box of boxesForRange(items, runs, ref.from, ref.to, geometry)) {
+    for (const box of boxes) {
       if (!linked.some((l) => overlaps(box, l))) placed.push({ spot: ref.spot, label, box });
     }
   }
   return placed;
 }
 
-export function LinkLayer({ doc, page, onOpen, onJump }: LinkLayerProps) {
+export function LinkLayer({ doc, page, textLayerActive = false, onOpen, onJump }: LinkLayerProps) {
   const { t } = useI18n();
   const { path } = doc;
   const [placed, setPlaced] = useState<PlacedLink[]>([]);
@@ -137,7 +141,7 @@ export function LinkLayer({ doc, page, onOpen, onJump }: LinkLayerProps) {
     return () => {
       cancelled = true;
     };
-  }, [doc, page]);
+  }, [doc, page, textLayerActive]);
 
   if (placed.length === 0) return null;
 

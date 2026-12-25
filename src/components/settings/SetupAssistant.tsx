@@ -1,4 +1,4 @@
-import { useRef, useState } from "react";
+import { useRef, useState, type Ref } from "react";
 import { useI18n } from "../../i18n";
 import { formatLlmError } from "../../lib/llm-errors";
 import { testImage, testToolCall } from "../../model/connection-test";
@@ -14,6 +14,8 @@ import { capabilitiesFor, pickRoles } from "./model-choice";
 import { PillRow } from "./PillRow";
 
 interface SetupAssistantProps {
+  /** The key field, where the setup opens. */
+  keyRef?: Ref<HTMLInputElement>;
   onDone: () => void;
   /** Leave the setup for the full settings surface. */
   onSkip: () => void;
@@ -56,7 +58,7 @@ const message = (e: unknown) => (e instanceof Error && e.message ? e.message : S
  * When no model on the service can see, scans are read on this computer only;
  * the screen says so and offers OpenRouter as a second connection for them.
  */
-export function SetupAssistant({ onDone, onSkip, onSaveError }: SetupAssistantProps) {
+export function SetupAssistant({ keyRef, onDone, onSkip, onSaveError }: SetupAssistantProps) {
   const { t } = useI18n();
   const [kind, setKind] = useState<ConnectionKind>("deepseek");
   const [baseURL, setBaseURL] = useState(KIND_PRESETS.deepseek.baseURL);
@@ -317,6 +319,7 @@ export function SetupAssistant({ onDone, onSkip, onSaveError }: SetupAssistantPr
 
       {needsKey({ kind }) && (
         <KeyField
+          inputRef={keyRef}
           kind={kind}
           value={key}
           onChange={(v) => {

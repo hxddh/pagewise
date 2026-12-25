@@ -38,12 +38,8 @@ function hasOcrWords(path: string, page: number, epoch: number): boolean {
 /** A built text layer: pdf.js's spans, or OCR words laid out at a pixel size. */
 interface BuiltTextLayer {
   handle: TextLayerHandle;
-  ocr: {
-    words: NonNullable<ReturnType<typeof getCachedOcrWords>>;
-    options: Parameters<typeof populateOcrTextLayer>[4];
-    width: number;
-    height: number;
-  } | null;
+  /** The size OCR's words were placed at, when the layer is made of them. */
+  ocr: { width: number; height: number } | null;
 }
 
 /** A paint cancelled under a page still on screen is tried again, this often in all. */
@@ -214,8 +210,12 @@ export const PageSlot = memo(function PageSlot({
 
   // pdf.js builds the layer from the page itself, so it need not wait for the whole document's
   // extraction (45.0, S3); a page that turns out to have no text then drops its empty layer.
-  const wantTextLayer =
-    drawn && !hurried && !pinching && (textLen > 0 || extracting || hasOcrWords(path, page, ocrEpoch));
+  // A fast scroll or a pinch puts off starting a layer, and never takes down one that is there (53.0): the
+  // selection lives in its words, and Page Down or a zoom step used to lose it.
+  const [settled, setSettled] = useState(false);
+  if (!settled && drawn && !hurried && !pinching) setSettled(true);
+  const ocrRead = hasOcrWords(path, page, ocrEpoch);
+  const wantTextLayer = settled && (textLen > 0 || extracting || ocrRead);
 
   // The text layer is built once per page and re-fitted on zoom (42.x). It
   // used to be keyed on `scale`, `width` and `height`, so every zoom step
@@ -224,19 +224,15 @@ export const PageSlot = memo(function PageSlot({
   const builtLayerRef = useRef<BuiltTextLayer | null>(null);
 
   // Fit the built layer to the current size: called on a size change, and by
-  // a build that finishes after one. OCR words are placed in pixels, so a scan
-  // lays them out again — only scans, and only at the new size.
+  // a build that finishes after one. OCR words are placed in pixels, so on a scan
+  // the layer is scaled whole: laid out again, it lost the selection in it (53.0).
   const fitTextLayer = useEffectEvent(() => {
     const built = builtLayerRef.current;
     const container = textLayerRef.current;
     if (!built || !container) return;
-    built.handle.update(scale);
-    const ocr = built.ocr;
-    if (ocr && (ocr.width !== width || ocr.height !== height)) {
-      ocr.width = width;
-      ocr.height = height;
-      populateOcrTextLayer(container, ocr.words, width, height, ocr.options);
-    }
+    const { ocr } = built;
+    if (ocr) container.style.transform = `scale(${width / ocr.width}, ${height / ocr.height})`;
+    else built.handle.update(scale);
   });
 
   // The size the layer is built at; a zoom while it builds is caught by the
@@ -273,9 +269,8 @@ export const PageSlot = memo(function PageSlot({
             }
             if (!cancelled) {
               const { width: w, height: h } = layoutNow();
-              const options = { geometry, overNative };
-              populateOcrTextLayer(container, ocrWords, w, h, options);
-              built.ocr = { words: ocrWords, options, width: w, height: h };
+              container.lang = ""; // these words are measured in no language (53.0)
+              if (populateOcrTextLayer(container, ocrWords, w, h, { geometry, overNative }) > 0) built.ocr = { width: w, height: h };
             }
           }
         }
@@ -290,9 +285,10 @@ export const PageSlot = memo(function PageSlot({
     return () => {
       cancelled = true;
       built?.handle.dispose();
+      if (built?.ocr) container.style.transform = "";
       if (builtLayerRef.current === built) builtLayerRef.current = null;
     };
-  }, [wantTextLayer, path, stamp, page, ocrEpoch]);
+  }, [wantTextLayer, path, stamp, page, ocrEpoch, ocrRead]);
 
   useEffect(() => {
     fitTextLayer();

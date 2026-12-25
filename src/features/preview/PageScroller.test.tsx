@@ -455,3 +455,51 @@ describe("a target across pages of different widths (48.0)", () => {
     expect(Math.abs(node.scrollLeft + VIEWPORT_W / 2 - (left + 22.5))).toBeLessThan(40);
   });
 });
+
+describe("whole pages (53.0)", () => {
+  const view = (page: number, zoom: "fit-width" | "fit-page" | "two-page") => (
+    <PageScroller doc={doc(10)} page={page} onPageChange={() => {}} zoom={zoom} quality="crisp" />
+  );
+  const topOf = (container: HTMLElement, page: number) =>
+    parseFloat(container.querySelector<HTMLElement>(`.pdf-page-slot[data-page="${page}"]`)!.style.top);
+
+  it.each(["fit-page", "two-page"] as const)("%s starts at the top of the page the reader was in the middle of", async (zoom) => {
+    const { container, rerender } = render(view(5, "fit-width"));
+    const scroller = container.querySelector(".pdf-scroller")! as HTMLDivElement;
+    await waitFor(() => expect(mountedPages(container)).toContain(5));
+    scrollTo(scroller, topOf(container, 5) + 300);
+    await frame();
+    rerender(view(5, zoom));
+    await frame();
+    expect(scroller.scrollTop).toBe(topOf(container, 5) - 16);
+  });
+
+  it("a step onto a page of another size goes to that page", async () => {
+    heightFor = (page) => (page === 6 ? 400 : 792);
+    const { container, rerender } = render(view(5, "fit-page"));
+    const scroller = container.querySelector(".pdf-scroller")! as HTMLDivElement;
+    await waitFor(() => expect(mountedPages(container)).toContain(6));
+    rerender(view(6, "fit-page"));
+    await frame();
+    expect(scroller.scrollTop).toBe(topOf(container, 6) - 16);
+  });
+});
+
+describe("a selection over a page break (53.0)", () => {
+  it("keeps every page it runs over while the reader is elsewhere, and lets them go with it", async () => {
+    const { container } = render(<Controlled totalPages={40} />);
+    const scroller = container.querySelector(".pdf-scroller")! as HTMLDivElement;
+    await waitFor(() => expect(mountedPages(container)).toContain(2));
+    const wordsOf = (page: number) => container.querySelector(`.pdf-page-slot[data-page="${page}"] .pdf-page-number`)!.firstChild!;
+    window.getSelection()!.setBaseAndExtent(wordsOf(1), 0, wordsOf(2), 1);
+    act(() => void document.dispatchEvent(new Event("selectionchange")));
+    scrollTo(scroller, 30_000);
+    await frame();
+    await waitFor(() => expect(mountedPages(container).length).toBeGreaterThan(2));
+    expect(mountedPages(container).slice(0, 2)).toEqual([1, 2]);
+    window.getSelection()!.removeAllRanges();
+    act(() => void document.dispatchEvent(new Event("selectionchange")));
+    expect(mountedPages(container)).not.toContain(1);
+    expect(mountedPages(container)).not.toContain(2);
+  });
+});

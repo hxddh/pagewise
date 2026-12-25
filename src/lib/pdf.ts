@@ -1827,6 +1827,9 @@ export async function renderTextLayer(
     "data-main-rotation",
     staging.getAttribute("data-main-rotation") ?? "0",
   );
+  // pdf.js measured these words in the page's own language, or in none. Under the app's `lang` the
+  // generic fonts are other fonts, and in Chinese every selection ran 20% past its words (53.0).
+  container.lang = (textContent as { lang?: string | null }).lang ?? "";
   container.replaceChildren(...staging.childNodes);
 
   let currentScale = scale;

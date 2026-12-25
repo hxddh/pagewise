@@ -61,6 +61,8 @@ export interface GutterEntry {
   reason?: SentenceReason;
   /** Answers: for a `mismatch`, the numbers the passage does not state. */
   unstated?: string[];
+  /** Answers: the clause the state is about, which the card shows instead of the sentence's start (53.0). */
+  clause?: string;
   /** Answers: the markers behind the sentence, for the title and the anchor. */
   citations?: Citation[];
 }
@@ -233,6 +235,7 @@ export function columnEntries(
       state: note.state,
       reason: note.reason,
       ...(note.unstated ? { unstated: note.unstated } : {}),
+      ...(note.clause ? { clause: note.clause } : {}),
       citations: note.citations,
     });
   }

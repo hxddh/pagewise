@@ -144,6 +144,18 @@ describe("sentenceStates", () => {
     expect(byText.get("Short quote.")).toBe("noQuote");
   });
 
+  it("names the clause that failed, not the sentence's verified start (53.0)", async () => {
+    pages[3] = [run("质保期为最终验收合格之日起三十六个月。")];
+    const md = `The warranty runs 36 months${WARRANTY_QUOTE}, and the liability cap is 12 million〔p3 "the liability cap shall be twelve million"〕.`;
+    await checkAnswer(PATH, 10, md);
+    const [row] = sentenceStates(PATH, md);
+    expect(row!.state).toBe("notFound");
+    expect(row!.clause).toBe("the liability cap is 12 million");
+    // One marker: the sentence is the clause.
+    const one = `The warranty runs 36 months${WARRANTY_QUOTE}.`;
+    expect(sentenceStates(PATH, one)[0]!.clause).toBeUndefined();
+  });
+
   it("never invents a verification for a sentence with no marker", async () => {
     pages[3] = [run("质保期为最终验收合格之日起三十六个月。")];
     const md = `质保期为 36 个月${WARRANTY_QUOTE}。乙方负责维修，费用另计。`;

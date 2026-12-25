@@ -168,3 +168,86 @@ describe("the way back from places on one page (51.0, Codex on #265)", () => {
     expect(result.current.canGoBack).toBe(false);
   });
 });
+
+describe("reading by the keyboard (53.0)", () => {
+  function mount(page = 3) {
+    const onPageChange = vi.fn();
+    const { result } = renderHook(() => usePdfViewer({ doc: doc("/a.pdf"), page, onPageChange }));
+    const scroller = document.body.appendChild(document.createElement("div"));
+    scroller.tabIndex = 0;
+    Object.defineProperty(scroller, "clientHeight", { value: 800 });
+    const scrollBy = vi.fn();
+    scroller.scrollBy = scrollBy as never;
+    act(() => result.current.bindScroller(scroller as HTMLDivElement));
+    return { result, scroller, scrollBy, onPageChange };
+  }
+  const press = (key: string, target: EventTarget = document.body, init: KeyboardEventInit = {}) => {
+    const e = new KeyboardEvent("keydown", { key, bubbles: true, cancelable: true, ...init });
+    act(() => void target.dispatchEvent(e));
+    return e;
+  };
+  afterEach(() => document.body.replaceChildren());
+
+  it.each([
+    ["fit-page", 4, 2],
+    ["two-page", 5, 1],
+  ] as const)("in %s a screen is a whole page or pair", (zoom, next, prev) => {
+    const { result, scrollBy, onPageChange } = mount();
+    act(() => result.current.handleZoomChange(zoom));
+    for (const key of [" ", "PageDown", "j"]) {
+      press(key);
+      expect(onPageChange).toHaveBeenLastCalledWith(next);
+    }
+    press(" ", document.body, { shiftKey: true });
+    expect(onPageChange).toHaveBeenLastCalledWith(prev);
+    for (const key of ["PageUp", "k"]) press(key);
+    expect(onPageChange).toHaveBeenLastCalledWith(prev);
+    expect(scrollBy).not.toHaveBeenCalled();
+  });
+
+  it("a page too tall for the view is still read by the screenful", () => {
+    const { result, scroller, scrollBy, onPageChange } = mount();
+    scroller.innerHTML = '<div class="pdf-page-slot" data-page="3"></div>';
+    Object.defineProperty(scroller.firstChild, "offsetHeight", { value: 1200 });
+    act(() => result.current.handleZoomChange("two-page"));
+    press("PageDown");
+    expect(scrollBy).toHaveBeenCalledWith({ top: 736, behavior: "auto" });
+    expect(onPageChange).not.toHaveBeenCalled();
+  });
+
+  it("the up and down arrows scroll the page from anywhere but a control that has its own", () => {
+    const { scroller, scrollBy } = mount();
+    expect(press("ArrowDown").defaultPrevented).toBe(true);
+    expect(scrollBy).toHaveBeenLastCalledWith({ top: 40, behavior: "auto" });
+    const button = document.body.appendChild(document.createElement("button"));
+    button.focus();
+    press("ArrowUp", button);
+    expect(scrollBy).toHaveBeenLastCalledWith({ top: -40, behavior: "auto" });
+    scrollBy.mockClear();
+    const menu = document.body.appendChild(document.createElement("div"));
+    menu.setAttribute("role", "menu");
+    menu.tabIndex = -1;
+    const field = document.body.appendChild(document.createElement("textarea"));
+    // The page itself, once focused, is scrolled by the browser.
+    for (const el of [menu, field, scroller]) {
+      el.focus();
+      expect(press("ArrowDown", el).defaultPrevented).toBe(false);
+    }
+    expect(scrollBy).not.toHaveBeenCalled();
+  });
+
+  it("marks the page as focused only for a reader who came by Tab", () => {
+    const { result, scroller } = mount();
+    press("PageDown");
+    act(() => result.current.focusPreview());
+    expect(document.activeElement).toBe(scroller);
+    expect(scroller.hasAttribute("data-tabbed")).toBe(false);
+    scroller.blur();
+    press("Tab");
+    act(() => scroller.focus());
+    expect(scroller.hasAttribute("data-tabbed")).toBe(true);
+    const button = document.body.appendChild(document.createElement("button"));
+    act(() => button.focus());
+    expect(scroller.hasAttribute("data-tabbed")).toBe(false);
+  });
+});

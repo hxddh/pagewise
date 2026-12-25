@@ -64,6 +64,8 @@ export interface AnswerNote {
   reason: SentenceReason;
   /** For a `mismatch`: the numbers the passage does not state, as written. */
   unstated?: string[];
+  /** The clause that put it there, when the sentence has others (53.0). */
+  clause?: string;
   /** The markers behind the sentence, in the order they appear. */
   citations: Citation[];
 }

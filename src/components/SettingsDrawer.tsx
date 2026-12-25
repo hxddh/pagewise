@@ -90,6 +90,8 @@ function SettingsDrawerInner({
   const tabPicked = useRef(false);
   /** The reader chose "something else…" on the setup page: show the full surface. */
   const [setupSkipped, setSetupSkipped] = useState(false);
+  // The setup opens on the key, not on its close button (53.0).
+  const setupKeyRef = useRef<HTMLInputElement>(null);
   /**
    * The setup page stays up until it says it is done: it saves the roles
    * before it shows what is left to say (a key kept for this session only, no
@@ -181,6 +183,7 @@ function SettingsDrawerInner({
       onClose={requestClose}
       overlayClassName="settings-root"
       className={`settings-window settings-window--${tabStyle}`}
+      initialFocus={setupKeyRef}
       ariaLabel={needsSetup ? t("settings.setupTitle") : t("settings.title")}
     >
         <header className="drawer-header">
@@ -205,6 +208,7 @@ function SettingsDrawerInner({
             <div className="settings-content">
               <div className="settings-pane">
                 <SetupAssistant
+                  keyRef={setupKeyRef}
                   onDone={() => {
                     setSetupHeld(false);
                     onClose();

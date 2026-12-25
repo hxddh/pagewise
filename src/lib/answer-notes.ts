@@ -6,7 +6,7 @@
  * with `import()` once a document's answers cite something.
  */
 import type { UIMessage } from "ai";
-import { sentenceStates } from "./answer-sentences";
+import { ATTENTION_STATES, sentenceStates } from "./answer-sentences";
 import { visibleText } from "./conversation-search";
 import type { AnswerNote } from "./page-citations";
 
@@ -43,6 +43,7 @@ export function answerNotesByPage(
           state: row.state,
           reason: row.reason,
           ...(row.unstated ? { unstated: row.unstated } : {}),
+          ...(row.clause && ATTENTION_STATES.includes(row.state) ? { clause: row.clause } : {}),
           citations: row.sentence.citations,
         });
         out.set(page, list);
