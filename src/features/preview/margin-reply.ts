@@ -9,16 +9,15 @@ export interface MarginReply {
 
 /**
  * The answer the margin's reply card shows: the newest assistant message, as
- * written, unless the reader dismissed it, a question is still unanswered, or
- * — once settled — the answer already has a card on the page in view.
+ * written, unless the reader dismissed it or a question is still unanswered.
  *
- * While the answer streams it keeps the card (v34): its first sentence citing
- * the page in view used to swap the card for a margin note mid-sentence, and
- * the rest of the answer was written where the reader was not looking.
+ * It stays until the reader closes it or asks again (52.0). Until then a settled
+ * answer that cited the page in view gave its card up for a margin note of some
+ * sixty characters: the answer went away as the reader began to read it.
  */
 export function marginReplyFor(
   list: readonly UIMessage[],
-  opts: { dismissedId: string | null; streaming: boolean; hasCardOnPage: (messageId: string) => boolean },
+  opts: { dismissedId: string | null },
 ): MarginReply | null {
   for (let i = list.length - 1; i >= 0; i -= 1) {
     const m = list[i]!;
@@ -27,7 +26,6 @@ export function marginReplyFor(
     if (m.id === opts.dismissedId) return null;
     const raw = visibleText(m);
     if (!raw.trim()) return null;
-    if (!opts.streaming && opts.hasCardOnPage(m.id)) return null;
     return { messageId: m.id, text: raw, parts: m.parts };
   }
   return null;

@@ -19,6 +19,7 @@ import { getCachedOcrWords } from "../../lib/ocr/ocr-service";
 import { onOcrTextReplaced } from "../../lib/ocr/ocr-events";
 import { hasNativeTextSpans, populateOcrTextLayer } from "../../lib/ocr/ocr-text-layer";
 import type { LoadedDocument, PreviewQuality } from "../../lib/types";
+import { clickMarkUnder } from "./word-drag";
 
 /**
  * Whether OCR has words for the page, re-read on each OCR replacement.
@@ -125,6 +126,7 @@ export const PageSlot = memo(function PageSlot({
   const { t } = useI18n();
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const textLayerRef = useRef<HTMLDivElement>(null);
+  const pressRef = useRef<{ x: number; y: number } | null>(null);
   const [textLayerActive, setTextLayerActive] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [drawn, setDrawn] = useState(false);
@@ -303,7 +305,14 @@ export const PageSlot = memo(function PageSlot({
       data-page={page}
       aria-label={t("preview.pageHit", { page })}
     >
-      <div className="pdf-page-clip">
+      <div
+        className="pdf-page-clip"
+        onPointerDown={(e) => (pressRef.current = { x: e.clientX, y: e.clientY })}
+        onClick={(e) => {
+          const onWords = e.target instanceof Element && e.target.closest(".pdf-text-layer");
+          if (onWords) clickMarkUnder(e.currentTarget, pressRef.current, e);
+        }}
+      >
         <canvas
           ref={canvasRef}
           className={pinching ? "preview-canvas preview-canvas-pinching" : "preview-canvas"}

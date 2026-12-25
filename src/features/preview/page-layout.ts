@@ -346,34 +346,26 @@ export function scrollShiftForScale(
  */
 export const FIT_WIDTH_MAX_PAGE_WIDTH = 920;
 
-/** The page's margin on each side, and the dots' strip when the panel is open. */
+/** The page's margin on each side, and the dots' strip where cards do not fit. */
 export const FRAME_PADDING = 24;
+const PADDING = { left: FRAME_PADDING, right: FRAME_PADDING };
 
 /**
- * The margin column's width (20.0; 240 since 38.0): at 188 a card was about
+ * The widest the margin's cards are drawn (20.0; 240 since 38.0): at 188 a card was about
  * 160px of text, four or five words a line.
  */
 export const MARGIN_COLUMN_WIDTH = 240;
+/** Narrower than this a card is a word or two a line: the notes are dots then. */
+export const MIN_MARGIN_COLUMN_WIDTH = 136;
 
 /**
- * The scroller's left and right padding (39.0).
- *
- * The page is centred. Until 39.0 the right padding was the margin column's
- * 240px whenever the panel was closed, cards or no cards, so a document with
- * nothing in its margin sat pushed left with a quarter of the window empty.
- *
- * Now the column is reserved only while there are cards to put in it, and even
- * then the page stays centred where the window is wide enough to hold a capped
- * page and the column on both sides; narrower, the left margin gives way first
- * (continuously, so resizing never makes the page jump).
+ * The width of a page's strip in the margin (52.0): the room the centred page leaves beside it, when that
+ * holds a card. The page never gives way: it used to narrow, or slide 60px to the left, the moment the
+ * first note was made — under the sentence being read.
  */
-export function framePadding(outerWidth: number, cards: boolean): { left: number; right: number } {
-  if (!cards) return { left: FRAME_PADDING, right: FRAME_PADDING };
-  const left = Math.min(
-    MARGIN_COLUMN_WIDTH,
-    Math.max(FRAME_PADDING, Math.round(outerWidth - FIT_WIDTH_MAX_PAGE_WIDTH - MARGIN_COLUMN_WIDTH)),
-  );
-  return { left, right: MARGIN_COLUMN_WIDTH };
+export function marginStripWidth(outerWidth: number, pageWidth: number, cards: boolean): number {
+  const room = Math.floor((outerWidth - pageWidth) / 2);
+  return cards && room >= MIN_MARGIN_COLUMN_WIDTH ? Math.min(MARGIN_COLUMN_WIDTH, room) : FRAME_PADDING;
 }
 
 /**
@@ -399,7 +391,7 @@ export function fitWidthReference(
 export function fitWidthScale(
   sizes: ReadonlyArray<PageSize | undefined>,
   containerWidth: number,
-  padding: { left: number; right: number },
+  padding: { left: number; right: number } = PADDING,
   allMeasured = false,
 ): number {
   const usable = Math.min(FIT_WIDTH_MAX_PAGE_WIDTH, Math.max(1, containerWidth - padding.left - padding.right));
@@ -417,7 +409,7 @@ export function twoPageScale(
   sizes: ReadonlyArray<PageSize | undefined>,
   containerWidth: number,
   viewportHeight: number,
-  padding: { left: number; right: number },
+  padding: { left: number; right: number } = PADDING,
   allMeasured = false,
   gap: number = PAGE_GAP,
 ): number {
@@ -435,7 +427,7 @@ export function fitPageScale(
   sizes: ReadonlyArray<PageSize | undefined>,
   containerWidth: number,
   viewportHeight: number,
-  padding: { left: number; right: number },
+  padding: { left: number; right: number } = PADDING,
   currentPage = 1,
   gap: number = PAGE_GAP,
 ): number {

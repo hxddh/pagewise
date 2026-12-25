@@ -7,7 +7,7 @@ import {
   MARGIN_COLUMN_WIDTH,
   fitPageScale,
   fitWidthScale,
-  framePadding,
+  marginStripWidth,
   layoutPages,
   offsetForPage,
   offsetForPageRect,
@@ -236,38 +236,23 @@ describe("fitWidthScale", () => {
   });
 });
 
-describe("framePadding", () => {
-  it("is symmetric without margin cards, so the page is centred", () => {
-    expect(framePadding(1440, false)).toEqual({ left: FRAME_PADDING, right: FRAME_PADDING });
-    expect(framePadding(700, false)).toEqual({ left: FRAME_PADDING, right: FRAME_PADDING });
+describe("marginStripWidth (52.0): the page never gives way to its notes", () => {
+  it("cards take the room beside the centred page, up to their full width", () => {
+    expect(marginStripWidth(1440, 920, true)).toBe(MARGIN_COLUMN_WIDTH);
+    expect(marginStripWidth(1280, 920, true)).toBe(180);
+    expect(marginStripWidth(1200, 920, true)).toBe(140);
   });
 
-  it("keeps the page centred with cards where the window holds a capped page and two columns", () => {
-    expect(framePadding(1440, true)).toEqual({ left: MARGIN_COLUMN_WIDTH, right: MARGIN_COLUMN_WIDTH });
+  it("without that room, or without cards, the notes are dots", () => {
+    expect(marginStripWidth(1100, 920, true)).toBe(FRAME_PADDING);
+    expect(marginStripWidth(1440, 920, false)).toBe(FRAME_PADDING);
   });
 
-  it("gives the left margin up first, continuously, on a narrower window", () => {
-    const at = (w: number) => framePadding(w, true);
-    expect(at(1000)).toEqual({ left: FRAME_PADDING, right: MARGIN_COLUMN_WIDTH });
-    const mid = at(FIT_WIDTH_MAX_PAGE_WIDTH + MARGIN_COLUMN_WIDTH + 100);
-    expect(mid).toEqual({ left: 100, right: MARGIN_COLUMN_WIDTH });
-    // The page stays at the cap through the whole range: no jump at either end.
-    expect(fitWidthScale([A4], FIT_WIDTH_MAX_PAGE_WIDTH + MARGIN_COLUMN_WIDTH + 100, mid) * A4.width).toBeCloseTo(
-      FIT_WIDTH_MAX_PAGE_WIDTH,
-    );
+  it("a page fitted whole leaves room in a small window", () => {
+    expect(marginStripWidth(900, 500, true)).toBe(200);
   });
 });
 
-/**
- * Holding the reader's place while the column reflows under them.
- *
- * Pages are measured as the reader reaches them. Jump to page 50 and the forty
- * pages behind it are still standing in at page 1's height; scroll back up and
- * each is measured for the first time, moving everything below it — including
- * the paragraph being read. Measured in the browser on a sixty-page document
- * with mixed page heights before this existed: a 120px scroll up moved the text
- * by nothing at all, and a later one lost 488px, most of a screen.
- */
 describe("scrollShiftForRelayout", () => {
   const short: PageSize = { width: 600, height: 400 };
   const tall: PageSize = { width: 600, height: 1200 };

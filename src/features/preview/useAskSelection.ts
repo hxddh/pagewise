@@ -1,5 +1,6 @@
 import { useEffect, useState, type RefObject } from "react";
 import { capQuote } from "./region-quote";
+import { watchWordDrags } from "./word-drag";
 
 export interface PageSelectionSlice {
   page: number;
@@ -109,13 +110,18 @@ export function useAskSelection<T extends HTMLElement>(
 ): [AskSelection | null, () => void] {
   const [sel, setSel] = useState<AskSelection | null>(null);
 
+  useEffect(() => watchWordDrags(() => containerRef.current), [containerRef]);
+
   useEffect(() => {
     let hasActiveSel = false;
+    let dragging = false;
     const setSelection = (next: AskSelection | null) => {
       hasActiveSel = next !== null;
       setSel(next);
     };
     const update = () => {
+      // The bar waits for the release: beside a moving end it covered the words being chosen (52.0).
+      if (dragging) return setSelection(null);
       const s = window.getSelection();
       const container = containerRef.current;
       if (!s || s.isCollapsed || !container) return setSelection(null);
@@ -194,10 +200,10 @@ export function useAskSelection<T extends HTMLElement>(
       cancelAnimationFrame(raf);
       raf = requestAnimationFrame(update);
     };
-    let dragging = false;
     let pointerY = 0;
     let scrollRaf = 0;
     const stopAutoScroll = () => {
+      if (dragging) onChange();
       dragging = false;
       if (scrollRaf) {
         cancelAnimationFrame(scrollRaf);
@@ -258,8 +264,8 @@ export function useAskSelection<T extends HTMLElement>(
     window.addEventListener("scroll", onScroll, true);
     window.addEventListener("resize", onChange);
     return () => {
-      cancelAnimationFrame(raf);
       stopAutoScroll();
+      cancelAnimationFrame(raf);
       document.removeEventListener("selectionchange", onChange);
       window.removeEventListener("pointerdown", onPointerDown, true);
       window.removeEventListener("pointermove", onPointerMove);

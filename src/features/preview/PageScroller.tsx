@@ -7,9 +7,8 @@ import type { PageMarginBox } from "./PageGutter";
 import {
   fitPageScale,
   fitWidthScale,
-  framePadding,
+  marginStripWidth,
   FRAME_PADDING,
-  MARGIN_COLUMN_WIDTH,
   layoutPages,
   offsetForPage,
   offsetForPageRect,
@@ -58,13 +57,7 @@ interface PageScrollerProps {
   onPinchZoom?: (nextScale: number, settled?: boolean) => void;
   /** Sub-page target box to scroll smoothly into the comfortable reading band. */
   scrollTarget?: SubPageScrollTarget | null;
-  /**
-   * True while the panel is closed AND the margin has cards to show (39.0).
-   *
-   * The column reserves width then, and only then: the page narrows (and, on a
-   * window too narrow to keep it centred, moves left) so the cards fit beside
-   * it. Otherwise the page is centred between two equal margins.
-   */
+  /** True while the panel is closed: a page's strip holds cards where there is room for them (52.0). */
   marginColumn?: boolean;
   /** Rendered inside each page, positioned against that page. */
   renderOverlays?: (page: number, state: { textLayerActive: boolean }) => React.ReactNode;
@@ -131,14 +124,8 @@ export function PageScroller({
   const [containerWidth, setContainerWidth] = useState(0);
   const [scrollTop, setScrollTop] = useState(0);
   const [viewportHeight, setViewportHeight] = useState(0);
-  // The scroller's right padding, read back from the computed style: it is
-  // what the margin column reserves, and it is transitioned, so the value
-  // mid-animation is the one the fit has to use.
-  const [padLeft, setPadLeft] = useState(FRAME_PADDING);
-  const [padRight, setPadRight] = useState(FRAME_PADDING);
   const [hurried, setHurried] = useState(false);
   const [pinching, setPinching] = useState(false);
-  const [columnTransitioning, setColumnTransitioning] = useState(false);
   const [selectionPage, setSelectionPage] = useState<number | null>(null);
 
   const nodeRef = useRef<HTMLDivElement | null>(null);
@@ -148,8 +135,6 @@ export function PageScroller({
   const selfScrollRef = useRef(false);
   const lastScrollRef = useRef(0);
   const scrollDirRef = useRef<1 | -1>(1);
-  const prevMarginColumnRef = useRef(marginColumn);
-  const columnTimerRef = useRef<number | undefined>(undefined);
   const hurryTimerRef = useRef<number | undefined>(undefined);
   const pinchTimerRef = useRef<number | undefined>(undefined);
   const rafRef = useRef<number | undefined>(undefined);
@@ -174,23 +159,11 @@ export function PageScroller({
     reseedSizes();
   }, [doc.path, doc.stamp, pageCount]);
 
-  useEffect(() => {
-    if (prevMarginColumnRef.current === marginColumn) return;
-    prevMarginColumnRef.current = marginColumn;
-    setColumnTransitioning(true);
-    window.clearTimeout(columnTimerRef.current);
-    columnTimerRef.current = window.setTimeout(() => setColumnTransitioning(false), 200);
-    return () => window.clearTimeout(columnTimerRef.current);
-  }, [marginColumn]);
-
   // Fit-width fits page 1, or the widest page when the parse measured them all
   // (39.0): a landscape page met mid-document no longer rezooms every page
   // around the reader. Measuring every page up front to know the widest costs
   // an unbounded chain of `getPage` on every open, for pages most readers never
   // reach; a page wider than page 1 scrolls sideways instead.
-  //
-  // The paddings are the page's margins (`framePadding`); the scroller carries
-  // them as its own padding, so the page is laid out in what is left.
   const allMeasured = (doc.initialPageSizes?.length ?? 0) >= pageCount;
   // Two facing pages (48.0). A one-page document has nothing to stand beside.
   const paired = zoom === "two-page" && pageCount > 1;
@@ -198,19 +171,13 @@ export function PageScroller({
     if (typeof zoom === "number") return Math.min(MAX_ZOOM, Math.max(MIN_ZOOM, zoom));
     if (containerWidth <= 0) return 1;
     if (zoom === "fit-page") {
-      return fitPageScale(
-        sizes,
-        containerWidth,
-        viewportHeight,
-        { left: padLeft, right: padRight },
-        page,
-      );
+      return fitPageScale(sizes, containerWidth, viewportHeight, undefined, page);
     }
     if (paired) {
-      return twoPageScale(sizes, containerWidth, viewportHeight, { left: padLeft, right: padRight }, allMeasured);
+      return twoPageScale(sizes, containerWidth, viewportHeight, undefined, allMeasured);
     }
-    return fitWidthScale(sizes, containerWidth, { left: padLeft, right: padRight }, allMeasured);
-  }, [zoom, sizes, containerWidth, viewportHeight, padLeft, padRight, page, allMeasured, paired]);
+    return fitWidthScale(sizes, containerWidth, undefined, allMeasured);
+  }, [zoom, sizes, containerWidth, viewportHeight, page, allMeasured, paired]);
 
   // The scale the gesture has asked for so far; read only while pinching —
   // otherwise the settled `scale` is the base.
@@ -238,17 +205,17 @@ export function PageScroller({
   // What a pre-render armed now would draw. Read when the effect below arms,
   // not a dependency of it: that effect re-arms only when the visible page
   // window moves during reading scroll, never on a panel resize
-  // (`containerWidth` / `padRight`) or the scroll offset itself.
+  // (`containerWidth`) or the scroll offset itself.
   const prerenderSpec = useEffectEvent(() =>
     scrollTop <= 0 || containerWidth <= 0
       ? null
-      : { scale, quality, scaleKey: buildScaleKey(zoom, containerWidth, scale, padLeft + padRight) },
+      : { scale, quality, scaleKey: buildScaleKey(zoom, containerWidth, scale, 2 * FRAME_PADDING) },
   );
 
   // Speculative directional pre-rasterization after steady user scrolling so
   // reading scroll hits warm ImageBitmaps without competing with open/resize/chat (29.0).
   useEffect(() => {
-    if (doc.kind !== "pdf" || hurried || pinching || columnTransitioning || pageCount <= 1) {
+    if (doc.kind !== "pdf" || hurried || pinching || pageCount <= 1) {
       return;
     }
     const spec = prerenderSpec();
@@ -277,7 +244,7 @@ export function PageScroller({
         window.cancelIdleCallback(idleId);
       }
     };
-  }, [doc.kind, doc.path, pageCount, first, last, hurried, pinching, columnTransitioning]);
+  }, [doc.kind, doc.path, pageCount, first, last, hurried, pinching]);
 
   // Measure the window the reader is in, and a margin either side. Measuring
   // the whole document on open is a background chain with no ceiling; the
@@ -319,27 +286,12 @@ export function PageScroller({
     };
   }, [doc.path, doc.stamp, pageCount, first, last]);
 
-  // The scroller's own geometry, read back from the node: the padding is the
-  // column's reserve and it is transitioned, so the value mid-animation is the
-  // one the fit has to use — the ResizeObserver fires on content-box changes,
-  // which is exactly what an animating padding produces.
   const readLayout = useCallback(() => {
     const node = nodeRef.current;
     if (!node) return;
     setContainerWidth(node.clientWidth);
     setViewportHeight(node.clientHeight);
-    const style = getComputedStyle(node);
-    setPadLeft(parseFloat(style.paddingLeft) || 0);
-    setPadRight(parseFloat(style.paddingRight) || 0);
   }, []);
-
-  // Re-read when the reserve is told to change as well: in a browser the
-  // transition is only starting here (the observer follows it), but without a
-  // layout engine the inline padding is the whole truth.
-  const frame = framePadding(containerWidth, marginColumn);
-  useEffect(() => {
-    readLayout();
-  }, [readLayout, marginColumn, frame.left, frame.right]);
 
   const bind = useCallback(
     (node: HTMLDivElement | null) => {
@@ -432,10 +384,10 @@ export function PageScroller({
   // and has nothing left to do.
   //
   // A scale change is anchored by ratio rather than by page top (20.0): the
-  // margin column opening, a landscape page being measured, a zoom. The reader
+  // panel opening, a landscape page being measured, a zoom. The reader
   // stays on the same page, the same fraction of the way down it, instead of
   // being thrown back to the page's top.
-  const relayoutRef = useRef({ layout, scale, padLeft, padRight, page, zoom });
+  const relayoutRef = useRef({ layout, scale, page, zoom });
   // Set when a scale change re-anchored the reader: the page under them was
   // re-derived there, and the page-sync effect must not read the app's page
   // from before the change and jump back to its top.
@@ -446,7 +398,7 @@ export function PageScroller({
   useLayoutEffect(() => {
     const node = nodeRef.current;
     const prev = relayoutRef.current;
-    relayoutRef.current = { layout, scale, padLeft, padRight, page, zoom };
+    relayoutRef.current = { layout, scale, page, zoom };
     if (!node) return;
     if (prev.scale !== scale) {
       const pointer = pinchAnchorRef.current;
@@ -466,8 +418,8 @@ export function PageScroller({
       };
       const prevWidest = maxWidth(prev.layout);
       const nextWidest = maxWidth(layout);
-      const prevContentW = Math.max(node.clientWidth, prevWidest + prev.padLeft + prev.padRight);
-      const nextContentW = Math.max(node.clientWidth, nextWidest + padLeft + padRight);
+      const prevContentW = Math.max(node.clientWidth, prevWidest + 2 * FRAME_PADDING);
+      const nextContentW = Math.max(node.clientWidth, nextWidest + 2 * FRAME_PADDING);
       let nextScrollLeft = node.scrollLeft;
       if (nextContentW > node.clientWidth || node.scrollLeft > 0) {
         const anchorX = pointer ? pointer.x : node.clientWidth / 2;
@@ -511,7 +463,7 @@ export function PageScroller({
     requestAnimationFrame(() => {
       selfScrollRef.current = false;
     });
-  }, [layout, scale, padLeft, padRight, page, zoom]);
+  }, [layout, scale, page, zoom]);
 
   const handledTargetNonceRef = useRef<number>(0);
 
@@ -584,16 +536,16 @@ export function PageScroller({
     // view there, and the target is centred in it with the others.
     const i = scrollTarget.page - 1;
     const width = layout.widths[i] ?? 0;
-    const room = node.clientWidth - padLeft - padRight;
+    const room = node.clientWidth - 2 * FRAME_PADDING;
     const widest = Math.max(width, widestInView(layout, desired ?? node.scrollTop, node.clientHeight));
     if (widest <= room) return;
     // The next render gives the column this width; `scrollLeft` is held to what
     // the column is now.
     if (columnRef.current) columnRef.current.style.minWidth = `${widest}px`;
-    const left = padLeft + widest / 2 + (layout.shifts[i] ?? 0) - width / 2 + scrollTarget.leftFraction * width;
+    const left = FRAME_PADDING + widest / 2 + (layout.shifts[i] ?? 0) - width / 2 + scrollTarget.leftFraction * width;
     const across = scrollLeftForBox(left, (scrollTarget.widthFraction ?? 0) * width, node.clientWidth, node.scrollLeft);
     if (across !== null) node.scrollLeft = across;
-  }, [scrollTarget, layout, padLeft, padRight]);
+  }, [scrollTarget, layout]);
 
   const onScroll = useCallback(() => {
     const node = nodeRef.current;
@@ -662,10 +614,10 @@ export function PageScroller({
         scale={scale}
         quality={quality}
         hurried={hurried}
-        pinching={pinching || columnTransitioning}
+        pinching={pinching}
         isVisible={p >= visFirst && p <= visLast}
         containerWidth={containerWidth}
-        reservedWidth={padLeft + padRight}
+        reservedWidth={2 * FRAME_PADDING}
         zoom={zoom}
         renderOverlays={renderOverlays}
       />,
@@ -673,9 +625,7 @@ export function PageScroller({
     if (renderGutter) {
       // The same numbers the slot above was placed with: the page is centred
       // in the scroller's content box, so its outer edge is half the column
-      // plus half the page. The strip's width is the settled reserve, not the
-      // animating one: the cards keep their size and slide in with the column
-      // rather than re-wrapping word by word as it arrives.
+      // plus half the page.
       gutters.push(
         <div key={`gutter-${p}`} className="page-gutter-slot">
           {renderGutter(p, {
@@ -686,7 +636,7 @@ export function PageScroller({
                 ? `calc(50% + ${Math.round(layout.shifts[i]! - (layout.widths[i] ?? 0) / 2 - FRAME_PADDING)}px)`
                 : `calc(50% + ${Math.round((layout.shifts[i] ?? 0) + (layout.widths[i] ?? 0) / 2)}px)`,
             height: layout.heights[i] ?? 0,
-            width: marginColumn ? MARGIN_COLUMN_WIDTH : FRAME_PADDING,
+            width: marginStripWidth(containerWidth, layout.widths[i] ?? 0, marginColumn),
           })}
         </div>,
       );
@@ -699,13 +649,6 @@ export function PageScroller({
       className="pdf-scroller preview-focusable"
       onScroll={onScroll}
       tabIndex={0}
-      // The page's margins, as the scroller's own padding: the page is laid
-      // out (centred) in what is left, and the padding is transitioned
-      // (preview.css) so the column arrives as the panel leaves.
-      style={{
-        paddingLeft: frame.left,
-        paddingRight: frame.right,
-      }}
     >
       <div ref={columnRef} className="pdf-scroller-column" style={{ height: layout.total, minWidth: visibleWidest }}>
         {slots}

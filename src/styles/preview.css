@@ -409,21 +409,8 @@
   /* Wheel and trackpad scroll the document; nothing intercepts them to flip a
      page any more. */
   overscroll-behavior: contain;
-  /*
-   * The page's margins, as the scroller's own padding (set inline by
-   * `PageScroller`): equal on both sides, so the page is centred, unless the
-   * margin column has cards to hold (39.0).
-   *
-   * Both are a MOVEMENT (20.0): the column arrives as the panel leaves, on the
-   * same transition, so the page never narrows for a column and then widens
-   * again as the panel finishes. The values are read back from the computed
-   * style for the fit, so the page follows them frame by frame.
-   */
-  padding-left: 24px;
-  padding-right: 24px;
-  transition:
-    padding-left var(--transition),
-    padding-right var(--transition);
+  /* The page's margin on each side, FRAME_PADDING in page-layout.ts. */
+  padding-inline: 24px;
 }
 
 .pdf-scroller-column {
@@ -826,6 +813,7 @@
 
 .margin-ask-bar {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   gap: var(--space-sm);
   width: 100%;

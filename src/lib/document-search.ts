@@ -19,11 +19,25 @@ export const SNIPPET_RADIUS = 80;
 const CJK_LINE_SPACE =
   /(?<=[\u3000-\u30ff\u3400-\u9fff\uff00-\uff60])(?<!第[一二三四五六七八九十百零〇\d]{1,6}[条章节]|附[件录表][一二三四五六七八九十\d]{1,3}) (?=[\u3000-\u30ff\u3400-\u9fff\uff00-\uff60])/g;
 
+/** The nearest place at or inside `at` that does not cut a word: "…to thi" said nothing (52.0). */
+function wordEdge(text: string, at: number, step: 1 | -1, stop: number): number {
+  const word = /[\p{L}\p{N}]/u;
+  const solid = /[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}]/u;
+  let i = at;
+  // A word longer than this is not one to give up for its edge.
+  for (let n = 0; n < 24 && i !== stop && i > 0 && i < text.length; n += 1) {
+    const [a, b] = [text[i - 1]!, text[i]!];
+    if (!word.test(a) || !word.test(b) || solid.test(a) || solid.test(b)) return i;
+    i += step;
+  }
+  return i === stop ? stop : i <= 0 || i >= text.length ? i : at;
+}
+
 function snippetAround(text: string, index: number, matchLen: number, radius = SNIPPET_RADIUS): string {
-  const start = Math.max(0, index - radius);
-  const end = Math.min(text.length, index + matchLen + radius);
+  const start = wordEdge(text, Math.max(0, index - radius), 1, index);
+  const end = wordEdge(text, Math.min(text.length, index + matchLen + radius), -1, index + matchLen);
   const chunk = text.slice(start, end).replace(/\s+/g, " ").replace(CJK_LINE_SPACE, "").trim();
-  return start > 0 ? `…${chunk}` : chunk;
+  return `${start > 0 ? "…" : ""}${chunk}${end < text.length ? "…" : ""}`;
 }
 
 /**

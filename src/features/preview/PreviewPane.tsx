@@ -1,4 +1,5 @@
-import { frameAround } from "./page-layout";
+import { joinBrokenWords, withQuote } from "../../lib/quoted-draft";
+import { FRAME_PADDING, frameAround } from "./page-layout";
 import { openUrl } from "@tauri-apps/plugin-opener";
 import { ConfirmDialog } from "../../components/overlays/ConfirmDialog";
 import { Activity, memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
@@ -46,7 +47,7 @@ import { pdfRectToBox, topLeftRectToBox, type HighlightBox } from "./search-high
 import { sidebarTabState } from "./sidebar-tabs";
 import { SIDEBAR_PANEL_IDS } from "../../lib/panel-ids";
 import { addMark, getMarks } from "../../lib/mark-store";
-import { activeFindings, getFindings } from "../../lib/finding-store";
+import { getFindings } from "../../lib/finding-store";
 import { placeFinding } from "../../lib/finding-anchors";
 import { getPageGeometry } from "../../lib/pdf";
 import { clientRectToPageRect } from "./selection-quote";
@@ -110,35 +111,13 @@ function SelectionActions({
   return <div ref={barRef} className="float selection-actions" {...rest} />;
 }
 
-/**
- * Whether the margin column has anything to hold (39.0): a mark, an active
- * finding with a page, or an answer note.
- *
- * `revision` is `useMarkRevision`'s count for both stores and is not read: it
- * is a parameter so the call depends on it. The stores are read through plain
- * functions, and the React Compiler memoizes a call on its arguments — without
- * the revision a new mark would leave the column closed until something else
- * changed (42.x, replacing a `useMemo` whose dependency list said the same with
- * a rule suppression, which kept the compiler off the whole component).
- */
-function hasMarginCards(
-  path: string,
-  notes: Map<number, AnswerNote[]> | null | undefined,
-  revision: number,
-): boolean {
-  void revision;
-  return (
-    getMarks(path).length > 0 ||
-    activeFindings(path).some((f) => f.pages.length > 0) ||
-    [...(notes?.values() ?? [])].some((list) => list.length > 0)
-  );
-}
+/** A page and the 200px strip beside it need this much. */
+const NARROW_PANE = 760;
 
 /**
  * The page's text length from the document text store, re-read when the
  * page's index state moves — which is when that store gains the page's text.
- * The state is a parameter for the compiler's sake, as `hasMarginCards`'s
- * revision is: a compiled component reuses a call's result until an argument
+ * The state is a parameter for the compiler's sake: a compiled component reuses a call's result until an argument
  * changes, and the store is not React state.
  */
 function pageTextLenAsOf(
@@ -238,6 +217,8 @@ function PreviewPaneInner({
   // marked on the page. Forgotten as soon as they navigate away from it — see
   // `useSearchHit`, which is where that rule lives.
   const [searchHit, setSearchHit] = useSearchHit(page, doc.path);
+  // The words being looked for, lit on every page while the find bar is open (52.0).
+  const [liveQuery, setLiveQuery] = useState<string | null>(null);
   const citation = useRevealedCitation(page, revealedCitation);
   // A link the reader clicked, held until they confirm. Document URLs are
   // untrusted input, so nothing opens the browser on its own.
@@ -246,6 +227,22 @@ function PreviewPaneInner({
   const targetNonceRef = useRef(0);
 
   const toggleThumbs = useCallback(() => setThumbsVisible((v) => !v), []);
+  // Too narrow for the strip and a page side by side (52.0): it lies over the page while the reader
+  // picks from it, and goes with the pick, instead of leaving the page a third of the window.
+  const [narrow, setNarrow] = useState(false);
+  useEffect(() => {
+    const panel = panelRef.current;
+    if (!panel || typeof ResizeObserver === "undefined") return;
+    const ro = new ResizeObserver(() => setNarrow(panel.clientWidth > 0 && panel.clientWidth < NARROW_PANE));
+    ro.observe(panel);
+    return () => ro.disconnect();
+  }, []);
+  useEffect(() => {
+    if (narrow) setThumbsVisible(false);
+  }, [narrow]);
+  const closeOverlaidThumbs = () => {
+    if (narrow) setThumbsVisible(false);
+  };
   // The assistant opens the sidebar on a tab the way the toolbar does (45.0).
   useEffect(() => {
     registerSidebarAction((tab) => {
@@ -289,9 +286,6 @@ function PreviewPaneInner({
   // Two pages side by side leave no room for the cards: each page's marks are
   // dots in its own outer margin then, as they are beside an open panel (48.0).
   const noteColumn = marginColumn && viewer.zoom !== "two-page";
-  // Whether the margin column has anything to hold (39.0): only then does the page give up
-  // the column's width. Per document, not per page, so scrolling never moves the page sideways.
-  const marginHasCards = noteColumn && hasMarginCards(doc.path, notes, markRevision);
 
   const jumpWithHistory = useCallback(
     (target: number) => {
@@ -685,10 +679,10 @@ function PreviewPaneInner({
           pinActiveReaderSelectionForDraft({
             path: doc.path,
             page: selPage,
-            text: quote || rawText,
+            text: joinBrokenWords(quote || rawText),
             kind: "text",
           });
-          onAskAboutSelection(`"${quote}"`);
+          onAskAboutSelection(withQuote(joinBrokenWords(quote || rawText), ""));
         },
       );
     },
@@ -878,6 +872,9 @@ function PreviewPaneInner({
             : null;
       return (
         <>
+          {searchHit?.page !== slotPage && liveQuery && (
+            <SearchHighlight path={doc.path} page={slotPage} query={liveQuery} focusIndex={-1} />
+          )}
           {searchHit?.page === slotPage && (
             <SearchHighlight
               path={doc.path}
@@ -966,6 +963,7 @@ function PreviewPaneInner({
       doc.annotations,
       doc.stamp,
       searchHit,
+      liveQuery,
       citation,
       regionMode,
       altRegionActive,
@@ -1001,7 +999,7 @@ function PreviewPaneInner({
           page={slotPage}
           box={box}
           revision={markRevision}
-          column={noteColumn}
+          column={box.width > FRAME_PADDING}
           citations={citations}
           notes={notes}
           totalPages={totalPages}
@@ -1023,7 +1021,7 @@ function PreviewPaneInner({
           <OverrideChip
             overrides={sectionOverrides.get(slotPage)!}
             box={box}
-            column={noteColumn}
+            column={box.width > FRAME_PADDING}
             onJump={jumpWithHistory}
           />
         )}
@@ -1034,7 +1032,6 @@ function PreviewPaneInner({
       doc.path,
       doc.stamp,
       markRevision,
-      noteColumn,
       citations,
       notes,
       totalPages,
@@ -1088,7 +1085,7 @@ function PreviewPaneInner({
           onScaleResolved={viewer.onScaleResolved}
           onPinchZoom={viewer.handlePinchZoom}
           scrollTarget={scrollTarget}
-          marginColumn={marginHasCards}
+          marginColumn={noteColumn}
           containerRef={bindScroller}
           renderOverlays={renderOverlays}
           renderGutter={renderGutter}
@@ -1221,9 +1218,11 @@ function PreviewPaneInner({
   );
 
   return (
-    <div className="preview-panel preview-with-thumbs" ref={panelRef}>
+    <div className="preview-panel preview-with-thumbs" data-narrow={narrow || undefined} ref={panelRef}>
       <DocumentSearch
         doc={doc}
+        page={page}
+        onLiveQuery={setLiveQuery}
         containerRef={panelRef}
         onJumpToPage={(target, query, matchOnPage) => {
           jumpWithHistory(target);
@@ -1257,6 +1256,7 @@ function PreviewPaneInner({
                       pageLabels={doc.pageLabels}
                       onPageSelect={(target) => {
                         jumpWithHistory(target);
+                        closeOverlaidThumbs();
                         viewer.focusPreview();
                       }}
                     />
@@ -1264,6 +1264,7 @@ function PreviewPaneInner({
                 }
                 onSelect={(heading) => {
                   void jumpToSpot(heading);
+                  closeOverlaidThumbs();
                   viewer.focusPreview();
                 }}
               />
@@ -1278,7 +1279,10 @@ function PreviewPaneInner({
               pageLabels={doc.pageLabels}
               tabs={sidebarTabs}
               panelId={SIDEBAR_PANEL_IDS.pages}
-              onPageSelect={jumpWithHistory}
+              onPageSelect={(target) => {
+                jumpWithHistory(target);
+                closeOverlaidThumbs();
+              }}
             />
           </Activity>
         </>
@@ -1300,6 +1304,7 @@ function PreviewPaneInner({
             viewer.toggleFitPage();
           }}
           onPointerDownCapture={(e) => {
+            closeOverlaidThumbs();
             if (e.altKey && e.button === 0 && !regionMode) {
               panelRef.current?.removeAttribute("data-alt-ready");
               setAltRegionActive(true);
@@ -1358,7 +1363,7 @@ function PreviewPaneInner({
                 });
                 setPendingRegion(null);
                 const prompt = region.text.trim()
-                  ? `[${t("preview.pageTitle", { page: region.page })}] "${region.text.trim()}"`
+                  ? withQuote(joinBrokenWords(region.text), "")
                   : t("preview.askAboutRegion", { page: region.page });
                 onAskAboutSelection(prompt);
               }}

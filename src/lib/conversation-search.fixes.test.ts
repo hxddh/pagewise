@@ -40,7 +40,7 @@ describe("answers outside the chat show what the chat shows", () => {
   });
 
   it("the margin's reply card", () => {
-    const reply = marginReplyFor([answer(true)], { dismissedId: null, streaming: false, hasCardOnPage: () => false });
+    const reply = marginReplyFor([answer(true)], { dismissedId: null });
     expect(reply?.text).not.toContain("→");
     expect(reply?.text).not.toContain(draft);
   });

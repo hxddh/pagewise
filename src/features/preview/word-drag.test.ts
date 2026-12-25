@@ -1,0 +1,97 @@
+// @vitest-environment jsdom
+import { afterEach, describe, expect, it, vi } from "vitest";
+import { clickMarkUnder, runAt, watchWordDrags, withColumns } from "./word-drag";
+
+/** Two columns of 12px lines, 20px apart: 0–200 and 240–440. The first is indented, the sixth is short. */
+const line = (l: number, r: number, i: number) => ({ l, r, t: i * 20, b: i * 20 + 12 });
+const boxes = [
+  line(20, 200, 0), line(0, 200, 1), line(0, 200, 2), line(0, 200, 3), line(0, 200, 4), line(0, 60, 5),
+  line(240, 440, 0), line(240, 440, 1), line(240, 440, 2), line(240, 440, 3), line(240, 440, 4), line(240, 440, 5), line(240, 440, 6), line(240, 440, 7), line(240, 440, 8),
+];
+const runs = withColumns(boxes);
+const at = (x: number, y: number, from: number | null = null) => runAt(runs, x, y, from === null ? null : runs[from]!);
+
+describe("the words a point means (52.0)", () => {
+  it("on the words, those words", () => {
+    expect(at(100, 25)).toBe(1);
+    expect(at(300, 25)).toBe(7);
+  });
+  it("in an indent or beside the page, that line", () => {
+    expect(at(6, 6)).toBe(0);
+    expect(at(-30, 46)).toBe(2);
+    expect(at(470, 46)).toBe(8);
+  });
+  it("right of a paragraph's short last line, that line, not the other column", () => {
+    expect(at(150, 106)).toBe(5);
+  });
+  it("in the gutter, the column the drag began in", () => {
+    expect(at(224, 46, 1)).toBe(2);
+    expect(at(216, 46, 7)).toBe(8);
+  });
+  it("below a column's end, its last line, though the other column goes on beside it", () => {
+    expect(at(100, 122, 1)).toBe(5);
+  });
+  it("a page with no words has none", () => {
+    expect(runAt([], 1, 1, null)).toBe(-1);
+  });
+});
+
+function page() {
+  document.body.innerHTML = `<div id="c"><div class="pdf-page-clip"><div class="pdf-text-layer pdf-text-layer-active"><span>first line</span><span>second line</span></div>
+    <button class="pdf-mark" id="under"></button><button class="pdf-mark" id="top"></button></div></div>`;
+  const layer = document.querySelector<HTMLElement>(".pdf-text-layer")!;
+  const box = (l: number, t: number, w: number, h: number) => ({ left: l, top: t, right: l + w, bottom: t + h, width: w, height: h }) as DOMRect;
+  layer.getBoundingClientRect = () => box(0, 0, 400, 400);
+  const [a, b] = layer.querySelectorAll("span");
+  a!.getBoundingClientRect = () => box(50, 50, 100, 10);
+  b!.getBoundingClientRect = () => box(50, 70, 100, 10);
+  // Ten pixels a character.
+  Range.prototype.getBoundingClientRect = function (this: Range) { return box(50, 0, this.endOffset * 10, 10); };
+  for (const m of document.querySelectorAll<HTMLElement>(".pdf-mark")) m.getBoundingClientRect = () => box(50, 50, 100, 10);
+  return { container: document.getElementById("c")!, layer };
+}
+
+describe("a drag over the page (52.0)", () => {
+  let stop = () => {};
+  afterEach(() => stop());
+  const fire = (target: Element | Window, type: string, x: number, y: number, more: MouseEventInit = {}) =>
+    target.dispatchEvent(new MouseEvent(type, { bubbles: true, cancelable: true, clientX: x, clientY: y, buttons: 1, detail: 1, ...more }));
+
+  it("from the margin to below the last line selects the lines between, and no more", () => {
+    const { container, layer } = page();
+    stop = watchWordDrags(() => container);
+    fire(layer, "mousedown", 20, 55);
+    fire(layer, "mousemove", 110, 300);
+    expect(getSelection()!.toString()).toBe("first linesecond");
+    fire(window, "mouseup", 110, 300, { buttons: 0 });
+    fire(layer, "mousemove", 60, 55);
+    expect(getSelection()!.toString()).toBe("first linesecond");
+  });
+
+  it("leaves a double click and a right click to the engine", () => {
+    const { container, layer } = page();
+    stop = watchWordDrags(() => container);
+    expect(fire(layer, "mousedown", 60, 55, { detail: 2 })).toBe(true);
+    expect(fire(layer, "mousedown", 60, 55, { button: 2 })).toBe(true);
+    expect(fire(layer, "mousedown", 60, 55)).toBe(false);
+  });
+});
+
+describe("a click on marked words (52.0)", () => {
+  const at = (x: number, y: number, detail = 1) => ({ clientX: x, clientY: y, detail });
+  it("is the mark's on top, unless it ended a drag, was a double click, or was off the mark", () => {
+    const { container } = page();
+    getSelection()!.removeAllRanges();
+    const top = vi.fn();
+    const under = vi.fn();
+    document.getElementById("top")!.onclick = top;
+    document.getElementById("under")!.onclick = under;
+    clickMarkUnder(container, { x: 10, y: 55 }, at(60, 55));
+    clickMarkUnder(container, { x: 60, y: 55 }, at(60, 55, 2));
+    clickMarkUnder(container, { x: 60, y: 200 }, at(60, 200));
+    expect(top).not.toHaveBeenCalled();
+    clickMarkUnder(container, { x: 60, y: 55 }, at(61, 55));
+    expect(top).toHaveBeenCalledOnce();
+    expect(under).not.toHaveBeenCalled();
+  });
+});

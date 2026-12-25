@@ -1,0 +1,194 @@
+/**
+ * Dragging a selection over a page whose words are islands (52.0).
+ *
+ * A text layer is absolutely placed runs with nothing between them. When the pointer is off the words — an
+ * indent, a margin, the gutter between two columns, the blank after a paragraph — the engine picks some
+ * character by document order, often the page's last: half a page turned blue, and each engine did it
+ * differently. Here every point of a drag means the nearest character a reader would mean: on its own line,
+ * in its own column, preferring the column the drag began in. The whole drag is placed here, because an
+ * engine that has begun one goes on ending it by its own rule; double and triple clicks stay the engine's.
+ */
+
+export interface Run {
+  l: number;
+  r: number;
+  t: number;
+  b: number;
+  /** How far this run's column reaches, from the runs above and below it. */
+  colL: number;
+  colR: number;
+}
+
+/** Lines looked at on each side for how wide a run's column is. */
+const COLUMN_LINES = 4;
+
+export function withColumns(boxes: ReadonlyArray<{ l: number; r: number; t: number; b: number }>): Run[] {
+  const sorted = boxes.map((box, i) => ({ box, i })).sort((a, b) => a.box.t - b.box.t);
+  const out: Run[] = new Array<Run>(boxes.length);
+  for (let i = 0; i < sorted.length; i += 1) {
+    const { box, i: at } = sorted[i]!;
+    const h = box.b - box.t;
+    let [colL, colR] = [box.l, box.r];
+    const look = (o: (typeof sorted)[number]["box"]) => {
+      const shared = Math.min(o.r, box.r) - Math.max(o.l, box.l);
+      const oh = o.b - o.t;
+      if (oh > h * 1.3 || oh < h * 0.7 || shared < Math.min(o.r - o.l, box.r - box.l) / 2) return;
+      colL = Math.min(colL, o.l);
+      colR = Math.max(colR, o.r);
+    };
+    const reach = h * 1.6 * COLUMN_LINES;
+    for (let j = i - 1; j >= 0 && box.t - sorted[j]!.box.t < reach; j -= 1) look(sorted[j]!.box);
+    for (let j = i + 1; j < sorted.length && sorted[j]!.box.t - box.t < reach; j += 1) look(sorted[j]!.box);
+    out[at] = { ...box, colL, colR };
+  }
+  return out;
+}
+
+const outside = (v: number, lo: number, hi: number) => Math.max(lo - v, v - hi, 0);
+
+/** The run a point means, or -1 when there are none. `from`: the run the drag began in. */
+export function runAt(runs: readonly Run[], x: number, y: number, from: Run | null): number {
+  let best = -1;
+  let least = Infinity;
+  runs.forEach((run, i) => {
+    const h = run.b - run.t;
+    // A line's own blank reaches halfway to the next line.
+    const off = Math.max(outside(y, run.t, run.b) - h * 0.3, 0);
+    const aside = !from || (run.colL < from.colR && run.colR > from.colL) ? 0 : h * 1.5;
+    const cost = off * 3 + outside(x, run.colL, run.colR) + outside(x, run.l, run.r) * 0.01 + aside;
+    if (cost < least) [least, best] = [cost, i];
+  });
+  return best;
+}
+
+interface Layer {
+  el: HTMLElement;
+  nodes: Text[];
+  runs: Run[];
+  /** The layer's place when read: scrolling moves it, not its runs. */
+  x: number;
+  y: number;
+  width: number;
+}
+
+function readLayer(el: HTMLElement): Layer {
+  const at = el.getBoundingClientRect();
+  const nodes: Text[] = [];
+  const boxes: Array<{ l: number; r: number; t: number; b: number }> = [];
+  const walker = document.createTreeWalker(el, NodeFilter.SHOW_TEXT);
+  for (let n = walker.nextNode(); n; n = walker.nextNode()) {
+    const box = n.nodeValue?.trim() ? n.parentElement?.getBoundingClientRect() : null;
+    if (!box || box.width < 1 || box.height < 1) continue;
+    nodes.push(n as Text);
+    boxes.push({ l: box.left - at.left, r: box.right - at.left, t: box.top - at.top, b: box.bottom - at.top });
+  }
+  return { el, nodes, runs: withColumns(boxes), x: at.left, y: at.top, width: at.width };
+}
+
+/** The character boundary nearest `x` in a run. */
+function offsetAt(node: Text, x: number): number {
+  const range = document.createRange();
+  range.setStart(node, 0);
+  const rightOf = (i: number) => {
+    range.setEnd(node, i);
+    return i === 0 ? node.parentElement!.getBoundingClientRect().left : range.getBoundingClientRect().right;
+  };
+  let [lo, hi] = [0, node.length];
+  while (lo < hi) {
+    const mid = (lo + hi) >> 1;
+    if (rightOf(mid) < x) lo = mid + 1;
+    else hi = mid;
+  }
+  return lo > 0 && x - rightOf(lo - 1) < rightOf(lo) - x ? lo - 1 : lo;
+}
+
+const LAYER = ".pdf-text-layer-active";
+
+/** Start listening for drags over the pages in `container()`. Returns a function that stops. */
+export function watchWordDrags(container: () => HTMLElement | null): () => void {
+  let from: { layer: HTMLElement; run: Run } | null = null;
+  let last: { x: number; y: number } | null = null;
+  let read = new Map<HTMLElement, Layer>();
+
+  const place = (x: number, y: number): { node: Text; offset: number; layer: HTMLElement; run: Run } | null => {
+    let el: HTMLElement | null = null;
+    let least = Infinity;
+    for (const l of container()?.querySelectorAll<HTMLElement>(LAYER) ?? []) {
+      const b = l.getBoundingClientRect();
+      const d = outside(x, b.left, b.right) + outside(y, b.top, b.bottom);
+      if (d < least) [least, el] = [d, l];
+    }
+    // A page shown on its side has its lines running down the screen: the engine's own rule stays.
+    if (!el || /90|270/.test(el.dataset.mainRotation ?? "")) return null;
+    const at = el.getBoundingClientRect();
+    let layer = read.get(el);
+    if (!layer || layer.width !== at.width || !layer.nodes[0]?.isConnected) read.set(el, (layer = readLayer(el)));
+    const i = runAt(layer.runs, x - at.left, y - at.top, from?.layer === el ? from.run : null);
+    const node = layer.nodes[i];
+    return node ? { node, offset: offsetAt(node, x), layer: el, run: layer.runs[i]! } : null;
+  };
+
+  const onDown = (e: MouseEvent) => {
+    from = last = null;
+    read = new Map();
+    if (e.button !== 0 || e.detail > 1 || e.shiftKey || e.ctrlKey || !(e.target instanceof Element)) return;
+    if (!container()?.contains(e.target) || !e.target.closest(LAYER)) return;
+    const at = place(e.clientX, e.clientY);
+    if (!at) return;
+    from = { layer: at.layer, run: at.run };
+    e.preventDefault();
+    // What the press would have done by itself: the focus leaves the field it was in.
+    const focusable = e.target.closest<HTMLElement>("[tabindex]");
+    if (focusable) focusable.focus({ preventScroll: true });
+    else if (document.activeElement instanceof HTMLElement) document.activeElement.blur();
+    document.getSelection()?.collapse(at.node, at.offset);
+  };
+  const extend = () => {
+    const at = last && place(last.x, last.y);
+    const selection = document.getSelection();
+    if (!at || !selection?.anchorNode) return;
+    if (selection.focusNode !== at.node || selection.focusOffset !== at.offset) selection.extend(at.node, at.offset);
+  };
+  const onMove = (e: MouseEvent) => {
+    if (!from) return;
+    if ((e.buttons & 1) === 0) return onUp();
+    last = { x: e.clientX, y: e.clientY };
+    extend();
+  };
+  // The page scrolling under a still pointer moves the end too.
+  const onScroll = () => {
+    if (from) extend();
+  };
+  const onUp = () => {
+    from = last = null;
+  };
+  window.addEventListener("mousedown", onDown);
+  window.addEventListener("mousemove", onMove);
+  window.addEventListener("scroll", onScroll, { capture: true, passive: true });
+  window.addEventListener("mouseup", onUp, true);
+  window.addEventListener("blur", onUp);
+  return () => {
+    window.removeEventListener("mousedown", onDown);
+    window.removeEventListener("mousemove", onMove);
+    window.removeEventListener("scroll", onScroll, true);
+    window.removeEventListener("mouseup", onUp, true);
+    window.removeEventListener("blur", onUp);
+  };
+}
+
+/** A press that moved further than this was a drag. */
+const PRESS_SLOP = 4;
+
+/**
+ * The words lie above the marks, so that a marked sentence can still be selected; a plain click on them is
+ * then the mark's (52.0). Presses the mark or finding under the point, the one drawn last.
+ */
+export function clickMarkUnder(clip: Element, down: { x: number; y: number } | null, e: { clientX: number; clientY: number; detail: number }): void {
+  if (e.detail !== 1 || !down || Math.hypot(e.clientX - down.x, e.clientY - down.y) > PRESS_SLOP) return;
+  if (document.getSelection()?.isCollapsed === false) return;
+  const hits = Array.from(clip.querySelectorAll<HTMLElement>(".pdf-mark, .pdf-finding")).filter((el) => {
+    const r = el.getBoundingClientRect();
+    return e.clientX >= r.left && e.clientX <= r.right && e.clientY >= r.top && e.clientY <= r.bottom;
+  });
+  hits[hits.length - 1]?.click();
+}
