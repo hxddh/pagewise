@@ -736,6 +736,13 @@ async fn ocr_native_status(
     app: tauri::AppHandle,
     ocr: State<'_, NativeOcrState>,
 ) -> Result<NativeOcrStatus, String> {
+    if std::env::var_os("PAGEWISE_NO_ENGINE").is_some() {
+        return Ok(NativeOcrStatus {
+            available: false,
+            revision: None,
+            error: None,
+        });
+    }
     let state = ocr.inner().clone();
     let paths = native_ocr_paths(&app);
     tauri::async_runtime::spawn_blocking(move || {
