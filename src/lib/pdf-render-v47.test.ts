@@ -329,6 +329,37 @@ describe("the canvas size cap (v47 review §2.9)", () => {
   });
 });
 
+describe("a page is shown before it is copied for the cache (53.0)", () => {
+  async function shown() {
+    const copies = vi.fn(async (c: HTMLCanvasElement) => ({ width: c.width, height: c.height, close: vi.fn() }));
+    vi.stubGlobal("createImageBitmap", copies);
+    getDocumentMock.mockReturnValue({ promise: Promise.resolve(fakeDoc([fakePage(1)], "S1")) });
+    const canvas = document.createElement("canvas");
+    document.body.append(canvas);
+    let stale = false;
+    await renderPageToCanvas("/first.pdf", 1, canvas, 1, "high", "crisp", "k", () => stale);
+    return { canvas, copies, leave: () => (stale = true) };
+  }
+  const later = (ms: number) => new Promise<void>((r) => setTimeout(r, ms));
+
+  it("does not hold the first page for its copy, and has it for a return", async () => {
+    const { canvas, copies } = await shown();
+    expect(copies).not.toHaveBeenCalled();
+    await later(300);
+    expect(copies).not.toHaveBeenCalled();
+    await vi.waitFor(() => expect(copies).toHaveBeenCalledOnce(), 2000);
+    await flush();
+    expect(tryApplyCachedPage("/first.pdf", 1, "k", "crisp", canvas)).toBe(true);
+  });
+
+  it("copies nothing from a canvas that has gone on to something else", async () => {
+    const { copies, leave } = await shown();
+    leave();
+    await later(800);
+    expect(copies).not.toHaveBeenCalled();
+  });
+});
+
 describe("a device pixel ratio change paints again (v47 review §3.3-3)", () => {
   it("calls back when the resolution query stops matching, and keeps watching", () => {
     const queries: Array<{ media: string; fire: () => void; removed: boolean }> = [];
