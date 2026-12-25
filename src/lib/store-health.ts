@@ -18,16 +18,18 @@ export interface UnreadableStore {
   /** The store file's name, e.g. `marks.json`. */
   file: string;
   message: string;
+  /** False when the read itself failed: the file may be whole, and an older copy must not replace it (53.0). */
+  damaged?: boolean;
 }
 
 const unreadable = new Map<string, string>();
 const listeners = new Set<(store: UnreadableStore) => void>();
 
 /** Record that `file` could not be read. The first report per file wins. */
-export function reportStoreUnreadable(file: string, message: string): void {
+export function reportStoreUnreadable(file: string, message: string, damaged = true): void {
   if (unreadable.has(file)) return;
   unreadable.set(file, message);
-  const entry = { file, message };
+  const entry = { file, message, damaged };
   for (const listener of listeners) {
     try {
       listener(entry);

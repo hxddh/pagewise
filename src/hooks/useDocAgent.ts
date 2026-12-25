@@ -72,6 +72,8 @@ export interface DocAgent {
     busy: boolean;
     /** The same, as of now: for a handler or a wait. */
     isBusy: () => boolean;
+    /** Whether a question is being asked again, its old answer and the turns after it out of the transcript (53.0). */
+    isReplacing: () => boolean;
     send: (opts: SendDocumentMessageOptions) => Promise<boolean>;
     edit: (messageId: string, opts: SendDocumentMessageOptions) => Promise<boolean>;
     regenerate: (opts: RegenerateDocumentMessageOptions) => Promise<boolean>;
@@ -202,6 +204,8 @@ export function useDocAgent(chatId: string | null = null) {
   pruneChatIdRef.current = resolvedChatId;
   const pendingSendErrorRef = useRef<Error | undefined>(undefined);
   const timedOutRef = useRef(false);
+  const stoppedRef = useRef(false);
+  const replacingRef = useRef(false);
   const putBackAtRef = useRef(0);
   /** The last answer when a question was sent: Retry goes on from a later one, and asks afresh over this one. */
   const answerBeforeRef = useRef<string | undefined>(undefined);
@@ -233,6 +237,7 @@ export function useDocAgent(chatId: string | null = null) {
       // A deadline aborts inside the run: the stream then closes normally, so `isAbort` is false (v31.4).
       const timedOut = consumeRunTimedOut();
       timedOutRef.current = timedOut;
+      stoppedRef.current = isAbort;
       if (timedOut) setSendError(Object.assign(new Error(tRef.current("agent.timedOut")), { i18nKey: "agent.timedOut" }));
       // The run's own citation corrections, moved onto the sentences they correct
       // (38.0) — when the reader stopped it, a deadline, an error or the token limit did too (39.0, 48.0), with a
@@ -456,8 +461,9 @@ export function useDocAgent(chatId: string | null = null) {
 
   /**
    * A question asked again takes the answer it had, and every turn after it, out of the
-   * transcript before anything has come in their place. When the new run fails, or is stopped
-   * before its first word, they are put back (51.0). Returns whether they were.
+   * transcript before anything has come in their place. Only a whole new answer takes that place:
+   * when the run fails (51.0), or is stopped, even after some words (53.0), they are put back.
+   * Returns whether they were.
    */
   const putBack = useCallback(
     (before: PageWiseUIMessage[], failed: boolean): boolean => {
@@ -520,12 +526,14 @@ export function useDocAgent(chatId: string | null = null) {
         handedToChatRef.current = true;
         timedOutRef.current = false;
         streamErrorRef.current = null;
+        stoppedRef.current = false;
+        replacingRef.current = before !== undefined;
         opts.onAsked?.();
         // `sendMessage` reports a failure through the chat's error, not by throwing.
         await (failedAnswer ? chat.sendMessage() : chat.sendMessage({ text, messageId, metadata: { asked } }));
         const failed = readSendError();
         if (failed) throw failed;
-        return !(before && putBack(before, timedOutRef.current));
+        return !(before && putBack(before, timedOutRef.current || stoppedRef.current));
       } catch (e) {
         if (before && handedToChatRef.current) putBack(before, true);
         // Failed again before it got any further: the words it had written come back.
@@ -543,6 +551,7 @@ export function useDocAgent(chatId: string | null = null) {
         return false;
       } finally {
         handedToChatRef.current = false;
+        replacingRef.current = false;
       }
     },
     [chat.sendMessage, chat.setMessages, readSendError, clearSendError, putBack],
@@ -740,6 +749,7 @@ export function useDocAgent(chatId: string | null = null) {
         progress,
         busy,
         isBusy: () => isAgentBusyRef.current(),
+        isReplacing: () => replacingRef.current,
         send: sendDocumentMessage,
         edit: editUserMessage,
         regenerate: regenerateDocumentMessage,

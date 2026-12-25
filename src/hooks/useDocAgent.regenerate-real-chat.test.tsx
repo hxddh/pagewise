@@ -3,7 +3,7 @@ import { act, cleanup, render } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { UIMessage, UIMessageChunk } from "ai";
 
-const h = vi.hoisted(() => ({ calls: 0, sent: [] as unknown[], next: null as null | "offline" | "partial" | "silent" | "readThenFail" | "refused" }));
+const h = vi.hoisted(() => ({ calls: 0, sent: [] as unknown[], next: null as null | "offline" | "partial" | "silent" | "readThenFail" | "refused" | "endless" }));
 function streamOf(chunks: UIMessageChunk[]): ReadableStream<UIMessageChunk> {
   return new ReadableStream({ start(c) { for (const ch of chunks) c.enqueue(ch); c.close(); } });
 }
@@ -11,10 +11,17 @@ vi.mock("../lib/pagewise-chat-transport", () => ({
   PagewiseChatTransport: class {
     options: { onError: (error: unknown) => string };
     constructor(options: { onError: (error: unknown) => string }) { this.options = options; }
-    async sendMessages({ messages }: { messages: UIMessage[] }) {
+    async sendMessages({ messages, abortSignal }: { messages: UIMessage[]; abortSignal?: AbortSignal }) {
       h.calls += 1;
       h.sent.push(JSON.parse(JSON.stringify(messages)));
       if (h.next === "offline") throw new Error("offline");
+      if (h.next === "endless")
+        return new ReadableStream<UIMessageChunk>({
+          start(c) {
+            for (const ch of [{ type: "start" }, { type: "text-start", id: "t" }, { type: "text-delta", id: "t", delta: "The first words" }]) c.enqueue(ch as UIMessageChunk);
+            abortSignal?.addEventListener("abort", () => { c.enqueue({ type: "abort" } as UIMessageChunk); c.close(); });
+          },
+        });
       if (h.next === "silent") return streamOf([{ type: "start" } as UIMessageChunk, { type: "abort" } as UIMessageChunk]);
       if (h.next === "refused") {
         const error = Object.assign(new Error("Bad Request"), { name: "AI_APICallError", statusCode: 400, url: "http://localhost:11434/v1", responseBody: '{"error":{"message":"prompt is too long"}}' });
@@ -133,6 +140,36 @@ describe("regenerate with real useChat", () => {
     await settle();
     expect(shapeOf(cap.current)).toEqual(["user:q1, better", "assistant:answer 4"]);
     expect(cap.current.messages.list[0]!.id).toBe(first);
+  });
+
+  it.each(["regenerate", "edit"] as const)("keeps what was there when the reader stops the new answer after some words (%s, 53.0)", async (how) => {
+    const cap = await twoTurns(`doc-stop-${how}`);
+    const first = cap.current.messages.list[0]!.id;
+    h.next = "endless";
+    let done!: Promise<boolean>;
+    await act(async () => {
+      done = how === "edit" ? cap.current.run.edit(first, { ...BASE, text: "q1, better" }) : cap.current.run.regenerate(BASE);
+      await new Promise((r) => setTimeout(r, 120));
+    });
+    expect(shapeOf(cap.current).at(-1)).toBe("assistant:The first words");
+    expect(cap.current.run.isReplacing()).toBe(true);
+    let ok: boolean | undefined;
+    await act(async () => { cap.current.run.stop(); ok = await done; });
+    await settle();
+    // False opens the edit form again, with the reader's words in it.
+    expect(ok).toBe(false);
+    expect(cap.current.run.isReplacing()).toBe(false);
+    expect(shapeOf(cap.current)).toEqual(WHOLE);
+  });
+
+  it("keeps the words of a new question's answer that was stopped", async () => {
+    const cap = await twoTurns("doc-stop-new");
+    h.next = "endless";
+    let done!: Promise<boolean>;
+    await act(async () => { done = cap.current.run.send({ ...BASE, text: "q3" }); await new Promise((r) => setTimeout(r, 120)); });
+    await act(async () => { cap.current.run.stop(); await done; });
+    await settle();
+    expect(shapeOf(cap.current)).toEqual([...WHOLE, "user:q3", "assistant:The first words"]);
   });
 
   it("leaves a new question that failed in the transcript, to be retried there", async () => {

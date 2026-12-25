@@ -84,6 +84,8 @@ export interface Mark {
 
 /** The content identity each open document was loaded with, given to the marks drawn on it. */
 const openIdentity = new Map<string, string>();
+/** The stamp each open document's file has now. */
+const openStamp = new Map<string, string>();
 
 interface StoredDoc {
   path: string;
@@ -116,6 +118,16 @@ const marks = createDocumentStore<StoredDoc, Mark>(runtime, {
   sanitize: sanitizeStoredMarks,
   entriesOf: (doc) => doc.marks,
   build: (path, entries, identity) => ({ path, marks: entries, ...(identity ? { identity } : {}) }),
+  sort: sortMarks,
+  onRead: (path, earlier) => {
+    keepInHistory(path, earlier);
+    // Same bytes, only touched or copied (the identity hashes the whole file): a mark drawn on these
+    // bytes still sits where it was drawn, so it takes the file's new stamp instead of reading as stale.
+    const [identity, stamp] = [openIdentity.get(path), openStamp.get(path)];
+    if (identity && stamp && getMarks(path).some((m) => m.identity === identity && m.stamp !== stamp)) {
+      mutate(path, getMarks(path).map((m) => (m.identity === identity ? { ...m, stamp } : m)));
+    } else listeners.notify(path);
+  },
 });
 
 function isValidRect(value: unknown): value is PdfRect {
@@ -246,25 +258,12 @@ export async function loadMarks(path: string, identity?: string, stamp?: string)
   // Before the unsaved early return: marks drawn from here on are on this content (Codex on #203).
   if (identity) openIdentity.set(path, identity);
   else openIdentity.delete(path);
+  if (stamp) openStamp.set(path, stamp);
+  else openStamp.delete(path);
   const unsaved = marks.reopen(path);
   if (unsaved) return unsaved;
   marks.identify(path, identity);
-  try {
-    const doc = await marks.locate(path, identity);
-    const loaded = sortMarks(doc?.marks ?? []);
-    marks.cache(path, loaded);
-    // Same bytes, only touched or copied (the identity hashes the whole file): a mark drawn on these
-    // bytes still sits where it was drawn, so it takes the file's new stamp instead of reading as stale.
-    if (identity && stamp && loaded.some((m) => m.identity === identity && m.stamp !== stamp)) {
-      mutate(path, loaded.map((m) => (m.identity === identity ? { ...m, stamp } : m)));
-      return getMarks(path);
-    }
-    listeners.notify(path);
-    return loaded;
-  } catch {
-    marks.cache(path, []);
-    return [];
-  }
+  return marks.load(path, async () => sortMarks((await marks.locate(path, identity))?.marks ?? []));
 }
 
 /** Write pending changes now (document close, app quit, before stats). */
@@ -315,6 +314,16 @@ function recordUndoSnapshot(path: string, prev: readonly Mark[], coalesceNoteId?
   if (h.undo.length > MAX_MARK_HISTORY) h.undo.shift();
   h.redo = [];
   h.lastNoteEdit = coalesceNoteId ? { id: coalesceNoteId, at: now } : undefined;
+}
+
+/**
+ * Marks that came in outside Undo — read late from the store, or from a colleague's export — belong to every
+ * earlier state too: undoing a highlight made before them took them all away, for good (53.0).
+ */
+function keepInHistory(path: string, added: readonly Mark[]): void {
+  const h = historyByPath.get(path);
+  if (!h || added.length === 0) return;
+  for (const list of [...h.undo, ...h.redo]) list.push(...cloneMarks(added));
 }
 
 function mutate(path: string, next: Mark[]): void {
@@ -508,6 +517,11 @@ export function marksLoaded(path: string): boolean {
   return marks.cached(path) !== null;
 }
 
+/** Whether they are all in memory, the stored ones included (53.0). */
+export function marksComplete(path: string): boolean {
+  return marks.complete(path);
+}
+
 /**
  * Bring marks back in one write, outside Undo: the reader's own work restored from an exported
  * "PDF with evidence" (v32), not an edit they made here.
@@ -540,6 +554,7 @@ export function importMarks(path: string, inputs: NewMark[]): number {
       ...(m.origin ? { origin: m.origin } : {}),
       ...(m.color ? { color: m.color } : {}),
     }));
+  keepInHistory(path, added);
   if (added.length > 0) mutate(path, [...existing, ...added]);
   return added.length;
 }
@@ -577,6 +592,7 @@ if (typeof window !== "undefined") {
 export function __resetMarkStoreForTests(): void {
   historyByPath.clear();
   openIdentity.clear();
+  openStamp.clear();
   marks.reset();
   listeners.clear();
 }

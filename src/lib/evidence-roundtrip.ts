@@ -1,9 +1,9 @@
 import { loadLocaleCatalog } from "../i18n";
 import { docCache } from "./doc-cache";
 import { markColorOf } from "./evidence-colors";
-import { findingsLoaded, getFindings } from "./finding-store";
+import { findingsComplete, getFindings } from "./finding-store";
 import { loadPageRuns as pageRuns } from "./finding-anchor-cache";
-import { confirmMarks, evidenceRestored, getMarks, importMarks, marksLoaded, noteEvidenceRestored, type NewMark } from "./mark-store";
+import { confirmMarks, evidenceRestored, getMarks, importMarks, marksComplete, noteEvidenceRestored, type NewMark } from "./mark-store";
 import { getPageGeometry, hideBakedAnnotations } from "./pdf";
 import { PAGEWISE_AUTHOR } from "./pdf-annotations";
 import type { Finding } from "./finding-store";
@@ -107,7 +107,7 @@ async function restore(path: string): Promise<number> {
   if (!doc) return 0;
   const { notes } = evidenceOf(doc);
   // Both halves of the reader's work must be in before it can be told what is missing from it (Codex on #208).
-  if (notes.length === 0 || !marksLoaded(path) || !findingsLoaded(path)) return 0;
+  if (notes.length === 0 || !marksComplete(path) || !findingsComplete(path)) return 0;
   // Restored before, and the reader may since have deleted some or all: the record, not the export's baked
   // paint, is what is shown. Each open is a fresh PDF whose annotation storage paints everything again (Codex on #208).
   if (await restoredBefore(doc)) {

@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { act, render, waitFor, cleanup } from "@testing-library/react";
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { LoadedDocument } from "../lib/types";
 import type { PageWiseUIMessage } from "../lib/message-metadata";
 
@@ -84,7 +84,7 @@ vi.mock("../chat/persist", () => ({
 vi.mock("../lib/document-scope", () => ({
   createDocumentScope: () => ({ dispose: vi.fn() }),
 }));
-const agentState = vi.hoisted(() => ({ busy: false }));
+const agentState = vi.hoisted(() => ({ busy: false, replacing: false }));
 const diskStamp = vi.hoisted(() => ({ value: "" }));
 vi.mock("../lib/file-stamp", () => ({ fileStamp: vi.fn(async () => diskStamp.value) }));
 vi.mock("../hooks/useDocAgent", async () => {
@@ -106,6 +106,7 @@ vi.mock("../hooks/useDocAgent", async () => {
           progress: null,
           busy: agentState.busy,
           isBusy: () => agentState.busy,
+          isReplacing: () => agentState.replacing,
           send: async () => true,
           edit: async () => true,
           regenerate: async () => true,
@@ -378,6 +379,47 @@ describe("useWorkbench closing the window (v25 B-07, checked in v31)", () => {
     expect(destroyMock).toHaveBeenCalledTimes(2);
   });
 
+  it("asks when a save is still running, and closes by itself once it has landed (53.0)", async () => {
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+    try {
+      let land!: () => void;
+      const { flushIndexStore } = await import("../lib/index-store");
+      vi.mocked(flushIndexStore).mockImplementationOnce(() => new Promise<void>((r) => (land = r)));
+      const heard = mount();
+      await vi.advanceTimersByTimeAsync(100);
+      const close = await heard;
+      const closing = act(async () => { await close(); });
+      await vi.advanceTimersByTimeAsync(3_100);
+      await closing;
+      expect(destroyMock).not.toHaveBeenCalled();
+      expect(wb.closeUnsaved.asking).toBe(true);
+      await act(async () => land());
+      expect(destroyMock).toHaveBeenCalledTimes(1);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("stays open when the reader chose to, though the save lands later (53.0)", async () => {
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+    try {
+      let land!: () => void;
+      const { flushIndexStore } = await import("../lib/index-store");
+      vi.mocked(flushIndexStore).mockImplementationOnce(() => new Promise<void>((r) => (land = r)));
+      const heard = mount();
+      await vi.advanceTimersByTimeAsync(100);
+      const close = await heard;
+      const closing = act(async () => { await close(); });
+      await vi.advanceTimersByTimeAsync(3_100);
+      await closing;
+      act(() => wb.closeUnsaved.stay());
+      await act(async () => land());
+      expect(destroyMock).not.toHaveBeenCalled();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   it("tells the app at once that it has heard, before it saves", async () => {
     const { invokeCmd } = await import("../lib/invoke-cmd");
     const close = await mount();
@@ -385,6 +427,66 @@ describe("useWorkbench closing the window (v25 B-07, checked in v31)", () => {
     const closing = act(close);
     expect(invokeCmd).toHaveBeenCalledWith("close_heard_cmd");
     await closing;
+  });
+});
+
+describe("saving the conversation while an answer is written (53.0)", () => {
+  let wb!: Workbench;
+  const turn = (id: string, role: "user" | "assistant", text: string) => ({ id, role, parts: [{ type: "text", text }] }) as PageWiseUIMessage;
+  const Q = turn("u1", "user", "a question");
+  const show = (...list: PageWiseUIMessage[]) => act(async () => wb.assistant.agent.messages.set(list));
+  const pass = (ms: number) => act(async () => void (await vi.advanceTimersByTimeAsync(ms)));
+
+  beforeEach(async () => {
+    vi.clearAllMocks();
+    unsaved = [];
+    loadDocumentMock.mockResolvedValue(makeDoc("/a.pdf", "a.pdf"));
+    loadChatMock.mockResolvedValue([]);
+    function Probe() {
+      wb = useWorkbench();
+      return <>{wb.agentHost}</>;
+    }
+    render(<Probe />);
+    await act(async () => {
+      wb.library.openPath("/a.pdf");
+    });
+    await waitFor(() => expect(wb.document.phase).toBe("ready"));
+    vi.useFakeTimers();
+    saveChatMock.mockClear();
+  });
+  afterEach(() => {
+    agentState.replacing = agentState.busy = false;
+    vi.useRealTimers();
+  });
+
+  it("saves the question at once, and the answer every few seconds, not only when it ends", async () => {
+    await show(Q);
+    await pass(1);
+    expect(saveChatMock).toHaveBeenCalledTimes(1);
+    for (let i = 1; i <= 120; i++) {
+      await show(Q, turn("a1", "assistant", "word ".repeat(i)));
+      await pass(100);
+    }
+    // 12 s of a change every 100 ms: at 5 s and at 10 s.
+    expect(saveChatMock).toHaveBeenCalledTimes(3);
+    await pass(600);
+    expect(saveChatMock).toHaveBeenCalledTimes(4);
+    await pass(10_000);
+    expect(saveChatMock).toHaveBeenCalledTimes(4);
+  });
+
+  it("does not save a transcript whose old answer is out while the question is asked again", async () => {
+    agentState.replacing = agentState.busy = true;
+    await show(Q);
+    await pass(6_000);
+    await show(Q, turn("a2", "assistant", "the whole new answer"));
+    await pass(6_000);
+    expect(saveChatMock).not.toHaveBeenCalled();
+    // It ends without another change to the transcript.
+    agentState.replacing = agentState.busy = false;
+    act(() => wb.document.setPage(2));
+    await pass(600);
+    expect(saveChatMock).toHaveBeenCalledTimes(1);
   });
 });
 

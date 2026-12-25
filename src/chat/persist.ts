@@ -14,7 +14,7 @@ import {
 import { prepareMessagesForPersist } from "../lib/persist-messages";
 import { hydrateChatMessages, normalizeUIMessages } from "../lib/messages-utils";
 import { createStoreRuntime } from "../lib/json-store";
-import { reportWriteFailed, reportWriteSucceeded } from "../lib/store-health";
+import { clearStoreUnreadable, reportStoreUnreadable, reportWriteFailed, reportWriteSucceeded } from "../lib/store-health";
 import { stillThere } from "../lib/file-identity";
 
 interface ChatSidecarRef {
@@ -34,14 +34,19 @@ function isSidecarRef(value: unknown): value is ChatSidecarRef {
 async function resolveStoredPayload(raw: unknown): Promise<unknown> {
   if (!isSidecarRef(raw)) return raw;
   const name = chatFileName(raw.sidecar);
-  const text = await readStoreFile(name).catch(() => undefined);
+  // A read that fails is not a damaged file: no older copy goes over it, and it is not an empty conversation (53.0).
+  const text = await readStoreFile(name).catch((err) => {
+    reportStoreUnreadable(name, String(err), false);
+    throw err;
+  });
+  clearStoreUnreadable(name);
   const parsed = typeof text === "string" ? parseChat(text) : undefined;
   if (parsed !== undefined) return parsed;
-  // A conversation file that is missing, unreadable, or corrupt is put back
+  // A conversation file that is missing or corrupt is put back
   // from its newest good backup (39.0/40.0), the damaged one kept beside it.
   const restored = await restoreStoreFile(name).catch(() => false);
   if (!restored) return [];
-  const after = await readStoreFile(name).catch(() => null);
+  const after = await readStoreFile(name);
   return (typeof after === "string" ? parseChat(after) : undefined) ?? [];
 }
 
@@ -89,6 +94,57 @@ async function readIdentityIndex(store: StoreHandle): Promise<Record<string, str
 const runtime = createStoreRuntime(() => createAtomicStore(STORE_PATH));
 
 /**
+ * Conversations that are on disk and could not be read when their document opened (53.0). A save puts what was
+ * asked since after them, never in their place; null until a save has read what is there.
+ */
+const unread = new Map<string, UIMessage[] | null>();
+/** What could not be saved because of that: tried again until it is, or its conversation is cleared. */
+const waiting = new Map<string, { messages: UIMessage[]; identity?: string }>();
+const SAVE_AGAIN_MS = 5_000;
+let saveAgainTimer: ReturnType<typeof setTimeout> | undefined;
+
+function scheduleSaveAgain(): void {
+  saveAgainTimer ??= setTimeout(() => {
+    saveAgainTimer = undefined;
+    // After any save under way: what it held may be newer than what waits here.
+    void runtime.withStoreLock(async () => {}).then(() => {
+      for (const [path, { messages, identity }] of waiting) void saveChat(path, messages, identity).catch(() => {});
+    });
+  }, SAVE_AGAIN_MS);
+}
+
+/** `earlier`, then what of `messages` it does not have; a message in both is as `messages` has it. */
+function joined(earlier: UIMessage[], messages: UIMessage[]): UIMessage[] {
+  const ids = new Set(messages.map((m) => m.id));
+  return [...earlier.filter((m) => !ids.has(m.id)), ...messages];
+}
+
+/** What the index holds for a document: under its path, or under the one it had before it was renamed. */
+async function findStored(store: StoreHandle, path: string, identity?: string): Promise<unknown> {
+  const found = await store.get<unknown>(chatKey(path));
+  if (!identity) return found;
+  const index = await readIdentityIndex(store);
+  const oldPath = index[identity];
+  if (oldPath === path) return found;
+  if (found !== null && found !== undefined) {
+    // The file's content changed since it was saved: its new fingerprint finds it after a rename (53.0).
+    if (!oldPath || !(await stillThere(oldPath))) {
+      await store.set(IDENTITY_INDEX_KEY, { ...index, [identity]: path });
+      await store.save().catch(() => {});
+    }
+    return found;
+  }
+  if (!oldPath || (await stillThere(oldPath))) return found;
+  const moved = await store.get<unknown>(chatKey(oldPath));
+  if (moved === null || moved === undefined) return found;
+  await store.set(chatKey(path), moved);
+  await store.delete(chatKey(oldPath));
+  await store.set(IDENTITY_INDEX_KEY, { ...index, [identity]: path });
+  await store.save();
+  return moved;
+}
+
+/**
  * The chat for a document — by path, then by fingerprint.
  *
  * A chat found under another path for a file with this content is moved to
@@ -98,29 +154,20 @@ const runtime = createStoreRuntime(() => createAtomicStore(STORE_PATH));
 export async function loadChat(path: string, identity?: string): Promise<UIMessage[]> {
   try {
     const raw = await runtime.withStoreLock(async () => {
-      const store = await runtime.store();
-      let found = await store.get<unknown>(chatKey(path));
-      if ((found === null || found === undefined) && identity) {
-        const index = await readIdentityIndex(store);
-        const oldPath = index[identity];
-        if (oldPath && oldPath !== path && !(await stillThere(oldPath))) {
-          const moved = await store.get<unknown>(chatKey(oldPath));
-          if (moved !== null && moved !== undefined) {
-            found = moved;
-            await store.set(chatKey(path), moved);
-            await store.delete(chatKey(oldPath));
-            await store.set(IDENTITY_INDEX_KEY, { ...index, [identity]: path });
-            await store.save();
-          }
-        }
-      }
-      return found;
+      return findStored(await runtime.store(), path, identity);
     });
-    const messages = normalizeUIMessages(await resolveStoredPayload(raw));
+    let messages = normalizeUIMessages(await resolveStoredPayload(raw));
+    unread.delete(path);
+    const unsaved = waiting.get(path);
+    if (unsaved) {
+      messages = joined(messages, unsaved.messages);
+      waiting.set(path, { ...unsaved, messages });
+    }
     if (messages.length === 0) return [];
     return hydrateChatMessages(messages);
   } catch {
-    return [];
+    unread.set(path, null);
+    return waiting.get(path)?.messages ?? [];
   }
 }
 
@@ -132,16 +179,26 @@ export async function saveChat(
   try {
     await writeChat(path, messages, identity);
   } catch (err) {
+    if (unread.has(path) || waiting.has(path)) {
+      waiting.set(path, { messages, identity });
+      scheduleSaveAgain();
+    }
     reportWriteFailed(STORE_PATH, "conversation");
     throw err;
   }
-  reportWriteSucceeded(STORE_PATH);
+  waiting.delete(path);
+  if (waiting.size === 0) reportWriteSucceeded(STORE_PATH);
 }
 
 function writeChat(path: string, messages: UIMessage[], identity?: string): Promise<void> {
   return runtime.withStoreLock(async () => {
     const store = await runtime.store();
-    const existing = await store.get<unknown>(chatKey(path));
+    const existing = unread.has(path) ? await findStored(store, path, identity) : await store.get<unknown>(chatKey(path));
+    if (unread.has(path)) {
+      const earlier = unread.get(path) ?? normalizeUIMessages(await resolveStoredPayload(existing));
+      unread.set(path, earlier);
+      messages = joined(earlier, messages);
+    }
     const sidecar = isSidecarRef(existing) ? existing.sidecar : crypto.randomUUID();
     const prepared = prepareMessagesForPersist(messages);
     await writeStoreFile(chatFileName(sidecar), JSON.stringify(prepared));
@@ -166,7 +223,10 @@ export async function clearChat(path: string): Promise<void> {
   reportWriteSucceeded(STORE_PATH);
 }
 
-function removeChat(path: string): Promise<void> {
+async function removeChat(path: string): Promise<void> {
+  waiting.delete(path);
+  // What the reader clears is what they see: the conversation that could not be read stays (53.0).
+  if (unread.has(path)) return unread.get(path) ? writeChat(path, []) : undefined;
   return runtime.withStoreLock(async () => {
     const store = await runtime.store();
     const existing = await store.get<unknown>(chatKey(path));
@@ -192,6 +252,9 @@ export async function sweepChatFiles(): Promise<void> {
       const store = await runtime.store();
       // A sidecar an index backup still names is kept too (40.0).
       const liveKeys = (await store.keys()).filter((k) => !RESERVED_KEYS.has(k));
+      // The index knows nothing, or was put back from a backup: a conversation it does not name is one begun
+      // since that copy, not one left behind (53.0).
+      if (liveKeys.length === 0 || (await readStoreFile(`${STORE_PATH}.damaged`)) !== null) return;
       const referenced = new Set<string>();
       for (const k of liveKeys) {
         const val = await store.get<unknown>(k);
