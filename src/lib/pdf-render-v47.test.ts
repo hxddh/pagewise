@@ -13,7 +13,17 @@ const invokeMock = vi.fn();
 vi.mock("./runtime", () => ({ isTauriRuntime: () => true }));
 vi.mock("./pdf-loader", () => ({
   getSharedPdfWorker: () => undefined,
-  getPdfJs: async () => ({ getDocument: getDocumentMock, TextLayer: class {} }),
+  getPdfJs: async () => ({ getDocument: getDocumentMock, TextLayer: class {
+      container: HTMLElement;
+      constructor(o: { container: HTMLElement }) {
+        this.container = o.container;
+      }
+      async render() {
+        this.container.innerHTML = "<span>words</span>";
+      }
+      update() {}
+      cancel() {}
+    } }),
   pdfCMapUrl: () => "/cmaps/",
   pdfStandardFontUrl: () => "/fonts/",
   pdfWasmUrl: () => "/wasm/",
@@ -37,6 +47,7 @@ import {
   onDevicePixelRatioChange,
   pinPdfSnapshot,
   renderPageToCanvas,
+  renderTextLayer,
   retainPdfPage,
   tryApplyCachedPage,
 } from "./pdf";
@@ -112,6 +123,23 @@ afterEach(() => {
 });
 
 const flush = () => new Promise<void>((r) => setTimeout(r, 0));
+
+describe("the text layer is laid out in the language it was measured in (53.0)", () => {
+  it.each([
+    ["en-GB", "en-GB"],
+    ["zh-CN", "zh-CN"],
+    [null, ""],
+  ])("a page that says %s", async (lang, expected) => {
+    document.documentElement.lang = "zh-CN";
+    const page = { ...fakePage(1), getTextContent: async () => ({ items: [], styles: {}, lang }) };
+    getDocumentMock.mockReturnValueOnce({ promise: Promise.resolve(fakeDoc([page as never])) });
+    const layer = document.createElement("div");
+    await renderTextLayer("/r.pdf", 1, 1, layer);
+    expect(layer.textContent).toBe("words");
+    // Its own attribute, "" too: without one the layer takes the app's.
+    expect(layer.getAttribute("lang")).toBe(expected);
+  });
+});
 
 describe("a silent reload never shows the old file (v47 review §2.6)", () => {
   it("drops a document read at the old pin when the new snapshot is pinned", async () => {
