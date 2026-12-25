@@ -97,6 +97,9 @@
 }
 
 .thumb-item {
+/* A row's `min-height` lets a flex column squeeze it (53.0): a long document was a list of bare numbers. */
+.thumb-list > * { flex-shrink: 0; }
+
   border: 0;
   border-radius: var(--radius);
   background: transparent;

@@ -213,6 +213,7 @@ body
 .preview-with-thumbs[data-narrow] > .thumb-sidebar
 .thumb-sidebar-header
 .thumb-list
+.thumb-list > *
 .thumb-item
 .thumb-canvas
 [data-page="warm"] .thumb-canvas
