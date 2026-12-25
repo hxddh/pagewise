@@ -9,7 +9,9 @@ vi.mock("./pdf", () => ({
 vi.mock("./file-identity", async (orig) => ({ ...(await orig<object>()), stillThere: async () => true }));
 // The page's own words under the highlight: one run spanning 72–372 on the highlighted line.
 const runs = vi.hoisted(() => ({ fail: false }));
+const anchored = vi.hoisted(() => ({ rect: { x: 72, y: 700, width: 228, height: 12 } }));
 vi.mock("./finding-anchors", () => ({
+  resolvePlacement: async () => ({ status: "located", anchor: { page: 3, rects: [anchored.rect], bounds: anchored.rect } }),
   pageRuns: async () => runs.fail ? { reason: "failed", items: [] } : ({
     reason: "ok",
     source: "native",
@@ -128,10 +130,28 @@ describe("an exported PDF with evidence, opened again (v32)", () => {
     await loadMarks(PATH, "sha:copy", "s1");
     await loadFindings(PATH, "sha:copy");
     addFinding(PATH, { pages: [3], claim: "Notice is by courier.", evidence: "by courier", stamp: "s1" });
-    const written = { ...RAW[0], id: "15R", titleObj: { str: "PageWise" }, contentsObj: { str: "Notice is by courier.\n\nFound on page 3" } };
+    const written = { ...RAW[0], id: "15R", titleObj: { str: "PageWise" }, contentsObj: { str: "Notice is by courier.\n\nWording found on page 3 by PageWise" } };
     docCache.set({ ...docCache.get(PATH)!, evidence: readableAnnotations([...RAW, written], 3, { includePageWise: true }).filter((a) => a.pagewise) });
     expect(await restoreEvidence(PATH)).toBe(2);
     expect(getMarks(PATH).map((m) => m.note)).toEqual(["check the courier clause", ""]);
+  });
+
+  it("keeps a colleague's note that only begins like a finding, or is over other words (Codex on #266)", async () => {
+    const written = (id: string, contents: string, more = {}) => ({ ...RAW[0], id, titleObj: { str: "Bo · PageWise" }, contentsObj: { str: contents }, ...more });
+    const elsewhere = { rect: [72, 600, 272, 612], quadPoints: [{ x: 72, y: 612 }, { x: 272, y: 612 }, { x: 72, y: 600 }, { x: 272, y: 600 }] };
+    openExport();
+    await loadMarks(PATH, "sha:copy", "s1");
+    await loadFindings(PATH, "sha:copy");
+    addFinding(PATH, { pages: [3], claim: "Notice is by courier.", evidence: "by courier", stamp: "s1" });
+    const raw = [
+      written("20R", "Notice is by courier. Check the recipient address"),
+      written("21R", "Notice is by courier.\n\nWording found on page 3 by PageWise", elsewhere),
+      // The finding's own, from a copy written with the other language set.
+      written("22R", "Notice is by courier.\n\nPageWise 已在第 3 页找到原文"),
+    ];
+    docCache.set({ ...docCache.get(PATH)!, evidence: readableAnnotations(raw, 3, { includePageWise: true }) });
+    expect(await restoreEvidence(PATH)).toBe(2);
+    expect(getMarks(PATH).map((m) => m.note)).toEqual(["Notice is by courier. Check the recipient address", "Notice is by courier.\n\nWording found on page 3 by PageWise"]);
   });
 });
 

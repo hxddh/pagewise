@@ -1,3 +1,4 @@
+import { loadLocaleCatalog } from "../i18n";
 import { docCache } from "./doc-cache";
 import { markColorOf } from "./evidence-colors";
 import { findingsLoaded, getFindings } from "./finding-store";
@@ -5,6 +6,7 @@ import { loadPageRuns as pageRuns } from "./finding-anchor-cache";
 import { confirmMarks, evidenceRestored, getMarks, importMarks, marksLoaded, noteEvidenceRestored, type NewMark } from "./mark-store";
 import { getPageGeometry, hideBakedAnnotations } from "./pdf";
 import { PAGEWISE_AUTHOR } from "./pdf-annotations";
+import type { Finding } from "./finding-store";
 import type { LoadedDocument, PdfRect, TextItemRect } from "./types";
 
 /**
@@ -76,6 +78,30 @@ function sameSpot(a: readonly PdfRect[], b: readonly PdfRect[]): boolean {
   return [0, a.length - 1].every((i) => shared(a[i]!, b[i]!) >= 0.7 * Math.max(area(a[i]!), area(b[i]!)));
 }
 
+const oneLine = (text: string) => text.replace(/\s+/g, " ").trim();
+
+/**
+ * Whether an annotation is a finding the record holds: all of what the export writes for it, in either language, over
+ * the words it is about. One that only began like a claim was dropped, a colleague's remark after it included (Codex on
+ * #266); in doubt it is kept, as a mark too many is seen and a lost one is not.
+ */
+async function findingTest(path: string, findings: readonly Finding[]) {
+  const catalogs = await Promise.all([loadLocaleCatalog("en"), loadLocaleCatalog("zh-CN")]);
+  const checked = (page: number) => catalogs.flatMap(({ annotations: a }) => [a.confirmed, a.foundOnPage.replace("{{page}}", String(page))]);
+  const { resolvePlacement } = await import("./finding-anchors");
+  return async (note: { page: number; contents: string; rects: readonly PdfRect[] }): Promise<boolean> => {
+    const said = oneLine(note.contents);
+    for (const f of findings) {
+      if (!checked(note.page).some((how) => oneLine(`${f.claim}\n\n${how}`) === said)) continue;
+      const placed = await resolvePlacement(path, f).catch(() => null);
+      if (!placed || !("anchor" in placed)) continue;
+      const { page, rects, secondPage } = placed.anchor;
+      if ([{ page, rects }, ...(secondPage ? [secondPage] : [])].some((at) => at.page === note.page && sameSpot(at.rects, note.rects))) return true;
+    }
+    return false;
+  };
+}
+
 async function restore(path: string): Promise<number> {
   const doc = docCache.get(path);
   if (!doc) return 0;
@@ -91,6 +117,7 @@ async function restore(path: string): Promise<number> {
   const history = historyKey(doc);
 
   const inputs: NewMark[] = [];
+  const isFinding = await findingTest(path, getFindings(path));
   for (const note of notes) {
     const geometry = await getPageGeometry(path, note.page).catch(() => null);
     // All or nothing: a page that cannot be placed leaves the whole restore for the next open (Codex on #208).
@@ -99,6 +126,7 @@ async function restore(path: string): Promise<number> {
     // Annotations are absolute and bottom-left; marks are offsets from the visible box, top-left.
     const toView = (r: PdfRect): PdfRect => ({ x: r.x - left, y: top - (r.y + r.height), width: r.width, height: r.height });
     const rects = (note.rects && note.rects.length > 0 ? note.rects : [note.rect]).map(toView);
+    if (await isFinding({ page: note.page, contents: note.contents, rects: note.rects?.length ? note.rects : [note.rect] })) continue;
     let covered = note.quoted;
     if (!covered) {
       const runs = await pageRuns(path, note.page).catch(() => null);
@@ -122,13 +150,11 @@ async function restore(path: string): Promise<number> {
   }
   // The document may have changed while geometry was read.
   if (docCache.get(path)?.stamp !== doc.stamp) return 0;
-  // What the record has already: my own marks and findings, in a copy that went out and came back.
+  // What the record has already: my own marks, in a copy that went out and came back.
   const mine = getMarks(path);
-  const findings = getFindings(path);
   const known = new Set<string>();
   const missing = inputs.filter((m) => {
     const note = (m.note ?? "").trim();
-    if (note && findings.some((f) => f.pages.includes(m.page) && note.startsWith(f.claim.trim()))) return false;
     const twin = mine.find((x) => !known.has(x.id) && x.page === m.page && x.note.trim() === note && sameSpot(x.rects, m.rects));
     if (twin) known.add(twin.id);
     return !twin;
