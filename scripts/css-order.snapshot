@@ -31,6 +31,7 @@ body
 .pdf-text-layer[data-main-rotation="180"]
 .pdf-text-layer[data-main-rotation="270"]
 .pdf-text-layer ::selection
+.pdf-text-layer br::selection
 .panel-loading
 # 04-chat.css
 .chat-panel
@@ -181,6 +182,11 @@ body
 # 05-chat-empty-composer.css
 .empty-state
 .empty-lead
+.quote-chip
+.quote-chip-text
+.composer > .quote-chip
+.margin-ask-bar > .quote-chip
+.message.user > .quote-chip
 .composer
 .composer:focus-within
 .composer textarea
@@ -204,6 +210,7 @@ body
 .preview-filename-text
 .preview-toolbar-center
 .thumb-sidebar
+.preview-with-thumbs[data-narrow] > .thumb-sidebar
 .thumb-sidebar-header
 .thumb-list
 .thumb-item

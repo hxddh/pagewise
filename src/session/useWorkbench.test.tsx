@@ -77,7 +77,8 @@ vi.mock("../document/index-queue", () => ({ reindexDocument: vi.fn(), cancelInde
 vi.mock("../chat/persist", () => ({
   clearChat: vi.fn(async () => undefined),
   loadChat: (...args: unknown[]) => loadChatMock(...args),
-  pruneOrphanedChats: vi.fn(async () => undefined),
+  restoreChecklistTask: vi.fn(async () => undefined),
+  sweepChatFiles: vi.fn(async () => undefined),
   saveChat: (...args: unknown[]) => saveChatMock(...args),
 }));
 vi.mock("../lib/document-scope", () => ({
@@ -343,9 +344,10 @@ describe("useWorkbench closing the window (v25 B-07, checked in v31)", () => {
     unsaved = [];
   });
 
+  let wb!: Workbench;
   async function mount() {
     function Probe() {
-      useWorkbench();
+      wb = useWorkbench();
       return null;
     }
     render(<Probe />);
@@ -359,14 +361,30 @@ describe("useWorkbench closing the window (v25 B-07, checked in v31)", () => {
     expect(destroyMock).toHaveBeenCalledTimes(1);
   });
 
-  it("stays open and says so when work is not saved, and closes on a second try", async () => {
+  it("asks when work is not saved, and closes on the reader's word or a second close (52.0)", async () => {
     unsaved = ["chat"];
     const close = await mount();
     await act(close);
     expect(destroyMock).not.toHaveBeenCalled();
-    expect(showToastMock).toHaveBeenCalledWith("toast.closeUnsaved", "error");
+    expect(wb.closeUnsaved.asking).toBe(true);
+    act(() => wb.closeUnsaved.stay());
+    expect(wb.closeUnsaved.asking).toBe(false);
     await act(close);
+    expect(wb.closeUnsaved.asking).toBe(true);
+    expect(destroyMock).not.toHaveBeenCalled();
+    act(() => wb.closeUnsaved.close());
     expect(destroyMock).toHaveBeenCalledTimes(1);
+    await act(close);
+    expect(destroyMock).toHaveBeenCalledTimes(2);
+  });
+
+  it("tells the app at once that it has heard, before it saves", async () => {
+    const { invokeCmd } = await import("../lib/invoke-cmd");
+    const close = await mount();
+    vi.mocked(invokeCmd).mockClear();
+    const closing = act(close);
+    expect(invokeCmd).toHaveBeenCalledWith("close_heard_cmd");
+    await closing;
   });
 });
 

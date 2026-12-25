@@ -1,5 +1,8 @@
 import { buildPlaybookPrompt, localizedItem, type Playbook, type PlaybookItem } from "./playbooks";
+import { docCache } from "./doc-cache";
+import { stillThere } from "./file-identity";
 import type { Finding } from "./finding-store";
+import { readerContextStore } from "./reader-context-store";
 
 /**
  * A checklist run as a task (46.0).
@@ -13,8 +16,9 @@ import type { Finding } from "./finding-store";
  * checklist again with only the items still open. Stopping a run is pausing
  * the task; Continue picks it up.
  *
- * Kept in memory for the session: the record itself is what persists, and a
- * checklist run again after a restart starts from what the record already has.
+ * Kept with the reader's own things since 52.0 (`reader-context.json`), so that
+ * a checklist half done when the app was closed is there to continue: the record
+ * had kept what was found, and nothing said that three items were still open.
  */
 export interface ChecklistTask {
   path: string;
@@ -22,6 +26,10 @@ export interface ChecklistTask {
   locale: string;
   /** The sends that run it: a launch and each Continue. */
   runs: ChecklistRun[];
+  /** The file's fingerprint: a renamed document finds its task by it. */
+  identity?: string;
+  /** Read back after the app was closed: shown while something is left to do. */
+  restored?: boolean;
   /** The run continuing on its own, part by part (47.0); absent when it is not. */
   relay?: ChecklistRelay;
 }
@@ -91,14 +99,63 @@ export interface ChecklistProgress {
 const tasks = new Map<string, ChecklistTask>();
 const listeners = new Set<() => void>();
 
+const KEY = "checklistTasks";
+/** Most tasks kept; the one longest untouched falls off. */
+const MAX_KEPT_TASKS = 20;
+
+/** Write one document's task as it is now (none: forget it). Best-effort: the task itself goes on. */
+function keep(path: string, movedFrom = path): void {
+  void readerContextStore
+    .withStoreLock(async () => {
+      const store = await readerContextStore.store();
+      const { relay: _relay, restored: _restored, ...task } = tasks.get(path) ?? { path: "" };
+      const others = keptTasks(await store.get<unknown>(KEY)).filter((t) => t.path !== path && t.path !== movedFrom);
+      await store.set(KEY, (task.path ? [task as ChecklistTask, ...others] : others).slice(0, MAX_KEPT_TASKS));
+      await store.save();
+    })
+    .catch(() => {});
+}
+
+/** Stored data as tasks; anything malformed is dropped, never thrown. */
+function keptTasks(raw: unknown): ChecklistTask[] {
+  if (!Array.isArray(raw)) return [];
+  const text = (v: unknown) => typeof v === "string";
+  return raw.filter((t: Partial<ChecklistTask> | null): t is ChecklistTask => {
+    const pb = t?.playbook;
+    return (
+      !!t && text(t.path) && text(t.locale) && Array.isArray(t.runs) && !!pb && text(pb.titleKey) && Array.isArray(pb.items) &&
+      pb.items.every((i) => !!i && [i.group, i.key, i.labelEn, i.labelZh].every(text))
+    );
+  });
+}
+
+/** The task a document had when the app was closed. Continuing it is the reader's to say. */
+export async function restoreChecklistTask(path: string, identity?: string): Promise<void> {
+  try {
+    const kept = keptTasks(await (await readerContextStore.store()).get<unknown>(KEY));
+    const task =
+      kept.find((t) => t.path === path) ??
+      (identity ? kept.find((t) => t.identity === identity) : undefined);
+    if (!task || tasks.has(path) || (task.path !== path && (await stillThere(task.path)))) return;
+    tasks.set(path, { ...task, path, restored: true });
+    changed();
+    // Under its new name from now on: left under the old one, it came back after it was ended.
+    if (task.path !== path) keep(path, task.path);
+  } catch {
+    // No task is offered; the record has what was found.
+  }
+}
+
 function changed(): void {
   for (const l of listeners) l();
 }
 
 export function startChecklistTask(path: string, playbook: Playbook, locale: string): ChecklistTask {
-  const task: ChecklistTask = { path, playbook, locale, runs: [] };
+  const identity = docCache.get(path)?.identity;
+  const task: ChecklistTask = { path, playbook, locale, runs: [], ...(identity ? { identity } : {}) };
   tasks.set(path, task);
   changed();
+  keep(path);
   return task;
 }
 
@@ -110,8 +167,10 @@ export function checklistTask(path: string): ChecklistTask | null {
 export function claimChecklistRun(path: string, run: ChecklistRun): void {
   const task = tasks.get(path);
   if (!task) return;
-  tasks.set(path, { ...task, runs: [...task.runs, run] });
+  const { restored: _restored, ...rest } = task;
+  tasks.set(path, { ...rest, runs: [...task.runs, run] });
   changed();
+  keep(path);
 }
 
 /**
@@ -182,7 +241,9 @@ export function relayNext(task: ChecklistTask, progress: ChecklistProgress, end:
 }
 
 export function endChecklistTask(path: string): void {
-  if (tasks.delete(path)) changed();
+  if (!tasks.delete(path)) return;
+  changed();
+  keep(path);
 }
 
 export function subscribeChecklistTasks(listener: () => void): () => void {

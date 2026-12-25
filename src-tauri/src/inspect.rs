@@ -1325,7 +1325,30 @@ pub fn cached_stamp(path: &str) -> Option<String> {
         .map(|c| c.stamp.clone())
 }
 
+/// The snapshot of a PDF whose file is no longer where it was opened from
+/// (52.0): renamed or moved in the Finder, or its drive unplugged, while it is
+/// being read. Only a granted open puts a snapshot here, under its canonical
+/// path, and closing the document drops it.
+fn held_pdf(path: &Path) -> Option<Arc<CachedPdf>> {
+    if !matches!(std::fs::metadata(path), Err(e) if e.kind() == std::io::ErrorKind::NotFound) {
+        return None;
+    }
+    let key = doc_check::clean_path_key(path);
+    lock_unpoisoned(&ACTIVE_PDF)
+        .iter()
+        .find(|c| c.key.0 == key)
+        .map(Arc::clone)
+}
+
+/// The path to go on reading an open document by, when its file has gone.
+pub fn held_path(path: &Path) -> Option<PathBuf> {
+    held_pdf(path).map(|c| c.key.0.clone())
+}
+
 fn get_or_load_pdf(path: &str) -> Result<Arc<CachedPdf>, String> {
+    if let Some(held) = held_pdf(Path::new(path)) {
+        return Ok(held);
+    }
     let (key, _) = pdf_key_and_stamp(path)?;
     if let Some(existing) = find_cached_by_key(&key) {
         return Ok(existing);

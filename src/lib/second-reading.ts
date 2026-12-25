@@ -4,7 +4,7 @@ import { languageModel } from "../model/registry";
 import { ensureRole } from "../model/roles";
 import { claimBefore, coCitationsBefore } from "./answer-tables";
 import { answerAsShown } from "./context-echo";
-import { checkCitation, comparedText } from "./citation-check";
+import { checkCitation, comparedText, evaluateClaimAgainstPassage } from "./citation-check";
 import { extractCitations } from "./citations";
 import { getPageWiseMetadata, type PageWiseMessageMetadata, type PageWiseUIMessage } from "./message-metadata";
 import { noteReadings, readingKey } from "./second-reading-store";
@@ -17,6 +17,8 @@ import {
   SECOND_READING_PROMPT,
   secondReadingRequest,
   type Compared,
+  needsSum,
+  WORK_PROMPT,
 } from "./second-reading-prompt";
 
 /** As many sentences, and as much source, as one call carries; the rest keep the rules' verdict. */
@@ -41,7 +43,7 @@ async function toCompare(path: string, totalPages: number, texts: readonly strin
       if (!passage || passage.length > MAX_PASSAGE || out.size >= MAX_ITEMS || chars + passage.length > MAX_CHARS) return;
       const key = readingKey(claim, passage);
       if (out.has(key)) return;
-      out.set(key, { claim, passage });
+      out.set(key, { claim, passage, worked: needsSum(claim, passage) && evaluateClaimAgainstPassage(claim, passage, c.quote).length === 0 });
       chars += passage.length;
     });
   }
@@ -95,6 +97,10 @@ export async function readAnswersAgain({ messages, finished, path, totalPages, s
     await Promise.all(marked.slice(0, MAX_AGAIN).map(async (i) => {
       const said = await ask(COMPARE_PROMPT, compareRequest(items[i]!), COMPARE_TOKENS).catch(() => "");
       if (parseCompared(said) === false) wrong[i] = false;
+      else if (items[i]!.worked && parseCompared(said)) {
+        const worked = await ask(WORK_PROMPT, compareRequest(items[i]!), COMPARE_TOKENS).catch(() => "");
+        if (parseCompared(worked) === false) wrong[i] = false;
+      }
     }));
     if (signal.aborted) return;
     const said: Record<string, boolean> = {};

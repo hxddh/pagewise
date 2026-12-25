@@ -120,3 +120,37 @@ describe("background reading does not re-run the search per landed page (v47 rev
     expect(runs).toBeLessThanOrEqual(4);
   });
 });
+
+describe("finding from where the reader is (52.0)", () => {
+  const search = async (page: number, query: string) => {
+    docCache.set(doc);
+    const onJumpToPage = vi.fn();
+    const onLiveQuery = vi.fn();
+    const view = render(<DocumentSearch doc={doc} page={page} onJumpToPage={onJumpToPage} onLiveQuery={onLiveQuery} />);
+    window.dispatchEvent(new CustomEvent(OPEN_DOC_SEARCH_EVENT));
+    const input = await view.findByPlaceholderText("preview.searchPlaceholder");
+    fireEvent.change(input, { target: { value: query } });
+    await vi.waitFor(() => expect(document.querySelectorAll(".doc-search-hit").length).toBeGreaterThan(0));
+    return { input, onJumpToPage, onLiveQuery };
+  };
+
+  it("starts at the first match on this page or after it, and goes round to the first", async () => {
+    const { input, onJumpToPage } = await search(2, "adverse");
+    fireEvent.keyDown(input, { key: "Enter" });
+    expect(onJumpToPage).toHaveBeenLastCalledWith(3, "adverse");
+    cleanup();
+    const past = await search(3, "Seller");
+    fireEvent.keyDown(past.input, { key: "Enter" });
+    expect(past.onJumpToPage).toHaveBeenLastCalledWith(1, "Seller");
+  });
+
+  it("lights the words as they are typed, clears the list on the first step, and goes dark with the bar", async () => {
+    const { input, onJumpToPage, onLiveQuery } = await search(1, "adverse");
+    await vi.waitFor(() => expect(onLiveQuery).toHaveBeenLastCalledWith("adverse"));
+    expect(onJumpToPage).not.toHaveBeenCalled();
+    fireEvent.keyDown(input, { key: "Enter" });
+    expect(document.querySelector(".doc-search-results")).toBeNull();
+    fireEvent.keyDown(input, { key: "Escape" });
+    await vi.waitFor(() => expect(onLiveQuery).toHaveBeenLastCalledWith(null));
+  });
+});

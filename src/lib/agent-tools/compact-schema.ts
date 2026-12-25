@@ -5,7 +5,7 @@ import type { JSONSchema7 } from "ai";
  * Take the bytes out of every tool's JSON Schema that the provider never acts
  * on.
  *
- * The tool block is re-sent on every step of every run, and two things in it
+ * The tool block is re-sent on every step of every run, and three things in it
  * cost bytes while deciding nothing:
  *
  * - `$schema` — 46 bytes per tool, 368 across the eight. It declares the JSON
@@ -15,6 +15,9 @@ import type { JSONSchema7 } from "ai";
  *   writes the safe-integer bound for every `.int()`, ten times across the tool
  *   block, about 270 bytes. A JSON number cannot exceed 2^53, so the constraint
  *   cannot fail; it is the absence of a bound written out the long way.
+ *
+ * - `minLength: 1` and `minItems: 1` (52.0) — 14 bytes each, on every string and
+ *   list that may be left out: no model sends an empty one for want of being told.
  *
  * What does NOT change is validation. The schema the SDK validates a tool call
  * against is still the Zod one — `validate` here delegates straight to it — so
@@ -35,6 +38,7 @@ function prune(node: unknown): unknown {
     if (key === "$schema") continue;
     if (key === "maximum" && value === SAFE_INT) continue;
     if (key === "minimum" && value === -SAFE_INT) continue;
+    if ((key === "minLength" || key === "minItems") && value === 1) continue;
     out[key] = prune(value);
   }
   return out;

@@ -1,4 +1,8 @@
 import type { UIMessage } from "ai";
+import { sanitizeForPrompt } from "./agent-view-context";
+import { getPageWiseMetadata } from "./message-metadata";
+import { pruneToolOutputsForHistory } from "./prune-chat-history";
+import { estimateTokens } from "./token-estimate";
 
 /**
  * What actually travels to the model, as opposed to what the reader can see.
@@ -21,26 +25,26 @@ import type { UIMessage } from "ai";
  * keeps everything.
  */
 
-/** Turns kept verbatim. Older ones survive as one line saying they existed. */
-export const KEEP_RECENT_TURNS = 12;
+/**
+ * The share of the model's window the conversation so far may take, and its ceiling (52.0). It was
+ * twelve turns for every model: a long conversation was forgotten by one with room for all of it,
+ * and twelve long answers alone overfilled a small local one.
+ */
+const HISTORY_SHARE = 0.2;
+const MAX_HISTORY_TOKENS = 60_000;
+
+export function historyBudget(contextTokens: number): number {
+  return Math.min(MAX_HISTORY_TOKENS, Math.floor(contextTokens * HISTORY_SHARE));
+}
 
 /**
- * How many turns the window slides by when it moves.
+ * What is left of the budget once it has been overrun and the oldest turns have gone.
  *
- * It used to slide by one, which quietly cost more than the windowing saved.
- * The note sits at the very front of the messages, so its text is part of every
- * provider's cache prefix — and a note that names the number of dropped turns
- * and quotes them changes on every single turn once windowing starts. From that
- * turn on, each question was a full cache miss on the whole conversation: the
- * twelve kept turns were re-bought at full price every time, where an unwindowed
- * conversation would have read almost all of them from the cache.
- *
- * Moving in steps makes the prefix byte-identical for `WINDOW_STEP` turns at a
- * time, so one turn in four pays the miss instead of all four. The kept-turn
- * count therefore floats between `keep` and `keep + WINDOW_STEP - 1`, which is
- * the price of the cache staying warm.
+ * Dropping only what no longer fits would drop a turn on every question from then on, and the note that
+ * stands for them is at the front of every provider's cache prefix: each question would miss the cache on
+ * the whole conversation. Dropped in one go down to this, the prefix then stays as it is for many turns.
  */
-export const WINDOW_STEP = 4;
+const KEEP_AFTER_DROP = 0.6;
 
 /**
  * Questions from dropped turns quoted in the note.
@@ -87,37 +91,52 @@ export function stripReasoningParts<M extends UIMessage>(messages: M[]): M[] {
   return changed ? next : messages;
 }
 
+/** A tool result from an earlier turn is a line or two by the time it is sent again (`prune-chat-history.ts`). */
+const OLD_RESULT_CHARS = 400;
+
+function turnTokens(messages: readonly UIMessage[]): number {
+  let tokens = 0;
+  for (const message of messages) {
+    for (const part of message.parts) {
+      if (part.type === "text") tokens += estimateTokens(part.text);
+      else if (part.type.startsWith("tool-") || part.type === "dynamic-tool") {
+        const { input, output } = part as { input?: unknown; output?: unknown };
+        tokens += estimateTokens(JSON.stringify(input ?? "") + (JSON.stringify(output ?? "") ?? "").slice(0, OLD_RESULT_CHARS));
+      }
+    }
+  }
+  return tokens;
+}
+
 /**
- * Replace everything before the last `keep` turns with a single note, put at
- * the front of the first question kept.
+ * How many of the oldest turns go, from what each costs. It replays the conversation from its start, so
+ * the answer — and with it the cut, the note and the cached prefix — depends only on the turns there
+ * were, and stays put until the budget is overrun again. The last turn and the one before it always stay.
+ */
+export function droppedTurnCount(sizes: readonly number[], budget: number): number {
+  let start = 0;
+  let sum = 0;
+  sizes.forEach((size, i) => {
+    sum += size;
+    if (sum <= budget) return;
+    while (start < i - 1 && sum > budget * KEEP_AFTER_DROP) sum -= sizes[start++]!;
+  });
+  return start;
+}
+
+/**
+ * Replace the oldest turns with a single note, put at the front of the first question kept, once the
+ * conversation takes more than `budget` tokens.
  *
  * The note is assembled locally from the messages themselves — no model call to
  * summarize a conversation, which would be paying to save money.
  */
-/**
- * How many turns to drop, given how many there are.
- *
- * Quantized to `step` so the answer — and therefore the cut point, the note and
- * the whole cached prefix — stays put for `step` turns at a time. Pure, so the
- * stability can be asserted without building a conversation.
- */
-export function droppedTurnCount(
-  total: number,
-  keep: number = KEEP_RECENT_TURNS,
-  step: number = WINDOW_STEP,
-): number {
-  if (step < 1) return Math.max(0, total - keep);
-  if (total <= keep) return 0;
-  return Math.floor((total - keep) / step) * step;
-}
-
-export function windowHistory<M extends UIMessage>(
-  messages: M[],
-  keep: number = KEEP_RECENT_TURNS,
-  step: number = WINDOW_STEP,
-): M[] {
+export function windowHistory<M extends UIMessage>(messages: M[], budget: number): M[] {
   const starts = turnBoundaries(messages);
-  const droppedTurns = droppedTurnCount(starts.length, keep, step);
+  const droppedTurns = droppedTurnCount(
+    starts.map((start, i) => turnTokens(messages.slice(start, starts[i + 1] ?? messages.length))),
+    budget,
+  );
   if (droppedTurns === 0) return messages;
 
   const cutIndex = starts[droppedTurns]!;
@@ -166,11 +185,30 @@ function firstText(message: UIMessage | undefined): string {
   return "";
 }
 
+/**
+ * Each earlier question with the place it was asked at (52.0), which travelled with that question alone:
+ * "and what does it say about the deadline?" reached a model that had never been told which clause "it" was.
+ * The newest question's own is richer, and put on by the agent (`buildViewContextInstructions`).
+ */
+export function withAskedPlaces<M extends UIMessage>(messages: M[]): M[] {
+  const newest = messages.map((m) => m.role).lastIndexOf("user");
+  return messages.map((message, i) => {
+    const asked = message.role === "user" && i < newest ? getPageWiseMetadata(message)?.asked : undefined;
+    if (!asked || asked.page <= 0) return message;
+    const words = asked.selection?.text ? `: "${sanitizeForPrompt(asked.selection.text, 400)}"` : "";
+    const about = asked.selection
+      ? ` about ${asked.selection.kind === "region" ? "a region boxed" : "this passage"} on page ${asked.selection.page}${words}`
+      : "";
+    return { ...message, parts: [...message.parts, { type: "text", text: `\n\n(Asked with page ${asked.page} in view${about}.)` }] } as M;
+  });
+}
+
 /** Everything above, in the order the send path wants it. */
-export function prepareHistoryForModel<M extends UIMessage>(
-  messages: M[],
-  keep: number = KEEP_RECENT_TURNS,
-  step: number = WINDOW_STEP,
-): M[] {
-  return windowHistory(stripReasoningParts(messages), keep, step);
+export function prepareHistoryForModel<M extends UIMessage>(messages: M[], contextTokens = 128_000): M[] {
+  const budget = historyBudget(contextTokens);
+  let kept = stripReasoningParts(messages);
+  // The last answer's pages go along whole for a follow-up, up to 36,000 characters: more than a small window holds.
+  const last = [...kept].reverse().find((m) => m.role === "assistant");
+  if (last && estimateTokens(JSON.stringify(last.parts)) > budget) kept = pruneToolOutputsForHistory(kept, 0) as M[];
+  return withAskedPlaces(windowHistory(kept, budget));
 }

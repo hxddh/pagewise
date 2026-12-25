@@ -1,7 +1,9 @@
-import { memo, useContext, useMemo, useState } from "react";
+import { Fragment, memo, useContext, useMemo, useState } from "react";
 import { ChevronLeft, ChevronRight, ShieldCheck } from "lucide-react";
 import { isCitationCheckMessage, isMissingCitationCheckMessage, withoutFixLines } from "../lib/run-citation-check";
 import { extractCitations } from "../lib/citations";
+import { splitQuote } from "../lib/quoted-draft";
+import { QuoteChip } from "./QuoteChip";
 import { readCitation } from "../lib/citation-check";
 import { useCitationChecks } from "../hooks/useCitationChecks";
 import { citationLevel } from "../lib/trust-level";
@@ -448,14 +450,20 @@ function MessageContentInner({
       const displayText = live && seen.afterCheck ? withoutFixLines(stripped) : stripped;
       if (!displayText.trim() && !live) return null;
       seen.answerBody = true;
-      return markdown ? (
-        <Markdown key={index} live={live}>
-          {displayText}
-        </Markdown>
-      ) : (
-        <div key={index} className="message-body">
-          {displayText}
-        </div>
+      if (markdown) {
+        return (
+          <Markdown key={index} live={live}>
+            {displayText}
+          </Markdown>
+        );
+      }
+      // The passage a question is about stands over it, not in it (52.0).
+      const { quote, rest } = splitQuote(displayText);
+      return (
+        <Fragment key={index}>
+          {quote && <QuoteChip text={quote} />}
+          {rest.trim() && <div className="message-body">{rest}</div>}
+        </Fragment>
       );
     }
 

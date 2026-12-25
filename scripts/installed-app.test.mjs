@@ -1,6 +1,6 @@
 import { deflateSync } from "node:zlib";
 import { describe, expect, it } from "vitest";
-import { decodePng, fixturePdf, lightsTilt, markShare } from "./installed-app.mjs";
+import { decodePng, fixturePdf, launchTimes, lightsTilt, markShare } from "./installed-app.mjs";
 
 const chunk = (type, body) => {
   const out = Buffer.alloc(body.length + 12);
@@ -73,5 +73,13 @@ describe("the installed-app check (48.0)", () => {
     const offsets = [...pdf.matchAll(/^(\d{10}) 00000 n $/gm)].map((m) => Number(m[1]));
     offsets.forEach((o, i) => expect(pdf.slice(o, o + 7)).toBe(`${i + 1} 0 obj`));
     expect(Number(pdf.match(/startxref\n(\d+)/)[1])).toBe(pdf.indexOf("xref\n0 6"));
+  });
+});
+
+describe("how long the installed app took (52.0)", () => {
+  it("reads each launch's lines from its own start, and says what was not written", () => {
+    const text = "start 1000\r\nwindow 1400\npage 2100\nstart 9000\nwindow 9300\n";
+    expect(launchTimes(text)).toEqual([{ window: 400, page: 1100 }, { window: 300, page: undefined }]);
+    expect(launchTimes("start 5\n")).toEqual([{ window: undefined, page: undefined }]);
   });
 });

@@ -47,6 +47,14 @@ describe("searchDocumentPages", () => {
     expect(searchDocumentPages(pages(composed), decomposed)).toHaveLength(1);
   });
 
+  it("cuts an excerpt between words, and says that it was cut (52.0)", () => {
+    const words = "international organisations acknowledged responsibilities ".repeat(6);
+    const [hit] = searchDocumentPages([{ page: 1, text: `${words}needle ${words}` } as never], "needle");
+    const excerpt = hit!.snippet.replace(/^…|…$/g, "");
+    expect(hit!.snippet).toMatch(/^….*…$/);
+    for (const w of excerpt.split(" ")) expect(`${words}needle`.split(" ")).toContain(w);
+  });
+
   it("produces an ellipsis prefix when the snippet does not start at 0", () => {
     const text = "0123456789".repeat(20) + "needle tail";
     const hits = searchDocumentPages(pages(text), "needle");

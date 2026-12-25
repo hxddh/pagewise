@@ -60,8 +60,8 @@ describe("ask race", () => {
     expect(pending.resolvers).toHaveLength(2);
     await act(async () => { pending.resolvers[1]!("second passage"); });
     await act(async () => { pending.resolvers[0]!("first passage"); });
-    // The composer is seeded with whatever was asked last (seedDraft replaces the earlier seed).
-    expect(asked[asked.length - 1]).toBe('"second passage"');
+    // The passage over the question is whatever was asked about last.
+    expect(asked[asked.length - 1]).toBe("> second passage\n\n");
     expect(consumePinnedDraftSelection(DOC.path)?.text).toBe("second passage");
   });
 });

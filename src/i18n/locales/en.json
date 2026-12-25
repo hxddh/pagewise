@@ -573,7 +573,7 @@
     "resumedAt": "Back at page {{page}}",
     "annotatedExported": "Wrote {{count}} annotation into the PDF copy",
     "annotatedExported_plural": "Wrote {{count}} annotations into the PDF copy",
-    "closeUnsaved": "Some of your work is not saved yet. Close again to quit anyway.",
+    "closeUnsaved": "Some of your work could not be saved. It is lost if you close now.",
     "updateUnsaved": "Some of your work is not saved yet, so the update waits. Try again once it is saved.",
     "updateAvailable": "PageWise {{version}} is available",
     "updateDownload": "Download",

@@ -161,6 +161,10 @@
   background: color-mix(in srgb, var(--accent) 40%, transparent);
 }
 
+.pdf-text-layer br::selection {
+  background: transparent;
+}
+
 .panel-loading {
   display: flex;
   align-items: center;

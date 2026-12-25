@@ -9,6 +9,8 @@ import { isImeComposing } from "../../lib/ime";
 import { Markdown, PageRefContext } from "../../components/Markdown";
 import { Button } from "../../components/ui/Button";
 import { TextArea } from "../../components/ui/Field";
+import { QuoteChip } from "../../components/QuoteChip";
+import { splitQuote, withQuote } from "../../lib/quoted-draft";
 import { requestOpenDocSearch } from "../../lib/events";
 import { CitationContext, type CitationEnv } from "../../components/CitationChip";
 
@@ -46,6 +48,7 @@ export function MarginAsk({ ask, path, totalPages, onJump, onOpenAiSettings, onR
   const keepingRef = useRef(false);
   const [keeping, setKeeping] = useState(false);
   const { reply, onRevealCitation, onDraftChange } = ask;
+  const { quote, rest } = splitQuote(ask.draft);
   // The margin's answer is kept the way the panel keeps one (v32), and whether it is kept is read
   // from the record (v34) — a Keep in the panel, or a delete in the Record, shows here at once.
   const replyId = reply?.messageId ?? null;
@@ -183,6 +186,7 @@ export function MarginAsk({ ask, path, totalPages, onJump, onOpenAiSettings, onR
           if (text) ask.onSubmit(text);
         }}
       >
+        {quote && <QuoteChip text={quote} onRemove={() => onDraftChange(rest)} />}
         {ask.busy && (
           <span className="margin-ask-status" aria-live="polite">
             <span className="margin-ask-dot" aria-hidden />
@@ -195,12 +199,15 @@ export function MarginAsk({ ask, path, totalPages, onJump, onOpenAiSettings, onR
           size="sm"
           rows={1}
           className="margin-ask-input"
-          value={ask.draft}
+          value={rest}
           placeholder={ask.busy ? t("agent.placeholderSteer") : ask.placeholder || t("agent.marginAsk")}
           aria-label={t("agent.marginAsk")}
-          onChange={(e) => ask.onDraftChange(e.target.value)}
+          onChange={(e) => onDraftChange(withQuote(quote, e.target.value))}
           onKeyDown={(e) => {
             if (isImeComposing(e)) return;
+            // Deleting back past the question's first letter takes the passage away too.
+            if (e.key === "Backspace" && quote && !rest) return onDraftChange("");
+            if (e.key === "Escape" && !rest && !ask.busy && ask.onDismissReply) return ask.onDismissReply();
             if (e.key === "Enter" && !e.shiftKey) {
               e.preventDefault();
               e.currentTarget.form?.requestSubmit();

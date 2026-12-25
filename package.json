@@ -1,7 +1,7 @@
 {
   "name": "pagewise",
   "private": true,
-  "version": "51.0.0",
+  "version": "52.0.0",
   "description": "Local desktop PDF agent — page-wise AI analysis",
   "license": "MIT",
   "type": "module",
@@ -41,14 +41,14 @@
     "eval:live": "node eval/live/run.mjs"
   },
   "dependencies": {
-    "@ai-sdk/deepseek": "^3.0.102",
-    "@ai-sdk/openai": "^4.0.141",
-    "@ai-sdk/openai-compatible": "^3.0.109",
-    "@ai-sdk/react": "^4.0.211",
+    "@ai-sdk/deepseek": "^3.0.105",
+    "@ai-sdk/openai": "^4.0.144",
+    "@ai-sdk/openai-compatible": "^3.0.112",
+    "@ai-sdk/react": "^4.0.216",
     "@tauri-apps/api": "^2.13.0",
     "@tauri-apps/plugin-opener": "^2.7.3",
-    "ai": "^7.1.10",
-    "lucide-react": "^1.94.0",
+    "ai": "^7.1.20",
+    "lucide-react": "^1.96.0",
     "pdfjs-dist": "^6.5.438",
     "radix-ui": "^1.9.1",
     "react": "^19.3.1",
@@ -67,13 +67,13 @@
     "@types/node": "^22.20.8",
     "@types/react": "^19.3.4",
     "@types/react-dom": "^19.3.0",
-    "@vitejs/plugin-react": "^6.3.1",
+    "@vitejs/plugin-react": "^6.4.0",
     "hyphen": "^1.14.1",
     "jsdom": "^31.3.0",
     "oxc-transform-react": "^0.156.0",
     "playwright": "^1.66.1",
     "typescript": "^7.1.2",
-    "vite": "^8.4.4",
+    "vite": "^8.4.6",
     "vitest": "^5.1.2"
   }
 }

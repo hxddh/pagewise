@@ -26,6 +26,8 @@ export interface PagewiseChatTransportOptions<
   resolveModelLabel: () => Promise<string>;
   /** Whether the assistant model takes images (page screenshots are stripped otherwise). */
   resolveImagesAllowed: () => Promise<boolean>;
+  /** The assistant model's window, which the conversation sent with a question is fitted to (52.0). */
+  resolveContextTokens?: () => Promise<number | undefined>;
 }
 
 export class PagewiseChatTransport<
@@ -41,6 +43,7 @@ export class PagewiseChatTransport<
   private readonly onError: (error: unknown) => string;
   private readonly resolveModelLabel: () => Promise<string>;
   private readonly resolveImagesAllowed: () => Promise<boolean>;
+  private readonly resolveContextTokens: () => Promise<number | undefined>;
 
   constructor({
     agent,
@@ -48,12 +51,14 @@ export class PagewiseChatTransport<
     onError = () => "An error occurred.",
     resolveModelLabel,
     resolveImagesAllowed,
+    resolveContextTokens = async () => undefined,
   }: PagewiseChatTransportOptions<CALL_OPTIONS, TOOLS, RUNTIME_CONTEXT>) {
     this.agent = agent;
     this.getAgent = getAgent;
     this.onError = onError;
     this.resolveModelLabel = resolveModelLabel;
     this.resolveImagesAllowed = resolveImagesAllowed;
+    this.resolveContextTokens = resolveContextTokens;
   }
 
   private async resolveAgent(): Promise<Agent<CALL_OPTIONS, TOOLS, RUNTIME_CONTEXT>> {
@@ -73,6 +78,7 @@ export class PagewiseChatTransport<
     const [
       agent,
       imagesAllowed,
+      contextTokens,
       { convertToModelMessages, toUIMessageStream, experimental_createSteering },
       { validateChatMessagesForSend },
       { resolveStreamingTransform },
@@ -80,6 +86,7 @@ export class PagewiseChatTransport<
     ] = await Promise.all([
       this.resolveAgent(),
       this.resolveImagesAllowed(),
+      this.resolveContextTokens(),
       import("ai"),
       import("./validate-chat-messages"),
       import("./stream-transform"),
@@ -101,7 +108,7 @@ export class PagewiseChatTransport<
     // conversation otherwise grows until it hits the model's context limit.
     // What is on screen and on disk is untouched.
     const modelMessages = await convertToModelMessages(
-      prepareHistoryForModel(validatedMessages),
+      prepareHistoryForModel(validatedMessages, contextTokens),
       { tools: agent.tools },
     );
 
@@ -216,8 +223,10 @@ export function checkCitationsOnce(
   let missingNudged = false;
   let lastChecked: string | undefined;
   const read = new Set<number>();
+  const searched: string[] = [];
   return async (step) => {
     for (const result of step.toolResults ?? []) for (const page of pagesOf(result)) read.add(page);
+    for (const call of step.toolCalls ?? []) searched.push(...queriesOf(call));
     if (
       !path ||
       abortSignal?.aborted ||
@@ -277,10 +286,16 @@ export function checkCitationsOnce(
       const { stopsShort, unreadPagesFor, unreadPagesMessage } = await import("./unread-pages");
       const seen = new Set([...openingPages(), ...read]);
       const unread = stopsShort(answer) ? unreadPagesFor(path, question, seen) : [];
-      if (unread.length > 0) {
+      // Asked in one language of a document in another, and never searched in the document's (52.0).
+      const { otherLanguage, otherLanguageMessage } = await import("./query-language");
+      const pages = docCache.getPages(path);
+      const language = unread.length === 0 && stopsShort(answer) && seen.size < pages.length ? otherLanguage(question, pages) : null;
+      const untried = language && searched.every((q) => otherLanguage(q, pages)) ? language : null;
+      if (abortSignal?.aborted) return;
+      if (unread.length > 0 || untried) {
         missingNudged = true;
         grantCorrectionSteps(CORRECTION_STEPS);
-        const note = unreadPagesMessage(unread, seen, totalPages);
+        const note = untried ? otherLanguageMessage(untried) : unreadPagesMessage(unread, seen, totalPages);
         noteRunNote(note);
         void steering.queue(note, { id: `${CITATION_UNREAD_ID}:${Date.now()}` });
         return;
@@ -307,6 +322,13 @@ function pagesOf(result: unknown): number[] {
   const { toolName, output } = (result ?? {}) as { toolName?: string; output?: { page?: number; pages?: Array<{ page?: number }> } };
   if (toolName === "look") return output?.page ? [output.page] : [];
   return toolName === "read" && Array.isArray(output?.pages) ? output.pages.flatMap((p) => p?.page ?? []) : [];
+}
+
+/** What a `search` call looked for. */
+function queriesOf(call: unknown): string[] {
+  const { toolName, input } = (call ?? {}) as { toolName?: string; input?: { query?: unknown; queries?: unknown } };
+  if (toolName !== "search") return [];
+  return [input?.query, ...(Array.isArray(input?.queries) ? input.queries : [])].filter((q): q is string => typeof q === "string");
 }
 
 /** The reader's last words, as typed. */

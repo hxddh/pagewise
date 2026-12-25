@@ -1,4 +1,5 @@
 import type { UIMessage } from "ai";
+import type { ActiveReaderSelection } from "./active-selection";
 
 /** Per agent-loop step usage (debug; persisted with chat sessions). */
 export interface StepUsageEntry {
@@ -12,8 +13,16 @@ export interface StepUsageEntry {
   toolNames?: string[];
 }
 
+/** Where a question was asked: later ones say "it" and "that clause" of this place. */
+export interface AskedAt {
+  page: number;
+  selection?: Omit<ActiveReaderSelection, "path">;
+}
+
 /** Per-assistant-message usage and timing (persisted with chat sessions). */
 export interface PageWiseMessageMetadata {
+  /** On a question: the page in view when it was asked, and the selection it was asked about (52.0). */
+  asked?: AskedAt;
   /** Wall-clock when the model run started. */
   startedAt?: number;
   /** Wall-clock when the first text/reasoning token arrived. */

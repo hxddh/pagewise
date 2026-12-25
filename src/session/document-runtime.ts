@@ -7,7 +7,7 @@
  */
 export { commitLoadedDocument, loadDocument, waitForDocumentExtraction } from "../lib/load-document";
 export { flushMarks, getMarks, loadMarks } from "../lib/mark-store";
-export { restoreEvidence } from "../lib/evidence-roundtrip";
+export { evidenceSettled, restoreEvidence } from "../lib/evidence-roundtrip";
 export { activeFindings, flushFindings, getFindings, loadFindings, subscribeFindings } from "../lib/finding-store";
 export { subscribeMarks } from "../lib/mark-store";
 export { forgetIndexIdentity } from "../lib/index-store";
@@ -29,4 +29,5 @@ export {
 } from "../document/index-queue";
 export { createDocumentScope } from "../lib/document-scope";
 export { getVisionCallCount } from "../lib/usage-tracker";
-export { clearChat, loadChat, pruneOrphanedChats, saveChat } from "../chat/persist";
+export { restoreChecklistTask } from "../lib/checklist-task";
+export { clearChat, loadChat, saveChat, sweepChatFiles } from "../chat/persist";

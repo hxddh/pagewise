@@ -169,6 +169,37 @@ describe("pdf document lifecycle across A → B switches (B-01)", () => {
   });
 });
 
+describe("reading back what an export wrote, in a long document (52.0)", () => {
+  afterEach(() => {
+    __resetPdfForTests();
+    getDocumentMock.mockReset();
+    invokeMock.mockReset();
+  });
+  const long = (inside: boolean) => {
+    invokeMock.mockImplementation(async (cmd: string) => (cmd === "has_evidence_cmd" ? inside : cmd === "read_file_bytes" ? new Uint8Array([0x25, 0x50, 0x44, 0x46]) : null));
+    const getPage = vi.fn(async (page: number) => ({
+      getAnnotations: async () => (page === 700 ? [{ subtype: "Highlight", id: "9R", titleObj: { str: "Reader · PageWise" }, contentsObj: { str: "from a colleague" }, rect: [1, 1, 9, 9] }] : []),
+      cleanup: () => {},
+    }));
+    getDocumentMock.mockImplementation(() => ({ promise: Promise.resolve({ ...fakeDoc({ title: "Long", labels: [], note: "", destroySpy: () => {} }), numPages: 800, getPage }) }));
+    return getPage;
+  };
+
+  it("looks at every page of one that carries it, past the limit for other people's notes", async () => {
+    long(true);
+    const notes = await getPdfAnnotations("/docs/long.pdf", 800);
+    expect(notes.complete).toBe(true);
+    expect(notes.map((n) => [n.page, n.contents, n.pagewise])).toEqual([[700, "from a colleague", true]]);
+  });
+
+  it("does not walk one that does not", async () => {
+    const getPage = long(false);
+    const notes = await getPdfAnnotations("/docs/long.pdf", 800);
+    expect([notes.length, notes.complete]).toEqual([0, undefined]);
+    expect(getPage).not.toHaveBeenCalled();
+  });
+});
+
 describe("the snapshot pdf.js reads (v31 R-08, Codex on #181)", () => {
   afterEach(() => {
     __resetPdfForTests();

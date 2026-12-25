@@ -3,6 +3,7 @@ import { ToastProvider, useToast } from "./hooks/useToast";
 import { subscribeStoreProblem, subscribeStoreUnreadable, subscribeWriteHealth } from "./lib/store-health";
 import { BACKED_UP_STORES, restoreStoreFile } from "./lib/atomic-store";
 import { PREFERENCES_FILE } from "./lib/preferences";
+import { splitQuote, withQuote } from "./lib/quoted-draft";
 import { useWorkbench } from "./session/useWorkbench";
 import { useI18n } from "./i18n";
 import { canInstallInPlace, getRelease, markReleaseOffered, releaseToOffer } from "./lib/update-check";
@@ -319,7 +320,10 @@ function AppContent() {
     (text: string) => {
       const insert = text.trim();
       if (!insert) return;
-      seedComposer(insert);
+      // A passage goes over the question, in place of the one before it (52.0); any other seed, into it.
+      const { quote } = splitQuote(insert);
+      if (quote) setComposerDraft((prev) => withQuote(quote, splitQuote(prev).rest));
+      else seedComposer(insert);
       if (s.assistant.open) {
         setFocusComposerNonce((n) => n + 1);
       } else {
@@ -573,6 +577,15 @@ function AppContent() {
           overlays.closeClearConfirm();
         }}
         onCancel={overlays.closeClearConfirm}
+      />
+
+      <ConfirmDialog
+        open={s.closeUnsaved.asking}
+        danger
+        message={t("toast.closeUnsaved")}
+        confirmLabel={t("common.close")}
+        onConfirm={s.closeUnsaved.close}
+        onCancel={s.closeUnsaved.stay}
       />
 
       <ConfirmDialog

@@ -91,6 +91,12 @@ jobs:
         if: runner.os == 'Linux'
         run: |
           cat > look.sh <<'SH'
+          export PAGEWISE_TIMES="$PWD/shots/times.txt"
+          # Twice, for a cold start and a warm one; the second is the one looked at.
+          node scripts/installed-app.mjs start "$PAGEWISE_TIMES"
+          timeout -k 5 20 "$APP" "$PWD/fixture.pdf" > app.log 2>&1 || true
+          sleep 2
+          node scripts/installed-app.mjs start "$PAGEWISE_TIMES"
           "$APP" "$PWD/fixture.pdf" > app.log 2>&1 &
           app=$!
           for _ in $(seq 1 45); do
@@ -101,6 +107,7 @@ jobs:
           cat check.log
           kill -0 "$app" || { echo "::error::the app is no longer running"; cat app.log; exit 1; }
           node scripts/installed-app.mjs check shots/document.png
+          node scripts/installed-app.mjs times "$PAGEWISE_TIMES"
           SH
           xvfb-run -a -s "-screen 0 1280x860x24" dbus-run-session -- bash look.sh || { cat app.log; exit 1; }
 
@@ -130,6 +137,8 @@ jobs:
           if (-not $entry) { throw "PageWise is not among the installed programs" }
           if ($entry.DisplayVersion -ne $env:VERSION_WANTED) { throw "installed $($entry.DisplayVersion), wanted $env:VERSION_WANTED" }
           $exe = (Get-ChildItem ($entry.InstallLocation.Trim('"')) -Filter pagewise.exe)[0].FullName
+          $env:PAGEWISE_TIMES = "$PWD\shots\times.txt"
+          node scripts/installed-app.mjs start $env:PAGEWISE_TIMES
           $app = Start-Process $exe -ArgumentList "`"$PWD\fixture.pdf`"" -PassThru
           Add-Type -AssemblyName System.Windows.Forms, System.Drawing
           foreach ($i in 1..45) {
@@ -144,7 +153,8 @@ jobs:
           Get-Content check.log
           if ($app.HasExited) { throw "the app is no longer running" }
           node scripts/installed-app.mjs check shots/document.png
-          exit $LASTEXITCODE
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          node scripts/installed-app.mjs times $env:PAGEWISE_TIMES
 
       - name: Keep the screenshots
         if: always()

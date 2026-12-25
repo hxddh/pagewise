@@ -14,6 +14,8 @@ Reply with one line and nothing else, such as: 1S 2D 3S`;
 export interface Compared {
   claim: string;
   passage: string;
+  /** The rules in `citation-check.ts` find nothing against it, and it gives a figure worked out from the passage. */
+  worked?: boolean;
 }
 
 export function secondReadingRequest(items: readonly Compared[]): string {
@@ -44,6 +46,24 @@ export const COMPARE_PROMPT = `You check whether a claim contradicts the source 
 First write, in at most 25 words, what the source says on the claim's exact point and what the claim says. Work out any sum, unit, date or rounding.
 Then write one last line: VERDICT: S if both can be true, or VERDICT: D if they cannot both be true.
 Other words, another language, rounding, equal units, a figure worked out from the source, or a detail left out are S. Another number, unit, year, direction, limit, party or row, or a "not" dropped or added, is D.`;
+
+/**
+ * Asked last, of a sentence both readings marked and the rules pass (52.0). What was still marked wrongly
+ * was right by a sum: a loss down from 41 to 23.5 million is "17.5 million less". Told to do the sum
+ * and only then to judge, the same small model does it. Only a claim that `needsSum` is asked about: of one whose
+ * figures are all in the passage it let go two revenues given to each other's quarter.
+ */
+export const WORK_PROMPT = `A claim cites a source. Decide whether the claim is true of the source.
+Take each figure, date, unit, direction and party in the claim in turn. For one that is not in the source word for word, work it out: subtract, add, multiply, convert the unit, or compare the two values, and write the sum.
+Be brief. Then write one last line: VERDICT: S if every one of them agrees with the source, or VERDICT: D if one of them does not.`;
+
+const figuresIn = (text: string) => new Set([...text.matchAll(/\d+(?:,\d{3})*(?:\.\d+)?/g)].map((m) => Number(m[0].replace(/,/g, ""))));
+
+/** Whether the claim gives a figure its passage does not: one that can only be right by a sum. */
+export function needsSum(claim: string, passage: string): boolean {
+  const given = figuresIn(passage);
+  return [...figuresIn(claim)].some((n) => !given.has(n));
+}
 
 /** The room its answer takes, over a short call's. */
 export const COMPARE_TOKENS = 140;

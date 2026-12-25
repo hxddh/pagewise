@@ -29,13 +29,17 @@ import { isCommandKey } from "../lib/shortcut-display";
 export const BACKGROUND_RESEARCH_MS = 750;
 
 interface DocumentSearchProps {
+  /** The page being read: a new search starts from it, not from page 1 (52.0). */
+  page?: number;
+  /** What is being looked for while the bar is open, to be lit on the pages as it is typed; null when it is not. */
+  onLiveQuery?: (query: string | null) => void;
   doc: LoadedDocument;
   onJumpToPage: (page: number, query?: string, matchOnPage?: number) => void;
   onClearHighlight?: () => void;
   containerRef?: RefObject<HTMLElement | null>;
 }
 
-export function DocumentSearch({ doc, onJumpToPage, onClearHighlight, containerRef }: DocumentSearchProps) {
+export function DocumentSearch({ doc, page, onJumpToPage, onClearHighlight, onLiveQuery, containerRef }: DocumentSearchProps) {
   const { t } = useI18n();
   const scope = useSearchScope();
   const [open, setOpen] = useState(false);
@@ -74,6 +78,14 @@ export function DocumentSearch({ doc, onJumpToPage, onClearHighlight, containerR
   // The hit on screen when a search lands, read then (47.0: not copied into a ref during render).
   const shownHit = useEffectEvent((): SearchHit | null => hits[activeIndex] ?? null);
   const onDefinitionNow = useEffectEvent(() => onDefinition);
+  /** The first match on the page being read or after it; past the last one, the document's first. */
+  const nearestHit = useEffectEvent((found: readonly SearchHit[]) => Math.max(0, found.findIndex((h) => h.page >= (page ?? 1))));
+  const live = open && !searching && hits.length > 0 ? query.trim() : "";
+  const lightUp = useEffectEvent((q: string | null) => onLiveQuery?.(q));
+  useEffect(() => {
+    // One letter is on every line: nothing to see until there are two, or one character of Chinese.
+    lightUp(live.length > 1 || /\p{Script=Han}/u.test(live) ? live : null);
+  }, [live]);
   // The element the bar is placed in, once it is there: a ref read during render kept the compiler off.
   const [container, setContainer] = useState<HTMLElement | null>(null);
   useLayoutEffect(() => {
@@ -150,7 +162,7 @@ export function DocumentSearch({ doc, onJumpToPage, onClearHighlight, containerR
       } else {
         // A new search starts on its definition when it has one.
         setOnDefinition(defined !== null);
-        setActiveIndex(0);
+        setActiveIndex(nearestHit(results));
         hasJumpedRef.current = false;
       }
       setSearching(false);
@@ -198,6 +210,8 @@ export function DocumentSearch({ doc, onJumpToPage, onClearHighlight, containerR
       hasJumpedRef.current = true;
       const from = onDefinition ? (delta === 1 ? -1 : 0) : activeIndex;
       const next = (from + delta + hits.length) % hits.length;
+      // Stepping is reading on the page: the list gets out of its way (52.0).
+      setResultsCollapsed(true);
       setOnDefinition(false);
       setActiveIndex(next);
       const hit = hits[next]!;
@@ -305,9 +319,10 @@ export function DocumentSearch({ doc, onJumpToPage, onClearHighlight, containerR
                 goToDefinition();
               } else {
                 // From the definition, Enter goes on to the first use.
+                const at = nearestHit(hits);
                 setOnDefinition(false);
-                setActiveIndex(0);
-                jumpToMatch(hits[0]!.page, query, 0);
+                setActiveIndex(at);
+                jumpToMatch(hits[at]!.page, query, ordinalOnPage(at));
               }
               return;
             }
@@ -328,6 +343,7 @@ export function DocumentSearch({ doc, onJumpToPage, onClearHighlight, containerR
                 const idx = hits[activeIndex] ? activeIndex : 0;
                 const target = hits[idx]!;
                 hasJumpedRef.current = true;
+                setResultsCollapsed(true);
                 setActiveIndex(idx);
                 jumpToMatch(target.page, query, ordinalOnPage(idx));
               } else {

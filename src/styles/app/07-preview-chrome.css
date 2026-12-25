@@ -73,6 +73,13 @@
   background: var(--bg-base);
 }
 
+.preview-with-thumbs[data-narrow] > .thumb-sidebar {
+  position: absolute;
+  inset: 0 auto 0 0;
+  z-index: var(--z-toolbar);
+  box-shadow: var(--shadow-md);
+}
+
 .thumb-sidebar-header {
   display: flex;
   align-items: center;
@@ -162,7 +169,7 @@
   top: calc(100% + 6px);
   right: 0;
   width: 100%;
-  max-height: min(60vh, 420px);
+  max-height: min(40vh, 300px);
   overflow-y: auto;
   z-index: var(--z-doc-search-results);
   padding: var(--space-sm);

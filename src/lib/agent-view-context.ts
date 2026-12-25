@@ -201,10 +201,49 @@ export function buildViewContextInstructions(
 }
 
 const MAX_DOC_MAP_CHARS = 1_200;
+/** What the headings may take of it: the tables, figures and marks come after them, and used to be cut off. */
+const MAX_HEADING_CHARS = 720;
+
+interface MapHeading {
+  level: number;
+  title: string;
+  page: number;
+}
+
+/**
+ * The headings that say most about where things are (52.0): those around the page in view, then the
+ * document's highest level from its first to its last, then the levels under it. The first twenty in order,
+ * as before, ended on page 24 of a 194-page standard.
+ */
+export function headingsForMap<H extends MapHeading>(outline: readonly H[], viewingPage: number): H[] {
+  const here = viewingPage > 0 ? outline.reduce((at, h, i) => (h.page <= viewingPage ? i : at), -1) : -1;
+  const near = here >= 0 ? [here, here + 1, here - 1].filter((i) => i >= 0 && i < outline.length) : [];
+  const byLevel = outline.map((_, i) => i).sort((a, b) => outline[a]!.level - outline[b]!.level || a - b);
+  const kept = new Set<number>();
+  let left = MAX_HEADING_CHARS;
+  const take = (i: number) => {
+    const cost = Math.min(outline[i]!.title.length, 57) + 9;
+    if (kept.has(i) || cost > left) return;
+    kept.add(i);
+    left -= cost;
+  };
+  near.forEach(take);
+  // A level that does not fit whole is taken at even steps, so that its end is there too.
+  for (let from = 0; from < byLevel.length && left > 60; ) {
+    const level = outline[byLevel[from]!]!.level;
+    const same = byLevel.slice(from).filter((i) => outline[i]!.level === level);
+    const cost = same.reduce((n, i) => n + (kept.has(i) ? 0 : Math.min(outline[i]!.title.length, 57) + 9), 0);
+    const step = Math.max(1, cost / left);
+    for (let k = 0; Math.floor(k) < same.length; k += step) take(same[Math.floor(k)]!);
+    if (step > 1) break;
+    from += same.length;
+  }
+  return [...kept].sort((a, b) => a - b).map((i) => outline[i]!);
+}
 
 /**
  * Compact, cache-safe Turn-1 Document Map (<= 1,200 chars) riding on the user
- * message hint so the model immediately knows the top-20 section map, table and
+ * message hint so the model immediately knows the section map, table and
  * figure pages, unindexed scan pages, and any marks on the viewed page without
  * burning a round-trip on `outline` or busting the system prompt cache.
  */
@@ -215,11 +254,12 @@ export function buildDocumentMapInstructions(docPath: string | null, viewingPage
 
   const lines: string[] = [];
   if (doc.outline && doc.outline.length > 0) {
-    const items = doc.outline.slice(0, 20).map((h) => {
+    const shown = headingsForMap(doc.outline, viewingPage);
+    const items = shown.map((h) => {
       const prefix = h.level > 1 ? "  " : "";
       return `${prefix}p${h.page} ${sanitizeForPrompt(h.title, 56)}`;
     });
-    const more = doc.outline.length > 20 ? ` (+${doc.outline.length - 20} more via ${OUTLINE_TOOL})` : "";
+    const more = doc.outline.length > shown.length ? ` (+${doc.outline.length - shown.length} more via ${OUTLINE_TOOL})` : "";
     lines.push(`Outline: ${items.join(" | ")}${more}`);
   }
 

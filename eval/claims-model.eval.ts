@@ -16,7 +16,7 @@ import { expect, it } from "vitest";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { evaluateClaimAgainstPassage } from "../src/lib/citation-check";
-import { COMPARE_PROMPT, COMPARE_TOKENS, compareRequest, parseCompared, parseSecondReading, SECOND_READING_PROMPT, secondReadingRequest } from "../src/lib/second-reading-prompt";
+import { COMPARE_PROMPT, needsSum, WORK_PROMPT, COMPARE_TOKENS, compareRequest, parseCompared, parseSecondReading, SECOND_READING_PROMPT, secondReadingRequest } from "../src/lib/second-reading-prompt";
 import { quoteFor } from "./claims-quote";
 
 interface Entry {
@@ -52,15 +52,22 @@ async function ask(items: Array<{ passage: string; claim: string }>): Promise<Ar
 }
 
 /** What the app asks about a sentence it would mark (51.0): true, still a contradiction. */
-async function askAgain(x: { passage: string; claim: string }): Promise<boolean> {
+async function askAgain(x: { passage: string; claim: string }, prompt = COMPARE_PROMPT): Promise<boolean> {
   const res = await fetch(`${URL_}/v1/chat/completions`, {
     method: "POST",
     headers: { "content-type": "application/json" },
-    body: JSON.stringify({ model: MODEL, temperature: 0, max_tokens: COMPARE_TOKENS + 300, messages: [{ role: "system", content: COMPARE_PROMPT }, { role: "user", content: compareRequest(x) }] }),
+    body: JSON.stringify({ model: MODEL, temperature: 0, max_tokens: COMPARE_TOKENS + 300, messages: [{ role: "system", content: prompt }, { role: "user", content: compareRequest(x) }] }),
   });
   const said = ((await res.json()) as { choices: Array<{ message: { content: string } }> }).choices[0]!.message.content;
   return parseCompared(said) !== false;
 }
+
+/** What the third question is for; `PW_CLAIMS_WORKED=1` runs only the batches that hold one, and asks again only of these. */
+const worked = (x: { passage: string; claim: string }) =>
+  needsSum(x.claim, x.passage) && evaluateClaimAgainstPassage(x.claim, x.passage, quoteFor(x.claim, x.passage)).length === 0;
+const released = { right: 0, wrong: 0 };
+const WORKED = Boolean(process.env.PW_CLAIMS_WORKED);
+let asked = 0;
 
 it.skipIf(!MODEL)("joins the rules and a model", { timeout: 3 * 3600_000 }, async () => {
   const entries = JSON.parse(readFileSync(join(__dirname, "claims", `${SET}.json`), "utf8")) as Entry[];
@@ -91,13 +98,26 @@ it.skipIf(!MODEL)("joins the rules and a model", { timeout: 3 * 3600_000 }, asyn
   };
   for (let i = 0; i < picked.length; i += BATCH) {
     const batch = picked.slice(i, i + BATCH);
+    if (WORKED && !batch.some(worked)) continue;
     const said = await ask(batch);
     const again: boolean[] = [];
-    for (const [j, b] of batch.entries()) again.push((said[j] ?? 0) >= 0.5 && (await askAgain(b)));
+    // As the app does: a sentence marked twice, passed by the rules and right only by a sum is asked about once more (52.0).
+    for (const [j, b] of batch.entries()) {
+      if (WORKED && !worked(b)) {
+        again.push(false);
+        continue;
+      }
+      asked += Number(worked(b));
+      const marked = (said[j] ?? 0) >= 0.5 && (await askAgain(b));
+      const kept = marked && worked(b) ? await askAgain(b, WORK_PROMPT) : marked;
+      if (marked && !kept) released[b.bad ? "wrong" : "right"] += 1;
+      again.push(kept);
+    }
     batch.forEach((b, j) => rows.push({ ...b, rule: evaluateClaimAgainstPassage(b.claim, b.passage, quoteFor(b.claim, b.passage)).length > 0, model: said[j]!, again: again[j]! }));
-    if ((i / BATCH) % 10 === 9) console.log(score());
+    if (!WORKED && (i / BATCH) % 10 === 9) console.log(score());
   }
-  console.log(score());
-  if (SET === "dev") for (const r of rows.filter((r) => r.model !== null && (r.model >= 0.5 && r.again) !== r.bad)) console.log(`${r.model!.toFixed(3)} ${r.bad ? `missed (${r.why})` : "false mark"}: ${r.claim}  ⟵ ${r.passage}`);
-  expect(rows.length).toBe(picked.length);
+  if (!WORKED) console.log(score());
+  process.stdout.write(`let go by the third question: ${released.right} right, ${released.wrong} wrong, of ${asked} it could be asked about\n`);
+  if (SET === "dev" && !WORKED) for (const r of rows.filter((r) => r.model !== null && (r.model >= 0.5 && r.again) !== r.bad)) console.log(`${r.model!.toFixed(3)} ${r.bad ? `missed (${r.why})` : "false mark"}: ${r.claim}  ⟵ ${r.passage}`);
+  if (!WORKED) expect(rows.length).toBe(picked.length);
 });

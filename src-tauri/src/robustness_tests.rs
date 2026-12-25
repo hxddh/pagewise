@@ -518,3 +518,44 @@ fn only_a_pdf_is_read_by_range() {
     assert!(pdf_snapshot(&txt, None).unwrap_err().contains("only a PDF"));
     std::fs::remove_dir_all(&dir).ok();
 }
+
+// ---- a file renamed while it is open (52.0) --------------------------------
+
+/// Every way the page asks for the open document goes on after a rename, a new
+/// file of the same name is read as itself, and closing lets go of the old one.
+#[test]
+fn an_open_pdf_is_read_on_after_its_file_is_renamed() {
+    let _cache = inspect::tests::exclusive_cache();
+    let dir = std::env::temp_dir().join(format!("pagewise-renamed-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let dir = std::fs::canonicalize(&dir).unwrap();
+    let (was, now) = (dir.join("draft.pdf"), dir.join("final.pdf"));
+    let fixture = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/text-pages.pdf");
+    std::fs::copy(fixture, &was).unwrap();
+    let allowed = AllowedPaths::default();
+    let path = doc_check::clean_path_key(&was);
+    let path = path.to_str().unwrap();
+    let bytes = pdf_snapshot(&was, None).unwrap();
+    let stamp = inspect::cached_stamp(path).unwrap();
+
+    std::fs::rename(&was, &now).unwrap();
+    let canon = ensure_open(&allowed, path).unwrap();
+    assert_eq!(pdf_snapshot(&canon, Some(&stamp)).unwrap(), bytes);
+    assert_eq!(pdf_snapshot(&canon, None).unwrap(), bytes);
+    let runs = inspect::page_text_items_checked(path, 1, Some(&stamp)).unwrap();
+    assert!(!runs.is_empty());
+    let out = dir.join("out.pdf");
+    annotate::annotate_file_checked(&canon, &out, &[], Some(&stamp), false).unwrap();
+    // Opening it again from the list of recent files still says that it is gone.
+    assert!(ensure_allowed(&allowed, path)
+        .unwrap_err()
+        .starts_with(FILE_MISSING));
+
+    // Another file takes the name: it is not the snapshot, and not granted by it.
+    std::fs::write(&was, b"%PDF-1.4 another").unwrap();
+    assert!(ensure_open(&allowed, path).is_err());
+    std::fs::remove_file(&was).unwrap();
+    inspect::evict_cached_pdf(Path::new(path));
+    assert!(ensure_open(&allowed, path).is_err());
+    std::fs::remove_dir_all(&dir).unwrap();
+}

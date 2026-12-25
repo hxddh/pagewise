@@ -102,14 +102,14 @@ async function frame() {
 }
 
 /** The scroller as the app wires it: it reports the page, and is told it back. */
-function Controlled({ totalPages, marginColumn }: { totalPages: number; marginColumn?: boolean }) {
+function Controlled({ totalPages, marginColumn, zoom = "fit-width" }: { totalPages: number; marginColumn?: boolean; zoom?: "fit-width" | number }) {
   const [page, setPage] = useState(1);
   return (
     <PageScroller
       doc={doc(totalPages)}
       page={page}
       onPageChange={setPage}
-      zoom="fit-width"
+      zoom={zoom}
       quality="crisp"
       marginColumn={marginColumn}
     />
@@ -330,7 +330,7 @@ describe("PageScroller", () => {
 });
 
 describe("scale changes (20.0)", () => {
-  it("keeps the page, and the reader's place in it, when the margin column opens", async () => {
+  it("keeps the page, and the reader's place in it, when the scale changes", async () => {
     // The column opening narrows the page, so fit-width zooms out — every page
     // grows, and the text under the reader moves unless the scroll moves with
     // it. Until 20.0 the scroller excluded scale changes from its anchoring and
@@ -355,7 +355,7 @@ describe("scale changes (20.0)", () => {
     const before = { top: top(), height: height(), scroll: scroller.scrollTop };
     const ratio = (before.scroll - before.top) / before.height;
 
-    rerender(<Controlled totalPages={40} marginColumn />);
+    rerender(<Controlled totalPages={40} zoom={0.9} />);
     await waitFor(() => expect(height()).not.toBe(before.height));
 
     // The same fraction of the same page, and the text therefore within a line
@@ -367,45 +367,18 @@ describe("scale changes (20.0)", () => {
     await waitFor(() => expect(mountedPages(container)).toContain(5));
   });
 
-  it("keeps the reader's place when the column closes again", async () => {
-    const { container, rerender } = render(<Controlled totalPages={40} marginColumn />);
+  it("notes arriving in the margin move nothing (52.0)", async () => {
+    const { container, rerender } = render(<Controlled totalPages={40} />);
     const scroller = container.querySelector(".pdf-scroller")! as HTMLDivElement;
     await waitFor(() => expect(mountedPages(container).length).toBeGreaterThan(0));
-
-    const pageStride = Math.round((792 * (VIEWPORT_W - 24 - 240)) / 612) + 16;
-    // The column's width is settled before the reader scrolls: the fit to it moves the page once.
-    await waitFor(() => expect((container.querySelector(".pdf-page-slot") as HTMLElement).style.width).toBe(`${VIEWPORT_W - 24 - 240}px`));
+    scrollTo(scroller, 2_345);
     await frame();
-    scrollTo(scroller, pageStride * 6 + 200);
+    const seen = () => [scroller.scrollTop, scroller.style.cssText, ...[...container.querySelectorAll<HTMLElement>(".pdf-page-slot")].map((el) => el.style.cssText)];
+    const before = seen();
+    rerender(<Controlled totalPages={40} marginColumn />);
     await frame();
-    await waitFor(() => expect(mountedPages(container)).toContain(7));
-
-    const slot = () => container.querySelector('.pdf-page-slot[data-page="7"]') as HTMLElement;
-    const top = () => parseFloat(slot().style.top);
-    const height = () => parseFloat(slot().style.height);
-    const before = { top: top(), height: height(), scroll: scroller.scrollTop };
-    const ratio = (before.scroll - before.top) / before.height;
-
-    rerender(<Controlled totalPages={40} />);
-    await waitFor(() => expect(height()).not.toBe(before.height));
-
-    const after = { top: top(), height: height(), scroll: scroller.scrollTop };
-    expect((after.scroll - after.top) / after.height).toBeCloseTo(ratio, 2);
-    expect(Math.abs(after.scroll - (after.top + ratio * after.height))).toBeLessThan(24);
-  });
-});
-
-describe("the page frame (39.0)", () => {
-  it("centres the page between equal margins when the margin has no cards", async () => {
-    const { container } = render(<Controlled totalPages={4} />);
-    const scroller = container.querySelector(".pdf-scroller") as HTMLDivElement;
-    expect(scroller.style.paddingLeft).toBe(scroller.style.paddingRight);
-  });
-
-  it("reserves the column on the right only while there are cards", async () => {
-    const { container } = render(<Controlled totalPages={4} marginColumn />);
-    const scroller = container.querySelector(".pdf-scroller") as HTMLDivElement;
-    await waitFor(() => expect(scroller.style.paddingRight).toBe("240px"));
+    await frame();
+    expect(seen()).toEqual(before);
   });
 });
 

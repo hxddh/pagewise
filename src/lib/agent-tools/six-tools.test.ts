@@ -44,7 +44,7 @@ vi.mock("../citation-check", () => ({
 }));
 
 import { createDocumentTools, newReadBudget } from "./index";
-import { __resetMarkStoreForTests, getMarks, loadMarks } from "../mark-store";
+import { __resetMarkStoreForTests, getMarks, loadMarks, undoMarkChange } from "../mark-store";
 import { lookImagesFor } from "../agent";
 import { describeImage, lookImage } from "../read-figure";
 import { docCache } from "../doc-cache";
@@ -280,27 +280,39 @@ describe("show (45.0): the rest of the view, and the assistant's own marks", () 
   it("asks for something to show, and for the page a quote or a mark is on", async () => {
     load([{ page: 1, text: text(1) }]);
     expect(await run("show", {})).toMatchObject({ shown: false });
-    expect(await run("show", { quote: "notice by courier", mark: true })).toMatchObject({ shown: false });
+    expect(await run("show", { quote: "notice by courier" })).toMatchObject({ shown: false });
   });
 
   it("leaves the words it showed marked as the assistant's, once", async () => {
     load([1, 2, 3].map((page) => ({ page, text: text(page) })));
     await loadMarks(PATH);
-    expect(await run("show", { page: 3, quote: "notice by courier", mark: true })).toMatchObject({ highlighted: true, marked: true });
-    expect(await run("show", { page: 3, quote: "notice by courier", mark: true })).toMatchObject({ marked: true });
+    expect(await run("show", { marks: [{ page: 3, quote: "notice by courier", note: "how notice is given" }] })).toMatchObject({ page: 3, marked: 1 });
+    expect(await run("show", { marks: [{ page: 3, quote: "notice by courier" }] })).toMatchObject({ marked: 1 });
     const marks = getMarks(PATH);
     expect(marks).toHaveLength(1);
-    expect(marks[0]).toMatchObject({ page: 3, text: "notice by courier", origin: "assistant" });
+    expect(marks[0]).toMatchObject({ page: 3, text: "notice by courier", note: "how notice is given", origin: "assistant" });
     // Stored in the mark frame (top-left of the visible box), not the located quote's bottom-left PDF points.
     expect(marks[0]!.rects).toEqual([{ x: 1, y: 786, width: 3, height: 4 }]);
+  });
+
+  it("marks every place in one call, moves the view once, and one undo takes them all back (52.0)", async () => {
+    load([1, 2, 3].map((page) => ({ page, text: text(page) })));
+    await loadMarks(PATH);
+    shown.calls.length = 0;
+    const marks = [1, 2, 3].map((page) => ({ page, quote: "notice by courier", note: `why ${page}` }));
+    expect(await run("show", { marks: [...marks, { page: 9, quote: "x" }] })).toMatchObject({ page: 1, marked: 3, notFound: [{ page: 9 }] });
+    expect(getMarks(PATH).map((m) => m.note)).toEqual(["why 1", "why 2", "why 3"]);
+    expect(shown.calls).toHaveLength(1);
+    undoMarkChange(PATH);
+    expect(getMarks(PATH)).toEqual([]);
   });
 
   it("marks a quote longer than a mark keeps only once", async () => {
     load([1, 2].map((page) => ({ page, text: text(page) })));
     await loadMarks(PATH);
     const quote = "long passage " + "x".repeat(600);
-    await run("show", { page: 2, quote, mark: true });
-    await run("show", { page: 2, quote, mark: true });
+    await run("show", { marks: [{ page: 2, quote }] });
+    await run("show", { marks: [{ page: 2, quote }] });
     expect(getMarks(PATH)).toHaveLength(1);
   });
 
@@ -308,13 +320,13 @@ describe("show (45.0): the rest of the view, and the assistant's own marks", () 
     // Closed (or switched away from) while the quote was being located: a write now would
     // replace the reader's stored marks with this one.
     load([1, 2, 3].map((page) => ({ page, text: text(page) })));
-    expect(await run("show", { page: 3, quote: "notice by courier", mark: true })).toMatchObject({ highlighted: true, marked: false });
+    expect(await run("show", { marks: [{ page: 3, quote: "notice by courier" }] })).toMatchObject({ marked: 0, reason: "the document was closed or changed" });
     expect(getMarks(PATH)).toEqual([]);
   });
 
   it("marks nothing when the words are not on the page", async () => {
     load([1, 2].map((page) => ({ page, text: text(page) })));
-    expect(await run("show", { page: 2, quote: "not there", mark: true })).toMatchObject({ highlighted: false, marked: false });
+    expect(await run("show", { marks: [{ page: 2, quote: "not there" }] })).toMatchObject({ marked: 0, notFound: [{ page: 2, quote: "not there" }] });
     expect(getMarks(PATH)).toEqual([]);
   });
 });

@@ -20,6 +20,40 @@
   color: var(--text);
 }
 
+/* The passage a question is about (52.0): over the box it is asked in, and over the question once asked. */
+.quote-chip {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--space-xs);
+  min-width: 0;
+  padding-left: var(--space-md);
+  border-left: 2px solid var(--border-strong);
+  color: var(--text-secondary);
+  font-size: var(--text-sm);
+  line-height: 1.5;
+}
+
+.quote-chip-text {
+  flex: 1;
+  min-width: 0;
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+}
+
+.composer > .quote-chip {
+  margin: var(--space-lg) var(--space-lg) 0 var(--space-xl);
+}
+
+.margin-ask-bar > .quote-chip {
+  flex: 1 0 100%;
+}
+
+.message.user > .quote-chip {
+  margin-bottom: var(--space-sm);
+}
+
 /* Composer */
 
 .composer {

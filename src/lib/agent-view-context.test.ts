@@ -80,3 +80,18 @@ describe("appendContextToLastUserMessage", () => {
     expect(appendContextToLastUserMessage(noUser, "hint")).toBe(noUser);
   });
 });
+
+describe("the headings a question carries (52.0)", () => {
+  it("reach the document's end, and hold those around the page in view", async () => {
+    const { headingsForMap } = await import("./agent-view-context");
+    const outline = Array.from({ length: 200 }, (_, i) => ({ level: i % 10 === 0 ? 1 : 2, title: `Heading number ${i}`, page: i + 1 }));
+    const shown = headingsForMap(outline, 95);
+    expect(shown.map((h) => h.page)).toEqual(expect.arrayContaining([94, 95, 96]));
+    expect(shown.filter((h) => h.level === 1)).toHaveLength(20);
+    expect(shown.map((h) => h.page)).toEqual([...shown.map((h) => h.page)].sort((a, b) => a - b));
+    // One flat level too long for the note: spread over it, not its first part.
+    const flat = headingsForMap(outline.map((h) => ({ ...h, level: 1 })), 0);
+    expect(flat.at(-1)!.page).toBeGreaterThan(180);
+    expect(headingsForMap(outline.slice(0, 5), 0)).toHaveLength(5);
+  });
+});

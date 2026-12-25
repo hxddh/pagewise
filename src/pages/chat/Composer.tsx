@@ -4,6 +4,8 @@ import { ArrowUp, Square } from "lucide-react";
 import { useI18n } from "../../i18n";
 import { Button } from "../../components/ui/Button";
 import { TextArea } from "../../components/ui/Field";
+import { QuoteChip } from "../../components/QuoteChip";
+import { splitQuote, withQuote } from "../../lib/quoted-draft";
 import { hasSeenComposerHint, markComposerHintSeen } from "../../lib/onboarding-hints";
 
 /**
@@ -70,6 +72,7 @@ export function Composer({
   textareaRef,
 }: ComposerProps) {
   const { t } = useI18n();
+  const { quote, rest } = splitQuote(draft);
   const [showHint, setShowHint] = useState(() => !hasSeenComposerHint());
 
   useEffect(() => {
@@ -103,6 +106,7 @@ export function Composer({
   function handleKeyDown(e: React.KeyboardEvent<HTMLTextAreaElement>) {
     // Ignore Enter while an IME composition is active (critical for CJK input).
     if (e.nativeEvent.isComposing || e.keyCode === 229) return;
+    if (e.key === "Backspace" && quote && !rest) return onDraftChange("");
     if (e.key === "Enter" && !e.shiftKey) {
       e.preventDefault();
       void submit();
@@ -111,10 +115,11 @@ export function Composer({
 
   return (
     <form className="composer" onSubmit={handleSubmit}>
+      {quote && <QuoteChip text={quote} onRemove={() => onDraftChange(rest)} />}
       <TextArea
         ref={textareaRef}
-        value={draft}
-        onChange={(e) => onDraftChange(e.target.value)}
+        value={rest}
+        onChange={(e) => onDraftChange(withQuote(quote, e.target.value))}
         onFocus={warmAgent}
         onKeyDown={handleKeyDown}
         placeholder={

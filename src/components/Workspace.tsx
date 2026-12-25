@@ -17,7 +17,6 @@ import { SearchScopeProvider } from "./SearchScope";
 import { WorkspaceChromeProvider } from "./WorkspaceHeader";
 import { buildSmartStarters } from "../lib/smart-starters";
 import { marginReplyFor } from "../features/preview/margin-reply";
-import { useRevealSettledAnswer } from "../features/preview/reveal-settled-answer";
 import type { RevealedCitation } from "../features/preview/CitationHighlight";
 import type { PdfRect } from "../lib/types";
 import type { ChatPanelHandle } from "../pages/ChatPanel";
@@ -262,13 +261,8 @@ export function Workspace({
   const marginStarter = useMemo(() => buildSmartStarters(doc, page, doc.totalPages, t)[0], [doc, page, t]);
   const marginReply = useMemo(() => {
     if (assistantOpen || !marginSessionActive) return null;
-    const onPage = marginNotes?.get(page);
-    return marginReplyFor(agent.messages.list, {
-      dismissedId: dismissedMarginReplyId,
-      streaming: agentBusy,
-      hasCardOnPage: (id) => onPage?.some((n) => n.messageId === id) ?? false,
-    });
-  }, [assistantOpen, marginSessionActive, agent.messages.list, dismissedMarginReplyId, marginNotes, page, agentBusy]);
+    return marginReplyFor(agent.messages.list, { dismissedId: dismissedMarginReplyId });
+  }, [assistantOpen, marginSessionActive, agent.messages.list, dismissedMarginReplyId]);
   const onSubmitMargin = useCallback(
     (text: string) => {
       setMarginSessionActive(true);
@@ -316,13 +310,6 @@ export function Workspace({
       onSubmitMargin,
     ],
   );
-  // A margin answer whose card lands below the fold is brought into view (37.0).
-  // Only this turn's answer: a question that failed before any reply ends on the user message.
-  const lastMessage = agent.messages.list[agent.messages.list.length - 1];
-  const marginAnswerId =
-    marginColumnActive && marginSessionActive && lastMessage?.role === "assistant" ? lastMessage.id : null;
-  useRevealSettledAnswer(marginAnswerId, agentBusy);
-
   // The header's slot, and the chrome it draws (tabs + overflow actions).
   const [headerSlot, setHeaderSlot] = useState<HTMLElement | null>(null);
   const workspaceChrome = useMemo(

@@ -31,6 +31,7 @@ import { activeFindings, findingHandle, getFindings, type Finding } from "./find
 import { sanitizeForPrompt } from "./agent-view-context";
 import { cachedPlacement } from "./finding-anchor-cache";
 import { docCache } from "./doc-cache";
+import { tokenize } from "./ranked-search";
 import { TRUST_DOUBTFUL, TRUST_KNOWN, trustOf, type Trust } from "./finding-trust";
 
 /**
@@ -68,10 +69,16 @@ export function selectFindingsForPrompt(
   findings: readonly Finding[],
   budget = RECORD_CHAR_BUDGET,
   suffixFor?: (finding: Finding) => string,
+  relevance?: (finding: Finding) => number,
 ): { lines: string[]; omitted: number; used: number } {
   const kept: Finding[] = [];
   let used = 0;
-  for (let i = findings.length - 1; i >= 0; i -= 1) {
+  // What the question is about, then the newest (52.0): by age alone, the thirty-first entry
+  // pushed out the first, and "what was the liability cap?" was read from the page again.
+  const scores = new Map(relevance ? findings.map((f) => [f, relevance(f)]) : []);
+  const order = findings.map((_, i) => i).reverse();
+  order.sort((a, b) => (scores.get(findings[b]!) ?? 0) - (scores.get(findings[a]!) ?? 0));
+  for (const i of order) {
     const finding = findings[i]!;
     const suffix = suffixFor ? suffixFor(finding) : "";
     const cost = renderFinding(finding, suffix).length + 1;
@@ -79,11 +86,23 @@ export function selectFindingsForPrompt(
     used += cost;
     kept.push(finding);
   }
-  kept.reverse();
+  const place = new Map(findings.map((f, i) => [f, i]));
+  kept.sort((a, b) => place.get(a)! - place.get(b)!);
   return {
     lines: kept.map((f) => renderFinding(f, suffixFor ? suffixFor(f) : "")),
     omitted: findings.length - kept.length,
     used,
+  };
+}
+
+/** How many of the question's words an entry has, and whether it is about the page in view. */
+function relevanceTo(question: string, viewingPage: number): (finding: Finding) => number {
+  const asked = new Set(tokenize(question));
+  return (finding) => {
+    const words = new Set(tokenize([finding.group, finding.key, finding.claim].filter(Boolean).join(" ")));
+    let shared = 0;
+    for (const w of asked) if (words.has(w)) shared += 1;
+    return shared + (finding.pages.includes(viewingPage) ? 1 : 0);
   };
 }
 
@@ -104,7 +123,7 @@ export function trustedFindings(path: string): Array<{ finding: Finding; trust: 
 
 function omittedTail(omitted: number): string {
   return omitted > 0
-    ? `\n(${omitted} older entr${omitted === 1 ? "y" : "ies"} not shown; search with in ["record"] and no query lists them all.)`
+    ? `\n(${omitted} other entr${omitted === 1 ? "y" : "ies"} not shown; search with in ["record"] and no query lists them all.)`
     : "";
 }
 
@@ -171,8 +190,9 @@ export function listRecord(
  * memory that cannot be corrected. Stale, unlocated and unreadable claims go
  * out under a different heading with the opposite instruction.
  */
-export function buildRecordInstructions(path: string | null): string {
+export function buildRecordInstructions(path: string | null, question = "", viewingPage = 0): string {
   if (!path) return "";
+  const relevance = relevanceTo(question, viewingPage);
   const rated = trustedFindings(path);
   const known = rated.filter((r) => TRUST_KNOWN.has(r.trust)).map((r) => r.finding);
   const doubtful = rated.filter((r) => TRUST_DOUBTFUL.has(r.trust)).map((r) => r.finding);
@@ -182,7 +202,7 @@ export function buildRecordInstructions(path: string | null): string {
   let budget = RECORD_CHAR_BUDGET;
 
   if (known.length > 0) {
-    const { lines, omitted, used } = selectFindingsForPrompt(known, budget);
+    const { lines, omitted, used } = selectFindingsForPrompt(known, budget, undefined, relevance);
     budget -= used;
     if (lines.length > 0) {
       out +=
@@ -206,6 +226,7 @@ export function buildRecordInstructions(path: string | null): string {
         }
         return "";
       },
+      relevance,
     );
     if (lines.length > 0) {
       out +=

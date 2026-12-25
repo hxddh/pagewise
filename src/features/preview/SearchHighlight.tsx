@@ -8,7 +8,7 @@ interface SearchHighlightProps {
   page: number;
   /** The query the reader jumped here for. Empty means nothing to show. */
   query: string;
-  /** 0-based index of the currently focused match on this page. */
+  /** 0-based index of the currently focused match on this page; -1 when none is (lit while typing). */
   focusIndex?: number;
   /** Reports the focused match's normalized box so the scroller can bring it into view. */
   onFocusBox?: (box: HighlightBox) => void;
@@ -46,7 +46,7 @@ export function SearchHighlight({
   }, [path, page, query]);
 
   const maxOccurrence = items.length > 0 ? items[items.length - 1]!.occurrence : -1;
-  const clampedFocus = maxOccurrence >= 0 ? Math.min(Math.max(0, focusIndex), maxOccurrence) : -1;
+  const clampedFocus = maxOccurrence >= 0 && focusIndex >= 0 ? Math.min(Math.max(0, focusIndex), maxOccurrence) : -1;
   const focusedItem = clampedFocus >= 0 ? items.find((it) => it.occurrence === clampedFocus) : undefined;
 
   useEffect(() => {

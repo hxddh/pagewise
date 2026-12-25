@@ -1,4 +1,5 @@
 import type { UIMessage } from "ai";
+import { compressPageRanges } from "./page-ranges";
 import { getToolName, isToolUIPart } from "./tool-part";
 import {
   EXPORT_TOOL,
@@ -60,6 +61,14 @@ function readLabel(args: Record<string, unknown>, t: TranslateFn): { label: stri
   return { label: t("agent.activityReadRange"), key: `read:${pages}`, ...(first !== undefined ? { page: first } : {}) };
 }
 
+/** The pages a `show` marks, as its sentence names them ("3, 9, 14"); one from before 52.0 marked its own page. */
+function marksOf(args: Record<string, unknown>): number | string | undefined {
+  if (args.mark === true) return numArg(args.page);
+  if (!Array.isArray(args.marks)) return undefined;
+  const pages = args.marks.flatMap((m) => numArg((m as { page?: unknown } | null)?.page) ?? []);
+  return pages.length > 0 ? compressPageRanges(pages) : undefined;
+}
+
 export function toolActivityLabel(toolName: string, t: TranslateFn, input?: unknown): string {
   const args = (input ?? {}) as Record<string, unknown>;
   switch (toolName) {
@@ -74,10 +83,11 @@ export function toolActivityLabel(toolName: string, t: TranslateFn, input?: unkn
     case LOOK_TOOL:
     case SHOW_TOOL: {
       // Its sentence names the page; while the input is still streaming there is none to name yet.
-      const page = numArg(args.page);
+      const marks = marksOf(args);
+      const page = marks ?? numArg(args.page);
       if (toolName === SHOW_TOOL && page === undefined && (args.zoom || args.panel)) return t("agent.activityView");
       if (page === undefined) return t("agent.activityWorking");
-      if (toolName === SHOW_TOOL && args.mark === true) return t("agent.activityMark", { page });
+      if (toolName === SHOW_TOOL && marks !== undefined) return t("agent.activityMark", { page });
       return t(toolName === LOOK_TOOL ? "agent.activityFigure" : "agent.activityShow", { page });
     }
     case RECORD_TOOL:
@@ -125,17 +135,18 @@ export function toolStepLabel(
         : { label: t("agent.toolIndex"), key: "index", bucket };
     case LOOK_TOOL:
     case SHOW_TOOL: {
-      const page = numArg(args.page);
+      const marks = marksOf(args);
+      const page = marks ?? numArg(args.page);
       const label =
         page !== undefined
           ? t(
-              toolName === LOOK_TOOL ? "agent.activityFigure" : args.mark === true ? "agent.activityMark" : "agent.activityShow",
+              toolName === LOOK_TOOL ? "agent.activityFigure" : marks !== undefined ? "agent.activityMark" : "agent.activityShow",
               { page },
             )
           : toolName === SHOW_TOOL && (args.zoom || args.panel)
             ? t("agent.activityView")
             : t("agent.toolWorking");
-      return { label, key: `${toolName}:${page ?? "?"}:${numArg(args.figure) ?? ""}`, bucket, page };
+      return { label, key: `${toolName}:${page ?? "?"}:${numArg(args.figure) ?? ""}`, bucket, page: typeof page === "string" ? parseInt(page, 10) : page };
     }
     case RECORD_TOOL:
       return args.op === "withdraw"

@@ -175,6 +175,47 @@ fn name_of(doc: &Document, annot: &Object) -> Option<Vec<u8>> {
     }
 }
 
+/// The author PageWise signs with, alone or after the reader's name (`PAGEWISE_AUTHOR`, `src/lib/pdf-annotations.ts`).
+const AUTHOR: &str = "PageWise";
+
+/// Whether PageWise wrote this annotation and nobody has signed it since. The
+/// app knows its own by the author, which is all pdf.js passes on: one another
+/// program re-signed is shown as that person's note, and is theirs to keep (52.0).
+fn is_ours(doc: &Document, annot: &Object) -> bool {
+    if !name_of(doc, annot).is_some_and(|n| n.starts_with(NM_PREFIX.as_bytes())) {
+        return false;
+    }
+    let dict = match annot {
+        Object::Reference(r) => doc.get_dictionary(*r).ok(),
+        Object::Dictionary(d) => Some(d),
+        _ => None,
+    };
+    dict.and_then(|d| d.get(b"T").ok())
+        .and_then(|t| lopdf::decode_text_string(t).ok())
+        .is_none_or(|t| t.trim().ends_with(AUTHOR))
+}
+
+/// Whether the file carries annotations PageWise wrote: their names stand as
+/// plain text in the update `save_annotated` appends. Read in slices.
+pub fn has_evidence(mut file: impl std::io::Read) -> std::io::Result<bool> {
+    const NEEDLE: &[u8] = b"(pagewise-";
+    let mut buf = vec![0u8; 1024 * 1024];
+    let mut held = 0;
+    loop {
+        let n = file.read(&mut buf[held..])?;
+        if n == 0 {
+            return Ok(false);
+        }
+        let end = held + n;
+        if buf[..end].windows(NEEDLE.len()).any(|w| w == NEEDLE) {
+            return Ok(true);
+        }
+        // A name cut in two by the slice's end is whole in the next one.
+        held = end.min(NEEDLE.len() - 1);
+        buf.copy_within(end - held..end, 0);
+    }
+}
+
 /// The page's `/Annots` entries, resolved to an owned list.
 fn annots_of(doc: &Document, page: ObjectId) -> Vec<Object> {
     let Ok(dict) = doc.get_dictionary(page) else {
@@ -396,20 +437,25 @@ fn delete_annot_trees(doc: &mut Document, annots: &[Object], originals: &mut Ori
 }
 
 /// Annotate `doc` in memory; returns how many annotations were written.
+#[cfg(test)]
 pub fn annotate_document(
     doc: &mut Document,
     annotations: &[AnnotationIn],
     now: u64,
 ) -> Result<usize, String> {
-    annotate_document_tracked(doc, annotations, now, &mut Originals::new())
+    annotate_document_tracked(doc, annotations, now, false, &mut Originals::new())
 }
 
 /// `annotate_document`, recording every pre-existing object it changes or
 /// deletes in `originals`. New objects get ids above the document's `max_id`.
+///
+/// `keep_earlier`: the app could not read back what an earlier export wrote, so
+/// it stays in the copy beside what is written now, rather than being lost (52.0).
 fn annotate_document_tracked(
     doc: &mut Document,
     annotations: &[AnnotationIn],
     now: u64,
+    keep_earlier: bool,
     originals: &mut Originals,
 ) -> Result<usize, String> {
     if annotations.len() > MAX_ANNOTATIONS {
@@ -429,7 +475,7 @@ fn annotate_document_tracked(
         let mut kept = Vec::with_capacity(before.len());
         let mut removed = Vec::new();
         for a in before {
-            if name_of(doc, &a).is_some_and(|n| n.starts_with(NM_PREFIX.as_bytes())) {
+            if !keep_earlier && is_ours(doc, &a) {
                 removed.push(a);
             } else {
                 kept.push(a);
@@ -561,6 +607,7 @@ fn load_annotated_doc(
     bytes: &[u8],
     annotations: &[AnnotationIn],
     password: Option<&str>,
+    keep_earlier: bool,
 ) -> Result<(Document, usize), String> {
     let pw_str = password.unwrap_or("").to_string();
     let mut doc =
@@ -578,7 +625,13 @@ fn load_annotated_doc(
     ensure_decrypted(&mut doc, password)?;
     doc.trailer.remove(b"Encrypt");
     doc.encryption_state = None;
-    let written = annotate_document(&mut doc, annotations, unix_now())?;
+    let written = annotate_document_tracked(
+        &mut doc,
+        annotations,
+        unix_now(),
+        keep_earlier,
+        &mut Originals::new(),
+    )?;
     Ok((doc, written))
 }
 
@@ -588,7 +641,7 @@ pub fn annotate_bytes_with_password(
     password: Option<&str>,
 ) -> Result<(Vec<u8>, usize), String> {
     let mut out = Vec::new();
-    let written = save_annotated(bytes, annotations, password, &mut out)?;
+    let written = save_annotated(bytes, annotations, password, false, &mut out)?;
     Ok((out, written))
 }
 
@@ -625,6 +678,7 @@ pub fn save_annotated<W: std::io::Write>(
     bytes: &[u8],
     annotations: &[AnnotationIn],
     password: Option<&str>,
+    keep_earlier: bool,
     out: &mut W,
 ) -> Result<usize, String> {
     if let Some(mut doc) = incremental_base(bytes) {
@@ -635,8 +689,13 @@ pub fn save_annotated<W: std::io::Write>(
         // up front and missing the rest. No deep clone of the whole document.
         let prev_max_id = doc.max_id;
         let mut orig_objects = Originals::new();
-        let written =
-            annotate_document_tracked(&mut doc, annotations, unix_now(), &mut orig_objects)?;
+        let written = annotate_document_tracked(
+            &mut doc,
+            annotations,
+            unix_now(),
+            keep_earlier,
+            &mut orig_objects,
+        )?;
         let new_max_id = doc.max_id;
         let mut changed: Vec<(ObjectId, Object)> = Vec::new();
         // Collect newly created annotation objects (`id.0 > prev_max_id`).
@@ -678,7 +737,7 @@ pub fn save_annotated<W: std::io::Write>(
             .map_err(|e| format!("Failed to write PDF: {e}"))?;
         return Ok(written);
     }
-    let (mut doc, written) = load_annotated_doc(bytes, annotations, password)?;
+    let (mut doc, written) = load_annotated_doc(bytes, annotations, password, keep_earlier)?;
     doc.save_to(out)
         .map_err(|e| format!("Failed to write PDF: {e}"))?;
     Ok(written)
@@ -691,7 +750,7 @@ pub fn annotate_file(
     out: &Path,
     annotations: &[AnnotationIn],
 ) -> Result<usize, String> {
-    annotate_file_checked(src, out, annotations, None)
+    annotate_file_checked(src, out, annotations, None, false)
 }
 
 /// Stamp-locked variant of [`annotate_file`]: when `expected_stamp` is supplied,
@@ -703,6 +762,7 @@ pub fn annotate_file_checked(
     out: &Path,
     annotations: &[AnnotationIn],
     expected_stamp: Option<&str>,
+    keep_earlier: bool,
 ) -> Result<usize, String> {
     use std::io::{BufWriter, Write};
     let pw = doc_check::session_password(src);
@@ -719,7 +779,13 @@ pub fn annotate_file_checked(
     let commit = (|| -> std::io::Result<()> {
         let saved = (|| -> std::io::Result<()> {
             let mut writer = BufWriter::new(file);
-            match save_annotated(src_arc.as_slice(), annotations, pw.as_deref(), &mut writer) {
+            match save_annotated(
+                src_arc.as_slice(),
+                annotations,
+                pw.as_deref(),
+                keep_earlier,
+                &mut writer,
+            ) {
                 Ok(n) => written = n,
                 Err(e) => {
                     annotate_error = Some(e);
@@ -886,6 +952,56 @@ mod tests {
                 .count(),
             2
         );
+    }
+
+    /// The app could not read an earlier export's annotations back (too many, a
+    /// page that failed): what is written now goes beside them (52.0: a copy a
+    /// colleague had marked fifty times came out with one mark).
+    #[test]
+    fn what_was_not_read_back_is_kept_and_what_another_signed_is_theirs() {
+        let _cache = crate::inspect::tests::shared_cache();
+        let src = std::fs::read(fixture("text-pages.pdf")).unwrap();
+        let r = Rect {
+            x: 72.0,
+            y: 640.0,
+            width: 120.0,
+            height: 12.0,
+        };
+        let many: Vec<_> = (0..50)
+            .map(|i| annot(&format!("m{i}"), 1, Frame::Pdf, r, "theirs"))
+            .collect();
+        let (first, _) = annotate_bytes(&src, &many).unwrap();
+        assert!(!has_evidence(src.as_slice()).unwrap());
+        assert!(has_evidence(first.as_slice()).unwrap());
+        let mine = [annot("mine", 1, Frame::Pdf, r, "mine")];
+        let count = |bytes: &[u8]| page_annots(&Document::load_mem(bytes).unwrap(), 1).len();
+        let mut kept = Vec::new();
+        save_annotated(&first, &mine, None, true, &mut kept).unwrap();
+        assert_eq!(count(&kept), 51);
+        let mut replaced = Vec::new();
+        save_annotated(&first, &mine, None, false, &mut replaced).unwrap();
+        assert_eq!(count(&replaced), 1);
+
+        // Another program re-signed one: the app shows it as that person's note.
+        let mut doc = Document::load_mem(&first).unwrap();
+        let page = doc.get_pages()[&1];
+        let Object::Reference(id) = annots_of(&doc, page)[0] else {
+            panic!("an indirect annotation")
+        };
+        doc.get_dictionary_mut(id)
+            .unwrap()
+            .set("T", text_string("王芳"));
+        annotate_document(&mut doc, &mine, 0).unwrap();
+        assert_eq!(page_annots(&doc, 1).len(), 2);
+    }
+
+    #[test]
+    fn evidence_is_found_across_a_slice_boundary() {
+        let mut bytes = vec![b' '; 1024 * 1024 - 4];
+        bytes.extend(b"(pagewise-m-1)");
+        assert!(has_evidence(bytes.as_slice()).unwrap());
+        bytes.truncate(1024 * 1024 + 2);
+        assert!(!has_evidence(bytes.as_slice()).unwrap());
     }
 
     #[test]

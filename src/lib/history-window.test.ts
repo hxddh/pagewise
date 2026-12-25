@@ -1,12 +1,6 @@
 import type { UIMessage } from "ai";
 import { describe, expect, it } from "vitest";
-import {
-  KEEP_RECENT_TURNS,
-  prepareHistoryForModel,
-  stripReasoningParts,
-  WINDOW_STEP,
-  windowHistory,
-} from "./history-window";
+import { historyBudget, prepareHistoryForModel, stripReasoningParts, windowHistory } from "./history-window";
 
 function user(text: string): UIMessage {
   return { id: `u${text}`, role: "user", parts: [{ type: "text", text }] } as UIMessage;
@@ -43,151 +37,82 @@ describe("stripReasoningParts", () => {
   });
 });
 
-describe("windowHistory", () => {
-  it("keeps a short conversation whole", () => {
-    const messages = [user("q1"), assistant("a1"), user("q2"), assistant("a2")];
-    expect(windowHistory(messages)).toBe(messages);
+const conversation = (turns: number, words = 40): UIMessage[] =>
+  Array.from({ length: turns }, (_, i) => [user(`question number ${i + 1}`), assistant(`answer ${i + 1} ${"word ".repeat(words)}`)]).flat();
+const noteOf = (out: UIMessage[]) => (out[0]!.parts[0] as { text: string }).text;
+const turnsIn = (out: UIMessage[]) => out.filter((m) => m.role === "user").length;
+
+describe("windowHistory (52.0: by what the model holds, not a count of turns)", () => {
+  it("sends a conversation whole while it fits, however many turns it has", () => {
+    const messages = conversation(100);
+    expect(windowHistory(messages, historyBudget(128_000))).toBe(messages);
   });
 
-  it("folds the oldest turns into one line rather than growing forever", () => {
-    const messages: UIMessage[] = [];
-    for (let i = 1; i <= 20; i++) {
-      messages.push(user(`question number ${i}`), assistant(`answer ${i}`));
+  it("holds long answers to a small window, where twelve of them did not fit", () => {
+    const budget = historyBudget(16_384);
+    const out = windowHistory(conversation(15, 700), budget);
+    expect(turnsIn(out)).toBeLessThan(12);
+    expect(noteOf(out)).toMatch(/^\[Earlier in this conversation: \d+ exchanges/);
+  });
+
+  it("always keeps the question and the turn before it", () => {
+    expect(turnsIn(windowHistory([...conversation(5, 3_000), user("and then?")], 100))).toBe(2);
+  });
+
+  it("keeps the front of the prompt as it is for many turns, for the provider's cache", () => {
+    let moves = 0;
+    let previous = "";
+    for (let turns = 60; turns <= 100; turns++) {
+      const out = windowHistory(conversation(turns), 2_000);
+      if (noteOf(out) !== previous) moves += 1;
+      previous = noteOf(out);
     }
-
-    // Dropping is quantized (see WINDOW_STEP): with keep=5 and step=1 this is
-    // the old sliding behaviour — the last five exchanges, the summary at the
-    // front of the first of them (v47: not a user message of its own).
-    const out = windowHistory(messages, 5, 1);
-
-    expect(out).toHaveLength(5 * 2);
-    const note = (out[0]!.parts[0] as { text: string }).text;
-    expect(note).toContain("15 exchanges");
-    // The newest turn is untouched and still last.
-    expect(out[out.length - 1]).toBe(messages[messages.length - 1]);
-  });
-
-  it("summarizes locally — no model call to save model calls", () => {
-    const messages: UIMessage[] = [];
-    for (let i = 1; i <= 30; i++) messages.push(user(`q${i}`), assistant(`a${i}`));
-    const out = windowHistory(messages, 2);
-    const note = (out[0]!.parts[0] as { text: string }).text;
-    expect(note.length).toBeLessThan(1_200);
+    expect(moves).toBeLessThanOrEqual(5);
+    const [a, b] = [windowHistory(conversation(80), 2_000), windowHistory(conversation(81), 2_000)];
+    expect(b.slice(0, a.length)).toEqual(a);
   });
 
   it("keeps the note short however long the conversation gets", () => {
-    // It quoted every dropped question, up to 60 characters each, in a line
-    // whose whole purpose is to be shorter than what it replaces. At a hundred
-    // turns that is several thousand characters — and they sit at the front of
-    // the prompt, so they are re-sent on every turn.
-    const long = (i: number) =>
-      `question number ${i} about something with a fairly ordinary length to it`;
-    const grow = (turns: number) => {
-      const messages: UIMessage[] = [];
-      for (let i = 1; i <= turns; i++) messages.push(user(long(i)), assistant(`answer ${i}`));
-      return (windowHistory(messages)[0]!.parts[0] as { text: string }).text;
-    };
-
-    const at30 = grow(30);
-    const at200 = grow(200);
+    const at200 = noteOf(windowHistory(conversation(200), 2_000));
     expect(at200.length).toBeLessThan(600);
-    // Longer conversation, same size note: only the count inside it grows.
-    expect(at200.length - at30.length).toBeLessThan(20);
-    expect(at200).toContain("188 exchanges");
-  });
-});
-
-describe("windowHistory and the prompt cache", () => {
-  const conversation = (turns: number): UIMessage[] => {
-    const messages: UIMessage[] = [];
-    for (let i = 1; i <= turns; i++) {
-      messages.push(user(`question number ${i}`), assistant(`answer ${i}`));
-    }
-    return messages;
-  };
-
-  const noteOf = (out: UIMessage[]) => (out[0]!.parts[0] as { text: string }).text;
-
-  it("does not rewrite the front of the prompt on every turn", () => {
-    // This is the bug. The note names the number of dropped turns and quotes
-    // them, and it is messages[0] — part of every provider's cache prefix. When
-    // the window slid by one turn, that text changed on every turn from the
-    // thirteenth onwards, so each question was a full cache miss on the entire
-    // conversation. The twelve turns kept "to save tokens" were re-bought at
-    // full price every time, which an unwindowed conversation would not have
-    // done.
-    let rewrites = 0;
-    let previous = noteOf(windowHistory(conversation(40)));
-    for (let turns = 41; turns <= 60; turns++) {
-      const note = noteOf(windowHistory(conversation(turns)));
-      if (note !== previous) rewrites += 1;
-      previous = note;
-    }
-    // Twenty turns, one miss per step rather than one per turn.
-    expect(rewrites).toBe(20 / WINDOW_STEP);
+    expect(at200.length - noteOf(windowHistory(conversation(60), 2_000)).length).toBeLessThan(20);
   });
 
-  it("keeps the whole prefix identical between moves, not just the note", () => {
-    // A stable note is worth nothing if the messages behind it shift, so pin
-    // the cut point too: consecutive turns inside one step must send the same
-    // opening messages, with only the new turn appended at the end.
-    const a = windowHistory(conversation(41));
-    const b = windowHistory(conversation(42));
-    expect(noteOf(b)).toBe(noteOf(a));
-    expect(b.slice(1, a.length)).toEqual(a.slice(1));
-    expect(b.length).toBe(a.length + 2);
-  });
-
-  it("still bounds the conversation as it grows", () => {
-    // The point of the window survives quantization: kept turns float between
-    // keep and keep + step - 1, and never grow past that.
-    for (let turns = 13; turns <= 120; turns++) {
-      const out = windowHistory(conversation(turns));
-      const kept = out.filter((m) => m.role === "user").length;
-      expect(kept).toBeLessThanOrEqual(KEEP_RECENT_TURNS + WINDOW_STEP - 1);
-      expect(kept).toBeGreaterThanOrEqual(Math.min(turns, KEEP_RECENT_TURNS));
-    }
-  });
-
-  it("uses a default that leaves ordinary conversations alone", () => {
-    const messages: UIMessage[] = [];
-    for (let i = 0; i < KEEP_RECENT_TURNS; i++) messages.push(user(`q${i}`), assistant(`a${i}`));
-    expect(windowHistory(messages)).toBe(messages);
-  });
-});
-
-describe("windowHistory and strictly alternating chat templates (v47)", () => {
-  it("never sends two user messages in a row: the note opens the first kept question", () => {
-    const messages: UIMessage[] = [];
-    for (let i = 1; i <= 30; i++) messages.push(user(`q${i}`), assistant(`a${i}`));
-    const out = windowHistory(messages);
-    const roles = out.map((m) => m.role);
-    for (let i = 1; i < roles.length; i += 1) expect(roles[i] === "user" && roles[i - 1] === "user").toBe(false);
-    expect(out[0]!.role).toBe("user");
+  it("never sends two user messages in a row: the note opens the first kept question (v47)", () => {
+    const messages = conversation(80);
+    const out = windowHistory(messages, 2_000);
+    out.forEach((m, i) => i > 0 && expect(m.role).not.toBe(out[i - 1]!.role));
+    const first = messages.find((m) => m.id === out[0]!.id)!;
     expect(out[0]!.parts).toHaveLength(2);
-    expect((out[0]!.parts[0] as { text: string }).text).toMatch(/^\[Earlier in this conversation: \d+ exchanges/);
-    const firstKept = messages.indexOf(out[1]!) - 1;
-    expect(out[0]!.id).toBe(messages[firstKept]!.id);
-    expect(out[0]!.parts[1]).toBe(messages[firstKept]!.parts[0]);
-    // The original message is not changed.
-    expect(messages[firstKept]!.parts).toHaveLength(1);
+    expect(out[0]!.parts[1]).toBe(first.parts[0]);
+    expect(first.parts).toHaveLength(1);
   });
 });
 
 describe("prepareHistoryForModel", () => {
-  it("does both, and the newest question always survives intact", () => {
-    const messages: UIMessage[] = [];
-    for (let i = 1; i <= 20; i++) {
-      messages.push(user(`q${i}`), assistant(`a${i}`, `thinking about ${i}`));
-    }
-    messages.push(user("the newest question"));
-
-    const out = prepareHistoryForModel(messages, 3);
-
+  it("drops thinking, and the newest question always survives intact", () => {
+    const messages = [user("q1"), assistant("a1", "thinking"), user("the newest question")];
+    const out = prepareHistoryForModel(messages, 8_192);
     expect(out.some((m) => m.parts.some((p) => p.type === "reasoning"))).toBe(false);
-    expect((out[out.length - 1]!.parts[0] as { text: string }).text).toBe(
-      "the newest question",
-    );
+    expect((out.at(-1)!.parts[0] as { text: string }).text).toBe("the newest question");
+  });
+
+  it("says where each earlier question was asked, so that \"it\" can be followed (52.0)", () => {
+    const asked = { page: 38, selection: { kind: "text", page: 38, text: "the client must wait" } };
+    const messages = [{ ...user("Explain this"), metadata: { asked } }, assistant("It waits."), { ...user("And its limits?"), metadata: { asked: { page: 40 } } }] as UIMessage[];
+    const out = prepareHistoryForModel(messages);
+    expect((out[0]!.parts.at(-1) as { text: string }).text).toContain('page 38 in view about this passage on page 38: "the client must wait"');
+    // The newest has its own context, put on by the agent.
+    expect(out[2]!.parts).toHaveLength(1);
+    expect(messages[0]!.parts).toHaveLength(1);
+  });
+
+  it("leaves the last answer's pages out where the window cannot hold them", () => {
+    const read = { type: "tool-read", toolCallId: "c", state: "output-available", input: { pages: "1" }, output: { pages: [{ page: 1, text: "text ".repeat(6_000) }] } };
+    const messages = [user("q"), { ...assistant("a"), parts: [read, { type: "text", text: "a" }] }, user("next?")] as unknown as UIMessage[];
+    const size = (context: number) => JSON.stringify(prepareHistoryForModel(messages, context)).length;
+    expect(size(128_000)).toBeGreaterThan(20_000);
+    expect(size(16_384)).toBeLessThan(2_000);
   });
 });
 

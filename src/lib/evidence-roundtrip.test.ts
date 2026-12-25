@@ -9,7 +9,9 @@ vi.mock("./pdf", () => ({
 vi.mock("./file-identity", async (orig) => ({ ...(await orig<object>()), stillThere: async () => true }));
 // The page's own words under the highlight: one run spanning 72–372 on the highlighted line.
 const runs = vi.hoisted(() => ({ fail: false }));
+const anchored = vi.hoisted(() => ({ rect: { x: 72, y: 700, width: 228, height: 12 } }));
 vi.mock("./finding-anchors", () => ({
+  resolvePlacement: async () => ({ status: "located", anchor: { page: 3, rects: [anchored.rect], bounds: anchored.rect } }),
   pageRuns: async () => runs.fail ? { reason: "failed", items: [] } : ({
     reason: "ok",
     source: "native",
@@ -20,7 +22,7 @@ vi.mock("./finding-anchors", () => ({
   }),
 }));
 
-import { __resetEvidenceRoundtripForTests, restoreEvidence, stageEvidence } from "./evidence-roundtrip";
+import { __resetEvidenceRoundtripForTests, evidenceSettled, restoreEvidence, stageEvidence } from "./evidence-roundtrip";
 import { readableAnnotations } from "./pdf-annotations";
 import { docCache } from "./doc-cache";
 import { FINDING_RGB, MARK_RGB } from "./evidence-colors";
@@ -95,7 +97,7 @@ describe("an exported PDF with evidence, opened again (v32)", () => {
     expect(box).toMatchObject({ kind: "region" });
   });
 
-  it("restores once, and never over work the document already has", async () => {
+  it("restores once, beside work the document already has (52.0)", async () => {
     openExport();
     await loadMarks(PATH, "sha:copy", "s1");
     await loadFindings(PATH, "sha:copy");
@@ -110,7 +112,8 @@ describe("an exported PDF with evidence, opened again (v32)", () => {
     await loadMarks(PATH, "sha:copy", "s1");
     await loadFindings(PATH, "sha:copy");
     addMark(PATH, { page: 1, rects: [{ x: 1, y: 1, width: 5, height: 5 }], text: "mine", stamp: "s1" });
-    expect(await restoreEvidence(PATH)).toBe(0);
+    expect(await restoreEvidence(PATH)).toBe(2);
+    expect(getMarks(PATH)).toHaveLength(3);
   });
 
   it("waits for both the stored marks and the stored findings before restoring", async () => {
@@ -122,13 +125,33 @@ describe("an exported PDF with evidence, opened again (v32)", () => {
     expect(await restoreEvidence(PATH)).toBe(2);
   });
 
-  it("never restores over findings the document already has (Codex on #208)", async () => {
+  it("restores beside findings the document already has, and not a finding twice (52.0)", async () => {
     openExport();
     await loadMarks(PATH, "sha:copy", "s1");
     await loadFindings(PATH, "sha:copy");
     addFinding(PATH, { pages: [3], claim: "Notice is by courier.", evidence: "by courier", stamp: "s1" });
-    expect(await restoreEvidence(PATH)).toBe(0);
-    expect(getMarks(PATH)).toHaveLength(0);
+    const written = { ...RAW[0], id: "15R", titleObj: { str: "PageWise" }, contentsObj: { str: "Notice is by courier.\n\nWording found on page 3 by PageWise" } };
+    docCache.set({ ...docCache.get(PATH)!, evidence: readableAnnotations([...RAW, written], 3, { includePageWise: true }).filter((a) => a.pagewise) });
+    expect(await restoreEvidence(PATH)).toBe(2);
+    expect(getMarks(PATH).map((m) => m.note)).toEqual(["check the courier clause", ""]);
+  });
+
+  it("keeps a colleague's note that only begins like a finding, or is over other words (Codex on #266)", async () => {
+    const written = (id: string, contents: string, more = {}) => ({ ...RAW[0], id, titleObj: { str: "Bo · PageWise" }, contentsObj: { str: contents }, ...more });
+    const elsewhere = { rect: [72, 600, 272, 612], quadPoints: [{ x: 72, y: 612 }, { x: 272, y: 612 }, { x: 72, y: 600 }, { x: 272, y: 600 }] };
+    openExport();
+    await loadMarks(PATH, "sha:copy", "s1");
+    await loadFindings(PATH, "sha:copy");
+    addFinding(PATH, { pages: [3], claim: "Notice is by courier.", evidence: "by courier", stamp: "s1" });
+    const raw = [
+      written("20R", "Notice is by courier. Check the recipient address"),
+      written("21R", "Notice is by courier.\n\nWording found on page 3 by PageWise", elsewhere),
+      // The finding's own, from a copy written with the other language set.
+      written("22R", "Notice is by courier.\n\nPageWise 已在第 3 页找到原文"),
+    ];
+    docCache.set({ ...docCache.get(PATH)!, evidence: readableAnnotations(raw, 3, { includePageWise: true }) });
+    expect(await restoreEvidence(PATH)).toBe(2);
+    expect(getMarks(PATH).map((m) => m.note)).toEqual(["Notice is by courier. Check the recipient address", "Notice is by courier.\n\nWording found on page 3 by PageWise"]);
   });
 });
 
@@ -232,12 +255,12 @@ describe("the record, not the export's paint, is what is shown (Codex on #208)",
     expect(baked.hidden).toEqual([["12R", "13R"]]);
   });
 
-  it("keeps them hidden on a later open, when the record already holds the work", async () => {
+  it("hides them once they are in the record beside what it held", async () => {
     openExport();
     await loadMarks(PATH, "sha:copy", "s1");
     await loadFindings(PATH, "sha:copy");
     addMark(PATH, { page: 3, rects: [{ x: 1, y: 1, width: 5, height: 5 }], text: "kept", stamp: "s1" });
-    expect(await restoreEvidence(PATH)).toBe(0);
+    expect(await restoreEvidence(PATH)).toBe(2);
     expect(baked.hidden).toEqual([["12R", "13R"]]);
   });
 });
@@ -345,5 +368,51 @@ describe("covered text keeps CJK solid (v34)", () => {
     await loadFindings(PATH, "sha:copy");
     expect(await restoreEvidence(PATH)).toBe(3);
     expect(getMarks(PATH).map((m) => [m.color, m.origin])).toEqual([["green", undefined], [undefined, undefined], [undefined, "assistant"]]);
+  });
+});
+
+describe("a copy that comes back from a colleague (52.0)", () => {
+  it("adds what the colleague wrote, does not double my own, and my marks are placed on the new file again", async () => {
+    // I marked the file, sent the export, and saved the returned one over it: its bytes and its stamp are new.
+    await loadMarks(PATH, "sha:original", "s0");
+    await loadFindings(PATH, "sha:original");
+    // The export's rectangle as `annotate.rs` writes it is the mark's, within a point.
+    addMark(PATH, { page: 3, rects: [{ x: 72, y: 80.5, width: 227, height: 11.5 }], text: "Notice goes by courier", note: "check the courier clause", stamp: "s0" });
+    addMark(PATH, { page: 1, rects: [{ x: 1, y: 1, width: 5, height: 5 }], text: "only here", stamp: "s0" });
+    openExport();
+    expect(await evidenceSettled(PATH)).toBe(false);
+    expect(await restoreEvidence(PATH)).toBe(1);
+    const marks = getMarks(PATH);
+    expect(marks).toHaveLength(3);
+    expect(marks.map((m) => [m.page, m.stamp])).toEqual([[1, "s0"], [3, "s1"], [3, "s1"]]);
+    expect(await evidenceSettled(PATH)).toBe(true);
+    expect(baked.hidden).toEqual([["12R", "13R"]]);
+  });
+
+  it("two calls at once restore once", async () => {
+    openExport();
+    await loadMarks(PATH, "sha:copy", "s1");
+    await loadFindings(PATH, "sha:copy");
+    await Promise.all([restoreEvidence(PATH), restoreEvidence(PATH)]);
+    expect(getMarks(PATH)).toHaveLength(2);
+  });
+
+  it("what does not fit the record is not hidden, and a new export is told to keep it", async () => {
+    const { MAX_MARKS_PER_DOC, importMarks } = await import("./mark-store");
+    openExport();
+    await loadMarks(PATH, "sha:copy", "s1");
+    await loadFindings(PATH, "sha:copy");
+    importMarks(PATH, Array.from({ length: MAX_MARKS_PER_DOC - 1 }, (_, i) => ({ page: 1, rects: [{ x: i, y: 1, width: 1, height: 1 }], text: "", stamp: "s1" })));
+    expect(await restoreEvidence(PATH)).toBe(0);
+    expect(baked.hidden).toEqual([]);
+    expect(await evidenceSettled(PATH)).toBe(false);
+  });
+
+  it("a document looked through and found without any is settled; one not looked through is not", async () => {
+    const plain = { path: PATH, name: "x.pdf", kind: "pdf", totalPages: 5, stamp: "s1", pages: [], outline: [], links: [], figures: [] };
+    docCache.set(plain as never);
+    expect(await evidenceSettled(PATH)).toBe(false);
+    docCache.set({ ...plain, evidenceComplete: true } as never);
+    expect(await evidenceSettled(PATH)).toBe(true);
   });
 });

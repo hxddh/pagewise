@@ -13,9 +13,9 @@
  *
  * With `--gate N` the last build named fails when any time is more than N%
  * above the first one's and more than `NOISE_MS` above it, and still is when its
- * document is timed again over `AGAIN` times the runs (51.0). Nine runs of one
- * build against itself crossed 15% one time in seven, on the newest message of a
- * long conversation: it shows before or after the page's own first paint.
+ * document is timed again over `AGAIN` times the runs (51.0). `newest` is when the
+ * newest message and the page's picture are both there (52.0): the message alone
+ * comes before that first paint or after it, and its median jumped between the two.
  */
 import { chromium } from "playwright";
 import { existsSync, readFileSync, writeFileSync } from "node:fs";
@@ -83,7 +83,7 @@ async function timeOpen(page, wantTurns) {
           picture: drawn,
           // The first page's own: 47.1 lit page 2's over a blank canvas while page 1 was still being drawn.
           text: () => !!document.querySelector(".pdf-page-slot")?.querySelector(".pdf-text-layer-active"),
-          ...(turns ? { newest: () => document.querySelectorAll(".message").length > 0, turns: () => document.querySelectorAll(".message").length >= turns } : {}),
+          ...(turns ? { newest: () => document.querySelectorAll(".message").length > 0 && drawn(), turns: () => document.querySelectorAll(".message").length >= turns } : {}),
         };
         const found = {};
         const button = [...document.querySelectorAll("button")].find((b) => /open document/i.test(b.getAttribute("aria-label") ?? b.textContent ?? ""));

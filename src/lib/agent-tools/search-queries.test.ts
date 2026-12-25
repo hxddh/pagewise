@@ -19,4 +19,14 @@ describe("search queries[]", () => {
     const out = await t.search.execute({ queries: ["indemnify", "hold harmless"] }, options);
     expect(out.hits.map((h: any) => h.page)).toContain(18);
   });
+
+  it("says so when the words are in a language the document is not (52.0)", async () => {
+    loadDoc(Array.from({ length: 5 }, (_, i) => ({ page: i + 1, text: `Clause ${i + 1}. The Supplier shall pay a penalty for each day of late delivery under this clause.` })));
+    const t = createDocumentTools(newReadBudget()) as any;
+    const none = await t.search.execute({ query: "逾期违约金" }, options);
+    expect(none.hits).toEqual([]);
+    expect(t.search.toModelOutput({ output: none }).value).toContain("The document is in English");
+    expect((await t.search.execute({ query: "warranty" }, options)).hint).toBeUndefined();
+    expect((await t.search.execute({ queries: ["逾期违约金", "penalty"] }, options)).hint).toBeUndefined();
+  });
 });

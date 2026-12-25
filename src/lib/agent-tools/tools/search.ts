@@ -17,6 +17,7 @@ import { listRecord } from "../../agent-record-context";
 import { cachedPlacement } from "../../finding-anchor-cache";
 import { placeFinding } from "../../finding-anchors";
 import { searchChecklists } from "../checklists";
+import { otherLanguage, otherLanguageHint } from "../../query-language";
 
 /**
  * Definition hits a search without an explicit `in: ["definition"]` returns at
@@ -235,9 +236,14 @@ export function createSearchTool(
           const unindexedPages = pages
             .filter((p) => p.text.trim().length < MIN_INDEX_CHARS)
             .map((p) => p.page);
+          // Nothing found, in a language the document is not in (52.0).
+          const found = perTerm.some((list) => list.length > 0);
+          const languages = found ? [] : terms.map((term) => otherLanguage(term, allPages));
+          const language = languages.length > 0 && languages.every(Boolean) ? languages[0]! : null;
           const result = {
             hits,
             truncated,
+            ...(language ? { hint: otherLanguageHint(language) } : {}),
             ...(unindexedPages.length > 0
               ? {
                   unindexedPageCount: unindexedPages.length,

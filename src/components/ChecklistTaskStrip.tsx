@@ -47,7 +47,7 @@ export function ChecklistTaskStrip({
   // dependency the compiler could not see, and kept it off this component.
   const findings = useSyncExternalStore(subscribeFindings, () => activeFindingsSnapshot(path));
   const progress = task ? checklistProgress(task, findings, stamp) : null;
-  if (!task || !progress) return null;
+  if (!task || !progress || (task.restored && progress.open === 0)) return null;
   const covered = pagesCovered(pagesRead(task));
   const recorded = progress.total - progress.open;
   const open = progress.items.filter((i) => i.state === "open");

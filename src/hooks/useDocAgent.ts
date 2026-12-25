@@ -6,7 +6,7 @@ import { takeCitationMoves } from "../lib/citation-fixes";
 import { useChat } from "@ai-sdk/react";
 import type { ChatStatus } from "ai";
 import { beginAgentMessage, rollbackAgentMessage, type AgentMessageContext } from "../lib/agent-view-context";
-import { clearRunReaderSelection } from "../lib/active-selection";
+import { clearRunReaderSelection, setRunReaderSelection } from "../lib/active-selection";
 import type { createDocAgent } from "../lib/agent";
 import { liveActivity } from "../lib/tool-steps-summary";
 import { formatAgentError } from "../lib/llm-errors";
@@ -17,7 +17,7 @@ import {
   stripStaleScreenshotParts,
   stripUserFileParts,
 } from "../lib/messages-utils";
-import { getPageWiseMetadata, type PageWiseUIMessage } from "../lib/message-metadata";
+import { getPageWiseMetadata, type AskedAt, type PageWiseUIMessage } from "../lib/message-metadata";
 import { PagewiseChatTransport } from "../lib/pagewise-chat-transport";
 import { clearAgentRunAbortSignal, consumeRunTimedOut } from "../lib/agent-abort";
 import {
@@ -141,6 +141,10 @@ function createTransport(
     resolveImagesAllowed: async () => {
       const { ensureRole } = await import("../model/roles");
       return (await ensureRole("assistant"))?.capabilities.vision === true;
+    },
+    resolveContextTokens: async () => {
+      const { ensureRole } = await import("../model/roles");
+      return (await ensureRole("assistant"))?.capabilities.contextTokens;
     },
   });
 }
@@ -481,11 +485,19 @@ export function useDocAgent(chatId: string | null = null) {
         totalPages: opts.totalPages,
         userText: text,
       };
+      // Asked again: about the words it was first asked about, unless others are selected now (52.0).
+      const askedFirst = messageId ? getPageWiseMetadata((before ?? []).find((m) => m.id === messageId) ?? ({} as PageWiseUIMessage))?.asked : undefined;
       pendingSendContextRef.current = ctx;
       // A new question goes first: a local model answers one request at a time.
       readAgainAbortRef.current?.abort();
       askedOfRef.current = { path: opts.path, totalPages: opts.totalPages };
       beginAgentMessage(ctx);
+      if (!ctx.selection && askedFirst?.selection) {
+        ctx.selection = { ...askedFirst.selection, path: opts.path };
+        setRunReaderSelection(ctx.selection);
+      }
+      const { path: _path, ...selection } = ctx.selection ?? { path: "" };
+      const asked = { page: ctx.viewingPage, ...("kind" in selection ? { selection } : {}) } as AskedAt;
       streamAgentGenRef.current = agentGenRef.current;
 
       try {
@@ -498,7 +510,7 @@ export function useDocAgent(chatId: string | null = null) {
         timedOutRef.current = false;
         opts.onAsked?.();
         // `sendMessage` reports a failure through the chat's error, not by throwing.
-        await chat.sendMessage({ text, messageId });
+        await chat.sendMessage({ text, messageId, metadata: { asked } });
         const failed = readSendError();
         if (failed) throw failed;
         return !(before && putBack(before, timedOutRef.current));
@@ -562,7 +574,8 @@ export function useDocAgent(chatId: string | null = null) {
       const said = steeringSaidAfter(messagesRef.current, lastUser.id);
       const text = said.length > 0 ? [asked, ...said].join("\n\n") : asked;
 
-      const sendOpts: SendDocumentMessageOptions = { ...opts, text };
+      // The page it was asked on, not the one read since: "this page" is that one (52.0).
+      const sendOpts: SendDocumentMessageOptions = { ...opts, viewingPage: getPageWiseMetadata(lastUser)?.asked?.page ?? opts.viewingPage, text };
       const before = messagesRef.current;
 
       const sendGen = sendGenRef.current;
