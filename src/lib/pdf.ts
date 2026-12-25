@@ -1125,7 +1125,9 @@ async function renderWithFallback(
   const task = page.render(workerRenderingFailed ? { ...params, canvasContext: ctx } : params);
   onStart(task);
   try {
+    mark("js:render-called");
     await task.promise;
+    mark("js:render-done");
   } catch (e) {
     if (isRenderCancelled(e) || workerRenderingFailed || !task.isWorkerRendering) throw e;
     workerRenderingFailed = true;
@@ -1161,6 +1163,7 @@ async function paintPage(
   isStale?: () => boolean,
   path?: string,
 ): Promise<PaintResult> {
+  mark("js:paint-start");
   const base = page.getViewport({ scale });
   const outputScale = cappedOutputScale(base.width, base.height, getOutputScale(quality));
   const renderScale = scale * outputScale;
@@ -1205,11 +1208,13 @@ async function paintPage(
   }
 
   const ctx = targetCanvas.getContext("2d", { alpha: false });
+  mark("js:context-in");
   if (!ctx) throw new Error("Canvas not supported");
 
   ctx.setTransform(1, 0, 0, 1, 0, 0);
   ctx.imageSmoothingEnabled = false;
   ctx.clearRect(0, 0, pixelWidth, pixelHeight);
+  mark("js:cleared");
 
   countEvent("raster");
   let task: RenderTask | null = null;

@@ -21,7 +21,7 @@ async function once(name, { visible, direct, look, sample, noengine }) {
   const start = Date.now();
   if (mac && !direct) spawn("open", ["-a", app, ...Object.entries(env).flatMap(([k, v]) => ["--env", `${k}=${v}`]), pdf], { stdio: "ignore" });
   else spawn(binary, [pdf], { env: { ...process.env, ...env }, stdio: "ignore" });
-  if (sample) spawn("bash", ["-c", "sleep 0.6; for p in $(pgrep pagewise) $(pgrep -n com.apple.WebKit.WebContent) $(pgrep -n com.apple.WebKit.GPU); do sample $p 5 1 -file shots/sample-$p.txt & done; ps -Ao pid,pcpu,etime,comm | sort -k2 -nr | head -15 > shots/ps.txt; wait"], { stdio: "ignore" });
+  if (sample) spawn("bash", ["-c", `sleep ${sample}; for n in WebContent GPU; do p=$(pgrep -n com.apple.WebKit.$n); sample $p 2 1 -file shots/${name}-$n.txt & done; wait`], { stdio: "ignore" });
   let text = "";
   while (Date.now() - start < 30000 && !/^report /m.test(text)) {
     if (look) { execFileSync("screencapture", ["-x", "shots/look.png"]); await sleep(1000); } else await sleep(200);
@@ -57,11 +57,11 @@ for (let i = 1; i <= runs; i++) {
   all.push(await once(`noengine-visible-${i}`, { noengine: true, visible: true }));
   if (mac && i <= 2) all.push(await once(`direct-${i}`, { direct: true }), await once(`looked-${i}`, { look: true }));
 }
-if (mac) all.push(await once("sampled", { sample: true }));
+if (mac) for (const [i, s] of [1.9, 1.9, 3.1, 3.1].entries()) all.push(await once(`sampled-${i}`, { sample: s }));
 const cols = ["rust:main", "rust:setup", "rust:window-built", "js:navigation-origin", "js:first-module", "js:app-mounted", "js:first-frame", "rust:load-Finished", "window", "js:worker-answered", "js:pdfjs-in", "js:switch-start", "js:runtime-in", "js:pdf-open", "js:fast-shell", "js:page-painted", "page"];
 console.log(["run", "engine-ms", ...cols].join("\t"));
 for (const r of all) console.log([r.name, status(r), ...cols.map((c) => at(r, c))].join("\t"));
-for (const r of all.filter((x) => /^(first|hidden-2|visible-2|noengine-2|noengine-visible-2|direct-1)$/.test(x.name))) {
+for (const r of all.filter((x) => /^(first|sampled-\d|hidden-2|visible-2|noengine-2|noengine-visible-2|direct-1)$/.test(x.name))) {
   console.log(`\n== ${r.name}`);
   for (const [k, t] of r.events) console.log(`${t}\t${k}`);
   console.log("gaps over 60 ms on the page's main thread (at, length):", JSON.stringify(r.gaps));

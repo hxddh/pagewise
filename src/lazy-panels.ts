@@ -1,4 +1,5 @@
 import { afterFirstPaint } from "./lib/after-first-paint";
+import { mark } from "./lib/invoke-cmd";
 import { preloadable } from "./lib/preloadable";
 import { loadDocumentRuntime } from "./session/runtime";
 
@@ -8,11 +9,11 @@ import { loadDocumentRuntime } from "./session/runtime";
  * soon as a file is picked). See `preloadable` for why they are not `React.lazy`.
  */
 export const PreviewPane = preloadable(() =>
-  import("./features/preview/PreviewPane").then((m) => m.PreviewPane),
+  import("./features/preview/PreviewPane").then((m) => (mark("js:chunk-preview"), m.PreviewPane)),
 );
-export const ChatPanel = preloadable(() => import("./pages/ChatPanel").then((m) => m.ChatPanel));
+export const ChatPanel = preloadable(() => import("./pages/ChatPanel").then((m) => (mark("js:chunk-chat"), m.ChatPanel)));
 /** The open document's columns and the state only they read (47.0); see `Workspace`. */
-export const Workspace = preloadable(() => import("./components/Workspace").then((m) => m.Workspace));
+export const Workspace = preloadable(() => import("./components/Workspace").then((m) => (mark("js:chunk-workspace"), m.Workspace)));
 
 /**
  * Fetch them, and the document runtime, right after the first frame, so the

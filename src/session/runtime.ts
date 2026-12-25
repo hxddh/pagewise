@@ -7,6 +7,7 @@
  * read synchronously when pages are picked): set before it has loaded, they
  * are applied the moment it does.
  */
+import { mark } from "../lib/invoke-cmd";
 export type DocumentRuntime = typeof import("./document-runtime");
 
 type RuntimePrefs = { autoIndexPages: number; agentScanPages: number; localOcr: boolean };
@@ -25,6 +26,7 @@ export function loadDocumentRuntime(): Promise<DocumentRuntime> {
   loading ??= import("./document-runtime").then(
     (rt) => {
       loaded = rt;
+      mark("js:chunk-runtime");
       if (prefs) apply(rt, prefs);
       return rt;
     },
