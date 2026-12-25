@@ -3,7 +3,7 @@
 import { execFileSync, spawn } from "node:child_process";
 import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join, resolve } from "node:path";
-import { fixturePdf } from "./installed-app.mjs";
+import { decodePng, fixturePdf, markShare } from "./installed-app.mjs";
 const app = resolve(process.argv[2]);
 const runs = Number(process.argv[3] ?? 5);
 const mac = process.platform === "darwin";
@@ -14,57 +14,46 @@ const pdf = resolve("fixture.pdf");
 writeFileSync(pdf, fixturePdf());
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 const running = () => { try { return win ? /pagewise/i.test(execFileSync("tasklist", ["/FI", "IMAGENAME eq pagewise.exe"]).toString()) : (execFileSync("pgrep", ["-f", binary]), true); } catch { return false; } };
-async function once(name, { visible, direct, look, sample, noengine }) {
+/** The middle of the page's magenta block, again and again: when the page is really on the screen. */
+async function once(name, copy) {
   const times = resolve(`shots/${name}.txt`);
   rmSync(times, { force: true });
-  const env = { PAGEWISE_TIMES: times, ...(visible ? { PAGEWISE_VISIBLE: "1" } : {}), ...(noengine ? { PAGEWISE_NO_ENGINE: "1" } : {}) };
+  const env = { PAGEWISE_TIMES: times, PAGEWISE_COPY: copy };
   const start = Date.now();
-  if (mac && !direct) spawn("open", ["-a", app, ...Object.entries(env).flatMap(([k, v]) => ["--env", `${k}=${v}`]), pdf], { stdio: "ignore" });
-  else spawn(binary, [pdf], { env: { ...process.env, ...env }, stdio: "ignore" });
-  if (sample) spawn("bash", ["-c", `sleep ${sample}; for n in WebContent GPU; do p=$(pgrep -n com.apple.WebKit.$n); sample $p 2 1 -file shots/${name}-$n.txt & done; wait`], { stdio: "ignore" });
-  let text = "";
-  while (Date.now() - start < 30000 && !/^report /m.test(text)) {
-    if (look) { execFileSync("screencapture", ["-x", "shots/look.png"]); await sleep(1000); } else await sleep(200);
-    text = existsSync(times) ? readFileSync(times, "utf8") : "";
+  spawn("open", ["-a", app, ...Object.entries(env).flatMap(([k, v]) => ["--env", `${k}=${v}`]), pdf], { stdio: "ignore" });
+  const seen = [];
+  let shownAt = NaN;
+  let firstAt = NaN;
+  while (Date.now() - start < 25000 && (Number.isNaN(shownAt) || Date.now() - shownAt < 1500)) {
+    const from = Date.now() - start;
+    execFileSync("screencapture", ["-x", "-R", "300,400,40,40", "shots/s.png"]);
+    const to = Date.now() - start;
+    const share = markShare(decodePng(readFileSync("shots/s.png")));
+    seen.push([from, to, Number(share.toFixed(2))]);
+    if (share > 0.5 && Number.isNaN(firstAt)) { firstAt = from; shownAt = Date.now(); }
   }
-  await sleep(1500);
-  if (mac) { try { execFileSync("osascript", ["-e", 'quit app "PageWise"'], { stdio: "ignore" }); } catch { /* held until saved */ } }
-  else { try { if (win) execFileSync("taskkill", ["/IM", "pagewise.exe"]); else execFileSync("pkill", ["-f", binary]); } catch { /* gone */ } }
+  await sleep(500);
+  const text = existsSync(times) ? readFileSync(times, "utf8") : "";
+  try { execFileSync("osascript", ["-e", 'quit app "PageWise"'], { stdio: "ignore" }); } catch { /* held until saved */ }
   for (let i = 0; i < 40 && running(); i++) await sleep(250);
-  if (running()) { try { if (win) execFileSync("taskkill", ["/F", "/T", "/IM", "pagewise.exe"]); else execFileSync("pkill", ["-9", "-f", binary]); } catch { /* gone */ } }
+  if (running()) { try { execFileSync("pkill", ["-9", "-f", binary]); } catch { /* gone */ } }
   await sleep(1000);
-  const events = [];
-  let gaps = [];
-  let entries = [];
+  const marks = {};
   for (const line of text.split("\n").filter(Boolean)) {
-    if (line.startsWith("report ")) {
-      const r = JSON.parse(line.slice(7, line.lastIndexOf("}") + 1));
-      events.push(["js:navigation-origin", r.origin], ...r.marks);
-      ({ gaps, entries } = r);
-    } else { const at = line.lastIndexOf(" "); events.push([line.slice(0, at), Number(line.slice(at + 1))]); }
+    if (line.startsWith("report ")) for (const [k, t] of JSON.parse(line.slice(7, line.lastIndexOf("}") + 1)).marks) marks[k] ??= t - start;
+    else { const at = line.lastIndexOf(" "); marks[line.slice(0, at)] ??= Number(line.slice(at + 1)) - start; }
   }
-  events.sort((a, b) => a[1] - b[1]);
-  return { name, start, events: events.map(([k, t]) => [k, t - start]), gaps: gaps.map(([t, d]) => [t - start, d]), entries: entries.map(([n, t, d]) => [n, t - start, d]) };
+  const before = seen.filter((s) => s[0] < firstAt).at(-1);
+  // Gone again after it was there: a page that blinks.
+  const blinks = seen.filter((s) => s[0] > firstAt && s[2] < 0.5).length;
+  return { name, copy, main: marks["rust:main"], called: marks["js:render-called"], done: marks["js:render-done"], said: marks["js:page-painted"], blankUntil: before?.[0], onScreen: firstAt, blinks, seen };
 }
-const status = (r) => Number(r.events.find((e) => e[0].startsWith("ipc:ocr_native_status:"))?.[0].match(/(\d+)ms$/)?.[1] ?? NaN);
-const at = (r, k) => r.events.find((e) => e[0] === k)?.[1] ?? NaN;
-const all = [];
-all.push(await once("first", {}));
-for (let i = 1; i <= runs; i++) {
-  all.push(await once(`hidden-${i}`, {}));
-  all.push(await once(`visible-${i}`, { visible: true }));
-  all.push(await once(`noengine-${i}`, { noengine: true }));
-  all.push(await once(`noengine-visible-${i}`, { noengine: true, visible: true }));
-  if (mac && i <= 2) all.push(await once(`direct-${i}`, { direct: true }), await once(`looked-${i}`, { look: true }));
-}
-if (mac) for (const [i, s] of [].entries()) all.push(await once(`sampled-${i}`, { sample: s }));
-const cols = ["rust:main", "rust:setup", "rust:window-built", "js:navigation-origin", "js:first-module", "js:app-mounted", "js:first-frame", "rust:load-Finished", "window", "js:worker-answered", "js:pdfjs-in", "js:switch-start", "js:runtime-in", "js:pdf-open", "js:fast-shell", "js:paint-start", "js:cleared", "js:render-done", "js:page-painted", "page"];
-console.log(["run", "engine-ms", ...cols].join("\t"));
-for (const r of all) console.log([r.name, status(r), ...cols.map((c) => at(r, c))].join("\t"));
-for (const r of all.filter((x) => /^(first|sampled-\d|hidden-2|visible-2|noengine-2|noengine-visible-2|direct-1)$/.test(x.name))) {
-  console.log(`\n== ${r.name}`);
-  for (const [k, t] of r.events) console.log(`${t}\t${k}`);
-  console.log("gaps over 60 ms on the page's main thread (at, length):", JSON.stringify(r.gaps));
-  console.log("files (at, took):", JSON.stringify(r.entries));
-}
+const all = [await once("first", "after")];
+const kinds = ["before", "after", "none"];
+for (let i = 0; i < runs; i++) for (let k = 0; k < 3; k++) all.push(await once(`${kinds[(i + k) % 3]}-${i}`, kinds[(i + k) % 3]));
+const cols = ["main", "called", "done", "said", "blankUntil", "onScreen", "blinks"];
+console.log(["run", ...cols, "shown-after-main", "shown-after-render-done"].join("\t"));
+for (const r of all) console.log([r.name, ...cols.map((c) => r[c]), r.onScreen - r.main, r.onScreen - r.done].join("\t"));
+const median = (l) => l.sort((a, b) => a - b)[Math.floor(l.length / 2)];
+for (const k of kinds) { const rs = all.slice(1).filter((r) => r.copy === k); console.log("MEDIAN", k, "on screen after main:", median(rs.map((r) => r.onScreen - r.main)), "after render-done:", median(rs.map((r) => r.onScreen - r.done)), "said after main:", median(rs.map((r) => r.said - r.main))); }
 writeFileSync("shots/probe.json", JSON.stringify(all));

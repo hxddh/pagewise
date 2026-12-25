@@ -39,7 +39,7 @@ jobs:
           sw_vers; sysctl -n hw.ncpu hw.memsize machdep.cpu.brand_string
           sleep 20; uptime
           cp -R src-tauri/target/release/bundle/macos/PageWise.app /Applications/
-          node scripts/probe-start.mjs /Applications/PageWise.app 5
+          node scripts/probe-start.mjs /Applications/PageWise.app 9
           uptime
       - name: Measure (Windows)
         if: runner.os == 'Windows'

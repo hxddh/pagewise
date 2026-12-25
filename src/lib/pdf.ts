@@ -1423,7 +1423,10 @@ async function renderAndCache(
 
     const key = cacheKey(path, pageNumber, scaleKey, quality);
     const keep = () => keepRaster(key, canvas, paint, quality);
-    if (canvas.isConnected) {
+    const probe = (globalThis as { __PROBE_COPY?: string }).__PROBE_COPY;
+    if (probe === "none" && canvas.isConnected) {
+      // PROBE: no copy at all.
+    } else if (canvas.isConnected && probe !== "before") {
       // On the screen: shown first, copied for the cache after (53.0).
       const generation = canvasGenerations.get(canvas);
       afterShown(() => {

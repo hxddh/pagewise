@@ -1472,6 +1472,10 @@ fn create_main_window<R: tauri::Runtime>(app: &tauri::AppHandle<R>) -> tauri::Re
     // yet, and everything else waited behind that; elsewhere it is an empty
     // window less. A page that never loads must not leave an app without a
     // window, so it is shown after `SHOW_ANYWAY` whatever happens.
+    let builder = builder.initialization_script(format!(
+        "window.__PROBE_COPY = {:?};",
+        std::env::var("PAGEWISE_COPY").unwrap_or_default()
+    ));
     let window = builder
         .visible(std::env::var_os("PAGEWISE_VISIBLE").is_some())
         .on_page_load(|window, payload| {
