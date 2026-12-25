@@ -1500,16 +1500,22 @@ export async function getPdfAnnotations(
   maxPages = ANNOTATION_PAGE_LIMIT,
   signal?: AbortSignal,
 ): Promise<DocAnnotation[] & { complete?: boolean }> {
-  if (totalPages <= 0 || totalPages > maxPages || signal?.aborted) return [];
+  if (totalPages <= 0 || signal?.aborted) return [];
+  // The limits are for other people's notes. What our own export wrote is the reader's work, or a colleague's:
+  // it is all read back, however long the document (52.0: past 400 pages or four seconds it was never seen).
+  const ownInside = () => invokeCmd<boolean>("has_evidence_cmd", { path }).then((v) => v === true, () => false);
+  let whole = false;
+  if (totalPages > maxPages) {
+    if (!(await ownInside())) return [];
+    whole = true;
+  }
   const startEpoch = getPathEpoch(path);
   if (!pdfDocCache.has(path)) await getPdfDocument(path).catch(() => undefined);
   const openedAt = rangeLoaded.get(path);
   if (openedAt !== undefined) await afterFirstPaint(openedAt);
   const deadline = performance.now() + ANNOTATION_SCAN_BUDGET_MS;
-  const aborted = () =>
-    Boolean(signal?.aborted) ||
-    getPathEpoch(path) !== startEpoch ||
-    performance.now() >= deadline;
+  const stopped = () => Boolean(signal?.aborted) || getPathEpoch(path) !== startEpoch;
+  const aborted = () => stopped() || (!whole && performance.now() >= deadline);
 
   try {
     const doc = await getPdfDocument(path);
@@ -1519,19 +1525,19 @@ export async function getPdfAnnotations(
     // notes' allowance, and a scan cut short by its budget restores nothing (v32, Codex on #208).
     let notes = 0;
     for (let start = 1; start <= totalPages; start += ANNOTATION_BATCH_SIZE) {
-      if (aborted()) break;
-      if (start > 1) {
-        await new Promise<void>((r) => setTimeout(r, 0));
-        if (aborted()) break;
+      if (start > 1) await new Promise<void>((r) => setTimeout(r, 0));
+      if (aborted()) {
+        if (stopped() || !(await ownInside())) break;
+        whole = true;
       }
       const end = Math.min(totalPages, start + ANNOTATION_BATCH_SIZE - 1);
       const pages = Array.from({ length: end - start + 1 }, (_, i) => start + i);
       const batch = await Promise.all(
         pages.map(async (p) => {
-          if (aborted()) return [] as DocAnnotation[];
+          if (stopped()) return [] as DocAnnotation[];
           const page = await doc.getPage(p);
           try {
-            if (aborted()) return [] as DocAnnotation[];
+            if (stopped()) return [] as DocAnnotation[];
             const raw = await page.getAnnotations();
             return readableAnnotations(raw, p, { includePageWise: true });
           } finally {

@@ -63,23 +63,9 @@ const STORE_PATH = "pagewise-v3-chats.json";
  */
 const IDENTITY_INDEX_KEY = "pagewise:identity-index";
 
-/**
- * Path → when its chat was last saved (16.0). The store's `keys()` has no
- * order — the plugin keeps a hash map — so pruning "the oldest" needs its own
- * record of age (B8).
- */
+/** Path → when its chat was last saved: kept from 16.0 to 51.0, to drop the oldest by. */
 const SAVED_AT_KEY = "pagewise:saved-at";
 const RESERVED_KEYS = new Set([IDENTITY_INDEX_KEY, SAVED_AT_KEY]);
-
-async function readSavedAt(store: StoreHandle): Promise<Record<string, number>> {
-  const raw = await store.get<unknown>(SAVED_AT_KEY);
-  if (!raw || typeof raw !== "object" || Array.isArray(raw)) return {};
-  const out: Record<string, number> = {};
-  for (const [k, v] of Object.entries(raw as Record<string, unknown>)) {
-    if (typeof v === "number" && Number.isFinite(v)) out[k] = v;
-  }
-  return out;
-}
 
 function chatKey(path: string): string {
   return path;
@@ -123,12 +109,6 @@ export async function loadChat(path: string, identity?: string): Promise<UIMessa
             found = moved;
             await store.set(chatKey(path), moved);
             await store.delete(chatKey(oldPath));
-            // Its age moves with it: a chat with no saved-at sorts oldest of
-            // all, and was the first the prune dropped (v47 review).
-            const savedAt = await readSavedAt(store);
-            savedAt[chatKey(path)] = savedAt[chatKey(oldPath)] ?? Date.now();
-            delete savedAt[chatKey(oldPath)];
-            await store.set(SAVED_AT_KEY, savedAt);
             await store.set(IDENTITY_INDEX_KEY, { ...index, [identity]: path });
             await store.save();
           }
@@ -166,7 +146,6 @@ function writeChat(path: string, messages: UIMessage[], identity?: string): Prom
     const prepared = prepareMessagesForPersist(messages);
     await writeStoreFile(chatFileName(sidecar), JSON.stringify(prepared));
     await store.set(chatKey(path), { sidecar });
-    await store.set(SAVED_AT_KEY, { ...(await readSavedAt(store)), [chatKey(path)]: Date.now() });
     if (identity) {
       const index = await readIdentityIndex(store);
       if (index[identity] !== path) {
@@ -192,9 +171,6 @@ function removeChat(path: string): Promise<void> {
     const store = await runtime.store();
     const existing = await store.get<unknown>(chatKey(path));
     await store.delete(chatKey(path));
-    const savedAt = await readSavedAt(store);
-    delete savedAt[chatKey(path)];
-    await store.set(SAVED_AT_KEY, savedAt);
     await store.save();
     if (isSidecarRef(existing)) {
       await deleteStoreFiles([chatFileName(existing.sidecar)]).catch(() => {});
@@ -203,55 +179,18 @@ function removeChat(path: string): Promise<void> {
 }
 
 /**
- * Bound the chat store's growth WITHOUT deleting history for a document the
- * user might reopen. The store keys chats by absolute path and never evicts, so
- * over months it would accumulate every chat ever opened. But the recent-files
- * list is capped at 10, so pruning everything outside it (the pre-v3.5.15
- * behavior) deleted the chat of the 11th-most-recent document — real history
- * loss for anyone who opens more than a handful of files.
+ * Delete the chat files nothing names any more, left behind by an interrupted
+ * write. Best-effort: a failure must never block startup.
  *
- * Instead: always keep chats for the current recents, and only trim when the
- * store exceeds a generous cap, dropping the oldest NON-recent keys until it
- * fits. A user must open more than `maxChats` distinct documents before any
- * non-recent chat is dropped. Best-effort — a failure must never block startup.
+ * Conversations themselves are never dropped (52.0). Past the hundredth the
+ * oldest was deleted without a word, from the days when every chat sat in one
+ * file that each save rewrote; each has had a file of its own since 40.0.
  */
-const MAX_STORED_CHATS = 100;
-
-export async function pruneOrphanedChats(
-  keepPaths: string[],
-  maxChats = MAX_STORED_CHATS,
-): Promise<void> {
+export async function sweepChatFiles(): Promise<void> {
   try {
     await runtime.withStoreLock(async () => {
       const store = await runtime.store();
-      const keys = (await store.keys()).filter((k) => !RESERVED_KEYS.has(k));
-      if (keys.length > maxChats) {
-        const keep = new Set(keepPaths.map(chatKey));
-        // Oldest save first; a chat saved before 16.0 recorded ages counts as
-        // oldest of all. Drop those outside the recents until under the cap.
-        const savedAt = await readSavedAt(store);
-        const recorded = Object.keys(savedAt).length > 0;
-        const droppable = keys
-          .filter((k) => !keep.has(k))
-          .sort((a, b) => (savedAt[a] ?? 0) - (savedAt[b] ?? 0));
-        const dropCount = Math.min(droppable.length, keys.length - maxChats);
-        if (dropCount > 0) {
-          const droppedSidecars: string[] = [];
-          for (const k of droppable.slice(0, dropCount)) {
-            const val = await store.get<unknown>(k);
-            if (isSidecarRef(val)) droppedSidecars.push(chatFileName(val.sidecar));
-            await store.delete(k);
-            delete savedAt[k];
-          }
-          if (recorded) await store.set(SAVED_AT_KEY, savedAt);
-          await store.save();
-          if (droppedSidecars.length > 0) {
-            await deleteStoreFiles(droppedSidecars).catch(() => {});
-          }
-        }
-      }
-      // Sweep any unreferenced sidecar files left behind by interrupted writes,
-      // while protecting every sidecar still named by an index backup (40.0).
+      // A sidecar an index backup still names is kept too (40.0).
       const liveKeys = (await store.keys()).filter((k) => !RESERVED_KEYS.has(k));
       const referenced = new Set<string>();
       for (const k of liveKeys) {

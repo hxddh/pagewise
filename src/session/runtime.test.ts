@@ -5,7 +5,7 @@ vi.mock("./document-runtime", () => ({
   setAutoIndexCap: (n: number) => calls.push(`auto:${n}`),
   setAgentScanCap: (n: number) => calls.push(`agent:${n}`),
   configureOcr: (o: { enabled: boolean }) => calls.push(`ocr:${o.enabled}`),
-  pruneOrphanedChats: async (keep: string[]) => void calls.push(`prune:${keep.join(",")}`),
+  sweepChatFiles: async () => void calls.push("sweep"),
 }));
 
 describe("document runtime (47.0)", () => {
@@ -37,18 +37,18 @@ describe("document runtime (47.0)", () => {
     expect(calls).toEqual(["auto:5", "agent:6", "ocr:false"]);
   });
 
-  it("prunes old chats only once the app is idle, not as the recents are checked (47.1.0, review §3.1-8)", async () => {
+  it("sweeps chat files only once the app is idle, not as the recents are checked (47.1.0, review §3.1-8)", async () => {
     const idle: Array<() => void> = [];
     vi.stubGlobal("requestIdleCallback", (cb: () => void) => idle.push(cb));
     try {
-      const { documentRuntime, pruneChatsWhenIdle } = await import("./runtime");
-      pruneChatsWhenIdle(["/a.pdf", "/b.pdf"]);
+      const { documentRuntime, sweepChatsWhenIdle } = await import("./runtime");
+      sweepChatsWhenIdle();
       await new Promise((r) => setTimeout(r, 0));
       // The runtime chunk is not fetched at boot.
       expect(documentRuntime()).toBeNull();
       expect(calls).toEqual([]);
       idle.forEach((cb) => cb());
-      await vi.waitFor(() => expect(calls).toEqual(["prune:/a.pdf,/b.pdf"]));
+      await vi.waitFor(() => expect(calls).toEqual(["sweep"]));
     } finally {
       vi.unstubAllGlobals();
     }

@@ -119,6 +119,8 @@ export interface LoadedDocument {
   annotations?: DocAnnotation[];
   /** PageWise's own annotations in an exported "PDF with evidence", restored as marks (v32). */
   evidence?: DocAnnotation[];
+  /** Every page was looked at for them, so `evidence` is all there is, or there is none (52.0). */
+  evidenceComplete?: true;
   /** Seeded page dimensions (e.g. page 1) so initial mount avoids a scale=1→fit reflow (29.0). */
   initialPageSizes?: Array<{ page: number; size: { width: number; height: number } }>;
   /** True during progressive fast-shell mount while full Rust text extraction is still finishing (29.0). */

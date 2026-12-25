@@ -501,6 +501,14 @@ export function marksLoaded(path: string): boolean {
  * Bring marks back in one write, outside Undo: the reader's own work restored from an exported
  * "PDF with evidence" (v32), not an edit they made here.
  */
+/** These marks still sit where they were drawn, though the file has changed around them: they take its stamp (52.0). */
+export function confirmMarks(path: string, ids: ReadonlySet<string>, stamp: string): void {
+  const identity = openIdentity.get(path);
+  const moved = (m: Mark) => ids.has(m.id) && m.stamp !== stamp;
+  if (!stamp || !getMarks(path).some(moved)) return;
+  mutate(path, getMarks(path).map((m) => (moved(m) ? { ...m, stamp, ...(identity ? { identity } : {}) } : m)));
+}
+
 export function importMarks(path: string, inputs: NewMark[]): number {
   const existing = getMarks(path);
   const usable = inputs.filter((m) => m.rects.length > 0);

@@ -47,20 +47,20 @@ export function setRuntimePrefs(next: RuntimePrefs): void {
   if (loaded) apply(loaded, next);
 }
 
-/** How long the prune below waits for an idle moment at most. */
-const PRUNE_IDLE_TIMEOUT_MS = 3_000;
+/** How long the sweep below waits for an idle moment at most. */
+const SWEEP_IDLE_TIMEOUT_MS = 3_000;
 
 /**
- * Forget the chats of documents no longer in the recents (`pruneOrphanedChats`),
+ * Delete chat files an interrupted write left behind (`sweepChatFiles`),
  * once the app is idle (47.1.0). It lives in the runtime chunk, and asking for
  * it as soon as the recents were checked fetched that chunk — pdf.js, the
  * stores, OCR — in the welcome screen's first second, undoing the cold-boot split.
  */
-export function pruneChatsWhenIdle(keepPaths: readonly string[]): void {
-  const run = () => void loadDocumentRuntime().then((rt) => rt.pruneOrphanedChats([...keepPaths]), () => {});
+export function sweepChatsWhenIdle(): void {
+  const run = () => void loadDocumentRuntime().then((rt) => rt.sweepChatFiles(), () => {});
   if (typeof globalThis.requestIdleCallback === "function") {
-    globalThis.requestIdleCallback(run, { timeout: PRUNE_IDLE_TIMEOUT_MS });
+    globalThis.requestIdleCallback(run, { timeout: SWEEP_IDLE_TIMEOUT_MS });
   } else {
-    globalThis.setTimeout(run, PRUNE_IDLE_TIMEOUT_MS);
+    globalThis.setTimeout(run, SWEEP_IDLE_TIMEOUT_MS);
   }
 }

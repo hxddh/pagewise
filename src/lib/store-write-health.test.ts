@@ -91,6 +91,7 @@ describe("conversation saves (24.0)", () => {
   });
 
   it("a clear that lands after a failed save clears the indicator, and a failing one says so", async () => {
+    await saveChat(PATH, messages);
     disk.failWrites();
     await expect(saveChat(PATH, messages)).rejects.toThrow();
     await expect(clearChat(PATH)).rejects.toThrow();

@@ -23,7 +23,7 @@ import { invokeCmd } from "../lib/invoke-cmd";
 import type { AnnotationLabels } from "../lib/export-annotated";
 import { flushChat } from "./flush-chat";
 import type { DocumentScope } from "../lib/document-scope";
-import { documentRuntime, loadDocumentRuntime, pruneChatsWhenIdle, type DocumentRuntime } from "./runtime";
+import { documentRuntime, loadDocumentRuntime, sweepChatsWhenIdle, type DocumentRuntime } from "./runtime";
 import type { DocAgent } from "../hooks/useDocAgent";
 import { useLazyDocAgent } from "./useLazyDocAgent";
 import { useConnectionStatus } from "../hooks/useConnectionStatus";
@@ -41,8 +41,6 @@ import { flushBeforeExit, registerExitFlush } from "../lib/exit-flush";
 
 /** How long closing waits for the stores to save (it was 750 ms; v25 B-07). */
 const CLOSE_FLUSH_MS = 3_000;
-/** A second close within this long quits even with work not saved. */
-const CLOSE_AGAIN_MS = 10_000;
 
 const EXPORT_CHECK_WAIT_MS = 4000;
 
@@ -68,6 +66,8 @@ export interface Workbench {
     };
     dragging: boolean;
   };
+  /** Closing the window with work that could not be saved. */
+  closeUnsaved: { asking: boolean; stay: () => void; close: () => void };
   library: {
     recentFiles: RecentFile[];
     openFileDialog: () => void;
@@ -181,9 +181,9 @@ export function useWorkbench(): Workbench {
   const pendingExternalStampRef = useRef<{ path: string; stamp: string } | null>(null);
   const loadAbortRef = useRef<AbortController | null>(null);
   /** When a close was refused because work was not saved (v25 B-07). */
-  const closeWarnedAtRef = useRef(0);
-  const closeToastRef = useRef<() => void>(() => {});
-  closeToastRef.current = () => showToast(t("toast.closeUnsaved"), "error");
+  // The window was asked to close and some work could not be saved: the reader says which (52.0).
+  const [closeUnsaved, setCloseUnsaved] = useState(false);
+  const closeAskedRef = useRef(false);
   const updateToastRef = useRef<() => void>(() => {});
   updateToastRef.current = () => showToast(t("toast.updateUnsaved"), "error");
   /** Encrypted PDFs the reader unlocked this session: their exports are not encrypted (v31 R-14). */
@@ -211,7 +211,7 @@ export function useWorkbench(): Workbench {
         const kept = await reconcileRecentFiles(statusMap);
         setRecentFiles(kept);
         // Not now: it needs the runtime chunk, which the cold boot leaves for idle time (47.1.0).
-        pruneChatsWhenIdle(kept.map((f) => f.path));
+        sweepChatsWhenIdle();
       })
       .catch(() => {});
   }, []);
@@ -309,14 +309,15 @@ export function useWorkbench(): Workbench {
       const win = getCurrentWindow();
       const fn = await win.onCloseRequested(async (event) => {
         event.preventDefault();
+        // First of all: a page that has hung cannot say this, and is closed without it (`CloseAsked`, lib.rs).
+        void invokeCmd("close_heard_cmd").catch(() => {});
         const saved = await flushBeforeExit("close");
-        // Writes still failing ("Not saved" in the header): the first close
-        // says so and stays open; a second within a few seconds closes
-        // (v25 B-07, checked in v31). There used to be no warning at all.
-        const now = Date.now();
-        if (!saved && now - closeWarnedAtRef.current > CLOSE_AGAIN_MS) {
-          closeWarnedAtRef.current = now;
-          closeToastRef.current();
+        // Writes still failing ("Not saved" in the header): a question that stays until it is answered.
+        // It was a message gone after three seconds, about a second close that had to come within ten.
+        // Closing again while it is up is an answer too.
+        if (!saved && !closeAskedRef.current) {
+          closeAskedRef.current = true;
+          setCloseUnsaved(true);
           return;
         }
         await win.destroy();
@@ -1101,6 +1102,9 @@ export function useWorkbench(): Workbench {
         ]),
         import("../lib/export-annotated"),
       ]);
+      // What a colleague wrote on this copy is marks here before a new copy replaces it, or stays in that copy (52.0).
+      if (!(await rt.evidenceSettled(doc.path))) await rt.restoreEvidence(doc.path);
+      const keepEarlier = !(await rt.evidenceSettled(doc.path));
       const entries = rt.trustedFindings(doc.path);
       const annotations = await evidenceAnnotations(doc.path, snapshotStamp, entries, rt.getMarks(doc.path), labels);
       if (annotations.length === 0) {
@@ -1114,6 +1118,7 @@ export function useWorkbench(): Workbench {
         name,
         t("dialog.pdfFilter"),
         snapshotStamp,
+        keepEarlier,
       );
       if (written === null) return "cancelled";
       const unencrypted = unlockedPathsRef.current.has(doc.path);
@@ -1184,5 +1189,13 @@ export function useWorkbench(): Workbench {
       },
     },
     agentHost,
+    closeUnsaved: {
+      asking: closeUnsaved,
+      stay: () => {
+        closeAskedRef.current = false;
+        setCloseUnsaved(false);
+      },
+      close: () => void getCurrentWindow().destroy(),
+    },
   };
 }

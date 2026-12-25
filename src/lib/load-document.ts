@@ -225,22 +225,28 @@ export async function loadDocument(
         pageLabels: rawLabels ?? undefined,
         annotations,
         ...(evidence.length > 0 ? { evidence } : {}),
+        ...(scanned.complete ? { evidenceComplete: true as const } : {}),
         ...(fastPdf.seededSizes.length > 0 ? { initialPageSizes: fastPdf.seededSizes } : {}),
       };
 
       if (options?.deferAnnotations) {
         void getPdfAnnotations(path, model.page_count, undefined, signal)
           .then((loadedNotes) => {
-            if (signal?.aborted || loadedNotes.length === 0) return;
+            if (signal?.aborted || !(loadedNotes.complete || loadedNotes.length > 0)) return;
             const current = docCache.get(path);
             const evidence = loadedNotes.complete ? loadedNotes.filter((a) => a.pagewise) : [];
             // Not committed yet (a switch still staging it): its evidence waits for the commit (Codex on #208).
-            if (!current) return stageEvidence(path, stamp, evidence);
+            if (!current) return stageEvidence(path, stamp, evidence, loadedNotes.complete);
             if (current.stamp !== stamp) return;
+            if (loadedNotes.length === 0) {
+              docCache.set({ ...current, evidenceComplete: true });
+              return;
+            }
             docCache.set({
               ...current,
               annotations: loadedNotes.filter((a) => !a.pagewise),
               ...(evidence.length > 0 ? { evidence } : {}),
+              ...(loadedNotes.complete ? { evidenceComplete: true as const } : {}),
             });
             void restoreEvidence(path);
             // Re-check citations now that external PDF markup (e.g. /StrikeOut) landed.

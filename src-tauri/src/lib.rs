@@ -54,6 +54,13 @@ fn ensure_allowed(allowed: &AllowedPaths, path: &str) -> Result<PathBuf, String>
     Ok(canon)
 }
 
+/// `ensure_allowed` for reading on in the open document: one renamed or moved
+/// since is read from the snapshot it was opened as (52.0). Until then its
+/// pages went blank one by one as the reader reached them.
+fn ensure_open(allowed: &AllowedPaths, path: &str) -> Result<PathBuf, String> {
+    ensure_allowed(allowed, path).or_else(|e| inspect::held_path(Path::new(path)).ok_or(e))
+}
+
 fn run_blocking_pdf<F, T>(f: F) -> Result<T, String>
 where
     F: FnOnce() -> Result<T, String> + std::panic::UnwindSafe,
@@ -278,6 +285,19 @@ async fn file_identity_cmd(
         .map_err(|e| format!("Task join failed: {e}"))?
 }
 
+/// Whether a PDF carries what an earlier "PDF with evidence" export wrote (`annotate::has_evidence`).
+#[tauri::command]
+async fn has_evidence_cmd(path: String, allowed: State<'_, AllowedPaths>) -> Result<bool, String> {
+    let canon = ensure_allowed(&allowed, &path)?;
+    tauri::async_runtime::spawn_blocking(move || {
+        std::fs::File::open(&canon)
+            .and_then(annotate::has_evidence)
+            .map_err(|e| format!("Failed to read file: {e}"))
+    })
+    .await
+    .map_err(|e| format!("Task join failed: {e}"))?
+}
+
 fn file_identity(path: &std::path::Path) -> Result<String, String> {
     let file = std::fs::File::open(path).map_err(|e| format!("Failed to open file: {e}"))?;
     let meta = file
@@ -458,7 +478,7 @@ async fn page_text_items_cmd(
     expected_stamp: Option<String>,
     allowed: State<'_, AllowedPaths>,
 ) -> Result<Vec<TextItemRect>, String> {
-    let canon = ensure_allowed(&allowed, &path)?;
+    let canon = ensure_open(&allowed, &path)?;
     let canon_str = canon.to_str().ok_or("Invalid path encoding")?.to_string();
     tauri::async_runtime::spawn_blocking(move || {
         run_blocking_pdf(|| {
@@ -776,16 +796,17 @@ async fn ocr_native_page(
     app: tauri::AppHandle,
     ocr: State<'_, NativeOcrState>,
 ) -> Result<ocr_native::OcrPageOut, String> {
-    let canon = ensure_allowed(&allowed, &path)?;
+    let canon = ensure_open(&allowed, &path)?;
     let state = ocr.inner().clone();
     let paths = native_ocr_paths(&app);
     tauri::async_runtime::spawn_blocking(move || {
-        doc_check::check_size(&canon)?;
-        let mut head = [0u8; 1024];
-        let n = File::open(&canon)
-            .and_then(|mut f| f.read(&mut head))
-            .map_err(|e| format!("Failed to read file: {e}"))?;
-        if doc_check::sniff(&head[..n]) == Some(doc_check::DocumentKind::Pdf) {
+        let held = inspect::held_path(&canon).is_some();
+        let kind = if held {
+            doc_check::DocumentKind::Pdf
+        } else {
+            doc_check::check_document(&canon)?
+        };
+        if kind == doc_check::DocumentKind::Pdf {
             let bytes = inspect::cached_pdf_for_stamp(&canon, expected_stamp.as_deref())?;
             let dpi = dpi.clamp(72.0, 400.0);
             with_native_ocr(&state, paths, true, |o| match region {
@@ -826,11 +847,13 @@ async fn ocr_native_pages(
     if pages.len() > 8 {
         return Err("OCR batch too large (max 8 pages)".to_string());
     }
-    let canon = ensure_allowed(&allowed, &path)?;
+    let canon = ensure_open(&allowed, &path)?;
     let state = ocr.inner().clone();
     let paths = native_ocr_paths(&app);
     tauri::async_runtime::spawn_blocking(move || {
-        doc_check::check_size(&canon)?;
+        if inspect::held_path(&canon).is_none() {
+            doc_check::check_size(&canon)?;
+        }
         let bytes = inspect::cached_pdf_for_stamp(&canon, expected_stamp.as_deref())?;
         let dpi = dpi.clamp(72.0, 400.0);
         in_background_chunks(&pages, BACKGROUND_CHUNK_PAGES, |part| {
@@ -852,7 +875,7 @@ async fn extract_region_cmd(
     expected_stamp: Option<String>,
     allowed: State<'_, AllowedPaths>,
 ) -> Result<RegionText, String> {
-    let canon = ensure_allowed(&allowed, &path)?;
+    let canon = ensure_open(&allowed, &path)?;
     let canon_str = canon.to_str().ok_or("Invalid path encoding")?.to_string();
     tauri::async_runtime::spawn_blocking(move || {
         run_blocking_pdf(|| {
@@ -1052,7 +1075,7 @@ async fn read_file_bytes(
     allowed: State<'_, AllowedPaths>,
     cancel: State<'_, FileReadCancel>,
 ) -> Result<u64, String> {
-    let canon = ensure_allowed(&allowed, &path)?;
+    let canon = ensure_open(&allowed, &path)?;
     let cancel_gen = cancel.inner().0.clone();
     let gen_at_start = cancel_gen.load(Ordering::SeqCst);
     tauri::async_runtime::spawn_blocking(move || {
@@ -1116,7 +1139,7 @@ async fn pdf_byte_length(
     expected_stamp: Option<String>,
     allowed: State<'_, AllowedPaths>,
 ) -> Result<u64, String> {
-    let canon = ensure_allowed(&allowed, &path)?;
+    let canon = ensure_open(&allowed, &path)?;
     tauri::async_runtime::spawn_blocking(move || {
         pdf_snapshot(&canon, expected_stamp.as_deref()).map(|b| b.len() as u64)
     })
@@ -1136,7 +1159,7 @@ async fn read_file_range(
     expected_stamp: Option<String>,
     allowed: State<'_, AllowedPaths>,
 ) -> Result<tauri::ipc::Response, String> {
-    let canon = ensure_allowed(&allowed, &path)?;
+    let canon = ensure_open(&allowed, &path)?;
     tauri::async_runtime::spawn_blocking(move || {
         let bytes = pdf_snapshot(&canon, expected_stamp.as_deref())?;
         let range = clamp_range(start, end, bytes.len() as u64)?;
@@ -1153,6 +1176,9 @@ fn file_bytes(
     gen: Option<u64>,
     gen_at_start: u64,
 ) -> Result<FileBytes, String> {
+    if inspect::held_path(canon).is_some() {
+        return inspect::cached_pdf_for_stamp(canon, expected_stamp).map(FileBytes::Shared);
+    }
     doc_check::check_size(canon)?;
     if is_read_cancelled(cancel_gen, gen, gen_at_start) {
         return Err("Read cancelled".to_string());
@@ -1266,9 +1292,10 @@ async fn export_annotated_pdf(
     out_path: String,
     annotations: Vec<annotate::AnnotationIn>,
     expected_stamp: Option<String>,
+    keep_earlier: Option<bool>,
     allowed: State<'_, AllowedPaths>,
 ) -> Result<usize, String> {
-    let source = ensure_allowed(&allowed, &path)?;
+    let source = ensure_open(&allowed, &path)?;
     let (canon_parent, resolved) = write_target(&allowed, &out_path)?;
     tauri::async_runtime::spawn_blocking(move || {
         check_write_leaf(&resolved, &canon_parent)?;
@@ -1281,11 +1308,42 @@ async fn export_annotated_pdf(
                 &resolved,
                 &annotations,
                 expected_stamp.as_deref(),
+                keep_earlier.unwrap_or(false),
             )
         })
     })
     .await
     .map_err(|e| format!("Task join failed: {e}"))?
+}
+
+/// Closing asks the page, which saves first (`useWorkbench`), and a page that
+/// has hung cannot answer: its window could then not be closed at all (52.0).
+/// The page says at once that it has heard; one that has not within
+/// `CLOSE_ANSWER` is closed without it. How long saving then takes is its own.
+#[derive(Default)]
+struct CloseAsked {
+    asked: AtomicU64,
+    heard: AtomicU64,
+}
+
+const CLOSE_ANSWER: std::time::Duration = std::time::Duration::from_secs(5);
+
+impl CloseAsked {
+    fn ask(&self) -> u64 {
+        self.asked.fetch_add(1, Ordering::SeqCst) + 1
+    }
+    fn hear(&self) {
+        self.heard
+            .store(self.asked.load(Ordering::SeqCst), Ordering::SeqCst);
+    }
+    fn unheard(&self, ask: u64) -> bool {
+        self.heard.load(Ordering::SeqCst) < ask
+    }
+}
+
+#[tauri::command]
+fn close_heard_cmd(state: State<'_, CloseAsked>) {
+    state.hear();
 }
 
 /// Where the traffic lights sit over the overlaid title bar (46.0): the close
@@ -1374,16 +1432,124 @@ fn create_main_window<R: tauri::Runtime>(app: &tauri::AppHandle<R>) -> tauri::Re
         .hidden_title(true);
     #[cfg(windows)]
     let builder = builder.browser_accelerator_keys(false);
-    let window = builder.build()?;
+    // Shown once the page has loaded (52.0). WebKitGTK holds the main thread for
+    // half a second at a window's first draw when the page has no frame for it
+    // yet, and everything else waited behind that; elsewhere it is an empty
+    // window less. A page that never loads must not leave an app without a
+    // window, so it is shown after `SHOW_ANYWAY` whatever happens.
+    let window = builder
+        .visible(false)
+        .on_page_load(|window, payload| {
+            if matches!(payload.event(), tauri::webview::PageLoadEvent::Finished) {
+                show_once(&window);
+            }
+        })
+        .build()?;
+    fit_to_screen(&window);
+    let late = window.clone();
+    std::thread::spawn(move || {
+        std::thread::sleep(SHOW_ANYWAY);
+        show_once(&late);
+    });
     #[cfg(target_os = "macos")]
     lights::hold(
         window.ns_window()? as usize,
         TRAFFIC_LIGHTS.0,
         TRAFFIC_LIGHTS.1,
     );
-    #[cfg(not(target_os = "macos"))]
-    let _ = window;
     Ok(())
+}
+
+const SHOW_ANYWAY: std::time::Duration = std::time::Duration::from_secs(3);
+
+/// Show a window that is still hidden. A page loaded again later (a reload in
+/// development) does not bring forward one the reader has put away.
+fn show_once<R: tauri::Runtime>(window: &tauri::WebviewWindow<R>) {
+    static SHOWN: std::sync::Once = std::sync::Once::new();
+    SHOWN.call_once(|| {
+        let _ = window.show();
+        let _ = window.set_focus();
+    });
+}
+
+/// The largest inner size, in physical pixels, that a window with `frame`
+/// around it can have on a screen with `area` free, or None when `inner` fits.
+fn fitted(inner: (u32, u32), frame: (u32, u32), area: (u32, u32)) -> Option<(u32, u32)> {
+    let room = (
+        area.0.saturating_sub(frame.0),
+        area.1.saturating_sub(frame.1),
+    );
+    if room.0 == 0 || room.1 == 0 || (inner.0 <= room.0 && inner.1 <= room.1) {
+        return None;
+    }
+    Some((inner.0.min(room.0), inner.1.min(room.1)))
+}
+
+/// A window no larger than the screen it opens on (52.0): on a 1366×768 laptop,
+/// or at 150% scaling, 1200×800 put the foot of the page and the ask bar under
+/// the taskbar, and the smallest size allowed was itself too tall to bring them back.
+fn fit_to_screen<R: tauri::Runtime>(window: &tauri::WebviewWindow<R>) {
+    let (Ok(Some(monitor)), Ok(inner), Ok(outer)) = (
+        window.current_monitor(),
+        window.inner_size(),
+        window.outer_size(),
+    ) else {
+        return;
+    };
+    if window.is_maximized().unwrap_or(false) || window.is_fullscreen().unwrap_or(false) {
+        return;
+    }
+    let area = monitor.work_area().size;
+    let frame = (
+        outer.width.saturating_sub(inner.width),
+        outer.height.saturating_sub(inner.height),
+    );
+    let Some((width, height)) = fitted(
+        (inner.width, inner.height),
+        frame,
+        (area.width, area.height),
+    ) else {
+        return;
+    };
+    let size = tauri::PhysicalSize::new(width, height);
+    let least = tauri::LogicalSize::new(900.0, 600.0).to_physical::<u32>(monitor.scale_factor());
+    let _ = window.set_min_size(Some(tauri::PhysicalSize::new(
+        least.width.min(width),
+        least.height.min(height),
+    )));
+    let _ = window.set_size(size);
+    let _ = window.set_position(monitor.work_area().position);
+}
+
+#[cfg(test)]
+mod window_tests {
+    use super::{fitted, CloseAsked};
+
+    #[test]
+    fn the_first_window_fits_the_screen_it_opens_on() {
+        // 1200×800 at 125% on 1366×768, 50 px of it the taskbar; at 150% on 1920×1080; and with room.
+        assert_eq!(
+            fitted((1500, 1000), (16, 39), (1366, 718)),
+            Some((1350, 679))
+        );
+        assert_eq!(
+            fitted((1800, 1200), (16, 39), (1920, 1008)),
+            Some((1800, 969))
+        );
+        assert_eq!(fitted((1200, 800), (16, 39), (1920, 1032)), None);
+        assert_eq!(fitted((1200, 800), (0, 0), (0, 0)), None);
+    }
+
+    #[test]
+    fn a_page_that_answered_is_left_to_save_and_one_that_has_not_is_not() {
+        let close = CloseAsked::default();
+        let first = close.ask();
+        assert!(close.unheard(first));
+        close.hear();
+        assert!(!close.unheard(first));
+        let second = close.ask();
+        assert!(close.unheard(second));
+    }
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -1464,7 +1630,16 @@ pub fn run() {
                 });
             }
         }))
-        .plugin(tauri_plugin_window_state::Builder::default().build())
+        // Showing the window is `create_main_window`'s: the plugin's own way of
+        // restoring "visible" is to show it before the page has anything to draw.
+        .plugin(
+            tauri_plugin_window_state::Builder::default()
+                .with_state_flags(
+                    tauri_plugin_window_state::StateFlags::all()
+                        & !tauri_plugin_window_state::StateFlags::VISIBLE,
+                )
+                .build(),
+        )
         .plugin(tauri_plugin_opener::init())
         .plugin(tauri_plugin_dialog::init())
         // No store plugin: every JSON store the frontend keeps goes through
@@ -1484,6 +1659,7 @@ pub fn run() {
         .manage(model_proxy::ModelRequests::default())
         .manage(file_watch::ActiveFileWatch::default())
         .manage(app_menu::RecentMenu::default())
+        .manage(CloseAsked::default())
         .setup(|app| {
             let handle = app.handle();
             // Set ORT_DYLIB_PATH once before background workers start reading env (41.0).
@@ -1506,6 +1682,16 @@ pub fn run() {
         })
         .on_menu_event(|app, event| app_menu::forward(app, event.id().as_ref()))
         .on_window_event(|window, event| {
+            if let tauri::WindowEvent::CloseRequested { .. } = event {
+                let ask = window.state::<CloseAsked>().ask();
+                let window = window.clone();
+                std::thread::spawn(move || {
+                    std::thread::sleep(CLOSE_ANSWER);
+                    if window.state::<CloseAsked>().unheard(ask) {
+                        let _ = window.destroy();
+                    }
+                });
+            }
             if let tauri::WindowEvent::DragDrop(tauri::DragDropEvent::Drop { paths, .. }) = event {
                 // Off the event loop (22.0): each file is canonicalized and the
                 // list fsync'd, which stalled the window for a large drop or
@@ -1519,6 +1705,7 @@ pub fn run() {
             reveal_document_cmd,
             set_window_document,
             confirm::confirm_native,
+            close_heard_cmd,
             grants::pick_document,
             grants::pick_save_path,
             grants::path_granted,
@@ -1529,6 +1716,7 @@ pub fn run() {
             preflight_document_cmd,
             file_stamp_cmd,
             file_identity_cmd,
+            has_evidence_cmd,
             print_document_cmd,
             open_document_cmd,
             unlock_pdf_cmd,

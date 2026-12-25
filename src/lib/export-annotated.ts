@@ -148,6 +148,8 @@ export async function saveAnnotatedPdfWithPath(
   defaultName: string,
   filterName: string,
   snapshotStamp?: string,
+  /** An earlier export's annotations could not be read back as marks: they stay in the copy (52.0). */
+  keepEarlier = false,
 ): Promise<{ count: number; path: string } | null> {
   // Capture the snapshot stamp BEFORE awaiting the save dialog so an external
   // hot-reload while the dialog is open cannot pair old coordinates with a new stamp (30.0).
@@ -159,6 +161,7 @@ export async function saveAnnotatedPdfWithPath(
     outPath: out,
     annotations,
     ...(expectedStamp ? { expectedStamp } : {}),
+    ...(keepEarlier ? { keepEarlier } : {}),
   });
   return { count, path: out };
 }

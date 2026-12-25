@@ -580,6 +580,15 @@ function AppContent() {
       />
 
       <ConfirmDialog
+        open={s.closeUnsaved.asking}
+        danger
+        message={t("toast.closeUnsaved")}
+        confirmLabel={t("common.close")}
+        onConfirm={s.closeUnsaved.close}
+        onCancel={s.closeUnsaved.stay}
+      />
+
+      <ConfirmDialog
         open={scanAllPrompt !== null}
         message={
           visionCallsSoFar > 0
