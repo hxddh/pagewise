@@ -1,7 +1,7 @@
 import type { PDFPageProxy, RenderTask } from "pdfjs-dist/legacy/build/pdf.mjs";
 import { convertFileSrc, invoke } from "@tauri-apps/api/core";
 import { docCache } from "./doc-cache";
-import { coerceInvokeBytes, invokeBytes, invokeCmd } from "./invoke-cmd";
+import { coerceInvokeBytes, invokeBytes, invokeCmd, mark } from "./invoke-cmd";
 import {
   getPdfJs,
   getSharedPdfWorker,
@@ -1008,6 +1008,7 @@ async function loadPdfByRange(
   state.task = task;
   try {
     const doc = await Promise.race([task.promise, failed]);
+    mark("js:pdf-open");
     state.opened = true;
     rangeLoaded.set(path, paintsFinished);
     return doc;

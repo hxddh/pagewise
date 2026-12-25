@@ -1,4 +1,5 @@
 import type { PDFDocumentProxy } from "pdfjs-dist/legacy/build/pdf.mjs";
+import { mark } from "./invoke-cmd";
 import { afterFirstPaint } from "./after-first-paint";
 import workerUrl from "pdfjs-dist/legacy/build/pdf.worker.min.mjs?url";
 import rendererUrl from "pdfjs-dist/legacy/build/pdf.renderer.min.mjs?url";
@@ -9,6 +10,7 @@ let pdfjsModule: typeof import("pdfjs-dist/legacy/build/pdf.mjs") | null = null;
 export async function getPdfJs() {
   if (!pdfjsModule) {
     pdfjsModule = await import("pdfjs-dist/legacy/build/pdf.mjs");
+    mark("js:pdfjs-in");
     pdfjsModule.GlobalWorkerOptions.workerSrc = workerUrl;
     // pdf.js 6 draws pages in a second, renderer worker when this is set and the
     // webview has OffscreenCanvas (42.x): the main thread only receives each
@@ -20,6 +22,7 @@ export async function getPdfJs() {
   }
   // An open needs the worker anyway, and only one that has answered is handed to pdf.js.
   const early = await earlyWorker;
+  mark("js:getPdfJs-done");
   if (early && !sharedWorker) readyWorker = early;
   return pdfjsModule;
 }
@@ -40,7 +43,7 @@ function startWorkerEarly(): void {
   earlyWorker = new Promise((resolve) => {
     try {
       const worker = new Worker(workerUrl, { type: "module" });
-      worker.addEventListener("message", () => resolve(worker), { once: true });
+      worker.addEventListener("message", () => (mark("js:worker-answered"), resolve(worker)), { once: true });
       worker.addEventListener("error", () => resolve(null), { once: true });
     } catch {
       resolve(null);

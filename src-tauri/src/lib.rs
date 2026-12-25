@@ -1360,6 +1360,11 @@ fn note_time(what: &str) {
 }
 
 #[tauri::command]
+fn probe_report_cmd(report: String) {
+    note_time(&format!("report {report}"));
+}
+
+#[tauri::command]
 fn page_drawn_cmd() {
     note_time("page");
 }
@@ -1461,8 +1466,9 @@ fn create_main_window<R: tauri::Runtime>(app: &tauri::AppHandle<R>) -> tauri::Re
     // window less. A page that never loads must not leave an app without a
     // window, so it is shown after `SHOW_ANYWAY` whatever happens.
     let window = builder
-        .visible(false)
+        .visible(std::env::var_os("PAGEWISE_VISIBLE").is_some())
         .on_page_load(|window, payload| {
+            note_time(&format!("rust:load-{:?}", payload.event()));
             if matches!(payload.event(), tauri::webview::PageLoadEvent::Finished) {
                 show_once(&window);
             }
@@ -1611,6 +1617,7 @@ fn open_externally<R: tauri::Runtime>(app: &tauri::AppHandle<R>, url: &tauri::Ur
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
+    note_time("rust:main");
     let builder = app_update::register(tauri::Builder::default());
     // WebKit can kill the web content process (memory pressure, a crash in a
     // decoder); the window is then blank until reloaded (43). macOS/iOS only:
@@ -1690,7 +1697,9 @@ pub fn run() {
             if let Ok(paths) = native_ocr_paths(handle) {
                 ocr_native::configure_onnx_runtime_env(&paths);
             }
+            note_time("rust:setup");
             create_main_window(handle)?;
+            note_time("rust:window-built");
             // The menu bar (v34): macOS only — elsewhere a menu is a strip inside the window.
             #[cfg(target_os = "macos")]
             app.set_menu(app_menu::build(handle)?)?;
@@ -1702,6 +1711,7 @@ pub fn run() {
             grants::restore(handle);
             // The launch's own file, granted like any other the reader chose.
             open_path::grant_pending(handle);
+            note_time("rust:setup-done");
             Ok(())
         })
         .on_menu_event(|app, event| app_menu::forward(app, event.id().as_ref()))
@@ -1731,6 +1741,7 @@ pub fn run() {
             confirm::confirm_native,
             close_heard_cmd,
             page_drawn_cmd,
+            probe_report_cmd,
             grants::pick_document,
             grants::pick_save_path,
             grants::path_granted,
@@ -1789,6 +1800,7 @@ pub fn run() {
             // event, at launch as well as later — never on the command line.
             #[cfg(any(target_os = "macos", target_os = "ios"))]
             if let tauri::RunEvent::Opened { urls } = &_event {
+                note_time("rust:opened");
                 open_path::opened(_app, urls);
             }
         }),

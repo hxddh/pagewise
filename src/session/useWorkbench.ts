@@ -19,7 +19,7 @@ import {
 } from "../lib/recent-files";
 import { checkRecentPaths, openSampleDocument, pickDocument } from "../lib/allowed-paths";
 import { classifyOpenError, openErrorMessage } from "../lib/open-error";
-import { invokeCmd } from "../lib/invoke-cmd";
+import { invokeCmd, mark } from "../lib/invoke-cmd";
 import type { AnnotationLabels } from "../lib/export-annotated";
 import { flushChat } from "./flush-chat";
 import type { DocumentScope } from "../lib/document-scope";
@@ -545,7 +545,9 @@ export function useWorkbench(): Workbench {
       let earlyStoresPromise: Promise<PreflightStores> | null = null;
 
       try {
+        mark("js:switch-start");
         const rt = await runtimePromise;
+        mark("js:runtime-in");
         if (controller.signal.aborted) {
           const err = new Error("Document open aborted");
           err.name = "AbortError";
@@ -601,6 +603,7 @@ export function useWorkbench(): Workbench {
               // The ref too: B's text can arrive before React renders this, and the success path
               // reads the ref as where the reader is in B.
               previewPageRef.current = resumeFast;
+              mark("js:fast-shell");
               setDocument(committedFast);
               setPhase("ready");
             },

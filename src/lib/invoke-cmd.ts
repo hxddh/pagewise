@@ -2,11 +2,39 @@ import { Channel, invoke, type InvokeArgs } from "@tauri-apps/api/core";
 
 let pageDrawnTold = false;
 
+// PROBE (temporary, not for release): where the time to the first page goes.
+type Probe = { marks: [string, number][]; gaps: [number, number][] };
+const probe: Probe = ((globalThis as unknown as { __pw?: Probe }).__pw ??= { marks: [], gaps: [] });
+export function mark(name: string): void {
+  probe.marks.push([name, Math.round(performance.timeOrigin + performance.now())]);
+}
+mark("js:first-module");
+{
+  let last = performance.now();
+  const id = setInterval(() => {
+    const now = performance.now();
+    if (now - last > 60) probe.gaps.push([Math.round(performance.timeOrigin + last), Math.round(now - last)]);
+    last = now;
+  }, 10);
+  setTimeout(() => clearInterval(id), 15000);
+  requestAnimationFrame(() => mark("js:first-frame"));
+  document.addEventListener("visibilitychange", () => mark(`js:visibility-${document.visibilityState}`));
+  mark(`js:visibility-at-start-${document.visibilityState}`);
+}
+function sendProbe(): void {
+  const entries = performance.getEntriesByType("resource").map((e) => {
+    const r = e as PerformanceResourceTiming;
+    return [r.name.replace(/^.*\//, "").slice(0, 50), Math.round(performance.timeOrigin + r.startTime), Math.round(r.duration)];
+  });
+  void invoke("probe_report_cmd", { report: JSON.stringify({ origin: Math.round(performance.timeOrigin), ...probe, entries }) });
+}
+
 /** The first page this app has drawn, told once: what the check of the installed app times (52.0, `note_time`). */
 export function notePageDrawn(): void {
   if (pageDrawnTold) return;
   pageDrawnTold = true;
-  requestAnimationFrame(() => void invokeCmd("page_drawn_cmd").catch(() => {}));
+  mark("js:page-painted");
+  requestAnimationFrame(() => { mark("js:page-frame"); void invokeCmd("page_drawn_cmd").catch(() => {}); setTimeout(sendProbe, 0); });
 }
 
 /**
@@ -22,8 +50,11 @@ export function notePageDrawn(): void {
  * `Error` whose `.message` is the real Rust cause.
  */
 export async function invokeCmd<T>(cmd: string, args?: InvokeArgs): Promise<T> {
+  const at = performance.now();
   try {
-    return await invoke<T>(cmd, args);
+    const out = await invoke<T>(cmd, args);
+    if (!pageDrawnTold) mark(`ipc:${cmd}:${Math.round(performance.now() - at)}ms`);
+    return out;
   } catch (e) {
     if (e instanceof Error) throw e;
     throw new Error(typeof e === "string" ? e : String(e));
