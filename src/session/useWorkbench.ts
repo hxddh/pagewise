@@ -301,22 +301,30 @@ export function useWorkbench(): Workbench {
   useEffect(
     () =>
       registerExitFlush(async (reason) => {
+        let finished = false;
         try {
           agent.run.stop();
           // Without the runtime no document was ever open: there is no record, mark or OCR write to wait for.
           const rt = documentRuntime();
-          await Promise.race([
-            Promise.allSettled([
-              flushChatNowRef.current(),
-              flushIndexStore(),
-              ...(rt ? [rt.flushFindings(), rt.flushMarks(), rt.flushOcrService()] : []),
-            ]),
-            new Promise((resolve) => setTimeout(resolve, CLOSE_FLUSH_MS)),
-          ]);
+          const saving = Promise.allSettled([
+            flushChatNowRef.current(),
+            flushIndexStore(),
+            ...(rt ? [rt.flushFindings(), rt.flushMarks(), rt.flushOcrService()] : []),
+          ]).then(() => {
+            finished = true;
+          });
+          await Promise.race([saving, new Promise((resolve) => setTimeout(resolve, CLOSE_FLUSH_MS))]);
+          // Saved after all, with the question still up: the reader asked to close, so it does (53.0).
+          if (!finished && reason === "close") {
+            void saving.then(() => {
+              if (closeAskedRef.current && unsavedWrites().length === 0) void getCurrentWindow().destroy();
+            });
+          }
         } catch (e) {
           if (import.meta.env.DEV) console.warn("[session] flush before exit failed", e);
         }
-        if (unsavedWrites().length === 0) return true;
+        // A save still running is not one that landed (53.0).
+        if (finished && unsavedWrites().length === 0) return true;
         if (reason === "update") updateToastRef.current();
         return false;
       }),

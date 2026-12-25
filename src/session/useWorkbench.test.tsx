@@ -379,6 +379,47 @@ describe("useWorkbench closing the window (v25 B-07, checked in v31)", () => {
     expect(destroyMock).toHaveBeenCalledTimes(2);
   });
 
+  it("asks when a save is still running, and closes by itself once it has landed (53.0)", async () => {
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+    try {
+      let land!: () => void;
+      const { flushIndexStore } = await import("../lib/index-store");
+      vi.mocked(flushIndexStore).mockImplementationOnce(() => new Promise<void>((r) => (land = r)));
+      const heard = mount();
+      await vi.advanceTimersByTimeAsync(100);
+      const close = await heard;
+      const closing = act(async () => { await close(); });
+      await vi.advanceTimersByTimeAsync(3_100);
+      await closing;
+      expect(destroyMock).not.toHaveBeenCalled();
+      expect(wb.closeUnsaved.asking).toBe(true);
+      await act(async () => land());
+      expect(destroyMock).toHaveBeenCalledTimes(1);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("stays open when the reader chose to, though the save lands later (53.0)", async () => {
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+    try {
+      let land!: () => void;
+      const { flushIndexStore } = await import("../lib/index-store");
+      vi.mocked(flushIndexStore).mockImplementationOnce(() => new Promise<void>((r) => (land = r)));
+      const heard = mount();
+      await vi.advanceTimersByTimeAsync(100);
+      const close = await heard;
+      const closing = act(async () => { await close(); });
+      await vi.advanceTimersByTimeAsync(3_100);
+      await closing;
+      act(() => wb.closeUnsaved.stay());
+      await act(async () => land());
+      expect(destroyMock).not.toHaveBeenCalled();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   it("tells the app at once that it has heard, before it saves", async () => {
     const { invokeCmd } = await import("../lib/invoke-cmd");
     const close = await mount();
