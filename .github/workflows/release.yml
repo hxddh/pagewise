@@ -127,7 +127,8 @@ jobs:
         include:
           # Apple Silicon only, macOS 14+ (v31): the local OCR runtime (ONNX
           # Runtime 1.28) has no Intel macOS build and needs macOS 14. Built
-          # natively on the arm64 runner.
+          # natively on the arm64 runner. `app` is for the bundle version check
+          # alone: the .dmg is the one macOS file published.
           - os: macos-latest
             name: macos-arm64
             bundles: dmg,app
@@ -245,11 +246,6 @@ jobs:
                      "$bundle"/msi/*.msi.sig "$bundle"/nsis/*.exe.sig \
                      "$bundle"/deb/*.deb.sig "$bundle"/appimage/*.AppImage.sig; do
               cp "$f" release-artifacts/
-            done
-            # A raw .app directory cannot be a release asset; tar keeps its
-            # symlinks and permissions intact.
-            for app in "$bundle"/macos/*.app; do
-              tar -czf release-artifacts/PageWise.app.tar.gz -C "$bundle/macos" "$(basename "$app")"
             done
           done
           ls -la release-artifacts/
