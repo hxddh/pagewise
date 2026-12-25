@@ -1,4 +1,4 @@
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { storeFile, useMemoryStoreBackend } from "../lib/store-testkit";
 
@@ -67,6 +67,15 @@ describe("a chat follows its file", () => {
     }
   });
 
+  it("is found after a rename though its content had changed since it was saved (53.0)", async () => {
+    const { loadChat, saveChat } = await import("./persist");
+    await saveChat("/old/paper.pdf", [{ id: "m1" }] as never, "fnv1a64:abc:1");
+    stillOnDisk.add("/old/paper.pdf");
+    expect(await loadChat("/old/paper.pdf", "fnv1a64:def:2")).toEqual([{ id: "m1" }]);
+    stillOnDisk.clear();
+    expect(await loadChat("/new/paper.pdf", "fnv1a64:def:2")).toEqual([{ id: "m1" }]);
+  });
+
   it("never adopts a chat whose fingerprint differs", async () => {
     const { loadChat, saveChat } = await import("./persist");
     await saveChat("/old/paper.pdf", [{ id: "m1" }] as never, "fnv1a64:abc:1");
@@ -95,5 +104,66 @@ describe("a chat follows its file", () => {
     await sweepChatFiles();
     expect([...disk.files.keys()].filter((k) => k.startsWith("chats/"))).toHaveLength(2);
     expect(await loadChat("/doc-c.pdf")).toEqual([{ id: "c1", text: "z".repeat(4000) }]);
+  });
+});
+
+describe("a conversation that is there and could not be read (53.0)", () => {
+  const read = disk.read;
+  const messages = (...ids: string[]) => ids.map((id) => ({ id })) as never;
+  /** Reads of names starting with this fail, as when another program holds the file. */
+  let held: string | null = null;
+  beforeEach(() => {
+    held = null;
+    disk.reset();
+    vi.resetModules();
+    disk.read = async (name) => {
+      if (held !== null && name.startsWith(held)) throw new Error("os error 32");
+      return read(name);
+    };
+  });
+  afterEach(() => {
+    disk.read = read;
+    vi.useRealTimers();
+  });
+
+  it.each(["chats/", "pagewise-v3-chats.json"])("is not replaced by what is asked meanwhile (%s)", async (name) => {
+    await (await import("./persist")).saveChat("/a.pdf", messages("q1", "a1"), "id1");
+    vi.resetModules();
+    const { loadChat, saveChat } = await import("./persist");
+    const { unreadableStores, unsavedWrites } = await import("../lib/store-health");
+    held = name;
+    expect(await loadChat("/a.pdf", "id1")).toEqual([]);
+    expect(unreadableStores()).toHaveLength(1);
+    await expect(saveChat("/a.pdf", messages("q2"), "id1")).rejects.toThrow();
+    expect(unsavedWrites()).toEqual(["conversation"]);
+    held = null;
+    await saveChat("/a.pdf", messages("q2", "a2"), "id1");
+    await saveChat("/a.pdf", messages("q2", "a2", "q3"), "id1");
+    expect(unsavedWrites()).toEqual([]);
+    expect(await loadChat("/a.pdf", "id1")).toEqual(messages("q1", "a1", "q2", "a2", "q3"));
+  });
+
+  it("gets what was asked meanwhile by itself, once it can be read", async () => {
+    const { loadChat, saveChat } = await import("./persist");
+    await saveChat("/a.pdf", messages("q1", "a1"), "id1");
+    held = "chats/";
+    await loadChat("/a.pdf", "id1");
+    await saveChat("/a.pdf", messages("q2"), "id1").catch(() => {});
+    // Opened again while it waits: the earlier turns and the new one are both there.
+    held = null;
+    expect(await loadChat("/a.pdf", "id1")).toEqual(messages("q1", "a1", "q2"));
+    await vi.waitFor(() => expect([...disk.files.entries()].find(([n]) => n.startsWith("chats/"))![1]).toContain("q2"), { timeout: 7_000 });
+    expect(await loadChat("/a.pdf", "id1")).toEqual(messages("q1", "a1", "q2"));
+  }, 10_000);
+
+  it("outlives clearing the part of it the reader could see", async () => {
+    const { clearChat, loadChat, saveChat } = await import("./persist");
+    await saveChat("/a.pdf", messages("q1", "a1"), "id1");
+    held = "chats/";
+    await loadChat("/a.pdf", "id1");
+    held = null;
+    await saveChat("/a.pdf", messages("q2"), "id1");
+    await clearChat("/a.pdf");
+    expect(await loadChat("/a.pdf", "id1")).toEqual(messages("q1", "a1"));
   });
 });

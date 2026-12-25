@@ -574,7 +574,7 @@ export function useWorkbench(): Workbench {
                     return [] as PageWiseUIMessage[];
                   }),
                 rt.loadMarks(path, identity, stamp).then((m) => (void rt.restoreEvidence(path), m), () => []),
-                rt.loadFindings(path, identity).then((f) => (void rt.restoreEvidence(path), f), () => []),
+                rt.loadFindings(path, identity, stamp).then((f) => (void rt.restoreEvidence(path), f), () => []),
               ]).then(([messages, , findings]) => ({ messages, findings }));
             },
             onFastShell: (fastDoc) => {
@@ -651,7 +651,7 @@ export function useWorkbench(): Workbench {
           (
             await Promise.all([
               rt.loadMarks(doc.path, doc.identity, doc.stamp).then((m) => (void rt.restoreEvidence(doc.path), m)),
-              rt.loadFindings(doc.path, doc.identity).then((f) => (void rt.restoreEvidence(doc.path), f)),
+              rt.loadFindings(doc.path, doc.identity, doc.stamp).then((f) => (void rt.restoreEvidence(doc.path), f)),
             ])
           )[1];
         // Seeded once per sample fingerprint, not whenever its record is empty:

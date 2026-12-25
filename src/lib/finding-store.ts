@@ -136,6 +136,8 @@ export interface Finding {
   createdAt: number;
   /** The file's stamp when it was written — see `findingsAreStale`. */
   stamp: string;
+  /** The content it was written on: a file only touched or copied keeps its record current, as with marks (53.0). */
+  identity?: string;
   /**
    * The whole answer this was kept from, as Markdown. Only a reader's kept
    * answer has one; the claim is its one-line summary. Until 12.0 the first
@@ -196,6 +198,15 @@ interface StoredFindings {
 
 const runtime = createStoreRuntime(() => createAtomicStore(STORE_PATH));
 
+/** The content and stamp each open document was loaded with. */
+const openFile = new Map<string, { identity?: string; stamp?: string }>();
+
+/** The content fingerprint that goes with `stamp`, when that is the open file's. */
+function contentOf(path: string, stamp: string): { identity?: string } {
+  const open = openFile.get(path);
+  return { identity: open?.stamp === stamp ? open.identity : undefined };
+}
+
 /**
  * Findings are the agent's record of the document: an unserialized
  * read-modify-write loses entries to last-write-wins, and a write that fails
@@ -214,6 +225,15 @@ const findings = createDocumentStore<StoredDoc, Finding>(runtime, {
   sanitize: sanitizeStoredFindings,
   entriesOf: (doc) => doc.findings,
   build: (path, entries, identity) => ({ path, findings: entries, ...(identity ? { identity } : {}) }),
+  sort: sortFindings,
+  onRead: (path) => {
+    const { identity, stamp } = openFile.get(path) ?? {};
+    // An entry from before 53.0 has no fingerprint; one with the file's own stamp was written on these bytes.
+    const behind = (f: Finding) => (f.identity === identity ? f.stamp !== stamp : !f.identity && f.stamp === stamp);
+    if (identity && stamp && getFindings(path).some(behind)) {
+      mutate(path, getFindings(path).map((f) => (behind(f) ? { ...f, identity, stamp } : f)));
+    } else listeners.notify(path);
+  },
   // The bodies live beside the index, one file per finding — see
   // `finding-bodies.ts` for why, and for the two rules that keep the two
   // copies from disagreeing.
@@ -245,6 +265,7 @@ function isValidFinding(value: unknown): value is Finding {
     typeof f.createdAt === "number" &&
     Number.isFinite(f.createdAt) &&
     typeof f.stamp === "string" &&
+    (f.identity === undefined || typeof f.identity === "string") &&
     (f.supersedes === undefined || typeof f.supersedes === "string") &&
     (f.why === undefined || typeof f.why === "string") &&
     (f.struck === undefined || typeof f.struck === "boolean") &&
@@ -446,20 +467,17 @@ export function findingsLoaded(path: string): boolean {
   return findings.cached(path) !== null;
 }
 
-export async function loadFindings(path: string, identity?: string): Promise<Finding[]> {
+/** Whether it is all in memory, the stored entries included (53.0). */
+export function findingsComplete(path: string): boolean {
+  return findings.complete(path);
+}
+
+export async function loadFindings(path: string, identity?: string, stamp?: string): Promise<Finding[]> {
+  openFile.set(path, { identity, stamp });
   const unsaved = findings.reopen(path);
   if (unsaved) return unsaved;
   findings.identify(path, identity);
-  try {
-    const doc = await findings.locate(path, identity);
-    const loaded = await hydrateBodies(sortFindings(doc?.findings ?? []));
-    findings.cache(path, loaded);
-    listeners.notify(path);
-    return loaded;
-  } catch {
-    findings.cache(path, []);
-    return [];
-  }
+  return findings.load(path, async () => hydrateBodies(sortFindings((await findings.locate(path, identity))?.findings ?? [])));
 }
 
 /**
@@ -603,6 +621,7 @@ export function addFinding(path: string, input: NewFinding): Finding | null {
       struck: undefined,
       createdAt: Date.now(),
       stamp: input.stamp,
+      ...contentOf(path, input.stamp),
       ...(input.author ? { author: input.author } : {}),
       ...(nextBody ? { body: nextBody } : {}),
       ...(input.source?.messageId ? { source: { messageId: input.source.messageId } } : {}),
@@ -629,6 +648,7 @@ export function addFinding(path: string, input: NewFinding): Finding | null {
     evidence,
     createdAt: Date.now(),
     stamp: input.stamp,
+    ...contentOf(path, input.stamp),
     ...(input.supersedes ? { supersedes: input.supersedes } : {}),
     ...(input.author ? { author: input.author } : {}),
     ...(input.why ? { why: input.why.trim().slice(0, MAX_CLAIM_TEXT) } : {}),
@@ -759,7 +779,7 @@ export function confirmFinding(
     const restamped = stamp && f.stamp !== stamp;
     if (f.confirmedAt && !restamped) return f;
     changed = true;
-    return { ...f, confirmedAt: Date.now(), ...(restamped ? { stamp } : {}) };
+    return { ...f, confirmedAt: Date.now(), ...(restamped ? { stamp, ...contentOf(path, stamp) } : {}) };
   });
   if (changed) mutate(path, next);
 }
@@ -769,13 +789,14 @@ export interface ConfirmationSnapshot {
   id: string;
   confirmedAt?: number;
   stamp: string;
+  identity?: string;
 }
 
 export function confirmationSnapshot(path: string, ids: readonly string[]): ConfirmationSnapshot[] {
   const wanted = new Set(ids);
   return getFindings(path)
     .filter((f) => wanted.has(f.id))
-    .map((f) => ({ id: f.id, stamp: f.stamp, ...(f.confirmedAt ? { confirmedAt: f.confirmedAt } : {}) }));
+    .map((f) => ({ id: f.id, stamp: f.stamp, identity: f.identity, ...(f.confirmedAt ? { confirmedAt: f.confirmedAt } : {}) }));
 }
 
 /** Put entries' confirmation and stamp back as a snapshot recorded them (Undo, v42.1). */
@@ -788,7 +809,7 @@ export function restoreConfirmations(path: string, snapshot: readonly Confirmati
     if (f.confirmedAt === prev.confirmedAt && f.stamp === prev.stamp) return f;
     count += 1;
     const { confirmedAt: _dropped, ...rest } = f;
-    return { ...rest, stamp: prev.stamp, ...(prev.confirmedAt ? { confirmedAt: prev.confirmedAt } : {}) };
+    return { ...rest, stamp: prev.stamp, identity: prev.identity, ...(prev.confirmedAt ? { confirmedAt: prev.confirmedAt } : {}) };
   });
   if (count > 0) mutate(path, next);
   return count;
@@ -810,7 +831,7 @@ export function confirmFindingsBatch(
     const restamped = stamp && f.stamp !== stamp;
     if (f.confirmedAt && !restamped) return f;
     count += 1;
-    return { ...f, confirmedAt: now, ...(restamped ? { stamp } : {}) };
+    return { ...f, confirmedAt: now, ...(restamped ? { stamp, ...contentOf(path, stamp) } : {}) };
   });
   if (count > 0) mutate(path, next);
   return count;
@@ -841,7 +862,7 @@ export function setFindingClaim(
       claim: trimmed,
       confirmedAt: Date.now(),
       ...(keepValue ? { value: oldValue } : {}),
-      ...(restamped ? { stamp } : {}),
+      ...(restamped ? { stamp, ...contentOf(path, stamp) } : {}),
     };
   });
   if (changed) mutate(path, next);
@@ -872,6 +893,7 @@ if (typeof window !== "undefined") {
 /** Reset module state between tests. */
 export function __resetFindingStoreForTests(): void {
   findings.reset();
+  openFile.clear();
   listeners.clear();
   __resetFindingBodiesForTests();
 }

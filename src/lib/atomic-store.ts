@@ -114,8 +114,18 @@ export function __setStoreBackendForTests(next: StoreBackend | null): void {
   generation += 1;
 }
 
-/** The text of a store file, or null when there is none. */
-export function readStoreFile(name: string): Promise<string | null> {
+/** Waits before a failed read is tried again: a virus scanner or a sync tool holds a file for a moment (53.0). */
+const READ_AGAIN_MS = [60, 240];
+
+/** The text of a store file, or null when there is none. Rejects when it is there and cannot be read. */
+export async function readStoreFile(name: string): Promise<string | null> {
+  for (const wait of READ_AGAIN_MS) {
+    try {
+      return await backend().read(name);
+    } catch {
+      await new Promise((r) => setTimeout(r, wait));
+    }
+  }
   return backend().read(name);
 }
 
@@ -184,7 +194,11 @@ export function createAtomicStore(file: string): StoreHandle {
   let writes: Promise<void> = Promise.resolve();
 
   async function read(): Promise<Map<string, unknown>> {
-    const raw = await readStoreFile(file);
+    const raw = await readStoreFile(file).catch((err) => {
+      // Not `StoreUnreadableError`: the settings replace a damaged file, and this one may be whole (53.0).
+      reportStoreUnreadable(file, String(err), false);
+      throw err;
+    });
     if (raw === null || raw === undefined) {
       clearStoreUnreadable(file);
       return new Map();
