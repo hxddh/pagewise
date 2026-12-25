@@ -125,6 +125,29 @@ describe("an exported PDF with evidence, opened again (v32)", () => {
     expect(await restoreEvidence(PATH)).toBe(2);
   });
 
+  it.each(["marks.json", "findings.json"])("restores when a %s that could not be read at opening is read later (Codex on #268)", async (file) => {
+    const { __setStoreBackendForTests } = await import("./atomic-store");
+    const { createMemoryStoreBackend } = await import("./store-testkit");
+    const { flushFindings } = await import("./finding-store");
+    const disk = createMemoryStoreBackend();
+    const read = disk.read;
+    let held = true;
+    disk.read = async (name) => {
+      if (held && name === file) throw new Error("os error 32");
+      return read(name);
+    };
+    __setStoreBackendForTests(disk);
+    openExport();
+    await loadMarks(PATH, "sha:copy", "s1");
+    await loadFindings(PATH, "sha:copy");
+    expect(await restoreEvidence(PATH)).toBe(0);
+    held = false;
+    await flushMarks();
+    await flushFindings();
+    await vi.waitFor(() => expect(getMarks(PATH)).toHaveLength(2));
+    __setStoreBackendForTests(store);
+  });
+
   it("restores beside findings the document already has, and not a finding twice (52.0)", async () => {
     openExport();
     await loadMarks(PATH, "sha:copy", "s1");

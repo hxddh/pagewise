@@ -1,9 +1,9 @@
 import { loadLocaleCatalog } from "../i18n";
 import { docCache } from "./doc-cache";
 import { markColorOf } from "./evidence-colors";
-import { findingsComplete, getFindings } from "./finding-store";
+import { findingsComplete, getFindings, subscribeFindings } from "./finding-store";
 import { loadPageRuns as pageRuns } from "./finding-anchor-cache";
-import { confirmMarks, evidenceRestored, getMarks, importMarks, marksComplete, noteEvidenceRestored, type NewMark } from "./mark-store";
+import { confirmMarks, evidenceRestored, getMarks, importMarks, marksComplete, noteEvidenceRestored, subscribeMarks, type NewMark } from "./mark-store";
 import { getPageGeometry, hideBakedAnnotations } from "./pdf";
 import { PAGEWISE_AUTHOR } from "./pdf-annotations";
 import type { Finding } from "./finding-store";
@@ -69,6 +69,22 @@ export function restoreEvidence(path: string): Promise<number> {
   return run;
 }
 
+const recordComplete = (path: string) => marksComplete(path) && findingsComplete(path);
+const waiting = new Map<string, () => void>();
+
+/** Restore once the record is read: a store that could not be read at opening is read again later (Codex on #268). */
+function restoreWhenRead(path: string): void {
+  if (waiting.has(path)) return;
+  const check = (changed: string) => {
+    if (changed !== path || !recordComplete(path)) return;
+    waiting.get(path)?.();
+    waiting.delete(path);
+    void Promise.resolve(running.get(path)).then(() => restoreEvidence(path));
+  };
+  const stops = [subscribeMarks(check), subscribeFindings(check)];
+  waiting.set(path, () => stops.forEach((stop) => stop()));
+}
+
 const area = (r: PdfRect) => r.width * r.height;
 const shared = (a: PdfRect, b: PdfRect) =>
   Math.max(0, Math.min(a.x + a.width, b.x + b.width) - Math.max(a.x, b.x)) * Math.max(0, Math.min(a.y + a.height, b.y + b.height) - Math.max(a.y, b.y));
@@ -107,7 +123,11 @@ async function restore(path: string): Promise<number> {
   if (!doc) return 0;
   const { notes } = evidenceOf(doc);
   // Both halves of the reader's work must be in before it can be told what is missing from it (Codex on #208).
-  if (notes.length === 0 || !marksComplete(path) || !findingsComplete(path)) return 0;
+  if (notes.length === 0) return 0;
+  if (!recordComplete(path)) {
+    restoreWhenRead(path);
+    return 0;
+  }
   // Restored before, and the reader may since have deleted some or all: the record, not the export's baked
   // paint, is what is shown. Each open is a fresh PDF whose annotation storage paints everything again (Codex on #208).
   if (await restoredBefore(doc)) {
@@ -234,4 +254,6 @@ export function __resetEvidenceRoundtripForTests(): void {
   done.clear();
   running.clear();
   staged.clear();
+  for (const stop of waiting.values()) stop();
+  waiting.clear();
 }
