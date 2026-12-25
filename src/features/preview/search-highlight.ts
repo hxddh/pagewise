@@ -195,6 +195,51 @@ export function boxesForRange(
   });
 }
 
+const squeezed = (s: string) => s.replace(/\s+/g, "");
+
+/**
+ * Where the page's own words are, for `[from, to)` of the joined text (53.0): the text layer is laid out by the
+ * document's widths, where `boxesForRange` can only estimate them. Null when the layer does not read as the runs
+ * do; the estimate stands then.
+ */
+export function layerBoxesForRange(layer: HTMLElement, joined: string, from: number, to: number): HighlightBox[] | null {
+  const needle = squeezed(joined.slice(from, to));
+  const page = layer.closest(".pdf-page-slot")?.getBoundingClientRect();
+  if (!needle || !page || page.width <= 0 || page.height <= 0) return null;
+  // The layer's text without its spaces, and where each character of it is.
+  let text = "";
+  const at: Array<[Text, number]> = [];
+  const walker = document.createTreeWalker(layer, NodeFilter.SHOW_TEXT);
+  for (let n = walker.nextNode() as Text | null; n; n = walker.nextNode() as Text | null) {
+    for (let i = 0; i < n.data.length; i += 1) {
+      if (/\s/.test(n.data[i]!)) continue;
+      text += n.data[i];
+      at.push([n, i]);
+    }
+  }
+  const nth = squeezed(joined.slice(0, from)).split(needle).length;
+  const [inRuns, inLayer] = [squeezed(joined).split(needle), text.split(needle)];
+  if (inRuns.length !== inLayer.length) return null;
+  const start = inLayer.slice(0, nth).join(needle).length;
+  // One box a line: pdf.js may set a line as several spans.
+  const boxes: HighlightBox[] = [];
+  for (let i = start; i < start + needle.length; ) {
+    const [node, first] = at[i]!;
+    let last = first;
+    for (; i < start + needle.length && at[i]![0] === node; i += 1) last = at[i]![1];
+    const range = document.createRange();
+    range.setStart(node, first);
+    range.setEnd(node, last + 1);
+    const r = range.getBoundingClientRect();
+    if (r.width <= 0 || r.height <= 0) return null;
+    const box = { left: (r.left - page.left) / page.width, top: (r.top - page.top) / page.height, width: r.width / page.width, height: r.height / page.height };
+    const prev = boxes[boxes.length - 1];
+    if (prev && box.left >= prev.left && Math.abs(box.top - prev.top) < box.height / 2) prev.width = box.left + box.width - prev.left;
+    else boxes.push(box);
+  }
+  return boxes;
+}
+
 /** Occurrence-level boxes for `query` on one page, numbered as the search's hits so Enter / ⌘G step to each. */
 export function highlightOccurrences(
   items: TextItemRect[],

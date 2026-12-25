@@ -1,0 +1,53 @@
+// @vitest-environment jsdom
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { joinRuns, layerBoxesForRange } from "./search-highlight";
+
+const items = (...texts: string[]) => texts.map((text, i) => ({ text, rect: { x: 0, y: 700 - i * 20, width: 100, height: 12 } }));
+
+/** A page 1000 × 1000; each span is a line down, and its characters are 10px wide. */
+function layerOf(...lines: string[][]) {
+  document.body.innerHTML = `<div class="pdf-page-slot"><div class="pdf-text-layer">${lines.map((l, i) => l.map((s) => `<span data-line="${i}">${s}</span>`).join("")).join("")}</div></div>`;
+  document.querySelector(".pdf-page-slot")!.getBoundingClientRect = () => ({ left: 0, top: 0, width: 1000, height: 1000 }) as DOMRect;
+  return document.querySelector<HTMLElement>(".pdf-text-layer")!;
+}
+
+beforeEach(() => {
+  Range.prototype.getBoundingClientRect = function (this: Range) {
+    const span = this.startContainer.parentElement!;
+    let x = 0;
+    for (let s = span.previousElementSibling as HTMLElement | null; s && s.dataset.line === span.dataset.line; s = s.previousElementSibling as HTMLElement | null) x += s.textContent!.length * 10;
+    const left = x + this.startOffset * 10;
+    return { left, top: Number(span.dataset.line) * 100, width: (this.endOffset - this.startOffset) * 10, height: 12 } as DOMRect;
+  };
+});
+afterEach(() => {
+  delete (Range.prototype as Partial<Range>).getBoundingClientRect;
+  vi.restoreAllMocks();
+});
+
+describe("a written reference is boxed by the page's own words (53.0)", () => {
+  const boxesOf = (layer: HTMLElement, texts: string[], phrase: string, nth = 0) => {
+    const { joined } = joinRuns(items(...texts));
+    let from = joined.indexOf(phrase);
+    for (let i = 0; i < nth; i += 1) from = joined.indexOf(phrase, from + 1);
+    return layerBoxesForRange(layer, joined, from, from + phrase.length);
+  };
+
+  it("finds the same occurrence, one box for words set as several spans", () => {
+    const line = "Section 2 and Section 2 again";
+    const layer = layerOf(["Section 2 and Sec", "tion ", "2 again"]);
+    expect(boxesOf(layer, [line], "Section 2", 1)).toEqual([{ left: 0.14, top: 0, width: 0.09, height: 0.012 }]);
+  });
+
+  it("boxes each line of one that wraps", () => {
+    const layer = layerOf(["see Section"], ["12 here"]);
+    expect(boxesOf(layer, ["see Section", "12 here"], "Section\n12")).toEqual([
+      { left: 0.04, top: 0, width: 0.07, height: 0.012 },
+      { left: 0, top: 0.1, width: 0.02, height: 0.012 },
+    ]);
+  });
+
+  it("leaves it to the estimate when the layer does not read as the runs do", () => {
+    expect(boxesOf(layerOf(["§ 2 applies"]), ["Section 2 applies"], "Section 2")).toBeNull();
+  });
+});

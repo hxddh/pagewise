@@ -850,7 +850,7 @@ function PreviewPaneInner({
   // make `PageSlot`'s memo miss, re-reconciling every mounted page and all four
   // of its overlay layers sixty times a second.
   const renderOverlays = useCallback(
-    (slotPage: number) => {
+    (slotPage: number, state?: { textLayerActive: boolean }) => {
       const citationRects =
         citation?.page === slotPage
           ? citation.rects
@@ -931,7 +931,7 @@ function PreviewPaneInner({
           selectedId={selectedFindingId}
           onSelect={(id) => onSelectFinding?.(id)}
         />
-        {doc.kind === "pdf" && <LinkLayer doc={doc} page={slotPage} onOpen={setPendingLink} onJump={handleLinkJump} />}
+        {doc.kind === "pdf" && <LinkLayer doc={doc} page={slotPage} textLayerActive={state?.textLayerActive} onOpen={setPendingLink} onJump={handleLinkJump} />}
         {doc.annotations && doc.annotations.length > 0 && (
           <AnnotationLayer
             path={doc.path}
@@ -1321,11 +1321,11 @@ function PreviewPaneInner({
         <SelectionActions
           x={askSel.x}
           y={askSel.y}
+          bottom={askSel.rect.top + askSel.rect.height}
           panelRef={panelRef}
           title={`${t("commands.copyCitation")} · ${modKey()}\u21e7C`}
           aria-keyshortcuts="Meta+Shift+C Control+Shift+C"
         >
-          bottom={askSel.rect.top + askSel.rect.height}
           {askButton}
           {markButton}
         </SelectionActions>
