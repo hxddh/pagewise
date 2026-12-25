@@ -104,12 +104,12 @@ const KEY = "checklistTasks";
 const MAX_KEPT_TASKS = 20;
 
 /** Write one document's task as it is now (none: forget it). Best-effort: the task itself goes on. */
-function keep(path: string): void {
+function keep(path: string, movedFrom = path): void {
   void readerContextStore
     .withStoreLock(async () => {
       const store = await readerContextStore.store();
       const { relay: _relay, restored: _restored, ...task } = tasks.get(path) ?? { path: "" };
-      const others = keptTasks(await store.get<unknown>(KEY)).filter((t) => t.path !== path);
+      const others = keptTasks(await store.get<unknown>(KEY)).filter((t) => t.path !== path && t.path !== movedFrom);
       await store.set(KEY, (task.path ? [task as ChecklistTask, ...others] : others).slice(0, MAX_KEPT_TASKS));
       await store.save();
     })
@@ -139,6 +139,8 @@ export async function restoreChecklistTask(path: string, identity?: string): Pro
     if (!task || tasks.has(path) || (task.path !== path && (await stillThere(task.path)))) return;
     tasks.set(path, { ...task, path, restored: true });
     changed();
+    // Under its new name from now on: left under the old one, it came back after it was ended.
+    if (task.path !== path) keep(path, task.path);
   } catch {
     // No task is offered; the record has what was found.
   }

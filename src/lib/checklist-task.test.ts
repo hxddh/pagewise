@@ -10,6 +10,7 @@ import {
   claimChecklistRun,
   checklistAnswerIds,
 } from "./checklist-task";
+import { docCache } from "./doc-cache";
 import type { Playbook } from "./playbooks";
 import type { Finding } from "./finding-store";
 
@@ -160,5 +161,25 @@ describe("a checklist left half done when the app was closed (52.0)", () => {
     expect(again.checklistTask("/kept.pdf")!.relay).toBeUndefined();
     again.endChecklistTask("/kept.pdf");
     await vi.waitFor(() => expect(disk.files.get("reader-context.json")).not.toContain("/kept.pdf"));
+  });
+
+  it("moves with a renamed document, and once ended does not come back (Codex on #266)", async () => {
+    const stored = () => disk.files.get("reader-context.json") ?? "";
+    vi.spyOn(docCache, "get").mockReturnValue({ identity: "same-bytes" } as never);
+    startChecklistTask("/old.pdf", playbook, "en");
+    await vi.waitFor(() => expect(stored()).toContain("/old.pdf"));
+    vi.restoreAllMocks();
+    vi.resetModules();
+    let app = await import("./checklist-task");
+    await app.restoreChecklistTask("/new.pdf", "same-bytes");
+    expect(app.checklistTask("/new.pdf")).toMatchObject({ path: "/new.pdf", restored: true });
+    await vi.waitFor(() => expect(stored()).toContain("/new.pdf"));
+    expect(stored()).not.toContain("/old.pdf");
+    app.endChecklistTask("/new.pdf");
+    await vi.waitFor(() => expect(stored()).not.toContain("/new.pdf"));
+    vi.resetModules();
+    app = await import("./checklist-task");
+    await app.restoreChecklistTask("/new.pdf", "same-bytes");
+    expect(app.checklistTask("/new.pdf")).toBeNull();
   });
 });

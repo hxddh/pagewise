@@ -129,8 +129,8 @@ export function watchWordDrags(container: () => HTMLElement | null): () => void 
       const d = outside(x, b.left, b.right) + outside(y, b.top, b.bottom);
       if (d < least) [least, el] = [d, l];
     }
-    // A page shown on its side has its lines running down the screen: the engine's own rule stays.
-    if (!el || /90|270/.test(el.dataset.mainRotation ?? "")) return null;
+    // A page shown turned has its lines running down the screen, or backwards: the engine's own rule stays.
+    if (!el || /90|180|270/.test(el.dataset.mainRotation ?? "")) return null;
     const at = el.getBoundingClientRect();
     let layer = read.get(el);
     if (!layer || layer.width !== at.width || !layer.nodes[0]?.isConnected) read.set(el, (layer = readLayer(el)));

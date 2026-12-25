@@ -98,6 +98,17 @@ describe("a drag over the page (52.0)", () => {
     expect(fire(a!, "mousedown", 60, 55)).toBe(false);
   });
 
+  it("leaves a page shown turned, upside down too, to the engine (Codex on #266)", () => {
+    const { container, layer } = page();
+    stop = watchWordDrags(() => container);
+    for (const rotation of ["90", "180", "270"]) {
+      layer.dataset.mainRotation = rotation;
+      expect(fire(layer, "mousedown", 60, 55)).toBe(true);
+    }
+    layer.dataset.mainRotation = "0";
+    expect(fire(layer, "mousedown", 60, 55)).toBe(false);
+  });
+
   it("leaves a double click and a right click to the engine", () => {
     const { container, layer } = page();
     stop = watchWordDrags(() => container);
