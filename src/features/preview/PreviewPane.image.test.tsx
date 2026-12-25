@@ -36,7 +36,7 @@ vi.mock("../../lib/finding-anchors", () => ({
   placeFinding: async () => ({ status: "absent" }),
 }));
 vi.mock("./ReadingLine", () => ({ ReadingLine: () => null }));
-const selection = vi.hoisted(() => ({ current: null as null | Record<string, unknown> }));
+const selection = vi.hoisted(() => ({ current: null as null | Record<string, unknown>, clear: vi.fn() }));
 const region = vi.hoisted(() => ({ onRegion: null as null | ((rect: DOMRect, box: DOMRect) => void) }));
 vi.mock("./RegionSelectLayer", () => ({
   RegionSelectLayer: (props: { onRegion: (rect: DOMRect, box: DOMRect) => void }) => {
@@ -45,7 +45,7 @@ vi.mock("./RegionSelectLayer", () => ({
   },
 }));
 vi.mock("./region-snapshot", () => ({ readRegion: async () => "Revenue", regionSnapshot: () => "" }));
-vi.mock("./useAskSelection", () => ({ useAskSelection: () => [selection.current, () => {}] }));
+vi.mock("./useAskSelection", () => ({ useAskSelection: () => [selection.current, selection.clear] }));
 vi.mock("../../document/index-queue", () => ({ indexPageInBackground: vi.fn(), OCR_TRUSTED_CONFIDENCE: 60 }));
 vi.mock("../../lib/ocr/ocr-service", () => ({
   cachedOcrPage: () => undefined,
@@ -150,6 +150,16 @@ describe("a standalone image as a page (v31.1)", () => {
     );
   });
 
+  it("keeps the words, and the selection in them, when it is zoomed (53.0)", async () => {
+    const view = mount();
+    act(() => void size(view, [200, 200], [700, 700]));
+    const words = await waitFor(() => view.container.querySelector("[data-ocr-word]") ?? Promise.reject(new Error("no words")));
+    act(() => (toolbar.props!.onZoomChange as (z: number) => void)(2));
+    await act(() => new Promise<void>((r) => setTimeout(r, 0)));
+    expect(view.container.querySelector("[data-ocr-word]")).toBe(words);
+    expect(view.container.querySelector<HTMLElement>(".pdf-text-layer")!.style.transform).toBe("scale(2)");
+  });
+
   it("lights a search hit", async () => {
     const view = mount();
     act(() => search.jump!(1, "Revenue", 0));
@@ -194,6 +204,32 @@ describe("a standalone image as a page (v31.1)", () => {
     selection.current = null;
     const labels = [...view.container.querySelectorAll(".selection-actions button")].map((b) => b.textContent);
     expect(labels).toEqual(["preview.askAboutSelection", "marks.markSelection"]);
+  });
+
+  it("hides the bar while its passage is out of sight, and Escape lets the selection go (53.0)", () => {
+    const at = (top: number) => ({ text: "Revenue fell", x: 50, y: top, rect: { left: 0, top, width: 90, height: 20 }, rects: [], page: 1, pageBox: { left: 0, top: 0, width: 200, height: 200 } });
+    const box = vi.spyOn(HTMLElement.prototype, "getBoundingClientRect").mockReturnValue({ left: 0, top: 0, right: 800, bottom: 600 } as DOMRect);
+    const shown = (top: number) => {
+      const view = mount();
+      selection.current = at(top);
+      view.rerender(<PreviewPane doc={IMAGE} page={1} onPageChange={() => {}} onAskAboutSelection={() => {}} />);
+      const { visibility } = view.container.querySelector<HTMLElement>(".selection-actions")!.style;
+      view.unmount();
+      selection.current = null;
+      return visibility !== "hidden";
+    };
+    expect([-400, 200, 900].map(shown)).toEqual([false, true, false]);
+    selection.current = at(200);
+    mount();
+    selection.clear.mockClear();
+    const field = document.body.appendChild(document.createElement("input"));
+    act(() => void field.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true })));
+    field.remove();
+    expect(selection.clear).not.toHaveBeenCalled();
+    act(() => void window.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape" })));
+    expect(selection.clear).toHaveBeenCalledTimes(1);
+    selection.current = null;
+    box.mockRestore();
   });
 
   it("offers Ask and Mark for a boxed region of an image (v32)", async () => {

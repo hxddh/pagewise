@@ -74,18 +74,19 @@ export function ImagePage({ path, stamp, name, textLen, zoom, onScaleResolved, r
     if (width !== null && natural) onScaleResolved(width / natural.w);
   }, [width, natural, onScaleResolved]);
 
+  // Laid at the image's own size and scaled with it: laid again at each zoom, it lost the selection in it (53.0).
   useEffect(() => {
     const layer = layerRef.current;
-    if (!layer || width === null || height === null) return;
+    if (!layer || !natural) return;
     let live = true;
     void getPageGeometry(path, 1).then(
-      (geometry) => live && populateOcrTextLayer(layer, getCachedOcrWords(path, 1), width, height, { geometry }),
+      (geometry) => live && populateOcrTextLayer(layer, getCachedOcrWords(path, 1), natural.w, natural.h, { geometry }),
       () => undefined,
     );
     return () => {
       live = false;
     };
-  }, [path, stamp, width, height, textLen, ocrEpoch]);
+  }, [path, stamp, natural, textLen, ocrEpoch]);
 
   // A search hit or a followed citation below the fold is brought into view, as PageScroller does for a PDF page.
   useEffect(() => {
@@ -103,7 +104,13 @@ export function ImagePage({ path, stamp, name, textLen, zoom, onScaleResolved, r
     <div ref={slotRef} className="pdf-page-slot image-page" data-page={1} style={width === null ? undefined : { width, height: height ?? undefined }}>
       <img ref={imgRef} src={imageSrc(path, stamp)} alt={name} className="preview-image" />
       <div className="pdf-page-clip">
-        <div ref={layerRef} className="pdf-text-layer pdf-text-layer-active" />
+        {/* No language: OCR's words are measured in none, as a page's text layer is (53.0). */}
+        <div
+          ref={layerRef}
+          lang=""
+          className="pdf-text-layer pdf-text-layer-active"
+          style={width !== null && natural ? { transform: `scale(${width / natural.w})` } : undefined}
+        />
         {renderOverlays(1)}
       </div>
     </div>
