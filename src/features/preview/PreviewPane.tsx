@@ -1166,7 +1166,11 @@ function PreviewPaneInner({
       pageLabels={doc.pageLabels}
       zoom={viewer.zoom}
       zoomScale={viewer.resolvedScale}
-      onZoomChange={viewer.handleZoomChange}
+      onZoomChange={(next) => {
+        viewer.handleZoomChange(next);
+        // Back to reading (53.0): left on the zoom's button, Space opened its menu again.
+        viewer.focusPreview();
+      }}
       onPageChange={jumpWithHistory}
       onStepPage={turnPage}
       section={currentSection}

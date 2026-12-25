@@ -404,6 +404,23 @@ export function PageScroller({
     const prev = relayoutRef.current;
     relayoutRef.current = { layout, scale, page, zoom };
     if (!node) return;
+    // A whole-page view shows whole pages (53.0): chosen from the middle of a page it stood across two, and a
+    // step onto a page of another size left the view where it was. It starts at the page the reader is on.
+    const whole = zoom === "fit-page" || zoom === "two-page";
+    const steppedTo =
+      prev.scale !== scale &&
+      prev.zoom === zoom &&
+      prev.page !== page &&
+      currentPageAtScroll(prev.layout, node.scrollTop, node.clientHeight, page) !== page;
+    if (whole && (prev.zoom !== zoom || steppedTo)) {
+      selfScrollRef.current = true;
+      node.scrollTop = offsetForPage(layout, page);
+      setScrollTop(node.scrollTop);
+      requestAnimationFrame(() => {
+        selfScrollRef.current = false;
+      });
+      return;
+    }
     if (prev.scale !== scale) {
       const pointer = pinchAnchorRef.current;
       pinchAnchorRef.current = null;

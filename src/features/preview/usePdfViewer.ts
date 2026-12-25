@@ -75,6 +75,12 @@ function saveZoom(docKey: string, next: ZoomMode, fallbackPath?: string): void {
   }
 }
 
+/** What an arrow key scrolls, as the browser does it. */
+const LINE_PX = 40;
+/** Controls that move by the arrow keys themselves. */
+const OWN_ARROWS =
+  '[role="menu"], [role="listbox"], [role="tablist"], [role="radiogroup"], [role="dialog"], [role="separator"], [role="slider"]';
+
 const MAX_HISTORY = 32;
 /** Places on a page closer than this part of its height are one. */
 const SAME_PLACE = 0.02;
@@ -188,6 +194,28 @@ export function usePdfViewer({
 
   const focusPreview = useCallback(() => {
     scrollerRef.current?.focus({ preventScroll: true });
+  }, []);
+
+  // The ring round the page is for a reader who came by Tab (53.0): the browser also draws it when the app
+  // moves the focus there after any key, and it stood round the document after a palette or a page number.
+  useEffect(() => {
+    let tabbing = false;
+    const onKey = (e: KeyboardEvent) => {
+      tabbing = e.type === "keydown" && e.key === "Tab";
+    };
+    const onFocus = (e: FocusEvent) => {
+      const node = scrollerRef.current;
+      if (e.target !== node) node?.removeAttribute("data-tabbed");
+      else if (tabbing) node?.setAttribute("data-tabbed", "");
+    };
+    window.addEventListener("keydown", onKey, true);
+    window.addEventListener("keyup", onKey, true);
+    document.addEventListener("focusin", onFocus);
+    return () => {
+      window.removeEventListener("keydown", onKey, true);
+      window.removeEventListener("keyup", onKey, true);
+      document.removeEventListener("focusin", onFocus);
+    };
   }, []);
 
   // The scale fit modes resolve to, as state too: the header shows it (39.0).
@@ -329,6 +357,21 @@ export function usePdfViewer({
     return true;
   }, []);
 
+  // Where whole pages are shown, a screen is a page or a pair (53.0): less than one drifted a little further
+  // off the page's edge at every press. A page too tall for the view is still read by the screenful.
+  const readOn = useCallback(
+    (direction: -1 | 1) => {
+      const node = scrollerRef.current;
+      if (zoom !== "fit-page" && zoom !== "two-page") return scrollByViewport(direction);
+      const slot = node?.querySelector<HTMLElement>(`.pdf-page-slot[data-page="${pageRef.current}"]`);
+      if (!node || (slot && slot.offsetHeight > node.clientHeight)) return scrollByViewport(direction);
+      if (direction > 0) nextPage();
+      else prevPage();
+      return true;
+    },
+    [zoom, scrollByViewport, nextPage, prevPage],
+  );
+
   // Home and End go to the ends of the document, not to the top of the first
   // or last page. While the preview flipped, "go to page 1" and "go to the
   // start" were the same act; scrolling separated them, and `goToPage` does
@@ -448,10 +491,10 @@ export function usePdfViewer({
       }
       switch (e.key) {
         case "PageDown":
-          if (scrollByViewport(1)) e.preventDefault();
+          if (readOn(1)) e.preventDefault();
           break;
         case "PageUp":
-          if (scrollByViewport(-1)) e.preventDefault();
+          if (readOn(-1)) e.preventDefault();
           break;
         /*
          * j/k, the reading keys: a viewport at a time, like PageDown/PageUp.
@@ -459,10 +502,10 @@ export function usePdfViewer({
          * past the paragraph the reader is in the middle of.
          */
         case "j":
-          if (scrollByViewport(1)) e.preventDefault();
+          if (readOn(1)) e.preventDefault();
           break;
         case "k":
-          if (scrollByViewport(-1)) e.preventDefault();
+          if (readOn(-1)) e.preventDefault();
           break;
         /*
          * Space / Shift+Space, a screen at a time (v34), as every reader and
@@ -472,7 +515,21 @@ export function usePdfViewer({
         case " ": {
           const focused = document.activeElement;
           if (focused instanceof Element && focused.closest('button, a[href], [role="button"], [role="menuitem"], [role="tab"], summary, select')) break;
-          if (scrollByViewport(e.shiftKey ? -1 : 1)) e.preventDefault();
+          if (readOn(e.shiftKey ? -1 : 1)) e.preventDefault();
+          break;
+        }
+        /*
+         * The page's own arrows, wherever the focus is (53.0): after opening a document, a page number or a
+         * zoom they did nothing until the page was clicked. Inside the page the browser scrolls; a list or a
+         * row of choices keeps its arrows.
+         */
+        case "ArrowDown":
+        case "ArrowUp": {
+          const node = scrollerRef.current;
+          const focused = document.activeElement;
+          if (!node || node.contains(focused) || focused?.closest(OWN_ARROWS)) break;
+          node.scrollBy({ top: e.key === "ArrowDown" ? LINE_PX : -LINE_PX, behavior: "auto" });
+          e.preventDefault();
           break;
         }
         case "Home":
@@ -500,7 +557,7 @@ export function usePdfViewer({
     doc.path,
     nextPage,
     prevPage,
-    scrollByViewport,
+    readOn,
     scrollToEnd,
     zoomIn,
     zoomOut,
