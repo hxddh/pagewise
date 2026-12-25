@@ -519,7 +519,11 @@ function AppContent() {
             void s.document.passwordPrompt.unlock(passwordDraft);
           }}
         >
-          <p className="password-unlock-prompt">{t("errors.pdfPasswordPrompt")}</p>
+          <p className="password-unlock-prompt">
+            <strong>{s.document.passwordPrompt.path?.split(/[\\/]/).pop()}</strong>
+            <br />
+            {t("errors.pdfPasswordPrompt")}
+          </p>
           <Input
             ref={passwordInputRef}
             type="password"
