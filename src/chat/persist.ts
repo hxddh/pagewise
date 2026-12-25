@@ -252,6 +252,9 @@ export async function sweepChatFiles(): Promise<void> {
       const store = await runtime.store();
       // A sidecar an index backup still names is kept too (40.0).
       const liveKeys = (await store.keys()).filter((k) => !RESERVED_KEYS.has(k));
+      // The index knows nothing, or was put back from a backup: a conversation it does not name is one begun
+      // since that copy, not one left behind (53.0).
+      if (liveKeys.length === 0 || (await readStoreFile(`${STORE_PATH}.damaged`)) !== null) return;
       const referenced = new Set<string>();
       for (const k of liveKeys) {
         const val = await store.get<unknown>(k);

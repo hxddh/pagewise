@@ -167,3 +167,34 @@ describe("a conversation that is there and could not be read (53.0)", () => {
     expect(await loadChat("/a.pdf", "id1")).toEqual(messages("q1", "a1"));
   });
 });
+
+describe("conversations and an index put back from its backup (53.0)", () => {
+  beforeEach(() => {
+    disk.reset();
+    vi.resetModules();
+  });
+  const files = () => [...disk.files.keys()].filter((k) => k.startsWith("chats/"));
+
+  it("keeps the ones begun since that copy", async () => {
+    const { saveChat } = await import("./persist");
+    await saveChat("/old.pdf", [{ id: "m1" }] as never);
+    const backup = disk.files.get("pagewise-v3-chats.json")!;
+    await saveChat("/new.pdf", [{ id: "m2" }] as never);
+    // `restore_last_good` (store_io.rs): the damaged index is set aside, the backup takes its place.
+    disk.files.set("pagewise-v3-chats.json.damaged", "{torn");
+    disk.seed("pagewise-v3-chats.json", backup);
+    disk.seed("pagewise-v3-chats.bak.json", backup);
+    vi.resetModules();
+    await (await import("./persist")).sweepChatFiles();
+    expect(files()).toHaveLength(2);
+  });
+
+  it("keeps all of them when the index is gone", async () => {
+    const { saveChat } = await import("./persist");
+    await saveChat("/a.pdf", [{ id: "m1" }] as never);
+    disk.files.delete("pagewise-v3-chats.json");
+    vi.resetModules();
+    await (await import("./persist")).sweepChatFiles();
+    expect(files()).toHaveLength(1);
+  });
+});

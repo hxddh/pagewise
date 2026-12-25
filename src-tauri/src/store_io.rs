@@ -170,6 +170,13 @@ pub(crate) fn write_atomic(path: &Path, bytes: &[u8]) -> std::io::Result<()> {
     crate::fs_atomic::write_atomic_bytes(path, bytes, &TMP_SEQ, 0, false)
 }
 
+/// `marks.json.damaged` names `marks.json`: the copy a restore set aside, which the front end may
+/// read to know that there was one (53.0). Never written by name.
+fn restored_store(name: &str) -> Option<&str> {
+    name.strip_suffix(".damaged")
+        .filter(|store| BACKED_UP.contains(store))
+}
+
 fn read_store(path: &Path) -> std::io::Result<Option<String>> {
     match std::fs::read_to_string(path) {
         Ok(text) => Ok(Some(text)),
@@ -187,7 +194,10 @@ fn read_store(path: &Path) -> std::io::Result<Option<String>> {
 /// the frontend refuses to write over anything it could not read.
 #[tauri::command]
 pub async fn store_read_cmd(app: AppHandle, name: String) -> Result<Option<String>, String> {
-    let path = store_path(&app, &name)?;
+    let path = match restored_store(&name) {
+        Some(store) => store_path(&app, store)?.with_file_name(&name),
+        None => store_path(&app, &name)?,
+    };
     tauri::async_runtime::spawn_blocking(move || {
         read_store(&path).map_err(|e| format!("Failed to read {}: {e}", path.display()))
     })
@@ -617,6 +627,18 @@ mod tests {
             "a folder cannot be read as a file"
         );
         let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn only_a_backed_up_store_has_a_damaged_copy_to_read() {
+        assert_eq!(
+            restored_store("pagewise-v3-chats.json.damaged"),
+            Some("pagewise-v3-chats.json")
+        );
+        for name in ["marks.json", "../marks.json.damaged", "x.json.damaged"] {
+            assert_eq!(restored_store(name), None, "{name}");
+        }
+        assert!(store_file_name("marks.json.damaged").is_none());
     }
 
     #[test]
