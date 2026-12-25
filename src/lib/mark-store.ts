@@ -554,6 +554,7 @@ export function importMarks(path: string, inputs: NewMark[]): number {
       ...(m.origin ? { origin: m.origin } : {}),
       ...(m.color ? { color: m.color } : {}),
     }));
+  keepInHistory(path, added);
   if (added.length > 0) mutate(path, [...existing, ...added]);
   return added.length;
 }
