@@ -207,6 +207,7 @@ export function useLazyDocAgent(
         progress: snapshot ? snapshot.progress : null,
         busy: snapshot?.busy ?? false,
         isBusy: () => liveAgentRef.current?.run.isBusy() ?? false,
+        isReplacing: () => liveAgentRef.current?.run.isReplacing() ?? false,
         send: async (opts: SendDocumentMessageOptions) => {
           const a = await waitForLiveAgent();
           return a ? a.run.send(opts) : false;
