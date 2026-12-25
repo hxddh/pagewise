@@ -90,17 +90,29 @@ describe("talking to a run while it works (v33, the SDK's steering)", () => {
     const { transport, prompts } = scripted([answer("n is 3."), answer("Page 40: n is 4.")]);
     let sent = false;
     await run(transport, (c) => {
-      if (!sent && c.type === "text-start") sent = steerRun("Check page 40.");
+      if (!sent && c.type === "text-delta") sent = steerRun("Check page 40.");
     });
     expect(prompts).toHaveLength(2);
+  });
+
+  it("asks again at once when the answer has not begun, instead of waiting for it (52.0)", async () => {
+    const { transport, prompts } = scripted([answer("n is 3."), answer("Page 40: n is 4.")]);
+    let sent = false;
+    const chunks = await run(transport, (c) => {
+      if (!sent && c.type === "start-step") sent = steerRun("Check page 40.");
+    });
+    expect(prompts).toHaveLength(2);
+    // The first request's answer was never written: the words went in with the request made in its place.
+    expect(chunks.flatMap((c) => (c.type === "text-delta" ? [c.delta] : [])).join("")).toBe("Page 40: n is 4.");
   });
 
   it("hands a note the run did not take back to the reader", async () => {
     const back: string[] = [];
     subscribeReclaimedSteer((t) => back.push(t));
     const { transport } = scripted([answer("n is 3.")], 1);
+    let sent = false;
     await run(transport, (c) => {
-      if (c.type === "text-start") steerRun("Too late?");
+      if (!sent && c.type === "text-delta") sent = steerRun("Too late?");
     });
     await new Promise((r) => setTimeout(r, 0));
     expect(back).toEqual(["Too late?"]);

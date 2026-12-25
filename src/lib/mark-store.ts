@@ -357,10 +357,24 @@ export interface NewMark {
 
 /** Add a mark and return it, or null when the document is already at its cap. */
 export function addMark(path: string, input: NewMark): Mark | null {
+  return addMarks(path, [input])[0] ?? null;
+}
+
+/** Add several as one step: one undo takes them all back (52.0). Those past the cap are left out. */
+export function addMarks(path: string, inputs: readonly NewMark[]): Mark[] {
   const existing = getMarks(path);
-  if (existing.length >= MAX_MARKS_PER_DOC) return null;
-  if (input.rects.length === 0) return null;
-  const mark: Mark = {
+  const added = inputs
+    .filter((input) => input.rects.length > 0)
+    .slice(0, Math.max(0, MAX_MARKS_PER_DOC - existing.length))
+    .map((input) => newMark(path, input));
+  if (added.length === 0) return [];
+  recordUndoSnapshot(path, existing);
+  mutate(path, [...existing, ...added]);
+  return added;
+}
+
+function newMark(path: string, input: NewMark): Mark {
+  return {
     id: crypto.randomUUID(),
     page: input.page,
     rects: input.rects,
@@ -376,9 +390,6 @@ export function addMark(path: string, input: NewMark): Mark | null {
       : {}),
     ...(input.origin === "assistant" ? { origin: "assistant" as const } : {}),
   };
-  recordUndoSnapshot(path, existing);
-  mutate(path, [...existing, mark]);
-  return mark;
 }
 
 /**

@@ -565,6 +565,7 @@ export function useWorkbench(): Workbench {
             deferScheduleIndex: true,
             onPreflight: ({ stamp, identity }) => {
               if (wasReload) return;
+              void rt.restoreChecklistTask(path, identity);
               earlyStoresPromise = Promise.all([
                 rt.loadChat(path, identity)
                   .then((m) => m as PageWiseUIMessage[])

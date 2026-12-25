@@ -476,7 +476,7 @@ export function createDocAgent() {
         ? buildViewContextInstructions(viewCtx, { regionAttached: !!region, viewingPageAttached })
         : "";
       viewHint += buildDocumentMapInstructions(runtime.activeDocPath, viewCtx?.viewingPage ?? 0);
-      viewHint += buildRecordInstructions(runtime.activeDocPath);
+      viewHint += buildRecordInstructions(runtime.activeDocPath, viewCtx?.userText, viewCtx?.viewingPage);
       viewHint += labelHintFor(runtime.activeDocPath);
       // Static whole-document text belongs in the stable system prompt so every follow-up
       // turn hits the provider's prompt cache instead of paying 1.25x cache-write each turn;

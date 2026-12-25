@@ -151,6 +151,7 @@ export function renderSearchText(output: Obj): string {
     if (typeof h.section === "string") facts.push(`§ ${h.section}`);
     parts.push(`- [${facts.join(" · ")}] ${String(h.snippet ?? "")}`);
   }
+  if (typeof output.hint === "string") parts.push(output.hint);
   if (isObj(output.next)) parts.push(`Next: offset ${String(output.next.offset)}`);
   if (typeof output.unindexedPages === "string") {
     parts.push(`Not searchable (no text yet): ${String(output.unindexedPageCount ?? "")} pages — ${output.unindexedPages}`);

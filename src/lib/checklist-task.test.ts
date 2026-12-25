@@ -1,4 +1,5 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
+import { useMemoryStoreBackend } from "./store-testkit";
 import {
   checklistProgress,
   continuePrompt,
@@ -11,6 +12,8 @@ import {
 } from "./checklist-task";
 import type { Playbook } from "./playbooks";
 import type { Finding } from "./finding-store";
+
+const disk = useMemoryStoreBackend();
 
 const playbook: Playbook = {
   id: "custom",
@@ -140,5 +143,22 @@ describe("a checklist run as a task (46.0)", () => {
   it("says the pages read as ranges", () => {
     expect(pagesCovered([3, 1, 2, 2, 7, 9, 10])).toEqual({ count: 6, ranges: "1–3, 7, 9–10" });
     expect(pagesCovered([])).toEqual({ count: 0, ranges: "" });
+  });
+});
+
+describe("a checklist left half done when the app was closed (52.0)", () => {
+  it("is there to continue on the next opening, with nothing running", async () => {
+    startChecklistTask("/kept.pdf", playbook, "en");
+    claimChecklistRun("/kept.pdf", { at: 5, prompt: "check" });
+    await vi.waitFor(() => expect(disk.files.get("reader-context.json")).toMatch(/"prompt": *"check"/));
+    // The app again: nothing in memory, the file as it was.
+    vi.resetModules();
+    const again = await import("./checklist-task");
+    expect(again.checklistTask("/kept.pdf")).toBeNull();
+    await again.restoreChecklistTask("/kept.pdf");
+    expect(again.checklistTask("/kept.pdf")).toMatchObject({ restored: true, playbook, runs: [{ at: 5 }] });
+    expect(again.checklistTask("/kept.pdf")!.relay).toBeUndefined();
+    again.endChecklistTask("/kept.pdf");
+    await vi.waitFor(() => expect(disk.files.get("reader-context.json")).not.toContain("/kept.pdf"));
   });
 });

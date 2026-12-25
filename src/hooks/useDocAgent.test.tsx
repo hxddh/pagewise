@@ -254,6 +254,17 @@ describe("regenerate", () => {
     expect(h.sendCalls[0]).toMatchObject({ messageId: "u1", text: "what does page 4 say?\n\npage 40, not 4" });
   });
 
+  it("asks again about the page and the words it was first asked about (52.0)", async () => {
+    const selection = { kind: "text", page: 38, text: "the client must wait" };
+    h.messages = [{ ...user("u1", "explain this"), metadata: { asked: { page: 38, selection } } } as never, assistant("a1", "an answer")];
+    const { agent } = mount();
+    await act(async () => {
+      await agent().run.regenerate({ ...OPTS, viewingPage: 120 });
+    });
+    expect(h.contexts.at(-1)).toMatchObject({ viewingPage: 38, selection });
+    expect(h.sendCalls[0]).toMatchObject({ metadata: { asked: { page: 38, selection } } });
+  });
+
   it("refuses when there is no question to re-ask", async () => {
     h.messages = [];
     const { agent } = mount();

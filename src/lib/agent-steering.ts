@@ -68,7 +68,9 @@ export function steerRun(text: string): boolean {
   const trimmed = text.trim();
   if (!current || !trimmed) return false;
   runNotes.add(trimmed);
-  void current.steer(trimmed).then((outcome: SteeringOutcome) => {
+  // At once (52.0): a request the model has not begun to answer is made again with these words in it.
+  // Until then they waited for that answer to be written first. A tool at work, or an answer begun, is let finish.
+  void current.steer(trimmed, { interrupt: true }).then((outcome: SteeringOutcome) => {
     if (outcome.type === "not-delivered") emitReclaimedSteer(trimmed);
   });
   return true;

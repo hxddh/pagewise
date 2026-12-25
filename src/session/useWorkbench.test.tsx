@@ -77,6 +77,7 @@ vi.mock("../document/index-queue", () => ({ reindexDocument: vi.fn(), cancelInde
 vi.mock("../chat/persist", () => ({
   clearChat: vi.fn(async () => undefined),
   loadChat: (...args: unknown[]) => loadChatMock(...args),
+  restoreChecklistTask: vi.fn(async () => undefined),
   sweepChatFiles: vi.fn(async () => undefined),
   saveChat: (...args: unknown[]) => saveChatMock(...args),
 }));

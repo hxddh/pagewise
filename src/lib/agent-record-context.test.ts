@@ -172,3 +172,15 @@ describe("what the model is told to re-check", () => {
     expect(out).toContain("need re-checking");
   });
 });
+
+describe("which entries a question carries (52.0)", () => {
+  it("those it is about, before the newest", () => {
+    const entry = (i: number, claim: string) => ({ id: `id-${i}`, pages: [i], claim, evidence: "", createdAt: i, stamp: "s" }) as never;
+    const all = [entry(1, "The liability cap is USD 2,000,000."), ...Array.from({ length: 40 }, (_, i) => entry(i + 2, `Report ${i} is due ${"in writing ".repeat(8)}`))];
+    const about = (f: { claim: string }) => (f.claim.includes("liability") ? 1 : 0);
+    expect(selectFindingsForPrompt(all).lines.join()).not.toContain("liability cap");
+    const { lines } = selectFindingsForPrompt(all, undefined, undefined, about);
+    expect(lines[0]).toContain("liability cap");
+    expect(lines.at(-1)).toContain("Report 39");
+  });
+});

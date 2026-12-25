@@ -215,3 +215,22 @@ describe("PagewiseChatTransport", () => {
     expect(getAgentRunAbortSignal()).toBeUndefined();
   });
 });
+
+describe("an answer that gives up without searching in the document's language (52.0)", () => {
+  const check = async (searched: string) => {
+    const { docCache } = await import("./doc-cache");
+    const { checkCitationsOnce } = await import("./pagewise-chat-transport");
+    const pages = Array.from({ length: 6 }, (_, i) => ({ page: i + 1, text: `Clause ${i + 1}. The Supplier shall pay a penalty for each day of late delivery under this clause.` }));
+    docCache.set({ path: "/lang.pdf", name: "lang.pdf", kind: "pdf", totalPages: 6, pages, stamp: "s" } as never);
+    const queued: string[] = [];
+    const step = checkCitationsOnce({ queue: (m) => queued.push(m) }, "/lang.pdf", undefined, "逾期违约金是多少？");
+    await step({ toolCalls: [{ toolName: "search", input: { query: searched } }], toolResults: [] });
+    await step({ text: "文档中没有提到违约金。〔—〕", toolCalls: [] });
+    return queued;
+  };
+
+  it("is told to, once; one that has searched in it is let stand", async () => {
+    expect((await check("逾期违约金"))[0]).toContain("you have not searched it in that language");
+    expect(await check("late delivery penalty")).toEqual([]);
+  });
+});

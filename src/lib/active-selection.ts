@@ -91,7 +91,8 @@ export function takeReaderSelectionForTurn(path: string | null, viewingPage: num
   }
   // A quoted passage goes with the question that still quotes it, not one whose quote was deleted (v31.2);
   // a boxed region, asked about by its page, goes with the next question as before.
-  const fold = (t: string) => t.replace(/\s+/g, " ").trim();
+  // The draft holds it as a Markdown quote, a word broken at a line's end mended (`quoted-draft.ts`).
+  const fold = (t: string) => t.replace(/^> ?/gm, "").replace(/[\s\-\u2010]+/g, "");
   const pinned = consumePinnedDraftSelection(path);
   const own = pinned?.kind !== "text" || question === undefined || fold(question).includes(fold(pinned.text).slice(0, 24));
   activeRunSelection = own ? pinned : null;

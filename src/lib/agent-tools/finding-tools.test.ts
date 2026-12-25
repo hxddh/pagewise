@@ -235,7 +235,7 @@ describe("the agent sees its whole record (v44)", () => {
 
   it("tells the agent how to see what the note leaves out", () => {
     for (let i = 0; i < 40; i += 1) addFinding(PATH, { pages: [1], claim: `A fairly long claim about the document, entry ${i}, padded out to cost budget.`, evidence: "", stamp: "stamp-1" });
-    expect(buildRecordInstructions(PATH)).toMatch(/older entries not shown; search with in \["record"\] and no query lists them all/);
+    expect(buildRecordInstructions(PATH)).toMatch(/other entries not shown; search with in \["record"\] and no query lists them all/);
   });
 });
 

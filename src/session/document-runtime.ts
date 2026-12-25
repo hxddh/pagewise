@@ -29,4 +29,5 @@ export {
 } from "../document/index-queue";
 export { createDocumentScope } from "../lib/document-scope";
 export { getVisionCallCount } from "../lib/usage-tracker";
+export { restoreChecklistTask } from "../lib/checklist-task";
 export { clearChat, loadChat, saveChat, sweepChatFiles } from "../chat/persist";
