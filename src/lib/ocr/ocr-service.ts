@@ -49,10 +49,13 @@ function checkEngine(): Promise<boolean> {
   return nativeOcrAvailable().then((ok) => (native = ok));
 }
 
-/** Apply the reader's preference. */
+/**
+ * Apply the reader's preference. The engine is not asked here (53.0): asking
+ * loads it, models and all, and a document's first page waited for that, also
+ * when nothing in it was a scan. The first page to read loads it.
+ */
 export function configureOcr(options: { enabled: boolean }): void {
   enabled = options.enabled;
-  if (enabled) void checkEngine();
 }
 
 /**
@@ -116,8 +119,8 @@ export async function restoreOcr(
   // Sticky for the life of this state: a later restore without the flag does
   // not turn persistence back on (a changed identity starts a new state).
   if (encrypted) state.memoryOnly = true;
-  if (!enabled || !identity || !(await checkEngine())) return [];
-  if (state.memoryOnly) return [];
+  // What was read before needs no engine (53.0).
+  if (!enabled || !identity || state.memoryOnly) return [];
   const stored = await readOcrDoc(identity, NATIVE_SECTION);
   for (const p of stored) if (!state.pages.has(p.page)) state.pages.set(p.page, p);
   return stored.map((p) => ({ page: p.page, text: p.text, source: "ocr" as const }));
@@ -226,10 +229,11 @@ async function runBatchJobs(path: string, batch: Job[]): Promise<void> {
   const readStamp = docCache.get(path)?.stamp;
   const pages = batch.map((j) => j.page!);
   let results = new Map<number, OcrPage>();
-  const started = performance.now();
+  let started = performance.now();
   let batchFailed = false;
   try {
     if (await checkEngine()) {
+      started = performance.now(); // the pages' own time, without the engine's first load
       results = await withPageTimeout(
         recognizeNativeBatch(path, pages, OCR_DPI),
         PAGE_TIMEOUT_MS * batch.length,
