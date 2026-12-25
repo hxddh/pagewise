@@ -30,7 +30,7 @@ The v52 round: the page behaves like paper, nothing you made is lost, and the as
 - A correction sent while the assistant has not begun to write takes effect at once.
 - "Mark every deadline and say why" marks them all in one go, each with its reason, and one undo takes them back.
 - A long conversation is kept as far as the model has room for it, not to twelve turns. A checklist left half done can be continued after a restart.
-- **Fewer right sentences marked as wrong.** A sentence that two readings mark and the built-in rules pass is looked at a last time, with its sums worked out. BLIND
+- **Fewer right sentences marked as wrong.** A sentence that two readings mark and the built-in rules pass is looked at a last time, with its sums worked out.
 
 ### Start
 - The window opens once there is something in it, and never larger than the screen.

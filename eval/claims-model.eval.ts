@@ -117,7 +117,7 @@ it.skipIf(!MODEL)("joins the rules and a model", { timeout: 3 * 3600_000 }, asyn
     if (!WORKED && (i / BATCH) % 10 === 9) console.log(score());
   }
   if (!WORKED) console.log(score());
-  console.log(`let go by the third question: ${released.right} right, ${released.wrong} wrong, of ${asked} it could be asked about`);
+  process.stdout.write(`let go by the third question: ${released.right} right, ${released.wrong} wrong, of ${asked} it could be asked about\n`);
   if (SET === "dev" && !WORKED) for (const r of rows.filter((r) => r.model !== null && (r.model >= 0.5 && r.again) !== r.bad)) console.log(`${r.model!.toFixed(3)} ${r.bad ? `missed (${r.why})` : "false mark"}: ${r.claim}  ⟵ ${r.passage}`);
   if (!WORKED) expect(rows.length).toBe(picked.length);
 });
