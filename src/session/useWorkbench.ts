@@ -709,13 +709,9 @@ export function useWorkbench(): Workbench {
         }
         if (isSilentHotReload) {
           showToast(t("toast.fileChangedOnDisk"), "default");
-        } else {
-          showToast(
-            resumeAt > 1 && !options?.forceReload
-              ? t("toast.resumedAt", { page: resumeAt })
-              : t("toast.opened", { name: doc.name }),
-            "success",
-          );
+        } else if (resumeAt > 1 && !options?.forceReload) {
+          // A plain open says nothing (53.0): the header names the file, and the toast lay over the ask bar.
+          showToast(t("toast.resumedAt", { page: resumeAt }), "success");
         }
       } catch (e) {
         if (epochRef.current !== myEpoch) return;

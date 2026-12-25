@@ -720,3 +720,20 @@ describe("switching to a long document (45.0, S2)", () => {
     expect(wb().assistant.agent.messages.list.map((m) => m.id)).toEqual(["u1", "a1"]);
   });
 });
+
+describe("opening a document (53.0)", () => {
+  it("says where the reader is back at, and nothing the header already shows", async () => {
+    vi.clearAllMocks();
+    loadChatMock.mockImplementation(async () => []);
+    loadDocumentMock.mockResolvedValueOnce(makeDoc("/plain.pdf", "plain.pdf"));
+    let wb!: Workbench;
+    function Probe() {
+      wb = useWorkbench();
+      return <>{wb.agentHost}</>;
+    }
+    render(<Probe />);
+    await act(async () => wb.library.openPath("/plain.pdf"));
+    await waitFor(() => expect(wb.document.phase).toBe("ready"));
+    expect(showToastMock).not.toHaveBeenCalled();
+  });
+});

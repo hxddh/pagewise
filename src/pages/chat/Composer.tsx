@@ -83,8 +83,9 @@ export function Composer({
   }, [draft, textareaRef]);
 
   async function submit() {
+    // A quoted passage alone is not a question yet (53.0).
+    if (!rest.trim()) return;
     const text = draft.trim();
-    if (!text) return;
     let sent = false;
     try {
       sent = await onSend(text);
@@ -128,7 +129,7 @@ export function Composer({
             : !hasDocument
               ? t("agent.placeholderNoDoc")
               : hasApiKey
-                ? t("agent.placeholder")
+                ? t(quote ? "agent.placeholderQuote" : "agent.placeholder")
                 : t("agent.placeholderNoKey")
         }
         rows={1}
@@ -136,11 +137,11 @@ export function Composer({
       />
       {showHint && <span className="composer-hint">{t("agent.hint")}</span>}
       <div className="composer-footer">
-        {(busy || agentBusy) && !draft.trim() ? (
+        {(busy || agentBusy) && !rest.trim() ? (
           <Button variant="secondary" size="md" icon className="ask-send" title={t("agent.stop")} aria-label={t("agent.stop")} onClick={onStop}>
             <Square size={11} fill="currentColor" aria-hidden />
           </Button>
-        ) : busy && draft.trim() ? (
+        ) : busy && rest.trim() ? (
           // Typing during a run turns Stop into Steer: the same key, and the
           // run it replaces keeps every page it already read.
           <Button type="submit" variant="primary" size="md" icon className="ask-send" title={t("agent.steer")} aria-label={t("agent.steer")} disabled={loading || !hasDocument}>
@@ -160,7 +161,7 @@ export function Composer({
             className="ask-send"
             title={t("agent.send")}
             aria-label={t("agent.send")}
-            disabled={!draft.trim() || loading || !hasDocument}
+            disabled={!rest.trim() || loading || !hasDocument}
           >
             <ArrowUp size={16} strokeWidth={2.25} aria-hidden />
           </Button>

@@ -239,6 +239,8 @@ body
 .loading-bar-fill
 .loading-percent
 .toast-viewport
+@media (max-width: 1290px)
+  body:has(.margin-ask-stack) .toast-viewport
 # 09-palette-status.css
 .palette-root
 .palette-root[data-state="closed"]

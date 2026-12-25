@@ -182,8 +182,8 @@ export function MarginAsk({ ask, path, totalPages, onJump, onOpenAiSettings, onR
         className="float margin-ask-bar"
         onSubmit={(e) => {
           e.preventDefault();
-          const text = ask.draft.trim();
-          if (text) ask.onSubmit(text);
+          // A passage alone is not a question yet (53.0): Send waits for the reader's words.
+          if (rest.trim()) ask.onSubmit(ask.draft.trim());
         }}
       >
         {quote && <QuoteChip text={quote} onRemove={() => onDraftChange(rest)} />}
@@ -200,7 +200,7 @@ export function MarginAsk({ ask, path, totalPages, onJump, onOpenAiSettings, onR
           rows={1}
           className="margin-ask-input"
           value={rest}
-          placeholder={ask.busy ? t("agent.placeholderSteer") : ask.placeholder || t("agent.marginAsk")}
+          placeholder={ask.busy ? t("agent.placeholderSteer") : quote ? t("agent.placeholderQuote") : ask.placeholder || t("agent.marginAsk")}
           aria-label={t("agent.marginAsk")}
           onChange={(e) => onDraftChange(withQuote(quote, e.target.value))}
           onKeyDown={(e) => {
@@ -216,7 +216,7 @@ export function MarginAsk({ ask, path, totalPages, onJump, onOpenAiSettings, onR
         />
         {ask.busy ? (
           <>
-            {ask.draft.trim() && (
+            {rest.trim() && (
               <Button type="submit" variant="secondary" size="sm">
                 {t("agent.steer")}
               </Button>
@@ -226,7 +226,7 @@ export function MarginAsk({ ask, path, totalPages, onJump, onOpenAiSettings, onR
             </Button>
           </>
         ) : (
-          <Button type="submit" variant="primary" size="md" icon className="ask-send" title={t("agent.send")} aria-label={t("agent.send")} disabled={!ask.draft.trim()}>
+          <Button type="submit" variant="primary" size="md" icon className="ask-send" title={t("agent.send")} aria-label={t("agent.send")} disabled={!rest.trim()}>
             <ArrowUp size={16} strokeWidth={2.25} aria-hidden />
           </Button>
         )}
