@@ -113,6 +113,29 @@ function offsetAt(node: Text, x: number): number {
   return lo > 0 && at - reach(lo - 1) < reach(lo) - at ? lo - 1 : lo;
 }
 
+/** This near the scroller's edge a drag scrolls it: a full-screen window has nothing beyond its edge to drag to. */
+const EDGE = 20;
+/** Pixels a second for each pixel past where scrolling begins, and the most. */
+const EDGE_SPEED = 14;
+const EDGE_MAX = 1800;
+/** An engine that scrolls by itself during a drag is left to it: Chromium does, WebKit only when it began the drag. */
+const ENGINE_HAD_MS = 200;
+
+/** How fast a drag at `at` scrolls between `lo` and `hi`. A drag begun inside the edge has to go further out first. */
+export function edgeSpeed(at: number, lo: number, hi: number, from: number): number {
+  const first = Math.max(lo, Math.min(lo + EDGE, from - EDGE / 2));
+  const last = Math.min(hi, Math.max(hi - EDGE, from + EDGE / 2));
+  const past = at < first ? at - first : at > last ? at - last : 0;
+  return Math.max(-EDGE_MAX, Math.min(EDGE_MAX, past * EDGE_SPEED));
+}
+
+function scrollerOf(el: Element): HTMLElement | null {
+  for (let e = el.parentElement; e; e = e.parentElement) {
+    if (e.scrollHeight > e.clientHeight && /auto|scroll/.test(getComputedStyle(e).overflowY)) return e;
+  }
+  return null;
+}
+
 const LAYER = ".pdf-text-layer-active";
 
 /** Start listening for drags over the pages in `container()`. Returns a function that stops. */
@@ -120,6 +143,32 @@ export function watchWordDrags(container: () => HTMLElement | null): () => void 
   let from: { layer: HTMLElement; run: Run } | null = null;
   let last: { x: number; y: number } | null = null;
   let read = new Map<HTMLElement, Layer>();
+  let frame = 0;
+
+  /** Scrolls while the pointer is held at or past the scroller's edge; `onScroll` then moves the selection's end. */
+  const scrollAtEdge = (el: HTMLElement, press: { x: number; y: number }) => {
+    cancelAnimationFrame(frame);
+    let then = performance.now();
+    let engineAt = then - ENGINE_HAD_MS;
+    let [left, top] = [el.scrollLeft, el.scrollTop];
+    const step = (now: number) => {
+      if (!from) return;
+      frame = requestAnimationFrame(step);
+      // A frame can be stamped before the press it follows.
+      const seconds = Math.max(0, Math.min(now - then, 50)) / 1000;
+      then = now;
+      if (Math.abs(el.scrollTop - top) > 1 || Math.abs(el.scrollLeft - left) > 1) engineAt = now;
+      [left, top] = [el.scrollLeft, el.scrollTop];
+      if (!last || now - engineAt < ENGINE_HAD_MS) return;
+      const box = el.getBoundingClientRect();
+      const dx = edgeSpeed(last.x, box.left, box.left + el.clientWidth, press.x) * seconds;
+      const dy = edgeSpeed(last.y, box.top, box.top + el.clientHeight, press.y) * seconds;
+      if (dx === 0 && dy === 0) return;
+      el.scrollBy(dx, dy);
+      [left, top] = [el.scrollLeft, el.scrollTop];
+    };
+    frame = requestAnimationFrame(step);
+  };
 
   const place = (x: number, y: number): { node: Text; offset: number; layer: HTMLElement; run: Run } | null => {
     let el: HTMLElement | null = null;
@@ -153,6 +202,8 @@ export function watchWordDrags(container: () => HTMLElement | null): () => void 
     if (focusable) focusable.focus({ preventScroll: true });
     else if (document.activeElement instanceof HTMLElement) document.activeElement.blur();
     document.getSelection()?.collapse(at.node, at.offset);
+    const scroller = scrollerOf(at.layer);
+    if (scroller) scrollAtEdge(scroller, { x: e.clientX, y: e.clientY });
   };
   const extend = () => {
     const at = last && place(last.x, last.y);
@@ -172,6 +223,7 @@ export function watchWordDrags(container: () => HTMLElement | null): () => void 
   };
   const onUp = () => {
     from = last = null;
+    cancelAnimationFrame(frame);
   };
   window.addEventListener("mousedown", onDown);
   window.addEventListener("mousemove", onMove);
@@ -179,6 +231,7 @@ export function watchWordDrags(container: () => HTMLElement | null): () => void 
   window.addEventListener("mouseup", onUp, true);
   window.addEventListener("blur", onUp);
   return () => {
+    onUp();
     window.removeEventListener("mousedown", onDown);
     window.removeEventListener("mousemove", onMove);
     window.removeEventListener("scroll", onScroll, true);

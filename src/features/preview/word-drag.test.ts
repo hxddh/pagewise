@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { clickMarkUnder, runAt, watchWordDrags, withColumns } from "./word-drag";
+import { clickMarkUnder, edgeSpeed, runAt, watchWordDrags, withColumns } from "./word-drag";
 
 /** Two columns of 12px lines, 20px apart: 0–200 and 240–440. The first is indented, the sixth is short. */
 const line = (l: number, r: number, i: number) => ({ l, r, t: i * 20, b: i * 20 + 12 });
@@ -107,6 +107,54 @@ describe("a drag over the page (52.0)", () => {
     }
     layer.dataset.mainRotation = "0";
     expect(fire(layer, "mousedown", 60, 55)).toBe(false);
+  });
+
+  it("scrolls while held past the scroller's edge, and stops with the button or when the engine scrolls (Codex on #266)", () => {
+    const { container, layer } = page();
+    const frames: FrameRequestCallback[] = [];
+    vi.stubGlobal("requestAnimationFrame", (f: FrameRequestCallback) => frames.push(f));
+    vi.stubGlobal("cancelAnimationFrame", () => (frames.length = 0));
+    const scrollBy = vi.fn();
+    Object.assign(container, { scrollBy });
+    container.style.overflowY = "auto";
+    for (const [k, v] of Object.entries({ scrollHeight: 900, clientHeight: 200, clientWidth: 400 })) Object.defineProperty(container, k, { value: v });
+    container.getBoundingClientRect = () => ({ left: 0, top: 0, right: 400, bottom: 200, width: 400, height: 200 }) as DOMRect;
+    let now = performance.now();
+    const tick = () => frames.splice(0).forEach((f) => f((now += 16)));
+    stop = watchWordDrags(() => container);
+    fire(layer, "mousedown", 60, 55);
+    fire(layer, "mousemove", 60, 120);
+    tick();
+    expect(scrollBy).not.toHaveBeenCalled();
+    fire(layer, "mousemove", 60, 260);
+    // Stamped before the press: no time has passed, and it does not scroll back.
+    now -= 5_000;
+    tick();
+    expect(scrollBy.mock.lastCall?.[1] ?? 0).toBe(0);
+    now = performance.now() + 1_000;
+    tick();
+    expect(scrollBy.mock.lastCall![1]).toBeGreaterThan(5);
+    // The engine moved it: not twice.
+    container.scrollTop = 40;
+    scrollBy.mockClear();
+    tick();
+    tick();
+    expect(scrollBy).not.toHaveBeenCalled();
+    now += 300;
+    tick();
+    expect(scrollBy).toHaveBeenCalled();
+    fire(window, "mouseup", 60, 260, { buttons: 0 });
+    expect(frames).toHaveLength(0);
+    vi.unstubAllGlobals();
+  });
+
+  it("a drag begun beside the edge has to go further out before it scrolls", () => {
+    expect(edgeSpeed(100, 0, 200, 100)).toBe(0);
+    expect(edgeSpeed(195, 0, 200, 100)).toBeGreaterThan(0);
+    expect(edgeSpeed(5, 0, 200, 100)).toBeLessThan(0);
+    expect(edgeSpeed(193, 0, 200, 192)).toBe(0);
+    expect(edgeSpeed(9, 0, 200, 8)).toBe(0);
+    expect(edgeSpeed(5000, 0, 200, 100)).toBe(1800);
   });
 
   it("leaves a double click and a right click to the engine", () => {
