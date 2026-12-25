@@ -37,7 +37,6 @@ The v53 round: nothing you made is lost when a file cannot be read or saved, pag
 
 ### Start
 - The first page no longer waits for the text-recognition engine to load. The engine loads when a page needs reading. On the Windows test machine the first page came after 0.89 s instead of 1.15 s.
-- A page is shown first and copied for a quick return after.
 
 ### Behind the scenes
 - **macOS now has one download, the `.dmg`.** The `.app.tar.gz` beside it is gone.
