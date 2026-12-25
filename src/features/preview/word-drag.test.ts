@@ -85,6 +85,19 @@ describe("a drag over the page (52.0)", () => {
     expect(getSelection()!.toString()).toBe("first line");
   });
 
+  it("leaves a run turned on its side to the engine, and does not take it for a line's neighbour (Codex on #266)", () => {
+    const { container, layer } = page();
+    const [a, b] = layer.querySelectorAll("span");
+    a!.style.setProperty("--rotate", "-90deg");
+    stop = watchWordDrags(() => container);
+    expect(fire(a!, "mousedown", 60, 55)).toBe(true);
+    expect(fire(layer, "mousedown", 60, 55)).toBe(false);
+    expect(getSelection()!.anchorNode).toBe(b!.firstChild);
+    // A scan's text a degree off level is still a line.
+    a!.style.setProperty("--rotate", "359deg");
+    expect(fire(a!, "mousedown", 60, 55)).toBe(false);
+  });
+
   it("leaves a double click and a right click to the engine", () => {
     const { container, layer } = page();
     stop = watchWordDrags(() => container);

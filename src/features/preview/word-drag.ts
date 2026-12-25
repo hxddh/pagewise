@@ -71,13 +71,19 @@ interface Layer {
   width: number;
 }
 
+/** A run turned on its side, a table's heading or a chart's label: its characters do not run across the screen. */
+function turned(run: Element | null | undefined): boolean {
+  const angle = Number.parseFloat((run as HTMLElement | null)?.style?.getPropertyValue("--rotate") || "0");
+  return Math.abs(Math.sin((angle * Math.PI) / 360)) > 0.09; // about ten degrees either way
+}
+
 function readLayer(el: HTMLElement): Layer {
   const at = el.getBoundingClientRect();
   const nodes: Text[] = [];
   const boxes: Array<{ l: number; r: number; t: number; b: number }> = [];
   const walker = document.createTreeWalker(el, NodeFilter.SHOW_TEXT);
   for (let n = walker.nextNode(); n; n = walker.nextNode()) {
-    const box = n.nodeValue?.trim() ? n.parentElement?.getBoundingClientRect() : null;
+    const box = n.nodeValue?.trim() && !turned(n.parentElement) ? n.parentElement?.getBoundingClientRect() : null;
     if (!box || box.width < 1 || box.height < 1) continue;
     nodes.push(n as Text);
     boxes.push({ l: box.left - at.left, r: box.right - at.left, t: box.top - at.top, b: box.bottom - at.top });
@@ -137,7 +143,7 @@ export function watchWordDrags(container: () => HTMLElement | null): () => void 
     from = last = null;
     read = new Map();
     if (e.button !== 0 || e.detail > 1 || e.shiftKey || e.ctrlKey || !(e.target instanceof Element)) return;
-    if (!container()?.contains(e.target) || !e.target.closest(LAYER)) return;
+    if (!container()?.contains(e.target) || !e.target.closest(LAYER) || turned(e.target)) return;
     const at = place(e.clientX, e.clientY);
     if (!at) return;
     from = { layer: at.layer, run: at.run };
