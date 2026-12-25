@@ -43,7 +43,7 @@ vi.mock("../../lib/finding-store", () => ({
   isSuperseded: (all: readonly Finding[], id: string) => all.some((f) => f.supersedes === id),
 }));
 
-const { gutterEntries, columnEntries, columnTops, cardExcerpt, MAX_MARGIN_ENTRIES, COLUMN_MIN_STEP, MAX_CARD_EXCERPT } =
+const { cardLines, gutterEntries, columnEntries, columnTops, cardExcerpt, MAX_MARGIN_ENTRIES, COLUMN_MIN_STEP, MAX_CARD_EXCERPT } =
   await import("./page-gutter");
 
 describe("gutterEntries", () => {
@@ -201,6 +201,30 @@ describe("columnTops", () => {
     expect(tops[2]).toBeCloseTo(0.9);
     expect(tops[1]).toBeCloseTo(0.9 - COLUMN_MIN_STEP);
     expect(tops[0]).toBeCloseTo(0.9 - COLUMN_MIN_STEP * 2);
+  });
+});
+
+/** At Fit page in a small window the cards of one paragraph were printed over each other (53.0). */
+describe("cards on a short page", () => {
+  /** What a card of `lines` lines takes, as the stylesheet draws it. */
+  const cardHeight = (lines: number) => 22 + 18 * lines;
+
+  it.each([
+    [720, 4],
+    [720, 12],
+    [500, 12],
+    [1600, 5],
+  ])("on a page %i px high, %i cards about one place do not overlap, and none passes its foot", (height, count) => {
+    const tops = columnTops(Array.from({ length: count }, () => 0.5), height);
+    const card = cardHeight(cardLines(count, height));
+    const px = tops.map((t) => t * height).sort((a, b) => a - b);
+    for (let i = 1; i < px.length; i += 1) expect(px[i]! - px[i - 1]!).toBeGreaterThanOrEqual(card - 0.5);
+    expect(px[0]).toBeGreaterThanOrEqual(0);
+    expect(px.at(-1)! + card).toBeLessThanOrEqual(height + 0.5);
+  });
+
+  it("keeps three lines where there is room for them", () => {
+    expect(cardLines(3, 1100)).toBe(3);
   });
 });
 
