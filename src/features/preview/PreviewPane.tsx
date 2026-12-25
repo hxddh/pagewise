@@ -216,9 +216,9 @@ function PreviewPaneInner({
   // What the reader searched for when they jumped here, so the hit can be
   // marked on the page. Forgotten as soon as they navigate away from it — see
   // `useSearchHit`, which is where that rule lives.
-  const [searchHit, setSearchHit] = useSearchHit(page, doc.path);
   // The words being looked for, lit on every page while the find bar is open (52.0).
   const [liveQuery, setLiveQuery] = useState<string | null>(null);
+  const [searchHit, setSearchHit] = useSearchHit(page, doc.path, liveQuery);
   const citation = useRevealedCitation(page, revealedCitation);
   // A link the reader clicked, held until they confirm. Document URLs are
   // untrusted input, so nothing opens the browser on its own.

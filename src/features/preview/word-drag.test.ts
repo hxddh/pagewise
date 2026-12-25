@@ -68,6 +68,23 @@ describe("a drag over the page (52.0)", () => {
     expect(getSelection()!.toString()).toBe("first linesecond");
   });
 
+  it("follows a run set from right to left", () => {
+    const { container, layer } = page();
+    const [a] = layer.querySelectorAll("span");
+    a!.dir = "rtl";
+    // It fills from its right edge, 150, ten pixels a character.
+    Range.prototype.getBoundingClientRect = function (this: Range) {
+      const width = this.endOffset * 10;
+      return { left: 150 - width, right: 150, top: 0, bottom: 10, width, height: 10 } as DOMRect;
+    };
+    stop = watchWordDrags(() => container);
+    fire(layer, "mousedown", 149, 55);
+    fire(layer, "mousemove", 101, 55);
+    expect(getSelection()!.toString()).toBe("first");
+    fire(layer, "mousemove", 52, 55);
+    expect(getSelection()!.toString()).toBe("first line");
+  });
+
   it("leaves a double click and a right click to the engine", () => {
     const { container, layer } = page();
     stop = watchWordDrags(() => container);

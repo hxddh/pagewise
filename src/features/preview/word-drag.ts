@@ -89,17 +89,22 @@ function readLayer(el: HTMLElement): Layer {
 function offsetAt(node: Text, x: number): number {
   const range = document.createRange();
   range.setStart(node, 0);
-  const rightOf = (i: number) => {
+  // How far the first `i` characters reach, from the side the run is read from: Hebrew and Arabic fill leftward.
+  const span = node.parentElement!;
+  const rtl = span.dir === "rtl";
+  const at = rtl ? -x : x;
+  const reach = (i: number) => {
     range.setEnd(node, i);
-    return i === 0 ? node.parentElement!.getBoundingClientRect().left : range.getBoundingClientRect().right;
+    if (i === 0) return rtl ? -span.getBoundingClientRect().right : span.getBoundingClientRect().left;
+    return rtl ? -range.getBoundingClientRect().left : range.getBoundingClientRect().right;
   };
   let [lo, hi] = [0, node.length];
   while (lo < hi) {
     const mid = (lo + hi) >> 1;
-    if (rightOf(mid) < x) lo = mid + 1;
+    if (reach(mid) < at) lo = mid + 1;
     else hi = mid;
   }
-  return lo > 0 && x - rightOf(lo - 1) < rightOf(lo) - x ? lo - 1 : lo;
+  return lo > 0 && at - reach(lo - 1) < reach(lo) - at ? lo - 1 : lo;
 }
 
 const LAYER = ".pdf-text-layer-active";

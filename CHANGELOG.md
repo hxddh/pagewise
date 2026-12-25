@@ -30,7 +30,7 @@ The v52 round: the page behaves like paper, nothing you made is lost, and the as
 - A correction sent while the assistant has not begun to write takes effect at once.
 - "Mark every deadline and say why" marks them all in one go, each with its reason, and one undo takes them back.
 - A long conversation is kept as far as the model has room for it, not to twelve turns. A checklist left half done can be continued after a restart.
-- **Fewer right sentences marked as wrong.** A sentence that two readings mark and the built-in rules pass is looked at a last time, with its sums worked out.
+- **Fewer right sentences marked as wrong.** A sentence marked twice for a figure that can only be right by a sum ("17.5 million less") is looked at a last time, with the sum worked out. On the 488 sentences kept apart from tuning, with a small local model (Qwen 2.5 7B): 12 of 248 correct ones are marked (15 in 51.0.0), and 20 of 240 wrong ones are missed (20).
 
 ### Start
 - The window opens once there is something in it, and never larger than the screen.

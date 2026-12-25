@@ -25,7 +25,7 @@ export interface SearchHit {
  * further down is a rule anyone can drop by accident, and — as the marks bug
  * in 9.2.3 showed — a mis-wiring that type-checks is one nothing catches.
  */
-export function useSearchHit(page: number, docPath?: string) {
+export function useSearchHit(page: number, docPath?: string, liveQuery: string | null = null) {
   const [hit, setHit] = useState<SearchHit | null>(null);
 
   // Another document: the words of the last one's search are not on it, even
@@ -41,6 +41,11 @@ export function useSearchHit(page: number, docPath?: string) {
     // handed.
     setHit((current) => (current && current.page !== page ? null : current));
   }, [page]);
+
+  // Other words typed since: they are what is looked for now, on this page too (52.0).
+  useEffect(() => {
+    if (liveQuery) setHit((current) => (current && current.query.trim() !== liveQuery ? null : current));
+  }, [liveQuery]);
 
   return [hit, setHit] as const;
 }

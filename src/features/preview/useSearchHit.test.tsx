@@ -26,6 +26,16 @@ describe("useSearchHit", () => {
     expect(result.current[0]).toBeNull();
   });
 
+  it("gives way to other words typed since, on its own page too (52.0)", () => {
+    const { result, rerender } = renderHook(({ live }) => useSearchHit(7, "/a.pdf", live), { initialProps: { live: "revenue" as string | null } });
+    act(() => result.current[1]({ page: 7, query: "revenue " }));
+    rerender({ live: null });
+    rerender({ live: "revenue" });
+    expect(result.current[0]).not.toBeNull();
+    rerender({ live: "profit" });
+    expect(result.current[0]).toBeNull();
+  });
+
   it("keeps the hit while the reader stays on its page", () => {
     const { result, rerender } = renderHook(({ page }) => useSearchHit(page), {
       initialProps: { page: 7 },
