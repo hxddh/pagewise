@@ -28,15 +28,19 @@ look() {
   screencapture -x "$1"
 }
 
-open -a "$app" fixture.pdf
+times="$PWD/shots/times.txt"
+node scripts/installed-app.mjs start "$times"
+open -a "$app" --env "PAGEWISE_TIMES=$times" fixture.pdf
 look shots/document.png
 # From 51.0.0 a quit is held until the window has saved, which the script hears
 # as "cancelled"; the app must still be gone soon after.
 osascript -e 'quit app "PageWise"' || true
 for _ in $(seq 1 15); do running || break; sleep 1; done
 if running; then echo "::error::the app did not quit"; exit 1; fi
-open -a "$app" fixture.pdf --args -AppleLanguages '(zh-Hans)' -AppleLocale zh_CN
+node scripts/installed-app.mjs start "$times"
+open -a "$app" --env "PAGEWISE_TIMES=$times" fixture.pdf --args -AppleLanguages '(zh-Hans)' -AppleLocale zh_CN
 look shots/document-zh.png
+node scripts/installed-app.mjs times "$times"
 for shot in shots/document.png shots/document-zh.png; do
   node scripts/installed-app.mjs lights "$shot"
 done

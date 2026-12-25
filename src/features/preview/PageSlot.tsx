@@ -19,6 +19,7 @@ import { getCachedOcrWords } from "../../lib/ocr/ocr-service";
 import { onOcrTextReplaced } from "../../lib/ocr/ocr-events";
 import { hasNativeTextSpans, populateOcrTextLayer } from "../../lib/ocr/ocr-text-layer";
 import type { LoadedDocument, PreviewQuality } from "../../lib/types";
+import { notePageDrawn } from "../../lib/invoke-cmd";
 import { clickMarkUnder } from "./word-drag";
 
 /**
@@ -191,6 +192,7 @@ export const PageSlot = memo(function PageSlot({
           }
           drawnRef.current = true;
           setDrawn(true);
+          notePageDrawn();
         }
         setError(null);
       } catch (e) {

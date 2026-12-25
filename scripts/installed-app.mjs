@@ -6,13 +6,14 @@
  *
  *   node scripts/installed-app.mjs fixture out.pdf     a one-page PDF, mostly one colour
  *   node scripts/installed-app.mjs check shot.png      fails unless that colour is on screen
+ *   node scripts/installed-app.mjs start file, times file      notes a launch; how long its window and first page took (52.0)
  *   node scripts/installed-app.mjs lights shot.png     macOS: fails unless the window's buttons stand level with the title
  *
  * The page is a block of a colour no part of the app, a desktop or a runner's
  * wallpaper uses, so finding it means the installed app started, took the file
  * it was handed, and its PDF engine drew it.
  */
-import { readFileSync, writeFileSync } from "node:fs";
+import { appendFileSync, existsSync, readFileSync, writeFileSync } from "node:fs";
 import { pathToFileURL } from "node:url";
 import { inflateSync } from "node:zlib";
 
@@ -90,6 +91,21 @@ export function markShare({ width, height, channels, pixels }) {
   return marked / (width * height);
 }
 
+/**
+ * What the app wrote to `PAGEWISE_TIMES`, each run's lines after its own `start`:
+ * milliseconds from launch to the window and to the first page. Recorded, not
+ * gated (52.0): how much one runner differs from the next is not known yet.
+ */
+export function launchTimes(text) {
+  const runs = [];
+  for (const line of text.split(/\r?\n/)) {
+    const [what, at] = line.trim().split(" ");
+    if (what === "start") runs.push({ start: Number(at) });
+    else if (runs.length > 0 && at) runs.at(-1)[what] ??= Number(at) - runs.at(-1).start;
+  }
+  return runs.map(({ window, page }) => ({ window, page }));
+}
+
 /** The most the middle of the window's buttons may be from the middle of the title beside them, in points. */
 const MAX_TILT = 2.5;
 
@@ -149,6 +165,15 @@ if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) 
       console.error(`::error::the installed app did not draw the document it was opened with (needs ${MIN_SHARE * 100}%)`);
       process.exit(1);
     }
+  } else if (command === "start" && path) {
+    appendFileSync(path, `start ${Date.now()}\n`);
+  } else if (command === "times" && path) {
+    const ms = (n) => (n === undefined ? "not recorded" : `${n} ms`);
+    const said = launchTimes(existsSync(path) ? readFileSync(path, "utf8") : "")
+      .map((r, i) => `- launch ${i + 1}: window ${ms(r.window)}, first page ${ms(r.page)}`)
+      .join("\n");
+    console.log(said);
+    if (process.env.GITHUB_STEP_SUMMARY) appendFileSync(process.env.GITHUB_STEP_SUMMARY, `**${process.env.RUNNER_OS}** ${process.env.ASSET ?? ""}\n\n${said}\n`);
   } else if (command === "lights" && path) {
     const tilt = lightsTilt(decodePng(readFileSync(path)));
     console.log(`${path}: the window's buttons are ${tilt === null ? "not found" : `${tilt.toFixed(1)} pt from the middle of the title`}`);
@@ -157,7 +182,7 @@ if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) 
       process.exit(1);
     }
   } else {
-    console.error("usage: installed-app.mjs fixture <out.pdf> | check <shot.png> | lights <shot.png>");
+    console.error("usage: installed-app.mjs fixture <out.pdf> | check <shot.png> | start <file> | times <file> | lights <shot.png>");
     process.exit(2);
   }
 }

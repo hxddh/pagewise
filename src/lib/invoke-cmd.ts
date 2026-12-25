@@ -1,5 +1,14 @@
 import { Channel, invoke, type InvokeArgs } from "@tauri-apps/api/core";
 
+let pageDrawnTold = false;
+
+/** The first page this app has drawn, told once: what the check of the installed app times (52.0, `note_time`). */
+export function notePageDrawn(): void {
+  if (pageDrawnTold) return;
+  pageDrawnTold = true;
+  requestAnimationFrame(() => void invokeCmd("page_drawn_cmd").catch(() => {}));
+}
+
 /**
  * invoke() wrapper that normalizes rejections to `Error`.
  *

@@ -1341,6 +1341,29 @@ impl CloseAsked {
     }
 }
 
+/// When the window appeared and the first page was drawn, for the check of the
+/// installed app (52.0): a line each, in milliseconds since 1970, in the file
+/// `PAGEWISE_TIMES` names. Nothing is written, or measured, without it.
+fn note_time(what: &str) {
+    use std::io::Write;
+    let Some(path) = std::env::var_os("PAGEWISE_TIMES") else {
+        return;
+    };
+    let now = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map_or(0, |d| d.as_millis());
+    let _ = std::fs::OpenOptions::new()
+        .create(true)
+        .append(true)
+        .open(path)
+        .and_then(|mut f| writeln!(f, "{what} {now}"));
+}
+
+#[tauri::command]
+fn page_drawn_cmd() {
+    note_time("page");
+}
+
 #[tauri::command]
 fn close_heard_cmd(state: State<'_, CloseAsked>) {
     state.hear();
@@ -1469,6 +1492,7 @@ fn show_once<R: tauri::Runtime>(window: &tauri::WebviewWindow<R>) {
     SHOWN.call_once(|| {
         let _ = window.show();
         let _ = window.set_focus();
+        note_time("window");
     });
 }
 
@@ -1706,6 +1730,7 @@ pub fn run() {
             set_window_document,
             confirm::confirm_native,
             close_heard_cmd,
+            page_drawn_cmd,
             grants::pick_document,
             grants::pick_save_path,
             grants::path_granted,

@@ -101,6 +101,25 @@ describe("the second reading (50.0)", () => {
     }
   });
 
+  it("has the sum worked out for one marked twice that gives a figure its passage does not, and only a clear S lets it go (52.0)", async () => {
+    const run = async (last: string, sum = "The loss is 1750万元 smaller", text = "亏损2,350万元，上年同期亏损4,100万元。") => {
+      const save = vi.fn();
+      generateText.mockReset();
+      for (const said of ["1D", "VERDICT: D", last]) generateText.mockResolvedValueOnce({ text: said });
+      results.set(checkKey(path, { pages: [1], quote: "亏损" }), { ...located, passage: text });
+      const message = { ...answer(), parts: [{ type: "text" as const, text: `${sum} 〔p1 "亏损"〕.` }] };
+      await readAnswersAgain({ path, totalPages: 3, signal: new AbortController().signal, save, messages: [message], finished: "m" });
+      return Object.values(save.mock.calls[0]![1].secondReading as Record<string, boolean>);
+    };
+    expect(await run("4100 - 2350 = 1750\nVERDICT: S")).toEqual([false]);
+    expect(await run("VERDICT: D")).toEqual([true]);
+    expect(await run("4100 - 2350")).toEqual([true]);
+    expect(generateText).toHaveBeenCalledTimes(3);
+    // Every figure is in the passage: nothing to work out, and the mark stays.
+    expect(await run("VERDICT: S", "The loss is 2350万元")).toEqual([true]);
+    expect(generateText).toHaveBeenCalledTimes(2);
+  });
+
   it("does not ask again about a sentence it passed", async () => {
     generateText.mockResolvedValue({ text: "1S" });
     await readAnswersAgain({ path, totalPages: 3, signal: new AbortController().signal, save: vi.fn(), messages: [answer()], finished: "m" });

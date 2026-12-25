@@ -4,6 +4,41 @@ All notable changes to PageWise are documented here. Version numbers follow [Sem
 
 Each round of work takes a new major number: v23 is 23.0.0. The v22 round was the exception — it shipped as 21.1.0–21.1.2 — so there is no 22.0.0 (`docs/RELEASE.md`, "When to release").
 
+## [52.0.0] - 2026-12-25
+
+The v52 round: the page behaves like paper, nothing you made is lost, and the assistant keeps the thread.
+
+### Reading
+- **Selecting text follows your hand.** A drag through a margin, a gap or a second column keeps to the nearest line instead of jumping, and no stray bars are drawn.
+- Click a highlight to open it. It took a click on one exact spot before.
+- Find lights matches while you type, and starts from the page you are on.
+- The bar over a selection appears when you let go, not while you are still choosing.
+- The page no longer moves sideways to make room for notes: they take the room there is.
+- "Ask about this" puts the passage over your question as a quote, instead of pasting it in.
+- The answer over the page stays until you close it, also when you scroll on.
+- In a narrow window the strip of pages lies over the page instead of squeezing it.
+
+### Nothing lost
+- **A "PDF with evidence" that comes back with someone's changes is merged** with what you have, however long the document. Marks that cannot be read back stay in the next copy.
+- A document renamed or moved while it is open can be read on.
+- Conversations are kept. Past the hundredth, the oldest one used to be deleted.
+- Closing the window with something that could not be saved asks first. A window that has stopped answering closes after five seconds.
+
+### Assistant
+- A follow-up knows which page and which selected words an earlier question was about.
+- A search in a language the document is not written in is tried again in the document's own.
+- A correction sent while the assistant has not begun to write takes effect at once.
+- "Mark every deadline and say why" marks them all in one go, each with its reason, and one undo takes them back.
+- A long conversation is kept as far as the model has room for it, not to twelve turns. A checklist left half done can be continued after a restart.
+- **Fewer right sentences marked as wrong.** A sentence that two readings mark and the built-in rules pass is looked at a last time, with its sums worked out. BLIND
+
+### Start
+- The window opens once there is something in it, and never larger than the screen.
+- AI SDK 7.1.20, Vite 8.4.6 and Lucide 1.96.0.
+
+### Behind the scenes
+- After each release, the installed app's time to its window and to its first page is recorded on all three systems.
+
 ## [51.0.0] - 2026-12-24
 
 The v51 round: a jump lands on the place, not the page, and nothing you made is lost on the way.
