@@ -166,6 +166,34 @@ describe("a conversation that is there and could not be read (53.0)", () => {
     await clearChat("/a.pdf");
     expect(await loadChat("/a.pdf", "id1")).toEqual(messages("q1", "a1"));
   });
+
+  it.each([true, false])("a clear made during a save comes after it (the save is made: %s) (Codex on #268)", async (made) => {
+    const { clearChat, loadChat, saveChat } = await import("./persist");
+    await saveChat("/a.pdf", messages("q1", "a1"), "id1");
+    held = "chats/";
+    await loadChat("/a.pdf", "id1");
+    held = null;
+    let reached = () => {};
+    let release = () => {};
+    const reading = new Promise<void>((done) => (reached = done));
+    const go = new Promise<void>((done) => (release = done));
+    disk.read = async (name) => {
+      if (name.startsWith("chats/")) {
+        reached();
+        await go;
+        if (!made) throw new Error("os error 32");
+      }
+      return read(name);
+    };
+    const save = saveChat("/a.pdf", messages("q2"), "id1").catch(() => {});
+    await reading;
+    const clear = clearChat("/a.pdf");
+    release();
+    await Promise.all([save, clear]);
+    disk.read = read;
+    // Nor does what waited to be saved again come back.
+    expect(await loadChat("/a.pdf", "id1")).toEqual(messages("q1", "a1"));
+  });
 });
 
 describe("conversations and an index put back from its backup (53.0)", () => {

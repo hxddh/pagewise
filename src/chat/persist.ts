@@ -177,40 +177,46 @@ export async function saveChat(
   identity?: string,
 ): Promise<void> {
   try {
-    await writeChat(path, messages, identity);
+    // What waits changes under the lock too: a clear made during this save comes after all of it (Codex on #268).
+    await runtime.withStoreLock(async () => {
+      try {
+        await writeChat(path, messages, identity);
+        waiting.delete(path);
+      } catch (err) {
+        if (unread.has(path) || waiting.has(path)) {
+          waiting.set(path, { messages, identity });
+          scheduleSaveAgain();
+        }
+        throw err;
+      }
+    });
   } catch (err) {
-    if (unread.has(path) || waiting.has(path)) {
-      waiting.set(path, { messages, identity });
-      scheduleSaveAgain();
-    }
     reportWriteFailed(STORE_PATH, "conversation");
     throw err;
   }
-  waiting.delete(path);
   if (waiting.size === 0) reportWriteSucceeded(STORE_PATH);
 }
 
-function writeChat(path: string, messages: UIMessage[], identity?: string): Promise<void> {
-  return runtime.withStoreLock(async () => {
-    const store = await runtime.store();
-    const existing = unread.has(path) ? await findStored(store, path, identity) : await store.get<unknown>(chatKey(path));
-    if (unread.has(path)) {
-      const earlier = unread.get(path) ?? normalizeUIMessages(await resolveStoredPayload(existing));
-      unread.set(path, earlier);
-      messages = joined(earlier, messages);
+/** Under the store lock. */
+async function writeChat(path: string, messages: UIMessage[], identity?: string): Promise<void> {
+  const store = await runtime.store();
+  const existing = unread.has(path) ? await findStored(store, path, identity) : await store.get<unknown>(chatKey(path));
+  if (unread.has(path)) {
+    const earlier = unread.get(path) ?? normalizeUIMessages(await resolveStoredPayload(existing));
+    unread.set(path, earlier);
+    messages = joined(earlier, messages);
+  }
+  const sidecar = isSidecarRef(existing) ? existing.sidecar : crypto.randomUUID();
+  const prepared = prepareMessagesForPersist(messages);
+  await writeStoreFile(chatFileName(sidecar), JSON.stringify(prepared));
+  await store.set(chatKey(path), { sidecar });
+  if (identity) {
+    const index = await readIdentityIndex(store);
+    if (index[identity] !== path) {
+      await store.set(IDENTITY_INDEX_KEY, { ...index, [identity]: path });
     }
-    const sidecar = isSidecarRef(existing) ? existing.sidecar : crypto.randomUUID();
-    const prepared = prepareMessagesForPersist(messages);
-    await writeStoreFile(chatFileName(sidecar), JSON.stringify(prepared));
-    await store.set(chatKey(path), { sidecar });
-    if (identity) {
-      const index = await readIdentityIndex(store);
-      if (index[identity] !== path) {
-        await store.set(IDENTITY_INDEX_KEY, { ...index, [identity]: path });
-      }
-    }
-    await store.save();
-  });
+  }
+  await store.save();
 }
 
 export async function clearChat(path: string): Promise<void> {
@@ -224,10 +230,10 @@ export async function clearChat(path: string): Promise<void> {
 }
 
 async function removeChat(path: string): Promise<void> {
-  waiting.delete(path);
-  // What the reader clears is what they see: the conversation that could not be read stays (53.0).
-  if (unread.has(path)) return unread.get(path) ? writeChat(path, []) : undefined;
   return runtime.withStoreLock(async () => {
+    waiting.delete(path);
+    // What the reader clears is what they see: the conversation that could not be read stays (53.0).
+    if (unread.has(path)) return unread.get(path) ? writeChat(path, []) : undefined;
     const store = await runtime.store();
     const existing = await store.get<unknown>(chatKey(path));
     await store.delete(chatKey(path));
