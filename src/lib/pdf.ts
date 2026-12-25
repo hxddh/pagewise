@@ -1322,6 +1322,43 @@ function applySnapshot(canvas: HTMLCanvasElement, snap: PageRenderSnapshot): voi
   ctx.drawImage(snap.bitmap, 0, 0);
 }
 
+/** Copy a painted canvas into the page cache. */
+async function keepRaster(key: string, canvas: HTMLCanvasElement, paint: PaintResult, quality: PreviewQuality): Promise<void> {
+  const source = cacheableRaster(canvas, paint.outputScale ?? getOutputScale(quality));
+  if (!source) return;
+  const { width, height } = source;
+  try {
+    const bitmap = await createImageBitmap(source);
+    storePageCache(key, {
+      bitmap,
+      pixelWidth: width,
+      pixelHeight: height,
+      cssWidth: paint.cssWidth,
+      cssHeight: paint.cssHeight,
+      bytes: width * height * 4,
+    });
+  } finally {
+    if (source !== canvas) {
+      source.width = 0;
+      source.height = 0;
+    }
+  }
+}
+
+/** How long after the session's first page nothing is copied. */
+const FIRST_COPY_MS = 600;
+let copyFrom = 0;
+
+/**
+ * Run once a painted page has had its frame. Copying it makes the webview finish all the drawing it
+ * was given, and hold everything until it has: on a Mac the first page waited 0.4 to 0.9 s for its
+ * own copy, with the graphics process still starting (53.0).
+ */
+function afterShown(run: () => void): void {
+  copyFrom ||= performance.now() + FIRST_COPY_MS;
+  requestAnimationFrame(() => setTimeout(run, Math.max(0, copyFrom - performance.now())));
+}
+
 export function tryApplyCachedPage(
   path: string,
   pageNumber: number,
@@ -1384,26 +1421,15 @@ async function renderAndCache(
       return { totalPages: doc.numPages, cacheHit: false, cancelled: true };
     }
 
-    const source = cacheableRaster(canvas, paint.outputScale ?? getOutputScale(quality));
-    if (source) {
-      try {
-        const bitmap = await createImageBitmap(source);
-        const key = cacheKey(path, pageNumber, scaleKey, quality);
-        storePageCache(key, {
-          bitmap,
-          pixelWidth: source.width,
-          pixelHeight: source.height,
-          cssWidth: paint.cssWidth,
-          cssHeight: paint.cssHeight,
-          bytes: source.width * source.height * 4,
-        });
-      } finally {
-        if (source !== canvas) {
-          source.width = 0;
-          source.height = 0;
-        }
-      }
-    }
+    const key = cacheKey(path, pageNumber, scaleKey, quality);
+    const keep = () => keepRaster(key, canvas, paint, quality);
+    if (canvas.isConnected) {
+      // On the screen: shown first, copied for the cache after (53.0).
+      const generation = canvasGenerations.get(canvas);
+      afterShown(() => {
+        if (canvasGenerations.get(canvas) === generation && canvas.width > 0 && !stale()) void keep().catch(() => {});
+      });
+    } else await keep();
 
     return { totalPages: doc.numPages, cacheHit: false };
   } finally {
@@ -1971,6 +1997,7 @@ export function disposeDocumentResources(onlyPath?: string, scopePath?: string):
 }
 
 export function __resetPdfForTests(): void {
+  copyFrom = 0;
   pinnedStamps.clear();
   rangeFailedSnapshots.clear();
   pageHolds.clear();

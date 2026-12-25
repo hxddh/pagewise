@@ -57,8 +57,8 @@ for (let i = 1; i <= runs; i++) {
   all.push(await once(`noengine-visible-${i}`, { noengine: true, visible: true }));
   if (mac && i <= 2) all.push(await once(`direct-${i}`, { direct: true }), await once(`looked-${i}`, { look: true }));
 }
-if (mac) for (const [i, s] of [1.9, 1.9, 3.1, 3.1].entries()) all.push(await once(`sampled-${i}`, { sample: s }));
-const cols = ["rust:main", "rust:setup", "rust:window-built", "js:navigation-origin", "js:first-module", "js:app-mounted", "js:first-frame", "rust:load-Finished", "window", "js:worker-answered", "js:pdfjs-in", "js:switch-start", "js:runtime-in", "js:pdf-open", "js:fast-shell", "js:page-painted", "page"];
+if (mac) for (const [i, s] of [].entries()) all.push(await once(`sampled-${i}`, { sample: s }));
+const cols = ["rust:main", "rust:setup", "rust:window-built", "js:navigation-origin", "js:first-module", "js:app-mounted", "js:first-frame", "rust:load-Finished", "window", "js:worker-answered", "js:pdfjs-in", "js:switch-start", "js:runtime-in", "js:pdf-open", "js:fast-shell", "js:paint-start", "js:cleared", "js:render-done", "js:page-painted", "page"];
 console.log(["run", "engine-ms", ...cols].join("\t"));
 for (const r of all) console.log([r.name, status(r), ...cols.map((c) => at(r, c))].join("\t"));
 for (const r of all.filter((x) => /^(first|sampled-\d|hidden-2|visible-2|noengine-2|noengine-visible-2|direct-1)$/.test(x.name))) {
