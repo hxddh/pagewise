@@ -66,7 +66,7 @@ release:
 
 | Runner | `--bundles` | Produces |
 |---|---|---|
-| `macos-latest` (Apple Silicon) | `dmg,app` | `PageWise_<v>_aarch64.dmg`, `PageWise.app.tar.gz` |
+| `macos-latest` (Apple Silicon) | `dmg,app` | `PageWise_<v>_aarch64.dmg` (the `.app` is built for the version check, not published) |
 | `windows-latest` | `msi,nsis` | `PageWise_<v>_x64_en-US.msi`, `PageWise_<v>_x64-setup.exe` |
 | `ubuntu-22.04` | `deb,appimage` | `pagewise_<v>_amd64.deb`, `pagewise_<v>_amd64.AppImage` |
 
