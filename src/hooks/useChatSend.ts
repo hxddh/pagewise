@@ -25,6 +25,8 @@ export interface ChatSend {
   send: (text: string, opts?: SendOptions) => Promise<boolean>;
   /** Regenerate the newest answer, reusing the page the reader is on now. */
   regenerate: () => Promise<void>;
+  /** The error's own button: goes on from what the failed answer had read. */
+  retry: () => Promise<void>;
 }
 
 export interface ChatSendDeps {
@@ -154,7 +156,7 @@ export function useChatSend({
     ],
   );
 
-  const regenerate = useCallback(async () => {
+  const askAgain = useCallback(async (how: "regenerate" | "retry") => {
     if (!doc || interactionBusy) return;
     // Tool-capability is a heuristic; only a missing key hard-blocks (see send).
     if (!hasApiKey) {
@@ -162,7 +164,7 @@ export function useChatSend({
       return;
     }
     stickToBottomRef.current = true;
-    await agent.run.regenerate({
+    await agent.run[how]({
       path: doc.path,
       docName: doc.name,
       docKind: doc.kind,
@@ -171,5 +173,7 @@ export function useChatSend({
     });
   }, [doc, agent, interactionBusy, hasApiKey, onConfigureApi, stickToBottomRef]);
 
-  return { send, regenerate };
+  const regenerate = useCallback(() => askAgain("regenerate"), [askAgain]);
+  const retry = useCallback(() => askAgain("retry"), [askAgain]);
+  return { send, regenerate, retry };
 }

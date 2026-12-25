@@ -3,17 +3,35 @@ import { act, cleanup, render } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { UIMessage, UIMessageChunk } from "ai";
 
-const h = vi.hoisted(() => ({ calls: 0, sent: [] as unknown[], next: null as null | "offline" | "partial" | "silent" }));
+const h = vi.hoisted(() => ({ calls: 0, sent: [] as unknown[], next: null as null | "offline" | "partial" | "silent" | "readThenFail" | "refused" }));
 function streamOf(chunks: UIMessageChunk[]): ReadableStream<UIMessageChunk> {
   return new ReadableStream({ start(c) { for (const ch of chunks) c.enqueue(ch); c.close(); } });
 }
 vi.mock("../lib/pagewise-chat-transport", () => ({
   PagewiseChatTransport: class {
+    options: { onError: (error: unknown) => string };
+    constructor(options: { onError: (error: unknown) => string }) { this.options = options; }
     async sendMessages({ messages }: { messages: UIMessage[] }) {
       h.calls += 1;
       h.sent.push(JSON.parse(JSON.stringify(messages)));
       if (h.next === "offline") throw new Error("offline");
       if (h.next === "silent") return streamOf([{ type: "start" } as UIMessageChunk, { type: "abort" } as UIMessageChunk]);
+      if (h.next === "refused") {
+        const error = Object.assign(new Error("Bad Request"), { name: "AI_APICallError", statusCode: 400, url: "http://localhost:11434/v1", responseBody: '{"error":{"message":"prompt is too long"}}' });
+        return streamOf([{ type: "start" } as UIMessageChunk, { type: "error", errorText: this.options.onError(error) } as UIMessageChunk]);
+      }
+      if (h.next === "readThenFail")
+        return streamOf([
+          { type: "start" },
+          { type: "start-step" },
+          { type: "tool-input-available", toolCallId: "r1", toolName: "read", input: { pages: "2-3" } },
+          { type: "tool-output-available", toolCallId: "r1", output: { pages: [{ page: 2, text: "what page 2 says" }] } },
+          { type: "finish-step" },
+          { type: "start-step" },
+          { type: "text-start", id: "t" },
+          { type: "text-delta", id: "t", delta: "half an" },
+          { type: "error", errorText: "the connection dropped" },
+        ] as UIMessageChunk[]);
       if (h.next === "partial")
         return streamOf([
           { type: "start" } as UIMessageChunk,
@@ -125,5 +143,79 @@ describe("regenerate with real useChat", () => {
     await settle();
     expect(onAsked).toHaveBeenCalledOnce();
     expect(shapeOf(cap.current)).toEqual([...WHOLE, "user:q3"]);
+  });
+
+  /** Retry read everything again, and paid for it again (53.0). */
+  describe("retry after a failure", () => {
+    const sentParts = () => (h.sent.at(-1) as UIMessage[]).at(-1)!;
+    async function failedAfterReading(id: string) {
+      const cap = await twoTurns(id);
+      h.next = "readThenFail";
+      await act(async () => { await cap.current.run.send({ ...BASE, text: "q3" }); });
+      await settle();
+      expect(cap.current.run.error).toBeTruthy();
+      expect(shapeOf(cap.current)).toEqual([...WHOLE, "user:q3", "assistant:half an"]);
+      return cap;
+    }
+
+    it("goes on from what was read, and writes the broken-off words anew", async () => {
+      const cap = await failedAfterReading("doc-resume");
+      h.next = null;
+      await act(async () => { expect(await cap.current.run.retry(BASE)).toBe(true); });
+      await settle();
+      expect(sentParts().role).toBe("assistant");
+      expect(JSON.stringify(sentParts())).toContain("what page 2 says");
+      expect(JSON.stringify(sentParts())).not.toContain("half an");
+      expect(shapeOf(cap.current)).toEqual([...WHOLE, "user:q3", "assistant:answer 4"]);
+      expect(cap.current.run.error).toBeFalsy();
+    });
+
+    it("keeps the words and what was read when it fails again, and can be tried again", async () => {
+      const cap = await failedAfterReading("doc-again");
+      h.next = "offline";
+      await act(async () => { await cap.current.run.retry(BASE); });
+      await settle();
+      expect(shapeOf(cap.current)).toEqual([...WHOLE, "user:q3", "assistant:half an"]);
+      h.next = null;
+      await act(async () => { await cap.current.run.retry(BASE); });
+      await settle();
+      expect(JSON.stringify(sentParts())).toContain("what page 2 says");
+      expect(shapeOf(cap.current)).toEqual([...WHOLE, "user:q3", "assistant:answer 5"]);
+    });
+
+    it("asks afresh once the server has refused what was read, rather than send it again and again", async () => {
+      const cap = await failedAfterReading("doc-refused");
+      h.next = "refused";
+      await act(async () => { await cap.current.run.retry(BASE); });
+      await settle();
+      expect(JSON.stringify(sentParts())).toContain("what page 2 says");
+      expect(shapeOf(cap.current)).toEqual([...WHOLE, "user:q3", "assistant:half an"]);
+      h.next = null;
+      await act(async () => { await cap.current.run.retry(BASE); });
+      await settle();
+      expect(sentParts().role).toBe("user");
+      expect(shapeOf(cap.current)).toEqual([...WHOLE, "user:q3", "assistant:answer 5"]);
+    });
+
+    it("asks afresh when nothing had been read, and when it is the old answer that stands there", async () => {
+      const cap = await twoTurns("doc-fresh");
+      h.next = "partial";
+      await act(async () => { await cap.current.run.send({ ...BASE, text: "q3" }); });
+      await settle();
+      h.next = null;
+      await act(async () => { await cap.current.run.retry(BASE); });
+      await settle();
+      expect(sentParts().role).toBe("user");
+      expect(shapeOf(cap.current)).toEqual([...WHOLE, "user:q3", "assistant:answer 4"]);
+
+      h.next = "offline";
+      await act(async () => { await cap.current.run.regenerate(BASE); });
+      await settle();
+      h.next = null;
+      await act(async () => { await cap.current.run.retry(BASE); });
+      await settle();
+      expect(sentParts().role).toBe("user");
+      expect(shapeOf(cap.current)).toEqual([...WHOLE, "user:q3", "assistant:answer 6"]);
+    });
   });
 });

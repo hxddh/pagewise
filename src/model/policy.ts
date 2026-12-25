@@ -12,6 +12,7 @@ import {
   supportsReasoningSummary,
   usesResponsesApi,
 } from "./capabilities";
+import { outputRoom } from "./context";
 import { providerOptionsKey, reasoningSummaryWasRefused } from "./registry";
 import { REASONING_ORDER, type ReasoningChoice, type ReasoningEffort, type ResolvedRole, type Verbosity } from "./types";
 
@@ -133,7 +134,7 @@ export function assistantCallOptions(
   const reasoning = assistantReasoning(role, choice, step);
   return {
     ...(reasoning !== undefined ? { reasoning } : {}),
-    maxOutputTokens: cappedOutput(role, ASSISTANT_MAX_OUTPUT_TOKENS),
+    maxOutputTokens: Math.min(cappedOutput(role, ASSISTANT_MAX_OUTPUT_TOKENS), outputRoom(role.capabilities.contextTokens)),
     providerOptions: providerOptionsFor(role, reasoning, { ...extra, verbosity }),
   };
 }

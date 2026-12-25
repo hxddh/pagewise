@@ -219,6 +219,10 @@ export function useLazyDocAgent(
           const a = await waitForLiveAgent();
           return a ? a.run.regenerate(opts) : false;
         },
+        retry: async (opts: RegenerateDocumentMessageOptions) => {
+          const a = await waitForLiveAgent();
+          return a ? a.run.retry(opts) : false;
+        },
         stop: () => liveAgentRef.current?.run.stop(),
         steer: (text: string) => liveAgentRef.current?.run.steer(text) ?? false,
         waitForIdle: async () =>

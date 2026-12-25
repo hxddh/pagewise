@@ -180,7 +180,7 @@ export const ChatPanel = memo(function ChatPanel(
   }, [doc?.path]);
 
   const readDraft = useCallback(() => composerDraftRef.current, []);
-  const { send, regenerate } = useChatSend({
+  const { send, regenerate, retry } = useChatSend({
     doc,
     page,
     agent,
@@ -416,7 +416,7 @@ export const ChatPanel = memo(function ChatPanel(
             onDismissScan={() => setScanHintDismissed(doc?.path ?? null)}
             error={agent.run.error}
             errorMessage={agent.run.errorMessage}
-            onRetry={() => void regenerate()}
+            onRetry={() => void retry()}
             onDismissError={agent.run.clearError}
             interactionBusy={interactionBusy}
             canRetry={!!doc}
