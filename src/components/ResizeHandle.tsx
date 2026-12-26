@@ -15,6 +15,8 @@ interface ResizeHandleProps {
   onNudge?: (deltaPx: number) => void;
   /** Double-click resets the panel width to its default measure. */
   onReset?: () => void;
+  /** What it resizes; the assistant panel when not said. */
+  label?: string;
 }
 
 const NUDGE_PX = 16;
@@ -26,6 +28,7 @@ export function ResizeHandle({
   max,
   onNudge = () => {},
   onReset,
+  label,
 }: ResizeHandleProps) {
   const { t } = useI18n();
 
@@ -53,7 +56,7 @@ export function ResizeHandle({
       role="separator"
       tabIndex={0}
       aria-orientation="vertical"
-      aria-label={t("agent.resizePanel")}
+      aria-label={label ?? t("agent.resizePanel")}
       aria-valuenow={value}
       aria-valuemin={min}
       aria-valuemax={max}

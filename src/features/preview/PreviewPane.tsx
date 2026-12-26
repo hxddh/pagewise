@@ -58,6 +58,7 @@ import { Button } from "../../components/ui/Button";
 import { PreviewToolbar } from "../../components/PreviewToolbar";
 import { ThumbnailSidebar } from "../../components/ThumbnailSidebar";
 import { OutlineSidebar } from "../../components/OutlineSidebar";
+import { SidebarEdge } from "../../components/SidebarEdge";
 import { OutlineCatalog } from "../../components/OutlineCatalog";
 import { overridesByAnchorPage } from "../../document/knowledge-graph";
 import { useKnowledgeGraph } from "../../hooks/useKnowledgeGraph";
@@ -1278,6 +1279,7 @@ function PreviewPaneInner({
               }}
             />
           </Activity>
+          <SidebarEdge panelRef={panelRef} />
         </>
       )}
 

@@ -51,6 +51,7 @@
     "settingsNotConfigured": "Settings — AI not configured"
   },
   "preview": {
+    "resizeSidebar": "Resize sidebar",
     "dropHintShort": "or drop a file here",
     "indexFailedNeedVision": "Could not read this page · pick a model that reads images in Settings",
     "indexFailedInsufficient": "Could not read this page · too little text came back",

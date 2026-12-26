@@ -156,6 +156,7 @@
   --reading-scale: 1;
   /* How far the margin's ask bar reaches into the canvas; set by `MarginAsk` (45.0). */
   --margin-ask-clearance: 0px;
+  --sidebar-width: 200px; /* SidebarEdge writes the reader's */
   /* Headings sit closer to the line above than prose does; 1.65 is for reading, not for titles. */
   --leading-tight: 1.3;
   /*
