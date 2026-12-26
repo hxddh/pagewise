@@ -42,6 +42,11 @@ describe("a claim that says the opposite in other words (54.0)", () => {
     ["Operating costs fell to $27.9 million in 2023.", COSTS],
     ["Operating costs had been $30.1 million before 2023.", COSTS],
     ["Reverse engineering the software is prohibited.", "The Licensee shall not reverse engineer the Software."],
+    ["The insurer pays within 30 days.", "The Insured shall submit proof of loss, and the Insurer shall pay within 30 days."],
+    ["The clause does not limit liability for fraud.", "Nothing in this Agreement limits liability for fraud."],
+    ["验收后付尾款。", "最终验收合格后，甲方支付剩余30%。预付款在签约后支付。"],
+    ["The highest score was in Asia.", "Asia scored 82, the lowest was Africa with 41."],
+    ["The price does not include taxes.", "The price includes delivery."],
     ["Capex is not expected to exceed $500 million in 2025.", "Capital expenditures are expected to be between $450 million and $500 million in 2025."],
   ])("not: %s", (claim, passage) => expect(check(claim, passage)).toEqual([]));
 });

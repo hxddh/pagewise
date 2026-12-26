@@ -8,12 +8,12 @@ import { prepareText, quantities, type Quantity } from "./figures/read";
 import { statedIn } from "./figures/compare";
 
 const CJK = /[一-鿿]/;
-const DENIES = /\b(?:not|no|never|nor|neither|without|cannot|rather\s+than|instead\s+of|unlike)\b|n['’]t\b|不|非|无|未|没有|而不是/i;
+const DENIES = /\b(?:not|no|nothing|none|never|nor|neither|without|cannot|rather\s+than|instead\s+of|unlike)\b|n['’]t\b|不|非|无|未|没有|而不是/i;
 const CHANGED = /\b(?:previous(?:ly)?|former(?:ly)?|originally|used\s+to|earlier|instead)\b|原来|原先|此前|曾/i;
 
 /** Two readings of one term, each with every way it is written: a claim of the one over a passage of the other. */
 const OPPOSITES: ReadonlyArray<readonly [RegExp, RegExp]> = [
-  [/\bin\s+arrears?\b|后付|期末支付/i, /\bin\s+advance\b|\bprepaid\b|\bup[\s-]?front\b|预付|先付|提前支付|期初支付/i],
+  [/\bin\s+arrears?\b|后付(?:费|制)|期末支付/i, /\bin\s+advance\b|\bprepaid\b|\bup[\s-]?front\b|预付|先付|提前支付|期初支付/i],
   [/(?<!\bnon[-\s]?)\bexclusive\b(?!\s+of)|(?<!非)(?:独家|排他)/i, /\bnon[-\s]?exclusive\b|非独家|非排他/i],
   [/(?<!ir)\brevocable\b|(?<!不)可撤[销回]/i, /\birrevocabl[ey]\b|不可撤[销回]/i],
   [/\bfixed\b|固定/i, /\bfloating\b|\bvariable\b|浮动/i],
@@ -139,7 +139,8 @@ function leftOut(claim: string, passage: string): string | null {
 }
 
 /** Not the doer though it stands before the deed: whom it is done to, or for, or with. */
-const TO_WHOM = /(?:向|对|给|为|与|从|经|通知|未经)$|\b(?:to|for|with|from|of|by|against|notify|between|and|or)\s+(?:the\s+)?$/i;
+const TO_WHOM = /(?:向|对|给|为|与|从|经|通知|未经)$|\b(?:to|for|with|from|of|by|against|notify|between)\s+(?:the\s+)?$/i;
+const JOINED = /(?:\b(?:and|or)\s+(?:the\s+)?|[和与及或、])$/i;
 const MODALS_ZH = /^\s*(?:应当|应|须|必须|可以|可|有权|不得|负责|自行|单方|统一|在[^，。；]{1,16}?[内后前时])*/;
 const MODALS_EN = /^(?:\s+(?:shall|must|may|will|can|not|(?:has|have)\s+(?:\d+\s+\w+\s+)?to|is|are|be|the|an?|entitled|required|allowed|responsible|to|also|immediately|promptly)\b)*\s*/i;
 
@@ -193,7 +194,11 @@ function otherAgent(claim: string, passage: string, parties: ReadonlyArray<reado
         (verb && !sameObject(said, verbEnd, s) ? [] : [...s.matchAll(new RegExp(deed, "gi"))]).map((at) => {
           // In the passive the one named before it has it done to them.
           if (/(?:被|\bbe(?:en)?\s+)$/.test(s.slice(0, at.index)) || /^\w*\s+by\b/.test(s.slice(at.index))) return self;
-          return [...s.slice(0, at.index).matchAll(party)].filter((m) => !TO_WHOM.test(s.slice(0, m.index))).at(-1)?.[0].toLowerCase();
+          const before = [...s.slice(0, at.index).matchAll(party)];
+          const [one, last] = [before.at(-2), before.at(-1)];
+          // "The Buyer and the Seller shall": either of them.
+          if (one && last && s.slice(one.index + one[0].length, last.index).length < 12 && JOINED.test(s.slice(one.index + one[0].length, last.index))) return self;
+          return before.filter((m) => !TO_WHOM.test(s.slice(0, m.index))).at(-1)?.[0].toLowerCase();
         }),
       );
       if (doers.length === 0) continue;
@@ -240,7 +245,9 @@ function otherWay(claim: string, passage: string): string | null {
     const theirs = mine === up ? down : up;
     const about = terms(claim.replace(new RegExp(mine.source, "gi"), " "));
     // One thing at a time: 拨备覆盖率…上升 beside 不良贷款率…下降.
-    const clause = clauseAbout(about, passage.split(/[。；;!?！？\n]|\.(?=\s|$)|,\s+(?:but|while|whereas)\s/));
+    // A most and a least in one sentence are of two things.
+    const parts = /最|est\b/.test(mine.exec(claim)![0]) ? /[。；;!?！？\n，,]|\.(?=\s|$)/ : /[。；;!?！？\n]|\.(?=\s|$)|,\s+(?:but|while|whereas)\s/;
+    const clause = clauseAbout(about, passage.split(parts));
     if (!clause || shared(about, terms(clause)) < about.size * 0.6) continue;
     if (theirs.test(clause) && !mine.test(clause) && !DENIES.test(clause)) return `${mine.exec(claim)![0]} (${theirs.exec(clause)![0]})`;
   }
@@ -273,7 +280,7 @@ function deniedOrNot(claim: string, passage: string, parties: ReadonlyArray<read
       const word = (m[1] ?? m[2]!).toLowerCase().slice(0, 6);
       if (!sameObject(denier, m.index + m[0].length, sayer)) continue;
       const at = [...sayer.toLowerCase().matchAll(new RegExp(`\\b${word}`, "g"))];
-      if (at.length > 0 && at.every((x) => !/\b(?:no|not|never|nor|neither|without|cannot)\b|n['’]t\b/.test(sayer.toLowerCase().slice(Math.max(0, x.index - 40), x.index)))) return m[0];
+      if (at.length > 0 && at.every((x) => !/\b(?:no|not|nothing|none|never|nor|neither|without|cannot)\b|n['’]t\b/.test(sayer.toLowerCase().slice(Math.max(0, x.index - 40), x.index)))) return m[0];
     }
     return null;
   };
