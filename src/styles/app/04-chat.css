@@ -586,6 +586,10 @@
   color: var(--finding-text);
 }
 
+.cite-hover-card[data-level="notFound"] .cite-hover-verdict {
+  color: var(--danger);
+}
+
 .cite-hover-card[data-level="check"] .cite-hover-verdict,
 .cite-popover-check .cite-popover-verdict {
   color: var(--warning);
