@@ -22,7 +22,7 @@ export interface MarginAskState {
   errorMessage?: string | null;
   onDismissError?: () => void;
   /** The latest answer, as the model wrote it (markdown, citation markers and all). */
-  reply?: { messageId: string; text: string; parts?: UIMessage["parts"] } | null;
+  reply?: { messageId: string; text: string; parts?: UIMessage["parts"]; live?: boolean } | null;
   onDismissReply?: () => void;
   focusNonce: number;
   onDraftChange: (value: string) => void;
@@ -142,7 +142,7 @@ export function MarginAsk({ ask, path, totalPages, onJump, onOpenAiSettings, onR
           <PageRefContext.Provider value={onJump}>
             <CitationContext.Provider value={citationEnv}>
               <div className="margin-reply-text">
-                <Markdown>{reply.text}</Markdown>
+                <Markdown live={reply.live}>{reply.text}</Markdown>
               </div>
             </CitationContext.Provider>
           </PageRefContext.Provider>
@@ -187,7 +187,7 @@ export function MarginAsk({ ask, path, totalPages, onJump, onOpenAiSettings, onR
         }}
       >
         {quote && <QuoteChip text={quote} onRemove={() => onDraftChange(rest)} />}
-        {ask.busy && (
+        {ask.busy && (ask.progress || !reply?.live) && (
           <span className="margin-ask-status" aria-live="polite">
             <span className="margin-ask-dot" aria-hidden />
             {ask.progress || t("agent.thinking")}

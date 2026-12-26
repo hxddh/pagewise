@@ -382,7 +382,8 @@ function MarkdownInner({ children, live = false }: MarkdownProps) {
   if (!live) {
     return (
       <div className="markdown" onCopy={copyFormulas}>
-        <ParsedMarkdown text={children} />
+        {/* An answer stopped inside a marker ends before it (54.0). */}
+        <ParsedMarkdown text={hideOpenCitation(children)} />
       </div>
     );
   }

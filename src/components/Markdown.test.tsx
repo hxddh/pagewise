@@ -31,6 +31,10 @@ function markdown(text: string, onJump: ((page: number) => void) | null = () => 
  * either end of the chain could see it: the plugin's tests stop above the loss
  * and the anchor's assumptions start below it.
  */
+it("ends an answer stopped inside a citation before the marker (54.0)", () => {
+  expect(markdown('The fee is 9% 〔p3 "the fee is').textContent?.trim()).toBe("The fee is 9%");
+});
+
 describe("page citations", () => {
   it("renders a page reference as something the reader can click", () => {
     const container = markdown("See page 2 for the first of the two.");

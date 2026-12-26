@@ -93,6 +93,22 @@ describe("the margin as a place to ask (D6, P2, P4, P5)", () => {
     expect(card?.getAttribute("aria-live")).toBe("off");
   });
 
+  it("shows no half-written citation, and no Thinking once there is text (54.0)", async () => {
+    const half = 'Revenue fell 〔p2 "Reven';
+    const { view } = mount(vi.fn(), vi.fn(), { busy: true, reply: { messageId: "a2", text: half, live: true } });
+    const text = () => view.container.querySelector(".margin-reply-text")!.textContent;
+    await vi.waitFor(() => expect(text()).toContain("Revenue fell"));
+    await new Promise((r) => setTimeout(r, 200));
+    expect(text()).not.toContain("〔");
+    expect(view.container.querySelector(".margin-ask-status")).toBeNull();
+    cleanup();
+    // Before the first word it says so; a tool at work is named beside the text.
+    expect(mount(vi.fn(), vi.fn(), { busy: true, reply: null }).view.container.querySelector(".margin-ask-status")?.textContent).toBe("agent.thinking");
+    cleanup();
+    const reading = mount(vi.fn(), vi.fn(), { busy: true, progress: "Reading page 4", reply: { messageId: "a2", text: "So far", live: true } });
+    expect(reading.view.container.querySelector(".margin-ask-status")?.textContent).toBe("Reading page 4");
+  });
+
   it("offers this page's first suggested question as its prompt", () => {
     const { view } = mount(vi.fn(), vi.fn(), { reply: null, placeholder: "What does page 3 say?" });
     expect(view.container.querySelector("textarea")?.getAttribute("placeholder")).toBe("What does page 3 say?");

@@ -261,8 +261,9 @@ export function Workspace({
   const marginStarter = useMemo(() => buildSmartStarters(doc, page, doc.totalPages, t)[0], [doc, page, t]);
   const marginReply = useMemo(() => {
     if (assistantOpen || !marginSessionActive) return null;
-    return marginReplyFor(agent.messages.list, { dismissedId: dismissedMarginReplyId });
-  }, [assistantOpen, marginSessionActive, agent.messages.list, dismissedMarginReplyId]);
+    const reply = marginReplyFor(agent.messages.list, { dismissedId: dismissedMarginReplyId });
+    return reply && { ...reply, live: agent.run.status === "streaming" };
+  }, [assistantOpen, marginSessionActive, agent.messages.list, agent.run.status, dismissedMarginReplyId]);
   const onSubmitMargin = useCallback(
     (text: string) => {
       setMarginSessionActive(true);
