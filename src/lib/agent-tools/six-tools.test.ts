@@ -44,7 +44,7 @@ vi.mock("../citation-check", () => ({
 }));
 
 import { createDocumentTools, newReadBudget } from "./index";
-import { __resetMarkStoreForTests, getMarks, loadMarks, undoMarkChange } from "../mark-store";
+import { addMark, __resetMarkStoreForTests, getMarks, loadMarks, undoMarkChange } from "../mark-store";
 import { lookImagesFor } from "../agent";
 import { describeImage, lookImage } from "../read-figure";
 import { docCache } from "../doc-cache";
@@ -305,6 +305,24 @@ describe("show (45.0): the rest of the view, and the assistant's own marks", () 
     expect(shown.calls).toHaveLength(1);
     undoMarkChange(PATH);
     expect(getMarks(PATH)).toEqual([]);
+  });
+
+  it("takes its own marks off, or says something else of them, and never touches the reader's (54.0)", async () => {
+    load([1, 2, 3].map((page) => ({ page, text: `${text(page)} notice by courier` })));
+    await loadMarks(PATH);
+    addMark(PATH, { page: 1, rects: [{ x: 1, y: 1, width: 1, height: 1 }], text: "notice by courier", stamp: "s" });
+    await run("show", { marks: [1, 2, 3].map((page) => ({ page, quote: "notice by courier", note: `why ${page}` })) });
+    const notes = () => getMarks(PATH).map((m) => `${m.origin ?? "reader"} ${m.page} ${m.note}`);
+    expect(await run("show", { unmark: true, marks: [{ page: 1, quote: "notice by courier" }] })).toEqual({ shown: false, unmarked: 1 });
+    expect(notes()).toEqual(["reader 1 ", "assistant 2 why 2", "assistant 3 why 3"]);
+    await run("show", { marks: [{ page: 2, quote: "notice by courier", note: "because" }] });
+    expect(notes()).toEqual(["reader 1 ", "assistant 2 because", "assistant 3 why 3"]);
+    expect(await run("show", { unmark: true })).toEqual({ shown: false, unmarked: 2 });
+    expect(notes()).toEqual(["reader 1 "]);
+    undoMarkChange(PATH);
+    undoMarkChange(PATH);
+    expect(notes()).toEqual(["reader 1 ", "assistant 2 why 2", "assistant 3 why 3"]);
+    expect(await run("show", { unmark: true, marks: [{ page: 3, quote: "elsewhere" }] })).toMatchObject({ unmarked: 0 });
   });
 
   it("marks a quote longer than a mark keeps only once", async () => {

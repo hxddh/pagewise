@@ -19,6 +19,7 @@
  * read what the chips already worked out without waiting on IPC.
  */
 import { readingOf } from "./second-reading-store";
+import { contrastMismatch } from "./claim-contrasts";
 import { misattributed } from "./figures/attribution";
 import { pageRuns } from "./finding-anchors";
 import { ocrEnabled } from "./ocr/ocr-service";
@@ -896,6 +897,7 @@ export function evaluateClaimAgainstPassage(
   reasons.push(...boundDirectionMismatch(claim, passage, quote));
   reasons.push(...roleSwapMismatch(claim, passage, quote));
   reasons.push(...directionMismatch(claim, numericContext));
+  if (reasons.length === 0) reasons.push(...contrastMismatch(claim, passage, ROLE_PAIRS));
   if (reasons.length === 0 && !options.tableSlice) reasons.push(...misattributed(claim, numericContext, statedIn));
   const val = options.value?.trim();
   if (val) {

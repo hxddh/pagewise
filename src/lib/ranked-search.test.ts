@@ -47,3 +47,23 @@ describe("searchForAgent", () => {
     expect(hits[0]).toMatchObject({ page: 2, match: "terms" });
   });
 });
+
+describe("a question in everyday Chinese (54.0)", () => {
+  const pages = [
+    { page: 1, text: "合同编号与双方当事人的名称、住所地。设备到货后由乙方负责安装。" },
+    { page: 2, text: "第三期：质保期满且无未决质量争议后三十日内支付，金额 436,800.00 元，该款项作为质量保证金。" },
+    { page: 3, text: "培训应使用中文教材，结束后出具证明。吗啡类药品另行登记。" },
+  ];
+  const found = (q: string) => rankPages(pages, q).map((h) => h.page);
+
+  it("finds the page by what is asked about, not by the words that ask", () => {
+    expect(found("尾款什么时候付")[0]).toBe(2);
+    expect(found("质保期满多久付款呢？")[0]).toBe(2);
+    expect(found("培训用什么教材")[0]).toBe(3);
+  });
+
+  it("a query that is only a question, or has such a character in a word, is searched as it is", () => {
+    expect(found("什么时候")).toEqual([]);
+    expect(found("吗啡")).toEqual([3]);
+  });
+});

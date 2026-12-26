@@ -41,11 +41,14 @@ export function runKeepRecentTokens(contextTokens: number): number {
   return Math.min(Math.floor(contextTokens * 0.4), Math.max(1_000, roomToRead(contextTokens) - Math.floor(contextTokens * 0.2)));
 }
 
-/** One line for the answer's notes when an Ollama window is too small to work in, or null. */
-export function ollamaContextWarning(model: string, tokens: number | undefined): string | null {
-  if (tokens === undefined || tokens >= OLLAMA_MIN_CONTEXT) return null;
+/**
+ * One line for the answer's notes when an Ollama window is too small to work in, or null. Since 54.0 a
+ * model runs the window it is asked for, so what is left is its own limit or its Modelfile's.
+ */
+export function ollamaContextWarning(model: string, tokens: number): string | null {
+  if (tokens >= OLLAMA_MIN_CONTEXT) return null;
   return (
-    `context ollama — ${model.trim()} runs with a ${tokens}-token window, too small for the ` +
-    `instructions and a page together. Restart Ollama with OLLAMA_CONTEXT_LENGTH=32768.`
+    `context ollama — ${model.trim()} takes at most ${tokens} tokens at once, too few for the ` +
+    `instructions and a page together. Choose a model with a larger window.`
   );
 }

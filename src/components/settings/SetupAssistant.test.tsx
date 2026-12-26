@@ -58,7 +58,6 @@ vi.mock("../../model/capabilities", () => ({
   OLLAMA_MIN_CONTEXT: 16_384,
   resolveCapabilities: (_c: Connection, m: string) => caps(m),
   ensureCapabilities: async (_c: Connection, m: string) => caps(m),
-  ollamaRunningContext: () => undefined,
 }));
 vi.mock("../../model/discovery", async (importOriginal) => {
   const { getModelConfig } = await import("../../model/store");

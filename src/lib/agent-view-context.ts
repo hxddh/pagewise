@@ -6,6 +6,7 @@ import {
 } from "./active-selection";
 import { docCache } from "./doc-cache";
 import { OUTLINE_TOOL } from "./document-tool-names";
+import { findQueryOn } from "./find-query";
 import { marksOnPage } from "./mark-store";
 import { estimateTokens } from "./token-estimate";
 import { MIN_INDEX_CHARS } from "./page-text-merge";
@@ -283,6 +284,9 @@ export function buildDocumentMapInstructions(docPath: string | null, viewingPage
       lines.push(`Unindexed/scan pp. ${shown}`);
     }
   }
+
+  const finding = findQueryOn(docPath);
+  if (finding) lines.push(`Reader's find bar: '${sanitizeForPrompt(finding, 80)}'`);
 
   if (viewingPage > 0) {
     // Only the reader's: the assistant's own marks (45.0) are not what the reader highlighted.

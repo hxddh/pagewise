@@ -2,7 +2,7 @@
 import { beforeEach, describe, expect, it } from "vitest";
 import { resolveCapabilities } from "./capabilities";
 import {
-  ASSISTANT_MAX_OUTPUT_TOKENS,
+  ASSISTANT_MAX_OUTPUT_TOKENS, ASSISTANT_MAX_OUTPUT_TOKENS_THINKING,
   assistantCallOptions,
   assistantReasoning,
   clampEffort,
@@ -73,8 +73,9 @@ describe("the assistant", () => {
     expect(assistantReasoning(role("assistant", openai, "gpt-4o"), "high", last)).toBeUndefined();
   });
 
-  it("output: the model's limit, at most 8000", () => {
-    expect(assistantCallOptions(gpt, "auto", "auto", last).maxOutputTokens).toBe(ASSISTANT_MAX_OUTPUT_TOKENS);
+  it("output: the model's limit, at most 8000, or 32,000 with room to think (54.0)", () => {
+    expect(assistantCallOptions(gpt, "auto", "auto", last).maxOutputTokens).toBe(ASSISTANT_MAX_OUTPUT_TOKENS_THINKING);
+    expect(assistantCallOptions(role("assistant", openai, "gpt-4o"), "auto", "auto", last).maxOutputTokens).toBe(ASSISTANT_MAX_OUTPUT_TOKENS);
     expect(assistantCallOptions(role("assistant", compat, "m", { maxOutputTokens: 2048 }), "auto", "auto", last).maxOutputTokens).toBe(2048);
     expect(assistantCallOptions(role("assistant", compat, "m", { maxOutputTokens: null }), "auto", "auto", last).maxOutputTokens).toBe(8000);
   });

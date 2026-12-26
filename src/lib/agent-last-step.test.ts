@@ -1,4 +1,4 @@
-import { afterEach, expect, it, vi } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { estimateTokens } from "./token-estimate";
 
 /**
@@ -8,15 +8,15 @@ import { estimateTokens } from "./token-estimate";
  */
 const PATH = "/d.pdf";
 const PAGE = "The supplier shall deliver the goods described in schedule and the buyer shall pay the price agreed for them within the period stated in this clause. ".repeat(20);
-type Body = { messages: Array<{ role: string }>; tools?: unknown[]; tool_choice?: unknown; max_tokens?: number };
+type Body = { messages: Array<{ role: string }>; tools?: unknown[]; tool_choice?: unknown; max_tokens?: number; reasoning_effort?: string };
 type Chunk = { type: string; errorText?: string; delta?: string };
 
-async function run(contextTokens: number, answer: (body: Body, n: number) => Response): Promise<Chunk[]> {
+async function run(contextTokens: number, answer: (body: Body, n: number) => Response, declared: object = {}): Promise<Chunk[]> {
   vi.resetModules();
   const store = await import("../model/store");
   store.__resetModelStoreForTests({
     version: 1,
-    connections: [{ id: "c_custom01", kind: "openai-compatible", label: "C", baseURL: "https://llm.example.test/v1", declared: { vision: false, tools: true, contextTokens, reasoningEfforts: [] } }],
+    connections: [{ id: "c_custom01", kind: "openai-compatible", label: "C", baseURL: "https://llm.example.test/v1", declared: { vision: false, tools: true, contextTokens, reasoningEfforts: [], ...declared } }],
     roles: { assistant: { connection: "c_custom01", model: "m", reasoning: "auto", verbosity: "auto" }, vision: "off", quick: null },
   });
   let n = 0;
@@ -96,4 +96,84 @@ it.each([[16_384, 3], [16_384, 4], [16_384, 6], [32_768, 6]])("asks for no more 
   expect(words(out)).toContain("Done.");
   expect(totals.length).toBeGreaterThan(1);
   expect(Math.max(...totals)).toBeLessThanOrEqual(contextTokens);
+});
+
+/** A reply that stops arriving: the connection drops after `list`. */
+const dropped = (list: unknown[]) => {
+  const left = list.map((f) => new TextEncoder().encode(`data: ${JSON.stringify(f)}\n\n`));
+  return new Response(
+    new ReadableStream({ pull: (c) => (left.length > 0 ? c.enqueue(left.shift()!) : void setTimeout(() => c.error(new TypeError("Failed to fetch: connection reset")), 20)) }),
+    { status: 200, headers: { "content-type": "text/event-stream" } },
+  );
+};
+const say = (text: string, finish: string | null = "stop") => frames([chunk({ role: "assistant", content: text }), ...(finish ? [chunk({}, finish)] : [])]);
+const think = (text: string, finish = "stop") => frames([chunk({ role: "assistant", reasoning_content: text }), chunk({}, finish)]);
+const errors = (out: Chunk[]) => out.filter((c) => c.type === "error").map((c) => c.errorText);
+
+/** 54.0: one outcome each for the ways a reply goes wrong. */
+describe("a reply that goes wrong", () => {
+  it("only thinking is not an answer: it is asked for once, thinking less when that is what filled the room", async () => {
+    const sent: Body[] = [];
+    const answer = (body: Body, n: number) => (sent.push(body), n === 1 ? think("weighing ".repeat(50), "length") : say("The answer."));
+    const out = await run(128_000, answer, { reasoningEfforts: ["low", "medium", "high"], maxOutputTokens: 64_000 });
+    expect(words(out)).toBe("The answer.");
+    expect(errors(out)).toEqual([]);
+    expect(sent.map((b) => b.reasoning_effort)).toEqual(["high", "low"]);
+    expect(sent[0]!.max_tokens).toBe(32_000);
+    expect(sent[1]!.tools).toEqual(sent[0]!.tools);
+  });
+
+  it("an empty reply is asked for once, and no more", async () => {
+    let asked = 0;
+    const out = await run(128_000, () => ((asked += 1), say("")));
+    expect(asked).toBe(2);
+    expect(errors(out)).toEqual([]);
+  });
+
+  it("a silent step after words and a place shown ends the run: they were the answer", async () => {
+    let asked = 0;
+    const show = { index: 0, id: "s1", type: "function", function: { name: "show", arguments: '{"page":3}' } };
+    await run(128_000, (_b, n) => ((asked = n), n === 1 ? frames([chunk({ role: "assistant", content: "Here it is." }), chunk({ tool_calls: [show] }), chunk({}, "tool_calls")]) : say("")));
+    expect(asked).toBe(2);
+  });
+
+  it("a connection lost before a word was shown is made again, once", async () => {
+    let asked = 0;
+    const lost = () => dropped([chunk({ role: "assistant", reasoning_content: "hm" })]);
+    const out = await run(128_000, () => ((asked += 1), asked === 1 ? lost() : say("The answer.")));
+    expect(words(out)).toBe("The answer.");
+    expect(errors(out)).toEqual([]);
+    asked = 0;
+    await expect(run(128_000, () => ((asked += 1), lost())).then((o) => errors(o).join())).resolves.toContain("Failed to process");
+    expect(asked).toBe(2);
+  });
+
+  it("one lost after words is not: the answer would stand there twice", async () => {
+    let asked = 0;
+    const out = await run(128_000, () => ((asked += 1), dropped([chunk({ role: "assistant", content: "The first half of" })])));
+    expect(asked).toBe(1);
+    expect(words(out)).toBe("The first half of");
+    expect(errors(out)).toHaveLength(1);
+    asked = 0;
+    const cut = await run(128_000, () => ((asked += 1), say("The whole answer.", null)));
+    expect(asked).toBe(1);
+    expect(words(cut)).toBe("The whole answer.");
+    expect(errors(cut)).toHaveLength(1);
+  });
+
+  it("a rate limit longer than a minute is told, not tried three times in seven seconds", async () => {
+    let asked = 0;
+    const limited = () => new Response('{"error":{"message":"Rate limit reached"}}', { status: 429, headers: { "content-type": "application/json", "retry-after": "120" } });
+    await run(128_000, () => ((asked += 1), limited())).catch(() => []);
+    expect(asked).toBe(1);
+  });
+
+  it("thinking between tags and a call written as JSON are what they are, not the answer", async () => {
+    const out = await run(128_000, (_b, n) =>
+      n === 1 ? say('<think>\nPage 3 has it.\n</think>\n\n{"name": "read", "arguments": {"pages": "3"}}') : say("<think>Now I know.</think>The answer."),
+    );
+    expect(words(out)).toBe("The answer.");
+    expect(out.some((c) => c.type === "tool-output-available")).toBe(true);
+    expect(out.filter((c) => c.type === "reasoning-delta").map((c) => c.delta).join("")).toContain("Page 3 has it.");
+  });
 });

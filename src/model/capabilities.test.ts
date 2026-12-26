@@ -93,6 +93,7 @@ describe("OpenRouter: its /models metadata", () => {
             supported_parameters: ["tools", "reasoning"],
             top_provider: { max_completion_tokens: 65_536 },
           },
+          { id: "deepseek/deepseek-v4", supported_parameters: ["reasoning"], reasoning: { supported_efforts: ["max", "high", "low", "none"] } },
           { id: "some/text-model", architecture: { input_modalities: ["text"] }, supported_parameters: ["verbosity"] },
         ],
       },
@@ -101,6 +102,8 @@ describe("OpenRouter: its /models metadata", () => {
     const caps = await ensureCapabilities(openrouter, "google/gemini-2.5-flash-lite");
     expect(caps).toMatchObject({ vision: true, tools: true, reasoningEfforts: ["low", "medium", "high"], contextTokens: 1_048_576, maxOutputTokens: 65_536 });
     expect(caps.sources).toEqual({ vision: "openrouter", tools: "openrouter", reasoning: "openrouter", context: "openrouter" });
+    // The levels the model takes, where it lists them (54.0).
+    expect((await ensureCapabilities(openrouter, "deepseek/deepseek-v4")).reasoningEfforts).toEqual(["none", "low", "high", "max"]);
     const other = await ensureCapabilities(openrouter, "some/text-model");
     expect(other).toMatchObject({ vision: false, tools: false, reasoningEfforts: [], verbosity: true });
     expect(hits).toHaveLength(1);
@@ -108,14 +111,22 @@ describe("OpenRouter: its /models metadata", () => {
 });
 
 describe("Ollama: /api/show and /api/ps", () => {
-  it("reads capabilities from show and the running window from ps", async () => {
+  it("reads capabilities from show, and a larger window it is loaded in from ps", async () => {
     serve({
       "/api/show": { capabilities: ["completion", "vision", "tools", "thinking"], model_info: { "qwen3.context_length": 262_144 } },
-      "/api/ps": { models: [{ name: "qwen3:latest", context_length: 8192 }] },
+      "/api/ps": { models: [{ name: "qwen3:latest", context_length: 65_536 }] },
     });
     const caps = await ensureCapabilities(ollama, "qwen3");
-    expect(caps).toMatchObject({ vision: true, tools: true, reasoningEfforts: ["none", "low", "medium", "high"], contextTokens: 8192 });
+    expect(caps).toMatchObject({ vision: true, tools: true, reasoningEfforts: ["none", "low", "medium", "high"], contextTokens: 65_536 });
     expect(caps.sources).toEqual({ vision: "ollama", tools: "ollama", reasoning: "ollama", context: "ollama" });
+  });
+
+  it("a window Ollama loaded the model in smaller than PageWise asks for is not the one it will run in (54.0)", async () => {
+    serve({
+      "/api/show": { capabilities: ["tools"], model_info: { "qwen3.context_length": 262_144 } },
+      "/api/ps": { models: [{ name: "qwen3:latest", context_length: 4096 }] },
+    });
+    expect((await ensureCapabilities(ollama, "qwen3")).contextTokens).toBe(32_768);
   });
 
   it("a model not loaded runs in the Modelfile's num_ctx, else what PageWise asks for, capped by the model's own", async () => {

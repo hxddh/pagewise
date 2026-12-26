@@ -78,10 +78,6 @@ function messageParts(message: UIMessage): UIMessage["parts"] {
 
 function hasAnswerText(parts: UIMessage["parts"]): boolean {
   return parts.some((p) => {
-    // Only real answer text counts. Counting `reasoning` here made
-    // `showReasoningAsAnswer` unreachable, so a reasoning-only message (e.g. a
-    // stream stopped before the answer) rendered as an empty collapsed block
-    // instead of promoting its reasoning as the visible answer.
     if (p.type !== "text") return false;
     return !!answerAsShown(p.text ?? "").trim();
   });
@@ -390,7 +386,6 @@ function MessageContentInner({
     message.role === "assistant" && !live
       ? [...new Set([...collectReadPages(parts), ...(getPageWiseMetadata(message)?.openingPages ?? [])])].sort((a, b) => a - b)
       : [];
-  const showReasoningAsAnswer = message.role === "assistant" && !hasAnswerText(parts);
   const segments = segmentMessageParts(parts);
   // Which step each part belongs to: a part follows the step-start that opened its step. A tool
   // group's time is its own steps' time, not the whole run's (v33).
@@ -511,20 +506,6 @@ function MessageContentInner({
 
     if (part.type === "reasoning") {
       if (!part.text?.trim()) return null;
-      if (showReasoningAsAnswer) {
-        seen.answerBody = true;
-        const displayText = answerAsShown(part.text);
-        if (!displayText.trim() && !live) return null;
-        return markdown ? (
-          <Markdown key={index} live={live}>
-            {displayText}
-          </Markdown>
-        ) : (
-          <div key={index} className="message-body">
-            {displayText}
-          </div>
-        );
-      }
       return (
         <details key={index} className="reasoning-block" open={live || undefined}>
           <summary>{live ? t("agent.activityThinking") : t("agent.reasoningSummary")}</summary>
@@ -536,11 +517,10 @@ function MessageContentInner({
     return null;
   });
 
+  // Said of a run that ended by itself: one that failed has its own message, one stopped needs none (54.0).
+  const endedAs = getPageWiseMetadata(message)?.finishReason;
   const showEmptyReply =
-    message.role === "assistant" &&
-    !seen.answerBody &&
-    !live &&
-    parts.some((p) => isToolUIPart(p) && p.state === "output-available");
+    message.role === "assistant" && !seen.answerBody && !live && endedAs !== undefined && endedAs !== "error";
 
   return (
     <div className={`message-parts${settling ? " message-parts--settling" : ""}`}>

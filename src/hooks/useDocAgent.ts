@@ -1,5 +1,5 @@
 import { stripEchoFromParts } from "../lib/context-echo";
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import { fixCitations, isCitationCheckMessage } from "../lib/run-citation-check";
 import { applyCitationMoves } from "../lib/answer-markdown";
 import { takeCitationMoves } from "../lib/citation-fixes";
@@ -9,6 +9,7 @@ import { beginAgentMessage, rollbackAgentMessage, type AgentMessageContext } fro
 import { clearRunReaderSelection, setRunReaderSelection } from "../lib/active-selection";
 import type { createDocAgent } from "../lib/agent";
 import { liveActivity } from "../lib/tool-steps-summary";
+import { modelWait, modelWaitLine, subscribeModelWait } from "../lib/model-wait";
 import { formatAgentError, isRefusedRequest } from "../lib/llm-errors";
 import {
   extractUserText,
@@ -150,6 +151,11 @@ function createTransport(
     resolveContextTokens: async () => {
       const { ensureRole } = await import("../model/roles");
       return (await ensureRole("assistant"))?.capabilities.contextTokens;
+    },
+    resolveKeepsReasoning: async () => {
+      const [{ ensureRole }, { isDeepseek }] = await Promise.all([import("../model/roles"), import("../model/registry")]);
+      const role = await ensureRole("assistant");
+      return !!role && isDeepseek(role.connection, role.model);
     },
   });
 }
@@ -697,12 +703,22 @@ export function useDocAgent(chatId: string | null = null) {
     return formatAgentError(activeError, t);
   }, [activeError, t]);
 
+  // Nothing comes from the model: what it is waited for, said by the second (54.0).
+  const wait = useSyncExternalStore(subscribeModelWait, modelWait);
+  const [, tick] = useState(0);
+  useEffect(() => {
+    if (!wait || !busy) return;
+    const timer = window.setInterval(() => tick((n) => n + 1), 1000);
+    return () => window.clearInterval(timer);
+  }, [wait, busy]);
+  const waitLine = busy ? modelWaitLine(wait, Date.now(), t) : null;
+
   // The step in flight, read from the answer being written: the one record of a run's work (v33).
   const progress = useMemo(() => {
     if (chat.status !== "streaming" && chat.status !== "submitted") return null;
     const last = chat.messages[chat.messages.length - 1];
-    return liveActivity(last, t);
-  }, [chat.messages, chat.status, t]);
+    return liveActivity(last, t) ?? waitLine;
+  }, [chat.messages, chat.status, t, waitLine]);
 
   // User-facing Stop: chat.stop() ends an active stream; before the stream
   // starts, abort the pending send instead (calling abortPendingSend mid-stream

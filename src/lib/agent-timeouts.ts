@@ -21,6 +21,7 @@
  */
 
 import type { TimeoutConfiguration } from "ai";
+import type { Connection } from "../model/types";
 
 /**
  * Time allowed before the first chunk arrives.
@@ -31,6 +32,15 @@ import type { TimeoutConfiguration } from "ai";
  * slower still. Ninety seconds is roughly twice the worst honest case.
  */
 const FIRST_CHUNK_MS = 90_000;
+
+/**
+ * The same, for a model on this computer or this network (54.0): it reads the whole prompt before its
+ * first word and sends nothing meanwhile. Measured without a graphics card: 20 tokens a second, so six
+ * minutes for one long page, which ninety seconds ended. The wait is counted on screen, next to Stop.
+ */
+const LOCAL_FIRST_CHUNK_MS = 20 * 60_000;
+/** And for its whole run: steps that each read for minutes, still stopped in the end. */
+const LOCAL_TOTAL_MS = 3 * 60 * 60_000;
 
 /**
  * Time allowed between chunks once the answer has started.
@@ -84,6 +94,26 @@ export const AGENT_TIMEOUT = {
   totalMs: TOTAL_MS,
   toolMs: TOOL_MS,
 } satisfies TimeoutConfiguration<never>;
+
+/** The deadlines of a run on `connection`: a local model's first word may take longer. */
+export function agentTimeout(connection: Pick<Connection, "kind" | "baseURL"> | null) {
+  return connection && (connection.kind === "ollama" || isLocalAddress(connection.baseURL))
+    ? { ...AGENT_TIMEOUT, firstChunkMs: LOCAL_FIRST_CHUNK_MS, totalMs: LOCAL_TOTAL_MS }
+    : AGENT_TIMEOUT;
+}
+
+/** An address on this computer or the local network, as `local_endpoints.rs` counts them. */
+export function isLocalAddress(url: string): boolean {
+  let host: string;
+  try {
+    host = new URL(url).hostname.toLowerCase();
+  } catch {
+    return false;
+  }
+  if (host === "localhost" || host.endsWith(".localhost") || host.endsWith(".local")) return true;
+  if (/^\[(?:::1\]|f[cd][0-9a-f]{2}:)/.test(host)) return true;
+  return /^(?:127\.|10\.|192\.168\.|172\.(?:1[6-9]|2\d|3[01])\.|100\.(?:6[4-9]|[7-9]\d|1[01]\d|12[0-7])\.)[\d.]+$/.test(host);
+}
 
 /**
  * Deadline for the two "Test connection" buttons in Settings.
