@@ -106,6 +106,10 @@ objc2-foundation = { version = "0.3.2", default-features = false, features = ["s
 oar-ocr = { version = "0.9.2", default-features = false, features = ["simd", "coreml"] }
 ort = { version = "=2.0.0-rc.13", default-features = false, features = ["load-dynamic", "coreml"] }
 
+# Light or dark, for the first window's ground (54.0). Already in the tree, at this version.
+[target.'cfg(windows)'.dependencies]
+windows-registry = "0.101.0"
+
 # Updating in place (46.0, src/app_update.rs): Windows and Linux only — macOS
 # keeps the release link until the app is notarized. rustls with ring, as the
 # plugin's default; no zip (only the macOS .app.tar.gz needs it).
