@@ -2,7 +2,12 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 const gone = vi.hoisted(() => new Set<string>());
-vi.mock("./file-identity", async (orig) => ({ ...(await orig<object>()), stillThere: async (path: string) => !gone.has(path) }));
+/** Paths another file was saved under since, and its content. */
+const contentAt = vi.hoisted(() => new Map<string, string>());
+vi.mock("./file-identity", async (orig) => ({
+  ...(await orig<object>()),
+  stillThere: async (path: string, identity?: string) => !gone.has(path) && (!identity || (contentAt.get(path) ?? identity) === identity),
+}));
 
 import { __setStoreBackendForTests } from "./atomic-store";
 import { BUILTIN_PLAYBOOKS } from "./playbooks";
@@ -14,11 +19,11 @@ import { createMemoryStoreBackend } from "./store-testkit";
 
 /** A store file that is whole and cannot be read for a while is not an empty one (53.0). */
 const disk = createMemoryStoreBackend();
-/** Reads of this file fail, as when another program holds it, until it is cleared. */
+/** Reads of files whose name has this in it fail, as when another program holds one, until it is cleared. */
 let held: string | null = null;
 const read = disk.read;
 disk.read = async (name) => {
-  if (name === held) throw new Error("os error 32");
+  if (held !== null && name.includes(held)) throw new Error("os error 32");
   return read(name);
 };
 
@@ -42,6 +47,7 @@ function restart() {
 beforeEach(() => {
   held = null;
   gone.clear();
+  contentAt.clear();
   disk.reset();
   restart();
 });
@@ -203,5 +209,123 @@ describe("a file that changed (53.0)", () => {
     restart();
     await F.loadFindings("/a.pdf", "id1", "s2");
     expect(F.getFindings("/a.pdf").map((f) => f.stamp)).toEqual(["s2", "s0"]);
+  });
+});
+
+describe("the old version of a file, set aside when a new one took its name (54.0)", () => {
+  const claims = (path: string) => F.getFindings(path).map((f) => f.claim).sort();
+  const open = async (path: string, identity: string, stamp: string) => {
+    await M.loadMarks(path, identity, stamp);
+    await F.loadFindings(path, identity, stamp);
+  };
+  const close = async (path: string) => {
+    await Promise.all([M.flushMarks(), F.flushFindings()]);
+    M.forgetMarks(path);
+    F.forgetFindings(path);
+  };
+  /** "contract.pdf" with a mark and a kept answer is kept as "contract-v1.pdf"; v2 is saved as "contract.pdf". */
+  async function replaced() {
+    await open("/contract.pdf", "v1", "s1");
+    mark("/contract.pdf", "on v1");
+    F.addFinding("/contract.pdf", { pages: [1], claim: "v1 says", body: "the whole answer", stamp: "s1", author: "reader" });
+    await close("/contract.pdf");
+    contentAt.set("/contract.pdf", "v2");
+    restart();
+  }
+
+  it.each(["the old one first", "the new one first"])("has its marks and conclusions, and the new one keeps them too (%s)", async (order) => {
+    await replaced();
+    if (order === "the new one first") {
+      await open("/contract.pdf", "v2", "s2");
+      mark("/contract.pdf", "on v2", "s2");
+      await close("/contract.pdf");
+      restart();
+    }
+    await open("/contract-v1.pdf", "v1", "s1");
+    expect(texts("/contract-v1.pdf")).toEqual(["on v1"]);
+    expect(claims("/contract-v1.pdf")).toEqual(["v1 says"]);
+    expect(M.marksAreStale("/contract-v1.pdf", "s1")).toBe(false);
+    // Each has its own from here on: struck out and taken away in one, it stands in the other.
+    M.removeMark("/contract-v1.pdf", M.getMarks("/contract-v1.pdf")[0]!.id);
+    await close("/contract-v1.pdf");
+    restart();
+    await open("/contract.pdf", "v2", "s2");
+    expect(texts("/contract.pdf")).toContain("on v1");
+    expect(F.getFindings("/contract.pdf")[0]!.body).toBe("the whole answer");
+    await open("/contract-v1.pdf", "v1", "s1");
+    // Emptied by the reader, it is not filled again.
+    expect(texts("/contract-v1.pdf")).toEqual([]);
+    const [kept] = F.getFindings("/contract-v1.pdf");
+    expect(kept!.body).toBe("the whole answer");
+    expect(kept!.id).not.toBe(F.getFindings("/contract.pdf")[0]!.id);
+  });
+
+  it("has them beside what an older version had under the same name", async () => {
+    await open("/draft-old.pdf", "v1", "s1");
+    mark("/draft-old.pdf", "on v1");
+    await close("/draft-old.pdf");
+    await open("/draft.pdf", "v2", "s2");
+    mark("/draft.pdf", "on v2", "s2");
+    await close("/draft.pdf");
+    contentAt.set("/draft.pdf", "v3");
+    await open("/draft-old.pdf", "v2", "s2");
+    expect(texts("/draft-old.pdf")).toEqual(["on v1", "on v2"]);
+    await close("/draft-old.pdf");
+    restart();
+    await open("/draft-old.pdf", "v2", "s2");
+    expect(texts("/draft-old.pdf")).toEqual(["on v1", "on v2"]);
+  });
+
+  it("is no reason to give a copy of an unchanged file its record", async () => {
+    await open("/template.pdf", "v1", "s1");
+    mark("/template.pdf", "one");
+    await close("/template.pdf");
+    // Another copy, filled in since: what was marked on it before is not the third one's either.
+    await open("/client-a.pdf", "v1", "s1");
+    mark("/client-a.pdf", "for A");
+    await close("/client-a.pdf");
+    contentAt.set("/client-a.pdf", "filled");
+    await open("/client-a.pdf", "filled", "s2");
+    await close("/client-a.pdf");
+    await open("/client-b.pdf", "v1", "s1");
+    expect(texts("/client-b.pdf")).toEqual([]);
+    expect(onDisk("/client-a.pdf")).toEqual(["for A"]);
+    expect(onDisk("/template.pdf")).toEqual(["one"]);
+  });
+
+  it("waits for a kept answer whose text cannot be read, and never copies it without", async () => {
+    await replaced();
+    held = "finding-bodies/";
+    await F.loadFindings("/contract-v1.pdf", "v1", "s1");
+    await F.flushFindings();
+    expect(F.getFindings("/contract-v1.pdf")).toEqual([]);
+    held = null;
+    await F.flushFindings();
+    expect(F.getFindings("/contract-v1.pdf").map((f) => f.body)).toEqual(["the whole answer"]);
+  });
+});
+
+describe("a kept answer whose text could not be read (54.0)", () => {
+  it.each(["one file", "the folder"])("is said, keeps nothing else back, and is read again (%s)", async (what) => {
+    await F.loadFindings("/a.pdf", "id1", "s1");
+    for (const claim of ["one", "two"]) F.addFinding("/a.pdf", { pages: [1], claim, body: `BODY ${claim}`, stamp: "s1", author: "reader" });
+    const one = F.getFindings("/a.pdf")[0]!;
+    await F.flushFindings();
+    restart();
+    const list = disk.list;
+    if (what === "one file") held = one.id;
+    else disk.list = async () => { throw new Error("os error 32"); };
+    vi.useFakeTimers();
+    const loading = F.loadFindings("/a.pdf", "id1", "s1");
+    await vi.advanceTimersByTimeAsync(1_500);
+    await loading;
+    expect(F.getFindings("/a.pdf").map((f) => f.body)).toEqual([undefined, what === "one file" ? "BODY two" : undefined]);
+    expect(unreadableStores()).toHaveLength(1);
+    expect(unsavedWrites()).toEqual([]);
+    held = null;
+    disk.list = list;
+    await vi.advanceTimersByTimeAsync(10_000);
+    expect(F.getFindings("/a.pdf").map((f) => f.body)).toEqual(["BODY one", "BODY two"]);
+    expect(unreadableStores()).toEqual([]);
   });
 });

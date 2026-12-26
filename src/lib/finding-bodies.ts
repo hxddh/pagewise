@@ -39,6 +39,7 @@ import {
   readStoreFile,
   writeStoreFile,
 } from "./atomic-store";
+import { clearStoreUnreadable, reportStoreUnreadable } from "./store-health";
 import type { Finding } from "./finding-store";
 
 /** Ids whose body this session has read from, or written to, the sidecar. */
@@ -64,10 +65,13 @@ export function markBodyPending(id: string): void {
  *
  * Called when a document is loaded, which is the moment its record is read —
  * and the moment its inline bodies (written before the split) are worth moving.
- * A sidecar that cannot be read is not an error: the document opens with what
- * the index has, exactly as it would have before the split.
+ * A sidecar that cannot be read keeps nothing else back: the document opens with
+ * what could be, the reader is told which file it was, and `missing` says to read
+ * again (54.0; one file held by another program left every kept answer without its
+ * text, and nothing said so).
  */
-export async function hydrateBodies(findings: Finding[]): Promise<Finding[]> {
+export async function hydrateBodies(findings: Finding[]): Promise<{ findings: Finding[]; missing: boolean }> {
+  let missing = false;
   try {
     const present = new Set((await listStoreDir(BODIES_DIR)).map(idOf));
     const wanted = findings.filter((f) => present.has(f.id));
@@ -76,7 +80,20 @@ export async function hydrateBodies(findings: Finding[]): Promise<Finding[]> {
     // hundreds of concurrent IPC calls.
     for (let i = 0; i < wanted.length; i += 8) {
       const chunk = wanted.slice(i, i + 8);
-      const texts = await Promise.all(chunk.map((f) => readStoreFile(bodyFileName(f.id))));
+      const texts = await Promise.all(
+        chunk.map(async (f) => {
+          const name = bodyFileName(f.id);
+          try {
+            const text = await readStoreFile(name);
+            clearStoreUnreadable(name);
+            return text;
+          } catch (err) {
+            missing = true;
+            reportStoreUnreadable(name, String(err), false);
+            return null;
+          }
+        }),
+      );
       for (let j = 0; j < chunk.length; j += 1) {
         const raw = texts[j];
         if (typeof raw !== "string") continue;
@@ -91,14 +108,17 @@ export async function hydrateBodies(findings: Finding[]): Promise<Finding[]> {
         }
       }
     }
-    return findings.map((f) => {
+    const hydrated = findings.map((f) => {
       const body = bodies.get(f.id);
       if (body !== undefined) return { ...f, body };
       if (f.body) pending.add(f.id);
       return f;
     });
-  } catch {
-    return findings;
+    clearStoreUnreadable(BODIES_DIR);
+    return { findings: hydrated, missing };
+  } catch (err) {
+    reportStoreUnreadable(BODIES_DIR, String(err), false);
+    return { findings, missing: true };
   }
 }
 
