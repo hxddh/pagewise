@@ -1104,7 +1104,7 @@ struct CachedPdf {
     key: PdfCacheKey,
     stamp: String,
     bytes: Arc<Vec<u8>>,
-    lopdf_meta: OnceLock<LopdfMeta>,
+    lopdf_meta: OnceLock<Result<LopdfMeta, String>>,
     positions: OnceLock<Result<PositionsData, String>>,
     large_positions: Mutex<HashMap<u32, Vec<TextItemRect>>>,
 }
@@ -1163,6 +1163,165 @@ pub(crate) fn bounded_load_options(password: Option<String>) -> lopdf::LoadOptio
         max_decompressed_size: Some(8 * 1024 * 1024),
         ..Default::default()
     }
+}
+
+/// The most one page content, form or font program may inflate to: as much as the largest
+/// file PageWise opens. The extractor reads no text from a page over 64 MiB; a drawing of that size still opens.
+const MAX_INFLATED_BYTES: usize = doc_check::MAX_DOCUMENT_BYTES as usize;
+
+/// Refuse a document with a stream that would inflate past `MAX_INFLATED_BYTES` (54.0):
+/// the extractor inflates page contents, forms and fonts whole, without a limit, and a
+/// 7 KB file grew to 4 GB until the failed allocation ended the app. An image may be
+/// larger, unless a page or a font names it as its own.
+fn check_inflated_sizes(doc: &lopdf::Document, bytes: &[u8]) -> Result<(), String> {
+    let mut named: std::collections::HashSet<lopdf::ObjectId> = doc
+        .get_pages()
+        .into_values()
+        .flat_map(|page| doc.get_page_contents(page))
+        .collect();
+    for object in doc.objects.values() {
+        check_font_streams(object, &mut named)?;
+    }
+    for (id, object) in &doc.objects {
+        if let lopdf::Object::Stream(stream) = object {
+            let is = |key: &[u8], value: &[u8]| {
+                let name = stream.dict.get(key).and_then(lopdf::Object::as_name);
+                name.is_ok_and(|name| name == value)
+            };
+            if named.contains(id) || !(is(b"Subtype", b"Image") || is(b"Type", b"EmbeddedFile")) {
+                check_inflated_size(stream)?;
+            }
+        }
+    }
+    // Objects this parser gave up on: the extractor repairs some of them.
+    let unread: std::collections::BTreeSet<usize> = doc
+        .reference_table
+        .entries
+        .iter()
+        .filter_map(|(number, entry)| match entry {
+            lopdf::xref::XrefEntry::Normal { offset, generation }
+                if !doc.objects.contains_key(&(*number, *generation)) =>
+            {
+                Some(*offset as usize)
+            }
+            _ => None,
+        })
+        .collect();
+    if unread.is_empty() {
+        return Ok(());
+    }
+    check_raw_streams(bytes, Some(&unread))
+}
+
+/// The streams a font names, wherever its dictionary is written; one written inside it is checked.
+fn check_font_streams(
+    object: &lopdf::Object,
+    named: &mut std::collections::HashSet<lopdf::ObjectId>,
+) -> Result<(), String> {
+    const KEYS: [&[u8]; 6] = [
+        b"FontFile",
+        b"FontFile2",
+        b"FontFile3",
+        b"ToUnicode",
+        b"CIDToGIDMap",
+        b"Encoding",
+    ];
+    let dict = match object {
+        lopdf::Object::Array(items) => {
+            return items.iter().try_for_each(|o| check_font_streams(o, named));
+        }
+        lopdf::Object::Dictionary(dict) => dict,
+        lopdf::Object::Stream(stream) => &stream.dict,
+        _ => return Ok(()),
+    };
+    for (key, value) in dict {
+        match value {
+            lopdf::Object::Reference(id) if KEYS.contains(&key.as_slice()) => {
+                named.insert(*id);
+            }
+            lopdf::Object::Stream(stream) => check_inflated_size(stream)?,
+            _ => check_font_streams(value, named)?,
+        }
+    }
+    Ok(())
+}
+
+fn check_inflated_size(stream: &lopdf::Stream) -> Result<(), String> {
+    // Deflate makes at most 1,032 bytes of one: most streams need no reading.
+    let bound = stream.filters().map_or(stream.content.len(), |filters| {
+        filters.iter().fold(stream.content.len(), |len, filter| {
+            len.saturating_mul(if *filter == b"FlateDecode" {
+                1_032
+            } else {
+                usize::MAX
+            })
+        })
+    });
+    if bound <= MAX_INFLATED_BYTES {
+        return Ok(());
+    }
+    match stream.decompressed_content_with_limit(MAX_INFLATED_BYTES) {
+        Err(e @ lopdf::Error::Decompress(lopdf::DecompressError::MemoryLimitExceeded { .. })) => {
+            Err(doc_check::coded(doc_check::PDF_DAMAGED, e))
+        }
+        _ => Ok(()),
+    }
+}
+
+/// `check_inflated_sizes` for a file this parser cannot read and the extractor may repair:
+/// the streams of the objects that begin at `offsets`, or every one that does not say it is
+/// an image or an attachment.
+fn check_raw_streams(
+    bytes: &[u8],
+    offsets: Option<&std::collections::BTreeSet<usize>>,
+) -> Result<(), String> {
+    // Offsets count from the header.
+    let bytes = &bytes[memchr::memmem::find(bytes, b"%PDF-").unwrap_or(0)..];
+    const FILTERS: [&[u8]; 6] = [
+        b"FlateDecode",
+        b"LZWDecode",
+        b"RunLengthDecode",
+        b"ASCII85Decode",
+        b"ASCIIHexDecode",
+        b"BrotliDecode",
+    ];
+    let find = |needle: &[u8], from: usize| {
+        memchr::memmem::find(&bytes[from..], needle).map(|at| from + at)
+    };
+    let mut from = 0;
+    while let Some(at) = find(b"stream", from) {
+        let head = &bytes[from.max(at.saturating_sub(64 * 1024))..at];
+        let data = at + b"stream".len();
+        let end = find(b"endstream", data).unwrap_or(bytes.len());
+        let has = |name: &[u8]| memchr::memmem::find(head, name).is_some();
+        let wanted = match offsets {
+            Some(offsets) => offsets.range(from..at).next().is_some(),
+            None => !has(b"/Image") && !has(b"/EmbeddedFile"),
+        };
+        if wanted {
+            let mut filters: Vec<(usize, &[u8])> = FILTERS
+                .iter()
+                .flat_map(|name| memchr::memmem::find_iter(head, name).map(move |i| (i, *name)))
+                .collect();
+            filters.sort_unstable();
+            if filters.is_empty() && has(b"/Filter") {
+                filters.push((0, FILTERS[0]));
+            }
+            let names = filters
+                .into_iter()
+                .map(|(_, name)| lopdf::Object::Name(name.to_vec()))
+                .collect::<Vec<_>>();
+            let start = data
+                + bytes[data..end]
+                    .iter()
+                    .take_while(|b| b"\r\n".contains(b))
+                    .count();
+            let dict = lopdf::dictionary! { "Filter" => names };
+            check_inflated_size(&lopdf::Stream::new(dict, bytes[start..end].to_vec()))?;
+        }
+        from = (end + b"endstream".len()).min(bytes.len());
+    }
+    Ok(())
 }
 
 /// Decrypt a user-encrypted PDF in memory into clean unencrypted PDF bytes.
@@ -1254,6 +1413,8 @@ pub fn unlock_pdf(path: &Path, password: &str) -> Result<(), String> {
     }
     let raw = std::fs::read(path).map_err(map_err)?;
     let decrypted = decrypt_pdf_bytes(&raw, password)?;
+    let lopdf_meta = parse_lopdf_meta(&decrypted);
+    lopdf_meta.as_ref().map_err(Clone::clone)?;
     detect_pdf_mem(&decrypted).map_err(|e| doc_check::pdf_error(&e))?;
     let canon = doc_check::clean_path_key(path);
     doc_check::set_session_password(&canon, password.to_string());
@@ -1262,7 +1423,7 @@ pub fn unlock_pdf(path: &Path, password: &str) -> Result<(), String> {
         key,
         stamp,
         bytes: Arc::new(decrypted),
-        lopdf_meta: OnceLock::new(),
+        lopdf_meta: OnceLock::from(lopdf_meta),
         positions: OnceLock::new(),
         large_positions: Mutex::new(HashMap::new()),
     });
@@ -1415,14 +1576,18 @@ fn get_or_load_pdf_for_stamp(
 }
 
 impl CachedPdf {
-    fn lopdf_meta(&self) -> &LopdfMeta {
+    /// What the parser finds in the file, or why the extractor must not be given it
+    /// (`check_inflated_sizes`): asked for before every use of the extractor.
+    fn lopdf_meta(&self) -> Result<&LopdfMeta, String> {
         self.lopdf_meta
             .get_or_init(|| parse_lopdf_meta(&self.bytes))
+            .as_ref()
+            .map_err(Clone::clone)
     }
 
     fn positions(&self) -> Result<&PositionsData, String> {
         self.positions
-            .get_or_init(|| build_positions_data(&self.bytes, self.lopdf_meta()))
+            .get_or_init(|| build_positions_data(&self.bytes, self.lopdf_meta()?))
             .as_ref()
             .map_err(Clone::clone)
     }
@@ -1691,30 +1856,32 @@ fn annot_rect(doc: &lopdf::Document, dict: &lopdf::Dictionary) -> Option<Rect> {
     })
 }
 
-fn parse_lopdf_meta(bytes: &[u8]) -> LopdfMeta {
+fn parse_lopdf_meta(bytes: &[u8]) -> Result<LopdfMeta, String> {
     let Ok(mut doc) =
         lopdf::Document::load_mem_with_options(bytes, bounded_load_options(Some(String::new())))
             .or_else(|_| lopdf::Document::load_mem_with_options(bytes, bounded_load_options(None)))
     else {
-        return LopdfMeta {
+        check_raw_streams(bytes, None)?;
+        return Ok(LopdfMeta {
             origins: Vec::new(),
             goto_links: Vec::new(),
             has_struct_tree: false,
-        };
+        });
     };
     if doc.is_encrypted() {
         let _ = doc.decrypt("");
     }
+    check_inflated_sizes(&doc, bytes)?;
     let has_struct_tree = doc.catalog().is_ok_and(|cat| cat.has(b"StructTreeRoot"));
     let pages: BTreeMap<u32, lopdf::ObjectId> = doc.get_pages();
     let page_count = pages.len() as u32;
     let origins: Vec<(f32, f32)> = pages.values().map(|&id| visible_origin(&doc, id)).collect();
     if pages.len() > POSITIONS_PAGE_LIMIT {
-        return LopdfMeta {
+        return Ok(LopdfMeta {
             origins,
             goto_links: Vec::new(),
             has_struct_tree,
-        };
+        });
     }
     let obj_to_page: HashMap<lopdf::ObjectId, u32> =
         pages.iter().map(|(&num, &id)| (id, num)).collect();
@@ -1794,11 +1961,11 @@ fn parse_lopdf_meta(bytes: &[u8]) -> LopdfMeta {
         }
     }
 
-    LopdfMeta {
+    Ok(LopdfMeta {
         origins,
         goto_links,
         has_struct_tree,
-    }
+    })
 }
 
 /// Detect and reorder borderless two-column blocks (e.g. side-by-side contract
@@ -2162,7 +2329,9 @@ fn build_positions_data(bytes: &[u8], meta: &LopdfMeta) -> Result<PositionsData,
 }
 
 fn structure_outline(cached: &CachedPdf, page_count: usize) -> Vec<Heading> {
-    if page_count > POSITIONS_PAGE_LIMIT || !cached.lopdf_meta().has_struct_tree {
+    if page_count > POSITIONS_PAGE_LIMIT
+        || !cached.lopdf_meta().is_ok_and(|meta| meta.has_struct_tree)
+    {
         return Vec::new();
     }
     let Ok(elements) = extract_structure_elements_mem(&cached.bytes, None) else {
@@ -2359,6 +2528,7 @@ fn garbled_pages(bytes: &[u8], texts: &[String]) -> std::collections::HashSet<us
 /// Parse a PDF once and return everything PageWise needs from it.
 pub fn open_document(path: &str) -> Result<DocumentModel, String> {
     let cached = get_or_load_pdf(path)?;
+    cached.lopdf_meta()?;
     // Coded, so the reader sees "password-protected" or "damaged" in their
     // language with a next step instead of the extractor's sentence (24.0).
     let detected = detect_pdf_mem(&cached.bytes).map_err(|e| doc_check::pdf_error(&e))?;
@@ -2661,7 +2831,7 @@ pub fn page_text_items_checked(
         return Err("page must be 1-based".to_string());
     }
     let cached = get_or_load_pdf_for_stamp(path, expected_stamp)?;
-    let meta = cached.lopdf_meta();
+    let meta = cached.lopdf_meta()?;
     // Large (>1,000 page) documents skip full-document position caching on open:
     // extract only the requested page, always from the snapshot bytes (an
     // unlocked session or an `expected_stamp` pin alike), and order borderless
@@ -2675,7 +2845,7 @@ pub fn page_text_items_checked(
 
 /// One page of a >1,000-page document, from `cached`'s snapshot bytes, cached per page.
 fn large_page_text_items(cached: &CachedPdf, page: u32) -> Result<Vec<TextItemRect>, String> {
-    let meta = cached.lopdf_meta();
+    let meta = cached.lopdf_meta()?;
     if let Some(hit) = lock_unpoisoned(&cached.large_positions).get(&page).cloned() {
         return Ok(hit);
     }
@@ -2893,6 +3063,7 @@ pub fn extract_region_checked(
         return Err("page must be 1-based".to_string());
     }
     let cached = get_or_load_pdf_for_stamp(path, expected_stamp)?;
+    cached.lopdf_meta()?;
     let bytes = &cached.bytes;
     let bbox = [rect.x, rect.y, rect.x + rect.width, rect.y + rect.height];
     // The region API indexes pages from zero.
