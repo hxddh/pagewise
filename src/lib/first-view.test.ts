@@ -11,7 +11,7 @@ function opened(left: number) {
   const [scroller, page] = [".pdf-scroller", ".pdf-page-slot"].map((s) => document.querySelector<HTMLElement>(s)!);
   Object.defineProperty(scroller, "clientWidth", { value: 1185 });
   Object.defineProperty(page, "offsetWidth", { value: 920 });
-  scroller!.getBoundingClientRect = () => ({ left: 0, top: 48, bottom: 800, width: 1200 }) as DOMRect;
+  scroller!.getBoundingClientRect = () => ({ left: 0, top: 48, right: 1200, bottom: 800, width: 1200 }) as DOMRect;
   page!.getBoundingClientRect = () => ({ left }) as DOMRect;
   Object.assign(window, { innerWidth: 1200, innerHeight: 800 });
 }
@@ -32,7 +32,7 @@ it("tells the next launch where the pages stand, and whose the appearance is", a
   noteFirstLayout();
   await noteFirstView();
   expect(h.sent[0]!.name).toBe("first-view.json");
-  expect(told()).toMatchObject({ insets: [0, 48, 15, 0], ground: [1, 2, 3], dark: false, followsSystem: true });
+  expect(told()).toMatchObject({ insets: [0, 48, 0, 0], scrollbar: 15, ground: [1, 2, 3], dark: false, followsSystem: true });
 });
 
 it("takes back what it told when the page is toned, stands elsewhere, or none was opened", async () => {
