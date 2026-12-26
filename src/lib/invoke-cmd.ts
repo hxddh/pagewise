@@ -2,11 +2,14 @@ import { Channel, invoke, type InvokeArgs } from "@tauri-apps/api/core";
 
 let pageDrawnTold = false;
 
-/** The first page this app has drawn, told once: what the check of the installed app times (52.0, `note_time`). */
-export function notePageDrawn(): void {
+/**
+ * The first page this app has drawn, told once: what the check of the installed app times (52.0, `note_time`), and
+ * when macOS takes its own drawing of it away (54.0). `drawn` false: a password or an error is shown instead of one.
+ */
+export function notePageDrawn(drawn = true): void {
   if (pageDrawnTold) return;
-  pageDrawnTold = true;
-  requestAnimationFrame(() => void invokeCmd("page_drawn_cmd").catch(() => {}));
+  pageDrawnTold = drawn;
+  requestAnimationFrame(() => void invokeCmd("page_drawn_cmd", { drawn }).catch(() => {}));
 }
 
 /**

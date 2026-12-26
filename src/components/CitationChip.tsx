@@ -16,6 +16,7 @@ import { citationLabel, type CitationLink } from "../lib/remark-citations";
 import { citationLevel } from "../lib/trust-level";
 import { useCitationChecks } from "../hooks/useCitationChecks";
 import { reconcileReasons } from "../lib/reconcile-reasons";
+import { excerptAround } from "../lib/passage-excerpt";
 import { longKey, type CitationReason } from "../lib/trust-text";
 import type { PdfRect } from "../lib/types";
 import { AnchoredMenu } from "./AnchoredMenu";
@@ -270,46 +271,48 @@ export function CitationChip({ link, children }: { link: CitationLink; children?
     </button>
   );
 
-  const passageExcerpt =
-    read?.passage && read.passage.length > 260
-      ? `${read.passage.slice(0, 259).trimEnd()}…`
-      : read?.passage;
+  const passageExcerpt = isMismatch && read?.passage ? excerptAround(read.passage, link.quote, read.unstated) : null;
+  const passageSays = passageExcerpt ? (
+    <div className="cite-diff-block">
+      <p className="cite-diff-label">{t("cite.popover.passageSays", { page: String(target) })}</p>
+      <blockquote className="cite-popover-quote">“{passageExcerpt}”</blockquote>
+    </div>
+  ) : (
+    link.quote && <blockquote className="cite-popover-quote">“{link.quote}”</blockquote>
+  );
 
   return (
     <>
-      {flagged ? (
-        chip
-      ) : (
-        <HoverCard.Root open={cardOpen && !open} onOpenChange={onCardOpenChange} openDelay={180} closeDelay={0}>
-          <HoverCard.Trigger asChild>{chip}</HoverCard.Trigger>
-          <HoverCard.Portal>
-            <HoverCard.Content
-              className="anchored-popover cite-popover cite-hover-card"
-              data-level={level}
-              aria-hidden="true"
-              side="bottom"
-              align="start"
-              sideOffset={6}
-              collisionPadding={12}
-              style={{ zIndex: "var(--z-menu)" }}
-            >
-              <div className="cite-popover-body">
-                <p className="cite-hover-verdict">
-                  {headline}
-                  {verdict}
-                </p>
-                {link.quote && <blockquote className="cite-popover-quote">“{link.quote}”</blockquote>}
-                <p className="cite-popover-page">{t("cite.popover.quoted", { pages })}</p>
-                {peek && (
-                  <span className="link-peek-thumb-wrap cite-peek">
-                    <img src={peek} alt="" className="link-peek-thumb" />
-                  </span>
-                )}
-              </div>
-            </HoverCard.Content>
-          </HoverCard.Portal>
-        </HoverCard.Root>
-      )}
+      <HoverCard.Root open={cardOpen && !open} onOpenChange={onCardOpenChange} openDelay={180} closeDelay={0}>
+        {/* A flagged chip gets the focus back as its popover closes: the card would open in its place. */}
+        <HoverCard.Trigger asChild onFocus={(e) => flagged && e.preventDefault()}>{chip}</HoverCard.Trigger>
+        <HoverCard.Portal>
+          <HoverCard.Content
+            className="anchored-popover cite-popover cite-hover-card"
+            data-level={level}
+            aria-hidden="true"
+            side="bottom"
+            align="start"
+            sideOffset={6}
+            collisionPadding={12}
+            style={{ zIndex: "var(--z-menu)" }}
+          >
+            <div className="cite-popover-body">
+              <p className="cite-hover-verdict">
+                {headline}
+                {verdict}
+              </p>
+              {passageSays}
+              <p className="cite-popover-page">{t("cite.popover.quoted", { pages })}</p>
+              {peek && (
+                <span className="link-peek-thumb-wrap cite-peek">
+                  <img src={peek} alt="" className="link-peek-thumb" />
+                </span>
+              )}
+            </div>
+          </HoverCard.Content>
+        </HoverCard.Portal>
+      </HoverCard.Root>
       {flagged && (
         <AnchoredMenu
           open={open}
@@ -331,14 +334,7 @@ export function CitationChip({ link, children }: { link: CitationLink; children?
                 <p className="cite-diff-text">{link.claim}</p>
               </div>
             )}
-            {isMismatch && passageExcerpt ? (
-              <div className="cite-diff-block">
-                <p className="cite-diff-label">{t("cite.popover.passageSays", { page: String(target) })}</p>
-                <blockquote className="cite-popover-quote">“{passageExcerpt}”</blockquote>
-              </div>
-            ) : (
-              link.quote && <blockquote className="cite-popover-quote">“{link.quote}”</blockquote>
-            )}
+            {passageSays}
             <p className="cite-popover-page">{t("cite.popover.quoted", { pages })}</p>
           </div>
           <div className="cite-popover-actions">

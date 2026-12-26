@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { AGENT_TIMEOUT, CONNECTION_TEST_TIMEOUT_MS } from "./agent-timeouts";
+import { AGENT_TIMEOUT, agentTimeout, isLocalAddress, CONNECTION_TEST_TIMEOUT_MS } from "./agent-timeouts";
 
 /**
  * These are numbers, so most assertions about them would be tautologies — a
@@ -33,6 +33,17 @@ describe("agent timeout policy", () => {
     // the one that says indexing failed — would never be produced.
     const VISION_DEADLINE_MS = 60_000;
     expect(AGENT_TIMEOUT.toolMs).toBeGreaterThan(VISION_DEADLINE_MS);
+  });
+
+  it("gives a model on this computer the minutes it needs to read a page before its first word (54.0)", () => {
+    const local = agentTimeout({ kind: "openai-compatible", baseURL: "http://192.168.1.20:8080/v1" });
+    // What a 32k window leaves for the prompt, at the 20 tokens a second measured on a processor.
+    expect(local.firstChunkMs).toBeGreaterThanOrEqual((24_000 / 20) * 1000);
+    expect(local.totalMs).toBeGreaterThan(local.firstChunkMs * 5);
+    expect(agentTimeout({ kind: "ollama", baseURL: "http://gpu.example.com/v1" })).toEqual(local);
+    expect(agentTimeout({ kind: "openai", baseURL: "https://api.openai.com/v1" })).toEqual(AGENT_TIMEOUT);
+    expect(["http://localhost:1234/v1", "http://[::1]:1/v1", "http://10.0.0.2/v1", "http://172.20.0.1/v1", "http://nas.local/v1"].every(isLocalAddress)).toBe(true);
+    expect(["https://10.example.com/v1", "http://172.40.0.1/v1", "https://api.deepseek.com", "x"].some(isLocalAddress)).toBe(false);
   });
 
   it("bounds a health check far below a run", () => {

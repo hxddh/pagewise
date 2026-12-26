@@ -124,8 +124,10 @@ const marks = createDocumentStore<StoredDoc, Mark>(runtime, {
     // Same bytes, only touched or copied (the identity hashes the whole file): a mark drawn on these
     // bytes still sits where it was drawn, so it takes the file's new stamp instead of reading as stale.
     const [identity, stamp] = [openIdentity.get(path), openStamp.get(path)];
-    if (identity && stamp && getMarks(path).some((m) => m.identity === identity && m.stamp !== stamp)) {
-      mutate(path, getMarks(path).map((m) => (m.identity === identity ? { ...m, stamp } : m)));
+    const behind = (m: Mark) => m.identity === identity && m.stamp !== stamp;
+    if (identity && stamp) restampHistory(path, behind, { stamp });
+    if (identity && stamp && getMarks(path).some(behind)) {
+      mutate(path, getMarks(path).map((m) => (behind(m) ? { ...m, stamp } : m)));
     } else listeners.notify(path);
   },
 });
@@ -326,6 +328,13 @@ function keepInHistory(path: string, added: readonly Mark[]): void {
   for (const list of [...h.undo, ...h.redo]) list.push(...cloneMarks(added));
 }
 
+/** What a mark takes with the file's new stamp holds in every earlier state too: undoing made it read as old again (54.0). */
+function restampHistory(path: string, which: (m: Mark) => boolean, to: Pick<Mark, "stamp" | "identity">): void {
+  const h = historyByPath.get(path);
+  if (!h) return;
+  for (const list of [...h.undo, ...h.redo]) list.forEach((m, i) => which(m) && (list[i] = { ...m, ...to }));
+}
+
 function mutate(path: string, next: Mark[]): void {
   marks.replace(path, sortMarks(next));
   listeners.notify(path);
@@ -369,16 +378,20 @@ export function addMark(path: string, input: NewMark): Mark | null {
   return addMarks(path, [input])[0] ?? null;
 }
 
-/** Add several as one step: one undo takes them all back (52.0). Those past the cap are left out. */
-export function addMarks(path: string, inputs: readonly NewMark[]): Mark[] {
+/**
+ * Add several as one step: one undo takes them all back (52.0). Those past the cap are left out. `notes`:
+ * new words for marks there already, by id, in the same step (54.0).
+ */
+export function addMarks(path: string, inputs: readonly NewMark[], notes: ReadonlyMap<string, string> = new Map()): Mark[] {
   const existing = getMarks(path);
   const added = inputs
     .filter((input) => input.rects.length > 0)
     .slice(0, Math.max(0, MAX_MARKS_PER_DOC - existing.length))
     .map((input) => newMark(path, input));
-  if (added.length === 0) return [];
+  if (added.length === 0 && notes.size === 0) return [];
   recordUndoSnapshot(path, existing);
-  mutate(path, [...existing, ...added]);
+  const kept = existing.map((m) => (notes.has(m.id) ? { ...m, note: notes.get(m.id)!.slice(0, MAX_NOTE_TEXT) } : m));
+  mutate(path, [...kept, ...added]);
   return added;
 }
 
@@ -405,11 +418,11 @@ function newMark(path: string, input: NewMark): Mark {
  * Take away every mark the assistant left on a document, in one undoable step
  * (45.0). Returns how many went; the reader's own marks stay.
  */
-/** Clears the assistant's marks; returns them, so an undo can put back exactly these. */
-export function removeAssistantMarks(path: string): Mark[] {
+/** Clears the assistant's marks, all or those `which` picks; returns them, so an undo can put back exactly these. */
+export function removeAssistantMarks(path: string, which: (mark: Mark) => boolean = () => true): Mark[] {
   const existing = getMarks(path);
-  const kept = existing.filter((m) => m.origin !== "assistant");
-  const removed = existing.filter((m) => m.origin === "assistant");
+  const removed = existing.filter((m) => m.origin === "assistant" && which(m));
+  const kept = existing.filter((m) => !removed.includes(m));
   if (removed.length === 0) return [];
   recordUndoSnapshot(path, existing);
   mutate(path, kept);
@@ -531,7 +544,9 @@ export function confirmMarks(path: string, ids: ReadonlySet<string>, stamp: stri
   const identity = openIdentity.get(path);
   const moved = (m: Mark) => ids.has(m.id) && m.stamp !== stamp;
   if (!stamp || !getMarks(path).some(moved)) return;
-  mutate(path, getMarks(path).map((m) => (moved(m) ? { ...m, stamp, ...(identity ? { identity } : {}) } : m)));
+  const to = { stamp, ...(identity ? { identity } : {}) };
+  restampHistory(path, moved, to);
+  mutate(path, getMarks(path).map((m) => (moved(m) ? { ...m, ...to } : m)));
 }
 
 export function importMarks(path: string, inputs: NewMark[]): number {

@@ -5,6 +5,10 @@ mod confirm;
 mod doc_check;
 mod doc_index;
 mod file_watch;
+#[cfg(target_os = "macos")]
+mod first_view;
+#[cfg(windows)]
+mod first_window;
 mod fs_atomic;
 mod grants;
 mod inspect;
@@ -28,7 +32,7 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::Arc;
 
 use inspect::{DocumentModel, Rect, RegionText, TextItemRect};
-use tauri::{Manager, State};
+use tauri::{Emitter, Manager, State};
 
 use grants::AllowedPaths;
 
@@ -1359,9 +1363,17 @@ fn note_time(what: &str) {
         .and_then(|mut f| writeln!(f, "{what} {now}"));
 }
 
+/// The web view has drawn a page, or (`drawn` false) asks for a password or says what is wrong instead.
 #[tauri::command]
-fn page_drawn_cmd() {
-    note_time("page");
+fn page_drawn_cmd(_app: tauri::AppHandle, drawn: bool) {
+    if drawn {
+        note_time("page");
+    }
+    #[cfg(target_os = "macos")]
+    first_view::over(
+        &_app,
+        std::time::Duration::from_millis(if drawn { 50 } else { 0 }),
+    );
 }
 
 #[tauri::command]
@@ -1436,7 +1448,7 @@ fn create_main_window<R: tauri::Runtime>(app: &tauri::AppHandle<R>) -> tauri::Re
             move |url| match navigation_decision(url, dev_url.as_ref()) {
                 Navigation::Allow => true,
                 Navigation::OpenExternal => {
-                    open_externally(&nav_app, url);
+                    ask_to_open(&nav_app, url);
                     false
                 }
                 Navigation::Deny => false,
@@ -1445,7 +1457,7 @@ fn create_main_window<R: tauri::Runtime>(app: &tauri::AppHandle<R>) -> tauri::Re
         // `window.open` / `target=_blank`: never a second webview window.
         .on_new_window(move |url, _features| {
             if navigation_decision(&url, None) == Navigation::OpenExternal {
-                open_externally(&popup_app, &url);
+                ask_to_open(&popup_app, &url);
             }
             tauri::webview::NewWindowResponse::Deny
         });
@@ -1455,13 +1467,28 @@ fn create_main_window<R: tauri::Runtime>(app: &tauri::AppHandle<R>) -> tauri::Re
         .hidden_title(true);
     #[cfg(windows)]
     let builder = builder.browser_accelerator_keys(false);
+    #[cfg(windows)]
+    let at_once = first_window::first_launch(app);
+    #[cfg(not(windows))]
+    let at_once = false;
+    #[cfg(windows)]
+    let builder = if at_once {
+        let color = first_window::color();
+        first_window::paint(color);
+        builder.transparent(false).background_color(color)
+    } else {
+        builder
+    };
     // Shown once the page has loaded (52.0). WebKitGTK holds the main thread for
     // half a second at a window's first draw when the page has no frame for it
     // yet, and everything else waited behind that; elsewhere it is an empty
     // window less. A page that never loads must not leave an app without a
     // window, so it is shown after `SHOW_ANYWAY` whatever happens.
+    if at_once {
+        note_time("window");
+    }
     let window = builder
-        .visible(false)
+        .visible(at_once)
         .on_page_load(|window, payload| {
             if matches!(payload.event(), tauri::webview::PageLoadEvent::Finished) {
                 show_once(&window);
@@ -1585,7 +1612,7 @@ enum Navigation {
 
 /// Where the main webview may go: the app's own origin (`tauri://localhost`
 /// on macOS/Linux, `http(s)://tauri.localhost` on Windows), the dev server in
-/// a debug build, and `about:blank`. Web links open in the system browser;
+/// a debug build, and `about:blank`. Web links are for the system browser;
 /// every other scheme (`file:`, `javascript:`, custom protocols) is refused.
 fn navigation_decision(url: &tauri::Url, dev_url: Option<&tauri::Url>) -> Navigation {
     let host = url.host_str().unwrap_or("");
@@ -1604,13 +1631,18 @@ fn navigation_decision(url: &tauri::Url, dev_url: Option<&tauri::Url>) -> Naviga
     Navigation::Deny
 }
 
-fn open_externally<R: tauri::Runtime>(app: &tauri::AppHandle<R>, url: &tauri::Url) {
-    use tauri_plugin_opener::OpenerExt;
-    let _ = app.opener().open_url(url.as_str(), None::<&str>);
+/// The page asks before a link opens, with its address (54.0, `LinkConfirm.tsx`); one the
+/// webview followed by itself, on a middle click, was opened here without a word.
+fn ask_to_open<R: tauri::Runtime>(app: &tauri::AppHandle<R>, url: &tauri::Url) {
+    let _ = app.emit("pagewise://open-link", url.as_str());
 }
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
+    #[cfg(target_os = "macos")]
+    if first_view::drew() {
+        return;
+    }
     let builder = app_update::register(tauri::Builder::default());
     // WebKit can kill the web content process (memory pressure, a crash in a
     // decoder); the window is then blank until reloaded (43). macOS/iOS only:

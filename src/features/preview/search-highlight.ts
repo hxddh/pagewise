@@ -245,6 +245,8 @@ export function highlightOccurrences(
   items: TextItemRect[],
   query: string,
   geometry: PageGeometry,
+  /** The page's text layer once it is laid out: a box then lies on the word, not near it (54.0). */
+  layer?: HTMLElement | null,
 ): HighlightOccurrence[] {
   const needle = query.trim().normalize("NFKC").toLowerCase();
   if (!needle) return [];
@@ -258,7 +260,8 @@ export function highlightOccurrences(
   let occ = 0;
   for (let at = folded.indexOf(target); at >= 0 && target && occ < MAX_OCCURRENCES; at = folded.indexOf(target, at + Math.max(1, target.length))) {
     const [from, to] = [map[at]!, map[at + target.length - 1]! + 1];
-    boxesForRange(items, runs, from, to, geometry).forEach((box) => {
+    const measured = layer && out.length < MAX_BOXES ? layerBoxesForRange(layer, runs.joined, from, to) : null;
+    (measured ?? boxesForRange(items, runs, from, to, geometry)).forEach((box) => {
       // Past the cap boxes are not drawn, but each occurrence keeps its first box to step and scroll to.
       if (out.length < MAX_BOXES || !out.some((o) => o.occurrence === occ)) out.push({ box, occurrence: occ });
     });

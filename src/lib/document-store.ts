@@ -8,6 +8,8 @@ import type { StoreRuntime } from "./json-store";
 /** A file that cannot be read is tried again after this long, then half as often each time, down to the second. */
 const READ_AGAIN_MS = 2_000;
 const MAX_READ_AGAIN_MS = 30_000;
+/** Documents remembered to have been given their copy. */
+const MAX_COPIED = 1_000;
 
 /** A flush this build refused on purpose, already reported as a store problem. */
 class HeldBackError extends Error {}
@@ -63,8 +65,10 @@ export interface DocumentStoreOptions<Doc, Entry> {
    * went through (53.0). `earlier` are those that were not in memory before.
    */
   onRead?: (path: string, earlier: Entry[]) => void;
-  /** Whether a record's original file is still at its path: a copy, not a rename (30.1, v31.2). */
-  stillAt?: (path: string) => Promise<boolean>;
+  /** Whether a record's original file is still at its path, with this content if given: a copy, not a rename (30.1, v31.2). */
+  stillAt?: (path: string, identity?: string) => Promise<boolean>;
+  /** These entries for a second document, under ids of their own (54.0). */
+  copy?: (entries: Entry[]) => Entry[];
 }
 
 export interface DocumentStore<Doc, Entry> {
@@ -82,8 +86,10 @@ export interface DocumentStore<Doc, Entry> {
   reopen(path: string): Entry[] | null;
   /** Remember the fingerprint the open document was loaded with, to write back. */
   identify(path: string, identity?: string): void;
-  /** The stored document for `path`, re-keyed when its fingerprint moved it. */
+  /** The stored document for `path`, re-keyed when its fingerprint moved it, with what was made on this content elsewhere. */
   locate(path: string, identity?: string): Promise<Doc | null>;
+  /** Whether what `locate` last found for `path` is partly another document's, still to be copied (54.0). */
+  copying(path: string): boolean;
   /**
    * Bring a document's stored entries into memory with `read`. When that fails they are not taken for
    * none (53.0): what is added meanwhile is kept but not written, `read` is tried again until it goes
@@ -115,8 +121,11 @@ export interface DocumentStore<Doc, Entry> {
  * re-keyed rather than duplicated. Once the entries are held (`load`), the
  * old path is emptied in memory and both are marked dirty, so the next flush writes
  * the file where it is now and drops the entry where it was.
+ *
+ * A file whose name another one has taken ("contract.pdf" kept as "contract-v1.pdf", a new one saved in its place)
+ * is found by content too (54.0), but its entries are copied: the new file keeps the record it was opened with.
  */
-export function createDocumentStore<Doc extends { path: string; identity?: string }, Entry extends { id: string }>(
+export function createDocumentStore<Doc extends { path: string; identity?: string }, Entry extends { id: string; identity?: string }>(
   runtime: StoreRuntime<StoreHandle>,
   options: DocumentStoreOptions<Doc, Entry>,
 ): DocumentStore<Doc, Entry> {
@@ -137,6 +146,7 @@ export function createDocumentStore<Doc extends { path: string; identity?: strin
     sort = (entries) => entries,
     onRead = () => {},
     stillAt = stillThere,
+    copy = (entries) => entries.map((e) => ({ ...e, id: crypto.randomUUID() })),
   } = options;
 
   /** Entries held in memory for open documents, and their fingerprints. */
@@ -151,6 +161,11 @@ export function createDocumentStore<Doc extends { path: string; identity?: strin
   const moves = new Map<string, { from: string; identity: string }>();
   /** Documents whose content changed since the record was written: the new fingerprint is saved, or a later rename loses them (53.0). */
   const renewed = new Set<string>();
+  /** What `locate` found under another document's record: the entries to copy once they are read (54.0). */
+  const copies = new Map<string, { identity: string; ids: Set<string> }>();
+  /** Copied and not yet noted in the file, where it keeps an emptied record from being filled again. */
+  const copied = new Map<string, string>();
+  const copiedKey = `${key}Copied`;
   /** Documents whose stored entries are not in memory yet, and how to read them. Never written until they are (53.0). */
   const unread = new Map<string, () => Promise<Entry[]>>();
   const reading = new Map<string, () => Promise<Entry[]>>();
@@ -186,8 +201,14 @@ export function createDocumentStore<Doc extends { path: string; identity?: strin
     return (await readStored()).docs;
   }
 
-  async function writeDocs(docs: Doc[]): Promise<void> {
+  async function copiedBefore(): Promise<string[]> {
+    const list = await (await runtime.store()).get<unknown>(copiedKey);
+    return Array.isArray(list) ? list.filter((x): x is string => typeof x === "string") : [];
+  }
+
+  async function writeDocs(docs: Doc[], taken: string[]): Promise<void> {
     const s = await runtime.store();
+    if (taken.length > 0) await s.set(copiedKey, [...(await copiedBefore()), ...taken].slice(-MAX_COPIED));
     await s.set(key, { version, docs });
     await s.save();
   }
@@ -197,6 +218,17 @@ export function createDocumentStore<Doc extends { path: string; identity?: strin
     byPath.delete(path);
     identityByPath.delete(path);
     unread.delete(path);
+  }
+
+  /** `entries` as read, those of another document replaced by copies. */
+  function received(path: string, entries: Entry[]): Entry[] {
+    const taking = copies.get(path);
+    if (!copies.delete(path) || !taking) return entries;
+    copied.set(path, taking.identity);
+    dirty.add(path);
+    scheduleFlush();
+    const theirs = (e: Entry) => taking.ids.has(e.id);
+    return sort([...entries.filter((e) => !theirs(e)), ...copy(entries.filter(theirs))]);
   }
 
   /** Hold what was read from the store, and queue a write where the stored copy has to follow the file. */
@@ -230,7 +262,7 @@ export function createDocumentStore<Doc extends { path: string; identity?: strin
     unread.delete(path);
     const mine = byPath.get(path) ?? [];
     const ids = new Set(mine.map((e) => e.id));
-    const earlier = found.filter((e) => !ids.has(e.id));
+    const earlier = received(path, found).filter((e) => !ids.has(e.id));
     hold(path, sort([...earlier, ...mine]));
     if (dirty.has(path)) scheduleFlush();
     onRead(path, earlier);
@@ -278,21 +310,33 @@ export function createDocumentStore<Doc extends { path: string; identity?: strin
     async locate(path, identity) {
       return runtime.withStoreLock(async () => {
         const docs = await readDocs();
-        const found = docs.find((d) => d.path === path);
-        if (found) {
-          if (identity && found.identity !== identity) renewed.add(path);
-          return found;
+        const found = docs.find((d) => d.path === path) ?? null;
+        copies.delete(path);
+        if (!identity) return found;
+        if (found && found.identity !== identity) renewed.add(path);
+        const held = found ? entriesOf(found) : [];
+        if (found?.identity === identity || held.some((e) => e.identity === identity)) return found;
+        const withHeld = (entries: Entry[]) => build(path, [...held, ...entries], identity);
+        const same = docs.filter((d) => d.identity === identity);
+        for (const d of same) {
+          if (await stillAt(d.path)) continue;
+          moves.set(path, { from: d.path, identity });
+          return found ? withHeld(entriesOf(d)) : d;
         }
-        if (!identity) return null;
-        let moved: Doc | undefined;
-        for (const d of docs.filter((d) => d.identity === identity)) {
-          if (!(await stillAt(d.path))) { moved = d; break; }
-        }
-        if (!moved) return null;
-        moves.set(path, { from: moved.path, identity });
-        return moved;
+        for (const d of same) if (await stillAt(d.path, identity)) return found;
+        if ((await copiedBefore()).includes(`${identity} ${path}`)) return found;
+        // Another file has the name now: all it had when it was this one or, opened since, what was made on this content.
+        const theirs =
+          same.length > 0
+            ? entriesOf(same[0]!)
+            : (docs.map((d) => entriesOf(d).filter((e) => e.identity === identity)).find((es) => es.length > 0) ?? []);
+        if (theirs.length === 0) return found;
+        copies.set(path, { identity, ids: new Set(theirs.map((e) => e.id)) });
+        return withHeld(theirs);
       });
     },
+
+    copying: (path) => copies.has(path),
 
     async load(path, read) {
       try {
@@ -300,8 +344,10 @@ export function createDocumentStore<Doc extends { path: string; identity?: strin
           // Held whole already (a reload): a failed read changes nothing, and an edit made during it stands.
           const found = await read();
           if (!dirty.has(path) && !flushing.has(path)) {
-            hold(path, found);
-            onRead(path, []);
+            const held = new Set(byPath.get(path)?.map((e) => e.id));
+            const copying = store.copying(path);
+            hold(path, received(path, found));
+            onRead(path, copying ? byPath.get(path)!.filter((e) => !held.has(e.id)) : []);
           }
         } else {
           unread.set(path, read);
@@ -388,7 +434,9 @@ export function createDocumentStore<Doc extends { path: string; identity?: strin
           }
           const kept = [...stored.values()];
           const index = sidecar ? await sidecar.externalize(kept) : kept;
-          await writeDocs(index);
+          const taken = paths.filter((path) => copied.has(path) && !refused.includes(path));
+          await writeDocs(index, taken.map((path) => `${copied.get(path)} ${path}`));
+          for (const path of taken) copied.delete(path);
           if (sidecar) await sidecar.prune(kept).catch(() => {});
           if (refused.length > 0) {
             for (const path of refused) dirty.add(path);
@@ -423,6 +471,8 @@ export function createDocumentStore<Doc extends { path: string; identity?: strin
       forgetAfterFlush.clear();
       moves.clear();
       renewed.clear();
+      copies.clear();
+      copied.clear();
       unread.clear();
       reading.clear();
       readAgainMs = READ_AGAIN_MS;

@@ -41,6 +41,25 @@ describe("B19: the viewer (16.0)", () => {
     expect(onPageChange).not.toHaveBeenCalled();
   });
 
+  it("goes to the ends on Ctrl+Home and Ctrl+End, and on a Mac's ⌘↑ and ⌘↓ (54.0)", () => {
+    const onPageChange = vi.fn();
+    renderHook(() => usePdfViewer({ doc: doc("/a.pdf"), page: 3, onPageChange }));
+    const press = (init: KeyboardEventInit, on: EventTarget = window) => {
+      onPageChange.mockClear();
+      act(() => void on.dispatchEvent(new KeyboardEvent("keydown", { ...init, bubbles: true, cancelable: true })));
+      return onPageChange.mock.calls[0]?.[0];
+    };
+    expect(press({ key: "End", ctrlKey: true })).toBe(5);
+    expect(press({ key: "Home", ctrlKey: true })).toBe(1);
+    expect(press({ key: "ArrowDown", metaKey: true })).toBe(5);
+    expect(press({ key: "ArrowUp", metaKey: true })).toBe(1);
+    // The conversation has ends of its own.
+    const chat = document.body.appendChild(document.createElement("div"));
+    chat.className = "chat-column";
+    expect(press({ key: "Home", ctrlKey: true }, chat)).toBeUndefined();
+    chat.remove();
+  });
+
   it("zooms a standalone image on the same chord as a PDF (v31.1)", () => {
     const image: LoadedDocument = { path: "/a.png", name: "a.png", kind: "image", totalPages: 1, pages: [] };
     const { result } = renderHook(() => usePdfViewer({ doc: image, page: 1, onPageChange: () => {} }));

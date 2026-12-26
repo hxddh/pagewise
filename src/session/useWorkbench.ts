@@ -1,3 +1,4 @@
+import type { ReaderPlace } from "../features/preview/usePdfViewer";
 import type { ReactNode } from "react";
 import { registerExporter, type ExportOutcome } from "../lib/export-bridge";
 import { useCallback, useEffect, useRef, useState } from "react";
@@ -19,7 +20,7 @@ import {
 } from "../lib/recent-files";
 import { checkRecentPaths, openSampleDocument, pickDocument } from "../lib/allowed-paths";
 import { classifyOpenError, openErrorMessage } from "../lib/open-error";
-import { invokeCmd } from "../lib/invoke-cmd";
+import { invokeCmd, notePageDrawn } from "../lib/invoke-cmd";
 import type { AnnotationLabels } from "../lib/export-annotated";
 import { flushChat } from "./flush-chat";
 import type { DocumentScope } from "../lib/document-scope";
@@ -55,6 +56,9 @@ export interface Workbench {
     doc: LoadedDocument | null;
     page: number;
     setPage: (page: number) => void;
+    /** Where on its page the document opens (54.0), and the reader's place now that they have stopped. */
+    resume: ReaderPlace | null;
+    readTo: (place: ReaderPlace) => void;
     chatLoading: boolean;
     progress: LoadProgress | null;
     reindex: () => void;
@@ -120,6 +124,7 @@ export function useWorkbench(): Workbench {
   const [phase, setPhase] = useState<AppPhase>("empty");
   const [document, setDocument] = useState<LoadedDocument | null>(null);
   const [previewPage, setPreviewPage] = useState(1);
+  const [resume, setResume] = useState<ReaderPlace | null>(null);
   const [fileError, setFileError] = useState<string | null>(null);
   const [passwordTarget, setPasswordTarget] = useState<{
     path: string;
@@ -133,6 +138,7 @@ export function useWorkbench(): Workbench {
   const [recentFiles, setRecentFiles] = useState<RecentFile[]>([]);
   const recentFilesRef = useRef<RecentFile[]>([]);
   recentFilesRef.current = recentFiles;
+  const recentsReadRef = useRef<Promise<void> | null>(null);
   const previewPageRef = useRef(1);
   previewPageRef.current = previewPage;
   // The reader's own choice, once they make one. Until then the panel follows
@@ -187,6 +193,7 @@ export function useWorkbench(): Workbench {
   // The window was asked to close and some work could not be saved: the reader says which (52.0).
   const [closeUnsaved, setCloseUnsaved] = useState(false);
   const closeAskedRef = useRef(false);
+  const closingRef = useRef(false);
   const updateToastRef = useRef<() => void>(() => {});
   updateToastRef.current = () => showToast(t("toast.updateUnsaved"), "error");
   /** Encrypted PDFs the reader unlocked this session: their exports are not encrypted (v31 R-14). */
@@ -206,9 +213,14 @@ export function useWorkbench(): Workbench {
   const resize = useResizeWidth();
 
   useEffect(() => {
-    void getRecentFiles()
+    const read = getRecentFiles().then((files) => {
+      setRecentFiles(files);
+      recentFilesRef.current = files;
+      return files;
+    });
+    recentsReadRef.current = read.then(() => {}, () => {});
+    void read
       .then(async (files) => {
-        setRecentFiles(files);
         const statuses = await checkRecentPaths(files.map((f) => f.path));
         const statusMap = new Map(
           files.map((f, i) => [f.path, statuses[i] ?? ("denied" as const)]),
@@ -296,6 +308,10 @@ export function useWorkbench(): Workbench {
     // `busy` too: a change held back while a question was asked again is saved when that ends.
   }, [document?.path, agent.messages.list, agent.run.busy]);
 
+  useEffect(() => {
+    if (passwordTarget || fileError) notePageDrawn(false);
+  }, [passwordTarget, fileError]);
+
   // Stop and save before the app goes away: a window close, or an in-place
   // update's restart (exit-flush.ts). True once nothing is left unsaved.
   useEffect(
@@ -309,6 +325,7 @@ export function useWorkbench(): Workbench {
           const saving = Promise.allSettled([
             flushChatNowRef.current(),
             flushIndexStore(),
+            import("../lib/first-view").then((m) => m.noteFirstView()),
             ...(rt ? [rt.flushFindings(), rt.flushMarks(), rt.flushOcrService()] : []),
           ]).then(() => {
             finished = true;
@@ -340,11 +357,13 @@ export function useWorkbench(): Workbench {
         event.preventDefault();
         // First of all: a page that has hung cannot say this, and is closed without it (`CloseAsked`, lib.rs).
         void invokeCmd("close_heard_cmd").catch(() => {});
-        const saved = await flushBeforeExit("close");
-        // Writes still failing ("Not saved" in the header): a question that stays until it is answered.
-        // It was a message gone after three seconds, about a second close that had to come within ten.
-        // Closing again while it is up is an answer too.
-        if (!saved && !closeAskedRef.current) {
+        // Pressed again while the save runs, with nothing to see yet: it is waited for, not an answer (54.0).
+        if (closingRef.current) return;
+        closingRef.current = true;
+        const saved = await flushBeforeExit("close").finally(() => (closingRef.current = false));
+        // Writes still failing ("Not saved" in the header): a question that stays until it is answered in its
+        // own buttons. Closing again only tries the save again: a click meant for the save closed it unsaved.
+        if (!saved) {
           closeAskedRef.current = true;
           setCloseUnsaved(true);
           return;
@@ -364,12 +383,13 @@ export function useWorkbench(): Workbench {
   }, []);
 
   const recordProgress = useCallback(
-    async (path: string, page: number, totalPages: number) => {
+    async (path: string, page: number, totalPages: number, lastTop?: number) => {
       try {
         const rt = await loadDocumentRuntime();
         const rated = rt.trustedFindings(path);
         const updated = await updateRecentProgress(path, {
           lastPage: Math.max(1, Math.round(page)),
+          ...(lastTop === undefined ? {} : { lastTop }),
           ...(totalPages > 0 ? { totalPages } : {}),
           findingCount: rated.length,
           openCount: rated.filter((r) => rt.TRUST_DOUBTFUL.has(r.trust)).length,
@@ -390,6 +410,14 @@ export function useWorkbench(): Workbench {
     }, 800);
     return () => window.clearTimeout(timer);
   }, [previewPage, phase, recordProgress]);
+
+  const readTo = useCallback(
+    (place: ReaderPlace) => {
+      const doc = documentRef.current;
+      if (doc) void recordProgress(doc.path, place.page, doc.totalPages, Math.round(place.topFraction * 1e4) / 1e4);
+    },
+    [recordProgress],
+  );
 
   // Subscribed once a document is open: the record's store is part of the runtime (47.0).
   const anyDocument = document !== null;
@@ -510,9 +538,14 @@ export function useWorkbench(): Workbench {
             rt.scheduleIndex(docCache.get(prev.path) ?? prev);
           }
           notifiedStampRef.current = prevStamp;
-          setPreviewPage(prevPage);
           setDocument(prev);
           documentRef.current = prev;
+          // The reader went on reading and asking while it reloaded: the page and the conversation are theirs (54.0).
+          if (isSilentHotReload) {
+            setPhase("ready");
+            return;
+          }
+          setPreviewPage(prevPage);
           chatHydrateRef.current = { path: prev.path, messages: messagesToSave };
           setChatHydrateNonce((n) => n + 1);
           agentSetMessagesRef.current(messagesToSave);
@@ -563,10 +596,6 @@ export function useWorkbench(): Workbench {
         reloadRt.clearPdfCache(path);
       }
 
-      const rememberedPage = options?.forceReload
-        ? previewPageRef.current
-        : (recentFilesRef.current.find((f) => f.path === path)?.lastPage ?? 1);
-
       type PreflightStores = {
         messages: PageWiseUIMessage[];
         findings: Awaited<ReturnType<DocumentRuntime["loadFindings"]>> | null;
@@ -580,6 +609,12 @@ export function useWorkbench(): Workbench {
           err.name = "AbortError";
           throw err;
         }
+        // The document the app was started with can be here before the list that says where it was left (54.0).
+        await recentsReadRef.current;
+        const remembered = options?.forceReload ? undefined : recentFilesRef.current.find((f) => f.path === path);
+        const rememberedPage = options?.forceReload ? previewPageRef.current : (remembered?.lastPage ?? 1);
+        const resumeOn = (page: number) =>
+          setResume(remembered?.lastTop && page === remembered.lastPage ? { page, topFraction: remembered.lastTop } : null);
         const staged = await rt.loadDocument(
           path,
           (p) => {
@@ -627,6 +662,7 @@ export function useWorkbench(): Workbench {
                   ? rememberedPage
                   : 1;
               setPreviewPage(resumeFast);
+              resumeOn(resumeFast);
               // The ref too: B's text can arrive before React renders this, and the success path
               // reads the ref as where the reader is in B.
               previewPageRef.current = resumeFast;
@@ -699,7 +735,7 @@ export function useWorkbench(): Workbench {
         // A recompile that lost pages keeps the reader at the end, not page 1 (v31 R-13).
         // Where the reader went in the fast shell stands: it is not undone when the text arrives.
         const resumeAt = wasReload
-          ? Math.min(Math.max(1, rememberedPage), Math.max(1, doc.totalPages))
+          ? Math.min(Math.max(1, isSilentHotReload ? previewPageRef.current : rememberedPage), Math.max(1, doc.totalPages))
           : fastShellMounted
             ? Math.min(Math.max(1, previewPageRef.current), Math.max(1, doc.totalPages))
             : rememberedPage > 1 && rememberedPage <= doc.totalPages
@@ -708,6 +744,7 @@ export function useWorkbench(): Workbench {
         if (!isSilentHotReload || resumeAt !== previewPageRef.current) {
           setPreviewPage(resumeAt);
         }
+        if (!fastShellMounted && !wasReload) resumeOn(resumeAt);
         setPhase("ready");
 
         // Start background OCR/vision sweep after first paint settles so Page 1
@@ -1176,6 +1213,8 @@ export function useWorkbench(): Workbench {
       doc: document,
       page: previewPage,
       setPage,
+      resume,
+      readTo,
       chatLoading,
       progress,
       reindex,

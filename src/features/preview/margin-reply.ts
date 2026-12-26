@@ -1,5 +1,6 @@
 import type { UIMessage } from "ai";
 import { visibleText } from "../../lib/conversation-search";
+import { findLastMessage } from "../../lib/messages-utils";
 
 export interface MarginReply {
   messageId: string;
@@ -29,4 +30,10 @@ export function marginReplyFor(
     return { messageId: m.id, text: raw, parts: m.parts };
   }
   return null;
+}
+
+/** The question a failed run leaves without a whole answer (54.0), which the margin has no transcript to show. */
+export function failedQuestionIn(list: readonly UIMessage[]): string | null {
+  const asked = findLastMessage([...list], (m) => m.role === "user");
+  return (asked && visibleText(asked).trim()) || null;
 }

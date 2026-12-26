@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { cleanup, fireEvent, render, waitFor } from "@testing-library/react";
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, onTestFinished, vi } from "vitest";
 
 import type { TextItemRect } from "../../lib/types";
 
@@ -26,7 +26,7 @@ const run = (text: string, y = 700): TextItemRect => ({ text, rect: { x: 72, y, 
 
 const ANSWER = '质保期为三十六个月〔p3 "最终验收合格之日起三十六个月"〕。维修由乙方负责〔p4 "乙方负责保修期内的维修"〕。';
 
-function answer(withMetadata: boolean): UIMessage {
+function answer(withMetadata: boolean, text = ANSWER): UIMessage {
   return {
     id: "a1",
     role: "assistant",
@@ -40,7 +40,7 @@ function answer(withMetadata: boolean): UIMessage {
         output: { pages: [{ page: 3, text: "最终验收合格之日起三十六个月" }, { page: 4, text: "乙方负责保修期内的维修" }] },
       },
       { type: "step-start" },
-      { type: "text", text: ANSWER },
+      { type: "text", text },
     ],
     ...(withMetadata ? { metadata: { startedAt: 1, finishedAt: 2 } } : {}),
   } as never;
@@ -94,6 +94,11 @@ describe("under a settled answer", () => {
     expect(container.querySelectorAll(".message-assistant-footer")).toHaveLength(1);
   });
 
+  it("counts a passage quoted for two sentences as the two citations it is (54.0)", async () => {
+    const { container } = view(answer(true, `${ANSWER}保修期内免费〔p4 "乙方负责保修期内的维修"〕。`));
+    await waitFor(() => expect(container.querySelector(".citation-tally-toggle")?.getAttribute("aria-label")).toContain("cite.verifyStrip(3)"));
+  });
+
   it("opens the citation stepper from the tally", async () => {
     const { container } = view(answer(true));
     const toggle = await waitFor(() => {
@@ -102,8 +107,13 @@ describe("under a settled answer", () => {
       return el;
     });
     expect(container.querySelector(".verify-strip-card")).toBeNull();
+    const shown: Element[] = [];
+    Element.prototype.scrollIntoView = function () { shown.push(this); };
+    onTestFinished(() => void Reflect.deleteProperty(Element.prototype, "scrollIntoView"));
     fireEvent.click(toggle);
     expect(toggle.getAttribute("aria-expanded")).toBe("true");
+    // Brought into view: under the last answer it opened below the fold (54.0).
+    expect(shown.map((e) => e.className)).toContain("verify-strip-card");
     const card = container.querySelector(".verify-strip-card")!;
     expect(card.textContent).toContain("1 / 2");
     fireEvent.click(toggle);

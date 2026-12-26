@@ -71,7 +71,8 @@ export async function pickSavePath(
   }
 }
 
-export type RecentPathStatus = "granted" | "offline" | "denied";
+/** `unknown`: the list of granted documents could not be read yet (54.0). */
+export type RecentPathStatus = "granted" | "offline" | "denied" | "unknown";
 
 /** Classify recent paths without deleting entries whose external drive is temporarily offline. */
 export async function checkRecentPaths(
@@ -83,7 +84,7 @@ export async function checkRecentPaths(
     const raw = await invoke<unknown>("check_recent_paths", { paths: trimmed });
     if (Array.isArray(raw) && raw.length === trimmed.length) {
       return raw.map((v) =>
-        v === "granted" || v === "offline" || v === "denied" ? v : "denied",
+        v === "granted" || v === "offline" || v === "denied" || v === "unknown" ? v : "denied",
       );
     }
   } catch {

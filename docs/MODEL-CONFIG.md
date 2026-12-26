@@ -93,7 +93,8 @@ field takes the first source that answers:
    `supported_parameters` (tools, reasoning), `context_length`,
    `top_provider.max_completion_tokens`.
 3. **Ollama `/api/show`** (ollama): `capabilities` (vision, tools, thinking),
-   the context length in `model_info`, and the loaded `num_ctx` from `/api/ps`.
+   and the length in `model_info`. Requests ask for the window they are budgeted for (`ollamaWindow`),
+   over `/api/chat`: Ollama ignores `num_ctx` on its OpenAI-compatible path (`ollama-chat.ts`, 54.0).
 4. **Declared** (`openai-compatible`): what the reader stated.
 5. **Table** (openai, deepseek only): context window and output limit, which
    the catalogs do not carry. A few lines, each with its source.
@@ -115,10 +116,10 @@ and role is kept as a starting choice.
 | | assistant | vision | quick |
 |---|---|---|---|
 | `reasoning` | `auto`: low on blind early steps, the model's strongest level up to `high` once evidence exists or on the last step; a chosen level otherwise. Always clamped to the model's efforts; not sent when it has none | the weakest non-`none` level, or not sent | the weakest level (`none` if offered) |
-| `maxOutputTokens` | min(model limit, 8,000) | min(model limit, 8,000); a page cut off at it is failed, not kept | 300, or 1,200 with reasoning |
+| `maxOutputTokens` | min(model limit, 8,000), or 32,000 when it thinks and its limit is known; at most a quarter of the window | min(model limit, 8,000); a page cut off at it is failed, not kept | 300, or 1,200 with reasoning |
 | `providerOptions` | by kind: OpenAI Responses `store:false`, `reasoningSummary`, `promptCacheKey`/retention, `textVerbosity`; DeepSeek `thinking:{type:"disabled"}` when reasoning is `none` | same rules | same rules |
 | sampling | never sent | never sent | never sent |
-| retries, timeouts | `streamRetries: 1`, `AGENT_TIMEOUT` | SDK `maxRetries`, a 60 s `timeout` | SDK `maxRetries`, a 60 s `timeout` |
+| retries, timeouts | one before any words (`steady-stream.ts`), `agentTimeout()` (20 min to a local model's first word) | SDK `maxRetries`, a 60 s `timeout` | SDK `maxRetries`, a 60 s `timeout` |
 
 `reasoning` is passed per call (the default-settings middleware cannot set it).
 

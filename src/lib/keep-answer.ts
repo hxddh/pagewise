@@ -1,3 +1,4 @@
+import { markdownToPlainText } from "./markdown-text";
 import { addFinding, findingsLoaded, MAX_CLAIM_TEXT } from "./finding-store";
 import { verifiedSentences } from "./answer-sentences";
 import { checkAnswer } from "./citation-check";
@@ -26,7 +27,8 @@ export { keepPagesFor } from "./keep-pages";
  * something the record still has, not a replacement for it.
  */
 export function claimFromAnswer(text: string, max = MAX_CLAIM_TEXT): string {
-  const clean = text.replace(/\s+/g, " ").trim();
+  // Twice: a table row comes back as its cells, their own marks still on them.
+  const clean = markdownToPlainText(markdownToPlainText(text)).replace(/\s+/g, " ").trim();
   if (clean.length <= max) return clean;
 
   // Sentence boundaries, including the CJK full stop — this app ships in two

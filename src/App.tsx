@@ -18,6 +18,7 @@ import { Modal } from "./components/ui/Modal";
 import { WelcomeView } from "./components/WelcomeView";
 import { FileErrorBanner } from "./components/FileErrorBanner";
 import { ConfirmDialog } from "./components/overlays/ConfirmDialog";
+import { LinkConfirm } from "./components/overlays/LinkConfirm";
 import type { ExportAvailability, ExportChoice } from "./components/ExportDialog";
 import { useAppCommands } from "./hooks/useAppCommands";
 import { printDocument } from "./lib/print-document";
@@ -270,7 +271,7 @@ function AppContent() {
   });
   const marginStickRef = useRef(true);
   const readComposerDraft = useCallback(() => composerDraftRef.current, []);
-  const { send: sendFromMargin } = useChatSend({
+  const { send: sendFromMargin, retry: retryFromMargin } = useChatSend({
     doc,
     page: s.document.page,
     agent,
@@ -285,11 +286,12 @@ function AppContent() {
     stickToBottomRef: marginStickRef,
   });
 
+  const setDocumentPage = s.document.setPage;
   const jumpToDocumentPage = useCallback(
     (target: number) => {
-      if (!previewJumpToPage(target)) s.document.setPage(target);
+      if (!previewJumpToPage(target)) setDocumentPage(target);
     },
-    [s.document],
+    [setDocumentPage],
   );
   // A citation chip, in the panel or in the margin's answer: turn to its page
   // and light its words, or say why nothing lit, in the chip's words (21.0).
@@ -571,6 +573,8 @@ function AppContent() {
       )}
       <ToastViewport />
 
+      <LinkConfirm />
+
       <ConfirmDialog
         open={overlays.clearConfirmOpen}
         danger
@@ -690,6 +694,7 @@ function AppContent() {
               followCitation={followCitation}
               bindChatRef={bindChatRef}
               submitMargin={submitMargin}
+              retryMargin={retryFromMargin}
               marginFocusNonce={marginFocusNonce}
               requestScanAll={requestScanAll}
               openExport={openExport}

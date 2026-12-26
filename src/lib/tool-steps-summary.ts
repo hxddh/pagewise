@@ -64,7 +64,7 @@ function readLabel(args: Record<string, unknown>, t: TranslateFn): { label: stri
 /** The pages a `show` marks, as its sentence names them ("3, 9, 14"); one from before 52.0 marked its own page. */
 function marksOf(args: Record<string, unknown>): number | string | undefined {
   if (args.mark === true) return numArg(args.page);
-  if (!Array.isArray(args.marks)) return undefined;
+  if (!Array.isArray(args.marks) || args.unmark) return undefined;
   const pages = args.marks.flatMap((m) => numArg((m as { page?: unknown } | null)?.page) ?? []);
   return pages.length > 0 ? compressPageRanges(pages) : undefined;
 }
@@ -85,7 +85,7 @@ export function toolActivityLabel(toolName: string, t: TranslateFn, input?: unkn
       // Its sentence names the page; while the input is still streaming there is none to name yet.
       const marks = marksOf(args);
       const page = marks ?? numArg(args.page);
-      if (toolName === SHOW_TOOL && page === undefined && (args.zoom || args.panel)) return t("agent.activityView");
+      if (toolName === SHOW_TOOL && page === undefined && (args.zoom || args.panel || args.unmark)) return t("agent.activityView");
       if (page === undefined) return t("agent.activityWorking");
       if (toolName === SHOW_TOOL && marks !== undefined) return t("agent.activityMark", { page });
       return t(toolName === LOOK_TOOL ? "agent.activityFigure" : "agent.activityShow", { page });
@@ -143,7 +143,7 @@ export function toolStepLabel(
               toolName === LOOK_TOOL ? "agent.activityFigure" : marks !== undefined ? "agent.activityMark" : "agent.activityShow",
               { page },
             )
-          : toolName === SHOW_TOOL && (args.zoom || args.panel)
+          : toolName === SHOW_TOOL && (args.zoom || args.panel || args.unmark)
             ? t("agent.activityView")
             : t("agent.toolWorking");
       return { label, key: `${toolName}:${page ?? "?"}:${numArg(args.figure) ?? ""}`, bucket, page: typeof page === "string" ? parseInt(page, 10) : page };

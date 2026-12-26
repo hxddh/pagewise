@@ -1,7 +1,5 @@
 import { joinBrokenWords, withQuote } from "../../lib/quoted-draft";
 import { FRAME_PADDING, frameAround } from "./page-layout";
-import { openUrl } from "@tauri-apps/plugin-opener";
-import { ConfirmDialog } from "../../components/overlays/ConfirmDialog";
 import { Activity, memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import { registerSidebarAction } from "../../lib/preview-actions";
 import { useI18n } from "../../i18n";
@@ -22,7 +20,8 @@ import { indexPageInBackground, OCR_TRUSTED_CONFIDENCE } from "../../document/in
 import { cachedOcrPage, ocrEnabled } from "../../lib/ocr/ocr-service";
 import { useSettled } from "../../lib/use-settled";
 import { isImeComposing } from "../../lib/ime";
-import { usePdfViewer } from "./usePdfViewer";
+import { usePdfViewer, type ReaderPlace } from "./usePdfViewer";
+import { useReadingPlace } from "./useReadingPlace";
 import { useAskSelection, type AskSelection } from "./useAskSelection";
 import { popupMenu, type PopupMenuItem } from "../../lib/native-popup-menu";
 import { PopupMenuFallback, type FallbackMenu } from "../../components/PopupMenuFallback";
@@ -51,13 +50,14 @@ import { getFindings } from "../../lib/finding-store";
 import { placeFinding } from "../../lib/finding-anchors";
 import { getPageGeometry } from "../../lib/pdf";
 import { clientRectToPageRect } from "./selection-quote";
-import { displayUrl } from "../../lib/safe-link";
+import { askToOpenLink } from "../../lib/open-link";
 import { spotTop, type JumpSpot } from "../../lib/jump-spot";
 import type { LoadedDocument, PdfRect } from "../../lib/types";
 import { Button } from "../../components/ui/Button";
 import { PreviewToolbar } from "../../components/PreviewToolbar";
 import { ThumbnailSidebar } from "../../components/ThumbnailSidebar";
 import { OutlineSidebar } from "../../components/OutlineSidebar";
+import { SidebarEdge } from "../../components/SidebarEdge";
 import { OutlineCatalog } from "../../components/OutlineCatalog";
 import { overridesByAnchorPage } from "../../document/knowledge-graph";
 import { useKnowledgeGraph } from "../../hooks/useKnowledgeGraph";
@@ -143,6 +143,9 @@ interface PreviewPaneProps {
   doc: LoadedDocument;
   page: number;
   onPageChange: (page: number) => void;
+  /** Where on its page a reopened document was left. */
+  resume?: ReaderPlace | null;
+  onReadTo?: (place: ReaderPlace) => void;
   prefsRevision?: number;
   onOpenAiSettings?: () => void;
   onAskAboutSelection?: (text: string) => void;
@@ -176,6 +179,8 @@ function PreviewPaneInner({
   doc,
   page,
   onPageChange,
+  resume = null,
+  onReadTo,
   prefsRevision = 0,
   onOpenAiSettings,
   onAskAboutSelection,
@@ -224,9 +229,6 @@ function PreviewPaneInner({
   const [liveQuery, setLiveQuery] = useState<string | null>(null);
   const [searchHit, setSearchHit] = useSearchHit(page, doc.path, liveQuery);
   const citation = useRevealedCitation(page, revealedCitation);
-  // A link the reader clicked, held until they confirm. Document URLs are
-  // untrusted input, so nothing opens the browser on its own.
-  const [pendingLink, setPendingLink] = useState<string | null>(null);
   const [scrollTarget, setScrollTarget] = useState<SubPageScrollTarget | null>(null);
   const targetNonceRef = useRef(0);
 
@@ -266,6 +268,9 @@ function PreviewPaneInner({
       exact: true,
     });
   }, []);
+  useEffect(() => {
+    if (resume) handleRestorePlace(resume);
+  }, [resume, handleRestorePlace]);
   // The reader turned the page: a place still being looked for is no longer wanted (`jumpToSpot`).
   const turnPage = useCallback(
     (target: number) => {
@@ -483,6 +488,7 @@ function PreviewPaneInner({
   // The panel itself, so the in-document search can portal into its box
   // rather than over the whole window.
   const panelRef = useRef<HTMLDivElement | null>(null);
+  useReadingPlace(panelRef, page, onReadTo);
   const bindScroller = useCallback(
     (node: HTMLDivElement | null) => {
       scrollerRef.current = node;
@@ -860,7 +866,7 @@ function PreviewPaneInner({
       return (
         <>
           {searchHit?.page !== slotPage && liveQuery && (
-            <SearchHighlight path={doc.path} page={slotPage} query={liveQuery} focusIndex={-1} />
+            <SearchHighlight path={doc.path} page={slotPage} query={liveQuery} focusIndex={-1} textLayerActive={state?.textLayerActive} />
           )}
           {searchHit?.page === slotPage && (
             <SearchHighlight
@@ -868,6 +874,7 @@ function PreviewPaneInner({
               page={slotPage}
               query={searchHit.query}
               focusIndex={searchHit.matchOnPage ?? 0}
+              textLayerActive={state?.textLayerActive}
               onFocusBox={handleSearchFocusBox}
             />
           )}
@@ -931,7 +938,7 @@ function PreviewPaneInner({
           selectedId={selectedFindingId}
           onSelect={(id) => onSelectFinding?.(id)}
         />
-        {doc.kind === "pdf" && <LinkLayer doc={doc} page={slotPage} textLayerActive={state?.textLayerActive} onOpen={setPendingLink} onJump={handleLinkJump} />}
+        {doc.kind === "pdf" && <LinkLayer doc={doc} page={slotPage} textLayerActive={state?.textLayerActive} onOpen={askToOpenLink} onJump={handleLinkJump} />}
         {doc.annotations && doc.annotations.length > 0 && (
           <AnnotationLayer
             path={doc.path}
@@ -1104,6 +1111,7 @@ function PreviewPaneInner({
           onJump={jumpWithHistory}
           onOpenAiSettings={onOpenAiSettings}
           onRevealMessage={onRevealMessage}
+          wholePages={viewer.zoom === "fit-page" || viewer.zoom === "two-page"}
         />
       )}
     </>
@@ -1268,6 +1276,7 @@ function PreviewPaneInner({
               totalPages={doc.totalPages}
               currentPage={page}
               pageLabels={doc.pageLabels}
+              pageSizes={doc.initialPageSizes}
               tabs={sidebarTabs}
               panelId={SIDEBAR_PANEL_IDS.pages}
               onPageSelect={(target) => {
@@ -1276,6 +1285,7 @@ function PreviewPaneInner({
               }}
             />
           </Activity>
+          <SidebarEdge panelRef={panelRef} />
         </>
       )}
 
@@ -1385,18 +1395,6 @@ function PreviewPaneInner({
       )}
 
       <PopupMenuFallback menu={fallbackMenu} onClose={() => setFallbackMenu(null)} />
-
-      <ConfirmDialog
-        open={pendingLink !== null}
-        message={t("preview.openLinkConfirm", { url: displayUrl(pendingLink ?? "") })}
-        confirmLabel={t("preview.openLinkAction")}
-        onConfirm={() => {
-          const url = pendingLink;
-          setPendingLink(null);
-          if (url) void openUrl(url);
-        }}
-        onCancel={() => setPendingLink(null)}
-      />
     </div>
   );
 }

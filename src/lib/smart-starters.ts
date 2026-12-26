@@ -10,6 +10,10 @@ function clipTitle(raw: string, max = 28): string {
   return `${clean.slice(0, max - 1).trimEnd()}…`;
 }
 
+/** Headings of what finds its way round a document, not of what it says. */
+const APPARATUS =
+  /^[\d.\s]*(?:(?:table of )?contents|(?:subject |author )?index|references|bibliography|works cited|acknowledge?ments?|preface|foreword|copyright.*|list of (?:figures|tables).*|目\s*录|目\s*次|索\s*引|参考文献|致\s*谢|前\s*言|序\s*言?|版权.*)$/i;
+
 /**
  * Deterministic, zero-LLM contextual starter prompts for the open document (29.0).
  *
@@ -43,8 +47,11 @@ export function buildSmartStarters(
   const headingIdx = current > 0 && outline.length > 0 ? activeHeadingIndex(outline, current) : -1;
   const currentHeading = headingIdx >= 0 ? outline[headingIdx] : undefined;
 
-  const first =
-    current > 0 && currentHeading && currentHeading.page === current
+  // On page 1 and over a list of contents the question is about the document: what stands there is its title (54.0).
+  const whole = pages > 1 && (current === 1 || (currentHeading?.page === current && APPARATUS.test(currentHeading.title.trim())));
+  const first = whole
+    ? t("empty.exampleWholeDoc", { count: pages })
+    : current > 0 && currentHeading && currentHeading.page === current
       ? t("empty.starterSection", {
           page: current,
           title: clipTitle(currentHeading.title),
@@ -58,7 +65,9 @@ export function buildSmartStarters(
   let second = t("empty.example3");
   const annotCount = doc.annotations?.length ?? 0;
   const tablePages = doc.tablePages ?? [];
-  const topHeadings = outline.filter((h) => h.level <= 2);
+  // A section still ahead of the reader. It asked to compare the first two headings, a title with a list of contents.
+  const sections = outline.filter((h) => h.level <= 2 && h.page > 1 && h !== currentHeading && !APPARATUS.test(h.title.trim()));
+  const section = sections.find((h) => h.page > current) ?? sections[0];
   if (annotCount > 0) {
     second = t("empty.starterAnnotations", { count: annotCount });
   } else if (tablePages.length > 0) {
@@ -67,11 +76,8 @@ export function buildSmartStarters(
       tablePages.find((p) => p > current) ??
       tablePages[0]!;
     second = t("empty.starterTables", { page: nearTable });
-  } else if (topHeadings.length >= 2) {
-    second = t("empty.starterOutline", {
-      first: clipTitle(topHeadings[0]!.title, 18),
-      second: clipTitle(topHeadings[1]!.title, 18),
-    });
+  } else if (section) {
+    second = t("empty.starterOutline", { title: clipTitle(section.title) });
   }
 
   let third = t("empty.example2");

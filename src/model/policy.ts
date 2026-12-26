@@ -18,6 +18,11 @@ import { REASONING_ORDER, type ReasoningChoice, type ReasoningEffort, type Resol
 
 export const ASSISTANT_MAX_OUTPUT_TOKENS = 8_000;
 /**
+ * The same with room to think (54.0): a model's thinking counts against the limit, and at a high level can
+ * be four fifths of it. Only where the model's own limit is known to allow it: a larger one is refused.
+ */
+export const ASSISTANT_MAX_OUTPUT_TOKENS_THINKING = 32_000;
+/**
  * A scanned page is transcribed whole: a dense page, CJK above all, can run to
  * a few thousand tokens before any reasoning, so it gets the assistant's room.
  */
@@ -132,20 +137,22 @@ export function assistantCallOptions(
   extra: { promptCacheKey?: string } = {},
 ): CallOptions {
   const reasoning = assistantReasoning(role, choice, step);
+  const roomy = thinks(role, reasoning) && (role.capabilities.maxOutputTokens !== null || role.connection.kind === "ollama");
+  const max = roomy ? ASSISTANT_MAX_OUTPUT_TOKENS_THINKING : ASSISTANT_MAX_OUTPUT_TOKENS;
   return {
     ...(reasoning !== undefined ? { reasoning } : {}),
-    maxOutputTokens: Math.min(cappedOutput(role, ASSISTANT_MAX_OUTPUT_TOKENS), outputRoom(role.capabilities.contextTokens)),
+    maxOutputTokens: Math.min(cappedOutput(role, max), outputRoom(role.capabilities.contextTokens)),
     providerOptions: providerOptionsFor(role, reasoning, { ...extra, verbosity }),
   };
 }
 
-/** A scan or a figure read: the weakest non-"none" level, or nothing. */
 /** `max`, or the model's own output limit when that is lower. */
 function cappedOutput(role: ResolvedRole, max: number): number {
   const limit = role.capabilities.maxOutputTokens;
   return limit !== null && limit > 0 ? Math.min(limit, max) : max;
 }
 
+/** A scan or a figure read: the weakest non-"none" level, or nothing. */
 export function visionCallOptions(role: ResolvedRole): CallOptions {
   const reasoning = weakest(role.capabilities.reasoningEfforts, true);
   return {

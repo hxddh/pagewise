@@ -1,5 +1,6 @@
 import type { UIMessage } from "ai";
 import { describe, expect, it } from "vitest";
+import { estimateTokens } from "./token-estimate";
 import { historyBudget, prepareHistoryForModel, stripReasoningParts, windowHistory } from "./history-window";
 
 function user(text: string): UIMessage {
@@ -95,6 +96,19 @@ describe("prepareHistoryForModel", () => {
     const out = prepareHistoryForModel(messages, 8_192);
     expect(out.some((m) => m.parts.some((p) => p.type === "reasoning"))).toBe(false);
     expect((out.at(-1)!.parts[0] as { text: string }).text).toBe("the newest question");
+  });
+
+  it("keeps a DeepSeek model's thinking, and counts it against what history may take (54.0)", () => {
+    const thought = "weighing the clause ".repeat(200);
+    const messages = [...Array.from({ length: 20 }, (_, i) => [user(`q${i}`), assistant(`a${i}`, thought)]).flat(), user("newest")];
+    const thoughts = (out: UIMessage[]) => out.flatMap((m) => m.parts).filter((p) => p.type === "reasoning").length;
+    expect(thoughts(prepareHistoryForModel(messages, 1_000_000, true))).toBe(20);
+    const small = prepareHistoryForModel(messages, 32_768, true);
+    expect(thoughts(small)).toBeGreaterThan(0);
+    expect(estimateTokens(JSON.stringify(small))).toBeLessThan(historyBudget(32_768) * 1.2);
+    // A reply that was only thinking has nothing to say to a model of any kind.
+    const stopped = { id: "s", role: "assistant", parts: [{ type: "step-start" }, { type: "reasoning", text: "hm" }] } as UIMessage;
+    expect(prepareHistoryForModel([user("q"), stopped, user("again")], 32_768, true).some((m) => m.role === "assistant")).toBe(false);
   });
 
   it("says where each earlier question was asked, so that \"it\" can be followed (52.0)", () => {
