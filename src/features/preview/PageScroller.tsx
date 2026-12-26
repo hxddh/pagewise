@@ -33,6 +33,9 @@ const MAX_SELECTED_PAGES = 12;
 /** Pages measured either side of the mounted window, so the layout runs ahead. */
 const MEASURE_MARGIN = 8;
 
+/** How long a scroll waits for the pages to be laid out: two seconds. */
+const SETTLE_FRAMES = 120;
+
 export interface SubPageScrollTarget {
   page: number;
   topFraction: number;
@@ -553,16 +556,22 @@ export function PageScroller({
       const target = desired;
       node.scrollTop = target;
       setScrollTop(target);
-      // WebKit holds a scroll to the height the pages had before this commit: a document reopened at a line
-      // far down stood pages above it (54.0). Once more when it has laid them out.
-      requestAnimationFrame(() => {
-        const same = handledTargetNonceRef.current === scrollTarget.nonce && relayoutRef.current.layout === layout;
-        if (same && Math.abs(node.scrollTop - target) > 1) {
-          node.scrollTop = target;
-          setScrollTop(node.scrollTop);
-        }
-        selfScrollRef.current = false;
-      });
+      // WebKit on a Mac lays the pages out up to half a second after this commit, and holds a scroll to the height
+      // they had before: a document reopened far down stood pages above its line (54.0). Again until it has.
+      const settle = (frames: number) =>
+        requestAnimationFrame(() => {
+          const same = handledTargetNonceRef.current === scrollTarget.nonce && relayoutRef.current.layout === layout;
+          if (same && Math.abs(node.scrollTop - target) > 1) {
+            node.scrollTop = target;
+            setScrollTop(target);
+            if (frames > 0 && node.scrollTop < target - 1) {
+              settle(frames - 1);
+              return;
+            }
+          }
+          selfScrollRef.current = false;
+        });
+      settle(SETTLE_FRAMES);
     }
     if (scrollTarget.leftFraction === undefined) return;
     const i = scrollTarget.page - 1;

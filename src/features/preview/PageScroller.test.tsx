@@ -527,16 +527,16 @@ it("brings a target out from under the margin's answer (54.0)", async () => {
 
 it("reopens at a line far down, though the scroll was first held to the height from before (54.0)", async () => {
   const props = { doc: doc(2), page: 2, onPageChange: () => {}, zoom: "fit-width" as const, quality: "crisp" as const };
-  // WebKit: until the next frame a scroll ends where the pages, not yet fitted, did.
+  // WebKit on a Mac: for some frames more a scroll ends where the pages, not yet fitted, did.
   let held = 400;
   let top = 0;
   const own = Object.getOwnPropertyDescriptor(HTMLElement.prototype, "scrollTop");
   Object.defineProperty(HTMLElement.prototype, "scrollTop", { configurable: true, get: () => top, set: (v: number) => (top = Math.min(v, held)) });
   try {
     const { container } = render(<PageScroller {...props} scrollTarget={{ page: 2, topFraction: 0.3, heightFraction: 0.05, exact: true, nonce: 1 }} />);
+    for (let i = 0; i < 4; i++) await frame();
     held = Infinity;
-    await frame();
-    await frame();
+    for (let i = 0; i < 3; i++) await frame();
     const slot = container.querySelector<HTMLElement>('.pdf-page-slot[data-page="2"]')!;
     const at = parseFloat(slot.style.top) + 0.3 * parseFloat(slot.style.height);
     expect(at).toBeGreaterThan(400);
