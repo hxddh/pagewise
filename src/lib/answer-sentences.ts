@@ -540,11 +540,12 @@ export function verifiedSentences(path: string, markdown: string): VerifiedSente
         coCitationsBefore(markdown, c.index),
       );
       if (check?.status !== "located" || !check.page) continue;
-      const claim = row.sentence.row
+      const said = row.sentence.row
         ? distinctRowPages > 1
           ? scopedClaim || rowClaim(row.sentence.row.table, row.sentence.row.row)
           : rowClaim(row.sentence.row.table, row.sentence.row.row)
         : scopedClaim || sentenceBefore(markdown, c.index);
+      const claim = markdownToPlainText(said);
       const dedupeKey = row.sentence.row && distinctRowPages > 1 ? `${claim}|${check.page}` : claim;
       if (!claim || seen.has(dedupeKey)) continue;
       seen.add(dedupeKey);

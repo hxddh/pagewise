@@ -15,6 +15,11 @@ describe("keeping an answer as a claim", () => {
     expect(claimFromAnswer("The trial ran eight weeks.")).toBe("The trial ran eight weeks.");
   });
 
+  it("leaves no Markdown in it (54.0)", () => {
+    const answer = "### The rule\n\n**Risk** passes on *delivery*.\n\n| Who | When |\n| --- | --- |\n| `Buyer` | at once |";
+    expect(claimFromAnswer(answer)).toBe("The rule Risk passes on delivery. Who When Buyer at once");
+  });
+
   it("collapses the whitespace an answer's markdown leaves behind", () => {
     expect(claimFromAnswer("One.\n\nTwo.\n")).toBe("One. Two.");
   });

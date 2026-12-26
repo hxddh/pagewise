@@ -53,6 +53,12 @@ describe("the record panel", () => {
     expect(chips, "ascending, complete, and clickable").toEqual(["2", "4"]);
   });
 
+  it("shows a claim kept with its Markdown without it (54.0)", () => {
+    addFinding(PATH, { pages: [2], claim: "Notice of *each* **delivery**.", stamp: "s" });
+    view();
+    expect(screen.getByText("Notice of each delivery.")).toBeTruthy();
+  });
+
   it("says whose claim it is, in words and not only in colour", () => {
     addFinding(PATH, { pages: [1], claim: "The assistant worked this out.", stamp: "s" });
     addFinding(PATH, { pages: [2], claim: "The reader kept this.", stamp: "s", author: "reader" });
