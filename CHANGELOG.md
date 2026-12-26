@@ -34,7 +34,13 @@ The v54 round: a long conversation no longer slows the page, reading stays in pl
 - Recent documents stay when their access list cannot be read for a moment.
 
 ### Assistant
-@@AI@@
+- **Ollama models read the whole page.** Ollama ran them in its smallest window whatever PageWise asked for, and cut long pages without a word. PageWise now asks in the way Ollama heeds.
+- A slow model on your own computer gets the time it needs to start, up to 20 minutes, and the panel says what it is waiting for. Stop frees the model at once.
+- An empty, cut-off, dropped or rate-limited reply ends in one answer or one clear message. A model's thinking no longer shows as its answer.
+- DeepSeek and OpenRouter models that think keep their reasoning from one step to the next, as those services ask.
+- Everyday Chinese questions find the right page more often.
+- The citation check catches more sentences that turn their source around: the wrong party, the wrong starting date, the opposite direction, "no limit" where there is one.
+- The assistant can take its own marks off again or change their notes, and knows what you are searching for.
 
 ## [53.0.0] - 2026-12-25
 

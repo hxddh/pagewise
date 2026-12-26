@@ -27,16 +27,20 @@
 //! platform's certificate verifier, so a corporate root CA installed in the OS
 //! is trusted as it was by the webview.
 
+use std::cell::RefCell;
 use std::collections::HashMap;
 use std::io::Read;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, LazyLock, Mutex};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use serde::Deserialize;
 use tauri::ipc::{Channel, InvokeResponseBody};
 use tauri::{AppHandle, Manager, State};
 use ureq::http::Uri;
+use ureq::unversioned::transport::{
+    Buffers, ConnectionDetails, Connector, DefaultConnector, NextTimeout, Transport,
+};
 
 use crate::local_endpoints;
 use crate::secrets;
@@ -266,9 +270,101 @@ fn agent_with(proxy: Option<ureq::Proxy>) -> ureq::Agent {
         .build();
     ureq::Agent::with_parts(
         config,
-        ureq::unversioned::transport::DefaultConnector::new(),
+        DefaultConnector::new().chain(Stoppable),
         VettedResolver,
     )
+}
+
+thread_local! {
+    /// Set once the webview gives up on the request this thread is making.
+    static GIVEN_UP: RefCell<Option<Arc<AtomicBool>>> = const { RefCell::new(None) };
+}
+
+/// Puts `GIVEN_UP` in place for one request, and takes it away after.
+struct Watched;
+
+impl Watched {
+    fn new(cancelled: &Arc<AtomicBool>) -> Self {
+        GIVEN_UP.set(Some(Arc::clone(cancelled)));
+        Watched
+    }
+}
+
+impl Drop for Watched {
+    fn drop(&mut self) {
+        GIVEN_UP.set(None);
+    }
+}
+
+fn given_up() -> bool {
+    GIVEN_UP.with_borrow(|flag| flag.as_ref().is_some_and(|f| f.load(Ordering::SeqCst)))
+}
+
+/// How soon a stopped request lets its connection go.
+const STOP_CHECK: Duration = Duration::from_millis(250);
+
+/// A connection whose wait for an answer ends when the reader presses Stop (54.0).
+/// The flag was looked at between reads only: a model on this computer that reads a
+/// long page sends nothing for minutes, went on with a question no one waited for,
+/// and kept the next one waiting behind it.
+#[derive(Debug)]
+struct Stoppable;
+
+#[derive(Debug)]
+struct StoppableTransport(Box<dyn Transport>);
+
+impl Connector<Box<dyn Transport>> for Stoppable {
+    type Out = StoppableTransport;
+
+    fn connect(
+        &self,
+        _details: &ConnectionDetails,
+        chained: Option<Box<dyn Transport>>,
+    ) -> Result<Option<Self::Out>, ureq::Error> {
+        Ok(chained.map(StoppableTransport))
+    }
+}
+
+impl Transport for StoppableTransport {
+    fn buffers(&mut self) -> &mut dyn Buffers {
+        self.0.buffers()
+    }
+
+    fn transmit_output(&mut self, amount: usize, timeout: NextTimeout) -> Result<(), ureq::Error> {
+        self.0.transmit_output(amount, timeout)
+    }
+
+    fn await_input(&mut self, timeout: NextTimeout) -> Result<bool, ureq::Error> {
+        let whole = timeout.for_read();
+        let started = Instant::now();
+        loop {
+            if given_up() {
+                return Err(std::io::Error::from(std::io::ErrorKind::ConnectionAborted).into());
+            }
+            let left = whole.after.saturating_sub(started.elapsed());
+            if left.is_zero() {
+                return Err(ureq::Error::Timeout(whole.reason));
+            }
+            let slice = NextTimeout {
+                after: left.min(STOP_CHECK).into(),
+                per_read: None,
+                ..whole
+            };
+            match self.0.await_input(slice) {
+                // Nothing came in this slice; what did arrive of a TLS record is kept below.
+                Err(ureq::Error::Timeout(_)) => continue,
+                other => return other,
+            }
+        }
+    }
+
+    fn is_open(&mut self) -> bool {
+        self.0.is_open()
+    }
+
+    fn is_tls(&self) -> bool {
+        self.0.is_tls()
+    }
 }
 
 #[derive(Debug, Deserialize)]
@@ -718,20 +814,21 @@ fn is_local_unapproved(e: &ureq::Error) -> bool {
     matches!(e, ureq::Error::Io(io) if io.to_string().contains(LOCAL_UNAPPROVED))
 }
 
-/// Send the request and stream the answer through `emit`, stopping between
-/// reads once `cancelled` is set. `ask` puts a local origin no one approved
+/// Send the request and stream the answer through `emit`, stopping within
+/// `STOP_CHECK` once `cancelled` is set. `ask` puts a local origin no one approved
 /// yet to the reader (`local_endpoints::ask_reader` in the app).
 fn run(
     request: &ModelRequest,
     url: &Uri,
     key: Option<&str>,
-    cancelled: &AtomicBool,
+    cancelled: &Arc<AtomicBool>,
     ask: &dyn Fn(&str) -> bool,
     mut emit: impl FnMut(Event) -> Result<(), String>,
 ) -> Result<(), String> {
     if cancelled.load(Ordering::SeqCst) {
         return Ok(());
     }
+    let _watched = Watched::new(cancelled);
     // The host as written; the addresses it resolves to are vetted where
     // ureq connects (`VettedResolver`), so there is no second lookup to race.
     let host = url.host().unwrap_or("");
@@ -923,7 +1020,7 @@ pub async fn model_request(
     .map_err(|e| format!("Task join failed: {e}"))
 }
 
-/// Stop a request the webview gave up on; it ends at its next read.
+/// Stop a request the webview gave up on; its connection is let go (`Stoppable`).
 #[tauri::command]
 pub fn model_request_cancel(id: String, requests: State<'_, ModelRequests>) {
     if let Some(flag) = requests.lock().get(&id) {
@@ -1325,8 +1422,75 @@ mod tests {
         .is_err());
     }
 
+    /// Stop ends a request that has had no answer yet, and the server sees it go (54.0).
+    #[test]
+    fn stop_lets_go_of_a_model_that_has_not_answered() {
+        let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let port = listener.local_addr().unwrap().port();
+        let flag = Arc::new(AtomicBool::new(false));
+        let stop = Arc::clone(&flag);
+        let server = std::thread::spawn(move || {
+            let (mut s, _) = listener.accept().unwrap();
+            let mut buf = [0u8; 4096];
+            assert!(s.read(&mut buf).unwrap() > 0);
+            // Longer than one check, so that waiting on is tried too.
+            std::thread::sleep(STOP_CHECK * 3);
+            stop.store(true, Ordering::SeqCst);
+            let stopped = Instant::now();
+            let _ = s.set_read_timeout(Some(Duration::from_secs(10)));
+            while matches!(s.read(&mut buf), Ok(n) if n > 0) {}
+            stopped.elapsed()
+        });
+        let r = request(&format!("http://127.0.0.1:{port}/api/chat"), &[]);
+        let url = check_request(&r).unwrap();
+        let outcome = run(&r, &url, None, &flag, &approve_in_test, |_| Ok(()));
+        assert!(
+            outcome.is_err(),
+            "the caller drops the error of a stopped one"
+        );
+        assert!(server.join().unwrap() < Duration::from_secs(3));
+        assert!(
+            !given_up(),
+            "the next request on this thread is not stopped"
+        );
+    }
+
+    /// A pause longer than one check is waited out, before the answer and inside it.
+    #[test]
+    fn a_slow_answer_arrives_whole() {
+        use std::io::Write;
+        let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let port = listener.local_addr().unwrap().port();
+        let server = std::thread::spawn(move || {
+            let (mut s, _) = listener.accept().unwrap();
+            let mut buf = [0u8; 4096];
+            let _ = s.read(&mut buf).unwrap();
+            std::thread::sleep(STOP_CHECK * 3);
+            let _ = write!(
+                s,
+                "HTTP/1.1 200 OK\r\ncontent-length: 6\r\nconnection: close\r\n\r\none"
+            );
+            std::thread::sleep(STOP_CHECK * 3);
+            let _ = write!(s, "two");
+            while matches!(s.read(&mut buf), Ok(n) if n > 0) {}
+        });
+        let r = request(&format!("http://127.0.0.1:{port}/api/chat"), &[]);
+        let url = check_request(&r).unwrap();
+        let mut body = Vec::new();
+        let flag = Arc::new(AtomicBool::new(false));
+        run(&r, &url, None, &flag, &approve_in_test, |e| {
+            if let Event::Bytes(b) = e {
+                body.extend(b);
+            }
+            Ok(())
+        })
+        .unwrap();
+        assert_eq!(body, b"onetwo");
+        server.join().unwrap();
+    }
+
     /// One local HTTP exchange: an error status still arrives as a head and a
-    /// body, redirects are NOT followed, and a cancel stops the stream between reads.
+    /// body, redirects are NOT followed, and a cancel stops the stream.
     #[test]
     fn streams_status_headers_and_body_and_stops_on_cancel() {
         use std::io::Write;
@@ -1372,7 +1536,7 @@ mod tests {
         );
         let url = check_request(&r).unwrap();
         let mut events = Vec::new();
-        let flag = AtomicBool::new(false);
+        let flag = Arc::new(AtomicBool::new(false));
         run(&r, &url, None, &flag, &approve_in_test, |e| {
             events.push(e);
             Ok(())
@@ -1430,7 +1594,7 @@ mod tests {
             &r,
             &url,
             None,
-            &AtomicBool::new(false),
+            &Arc::new(AtomicBool::new(false)),
             &approve_in_test,
             |_| Ok(()),
         )
@@ -1450,7 +1614,15 @@ mod tests {
             asked.set(asked.get() + 1);
             false
         };
-        let err = run(&r, &url, None, &AtomicBool::new(false), &no, |_| Ok(())).unwrap_err();
+        let err = run(
+            &r,
+            &url,
+            None,
+            &Arc::new(AtomicBool::new(false)),
+            &no,
+            |_| Ok(()),
+        )
+        .unwrap_err();
         assert_eq!(err, LOCAL_REFUSED);
         assert_eq!(asked.get(), 1);
         assert!(
@@ -1465,7 +1637,7 @@ mod tests {
                 &named,
                 &named_url,
                 None,
-                &AtomicBool::new(false),
+                &Arc::new(AtomicBool::new(false)),
                 &no,
                 |_| Ok(())
             )
@@ -1480,7 +1652,7 @@ mod tests {
             &public,
             &public_url,
             None,
-            &AtomicBool::new(true),
+            &Arc::new(AtomicBool::new(true)),
             &no,
             |_| Ok(()),
         );
