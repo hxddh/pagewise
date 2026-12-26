@@ -18,6 +18,7 @@ import { Modal } from "./components/ui/Modal";
 import { WelcomeView } from "./components/WelcomeView";
 import { FileErrorBanner } from "./components/FileErrorBanner";
 import { ConfirmDialog } from "./components/overlays/ConfirmDialog";
+import { LinkConfirm } from "./components/overlays/LinkConfirm";
 import type { ExportAvailability, ExportChoice } from "./components/ExportDialog";
 import { useAppCommands } from "./hooks/useAppCommands";
 import { printDocument } from "./lib/print-document";
@@ -571,6 +572,8 @@ function AppContent() {
         />
       )}
       <ToastViewport />
+
+      <LinkConfirm />
 
       <ConfirmDialog
         open={overlays.clearConfirmOpen}

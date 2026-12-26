@@ -187,6 +187,7 @@ export function useWorkbench(): Workbench {
   // The window was asked to close and some work could not be saved: the reader says which (52.0).
   const [closeUnsaved, setCloseUnsaved] = useState(false);
   const closeAskedRef = useRef(false);
+  const closingRef = useRef(false);
   const updateToastRef = useRef<() => void>(() => {});
   updateToastRef.current = () => showToast(t("toast.updateUnsaved"), "error");
   /** Encrypted PDFs the reader unlocked this session: their exports are not encrypted (v31 R-14). */
@@ -340,11 +341,13 @@ export function useWorkbench(): Workbench {
         event.preventDefault();
         // First of all: a page that has hung cannot say this, and is closed without it (`CloseAsked`, lib.rs).
         void invokeCmd("close_heard_cmd").catch(() => {});
-        const saved = await flushBeforeExit("close");
-        // Writes still failing ("Not saved" in the header): a question that stays until it is answered.
-        // It was a message gone after three seconds, about a second close that had to come within ten.
-        // Closing again while it is up is an answer too.
-        if (!saved && !closeAskedRef.current) {
+        // Pressed again while the save runs, with nothing to see yet: it is waited for, not an answer (54.0).
+        if (closingRef.current) return;
+        closingRef.current = true;
+        const saved = await flushBeforeExit("close").finally(() => (closingRef.current = false));
+        // Writes still failing ("Not saved" in the header): a question that stays until it is answered in its
+        // own buttons. Closing again only tries the save again: a click meant for the save closed it unsaved.
+        if (!saved) {
           closeAskedRef.current = true;
           setCloseUnsaved(true);
           return;
@@ -510,9 +513,14 @@ export function useWorkbench(): Workbench {
             rt.scheduleIndex(docCache.get(prev.path) ?? prev);
           }
           notifiedStampRef.current = prevStamp;
-          setPreviewPage(prevPage);
           setDocument(prev);
           documentRef.current = prev;
+          // The reader went on reading and asking while it reloaded: the page and the conversation are theirs (54.0).
+          if (isSilentHotReload) {
+            setPhase("ready");
+            return;
+          }
+          setPreviewPage(prevPage);
           chatHydrateRef.current = { path: prev.path, messages: messagesToSave };
           setChatHydrateNonce((n) => n + 1);
           agentSetMessagesRef.current(messagesToSave);
@@ -699,7 +707,7 @@ export function useWorkbench(): Workbench {
         // A recompile that lost pages keeps the reader at the end, not page 1 (v31 R-13).
         // Where the reader went in the fast shell stands: it is not undone when the text arrives.
         const resumeAt = wasReload
-          ? Math.min(Math.max(1, rememberedPage), Math.max(1, doc.totalPages))
+          ? Math.min(Math.max(1, isSilentHotReload ? previewPageRef.current : rememberedPage), Math.max(1, doc.totalPages))
           : fastShellMounted
             ? Math.min(Math.max(1, previewPageRef.current), Math.max(1, doc.totalPages))
             : rememberedPage > 1 && rememberedPage <= doc.totalPages

@@ -240,6 +240,8 @@ describe("useWorkbench document switch recovery", () => {
 
 describe("useWorkbench hot reload (v31)", () => {
   beforeEach(() => {
+    cleanup(); // earlier tests' workbenches would hear the same focus event
+    diskStamp.value = "";
     vi.clearAllMocks();
     loadChatMock.mockImplementation(async () => []);
   });
@@ -292,6 +294,46 @@ describe("useWorkbench hot reload (v31)", () => {
     });
     await waitFor(() => expect(wb().document.doc?.stamp).toBe("stamp-a2"));
     expect(wb().document.page).toBe(3);
+  });
+
+  /** The file changed on disk: the reload that follows by itself, held until `settle`. */
+  async function changedOnDisk() {
+    const settle = {} as { resolve: (doc: LoadedDocument) => void; reject: (e: Error) => void };
+    loadDocumentMock.mockImplementationOnce(() => new Promise((resolve, reject) => Object.assign(settle, { resolve, reject })));
+    diskStamp.value = "stamp-a2";
+    const before = loadDocumentMock.mock.calls.length;
+    await act(async () => void window.dispatchEvent(new Event("focus")));
+    await waitFor(() => expect(loadDocumentMock.mock.calls.length).toBe(before + 1));
+    return settle;
+  }
+
+  it("keeps the page turned to while a changed file is read again (54.0)", async () => {
+    const docA = { ...makeDoc("/a.pdf", "a.pdf"), totalPages: 10 };
+    loadDocumentMock.mockResolvedValueOnce(docA);
+    const wb = await openA(docA);
+    act(() => wb().document.setPage(3));
+    const reload = await changedOnDisk();
+    act(() => wb().document.setPage(8));
+    await act(async () => reload.resolve({ ...docA, stamp: "stamp-a2" }));
+    await waitFor(() => expect(wb().document.doc?.stamp).toBe("stamp-a2"));
+    expect(wb().document.page).toBe(8);
+  });
+
+  it("keeps what was asked, and the page, when that reading fails (54.0)", async () => {
+    const docA = { ...makeDoc("/a.pdf", "a.pdf"), totalPages: 10 };
+    const turn = (id: string, role: "user" | "assistant") => ({ id, role, parts: [{ type: "text", text: id }] }) as PageWiseUIMessage;
+    loadChatMock.mockResolvedValue([turn("u0", "user"), turn("a0", "assistant")]);
+    loadDocumentMock.mockResolvedValueOnce(docA);
+    const wb = await openA(docA);
+    const reload = await changedOnDisk();
+    const list = wb().assistant.agent.messages.list;
+    await act(async () => wb().assistant.agent.messages.set([...list, turn("u1", "user"), turn("a1", "assistant")]));
+    act(() => wb().document.setPage(8));
+    await act(async () => reload.reject(new Error("pdf-damaged: half written")));
+    await waitFor(() => expect(wb().document.fileError.message).not.toBeNull());
+    expect(wb().assistant.agent.messages.list.map((m) => m.id)).toEqual(["u0", "a0", "u1", "a1"]);
+    expect(wb().document.page).toBe(8);
+    expect(wb().document.phase).toBe("ready");
   });
 });
 
@@ -362,7 +404,7 @@ describe("useWorkbench closing the window (v25 B-07, checked in v31)", () => {
     expect(destroyMock).toHaveBeenCalledTimes(1);
   });
 
-  it("asks when work is not saved, and closes on the reader's word or a second close (52.0)", async () => {
+  it("asks when work is not saved, and closes only on the reader's word (52.0, 54.0)", async () => {
     unsaved = ["chat"];
     const close = await mount();
     await act(close);
@@ -373,10 +415,34 @@ describe("useWorkbench closing the window (v25 B-07, checked in v31)", () => {
     await act(close);
     expect(wb.closeUnsaved.asking).toBe(true);
     expect(destroyMock).not.toHaveBeenCalled();
+    // Closing again is not the answer: it closed the window unsaved.
+    await act(close);
+    expect(destroyMock).not.toHaveBeenCalled();
+    expect(wb.closeUnsaved.asking).toBe(true);
     act(() => wb.closeUnsaved.close());
     expect(destroyMock).toHaveBeenCalledTimes(1);
-    await act(close);
-    expect(destroyMock).toHaveBeenCalledTimes(2);
+  });
+
+  it("does not take a second click on X during the save for an answer (54.0)", async () => {
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+    const { flushIndexStore } = await import("../lib/index-store");
+    try {
+      vi.mocked(flushIndexStore).mockImplementation(() => new Promise<void>(() => {}));
+      const heard = mount();
+      await vi.advanceTimersByTimeAsync(100);
+      const close = await heard;
+      await act(async () => {
+        void close();
+        await vi.advanceTimersByTimeAsync(1_000);
+        void close();
+        await vi.advanceTimersByTimeAsync(6_000);
+      });
+      expect(destroyMock).not.toHaveBeenCalled();
+      expect(wb.closeUnsaved.asking).toBe(true);
+    } finally {
+      vi.mocked(flushIndexStore).mockImplementation(async () => undefined);
+      vi.useRealTimers();
+    }
   });
 
   it("asks when a save is still running, and closes by itself once it has landed (53.0)", async () => {

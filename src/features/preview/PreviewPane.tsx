@@ -1,7 +1,5 @@
 import { joinBrokenWords, withQuote } from "../../lib/quoted-draft";
 import { FRAME_PADDING, frameAround } from "./page-layout";
-import { openUrl } from "@tauri-apps/plugin-opener";
-import { ConfirmDialog } from "../../components/overlays/ConfirmDialog";
 import { Activity, memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import { registerSidebarAction } from "../../lib/preview-actions";
 import { useI18n } from "../../i18n";
@@ -51,7 +49,7 @@ import { getFindings } from "../../lib/finding-store";
 import { placeFinding } from "../../lib/finding-anchors";
 import { getPageGeometry } from "../../lib/pdf";
 import { clientRectToPageRect } from "./selection-quote";
-import { displayUrl } from "../../lib/safe-link";
+import { askToOpenLink } from "../../lib/open-link";
 import { spotTop, type JumpSpot } from "../../lib/jump-spot";
 import type { LoadedDocument, PdfRect } from "../../lib/types";
 import { Button } from "../../components/ui/Button";
@@ -224,9 +222,6 @@ function PreviewPaneInner({
   const [liveQuery, setLiveQuery] = useState<string | null>(null);
   const [searchHit, setSearchHit] = useSearchHit(page, doc.path, liveQuery);
   const citation = useRevealedCitation(page, revealedCitation);
-  // A link the reader clicked, held until they confirm. Document URLs are
-  // untrusted input, so nothing opens the browser on its own.
-  const [pendingLink, setPendingLink] = useState<string | null>(null);
   const [scrollTarget, setScrollTarget] = useState<SubPageScrollTarget | null>(null);
   const targetNonceRef = useRef(0);
 
@@ -931,7 +926,7 @@ function PreviewPaneInner({
           selectedId={selectedFindingId}
           onSelect={(id) => onSelectFinding?.(id)}
         />
-        {doc.kind === "pdf" && <LinkLayer doc={doc} page={slotPage} textLayerActive={state?.textLayerActive} onOpen={setPendingLink} onJump={handleLinkJump} />}
+        {doc.kind === "pdf" && <LinkLayer doc={doc} page={slotPage} textLayerActive={state?.textLayerActive} onOpen={askToOpenLink} onJump={handleLinkJump} />}
         {doc.annotations && doc.annotations.length > 0 && (
           <AnnotationLayer
             path={doc.path}
@@ -1385,18 +1380,6 @@ function PreviewPaneInner({
       )}
 
       <PopupMenuFallback menu={fallbackMenu} onClose={() => setFallbackMenu(null)} />
-
-      <ConfirmDialog
-        open={pendingLink !== null}
-        message={t("preview.openLinkConfirm", { url: displayUrl(pendingLink ?? "") })}
-        confirmLabel={t("preview.openLinkAction")}
-        onConfirm={() => {
-          const url = pendingLink;
-          setPendingLink(null);
-          if (url) void openUrl(url);
-        }}
-        onCancel={() => setPendingLink(null)}
-      />
     </div>
   );
 }

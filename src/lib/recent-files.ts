@@ -1,3 +1,4 @@
+import type { RecentPathStatus } from "./allowed-paths";
 import { createAtomicStore } from "./atomic-store";
 import { createStoreRuntime } from "./json-store";
 
@@ -145,7 +146,7 @@ export async function updateRecentProgress(
 }
 
 export async function reconcileRecentFiles(
-  statuses: ReadonlyMap<string, "granted" | "offline" | "denied">,
+  statuses: ReadonlyMap<string, RecentPathStatus>,
 ): Promise<RecentFile[]> {
   return runtime.withStoreLock(async () => {
     const existing = await readRecentFiles();
@@ -156,6 +157,10 @@ export async function reconcileRecentFiles(
       const status = statuses.get(f.path);
       if (status === "denied") {
         changed = true;
+        continue;
+      }
+      if (status === "unknown") {
+        updated.push(f);
         continue;
       }
       const wantOffline = status === "offline" ? true : undefined;

@@ -95,6 +95,7 @@
 .empty-connect-queued,
 .confirm-bar-message {
   margin: 0;
+  overflow-wrap: anywhere;
   font-size: var(--text-base);
   color: var(--text);
 }

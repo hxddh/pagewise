@@ -28,7 +28,7 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::Arc;
 
 use inspect::{DocumentModel, Rect, RegionText, TextItemRect};
-use tauri::{Manager, State};
+use tauri::{Emitter, Manager, State};
 
 use grants::AllowedPaths;
 
@@ -1436,7 +1436,7 @@ fn create_main_window<R: tauri::Runtime>(app: &tauri::AppHandle<R>) -> tauri::Re
             move |url| match navigation_decision(url, dev_url.as_ref()) {
                 Navigation::Allow => true,
                 Navigation::OpenExternal => {
-                    open_externally(&nav_app, url);
+                    ask_to_open(&nav_app, url);
                     false
                 }
                 Navigation::Deny => false,
@@ -1445,7 +1445,7 @@ fn create_main_window<R: tauri::Runtime>(app: &tauri::AppHandle<R>) -> tauri::Re
         // `window.open` / `target=_blank`: never a second webview window.
         .on_new_window(move |url, _features| {
             if navigation_decision(&url, None) == Navigation::OpenExternal {
-                open_externally(&popup_app, &url);
+                ask_to_open(&popup_app, &url);
             }
             tauri::webview::NewWindowResponse::Deny
         });
@@ -1626,7 +1626,7 @@ enum Navigation {
 
 /// Where the main webview may go: the app's own origin (`tauri://localhost`
 /// on macOS/Linux, `http(s)://tauri.localhost` on Windows), the dev server in
-/// a debug build, and `about:blank`. Web links open in the system browser;
+/// a debug build, and `about:blank`. Web links are for the system browser;
 /// every other scheme (`file:`, `javascript:`, custom protocols) is refused.
 fn navigation_decision(url: &tauri::Url, dev_url: Option<&tauri::Url>) -> Navigation {
     let host = url.host_str().unwrap_or("");
@@ -1645,9 +1645,10 @@ fn navigation_decision(url: &tauri::Url, dev_url: Option<&tauri::Url>) -> Naviga
     Navigation::Deny
 }
 
-fn open_externally<R: tauri::Runtime>(app: &tauri::AppHandle<R>, url: &tauri::Url) {
-    use tauri_plugin_opener::OpenerExt;
-    let _ = app.opener().open_url(url.as_str(), None::<&str>);
+/// The page asks before a link opens, with its address (54.0, `LinkConfirm.tsx`); one the
+/// webview followed by itself, on a middle click, was opened here without a word.
+fn ask_to_open<R: tauri::Runtime>(app: &tauri::AppHandle<R>, url: &tauri::Url) {
+    let _ = app.emit("pagewise://open-link", url.as_str());
 }
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]

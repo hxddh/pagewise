@@ -46,11 +46,16 @@ describe("displayUrl", () => {
     expect(displayUrl("https://example.com")).toBe("https://example.com");
   });
 
-  it("keeps the host visible when shortening", () => {
-    const long = `https://example.com/${"a".repeat(200)}`;
-    const shown = displayUrl(long);
+  it("shows an address whole, what it carries included (54.0)", () => {
+    const url = `https://example.com/annex?d=${"a".repeat(200)}-4200`;
+    expect(displayUrl(url)).toBe(url);
+  });
+
+  it("keeps the host and the end of one no dialog has room for", () => {
+    const shown = displayUrl(`https://example.com/${"a".repeat(2_000)}?d=4200`);
     expect(shown.startsWith("https://example.com/")).toBe(true);
-    expect(shown.length).toBeLessThanOrEqual(72);
-    expect(shown.endsWith("…")).toBe(true);
+    expect(shown.endsWith("?d=4200")).toBe(true);
+    expect(shown).toContain("…");
+    expect(shown).toHaveLength(500);
   });
 });
