@@ -298,8 +298,8 @@ describe("useWorkbench hot reload (v31)", () => {
 
   /** The file changed on disk: the reload that follows by itself, held until `settle`. */
   async function changedOnDisk() {
-    const settle = Promise.withResolvers<LoadedDocument>();
-    loadDocumentMock.mockImplementationOnce(() => settle.promise);
+    const settle = {} as { resolve: (doc: LoadedDocument) => void; reject: (e: Error) => void };
+    loadDocumentMock.mockImplementationOnce(() => new Promise((resolve, reject) => Object.assign(settle, { resolve, reject })));
     diskStamp.value = "stamp-a2";
     const before = loadDocumentMock.mock.calls.length;
     await act(async () => void window.dispatchEvent(new Event("focus")));

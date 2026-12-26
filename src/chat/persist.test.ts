@@ -16,8 +16,11 @@ vi.mock("../lib/messages-utils", () => ({
   normalizeUIMessages: (m: unknown) => (Array.isArray(m) ? m : []),
 }));
 const stillOnDisk = vi.hoisted(() => new Set<string>());
+/** What is at a path now, where a test says: another file saved under a name has other content. */
+const contentAt = vi.hoisted(() => new Map<string, string>());
 vi.mock("../lib/file-identity", () => ({
-  stillThere: async (path: string) => stillOnDisk.has(path),
+  stillThere: async (path: string, identity?: string) =>
+    contentAt.has(path) ? !identity || contentAt.get(path) === identity : stillOnDisk.has(path),
 }));
 vi.mock("../lib/persist-messages", () => ({
   prepareMessagesForPersist: (m: unknown) => m,
@@ -193,6 +196,96 @@ describe("a conversation that is there and could not be read (53.0)", () => {
     disk.read = read;
     // Nor does what waited to be saved again come back.
     expect(await loadChat("/a.pdf", "id1")).toEqual(messages("q1", "a1"));
+  });
+});
+
+describe("a conversation and the content it was held on (54.0)", () => {
+  const messages = (...ids: string[]) => ids.map((id) => ({ id })) as never;
+  beforeEach(() => {
+    disk.reset();
+    vi.resetModules();
+    contentAt.clear();
+  });
+  afterEach(() => contentAt.clear());
+
+  /** "contract.pdf" with a conversation is kept as "contract-v1.pdf", and v2 takes its name. */
+  async function replaced() {
+    const persist = await import("./persist");
+    contentAt.set("/contract.pdf", "v1");
+    await persist.saveChat("/contract.pdf", messages("q1", "a1"), "v1");
+    contentAt.set("/contract-v1.pdf", "v1");
+    contentAt.set("/contract.pdf", "v2");
+    return persist;
+  }
+
+  it("is found by the old version set aside, opened first, and stays with the new one", async () => {
+    const { loadChat, saveChat } = await replaced();
+    expect(await loadChat("/contract-v1.pdf", "v1")).toEqual(messages("q1", "a1"));
+    await saveChat("/contract-v1.pdf", messages("q1", "a1", "on v1"), "v1");
+    expect(await loadChat("/contract.pdf", "v2")).toEqual(messages("q1", "a1"));
+    expect(await loadChat("/contract-v1.pdf", "v1")).toEqual(messages("q1", "a1", "on v1"));
+  });
+
+  it("is found by it after the new one was opened too, without what was asked of the new one", async () => {
+    const { clearChat, loadChat, saveChat } = await replaced();
+    await loadChat("/contract.pdf", "v2");
+    await saveChat("/contract.pdf", messages("q1", "a1", "q2", "a2"), "v2");
+    expect(await loadChat("/contract-v1.pdf", "v1")).toEqual(messages("q1", "a1"));
+    expect(await loadChat("/contract.pdf", "v2")).toEqual(messages("q1", "a1", "q2", "a2"));
+    // Cleared here, it does not come back from there.
+    await clearChat("/contract-v1.pdf");
+    expect(await loadChat("/contract-v1.pdf", "v1")).toEqual([]);
+    // And the new one renamed in its turn takes its own.
+    contentAt.delete("/contract.pdf");
+    expect(await loadChat("/contract-v2.pdf", "v2")).toEqual(messages("q1", "a1", "q2", "a2"));
+  });
+
+  it("is told apart when the file changed while it was open", async () => {
+    const { loadChat, saveChat } = await replaced();
+    await saveChat("/contract.pdf", messages("q1", "a1", "q2"), "v2");
+    expect(await loadChat("/contract-v1.pdf", "v1")).toEqual(messages("q1", "a1"));
+  });
+
+  it("is put with the one the path had, when the same name is used for each old version", async () => {
+    const { loadChat, saveChat } = await import("./persist");
+    await saveChat("/draft-old.pdf", messages("on v1"), "v1");
+    contentAt.set("/draft.pdf", "v2");
+    await saveChat("/draft.pdf", messages("on v2"), "v2");
+    contentAt.set("/draft-old.pdf", "v2");
+    contentAt.set("/draft.pdf", "v3");
+    expect(await loadChat("/draft-old.pdf", "v2")).toEqual(messages("on v1", "on v2"));
+    expect(await loadChat("/draft-old.pdf", "v2")).toEqual(messages("on v1", "on v2"));
+    expect(await loadChat("/draft.pdf", "v3")).toEqual(messages("on v2"));
+  });
+
+  it("is each copy's own when two files are the same, whichever is renamed", async () => {
+    const { loadChat, saveChat } = await import("./persist");
+    for (const p of ["/h1.pdf", "/h2.pdf"]) {
+      contentAt.set(p, "same");
+      await saveChat(p, messages(p), "same");
+    }
+    contentAt.delete("/h1.pdf");
+    contentAt.set("/h1-renamed.pdf", "same");
+    expect(await loadChat("/h1-renamed.pdf", "same")).toEqual(messages("/h1.pdf"));
+    expect(await loadChat("/h2.pdf", "same")).toEqual(messages("/h2.pdf"));
+    // A third copy is a new document.
+    contentAt.set("/h3.pdf", "same");
+    expect(await loadChat("/h3.pdf", "same")).toEqual([]);
+  });
+
+  it("is tried again when the one to copy cannot be read", async () => {
+    const { loadChat } = await replaced();
+    const read = disk.read;
+    disk.read = async (name) => {
+      if (name.startsWith("chats/")) throw new Error("os error 32");
+      return read(name);
+    };
+    try {
+      expect(await loadChat("/contract-v1.pdf", "v1")).toEqual([]);
+    } finally {
+      disk.read = read;
+    }
+    expect(await loadChat("/contract-v1.pdf", "v1")).toEqual(messages("q1", "a1"));
   });
 });
 
