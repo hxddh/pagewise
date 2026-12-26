@@ -20,7 +20,7 @@
     "invalidApiKey": "Invalid API key — check the connection in Settings → Models.",
     "notFound": "Model or endpoint not found — verify base URL and model name.",
     "rateLimited": "The AI provider has had too many requests from this account. Wait a minute, then try again.",
-    "networkError": "Could not reach the AI provider. Check your internet connection, then try again.",
+    "networkError": "Network error — check your connection. Using Ollama? Make sure it is running.",
     "localRefused": "You did not allow PageWise to contact this address. Try again in half a minute to be asked once more.",
     "localServerUnreachable": "Could not reach the local model server — is Ollama running?",
     "insufficientBalance": "Your {{provider}} account is out of credit — top up your balance at {{provider}}, then try again.",

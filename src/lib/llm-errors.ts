@@ -400,7 +400,7 @@ function formatLlmErrorWith(
       }
       return (
         t?.("llm.networkError") ??
-        "Could not reach the AI provider. Check your internet connection, then try again."
+        "Network error — check your connection. Using Ollama? Make sure it is running."
       );
     }
     if (
