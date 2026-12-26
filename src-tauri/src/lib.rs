@@ -1519,8 +1519,6 @@ fn show_once<R: tauri::Runtime>(window: &tauri::WebviewWindow<R>) {
     SHOWN.call_once(|| {
         let _ = window.show();
         let _ = window.set_focus();
-        #[cfg(windows)]
-        let _ = window.as_ref().window().set_background_color(None);
         note_time("window");
     });
 }

@@ -111,7 +111,7 @@ ort = { version = "=2.0.0-rc.13", default-features = false, features = ["load-dy
 # Light or dark, for the first window's ground (54.0). Already in the tree, at this version.
 [target.'cfg(windows)'.dependencies]
 # The window on the first launch (54.0, src/first_window.rs). `windows` is in the tree through tao, at this version.
-windows = { version = "0.62.2", features = ["Win32_Foundation", "Win32_Graphics_Gdi", "Win32_UI_WindowsAndMessaging"] }
+windows = { version = "0.62.2", features = ["Win32_Foundation", "Win32_Graphics_Dwm", "Win32_Graphics_Gdi", "Win32_UI_WindowsAndMessaging"] }
 windows-registry = "0.101.0"
 
 # Updating in place (46.0, src/app_update.rs): Windows and Linux only — macOS
