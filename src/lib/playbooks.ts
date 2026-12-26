@@ -10,6 +10,8 @@ import {
   addFinding,
   getFindings,
   markSampleSeeded,
+  findingsComplete,
+  findingsLoaded,
   sampleWasSeeded,
   type Finding,
   type FindingVerdict,
@@ -328,6 +330,8 @@ export async function seedSampleFindings(
       return 0;
     }
   }
+  // A record that could not be read is not one that was never seeded (53.0).
+  if (findingsLoaded(path) && !findingsComplete(path)) return 0;
   const seedKey = fingerprint || baseName.toLowerCase();
   if (await sampleWasSeeded(seedKey)) return 0;
   if (getFindings(path).length > 0) {

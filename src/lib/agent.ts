@@ -5,6 +5,7 @@ import {
   type Instructions,
   type StopCondition,
   type ToolCallRepairFunction,
+  wrapLanguageModel,
 } from "ai";
 import { correctionStepsGranted } from "./agent-steering";
 import {
@@ -34,6 +35,7 @@ import {
 import { docCache } from "./doc-cache";
 import { getAgentScanCap } from "../document/index-queue";
 import { ollamaRunningContext, usesResponsesApi } from "../model/capabilities";
+import { finalAnswerWithoutTools } from "../model/final-answer";
 import { ollamaContextWarning, runKeepRecentTokens, runTokenBudget } from "../model/context";
 import { assistantCallOptions, assistantReasoning, promptCacheKeyFor, systemCacheOptions, type StepState } from "../model/policy";
 import { languageModel } from "../model/registry";
@@ -471,7 +473,9 @@ export function createDocAgent() {
       // Facts about the reader's view, never a guess at what the question means: the
       // model decides whether it needs one page or the whole document (v33).
       const viewingPageAttached = !!viewCtx && viewCtx.viewingPage > 0 && opening.pages.includes(viewCtx.viewingPage);
-      runInitialEvidenceAttached = viewingPageAttached || !!region;
+      // A retry goes on from tool results already in the conversation (53.0).
+      const resumes = (rest.prompt as ReadonlyArray<{ role: string }> | undefined)?.at?.(-1)?.role === "tool";
+      runInitialEvidenceAttached = viewingPageAttached || !!region || resumes;
       let viewHint = viewCtx
         ? buildViewContextInstructions(viewCtx, { regionAttached: !!region, viewingPageAttached })
         : "";
@@ -496,7 +500,7 @@ export function createDocAgent() {
           viewHint,
         ) as typeof rest.prompt,
         stopWhen: stopWhenFor(() => runMaxSteps + correctionStepsGranted()),
-        model: languageModel(role),
+        model: wrapLanguageModel({ model: languageModel(role) as LanguageModelV4, middleware: finalAnswerWithoutTools }),
         providerOptions: call.providerOptions,
         // Set again on every step (prepareStep): `auto` thinks less on blind early steps.
         reasoning: call.reasoning,

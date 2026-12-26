@@ -163,10 +163,10 @@ function AppContent() {
       subscribeStoreUnreadable((store) =>
         showToast(
           // The preferences are replaced by the next change, not kept (v47 review).
-          store.file === PREFERENCES_FILE ? t("toast.preferencesUnreadable") : t("toast.storeUnreadable", { file: store.file }),
+          store.damaged && store.file === PREFERENCES_FILE ? t("toast.preferencesUnreadable") : t("toast.storeUnreadable", { file: store.file }),
           "error",
           // The marks and the record keep a last good copy (38.0): one press puts it back and reloads.
-          BACKED_UP_STORES.includes(store.file)
+          store.damaged && BACKED_UP_STORES.includes(store.file)
             ? {
                 label: t("toast.storeRestore"),
                 onClick: () => {
@@ -519,7 +519,11 @@ function AppContent() {
             void s.document.passwordPrompt.unlock(passwordDraft);
           }}
         >
-          <p className="password-unlock-prompt">{t("errors.pdfPasswordPrompt")}</p>
+          <p className="password-unlock-prompt">
+            <strong>{s.document.passwordPrompt.path?.split(/[\\/]/).pop()}</strong>
+            <br />
+            {t("errors.pdfPasswordPrompt")}
+          </p>
           <Input
             ref={passwordInputRef}
             type="password"

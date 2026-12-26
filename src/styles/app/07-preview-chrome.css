@@ -28,6 +28,7 @@
 }
 
 .preview-filename-text {
+  line-height: 1.4; /* a button's 1 cuts the tails off g and y here (53.0) */
   min-width: 0;
   overflow: hidden;
   text-overflow: ellipsis;
@@ -95,6 +96,9 @@
   flex-direction: column;
   gap: var(--space-md);
 }
+
+/* A row's `min-height` lets a flex column squeeze it (53.0): a long document was a list of bare numbers. */
+.thumb-list > * { flex-shrink: 0; }
 
 .thumb-item {
   border: 0;

@@ -148,6 +148,19 @@ describe("local OCR with the native engine (v31)", () => {
     expect(calls.some((c) => c.cmd === "ocr_native_page")).toBe(false);
   });
 
+  it("gives back what was read before without loading the engine, which the first page waited for (53.0)", async () => {
+    await restoreOcr(PATH, ID);
+    await ocrPage(PATH, 3);
+    await flushOcr(PATH);
+    calls.length = 0;
+    available = false;
+    __resetOcrServiceForTests();
+    __resetNativeOcrForTests();
+    configureOcr({ enabled: true });
+    expect((await restoreOcr(PATH, ID)).map((p) => p.page)).toEqual([3]);
+    expect(calls.some((c) => c.cmd === "ocr_native_status")).toBe(false);
+  });
+
   it("reads nothing when the reader turned it off", async () => {
     configureOcr({ enabled: false });
     expect(await ocrPage(PATH, 2)).toBeNull();

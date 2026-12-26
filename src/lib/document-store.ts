@@ -5,6 +5,10 @@ import { migrateStored, preserveNewer, type Migration } from "./store-migrate";
 import { stillThere } from "./file-identity";
 import type { StoreRuntime } from "./json-store";
 
+/** A file that cannot be read is tried again after this long, then half as often each time, down to the second. */
+const READ_AGAIN_MS = 2_000;
+const MAX_READ_AGAIN_MS = 30_000;
+
 /** A flush this build refused on purpose, already reported as a store problem. */
 class HeldBackError extends Error {}
 
@@ -52,6 +56,13 @@ export interface DocumentStoreOptions<Doc, Entry> {
     externalize(docs: Doc[]): Promise<Doc[]>;
     prune(docs: Doc[]): Promise<void>;
   };
+  /** The order entries are held in. */
+  sort?: (entries: Entry[]) => Entry[];
+  /**
+   * A document's stored entries came into memory: when it opened, or later, when a read that had failed
+   * went through (53.0). `earlier` are those that were not in memory before.
+   */
+  onRead?: (path: string, earlier: Entry[]) => void;
   /** Whether a record's original file is still at its path: a copy, not a rename (30.1, v31.2). */
   stillAt?: (path: string) => Promise<boolean>;
 }
@@ -61,6 +72,8 @@ export interface DocumentStore<Doc, Entry> {
   documents(): Promise<Doc[]>;
   /** The entries held in memory for `path`, or null if it is not open. */
   cached(path: string): Entry[] | null;
+  /** Whether what is held for `path` is all of it, not only what was added while its file could not be read (53.0). */
+  complete(path: string): boolean;
   /**
    * Called when a document opens: its unsaved entries when it has any, else
    * null. Reopening also cancels a forget that has not been written yet —
@@ -71,8 +84,12 @@ export interface DocumentStore<Doc, Entry> {
   identify(path: string, identity?: string): void;
   /** The stored document for `path`, re-keyed when its fingerprint moved it. */
   locate(path: string, identity?: string): Promise<Doc | null>;
-  /** Hold entries in memory for a path; nothing is queued for the store. */
-  cache(path: string, entries: Entry[]): void;
+  /**
+   * Bring a document's stored entries into memory with `read`. When that fails they are not taken for
+   * none (53.0): what is added meanwhile is kept but not written, `read` is tried again until it goes
+   * through, and only then are the two put together and saved.
+   */
+  load(path: string, read: () => Promise<Entry[]>): Promise<Entry[]>;
   /** Replace an open document's entries in memory and queue the write. */
   replace(path: string, entries: Entry[]): void;
   /** Forget a closed document now, or after the write of its edits lands. */
@@ -95,11 +112,11 @@ export interface DocumentStore<Doc, Entry> {
  *
  * `locate` carries the merge the two stores also share: a document stored under
  * another path whose fingerprint matches is the same file renamed, and it is
- * re-keyed rather than duplicated. Once the caller holds the entries (`cache`), the
+ * re-keyed rather than duplicated. Once the entries are held (`load`), the
  * old path is emptied in memory and both are marked dirty, so the next flush writes
  * the file where it is now and drops the entry where it was.
  */
-export function createDocumentStore<Doc extends { path: string; identity?: string }, Entry>(
+export function createDocumentStore<Doc extends { path: string; identity?: string }, Entry extends { id: string }>(
   runtime: StoreRuntime<StoreHandle>,
   options: DocumentStoreOptions<Doc, Entry>,
 ): DocumentStore<Doc, Entry> {
@@ -117,6 +134,8 @@ export function createDocumentStore<Doc extends { path: string; identity?: strin
     build,
     sanitize,
     sidecar,
+    sort = (entries) => entries,
+    onRead = () => {},
     stillAt = stillThere,
   } = options;
 
@@ -130,6 +149,13 @@ export function createDocumentStore<Doc extends { path: string; identity?: strin
    * a flush in between (the document being left saves itself) would erase the record (51.0).
    */
   const moves = new Map<string, { from: string; identity: string }>();
+  /** Documents whose content changed since the record was written: the new fingerprint is saved, or a later rename loses them (53.0). */
+  const renewed = new Set<string>();
+  /** Documents whose stored entries are not in memory yet, and how to read them. Never written until they are (53.0). */
+  const unread = new Map<string, () => Promise<Entry[]>>();
+  const reading = new Map<string, () => Promise<Entry[]>>();
+  let readAgainTimer: ReturnType<typeof setTimeout> | null = null;
+  let readAgainMs = READ_AGAIN_MS;
   /** Paths currently being written by an in-flight flush (41.0). */
   const flushing = new Set<string>();
   /** Closed documents whose unsaved copy must outlive a failed write (B6). */
@@ -170,6 +196,54 @@ export function createDocumentStore<Doc extends { path: string; identity?: strin
     if (!forgetAfterFlush.delete(path)) return;
     byPath.delete(path);
     identityByPath.delete(path);
+    unread.delete(path);
+  }
+
+  /** Hold what was read from the store, and queue a write where the stored copy has to follow the file. */
+  function hold(path: string, entries: Entry[]): void {
+    byPath.set(path, entries);
+    const move = moves.get(path);
+    moves.delete(path);
+    if (renewed.delete(path) && entries.length > 0) {
+      dirty.add(path);
+      scheduleFlush();
+    }
+    // Nothing came back for a record that was found: a failed read, not an empty document.
+    if (!move || entries.length === 0) return;
+    if (!identityByPath.has(path)) identityByPath.set(path, move.identity);
+    byPath.set(move.from, []);
+    dirty.add(move.from);
+    dirty.add(path);
+    scheduleFlush();
+  }
+
+  /** Read an unread document's entries and put them with what was added since. Rejects while they cannot be read. */
+  async function readUnread(path: string): Promise<void> {
+    const read = unread.get(path);
+    // Already being read: a flush does not wait for a document that is opening.
+    if (!read || reading.get(path) === read) return;
+    reading.set(path, read);
+    const found = await read().finally(() => {
+      if (reading.get(path) === read) reading.delete(path);
+    });
+    if (!unread.has(path)) return;
+    unread.delete(path);
+    const mine = byPath.get(path) ?? [];
+    const ids = new Set(mine.map((e) => e.id));
+    const earlier = found.filter((e) => !ids.has(e.id));
+    hold(path, sort([...earlier, ...mine]));
+    if (dirty.has(path)) scheduleFlush();
+    onRead(path, earlier);
+  }
+
+  function scheduleReadAgain(): void {
+    if (unread.size === 0) readAgainMs = READ_AGAIN_MS;
+    if (unread.size === 0 || readAgainTimer) return;
+    readAgainTimer = setTimeout(() => {
+      readAgainTimer = null;
+      void store.flush();
+    }, readAgainMs);
+    readAgainMs = Math.min(readAgainMs * 2, MAX_READ_AGAIN_MS);
   }
 
   let retryCount = 0;
@@ -188,6 +262,8 @@ export function createDocumentStore<Doc extends { path: string; identity?: strin
 
     cached: (path) => byPath.get(path) ?? null,
 
+    complete: (path) => byPath.has(path) && !unread.has(path),
+
     reopen(path) {
       forgetAfterFlush.delete(path);
       if ((dirty.has(path) || flushing.has(path)) && byPath.has(path)) return byPath.get(path)!;
@@ -203,7 +279,10 @@ export function createDocumentStore<Doc extends { path: string; identity?: strin
       return runtime.withStoreLock(async () => {
         const docs = await readDocs();
         const found = docs.find((d) => d.path === path);
-        if (found) return found;
+        if (found) {
+          if (identity && found.identity !== identity) renewed.add(path);
+          return found;
+        }
         if (!identity) return null;
         let moved: Doc | undefined;
         for (const d of docs.filter((d) => d.identity === identity)) {
@@ -215,17 +294,24 @@ export function createDocumentStore<Doc extends { path: string; identity?: strin
       });
     },
 
-    cache(path, entries) {
-      byPath.set(path, entries);
-      const move = moves.get(path);
-      moves.delete(path);
-      // Nothing came back for a record that was found: a failed read, not an empty document.
-      if (!move || entries.length === 0) return;
-      if (!identityByPath.has(path)) identityByPath.set(path, move.identity);
-      byPath.set(move.from, []);
-      dirty.add(move.from);
-      dirty.add(path);
-      scheduleFlush();
+    async load(path, read) {
+      try {
+        if (store.complete(path)) {
+          // Held whole already (a reload): a failed read changes nothing, and an edit made during it stands.
+          const found = await read();
+          if (!dirty.has(path) && !flushing.has(path)) {
+            hold(path, found);
+            onRead(path, []);
+          }
+        } else {
+          unread.set(path, read);
+          await readUnread(path);
+        }
+      } catch {
+        if (unread.has(path) && !byPath.has(path)) byPath.set(path, []);
+        scheduleReadAgain();
+      }
+      return byPath.get(path) ?? [];
     },
 
     replace(path, entries) {
@@ -241,17 +327,25 @@ export function createDocumentStore<Doc extends { path: string; identity?: strin
     },
 
     async flush() {
+      if (unread.size > 0) {
+        await Promise.all([...unread.keys()].map((path) => readUnread(path).catch(() => {})));
+        scheduleReadAgain();
+      }
       if (flushTimer) {
         clearTimeout(flushTimer);
         flushTimer = null;
       }
-      if (dirty.size === 0) {
+      const paths = [...dirty].filter((path) => !unread.has(path));
+      // The reader was told the file could not be read; the header says that what was added is not saved.
+      if (paths.length < dirty.size && writeKind) reportWriteFailed(file, writeKind, { toast: false });
+      if (paths.length === 0) {
         await flushInFlight;
         return;
       }
-      const paths = [...dirty];
-      dirty.clear();
-      for (const path of paths) flushing.add(path);
+      for (const path of paths) {
+        dirty.delete(path);
+        flushing.add(path);
+      }
       flushInFlight = runtime
         .withStoreLock(async () => {
           const { docs, newer } = await readStored();
@@ -302,7 +396,7 @@ export function createDocumentStore<Doc extends { path: string; identity?: strin
             if (writeKind) reportWriteFailed(file, writeKind, { toast: false });
           } else {
             retryCount = 0;
-            if (writeKind) reportWriteSucceeded(file);
+            if (writeKind && ![...dirty].some((path) => unread.has(path))) reportWriteSucceeded(file);
           }
         })
         .catch((err) => {
@@ -328,6 +422,12 @@ export function createDocumentStore<Doc extends { path: string; identity?: strin
       retryCount = 0;
       forgetAfterFlush.clear();
       moves.clear();
+      renewed.clear();
+      unread.clear();
+      reading.clear();
+      readAgainMs = READ_AGAIN_MS;
+      if (readAgainTimer) clearTimeout(readAgainTimer);
+      readAgainTimer = null;
       byPath.clear();
       identityByPath.clear();
       dirty.clear();

@@ -1,5 +1,5 @@
 import { Eye, EyeOff } from "lucide-react";
-import { useState } from "react";
+import { useState, type Ref } from "react";
 import { openUrl } from "@tauri-apps/plugin-opener";
 import { useI18n } from "../../i18n";
 import { KIND_PRESETS, type ConnectionKind, type KeyState } from "../../model/types";
@@ -15,6 +15,7 @@ interface KeyFieldProps {
   onEnter?: () => void;
   /** Replaces the label (the setup's second connection names its service). */
   label?: string;
+  inputRef?: Ref<HTMLInputElement>;
 }
 
 /**
@@ -22,7 +23,7 @@ interface KeyFieldProps {
  * service hands out keys on. The key goes to the OS store when the form it is
  * in is saved; the webview never reads a stored one back.
  */
-export function KeyField({ kind, value, onChange, saved = "missing", onEnter, label }: KeyFieldProps) {
+export function KeyField({ kind, value, onChange, saved = "missing", onEnter, label, inputRef }: KeyFieldProps) {
   const { t } = useI18n();
   const [show, setShow] = useState(false);
   const keyURL = KIND_PRESETS[kind].keyURL;
@@ -46,6 +47,7 @@ export function KeyField({ kind, value, onChange, saved = "missing", onEnter, la
       {({ id, "aria-describedby": describedBy }) => (
         <div className="settings-key-row">
           <Input
+            ref={inputRef}
             id={id}
             aria-describedby={describedBy}
             type={show ? "text" : "password"}

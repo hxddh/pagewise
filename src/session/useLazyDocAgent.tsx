@@ -207,6 +207,7 @@ export function useLazyDocAgent(
         progress: snapshot ? snapshot.progress : null,
         busy: snapshot?.busy ?? false,
         isBusy: () => liveAgentRef.current?.run.isBusy() ?? false,
+        isReplacing: () => liveAgentRef.current?.run.isReplacing() ?? false,
         send: async (opts: SendDocumentMessageOptions) => {
           const a = await waitForLiveAgent();
           return a ? a.run.send(opts) : false;
@@ -218,6 +219,10 @@ export function useLazyDocAgent(
         regenerate: async (opts: RegenerateDocumentMessageOptions) => {
           const a = await waitForLiveAgent();
           return a ? a.run.regenerate(opts) : false;
+        },
+        retry: async (opts: RegenerateDocumentMessageOptions) => {
+          const a = await waitForLiveAgent();
+          return a ? a.run.retry(opts) : false;
         },
         stop: () => liveAgentRef.current?.run.stop(),
         steer: (text: string) => liveAgentRef.current?.run.steer(text) ?? false,

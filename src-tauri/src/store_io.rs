@@ -170,17 +170,36 @@ pub(crate) fn write_atomic(path: &Path, bytes: &[u8]) -> std::io::Result<()> {
     crate::fs_atomic::write_atomic_bytes(path, bytes, &TMP_SEQ, 0, false)
 }
 
+/// `marks.json.damaged` names `marks.json`: the copy a restore set aside, which the front end may
+/// read to know that there was one (53.0). Never written by name.
+fn restored_store(name: &str) -> Option<&str> {
+    name.strip_suffix(".damaged")
+        .filter(|store| BACKED_UP.contains(store))
+}
+
+fn read_store(path: &Path) -> std::io::Result<Option<String>> {
+    match std::fs::read_to_string(path) {
+        Ok(text) => Ok(Some(text)),
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(None),
+        // Read, and not text: damaged. Empty text does not parse, which offers its backup;
+        // an error says only that the file could not be read, and may be whole (53.0).
+        Err(e) if e.kind() == std::io::ErrorKind::InvalidData => Ok(Some(String::new())),
+        Err(e) => Err(e),
+    }
+}
+
 /// The text of a store file, `None` when it does not exist.
 ///
 /// A file that exists but cannot be read is an error, never an empty document:
 /// the frontend refuses to write over anything it could not read.
 #[tauri::command]
 pub async fn store_read_cmd(app: AppHandle, name: String) -> Result<Option<String>, String> {
-    let path = store_path(&app, &name)?;
-    tauri::async_runtime::spawn_blocking(move || match std::fs::read_to_string(&path) {
-        Ok(text) => Ok(Some(text)),
-        Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(None),
-        Err(e) => Err(format!("Failed to read {}: {e}", path.display())),
+    let path = match restored_store(&name) {
+        Some(store) => store_path(&app, store)?.with_file_name(&name),
+        None => store_path(&app, &name)?,
+    };
+    tauri::async_runtime::spawn_blocking(move || {
+        read_store(&path).map_err(|e| format!("Failed to read {}: {e}", path.display()))
     })
     .await
     .map_err(|e| format!("Task join failed: {e}"))?
@@ -592,6 +611,34 @@ mod tests {
         }
         assert!(other.exists(), "another conversation's copy is not touched");
         let _ = std::fs::remove_dir_all(dir.parent().unwrap());
+    }
+
+    #[test]
+    fn a_file_that_is_not_text_is_damaged_and_one_that_cannot_be_read_is_an_error() {
+        let dir = std::env::temp_dir().join(format!("pw-read-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let path = dir.join("marks.json");
+        assert_eq!(read_store(&path).unwrap(), None);
+        std::fs::write(&path, [b'{', 0xff, 0xfe]).unwrap();
+        assert_eq!(read_store(&path).unwrap().as_deref(), Some(""));
+        assert!(
+            read_store(&dir).is_err(),
+            "a folder cannot be read as a file"
+        );
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn only_a_backed_up_store_has_a_damaged_copy_to_read() {
+        assert_eq!(
+            restored_store("pagewise-v3-chats.json.damaged"),
+            Some("pagewise-v3-chats.json")
+        );
+        for name in ["marks.json", "../marks.json.damaged", "x.json.damaged"] {
+            assert_eq!(restored_store(name), None, "{name}");
+        }
+        assert!(store_file_name("marks.json.damaged").is_none());
     }
 
     #[test]

@@ -97,9 +97,10 @@ function clampSelectionAnchor(
 function SelectionActions({
   x,
   y,
+  bottom = y,
   panelRef,
   ...rest
-}: { x: number; y: number; panelRef: React.RefObject<HTMLElement | null> } & React.ComponentProps<"div">) {
+}: { x: number; y: number; bottom?: number; panelRef: React.RefObject<HTMLElement | null> } & React.ComponentProps<"div">) {
   const barRef = useRef<HTMLDivElement>(null);
   useLayoutEffect(() => {
     const bar = barRef.current;
@@ -107,7 +108,11 @@ function SelectionActions({
     const { left, top } = clampSelectionAnchor(x, y, panelRef.current);
     bar.style.left = `${left}px`;
     bar.style.top = `${top}px`;
-  }, [x, y, panelRef]);
+    // Its passage scrolled out of sight takes the bar with it (53.0); clamped, it stood at the edge for nothing.
+    const panel = panelRef.current?.getBoundingClientRect();
+    const away = panel && (bottom < panel.top + 40 || y > panel.bottom - 16);
+    bar.style.visibility = away ? "hidden" : "";
+  }, [x, y, bottom, panelRef]);
   return <div ref={barRef} className="float selection-actions" {...rest} />;
 }
 
@@ -200,7 +205,6 @@ function PreviewPaneInner({
     nonce: number;
   } | null>(null);
   const altSeedNonceRef = useRef(0);
-  const [selOffscreen, setSelOffscreen] = useState(false);
   const [pendingRegion, setPendingRegion] = useState<{
     page: number;
     pdfRect: PdfRect;
@@ -514,28 +518,6 @@ function PreviewPaneInner({
 
   useEffect(() => () => clearActiveReaderSelection(doc.path), [doc.path]);
 
-  // Hide the fixed selection toolbar if the reader scrolls the selected text out of view.
-  useEffect(() => {
-    setSelOffscreen(false);
-    if (!askSel) return;
-    const scroller = scrollerRef.current;
-    if (!scroller) return;
-    const onScroll = () => {
-      const sel = window.getSelection();
-      if (!sel || sel.rangeCount === 0 || sel.isCollapsed) {
-        setSelOffscreen(true);
-        return;
-      }
-      const rangeBox = sel.getRangeAt(0).getBoundingClientRect();
-      const panelBox = (panelRef.current ?? scroller).getBoundingClientRect();
-      setSelOffscreen(
-        rangeBox.bottom < panelBox.top + 40 || rangeBox.top > panelBox.bottom - 16,
-      );
-    };
-    scroller.addEventListener("scroll", onScroll, { passive: true });
-    return () => scroller.removeEventListener("scroll", onScroll);
-  }, [askSel]);
-
   const copySelectionCitation = useCallback((target: AskSelection | null = askSel) => {
     if (!target) return;
     const box = target.pageBox;
@@ -587,10 +569,15 @@ function PreviewPaneInner({
         e.preventDefault();
         copySelectionCitation(askSel);
       }
+      // Escape lets the selection go, and its bar (53.0).
+      if (e.key === "Escape" && !document.querySelector("[data-radix-popper-content-wrapper]")) {
+        clearAskSel();
+        window.getSelection()?.removeAllRanges();
+      }
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [askSel, copySelectionCitation]);
+  }, [askSel, clearAskSel, copySelectionCitation]);
 
   // Mark is silent (v34): the highlight is made and the reader keeps reading — no
   // card opens and takes the focus. The note is one step away: click the mark (or
@@ -863,7 +850,7 @@ function PreviewPaneInner({
   // make `PageSlot`'s memo miss, re-reconciling every mounted page and all four
   // of its overlay layers sixty times a second.
   const renderOverlays = useCallback(
-    (slotPage: number) => {
+    (slotPage: number, state?: { textLayerActive: boolean }) => {
       const citationRects =
         citation?.page === slotPage
           ? citation.rects
@@ -944,7 +931,7 @@ function PreviewPaneInner({
           selectedId={selectedFindingId}
           onSelect={(id) => onSelectFinding?.(id)}
         />
-        {doc.kind === "pdf" && <LinkLayer doc={doc} page={slotPage} onOpen={setPendingLink} onJump={handleLinkJump} />}
+        {doc.kind === "pdf" && <LinkLayer doc={doc} page={slotPage} textLayerActive={state?.textLayerActive} onOpen={setPendingLink} onJump={handleLinkJump} />}
         {doc.annotations && doc.annotations.length > 0 && (
           <AnnotationLayer
             path={doc.path}
@@ -1179,7 +1166,11 @@ function PreviewPaneInner({
       pageLabels={doc.pageLabels}
       zoom={viewer.zoom}
       zoomScale={viewer.resolvedScale}
-      onZoomChange={viewer.handleZoomChange}
+      onZoomChange={(next) => {
+        viewer.handleZoomChange(next);
+        // Back to reading (53.0): left on the zoom's button, Space opened its menu again.
+        viewer.focusPreview();
+      }}
       onPageChange={jumpWithHistory}
       onStepPage={turnPage}
       section={currentSection}
@@ -1326,10 +1317,11 @@ function PreviewPaneInner({
           {canvasBody}
         </div>
       </div>
-      {(askButton || markButton) && askSel && !selOffscreen && (
+      {(askButton || markButton) && askSel && (
         <SelectionActions
           x={askSel.x}
           y={askSel.y}
+          bottom={askSel.rect.top + askSel.rect.height}
           panelRef={panelRef}
           title={`${t("commands.copyCitation")} · ${modKey()}\u21e7C`}
           aria-keyshortcuts="Meta+Shift+C Control+Shift+C"

@@ -167,3 +167,33 @@ describe("the page gives way to the margin's answer (45.0)", () => {
     wrap.remove();
   });
 });
+
+describe("a quoted passage waits for the question (53.0)", () => {
+  const QUOTE = "> Title passes on payment\n\n";
+  function ask(draft: string, busy = false) {
+    const onSubmit = vi.fn();
+    const { view } = mount(vi.fn(), vi.fn(), { draft, busy, onSubmit, reply: null, placeholder: "Summarize this page" } as Partial<MarginAskState>);
+    const input = view.container.querySelector("textarea")!;
+    fireEvent.keyDown(input, { key: "Enter" });
+    fireEvent.submit(view.container.querySelector("form")!);
+    return { view, input, onSubmit };
+  }
+
+  it("offers no other question, and sends nothing on its own", () => {
+    const { view, input, onSubmit } = ask(QUOTE);
+    expect(input.placeholder).toBe("agent.placeholderQuote");
+    expect(view.container.querySelector<HTMLButtonElement>(".ask-send")!.disabled).toBe(true);
+    expect(onSubmit).not.toHaveBeenCalled();
+  });
+
+  it("does not redirect a running answer with a passage alone", () => {
+    const { view, onSubmit } = ask(QUOTE, true);
+    expect(onSubmit).not.toHaveBeenCalled();
+    expect(view.queryByText("agent.steer")).toBeNull();
+  });
+
+  it("sends the passage with the question", () => {
+    const { onSubmit } = ask(`${QUOTE}When?`);
+    expect(onSubmit).toHaveBeenLastCalledWith("> Title passes on payment\n\nWhen?");
+  });
+});

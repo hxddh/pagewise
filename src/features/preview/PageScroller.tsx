@@ -29,6 +29,8 @@ const MAX_ZOOM = 4;
 /** Below this, a scroll is treated as reading rather than seeking. */
 const HURRY_PX_PER_TICK = 240;
 const HURRY_IDLE_MS = 160;
+/** Pages kept mounted for a selection that runs over them. */
+const MAX_SELECTED_PAGES = 12;
 /** Pages measured either side of the mounted window, so the layout runs ahead. */
 const MEASURE_MARGIN = 8;
 
@@ -126,7 +128,8 @@ export function PageScroller({
   const [viewportHeight, setViewportHeight] = useState(0);
   const [hurried, setHurried] = useState(false);
   const [pinching, setPinching] = useState(false);
-  const [selectionPage, setSelectionPage] = useState<number | null>(null);
+  // The pages a selection runs over, kept mounted however far the reader scrolls: its words are there.
+  const [selected, setSelected] = useState<{ from: number; to: number } | null>(null);
 
   const nodeRef = useRef<HTMLDivElement | null>(null);
   const columnRef = useRef<HTMLDivElement | null>(null);
@@ -361,15 +364,16 @@ export function PageScroller({
       const node = nodeRef.current;
       const sel = window.getSelection();
       if (!node || !sel || sel.isCollapsed || !sel.anchorNode || !node.contains(sel.anchorNode)) {
-        setSelectionPage((prev) => (prev === null ? prev : null));
+        setSelected(null);
         return;
       }
-      const el =
-        sel.anchorNode instanceof Element ? sel.anchorNode : sel.anchorNode.parentElement;
-      const slot = el?.closest<HTMLElement>(".pdf-page-slot[data-page]");
-      const p = slot ? Number(slot.dataset.page) : NaN;
-      const next = Number.isInteger(p) && p >= 1 ? p : null;
-      setSelectionPage((prev) => (prev === next ? prev : next));
+      const pageOf = (n: Node | null) =>
+        Number((n instanceof Element ? n : n?.parentElement)?.closest<HTMLElement>(".pdf-page-slot[data-page]")?.dataset.page);
+      const anchor = pageOf(sel.anchorNode);
+      const focus = pageOf(sel.focusNode) || anchor;
+      if (!anchor) return setSelected(null);
+      const [from, to] = [Math.min(anchor, focus), Math.max(anchor, focus)];
+      setSelected((prev) => (prev?.from === from && prev.to === to ? prev : { from, to }));
     };
     document.addEventListener("selectionchange", onSelection);
     return () => document.removeEventListener("selectionchange", onSelection);
@@ -400,6 +404,23 @@ export function PageScroller({
     const prev = relayoutRef.current;
     relayoutRef.current = { layout, scale, page, zoom };
     if (!node) return;
+    // A whole-page view shows whole pages (53.0): chosen from the middle of a page it stood across two, and a
+    // step onto a page of another size left the view where it was. It starts at the page the reader is on.
+    const whole = zoom === "fit-page" || zoom === "two-page";
+    const steppedTo =
+      prev.scale !== scale &&
+      prev.zoom === zoom &&
+      prev.page !== page &&
+      currentPageAtScroll(prev.layout, node.scrollTop, node.clientHeight, page) !== page;
+    if (whole && (prev.zoom !== zoom || steppedTo)) {
+      selfScrollRef.current = true;
+      node.scrollTop = offsetForPage(layout, page);
+      setScrollTop(node.scrollTop);
+      requestAnimationFrame(() => {
+        selfScrollRef.current = false;
+      });
+      return;
+    }
     if (prev.scale !== scale) {
       const pointer = pinchAnchorRef.current;
       pinchAnchorRef.current = null;
@@ -590,13 +611,11 @@ export function PageScroller({
   );
 
   const mountedPages: number[] = [];
-  if (selectionPage !== null && selectionPage >= 1 && selectionPage < first && selectionPage <= pageCount) {
-    mountedPages.push(selectionPage);
-  }
+  // The far end is let go past this many: a selection over a whole book must not hold the book.
+  const heldTo = selected ? Math.min(selected.to, selected.from + MAX_SELECTED_PAGES - 1, pageCount) : 0;
+  for (let p = selected?.from ?? 1; p <= heldTo && p < first; p++) mountedPages.push(p);
   for (let p = first; p <= last; p++) mountedPages.push(p);
-  if (selectionPage !== null && selectionPage > last && selectionPage <= pageCount) {
-    mountedPages.push(selectionPage);
-  }
+  for (let p = Math.max(selected?.from ?? 1, last + 1); p <= heldTo; p++) mountedPages.push(p);
 
   const slots: React.ReactNode[] = [];
   const gutters: React.ReactNode[] = [];

@@ -9,7 +9,7 @@ import { beginAgentMessage, rollbackAgentMessage, type AgentMessageContext } fro
 import { clearRunReaderSelection, setRunReaderSelection } from "../lib/active-selection";
 import type { createDocAgent } from "../lib/agent";
 import { liveActivity } from "../lib/tool-steps-summary";
-import { formatAgentError } from "../lib/llm-errors";
+import { formatAgentError, isRefusedRequest } from "../lib/llm-errors";
 import {
   extractUserText,
   findLastMessage,
@@ -21,6 +21,7 @@ import { getPageWiseMetadata, type AskedAt, type PageWiseUIMessage } from "../li
 import { PagewiseChatTransport } from "../lib/pagewise-chat-transport";
 import { clearAgentRunAbortSignal, consumeRunTimedOut } from "../lib/agent-abort";
 import {
+  resumableAnswer,
   pruneToolOutputsForHistory,
   sanitizeDanglingToolParts,
 } from "../lib/prune-chat-history";
@@ -71,9 +72,13 @@ export interface DocAgent {
     busy: boolean;
     /** The same, as of now: for a handler or a wait. */
     isBusy: () => boolean;
+    /** Whether a question is being asked again, its old answer and the turns after it out of the transcript (53.0). */
+    isReplacing: () => boolean;
     send: (opts: SendDocumentMessageOptions) => Promise<boolean>;
     edit: (messageId: string, opts: SendDocumentMessageOptions) => Promise<boolean>;
     regenerate: (opts: RegenerateDocumentMessageOptions) => Promise<boolean>;
+    /** After a failure: goes on from what the failed answer had read, or asks again when it had read nothing. */
+    retry: (opts: RegenerateDocumentMessageOptions) => Promise<boolean>;
     stop: () => void;
     steer: (text: string) => boolean;
     waitForIdle: () => Promise<boolean>;
@@ -199,7 +204,11 @@ export function useDocAgent(chatId: string | null = null) {
   pruneChatIdRef.current = resolvedChatId;
   const pendingSendErrorRef = useRef<Error | undefined>(undefined);
   const timedOutRef = useRef(false);
+  const stoppedRef = useRef(false);
+  const replacingRef = useRef(false);
   const putBackAtRef = useRef(0);
+  /** The last answer when a question was sent: Retry goes on from a later one, and asks afresh over this one. */
+  const answerBeforeRef = useRef<string | undefined>(undefined);
 
   /** The answer that finished and has not had its second reading (50.0), and the document it is about. */
   const toReadAgainRef = useRef<string | null>(null);
@@ -228,6 +237,7 @@ export function useDocAgent(chatId: string | null = null) {
       // A deadline aborts inside the run: the stream then closes normally, so `isAbort` is false (v31.4).
       const timedOut = consumeRunTimedOut();
       timedOutRef.current = timedOut;
+      stoppedRef.current = isAbort;
       if (timedOut) setSendError(Object.assign(new Error(tRef.current("agent.timedOut")), { i18nKey: "agent.timedOut" }));
       // The run's own citation corrections, moved onto the sentences they correct
       // (38.0) — when the reader stopped it, a deadline, an error or the token limit did too (39.0, 48.0), with a
@@ -336,6 +346,8 @@ export function useDocAgent(chatId: string | null = null) {
     prevStatusRef.current = chat.status;
 
     if (wasBusy && (chat.status === "ready" || chat.status === "error")) {
+      // What a failed run had read stays whole until the next question: Retry goes on from it (53.0).
+      if (chat.status === "error" || timedOutRef.current) return;
       const prunedPreview = pruneToolOutputsForHistory(messagesRef.current);
       if (prunedPreview === messagesRef.current) {
         setHistorySettling((prev) => (prev ? false : prev));
@@ -387,7 +399,7 @@ export function useDocAgent(chatId: string | null = null) {
     chat.clearError();
   }, [chat.clearError]);
 
-  const prepareForAgentSend = useCallback(async (): Promise<boolean> => {
+  const prepareForAgentSend = useCallback(async (resumed?: PageWiseUIMessage): Promise<boolean> => {
     const sendGen = sendGenRef.current;
     const agentGen = agentGenRef.current;
     const chatIdAtStart = resolvedChatId;
@@ -428,7 +440,9 @@ export function useDocAgent(chatId: string | null = null) {
           // added by sendMessage() — so keepLastUser=false.
           stripStaleScreenshotParts(
             stripUserFileParts(
-              sanitizeDanglingToolParts(pruneToolOutputsForHistory(prev)),
+              sanitizeDanglingToolParts(
+                resumed ? [...pruneToolOutputsForHistory(prev.slice(0, -1)), resumed] : pruneToolOutputsForHistory(prev),
+              ),
               assistant?.capabilities.vision === true,
             ),
             false,
@@ -447,8 +461,9 @@ export function useDocAgent(chatId: string | null = null) {
 
   /**
    * A question asked again takes the answer it had, and every turn after it, out of the
-   * transcript before anything has come in their place. When the new run fails, or is stopped
-   * before its first word, they are put back (51.0). Returns whether they were.
+   * transcript before anything has come in their place. Only a whole new answer takes that place:
+   * when the run fails (51.0), or is stopped, even after some words (53.0), they are put back.
+   * Returns whether they were.
    */
   const putBack = useCallback(
     (before: PageWiseUIMessage[], failed: boolean): boolean => {
@@ -477,6 +492,8 @@ export function useDocAgent(chatId: string | null = null) {
       sendGen: number,
       /** The transcript before a question asked again; a new question has nothing to lose. */
       before?: PageWiseUIMessage[],
+      /** The failed answer to go on from, in place of asking (53.0). */
+      failedAnswer?: PageWiseUIMessage,
     ): Promise<boolean> => {
       const ctx: AgentMessageContext = {
         path: opts.path,
@@ -486,7 +503,7 @@ export function useDocAgent(chatId: string | null = null) {
         userText: text,
       };
       // Asked again: about the words it was first asked about, unless others are selected now (52.0).
-      const askedFirst = messageId ? getPageWiseMetadata((before ?? []).find((m) => m.id === messageId) ?? ({} as PageWiseUIMessage))?.asked : undefined;
+      const askedFirst = messageId ? getPageWiseMetadata((before ?? messagesRef.current).find((m) => m.id === messageId) ?? ({} as PageWiseUIMessage))?.asked : undefined;
       pendingSendContextRef.current = ctx;
       // A new question goes first: a local model answers one request at a time.
       readAgainAbortRef.current?.abort();
@@ -508,30 +525,48 @@ export function useDocAgent(chatId: string | null = null) {
         clearSendError();
         handedToChatRef.current = true;
         timedOutRef.current = false;
+        streamErrorRef.current = null;
+        stoppedRef.current = false;
+        replacingRef.current = before !== undefined;
         opts.onAsked?.();
         // `sendMessage` reports a failure through the chat's error, not by throwing.
-        await chat.sendMessage({ text, messageId, metadata: { asked } });
+        await (failedAnswer ? chat.sendMessage() : chat.sendMessage({ text, messageId, metadata: { asked } }));
         const failed = readSendError();
         if (failed) throw failed;
-        return !(before && putBack(before, timedOutRef.current));
+        return !(before && putBack(before, timedOutRef.current || stoppedRef.current));
       } catch (e) {
         if (before && handedToChatRef.current) putBack(before, true);
+        // Failed again before it got any further: the words it had written come back.
+        const kept = failedAnswer && resumableAnswer(failedAnswer);
+        if (kept) {
+          // The request itself refused, for its length say: sent again, it would be refused again.
+          if (isRefusedRequest(streamErrorRef.current?.raw)) answerBeforeRef.current = kept.id;
+          chat.setMessages((prev) =>
+            prev.map((m) => (m.id === kept.id && m.parts.length <= kept.parts.length ? failedAnswer : m)),
+          );
+        }
         rollbackAgentMessage(ctx);
         const err = e instanceof Error ? e : new Error(String(e));
         setSendError(err);
         return false;
       } finally {
         handedToChatRef.current = false;
+        replacingRef.current = false;
       }
     },
-    [chat.sendMessage, readSendError, clearSendError, putBack],
+    [chat.sendMessage, chat.setMessages, readSendError, clearSendError, putBack],
   );
+
+  const noteAnswerBefore = useCallback(() => {
+    answerBeforeRef.current = findLastMessage(messagesRef.current, (m) => m.role === "assistant")?.id;
+  }, []);
 
   const dispatchDocumentMessage = useCallback(
     async (opts: SendDocumentMessageOptions, messageId?: string): Promise<boolean> => {
       if (isAgentBusyRef.current()) return false;
 
       const before = messageId ? messagesRef.current : undefined;
+      noteAnswerBefore();
       const sendGen = sendGenRef.current;
       sendingRef.current = true;
       setSendPhase(true);
@@ -547,7 +582,7 @@ export function useDocAgent(chatId: string | null = null) {
         }
       }
     },
-    [prepareForAgentSend, runAgentSend],
+    [prepareForAgentSend, runAgentSend, noteAnswerBefore],
   );
 
   const sendDocumentMessage = useCallback(
@@ -577,6 +612,7 @@ export function useDocAgent(chatId: string | null = null) {
       // The page it was asked on, not the one read since: "this page" is that one (52.0).
       const sendOpts: SendDocumentMessageOptions = { ...opts, viewingPage: getPageWiseMetadata(lastUser)?.asked?.page ?? opts.viewingPage, text };
       const before = messagesRef.current;
+      noteAnswerBefore();
 
       const sendGen = sendGenRef.current;
       sendingRef.current = true;
@@ -609,7 +645,35 @@ export function useDocAgent(chatId: string | null = null) {
         }
       }
     },
-    [chat.status, prepareForAgentSend, runAgentSend, clearSendError, chat.setMessages],
+    [chat.status, prepareForAgentSend, runAgentSend, clearSendError, chat.setMessages, noteAnswerBefore],
+  );
+
+  // Retry after a failure asked the question afresh: ten pages read, and paid for, were read again (53.0).
+  const retryDocumentMessage = useCallback(
+    async (opts: RegenerateDocumentMessageOptions): Promise<boolean> => {
+      if (isAgentBusyRef.current()) return false;
+      const failed = messagesRef.current.at(-1);
+      const resumed = failed && failed.id !== answerBeforeRef.current ? resumableAnswer(failed) : null;
+      const question = findLastMessage(messagesRef.current, (m) => m.role === "user");
+      if (!failed || !resumed || !question) return regenerateDocumentMessage(opts);
+      const text = extractUserText(question);
+      const sendOpts = { ...opts, viewingPage: getPageWiseMetadata(question)?.asked?.page ?? opts.viewingPage, text };
+      const sendGen = sendGenRef.current;
+      sendingRef.current = true;
+      setSendPhase(true);
+      try {
+        if (!(await prepareForAgentSend(resumed))) return false;
+        if (sendGen !== sendGenRef.current) return false;
+        return await runAgentSend(sendOpts, text, question.id, sendGen, undefined, failed);
+      } finally {
+        if (sendGen === sendGenRef.current) {
+          sendingRef.current = false;
+          setSendPhase(false);
+          pendingSendContextRef.current = null;
+        }
+      }
+    },
+    [prepareForAgentSend, regenerateDocumentMessage, runAgentSend],
   );
 
   const clearChat = useCallback(() => {
@@ -685,9 +749,11 @@ export function useDocAgent(chatId: string | null = null) {
         progress,
         busy,
         isBusy: () => isAgentBusyRef.current(),
+        isReplacing: () => replacingRef.current,
         send: sendDocumentMessage,
         edit: editUserMessage,
         regenerate: regenerateDocumentMessage,
+        retry: retryDocumentMessage,
         stop: stopAll,
         steer: steerRun,
         waitForIdle: waitForStreamIdleFn,
@@ -735,6 +801,7 @@ export function useDocAgent(chatId: string | null = null) {
       sendDocumentMessage,
       editUserMessage,
       regenerateDocumentMessage,
+      retryDocumentMessage,
       progress,
       historySettling,
       resolvedChatId,

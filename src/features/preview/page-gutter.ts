@@ -61,6 +61,8 @@ export interface GutterEntry {
   reason?: SentenceReason;
   /** Answers: for a `mismatch`, the numbers the passage does not state. */
   unstated?: string[];
+  /** Answers: the clause the state is about, which the card shows instead of the sentence's start (53.0). */
+  clause?: string;
   /** Answers: the markers behind the sentence, for the title and the anchor. */
   citations?: Citation[];
 }
@@ -80,11 +82,18 @@ export const MAX_MARGIN_ENTRIES = 12;
  * of the page's height (20.0).
  *
  * Every entry belongs beside the passage it is about; two about the same
- * paragraph would be drawn on top of each other. One step is about a three-line
- * card at a page height of ~1,000px — the height a card is allowed to grow to
- * (`max-height` in the stylesheet).
+ * paragraph would be drawn on top of each other. On a page of ~1,250px that is a
+ * whole card; on a shorter one a card takes more of the page (53.0).
  */
 export const COLUMN_MIN_STEP = 0.06;
+
+/** A card's height with `lines` lines of its passage, and its state under them, in pixels. */
+const cardPx = (lines: number) => 22 + 18 * lines;
+
+/** How many lines of its passage each card shows: three, or fewer where a short page is crowded (53.0). */
+export function cardLines(count: number, pageHeight: number): number {
+  return [3, 2].find((lines) => count * cardPx(lines) <= pageHeight) ?? 1;
+}
 
 /**
  * Lowest top edge a margin card may sit at, as a fraction of the page's height,
@@ -102,12 +111,11 @@ export const COLUMN_MAX_TOP = 0.9;
  * card past `COLUMN_MAX_TOP`, an upward pass pulls the bottom group up just
  * enough to keep every card inside the page's height.
  */
-export function columnTops(tops: ReadonlyArray<number | undefined>): number[] {
+export function columnTops(tops: ReadonlyArray<number | undefined>, pageHeight = Infinity): number[] {
   if (tops.length === 0) return [];
-  const step =
-    tops.length > 1
-      ? Math.min(COLUMN_MIN_STEP, COLUMN_MAX_TOP / (tops.length - 1))
-      : COLUMN_MIN_STEP;
+  const card = Math.min(COLUMN_MAX_TOP, cardPx(cardLines(tops.length, pageHeight)) / pageHeight);
+  const lowest = Math.min(COLUMN_MAX_TOP, 1 - card);
+  const step = Math.min(Math.max(COLUMN_MIN_STEP, card), lowest / Math.max(1, tops.length - 1));
   const order = tops
     .map((top, i) => ({ i, top: top ?? 0 }))
     .sort((a, b) => a.top - b.top || a.i - b.i);
@@ -118,7 +126,7 @@ export function columnTops(tops: ReadonlyArray<number | undefined>): number[] {
     out[i] = placed;
     floor = placed + step;
   }
-  let ceiling = COLUMN_MAX_TOP;
+  let ceiling = lowest;
   for (let k = order.length - 1; k >= 0; k -= 1) {
     const { i } = order[k]!;
     if (out[i]! > ceiling) {
@@ -233,6 +241,7 @@ export function columnEntries(
       state: note.state,
       reason: note.reason,
       ...(note.unstated ? { unstated: note.unstated } : {}),
+      ...(note.clause ? { clause: note.clause } : {}),
       citations: note.citations,
     });
   }

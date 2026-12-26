@@ -2,7 +2,7 @@ import { Fragment, memo, useEffect, useLayoutEffect, useMemo, useRef, useState }
 import { useI18n } from "../../i18n";
 import { useOptionalToast } from "../../hooks/useToast";
 import type { AnswerNote, PageCitation } from "../../lib/page-citations";
-import { columnEntries, columnTops, cardExcerpt, gutterEntries, type GutterEntry } from "./page-gutter";
+import { cardLines, columnEntries, columnTops, cardExcerpt, gutterEntries, type GutterEntry } from "./page-gutter";
 import {
   getMarks,
   MAX_NOTE_TEXT,
@@ -119,11 +119,6 @@ async function anchorFor(
     }
   }
   return undefined;
-}
-
-interface ColumnPlacement {
-  tops: number[];
-  anchors: Array<number | undefined>;
 }
 
 /** The strip's entries as of the marks/findings `revision` (not read: a dependency for the compiler). */
@@ -327,24 +322,25 @@ export const PageGutter = memo(function PageGutter({
     setExpandedFindingId(null);
   }, [column, path, page]);
 
-  const [placement, setPlacement] = useState<ColumnPlacement>({ tops: [], anchors: [] });
+  /** Where on the page each entry's passage is, as a fraction of its height. */
+  const [anchors, setAnchors] = useState<ReadonlyArray<number | undefined>>([]);
   useEffect(() => {
     if (!column || entries.length === 0) {
-      setPlacement({ tops: [], anchors: [] });
+      setAnchors([]);
       return;
     }
     let cancelled = false;
     void (async () => {
       try {
         const geometry = await getPageGeometry(path, page);
-        const anchors: Array<number | undefined> = [];
+        const found: Array<number | undefined> = [];
         for (const entry of entries) {
-          anchors.push(await anchorFor(path, page, entry, geometry, totalPages));
+          found.push(await anchorFor(path, page, entry, geometry, totalPages));
           if (cancelled) return;
         }
-        if (!cancelled) setPlacement({ tops: columnTops(anchors), anchors });
+        if (!cancelled) setAnchors(found);
       } catch {
-        if (!cancelled) setPlacement({ tops: [], anchors: [] });
+        if (!cancelled) setAnchors([]);
       }
     })();
     return () => {
@@ -520,6 +516,9 @@ export const PageGutter = memo(function PageGutter({
     : null;
   const expandedQuote = expandedEntry?.citations?.find((c) => c.quote)?.quote ?? null;
 
+  const tops = columnTops(anchors, box.height);
+  const lines = cardLines(entries.length, box.height);
+
   return (
     <div
       ref={gutterRef}
@@ -542,7 +541,7 @@ export const PageGutter = memo(function PageGutter({
               numbers: (entry.unstated ?? []).join(listSep),
             })}`
           : note(entry);
-        const top = placement.tops[i] ?? 0;
+        const top = tops[i] ?? 0;
         const ink = `gutter-note-${entry.kind}${reason ? ` gutter-note-${level}` : ""}`;
         return (
           <Fragment key={`${entry.kind}-${entry.id}-${i}`}>
@@ -570,7 +569,7 @@ export const PageGutter = memo(function PageGutter({
               onMouseLeave={clearHovered}
               onClick={(e) => activate(entry, i, e.currentTarget)}
             >
-              <span className="gutter-note-text">{cardExcerpt(entry.text)}</span>
+              <span className="gutter-note-text" style={lines < 3 ? { WebkitLineClamp: lines } : undefined}>{cardExcerpt(entry.clause || entry.text)}</span>
               {entry.state && (
                 <span className="gutter-note-state">{t(stateKey(entry.state, reason))}</span>
               )}

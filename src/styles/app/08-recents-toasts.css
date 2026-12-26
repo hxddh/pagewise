@@ -70,6 +70,11 @@
   max-width: min(360px, calc(100vw - 32px));
 }
 
+/* Over the ask bar, not on it, where the window is too narrow for them side by side (53.0). */
+@media (max-width: 1290px) {
+  body:has(.margin-ask-stack) .toast-viewport { bottom: 72px; }
+}
+
 /* Light theme tokens live in tokens.css — one source, not two. */
 
 /* Sidebar actions */

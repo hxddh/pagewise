@@ -4,6 +4,44 @@ All notable changes to PageWise are documented here. Version numbers follow [Sem
 
 Each round of work takes a new major number: v23 is 23.0.0. The v22 round was the exception — it shipped as 21.1.0–21.1.2 — so there is no 22.0.0 (`docs/RELEASE.md`, "When to release").
 
+## [53.0.0] - 2026-12-25
+
+The v53 round: nothing you made is lost when a file cannot be read or saved, pages come sooner, and the assistant finishes what it began.
+
+### Reading
+- **The strip of pages shows its pages.** In a long document it had become a list of bare numbers.
+- **The words you drag over are the words you get.** With PageWise in Chinese, a selection in English text ran up to a fifth past them.
+- A selection stays through Page Down, a pinch and a zoom. Its bar leaves with the passage when you scroll on, and Escape lets both go.
+- Where whole pages are shown, each step is a whole page, and choosing that view starts at the page you are on.
+- ↑ and ↓ scroll from the moment a document opens, wherever the focus is.
+- A quoted passage waits for your question: the suggestion under it is about the passage, and Send needs your words.
+- Opening a document no longer says so over the ask bar.
+- The margin note on a sentence with several citations shows the clause that failed the check, not the start of the sentence.
+- Margin notes about one paragraph no longer print over each other in a small window.
+- Smaller things: letters in the header keep their tails, a long answer fades instead of ending in half a line, "Section 5" written in the text is underlined where it stands, the blue frame round the page is only for the keyboard, and a password prompt names its file.
+
+### Nothing lost
+- **A file that cannot be read is no longer taken for an empty one.** When another program holds PageWise's file of marks, conclusions, conversations or model settings, PageWise says so, tries again until it can read it, and adds what you made meanwhile. Before, the next save could replace what was there.
+- Closing the window while a save is taking long asks first. It closed after three seconds, saved or not.
+- Stopping an answer you asked for again, or whose question you edited, brings back the answer you had and every turn after it.
+- A question is saved when you send it, and its answer at least every five seconds while it is written.
+- A document changed in place and renamed later keeps its marks, conclusions and conversation.
+- Conversations begun after the last backup are kept when the list of conversations is put back from it.
+- Undo no longer takes away marks that came in from someone else's copy.
+- A file only copied or touched no longer makes the record look out of date, and a checklist goes on where it was.
+
+### Assistant
+- **An answer at the end, not an error.** A model that asks for one more page when it was told to answer is asked for its answer once more.
+- Retry after a dropped connection goes on from the pages already read. It read them all again.
+- Models with a 16k window: the pages and the room for the answer are fitted to it. Some requests were longer than the window, and were refused.
+
+### Start
+- The first page no longer waits for the text-recognition engine to load. The engine loads when a page needs reading. On the Windows test machine the first page came after 0.89 s instead of 1.15 s.
+
+### Behind the scenes
+- **macOS now has one download, the `.dmg`.** The `.app.tar.gz` beside it is gone.
+- The check of the installed app opens the document a second time on Windows too: the first time after installing is mostly Windows preparing its web view.
+
 ## [52.0.0] - 2026-12-25
 
 The v52 round: the page behaves like paper, nothing you made is lost, and the assistant keeps the thread.

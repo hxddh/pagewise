@@ -154,6 +154,18 @@ jobs:
           if ($app.HasExited) { throw "the app is no longer running" }
           node scripts/installed-app.mjs check shots/document.png
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          # Closed, and opened again (53.0): the first launch after installing is Windows
+          # preparing its webview, and says little of how fast the app opens after that.
+          [void]$app.CloseMainWindow()
+          if (-not $app.WaitForExit(15000)) { throw "the app did not close" }
+          Start-Sleep 3
+          node scripts/installed-app.mjs start $env:PAGEWISE_TIMES
+          $app = Start-Process $exe -ArgumentList "`"$PWD\fixture.pdf`"" -PassThru
+          foreach ($i in 1..45) {
+            Start-Sleep 1
+            if (@(Select-String -Path $env:PAGEWISE_TIMES -Pattern "^page ").Count -ge 2) { break }
+          }
+          if ($app.HasExited) { throw "the app is no longer running" }
           node scripts/installed-app.mjs times $env:PAGEWISE_TIMES
 
       - name: Keep the screenshots

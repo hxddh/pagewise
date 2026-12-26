@@ -114,6 +114,16 @@ describe("prepareHistoryForModel", () => {
     expect(size(128_000)).toBeGreaterThan(20_000);
     expect(size(16_384)).toBeLessThan(2_000);
   });
+
+  it("keeps whole what a failed answer had read when a retry goes on from it (Codex on #268)", () => {
+    const read = (id: string, word: string) => ({ type: "tool-read", toolCallId: id, state: "output-available", input: { pages: "1" }, output: { pages: [{ page: 1, text: `${word} `.repeat(6_000) }] } });
+    const messages = [user("q1"), { ...assistant("a1"), parts: [read("c1", "earlier"), { type: "text", text: "a1" }] }, user("q2"), { ...assistant("a2"), parts: [read("c2", "resumed")] }] as unknown as UIMessage[];
+    const out = prepareHistoryForModel(messages, 32_768);
+    expect(out.map((m) => m.role)).toEqual(["user", "assistant", "user", "assistant"]);
+    expect(out.at(-1)).toBe(messages.at(-1));
+    // An earlier answer's pages still give way.
+    expect(JSON.stringify(out[1]).length).toBeLessThan(2_000);
+  });
 });
 
 describe("stripReasoningParts on a reply that was only thinking", () => {

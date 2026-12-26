@@ -26,7 +26,7 @@ import { __resetEvidenceRoundtripForTests, evidenceSettled, restoreEvidence, sta
 import { readableAnnotations } from "./pdf-annotations";
 import { docCache } from "./doc-cache";
 import { FINDING_RGB, MARK_RGB } from "./evidence-colors";
-import { __resetMarkStoreForTests, addMark, flushMarks, getMarks, loadMarks, removeMark } from "./mark-store";
+import { __resetMarkStoreForTests, addMark, flushMarks, getMarks, loadMarks, removeMark, redoMarkChange, undoMarkChange } from "./mark-store";
 import { __resetFindingStoreForTests, addFinding, loadFindings } from "./finding-store";
 import { useMemoryStoreBackend } from "./store-testkit";
 
@@ -125,6 +125,29 @@ describe("an exported PDF with evidence, opened again (v32)", () => {
     expect(await restoreEvidence(PATH)).toBe(2);
   });
 
+  it.each(["marks.json", "findings.json"])("restores when a %s that could not be read at opening is read later (Codex on #268)", async (file) => {
+    const { __setStoreBackendForTests } = await import("./atomic-store");
+    const { createMemoryStoreBackend } = await import("./store-testkit");
+    const { flushFindings } = await import("./finding-store");
+    const disk = createMemoryStoreBackend();
+    const read = disk.read;
+    let held = true;
+    disk.read = async (name) => {
+      if (held && name === file) throw new Error("os error 32");
+      return read(name);
+    };
+    __setStoreBackendForTests(disk);
+    openExport();
+    await loadMarks(PATH, "sha:copy", "s1");
+    await loadFindings(PATH, "sha:copy");
+    expect(await restoreEvidence(PATH)).toBe(0);
+    held = false;
+    await flushMarks();
+    await flushFindings();
+    await vi.waitFor(() => expect(getMarks(PATH)).toHaveLength(2));
+    __setStoreBackendForTests(store);
+  });
+
   it("restores beside findings the document already has, and not a finding twice (52.0)", async () => {
     openExport();
     await loadMarks(PATH, "sha:copy", "s1");
@@ -152,6 +175,22 @@ describe("an exported PDF with evidence, opened again (v32)", () => {
     docCache.set({ ...docCache.get(PATH)!, evidence: readableAnnotations(raw, 3, { includePageWise: true }) });
     expect(await restoreEvidence(PATH)).toBe(2);
     expect(getMarks(PATH).map((m) => m.note)).toEqual(["Notice is by courier. Check the recipient address", "Notice is by courier.\n\nWording found on page 3 by PageWise"]);
+  });
+});
+
+describe("Undo and what an export brought in (53.0)", () => {
+  it("takes back the reader's own highlight, not the marks that came in after it", async () => {
+    openExport();
+    await loadMarks(PATH, "sha:copy", "s1");
+    await loadFindings(PATH, "sha:copy");
+    addMark(PATH, { page: 1, rects: [{ x: 1, y: 1, width: 5, height: 5 }], text: "mine", stamp: "s1" });
+    const n = await restoreEvidence(PATH);
+    expect(n).toBeGreaterThan(0);
+    undoMarkChange(PATH);
+    expect(getMarks(PATH)).toHaveLength(n);
+    expect(getMarks(PATH).some((m) => m.text === "mine")).toBe(false);
+    redoMarkChange(PATH);
+    expect(getMarks(PATH)).toHaveLength(n + 1);
   });
 });
 

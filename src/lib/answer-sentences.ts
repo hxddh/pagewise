@@ -117,6 +117,11 @@ export interface SentenceRow {
    */
   unstated?: string[];
   /**
+   * The words the deciding marker stands behind, when other markers share the
+   * sentence (53.0): what the answer underlines and the margin's card shows.
+   */
+  clause?: string;
+  /**
    * For a sentence with no marker: whether every number it states is stated in
    * the text the answer's located citations rest on. Always false otherwise.
    */
@@ -236,6 +241,11 @@ function words(raw: string): string {
     if (next === text) return text;
     text = next;
   }
+}
+
+/** A clause on its own: without the comma or "and" that joined it to the one before. */
+function clauseWords(claim: string): string {
+  return words(claim).replace(/^[\s,;:，；、]+/, "").replace(/^(?:and|but|while)\s+/i, "");
 }
 
 /**
@@ -431,7 +441,7 @@ export function sentenceStates(path: string, markdown: string, asOf?: unknown): 
       };
     }
     const levels: TrustLevel[] = [];
-    let worst: { reason: SentenceReason; level: TrustLevel; unstated?: string[] } | null = null;
+    let worst: { reason: SentenceReason; level: TrustLevel; claim: string; unstated?: string[] } | null = null;
     let checking = false;
     for (const c of sentence.citations) {
       const claim = claimBefore(markdown, c.index);
@@ -447,7 +457,7 @@ export function sentenceStates(path: string, markdown: string, asOf?: unknown): 
       const level = citationLevel(reason);
       levels.push(level);
       if (!worst || SEVERITY[level] > SEVERITY[worst.level]) {
-        worst = { reason, level, unstated: check?.unstated };
+        worst = { reason, level, claim, unstated: check?.unstated };
       }
     }
     return {
@@ -455,6 +465,7 @@ export function sentenceStates(path: string, markdown: string, asOf?: unknown): 
       state: sentenceState(levels, checking),
       reason: worst!.reason,
       ...(worst!.unstated ? { unstated: worst!.unstated } : {}),
+      ...(sentence.citations.length > 1 && !sentence.row ? { clause: clauseWords(worst!.claim) } : {}),
       numbersInEvidence: false,
     };
   });

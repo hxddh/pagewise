@@ -92,3 +92,20 @@ describe("Composer", () => {
     expect(localStorage.getItem("pagewise.hint.composer")).toBe("1");
   });
 });
+
+describe("a quoted passage waits for the question (53.0)", () => {
+  it("sends nothing on its own, idle or while an answer runs", async () => {
+    const draft = "> Title passes on payment\n\n";
+    const { view, textarea, onSend } = setup({ draft });
+    expect(textarea.placeholder).toBe("agent.placeholderQuote");
+    expect(view.container.querySelector<HTMLButtonElement>(".ask-send")!.disabled).toBe(true);
+    pressEnter(textarea);
+    view.unmount();
+    const running = setup({ draft, busy: true, agentBusy: true });
+    expect(running.view.container.querySelector(".ask-send")!.getAttribute("aria-label")).toBe("agent.stop");
+    pressEnter(running.textarea);
+    await Promise.resolve();
+    expect(onSend).not.toHaveBeenCalled();
+    expect(running.onSend).not.toHaveBeenCalled();
+  });
+});

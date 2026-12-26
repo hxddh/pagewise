@@ -189,6 +189,18 @@ describe("PageGutter", () => {
   });
 });
 
+describe("a doubted sentence's card (53.0)", () => {
+  it("shows the clause the doubt is about, and keeps the sentence for its title", () => {
+    const text = "Interest runs at 4 percent a year above base rate, and the liability cap is 12 million.";
+    const notes = new Map<number, AnswerNote[]>([
+      [2, [{ messageId: "a1", page: 2, text, clause: "the liability cap is 12 million", state: "notFound", reason: "unlocated", citations: [] }]],
+    ]);
+    const card = renderGutter({ column: true, notes }).container.querySelector<HTMLElement>(".gutter-note-answer")!;
+    expect(card.querySelector(".gutter-note-text")!.textContent).toBe("the liability cap is 12 million");
+    expect(card.title).toContain(text);
+  });
+});
+
 describe("asking about an entry where it is (v34)", () => {
   it("a finding's card in the column seeds a question naming its handle and page", async () => {
     const onFollowUp = vi.fn();

@@ -126,6 +126,19 @@ export function pruneToolOutputsForHistory(
 }
 
 /**
+ * An answer that failed part-way, cut back to its last finished tool result: what it read is kept, and
+ * the words begun after it are written anew (53.0). Null when nothing was read.
+ */
+export function resumableAnswer<M extends UIMessage>(message: M | undefined): M | null {
+  if (message?.role !== "assistant") return null;
+  let end = message.parts.length;
+  while (end > 0 && !(isToolUIPart(message.parts[end - 1]!) && (message.parts[end - 1] as { state?: string }).state === "output-available")) end -= 1;
+  if (end === 0) return null;
+  // What the reader said meanwhile stays said.
+  return { ...message, parts: message.parts.filter((p, i) => i < end || (p.type as string) === "steering-message") };
+}
+
+/**
  * Strip or repair non-terminal tool parts so a Stop-mid-stream or a reload
  * can't leave dangling tool_use parts that break tool_use/tool_result pairing.
  */

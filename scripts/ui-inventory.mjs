@@ -19,7 +19,8 @@
  *   - fewer surfaces (39.0): ⋯ at most 7 rows, every one of them also in the
  *     palette, the palette at most 10 commands; the page centred in both
  *     panel states, the margin column only beside it; the zoom read out as a
- *     percentage in the header.
+ *     percentage in the header;
+ *   - a long document read in Chinese (53.0, `ui-harness/long-document.mjs`).
  *
  * A scripted model answers with a table and three citations — found, found
  * with a number the passage lacks, and not found — so every footer action
@@ -30,6 +31,7 @@ import { existsSync, readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { harnessModels, installTauriMock, sampleDocument, PAGE_RUNS } from "./ui-harness/tauri-mock.mjs";
+import { longDocumentChecks, secretPanelChecks } from "./ui-harness/long-document.mjs";
 
 const root = join(dirname(fileURLToPath(import.meta.url)), "..");
 const F = join(root, "src-tauri/tests/fixtures/text-pages.pdf");
@@ -378,9 +380,14 @@ const headerFitsMinWidth = await p.evaluate(() => {
     return r.left >= -1 && r.right <= hRect.right + 1;
   });
 });
+const url = process.env.PAGEWISE_DEV_URL ?? "http://localhost:1420/";
+const longDocument = await longDocumentChecks(b, url);
+const secretPanels = await secretPanelChecks(b, url);
 await b.close();
 
 const results = {
+  ...longDocument.results,
+  ...secretPanels.results,
   "zero runtime console/page errors": runtimeErrors.length === 0,
   "header controls stay within 900px minimum window width": headerFitsMinWidth,
   "under an answer: at most 4 buttons": footerButtons <= 4,
@@ -410,7 +417,7 @@ const results = {
 };
 console.log(
   JSON.stringify(
-    { runtimeErrors, headerFitsMinWidth, footerButtons, footerFaults, menuExports, menuRows, menuFaults, menuCommands, paletteCommands, menuNotInPalette, zoomReadout, paletteExports, dialogChoices, settingsRows, assistantGroup, chipLevels, tally, tallyTotal, chips, pageClosed, pageOpen, clipped, reading },
+    { runtimeErrors, headerFitsMinWidth, footerButtons, footerFaults, menuExports, menuRows, menuFaults, menuCommands, paletteCommands, menuNotInPalette, zoomReadout, paletteExports, dialogChoices, settingsRows, assistantGroup, chipLevels, tally, tallyTotal, chips, pageClosed, pageOpen, clipped, reading, longDocument: longDocument.measured, secretPanels: secretPanels.measured },
     null,
     2,
   ),

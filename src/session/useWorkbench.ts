@@ -41,6 +41,9 @@ import { flushBeforeExit, registerExitFlush } from "../lib/exit-flush";
 
 /** How long closing waits for the stores to save (it was 750 ms; v25 B-07). */
 const CLOSE_FLUSH_MS = 3_000;
+/** The conversation is saved this long after it last changed, and at least this often while it keeps changing (53.0). */
+const AUTOSAVE_MS = 500;
+const AUTOSAVE_MAX_MS = 5_000;
 
 const EXPORT_CHECK_WAIT_MS = 4000;
 
@@ -195,6 +198,8 @@ export function useWorkbench(): Workbench {
   const { agent, agentHost } = useLazyDocAgent(chatId, phase !== "empty" || loading);
   const agentSetMessagesRef = useRef(agent.messages.set);
   agentSetMessagesRef.current = agent.messages.set;
+  const agentRef = useRef(agent);
+  agentRef.current = agent;
   const messagesRef = useRef(agent.messages.list);
   messagesRef.current = agent.messages.list;
   const connection = useConnectionStatus();
@@ -236,6 +241,9 @@ export function useWorkbench(): Workbench {
   }, [document?.path, chatId, chatHydrateNonce]);
 
   const saveTimerRef = useRef<number | undefined>(undefined);
+  /** When the oldest change not handed to a save was made; 0 when there is none. */
+  const unsavedSinceRef = useRef(0);
+  const savedQuestionRef = useRef<string | undefined>(undefined);
 
   const flushChatNow = useCallback(
     () =>
@@ -246,6 +254,7 @@ export function useWorkbench(): Workbench {
         getIdentity: () => documentRef.current?.identity,
         getMessages: () => messagesRef.current,
         clearAutosave: () => {
+          unsavedSinceRef.current = 0;
           if (saveTimerRef.current !== undefined) {
             window.clearTimeout(saveTimerRef.current);
             saveTimerRef.current = undefined;
@@ -260,42 +269,62 @@ export function useWorkbench(): Workbench {
 
   useEffect(() => {
     if (!document?.path || agent.messages.list.length === 0) return;
-    if (agent.messages.list === hydratedMessagesRef.current) return;
+    if (agent.messages.list === hydratedMessagesRef.current) {
+      unsavedSinceRef.current = 0;
+      return;
+    }
     if (saveTimerRef.current !== undefined) window.clearTimeout(saveTimerRef.current);
+    const last = agent.messages.list[agent.messages.list.length - 1];
+    const asked = last?.role === "user" && last.id !== savedQuestionRef.current;
+    unsavedSinceRef.current ||= Date.now();
+    const wait = asked ? 0 : Math.max(0, Math.min(AUTOSAVE_MS, unsavedSinceRef.current + AUTOSAVE_MAX_MS - Date.now()));
     saveTimerRef.current = window.setTimeout(() => {
+      unsavedSinceRef.current = 0;
       const path = documentRef.current?.path;
       const msgs = messagesRef.current;
-      if (!path || msgs.length === 0) return;
+      // A question asked again has its old answer, and the turns after it, out of the transcript until the
+      // new one is whole: the saved copy keeps them until then (53.0).
+      if (!path || msgs.length === 0 || agentRef.current.run.isReplacing()) return;
+      if (asked) savedQuestionRef.current = last.id;
       void saveChatLazily(path, msgs, documentRef.current?.identity).catch((e) => {
         if (import.meta.env.DEV) console.warn("[session] autosave failed", e);
       });
-    }, 500);
+    }, wait);
     return () => {
       if (saveTimerRef.current !== undefined) window.clearTimeout(saveTimerRef.current);
     };
-  }, [document?.path, agent.messages.list]);
+    // `busy` too: a change held back while a question was asked again is saved when that ends.
+  }, [document?.path, agent.messages.list, agent.run.busy]);
 
   // Stop and save before the app goes away: a window close, or an in-place
   // update's restart (exit-flush.ts). True once nothing is left unsaved.
   useEffect(
     () =>
       registerExitFlush(async (reason) => {
+        let finished = false;
         try {
           agent.run.stop();
           // Without the runtime no document was ever open: there is no record, mark or OCR write to wait for.
           const rt = documentRuntime();
-          await Promise.race([
-            Promise.allSettled([
-              flushChatNowRef.current(),
-              flushIndexStore(),
-              ...(rt ? [rt.flushFindings(), rt.flushMarks(), rt.flushOcrService()] : []),
-            ]),
-            new Promise((resolve) => setTimeout(resolve, CLOSE_FLUSH_MS)),
-          ]);
+          const saving = Promise.allSettled([
+            flushChatNowRef.current(),
+            flushIndexStore(),
+            ...(rt ? [rt.flushFindings(), rt.flushMarks(), rt.flushOcrService()] : []),
+          ]).then(() => {
+            finished = true;
+          });
+          await Promise.race([saving, new Promise((resolve) => setTimeout(resolve, CLOSE_FLUSH_MS))]);
+          // Saved after all, with the question still up: the reader asked to close, so it does (53.0).
+          if (!finished && reason === "close") {
+            void saving.then(() => {
+              if (closeAskedRef.current && unsavedWrites().length === 0) void getCurrentWindow().destroy();
+            });
+          }
         } catch (e) {
           if (import.meta.env.DEV) console.warn("[session] flush before exit failed", e);
         }
-        if (unsavedWrites().length === 0) return true;
+        // A save still running is not one that landed (53.0).
+        if (finished && unsavedWrites().length === 0) return true;
         if (reason === "update") updateToastRef.current();
         return false;
       }),
@@ -574,7 +603,7 @@ export function useWorkbench(): Workbench {
                     return [] as PageWiseUIMessage[];
                   }),
                 rt.loadMarks(path, identity, stamp).then((m) => (void rt.restoreEvidence(path), m), () => []),
-                rt.loadFindings(path, identity).then((f) => (void rt.restoreEvidence(path), f), () => []),
+                rt.loadFindings(path, identity, stamp).then((f) => (void rt.restoreEvidence(path), f), () => []),
               ]).then(([messages, , findings]) => ({ messages, findings }));
             },
             onFastShell: (fastDoc) => {
@@ -651,7 +680,7 @@ export function useWorkbench(): Workbench {
           (
             await Promise.all([
               rt.loadMarks(doc.path, doc.identity, doc.stamp).then((m) => (void rt.restoreEvidence(doc.path), m)),
-              rt.loadFindings(doc.path, doc.identity).then((f) => (void rt.restoreEvidence(doc.path), f)),
+              rt.loadFindings(doc.path, doc.identity, doc.stamp).then((f) => (void rt.restoreEvidence(doc.path), f)),
             ])
           )[1];
         // Seeded once per sample fingerprint, not whenever its record is empty:
@@ -709,13 +738,9 @@ export function useWorkbench(): Workbench {
         }
         if (isSilentHotReload) {
           showToast(t("toast.fileChangedOnDisk"), "default");
-        } else {
-          showToast(
-            resumeAt > 1 && !options?.forceReload
-              ? t("toast.resumedAt", { page: resumeAt })
-              : t("toast.opened", { name: doc.name }),
-            "success",
-          );
+        } else if (resumeAt > 1 && !options?.forceReload) {
+          // A plain open says nothing (53.0): the header names the file, and the toast lay over the ask bar.
+          showToast(t("toast.resumedAt", { page: resumeAt }), "success");
         }
       } catch (e) {
         if (epochRef.current !== myEpoch) return;

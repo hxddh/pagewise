@@ -198,6 +198,12 @@ function readApiErrorFields(error: unknown): ApiErrorFields {
   return out;
 }
 
+/** Whether the server refused the request for what is in it: the same one sent again is refused again. */
+export function isRefusedRequest(error: unknown): boolean {
+  const { statusCode, code } = readApiErrorFields(error);
+  return [400, 413, 422].includes(statusCode ?? Number(code));
+}
+
 function providerNameFromUrl(url: string | undefined): string | undefined {
   if (!url) return undefined;
   let host: string;

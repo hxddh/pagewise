@@ -204,22 +204,28 @@ function publish(next: ModelConfig): void {
   }
 }
 
+/** The file could not be read, which says nothing of what is in it: read again before anything is written (53.0). */
+let readFailed = false;
+
 async function readFile(): Promise<ModelConfig> {
   try {
     const s = await runtime.store();
-    return parseModelConfig(await s.get<unknown>(KEY));
-  } catch {
-    // Unreadable (reported by atomic-store) or unreachable: the reader sets up again.
+    const config = parseModelConfig(await s.get<unknown>(KEY));
+    readFailed = false;
+    return config;
+  } catch (err) {
+    readFailed = !(err instanceof StoreUnreadableError);
+    // Damaged (reported by atomic-store): the reader sets up again.
     return EMPTY_CONFIG;
   }
 }
 
 /** The stored config, read once per session and kept current by every write here. */
 export function loadModelConfig(): Promise<ModelConfig> {
-  if (loaded) return Promise.resolve(current);
+  if (loaded && !readFailed) return Promise.resolve(current);
   loading ??= readFile().then((config) => {
     loading = null;
-    if (!loaded) publish(config);
+    if (!loaded || config !== EMPTY_CONFIG) publish(config);
     return current;
   });
   return loading;
@@ -266,6 +272,8 @@ async function writeFile(config: ModelConfig): Promise<void> {
 export function updateModelConfig(fn: (config: ModelConfig) => ModelConfig): Promise<ModelConfig> {
   return runtime.withStoreLock(async () => {
     const base = await loadModelConfig();
+    // What was set up before is in that file: a change made without it would replace it.
+    if (readFailed) throw new Error(`${MODELS_FILE} could not be read`);
     const proposed = fn(base);
     const next = parseModelConfig(proposed);
     // A change that does not validate is refused, never written as an empty file.
@@ -409,6 +417,7 @@ export function __resetModelStoreForTests(seed?: unknown): void {
   memory = { value: seed };
   current = EMPTY_CONFIG;
   loaded = false;
+  readFailed = false;
   loading = null;
   listeners.clear();
   runtime.resetStore();
