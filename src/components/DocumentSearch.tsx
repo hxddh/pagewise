@@ -8,6 +8,7 @@ import { searchMessages } from "../lib/conversation-search";
 import { buildKnowledgeGraph, definitionFor, type DefinedTermEntry } from "../document/knowledge-graph";
 import { useSearchScope } from "./SearchScope";
 import { docCache } from "../lib/doc-cache";
+import { noteFindQuery } from "../lib/find-query";
 import { MIN_INDEX_CHARS } from "../lib/page-text-merge";
 import { OPEN_DOC_SEARCH_EVENT, type OpenDocSearchDetail } from "../lib/events";
 import type { LoadedDocument } from "../lib/types";
@@ -84,8 +85,11 @@ export function DocumentSearch({ doc, page, onJumpToPage, onClearHighlight, onLi
   const lightUp = useEffectEvent((q: string | null) => onLiveQuery?.(q));
   useEffect(() => {
     // One letter is on every line: nothing to see until there are two, or one character of Chinese.
-    lightUp(live.length > 1 || /\p{Script=Han}/u.test(live) ? live : null);
-  }, [live]);
+    const lit = live.length > 1 || /\p{Script=Han}/u.test(live) ? live : null;
+    lightUp(lit);
+    noteFindQuery(doc.path, lit);
+    return () => noteFindQuery(doc.path, null);
+  }, [live, doc.path]);
   // The element the bar is placed in, once it is there: a ref read during render kept the compiler off.
   const [container, setContainer] = useState<HTMLElement | null>(null);
   useLayoutEffect(() => {
@@ -551,17 +555,23 @@ export function hitRows(hits: readonly SearchHit[], radius = SNIPPET_RADIUS): Hi
 }
 
 let cachedHighlightQuery = "";
+let cachedHighlightPhrase: RegExp | null = null;
 let cachedHighlightRegex: RegExp | null = null;
 
 export function highlightTerms(snippet: string, query: string): ReactNode {
   if (query !== cachedHighlightQuery) {
     cachedHighlightQuery = query;
-    const terms = [...new Set(query.trim().split(/\s+/).filter((w) => w.length > 0))]
-      .sort((a, b) => b.length - a.length)
-      .map((w) => w.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"));
-    cachedHighlightRegex = terms.length > 0 ? new RegExp(`(${terms.join("|")})`, "gi") : null;
+    const terms = query.trim().split(/\s+/).filter((w) => w.length > 0).map((w) => w.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"));
+    cachedHighlightPhrase = terms.length > 0 ? new RegExp(`(${terms.join("\\s+")})`, "gi") : null;
+    // From the start of a word: the "a" of "a year" was marked inside every word that has one.
+    const words = [...new Set(terms)].sort((a, b) => b.length - a.length).map((w) =>
+      /^[a-z0-9]/i.test(w) ? `(?<![\\p{Script=Latin}\\p{N}])${w}${w.length < 3 ? "(?![\\p{Script=Latin}\\p{N}])" : ""}` : w,
+    );
+    cachedHighlightRegex = terms.length > 0 ? new RegExp(`(${words.join("|")})`, "giu") : null;
   }
-  if (!cachedHighlightRegex) return snippet;
-  const parts = snippet.split(cachedHighlightRegex);
+  if (!cachedHighlightRegex || !cachedHighlightPhrase) return snippet;
+  // The words as they were typed when the passage has them so, each on its own only when not (54.0).
+  const whole = snippet.split(cachedHighlightPhrase);
+  const parts = whole.length > 1 ? whole : snippet.split(cachedHighlightRegex);
   return parts.map((part, i) => (i % 2 === 1 ? <mark key={i} className="hit-term">{part}</mark> : part));
 }

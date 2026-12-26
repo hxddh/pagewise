@@ -5,11 +5,13 @@ mod confirm;
 mod doc_check;
 mod doc_index;
 mod file_watch;
+#[cfg(target_os = "macos")]
+mod first_view;
+#[cfg(windows)]
+mod first_window;
 mod fs_atomic;
 mod grants;
 mod inspect;
-#[cfg(target_os = "macos")]
-mod first_page;
 #[cfg(target_os = "macos")]
 mod lights;
 mod local_endpoints;
@@ -30,7 +32,7 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::Arc;
 
 use inspect::{DocumentModel, Rect, RegionText, TextItemRect};
-use tauri::{Manager, State};
+use tauri::{Emitter, Manager, State};
 
 use grants::AllowedPaths;
 
@@ -1361,14 +1363,17 @@ fn note_time(what: &str) {
         .and_then(|mut f| writeln!(f, "{what} {now}"));
 }
 
+/// The web view has drawn a page, or (`drawn` false) asks for a password or says what is wrong instead.
 #[tauri::command]
-fn page_drawn_cmd(_app: tauri::AppHandle) {
-    note_time("page");
+fn page_drawn_cmd(_app: tauri::AppHandle, drawn: bool) {
+    if drawn {
+        note_time("page");
+    }
     #[cfg(target_os = "macos")]
-    std::thread::spawn(move || {
-        std::thread::sleep(std::time::Duration::from_millis(50));
-        let _ = _app.run_on_main_thread(first_page::remove);
-    });
+    first_view::over(
+        &_app,
+        std::time::Duration::from_millis(if drawn { 50 } else { 0 }),
+    );
 }
 
 #[tauri::command]
@@ -1443,7 +1448,7 @@ fn create_main_window<R: tauri::Runtime>(app: &tauri::AppHandle<R>) -> tauri::Re
             move |url| match navigation_decision(url, dev_url.as_ref()) {
                 Navigation::Allow => true,
                 Navigation::OpenExternal => {
-                    open_externally(&nav_app, url);
+                    ask_to_open(&nav_app, url);
                     false
                 }
                 Navigation::Deny => false,
@@ -1452,7 +1457,7 @@ fn create_main_window<R: tauri::Runtime>(app: &tauri::AppHandle<R>) -> tauri::Re
         // `window.open` / `target=_blank`: never a second webview window.
         .on_new_window(move |url, _features| {
             if navigation_decision(&url, None) == Navigation::OpenExternal {
-                open_externally(&popup_app, &url);
+                ask_to_open(&popup_app, &url);
             }
             tauri::webview::NewWindowResponse::Deny
         });
@@ -1462,10 +1467,15 @@ fn create_main_window<R: tauri::Runtime>(app: &tauri::AppHandle<R>) -> tauri::Re
         .hidden_title(true);
     #[cfg(windows)]
     let builder = builder.browser_accelerator_keys(false);
-    let at_once = first_launch(app);
+    #[cfg(windows)]
+    let at_once = first_window::first_launch(app);
+    #[cfg(not(windows))]
+    let at_once = false;
     #[cfg(windows)]
     let builder = if at_once {
-        builder.background_color(window_color())
+        let color = first_window::color();
+        first_window::paint(color);
+        builder.background_color(color)
     } else {
         builder
     };
@@ -1498,35 +1508,6 @@ fn create_main_window<R: tauri::Runtime>(app: &tauri::AppHandle<R>) -> tauri::Re
         TRAFFIC_LIGHTS.1,
     );
     Ok(())
-}
-
-/// Whether this Windows user has never run the app: WebView2 has made no folder for
-/// it yet. Making it takes 6 to 12 seconds on a test machine, in the middle of `build`,
-/// and until 54.0 nothing was on the screen meanwhile. The empty window is shown at once then.
-#[cfg(windows)]
-fn first_launch<R: tauri::Runtime>(app: &tauri::AppHandle<R>) -> bool {
-    app.path()
-        .app_local_data_dir()
-        .is_ok_and(|dir| !dir.join("EBWebView").exists())
-}
-
-#[cfg(not(windows))]
-fn first_launch<R: tauri::Runtime>(_app: &tauri::AppHandle<R>) -> bool {
-    false
-}
-
-/// What an empty window is painted with: the app's own ground (`--bg`), light or dark as Windows is.
-#[cfg(windows)]
-fn window_color() -> tauri::window::Color {
-    let light = windows_registry::CURRENT_USER
-        .open(r"Software\Microsoft\Windows\CurrentVersion\Themes\Personalize")
-        .and_then(|key| key.get_u32("AppsUseLightTheme"))
-        .map_or(true, |on| on != 0);
-    if light {
-        tauri::window::Color(246, 246, 247, 255)
-    } else {
-        tauri::window::Color(26, 26, 27, 255)
-    }
 }
 
 const SHOW_ANYWAY: std::time::Duration = std::time::Duration::from_secs(3);
@@ -1633,7 +1614,7 @@ enum Navigation {
 
 /// Where the main webview may go: the app's own origin (`tauri://localhost`
 /// on macOS/Linux, `http(s)://tauri.localhost` on Windows), the dev server in
-/// a debug build, and `about:blank`. Web links open in the system browser;
+/// a debug build, and `about:blank`. Web links are for the system browser;
 /// every other scheme (`file:`, `javascript:`, custom protocols) is refused.
 fn navigation_decision(url: &tauri::Url, dev_url: Option<&tauri::Url>) -> Navigation {
     let host = url.host_str().unwrap_or("");
@@ -1652,14 +1633,18 @@ fn navigation_decision(url: &tauri::Url, dev_url: Option<&tauri::Url>) -> Naviga
     Navigation::Deny
 }
 
-fn open_externally<R: tauri::Runtime>(app: &tauri::AppHandle<R>, url: &tauri::Url) {
-    use tauri_plugin_opener::OpenerExt;
-    let _ = app.opener().open_url(url.as_str(), None::<&str>);
+/// The page asks before a link opens, with its address (54.0, `LinkConfirm.tsx`); one the
+/// webview followed by itself, on a middle click, was opened here without a word.
+fn ask_to_open<R: tauri::Runtime>(app: &tauri::AppHandle<R>, url: &tauri::Url) {
+    let _ = app.emit("pagewise://open-link", url.as_str());
 }
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
-    note_time("rust:main");
+    #[cfg(target_os = "macos")]
+    if first_view::drew() {
+        return;
+    }
     let builder = app_update::register(tauri::Builder::default());
     // WebKit can kill the web content process (memory pressure, a crash in a
     // decoder); the window is then blank until reloaded (43). macOS/iOS only:
@@ -1739,18 +1724,7 @@ pub fn run() {
             if let Ok(paths) = native_ocr_paths(handle) {
                 ocr_native::configure_onnx_runtime_env(&paths);
             }
-            note_time("rust:setup");
             create_main_window(handle)?;
-            note_time("rust:window-built");
-            #[cfg(target_os = "macos")]
-            if std::env::var_os("PAGEWISE_NATIVE").is_some_and(|v| v == "yes") {
-                if let (Some(w), Some(path)) = (app.get_webview_window("main"), app.state::<open_path::PendingOpen>().peek()) {
-                    if let Ok(ns) = w.ns_window() {
-                        first_page::show(ns as usize, &path);
-                        show_once(&w);
-                    }
-                }
-            }
             // The menu bar (v34): macOS only — elsewhere a menu is a strip inside the window.
             #[cfg(target_os = "macos")]
             app.set_menu(app_menu::build(handle)?)?;

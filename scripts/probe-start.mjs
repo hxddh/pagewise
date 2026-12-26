@@ -1,59 +1,84 @@
-// PROBE (temporary): opens the app many times and prints where the time to its first page goes.
-//   node scripts/probe-start.mjs <app or binary> [runs]
-import { execFileSync, spawn } from "node:child_process";
-import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+// PROBE (temporary): opens the app many times, films it, and prints when the page is on the screen.
+import { execFileSync, spawn, spawnSync } from "node:child_process";
+import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync, copyFileSync, renameSync } from "node:fs";
+import { homedir } from "node:os";
 import { join, resolve } from "node:path";
 import { decodePng, fixturePdf, markShare } from "./installed-app.mjs";
 const app = resolve(process.argv[2]);
 const runs = Number(process.argv[3] ?? 5);
-const mac = process.platform === "darwin";
-const win = process.platform === "win32";
-const binary = mac && app.endsWith(".app") ? join(app, "Contents/MacOS/pagewise") : app;
+const binary = join(app, "Contents/MacOS/pagewise");
+const data = join(homedir(), "Library/Application Support", process.argv[4]);
+const note = join(data, "first-view.json");
 mkdirSync("shots", { recursive: true });
 const pdf = resolve("fixture.pdf");
 writeFileSync(pdf, fixturePdf());
+const long = resolve("long.pdf");
+copyFileSync("src-tauri/resources/sample.pdf", long);
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
-const running = () => { try { return win ? /pagewise/i.test(execFileSync("tasklist", ["/FI", "IMAGENAME eq pagewise.exe"]).toString()) : (execFileSync("pgrep", ["-f", binary]), true); } catch { return false; } };
-/** The middle of the page's magenta block, again and again: when the page is really on the screen. */
-async function once(name, copy) {
-  const times = resolve(`shots/${name}.txt`);
+const running = () => spawnSync("pgrep", ["-f", binary]).status === 0;
+const read = (f) => (existsSync(f) ? readFileSync(f, "utf8") : "");
+/** `full`: whole screens kept and a film, instead of the quick look at one spot of the page. */
+async function once(name, file, { full = false, off = false } = {}) {
+  const dir = `shots/${name}`;
+  mkdirSync(dir, { recursive: true });
+  const times = resolve(`${dir}/times.txt`);
   rmSync(times, { force: true });
-  const env = { PAGEWISE_TIMES: times, PAGEWISE_NATIVE: copy };
+  if (off) rmSync(note, { force: true });
+  const hadNote = existsSync(note);
+  const film = full ? spawn("screencapture", ["-v", "-V", "14", "-x", `${dir}/film.mov`], { stdio: "ignore" }) : null;
+  const filmed = film && new Promise((r) => film.on("exit", r));
+  if (film) await sleep(2500);
   const start = Date.now();
-  spawn("open", ["-a", app, ...Object.entries(env).flatMap(([k, v]) => ["--env", `${k}=${v}`]), pdf], { stdio: "ignore" });
+  spawn("open", ["-a", app, "--env", `PAGEWISE_TIMES=${times}`, file], { stdio: "ignore" });
   const seen = [];
-  let shownAt = NaN;
-  let firstAt = NaN;
-  while (Date.now() - start < 25000 && (Number.isNaN(shownAt) || Date.now() - shownAt < 1500)) {
+  let end = start + 25000;
+  while (Date.now() < end) {
     const from = Date.now() - start;
-    execFileSync("screencapture", ["-x", "-R", "300,400,40,40", "shots/s.png"]);
-    const to = Date.now() - start;
-    const share = markShare(decodePng(readFileSync("shots/s.png")));
-    seen.push([from, to, Number(share.toFixed(2))]);
-    if (share > 0.5 && Number.isNaN(firstAt)) { firstAt = from; shownAt = Date.now(); }
+    const shot = `${dir}/${String(from).padStart(5, "0")}.png`;
+    execFileSync("screencapture", full ? ["-x", shot] : ["-x", "-R", "300,400,40,40", shot]);
+    if (!full) { seen.push([from, Date.now() - start, markShare(decodePng(readFileSync(shot)))]); rmSync(shot); }
+    if (end === start + 25000 && /^page /m.test(read(times))) end = Date.now() + 3000;
   }
-  await sleep(500);
-  const text = existsSync(times) ? readFileSync(times, "utf8") : "";
+  await filmed;
   try { execFileSync("osascript", ["-e", 'quit app "PageWise"'], { stdio: "ignore" }); } catch { /* held until saved */ }
   for (let i = 0; i < 40 && running(); i++) await sleep(250);
-  if (running()) { try { execFileSync("pkill", ["-9", "-f", binary]); } catch { /* gone */ } }
+  const left = running();
+  if (left) spawnSync("pkill", ["-9", "-f", binary]);
   await sleep(1000);
-  const marks = {};
-  for (const line of text.split("\n").filter(Boolean)) {
-    if (line.startsWith("report ")) for (const [k, t] of JSON.parse(line.slice(7, line.lastIndexOf("}") + 1)).marks) marks[k] ??= t - start;
-    else { const at = line.lastIndexOf(" "); marks[line.slice(0, at)] ??= Number(line.slice(at + 1)) - start; }
-  }
-  const before = seen.filter((s) => s[0] < firstAt).at(-1);
-  // Gone again after it was there: a page that blinks.
-  const blinks = seen.filter((s) => s[0] > firstAt && s[2] < 0.5).length;
-  return { name, copy, main: marks["rust:main"], built: marks["rust:window-built"], placed: marks["native:placed"], window: marks["window"], said: marks["page"], gone: marks["native:gone"], blankUntil: before?.[0], onScreen: firstAt, blinks, seen };
+  const marks = Object.fromEntries(read(times).split("\n").filter(Boolean).map((l) => [l.slice(0, l.lastIndexOf(" ")), Number(l.slice(l.lastIndexOf(" ") + 1)) - start]).reverse());
+  const first = seen.find((s) => s[2] > 0.5);
+  const row = { name, hadNote, laid: marks["first-view"], window: marks.window, page: marks.page, gone: marks["first-view:gone"], onScreen: first?.[0], blinks: first ? seen.filter((s) => s[0] > first[0] && s[2] < 0.5).length : undefined, killed: left };
+  console.log(JSON.stringify(row));
+  return row;
 }
-const all = [await once("first", "yes")];
-const kinds = ["yes", "no"];
-for (let i = 0; i < runs; i++) for (let k = 0; k < 2; k++) all.push(await once(`${kinds[(i + k) % 2]}-${i}`, kinds[(i + k) % 2]));
-const cols = ["main", "built", "placed", "window", "said", "gone", "blankUntil", "onScreen", "blinks"];
-console.log(["run", ...cols, "shown-after-main"].join("\t"));
-for (const r of all) console.log([r.name, ...cols.map((c) => r[c]), r.onScreen - r.main].join("\t"));
+await once("0-first", pdf, { full: true });
+console.log("noted", read(note));
+await once("1-again", pdf, { full: true });
+const rows = [];
+for (let i = 0; i < runs; i++) for (const off of i % 2 ? [true, false] : [false, true]) rows.push([off, await once(`q-${off ? "off" : "on"}-${i}`, pdf, { off })]);
 const median = (l) => l.sort((a, b) => a - b)[Math.floor(l.length / 2)];
-for (const k of kinds) { const rs = all.slice(1).filter((r) => r.copy === k); console.log("MEDIAN", k, "on screen after main:", median(rs.map((r) => r.onScreen - r.main)), "said after main:", median(rs.map((r) => r.said - r.main))); }
-writeFileSync("shots/probe.json", JSON.stringify(all));
+for (const off of [false, true]) console.log("MEDIAN on screen", off ? "without" : "with", median(rows.filter((r) => r[0] === off).map((r) => r[1].onScreen)));
+await once("2-other", long, { full: true });
+const recent = join(data, "recent.json");
+const store = JSON.parse(read(recent));
+console.log("recent", JSON.stringify(store).slice(0, 900));
+for (const f of store.files) if (f.path === long) Object.assign(f, { lastPage: 2, lastTop: 0.3 });
+writeFileSync(recent, JSON.stringify(store));
+await once("3-place", long, { full: true });
+execFileSync("defaults", ["write", "-g", "AppleInterfaceStyle", "Dark"]);
+await once("4-dark-first", pdf, { full: true });
+await once("5-dark-again", pdf, { full: true });
+// The drawing process by itself, and what it may do.
+const drawing = JSON.stringify({ view: JSON.parse(read(note)) ?? { insets: [0, 48, 0, 0], ground: [236, 236, 236], bar: [250, 250, 250], line: [230, 230, 230], dark: false, followsSystem: true }, width: 1200, height: 750, scale: 1, page: 1, top: null });
+const alone = spawnSync(binary, ["--draw-first-view", drawing, pdf], { maxBuffer: 1e9 });
+console.log("drawn unsandboxed", alone.status, alone.stdout.length, String(alone.stderr).slice(0, 500));
+const profile = /const SANDBOX: &str = r#"([\s\S]*?)"#;/.exec(readFileSync("src-tauri/src/first_view.rs", "utf8"))[1];
+const box = (cmd, extra = profile) => spawnSync("/usr/bin/sandbox-exec", ["-D", `SELF=${binary}`, "-p", extra, ...cmd], { maxBuffer: 1e9 });
+let t = Date.now();
+const inBox = box([binary, "--draw-first-view", drawing, pdf]);
+console.log("drawn in the sandbox", inBox.status, inBox.signal, inBox.stdout.length, inBox.stdout.equals(alone.stdout) ? "same pixels" : "OTHER PIXELS", Date.now() - t, "ms", String(inBox.stderr).slice(0, 500));
+const tools = profile + '\n(allow process-exec (literal "/usr/bin/curl") (literal "/usr/bin/touch") (literal "/usr/bin/security"))';
+for (const cmd of [["/usr/bin/curl", "-sm5", "http://1.1.1.1"], ["/usr/bin/touch", "/tmp/escaped"], ["/usr/bin/security", "list-keychains"], ["/bin/ls", "/"]]) {
+  const r = box(cmd, cmd[0] === "/bin/ls" ? profile : tools);
+  console.log("in the sandbox", cmd.join(" "), "->", r.status, r.signal, String(r.stderr).slice(0, 200).trim());
+}

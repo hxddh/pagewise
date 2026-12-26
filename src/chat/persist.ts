@@ -19,6 +19,10 @@ import { stillThere } from "../lib/file-identity";
 
 interface ChatSidecarRef {
   sidecar: string;
+  /** The content the document had when this was last saved or opened (54.0). */
+  identity?: string;
+  /** Contents it had before, and the last message of the conversation held on each. */
+  past?: Record<string, string>;
 }
 
 function isSidecarRef(value: unknown): value is ChatSidecarRef {
@@ -98,18 +102,20 @@ const runtime = createStoreRuntime(() => createAtomicStore(STORE_PATH));
  * asked since after them, never in their place; null until a save has read what is there.
  */
 const unread = new Map<string, UIMessage[] | null>();
-/** What could not be saved because of that: tried again until it is, or its conversation is cleared. */
-const waiting = new Map<string, { messages: UIMessage[]; identity?: string }>();
+/**
+ * What could not be saved: tried again until it is, or its conversation is cleared. Any failed save since 54.0:
+ * the last answer was dropped when the reader went on to another document. `whole`: it is the whole conversation,
+ * not only what was asked since one that could not be read.
+ */
+const waiting = new Map<string, { messages: UIMessage[]; identity?: string; whole: boolean }>();
 const SAVE_AGAIN_MS = 5_000;
 let saveAgainTimer: ReturnType<typeof setTimeout> | undefined;
 
 function scheduleSaveAgain(): void {
   saveAgainTimer ??= setTimeout(() => {
     saveAgainTimer = undefined;
-    // After any save under way: what it held may be newer than what waits here.
-    void runtime.withStoreLock(async () => {}).then(() => {
-      for (const [path, { messages, identity }] of waiting) void saveChat(path, messages, identity).catch(() => {});
-    });
+    // What waits when its turn comes, not now: a save under way may hold something newer.
+    for (const path of waiting.keys()) void save(path, () => waiting.get(path)).catch(() => {});
   }, SAVE_AGAIN_MS);
 }
 
@@ -119,29 +125,80 @@ function joined(earlier: UIMessage[], messages: UIMessage[]): UIMessage[] {
   return [...earlier.filter((m) => !ids.has(m.id)), ...messages];
 }
 
-/** What the index holds for a document: under its path, or under the one it had before it was renamed. */
+/**
+ * The stored conversation for a document: under its path, or under the one it had before it was renamed. When neither
+ * was held on this content, what was held on it elsewhere is put with it (54.0), see `findByContent`.
+ */
 async function findStored(store: StoreHandle, path: string, identity?: string): Promise<unknown> {
   const found = await store.get<unknown>(chatKey(path));
   if (!identity) return found;
   const index = await readIdentityIndex(store);
   const oldPath = index[identity];
+  // A conversation cleared here is not brought back from elsewhere either.
   if (oldPath === path) return found;
-  if (found !== null && found !== undefined) {
-    // The file's content changed since it was saved: its new fingerprint finds it after a rename (53.0).
-    if (!oldPath || !(await stillThere(oldPath))) {
-      await store.set(IDENTITY_INDEX_KEY, { ...index, [identity]: path });
-      await store.save().catch(() => {});
-    }
-    return found;
+  const fresh = found === null || found === undefined;
+  const ref = isSidecarRef(found) ? found : undefined;
+  const elsewhere = oldPath !== undefined && (await stillThere(oldPath));
+  if (ref?.identity === identity && elsewhere) return found;
+  const known = ref !== undefined && (ref.identity === identity || ref.past?.[identity] !== undefined);
+  const other = known ? null : await findByContent(store, path, identity, oldPath);
+  if (fresh && !other) return found;
+
+  let next: unknown = ref ? await renewed(ref, identity) : found;
+  if (other?.movedFrom && fresh) next = isSidecarRef(other.raw) ? { ...other.raw, identity } : other.raw;
+  else if (other) {
+    const mine = normalizeUIMessages(await resolveStoredPayload(found));
+    const sidecar = ref?.sidecar ?? crypto.randomUUID();
+    await writeStoreFile(chatFileName(sidecar), JSON.stringify(joined(mine, other.messages)));
+    next = { ...(next as object | null), sidecar, identity };
   }
-  if (!oldPath || (await stillThere(oldPath))) return found;
-  const moved = await store.get<unknown>(chatKey(oldPath));
-  if (moved === null || moved === undefined) return found;
-  await store.set(chatKey(path), moved);
-  await store.delete(chatKey(oldPath));
-  await store.set(IDENTITY_INDEX_KEY, { ...index, [identity]: path });
-  await store.save();
-  return moved;
+  if (other?.movedFrom) await store.delete(chatKey(other.movedFrom));
+  await store.set(chatKey(path), next);
+  // The file's content changed since it was saved: its new fingerprint finds it after a rename (53.0).
+  if (other || !elsewhere) await store.set(IDENTITY_INDEX_KEY, { ...index, [identity]: path });
+  if (other) await store.save();
+  else await store.save().catch(() => {});
+  return next;
+}
+
+/** `ref` for the content its document has now, with how far its conversation had come on the one before. */
+async function renewed(ref: ChatSidecarRef, identity: string): Promise<ChatSidecarRef> {
+  if (!ref.identity || ref.identity === identity) return { ...ref, identity };
+  const last = normalizeUIMessages(await resolveStoredPayload(ref)).at(-1)?.id ?? "";
+  const { [identity]: _again, ...past } = { ...ref.past, [ref.identity]: last };
+  return { ...ref, identity, past };
+}
+
+/**
+ * The conversation held on this content under another path (54.0): moved from there when its file is gone, for this is
+ * that file, renamed. Copied when the file there has other content now: the old "contract.pdf" kept as "contract-v1.pdf",
+ * a new one saved under its name, which keeps the conversation too. Null when the same content is still there: this is a copy.
+ */
+async function findByContent(
+  store: StoreHandle,
+  path: string,
+  identity: string,
+  indexed?: string,
+): Promise<{ raw: unknown; messages: UIMessage[]; movedFrom?: string } | null> {
+  let replaced: { raw: unknown; last?: string } | undefined;
+  let copied = false;
+  for (const p of await store.keys()) {
+    if (p === path || RESERVED_KEYS.has(p)) continue;
+    const raw = await store.get<unknown>(chatKey(p));
+    const ref = isSidecarRef(raw) ? raw : undefined;
+    const last = ref?.past?.[identity];
+    if (ref?.identity === identity || (p === indexed && !ref?.identity)) {
+      if (!(await stillThere(p))) return { raw, messages: normalizeUIMessages(await resolveStoredPayload(raw)), movedFrom: p };
+      if (await stillThere(p, identity)) copied = true;
+      else replaced ??= { raw };
+    } else if (last) replaced ??= { raw, last };
+  }
+  if (copied || !replaced) return null;
+  const { raw, last } = replaced;
+  const all = normalizeUIMessages(await resolveStoredPayload(raw));
+  const end = all.findIndex((m) => m.id === last);
+  const messages = end < 0 ? all : all.slice(0, end + 1);
+  return messages.length > 0 ? { raw, messages } : null;
 }
 
 /**
@@ -152,6 +209,8 @@ async function findStored(store: StoreHandle, path: string, identity?: string): 
  * conversation rather than an empty one.
  */
 export async function loadChat(path: string, identity?: string): Promise<UIMessage[]> {
+  const kept = waiting.get(path);
+  if (kept?.whole) return hydrateChatMessages(kept.messages);
   try {
     const raw = await runtime.withStoreLock(async () => {
       return findStored(await runtime.store(), path, identity);
@@ -171,22 +230,22 @@ export async function loadChat(path: string, identity?: string): Promise<UIMessa
   }
 }
 
-export async function saveChat(
-  path: string,
-  messages: UIMessage[],
-  identity?: string,
-): Promise<void> {
+export async function saveChat(path: string, messages: UIMessage[], identity?: string): Promise<void> {
+  return save(path, () => ({ messages, identity }));
+}
+
+async function save(path: string, take: () => { messages: UIMessage[]; identity?: string } | undefined): Promise<void> {
   try {
     // What waits changes under the lock too: a clear made during this save comes after all of it (Codex on #268).
     await runtime.withStoreLock(async () => {
+      const what = take();
+      if (!what) return;
       try {
-        await writeChat(path, messages, identity);
+        await writeChat(path, what.messages, what.identity);
         waiting.delete(path);
       } catch (err) {
-        if (unread.has(path) || waiting.has(path)) {
-          waiting.set(path, { messages, identity });
-          scheduleSaveAgain();
-        }
+        waiting.set(path, { ...what, whole: !unread.has(path) });
+        scheduleSaveAgain();
         throw err;
       }
     });
@@ -206,10 +265,12 @@ async function writeChat(path: string, messages: UIMessage[], identity?: string)
     unread.set(path, earlier);
     messages = joined(earlier, messages);
   }
-  const sidecar = isSidecarRef(existing) ? existing.sidecar : crypto.randomUUID();
+  const ref = isSidecarRef(existing) ? existing : { sidecar: crypto.randomUUID() };
+  // The content changed while it was open: what was said before belongs to the one before (54.0).
+  const next = identity ? await renewed(ref, identity).catch(() => ({ ...ref, identity })) : ref;
   const prepared = prepareMessagesForPersist(messages);
-  await writeStoreFile(chatFileName(sidecar), JSON.stringify(prepared));
-  await store.set(chatKey(path), { sidecar });
+  await writeStoreFile(chatFileName(next.sidecar), JSON.stringify(prepared));
+  await store.set(chatKey(path), next);
   if (identity) {
     const index = await readIdentityIndex(store);
     if (index[identity] !== path) {
@@ -226,7 +287,7 @@ export async function clearChat(path: string): Promise<void> {
     reportWriteFailed(STORE_PATH, "conversation");
     throw err;
   }
-  reportWriteSucceeded(STORE_PATH);
+  if (waiting.size === 0) reportWriteSucceeded(STORE_PATH);
 }
 
 async function removeChat(path: string): Promise<void> {

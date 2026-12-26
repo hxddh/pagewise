@@ -18,6 +18,7 @@ const API_CALL_ERROR_SYM = Symbol.for("vercel.ai.error.AI_APICallError");
 const STREAM_PROVIDER_ERROR_SYM = Symbol.for("vercel.ai.error.AI_StreamProviderError");
 
 interface ApiCallErrorLike extends Error {
+  responseHeaders?: Record<string, string>;
   url?: string;
   statusCode?: number;
   responseBody?: unknown;
@@ -198,6 +199,18 @@ function readApiErrorFields(error: unknown): ApiErrorFields {
   return out;
 }
 
+/** How long a rate-limited reply asked to be left alone (`Retry-After`), in seconds; undefined when it did not say. */
+export function retryAfterSeconds(error: unknown): number | undefined {
+  for (let e = error; e; e = nextErrorInChain(e)) {
+    if (!isApiCallError(e) || e.statusCode !== 429) continue;
+    const said = e.responseHeaders?.["retry-after"];
+    if (!said) continue;
+    const seconds = /^\s*\d+(?:\.\d+)?\s*$/.test(said) ? Number(said) : (Date.parse(said) - Date.now()) / 1000;
+    if (seconds > 0) return Math.ceil(seconds);
+  }
+  return undefined;
+}
+
 /** Whether the server refused the request for what is in it: the same one sent again is refused again. */
 export function isRefusedRequest(error: unknown): boolean {
   const { statusCode, code } = readApiErrorFields(error);
@@ -259,7 +272,8 @@ function formatLlmErrorWith(
             ? // OpenRouter's in-stream error frame carries the HTTP status as `error.code`.
               Number(fields.code)
             : undefined);
-  const hasStatus = typeof statusCode === "number";
+  // A 200 whose reply stopped arriving is a lost connection, not an answer of the service (54.0).
+  const hasStatus = typeof statusCode === "number" && statusCode >= 300;
   const code = `${fields.code ?? ""} ${fields.type ?? ""}`.toLowerCase();
 
   if (unwrapped instanceof Error) {
@@ -314,16 +328,7 @@ function formatLlmErrorWith(
         t?.("llm.invalidApiKey") ?? "Invalid API key — check the connection in Settings → Models."
       );
     }
-    if (
-      msg.toLowerCase().includes("no endpoints found that support tool use") ||
-      msg.toLowerCase().includes("support tool use")
-    ) {
-      return (
-        t?.("llm.toolsNotSupportedOpenRouter") ??
-        "No OpenRouter route supports tool calling for this model. Switch to a tool-capable model (e.g. openai/gpt-4o-mini) for the assistant in Settings → Models."
-      );
-    }
-    if (lower.includes("does not support tools")) {
+    if (lower.includes("does not support tools") || lower.includes("support tool use")) {
       return (
         t?.("llm.modelNoTools") ??
         "This model can’t use tools, which the assistant needs — choose a model that supports tools in Settings → Models."
@@ -353,12 +358,16 @@ function formatLlmErrorWith(
       statusCode === 429 ||
       (!hasStatus && (mentionsStatus(msg, 429) || lower.includes("rate limit")))
     ) {
-      return t?.("llm.rateLimited") ?? "Rate limited — try again shortly.";
+      const seconds = retryAfterSeconds(error);
+      if (seconds !== undefined && t) return t("llm.rateLimitedFor", { seconds });
+      return t?.("llm.rateLimited") ?? "The AI provider has had too many requests from this account. Wait a minute, then try again.";
     }
     if (
       statusCode === 503 ||
       statusCode === 529 ||
       /overloaded/.test(code) ||
+      // "Internal Server Error" said nothing to the reader (54.0); a reason the provider gave is kept.
+      (statusCode === 500 && (/^\W*(?:internal server error|server error|error)?\W*$|server had an error/i.test(msg) || /<html\b|<!doctype\b/i.test(msg))) ||
       ((statusCode === 502 || statusCode === 504) &&
         (/<html\b|<!doctype\b/i.test(msg) ||
           /bad gateway|gateway time-?out|connection refused|timed out|upstream connect error/i.test(
@@ -368,7 +377,7 @@ function formatLlmErrorWith(
     ) {
       return (
         t?.("llm.providerOverloaded") ??
-        "The provider is overloaded right now — try again in a minute."
+        "The AI provider could not answer just now. The fault is on its side: try again in a minute."
       );
     }
     // `LOCAL_REFUSED` in model_proxy.rs: the reader's own no, not a network fault.
@@ -381,6 +390,7 @@ function formatLlmErrorWith(
     if (
       !hasStatus &&
       (lower.includes("network") ||
+        lower.includes("without a finish reason") ||
         lower.includes("fetch failed") ||
         lower.includes("failed to fetch") ||
         lower.includes("load failed") ||
@@ -398,7 +408,7 @@ function formatLlmErrorWith(
       }
       return (
         t?.("llm.networkError") ??
-        "Network error — check your connection. Using Ollama? Make sure it is running."
+        "The connection was lost. Check your network and try again. Using Ollama? Make sure it is running."
       );
     }
     if (

@@ -20,9 +20,14 @@ export async function fileIdentity(path: string): Promise<string> {
 /**
  * Whether a record's original file is still at `path` (30.1, v31.2): only one gone from there (renamed, deleted,
  * drive offline) was moved. Edited since it was copied, it is still the original and keeps its record.
+ *
+ * With `identity`, whether the file there is still that content (54.0): another one saved under its name is not.
+ * A file that cannot be read counts as the one it was.
  */
-export async function stillThere(path: string): Promise<boolean> {
+export async function stillThere(path: string, identity?: string): Promise<boolean> {
   if (!isTauriRuntime()) return false;
   const [status] = await checkRecentPaths([path]);
-  return status !== "offline";
+  if (status === "offline") return false;
+  const now = identity ? await fileIdentity(path) : "";
+  return !now || now === identity;
 }

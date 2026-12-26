@@ -167,6 +167,13 @@ describe("sentenceStates", () => {
     expect(verifiedSentences(PATH, md).map((v) => v.claim)).toEqual(["质保期为 36 个月"]);
   });
 
+  it("keeps a sentence without its Markdown (54.0)", async () => {
+    pages[3] = [run("质保期为最终验收合格之日起三十六个月。")];
+    const md = `**质保期**为 *36* 个月${WARRANTY_QUOTE}。`;
+    await checkAnswer(PATH, 10, md);
+    expect(verifiedSentences(PATH, md).map((v) => v.claim)).toEqual(["质保期为 36 个月"]);
+  });
+
   it("assigns local evidence to an uncited sentence: the numbers its answer already cites", async () => {
     pages[3] = [run("质保期为最终验收合格之日起三十六个月，质保期内乙方免费维修。")];
     const md = [

@@ -7,9 +7,9 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
  * screen (v34) — the hover's highlight on the page only helps where the page
  * can be seen.
  */
-const state = vi.hoisted(() => ({ inView: false, render: vi.fn(async () => "blob:peek") }));
+const state = vi.hoisted(() => ({ inView: false, check: { status: "located", page: 7, rects: [{ x: 100, y: 500, width: 80, height: 12 }] } as Record<string, unknown>, render: vi.fn(async () => "blob:peek") }));
 vi.mock("../lib/citation-check", () => ({
-  cachedCitationCheck: () => ({ status: "located", page: 7, rects: [{ x: 100, y: 500, width: 80, height: 12 }] }),
+  cachedCitationCheck: () => state.check,
   checkCitation: () => new Promise(() => {}),
   withClaim: (c: unknown) => c,
   subscribeChecks: () => () => {},
@@ -70,5 +70,32 @@ describe("a located chip's hover card (v34)", () => {
     });
     expect(document.querySelector(".cite-hover-card")).not.toBeNull();
     expect(state.render).not.toHaveBeenCalled();
+  });
+});
+
+describe("a flagged chip's hover card (54.0)", () => {
+  it("says why it is flagged, with the part of the passage that differs", async () => {
+    state.inView = true;
+    const long = `${"The Supplier shall deliver the Goods. ".repeat(12)}interest at 4 percent a year above the base rate.`;
+    state.check = { status: "mismatch", page: 7, unstated: ["6 percent"], passage: long };
+    hover();
+    await act(async () => {
+      vi.advanceTimersByTime(200);
+    });
+    const card = document.querySelector(".cite-hover-card")!;
+    expect(card.querySelector(".cite-hover-verdict")?.textContent).toContain("level.check");
+    expect(card.querySelector("blockquote")?.textContent).toContain("4 percent a year");
+    cleanup();
+    // The focus coming back to it is not a pointer resting on it.
+    const view = render(
+      <CitationContext.Provider value={env}>
+        <CitationChip link={{ pages: [7], quote: "the passage", claim: "x" }} />
+      </CitationContext.Provider>,
+    );
+    view.container.querySelector<HTMLButtonElement>("button.cite")!.focus();
+    await act(async () => {
+      vi.advanceTimersByTime(300);
+    });
+    expect(document.querySelector(".cite-hover-card")).toBeNull();
   });
 });

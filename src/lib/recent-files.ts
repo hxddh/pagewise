@@ -1,3 +1,4 @@
+import type { RecentPathStatus } from "./allowed-paths";
 import { createAtomicStore } from "./atomic-store";
 import { createStoreRuntime } from "./json-store";
 
@@ -17,6 +18,8 @@ export interface RecentFile {
    * document reopens at `lastPage` instead of at 1.
    */
   lastPage?: number;
+  /** How far down `lastPage` the top of the view was, as a part of the page; below 0 when it began above it (54.0). */
+  lastTop?: number;
   totalPages?: number;
   findingCount?: number;
   /** Findings the reader has been asked to re-check — see `finding-trust.ts`. */
@@ -27,7 +30,7 @@ export interface RecentFile {
 
 export type RecentProgress = Pick<
   RecentFile,
-  "lastPage" | "totalPages" | "findingCount" | "openCount"
+  "lastPage" | "lastTop" | "totalPages" | "findingCount" | "openCount"
 >;
 
 /**
@@ -74,6 +77,7 @@ function sanitizeProgress(f: RecentFile): RecentFile {
     const v = wholeOrUndefined((f as unknown as Record<string, unknown>)[k]);
     if (v !== undefined) out[k] = v;
   }
+  if (typeof f.lastTop === "number" && Math.abs(f.lastTop) <= 1) out.lastTop = f.lastTop;
   return out;
 }
 
@@ -132,7 +136,9 @@ export async function updateRecentProgress(
     if (index < 0) return existing;
     const current = existing[index]!;
     const merged = sanitizeProgress({ ...current, ...progress });
-    let same = true;
+    // A place on another page is not one on this.
+    if (progress.lastTop === undefined && merged.lastPage !== current.lastPage) delete merged.lastTop;
+    let same = merged.lastTop === current.lastTop;
     for (const k of PROGRESS_KEYS) if (merged[k] !== current[k]) same = false;
     if (same) return existing;
     const updated = existing.slice();
@@ -145,7 +151,7 @@ export async function updateRecentProgress(
 }
 
 export async function reconcileRecentFiles(
-  statuses: ReadonlyMap<string, "granted" | "offline" | "denied">,
+  statuses: ReadonlyMap<string, RecentPathStatus>,
 ): Promise<RecentFile[]> {
   return runtime.withStoreLock(async () => {
     const existing = await readRecentFiles();
@@ -156,6 +162,10 @@ export async function reconcileRecentFiles(
       const status = statuses.get(f.path);
       if (status === "denied") {
         changed = true;
+        continue;
+      }
+      if (status === "unknown") {
+        updated.push(f);
         continue;
       }
       const wantOffline = status === "offline" ? true : undefined;

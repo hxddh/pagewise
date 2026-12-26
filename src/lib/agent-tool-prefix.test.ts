@@ -40,6 +40,7 @@ import { newReadBudget } from "./agent-tools/reading";
  */
 const PROMPT_PREFIX_DIGESTS: Record<string, string> = {
   // 52.0: `show` takes `marks`, a list with notes; paid for by leaving "not empty" out of every schema.
+  // 54.0: `show` takes `unmark`; paid for in its own description.
   // v33: six orthogonal tools in place of eight. One reader for every span
   // (pages, a printed label or a section, with a `next` cursor), search with
   // per-hit sources, the outline unchanged, `look` (the image itself to a model
@@ -57,7 +58,7 @@ const PROMPT_PREFIX_DIGESTS: Record<string, string> = {
   // change to the tool set is.
   outline: "TY9lqLEkRQrVbpnwetfRWbrg6QfQKeeoYON15BdpSc8",
   look: "yJaGBhjzI16QKWKadFVya8B1KJ7Dw-p1CDPQgEDsEu8",
-  show: "oTjeEA6iE6h6UpRJhyL5aFNoHhPezVMTdQjtaYlOz1I",
+  show: "mJR2sIs-9HbjCfN-xWb9VK2gfm5vj2bD4L9n3PZ71pA",
   record: "vMn710BHzNhrT9cD5QKpq7_5Oo71ktcMpAyh_-dUeEw",
   export: "ut0aHi90GP6KxB4ybATpzEmVCDUx-iX7TYY0XLsz3Hc",
 };

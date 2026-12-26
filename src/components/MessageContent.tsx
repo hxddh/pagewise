@@ -1,4 +1,4 @@
-import { Fragment, memo, useContext, useMemo, useState } from "react";
+import { Fragment, memo, useContext, useEffect, useMemo, useRef, useState } from "react";
 import { ChevronLeft, ChevronRight, ShieldCheck } from "lucide-react";
 import { isCitationCheckMessage, isMissingCitationCheckMessage, withoutFixLines } from "../lib/run-citation-check";
 import { extractCitations } from "../lib/citations";
@@ -78,10 +78,6 @@ function messageParts(message: UIMessage): UIMessage["parts"] {
 
 function hasAnswerText(parts: UIMessage["parts"]): boolean {
   return parts.some((p) => {
-    // Only real answer text counts. Counting `reasoning` here made
-    // `showReasoningAsAnswer` unreachable, so a reasoning-only message (e.g. a
-    // stream stopped before the answer) rendered as an empty collapsed block
-    // instead of promoting its reasoning as the visible answer.
     if (p.type !== "text") return false;
     return !!answerAsShown(p.text ?? "").trim();
   });
@@ -189,7 +185,8 @@ function isRunningTool(part: UIMessage["parts"][number]): boolean {
  * on the PDF without pogo-sticking across the answer.
  */
 /**
- * The strip's stops: each distinct quoted citation with its reading. `checks`
+ * The strip's stops: every quoted citation with its reading, the same passage quoted for another
+ * sentence too, since it may not hold there (54.0). `checks`
  * is what this reads, in the store (`readCitation` looks them up, with their
  * co-citations); it is an argument so the compiled strip re-reads when it moves.
  */
@@ -200,19 +197,14 @@ function stripItems(
   checks: readonly unknown[],
 ) {
   void checks;
-  const seen = new Set<string>();
   const out: Array<{
-    key: string;
     pages: number[];
     quote: string;
     check: ReturnType<typeof readCitation>;
   }> = [];
   for (const c of citations) {
     if (!c.quote) continue;
-    const k = `${c.pages.join(",")}|${c.quote}`;
-    if (seen.has(k)) continue;
-    seen.add(k);
-    out.push({ key: k, pages: c.pages, quote: c.quote, check: readCitation(path, markdownText, c) });
+    out.push({ pages: c.pages, quote: c.quote, check: readCitation(path, markdownText, c) });
   }
   return out;
 }
@@ -253,8 +245,13 @@ function useJumpToItem() {
 export function VerificationCard({ items, index, onIndex }: { items: VerifyItem[]; index: number; onIndex: (i: number) => void }) {
   const { t } = useI18n();
   const jumpTo = useJumpToItem();
-  if (items.length === 0) return null;
+  const cardRef = useRef<HTMLDivElement>(null);
   const safeIdx = Math.min(index, items.length - 1);
+  // Under the last answer it opened below the fold (54.0).
+  useEffect(() => {
+    cardRef.current?.scrollIntoView?.({ block: "nearest" });
+  }, [safeIdx]);
+  if (items.length === 0) return null;
   const current = items[safeIdx]!;
   const status = current.check?.status ?? "pending";
   const level = citationLevel(status);
@@ -267,7 +264,7 @@ export function VerificationCard({ items, index, onIndex }: { items: VerifyItem[
   };
 
   return (
-    <div className="verify-strip-card" data-level={level}>
+    <div ref={cardRef} className="verify-strip-card" data-level={level}>
       <div className="verify-strip-nav">
         <span className="verify-strip-counter">
           {safeIdx + 1} / {items.length} · p.{targetPage}
@@ -389,7 +386,6 @@ function MessageContentInner({
     message.role === "assistant" && !live
       ? [...new Set([...collectReadPages(parts), ...(getPageWiseMetadata(message)?.openingPages ?? [])])].sort((a, b) => a - b)
       : [];
-  const showReasoningAsAnswer = message.role === "assistant" && !hasAnswerText(parts);
   const segments = segmentMessageParts(parts);
   // Which step each part belongs to: a part follows the step-start that opened its step. A tool
   // group's time is its own steps' time, not the whole run's (v33).
@@ -510,20 +506,6 @@ function MessageContentInner({
 
     if (part.type === "reasoning") {
       if (!part.text?.trim()) return null;
-      if (showReasoningAsAnswer) {
-        seen.answerBody = true;
-        const displayText = answerAsShown(part.text);
-        if (!displayText.trim() && !live) return null;
-        return markdown ? (
-          <Markdown key={index} live={live}>
-            {displayText}
-          </Markdown>
-        ) : (
-          <div key={index} className="message-body">
-            {displayText}
-          </div>
-        );
-      }
       return (
         <details key={index} className="reasoning-block" open={live || undefined}>
           <summary>{live ? t("agent.activityThinking") : t("agent.reasoningSummary")}</summary>
@@ -535,11 +517,10 @@ function MessageContentInner({
     return null;
   });
 
+  // Said of a run that ended by itself: one that failed has its own message, one stopped needs none (54.0).
+  const endedAs = getPageWiseMetadata(message)?.finishReason;
   const showEmptyReply =
-    message.role === "assistant" &&
-    !seen.answerBody &&
-    !live &&
-    parts.some((p) => isToolUIPart(p) && p.state === "output-available");
+    message.role === "assistant" && !seen.answerBody && !live && endedAs !== undefined && endedAs !== "error";
 
   return (
     <div className={`message-parts${settling ? " message-parts--settling" : ""}`}>

@@ -496,6 +496,141 @@ fn hostile_documents_fail_cleanly_not_with_a_panic() {
     }
 }
 
+/// `byte` repeated `mib` times over, deflated.
+fn deflated(byte: &[u8], mib: usize) -> Vec<u8> {
+    use std::io::Write;
+    let mut out = flate2::write::ZlibEncoder::new(Vec::new(), flate2::Compression::fast());
+    let block = byte.repeat((1024 * 1024) / byte.len());
+    for _ in 0..mib {
+        out.write_all(&block).unwrap();
+    }
+    out.finish().unwrap()
+}
+
+/// One page with `contents` as its content stream, and `extra` as object 6, the
+/// form or image `/X`, or the map of the page's font when it is no XObject.
+fn page_with(contents: (&str, &[u8]), extra: Option<(&str, &[u8])>, xref: bool) -> Vec<u8> {
+    let mut out = b"%PDF-1.5\n".to_vec();
+    let mut offsets = Vec::new();
+    let mut object = |body: &[u8]| {
+        offsets.push(out.len());
+        out.extend(format!("{} 0 obj\n", offsets.len()).bytes());
+        out.extend(body);
+        out.extend(b"\nendobj\n");
+    };
+    let stream = |(dict, data): (&str, &[u8])| {
+        let mut body = format!("<< /Length {} {dict} >>\nstream\n", data.len()).into_bytes();
+        body.extend(data);
+        body.extend(b"\nendstream");
+        body
+    };
+    object(b"<< /Type /Catalog /Pages 2 0 R >>");
+    object(b"<< /Type /Pages /Kids [3 0 R] /Count 1 >>");
+    object(b"<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Contents 4 0 R /Resources << /Font << /F1 5 0 R >> /XObject << /X 6 0 R >> >> >>");
+    object(&stream(contents));
+    let map = extra.is_some_and(|(dict, _)| !dict.contains("/Subtype"));
+    let map = if map { "/ToUnicode 6 0 R" } else { "" };
+    object(format!("<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica {map} >>").as_bytes());
+    if let Some(extra) = extra {
+        object(&stream(extra));
+    }
+    let start = out.len();
+    out.extend(format!("xref\n0 {}\n0000000000 65535 f \n", offsets.len() + 1).bytes());
+    for offset in &offsets {
+        out.extend(format!("{offset:010} 00000 n \n").bytes());
+    }
+    let start = if xref { start } else { 999_999_999 };
+    out.extend(
+        format!(
+            "trailer\n<< /Root 1 0 R /Size {} >>\nstartxref\n{start}\n%%EOF\n",
+            offsets.len() + 1
+        )
+        .bytes(),
+    );
+    out
+}
+
+#[test]
+fn a_page_that_inflates_without_end_is_refused_not_fatal() {
+    let _cache = inspect::tests::exclusive_cache();
+    const FLATE: &str = "/Filter /FlateDecode";
+    let text: (&str, &[u8]) = ("", b"BT /F1 12 Tf 72 700 Td (Hello) Tj ET /X Do");
+    let bomb = deflated(b" ", 300);
+    let twice = {
+        use std::io::Write;
+        let mut out = flate2::write::ZlibEncoder::new(Vec::new(), flate2::Compression::fast());
+        out.write_all(&bomb).unwrap();
+        out.finish().unwrap()
+    };
+    let form = "/Subtype /Form /BBox [0 0 612 792] /Filter /FlateDecode";
+    // A numeral no parser holds: the object is dropped, and the extractor brings it back.
+    let overlong = format!(
+        "/Subtype /Form /BBox [0 0 612 {}] /Filter /FlateDecode",
+        "9".repeat(60)
+    );
+    for (name, bytes) in [
+        ("contents.pdf", page_with((FLATE, &bomb), None, true)),
+        (
+            "twice.pdf",
+            page_with(("/Filter [/FlateDecode /FlateDecode]", &twice), None, true),
+        ),
+        (
+            "called-an-image.pdf",
+            page_with(("/Subtype /Image /Filter /FlateDecode", &bomb), None, true),
+        ),
+        ("form.pdf", page_with(text, Some((form, &bomb)), true)),
+        ("map.pdf", page_with(text, Some((FLATE, &bomb)), true)),
+        (
+            "repaired-form.pdf",
+            page_with(text, Some((&overlong, &bomb)), true),
+        ),
+        ("repaired-file.pdf", page_with((FLATE, &bomb), None, false)),
+    ] {
+        let guard = temp_pdf(name, &bytes);
+        let path = guard.0.to_str().unwrap().to_string();
+        let started = Instant::now();
+        let refused = |outcome: Result<(), String>| {
+            let error = outcome.expect_err(name);
+            assert!(error.starts_with("pdf-damaged"), "{name}: {error}");
+        };
+        refused(run_blocking_pdf(|| inspect::open_document(&path)).map(drop));
+        let rect = inspect::Rect {
+            x: 0.0,
+            y: 0.0,
+            width: 600.0,
+            height: 700.0,
+        };
+        refused(inspect::page_text_items(&path, 1).map(drop));
+        refused(inspect::extract_region_checked(&path, 1, rect, None).map(drop));
+        eprintln!("{name}: {:?}", started.elapsed());
+        inspect::evict_cached_pdf(&guard.0);
+    }
+}
+
+#[test]
+fn a_large_honest_page_or_image_still_opens() {
+    let _cache = inspect::tests::exclusive_cache();
+    // A drawing of 66 MB, just past what the extractor reads the text of.
+    let drawing = deflated(b"100 200 m 300 400 l S\n", 66);
+    // A poster scanned at 300 dpi.
+    let poster = deflated(b"\xff", 300);
+    let image = "/Subtype /Image /Width 9000 /Height 11651 /ColorSpace /DeviceRGB /BitsPerComponent 8 /Filter /FlateDecode";
+    for (name, bytes) in [
+        (
+            "drawing.pdf",
+            page_with(("/Filter /FlateDecode", &drawing), None, true),
+        ),
+        (
+            "poster.pdf",
+            page_with(("", b"/X Do"), Some((image, &poster)), true),
+        ),
+    ] {
+        let (pages, took) = open_and_read(name, &bytes, Duration::from_secs(60));
+        assert_eq!(pages, 1, "{name}");
+        eprintln!("{name}: {took:?}");
+    }
+}
+
 // ---- PDF ranges (46.0) ---------------------------------------------------
 
 #[test]

@@ -36,7 +36,7 @@ export function markdownToPlainText(markdown: string): string {
         .replace(/^\s{0,3}>\s?/, "")
         // Inline emphasis and code.
         .replace(/\*\*(.*?)\*\*/g, "$1")
-        .replace(/(^|\W)\*(\S(?:.*?\S)?)\*(?=\W|$)/g, "$1$2")
+        .replace(/(^|\W)\*([^\s*](?:[^*]*[^\s*])?)\*(?=\W|$)/g, "$1$2")
         .replace(/`([^`]*)`/g, "$1")
         // Inline HTML formatting tags and GFM strikethrough emitted by the extractor.
         .replace(/<\/?(?:u|s|del|strike|sup|sub|br)\s*\/?>/gi, "")

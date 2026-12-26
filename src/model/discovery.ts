@@ -33,6 +33,8 @@ export interface OpenRouterModelInfo {
   context_length?: number | null;
   architecture?: { input_modalities?: string[]; output_modalities?: string[] };
   supported_parameters?: string[];
+  /** Its levels; `null` takes them all, left out it says nothing of them. */
+  reasoning?: { supported_efforts?: string[] | null } | null;
   top_provider?: { max_completion_tokens?: number | null; context_length?: number | null };
 }
 

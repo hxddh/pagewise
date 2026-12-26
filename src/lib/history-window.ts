@@ -65,7 +65,8 @@ function turnBoundaries(messages: UIMessage[]): number[] {
   return starts;
 }
 
-export function stripReasoningParts<M extends UIMessage>(messages: M[]): M[] {
+/** `keep`: only the replies that are nothing but reasoning go (DeepSeek, `prepareHistoryForModel`). */
+export function stripReasoningParts<M extends UIMessage>(messages: M[], keep = false): M[] {
   let changed = false;
   const next: M[] = [];
   for (const message of messages) {
@@ -76,7 +77,7 @@ export function stripReasoningParts<M extends UIMessage>(messages: M[]): M[] {
     // `reasoning-file` too: AI SDK 7 can attach files to reasoning, and they
     // are the same billed-again-every-turn input the reasoning text is.
     const parts = message.parts.filter((part) => part.type !== "reasoning" && part.type !== "reasoning-file");
-    if (parts.length === message.parts.length) {
+    if (parts.length === message.parts.length || (keep && parts.some((p) => p.type !== "step-start"))) {
       next.push(message);
       continue;
     }
@@ -85,7 +86,7 @@ export function stripReasoningParts<M extends UIMessage>(messages: M[]): M[] {
     // thinking — becomes an empty message once the reasoning goes. Providers
     // reject those, and the send path's empty-message guard already ran before
     // this point, so the message has to go with it.
-    if (parts.length === 0) continue;
+    if (parts.every((p) => p.type === "step-start")) continue;
     next.push({ ...message, parts } as M);
   }
   return changed ? next : messages;
@@ -98,7 +99,8 @@ function turnTokens(messages: readonly UIMessage[]): number {
   let tokens = 0;
   for (const message of messages) {
     for (const part of message.parts) {
-      if (part.type === "text") tokens += estimateTokens(part.text);
+      // Reasoning is here only when it is to be sent.
+      if (part.type === "text" || part.type === "reasoning") tokens += estimateTokens(part.text);
       else if (part.type.startsWith("tool-") || part.type === "dynamic-tool") {
         const { input, output } = part as { input?: unknown; output?: unknown };
         tokens += estimateTokens(JSON.stringify(input ?? "") + (JSON.stringify(output ?? "") ?? "").slice(0, OLD_RESULT_CHARS));
@@ -203,10 +205,13 @@ export function withAskedPlaces<M extends UIMessage>(messages: M[]): M[] {
   });
 }
 
-/** Everything above, in the order the send path wants it. */
-export function prepareHistoryForModel<M extends UIMessage>(messages: M[], contextTokens = 128_000): M[] {
+/**
+ * Everything above, in the order the send path wants it. `keepReasoning` for a model whose API wants its
+ * earlier thinking back (54.0): DeepSeek refuses a request that offers tools and leaves any of it out.
+ */
+export function prepareHistoryForModel<M extends UIMessage>(messages: M[], contextTokens = 128_000, keepReasoning = false): M[] {
   const budget = historyBudget(contextTokens);
-  const whole = stripReasoningParts(messages);
+  const whole = stripReasoningParts(messages, keepReasoning);
   // A conversation that ends in an answer is a retry going on from it (53.0): what it read is this run's, and
   // the run fits it to the window (`compactRunMessages`), not what earlier turns may take (Codex on #268).
   const resumed = whole.at(-1)?.role === "assistant" ? whole.slice(-1) : [];

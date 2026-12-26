@@ -474,6 +474,18 @@ export function usePdfViewer({
           e.preventDefault();
           return;
         }
+        // ⌘↑ and ⌘↓ too: a Mac's own keys for the two ends (54.0).
+        const edge =
+          e.key === "Home" || (e.metaKey && e.key === "ArrowUp") ? "start"
+          : e.key === "End" || (e.metaKey && e.key === "ArrowDown") ? "end"
+          : null;
+        if (edge && !e.shiftKey) {
+          if (!inChatColumn) {
+            scrollToEnd(edge);
+            e.preventDefault();
+          }
+          return;
+        }
         if (!e.shiftKey && e.key.toLowerCase() === "b" && totalRef.current > 1 && onToggleThumbsRef.current) {
           onToggleThumbsRef.current();
           e.preventDefault();

@@ -3721,7 +3721,7 @@ dependencies = [
 
 [[package]]
 name = "pagewise"
-version = "53.0.0"
+version = "54.0.0"
 dependencies = [
  "block2",
  "flate2",
@@ -3733,6 +3733,7 @@ dependencies = [
  "objc2",
  "objc2-app-kit",
  "objc2-core-foundation",
+ "objc2-core-graphics",
  "objc2-foundation",
  "ort",
  "pdf-inspector",
@@ -3748,6 +3749,7 @@ dependencies = [
  "tauri-plugin-updater",
  "tauri-plugin-window-state",
  "ureq",
+ "windows",
  "windows-registry",
 ]
 

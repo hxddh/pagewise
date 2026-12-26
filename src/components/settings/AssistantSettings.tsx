@@ -1,7 +1,7 @@
 import { useEffect, useState } from "react";
 import { ReaderNotesRow } from "./ReaderNotesRow";
 import { useI18n } from "../../i18n";
-import { ensureCapabilities, ollamaRunningContext, resolveCapabilities } from "../../model/capabilities";
+import { ensureCapabilities, resolveCapabilities } from "../../model/capabilities";
 import { ollamaContextWarning } from "../../model/context";
 import { keyState } from "../../model/keys";
 import { setAssistantOptions, setRoles, updateModelConfig } from "../../model/store";
@@ -181,7 +181,7 @@ export function AssistantSettings({ onReindexDoc, onTestResult, onSaveError, ses
   const efforts = assistantCaps?.reasoningEfforts ?? [];
   const smallContext =
     assistant && assistantConnection?.kind === "ollama" && assistantCaps
-      ? ollamaContextWarning(assistant.model, ollamaRunningContext(assistantConnection, assistant.model))
+      ? ollamaContextWarning(assistant.model, assistantCaps.contextTokens)
       : null;
 
   async function pick(role: RoleId, binding: RoleChoice) {
@@ -258,7 +258,7 @@ export function AssistantSettings({ onReindexDoc, onTestResult, onSaveError, ses
           role="inline"
           message={t("settings.ollamaSmallContext", {
             model: assistant.model,
-            tokens: assistantConnection ? (ollamaRunningContext(assistantConnection, assistant.model) ?? 0) : 0,
+            tokens: assistantCaps?.contextTokens ?? 0,
           })}
         />
       )}

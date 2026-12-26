@@ -454,7 +454,7 @@ describe("CSS hygiene", () => {
   it("keeps the thumbnail row pitch and the list gap agreeing", () => {
     // ThumbnailSidebar windows its list: how many rows fit, which row is first,
     // the spacer above the window and the scroll that reveals the current page
-    // are all measured in THUMB_ROW_HEIGHT. That has to be the distance from one
+    // are all measured in `rowHeight` (54.0: a slide's row is lower). That has to be the distance from one
     // row's top to the next — the button plus the gap under it.
     //
     // It was the button height alone (112) while the list also applied an 8px
@@ -471,8 +471,8 @@ describe("CSS hygiene", () => {
 
     expect(
       tsx,
-      "THUMB_ROW_HEIGHT must be the pitch — button + gap — not the button alone",
-    ).toContain("const THUMB_ROW_HEIGHT = THUMB_BUTTON_HEIGHT + THUMB_GAP;");
+      "rowHeight must be the pitch — button + gap — not the button alone",
+    ).toContain("const rowHeight = buttonHeight + THUMB_GAP;");
 
     // And the thumbnail fills the column it is drawn in.
     //

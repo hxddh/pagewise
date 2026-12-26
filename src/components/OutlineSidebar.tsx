@@ -213,7 +213,7 @@ export const OutlineSidebar = memo(function OutlineSidebar({
       {outline.length > 0 && (
         <nav
           ref={listRef}
-          className="outline-list"
+          className={virtualized ? "outline-list outline-list-long" : "outline-list"}
           role="tree"
           aria-label={t("preview.outline")}
           onScroll={virtualized ? updateWindow : undefined}

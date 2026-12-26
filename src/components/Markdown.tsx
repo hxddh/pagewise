@@ -6,11 +6,12 @@ import {
   type ClipboardEvent as ReactClipboardEvent,
   type CSSProperties,
   type HTMLAttributes,
+  type MouseEvent as ReactMouseEvent,
   type ReactNode,
 } from "react";
 import ReactMarkdown, { defaultUrlTransform } from "react-markdown";
 import remarkGfm from "remark-gfm";
-import { openUrl } from "@tauri-apps/plugin-opener";
+import { askToOpenLink } from "../lib/open-link";
 import { isSafeLink, schemeOf } from "../lib/safe-link";
 import type { AnchorHTMLAttributes, ImgHTMLAttributes } from "react";
 import { useStreamingReveal } from "../hooks/useStreamingReveal";
@@ -243,6 +244,18 @@ const markdownComponents = {
   th: TableHeadCell,
 };
 
+/** Every way to follow a link asks first (54.0): a click, Return on it, and the middle button, which is no click. */
+function opening(target: string): Pick<AnchorHTMLAttributes<HTMLAnchorElement>, "onClick" | "onAuxClick"> {
+  const ask = (e: ReactMouseEvent) => {
+    e.preventDefault();
+    // Linked images ([![alt](img)](url)) nest inside SafeAnchor — without
+    // this, one click would bubble up and ask about BOTH URLs.
+    e.stopPropagation();
+    askToOpenLink(target);
+  };
+  return { onClick: ask, onAuxClick: (e) => e.button === 1 && ask(e) };
+}
+
 function SafeAnchor({
   href,
   children,
@@ -266,10 +279,7 @@ function SafeAnchor({
     <a
       {...rest}
       href={target}
-      onClick={(e) => {
-        e.preventDefault();
-        void openUrl(target);
-      }}
+      {...opening(target)}
     >
       {children}
     </a>
@@ -290,13 +300,7 @@ function SafeImg({
     return (
       <a
         href={target}
-        onClick={(e) => {
-          e.preventDefault();
-          // Linked images ([![alt](img)](url)) nest inside SafeAnchor — without
-          // this, one click would bubble up and open BOTH URLs.
-          e.stopPropagation();
-          void openUrl(target);
-        }}
+        {...opening(target)}
       >
         {alt?.trim() || target}
       </a>
@@ -382,7 +386,8 @@ function MarkdownInner({ children, live = false }: MarkdownProps) {
   if (!live) {
     return (
       <div className="markdown" onCopy={copyFormulas}>
-        <ParsedMarkdown text={children} />
+        {/* An answer stopped inside a marker ends before it (54.0). */}
+        <ParsedMarkdown text={hideOpenCitation(children)} />
       </div>
     );
   }

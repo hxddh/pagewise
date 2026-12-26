@@ -11,7 +11,7 @@
  *
  * Every provider sends through `connectionFetch` (Rust adds the key), which
  * layers on OpenRouter's attribution headers, cache breakpoints and error
- * frames, and Ollama's context window.
+ * frames, and Ollama's own chat API (`ollama-chat.ts`).
  *
  * Not `createProviderRegistry`: which API an OpenAI model is called on depends
  * on the model as well as the connection, and the Responses model is wrapped in
@@ -23,8 +23,10 @@ import { createOpenAICompatible } from "@ai-sdk/openai-compatible";
 import type { LanguageModelV4, LanguageModelV4CallOptions, LanguageModelV4Middleware } from "@ai-sdk/provider";
 import { APICallError, wrapLanguageModel, type LanguageModel } from "ai";
 import { isRunNote } from "../lib/agent-steering";
-import { OLLAMA_NUM_CTX, usesResponsesApi } from "./capabilities";
+import { ollamaWindow, usesResponsesApi } from "./capabilities";
+import { ollamaApiRoot } from "./discovery";
 import { modelFetch, type ModelFetchOptions } from "./fetch";
+import { fromOllamaChat, toOllamaChat } from "./ollama-chat";
 import type { Connection } from "./types";
 
 /**
@@ -77,33 +79,20 @@ function activeTurnStart(msgs: ReadonlyArray<Record<string, unknown>>): number {
 }
 
 /**
- * DeepSeek's reasoning replay for a DeepSeek model reached through an
- * OpenAI-compatible route (OpenRouter `deepseek/*`, a self-hosted DeepSeek).
- * The compatible provider replays every stored `reasoning` part as
- * `reasoning_content`; DeepSeek needs it ONLY on the current turn's tool-call
- * steps, and earlier turns' would be re-billed. A tool-call step that produced
- * no reasoning still carries an empty `reasoning_content` while thinking is on.
- * The DeepSeek provider itself (`@ai-sdk/deepseek`) does this on its own.
+ * DeepSeek's reasoning replay for a DeepSeek model reached through an OpenAI-compatible route (OpenRouter
+ * `deepseek/*`, a self-hosted DeepSeek). A request that offers tools must carry the thinking of every turn
+ * before it, or it is refused (api-docs.deepseek.com, "Thinking Mode"; 54.0, it was the current turn's only).
+ * The history keeps it for these models (history-window.ts); a reply that had none says so with an empty
+ * one, as the DeepSeek provider itself (`@ai-sdk/deepseek`) does.
  */
 export function applyDeepseekCompatReasoning(args: Record<string, unknown>): Record<string, unknown> {
-  if (!Array.isArray(args.messages)) return args;
+  if (!Array.isArray(args.messages) || !Array.isArray(args.tools)) return args;
   const msgs = args.messages as Array<Record<string, unknown>>;
-  const start = activeTurnStart(msgs);
   const thinking =
     (args.reasoning_effort != null && args.reasoning_effort !== "none") ||
-    msgs.slice(start).some((m) => m?.role === "assistant" && typeof m.reasoning_content === "string" && m.reasoning_content.length > 0);
-  const messages = msgs.map((m, i) => {
-    if (!m || m.role !== "assistant") return m;
-    if (i < start) {
-      if (m.reasoning_content === undefined) return m;
-      const { reasoning_content: _dropped, ...rest } = m;
-      return rest;
-    }
-    const callsTools = Array.isArray(m.tool_calls) && m.tool_calls.length > 0;
-    if (callsTools && m.reasoning_content === undefined && thinking) return { ...m, reasoning_content: "" };
-    return m;
-  });
-  return { ...args, messages };
+    msgs.some((m) => typeof m?.reasoning_content === "string" && m.reasoning_content.length > 0);
+  if (!thinking) return args;
+  return { ...args, messages: msgs.map((m) => (m?.role === "assistant" ? { ...m, reasoning_content: m.reasoning_content ?? "" } : m)) };
 }
 
 /** A DeepSeek model reached through an OpenAI-compatible route (not the DeepSeek provider). */
@@ -114,31 +103,91 @@ function isCompatDeepseek(connection: Pick<Connection, "kind">, model: string): 
   return false;
 }
 
+/** A DeepSeek model by any route: its API takes its own thinking back. */
+export function isDeepseek(connection: Pick<Connection, "kind">, model: string): boolean {
+  return connection.kind === "deepseek" || isCompatDeepseek(connection, model);
+}
+
 /** OpenRouter routes whose caching needs explicit `cache_control` breakpoints. */
 function isEphemeralCacheRoute(model: unknown): boolean {
   if (typeof model !== "string") return false;
   const m = model.trim().toLowerCase();
-  return m.startsWith("anthropic/") || m.startsWith("google/gemini-");
+  // Alibaba's too (54.0): it caches only what is marked, and ignores a mark where it has no cache.
+  return m.startsWith("anthropic/") || m.startsWith("google/gemini-") || m.startsWith("qwen/") || m === "deepseek/deepseek-v3.2";
+}
+
+/**
+ * The reasoning OpenRouter returned with a tool call, by the call's id (54.0). It holds what a provider
+ * signed or encrypted, which the SDK's compatible provider does not read: without it a Claude, a Gemini or
+ * a GPT goes on from its own tool result having forgotten why it asked. This run's only, like its thinking.
+ */
+const reasoningOfCall = new Map<string, Array<Record<string, unknown>>>();
+const REASONING_KEPT = 64;
+
+/** Fragments in order; the pieces of one text joined, as OpenRouter streams them. */
+export function joinReasoningDetails(fragments: ReadonlyArray<Record<string, unknown>>): Array<Record<string, unknown>> {
+  const out: Array<Record<string, unknown>> = [];
+  for (const piece of fragments) {
+    const last = out.at(-1);
+    const field = piece.type === "reasoning.text" ? "text" : piece.type === "reasoning.summary" ? "summary" : null;
+    if (!field || !last || last.type !== piece.type || last.index !== piece.index) {
+      out.push({ ...piece });
+      continue;
+    }
+    last[field] = `${typeof last[field] === "string" ? last[field] : ""}${typeof piece[field] === "string" ? piece[field] : ""}`;
+    for (const [key, value] of Object.entries(piece)) if (key !== field && value != null) last[key] = value;
+  }
+  return out;
+}
+
+/** Reads one stream's frames for its reasoning and its first tool call, and keeps the one for the other. */
+function reasoningKeeper(): (line: string) => void {
+  const fragments: Array<Record<string, unknown>> = [];
+  let call: string | undefined;
+  return (line) => {
+    if (!line.startsWith("data:") || !/"reasoning_details"|"tool_calls"/.test(line)) return;
+    try {
+      const frame = JSON.parse(line.slice(5)) as { choices?: Array<{ delta?: { reasoning_details?: unknown; tool_calls?: Array<{ id?: string }> } }> };
+      const delta = frame.choices?.[0]?.delta;
+      if (Array.isArray(delta?.reasoning_details)) fragments.push(...(delta.reasoning_details as Array<Record<string, unknown>>));
+      call ??= delta?.tool_calls?.[0]?.id;
+      if (!call || fragments.length === 0) return;
+      reasoningOfCall.set(call, joinReasoningDetails(fragments));
+      if (reasoningOfCall.size > REASONING_KEPT) reasoningOfCall.delete(reasoningOfCall.keys().next().value!);
+    } catch {
+      // Not a frame of ours to read.
+    }
+  };
+}
+
+/** Puts this turn's reasoning back on the assistant messages whose tool calls it came with. */
+function returnReasoning(parsed: Record<string, unknown>): boolean {
+  if (!Array.isArray(parsed.messages) || String(parsed.model).startsWith("deepseek/")) return false;
+  const msgs = parsed.messages as Array<Record<string, unknown>>;
+  let changed = false;
+  for (const m of msgs.slice(activeTurnStart(msgs))) {
+    const id = m?.role === "assistant" ? (m.tool_calls as Array<{ id?: string }> | undefined)?.[0]?.id : undefined;
+    const details = id ? reasoningOfCall.get(id) : undefined;
+    if (!details) continue;
+    delete m.reasoning_content;
+    m.reasoning_details = details;
+    changed = true;
+  }
+  return changed;
 }
 
 function transformRequestBody(connection: Pick<Connection, "kind">, source: string): string {
-  if (connection.kind !== "ollama" && connection.kind !== "openrouter") return source;
+  if (connection.kind !== "openrouter") return source;
   try {
     const parsed = JSON.parse(source) as Record<string, unknown>;
-    let mutated = false;
-
-    if (connection.kind === "ollama") {
-      const existing =
-        parsed.options && typeof parsed.options === "object" && !Array.isArray(parsed.options)
-          ? (parsed.options as Record<string, unknown>)
-          : {};
-      if (existing.num_ctx === undefined) {
-        parsed.options = { num_ctx: OLLAMA_NUM_CTX, ...existing };
-        mutated = true;
-      }
+    let mutated = returnReasoning(parsed);
+    if (typeof parsed.reasoning_effort === "string") {
+      parsed.reasoning = { effort: parsed.reasoning_effort }; // the form its documentation gives every level in
+      delete parsed.reasoning_effort;
+      mutated = true;
     }
 
-    if (connection.kind === "openrouter" && isEphemeralCacheRoute(parsed.model) && Array.isArray(parsed.messages)) {
+    if (isEphemeralCacheRoute(parsed.model) && Array.isArray(parsed.messages)) {
       const msgs = parsed.messages as Array<Record<string, unknown>>;
       const markCacheEphemeral = (m: Record<string, unknown> | undefined): boolean => {
         if (!m) return false;
@@ -199,12 +248,15 @@ export function rewriteOpenRouterErrorFrame(line: string): string {
   }
 }
 
-function rewriteOpenRouterErrorFrames(res: Response): Response {
+/** The stream as the SDK is to read it: error frames made plain, reasoning kept for the next request. */
+function readOpenRouterFrames(res: Response): Response {
   const ct = (res.headers.get("content-type") ?? "").toLowerCase();
   if (!ct.includes("text/event-stream") || !res.body) return res;
   const decoder = new TextDecoder();
   const encoder = new TextEncoder();
   let buf = "";
+  const keep = reasoningKeeper();
+  const read = (line: string) => (keep(line), rewriteOpenRouterErrorFrame(line));
   const rewrite = new TransformStream<Uint8Array, Uint8Array>({
     transform(chunk, controller) {
       buf += decoder.decode(chunk, { stream: true });
@@ -212,29 +264,39 @@ function rewriteOpenRouterErrorFrames(res: Response): Response {
       if (end < 0) return;
       const complete = buf.slice(0, end + 1);
       buf = buf.slice(end + 1);
-      controller.enqueue(encoder.encode(complete.split("\n").map(rewriteOpenRouterErrorFrame).join("\n")));
+      controller.enqueue(encoder.encode(complete.split("\n").map(read).join("\n")));
     },
     flush(controller) {
       buf += decoder.decode();
-      if (buf) controller.enqueue(encoder.encode(rewriteOpenRouterErrorFrame(buf)));
+      if (buf) controller.enqueue(encoder.encode(read(buf)));
     },
   });
   return new Response(res.body.pipeThrough(rewrite), { status: res.status, statusText: res.statusText, headers: res.headers });
 }
 
+/** Chat Completions in, `/api/chat` out, in the window the run was sized to. */
+function ollamaFetch(connection: Pick<Connection, "id">, base: typeof fetch): typeof fetch {
+  return async (input, init) => {
+    const url = String(input instanceof Request ? input.url : input);
+    if (!url.endsWith("/chat/completions") || typeof init?.body !== "string") return base(input, init);
+    const body = JSON.parse(init.body) as Record<string, unknown>;
+    const chat = toOllamaChat(body, ollamaWindow(connection.id, String(body.model)));
+    const root = ollamaApiRoot(url.slice(0, -"/chat/completions".length));
+    return fromOllamaChat(await base(`${root}/api/chat`, { ...init, body: JSON.stringify(chat) }));
+  };
+}
+
 /** The SDK's `fetch` for a connection: the proxy fetch, with each kind's request and stream fixes. */
 export function connectionFetch(connection: Pick<Connection, "id" | "kind">, opts?: ModelFetchOptions): typeof fetch {
   const base = modelFetch(connection, opts);
-  if (connection.kind !== "openrouter" && connection.kind !== "ollama") return base;
+  if (connection.kind === "ollama") return ollamaFetch(connection, base);
+  if (connection.kind !== "openrouter") return base;
   return async (input, init) => {
     const headers = new Headers(init?.headers);
-    if (connection.kind === "openrouter") {
-      headers.set("HTTP-Referer", "https://pagewise.app");
-      headers.set("X-Title", "PageWise");
-    }
+    headers.set("HTTP-Referer", "https://pagewise.app");
+    headers.set("X-Title", "PageWise");
     const body = typeof init?.body === "string" ? transformRequestBody(connection, init.body) : init?.body;
-    const res = await base(input, { ...init, headers, body });
-    return connection.kind === "openrouter" ? rewriteOpenRouterErrorFrames(res) : res;
+    return readOpenRouterFrames(await base(input, { ...init, headers, body }));
   };
 }
 

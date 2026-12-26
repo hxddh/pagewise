@@ -17,10 +17,12 @@ running() { pgrep -f "PageWise.app/Contents/MacOS" > /dev/null; }
 look() {
   for _ in $(seq 1 45); do
     sleep 1
+    # The web view's own page: from 54.0 the system's drawing of it is on the screen before.
+    [ "$(grep -c '^page ' "$times")" -ge "$2" ] || continue
     screencapture -x "$1"
     node scripts/installed-app.mjs check "$1" > check.log 2>&1 && break
   done
-  cat check.log
+  [ -f check.log ] && cat check.log
   running || { echo "::error::the app is no longer running"; return 1; }
   node scripts/installed-app.mjs check "$1"
   # As it stands once everything that opens with a document has run.
@@ -31,7 +33,7 @@ look() {
 times="$PWD/shots/times.txt"
 node scripts/installed-app.mjs start "$times"
 open -a "$app" --env "PAGEWISE_TIMES=$times" fixture.pdf
-look shots/document.png
+look shots/document.png 1
 # From 51.0.0 a quit is held until the window has saved, which the script hears
 # as "cancelled"; the app must still be gone soon after.
 osascript -e 'quit app "PageWise"' || true
@@ -39,7 +41,7 @@ for _ in $(seq 1 15); do running || break; sleep 1; done
 if running; then echo "::error::the app did not quit"; exit 1; fi
 node scripts/installed-app.mjs start "$times"
 open -a "$app" --env "PAGEWISE_TIMES=$times" fixture.pdf --args -AppleLanguages '(zh-Hans)' -AppleLocale zh_CN
-look shots/document-zh.png
+look shots/document-zh.png 2
 node scripts/installed-app.mjs times "$times"
 for shot in shots/document.png shots/document-zh.png; do
   node scripts/installed-app.mjs lights "$shot"

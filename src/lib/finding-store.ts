@@ -226,6 +226,14 @@ const findings = createDocumentStore<StoredDoc, Finding>(runtime, {
   entriesOf: (doc) => doc.findings,
   build: (path, entries, identity) => ({ path, findings: entries, ...(identity ? { identity } : {}) }),
   sort: sortFindings,
+  copy: (entries) => {
+    const ids = new Map(entries.map((f) => [f.id, crypto.randomUUID()] as const));
+    return entries.map((f) => {
+      const id = ids.get(f.id)!;
+      if (f.body) markBodyPending(id);
+      return { ...f, id, ...(f.supersedes ? { supersedes: ids.get(f.supersedes) ?? f.supersedes } : {}) };
+    });
+  },
   onRead: (path) => {
     const { identity, stamp } = openFile.get(path) ?? {};
     // An entry from before 53.0 has no fingerprint; one with the file's own stamp was written on these bytes.
@@ -477,7 +485,37 @@ export async function loadFindings(path: string, identity?: string, stamp?: stri
   const unsaved = findings.reopen(path);
   if (unsaved) return unsaved;
   findings.identify(path, identity);
-  return findings.load(path, async () => hydrateBodies(sortFindings((await findings.locate(path, identity))?.findings ?? [])));
+  return findings.load(path, async () => {
+    const read = await hydrateBodies(sortFindings((await findings.locate(path, identity))?.findings ?? []));
+    // A copy made without its text would never have it.
+    if (read.missing && findings.copying(path)) throw new Error("kept answers could not be read");
+    if (read.missing) readBodiesAgain(path);
+    return read.findings;
+  });
+}
+
+const BODIES_AGAIN_MS = 2_000;
+const MAX_BODIES_AGAIN_MS = 30_000;
+const bodyTimers = new Map<string, ReturnType<typeof setTimeout>>();
+
+/** The kept answers' text that could not be read when the document opened, once it can be (54.0). */
+function readBodiesAgain(path: string, wait = BODIES_AGAIN_MS): void {
+  clearTimeout(bodyTimers.get(path));
+  bodyTimers.set(
+    path,
+    setTimeout(() => {
+      bodyTimers.delete(path);
+      if (findings.cached(path) === null) return;
+      const without = getFindings(path).filter((f) => !f.body);
+      void hydrateBodies(without).then((read) => {
+        const bodies = new Map(read.findings.flatMap((f) => (f.body ? [[f.id, f.body] as const] : [])));
+        if (findings.cached(path) !== null && bodies.size > 0) {
+          mutate(path, getFindings(path).map((f) => (!f.body && bodies.has(f.id) ? { ...f, body: bodies.get(f.id) } : f)));
+        }
+        if (read.missing) readBodiesAgain(path, Math.min(wait * 2, MAX_BODIES_AGAIN_MS));
+      });
+    }, wait),
+  );
 }
 
 /**
@@ -894,6 +932,8 @@ if (typeof window !== "undefined") {
 export function __resetFindingStoreForTests(): void {
   findings.reset();
   openFile.clear();
+  for (const timer of bodyTimers.values()) clearTimeout(timer);
+  bodyTimers.clear();
   listeners.clear();
   __resetFindingBodiesForTests();
 }

@@ -1,0 +1,559 @@
+//! The first page before the web view has one (54.0). macOS only.
+//!
+//! WebKit takes seconds to start its processes, and the window was empty meanwhile. The page the reader
+//! is about to see is drawn by the system's own PDF code and laid over the web view, where the web view
+//! will put it (`src/lib/first-view.ts` says where), until that has drawn it too.
+//!
+//! The file may be hostile, and that code has had holes: it runs in a process of its own that can reach no
+//! network, write no file, start no program and talk to nothing but the font service. Only pixels come back.
+//! Whenever anything is unlike what was noted, nothing is laid over and the launch is as it was.
+
+use std::cell::RefCell;
+use std::io::Read;
+use std::path::{Path, PathBuf};
+use std::process::{Command, Stdio};
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::time::{Duration, Instant};
+
+use objc2::rc::Retained;
+use objc2::{AllocAnyThread, MainThreadMarker};
+use objc2_app_kit::{
+    NSAutoresizingMaskOptions, NSBitmapImageRep, NSDeviceRGBColorSpace, NSImage, NSImageScaling,
+    NSImageView, NSWindow,
+};
+use objc2_core_foundation::{CGPoint, CGRect, CGSize};
+use objc2_core_graphics::{
+    CGBitmapContextCreate, CGColorSpace, CGContext, CGPDFArray, CGPDFBox, CGPDFDictionary,
+    CGPDFDocument, CGPDFPage,
+};
+use objc2_foundation::{NSPoint, NSRect, NSSize};
+use serde::{Deserialize, Serialize};
+use tauri::{AppHandle, Manager};
+
+const VIEW_FILE: &str = "first-view.json";
+const DRAW_FLAG: &str = "--draw-first-view";
+/// The space above the first page, and the widest a page fitted to the window gets (`page-layout.ts`).
+const PAGE_GAP: f64 = 16.0;
+const MAX_PAGE_WIDTH: f64 = 920.0;
+const SIDE_PADDING: f64 = 24.0;
+/// Later than this the web view has its own.
+const DRAW_WITHIN: Duration = Duration::from_secs(3);
+const GONE_AFTER: Duration = Duration::from_secs(10);
+
+const SANDBOX: &str = r#"(version 1)
+(allow default)
+(deny network*)
+(deny file-write*)
+(deny process-fork)
+(deny process-exec)
+(allow process-exec (literal (param "SELF")))
+(deny signal)
+(deny iokit-open)
+(deny appleevent-send)
+(deny mach-lookup)
+(allow mach-lookup (global-name "com.apple.fonts") (global-name "com.apple.FontObjectsServer"))"#;
+
+/// How a document looks in the window as it opens, as the web view noted it.
+#[derive(Clone, Debug, Deserialize, Serialize, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct FirstView {
+    /// What lies left of, above, right of and below the pages, in points.
+    insets: [f64; 4],
+    ground: [u8; 3],
+    bar: [u8; 3],
+    line: [u8; 3],
+    dark: bool,
+    /// The appearance is the system's, which may have changed since.
+    follows_system: bool,
+}
+
+/// What the drawing process is told.
+#[derive(Debug, Deserialize, Serialize, PartialEq)]
+struct Drawing {
+    view: FirstView,
+    width: f64,
+    height: f64,
+    scale: f64,
+    page: usize,
+    /// How far down the page the view begins; none: at its top edge, with the space above it.
+    top: Option<f64>,
+}
+
+/// Page sizes in, page rectangles out: `(page, x, y from the top, width, height)`, for those in view.
+fn placed(d: &Drawing, sizes: &[(f64, f64)]) -> Option<Vec<(usize, [f64; 4])>> {
+    let [left, above, right, below] = d.view.insets;
+    let (across, down) = (d.width - left - right, d.height - above - below);
+    let room = across - 2.0 * SIDE_PADDING;
+    let first = sizes.first()?;
+    if room < 100.0 || down < 100.0 || first.0 <= 0.0 {
+        return None;
+    }
+    let scale = room.min(MAX_PAGE_WIDTH) / first.0;
+    let sized = |page: usize| {
+        let (w, h) = *sizes.get(page.checked_sub(1)?)?;
+        let own = if w * scale > room { room / w } else { scale };
+        Some(((w * own).round().max(1.0), (h * own).round().max(1.0)))
+    };
+    let (_, height) = sized(d.page)?;
+    let mut y = d.top.map_or(PAGE_GAP, |top| -top * height);
+    // The last page's foot is as far as the view goes.
+    if d.page == sizes.len() && y + height + PAGE_GAP < down {
+        y = if sizes.len() == 1 {
+            PAGE_GAP
+        } else {
+            down - height - PAGE_GAP
+        };
+    }
+    let mut page = d.page;
+    while page > 1 && y > PAGE_GAP {
+        page -= 1;
+        y -= sized(page)?.1 + PAGE_GAP;
+    }
+    let mut out = Vec::new();
+    while y < down {
+        let Some((w, h)) = sized(page) else { break };
+        out.push((page, [left + (across - w) / 2.0, above + y, w, h]));
+        y += h + PAGE_GAP;
+        page += 1;
+    }
+    Some(out)
+}
+
+/// The view noted, if it is what the window will look like now.
+fn noted(dir: &Path, system_is_dark: bool) -> Option<FirstView> {
+    let view: FirstView = serde_json::from_slice(&std::fs::read(dir.join(VIEW_FILE)).ok()?).ok()?;
+    let fits = view.insets.iter().all(|n| n.is_finite() && *n >= 0.0);
+    (fits && (!view.follows_system || view.dark == system_is_dark)).then_some(view)
+}
+
+/// Where the reader was in `path` (`recent-files.ts`): the page, and how far down it.
+fn place_in(recent: &serde_json::Value, path: &str) -> (usize, Option<f64>) {
+    let entry = recent["files"]
+        .as_array()
+        .and_then(|files| files.iter().find(|f| f["path"] == path));
+    let Some(entry) = entry else { return (1, None) };
+    let page = entry["lastPage"].as_u64().unwrap_or(1).max(1) as usize;
+    let top = entry["lastTop"]
+        .as_f64()
+        .filter(|t| *t != 0.0 && t.abs() <= 1.0);
+    (page, top)
+}
+
+/// The web view has its own page, or will not have one: nothing is laid over from here on.
+static OVER: AtomicBool = AtomicBool::new(false);
+
+thread_local! {
+    static SHOWN: RefCell<Option<Retained<NSImageView>>> = const { RefCell::new(None) };
+}
+
+/// Takes the drawn page away, `after` the web view's own is on the screen.
+pub fn over(app: &AppHandle, after: Duration) {
+    OVER.store(true, Ordering::SeqCst);
+    let app = app.clone();
+    std::thread::spawn(move || {
+        std::thread::sleep(after);
+        let _ = app.run_on_main_thread(|| {
+            if let Some(view) = SHOWN.with_borrow_mut(Option::take) {
+                view.removeFromSuperview();
+                crate::note_time("first-view:gone");
+            }
+        });
+    });
+}
+
+/// Draws `path` as the window will show it, and lays it over. Once: the document the app was started with.
+pub fn begin(app: &AppHandle, path: PathBuf) {
+    static BEGUN: AtomicBool = AtomicBool::new(false);
+    if BEGUN.swap(true, Ordering::SeqCst) || OVER.load(Ordering::SeqCst) {
+        return;
+    }
+    let handle = app.clone();
+    // On the main thread for what only it may ask of a window; after `setup`, so there is one.
+    let _ = app.run_on_main_thread(move || {
+        let Some(drawing) = drawing_for(&handle, &path) else {
+            return;
+        };
+        std::thread::spawn(move || {
+            let Some(pixels) = draw_apart(&drawing, &path) else {
+                return;
+            };
+            let shown_on = handle.clone();
+            let _ = handle.run_on_main_thread(move || {
+                if OVER.load(Ordering::SeqCst) || lay_over(&shown_on, &drawing, &pixels).is_none() {
+                    return;
+                }
+                crate::note_time("first-view");
+                if let Some(window) = shown_on.get_webview_window("main") {
+                    crate::show_once(&window);
+                }
+                let app = shown_on.clone();
+                std::thread::spawn(move || {
+                    std::thread::sleep(GONE_AFTER);
+                    over(&app, Duration::ZERO);
+                });
+            });
+        });
+    });
+}
+
+fn main_window(app: &AppHandle) -> Option<&'static NSWindow> {
+    MainThreadMarker::new()?;
+    let window = app.get_webview_window("main")?.ns_window().ok()?;
+    // SAFETY: the live NSWindow Tauri hands out; the main window lives as long as the app.
+    Some(unsafe { &*window.cast::<NSWindow>() })
+}
+
+fn drawing_for(app: &AppHandle, path: &Path) -> Option<Drawing> {
+    let window = main_window(app)?;
+    let dir = app.path().app_data_dir().ok()?;
+    let theme = app.get_webview_window("main")?.theme().ok()?;
+    let view = noted(&dir, theme == tauri::Theme::Dark)?;
+    let recent = std::fs::read(dir.join("recent.json"))
+        .ok()
+        .and_then(|bytes| serde_json::from_slice(&bytes).ok())
+        .unwrap_or_default();
+    let (page, top) = place_in(&recent, &crate::grants::for_front_end(path));
+    let size = window.contentView()?.bounds().size;
+    Some(Drawing {
+        view,
+        width: size.width,
+        height: size.height,
+        scale: window.backingScaleFactor(),
+        page,
+        top,
+    })
+}
+
+fn pixel_size(d: &Drawing) -> (usize, usize) {
+    ((d.width * d.scale) as usize, (d.height * d.scale) as usize)
+}
+
+/// The pixels, from a process that can do nothing but draw them.
+fn draw_apart(drawing: &Drawing, path: &Path) -> Option<Vec<u8>> {
+    let me = std::env::current_exe()
+        .and_then(std::fs::canonicalize)
+        .ok()?;
+    let mut child = Command::new("/usr/bin/sandbox-exec")
+        .arg("-D")
+        .arg(format!("SELF={}", me.to_str()?))
+        .args(["-p", SANDBOX])
+        .arg(&me)
+        .arg(DRAW_FLAG)
+        .arg(serde_json::to_string(drawing).ok()?)
+        .arg(path)
+        .stdin(Stdio::null())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::null())
+        .spawn()
+        .ok()?;
+    let mut out = child.stdout.take()?;
+    let (width, height) = pixel_size(drawing);
+    let wanted = width * height * 4;
+    let reader = std::thread::spawn(move || {
+        let mut pixels = Vec::with_capacity(wanted);
+        out.by_ref()
+            .take(wanted as u64)
+            .read_to_end(&mut pixels)
+            .ok()?;
+        (pixels.len() == wanted).then_some(pixels)
+    });
+    let until = Instant::now() + DRAW_WITHIN;
+    while !reader.is_finished() && Instant::now() < until && !OVER.load(Ordering::SeqCst) {
+        std::thread::sleep(Duration::from_millis(5));
+    }
+    let done = reader.is_finished();
+    let _ = child.kill();
+    let _ = child.wait();
+    done.then(|| reader.join().ok()).flatten().flatten()
+}
+
+fn lay_over(app: &AppHandle, d: &Drawing, pixels: &[u8]) -> Option<()> {
+    let mtm = MainThreadMarker::new()?;
+    let content = main_window(app)?.contentView()?;
+    let size = content.bounds().size;
+    // The window was sized meanwhile.
+    if (size.width - d.width).abs() > 0.5 || (size.height - d.height).abs() > 0.5 {
+        return None;
+    }
+    let (width, height) = pixel_size(d);
+    // SAFETY: no planes are passed, so the bitmap owns its memory.
+    let bitmap = unsafe {
+        NSBitmapImageRep::initWithBitmapDataPlanes_pixelsWide_pixelsHigh_bitsPerSample_samplesPerPixel_hasAlpha_isPlanar_colorSpaceName_bytesPerRow_bitsPerPixel(
+            NSBitmapImageRep::alloc(), std::ptr::null_mut(), width as isize, height as isize, 8, 4, true, false,
+            NSDeviceRGBColorSpace, (width * 4) as isize, 32,
+        )
+    }?;
+    let data = bitmap.bitmapData();
+    if data.is_null() || pixels.len() != width * height * 4 {
+        return None;
+    }
+    // SAFETY: `height` rows of `width * 4` bytes, as asked for above.
+    unsafe { std::ptr::copy_nonoverlapping(pixels.as_ptr(), data, pixels.len()) };
+    let image = NSImage::initWithSize(NSImage::alloc(), NSSize::new(d.width, d.height));
+    image.addRepresentation(&bitmap);
+    let view = NSImageView::imageViewWithImage(&image, mtm);
+    view.setImageScaling(NSImageScaling::ScaleAxesIndependently);
+    view.setFrame(NSRect::new(NSPoint::new(0.0, 0.0), size));
+    view.setAutoresizingMask(
+        NSAutoresizingMaskOptions::ViewWidthSizable | NSAutoresizingMaskOptions::ViewHeightSizable,
+    );
+    content.addSubview(&view);
+    SHOWN.set(Some(view));
+    Some(())
+}
+
+/// The drawing process: true when this is one, and it is done.
+pub fn drew() -> bool {
+    use std::io::Write;
+    let mut args = std::env::args_os().skip(1);
+    if args.next().is_none_or(|flag| flag != DRAW_FLAG) {
+        return false;
+    }
+    let drawing = args
+        .next()
+        .and_then(|json| serde_json::from_str(json.to_str()?).ok());
+    if let (Some(drawing), Some(path)) = (drawing, args.next()) {
+        if let Some(pixels) = draw(&drawing, Path::new(&path)) {
+            let _ = std::io::stdout().write_all(&pixels);
+        }
+    }
+    true
+}
+
+/// A page's size as it is shown, turned the way it says.
+fn page_size(page: &CGPDFPage) -> (f64, f64) {
+    let size = CGPDFPage::box_rect(Some(page), CGPDFBox::CropBox).size;
+    if CGPDFPage::rotation_angle(Some(page)) % 180 == 0 {
+        (size.width, size.height)
+    } else {
+        (size.height, size.width)
+    }
+}
+
+/// Whether the page has more on it than the system draws here: a filled form, someone's highlights.
+fn has_annotations(page: &CGPDFPage) -> bool {
+    let key = |s: &'static std::ffi::CStr| std::ptr::NonNull::new(s.as_ptr().cast_mut()).unwrap();
+    let mut list = std::ptr::null_mut();
+    // SAFETY: the dictionaries belong to `page`, which outlives them; every out-pointer is a local.
+    unsafe {
+        if !CGPDFDictionary::array(CGPDFPage::dictionary(Some(page)), key(c"Annots"), &mut list) {
+            return false;
+        }
+        (0..CGPDFArray::count(list)).any(|i| {
+            let mut one = std::ptr::null_mut();
+            let mut kind = std::ptr::null();
+            !CGPDFArray::dictionary(list, i, &mut one)
+                || !CGPDFDictionary::name(one, key(c"Subtype"), &mut kind)
+                || std::ffi::CStr::from_ptr(kind) != c"Link"
+        })
+    }
+}
+
+fn draw(d: &Drawing, path: &Path) -> Option<Vec<u8>> {
+    let url = objc2_core_foundation::CFURL::from_file_path(path)?;
+    let doc = CGPDFDocument::with_url(Some(&url))?;
+    if !CGPDFDocument::is_unlocked(Some(&doc)) {
+        return None;
+    }
+    let count = CGPDFDocument::number_of_pages(Some(&doc));
+    if d.page > count {
+        return None;
+    }
+    let page_at = |n: usize| CGPDFDocument::page(Some(&doc), n);
+    // Those near the place, and the first, which sets the scale; the others stand in at its size.
+    let first = page_size(&*page_at(1)?);
+    let sizes: Vec<_> = (1..=count)
+        .map(|n| {
+            if n.abs_diff(d.page) > 8 {
+                first
+            } else {
+                page_at(n).map_or(first, |p| page_size(&p))
+            }
+        })
+        .collect();
+    let pages = placed(d, &sizes)?;
+
+    let (width, height) = pixel_size(d);
+    let mut pixels = vec![0u8; width * height * 4];
+    let space = CGColorSpace::new_device_rgb()?;
+    // SAFETY: `pixels` is as large as the bitmap said to be, and outlives the context. 1: RGBA, premultiplied.
+    let context = unsafe {
+        CGBitmapContextCreate(
+            pixels.as_mut_ptr().cast(),
+            width,
+            height,
+            8,
+            width * 4,
+            Some(&space),
+            1,
+        )
+    }?;
+    let c = Some(&*context);
+    let rect = |x: f64, y: f64, w: f64, h: f64| CGRect {
+        origin: CGPoint {
+            x,
+            y: d.height - y - h,
+        },
+        size: CGSize {
+            width: w,
+            height: h,
+        },
+    };
+    let fill = |color: [u8; 3], r: CGRect| {
+        let [r8, g8, b8] = color.map(|n| f64::from(n) / 255.0);
+        CGContext::set_rgb_fill_color(c, r8, g8, b8, 1.0);
+        CGContext::fill_rect(c, r);
+    };
+    let [left, above, right, below] = d.view.insets;
+    CGContext::scale_ctm(c, d.scale, d.scale);
+    fill(d.view.bar, rect(0.0, 0.0, d.width, d.height));
+    let area = rect(
+        left,
+        above,
+        d.width - left - right,
+        d.height - above - below,
+    );
+    fill(d.view.ground, area);
+    fill(d.view.line, rect(0.0, above - 1.0, d.width, 1.0));
+    CGContext::clip_to_rect(c, area);
+    for (n, [x, y, w, h]) in pages {
+        let page = page_at(n)?;
+        if has_annotations(&page) {
+            return None;
+        }
+        let (own_w, own_h) = page_size(&page);
+        let sheet = rect(x, y, w, h);
+        CGContext::save_g_state(c);
+        fill([255, 255, 255], sheet);
+        CGContext::clip_to_rect(c, sheet);
+        CGContext::translate_ctm(c, sheet.origin.x, sheet.origin.y);
+        CGContext::scale_ctm(c, w / own_w, h / own_h);
+        let whole = CGRect {
+            origin: CGPoint { x: 0.0, y: 0.0 },
+            size: CGSize {
+                width: own_w,
+                height: own_h,
+            },
+        };
+        CGContext::concat_ctm(
+            c,
+            CGPDFPage::drawing_transform(Some(&page), CGPDFBox::CropBox, whole, 0, true),
+        );
+        CGContext::draw_pdf_page(c, Some(&page));
+        CGContext::restore_g_state(c);
+    }
+    drop(context);
+    Some(pixels)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn view(follows_system: bool, dark: bool) -> FirstView {
+        FirstView {
+            insets: [0.0, 48.0, 0.0, 0.0],
+            ground: [236; 3],
+            bar: [250; 3],
+            line: [230; 3],
+            dark,
+            follows_system,
+        }
+    }
+
+    fn at(page: usize, top: Option<f64>) -> Drawing {
+        Drawing {
+            view: view(true, false),
+            width: 1200.0,
+            height: 800.0,
+            scale: 2.0,
+            page,
+            top,
+        }
+    }
+
+    const LETTER: (f64, f64) = (612.0, 792.0);
+
+    #[test]
+    fn pages_stand_where_the_web_view_puts_them() {
+        // 920 of the 1,152 there is, centred, 16 under the bar.
+        assert_eq!(
+            placed(&at(1, None), &[LETTER; 3]).unwrap(),
+            vec![(1, [140.0, 64.0, 920.0, 1191.0])]
+        );
+        // Most of the way down page 2, page 3 below it.
+        let two = placed(&at(2, Some(0.8)), &[LETTER; 3]).unwrap();
+        assert_eq!(
+            two.iter()
+                .map(|(n, r)| (*n, r[1].round()))
+                .collect::<Vec<_>>(),
+            vec![(2, -905.0), (3, 302.0)]
+        );
+        // Page 2 began below the top of the view: the foot of page 1 is above it.
+        let above = placed(&at(2, Some(-0.1)), &[LETTER; 3]).unwrap();
+        assert_eq!(
+            above.iter().map(|(n, _)| *n).collect::<Vec<_>>(),
+            vec![1, 2]
+        );
+        // The last page's foot, not past it.
+        let last = placed(&at(3, Some(0.9)), &[LETTER; 3]).unwrap();
+        let (_, [_, y, _, h]) = last.last().unwrap();
+        assert_eq!(y + h + PAGE_GAP, 800.0);
+        // A wide page is fitted on its own.
+        assert_eq!(
+            placed(&at(2, None), &[LETTER, (2000.0, 500.0)])
+                .unwrap()
+                .last()
+                .unwrap()
+                .1[2],
+            1152.0
+        );
+        assert!(placed(&at(4, None), &[LETTER; 3]).is_none());
+    }
+
+    #[test]
+    fn a_view_noted_under_another_appearance_is_not_used() {
+        let dir = std::env::temp_dir().join(format!("pagewise-first-view-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let write = |v: &FirstView| {
+            std::fs::write(dir.join(VIEW_FILE), serde_json::to_vec(v).unwrap()).unwrap()
+        };
+        assert!(noted(&dir, false).is_none());
+        write(&view(true, false));
+        assert!(noted(&dir, false).is_some());
+        assert!(noted(&dir, true).is_none());
+        write(&view(false, true));
+        assert!(noted(&dir, false).is_some());
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn the_place_is_the_one_the_document_was_left_at() {
+        let recent = serde_json::json!({ "files": [{ "path": "/a.pdf", "lastPage": 7, "lastTop": 0.25 }, { "path": "/b.pdf" }] });
+        assert_eq!(place_in(&recent, "/a.pdf"), (7, Some(0.25)));
+        assert_eq!(place_in(&recent, "/b.pdf"), (1, None));
+        assert_eq!(place_in(&recent, "/c.pdf"), (1, None));
+        assert_eq!(place_in(&serde_json::Value::Null, "/a.pdf"), (1, None));
+    }
+
+    #[test]
+    fn a_page_is_drawn_apart_from_the_app() {
+        // As the app starts it, but for the program: the test binary is not the app.
+        let pdf =
+            std::env::temp_dir().join(format!("pagewise-first-view-{}.pdf", std::process::id()));
+        std::fs::copy(
+            concat!(env!("CARGO_MANIFEST_DIR"), "/resources/sample.pdf"),
+            &pdf,
+        )
+        .unwrap();
+        let mut d = at(1, None);
+        d.scale = 1.0;
+        let pixels = draw(&d, &pdf).expect("the sample is drawn");
+        let px = |x: usize, y: usize| &pixels[(y * 1200 + x) * 4..][..3];
+        assert_eq!(px(600, 10), [250; 3], "the bar");
+        assert_eq!(px(20, 400), [236; 3], "the ground");
+        assert_eq!(px(150, 70), [255; 3], "the page");
+        assert!(pixels.chunks(4).any(|p| p[0] < 100), "its words");
+        let _ = std::fs::remove_file(&pdf);
+    }
+}

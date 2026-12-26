@@ -23,4 +23,14 @@ describe("stillThere", () => {
     disk.status = "offline";
     expect(await stillThere("/w/report.pdf")).toBe(false);
   });
+  it("tells the file from another one saved under its name (54.0)", async () => {
+    disk.status = "granted";
+    expect(await stillThere("/w/report.pdf", "fnv1a64:edited")).toBe(true);
+    expect(await stillThere("/w/report.pdf", "fnv1a64:before")).toBe(false);
+    // Its content, or the list of granted documents, cannot be read: taken for the file it was.
+    disk.identity = "";
+    expect(await stillThere("/w/report.pdf", "fnv1a64:before")).toBe(true);
+    disk.status = "unknown";
+    expect(await stillThere("/w/report.pdf")).toBe(true);
+  });
 });

@@ -95,6 +95,7 @@
 .empty-connect-queued,
 .confirm-bar-message {
   margin: 0;
+  overflow-wrap: anywhere;
   font-size: var(--text-base);
   color: var(--text);
 }
@@ -319,6 +320,7 @@
 }
 
 .verify-strip-card {
+  scroll-margin-block: var(--space-lg);
   margin-top: var(--space-xs);
   padding: var(--space-md) var(--space-lg);
   border-radius: var(--radius);

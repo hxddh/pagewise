@@ -1,6 +1,5 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 
-const STORAGE_KEY = "pagewise.chatWidth";
 const MIN = 360;
 /*
  * 480 → 640, and the default 360 → 420 (17.0).
@@ -35,16 +34,30 @@ export function maxWidthFor(viewport: number, max: number, min: number): number 
   return Math.max(min, Math.min(max, viewport - PREVIEW_FLOOR));
 }
 
+interface ResizableColumn {
+  /** Where the width is remembered. */
+  key: string;
+  min: number;
+  max: number;
+  initial: number;
+  /** The column is against the window's left edge, not its right. */
+  left?: boolean;
+}
+
+const CHAT: ResizableColumn = { key: "pagewise.chatWidth", min: MIN, max: MAX, initial: DEFAULT_WIDTH };
+/** Contents and pages (54.0). 200 is what the thumbnails need. */
+export const SIDEBAR: ResizableColumn = { key: "pagewise.sidebarWidth", min: 200, max: 420, initial: 200, left: true };
+
 function clampWidth(n: number, min: number, max: number): number {
   return Math.min(max, Math.max(min, n));
 }
 
-export function useResizeWidth(min = MIN, max = MAX) {
+export function useResizeWidth({ key, min, max, initial, left = false } = CHAT) {
   const [width, setWidth] = useState(() => {
-    const saved = localStorage.getItem(STORAGE_KEY);
-    const n = saved ? Number(saved) : DEFAULT_WIDTH;
+    const saved = localStorage.getItem(key);
+    const n = saved ? Number(saved) : initial;
     const ceiling = maxWidthFor(window.innerWidth, max, min);
-    return Number.isFinite(n) ? clampWidth(n, min, ceiling) : DEFAULT_WIDTH;
+    return Number.isFinite(n) ? clampWidth(n, min, ceiling) : initial;
   });
 
   // Reported to the resize handle, which passes it to `aria-valuemax`. It has to
@@ -62,8 +75,8 @@ export function useResizeWidth(min = MIN, max = MAX) {
   });
 
   const persistWidth = useCallback((w: number) => {
-    localStorage.setItem(STORAGE_KEY, String(w));
-  }, []);
+    localStorage.setItem(key, String(w));
+  }, [key]);
 
   const onPointerDown = useCallback((e: React.PointerEvent) => {
     e.preventDefault();
@@ -75,7 +88,7 @@ export function useResizeWidth(min = MIN, max = MAX) {
     const onMove = (e: PointerEvent) => {
       if (!dragging.current) return;
       const ceiling = maxWidthFor(window.innerWidth, max, min);
-      const next = clampWidth(window.innerWidth - e.clientX, min, ceiling);
+      const next = clampWidth(left ? e.clientX : window.innerWidth - e.clientX, min, ceiling);
       widthRef.current = next;
       setWidth(next);
     };
@@ -113,7 +126,7 @@ export function useResizeWidth(min = MIN, max = MAX) {
         persistWidth(widthRef.current);
       }
     };
-  }, [min, max, persistWidth]);
+  }, [min, max, left, persistWidth]);
 
   const nudgeWidth = useCallback(
     (deltaPx: number) => {
@@ -126,11 +139,11 @@ export function useResizeWidth(min = MIN, max = MAX) {
   );
 
   const resetWidth = useCallback(() => {
-    const next = clampWidth(DEFAULT_WIDTH, min, maxWidthFor(window.innerWidth, max, min));
+    const next = clampWidth(initial, min, maxWidthFor(window.innerWidth, max, min));
     widthRef.current = next;
     setWidth(next);
     persistWidth(next);
-  }, [min, max, persistWidth]);
+  }, [min, max, initial, persistWidth]);
 
   return { width, onPointerDown, nudgeWidth, resetWidth, min, max: ceiling };
 }

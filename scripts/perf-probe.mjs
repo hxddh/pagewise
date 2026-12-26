@@ -32,6 +32,8 @@
  *                   long tasks, heap after.
  *   longchat      — 100 turns of history: render on open, scroll frames, and
  *                   the request body the next question sends.
+ *   citedchat     — 12 answers with 8 citations each: a page turn and 12 letters
+ *                   typed must not wait for them
  *   largefile     — a 30-page image-only PDF (the shape of a scan): first
  *                   raster, and the text layer, which is the local OCR path.
  *                   The file is ~2MB rather than tens of megabytes on purpose:
