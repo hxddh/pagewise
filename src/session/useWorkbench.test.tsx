@@ -240,6 +240,8 @@ describe("useWorkbench document switch recovery", () => {
 
 describe("useWorkbench hot reload (v31)", () => {
   beforeEach(() => {
+    cleanup(); // earlier tests' workbenches would hear the same focus event
+    diskStamp.value = "";
     vi.clearAllMocks();
     loadChatMock.mockImplementation(async () => []);
   });
@@ -292,6 +294,46 @@ describe("useWorkbench hot reload (v31)", () => {
     });
     await waitFor(() => expect(wb().document.doc?.stamp).toBe("stamp-a2"));
     expect(wb().document.page).toBe(3);
+  });
+
+  /** The file changed on disk: the reload that follows by itself, held until `settle`. */
+  async function changedOnDisk() {
+    const settle = Promise.withResolvers<LoadedDocument>();
+    loadDocumentMock.mockImplementationOnce(() => settle.promise);
+    diskStamp.value = "stamp-a2";
+    const before = loadDocumentMock.mock.calls.length;
+    await act(async () => void window.dispatchEvent(new Event("focus")));
+    await waitFor(() => expect(loadDocumentMock.mock.calls.length).toBe(before + 1));
+    return settle;
+  }
+
+  it("keeps the page turned to while a changed file is read again (54.0)", async () => {
+    const docA = { ...makeDoc("/a.pdf", "a.pdf"), totalPages: 10 };
+    loadDocumentMock.mockResolvedValueOnce(docA);
+    const wb = await openA(docA);
+    act(() => wb().document.setPage(3));
+    const reload = await changedOnDisk();
+    act(() => wb().document.setPage(8));
+    await act(async () => reload.resolve({ ...docA, stamp: "stamp-a2" }));
+    await waitFor(() => expect(wb().document.doc?.stamp).toBe("stamp-a2"));
+    expect(wb().document.page).toBe(8);
+  });
+
+  it("keeps what was asked, and the page, when that reading fails (54.0)", async () => {
+    const docA = { ...makeDoc("/a.pdf", "a.pdf"), totalPages: 10 };
+    const turn = (id: string, role: "user" | "assistant") => ({ id, role, parts: [{ type: "text", text: id }] }) as PageWiseUIMessage;
+    loadChatMock.mockResolvedValue([turn("u0", "user"), turn("a0", "assistant")]);
+    loadDocumentMock.mockResolvedValueOnce(docA);
+    const wb = await openA(docA);
+    const reload = await changedOnDisk();
+    const list = wb().assistant.agent.messages.list;
+    await act(async () => wb().assistant.agent.messages.set([...list, turn("u1", "user"), turn("a1", "assistant")]));
+    act(() => wb().document.setPage(8));
+    await act(async () => reload.reject(new Error("pdf-damaged: half written")));
+    await waitFor(() => expect(wb().document.fileError.message).not.toBeNull());
+    expect(wb().assistant.agent.messages.list.map((m) => m.id)).toEqual(["u0", "a0", "u1", "a1"]);
+    expect(wb().document.page).toBe(8);
+    expect(wb().document.phase).toBe("ready");
   });
 });
 
