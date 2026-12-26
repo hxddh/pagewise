@@ -256,32 +256,87 @@ fn needs_rewrite(on_disk: bool, stored: &[PathBuf], merged: &[PathBuf]) -> bool 
     !on_disk || stored != merged
 }
 
+/// `std::fs::read`, telling a file that is not there from one that cannot be read.
+fn read_if_there(file: &Path) -> std::io::Result<Option<Vec<u8>>> {
+    match std::fs::read(file) {
+        Ok(bytes) => Ok(Some(bytes)),
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(None),
+        Err(e) => Err(e),
+    }
+}
+
+/// The list on disk in `dir`, and the one it becomes with what was granted `early`,
+/// written back only when it changed (45.0): this runs in `setup()`, before the window
+/// is useful, and `write_atomic` syncs to disk (a full flush on macOS).
+///
+/// A list that cannot be read is an error and is left alone (54.0): it was taken for
+/// none and written over, and every recent document lost its grant. One that is not a
+/// list is kept beside it as `.damaged`.
+fn restored_list(dir: &Path, early: &[PathBuf]) -> std::io::Result<(Vec<PathBuf>, Vec<PathBuf>)> {
+    let file = dir.join(LIST_FILE);
+    let on_disk = match read_if_there(&file)? {
+        Some(bytes) => match serde_json::from_slice::<Vec<PathBuf>>(&bytes) {
+            Ok(list) => Some(list),
+            Err(_) => {
+                std::fs::rename(&file, dir.join(format!("{LIST_FILE}.damaged")))?;
+                None
+            }
+        },
+        None => None,
+    };
+    let stored = match &on_disk {
+        Some(list) => list.clone(),
+        None => read_if_there(&dir.join(LEGACY_FILE))?
+            .map(|bytes| legacy_paths(&bytes))
+            .unwrap_or_default(),
+    };
+    let merged = merge_persisted(stored.clone(), early);
+    if needs_rewrite(on_disk.is_some(), &stored, &merged) {
+        if let Ok(json) = serde_json::to_vec(&merged) {
+            let _ = crate::store_io::write_atomic(&file, &json);
+        }
+    }
+    Ok((stored, merged))
+}
+
 /// Read back what earlier sessions granted, without blocking startup on slow or
 /// offline mounts, and without erasing offline USB/NAS entries or content-validated
-/// documents with non-standard extensions from disk.
+/// documents with non-standard extensions from disk. A list that cannot be read now
+/// is tried again until it can (54.0); until then nothing is written.
 pub fn restore(app: &AppHandle) {
-    let Some(file) = list_path(app) else {
+    if restore_now(app) {
         return;
-    };
-    let (stored, on_disk): (Vec<PathBuf>, bool) = match std::fs::read(&file) {
-        Ok(bytes) => (serde_json::from_slice(&bytes).unwrap_or_default(), true),
-        Err(_) => (legacy_documents(app), false),
-    };
-    {
-        let state = app.state::<AllowedPaths>();
-        if let Ok(mut list) = state.persisted.lock() {
-            let merged = merge_persisted(stored.clone(), &list);
-            // Written only when it changed (45.0): this runs in `setup()`, before the window
-            // is useful, and `write_atomic` syncs to disk (a full flush on macOS).
-            if needs_rewrite(on_disk, &stored, &merged) {
-                if let Ok(json) = serde_json::to_vec(&merged) {
-                    let _ = crate::store_io::write_atomic(&file, &json);
-                }
-            }
-            *list = merged;
-            state.restored.store(true, Ordering::SeqCst);
-        };
     }
+    let app = app.clone();
+    std::thread::spawn(move || {
+        let mut wait = std::time::Duration::from_millis(250);
+        loop {
+            std::thread::sleep(wait);
+            if restore_now(&app) {
+                return;
+            }
+            wait = (wait * 2).min(std::time::Duration::from_secs(30));
+        }
+    });
+}
+
+/// False when the list is there and could not be read.
+fn restore_now(app: &AppHandle) -> bool {
+    let Ok(dir) = app.path().app_data_dir() else {
+        return true;
+    };
+    let stored = {
+        let state = app.state::<AllowedPaths>();
+        let Ok(mut list) = state.persisted.lock() else {
+            return true;
+        };
+        let Ok((stored, merged)) = restored_list(&dir, &list) else {
+            return false;
+        };
+        *list = merged;
+        state.restored.store(true, Ordering::SeqCst);
+        stored
+    };
 
     let handle = app.clone();
     tauri::async_runtime::spawn_blocking(move || {
@@ -313,12 +368,13 @@ pub fn restore(app: &AppHandle) {
                 list.retain(|p| !invalid.iter().any(|bad| bad == p));
                 if list.len() != before {
                     if let Ok(json) = serde_json::to_vec(&*list) {
-                        let _ = crate::store_io::write_atomic(&file, &json);
+                        let _ = crate::store_io::write_atomic(&dir.join(LIST_FILE), &json);
                     }
                 }
             };
         }
     });
+    true
 }
 
 /// The list `restore` writes: what was on disk and still exists, then what was
@@ -345,16 +401,6 @@ pub fn for_front_end(canon: &Path) -> String {
     s.strip_prefix(r"\\?\")
         .map(str::to_owned)
         .unwrap_or_else(|| s.into_owned())
-}
-
-fn legacy_documents(app: &AppHandle) -> Vec<PathBuf> {
-    let Ok(dir) = app.path().app_data_dir() else {
-        return Vec::new();
-    };
-    let Ok(bytes) = std::fs::read(dir.join(LEGACY_FILE)) else {
-        return Vec::new();
-    };
-    legacy_paths(&bytes)
 }
 
 /// The paths in 20.0's `allowed-paths.json` (`{ "paths": [...] }`).
@@ -464,11 +510,21 @@ pub async fn path_granted(path: String, app: AppHandle) -> Result<bool, String> 
 
 /// Classify recent paths into `"granted"`, `"offline"` (remembered in
 /// `granted-documents.list`, currently unreachable on disk, or there but not
-/// readable as a document now), or `"denied"`.
+/// readable as a document now), `"unknown"` (the list could not be read yet, 54.0:
+/// "denied" drops a recent document for good), or `"denied"`.
 #[tauri::command]
 pub async fn check_recent_paths(paths: Vec<String>, app: AppHandle) -> Result<Vec<String>, String> {
     tauri::async_runtime::spawn_blocking(move || {
-        let mut out = Vec::with_capacity(paths.len());
+        let denied = if app
+            .state::<AllowedPaths>()
+            .restored
+            .load(Ordering::SeqCst)
+        {
+            "denied"
+        } else {
+            "unknown"
+        };
+        let mut out: Vec<String> = Vec::with_capacity(paths.len());
         for p in paths {
             let raw = PathBuf::from(&p);
             if let Ok(canon) = std::fs::canonicalize(&raw) {
@@ -496,7 +552,7 @@ pub async fn check_recent_paths(paths: Vec<String>, app: AppHandle) -> Result<Ve
                 } else if kept {
                     "offline".into()
                 } else {
-                    "denied".into()
+                    denied.into()
                 });
             } else {
                 let remembered = app
@@ -508,7 +564,7 @@ pub async fn check_recent_paths(paths: Vec<String>, app: AppHandle) -> Result<Ve
                 out.push(if remembered {
                     "offline".into()
                 } else {
-                    "denied".into()
+                    denied.into()
                 });
             }
         }
@@ -584,6 +640,35 @@ fn split_drop(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_grant_list_that_cannot_be_read_is_left_alone() {
+        let dir = std::env::temp_dir().join(format!("pagewise-grants-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let file = dir.join(LIST_FILE);
+        let early = [PathBuf::from("/new.pdf")];
+        // A folder of that name: there, and not readable as a file, as one another program holds.
+        std::fs::create_dir(&file).unwrap();
+        assert!(restored_list(&dir, &early).is_err());
+        assert!(file.is_dir());
+        std::fs::remove_dir(&file).unwrap();
+        // Read once it can be, with what was granted meanwhile.
+        std::fs::write(&file, r#"["/old.pdf"]"#).unwrap();
+        let both = vec![PathBuf::from("/old.pdf"), PathBuf::from("/new.pdf")];
+        assert_eq!(restored_list(&dir, &early).unwrap().1, both);
+        // Not a list: kept beside, and begun again.
+        std::fs::write(&file, "[\"/old.pdf").unwrap();
+        assert_eq!(restored_list(&dir, &early).unwrap().1, early);
+        assert_eq!(
+            std::fs::read_to_string(dir.join(format!("{LIST_FILE}.damaged"))).unwrap(),
+            "[\"/old.pdf"
+        );
+        // Not there: a first run.
+        std::fs::remove_file(&file).unwrap();
+        assert_eq!(restored_list(&dir, &[]).unwrap().1, Vec::<PathBuf>::new());
+        let _ = std::fs::remove_dir_all(&dir);
+    }
 
     #[test]
     fn the_grant_list_is_rewritten_only_when_needed() {

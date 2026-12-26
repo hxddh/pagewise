@@ -2,7 +2,7 @@ import { beforeEach, describe, expect, it } from "vitest";
 
 import { storeKey, useMemoryStoreBackend } from "./store-testkit";
 
-import { addRecentFile, getRecentFiles, openableRecentFiles, updateRecentProgress } from "./recent-files";
+import { addRecentFile, getRecentFiles, openableRecentFiles, reconcileRecentFiles, updateRecentProgress } from "./recent-files";
 
 /** The store's disk, in memory, and the list it keeps under `files`. */
 const store = useMemoryStoreBackend();
@@ -35,6 +35,13 @@ describe("recent files remember progress", () => {
     await addRecentFile({ path: "/a.pdf", name: "a.pdf", kind: "pdf" });
     const files = await updateRecentProgress("/b.pdf", { lastPage: 3 });
     expect(files.map((f) => f.path)).toEqual(["/a.pdf"]);
+  });
+
+  it("keeps a document whose grant could not be read yet, and drops one refused (54.0)", async () => {
+    await addRecentFile({ path: "/a.pdf", name: "a.pdf", kind: "pdf" });
+    await addRecentFile({ path: "/b.pdf", name: "b.pdf", kind: "pdf" });
+    const kept = await reconcileRecentFiles(new Map([["/a.pdf", "unknown"], ["/b.pdf", "denied"]]));
+    expect(kept.map((f) => f.path)).toEqual(["/a.pdf"]);
   });
 
   it("drops a corrupt progress field without dropping the row", async () => {
