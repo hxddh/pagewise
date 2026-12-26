@@ -180,6 +180,23 @@ describe("a file that changed (53.0)", () => {
     expect(M.marksAreStale("/b.pdf", "s2")).toBe(true);
   });
 
+  it("only in its date, or around marks that still hold, leaves none old after an undo (54.0)", async () => {
+    await M.loadMarks("/a.pdf", "id1", "s1");
+    mark("/a.pdf", "one");
+    mark("/a.pdf", "two");
+    await M.flushMarks();
+    await M.loadMarks("/a.pdf", "id1", "s2");
+    M.undoMarkChange("/a.pdf");
+    expect(texts("/a.pdf")).toEqual(["one"]);
+    expect(M.marksAreStale("/a.pdf", "s2")).toBe(false);
+    await M.flushMarks();
+    await M.loadMarks("/a.pdf", "id2", "s3");
+    M.confirmMarks("/a.pdf", new Set(M.getMarks("/a.pdf").map((m) => m.id)), "s3");
+    M.redoMarkChange("/a.pdf");
+    M.undoMarkChange("/a.pdf");
+    expect(M.marksAreStale("/a.pdf", "s3")).toBe(false);
+  });
+
   it("only in its date keeps the record current and the checklist where it was", async () => {
     const playbook = BUILTIN_PLAYBOOKS[0]!;
     await F.loadFindings("/a.pdf", "id1", "s1");
