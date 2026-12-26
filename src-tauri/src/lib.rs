@@ -1462,13 +1462,23 @@ fn create_main_window<R: tauri::Runtime>(app: &tauri::AppHandle<R>) -> tauri::Re
         .hidden_title(true);
     #[cfg(windows)]
     let builder = builder.browser_accelerator_keys(false);
+    let at_once = first_launch(app);
+    #[cfg(windows)]
+    let builder = if at_once {
+        builder.background_color(window_color())
+    } else {
+        builder
+    };
     // Shown once the page has loaded (52.0). WebKitGTK holds the main thread for
     // half a second at a window's first draw when the page has no frame for it
     // yet, and everything else waited behind that; elsewhere it is an empty
     // window less. A page that never loads must not leave an app without a
     // window, so it is shown after `SHOW_ANYWAY` whatever happens.
+    if at_once {
+        note_time("window");
+    }
     let window = builder
-        .visible(false)
+        .visible(at_once)
         .on_page_load(|window, payload| {
             if matches!(payload.event(), tauri::webview::PageLoadEvent::Finished) {
                 show_once(&window);
@@ -1490,6 +1500,35 @@ fn create_main_window<R: tauri::Runtime>(app: &tauri::AppHandle<R>) -> tauri::Re
     Ok(())
 }
 
+/// Whether this Windows user has never run the app: WebView2 has made no folder for
+/// it yet. Making it takes 6 to 12 seconds on a test machine, in the middle of `build`,
+/// and until 54.0 nothing was on the screen meanwhile. The empty window is shown at once then.
+#[cfg(windows)]
+fn first_launch<R: tauri::Runtime>(app: &tauri::AppHandle<R>) -> bool {
+    app.path()
+        .app_local_data_dir()
+        .is_ok_and(|dir| !dir.join("EBWebView").exists())
+}
+
+#[cfg(not(windows))]
+fn first_launch<R: tauri::Runtime>(_app: &tauri::AppHandle<R>) -> bool {
+    false
+}
+
+/// What an empty window is painted with: the app's own ground (`--bg`), light or dark as Windows is.
+#[cfg(windows)]
+fn window_color() -> tauri::window::Color {
+    let light = windows_registry::CURRENT_USER
+        .open(r"Software\Microsoft\Windows\CurrentVersion\Themes\Personalize")
+        .and_then(|key| key.get_u32("AppsUseLightTheme"))
+        .map_or(true, |on| on != 0);
+    if light {
+        tauri::window::Color(246, 246, 247, 255)
+    } else {
+        tauri::window::Color(26, 26, 27, 255)
+    }
+}
+
 const SHOW_ANYWAY: std::time::Duration = std::time::Duration::from_secs(3);
 
 /// Show a window that is still hidden. A page loaded again later (a reload in
@@ -1499,6 +1538,8 @@ fn show_once<R: tauri::Runtime>(window: &tauri::WebviewWindow<R>) {
     SHOWN.call_once(|| {
         let _ = window.show();
         let _ = window.set_focus();
+        #[cfg(windows)]
+        let _ = window.as_ref().window().set_background_color(None);
         note_time("window");
     });
 }
