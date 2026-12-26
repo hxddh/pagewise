@@ -140,6 +140,9 @@ const BUDGETS = {
   // someone deletes.
   longchatScrollP95Ms: 40,
   longchatRequestBytesMax: 40_000,
+  // Time lost past 50 ms, summed, over a page turned and over twelve letters typed beside 12 answers
+  // with 96 citations (54.0). Measured 0 and 0; 3,202 and 19,063 while each one checked them all again.
+  citedchatBlockedMs: 200,
   largeFileFirstRasterMs: 1200,
   // 46.0: a 200 MB scan is read by range. Measured 502–592 ms to the first
   // page locally (941–1,095 read whole), 15–16 MB of heap (215 read whole) and
@@ -484,7 +487,7 @@ export async function openDocument(page) {
 }
 
 /** A page wired to the mocked shell, the model server and the dist server. */
-export async function newPage(browser, { pdf, pdfUrl, pdfLength, doc, appPort, modelPort, models, files, dpr = 1, zoom }) {
+export async function newPage(browser, { pdf, pdfUrl, pdfLength, doc, runsByPage, appPort, modelPort, models, files, dpr = 1, zoom }) {
   const page = await browser.newPage({ viewport: { width: 1440, height: 900 }, deviceScaleFactor: dpr });
   if (zoom !== undefined) {
     // The document's own saved zoom (usePdfViewer.ts), so it opens at it.
@@ -511,6 +514,7 @@ export async function newPage(browser, { pdf, pdfUrl, pdfLength, doc, appPort, m
     pdfUrl,
     pdfLength,
     doc,
+    runsByPage,
     apiKey: "sk-perf",
     files: { "models.json": models ?? perfModels(modelPort), ...files },
   });
@@ -988,6 +992,62 @@ async function scenarioLongChat(browser, ctx) {
   return out;
 }
 
+/**
+ * A page turned and a question typed beside a conversation whose answers quote
+ * the document (54.0). Until then every answer's citations were checked again
+ * at each page and each letter, half a second a letter after eight answers;
+ * `longchat`'s one short citation an answer was too little to show it.
+ */
+async function scenarioCitedChat(browser, ctx) {
+  const history = Array.from({ length: 12 }, (_, turn) => [
+    { id: `u${turn}`, role: "user", parts: [{ type: "text", text: `What do sections ${turn + 1} to ${turn + 8} say?` }] },
+    {
+      id: `a${turn}`,
+      role: "assistant",
+      parts: [
+        {
+          type: "text",
+          text: Array.from({ length: 8 }, (_, k) => {
+            const page = turn * 8 + k + 1;
+            const quote = pageProse(page).split("\n\n")[1 + (k % 6)].split(" ").slice(4, 18).join(" ");
+            return `Section ${page} gives ${k + 2} rules for the records it describes 〔p${page} "${quote}"〕.`;
+          }).join("\n\n"),
+        },
+      ],
+    },
+  ]).flat();
+  // The pages' lines, where each quote is looked up.
+  const runsByPage = Object.fromEntries(
+    Array.from({ length: ctx.doc.page_count }, (_, i) => [
+      i + 1,
+      pageProse(i + 1)
+        .split("\n\n")
+        .flatMap((text) => text.match(/(?:\S+\s*){1,12}/g))
+        .map((text, line) => ({ text: text.trim(), rect: { x: 72, y: 700 - line * 15, width: 460, height: 11 } })),
+    ]),
+  );
+  const { page, problems } = await newPage(browser, {
+    ...ctx,
+    runsByPage,
+    files: { "pagewise-v3-chats.json": { [ctx.doc.path ?? "/perf/citedchat.pdf"]: history } },
+  });
+  await page.getByRole("button", { name: /open document/i }).first().click();
+  await page.waitForFunction(() => document.querySelectorAll(".message").length >= 24, null, { timeout: 60_000, polling: 32 });
+  await page.waitForTimeout(2500);
+  const blocked = async (act) => {
+    await page.evaluate(() => (window.__perf.long.length = 0));
+    await act();
+    await page.waitForTimeout(1500);
+    return page.evaluate(() => Math.round(window.__perf.long.reduce((sum, ms) => sum + Math.max(0, ms - 50), 0)));
+  };
+  const out = { citations: await page.evaluate(() => document.querySelectorAll(".message .cite").length) };
+  out.pageTurnBlockedMs = await blocked(() => page.getByRole("button", { name: /next page/i }).first().click());
+  await page.getByRole("textbox", { name: /ask about this document/i }).click();
+  out.typingBlockedMs = await blocked(() => page.keyboard.type("And the last", { delay: 60 }));
+  out.problems = problems;
+  return out;
+}
+
 async function scenarioOutline(browser, ctx) {
   const { page, problems } = await newPage(browser, ctx);
   const out = {};
@@ -1246,6 +1306,14 @@ async function main() {
     // history the app chose to resend, which is what this budget is about.
     results.stages.longchat.requestBytes = modelLog[callsBeforeLongChat]?.bytes ?? null;
     await alone();
+    results.stages.citedchat = await scenarioCitedChat(browser, {
+      pdf: readFileSync(fixtures.textPath),
+      doc: readerDoc,
+      appPort,
+      modelPort,
+      models: textModels,
+    });
+    await alone();
     results.stages.outline = await scenarioOutline(browser, {
       pdf: readFileSync(fixtures.textPath),
       doc: {
@@ -1340,6 +1408,10 @@ async function main() {
   // Written into the budgets since the long-chat scenario was added and never
   // compared until 21.0: the probe recorded each body's length and nothing
   // read it against 40,000.
+  const citedchat = results.stages.citedchat ?? {};
+  check("citedchat.citations", 96 - (citedchat.citations ?? 0), 0, "short of 96");
+  check("citedchat.pageTurnBlocked", citedchat.pageTurnBlockedMs, BUDGETS.citedchatBlockedMs);
+  check("citedchat.typingBlocked", citedchat.typingBlockedMs, BUDGETS.citedchatBlockedMs);
   check("longchat.requestBytes", longchat.requestBytes, BUDGETS.longchatRequestBytesMax, "B");
   check("largefile.firstRasterMs", large.firstRasterMs, BUDGETS.largeFileFirstRasterMs);
   check("largefile.firstTextLayerMs", large.firstTextLayerMs, BUDGETS.largeFileFirstTextLayerMs);

@@ -285,11 +285,12 @@ function AppContent() {
     stickToBottomRef: marginStickRef,
   });
 
+  const setDocumentPage = s.document.setPage;
   const jumpToDocumentPage = useCallback(
     (target: number) => {
-      if (!previewJumpToPage(target)) s.document.setPage(target);
+      if (!previewJumpToPage(target)) setDocumentPage(target);
     },
-    [s.document],
+    [setDocumentPage],
   );
   // A citation chip, in the panel or in the margin's answer: turn to its page
   // and light its words, or say why nothing lit, in the chip's words (21.0).
