@@ -98,8 +98,10 @@ fn placed(d: &Drawing, sizes: &[(f64, f64)]) -> Option<Vec<(usize, [f64; 4])>> {
         let own = if w * scale > room { room / w } else { scale };
         Some(((w * own).round().max(1.0), (h * own).round().max(1.0)))
     };
+    // A scroll is in whole points, and a page's edge on a whole pixel, as the web view has them.
+    let to_pixel = |n: f64| (n * d.scale).round() / d.scale;
     let (_, height) = sized(d.page)?;
-    let mut y = d.top.map_or(PAGE_GAP, |top| -top * height);
+    let mut y = d.top.map_or(PAGE_GAP, |top| -(top * height).round());
     // The last page's foot is as far as the view goes.
     if d.page == sizes.len() && y + height + PAGE_GAP < down {
         y = if sizes.len() == 1 {
@@ -116,7 +118,7 @@ fn placed(d: &Drawing, sizes: &[(f64, f64)]) -> Option<Vec<(usize, [f64; 4])>> {
     let mut out = Vec::new();
     while y < down {
         let Some((w, h)) = sized(page) else { break };
-        out.push((page, [left + (across - w) / 2.0, above + y, w, h]));
+        out.push((page, [to_pixel(left + (across - w) / 2.0), above + y, w, h]));
         y += h + PAGE_GAP;
         page += 1;
     }
