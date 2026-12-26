@@ -143,6 +143,13 @@ const TO_WHOM = /(?:向|对|给|为|与|从|经|通知|未经)$|\b(?:to|for|with
 const MODALS_ZH = /^\s*(?:应当|应|须|必须|可以|可|有权|不得|负责|自行|单方|统一|在[^，。；]{1,16}?[内后前时])*/;
 const MODALS_EN = /^(?:\s+(?:shall|must|may|will|can|not|(?:has|have)\s+(?:\d+\s+\w+\s+)?to|is|are|be|the|an?|entitled|required|allowed|responsible|to|also|immediately|promptly)\b)*\s*/i;
 
+/** English: is what the verb ending at `end` is done to spoken of in `other` too? "includes delivery" says nothing of taxes. */
+function sameObject(text: string, end: number, other: string): boolean {
+  const after = /^\w*((?:\s+[\w'’-]+){0,5})/.exec(text.slice(end))![1]!;
+  const object = terms(after);
+  return object.size === 0 || shared(object, terms(other)) >= object.size / 2;
+}
+
 /** The two sides a duty can be on, by every name a contract or a rule gives them. */
 const SIDES: ReadonlyArray<readonly [string, string]> = [
   ["buyer|purchaser|customer|client", "seller|supplier|vendor|provider"],
@@ -180,8 +187,10 @@ function otherAgent(claim: string, passage: string, parties: ReadonlyArray<reado
       ? Array.from({ length: run.length - 1 }, (_, i) => run.slice(i, i + 2))
       : (/^[a-z]{4,}/i.exec(rest)?.[0] ? [`\\b${/^[a-z]{4,}/i.exec(rest)![0].toLowerCase().replace(/(?:ies|es|s|ed|e)$/, "")}`] : []);
     for (const deed of deeds) {
+      const verb = run ? null : new RegExp(deed, "i").exec(said.slice(first.index + first[0].length));
+      const verbEnd = verb ? first.index + first[0].length + verb.index + verb[0].length : 0;
       const doers = there.split(/[。；;\n]|\.(?=\s|$)/).flatMap((s) =>
-        [...s.matchAll(new RegExp(deed, "gi"))].map((at) => {
+        (verb && !sameObject(said, verbEnd, s) ? [] : [...s.matchAll(new RegExp(deed, "gi"))]).map((at) => {
           // In the passive the one named before it has it done to them.
           if (/(?:被|\bbe(?:en)?\s+)$/.test(s.slice(0, at.index)) || /^\w*\s+by\b/.test(s.slice(at.index))) return self;
           return [...s.slice(0, at.index).matchAll(party)].filter((m) => !TO_WHOM.test(s.slice(0, m.index))).at(-1)?.[0].toLowerCase();
@@ -243,8 +252,11 @@ const NO_DENIAL = /不(?:超过|低于|高于|少于|多于|大于|小于|晚于
 const CONDITION = /\b(?:only|unless|except|until|without|if|when|than)\b|除|未经|仅|只|如|若|的，/i;
 
 /** What one side denies and the other says outright, in the same words. */
-function deniedOrNot(claim: string, passage: string): string | null {
-  if (CJK.test(claim) !== CJK.test(passage)) return null;
+function deniedOrNot(claim: string, passage: string, parties: ReadonlyArray<readonly [string, string]>): string | null {
+  if (CJK.test(claim) !== CJK.test(passage) || /\bneed\s+not\b|\bnot\s+(?:required|obliged|bound)\b/i.test(claim)) return null;
+  // "The Licensee owns no IP" is what "the Licensor owns all of it" says.
+  const named = (t: string, name: string) => new RegExp(CJK.test(name) ? name : `\\b(?:${name})\\b`, "i").test(t);
+  if ([...parties, ...SIDES].some(([a, b]) => (named(claim, a) && !named(passage, a) && named(passage, b)) || (named(claim, b) && !named(passage, b) && named(passage, a)))) return null;
   const mask = (t: string) => t.replace(NO_DENIAL, (x) => "·".repeat(x.length));
   const [mine, theirs] = [mask(claim), mask(passage)];
   /** The words `denier` negates; those `sayer` has, and has nowhere negated. */
@@ -259,6 +271,7 @@ function deniedOrNot(claim: string, passage: string): string | null {
     }
     for (const m of denier.matchAll(/\b(?:not|never|no)\s+(?:be\s+|yet\s+|the\s+|any\s+|significant(?:ly)?\s+)*([a-z]{4,})|\bnon-?([a-z]{5,})/gi)) {
       const word = (m[1] ?? m[2]!).toLowerCase().slice(0, 6);
+      if (!sameObject(denier, m.index + m[0].length, sayer)) continue;
       const at = [...sayer.toLowerCase().matchAll(new RegExp(`\\b${word}`, "g"))];
       if (at.length > 0 && at.every((x) => !/\b(?:no|not|never|nor|neither|without|cannot)\b|n['’]t\b/.test(sayer.toLowerCase().slice(Math.max(0, x.index - 40), x.index)))) return m[0];
     }
@@ -318,7 +331,7 @@ export function contrastMismatch(claim: string, passage: string, parties: Readon
     firmer(c, p) ??
     forbidsPermitted(c, p) ??
     otherAgent(c, p, parties) ??
-    deniedOrNot(c, p) ??
+    deniedOrNot(c, p, parties) ??
     (DENIES.test(c) || CHANGED.test(c) ? null : (opposite(c, p) ?? otherStart(c, p) ?? otherWay(c, p))) ??
     (DENIES.test(c) ? null : otherSide(c, p)) ??
     startAsResult(c, p);
