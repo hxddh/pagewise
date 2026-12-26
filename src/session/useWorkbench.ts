@@ -187,6 +187,7 @@ export function useWorkbench(): Workbench {
   // The window was asked to close and some work could not be saved: the reader says which (52.0).
   const [closeUnsaved, setCloseUnsaved] = useState(false);
   const closeAskedRef = useRef(false);
+  const closingRef = useRef(false);
   const updateToastRef = useRef<() => void>(() => {});
   updateToastRef.current = () => showToast(t("toast.updateUnsaved"), "error");
   /** Encrypted PDFs the reader unlocked this session: their exports are not encrypted (v31 R-14). */
@@ -340,11 +341,13 @@ export function useWorkbench(): Workbench {
         event.preventDefault();
         // First of all: a page that has hung cannot say this, and is closed without it (`CloseAsked`, lib.rs).
         void invokeCmd("close_heard_cmd").catch(() => {});
-        const saved = await flushBeforeExit("close");
-        // Writes still failing ("Not saved" in the header): a question that stays until it is answered.
-        // It was a message gone after three seconds, about a second close that had to come within ten.
-        // Closing again while it is up is an answer too.
-        if (!saved && !closeAskedRef.current) {
+        // Pressed again while the save runs, with nothing to see yet: it is waited for, not an answer (54.0).
+        if (closingRef.current) return;
+        closingRef.current = true;
+        const saved = await flushBeforeExit("close").finally(() => (closingRef.current = false));
+        // Writes still failing ("Not saved" in the header): a question that stays until it is answered in its
+        // own buttons. Closing again only tries the save again: a click meant for the save closed it unsaved.
+        if (!saved) {
           closeAskedRef.current = true;
           setCloseUnsaved(true);
           return;

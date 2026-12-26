@@ -362,7 +362,7 @@ describe("useWorkbench closing the window (v25 B-07, checked in v31)", () => {
     expect(destroyMock).toHaveBeenCalledTimes(1);
   });
 
-  it("asks when work is not saved, and closes on the reader's word or a second close (52.0)", async () => {
+  it("asks when work is not saved, and closes only on the reader's word (52.0, 54.0)", async () => {
     unsaved = ["chat"];
     const close = await mount();
     await act(close);
@@ -373,10 +373,34 @@ describe("useWorkbench closing the window (v25 B-07, checked in v31)", () => {
     await act(close);
     expect(wb.closeUnsaved.asking).toBe(true);
     expect(destroyMock).not.toHaveBeenCalled();
+    // Closing again is not the answer: it closed the window unsaved.
+    await act(close);
+    expect(destroyMock).not.toHaveBeenCalled();
+    expect(wb.closeUnsaved.asking).toBe(true);
     act(() => wb.closeUnsaved.close());
     expect(destroyMock).toHaveBeenCalledTimes(1);
-    await act(close);
-    expect(destroyMock).toHaveBeenCalledTimes(2);
+  });
+
+  it("does not take a second click on X during the save for an answer (54.0)", async () => {
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+    const { flushIndexStore } = await import("../lib/index-store");
+    try {
+      vi.mocked(flushIndexStore).mockImplementation(() => new Promise<void>(() => {}));
+      const heard = mount();
+      await vi.advanceTimersByTimeAsync(100);
+      const close = await heard;
+      await act(async () => {
+        void close();
+        await vi.advanceTimersByTimeAsync(1_000);
+        void close();
+        await vi.advanceTimersByTimeAsync(6_000);
+      });
+      expect(destroyMock).not.toHaveBeenCalled();
+      expect(wb.closeUnsaved.asking).toBe(true);
+    } finally {
+      vi.mocked(flushIndexStore).mockImplementation(async () => undefined);
+      vi.useRealTimers();
+    }
   });
 
   it("asks when a save is still running, and closes by itself once it has landed (53.0)", async () => {
