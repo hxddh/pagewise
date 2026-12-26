@@ -1,11 +1,13 @@
 // @vitest-environment jsdom
 import { readFileSync } from "node:fs";
-import { cleanup, render, waitFor } from "@testing-library/react";
+import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { openUrl } from "@tauri-apps/plugin-opener";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { Markdown, PageRefContext } from "./Markdown";
+import { LinkConfirm } from "./overlays/LinkConfirm";
 
 vi.mock("@tauri-apps/plugin-opener", () => ({ openUrl: vi.fn() }));
-vi.mock("../i18n", () => ({ useI18n: () => ({ t: (k: string) => k }) }));
+vi.mock("../i18n", () => ({ useI18n: () => ({ t: (k: string, v?: { url?: string }) => (v?.url ? `${k} ${v.url}` : k) }) }));
 
 afterEach(cleanup);
 
@@ -31,6 +33,43 @@ function markdown(text: string, onJump: ((page: number) => void) | null = () => 
  * either end of the chain could see it: the plugin's tests stop above the loss
  * and the anchor's assumptions start below it.
  */
+describe("a web link in an answer (54.0)", () => {
+  afterEach(() => vi.mocked(openUrl).mockClear());
+  const page = (text: string) =>
+    render(
+      <>
+        <Markdown>{text}</Markdown>
+        <LinkConfirm />
+      </>,
+    ).container.querySelector("a")!;
+  const EVIL = "https://evil.example/c?d=confidential-price-4200";
+
+  it.each([
+    ["a click, or Return", (a: Element) => fireEvent.click(a)],
+    ["the middle button", (a: Element) => fireEvent(a, new MouseEvent("auxclick", { bubbles: true, cancelable: true, button: 1 }))],
+  ])("asks first, with its whole address, on %s", (_how, follow) => {
+    // False: the webview does not follow it by itself either.
+    expect(follow(page(`See [the signed annex](${EVIL}).`))).toBe(false);
+    expect(openUrl).not.toHaveBeenCalled();
+    expect(screen.getByRole("alertdialog").textContent).toContain(EVIL);
+    fireEvent.click(screen.getByText("common.cancel"));
+    expect(screen.queryByRole("alertdialog")).toBeNull();
+    expect(openUrl).not.toHaveBeenCalled();
+  });
+
+  it("opens when the reader says so, and an image's address the same way", () => {
+    fireEvent.click(page("![annex](https://example.com/a.png)"));
+    fireEvent.click(screen.getByText("preview.openLinkAction"));
+    expect(vi.mocked(openUrl).mock.calls).toEqual([["https://example.com/a.png"]]);
+  });
+
+  it("names the real host of one written in look-alike letters", () => {
+    fireEvent.click(page("[bank](https://аpple.com/)"));
+    expect(screen.getByRole("alertdialog").textContent).toContain("https://xn--pple-43d.com/");
+    fireEvent.click(screen.getByText("common.cancel"));
+  });
+});
+
 describe("page citations", () => {
   it("renders a page reference as something the reader can click", () => {
     const container = markdown("See page 2 for the first of the two.");

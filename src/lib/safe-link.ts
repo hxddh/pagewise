@@ -30,10 +30,11 @@ export function isSafeLink(url: string): boolean {
   return !!scheme && SAFE_LINK_SCHEMES.includes(scheme);
 }
 
-/** Shorten a URL for display without hiding which host it points at. */
-export function displayUrl(url: string, max = 72): string {
+/** A URL to be judged by the reader: whole (54.0; cut at 72, it hid what a link carried), but for one no dialog has room for. */
+export function displayUrl(url: string, max = 500): string {
   const trimmed = url.trim();
   if (trimmed.length <= max) return trimmed;
-  // Keep the head — the scheme and host are what the reader needs to judge it.
-  return `${trimmed.slice(0, max - 1)}…`;
+  // The head has the scheme and host; the tail is where a long one would hide what it carries.
+  const tail = Math.floor(max / 4);
+  return `${trimmed.slice(0, max - tail - 1)}…${trimmed.slice(-tail)}`;
 }
