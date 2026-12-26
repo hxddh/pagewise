@@ -28,6 +28,8 @@ export interface PagewiseChatTransportOptions<
   resolveImagesAllowed: () => Promise<boolean>;
   /** The assistant model's window, which the conversation sent with a question is fitted to (52.0). */
   resolveContextTokens?: () => Promise<number | undefined>;
+  /** Whether the model is to be sent its earlier thinking (`prepareHistoryForModel`). */
+  resolveKeepsReasoning?: () => Promise<boolean>;
 }
 
 export class PagewiseChatTransport<
@@ -44,6 +46,7 @@ export class PagewiseChatTransport<
   private readonly resolveModelLabel: () => Promise<string>;
   private readonly resolveImagesAllowed: () => Promise<boolean>;
   private readonly resolveContextTokens: () => Promise<number | undefined>;
+  private readonly resolveKeepsReasoning: () => Promise<boolean>;
 
   constructor({
     agent,
@@ -52,6 +55,7 @@ export class PagewiseChatTransport<
     resolveModelLabel,
     resolveImagesAllowed,
     resolveContextTokens = async () => undefined,
+    resolveKeepsReasoning = async () => false,
   }: PagewiseChatTransportOptions<CALL_OPTIONS, TOOLS, RUNTIME_CONTEXT>) {
     this.agent = agent;
     this.getAgent = getAgent;
@@ -59,6 +63,7 @@ export class PagewiseChatTransport<
     this.resolveModelLabel = resolveModelLabel;
     this.resolveImagesAllowed = resolveImagesAllowed;
     this.resolveContextTokens = resolveContextTokens;
+    this.resolveKeepsReasoning = resolveKeepsReasoning;
   }
 
   private async resolveAgent(): Promise<Agent<CALL_OPTIONS, TOOLS, RUNTIME_CONTEXT>> {
@@ -108,7 +113,7 @@ export class PagewiseChatTransport<
     // conversation otherwise grows until it hits the model's context limit.
     // What is on screen and on disk is untouched.
     const modelMessages = await convertToModelMessages(
-      prepareHistoryForModel(validatedMessages, contextTokens),
+      prepareHistoryForModel(validatedMessages, contextTokens, await this.resolveKeepsReasoning()),
       { tools: agent.tools },
     );
 

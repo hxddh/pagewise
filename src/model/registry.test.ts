@@ -1,4 +1,4 @@
-import { APICallError, generateText } from "ai";
+import { APICallError, generateText, streamText } from "ai";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { assistantCallOptions } from "./policy";
 import { resolveCapabilities } from "./capabilities";
@@ -198,18 +198,61 @@ describe("stream and body fixes", () => {
     expect(rewriteOpenRouterErrorFrame('data: {"choices":[]}')).toBe('data: {"choices":[]}');
   });
 
-  it("replays DeepSeek reasoning only on the current turn's tool calls through a compatible route", () => {
-    const out = applyDeepseekCompatReasoning({
-      reasoning_effort: "high",
-      messages: [
-        { role: "user", content: "first" },
-        { role: "assistant", content: "a", reasoning_content: "old thoughts" },
-        { role: "user", content: "second" },
-        { role: "assistant", content: null, tool_calls: [{ id: "t1" }] },
-      ],
+  it("replays all of a DeepSeek model's reasoning where tools are offered, through a compatible route (54.0)", () => {
+    const messages = [
+      { role: "user", content: "first" },
+      { role: "assistant", content: "a", reasoning_content: "old thoughts" },
+      { role: "user", content: "second" },
+      { role: "assistant", content: null, tool_calls: [{ id: "t1" }] },
+    ];
+    const out = applyDeepseekCompatReasoning({ reasoning_effort: "high", tools: [{}], messages });
+    expect((out.messages as typeof messages).map((m) => m.reasoning_content)).toEqual([undefined, "old thoughts", undefined, ""]);
+    const off = { reasoning_effort: "none", tools: [{}], messages: messages.slice(2) };
+    expect(applyDeepseekCompatReasoning(off)).toBe(off);
+  });
+
+  describe("OpenRouter (54.0)", () => {
+    const sse = (deltas: object[], finish: string) =>
+      new Response(
+        [...deltas.map((delta) => ({ choices: [{ index: 0, delta }] })), { choices: [{ index: 0, delta: {}, finish_reason: finish }] }]
+          .map((f) => `data: ${JSON.stringify({ id: "x", model: "m", created: 1, ...f })}\n\n`)
+          .join(""),
+        { headers: { "content-type": "text/event-stream" } },
+      );
+    const thought = [
+      { reasoning_details: [{ type: "reasoning.text", index: 0, text: "Page 3 ", format: "anthropic-claude-v1" }] },
+      { reasoning_details: [{ type: "reasoning.text", index: 0, text: "has it.", signature: "SIG" }] },
+      { reasoning_details: [{ type: "reasoning.encrypted", index: 1, data: "ENC" }] },
+      { tool_calls: [{ index: 0, id: "call_9", type: "function", function: { name: "read", arguments: "{}" } }] },
+    ];
+    const turn = [
+      { role: "user", content: [{ type: "text", text: "q" }] },
+      { role: "assistant", content: [{ type: "reasoning", text: "Page 3 has it." }, { type: "tool-call", toolCallId: "call_9", toolName: "read", input: {} }] },
+      { role: "tool", content: [{ type: "tool-result", toolCallId: "call_9", toolName: "read", output: { type: "text", value: "36" } }] },
+    ];
+
+    it("gives back the reasoning a tool call came with, as it came, for the turn it belongs to", async () => {
+      serve(() => sse(thought, "tool_calls"));
+      const model = languageModel({ connection: openrouter, model: "anthropic/claude-x" });
+      await streamText({ model, prompt: "q" }).consumeStream();
+      await streamText({ model, messages: turn as never }).consumeStream();
+      const sent = seen[1]!.body.messages as Array<Record<string, unknown>>;
+      expect(sent[1]!.reasoning_details).toEqual([
+        { type: "reasoning.text", index: 0, text: "Page 3 has it.", format: "anthropic-claude-v1", signature: "SIG" },
+        { type: "reasoning.encrypted", index: 1, data: "ENC" },
+      ]);
+      expect(sent[1]).not.toHaveProperty("reasoning_content");
+      await streamText({ model, messages: [...turn, { role: "assistant", content: "36" }, { role: "user", content: "next" }] as never }).consumeStream();
+      expect((seen[2]!.body.messages as Array<Record<string, unknown>>)[1]).not.toHaveProperty("reasoning_details");
     });
-    const msgs = out.messages as Array<Record<string, unknown>>;
-    expect(msgs[1]).not.toHaveProperty("reasoning_content");
-    expect(msgs[3]!.reasoning_content).toBe("");
+
+    it("marks what Alibaba is to cache, and sends the level as documented", async () => {
+      serve();
+      await generateText({ model: languageModel({ connection: openrouter, model: "qwen/qwen3.7-plus" }), instructions: "sys", prompt: "q", reasoning: "low" });
+      const body = seen[0]!.body;
+      expect(JSON.stringify(body.messages).match(/cache_control/g)).toHaveLength(2);
+      expect(body.reasoning).toEqual({ effort: "low" });
+      expect(body).not.toHaveProperty("reasoning_effort");
+    });
   });
 });

@@ -189,8 +189,14 @@ function base(): ModelCapabilities {
   };
 }
 
-/** OpenRouter's effort levels (its normalised `reasoning.effort`), for a model that takes reasoning. */
+/** OpenRouter's effort levels, for a model that takes reasoning and does not say which (it fits the level to the model). */
 const OPENROUTER_EFFORTS: ReasoningEffort[] = ["low", "medium", "high"];
+
+/** The levels OpenRouter lists for a model (54.0), weakest first: "medium" was sent to models that take low, high and max. */
+function openRouterEfforts(listed: string[] | null | undefined): ReasoningEffort[] {
+  const known = REASONING_ORDER.filter((e) => listed?.includes(e));
+  return known.length > 0 ? known : [...OPENROUTER_EFFORTS];
+}
 /** Ollama's thinking levels on its OpenAI-compatible endpoint, for a model with the `thinking` capability. */
 // "none" first (51.0): a short side call at "low" thought for 26 s and 580 tokens over six sentences, and at "none" answered them in one.
 const OLLAMA_EFFORTS: ReasoningEffort[] = ["none", "low", "medium", "high"];
@@ -244,7 +250,7 @@ export function resolveCapabilities(connection: Connection, model: string): Mode
       const params = info.supported_parameters;
       if (Array.isArray(params)) {
         set("tools", params.includes("tools"), "openrouter");
-        caps.reasoningEfforts = params.includes("reasoning") ? [...OPENROUTER_EFFORTS] : [];
+        caps.reasoningEfforts = params.includes("reasoning") ? openRouterEfforts(info.reasoning?.supported_efforts) : [];
         caps.sources.reasoning = "openrouter";
         caps.verbosity = params.includes("verbosity");
       }

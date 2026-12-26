@@ -152,6 +152,11 @@ function createTransport(
       const { ensureRole } = await import("../model/roles");
       return (await ensureRole("assistant"))?.capabilities.contextTokens;
     },
+    resolveKeepsReasoning: async () => {
+      const [{ ensureRole }, { isDeepseek }] = await Promise.all([import("../model/roles"), import("../model/registry")]);
+      const role = await ensureRole("assistant");
+      return !!role && isDeepseek(role.connection, role.model);
+    },
   });
 }
 

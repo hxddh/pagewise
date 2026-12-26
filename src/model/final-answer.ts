@@ -1,5 +1,5 @@
 import type { LanguageModelV4CallOptions, LanguageModelV4Middleware, LanguageModelV4Prompt, LanguageModelV4StreamPart } from "@ai-sdk/provider";
-import { isRunNote } from "../lib/agent-steering";
+import { isRunNote, noteRunNote } from "../lib/agent-steering";
 import type { ReasoningEffort } from "./types";
 
 /**
@@ -23,6 +23,7 @@ const NO_ANSWER_CAME = "No answer was given. Write the answer now, or call the t
 function withNote(prompt: LanguageModelV4Prompt, note: string): LanguageModelV4Prompt {
   const text = { type: "text" as const, text: note };
   const last = prompt.at(-1);
+  noteRunNote(note);
   // Not a second user message in a row, which some local chat templates refuse.
   if (last?.role === "user") return [...prompt.slice(0, -1), { ...last, content: [...last.content, text] }];
   return [...prompt, { role: "user", content: [text] }];
