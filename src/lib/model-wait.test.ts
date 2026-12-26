@@ -1,3 +1,4 @@
+import { APICallError } from "@ai-sdk/provider";
 import { expect, it } from "vitest";
 import { formatLlmError } from "./llm-errors";
 import { modelWaitLine } from "./model-wait";
@@ -20,4 +21,10 @@ it("counts the wait for a first word once it is long, and a rate limit down", ()
 
 it("a stream that ends without saying why is a lost connection, not the SDK's words", () => {
   expect(formatLlmError(new Error("Response stream ended without a finish reason."), t)).toBe("llm.networkError");
+});
+
+it("a reply that stopped arriving is a lost connection in the reader's words (54.0)", () => {
+  const cause = new TypeError("Failed to fetch: the connection failed while reading: reset");
+  const lost = new APICallError({ message: "Failed to process successful response", url: "https://api.example.com/v1", requestBodyValues: {}, statusCode: 200, cause });
+  expect(formatLlmError(lost, t)).toBe("llm.networkError");
 });

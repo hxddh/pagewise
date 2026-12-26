@@ -272,7 +272,8 @@ function formatLlmErrorWith(
             ? // OpenRouter's in-stream error frame carries the HTTP status as `error.code`.
               Number(fields.code)
             : undefined);
-  const hasStatus = typeof statusCode === "number";
+  // A 200 whose reply stopped arriving is a lost connection, not an answer of the service (54.0).
+  const hasStatus = typeof statusCode === "number" && statusCode >= 300;
   const code = `${fields.code ?? ""} ${fields.type ?? ""}`.toLowerCase();
 
   if (unwrapped instanceof Error) {
