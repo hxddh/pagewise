@@ -43,9 +43,11 @@ interface MarginAskProps {
   onJump: (page: number) => void;
   onOpenAiSettings?: () => void;
   onRevealMessage?: (messageId: string) => void;
+  /** A page or a pair fills the view. */
+  wholePages?: boolean;
 }
 
-export function MarginAsk({ ask, path, totalPages, onJump, onOpenAiSettings, onRevealMessage }: MarginAskProps) {
+export function MarginAsk({ ask, path, totalPages, onJump, onOpenAiSettings, onRevealMessage, wholePages = false }: MarginAskProps) {
   const { t } = useI18n();
   const inputRef = useRef<HTMLTextAreaElement | null>(null);
   const keepingRef = useRef(false);
@@ -117,8 +119,8 @@ export function MarginAsk({ ask, path, totalPages, onJump, onOpenAiSettings, onR
     const stack = stackRef.current;
     const wrap = stack?.closest<HTMLElement>(".preview-canvas-wrap");
     if (!stack || !wrap || holds) return;
-    return hideWhileReadingOn(wrap, stack);
-  }, [holds]);
+    return hideWhileReadingOn(wrap, stack, wholePages);
+  }, [holds, wholePages]);
 
   // Not over a draft: a question that never went is back in the bar, and Retry would ask the one before it.
   const failed = ask.onRetry && !ask.draft.trim() ? splitQuote(ask.failedQuestion ?? "").rest : "";

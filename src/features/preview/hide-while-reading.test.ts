@@ -84,6 +84,34 @@ describe("the margin's ask bar while the reader scrolls (48.0)", () => {
     expect(away()).toBe(false);
   });
 
+  it("counts the first page key, and the keys that turn a page (54.0)", () => {
+    off();
+    off = hideWhileReadingOn(wrap, bar);
+    for (const [key, top] of [["PageDown", 700], ["ArrowRight", 1400], ["j", 2100]] as const) {
+      window.dispatchEvent(new KeyboardEvent("keydown", { key }));
+      scrollTo(top);
+      expect(away(), key).toBe(true);
+      scrollTo(top - 50);
+      vi.advanceTimersByTime(1000);
+    }
+  });
+
+  it("rests small where whole pages are shown, and is full while the pointer is near (54.0)", () => {
+    off();
+    off = hideWhileReadingOn(wrap, bar, true);
+    vi.advanceTimersByTime(800);
+    expect(bar.dataset.away).toBe("small");
+    point(500, 740);
+    vi.advanceTimersByTime(2000);
+    expect(bar.dataset.away).toBeUndefined();
+    point(100, 100);
+    vi.advanceTimersByTime(800);
+    expect(bar.dataset.away).toBe("small");
+    wheelTo(60);
+    vi.advanceTimersByTime(800);
+    expect(bar.dataset.away).toBe("small");
+  });
+
   it("stays when something else moves the document: Next page, a citation, a search hit", () => {
     scrollTo(900);
     expect(away()).toBe(false);
