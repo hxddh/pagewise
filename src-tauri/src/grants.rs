@@ -515,11 +515,7 @@ pub async fn path_granted(path: String, app: AppHandle) -> Result<bool, String> 
 #[tauri::command]
 pub async fn check_recent_paths(paths: Vec<String>, app: AppHandle) -> Result<Vec<String>, String> {
     tauri::async_runtime::spawn_blocking(move || {
-        let denied = if app
-            .state::<AllowedPaths>()
-            .restored
-            .load(Ordering::SeqCst)
-        {
+        let denied = if app.state::<AllowedPaths>().restored.load(Ordering::SeqCst) {
             "denied"
         } else {
             "unknown"
