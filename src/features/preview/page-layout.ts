@@ -27,6 +27,8 @@ export interface PageLayout {
   widths: number[];
   /** Each page's centre, from the column's: 0 unless pages stand side by side (48.0). */
   shifts: number[];
+  /** Each page's own scale: the column's, or less for a page fit-width had to fit alone (54.0). */
+  scales: number[];
   /** Height of the whole column, including the gap after the last page. */
   total: number;
 }
@@ -41,6 +43,9 @@ export const PAGE_GAP = 16;
  * and until a page has been measured it stands in at the first known size.
  * A column that shifts under the reader as measurements land is worse than one
  * that is briefly approximate, so the fallback is deliberate rather than zero.
+ *
+ * `room` is fit-width's: a page that would be wider than it is drawn at the
+ * scale that fits it, alone (54.0). A landscape annex ran off the right edge.
  */
 export function layoutPages(
   sizes: ReadonlyArray<PageSize | undefined>,
@@ -48,17 +53,21 @@ export function layoutPages(
   scale: number,
   gap: number = PAGE_GAP,
   paired = false,
+  room = Infinity,
 ): PageLayout {
   const fallback = sizes.find((s): s is PageSize => !!s) ?? { width: 612, height: 792 };
   const tops: number[] = [];
   const heights: number[] = [];
   const widths: number[] = [];
   const shifts: number[] = [];
+  const scales: number[] = [];
   let y = gap;
   for (let i = 0; i < pageCount; i++) {
     const size = sizes[i] ?? fallback;
-    const h = Math.max(1, Math.round(size.height * scale));
-    const w = Math.max(1, Math.round(size.width * scale));
+    const own = size.width * scale > room ? room / size.width : scale;
+    const h = Math.max(1, Math.round(size.height * own));
+    const w = Math.max(1, Math.round(size.width * own));
+    scales.push(own);
     tops.push(y);
     heights.push(h);
     widths.push(w);
@@ -73,7 +82,7 @@ export function layoutPages(
     shifts.push(((w + gap) / 2) * (right ? 1 : -1));
     if (right || i === pageCount - 1) y += Math.max(h, right ? heights[i - 1]! : 0) + gap;
   }
-  return { tops, heights, widths, shifts, total: y };
+  return { tops, heights, widths, shifts, scales, total: y };
 }
 
 /**
@@ -207,16 +216,17 @@ export function visibleRange(
 }
 
 /**
- * The width the column needs for the pages in view at `scrollTop`. Every page is
- * centred in it, so this is also what says where across the view a page lies.
+ * How wide the scrolled content is in a view `viewWidth` wide. Every page is centred in it.
+ *
+ * The widest page of the document, not of the pages in view (54.0): followed page by page, the middle
+ * moved whenever a wide page came or went, and the page being read slid sideways with it.
  */
-export function widestInView(layout: PageLayout, scrollTop: number, viewportHeight: number): number {
-  const { first, last } = visibleRange(layout, scrollTop, viewportHeight, 0);
+export function contentWidth(layout: PageLayout, viewWidth: number): number {
   let widest = 0;
-  for (let i = first - 1; i < last; i++) {
-    widest = Math.max(widest, (layout.widths[i] ?? 0) + 2 * Math.abs(layout.shifts[i] ?? 0));
+  for (let i = 0; i < layout.widths.length; i++) {
+    widest = Math.max(widest, layout.widths[i]! + 2 * Math.abs(layout.shifts[i]!));
   }
-  return widest;
+  return Math.max(viewWidth, widest + 2 * FRAME_PADDING);
 }
 
 /**
