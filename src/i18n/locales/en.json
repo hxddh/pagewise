@@ -261,7 +261,6 @@
     "citationCorrectedSome": "Citation check: {{applied}} of {{count}} quotes corrected; the rest are marked in the answer",
     "citationMissing": "Citation check: the answer quoted no pages — adding quotes",
     "citationAdded": "Citation check: answer rewritten against the pages",
-    "marginAsk": "Ask about this document…",
     "placeholderQuote": "Ask about this passage…",
     "usageTokens": "{{input}} in · {{output}} out",
     "usageCached": "{{tokens}} from cache",

@@ -209,15 +209,15 @@ export function MarginAsk({ ask, path, totalPages, onJump, onOpenAiSettings, onR
             {ask.progress || t("agent.thinking")}
           </span>
         )}
-        <span className="margin-ask-small" aria-hidden>{t("agent.marginAsk")}</span>
+        <span className="margin-ask-small" aria-hidden>{t("agent.placeholder")}</span>
         <TextArea
           ref={inputRef}
           size="sm"
           rows={1}
           className="margin-ask-input"
           value={rest}
-          placeholder={ask.busy ? t("agent.placeholderSteer") : quote ? t("agent.placeholderQuote") : ask.placeholder || t("agent.marginAsk")}
-          aria-label={t("agent.marginAsk")}
+          placeholder={ask.busy ? t("agent.placeholderSteer") : quote ? t("agent.placeholderQuote") : ask.placeholder || t("agent.placeholder")}
+          aria-label={t("agent.placeholder")}
           onChange={(e) => onDraftChange(withQuote(quote, e.target.value))}
           onKeyDown={(e) => {
             if (isImeComposing(e)) return;
