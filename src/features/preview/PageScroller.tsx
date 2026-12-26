@@ -388,6 +388,12 @@ export function PageScroller({
   // panel opening, a landscape page being measured, a zoom. The reader
   // stays on the same page, the same fraction of the way down it, instead of
   // being thrown back to the page's top.
+  const plog = (what: string, extra: unknown = "") => {
+    const n = nodeRef.current;
+    ((window as unknown as { __plog?: string[] }).__plog ??= []).push(
+      `${Math.round(performance.now())} ${what} st=${n?.scrollTop} sh=${n?.scrollHeight} ch=${n?.clientHeight} cw=${n?.clientWidth} state=${containerWidth} scale=${scale} p=${page} zoom=${zoom} tops=${layout.tops.join(",")} total=${layout.total} ${JSON.stringify(extra)}`,
+    );
+  };
   const relayoutRef = useRef({ layout, scale, page, zoom, room });
   // Set when a scale change re-anchored the reader: the page under them was
   // re-derived there, and the page-sync effect must not read the app's page
@@ -400,6 +406,7 @@ export function PageScroller({
     const node = nodeRef.current;
     const prev = relayoutRef.current;
     relayoutRef.current = { layout, scale, page, zoom, room };
+    plog("relayout", { prev: prev.scale, target: scrollTarget });
     if (!node) return;
     const prevContentW = contentWidth(prev.layout, node.clientWidth);
     const nextContentW = contentWidth(layout, node.clientWidth);
@@ -487,6 +494,7 @@ export function PageScroller({
   }, [layout, scale, page, zoom, room]);
 
   const handledTargetNonceRef = useRef<number>(0);
+  useLayoutEffect(() => plog("after"), [layout, scale, page, zoom, room, scrollTarget]);
 
   // Bring the view to a page the rest of the app navigated to (outline click,
   // a citation, the page box). Scrolling here must not echo back as a page
@@ -551,12 +559,14 @@ export function PageScroller({
     if (desired !== null) {
       selfScrollRef.current = true;
       const target = desired;
+      plog("target", target);
       node.scrollTop = target;
       setScrollTop(target);
       // WebKit holds a scroll to the height the pages had before this commit: a document reopened at a line
       // far down stood pages above it (54.0). Once more when it has laid them out.
       requestAnimationFrame(() => {
         const same = handledTargetNonceRef.current === scrollTarget.nonce && relayoutRef.current.layout === layout;
+        plog("frame", { same, target });
         if (same && Math.abs(node.scrollTop - target) > 1) {
           node.scrollTop = target;
           setScrollTop(node.scrollTop);
@@ -578,6 +588,7 @@ export function PageScroller({
     const node = nodeRef.current;
     if (!node) return;
     const top = node.scrollTop;
+    plog("scroll", selfScrollRef.current);
     // A scroll fires far more often than a frame is drawn, and this state
     // decides which pages are mounted — one commit per frame is the most that
     // can show. Everything below is cheap enough to run per event.
