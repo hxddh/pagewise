@@ -4,6 +4,38 @@ All notable changes to PageWise are documented here. Version numbers follow [Sem
 
 Each round of work takes a new major number: v23 is 23.0.0. The v22 round was the exception — it shipped as 21.1.0–21.1.2 — so there is no 22.0.0 (`docs/RELEASE.md`, "When to release").
 
+## [54.0.0] - 2026-12-26
+
+The v54 round: a long conversation no longer slows the page, reading stays in place, and the assistant works as well with a model on your own computer.
+
+### Speed
+- **Typing and turning pages stay quick however long the conversation is.** With twelve cited answers beside the document, a page turn waited over three seconds and each letter more than one. Neither waits now.
+- On Windows, the window appears at once the first time PageWise is opened. Nothing showed for 6 to 12 seconds while Windows prepared its web view; that work still takes as long, with the window up.
+
+### Reading
+- **Pages of mixed sizes no longer slide sideways.** A wide page fits the window by itself.
+- A document reopens at the line you left, not only the page.
+- The current search hit is easy to read, and its box sits on the word.
+- Answers over the page never show half-written citation codes, and a question that failed stays, with Retry and what to do.
+- Clicking a citation brings the passage out from under the answer.
+- A flagged citation shows the words that differ, also when you point at it. The citation checker opens in view and counts every citation.
+- Titles in the outline take two lines, and the sidebar's edge can be dragged.
+- The ask bar rests small where whole pages are shown.
+- Suggested questions are about the document's sections, and the Record shows no raw Markdown.
+- Ctrl+Home and Ctrl+End (⌘↑ and ⌘↓) go to the ends of the document. Citations are easier to click.
+
+### Nothing lost
+- **Closing twice while saving no longer closes with unsaved work.** Only the question's own buttons do.
+- A document that changes on disk keeps your page and your conversation when it is read again.
+- A conversation that could not be saved is kept and saved again, also after you open another document.
+- Marks, conclusions and the conversation follow an old version you set aside under another name.
+- Links in answers and documents ask before opening, with the whole address.
+- A small damaged PDF that unpacks without end shows an error instead of ending PageWise.
+- Recent documents stay when their access list cannot be read for a moment.
+
+### Assistant
+@@AI@@
+
 ## [53.0.0] - 2026-12-25
 
 The v53 round: nothing you made is lost when a file cannot be read or saved, pages come sooner, and the assistant finishes what it began.
