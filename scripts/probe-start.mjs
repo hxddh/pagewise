@@ -51,7 +51,7 @@ await once("0-first", pdf, { full: true });
 console.log("noted", read(note));
 await once("1-again", pdf, { full: true });
 const rows = [];
-for (let i = 0; i < runs; i++) for (const off of i % 2 ? [true, false] : [false, true]) rows.push([off, await once(`q-${off ? "off" : "on"}-${i}`, pdf, { off })]);
+for (let i = 0; i < 1; i++) for (const off of i % 2 ? [true, false] : [false, true]) rows.push([off, await once(`q-${off ? "off" : "on"}-${i}`, pdf, { off })]);
 const median = (l) => l.sort((a, b) => a - b)[Math.floor(l.length / 2)];
 for (const off of [false, true]) console.log("MEDIAN on screen", off ? "without" : "with", median(rows.filter((r) => r[0] === off).map((r) => r[1].onScreen)));
 await once("2-other", long, { full: true });
@@ -61,6 +61,13 @@ console.log("recent", JSON.stringify(store).slice(0, 900));
 for (const f of store.files) if (f.path === long) Object.assign(f, { lastPage: 2, lastTop: 0.3 });
 writeFileSync(recent, JSON.stringify(store));
 await once("3-place", long, { full: true });
+for (const [name, lastPage, lastTop] of [["6-above", 2, -0.15], ["7-first", 1, 0.5]]) {
+  const now = JSON.parse(read(recent));
+  console.log("left at", JSON.stringify(now.files.find((f) => f.path === long)));
+  for (const f of now.files) if (f.path === long) Object.assign(f, { lastPage, lastTop });
+  writeFileSync(recent, JSON.stringify(now));
+  await once(name, long, { full: true });
+}
 console.log("dark", spawnSync("osascript", ["-e", 'tell application "System Events" to tell appearance preferences to set dark mode to true'], { timeout: 15000 }).status);
 await sleep(2000);
 await once("4-dark-first", pdf, { full: true });
