@@ -284,7 +284,7 @@
     "starterAnnotations": "梳理这份 PDF 里的这条批注",
     "starterAnnotations_plural": "梳理这份 PDF 里的 {{count}} 条批注重点",
     "starterTables": "提取第 {{page}} 页表格里的关键数据",
-    "starterOutline": "对比「{{first}}」与「{{second}}」的要点",
+    "starterOutline": "「{{title}}」讲了什么？",
     "starterMarks": "串联总结我留存的这处内容",
     "starterMarks_plural": "串联总结我留存的 {{count}} 处内容",
     "starterFigures": "解读第 {{page}} 页图表展示的结论",

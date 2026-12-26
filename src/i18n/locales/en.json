@@ -284,7 +284,7 @@
     "starterAnnotations": "Review the annotation in this PDF",
     "starterAnnotations_plural": "Review the {{count}} annotations in this PDF",
     "starterTables": "Extract key numbers from the table on page {{page}}",
-    "starterOutline": "Compare “{{first}}” and “{{second}}”",
+    "starterOutline": "What does “{{title}}” say?",
     "starterMarks": "Synthesize the passage I kept",
     "starterMarks_plural": "Synthesize the {{count}} passages I kept",
     "starterFigures": "Explain the chart or figure on page {{page}}",
