@@ -170,7 +170,8 @@
   align-items: center;
   gap: var(--space-xs);
   margin-left: auto;
-  opacity: 0.5;
+  /* Quiet, and still readable: 0.5 left the words at 2.3:1 (54.0). */
+  opacity: 0.85;
   transition: opacity var(--transition-fast);
 }
 
@@ -503,6 +504,18 @@
   cursor: default;
   transition: background var(--transition-fast);
   font-weight: 600;
+}
+
+/* The marker is 9 by 15; what takes the click is larger (54.0). It grows to the right,
+   where the next marker lies over it; to the left it would cover the marker before. */
+.cite::after {
+  content: "";
+  position: absolute;
+  inset: -5px -9px -5px -1px;
+}
+
+td > .cite:first-child::after {
+  left: -7px;
 }
 
 .cite:hover {

@@ -57,6 +57,16 @@ describe("the design base", () => {
     expect(imported.at(-1)).toBe("app/14-states.css");
   });
 
+  it("keeps an answer's own actions readable before they are pointed at (54.0)", () => {
+    const rest = rules(css["app/04-chat.css"]).find((r) => r.sel === ".message-assistant-actions").body;
+    const alpha = Number(/opacity:\s*([\d.]+)/.exec(rest)?.[1] ?? 1);
+    for (const [name, t] of Object.entries(themes)) {
+      const ground = colour(t["--bg-surface"]);
+      const ink = colour(t["--text-secondary"]).slice(0, 3);
+      expect(ratio(over([...ink, alpha], ground), ground), name).toBeGreaterThanOrEqual(4.5);
+    }
+  });
+
   it("keeps every text colour at 4.5:1 on every ground it is set on, hovered and chosen included", () => {
     const low = [];
     for (const [theme, t] of Object.entries(themes)) {

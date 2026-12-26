@@ -1281,6 +1281,7 @@ function PreviewPaneInner({
               totalPages={doc.totalPages}
               currentPage={page}
               pageLabels={doc.pageLabels}
+              pageSizes={doc.initialPageSizes}
               tabs={sidebarTabs}
               panelId={SIDEBAR_PANEL_IDS.pages}
               onPageSelect={(target) => {
