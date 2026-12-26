@@ -61,7 +61,8 @@ console.log("recent", JSON.stringify(store).slice(0, 900));
 for (const f of store.files) if (f.path === long) Object.assign(f, { lastPage: 2, lastTop: 0.3 });
 writeFileSync(recent, JSON.stringify(store));
 await once("3-place", long, { full: true });
-execFileSync("defaults", ["write", "-g", "AppleInterfaceStyle", "Dark"]);
+console.log("dark", spawnSync("osascript", ["-e", 'tell application "System Events" to tell appearance preferences to set dark mode to true'], { timeout: 15000 }).status);
+await sleep(2000);
 await once("4-dark-first", pdf, { full: true });
 await once("5-dark-again", pdf, { full: true });
 // The drawing process by itself, and what it may do.
