@@ -17,7 +17,7 @@ copyFileSync("src-tauri/resources/sample.pdf", long);
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 const running = () => spawnSync("pgrep", ["-f", binary]).status === 0;
 const read = (f) => (existsSync(f) ? readFileSync(f, "utf8") : "");
-/** `full`: whole screens kept and a film, instead of the quick look at one spot of the page. */
+/** `full`: whole screens kept, instead of the quick look at one spot of the page. */
 async function once(name, file, { full = false, off = false } = {}) {
   const dir = `shots/${name}`;
   mkdirSync(dir, { recursive: true });
@@ -25,9 +25,6 @@ async function once(name, file, { full = false, off = false } = {}) {
   rmSync(times, { force: true });
   if (off) rmSync(note, { force: true });
   const hadNote = existsSync(note);
-  const film = full ? spawn("screencapture", ["-v", "-V", "14", "-x", `${dir}/film.mov`], { stdio: "ignore" }) : null;
-  const filmed = film && new Promise((r) => film.on("exit", r));
-  if (film) await sleep(2500);
   const start = Date.now();
   spawn("open", ["-a", app, "--env", `PAGEWISE_TIMES=${times}`, file], { stdio: "ignore" });
   const seen = [];
@@ -39,7 +36,6 @@ async function once(name, file, { full = false, off = false } = {}) {
     if (!full) { seen.push([from, Date.now() - start, markShare(decodePng(readFileSync(shot)))]); rmSync(shot); }
     if (end === start + 25000 && /^page /m.test(read(times))) end = Date.now() + 3000;
   }
-  await filmed;
   try { execFileSync("osascript", ["-e", 'quit app "PageWise"'], { stdio: "ignore" }); } catch { /* held until saved */ }
   for (let i = 0; i < 40 && running(); i++) await sleep(250);
   const left = running();

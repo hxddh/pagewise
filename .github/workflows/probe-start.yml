@@ -34,6 +34,7 @@ jobs:
       # Not `npm run build`: the timing code is over the complexity budget, and is not for main.
       - run: npm run tauri build -- ${{ runner.os == 'macOS' && '--bundles app' || '--no-bundle' }} --config scripts/probe.conf.json
       - name: Measure (macOS)
+        timeout-minutes: 15
         if: runner.os == 'macOS'
         run: |
           sw_vers; sysctl -n hw.ncpu hw.memsize machdep.cpu.brand_string
