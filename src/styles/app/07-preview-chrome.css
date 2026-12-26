@@ -66,7 +66,8 @@
    * own harness notes say not to assert type measurements from it — so the
    * margin is deliberate rather than the tightest number that passed here.
    */
-  width: clamp(200px, var(--sidebar-width), 100% - 560px); /* 560: what the page and its toolbar need */
+  min-width: 200px;
+  width: min(var(--sidebar-width), 100% - 560px); /* 560: what the page and its toolbar need */
   flex-shrink: 0;
   border-right: 1px solid var(--border-subtle);
   display: flex;
