@@ -524,6 +524,8 @@ export function PageScroller({
     if (!node || !scrollTarget || layout.tops.length === 0) return;
     if (handledTargetNonceRef.current === scrollTarget.nonce) return;
     if (scrollTarget.page < 1 || scrollTarget.page > layout.tops.length) return;
+    // Not yet fitted to the width: the pages are about to change size under it (54.0).
+    if (containerWidth <= 0 && node.clientWidth > 0) return;
     handledTargetNonceRef.current = scrollTarget.nonce;
     let desired: number | null;
     if (scrollTarget.exact) {
@@ -548,9 +550,17 @@ export function PageScroller({
     }
     if (desired !== null) {
       selfScrollRef.current = true;
-      node.scrollTop = desired;
-      setScrollTop(desired);
+      const target = desired;
+      node.scrollTop = target;
+      setScrollTop(target);
+      // WebKit holds a scroll to the height the pages had before this commit: a document reopened at a line
+      // far down stood pages above it (54.0). Once more when it has laid them out.
       requestAnimationFrame(() => {
+        const same = handledTargetNonceRef.current === scrollTarget.nonce && relayoutRef.current.layout === layout;
+        if (same && Math.abs(node.scrollTop - target) > 1) {
+          node.scrollTop = target;
+          setScrollTop(node.scrollTop);
+        }
         selfScrollRef.current = false;
       });
     }
@@ -562,7 +572,7 @@ export function PageScroller({
     const left = content / 2 + (layout.shifts[i] ?? 0) - width / 2 + scrollTarget.leftFraction * width;
     const across = scrollLeftForBox(left, (scrollTarget.widthFraction ?? 0) * width, node.clientWidth, node.scrollLeft);
     if (across !== null) node.scrollLeft = across;
-  }, [scrollTarget, layout]);
+  }, [scrollTarget, layout, containerWidth]);
 
   const onScroll = useCallback(() => {
     const node = nodeRef.current;
