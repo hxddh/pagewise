@@ -113,6 +113,8 @@ pub fn enqueue_granted(app: &AppHandle, canon: PathBuf) {
 /// The file the app was asked to open and has not opened yet, once.
 #[tauri::command]
 pub fn take_pending_open(pending: State<'_, PendingOpen>) -> Option<String> {
+    #[cfg(windows)]
+    crate::first_window::app_is_up();
     pending
         .take_path()
         .map(|p| crate::grants::for_front_end(&p))
