@@ -41,10 +41,10 @@ use ureq::http::Uri;
 use crate::local_endpoints;
 use crate::secrets;
 
-/// One read of the response may wait this long. Long enough for a model that
-/// thinks before its first byte (90s `firstChunkMs` + margin); the webview's
-/// own deadlines (`agent-timeouts.ts`) cancel well before it.
-const READ_TIMEOUT: Duration = Duration::from_secs(120);
+/// One read of the response may wait this long. Longer than a model on this
+/// computer may take before its first byte (20 min, 54.0); the webview's own
+/// deadlines (`agent-timeouts.ts`) cancel before it.
+const READ_TIMEOUT: Duration = Duration::from_secs(21 * 60);
 const CONNECT_TIMEOUT: Duration = Duration::from_secs(30);
 /// A model response is text; anything past this is not one.
 const MAX_RESPONSE_BYTES: u64 = 64 * 1024 * 1024;

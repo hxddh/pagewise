@@ -54,8 +54,8 @@ export function ChatNotices({
               <Button
                 variant="ghost" size="md" icon
                 onClick={onDismissScan}
-                aria-label={t("agent.dismissScanHint")}
-                title={t("agent.dismissScanHint")}
+                aria-label={t("agent.dismissError")}
+                title={t("agent.dismissError")}
               >
                 <X size={14} />
               </Button>

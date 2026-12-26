@@ -143,7 +143,7 @@ describe("what goes on the wire", () => {
       prompt_cache_key: "pw-0123",
       prompt_cache_retention: "24h",
       text: { verbosity: "low" },
-      max_output_tokens: 8000,
+      max_output_tokens: 32_000,
     });
     expect(seen[0]!.body).not.toHaveProperty("temperature");
   });

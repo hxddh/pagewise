@@ -20,7 +20,7 @@ import {
   buildOpeningText,
   buildViewContextInstructions,
 } from "./agent-view-context";
-import { AGENT_TIMEOUT } from "./agent-timeouts";
+import { agentTimeout } from "./agent-timeouts";
 import { buildRecordInstructions } from "./agent-record-context";
 import { loadReaderNotes, readerNotesInstructions } from "./reader-notes";
 import { labelHintFor } from "./agent-label-context";
@@ -35,12 +35,14 @@ import {
 import { docCache } from "./doc-cache";
 import { getAgentScanCap } from "../document/index-queue";
 import { usesResponsesApi } from "../model/capabilities";
-import { finalAnswerWithoutTools } from "../model/final-answer";
+import { answerAskedFor } from "../model/final-answer";
 import { ollamaContextWarning, runKeepRecentTokens, runTokenBudget } from "../model/context";
-import { assistantCallOptions, assistantReasoning, promptCacheKeyFor, systemCacheOptions, type StepState } from "../model/policy";
+import { assistantCallOptions, assistantReasoning, clampEffort, promptCacheKeyFor, systemCacheOptions, type StepState } from "../model/policy";
 import { languageModel } from "../model/registry";
 import { ensureRole } from "../model/roles";
+import { steadyStream } from "../model/steady-stream";
 import { getModelConfig } from "../model/store";
+import { textRecovery } from "../model/text-recovery";
 import type { AssistantBinding, ResolvedRole } from "../model/types";
 import { isMetaToolOnlyLoop, isRepeatedCall } from "./agent-loop-guards";
 import { coerceNumericToolInput } from "./agent-tool-repair";
@@ -180,9 +182,6 @@ export function stopWhenFor(maxSteps: () => number): StopCondition<any, any>[] {
   // fixed `stepCountIs` would end the run on that tool call, answerless (v31 R-05).
   return [({ steps }) => steps.length >= maxSteps(), stopMetaToolLoop];
 }
-
-/** Retries of one step whose stream failed partway. See `streamRetries` below. */
-export const STREAM_RETRIES = 1;
 
 export const SYSTEM_INSTRUCTIONS = `You are PageWise, the assistant inside a desktop PDF reader. The reader has one document open; your tools read it, look at it, show it to them, and keep a record of what you establish.
 
@@ -339,13 +338,12 @@ export function createDocAgent() {
     // A provider that accepts the connection and then goes quiet used to leave
     // the run streaming with no end and no error. See agent-timeouts.ts for why
     // each number is as generous as it is.
-    timeout: AGENT_TIMEOUT,
+    timeout: agentTimeout(null),
     // Register `onAbort` on the constructor: in ai@7.1.0, `ToolLoopAgent.stream()`
     // overwrites call-site `onAbort` with `this.settings.onAbort` (41.0).
     onAbort: ({ reason }: { reason?: unknown }) => {
       if (isTimeoutReason(reason)) noteRunTimedOut();
     },
-    ...({ streamRetries: STREAM_RETRIES } as object),
     // The order tools are offered in nudges which one gets picked, without
     // spending prompt on saying so: locate, then read, then the survey.
     toolOrder: [SEARCH_TOOL, READ_TOOL, OUTLINE_TOOL, LOOK_TOOL, SHOW_TOOL, RECORD_TOOL, EXPORT_TOOL],
@@ -500,7 +498,12 @@ export function createDocAgent() {
           viewHint,
         ) as typeof rest.prompt,
         stopWhen: stopWhenFor(() => runMaxSteps + correctionStepsGranted()),
-        model: wrapLanguageModel({ model: languageModel(role) as LanguageModelV4, middleware: finalAnswerWithoutTools }),
+        // Outermost first: asked once more for a missing answer, what a server left in the text, a lost connection.
+        model: wrapLanguageModel({
+          model: languageModel(role) as LanguageModelV4,
+          middleware: [answerAskedFor(clampEffort("low", role.capabilities.reasoningEfforts)), textRecovery, steadyStream],
+        }),
+        timeout: agentTimeout(role.connection),
         providerOptions: call.providerOptions,
         // Set again on every step (prepareStep): `auto` thinks less on blind early steps.
         reasoning: call.reasoning,
