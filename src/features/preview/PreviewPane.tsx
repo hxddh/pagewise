@@ -860,7 +860,7 @@ function PreviewPaneInner({
       return (
         <>
           {searchHit?.page !== slotPage && liveQuery && (
-            <SearchHighlight path={doc.path} page={slotPage} query={liveQuery} focusIndex={-1} />
+            <SearchHighlight path={doc.path} page={slotPage} query={liveQuery} focusIndex={-1} textLayerActive={state?.textLayerActive} />
           )}
           {searchHit?.page === slotPage && (
             <SearchHighlight
@@ -868,6 +868,7 @@ function PreviewPaneInner({
               page={slotPage}
               query={searchHit.query}
               focusIndex={searchHit.matchOnPage ?? 0}
+              textLayerActive={state?.textLayerActive}
               onFocusBox={handleSearchFocusBox}
             />
           )}

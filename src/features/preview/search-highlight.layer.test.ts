@@ -1,6 +1,7 @@
 // @vitest-environment jsdom
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { joinRuns, layerBoxesForRange } from "./search-highlight";
+import type { PageGeometry } from "../../lib/pdf";
+import { highlightOccurrences, joinRuns, layerBoxesForRange } from "./search-highlight";
 
 const items = (...texts: string[]) => texts.map((text, i) => ({ text, rect: { x: 0, y: 700 - i * 20, width: 100, height: 12 } }));
 
@@ -23,6 +24,15 @@ beforeEach(() => {
 afterEach(() => {
   delete (Range.prototype as Partial<Range>).getBoundingClientRect;
   vi.restoreAllMocks();
+});
+
+it("a search hit is boxed on the word once the page's words are laid out (54.0)", () => {
+  const geometry = { viewportWidth: 1000, viewportHeight: 1000, toViewportPoint: (x: number, y: number) => [x, 1000 - y], view: [0, 0, 1000, 1000] } as unknown as PageGeometry;
+  const runs = items("illicit fee, late fee");
+  const layer = layerOf(["illicit fee, late fee"]);
+  expect(highlightOccurrences(runs, "fee", geometry, layer).map((o) => [o.occurrence, o.box.left])).toEqual([[0, 0.08], [1, 0.18]]);
+  // Before that the estimate stands.
+  expect(highlightOccurrences(runs, "fee", geometry)).toHaveLength(2);
 });
 
 describe("a written reference is boxed by the page's own words (53.0)", () => {
