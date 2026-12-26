@@ -535,12 +535,14 @@ export function PageScroller({
         Math.max(0, Math.round((layout.tops[idx] ?? 0) + clampedTop * (layout.heights[idx] ?? 0))),
       );
     } else {
+      // The ask bar and its answer lie over the foot of the view (54.0): a passage under them is not in view.
+      const covered = parseFloat(getComputedStyle(node).getPropertyValue("--margin-ask-clearance")) || 0;
       desired = offsetForPageRect(
         layout,
         scrollTarget.page,
         scrollTarget.topFraction,
         scrollTarget.heightFraction,
-        node.clientHeight,
+        node.clientHeight - covered,
         node.scrollTop,
       );
     }

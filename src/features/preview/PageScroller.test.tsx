@@ -511,6 +511,20 @@ describe("a wide page among narrow ones (54.0)", () => {
   });
 });
 
+it("brings a target out from under the margin's answer (54.0)", async () => {
+  const props = { doc: doc(3), page: 1, onPageChange: () => {}, zoom: 1 as const, quality: "crisp" as const };
+  const { container, rerender } = render(<PageScroller {...props} />);
+  await frame();
+  const node = container.querySelector<HTMLElement>(".pdf-scroller")!;
+  // Page 1 is 792 tall in a view of 600: 430px down shows, and the card covers the view from 300px.
+  const at = { page: 1, topFraction: 430 / 792, heightFraction: 0.02 };
+  rerender(<PageScroller {...props} scrollTarget={{ ...at, nonce: 1 }} />);
+  expect(node.scrollTop).toBe(0);
+  node.style.setProperty("--margin-ask-clearance", "300px");
+  rerender(<PageScroller {...props} scrollTarget={{ ...at, nonce: 2 }} />);
+  expect(430 + 16 - node.scrollTop).toBeLessThan(200);
+});
+
 describe("whole pages (53.0)", () => {
   const view = (page: number, zoom: "fit-width" | "fit-page" | "two-page") => (
     <PageScroller doc={doc(10)} page={page} onPageChange={() => {}} zoom={zoom} quality="crisp" />
