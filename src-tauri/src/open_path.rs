@@ -103,6 +103,8 @@ impl PendingOpenError {
 
 /// Queue a granted path for the frontend and clear any stale launch error.
 pub fn enqueue_granted(app: &AppHandle, canon: PathBuf) {
+    #[cfg(target_os = "macos")]
+    crate::first_view::begin(app, canon.clone());
     app.state::<PendingOpenError>().clear();
     app.state::<PendingOpen>().set(canon);
     let _ = app.emit("pagewise://open-pending", ());
@@ -138,6 +140,8 @@ pub fn grant_pending(app: &AppHandle) {
     };
     match crate::grants::grant_document(app, &raw) {
         Ok(canon) => {
+            #[cfg(target_os = "macos")]
+            crate::first_view::begin(app, canon.clone());
             app.state::<PendingOpenError>().clear();
             app.state::<PendingOpen>().set(canon);
         }

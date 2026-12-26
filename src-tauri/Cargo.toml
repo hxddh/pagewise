@@ -100,14 +100,18 @@ coreml-ocr = []
 # Already in the tree through tao and wry, at these versions; only the classes used.
 block2 = "0.6.2"
 objc2 = "0.6.5"
-objc2-app-kit = { version = "0.3.2", default-features = false, features = ["std", "NSApplication", "NSButton", "NSControl", "NSGraphics", "NSResponder", "NSView", "NSWindow", "objc2-core-foundation"] }
-objc2-core-foundation = { version = "0.3.2", default-features = false, features = ["std", "CFRunLoop", "block2"] }
+objc2-app-kit = { version = "0.3.2", default-features = false, features = ["std", "NSApplication", "NSButton", "NSBitmapImageRep", "NSCell", "NSControl", "NSGraphics", "NSImage", "NSImageCell", "NSImageRep", "NSImageView", "NSResponder", "NSView", "NSWindow", "objc2-core-foundation"] }
+objc2-core-foundation = { version = "0.3.2", default-features = false, features = ["std", "CFCGTypes", "CFRunLoop", "CFURL", "block2"] }
+# The first page before the web view has one (54.0, src/first_view.rs).
+objc2-core-graphics = { version = "0.3.2", default-features = false, features = ["std", "CGBitmapContext", "CGColorSpace", "CGContext", "CGImage", "CGPDFArray", "CGPDFDictionary", "CGPDFDocument", "CGPDFObject", "CGPDFPage"] }
 objc2-foundation = { version = "0.3.2", default-features = false, features = ["std", "NSAppleEventDescriptor", "NSAppleEventManager", "NSGeometry", "NSNotification", "NSOperation", "NSString", "NSURL", "block2", "objc2-core-foundation"] }
 oar-ocr = { version = "0.9.2", default-features = false, features = ["simd", "coreml"] }
 ort = { version = "=2.0.0-rc.13", default-features = false, features = ["load-dynamic", "coreml"] }
 
 # Light or dark, for the first window's ground (54.0). Already in the tree, at this version.
 [target.'cfg(windows)'.dependencies]
+# The window on the first launch (54.0, src/first_window.rs). `windows` is in the tree through tao, at this version.
+windows = { version = "0.62.2", features = ["Win32_Foundation", "Win32_Graphics_Gdi", "Win32_UI_WindowsAndMessaging"] }
 windows-registry = "0.101.0"
 
 # Updating in place (46.0, src/app_update.rs): Windows and Linux only — macOS

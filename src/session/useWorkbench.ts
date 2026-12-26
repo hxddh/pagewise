@@ -20,7 +20,7 @@ import {
 } from "../lib/recent-files";
 import { checkRecentPaths, openSampleDocument, pickDocument } from "../lib/allowed-paths";
 import { classifyOpenError, openErrorMessage } from "../lib/open-error";
-import { invokeCmd } from "../lib/invoke-cmd";
+import { invokeCmd, notePageDrawn } from "../lib/invoke-cmd";
 import type { AnnotationLabels } from "../lib/export-annotated";
 import { flushChat } from "./flush-chat";
 import type { DocumentScope } from "../lib/document-scope";
@@ -302,6 +302,10 @@ export function useWorkbench(): Workbench {
     // `busy` too: a change held back while a question was asked again is saved when that ends.
   }, [document?.path, agent.messages.list, agent.run.busy]);
 
+  useEffect(() => {
+    if (passwordTarget || fileError) notePageDrawn(false);
+  }, [passwordTarget, fileError]);
+
   // Stop and save before the app goes away: a window close, or an in-place
   // update's restart (exit-flush.ts). True once nothing is left unsaved.
   useEffect(
@@ -315,6 +319,7 @@ export function useWorkbench(): Workbench {
           const saving = Promise.allSettled([
             flushChatNowRef.current(),
             flushIndexStore(),
+            import("../lib/first-view").then((m) => m.noteFirstView()),
             ...(rt ? [rt.flushFindings(), rt.flushMarks(), rt.flushOcrService()] : []),
           ]).then(() => {
             finished = true;
