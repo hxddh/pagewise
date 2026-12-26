@@ -1,5 +1,6 @@
 import { afterEach, describe, expect, it } from "vitest";
 import { buildDocumentMapInstructions } from "./agent-view-context";
+import { noteFindQuery } from "./find-query";
 import { claimBefore } from "./answer-tables";
 import { claimSpanBefore } from "./citations";
 import { docCache } from "./doc-cache";
@@ -120,6 +121,9 @@ describe("v26 verification, search & document map upgrades", () => {
       stamp: "s1",
     });
 
+    noteFindQuery(path, "governing law");
+    expect(buildDocumentMapInstructions(path, 2)).toContain("Reader's find bar: 'governing law'");
+    noteFindQuery(path, null);
     const map = buildDocumentMapInstructions(path, 2);
     expect(map.length).toBeGreaterThan(50);
     expect(map.length).toBeLessThanOrEqual(1_200);

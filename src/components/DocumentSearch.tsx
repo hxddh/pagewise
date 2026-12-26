@@ -8,6 +8,7 @@ import { searchMessages } from "../lib/conversation-search";
 import { buildKnowledgeGraph, definitionFor, type DefinedTermEntry } from "../document/knowledge-graph";
 import { useSearchScope } from "./SearchScope";
 import { docCache } from "../lib/doc-cache";
+import { noteFindQuery } from "../lib/find-query";
 import { MIN_INDEX_CHARS } from "../lib/page-text-merge";
 import { OPEN_DOC_SEARCH_EVENT, type OpenDocSearchDetail } from "../lib/events";
 import type { LoadedDocument } from "../lib/types";
@@ -84,8 +85,11 @@ export function DocumentSearch({ doc, page, onJumpToPage, onClearHighlight, onLi
   const lightUp = useEffectEvent((q: string | null) => onLiveQuery?.(q));
   useEffect(() => {
     // One letter is on every line: nothing to see until there are two, or one character of Chinese.
-    lightUp(live.length > 1 || /\p{Script=Han}/u.test(live) ? live : null);
-  }, [live]);
+    const lit = live.length > 1 || /\p{Script=Han}/u.test(live) ? live : null;
+    lightUp(lit);
+    noteFindQuery(doc.path, lit);
+    return () => noteFindQuery(doc.path, null);
+  }, [live, doc.path]);
   // The element the bar is placed in, once it is there: a ref read during render kept the compiler off.
   const [container, setContainer] = useState<HTMLElement | null>(null);
   useLayoutEffect(() => {

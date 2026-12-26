@@ -2,7 +2,7 @@ import { tool } from "ai";
 import { z } from "zod";
 import { checkCitation } from "../../citation-check";
 import { previewOpenSidebar, previewReveal, previewZoom } from "../../preview-actions";
-import { addMarks, getMarks, marksLoaded, MAX_MARK_TEXT, type NewMark } from "../../mark-store";
+import { addMarks, getMarks, marksLoaded, MAX_MARK_TEXT, removeAssistantMarks, type Mark, type NewMark } from "../../mark-store";
 import { docCache } from "../../doc-cache";
 import * as R from "../reading";
 import { waitForDocumentExtraction } from "../../load-document";
@@ -41,11 +41,25 @@ async function toMarkRects(path: string, page: number, rects: readonly PdfRect[]
  */
 const MAX_MARKS_AT_ONCE = 40;
 
+const plain = (words: string) => words.normalize("NFKC").toLowerCase().replace(/\s+/g, " ").trim();
+
+/** Its own marks only, in one undoable step (54.0): "take those highlights off" had no answer but the reader's own hand. */
+function takeAway(path: string, wanted: ReadonlyArray<{ page: number; quote: string }>): Record<string, unknown> {
+  if (!marksLoaded(path)) return { unmarked: 0, reason: "the document was closed or changed" };
+  const textOf = (page: number) => plain(docCache.getPages(path).find((p) => p.page === page)?.text ?? "");
+  // Words across a page break are two marks with the same text, the second on a page that does not have them whole.
+  const names = (mark: Mark, w: { page: number; quote: string }) =>
+    (mark.page === w.page || (mark.page === w.page + 1 && !textOf(mark.page).includes(plain(mark.text)))) &&
+    (plain(mark.text).includes(plain(w.quote)) || plain(w.quote).includes(plain(mark.text)));
+  const removed = removeAssistantMarks(path, wanted.length === 0 ? undefined : (mark) => wanted.some((w) => names(mark, w)));
+  return { unmarked: removed.length, ...(removed.length === 0 ? { reason: "no such mark of yours" } : {}) };
+}
+
 export function createShowTool() {
   return tool({
     description:
-      "Change the reader's view: a page, its exact words lit, a zoom, or a sidebar panel; when showing the place is part " +
-      "of the answer. `marks` leaves words marked, as yours: pass every place in one call.",
+      "Change the reader's view: a page, its words lit, a zoom, a sidebar panel; when showing the place is part " +
+      "of the answer. `marks` leaves words marked, as yours, all in one call; `unmark` removes those, or all yours.",
     inputSchema: z.object({
       page: z.coerce.number().int().min(1).optional(),
       quote: z.string().min(1).optional().describe("Exact words on that page to highlight"),
@@ -53,16 +67,18 @@ export function createShowTool() {
         .array(z.object({ page: z.coerce.number().int().min(1), quote: z.string().min(1), note: z.string().optional() }))
         .max(MAX_MARKS_AT_ONCE)
         .optional(),
+      unmark: z.boolean().optional(),
       zoom: z.enum(["fit-width", "fit-page", "in", "out"]).optional(),
       panel: z.enum(["outline", "pages"]).optional(),
     }),
     contextSchema: R.docToolContextSchema,
     execute: R.bindToolExecute(
       () => 0,
-      async ({ page, quote, marks, zoom, panel }, options) => {
+      async ({ page, quote, marks, unmark, zoom, panel }, options) => {
         const path = R.activeDocPath(options);
         const wanted = marks ?? [];
         if (page === undefined && wanted.length === 0 && quote) return { shown: false, reason: "a quote needs its page" };
+        if (unmark) return { shown: false, ...takeAway(path, wanted) };
         if (page === undefined && wanted.length === 0 && !zoom && !panel) {
           return { shown: false, reason: "pass page, marks, zoom or panel" };
         }
@@ -93,7 +109,9 @@ export function createShowTool() {
         /** Where each entry starts in `adding`: words across a page break are two marks and one entry. */
         const entryAt: number[] = [];
         let already = 0;
-        const have = new Set(getMarks(path).filter((m) => m.origin === "assistant").map((m) => `${m.page} ${m.text}`));
+        const have = new Map(getMarks(path).filter((m) => m.origin === "assistant").map((m) => [`${m.page} ${m.text}`, m.id]));
+        /** Marked before, and said something new of (54.0). */
+        const notes = new Map<string, string>();
         for (const { page: p, quote: words, note } of wanted) {
           const at = p <= doc.totalPages ? await locate(p, words) : null;
           if (!at) {
@@ -105,9 +123,11 @@ export function createShowTool() {
           const text = words.trim().slice(0, MAX_MARK_TEXT);
           if (have.has(`${at.page} ${text}`)) {
             already += 1;
+            const id = have.get(`${at.page} ${text}`)!;
+            if (id && note?.trim()) notes.set(id, note.trim());
             continue;
           }
-          have.add(`${at.page} ${text}`);
+          have.set(`${at.page} ${text}`, "");
           const mark = { text, stamp: doc.stamp ?? "", origin: "assistant" as const };
           entryAt.push(adding.length);
           adding.push({ ...mark, page: at.page, rects: await toMarkRects(path, at.page, at.rects), ...(note?.trim() ? { note: note.trim() } : {}) });
@@ -123,7 +143,7 @@ export function createShowTool() {
         if (!marksLoaded(path) || docCache.get(path)?.stamp !== doc.stamp) {
           return { shown: false, ...done, marked: 0, reason: "the document was closed or changed", ...missing };
         }
-        const added = addMarks(path, adding).length;
+        const added = addMarks(path, adding, notes).length;
         const full = added < adding.length ? { reason: "the document holds as many marks as it can" } : {};
         return { shown: false, ...done, marked: entryAt.filter((at) => at < added).length + already, ...missing, ...full };
       },
