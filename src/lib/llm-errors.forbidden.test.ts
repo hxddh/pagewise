@@ -4,6 +4,15 @@ import { formatLlmError } from "./llm-errors";
 
 const refused = (message: string, statusCode = 403) => new APICallError({ message, statusCode, url: "https://api.example.com/v1/chat", requestBodyValues: {} });
 
+describe("a 500 (54.0)", () => {
+  it("says whose fault it is and what to do, unless the provider gave a reason", () => {
+    const t = (key: string) => key;
+    expect(formatLlmError(refused("Internal Server Error", 500), t)).toBe("llm.providerOverloaded");
+    expect(formatLlmError(refused("The server had an error while processing your request.", 500), t)).toBe("llm.providerOverloaded");
+    expect(formatLlmError(refused("model runner ran out of memory", 500), t)).toContain("out of memory");
+  });
+});
+
 /** 51.0: every 403 was "Invalid API key", and a reader whose region or plan was refused went on changing keys. */
 describe("a 403", () => {
   const t = (key: string) => key;

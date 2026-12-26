@@ -16,7 +16,7 @@ import { useCitationChecks } from "../hooks/useCitationChecks";
 import { SearchScopeProvider } from "./SearchScope";
 import { WorkspaceChromeProvider } from "./WorkspaceHeader";
 import { buildSmartStarters } from "../lib/smart-starters";
-import { marginReplyFor } from "../features/preview/margin-reply";
+import { failedQuestionIn, marginReplyFor } from "../features/preview/margin-reply";
 import type { RevealedCitation } from "../features/preview/CitationHighlight";
 import type { PdfRect } from "../lib/types";
 import type { ChatPanelHandle } from "../pages/ChatPanel";
@@ -52,6 +52,7 @@ export interface WorkspaceProps {
   bindChatRef: (handle: ChatPanelHandle | null) => void;
   /** Sends a margin question, or hands it to the panel when no provider is connected. */
   submitMargin: (text: string, opts?: SendOptions) => Promise<boolean>;
+  retryMargin: () => Promise<void>;
   marginFocusNonce: number;
   requestScanAll: () => void;
   openExport: () => void;
@@ -136,6 +137,7 @@ export function Workspace({
   followCitation,
   bindChatRef,
   submitMargin,
+  retryMargin,
   marginFocusNonce,
   requestScanAll,
   openExport,
@@ -273,6 +275,10 @@ export function Workspace({
     [submitMargin],
   );
   const hasMessages = settledMessages.length > 0;
+  const failedQuestion = useMemo(
+    () => (agent.run.errorMessage ? failedQuestionIn(agent.messages.list) : null),
+    [agent.run.errorMessage, agent.messages.list],
+  );
   const marginAsk = useMemo(
     () =>
       assistantOpen
@@ -283,6 +289,11 @@ export function Workspace({
             progress: agent.run.progress,
             errorMessage: agent.run.errorMessage,
             onDismissError: agent.run.clearError,
+            failedQuestion,
+            onRetry: () => {
+              setMarginSessionActive(true);
+              void retryMargin();
+            },
             reply: marginReply,
             onDismissReply: marginReply
               ? () => setDismissedMarginReplyId(marginReply.messageId)
@@ -302,6 +313,8 @@ export function Workspace({
       agent.run.errorMessage,
       agent.run.clearError,
       agent.run.stop,
+      failedQuestion,
+      retryMargin,
       marginReply,
       followCitation,
       hasMessages,

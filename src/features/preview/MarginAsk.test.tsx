@@ -109,6 +109,19 @@ describe("the margin as a place to ask (D6, P2, P4, P5)", () => {
     expect(reading.view.container.querySelector(".margin-ask-status")?.textContent).toBe("Reading page 4");
   });
 
+  it("keeps the question a run failed on, and asks it again (54.0)", () => {
+    const onRetry = vi.fn();
+    const failed = { reply: null, errorMessage: "No answer.", failedQuestion: "> a passage\n\nWhat is the fee?", onRetry };
+    const { view } = mount(vi.fn(), vi.fn(), failed);
+    expect(view.container.querySelector(".margin-ask-notice-question")?.textContent).toBe("What is the fee?");
+    fireEvent.click(screen.getByRole("button", { name: "agent.retry" }));
+    expect(onRetry).toHaveBeenCalledOnce();
+    cleanup();
+    // One that never went is back in the bar: Retry would ask the question before it.
+    mount(vi.fn(), vi.fn(), { ...failed, draft: "And the term?" });
+    expect(screen.queryByRole("button", { name: "agent.retry" })).toBeNull();
+  });
+
   it("offers this page's first suggested question as its prompt", () => {
     const { view } = mount(vi.fn(), vi.fn(), { reply: null, placeholder: "What does page 3 say?" });
     expect(view.container.querySelector("textarea")?.getAttribute("placeholder")).toBe("What does page 3 say?");

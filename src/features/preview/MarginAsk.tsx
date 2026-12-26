@@ -21,6 +21,9 @@ export interface MarginAskState {
   progress?: string | null;
   errorMessage?: string | null;
   onDismissError?: () => void;
+  /** The question the error is about, and asking it again. */
+  failedQuestion?: string | null;
+  onRetry?: () => void;
   /** The latest answer, as the model wrote it (markdown, citation markers and all). */
   reply?: { messageId: string; text: string; parts?: UIMessage["parts"]; live?: boolean } | null;
   onDismissReply?: () => void;
@@ -117,11 +120,22 @@ export function MarginAsk({ ask, path, totalPages, onJump, onOpenAiSettings, onR
     return hideWhileReadingOn(wrap, stack);
   }, [holds]);
 
+  // Not over a draft: a question that never went is back in the bar, and Retry would ask the one before it.
+  const failed = ask.onRetry && !ask.draft.trim() ? splitQuote(ask.failedQuestion ?? "").rest : "";
+
   return (
     <div ref={stackRef} className="margin-ask-stack" onClick={(e) => e.stopPropagation()}>
       {ask.errorMessage && (
         <div className="float float-small margin-ask-notice margin-ask-notice-error" role="alert">
-          <span className="margin-ask-notice-text">{ask.errorMessage}</span>
+          <span className="margin-ask-notice-text">
+            {failed && <span className="margin-ask-notice-question" title={failed}>{failed}</span>}
+            {ask.errorMessage}
+          </span>
+          {failed && (
+            <Button variant="secondary" size="sm" disabled={ask.busy} onClick={ask.onRetry}>
+              {t("agent.retry")}
+            </Button>
+          )}
           {onOpenAiSettings && (
             <Button variant="ghost" size="sm" onClick={onOpenAiSettings}>
               {t("settings.title")}

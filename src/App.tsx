@@ -270,7 +270,7 @@ function AppContent() {
   });
   const marginStickRef = useRef(true);
   const readComposerDraft = useCallback(() => composerDraftRef.current, []);
-  const { send: sendFromMargin } = useChatSend({
+  const { send: sendFromMargin, retry: retryFromMargin } = useChatSend({
     doc,
     page: s.document.page,
     agent,
@@ -690,6 +690,7 @@ function AppContent() {
               followCitation={followCitation}
               bindChatRef={bindChatRef}
               submitMargin={submitMargin}
+              retryMargin={retryFromMargin}
               marginFocusNonce={marginFocusNonce}
               requestScanAll={requestScanAll}
               openExport={openExport}

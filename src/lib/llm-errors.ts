@@ -353,12 +353,14 @@ function formatLlmErrorWith(
       statusCode === 429 ||
       (!hasStatus && (mentionsStatus(msg, 429) || lower.includes("rate limit")))
     ) {
-      return t?.("llm.rateLimited") ?? "Rate limited — try again shortly.";
+      return t?.("llm.rateLimited") ?? "The AI provider has had too many requests from this account. Wait a minute, then try again.";
     }
     if (
       statusCode === 503 ||
       statusCode === 529 ||
       /overloaded/.test(code) ||
+      // "Internal Server Error" said nothing to the reader (54.0); a reason the provider gave is kept.
+      (statusCode === 500 && (/^\W*(?:internal server error|server error|error)?\W*$|server had an error/i.test(msg) || /<html\b|<!doctype\b/i.test(msg))) ||
       ((statusCode === 502 || statusCode === 504) &&
         (/<html\b|<!doctype\b/i.test(msg) ||
           /bad gateway|gateway time-?out|connection refused|timed out|upstream connect error/i.test(
@@ -368,7 +370,7 @@ function formatLlmErrorWith(
     ) {
       return (
         t?.("llm.providerOverloaded") ??
-        "The provider is overloaded right now — try again in a minute."
+        "The AI provider could not answer just now. The fault is on its side: try again in a minute."
       );
     }
     // `LOCAL_REFUSED` in model_proxy.rs: the reader's own no, not a network fault.
@@ -398,7 +400,7 @@ function formatLlmErrorWith(
       }
       return (
         t?.("llm.networkError") ??
-        "Network error — check your connection. Using Ollama? Make sure it is running."
+        "Could not reach the AI provider. Check your internet connection, then try again."
       );
     }
     if (
