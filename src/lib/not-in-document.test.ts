@@ -51,6 +51,9 @@ describe("〔—〕: not in the document", () => {
     expect(hideOpenCitation("No fee is named〔")).toBe("No fee is named");
     expect(hideOpenCitation("财税〔2024")).toBe("财税〔2024");
     expect(stripCitations("No fee is named〔—〕.")).toBe("No fee is named.");
+    // Stopped inside a marker (54.0).
+    expect(stripCitations('The term is 36 months 〔p2 "36 mo').trim()).toBe("The term is 36 months");
+    expect(citationsToText('The term is 36 months 〔p2 "36 mo').trim()).toBe("The term is 36 months");
     expect(citationsToText('No fee〔—〕; a term〔p2 "36 months"〕.')).toBe('No fee; a term [p. 2: “36 months”].');
   });
 

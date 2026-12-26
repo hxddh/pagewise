@@ -92,6 +92,8 @@ body
 .page-ref-link
 .page-ref-link:hover
 .cite
+.cite::after
+td > .cite:first-child::after
 .cite:hover
 .cite-tail
 .cite-pending
@@ -106,6 +108,7 @@ body
 .cite-popover-quote
 .cite-hover-card
 .cite-hover-verdict
+.cite-hover-card[data-level="notFound"] .cite-hover-verdict
 .cite-hover-card[data-level="check"] .cite-hover-verdict, .cite-popover-check .cite-popover-verdict
 .cite-inert
 .citation-tally
@@ -211,6 +214,8 @@ body
 .preview-toolbar-center
 .thumb-sidebar
 .preview-with-thumbs[data-narrow] > .thumb-sidebar
+.preview-with-thumbs > .resize-handle
+.preview-with-thumbs[data-narrow] > .resize-handle
 .thumb-sidebar-header
 .thumb-list
 .thumb-list > *
@@ -285,6 +290,7 @@ body
 .outline-fold
 .outline-fold:hover
 .outline-title
+.outline-list-long .outline-title
 .outline-page
 .outline-item:has(.outline-summary)
 .outline-catalog
@@ -296,6 +302,7 @@ body
 .search-highlight-layer, .citation-highlight-layer, .pdf-link-layer, .pdf-mark-layer, .pdf-annotation-layer, .pdf-finding-layer, .pdf-finding-margin
 .search-highlight
 .search-highlight-focus
+:root[data-page="dim"] .search-highlight
 :root[data-page="dim"] .search-highlight-focus
 .citation-highlight
 :root[data-page="dim"] .citation-highlight

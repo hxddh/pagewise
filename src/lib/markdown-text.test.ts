@@ -19,6 +19,7 @@ describe("markdownToPlainText", () => {
     expect(markdownToPlainText("a **bold** and *italic* word")).toBe(
       "a bold and italic word",
     );
+    expect(markdownToPlainText("*one* *two* three")).toBe("one two three");
     expect(markdownToPlainText("`code` and <u>underlined</u>")).toBe(
       "code and underlined",
     );

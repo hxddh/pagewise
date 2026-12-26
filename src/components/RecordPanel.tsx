@@ -18,6 +18,7 @@ import {
   Undo2,
   User,
 } from "lucide-react";
+import { markdownToPlainText } from "../lib/markdown-text";
 import { recordLevel } from "../lib/trust-level";
 import { setHoveredHighlight } from "../lib/hover-highlight";
 import { longKey, shortKey } from "../lib/trust-text";
@@ -699,7 +700,7 @@ function RecordMatrixRow({
       )}
       <td className="record-matrix-val">
         {finding.value && <strong className="record-matrix-short">{finding.value}</strong>}
-        <span className="record-matrix-claim">{finding.claim}</span>
+        <span className="record-matrix-claim">{markdownToPlainText(finding.claim)}</span>
       </td>
       <td className="record-matrix-page">
         {/* raw-button: compact page jump button inside the extraction matrix */}
@@ -1007,7 +1008,7 @@ function RecordEntry({
           </div>
         </form>
       ) : (
-        <p className="record-claim">{finding.claim}</p>
+        <p className="record-claim">{markdownToPlainText(finding.claim)}</p>
       )}
       {finding.why && <p className="record-why">{finding.why}</p>}
       {finding.evidence && <p className="record-evidence">{finding.evidence}</p>}

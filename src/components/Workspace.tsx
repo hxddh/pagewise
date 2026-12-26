@@ -16,7 +16,7 @@ import { useCitationChecks } from "../hooks/useCitationChecks";
 import { SearchScopeProvider } from "./SearchScope";
 import { WorkspaceChromeProvider } from "./WorkspaceHeader";
 import { buildSmartStarters } from "../lib/smart-starters";
-import { marginReplyFor } from "../features/preview/margin-reply";
+import { failedQuestionIn, marginReplyFor } from "../features/preview/margin-reply";
 import type { RevealedCitation } from "../features/preview/CitationHighlight";
 import type { PdfRect } from "../lib/types";
 import type { ChatPanelHandle } from "../pages/ChatPanel";
@@ -52,6 +52,7 @@ export interface WorkspaceProps {
   bindChatRef: (handle: ChatPanelHandle | null) => void;
   /** Sends a margin question, or hands it to the panel when no provider is connected. */
   submitMargin: (text: string, opts?: SendOptions) => Promise<boolean>;
+  retryMargin: () => Promise<void>;
   marginFocusNonce: number;
   requestScanAll: () => void;
   openExport: () => void;
@@ -136,6 +137,7 @@ export function Workspace({
   followCitation,
   bindChatRef,
   submitMargin,
+  retryMargin,
   marginFocusNonce,
   requestScanAll,
   openExport,
@@ -261,8 +263,9 @@ export function Workspace({
   const marginStarter = useMemo(() => buildSmartStarters(doc, page, doc.totalPages, t)[0], [doc, page, t]);
   const marginReply = useMemo(() => {
     if (assistantOpen || !marginSessionActive) return null;
-    return marginReplyFor(agent.messages.list, { dismissedId: dismissedMarginReplyId });
-  }, [assistantOpen, marginSessionActive, agent.messages.list, dismissedMarginReplyId]);
+    const reply = marginReplyFor(agent.messages.list, { dismissedId: dismissedMarginReplyId });
+    return reply && { ...reply, live: agent.run.status === "streaming" };
+  }, [assistantOpen, marginSessionActive, agent.messages.list, agent.run.status, dismissedMarginReplyId]);
   const onSubmitMargin = useCallback(
     (text: string) => {
       setMarginSessionActive(true);
@@ -272,6 +275,10 @@ export function Workspace({
     [submitMargin],
   );
   const hasMessages = settledMessages.length > 0;
+  const failedQuestion = useMemo(
+    () => (agent.run.errorMessage ? failedQuestionIn(agent.messages.list) : null),
+    [agent.run.errorMessage, agent.messages.list],
+  );
   const marginAsk = useMemo(
     () =>
       assistantOpen
@@ -282,6 +289,11 @@ export function Workspace({
             progress: agent.run.progress,
             errorMessage: agent.run.errorMessage,
             onDismissError: agent.run.clearError,
+            failedQuestion,
+            onRetry: () => {
+              setMarginSessionActive(true);
+              void retryMargin();
+            },
             reply: marginReply,
             onDismissReply: marginReply
               ? () => setDismissedMarginReplyId(marginReply.messageId)
@@ -301,6 +313,8 @@ export function Workspace({
       agent.run.errorMessage,
       agent.run.clearError,
       agent.run.stop,
+      failedQuestion,
+      retryMargin,
       marginReply,
       followCitation,
       hasMessages,
@@ -363,6 +377,8 @@ export function Workspace({
                 doc={doc}
                 page={page}
                 onPageChange={s.document.setPage}
+                resume={s.document.resume}
+                onReadTo={s.document.readTo}
                 prefsRevision={prefsRevision}
                 onOpenAiSettings={overlays.openSettings}
                 onAskAboutSelection={askAboutSelection}

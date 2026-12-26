@@ -377,7 +377,7 @@ export interface CitationTextOptions {
 export function citationsToText(markdown: string, options: CitationTextOptions = {}): string {
   const ref = options.pageRef ?? String;
   const pagesText = options.pagesText ?? ((refs: string, many: boolean) => `${many ? "pp." : "p."} ${refs}`);
-  return markdown.replace(citationRe(), (whole, inner: string, index: number) => {
+  return hideOpenCitation(markdown).replace(citationRe(), (whole, inner: string, index: number) => {
     const c = parseCitation(inner);
     if (!c) return whole;
     const first = c.pages[0]!;
@@ -395,7 +395,7 @@ export function citationsToText(markdown: string, options: CitationTextOptions =
 
 /** An answer with its markers removed — for a one-line claim, where they are noise. */
 export function stripCitations(markdown: string): string {
-  return markdown
+  return hideOpenCitation(markdown)
     .replace(citationRe(), (whole, inner: string) => (parseCitation(inner) ? "" : whole))
     .replace(notInDocumentRe(), "");
 }

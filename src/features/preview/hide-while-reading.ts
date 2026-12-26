@@ -6,7 +6,7 @@ const NEAR_PX = 96;
 const MIN_DELTA_PX = 2;
 /** A scroll this soon after the wheel, a finger or a scroll key is the reader's own. */
 const OWN_MS = 400;
-const SCROLL_KEYS = new Set([" ", "ArrowDown", "PageDown", "End"]);
+const SCROLL_KEYS = new Set([" ", "ArrowDown", "ArrowRight", "PageDown", "End", "j"]);
 
 /**
  * Hide `bar` while the document inside `wrap` is scrolled down (48.0), leave it small
@@ -15,15 +15,22 @@ const SCROLL_KEYS = new Set([" ", "ArrowDown", "PageDown", "End"]);
  * not state: this runs on every scroll event, and nothing else changes.
  * Only a scroll the reader makes counts: Next page, a citation or a search hit
  * moves the document too, and the bar blinked out and back each time.
+ * With whole pages in view (54.0) nothing scrolls it off the page's last lines,
+ * so there it rests small until the pointer comes near.
  */
-export function hideWhileReadingOn(wrap: HTMLElement, bar: HTMLElement): () => void {
-  let last: number | null = null;
+export function hideWhileReadingOn(wrap: HTMLElement, bar: HTMLElement, wholePages = false): () => void {
+  let last: number | null = wrap.querySelector(".pdf-scroller")?.scrollTop ?? null;
   let timer = 0;
   let ownAt = -Infinity;
   let holding = false;
+  const rest = () => {
+    window.clearTimeout(timer);
+    timer = window.setTimeout(() => (bar.dataset.away = "small"), STOPPED_MS);
+  };
   const show = () => {
     window.clearTimeout(timer);
     delete bar.dataset.away;
+    if (wholePages && !(pointer && near(pointer.x, pointer.y))) rest();
   };
   const near = (x: number, y: number) => {
     const r = bar.getBoundingClientRect();
@@ -40,14 +47,18 @@ export function hideWhileReadingOn(wrap: HTMLElement, bar: HTMLElement): () => v
     if (!holding && performance.now() - ownAt > OWN_MS) return;
     if (bar.contains(document.activeElement) || (pointer && near(pointer.x, pointer.y))) return;
     bar.dataset.away = "true";
-    window.clearTimeout(timer);
-    timer = window.setTimeout(() => (bar.dataset.away = "small"), STOPPED_MS);
+    rest();
   };
   const onMove = (e: PointerEvent) => {
+    const was = pointer && near(pointer.x, pointer.y);
     pointer = { x: e.clientX, y: e.clientY };
-    if (bar.dataset.away && near(e.clientX, e.clientY)) show();
+    const is = near(e.clientX, e.clientY);
+    if (is ? bar.dataset.away || wholePages : was && wholePages) show();
   };
-  const onLeave = () => (pointer = null);
+  const onLeave = () => {
+    pointer = null;
+    if (wholePages && !bar.dataset.away) rest();
+  };
   const own = () => (ownAt = performance.now());
   const onKey = (e: KeyboardEvent) => SCROLL_KEYS.has(e.key) && own();
   // Dragging the scrollbar: the press lands on the scroller itself.
@@ -62,8 +73,10 @@ export function hideWhileReadingOn(wrap: HTMLElement, bar: HTMLElement): () => v
   wrap.addEventListener("scroll", onScroll, { capture: true, passive: true });
   wrap.addEventListener("pointermove", onMove, { passive: true });
   wrap.addEventListener("pointerleave", onLeave);
+  if (wholePages) rest();
   return () => {
-    show();
+    window.clearTimeout(timer);
+    delete bar.dataset.away;
     wrap.removeEventListener("scroll", onScroll, { capture: true });
     wrap.removeEventListener("pointermove", onMove);
     wrap.removeEventListener("pointerleave", onLeave);

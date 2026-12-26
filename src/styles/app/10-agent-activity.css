@@ -71,7 +71,8 @@
 .outline-fold {
   display: inline-flex;
   flex-shrink: 0;
-  align-self: center;
+  align-self: flex-start;
+  margin-top: 4px;
   width: 12px;
   color: var(--text-muted);
 }
@@ -82,10 +83,17 @@
 
 .outline-title {
   flex: 1;
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2; /* 54.0: one line cut "Schedule 3. Prices and …" where it began to differ */
   min-width: 0;
   overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
+  overflow-wrap: anywhere;
+}
+
+/* A list drawn a window at a time measures by one row height. */
+.outline-list-long .outline-title {
+  -webkit-line-clamp: 1;
 }
 
 .outline-page {

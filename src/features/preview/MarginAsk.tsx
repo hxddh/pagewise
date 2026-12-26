@@ -21,8 +21,11 @@ export interface MarginAskState {
   progress?: string | null;
   errorMessage?: string | null;
   onDismissError?: () => void;
+  /** The question the error is about, and asking it again. */
+  failedQuestion?: string | null;
+  onRetry?: () => void;
   /** The latest answer, as the model wrote it (markdown, citation markers and all). */
-  reply?: { messageId: string; text: string; parts?: UIMessage["parts"] } | null;
+  reply?: { messageId: string; text: string; parts?: UIMessage["parts"]; live?: boolean } | null;
   onDismissReply?: () => void;
   focusNonce: number;
   onDraftChange: (value: string) => void;
@@ -40,9 +43,11 @@ interface MarginAskProps {
   onJump: (page: number) => void;
   onOpenAiSettings?: () => void;
   onRevealMessage?: (messageId: string) => void;
+  /** A page or a pair fills the view. */
+  wholePages?: boolean;
 }
 
-export function MarginAsk({ ask, path, totalPages, onJump, onOpenAiSettings, onRevealMessage }: MarginAskProps) {
+export function MarginAsk({ ask, path, totalPages, onJump, onOpenAiSettings, onRevealMessage, wholePages = false }: MarginAskProps) {
   const { t } = useI18n();
   const inputRef = useRef<HTMLTextAreaElement | null>(null);
   const keepingRef = useRef(false);
@@ -114,14 +119,25 @@ export function MarginAsk({ ask, path, totalPages, onJump, onOpenAiSettings, onR
     const stack = stackRef.current;
     const wrap = stack?.closest<HTMLElement>(".preview-canvas-wrap");
     if (!stack || !wrap || holds) return;
-    return hideWhileReadingOn(wrap, stack);
-  }, [holds]);
+    return hideWhileReadingOn(wrap, stack, wholePages);
+  }, [holds, wholePages]);
+
+  // Not over a draft: a question that never went is back in the bar, and Retry would ask the one before it.
+  const failed = ask.onRetry && !ask.draft.trim() ? splitQuote(ask.failedQuestion ?? "").rest : "";
 
   return (
     <div ref={stackRef} className="margin-ask-stack" onClick={(e) => e.stopPropagation()}>
       {ask.errorMessage && (
         <div className="float float-small margin-ask-notice margin-ask-notice-error" role="alert">
-          <span className="margin-ask-notice-text">{ask.errorMessage}</span>
+          <span className="margin-ask-notice-text">
+            {failed && <span className="margin-ask-notice-question" title={failed}>{failed}</span>}
+            {ask.errorMessage}
+          </span>
+          {failed && (
+            <Button variant="secondary" size="sm" disabled={ask.busy} onClick={ask.onRetry}>
+              {t("agent.retry")}
+            </Button>
+          )}
           {onOpenAiSettings && (
             <Button variant="ghost" size="sm" onClick={onOpenAiSettings}>
               {t("settings.title")}
@@ -142,7 +158,7 @@ export function MarginAsk({ ask, path, totalPages, onJump, onOpenAiSettings, onR
           <PageRefContext.Provider value={onJump}>
             <CitationContext.Provider value={citationEnv}>
               <div className="margin-reply-text">
-                <Markdown>{reply.text}</Markdown>
+                <Markdown live={reply.live}>{reply.text}</Markdown>
               </div>
             </CitationContext.Provider>
           </PageRefContext.Provider>
@@ -187,21 +203,21 @@ export function MarginAsk({ ask, path, totalPages, onJump, onOpenAiSettings, onR
         }}
       >
         {quote && <QuoteChip text={quote} onRemove={() => onDraftChange(rest)} />}
-        {ask.busy && (
+        {ask.busy && (ask.progress || !reply?.live) && (
           <span className="margin-ask-status" aria-live="polite">
             <span className="margin-ask-dot" aria-hidden />
             {ask.progress || t("agent.thinking")}
           </span>
         )}
-        <span className="margin-ask-small" aria-hidden>{t("agent.marginAsk")}</span>
+        <span className="margin-ask-small" aria-hidden>{t("agent.placeholder")}</span>
         <TextArea
           ref={inputRef}
           size="sm"
           rows={1}
           className="margin-ask-input"
           value={rest}
-          placeholder={ask.busy ? t("agent.placeholderSteer") : quote ? t("agent.placeholderQuote") : ask.placeholder || t("agent.marginAsk")}
-          aria-label={t("agent.marginAsk")}
+          placeholder={ask.busy ? t("agent.placeholderSteer") : quote ? t("agent.placeholderQuote") : ask.placeholder || t("agent.placeholder")}
+          aria-label={t("agent.placeholder")}
           onChange={(e) => onDraftChange(withQuote(quote, e.target.value))}
           onKeyDown={(e) => {
             if (isImeComposing(e)) return;

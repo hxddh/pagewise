@@ -15,6 +15,7 @@ import {
 } from "../../lib/mark-store";
 
 const COLOR_OPTIONS: readonly MarkColor[] = ["yellow", "red", "blue", "green"];
+import { markdownToPlainText } from "../../lib/markdown-text";
 import { findingHandle, getFindings } from "../../lib/finding-store";
 import { placeFinding } from "../../lib/finding-anchors";
 import { cachedCitationCheck, checkCitation } from "../../lib/citation-check";
@@ -588,7 +589,7 @@ export const PageGutter = memo(function PageGutter({
           role="dialog"
         >
           <div className="cite-popover-body" aria-label={t("gutter.label")}>
-            <p className="gutter-popover-lead">{expandedFinding.claim}</p>
+            <p className="gutter-popover-lead">{markdownToPlainText(expandedFinding.claim)}</p>
             {expandedFinding.evidence && (
               <blockquote className="cite-popover-quote">“{expandedFinding.evidence}”</blockquote>
             )}

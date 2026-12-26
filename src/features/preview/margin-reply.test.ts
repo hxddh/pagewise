@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { UIMessage } from "ai";
-import { marginReplyFor } from "./margin-reply";
+import { failedQuestionIn, marginReplyFor } from "./margin-reply";
 
 const msg = (id: string, role: "user" | "assistant", text: string) =>
   ({ id, role, parts: [{ type: "text", text }] }) as unknown as UIMessage;
@@ -15,4 +15,11 @@ describe("the margin reply card", () => {
   it("shows nothing for an unanswered question", () => {
     expect(marginReplyFor([...list, msg("u2", "user", "and?")], { dismissedId: null })).toBeNull();
   });
+});
+
+it("finds the question a failed run was about (54.0)", () => {
+  const says = (role: "user" | "assistant", text: string) => ({ id: text, role, parts: [{ type: "text", text }] }) as UIMessage;
+  expect(failedQuestionIn([says("user", "one"), says("assistant", "ok"), says("user", "two")])).toBe("two");
+  expect(failedQuestionIn([says("user", "one"), says("assistant", "Half an ans")])).toBe("one");
+  expect(failedQuestionIn([])).toBeNull();
 });

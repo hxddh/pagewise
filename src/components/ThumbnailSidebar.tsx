@@ -2,6 +2,7 @@ import { memo, useCallback, useEffect, useRef, useState } from "react";
 import { useI18n } from "../i18n";
 import { labelForPage } from "../lib/page-labels";
 import { renderThumbnail } from "../lib/pdf";
+import type { LoadedDocument } from "../lib/types";
 import { ListRow } from "./ui/ListRow";
 
 /**
@@ -41,7 +42,16 @@ const THUMB_IMAGE_WIDTH = 170;
  * button's own padding need about 36 more.
  */
 const THUMB_BUTTON_HEIGHT = 256;
-const THUMB_ROW_HEIGHT = THUMB_BUTTON_HEIGHT + THUMB_GAP;
+const THUMB_CHROME = 36;
+
+/** Slides leave most of a portrait row empty (54.0): the row is as tall as the pages first measured need, one height for all. */
+export function thumbButtonHeight(sizes: LoadedDocument["initialPageSizes"]): number {
+  if (!sizes?.length) return THUMB_BUTTON_HEIGHT;
+  const tallest = Math.max(...sizes.map(({ size }) => size.height / size.width));
+  const needed = Math.round(THUMB_IMAGE_WIDTH * tallest) + THUMB_CHROME;
+  // Not below a 16:9 slide's: a portrait page further on has to stay legible.
+  return Math.min(THUMB_BUTTON_HEIGHT, Math.max(132, needed));
+}
 const OVERSCAN = 4;
 
 interface ThumbnailSidebarProps {
@@ -51,6 +61,7 @@ interface ThumbnailSidebarProps {
   totalPages: number;
   currentPage: number;
   pageLabels?: string[];
+  pageSizes?: LoadedDocument["initialPageSizes"];
   /** Replaces the header label so the sidebars can switch in place. */
   tabs?: React.ReactNode;
   /** The id the sidebar tabs name this panel by (`aria-controls`); with it, the sidebar is their tabpanel. */
@@ -67,6 +78,7 @@ const ThumbnailItem = memo(function ThumbnailItem({
   onSelect,
   pageLabel,
   visible,
+  height,
 }: {
   path: string;
   stamp?: string;
@@ -76,6 +88,7 @@ const ThumbnailItem = memo(function ThumbnailItem({
   onSelect: () => void;
   pageLabel: string;
   visible: boolean;
+  height: number;
 }) {
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const rootRef = useRef<HTMLButtonElement>(null);
@@ -122,7 +135,7 @@ const ThumbnailItem = memo(function ThumbnailItem({
       onClick={onSelect}
       title={pageLabel}
       aria-label={pageLabel}
-      style={{ height: THUMB_BUTTON_HEIGHT }}
+      style={{ height }}
       leading={<canvas ref={canvasRef} className="thumb-canvas" />}
       trailing={<span className="thumb-label">{displayNum}</span>}
     />
@@ -135,28 +148,31 @@ export const ThumbnailSidebar = memo(function ThumbnailSidebar({
   totalPages,
   currentPage,
   pageLabels,
+  pageSizes,
   tabs,
   panelId,
   onPageSelect,
 }: ThumbnailSidebarProps) {
   const { t } = useI18n();
+  const buttonHeight = thumbButtonHeight(pageSizes);
+  const rowHeight = buttonHeight + THUMB_GAP;
   const listRef = useRef<HTMLDivElement>(null);
   const [range, setRange] = useState({ start: 1, end: Math.min(totalPages, 12) });
 
   const updateRange = useCallback(() => {
     const el = listRef.current;
     if (!el) return;
-    const visibleCount = Math.ceil(el.clientHeight / THUMB_ROW_HEIGHT) + OVERSCAN * 2;
+    const visibleCount = Math.ceil(el.clientHeight / rowHeight) + OVERSCAN * 2;
     // Clamp start to totalPages too — a stale (large) scrollTop carried over from
     // a longer document would otherwise yield start > end and render no rows.
-    const rawStart = Math.floor(el.scrollTop / THUMB_ROW_HEIGHT) + 1 - OVERSCAN;
+    const rawStart = Math.floor(el.scrollTop / rowHeight) + 1 - OVERSCAN;
     const start = Math.min(
       Math.max(1, rawStart),
       Math.max(1, totalPages - visibleCount + 1),
     );
     const end = Math.min(totalPages, start + visibleCount);
     setRange((prev) => (prev.start === start && prev.end === end ? prev : { start, end }));
-  }, [totalPages]);
+  }, [totalPages, rowHeight]);
 
   useEffect(() => {
     updateRange();
@@ -177,13 +193,13 @@ export const ThumbnailSidebar = memo(function ThumbnailSidebar({
   useEffect(() => {
     const el = listRef.current;
     if (!el) return;
-    const rowTop = (currentPage - 1) * THUMB_ROW_HEIGHT;
-    const rowBottom = rowTop + THUMB_ROW_HEIGHT;
+    const rowTop = (currentPage - 1) * rowHeight;
+    const rowBottom = rowTop + rowHeight;
     if (rowTop < el.scrollTop || rowBottom > el.scrollTop + el.clientHeight) {
-      el.scrollTop = Math.max(0, rowTop - el.clientHeight / 2 + THUMB_ROW_HEIGHT / 2);
+      el.scrollTop = Math.max(0, rowTop - el.clientHeight / 2 + rowHeight / 2);
       updateRange();
     }
-  }, [currentPage, updateRange]);
+  }, [currentPage, rowHeight, updateRange]);
 
   const pages: number[] = [];
   for (let p = range.start; p <= range.end; p++) pages.push(p);
@@ -199,7 +215,7 @@ export const ThumbnailSidebar = memo(function ThumbnailSidebar({
         onScroll={updateRange}
         style={{ position: "relative" }}
       >
-        <div style={{ height: (range.start - 1) * THUMB_ROW_HEIGHT }} aria-hidden />
+        <div style={{ height: (range.start - 1) * rowHeight }} aria-hidden />
         {pages.map((page) => {
           const printed = labelForPage(pageLabels ?? null, page);
           const displayNum = printed ? `${printed} · ${page}` : String(page);
@@ -214,11 +230,12 @@ export const ThumbnailSidebar = memo(function ThumbnailSidebar({
               onSelect={() => onPageSelect(page)}
               pageLabel={t("preview.pageTitle", { page: printed ? `${printed} (${page})` : page })}
               visible
+              height={buttonHeight}
             />
           );
         })}
         <div
-          style={{ height: Math.max(0, (totalPages - range.end) * THUMB_ROW_HEIGHT) }}
+          style={{ height: Math.max(0, (totalPages - range.end) * rowHeight) }}
           aria-hidden
         />
       </div>

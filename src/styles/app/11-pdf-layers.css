@@ -22,20 +22,25 @@
 
 .search-highlight {
   position: absolute;
+  mix-blend-mode: multiply;
   background: color-mix(in srgb, var(--accent) 26%, transparent);
   border-radius: var(--radius-sm);
   box-shadow: 0 0 0 1px color-mix(in srgb, var(--accent) 50%, transparent);
   animation: popover-in var(--transition);
 }
 
+/* The ring is outside the box (54.0): inside, it ran over the word's first and last letters. */
 .search-highlight-focus {
-  background: color-mix(in srgb, var(--mark-highlight) 52%, transparent);
-  box-shadow: inset 0 0 0 2px var(--accent);
+  background: color-mix(in srgb, var(--mark-highlight) 80%, transparent);
+  outline: 2px solid var(--accent);
+}
+
+:root[data-page="dim"] .search-highlight {
+  mix-blend-mode: screen;
 }
 
 :root[data-page="dim"] .search-highlight-focus {
   background: color-mix(in srgb, var(--accent) 38%, transparent);
-  box-shadow: inset 0 0 0 2px var(--accent);
 }
 
 .citation-highlight {

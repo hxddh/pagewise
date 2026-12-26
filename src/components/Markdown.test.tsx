@@ -19,20 +19,6 @@ function markdown(text: string, onJump: ((page: number) => void) | null = () => 
   ).container;
 }
 
-/**
- * Page citations, all the way from the answer text to something clickable.
- *
- * `remarkPageRefs` has its own tests and they all passed while this was broken:
- * they assert the mdast transform, which was always right. react-markdown's
- * `defaultUrlTransform` then replaced the `pagewise-page:` href with "" — the
- * scheme is not on its allowlist — so the link reached SafeAnchor with no href,
- * missed the scheme branch, failed `isSafeLink` and rendered as a bare <span>.
- *
- * The result was that every page reference in every answer was plain text, and
- * clicking one to jump the preview did nothing. Nothing threw, and no test at
- * either end of the chain could see it: the plugin's tests stop above the loss
- * and the anchor's assumptions start below it.
- */
 describe("a web link in an answer (54.0)", () => {
   afterEach(() => vi.mocked(openUrl).mockClear());
   const page = (text: string) =>
@@ -70,6 +56,24 @@ describe("a web link in an answer (54.0)", () => {
   });
 });
 
+it("ends an answer stopped inside a citation before the marker (54.0)", () => {
+  expect(markdown('The fee is 9% 〔p3 "the fee is').textContent?.trim()).toBe("The fee is 9%");
+});
+
+/**
+ * Page citations, all the way from the answer text to something clickable.
+ *
+ * `remarkPageRefs` has its own tests and they all passed while this was broken:
+ * they assert the mdast transform, which was always right. react-markdown's
+ * `defaultUrlTransform` then replaced the `pagewise-page:` href with "" — the
+ * scheme is not on its allowlist — so the link reached SafeAnchor with no href,
+ * missed the scheme branch, failed `isSafeLink` and rendered as a bare <span>.
+ *
+ * The result was that every page reference in every answer was plain text, and
+ * clicking one to jump the preview did nothing. Nothing threw, and no test at
+ * either end of the chain could see it: the plugin's tests stop above the loss
+ * and the anchor's assumptions start below it.
+ */
 describe("page citations", () => {
   it("renders a page reference as something the reader can click", () => {
     const container = markdown("See page 2 for the first of the two.");

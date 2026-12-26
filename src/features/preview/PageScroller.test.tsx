@@ -429,7 +429,7 @@ describe("two pages side by side (48.0)", () => {
 });
 
 describe("a target across pages of different widths (48.0)", () => {
-  // Page 1 is 900 wide and page 2 is 1800: both show, so the column is 1800 wide
+  // Page 1 is 900 wide and page 2 is 1800: the column is as wide as the widest, 1800,
   // and page 1 starts 450 into it.
   function open(scrollLeft: number, leftFraction: number) {
     widthFor = (page) => (page === 1 ? 900 : 1800);
@@ -454,6 +454,75 @@ describe("a target across pages of different widths (48.0)", () => {
     const left = 450 + 0.9 * 900;
     expect(Math.abs(node.scrollLeft + VIEWPORT_W / 2 - (left + 22.5))).toBeLessThan(40);
   });
+});
+
+describe("a wide page among narrow ones (54.0)", () => {
+  /** Where a page's left edge stands in the view, as the browser would centre it in the column. */
+  const leftInView = (container: HTMLElement, page: number) => {
+    const node = container.querySelector<HTMLElement>(".pdf-scroller")!;
+    const column = parseFloat(container.querySelector<HTMLElement>(".pdf-scroller-column")!.style.minWidth);
+    const slot = container.querySelector<HTMLElement>(`.pdf-page-slot[data-page="${page}"]`)!;
+    return Math.max(VIEWPORT_W, column + 48) / 2 - parseFloat(slot.style.width) / 2 - node.scrollLeft;
+  };
+  const mixed = () => {
+    widthFor = (page) => (page % 2 === 0 ? 1000 : 612);
+    heightFor = (page) => (page % 2 === 0 ? 612 : 792);
+  };
+
+  it("is fitted on its own in fit-width, and the others keep their size", async () => {
+    mixed();
+    const { container } = render(<Controlled totalPages={6} />);
+    await frame();
+    const width = (p: number) => container.querySelector<HTMLElement>(`.pdf-page-slot[data-page="${p}"]`)!.style.width;
+    expect(width(1)).toBe("752px");
+    expect(width(2)).toBe("752px");
+  });
+
+  it("moves no page sideways as it is measured or scrolled to, at any zoom", async () => {
+    mixed();
+    deferred = [];
+    const { container } = render(<Controlled totalPages={40} zoom={1} />);
+    await frame();
+    const node = container.querySelector<HTMLElement>(".pdf-scroller")!;
+    await act(async () => flushMeasurements());
+    const before = leftInView(container, 1);
+    expect(before).toBe((VIEWPORT_W - 612) / 2);
+    for (const top of [300, 600, 900]) {
+      scrollTo(node, top);
+      await frame();
+      await act(async () => flushMeasurements());
+      const shown = container.querySelector('.pdf-page-slot[data-page="1"]') ? 1 : 3;
+      expect(leftInView(container, shown)).toBe(before);
+    }
+  });
+
+  it("names, and zooms from, the scale of the page being read", async () => {
+    mixed();
+    const scales: number[] = [];
+    const view = (page: number) => (
+      <PageScroller doc={doc(6)} page={page} onPageChange={() => {}} zoom="fit-width" quality="crisp" onScaleResolved={(s) => scales.push(s)} />
+    );
+    const { rerender } = render(view(1));
+    await frame();
+    expect(scales.at(-1)).toBeCloseTo(752 / 612);
+    rerender(view(2));
+    await frame();
+    expect(scales.at(-1)).toBeCloseTo(752 / 1000);
+  });
+});
+
+it("brings a target out from under the margin's answer (54.0)", async () => {
+  const props = { doc: doc(3), page: 1, onPageChange: () => {}, zoom: 1 as const, quality: "crisp" as const };
+  const { container, rerender } = render(<PageScroller {...props} />);
+  await frame();
+  const node = container.querySelector<HTMLElement>(".pdf-scroller")!;
+  // Page 1 is 792 tall in a view of 600: 430px down shows, and the card covers the view from 300px.
+  const at = { page: 1, topFraction: 430 / 792, heightFraction: 0.02 };
+  rerender(<PageScroller {...props} scrollTarget={{ ...at, nonce: 1 }} />);
+  expect(node.scrollTop).toBe(0);
+  node.style.setProperty("--margin-ask-clearance", "300px");
+  rerender(<PageScroller {...props} scrollTarget={{ ...at, nonce: 2 }} />);
+  expect(430 + 16 - node.scrollTop).toBeLessThan(200);
 });
 
 describe("whole pages (53.0)", () => {
