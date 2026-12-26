@@ -138,6 +138,7 @@ export function useWorkbench(): Workbench {
   const [recentFiles, setRecentFiles] = useState<RecentFile[]>([]);
   const recentFilesRef = useRef<RecentFile[]>([]);
   recentFilesRef.current = recentFiles;
+  const recentsReadRef = useRef<Promise<void> | null>(null);
   const previewPageRef = useRef(1);
   previewPageRef.current = previewPage;
   // The reader's own choice, once they make one. Until then the panel follows
@@ -212,9 +213,14 @@ export function useWorkbench(): Workbench {
   const resize = useResizeWidth();
 
   useEffect(() => {
-    void getRecentFiles()
+    const read = getRecentFiles().then((files) => {
+      setRecentFiles(files);
+      recentFilesRef.current = files;
+      return files;
+    });
+    recentsReadRef.current = read.then(() => {}, () => {});
+    void read
       .then(async (files) => {
-        setRecentFiles(files);
         const statuses = await checkRecentPaths(files.map((f) => f.path));
         const statusMap = new Map(
           files.map((f, i) => [f.path, statuses[i] ?? ("denied" as const)]),
@@ -590,11 +596,6 @@ export function useWorkbench(): Workbench {
         reloadRt.clearPdfCache(path);
       }
 
-      const remembered = options?.forceReload ? undefined : recentFilesRef.current.find((f) => f.path === path);
-      const rememberedPage = options?.forceReload ? previewPageRef.current : (remembered?.lastPage ?? 1);
-      const resumeOn = (page: number) =>
-        setResume(remembered?.lastTop && page === remembered.lastPage ? { page, topFraction: remembered.lastTop } : null);
-
       type PreflightStores = {
         messages: PageWiseUIMessage[];
         findings: Awaited<ReturnType<DocumentRuntime["loadFindings"]>> | null;
@@ -608,6 +609,12 @@ export function useWorkbench(): Workbench {
           err.name = "AbortError";
           throw err;
         }
+        // The document the app was started with can be here before the list that says where it was left (54.0).
+        await recentsReadRef.current;
+        const remembered = options?.forceReload ? undefined : recentFilesRef.current.find((f) => f.path === path);
+        const rememberedPage = options?.forceReload ? previewPageRef.current : (remembered?.lastPage ?? 1);
+        const resumeOn = (page: number) =>
+          setResume(remembered?.lastTop && page === remembered.lastPage ? { page, topFraction: remembered.lastTop } : null);
         const staged = await rt.loadDocument(
           path,
           (p) => {

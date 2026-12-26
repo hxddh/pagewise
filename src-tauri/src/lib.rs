@@ -1475,7 +1475,7 @@ fn create_main_window<R: tauri::Runtime>(app: &tauri::AppHandle<R>) -> tauri::Re
     let builder = if at_once {
         let color = first_window::color();
         first_window::paint(color);
-        builder.background_color(color)
+        builder.transparent(false).background_color(color)
     } else {
         builder
     };

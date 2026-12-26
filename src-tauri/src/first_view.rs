@@ -23,7 +23,7 @@ use objc2_app_kit::{
 };
 use objc2_core_foundation::{CGPoint, CGRect, CGSize};
 use objc2_core_graphics::{
-    CGBitmapContextCreate, CGColorSpace, CGContext, CGPDFArray, CGPDFBox, CGPDFDictionary,
+    CGBitmapContextCreate, CGColor, CGColorSpace, CGContext, CGPDFArray, CGPDFBox, CGPDFDictionary,
     CGPDFDocument, CGPDFPage,
 };
 use objc2_foundation::{NSPoint, NSRect, NSSize};
@@ -57,8 +57,9 @@ const SANDBOX: &str = r#"(version 1)
 #[derive(Clone, Debug, Deserialize, Serialize, PartialEq)]
 #[serde(rename_all = "camelCase")]
 pub struct FirstView {
-    /// What lies left of, above, right of and below the pages, in points.
+    /// What lies left of, above, right of and below the pages' own area, in points, and the scrollbar in it.
     insets: [f64; 4],
+    scrollbar: f64,
     ground: [u8; 3],
     bar: [u8; 3],
     line: [u8; 3],
@@ -82,7 +83,10 @@ struct Drawing {
 /// Page sizes in, page rectangles out: `(page, x, y from the top, width, height)`, for those in view.
 fn placed(d: &Drawing, sizes: &[(f64, f64)]) -> Option<Vec<(usize, [f64; 4])>> {
     let [left, above, right, below] = d.view.insets;
-    let (across, down) = (d.width - left - right, d.height - above - below);
+    let (across, down) = (
+        d.width - left - right - d.view.scrollbar,
+        d.height - above - below,
+    );
     let room = across - 2.0 * SIDE_PADDING;
     let first = sizes.first()?;
     if room < 100.0 || down < 100.0 || first.0 <= 0.0 {
@@ -122,7 +126,11 @@ fn placed(d: &Drawing, sizes: &[(f64, f64)]) -> Option<Vec<(usize, [f64; 4])>> {
 /// The view noted, if it is what the window will look like now.
 fn noted(dir: &Path, system_is_dark: bool) -> Option<FirstView> {
     let view: FirstView = serde_json::from_slice(&std::fs::read(dir.join(VIEW_FILE)).ok()?).ok()?;
-    let fits = view.insets.iter().all(|n| n.is_finite() && *n >= 0.0);
+    let fits = view
+        .insets
+        .iter()
+        .chain([&view.scrollbar])
+        .all(|n| n.is_finite() && *n >= 0.0);
     (fits && (!view.follows_system || view.dark == system_is_dark)).then_some(view)
 }
 
@@ -423,6 +431,31 @@ fn draw(d: &Drawing, path: &Path) -> Option<Vec<u8>> {
         }
         let (own_w, own_h) = page_size(&page);
         let sheet = rect(x, y, w, h);
+        // `--shadow-md` and the hairline round a page (preview.css); a shadow's size is in pixels.
+        let (hairline, near, far) = if d.view.dark {
+            (1.0, 0.2, 0.35)
+        } else {
+            (0.0, 0.06, 0.12)
+        };
+        for (drop, blur, alpha) in [(10.0, 32.0, far), (1.0, 2.0, near)] {
+            CGContext::save_g_state(c);
+            let color = CGColor::new_generic_rgb(0.0, 0.0, 0.0, alpha);
+            let offset = CGSize {
+                width: 0.0,
+                height: -drop * d.scale,
+            };
+            CGContext::set_shadow_with_color(c, offset, blur * d.scale, Some(&color));
+            fill([255, 255, 255], sheet);
+            CGContext::restore_g_state(c);
+        }
+        CGContext::set_rgb_fill_color(
+            c,
+            hairline,
+            hairline,
+            hairline,
+            if d.view.dark { 0.14 } else { 0.13 },
+        );
+        CGContext::fill_rect(c, rect(x - 0.5, y - 0.5, w + 1.0, h + 1.0));
         CGContext::save_g_state(c);
         fill([255, 255, 255], sheet);
         CGContext::clip_to_rect(c, sheet);
@@ -453,6 +486,7 @@ mod tests {
     fn view(follows_system: bool, dark: bool) -> FirstView {
         FirstView {
             insets: [0.0, 48.0, 0.0, 0.0],
+            scrollbar: 0.0,
             ground: [236; 3],
             bar: [250; 3],
             line: [230; 3],

@@ -6,6 +6,7 @@ import { loadPreferences } from "./preferences";
  * the web view has started (`src-tauri/src/first_view.rs`). Which page, and how far down it, is in recent.json.
  */
 let insets: [number, number, number, number] | null = null;
+let scrollbar = 0;
 let looked = false;
 
 /** Notes where the pages are once the first document of this launch is drawn, before anything is opened beside it. */
@@ -19,7 +20,8 @@ export function noteFirstLayout(): void {
   // Fitted to the width, as a document opens: another zoom is not one to repeat.
   const middle = page.getBoundingClientRect().left + page.offsetWidth / 2;
   if (Math.abs(middle - (box.left + scroller.clientWidth / 2)) > 1) return;
-  insets = [box.left, box.top, window.innerWidth - box.left - scroller.clientWidth, window.innerHeight - box.bottom];
+  insets = [box.left, box.top, window.innerWidth - box.right, window.innerHeight - box.bottom];
+  scrollbar = box.width - scroller.clientWidth;
 }
 
 /** One of the app's colours as it looks on the window's own, which a translucent one is laid on. */
@@ -44,6 +46,7 @@ export async function noteFirstView(): Promise<void> {
     const plain = insets !== null && (root.getAttribute("data-page") ?? "white") === "white";
     const view = plain && {
       insets,
+      scrollbar,
       ground: solid("--bg-canvas"),
       bar: solid("--bg-surface"),
       line: solid("--border-subtle"),
