@@ -22,7 +22,8 @@ import { indexPageInBackground, OCR_TRUSTED_CONFIDENCE } from "../../document/in
 import { cachedOcrPage, ocrEnabled } from "../../lib/ocr/ocr-service";
 import { useSettled } from "../../lib/use-settled";
 import { isImeComposing } from "../../lib/ime";
-import { usePdfViewer } from "./usePdfViewer";
+import { usePdfViewer, type ReaderPlace } from "./usePdfViewer";
+import { useReadingPlace } from "./useReadingPlace";
 import { useAskSelection, type AskSelection } from "./useAskSelection";
 import { popupMenu, type PopupMenuItem } from "../../lib/native-popup-menu";
 import { PopupMenuFallback, type FallbackMenu } from "../../components/PopupMenuFallback";
@@ -144,6 +145,9 @@ interface PreviewPaneProps {
   doc: LoadedDocument;
   page: number;
   onPageChange: (page: number) => void;
+  /** Where on its page a reopened document was left. */
+  resume?: ReaderPlace | null;
+  onReadTo?: (place: ReaderPlace) => void;
   prefsRevision?: number;
   onOpenAiSettings?: () => void;
   onAskAboutSelection?: (text: string) => void;
@@ -177,6 +181,8 @@ function PreviewPaneInner({
   doc,
   page,
   onPageChange,
+  resume = null,
+  onReadTo,
   prefsRevision = 0,
   onOpenAiSettings,
   onAskAboutSelection,
@@ -267,6 +273,9 @@ function PreviewPaneInner({
       exact: true,
     });
   }, []);
+  useEffect(() => {
+    if (resume) handleRestorePlace(resume);
+  }, [resume, handleRestorePlace]);
   // The reader turned the page: a place still being looked for is no longer wanted (`jumpToSpot`).
   const turnPage = useCallback(
     (target: number) => {
@@ -484,6 +493,7 @@ function PreviewPaneInner({
   // The panel itself, so the in-document search can portal into its box
   // rather than over the whole window.
   const panelRef = useRef<HTMLDivElement | null>(null);
+  useReadingPlace(panelRef, page, onReadTo);
   const bindScroller = useCallback(
     (node: HTMLDivElement | null) => {
       scrollerRef.current = node;

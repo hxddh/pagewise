@@ -1,3 +1,4 @@
+import type { ReaderPlace } from "../features/preview/usePdfViewer";
 import type { ReactNode } from "react";
 import { registerExporter, type ExportOutcome } from "../lib/export-bridge";
 import { useCallback, useEffect, useRef, useState } from "react";
@@ -55,6 +56,9 @@ export interface Workbench {
     doc: LoadedDocument | null;
     page: number;
     setPage: (page: number) => void;
+    /** Where on its page the document opens (54.0), and the reader's place now that they have stopped. */
+    resume: ReaderPlace | null;
+    readTo: (place: ReaderPlace) => void;
     chatLoading: boolean;
     progress: LoadProgress | null;
     reindex: () => void;
@@ -120,6 +124,7 @@ export function useWorkbench(): Workbench {
   const [phase, setPhase] = useState<AppPhase>("empty");
   const [document, setDocument] = useState<LoadedDocument | null>(null);
   const [previewPage, setPreviewPage] = useState(1);
+  const [resume, setResume] = useState<ReaderPlace | null>(null);
   const [fileError, setFileError] = useState<string | null>(null);
   const [passwordTarget, setPasswordTarget] = useState<{
     path: string;
@@ -364,12 +369,13 @@ export function useWorkbench(): Workbench {
   }, []);
 
   const recordProgress = useCallback(
-    async (path: string, page: number, totalPages: number) => {
+    async (path: string, page: number, totalPages: number, lastTop?: number) => {
       try {
         const rt = await loadDocumentRuntime();
         const rated = rt.trustedFindings(path);
         const updated = await updateRecentProgress(path, {
           lastPage: Math.max(1, Math.round(page)),
+          ...(lastTop === undefined ? {} : { lastTop }),
           ...(totalPages > 0 ? { totalPages } : {}),
           findingCount: rated.length,
           openCount: rated.filter((r) => rt.TRUST_DOUBTFUL.has(r.trust)).length,
@@ -390,6 +396,14 @@ export function useWorkbench(): Workbench {
     }, 800);
     return () => window.clearTimeout(timer);
   }, [previewPage, phase, recordProgress]);
+
+  const readTo = useCallback(
+    (place: ReaderPlace) => {
+      const doc = documentRef.current;
+      if (doc) void recordProgress(doc.path, place.page, doc.totalPages, Math.round(place.topFraction * 1e4) / 1e4);
+    },
+    [recordProgress],
+  );
 
   // Subscribed once a document is open: the record's store is part of the runtime (47.0).
   const anyDocument = document !== null;
@@ -563,9 +577,10 @@ export function useWorkbench(): Workbench {
         reloadRt.clearPdfCache(path);
       }
 
-      const rememberedPage = options?.forceReload
-        ? previewPageRef.current
-        : (recentFilesRef.current.find((f) => f.path === path)?.lastPage ?? 1);
+      const remembered = options?.forceReload ? undefined : recentFilesRef.current.find((f) => f.path === path);
+      const rememberedPage = options?.forceReload ? previewPageRef.current : (remembered?.lastPage ?? 1);
+      const resumeOn = (page: number) =>
+        setResume(remembered?.lastTop && page === remembered.lastPage ? { page, topFraction: remembered.lastTop } : null);
 
       type PreflightStores = {
         messages: PageWiseUIMessage[];
@@ -627,6 +642,7 @@ export function useWorkbench(): Workbench {
                   ? rememberedPage
                   : 1;
               setPreviewPage(resumeFast);
+              resumeOn(resumeFast);
               // The ref too: B's text can arrive before React renders this, and the success path
               // reads the ref as where the reader is in B.
               previewPageRef.current = resumeFast;
@@ -708,6 +724,7 @@ export function useWorkbench(): Workbench {
         if (!isSilentHotReload || resumeAt !== previewPageRef.current) {
           setPreviewPage(resumeAt);
         }
+        if (!fastShellMounted && !wasReload) resumeOn(resumeAt);
         setPhase("ready");
 
         // Start background OCR/vision sweep after first paint settles so Page 1
@@ -1176,6 +1193,8 @@ export function useWorkbench(): Workbench {
       doc: document,
       page: previewPage,
       setPage,
+      resume,
+      readTo,
       chatLoading,
       progress,
       reindex,

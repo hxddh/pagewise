@@ -529,7 +529,7 @@ export function PageScroller({
     if (scrollTarget.exact) {
       const idx = scrollTarget.page - 1;
       const maxScroll = Math.max(0, layout.total - node.clientHeight);
-      const clampedTop = Math.min(1, Math.max(0, scrollTarget.topFraction));
+      const clampedTop = Math.min(1, Math.max(-1, scrollTarget.topFraction));
       desired = Math.min(
         maxScroll,
         Math.max(0, Math.round((layout.tops[idx] ?? 0) + clampedTop * (layout.heights[idx] ?? 0))),

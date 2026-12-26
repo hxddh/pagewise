@@ -39,13 +39,24 @@ describe("recent files remember progress", () => {
 
   it("drops a corrupt progress field without dropping the row", async () => {
     disk.seed([
-      { path: "/a.pdf", name: "a.pdf", kind: "pdf", openedAt: 1, lastPage: -4, findingCount: "six", totalPages: 9 },
+      { path: "/a.pdf", name: "a.pdf", kind: "pdf", openedAt: 1, lastPage: -4, lastTop: "half", findingCount: "six", totalPages: 9 },
     ]);
     const [file] = await getRecentFiles();
     expect(file?.path).toBe("/a.pdf");
     expect(file?.lastPage).toBeUndefined();
+    expect(file?.lastTop).toBeUndefined();
     expect(file?.findingCount).toBeUndefined();
     expect(file?.totalPages).toBe(9);
+  });
+
+  it("keeps the place on the page with its page, and reads a list written before it (54.0)", async () => {
+    await addRecentFile({ path: "/a.pdf", name: "a.pdf", kind: "pdf" });
+    const [old] = await updateRecentProgress("/a.pdf", { lastPage: 5 });
+    expect(old?.lastTop).toBeUndefined();
+    await updateRecentProgress("/a.pdf", { lastPage: 5, lastTop: 0.4321 });
+    expect((await updateRecentProgress("/a.pdf", { lastPage: 5, findingCount: 1 }))[0]?.lastTop).toBe(0.4321);
+    expect((await getRecentFiles())[0]?.lastTop).toBe(0.4321);
+    expect((await updateRecentProgress("/a.pdf", { lastPage: 6 }))[0]?.lastTop).toBeUndefined();
   });
 
   it("writes nothing when the progress did not change", async () => {

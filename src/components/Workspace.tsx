@@ -377,6 +377,8 @@ export function Workspace({
                 doc={doc}
                 page={page}
                 onPageChange={s.document.setPage}
+                resume={s.document.resume}
+                onReadTo={s.document.readTo}
                 prefsRevision={prefsRevision}
                 onOpenAiSettings={overlays.openSettings}
                 onAskAboutSelection={askAboutSelection}

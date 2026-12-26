@@ -838,4 +838,28 @@ describe("opening a document (53.0)", () => {
     await waitFor(() => expect(wb.document.phase).toBe("ready"));
     expect(showToastMock).not.toHaveBeenCalled();
   });
+
+  it("opens at the line it was left at, and saves the reader's place on the page (54.0)", async () => {
+    vi.clearAllMocks();
+    const { addRecentFile, getRecentFiles, reconcileRecentFiles, updateRecentProgress } = await import("../lib/recent-files");
+    const left = [{ path: "/long.pdf", name: "long.pdf", kind: "pdf" as const, openedAt: 1, lastPage: 7, lastTop: 0.62 }];
+    vi.mocked(getRecentFiles).mockResolvedValueOnce(left);
+    vi.mocked(reconcileRecentFiles).mockResolvedValue(left);
+    vi.mocked(addRecentFile).mockResolvedValue(left);
+    loadChatMock.mockImplementation(async () => []);
+    loadDocumentMock.mockResolvedValueOnce({ ...makeDoc("/long.pdf", "long.pdf"), totalPages: 20 });
+    let wb!: Workbench;
+    function Probe() {
+      wb = useWorkbench();
+      return <>{wb.agentHost}</>;
+    }
+    render(<Probe />);
+    await waitFor(() => expect(wb.library.recentFiles).toHaveLength(1));
+    await act(async () => wb.library.openPath("/long.pdf"));
+    await waitFor(() => expect(wb.document.phase).toBe("ready"));
+    expect(wb.document.page).toBe(7);
+    expect(wb.document.resume).toEqual({ page: 7, topFraction: 0.62 });
+    await act(async () => wb.document.readTo({ page: 9, topFraction: 0.123456 }));
+    await waitFor(() => expect(updateRecentProgress).toHaveBeenCalledWith("/long.pdf", expect.objectContaining({ lastPage: 9, lastTop: 0.1235 })));
+  });
 });
