@@ -17,6 +17,13 @@ const STOP = new Set(
   ).split(" "),
 );
 
+/**
+ * What makes a Chinese query a question, and is not on the page that answers it (54.0). Written without
+ * spaces, it was half of the query's character pairs: "尾款什么时候付" found nothing at all.
+ */
+const CJK_QUESTION =
+  /什么时候|什么时间|什么|啥时候|为什么|为何|怎么样|怎么|怎样|如何|哪里|哪儿|哪些|哪个|哪天|多长时间|多久|多少钱|多少|几天|几个月|有没有|能不能|可不可以|可以|是不是|是否|需要|应该|请问|一下|谁|(?:吗|呢|吧|了|的)(?=\s|[?？。，,]|$)/g;
+
 const IRREGULAR_STEMS: Record<string, string> = {
   paid: "pay",
   withheld: "withhold",
@@ -440,9 +447,13 @@ export function rankPages(
   limit = 12,
   sections: readonly RankSection[] = [],
 ): RankedHit[] {
-  const terms = [...new Set(tokenize(query, { joinCjkSpaces: false }))];
+  const asked = query.replace(CJK_QUESTION, " ").trim() || query;
+  const all = [...new Set(tokenize(asked, { joinCjkSpaces: false }))];
+  // A lone character is found by itself, not as a word: pages are indexed by pairs.
+  const lone = all.filter((t) => t.length === 1 && CJK.test(t));
+  const terms = lone.length < all.length ? all.filter((t) => !lone.includes(t)) : all;
   if (terms.length === 0 || pages.length === 0) return [];
-  const uniTerms = [...new Set(cjkUnigrams(query))];
+  const uniTerms = [...new Set([...cjkUnigrams(asked), ...lone.map((ch) => `\0${ch}`)])];
   const index = indexOf(pages);
   const n = pages.length;
   const need = Math.max(1, Math.ceil(terms.length / 2));
