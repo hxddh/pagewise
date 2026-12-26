@@ -93,7 +93,8 @@ field takes the first source that answers:
    `supported_parameters` (tools, reasoning), `context_length`,
    `top_provider.max_completion_tokens`.
 3. **Ollama `/api/show`** (ollama): `capabilities` (vision, tools, thinking),
-   the context length in `model_info`, and the loaded `num_ctx` from `/api/ps`.
+   and the length in `model_info`. Requests ask for the window they are budgeted for (`ollamaWindow`),
+   over `/api/chat`: Ollama ignores `num_ctx` on its OpenAI-compatible path (`ollama-chat.ts`, 54.0).
 4. **Declared** (`openai-compatible`): what the reader stated.
 5. **Table** (openai, deepseek only): context window and output limit, which
    the catalogs do not carry. A few lines, each with its source.

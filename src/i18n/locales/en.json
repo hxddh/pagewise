@@ -403,7 +403,7 @@
     "thinking": "Thinking",
     "thinkingHint": "How hard the assistant thinks before it answers. Automatic thinks lightly at first and harder once it has read the evidence.",
     "automatic": "Automatic",
-    "ollamaSmallContext": "{{model}} runs with a {{tokens}}-token window, too small for the instructions and a page together. Restart Ollama with OLLAMA_CONTEXT_LENGTH=32768.",
+    "ollamaSmallContext": "{{model}} takes at most {{tokens}} tokens at once, too few for the instructions and a page together. Choose a model with a larger window, or raise num_ctx if its Modelfile sets it.",
     "sessionKeyNotice": "The system keychain did not accept the key, so it is kept for this session only. You will need to enter it again after PageWise restarts.",
     "connections": "Connections",
     "keyState": {

@@ -77,7 +77,7 @@ describe("the SDK model per kind", () => {
     [openaiProxy, "gpt-5.6", "openai.chat", "https://proxy.example.test/v1/chat/completions"],
     [deepseek, "deepseek-v4-flash", "deepseek.chat", "https://api.deepseek.com/chat/completions"],
     [openrouter, "openai/gpt-4o-mini", "openrouter.chat", "https://openrouter.ai/api/v1/chat/completions"],
-    [ollama, "qwen3", "ollama.chat", "http://localhost:11434/v1/chat/completions"],
+    [ollama, "qwen3", "ollama.chat", "http://localhost:11434/api/chat"],
     [compat, "lab-model", "c_compat01.chat", "https://llm.example.test/v1/chat/completions"],
   ] as const)("%s.kind %s → %s", async (connection, model, provider, url) => {
     const m = languageModel({ connection, model }) as { provider: string; modelId: string };
@@ -123,10 +123,12 @@ describe("what goes on the wire", () => {
     expect(messages[0]!.content).toEqual([{ type: "text", text: "sys", cache_control: { type: "ephemeral" } }]);
   });
 
-  it("Ollama: asks for its context window", async () => {
-    serve();
-    await ask(ollama, "qwen3");
-    expect(seen[0]!.body.options).toEqual({ num_ctx: 32_768 });
+  it("Ollama: its own chat API, which runs the window it is asked for (54.0)", async () => {
+    serve(() => Response.json({ model: "qwen3", message: { role: "assistant", content: "ok" }, done: true, done_reason: "stop" }));
+    const { text } = await ask(ollama, "qwen3");
+    expect(seen[0]!.url).toBe("http://localhost:11434/api/chat");
+    expect(seen[0]!.body.options).toMatchObject({ num_ctx: 32_768 });
+    expect(text).toBe("ok");
   });
 
   it("OpenAI Responses carries the policy's options: store off, effort, summary, cache key and retention", async () => {

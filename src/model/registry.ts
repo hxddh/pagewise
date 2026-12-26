@@ -11,7 +11,7 @@
  *
  * Every provider sends through `connectionFetch` (Rust adds the key), which
  * layers on OpenRouter's attribution headers, cache breakpoints and error
- * frames, and Ollama's context window.
+ * frames, and Ollama's own chat API (`ollama-chat.ts`).
  *
  * Not `createProviderRegistry`: which API an OpenAI model is called on depends
  * on the model as well as the connection, and the Responses model is wrapped in
@@ -23,8 +23,10 @@ import { createOpenAICompatible } from "@ai-sdk/openai-compatible";
 import type { LanguageModelV4, LanguageModelV4CallOptions, LanguageModelV4Middleware } from "@ai-sdk/provider";
 import { APICallError, wrapLanguageModel, type LanguageModel } from "ai";
 import { isRunNote } from "../lib/agent-steering";
-import { OLLAMA_NUM_CTX, usesResponsesApi } from "./capabilities";
+import { ollamaWindow, usesResponsesApi } from "./capabilities";
+import { ollamaApiRoot } from "./discovery";
 import { modelFetch, type ModelFetchOptions } from "./fetch";
+import { fromOllamaChat, toOllamaChat } from "./ollama-chat";
 import type { Connection } from "./types";
 
 /**
@@ -122,23 +124,12 @@ function isEphemeralCacheRoute(model: unknown): boolean {
 }
 
 function transformRequestBody(connection: Pick<Connection, "kind">, source: string): string {
-  if (connection.kind !== "ollama" && connection.kind !== "openrouter") return source;
+  if (connection.kind !== "openrouter") return source;
   try {
     const parsed = JSON.parse(source) as Record<string, unknown>;
     let mutated = false;
 
-    if (connection.kind === "ollama") {
-      const existing =
-        parsed.options && typeof parsed.options === "object" && !Array.isArray(parsed.options)
-          ? (parsed.options as Record<string, unknown>)
-          : {};
-      if (existing.num_ctx === undefined) {
-        parsed.options = { num_ctx: OLLAMA_NUM_CTX, ...existing };
-        mutated = true;
-      }
-    }
-
-    if (connection.kind === "openrouter" && isEphemeralCacheRoute(parsed.model) && Array.isArray(parsed.messages)) {
+    if (isEphemeralCacheRoute(parsed.model) && Array.isArray(parsed.messages)) {
       const msgs = parsed.messages as Array<Record<string, unknown>>;
       const markCacheEphemeral = (m: Record<string, unknown> | undefined): boolean => {
         if (!m) return false;
@@ -222,19 +213,29 @@ function rewriteOpenRouterErrorFrames(res: Response): Response {
   return new Response(res.body.pipeThrough(rewrite), { status: res.status, statusText: res.statusText, headers: res.headers });
 }
 
+/** Chat Completions in, `/api/chat` out, in the window the run was sized to. */
+function ollamaFetch(connection: Pick<Connection, "id">, base: typeof fetch): typeof fetch {
+  return async (input, init) => {
+    const url = String(input instanceof Request ? input.url : input);
+    if (!url.endsWith("/chat/completions") || typeof init?.body !== "string") return base(input, init);
+    const body = JSON.parse(init.body) as Record<string, unknown>;
+    const chat = toOllamaChat(body, ollamaWindow(connection.id, String(body.model)));
+    const root = ollamaApiRoot(url.slice(0, -"/chat/completions".length));
+    return fromOllamaChat(await base(`${root}/api/chat`, { ...init, body: JSON.stringify(chat) }));
+  };
+}
+
 /** The SDK's `fetch` for a connection: the proxy fetch, with each kind's request and stream fixes. */
 export function connectionFetch(connection: Pick<Connection, "id" | "kind">, opts?: ModelFetchOptions): typeof fetch {
   const base = modelFetch(connection, opts);
-  if (connection.kind !== "openrouter" && connection.kind !== "ollama") return base;
+  if (connection.kind === "ollama") return ollamaFetch(connection, base);
+  if (connection.kind !== "openrouter") return base;
   return async (input, init) => {
     const headers = new Headers(init?.headers);
-    if (connection.kind === "openrouter") {
-      headers.set("HTTP-Referer", "https://pagewise.app");
-      headers.set("X-Title", "PageWise");
-    }
+    headers.set("HTTP-Referer", "https://pagewise.app");
+    headers.set("X-Title", "PageWise");
     const body = typeof init?.body === "string" ? transformRequestBody(connection, init.body) : init?.body;
-    const res = await base(input, { ...init, headers, body });
-    return connection.kind === "openrouter" ? rewriteOpenRouterErrorFrames(res) : res;
+    return rewriteOpenRouterErrorFrames(await base(input, { ...init, headers, body }));
   };
 }
 

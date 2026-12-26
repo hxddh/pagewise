@@ -403,7 +403,7 @@
     "thinking": "思考程度",
     "thinkingHint": "助手回答前思考得多深。“自动”先轻量思考，读到证据后再深入。",
     "automatic": "自动",
-    "ollamaSmallContext": "{{model}} 的上下文窗口只有 {{tokens}} 个 token，装不下说明和一整页内容。请用 OLLAMA_CONTEXT_LENGTH=32768 重新启动 Ollama。",
+    "ollamaSmallContext": "{{model}} 一次最多处理 {{tokens}} 个 token，装不下说明和一整页内容。请换一个窗口更大的模型；如果是它的 Modelfile 设了 num_ctx，把它调大。",
     "sessionKeyNotice": "系统钥匙串没有接受这个密钥，所以它只在本次运行期间保留。PageWise 重启后需要重新输入。",
     "connections": "连接",
     "keyState": {

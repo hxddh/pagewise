@@ -63,7 +63,6 @@ vi.mock("../../model/capabilities", () => ({
     if (c.kind === "ollama") h.probed.push(m);
     return c.kind === "ollama" ? { ...caps(m), sources: { ...caps(m).sources, vision: "ollama" } } : caps(m);
   },
-  ollamaRunningContext: () => undefined,
 }));
 vi.mock("../../model/discovery", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../../model/discovery")>()),

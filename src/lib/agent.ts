@@ -34,7 +34,7 @@ import {
 } from "./compact-run-messages";
 import { docCache } from "./doc-cache";
 import { getAgentScanCap } from "../document/index-queue";
-import { ollamaRunningContext, usesResponsesApi } from "../model/capabilities";
+import { usesResponsesApi } from "../model/capabilities";
 import { finalAnswerWithoutTools } from "../model/final-answer";
 import { ollamaContextWarning, runKeepRecentTokens, runTokenBudget } from "../model/context";
 import { assistantCallOptions, assistantReasoning, promptCacheKeyFor, systemCacheOptions, type StepState } from "../model/policy";
@@ -453,7 +453,7 @@ export function createDocAgent() {
       // first step reads the box instead of spending a step asking `look` for it.
       const region = await firstStepRegion(runtime.activeDocPath, viewCtx?.selection ?? null, sees);
       const contextNote =
-        role.connection.kind === "ollama" ? ollamaContextWarning(role.model, ollamaRunningContext(role.connection, role.model)) : null;
+        role.connection.kind === "ollama" ? ollamaContextWarning(role.model, role.capabilities.contextTokens) : null;
       noteRunWarnings(contextNote ? [contextNote] : []);
       runMaxSteps = resolveRunMaxSteps(viewCtx?.totalPages ?? 0);
       runKeepTokens = runKeepRecentTokens(role.capabilities.contextTokens);

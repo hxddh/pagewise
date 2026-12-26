@@ -23,7 +23,6 @@ import {
   ollamaPsAsked,
   openRouterListed,
   openRouterModelInfo,
-  type OllamaShowInfo,
   type OpenRouterModelInfo,
 } from "./discovery";
 import {
@@ -38,9 +37,8 @@ import {
 export const DEFAULT_CONTEXT_TOKENS = 32_768;
 
 /**
- * The context Ollama is asked for (`options.num_ctx`, registry.ts) when the
- * model is not loaded and its Modelfile sets none. Ollama's OpenAI-compatible
- * endpoint may ignore it, which is why `/api/ps` is asked what it really runs.
+ * The window Ollama is asked to run a model in (`num_ctx`, ollama-chat.ts) when
+ * its Modelfile sets none and it is not loaded in a larger one.
  */
 export const OLLAMA_NUM_CTX = 32_768;
 
@@ -165,20 +163,17 @@ export function supportsReasoningSummary(connection: Pick<Connection, "kind" | "
   return openAiCatalog(connection, model)?.providerOptions?.reasoningSummary?.support === true;
 }
 
-/** Context window as Ollama runs it: `/api/ps`, the Modelfile's `num_ctx`, else what is asked for, capped by the model's own. */
-function ollamaContext(connectionId: string, model: string, show: OllamaShowInfo | null | undefined): number | undefined {
-  const running = cachedOllamaRunningContext(connectionId, model);
-  if (running !== undefined) return running;
-  if (!show) return undefined;
-  const param = typeof show.parameters === "string" ? /^\s*num_ctx\s+(\d+)\b/im.exec(show.parameters) : null;
+/**
+ * The window a model is run in, which is the one every request asks for (54.0): the Modelfile's `num_ctx`;
+ * one it is loaded in already that is larger than what would be asked, as asking for less reloads it; else
+ * `OLLAMA_NUM_CTX`, capped by the model's own.
+ */
+export function ollamaWindow(connectionId: string, model: string): number {
+  const show = cachedOllamaShow(connectionId, model);
+  const param = typeof show?.parameters === "string" ? /^\s*num_ctx\s+(\d+)\b/im.exec(show.parameters) : null;
   if (param) return Number(param[1]);
-  const own = Object.entries(show.model_info ?? {}).find(([k, v]) => k.endsWith(".context_length") && typeof v === "number");
-  return own ? Math.min(own[1] as number, OLLAMA_NUM_CTX) : OLLAMA_NUM_CTX;
-}
-
-/** The window an Ollama model is known to run in now (`/api/ps`), if it is loaded. */
-export function ollamaRunningContext(connection: Pick<Connection, "id">, model: string): number | undefined {
-  return cachedOllamaRunningContext(connection.id, model);
+  const own = Object.entries(show?.model_info ?? {}).find(([k, v]) => k.endsWith(".context_length") && typeof v === "number");
+  return Math.min(Math.max(OLLAMA_NUM_CTX, cachedOllamaRunningContext(connectionId, model) ?? 0), (own?.[1] as number | undefined) ?? Infinity);
 }
 
 function base(): ModelCapabilities {
@@ -272,11 +267,8 @@ export function resolveCapabilities(connection: Connection, model: string): Mode
       caps.reasoningEfforts = show.capabilities.includes("thinking") ? [...OLLAMA_EFFORTS] : [];
       caps.sources.reasoning = "ollama";
     }
-    const context = ollamaContext(connection.id, id, show);
-    if (context !== undefined) {
-      caps.contextTokens = context;
-      caps.sources.context = "ollama";
-    }
+    caps.contextTokens = ollamaWindow(connection.id, id);
+    if (show) caps.sources.context = "ollama";
   }
 
   // 4. Declared.
