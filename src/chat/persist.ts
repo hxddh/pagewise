@@ -98,18 +98,20 @@ const runtime = createStoreRuntime(() => createAtomicStore(STORE_PATH));
  * asked since after them, never in their place; null until a save has read what is there.
  */
 const unread = new Map<string, UIMessage[] | null>();
-/** What could not be saved because of that: tried again until it is, or its conversation is cleared. */
-const waiting = new Map<string, { messages: UIMessage[]; identity?: string }>();
+/**
+ * What could not be saved: tried again until it is, or its conversation is cleared. Any failed save since 54.0:
+ * the last answer was dropped when the reader went on to another document. `whole`: it is the whole conversation,
+ * not only what was asked since one that could not be read.
+ */
+const waiting = new Map<string, { messages: UIMessage[]; identity?: string; whole: boolean }>();
 const SAVE_AGAIN_MS = 5_000;
 let saveAgainTimer: ReturnType<typeof setTimeout> | undefined;
 
 function scheduleSaveAgain(): void {
   saveAgainTimer ??= setTimeout(() => {
     saveAgainTimer = undefined;
-    // After any save under way: what it held may be newer than what waits here.
-    void runtime.withStoreLock(async () => {}).then(() => {
-      for (const [path, { messages, identity }] of waiting) void saveChat(path, messages, identity).catch(() => {});
-    });
+    // What waits when its turn comes, not now: a save under way may hold something newer.
+    for (const path of waiting.keys()) void save(path, () => waiting.get(path)).catch(() => {});
   }, SAVE_AGAIN_MS);
 }
 
@@ -152,6 +154,8 @@ async function findStored(store: StoreHandle, path: string, identity?: string): 
  * conversation rather than an empty one.
  */
 export async function loadChat(path: string, identity?: string): Promise<UIMessage[]> {
+  const kept = waiting.get(path);
+  if (kept?.whole) return hydrateChatMessages(kept.messages);
   try {
     const raw = await runtime.withStoreLock(async () => {
       return findStored(await runtime.store(), path, identity);
@@ -171,22 +175,22 @@ export async function loadChat(path: string, identity?: string): Promise<UIMessa
   }
 }
 
-export async function saveChat(
-  path: string,
-  messages: UIMessage[],
-  identity?: string,
-): Promise<void> {
+export async function saveChat(path: string, messages: UIMessage[], identity?: string): Promise<void> {
+  return save(path, () => ({ messages, identity }));
+}
+
+async function save(path: string, take: () => { messages: UIMessage[]; identity?: string } | undefined): Promise<void> {
   try {
     // What waits changes under the lock too: a clear made during this save comes after all of it (Codex on #268).
     await runtime.withStoreLock(async () => {
+      const what = take();
+      if (!what) return;
       try {
-        await writeChat(path, messages, identity);
+        await writeChat(path, what.messages, what.identity);
         waiting.delete(path);
       } catch (err) {
-        if (unread.has(path) || waiting.has(path)) {
-          waiting.set(path, { messages, identity });
-          scheduleSaveAgain();
-        }
+        waiting.set(path, { ...what, whole: !unread.has(path) });
+        scheduleSaveAgain();
         throw err;
       }
     });
@@ -226,7 +230,7 @@ export async function clearChat(path: string): Promise<void> {
     reportWriteFailed(STORE_PATH, "conversation");
     throw err;
   }
-  reportWriteSucceeded(STORE_PATH);
+  if (waiting.size === 0) reportWriteSucceeded(STORE_PATH);
 }
 
 async function removeChat(path: string): Promise<void> {

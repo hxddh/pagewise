@@ -196,6 +196,59 @@ describe("a conversation that is there and could not be read (53.0)", () => {
   });
 });
 
+describe("a conversation that could not be saved (54.0)", () => {
+  const messages = (...ids: string[]) => ids.map((id) => ({ id })) as never;
+  beforeEach(() => {
+    disk.reset();
+    vi.resetModules();
+  });
+
+  it("is kept while the reader is in another document, and saved by itself later", async () => {
+    const { loadChat, saveChat } = await import("./persist");
+    const { unsavedWrites } = await import("../lib/store-health");
+    await saveChat("/a.pdf", messages("q1", "old"), "ida");
+    disk.failWrites();
+    // Asked again: the answer before it is gone from the conversation, and does not come back with it.
+    await saveChat("/a.pdf", messages("q1", "a1"), "ida").catch(() => {});
+    disk.allowWrites();
+    await saveChat("/b.pdf", messages("b1"), "idb");
+    expect(unsavedWrites()).toEqual(["conversation"]);
+    expect(await loadChat("/a.pdf", "ida")).toEqual(messages("q1", "a1"));
+    await vi.waitFor(() => expect(unsavedWrites()).toEqual([]), { timeout: 7_000 });
+    vi.resetModules();
+    expect(await (await import("./persist")).loadChat("/a.pdf", "ida")).toEqual(messages("q1", "a1"));
+  }, 10_000);
+
+  it("is not written over a later save that landed", async () => {
+    const { loadChat, saveChat } = await import("./persist");
+    vi.useFakeTimers();
+    try {
+      disk.failWrites();
+      await saveChat("/a.pdf", messages("q1"), "ida").catch(() => {});
+      disk.allowWrites();
+      const later = vi.advanceTimersByTimeAsync(5_000);
+      await Promise.all([saveChat("/a.pdf", messages("q1", "a1"), "ida"), later]);
+      await vi.advanceTimersByTimeAsync(20_000);
+      expect(await loadChat("/a.pdf", "ida")).toEqual(messages("q1", "a1"));
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("is still said to wait when another conversation is cleared, and not when it is", async () => {
+    const { clearChat, saveChat } = await import("./persist");
+    const { unsavedWrites } = await import("../lib/store-health");
+    await saveChat("/b.pdf", messages("b1"), "idb");
+    disk.failWrites();
+    await saveChat("/a.pdf", messages("q1"), "ida").catch(() => {});
+    disk.allowWrites();
+    await clearChat("/b.pdf");
+    expect(unsavedWrites()).toEqual(["conversation"]);
+    await clearChat("/a.pdf");
+    expect(unsavedWrites()).toEqual([]);
+  });
+});
+
 describe("conversations and an index put back from its backup (53.0)", () => {
   beforeEach(() => {
     disk.reset();
