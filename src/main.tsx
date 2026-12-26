@@ -36,8 +36,3 @@ ReactDOM.createRoot(document.getElementById("root") as HTMLElement).render(
     </I18nProvider>
   </React.StrictMode>,
 );
-
-setInterval(() => {
-  const w = window as unknown as { __plog?: string[]; __TAURI_INTERNALS__: { invoke: (c: string, a: unknown) => Promise<unknown> } };
-  if (w.__plog?.length) void w.__TAURI_INTERNALS__.invoke("store_write_cmd", { name: "plog.json", contents: JSON.stringify(w.__plog) });
-}, 700);

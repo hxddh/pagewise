@@ -10,11 +10,12 @@ The v54 round: a long conversation no longer slows the page, reading stays in pl
 
 ### Speed
 - **Typing and turning pages stay quick however long the conversation is.** With twelve cited answers beside the document, a page turn waited over three seconds and each letter more than one. Neither waits now.
+- **On a Mac, a document opened from the Finder shows in about half a second**, where it took four to five in our tests. The system draws the page where you left it, in a process of its own that cannot reach the network, write files or start programs, until PageWise has its own. From the second launch on, with the page fitted to the width and in white; a page with notes or form fields still waits.
 - On Windows, the window appears at once the first time PageWise is opened. Nothing showed for 6 to 12 seconds while Windows prepared its web view; that work still takes as long, with the window up.
 
 ### Reading
 - **Pages of mixed sizes no longer slide sideways.** A wide page fits the window by itself.
-- A document reopens at the line you left, not only the page.
+- A document reopens at the line you left, not only the page, also when opening it is what starts PageWise: it began at page 1 then.
 - The current search hit is easy to read, and its box sits on the word.
 - Answers over the page never show half-written citation codes, and a question that failed stays, with Retry and what to do.
 - Clicking a citation brings the passage out from under the answer.

@@ -62,10 +62,12 @@ console.log("recent", JSON.stringify(store).slice(0, 900));
 for (const f of store.files) if (f.path === long) Object.assign(f, { lastPage: 2, lastTop: 0.3 });
 writeFileSync(recent, JSON.stringify(store));
 await once("3-place", long, { full: true });
-for (const [name, lastPage, lastTop] of [["6-above", 2, -0.15], ["7-first", 1, 0.5]]) {
+for (const [name, lastPage, lastTop] of [["6-above", 2, -0.15], ["7-first", 1, 0.5], ["8-second", 2, 0.4], ["9-second", 2, 0.25], ["9-third", 2, 0.3]]) {
   const now = JSON.parse(read(recent));
   console.log("left at", JSON.stringify(now.files.find((f) => f.path === long)));
   for (const f of now.files) if (f.path === long) Object.assign(f, { lastPage, lastTop });
   writeFileSync(recent, JSON.stringify(now));
   await once(name, long, { full: true });
+  console.log("then at", JSON.stringify(JSON.parse(read(recent)).files.find((f) => f.path === long)));
 }
+// again
