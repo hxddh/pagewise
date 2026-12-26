@@ -76,6 +76,10 @@ impl PendingOpen {
         Self(Mutex::new(path_from_os_args(std::env::args_os(), &cwd)))
     }
 
+    pub fn peek(&self) -> Option<PathBuf> {
+        self.0.lock().ok().and_then(|p| p.clone())
+    }
+
     fn take_path(&self) -> Option<PathBuf> {
         self.0.lock().ok().and_then(|mut p| p.take())
     }

@@ -9,6 +9,8 @@ mod fs_atomic;
 mod grants;
 mod inspect;
 #[cfg(target_os = "macos")]
+mod first_page;
+#[cfg(target_os = "macos")]
 mod lights;
 mod local_endpoints;
 mod model_proxy;
@@ -1360,8 +1362,13 @@ fn note_time(what: &str) {
 }
 
 #[tauri::command]
-fn page_drawn_cmd() {
+fn page_drawn_cmd(_app: tauri::AppHandle) {
     note_time("page");
+    #[cfg(target_os = "macos")]
+    std::thread::spawn(move || {
+        std::thread::sleep(std::time::Duration::from_millis(50));
+        let _ = _app.run_on_main_thread(first_page::remove);
+    });
 }
 
 #[tauri::command]
@@ -1611,6 +1618,7 @@ fn open_externally<R: tauri::Runtime>(app: &tauri::AppHandle<R>, url: &tauri::Ur
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
+    note_time("rust:main");
     let builder = app_update::register(tauri::Builder::default());
     // WebKit can kill the web content process (memory pressure, a crash in a
     // decoder); the window is then blank until reloaded (43). macOS/iOS only:
@@ -1690,7 +1698,18 @@ pub fn run() {
             if let Ok(paths) = native_ocr_paths(handle) {
                 ocr_native::configure_onnx_runtime_env(&paths);
             }
+            note_time("rust:setup");
             create_main_window(handle)?;
+            note_time("rust:window-built");
+            #[cfg(target_os = "macos")]
+            if std::env::var_os("PAGEWISE_NATIVE").is_some_and(|v| v == "yes") {
+                if let (Some(w), Some(path)) = (app.get_webview_window("main"), app.state::<open_path::PendingOpen>().peek()) {
+                    if let Ok(ns) = w.ns_window() {
+                        first_page::show(ns as usize, &path);
+                        show_once(&w);
+                    }
+                }
+            }
             // The menu bar (v34): macOS only — elsewhere a menu is a strip inside the window.
             #[cfg(target_os = "macos")]
             app.set_menu(app_menu::build(handle)?)?;
