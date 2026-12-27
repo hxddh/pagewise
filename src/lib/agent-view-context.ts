@@ -4,6 +4,7 @@ import {
   takeReaderSelectionForTurn,
   type ActiveReaderSelection,
 } from "./active-selection";
+import { carriesPassage } from "./quote-cut";
 import { docCache } from "./doc-cache";
 import { OUTLINE_TOOL } from "./document-tool-names";
 import { findQueryOn } from "./find-query";
@@ -37,7 +38,7 @@ let lastMessageContext: AgentMessageContext | null = null;
 
 export function beginAgentMessage(ctx: AgentMessageContext): void {
   if (ctx.selection === undefined) {
-    ctx.selection = takeReaderSelectionForTurn(ctx.path, ctx.viewingPage, ctx.userText);
+    ctx.selection = takeReaderSelectionForTurn(ctx.path, ctx.viewingPage, ctx.userText, true);
   } else {
     setRunReaderSelection(ctx.selection);
   }
@@ -165,7 +166,7 @@ export function appendImageToLastUserMessage<M extends { role: string; content: 
 
 export function buildViewContextInstructions(
   ctx: AgentMessageContext,
-  opts: { regionAttached?: boolean; viewingPageAttached?: boolean } = {},
+  opts: { regionAttached?: boolean; viewingPageAttached?: boolean; maxSelectionChars?: number } = {},
 ): string {
   const name = sanitizeForPrompt(ctx.docName);
   // The file's name, not its path (39.0): a path carries the reader's account name, and the tools never need it.
@@ -185,15 +186,19 @@ export function buildViewContextInstructions(
       ? ctx.selection
       : takeReaderSelectionForTurn(ctx.path, ctx.viewingPage, ctx.userText);
   if (activeSel) {
-    const snippet = sanitizeForPrompt(activeSel.text, 900);
+    const carried = carriesPassage(ctx.userText, activeSel.text);
+    const snippet = carried ? "" : sanitizeForPrompt(activeSel.text, opts.maxSelectionChars ?? 900);
+    const quoted = carried ? ", whose text is quoted at the head of this message" : "";
     if (activeSel.kind === "region" && opts.regionAttached) {
-      out += `\nThe user boxed a region on page ${activeSel.page}; it is attached to this message as an image${
+      out += `\nThe user boxed a region on page ${activeSel.page}; it is attached to this message as an image${quoted}${
         snippet ? `, and its text reads: "${snippet}"` : ""
       }. Look at it again with look only for a closer view.`;
     } else if (activeSel.kind === "region") {
       out += snippet
         ? `\nThe user currently has a boxed region selected on page ${activeSel.page} containing: "${snippet}" (look at it with look, page ${activeSel.page}, selection true).`
-        : `\nThe user currently has a boxed visual region selected on page ${activeSel.page} (look at it with look, page ${activeSel.page}, selection true).`;
+        : `\nThe user currently has a boxed visual region selected on page ${activeSel.page}${quoted} (look at it with look, page ${activeSel.page}, selection true).`;
+    } else if (carried) {
+      out += `\nThe passage quoted at the head of this message is selected on page ${activeSel.page}.`;
     } else if (snippet) {
       out += `\nThe user currently has this passage highlighted on page ${activeSel.page}: "${snippet}".`;
     }

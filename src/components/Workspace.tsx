@@ -1,4 +1,4 @@
-import { Suspense, useCallback, useEffect, useMemo, useState } from "react";
+import { Suspense, useCallback, useEffect, useMemo, useState, type Dispatch, type SetStateAction } from "react";
 import type { UIMessage } from "ai";
 import { useI18n } from "../i18n";
 import type { Workbench } from "../session/useWorkbench";
@@ -21,8 +21,10 @@ import { failedQuestionIn, marginReplyFor } from "../features/preview/margin-rep
 import type { RevealedCitation } from "../features/preview/CitationHighlight";
 import type { PdfRect } from "../lib/types";
 import type { ChatPanelHandle } from "../pages/ChatPanel";
+import { useDraftSeed } from "../hooks/useDraftSeed";
 import { useChecklistRelay } from "../hooks/useChecklistRelay";
 import type { SendOptions } from "../hooks/useChatSend";
+import { splitQuote, withQuote } from "../lib/quoted-draft";
 import type { LoadedDocument } from "../lib/types";
 
 /**
@@ -39,7 +41,7 @@ export interface WorkspaceProps {
   prefsRevision: number;
   overlays: ReturnType<typeof useWorkbenchOverlays>;
   composerDraft: string;
-  onComposerDraftChange: (draft: string) => void;
+  onComposerDraftChange: Dispatch<SetStateAction<string>>;
   panelTab: "chat" | "record";
   setPanelTab: (tab: "chat" | "record") => void;
   revealedFindingId: string | null;
@@ -47,7 +49,8 @@ export interface WorkspaceProps {
   selectedMarkId: string | null;
   setSelectedMarkId: (id: string | null) => void;
   revealedCitation: RevealedCitation | null;
-  askAboutSelection: (text: string) => void;
+  /** The caret into the ask box on show. */
+  focusAsk: () => void;
   jumpToDocumentPage: (page: number) => void;
   followCitation: (target: number, rects: PdfRect[] | null, notice?: string, secondPage?: RevealedCitation["secondPage"]) => void;
   bindChatRef: (handle: ChatPanelHandle | null) => void;
@@ -133,7 +136,7 @@ export function Workspace({
   selectedMarkId,
   setSelectedMarkId,
   revealedCitation,
-  askAboutSelection,
+  focusAsk,
   jumpToDocumentPage,
   followCitation,
   bindChatRef,
@@ -261,6 +264,30 @@ export function Workspace({
     [notesModule, marginPath, settledMessages, marginChecks],
   );
 
+  const askedQuote = useMemo(() => splitQuote(composerDraft).quote, [composerDraft]);
+  const seedComposer = useDraftSeed(composerDraft, onComposerDraftChange);
+  const askAboutSelection = useCallback(
+    (text: string) => {
+      const insert = text.trim();
+      if (!insert) return;
+      // A passage goes over the question, in place of the one before it (52.0); any other seed, into it.
+      const { quote } = splitQuote(insert);
+      if (quote) onComposerDraftChange((prev) => withQuote(quote, splitQuote(prev).rest));
+      else seedComposer(insert);
+      focusAsk();
+    },
+    [focusAsk, onComposerDraftChange, seedComposer],
+  );
+  // Words selected on the page, taken by the ask box itself (55.0): over the question in place of `inPlaceOf`
+  // only, and the caret stays where the reader put it.
+  const takePassage = useCallback(
+    (text: string, inPlaceOf: string | null) =>
+      onComposerDraftChange((prev) => {
+        const had = splitQuote(prev);
+        return had.quote === inPlaceOf ? withQuote(splitQuote(text).quote, had.rest) : prev;
+      }),
+    [onComposerDraftChange],
+  );
   const page = s.document.page;
   const marginStarter = useMemo(() => buildSmartStarters(doc, page, doc.totalPages, t)[0], [doc, page, t]);
   const marginReply = useMemo(() => {
@@ -384,6 +411,8 @@ export function Workspace({
                 prefsRevision={prefsRevision}
                 onOpenAiSettings={overlays.openSettings}
                 onAskAboutSelection={askAboutSelection}
+                onTakePassage={takePassage}
+                askedQuote={askedQuote}
                 selectedFindingId={revealedFindingId}
                 onSelectFinding={setRevealedFindingId}
                 selectedMarkId={selectedMarkId}

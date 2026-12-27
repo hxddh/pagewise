@@ -186,6 +186,8 @@ td > .cite:first-child::after
 .empty-state
 .empty-lead
 .quote-chip
+.quote-chip-body
+.quote-chip-cut
 .quote-chip-text
 .composer > .quote-chip
 .margin-ask-bar > .quote-chip
@@ -299,11 +301,12 @@ td > .cite:first-child::after
 .outline-catalog-summary:hover
 .outline-summary
 # 11-pdf-layers.css
-.search-highlight-layer, .citation-highlight-layer, .pdf-link-layer, .pdf-mark-layer, .pdf-annotation-layer, .pdf-finding-layer, .pdf-finding-margin
+.search-highlight-layer, .citation-highlight-layer, .pdf-asked-highlight-layer, .pdf-link-layer, .pdf-mark-layer, .pdf-annotation-layer, .pdf-finding-layer, .pdf-finding-margin
 .search-highlight
 .search-highlight-focus
 :root[data-page="dim"] .search-highlight
 :root[data-page="dim"] .search-highlight-focus
+.pdf-asked-highlight
 .citation-highlight
 :root[data-page="dim"] .citation-highlight
 @keyframes citation-decay

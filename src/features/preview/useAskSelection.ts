@@ -1,5 +1,4 @@
 import { useEffect, useState, type RefObject } from "react";
-import { capQuote } from "./region-quote";
 import { watchWordDrags } from "./word-drag";
 
 export interface PageSelectionSlice {
@@ -73,8 +72,7 @@ function piecesText(pieces: ReturnType<typeof textPieces>): string {
 
 function sliceTextForSlot(range: Range, slot: HTMLElement): string {
   try {
-    const raw = piecesText(textPieces(range, slot));
-    return capQuote(raw);
+    return piecesText(textPieces(range, slot));
   } catch {
     return "";
   }
@@ -177,7 +175,8 @@ export function useAskSelection<T extends HTMLElement>(
       const primary = pages[0];
       const quote = selectionText(text, pages);
       setSelection({
-        text: capQuote(quote),
+        // Whole (55.0): what goes with a question is cut there, what is copied is not.
+        text: quote,
         x: rect.left + rect.width / 2,
         y: rect.top,
         rect: { left: rect.left, top: rect.top, width: rect.width, height: rect.height },

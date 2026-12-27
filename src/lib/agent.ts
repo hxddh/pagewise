@@ -28,7 +28,8 @@ import {
   checkRunMessages,
   compactRunMessages,
   estimateMessagesTokens,
-  KEEP_RECENT_TOKENS,
+  estimateOtherTokens,
+  hasMeasuredScale,
   lookImageLabel,
   measuredTokenScale,
 } from "./compact-run-messages";
@@ -36,7 +37,8 @@ import { docCache } from "./doc-cache";
 import { getAgentScanCap } from "../document/index-queue";
 import { usesResponsesApi } from "../model/capabilities";
 import { answerAskedFor } from "../model/final-answer";
-import { ollamaContextWarning, runKeepRecentTokens, runTokenBudget } from "../model/context";
+import { estimateTokens } from "./token-estimate";
+import { FIXED_PROMPT_TOKENS, ollamaContextWarning, runKeepRecentTokens, runTokenBudget } from "../model/context";
 import { assistantCallOptions, assistantReasoning, clampEffort, promptCacheKeyFor, systemCacheOptions, type StepState } from "../model/policy";
 import { languageModel } from "../model/registry";
 import { ensureRole } from "../model/roles";
@@ -300,6 +302,9 @@ function isResumableOutlineProgress(step: unknown): boolean {
  */
 const CONTEXT_PRESSURE = 0.75;
 
+/** The words of the pages one step may read, of the room for results: headers, links and marks come with them. */
+const STEP_READ_SHARE = 0.9;
+
 /**
  * The step's compaction window: the run's keep, halved once the provider's
  * real count of the last step's input is past `CONTEXT_PRESSURE` of the window.
@@ -315,7 +320,8 @@ export function createDocAgent() {
   const sentEstimates = new Map<number, number>();
   let runContext = 0;
   let runMaxSteps = DEFAULT_MAX_AGENT_STEPS;
-  let runKeepTokens = KEEP_RECENT_TOKENS;
+  /** The instructions and tools, with a document or notes that ride in them, in estimated tokens. */
+  let runFixedTokens = FIXED_PROMPT_TOKENS;
   /** The run's assistant role and the reader's choices for it, set by `prepareCall`. */
   let runRole: ResolvedRole | null = null;
   let runBinding: AssistantBinding | null = null;
@@ -364,10 +370,23 @@ export function createDocAgent() {
       );
       const tokenScale = measuredTokenScale(samples);
       budget.tokenScale = tokenScale;
+      // Never counted at less than the estimate: some local servers report only what they had not cached.
+      const scale = Math.max(1, tokenScale);
+      const counted = samples.at(-1);
+      const keep = keepTokensFor(
+        runKeepRecentTokens(runContext, estimateOtherTokens(messages) * scale, {
+          fixedTokens: Math.max(runFixedTokens, counted ? counted.actual - counted.estimated * scale : 0),
+          measured: hasMeasuredScale(samples),
+        }),
+        lastStepInputTokens(),
+        runContext,
+      );
+      // What this step reads is kept whole however much it is, so it stops at the same room.
+      budget.stepMax = budget.used + keep * STEP_READ_SHARE;
       const compacted = compactRunMessages(
         messages as ReadonlyArray<{ role: string; content: unknown }> | undefined,
-        keepTokensFor(runKeepTokens, lastStepInputTokens(), runContext),
-        { tokenScale },
+        keep,
+        { tokenScale: scale },
       ) as typeof messages;
       // What `look` rendered for a model that sees: the image rides in the turn after
       // the call, where chat APIs take images (tools/look.ts). Carried for the rest of the run.
@@ -433,6 +452,7 @@ export function createDocAgent() {
       clearLookImages();
       sentEstimates.clear();
       budget.tokenScale = undefined;
+      budget.stepMax = undefined;
 
       // The reader's assistant, with what it can do fetched fresh — for Ollama, the window
       // it really runs the model in, before anything is sized to it (39.0).
@@ -454,7 +474,6 @@ export function createDocAgent() {
         role.connection.kind === "ollama" ? ollamaContextWarning(role.model, role.capabilities.contextTokens) : null;
       noteRunWarnings(contextNote ? [contextNote] : []);
       runMaxSteps = resolveRunMaxSteps(viewCtx?.totalPages ?? 0);
-      runKeepTokens = runKeepRecentTokens(role.capabilities.contextTokens);
       runContext = role.capabilities.contextTokens;
       setLookImagesInToolResults(usesResponsesApi(role.connection, role.model));
       budget.max = runTokenBudget(role.capabilities.contextTokens);
@@ -475,7 +494,11 @@ export function createDocAgent() {
       const resumes = (rest.prompt as ReadonlyArray<{ role: string }> | undefined)?.at?.(-1)?.role === "tool";
       runInitialEvidenceAttached = viewingPageAttached || !!region || resumes;
       let viewHint = viewCtx
-        ? buildViewContextInstructions(viewCtx, { regionAttached: !!region, viewingPageAttached })
+        ? buildViewContextInstructions(viewCtx, {
+            regionAttached: !!region,
+            viewingPageAttached,
+            maxSelectionChars: Math.min(4_000, Math.floor(role.capabilities.contextTokens / 10)),
+          })
         : "";
       viewHint += buildDocumentMapInstructions(runtime.activeDocPath, viewCtx?.viewingPage ?? 0);
       viewHint += buildRecordInstructions(runtime.activeDocPath, viewCtx?.userText, viewCtx?.viewingPage);
@@ -487,6 +510,7 @@ export function createDocAgent() {
         viewHint += opening.text;
       }
       budget.used += opening.tokens;
+      runFixedTokens = FIXED_PROMPT_TOKENS + estimateTokens(readerNotes) + (opening.whole ? opening.tokens : 0);
       noteOpeningPages(opening.pages);
       // Paid for as a `look` would be: the run's budget sees the image either way.
       if (region) budget.used += LOOK_IMAGE_TOKENS;

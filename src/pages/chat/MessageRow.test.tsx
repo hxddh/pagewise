@@ -119,6 +119,19 @@ describe("MessageRow", () => {
     await vi.waitFor(() => expect(view.container.querySelector("textarea")).toBeNull());
   });
 
+  it("edits the question under its passage, which can be taken off (55.0)", async () => {
+    const onEdit = vi.fn(async () => true);
+    const asked = { ...question, parts: [{ type: "text", text: "> the clause\n\nwhat about risk?" }] } as typeof question;
+    const view = render(<MessageRow {...base} message={asked} onEdit={onEdit} />);
+    fireEvent.click(view.getByText("agent.editMessage"));
+    const textarea = view.container.querySelector("textarea")!;
+    expect(textarea.value).toBe("what about risk?");
+    expect(view.container.querySelector(".quote-chip-text")!.textContent).toBe("the clause");
+    fireEvent.change(textarea, { target: { value: "and cost?" } });
+    fireEvent.submit(view.container.querySelector("form")!);
+    await vi.waitFor(() => expect(onEdit).toHaveBeenCalledWith("u1", "> the clause\n\nand cost?"));
+  });
+
   it("shows the provider's own error when the resend fails", async () => {
     const view = render(
       <MessageRow

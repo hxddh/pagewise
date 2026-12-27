@@ -246,6 +246,25 @@ describe("stream and body fixes", () => {
       expect((seen[2]!.body.messages as Array<Record<string, unknown>>)[1]).not.toHaveProperty("reasoning_details");
     });
 
+    it("marks the question before this one for Claude, within the four marks it takes", async () => {
+      serve();
+      const messages = [
+        { role: "user", content: "q1" },
+        { role: "assistant", content: "a1" },
+        { role: "user", content: "q2" },
+        { role: "assistant", content: "a2" },
+        ...turn,
+      ];
+      const marked = async (model: string) => {
+        await generateText({ model: languageModel({ connection: openrouter, model }), instructions: "sys", messages: messages as never });
+        const sent = seen.at(-1)!.body.messages as unknown[];
+        return sent.flatMap((m, i) => (JSON.stringify(m).includes("cache_control") ? [i] : []));
+      };
+      // The instructions, the question before (after q1 and a1), and the newest message.
+      expect(await marked("anthropic/claude-x")).toEqual([0, 3, 7]);
+      expect(await marked("qwen/qwen3.7-plus")).toEqual([0, 7]);
+    });
+
     it("marks what Alibaba is to cache, and sends the level as documented", async () => {
       serve();
       await generateText({ model: languageModel({ connection: openrouter, model: "qwen/qwen3.7-plus" }), instructions: "sys", prompt: "q", reasoning: "low" });

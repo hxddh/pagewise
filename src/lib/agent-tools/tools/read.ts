@@ -200,7 +200,7 @@ export function createReadTool(
             pages: R.compressPageRanges(wanted.slice(from)),
             ...(at > 0 ? { offset: at } : {}),
           });
-          if (budget.used >= budget.max || chars >= effectiveMaxChars) {
+          if (budget.used >= R.readCeiling(budget) || chars >= effectiveMaxChars) {
             next = rest(i);
             break;
           }

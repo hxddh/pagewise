@@ -1,15 +1,5 @@
 import type { RegionText } from "../../lib/types";
 
-/** Cap a quote so a large selection cannot flood the composer. */
-export const MAX_QUOTE = 500;
-
-/** Cut at `max` UTF-16 units without splitting a surrogate pair (`𝑥` from a TeX PDF), v31.4. */
-export function capQuote(text: string, max = MAX_QUOTE): string {
-  if (text.length <= max) return text;
-  const cut = /[\ud800-\udbff]/.test(text[max - 1] ?? "") ? max - 1 : max;
-  return `${text.slice(0, cut)}…`;
-}
-
 /**
  * The math reader's signature on prose, as the extractor judges it (`reads_as_glued_prose`): two consecutive
  * words of the region's text glued in the LaTeX (`$However,thesesystems…n^a…$`, v31.4) — a formula keeps its

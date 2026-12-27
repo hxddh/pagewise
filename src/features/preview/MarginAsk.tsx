@@ -144,7 +144,7 @@ export function MarginAsk({ ask, path, totalPages, onJump, onOpenAiSettings, onR
             </Button>
           )}
           {ask.onDismissError && (
-            <Button variant="ghost" size="sm" icon aria-label={t("agent.dismissError")} onClick={ask.onDismissError}>
+            <Button variant="ghost" size="sm" icon aria-label={t("common.dismiss")} onClick={ask.onDismissError}>
               ×
             </Button>
           )}
@@ -221,8 +221,8 @@ export function MarginAsk({ ask, path, totalPages, onJump, onOpenAiSettings, onR
           onChange={(e) => onDraftChange(withQuote(quote, e.target.value))}
           onKeyDown={(e) => {
             if (isImeComposing(e)) return;
-            // Deleting back past the question's first letter takes the passage away too.
-            if (e.key === "Backspace" && quote && !rest) return onDraftChange("");
+            // Deleting back past the question's first letter takes the passage away too, and so does Escape before it.
+            if ((e.key === "Backspace" || e.key === "Escape") && quote && !rest) return onDraftChange("");
             if (e.key === "Escape" && !rest && !ask.busy && ask.onDismissReply) return ask.onDismissReply();
             if (e.key === "Enter" && !e.shiftKey) {
               e.preventDefault();

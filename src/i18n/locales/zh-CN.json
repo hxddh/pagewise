@@ -205,7 +205,6 @@
     "activitySectionMapProgress": "正在概括各节 {{done}}/{{total}}…",
     "activitySearch": "正在搜索文档…",
     "activityWorking": "处理中…",
-    "activityThinking": "思考中…",
     "toolReadPage": "已读取第 {{page}} 页",
     "toolReadRange": "已读取第 {{start}}–{{end}} 页",
     "toolSearch": "已搜索“{{query}}”",
@@ -238,7 +237,7 @@
     "editFailed": "改过的问题没有得到回答，原来的回答已保留。",
     "toolFailed": "失败",
     "retry": "重试",
-    "dismissError": "关闭",
+    "quoteCut": "前 {{shown}} 字，共 {{total}} 字",
     "pagesRead": "读过",
     "pagesReadMore": "+{{count}} 页",
     "unscannedPages": "本文档有 1 页尚无文字，搜索和读取都够不到它。",
@@ -739,6 +738,7 @@
       "noQuote": "{{count}} 句无引文",
       "unchecked": "{{count}} 句未核对"
     },
+    "tallyUnread": "{{count}} 句未复读",
     "tallyChecking": "{{count}} 句正在核对",
     "popover": {
       "label": "这条引文为什么被标出",

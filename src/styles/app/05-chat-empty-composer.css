@@ -33,9 +33,17 @@
   line-height: 1.5;
 }
 
-.quote-chip-text {
+.quote-chip-body {
   flex: 1;
   min-width: 0;
+}
+
+.quote-chip-cut {
+  color: var(--text-muted);
+  font-size: var(--text-xs);
+}
+
+.quote-chip-text {
   display: -webkit-box;
   -webkit-line-clamp: 2;
   -webkit-box-orient: vertical;

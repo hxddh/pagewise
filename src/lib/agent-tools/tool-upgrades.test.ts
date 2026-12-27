@@ -261,6 +261,20 @@ describe("the read budget counts at the measured token scale (42.x)", () => {
   });
 });
 
+describe("a step's own room (55.0)", () => {
+  it("stops the step's reads where the window does, and says where to go on; the next step goes on", async () => {
+    load(Array.from({ length: 6 }, (_, i) => ({ page: i + 1, text: `page ${i + 1} `.padEnd(4_000, "word ") })));
+    const budget = newReadBudget();
+    budget.stepMax = 2_200;
+    const read = (pages: string) => finalToolOutput((createDocumentTools(budget) as unknown as Record<string, Tool>).read!.execute({ pages }, options)) as Promise<{ pages: Array<{ text?: string }>; next?: { pages: string } }>;
+    const first = await read("1-6");
+    expect(budget.used).toBeLessThanOrEqual(2_200);
+    expect(first.next?.pages).toMatch(/^3-6$/);
+    budget.stepMax = budget.used + 5_000;
+    expect((await read("3-6")).pages.filter((p) => p.text)).toHaveLength(4);
+  });
+});
+
 describe("a table over a page break (47.0)", () => {
   const P11 = "Segment results\n| Region | 2023 | 2024 |\n| --- | --- | --- |\n| North | 120 | 131 |\n| South | 98 | 104 |";
   const P12 = "| East | 77 | 81 |\n| West | 65 | 70 |\n\nThe figures exclude discontinued operations.".padEnd(120, " ");
