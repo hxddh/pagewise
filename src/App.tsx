@@ -12,20 +12,16 @@ import { isTauriRuntime } from "./lib/runtime";
 import { DropOverlay } from "./components/DropOverlay";
 import { LoadingOverlay } from "./components/LoadingOverlay";
 import { ToastViewport } from "./components/ToastViewport";
-import { Button } from "./components/ui/Button";
-import { Input } from "./components/ui/Field";
-import { Modal } from "./components/ui/Modal";
 import { WelcomeView } from "./components/WelcomeView";
 import { FileErrorBanner } from "./components/FileErrorBanner";
-import { ConfirmDialog } from "./components/overlays/ConfirmDialog";
-import { LinkConfirm } from "./components/overlays/LinkConfirm";
 import type { ExportAvailability, ExportChoice } from "./components/ExportDialog";
 import { useAppCommands } from "./hooks/useAppCommands";
+import { afterFirstPaint } from "./lib/after-first-paint";
 import { printDocument } from "./lib/print-document";
 import { useWorkbenchOverlays } from "./hooks/useWorkbenchOverlays";
 import { useWorkbenchPrefs } from "./hooks/useWorkbenchPrefs";
 import { openableRecentFiles } from "./lib/recent-files";
-import { warmPanels, Workspace } from "./lazy-panels";
+import { AppDialogs, warmPanels, Workspace } from "./lazy-panels";
 import { warmPdfJs } from "./lib/pdf-loader";
 import { documentRuntime } from "./session/runtime";
 import { subscribeReclaimedSteer } from "./lib/agent-steering";
@@ -116,7 +112,8 @@ function AppContent() {
   // record holds. Both live here since 19.0: the tabs are in the workspace
   // header, and the badge beside them is drawn from the same subscription.
   const [panelTab, setPanelTab] = useState<"chat" | "record">("chat");
-  const [passwordDraft, setPasswordDraft] = useState("");
+
+  const [firstScreenDrawn, setFirstScreenDrawn] = useState(false);
 
   const doc = s.document.doc;
   // Taken off `s.assistant` once: a callback calling `s.assistant.setOpen(…)`
@@ -139,13 +136,10 @@ function AppContent() {
   useEffect(() => {
     warmPdfJs();
     warmPanels();
+    afterFirstPaint(() => setFirstScreenDrawn(true));
   }, []);
 
   useEffect(() => syncWindowTitle(doc?.name ?? null), [doc?.name]);
-
-  useEffect(() => {
-    setPasswordDraft("");
-  }, [s.document.passwordPrompt.path]);
 
   useEffect(
     () =>
@@ -245,7 +239,6 @@ function AppContent() {
   const [settingsEverOpened, setSettingsEverOpened] = useState(false);
   const [focusComposerNonce, setFocusComposerNonce] = useState(0);
   const [marginFocusNonce, setMarginFocusNonce] = useState(0);
-  const passwordInputRef = useRef<HTMLInputElement | null>(null);
 
   useEffect(() => {
     if (overlays.libraryOpen) setLibraryEverOpened(true);
@@ -504,62 +497,6 @@ function AppContent() {
           />
         </Suspense>
       )}
-      <Modal
-        open={s.document.passwordPrompt.path !== null}
-        onClose={s.document.passwordPrompt.cancel}
-        overlayClassName="palette-root"
-        className="palette-panel export-panel"
-        tone="elevated"
-        ariaLabel={t("errors.pdfUnlockAction")}
-        initialFocus={passwordInputRef}
-      >
-        <form
-          className="password-unlock-form"
-          onSubmit={(e) => {
-            e.preventDefault();
-            if (!passwordDraft) return;
-            void s.document.passwordPrompt.unlock(passwordDraft);
-          }}
-        >
-          <p className="password-unlock-prompt">
-            <strong>{s.document.passwordPrompt.path?.split(/[\\/]/).pop()}</strong>
-            <br />
-            {t("errors.pdfPasswordPrompt")}
-          </p>
-          <Input
-            ref={passwordInputRef}
-            type="password"
-            size="md"
-            value={passwordDraft}
-            placeholder={t("errors.pdfPasswordPlaceholder")}
-            aria-label={t("errors.pdfPasswordPlaceholder")}
-            onChange={(e) => setPasswordDraft(e.target.value)}
-          />
-          {s.document.passwordPrompt.wrongPassword && (
-            <p className="password-unlock-error" role="alert">
-              {t("errors.pdfPasswordWrong")}
-            </p>
-          )}
-          <div className="confirm-bar-actions">
-            <Button
-              type="button"
-              variant="ghost"
-              size="md"
-              onClick={s.document.passwordPrompt.cancel}
-            >
-              {t("common.cancel")}
-            </Button>
-            <Button
-              type="submit"
-              variant="primary"
-              size="md"
-              disabled={!passwordDraft || s.document.passwordPrompt.submitting}
-            >
-              {t("errors.pdfUnlockAction")}
-            </Button>
-          </div>
-        </form>
-      </Modal>
       <DropOverlay visible={s.document.dragging} />
       <LoadingOverlay
         visible={loading}
@@ -573,50 +510,50 @@ function AppContent() {
       )}
       <ToastViewport />
 
-      <LinkConfirm />
-
-      <ConfirmDialog
-        open={overlays.clearConfirmOpen}
-        danger
-        message={t("agent.clearConfirm")}
-        confirmLabel={t("agent.clear")}
-        onConfirm={() => {
-          void s.assistant.clearChat();
-          overlays.closeClearConfirm();
-        }}
-        onCancel={overlays.closeClearConfirm}
-      />
-
-      <ConfirmDialog
-        open={s.closeUnsaved.asking}
-        danger
-        message={t("toast.closeUnsaved")}
-        confirmLabel={t("common.close")}
-        onConfirm={s.closeUnsaved.close}
-        onCancel={s.closeUnsaved.stay}
-      />
-
-      <ConfirmDialog
-        open={scanAllPrompt !== null}
-        message={
-          visionCallsSoFar > 0
-            ? `${t(scanAllKey, { count: scanAllPrompt ?? 0 })} ${t(
-                "preview.scanAllUsed",
-                { used: visionCallsSoFar },
-              )}`
-            : t(scanAllKey, { count: scanAllPrompt ?? 0 })
-        }
-        confirmLabel={t("preview.scanAllAction")}
-        onConfirm={() => {
-          const rt = documentRuntime();
-          if (doc && rt) {
-            const started = rt.indexWholeDocument(doc.path);
-            if (started > 0) showToast(t("toast.scanAllStarted", { count: started }), "default");
-          }
-          setScanAllPrompt(null);
-        }}
-        onCancel={() => setScanAllPrompt(null)}
-      />
+      {firstScreenDrawn && (
+        <Suspense fallback={null}>
+          <AppDialogs
+            password={s.document.passwordPrompt}
+            questions={{
+              clear: {
+                open: overlays.clearConfirmOpen,
+                danger: true,
+                message: t("agent.clearConfirm"),
+                confirmLabel: t("agent.clear"),
+                onConfirm: () => {
+                  void s.assistant.clearChat();
+                  overlays.closeClearConfirm();
+                },
+                onCancel: overlays.closeClearConfirm,
+              },
+              unsaved: {
+                open: s.closeUnsaved.asking,
+                danger: true,
+                message: t("toast.closeUnsaved"),
+                confirmLabel: t("common.close"),
+                onConfirm: s.closeUnsaved.close,
+                onCancel: s.closeUnsaved.stay,
+              },
+              scanAll: {
+                open: scanAllPrompt !== null,
+                message:
+                  t(scanAllKey, { count: scanAllPrompt ?? 0 }) +
+                  (visionCallsSoFar > 0 ? ` ${t("preview.scanAllUsed", { used: visionCallsSoFar })}` : ""),
+                confirmLabel: t("preview.scanAllAction"),
+                onConfirm: () => {
+                  const rt = documentRuntime();
+                  if (doc && rt) {
+                    const started = rt.indexWholeDocument(doc.path);
+                    if (started > 0) showToast(t("toast.scanAllStarted", { count: started }), "default");
+                  }
+                  setScanAllPrompt(null);
+                },
+                onCancel: () => setScanAllPrompt(null),
+              },
+            }}
+          />
+        </Suspense>
+      )}
 
       {(overlays.libraryOpen || libraryEverOpened) && (
         <Suspense fallback={null}>
