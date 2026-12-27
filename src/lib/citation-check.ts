@@ -942,6 +942,40 @@ export function comparedText(
   return `${check.passage}${siblingText(path, siblings, lookup)}`;
 }
 
+type Verdict = { reasons: string[]; open: string[] };
+
+/** What was found for a sentence, by the check it was held to: gone with the check (55.0). */
+const verdicts = new WeakMap<CitationCheck, Map<string, Verdict>>();
+
+/**
+ * A sentence held to one of its check's passages, once: the chip, the strip above the answer, its footer
+ * and the margin each ask, and a conversation of forty answers froze the window for a second as it opened.
+ */
+function verdictOf(
+  check: CitationCheck,
+  cand: Pick<NonNullable<CitationCheck["candidates"]>[number], "passage" | "skipped" | "tableSlice">,
+  claim: string,
+  quote: string | null | undefined,
+  siblingNumericContext: string,
+): Verdict {
+  let known = verdicts.get(check);
+  if (!known) verdicts.set(check, (known = new Map()));
+  const key = [claim, quote ?? "", siblingNumericContext, check.candidates?.indexOf(cand as never) ?? -1].join("\0");
+  let verdict = known.get(key);
+  if (!verdict) {
+    const reasons = evaluateClaimAgainstPassage(claim, cand.passage, quote, {
+      skipped: cand.skipped,
+      tableSlice: cand.tableSlice,
+      struckOnly: check.struckOnly,
+      struckWords: check.struckWords,
+      siblingNumericContext,
+    });
+    const open = reasons.length > 0 ? [] : judgeFigures(claim, `${cand.passage}${siblingNumericContext}`).unsettled.map((q) => q.text);
+    known.set(key, (verdict = { reasons, open }));
+  }
+  return verdict;
+}
+
 /**
  * A located check, read against the sentence it supports: `mismatch` when the
  * sentence states a number the passage around the quote does not (15.0), when
@@ -984,16 +1018,9 @@ export function withClaim(
 
   let firstReasons: string[] | null = null;
   for (const cand of candidates) {
-    const reasons = evaluateClaimAgainstPassage(claim, cand.passage, quote, {
-      skipped: cand.skipped,
-      tableSlice: cand.tableSlice,
-      struckOnly: check.struckOnly,
-      struckWords: check.struckWords,
-      siblingNumericContext,
-    });
+    const { reasons, open } = verdictOf(check, cand, claim, quote, siblingNumericContext);
     if (reasons.length === 0 && wrong) return { ...check, status: "mismatch", unstated: [] };
     if (reasons.length === 0) {
-      const open = judgeFigures(claim, `${cand.passage}${siblingNumericContext}`).unsettled.map((q) => q.text);
       return cand.passage === check.passage && cand.rects === check.rects
         ? open.length > 0
           ? { ...check, unsettled: open }

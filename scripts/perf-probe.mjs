@@ -145,6 +145,8 @@ const BUDGETS = {
   // Time lost past 50 ms, summed, over a page turned and over twelve letters typed beside 12 answers
   // with 96 citations (54.0). Measured 0 and 0; 3,202 and 19,063 while each one checked them all again.
   citedchatBlockedMs: 200,
+  // The same conversation as its document opens (55.0). Measured 429; 2,291 while every part of an answer checked it.
+  citedchatOpenBlockedMs: 1000,
   largeFileFirstRasterMs: 1200,
   // 46.0: a 200 MB scan is read by range. Measured 502–592 ms to the first
   // page locally (941–1,095 read whole), 15–16 MB of heap (215 read whole) and
@@ -1033,16 +1035,18 @@ async function scenarioCitedChat(browser, ctx) {
     runsByPage,
     files: { "pagewise-v3-chats.json": { [ctx.doc.path ?? "/perf/citedchat.pdf"]: history } },
   });
+  await page.evaluate(() => (window.__perf.long.length = 0));
   await page.getByRole("button", { name: /open document/i }).first().click();
   await page.waitForFunction(() => document.querySelectorAll(".message").length >= 24, null, { timeout: 60_000, polling: 32 });
   await page.waitForTimeout(2500);
+  const openBlockedMs = await page.evaluate(() => Math.round(window.__perf.long.reduce((sum, ms) => sum + Math.max(0, ms - 50), 0)));
   const blocked = async (act) => {
     await page.evaluate(() => (window.__perf.long.length = 0));
     await act();
     await page.waitForTimeout(1500);
     return page.evaluate(() => Math.round(window.__perf.long.reduce((sum, ms) => sum + Math.max(0, ms - 50), 0)));
   };
-  const out = { citations: await page.evaluate(() => document.querySelectorAll(".message .cite").length) };
+  const out = { citations: await page.evaluate(() => document.querySelectorAll(".message .cite").length), openBlockedMs };
   out.pageTurnBlockedMs = await blocked(() => page.getByRole("button", { name: /next page/i }).first().click());
   await page.getByRole("textbox", { name: /ask about this document/i }).click();
   out.typingBlockedMs = await blocked(() => page.keyboard.type("And the last", { delay: 60 }));
@@ -1412,6 +1416,7 @@ async function main() {
   // read it against 40,000.
   const citedchat = results.stages.citedchat ?? {};
   check("citedchat.citations", 96 - (citedchat.citations ?? 0), 0, "short of 96");
+  check("citedchat.openBlocked", citedchat.openBlockedMs, BUDGETS.citedchatOpenBlockedMs);
   check("citedchat.pageTurnBlocked", citedchat.pageTurnBlockedMs, BUDGETS.citedchatBlockedMs);
   check("citedchat.typingBlocked", citedchat.typingBlockedMs, BUDGETS.citedchatBlockedMs);
   check("longchat.requestBytes", longchat.requestBytes, BUDGETS.longchatRequestBytesMax, "B");

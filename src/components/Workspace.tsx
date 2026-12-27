@@ -12,6 +12,7 @@ import { lazyModule, useLazyModule } from "../hooks/useLazyModule";
 import { ChatPanel, PreviewPane } from "../lazy-panels";
 import { extractCitations, type Citation } from "../lib/citations";
 import { visibleText } from "../lib/conversation-search";
+import { usePageShown } from "../lib/first-view";
 import { useCitationChecks } from "../hooks/useCitationChecks";
 import { SearchScopeProvider } from "./SearchScope";
 import { WorkspaceChromeProvider } from "./WorkspaceHeader";
@@ -150,6 +151,7 @@ export function Workspace({
   const agentBusy = agent.run.busy;
   const loading = s.document.phase === "switching";
   const assistantOpen = s.assistant.open;
+  const pageShown = usePageShown();
 
   // A checklist's later parts (47.0). Here, not in ChatPanel: the panel is
   // unmounted while it is closed, and a part that ends then must still relay.
@@ -419,7 +421,8 @@ export function Workspace({
               <Suspense fallback={<PanelFallback />}>
                 {/* Mounted only while the column shows (v34): closed, the margin asks through
                     the session's own send, and a hidden panel no longer re-renders per token. */}
-                {assistantOpen && (
+                {assistantOpen && !pageShown && <PanelFallback />}
+                {assistantOpen && pageShown && (
                   <ChatPanel
                     ref={bindChatRef}
                     doc={doc}
