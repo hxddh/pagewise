@@ -1,10 +1,9 @@
 import { docCache } from "../../lib/doc-cache";
 import { extractRegion, getPageGeometry, type PageGeometry } from "../../lib/pdf";
 import type { PdfRect } from "../../lib/types";
+import { cutQuote } from "../../lib/quote-cut";
 import type { PageSelectionSlice } from "./useAskSelection";
-import { capQuote, structuredQuote } from "./region-quote";
-
-export { MAX_QUOTE } from "./region-quote";
+import { structuredQuote } from "./region-quote";
 
 export interface ClientRect {
   left: number;
@@ -53,8 +52,6 @@ export function clientRectToPageRect(
     height: top - bottom,
   };
 }
-
-const truncate = (text: string) => capQuote(text);
 
 /**
  * Prefer the structured text under a selection over the text layer's own.
@@ -143,7 +140,11 @@ async function resolveSelection(
   }
 }
 
-/** The selection as a quote for the composer: capped, so a large selection cannot flood it. */
+/** The assistant's window, or undefined where there is none yet. */
+const assistantWindow = () =>
+  import("../../model/roles").then((m) => m.resolveRole("assistant")?.capabilities.contextTokens).catch(() => undefined);
+
+/** The selection as a quote for the composer: as much as the model it goes to has room for, and saying so when cut. */
 export async function selectionQuote(
   path: string,
   page: number,
@@ -152,7 +153,11 @@ export async function selectionQuote(
   pageBox: ClientRect | null,
   pages?: PageSelectionSlice[],
 ): Promise<string> {
-  return truncate((await resolveSelection(path, page, domText, selection, pageBox, pages)).text);
+  const [{ text }, contextTokens] = await Promise.all([
+    resolveSelection(path, page, domText, selection, pageBox, pages),
+    assistantWindow(),
+  ]);
+  return cutQuote(text, contextTokens);
 }
 
 /**

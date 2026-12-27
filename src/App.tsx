@@ -3,7 +3,6 @@ import { ToastProvider, useToast } from "./hooks/useToast";
 import { subscribeStoreProblem, subscribeStoreUnreadable, subscribeWriteHealth } from "./lib/store-health";
 import { BACKED_UP_STORES, restoreStoreFile } from "./lib/atomic-store";
 import { PREFERENCES_FILE } from "./lib/preferences";
-import { splitQuote, withQuote } from "./lib/quoted-draft";
 import { useWorkbench } from "./session/useWorkbench";
 import { useI18n } from "./i18n";
 import { canInstallInPlace, getRelease, markReleaseOffered, releaseToOffer } from "./lib/update-check";
@@ -31,7 +30,6 @@ import { documentRuntime } from "./session/runtime";
 import { subscribeReclaimedSteer } from "./lib/agent-steering";
 import { focusReader, previewJumpToPage, registerRevealAction } from "./lib/preview-actions";
 import { isOverlayOpen, isTypingTarget } from "./lib/shortcut-guards";
-import { useDraftSeed } from "./hooks/useDraftSeed";
 import { useChatSend, type SendOptions } from "./hooks/useChatSend";
 import { useNativeMenu } from "./hooks/useNativeMenu";
 import { useMenuLabels } from "./hooks/useMenuLabels";
@@ -317,23 +315,13 @@ function AppContent() {
     registerRevealAction((page, rects, secondPage) => revealCitation(page, rects, undefined, secondPage));
     return () => registerRevealAction(null);
   }, [revealCitation]);
-  const seedComposer = useDraftSeed(composerDraft, setComposerDraft);
-  const askAboutSelection = useCallback(
-    (text: string) => {
-      const insert = text.trim();
-      if (!insert) return;
-      // A passage goes over the question, in place of the one before it (52.0); any other seed, into it.
-      const { quote } = splitQuote(insert);
-      if (quote) setComposerDraft((prev) => withQuote(quote, splitQuote(prev).rest));
-      else seedComposer(insert);
-      if (s.assistant.open) {
-        setFocusComposerNonce((n) => n + 1);
-      } else {
-        setMarginFocusNonce((n) => n + 1);
-      }
-    },
-    [s.assistant.open, seedComposer],
-  );
+  const focusAsk = useCallback(() => {
+    if (s.assistant.open) {
+      setFocusComposerNonce((n) => n + 1);
+    } else {
+      setMarginFocusNonce((n) => n + 1);
+    }
+  }, [s.assistant.open]);
 
   useEffect(() => {
     if (focusComposerNonce === 0) return;
@@ -689,7 +677,7 @@ function AppContent() {
               selectedMarkId={selectedMarkId}
               setSelectedMarkId={setSelectedMarkId}
               revealedCitation={revealedCitation}
-              askAboutSelection={askAboutSelection}
+              focusAsk={focusAsk}
               jumpToDocumentPage={jumpToDocumentPage}
               followCitation={followCitation}
               bindChatRef={bindChatRef}

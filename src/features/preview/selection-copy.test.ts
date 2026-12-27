@@ -13,7 +13,8 @@ vi.mock("../../lib/pdf", () => ({
   extractRegion: vi.fn(async () => pdf.regions.shift() ?? { text: "", table: null, latex: null }),
 }));
 
-import { MAX_QUOTE, selectionCopyText, selectionQuote } from "./selection-quote";
+import { MAX_QUOTE, splitCut } from "../../lib/quote-cut";
+import { selectionCopyText, selectionQuote } from "./selection-quote";
 
 const box = { left: 0, top: 0, width: 600, height: 800 };
 const sel = { left: 60, top: 80, width: 400, height: 300 };
@@ -22,7 +23,7 @@ const sel = { left: 60, top: 80, width: 400, height: 300 };
 const TABLE = [
   "| Segment | 2023 | 2024 |",
   "| --- | --- | --- |",
-  ...Array.from({ length: 40 }, (_, i) => `| Region ${i + 1} | ${1000 + i} | ${1100 + i} |`),
+  ...Array.from({ length: 200 }, (_, i) => `| Region ${i + 1} | ${1000 + i} | ${1100 + i} |`),
 ].join("\n");
 
 beforeEach(() => {
@@ -40,8 +41,12 @@ describe("copying a selection (47.0)", () => {
   it("still caps the composer's quote of the same table", async () => {
     pdf.regions = [{ text: "", table: TABLE }];
     const quote = await selectionQuote("/p.pdf", 1, "dom", sel, box);
-    expect(quote.length).toBe(MAX_QUOTE + 1);
-    expect(quote.endsWith("…")).toBe(true);
+    const { text, cut } = splitCut(quote);
+    expect(text.length).toBeLessThanOrEqual(MAX_QUOTE + 1);
+    expect(text.length).toBeGreaterThan(MAX_QUOTE - 100);
+    // Between two rows, not through one, and it says so (55.0).
+    expect(text).toMatch(/\|…$/);
+    expect(cut).toEqual({ shown: text.length - 1, total: TABLE.length });
   });
 
   it("copies a formula as LaTeX, and prose as the words selected, uncut", async () => {

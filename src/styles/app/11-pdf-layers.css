@@ -10,6 +10,7 @@
 /* Search hit markers. Sized as fractions of the page, so they follow zoom. */
 .search-highlight-layer,
 .citation-highlight-layer,
+.pdf-asked-highlight-layer,
 .pdf-link-layer,
 .pdf-mark-layer,
 .pdf-annotation-layer,
@@ -41,6 +42,12 @@
 
 :root[data-page="dim"] .search-highlight-focus {
   background: color-mix(in srgb, var(--accent) 38%, transparent);
+}
+
+/* The passage being asked about, in the selection's own tint: it is the same selection, kept. */
+.pdf-asked-highlight {
+  position: absolute;
+  background: color-mix(in srgb, var(--accent) 40%, transparent);
 }
 
 .citation-highlight {

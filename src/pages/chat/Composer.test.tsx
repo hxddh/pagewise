@@ -108,4 +108,12 @@ describe("a quoted passage waits for the question (53.0)", () => {
     expect(onSend).not.toHaveBeenCalled();
     expect(running.onSend).not.toHaveBeenCalled();
   });
+
+  it("Escape takes it off, and a passage that was cut says how much of it goes along (55.0)", () => {
+    const { view, textarea, onDraftChange } = setup({ draft: "> Title passes…\n> [Cut here: the first 13 of 90 characters selected.]\n\n" });
+    expect(view.container.querySelector(".quote-chip-text")!.textContent).toBe("Title passes…");
+    expect(view.container.querySelector(".quote-chip-cut")!.textContent).toBe("agent.quoteCut");
+    fireEvent.keyDown(textarea, { key: "Escape" });
+    expect(onDraftChange).toHaveBeenCalledWith("");
+  });
 });

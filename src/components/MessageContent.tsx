@@ -497,10 +497,14 @@ function MessageContentInner({
           </p>
         );
       }
+      const { quote, rest } = splitQuote(said);
       return (
-        <p key={index} className="message-steer">
-          <span className="message-steer-label">{t("agent.steerSaid")}</span> {said}
-        </p>
+        <Fragment key={index}>
+          {quote && <QuoteChip text={quote} />}
+          <p className="message-steer">
+            <span className="message-steer-label">{t("agent.steerSaid")}</span> {rest}
+          </p>
+        </Fragment>
       );
     }
 
@@ -508,7 +512,7 @@ function MessageContentInner({
       if (!part.text?.trim()) return null;
       return (
         <details key={index} className="reasoning-block" open={live || undefined}>
-          <summary>{live ? t("agent.activityThinking") : t("agent.reasoningSummary")}</summary>
+          <summary>{live ? t("agent.thinking") : t("agent.reasoningSummary")}</summary>
           <pre>{part.text}</pre>
         </details>
       );

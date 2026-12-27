@@ -205,7 +205,6 @@
     "activitySectionMapProgress": "Summarising sections {{done}}/{{total}}…",
     "activitySearch": "Searching document…",
     "activityWorking": "Working…",
-    "activityThinking": "Thinking…",
     "toolReadPage": "Read page {{page}}",
     "toolReadRange": "Read pages {{start}}–{{end}}",
     "toolSearch": "Searched “{{query}}”",
@@ -238,7 +237,7 @@
     "editFailed": "The edited question was not answered. The earlier answer is kept.",
     "toolFailed": "failed",
     "retry": "Retry",
-    "dismissError": "Dismiss",
+    "quoteCut": "First {{shown}} of {{total}} characters",
     "pagesRead": "Pages read",
     "pagesReadMore": "+{{count}} more",
     "unscannedPages": "1 page in this document has no text yet, so search and reading can't reach it.",
@@ -739,6 +738,7 @@
       "noQuote": "{{count}} no quote",
       "unchecked": "{{count}} not checked"
     },
+    "tallyUnread": "{{count}} not re-read",
     "tallyChecking": "{{count}} checking",
     "popover": {
       "label": "Why this citation is flagged",

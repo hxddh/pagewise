@@ -70,14 +70,14 @@ describe("extractor markup leaking into quotes", () => {
 const LONE_SURROGATE = /[\ud800-\udbff](?![\udc00-\udfff])|(?<![\ud800-\udbff])[\udc00-\udfff]/;
 
 describe("truncation", () => {
-  it("does not split a surrogate pair (math italic from a TeX PDF) at the 500-char cap", async () => {
-    const dom = `${"a".repeat(499)}\u{1D465}tail`; // 𝑥 straddles the cut
+  it("does not split a surrogate pair (math italic from a TeX PDF) at the cap", async () => {
+    const dom = `${"a".repeat(3_999)}\u{1D465}tail`; // 𝑥 straddles the cut
     const quote = await selectionQuote("/p.pdf", 1, dom, sel, null);
     expect(quote).not.toMatch(LONE_SURROGATE);
   });
 
   it("region snapshot truncation does not split a surrogate pair either", () => {
-    const snap = regionSnapshot({ text: `${"a".repeat(499)}\u{1D465}tail`, table: null, latex: null });
+    const snap = regionSnapshot({ text: `${"a".repeat(3_999)}\u{1D465}tail`, table: null, latex: null });
     expect(snap).not.toMatch(LONE_SURROGATE);
   });
 });

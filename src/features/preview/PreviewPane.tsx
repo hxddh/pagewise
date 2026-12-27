@@ -1,4 +1,4 @@
-import { joinBrokenWords, withQuote } from "../../lib/quoted-draft";
+import { joinBrokenWords, splitQuote, withQuote } from "../../lib/quoted-draft";
 import { FRAME_PADDING, frameAround } from "./page-layout";
 import { Activity, memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import { registerSidebarAction } from "../../lib/preview-actions";
@@ -67,6 +67,8 @@ import { sectionMapFor, subscribeSectionMaps } from "../../lib/section-map-store
 import { pageSpan } from "../../document/section-map";
 import { DocumentSearch } from "../../components/DocumentSearch";
 import { Tabs } from "../../components/ui/Tabs";
+import { cutQuote } from "../../lib/quote-cut";
+import { AskedHighlight, useAskedPassage } from "./useAskedPassage";
 import type { AnswerNote, PageCitation } from "../../lib/page-citations";
 
 function clampSelectionAnchor(
@@ -149,6 +151,10 @@ interface PreviewPaneProps {
   prefsRevision?: number;
   onOpenAiSettings?: () => void;
   onAskAboutSelection?: (text: string) => void;
+  /** Words selected as the ask box takes the caret: over the question, only in place of this quote (null: none). */
+  onTakePassage?: (text: string, inPlaceOf: string | null) => void;
+  /** The passage over the question being written, as the draft has it. */
+  askedQuote?: string | null;
   /** The record entry the reader picked in the other column, if any. */
   selectedFindingId?: string | null;
   onSelectFinding?: (id: string | null) => void;
@@ -184,6 +190,8 @@ function PreviewPaneInner({
   prefsRevision = 0,
   onOpenAiSettings,
   onAskAboutSelection,
+  onTakePassage,
+  askedQuote = null,
   selectedFindingId = null,
   onSelectFinding,
   selectedMarkId = null,
@@ -497,6 +505,9 @@ function PreviewPaneInner({
     [viewer],
   );
   const [askSel, clearAskSel] = useAskSelection(scrollerRef);
+  const { hold: holdAsked, lit: askedBoxes } = useAskedPassage(doc.path, askedQuote);
+  /** The quotes the ask box took by itself: only those give way to the next selection it takes. */
+  const adoptedRef = useRef<string[]>([]);
 
   // Sync active PDF text / region selection into the agent's live view context (29.0).
   useEffect(() => {
@@ -648,9 +659,12 @@ function PreviewPaneInner({
   }, [doc.path, onSelectMark]);
 
 
+  // `adopt`: the ask box took the caret with words selected (55.0). They go over the question at once, as the
+  // reader may already be typing, and the caret is left where it is.
   const askAboutSelection = useCallback(
-    (target: AskSelection | null = askSel) => {
+    (target: AskSelection | null = askSel, adopt = false) => {
       if (!target || !onAskAboutSelection) return;
+      if (adopt && askedQuote !== null && !adoptedRef.current.includes(askedQuote)) return;
       const box = target.pageBox;
       const selectionRect = target.rect;
       const selPage = target.page;
@@ -664,23 +678,54 @@ function PreviewPaneInner({
         text: rawText,
         kind: "text",
       });
+      const over = (text: string) => withQuote(joinBrokenWords(text), "");
+      const asWords = splitQuote(over(cutQuote(rawText))).quote;
       clearAskSel();
-      window.getSelection()?.removeAllRanges();
+      if (adopt) {
+        adoptedRef.current = asWords ? [asWords] : [];
+        holdAsked(target, adoptedRef.current);
+        onTakePassage?.(over(cutQuote(rawText)), askedQuote);
+      } else {
+        adoptedRef.current = [];
+        window.getSelection()?.removeAllRanges();
+      }
       void selectionQuote(doc.path, selPage, rawText, selectionRect, box, selPages).then(
         (quote) => {
           if (quoteRun.current !== run || askRun.current !== ask) return;
+          const text = over(quote || rawText);
+          const asRead = splitQuote(text).quote;
+          const quotes = [asWords, asRead].filter((q) => q !== null);
+          if (adopt && asRead === asWords) return;
+          if (adopt) adoptedRef.current = quotes;
+          holdAsked(target, quotes);
           pinActiveReaderSelectionForDraft({
             path: doc.path,
             page: selPage,
             text: joinBrokenWords(quote || rawText),
             kind: "text",
           });
-          onAskAboutSelection(withQuote(joinBrokenWords(quote || rawText), ""));
+          // Put in place of the words already there, if they still are: the question may have gone, or its passage.
+          if (adopt) onTakePassage?.(text, asWords);
+          else onAskAboutSelection(text);
         },
       );
     },
-    [askSel, clearAskSel, doc.path, onAskAboutSelection],
+    [askSel, askedQuote, clearAskSel, doc.path, holdAsked, onAskAboutSelection, onTakePassage],
   );
+
+  // Words selected, then straight to the question: a click in the box, `/` or ⌘L. Heard as the box takes the
+  // focus, before the browser moves its one selection there. Only words in view: not some selected pages ago.
+  useEffect(() => {
+    if (!askSel) return;
+    const onFocusIn = (e: FocusEvent) => {
+      const view = scrollerRef.current?.getBoundingClientRect();
+      if (!view || !(e.target instanceof Element) || !e.target.matches(".composer textarea, .margin-ask-bar textarea")) return;
+      const { top, height } = askSel.rect;
+      if (top < view.bottom && top + height > view.top) askAboutSelection(askSel, true);
+    };
+    document.addEventListener("focusin", onFocusIn);
+    return () => document.removeEventListener("focusin", onFocusIn);
+  }, [askSel, askAboutSelection]);
 
   const askButton =
     askSel && onAskAboutSelection ? (
@@ -883,6 +928,7 @@ function PreviewPaneInner({
           ) : (
             <HoverCitationHighlight path={doc.path} page={slotPage} />
           )}
+          <AskedHighlight boxes={askedBoxes?.get(slotPage)} />
           {pendingRegion?.page === slotPage && <div className="pdf-region-band" style={pendingRegion.box} />}
           <RegionSelectLayer
             active={regionMode || altRegionActive}
@@ -963,6 +1009,7 @@ function PreviewPaneInner({
       altRegionActive,
       altDragSeed,
       pendingRegion,
+      askedBoxes,
       markRevision,
       selectedMarkId,
       selectedFindingId,

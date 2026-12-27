@@ -102,8 +102,7 @@ describe("regionSnapshot", () => {
   });
 
   it("truncates a very large region", () => {
-    const snapshot = regionSnapshot({ text: "x".repeat(900), table: null });
-    expect(snapshot).toHaveLength(501);
-    expect(snapshot.endsWith("…")).toBe(true);
+    const snapshot = regionSnapshot({ text: "x".repeat(5_000), table: null });
+    expect(snapshot).toBe(`${"x".repeat(4_000)}…\n[Cut here: the first 4000 of 5000 characters selected.]`);
   });
 });

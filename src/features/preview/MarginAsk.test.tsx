@@ -221,6 +221,16 @@ describe("a quoted passage waits for the question (53.0)", () => {
     expect(view.queryByText("agent.steer")).toBeNull();
   });
 
+  it("Escape takes the passage off before a question is typed, and leaves a typed one alone (55.0)", () => {
+    const onDraftChange = vi.fn();
+    const box = (draft: string) => mount(vi.fn(), vi.fn(), { draft, onDraftChange, reply: null } as Partial<MarginAskState>).view.container.querySelector("textarea")!;
+    fireEvent.keyDown(box(`${QUOTE}When?`), { key: "Escape" });
+    expect(onDraftChange).not.toHaveBeenCalled();
+    cleanup();
+    fireEvent.keyDown(box(QUOTE), { key: "Escape" });
+    expect(onDraftChange).toHaveBeenCalledWith("");
+  });
+
   it("sends the passage with the question", () => {
     const { onSubmit } = ask(`${QUOTE}When?`);
     expect(onSubmit).toHaveBeenLastCalledWith("> Title passes on payment\n\nWhen?");

@@ -265,6 +265,20 @@ describe("regenerate", () => {
     expect(h.sendCalls[0]).toMatchObject({ metadata: { asked: { page: 38, selection } } });
   });
 
+  it("a passage taken off the question as it is edited is not told again (55.0)", async () => {
+    const selection = { kind: "text", page: 38, text: "the client must wait" };
+    h.messages = [{ ...user("u1", "> the client must wait\n\nexplain this"), metadata: { asked: { page: 38, selection } } } as never, assistant("a1", "an answer")];
+    const { agent } = mount();
+    await act(async () => {
+      await agent().run.regenerate(OPTS);
+    });
+    expect(h.contexts.at(-1)).toMatchObject({ selection });
+    await act(async () => {
+      await agent().run.edit("u1", { ...OPTS, text: "what is this document?" });
+    });
+    expect(h.contexts.at(-1)).not.toHaveProperty("selection.text");
+  });
+
   it("refuses when there is no question to re-ask", async () => {
     h.messages = [];
     const { agent } = mount();

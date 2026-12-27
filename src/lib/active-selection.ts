@@ -11,6 +11,9 @@ export interface ActiveReaderSelection {
   pinnedForDraft?: boolean;
 }
 
+/** As much of a passage as `quote-cut.ts` lets go with a question. */
+const MAX_TEXT = 4_000;
+
 let currentSelection: ActiveReaderSelection | null = null;
 let pinnedDraftSelection: ActiveReaderSelection | null = null;
 let activeRunSelection: ActiveReaderSelection | null = null;
@@ -20,12 +23,13 @@ export function setActiveReaderSelection(sel: ActiveReaderSelection | null): voi
     currentSelection = null;
     return;
   }
-  if (pinnedDraftSelection?.path === sel.path) {
+  // A passage quoted in the draft stays that question's (55.0), whatever is selected since: words to look up, or to copy.
+  if (pinnedDraftSelection?.path === sel.path && pinnedDraftSelection.kind === "region") {
     pinnedDraftSelection = null;
   }
   currentSelection = {
     ...sel,
-    text: sel.text.trim().slice(0, 2_400),
+    text: sel.text.trim().slice(0, MAX_TEXT),
   };
 }
 
@@ -34,7 +38,7 @@ export function pinActiveReaderSelectionForDraft(sel: ActiveReaderSelection): vo
   if (!sel.text.trim() && sel.kind !== "region") return;
   pinnedDraftSelection = {
     ...sel,
-    text: sel.text.trim().slice(0, 2_400),
+    text: sel.text.trim().slice(0, MAX_TEXT),
     pinnedForDraft: true,
   };
 }
@@ -77,24 +81,38 @@ export function clearRunReaderSelection(onlyPath?: string): void {
   }
 }
 
-/** A new question's selection: a live one on `viewingPage`, else the one-shot pin, into `activeRunSelection`. */
-export function takeReaderSelectionForTurn(path: string | null, viewingPage: number, question?: string): ActiveReaderSelection | null {
+/**
+ * Whether `question` quotes the passage. The draft holds it as a Markdown quote, a word broken at a line's
+ * end mended (`quoted-draft.ts`).
+ */
+export function quotesPassage(question: string, passage: string): boolean {
+  const fold = (t: string) => t.replace(/^> ?/gm, "").replace(/[\s\-\u2010]+/g, "");
+  return fold(question).includes(fold(passage).slice(0, 24));
+}
+
+/**
+ * A new question's selection: a live one on `viewingPage`, else the one-shot pin, into `activeRunSelection`.
+ * `quotedOnly`: a live passage counts only where the question quotes it (55.0) — one selected earlier and
+ * forgotten told the model what the question was about, and nothing told the reader.
+ */
+export function takeReaderSelectionForTurn(path: string | null, viewingPage: number, question?: string, quotedOnly = false): ActiveReaderSelection | null {
   if (!path) {
     activeRunSelection = null;
     return null;
   }
+  const quoted = (sel: ActiveReaderSelection) => question === undefined || quotesPassage(question, sel.text);
   const live = getActiveReaderSelection(path);
-  if (live && (viewingPage <= 0 || live.page === viewingPage)) {
-    if (pinnedDraftSelection?.path === path) pinnedDraftSelection = null;
+  const pin = pinnedDraftSelection?.path === path ? pinnedDraftSelection : null;
+  const pinQuoted = pin?.kind === "text" && live?.kind === "text" && question !== undefined && quoted(pin);
+  if (live && !pinQuoted && (viewingPage <= 0 || live.page === viewingPage) && (live.kind === "region" || !quotedOnly || quoted(live))) {
+    if (pin) pinnedDraftSelection = null;
     activeRunSelection = live;
     return live;
   }
   // A quoted passage goes with the question that still quotes it, not one whose quote was deleted (v31.2);
   // a boxed region, asked about by its page, goes with the next question as before.
-  // The draft holds it as a Markdown quote, a word broken at a line's end mended (`quoted-draft.ts`).
-  const fold = (t: string) => t.replace(/^> ?/gm, "").replace(/[\s\-\u2010]+/g, "");
   const pinned = consumePinnedDraftSelection(path);
-  const own = pinned?.kind !== "text" || question === undefined || fold(question).includes(fold(pinned.text).slice(0, 24));
+  const own = pinned?.kind !== "text" || quoted(pinned);
   activeRunSelection = own ? pinned : null;
   return activeRunSelection;
 }
