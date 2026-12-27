@@ -85,8 +85,7 @@ function printOf(items: readonly TextItemRect[], view: readonly number[]): strin
   for (const edge of view) add(Math.round(edge));
   for (const { text, rect } of items) {
     for (let i = 0; i < text.length; i += 1) add(text.charCodeAt(i));
-    add(Math.round(rect.x));
-    add(Math.round(rect.y));
+    for (const n of [rect.x, rect.y, rect.width, rect.height]) add(Math.round(n));
     chars += text.length;
   }
   return chars < MIN_PRINT_CHARS ? null : `${(a >>> 0).toString(36)}${(b >>> 0).toString(36)}`;
@@ -167,8 +166,8 @@ function contextOf(text: string, at: number, length: number, all: readonly numbe
   return { ...around, ...(all.length > 1 ? { many: true as const } : {}), ...(twin ? { twin: true as const } : {}) };
 }
 
-/** Digits with the sign before them: folding drops a dash, and "-5%" is not "5%", nor "-$5" "$5". */
-const numbers = (text: string) => (text.normalize("NFKC").replace(/[\s\p{Sc}]+/gu, "").replace(/[\u2010-\u2015\u2212]/g, "-").match(/-?\d/g) ?? []).join("");
+/** Digits with the sign before them: folding drops a dash, and "-5%" is not "5%", nor "-$5" "$5". About 5% is not 5% either. */
+const numbers = (text: string) => (text.normalize("NFKC").replace(/[\s\p{Sc}]+/gu, "").replace(/[\u2010-\u2015\u2212]/g, "-").match(/[-~]?\d/g) ?? []).join("");
 
 /** What is set right against a run on the side `step` goes, in runs of their own: a digit or a sign put in later often is. A footnote's number, raised and small, is not of the word. */
 function besideRun(items: readonly TextItemRect[], item: number, step: 1 | -1): string {
@@ -185,7 +184,21 @@ function besideRun(items: readonly TextItemRect[], item: number, step: 1 | -1): 
   return out;
 }
 
-/** Whether the words found are the mark's to the letter, and whole: "5" is not the start of "50", nor "art" the end of "part". */
+/** Scripts that part their words with spaces: in the others there is always a letter right beside. */
+const LETTER = "[\\p{Script=Latin}\\p{Script=Cyrillic}\\p{Script=Greek}\\d]";
+const DASH = "\\-\\u2010-\\u2015\\u2212";
+/** The rest of the word, or the amount, that the words found begin and end in the middle of. */
+const JOINED = {
+  word: [new RegExp(`(?:${LETTER}+[-\\u2010\\u2011]?)+$`, "u"), new RegExp(`^(?:[-\\u2010\\u2011'\\u2019]?${LETTER}+)+`, "u")],
+  number: [new RegExp(`(?:${LETTER}+[.,${DASH}]?)+$`, "u"), new RegExp(`^(?:[.,${DASH}]?${LETTER}+| \\d{3}(?!\\d)|[%\\u2030])+`, "u")],
+};
+const isLetter = new RegExp(LETTER, "u");
+const isSigned = new RegExp(`(?:^|[^\\p{L}\\p{N}])[${DASH}]\\p{Sc}?$`, "u");
+
+/**
+ * Whether the words found are the mark's to the letter, and whole: "5" is not the start of "50", nor "eligible" the end
+ * of "ineligible". A mark that began inside a word is known by the rest of it, kept with what stood around.
+ */
 function sameWords(items: readonly TextItemRect[], ranges: readonly RunRange[], mark: Mark): boolean {
   const textOf = (r: RunRange) => items[r.item]!.text.normalize("NFC");
   const [first, last] = [ranges[0], ranges[ranges.length - 1]];
@@ -193,14 +206,15 @@ function sameWords(items: readonly TextItemRect[], ranges: readonly RunRange[], 
   const words = ranges.map((r) => textOf(r).slice(r.from, r.to)).join("");
   const before = besideRun(items, first.item, -1) + textOf(first).slice(0, first.from);
   const after = textOf(last).slice(last.to) + besideRun(items, last.item, 1);
-  // The dash of "3-5" is no sign.
-  const signed = /^\p{Sc}?\d/u.test(words) && /(?:^|[^\p{L}\p{N}])[-\u2010-\u2015\u2212]\p{Sc}?$/u.test(before);
+  const signed = /^\p{Sc}?\d/u.test(words) && isSigned.test(before);
   if (numbers((signed ? "-" : "") + words) !== numbers(mark.text)) return false;
   if (/^\d/.test(words) && /\d[.,]?$/.test(before)) return false;
   if (/\d$/.test(words) && /^[.,]?\d/.test(after)) return false;
-  const letter = /[\p{Script=Latin}\p{Script=Cyrillic}\p{Script=Greek}\d]/u;
-  const cuts = (a: string | undefined, b: string | undefined) => Boolean(a && b && letter.test(a) && letter.test(b));
-  return quoteWeight(foldWords(mark.text)) >= LONG || !(cuts(before.slice(-1), words[0]) || cuts(words.slice(-1), after[0]));
+  const rest = (side: 0 | 1, edge: string, text: string) =>
+    isLetter.test(edge) ? foldWords(JOINED[/\d/.test(edge) ? "number" : "word"][side]!.exec(text)?.[0] ?? "") : "";
+  const [head, tail] = [rest(0, words[0]!, before), rest(1, words.slice(-1), after)];
+  const cutLong = !mark.around && mark.text.length === CUT_AT;
+  return (!head || Boolean(mark.around?.before.endsWith(head.slice(-CONTEXT)))) && (!tail || cutLong || Boolean(mark.around?.after.startsWith(tail.slice(0, CONTEXT))));
 }
 
 /**
