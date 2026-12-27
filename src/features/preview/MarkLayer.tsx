@@ -1,6 +1,7 @@
 import { useEffect, useState, useSyncExternalStore } from "react";
 import { useI18n } from "../../i18n";
 import { getHoveredHighlight, subscribeHoveredHighlight } from "../../lib/hover-highlight";
+import { docCache } from "../../lib/doc-cache";
 import { getPageGeometry } from "../../lib/pdf";
 import { marksOnPage, type Mark } from "../../lib/mark-store";
 import { topLeftRectToBox, type HighlightBox } from "./search-highlight";
@@ -64,11 +65,14 @@ export function MarkLayer({ path, page, revision, selectedId, onSelect }: MarkLa
   }, [path, page, revision]);
 
   if (placed.length === 0) return null;
+  const stamp = docCache.get(path)?.stamp;
 
   return (
     <div className="pdf-mark-layer">
-      {placed.map(({ mark, boxes }) =>
-        boxes.map((box, i) => (
+      {placed.map(({ mark, boxes }) => {
+        // Its words were not surely found in this version (55.0): an empty outline where they were, not ink over others.
+        const lost = Boolean(stamp && mark.stamp && mark.stamp !== stamp);
+        return boxes.map((box, i) => (
           // raw-button: a hit area positioned over the page at the mark's own PDF coordinates
           <button
             key={`${mark.id}-${i}`}
@@ -76,12 +80,12 @@ export function MarkLayer({ path, page, revision, selectedId, onSelect }: MarkLa
             data-mark-id={i === 0 ? mark.id : undefined}
             // A region mark is an outline, not a wash: filling it would hide
             // the figure the reader boxed in order to see it.
-            className={`pdf-mark pdf-mark-${mark.kind ?? "text"} pdf-mark-color-${mark.color ?? "yellow"}${
-              mark.note ? " pdf-mark-noted" : ""
+            className={`pdf-mark ${lost ? "pdf-mark-unplaced" : `pdf-mark-${mark.kind ?? "text"} pdf-mark-color-${mark.color ?? "yellow"}`}${
+              mark.note && !lost ? " pdf-mark-noted" : ""
             }${mark.origin === "assistant" ? " pdf-mark-assistant" : ""}${mark.id === selectedId ? " pdf-mark-selected" : ""}${
               mark.id === hoveredMarkId ? " pdf-mark-hovered" : ""
             }`}
-            title={mark.note || mark.text}
+            title={lost ? [t("marks.staleMark"), mark.text, mark.note].filter(Boolean).join("\n") : mark.note || mark.text}
             aria-label={
               mark.note
                 ? t("marks.markWithNote", { note: mark.note })
@@ -100,8 +104,8 @@ export function MarkLayer({ path, page, revision, selectedId, onSelect }: MarkLa
               onSelect(mark.id === selectedId ? null : mark.id);
             }}
           />
-        )),
-      )}
+        ));
+      })}
     </div>
   );
 }

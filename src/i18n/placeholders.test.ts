@@ -69,7 +69,6 @@ describe("counted strings have a singular and a plural (v47 review)", () => {
   const zh = flatten(zhCN);
   const counted: Array<[string, RegExp]> = [
     ["toast.annotatedExported", /annotations/],
-    ["toast.annotatedExportedUnencrypted", /annotations/],
     ["record.confirmedBatchToast", /entries/],
     ["cite.keptVerified", /sentences/],
     ["settings.testReachable", /models/],

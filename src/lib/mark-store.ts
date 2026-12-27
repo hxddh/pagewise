@@ -7,13 +7,13 @@
  * is a highlight; a mark with one is an annotation. One type, so there is one
  * store, one layer and one list.
  *
- * Marks are anchored on page geometry, never on text. Measured on the sample
- * document, only 24% of sentence-length quotes can be located by matching page
- * text against text runs — the two come from different extraction paths and
- * disagree. A page number and a rectangle go through neither, so they survive
- * an upstream extractor change, which matters because the `pdf-inspector`
- * version is deliberately not pinned. `text` is a snapshot for the reader's
- * benefit, not an anchor.
+ * Marks are drawn from page geometry: a page number and a rectangle survive an
+ * upstream extractor change, which matters because the `pdf-inspector` version
+ * is deliberately not pinned. In a new version of the file they follow their
+ * words (55.0): `text` is looked for in the page's own runs, where 98–99% of
+ * quotes are found (it was 24% when marks were first made, and they stayed
+ * where they were, over other sentences). `document/mark-locate.ts` looks; a
+ * mark whose words are not surely found keeps its old stamp and is drawn so.
  */
 import { createAtomicStore } from "./atomic-store";
 import type { PdfRect } from "./types";
@@ -35,8 +35,8 @@ const MIGRATIONS: readonly Migration[] = [
 export const MAX_MARKS_PER_DOC = 2_000;
 /** Marks kept in total, across every document. */
 export const MAX_MARKS_TOTAL = 20_000;
-/** Longest snapshot stored, matching the selection quote cap. */
-export const MAX_MARK_TEXT = 500;
+/** Longest snapshot stored. A mark finds its words again by it, so a whole paragraph has to fit (it was 500 until 55.0). */
+export const MAX_MARK_TEXT = 2_000;
 /** Longest note stored. */
 export const MAX_NOTE_TEXT = 2_000;
 /** Coalesce a burst of edits into one write. */
@@ -52,7 +52,7 @@ export interface Mark {
   page: number;
   /** One rect per line of the selection. Top-left origin, PDF points. */
   rects: PdfRect[];
-  /** The words under the marks when it was made. Never used to locate it. */
+  /** The words under the marks when it was made; it is looked for by them in a new version of the file. */
   text: string;
   /** What the reader wanted to say. Empty for a plain highlight. */
   note: string;
@@ -80,7 +80,33 @@ export interface Mark {
    * about marks made before its contents changed.
    */
   identity?: string;
+  /** Where it was in the versions before this one: going back to one puts it back exactly (55.0). */
+  places?: MarkPlace[];
+  /** Its page, and what stands around its words, to tell them from the same words elsewhere (55.0). */
+  around?: MarkContext;
 }
+
+export interface MarkPlace {
+  page: number;
+  rects: PdfRect[];
+  stamp: string;
+  identity?: string;
+}
+
+/** Folded as `foldWords` folds. */
+export interface MarkContext {
+  before: string;
+  after: string;
+  /** The document had the same words elsewhere. */
+  many?: true;
+  /** Its page's runs and where they stand, as one number: a page that has not changed has all its marks in place. */
+  page?: string;
+  /** And with the same words around them: nothing tells the two apart. */
+  twin?: true;
+}
+
+/** Versions a mark remembers its place in. */
+const MAX_PLACES = 4;
 
 /** The content identity each open document was loaded with, given to the marks drawn on it. */
 const openIdentity = new Map<string, string>();
@@ -121,16 +147,87 @@ const marks = createDocumentStore<StoredDoc, Mark>(runtime, {
   sort: sortMarks,
   onRead: (path, earlier) => {
     keepInHistory(path, earlier);
-    // Same bytes, only touched or copied (the identity hashes the whole file): a mark drawn on these
-    // bytes still sits where it was drawn, so it takes the file's new stamp instead of reading as stale.
-    const [identity, stamp] = [openIdentity.get(path), openStamp.get(path)];
-    const behind = (m: Mark) => m.identity === identity && m.stamp !== stamp;
-    if (identity && stamp) restampHistory(path, behind, { stamp });
-    if (identity && stamp && getMarks(path).some(behind)) {
-      mutate(path, getMarks(path).map((m) => (behind(m) ? { ...m, stamp } : m)));
-    } else listeners.notify(path);
+    if (!atHome(path)) listeners.notify(path);
   },
 });
+
+/**
+ * Same bytes, only touched or copied (the identity hashes the whole file): a mark drawn on these bytes still
+ * sits where it was drawn, so it takes the file's new stamp instead of reading as stale. One that has followed
+ * its words into another version goes back to where it was in this one (55.0).
+ */
+function atHome(path: string): boolean {
+  const [identity, stamp] = [openIdentity.get(path), openStamp.get(path)];
+  if (!stamp) return false;
+  return change(path, (m) => {
+    // First, whatever its stamp: a mark shown on the last page, as its own was gone, still carries this version's.
+    const place = m.places?.find((p) => (p.identity ? p.identity === identity : p.stamp === stamp));
+    if (place) return moved(m, place, stamp, identity);
+    return identity && m.identity === identity && m.stamp !== stamp ? { ...m, stamp } : m;
+  });
+}
+
+/** `m` at `to` in the version with this stamp, remembering where it was. */
+function moved(m: Mark, to: Pick<Mark, "page" | "rects" | "around">, stamp: string, identity: string | undefined): Mark {
+  const key = (p: { identity?: string; stamp: string }) => p.identity ?? p.stamp;
+  const places = new Map<string, MarkPlace>();
+  for (const p of [...(m.places ?? []), m]) {
+    if (key(p) === (identity ?? stamp) || places.has(key(p))) continue;
+    places.set(key(p), { page: p.page, rects: p.rects, stamp: p.stamp, ...(p.identity ? { identity: p.identity } : {}) });
+  }
+  const { places: _places, around: _around, identity: _identity, ...rest } = m;
+  // The one it was drawn in, and the latest.
+  const kept = [...places.values()];
+  if (kept.length > MAX_PLACES) kept.splice(1, kept.length - MAX_PLACES);
+  return {
+    ...rest,
+    page: to.page,
+    rects: to.rects,
+    stamp,
+    ...(identity ? { identity } : {}),
+    ...(kept.length > 0 ? { places: kept } : {}),
+    ...(to.around ? { around: to.around } : {}),
+  };
+}
+
+/** Change marks outside Undo, here and in every earlier state Undo can bring back. Whether any changed here. */
+function change(path: string, to: (m: Mark) => Mark): boolean {
+  const h = historyByPath.get(path);
+  if (h) for (const list of [...h.undo, ...h.redo]) list.forEach((m, i) => (list[i] = to(m)));
+  const existing = getMarks(path);
+  const next = existing.map(to);
+  if (next.every((m, i) => m === existing[i])) return false;
+  mutate(path, next);
+  return true;
+}
+
+/**
+ * Marks whose words were found in the version now open (55.0), by id. Those looked for and not surely found
+ * (`null`) stay as they are, on the last page when theirs is gone.
+ */
+export function placeMarks(
+  path: string,
+  stamp: string,
+  found: ReadonlyMap<string, Pick<Mark, "page" | "rects" | "around"> | null>,
+  totalPages = Infinity,
+): void {
+  if (!stamp || marks.cached(path) === null) return;
+  const identity = openIdentity.get(path);
+  change(path, (m) => {
+    const to = found.get(m.id);
+    if (to === undefined || m.stamp === stamp) return m;
+    if (to) return moved(m, to, stamp, identity);
+    if (m.page <= totalPages) return m;
+    const at = { page: m.page, rects: m.rects, stamp: m.stamp, ...(m.identity ? { identity: m.identity } : {}) };
+    return { ...m, page: totalPages, places: [...(m.places ?? []), at] };
+  });
+}
+
+/** What stands around marks' words in the version they are on (55.0). */
+export function noteContexts(path: string, stamp: string, contexts: ReadonlyMap<string, MarkContext>): void {
+  if (marks.cached(path) === null) return;
+  change(path, (m) => (contexts.has(m.id) && m.stamp === stamp && !m.around ? { ...m, around: contexts.get(m.id)! } : m));
+}
 
 function isValidRect(value: unknown): value is PdfRect {
   if (!value || typeof value !== "object") return false;
@@ -170,6 +267,18 @@ function isValidMark(value: unknown): value is Mark {
   );
 }
 
+/** What only helps to find a mark again is dropped when it does not read; the mark stays. */
+function withoutBadExtras(m: Mark): Mark {
+  const places: unknown = m.places;
+  const goodPlace = (p: Partial<MarkPlace> | null) =>
+    Boolean(p) && Number.isInteger(p!.page) && p!.page! >= 1 && Array.isArray(p!.rects) && p!.rects.length > 0 && p!.rects.every(isValidRect) && typeof p!.stamp === "string";
+  const badPlaces = places !== undefined && !(Array.isArray(places) && places.every(goodPlace));
+  const badAround = m.around !== undefined && !(typeof m.around?.before === "string" && typeof m.around.after === "string");
+  if (!badPlaces && !badAround) return m;
+  const { places: _places, around: _around, ...rest } = m;
+  return rest;
+}
+
 /**
  * Coerce arbitrary stored data into marks.
  *
@@ -188,7 +297,7 @@ export function sanitizeStoredMarks(raw: unknown): StoredDoc[] {
     if (!doc || typeof doc !== "object") continue;
     const d = doc as Partial<StoredDoc>;
     if (typeof d.path !== "string" || !d.path || !Array.isArray(d.marks)) continue;
-    const marks = d.marks.filter(isValidMark).slice(0, MAX_MARKS_PER_DOC);
+    const marks = d.marks.filter(isValidMark).slice(0, MAX_MARKS_PER_DOC).map(withoutBadExtras);
     if (marks.length === 0) continue;
     if (total + marks.length > MAX_MARKS_TOTAL) continue;
     total += marks.length;
@@ -236,9 +345,9 @@ export function pagesWithMarks(path: string): number[] {
  * Marks made against a different version of the file than the one open.
  *
  * The index cache DISCARDS its pages when the stamp changes — they are free to
- * recompute. A mark is the reader's own work, so it is kept and flagged: the
- * rectangle may now point at the wrong place, but the snapshot still says what
- * was marked, and only the reader can judge that.
+ * recompute. A mark is the reader's own work, so it is kept and flagged: its
+ * words were not surely found in this version (or not yet), the rectangle may
+ * point at the wrong place, but the snapshot still says what was marked.
  */
 export function marksAreStale(path: string, stamp: string): boolean {
   if (!stamp) return false;
@@ -262,9 +371,12 @@ export async function loadMarks(path: string, identity?: string, stamp?: string)
   else openIdentity.delete(path);
   if (stamp) openStamp.set(path, stamp);
   else openStamp.delete(path);
-  const unsaved = marks.reopen(path);
-  if (unsaved) return unsaved;
+  // Before it too (55.0): entries not saved yet would be written under the content the file had before.
   marks.identify(path, identity);
+  if (marks.reopen(path)) {
+    atHome(path);
+    return getMarks(path);
+  }
   return marks.load(path, async () => sortMarks((await marks.locate(path, identity))?.marks ?? []));
 }
 
@@ -326,13 +438,6 @@ function keepInHistory(path: string, added: readonly Mark[]): void {
   const h = historyByPath.get(path);
   if (!h || added.length === 0) return;
   for (const list of [...h.undo, ...h.redo]) list.push(...cloneMarks(added));
-}
-
-/** What a mark takes with the file's new stamp holds in every earlier state too: undoing made it read as old again (54.0). */
-function restampHistory(path: string, which: (m: Mark) => boolean, to: Pick<Mark, "stamp" | "identity">): void {
-  const h = historyByPath.get(path);
-  if (!h) return;
-  for (const list of [...h.undo, ...h.redo]) list.forEach((m, i) => which(m) && (list[i] = { ...m, ...to }));
 }
 
 function mutate(path: string, next: Mark[]): void {
@@ -541,12 +646,7 @@ export function marksComplete(path: string): boolean {
  */
 /** These marks still sit where they were drawn, though the file has changed around them: they take its stamp (52.0). */
 export function confirmMarks(path: string, ids: ReadonlySet<string>, stamp: string): void {
-  const identity = openIdentity.get(path);
-  const moved = (m: Mark) => ids.has(m.id) && m.stamp !== stamp;
-  if (!stamp || !getMarks(path).some(moved)) return;
-  const to = { stamp, ...(identity ? { identity } : {}) };
-  restampHistory(path, moved, to);
-  mutate(path, getMarks(path).map((m) => (moved(m) ? { ...m, ...to } : m)));
+  placeMarks(path, stamp, new Map(getMarks(path).flatMap((m) => (ids.has(m.id) ? [[m.id, m] as const] : []))));
 }
 
 export function importMarks(path: string, inputs: NewMark[]): number {

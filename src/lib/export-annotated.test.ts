@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { findingAnnotations, markAnnotations, type AnnotationLabels } from "./export-annotated";
+import { findingAnnotations, markAnnotations, marksLeftOut, type AnnotationLabels } from "./export-annotated";
 import type { FindingPlacement } from "./finding-anchors";
 import type { Finding } from "./finding-store";
 import type { Mark } from "./mark-store";
@@ -95,8 +95,10 @@ describe("markAnnotations", () => {
   });
 
   it("leaves out marks made on an earlier version of the file", () => {
-    const out = markAnnotations([mark("old", { stamp: "before" }), mark("new")], "now", labels);
-    expect(out.map((a) => a.id)).toEqual(["m-new"]);
+    const marks = [mark("old", { stamp: "before" }), mark("new")];
+    expect(markAnnotations(marks, "now", labels).map((a) => a.id)).toEqual(["m-new"]);
+    expect(marksLeftOut(marks, "now")).toBe(1);
+    expect(marksLeftOut(marks, "")).toBe(0);
   });
 
   it("signs and colours a mark the assistant left as its own (51.0)", () => {

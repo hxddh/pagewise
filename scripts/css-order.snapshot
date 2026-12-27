@@ -364,6 +364,10 @@ td > .cite:first-child::after
 .pdf-mark-region.pdf-mark-color-green
 .pdf-mark-text.pdf-mark-assistant
 .pdf-mark-region.pdf-mark-assistant
+.pdf-mark-unplaced
+.pdf-mark-unplaced.pdf-mark-assistant
+.pdf-mark-unplaced:is(:hover, :focus-visible, .pdf-mark-selected, .pdf-mark-hovered)
+.gutter-unplaced, .record-mark-unplaced
 .gutter-mark-colors
 .gutter-color-dot
 .gutter-color-yellow

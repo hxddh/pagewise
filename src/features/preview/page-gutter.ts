@@ -55,6 +55,8 @@ export interface GutterEntry {
   /** The words the column draws (20.0): a mark's text or note, a finding's
    *  claim, the sentence of an answer that cited this page. */
   text: string;
+  /** Marks: the version of the file its place is from (55.0). */
+  stamp?: string;
   /** Answers: the state of the sentence, in the five of `answer-sentences.ts`. */
   state?: SentenceState;
   /** Answers: what put the sentence in its state — the worst marker's reason. */
@@ -168,6 +170,7 @@ function markEntries(path: string, page: number): GutterEntry[] {
     fromNote: !!mark.note,
     page,
     text: mark.note || mark.text,
+    stamp: mark.stamp,
   }));
 }
 

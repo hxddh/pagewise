@@ -21,7 +21,6 @@ import {
 import { checkRecentPaths, openSampleDocument, pickDocument } from "../lib/allowed-paths";
 import { classifyOpenError, openErrorMessage } from "../lib/open-error";
 import { invokeCmd, notePageDrawn } from "../lib/invoke-cmd";
-import type { AnnotationLabels } from "../lib/export-annotated";
 import { flushChat } from "./flush-chat";
 import type { DocumentScope } from "../lib/document-scope";
 import { documentRuntime, loadDocumentRuntime, sweepChatsWhenIdle, type DocumentRuntime } from "./runtime";
@@ -39,6 +38,7 @@ import type { LoadedDocument } from "../lib/types";
 import type { LoadProgress } from "../lib/load-progress";
 import { PreviewPane, Workspace } from "../lazy-panels";
 import { flushBeforeExit, registerExitFlush } from "../lib/exit-flush";
+import { readingPlaceNow } from "../lib/reading-place";
 
 /** How long closing waits for the stores to save (it was 750 ms; v25 B-07). */
 const CLOSE_FLUSH_MS = 3_000;
@@ -327,6 +327,7 @@ export function useWorkbench(): Workbench {
           const saving = Promise.allSettled([
             flushChatNowRef.current(),
             flushIndexStore(),
+            savePlace(),
             import("../lib/first-view").then((m) => m.noteFirstView()),
             ...(rt ? [rt.flushFindings(), rt.flushMarks(), rt.flushOcrService()] : []),
           ]).then(() => {
@@ -416,13 +417,15 @@ export function useWorkbench(): Workbench {
     return () => window.clearTimeout(timer);
   }, [previewPage, phase, hasConversation, recordProgress]);
 
-  const readTo = useCallback(
-    (place: ReaderPlace) => {
+  /** The open document's place: where the scroll settled, or where it is when the document is left before that (55.0). */
+  const savePlace = useCallback(
+    async (place: ReaderPlace | null = readingPlaceNow()) => {
       const doc = documentRef.current;
-      if (doc) void recordProgress(doc.path, place.page, doc.totalPages, Math.round(place.topFraction * 1e4) / 1e4);
+      if (doc) await recordProgress(doc.path, place?.page ?? previewPageRef.current, doc.totalPages, place ? Math.round(place.topFraction * 1e4) / 1e4 : undefined);
     },
     [recordProgress],
   );
+  const readTo = useCallback((place: ReaderPlace) => void savePlace(place), [savePlace]);
 
   // Subscribed once a document is open: the record's store is part of the runtime (47.0).
   const anyDocument = document !== null;
@@ -470,6 +473,8 @@ export function useWorkbench(): Workbench {
       const controller = new AbortController();
       loadAbortRef.current = controller;
 
+      // While its page is still on screen.
+      void savePlace();
       loadingRef.current = true;
       silentLoadRef.current = isSilentHotReload;
       // Reopening A after B failed keeps B's error up: it is why the reader is back on A.
@@ -569,7 +574,6 @@ export function useWorkbench(): Workbench {
 
       let savePrevPromise: Promise<void> = Promise.resolve();
       if (prevPath) {
-        void recordProgress(prevPath, previewPageRef.current, prev?.totalPages ?? 0);
         // Nothing to keep is never written over what is stored: a chat that failed to read shows as empty,
         // and clearing one removes it on its own path (v31.2).
         if (messagesToSave.length > 0) {
@@ -835,7 +839,7 @@ export function useWorkbench(): Workbench {
         }
       }
     },
-    [agent, recordProgress, showToast, t],
+    [agent, savePlace, showToast, t],
   );
 
   const reload = useCallback(() => {
@@ -1151,57 +1155,16 @@ export function useWorkbench(): Workbench {
   const exportAnnotatedPdf = useCallback(async (): Promise<ExportOutcome> => {
     const doc = documentRef.current;
     if (!doc || doc.kind !== "pdf") return "unavailable";
-    const labels: AnnotationLabels = {
-      assistant: "PageWise",
-      reader: t("annotations.reader"),
-      finding: t("annotations.finding"),
-      mark: t("annotations.mark"),
-      foundOnPage: (page) => t("annotations.foundOnPage", { page }),
-      confirmed: t("annotations.confirmed"),
-    };
-    const snapshotStamp = doc.stamp ?? "";
+    const unlocked = () => unlockedPathsRef.current.has(doc.path);
     try {
-      const rt = await loadDocumentRuntime();
-      // Re-resolve any cleared or un-prewarmed finding anchors before filtering `WRITABLE` (41.0).
-      const [, { evidenceAnnotations, saveAnnotatedPdfWithPath }] = await Promise.all([
-        Promise.race([
-          rt.prewarmPlacements(doc.path, rt.getFindings(doc.path)),
-          new Promise((resolve) => setTimeout(resolve, EXPORT_CHECK_WAIT_MS)),
-        ]),
-        import("../lib/export-annotated"),
-      ]);
-      // What a colleague wrote on this copy is marks here before a new copy replaces it, or stays in that copy (52.0).
-      if (!(await rt.evidenceSettled(doc.path))) await rt.restoreEvidence(doc.path);
-      const keepEarlier = !(await rt.evidenceSettled(doc.path));
-      const entries = rt.trustedFindings(doc.path);
-      const annotations = await evidenceAnnotations(doc.path, snapshotStamp, entries, rt.getMarks(doc.path), labels);
-      if (annotations.length === 0) {
-        showToast(t("toast.annotatedNothing"), "error");
-        return "nothing";
-      }
-      const name = doc.name.replace(/\.[^.]+$/, "") + "-annotated.pdf";
-      const written = await saveAnnotatedPdfWithPath(
-        doc.path,
-        annotations,
-        name,
-        t("dialog.pdfFilter"),
-        snapshotStamp,
-        keepEarlier,
-      );
-      if (written === null) return "cancelled";
-      const unencrypted = unlockedPathsRef.current.has(doc.path);
-      showToast(
-        t(unencrypted ? "toast.annotatedExportedUnencrypted" : "toast.annotatedExported", { count: written.count }),
-        "success",
-        revealAction(written.path),
-      );
-      return "saved";
+      const { exportAnnotatedCopy } = await import("./annotated-copy");
+      return await exportAnnotatedCopy(doc, { t, locale, showToast, revealAction, unlocked });
     } catch (e) {
       if (import.meta.env.DEV) console.warn("[export] annotated PDF failed", e);
       showToast(openErrorMessage(e, t) ?? t("toast.exportFailed"), "error");
       return "failed";
     }
-  }, [revealAction, showToast, t]);
+  }, [locale, revealAction, showToast, t]);
 
   // The assistant's `export` tool runs these same exports, save dialog and all (46.0).
   useEffect(

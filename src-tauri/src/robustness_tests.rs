@@ -607,6 +607,131 @@ fn a_page_that_inflates_without_end_is_refused_not_fatal() {
     }
 }
 
+/// A page with `objects` after it, from number 6 on, and what its dictionary says of them.
+fn page_of(page: &str, objects: &[(String, &[u8])], xref: bool) -> Vec<u8> {
+    let mut out = b"%PDF-1.5\n".to_vec();
+    let mut offsets = Vec::new();
+    let mut object = |head: &str, data: Option<&[u8]>| {
+        offsets.push(out.len());
+        out.extend(format!("{} 0 obj\n", offsets.len()).bytes());
+        match data {
+            Some(data) => {
+                out.extend(format!("<< /Length {} {head} >>\nstream\n", data.len()).bytes());
+                out.extend(data);
+                out.extend(b"\nendstream");
+            }
+            None => out.extend(head.bytes()),
+        }
+        out.extend(b"\nendobj\n");
+    };
+    object("<< /Type /Catalog /Pages 2 0 R >>", None);
+    object("<< /Type /Pages /Kids [3 0 R] /Count 1 >>", None);
+    object(
+        &format!("<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] {page} >>"),
+        None,
+    );
+    object("", Some(b"BT /F1 12 Tf 72 700 Td (Hello) Tj ET /X Do"));
+    object(
+        "<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>",
+        None,
+    );
+    for (head, data) in objects {
+        object(head, (!data.is_empty()).then_some(*data));
+    }
+    let start = if xref { out.len() } else { 999_999_999 };
+    out.extend(format!("xref\n0 {}\n0000000000 65535 f \n", offsets.len() + 1).bytes());
+    for offset in &offsets {
+        out.extend(format!("{offset:010} 00000 n \n").bytes());
+    }
+    let size = offsets.len() + 1;
+    out.extend(
+        format!("trailer\n<< /Root 1 0 R /Size {size} >>\nstartxref\n{start}\n%%EOF\n").bytes(),
+    );
+    out
+}
+
+/// `count` forms from object 6 on, each inside the one before, or all on the page.
+fn forms(count: usize, data: &[u8], nested: bool) -> (String, Vec<(String, &[u8])>) {
+    const FORM: &str = "/Subtype /Form /BBox [0 0 612 792] /Filter /FlateDecode";
+    const FONT: &str = "/Font << /F1 5 0 R >>";
+    let named = if nested { 1 } else { count };
+    let names: String = (0..named)
+        .map(|i| format!("/X{i} {} 0 R ", i + 6))
+        .collect();
+    let objects = (0..count)
+        .map(|i| {
+            let inner = if nested && i + 1 < count {
+                format!("/Resources << /XObject << /X {} 0 R >> >>", i + 7)
+            } else {
+                String::new()
+            };
+            (format!("{FORM} {inner}"), data)
+        })
+        .collect();
+    (
+        format!("/Contents 4 0 R /Resources << {FONT} /XObject << {names} >> >>"),
+        objects,
+    )
+}
+
+#[test]
+fn streams_that_only_together_inflate_without_end_are_refused() {
+    let _cache = inspect::tests::exclusive_cache();
+    // Each is within what one stream may take.
+    let large = deflated(b" ", 250);
+    let (page, nested) = forms(20, &large, true);
+    let small = deflated(b" ", 1);
+    let (deep_page, deep) = forms(5_000, &small, true);
+    let maps: Vec<(String, &[u8])> = (0..20)
+        .flat_map(|i| {
+            let font = format!(
+                "<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica /ToUnicode {} 0 R >>",
+                2 * i + 6
+            );
+            [
+                ("/Filter /FlateDecode".to_string(), large.as_slice()),
+                (font, &[][..]),
+            ]
+        })
+        .collect();
+    let names: String = (0..20)
+        .map(|i| format!("/F{} {} 0 R ", i + 1, 2 * i + 7))
+        .collect();
+    let fonts = format!("/Contents 4 0 R /Resources << /Font << {names} >> >>");
+    let again = format!("/Contents [{}]", "6 0 R ".repeat(20));
+    let once = [("/Filter /FlateDecode".to_string(), large.as_slice())];
+    for (name, bytes) in [
+        ("nested-forms.pdf", page_of(&page, &nested, true)),
+        ("repaired-nested-forms.pdf", page_of(&page, &nested, false)),
+        ("deep-forms.pdf", page_of(&deep_page, &deep, true)),
+        ("fonts.pdf", page_of(&fonts, &maps, true)),
+        ("contents-again.pdf", page_of(&again, &once, true)),
+    ] {
+        let guard = temp_pdf(name, &bytes);
+        let path = guard.0.to_str().unwrap().to_string();
+        let started = Instant::now();
+        let error = run_blocking_pdf(|| inspect::open_document(&path)).expect_err(name);
+        assert!(error.starts_with("pdf-damaged"), "{name}: {error}");
+        inspect::page_text_items(&path, 1).expect_err(name);
+        eprintln!("{name}: {:?}", started.elapsed());
+        inspect::evict_cached_pdf(&guard.0);
+    }
+}
+
+#[test]
+fn large_forms_side_by_side_are_not_added_up() {
+    // The layers of a map: 330 MB of drawing, no form inside another. Checked alone: reading them takes a minute here.
+    let layer = deflated(b"100 200 m 300 400 l S\n", 66);
+    let (page, layers) = forms(5, &layer, false);
+    let bytes = page_of(&page, &layers, true);
+    let doc = lopdf::Document::load_mem_with_options(&bytes, inspect::bounded_load_options(None));
+    assert_eq!(inspect::check_inflated_sizes(&doc.unwrap(), &bytes), Ok(()));
+    let (page, nested) = forms(5, &layer, true);
+    let bytes = page_of(&page, &nested, true);
+    let doc = lopdf::Document::load_mem_with_options(&bytes, inspect::bounded_load_options(None));
+    assert!(inspect::check_inflated_sizes(&doc.unwrap(), &bytes).is_err());
+}
+
 #[test]
 fn a_large_honest_page_or_image_still_opens() {
     let _cache = inspect::tests::exclusive_cache();

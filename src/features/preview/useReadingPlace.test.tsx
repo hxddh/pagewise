@@ -2,6 +2,7 @@
 import { act, cleanup, render } from "@testing-library/react";
 import { useRef } from "react";
 import { afterEach, expect, it, vi } from "vitest";
+import { readingPlaceNow } from "../../lib/reading-place";
 import { useReadingPlace } from "./useReadingPlace";
 
 afterEach(() => {
@@ -27,10 +28,14 @@ it("says where on the page the view starts, once the scroll has stopped (54.0)",
   scrollTo(1200);
   act(() => void vi.advanceTimersByTime(500));
   expect(onReadTo).not.toHaveBeenCalled();
+  // Asked before then: the document is being closed (55.0).
+  expect(readingPlaceNow()).toEqual({ page: 2, topFraction: 0.25 });
   act(() => void vi.advanceTimersByTime(400));
   expect(onReadTo.mock.calls).toEqual([[{ page: 2, topFraction: 0.25 }]]);
   // The page before still shows above it.
   scrollTo(800);
   act(() => void vi.advanceTimersByTime(900));
   expect(onReadTo).toHaveBeenLastCalledWith({ page: 2, topFraction: -0.25 });
+  cleanup();
+  expect(readingPlaceNow()).toBeNull();
 });

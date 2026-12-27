@@ -459,6 +459,23 @@
   border-color: var(--finding);
 }
 
+/* A mark whose words this version of the file does not surely have (55.0): the place they had, empty and faint. */
+.pdf-mark-unplaced {
+  background: transparent;
+  border: 1px dashed color-mix(in srgb, var(--mark-highlight-strong) 90%, transparent);
+  opacity: 0.75;
+}
+.pdf-mark-unplaced.pdf-mark-assistant {
+  border-color: var(--finding);
+}
+.pdf-mark-unplaced:is(:hover, :focus-visible, .pdf-mark-selected, .pdf-mark-hovered) {
+  opacity: 1;
+}
+.gutter-unplaced,
+.record-mark-unplaced {
+  opacity: 0.72;
+}
+
 .gutter-mark-colors {
   display: flex;
   align-items: center;

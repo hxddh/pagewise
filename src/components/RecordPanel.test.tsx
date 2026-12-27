@@ -309,5 +309,6 @@ describe("the record panel's marks", () => {
     );
     expect(container.querySelector(".record-marks .mark-stale-note")).not.toBeNull();
     expect(screen.getByText("marks.staleFile")).toBeTruthy();
+    expect(container.querySelector(".record-mark-unplaced")?.textContent).toContain("old ink");
   });
 });
