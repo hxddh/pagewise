@@ -7,6 +7,7 @@ import {
   useRef,
   useState,
   useSyncExternalStore,
+  type ComponentProps,
   type Dispatch,
   type SetStateAction,
 } from "react";
@@ -450,6 +451,29 @@ export function Workspace({
     ],
   );
 
+  // Apart from the panel's other props: among them it was made anew with every letter of the draft, and every
+  // citation of the conversation drawn again with it.
+  const reveal: ComponentProps<typeof ChatPanel>["reveal"] = {
+    onJumpToPage: (target) => {
+      giveWay();
+      jumpToDocumentPage(target);
+    },
+    onRevealFinding: (id, target) => {
+      giveWay();
+      jumpToDocumentPage(target);
+      setRevealedFindingId(id);
+    },
+    onRevealCitation: (...citation) => {
+      giveWay();
+      followCitation(...citation);
+    },
+    onSelectMark: (target, id) => {
+      giveWay();
+      jumpToDocumentPage(target);
+      setSelectedMarkId(id);
+    },
+  };
+
   return (
     <WorkspaceChromeProvider value={workspaceChrome}>
       <SearchScopeProvider value={searchScope}>
@@ -530,26 +554,7 @@ export function Workspace({
                       revealTurn: gotoMessage,
                       onTurnRevealed: turnRevealed,
                     }}
-                    reveal={{
-                      onJumpToPage: (target) => {
-                        giveWay();
-                        jumpToDocumentPage(target);
-                      },
-                      onRevealFinding: (id, target) => {
-                        giveWay();
-                        jumpToDocumentPage(target);
-                        setRevealedFindingId(id);
-                      },
-                      onRevealCitation: (...citation) => {
-                        giveWay();
-                        followCitation(...citation);
-                      },
-                      onSelectMark: (target, id) => {
-                        giveWay();
-                        jumpToDocumentPage(target);
-                        setSelectedMarkId(id);
-                      },
-                    }}
+                    reveal={reveal}
                     scan={{ count: unscannedPages, onScanAllPages: requestScanAll }}
                     onConfigureApi={overlays.openSettings}
                     settingsOpen={s.assistant.shell.settingsOpen}
