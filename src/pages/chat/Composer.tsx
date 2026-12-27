@@ -107,7 +107,8 @@ export function Composer({
   function handleKeyDown(e: React.KeyboardEvent<HTMLTextAreaElement>) {
     // Ignore Enter while an IME composition is active (critical for CJK input).
     if (e.nativeEvent.isComposing || e.keyCode === 229) return;
-    if (e.key === "Backspace" && quote && !rest) return onDraftChange("");
+    // Deleting back past the question's start takes the passage away, and so does Escape with nothing asked yet.
+    if ((e.key === "Backspace" || e.key === "Escape") && quote && !rest) return onDraftChange("");
     if (e.key === "Enter" && !e.shiftKey) {
       e.preventDefault();
       void submit();

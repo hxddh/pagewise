@@ -1,6 +1,7 @@
 import type { RecentPathStatus } from "./allowed-paths";
 import { createAtomicStore } from "./atomic-store";
 import { createStoreRuntime } from "./json-store";
+import type { ZoomMode } from "./zoom";
 
 const STORE_PATH = "recent.json";
 const KEY = "files";
@@ -20,6 +21,8 @@ export interface RecentFile {
   lastPage?: number;
   /** How far down `lastPage` the top of the view was, as a part of the page; below 0 when it began above it (54.0). */
   lastTop?: number;
+  /** How it opens next (55.0), for macOS to draw it before the web view can: its zoom, and whether it has a conversation. */
+  opens?: { zoom: ZoomMode; talked: boolean };
   totalPages?: number;
   findingCount?: number;
   /** Findings the reader has been asked to re-check — see `finding-trust.ts`. */
@@ -30,7 +33,7 @@ export interface RecentFile {
 
 export type RecentProgress = Pick<
   RecentFile,
-  "lastPage" | "lastTop" | "totalPages" | "findingCount" | "openCount"
+  "lastPage" | "lastTop" | "opens" | "totalPages" | "findingCount" | "openCount"
 >;
 
 /**
@@ -78,6 +81,7 @@ function sanitizeProgress(f: RecentFile): RecentFile {
     if (v !== undefined) out[k] = v;
   }
   if (typeof f.lastTop === "number" && Math.abs(f.lastTop) <= 1) out.lastTop = f.lastTop;
+  if (f.opens && /^(number|string)$/.test(typeof f.opens.zoom)) out.opens = { zoom: f.opens.zoom, talked: f.opens.talked === true };
   return out;
 }
 
@@ -138,7 +142,10 @@ export async function updateRecentProgress(
     const merged = sanitizeProgress({ ...current, ...progress });
     // A place on another page is not one on this.
     if (progress.lastTop === undefined && merged.lastPage !== current.lastPage) delete merged.lastTop;
-    let same = merged.lastTop === current.lastTop;
+    let same =
+      merged.lastTop === current.lastTop &&
+      merged.opens?.zoom === current.opens?.zoom &&
+      merged.opens?.talked === current.opens?.talked;
     for (const k of PROGRESS_KEYS) if (merged[k] !== current[k]) same = false;
     if (same) return existing;
     const updated = existing.slice();

@@ -1660,16 +1660,18 @@ pub fn run() {
         // already have, not a second copy of the app with its own empty
         // conversation and its own idea of which document is open.
         .plugin(tauri_plugin_single_instance::init(|app, argv, cwd| {
-            let Some(window) = app.get_webview_window("main") else {
-                return;
-            };
+            // No window yet while the first launch after installing prepares the web view, ten seconds and
+            // more on Windows: the file is kept for it all the same (55.0). It was dropped without a word.
+            let window = app.get_webview_window("main");
             // Raise the window the reader already has. `unminimize` first —
             // `set_focus` on a minimized window is a no-op on Windows, which
             // is exactly the state a reader who went looking for the app is
             // most likely to have left it in.
-            let _ = window.unminimize();
-            let _ = window.show();
-            let _ = window.set_focus();
+            if let Some(window) = window {
+                let _ = window.unminimize();
+                let _ = window.show();
+                let _ = window.set_focus();
+            }
             // Anything that looks like a file on the second command line is
             // what they double-clicked. The front end decides whether it can
             // open it; this only carries it across.

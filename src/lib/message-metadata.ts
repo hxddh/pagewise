@@ -33,6 +33,8 @@ export interface PageWiseMessageMetadata {
   citationFixesApplied?: number;
   /** What the quick model said of the answer's cited sentences, by `readingKey` (50.0): true contradicts its passage. */
   secondReading?: Record<string, boolean>;
+  /** Cited sentences that reading did not get to, or got no answer for (55.0). */
+  secondReadingLeft?: number;
   /** Pages whose text rode with the question (39.0): read as surely as by `read`, for the trail under the answer. */
   openingPages?: number[];
   /** Agent loop tokens (from provider finish event). */

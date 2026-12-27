@@ -5,7 +5,9 @@ import { MessageAssistantFooter } from "../../components/MessageAssistantFooter"
 import { MessageContent } from "../../components/MessageContent";
 import { Button } from "../../components/ui/Button";
 import { TextArea } from "../../components/ui/Field";
+import { QuoteChip } from "../../components/QuoteChip";
 import { extractUserText } from "../../lib/messages-utils";
+import { splitQuote, withQuote } from "../../lib/quoted-draft";
 import { assistantFooterShown, type PageWiseUIMessage } from "../../lib/message-metadata";
 import type { VerifiedSentence } from "../../lib/answer-sentences";
 
@@ -56,13 +58,15 @@ export const MessageRow = memo(function MessageRow({
   const [draft, setDraft] = useState("");
   const [editError, setEditError] = useState<string | null>(null);
 
+  const { quote, rest } = splitQuote(draft);
+
   const assistant = message.role === "assistant";
 
   function submitEdit(e: React.FormEvent) {
     e.preventDefault();
     if (!onEdit || interactionBusy) return;
     const text = draft.trim();
-    if (!text) return;
+    if (!rest.trim()) return;
     setEditError(null);
     // The question shows as asked while its answer is written; a resend that fails opens the form
     // again with the reader's words in it (51.0: it stayed open until the answer was finished).
@@ -106,10 +110,11 @@ export const MessageRow = memo(function MessageRow({
         </>
       ) : editing ? (
         <form className="message-edit-form" onSubmit={submitEdit}>
+          {quote && <QuoteChip text={quote} onRemove={() => setDraft(rest)} />}
           <TextArea
             className="message-edit-input"
-            value={draft}
-            onChange={(e) => setDraft(e.target.value)}
+            value={rest}
+            onChange={(e) => setDraft(withQuote(quote, e.target.value))}
             rows={3}
             autoFocus
           />

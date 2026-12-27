@@ -224,8 +224,8 @@ describe("the record panel's marks", () => {
       stamp: "s",
     });
     const { container } = view();
-    // The findings half still says it is empty; the marks half is not.
-    expect(container.querySelector(".record-empty")).not.toBeNull();
+    // And nothing above them says the record is empty (55.0: it did).
+    expect(container.querySelector(".record-empty, .record-none")).toBeNull();
     expect(container.querySelectorAll(".record-mark")).toHaveLength(1);
     expect(screen.getByText("the passage")).toBeTruthy();
     expect(screen.getByText("3")).toBeTruthy();
@@ -309,5 +309,6 @@ describe("the record panel's marks", () => {
     );
     expect(container.querySelector(".record-marks .mark-stale-note")).not.toBeNull();
     expect(screen.getByText("marks.staleFile")).toBeTruthy();
+    expect(container.querySelector(".record-mark-unplaced")?.textContent).toContain("old ink");
   });
 });

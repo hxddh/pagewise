@@ -93,6 +93,13 @@ describe("PageGutter", () => {
     ]);
   });
 
+  it("fades a mark whose words this version of the file does not have (55.0)", () => {
+    const faded = (currentStamp: string) => renderGutter({ currentStamp }).container.querySelectorAll(".gutter-unplaced").length;
+    expect(faded("s")).toBe(0);
+    cleanup();
+    expect(faded("later")).toBe(2);
+  });
+
   it("puts the strip in the page's margin without touching the page's box", () => {
     // Zero layout shift: the strip is absolutely positioned, and it is given
     // the layout's own numbers rather than a second opinion about where the

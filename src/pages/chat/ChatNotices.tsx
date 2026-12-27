@@ -13,6 +13,7 @@ export interface ChatNoticesProps {
   error: Error | undefined;
   errorMessage?: string;
   onRetry: () => void;
+  onOpenSettings: () => void;
   onDismissError: () => void;
   /** A run is going: the notices' actions stand down. */
   interactionBusy: boolean;
@@ -33,6 +34,7 @@ export function ChatNotices({
   error,
   errorMessage,
   onRetry,
+  onOpenSettings,
   onDismissError,
   interactionBusy,
   canRetry,
@@ -54,8 +56,8 @@ export function ChatNotices({
               <Button
                 variant="ghost" size="md" icon
                 onClick={onDismissScan}
-                aria-label={t("agent.dismissError")}
-                title={t("agent.dismissError")}
+                aria-label={t("common.dismiss")}
+                title={t("common.dismiss")}
               >
                 <X size={14} />
               </Button>
@@ -79,11 +81,15 @@ export function ChatNotices({
               >
                 {t("agent.retry")}
               </Button>
+              {/* As the card over the page has it: a wrong key is put right there. */}
+              <Button variant="ghost" size="sm" onClick={onOpenSettings}>
+                {t("settings.title")}
+              </Button>
               <Button
                 variant="ghost" size="md" icon
                 onClick={onDismissError}
-                aria-label={t("agent.dismissError")}
-                title={t("agent.dismissError")}
+                aria-label={t("common.dismiss")}
+                title={t("common.dismiss")}
               >
                 <X size={14} />
               </Button>

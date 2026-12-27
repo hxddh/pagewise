@@ -1,4 +1,6 @@
 import type { UIMessage } from "ai";
+import { mergeNeighbouringQuestions } from "./history-window";
+import { withQuote } from "./quoted-draft";
 import { describe, expect, it } from "vitest";
 import { estimateTokens } from "./token-estimate";
 import { historyBudget, prepareHistoryForModel, stripReasoningParts, windowHistory } from "./history-window";
@@ -162,5 +164,43 @@ describe("stripReasoningParts on a reply that was only thinking", () => {
     const out = stripReasoningParts(messages);
     expect(out).toHaveLength(2);
     expect(out[1]!.parts).toHaveLength(1);
+  });
+});
+
+describe("questions left without an answer (55.0)", () => {
+  const roles = (out: UIMessage[]) => out.map((m) => m.role[0]).join("");
+
+  it("go with the next one, so that the turns alternate, with their files and places", () => {
+    const image = { type: "file", mediaType: "image/png", url: "data:image/png;base64,AA" };
+    const thought = { id: "t", role: "assistant", parts: [{ type: "reasoning", text: "hm" }] } as UIMessage;
+    const messages = [
+      { ...user("Which are idempotent?"), parts: [{ type: "text", text: "Which are idempotent?" }, image], metadata: { asked: { page: 7 } } },
+      user("Which are safe?"),
+      thought,
+      user("And POST?"),
+      assistant("No."),
+      user("Why?"),
+    ] as UIMessage[];
+    const before = JSON.stringify(messages);
+    const out = prepareHistoryForModel(messages);
+    expect(roles(out)).toBe("uau");
+    const said = out[0]!.parts.map((p) => (p.type === "text" ? p.text : `<${p.type}>`)).join("");
+    expect(said).toMatch(/^Which are idempotent\?<file>\n\n\(Asked with page 7 in view\.\)[^]*unanswered[^]*Which are safe\?[^]*unanswered[^]*And POST\?$/);
+    // What the reader sees does not change.
+    expect(JSON.stringify(messages)).toBe(before);
+    const plain = [user("a"), assistant("b"), user("c")];
+    expect(mergeNeighbouringQuestions(plain)).toBe(plain);
+  });
+
+  it("an earlier passage is not repeated beside its quote, and is cut for a small window", () => {
+    const text = "承租人应当按期支付租金。".repeat(300);
+    const asked = { page: 3, selection: { kind: "text", page: 3, text: text.slice(0, 200) } };
+    const messages = [{ ...user(withQuote(text, "什么意思？")), metadata: { asked } }, assistant("付租金。"), user("然后呢？")] as UIMessage[];
+    const said = (context: number) => (prepareHistoryForModel(messages, context)[0]!.parts as Array<{ text: string }>).map((p) => p.text).join("");
+    expect(said(128_000).split("承租人").length - 1).toBe(300);
+    expect(said(128_000)).toContain("this passage on page 3.)");
+    expect(said(8_192)).toContain("[Cut here: the first ");
+    expect(estimateTokens(said(8_192))).toBeLessThan(900);
+    expect(said(8_192)).toContain("什么意思？");
   });
 });

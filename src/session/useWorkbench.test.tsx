@@ -142,6 +142,7 @@ vi.mock("../hooks/useToast", () => ({
 }));
 vi.mock("../lib/export-annotated", () => ({
   evidenceAnnotations: vi.fn(async () => [{ page: 1 }]),
+  marksLeftOut: vi.fn(() => 0),
   saveAnnotatedPdfWithPath: vi.fn(async () => ({ count: 2, path: "/out/a-annotated.pdf" })),
 }));
 
@@ -369,15 +370,30 @@ describe("useWorkbench export of an unlocked PDF (v31 R-14)", () => {
     await act(async () => {
       await wb.assistant.exports.annotatedPdf();
     });
-    return showToastMock.mock.calls.map((c) => c[0] as string).find((m) => m.startsWith("toast.annotatedExported"));
+    return showToastMock.mock.calls.map((c) => c[0] as string).find((m) => m.startsWith("toast.annotated"));
   }
 
   it("says the copy is not password-protected when the PDF was unlocked", async () => {
-    expect(await exportedToast(true)).toBe("toast.annotatedExportedUnencrypted");
+    expect(await exportedToast(true)).toBe("toast.annotatedExported toast.annotatedUnprotected");
   });
 
   it("says nothing of the kind for an ordinary PDF", async () => {
     expect(await exportedToast(false)).toBe("toast.annotatedExported");
+  });
+
+  it("says how many marks were left out, and not that there was nothing to write when that is all (55.0)", async () => {
+    const { evidenceAnnotations, marksLeftOut } = await import("../lib/export-annotated");
+    vi.mocked(marksLeftOut).mockReturnValueOnce(3);
+    expect(await exportedToast(false)).toBe("toast.annotatedExported toast.annotatedLeftOut");
+    cleanup();
+    showToastMock.mockClear();
+    vi.mocked(marksLeftOut).mockReturnValueOnce(3);
+    vi.mocked(evidenceAnnotations).mockResolvedValueOnce([]);
+    expect(await exportedToast(false)).toBe("toast.annotatedLeftOut");
+    cleanup();
+    showToastMock.mockClear();
+    vi.mocked(evidenceAnnotations).mockResolvedValueOnce([]);
+    expect(await exportedToast(false)).toBe("toast.annotatedNothing");
   });
 });
 
@@ -927,6 +943,43 @@ describe("opening a document (53.0)", () => {
     expect(wb.document.resume).toEqual({ page: 7, topFraction: 0.62 });
     await act(async () => wb.document.readTo({ page: 9, topFraction: 0.123456 }));
     await waitFor(() => expect(updateRecentProgress).toHaveBeenCalledWith("/long.pdf", expect.objectContaining({ lastPage: 9, lastTop: 0.1235 })));
+  });
+
+  it("keeps the line the reader is on when the window is closed, or another document opened, before the scroll settles (55.0)", async () => {
+    vi.clearAllMocks();
+    unsaved = [];
+    const { updateRecentProgress } = await import("../lib/recent-files");
+    const { answerReadingPlace } = await import("../lib/reading-place");
+    loadChatMock.mockImplementation(async () => []);
+    loadDocumentMock.mockImplementation(async (path: string) => ({ ...makeDoc(path, path.slice(1)), totalPages: 20 }));
+    let wb!: Workbench;
+    function Probe() {
+      wb = useWorkbench();
+      return <>{wb.agentHost}</>;
+    }
+    render(<Probe />);
+    await act(async () => wb.library.openPath("/long.pdf"));
+    await waitFor(() => expect(wb.document.phase).toBe("ready"));
+    let place = { page: 9, topFraction: 0.5 };
+    const stop = answerReadingPlace(() => place);
+    vi.mocked(updateRecentProgress).mockClear();
+    await act(async () => wb.library.openPath("/other.pdf"));
+    expect(updateRecentProgress).toHaveBeenCalledWith("/long.pdf", expect.objectContaining({ lastPage: 9, lastTop: 0.5 }));
+    await waitFor(() => expect(wb.document.doc?.path).toBe("/other.pdf"));
+    await waitFor(() => expect(wb.document.phase).toBe("ready"));
+    place = { page: 12, topFraction: 0.25 };
+    let written = false;
+    vi.mocked(updateRecentProgress).mockImplementation(async (path, progress) => {
+      await new Promise((resolve) => setTimeout(resolve, 30));
+      if (path === "/other.pdf" && progress.lastPage === 12 && progress.lastTop === 0.25) written = true;
+      return [];
+    });
+    destroyMock.mockImplementationOnce(async () => void expect(written).toBe(true));
+    await act(() => closeHandler!({ preventDefault: () => {} }));
+    expect(destroyMock).toHaveBeenCalledTimes(1);
+    expect(written).toBe(true);
+    vi.mocked(updateRecentProgress).mockImplementation(async () => []);
+    stop();
   });
 
   it("opens the document the app was started with where it was left, the list of them being read or not (54.0)", async () => {

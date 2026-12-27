@@ -1,6 +1,7 @@
 // @vitest-environment jsdom
 import { cleanup, render, waitFor } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
+import { docCache } from "../../lib/doc-cache";
 import type { PageGeometry } from "../../lib/pdf";
 
 const PAGE_W = 600;
@@ -67,5 +68,22 @@ describe("MarkLayer", () => {
     expect(pct(box.style.height)).toBeCloseTo(2.5, 6);
     expect(pct(box.style.left)).toBeCloseTo(10, 6);
     expect(pct(box.style.width)).toBeCloseTo(20, 6);
+  });
+
+  it("draws a mark whose words this version does not have as an empty outline that still says them (55.0)", async () => {
+    const show = (stamp: string) => {
+      docCache.set({ path: "/doc.pdf", name: "doc.pdf", kind: "pdf", totalPages: 1, stamp, pages: [] });
+      return render(<MarkLayer path="/doc.pdf" page={1} revision={0} selectedId={null} onSelect={() => {}} />).container;
+    };
+    const there = show("s");
+    await waitFor(() => expect(there.querySelector(".pdf-mark")).not.toBeNull());
+    expect(there.querySelector(".pdf-mark-text.pdf-mark-color-yellow")).not.toBeNull();
+    expect(there.querySelector(".pdf-mark-unplaced")).toBeNull();
+    cleanup();
+    const lost = show("later");
+    await waitFor(() => expect(lost.querySelector(".pdf-mark-unplaced")).not.toBeNull());
+    expect(lost.querySelector(".pdf-mark-text, .pdf-mark-color-yellow")).toBeNull();
+    expect(lost.querySelector<HTMLElement>(".pdf-mark")!.title).toBe("marks.staleMark\nthe first line");
+    docCache.clear();
   });
 });

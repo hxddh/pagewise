@@ -1,6 +1,6 @@
 import { getMarks } from "./mark-store";
 import { activeHeadingIndex, usableOutline } from "./outline-nav";
-import type { LoadedDocument } from "./types";
+import type { DocHeading, LoadedDocument } from "./types";
 
 type TranslateFn = (key: string, vars?: Record<string, string | number>) => string;
 
@@ -18,7 +18,7 @@ const APPARATUS =
  * Deterministic, zero-LLM contextual starter prompts for the open document (29.0).
  *
  * Synthesizes three concrete questions from structure already extracted locally:
- * the heading at `previewPage`, tables/figures/annotations in the PDF, and any
+ * the section being read, tables/figures/annotations in the PDF, and any
  * highlights the reader has already made. Falls back cleanly to page/document
  * starters when a document has no headings or structured elements.
  */
@@ -27,6 +27,8 @@ export function buildSmartStarters(
   previewPage: number | undefined,
   totalPages: number | undefined,
   t: TranslateFn,
+  /** The section the reader is in (`readingSection`); without it, the one the page begins with. */
+  reading?: DocHeading | null,
 ): string[] {
   const pages = totalPages ?? doc?.totalPages ?? 0;
   const current = previewPage && previewPage > 0 ? previewPage : 0;
@@ -44,17 +46,19 @@ export function buildSmartStarters(
   }
 
   const outline = doc.kind === "pdf" ? usableOutline(doc.outline, doc.totalPages) : [];
-  const headingIdx = current > 0 && outline.length > 0 ? activeHeadingIndex(outline, current) : -1;
+  const headingIdx = reading === undefined ? activeHeadingIndex(outline, current) : reading ? outline.indexOf(reading) : -1;
   const currentHeading = headingIdx >= 0 ? outline[headingIdx] : undefined;
 
   // On page 1 and over a list of contents the question is about the document: what stands there is its title (54.0).
-  const whole = pages > 1 && (current === 1 || (currentHeading?.page === current && APPARATUS.test(currentHeading.title.trim())));
+  // A section is what the page is about while it is new: here, or running on from the page before (55.0).
+  const begun = currentHeading && current - currentHeading.page <= 1 ? currentHeading : undefined;
+  const whole = pages > 1 && (current === 1 || (begun !== undefined && APPARATUS.test(begun.title.trim())));
   const first = whole
     ? t("empty.exampleWholeDoc", { count: pages })
-    : current > 0 && currentHeading && currentHeading.page === current
+    : current > 0 && begun
       ? t("empty.starterSection", {
-          page: current,
-          title: clipTitle(currentHeading.title),
+          page: begun.page,
+          title: clipTitle(begun.title),
         })
       : current > 0
         ? t("empty.exampleThisPage", { page: current })

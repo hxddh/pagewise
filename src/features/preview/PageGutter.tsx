@@ -446,6 +446,9 @@ export const PageGutter = memo(function PageGutter({
     onRevealMessage?.(entry.id);
   };
 
+  /** A mark whose words this version of the file does not surely have (55.0). */
+  const lost = (entry: GutterEntry) => Boolean(currentStamp && entry.stamp && entry.stamp !== currentStamp);
+
   const bindEntryRef = (key: string) => (el: HTMLButtonElement | null) => {
     if (el) entryRefs.current.set(key, el);
     else entryRefs.current.delete(key);
@@ -487,7 +490,7 @@ export const PageGutter = memo(function PageGutter({
             key={`${entry.kind}-${entry.id}`}
             ref={bindEntryRef(`${entry.kind}-${entry.id}`)}
             type="button"
-            className={`gutter-dot gutter-dot-${entry.kind}`}
+            className={`gutter-dot gutter-dot-${entry.kind}${lost(entry) ? " gutter-unplaced" : ""}`}
             data-gutter-kind={entry.kind}
             title={note(entry)}
             aria-label={label(entry)}
@@ -552,7 +555,7 @@ export const PageGutter = memo(function PageGutter({
             <button
               ref={bindEntryRef(`${entry.kind}-${entry.id}`)}
               type="button"
-              className={`gutter-note ${ink}`}
+              className={`gutter-note ${ink}${lost(entry) ? " gutter-unplaced" : ""}`}
               data-gutter-kind={entry.kind}
               data-gutter-id={entry.id}
               data-gutter-state={entry.state}

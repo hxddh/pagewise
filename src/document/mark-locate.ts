@@ -1,0 +1,425 @@
+/**
+ * Marks in a new version of their document (55.0).
+ *
+ * A mark's rectangle belongs to the version it was drawn on. When the file is
+ * written again, its words are looked for in the whole document, and it moves
+ * to them only when they are surely the same ones. A mark on the wrong
+ * sentence is worse than one that says it is lost, so in doubt it stays where
+ * it was and is drawn as unplaced.
+ *
+ * Surely means: their page is there as it was, or the words around them are the
+ * same (both kept in `around` while the version they were in is open, as it is
+ * gone afterwards), or they are long enough to be nobody else's and the
+ * document has them once.
+ */
+import { docCache } from "../lib/doc-cache";
+import { ocrStandsInForTextLayer } from "../lib/doc-text";
+import { getMarks, marksComplete, noteContexts, placeMarks, type Mark, type MarkContext } from "../lib/mark-store";
+import { cachedOcrPage } from "../lib/ocr/ocr-service";
+import { figureRuns } from "../lib/ocr/figure-text";
+import { getPageGeometry, pageTextItems } from "../lib/pdf";
+import { chainedRanges, foldedText, foldWords, quoteWeight, rangesAt, unionRect, type RunRange } from "../lib/quote-locate";
+import { subRectForSlice } from "../lib/quote-rect";
+import type { LoadedDocument, PdfRect, TextItemRect } from "../lib/types";
+
+/** Folded characters kept on each side of a mark's words. */
+const CONTEXT = 40;
+/** The least that must agree around them, where the page has that much. */
+const MIN_AGREE = 12;
+/** And on each side, for words there are more than once: a clause's usual ending is shorter. */
+const MIN_AGREE_REPEATED = 24;
+/** Words lighter than this (about four, or ten Chinese characters) are found by what is around them only. */
+const LONG = 20;
+/** A mark from before 55.0 kept no more of its words than this: its rectangles go on where they stop. */
+const CUT_AT = 500;
+/** Past this many the words say nothing about the place. */
+const MAX_PLACES_LOOKED_AT = 2_000;
+/** Of the same words on one page, this many are told apart by the mark's rectangle. */
+const MAX_ON_PAGE = 200;
+/** Pages either way on which words set in columns are put together from the layout: a slow search. */
+const LAYOUT_PAGES = 3;
+/** The runs of a longer document are cut out of the file page by page: its words come from the text already read. */
+const RUNS_PAGE_LIMIT = 1_000;
+const READ_AT_ONCE = 4;
+
+/** The document's words as one folded text. */
+interface Book {
+  path: string;
+  stamp: string;
+  text: string;
+  /** Where each page starts in it, and where the last one ends. */
+  starts: number[];
+  pages: Array<string | null>;
+  /** Each page's runs and where they stand, as one number; null for a page with next to no words. */
+  prints: Array<string | null>;
+  /** Pages whose words are not read yet: a scan OCR has still to get to. */
+  unread: number;
+}
+
+let book: Book | null = null;
+/** Marks looked for in vain, and in how many read pages: not looked for again until there are more. */
+let tried: { path: string; stamp: string; at: Map<string, number> } | null = null;
+
+/** The page's runs without asking OCR to read it; null while it has none. */
+async function runsOf(path: string, page: number): Promise<TextItemRect[] | null> {
+  const recognised = () => {
+    const items = cachedOcrPage(path, page)?.items;
+    return items && items.length > 0 ? items : null;
+  };
+  if (docCache.get(path)?.kind === "image") return recognised();
+  const items = await pageTextItems(path, page);
+  if (items.length > 0 && !ocrStandsInForTextLayer(path, page)) return [...items, ...figureRuns(path, page)];
+  return recognised() ?? (items.length > 0 ? items : null);
+}
+
+/** A page with fewer characters than this looks like others. */
+const MIN_PRINT_CHARS = 80;
+
+function printOf(items: readonly TextItemRect[]): string | null {
+  let [a, b, chars] = [0x811c9dc5, 0x9e3779b9, 0];
+  const add = (n: number) => {
+    a = Math.imul(a ^ n, 0x01000193);
+    b = Math.imul(b ^ n, 0x85ebca6b) ^ (b >>> 13);
+  };
+  for (const { text, rect } of items) {
+    for (let i = 0; i < text.length; i += 1) add(text.charCodeAt(i));
+    add(Math.round(rect.x));
+    add(Math.round(rect.y));
+    chars += text.length;
+  }
+  return chars < MIN_PRINT_CHARS ? null : `${(a >>> 0).toString(36)}${(b >>> 0).toString(36)}`;
+}
+
+async function readBook(doc: LoadedDocument, live: () => boolean): Promise<Book | null> {
+  const stamp = doc.stamp ?? "";
+  const known = book && book.path === doc.path && book.stamp === stamp ? book : null;
+  if (known && (known.unread === 0 || !known.pages.some((p, i) => p === null && cachedOcrPage(doc.path, i + 1)))) return known;
+  const pages: Array<string | null> = known?.pages.slice() ?? new Array<string | null>(doc.totalPages).fill(null);
+  const prints: Array<string | null> = known?.prints.slice() ?? new Array<string | null>(doc.totalPages).fill(null);
+  if (doc.totalPages > RUNS_PAGE_LIMIT) for (const p of doc.pages) pages[p.page - 1] = foldWords(p.text) || null;
+  else {
+    const missing = pages.flatMap((p, i) => (p === null ? [i + 1] : []));
+    const reader = async () => {
+      for (let page = missing.shift(); page !== undefined && live(); page = missing.shift()) {
+        const items = await runsOf(doc.path, page);
+        pages[page - 1] = items && foldedText(items);
+        // Without what OCR read in its figures: that comes later.
+        const figures = figureRuns(doc.path, page).length;
+        prints[page - 1] = items && printOf(figures > 0 ? items.slice(0, -figures) : items);
+      }
+    };
+    await Promise.all(Array.from({ length: READ_AT_ONCE }, reader));
+  }
+  if (!live()) return null;
+  const starts = [0];
+  for (const p of pages) starts.push(starts[starts.length - 1]! + (p?.length ?? 0));
+  book = { path: doc.path, stamp, pages, prints, starts, text: pages.join(""), unread: pages.filter((p) => p === null).length };
+  return book;
+}
+
+/** Let go of the document's words: it is closed, or OCR read it anew. */
+export function forgetBook(path: string): void {
+  if (book?.path === path) book = null;
+  if (tried?.path === path) tried = null;
+}
+
+function occurrences(text: string, needle: string): number[] {
+  const out: number[] = [];
+  for (let at = text.indexOf(needle); at >= 0 && out.length <= MAX_PLACES_LOOKED_AT; at = text.indexOf(needle, at + needle.length)) out.push(at);
+  return out;
+}
+
+function sharedEnd(a: string, b: string): number {
+  let n = 0;
+  while (n < a.length && n < b.length && a[a.length - 1 - n] === b[b.length - 1 - n]) n += 1;
+  return n;
+}
+
+function sharedStart(a: string, b: string): number {
+  let n = 0;
+  while (n < a.length && n < b.length && a[n] === b[n]) n += 1;
+  return n;
+}
+
+/** One side of it may have been edited, unless there are, or were, the same words elsewhere: then both have to agree. */
+const AGREED = 0.5;
+const UNTOUCHED = 0.9;
+
+/** How much of what stood around the mark stands around `[at, at + length)`, from 0 to 1; 0 when it is too little to go by. */
+function agreement(text: string, at: number, length: number, around: Pick<MarkContext, "before" | "after">, many: boolean): number {
+  const [left, right] = [text.slice(Math.max(0, at - CONTEXT), at), text.slice(at + length, at + length + CONTEXT)];
+  const [before, after] = [sharedEnd(left, around.before), sharedStart(right, around.after)];
+  if (before + after < MIN_AGREE) return 0;
+  // A side cut short is the document's start or end, and has to be that still.
+  const holds = (n: number, was: string, now: string) => (was.length < CONTEXT ? was === now : n >= MIN_AGREE_REPEATED);
+  if (many && !(holds(before, around.before, left) && holds(after, around.after, right))) return 0;
+  return (before + after) / (around.before.length + around.after.length);
+}
+
+function contextOf(text: string, at: number, length: number, all: readonly number[]): Omit<MarkContext, "page"> {
+  const around = { before: text.slice(Math.max(0, at - CONTEXT), at), after: text.slice(at + length, at + length + CONTEXT) };
+  // Next to the same words again, as in a column of zeros, one more put in cannot be told from it.
+  const needle = text.slice(at, at + length);
+  const besideItself = text.startsWith(needle, at + length) || text.slice(Math.max(0, at - length), at) === needle;
+  const twin = besideItself || all.some((o) => o !== at && agreement(text, o, length, around, true) >= AGREED);
+  return { ...around, ...(all.length > 1 ? { many: true as const } : {}), ...(twin ? { twin: true as const } : {}) };
+}
+
+/** Digits with the sign before them: folding drops a dash, and "-5%" is not "5%". */
+const numbers = (text: string) => (text.normalize("NFKC").replace(/\s+/g, "").replace(/[\u2010-\u2015\u2212]/g, "-").match(/-?\d/g) ?? []).join("");
+
+/** Whether the words found are the mark's to the letter, and whole: "5" is not the start of "50", nor "art" the end of "part". */
+function sameWords(items: readonly TextItemRect[], ranges: readonly RunRange[], mark: Mark): boolean {
+  const textOf = (r: RunRange) => items[r.item]!.text.normalize("NFC");
+  const [first, last] = [ranges[0], ranges[ranges.length - 1]];
+  if (!first || !last) return false;
+  const words = ranges.map((r) => textOf(r).slice(r.from, r.to)).join("");
+  if (numbers(words) !== numbers(mark.text)) return false;
+  const [before, after] = [textOf(first).slice(0, first.from), textOf(last).slice(last.to)];
+  if (/^\d/.test(words) && /\d[.,]?$/.test(before)) return false;
+  if (/\d$/.test(words) && /^[.,]?\d/.test(after)) return false;
+  const letter = /[\p{Script=Latin}\p{Script=Cyrillic}\p{Script=Greek}\d]/u;
+  const cuts = (a: string | undefined, b: string | undefined) => Boolean(a && b && letter.test(a) && letter.test(b));
+  return quoteWeight(foldWords(mark.text)) >= LONG || !(cuts(before.slice(-1), words[0]) || cuts(words.slice(-1), after[0]));
+}
+
+/**
+ * Whether words put together from the layout follow each other on the page, nothing passed over: "not" set between two
+ * of the lines is another sentence.
+ */
+function readsOn(items: readonly TextItemRect[], ranges: readonly RunRange[]): boolean {
+  const box = (i: number) => items[i]!.layout ?? items[i]!.rect;
+  const mid = (r: PdfRect) => r.y + r.height / 2;
+  const chain = new Set(ranges.map((r) => r.item));
+  const others = items.flatMap((it, i) => (chain.has(i) || !it.text.trim() ? [] : [box(i)]));
+  return ranges.slice(1).every((range, i) => {
+    const [a, b] = [box(ranges[i]!.item), box(range.item)];
+    const h = Math.max(a.height, b.height);
+    const on = (r: PdfRect, line: PdfRect) => Math.abs(mid(r) - mid(line)) < h / 2;
+    const [endA, endB] = [a.x + a.width, b.x + b.width];
+    if (on(a, b)) return b.x > a.x && b.x - endA < 2 * h && !others.some((o) => on(o, a) && o.x >= a.x && o.x < b.x);
+    if (mid(b) > mid(a) || mid(a) - mid(b) > 4 * h || b.x > endA) return false;
+    const [left, right] = [Math.min(a.x, b.x), Math.max(endA, endB)];
+    return !others.some(
+      (o) =>
+        (on(o, a) && o.x >= a.x && o.x - endA < 2 * h) ||
+        (on(o, b) && o.x < b.x && b.x - o.x - o.width < 2 * h) ||
+        (!on(o, a) && !on(o, b) && mid(o) < mid(a) && mid(o) > mid(b) && o.x < right && o.x + o.width > left),
+    );
+  });
+}
+
+/** The words' own rectangles, one a line, measured as a mark's are: from the visible page's top left. */
+async function rectsOf(path: string, page: number, items: readonly TextItemRect[], ranges: readonly RunRange[]): Promise<PdfRect[]> {
+  const geometry = await getPageGeometry(path, page);
+  const [left, , , top] = geometry.view;
+  const out: PdfRect[] = [];
+  for (const { item, from, to } of ranges) {
+    const run = items[item]!;
+    const r = subRectForSlice(run.rect, from, to, run.text.normalize("NFC"), geometry);
+    const rect = { x: r.x - left, y: top - r.y - r.height, width: r.width, height: r.height };
+    const prev = out[out.length - 1];
+    const oneLine = prev && Math.abs(prev.y + prev.height / 2 - rect.y - rect.height / 2) < Math.max(prev.height, rect.height) * 0.35;
+    const gap = prev ? rect.x - prev.x - prev.width : 0;
+    if (prev && oneLine && gap > -rect.height && gap < rect.height) out[out.length - 1] = unionRect([prev, rect])!;
+    else out.push(rect);
+  }
+  return out;
+}
+
+/** Whether `rects` lie within the mark's own, give or take a letter. */
+function inPlace(mark: Mark, rects: readonly PdfRect[]): boolean {
+  if (rects.length === 0) return false;
+  const [was, now] = [unionRect(mark.rects)!, unionRect(rects)!];
+  const within = rects.every((r) =>
+    mark.rects.some((m) => {
+      const cy = r.y + r.height / 2;
+      return cy > m.y && cy < m.y + m.height && r.x > m.x - r.height && r.x + r.width < m.x + m.width + r.height;
+    }),
+  );
+  return within && (mark.kind === "region" || mark.text.length === CUT_AT || was.height < now.height + rects[0]!.height);
+}
+
+/** A region follows the words read in it when they fill it: how far they were from its edge is not known. */
+function regionAround(mark: Mark, rects: readonly PdfRect[]): PdfRect[] | null {
+  const [was, now] = [unionRect(mark.rects), unionRect(rects)];
+  if (!was || !now || now.width > was.width || now.height > was.height || now.height < was.height * 0.7) return null;
+  const x = now.x >= was.x && now.x + now.width <= was.x + was.width ? was.x : now.x - (was.width - now.width) / 2;
+  return [{ x: Math.max(0, x), y: Math.max(0, now.y - (was.height - now.height) / 2), width: was.width, height: was.height }];
+}
+
+interface Spot {
+  page: number;
+  rects: PdfRect[];
+  /** Where in the book; -1 for words the layout put together. */
+  at: number;
+}
+
+class Search {
+  private readonly runs = new Map<number, Promise<TextItemRect[]>>();
+  private readonly found = new Map<string, number[]>();
+  private readonly path: string;
+  private readonly book: Book;
+  constructor(path: string, read: Book) {
+    this.path = path;
+    this.book = read;
+  }
+
+  all(needle: string): number[] {
+    let hit = this.found.get(needle);
+    if (!hit) this.found.set(needle, (hit = occurrences(this.book.text, needle)));
+    return hit;
+  }
+
+  private items(page: number): Promise<TextItemRect[]> {
+    let hit = this.runs.get(page);
+    if (!hit) this.runs.set(page, (hit = runsOf(this.path, page).then((items) => items ?? [])));
+    return hit;
+  }
+
+  pageAt(at: number): number {
+    const { starts } = this.book;
+    let [lo, hi] = [0, starts.length - 1];
+    while (lo < hi - 1) {
+      const mid = (lo + hi) >> 1;
+      if (starts[mid]! <= at) lo = mid;
+      else hi = mid;
+    }
+    return lo + 1;
+  }
+
+  /** The place itself, or null when the words are not the mark's own or run over a page's end. */
+  async spot(mark: Mark, needle: string, at: number): Promise<Spot | null> {
+    const page = this.pageAt(at);
+    const [start, end] = [this.book.starts[page - 1]!, this.book.starts[page]!];
+    if (at + needle.length > end) return null;
+    const items = await this.items(page);
+    const here = occurrences(foldedText(items), needle);
+    const inBook = occurrences(this.book.text.slice(start, end), needle);
+    const from = here[inBook.indexOf(at - start)];
+    if (from === undefined || here.length !== inBook.length) return null;
+    const ranges = rangesAt(items, from, from + needle.length);
+    return sameWords(items, ranges, mark) ? { page, rects: await rectsOf(this.path, page, items, ranges), at } : null;
+  }
+
+  async byLayout(mark: Mark, needle: string): Promise<Spot | null> {
+    const out: Spot[] = [];
+    for (let page = Math.max(1, mark.page - LAYOUT_PAGES); page <= Math.min(this.book.pages.length, mark.page + LAYOUT_PAGES); page += 1) {
+      const items = await this.items(page);
+      for (const ranges of chainedRanges(items, needle)) {
+        if (sameWords(items, ranges, mark) && readsOn(items, ranges)) out.push({ page, rects: await rectsOf(this.path, page, items, ranges), at: -1 });
+      }
+      if (out.length > 1) return null;
+    }
+    return out[0] ?? null;
+  }
+
+  async placeOf(mark: Mark, needle: string, doubled: boolean): Promise<Spot | null> {
+    const { around } = mark;
+    const { prints, text } = this.book;
+    // Its page is there as it was: all on it is, a figure's box and the same word in every row included.
+    if (around?.page && prints.indexOf(around.page) >= 0 && prints.indexOf(around.page) === prints.lastIndexOf(around.page)) {
+      return { page: prints.indexOf(around.page) + 1, rects: mark.rects, at: -1 };
+    }
+    const all = needle ? this.all(needle) : [];
+    if (!needle || all.length > MAX_PLACES_LOOKED_AT) return null;
+    if (around && !around.twin) {
+      const near = all.map((at) => ({ at, agreed: agreement(text, at, needle.length, around, Boolean(around.many) || all.length > 1) })).filter((n) => n.agreed >= AGREED);
+      const untouched = near.filter((n) => n.agreed >= UNTOUCHED);
+      const one = near.length === 1 ? near : untouched;
+      if (one.length === 1) return this.spot(mark, needle, one[0]!.at);
+      if (near.length > 0) return null;
+    }
+    if (around?.many || doubled || all.length > 1) return null;
+    const spot = all.length === 1 ? await this.spot(mark, needle, all[0]!) : quoteWeight(needle) >= LONG ? await this.byLayout(mark, needle) : null;
+    if (!spot || (spot.page === mark.page && inPlace(mark, spot.rects))) return spot;
+    // A scan still being read may have them on another page, and nothing is known of where these stood.
+    const unsure = !around && this.book.unread * 2 > this.book.pages.length;
+    return quoteWeight(needle) < LONG || unsure ? null : spot;
+  }
+
+  /** What to keep of a mark that is on its words in this version. Null when there is nothing. */
+  async contextFor(mark: Mark, needle: string, known?: number): Promise<MarkContext | null> {
+    const print = this.book.prints[mark.page - 1];
+    const page = print && this.book.prints.indexOf(print) === this.book.prints.lastIndexOf(print) ? { page: print } : {};
+    const all = needle ? this.all(needle) : [];
+    const here = known !== undefined ? [known] : all.length > MAX_PLACES_LOOKED_AT ? [] : all.filter((at) => this.pageAt(at) === mark.page);
+    let at = here.length === 1 ? here[0] : undefined;
+    if (here.length > 1) {
+      const under: number[] = [];
+      for (const o of here.slice(0, MAX_ON_PAGE)) {
+        const spot = await this.spot(mark, needle, o);
+        if (spot && inPlace(mark, spot.rects)) under.push(o);
+      }
+      if (under.length === 1) at = under[0];
+    }
+    if (at !== undefined) return { ...contextOf(this.book.text, at, needle.length, all), ...page };
+    return page.page ? { before: "", after: "", ...(needle ? { many: true as const, twin: true as const } : {}), ...page } : null;
+  }
+}
+
+const breathe = () => new Promise<void>((resolve) => setTimeout(resolve, 0));
+const BREATHE_MS = 12;
+
+/** Bring the open document's marks to their words, and keep what stands around those already there. */
+export async function locateMarks(path: string): Promise<void> {
+  const doc = docCache.get(path);
+  if (!doc?.stamp || doc.extracting || !marksComplete(path)) return;
+  const stamp = doc.stamp;
+  const live = () => docCache.get(path)?.stamp === stamp && marksComplete(path);
+  if (tried?.path !== path || tried.stamp !== stamp) tried = { path, stamp, at: new Map() };
+  const inVain = tried.at;
+  const pagesRead = () => doc.pages.filter((p) => p.text.length > 0).length;
+  const wanted = getMarks(path).filter((m) => (m.stamp !== stamp || !m.around) && inVain.get(m.id) !== pagesRead());
+  if (wanted.length === 0) return;
+  const read = await readBook(doc, live);
+  if (!read) return;
+  const search = new Search(path, read);
+  const found = new Map<string, Pick<Mark, "page" | "rects" | "around"> | null>();
+  const contexts = new Map<string, MarkContext>();
+
+  // Marks with the same words in different places, and nothing kept of which is which.
+  const places = new Map<string, Set<string>>();
+  const spotKey = (m: Mark) => `${m.page} ${Math.round(m.rects[0]!.x)} ${Math.round(m.rects[0]!.y)}`;
+  const needles = new Map(wanted.map((m) => [m.id, foldWords(m.text)]));
+  for (const m of wanted) {
+    if (m.stamp === stamp || m.around) continue;
+    const needle = needles.get(m.id)!;
+    places.set(needle, (places.get(needle) ?? new Set()).add(spotKey(m)));
+  }
+
+  let since = performance.now();
+  for (const mark of wanted) {
+    if (performance.now() - since > BREATHE_MS) {
+      await breathe();
+      if (!live()) return;
+      since = performance.now();
+    }
+    const needle = needles.get(mark.id)!;
+    if (mark.stamp === stamp) {
+      const context = await search.contextFor(mark, needle).catch(() => null);
+      if (context) contexts.set(mark.id, context);
+      else inVain.set(mark.id, pagesRead());
+      continue;
+    }
+    const spot = await search.placeOf(mark, needle, (places.get(needle)?.size ?? 0) > 1).catch(() => null);
+    const stays = spot && (spot.rects === mark.rects || (spot.page === mark.page && inPlace(mark, spot.rects)));
+    const rects = !spot ? null : stays ? mark.rects : mark.kind === "region" ? regionAround(mark, spot.rects) : spot.rects;
+    if (!spot || !rects) {
+      inVain.set(mark.id, pagesRead());
+      found.set(mark.id, null);
+      continue;
+    }
+    const place = { page: spot.page, rects };
+    const around = await search.contextFor({ ...mark, ...place }, needle, spot.at >= 0 ? spot.at : undefined).catch(() => null);
+    found.set(mark.id, { ...place, ...(around ? { around } : {}) });
+  }
+  if (!live()) return;
+  placeMarks(path, stamp, found, doc.totalPages);
+  noteContexts(path, stamp, contexts);
+}
+
+export function __resetMarkLocateForTests(): void {
+  book = null;
+  tried = null;
+}

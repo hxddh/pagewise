@@ -35,6 +35,10 @@
   white-space: nowrap;
 }
 
+.preview-filename-btn > svg {
+  flex-shrink: 0; /* a long name took its width (55.0) */
+}
+
 /* Positioned by preview.css; this is only what is inside it. */
 /* Never stretched: the middle of the toolbar holds the page control, and the
    two sides share the slack around it. Declared here rather than half here and
@@ -246,4 +250,8 @@
   border-radius: 2px;
   background: color-mix(in srgb, var(--mark-highlight) 45%, transparent);
   color: var(--text);
+}
+
+:root[data-theme="dark"] .hit-term {
+  background: color-mix(in srgb, var(--mark-highlight) 27%, transparent); /* 4.5:1 in the row chosen too (55.0) */
 }

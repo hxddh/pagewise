@@ -19,7 +19,7 @@
 import { citationKey, type Citation } from "./citations";
 import { onOcrTextReplaced } from "./ocr/ocr-events";
 import type { TableSlice } from "./passage";
-import type { PdfRect } from "./types";
+import type { QuoteRect } from "./types";
 
 export type CitationStatus =
   /** The quoted words are on a page the citation names. */
@@ -59,9 +59,9 @@ export interface CitationCheck {
   /** Where the words were found. Only for `located`. */
   page?: number;
   /** One rectangle per text run the quote spans, bottom-left origin. Only for `located`. */
-  rects?: PdfRect[];
+  rects?: QuoteRect[];
   /** Continuation rectangles on `page + 1` when a located quote spans a page break (28.0). */
-  secondPage?: { page: number; rects: PdfRect[] };
+  secondPage?: { page: number; rects: QuoteRect[] };
   /** The paragraph the quote was found in, as page text. Only for `located`. */
   passage?: string;
   /** Original words skipped by ellipses (`…`) in an elided quote (41.0). */
@@ -73,7 +73,7 @@ export interface CitationCheck {
   /** Struck-out spans the quote's own characters cover, on a quote found with them in (v43). */
   struckWords?: string[];
   /** Additional occurrences of the same quote on `page`, for disambiguating repeated cells/phrases. */
-  candidates?: Array<{ rects: PdfRect[]; passage: string; skipped?: string[]; tableSlice?: TableSlice }>;
+  candidates?: Array<{ rects: QuoteRect[]; passage: string; skipped?: string[]; tableSlice?: TableSlice }>;
   /** For `mismatch`: the sentence's numbers/conditions the passage does not support, as written. */
   unstated?: string[];
   /** For `located`: figures the passage does not state but one step could yield (v48). Said in the details, never flagged. */

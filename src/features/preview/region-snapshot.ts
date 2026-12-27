@@ -8,7 +8,8 @@ import { ocrEnabled, onEngine } from "../../lib/ocr/ocr-service";
 import { extractRegion, type PageGeometry } from "../../lib/pdf";
 import type { PdfRect, RegionText } from "../../lib/types";
 
-import { capQuote, plainRegionText, structuredQuote } from "./region-quote";
+import { cutQuote } from "../../lib/quote-cut";
+import { plainRegionText, structuredQuote } from "./region-quote";
 
 /** `[Image: Im2]`, `[Image: X4]`: the extractor's marker for a picture it found and could not read. */
 const IMAGE_PLACEHOLDER = /\[Image:[^\]]*\]/g;
@@ -20,8 +21,8 @@ const IMAGE_PLACEHOLDER = /\[Image:[^\]]*\]/g;
  */
 export function regionSnapshot(region: RegionText): string {
   const structured = structuredQuote(region);
-  if (structured) return capQuote(structured.value);
-  return capQuote(plainRegionText(region.text).replace(IMAGE_PLACEHOLDER, " ").replace(/\s+/g, " ").trim());
+  if (structured) return cutQuote(structured.value);
+  return cutQuote(plainRegionText(region.text).replace(IMAGE_PLACEHOLDER, " ").replace(/\s+/g, " ").trim());
 }
 
 /**

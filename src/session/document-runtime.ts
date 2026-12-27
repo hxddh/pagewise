@@ -5,6 +5,8 @@
  * and is fetched when a file is picked (or once the app is idle, by
  * `warmPanels`). `runtime.ts` loads it; nothing on the cold path imports it.
  */
+import { followMarks } from "../document/mark-moves";
+
 export { commitLoadedDocument, loadDocument, waitForDocumentExtraction } from "../lib/load-document";
 export { flushMarks, getMarks, loadMarks } from "../lib/mark-store";
 export { evidenceSettled, restoreEvidence } from "../lib/evidence-roundtrip";
@@ -31,3 +33,6 @@ export { createDocumentScope } from "../lib/document-scope";
 export { getVisionCallCount } from "../lib/usage-tracker";
 export { restoreChecklistTask } from "../lib/checklist-task";
 export { clearChat, loadChat, saveChat, sweepChatFiles } from "../chat/persist";
+
+// Marks follow their words into a new version of the file (55.0).
+followMarks();

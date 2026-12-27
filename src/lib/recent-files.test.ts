@@ -64,6 +64,10 @@ describe("recent files remember progress", () => {
     expect((await updateRecentProgress("/a.pdf", { lastPage: 5, findingCount: 1 }))[0]?.lastTop).toBe(0.4321);
     expect((await getRecentFiles())[0]?.lastTop).toBe(0.4321);
     expect((await updateRecentProgress("/a.pdf", { lastPage: 6 }))[0]?.lastTop).toBeUndefined();
+    // How it opens next (55.0): a conversation begun on the same page is a change too.
+    await updateRecentProgress("/a.pdf", { lastPage: 6, opens: { zoom: 0.75, talked: false } });
+    await updateRecentProgress("/a.pdf", { lastPage: 6, opens: { zoom: 0.75, talked: true } });
+    expect((await getRecentFiles())[0]?.opens).toEqual({ zoom: 0.75, talked: true });
   });
 
   it("writes nothing when the progress did not change", async () => {

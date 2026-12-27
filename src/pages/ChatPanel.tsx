@@ -417,6 +417,7 @@ export const ChatPanel = memo(function ChatPanel(
             error={agent.run.error}
             errorMessage={agent.run.errorMessage}
             onRetry={() => void retry()}
+            onOpenSettings={onConfigureApi}
             onDismissError={agent.run.clearError}
             interactionBusy={interactionBusy}
             canRetry={!!doc}

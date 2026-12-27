@@ -21,6 +21,15 @@ describe("suggested questions (54.0)", () => {
     expect(buildSmartStarters(contract, 7, 23, t)[1]).toBe("empty.starterOutline 1. Definitions");
   });
 
+  it("asks about the section being read, not the first that begins on the page (55.0)", () => {
+    const outline = contract.outline!;
+    expect(buildSmartStarters(contract, 7, 23, t, outline[3])[0]).toBe("empty.exampleThisPage 7");
+    const near = doc([["2. Supply of Goods", 4], ["3. Delivery", 5], ["3.1 Risk", 5]]);
+    expect(buildSmartStarters(near, 5, 23, t, near.outline![0])[0]).toBe("empty.starterSection 4 2. Supply of Goods");
+    expect(buildSmartStarters(near, 5, 23, t, near.outline![2])[0]).toBe("empty.starterSection 5 3.1 Risk");
+    expect(buildSmartStarters(near, 3, 23, t, null)[0]).toBe("empty.exampleThisPage 3");
+  });
+
   it("asks nothing about a list of contents or references, in either language", () => {
     const book = doc([["Preface", 2], ["目 录", 3], ["Table of Contents", 4], ["References", 22]]);
     expect(buildSmartStarters(book, 3, 23, t).join()).not.toMatch(/目|starterOutline|starterSection/);

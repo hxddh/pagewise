@@ -20,7 +20,8 @@ import { pickSavePath } from "./allowed-paths";
 import { docCache } from "./doc-cache";
 import { FINDING_RGB, MARK_RGB } from "./evidence-colors";
 import { PAGEWISE_AUTHOR } from "./pdf-annotations";
-import { placeFinding, type FindingPlacement } from "./finding-anchors";
+import { placeFinding, type FindingAnchor, type FindingPlacement } from "./finding-anchors";
+import { quotedParts } from "./quote-rect";
 import type { Finding } from "./finding-store";
 import type { Trust } from "./finding-trust";
 import type { Mark } from "./mark-store";
@@ -102,11 +103,15 @@ export function findingAnnotations(
   return out;
 }
 
+/** A mark whose words this version of the file does not surely have would be written over others. An empty stamp never makes anything stale. */
+const onOtherWords = (m: Mark, stamp: string) => Boolean(stamp && m.stamp && m.stamp !== stamp);
+
+/** How many marks a copy of this version goes without (55.0). */
+export const marksLeftOut = (marks: readonly Mark[], stamp: string): number => marks.filter((m) => onOtherWords(m, stamp)).length;
+
 export function markAnnotations(marks: readonly Mark[], stamp: string, labels: AnnotationLabels): AnnotationOut[] {
   return marks
-    // A mark made on an earlier version of the file is drawn on a page that
-    // may have changed under it. An empty stamp never makes anything stale.
-    .filter((m) => !stamp || !m.stamp || m.stamp === stamp)
+    .filter((m) => !onOtherWords(m, stamp))
     .filter((m) => m.rects.length > 0)
     .map((m) => ({
       kind: m.kind === "region" ? ("square" as const) : ("highlight" as const),
@@ -123,6 +128,16 @@ export function markAnnotations(marks: readonly Mark[], stamp: string, labels: A
     }));
 }
 
+/** Over the words and not their lines (55.0). What is written lies on them by estimate: the page may never have been drawn. */
+export async function quotedAnchor(path: string, anchor: FindingAnchor): Promise<FindingAnchor> {
+  const { page, secondPage } = anchor;
+  return {
+    ...anchor,
+    rects: await quotedParts(path, page, anchor.rects),
+    ...(secondPage ? { secondPage: { page: secondPage.page, rects: await quotedParts(path, secondPage.page, secondPage.rects) } } : {}),
+  };
+}
+
 /** Everything writable for this document, placements resolved against the file as it is. */
 export async function evidenceAnnotations(
   path: string,
@@ -136,7 +151,8 @@ export async function evidenceAnnotations(
     entries
       .filter((e) => WRITABLE.has(e.trust))
       .map(async ({ finding }) => {
-        placements.set(finding.id, await placeFinding(path, finding).catch(() => ({ status: "unreadable" as const })));
+        const placement = await placeFinding(path, finding).catch(() => ({ status: "unreadable" as const }));
+        placements.set(finding.id, "anchor" in placement ? { ...placement, anchor: await quotedAnchor(path, placement.anchor) } : placement);
       }),
   );
   return [...findingAnnotations(entries, placements, labels), ...markAnnotations(marks, stamp, labels)];

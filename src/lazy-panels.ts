@@ -1,3 +1,4 @@
+import { lazy } from "react";
 import { afterFirstPaint } from "./lib/after-first-paint";
 import { preloadable } from "./lib/preloadable";
 import { loadDocumentRuntime } from "./session/runtime";
@@ -13,6 +14,8 @@ export const PreviewPane = preloadable(() =>
 export const ChatPanel = preloadable(() => import("./pages/ChatPanel").then((m) => m.ChatPanel));
 /** The open document's columns and the state only they read (47.0); see `Workspace`. */
 export const Workspace = preloadable(() => import("./components/Workspace").then((m) => m.Workspace));
+/** What the app may have to ask, mounted after the first screen (55.0). */
+export const AppDialogs = lazy(() => import("./components/overlays/AppDialogs").then((m) => ({ default: m.AppDialogs })));
 
 /**
  * Fetch them, and the document runtime, right after the first frame, so the

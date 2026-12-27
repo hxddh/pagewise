@@ -1,27 +1,50 @@
 import type { DocHeading } from "./types";
 
+/** How far down its page each heading stands, 0 to 1, for those that could be found. */
+export type HeadingTops = ReadonlyMap<DocHeading, number>;
+
+/** The outline in reading order: by page, and on a page from the top down. */
+export type HeadingOrder = ReadonlyArray<{ index: number; page: number; top: number }>;
+
+/**
+ * Of the headings on a page whose place is not known, the first begins the page (49.0) and the rest begin somewhere
+ * on it: they are behind the reader once the page is.
+ */
+export function headingOrder(outline: readonly DocHeading[], tops?: HeadingTops): HeadingOrder {
+  const seen = new Set<number>();
+  return outline
+    .map((h, index) => {
+      const top = tops?.get(h) ?? (seen.has(h.page) ? Infinity : 0);
+      seen.add(h.page);
+      return { index, page: h.page, top };
+    })
+    .sort((a, b) => a.page - b.page || (a.top === b.top ? a.index - b.index : a.top - b.top));
+}
+
 /**
  * Which outline entry is the reader currently inside?
  *
- * A heading owns every page from its own up to the next heading's, so the
- * answer is the last entry at or before the current page. Before the first
+ * The last one at or above where they read (55.0). Until then it was the first on the page, so a page that ends
+ * one section and begins another named the wrong one until it was turned. Before the first
  * heading — a cover or a title page — nothing is active, which is honest: the
  * reader is not in a section yet.
  *
  * Returns an index into `outline`, or -1.
  */
-export function activeHeadingIndex(outline: DocHeading[], page: number): number {
-  let active = -1;
-  let bestPage = -1;
-  for (let i = 0; i < outline.length; i++) {
-    const p = outline[i]!.page;
-    // Of several that start on one page, the first: that is where the page begins (49.0).
-    if (p <= page && p > bestPage) {
-      bestPage = p;
-      active = i;
-    }
+export function headingAt(order: HeadingOrder, page: number, fraction = 0): number {
+  let [lo, hi] = [0, order.length];
+  while (lo < hi) {
+    const mid = (lo + hi) >> 1;
+    const h = order[mid]!;
+    if (h.page < page || (h.page === page && h.top <= fraction)) lo = mid + 1;
+    else hi = mid;
   }
-  return active;
+  return order[lo - 1]?.index ?? -1;
+}
+
+/** The same for a page alone: where it begins. */
+export function activeHeadingIndex(outline: readonly DocHeading[], page: number): number {
+  return headingAt(headingOrder(outline), page);
 }
 
 /** Who each outline entry belongs under, and which entries have entries under them (39.0). */

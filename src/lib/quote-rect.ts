@@ -1,0 +1,64 @@
+/**
+ * How far along its run a place is, where only the run's box is known (51.0; apart from the search's boxes since
+ * 55.0, so the marks and the exported copy take the quoted words and not their lines).
+ */
+import { getPageGeometry, type PageGeometry } from "./pdf";
+import type { PdfRect, QuoteRect } from "./types";
+
+/** Roughly how wide a character is set, an em being 1: a run says only how wide all of it is. */
+function advance(ch: string): number {
+  if (/[\u1100-\u11ff\u2e80-\u9fff\uac00-\ud7af\uf900-\ufaff\uff00-\uff60]/.test(ch)) return 1;
+  if (/[\sfijlrtI.,;:'"!|()[\]/-]/.test(ch)) return 0.3;
+  return /[mwA-Z]/.test(ch) ? 0.7 : 0.5;
+}
+
+function widthOf(text: string, end: number): number {
+  let sum = 0;
+  for (let i = 0; i < Math.min(end, text.length); i += 1) sum += advance(text[i]!);
+  return sum;
+}
+
+export function subRectForSlice(rect: PdfRect, start: number, end: number, text: string, geometry?: PageGeometry): PdfRect {
+  const total = widthOf(text, text.length);
+  const { x, y, width, height } = rect;
+  if (total <= 0 || (start <= 0 && end >= text.length)) return { x, y, width, height };
+  // By width, not by count (51.0): in "10.2 乙方未按第七条", counting put the box two characters to the right.
+  const f0 = widthOf(text, Math.max(0, start)) / total;
+  const f1 = widthOf(text, end) / total;
+  if (height > width * 1.5) {
+    const span = Math.max(width * 0.4, (f1 - f0) * height);
+    // A run reads from its top, unless the page is turned so that its bottom is on the reader's left (/Rotate 90).
+    const fromBottom = geometry && geometry.toViewportPoint(x, y)[0] < geometry.toViewportPoint(x, y + height)[0] - 1;
+    return { x, y: y + (fromBottom ? f0 : 1 - f1) * height, width, height: Math.min(height, span) };
+  }
+  const span = Math.max(height * 0.35, (f1 - f0) * width);
+  const left = x + f0 * width;
+  return { x: left, y, width: Math.min(x + width - left, span), height };
+}
+
+/**
+ * Room at an estimated edge, in ems. On 14,000 words of real documents the estimate is a fifth of an em out at the
+ * median and three quarters at the 95th percentile, less near the ends of the run: a little of the next letter lit
+ * reads as a loose pen, a letter cut off as a wrong quote.
+ */
+const slack = (ems: number) => Math.min(0.6, 0.2 + 0.05 * ems);
+
+/** The quoted part of its run, by estimate and never too tight; the run itself when all of it is quoted. */
+export function quotedPart(rect: QuoteRect, geometry?: PageGeometry): PdfRect {
+  const { part, x, y, width, height } = rect;
+  if (!part) return { x, y, width, height };
+  const r = subRectForSlice(rect, part.from, part.to, part.text, geometry);
+  const tall = height > width * 1.5;
+  const em = Math.max(1, tall ? width : height);
+  const [lo, hi, a, b] = tall ? [y, y + height, r.y, r.y + r.height] : [x, x + width, r.x, r.x + r.width];
+  const out = (gap: number) => (gap <= 0 ? 0 : slack(gap / em) * em);
+  const from = Math.max(lo, a - out(a - lo));
+  const to = Math.min(hi, b + out(hi - b));
+  return tall ? { x, y: from, width, height: to - from } : { x: from, y, width: to - from, height };
+}
+
+/** The same for a page's rects, for what is written and not drawn. A page that cannot be read keeps its lines. */
+export async function quotedParts(path: string, page: number, rects: readonly QuoteRect[]): Promise<PdfRect[]> {
+  const geometry = rects.some((r) => r.part) ? await getPageGeometry(path, page).catch(() => undefined) : undefined;
+  return rects.map((r) => quotedPart(r, geometry));
+}

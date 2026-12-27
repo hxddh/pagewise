@@ -1,4 +1,4 @@
-import { joinBrokenWords, withQuote } from "../../lib/quoted-draft";
+import { joinBrokenWords, splitQuote, withQuote } from "../../lib/quoted-draft";
 import { FRAME_PADDING, frameAround } from "./page-layout";
 import { Activity, memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import { registerSidebarAction } from "../../lib/preview-actions";
@@ -22,6 +22,7 @@ import { useSettled } from "../../lib/use-settled";
 import { isImeComposing } from "../../lib/ime";
 import { usePdfViewer, type ReaderPlace } from "./usePdfViewer";
 import { useReadingPlace } from "./useReadingPlace";
+import { useReadingSection } from "./useReadingSection";
 import { useAskSelection, type AskSelection } from "./useAskSelection";
 import { popupMenu, type PopupMenuItem } from "../../lib/native-popup-menu";
 import { PopupMenuFallback, type FallbackMenu } from "../../components/PopupMenuFallback";
@@ -42,7 +43,7 @@ import { ImagePage } from "./ImagePage";
 import { useMarkRevision } from "./useMarks";
 import { useRevealedCitation, useSearchHit } from "./useSearchHit";
 import { CitationHighlight, type RevealedCitation } from "./CitationHighlight";
-import { pdfRectToBox, topLeftRectToBox, type HighlightBox } from "./search-highlight";
+import { pdfRectToBox, quoteBoxes, topLeftRectToBox, type HighlightBox } from "./search-highlight";
 import { sidebarTabState } from "./sidebar-tabs";
 import { SIDEBAR_PANEL_IDS } from "../../lib/panel-ids";
 import { addMark, getMarks } from "../../lib/mark-store";
@@ -51,8 +52,9 @@ import { placeFinding } from "../../lib/finding-anchors";
 import { getPageGeometry } from "../../lib/pdf";
 import { clientRectToPageRect } from "./selection-quote";
 import { askToOpenLink } from "../../lib/open-link";
+import { readingSection, subscribeReadingSection } from "../../lib/reading-section";
 import { spotTop, type JumpSpot } from "../../lib/jump-spot";
-import type { LoadedDocument, PdfRect } from "../../lib/types";
+import type { DocHeading, LoadedDocument, PdfRect } from "../../lib/types";
 import { Button } from "../../components/ui/Button";
 import { PreviewToolbar } from "../../components/PreviewToolbar";
 import { ThumbnailSidebar } from "../../components/ThumbnailSidebar";
@@ -62,11 +64,13 @@ import { OutlineCatalog } from "../../components/OutlineCatalog";
 import { overridesByAnchorPage } from "../../document/knowledge-graph";
 import { useKnowledgeGraph } from "../../hooks/useKnowledgeGraph";
 import { OverrideChip } from "./OverrideChip";
-import { activeHeadingIndex, usableOutline } from "../../lib/outline-nav";
+import { usableOutline } from "../../lib/outline-nav";
 import { sectionMapFor, subscribeSectionMaps } from "../../lib/section-map-store";
 import { pageSpan } from "../../document/section-map";
 import { DocumentSearch } from "../../components/DocumentSearch";
 import { Tabs } from "../../components/ui/Tabs";
+import { cutQuote } from "../../lib/quote-cut";
+import { AskedHighlight, useAskedPassage } from "./useAskedPassage";
 import type { AnswerNote, PageCitation } from "../../lib/page-citations";
 
 function clampSelectionAnchor(
@@ -116,6 +120,9 @@ function SelectionActions({
   return <div ref={barRef} className="float selection-actions" {...rest} />;
 }
 
+/** Past the room `spotTop` leaves above a place, as a part of a page: the place itself. */
+const LANDED = 0.012;
+
 /** A page and the 200px strip beside it need this much. */
 const NARROW_PANE = 760;
 
@@ -149,6 +156,10 @@ interface PreviewPaneProps {
   prefsRevision?: number;
   onOpenAiSettings?: () => void;
   onAskAboutSelection?: (text: string) => void;
+  /** Words selected as the ask box takes the caret: over the question, only in place of this quote (null: none). */
+  onTakePassage?: (text: string, inPlaceOf: string | null) => void;
+  /** The passage over the question being written, as the draft has it. */
+  askedQuote?: string | null;
   /** The record entry the reader picked in the other column, if any. */
   selectedFindingId?: string | null;
   onSelectFinding?: (id: string | null) => void;
@@ -184,6 +195,8 @@ function PreviewPaneInner({
   prefsRevision = 0,
   onOpenAiSettings,
   onAskAboutSelection,
+  onTakePassage,
+  askedQuote = null,
   selectedFindingId = null,
   onSelectFinding,
   selectedMarkId = null,
@@ -231,6 +244,7 @@ function PreviewPaneInner({
   const citation = useRevealedCitation(page, revealedCitation);
   const [scrollTarget, setScrollTarget] = useState<SubPageScrollTarget | null>(null);
   const targetNonceRef = useRef(0);
+  const scrollerRef = useRef<HTMLDivElement | null>(null);
 
   const toggleThumbs = useCallback(() => setThumbsVisible((v) => !v), []);
   // Too narrow for the strip and a page side by side (52.0): it lies over the page while the reader
@@ -304,24 +318,40 @@ function PreviewPaneInner({
     [viewer, turnPage],
   );
 
+  // Recovered from the page text when the document was opened; a document with
+  // no headings simply has no tab to switch to. One without any still gets an
+  // outline once it has a map: its runs of pages.
+  const outline = useMemo(() => {
+    const bookmarks = usableOutline(doc.outline, doc.totalPages);
+    return bookmarks.length > 0
+      ? bookmarks
+      : (sectionMap ?? []).map((s): DocHeading => ({ title: s.title || t("preview.sectionPages", { pages: pageSpan(s) }), page: s.from, level: 1 }));
+  }, [doc.outline, doc.totalPages, sectionMap, t]);
+  // The section the reader is in: the header's, the outline's active entry (39.0), and the suggestions' (55.0).
+  const { onRead, onLand } = useReadingSection(doc, outline, targetNonceRef);
+  const section = useSyncExternalStore(subscribeReadingSection, () => readingSection(doc.path));
+
   // To a place on a page, not only the page (51.0). Finding it takes a moment; a jump asked for
   // meanwhile wins, and a place that cannot be found is the page's top, as it always was.
   const jumpToSpot = useCallback(
-    async (spot: JumpSpot) => {
+    async (spot: JumpSpot, heading?: DocHeading) => {
       targetNonceRef.current += 1;
       const nonce = targetNonceRef.current;
       const target = Math.max(1, Math.min(doc.kind === "pdf" ? doc.totalPages : 1, spot.page));
       const topFraction = target === spot.page ? await spotTop(doc.path, spot) : null;
       if (nonce !== targetNonceRef.current) return;
+      const land = () => onLand({ page: target, fraction: (topFraction ?? 0) + LANDED }, scrollerRef.current?.scrollTop ?? 0, heading);
       if (topFraction === null) {
         jumpWithHistory(target);
+        if (heading) land();
         return;
       }
       viewer.recordJumpFromCurrent(target, true);
       setScrollTarget({ page: target, topFraction, heightFraction: 0.05, nonce, exact: true });
       onPageChange(target);
+      land();
     },
-    [doc, jumpWithHistory, viewer, onPageChange],
+    [doc, jumpWithHistory, viewer, onPageChange, onLand],
   );
 
   useEffect(() => {
@@ -392,7 +422,7 @@ function PreviewPaneInner({
     void getPageGeometry(doc.path, revealedCitation.page)
       .then((geometry) => {
         if (cancelled) return;
-        const frame = frameAround(revealedCitation.rects.map((r) => pdfRectToBox(r, geometry)));
+        const frame = frameAround(quoteBoxes(revealedCitation.rects, geometry));
         if (!frame) return;
         targetNonceRef.current += 1;
         setScrollTarget({
@@ -484,7 +514,6 @@ function PreviewPaneInner({
   useEffect(() => () => {
     quoteRun.current += 1;
   }, [doc.path]);
-  const scrollerRef = useRef<HTMLDivElement | null>(null);
   // The panel itself, so the in-document search can portal into its box
   // rather than over the whole window.
   const panelRef = useRef<HTMLDivElement | null>(null);
@@ -497,6 +526,9 @@ function PreviewPaneInner({
     [viewer],
   );
   const [askSel, clearAskSel] = useAskSelection(scrollerRef);
+  const { hold: holdAsked, lit: askedBoxes } = useAskedPassage(doc.path, askedQuote);
+  /** The quotes the ask box took by itself: only those give way to the next selection it takes. */
+  const adoptedRef = useRef<string[]>([]);
 
   // Sync active PDF text / region selection into the agent's live view context (29.0).
   useEffect(() => {
@@ -637,20 +669,24 @@ function PreviewPaneInner({
     const onKey = (e: KeyboardEvent) => {
       if (e.defaultPrevented || e.metaKey || e.ctrlKey || e.altKey || e.key.toLowerCase() !== "n") return;
       if (isTypingTarget(e.target) || isOverlayOpen()) return;
-      const id = lastMarkRef.current;
-      if (!id || !getMarks(doc.path).some((m) => m.id === id)) return;
+      const mark = getMarks(doc.path).find((m) => m.id === lastMarkRef.current);
+      if (!mark) return;
       lastMarkRef.current = null;
       e.preventDefault();
-      onSelectMark?.(id);
+      // Scrolled away since: its page first, or the note opens where the reader is not (55.0).
+      if (mark.page !== page) jumpWithHistory(mark.page);
+      onSelectMark?.(mark.id);
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [doc.path, onSelectMark]);
+  }, [doc.path, page, jumpWithHistory, onSelectMark]);
 
-
+  // `adopt`: the ask box took the caret with words selected (55.0). They go over the question at once, as the
+  // reader may already be typing, and the caret is left where it is.
   const askAboutSelection = useCallback(
-    (target: AskSelection | null = askSel) => {
+    (target: AskSelection | null = askSel, adopt = false) => {
       if (!target || !onAskAboutSelection) return;
+      if (adopt && askedQuote !== null && !adoptedRef.current.includes(askedQuote)) return;
       const box = target.pageBox;
       const selectionRect = target.rect;
       const selPage = target.page;
@@ -664,23 +700,54 @@ function PreviewPaneInner({
         text: rawText,
         kind: "text",
       });
+      const over = (text: string) => withQuote(joinBrokenWords(text), "");
+      const asWords = splitQuote(over(cutQuote(rawText))).quote;
       clearAskSel();
-      window.getSelection()?.removeAllRanges();
+      if (adopt) {
+        adoptedRef.current = asWords ? [asWords] : [];
+        holdAsked(target, adoptedRef.current);
+        onTakePassage?.(over(cutQuote(rawText)), askedQuote);
+      } else {
+        adoptedRef.current = [];
+        window.getSelection()?.removeAllRanges();
+      }
       void selectionQuote(doc.path, selPage, rawText, selectionRect, box, selPages).then(
         (quote) => {
           if (quoteRun.current !== run || askRun.current !== ask) return;
+          const text = over(quote || rawText);
+          const asRead = splitQuote(text).quote;
+          const quotes = [asWords, asRead].filter((q) => q !== null);
+          if (adopt && asRead === asWords) return;
+          if (adopt) adoptedRef.current = quotes;
+          holdAsked(target, quotes);
           pinActiveReaderSelectionForDraft({
             path: doc.path,
             page: selPage,
             text: joinBrokenWords(quote || rawText),
             kind: "text",
           });
-          onAskAboutSelection(withQuote(joinBrokenWords(quote || rawText), ""));
+          // Put in place of the words already there, if they still are: the question may have gone, or its passage.
+          if (adopt) onTakePassage?.(text, asWords);
+          else onAskAboutSelection(text);
         },
       );
     },
-    [askSel, clearAskSel, doc.path, onAskAboutSelection],
+    [askSel, askedQuote, clearAskSel, doc.path, holdAsked, onAskAboutSelection, onTakePassage],
   );
+
+  // Words selected, then straight to the question: a click in the box, `/` or ⌘L. Heard as the box takes the
+  // focus, before the browser moves its one selection there. Only words in view: not some selected pages ago.
+  useEffect(() => {
+    if (!askSel) return;
+    const onFocusIn = (e: FocusEvent) => {
+      const view = scrollerRef.current?.getBoundingClientRect();
+      if (!view || !(e.target instanceof Element) || !e.target.matches(".composer textarea, .margin-ask-bar textarea")) return;
+      const { top, height } = askSel.rect;
+      if (top < view.bottom && top + height > view.top) askAboutSelection(askSel, true);
+    };
+    document.addEventListener("focusin", onFocusIn);
+    return () => document.removeEventListener("focusin", onFocusIn);
+  }, [askSel, askAboutSelection]);
 
   const askButton =
     askSel && onAskAboutSelection ? (
@@ -879,10 +946,11 @@ function PreviewPaneInner({
             />
           )}
           {citationRects && citationRects.length > 0 ? (
-            <CitationHighlight path={doc.path} page={slotPage} rects={citationRects} />
+            <CitationHighlight path={doc.path} page={slotPage} rects={citationRects} textLayerActive={state?.textLayerActive} />
           ) : (
-            <HoverCitationHighlight path={doc.path} page={slotPage} />
+            <HoverCitationHighlight path={doc.path} page={slotPage} textLayerActive={state?.textLayerActive} />
           )}
+          <AskedHighlight boxes={askedBoxes?.get(slotPage)} />
           {pendingRegion?.page === slotPage && <div className="pdf-region-band" style={pendingRegion.box} />}
           <RegionSelectLayer
             active={regionMode || altRegionActive}
@@ -936,6 +1004,7 @@ function PreviewPaneInner({
           page={slotPage}
           revision={markRevision}
           selectedId={selectedFindingId}
+          textLayerActive={state?.textLayerActive}
           onSelect={(id) => onSelectFinding?.(id)}
         />
         {doc.kind === "pdf" && <LinkLayer doc={doc} page={slotPage} textLayerActive={state?.textLayerActive} onOpen={askToOpenLink} onJump={handleLinkJump} />}
@@ -963,6 +1032,7 @@ function PreviewPaneInner({
       altRegionActive,
       altDragSeed,
       pendingRegion,
+      askedBoxes,
       markRevision,
       selectedMarkId,
       selectedFindingId,
@@ -1074,6 +1144,7 @@ function PreviewPaneInner({
           doc={doc}
           page={page}
           onPageChange={onPageChange}
+          onRead={onRead}
           zoom={viewer.zoom}
           quality={viewer.quality}
           onScaleResolved={viewer.onScaleResolved}
@@ -1153,18 +1224,6 @@ function PreviewPaneInner({
   };
 
 
-  // Recovered from the page text when the document was opened; a document with
-  // no headings simply has no tab to switch to.
-  const bookmarks = usableOutline(doc.outline, doc.totalPages);
-  // A document with no headings still gets an outline once it has a map: its runs of pages.
-  const outline =
-    bookmarks.length > 0
-      ? bookmarks
-      : (sectionMap ?? []).map((s) => ({ title: s.title || t("preview.sectionPages", { pages: pageSpan(s) }), page: s.from, level: 1 }));
-  // The section the reader is in, for the page pill (39.0): the outline's active entry.
-  const sectionIndex = doc.kind === "pdf" ? activeHeadingIndex(outline, page) : -1;
-  const currentSection = sectionIndex >= 0 ? outline[sectionIndex]!.title.trim() : null;
-
   const toolbar = (
     <PreviewToolbar
       filename={doc.name}
@@ -1181,7 +1240,7 @@ function PreviewPaneInner({
       }}
       onPageChange={jumpWithHistory}
       onStepPage={turnPage}
-      section={currentSection}
+      section={section?.title.trim() ?? null}
       canGoBack={viewer.canGoBack}
       backPage={viewer.backPage}
       onGoBack={viewer.goBack}
@@ -1243,7 +1302,7 @@ function PreviewPaneInner({
               <OutlineSidebar
                 outline={outline}
                 summaries={sectionSummaries}
-                currentPage={page}
+                active={section ? outline.indexOf(section) : -1}
                 pageLabels={doc.pageLabels}
                 tabs={sidebarTabs}
                 panelId={SIDEBAR_PANEL_IDS.outline}
@@ -1262,7 +1321,7 @@ function PreviewPaneInner({
                   ) : null
                 }
                 onSelect={(heading) => {
-                  void jumpToSpot(heading);
+                  void jumpToSpot(heading, heading);
                   closeOverlaidThumbs();
                   viewer.focusPreview();
                 }}
@@ -1409,9 +1468,11 @@ export const PreviewPane = memo(PreviewPaneInner);
 const HoverCitationHighlight = memo(function HoverCitationHighlight({
   path,
   page,
+  textLayerActive,
 }: {
   path: string;
   page: number;
+  textLayerActive?: boolean;
 }) {
   const hovered = useSyncExternalStore(subscribeHoveredHighlight, getHoveredHighlight);
   if (hovered?.kind !== "citation" || hovered.path !== path) return null;
@@ -1422,7 +1483,7 @@ const HoverCitationHighlight = memo(function HoverCitationHighlight({
         ? hovered.secondPage.rects
         : null;
   if (!rects || rects.length === 0) return null;
-  return <CitationHighlight path={path} page={page} rects={rects} />;
+  return <CitationHighlight path={path} page={page} rects={rects} textLayerActive={textLayerActive} />;
 });
 
 /** A double-click that asks for smart zoom rather than for a word (see `onDoubleClick`). */

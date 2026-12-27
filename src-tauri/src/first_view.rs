@@ -19,7 +19,7 @@ use objc2::rc::Retained;
 use objc2::{AllocAnyThread, MainThreadMarker};
 use objc2_app_kit::{
     NSAutoresizingMaskOptions, NSBitmapImageRep, NSDeviceRGBColorSpace, NSImage, NSImageScaling,
-    NSImageView, NSWindow,
+    NSImageView, NSScroller, NSScrollerStyle, NSWindow,
 };
 use objc2_core_foundation::{CGPoint, CGRect, CGSize};
 use objc2_core_graphics::{
@@ -66,6 +66,35 @@ pub struct FirstView {
     dark: bool,
     /// The appearance is the system's, which may have changed since.
     follows_system: bool,
+    /// The conversation's panel (55.0): how wide it was, in a window how wide, and the reader's own choice to have
+    /// it open or not. Without one it opens beside a document that has a conversation.
+    #[serde(default)]
+    panel: Option<[f64; 2]>,
+    #[serde(default)]
+    panel_open: Option<bool>,
+}
+
+impl FirstView {
+    /// Before anything was noted, on the first launch of all: the app as it comes (`tokens.css`, held to it by
+    /// `scripts/first-view-colours.test.mjs`).
+    fn as_it_comes(dark: bool) -> Self {
+        let [ground, bar, line] = if dark {
+            [[22, 22, 23], [31, 31, 32], [43, 43, 44]]
+        } else {
+            [[236, 236, 237], [251, 251, 251], [227, 227, 228]]
+        };
+        Self {
+            insets: [0.0, 48.0, 0.0, 0.0],
+            scrollbar: 0.0,
+            ground,
+            bar,
+            line,
+            dark,
+            follows_system: true,
+            panel: None,
+            panel_open: None,
+        }
+    }
 }
 
 /// What the drawing process is told.
@@ -78,6 +107,8 @@ struct Drawing {
     page: usize,
     /// How far down the page the view begins; none: at its top edge, with the space above it.
     top: Option<f64>,
+    /// The share of its own size a page is shown at; none: fitted to the width.
+    zoom: Option<f64>,
 }
 
 /// Page sizes in, page rectangles out: `(page, x, y from the top, width, height)`, for those in view.
@@ -92,10 +123,15 @@ fn placed(d: &Drawing, sizes: &[(f64, f64)]) -> Option<Vec<(usize, [f64; 4])>> {
     if room < 100.0 || down < 100.0 || first.0 <= 0.0 {
         return None;
     }
-    let scale = room.min(MAX_PAGE_WIDTH) / first.0;
+    let scale = d.zoom.unwrap_or(room.min(MAX_PAGE_WIDTH) / first.0);
     let sized = |page: usize| {
         let (w, h) = *sizes.get(page.checked_sub(1)?)?;
-        let own = if w * scale > room { room / w } else { scale };
+        let own = match d.zoom {
+            // Wider than the view: scrolled sideways, no telling where to.
+            Some(_) if w * scale > room => return None,
+            None if w * scale > room => room / w,
+            _ => scale,
+        };
         Some(((w * own).round().max(1.0), (h * own).round().max(1.0)))
     };
     // A scroll is in whole points, and a page's edge on a whole pixel, as the web view has them.
@@ -116,8 +152,8 @@ fn placed(d: &Drawing, sizes: &[(f64, f64)]) -> Option<Vec<(usize, [f64; 4])>> {
         y -= sized(page)?.1 + PAGE_GAP;
     }
     let mut out = Vec::new();
-    while y < down {
-        let Some((w, h)) = sized(page) else { break };
+    while y < down && page <= sizes.len() {
+        let (w, h) = sized(page)?;
         out.push((page, [to_pixel(left + (across - w) / 2.0), above + y, w, h]));
         y += h + PAGE_GAP;
         page += 1;
@@ -127,26 +163,67 @@ fn placed(d: &Drawing, sizes: &[(f64, f64)]) -> Option<Vec<(usize, [f64; 4])>> {
 
 /// The view noted, if it is what the window will look like now.
 fn noted(dir: &Path, system_is_dark: bool) -> Option<FirstView> {
-    let view: FirstView = serde_json::from_slice(&std::fs::read(dir.join(VIEW_FILE)).ok()?).ok()?;
+    let Ok(bytes) = std::fs::read(dir.join(VIEW_FILE)) else {
+        return (!dir.join("recent.json").exists()).then(|| FirstView::as_it_comes(system_is_dark));
+    };
+    let view: FirstView = serde_json::from_slice(&bytes).ok()?;
     let fits = view
         .insets
         .iter()
         .chain([&view.scrollbar])
+        .chain(view.panel.iter().flatten())
         .all(|n| n.is_finite() && *n >= 0.0);
     (fits && (!view.follows_system || view.dark == system_is_dark)).then_some(view)
 }
 
-/// Where the reader was in `path` (`recent-files.ts`): the page, and how far down it.
-fn place_in(recent: &serde_json::Value, path: &str) -> (usize, Option<f64>) {
+/// How a document will open (`recent-files.ts`): where the reader was in it, its zoom, and whether it has a conversation.
+#[derive(Debug, PartialEq)]
+struct Opening {
+    page: usize,
+    top: Option<f64>,
+    zoom: Option<f64>,
+    talked: bool,
+}
+
+/// How `path` will open; none when that is not known, or not as pages in a column.
+fn opening_of(recent: &serde_json::Value, path: &str) -> Option<Opening> {
     let entry = recent["files"]
         .as_array()
         .and_then(|files| files.iter().find(|f| f["path"] == path));
-    let Some(entry) = entry else { return (1, None) };
-    let page = entry["lastPage"].as_u64().unwrap_or(1).max(1) as usize;
-    let top = entry["lastTop"]
-        .as_f64()
-        .filter(|t| *t != 0.0 && t.abs() <= 1.0);
-    (page, top)
+    // One never opened: from its first page, fitted to the width.
+    let Some(entry) = entry else {
+        return Some(Opening {
+            page: 1,
+            top: None,
+            zoom: None,
+            talked: false,
+        });
+    };
+    let opens = &entry["opens"];
+    let zoom = match opens["zoom"].as_str() {
+        Some("fit-width") => None,
+        _ => Some(opens["zoom"].as_f64().filter(|z| *z > 0.0)?),
+    };
+    Some(Opening {
+        page: entry["lastPage"].as_u64().unwrap_or(1).max(1) as usize,
+        top: entry["lastTop"]
+            .as_f64()
+            .filter(|t| *t != 0.0 && t.abs() <= 1.0),
+        zoom,
+        talked: opens["talked"].as_bool()?,
+    })
+}
+
+/// The view with the panel beside the pages when it will be there; none when its width in this window is not known.
+fn beside_panel(mut view: FirstView, talked: bool, width: f64) -> Option<FirstView> {
+    if view.panel_open.unwrap_or(talked) {
+        let [panel, window] = view.panel?;
+        if (window - width).abs() > 0.5 {
+            return None;
+        }
+        view.insets[2] += panel;
+    }
+    Some(view)
 }
 
 /// The web view has its own page, or will not have one: nothing is laid over from here on.
@@ -216,21 +293,28 @@ fn main_window(app: &AppHandle) -> Option<&'static NSWindow> {
 fn drawing_for(app: &AppHandle, path: &Path) -> Option<Drawing> {
     let window = main_window(app)?;
     let dir = app.path().app_data_dir().ok()?;
+    // Scrollbars that take room (a mouse, or the system's setting): how much is known once a page was laid out.
+    let takes_room =
+        NSScroller::preferredScrollerStyle(MainThreadMarker::new()?) == NSScrollerStyle::Legacy;
+    if takes_room && !dir.join(VIEW_FILE).exists() {
+        return None;
+    }
     let theme = app.get_webview_window("main")?.theme().ok()?;
     let view = noted(&dir, theme == tauri::Theme::Dark)?;
     let recent = std::fs::read(dir.join("recent.json"))
         .ok()
         .and_then(|bytes| serde_json::from_slice(&bytes).ok())
         .unwrap_or_default();
-    let (page, top) = place_in(&recent, &crate::grants::for_front_end(path));
+    let opening = opening_of(&recent, &crate::grants::for_front_end(path))?;
     let size = window.contentView()?.bounds().size;
     Some(Drawing {
-        view,
+        view: beside_panel(view, opening.talked, size.width)?,
         width: size.width,
         height: size.height,
         scale: window.backingScaleFactor(),
-        page,
-        top,
+        page: opening.page,
+        top: opening.top,
+        zoom: opening.zoom,
     })
 }
 
@@ -487,13 +571,11 @@ mod tests {
 
     fn view(follows_system: bool, dark: bool) -> FirstView {
         FirstView {
-            insets: [0.0, 48.0, 0.0, 0.0],
-            scrollbar: 0.0,
             ground: [236; 3],
             bar: [250; 3],
             line: [230; 3],
-            dark,
             follows_system,
+            ..FirstView::as_it_comes(dark)
         }
     }
 
@@ -505,6 +587,7 @@ mod tests {
             scale: 2.0,
             page,
             top,
+            zoom: None,
         }
     }
 
@@ -545,6 +628,18 @@ mod tests {
             1152.0
         );
         assert!(placed(&at(4, None), &[LETTER; 3]).is_none());
+        // At a zoom of its own, in the middle; not when it is wider than the view.
+        let zoomed = |zoom| {
+            placed(
+                &Drawing {
+                    zoom: Some(zoom),
+                    ..at(1, None)
+                },
+                &[LETTER; 3],
+            )
+        };
+        assert_eq!(zoomed(0.75).unwrap()[0], (1, [370.5, 64.0, 459.0, 594.0]));
+        assert!(zoomed(2.0).is_none());
     }
 
     #[test]
@@ -554,6 +649,9 @@ mod tests {
         let write = |v: &FirstView| {
             std::fs::write(dir.join(VIEW_FILE), serde_json::to_vec(v).unwrap()).unwrap()
         };
+        // The first launch of all, and one before anything was noted.
+        assert!(noted(&dir, true).unwrap().dark);
+        std::fs::write(dir.join("recent.json"), "{}").unwrap();
         assert!(noted(&dir, false).is_none());
         write(&view(true, false));
         assert!(noted(&dir, false).is_some());
@@ -564,12 +662,45 @@ mod tests {
     }
 
     #[test]
-    fn the_place_is_the_one_the_document_was_left_at() {
-        let recent = serde_json::json!({ "files": [{ "path": "/a.pdf", "lastPage": 7, "lastTop": 0.25 }, { "path": "/b.pdf" }] });
-        assert_eq!(place_in(&recent, "/a.pdf"), (7, Some(0.25)));
-        assert_eq!(place_in(&recent, "/b.pdf"), (1, None));
-        assert_eq!(place_in(&recent, "/c.pdf"), (1, None));
-        assert_eq!(place_in(&serde_json::Value::Null, "/a.pdf"), (1, None));
+    fn a_document_opens_as_it_was_left() {
+        let recent = serde_json::json!({ "files": [
+            { "path": "/a.pdf", "lastPage": 7, "lastTop": 0.25, "opens": { "zoom": "fit-width", "talked": true } },
+            { "path": "/b.pdf", "opens": { "zoom": 0.75, "talked": false } },
+            { "path": "/whole.pdf", "opens": { "zoom": "fit-page", "talked": false } },
+            { "path": "/before-55.pdf", "lastPage": 3 },
+        ] });
+        let a = opening_of(&recent, "/a.pdf").unwrap();
+        assert_eq!(
+            (a.page, a.top, a.zoom, a.talked),
+            (7, Some(0.25), None, true)
+        );
+        let b = opening_of(&recent, "/b.pdf").unwrap();
+        assert_eq!(
+            (b.page, b.top, b.zoom, b.talked),
+            (1, None, Some(0.75), false)
+        );
+        assert_eq!(opening_of(&recent, "/whole.pdf"), None);
+        assert_eq!(opening_of(&recent, "/before-55.pdf"), None);
+        for never in [&recent, &serde_json::Value::Null] {
+            assert_eq!(opening_of(never, "/c.pdf").unwrap().page, 1);
+        }
+    }
+
+    #[test]
+    fn the_panel_is_counted_where_it_will_open() {
+        let with = |panel, panel_open| FirstView {
+            panel,
+            panel_open,
+            ..view(true, false)
+        };
+        let right = |v, talked| beside_panel(v, talked, 1200.0).map(|v| v.insets[2]);
+        let known = Some([425.0, 1200.0]);
+        assert_eq!(right(with(known, None), true), Some(425.0));
+        assert_eq!(right(with(known, None), false), Some(0.0));
+        assert_eq!(right(with(known, Some(false)), true), Some(0.0));
+        assert_eq!(right(with(known, Some(true)), false), Some(425.0));
+        assert_eq!(right(with(None, None), true), None);
+        assert_eq!(right(with(Some([425.0, 900.0]), None), true), None);
     }
 
     #[test]

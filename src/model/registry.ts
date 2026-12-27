@@ -222,6 +222,14 @@ function transformRequestBody(connection: Pick<Connection, "kind">, source: stri
         if (!candidate || candidate.role === "system") continue;
         if (markCacheEphemeral(candidate)) break;
       }
+      // The question before this one too (55.0): the newest leaves the place it was asked at, and the pages
+      // sent with it, out of its next form, so what the last turn cached ends before it, and with a page or
+      // two read since, further back than Claude looks for it. Three marks of the four Claude takes.
+      if (/^anthropic\//i.test(parsed.model as string)) {
+        const now = activeTurnStart(msgs);
+        const before = msgs.slice(0, now).reverse().find((m) => m?.role === "user");
+        if (before && msgs.filter((m) => m?.role === "system").length === 1) markCacheEphemeral(before);
+      }
     }
 
     return mutated ? JSON.stringify(parsed) : source;

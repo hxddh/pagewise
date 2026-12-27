@@ -61,6 +61,8 @@
  * the text column, the action group, the danger ink — is `StatusLine`; only the
  * placement is the panel's business.
  */
+/* In line with the question's own words, clear of its box (55.0). */
 .chat-error {
-  margin: var(--space-md) var(--space-lg) 0;
+  align-items: center;
+  margin: var(--space-md) var(--space-xl) var(--space-md) calc(2 * var(--space-xl));
 }

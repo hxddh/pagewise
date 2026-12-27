@@ -1169,26 +1169,49 @@ pub(crate) fn bounded_load_options(password: Option<String>) -> lopdf::LoadOptio
 /// file PageWise opens. The extractor reads no text from a page over 64 MiB; a drawing of that size still opens.
 const MAX_INFLATED_BYTES: usize = doc_check::MAX_DOCUMENT_BYTES as usize;
 
+/// The most a document's fonts, or the large streams of a file under repair, may inflate to together (55.0).
+const MAX_INFLATED_TOGETHER: usize = 4 * MAX_INFLATED_BYTES;
+/// Forms nested deeper than this are no drawing's: writers stop at 28 levels, and each level takes stack.
+const MAX_NESTED_FORMS: usize = 100;
+
 /// Refuse a document with a stream that would inflate past `MAX_INFLATED_BYTES` (54.0):
 /// the extractor inflates page contents, forms and fonts whole, without a limit, and a
 /// 7 KB file grew to 4 GB until the failed allocation ended the app. An image may be
 /// larger, unless a page or a font names it as its own.
-fn check_inflated_sizes(doc: &lopdf::Document, bytes: &[u8]) -> Result<(), String> {
-    let mut named: std::collections::HashSet<lopdf::ObjectId> = doc
-        .get_pages()
-        .into_values()
-        .flat_map(|page| doc.get_page_contents(page))
-        .collect();
-    for object in doc.objects.values() {
-        check_font_streams(object, &mut named)?;
+///
+/// And one whose streams do so together (55.0): a form is held while the forms inside it are
+/// read, so twenty of 250 MB, one in the other, took 5 GB; a page that names one stream twenty
+/// times, and a font each for twenty maps, took half a minute.
+pub(crate) fn check_inflated_sizes(doc: &lopdf::Document, bytes: &[u8]) -> Result<(), String> {
+    let mut sizes = InflatedSizes {
+        doc,
+        known: HashMap::new(),
+    };
+    let pages: Vec<lopdf::ObjectId> = doc.get_pages().into_values().collect();
+    let mut named = std::collections::HashSet::new();
+    for &page in &pages {
+        let contents = doc.get_page_contents(page);
+        sizes.check_together(&contents, MAX_INFLATED_BYTES)?;
+        named.extend(contents);
+        sizes.check_forms_of(page)?;
     }
+    let mut fonts = std::collections::HashSet::new();
+    for object in doc.objects.values() {
+        check_font_streams(object, &mut fonts)?;
+    }
+    let of_fonts: Vec<lopdf::ObjectId> = fonts.iter().copied().collect();
+    sizes.check_together(&of_fonts, MAX_INFLATED_TOGETHER)?;
+    named.extend(fonts);
     for (id, object) in &doc.objects {
         if let lopdf::Object::Stream(stream) = object {
             let is = |key: &[u8], value: &[u8]| {
                 let name = stream.dict.get(key).and_then(lopdf::Object::as_name);
                 name.is_ok_and(|name| name == value)
             };
-            if named.contains(id) || !(is(b"Subtype", b"Image") || is(b"Type", b"EmbeddedFile")) {
+            if !sizes.known.contains_key(id)
+                && (named.contains(id)
+                    || !(is(b"Subtype", b"Image") || is(b"Type", b"EmbeddedFile")))
+            {
                 check_inflated_size(stream)?;
             }
         }
@@ -1211,6 +1234,101 @@ fn check_inflated_sizes(doc: &lopdf::Document, bytes: &[u8]) -> Result<(), Strin
         return Ok(());
     }
     check_raw_streams(bytes, Some(&unread))
+}
+
+/// What the streams of a document inflate to, each read at most once and only where it matters.
+struct InflatedSizes<'a> {
+    doc: &'a lopdf::Document,
+    known: HashMap<lopdf::ObjectId, usize>,
+}
+
+impl InflatedSizes<'_> {
+    fn stream(&self, id: lopdf::ObjectId) -> Option<&lopdf::Stream> {
+        self.doc
+            .get_object(id)
+            .and_then(lopdf::Object::as_stream)
+            .ok()
+    }
+
+    /// Refuse streams that together inflate past `limit`, one named twice counted twice.
+    fn check_together(&mut self, ids: &[lopdf::ObjectId], limit: usize) -> Result<(), String> {
+        let at_most = |id: &lopdf::ObjectId| match self.known.get(id) {
+            Some(size) => *size,
+            None => self.stream(*id).map_or(0, inflated_bound),
+        };
+        if ids.iter().map(at_most).fold(0, usize::saturating_add) <= limit {
+            return Ok(());
+        }
+        let mut total = 0;
+        for id in ids {
+            if !self.known.contains_key(id) {
+                let size = self.stream(*id).map_or(Ok(0), inflated_size)?;
+                self.known.insert(*id, size);
+            }
+            total += self.known[id];
+            if total > limit {
+                return Err(inflates_past(limit));
+            }
+        }
+        Ok(())
+    }
+
+    /// The forms of a page as the extractor's scan goes through them, each once: those it holds
+    /// at one time are one inside the other.
+    fn check_forms_of(&mut self, page: lopdf::ObjectId) -> Result<(), String> {
+        let doc = self.doc;
+        let Ok((own, inherited)) = doc.get_page_resources(page) else {
+            return Ok(());
+        };
+        let inherited = inherited
+            .iter()
+            .filter_map(|id| doc.get_dictionary(*id).ok());
+        let mut seen = std::collections::HashSet::new();
+        for resources in own.into_iter().chain(inherited) {
+            self.check_forms(resources, &mut seen, &mut Vec::new())?;
+        }
+        Ok(())
+    }
+
+    fn check_forms(
+        &mut self,
+        resources: &lopdf::Dictionary,
+        seen: &mut std::collections::HashSet<lopdf::ObjectId>,
+        around: &mut Vec<lopdf::ObjectId>,
+    ) -> Result<(), String> {
+        let doc = self.doc;
+        let Ok(forms) = doc.get_dict_in_dict(resources, b"XObject") else {
+            return Ok(());
+        };
+        for id in forms
+            .iter()
+            .filter_map(|(_, form)| form.as_reference().ok())
+        {
+            if !seen.insert(id) {
+                continue;
+            }
+            let Ok(form) = doc.get_object(id).and_then(lopdf::Object::as_stream) else {
+                continue;
+            };
+            let kind = form.dict.get(b"Subtype").and_then(lopdf::Object::as_name);
+            if !kind.is_ok_and(|kind| kind == b"Form") {
+                continue;
+            }
+            around.push(id);
+            if around.len() > MAX_NESTED_FORMS {
+                return Err(doc_check::coded(
+                    doc_check::PDF_DAMAGED,
+                    format!("forms nested more than {MAX_NESTED_FORMS} deep"),
+                ));
+            }
+            self.check_together(around, MAX_INFLATED_BYTES)?;
+            if let Ok(inner) = doc.get_dict_in_dict(&form.dict, b"Resources") {
+                self.check_forms(inner, seen, around)?;
+            }
+            around.pop();
+        }
+        Ok(())
+    }
 }
 
 /// The streams a font names, wherever its dictionary is written; one written inside it is checked.
@@ -1246,9 +1364,16 @@ fn check_font_streams(
     Ok(())
 }
 
-fn check_inflated_size(stream: &lopdf::Stream) -> Result<(), String> {
-    // Deflate makes at most 1,032 bytes of one: most streams need no reading.
-    let bound = stream.filters().map_or(stream.content.len(), |filters| {
+fn inflates_past(limit: usize) -> String {
+    doc_check::coded(
+        doc_check::PDF_DAMAGED,
+        format!("streams that inflate to more than {limit} bytes together"),
+    )
+}
+
+/// The most a stream can inflate to. Deflate makes at most 1,032 bytes of one: most streams need no reading.
+fn inflated_bound(stream: &lopdf::Stream) -> usize {
+    stream.filters().map_or(stream.content.len(), |filters| {
         filters.iter().fold(stream.content.len(), |len, filter| {
             len.saturating_mul(if *filter == b"FlateDecode" {
                 1_032
@@ -1256,21 +1381,31 @@ fn check_inflated_size(stream: &lopdf::Stream) -> Result<(), String> {
                 usize::MAX
             })
         })
-    });
-    if bound <= MAX_INFLATED_BYTES {
-        return Ok(());
-    }
+    })
+}
+
+/// What a stream inflates to, by reading it; an error past `MAX_INFLATED_BYTES`.
+fn inflated_size(stream: &lopdf::Stream) -> Result<usize, String> {
     match stream.decompressed_content_with_limit(MAX_INFLATED_BYTES) {
         Err(e @ lopdf::Error::Decompress(lopdf::DecompressError::MemoryLimitExceeded { .. })) => {
             Err(doc_check::coded(doc_check::PDF_DAMAGED, e))
         }
-        _ => Ok(()),
+        Err(_) => Ok(stream.content.len()),
+        Ok(content) => Ok(content.len()),
     }
+}
+
+fn check_inflated_size(stream: &lopdf::Stream) -> Result<(), String> {
+    if inflated_bound(stream) > MAX_INFLATED_BYTES {
+        inflated_size(stream)?;
+    }
+    Ok(())
 }
 
 /// `check_inflated_sizes` for a file this parser cannot read and the extractor may repair:
 /// the streams of the objects that begin at `offsets`, or every one that does not say it is
-/// an image or an attachment.
+/// an image or an attachment. How they nest is not known: those past what the extractor reads
+/// the text of are counted together.
 fn check_raw_streams(
     bytes: &[u8],
     offsets: Option<&std::collections::BTreeSet<usize>>,
@@ -1288,6 +1423,8 @@ fn check_raw_streams(
     let find = |needle: &[u8], from: usize| {
         memchr::memmem::find(&bytes[from..], needle).map(|at| from + at)
     };
+    const LARGE: usize = 64 * 1024 * 1024;
+    let mut together = 0;
     let mut from = 0;
     while let Some(at) = find(b"stream", from) {
         let head = &bytes[from.max(at.saturating_sub(64 * 1024))..at];
@@ -1317,7 +1454,14 @@ fn check_raw_streams(
                     .take_while(|b| b"\r\n".contains(b))
                     .count();
             let dict = lopdf::dictionary! { "Filter" => names };
-            check_inflated_size(&lopdf::Stream::new(dict, bytes[start..end].to_vec()))?;
+            let stream = lopdf::Stream::new(dict, bytes[start..end].to_vec());
+            if inflated_bound(&stream) > LARGE {
+                let size = inflated_size(&stream)?;
+                together += if size > LARGE { size } else { 0 };
+                if together > MAX_INFLATED_TOGETHER {
+                    return Err(inflates_past(MAX_INFLATED_TOGETHER));
+                }
+            }
         }
         from = (end + b"endstream".len()).min(bytes.len());
     }

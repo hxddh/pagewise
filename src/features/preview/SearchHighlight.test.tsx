@@ -18,7 +18,7 @@ it("moves its box onto the word when the page's words are laid out, and does not
   const { container, rerender } = render(<SearchHighlight {...props} />);
   const left = () => container.querySelector<HTMLElement>(".search-highlight-focus")?.style.left;
   await waitFor(() => expect(left()).toBe("10%"));
-  expect(onFocusBox).toHaveBeenCalledOnce();
+  await waitFor(() => expect(onFocusBox).toHaveBeenCalledOnce());
   found.left = 0.2;
   rerender(<SearchHighlight {...props} textLayerActive />);
   await waitFor(() => expect(left()).toBe("20%"));
