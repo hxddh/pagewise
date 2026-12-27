@@ -18,8 +18,10 @@ export interface MarginReply {
  */
 export function marginReplyFor(
   list: readonly UIMessage[],
-  opts: { dismissedId: string | null },
+  opts: { dismissedId: string | null; /** An earlier answer, which the reader followed a citation of (55.0). */ followedId?: string | null },
 ): MarginReply | null {
+  const followed = opts.followedId ? list.find((m) => m.id === opts.followedId && m.role === "assistant") : undefined;
+  if (followed) return { messageId: followed.id, text: visibleText(followed), parts: followed.parts };
   for (let i = list.length - 1; i >= 0; i -= 1) {
     const m = list[i]!;
     if (m.role === "user") return null; // asked, not yet answered: no earlier reply stands in while it streams

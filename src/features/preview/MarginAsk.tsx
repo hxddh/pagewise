@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import type { UIMessage } from "ai";
-import { ArrowUp } from "lucide-react";
+import { ArrowUp, X } from "lucide-react";
 import { keepAnswer, keepPagesFor } from "../../lib/keep-answer";
 import { keptFromMessage, subscribeFindings } from "../../lib/finding-store";
 import { useI18n } from "../../i18n";
@@ -145,7 +145,7 @@ export function MarginAsk({ ask, path, totalPages, onJump, onOpenAiSettings, onR
           )}
           {ask.onDismissError && (
             <Button variant="ghost" size="sm" icon aria-label={t("agent.dismissError")} onClick={ask.onDismissError}>
-              ×
+              <X size={14} />
             </Button>
           )}
         </div>
@@ -188,7 +188,7 @@ export function MarginAsk({ ask, path, totalPages, onJump, onOpenAiSettings, onR
             )}
             {ask.onDismissReply && (
               <Button variant="ghost" size="sm" icon aria-label={t("common.dismiss")} onClick={ask.onDismissReply}>
-                ×
+                <X size={14} />
               </Button>
             )}
           </div>
