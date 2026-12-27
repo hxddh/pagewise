@@ -38,6 +38,7 @@ import type { LoadedDocument } from "../lib/types";
 import type { LoadProgress } from "../lib/load-progress";
 import { PreviewPane, Workspace } from "../lazy-panels";
 import { flushBeforeExit, registerExitFlush } from "../lib/exit-flush";
+import { readingPlaceNow } from "../lib/reading-place";
 
 /** How long closing waits for the stores to save (it was 750 ms; v25 B-07). */
 const CLOSE_FLUSH_MS = 3_000;
@@ -324,6 +325,7 @@ export function useWorkbench(): Workbench {
           const saving = Promise.allSettled([
             flushChatNowRef.current(),
             flushIndexStore(),
+            savePlace(),
             import("../lib/first-view").then((m) => m.noteFirstView()),
             ...(rt ? [rt.flushFindings(), rt.flushMarks(), rt.flushOcrService()] : []),
           ]).then(() => {
@@ -410,13 +412,15 @@ export function useWorkbench(): Workbench {
     return () => window.clearTimeout(timer);
   }, [previewPage, phase, recordProgress]);
 
-  const readTo = useCallback(
-    (place: ReaderPlace) => {
+  /** The open document's place: where the scroll settled, or where it is when the document is left before that (55.0). */
+  const savePlace = useCallback(
+    async (place: ReaderPlace | null = readingPlaceNow()) => {
       const doc = documentRef.current;
-      if (doc) void recordProgress(doc.path, place.page, doc.totalPages, Math.round(place.topFraction * 1e4) / 1e4);
+      if (doc) await recordProgress(doc.path, place?.page ?? previewPageRef.current, doc.totalPages, place ? Math.round(place.topFraction * 1e4) / 1e4 : undefined);
     },
     [recordProgress],
   );
+  const readTo = useCallback((place: ReaderPlace) => void savePlace(place), [savePlace]);
 
   // Subscribed once a document is open: the record's store is part of the runtime (47.0).
   const anyDocument = document !== null;
@@ -464,6 +468,8 @@ export function useWorkbench(): Workbench {
       const controller = new AbortController();
       loadAbortRef.current = controller;
 
+      // While its page is still on screen.
+      void savePlace();
       loadingRef.current = true;
       silentLoadRef.current = isSilentHotReload;
       // Reopening A after B failed keeps B's error up: it is why the reader is back on A.
@@ -563,7 +569,6 @@ export function useWorkbench(): Workbench {
 
       let savePrevPromise: Promise<void> = Promise.resolve();
       if (prevPath) {
-        void recordProgress(prevPath, previewPageRef.current, prev?.totalPages ?? 0);
         // Nothing to keep is never written over what is stored: a chat that failed to read shows as empty,
         // and clearing one removes it on its own path (v31.2).
         if (messagesToSave.length > 0) {
@@ -829,7 +834,7 @@ export function useWorkbench(): Workbench {
         }
       }
     },
-    [agent, recordProgress, showToast, t],
+    [agent, savePlace, showToast, t],
   );
 
   const reload = useCallback(() => {

@@ -945,6 +945,43 @@ describe("opening a document (53.0)", () => {
     await waitFor(() => expect(updateRecentProgress).toHaveBeenCalledWith("/long.pdf", expect.objectContaining({ lastPage: 9, lastTop: 0.1235 })));
   });
 
+  it("keeps the line the reader is on when the window is closed, or another document opened, before the scroll settles (55.0)", async () => {
+    vi.clearAllMocks();
+    unsaved = [];
+    const { updateRecentProgress } = await import("../lib/recent-files");
+    const { answerReadingPlace } = await import("../lib/reading-place");
+    loadChatMock.mockImplementation(async () => []);
+    loadDocumentMock.mockImplementation(async (path: string) => ({ ...makeDoc(path, path.slice(1)), totalPages: 20 }));
+    let wb!: Workbench;
+    function Probe() {
+      wb = useWorkbench();
+      return <>{wb.agentHost}</>;
+    }
+    render(<Probe />);
+    await act(async () => wb.library.openPath("/long.pdf"));
+    await waitFor(() => expect(wb.document.phase).toBe("ready"));
+    let place = { page: 9, topFraction: 0.5 };
+    const stop = answerReadingPlace(() => place);
+    vi.mocked(updateRecentProgress).mockClear();
+    await act(async () => wb.library.openPath("/other.pdf"));
+    expect(updateRecentProgress).toHaveBeenCalledWith("/long.pdf", expect.objectContaining({ lastPage: 9, lastTop: 0.5 }));
+    await waitFor(() => expect(wb.document.doc?.path).toBe("/other.pdf"));
+    await waitFor(() => expect(wb.document.phase).toBe("ready"));
+    place = { page: 12, topFraction: 0.25 };
+    let written = false;
+    vi.mocked(updateRecentProgress).mockImplementation(async (path, progress) => {
+      await new Promise((resolve) => setTimeout(resolve, 30));
+      if (path === "/other.pdf" && progress.lastPage === 12 && progress.lastTop === 0.25) written = true;
+      return [];
+    });
+    destroyMock.mockImplementationOnce(async () => void expect(written).toBe(true));
+    await act(() => closeHandler!({ preventDefault: () => {} }));
+    expect(destroyMock).toHaveBeenCalledTimes(1);
+    expect(written).toBe(true);
+    vi.mocked(updateRecentProgress).mockImplementation(async () => []);
+    stop();
+  });
+
   it("opens the document the app was started with where it was left, the list of them being read or not (54.0)", async () => {
     vi.clearAllMocks();
     const { addRecentFile, getRecentFiles, reconcileRecentFiles } = await import("../lib/recent-files");
