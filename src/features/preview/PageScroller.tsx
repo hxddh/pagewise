@@ -15,6 +15,8 @@ import {
   offsetForPageRect,
   scrollLeftForBox,
   currentPageAtScroll,
+  readingPoint,
+  type ReadingPoint,
   PAGE_GAP,
   scrollShiftForRelayout,
   scrollShiftForScale,
@@ -55,6 +57,8 @@ interface PageScrollerProps {
   onPageChange: (page: number) => void;
   zoom: ZoomMode;
   quality: PreviewQuality;
+  /** What stands at the reading line, at most once a frame; `own` when this component moved the view. */
+  onRead?: (point: ReadingPoint, scrollTop: number, own: boolean) => void;
   /** Report the effective numeric scale so keyboard zoom steps stay monotonic. */
   onScaleResolved?: (scale: number) => void;
   /** Trackpad pinch-to-zoom handler (`wheel` with `ctrlKey`/`metaKey`). */
@@ -113,6 +117,7 @@ export function PageScroller({
   onPageChange,
   zoom,
   quality,
+  onRead,
   onScaleResolved,
   onPinchZoom,
   scrollTarget = null,
@@ -582,6 +587,11 @@ export function PageScroller({
     const across = scrollLeftForBox(left, (scrollTarget.widthFraction ?? 0) * width, node.clientWidth, node.scrollLeft);
     if (across !== null) node.scrollLeft = across;
   }, [scrollTarget, layout, containerWidth]);
+
+  const reportRead = useEffectEvent(() => {
+    if (viewportHeight > 0) onRead?.(readingPoint(layout, scrollTop, viewportHeight, page), scrollTop, selfScrollRef.current);
+  });
+  useEffect(() => reportRead(), [layout, scrollTop, viewportHeight, page]);
 
   const onScroll = useCallback(() => {
     const node = nodeRef.current;

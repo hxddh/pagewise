@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { activeHeadingIndex, preferAuthoredOutline, usableOutline } from "./outline-nav";
+import { activeHeadingIndex, headingAt, headingOrder, preferAuthoredOutline, usableOutline } from "./outline-nav";
 import type { DocHeading } from "./types";
 
 const outline: DocHeading[] = [
@@ -39,6 +39,31 @@ describe("activeHeadingIndex", () => {
     ];
     expect(activeHeadingIndex(messy, 5)).toBe(2);
     expect(activeHeadingIndex(messy, 12)).toBe(3);
+  });
+});
+
+describe("which of a page's sections the reader is in (55.0)", () => {
+  const h = (title: string, page: number): DocHeading => ({ title, page, level: 1 });
+  const [a, b, c, d] = [h("3. Fees", 4), h("4. Term", 5), h("4.1 Start", 5), h("4.2 End", 5)];
+  const doc = [a, b, c, d];
+  const at = (tops: Array<[DocHeading, number]>, page: number, fraction: number) => doc[headingAt(headingOrder(doc, new Map(tops)), page, fraction)]?.title;
+  const known: Array<[DocHeading, number]> = [[a, 0.5], [b, 0.4], [c, 0.5], [d, 0.8]];
+
+  it("is the last one at or above where they read, and the page before's until the first", () => {
+    expect([0, 0.39, 0.4, 0.6, 0.8, 1].map((y) => at(known, 5, y))).toEqual(["3. Fees", "3. Fees", "4. Term", "4.1 Start", "4.2 End", "4.2 End"]);
+    // Every section of a page behind the reader is: the last is the one that runs on.
+    expect(at(known, 6, 0)).toBe("4.2 End");
+    expect(at(known, 4, 0.2)).toBeUndefined();
+  });
+
+  it("begins the page with its first heading when none of them can be found (49.0), and ends it with its last", () => {
+    expect([0, 0.9].map((y) => at([], 5, y))).toEqual(["4. Term", "4. Term"]);
+    expect(at([], 6, 0)).toBe("4.2 End");
+  });
+
+  it("goes by those that were found when one was not", () => {
+    expect([0.1, 0.6].map((y) => at([[c, 0.5]], 5, y))).toEqual(["4. Term", "4.1 Start"]);
+    expect([0.1, 0.45, 0.9].map((y) => at([[b, 0.4], [d, 0.8]], 5, y))).toEqual(["3. Fees", "4. Term", "4.2 End"]);
   });
 });
 

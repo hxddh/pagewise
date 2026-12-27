@@ -22,6 +22,7 @@ import { useSettled } from "../../lib/use-settled";
 import { isImeComposing } from "../../lib/ime";
 import { usePdfViewer, type ReaderPlace } from "./usePdfViewer";
 import { useReadingPlace } from "./useReadingPlace";
+import { useReadingSection } from "./useReadingSection";
 import { useAskSelection, type AskSelection } from "./useAskSelection";
 import { popupMenu, type PopupMenuItem } from "../../lib/native-popup-menu";
 import { PopupMenuFallback, type FallbackMenu } from "../../components/PopupMenuFallback";
@@ -51,8 +52,9 @@ import { placeFinding } from "../../lib/finding-anchors";
 import { getPageGeometry } from "../../lib/pdf";
 import { clientRectToPageRect } from "./selection-quote";
 import { askToOpenLink } from "../../lib/open-link";
+import { readingSection, subscribeReadingSection } from "../../lib/reading-section";
 import { spotTop, type JumpSpot } from "../../lib/jump-spot";
-import type { LoadedDocument, PdfRect } from "../../lib/types";
+import type { DocHeading, LoadedDocument, PdfRect } from "../../lib/types";
 import { Button } from "../../components/ui/Button";
 import { PreviewToolbar } from "../../components/PreviewToolbar";
 import { ThumbnailSidebar } from "../../components/ThumbnailSidebar";
@@ -62,7 +64,7 @@ import { OutlineCatalog } from "../../components/OutlineCatalog";
 import { overridesByAnchorPage } from "../../document/knowledge-graph";
 import { useKnowledgeGraph } from "../../hooks/useKnowledgeGraph";
 import { OverrideChip } from "./OverrideChip";
-import { activeHeadingIndex, usableOutline } from "../../lib/outline-nav";
+import { usableOutline } from "../../lib/outline-nav";
 import { sectionMapFor, subscribeSectionMaps } from "../../lib/section-map-store";
 import { pageSpan } from "../../document/section-map";
 import { DocumentSearch } from "../../components/DocumentSearch";
@@ -115,6 +117,9 @@ function SelectionActions({
   }, [x, y, bottom, panelRef]);
   return <div ref={barRef} className="float selection-actions" {...rest} />;
 }
+
+/** Past the room `spotTop` leaves above a place, as a part of a page: the place itself. */
+const LANDED = 0.012;
 
 /** A page and the 200px strip beside it need this much. */
 const NARROW_PANE = 760;
@@ -304,24 +309,40 @@ function PreviewPaneInner({
     [viewer, turnPage],
   );
 
+  // Recovered from the page text when the document was opened; a document with
+  // no headings simply has no tab to switch to. One without any still gets an
+  // outline once it has a map: its runs of pages.
+  const outline = useMemo(() => {
+    const bookmarks = usableOutline(doc.outline, doc.totalPages);
+    return bookmarks.length > 0
+      ? bookmarks
+      : (sectionMap ?? []).map((s): DocHeading => ({ title: s.title || t("preview.sectionPages", { pages: pageSpan(s) }), page: s.from, level: 1 }));
+  }, [doc.outline, doc.totalPages, sectionMap, t]);
+  // The section the reader is in: the header's, the outline's active entry (39.0), and the suggestions' (55.0).
+  const { onRead, onLand } = useReadingSection(doc, outline, targetNonceRef);
+  const section = useSyncExternalStore(subscribeReadingSection, () => readingSection(doc.path));
+
   // To a place on a page, not only the page (51.0). Finding it takes a moment; a jump asked for
   // meanwhile wins, and a place that cannot be found is the page's top, as it always was.
   const jumpToSpot = useCallback(
-    async (spot: JumpSpot) => {
+    async (spot: JumpSpot, heading?: DocHeading) => {
       targetNonceRef.current += 1;
       const nonce = targetNonceRef.current;
       const target = Math.max(1, Math.min(doc.kind === "pdf" ? doc.totalPages : 1, spot.page));
       const topFraction = target === spot.page ? await spotTop(doc.path, spot) : null;
       if (nonce !== targetNonceRef.current) return;
+      const land = () => onLand({ page: target, fraction: (topFraction ?? 0) + LANDED }, scrollerRef.current?.scrollTop ?? 0, heading);
       if (topFraction === null) {
         jumpWithHistory(target);
+        if (heading) land();
         return;
       }
       viewer.recordJumpFromCurrent(target, true);
       setScrollTarget({ page: target, topFraction, heightFraction: 0.05, nonce, exact: true });
       onPageChange(target);
+      land();
     },
-    [doc, jumpWithHistory, viewer, onPageChange],
+    [doc, jumpWithHistory, viewer, onPageChange, onLand],
   );
 
   useEffect(() => {
@@ -1075,6 +1096,7 @@ function PreviewPaneInner({
           doc={doc}
           page={page}
           onPageChange={onPageChange}
+          onRead={onRead}
           zoom={viewer.zoom}
           quality={viewer.quality}
           onScaleResolved={viewer.onScaleResolved}
@@ -1154,18 +1176,6 @@ function PreviewPaneInner({
   };
 
 
-  // Recovered from the page text when the document was opened; a document with
-  // no headings simply has no tab to switch to.
-  const bookmarks = usableOutline(doc.outline, doc.totalPages);
-  // A document with no headings still gets an outline once it has a map: its runs of pages.
-  const outline =
-    bookmarks.length > 0
-      ? bookmarks
-      : (sectionMap ?? []).map((s) => ({ title: s.title || t("preview.sectionPages", { pages: pageSpan(s) }), page: s.from, level: 1 }));
-  // The section the reader is in, for the page pill (39.0): the outline's active entry.
-  const sectionIndex = doc.kind === "pdf" ? activeHeadingIndex(outline, page) : -1;
-  const currentSection = sectionIndex >= 0 ? outline[sectionIndex]!.title.trim() : null;
-
   const toolbar = (
     <PreviewToolbar
       filename={doc.name}
@@ -1182,7 +1192,7 @@ function PreviewPaneInner({
       }}
       onPageChange={jumpWithHistory}
       onStepPage={turnPage}
-      section={currentSection}
+      section={section?.title.trim() ?? null}
       canGoBack={viewer.canGoBack}
       backPage={viewer.backPage}
       onGoBack={viewer.goBack}
@@ -1244,7 +1254,7 @@ function PreviewPaneInner({
               <OutlineSidebar
                 outline={outline}
                 summaries={sectionSummaries}
-                currentPage={page}
+                active={section ? outline.indexOf(section) : -1}
                 pageLabels={doc.pageLabels}
                 tabs={sidebarTabs}
                 panelId={SIDEBAR_PANEL_IDS.outline}
@@ -1263,7 +1273,7 @@ function PreviewPaneInner({
                   ) : null
                 }
                 onSelect={(heading) => {
-                  void jumpToSpot(heading);
+                  void jumpToSpot(heading, heading);
                   closeOverlaidThumbs();
                   viewer.focusPreview();
                 }}

@@ -1,4 +1,6 @@
+import { useSyncExternalStore } from "react";
 import { useI18n } from "../i18n";
+import { readingSection, subscribeReadingSection } from "../lib/reading-section";
 import { buildSmartStarters } from "../lib/smart-starters";
 import type { LoadedDocument } from "../lib/types";
 import { EmptyState } from "./EmptyState";
@@ -45,6 +47,7 @@ export function ChatEmptyState({
   questionQueued = false,
 }: ChatEmptyStateProps) {
   const { t } = useI18n();
+  const reading = useSyncExternalStore(subscribeReadingSection, () => (doc ? readingSection(doc.path) : undefined));
 
   // A document open and no provider (24.0). This was one grey line, while the
   // composer below looked ready and Enter only opened Settings; DeepSeek was
@@ -109,7 +112,7 @@ export function ChatEmptyState({
   // page 9 and opened the panel is asking about page 9, and the most useful
   // first chip is that question spelled out, not a generic one about the whole
   // document. It falls back to the document-level suggestion without a page.
-  const examples = buildSmartStarters(doc, previewPage, totalPages, t);
+  const examples = buildSmartStarters(doc, previewPage, totalPages, t, reading);
   const starterHint = t("empty.starterHint");
   return (
     <EmptyState variant="minimal">

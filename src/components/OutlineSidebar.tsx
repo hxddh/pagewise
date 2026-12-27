@@ -1,7 +1,7 @@
 import { memo, useCallback, useEffect, useMemo, useRef, useState, type CSSProperties } from "react";
 import { ChevronDown, ChevronRight } from "lucide-react";
 import { useI18n } from "../i18n";
-import { activeHeadingIndex, outlineTree, visibleOutlineRows } from "../lib/outline-nav";
+import { outlineTree, visibleOutlineRows } from "../lib/outline-nav";
 import { labelForPage } from "../lib/page-labels";
 import type { DocHeading } from "../lib/types";
 import { ListRow } from "./ui/ListRow";
@@ -13,7 +13,8 @@ const OUTLINE_OVERSCAN = 12;
 
 interface OutlineSidebarProps {
   outline: DocHeading[];
-  currentPage: number;
+  /** The entry the reader is in, -1 before the first. */
+  active: number;
   pageLabels?: string[];
   /** A section map's line for the section starting on a page (38.0). */
   summaries?: ReadonlyMap<number, string>;
@@ -42,7 +43,7 @@ interface OutlineSidebarProps {
  */
 export const OutlineSidebar = memo(function OutlineSidebar({
   outline,
-  currentPage,
+  active,
   pageLabels,
   summaries,
   tabs,
@@ -53,10 +54,6 @@ export const OutlineSidebar = memo(function OutlineSidebar({
   const { t } = useI18n();
   const listRef = useRef<HTMLElement>(null);
   const activeRef = useRef<HTMLButtonElement>(null);
-  // Several sections can start on a page; the one the reader chose is where they are, while they stay on it.
-  const [chosen, setChosen] = useState<DocHeading | null>(null);
-  const chosenAt = chosen?.page === currentPage ? outline.findIndex((h) => h.page === chosen.page && h.title === chosen.title) : -1;
-  const active = chosenAt >= 0 ? chosenAt : activeHeadingIndex(outline, currentPage);
   const tree = useMemo(() => outlineTree(outline), [outline]);
   // What the reader opened or closed by hand; everything else follows `active`.
   const [overrides, setOverrides] = useState<ReadonlyMap<number, boolean>>(new Map());
@@ -273,10 +270,7 @@ export const OutlineSidebar = memo(function OutlineSidebar({
                   } as CSSProperties
                 }
                 title={`${heading.title} · ${t("preview.pageHit", { page: printed ? `${printed} (${heading.page})` : heading.page })}${summary ? `\n${summary}` : ""}`}
-                onClick={() => {
-                  setChosen(heading);
-                  onSelect(heading);
-                }}
+                onClick={() => onSelect(heading)}
                 leading={
                   hasChildren ? (
                     <span

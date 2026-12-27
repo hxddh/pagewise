@@ -1,4 +1,4 @@
-import { Suspense, useCallback, useEffect, useMemo, useState } from "react";
+import { Suspense, useCallback, useEffect, useMemo, useState, useSyncExternalStore } from "react";
 import type { UIMessage } from "ai";
 import { useI18n } from "../i18n";
 import type { Workbench } from "../session/useWorkbench";
@@ -15,6 +15,7 @@ import { visibleText } from "../lib/conversation-search";
 import { useCitationChecks } from "../hooks/useCitationChecks";
 import { SearchScopeProvider } from "./SearchScope";
 import { WorkspaceChromeProvider } from "./WorkspaceHeader";
+import { readingSection, subscribeReadingSection } from "../lib/reading-section";
 import { buildSmartStarters } from "../lib/smart-starters";
 import { failedQuestionIn, marginReplyFor } from "../features/preview/margin-reply";
 import type { RevealedCitation } from "../features/preview/CitationHighlight";
@@ -260,7 +261,13 @@ export function Workspace({
   );
 
   const page = s.document.page;
-  const marginStarter = useMemo(() => buildSmartStarters(doc, page, doc.totalPages, t)[0], [doc, page, t]);
+  // Read only while the bar shows it: another section otherwise renders nothing here.
+  const suggests = !assistantOpen && settledMessages.length === 0;
+  const reading = useSyncExternalStore(subscribeReadingSection, () => (suggests ? readingSection(doc.path) : undefined));
+  const marginStarter = useMemo(
+    () => (suggests ? buildSmartStarters(doc, page, doc.totalPages, t, reading)[0] : undefined),
+    [suggests, doc, page, t, reading],
+  );
   const marginReply = useMemo(() => {
     if (assistantOpen || !marginSessionActive) return null;
     const reply = marginReplyFor(agent.messages.list, { dismissedId: dismissedMarginReplyId });
