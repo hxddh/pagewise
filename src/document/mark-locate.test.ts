@@ -20,10 +20,13 @@ vi.mock("../lib/ocr/ocr-service", async (original) => ({
   cachedOcrPage: (_path: string, page: number) => (ocr.pages.has(page) ? { text: "", items: ocr.pages.get(page) } : undefined),
 }));
 
+const figures = vi.hoisted(() => ({ pages: new Map<number, TextItemRect[]>() }));
+vi.mock("../lib/ocr/figure-text", () => ({ figureRuns: (_path: string, page: number) => figures.pages.get(page) ?? [] }));
+
 import { docCache } from "../lib/doc-cache";
 import * as Marks from "../lib/mark-store";
 import { useMemoryStoreBackend } from "../lib/store-testkit";
-import { locateMarks, __resetMarkLocateForTests } from "./mark-locate";
+import { forgetBook, locateMarks, __resetMarkLocateForTests } from "./mark-locate";
 
 const store = useMemoryStoreBackend();
 const PATH = "/docs/agreement.pdf";
@@ -447,6 +450,35 @@ describe("marks in a new version of the file", () => {
     await locateMarks(PATH);
     const v2 = await open(doc);
     expect([lost(v2, bare.id), lost(v2, titled.id), lost(v2, m.id)]).toEqual([true, true, false]);
+  });
+
+  it("a mark on words read in a figure needs them there still, though the page's own have not changed", async () => {
+    const doc = contract().slice(0, 40);
+    const label = (text: string) => [{ text, rect: { x: 150, y: 60, width: text.length * EM, height: 11 } }];
+    const said = "Tank pressure 40 bar at the inlet";
+    const show = async (figure: TextItemRect[]) => {
+      figures.pages = new Map([[1, figure]]);
+      const v = await open(doc);
+      forgetBook(PATH); // as when a figure has been read
+      await locateMarks(PATH);
+      return v;
+    };
+    try {
+      const v1 = await show(label(said));
+      const m = Marks.addMark(PATH, { page: 1, text: said, rects: [{ x: 150, y: 792 - 71, width: said.length * EM, height: 11 }], stamp: v1.stamp })!;
+      const own = mark(v1, doc[3]!);
+      await locateMarks(PATH);
+      const v2 = await show(label(said));
+      expect([lost(v2, m.id), lost(v2, own.id)]).toEqual([false, false]);
+      const v3 = await show([]);
+      expect([lost(v3, m.id), lost(v3, own.id)]).toEqual([true, false]);
+      const v4 = await show(label("Tank pressure 90 bar at the inlet"));
+      expect([lost(v4, m.id), lost(v4, own.id)]).toEqual([true, false]);
+      const v5 = await show(label(said));
+      expect(lost(v5, m.id)).toBe(false);
+    } finally {
+      figures.pages = new Map();
+    }
   });
 
   it("a mark on a scan is found once OCR has read its page, and not before", async () => {

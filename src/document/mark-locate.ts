@@ -431,10 +431,24 @@ class Search {
     return quoteWeight(needle) < LONG || unsure ? null : spot;
   }
 
+  /** Whether the mark is on the page's own words, which its print tells of, and not on those OCR read in a figure. */
+  private async onOwnWords(mark: Mark): Promise<boolean> {
+    const items = await this.items(mark.page);
+    const own = items.slice(0, items.length - figureRuns(this.path, mark.page).length);
+    const [left, , , top] = (await getPageGeometry(this.path, mark.page)).view;
+    return mark.rects.every((m) => {
+      const over = own.reduce((sum, { rect: r }) => {
+        const apart = Math.abs(m.y + m.height / 2 - (top - r.y - r.height / 2));
+        return apart > Math.max(m.height, r.height) / 2 ? sum : sum + Math.max(0, Math.min(m.x + m.width, r.x - left + r.width) - Math.max(m.x, r.x - left));
+      }, 0);
+      return over >= m.width / 2;
+    });
+  }
+
   /** What to keep of a mark that is on its words in this version. Null when there is nothing. */
   async contextFor(mark: Mark, needle: string, known?: number): Promise<MarkContext | null> {
     const print = this.book.prints[mark.page - 1];
-    const page = print && this.book.prints.indexOf(print) === this.book.prints.lastIndexOf(print) ? { page: print } : {};
+    const page = print && this.book.prints.indexOf(print) === this.book.prints.lastIndexOf(print) && (await this.onOwnWords(mark)) ? { page: print } : {};
     const all = needle ? this.all(needle) : [];
     const here = known !== undefined ? [known] : all.length > MAX_PLACES_LOOKED_AT ? [] : all.filter((at) => this.pageAt(at) === mark.page);
     let at = here.length === 1 ? here[0] : undefined;
