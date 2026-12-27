@@ -56,3 +56,16 @@ it("does nothing for a document whose marks are all in place", async () => {
   await vi.advanceTimersByTimeAsync(3_000);
   expect(locate.locateMarks).toHaveBeenCalledTimes(1);
 });
+
+it("looks for the marks of the document open now, though another's were still to be looked for", async () => {
+  const at = { page: 1, rects: [{ x: 1, y: 1, width: 9, height: 9 }], text: "words", stamp: "1" };
+  await loadMarks(PATH, "id-1", "1");
+  show("1");
+  addMark(PATH, at);
+  await vi.advanceTimersByTimeAsync(500);
+  docCache.set({ path: "/b.pdf", name: "b.pdf", kind: "pdf", totalPages: 1, stamp: "1", identity: "id-b", pages: [{ page: 1, text: "words" }] });
+  await loadMarks("/b.pdf", "id-b", "1");
+  addMark("/b.pdf", at);
+  await vi.advanceTimersByTimeAsync(3_000);
+  expect(locate.locateMarks).toHaveBeenLastCalledWith("/b.pdf");
+});

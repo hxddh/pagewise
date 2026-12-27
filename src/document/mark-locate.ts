@@ -167,8 +167,8 @@ function contextOf(text: string, at: number, length: number, all: readonly numbe
   return { ...around, ...(all.length > 1 ? { many: true as const } : {}), ...(twin ? { twin: true as const } : {}) };
 }
 
-/** Digits with the sign before them: folding drops a dash, and "-5%" is not "5%". */
-const numbers = (text: string) => (text.normalize("NFKC").replace(/\s+/g, "").replace(/[\u2010-\u2015\u2212]/g, "-").match(/-?\d/g) ?? []).join("");
+/** Digits with the sign before them: folding drops a dash, and "-5%" is not "5%", nor "-$5" "$5". */
+const numbers = (text: string) => (text.normalize("NFKC").replace(/[\s\p{Sc}]+/gu, "").replace(/[\u2010-\u2015\u2212]/g, "-").match(/-?\d/g) ?? []).join("");
 
 /** Whether the words found are the mark's to the letter, and whole: "5" is not the start of "50", nor "art" the end of "part". */
 function sameWords(items: readonly TextItemRect[], ranges: readonly RunRange[], mark: Mark): boolean {
@@ -176,8 +176,13 @@ function sameWords(items: readonly TextItemRect[], ranges: readonly RunRange[], 
   const [first, last] = [ranges[0], ranges[ranges.length - 1]];
   if (!first || !last) return false;
   const words = ranges.map((r) => textOf(r).slice(r.from, r.to)).join("");
-  if (numbers(words) !== numbers(mark.text)) return false;
   const [before, after] = [textOf(first).slice(0, first.from), textOf(last).slice(last.to)];
+  // A sign stands right before the words found, or is a run of its own there. The dash of "3-5" is none.
+  const [prev, own] = [items[first.item - 1], items[first.item]!.rect];
+  const beside = prev && Math.abs(prev.rect.y - own.y) < own.height / 2 && Math.abs(own.x - prev.rect.x - prev.rect.width) < own.height / 4;
+  const lead = before || (beside ? prev.text : "");
+  const signed = /^\p{Sc}?\d/u.test(words) && /(?:^|[^\p{L}\p{N}])[-\u2010-\u2015\u2212]\p{Sc}?$/u.test(lead);
+  if (numbers((signed ? "-" : "") + words) !== numbers(mark.text)) return false;
   if (/^\d/.test(words) && /\d[.,]?$/.test(before)) return false;
   if (/\d$/.test(words) && /^[.,]?\d/.test(after)) return false;
   const letter = /[\p{Script=Latin}\p{Script=Cyrillic}\p{Script=Greek}\d]/u;

@@ -229,6 +229,28 @@ describe("marks in a new version of the file", () => {
     }
   });
 
+  it("an amount that turned negative is not the one marked, and a negative one is found as it is", async () => {
+    const say = (start: string) => ({ id: 41, text: `${start} percent of the purchase price is held back until the audit is done.` });
+    const doc = contract();
+    for (const [was, is, gone] of [["5", "-5", true], ["-5", "5", true], ["-5", "-5", false], ["$5", "-$5", true], ["5", "3-5", false]] as const) {
+      const before = doc.map((s) => (s.id === 41 ? say(was) : s));
+      const m = mark(await open(before), before[40]!);
+      await locateMarks(PATH);
+      const v = await open([...contract(205).slice(200), ...doc.map((s) => (s.id === 41 ? say(is) : s))]);
+      expect([was, is, lost(v, m.id)]).toEqual([was, is, gone]);
+    }
+    // The sign set as a run of its own.
+    const m = mark(await open(doc.map((s) => (s.id === 41 ? say("5") : s))), say("5"));
+    await locateMarks(PATH);
+    const text = say("5").text;
+    const run = (words: string, x: number, y: number) => ({ text: words, rect: { x, y, width: words.length * EM, height: 11 } });
+    pdf.pages = [[run("Now:", 72, 740), run("-", 72, 700), run(text, 72 + EM, 700)]];
+    docCache.set({ path: PATH, name: "agreement.pdf", kind: "pdf", totalPages: 1, stamp: "s-apart", identity: "id-apart", pages: [{ page: 1, text, source: "native" }] });
+    await Marks.loadMarks(PATH, "id-apart", "s-apart");
+    await locateMarks(PATH);
+    expect(now(m.id).stamp).not.toBe("s-apart");
+  });
+
   it("work in Chinese, where a line has no spaces", async () => {
     const zh = Array.from({ length: 120 }, (_, i) => ({ id: i + 1, text: `第${i + 1}条乙方应当在收到通知后${(i * 7) % 60}日内向甲方支付相应的款项并承担由此产生的全部费用。` }));
     const v1 = await open(zh, true);

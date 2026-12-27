@@ -14,6 +14,8 @@ const AGAIN_MS = 5_000;
 
 let timer: ReturnType<typeof setTimeout> | null = null;
 let due = 0;
+/** The document it is for: another opened meanwhile takes its place, as only one is open. */
+let dueFor = "";
 let running: Promise<void> | null = null;
 /** The version whose marks were looked for once already. */
 let looked = "";
@@ -30,9 +32,9 @@ function look(path: string): void {
   if (!astray && !marks.some((m) => !m.around)) return;
   const wait = !astray ? LATER_MS : looked === `${path}\u0000${stamp}` ? AGAIN_MS : SOON_MS;
   const at = Date.now() + wait;
-  if (timer && due <= at) return;
+  if (timer && dueFor === path && due <= at) return;
   if (timer) clearTimeout(timer);
-  due = at;
+  [due, dueFor] = [at, path];
   timer = setTimeout(() => {
     timer = null;
     looked = `${path}\u0000${stamp}`;
