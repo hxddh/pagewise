@@ -19,7 +19,7 @@ import { getCachedOcrWords } from "../../lib/ocr/ocr-service";
 import { onOcrTextReplaced } from "../../lib/ocr/ocr-events";
 import { hasNativeTextSpans, populateOcrTextLayer } from "../../lib/ocr/ocr-text-layer";
 import type { LoadedDocument, PreviewQuality } from "../../lib/types";
-import { noteFirstLayout } from "../../lib/first-view";
+import { noteFirstLayout, notePageShown } from "../../lib/first-view";
 import { notePageDrawn } from "../../lib/invoke-cmd";
 import { clickMarkUnder } from "./word-drag";
 
@@ -192,6 +192,7 @@ export const PageSlot = memo(function PageSlot({
           noteFirstLayout();
           notePageDrawn();
         }
+        notePageShown();
         setError(null);
       } catch (e) {
         if (!isStale()) setError(e instanceof Error ? e.message : t("preview.renderFailed"));

@@ -169,6 +169,26 @@ export function currentPageAtScroll(
   return layout.tops[named - 1] === layout.tops[seen - 1] ? named : seen;
 }
 
+/** Where in the view a reader reads: a citation and a search hit are brought to this line too (`offsetForPageRect`). */
+const READING_LINE = 0.3;
+
+/** A place on a page, 0 to 1 down it; past 1 in the gap below. */
+export interface ReadingPoint {
+  page: number;
+  fraction: number;
+}
+
+/** What stands at the reading line (55.0). Of two pages side by side it is on the one the app names. */
+export function readingPoint(layout: PageLayout, scrollTop: number, viewportHeight: number, named: number): ReadingPoint {
+  // A line's height of grace: what was brought to the line, to the pixel, is at it.
+  const y = scrollTop + viewportHeight * READING_LINE + 8;
+  const at = pageIndexAtScroll(layout, y);
+  let i = layout.tops[named - 1] === layout.tops[at] ? named - 1 : at;
+  // A row above the named page's is read to its end: its last page.
+  while (i < named - 1 && layout.tops[i + 1] === layout.tops[i]) i += 1;
+  return { page: i + 1, fraction: Math.max(0, (y - (layout.tops[i] ?? 0)) / Math.max(1, layout.heights[i] ?? 1)) };
+}
+
 /** The page a step forward or back lands on: the next row's first when pages stand in pairs. */
 export function steppedPage(page: number, direction: 1 | -1, paired: boolean): number {
   return paired ? page - ((page - 1) % 2) + 2 * direction : page + direction;
@@ -481,7 +501,7 @@ export function offsetForPageRect(
   }
 
   const maxScroll = Math.max(0, layout.total - viewportHeight);
-  const desired = Math.round(boxTop - viewportHeight * 0.3);
+  const desired = Math.round(boxTop - viewportHeight * READING_LINE);
   return Math.min(maxScroll, Math.max(0, desired));
 }
 

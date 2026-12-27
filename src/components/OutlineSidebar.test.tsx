@@ -2,6 +2,7 @@
 import { cleanup, fireEvent, render } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { OutlineSidebar } from "./OutlineSidebar";
+import { activeHeadingIndex } from "../lib/outline-nav";
 import type { DocHeading } from "../lib/types";
 
 vi.mock("../i18n", () => ({
@@ -16,7 +17,7 @@ const outline = (levels: number[]): DocHeading[] =>
 /** The depth each row is drawn at, read off the custom property the CSS uses. */
 function depths(levels: number[]): number[] {
   const { container } = render(
-    <OutlineSidebar outline={outline(levels)} currentPage={1} tabs={null} onSelect={() => {}} />,
+    <OutlineSidebar outline={outline(levels)} active={activeHeadingIndex(outline(levels), 1)} tabs={null} onSelect={() => {}} />,
   );
   return [...container.querySelectorAll<HTMLElement>(".outline-item")].map((el) =>
     Number(el.style.getPropertyValue("--outline-depth")),
@@ -69,7 +70,7 @@ describe("a collapsible outline", () => {
   ];
   const titles = (c: HTMLElement) => [...c.querySelectorAll(".outline-title")].map((el) => el.textContent);
   const mount = (page: number) =>
-    render(<OutlineSidebar outline={book} currentPage={page} tabs={null} onSelect={() => {}} />);
+    render(<OutlineSidebar outline={book} active={activeHeadingIndex(book, page)} tabs={null} onSelect={() => {}} />);
 
   it("opens the path to the current section and folds the rest", () => {
     const { container } = mount(12);
@@ -83,13 +84,13 @@ describe("a collapsible outline", () => {
   it("follows the reader into the next chapter", () => {
     const { container, rerender } = mount(1);
     expect(titles(container)).toEqual(["1 Intro", "1.1 Scope", "2 Method", "3 Results"]);
-    rerender(<OutlineSidebar outline={book} currentPage={21} tabs={null} onSelect={() => {}} />);
+    rerender(<OutlineSidebar outline={book} active={activeHeadingIndex(book, 21)} tabs={null} onSelect={() => {}} />);
     expect(titles(container)).toEqual(["1 Intro", "2 Method", "3 Results", "3.1 Tables"]);
   });
 
   it("opens and closes an entry by its fold and by → / ←, without turning the page", () => {
     const onSelect = vi.fn();
-    const { container } = render(<OutlineSidebar outline={book} currentPage={1} tabs={null} onSelect={onSelect} />);
+    const { container } = render(<OutlineSidebar outline={book} active={activeHeadingIndex(book, 1)} tabs={null} onSelect={onSelect} />);
     fireEvent.click(container.querySelector('[data-index="5"] .outline-fold')!);
     expect(titles(container)).toContain("3.1 Tables");
     expect(onSelect).not.toHaveBeenCalled();
@@ -100,31 +101,33 @@ describe("a collapsible outline", () => {
     expect(titles(container)).toContain("1.1 Scope");
   });
 
-  it("marks the section that was chosen while the reader stays on its page (51.0)", () => {
+  it("marks the section the reader is in, of several on a page, and keeps the page's others in sight (55.0)", () => {
     const two = [
       { title: "A", page: 3, level: 1 },
+      { title: "A.1", page: 3, level: 2 },
       { title: "B", page: 3, level: 1 },
-      { title: "C", page: 4, level: 1 },
+      { title: "B.1", page: 3, level: 2 },
     ];
-    const current = (c: HTMLElement) => c.querySelector('[aria-current]')?.textContent;
-    const { container, rerender } = render(<OutlineSidebar outline={two} currentPage={3} tabs={null} onSelect={() => {}} />);
-    const before = current(container);
-    const other = before?.includes("A") ? 1 : 0;
-    fireEvent.click(container.querySelector(`[data-index="${other}"]`)!);
-    expect(current(container)).toContain(two[other]!.title);
-    rerender(<OutlineSidebar outline={two} currentPage={4} tabs={null} onSelect={() => {}} />);
-    expect(current(container)).toContain("C");
+    const current = (c: HTMLElement) => [...c.querySelectorAll('[aria-current] .outline-title')].map((e) => e.textContent);
+    const { container, rerender } = render(<OutlineSidebar outline={two} active={1} tabs={null} onSelect={() => {}} />);
+    expect(current(container)).toEqual(["A.1"]);
+    rerender(<OutlineSidebar outline={two} active={2} tabs={null} onSelect={() => {}} />);
+    expect(current(container)).toEqual(["B"]);
+    expect(titles(container)).toEqual(["A", "A.1", "B", "B.1"]);
+    // A press is the page's to answer: it says where the reader then is.
+    fireEvent.click(container.querySelector('[data-index="0"]')!);
+    expect(current(container)).toEqual(["B"]);
   });
 
   it("keeps what the reader opened when the page turns and the outline arrives as a new array", () => {
     // PreviewPane filters the outline afresh on every render (Codex, PR #222).
-    const { container, rerender } = render(<OutlineSidebar outline={[...book]} currentPage={1} tabs={null} onSelect={() => {}} />);
+    const { container, rerender } = render(<OutlineSidebar outline={[...book]} active={activeHeadingIndex(book, 1)} tabs={null} onSelect={() => {}} />);
     fireEvent.click(container.querySelector('[data-index="5"] .outline-fold')!);
     expect(titles(container)).toContain("3.1 Tables");
-    rerender(<OutlineSidebar outline={[...book]} currentPage={2} tabs={null} onSelect={() => {}} />);
+    rerender(<OutlineSidebar outline={[...book]} active={activeHeadingIndex(book, 2)} tabs={null} onSelect={() => {}} />);
     expect(titles(container)).toContain("3.1 Tables");
     // A different document's headings start from the default again.
-    rerender(<OutlineSidebar outline={book.slice(0, 6)} currentPage={2} tabs={null} onSelect={() => {}} />);
+    rerender(<OutlineSidebar outline={book.slice(0, 6)} active={activeHeadingIndex(book.slice(0, 6), 2)} tabs={null} onSelect={() => {}} />);
     expect(titles(container)).not.toContain("3.1 Tables");
   });
 });
@@ -141,7 +144,7 @@ describe("the outline tree for a keyboard and a screen reader (v47 review)", () 
     [...c.querySelectorAll<HTMLElement>(".outline-item")].filter((el) => el.tabIndex === 0).map((el) => el.dataset.index);
 
   it("is one Tab stop, on the reader's section, that follows the arrow keys", () => {
-    const { container } = render(<OutlineSidebar outline={book} currentPage={10} tabs={null} onSelect={() => {}} />);
+    const { container } = render(<OutlineSidebar outline={book} active={activeHeadingIndex(book, 10)} tabs={null} onSelect={() => {}} />);
     expect(stops(container)).toEqual(["3"]);
     const method = container.querySelector<HTMLButtonElement>('[data-index="3"]')!;
     method.focus();
@@ -151,7 +154,7 @@ describe("the outline tree for a keyboard and a screen reader (v47 review)", () 
   });
 
   it("says where each entry sits among its siblings", () => {
-    const { container } = render(<OutlineSidebar outline={book} currentPage={2} tabs={null} onSelect={() => {}} />);
+    const { container } = render(<OutlineSidebar outline={book} active={activeHeadingIndex(book, 2)} tabs={null} onSelect={() => {}} />);
     const at = (i: number) => {
       const el = container.querySelector(`[data-index="${i}"]`)!;
       return [el.getAttribute("aria-posinset"), el.getAttribute("aria-setsize")];
@@ -164,7 +167,7 @@ describe("the outline tree for a keyboard and a screen reader (v47 review)", () 
 
   it("gives the rows a virtualised list draws their place in the whole list", () => {
     const long: DocHeading[] = Array.from({ length: 200 }, (_, i) => ({ title: `Chapter ${i + 1}`, page: i + 1, level: 1 }));
-    const { container } = render(<OutlineSidebar outline={long} currentPage={1} tabs={null} onSelect={() => {}} />);
+    const { container } = render(<OutlineSidebar outline={long} active={activeHeadingIndex(long, 1)} tabs={null} onSelect={() => {}} />);
     const drawn = [...container.querySelectorAll<HTMLElement>(".outline-item")];
     expect(drawn.length).toBeLessThan(200);
     expect(drawn[0]!.getAttribute("aria-posinset")).toBe("1");
@@ -176,7 +179,7 @@ describe("the outline tree for a keyboard and a screen reader (v47 review)", () 
 describe("Contents with no headings (47.0)", () => {
   it("shows only the tables and definitions when the document has no outline", () => {
     const { container, getByText } = render(
-      <OutlineSidebar outline={[]} currentPage={1} tabs={null} footer={<div>catalog</div>} onSelect={() => {}} />,
+      <OutlineSidebar outline={[]} active={-1} tabs={null} footer={<div>catalog</div>} onSelect={() => {}} />,
     );
     expect(container.querySelector('[role="tree"]')).toBeNull();
     expect(container.querySelector(".outline-sidebar-catalog-only")).not.toBeNull();

@@ -1,6 +1,6 @@
 import type { ReactNode, RefObject } from "react";
 import { useCallback, useEffect, useEffectEvent, useLayoutEffect, useMemo, useRef, useState } from "react";
-import { ChevronDown, ChevronUp } from "lucide-react";
+import { ChevronDown, ChevronUp, X } from "lucide-react";
 import { useI18n } from "../i18n";
 import { MAX_SEARCH_HITS, SNIPPET_RADIUS, searchDocumentPages, type SearchHit } from "../lib/document-search";
 import { rankPages, type RankedHit } from "../lib/ranked-search";
@@ -397,7 +397,7 @@ export function DocumentSearch({ doc, page, onJumpToPage, onClearHighlight, onLi
         }}
         aria-label={t("preview.closeSearch")}
       >
-        ×
+        <X size={14} aria-hidden />
       </Button>
       {query.trim() && !resultsCollapsed && (
         <Panel ref={resultsRef} tone="elevated" className="doc-search-results">

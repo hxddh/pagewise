@@ -29,6 +29,9 @@ const DEFAULT_WIDTH = 420;
  */
 const PREVIEW_FLOOR = 560;
 
+/** Under this the two do not fit side by side, and the assistant lies over the page (55.0, `useOverlaidPanel`). */
+export const NARROW_WINDOW = PREVIEW_FLOOR + MIN;
+
 /** The widest the chat may be in this window, never below the floor of MIN. */
 export function maxWidthFor(viewport: number, max: number, min: number): number {
   return Math.max(min, Math.min(max, viewport - PREVIEW_FLOOR));

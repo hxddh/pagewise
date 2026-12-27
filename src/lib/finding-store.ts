@@ -482,9 +482,10 @@ export function findingsComplete(path: string): boolean {
 
 export async function loadFindings(path: string, identity?: string, stamp?: string): Promise<Finding[]> {
   openFile.set(path, { identity, stamp });
+  // Before the unsaved early return, as marks are (55.0).
+  findings.identify(path, identity);
   const unsaved = findings.reopen(path);
   if (unsaved) return unsaved;
-  findings.identify(path, identity);
   return findings.load(path, async () => {
     const read = await hydrateBodies(sortFindings((await findings.locate(path, identity))?.findings ?? []));
     // A copy made without its text would never have it.

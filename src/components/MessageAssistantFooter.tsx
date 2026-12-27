@@ -389,6 +389,7 @@ function MessageAssistantFooterInner({
         ...SENTENCE_STATES.filter((state) => counts[state] > 0).map((state) =>
           t(`cite.tallyLevel.${state}`, { count: String(counts[state]) }),
         ),
+        ...(!live && metadata?.secondReadingLeft ? [t("cite.tallyUnread", { count: String(metadata.secondReadingLeft) })] : []),
         ...(counts.pending > 0 ? [t("cite.tallyChecking", { count: String(counts.pending) })] : []),
       ].join(" · ")
     : "";

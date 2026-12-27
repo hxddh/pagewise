@@ -4,6 +4,42 @@ All notable changes to PageWise are documented here. Version numbers follow [Sem
 
 Each round of work takes a new major number: v23 is 23.0.0. The v22 round was the exception — it shipped as 21.1.0–21.1.2 — so there is no 22.0.0 (`docs/RELEASE.md`, "When to release").
 
+## [55.0.0] - 2026-12-27
+
+The v55 round: marks, sections and citations are exactly where they belong, the assistant knows what you selected, and long conversations and colour scans open at once.
+
+### In the right place
+- **Your marks move with their words when a document is saved again.** A mark whose words were changed or cannot be told apart stays where it was as an empty dashed outline, with its note; so does a box drawn on a figure, which has no words to go by. Before, it sat on whatever sentence was there now.
+- "PDF with evidence" says how many marks it left out. It could say there was nothing to write.
+- The header, the outline and the suggested question name the section you are reading, not the first one on the page.
+- Following a citation lights the quoted words, not the whole lines. Exported highlights too.
+- A document closed right after scrolling reopens at that line.
+- Marks, conclusions and answers are kept when a file is edited and then moved before they were saved.
+
+### Assistant
+- **Select words and just start typing in the ask box.** They go with your question, and stay lit on the page until you send it. The assistant was not told what you had selected.
+- **A long passage goes whole**, up to 4,000 characters, or less with a small model. It was cut at 500 without a word; now you are told whenever some is left out.
+- Reviewing a long document keeps more of its pages in front of the assistant while there is room for them.
+- A long answer gets its second check on up to 40 cited sentences, and says how many were left. It stopped at the first dozen.
+- Stopping a question before its answer began no longer breaks the conversation on some local servers.
+- Follow-up questions to Claude through OpenRouter should cost less.
+
+### Speed
+- **A document with a long conversation opens as quickly as one without.** With forty saved answers, the first page came after a third of a second and the window then froze for over a second. Opening the assistant's panel beside such a conversation is as quick.
+- **Colour scans turn pages at once.** A page from a scanner that writes a colour profile took up to a second and a half.
+- On a Mac, the quick first page also comes on the very first launch, at a zoom you set yourself, and beside a conversation. After some changes of zoom or panel, 54.0.0 drew it in the wrong size for a moment.
+- On Windows, a file you open while PageWise is still preparing its first launch is opened. It was dropped.
+
+### Look and feel
+- In a narrow window the assistant lies over the page instead of squeezing it, and steps aside when you follow a citation.
+- The "?" of a doubtful citation no longer covers its number.
+- A failed answer offers Settings in the panel.
+- The Record no longer says it is empty above your marks, and N after Keep goes back to the mark before opening its note.
+- Red text and search matches are easier to read in the dark theme, and long file names no longer squash the arrow beside them.
+
+### Safety
+- A damaged or hostile PDF that unpacks to several gigabytes is refused with a message instead of ending the app.
+
 ## [54.0.0] - 2026-12-26
 
 The v54 round: a long conversation no longer slows the page, reading stays in place, and the assistant works as well with a model on your own computer.

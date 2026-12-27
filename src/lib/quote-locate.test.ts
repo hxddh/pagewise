@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { locateQuote, locateQuoteAll, unionRect, MIN_QUOTE_CHARS } from "./quote-locate";
+import { foldedText, foldWords, locateAcrossPages, locateQuote, locateQuoteAll, rangesAt, unionRect, MIN_QUOTE_CHARS } from "./quote-locate";
 import type { TextItemRect } from "./types";
 
 /**
@@ -342,5 +342,78 @@ describe("locateQuoteAll — an elided quote found more than once (v31.1)", () =
     const all = locateQuoteAll(items, "The Buyer shall … pay the invoice");
     expect(all.map((m) => m.skipped)).toEqual([["not"], ["promptly"]]);
     expect(all.map((m) => m.items[0]!.text.slice(0, 2))).toEqual(["1.", "2."]);
+  });
+});
+
+/** What of each run is the quote's: the words lit on the page (55.0). */
+describe("the quoted characters of each run", () => {
+  const lit = (items: TextItemRect[], quote: string) => {
+    const out = locateQuote(items, quote);
+    return out.status === "located" ? out.rects.map((r) => (r.part ? r.part.text.slice(r.part.from, r.part.to) : null)) : out.status;
+  };
+
+  it("takes the words out of their lines, and the whole of the lines between", () => {
+    expect(lit([run("Revenue fell by twelve percent.", 700)], "fell by twelve percent")).toEqual(["fell by twelve percent"]);
+    const lines = [run("The Buyer shall pay each", 700), run("undisputed invoice within thirty", 686), run("days of its receipt.", 672)];
+    expect(lit(lines, "pay each undisputed invoice within thirty days")).toEqual(["pay each", null, "days"]);
+    expect(lit(lines, "The Buyer shall pay each undisputed invoice within thirty days of its receipt.")).toEqual([null, null, null]);
+  });
+
+  it("keeps the hyphen of a word broken over the line", () => {
+    expect(lit([run("all confidential infor-", 700), run("mation it receives", 686)], "confidential information")).toEqual(["confidential infor-", "mation"]);
+  });
+
+  it("counts a ligature, an accent and a wide character as what stands on the page", () => {
+    expect(lit([run("an o\ufb03cer o\ufb00ered ca\u0301lm words", 700)], "officer offered c\u00e1lm")).toEqual(["o\ufb03cer o\ufb00ered c\u00e1lm"]);
+    expect(lit([run("第七条 乙方应在三十日内付款。", 700)], "乙方应在三十日内付款")).toEqual(["乙方应在三十日内付款"]);
+    expect(lit([run("the \ud835\udc65\ud835\udc66 plane of symmetry", 700)], "the xy")).toEqual("uncheckable");
+    expect(lit([run("in the plane \ud835\udc65\ud835\udc66 of symmetry", 700)], "the plane xy")).toEqual(["the plane \ud835\udc65\ud835\udc66"]);
+  });
+
+  it("leaves out what an ellipsis leaves out, twice on one line if need be", () => {
+    expect(lit([run("The Buyer shall promptly and in full reimburse the Seller.", 700)], "The Buyer shall … reimburse the Seller")).toEqual([
+      "The Buyer shall",
+      "reimburse the Seller",
+    ]);
+  });
+
+  it("takes a table's cells one by one", () => {
+    const at = (text: string, x: number, width: number): TextItemRect => ({ text, rect: { x, y: 700, width, height: 12 } });
+    expect(lit([at("Milestone A (first)", 72, 100), at("30% of fees", 200, 60)], "Milestone A (first) 30%")).toEqual([null, "30%"]);
+  });
+
+  it("holds both ends of a quote that crosses the page", () => {
+    const across = locateAcrossPages([run("ends here. The term is three", 80)], [run("years from the date of signing", 700)], "The term is three years from the date");
+    expect(across?.first.rects[0]!.part).toMatchObject({ from: 11, to: 28 });
+    expect(across?.second.rects[0]!.part).toMatchObject({ from: 0, to: 19 });
+  });
+
+  it("does not say where, on a run whose words were taken out", () => {
+    const out = locateQuote([{ ...run("pay within   days of receipt", 700), cut: true }], "days of receipt");
+    expect(out.status === "located" && out.rects[0]!.part).toBeUndefined();
+  });
+});
+
+describe("a rare character or an emoji before the words (55.0)", () => {
+  const said = "delivery within thirty days after order confirmation.";
+  it.each(["\u{20BB7}\u91CE\u5BB6 offers ", "\u{1F69A}\u{1F4E6} Fast ", "\u{1D400}\u{1D401} says "])("%s", (before) => {
+    const items = [run(`${before}${said} \u{20BB7} and more`, 700)];
+    const out = locateQuote(items, said);
+    const part = out.status === "located" ? out.rects[0]!.part! : null;
+    expect(part?.text.slice(part.from, part.to)).toBe(said);
+    const from = foldedText(items).indexOf(foldWords(said));
+    const ranges = rangesAt(items, from, from + foldWords(said).length);
+    expect(ranges.map((r) => items[r.item]!.text.slice(r.from, r.to))).toEqual([said]);
+  });
+
+  it("is itself taken whole at a quote's end", () => {
+    const out = locateQuote([run("Sold by \u{20BB7}\u91CE\u5BB6\u{20BB7} in Tokyo.", 700)], "Sold by \u{20BB7}\u91CE\u5BB6\u{20BB7}");
+    const part = out.status === "located" ? out.rects[0]!.part! : null;
+    expect(part?.text.slice(part.from, part.to)).toBe("Sold by \u{20BB7}\u91CE\u5BB6\u{20BB7}");
+  });
+
+  it("is not left by half in what an ellipsis skipped", () => {
+    const [m] = locateQuoteAll([run("The shop named \u{20BB7} shall never sell the goods abroad.", 700)], "The shop named \u{20BB7} \u2026 sell the goods abroad");
+    expect(m?.skipped).toEqual(["shall never"]);
   });
 });

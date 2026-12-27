@@ -1,8 +1,22 @@
-import { Suspense, useCallback, useEffect, useMemo, useState } from "react";
+import {
+  Suspense,
+  useCallback,
+  useEffect,
+  useEffectEvent,
+  useMemo,
+  useRef,
+  useState,
+  useSyncExternalStore,
+  type ComponentProps,
+  type Dispatch,
+  type SetStateAction,
+} from "react";
 import type { UIMessage } from "ai";
 import { useI18n } from "../i18n";
 import type { Workbench } from "../session/useWorkbench";
 import type { useWorkbenchOverlays } from "../hooks/useWorkbenchOverlays";
+import { focusReader } from "../lib/preview-actions";
+import { useOverlaidPanel } from "../hooks/useOverlaidPanel";
 import { ResizeHandle } from "./ResizeHandle";
 import { pendingIndexPages } from "../document/index-queue";
 import { activeFindings, subscribeFindings } from "../lib/finding-store";
@@ -12,16 +26,20 @@ import { lazyModule, useLazyModule } from "../hooks/useLazyModule";
 import { ChatPanel, PreviewPane } from "../lazy-panels";
 import { extractCitations, type Citation } from "../lib/citations";
 import { visibleText } from "../lib/conversation-search";
+import { usePageShown } from "../lib/first-view";
 import { useCitationChecks } from "../hooks/useCitationChecks";
 import { SearchScopeProvider } from "./SearchScope";
 import { WorkspaceChromeProvider } from "./WorkspaceHeader";
+import { readingSection, subscribeReadingSection } from "../lib/reading-section";
 import { buildSmartStarters } from "../lib/smart-starters";
 import { failedQuestionIn, marginReplyFor } from "../features/preview/margin-reply";
 import type { RevealedCitation } from "../features/preview/CitationHighlight";
 import type { PdfRect } from "../lib/types";
 import type { ChatPanelHandle } from "../pages/ChatPanel";
+import { useDraftSeed } from "../hooks/useDraftSeed";
 import { useChecklistRelay } from "../hooks/useChecklistRelay";
 import type { SendOptions } from "../hooks/useChatSend";
+import { splitQuote, withQuote } from "../lib/quoted-draft";
 import type { LoadedDocument } from "../lib/types";
 
 /**
@@ -38,7 +56,7 @@ export interface WorkspaceProps {
   prefsRevision: number;
   overlays: ReturnType<typeof useWorkbenchOverlays>;
   composerDraft: string;
-  onComposerDraftChange: (draft: string) => void;
+  onComposerDraftChange: Dispatch<SetStateAction<string>>;
   panelTab: "chat" | "record";
   setPanelTab: (tab: "chat" | "record") => void;
   revealedFindingId: string | null;
@@ -46,7 +64,8 @@ export interface WorkspaceProps {
   selectedMarkId: string | null;
   setSelectedMarkId: (id: string | null) => void;
   revealedCitation: RevealedCitation | null;
-  askAboutSelection: (text: string) => void;
+  /** The caret into the ask box on show. */
+  focusAsk: () => void;
   jumpToDocumentPage: (page: number) => void;
   followCitation: (target: number, rects: PdfRect[] | null, notice?: string, secondPage?: RevealedCitation["secondPage"]) => void;
   bindChatRef: (handle: ChatPanelHandle | null) => void;
@@ -132,7 +151,7 @@ export function Workspace({
   selectedMarkId,
   setSelectedMarkId,
   revealedCitation,
-  askAboutSelection,
+  focusAsk,
   jumpToDocumentPage,
   followCitation,
   bindChatRef,
@@ -150,6 +169,7 @@ export function Workspace({
   const agentBusy = agent.run.busy;
   const loading = s.document.phase === "switching";
   const assistantOpen = s.assistant.open;
+  const pageShown = usePageShown();
 
   // A checklist's later parts (47.0). Here, not in ChatPanel: the panel is
   // unmounted while it is closed, and a part that ends then must still relay.
@@ -170,8 +190,36 @@ export function Workspace({
   const [marginSessionActive, setMarginSessionActive] = useState(false);
   const [dismissedMarginReplyId, setDismissedMarginReplyId] = useState<string | null>(null);
 
+  // The answer whose citation was followed from the panel over the page: its card takes the panel's place (55.0).
+  const [followedAnswerId, setFollowedAnswerId] = useState<string | null>(null);
+  const pressedAnswerRef = useRef<string | null>(null);
+  const [handedFocus, setHandedFocus] = useState(0);
+  const overlaid = useOverlaidPanel(doc.path, assistantOpen, () => setAssistantOpen(false, false));
+  /** The panel gives way to what was picked in it, where it lies over the page. */
+  const giveWay = () => {
+    if (!overlaid || !assistantOpen) return;
+    if (panelTab === "chat") {
+      setFollowedAnswerId(pressedAnswerRef.current);
+      setDismissedMarginReplyId(null);
+      setMarginSessionActive(true);
+    }
+    setAssistantOpen(false, false);
+    focusReader();
+  };
+  // The assistant's `show` turns the page under the panel: seen only if the panel goes. Not from under a question being
+  // written; the keyboard goes on in the bar over the page, where the answer does.
+  const onShown = useEffectEvent(() => {
+    if (!revealedCitation || !overlaid || !assistantOpen || composerDraft.trim()) return;
+    const typing = !!document.activeElement?.closest(".chat-column");
+    pressedAnswerRef.current = null;
+    giveWay();
+    if (typing) setHandedFocus((n) => n + 1);
+  });
+  useEffect(() => onShown(), [revealedCitation?.nonce]);
+
   useEffect(() => {
     setMarginSessionActive(false);
+    setFollowedAnswerId(null);
     setDismissedMarginReplyId(null);
   }, [doc.path]);
 
@@ -259,16 +307,47 @@ export function Workspace({
     [notesModule, marginPath, settledMessages, marginChecks],
   );
 
+  const askedQuote = useMemo(() => splitQuote(composerDraft).quote, [composerDraft]);
+  const seedComposer = useDraftSeed(composerDraft, onComposerDraftChange);
+  const askAboutSelection = useCallback(
+    (text: string) => {
+      const insert = text.trim();
+      if (!insert) return;
+      // A passage goes over the question, in place of the one before it (52.0); any other seed, into it.
+      const { quote } = splitQuote(insert);
+      if (quote) onComposerDraftChange((prev) => withQuote(quote, splitQuote(prev).rest));
+      else seedComposer(insert);
+      focusAsk();
+    },
+    [focusAsk, onComposerDraftChange, seedComposer],
+  );
+  // Words selected on the page, taken by the ask box itself (55.0): over the question in place of `inPlaceOf`
+  // only, and the caret stays where the reader put it.
+  const takePassage = useCallback(
+    (text: string, inPlaceOf: string | null) =>
+      onComposerDraftChange((prev) => {
+        const had = splitQuote(prev);
+        return had.quote === inPlaceOf ? withQuote(splitQuote(text).quote, had.rest) : prev;
+      }),
+    [onComposerDraftChange],
+  );
   const page = s.document.page;
-  const marginStarter = useMemo(() => buildSmartStarters(doc, page, doc.totalPages, t)[0], [doc, page, t]);
+  // Read only while the bar shows it: another section otherwise renders nothing here.
+  const suggests = !assistantOpen && settledMessages.length === 0;
+  const reading = useSyncExternalStore(subscribeReadingSection, () => (suggests ? readingSection(doc.path) : undefined));
+  const marginStarter = useMemo(
+    () => (suggests ? buildSmartStarters(doc, page, doc.totalPages, t, reading)[0] : undefined),
+    [suggests, doc, page, t, reading],
+  );
   const marginReply = useMemo(() => {
     if (assistantOpen || !marginSessionActive) return null;
-    const reply = marginReplyFor(agent.messages.list, { dismissedId: dismissedMarginReplyId });
-    return reply && { ...reply, live: agent.run.status === "streaming" };
-  }, [assistantOpen, marginSessionActive, agent.messages.list, agent.run.status, dismissedMarginReplyId]);
+    const reply = marginReplyFor(agent.messages.list, { dismissedId: dismissedMarginReplyId, followedId: followedAnswerId });
+    return reply && { ...reply, live: agent.run.status === "streaming" && reply.messageId === agent.messages.list.at(-1)?.id };
+  }, [assistantOpen, marginSessionActive, agent.messages.list, agent.run.status, dismissedMarginReplyId, followedAnswerId]);
   const onSubmitMargin = useCallback(
     (text: string) => {
       setMarginSessionActive(true);
+      setFollowedAnswerId(null);
       setDismissedMarginReplyId(null);
       void submitMargin(text);
     },
@@ -292,15 +371,21 @@ export function Workspace({
             failedQuestion,
             onRetry: () => {
               setMarginSessionActive(true);
+              setFollowedAnswerId(null);
               void retryMargin();
             },
             reply: marginReply,
             onDismissReply: marginReply
-              ? () => setDismissedMarginReplyId(marginReply.messageId)
+              ? () => {
+                  setDismissedMarginReplyId(marginReply.messageId);
+                  // The latest answer does not step in for an earlier one put away.
+                  if (followedAnswerId) setMarginSessionActive(false);
+                  setFollowedAnswerId(null);
+                }
               : undefined,
             onRevealCitation: followCitation,
             placeholder: hasMessages ? undefined : marginStarter,
-            focusNonce: marginFocusNonce,
+            focusNonce: marginFocusNonce + handedFocus,
             onDraftChange: onComposerDraftChange,
             onSubmit: onSubmitMargin,
             onStop: agent.run.stop,
@@ -316,10 +401,12 @@ export function Workspace({
       failedQuestion,
       retryMargin,
       marginReply,
+      followedAnswerId,
       followCitation,
       hasMessages,
       marginStarter,
       marginFocusNonce,
+      handedFocus,
       onComposerDraftChange,
       onSubmitMargin,
     ],
@@ -364,6 +451,29 @@ export function Workspace({
     ],
   );
 
+  // Apart from the panel's other props: among them it was made anew with every letter of the draft, and every
+  // citation of the conversation drawn again with it.
+  const reveal: ComponentProps<typeof ChatPanel>["reveal"] = {
+    onJumpToPage: (target) => {
+      giveWay();
+      jumpToDocumentPage(target);
+    },
+    onRevealFinding: (id, target) => {
+      giveWay();
+      jumpToDocumentPage(target);
+      setRevealedFindingId(id);
+    },
+    onRevealCitation: (...citation) => {
+      giveWay();
+      followCitation(...citation);
+    },
+    onSelectMark: (target, id) => {
+      giveWay();
+      jumpToDocumentPage(target);
+      setSelectedMarkId(id);
+    },
+  };
+
   return (
     <WorkspaceChromeProvider value={workspaceChrome}>
       <SearchScopeProvider value={searchScope}>
@@ -382,6 +492,8 @@ export function Workspace({
                 prefsRevision={prefsRevision}
                 onOpenAiSettings={overlays.openSettings}
                 onAskAboutSelection={askAboutSelection}
+                onTakePassage={takePassage}
+                askedQuote={askedQuote}
                 selectedFindingId={revealedFindingId}
                 onSelectFinding={setRevealedFindingId}
                 selectedMarkId={selectedMarkId}
@@ -389,14 +501,14 @@ export function Workspace({
                 revealedCitation={revealedCitation}
                 citations={citedPages}
                 notes={marginNotes}
-                marginColumn={!assistantOpen}
+                marginColumn={!assistantOpen || overlaid}
                 marginAsk={marginAsk}
                 onRevealMessage={gotoMessage}
                 onReadRest={requestScanAll}
               />
             </Suspense>
 
-            {assistantOpen && (
+            {assistantOpen && !overlaid && (
               <ResizeHandle
                 onPointerDown={(e) => {
                   setPanelDragging(true);
@@ -412,14 +524,19 @@ export function Workspace({
             <div
               className={`chat-column ${assistantOpen ? "" : "chat-column-hidden"}${
                 panelDragging ? " chat-column-dragging" : ""
-              }`}
+              }${overlaid ? " chat-column-over" : ""}`}
               style={assistantOpen ? { width: s.assistant.shell.resize.width } : undefined}
               aria-hidden={!assistantOpen}
+              onClickCapture={(e) => {
+                const row = (e.target as Element).closest<HTMLElement>("[data-message-id]");
+                if (row) pressedAnswerRef.current = row.dataset.messageId ?? null;
+              }}
             >
               <Suspense fallback={<PanelFallback />}>
                 {/* Mounted only while the column shows (v34): closed, the margin asks through
                     the session's own send, and a hidden panel no longer re-renders per token. */}
-                {assistantOpen && (
+                {assistantOpen && !pageShown && <PanelFallback />}
+                {assistantOpen && pageShown && (
                   <ChatPanel
                     ref={bindChatRef}
                     doc={doc}
@@ -437,18 +554,7 @@ export function Workspace({
                       revealTurn: gotoMessage,
                       onTurnRevealed: turnRevealed,
                     }}
-                    reveal={{
-                      onJumpToPage: jumpToDocumentPage,
-                      onRevealFinding: (id, target) => {
-                        jumpToDocumentPage(target);
-                        setRevealedFindingId(id);
-                      },
-                      onRevealCitation: followCitation,
-                      onSelectMark: (target, id) => {
-                        jumpToDocumentPage(target);
-                        setSelectedMarkId(id);
-                      },
-                    }}
+                    reveal={reveal}
                     scan={{ count: unscannedPages, onScanAllPages: requestScanAll }}
                     onConfigureApi={overlays.openSettings}
                     settingsOpen={s.assistant.shell.settingsOpen}

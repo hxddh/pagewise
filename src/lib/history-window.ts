@@ -2,6 +2,8 @@ import type { UIMessage } from "ai";
 import { sanitizeForPrompt } from "./agent-view-context";
 import { getPageWiseMetadata } from "./message-metadata";
 import { pruneToolOutputsForHistory } from "./prune-chat-history";
+import { carriesPassage, cutQuote } from "./quote-cut";
+import { splitQuote, withQuote } from "./quoted-draft";
 import { estimateTokens } from "./token-estimate";
 
 /**
@@ -149,6 +151,7 @@ export function windowHistory<M extends UIMessage>(messages: M[], budget: number
   const questions: string[] = [];
   for (const start of starts.slice(0, droppedTurns).slice(-NOTE_QUESTIONS)) {
     const text = firstText(messages[start]);
+    // What was asked, not the passage over it.
     if (text) questions.push(text.length > 60 ? `${text.slice(0, 60)}…` : text);
   }
 
@@ -181,7 +184,7 @@ function firstText(message: UIMessage | undefined): string {
   if (!message) return "";
   for (const part of message.parts) {
     if (part.type === "text" && part.text?.trim()) {
-      return part.text.trim().replace(/\s+/g, " ");
+      return (splitQuote(part.text).rest.trim() || part.text.trim()).replace(/\s+/g, " ");
     }
   }
   return "";
@@ -197,12 +200,49 @@ export function withAskedPlaces<M extends UIMessage>(messages: M[]): M[] {
   return messages.map((message, i) => {
     const asked = message.role === "user" && i < newest ? getPageWiseMetadata(message)?.asked : undefined;
     if (!asked || asked.page <= 0) return message;
-    const words = asked.selection?.text ? `: "${sanitizeForPrompt(asked.selection.text, 400)}"` : "";
+    const said = message.parts.map((p) => (p.type === "text" ? p.text : "")).join("");
+    const words = asked.selection?.text && !carriesPassage(said, asked.selection.text) ? `: "${sanitizeForPrompt(asked.selection.text, 400)}"` : "";
     const about = asked.selection
       ? ` about ${asked.selection.kind === "region" ? "a region boxed" : "this passage"} on page ${asked.selection.page}${words}`
       : "";
     return { ...message, parts: [...message.parts, { type: "text", text: `\n\n(Asked with page ${asked.page} in view${about}.)` }] } as M;
   });
+}
+
+/** Passages quoted for a model with more room than this one, cut to what this one can hold (`quote-cut.ts`). */
+function fitQuotes<M extends UIMessage>(messages: M[], contextTokens: number): M[] {
+  return messages.map((message) => {
+    if (message.role !== "user") return message;
+    let changed = false;
+    const parts = message.parts.map((part) => {
+      if (part.type !== "text") return part;
+      const { quote, rest } = splitQuote(part.text);
+      const cut = quote && cutQuote(quote, contextTokens);
+      if (!cut || cut === quote) return part;
+      changed = true;
+      return { ...part, text: withQuote(cut, rest) };
+    });
+    return changed ? { ...message, parts } : message;
+  });
+}
+
+/**
+ * Questions one after another as one message (55.0): a question stopped before its first word has no answer,
+ * and a server that wants the turns to alternate (Mistral's and Gemma's templates) refused every question
+ * after it. What each brought, files and all, stays with it and in order.
+ */
+export function mergeNeighbouringQuestions<M extends UIMessage>(messages: M[]): M[] {
+  const out: M[] = [];
+  for (const message of messages) {
+    const last = out.at(-1);
+    if (message.role !== "user" || last?.role !== "user") {
+      out.push(message);
+      continue;
+    }
+    const between = { type: "text", text: "\n\n(That question went unanswered. The next one:)\n\n" };
+    out[out.length - 1] = { ...message, parts: [...last.parts, between, ...message.parts] } as M;
+  }
+  return out.length === messages.length ? messages : out;
 }
 
 /**
@@ -211,7 +251,7 @@ export function withAskedPlaces<M extends UIMessage>(messages: M[]): M[] {
  */
 export function prepareHistoryForModel<M extends UIMessage>(messages: M[], contextTokens = 128_000, keepReasoning = false): M[] {
   const budget = historyBudget(contextTokens);
-  const whole = stripReasoningParts(messages, keepReasoning);
+  const whole = fitQuotes(stripReasoningParts(messages, keepReasoning), contextTokens);
   // A conversation that ends in an answer is a retry going on from it (53.0): what it read is this run's, and
   // the run fits it to the window (`compactRunMessages`), not what earlier turns may take (Codex on #268).
   const resumed = whole.at(-1)?.role === "assistant" ? whole.slice(-1) : [];
@@ -219,5 +259,5 @@ export function prepareHistoryForModel<M extends UIMessage>(messages: M[], conte
   // The last answer's pages go along whole for a follow-up, up to 36,000 characters: more than a small window holds.
   const last = [...kept].reverse().find((m) => m.role === "assistant");
   if (last && estimateTokens(JSON.stringify(last.parts)) > budget) kept = pruneToolOutputsForHistory(kept, 0) as M[];
-  return withAskedPlaces([...windowHistory(kept, budget), ...resumed]);
+  return mergeNeighbouringQuestions(withAskedPlaces([...windowHistory(kept, budget), ...resumed]));
 }

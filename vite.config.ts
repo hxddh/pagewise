@@ -1,5 +1,7 @@
 import { defineConfig } from "vite";
 import react from "@vitejs/plugin-react";
+// @ts-expect-error a script, without types
+import { withPlainProfiles } from "./scripts/pdf-worker.mjs";
 
 // @ts-expect-error process is a nodejs global
 const host = process.env.TAURI_DEV_HOST;
@@ -22,7 +24,18 @@ export default defineConfig(async () => ({
       // Temml's fallback for its warnings is a reference to `console.error`, which `dropConsole` (calls only) leaves (50.0).
       name: "quiet-temml",
       transform: (code: string, id: string) => (id.includes("/temml/") ? code.replace("|| console.error;", "|| (() => {});") : null),
-    },react({ compiler: { reportDiagnostics: true } })],
+    },
+    {
+      // Colour scans drawn as fast as plain ones (55.0). The build only: `vite dev` serves pdf.js as it is.
+      name: "pdf-worker-plain-profiles",
+      generateBundle(_options: unknown, bundle: Record<string, { type: string; source?: string | Uint8Array }>) {
+        const workers = Object.entries(bundle).filter(([name]) => /pdf\.worker/.test(name));
+        if (workers.length !== 1) throw new Error(`expected one pdf.js worker in the bundle, found ${workers.length}`);
+        const worker = workers[0]![1];
+        worker.source = withPlainProfiles(typeof worker.source === "string" ? worker.source : new TextDecoder().decode(worker.source));
+      },
+    },
+    react({ compiler: { reportDiagnostics: true } })],
 
   build: {
     // The floor is the oldest engine any shipped bundle can run in, and it is

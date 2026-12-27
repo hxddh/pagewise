@@ -289,21 +289,49 @@ export function estimateMessagesTokens(messages: readonly ModelMessageLike[] | u
   return total;
 }
 
+/** Of those, what is not a document tool's whole result: the conversation, the calls, the summaries. */
+export function estimateOtherTokens(messages: readonly ModelMessageLike[] | undefined): number {
+  let results = 0;
+  for (const m of messages ?? []) {
+    if (m.role !== "tool" || !Array.isArray(m.content)) continue;
+    for (const part of m.content as Array<{ type?: string; toolName?: string; output?: unknown }>) {
+      if (part?.type !== "tool-result" || !PRUNE_DOCUMENT_TOOLS.has(part.toolName as DocumentToolName)) continue;
+      const value = outputValue(part.output);
+      if (!isCompactedSummary(value)) results += estimateMessagesTokens([{ role: "tool", content: [part] }]);
+    }
+  }
+  return Math.max(0, estimateMessagesTokens(messages) - results);
+}
+
 /**
  * How many real tokens one estimated token is, from what the provider counted
  * (`inputTokens`) against what was estimated for the same requests. Measured
- * on the growth between the run's first measured step and its latest, so the
+ * on the growth between the run's first measured step and its largest (the latest can be
+ * smaller, once older pages have gone), so the
  * system prompt and tool block — sent every time and estimated nowhere — cancel
  * out. 1 until a run has grown by enough to measure (and clamped to 0.5–4):
  * `estimateTokens` counts a CJK character as one token, which tokenizers do
  * not agree on, and a scanned page's OCR noise is denser still.
  */
-export function measuredTokenScale(samples: ReadonlyArray<{ estimated: number; actual: number }>): number {
-  if (samples.length < 2) return 1;
-  const first = samples[0]!;
-  const last = samples[samples.length - 1]!;
-  const est = last.estimated - first.estimated;
-  const act = last.actual - first.actual;
-  if (est < 1_500 || act <= 0) return 1;
-  return clampScale(act / est);
+export function measuredTokenScale(samples: ReadonlyArray<TokenSample>): number {
+  const { est, act } = growthOf(samples);
+  return hasMeasuredScale(samples) ? clampScale(act / est) : 1;
+}
+
+/** Whether that is measured yet, or the estimate taken as it is. */
+export function hasMeasuredScale(samples: ReadonlyArray<TokenSample>): boolean {
+  const { est, act } = growthOf(samples);
+  return est >= 1_500 && act > 0;
+}
+
+interface TokenSample {
+  estimated: number;
+  actual: number;
+}
+
+function growthOf(samples: ReadonlyArray<TokenSample>): { est: number; act: number } {
+  const first = samples[0];
+  if (!first) return { est: 0, act: 0 };
+  const most = samples.reduce((a, b) => (b.estimated > a.estimated ? b : a));
+  return { est: most.estimated - first.estimated, act: most.actual - first.actual };
 }

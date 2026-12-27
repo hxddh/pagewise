@@ -125,7 +125,7 @@ export interface DocumentStore<Doc, Entry> {
  * A file whose name another one has taken ("contract.pdf" kept as "contract-v1.pdf", a new one saved in its place)
  * is found by content too (54.0), but its entries are copied: the new file keeps the record it was opened with.
  */
-export function createDocumentStore<Doc extends { path: string; identity?: string }, Entry extends { id: string; identity?: string }>(
+export function createDocumentStore<Doc extends { path: string; identity?: string }, Entry extends { id: string; identity?: string; places?: readonly { identity?: string }[] }>(
   runtime: StoreRuntime<StoreHandle>,
   options: DocumentStoreOptions<Doc, Entry>,
 ): DocumentStore<Doc, Entry> {
@@ -289,6 +289,9 @@ export function createDocumentStore<Doc extends { path: string; identity?: strin
     }, delayMs);
   }
 
+  /** Whether an entry was on this content, before it followed its words into a later version included (55.0). */
+  const wasOn = (e: Entry, identity: string) => e.identity === identity || Boolean(e.places?.some((p) => p.identity === identity));
+
   const store: DocumentStore<Doc, Entry> = {
     documents: () => runtime.withStoreLock(readDocs),
 
@@ -315,7 +318,7 @@ export function createDocumentStore<Doc extends { path: string; identity?: strin
         if (!identity) return found;
         if (found && found.identity !== identity) renewed.add(path);
         const held = found ? entriesOf(found) : [];
-        if (found?.identity === identity || held.some((e) => e.identity === identity)) return found;
+        if (found?.identity === identity || held.some((e) => wasOn(e, identity))) return found;
         const withHeld = (entries: Entry[]) => build(path, [...held, ...entries], identity);
         const same = docs.filter((d) => d.identity === identity);
         for (const d of same) {
@@ -329,7 +332,7 @@ export function createDocumentStore<Doc extends { path: string; identity?: strin
         const theirs =
           same.length > 0
             ? entriesOf(same[0]!)
-            : (docs.map((d) => entriesOf(d).filter((e) => e.identity === identity)).find((es) => es.length > 0) ?? []);
+            : (docs.map((d) => entriesOf(d).filter((e) => wasOn(e, identity))).find((es) => es.length > 0) ?? []);
         if (theirs.length === 0) return found;
         copies.set(path, { identity, ids: new Set(theirs.map((e) => e.id)) });
         return withHeld(theirs);

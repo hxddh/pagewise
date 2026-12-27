@@ -8,9 +8,9 @@
  */
 import { pageRuns } from "./finding-anchors";
 import { joinWords } from "./ocr/ocr-result";
-import { getPageGeometry } from "./pdf";
+import { getPageGeometry, type PageGeometry } from "./pdf";
 import { locateQuoteAll } from "./quote-locate";
-import type { PdfRect, TextItemRect } from "./types";
+import type { DocHeading, PdfRect, TextItemRect } from "./types";
 
 export interface JumpSpot {
   page: number;
@@ -40,22 +40,52 @@ function headingRun(items: readonly TextItemRect[], title: string): TextItemRect
   return (leads.length > 0 ? leads : found).sort((a, b) => b.rect.height - a.rect.height)[0];
 }
 
-async function pointOf(path: string, spot: JumpSpot): Promise<readonly [number, number] | null> {
+/** The point the document names, or the line the words are on. */
+async function placeOf(path: string, spot: JumpSpot): Promise<readonly [number, number] | PdfRect | null> {
   if (spot.at) return spot.at;
   if (!spot.title) return null;
-  const run = headingRun((await pageRuns(path, spot.page)).items, spot.title);
-  return run ? [run.rect.x, top(run.rect)] : null;
+  return headingRun((await pageRuns(path, spot.page)).items, spot.title)?.rect ?? null;
+}
+
+/** How far down the page, as the reader sees it turned or not, a point is, or a line's upper edge; null when off it. */
+function down(geometry: PageGeometry, place: readonly [number, number] | PdfRect): number | null {
+  const y =
+    "width" in place
+      ? Math.min(geometry.toViewportPoint(place.x, place.y)[1], geometry.toViewportPoint(place.x + place.width, top(place))[1])
+      : geometry.toViewportPoint(place[0], place[1])[1];
+  return Number.isFinite(y) && y <= geometry.viewportHeight ? Math.max(0, y / geometry.viewportHeight) : null;
+}
+
+/**
+ * How far down page `page` each of its headings stands (55.0), for the ones that can be found: the document's own
+ * point, or the line its words are on where it gives none, or gives several headings the same, as a writer does that
+ * only means the page. `readText` is false for a page whose words are not read yet: asking for them would read it.
+ */
+export async function headingTops(path: string, page: number, headings: readonly DocHeading[], readText = true): Promise<Map<DocHeading, number>> {
+  const out = new Map<DocHeading, number>();
+  try {
+    const geometry = await getPageGeometry(path, page);
+    const vague = new Set(headings.filter((h) => !h.at || headings.some((o) => o !== h && o.at?.join() === h.at!.join())));
+    const items = readText && vague.size > 0 ? (await pageRuns(path, page)).items : [];
+    for (const h of headings) {
+      const place = vague.has(h) ? headingRun(items, h.title)?.rect : h.at;
+      const y = place ? down(geometry, place) : null;
+      if (y !== null) out.set(h, y);
+    }
+  } catch {
+    // Not found is an answer: the page begins at its first heading then.
+  }
+  return out;
 }
 
 /** How far down its page the view should start, 0 to 1; null when only the page is known. */
 export async function spotTop(path: string, spot: JumpSpot): Promise<number | null> {
   try {
-    const point = await pointOf(path, spot);
-    if (!point) return null;
+    const place = await placeOf(path, spot);
+    if (!place) return null;
     const geometry = await getPageGeometry(path, spot.page);
-    const [, y] = geometry.toViewportPoint(point[0], point[1]);
-    if (!Number.isFinite(y) || y > geometry.viewportHeight) return null;
-    return Math.max(0, (y - HEADROOM) / geometry.viewportHeight);
+    const y = down(geometry, place);
+    return y === null ? null : Math.max(0, y - HEADROOM / geometry.viewportHeight);
   } catch {
     return null;
   }
@@ -75,10 +105,10 @@ const HEADING_CHARS = 90;
 /** What the reader finds at a spot, for its card; null when only the page is known. */
 export async function passageAt(path: string, spot: JumpSpot): Promise<Passage | null> {
   try {
-    const point = await pointOf(path, spot);
-    if (!point) return null;
+    const place = await placeOf(path, spot);
+    if (!place) return null;
     const [{ items }, geometry] = await Promise.all([pageRuns(path, spot.page), getPageGeometry(path, spot.page)]);
-    const [x, y] = point;
+    const [x, y] = "width" in place ? [place.x, top(place)] : place;
     // The first line at or under the point, and what the page reads after it.
     let first = -1;
     items.forEach((it, i) => {

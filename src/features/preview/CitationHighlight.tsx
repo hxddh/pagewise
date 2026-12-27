@@ -1,15 +1,16 @@
 import { useEffect, useState } from "react";
 import { getPageGeometry } from "../../lib/pdf";
-import type { PdfRect } from "../../lib/types";
-import { pdfRectToBox, type HighlightBox } from "./search-highlight";
+import type { QuoteRect } from "../../lib/types";
+import { quoteBoxes, type HighlightBox } from "./search-highlight";
+import { activeTextLayer } from "./text-layer";
 
 /** A citation the reader followed from an answer: where on the page its words are. */
 export interface RevealedCitation {
   page: number;
   /** Bottom-left origin, as `page_text_items` reports them. */
-  rects: PdfRect[];
+  rects: QuoteRect[];
   /** Continuation rectangles on `page + 1` when a quote spans a page break (29.0). */
-  secondPage?: { page: number; rects: PdfRect[] };
+  secondPage?: { page: number; rects: QuoteRect[] };
   /** Distinguishes two clicks on the same citation, so the second one re-lights it. */
   nonce: number;
 }
@@ -17,23 +18,33 @@ export interface RevealedCitation {
 /**
  * Light up the words an answer quoted, on the page it cited.
  *
- * `pdfRectToBox`, not `topLeftRectToBox`: these rectangles came from
+ * `quoteBoxes`, not `topLeftRectToBox`: these rectangles came from
  * `page_text_items`, which is bottom-left — 9.2.3 is what confusing the two
  * costs.
  */
-export function CitationHighlight({ path, page, rects }: { path: string; page: number; rects: PdfRect[] }) {
+export function CitationHighlight({
+  path,
+  page,
+  rects,
+  textLayerActive = false,
+}: {
+  path: string;
+  page: number;
+  rects: QuoteRect[];
+  textLayerActive?: boolean;
+}) {
   const [boxes, setBoxes] = useState<HighlightBox[]>([]);
 
   useEffect(() => {
     let cancelled = false;
     void getPageGeometry(path, page).then(
-      (geometry) => !cancelled && setBoxes(rects.map((r) => pdfRectToBox(r, geometry))),
+      (geometry) => !cancelled && setBoxes(quoteBoxes(rects, geometry, activeTextLayer(page))),
       () => !cancelled && setBoxes([]),
     );
     return () => {
       cancelled = true;
     };
-  }, [path, page, rects]);
+  }, [path, page, rects, textLayerActive]);
 
   if (boxes.length === 0) return null;
   return (

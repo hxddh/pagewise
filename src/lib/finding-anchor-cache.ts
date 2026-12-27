@@ -17,17 +17,17 @@
  * panel already worked out without an IPC call of its own.
  */
 import { onOcrTextReplaced } from "./ocr/ocr-events";
-import type { PdfRect, TextItemRect } from "./types";
+import type { PdfRect, QuoteRect, TextItemRect } from "./types";
 
 export interface FindingAnchor {
   /** The page the quote was found on — always one of the finding's own pages. */
   page: number;
   /** One rectangle per text run the quote spans. */
-  rects: PdfRect[];
+  rects: QuoteRect[];
   /** All of them as one, for placing a margin note beside the passage. */
   bounds: PdfRect;
   /** Continuation rectangles on `page + 1` when the evidence spans a page break (28.0). */
-  secondPage?: { page: number; rects: PdfRect[] };
+  secondPage?: { page: number; rects: QuoteRect[] };
 }
 
 export type FindingPlacement =

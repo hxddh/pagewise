@@ -83,7 +83,7 @@ function unstruckRuns(path: string | undefined, page: number, items: readonly Te
   const out = items.map((it) => {
     let text = it.text;
     for (const phrase of phrases) text = text.replace(unnegated(phrase, "g"), " ");
-    return { ...it, text };
+    return text === it.text ? it : { ...it, text, cut: true };
   });
   return out.some((it, i) => it.text !== items[i]!.text) ? out : items;
 }

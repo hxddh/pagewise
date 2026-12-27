@@ -23,6 +23,14 @@ export interface PdfRect {
   height: number;
 }
 
+/**
+ * Where a located quote stands on one run (55.0). The rect is the whole run's; `part` says which of its
+ * characters are the quote's, `[from, to)` of its text, and is absent when they all are or cannot be told.
+ */
+export interface QuoteRect extends PdfRect {
+  part?: { text: string; from: number; to: number };
+}
+
 export interface DocHeading {
   title: string;
   page: number;
@@ -71,6 +79,8 @@ export interface TextItemRect {
   rect: PdfRect;
   /** OCR runs on a `/Rotate` page: the box upright, for reading-order geometry (v31). */
   layout?: PdfRect;
+  /** Words were taken out of the text and not of the rect: a place in one is no longer a place in the other. */
+  cut?: boolean;
 }
 
 export interface RegionText {

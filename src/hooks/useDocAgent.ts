@@ -6,6 +6,8 @@ import { takeCitationMoves } from "../lib/citation-fixes";
 import { useChat } from "@ai-sdk/react";
 import type { ChatStatus } from "ai";
 import { beginAgentMessage, rollbackAgentMessage, type AgentMessageContext } from "../lib/agent-view-context";
+import { splitQuote, withQuote } from "../lib/quoted-draft";
+import { carriesPassage, cutQuote } from "../lib/quote-cut";
 import { clearRunReaderSelection, setRunReaderSelection } from "../lib/active-selection";
 import type { createDocAgent } from "../lib/agent";
 import { liveActivity } from "../lib/tool-steps-summary";
@@ -109,6 +111,12 @@ export function steeringSaidAfter(messages: readonly PageWiseUIMessage[], userId
     }
   }
   return out;
+}
+
+/** A question whose passage is cut to what the model has room for, where it was not already: what is sent is what is shown. */
+function fitQuestion(text: string, contextTokens: number | undefined): string {
+  const { quote, rest } = splitQuote(text);
+  return quote ? withQuote(cutQuote(quote, contextTokens), rest) : text;
 }
 
 let sharedAgentPromise: Promise<DocAgentInstance> | null = null;
@@ -405,6 +413,9 @@ export function useDocAgent(chatId: string | null = null) {
     chat.clearError();
   }, [chat.clearError]);
 
+  /** The assistant's window, as of the last question. */
+  const windowRef = useRef<number | undefined>(undefined);
+
   const prepareForAgentSend = useCallback(async (resumed?: PageWiseUIMessage): Promise<boolean> => {
     const sendGen = sendGenRef.current;
     const agentGen = agentGenRef.current;
@@ -421,6 +432,7 @@ export function useDocAgent(chatId: string | null = null) {
     }
     // Only block a send on hard errors (no model, no key). Whether the model takes
     // tools is a capability; when no source says, the provider's own error is shown.
+    windowRef.current = assistant?.capabilities.contextTokens;
     const block = assistantBlock(config);
     if (block === "no-model") {
       setSendError(new Error(t("llm.modelRequired")));
@@ -463,7 +475,7 @@ export function useDocAgent(chatId: string | null = null) {
    * records them in the answer where the run took them; a note it does not take comes back
    * to the composer. Returns false when no run is open to take one.
    */
-  const steerRun = useCallback((text: string): boolean => steerOpenRun(text), []);
+  const steerRun = useCallback((text: string): boolean => steerOpenRun(fitQuestion(text, windowRef.current)), []);
 
   /**
    * A question asked again takes the answer it had, and every turn after it, out of the
@@ -493,7 +505,7 @@ export function useDocAgent(chatId: string | null = null) {
   const runAgentSend = useCallback(
     async (
       opts: SendDocumentMessageOptions,
-      text: string,
+      said: string,
       messageId: string | undefined,
       sendGen: number,
       /** The transcript before a question asked again; a new question has nothing to lose. */
@@ -501,6 +513,7 @@ export function useDocAgent(chatId: string | null = null) {
       /** The failed answer to go on from, in place of asking (53.0). */
       failedAnswer?: PageWiseUIMessage,
     ): Promise<boolean> => {
+      const text = fitQuestion(said, windowRef.current);
       const ctx: AgentMessageContext = {
         path: opts.path,
         docName: opts.docName,
@@ -509,17 +522,23 @@ export function useDocAgent(chatId: string | null = null) {
         userText: text,
       };
       // Asked again: about the words it was first asked about, unless others are selected now (52.0).
-      const askedFirst = messageId ? getPageWiseMetadata((before ?? messagesRef.current).find((m) => m.id === messageId) ?? ({} as PageWiseUIMessage))?.asked : undefined;
+      const first = messageId ? (before ?? messagesRef.current).find((m) => m.id === messageId) : undefined;
+      const askedFirst = first && getPageWiseMetadata(first)?.asked;
+      // A passage taken off the question as it was edited is not what it is about any more (55.0).
+      const about = askedFirst?.selection;
+      const takenOff = !!about && carriesPassage(extractUserText(first!), about.text) && !carriesPassage(text, about.text);
       pendingSendContextRef.current = ctx;
       // A new question goes first: a local model answers one request at a time.
       readAgainAbortRef.current?.abort();
       askedOfRef.current = { path: opts.path, totalPages: opts.totalPages };
       beginAgentMessage(ctx);
-      if (!ctx.selection && askedFirst?.selection) {
-        ctx.selection = { ...askedFirst.selection, path: opts.path };
+      if (!ctx.selection && about && !takenOff) {
+        ctx.selection = { ...about, path: opts.path };
         setRunReaderSelection(ctx.selection);
       }
       const { path: _path, ...selection } = ctx.selection ?? { path: "" };
+      // The question holds the passage itself: enough of it here to know it by.
+      if ("text" in selection && carriesPassage(text, selection.text)) selection.text = selection.text.slice(0, 200);
       const asked = { page: ctx.viewingPage, ...("kind" in selection ? { selection } : {}) } as AskedAt;
       streamAgentGenRef.current = agentGenRef.current;
 
@@ -685,6 +704,7 @@ export function useDocAgent(chatId: string | null = null) {
   const clearChat = useCallback(() => {
     chat.stop();
     clearAgentRunAbortSignal();
+    readAgainAbortRef.current?.abort();
     clearRunReaderSelection();
     chat.setMessages([]);
     chat.clearError();

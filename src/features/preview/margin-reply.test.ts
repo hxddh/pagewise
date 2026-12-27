@@ -12,6 +12,12 @@ describe("the margin reply card", () => {
     expect(marginReplyFor(list, { dismissedId: "a1" })).toBeNull();
   });
 
+  it("is the answer whose citation was followed, when that is an earlier one (55.0)", () => {
+    const more = [...list, msg("u2", "user", "and?"), msg("a2", "assistant", "Nothing else.")];
+    expect(marginReplyFor(more, { dismissedId: null, followedId: "a1" })?.messageId).toBe("a1");
+    expect(marginReplyFor(more, { dismissedId: null, followedId: "gone" })?.messageId).toBe("a2");
+  });
+
   it("shows nothing for an unanswered question", () => {
     expect(marginReplyFor([...list, msg("u2", "user", "and?")], { dismissedId: null })).toBeNull();
   });
