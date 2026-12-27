@@ -75,12 +75,14 @@ async function runsOf(path: string, page: number): Promise<TextItemRect[] | null
 /** A page with fewer characters than this looks like others. */
 const MIN_PRINT_CHARS = 80;
 
-function printOf(items: readonly TextItemRect[]): string | null {
+/** `view`: the visible page, which a mark is measured from. The same words in a page cropped anew are not where they were on it. */
+function printOf(items: readonly TextItemRect[], view: readonly number[]): string | null {
   let [a, b, chars] = [0x811c9dc5, 0x9e3779b9, 0];
   const add = (n: number) => {
     a = Math.imul(a ^ n, 0x01000193);
     b = Math.imul(b ^ n, 0x85ebca6b) ^ (b >>> 13);
   };
+  for (const edge of view) add(Math.round(edge));
   for (const { text, rect } of items) {
     for (let i = 0; i < text.length; i += 1) add(text.charCodeAt(i));
     add(Math.round(rect.x));
@@ -105,7 +107,7 @@ async function readBook(doc: LoadedDocument, live: () => boolean): Promise<Book 
         pages[page - 1] = items && foldedText(items);
         // Without what OCR read in its figures: that comes later.
         const figures = figureRuns(doc.path, page).length;
-        prints[page - 1] = items && printOf(figures > 0 ? items.slice(0, -figures) : items);
+        prints[page - 1] = items && printOf(figures > 0 ? items.slice(0, -figures) : items, (await getPageGeometry(doc.path, page)).view);
       }
     };
     await Promise.all(Array.from({ length: READ_AT_ONCE }, reader));
@@ -165,8 +167,23 @@ function contextOf(text: string, at: number, length: number, all: readonly numbe
   return { ...around, ...(all.length > 1 ? { many: true as const } : {}), ...(twin ? { twin: true as const } : {}) };
 }
 
-/** Digits with the sign before them: folding drops a dash, and "-5%" is not "5%". */
-const numbers = (text: string) => (text.normalize("NFKC").replace(/\s+/g, "").replace(/[\u2010-\u2015\u2212]/g, "-").match(/-?\d/g) ?? []).join("");
+/** Digits with the sign before them: folding drops a dash, and "-5%" is not "5%", nor "-$5" "$5". */
+const numbers = (text: string) => (text.normalize("NFKC").replace(/[\s\p{Sc}]+/gu, "").replace(/[\u2010-\u2015\u2212]/g, "-").match(/-?\d/g) ?? []).join("");
+
+/** What is set right against a run on the side `step` goes, in runs of their own: a digit or a sign put in later often is. A footnote's number, raised and small, is not of the word. */
+function besideRun(items: readonly TextItemRect[], item: number, step: 1 | -1): string {
+  let out = "";
+  for (let i = item; items[i + step]; i += step) {
+    const [near, next] = [items[i]!.rect, items[i + step]!.rect];
+    const [left, right] = step > 0 ? [near, next] : [next, near];
+    const slack = near.height * 0.15;
+    if (Math.abs(next.y - near.y) > slack || Math.abs(next.height - near.height) > slack || Math.abs(right.x - left.x - left.width) > slack) break;
+    const text = items[i + step]!.text.normalize("NFC");
+    out = step > 0 ? out + text : text + out;
+    if (/\s/.test(text)) break;
+  }
+  return out;
+}
 
 /** Whether the words found are the mark's to the letter, and whole: "5" is not the start of "50", nor "art" the end of "part". */
 function sameWords(items: readonly TextItemRect[], ranges: readonly RunRange[], mark: Mark): boolean {
@@ -174,8 +191,11 @@ function sameWords(items: readonly TextItemRect[], ranges: readonly RunRange[], 
   const [first, last] = [ranges[0], ranges[ranges.length - 1]];
   if (!first || !last) return false;
   const words = ranges.map((r) => textOf(r).slice(r.from, r.to)).join("");
-  if (numbers(words) !== numbers(mark.text)) return false;
-  const [before, after] = [textOf(first).slice(0, first.from), textOf(last).slice(last.to)];
+  const before = besideRun(items, first.item, -1) + textOf(first).slice(0, first.from);
+  const after = textOf(last).slice(last.to) + besideRun(items, last.item, 1);
+  // The dash of "3-5" is no sign.
+  const signed = /^\p{Sc}?\d/u.test(words) && /(?:^|[^\p{L}\p{N}])[-\u2010-\u2015\u2212]\p{Sc}?$/u.test(before);
+  if (numbers((signed ? "-" : "") + words) !== numbers(mark.text)) return false;
   if (/^\d/.test(words) && /\d[.,]?$/.test(before)) return false;
   if (/\d$/.test(words) && /^[.,]?\d/.test(after)) return false;
   const letter = /[\p{Script=Latin}\p{Script=Cyrillic}\p{Script=Greek}\d]/u;

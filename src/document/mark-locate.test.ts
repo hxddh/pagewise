@@ -2,11 +2,11 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { PdfRect, TextItemRect } from "../lib/types";
 
-const pdf = vi.hoisted(() => ({ pages: [] as TextItemRect[][], reads: 0 }));
+const pdf = vi.hoisted(() => ({ pages: [] as TextItemRect[][], reads: 0, view: [0, 0, 612, 792] }));
 vi.mock("../lib/pdf", () => ({
   pageTextItems: async (_path: string, page: number) => ((pdf.reads += 1), pdf.pages[page - 1] ?? []),
   getPageGeometry: async () => ({
-    view: [0, 0, 612, 792],
+    view: pdf.view,
     viewportWidth: 612,
     viewportHeight: 792,
     toViewportPoint: (x: number, y: number) => [x, 792 - y],
@@ -107,6 +107,7 @@ const contract = (n = 200) => Array.from({ length: n }, (_, i) => sentence(i + 1
 
 beforeEach(() => {
   store.reset();
+  pdf.view = [0, 0, 612, 792];
   Marks.__resetMarkStoreForTests();
   __resetMarkLocateForTests();
   docCache.clear();
@@ -134,6 +135,21 @@ describe("marks in a new version of the file", () => {
     expect([lost(v2, edited.id), lost(v2, gone.id), lost(v2, kept.id)]).toEqual([true, true, false]);
     expect(now(edited.id)).toMatchObject({ page: edited.page, rects: edited.rects, text: edited.text });
     expect(isOn(now(kept.id), v2.at.get(62))).toBe(true);
+  });
+
+  it("follow their words when the page is cropped anew, though not a word of it moved", async () => {
+    const doc = contract();
+    const v1 = await open(doc);
+    const m = mark(v1, doc[10]!);
+    // A figure's box, with no words to find it by.
+    const box = Marks.addMark(PATH, { page: 1, rects: [{ x: 300, y: 500, width: 80, height: 60 }], text: "", note: "", stamp: v1.stamp, kind: "region" })!;
+    await locateMarks(PATH);
+    pdf.view = [36, 0, 612, 742];
+    const v2 = await open(doc);
+    const was = v2.at.get(11)!;
+    expect(lost(v2, m.id)).toBe(false);
+    expect(isOn(now(m.id), { ...was, rects: was.rects.map((r) => ({ ...r, x: r.x - 36, y: r.y - 50 })) })).toBe(true);
+    expect(lost(v2, box.id)).toBe(true);
   });
 
   it("in columns read line across line, follow the column, and are lost when a line was put between", async () => {
@@ -210,6 +226,42 @@ describe("marks in a new version of the file", () => {
     for (const text of ["The margin for the second period of the term is -50", "The margin for the second period of the term is 5"]) {
       const v = await open(doc.map((s) => (s.id === 41 ? { ...s, text } : s)));
       expect(lost(v, m.id)).toBe(true);
+    }
+  });
+
+  it("an amount that turned negative is not the one marked, and a negative one is found as it is", async () => {
+    const say = (start: string) => ({ id: 41, text: `${start} percent of the purchase price is held back until the audit is done.` });
+    const doc = contract();
+    for (const [was, is, gone] of [["5", "-5", true], ["-5", "5", true], ["-5", "-5", false], ["$5", "-$5", true], ["5", "3-5", false]] as const) {
+      const before = doc.map((s) => (s.id === 41 ? say(was) : s));
+      const m = mark(await open(before), before[40]!);
+      await locateMarks(PATH);
+      const v = await open([...contract(205).slice(200), ...doc.map((s) => (s.id === 41 ? say(is) : s))]);
+      expect([was, is, lost(v, m.id)]).toEqual([was, is, gone]);
+    }
+  });
+
+  it("a sign or a digit put against the words in a run of its own changes them, a footnote's number does not", async () => {
+    const run = (text: string, x: number, y = 700, height = 11) => ({ text, rect: { x, y, width: text.length * EM, height } });
+    const words = { id: 41, text: "5 percent of the purchase price is held back until the year 2020" };
+    const doc = contract().map((s) => (s.id === 41 ? words : s));
+    const end = 100 + words.text.length * EM;
+    const versions: Array<[string, TextItemRect[], boolean]> = [
+      ["sign", [run("-", 95), run(words.text, 100)], true],
+      ["digit", [run("1", 95), run(words.text, 100)], true],
+      ["digits and a point", [run("1", 90), run(".", 95), run(words.text, 100)], true],
+      ["digit after", [run(words.text, 100), run("5", end)], true],
+      ["another column", [run("1", 60), run(words.text, 100)], false],
+      ["footnote", [run(words.text, 100), run("5", end, 704, 6)], false],
+    ];
+    for (const [name, runs, gone] of versions) {
+      const m = mark(await open(doc), words);
+      await locateMarks(PATH);
+      pdf.pages = [[run("Now:", 72, 740), ...runs]];
+      docCache.set({ path: PATH, name: "agreement.pdf", kind: "pdf", totalPages: 1, stamp: name, identity: name, pages: [{ page: 1, text: words.text, source: "native" }] });
+      await Marks.loadMarks(PATH, name, name);
+      await locateMarks(PATH);
+      expect([name, now(m.id).stamp !== name]).toEqual([name, gone]);
     }
   });
 
