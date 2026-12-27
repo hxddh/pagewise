@@ -142,6 +142,7 @@ vi.mock("../hooks/useToast", () => ({
 }));
 vi.mock("../lib/export-annotated", () => ({
   evidenceAnnotations: vi.fn(async () => [{ page: 1 }]),
+  marksLeftOut: vi.fn(() => 0),
   saveAnnotatedPdfWithPath: vi.fn(async () => ({ count: 2, path: "/out/a-annotated.pdf" })),
 }));
 
@@ -369,15 +370,30 @@ describe("useWorkbench export of an unlocked PDF (v31 R-14)", () => {
     await act(async () => {
       await wb.assistant.exports.annotatedPdf();
     });
-    return showToastMock.mock.calls.map((c) => c[0] as string).find((m) => m.startsWith("toast.annotatedExported"));
+    return showToastMock.mock.calls.map((c) => c[0] as string).find((m) => m.startsWith("toast.annotated"));
   }
 
   it("says the copy is not password-protected when the PDF was unlocked", async () => {
-    expect(await exportedToast(true)).toBe("toast.annotatedExportedUnencrypted");
+    expect(await exportedToast(true)).toBe("toast.annotatedExported toast.annotatedUnprotected");
   });
 
   it("says nothing of the kind for an ordinary PDF", async () => {
     expect(await exportedToast(false)).toBe("toast.annotatedExported");
+  });
+
+  it("says how many marks were left out, and not that there was nothing to write when that is all (55.0)", async () => {
+    const { evidenceAnnotations, marksLeftOut } = await import("../lib/export-annotated");
+    vi.mocked(marksLeftOut).mockReturnValueOnce(3);
+    expect(await exportedToast(false)).toBe("toast.annotatedExported toast.annotatedLeftOut");
+    cleanup();
+    showToastMock.mockClear();
+    vi.mocked(marksLeftOut).mockReturnValueOnce(3);
+    vi.mocked(evidenceAnnotations).mockResolvedValueOnce([]);
+    expect(await exportedToast(false)).toBe("toast.annotatedLeftOut");
+    cleanup();
+    showToastMock.mockClear();
+    vi.mocked(evidenceAnnotations).mockResolvedValueOnce([]);
+    expect(await exportedToast(false)).toBe("toast.annotatedNothing");
   });
 });
 

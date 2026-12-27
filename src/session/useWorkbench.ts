@@ -21,7 +21,6 @@ import {
 import { checkRecentPaths, openSampleDocument, pickDocument } from "../lib/allowed-paths";
 import { classifyOpenError, openErrorMessage } from "../lib/open-error";
 import { invokeCmd, notePageDrawn } from "../lib/invoke-cmd";
-import type { AnnotationLabels } from "../lib/export-annotated";
 import { flushChat } from "./flush-chat";
 import type { DocumentScope } from "../lib/document-scope";
 import { documentRuntime, loadDocumentRuntime, sweepChatsWhenIdle, type DocumentRuntime } from "./runtime";
@@ -1146,57 +1145,16 @@ export function useWorkbench(): Workbench {
   const exportAnnotatedPdf = useCallback(async (): Promise<ExportOutcome> => {
     const doc = documentRef.current;
     if (!doc || doc.kind !== "pdf") return "unavailable";
-    const labels: AnnotationLabels = {
-      assistant: "PageWise",
-      reader: t("annotations.reader"),
-      finding: t("annotations.finding"),
-      mark: t("annotations.mark"),
-      foundOnPage: (page) => t("annotations.foundOnPage", { page }),
-      confirmed: t("annotations.confirmed"),
-    };
-    const snapshotStamp = doc.stamp ?? "";
+    const unlocked = () => unlockedPathsRef.current.has(doc.path);
     try {
-      const rt = await loadDocumentRuntime();
-      // Re-resolve any cleared or un-prewarmed finding anchors before filtering `WRITABLE` (41.0).
-      const [, { evidenceAnnotations, saveAnnotatedPdfWithPath }] = await Promise.all([
-        Promise.race([
-          rt.prewarmPlacements(doc.path, rt.getFindings(doc.path)),
-          new Promise((resolve) => setTimeout(resolve, EXPORT_CHECK_WAIT_MS)),
-        ]),
-        import("../lib/export-annotated"),
-      ]);
-      // What a colleague wrote on this copy is marks here before a new copy replaces it, or stays in that copy (52.0).
-      if (!(await rt.evidenceSettled(doc.path))) await rt.restoreEvidence(doc.path);
-      const keepEarlier = !(await rt.evidenceSettled(doc.path));
-      const entries = rt.trustedFindings(doc.path);
-      const annotations = await evidenceAnnotations(doc.path, snapshotStamp, entries, rt.getMarks(doc.path), labels);
-      if (annotations.length === 0) {
-        showToast(t("toast.annotatedNothing"), "error");
-        return "nothing";
-      }
-      const name = doc.name.replace(/\.[^.]+$/, "") + "-annotated.pdf";
-      const written = await saveAnnotatedPdfWithPath(
-        doc.path,
-        annotations,
-        name,
-        t("dialog.pdfFilter"),
-        snapshotStamp,
-        keepEarlier,
-      );
-      if (written === null) return "cancelled";
-      const unencrypted = unlockedPathsRef.current.has(doc.path);
-      showToast(
-        t(unencrypted ? "toast.annotatedExportedUnencrypted" : "toast.annotatedExported", { count: written.count }),
-        "success",
-        revealAction(written.path),
-      );
-      return "saved";
+      const { exportAnnotatedCopy } = await import("./annotated-copy");
+      return await exportAnnotatedCopy(doc, { t, locale, showToast, revealAction, unlocked });
     } catch (e) {
       if (import.meta.env.DEV) console.warn("[export] annotated PDF failed", e);
       showToast(openErrorMessage(e, t) ?? t("toast.exportFailed"), "error");
       return "failed";
     }
-  }, [revealAction, showToast, t]);
+  }, [locale, revealAction, showToast, t]);
 
   // The assistant's `export` tool runs these same exports, save dialog and all (46.0).
   useEffect(

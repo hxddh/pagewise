@@ -102,11 +102,15 @@ export function findingAnnotations(
   return out;
 }
 
+/** A mark whose words this version of the file does not surely have would be written over others. An empty stamp never makes anything stale. */
+const onOtherWords = (m: Mark, stamp: string) => Boolean(stamp && m.stamp && m.stamp !== stamp);
+
+/** How many marks a copy of this version goes without (55.0). */
+export const marksLeftOut = (marks: readonly Mark[], stamp: string): number => marks.filter((m) => onOtherWords(m, stamp)).length;
+
 export function markAnnotations(marks: readonly Mark[], stamp: string, labels: AnnotationLabels): AnnotationOut[] {
   return marks
-    // A mark made on an earlier version of the file is drawn on a page that
-    // may have changed under it. An empty stamp never makes anything stale.
-    .filter((m) => !stamp || !m.stamp || m.stamp === stamp)
+    .filter((m) => !onOtherWords(m, stamp))
     .filter((m) => m.rects.length > 0)
     .map((m) => ({
       kind: m.kind === "region" ? ("square" as const) : ("highlight" as const),
