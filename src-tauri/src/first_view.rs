@@ -254,6 +254,12 @@ pub fn begin(app: &AppHandle, path: PathBuf) {
     if BEGUN.swap(true, Ordering::SeqCst) || OVER.load(Ordering::SeqCst) {
         return;
     }
+    draw_for(app, path, 3);
+}
+
+/// macOS makes a window left as large as the screen a little smaller while it opens: then it is drawn again, `tries`
+/// times in all.
+fn draw_for(app: &AppHandle, path: PathBuf, tries: u8) {
     let handle = app.clone();
     // On the main thread for what only it may ask of a window; after `setup`, so there is one.
     let _ = app.run_on_main_thread(move || {
@@ -266,7 +272,13 @@ pub fn begin(app: &AppHandle, path: PathBuf) {
             };
             let shown_on = handle.clone();
             let _ = handle.run_on_main_thread(move || {
-                if OVER.load(Ordering::SeqCst) || lay_over(&shown_on, &drawing, &pixels).is_none() {
+                if OVER.load(Ordering::SeqCst) {
+                    return;
+                }
+                if lay_over(&shown_on, &drawing, &pixels).is_none() {
+                    if tries > 1 {
+                        draw_for(&shown_on, path, tries - 1);
+                    }
                     return;
                 }
                 crate::note_time("first-view");
