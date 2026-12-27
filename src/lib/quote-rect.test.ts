@@ -24,6 +24,17 @@ it("stays inside the run, and leaves an end that is the run's own where it is", 
   expect(tail.x + tail.width).toBeCloseTo(472);
 });
 
+it("measures Hebrew and Arabic from the right, and keeps the run where both ways are in it", () => {
+  const hebrew = "\u05d4\u05e1\u05e4\u05e7 \u05d9\u05e1\u05e4\u05e7 \u05d0\u05ea \u05d4\u05e1\u05d7\u05d5\u05e8\u05d4 \u05ea\u05d5\u05da 30 \u05d9\u05de\u05d9\u05dd";
+  const head = quotedPart({ ...rect, part: { text: hebrew, from: 0, to: 9 } });
+  expect(head.x + head.width).toBeCloseTo(472);
+  expect(head.width).toBeLessThan(200);
+  const tail = quotedPart({ ...rect, part: { text: hebrew, from: 25, to: hebrew.length } });
+  expect(tail.x).toBeCloseTo(72);
+  const both = `${hebrew} Supplier`;
+  expect(quotedPart({ ...rect, part: { text: both, from: 0, to: 9 } })).toEqual({ x: 72, y: 600, width: 400, height: 12 });
+});
+
 it("reads a turned page's run from the end the reader reads it from", () => {
   const tall: QuoteRect = { x: 72, y: 100, width: 12, height: 400, part: { text, from: 0, to: 12 } };
   const turned = { toViewportPoint: (x: number, y: number) => [y, x] } as unknown as pdf.PageGeometry;

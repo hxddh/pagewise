@@ -232,7 +232,7 @@ describe("marks in a new version of the file", () => {
   it("an amount that turned negative is not the one marked, and a negative one is found as it is", async () => {
     const say = (start: string) => ({ id: 41, text: `${start} percent of the purchase price is held back until the audit is done.` });
     const doc = contract();
-    for (const [was, is, gone] of [["5", "-5", true], ["-5", "5", true], ["-5", "-5", false], ["$5", "-$5", true], ["5", "3-5", false]] as const) {
+    for (const [was, is, gone] of [["5", "-5", true], ["-5", "5", true], ["-5", "-5", false], ["$5", "-$5", true], ["5", "3-5", true], ["3-5", "3-5", false]] as const) {
       const before = doc.map((s) => (s.id === 41 ? say(was) : s));
       const m = mark(await open(before), before[40]!);
       await locateMarks(PATH);
@@ -263,6 +263,52 @@ describe("marks in a new version of the file", () => {
       await locateMarks(PATH);
       expect([name, now(m.id).stamp !== name]).toEqual([name, gone]);
     }
+  });
+
+  it("whatever is changed in the marked words or joined to them, they are not the same", async () => {
+    const words = "eligible for 1.5 million dollars, or 20% of the sale, if notice (in writing) is given before 3/4/2024";
+    const doc = contract().map((x) => (x.id === 41 ? { id: 41, text: words } : x));
+    const kept: string[] = [];
+    for (const [was, is] of [
+      ["1.5", "15"], ["1.5", "1,5"], ["1.5", ".15"], ["1.5", "-1.5"], ["1.5", "$1.5"], ["20%", "20"], ["20%", "~20%"], ["20%", "<20%"], ["3/4/2024", "34/2024"],
+      ["eligible", "ineligible"], ["eligible", "non-eligible"], ["2024", "2024b"], ["2024", "2024.5"], ["2024", "2024%"], ["2024", "2024 000"], ["2024", "2024-2025"],
+    ] as const) {
+      const m = mark(await open(doc), doc[40]!);
+      await locateMarks(PATH);
+      const v = await open([...contract(205).slice(200), ...doc.map((x) => (x.id === 41 ? { id: 41, text: words.replace(was, is) } : x))]);
+      if (!lost(v, m.id)) kept.push(`${was} -> ${is}`);
+    }
+    expect(kept).toEqual([]);
+  });
+
+  it("a mark that began or ended inside a word is found by the rest of that word", async () => {
+    const at = (text: string) => contract().map((x) => (x.id === 41 ? { id: 41, text } : x));
+    for (const [text, now2, gone] of [
+      ["ineligible for payment under the terms of this agreement", "ineligible for payment under the terms of this agreement", false],
+      ["ineligible for payment under the terms of this agreement", "reeligible for payment under the terms of this agreement", true],
+      ["terms\u2014eligible for payment under the terms of this agreement", "clauses\u2014eligible for payment under the terms of this agreement", false],
+    ] as const) {
+      const v1 = await open(at(text));
+      const where = v1.at.get(41)!;
+      const m = Marks.addMark(PATH, { ...where, text: text.slice(text.indexOf("eligible"), -4), note: "", stamp: v1.stamp })!;
+      await locateMarks(PATH);
+      const v2 = await open([...contract(205).slice(200), ...at(now2)]);
+      expect([text, now2, lost(v2, m.id)]).toEqual([text, now2, gone]);
+    }
+  });
+
+  it("are measured anew when the words are set wider in the same places", async () => {
+    const doc = contract();
+    const v1 = await open(doc);
+    const m = mark(v1, doc[10]!);
+    await locateMarks(PATH);
+    const wide = set(doc);
+    pdf.pages = wide.pages.map((page) => page.map((l) => ({ ...l, rect: { ...l.rect, width: l.rect.width * 1.5 } })));
+    docCache.set({ ...docCache.get(PATH)!, stamp: "s-wide", identity: "id-wide" });
+    await Marks.loadMarks(PATH, "id-wide", "s-wide");
+    await locateMarks(PATH);
+    expect(now(m.id).stamp).toBe("s-wide");
+    expect(now(m.id).rects[0]!.width).toBeGreaterThan(v1.at.get(11)!.rects[0]!.width * 1.3);
   });
 
   it("work in Chinese, where a line has no spaces", async () => {
@@ -330,6 +376,18 @@ describe("marks in a new version of the file", () => {
     expect(isOn(now(theirs.id), v2.at.get(11))).toBe(true);
     expect(now(box.id)).toMatchObject({ stamp: v2.stamp, page: 1, rects: [{ x: 60, width: 440, height: 105 }] });
     expect(Math.abs(now(box.id).rects[0]!.y - box.rects[0]!.y - 80)).toBeLessThan(4);
+  });
+
+  it("a box on a figure is unplaced in a new version, as nothing says the figure is the same", async () => {
+    const doc = contract();
+    const v1 = await open(doc);
+    const box = (text: string) => Marks.addMark(PATH, { page: 1, rects: [{ x: 60, y: 60, width: 440, height: 200 }], text, kind: "region", stamp: v1.stamp })!;
+    // With no words, and with one line of them above it.
+    const [bare, titled] = [box(""), box(v1.pages[0]![0]!.text)];
+    const m = mark(v1, doc[10]!);
+    await locateMarks(PATH);
+    const v2 = await open(doc);
+    expect([lost(v2, bare.id), lost(v2, titled.id), lost(v2, m.id)]).toEqual([true, true, false]);
   });
 
   it("a mark on a scan is found once OCR has read its page, and not before", async () => {

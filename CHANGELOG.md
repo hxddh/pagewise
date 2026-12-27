@@ -9,7 +9,7 @@ Each round of work takes a new major number: v23 is 23.0.0. The v22 round was th
 The v55 round: marks, sections and citations are exactly where they belong, the assistant knows what you selected, and long conversations and colour scans open at once.
 
 ### In the right place
-- **Your marks move with their words when a document is saved again.** A mark whose words were changed or cannot be told apart stays where it was as an empty dashed outline, with its note. Before, it sat on whatever sentence was there now.
+- **Your marks move with their words when a document is saved again.** A mark whose words were changed or cannot be told apart stays where it was as an empty dashed outline, with its note; so does a box drawn on a figure, which has no words to go by. Before, it sat on whatever sentence was there now.
 - "PDF with evidence" says how many marks it left out. It could say there was nothing to write.
 - The header, the outline and the suggested question name the section you are reading, not the first one on the page.
 - Following a citation lights the quoted words, not the whole lines. Exported highlights too.

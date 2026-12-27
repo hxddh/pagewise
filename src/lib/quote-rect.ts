@@ -18,10 +18,14 @@ function widthOf(text: string, end: number): number {
   return sum;
 }
 
+const RTL = /[\u0590-\u08ff\ufb1d-\ufdff\ufe70-\ufefc]/;
+
 export function subRectForSlice(rect: PdfRect, start: number, end: number, text: string, geometry?: PageGeometry): PdfRect {
   const total = widthOf(text, text.length);
   const { x, y, width, height } = rect;
-  if (total <= 0 || (start <= 0 && end >= text.length)) return { x, y, width, height };
+  const rtl = RTL.test(text);
+  // Hebrew with words of ours in it reads both ways: where a part of it is, the run's box does not say.
+  if (total <= 0 || (start <= 0 && end >= text.length) || (rtl && /[A-Za-z]/.test(text))) return { x, y, width, height };
   // By width, not by count (51.0): in "10.2 乙方未按第七条", counting put the box two characters to the right.
   const f0 = widthOf(text, Math.max(0, start)) / total;
   const f1 = widthOf(text, end) / total;
@@ -32,6 +36,8 @@ export function subRectForSlice(rect: PdfRect, start: number, end: number, text:
     return { x, y: y + (fromBottom ? f0 : 1 - f1) * height, width, height: Math.min(height, span) };
   }
   const span = Math.max(height * 0.35, (f1 - f0) * width);
+  // Hebrew and Arabic begin at the right.
+  if (rtl) return { x: Math.max(x, x + (1 - f0) * width - span), y, width: Math.min((1 - f0) * width, span), height };
   const left = x + f0 * width;
   return { x: left, y, width: Math.min(x + width - left, span), height };
 }
