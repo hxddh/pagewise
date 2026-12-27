@@ -84,6 +84,44 @@ function foldItems(items: readonly TextItemRect[]): FoldedPage {
   return entry;
 }
 
+/** Characters `[from, to)` of one run's text (NFC). */
+export interface RunRange {
+  item: number;
+  from: number;
+  to: number;
+}
+
+/** Words folded as a quote and a page are before they are compared. */
+export const foldWords = (text: string): string => fold(text.normalize("NFC")).folded;
+
+/** A page's words folded, all its runs as one. */
+export const foldedText = (items: readonly TextItemRect[]): string => foldItems(items).folded;
+
+/** Where `[from, to)` of `foldedText` is, run by run (55.0): the words themselves, not the lines they are on. */
+export function rangesAt(items: readonly TextItemRect[], from: number, to: number): RunRange[] {
+  const { itemAt, offAt } = foldItems(items);
+  const out: RunRange[] = [];
+  for (let c = from; c < to; c += 1) {
+    const [item, at] = [itemAt[c]!, offAt[c]!];
+    const end = at + String.fromCodePoint(items[item]!.text.normalize("NFC").codePointAt(at)!).length;
+    const last = out[out.length - 1];
+    if (last?.item === item) last.to = end;
+    else out.push({ item, from: at, to: end });
+  }
+  return out;
+}
+
+/** The same for words that only the page's layout puts together, as in columns set line by line. */
+export function chainedRanges(items: readonly TextItemRect[], needle: string): RunRange[][] {
+  const page = foldItems(items);
+  return chainLocateAll(items, needle).map((ch) => {
+    const { start, end } = chainSpan(page, ch, needle);
+    return ch.flatMap((run, i) =>
+      rangesAt(items, i === 0 ? start : page.runStart[run]!, i === ch.length - 1 ? end : page.runEnd[run]!),
+    );
+  });
+}
+
 /**
  * An ellipsis at either end of a quote marks where it was cut from its
  * sentence, not words to find (v31 B5): "… be required to reimburse the
@@ -94,7 +132,7 @@ const EDGE_ELISION = /^\s*\[?\s*(?:…|\.{3,}|⋯)\s*\]?\s*|\s*\[?\s*(?:…|\.{3
 const trimEdges = (quote: string | null | undefined) => (quote ?? "").replace(EDGE_ELISION, "");
 
 /** Weighted character count: a CJK ideograph carries a word's weight (v31.3/41.0). */
-function quoteWeight(folded: string): number {
+export function quoteWeight(folded: string): number {
   let n = 0;
   for (const c of folded) n += /[\u3400-\u9fff\uac00-\ud7af\u3040-\u30ff]/.test(c) ? 2 : 1;
   return n;

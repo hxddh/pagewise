@@ -745,11 +745,9 @@ function MarksSection({
 }) {
   const { t } = useI18n();
   const toast = useOptionalToast();
-  // Marks made against a different version of this file. Unlike the page index,
-  // which is discarded when the file changes because it can be recomputed, the
-  // reader's own marks are kept — the rectangles may now point at the wrong
-  // place, but only the reader can judge that, and the snapshot still says what
-  // was marked.
+  // Marks whose words were not surely found in this version of the file (55.0). Unlike the
+  // page index, which is discarded when the file changes because it can be recomputed, the
+  // reader's own marks are kept where they were, and the snapshot still says what was marked.
   const stale = marksAreStale(path, stamp);
   const assistantMarks = marks.filter((m) => m.origin === "assistant").length;
   return (
@@ -795,8 +793,8 @@ function MarksSection({
               <Button
                 variant="ghost"
                 size="sm"
-                className="record-mark-row"
-                title={mark.note || mark.text || t("marks.noText")}
+                className={`record-mark-row${stamp && mark.stamp !== stamp ? " record-mark-unplaced" : ""}`}
+                title={[mark.note, stamp && mark.stamp !== stamp && mark.note ? mark.text : ""].filter(Boolean).join("\n") || mark.text || t("marks.noText")}
                 onClick={() =>
                   onSelectMark ? onSelectMark(mark.page, mark.id) : onJumpToPage(mark.page)
                 }

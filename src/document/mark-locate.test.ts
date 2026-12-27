@@ -1,0 +1,431 @@
+/** Marks in a new version of the file (55.0): on their own words, or said to be lost. */
+import { beforeEach, describe, expect, it, vi } from "vitest";
+import type { PdfRect, TextItemRect } from "../lib/types";
+
+const pdf = vi.hoisted(() => ({ pages: [] as TextItemRect[][], reads: 0 }));
+vi.mock("../lib/pdf", () => ({
+  pageTextItems: async (_path: string, page: number) => ((pdf.reads += 1), pdf.pages[page - 1] ?? []),
+  getPageGeometry: async () => ({
+    view: [0, 0, 612, 792],
+    viewportWidth: 612,
+    viewportHeight: 792,
+    toViewportPoint: (x: number, y: number) => [x, 792 - y],
+    toPdfPoint: (x: number, y: number) => [x, 792 - y],
+  }),
+}));
+
+const ocr = vi.hoisted(() => ({ pages: new Map<number, TextItemRect[]>() }));
+vi.mock("../lib/ocr/ocr-service", async (original) => ({
+  ...(await original<typeof import("../lib/ocr/ocr-service")>()),
+  cachedOcrPage: (_path: string, page: number) => (ocr.pages.has(page) ? { text: "", items: ocr.pages.get(page) } : undefined),
+}));
+
+import { docCache } from "../lib/doc-cache";
+import * as Marks from "../lib/mark-store";
+import { useMemoryStoreBackend } from "../lib/store-testkit";
+import { locateMarks, __resetMarkLocateForTests } from "./mark-locate";
+
+const store = useMemoryStoreBackend();
+const PATH = "/docs/agreement.pdf";
+const [LINES, WIDTH, EM] = [40, 80, 5];
+
+interface Sentence {
+  id: number;
+  text: string;
+}
+interface Placed {
+  page: number;
+  rects: PdfRect[];
+}
+
+/** Sentences set in lines on pages, and where each one is. */
+function set(sentences: readonly Sentence[], cjk = false): { pages: TextItemRect[][]; at: Map<number, Placed> } {
+  const lines: Array<{ text: string; parts: Array<{ id: number; from: number; to: number }> }> = [{ text: "", parts: [] }];
+  const add = (id: number, word: string) => {
+    let line = lines[lines.length - 1]!;
+    const gap = line.text && !cjk ? " " : "";
+    if (line.text.length + gap.length + word.length > (cjk ? 40 : WIDTH)) lines.push((line = { text: "", parts: [] }));
+    const from = line.text ? line.text.length + gap.length : 0;
+    line.text += (line.text ? gap : "") + word;
+    const last = line.parts[line.parts.length - 1];
+    if (last?.id === id) last.to = line.text.length;
+    else line.parts.push({ id, from, to: line.text.length });
+  };
+  for (const s of sentences) for (const word of cjk ? [...s.text] : s.text.split(" ")) add(s.id, word);
+  const pages: TextItemRect[][] = [];
+  const at = new Map<number, Placed>();
+  const em = cjk ? 11 : EM;
+  lines.forEach((line, i) => {
+    const page = Math.floor(i / LINES);
+    const y = 740 - (i % LINES) * 16;
+    (pages[page] ??= []).push({ text: line.text, rect: { x: 72, y, width: line.text.length * em, height: 11 } });
+    for (const { id, from, to } of line.parts) {
+      const rect = { x: 72 + from * em, y: 792 - y - 11, width: (to - from) * em, height: 11 };
+      const known = at.get(id);
+      if (!known) at.set(id, { page: page + 1, rects: [rect] });
+      else if (known.page === page + 1) known.rects.push(rect);
+      else at.set(id, { page: 0, rects: known.rects }); // over a page's end: no mark is on both
+    }
+  });
+  return { pages, at };
+}
+
+let version = 0;
+/** The file as it is now, opened: its marks read and brought to their words. */
+async function open(sentences: readonly Sentence[], cjk = false, name = `v${(version += 1)}`) {
+  const laid = set(sentences, cjk);
+  pdf.pages = laid.pages;
+  docCache.set({
+    path: PATH, name: "agreement.pdf", kind: "pdf", totalPages: laid.pages.length, stamp: `s-${name}`, identity: `id-${name}`,
+    pages: laid.pages.map((p, i) => ({ page: i + 1, text: p.map((l) => l.text).join("\n"), source: "native" as const })),
+  });
+  await Marks.loadMarks(PATH, `id-${name}`, `s-${name}`);
+  await locateMarks(PATH);
+  return { ...laid, stamp: `s-${name}`, name };
+}
+type Opened = Awaited<ReturnType<typeof open>>;
+
+function mark(v: Opened, s: Sentence, note = ""): Marks.Mark {
+  const at = v.at.get(s.id)!;
+  return Marks.addMark(PATH, { ...at, text: s.text, note, stamp: v.stamp })!;
+}
+const now = (id: string) => Marks.getMarks(PATH).find((m) => m.id === id)!;
+const lost = (v: Opened, id: string) => now(id).stamp !== v.stamp;
+/** On this sentence: its page, a rectangle a line, each over the sentence's own part of that line. */
+function isOn(m: Marks.Mark, at: Placed | undefined): boolean {
+  return Boolean(at) && m.page === at!.page && m.rects.length === at!.rects.length &&
+    m.rects.every((r, i) => Math.abs(r.y - at!.rects[i]!.y) < 2 && Math.abs(r.x - at!.rects[i]!.x) < 25 && Math.abs(r.width - at!.rects[i]!.width) < 30);
+}
+
+const WORDS = "the buyer seller shall pay deliver notice within thirty days of any breach under this agreement goods invoice late interest accrues monthly unless waived in writing by either party".split(" ");
+function sentence(id: number): Sentence {
+  let seed = id * 7919 + 13;
+  const next = (n: number) => (seed = (seed * 1103515245 + 12345) & 0x7fffffff) % n;
+  return { id, text: `Clause ${id} ${Array.from({ length: 9 + next(9) }, () => WORDS[next(WORDS.length)]).join(" ")}.` };
+}
+const contract = (n = 200) => Array.from({ length: n }, (_, i) => sentence(i + 1));
+
+beforeEach(() => {
+  store.reset();
+  Marks.__resetMarkStoreForTests();
+  __resetMarkLocateForTests();
+  docCache.clear();
+});
+
+describe("marks in a new version of the file", () => {
+  it("follow their sentence down the page and to another, over the words and not the lines", async () => {
+    const doc = contract();
+    const v1 = await open(doc);
+    const [a, b] = [mark(v1, doc[10]!, "mine"), mark(v1, doc[150]!)];
+    const v2 = await open([...contract(230).slice(200), ...doc]);
+    expect(v2.at.get(doc[150]!.id)!.page).not.toBe(v1.at.get(doc[150]!.id)!.page);
+    for (const m of [a, b]) {
+      expect(lost(v2, m.id)).toBe(false);
+      expect(isOn(now(m.id), v2.at.get(m === a ? 11 : 151))).toBe(true);
+    }
+    expect(now(a.id).note).toBe("mine");
+  });
+
+  it("stay as they are, and are said to be lost, when their sentence was edited or taken out", async () => {
+    const doc = contract();
+    const v1 = await open(doc);
+    const [edited, gone, kept] = [mark(v1, doc[20]!), mark(v1, doc[60]!), mark(v1, doc[61]!)];
+    const v2 = await open(doc.filter((s) => s.id !== 61).map((s) => (s.id === 21 ? { ...s, text: s.text.replace("Clause 21", "Clause 21 always") } : s)));
+    expect([lost(v2, edited.id), lost(v2, gone.id), lost(v2, kept.id)]).toEqual([true, true, false]);
+    expect(now(edited.id)).toMatchObject({ page: edited.page, rects: edited.rects, text: edited.text });
+    expect(isOn(now(kept.id), v2.at.get(62))).toBe(true);
+  });
+
+  it("in columns read line across line, follow the column, and are lost when a line was put between", async () => {
+    const left = ["The buyer shall settle every", "invoice within thirty days of", "the date on which it is sent."];
+    const right = ["Goods remain with the seller", "until they are paid for, and", "the risk passes on delivery."];
+    const show = async (rows: string[][], name: string) => {
+      const items = rows.flatMap((row, i) => row.map((text, c) => ({ text, rect: { x: 72 + c * 250, y: 700 - i * 14, width: text.length * EM, height: 11 } })));
+      pdf.pages = [items];
+      docCache.set({ path: PATH, name: "a.pdf", kind: "pdf", totalPages: 1, stamp: `s-${name}`, identity: `id-${name}`, pages: [{ page: 1, text: items.map((i) => i.text).join("\n"), source: "native" }] });
+      await Marks.loadMarks(PATH, `id-${name}`, `s-${name}`);
+      await locateMarks(PATH);
+    };
+    const rows = left.map((l, i) => [l, right[i]!]);
+    await show(rows, "c1");
+    const m = Marks.addMark(PATH, { page: 1, text: left.join(" "), rects: left.map((l, i) => ({ x: 72, y: 81 + i * 14, width: l.length * EM, height: 11 })), stamp: "s-c1" })!;
+    await show([["A new heading"], ...rows], "c2");
+    expect(now(m.id)).toMatchObject({ stamp: "s-c2" });
+    expect(now(m.id).rects.map((r) => r.y)).toEqual([95, 109, 123]);
+    await show([rows[0]!, ["and pay or dispute each", "in every such case"], rows[1]!, rows[2]!], "c3");
+    expect(now(m.id).stamp).toBe("s-c2");
+  });
+
+  it("tell a repeated sentence from the same one elsewhere, and are lost when it is the one taken out", async () => {
+    const doc = contract();
+    const twice = "The Supplier shall notify the Customer in writing without undue delay.";
+    doc[30] = { id: 31, text: twice };
+    doc[90] = { id: 91, text: twice };
+    const v1 = await open(doc);
+    const [first, second] = [mark(v1, doc[30]!), mark(v1, doc[90]!)];
+    await locateMarks(PATH);
+    const v2 = await open([sentence(500), ...doc]);
+    expect(isOn(now(first.id), v2.at.get(31))).toBe(true);
+    expect(isOn(now(second.id), v2.at.get(91))).toBe(true);
+    const v3 = await open(doc.filter((s) => s.id !== 31));
+    expect(lost(v3, first.id)).toBe(true);
+    expect(isOn(now(second.id), v3.at.get(91))).toBe(true);
+  });
+
+  it("do not guess between repeated sentences when nothing was kept of where they stood", async () => {
+    const doc = contract();
+    doc[30] = { id: 31, text: "The Supplier shall notify the Customer in writing without undue delay." };
+    doc[90] = { ...doc[30]!, id: 91 };
+    const v1 = await open(doc);
+    const m = mark(v1, doc[30]!);
+    const v2 = await open([sentence(500), sentence(501), ...doc]);
+    expect(lost(v2, m.id)).toBe(true);
+    expect(now(m.id).rects).toEqual(m.rects);
+  });
+
+  it("a word or two moves only with what stood around it, never to the word elsewhere", async () => {
+    const doc = contract();
+    const v1 = await open(doc);
+    const at = v1.at.get(41)!;
+    const add = (text: string, from: number) =>
+      Marks.addMark(PATH, { page: at.page, rects: [{ ...at.rects[0]!, x: at.rects[0]!.x + from * EM, width: text.length * EM }], text, stamp: v1.stamp })!;
+    const first = add("Clause 41", 0);
+    await locateMarks(PATH);
+    const unread = add("Clause 4", 0);
+    const v2 = await open([sentence(500), ...doc]);
+    expect(lost(v2, first.id)).toBe(false);
+    expect(now(first.id).rects[0]!.y).toBeCloseTo(v2.at.get(41)!.rects[0]!.y, 0);
+    expect(lost(v2, unread.id)).toBe(true);
+    const v3 = await open(doc.filter((s) => s.id !== 41));
+    expect(lost(v3, first.id)).toBe(true);
+  });
+
+  it("a number is not found in a longer one, nor without its sign", async () => {
+    const doc = contract();
+    doc[40] = { id: 41, text: "The margin for the second period of the term is -5" };
+    doc[41] = { id: 42, text: "and nothing else applies to it." };
+    const v1 = await open(doc);
+    const m = mark(v1, doc[40]!);
+    await locateMarks(PATH);
+    for (const text of ["The margin for the second period of the term is -50", "The margin for the second period of the term is 5"]) {
+      const v = await open(doc.map((s) => (s.id === 41 ? { ...s, text } : s)));
+      expect(lost(v, m.id)).toBe(true);
+    }
+  });
+
+  it("work in Chinese, where a line has no spaces", async () => {
+    const zh = Array.from({ length: 120 }, (_, i) => ({ id: i + 1, text: `第${i + 1}条乙方应当在收到通知后${(i * 7) % 60}日内向甲方支付相应的款项并承担由此产生的全部费用。` }));
+    const v1 = await open(zh, true);
+    const m = mark(v1, zh[50]!);
+    const v2 = await open([{ id: 900, text: "本协议由双方于二〇二六年签订并自签字之日起生效。" }, ...zh], true);
+    expect(isOn({ ...now(m.id), rects: now(m.id).rects }, v2.at.get(51))).toBe(true);
+    const v3 = await open(zh.map((s) => (s.id === 51 ? { ...s, text: s.text.replace("支付", "退还") } : s)), true);
+    expect(lost(v3, m.id)).toBe(true);
+  });
+
+  it("go back exactly where they were with the version they were drawn on, unplaced ones too", async () => {
+    const doc = contract();
+    const v1 = await open(doc, false, "one");
+    const [a, b] = [mark(v1, doc[10]!), mark(v1, doc[190]!)];
+    const box = Marks.addMark(PATH, { page: 2, rects: [{ x: 100, y: 100, width: 200, height: 150 }], text: "", kind: "region", stamp: v1.stamp })!;
+    // The second loses its page as well as its words.
+    const v2 = await open([sentence(500), ...doc.slice(0, 60)]);
+    expect([lost(v2, a.id), lost(v2, b.id), lost(v2, box.id)]).toEqual([false, true, true]);
+    expect(now(b.id).page).toBe(v2.pages.length);
+    await Marks.flushMarks();
+    Marks.__resetMarkStoreForTests();
+    const back = await open(doc, false, "one");
+    for (const m of [a, b, box]) expect(now(m.id)).toMatchObject({ page: m.page, rects: m.rects, stamp: back.stamp, identity: "id-one" });
+  });
+
+  it("are where they were on a copy of the older version kept under another name", async () => {
+    const doc = contract();
+    const v1 = await open(doc, false, "kept");
+    const m = mark(v1, doc[10]!, "mine");
+    const v2 = await open([sentence(500), ...doc]);
+    await Marks.flushMarks();
+    const copied = await Marks.loadMarks("/docs/agreement-v1.pdf", "id-kept", "s-copy");
+    expect(copied).toMatchObject([{ note: "mine", page: m.page, rects: m.rects, stamp: "s-copy" }]);
+    expect(now(m.id).stamp).toBe(v2.stamp);
+  });
+
+  it("Undo after a move takes back the edit, not the move", async () => {
+    const doc = contract();
+    const v1 = await open(doc);
+    const [a, b] = [mark(v1, doc[10]!), mark(v1, doc[20]!)];
+    Marks.removeMark(PATH, b.id);
+    const v2 = await open([sentence(500), sentence(501), ...doc]);
+    Marks.setMarkNote(PATH, a.id, "said later");
+    expect(Marks.undoMarkChange(PATH)).toBe(true);
+    expect(now(a.id)).toMatchObject({ note: "", stamp: v2.stamp });
+    expect(isOn(now(a.id), v2.at.get(11))).toBe(true);
+    // The one deleted before the change comes back, and is looked for then.
+    expect(Marks.undoMarkChange(PATH)).toBe(true);
+    await locateMarks(PATH);
+    expect(isOn(now(b.id), v2.at.get(21))).toBe(true);
+  });
+
+  it("the assistant's marks move too, and a box follows the words that fill it", async () => {
+    const doc = contract();
+    const v1 = await open(doc);
+    const at = v1.at.get(11)!;
+    // `show` marks whole lines.
+    const theirs = Marks.addMark(PATH, { page: at.page, rects: at.rects.map((r) => ({ ...r, x: 72, width: 400 })), text: doc[10]!.text, origin: "assistant", stamp: v1.stamp })!;
+    const line = v1.pages[0]!.slice(20, 26);
+    const box = Marks.addMark(PATH, { page: 1, rects: [{ x: 60, y: 792 - line[0]!.rect.y - 17, width: 440, height: 105 }], text: line.map((l) => l.text).join("\n"), kind: "region", stamp: v1.stamp })!;
+    const v2 = await open([{ id: 900, text: Array.from({ length: 5 }, () => "x".repeat(80)).join(" ") }, ...doc]);
+    // Lines break differently after an insertion that is no whole number of them; this one is.
+    expect(isOn(now(theirs.id), v2.at.get(11))).toBe(true);
+    expect(now(box.id)).toMatchObject({ stamp: v2.stamp, page: 1, rects: [{ x: 60, width: 440, height: 105 }] });
+    expect(Math.abs(now(box.id).rects[0]!.y - box.rects[0]!.y - 80)).toBeLessThan(4);
+  });
+
+  it("a mark on a scan is found once OCR has read its page, and not before", async () => {
+    const doc = contract();
+    const v1 = await open(doc);
+    const m = mark(v1, doc[100]!);
+    await locateMarks(PATH);
+    const laid = set([sentence(500), ...doc]);
+    pdf.pages = [];
+    const scan = (read: number) =>
+      docCache.set({
+        path: PATH, name: "a.pdf", kind: "pdf", totalPages: laid.pages.length, stamp: "s-scan", identity: "id-scan",
+        pages: laid.pages.map((p, i) => ({ page: i + 1, text: i < read ? p.map((l) => l.text).join("\n") : "", source: "ocr" as const })),
+      });
+    const target = laid.at.get(101)!;
+    expect(target.page).toBeGreaterThan(1);
+    ocr.pages.clear();
+    scan(0);
+    await Marks.loadMarks(PATH, "id-scan", "s-scan");
+    await locateMarks(PATH);
+    for (let page = 1; page <= target.page; page += 1) {
+      expect(now(m.id)).toMatchObject({ stamp: v1.stamp, rects: m.rects });
+      ocr.pages.set(page, laid.pages[page - 1]!);
+      scan(page);
+      await locateMarks(PATH);
+    }
+    expect(now(m.id).stamp).toBe("s-scan");
+    expect(isOn(now(m.id), target)).toBe(true);
+    ocr.pages.clear();
+  });
+
+  it("a mark with a paragraph's words finds them; what cannot be read beside a mark does not cost it", async () => {
+    const doc = contract();
+    const v1 = await open(doc);
+    const m = mark(v1, doc[10]!);
+    await Marks.flushMarks();
+    const file = JSON.parse(await store.read("marks.json") as string);
+    file.marks.docs[0].marks[0].places = [{ page: "two" }];
+    file.marks.docs[0].marks[0].around = 7;
+    expect(Marks.sanitizeStoredMarks(file.marks)[0]!.marks[0]).toMatchObject({ id: m.id, rects: m.rects });
+    expect(Marks.sanitizeStoredMarks(file.marks)[0]!.marks[0]!.places).toBeUndefined();
+    expect(Marks.MAX_MARK_TEXT).toBeGreaterThanOrEqual(2_000);
+  });
+
+  it("500 marks in 300 pages are found in a moment, each page read once", async () => {
+    const doc = contract(10_000);
+    const v1 = await open(doc);
+    expect(v1.pages.length).toBeGreaterThan(280);
+    const some = doc.filter((s, i) => i % 19 === 0 && v1.at.get(s.id)!.page > 0).slice(0, 500);
+    Marks.addMarks(PATH, some.map((s) => ({ ...v1.at.get(s.id)!, text: s.text, stamp: v1.stamp })));
+    await locateMarks(PATH);
+    pdf.reads = 0;
+    const from = performance.now();
+    const v2 = await open([sentence(10_001), ...doc]);
+    const took = performance.now() - from;
+    expect(pdf.reads).toBeLessThanOrEqual(2 * v2.pages.length);
+    expect(Marks.getMarks(PATH).filter((m) => m.stamp === v2.stamp).length).toBeGreaterThan(480);
+    if (import.meta.env.MARKS_SAY) console.log(`${Math.round(took)} ms`);
+    expect(took).toBeLessThan(5_000);
+  });
+});
+
+/** A deterministic walk of random edits: a mark ends on its own sentence, or is said to be lost. */
+function rng(seed: number) {
+  return () => {
+    seed = (seed + 0x6d2b79f5) | 0;
+    let t = Math.imul(seed ^ (seed >>> 15), 1 | seed);
+    t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+  };
+}
+
+it("whatever is edited, a mark is on its own sentence or lost", async () => {
+  const runs = Number(import.meta.env.MARKS_FUZZ ?? 12);
+  const first = Number(import.meta.env.MARKS_SEED ?? 1);
+  let [on, off, away] = [0, 0, 0];
+  for (let seed = first; seed < first + runs; seed += 1) {
+    store.reset();
+    Marks.__resetMarkStoreForTests();
+    __resetMarkLocateForTests();
+    docCache.clear();
+    const r = rng(seed * 7919);
+    const pick = (n: number) => Math.floor(r() * n);
+    const cjk = seed % 4 === 0;
+    let id = 0;
+    const phrases = ["Not used.", "See Schedule 2.", "The parties agree as follows.", "The Supplier shall notify the Customer in writing without undue delay."];
+    const fresh = (): Sentence => {
+      id += 1;
+      if (cjk) return { id, text: pick(5) === 0 ? "双方应当遵守。" : `第${pick(90)}条甲方应在${pick(30)}日内${["支付", "退还", "通知"][pick(3)]}乙方并提供${["发票", "清单", "证明"][pick(3)]}。` };
+      return { id, text: pick(4) === 0 ? phrases[pick(phrases.length)]! : sentence(pick(3_000)).text };
+    };
+    let doc = Array.from({ length: 150 }, fresh);
+    let v = await open(doc, cjk);
+    const owner = new Map<string, Sentence>();
+    /** The document each mark was last on its words in. */
+    const seenIn = new Map<string, Sentence[]>();
+    for (let round = 0; round < 6; round += 1) {
+      for (let k = 0; k < 12; k += 1) {
+        const s = doc[pick(doc.length)]!;
+        if (v.at.get(s.id)!.page > 0) {
+          const m = mark(v, s);
+          owner.set(m.id, s);
+          seenIn.set(m.id, doc);
+        }
+      }
+      // Sometimes the file is written again before what stands around the marks was kept.
+      if (pick(3) > 0) await locateMarks(PATH);
+      const blind = Marks.getMarks(PATH).filter((m) => !m.around).map((m) => m.id);
+      doc = [...doc];
+      for (let k = 0; k < 1 + pick(12); k += 1) {
+        const at = pick(doc.length);
+        const kind = pick(6);
+        if (kind === 0) doc.splice(at, 1 + pick(8));
+        else if (kind === 1) doc.splice(at, 0, ...Array.from({ length: 1 + pick(20) }, fresh));
+        else if (kind === 2) doc.splice(pick(doc.length), 0, ...doc.splice(at, 1 + pick(4)));
+        else if (kind === 3) doc[at] = { ...doc[at]!, text: doc[at]!.text.replace(/\d+/, (n) => `${n}${pick(9)}`) };
+        else if (kind === 4) doc[at] = { ...doc[at]!, text: cjk ? `${doc[at]!.text.slice(0, 2)}均${doc[at]!.text.slice(2)}` : doc[at]!.text.replace(" ", " not ") };
+        else doc.splice(at, 0, { ...doc[pick(doc.length)]!, id: (id += 1) });
+        if (doc.length < 40) doc.push(...Array.from({ length: 60 }, fresh));
+      }
+      v = await open(doc, cjk);
+      const byId = new Map(doc.map((s) => [s.id, s]));
+      for (const m of Marks.getMarks(PATH)) {
+        const mine = owner.get(m.id)!;
+        if (m.stamp !== v.stamp) {
+          if (byId.get(mine.id)?.text === mine.text && v.at.get(mine.id)!.page > 0) off += 1;
+          expect(m.text).toBe(mine.text);
+          continue;
+        }
+        const own = byId.get(mine.id)?.text === mine.text && isOn(m, v.at.get(mine.id));
+        const before = seenIn.get(m.id)!;
+        seenIn.set(m.id, doc);
+        if (own) on += 1;
+        else {
+          // With nothing kept of where it stood, the same words in the one place that has them are all there is to go by.
+          const same = doc.find((s) => s.text.includes(mine.text) && v.at.get(s.id)!.rects.length === m.rects.length && v.at.get(s.id)!.page === m.page && Math.abs(v.at.get(s.id)!.rects[0]!.y - m.rects[0]!.y) < 2);
+          // So is a sentence that was there once and is there once: taken out here and put in there, it moved.
+          const once = [before, doc].every((d) => d.filter((s) => s.text === mine.text).length === 1);
+          // And a copy between the neighbours the sentence had: nothing on the page tells them apart.
+          const beside = (d: Sentence[], s: Sentence) => [-1, 1].map((k) => d[d.findIndex((o) => o.id === s.id) + k]?.text ?? "").join("|");
+          const between = Boolean(same) && beside(doc, same!) === beside(before, mine);
+          expect({ seed, round, same, unknown: once || between || blind.includes(m.id), text: mine.text }).toMatchObject({ same: { text: mine.text }, unknown: true });
+          owner.set(m.id, same!);
+          away += 1;
+        }
+      }
+    }
+  }
+  if (import.meta.env.MARKS_SAY) console.log({ on, off, away });
+  expect(on).toBeGreaterThan(off * 2);
+}, 600_000);

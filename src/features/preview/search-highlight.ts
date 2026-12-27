@@ -135,7 +135,7 @@ function widthOf(text: string, end: number): number {
   return sum;
 }
 
-function subRectForSlice(
+export function subRectForSlice(
   rect: { x: number; y: number; width: number; height: number },
   start: number,
   end: number,
