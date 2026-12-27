@@ -188,6 +188,22 @@ const chipLevels = await p.$$eval("button.cite", (els) => [
  */
 const tally = await p.$eval(".message.assistant .citation-tally", (el) => el.title);
 const tallyTotal = (tally.match(/\d+/g) ?? []).reduce((n, d) => n + Number(d), 0);
+/* A doubtful citation's "?" stands after its number, not over it (55.0): the larger click area had taken its box. */
+const doubtful = await p.$$eval("button.cite.cite-level-check", (els) =>
+  els.map((el) => {
+    const mark = getComputedStyle(el, "::after");
+    return { content: mark.content, position: mark.position };
+  }),
+);
+/* No line of text that is cut to its box's width is cut at its foot too (55.0): a button's line height of 1 takes the tails off g and y. */
+const cutTails = () =>
+  [...document.querySelectorAll("body *")]
+    .filter((el) => {
+      const s = getComputedStyle(el);
+      return s.whiteSpace === "nowrap" && s.overflowY === "hidden" && el.clientWidth > 1 && el.textContent.trim() && el.scrollHeight > el.clientHeight + 1 && el.children.length === 0;
+    })
+    .map((el) => `${el.className}: ${el.textContent.slice(0, 40)}`);
+const tails = await p.evaluate(cutTails);
 const chips = await p.$$eval(".message.assistant button.cite", (els) => els.length);
 
 /*
@@ -405,6 +421,8 @@ const results = {
   "settings: no catch-all Advanced row": advancedRows === 0,
   "settings: the connection row names its address and key state": /harness\.invalid\/v1 · Key saved/.test(connectionHint ?? ""),
   "citations in at most three levels": chipLevels.filter((l) => l !== "cite-level-none").length <= 3,
+  "a doubtful citation's ? stands after its number": doubtful.length > 0 && doubtful.every((d) => d.content === '"?"' && d.position === "static"),
+  "no name or line cut to one row loses the tails of its letters": tails.length === 0,
   "the line counts 3 sentences, not 4 citations": tallyTotal === 3 && chips === 4,
   "panel closed: the page is centred, capped at 920, the margin column beside it": Math.abs(pageClosed.leftGap - pageClosed.rightGap) <= 2 && pageClosed.width <= 920 && pageClosed.rightGap >= 240,
   "panel open: the page is centred between equal margins": pageOpen.width > 0 && Math.abs(pageOpen.leftGap - pageOpen.rightGap) <= 2,
@@ -417,7 +435,7 @@ const results = {
 };
 console.log(
   JSON.stringify(
-    { runtimeErrors, headerFitsMinWidth, footerButtons, footerFaults, menuExports, menuRows, menuFaults, menuCommands, paletteCommands, menuNotInPalette, zoomReadout, paletteExports, dialogChoices, settingsRows, assistantGroup, chipLevels, tally, tallyTotal, chips, pageClosed, pageOpen, clipped, reading, longDocument: longDocument.measured, secretPanels: secretPanels.measured },
+    { runtimeErrors, headerFitsMinWidth, footerButtons, footerFaults, menuExports, menuRows, menuFaults, menuCommands, paletteCommands, menuNotInPalette, zoomReadout, paletteExports, dialogChoices, settingsRows, assistantGroup, chipLevels, doubtful, tails, tally, tallyTotal, chips, pageClosed, pageOpen, clipped, reading, longDocument: longDocument.measured, secretPanels: secretPanels.measured },
     null,
     2,
   ),

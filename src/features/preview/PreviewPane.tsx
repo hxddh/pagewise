@@ -658,16 +658,17 @@ function PreviewPaneInner({
     const onKey = (e: KeyboardEvent) => {
       if (e.defaultPrevented || e.metaKey || e.ctrlKey || e.altKey || e.key.toLowerCase() !== "n") return;
       if (isTypingTarget(e.target) || isOverlayOpen()) return;
-      const id = lastMarkRef.current;
-      if (!id || !getMarks(doc.path).some((m) => m.id === id)) return;
+      const mark = getMarks(doc.path).find((m) => m.id === lastMarkRef.current);
+      if (!mark) return;
       lastMarkRef.current = null;
       e.preventDefault();
-      onSelectMark?.(id);
+      // Scrolled away since: its page first, or the note opens where the reader is not (55.0).
+      if (mark.page !== page) jumpWithHistory(mark.page);
+      onSelectMark?.(mark.id);
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [doc.path, onSelectMark]);
-
+  }, [doc.path, page, jumpWithHistory, onSelectMark]);
 
   const askAboutSelection = useCallback(
     (target: AskSelection | null = askSel) => {

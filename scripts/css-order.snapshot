@@ -92,8 +92,8 @@ body
 .page-ref-link
 .page-ref-link:hover
 .cite
-.cite::after
-td > .cite:first-child::after
+.cite::before
+td > .cite:first-child::before
 .cite:hover
 .cite-tail
 .cite-pending
@@ -211,6 +211,7 @@ td > .cite:first-child::after
 .preview-with-thumbs
 .preview-filename-btn
 .preview-filename-text
+.preview-filename-btn > svg
 .preview-toolbar-center
 .thumb-sidebar
 .preview-with-thumbs[data-narrow] > .thumb-sidebar
@@ -236,6 +237,7 @@ td > .cite:first-child::after
 .hit-snippet
 .doc-search-input::-webkit-search-cancel-button
 .hit-term
+:root[data-theme="dark"] .hit-term
 # 08-recents-toasts.css
 .loading-overlay
 .loading-card

@@ -376,6 +376,47 @@ describe("CSS hygiene", () => {
     }
   });
 
+  it("keeps red text and a matched word readable on the grounds they stand on (55.0)", () => {
+    // Both were measured under 4.5:1 in the dark theme: red on a raised surface under the
+    // pointer, and the row chosen in the search under its yellow.
+    const tokens = readFileSync(join(ROOT, "src/styles/tokens.css"), "utf8");
+    const chrome = readFileSync(join(ROOT, "src/styles/app/07-preview-chrome.css"), "utf8");
+    const hex = (v) => [1, 3, 5].map((i) => parseInt(v.slice(i, i + 2), 16));
+    const over = (top, a, under) => top.map((c, i) => c * a + under[i] * (1 - a));
+    const luminance = (rgb) => {
+      const [r, g, b] = rgb.map((c) => c / 255).map((c) => (c <= 0.03928 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4));
+      return 0.2126 * r + 0.7152 * g + 0.0722 * b;
+    };
+    const ratio = (a, b) => (Math.max(luminance(a), luminance(b)) + 0.05) / (Math.min(luminance(a), luminance(b)) + 0.05);
+    const mix = (selector) => Number(new RegExp(`(?:^|\\n)${selector.replace(/[.[\]]/g, "\\$&")} \\{[^}]*--mark-highlight\\) (\\d+)%`).exec(chrome)?.[1]) / 100;
+    for (const [selector, hit] of [[":root", ':root[data-theme="dark"] .hit-term'], ['[data-theme="light"]', ".hit-term"]]) {
+      const start = tokens.indexOf(`${selector} {`);
+      const body = tokens.slice(start, tokens.indexOf("\n}", start));
+      const token = (name) => new RegExp(`${name}:\\s*([^;]+);`).exec(body)?.[1];
+      const wash = (name) => /rgba\((\d+), (\d+), (\d+), ([\d.]+)\)/.exec(token(name)).slice(1).map(Number);
+      const raised = hex(token("--bg-elevated"));
+      const ground = (name) => over(wash(name).slice(0, 3), wash(name)[3], raised);
+      expect(ratio(hex(token("--danger")), ground("--bg-hover")), `${selector} --danger`).toBeGreaterThanOrEqual(4.5);
+      expect(ratio(hex(token("--text")), over(hex("#ffd54a"), mix(hit), ground("--bg-selected"))), hit).toBeGreaterThanOrEqual(4.5);
+    }
+  });
+
+  it("gives each pseudo-element of a citation chip one job (55.0)", () => {
+    // The click area took `::after` in 54, and the "?" of a doubtful chip, which is there too, was drawn over its number.
+    const css = withoutComments(readFileSync(join(ROOT, "src/styles/app/04-chat.css"), "utf8"));
+    const rules = [...css.matchAll(/([^{}]*\.cite[\w.:-]*)::(before|after)\s*\{([^}]*)\}/g)];
+    const areas = rules.filter((m) => /inset:|\bleft:/.test(m[3])).map((m) => m[2]);
+    const words = rules.filter((m) => /content: "[^"]+"/.test(m[3])).map((m) => m[2]);
+    expect(areas.length).toBeGreaterThan(0);
+    expect(words.length).toBeGreaterThan(0);
+    expect(areas.filter((p) => words.includes(p))).toEqual([]);
+  });
+
+  it("never lets a long file name take the width of the arrow beside it (55.0)", () => {
+    const css = withoutComments(readFileSync(join(ROOT, "src/styles/app/07-preview-chrome.css"), "utf8"));
+    expect(css).toMatch(/\.preview-filename-btn > svg \{\s*flex-shrink: 0;/);
+  });
+
   it("keeps the in-document search panel from stretching over the document", () => {
     // Both of these shipped, and nothing in the suite could have caught them:
     // the DOM was correct throughout. Search found its matches and built the

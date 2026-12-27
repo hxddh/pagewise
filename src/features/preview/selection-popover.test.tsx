@@ -122,6 +122,21 @@ describe("the selection popover: Ask and Mark (v32)", () => {
     expect(onSelectMark).toHaveBeenCalledTimes(1);
   });
 
+  it("N goes back to a mark scrolled away from before it opens the note (55.0)", async () => {
+    const calls: unknown[] = [];
+    const pane = (page: number) => (
+      <PreviewPane doc={PDF} page={page} onPageChange={(p) => calls.push(p)} onAskAboutSelection={() => {}} onSelectMark={(id) => calls.push(id)} />
+    );
+    const view = render(pane(1));
+    fireEvent.click(view.getByText("marks.markSelection"));
+    await waitFor(() => expect(marks.add).toHaveBeenCalledTimes(1));
+    await new Promise((r) => setTimeout(r, 0));
+    selection.current = null;
+    view.rerender(pane(3));
+    act(() => void window.dispatchEvent(new KeyboardEvent("keydown", { key: "n" })));
+    expect(calls).toEqual([1, "m1"]);
+  });
+
   it("says where the note went, on the Mark button", () => {
     const { view } = mount(PDF);
     const mark = view.getByText("marks.markSelection");
