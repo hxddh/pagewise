@@ -154,6 +154,8 @@ export function useWorkbench(): Workbench {
   // Temporary override (`remember: false`, e.g. `/` or "Show in chat"): cleared on document switch (40.0).
   const [agentOpenTransient, setAgentOpenTransient] = useState<boolean | null>(null);
   const [hasConversation, setHasConversation] = useState(false);
+  const hasConversationRef = useRef(false);
+  hasConversationRef.current = hasConversation;
   const agentOpen = agentOpenTransient ?? agentOpenSaved ?? hasConversation;
   const setAgentOpen = useCallback((open: boolean, remember = true) => {
     if (remember) {
@@ -384,11 +386,14 @@ export function useWorkbench(): Workbench {
 
   const recordProgress = useCallback(
     async (path: string, page: number, totalPages: number, lastTop?: number) => {
+      const talked = hasConversationRef.current;
+      const identity = documentRef.current?.path === path ? documentRef.current.identity : undefined;
       try {
-        const rt = await loadDocumentRuntime();
+        const [rt, { loadZoom }] = await Promise.all([loadDocumentRuntime(), import("../features/preview/usePdfViewer")]);
         const rated = rt.trustedFindings(path);
         const updated = await updateRecentProgress(path, {
           lastPage: Math.max(1, Math.round(page)),
+          opens: { zoom: loadZoom(identity, path), talked },
           ...(lastTop === undefined ? {} : { lastTop }),
           ...(totalPages > 0 ? { totalPages } : {}),
           findingCount: rated.length,
@@ -409,7 +414,7 @@ export function useWorkbench(): Workbench {
       void recordProgress(doc.path, previewPage, doc.totalPages);
     }, 800);
     return () => window.clearTimeout(timer);
-  }, [previewPage, phase, recordProgress]);
+  }, [previewPage, phase, hasConversation, recordProgress]);
 
   const readTo = useCallback(
     (place: ReaderPlace) => {
