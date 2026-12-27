@@ -48,25 +48,15 @@ async function once(name, file, { full = false, off = false } = {}) {
   if (existsSync(join(data, "plog.json"))) copyFileSync(join(data, "plog.json"), `${dir}/plog.json`);
   return row;
 }
-await once("0-first", pdf, { full: true });
-console.log("noted", read(note));
-await once("1-again", pdf, { full: true });
-const zoomed = resolve("zoomed.pdf");
-const talked = resolve("talked.pdf");
-copyFileSync(long, zoomed);
-writeFileSync(talked, Buffer.concat([readFileSync(pdf), Buffer.from("\n% talked\n")]));
-await once("2-zoomed-new", zoomed, { full: true });
-await once("3-zoomed", zoomed, { full: true });
-await once("4-talked-new", talked, { full: true });
-const chats = join(data, "pagewise-v3-chats.json");
-const kept = existsSync(chats) ? JSON.parse(read(chats)) : {};
-console.log("chats", Object.keys(kept), "recent", read(join(data, "recent.json")));
-const path = JSON.parse(read(join(data, "recent.json"))).files.find((f) => f.path.endsWith("talked.pdf")).path;
-kept[path] = [{ id: "u", role: "user", parts: [{ type: "text", text: "Hello?" }] }, { id: "a", role: "assistant", parts: [{ type: "text", text: "The answer." }] }];
-writeFileSync(chats, JSON.stringify(kept));
-await once("5-talked", talked, { full: true });
-console.log("noted", read(note), "recent", read(join(data, "recent.json")));
-await once("6-talked", talked, { full: true });
-await once("7-plain-after", pdf, { full: true });
-await once("8-zoomed-after", zoomed, { full: true });
-console.log("noted", read(note));
+const steps = (name) => {
+  const l = read(`shots/${name}/times.txt`).split("\n").filter(Boolean).map((x) => [x.slice(0, x.lastIndexOf(" ")), Number(x.slice(x.lastIndexOf(" ") + 1))]).sort((a, b) => a[1] - b[1]);
+  console.log("STEPS", name, l.map(([n, t]) => `${n} ${t - l[0][1]}`).join(" | "));
+};
+for (const round of [1, 2, 3]) {
+  // As on a machine that never had the app: its data gone, the web view's too.
+  for (const d of [data, join(homedir(), "Library/WebKit", process.argv[4]), join(homedir(), "Library/Caches", process.argv[4])]) rmSync(d, { recursive: true, force: true });
+  for (const name of ["first", "second", "third"]) {
+    await once(`${round}-${name}`, round === 2 ? long : pdf, { full: true });
+    steps(`${round}-${name}`);
+  }
+}

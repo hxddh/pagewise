@@ -11,7 +11,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [macos-latest, windows-latest]
+        os: [macos-latest]
     runs-on: ${{ matrix.os }}
     defaults:
       run:
@@ -38,6 +38,7 @@ jobs:
         if: runner.os == 'macOS'
         run: |
           sw_vers; sysctl -n hw.ncpu hw.memsize machdep.cpu.brand_string
+          defaults write -g AppleShowScrollBars -string WhenScrolling
           sleep 20; uptime
           cp -R src-tauri/target/release/bundle/macos/PageWise.app /Applications/
           node scripts/probe-start.mjs /Applications/PageWise.app 5 "$(node -p "require('./src-tauri/tauri.conf.json').identifier")"

@@ -37,7 +37,7 @@ const PAGE_GAP: f64 = 16.0;
 const MAX_PAGE_WIDTH: f64 = 920.0;
 const SIDE_PADDING: f64 = 24.0;
 /// Later than this the web view has its own.
-const DRAW_WITHIN: Duration = Duration::from_secs(3);
+const DRAW_WITHIN: Duration = Duration::from_secs(15);
 const GONE_AFTER: Duration = Duration::from_secs(10);
 
 const SANDBOX: &str = r#"(version 1)
@@ -257,13 +257,18 @@ pub fn begin(app: &AppHandle, path: PathBuf) {
     let handle = app.clone();
     // On the main thread for what only it may ask of a window; after `setup`, so there is one.
     let _ = app.run_on_main_thread(move || {
+        crate::note_time("p:begin");
         let Some(drawing) = drawing_for(&handle, &path) else {
+            crate::note_time("p:nothing");
             return;
         };
         std::thread::spawn(move || {
+            crate::note_time("p:drawing");
             let Some(pixels) = draw_apart(&drawing, &path) else {
+                crate::note_time("p:failed");
                 return;
             };
+            crate::note_time("p:drawn");
             let shown_on = handle.clone();
             let _ = handle.run_on_main_thread(move || {
                 if OVER.load(Ordering::SeqCst) || lay_over(&shown_on, &drawing, &pixels).is_none() {
@@ -337,7 +342,7 @@ fn draw_apart(drawing: &Drawing, path: &Path) -> Option<Vec<u8>> {
         .arg(path)
         .stdin(Stdio::null())
         .stdout(Stdio::piped())
-        .stderr(Stdio::null())
+        .stderr(std::fs::OpenOptions::new().append(true).create(true).open(std::env::var("PAGEWISE_TIMES").ok()?).map(Stdio::from).ok()?)
         .spawn()
         .ok()?;
     let mut out = child.stdout.take()?;
@@ -352,7 +357,7 @@ fn draw_apart(drawing: &Drawing, path: &Path) -> Option<Vec<u8>> {
         (pixels.len() == wanted).then_some(pixels)
     });
     let until = Instant::now() + DRAW_WITHIN;
-    while !reader.is_finished() && Instant::now() < until && !OVER.load(Ordering::SeqCst) {
+    while !reader.is_finished() && Instant::now() < until {
         std::thread::sleep(Duration::from_millis(5));
     }
     let done = reader.is_finished();
@@ -444,6 +449,16 @@ fn has_annotations(page: &CGPDFPage) -> bool {
 }
 
 fn draw(d: &Drawing, path: &Path) -> Option<Vec<u8>> {
+    child_time("c:start");
+    let out = draw_it(d, path);
+    child_time("c:end");
+    out
+}
+fn child_time(what: &str) {
+    let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_millis());
+    eprintln!("{what} {now}");
+}
+fn draw_it(d: &Drawing, path: &Path) -> Option<Vec<u8>> {
     let url = objc2_core_foundation::CFURL::from_file_path(path)?;
     let doc = CGPDFDocument::with_url(Some(&url))?;
     if !CGPDFDocument::is_unlocked(Some(&doc)) {
@@ -466,6 +481,7 @@ fn draw(d: &Drawing, path: &Path) -> Option<Vec<u8>> {
         })
         .collect();
     let pages = placed(d, &sizes)?;
+    child_time("c:opened");
 
     let (width, height) = pixel_size(d);
     let mut pixels = vec![0u8; width * height * 4];
