@@ -236,6 +236,7 @@ function PreviewPaneInner({
   const citation = useRevealedCitation(page, revealedCitation);
   const [scrollTarget, setScrollTarget] = useState<SubPageScrollTarget | null>(null);
   const targetNonceRef = useRef(0);
+  const scrollerRef = useRef<HTMLDivElement | null>(null);
 
   const toggleThumbs = useCallback(() => setThumbsVisible((v) => !v), []);
   // Too narrow for the strip and a page side by side (52.0): it lies over the page while the reader
@@ -505,7 +506,6 @@ function PreviewPaneInner({
   useEffect(() => () => {
     quoteRun.current += 1;
   }, [doc.path]);
-  const scrollerRef = useRef<HTMLDivElement | null>(null);
   // The panel itself, so the in-document search can portal into its box
   // rather than over the whole window.
   const panelRef = useRef<HTMLDivElement | null>(null);
