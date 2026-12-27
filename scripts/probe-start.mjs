@@ -52,7 +52,7 @@ const steps = (name) => {
   const l = read(`shots/${name}/times.txt`).split("\n").filter(Boolean).map((x) => [x.slice(0, x.lastIndexOf(" ")), Number(x.slice(x.lastIndexOf(" ") + 1))]).sort((a, b) => a[1] - b[1]);
   console.log("STEPS", name, l.map(([n, t]) => `${n} ${t - l[0][1]}`).join(" | "));
 };
-for (const round of [1, 2, 3]) {
+for (const round of [1, 2]) {
   // As on a machine that never had the app: its data gone, the web view's too.
   for (const d of [data, join(homedir(), "Library/WebKit", process.argv[4]), join(homedir(), "Library/Caches", process.argv[4])]) rmSync(d, { recursive: true, force: true });
   for (const name of ["first", "second", "third"]) {
