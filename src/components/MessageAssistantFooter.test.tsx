@@ -101,11 +101,11 @@ describe("the sentence tally under an answer", () => {
 });
 
 describe("what the line says beside the answer (48.0)", () => {
-  const line = (md: string) => {
+  const line = (md: string, metadata = {}) => {
     const v = render(
       <CitationContext.Provider value={{ path: PATH, totalPages: 10, onReveal: () => {} }}>
         <MessageAssistantFooter
-          message={{ ...message(md), metadata: { startedAt: 1, finishedAt: 2 } } as PageWiseUIMessage}
+          message={{ ...message(md), metadata: { startedAt: 1, finishedAt: 2, ...metadata } } as PageWiseUIMessage}
           live={false}
         />
       </CitationContext.Provider>,
@@ -124,6 +124,15 @@ describe("what the line says beside the answer (48.0)", () => {
     expect(el.textContent).toBe("");
     fireEvent.click(document.querySelector('[aria-label="agent.moreActions"]')!);
     await waitFor(() => expect(document.querySelector(".anchored-menu-note")?.textContent).toBe(el.getAttribute("title")));
+  });
+
+  it("says in the whole count how many sentences the second reading left (55.0)", async () => {
+    pages[3] = [run("质保期为最终验收合格之日起三十六个月。")];
+    const el = await line(MD, { secondReadingLeft: 7 });
+    expect(el.getAttribute("title")).toContain("cite.tallyUnread(7)");
+    expect(el.textContent).toBe("");
+    cleanup();
+    expect((await line(MD, { secondReadingLeft: 0 })).getAttribute("title")).not.toContain("tallyUnread");
   });
 
   it("only the quotes not found, when there are some", async () => {

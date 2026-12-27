@@ -135,4 +135,58 @@ describe("the second reading (50.0)", () => {
     expect(save).not.toHaveBeenCalled();
     expect(withClaim(located, claim, cite.quote)?.status).toBe("located");
   });
+
+  describe("a long answer (55.0)", () => {
+    const long = (n: number): PageWiseUIMessage => ({
+      ...answer(),
+      parts: [{ type: "text", text: Array.from({ length: n }, (_, i) => `- The rule of part ${"abcdefghijklmnopqrstuvwxyz"[i % 26]}${"abc"[Math.floor(i / 26)]} holds there 〔p1 "${cite.quote}"〕.`).join("\n") }],
+    });
+    const run = async (n: number, signal = new AbortController().signal) => {
+      const save = vi.fn();
+      await readAnswersAgain({ path, totalPages: 3, signal, save, messages: [long(n)], finished: "m" });
+      return save.mock.calls.map((c) => c[1] as { secondReading: Record<string, boolean>; secondReadingLeft: number; indexInputTokens: number });
+    };
+    const allS = async ({ prompt }: { prompt: string }) => ({
+      text: Array.from({ length: prompt.match(/CLAIM:/g)!.length }, (_, i) => `${i + 1}S`).join(" "),
+      usage: { inputTokens: 100, outputTokens: 5 },
+    });
+
+    it("is read to its end, one call after another", async () => {
+      let open = 0;
+      generateText.mockImplementation(async (o: { prompt: string }) => {
+        expect(++open).toBe(1);
+        await new Promise((r) => setTimeout(r, 1));
+        open -= 1;
+        return allS(o);
+      });
+      const saved = await run(24);
+      expect(generateText).toHaveBeenCalledTimes(2);
+      expect(saved.map((s) => Object.keys(s.secondReading).length)).toEqual([12, 24]);
+      expect(saved.at(-1)).toMatchObject({ secondReadingLeft: 0, indexInputTokens: 200 });
+    });
+
+    it("stops at forty sentences and says how many it left", async () => {
+      generateText.mockImplementation(allS);
+      const saved = await run(50);
+      expect(generateText).toHaveBeenCalledTimes(4);
+      expect(Object.keys(saved.at(-1)!.secondReading)).toHaveLength(40);
+      expect(saved.at(-1)!.secondReadingLeft).toBe(10);
+    });
+
+    it("keeps what the other calls said when one fails", async () => {
+      generateText.mockImplementationOnce(allS).mockRejectedValueOnce(new Error("offline")).mockImplementation(allS);
+      const saved = await run(36);
+      expect(Object.keys(saved.at(-1)!.secondReading)).toHaveLength(24);
+      expect(saved.at(-1)!.secondReadingLeft).toBe(12);
+    });
+
+    it("asks nothing more once the reader has gone on", async () => {
+      const gone = new AbortController();
+      generateText.mockImplementationOnce(allS).mockImplementation(async (o: { prompt: string }) => (gone.abort(), allS(o)));
+      const saved = await run(36, gone.signal);
+      expect(generateText).toHaveBeenCalledTimes(2);
+      expect(saved).toHaveLength(1);
+      expect(saved[0]!.secondReadingLeft).toBe(24);
+    });
+  });
 });
