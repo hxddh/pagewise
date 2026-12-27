@@ -42,7 +42,8 @@ function fold(text: string): { folded: string; source: number[] } {
     for (const unit of ch.normalize("NFKC").toLowerCase()) {
       if (DROPPED.test(unit) || QUOTE_MARKS.test(unit)) continue;
       folded += unit;
-      source.push(offset);
+      // One for each UTF-16 unit, as `folded` is indexed: an emoji is two.
+      for (let k = 0; k < unit.length; k += 1) source.push(offset);
     }
     offset += width;
   }
@@ -97,13 +98,16 @@ export const foldWords = (text: string): string => fold(text.normalize("NFC")).f
 /** A page's words folded, all its runs as one. */
 export const foldedText = (items: readonly TextItemRect[]): string => foldItems(items).folded;
 
+/** Where the character at `at` ends: a rare one, or an emoji, is two units long. */
+const charEnd = (text: string, at: number) => at + ((text.codePointAt(at) ?? 0) > 0xffff ? 2 : 1);
+
 /** Where `[from, to)` of `foldedText` is, run by run (55.0): the words themselves, not the lines they are on. */
 export function rangesAt(items: readonly TextItemRect[], from: number, to: number): RunRange[] {
   const { itemAt, offAt } = foldItems(items);
   const out: RunRange[] = [];
   for (let c = from; c < to; c += 1) {
     const [item, at] = [itemAt[c]!, offAt[c]!];
-    const end = at + String.fromCodePoint(items[item]!.text.normalize("NFC").codePointAt(at)!).length;
+    const end = charEnd(items[item]!.text.normalize("NFC"), at);
     const last = out[out.length - 1];
     if (last?.item === item) last.to = end;
     else out.push({ item, from: at, to: end });
@@ -337,7 +341,7 @@ function skippedText(items: readonly TextItemRect[], page: FoldedPage, from: num
   // Every character between the parts as written, not just the folded ones:
   // folding drops a minus sign or a bracket, and `-5%` read from its first
   // digit would be `5%` (Codex on #182).
-  const head = from > 0 && page.itemAt[from - 1] === first ? page.offAt[from - 1]! + 1 : 0;
+  const head = from > 0 && page.itemAt[from - 1] === first ? charEnd(items[first]!.text, page.offAt[from - 1]!) : 0;
   const tail = to < page.itemAt.length && page.itemAt[to] === last ? page.offAt[to]! : items[last]!.text.length;
   if (first === last) return items[first]!.text.slice(head, tail).trim();
   // Only runs in the quote's own column (Codex on #182): on a two-column page

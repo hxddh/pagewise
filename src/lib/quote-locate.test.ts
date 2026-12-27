@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { locateAcrossPages, locateQuote, locateQuoteAll, unionRect, MIN_QUOTE_CHARS } from "./quote-locate";
+import { foldedText, foldWords, locateAcrossPages, locateQuote, locateQuoteAll, rangesAt, unionRect, MIN_QUOTE_CHARS } from "./quote-locate";
 import type { TextItemRect } from "./types";
 
 /**
@@ -391,5 +391,29 @@ describe("the quoted characters of each run", () => {
   it("does not say where, on a run whose words were taken out", () => {
     const out = locateQuote([{ ...run("pay within   days of receipt", 700), cut: true }], "days of receipt");
     expect(out.status === "located" && out.rects[0]!.part).toBeUndefined();
+  });
+});
+
+describe("a rare character or an emoji before the words (55.0)", () => {
+  const said = "delivery within thirty days after order confirmation.";
+  it.each(["\u{20BB7}\u91CE\u5BB6 offers ", "\u{1F69A}\u{1F4E6} Fast ", "\u{1D400}\u{1D401} says "])("%s", (before) => {
+    const items = [run(`${before}${said} \u{20BB7} and more`, 700)];
+    const out = locateQuote(items, said);
+    const part = out.status === "located" ? out.rects[0]!.part! : null;
+    expect(part?.text.slice(part.from, part.to)).toBe(said);
+    const from = foldedText(items).indexOf(foldWords(said));
+    const ranges = rangesAt(items, from, from + foldWords(said).length);
+    expect(ranges.map((r) => items[r.item]!.text.slice(r.from, r.to))).toEqual([said]);
+  });
+
+  it("is itself taken whole at a quote's end", () => {
+    const out = locateQuote([run("Sold by \u{20BB7}\u91CE\u5BB6\u{20BB7} in Tokyo.", 700)], "Sold by \u{20BB7}\u91CE\u5BB6\u{20BB7}");
+    const part = out.status === "located" ? out.rects[0]!.part! : null;
+    expect(part?.text.slice(part.from, part.to)).toBe("Sold by \u{20BB7}\u91CE\u5BB6\u{20BB7}");
+  });
+
+  it("is not left by half in what an ellipsis skipped", () => {
+    const [m] = locateQuoteAll([run("The shop named \u{20BB7} shall never sell the goods abroad.", 700)], "The shop named \u{20BB7} \u2026 sell the goods abroad");
+    expect(m?.skipped).toEqual(["shall never"]);
   });
 });
