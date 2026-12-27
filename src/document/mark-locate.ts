@@ -170,18 +170,31 @@ function contextOf(text: string, at: number, length: number, all: readonly numbe
 /** Digits with the sign before them: folding drops a dash, and "-5%" is not "5%", nor "-$5" "$5". */
 const numbers = (text: string) => (text.normalize("NFKC").replace(/[\s\p{Sc}]+/gu, "").replace(/[\u2010-\u2015\u2212]/g, "-").match(/-?\d/g) ?? []).join("");
 
+/** What is set right against a run on the side `step` goes, in runs of their own: a digit or a sign put in later often is. A footnote's number, raised and small, is not of the word. */
+function besideRun(items: readonly TextItemRect[], item: number, step: 1 | -1): string {
+  let out = "";
+  for (let i = item; items[i + step]; i += step) {
+    const [near, next] = [items[i]!.rect, items[i + step]!.rect];
+    const [left, right] = step > 0 ? [near, next] : [next, near];
+    const slack = near.height * 0.15;
+    if (Math.abs(next.y - near.y) > slack || Math.abs(next.height - near.height) > slack || Math.abs(right.x - left.x - left.width) > slack) break;
+    const text = items[i + step]!.text.normalize("NFC");
+    out = step > 0 ? out + text : text + out;
+    if (/\s/.test(text)) break;
+  }
+  return out;
+}
+
 /** Whether the words found are the mark's to the letter, and whole: "5" is not the start of "50", nor "art" the end of "part". */
 function sameWords(items: readonly TextItemRect[], ranges: readonly RunRange[], mark: Mark): boolean {
   const textOf = (r: RunRange) => items[r.item]!.text.normalize("NFC");
   const [first, last] = [ranges[0], ranges[ranges.length - 1]];
   if (!first || !last) return false;
   const words = ranges.map((r) => textOf(r).slice(r.from, r.to)).join("");
-  const [before, after] = [textOf(first).slice(0, first.from), textOf(last).slice(last.to)];
-  // A sign stands right before the words found, or is a run of its own there. The dash of "3-5" is none.
-  const [prev, own] = [items[first.item - 1], items[first.item]!.rect];
-  const beside = prev && Math.abs(prev.rect.y - own.y) < own.height / 2 && Math.abs(own.x - prev.rect.x - prev.rect.width) < own.height / 4;
-  const lead = before || (beside ? prev.text : "");
-  const signed = /^\p{Sc}?\d/u.test(words) && /(?:^|[^\p{L}\p{N}])[-\u2010-\u2015\u2212]\p{Sc}?$/u.test(lead);
+  const before = besideRun(items, first.item, -1) + textOf(first).slice(0, first.from);
+  const after = textOf(last).slice(last.to) + besideRun(items, last.item, 1);
+  // The dash of "3-5" is no sign.
+  const signed = /^\p{Sc}?\d/u.test(words) && /(?:^|[^\p{L}\p{N}])[-\u2010-\u2015\u2212]\p{Sc}?$/u.test(before);
   if (numbers((signed ? "-" : "") + words) !== numbers(mark.text)) return false;
   if (/^\d/.test(words) && /\d[.,]?$/.test(before)) return false;
   if (/\d$/.test(words) && /^[.,]?\d/.test(after)) return false;

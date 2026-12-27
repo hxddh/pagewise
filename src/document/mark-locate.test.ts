@@ -239,16 +239,30 @@ describe("marks in a new version of the file", () => {
       const v = await open([...contract(205).slice(200), ...doc.map((s) => (s.id === 41 ? say(is) : s))]);
       expect([was, is, lost(v, m.id)]).toEqual([was, is, gone]);
     }
-    // The sign set as a run of its own.
-    const m = mark(await open(doc.map((s) => (s.id === 41 ? say("5") : s))), say("5"));
-    await locateMarks(PATH);
-    const text = say("5").text;
-    const run = (words: string, x: number, y: number) => ({ text: words, rect: { x, y, width: words.length * EM, height: 11 } });
-    pdf.pages = [[run("Now:", 72, 740), run("-", 72, 700), run(text, 72 + EM, 700)]];
-    docCache.set({ path: PATH, name: "agreement.pdf", kind: "pdf", totalPages: 1, stamp: "s-apart", identity: "id-apart", pages: [{ page: 1, text, source: "native" }] });
-    await Marks.loadMarks(PATH, "id-apart", "s-apart");
-    await locateMarks(PATH);
-    expect(now(m.id).stamp).not.toBe("s-apart");
+  });
+
+  it("a sign or a digit put against the words in a run of its own changes them, a footnote's number does not", async () => {
+    const run = (text: string, x: number, y = 700, height = 11) => ({ text, rect: { x, y, width: text.length * EM, height } });
+    const words = { id: 41, text: "5 percent of the purchase price is held back until the year 2020" };
+    const doc = contract().map((s) => (s.id === 41 ? words : s));
+    const end = 100 + words.text.length * EM;
+    const versions: Array<[string, TextItemRect[], boolean]> = [
+      ["sign", [run("-", 95), run(words.text, 100)], true],
+      ["digit", [run("1", 95), run(words.text, 100)], true],
+      ["digits and a point", [run("1", 90), run(".", 95), run(words.text, 100)], true],
+      ["digit after", [run(words.text, 100), run("5", end)], true],
+      ["another column", [run("1", 60), run(words.text, 100)], false],
+      ["footnote", [run(words.text, 100), run("5", end, 704, 6)], false],
+    ];
+    for (const [name, runs, gone] of versions) {
+      const m = mark(await open(doc), words);
+      await locateMarks(PATH);
+      pdf.pages = [[run("Now:", 72, 740), ...runs]];
+      docCache.set({ path: PATH, name: "agreement.pdf", kind: "pdf", totalPages: 1, stamp: name, identity: name, pages: [{ page: 1, text: words.text, source: "native" }] });
+      await Marks.loadMarks(PATH, name, name);
+      await locateMarks(PATH);
+      expect([name, now(m.id).stamp !== name]).toEqual([name, gone]);
+    }
   });
 
   it("work in Chinese, where a line has no spaces", async () => {

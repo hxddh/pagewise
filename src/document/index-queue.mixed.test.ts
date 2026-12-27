@@ -54,6 +54,8 @@ describe("re-index in a mixed document", () => {
     }));
     docCache.set({ path, name: "mixed.pdf", kind: "pdf", pages, totalPages: 60, stamp: "s" });
     const scheduled = reindexDocument(path);
+    // As long as it takes on a busy machine (55.0), and then a moment for a page too many.
+    await vi.waitFor(() => expect(h.visionPages.length).toBeGreaterThanOrEqual(10), { timeout: 4000 });
     await new Promise((r) => setTimeout(r, 50));
     // The reader is told how many pages are re-scanned, and those are the vision pages.
     expect(scheduled).toBe(10);
