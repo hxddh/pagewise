@@ -151,7 +151,9 @@ for (const file of assetCodes.keys()) {
 // fetched on the first open or when the app is idle (src/session/runtime.ts),
 // and the open document's columns are their own chunk (src/components/Workspace.tsx).
 // The welcome screen loads neither. Ceiling re-set with the same ~2% headroom.
-const COLD_BOOT_MAX_BYTES = 456 * 1024;
+// 55.0: 456.3 → 398.3 KiB. The dialogs the app may ask with (and Radix's, which 1.10 made
+// 8.5 KiB larger) load after the first screen (src/components/overlays/AppDialogs.tsx).
+const COLD_BOOT_MAX_BYTES = 406 * 1024;
 let coldBootBytes = 0;
 for (const file of coldClosure) {
   coldBootBytes += Buffer.byteLength(assetCodes.get(file) ?? "", "utf8");

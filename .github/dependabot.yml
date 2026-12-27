@@ -16,11 +16,10 @@ updates:
       npm-minor-and-patch:
         update-types: [minor, patch]
     ignore:
-      # @vitejs/plugin-react 6.3.1 accepts oxc-transform-react up to 0.156 in
-      # its peer range; 0.158 fails `npm ci` (CHANGELOG 42.0, dependency
-      # review 2026-12-04). Lift this when plugin-react widens its range.
+      # @vitejs/plugin-react 6.4.0 accepts oxc-transform-react below 0.165 in its
+      # peer range; a later one fails `npm ci`. Lift this when it widens its range.
       - dependency-name: oxc-transform-react
-        versions: [">=0.157.0"]
+        versions: [">=0.165.0"]
 
   - package-ecosystem: cargo
     directory: /src-tauri
