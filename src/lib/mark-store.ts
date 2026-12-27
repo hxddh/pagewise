@@ -262,9 +262,10 @@ export async function loadMarks(path: string, identity?: string, stamp?: string)
   else openIdentity.delete(path);
   if (stamp) openStamp.set(path, stamp);
   else openStamp.delete(path);
+  // Before the unsaved early return: a file saved again before its marks are on disk is known by its new words (55.0).
+  marks.identify(path, identity);
   const unsaved = marks.reopen(path);
   if (unsaved) return unsaved;
-  marks.identify(path, identity);
   return marks.load(path, async () => sortMarks((await marks.locate(path, identity))?.marks ?? []));
 }
 
