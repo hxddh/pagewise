@@ -378,6 +378,18 @@ describe("marks in a new version of the file", () => {
     expect(Math.abs(now(box.id).rects[0]!.y - box.rects[0]!.y - 80)).toBeLessThan(4);
   });
 
+  it("a box on a figure is unplaced in a new version, as nothing says the figure is the same", async () => {
+    const doc = contract();
+    const v1 = await open(doc);
+    const box = (text: string) => Marks.addMark(PATH, { page: 1, rects: [{ x: 60, y: 60, width: 440, height: 200 }], text, kind: "region", stamp: v1.stamp })!;
+    // With no words, and with one line of them above it.
+    const [bare, titled] = [box(""), box(v1.pages[0]![0]!.text)];
+    const m = mark(v1, doc[10]!);
+    await locateMarks(PATH);
+    const v2 = await open(doc);
+    expect([lost(v2, bare.id), lost(v2, titled.id), lost(v2, m.id)]).toEqual([true, true, false]);
+  });
+
   it("a mark on a scan is found once OCR has read its page, and not before", async () => {
     const doc = contract();
     const v1 = await open(doc);

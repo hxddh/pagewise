@@ -274,10 +274,13 @@ function inPlace(mark: Mark, rects: readonly PdfRect[]): boolean {
   return within && (mark.kind === "region" || mark.text.length === CUT_AT || was.height < now.height + rects[0]!.height);
 }
 
-/** A region follows the words read in it when they fill it: how far they were from its edge is not known. */
+/**
+ * A region follows the words read in it when they fill it: how far they were from its edge is not known, nor
+ * whether a figure beside them is the same.
+ */
 function regionAround(mark: Mark, rects: readonly PdfRect[]): PdfRect[] | null {
   const [was, now] = [unionRect(mark.rects), unionRect(rects)];
-  if (!was || !now || now.width > was.width || now.height > was.height || now.height < was.height * 0.7) return null;
+  if (!was || !now || now.width > was.width || now.height > was.height || now.height < was.height * 0.7 || now.width < was.width * 0.7) return null;
   const x = now.x >= was.x && now.x + now.width <= was.x + was.width ? was.x : now.x - (was.width - now.width) / 2;
   return [{ x: Math.max(0, x), y: Math.max(0, now.y - (was.height - now.height) / 2), width: was.width, height: was.height }];
 }
@@ -351,8 +354,8 @@ class Search {
   async placeOf(mark: Mark, needle: string, doubled: boolean): Promise<Spot | null> {
     const { around } = mark;
     const { prints, text } = this.book;
-    // Its page is there as it was: all on it is, a figure's box and the same word in every row included.
-    if (around?.page && prints.indexOf(around.page) >= 0 && prints.indexOf(around.page) === prints.lastIndexOf(around.page)) {
+    // Its page is there as it was, the same word in every row included. Of a box's figure the words say nothing.
+    if (mark.kind !== "region" && around?.page && prints.indexOf(around.page) >= 0 && prints.indexOf(around.page) === prints.lastIndexOf(around.page)) {
       return { page: prints.indexOf(around.page) + 1, rects: mark.rects, at: -1 };
     }
     const all = needle ? this.all(needle) : [];
@@ -438,7 +441,8 @@ export async function locateMarks(path: string): Promise<void> {
     }
     const spot = await search.placeOf(mark, needle, (places.get(needle)?.size ?? 0) > 1).catch(() => null);
     const stays = spot && (spot.rects === mark.rects || (spot.page === mark.page && inPlace(mark, spot.rects)));
-    const rects = !spot ? null : stays ? mark.rects : mark.kind === "region" ? regionAround(mark, spot.rects) : spot.rects;
+    const moved = !spot ? null : mark.kind === "region" ? regionAround(mark, spot.rects) : spot.rects;
+    const rects = moved && stays ? mark.rects : moved;
     if (!spot || !rects) {
       inVain.set(mark.id, pagesRead());
       found.set(mark.id, null);
