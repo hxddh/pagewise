@@ -63,7 +63,7 @@ export { estimateTokens };
  * budget could not see.
  */
 export function affordableChars(text: string, budget: ReadBudget): number {
-  const left = budget.max - budget.used;
+  const left = readCeiling(budget) - budget.used;
   if (left <= 0) return 0;
   const tokens = estimateTokens(text) * tokenScaleOf(budget);
   if (tokens <= 0) return text.length;
@@ -89,6 +89,11 @@ export interface ReadBudget {
   used: number;
   /** Ceiling on those tokens: `RUN_TOKEN_BUDGET` unless a caller says otherwise. */
   max: number;
+  /**
+   * `used` past which this step's reads stop, with `next` to go on from (55.0): together with what is kept
+   * they must fit the window, and pages asked for side by side are all kept whole.
+   */
+  stepMax?: number;
   /** Vision calls this run has triggered by reading un-indexed pages. */
   scans: number;
   /** Ceiling on those calls (0 = the assistant may not scan at all). */
@@ -105,6 +110,11 @@ export interface ReadBudget {
    * estimate as is — until a run has grown enough to measure.
    */
   tokenScale?: number;
+}
+
+/** Where reading stops for now: the run's ceiling, or this step's. */
+export function readCeiling(budget: Pick<ReadBudget, "max" | "stepMax">): number {
+  return Math.min(budget.max, budget.stepMax ?? Infinity);
 }
 
 /** The budget's measured token scale, or 1. */

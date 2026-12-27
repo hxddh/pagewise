@@ -16,7 +16,7 @@ export function runTokenBudget(contextTokens: number): number {
 }
 
 /** The instructions, the tools and what is said of the document, in tokens, rounded up. */
-const FIXED_PROMPT_TOKENS = 4_000;
+export const FIXED_PROMPT_TOKENS = 4_000;
 
 /**
  * An answer's share of the window at most (53.0). Every request asked for room for 8,000 tokens; in a
@@ -31,14 +31,26 @@ function roomToRead(contextTokens: number): number {
   return Math.max(1_000, contextTokens - outputRoom(contextTokens) - FIXED_PROMPT_TOKENS);
 }
 
+/** Until the provider's counts say how far the estimate is off: a page of figures is a third more than it says. */
+const UNMEASURED_SHARE = 0.75;
+/** After that, short of the share of the window past which the run cuts twice as deep (`keepTokensFor`). */
+const MEASURED_SHARE = 0.95;
+
 /**
- * Tool results a run keeps whole, in estimated tokens: two fifths of the
- * model's context. Pages read in a run stay quotable until the context is
- * genuinely filling.
+ * Tool results a run keeps whole, in tokens (55.0): what is left of the window once the answer, the
+ * instructions and `otherTokens` — the conversation, the question, what the run itself said — have theirs.
+ * It was two fifths of the window at most: reviewing a whole document, a model with room for ninety
+ * thousand tokens of its pages had half of them taken away before it wrote the answer.
+ *
+ * `fixedTokens`: the instructions and tools as the provider counted them, where that is more than is set aside.
  */
-export function runKeepRecentTokens(contextTokens: number): number {
-  // Less in a small window, where the conversation before it needs its share too (history-window.ts).
-  return Math.min(Math.floor(contextTokens * 0.4), Math.max(1_000, roomToRead(contextTokens) - Math.floor(contextTokens * 0.2)));
+export function runKeepRecentTokens(
+  contextTokens: number,
+  otherTokens: number,
+  { fixedTokens = 0, measured = false }: { fixedTokens?: number; measured?: boolean } = {},
+): number {
+  const room = roomToRead(contextTokens) - Math.max(0, fixedTokens - FIXED_PROMPT_TOKENS) - otherTokens;
+  return Math.max(1_000, Math.floor(room * (measured ? MEASURED_SHARE : UNMEASURED_SHARE)));
 }
 
 /**
