@@ -19,7 +19,7 @@ use objc2::rc::Retained;
 use objc2::{AllocAnyThread, MainThreadMarker};
 use objc2_app_kit::{
     NSAutoresizingMaskOptions, NSBitmapImageRep, NSDeviceRGBColorSpace, NSImage, NSImageScaling,
-    NSImageView, NSWindow,
+    NSImageView, NSScroller, NSScrollerStyle, NSWindow,
 };
 use objc2_core_foundation::{CGPoint, CGRect, CGSize};
 use objc2_core_graphics::{
@@ -293,6 +293,12 @@ fn main_window(app: &AppHandle) -> Option<&'static NSWindow> {
 fn drawing_for(app: &AppHandle, path: &Path) -> Option<Drawing> {
     let window = main_window(app)?;
     let dir = app.path().app_data_dir().ok()?;
+    // Scrollbars that take room (a mouse, or the system's setting): how much is known once a page was laid out.
+    let takes_room =
+        NSScroller::preferredScrollerStyle(MainThreadMarker::new()?) == NSScrollerStyle::Legacy;
+    if takes_room && !dir.join(VIEW_FILE).exists() {
+        return None;
+    }
     let theme = app.get_webview_window("main")?.theme().ok()?;
     let view = noted(&dir, theme == tauri::Theme::Dark)?;
     let recent = std::fs::read(dir.join("recent.json"))
