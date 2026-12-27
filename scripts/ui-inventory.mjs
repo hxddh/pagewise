@@ -78,6 +78,10 @@ await p.addInitScript(installTauriMock, {
 await p.addInitScript((x) => {
   window.__HARNESS_OPEN_PATH__ = x;
 }, F);
+// The app's own update check, answered here: a CI runner's requests to GitHub are sometimes refused (55.0).
+await p.route("https://api.github.com/**", (route) =>
+  route.fulfill({ status: 200, contentType: "application/json", body: '{"tag_name":"v0.0.0"}' }),
+);
 // The answer, then nothing in reply to the citation check it sets off (v33): its page-3 quote is not on
 // page 3 on purpose, to keep a red chip on screen, and the check must not add a sentence to the tally.
 let completions = 0;
