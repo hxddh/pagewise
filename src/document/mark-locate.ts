@@ -75,12 +75,14 @@ async function runsOf(path: string, page: number): Promise<TextItemRect[] | null
 /** A page with fewer characters than this looks like others. */
 const MIN_PRINT_CHARS = 80;
 
-function printOf(items: readonly TextItemRect[]): string | null {
+/** `view`: the visible page, which a mark is measured from. The same words in a page cropped anew are not where they were on it. */
+function printOf(items: readonly TextItemRect[], view: readonly number[]): string | null {
   let [a, b, chars] = [0x811c9dc5, 0x9e3779b9, 0];
   const add = (n: number) => {
     a = Math.imul(a ^ n, 0x01000193);
     b = Math.imul(b ^ n, 0x85ebca6b) ^ (b >>> 13);
   };
+  for (const edge of view) add(Math.round(edge));
   for (const { text, rect } of items) {
     for (let i = 0; i < text.length; i += 1) add(text.charCodeAt(i));
     add(Math.round(rect.x));
@@ -105,7 +107,7 @@ async function readBook(doc: LoadedDocument, live: () => boolean): Promise<Book 
         pages[page - 1] = items && foldedText(items);
         // Without what OCR read in its figures: that comes later.
         const figures = figureRuns(doc.path, page).length;
-        prints[page - 1] = items && printOf(figures > 0 ? items.slice(0, -figures) : items);
+        prints[page - 1] = items && printOf(figures > 0 ? items.slice(0, -figures) : items, (await getPageGeometry(doc.path, page)).view);
       }
     };
     await Promise.all(Array.from({ length: READ_AT_ONCE }, reader));

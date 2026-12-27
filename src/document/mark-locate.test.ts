@@ -2,11 +2,11 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { PdfRect, TextItemRect } from "../lib/types";
 
-const pdf = vi.hoisted(() => ({ pages: [] as TextItemRect[][], reads: 0 }));
+const pdf = vi.hoisted(() => ({ pages: [] as TextItemRect[][], reads: 0, view: [0, 0, 612, 792] }));
 vi.mock("../lib/pdf", () => ({
   pageTextItems: async (_path: string, page: number) => ((pdf.reads += 1), pdf.pages[page - 1] ?? []),
   getPageGeometry: async () => ({
-    view: [0, 0, 612, 792],
+    view: pdf.view,
     viewportWidth: 612,
     viewportHeight: 792,
     toViewportPoint: (x: number, y: number) => [x, 792 - y],
@@ -107,6 +107,7 @@ const contract = (n = 200) => Array.from({ length: n }, (_, i) => sentence(i + 1
 
 beforeEach(() => {
   store.reset();
+  pdf.view = [0, 0, 612, 792];
   Marks.__resetMarkStoreForTests();
   __resetMarkLocateForTests();
   docCache.clear();
@@ -134,6 +135,21 @@ describe("marks in a new version of the file", () => {
     expect([lost(v2, edited.id), lost(v2, gone.id), lost(v2, kept.id)]).toEqual([true, true, false]);
     expect(now(edited.id)).toMatchObject({ page: edited.page, rects: edited.rects, text: edited.text });
     expect(isOn(now(kept.id), v2.at.get(62))).toBe(true);
+  });
+
+  it("follow their words when the page is cropped anew, though not a word of it moved", async () => {
+    const doc = contract();
+    const v1 = await open(doc);
+    const m = mark(v1, doc[10]!);
+    // A figure's box, with no words to find it by.
+    const box = Marks.addMark(PATH, { page: 1, rects: [{ x: 300, y: 500, width: 80, height: 60 }], text: "", note: "", stamp: v1.stamp, kind: "region" })!;
+    await locateMarks(PATH);
+    pdf.view = [36, 0, 612, 742];
+    const v2 = await open(doc);
+    const was = v2.at.get(11)!;
+    expect(lost(v2, m.id)).toBe(false);
+    expect(isOn(now(m.id), { ...was, rects: was.rects.map((r) => ({ ...r, x: r.x - 36, y: r.y - 50 })) })).toBe(true);
+    expect(lost(v2, box.id)).toBe(true);
   });
 
   it("in columns read line across line, follow the column, and are lost when a line was put between", async () => {
