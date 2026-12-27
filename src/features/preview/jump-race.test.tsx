@@ -11,7 +11,7 @@ const seen = vi.hoisted(() => ({
 vi.mock("../../i18n", () => ({ useI18n: () => ({ t: (k: string) => k, locale: "en" }) }));
 vi.mock("../../hooks/useToast", () => ({ useToast: () => ({ showToast: vi.fn() }) }));
 vi.mock("../../lib/preferences", () => ({ loadPreferences: async () => ({ previewQuality: "crisp" }) }));
-vi.mock("../../lib/jump-spot", () => ({ spotTop: () => new Promise((done) => (seen.found = done)) }));
+vi.mock("../../lib/jump-spot", () => ({ spotTop: () => new Promise((done) => (seen.found = done)), headingTops: async () => new Map() }));
 vi.mock("../../lib/pdf", () => ({ clearPageBitmapCache: () => {} }));
 vi.mock("./PageScroller", () => ({ PageScroller: () => null }));
 vi.mock("./ReadingLine", () => ({ ReadingLine: () => null }));

@@ -19,7 +19,7 @@ import { cachedOcrPage } from "../lib/ocr/ocr-service";
 import { figureRuns } from "../lib/ocr/figure-text";
 import { getPageGeometry, pageTextItems } from "../lib/pdf";
 import { chainedRanges, foldedText, foldWords, quoteWeight, rangesAt, unionRect, type RunRange } from "../lib/quote-locate";
-import { subRectForSlice } from "../features/preview/search-highlight";
+import { subRectForSlice } from "../lib/quote-rect";
 import type { LoadedDocument, PdfRect, TextItemRect } from "../lib/types";
 
 /** Folded characters kept on each side of a mark's words. */

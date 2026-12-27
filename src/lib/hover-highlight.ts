@@ -1,4 +1,4 @@
-import type { PdfRect } from "./types";
+import type { QuoteRect } from "./types";
 
 /**
  * Ephemeral bidirectional hover highlight state (29.0).
@@ -12,8 +12,8 @@ export type HoveredHighlight =
       kind: "citation";
       path: string;
       page: number;
-      rects: PdfRect[];
-      secondPage?: { page: number; rects: PdfRect[] };
+      rects: QuoteRect[];
+      secondPage?: { page: number; rects: QuoteRect[] };
     }
   | {
       kind: "finding";

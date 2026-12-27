@@ -38,7 +38,9 @@ vi.mock("../pdf", async (importOriginal) => ({
 }));
 vi.mock("../citation-check", () => ({
   checkCitation: async (_p: string, _t: number, c: { pages: number[]; quote: string }) =>
-    c.quote === "notice by courier" || c.quote.startsWith("long passage")
+    c.quote === "thirty days"
+      ? { status: "located", page: c.pages[0], rects: [{ x: 72, y: 600, width: 300, height: 12, part: { text: "deliver the goods within thirty days of the order", from: 25, to: 36 } }] }
+      : c.quote === "notice by courier" || c.quote.startsWith("long passage")
       ? { status: "located", page: c.pages[0], rects: [{ x: 1, y: 2, width: 3, height: 4 }] }
       : { status: "absent" },
 }));
@@ -293,6 +295,16 @@ describe("show (45.0): the rest of the view, and the assistant's own marks", () 
     expect(marks[0]).toMatchObject({ page: 3, text: "notice by courier", note: "how notice is given", origin: "assistant" });
     // Stored in the mark frame (top-left of the visible box), not the located quote's bottom-left PDF points.
     expect(marks[0]!.rects).toEqual([{ x: 1, y: 786, width: 3, height: 4 }]);
+  });
+
+  it("marks the words and not the line they stand on (55.0)", async () => {
+    load([1, 2, 3].map((page) => ({ page, text: text(page) })));
+    await loadMarks(PATH);
+    await run("show", { marks: [{ page: 2, quote: "thirty days" }] });
+    const [rect] = getMarks(PATH)[0]!.rects;
+    expect(rect!.x).toBeGreaterThan(200);
+    expect(rect!.width).toBeLessThan(90);
+    expect(Object.keys(rect!).sort()).toEqual(["height", "width", "x", "y"]);
   });
 
   it("marks every place in one call, moves the view once, and one undo takes them all back (52.0)", async () => {

@@ -5,7 +5,8 @@ import { getPageGeometry } from "../../lib/pdf";
 import { findingsOnPage, isSuperseded, getFindings, type Finding } from "../../lib/finding-store";
 import { placeFinding, type FindingAnchor } from "../../lib/finding-anchors";
 import { unionRect } from "../../lib/quote-locate";
-import { pdfRectToBox, type HighlightBox } from "./search-highlight";
+import { pdfRectToBox, quoteBoxes, type HighlightBox } from "./search-highlight";
+import { activeTextLayer } from "./text-layer";
 
 interface FindingLayerProps {
   path: string;
@@ -13,6 +14,7 @@ interface FindingLayerProps {
   /** Bumped by the owner when the record changes, so the layer re-places it. */
   revision: number;
   selectedId: string | null;
+  textLayerActive?: boolean;
   onSelect: (id: string | null) => void;
 }
 
@@ -54,7 +56,7 @@ const MAX_MARGIN_NOTES = 12;
  * `topLeftRectToBox`; the two have the same signature and 9.2.3 is what
  * confusing them cost.
  */
-export function FindingLayer({ path, page, revision, selectedId, onSelect }: FindingLayerProps) {
+export function FindingLayer({ path, page, revision, selectedId, textLayerActive = false, onSelect }: FindingLayerProps) {
   const { t } = useI18n();
   const [placed, setPlaced] = useState<PlacedFinding[]>([]);
   const hovered = useSyncExternalStore(subscribeHoveredHighlight, getHoveredHighlight);
@@ -88,13 +90,13 @@ export function FindingLayer({ path, page, revision, selectedId, onSelect }: Fin
           // one, when a claim cites several. Only the page carrying the words
           // draws them.
           if (anchor.page === page) {
-            const boxes = anchor.rects.map((rect) => pdfRectToBox(rect, geometry));
+            const boxes = quoteBoxes(anchor.rects, geometry, activeTextLayer(page));
             const bounds = pdfRectToBox(anchor.bounds, geometry);
             out.push({ finding, boxes, noteTop: bounds.top, doubted: placement.status === "mismatch" });
           } else if (anchor.secondPage?.page === page && anchor.secondPage.rects.length > 0) {
             const secondBounds = unionRect(anchor.secondPage.rects);
             if (secondBounds) {
-              const boxes = anchor.secondPage.rects.map((rect) => pdfRectToBox(rect, geometry));
+              const boxes = quoteBoxes(anchor.secondPage.rects, geometry, activeTextLayer(page));
               const bounds = pdfRectToBox(secondBounds, geometry);
               out.push({ finding, boxes, noteTop: bounds.top, doubted: placement.status === "mismatch" });
             }
@@ -109,7 +111,7 @@ export function FindingLayer({ path, page, revision, selectedId, onSelect }: Fin
     return () => {
       cancelled = true;
     };
-  }, [path, page, revision]);
+  }, [path, page, revision, textLayerActive]);
 
   if (placed.length === 0) return null;
 

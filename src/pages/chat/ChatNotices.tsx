@@ -13,6 +13,7 @@ export interface ChatNoticesProps {
   error: Error | undefined;
   errorMessage?: string;
   onRetry: () => void;
+  onOpenSettings: () => void;
   onDismissError: () => void;
   /** A run is going: the notices' actions stand down. */
   interactionBusy: boolean;
@@ -33,6 +34,7 @@ export function ChatNotices({
   error,
   errorMessage,
   onRetry,
+  onOpenSettings,
   onDismissError,
   interactionBusy,
   canRetry,
@@ -78,6 +80,10 @@ export function ChatNotices({
                 disabled={interactionBusy || !canRetry}
               >
                 {t("agent.retry")}
+              </Button>
+              {/* As the card over the page has it: a wrong key is put right there. */}
+              <Button variant="ghost" size="sm" onClick={onOpenSettings}>
+                {t("settings.title")}
               </Button>
               <Button
                 variant="ghost" size="md" icon

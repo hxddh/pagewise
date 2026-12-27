@@ -28,7 +28,9 @@ import { docCache } from "./doc-cache";
 import { FINDING_RGB, MARK_RGB } from "./evidence-colors";
 import { __resetMarkStoreForTests, addMark, flushMarks, getMarks, loadMarks, removeMark, redoMarkChange, undoMarkChange } from "./mark-store";
 import { __resetFindingStoreForTests, addFinding, loadFindings } from "./finding-store";
+import { quotedPart } from "./quote-rect";
 import { useMemoryStoreBackend } from "./store-testkit";
+import type { QuoteRect } from "./types";
 
 const PATH = "/docs/lease-with-evidence.pdf";
 const store = useMemoryStoreBackend();
@@ -157,6 +159,31 @@ describe("an exported PDF with evidence, opened again (v32)", () => {
     docCache.set({ ...docCache.get(PATH)!, evidence: readableAnnotations([...RAW, written], 3, { includePageWise: true }).filter((a) => a.pagewise) });
     expect(await restoreEvidence(PATH)).toBe(2);
     expect(getMarks(PATH).map((m) => m.note)).toEqual(["check the courier clause", ""]);
+  });
+
+  it("knows a finding over its words, and over their whole line from a copy made before 55.0", async () => {
+    const line = anchored.rect;
+    const text = "Notice goes by courier to the address above";
+    const from = text.indexOf("by courier");
+    const rect: QuoteRect = { ...line, part: { text, from, to: from + 10 } };
+    anchored.rect = rect;
+    try {
+      openExport();
+      await loadMarks(PATH, "sha:copy", "s1");
+      await loadFindings(PATH, "sha:copy");
+      addFinding(PATH, { pages: [3], claim: "Notice is by courier.", evidence: "by courier", stamp: "s1" });
+      const contentsObj = { str: "Notice is by courier.\n\nWording found on page 3 by PageWise" };
+      const over = (id: string, r: { x: number; width: number }) => {
+        const [x, to] = [r.x, r.x + r.width];
+        return { ...RAW[0], id, titleObj: { str: "PageWise" }, contentsObj, rect: [x, 700, to, 712], quadPoints: [{ x, y: 712 }, { x: to, y: 712 }, { x, y: 700 }, { x: to, y: 700 }] };
+      };
+      const raw = [over("30R", line), over("31R", quotedPart(rect))];
+      docCache.set({ ...docCache.get(PATH)!, evidence: readableAnnotations(raw, 3, { includePageWise: true }) });
+      expect(await restoreEvidence(PATH)).toBe(0);
+      expect(getMarks(PATH)).toEqual([]);
+    } finally {
+      anchored.rect = line;
+    }
   });
 
   it("keeps a colleague's note that only begins like a finding, or is over other words (Codex on #266)", async () => {

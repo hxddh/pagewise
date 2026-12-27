@@ -535,7 +535,7 @@ export const RecordPanel = memo(function RecordPanel({
           </div>
       )}
 
-      {total === 0 ? (
+      {total === 0 && getMarks(path, revision).length === 0 ? (
         <EmptyState variant="inline" className="record-empty">
           <p>{t("record.empty")}</p>
           <p className="record-empty-hint">{t("record.emptyHint")}</p>

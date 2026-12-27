@@ -507,14 +507,15 @@
 }
 
 /* The marker is 9 by 15; what takes the click is larger (54.0). It grows to the right,
-   where the next marker lies over it; to the left it would cover the marker before. */
-.cite::after {
+   where the next marker lies over it; to the left it would cover the marker before.
+   `::before`: the other is the "?" of a doubtful one, which took this one's place over its number (55.0). */
+.cite::before {
   content: "";
   position: absolute;
   inset: -5px -9px -5px -1px;
 }
 
-td > .cite:first-child::after {
+td > .cite:first-child::before {
   left: -7px;
 }
 
@@ -1063,6 +1064,7 @@ td > .cite:first-child::after {
 }
 
 .record-mark-text {
+  line-height: 1.4; /* as `.preview-filename-text` */
   flex: 1;
   min-width: 0;
   overflow: hidden;

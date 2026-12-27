@@ -13,6 +13,7 @@ import {
   offsetForPageRect,
   pageAtScroll,
   PAGE_GAP,
+  readingPoint,
   scrollShiftForRelayout,
   scrollShiftForScale,
   visibleRange,
@@ -375,5 +376,23 @@ describe("bringing a box into view across the page (48.0)", () => {
     expect([f.leftFraction, f.topFraction]).toEqual([0.1, 0.1]);
     expect(f.widthFraction).toBeCloseTo(0.8);
     expect(f.heightFraction).toBeCloseTo(0.04);
+  });
+});
+
+describe("the line a reader reads at (55.0)", () => {
+  it("is a third down the view, on the page that is there and not the one named", () => {
+    const l = layoutPages(uniform(3), 3, 1, 10);
+    expect(readingPoint(l, 10, 1000, 1)).toEqual({ page: 1, fraction: 308 / 800 });
+    // The next page fills more of the view and has the number; the line is still on this one.
+    expect(readingPoint(l, 500, 1000, 2)).toEqual({ page: 1, fraction: 798 / 800 });
+    expect(readingPoint(l, 520, 1000, 2)).toEqual({ page: 2, fraction: 8 / 800 });
+    expect(readingPoint(l, 0, 0, 1)).toEqual({ page: 1, fraction: 0 });
+  });
+
+  it("of two pages side by side is on the one named, and has passed both of a row above", () => {
+    const l = layoutPages(uniform(4), 4, 1, 10, true);
+    expect([1, 2].map((named) => readingPoint(l, 10, 800, named).page)).toEqual([1, 2]);
+    expect(readingPoint(l, 400, 800, 3).page).toBe(2);
+    expect(readingPoint(l, 700, 800, 4).page).toBe(4);
   });
 });

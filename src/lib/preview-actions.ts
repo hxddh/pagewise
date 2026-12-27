@@ -1,4 +1,4 @@
-import type { PdfRect } from "./types";
+import type { QuoteRect } from "./types";
 
 export interface PreviewPageActions {
   prevPage: () => void;
@@ -66,8 +66,8 @@ export function previewJumpToPage(page: number): boolean {
  */
 type RevealAction = (
   page: number,
-  rects: PdfRect[] | null,
-  secondPage?: { page: number; rects: PdfRect[] },
+  rects: QuoteRect[] | null,
+  secondPage?: { page: number; rects: QuoteRect[] },
 ) => void;
 let reveal: RevealAction | null = null;
 
@@ -77,8 +77,8 @@ export function registerRevealAction(next: RevealAction | null): void {
 
 export function previewReveal(
   page: number,
-  rects: PdfRect[] | null,
-  secondPage?: { page: number; rects: PdfRect[] },
+  rects: QuoteRect[] | null,
+  secondPage?: { page: number; rects: QuoteRect[] },
 ): boolean {
   if (!reveal) return false;
   reveal(page, rects, secondPage);

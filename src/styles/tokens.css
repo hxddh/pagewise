@@ -26,7 +26,7 @@
   --accent-on: #ffffff;
   --success: #3dd68c;
   --warning: #f0b429;
-  --danger: #f26166;
+  --danger: #f7797d; /* 4.5:1 on a raised surface under the pointer (55.0; was 3.8) */
   /*
    * The highlighter. Not a UI colour — it is the wash a reader leaves over
    * words, so it stays yellow in both themes the way a real highlighter does.
