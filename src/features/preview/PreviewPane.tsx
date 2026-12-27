@@ -42,7 +42,7 @@ import { ImagePage } from "./ImagePage";
 import { useMarkRevision } from "./useMarks";
 import { useRevealedCitation, useSearchHit } from "./useSearchHit";
 import { CitationHighlight, type RevealedCitation } from "./CitationHighlight";
-import { pdfRectToBox, topLeftRectToBox, type HighlightBox } from "./search-highlight";
+import { pdfRectToBox, quoteBoxes, topLeftRectToBox, type HighlightBox } from "./search-highlight";
 import { sidebarTabState } from "./sidebar-tabs";
 import { SIDEBAR_PANEL_IDS } from "../../lib/panel-ids";
 import { addMark, getMarks } from "../../lib/mark-store";
@@ -392,7 +392,7 @@ function PreviewPaneInner({
     void getPageGeometry(doc.path, revealedCitation.page)
       .then((geometry) => {
         if (cancelled) return;
-        const frame = frameAround(revealedCitation.rects.map((r) => pdfRectToBox(r, geometry)));
+        const frame = frameAround(quoteBoxes(revealedCitation.rects, geometry));
         if (!frame) return;
         targetNonceRef.current += 1;
         setScrollTarget({
@@ -879,9 +879,9 @@ function PreviewPaneInner({
             />
           )}
           {citationRects && citationRects.length > 0 ? (
-            <CitationHighlight path={doc.path} page={slotPage} rects={citationRects} />
+            <CitationHighlight path={doc.path} page={slotPage} rects={citationRects} textLayerActive={state?.textLayerActive} />
           ) : (
-            <HoverCitationHighlight path={doc.path} page={slotPage} />
+            <HoverCitationHighlight path={doc.path} page={slotPage} textLayerActive={state?.textLayerActive} />
           )}
           {pendingRegion?.page === slotPage && <div className="pdf-region-band" style={pendingRegion.box} />}
           <RegionSelectLayer
@@ -936,6 +936,7 @@ function PreviewPaneInner({
           page={slotPage}
           revision={markRevision}
           selectedId={selectedFindingId}
+          textLayerActive={state?.textLayerActive}
           onSelect={(id) => onSelectFinding?.(id)}
         />
         {doc.kind === "pdf" && <LinkLayer doc={doc} page={slotPage} textLayerActive={state?.textLayerActive} onOpen={askToOpenLink} onJump={handleLinkJump} />}
@@ -1409,9 +1410,11 @@ export const PreviewPane = memo(PreviewPaneInner);
 const HoverCitationHighlight = memo(function HoverCitationHighlight({
   path,
   page,
+  textLayerActive,
 }: {
   path: string;
   page: number;
+  textLayerActive?: boolean;
 }) {
   const hovered = useSyncExternalStore(subscribeHoveredHighlight, getHoveredHighlight);
   if (hovered?.kind !== "citation" || hovered.path !== path) return null;
@@ -1422,7 +1425,7 @@ const HoverCitationHighlight = memo(function HoverCitationHighlight({
         ? hovered.secondPage.rects
         : null;
   if (!rects || rects.length === 0) return null;
-  return <CitationHighlight path={path} page={page} rects={rects} />;
+  return <CitationHighlight path={path} page={page} rects={rects} textLayerActive={textLayerActive} />;
 });
 
 /** A double-click that asks for smart zoom rather than for a word (see `onDoubleClick`). */

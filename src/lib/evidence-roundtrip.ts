@@ -104,7 +104,7 @@ const oneLine = (text: string) => text.replace(/\s+/g, " ").trim();
 async function findingTest(path: string, findings: readonly Finding[]) {
   const catalogs = await Promise.all([loadLocaleCatalog("en"), loadLocaleCatalog("zh-CN")]);
   const checked = (page: number) => catalogs.flatMap(({ annotations: a }) => [a.confirmed, a.foundOnPage.replace("{{page}}", String(page))]);
-  const { resolvePlacement } = await import("./finding-anchors");
+  const [{ resolvePlacement }, { quotedParts }] = await Promise.all([import("./finding-anchors"), import("./quote-rect")]);
   return async (note: { page: number; contents: string; rects: readonly PdfRect[] }): Promise<boolean> => {
     const said = oneLine(note.contents);
     for (const f of findings) {
@@ -112,7 +112,12 @@ async function findingTest(path: string, findings: readonly Finding[]) {
       const placed = await resolvePlacement(path, f).catch(() => null);
       if (!placed || !("anchor" in placed)) continue;
       const { page, rects, secondPage } = placed.anchor;
-      if ([{ page, rects }, ...(secondPage ? [secondPage] : [])].some((at) => at.page === note.page && sameSpot(at.rects, note.rects))) return true;
+      for (const at of [{ page, rects }, ...(secondPage ? [secondPage] : [])]) {
+        if (at.page !== note.page) continue;
+        // Over its words, or over their whole lines, each once, as a copy made before 55.0 has it.
+        const lines = at.rects.filter((r, i) => i === 0 || r.x !== at.rects[i - 1]!.x || r.y !== at.rects[i - 1]!.y);
+        if (sameSpot(lines, note.rects) || sameSpot(await quotedParts(path, at.page, at.rects), note.rects)) return true;
+      }
     }
     return false;
   };

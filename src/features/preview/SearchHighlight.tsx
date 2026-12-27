@@ -2,6 +2,7 @@ import { useEffect, useEffectEvent, useState } from "react";
 import { getPageGeometry } from "../../lib/pdf";
 import { pageRuns } from "../../lib/finding-anchors";
 import { highlightOccurrences, type HighlightBox, type HighlightOccurrence } from "./search-highlight";
+import { activeTextLayer } from "./text-layer";
 
 interface SearchHighlightProps {
   path: string;
@@ -37,8 +38,7 @@ export function SearchHighlight({
       try {
         const [runs, geometry] = await Promise.all([pageRuns(path, page), getPageGeometry(path, page)]);
         if (cancelled) return;
-        const layer = document.querySelector<HTMLElement>(`.pdf-page-slot[data-page="${page}"] .pdf-text-layer-active`);
-        setFound({ items: highlightOccurrences(runs.items, query, geometry, layer), words: `${path} ${page} ${query}` });
+        setFound({ items: highlightOccurrences(runs.items, query, geometry, activeTextLayer(page)), words: `${path} ${page} ${query}` });
       } catch {
         // Highlighting is an aid, not the navigation itself — the jump already
         // happened, so a failure here leaves the page as it was.

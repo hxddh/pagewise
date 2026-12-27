@@ -3,7 +3,7 @@
  * reading order, bracketed/spaced elisions, inline formatting tags, and
  * cross-page seam quotes.
  */
-import type { PdfRect, TextItemRect } from "./types";
+import type { PdfRect, QuoteRect, TextItemRect } from "./types";
 
 /** Reading-order geometry: an OCR run's upright box on a `/Rotate` page, else its rect (v31). */
 const geo = (it: TextItemRect): PdfRect => it.layout ?? it.rect;
@@ -13,15 +13,15 @@ export const MAX_QUOTE_ITEMS = 120; // a scanned Chinese line is a run per chara
 
 export type LocateOutcome =
   /** `skipped`: for an elided quote, the page's words each ellipsis stands for (v31 R-04). */
-  | { status: "located"; items: TextItemRect[]; rects: PdfRect[]; skipped?: string[] }
+  | { status: "located"; items: TextItemRect[]; rects: QuoteRect[]; skipped?: string[] }
   | { status: "absent" }
   | { status: "uncheckable" }
   | { status: "unreadable" };
 
 export interface CrossPageLocated {
   status: "located";
-  first: { items: TextItemRect[]; rects: PdfRect[] };
-  second: { items: TextItemRect[]; rects: PdfRect[] };
+  first: { items: TextItemRect[]; rects: QuoteRect[] };
+  second: { items: TextItemRect[]; rects: QuoteRect[] };
 }
 
 const DROPPED = /[\s\-\u00AD\u2010\u2011\u2012\u2013\u2014\u2212*#\\|~=]/;
@@ -107,7 +107,31 @@ export function locateQuote(items: readonly TextItemRect[], quote: string): Loca
   return first ? { status: "located", ...first } : { status: "absent" };
 }
 
-type Match = { items: TextItemRect[]; rects: PdfRect[]; skipped?: string[] };
+type Match = { items: TextItemRect[]; rects: QuoteRect[]; skipped?: string[] };
+
+/** Half a character, or a letter without its accent, is no place to stop. */
+const CONTINUES = /^[\p{M}\uDC00-\uDFFF]/u;
+
+/**
+ * The rects of `runs`, the first and the last with the characters the quote takes of them (55.0): the folded page
+ * from `start` to `end`. Runs are lines, and a quote of six words lit the two lines it began and ended on.
+ */
+function quoteRects(items: readonly TextItemRect[], page: FoldedPage, runs: readonly number[], start: number, end: number): QuoteRect[] {
+  const last = runs.length - 1;
+  const known = page.itemAt[start] === runs[0] && page.itemAt[end - 1] === runs[last];
+  return runs.map((run, k) => {
+    const { rect, text: raw, cut } = items[run]!;
+    if (!known || cut || (k > 0 && k < last)) return rect;
+    const text = raw.normalize("NFC");
+    const from = k === 0 ? page.offAt[start]! : 0;
+    let to = k === last ? page.offAt[end - 1]! + 1 : text.length;
+    while (to < text.length && CONTINUES.test(text.slice(to))) to += 1;
+    return text.slice(0, from).trim() || text.slice(to).trim() ? { ...rect, part: { text, from, to } } : rect;
+  });
+}
+
+const runsBetween = (first: number, last: number) =>
+  Array.from({ length: Math.min(last - first + 1, MAX_QUOTE_ITEMS) }, (_, k) => first + k);
 
 /**
  * Return up to `maxMatches` distinct occurrences of `quote` on the page so
@@ -131,16 +155,16 @@ export function locateQuoteAll(
     if (at < 0) break;
     const first = page.itemAt[at]!;
     const last = page.itemAt[at + needle.length - 1]!;
-    const span = items.slice(first, Math.min(last + 1, first + MAX_QUOTE_ITEMS));
-    matches.push({ items: span, rects: span.map((it) => it.rect) });
+    const runs = runsBetween(first, last);
+    matches.push({ items: runs.map((i) => items[i]!), rects: quoteRects(items, page, runs, at, at + needle.length) });
     from = at + Math.max(1, needle.length);
   }
   if (matches.length > 0) return matches;
 
   const chains = chainLocateAll(items, needle, 0, maxMatches);
   for (const ch of chains) {
-    const span = ch.map((i) => items[i]!);
-    matches.push({ items: span, rects: span.map((it) => it.rect) });
+    const { start, end } = chainSpan(page, ch, needle);
+    matches.push({ items: ch.map((i) => items[i]!), rects: quoteRects(items, page, ch, start, end) });
   }
   if (matches.length > 0) return matches;
   // Every elided occurrence, each with what its own ellipses skipped (v31.1):
@@ -255,7 +279,9 @@ function locateElided(items: readonly TextItemRect[], quote: string, page: Folde
     budget += 160;
     const span = runs.slice(0, MAX_QUOTE_ITEMS).map((i) => items[i]!);
     const skipped = rest.map((m, k) => skippedText(items, page, matched[k]!.end, m.start));
-    out.push({ items: span, rects: span.map((item) => item.rect), skipped });
+    // A run two of the parts stand on is lit twice, and what the ellipsis left out between them is not.
+    const rects = matched.flatMap((m) => quoteRects(items, page, m.runs, m.start, m.end)).slice(0, MAX_QUOTE_ITEMS);
+    out.push({ items: span, rects, skipped });
   }
   return out;
 }
@@ -355,12 +381,12 @@ export function locateAcrossPages(
     }
     const bFirst = pageB.itemAt[atB]!;
     const bLast = pageB.itemAt[atB + right.length - 1]!;
-    const spanA = itemsA.slice(aFirst, Math.min(aLast + 1, aFirst + MAX_QUOTE_ITEMS));
-    const spanB = itemsB.slice(bFirst, Math.min(bLast + 1, bFirst + MAX_QUOTE_ITEMS));
+    const runsA = runsBetween(aFirst, aLast);
+    const runsB = runsBetween(bFirst, bLast);
     return {
       status: "located",
-      first: { items: spanA, rects: spanA.map((it) => it.rect) },
-      second: { items: spanB, rects: spanB.map((it) => it.rect) },
+      first: { items: runsA.map((i) => itemsA[i]!), rects: quoteRects(itemsA, pageA, runsA, atA, atA + left.length) },
+      second: { items: runsB.map((i) => itemsB[i]!), rects: quoteRects(itemsB, pageB, runsB, atB, atB + right.length) },
     };
   }
   return null;

@@ -14,7 +14,8 @@
  *
  *   - the annotation is there, a Highlight, with the contents written;
  *   - the text pdf.js finds under its quads (`overlaidText`, what a reader
- *     copies from a highlight) contains the quote.
+ *     copies from a highlight) contains the quote, and how much more than it (55.0:
+ *     the words are written and not the lines they stand on).
  *
  * No model is involved.
  */
@@ -24,6 +25,7 @@ import { mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { createRequire } from "node:module";
 import { locateQuote } from "../src/lib/quote-locate";
+import { quotedPart } from "../src/lib/quote-rect";
 import { PAGEWISE_AUTHOR, readableAnnotations } from "../src/lib/pdf-annotations";
 import { corpusFiles, CORPUS, loadDoc, OUT, ROOT } from "./lib/corpus";
 import { quotesFor } from "./lib/quotes";
@@ -37,7 +39,7 @@ const DIR = join(OUT, "annotated");
 /** Letters and digits only, lower-cased: how a reader compares copied text. */
 const fold = (s: string) => s.normalize("NFKC").toLowerCase().replace(/[^\p{L}\p{N}]/gu, "");
 
-export const ANNOTATE_GATES = { present: 1, covered: 0.97 };
+export const ANNOTATE_GATES = { present: 1, covered: 0.97, under: 1.1 };
 
 async function pdfjs() {
   const lib = await import("pdfjs-dist/legacy/build/pdf.mjs");
@@ -58,6 +60,8 @@ describe("evidence written into the PDF", () => {
     let written = 0;
     let present = 0;
     let covered = 0;
+    let quoted = 0;
+    let under = 0;
     const misses: string[] = [];
     const rows: string[] = [];
 
@@ -76,7 +80,7 @@ describe("evidence written into the PDF", () => {
         annotations.push({
           id,
           page: q.page,
-          rects: outcome.rects,
+          rects: outcome.rects.map((r) => quotedPart(r)),
           frame: "pdf",
           contents: `claim ${id}`,
           // Both authors the app writes: a finding's, and a reader's mark ("Reader · PageWise"). Read back,
@@ -107,6 +111,8 @@ describe("evidence written into the PDF", () => {
           if (!want || a.subtype !== "Highlight" || want.page !== page) continue;
           seen.add(a.contents);
           if (!a.pagewise) ownMissed.push(`${doc.id} p${page}: ${a.author}`);
+          quoted += fold(want.quote).length;
+          under += fold(a.quoted).length;
           if (fold(a.quoted).includes(fold(want.quote))) docCovered += 1;
           else if (misses.length < 20) misses.push(`${doc.id} p${page}: "${want.quote}" → "${a.quoted}"`);
         }
@@ -122,6 +128,7 @@ describe("evidence written into the PDF", () => {
       ["| document | written | read back | text under the highlight is the quote |", "|---|---:|---:|---:|", ...rows,
         `| **all** | ${written} | ${present} | **${covered}** (${((100 * covered) / Math.max(1, present)).toFixed(1)}%) |`].join("\n"),
     );
+    console.log(`letters under the highlights for each quoted: ${(under / Math.max(1, quoted)).toFixed(2)}`);
     for (const m of misses) console.log(`  ${m}`);
     writeFileSync(join(OUT, "annotate.json"), JSON.stringify({ written, present, covered, misses }, null, 2));
 
@@ -129,6 +136,7 @@ describe("evidence written into the PDF", () => {
     expect(ownMissed, "every exported annotation is known as PageWise's own when reopened").toEqual([]);
     expect(present / written).toBeGreaterThanOrEqual(ANNOTATE_GATES.present);
     expect(covered / present).toBeGreaterThanOrEqual(ANNOTATE_GATES.covered);
+    expect(under / quoted, "the words are lit, not their lines").toBeLessThanOrEqual(ANNOTATE_GATES.under);
     // Explicit geometry guard for rotated (`/Rotate 0/90/180/270`) and non-zero CropBox PDFs (30.0).
     for (const special of ["rotated", "cropped"]) {
       const stat = perDocStats.get(special);

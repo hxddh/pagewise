@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { PageGeometry } from "../../lib/pdf";
-import { highlightOccurrences, joinRuns, layerBoxesForRange } from "./search-highlight";
+import { highlightOccurrences, joinRuns, layerBoxesForRange, quoteBoxes } from "./search-highlight";
 
 const items = (...texts: string[]) => texts.map((text, i) => ({ text, rect: { x: 0, y: 700 - i * 20, width: 100, height: 12 } }));
 
@@ -15,10 +15,14 @@ function layerOf(...lines: string[][]) {
 beforeEach(() => {
   Range.prototype.getBoundingClientRect = function (this: Range) {
     const span = this.startContainer.parentElement!;
-    let x = 0;
-    for (let s = span.previousElementSibling as HTMLElement | null; s && s.dataset.line === span.dataset.line; s = s.previousElementSibling as HTMLElement | null) x += s.textContent!.length * 10;
-    const left = x + this.startOffset * 10;
-    return { left, top: Number(span.dataset.line) * 100, width: (this.endOffset - this.startOffset) * 10, height: 12 } as DOMRect;
+    const xOf = (node: Node, offset: number) => {
+      const at = node.parentElement!;
+      let x = offset * 10;
+      for (let s = at.previousElementSibling as HTMLElement | null; s && s.dataset.line === at.dataset.line; s = s.previousElementSibling as HTMLElement | null) x += s.textContent!.length * 10;
+      return x;
+    };
+    const left = xOf(this.startContainer, this.startOffset);
+    return { left, top: Number(span.dataset.line) * 100, width: xOf(this.endContainer, this.endOffset) - left, height: 12 } as DOMRect;
   };
 });
 afterEach(() => {
@@ -59,5 +63,44 @@ describe("a written reference is boxed by the page's own words (53.0)", () => {
 
   it("leaves it to the estimate when the layer does not read as the runs do", () => {
     expect(boxesOf(layerOf(["§ 2 applies"]), ["Section 2 applies"], "Section 2")).toBeNull();
+  });
+});
+
+describe("a followed citation lights its words (55.0)", () => {
+  const geometry = { viewportWidth: 1000, viewportHeight: 1000, toViewportPoint: (x: number, y: number) => [x, 1000 - y], view: [0, 0, 1000, 1000] } as unknown as PageGeometry;
+  /** Run `line` of a page whose characters are 10 wide, where `layerOf` sets it. */
+  const rectOf = (text: string, line: number, words: string) => {
+    const from = text.indexOf(words);
+    return { x: 0, y: 1000 - line * 100 - 12, width: text.length * 10, height: 12, part: { text, from, to: from + words.length } };
+  };
+
+  it("measured on the page, of the same words elsewhere those on its own line", () => {
+    const text = "within thirty days of receipt";
+    const layer = layerOf(["thirty days before"], [text]);
+    const [box] = quoteBoxes([rectOf(text, 1, "thirty days")], geometry, layer);
+    expect(box!.left).toBeCloseTo(0.07);
+    expect(box!.width).toBeCloseTo(0.11);
+    expect(box!.top).toBeCloseTo(0.1);
+  });
+
+  it("over several spans, and with a ligature the layer spells out", () => {
+    const text = "the o\ufb03cer signs it";
+    const [box] = quoteBoxes([rectOf(text, 0, "o\ufb03cer signs")], geometry, layerOf(["the off", "icer si", "gns it"]));
+    expect([box!.left, box!.width]).toEqual([0.04, 0.13]);
+  });
+
+  it("by estimate before the words are laid out, with no letter cut off", () => {
+    const text = "within thirty days of receipt";
+    const [box] = quoteBoxes([rectOf(text, 1, "thirty days")], geometry);
+    expect(box!.left).toBeLessThanOrEqual(0.07);
+    expect(box!.left).toBeGreaterThan(0.04);
+    expect(box!.left + box!.width).toBeGreaterThanOrEqual(0.18);
+    expect(box!.width).toBeLessThan(0.15);
+  });
+
+  it("the whole run where the quote's place in it is not known", () => {
+    const { part: _part, ...rect } = rectOf("within thirty days of receipt", 1, "thirty");
+    const [box] = quoteBoxes([rect], geometry, layerOf(["x"], ["within thirty days of receipt"]));
+    expect([box!.left, box!.width]).toEqual([0, 0.29]);
   });
 });
