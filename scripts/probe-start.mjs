@@ -54,7 +54,7 @@ await once("1-again", pdf, { full: true });
 const zoomed = resolve("zoomed.pdf");
 const talked = resolve("talked.pdf");
 copyFileSync(long, zoomed);
-copyFileSync(pdf, talked);
+writeFileSync(talked, Buffer.concat([readFileSync(pdf), Buffer.from("\n% talked\n")]));
 await once("2-zoomed-new", zoomed, { full: true });
 await once("3-zoomed", zoomed, { full: true });
 await once("4-talked-new", talked, { full: true });

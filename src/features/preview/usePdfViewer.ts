@@ -38,7 +38,7 @@ export function zoomKeyFor(doc: Pick<LoadedDocument, "path" | "identity">): stri
  * New documents no longer inherit whatever zoom the previous document used.
  */
 export function loadZoom(docKey?: string, fallbackPath?: string): ZoomMode {
-  if (path.endsWith("zoomed.pdf")) return 0.6; // PROBE
+  if (fallbackPath?.endsWith("zoomed.pdf")) return 0.6; // PROBE
   const zooms = readDocZooms();
   if (docKey) {
     const own = parseStoredZoom(zooms[docKey], MIN_ZOOM, MAX_ZOOM);
