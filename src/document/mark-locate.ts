@@ -14,7 +14,7 @@
  */
 import { docCache } from "../lib/doc-cache";
 import { ocrStandsInForTextLayer } from "../lib/doc-text";
-import { getMarks, marksComplete, noteContexts, placeMarks, type Mark, type MarkContext } from "../lib/mark-store";
+import { getMarks, marksComplete, MAX_MARK_TEXT, noteContexts, placeMarks, type Mark, type MarkContext } from "../lib/mark-store";
 import { cachedOcrPage } from "../lib/ocr/ocr-service";
 import { figureRuns } from "../lib/ocr/figure-text";
 import { getPageGeometry, pageTextItems } from "../lib/pdf";
@@ -32,6 +32,8 @@ const MIN_AGREE_REPEATED = 24;
 const LONG = 20;
 /** A mark from before 55.0 kept no more of its words than this: its rectangles go on where they stop. */
 const CUT_AT = 500;
+/** Whether a mark's words stop before the mark does: what the rest of it said is not known. */
+const isCut = (mark: Mark) => mark.text.length === CUT_AT || mark.text.length === MAX_MARK_TEXT;
 /** Past this many the words say nothing about the place. */
 const MAX_PLACES_LOOKED_AT = 2_000;
 /** Of the same words on one page, this many are told apart by the mark's rectangle. */
@@ -169,17 +171,24 @@ function contextOf(text: string, at: number, length: number, all: readonly numbe
 /** Digits with the sign before them: folding drops a dash, and "-5%" is not "5%", nor "-$5" "$5". About 5% is not 5% either. */
 const numbers = (text: string) => (text.normalize("NFKC").replace(/[\s\p{Sc}]+/gu, "").replace(/[\u2010-\u2015\u2212]/g, "-").match(/[-~]?\d/g) ?? []).join("");
 
-/** What is set right against a run on the side `step` goes, in runs of their own: a digit or a sign put in later often is. A footnote's number, raised and small, is not of the word. */
+/**
+ * What is set right against a run on the side `step` goes, in runs of their own: a digit or a sign put in later often
+ * is, and last in the file. A footnote's number, raised and small, is not of the word.
+ */
 function besideRun(items: readonly TextItemRect[], item: number, step: 1 | -1): string {
-  let out = "";
-  for (let i = item; items[i + step]; i += step) {
-    const [near, next] = [items[i]!.rect, items[i + step]!.rect];
-    const [left, right] = step > 0 ? [near, next] : [next, near];
-    const slack = near.height * 0.15;
-    if (Math.abs(next.y - near.y) > slack || Math.abs(next.height - near.height) > slack || Math.abs(right.x - left.x - left.width) > slack) break;
-    const text = items[i + step]!.text.normalize("NFC");
+  let [out, near] = ["", items[item]!];
+  for (let n = 0; n < 40; n += 1) {
+    const { x, y, width, height } = near.rect;
+    const slack = height * 0.15;
+    const next = items.find(
+      ({ rect: r, text }) =>
+        text && Math.abs(r.y - y) <= slack && Math.abs(r.height - height) <= slack && r.width > 0 && Math.abs(step > 0 ? r.x - x - width : x - r.x - r.width) <= slack,
+    );
+    if (!next || next === near) break;
+    const text = next.text.normalize("NFC");
     out = step > 0 ? out + text : text + out;
     if (/\s/.test(text)) break;
+    near = next;
   }
   return out;
 }
@@ -193,6 +202,9 @@ const JOINED = {
   number: [new RegExp(`(?:${LETTER}+[.,${DASH}]?)+$`, "u"), new RegExp(`^(?:[.,${DASH}]?${LETTER}+| \\d{3}(?!\\d)|[%\\u2030])+`, "u")],
 };
 const isLetter = new RegExp(LETTER, "u");
+const WORDY = /[\p{L}\p{N}]/u;
+/** "— 7": a dash that stands apart is no sign of the number, nor among the words found. */
+const LEADING_DASH = new RegExp(`^(?:[${DASH}]\\s+)+`, "u");
 const isSigned = new RegExp(`(?:^|[^\\p{L}\\p{N}])[${DASH}]\\p{Sc}?$`, "u");
 
 /**
@@ -203,17 +215,23 @@ function sameWords(items: readonly TextItemRect[], ranges: readonly RunRange[], 
   const textOf = (r: RunRange) => items[r.item]!.text.normalize("NFC");
   const [first, last] = [ranges[0], ranges[ranges.length - 1]];
   if (!first || !last) return false;
-  const words = ranges.map((r) => textOf(r).slice(r.from, r.to)).join("");
+  // With the runs of nothing but signs between them: "10", "-", "13".
+  const words = ranges
+    .map((r, i) => {
+      const between = i > 0 ? items.slice(ranges[i - 1]!.item + 1, r.item).map((it) => it.text) : [];
+      return (between.some((t) => WORDY.test(t)) ? "" : between.join("")) + textOf(r).slice(r.from, r.to);
+    })
+    .join("");
   const before = besideRun(items, first.item, -1) + textOf(first).slice(0, first.from);
   const after = textOf(last).slice(last.to) + besideRun(items, last.item, 1);
   const signed = /^\p{Sc}?\d/u.test(words) && isSigned.test(before);
-  if (numbers((signed ? "-" : "") + words) !== numbers(mark.text)) return false;
+  if (numbers((signed ? "-" : "") + words) !== numbers(mark.text.replace(LEADING_DASH, ""))) return false;
   if (/^\d/.test(words) && /\d[.,]?$/.test(before)) return false;
   if (/\d$/.test(words) && /^[.,]?\d/.test(after)) return false;
   const rest = (side: 0 | 1, edge: string, text: string) =>
     isLetter.test(edge) ? foldWords(JOINED[/\d/.test(edge) ? "number" : "word"][side]!.exec(text)?.[0] ?? "") : "";
   const [head, tail] = [rest(0, words[0]!, before), rest(1, words.slice(-1), after)];
-  const cutLong = !mark.around && mark.text.length === CUT_AT;
+  const cutLong = !mark.around && isCut(mark);
   return (!head || Boolean(mark.around?.before.endsWith(head.slice(-CONTEXT)))) && (!tail || cutLong || Boolean(mark.around?.after.startsWith(tail.slice(0, CONTEXT))));
 }
 
@@ -241,6 +259,39 @@ function readsOn(items: readonly TextItemRect[], ranges: readonly RunRange[]): b
         (!on(o, a) && !on(o, b) && mid(o) < mid(a) && mid(o) > mid(b) && o.x < right && o.x + o.width > left),
     );
   });
+}
+
+/**
+ * What stands on the page among runs that follow each other in the file: a "not" put between them may be the last
+ * thing in it. From one column to the next there is no telling, and no line between.
+ */
+function amongRuns(items: readonly TextItemRect[], ranges: readonly RunRange[]): string {
+  const mid = (r: PdfRect) => r.y + r.height / 2;
+  // Those between them in the file too are only signs: letters there would have kept the words from being found.
+  const [first, last] = [ranges[0]!.item, ranges[ranges.length - 1]!.item];
+  if (first === last) return "";
+  const others = items.filter((it, i) => (i < first || i > last) && WORDY.test(it.text));
+  const seen = new Set<TextItemRect>();
+  for (const [i, range] of ranges.slice(1).entries()) {
+    const [a, b] = [items[ranges[i]!.item]!.rect, items[range.item]!.rect];
+    const h = Math.max(a.height, b.height);
+    // A turned page's lines stand upright: what is beside them is not told from what is above.
+    if (h > 1.5 * Math.max(a.width, b.width)) continue;
+    const on = (r: PdfRect, line: PdfRect) => Math.abs(mid(r) - mid(line)) < h / 2;
+    const [endA, endB, slack] = [a.x + a.width, b.x + b.width, h / 4];
+    const oneLine = on(a, b);
+    if (!oneLine && (mid(b) > mid(a) || mid(a) - mid(b) > 4 * h)) continue;
+    for (const it of others) {
+      const o = it.rect;
+      const inside = oneLine
+        ? on(o, a) && o.x >= endA - slack && o.x + o.width <= b.x + slack
+        : (on(o, a) && o.x >= endA - slack && o.x - endA < h * 0.8) ||
+          (on(o, b) && o.x + o.width <= b.x + slack && b.x - o.x - o.width < h * 0.8) ||
+          (!on(o, a) && !on(o, b) && mid(o) < mid(a) && mid(o) > mid(b) && o.x < Math.max(endA, endB) && o.x + o.width > Math.min(a.x, b.x));
+      if (inside) seen.add(it);
+    }
+  }
+  return [...seen].map((it) => foldWords(it.text)).join(" ").slice(0, 200);
 }
 
 /** The words' own rectangles, one a line, measured as a mark's are: from the visible page's top left. */
@@ -271,7 +322,7 @@ function inPlace(mark: Mark, rects: readonly PdfRect[]): boolean {
       return cy > m.y && cy < m.y + m.height && r.x > m.x - r.height && r.x + r.width < m.x + m.width + r.height;
     }),
   );
-  return within && (mark.kind === "region" || mark.text.length === CUT_AT || was.height < now.height + rects[0]!.height);
+  return within && (mark.kind === "region" || isCut(mark) || was.height < now.height + rects[0]!.height);
 }
 
 /**
@@ -325,8 +376,8 @@ class Search {
     return lo + 1;
   }
 
-  /** The place itself, or null when the words are not the mark's own or run over a page's end. */
-  async spot(mark: Mark, needle: string, at: number): Promise<Spot | null> {
+  /** The runs the words at `at` are in; null when they run over a page's end. */
+  private async runsAt(needle: string, at: number) {
     const page = this.pageAt(at);
     const [start, end] = [this.book.starts[page - 1]!, this.book.starts[page]!];
     if (at + needle.length > end) return null;
@@ -334,9 +385,14 @@ class Search {
     const here = occurrences(foldedText(items), needle);
     const inBook = occurrences(this.book.text.slice(start, end), needle);
     const from = here[inBook.indexOf(at - start)];
-    if (from === undefined || here.length !== inBook.length) return null;
-    const ranges = rangesAt(items, from, from + needle.length);
-    return sameWords(items, ranges, mark) ? { page, rects: await rectsOf(this.path, page, items, ranges), at } : null;
+    return from === undefined || here.length !== inBook.length ? null : { page, items, ranges: rangesAt(items, from, from + needle.length) };
+  }
+
+  /** The place itself, or null when the words there are not the mark's own. */
+  async spot(mark: Mark, needle: string, at: number): Promise<Spot | null> {
+    const runs = await this.runsAt(needle, at);
+    if (!runs || !sameWords(runs.items, runs.ranges, mark) || amongRuns(runs.items, runs.ranges) !== (mark.around?.among ?? "")) return null;
+    return { page: runs.page, rects: await rectsOf(this.path, runs.page, runs.items, runs.ranges), at };
   }
 
   async byLayout(mark: Mark, needle: string): Promise<Spot | null> {
@@ -385,12 +441,16 @@ class Search {
     if (here.length > 1) {
       const under: number[] = [];
       for (const o of here.slice(0, MAX_ON_PAGE)) {
-        const spot = await this.spot(mark, needle, o);
-        if (spot && inPlace(mark, spot.rects)) under.push(o);
+        const runs = await this.runsAt(needle, o);
+        if (runs && inPlace(mark, await rectsOf(this.path, runs.page, runs.items, runs.ranges))) under.push(o);
       }
       if (under.length === 1) at = under[0];
     }
-    if (at !== undefined) return { ...contextOf(this.book.text, at, needle.length, all), ...page };
+    if (at !== undefined) {
+      const runs = await this.runsAt(needle, at);
+      const among = runs && amongRuns(runs.items, runs.ranges);
+      return { ...contextOf(this.book.text, at, needle.length, all), ...(among ? { among } : {}), ...page };
+    }
     return page.page ? { before: "", after: "", ...(needle ? { many: true as const, twin: true as const } : {}), ...page } : null;
   }
 }
@@ -441,7 +501,8 @@ export async function locateMarks(path: string): Promise<void> {
     }
     const spot = await search.placeOf(mark, needle, (places.get(needle)?.size ?? 0) > 1).catch(() => null);
     const stays = spot && (spot.rects === mark.rects || (spot.page === mark.page && inPlace(mark, spot.rects)));
-    const moved = !spot ? null : mark.kind === "region" ? regionAround(mark, spot.rects) : spot.rects;
+    // Of a cut one only its page can say that it is all there.
+    const moved = !spot || (isCut(mark) && spot.rects !== mark.rects) ? null : mark.kind === "region" ? regionAround(mark, spot.rects) : spot.rects;
     const rects = moved && stays ? mark.rects : moved;
     if (!spot || !rects) {
       inVain.set(mark.id, pagesRead());

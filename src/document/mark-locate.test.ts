@@ -172,6 +172,64 @@ describe("marks in a new version of the file", () => {
     expect(now(m.id).stamp).toBe("s-c2");
   });
 
+  it("are lost when a word was put among their lines, wherever it is in the file", async () => {
+    const lines = ["The buyer shall pay the full", "purchase price to the seller", "within thirty days of the sale."];
+    const run = (text: string, x: number, y: number) => ({ text, rect: { x, y, width: text.length * EM, height: 11 } });
+    const show = async (name: string, dy: number, extra: TextItemRect[]) => {
+      pdf.pages = [[...(dy ? [run("A new heading over all of it", 72, 740)] : []), ...lines.map((l, i) => run(l, 100, 700 - dy - i * 20)), ...extra]];
+      docCache.set({ path: PATH, name: "a.pdf", kind: "pdf", totalPages: 1, stamp: `s-${name}`, identity: `id-${name}`, pages: [{ page: 1, text: lines.join("\n"), source: "native" }] });
+      await Marks.loadMarks(PATH, `id-${name}`, `s-${name}`);
+      await locateMarks(PATH);
+    };
+    for (const [name, extra, gone] of [
+      ["between two lines", run("not", 160, 670), true],
+      ["at a line's end", run("not", 100 + lines[0]!.length * EM + 3, 680), true],
+      ["before a line", run("not", 82, 660), true],
+      ["in the next column", run("not", 330, 670), false],
+      ["under them all", run("not", 100, 600), false],
+    ] as const) {
+      await show(`${name} 1`, 0, []);
+      const m = Marks.addMark(PATH, { page: 1, text: lines.join(" "), rects: lines.map((l, i) => ({ x: 100, y: 81 + i * 20, width: l.length * EM, height: 11 })), stamp: `s-${name} 1` })!;
+      await locateMarks(PATH);
+      await show(`${name} 2`, 20, [extra]);
+      expect([name, now(m.id).stamp !== `s-${name} 2`]).toEqual([name, gone]);
+    }
+  });
+
+  it("are found where a word stood among their lines all along, and a dash before a number is no sign", async () => {
+    const run = (text: string, x: number, y: number) => ({ text, rect: { x, y, width: text.length * EM, height: 11 } });
+    // As some tools write a page: the words in bold after all the others.
+    const page = (dy: number) => [run("7 A recipient", 100, 700 - dy), run("retry within 10", 210, 700 - dy), run("-", 290, 700 - dy), run("13 seconds of the failure.", 300, 700 - dy), run("MUST", 172, 700 - dy)];
+    const show = async (name: string, items: TextItemRect[]) => {
+      pdf.pages = [items];
+      docCache.set({ path: PATH, name: "a.pdf", kind: "pdf", totalPages: 1, stamp: `s-${name}`, identity: `id-${name}`, pages: [{ page: 1, text: items.map((i) => i.text).join(" "), source: "native" }] });
+      await Marks.loadMarks(PATH, `id-${name}`, `s-${name}`);
+      await locateMarks(PATH);
+    };
+    await show("bold 1", page(0));
+    const m = Marks.addMark(PATH, { page: 1, text: "\u2014 7 A recipient retry within 10 - 13 seconds of the failure.", rects: [{ x: 100, y: 81, width: 330, height: 11 }], stamp: "s-bold 1" })!;
+    await locateMarks(PATH);
+    await show("bold 2", page(40));
+    expect(now(m.id).stamp).toBe("s-bold 2");
+    await show("bold 3", page(60).map((i) => (i.text === "MUST" ? { ...i, text: "MAY" } : i)));
+    expect(now(m.id).stamp).toBe("s-bold 2");
+  });
+
+  it("a mark longer than the words kept of it is not cut short: it stays whole, or is lost", async () => {
+    const doc = contract();
+    const v1 = await open(doc);
+    const lines = v1.pages[0]!.slice(2, 38);
+    const text = lines.map((l) => l.text).join(" ");
+    expect(text.length).toBeGreaterThan(Marks.MAX_MARK_TEXT);
+    const rects = lines.map((l) => ({ x: 72, y: 792 - l.rect.y - 11, width: l.rect.width, height: 11 }));
+    const m = Marks.addMark(PATH, { page: 1, text, rects, stamp: v1.stamp })!;
+    await locateMarks(PATH);
+    const v2 = await open([...doc, sentence(900)]);
+    expect([lost(v2, m.id), now(m.id).rects.length]).toEqual([false, lines.length]);
+    const v3 = await open([sentence(901), ...doc]);
+    expect([lost(v3, m.id), now(m.id).rects.length]).toEqual([true, lines.length]);
+  });
+
   it("tell a repeated sentence from the same one elsewhere, and are lost when it is the one taken out", async () => {
     const doc = contract();
     const twice = "The Supplier shall notify the Customer in writing without undue delay.";
@@ -251,6 +309,7 @@ describe("marks in a new version of the file", () => {
       ["digit", [run("1", 95), run(words.text, 100)], true],
       ["digits and a point", [run("1", 90), run(".", 95), run(words.text, 100)], true],
       ["digit after", [run(words.text, 100), run("5", end)], true],
+      ["digit, last in the file", [run(words.text, 100), run("Then:", 72, 600), run("1", 95)], true],
       ["another column", [run("1", 60), run(words.text, 100)], false],
       ["footnote", [run(words.text, 100), run("5", end, 704, 6)], false],
     ];

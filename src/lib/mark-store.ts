@@ -103,6 +103,8 @@ export interface MarkContext {
   page?: string;
   /** And with the same words around them: nothing tells the two apart. */
   twin?: true;
+  /** Words that stood among its own on the page, though not in the file. */
+  among?: string;
 }
 
 /** Versions a mark remembers its place in. */
