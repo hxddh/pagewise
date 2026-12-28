@@ -198,6 +198,47 @@ describe("marks in a new version of the file", () => {
     expect(now(m.id).stamp).toBe("s-c2");
   });
 
+  it("in columns ten points apart follow their sentence, whichever order the file has the lines in (56.0)", async () => {
+    const left = ["The buyer settles each", "invoice within thirty", "days of its date, and", "pays interest on what", "is late at the rate a", "bank of issue has set"];
+    const right = ["The goods remain with", "the seller until they", "are paid for in whole", "and the risk of a loss", "passes to the buyer as", "they leave the store."];
+    const show = async (name: string, dy: number, across: boolean) => {
+      const run = (lines: string[], x: number) => lines.map((text, i) => ({ text, rect: { x, y: 700 - dy - i * 14, width: 230, height: 11 } }));
+      const [l, r] = [run(left, 72), run(right, 312)];
+      pdf.pages = [[...(dy ? [{ text: "A heading put in", rect: { x: 72, y: 740, width: 90, height: 11 } }] : []), ...(across ? l.flatMap((x, i) => [x, r[i]!]) : [...l, ...r])]];
+      docCache.set({ path: PATH, name: "a.pdf", kind: "pdf", totalPages: 1, stamp: `s-${name}`, identity: `id-${name}`, pages: [{ page: 1, text: "", source: "native" }] });
+      await Marks.loadMarks(PATH, `id-${name}`, `s-${name}`);
+      await locateMarks(PATH);
+    };
+    for (const across of [true, false]) {
+      await show(`n1 ${across}`, 0, across);
+      const marks = [left, right].map((lines, c) => Marks.addMark(PATH, { page: 1, text: lines.slice(0, 4).join(" "), rects: lines.slice(0, 4).map((_, i) => ({ x: 72 + c * 240, y: 81 + i * 14, width: 230, height: 11 })), stamp: `s-n1 ${across}` })!);
+      await locateMarks(PATH);
+      await show(`n2 ${across}`, 20, across);
+      expect(marks.map((m) => now(m.id).rects.map((r) => [r.x, r.y]))).toEqual([72, 312].map((x) => [101, 115, 129, 143].map((y) => [x, y])));
+    }
+  });
+
+  it("of two parties signing side by side, never pass from one to the other (56.0)", async () => {
+    const run = (text: string, x: number, y: number) => ({ text, rect: { x, y, width: text.length * EM, height: 11 } });
+    const cells = [["Seller: Harbour Supply Ltd", "Buyer: Northfield Medical Devices Ltd"], ["Authorised by: ______", "Authorised by: ______"]];
+    const show = async (name: string, byRow: boolean, y: number) => {
+      const at = (r: number, c: number) => run(cells[r]![c]!, 72 + c * 230, y - r * 16);
+      pdf.pages = [byRow ? [at(0, 0), at(0, 1), at(1, 0), at(1, 1)] : [at(0, 0), at(1, 0), at(0, 1), at(1, 1)]];
+      docCache.set({ path: PATH, name: "a.pdf", kind: "pdf", totalPages: 1, stamp: `s-${name}`, identity: `id-${name}`, pages: [{ page: 1, text: "", source: "native" }] });
+      await Marks.loadMarks(PATH, `id-${name}`, `s-${name}`);
+      await locateMarks(PATH);
+    };
+    await show("g1", false, 700);
+    const from = 302 + "Buyer: Northfield ".length * EM;
+    const m = Marks.addMark(PATH, { page: 1, text: "Medical Devices Ltd Authorised by", rects: [{ x: from, y: 81, width: 95, height: 11 }, { x: 302, y: 97, width: 65, height: 11 }], stamp: "s-g1" })!;
+    await locateMarks(PATH);
+    await show("g2", true, 600);
+    // Read row by row the seller's line comes next: lost, not on the seller's.
+    expect(now(m.id).stamp).toBe("s-g1");
+    await show("g3", false, 600);
+    expect(now(m.id)).toMatchObject({ stamp: "s-g3", rects: [{ y: 181 }, { x: 302, y: 197 }] });
+  });
+
   it("are lost when a word was put among their lines, wherever it is in the file", async () => {
     const lines = ["The buyer shall pay the full", "purchase price to the seller", "within thirty days of the sale."];
     const run = (text: string, x: number, y: number) => ({ text, rect: { x, y, width: text.length * EM, height: 11 } });

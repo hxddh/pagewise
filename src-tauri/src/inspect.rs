@@ -2296,6 +2296,122 @@ fn reorder_two_column_blocks(
     blocks_by_page
 }
 
+/// The least that parts two columns: words set justified stand nearer to each other.
+const COLUMN_GAP: f32 = 4.0;
+/// Lines of prose a page needs on both sides before it is taken for one in two columns.
+const COLUMN_LINES: usize = 4;
+
+/// Put the runs of a page set in two columns one column after the other, as they are read and as the page's text
+/// already has them (56.0). The extractor lists them by height, a line of one, then a line of the other: a sentence of
+/// more than a line was not found where the columns are close, and a mark on it was lost in the next version.
+///
+/// What crosses the gap (a heading, a figure's title) stays between what is above it and below it, and so do rows
+/// that are no prose on either side: a table over the width of the page is read across.
+fn order_by_column(items: &mut Vec<TextItemRect>) {
+    let right_to_left = |t: &str| t.chars().any(|c| ('\u{590}'..'\u{900}').contains(&c));
+    if items.iter().filter(|i| right_to_left(&i.text)).count() * 2 > items.len() {
+        return;
+    }
+    let end = |i: usize| items[i].rect.x + items[i].rect.width;
+    // The page's lines from the top, each from the left.
+    let mut order: Vec<usize> = (0..items.len()).collect();
+    order.sort_by(|&a, &b| items[b].rect.y.total_cmp(&items[a].rect.y));
+    let mut rows: Vec<Vec<usize>> = Vec::new();
+    for i in order {
+        match rows.last_mut() {
+            Some(row) if (items[row[0]].rect.y - items[i].rect.y).abs() <= 1.5 => row.push(i),
+            _ => rows.push(vec![i]),
+        }
+    }
+    for row in &mut rows {
+        row.sort_by(|&a, &b| items[a].rect.x.total_cmp(&items[b].rect.x));
+    }
+
+    // Where the right column begins: the most lines do there, after a gap.
+    let mut starts: Vec<f32> = Vec::new();
+    for row in &rows {
+        let mut to = f32::MIN;
+        for &i in row {
+            if items[i].rect.x - to >= COLUMN_GAP {
+                starts.push(items[i].rect.x);
+            }
+            to = to.max(end(i));
+        }
+    }
+    starts.sort_by(f32::total_cmp);
+    let left = starts.first().copied().unwrap_or(0.0);
+    let right = (0..items.len()).map(end).fold(f32::MIN, f32::max);
+    let begins_at = |x: f32| starts.iter().filter(|&&s| (s - x).abs() <= 1.0).count();
+    let Some(gap) = starts
+        .iter()
+        .copied()
+        .filter(|&x| x - left >= (right - left) * 0.4 && x - left <= (right - left) * 0.6)
+        .max_by_key(|&x| begins_at(x))
+    else {
+        return;
+    };
+    let width = (gap - left).min(right - gap) - COLUMN_GAP;
+    let crosses = |i: usize| items[i].rect.x < gap - 2.0 && end(i) > gap - COLUMN_GAP;
+    // Whether one side of a line is prose: all but the last line of a paragraph fill the column.
+    let prose = |side: &[usize]| {
+        let mut to = f32::MAX;
+        side.last()
+            .is_some_and(|&l| end(l) - items[side[0]].rect.x >= width * 0.6)
+            && side.iter().all(|&i| {
+                let apart = items[i].rect.x - std::mem::replace(&mut to, end(i));
+                apart < items[i].rect.height * 2.0
+            })
+    };
+    let sides = |row: &[usize]| {
+        let cut = row.partition_point(|&i| items[i].rect.x < gap - 2.0);
+        (
+            prose(&row[..cut]),
+            prose(&row[cut..]),
+            cut > 0 && cut < row.len(),
+        )
+    };
+    let whole = |row: &[usize]| row.iter().any(|&i| crosses(i));
+    let (mut of_left, mut of_right, mut over) = (0, 0, 0);
+    for row in &rows {
+        if whole(row) {
+            over += 1;
+        } else {
+            let (l, r, _) = sides(row);
+            of_left += usize::from(l);
+            of_right += usize::from(r);
+        }
+    }
+    if width < 100.0 || of_left.min(of_right) < COLUMN_LINES || over > of_left + of_right {
+        return;
+    }
+
+    // Bands of columns, and between them the lines over both.
+    let across: Vec<bool> = rows
+        .iter()
+        .map(|row| matches!(sides(row), (false, false, true)))
+        .collect();
+    let mut key = vec![(0usize, 0usize, 0usize); items.len()];
+    let mut band = 0;
+    for (n, row) in rows.iter().enumerate() {
+        let table = across[n] && (n > 0 && across[n - 1] || across.get(n + 1) == Some(&true));
+        let one = whole(row) || table;
+        if one {
+            band += 1;
+        }
+        for &i in row {
+            key[i] = (band, usize::from(!one && items[i].rect.x >= gap - 2.0), i);
+        }
+        if one {
+            band += 1;
+        }
+    }
+    let mut order: Vec<usize> = (0..items.len()).collect();
+    order.sort_by_key(|&i| key[i]);
+    if order.iter().enumerate().any(|(n, &i)| n != i) {
+        *items = order.iter().map(|&i| items[i].clone()).collect();
+    }
+}
+
 fn apply_two_column_markdown_fix(md: &str, left: &[String], right: &[String]) -> String {
     if left.len() != right.len() || left.is_empty() || md.contains("|---") {
         return md.to_string();
@@ -2548,6 +2664,11 @@ fn build_positions_data(bytes: &[u8], meta: &LopdfMeta) -> Result<PositionsData,
     }
 
     let two_col_blocks = reorder_two_column_blocks(&mut by_page);
+    for (page, items) in by_page.iter_mut() {
+        if turns.get(page).copied().unwrap_or(Turn::None) == Turn::None {
+            order_by_column(items);
+        }
+    }
     let hidden_chars = hidden_text_chars(&hidden_candidates, &figures);
 
     Ok(PositionsData {
@@ -3110,7 +3231,10 @@ fn large_page_text_items(cached: &CachedPdf, page: u32) -> Result<Vec<TextItemRe
         .collect();
     let mut by_page = HashMap::from([(page, page_items)]);
     reorder_two_column_blocks(&mut by_page);
-    let page_items = by_page.remove(&page).unwrap_or_default();
+    let mut page_items = by_page.remove(&page).unwrap_or_default();
+    if turn == Turn::None {
+        order_by_column(&mut page_items);
+    }
     let mut cache = lock_unpoisoned(&cached.large_positions);
     const MAX_LARGE_POSITION_PAGES: usize = 64;
     if cache.len() >= MAX_LARGE_POSITION_PAGES {
@@ -4592,6 +4716,78 @@ pub(crate) mod tests {
         let _ = std::fs::remove_file(&tmp);
     }
 
+    /// Two columns 12 points apart come from the extractor line across line, their baselines not even the same: a
+    /// sentence of the first is read on in the first (56.0). What crosses both stays in its place, and a table is
+    /// read across.
+    #[test]
+    fn runs_of_two_columns_follow_each_other_down_each_column() {
+        let run = |x: f32, y: f32, width: f32, text: &str| {
+            text_item(
+                Rect {
+                    x,
+                    y,
+                    width,
+                    height: 10.0,
+                },
+                text,
+            )
+        };
+        let texts =
+            |items: &[TextItemRect]| items.iter().map(|i| i.text.clone()).collect::<Vec<_>>();
+        let columns = |top: f32, name: &str| {
+            (0..5)
+                .flat_map(|n| {
+                    let y = top - n as f32 * 13.0;
+                    [
+                        run(60.0, y, 90.0, &format!("{name} left {n}")),
+                        run(156.0, y, 140.0, "goes on"),
+                        run(308.0, y - 4.0, 236.0, &format!("{name} right {n}")),
+                    ]
+                })
+                .collect::<Vec<_>>()
+        };
+        let mut items = vec![run(120.0, 720.0, 360.0, "The title over both")];
+        items.extend(columns(690.0, "first"));
+        items.push(run(60.0, 600.0, 484.0, "A figure's words over both"));
+        items.extend(columns(570.0, "second"));
+        order_by_column(&mut items);
+        let mut expected = vec!["The title over both".to_string()];
+        for name in ["first", "second"] {
+            if name == "second" {
+                expected.push("A figure's words over both".into());
+            }
+            for n in 0..5 {
+                expected.extend([format!("{name} left {n}"), "goes on".into()]);
+            }
+            expected.extend((0..5).map(|n| format!("{name} right {n}")));
+        }
+        assert_eq!(texts(&items), expected);
+
+        // A table over the page's width, and one column of justified words: as they were.
+        let mut table: Vec<_> = (0..8)
+            .flat_map(|n| {
+                let y = 700.0 - n as f32 * 16.0;
+                [60.0, 180.0, 310.0, 430.0].map(|x| run(x, y, 50.0, &format!("cell {x} {n}")))
+            })
+            .collect();
+        let as_read = texts(&table);
+        order_by_column(&mut table);
+        assert_eq!(texts(&table), as_read);
+        let mut lines: Vec<_> = (0..20)
+            .flat_map(|n| {
+                let y = 700.0 - n as f32 * 13.0;
+                let shift = (n * 37 % 90) as f32;
+                [
+                    run(60.0, y, 190.0 + shift, &format!("line {n}")),
+                    run(258.0 + shift, y, 286.0 - shift, "to its end"),
+                ]
+            })
+            .collect();
+        let as_read = texts(&lines);
+        order_by_column(&mut lines);
+        assert_eq!(texts(&lines), as_read);
+    }
+
     /// The front end always pins `expectedStamp`, which used to send every
     /// request for a document over 1,000 pages down a whole-document extraction with no two-column
     /// ordering. One page, from the snapshot, ordered like a small document (30.1).
@@ -4771,6 +4967,7 @@ pub(crate) mod tests {
     /// Chrome writes in an OpenType font one line down. The dvips kind, which it is made for, stays as it was.
     #[test]
     fn type3_text_stands_on_its_line() {
+        let _cache = shared_cache();
         use lopdf::{dictionary, Document, Object, Stream};
         let at = |name: &str, bbox: [i64; 4], page: &str, line: &str, rises: i64| {
             let mut doc = Document::with_version("1.4");
