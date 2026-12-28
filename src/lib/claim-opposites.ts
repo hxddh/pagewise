@@ -36,6 +36,8 @@ const share = (a: readonly string[], b: ReadonlySet<string>) => (a.length === 0 
 const STATEMENT = /[。；;!?！？\n，,：:]|\.(?=\s|$)|\s(?:and|but|while|whereas|yet|although|though)\s|但是?|而且?(?!是)|同时|并(?!非)|、/gi;
 const SENTENCE = /[。；;!?！？\n]|\.(?=\s|$)/;
 const DENIED = /\b(?:not|no|never|neither|nor|without|cannot|hardly|un(?:changed|affected))\b|n['’]t\b|不|未|没有|无(?!线|人)|并非/i;
+/** Turns what comes after it about: "does not exclude", 并非不包含. */
+const NOT = /\b(?:not|no|never|nothing|none|neither|nor|cannot)\b|n['’]t\b|不(?![仅但只论管])|未|没有?|并非/i;
 const SUPPOSED = /\b(?:if|when|whenever|unless|as|where|should|may|might|can|could)\b|如|若|当|时|可/i;
 
 /** Two ways one thing can go. Up and better are different things: a latency improves by falling. */
@@ -229,10 +231,11 @@ function parts(text: string): Part[] {
   let of: string[] = [];
   let from = 0;
   return found.map(({ m, out }) => {
-    const own = named(text.slice(from, m.index).split(ASIDE).at(-1)!).filter((w) => !LOOSE.has(w));
+    const head = text.slice(from, m.index).split(ASIDE).at(-1)!;
+    const own = named(head).filter((w) => !LOOSE.has(w));
     from = m.index + m[0].length;
     if (own.length > 0) of = own;
-    return { out, list: text.slice(from).split(LIST_ENDS)[0]!, of };
+    return { out: out !== NOT.test(head), list: text.slice(from).split(LIST_ENDS)[0]!, of };
   });
 }
 
@@ -246,7 +249,7 @@ function otherPart(claim: string, passage: string): string | null {
   let thing: string[];
   let left: boolean;
   if (m && !passive) {
-    if (inn && DENIED.test(claim)) return null;
+    if (inn ? DENIED.test(claim) : NOT.test(claim.slice(0, m.index))) return null;
     thing = named(claim.slice(m.index + m[0].length).split(/[,，、。；;]|\s(?:and|or|such\s+as|in|for|from|when|if)\s|[和与及]|\.(?=\s|$)/i)[0]!);
     left = Boolean(out);
   } else if (passive) {
@@ -272,7 +275,7 @@ function otherFirst(claim: string, passage: string): string | null {
   if (CJK.test(claim) !== CJK.test(passage)) return null;
   const winners = (text: string) =>
     text.split(SENTENCE).flatMap((clause) =>
-      [...clause.matchAll(PREVAILS)].map((m) => {
+      [...clause.matchAll(PREVAILS)].filter((m) => !(/\b(?:not|no|never|nor|neither)\b/i.test(m[0]) || /(?:不|不得|不应|并非|而非)$/.test(clause.slice(0, m.index)))).map((m) => {
         const won = (m[1] ?? m[2]!.split(/\b(?:conflict|inconsistency|discrepancy|and|where|if|then)\b/i).at(-1)!).replace(/^.*[本该此]|《|》/g, "").trim();
         return { won, names: CJK.test(won) ? [won] : named(won), rest: clause.slice(0, m.index) + " " + clause.slice(m.index + m[0].length), word: m[0].trim() };
       }),
@@ -309,7 +312,7 @@ function otherMiddle(claim: string, passage: string): string | null {
       const other = of(c, theirs);
       return CJK.test(claim) !== CJK.test(c) || thing.length === 0 || other.length === 0 || share(thing, new Set(other)) === 1 || share(other, new Set(thing)) === 1;
     };
-    const clause = passage.split(SENTENCE).find((c) => theirs.test(c) && alike(c) && (figures.length > 0 ? figures.some((q) => statedIn(q, quantities(c))) : named(claim).filter((w) => !LOOSE.has(w) && named(c).includes(w)).length >= 2));
+    const clause = passage.split(SENTENCE).find((c) => theirs.test(c) && !NOT.test(c) && alike(c) && (figures.length > 0 ? figures.some((q) => statedIn(q, quantities(c))) : named(claim).filter((w) => !LOOSE.has(w) && named(c).includes(w)).length >= 2));
     if (clause) return `${said} (${theirs.exec(clause)![0]})`;
   }
   return null;
@@ -327,7 +330,7 @@ const CASE = /\b(?:if|when|whenever|unless|where|once|who|whose|with|for|only)\b
 
 /** Over the figure where the passage stays under it: "never exceeded 0.3" and "at least 0.3". */
 function otherSideOfLimit(claim: string, passage: string): string | null {
-  if (CASE.test(claim) || TURNS.test(claim)) return null;
+  if (CASE.test(claim) || TURNS.test(claim) || /\bnot\s+(?:the\s+case|true)\b|并非/i.test(passage)) return null;
   const [mine, theirs] = [prepareText(claim), prepareText(passage)];
   const side = (text: string, q: Quantity) => {
     // "No later than 30 days before" is a notice of 30 days at least: `boundDirectionMismatch` reads those.
@@ -362,7 +365,7 @@ function otherCause(claim: string, passage: string): string | null {
   if (!CJK.test(claim) || DENIED.test(claim)) return null;
   const m = /(?:因|随)([^，。；]{2,20}?)(?:而|(?:变化|变动)后?)(调整|变化|变动|改变|增减|免除|减免)/.exec(claim);
   if (!m) return null;
-  const denied = [...passage.matchAll(/不(?:因|随)([^。；]{2,60}?)而?(调整|变化|变动|改变|增减|免除|减免)(?=[^一-鿿]|$)/g)].find((p) => p[2] === m[2]);
+  const denied = [...passage.matchAll(/不(?:因|随)([^。；]{2,60}?)而?(调整|变化|变动|改变|增减|免除|减免)(?=[^一-鿿]|$)/g)].find((p) => p[2] === m[2] && !/(?:并非|不是)$/.test(passage.slice(0, p.index)));
   const cause = named(m[1]!);
   // What it is that changes: the contract price, or the service fee.
   const [mine, theirs] = [claim.slice(0, m.index), passage.slice(0, denied?.index ?? 0).split(SENTENCE).at(-1)!].map(named) as [string[], string[]];
@@ -391,7 +394,7 @@ function notSteady(claim: string, passage: string): string | null {
     for (const part of passage.split(/[。；;!?！？\n，,]|\.(?=\s|$)|\s(?:and|but|while|whereas)\s/)) {
       const m = STEADY.exec(part);
       const of = m && named(part.slice(0, m.index));
-      if (of && of.includes(thing.at(-1)!) && share(thing, new Set(of)) === 1 && years(claim).every((y) => passage.includes(y)) && moves(passage, WAYS[0]!).every((b) => !b.of.includes(thing.at(-1)!))) return `${a.word} (${m[0]})`;
+      if (of && !NOT.test(part.slice(0, m.index)) && of.includes(thing.at(-1)!) && share(thing, new Set(of)) === 1 && years(claim).every((y) => passage.includes(y)) && moves(passage, WAYS[0]!).every((b) => !b.of.includes(thing.at(-1)!))) return `${a.word} (${m[0]})`;
     }
   }
   return null;
@@ -406,13 +409,13 @@ function otherTimes(claim: string, passage: string): string | null {
   if (!said) return null;
   const there = passage.split(SENTENCE).flatMap((s) => [...s.matchAll(TIMES)].map((m) => ({ n: count(m[1]!), s, word: m[0] })));
   const about = named(claim.replace(said[0], " ")).filter((w) => w !== "time");
-  return there.length > 0 && there.every((t) => t.n !== count(said[1]!) && about.length >= 2 && share(about, new Set(named(t.s))) === 1) ? `${said[0]} (${there[0]!.word})` : null;
+  return there.length > 0 && there.every((t) => !NOT.test(t.s) && t.n !== count(said[1]!) && about.length >= 2 && share(about, new Set(named(t.s))) === 1) ? `${said[0]} (${there[0]!.word})` : null;
 }
 
 const SPAN = /(?<![一二三四\d])(年度|季度|月度)([一-鿿]{2})|同一(?:个)?(年度|季度|月|日)(?=[一-鿿]{2})/g;
 /** 月度开机率 where the passage sets 年度开机率. */
 function otherSpan(claim: string, passage: string): string | null {
-  const spans = (text: string) => [...text.matchAll(SPAN)].map((m) => ({ span: (m[1] ?? m[3])!, of: m[2] ?? "同一", word: m[0], figures: quantities(text.slice(m.index).split(SENTENCE)[0]!) }));
+  const spans = (text: string) => [...text.matchAll(SPAN)].filter((m) => !/(?:并非|不是|不按|不以)[^，。；]*$/.test(text.slice(0, m.index))).map((m) => ({ span: (m[1] ?? m[3])!, of: m[2] ?? "同一", word: m[0], figures: quantities(text.slice(m.index).split(SENTENCE)[0]!) }));
   const theirs = spans(passage);
   for (const a of spans(claim)) {
     // 季度考核占40% beside 年度考核占60%: each has its own.
@@ -456,18 +459,21 @@ function ofSameSetting(claim: string, passage: string): string {
 }
 
 const CONDITION = /\b(?:if|when|with|without|under|unless|during|once)\s+([^,;.]+)|(?:若|如果|当)([^，。；]{2,12})|([^，。；但而]{2,12}?)(?:时(?!间|长|效)|的?情况下)/i;
-/** The passage without what it says under another condition than the claim's, where it has the claim's too (56.0). */
+const ONLY_IF = /\b(?:if|when|unless|once)\b|若|如果|当(?=[^，。；]{2,})|时(?!间|长|效)|情况下/i;
+/** The passage without what it says under another condition than the claim's, where it has the claim's too (56.0); a claim without one is of what holds without. */
 function underSameCondition(claim: string, passage: string): string {
   const m = CONDITION.exec(claim);
   const mine = m ? named((m[1] ?? m[2] ?? m[3])!) : [];
-  if (mine.length === 0) return passage;
-  const meets = (part: string) => share(mine, new Set(named(part))) === 1;
+  const words = named(claim);
+  const plain = mine.length === 0 && !ONLY_IF.test(claim);
+  const meets = (part: string) => (plain ? !ONLY_IF.test(part) && share(words, new Set(named(part))) >= 0.6 : mine.length > 0 && share(mine, new Set(named(part))) === 1);
+  const other = (part: string) => (plain ? ONLY_IF : CONDITION).test(part);
   // "With caching …, but if it is off …": a part for each.
   const sentences = passage
     .split(/(?<=[。；;!?！？\n])|(?<=\.)(?=\s|$)/)
-    .map((x) => x.split(/\s(?=(?:but|while|whereas|although|though|and\s+(?:if|when|with|without|under|unless|during|once))\s)|(?=但|而(?!且))/i));
+    .map((x) => x.split(/(?=\s(?:but|while|whereas|although|though|unless|and\s+(?:if|when|with|without|under|unless|during|once))\s)|(?=但|而(?!且))/i));
   if (!sentences.flat().some(meets)) return passage;
-  return sentences.map((parts) => parts.filter((part) => meets(part) || !(parts.some(meets) || CONDITION.test(part))).join(" ")).join("");
+  return sentences.map((parts) => parts.filter((part) => meets(part) || !(other(part) || (!plain && parts.some(meets)))).join("")).join("");
 }
 
 /**

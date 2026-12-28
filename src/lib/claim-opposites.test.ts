@@ -160,6 +160,49 @@ describe("everyday opposites of the same thing (56.0)", () => {
     ["Latency improved under heavy load.", "When idle latency got better, but under heavy load latency was unchanged."],
   ])("the same condition: %s", (claim, passage) => expect(everydayOpposite(claim, passage)).not.toBeNull());
 
+  it.each([
+    ["The monthly fee includes support.", "Support comes with the monthly fee, but the monthly fee excludes support if it is unpaid."],
+    ["The monthly fee includes support.", "Support comes with the monthly fee. If it is unpaid, the monthly fee excludes support."],
+    ["Alpha is faster than Beta.", "Alpha beats Beta on speed, but Alpha is slower than Beta when caching is off."],
+    ["月费包含技术支持。", "技术支持随月费提供，但逾期未付时月费不包含技术支持。"],
+    ["The monthly fee includes support.", "The monthly fee does not exclude support."],
+    ["The monthly fee includes support.", "The monthly fee never excludes support."],
+    ["The monthly fee includes support.", "Nothing in the monthly fee excludes support."],
+    ["The monthly fee includes support.", "The monthly fee may not exclude support."],
+    ["The monthly fee includes support.", "The monthly fee doesn't exclude support."],
+    ["The monthly fee includes support.", "The monthly fee is no longer excluding support."],
+    ["The monthly fee excludes support.", "The monthly fee no longer includes support."],
+    ["The monthly fee excludes support.", "The monthly fee never includes support."],
+    ["The monthly fee excludes support.", "The monthly fee doesn't include support."],
+    ["The monthly fee excludes support.", "The monthly fee cannot include support."],
+    ["月费包含技术支持。", "月费并非不包含技术支持。"],
+    ["月费不包含技术支持。", "月费并不包含技术支持。"],
+    ["月费不包含技术支持。", "月费未包含技术支持。"],
+    ["月费不包含技术支持。", "月费没有包含技术支持。"],
+    ["The median latency is 5 ms.", "The average latency is not 5 ms."],
+    ["中位延迟为5毫秒。", "平均延迟并非5毫秒。"],
+    ["The Schedule prevails over the Order.", "The Order does not prevail over the Schedule."],
+    ["The Schedule prevails over the Order.", "In no case shall the Order prevail over the Schedule."],
+    ["附件优先，以附件为准。", "附件与订单不一致的，不以订单为准。"],
+    ["The audit runs twice a year.", "The audit does not run three times a year."],
+    ["Latency improved.", "Latency was not unchanged."],
+    ["Latency improved.", "Latency did not remain unchanged."],
+    ["延迟下降。", "延迟并非保持不变。"],
+    ["服务费可随汇率变化而调整。", "服务费并非不因汇率变化而调整。"],
+    ["月度开机率为95%。", "并非按年度开机率95%考核。"],
+    ["The delay is at least 5 days.", "It is not the case that the delay is at most 5 days."],
+  ])("a denied opposite is none, nor one that holds only at times: %s / %s", (claim, passage) => expect(everydayOpposite(claim, passage)).toBeNull());
+
+  it.each([
+    ["Alpha is faster than Beta.", "Alpha is slower than Beta when caching is off."],
+    ["The monthly fee includes support.", "The monthly fee excludes support. If it is prepaid, support comes with the monthly fee."],
+    ["The monthly fee includes support.", "The monthly fee does not include support."],
+    ["The monthly fee includes support.", "The monthly fee excludes support, not hosting."],
+    ["The monthly fee excludes support.", "The monthly fee includes support, not hosting."],
+    ["The monthly fee includes support.", "The monthly fee is not cheap and excludes support."],
+    ["月费不包含技术支持。", "月费不高，包含技术支持。"],
+  ])("a denial of something else changes nothing: %s / %s", (claim, passage) => expect(everydayOpposite(claim, passage)).not.toBeNull());
+
   it("still reads the price that does not move", () => {
     expect(everydayOpposite("合同价格可随汇率变化而调整。", "合同价格不因汇率变化而调整。服务费可随汇率变化而调整。")).not.toBeNull();
   });
