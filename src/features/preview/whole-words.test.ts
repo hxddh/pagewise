@@ -33,7 +33,10 @@ describe("what is kept of a selection (56.0)", () => {
     const r = document.createRange();
     r.setStart(node, from);
     r.setEnd(node, to);
-    return r;
+    const live = window.getSelection()!;
+    live.removeAllRanges();
+    live.addRange(r);
+    return live;
   };
 
   it("is whole words, and so is what is drawn", () => {
@@ -56,5 +59,7 @@ describe("what is kept of a selection (56.0)", () => {
     const own = sel("Payment is");
     expect(wholeWords(own, layer("Payment is due", 0, 10))).toBe(own);
     expect(wholeWords(own, null)).toBe(own);
+    // Another selection by now: its words are not this one's.
+    expect(wholeWords(own, layer("Payment is due", 1, 13))).toBe(own);
   });
 });

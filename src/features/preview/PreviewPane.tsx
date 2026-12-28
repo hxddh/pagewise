@@ -626,8 +626,7 @@ function PreviewPaneInner({
   const createSelectionMarks = useCallback(
     (chosen: AskSelection | null = askSel) => {
       if (!chosen) return;
-      const live = window.getSelection();
-      const target = wholeWords(chosen, live?.rangeCount ? live.getRangeAt(0) : null);
+      const target = wholeWords(chosen, window.getSelection());
       const slices =
         target.pages && target.pages.length > 0
           ? target.pages

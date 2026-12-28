@@ -12,6 +12,8 @@ export function cutWord(text: string, at: number): { before: number; after: numb
   return { before: 0, after: 0 };
 }
 
+const solid = (text: string) => text.replace(/\s+/g, "");
+
 type Box = AskSelection["rects"][number];
 
 /** The letters of a node from `from` to `to`, and where they are. */
@@ -31,10 +33,12 @@ function joined(a: Box, b: Box): Box {
 
 /**
  * The selection as it is kept (56.0): with the rest of a word that the drag began or ended in the middle of. A mark
- * said "ayment is due wit" for good. Only what is kept: what is copied is what was selected.
+ * said "ayment is due wit" for good. Only what is kept: what is copied is what was selected. `live` is the window's
+ * selection; when it is no longer the one `sel` was taken from, `sel` stays as it is.
  */
-export function wholeWords(sel: AskSelection, range: Range | null): AskSelection {
-  if (!range || range.collapsed) return sel;
+export function wholeWords(sel: AskSelection, live: Selection | null): AskSelection {
+  if (!live?.rangeCount || solid(live.toString()) !== solid(sel.text)) return sel;
+  const range = live.getRangeAt(0);
   const { startContainer: a, startOffset, endContainer: b, endOffset } = range;
   const text = (n: Node) => (n.nodeType === Node.TEXT_NODE ? (n.nodeValue ?? "") : "");
   const head = letters(a, startOffset - cutWord(text(a), startOffset).before, startOffset);

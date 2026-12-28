@@ -122,6 +122,19 @@ describe("the selection popover: Ask and Mark (v32)", () => {
     expect(onSelectMark).toHaveBeenCalledTimes(1);
   });
 
+  it("Mark keeps the whole of a word the drag began inside (56.0)", async () => {
+    const words = document.body.appendChild(document.createElement("p"));
+    words.textContent = "Revenue fell";
+    Range.prototype.getBoundingClientRect = () => new DOMRect(0, 0, 10, 10);
+    selection.current = { ...selection.current, text: "venue fell" };
+    window.getSelection()!.setBaseAndExtent(words.firstChild!, 2, words.firstChild!, 12);
+    const { view } = mount(PDF);
+    fireEvent.click(view.getByText("marks.markSelection"));
+    await waitFor(() => expect(marks.add).toHaveBeenCalledTimes(1));
+    words.remove();
+    expect(marks.add.mock.calls[0]![1]).toMatchObject({ page: 1, text: "Revenue fell" });
+  });
+
   it("N goes back to a mark scrolled away from before it opens the note (55.0)", async () => {
     const calls: unknown[] = [];
     const pane = (page: number) => (
