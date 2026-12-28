@@ -514,6 +514,22 @@ export function addMarks(path: string, inputs: readonly NewMark[], notes: Readon
   return added;
 }
 
+/**
+ * A mark whose words were not found in this version, put by the reader on the words they say it is about (56.0), in
+ * one undoable step; past the first page they are on, marks of their own. False when it is not lost, or not there.
+ */
+export function putMarkBack(path: string, id: string, inputs: readonly NewMark[]): boolean {
+  const existing = getMarks(path);
+  const mark = existing.find((m) => m.id === id);
+  const [first, ...rest] = inputs.filter((input) => input.rects.length > 0);
+  if (!mark || !first || !first.stamp || !mark.stamp || mark.stamp === first.stamp) return false;
+  recordUndoSnapshot(path, existing);
+  const { kind: _kind, ...back } = moved(mark, first, first.stamp, openIdentity.get(path));
+  const more = rest.slice(0, Math.max(0, MAX_MARKS_PER_DOC - existing.length)).map((input) => newMark(path, input));
+  mutate(path, [...existing.map((m) => (m.id === id ? { ...back, text: first.text.slice(0, MAX_MARK_TEXT) } : m)), ...more]);
+  return true;
+}
+
 function newMark(path: string, input: NewMark): Mark {
   return {
     id: crypto.randomUUID(),

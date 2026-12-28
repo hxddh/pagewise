@@ -40,13 +40,14 @@ import { ReadingLine } from "./ReadingLine";
 import { readRegion } from "./region-snapshot";
 import { MarginAsk, type MarginAskState } from "./MarginAsk";
 import { ImagePage } from "./ImagePage";
+import { useLostMark } from "./useLostMark";
 import { useMarkRevision } from "./useMarks";
 import { useRevealedCitation, useSearchHit } from "./useSearchHit";
 import { CitationHighlight, type RevealedCitation } from "./CitationHighlight";
 import { pdfRectToBox, quoteBoxes, topLeftRectToBox, type HighlightBox } from "./search-highlight";
 import { sidebarTabState } from "./sidebar-tabs";
 import { SIDEBAR_PANEL_IDS } from "../../lib/panel-ids";
-import { addMark, getMarks } from "../../lib/mark-store";
+import { addMark, getMarks, putMarkBack, type NewMark } from "../../lib/mark-store";
 import { getFindings } from "../../lib/finding-store";
 import { placeFinding } from "../../lib/finding-anchors";
 import { getPageGeometry } from "../../lib/pdf";
@@ -526,6 +527,7 @@ function PreviewPaneInner({
     [viewer],
   );
   const [askSel, clearAskSel] = useAskSelection(scrollerRef);
+  const lostMarkId = useLostMark(doc.path, doc.stamp, selectedMarkId);
   const { hold: holdAsked, lit: askedBoxes } = useAskedPassage(doc.path, askedQuote);
   /** The quotes the ask box took by itself: only those give way to the next selection it takes. */
   const adoptedRef = useRef<string[]>([]);
@@ -630,21 +632,32 @@ function PreviewPaneInner({
           ? target.pages
           : [{ page: target.page, pageBox: target.pageBox, rects: target.rects }];
       const text = target.text;
+      const lost = lostMarkId;
       const run = quoteRun.current;
       clearAskSel();
       window.getSelection()?.removeAllRanges();
       void (async () => {
         try {
           let firstCreatedId: string | null = null;
+          const inputs: NewMark[] = [];
           for (const slice of slices) {
             const geometry = await getPageGeometry(doc.path, slice.page);
             if (quoteRun.current !== run) return;
-            const mark = addMark(doc.path, {
+            inputs.push({
               page: slice.page,
               rects: slice.rects.map((r) => clientRectToPageRect(r, slice.pageBox, geometry)),
               text: slice.text || text,
               stamp: doc.stamp ?? "",
             });
+          }
+          // A lost mark was open: these are its words here, and it keeps its note and colour (56.0).
+          if (lost && putMarkBack(doc.path, lost, inputs)) {
+            onSelectMark?.(null);
+            if (doc.kind === "pdf") lastMarkRef.current = lost;
+            return;
+          }
+          for (const input of inputs) {
+            const mark = addMark(doc.path, input);
             if (!mark) {
               showToast(t("marks.capReached"), "error");
               break;
@@ -658,7 +671,7 @@ function PreviewPaneInner({
         }
       })();
     },
-    [askSel, clearAskSel, doc.kind, doc.path, doc.stamp, showToast, t],
+    [askSel, clearAskSel, doc.kind, doc.path, doc.stamp, lostMarkId, onSelectMark, showToast, t],
   );
 
   // N, right after Mark: open the note of the mark just made. A new selection forgets it.
@@ -996,7 +1009,7 @@ function PreviewPaneInner({
           path={doc.path}
           page={slotPage}
           revision={markRevision}
-          selectedId={selectedMarkId}
+          selectedId={selectedMarkId ?? lostMarkId}
           onSelect={(id) => onSelectMark?.(id)}
         />
         <FindingLayer
@@ -1035,6 +1048,7 @@ function PreviewPaneInner({
       askedBoxes,
       markRevision,
       selectedMarkId,
+      lostMarkId,
       selectedFindingId,
       onSelectFinding,
       onSelectMark,
