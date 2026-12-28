@@ -73,7 +73,8 @@ export function Composer({
 }: ComposerProps) {
   const { t } = useI18n();
   const { quote, rest } = splitQuote(draft);
-  const [showHint, setShowHint] = useState(() => !hasSeenComposerHint());
+  const [hintRoom] = useState(() => !hasSeenComposerHint());
+  const [showHint, setShowHint] = useState(hintRoom);
 
   useEffect(() => {
     const el = textareaRef.current;
@@ -136,7 +137,8 @@ export function Composer({
         rows={1}
         disabled={loading}
       />
-      {showHint && <span className="composer-hint">{t("agent.hint")}</span>}
+      {/* Its room stays when it goes (56.0): the box dropped 12px as the first answer began. */}
+      {hintRoom && <span className="composer-hint">{showHint ? t("agent.hint") : null}</span>}
       <div className="composer-footer">
         {(busy || agentBusy) && !rest.trim() ? (
           <Button variant="secondary" size="md" icon className="ask-send" title={t("agent.stop")} aria-label={t("agent.stop")} onClick={onStop}>

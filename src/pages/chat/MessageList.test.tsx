@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { act, cleanup, render } from "@testing-library/react";
+import { act, cleanup, fireEvent, render } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { UIMessage } from "ai";
 
@@ -43,7 +43,7 @@ function setup(overrides: Record<string, unknown> = {}) {
     ...overrides,
   };
   const view = render(<MessageList {...(props as Parameters<typeof MessageList>[0])} />);
-  return { view, listRef };
+  return { view, listRef, props: props as unknown as Parameters<typeof MessageList>[0] };
 }
 
 beforeEach(() => {
@@ -82,6 +82,50 @@ describe("MessageList", () => {
     const row = view.container.querySelector<HTMLElement>('[data-message-id="u1"]')!;
     await vi.waitFor(() => expect(document.activeElement).toBe(row));
     expect(Element.prototype.scrollIntoView).toHaveBeenCalled();
+  });
+});
+
+describe("following the answer (56.0)", () => {
+  it("is not let go by its own scrolling, only by the reader going up", () => {
+    const stickToBottomRef = { current: true };
+    const heights = vi.spyOn(HTMLElement.prototype, "scrollHeight", "get").mockReturnValue(1000);
+    const views = vi.spyOn(HTMLElement.prototype, "clientHeight", "get").mockReturnValue(400);
+    const list = setup({ stickToBottomRef }).listRef.current!;
+    list.scrollTop = 600;
+    heights.mockReturnValue(1100);
+    fireEvent.scroll(list);
+    expect(stickToBottomRef.current).toBe(true);
+    list.scrollTop = 500;
+    fireEvent.scroll(list);
+    expect(stickToBottomRef.current).toBe(false);
+    list.scrollTop = 690;
+    fireEvent.scroll(list);
+    expect(stickToBottomRef.current).toBe(true);
+    heights.mockRestore();
+    views.mockRestore();
+  });
+
+  it("lets go of the end once the question is at the top, while the answer is written", () => {
+    const stickToBottomRef = { current: true };
+    const heights = vi.spyOn(HTMLElement.prototype, "scrollHeight", "get").mockReturnValue(3000);
+    const views = vi.spyOn(HTMLElement.prototype, "clientHeight", "get").mockReturnValue(400);
+    const { listRef, view, props } = setup({ busy: true, stickToBottomRef });
+    expect(stickToBottomRef.current).toBe(false);
+    expect(listRef.current!.scrollTop).toBe(0);
+    // The next question is gone to, though the run began before it was in the list.
+    heights.mockReturnValue(300);
+    Element.prototype.animate = vi.fn();
+    view.rerender(<MessageList {...props} messages={[user("u1"), assistant("a1"), user("u2")]} />);
+    expect(stickToBottomRef.current).toBe(true);
+    heights.mockReturnValue(3000);
+    cleanup();
+    // The same conversation opened again starts at its end.
+    stickToBottomRef.current = true;
+    const again = setup({ stickToBottomRef });
+    expect(stickToBottomRef.current).toBe(true);
+    expect(again.listRef.current!.scrollTop).toBe(3000);
+    heights.mockRestore();
+    views.mockRestore();
   });
 });
 

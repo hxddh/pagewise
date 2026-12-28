@@ -163,3 +163,22 @@ describe("formulas in the page (50.0)", () => {
     expect(container.textContent).not.toMatch(/\\(?:[()[\]]|frac|rho|times|text)/);
   });
 });
+
+describe("a table while it is written (56.0)", () => {
+  const css = readFileSync("src/styles/app/04-chat.css", "utf8");
+  const selector = /([^{}\n]*nth-last-child[^{}\n]*table) \{\n  table-layout: fixed;/.exec(css)?.[1] ?? "none";
+  const live = async (text: string) => {
+    const { container } = render(<Markdown live>{text}</Markdown>);
+    await waitFor(() => expect(container.textContent).toContain(text.includes("After it") ? "After it" : "two"));
+    return container;
+  };
+
+  it("has equal columns only as the last thing written", async () => {
+    const table = "| A | B |\n| --- | --- |\n| one | two |";
+    expect((await live(`Before.\n\n${table}`)).querySelector(selector)).not.toBeNull();
+    cleanup();
+    expect((await live(`${table}\n\nAfter it`)).querySelector(selector)).toBeNull();
+    cleanup();
+    expect(markdown(table).querySelector(selector)).toBeNull();
+  });
+});

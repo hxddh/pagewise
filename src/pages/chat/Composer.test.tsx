@@ -90,6 +90,8 @@ describe("Composer", () => {
     pressEnter(textarea);
     await vi.waitFor(() => expect(view.queryByText("agent.hint")).toBeNull());
     expect(localStorage.getItem("pagewise.hint.composer")).toBe("1");
+    // The room it had stays, and the box with it (56.0).
+    expect(view.container.querySelector(".composer-hint")?.textContent).toBe("");
   });
 });
 

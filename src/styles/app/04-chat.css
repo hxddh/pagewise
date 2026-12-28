@@ -163,6 +163,7 @@
   gap: var(--space-sm);
   flex-wrap: wrap;
   width: 100%;
+  min-height: 24px; /* the actions', which come when the answer is done */
 }
 
 .message-assistant-actions {
@@ -352,6 +353,12 @@
   /* Table text runs one step below body: it is scanned, not read line by line. */
   font-size: var(--text-base);
   line-height: 1.45;
+}
+
+/* The last thing written so far: equal columns, or every new row moves them all (56.0). They take
+   the widths of their words once, when the answer goes on past the table or ends. */
+.markdown-stream-tail > .md-table-wrap:nth-last-child(2) table {
+  table-layout: fixed;
 }
 
 .markdown th,
