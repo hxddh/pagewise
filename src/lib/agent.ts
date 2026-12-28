@@ -38,8 +38,8 @@ import { getAgentScanCap } from "../document/index-queue";
 import { usesResponsesApi } from "../model/capabilities";
 import { answerAskedFor } from "../model/final-answer";
 import { estimateTokens } from "./token-estimate";
-import { FIXED_PROMPT_TOKENS, ollamaContextWarning, runKeepRecentTokens, runTokenBudget } from "../model/context";
-import { assistantCallOptions, assistantReasoning, clampEffort, promptCacheKeyFor, systemCacheOptions, type StepState } from "../model/policy";
+import { FIXED_PROMPT_TOKENS, ollamaContextWarning, outputRoom, runKeepRecentTokens, runTokenBudget } from "../model/context";
+import { assistantCallOptions, assistantReasoning, clampEffort, outputReserve, promptCacheKeyFor, systemCacheOptions, type StepState } from "../model/policy";
 import { languageModel } from "../model/registry";
 import { ensureRole } from "../model/roles";
 import { steadyStream } from "../model/steady-stream";
@@ -120,6 +120,9 @@ export function stepCeilingAfterSteering(ceiling: number, stepNumber: number, st
  */
 export const CORRECTION_READ_TOKENS = 4_000;
 
+/** Less than this is not a page (56.0): every read of a budget with fifty tokens left came back empty, step after step. */
+const USABLE_READ_TOKENS = 400;
+
 /**
  * Room for a correction that arrived after the budget ran out: raises the
  * ceiling to what has been spent plus `CORRECTION_READ_TOKENS`. Returns
@@ -131,7 +134,7 @@ export function allowCorrectionReads(budget: { used: number; max: number }, corr
     budget.max = budget.used + CORRECTION_READ_TOKENS * corrections;
     return true;
   }
-  return budget.used < budget.max;
+  return budget.max - budget.used >= Math.min(USABLE_READ_TOKENS, budget.max / 10);
 }
 
 /**
@@ -296,29 +299,26 @@ function isResumableOutlineProgress(step: unknown): boolean {
 }
 
 /**
- * Share of the context window past which, by the provider's own count of the
- * last step's input, the run compacts to half its usual keep: the estimate
- * said there was room, the provider says there is not.
+ * The step's compaction window: the run's keep, halved once the provider's
+ * real count of the last step's input is past the window less `reserve`, what is
+ * set aside for the answer: the estimate said there was room, the provider says
+ * there is not.
  */
-const CONTEXT_PRESSURE = 0.75;
+export function keepTokensFor(keep: number, lastInputTokens: number | undefined, contextTokens: number, reserve = outputRoom(contextTokens)): number {
+  if (lastInputTokens === undefined || contextTokens <= 0) return keep;
+  return lastInputTokens > contextTokens - reserve ? Math.floor(keep / 2) : keep;
+}
 
 /** The words of the pages one step may read, of the room for results: headers, links and marks come with them. */
 const STEP_READ_SHARE = 0.9;
-
-/**
- * The step's compaction window: the run's keep, halved once the provider's
- * real count of the last step's input is past `CONTEXT_PRESSURE` of the window.
- */
-export function keepTokensFor(keep: number, lastInputTokens: number | undefined, contextTokens: number): number {
-  if (lastInputTokens === undefined || contextTokens <= 0) return keep;
-  return lastInputTokens > contextTokens * CONTEXT_PRESSURE ? Math.floor(keep / 2) : keep;
-}
 
 export function createDocAgent() {
   const budget = newReadBudget();
   /** What each step's messages were estimated at, by step number, against the provider's count. */
   const sentEstimates = new Map<number, number>();
   let runContext = 0;
+  /** What is set aside for the answer, in tokens (`outputReserve`). */
+  let runReserve = 0;
   let runMaxSteps = DEFAULT_MAX_AGENT_STEPS;
   /** The instructions and tools, with a document or notes that ride in them, in estimated tokens. */
   let runFixedTokens = FIXED_PROMPT_TOKENS;
@@ -377,9 +377,11 @@ export function createDocAgent() {
         runKeepRecentTokens(runContext, estimateOtherTokens(messages) * scale, {
           fixedTokens: Math.max(runFixedTokens, counted ? counted.actual - counted.estimated * scale : 0),
           measured: hasMeasuredScale(samples),
+          reserve: runReserve,
         }),
         lastStepInputTokens(),
         runContext,
+        runReserve,
       );
       // What this step reads is kept whole however much it is, so it stops at the same room.
       budget.stepMax = budget.used + keep * STEP_READ_SHARE;
@@ -482,6 +484,7 @@ export function createDocAgent() {
       const call = assistantCallOptions(role, binding?.reasoning ?? "auto", binding?.verbosity ?? "auto", { finalStep: true, hasEvidence: true }, {
         promptCacheKey: promptCacheKeyFor(runtime.activeDocPath ? docCache.get(runtime.activeDocPath)?.identity : undefined),
       });
+      runReserve = outputReserve(role, call);
       // The reader's own notes (45.0): stable across documents, so in the cached system prompt.
       const readerNotes = readerNotesInstructions(await loadReaderNotes());
       // Page text with the question (39.0/41.0): spent from the run's budget like a read.
