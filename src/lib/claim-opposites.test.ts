@@ -135,6 +135,19 @@ describe("everyday opposites of the same thing (56.0)", () => {
     ["Latency improved in 2024.", "Latency got better in 2023, but latency was unchanged in 2024."],
   ])("the same year and place: %s", (claim, passage) => expect(everydayOpposite(claim, passage)).not.toBeNull());
 
+  it.each([
+    ["The contract price is higher than the service price.", "The contract price exceeds the service price. The contract cost is lower than the service cost."],
+    ["服务费可随汇率变化而调整。", "合同价格不因汇率变化而调整。服务费可随汇率变化而调整。"],
+    ["服务费可随汇率变化而调整。", "合同价格不因汇率变化而调整。"],
+    ["The premium plan includes phone support.", "Phone support comes with the premium plan. The plan excludes phone support on trial."],
+    ["The upload latency rose.", "The upload latency went from 5 to 9 ms. The latency fell for uploads that were cached."],
+    ["The audit of payments runs twice a year.", "The audit of payments has two runs a year. The audit runs three times a year for payments abroad."],
+  ])("the sentence it was taken from comes first: %s", (claim, passage) => expect(everydayOpposite(claim, passage)).toBeNull());
+
+  it("still reads the price that does not move", () => {
+    expect(everydayOpposite("合同价格可随汇率变化而调整。", "合同价格不因汇率变化而调整。服务费可随汇率变化而调整。")).not.toBeNull();
+  });
+
   it("does not take the installation fee for the monthly fee", () => {
     expect(everydayOpposite("月费包含技术支持。", "技术支持随月费提供。安装费不包含技术支持。")).toBeNull();
     expect(everydayOpposite("月费不包含技术支持。", "安装费包含技术支持，月费仅用于托管。")).toBeNull();

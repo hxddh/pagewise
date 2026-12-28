@@ -179,11 +179,12 @@ function otherRank(claim: string, passage: string): string | null {
   if (theirs.length === 0) return null;
   for (const a of comparisons(claim)) {
     const meets = (x: readonly string[], y: readonly string[]) => x.some((w) => y.includes(w) && !LOOSE.has(w));
-    // One thing by one name: "monthly fee" and "setup fee" share a word, and are two things.
+    // One thing by one name: "monthly fee" and "setup fee" share a word, and are two things; so are "contract price" and "contract cost".
     const is = (x: readonly string[], y: readonly string[]) =>
       x.some((w, i) => {
-        const [p, q] = [x[i - 1], y[y.indexOf(w) - 1]];
-        return y.includes(w) && !LOOSE.has(w) && (!p || !q || y.includes(p) || x.includes(q));
+        const j = y.indexOf(w);
+        const alike = (p?: string, q?: string) => !p || !q || y.includes(p) || x.includes(q);
+        return j >= 0 && !LOOSE.has(w) && alike(x[i - 1], y[j - 1]) && alike(x[i + 1], y[j + 1]);
       });
     const read = theirs.flatMap((b) => {
       if (b.key !== a.key) return [];
@@ -363,6 +364,9 @@ function otherCause(claim: string, passage: string): string | null {
   if (!m) return null;
   const denied = [...passage.matchAll(/不(?:因|随)([^。；]{2,60}?)而?(调整|变化|变动|改变|增减|免除|减免)(?=[^一-鿿]|$)/g)].find((p) => p[2] === m[2]);
   const cause = named(m[1]!);
+  // What it is that changes: the contract price, or the service fee.
+  const [mine, theirs] = [claim.slice(0, m.index), passage.slice(0, denied?.index ?? 0).split(SENTENCE).at(-1)!].map(named) as [string[], string[]];
+  if (mine.length > 0 && theirs.length > 0 && share(mine, new Set(theirs)) < 1 && share(theirs, new Set(mine)) < 1) return null;
   return denied && cause.length > 0 && share(cause, new Set(named(denied[1]!))) >= 0.6 ? m[0] : null;
 }
 
@@ -451,9 +455,28 @@ function ofSameSetting(claim: string, passage: string): string {
   }, passage);
 }
 
-/** What `claim` says the other way round of the very thing `passage` speaks of, or null. */
+/**
+ * What `claim` says the other way round of the very thing `passage` speaks of, or null. A sentence nearer the claim's
+ * own words that does not say the opposite is the one it was taken from: what another says is then of something else.
+ */
 export function everydayOpposite(claim: string, whole: string): string | null {
   const passage = ofSameSetting(claim, whole);
+  const found = opposite(claim, passage);
+  if (!found) return null;
+  const words = named(claim);
+  // "It excludes support": read with the sentence that says what it is.
+  const sentences: string[] = [];
+  for (const s of passage.split(SENTENCE)) {
+    if (sentences.length > 0 && /^\s*(?:(?:it|they|this|these|those|that)\b|其|该|此|但|它)/i.test(s)) sentences.push(`${sentences.pop()!}, ${s}`);
+    else if (named(s).length > 0) sentences.push(s);
+  }
+  const read = sentences.map((s) => ({ near: share(words, new Set(named(s))), against: opposite(claim, s) !== null }));
+  const most = (against: boolean) => Math.max(0, ...read.filter((r) => r.against === against).map((r) => r.near));
+  // As near as the other, and near enough to be what the claim says: no telling, and nothing said.
+  return read.some((r) => r.against) && (most(false) > most(true) || (most(false) === most(true) && most(true) >= 0.6)) ? null : found;
+}
+
+function opposite(claim: string, passage: string): string | null {
   const more = otherSideOfLimit(claim, passage) ?? otherCause(claim, passage) ?? oneSideAlone(claim, passage) ?? otherSpan(claim, passage) ?? otherTimes(claim, passage) ?? notSteady(claim, passage);
   if (more) return more;
   return otherPart(claim, passage) ?? otherFirst(claim, passage) ?? otherRank(claim, passage) ?? otherMiddle(claim, passage) ?? otherWay(claim, passage);
