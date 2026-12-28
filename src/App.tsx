@@ -24,7 +24,6 @@ import { AppDialogs, warmPanels, Workspace } from "./lazy-panels";
 import { warmPdfJs } from "./lib/pdf-loader";
 import { documentRuntime } from "./session/runtime";
 import { subscribeReclaimedSteer } from "./lib/agent-steering";
-import { getMarks, subscribeMarks } from "./lib/mark-store";
 import { focusReader, previewJumpToPage, registerRevealAction } from "./lib/preview-actions";
 import { isOverlayOpen, isTypingTarget } from "./lib/shortcut-guards";
 import { useChatSend, type SendOptions } from "./hooks/useChatSend";
@@ -316,9 +315,21 @@ function AppContent() {
   const litMark = revealedCitation?.markId;
   useEffect(() => {
     if (!litMark) return;
-    return subscribeMarks((path) => {
-      if (path === doc?.path && !getMarks(path).some((m) => m.id === litMark)) setRevealedCitation(null);
+    let alive = true;
+    let stop: (() => void) | undefined;
+    // Not at start: the marks come with the document.
+    void import("./lib/mark-store").then(({ getMarks, subscribeMarks }) => {
+      if (!alive) return;
+      const look = (path: string | undefined) => {
+        if (path && path === doc?.path && !getMarks(path).some((m) => m.id === litMark)) setRevealedCitation(null);
+      };
+      stop = subscribeMarks(look);
+      look(doc?.path);
     });
+    return () => {
+      alive = false;
+      stop?.();
+    };
   }, [litMark, doc?.path]);
   const focusAsk = useCallback(() => {
     if (s.assistant.open) {
