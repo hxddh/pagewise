@@ -6,6 +6,7 @@ vi.mock("../../i18n", () => ({
   useI18n: () => ({ t: (k: string) => k, locale: "en" }),
 }));
 
+import { registerPreviewActions } from "../../lib/preview-actions";
 const { Composer } = await import("./Composer");
 
 const base = {
@@ -117,5 +118,15 @@ describe("a quoted passage waits for the question (53.0)", () => {
     expect(view.container.querySelector(".quote-chip-cut")!.textContent).toBe("agent.quoteCut");
     fireEvent.keyDown(textarea, { key: "Escape" });
     expect(onDraftChange).toHaveBeenCalledWith("");
+  });
+
+  it("Escape with words typed leaves the box for the page (56.0)", () => {
+    const focus = vi.fn();
+    registerPreviewActions({ prevPage: vi.fn(), nextPage: vi.fn(), goToPage: vi.fn(), focus });
+    const { textarea, onDraftChange } = setup({ draft: "When?" });
+    fireEvent.keyDown(textarea, { key: "Escape" });
+    expect(focus).toHaveBeenCalledTimes(1);
+    expect(onDraftChange).not.toHaveBeenCalled();
+    registerPreviewActions(null);
   });
 });

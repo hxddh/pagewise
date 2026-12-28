@@ -7,6 +7,7 @@ import { TextArea } from "../../components/ui/Field";
 import { QuoteChip } from "../../components/QuoteChip";
 import { splitQuote, withQuote } from "../../lib/quoted-draft";
 import { hasSeenComposerHint, markComposerHintSeen } from "../../lib/onboarding-hints";
+import { focusReader } from "../../lib/preview-actions";
 
 /**
  * Put the caret at the end of the composer's text: "Ask about this" fills the
@@ -109,7 +110,12 @@ export function Composer({
     // Ignore Enter while an IME composition is active (critical for CJK input).
     if (e.nativeEvent.isComposing || e.keyCode === 229) return;
     // Deleting back past the question's start takes the passage away, and so does Escape with nothing asked yet.
-    if ((e.key === "Backspace" || e.key === "Escape") && quote && !rest) return onDraftChange("");
+    if ((e.key === "Backspace" || e.key === "Escape") && quote && !rest) {
+      e.preventDefault();
+      return onDraftChange("");
+    }
+    // Then it leaves the box, the draft in it, and the page has the keys (56.0). A panel over the page closes with it.
+    if (e.key === "Escape") return focusReader();
     if (e.key === "Enter" && !e.shiftKey) {
       e.preventDefault();
       void submit();

@@ -19,7 +19,7 @@ import { recordCommand } from "../lib/onboarding-hints";
 import { previewNextPage, previewPrevPage, runPreviewAction } from "../lib/preview-actions";
 import { modKey } from "../lib/shortcut-display";
 import { isOverlayOpen } from "../lib/overlay-state";
-import { isTypingTarget } from "../lib/shortcut-guards";
+import { isTypingTarget, passesAskBox } from "../lib/shortcut-guards";
 import { isCommandKey } from "../lib/shortcut-display";
 
 interface UseAppCommandsOptions {
@@ -246,7 +246,7 @@ export function useAppCommands({
       // Listed in the shortcuts since they were added, and handled nowhere until
       // 16.0 (B18). Off the palette since v32: a key, not a command to look up.
       if (mod && !e.shiftKey && !e.altKey && (e.key === "[" || e.key === "]")) {
-        if (overlayOpen || !activeDocName || isTypingTarget(e.target)) return;
+        if (overlayOpen || !activeDocName || (isTypingTarget(e.target) && !passesAskBox(e))) return;
         e.preventDefault();
         if (e.key === "[") previewPrevPage();
         else previewNextPage();

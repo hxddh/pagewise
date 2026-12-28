@@ -224,6 +224,19 @@ describe("reading by the keyboard (53.0)", () => {
     expect(scrollBy).not.toHaveBeenCalled();
   });
 
+  it("goes on with the caret in the box over the page: its page keys and the zoom (56.0)", () => {
+    const { result, scrollBy } = mount();
+    const bar = document.body.appendChild(document.createElement("form"));
+    bar.className = "margin-ask-bar";
+    const field = bar.appendChild(document.createElement("textarea"));
+    act(() => result.current.handleZoomChange(1));
+    expect(press("PageDown", field).defaultPrevented).toBe(true);
+    expect(scrollBy).toHaveBeenCalledTimes(1);
+    expect(press("=", field, { ctrlKey: true }).defaultPrevented).toBe(true);
+    expect(result.current.zoom).toBe(1.1);
+    for (const key of ["z", "Home", "End"]) expect(press(key, field, { ctrlKey: true }).defaultPrevented, key).toBe(false);
+  });
+
   it("a page too tall for the view is still read by the screenful", () => {
     const { result, scroller, scrollBy, onPageChange } = mount();
     scroller.innerHTML = '<div class="pdf-page-slot" data-page="3"></div>';
