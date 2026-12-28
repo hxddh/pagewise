@@ -1,5 +1,6 @@
 import { newReadBudget, tokenScaleOf, type ReadBudget } from "./reading";
 import { compactToolSchemas } from "./compact-schema";
+import { tellUnknownArguments } from "./unknown-args";
 import { createReadTool } from "./tools/read";
 import { createSearchTool } from "./tools/search";
 import { createOutlineTool } from "./tools/outline";
@@ -31,7 +32,7 @@ export function createDocumentTools(
     if (budget.gen === runGen) budget.used += tokens * tokenScaleOf(budget);
   };
 
-  return compactToolSchemas({
+  return compactToolSchemas(tellUnknownArguments({
     read: createReadTool(budget, chargeBudget),
     search: createSearchTool(budget, chargeBudget),
     outline: createOutlineTool(budget, chargeBudget),
@@ -39,7 +40,7 @@ export function createDocumentTools(
     show: createShowTool(),
     record: createRecordTool(),
     export: createExportTool(budget),
-  });
+  }));
 }
 
 export const createAgentTools = createDocumentTools;
