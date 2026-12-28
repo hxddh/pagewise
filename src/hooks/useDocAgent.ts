@@ -286,7 +286,13 @@ export function useDocAgent(chatId: string | null = null) {
             const metadata = {
               ...existing,
               ...(existing.finishedAt == null ? { finishedAt: Date.now() } : {}),
-              ...(hasCitationCheck || touched || fixed.applied > 0 ? { citationFixesApplied: fixed.applied } : {}),
+              ...(hasCitationCheck || touched
+                ? {
+                    citationFixesApplied: fixed.corrected,
+                    ...(fixed.removed > 0 ? { citationRemoved: fixed.removed } : {}),
+                    ...(fixed.rewritten ? { citationRewritten: true } : {}),
+                  }
+                : {}),
             };
             return { ...m, ...(rewritten ? { parts: parts as typeof m.parts } : {}), metadata };
           }),

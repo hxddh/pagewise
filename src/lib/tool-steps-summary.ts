@@ -266,8 +266,7 @@ function completedSummary(steps: ToolStepInfo[], t: TranslateFn): string {
   if (bucketCounts.other > 0) {
     fragments.push(t("agent.toolsSummaryOther", { count: bucketCounts.other }));
   }
-  if (fragments.length > 0) return fragments.join(t("agent.toolsSummarySep"));
-  return t("agent.toolsSummarySteps", { count: steps.length });
+  return fragments.join(t("agent.toolsSummarySep"));
 }
 
 export function summarizeToolSteps(steps: ToolStepInfo[], t: TranslateFn): ToolStepsSummary {

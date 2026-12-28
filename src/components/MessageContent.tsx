@@ -420,7 +420,7 @@ function MessageContentInner({
   // local object rather than two reassigned `let`s, which the compiler cannot
   // follow into the `map` callback (42.x).
   const seen = { answerBody: false, afterCheck: false };
-  const fixesApplied = getPageWiseMetadata(message)?.citationFixesApplied;
+  const { citationFixesApplied: fixesApplied, citationRemoved: removed = 0, citationRewritten: rewritten } = getPageWiseMetadata(message) ?? {};
 
   const body = orderedSegments.map(({ segment, index: segmentIndex }) => {
     if (segment.kind === "tools") {
@@ -473,11 +473,11 @@ function MessageContentInner({
         const count = said.split("\n").filter((l) => l.startsWith("- ")).length;
         // A repair that placed nothing leaves no note once the run ends (v43.1): the chips and the
         // tally already mark those quotes, and a grey line under the answer read as part of it.
-        if (!live && fixesApplied === 0) return null;
+        if (!live && fixesApplied === 0 && !removed && !rewritten) return null;
         // An answer that quoted no pages was asked once to add quotes: that is not "N quotes did
         // not hold" (45.0: it read "0 quotes did not hold — corrected").
         if (isMissingCitationCheckMessage(part.id)) {
-          if (!live && !fixesApplied) return null;
+          if (!live && !fixesApplied && !rewritten) return null;
           return (
             <p key={index} className="message-check-note">
               <span>{t(live ? "agent.citationMissing" : "agent.citationAdded")}</span>
@@ -485,15 +485,21 @@ function MessageContentInner({
           );
         }
         if (!live && count === 0) return null;
-        // What was actually placed, once known: a partial repair says how much, not "corrected".
+        // What was actually put right, once known: a partial repair says how much, not "corrected",
+        // and a statement taken out is said to be that (56.0).
         const key = live
           ? "agent.citationCheck"
-          : fixesApplied === undefined || fixesApplied >= count
+          : fixesApplied === undefined || fixesApplied + removed >= count
             ? "agent.citationCorrected"
             : "agent.citationCorrectedSome";
+        const lines = [
+          ...(live || fixesApplied !== 0 ? [t(key, { count: key === "agent.citationCorrected" ? (fixesApplied ?? count) : count, applied: fixesApplied ?? count })] : []),
+          ...(!live && removed > 0 ? [t("agent.citationRemoved", { count: removed })] : []),
+        ];
+        if (lines.length === 0) return null;
         return (
           <p key={index} className="message-check-note">
-            <span>{t(key, { count, applied: fixesApplied ?? count })}</span>
+            <span>{lines.join(t("agent.toolsSummarySep"))}</span>
           </p>
         );
       }

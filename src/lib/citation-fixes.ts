@@ -40,6 +40,12 @@ export interface CitationFixOutcome<P> {
   parts: P[];
   /** Correction lines placed on their sentences (or 1 when a missing-citation rewrite replaced the uncited answer). */
   applied: number;
+  /** Of those, the quotes the check named that were put right (56.0): a statement taken out is not a correction. */
+  corrected: number;
+  /** Statements taken out, since the document does not support them. */
+  removed: number;
+  /** The answer was written again because it quoted nothing. */
+  rewritten?: boolean;
 }
 
 /**
@@ -63,7 +69,7 @@ function fixCitationsWith<P extends { type: string; text?: string; id?: string }
   allowDelete: boolean,
 ): CitationFixOutcome<P> & { deleted: number; answerChars: number } {
   const at = parts.findIndex((p) => p.type === "steering-message" && typeof p.id === "string" && isCitationCheckMessage(p.id));
-  if (at < 0) return { parts: [...parts], applied: 0, deleted: 0, answerChars: 0 };
+  if (at < 0) return { parts: [...parts], applied: 0, corrected: 0, removed: 0, deleted: 0, answerChars: 0 };
   const steer = parts[at]!;
   if (typeof steer.id === "string" && isMissingCitationCheckMessage(steer.id)) {
     // Both stages in one run (47.0): the missing-citations nudge, then a check of the
@@ -75,7 +81,7 @@ function fixCitationsWith<P extends { type: string; text?: string; id?: string }
       const first = fixCitationsAt(parts.slice(0, later), at, true, allowDelete);
       const merged = [...first.parts, ...parts.slice(later)];
       const second = fixCitationsAt(merged, first.parts.length, finished, allowDelete);
-      return { ...second, applied: first.applied + second.applied };
+      return { ...second, applied: first.applied + second.applied, rewritten: first.rewritten };
     }
   }
   return fixCitationsAt(parts, at, finished, allowDelete);
@@ -87,7 +93,7 @@ function fixCitationsAt<P extends { type: string; text?: string; id?: string }>(
   finished: boolean,
   allowDelete: boolean,
 ): CitationFixOutcome<P> & { deleted: number; answerChars: number } {
-  const none = { parts: [...parts], applied: 0, deleted: 0, answerChars: 0 };
+  const none = { parts: [...parts], applied: 0, corrected: 0, removed: 0, deleted: 0, answerChars: 0 };
   // The check read the last step's text (the parts after its step-start); occurrences count there.
   const lastText = parts.slice(0, at).map((p) => (p.type === "text" && p.text ? "t" : p.type)).lastIndexOf("t");
   const stepStart = parts.slice(0, Math.max(0, lastText)).map((p) => p.type).lastIndexOf("step-start");
@@ -120,11 +126,11 @@ function fixCitationsAt<P extends { type: string; text?: string; id?: string }>(
       // What it wrote once it had read the pages stands for "not in the document", quoted or
       // not — unless it only says what it will read next.
       (unread && reply.text.length > 0 && !READ_ON_RE.test(reply.text));
-    if (replaces) return { parts: without([...answerIdx, ...reply.before]), applied: 1, deleted: 0, answerChars };
+    if (replaces) return { parts: without([...answerIdx, ...reply.before]), applied: 1, corrected: 0, removed: 0, rewritten: true, deleted: 0, answerChars };
     // A rewrite that still quotes nothing, and retracts nothing, is the same answer a second
     // time (45.0: the reader saw both, one under the other). Keep the one they read first.
     if (reply.idx.length + reply.before.length > 0) {
-      return { parts: without([...reply.idx, ...reply.before]), applied: 0, deleted: 0, answerChars };
+      return { parts: without([...reply.idx, ...reply.before]), applied: 0, corrected: 0, removed: 0, deleted: 0, answerChars };
     }
     return none;
   }
@@ -133,13 +139,27 @@ function fixCitationsAt<P extends { type: string; text?: string; id?: string }>(
   // saw it twice. The new one stands where it keeps at least half the first one's sentences.
   if (finished && !reply.text.split("\n").some((l) => FIX_LINE.test(l)) && extractCitations(reply.text).length > 0) {
     const first = answerIdx.map((i) => parts[i]!.text!).join("\n").trim();
-    if (reply.text === first) return { parts: without(reply.idx), applied: 0, deleted: 0, answerChars };
+    if (reply.text === first) return { parts: without(reply.idx), applied: 0, corrected: 0, removed: 0, deleted: 0, answerChars };
     const said = first.split(/(?<=[。！？!?])|(?<=\.)\s+|\n+/).map((x) => x.trim()).filter((x) => x.length > 5);
-    if (said.length > 1 && said.filter((x) => reply.text.includes(x)).length * 2 >= said.length) return { parts: without([...answerIdx, ...reply.before]), applied: 1, deleted: 0, answerChars };
+    if (said.length > 1 && said.filter((x) => reply.text.includes(x)).length * 2 >= said.length) {
+      const corrected = extractCitations(first).filter((c) => !reply.text.includes(c.raw)).length;
+      return { parts: without([...answerIdx, ...reply.before]), applied: 1, corrected, removed: 0, deleted: 0, answerChars };
+    }
   }
 
   let applied = 0;
+  let corrected = 0;
+  let removed = 0;
   let deleted = 0;
+  /** Markers a removed sentence took with it: a later line for one of them corrects nothing. */
+  const takenOut = new Set<string>();
+  /** Lines counted for each marker: no more than it is there. */
+  const counted = new Map<string, number>();
+  const count = (raw: string) => {
+    const n = (counted.get(raw) ?? 0) + 1;
+    counted.set(raw, n);
+    if (n <= siteList(raw).length) corrected += 1;
+  };
   // A stopped run's last line may still have been arriving.
   const lastFixPart = parts.map((p, i) => (i > at && p.type === "text" && p.text ? i : -1)).reduce((a, b) => Math.max(a, b), -1);
   const out = [...parts];
@@ -193,18 +213,25 @@ function fixCitationsAt<P extends { type: string; text?: string; id?: string }>(
         const list = siteList(m[1]!);
         const site = m[2] ? list[Number(m[2]) - 1] : list.find(Boolean);
         if (site) {
-          const edit = replaceSentenceAt(out[site.j]!.text!, m[1]!, m[3]!.trim(), site.pos);
+          const edit = correctionAt(out[site.j]!.text!, m[1]!, m[3]!.trim(), site.pos);
           if (edit) {
+            const was = out[site.j]!.text!.slice(edit.start, edit.oldEnd);
             out[site.j] = { ...out[site.j]!, text: edit.text };
             shift(site.j, edit.start, edit.oldEnd, edit.newEnd - edit.oldEnd);
             applied += 1;
-            if (!m[3]!.trim()) deleted += edit.oldEnd - edit.start;
+            if (m[3]!.trim()) count(m[1]!);
+            else {
+              removed += 1;
+              deleted += edit.oldEnd - edit.start;
+              for (const c of extractCitations(was)) takenOut.add(c.raw);
+            }
             done = true;
           }
         } else if (list.length > 0 && list.some((s) => s === null)) {
           // A second bad citation in a sentence already replaced by an earlier
           // fix line in this pass: supersede it instead of leaking raw `〔…〕 → …`.
           applied += 1;
+          if (!takenOut.has(m[1]!)) count(m[1]!);
           done = true;
         }
       }
@@ -219,7 +246,7 @@ function fixCitationsAt<P extends { type: string; text?: string; id?: string }>(
     if (!rest || /^[^\n]{0,40}[:：]$/.test(rest)) emptied.add(i);
     else out[i] = { ...part, text: rest };
   }
-  return { parts: out.filter((_, i) => !emptied.has(i)), applied, deleted, answerChars };
+  return { parts: out.filter((_, i) => !emptied.has(i)), applied, corrected, removed, deleted, answerChars };
 }
 
 /** Text with correction lines taken out: what a live answer shows while its correction streams (39.0/40.0). */
@@ -256,6 +283,69 @@ interface SentenceEdit {
 }
 
 const LIST_PREFIX_RE = /^([ \t]*(?:[-*•]|\d+[.)])[ \t]+)/;
+
+/** Set phrases of every document, which say nothing of what a sentence is about. */
+const NO_SUBJECT_RE =
+  /本?(?:合同|协议|文件|文档)|[甲乙丙]方|应当|可以|不得|必须|以及|或者|之日|其中|根据|按照|[零〇一二两三四五六七八九十百千万亿壹贰叁肆伍陆柒捌玖拾佰仟]+|\b(?:the|and|for|with|that|this|from|are|was|were|has|have|had|not|but|its|which|shall|must|may|will|can|any|all|such|there|contract|agreement|document|page|section|states?|says?|one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve|(?:twen|thir|for|fif|six|seven|eigh|nine)t(?:y|een)|hundred|thousand)\b/gi;
+const TAGS_RE = /<\/?[a-z][a-z0-9]*\s*\/?>/gi;
+
+/** What words are about: the start of each longer word, Chinese by pairs, and figures of two digits or more. */
+function subjects(text: string): Set<string> {
+  const out = new Set<string>();
+  const said = text.normalize("NFKC").toLowerCase();
+  for (const [n] of said.matchAll(/\d[\d,.]*\d/g)) out.add(n.replace(/,/g, ""));
+  for (const [w] of said.replace(NO_SUBJECT_RE, " ").matchAll(/\p{Script=Han}+|(?:(?!\p{Script=Han})[\p{L}\p{M}]){3,}/gu)) {
+    if (!/\p{Script=Han}/u.test(w)) out.add(w.slice(0, 5));
+    else for (let i = 0; i + 2 <= w.length; i += 1) out.add(w.slice(i, i + 2));
+  }
+  return out;
+}
+const meet = (a: ReadonlySet<string>, b: ReadonlySet<string>) => [...a].some((x) => b.has(x));
+const unmarked = (text: string) => text.replace(citationRe(), " ").replace(TAGS_RE, " ");
+const HAN = /\p{Script=Han}/u;
+const FIGURE = /[\d零〇一二两三四五六七八九十百千万亿壹贰叁肆伍陆柒捌玖拾佰仟]/;
+
+/** One value in place of another: `$500` and `$450`, `New York` and `Delaware`. They share no word, and need not. */
+function valueForValue(was: string, now: string): boolean {
+  const [a, b] = [unmarked(was), unmarked(now)];
+  if (subjects(a.replace(/\d/g, "")).size > 2 || subjects(b.replace(/\d/g, "")).size > 2) return false;
+  if (!FIGURE.test(a) && !FIGURE.test(b)) return true;
+  const unit = (t: string) => t.normalize("NFKC").toLowerCase().replace(/[^\p{L}%‰]|\p{Script=Han}(?<=[零〇一二两三四五六七八九十百千万亿])/gu, "").replace(NO_SUBJECT_RE, "");
+  return unit(a) === unit(b);
+}
+
+/**
+ * A correction where it belongs, or null when it must not be made (56.0). A model asked for "the whole
+ * sentence as it should read" also sends the citation alone, a sentence about something else, or nothing:
+ * put in as they were, each took a right answer out, and the reader was told it had been corrected. What is not
+ * a correction of this sentence leaves it as it is, with the mark that says its quote failed.
+ */
+function correctionAt(text: string, raw: string, said: string, at: number): SentenceEdit | null {
+  const whole = replaceSentenceAt(text, raw, said, at);
+  if (!whole) return null;
+  const was = text.slice(whole.start, whole.oldEnd);
+  if (!said) {
+    // Nothing after the arrow: this statement goes, unless another of its citations still stands for it.
+    return extractCitations(was).some((c) => c.raw !== raw) ? null : whole;
+  }
+  const inRow = text[whole.start - 1] === "|" || text[whole.oldEnd] === "|" || /^\s*\|/.test(text.slice(text.lastIndexOf("\n", at) + 1, at));
+  const about = subjects(inRow ? lineAt(text, at) : was);
+  if (/[\p{L}\p{N}]/u.test(unmarked(said))) return meet(about, subjects(said)) || valueForValue(was, said) ? whole : null;
+  // Citations alone: the sentence stays, and its marker is the new one where that quote can be about it.
+  const now = extractCitations(said).filter((c) => c.quote);
+  const marks = now.map((c) => c.raw).join(" ");
+  if (now.length === 0 || marks === raw) return null;
+  const quoted = now.map((c) => c.quote).join(" ");
+  const sameScript = HAN.test(unmarked(was)) === HAN.test(quoted);
+  if (sameScript && !meet(about, subjects(quoted))) return null;
+  return { text: text.slice(0, at) + marks + text.slice(at + raw.length), start: at, oldEnd: at + raw.length, newEnd: at + marks.length };
+}
+
+/** The line `at` is on. */
+function lineAt(text: string, at: number): string {
+  const end = text.indexOf("\n", at);
+  return text.slice(text.lastIndexOf("\n", at) + 1, end < 0 ? text.length : end);
+}
 
 /** The sentence carrying the citation `raw` found at `at` (an offset into `text`), replaced or removed. */
 function replaceSentenceAt(text: string, raw: string, sentence: string, at: number): SentenceEdit | null {

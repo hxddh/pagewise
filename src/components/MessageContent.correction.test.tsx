@@ -55,6 +55,12 @@ describe("the note's count reads as English (v43.1)", () => {
     expect(JSON.stringify(en)).not.toContain("quote(s)");
   });
 
+  it("says a statement was taken out, and not corrected (56.0)", () => {
+    const note = (extra: object) => render(<MessageContent message={answer({ finishedAt: 2, ...extra })} />).container.querySelector(".message-check-note")?.textContent;
+    expect(note({ citationFixesApplied: 0, citationRemoved: 1 })).toBe("agent.citationRemoved");
+    expect(note({ citationFixesApplied: 1 })).not.toContain("agent.citationRemoved");
+  });
+
   it("names an answer that quoted no pages for what it was (45.0), not \"0 quotes did not hold\"", () => {
     const missing = (extra: object, live = false) =>
       render(

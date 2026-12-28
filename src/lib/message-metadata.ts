@@ -29,8 +29,12 @@ export interface PageWiseMessageMetadata {
   firstTokenAt?: number;
   /** Wall-clock when the run finished (or was stopped). */
   finishedAt?: number;
-  /** Citation corrections placed on their sentences when the run ended (39.0); the check's note says how many. */
+  /** Quotes the run put right when it ended (39.0); the check's note says how many. */
   citationFixesApplied?: number;
+  /** Statements it took out, having no words for them in the document (56.0). */
+  citationRemoved?: number;
+  /** The answer quoted nothing and was written again with quotes (56.0). */
+  citationRewritten?: boolean;
   /** What the quick model said of the answer's cited sentences, by `readingKey` (50.0): true contradicts its passage. */
   secondReading?: Record<string, boolean>;
   /** Cited sentences that reading did not get to, or got no answer for (55.0). */
