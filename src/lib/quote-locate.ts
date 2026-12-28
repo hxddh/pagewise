@@ -3,6 +3,7 @@
  * reading order, bracketed/spaced elisions, inline formatting tags, and
  * cross-page seam quotes.
  */
+import { findInDigits, inDigits } from "./quote-numerals";
 import type { PdfRect, QuoteRect, TextItemRect } from "./types";
 
 /** Reading-order geometry: an OCR run's upright box on a `/Rotate` page, else its rect (v31). */
@@ -209,9 +210,28 @@ export function locateQuoteAll(
     matches.push({ items: ch.map((i) => items[i]!), rects: quoteRects(items, page, ch, start, end) });
   }
   if (matches.length > 0) return matches;
+  const inNumbers = locateInDigits(items, page, needle, maxMatches);
+  if (inNumbers.length > 0) return inNumbers;
   // Every elided occurrence, each with what its own ellipses skipped (v31.1):
   // "shall … pay" is "shall not pay" in one clause and "shall promptly pay" in the next.
   return locateElided(items, quote, page, maxMatches);
+}
+
+const digitsOf = new WeakMap<FoldedPage, ReturnType<typeof inDigits>>();
+
+/** The quote with its numbers written the other way (56.0): 36个月 over 三十六个月, 20% over 百分之二十. */
+function locateInDigits(items: readonly TextItemRect[], page: FoldedPage, needle: string, maxMatches: number): Match[] {
+  const { text } = inDigits(needle);
+  if (!/\d/.test(text)) return [];
+  let digits = digitsOf.get(page);
+  if (!digits) digitsOf.set(page, (digits = inDigits(page.folded)));
+  const out: Match[] = [];
+  for (let i = findInDigits(digits.text, text, 0); i >= 0 && out.length < maxMatches; i = findInDigits(digits.text, text, i + text.length)) {
+    const [start, end] = [digits.at[i]!, digits.end[i + text.length - 1]!];
+    const runs = runsBetween(page.itemAt[start]!, page.itemAt[end - 1]!);
+    out.push({ items: runs.map((k) => items[k]!), rects: quoteRects(items, page, runs, start, end) });
+  }
+  return out;
 }
 
 const ELISION_DETECT = /\[?\s*(?:…|\.{3,}|⋯|(?:\.\s+){2,}\.)\s*\]?/;
@@ -474,7 +494,8 @@ function layoutOf(items: readonly TextItemRect[], parts: readonly string[]): Lay
       if (!sameLine(a, b)) continue;
       const g = b.x - (a.x + a.width);
       if (g > -a.height * 0.5 && b.x > a.x) {
-        if (g < gap && g < bestGap) {
+        // Two whole lines are of two columns nearer than that: a paper's stand 10 points apart (56.0).
+        if (g < (Math.min(a.width, b.width) >= 100 ? gap * 0.6 : gap) && g < bestGap) {
           best = j;
           bestGap = g;
         }

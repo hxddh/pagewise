@@ -37,20 +37,19 @@ vi.mock("@tauri-apps/api/core", () => ({
 
 import {
   __resetPdfForTests,
-  cappedOutputScale,
   clearPdfCache,
   getPdfDocument,
   MAX_CACHED_BITMAP_BYTES,
-  MAX_CANVAS_PIXELS,
-  MAX_CANVAS_SIDE,
   measurePages,
   onDevicePixelRatioChange,
   pinPdfSnapshot,
+  renderPageArea,
   renderPageToCanvas,
   renderTextLayer,
   retainPdfPage,
   tryApplyCachedPage,
 } from "./pdf";
+import { areaToDraw, cappedOutputScale, clipToPage, covers, isBlurredByCap, MAX_AREA_PIXELS, MAX_CANVAS_PIXELS, MAX_CANVAS_SIDE } from "./canvas-cap";
 
 interface FakeTask {
   promise: Promise<void>;
@@ -123,6 +122,14 @@ afterEach(() => {
 });
 
 const flush = () => new Promise<void>((r) => setTimeout(r, 0));
+
+it("ends a page's last line as it ends the others, so a copy over the page break keeps its words apart (56.0)", async () => {
+  const page = Object.assign(fakePage(1), { getTextContent: async () => ({ items: [], styles: {}, lang: null }) });
+  getDocumentMock.mockReturnValue({ promise: Promise.resolve(fakeDoc([page])) });
+  const layer = document.createElement("div");
+  await renderTextLayer("/end.pdf", 1, 1, layer);
+  expect(layer.innerHTML).toBe('<span>words</span><br role="presentation">');
+});
 
 describe("the text layer is laid out in the language it was measured in (53.0)", () => {
   it.each([
@@ -382,5 +389,59 @@ describe("a device pixel ratio change paints again (v47 review §3.3-3)", () => 
     expect(seen).toHaveBeenCalledTimes(2);
     stop();
     expect(queries[2]!.removed).toBe(true);
+  });
+});
+
+describe("the sharp piece of a page over the cap (56.0)", () => {
+  const long = { width: 918, height: 21_000 };
+
+  it("is for no ordinary page, and for the ones the cap blurs", () => {
+    expect(isBlurredByCap(918, 1188)).toBe(false);
+    expect(isBlurredByCap(long.width, long.height)).toBe(true);
+    vi.stubGlobal("devicePixelRatio", 2);
+    expect(isBlurredByCap(918, 1188)).toBe(false);
+    expect(isBlurredByCap(612 * 4, 792 * 4)).toBe(true);
+  });
+
+  it("is what is seen and a little more, on whole pixels, within its own bound", () => {
+    vi.stubGlobal("devicePixelRatio", 2);
+    const seen = clipToPage({ left: -40, top: 5001, width: 1000, height: 900 }, long)!;
+    expect(seen).toEqual({ left: 0, top: 5001, width: 918, height: 900 });
+    const area = areaToDraw(seen, long);
+    expect(area).toEqual({ left: 0, top: 4700, width: 918, height: 1504 });
+    expect(covers(area, seen)).toBe(true);
+    expect(covers(area, { ...seen, top: 5400 })).toBe(false);
+    expect(clipToPage({ left: 0, top: -900, width: 1000, height: 900 }, long)).toBeNull();
+    // A very large window: no more than what is seen, and as sharp as the bound lets it.
+    const large = areaToDraw({ left: 0, top: 0, width: 2400, height: 1400 }, { width: 2448, height: 3168 });
+    expect(large).toEqual({ left: 0, top: 0, width: 2400, height: 1400 });
+  });
+
+  it("draws that piece at the screen's own resolution, and nothing once it is let go", async () => {
+    vi.stubGlobal("devicePixelRatio", 2);
+    const page = fakePage(1, { w: 612, h: 14_000 });
+    getDocumentMock.mockReturnValue({ promise: Promise.resolve(fakeDoc([page])) });
+    const area = { left: 0, top: 4000, width: 918, height: 1000 };
+    const canvas = document.createElement("canvas");
+    expect(await renderPageArea("/long.pdf", 1, canvas, 1.5, long, area, "crisp", new AbortController().signal)).toBe(true);
+    expect([canvas.width, canvas.height]).toEqual([2295, 2500]);
+    expect(canvas.width * canvas.height).toBeLessThanOrEqual(MAX_AREA_PIXELS);
+    const params = (page.render.mock.calls as unknown as [{ transform: number[] }][])[0]![0];
+    expect(params.transform).toEqual([1, 0, 0, 1, -0, -10_000]);
+    const stopped = new AbortController();
+    stopped.abort();
+    expect(await renderPageArea("/long.pdf", 1, canvas, 1.5, long, area, "crisp", stopped.signal)).toBe(false);
+    expect(page.render).toHaveBeenCalledTimes(1);
+  });
+
+  it("stops a piece under way when the reader scrolls on", async () => {
+    const page = fakePage(1, { w: 612, h: 14_000 }, false);
+    getDocumentMock.mockReturnValue({ promise: Promise.resolve(fakeDoc([page])) });
+    const stop = new AbortController();
+    const area = { left: 0, top: 0, width: 918, height: 1000 };
+    const run = renderPageArea("/long.pdf", 1, document.createElement("canvas"), 1.5, long, area, "crisp", stop.signal);
+    await vi.waitFor(() => expect(page.render).toHaveBeenCalled());
+    stop.abort();
+    expect(await run).toBe(false);
   });
 });

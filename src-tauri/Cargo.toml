@@ -1,6 +1,6 @@
 [package]
 name = "pagewise"
-version = "55.0.0"
+version = "56.0.0"
 description = "Local desktop PDF agent — page-wise AI analysis"
 authors = ["hxddh"]
 edition = "2021"
@@ -100,7 +100,7 @@ coreml-ocr = []
 # Already in the tree through tao and wry, at these versions; only the classes used.
 block2 = "0.6.2"
 objc2 = "0.6.5"
-objc2-app-kit = { version = "0.3.2", default-features = false, features = ["std", "NSApplication", "NSButton", "NSBitmapImageRep", "NSCell", "NSControl", "NSGraphics", "NSImage", "NSImageCell", "NSImageRep", "NSImageView", "NSResponder", "NSScroller", "NSView", "NSWindow", "objc2-core-foundation"] }
+objc2-app-kit = { version = "0.3.2", default-features = false, features = ["std", "NSApplication", "NSButton", "NSBitmapImageRep", "NSCell", "NSClipView", "NSControl", "NSGraphics", "NSImage", "NSImageCell", "NSImageRep", "NSImageView", "NSResponder", "NSScrollView", "NSScroller", "NSView", "NSWindow", "objc2-core-foundation"] }
 objc2-core-foundation = { version = "0.3.2", default-features = false, features = ["std", "CFCGTypes", "CFRunLoop", "CFURL", "block2"] }
 # The first page before the web view has one (54.0, src/first_view.rs).
 objc2-core-graphics = { version = "0.3.2", default-features = false, features = ["std", "CGBitmapContext", "CGColor", "CGColorSpace", "CGContext", "CGImage", "CGPDFArray", "CGPDFDictionary", "CGPDFDocument", "CGPDFObject", "CGPDFPage"] }

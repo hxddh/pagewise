@@ -21,7 +21,7 @@ import {
 import { markdownToPlainText } from "../lib/markdown-text";
 import { recordLevel } from "../lib/trust-level";
 import { setHoveredHighlight } from "../lib/hover-highlight";
-import { longKey, shortKey } from "../lib/trust-text";
+import { longKey, longText, shortKey } from "../lib/trust-text";
 import { useI18n } from "../i18n";
 import { useOptionalToast } from "../hooks/useToast";
 import {
@@ -463,7 +463,7 @@ export const RecordPanel = memo(function RecordPanel({
                   const n = confirmFindingsBatch(path, ids, stamp || undefined);
                   if (n > 0) {
                     toast?.showToast(t("record.confirmedBatchToast", { count: n }), "success", {
-                      label: t("toast.undoAction"),
+                      label: t("nativeMenu.undo"),
                       onClick: () => {
                         restoreConfirmations(path, before);
                       },
@@ -764,7 +764,7 @@ function MarksSection({
               const removed = removeAssistantMarks(path);
               if (removed.length > 0) {
                 toast?.showToast(t("marks.assistantCleared", { count: removed.length }), "default", {
-                  label: t("toast.undoAction"),
+                  label: t("nativeMenu.undo"),
                   // These marks back, not the latest change: the reader may have marked something since.
                   onClick: () => restoreMarks(path, removed),
                 });
@@ -822,7 +822,7 @@ function MarksSection({
                   setHoveredHighlight(null);
                   removeMark(path, mark.id);
                   toast?.showToast(t("toast.markDeleted"), "default", {
-                    label: t("toast.undoAction"),
+                    label: t("nativeMenu.undo"),
                     onClick: () => {
                       restoreMark(path, mark);
                     },
@@ -1126,15 +1126,13 @@ function TrustLine({
   // A mismatch names the numbers the claim states and the passage does not;
   // the reason is only given for a placement that has them (finding-trust.ts).
   const mismatch = placement?.status === "mismatch" ? placement : null;
-  const text = t(longKey(trust), {
-    page: mismatch?.anchor.page ?? finding.pages[0] ?? "",
-    numbers: mismatch ? mismatch.unstated.join(locale === "zh-CN" ? "、" : ", ") : "",
-  });
+  const text = longText(t, locale, trust, mismatch?.unstated, { page: mismatch?.anchor.page ?? finding.pages[0] ?? "" });
   return (
-    <p className={`record-locate ${doubtful ? `tone-${level}` : "record-locate-unverified"}`}>
+    <p className={`record-locate record-locate-said ${doubtful ? `tone-${level}` : "record-locate-unverified"}`}>
       {doubtful && <AlertTriangle size={11} aria-hidden />}
       {doubtful && <span className="record-level">{t(`level.${level}`)}</span>}
       {text}
+      {trustNeedsReader(trust) && "\u2002"}
       {trustNeedsReader(trust) && (
         <Button
           variant="link"

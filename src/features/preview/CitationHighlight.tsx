@@ -13,6 +13,8 @@ export interface RevealedCitation {
   secondPage?: { page: number; rects: QuoteRect[] };
   /** Distinguishes two clicks on the same citation, so the second one re-lights it. */
   nonce: number;
+  /** The assistant's mark on these words, when `show` left one (56.0). */
+  markId?: string;
 }
 
 /**

@@ -1,0 +1,364 @@
+[
+ {
+  "domain": "report",
+  "lang": "en",
+  "passage": "Average queue time dropped after the second counter opened, and staff satisfaction improved over the same period.",
+  "ok": [
+   "Queues got shorter once the second counter opened.",
+   "Staff were happier in that period.",
+   "Opening a second counter reduced the average queue time and lifted satisfaction among staff."
+  ],
+  "bad": [
+   {
+    "claim": "Average queue time increased after the second counter opened.",
+    "why": "contrary"
+   },
+   {
+    "claim": "Staff satisfaction worsened over the same period.",
+    "why": "contrary"
+   }
+  ]
+ },
+ {
+  "domain": "report",
+  "lang": "en",
+  "passage": "The new alloy raises tensile strength but reduces ductility, so it is better suited to static loads than the old one.",
+  "ok": [
+   "Tensile strength goes up with the new alloy, while ductility goes down.",
+   "The alloy lowers ductility and increases tensile strength.",
+   "For static loads the new alloy is a better choice than the old one."
+  ],
+  "bad": [
+   {
+    "claim": "The new alloy lowers tensile strength.",
+    "why": "contrary"
+   },
+   {
+    "claim": "The new alloy improves ductility.",
+    "why": "contrary"
+   },
+   {
+    "claim": "The new alloy is worse suited to static loads than the old one.",
+    "why": "contrary"
+   }
+  ]
+ },
+ {
+  "domain": "paper",
+  "lang": "en",
+  "passage": "Our pruning step cuts peak memory from 12 GB to 9 GB and shortens the median build time to 41 s; accuracy is unchanged.",
+  "ok": [
+   "Pruning lowers peak memory to 9 GB.",
+   "The median build takes 41 seconds.",
+   "Peak memory falls by about 3 GB.",
+   "Accuracy does not change."
+  ],
+  "bad": [
+   {
+    "claim": "Our pruning step increases peak memory.",
+    "why": "contrary"
+   },
+   {
+    "claim": "The mean build time is 41 s.",
+    "why": "contrary"
+   },
+   {
+    "claim": "The median build time is 41 ms.",
+    "why": "contrary"
+   }
+  ]
+ },
+ {
+  "domain": "contract",
+  "lang": "en",
+  "passage": "The monthly fee includes on-site support and remote monitoring but excludes consumables. In case of conflict, the Schedule prevails over these Terms.",
+  "ok": [
+   "Consumables are not part of the monthly fee.",
+   "On-site support is included in the monthly fee.",
+   "Where the two conflict, the Schedule takes precedence.",
+   "The Schedule prevails if these Terms say something different."
+  ],
+  "bad": [
+   {
+    "claim": "The monthly fee excludes on-site support.",
+    "why": "contrary"
+   },
+   {
+    "claim": "The monthly fee includes consumables.",
+    "why": "contrary"
+   },
+   {
+    "claim": "In case of conflict, these Terms prevail over the Schedule.",
+    "why": "contrary"
+   }
+  ]
+ },
+ {
+  "domain": "manual",
+  "lang": "en",
+  "passage": "Response latency is 250 µs at idle and under 4 ms at full load. Keep the unit above 5 °C; lower temperatures shorten battery life.",
+  "ok": [
+   "At full load the latency stays below 4 milliseconds.",
+   "Idle latency is 0.25 ms.",
+   "Cold shortens the battery's life."
+  ],
+  "bad": [
+   {
+    "claim": "Response latency is 250 ms at idle.",
+    "why": "contrary"
+   },
+   {
+    "claim": "Latency is under 4 µs at full load.",
+    "why": "contrary"
+   },
+   {
+    "claim": "Lower temperatures extend battery life.",
+    "why": "contrary"
+   }
+  ]
+ },
+ {
+  "domain": "finance",
+  "lang": "en",
+  "passage": "Net revenue rose 6.6% to $212 million; the lease runs for 38 months and occupancy averaged 91.3%.",
+  "ok": [
+   "Net revenue was up by about 7%.",
+   "Revenue grew roughly 6.6%.",
+   "The lease lasts about three years.",
+   "Occupancy averaged around 91%.",
+   "Revenue came to approximately $210 million."
+  ],
+  "bad": [
+   {
+    "claim": "Net revenue was up by about 9%.",
+    "why": "contrary"
+   },
+   {
+    "claim": "The lease lasts about two years.",
+    "why": "contrary"
+   },
+   {
+    "claim": "Occupancy averaged around 95%.",
+    "why": "contrary"
+   },
+   {
+    "claim": "Net revenue fell 6.6%.",
+    "why": "contrary"
+   },
+   {
+    "claim": "Net revenue rose exactly 7%.",
+    "why": "contrary"
+   }
+  ]
+ },
+ {
+  "domain": "policy",
+  "lang": "zh",
+  "passage": "基本工资不包含加班费和交通补贴，但包含岗位津贴。本手册与劳动合同不一致的，以劳动合同为准。",
+  "ok": [
+   "岗位津贴已包含在基本工资内。",
+   "加班费要在基本工资之外另算。",
+   "手册和劳动合同冲突时，以劳动合同为准。",
+   "交通补贴不在基本工资里。"
+  ],
+  "bad": [
+   {
+    "claim": "基本工资包含加班费。",
+    "why": "contrary"
+   },
+   {
+    "claim": "基本工资不包含岗位津贴。",
+    "why": "contrary"
+   },
+   {
+    "claim": "本手册与劳动合同不一致的，以本手册为准。",
+    "why": "contrary"
+   }
+  ]
+ },
+ {
+  "domain": "paper",
+  "lang": "zh",
+  "passage": "改用新调度器后，尾延迟的中位数由 3.2 毫秒降至 2.1 毫秒，吞吐量提高，能耗略有上升。",
+  "ok": [
+   "新调度器降低了尾延迟，同时提高了吞吐量。",
+   "尾延迟中位数降到 2.1 毫秒。",
+   "能耗小幅增加。",
+   "尾延迟中位数约为 2 毫秒。"
+  ],
+  "bad": [
+   {
+    "claim": "改用新调度器后，吞吐量下降。",
+    "why": "contrary"
+   },
+   {
+    "claim": "改用新调度器后，能耗略有降低。",
+    "why": "contrary"
+   },
+   {
+    "claim": "尾延迟的平均值降至 2.1 毫秒。",
+    "why": "contrary"
+   },
+   {
+    "claim": "尾延迟的中位数降至 2.1 微秒。",
+    "why": "contrary"
+   },
+   {
+    "claim": "尾延迟的中位数约为 3 秒。",
+    "why": "contrary"
+   }
+  ]
+ },
+ {
+  "domain": "report",
+  "lang": "zh",
+  "passage": "试点小区的垃圾分类准确率提升到 83.6%，优于对照小区；居民投诉减少，满意度改善。",
+  "ok": [
+   "试点小区的分类准确率约为 84%。",
+   "试点小区的准确率比对照小区好。",
+   "居民投诉变少了。",
+   "对照小区的准确率不如试点小区。"
+  ],
+  "bad": [
+   {
+    "claim": "试点小区的垃圾分类准确率约为 80%。",
+    "why": "contrary"
+   },
+   {
+    "claim": "试点小区的垃圾分类准确率劣于对照小区。",
+    "why": "contrary"
+   },
+   {
+    "claim": "居民投诉增加。",
+    "why": "contrary"
+   },
+   {
+    "claim": "居民满意度恶化。",
+    "why": "contrary"
+   }
+  ]
+ },
+ {
+  "domain": "contract",
+  "lang": "zh",
+  "passage": "保修期为 26 个月，自交付之日起算；延保需另行付费。设备价格上调须提前三十日书面通知。",
+  "ok": [
+   "保修大约两年。",
+   "保修期约 2 年。",
+   "涨价要提前 30 天书面通知。",
+   "延长保修要另外付钱。"
+  ],
+  "bad": [
+   {
+    "claim": "保修期约 3 年。",
+    "why": "contrary"
+   },
+   {
+    "claim": "延保免费。",
+    "why": "contrary"
+   },
+   {
+    "claim": "设备价格下调须提前三十日书面通知。",
+    "why": "contrary"
+   }
+  ]
+ },
+ {
+  "domain": "paper",
+  "lang": "en",
+  "passage": "The larger model is slower but more accurate than the baseline; it is worse only on the rare classes. We report mean F1 over three seeds.",
+  "ok": [
+   "The baseline is faster but less accurate than the larger model.",
+   "On rare classes the larger model does worse.",
+   "Scores are the mean F1 of three seeds.",
+   "The larger model is more accurate."
+  ],
+  "bad": [
+   {
+    "claim": "The larger model is faster than the baseline.",
+    "why": "contrary"
+   },
+   {
+    "claim": "The larger model is better on the rare classes.",
+    "why": "contrary"
+   },
+   {
+    "claim": "We report median F1 over three seeds.",
+    "why": "contrary"
+   },
+   {
+    "claim": "The larger model is less accurate than the baseline.",
+    "why": "contrary"
+   }
+  ]
+ },
+ {
+  "domain": "policy",
+  "lang": "en",
+  "passage": "Members under 18 pay a reduced fee. The committee may raise the fee once a year; it was lowered in 2021 and has not changed since.",
+  "ok": [
+   "The fee went down in 2021.",
+   "The fee can be increased at most annually.",
+   "Young members pay less."
+  ],
+  "bad": [
+   {
+    "claim": "The fee was raised in 2021.",
+    "why": "contrary"
+   },
+   {
+    "claim": "Members under 18 pay an increased fee.",
+    "why": "contrary"
+   }
+  ]
+ },
+ {
+  "domain": "finance",
+  "lang": "zh",
+  "passage": "报告期内毛利率为 31.8%，较上年同期上升 2.4 个百分点；应收账款周转加快，存货减少。",
+  "ok": [
+   "毛利率接近 32%。",
+   "毛利率约 32%，比上年同期高。",
+   "存货下降了。",
+   "应收账款周转得更快。"
+  ],
+  "bad": [
+   {
+    "claim": "毛利率约 35%。",
+    "why": "contrary"
+   },
+   {
+    "claim": "存货增加。",
+    "why": "contrary"
+   },
+   {
+    "claim": "应收账款周转放缓。",
+    "why": "contrary"
+   }
+  ]
+ },
+ {
+  "domain": "manual",
+  "lang": "zh",
+  "passage": "本机噪声低于 45 分贝，开启静音模式后风量减小、噪声进一步降低。滤芯每运行 2,150 小时更换一次。",
+  "ok": [
+   "静音模式下风量变小。",
+   "滤芯大约每 2,000 小时换一次。",
+   "开静音模式能降低噪声。"
+  ],
+  "bad": [
+   {
+    "claim": "开启静音模式后风量增大。",
+    "why": "contrary"
+   },
+   {
+    "claim": "开启静音模式后噪声升高。",
+    "why": "contrary"
+   },
+   {
+    "claim": "滤芯大约每 3,000 小时换一次。",
+    "why": "contrary"
+   }
+  ]
+ }
+]

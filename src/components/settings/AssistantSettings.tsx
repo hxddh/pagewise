@@ -21,7 +21,7 @@ import { useModelConfig } from "../../model/use-model-config";
 import { Button } from "../ui/Button";
 import { StatusLine } from "../ui/StatusLine";
 import { AddConnectionForm, ConnectionEditor } from "./ConnectionEditor";
-import { capabilityDetail, capabilitySources, capabilityTags, unusableFor } from "./model-choice";
+import { capabilityDetail, capabilityLine, unusableFor } from "./model-choice";
 import { PillRow } from "./PillRow";
 import { RolePicker } from "./RolePicker";
 
@@ -97,7 +97,7 @@ function RoleRow({ role, config, caps, unset, open, onToggle, onPick, note, t }:
           </span>
           {binding && caps && (
             <span className="settings-row-hint" title={capabilityDetail(caps, t)}>
-              {t("settings.capsLine", { tags: capabilityTags(caps, t).join(" · "), sources: capabilitySources(caps, t) })}
+              {capabilityLine(caps, t)}
             </span>
           )}
           {note && <span className="settings-row-hint">{note}</span>}

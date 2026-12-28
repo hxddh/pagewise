@@ -11,6 +11,11 @@ describe("chineseNumeral", () => {
     expect(chineseNumeral("肆佰叁拾陆万捌仟")).toBe(4_368_000);
     expect(chineseNumeral("一千二百")).toBe(1200);
     expect(chineseNumeral("统一")).toBeNull();
+    // 万亿 is one scale: a trillion was read as ten thousand.
+    expect(chineseNumeral("一万亿")).toBe(1e12);
+    expect(chineseNumeral("一万二千亿")).toBe(1.2e12);
+    expect(chineseNumeral("三万亿五千亿")).toBeNull();
+    expect(chineseNumeral("一亿二千万三千")).toBe(120_003_000);
   });
 });
 

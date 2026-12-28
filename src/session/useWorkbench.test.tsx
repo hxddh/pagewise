@@ -146,6 +146,7 @@ vi.mock("../lib/export-annotated", () => ({
   saveAnnotatedPdfWithPath: vi.fn(async () => ({ count: 2, path: "/out/a-annotated.pdf" })),
 }));
 
+import { onTakeTyped } from "../lib/exit-flush";
 import { useWorkbench, type Workbench } from "./useWorkbench";
 
 function makeDoc(path: string, name: string): LoadedDocument {
@@ -418,6 +419,18 @@ describe("useWorkbench closing the window (v25 B-07, checked in v31)", () => {
     const close = await mount();
     await act(close);
     expect(destroyMock).toHaveBeenCalledTimes(1);
+  });
+
+  it("takes what is still being typed before it saves (56.0)", async () => {
+    const order: string[] = [];
+    const stop = onTakeTyped(() => order.push("typed"));
+    const { flushIndexStore } = await import("../lib/index-store");
+    vi.mocked(flushIndexStore).mockImplementationOnce(async () => void order.push("saved"));
+    const close = await mount();
+    await act(close);
+    stop();
+    expect(order).toEqual(["typed", "saved"]);
+    expect(destroyMock).toHaveBeenCalled();
   });
 
   it("asks when work is not saved, and closes only on the reader's word (52.0, 54.0)", async () => {

@@ -72,7 +72,7 @@ function renderPages(pages: unknown[]): string[] {
  * compaction summary ("Read pages 3, 9") or a spent budget the model obeyed.
  */
 const FRAME_LOOKALIKE_RE =
-  /^\s*(?:--- Page \d+|Section: |Out of range: |\(The table at the top continues |Caution: page \d+|Next: |Cross-references: |Links: |Reader's marks: |Your marks \(left with show\): |Notes on the PDF: |Budget: )/;
+  /^\s*(?:--- Page \d+|Section: |Out of range: |\(The table at the top continues |Caution: page \d+|Next: |Cross-references: |Links: |Reader's marks: |Your marks \(left with show\): |Notes on the PDF: |Budget: |Ignored: )/;
 /** What such a page line is shown behind, so it cannot be taken for the renderer's own. */
 const PAGE_TEXT_MARK = "[page text] ";
 
@@ -191,7 +191,7 @@ export function searchToModelOutput({ output }: { output: unknown }): ToolResult
  * assistant's marks' JSON went into compaction summaries (47.0: "Your marks").
  */
 const NOTE_LINE_RE =
-  /^(?:Caution: page \d+|Next: |Out of range: |Cross-references: |Links: |Reader's marks: |Your marks \(left with show\): |Notes on the PDF: |Budget: )/;
+  /^(?:Caution: page \d+|Next: |Out of range: |Cross-references: |Links: |Reader's marks: |Your marks \(left with show\): |Notes on the PDF: |Budget: |Ignored: )/;
 
 export function pagesInRenderedRead(text: string): Array<{ page: number; chars: number }> {
   const out: Array<{ page: number; chars: number }> = [];

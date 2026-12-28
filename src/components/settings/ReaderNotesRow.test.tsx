@@ -13,6 +13,7 @@ vi.mock("../../lib/reader-notes", () => ({
 }));
 vi.mock("../../i18n", () => ({ useI18n: () => ({ t: (k: string) => k }) }));
 
+import { takeTyped } from "../../lib/exit-flush";
 import { ReaderNotesRow } from "./ReaderNotesRow";
 
 afterEach(() => {
@@ -42,6 +43,14 @@ describe("the reader's notes in Settings (45.0)", () => {
       vi.advanceTimersByTime(700);
     });
     expect(store.saved).toEqual(["Answer in English, briefly."]);
+  });
+
+  it("saves what is still being typed before the app goes away (56.0)", async () => {
+    render(<ReaderNotesRow />);
+    const field = await screen.findByDisplayValue("I act for the tenant.");
+    fireEvent.change(field, { target: { value: "Tables please." } });
+    await act(async () => void (await takeTyped()));
+    expect(store.saved).toEqual(["Tables please."]);
   });
 
   it("says when the notes could not be saved, and tries again when the field is left (v47 review)", async () => {

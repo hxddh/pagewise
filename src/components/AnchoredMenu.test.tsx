@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
-import { afterEach, describe, expect, it } from "vitest";
-import { cleanup, fireEvent, render, screen } from "@testing-library/react";
+import { afterEach, describe, expect, it, vi } from "vitest";
+import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { createRef } from "react";
 import { AnchoredMenu } from "./AnchoredMenu";
 
@@ -41,5 +41,28 @@ describe("the menu's arrow keys", () => {
     screen.getByText("3 steps").focus();
     press("ArrowDown");
     expect(document.activeElement?.textContent).toBe("inside the log");
+  });
+});
+
+describe("a card that keeps clear of what it is about (56.0)", () => {
+  afterEach(() => vi.restoreAllMocks());
+
+  it("opens on the side of it that is free, once it is drawn", async () => {
+    vi.spyOn(HTMLElement.prototype, "offsetWidth", "get").mockReturnValue(340);
+    vi.spyOn(HTMLElement.prototype, "offsetHeight", "get").mockReturnValue(300);
+    const anchor = createRef<HTMLButtonElement>();
+    // The window is jsdom's, 1024 by 768. The words are placed a frame after the card opens.
+    let asked = 0;
+    const keepClear = () => ((asked += 1) < 3 ? [] : [new DOMRect(500, 20, 400, 740)]);
+    render(
+      <>
+        <button ref={anchor}>dot</button>
+        <AnchoredMenu open onClose={() => {}} anchorRef={anchor} role="dialog" keepClear={keepClear}>
+          <button>note</button>
+        </AnchoredMenu>
+      </>,
+    );
+    vi.spyOn(anchor.current!, "getBoundingClientRect").mockReturnValue(new DOMRect(960, 300, 6, 6));
+    await waitFor(() => expect(screen.getByRole("dialog").dataset.side).toBe("left"));
   });
 });

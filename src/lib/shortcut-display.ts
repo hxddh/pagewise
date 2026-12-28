@@ -7,6 +7,11 @@ export function modKey(): string {
   return isApple() ? "⌘" : "Ctrl+";
 }
 
+/** Shift as the platform writes it: ⇧ on Apple, Shift+ elsewhere (56.0: Windows read "Ctrl+⇧C"). */
+export function shiftKey(): string {
+  return isApple() ? "⇧" : "Shift+";
+}
+
 /**
  * Whether the platform's command modifier is down: ⌘ on a Mac, Ctrl elsewhere
  * (45.0). Accepting either on a Mac took the Control chords text fields use

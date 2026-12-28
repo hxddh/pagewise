@@ -1,5 +1,5 @@
 import type { ReactNode, RefObject } from "react";
-import { startTransition, useCallback, useEffect, useEffectEvent, useMemo, useState } from "react";
+import { startTransition, useCallback, useEffect, useEffectEvent, useMemo, useRef, useState } from "react";
 import { ArrowDown } from "lucide-react";
 import type { UIMessage } from "ai";
 import { useI18n } from "../../i18n";
@@ -9,6 +9,7 @@ import {
   getInFlightAssistantMessage,
   hasSubstantialAnswerText,
 } from "../../lib/messages-utils";
+import { followAnswer } from "../../lib/follow-answer";
 import type { VerifiedSentence } from "../../lib/answer-sentences";
 import { Button } from "../../components/ui/Button";
 import { MessageRow } from "./MessageRow";
@@ -114,32 +115,45 @@ export function MessageList({
   const flipKey = useMemo(() => messages.map((m) => m.id).join("\n"), [messages]);
   useFlipRows(listRef, "[data-message-id]", flipKey);
 
+  const lastTopRef = useRef(0);
   const onScroll = useCallback(() => {
     const el = listRef.current;
     if (!el) return;
     const distance = el.scrollHeight - el.scrollTop - el.clientHeight;
-    stickToBottomRef.current = distance < 48;
+    // Only going up leaves the end (56.0): the event of our own scroll comes when more is written already.
+    if (distance < 48) stickToBottomRef.current = true;
+    else if (el.scrollTop < lastTopRef.current) stickToBottomRef.current = false;
+    lastTopRef.current = el.scrollTop;
   }, [listRef, stickToBottomRef]);
 
+  // The question whose answer was written while this list showed it. One opened again starts at its end.
+  const askedRef = useRef<string | null>(null);
+  const follow = useEffectEvent(() => {
+    const el = listRef.current;
+    if (!el) return;
+    if (busy && lastUser && askedRef.current !== lastUser.id) {
+      // The run starts a render before its question is in the list, and the one before it lets go again.
+      askedRef.current = lastUser.id;
+      stickToBottomRef.current = true;
+    }
+    if (!stickToBottomRef.current) return;
+    stickToBottomRef.current = followAnswer(el, askedRef.current === lastUser?.id ? askedRef.current : null);
+  });
   useEffect(() => {
-    if (!stickToBottomRef.current || !listRef.current) return;
-    listRef.current.scrollTop = listRef.current.scrollHeight;
-  }, [messages, busy, activity, listRef, stickToBottomRef, drawn.all]);
+    follow();
+  }, [messages, busy, activity, drawn.all]);
 
   useEffect(() => {
     if (!busy) return;
     const el = listRef.current;
     const tail = el?.lastElementChild;
     if (!el || !tail || typeof ResizeObserver === "undefined") return;
-    const ro = new ResizeObserver(() => {
-      if (!stickToBottomRef.current) return;
-      el.scrollTop = el.scrollHeight;
-    });
+    const ro = new ResizeObserver(() => follow());
     ro.observe(tail);
     return () => {
       ro.disconnect();
     };
-  }, [busy, messages.length, listRef, stickToBottomRef]);
+  }, [busy, messages.length, listRef]);
 
   // A turn the record points back at may be one not drawn yet. A boolean, not
   // the message list, is what the reveal waits on: with the list as a
@@ -224,7 +238,7 @@ export function MessageList({
         )}
       </div>
       {busy && messages.length > 0 && (
-        <JumpToBottomButton listRef={listRef} stickToBottomRef={stickToBottomRef} />
+        <JumpToBottomButton turns={messages.length} listRef={listRef} stickToBottomRef={stickToBottomRef} />
       )}
     </>
   );
@@ -235,9 +249,11 @@ export function MessageList({
  * 200-turn `.messages` flex column never triggers a flex-container reflow (29.0).
  */
 function JumpToBottomButton({
+  turns,
   listRef,
   stickToBottomRef,
 }: {
+  turns: number;
   listRef: RefObject<HTMLDivElement | null>;
   stickToBottomRef: RefObject<boolean>;
 }) {
@@ -258,11 +274,15 @@ function JumpToBottomButton({
       }, 120);
     };
     el.addEventListener("scroll", onScroll, { passive: true });
+    // An answer that is written on below the view moves nothing in it (56.0): the way down shows all the same.
+    const ro = typeof ResizeObserver === "undefined" ? null : new ResizeObserver(() => timer === 0 && onScroll());
+    if (el.lastElementChild) ro?.observe(el.lastElementChild);
     return () => {
       if (timer !== 0) window.clearTimeout(timer);
       el.removeEventListener("scroll", onScroll);
+      ro?.disconnect();
     };
-  }, [listRef]);
+  }, [listRef, turns]);
 
   return (
     <Button

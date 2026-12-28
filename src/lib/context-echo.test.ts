@@ -32,6 +32,14 @@ describe("the app's own lines, copied into an answer (48.0)", () => {
     ).toBe("Done.");
   });
 
+  it("takes the tags off a citation, and leaves words that are struck out (56.0)", () => {
+    const m = '〔p2 "验收〔2024〕3号"〕';
+    expect(answerAsShown(`| 起算 | 最终验收合格之日起 <s>${m}</s> |`)).toBe(`| 起算 | 最终验收合格之日起 ${m} |`);
+    expect(answerAsShown(`A ~~${m} 〔p3 "b"〕~~.`)).toBe(`A ${m} 〔p3 "b"〕.`);
+    expect(answerAsShown(`A <sup><s>${m}</s></sup>.`)).toBe(`A ${m}.`);
+    for (const kept of [`<s>六十日</s> 三十日 ${m}`, `~~六十日 ${m}~~`, `a < b ${m}`]) expect(answerAsShown(kept)).toBe(kept);
+  });
+
   it("leaves an answer that talks about the same things alone, byte for byte", () => {
     const answer =
       'Budget: the contract sets 4,368,000 for equipment 〔p1 "4,368,000"〕.\n\n\n- Outline: three parts\n- Tables on page 3 list prices\nActive document: the signed copy.\n---\np12 → see the appendix';

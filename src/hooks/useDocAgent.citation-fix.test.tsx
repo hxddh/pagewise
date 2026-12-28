@@ -40,6 +40,8 @@ vi.mock("../model/roles", () => ({
   }),
   assistantBlock: () => null,
 }));
+const readAgain = vi.hoisted(() => vi.fn(async (_: unknown) => {}));
+vi.mock("../lib/second-reading", () => ({ readAnswersAgain: readAgain }));
 vi.mock("../lib/pdf", () => ({ capturePageFilePart: async () => null }));
 vi.mock("../i18n", () => ({ useI18n: () => ({ t: (k: string) => k }) }));
 
@@ -47,6 +49,7 @@ vi.mock("../i18n", () => ({ useI18n: () => ({ t: (k: string) => k }) }));
 let cutShort: UIMessageChunk[] | null = null;
 
 const { useDocAgent } = await import("../hooks/useDocAgent");
+const { noteCitationMoves } = await import("../lib/citation-fixes");
 afterEach(cleanup);
 
 describe("citation corrections on a completed run (38.0)", () => {
@@ -62,6 +65,23 @@ describe("citation corrections on a completed run (38.0)", () => {
     const texts = answer.parts.filter((p) => p.type === "text").map((p) => (p as { text: string }).text);
     expect(texts).toEqual(['The fee is 7% 〔p4 "seven percent"〕. Done.']);
     expect((answer.metadata as { citationFixesApplied?: number }).citationFixesApplied).toBe(1);
+  });
+
+  it("have the second reading read the answer that is kept, once (56.0)", async () => {
+    readAgain.mockClear();
+    const cap: { current: ReturnType<typeof useDocAgent> | null } = { current: null };
+    function Probe() { cap.current = useDocAgent("doc-read"); return null; }
+    render(<Probe />);
+    await act(async () => {
+      const sent = cap.current!.run.send({ path: "/a.pdf", docName: "a.pdf", docKind: "pdf", viewingPage: 1, totalPages: 9, text: "fee?" });
+      noteCitationMoves([{ raw: '〔p4 "seven percent"〕', fixed: '〔p6 "seven percent"〕', page: 6 }]);
+      await sent;
+    });
+    await act(async () => { await new Promise((r) => setTimeout(r, 150)); });
+    const asked = readAgain.mock.calls.map((c) => c[0] as { finished: string | null; messages: Array<{ id: string; parts: Array<{ type: string; text?: string }> }> }).filter((a) => a.finished);
+    expect(asked).toHaveLength(1);
+    const read = asked[0]!.messages.find((m) => m.id === asked[0]!.finished)!;
+    expect(read.parts.filter((p) => p.type === "text").map((p) => p.text)).toEqual(['The fee is 7% 〔p6 "seven percent"〕. Done.']);
   });
 
   it.each([

@@ -7,6 +7,7 @@ import { TextArea } from "../../components/ui/Field";
 import { QuoteChip } from "../../components/QuoteChip";
 import { splitQuote, withQuote } from "../../lib/quoted-draft";
 import { hasSeenComposerHint, markComposerHintSeen } from "../../lib/onboarding-hints";
+import { focusReader } from "../../lib/preview-actions";
 
 /**
  * Put the caret at the end of the composer's text: "Ask about this" fills the
@@ -73,7 +74,8 @@ export function Composer({
 }: ComposerProps) {
   const { t } = useI18n();
   const { quote, rest } = splitQuote(draft);
-  const [showHint, setShowHint] = useState(() => !hasSeenComposerHint());
+  const [hintRoom] = useState(() => !hasSeenComposerHint());
+  const [showHint, setShowHint] = useState(hintRoom);
 
   useEffect(() => {
     const el = textareaRef.current;
@@ -108,7 +110,12 @@ export function Composer({
     // Ignore Enter while an IME composition is active (critical for CJK input).
     if (e.nativeEvent.isComposing || e.keyCode === 229) return;
     // Deleting back past the question's start takes the passage away, and so does Escape with nothing asked yet.
-    if ((e.key === "Backspace" || e.key === "Escape") && quote && !rest) return onDraftChange("");
+    if ((e.key === "Backspace" || e.key === "Escape") && quote && !rest) {
+      e.preventDefault();
+      return onDraftChange("");
+    }
+    // Then it leaves the box, the draft in it, and the page has the keys (56.0). A panel over the page closes with it.
+    if (e.key === "Escape") return focusReader();
     if (e.key === "Enter" && !e.shiftKey) {
       e.preventDefault();
       void submit();
@@ -136,7 +143,8 @@ export function Composer({
         rows={1}
         disabled={loading}
       />
-      {showHint && <span className="composer-hint">{t("agent.hint")}</span>}
+      {/* Its room stays when it goes (56.0): the box dropped 12px as the first answer began. */}
+      {hintRoom && <span className="composer-hint">{showHint ? t("agent.hint") : null}</span>}
       <div className="composer-footer">
         {(busy || agentBusy) && !rest.trim() ? (
           <Button variant="secondary" size="md" icon className="ask-send" title={t("agent.stop")} aria-label={t("agent.stop")} onClick={onStop}>

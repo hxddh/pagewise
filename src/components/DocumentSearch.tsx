@@ -46,6 +46,8 @@ export function DocumentSearch({ doc, page, onJumpToPage, onClearHighlight, onLi
   const [open, setOpen] = useState(false);
   const [query, setQuery] = useState("");
   const [hits, setHits] = useState<SearchHit[]>([]);
+  /** Every match in the document; `hits` are the ones listed. */
+  const [total, setTotal] = useState(0);
   const [relatedHits, setRelatedHits] = useState<RankedHit[]>([]);
   const [definition, setDefinition] = useState<DefinedTermEntry | null>(null);
   const [messageMatches, setMessageMatches] = useState<ReturnType<typeof searchMessages>>([]);
@@ -137,13 +139,15 @@ export function DocumentSearch({ doc, page, onJumpToPage, onClearHighlight, onLi
     const id = window.setTimeout(() => {
       lastRunRef.current = { at: performance.now(), key: runKey };
       const pages = docCache.getPages(doc.path);
-      const results = searchDocumentPages(pages, query, MAX_SEARCH_HITS, false, radiusFor(query));
+      const tally = { total: 0 };
+      const results = searchDocumentPages(pages, query, MAX_SEARCH_HITS, false, radiusFor(query), tally);
       const related = results.length === 0 && query.trim().length >= 2 ? rankPages(pages, query, 5) : [];
       const convHits = scope ? searchMessages(scope.messages, query) : [];
       // Cached per page array, so this builds once per document state, not per keystroke.
       const defined = pages.length > 0 ? definitionFor(buildKnowledgeGraph(pages, doc.outline), query) : null;
       if (gen !== searchGenRef.current) return;
       setHits(results);
+      setTotal(tally.total);
       setDefinition(defined);
       setRelatedHits(related);
       setMessageMatches(convHits);
@@ -360,7 +364,7 @@ export function DocumentSearch({ doc, page, onJumpToPage, onClearHighlight, onLi
       />
       {hits.length > 0 && (
         <span className="doc-search-step-count" aria-live="polite">
-          {Math.min(activeIndex + 1, hits.length)} / {hits.length}
+          {hits[Math.min(activeIndex, hits.length - 1)]!.nth} / {total}
         </span>
       )}
       {hits.length > 1 && (
@@ -426,7 +430,7 @@ export function DocumentSearch({ doc, page, onJumpToPage, onClearHighlight, onLi
                   {t("preview.searchDocHeading")}
                   {hits.length > 0 && (
                     <span className="doc-search-section-count">
-                      {t("preview.matchCount", { count: hits.length })}
+                      {t("preview.matchCount", { count: total })}
                     </span>
                   )}
                 </p>

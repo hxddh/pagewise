@@ -3,7 +3,7 @@ import { clearPageBitmapCache } from "../../lib/pdf";
 import { redoMarkChange, undoMarkChange } from "../../lib/mark-store";
 import { loadPreferences } from "../../lib/preferences";
 import { registerPreviewActions } from "../../lib/preview-actions";
-import { isOverlayOpen, isTypingTarget } from "../../lib/shortcut-guards";
+import { isOverlayOpen, isTypingTarget, passesAskBox } from "../../lib/shortcut-guards";
 import type { LoadedDocument, PreviewQuality } from "../../lib/types";
 import { steppedPage } from "./page-layout";
 import { isSameZoom, parseStoredZoom, stepZoom, type ZoomMode } from "../../lib/zoom";
@@ -422,7 +422,7 @@ export function usePdfViewer({
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       if (e.defaultPrevented) return;
-      if (isTypingTarget(e.target) || isOverlayOpen()) return;
+      if ((isTypingTarget(e.target) && !passesAskBox(e)) || isOverlayOpen()) return;
       // The chat column and the sidebars (outline, thumbnails) scroll themselves (v25 B-12).
       const OWN_SCROLL = ".chat-column, .thumb-sidebar";
       const inChatColumn =

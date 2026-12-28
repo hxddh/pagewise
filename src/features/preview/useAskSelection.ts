@@ -1,4 +1,6 @@
 import { useEffect, useState, type RefObject } from "react";
+import { joinedLines } from "../../lib/quote-rect";
+import { joinWords } from "../../lib/ocr/ocr-result";
 import { watchWordDrags } from "./word-drag";
 
 export interface PageSelectionSlice {
@@ -85,19 +87,22 @@ function sliceTextForSlot(range: Range, slot: HTMLElement): string {
  */
 export function lineRects(range: Pick<Range, "getClientRects">, fallback: ClientRectLike): AskSelection["rects"] {
   const own = "intersectsNode" in range ? textPieces(range as Range).flatMap((p) => p.rects) : [];
-  const rects = (own.length ? own : Array.from(range.getClientRects()))
+  const boxes = (own.length ? own : Array.from(range.getClientRects()))
     .filter((r) => r.width > MIN_LINE_RECT && r.height > MIN_LINE_RECT)
+    .map((r) => ({ x: r.left, y: r.top, width: r.width, height: r.height }));
+  // One a line (56.0), and counted then: a justified page has more words than that.
+  const rects = joinedLines(boxes)
     .slice(0, MAX_LINE_RECTS)
-    .map((r) => ({ left: r.left, top: r.top, width: r.width, height: r.height }));
+    .map((r) => ({ left: r.x, top: r.y, width: r.width, height: r.height }));
   if (rects.length > 0) return rects;
   return [
     { left: fallback.left, top: fallback.top, width: fallback.width, height: fallback.height },
   ];
 }
 
-/** Across a page break, each page's part with a space between: not "page 1.Section 2" run together (v31.2). */
+/** Across a page break, each page's part with a space between: not "page 1.Section 2" run together (v31.2). None in Chinese (56.0). */
 export const selectionText = (text: string, pages: readonly PageSelectionSlice[]) =>
-  pages.filter((p) => p.text).length > 1 ? pages.map((p) => p.text).filter(Boolean).join(" ") : text;
+  pages.filter((p) => p.text).length > 1 ? pages.reduce((out, p) => (p.text ? joinWords(out, p.text) : out), "") : text;
 
 /**
  * Track a non-empty text selection inside `containerRef` (the pages' scroll container): its trimmed

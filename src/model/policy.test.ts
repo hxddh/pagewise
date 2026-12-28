@@ -2,6 +2,7 @@
 import { beforeEach, describe, expect, it } from "vitest";
 import { resolveCapabilities } from "./capabilities";
 import {
+  outputReserve,
   ASSISTANT_MAX_OUTPUT_TOKENS, ASSISTANT_MAX_OUTPUT_TOKENS_THINKING,
   assistantCallOptions,
   assistantReasoning,
@@ -118,6 +119,26 @@ describe("the assistant", () => {
   it("never sends sampling settings", () => {
     const call = assistantCallOptions(gpt, "auto", "auto", last) as unknown as Record<string, unknown>;
     expect(Object.keys(call).sort()).toEqual(["maxOutputTokens", "providerOptions", "reasoning"]);
+  });
+});
+
+describe("what is set aside of the window for the answer (56.0)", () => {
+  const reserve = (caps: Partial<ModelCapabilities>, choice: "auto" | "none" = "auto") => {
+    const r = role("assistant", compat, "m", caps);
+    return outputReserve(r, assistantCallOptions(r, choice, "auto", last));
+  };
+
+  it("is what is asked for, and a quarter of a small window at most", () => {
+    expect(reserve({ contextTokens: 128_000 })).toBe(8_000);
+    expect(reserve({ contextTokens: 16_384 })).toBe(4_096);
+    expect(reserve({ contextTokens: 128_000, maxOutputTokens: 4_000 })).toBe(4_000);
+  });
+
+  it("stays larger for a model that thinks, whose thinking a server may not count", () => {
+    expect(reserve({ contextTokens: 128_000, reasoningDefaultOn: true })).toBe(32_000);
+    expect(reserve({ contextTokens: 200_000, reasoningEfforts: ["low", "high"] })).toBe(32_000);
+    expect(reserve({ contextTokens: 32_768, reasoningDefaultOn: true })).toBe(8_192);
+    expect(reserve({ contextTokens: 128_000, reasoningEfforts: ["none", "high"] }, "none")).toBe(8_000);
   });
 });
 

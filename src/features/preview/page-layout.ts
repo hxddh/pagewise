@@ -12,6 +12,8 @@
  * else in the app.
  */
 
+import type { ZoomMode } from "../../lib/zoom";
+
 /** A page's intrinsic size in PDF points (scale 1). */
 export interface PageSize {
   width: number;
@@ -44,7 +46,7 @@ export const PAGE_GAP = 16;
  * A column that shifts under the reader as measurements land is worse than one
  * that is briefly approximate, so the fallback is deliberate rather than zero.
  *
- * `room` is fit-width's: a page that would be wider than it is drawn at the
+ * `room` is `pageRoom`: a page that would be wider than it is drawn at the
  * scale that fits it, alone (54.0). A landscape annex ran off the right edge.
  */
 export function layoutPages(
@@ -448,6 +450,16 @@ export function twoPageScale(
   const usableW = Math.max(1, containerWidth - padding.left - padding.right - gap);
   const usableH = Math.max(1, viewportHeight - gap * 2);
   return Math.min(usableW / (ref.width * 2), usableH / ref.height);
+}
+
+/**
+ * The most a page may be wide in a view that fits the width, one page across or two: a wider one is drawn smaller,
+ * alone (54.0; for two pages 56.0, where a larger sheet on the left opened cut off by 182px).
+ */
+export function pageRoom(zoom: ZoomMode, containerWidth: number, gap: number = PAGE_GAP): number {
+  if (containerWidth <= 0 || (zoom !== "fit-width" && zoom !== "two-page")) return Infinity;
+  const width = Math.max(1, containerWidth - 2 * FRAME_PADDING);
+  return zoom === "two-page" ? Math.max(1, Math.floor((width - gap) / 2)) : width;
 }
 
 /**

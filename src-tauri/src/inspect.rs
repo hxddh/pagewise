@@ -1083,6 +1083,8 @@ struct LopdfMeta {
     origins: Vec<(f32, f32)>,
     goto_links: Vec<Link>,
     has_struct_tree: bool,
+    /// Where the minus signs are that `upright_type3` found, in the file's bytes.
+    upside_down: Vec<usize>,
 }
 
 /// A page's two-column blocks: `(interleaved, separated)` Markdown line pairs.
@@ -1105,6 +1107,8 @@ struct CachedPdf {
     stamp: String,
     bytes: Arc<Vec<u8>>,
     lopdf_meta: OnceLock<Result<LopdfMeta, String>>,
+    /// The file as the extractor is given it, where that is not as it is (`upright_type3`).
+    upright: OnceLock<Option<Vec<u8>>>,
     positions: OnceLock<Result<PositionsData, String>>,
     large_positions: Mutex<HashMap<u32, Vec<TextItemRect>>>,
 }
@@ -1568,6 +1572,7 @@ pub fn unlock_pdf(path: &Path, password: &str) -> Result<(), String> {
         stamp,
         bytes: Arc::new(decrypted),
         lopdf_meta: OnceLock::from(lopdf_meta),
+        upright: OnceLock::new(),
         positions: OnceLock::new(),
         large_positions: Mutex::new(HashMap::new()),
     });
@@ -1685,6 +1690,7 @@ fn get_or_load_pdf(path: &str) -> Result<Arc<CachedPdf>, String> {
         stamp,
         bytes: Arc::new(bytes),
         lopdf_meta: OnceLock::new(),
+        upright: OnceLock::new(),
         positions: OnceLock::new(),
         large_positions: Mutex::new(HashMap::new()),
     });
@@ -1729,12 +1735,90 @@ impl CachedPdf {
             .map_err(Clone::clone)
     }
 
+    /// The bytes to give the extractor.
+    fn readable(&self) -> &[u8] {
+        let upright = self.upright.get_or_init(|| {
+            let signs = &self.lopdf_meta().ok()?.upside_down;
+            if signs.is_empty() {
+                return None;
+            }
+            let mut bytes = self.bytes.to_vec();
+            for &at in signs {
+                bytes[at] = b' ';
+            }
+            Some(bytes)
+        });
+        upright.as_deref().unwrap_or(&self.bytes)
+    }
+
     fn positions(&self) -> Result<&PositionsData, String> {
         self.positions
-            .get_or_init(|| build_positions_data(&self.bytes, self.lopdf_meta()?))
+            .get_or_init(|| build_positions_data(self.readable(), self.lopdf_meta()?))
             .as_ref()
             .map_err(Clone::clone)
     }
+}
+
+/// Type 3 fonts whose glyphs the extractor would put under their line (56.0): the place of the sign that makes it.
+///
+/// It takes a `FontMatrix` that mirrors y for one of dvips, whose glyphs still rise in positive y and stand on
+/// their line by a text matrix that mirrors too. Chrome and all else that writes with Skia mirrors it for glyphs
+/// that rise in negative y, as their `FontBBox` says (`[-13 234 948 -700]`). Every web page saved as a PDF in an
+/// OpenType font has those, and its words were read a line lower than they are: highlights lay under them, and a
+/// box drawn over a line quoted the one above. Without the sign the extractor puts them right, and it uses the
+/// number for nothing else.
+fn upside_down_type3(doc: &lopdf::Document, bytes: &[u8]) -> Vec<usize> {
+    let number = |o: &lopdf::Object| match o {
+        lopdf::Object::Reference(id) => doc.get_object(*id).ok()?.as_float().ok(),
+        o => o.as_float().ok(),
+    };
+    let numbers = |font: &lopdf::Dictionary, key: &[u8]| -> Option<Vec<f32>> {
+        let array = match font.get(key).ok()? {
+            lopdf::Object::Reference(id) => doc.get_object(*id).ok()?,
+            o => o,
+        };
+        array.as_array().ok()?.iter().map(number).collect()
+    };
+    doc.objects
+        .iter()
+        .filter(|(_, object)| {
+            let Ok(font) = object.as_dict() else {
+                return false;
+            };
+            let type3 = font.get(b"Subtype").and_then(|o| o.as_name());
+            type3.is_ok_and(|n| n == b"Type3")
+                && numbers(font, b"FontMatrix").is_some_and(|m| m.len() == 6 && m[3] < 0.0)
+                && numbers(font, b"FontBBox").is_some_and(|b| b.len() == 4 && b[1] + b[3] < 0.0)
+        })
+        .filter_map(|(id, _)| {
+            let lopdf::xref::XrefEntry::Normal { offset, .. } = doc.reference_table.get(id.0)?
+            else {
+                return None; // inside a compressed stream: Skia writes none, and what repacks its files is rare
+            };
+            fourth_sign(bytes.get(*offset as usize..)?).map(|at| *offset as usize + at)
+        })
+        .collect()
+}
+
+/// Where the minus of the fourth number of the object's `/FontMatrix [a b c d e f]` is.
+fn fourth_sign(object: &[u8]) -> Option<usize> {
+    let find = |from: usize, needle: &[u8]| {
+        let rest = object.get(from..)?;
+        rest.windows(needle.len())
+            .position(|w| w == needle)
+            .map(|at| from + at)
+    };
+    let end = find(0, b"endobj")?;
+    let open = find(find(0, b"/FontMatrix")?, b"[")?;
+    let close = find(open, b"]").filter(|&c| c < end)?;
+    let number = |&at: &usize| {
+        let part = |b: u8| b.is_ascii_digit() || b == b'.';
+        (part(object[at]) || object[at] == b'-') && !part(object[at - 1]) && object[at - 1] != b'-'
+    };
+    (open + 1..close)
+        .filter(number)
+        .nth(3)
+        .filter(|&at| object[at] == b'-')
 }
 
 fn pdf_string_text(obj: &lopdf::Object) -> Option<String> {
@@ -2010,6 +2094,7 @@ fn parse_lopdf_meta(bytes: &[u8]) -> Result<LopdfMeta, String> {
             origins: Vec::new(),
             goto_links: Vec::new(),
             has_struct_tree: false,
+            upside_down: Vec::new(),
         });
     };
     if doc.is_encrypted() {
@@ -2020,11 +2105,13 @@ fn parse_lopdf_meta(bytes: &[u8]) -> Result<LopdfMeta, String> {
     let pages: BTreeMap<u32, lopdf::ObjectId> = doc.get_pages();
     let page_count = pages.len() as u32;
     let origins: Vec<(f32, f32)> = pages.values().map(|&id| visible_origin(&doc, id)).collect();
+    let upside_down = upside_down_type3(&doc, bytes);
     if pages.len() > POSITIONS_PAGE_LIMIT {
         return Ok(LopdfMeta {
             origins,
             goto_links: Vec::new(),
             has_struct_tree,
+            upside_down,
         });
     }
     let obj_to_page: HashMap<lopdf::ObjectId, u32> =
@@ -2109,6 +2196,7 @@ fn parse_lopdf_meta(bytes: &[u8]) -> Result<LopdfMeta, String> {
         origins,
         goto_links,
         has_struct_tree,
+        upside_down,
     })
 }
 
@@ -2206,6 +2294,122 @@ fn reorder_two_column_blocks(
         }
     }
     blocks_by_page
+}
+
+/// The least that parts two columns: words set justified stand nearer to each other.
+const COLUMN_GAP: f32 = 4.0;
+/// Lines of prose a page needs on both sides before it is taken for one in two columns.
+const COLUMN_LINES: usize = 4;
+
+/// Put the runs of a page set in two columns one column after the other, as they are read and as the page's text
+/// already has them (56.0). The extractor lists them by height, a line of one, then a line of the other: a sentence of
+/// more than a line was not found where the columns are close, and a mark on it was lost in the next version.
+///
+/// What crosses the gap (a heading, a figure's title) stays between what is above it and below it, and so do rows
+/// that are no prose on either side: a table over the width of the page is read across.
+fn order_by_column(items: &mut Vec<TextItemRect>) {
+    let right_to_left = |t: &str| t.chars().any(|c| ('\u{590}'..'\u{900}').contains(&c));
+    if items.iter().filter(|i| right_to_left(&i.text)).count() * 2 > items.len() {
+        return;
+    }
+    let end = |i: usize| items[i].rect.x + items[i].rect.width;
+    // The page's lines from the top, each from the left.
+    let mut order: Vec<usize> = (0..items.len()).collect();
+    order.sort_by(|&a, &b| items[b].rect.y.total_cmp(&items[a].rect.y));
+    let mut rows: Vec<Vec<usize>> = Vec::new();
+    for i in order {
+        match rows.last_mut() {
+            Some(row) if (items[row[0]].rect.y - items[i].rect.y).abs() <= 1.5 => row.push(i),
+            _ => rows.push(vec![i]),
+        }
+    }
+    for row in &mut rows {
+        row.sort_by(|&a, &b| items[a].rect.x.total_cmp(&items[b].rect.x));
+    }
+
+    // Where the right column begins: the most lines do there, after a gap.
+    let mut starts: Vec<f32> = Vec::new();
+    for row in &rows {
+        let mut to = f32::MIN;
+        for &i in row {
+            if items[i].rect.x - to >= COLUMN_GAP {
+                starts.push(items[i].rect.x);
+            }
+            to = to.max(end(i));
+        }
+    }
+    starts.sort_by(f32::total_cmp);
+    let left = starts.first().copied().unwrap_or(0.0);
+    let right = (0..items.len()).map(end).fold(f32::MIN, f32::max);
+    let begins_at = |x: f32| starts.iter().filter(|&&s| (s - x).abs() <= 1.0).count();
+    let Some(gap) = starts
+        .iter()
+        .copied()
+        .filter(|&x| x - left >= (right - left) * 0.4 && x - left <= (right - left) * 0.6)
+        .max_by_key(|&x| begins_at(x))
+    else {
+        return;
+    };
+    let width = (gap - left).min(right - gap) - COLUMN_GAP;
+    let crosses = |i: usize| items[i].rect.x < gap - 2.0 && end(i) > gap - COLUMN_GAP;
+    // Whether one side of a line is prose: all but the last line of a paragraph fill the column.
+    let prose = |side: &[usize]| {
+        let mut to = f32::MAX;
+        side.last()
+            .is_some_and(|&l| end(l) - items[side[0]].rect.x >= width * 0.6)
+            && side.iter().all(|&i| {
+                let apart = items[i].rect.x - std::mem::replace(&mut to, end(i));
+                apart < items[i].rect.height * 2.0
+            })
+    };
+    let sides = |row: &[usize]| {
+        let cut = row.partition_point(|&i| items[i].rect.x < gap - 2.0);
+        (
+            prose(&row[..cut]),
+            prose(&row[cut..]),
+            cut > 0 && cut < row.len(),
+        )
+    };
+    let whole = |row: &[usize]| row.iter().any(|&i| crosses(i));
+    let (mut of_left, mut of_right, mut over) = (0, 0, 0);
+    for row in &rows {
+        if whole(row) {
+            over += 1;
+        } else {
+            let (l, r, _) = sides(row);
+            of_left += usize::from(l);
+            of_right += usize::from(r);
+        }
+    }
+    if width < 100.0 || of_left.min(of_right) < COLUMN_LINES || over > of_left + of_right {
+        return;
+    }
+
+    // Bands of columns, and between them the lines over both.
+    let across: Vec<bool> = rows
+        .iter()
+        .map(|row| matches!(sides(row), (false, false, true)))
+        .collect();
+    let mut key = vec![(0usize, 0usize, 0usize); items.len()];
+    let mut band = 0;
+    for (n, row) in rows.iter().enumerate() {
+        let table = across[n] && (n > 0 && across[n - 1] || across.get(n + 1) == Some(&true));
+        let one = whole(row) || table;
+        if one {
+            band += 1;
+        }
+        for &i in row {
+            key[i] = (band, usize::from(!one && items[i].rect.x >= gap - 2.0), i);
+        }
+        if one {
+            band += 1;
+        }
+    }
+    let mut order: Vec<usize> = (0..items.len()).collect();
+    order.sort_by_key(|&i| key[i]);
+    if order.iter().enumerate().any(|(n, &i)| n != i) {
+        *items = order.iter().map(|&i| items[i].clone()).collect();
+    }
 }
 
 fn apply_two_column_markdown_fix(md: &str, left: &[String], right: &[String]) -> String {
@@ -2460,6 +2664,11 @@ fn build_positions_data(bytes: &[u8], meta: &LopdfMeta) -> Result<PositionsData,
     }
 
     let two_col_blocks = reorder_two_column_blocks(&mut by_page);
+    for (page, items) in by_page.iter_mut() {
+        if turns.get(page).copied().unwrap_or(Turn::None) == Turn::None {
+            order_by_column(items);
+        }
+    }
     let hidden_chars = hidden_text_chars(&hidden_candidates, &figures);
 
     Ok(PositionsData {
@@ -2734,7 +2943,7 @@ pub fn open_document(path: &str) -> Result<DocumentModel, String> {
             (structure, pos)
         });
         let text_res = (|| -> Result<(Vec<String>, Vec<Option<String>>), String> {
-            let extracted = extract_pages_markdown_mem(&cached_ref.bytes, None)
+            let extracted = extract_pages_markdown_mem(cached_ref.readable(), None)
                 .map_err(|e| doc_check::pdf_error(&e))?;
             // Page identity is array position, never the `page` label — see module docs.
             let mut texts = Vec::with_capacity(extracted.pages.len());
@@ -2753,7 +2962,7 @@ pub fn open_document(path: &str) -> Result<DocumentModel, String> {
                 .map(|(i, _)| i)
                 .collect();
             if !blank.is_empty() {
-                for (slot, text) in recover_blank_pages(&cached_ref.bytes, &blank) {
+                for (slot, text) in recover_blank_pages(cached_ref.readable(), &blank) {
                     texts[slot] = text.trim().to_string();
                 }
             }
@@ -2995,7 +3204,7 @@ fn large_page_text_items(cached: &CachedPdf, page: u32) -> Result<Vec<TextItemRe
     }
     let filter = std::collections::HashSet::from([page]);
     let items =
-        extract_text_with_positions_mem_pages(&cached.bytes, Some(&filter)).map_err(map_err)?;
+        extract_text_with_positions_mem_pages(cached.readable(), Some(&filter)).map_err(map_err)?;
     let (dx, dy) = origin_of(&meta.origins, page);
     let turn = page_turns(&items).get(&page).copied().unwrap_or(Turn::None);
     let page_items: Vec<TextItemRect> = items
@@ -3022,7 +3231,10 @@ fn large_page_text_items(cached: &CachedPdf, page: u32) -> Result<Vec<TextItemRe
         .collect();
     let mut by_page = HashMap::from([(page, page_items)]);
     reorder_two_column_blocks(&mut by_page);
-    let page_items = by_page.remove(&page).unwrap_or_default();
+    let mut page_items = by_page.remove(&page).unwrap_or_default();
+    if turn == Turn::None {
+        order_by_column(&mut page_items);
+    }
     let mut cache = lock_unpoisoned(&cached.large_positions);
     const MAX_LARGE_POSITION_PAGES: usize = 64;
     if cache.len() >= MAX_LARGE_POSITION_PAGES {
@@ -3208,7 +3420,7 @@ pub fn extract_region_checked(
     }
     let cached = get_or_load_pdf_for_stamp(path, expected_stamp)?;
     cached.lopdf_meta()?;
-    let bytes = &cached.bytes;
+    let bytes = cached.readable();
     let bbox = [rect.x, rect.y, rect.x + rect.width, rect.y + rect.height];
     // The region API indexes pages from zero.
     let regions = vec![(page - 1, vec![bbox])];
@@ -4504,6 +4716,78 @@ pub(crate) mod tests {
         let _ = std::fs::remove_file(&tmp);
     }
 
+    /// Two columns 12 points apart come from the extractor line across line, their baselines not even the same: a
+    /// sentence of the first is read on in the first (56.0). What crosses both stays in its place, and a table is
+    /// read across.
+    #[test]
+    fn runs_of_two_columns_follow_each_other_down_each_column() {
+        let run = |x: f32, y: f32, width: f32, text: &str| {
+            text_item(
+                Rect {
+                    x,
+                    y,
+                    width,
+                    height: 10.0,
+                },
+                text,
+            )
+        };
+        let texts =
+            |items: &[TextItemRect]| items.iter().map(|i| i.text.clone()).collect::<Vec<_>>();
+        let columns = |top: f32, name: &str| {
+            (0..5)
+                .flat_map(|n| {
+                    let y = top - n as f32 * 13.0;
+                    [
+                        run(60.0, y, 90.0, &format!("{name} left {n}")),
+                        run(156.0, y, 140.0, "goes on"),
+                        run(308.0, y - 4.0, 236.0, &format!("{name} right {n}")),
+                    ]
+                })
+                .collect::<Vec<_>>()
+        };
+        let mut items = vec![run(120.0, 720.0, 360.0, "The title over both")];
+        items.extend(columns(690.0, "first"));
+        items.push(run(60.0, 600.0, 484.0, "A figure's words over both"));
+        items.extend(columns(570.0, "second"));
+        order_by_column(&mut items);
+        let mut expected = vec!["The title over both".to_string()];
+        for name in ["first", "second"] {
+            if name == "second" {
+                expected.push("A figure's words over both".into());
+            }
+            for n in 0..5 {
+                expected.extend([format!("{name} left {n}"), "goes on".into()]);
+            }
+            expected.extend((0..5).map(|n| format!("{name} right {n}")));
+        }
+        assert_eq!(texts(&items), expected);
+
+        // A table over the page's width, and one column of justified words: as they were.
+        let mut table: Vec<_> = (0..8)
+            .flat_map(|n| {
+                let y = 700.0 - n as f32 * 16.0;
+                [60.0, 180.0, 310.0, 430.0].map(|x| run(x, y, 50.0, &format!("cell {x} {n}")))
+            })
+            .collect();
+        let as_read = texts(&table);
+        order_by_column(&mut table);
+        assert_eq!(texts(&table), as_read);
+        let mut lines: Vec<_> = (0..20)
+            .flat_map(|n| {
+                let y = 700.0 - n as f32 * 13.0;
+                let shift = (n * 37 % 90) as f32;
+                [
+                    run(60.0, y, 190.0 + shift, &format!("line {n}")),
+                    run(258.0 + shift, y, 286.0 - shift, "to its end"),
+                ]
+            })
+            .collect();
+        let as_read = texts(&lines);
+        order_by_column(&mut lines);
+        assert_eq!(texts(&lines), as_read);
+    }
+
     /// The front end always pins `expectedStamp`, which used to send every
     /// request for a document over 1,000 pages down a whole-document extraction with no two-column
     /// ordering. One page, from the snapshot, ordered like a small document (30.1).
@@ -4677,6 +4961,77 @@ pub(crate) mod tests {
         let tmp = std::env::temp_dir().join(format!("pagewise-{name}-{}.pdf", std::process::id()));
         doc.save(&tmp).unwrap();
         tmp
+    }
+
+    /// Text in a Type 3 font stands on its line, however the font mirrors y (56.0): the extractor put all that
+    /// Chrome writes in an OpenType font one line down. The dvips kind, which it is made for, stays as it was.
+    #[test]
+    fn type3_text_stands_on_its_line() {
+        let _cache = shared_cache();
+        use lopdf::{dictionary, Document, Object, Stream};
+        let at = |name: &str, bbox: [i64; 4], page: &str, line: &str, rises: i64| {
+            let mut doc = Document::with_version("1.4");
+            let pages_id = doc.new_object_id();
+            let shape = format!("600 0 0 0 500 700 d1 50 0 400 {rises} re f");
+            let glyph = doc.add_object(Stream::new(dictionary! {}, shape.into_bytes()));
+            let font = doc.add_object(dictionary! {
+                "Type" => "Font", "Subtype" => "Type3",
+                "FontMatrix" => vec![Object::Real(0.001), 0.into(), 0.into(), Object::Real(-0.001), 0.into(), 0.into()],
+                "FontBBox" => bbox.iter().map(|&n| n.into()).collect::<Vec<Object>>(),
+                "FirstChar" => 65, "LastChar" => 66, "Widths" => vec![600.into(), 600.into()],
+                "Encoding" => dictionary! { "Type" => "Encoding",
+                    "Differences" => vec![65.into(), Object::Name(b"A".to_vec()), Object::Name(b"B".to_vec())] },
+                "CharProcs" => dictionary! { "A" => glyph, "B" => glyph },
+            });
+            let content = format!("{page} BT /F1 20 Tf {line} Tm (ABAB) Tj ET");
+            let content = doc.add_object(Stream::new(dictionary! {}, content.into_bytes()));
+            let page = doc.add_object(dictionary! {
+                "Type" => "Page", "Parent" => pages_id, "Contents" => content,
+                "MediaBox" => vec![0.into(), 0.into(), 612.into(), 792.into()],
+                "Resources" => dictionary! { "Font" => dictionary! { "F1" => font } },
+            });
+            let pages =
+                dictionary! { "Type" => "Pages", "Kids" => vec![page.into()], "Count" => 1 };
+            doc.objects.insert(pages_id, Object::Dictionary(pages));
+            let catalog = doc.add_object(dictionary! { "Type" => "Catalog", "Pages" => pages_id });
+            doc.trailer.set("Root", catalog);
+            let tmp =
+                std::env::temp_dir().join(format!("pagewise-t3-{name}-{}.pdf", std::process::id()));
+            doc.save(&tmp).unwrap();
+            let path = tmp.to_str().unwrap();
+            let items = page_text_items(path, 1).unwrap();
+            // A box drawn over the line, from the page's top left, reads it.
+            let read = extract_region(
+                path,
+                1,
+                Rect {
+                    x: 90.0,
+                    y: 172.0,
+                    width: 100.0,
+                    height: 20.0,
+                },
+            );
+            assert_eq!(read.unwrap().text, "ABAB", "{name}");
+            std::fs::remove_file(&tmp).ok();
+            assert_eq!(items.len(), 1, "{name}");
+            items[0].rect
+        };
+        // As Skia writes it: the page is mirrored, the line back again, and the glyphs rise in negative y.
+        let skia = at(
+            "skia",
+            [-13, 234, 948, -700],
+            "1 0 0 -1 0 792 cm",
+            "1 0 0 -1 100 192",
+            -700,
+        );
+        // As dvips does: only the line is mirrored, and the glyphs rise in positive y.
+        let dvips = at("dvips", [-13, -234, 948, 700], "", "1 0 0 -1 100 600", 700);
+        for rect in [skia, dvips] {
+            assert!(
+                (rect.y - 600.0).abs() < 1.0 && (rect.height - 20.0).abs() < 1.0,
+                "{rect:?}"
+            );
+        }
     }
 
     /// Text a reader cannot see — white on the page, under 1 pt, or clip-only

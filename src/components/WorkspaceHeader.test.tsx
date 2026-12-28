@@ -11,9 +11,10 @@ vi.mock("../i18n", () => ({
   useI18n: () => ({ t: (k: string) => k, locale: "en" }),
 }));
 
+import { registerPreviewActions } from "../lib/preview-actions";
 const { WorkspaceHeader, WorkspaceChromeProvider } = await import("./WorkspaceHeader");
 
-function setup(chromeOverrides: Record<string, unknown> = {}) {
+function setup(chromeOverrides: Record<string, unknown> = {}, propOverrides: Record<string, unknown> = {}) {
   const chrome = {
     slot: null,
     panelTab: "chat" as const,
@@ -37,6 +38,7 @@ function setup(chromeOverrides: Record<string, unknown> = {}) {
     onPageChange: vi.fn(),
     thumbsVisible: false,
     onToggleThumbs: vi.fn(),
+    ...propOverrides,
   };
   const view = render(
     <WorkspaceChromeProvider value={chrome}>
@@ -90,6 +92,34 @@ describe("WorkspaceHeader", () => {
       </WorkspaceChromeProvider>,
     );
     expect(view.container.querySelector(".toolbar-page-section")?.textContent).toBe("3. Results");
+  });
+
+  it("keeps the arrows, the number and the zoom where they are while pages turn (56.0)", () => {
+    const { chrome } = setup();
+    cleanup();
+    const at = (page: number, more: object = {}) => (
+      <WorkspaceChromeProvider value={chrome as never}>
+        <WorkspaceHeader
+          {...({
+            filename: "/docs/report.pdf", page, totalPages: 120, zoom: "fit-width", onZoomChange: vi.fn(),
+            onPageChange: vi.fn(), thumbsVisible: false, onToggleThumbs: vi.fn(), ...more,
+          } as unknown as Parameters<typeof WorkspaceHeader>[0])}
+        />
+      </WorkspaceChromeProvider>
+    );
+    const view = render(at(9));
+    // What stands in the middle has nothing whose length is the page's own: not a name, not Back.
+    const pill = () => view.container.querySelector<HTMLElement>(".preview-toolbar-center")!;
+    const shape = () => [...pill().querySelectorAll("*")].map((e) => `${e.tagName}.${e.getAttribute("class")}`);
+    const first = shape();
+    view.rerender(at(10, { section: "10. A very long name", canGoBack: true, backPage: 3, onGoBack: vi.fn() }));
+    expect(shape()).toEqual(first);
+    // Room for three digits at any page, and while the number is typed over.
+    const room = () => pill().querySelector<HTMLElement>(".toolbar-page-current")!.style.minWidth;
+    expect(room()).toBe("3ch");
+    fireEvent.click(view.getByText("10"));
+    expect(room()).toBe("3ch");
+    expect(pill().querySelector("input")).not.toBeNull();
   });
 
   it("toggles the sidebar and the panel from their header buttons", () => {
@@ -232,12 +262,26 @@ describe("the header after the rail (v34)", () => {
     expect(view.getAllByRole("menuitem").map((r) => r.textContent)).toEqual(["preview.showInFolder", "preview.copyPath"]);
   });
 
-  it("opens the library from the file name", () => {
+  it("has the last other documents under the file name, and the library after them (56.0)", () => {
     const onOpenLibrary = vi.fn();
-    const { view } = setup({ onOpenLibrary, libraryOpen: false });
+    const onOpenRecent = vi.fn();
+    const onOpenFile = vi.fn();
+    const recents = ["report", "a", "b", "c", "d"].map((n) => ({ path: `/docs/${n}.pdf`, name: `${n}.pdf`, kind: "pdf", openedAt: 1 }));
+    const { view } = setup({ onOpenLibrary, onOpenRecent, onOpenFile, recents }, { path: "/docs/report.pdf" });
     const button = view.getByRole("button", { name: /report\.pdf/ });
-    expect(button.getAttribute("aria-haspopup")).toBe("dialog");
-    fireEvent.click(button);
+    expect(button.getAttribute("aria-haspopup")).toBe("menu");
+    const pick = (i: number) => {
+      fireEvent.click(button);
+      const rows = view.getAllByRole("menuitem");
+      expect(rows.map((r) => r.textContent)).toEqual(["a.pdf", "b.pdf", "c.pdf", "sidebar.openDocumentCtrl+O", "sidebar.library"]);
+      fireEvent.click(rows[i]!);
+      expect(view.queryAllByRole("menuitem")).toHaveLength(0);
+    };
+    pick(1);
+    expect(onOpenRecent).toHaveBeenCalledWith("/docs/b.pdf");
+    pick(3);
+    expect(onOpenFile).toHaveBeenCalledTimes(1);
+    pick(4);
     expect(onOpenLibrary).toHaveBeenCalledTimes(1);
   });
 
@@ -265,7 +309,7 @@ describe("the header after the rail (v34)", () => {
         />
       </WorkspaceChromeProvider>,
     );
-    const back = view.container.querySelector<HTMLButtonElement>(".preview-toolbar-center .toolbar-back")!;
+    const back = view.container.querySelector<HTMLButtonElement>(".toolbar-left .toolbar-back")!;
     expect(back).not.toBeNull();
     fireEvent.click(back);
     expect(onGoBack).toHaveBeenCalledTimes(1);
@@ -288,4 +332,18 @@ describe("the header after the rail (v34)", () => {
     fireEvent.click(view.getByLabelText("preview.forwardToPage"));
     expect(onGoForward).toHaveBeenCalledTimes(1);
   });
+});
+
+it("gives the page the keys once a page number is typed, or given up (56.0)", async () => {
+  const focus = vi.fn();
+  registerPreviewActions({ prevPage: vi.fn(), nextPage: vi.fn(), goToPage: vi.fn(), focus });
+  const { view } = setup();
+  for (const key of ["Enter", "Escape"]) {
+    focus.mockClear();
+    fireEvent.click(view.container.querySelector(".toolbar-page-label")!);
+    fireEvent.keyDown(view.container.querySelector(".toolbar-page-input")!, { key });
+    await vi.waitFor(() => expect(focus).toHaveBeenCalledTimes(1));
+    expect(view.container.querySelector(".toolbar-page-input")).toBeNull();
+  }
+  registerPreviewActions(null);
 });

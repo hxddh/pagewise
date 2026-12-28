@@ -4,6 +4,7 @@ import { getHoveredHighlight, subscribeHoveredHighlight } from "../../lib/hover-
 import { docCache } from "../../lib/doc-cache";
 import { getPageGeometry } from "../../lib/pdf";
 import { marksOnPage, type Mark } from "../../lib/mark-store";
+import { joinedLines } from "../../lib/quote-rect";
 import { topLeftRectToBox, type HighlightBox } from "./search-highlight";
 
 interface MarkLayerProps {
@@ -51,7 +52,7 @@ export function MarkLayer({ path, page, revision, selectedId, onSelect }: MarkLa
         setPlaced(
           onPage.map((mark) => ({
             mark,
-            boxes: mark.rects.map((rect) => topLeftRectToBox(rect, geometry)),
+            boxes: joinedLines(mark.rects).map((rect) => topLeftRectToBox(rect, geometry)),
           })),
         );
       } catch {

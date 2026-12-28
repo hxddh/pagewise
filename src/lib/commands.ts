@@ -1,3 +1,5 @@
+import { shiftKey } from "./shortcut-display";
+
 export type CommandSection = "file" | "document" | "export" | "agent" | "view" | "app";
 
 export interface CommandItem {
@@ -79,12 +81,12 @@ export function getShortcutRows(
     },
     {
       section: "document",
-      keys: "Space / \u21e7Space · j / k",
+      keys: `Space / ${shiftKey()}Space · j / k`,
       description: t("commands.scrollRead"),
     },
     {
       section: "document",
-      keys: `${mod}\u21e7C`,
+      keys: `${mod}${shiftKey()}C`,
       description: t("commands.copyCitation"),
     },
     { section: "agent", keys: `${mod}\\`, description: t("commands.showAgent") },

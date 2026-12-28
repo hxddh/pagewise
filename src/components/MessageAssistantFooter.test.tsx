@@ -73,6 +73,12 @@ describe("the sentence tally under an answer", () => {
     expect(tally.getAttribute("title")).not.toContain("cite.tallyChecking");
   });
 
+  it("offers Copy, Keep and the rest only once the answer is done (56.0)", () => {
+    const { container } = view(MD, true);
+    expect(container.querySelector(".message-assistant-toolbar")).not.toBeNull();
+    expect(container.querySelector(".message-assistant-actions")).toBeNull();
+  });
+
   it("counts a sentence whose check is still running, and stops when it lands", async () => {
     const view0 = view(MD, true);
     const tally = await waitFor(() => {

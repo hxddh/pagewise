@@ -67,6 +67,7 @@ body
 .markdown h2
 .markdown h3
 .markdown h4
+.message.assistant .markdown h1
 .markdown > :first-child
 .markdown ul, .markdown ol
 .markdown li + li
@@ -75,6 +76,7 @@ body
 .markdown hr
 .md-table-wrap
 .markdown table
+.markdown-stream-tail > .md-table-wrap:nth-last-child(2) table
 .markdown th, .markdown td
 .markdown th
 .markdown tr > :last-child
@@ -153,6 +155,10 @@ td > .cite:first-child::before
 .record-locate-found
 .record-locate-found:hover
 .record-level
+.record-locate-said
+.record-locate-said > svg
+.record-locate-said > .record-level
+.record-locate-said > .record-trust-action
 .record-locate-unverified
 .record-locate-confirmed
 .record-body
@@ -213,10 +219,14 @@ td > .cite:first-child::before
 .preview-with-thumbs
 .preview-filename-btn
 .preview-filename-text
+.file-menu
+.file-menu-name
 .preview-filename-btn > svg
 .preview-toolbar-center
 .thumb-sidebar
 .preview-with-thumbs[data-narrow] > .thumb-sidebar
+.preview-with-thumbs[data-narrow]:has(> .thumb-sidebar) .margin-ask-stack:not([data-away="small"])
+.preview-with-thumbs[data-narrow]:has(> .thumb-sidebar) .margin-ask-stack[data-away="small"]
 .preview-with-thumbs > .resize-handle
 .preview-with-thumbs[data-narrow] > .resize-handle
 .thumb-sidebar-header

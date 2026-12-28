@@ -1365,15 +1365,24 @@ fn note_time(what: &str) {
 
 /// The web view has drawn a page, or (`drawn` false) asks for a password or says what is wrong instead.
 #[tauri::command]
-fn page_drawn_cmd(_app: tauri::AppHandle, drawn: bool) {
+fn page_drawn_cmd(_app: tauri::AppHandle, drawn: bool) -> f64 {
     if drawn {
         note_time("page");
     }
     #[cfg(target_os = "macos")]
-    first_view::over(
-        &_app,
-        std::time::Duration::from_millis(if drawn { 50 } else { 0 }),
-    );
+    {
+        // How far the reader has scrolled the page drawn before this one: the web view goes there under it (56.0).
+        let moved = first_view::stop_scrolling();
+        let after = match (drawn, moved != 0.0) {
+            (false, _) => 0,
+            (true, false) => 50,
+            (true, true) => 400,
+        };
+        first_view::over(&_app, std::time::Duration::from_millis(after));
+        moved
+    }
+    #[cfg(not(target_os = "macos"))]
+    0.0
 }
 
 #[tauri::command]

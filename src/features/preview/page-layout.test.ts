@@ -12,6 +12,9 @@ import {
   offsetForPage,
   offsetForPageRect,
   pageAtScroll,
+  pageRoom,
+  contentWidth,
+  twoPageScale,
   PAGE_GAP,
   readingPoint,
   scrollShiftForRelayout,
@@ -394,5 +397,21 @@ describe("the line a reader reads at (55.0)", () => {
     expect([1, 2].map((named) => readingPoint(l, 10, 800, named).page)).toEqual([1, 2]);
     expect(readingPoint(l, 400, 800, 3).page).toBe(2);
     expect(readingPoint(l, 700, 800, 4).page).toBe(4);
+  });
+});
+
+describe("a wide page among facing pages (56.0)", () => {
+  it("is drawn smaller, so the pair is whole in the window", () => {
+    const sizes = [...uniform(20), { width: 1000, height: 700 }, A4];
+    const layout = layoutPages(sizes, 22, twoPageScale(sizes, 1280, 760), PAGE_GAP, true, pageRoom("two-page", 1280));
+    expect(contentWidth(layout, 1280)).toBe(1280);
+    expect(layout.scales[20]).toBeLessThan(layout.scales[21]!);
+    expect(layout.scales[21]).toBe(layout.scales[0]);
+  });
+
+  it("has no such bound at a zoom the reader chose", () => {
+    expect(pageRoom(1.5, 1280)).toBe(Infinity);
+    expect(pageRoom("fit-page", 1280)).toBe(Infinity);
+    expect(pageRoom("fit-width", 1280)).toBe(1280 - 2 * FRAME_PADDING);
   });
 });

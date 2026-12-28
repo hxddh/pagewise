@@ -1,4 +1,5 @@
 import { stripDsmlToolMarkup } from "./agent-loop-guards";
+import { citationRe } from "./citations";
 
 /**
  * Lines the app writes for the model, not for the reader (48.0): small models
@@ -31,13 +32,17 @@ const EXAMPLE_MARKER_RE = /〔pN "exact words from page N"〕/g;
 /** A correction line whose marker lost its brackets, so it could not be placed: `p12 → the sentence`. */
 const LOOSE_FIX_LINE_RE = /^\s*p\d+(?:-\d+)? → /;
 
+/** Tags around a citation and nothing else: a page's struck words are read as `<s>…</s>`, and a model writes its marker so too (56.0). */
+const TAGGED_MARKER_RE = new RegExp(String.raw`(?:<(?:s|del|strike|u|b|i|em|strong|sup|sub|small|mark|cite|ref|span)\s*>\s*)+((?:${citationRe().source}\s*)+?)(?:\s*</[a-z]+\s*>)+|~~\s*((?:${citationRe().source}\s*)+?)\s*~~`, "gi");
+
 /** `text` without the app's own lines. `afterCheck`: it answers the citation check, so loose correction lines go too. */
 export function stripContextEcho(text: string, afterCheck = false): string {
   const lines = text.split("\n");
   let underMap = false;
   const kept = lines.filter((l) => !((underMap ||= MAP_HEAD_RE.test(l)) && MAP_ROW_RE.test(l)) && !APP_LINE_RE.test(l) && !(afterCheck && LOOSE_FIX_LINE_RE.test(l)));
   const out = kept.length === lines.length ? text : kept.join("\n").replace(/\n{3,}/g, "\n\n").trim();
-  return out.includes("〔pN ") ? out.replace(EXAMPLE_MARKER_RE, "") : out;
+  const plain = /[<~]/.test(out) && out.includes("〔") ? out.replace(TAGGED_MARKER_RE, (_, a?: string, _b?: string, c?: string) => (a ?? c)!.trimEnd()) : out;
+  return plain.includes("〔pN ") ? plain.replace(EXAMPLE_MARKER_RE, "") : plain;
 }
 
 /** An answer's text as the reader sees it: no leaked tool markup, none of the app's own lines. */

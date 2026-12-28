@@ -56,6 +56,12 @@ function takeAway(path: string, wanted: ReadonlyArray<{ page: number; quote: str
   return { unmarked: removed.length, ...(removed.length === 0 ? { reason: "no such mark of yours" } : {}) };
 }
 
+/** The new marks' ids are for the answer's Undo (`marksMade`), not for the model. */
+export function showToModelOutput({ output }: { output: unknown }) {
+  const { markIds: _ids, ...said } = (output ?? {}) as Record<string, unknown>;
+  return { type: "json" as const, value: (typeof output === "object" && output !== null ? said : (output ?? null)) as never };
+}
+
 export function createShowTool() {
   return tool({
     description:
@@ -107,6 +113,7 @@ export function createShowTool() {
         const notFound: Array<{ page: number; quote: string }> = [];
         const adding: NewMark[] = [];
         let first: Awaited<ReturnType<typeof locate>> = null;
+        let firstWords = "";
         /** Where each entry starts in `adding`: words across a page break are two marks and one entry. */
         const entryAt: number[] = [];
         let already = 0;
@@ -119,7 +126,7 @@ export function createShowTool() {
             notFound.push({ page: p, quote: words.slice(0, 80) });
             continue;
           }
-          first ??= at;
+          if (!first) [first, firstWords] = [at, words];
           // Compared as stored: a mark keeps at most MAX_MARK_TEXT characters of its words.
           const text = words.trim().slice(0, MAX_MARK_TEXT);
           if (have.has(`${at.page} ${text}`)) {
@@ -137,17 +144,26 @@ export function createShowTool() {
         }
         const place = lit ?? (page === undefined ? first : null);
         const at = place?.page ?? page;
-        if (at !== undefined) Object.assign(done, { shown: previewReveal(at, place?.rects ?? null, place?.secondPage), page: at });
+        const turn = () => {
+          if (at === undefined) return;
+          const text = place ? (lit ? quote! : firstWords).trim().slice(0, MAX_MARK_TEXT) : null;
+          const mark = getMarks(path).find((m) => m.origin === "assistant" && m.page === at && m.text === text);
+          Object.assign(done, { shown: previewReveal(at, place?.rects ?? null, place?.secondPage, mark?.id), page: at });
+        };
         const missing = notFound.length > 0 ? { notFound } : {};
         // Checked after the awaits, right before writing: a document closed or changed meanwhile
         // has its marks out of memory, and a write would replace the reader's stored marks with these.
         if (!marksLoaded(path) || docCache.get(path)?.stamp !== doc.stamp) {
+          turn();
           return { shown: false, ...done, marked: 0, reason: "the document was closed or changed", ...missing };
         }
-        const added = addMarks(path, adding, notes).length;
+        const ids = addMarks(path, adding, notes).map((m) => m.id);
+        const added = ids.length;
+        turn();
         const full = added < adding.length ? { reason: "the document holds as many marks as it can" } : {};
-        return { shown: false, ...done, marked: entryAt.filter((at) => at < added).length + already, ...missing, ...full };
+        return { shown: false, ...done, marked: entryAt.filter((at) => at < added).length + already, ...missing, ...full, ...(added > 0 ? { markIds: ids } : {}) };
       },
     ),
+    toModelOutput: showToModelOutput,
   });
 }

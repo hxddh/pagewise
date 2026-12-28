@@ -14,13 +14,14 @@
  */
 import { docCache } from "../lib/doc-cache";
 import { ocrStandsInForTextLayer } from "../lib/doc-text";
-import { getMarks, marksComplete, MAX_MARK_TEXT, noteContexts, placeMarks, type Mark, type MarkContext } from "../lib/mark-store";
+import { getMarks, marksComplete, MAX_MARK_TEXT, noteContexts, placeMarks, redrawMarks, type Mark, type MarkContext } from "../lib/mark-store";
 import { cachedOcrPage } from "../lib/ocr/ocr-service";
 import { figureRuns } from "../lib/ocr/figure-text";
 import { getPageGeometry, pageTextItems } from "../lib/pdf";
 import { chainedRanges, foldedText, foldWords, quoteWeight, rangesAt, unionRect, type RunRange } from "../lib/quote-locate";
-import { subRectForSlice } from "../lib/quote-rect";
+import { joinedLines, subRectForSlice } from "../lib/quote-rect";
 import type { LoadedDocument, PdfRect, TextItemRect } from "../lib/types";
+import { misreadPlace } from "./mark-misread";
 
 /** Folded characters kept on each side of a mark's words. */
 const CONTEXT = 40;
@@ -30,6 +31,8 @@ const MIN_AGREE = 12;
 const MIN_AGREE_REPEATED = 24;
 /** Words lighter than this (about four, or ten Chinese characters) are found by what is around them only. */
 const LONG = 20;
+/** Lines that begin or end at one place down the page, for it to be a column's edge. */
+const COLUMN_EDGE = 4;
 /** A mark from before 55.0 kept no more of its words than this: its rectangles go on where they stop. */
 const CUT_AT = 500;
 /** Whether a mark's words stop before the mark does: what the rest of it said is not known. */
@@ -235,6 +238,12 @@ function sameWords(items: readonly TextItemRect[], ranges: readonly RunRange[], 
   return (!head || Boolean(mark.around?.before.endsWith(head.slice(-CONTEXT)))) && (!tail || cutLong || Boolean(mark.around?.after.startsWith(tail.slice(0, CONTEXT))));
 }
 
+/** The page's columns begin, or end, where many of its lines do: what is over the gap from there is of the next one (56.0). */
+function columnsOf(boxes: readonly PdfRect[]) {
+  const edge = (x: number, of: (r: PdfRect) => number) => boxes.filter((o) => Math.abs(of(o) - x) <= 1).length >= COLUMN_EDGE;
+  return { begins: (r: PdfRect) => edge(r.x, (o) => o.x), ends: (r: PdfRect) => edge(r.x + r.width, (o) => o.x + o.width) };
+}
+
 /**
  * Whether words put together from the layout follow each other on the page, nothing passed over: "not" set between two
  * of the lines is another sentence.
@@ -244,6 +253,7 @@ function readsOn(items: readonly TextItemRect[], ranges: readonly RunRange[]): b
   const mid = (r: PdfRect) => r.y + r.height / 2;
   const chain = new Set(ranges.map((r) => r.item));
   const others = items.flatMap((it, i) => (chain.has(i) || !it.text.trim() ? [] : [box(i)]));
+  const { begins, ends } = columnsOf(items.map((_, i) => box(i)));
   return ranges.slice(1).every((range, i) => {
     const [a, b] = [box(ranges[i]!.item), box(range.item)];
     const h = Math.max(a.height, b.height);
@@ -254,8 +264,8 @@ function readsOn(items: readonly TextItemRect[], ranges: readonly RunRange[]): b
     const [left, right] = [Math.min(a.x, b.x), Math.max(endA, endB)];
     return !others.some(
       (o) =>
-        (on(o, a) && o.x >= a.x && o.x - endA < 2 * h) ||
-        (on(o, b) && o.x < b.x && b.x - o.x - o.width < 2 * h) ||
+        (on(o, a) && o.x >= a.x && o.x - endA < 2 * h && !(o.x >= endB && begins(o))) ||
+        (on(o, b) && o.x < b.x && b.x - o.x - o.width < 2 * h && !(begins(b) && ends(o))) ||
         (!on(o, a) && !on(o, b) && mid(o) < mid(a) && mid(o) > mid(b) && o.x < right && o.x + o.width > left),
     );
   });
@@ -271,6 +281,7 @@ function amongRuns(items: readonly TextItemRect[], ranges: readonly RunRange[]):
   const [first, last] = [ranges[0]!.item, ranges[ranges.length - 1]!.item];
   if (first === last) return "";
   const others = items.filter((it, i) => (i < first || i > last) && WORDY.test(it.text));
+  const { begins, ends } = columnsOf(items.map((it) => it.rect));
   const seen = new Set<TextItemRect>();
   for (const [i, range] of ranges.slice(1).entries()) {
     const [a, b] = [items[ranges[i]!.item]!.rect, items[range.item]!.rect];
@@ -280,7 +291,7 @@ function amongRuns(items: readonly TextItemRect[], ranges: readonly RunRange[]):
     const on = (r: PdfRect, line: PdfRect) => Math.abs(mid(r) - mid(line)) < h / 2;
     const [endA, endB, slack] = [a.x + a.width, b.x + b.width, h / 4];
     const oneLine = on(a, b);
-    if (!oneLine && (mid(b) > mid(a) || mid(a) - mid(b) > 4 * h)) continue;
+    if (!oneLine && (mid(b) > mid(a) || mid(a) - mid(b) > 4 * h || (b.x > endA && begins(b)))) continue;
     for (const it of others) {
       const o = it.rect;
       const inside = oneLine
@@ -288,10 +299,42 @@ function amongRuns(items: readonly TextItemRect[], ranges: readonly RunRange[]):
         : (on(o, a) && o.x >= endA - slack && o.x - endA < h * 0.8) ||
           (on(o, b) && o.x + o.width <= b.x + slack && b.x - o.x - o.width < h * 0.8) ||
           (!on(o, a) && !on(o, b) && mid(o) < mid(a) && mid(o) > mid(b) && o.x < Math.max(endA, endB) && o.x + o.width > Math.min(a.x, b.x));
-      if (inside) seen.add(it);
+      const nextColumn = !oneLine && (on(o, b) ? begins(b) && ends(o) : begins(o) && (on(o, a) || o.x > endB));
+      if (inside && !nextColumn) seen.add(it);
     }
   }
   return [...seen].map((it) => foldWords(it.text)).join(" ").slice(0, 200);
+}
+
+/**
+ * Whether the words go from a line to the start of the next past another that stands right under theirs, as the
+ * signatures of two parties side by side do (56.0): "Ltd. Authorised by" is of one of them, and read across of both.
+ * Words that have the line's beginning too are a table's, read row by row.
+ */
+function crossesOver(items: readonly TextItemRect[], ranges: readonly RunRange[]): boolean {
+  const mid = (r: PdfRect) => r.y + r.height / 2;
+  const found = new Set(ranges.map((r) => items[r.item]!.rect));
+  return ranges.slice(1).some((range, i) => {
+    const [a, b] = [items[ranges[i]!.item]!.rect, items[range.item]!.rect];
+    const h = Math.max(a.height, b.height);
+    const line = (of: PdfRect) => items.flatMap(({ rect: r, text }) => (text.trim() && Math.abs(mid(r) - mid(of)) < h / 2 ? [r] : []));
+    if (mid(a) - mid(b) < h / 2 || mid(a) - mid(b) > 4 * h || b.x + b.width > a.x) return false;
+    // Where the other one starts, after a gap no space between two words has.
+    const starts = (r: PdfRect, among: PdfRect[], gap: number) => among.some((o) => o.x < r.x) && among.every((o) => o === r || o.x >= r.x || r.x - o.x - o.width >= gap);
+    const [over, under] = [line(a), line(b)];
+    return under.some((c) => c.x > b.x && starts(c, under, 2 * h) && over.some((o) => o.x <= a.x && Math.abs(o.x - c.x) < 2 && starts(o, over, h / 2) && !over.some((l) => l.x < o.x && found.has(l))));
+  });
+}
+
+/** Whether these are lines set as the mark's were: each as far to the side of the first. */
+function sameShape(mark: Mark, rects: readonly PdfRect[]): boolean {
+  const was: PdfRect[] = [];
+  for (const r of mark.rects) {
+    const prev = was[was.length - 1];
+    if (prev && Math.abs(prev.y + prev.height / 2 - r.y - r.height / 2) < prev.height * 0.35) was[was.length - 1] = unionRect([prev, r])!;
+    else was.push(r);
+  }
+  return was.length === rects.length && rects.every((r, i) => Math.abs(r.x - rects[0]!.x - was[i]!.x + was[0]!.x) < 2 * r.height);
 }
 
 /** The words' own rectangles, one a line, measured as a mark's are: from the visible page's top left. */
@@ -392,7 +435,22 @@ class Search {
   async spot(mark: Mark, needle: string, at: number): Promise<Spot | null> {
     const runs = await this.runsAt(needle, at);
     if (!runs || !sameWords(runs.items, runs.ranges, mark) || amongRuns(runs.items, runs.ranges) !== (mark.around?.among ?? "")) return null;
-    return { page: runs.page, rects: await rectsOf(this.path, runs.page, runs.items, runs.ranges), at };
+    const rects = await rectsOf(this.path, runs.page, runs.items, runs.ranges);
+    return crossesOver(runs.items, runs.ranges) && !sameShape(mark, rects) ? null : { page: runs.page, rects, at };
+  }
+
+  /** On a page OCR read, the words with a letter misread; not before every page is read, as another may have them right. */
+  private async misread(mark: Mark, needle: string): Promise<Spot | null> {
+    const unread = this.book.pages.some((p, i) => p === null && !cachedOcrPage(this.path, i + 1));
+    const place = unread ? null : misreadPlace(mark.text, needle, this.book.text);
+    if (!place) return null;
+    const page = this.pageAt(place.from);
+    const start = this.book.starts[page - 1]!;
+    const items = await this.items(page);
+    if (items !== cachedOcrPage(this.path, page)?.items || place.to > this.book.starts[page]! || foldedText(items).length !== this.book.starts[page]! - start) return null;
+    const ranges = rangesAt(items, place.from - start, place.to - start);
+    if (!sameWords(items, ranges, mark) || amongRuns(items, ranges) !== (mark.around?.among ?? "") || crossesOver(items, ranges)) return null;
+    return { page, rects: await rectsOf(this.path, page, items, ranges), at: -1 };
   }
 
   async byLayout(mark: Mark, needle: string): Promise<Spot | null> {
@@ -400,7 +458,9 @@ class Search {
     for (let page = Math.max(1, mark.page - LAYOUT_PAGES); page <= Math.min(this.book.pages.length, mark.page + LAYOUT_PAGES); page += 1) {
       const items = await this.items(page);
       for (const ranges of chainedRanges(items, needle)) {
-        if (sameWords(items, ranges, mark) && readsOn(items, ranges)) out.push({ page, rects: await rectsOf(this.path, page, items, ranges), at: -1 });
+        if (!sameWords(items, ranges, mark) || !readsOn(items, ranges)) continue;
+        const rects = await rectsOf(this.path, page, items, ranges);
+        if (!crossesOver(items, ranges) || sameShape(mark, rects)) out.push({ page, rects, at: -1 });
       }
       if (out.length > 1) return null;
     }
@@ -424,7 +484,7 @@ class Search {
       if (near.length > 0) return null;
     }
     if (around?.many || doubled || all.length > 1) return null;
-    const spot = all.length === 1 ? await this.spot(mark, needle, all[0]!) : quoteWeight(needle) >= LONG ? await this.byLayout(mark, needle) : null;
+    const spot = all.length === 1 ? await this.spot(mark, needle, all[0]!) : quoteWeight(needle) >= LONG ? ((await this.byLayout(mark, needle)) ?? (await this.misread(mark, needle))) : null;
     if (!spot || (spot.page === mark.page && inPlace(mark, spot.rects))) return spot;
     // A scan still being read may have them on another page, and nothing is known of where these stood.
     const unsure = !around && this.book.unread * 2 > this.book.pages.length;
@@ -436,7 +496,8 @@ class Search {
     const items = await this.items(mark.page);
     const own = items.slice(0, items.length - figureRuns(this.path, mark.page).length);
     const [left, , , top] = (await getPageGeometry(this.path, mark.page)).view;
-    return mark.rects.every((m) => {
+    // Line by line: a space between two words is on nothing of its own (56.0).
+    return joinedLines(mark.rects).every((m) => {
       const over = own.reduce((sum, { rect: r }) => {
         const apart = Math.abs(m.y + m.height / 2 - (top - r.y - r.height / 2));
         return apart > Math.max(m.height, r.height) / 2 ? sum : sum + Math.max(0, Math.min(m.x + m.width, r.x - left + r.width) - Math.max(m.x, r.x - left));
@@ -465,8 +526,38 @@ class Search {
       const among = runs && amongRuns(runs.items, runs.ranges);
       return { ...contextOf(this.book.text, at, needle.length, all), ...(among ? { among } : {}), ...page };
     }
-    return page.page ? { before: "", after: "", ...(needle ? { many: true as const, twin: true as const } : {}), ...page } : null;
+    return page.page ? { before: "", after: "", ...(all.length > 0 ? { many: true as const, twin: true as const } : {}), ...page } : null;
   }
+}
+
+/**
+ * Marks that 55 put a line under their words, back on them (56.0): it read the text of a web page saved as a PDF
+ * that much too low. Only one that is not on its words, which stand just its own height above it.
+ */
+async function raiseMarks(path: string, stamp: string, live: () => boolean, inVain: Map<string, number>): Promise<void> {
+  const raised = new Map<string, PdfRect[]>();
+  const pages = new Map<number, TextItemRect[]>();
+  for (const mark of getMarks(path)) {
+    // The reader's own were drawn where they selected; what follows words, or was made from them, is put by the runs.
+    if (mark.stamp !== stamp || mark.kind === "region" || !(mark.places || mark.origin === "assistant") || inVain.has(mark.id)) continue;
+    inVain.set(mark.id, -1);
+    const needle = foldWords(mark.text);
+    if (!needle) continue;
+    if (!pages.has(mark.page)) pages.set(mark.page, (await runsOf(path, mark.page).catch(() => null)) ?? []);
+    if (!live()) return;
+    const items = pages.get(mark.page)!;
+    const up = mark.rects.map((r) => ({ ...r, y: r.y - r.height }));
+    const lies = (rects: readonly PdfRect[], on: readonly PdfRect[]) =>
+      rects.every((r) => on.some((o) => Math.abs(r.y - o.y) < r.height * 0.1 && Math.abs(r.height - o.height) < r.height * 0.1 && r.x > o.x - r.height && r.x + r.width < o.x + o.width + r.height));
+    let [here, above] = [false, 0];
+    for (const at of occurrences(foldedText(items), needle).slice(0, MAX_ON_PAGE)) {
+      const words = await rectsOf(path, mark.page, items, rangesAt(items, at, at + needle.length));
+      here ||= lies(words, mark.rects);
+      above += Number(lies(up, words) && lies(words, up));
+    }
+    if (!here && above === 1 && up.every((r) => r.y >= 0)) raised.set(mark.id, up);
+  }
+  if (live()) redrawMarks(path, stamp, raised);
 }
 
 const breathe = () => new Promise<void>((resolve) => setTimeout(resolve, 0));
@@ -480,6 +571,8 @@ export async function locateMarks(path: string): Promise<void> {
   const live = () => docCache.get(path)?.stamp === stamp && marksComplete(path);
   if (tried?.path !== path || tried.stamp !== stamp) tried = { path, stamp, at: new Map() };
   const inVain = tried.at;
+  await raiseMarks(path, stamp, live, inVain);
+  if (!live()) return;
   const pagesRead = () => doc.pages.filter((p) => p.text.length > 0).length;
   const wanted = getMarks(path).filter((m) => (m.stamp !== stamp || !m.around) && inVain.get(m.id) !== pagesRead());
   if (wanted.length === 0) return;

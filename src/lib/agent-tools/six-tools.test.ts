@@ -28,7 +28,7 @@ const shown = vi.hoisted(() => ({
   panels: [] as string[],
 }));
 vi.mock("../preview-actions", () => ({
-  previewReveal: (page: number, rects: unknown) => (shown.calls.push({ page, rects }), true),
+  previewReveal: (page: number, rects: unknown, _second?: unknown, markId?: string) => (shown.calls.push({ page, rects, ...(markId ? { markId } : {}) }), true),
   previewZoom: (zoom: string) => (shown.zooms.push(zoom), true),
   previewOpenSidebar: (panel: string) => (shown.panels.push(panel), true),
 }));
@@ -51,6 +51,7 @@ import { lookImagesFor } from "../agent";
 import { describeImage, lookImage } from "../read-figure";
 import { docCache } from "../doc-cache";
 import { parsePages } from "./tools/read";
+import { showToModelOutput } from "./tools/show";
 
 const PATH = "/docs/paper.pdf";
 const options = { context: { defaultDocPath: PATH }, toolCallId: "call-1" } as never;
@@ -283,6 +284,20 @@ describe("show (45.0): the rest of the view, and the assistant's own marks", () 
     load([{ page: 1, text: text(1) }]);
     expect(await run("show", {})).toMatchObject({ shown: false });
     expect(await run("show", { quote: "notice by courier" })).toMatchObject({ shown: false });
+  });
+
+  it("ties the light to the mark, and keeps the new marks' ids from the model (56.0)", async () => {
+    await loadMarks(PATH);
+    load([1, 2, 3].map((page) => ({ page, text: text(page) })));
+    const marks = [{ page: 9, quote: "x" }, { page: 3, quote: "notice by courier" }];
+    const out = (await run("show", { marks })) as { markIds: string[] };
+    const [mark] = getMarks(PATH);
+    expect(out.markIds).toEqual([mark!.id]);
+    expect(shown.calls).toEqual([{ page: 3, rects: expect.anything(), markId: mark!.id }]);
+    expect(JSON.stringify(showToModelOutput({ output: out }))).not.toContain(mark!.id);
+    // There before: this answer did not make it, so its Undo must not take it.
+    expect(await run("show", { marks })).not.toHaveProperty("markIds");
+    expect(shown.calls[1]).toHaveProperty("markId", mark!.id);
   });
 
   it("leaves the words it showed marked as the assistant's, once", async () => {

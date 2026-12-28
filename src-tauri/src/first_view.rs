@@ -2,7 +2,8 @@
 //!
 //! WebKit takes seconds to start its processes, and the window was empty meanwhile. The page the reader
 //! is about to see is drawn by the system's own PDF code and laid over the web view, where the web view
-//! will put it (`src/lib/first-view.ts` says where), until that has drawn it too.
+//! will put it (`src/lib/first-view.ts` says where), until that has drawn it too. It scrolls, as far as was
+//! drawn round it (56.0), and the web view takes over where the reader got to.
 //!
 //! The file may be hostile, and that code has had holes: it runs in a process of its own that can reach no
 //! network, write no file, start no program and talk to nothing but the font service. Only pixels come back.
@@ -16,10 +17,10 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::{Duration, Instant};
 
 use objc2::rc::Retained;
-use objc2::{AllocAnyThread, MainThreadMarker};
+use objc2::{AllocAnyThread, MainThreadMarker, MainThreadOnly};
 use objc2_app_kit::{
     NSAutoresizingMaskOptions, NSBitmapImageRep, NSDeviceRGBColorSpace, NSImage, NSImageScaling,
-    NSImageView, NSScroller, NSScrollerStyle, NSWindow,
+    NSImageView, NSScrollElasticity, NSScrollView, NSScroller, NSScrollerStyle, NSView, NSWindow,
 };
 use objc2_core_foundation::{CGPoint, CGRect, CGSize};
 use objc2_core_graphics::{
@@ -36,6 +37,10 @@ const DRAW_FLAG: &str = "--draw-first-view";
 const PAGE_GAP: f64 = 16.0;
 const MAX_PAGE_WIDTH: f64 = 920.0;
 const SIDE_PADDING: f64 = 24.0;
+/// The most drawn above the view, and below it: a tall screen's memory is the reader's.
+const MAX_REACH: f64 = 1200.0;
+/// Before the pixels, when what is round the view was drawn: how far up and down there is, as two `f64`.
+const ROOM_BYTES: usize = 16;
 /// Later than this the web view has its own.
 const DRAW_WITHIN: Duration = Duration::from_secs(3);
 const GONE_AFTER: Duration = Duration::from_secs(10);
@@ -109,6 +114,8 @@ struct Drawing {
     top: Option<f64>,
     /// The share of its own size a page is shown at; none: fitted to the width.
     zoom: Option<f64>,
+    /// How far above and below the view is drawn too (56.0): then only the pages' own area is, for scrolling over it.
+    reach: f64,
 }
 
 /// Page sizes in, page rectangles out: `(page, x, y from the top, width, height)`, for those in view.
@@ -147,18 +154,34 @@ fn placed(d: &Drawing, sizes: &[(f64, f64)]) -> Option<Vec<(usize, [f64; 4])>> {
         };
     }
     let mut page = d.page;
-    while page > 1 && y > PAGE_GAP {
+    while page > 1 && y > PAGE_GAP - d.reach {
         page -= 1;
         y -= sized(page)?.1 + PAGE_GAP;
     }
     let mut out = Vec::new();
-    while y < down && page <= sizes.len() {
+    while y < down + d.reach && page <= sizes.len() {
         let (w, h) = sized(page)?;
         out.push((page, [to_pixel(left + (across - w) / 2.0), above + y, w, h]));
         y += h + PAGE_GAP;
         page += 1;
     }
     Some(out)
+}
+
+/// How far the pages can be scrolled up and down from where they are, no further than was drawn.
+fn scrolls(d: &Drawing, pages: &[(usize, [f64; 4])], count: usize) -> (f64, f64) {
+    let [_, above, _, below] = d.view.insets;
+    let up = match pages.first() {
+        Some((1, [_, y, ..])) => above + PAGE_GAP - y,
+        _ => d.reach,
+    };
+    let down = match pages.last() {
+        Some((n, [_, y, _, h])) if *n == count => y + h + PAGE_GAP - (d.height - below),
+        _ => d.reach,
+    };
+    // A scroll is in whole points.
+    let whole = |n: f64| n.clamp(0.0, d.reach).floor();
+    (whole(up), whole(down))
 }
 
 /// The view noted, if it is what the window will look like now.
@@ -231,6 +254,37 @@ static OVER: AtomicBool = AtomicBool::new(false);
 
 thread_local! {
     static SHOWN: RefCell<Option<Retained<NSImageView>>> = const { RefCell::new(None) };
+    static SCROLLED: RefCell<Option<Scrolled>> = const { RefCell::new(None) };
+}
+
+/// The pages laid over, to be scrolled: `down` is how far from the document's foot they began.
+struct Scrolled {
+    over: Retained<NSScrollView>,
+    down: f64,
+}
+
+/// How far the reader scrolled the drawn pages, down being more. They stay where they are from here on, for the
+/// web view to be put there too. On the main thread.
+pub fn stop_scrolling() -> f64 {
+    let (Some(mtm), Some(Scrolled { over, down })) = (
+        MainThreadMarker::new(),
+        SCROLLED.with_borrow_mut(Option::take),
+    ) else {
+        return 0.0;
+    };
+    let clip = over.contentView();
+    let seen = clip.bounds();
+    if let Some(pages) = over.documentView() {
+        // As tall as what is seen of it: nothing is left to scroll to.
+        let still = NSView::initWithFrame(
+            NSView::alloc(mtm),
+            NSRect::new(NSPoint::new(0.0, 0.0), seen.size),
+        );
+        over.setDocumentView(Some(&still));
+        pages.setFrameOrigin(NSPoint::new(0.0, -seen.origin.y));
+        still.addSubview(&pages);
+    }
+    down - seen.origin.y
 }
 
 /// Takes the drawn page away, `after` the web view's own is on the screen.
@@ -240,6 +294,7 @@ pub fn over(app: &AppHandle, after: Duration) {
     std::thread::spawn(move || {
         std::thread::sleep(after);
         let _ = app.run_on_main_thread(|| {
+            SCROLLED.take();
             if let Some(view) = SHOWN.with_borrow_mut(Option::take) {
                 view.removeFromSuperview();
                 crate::note_time("first-view:gone");
@@ -286,6 +341,8 @@ fn draw_for(app: &AppHandle, path: PathBuf, tries: u8) {
                     crate::show_once(&window);
                 }
                 let app = shown_on.clone();
+                std::thread::spawn(move || let_scroll(&app, drawing, &path));
+                let app = shown_on.clone();
                 std::thread::spawn(move || {
                     std::thread::sleep(GONE_AFTER);
                     over(&app, Duration::ZERO);
@@ -293,6 +350,68 @@ fn draw_for(app: &AppHandle, path: PathBuf, tries: u8) {
             });
         });
     });
+}
+
+/// Draws what is round the view too, and lays that over it to be scrolled. Without it the view stands still.
+fn let_scroll(app: &AppHandle, mut drawing: Drawing, path: &Path) {
+    drawing.reach = drawing.area().height.min(MAX_REACH).floor();
+    let Some(pixels) = draw_apart(&drawing, path) else {
+        return;
+    };
+    let _ = app.run_on_main_thread(move || {
+        if !OVER.load(Ordering::SeqCst) && lay_scrolling(&drawing, &pixels).is_some() {
+            crate::note_time("first-view:scrolls");
+        }
+    });
+}
+
+fn lay_scrolling(d: &Drawing, sent: &[u8]) -> Option<()> {
+    let mtm = MainThreadMarker::new()?;
+    let (told, pixels) = sent.split_at_checked(ROOM_BYTES)?;
+    let (up, down) = told.split_at(ROOM_BYTES / 2);
+    let [up, down] = [up, down].map(|n| f64::from_le_bytes(n.try_into().unwrap_or_default()));
+    let fits = |n: f64| (0.0..=d.reach).contains(&n);
+    if !fits(up) || !fits(down) || up + down < 1.0 {
+        return None;
+    }
+    SHOWN.with_borrow(|shown| {
+        let shown = shown.as_ref()?;
+        let area = d.area();
+        let bounds = shown.bounds().size;
+        // The window was sized meanwhile.
+        if (bounds.width - d.width).abs() > 0.5 || (bounds.height - d.height).abs() > 0.5 {
+            return None;
+        }
+        let row = pixel_size(d).0 * 4;
+        let rows = |points: f64| (points * d.scale) as usize * row;
+        let from = rows(d.reach - up);
+        let tall = NSSize::new(area.width, up + area.height + down);
+        let pages = picture(
+            tall,
+            d.scale,
+            pixels.get(from..from + rows(tall.height))?,
+            mtm,
+        )?;
+        let [left, _, _, below] = d.view.insets;
+        let over = NSScrollView::initWithFrame(
+            NSScrollView::alloc(mtm),
+            NSRect::new(
+                NSPoint::new(left, below),
+                NSSize::new(area.width, area.height),
+            ),
+        );
+        over.setDrawsBackground(false);
+        over.setAutomaticallyAdjustsContentInsets(false);
+        over.setVerticalScrollElasticity(NSScrollElasticity::None);
+        over.setHorizontalScrollElasticity(NSScrollElasticity::None);
+        over.setDocumentView(Some(&pages));
+        let clip = over.contentView();
+        clip.scrollToPoint(NSPoint::new(0.0, down));
+        over.reflectScrolledClipView(&clip);
+        shown.addSubview(&over);
+        SCROLLED.set(Some(Scrolled { over, down }));
+        Some(())
+    })
 }
 
 fn main_window(app: &AppHandle) -> Option<&'static NSWindow> {
@@ -327,11 +446,40 @@ fn drawing_for(app: &AppHandle, path: &Path) -> Option<Drawing> {
         page: opening.page,
         top: opening.top,
         zoom: opening.zoom,
+        reach: 0.0,
     })
 }
 
+impl Drawing {
+    /// The pages' own part of the window.
+    fn area(&self) -> CGSize {
+        let [left, above, right, below] = self.view.insets;
+        CGSize {
+            width: self.width - left - right,
+            height: self.height - above - below,
+        }
+    }
+
+    /// What is drawn, in points: the window, or the pages' area and what is round it.
+    fn canvas(&self) -> CGSize {
+        if self.reach > 0.0 {
+            let area = self.area();
+            CGSize {
+                width: area.width,
+                height: area.height + 2.0 * self.reach,
+            }
+        } else {
+            CGSize {
+                width: self.width,
+                height: self.height,
+            }
+        }
+    }
+}
+
 fn pixel_size(d: &Drawing) -> (usize, usize) {
-    ((d.width * d.scale) as usize, (d.height * d.scale) as usize)
+    let CGSize { width, height } = d.canvas();
+    ((width * d.scale) as usize, (height * d.scale) as usize)
 }
 
 /// The pixels, from a process that can do nothing but draw them.
@@ -354,7 +502,7 @@ fn draw_apart(drawing: &Drawing, path: &Path) -> Option<Vec<u8>> {
         .ok()?;
     let mut out = child.stdout.take()?;
     let (width, height) = pixel_size(drawing);
-    let wanted = width * height * 4;
+    let wanted = width * height * 4 + if drawing.reach > 0.0 { ROOM_BYTES } else { 0 };
     let reader = std::thread::spawn(move || {
         let mut pixels = Vec::with_capacity(wanted);
         out.by_ref()
@@ -373,15 +521,17 @@ fn draw_apart(drawing: &Drawing, path: &Path) -> Option<Vec<u8>> {
     done.then(|| reader.join().ok()).flatten().flatten()
 }
 
-fn lay_over(app: &AppHandle, d: &Drawing, pixels: &[u8]) -> Option<()> {
-    let mtm = MainThreadMarker::new()?;
-    let content = main_window(app)?.contentView()?;
-    let size = content.bounds().size;
-    // The window was sized meanwhile.
-    if (size.width - d.width).abs() > 0.5 || (size.height - d.height).abs() > 0.5 {
-        return None;
-    }
-    let (width, height) = pixel_size(d);
+/// A view `size` large that shows `pixels`.
+fn picture(
+    size: NSSize,
+    scale: f64,
+    pixels: &[u8],
+    mtm: MainThreadMarker,
+) -> Option<Retained<NSImageView>> {
+    let (width, height) = (
+        (size.width * scale) as usize,
+        (size.height * scale) as usize,
+    );
     // SAFETY: no planes are passed, so the bitmap owns its memory.
     let bitmap = unsafe {
         NSBitmapImageRep::initWithBitmapDataPlanes_pixelsWide_pixelsHigh_bitsPerSample_samplesPerPixel_hasAlpha_isPlanar_colorSpaceName_bytesPerRow_bitsPerPixel(
@@ -395,11 +545,23 @@ fn lay_over(app: &AppHandle, d: &Drawing, pixels: &[u8]) -> Option<()> {
     }
     // SAFETY: `height` rows of `width * 4` bytes, as asked for above.
     unsafe { std::ptr::copy_nonoverlapping(pixels.as_ptr(), data, pixels.len()) };
-    let image = NSImage::initWithSize(NSImage::alloc(), NSSize::new(d.width, d.height));
+    let image = NSImage::initWithSize(NSImage::alloc(), size);
     image.addRepresentation(&bitmap);
     let view = NSImageView::imageViewWithImage(&image, mtm);
     view.setImageScaling(NSImageScaling::ScaleAxesIndependently);
     view.setFrame(NSRect::new(NSPoint::new(0.0, 0.0), size));
+    Some(view)
+}
+
+fn lay_over(app: &AppHandle, d: &Drawing, pixels: &[u8]) -> Option<()> {
+    let mtm = MainThreadMarker::new()?;
+    let content = main_window(app)?.contentView()?;
+    let size = content.bounds().size;
+    // The window was sized meanwhile.
+    if (size.width - d.width).abs() > 0.5 || (size.height - d.height).abs() > 0.5 {
+        return None;
+    }
+    let view = picture(size, d.scale, pixels, mtm)?;
     view.setAutoresizingMask(
         NSAutoresizingMaskOptions::ViewWidthSizable | NSAutoresizingMaskOptions::ViewHeightSizable,
     );
@@ -480,6 +642,7 @@ fn draw(d: &Drawing, path: &Path) -> Option<Vec<u8>> {
     let pages = placed(d, &sizes)?;
 
     let (width, height) = pixel_size(d);
+    let (up, down) = scrolls(d, &pages, count);
     let mut pixels = vec![0u8; width * height * 4];
     let space = CGColorSpace::new_device_rgb()?;
     // SAFETY: `pixels` is as large as the bitmap said to be, and outlives the context. 1: RGBA, premultiplied.
@@ -495,10 +658,19 @@ fn draw(d: &Drawing, path: &Path) -> Option<Vec<u8>> {
         )
     }?;
     let c = Some(&*context);
+    let [left, above, ..] = d.view.insets;
+    let canvas = d.canvas();
+    let scrolling = d.reach > 0.0;
+    // Where the window's own corner is on what is drawn.
+    let (aside, over) = if scrolling {
+        (left, above - d.reach)
+    } else {
+        (0.0, 0.0)
+    };
     let rect = |x: f64, y: f64, w: f64, h: f64| CGRect {
         origin: CGPoint {
-            x,
-            y: d.height - y - h,
+            x: x - aside,
+            y: canvas.height - (y - over) - h,
         },
         size: CGSize {
             width: w,
@@ -510,17 +682,14 @@ fn draw(d: &Drawing, path: &Path) -> Option<Vec<u8>> {
         CGContext::set_rgb_fill_color(c, r8, g8, b8, 1.0);
         CGContext::fill_rect(c, r);
     };
-    let [left, above, right, below] = d.view.insets;
     CGContext::scale_ctm(c, d.scale, d.scale);
-    fill(d.view.bar, rect(0.0, 0.0, d.width, d.height));
-    let area = rect(
-        left,
-        above,
-        d.width - left - right,
-        d.height - above - below,
-    );
+    let CGSize { width, height } = d.area();
+    let area = rect(left, above - d.reach, width, height + 2.0 * d.reach);
+    if !scrolling {
+        fill(d.view.bar, rect(0.0, 0.0, d.width, d.height));
+        fill(d.view.line, rect(0.0, above - 1.0, d.width, 1.0));
+    }
     fill(d.view.ground, area);
-    fill(d.view.line, rect(0.0, above - 1.0, d.width, 1.0));
     CGContext::clip_to_rect(c, area);
     for (n, [x, y, w, h]) in pages {
         let page = page_at(n)?;
@@ -574,6 +743,9 @@ fn draw(d: &Drawing, path: &Path) -> Option<Vec<u8>> {
         CGContext::restore_g_state(c);
     }
     drop(context);
+    if scrolling {
+        pixels.splice(0..0, [up, down].map(f64::to_le_bytes).concat());
+    }
     Some(pixels)
 }
 
@@ -600,6 +772,7 @@ mod tests {
             page,
             top,
             zoom: None,
+            reach: 0.0,
         }
     }
 
@@ -652,6 +825,29 @@ mod tests {
         };
         assert_eq!(zoomed(0.75).unwrap()[0], (1, [370.5, 64.0, 459.0, 594.0]));
         assert!(zoomed(2.0).is_none());
+    }
+
+    #[test]
+    fn pages_scroll_as_far_as_the_document_goes() {
+        let round = |page, top| {
+            let d = Drawing {
+                reach: 600.0,
+                ..at(page, top)
+            };
+            let pages = placed(&d, &[LETTER; 3]).unwrap();
+            (
+                scrolls(&d, &pages, 3),
+                pages.iter().map(|(n, _)| *n).collect::<Vec<_>>(),
+            )
+        };
+        // At the start, nothing above; in the middle, as far as was drawn; at the end, nothing below.
+        assert_eq!(round(1, None), ((0.0, 600.0), vec![1, 2]));
+        assert_eq!(round(2, Some(0.4)), ((600.0, 600.0), vec![1, 2, 3]));
+        // The foot of page 1 is 612 above the view: further than can be scrolled to, and not drawn.
+        assert_eq!(round(2, Some(0.5)), ((600.0, 600.0), vec![2, 3]));
+        assert_eq!(round(3, Some(0.9)), ((600.0, 0.0), vec![2, 3]));
+        // A little way down the first page: back to the space above it, and no further.
+        assert_eq!(round(1, Some(0.1)).0, (135.0, 600.0));
     }
 
     #[test]
@@ -733,6 +929,17 @@ mod tests {
         assert_eq!(px(20, 400), [236; 3], "the ground");
         assert_eq!(px(150, 70), [255; 3], "the page");
         assert!(pixels.chunks(4).any(|p| p[0] < 100), "its words");
+        // What is drawn for scrolling begins as the same view, below what is above it.
+        d.reach = 300.0;
+        let sent = draw(&d, &pdf).expect("what is round it is drawn");
+        let (told, round) = sent.split_at(ROOM_BYTES);
+        assert_eq!(
+            told[..8],
+            0f64.to_le_bytes(),
+            "nothing above the first page"
+        );
+        assert_eq!(round.len(), 1200 * (752 + 600) * 4);
+        assert!(round[300 * 1200 * 4..][..752 * 1200 * 4] == pixels[48 * 1200 * 4..]);
         let _ = std::fs::remove_file(&pdf);
     }
 }

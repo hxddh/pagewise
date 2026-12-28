@@ -57,6 +57,51 @@ describe("the design base", () => {
     expect(imported.at(-1)).toBe("app/14-states.css");
   });
 
+  it("draws a page's picture at the page's size, whatever size its last paint wrote on it (56.0)", () => {
+    const picture = rules(css["preview.css"]).filter((r) => r.sel === ".pdf-page-slot .preview-canvas");
+    expect(picture).toHaveLength(1);
+    expect(picture[0].body).toMatch(/width: 100% !important;\s*height: 100% !important;/);
+  });
+
+  it("says at the foot of the answer over the page that there is more, with a line and no fade (56.0)", () => {
+    const sheet = rules(css["preview.css"]);
+    const text = sheet.find((r) => r.sel === ".margin-reply-text").body;
+    expect(text).toMatch(/max-height: clamp\([^;]*vh/);
+    // The cover goes with the words, the line stays: at the end one hides the other.
+    expect(text).toMatch(/var\(--bg-elevated\)\) 0 100% \/ 100% 1px no-repeat local,\s*linear-gradient\(var\(--border\), var\(--border\)\) 0 100% \/ 100% 1px no-repeat;/);
+    expect(sheet.filter((r) => /margin-reply/.test(r.sel) && /transparent|blur/.test(r.body))).toEqual([]);
+    // One piece with the bar: no gap for the page to show through.
+    expect(sheet.find((r) => r.sel === ".margin-reply-card").body).toMatch(/margin-bottom: calc\(-1 \* var\(--space-md\)\)/);
+  });
+
+  it("sets a question larger than every heading of its answer (56.0)", () => {
+    const sheet = rules(css["app/04-chat.css"]);
+    const size = (sel) => {
+      const token = /font-size: calc\(var\((--[\w-]+)\)/.exec(sheet.filter((r) => r.sel === sel).at(-1).body)[1];
+      return Number(new RegExp(`${token}:\\s*([\\d.]+)px`).exec(css["tokens.css"])[1]);
+    };
+    const question = size(".message.user .message-body");
+    for (const heading of [".message.assistant .markdown h1", ".markdown h2", ".markdown h3"]) expect(size(heading)).toBeLessThan(question);
+  });
+
+  it("keeps the record's count readable on the chosen tab (56.0)", () => {
+    const count = rules(css["app/13-chat-late.css"]).find((r) => r.sel === ".panel-tab-count").body;
+    expect(count).toMatch(/color: var\(--text-secondary\)/);
+  });
+
+  it("writes a warning in the record as one sentence, its control after the last word (56.0)", () => {
+    const sheet = rules(css["app/04-chat.css"]);
+    expect(sheet.find((r) => r.sel === ".record-locate-said").body).toMatch(/display: block/);
+    expect(readFileSync(join(STYLES, "../components/RecordPanel.tsx"), "utf8")).toMatch(/record-locate record-locate-said /);
+  });
+
+  it("keeps the ask box out of the sidebar that lies over the page (56.0)", () => {
+    const sheet = rules(css["app/07-preview-chrome.css"]);
+    const beside = sheet.filter((r) => /\[data-narrow\]:has\(> \.thumb-sidebar\) \.margin-ask-stack/.test(r.sel));
+    expect(beside).toHaveLength(2);
+    for (const r of beside) expect(r.body).toMatch(/left: calc\(50% \+ 100px\)/);
+  });
+
   it("keeps an answer's own actions readable before they are pointed at (54.0)", () => {
     const rest = rules(css["app/04-chat.css"]).find((r) => r.sel === ".message-assistant-actions").body;
     const alpha = Number(/opacity:\s*([\d.]+)/.exec(rest)?.[1] ?? 1);
