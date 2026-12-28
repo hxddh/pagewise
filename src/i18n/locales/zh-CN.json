@@ -267,6 +267,7 @@
     "usageReasoning": "思考 {{tokens}}",
     "usageIgnored": "此模型忽略了 {{feature}} 设置",
     "activityMark": "在第 {{page}} 页标出原文",
+    "activityMarkNone": "没有在第 {{page}} 页标出原文",
     "activityView": "调整了视图"
   },
   "empty": {
@@ -588,7 +589,6 @@
     "jumpedToPage": "已跳到第 {{page}} 页",
     "backToPage": "返回第 {{page}} 页",
     "markDeleted": "已从记录中移除",
-    "undoAction": "撤销",
     "preferencesUnreadable": "设置文件无法读取 —— 现在使用默认设置，你下一次更改时会替换它",
     "storeUnreadable": "{{file}} 无法读取 —— 已保持原样，不会被覆盖",
     "storeNewer": "{{file}} 由更新版本的 PageWise 保存 —— 已保持原样，在此做的改动不会保存，请更新应用",

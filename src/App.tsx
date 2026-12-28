@@ -24,6 +24,7 @@ import { AppDialogs, warmPanels, Workspace } from "./lazy-panels";
 import { warmPdfJs } from "./lib/pdf-loader";
 import { documentRuntime } from "./session/runtime";
 import { subscribeReclaimedSteer } from "./lib/agent-steering";
+import { getMarks, subscribeMarks } from "./lib/mark-store";
 import { focusReader, previewJumpToPage, registerRevealAction } from "./lib/preview-actions";
 import { isOverlayOpen, isTypingTarget } from "./lib/shortcut-guards";
 import { useChatSend, type SendOptions } from "./hooks/useChatSend";
@@ -305,9 +306,20 @@ function AppContent() {
   );
   // The assistant's `show` tool turns the view the way a citation chip does (v33).
   useEffect(() => {
-    registerRevealAction((page, rects, secondPage) => revealCitation(page, rects, undefined, secondPage));
+    registerRevealAction((page, rects, secondPage, markId) => {
+      revealCitation(page, rects, undefined, secondPage);
+      if (markId) setRevealedCitation((shown) => shown && { ...shown, markId });
+    });
     return () => registerRevealAction(null);
   }, [revealCitation]);
+  // The light on a mark's words goes with the mark, whoever takes it away (56.0): it stayed until the reader left the page.
+  const litMark = revealedCitation?.markId;
+  useEffect(() => {
+    if (!litMark) return;
+    return subscribeMarks((path) => {
+      if (path === doc?.path && !getMarks(path).some((m) => m.id === litMark)) setRevealedCitation(null);
+    });
+  }, [litMark, doc?.path]);
   const focusAsk = useCallback(() => {
     if (s.assistant.open) {
       setFocusComposerNonce((n) => n + 1);

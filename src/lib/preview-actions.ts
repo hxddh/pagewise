@@ -68,6 +68,8 @@ type RevealAction = (
   page: number,
   rects: QuoteRect[] | null,
   secondPage?: { page: number; rects: QuoteRect[] },
+  /** The mark these words were given (56.0): when it goes, the light goes with it. */
+  markId?: string,
 ) => void;
 let reveal: RevealAction | null = null;
 
@@ -79,9 +81,10 @@ export function previewReveal(
   page: number,
   rects: QuoteRect[] | null,
   secondPage?: { page: number; rects: QuoteRect[] },
+  markId?: string,
 ): boolean {
   if (!reveal) return false;
-  reveal(page, rects, secondPage);
+  reveal(page, rects, secondPage, markId);
   return true;
 }
 

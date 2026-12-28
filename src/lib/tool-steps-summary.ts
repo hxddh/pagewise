@@ -30,6 +30,8 @@ export interface ToolStepInfo {
    * information, one of the two navigable.
    */
   page?: number;
+  /** A finished `show` that marked words, or was asked to and found none. */
+  marked?: boolean;
 }
 
 function numArg(value: unknown): number | undefined {
@@ -61,11 +63,25 @@ function readLabel(args: Record<string, unknown>, t: TranslateFn): { label: stri
   return { label: t("agent.activityReadRange"), key: `read:${pages}`, ...(first !== undefined ? { page: first } : {}) };
 }
 
+/** The marks a settled answer made, by id (56.0): what its Undo takes away, and only that. */
+export function marksMade(parts: UIMessage["parts"]): string[] {
+  return parts.flatMap((part) => {
+    if (!isToolUIPart(part) || getToolName(part) !== SHOW_TOOL) return [];
+    const ids = ((part as { output?: unknown }).output as { markIds?: unknown } | null | undefined)?.markIds;
+    return Array.isArray(ids) ? ids.filter((id): id is string => typeof id === "string") : [];
+  });
+}
+
 /** The pages a `show` marks, as its sentence names them ("3, 9, 14"); one from before 52.0 marked its own page. */
-function marksOf(args: Record<string, unknown>): number | string | undefined {
+function marksOf(args: Record<string, unknown>, output?: unknown): number | string | undefined {
   if (args.mark === true) return numArg(args.page);
   if (!Array.isArray(args.marks) || args.unmark) return undefined;
-  const pages = args.marks.flatMap((m) => numArg((m as { page?: unknown } | null)?.page) ?? []);
+  const { marked, notFound } = (output ?? {}) as { marked?: unknown; notFound?: unknown };
+  // Not the pages whose words were not found (56.0): with none marked, all it was asked for.
+  const missing = marked && Array.isArray(notFound) ? (notFound as Array<{ page?: unknown; quote?: unknown }>) : [];
+  const pages = args.marks.flatMap((m: { page?: unknown; quote?: unknown } | null) =>
+    missing.some((n) => numArg(n.page) === numArg(m?.page) && String(m?.quote ?? "").startsWith(String(n.quote))) ? [] : (numArg(m?.page) ?? []),
+  );
   return pages.length > 0 ? compressPageRanges(pages) : undefined;
 }
 
@@ -116,6 +132,7 @@ export function toolStepLabel(
   toolName: string,
   input: unknown,
   t: TranslateFn,
+  output?: unknown,
 ): { label: string; key: string; bucket: ToolStepBucket; page?: number } {
   const args = (input ?? {}) as Record<string, unknown>;
   const bucket = toolBucket(toolName);
@@ -135,12 +152,13 @@ export function toolStepLabel(
         : { label: t("agent.toolIndex"), key: "index", bucket };
     case LOOK_TOOL:
     case SHOW_TOOL: {
-      const marks = marksOf(args);
+      const marks = marksOf(args, output);
       const page = marks ?? numArg(args.page);
+      const none = (output as { marked?: unknown } | null | undefined)?.marked === 0;
       const label =
         page !== undefined
           ? t(
-              toolName === LOOK_TOOL ? "agent.activityFigure" : marks !== undefined ? "agent.activityMark" : "agent.activityShow",
+              toolName === LOOK_TOOL ? "agent.activityFigure" : marks === undefined ? "agent.activityShow" : none ? "agent.activityMarkNone" : "agent.activityMark",
               { page },
             )
           : toolName === SHOW_TOOL && (args.zoom || args.panel || args.unmark)
@@ -227,9 +245,10 @@ export function toolStepFromPart(part: ToolPart, t: TranslateFn): ToolStepInfo {
         bucket: toolBucket(toolName),
         page: undefined as number | undefined,
       }
-    : toolStepLabel(toolName, (part as { input?: unknown }).input, t);
+    : toolStepLabel(toolName, (part as { input?: unknown }).input, t, (part as { output?: unknown }).output);
   const { label, key, bucket, page } = sectionMapStep(toolName, part, running, t) ?? resolved;
-  return { toolName, bucket, label, key, running, ...(page !== undefined ? { page } : {}) };
+  const marked = !running && toolName === SHOW_TOOL && marksOf(((part as { input?: unknown }).input ?? {}) as Record<string, unknown>) !== undefined;
+  return { toolName, bucket, label, key, running, ...(page !== undefined ? { page } : {}), ...(marked ? { marked } : {}) };
 }
 
 export interface ToolStepsSummary {
@@ -247,7 +266,9 @@ function completedSummary(steps: ToolStepInfo[], t: TranslateFn): string {
     index: 0,
     other: 0,
   };
-  for (const step of steps) bucketCounts[step.bucket] += 1;
+  // What was marked is said, not counted among tools used (56.0): it is the one step that changes the reader's page.
+  const marked = new Set(steps.filter((s) => s.marked).map((s) => s.label));
+  for (const step of steps) if (!step.marked) bucketCounts[step.bucket] += 1;
 
   const fragments: string[] = [];
   if (bucketCounts.search > 0) {
@@ -266,7 +287,7 @@ function completedSummary(steps: ToolStepInfo[], t: TranslateFn): string {
   if (bucketCounts.other > 0) {
     fragments.push(t("agent.toolsSummaryOther", { count: bucketCounts.other }));
   }
-  return fragments.join(t("agent.toolsSummarySep"));
+  return [...fragments, ...marked].join(t("agent.toolsSummarySep"));
 }
 
 export function summarizeToolSteps(steps: ToolStepInfo[], t: TranslateFn): ToolStepsSummary {

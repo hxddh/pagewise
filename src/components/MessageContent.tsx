@@ -1,4 +1,4 @@
-import { Fragment, memo, useContext, useEffect, useMemo, useRef, useState } from "react";
+import { Fragment, memo, useContext, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import { ChevronLeft, ChevronRight, ShieldCheck } from "lucide-react";
 import { isCitationCheckMessage, isMissingCitationCheckMessage, withoutFixLines } from "../lib/run-citation-check";
 import { extractCitations } from "../lib/citations";
@@ -22,7 +22,11 @@ function isToolUIPart(
 import { useI18n } from "../i18n";
 import { collectReadPages } from "../lib/read-pages";
 import { PageRefContext } from "./Markdown";
+import { compressPageRanges } from "../lib/page-ranges";
+import { getMarks, removeAssistantMarks, restoreMarks, subscribeMarks, type Mark } from "../lib/mark-store";
+import { useOptionalToast } from "../hooks/useToast";
 import {
+  marksMade,
   segmentMessageParts,
   summarizeToolSteps,
   toolStepFromPart,
@@ -368,6 +372,43 @@ function PagesReadTrail({ pages }: { pages: number[] }) {
   );
 }
 
+/**
+ * What this answer marked on the page, with the way back (56.0): the marks were made while the reader watched
+ * the text, and only the "…" menu said so, as "used tools". Read from the marks there now, so the line goes
+ * when they do, and after a restart Undo still takes away exactly these.
+ */
+function MarksMade({ ids }: { ids: readonly string[] }) {
+  const { t } = useI18n();
+  const toast = useOptionalToast();
+  const path = useContext(CitationContext)?.path ?? null;
+  const mine = (mark: Mark) => ids.includes(mark.id);
+  const pages = useSyncExternalStore(subscribeMarks, () =>
+    path ? compressPageRanges([...new Set(getMarks(path).filter(mine).map((m) => m.page))]) : "",
+  );
+  if (!path || !pages) return null;
+  return (
+    <p className="message-check-note">
+      <span>{t("agent.activityMark", { page: pages })}</span>
+      {" · "}
+      {/* raw-button: the end of a line of text, not a control of its own */}
+      <button
+        type="button"
+        className="text-action"
+        onClick={() => {
+          const removed = removeAssistantMarks(path, mine);
+          if (removed.length === 0) return;
+          toast?.showToast(t("marks.assistantCleared", { count: removed.length }), "default", {
+            label: t("nativeMenu.undo"),
+            onClick: () => restoreMarks(path, removed),
+          });
+        }}
+      >
+        {t("nativeMenu.undo")}
+      </button>
+    </p>
+  );
+}
+
 function MessageContentInner({
   message,
   markdown = false,
@@ -387,6 +428,7 @@ function MessageContentInner({
       ? [...new Set([...collectReadPages(parts), ...(getPageWiseMetadata(message)?.openingPages ?? [])])].sort((a, b) => a - b)
       : [];
   const segments = segmentMessageParts(parts);
+  const marks = message.role === "assistant" && !live ? marksMade(parts) : [];
   // Which step each part belongs to: a part follows the step-start that opened its step. A tool
   // group's time is its own steps' time, not the whole run's (v33).
   const stepOfPart = stepIndexOfParts(parts);
@@ -549,6 +591,7 @@ function MessageContentInner({
       {showEmptyReply && (
         <EmptyState variant="inline" className="message-empty-reply">{t("agent.noReply")}</EmptyState>
       )}
+      {!live && marks.length > 0 && <MarksMade ids={marks} />}
       {!live && !footerOwnsProvenance && seen.answerBody && message.role === "assistant" && (
         <VerificationStrip
           markdownText={parts

@@ -463,7 +463,7 @@ export const RecordPanel = memo(function RecordPanel({
                   const n = confirmFindingsBatch(path, ids, stamp || undefined);
                   if (n > 0) {
                     toast?.showToast(t("record.confirmedBatchToast", { count: n }), "success", {
-                      label: t("toast.undoAction"),
+                      label: t("nativeMenu.undo"),
                       onClick: () => {
                         restoreConfirmations(path, before);
                       },
@@ -764,7 +764,7 @@ function MarksSection({
               const removed = removeAssistantMarks(path);
               if (removed.length > 0) {
                 toast?.showToast(t("marks.assistantCleared", { count: removed.length }), "default", {
-                  label: t("toast.undoAction"),
+                  label: t("nativeMenu.undo"),
                   // These marks back, not the latest change: the reader may have marked something since.
                   onClick: () => restoreMarks(path, removed),
                 });
@@ -822,7 +822,7 @@ function MarksSection({
                   setHoveredHighlight(null);
                   removeMark(path, mark.id);
                   toast?.showToast(t("toast.markDeleted"), "default", {
-                    label: t("toast.undoAction"),
+                    label: t("nativeMenu.undo"),
                     onClick: () => {
                       restoreMark(path, mark);
                     },

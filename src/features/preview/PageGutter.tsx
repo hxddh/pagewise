@@ -251,7 +251,7 @@ function MarkNotePopoverBody({
           onClick={() => {
             removeMark(path, mark.id);
             toast?.showToast(t("toast.markDeleted"), "default", {
-              label: t("toast.undoAction"),
+              label: t("nativeMenu.undo"),
               onClick: () => {
                 restoreMark(path, mark);
               },
