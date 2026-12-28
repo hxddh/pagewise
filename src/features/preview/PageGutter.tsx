@@ -22,7 +22,7 @@ import { cachedCitationCheck, checkCitation } from "../../lib/citation-check";
 import { setHoveredHighlight } from "../../lib/hover-highlight";
 import { getPageGeometry, type PageGeometry } from "../../lib/pdf";
 import { citationLabel } from "../../lib/remark-citations";
-import { TRUST_TEXT, longKey, stateKey, type TrustReason } from "../../lib/trust-text";
+import { TRUST_TEXT, longText, stateKey, type TrustReason } from "../../lib/trust-text";
 import { pdfRectToBox, topLeftRectToBox } from "./search-highlight";
 import { AnchoredMenu } from "../../components/AnchoredMenu";
 import { ListRow } from "../../components/ui/ListRow";
@@ -282,7 +282,6 @@ export const PageGutter = memo(function PageGutter({
   onFollowUp,
 }: PageGutterProps) {
   const { t, locale } = useI18n();
-  const listSep = locale === "zh-CN" ? "、" : ", ";
   const gutterRef = useRef<HTMLDivElement>(null);
   const entryRefs = useRef<Map<string, HTMLButtonElement>>(new Map());
   const activeAnchorRef = useRef<HTMLElement | null>(null);
@@ -512,10 +511,9 @@ export const PageGutter = memo(function PageGutter({
     .map((c) => citationLabel(c.pages))
     .join(", ");
   const expandedVerdict = expandedReason
-    ? t(longKey(expandedReason, expandedEntry?.unstated), {
+    ? longText(t, locale, expandedReason, expandedEntry?.unstated, {
         page: String(expandedEntry!.page),
         pages: expandedPages || String(expandedEntry!.page),
-        numbers: (expandedEntry?.unstated ?? []).join(listSep),
       })
     : null;
   const expandedQuote = expandedEntry?.citations?.find((c) => c.quote)?.quote ?? null;
@@ -539,10 +537,9 @@ export const PageGutter = memo(function PageGutter({
           .map((c) => citationLabel(c.pages))
           .join(", ");
         const title = reason
-          ? `${entry.text}\n${t(longKey(reason, entry.unstated), {
+          ? `${entry.text}\n${longText(t, locale, reason, entry.unstated, {
               page: String(entry.page),
               pages: pages || String(entry.page),
-              numbers: (entry.unstated ?? []).join(listSep),
             })}`
           : note(entry);
         const top = tops[i] ?? 0;

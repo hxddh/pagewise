@@ -21,7 +21,7 @@ import {
 import { markdownToPlainText } from "../lib/markdown-text";
 import { recordLevel } from "../lib/trust-level";
 import { setHoveredHighlight } from "../lib/hover-highlight";
-import { longKey, shortKey } from "../lib/trust-text";
+import { longKey, longText, shortKey } from "../lib/trust-text";
 import { useI18n } from "../i18n";
 import { useOptionalToast } from "../hooks/useToast";
 import {
@@ -1126,10 +1126,7 @@ function TrustLine({
   // A mismatch names the numbers the claim states and the passage does not;
   // the reason is only given for a placement that has them (finding-trust.ts).
   const mismatch = placement?.status === "mismatch" ? placement : null;
-  const text = t(longKey(trust), {
-    page: mismatch?.anchor.page ?? finding.pages[0] ?? "",
-    numbers: mismatch ? mismatch.unstated.join(locale === "zh-CN" ? "、" : ", ") : "",
-  });
+  const text = longText(t, locale, trust, mismatch?.unstated, { page: mismatch?.anchor.page ?? finding.pages[0] ?? "" });
   return (
     <p className={`record-locate ${doubtful ? `tone-${level}` : "record-locate-unverified"}`}>
       {doubtful && <AlertTriangle size={11} aria-hidden />}

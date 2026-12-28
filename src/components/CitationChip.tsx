@@ -17,7 +17,7 @@ import { citationLevel } from "../lib/trust-level";
 import { useCitationChecks } from "../hooks/useCitationChecks";
 import { reconcileReasons } from "../lib/reconcile-reasons";
 import { excerptAround } from "../lib/passage-excerpt";
-import { longKey, type CitationReason } from "../lib/trust-text";
+import { longText, type CitationReason } from "../lib/trust-text";
 import type { PdfRect } from "../lib/types";
 import { AnchoredMenu } from "./AnchoredMenu";
 import { ListRow } from "./ui/ListRow";
@@ -166,11 +166,7 @@ export function CitationChip({ link, children }: { link: CitationLink; children?
   // The words the check found, from the one table of them (trust-text.ts):
   // the same sentence the record shows for the same state.
   const listed = (figures: readonly string[]) => figures.join(locale === "zh-CN" ? "、" : ", ");
-  const said = t(longKey(status, read?.unstated), {
-    page: String(read?.page ?? link.pages[0]),
-    pages,
-    numbers: listed(read?.unstated ?? []),
-  });
+  const said = longText(t, locale, status, read?.unstated, { page: String(read?.page ?? link.pages[0]), pages });
   // A figure worked out from the passage is not flagged, and not passed off as read there either (v48).
   const verdict = read?.unsettled?.length ? `${said} ${t("cite.unsettled", { numbers: listed(read.unsettled) })}` : said;
   // Three levels on screen; the precise reason in the title (16.0).

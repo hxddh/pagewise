@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import type { CitationStatus } from "./citation-check";
 import type { Trust } from "./finding-trust";
 import type { SentenceState } from "./answer-sentences";
-import { TRUST_TEXT, briefReasons, longKey, stateKey } from "./trust-text";
+import { TRUST_TEXT, briefReasons, longKey, longText, stateKey } from "./trust-text";
 import { citationLevel, recordLevel } from "./trust-level";
 
 /** Every trust the record works out, in `finding-trust.ts`'s order. */
@@ -103,5 +103,27 @@ describe("the trust table", () => {
       expect(stateKey(state), state).not.toBe("trust.mismatch.short");
       expect(stateKey(state), state).not.toBe("trust.unconfirmed.short");
     }
+  });
+});
+
+describe("the reasons of a doubt, as the reader is told them (56.0)", () => {
+  const t = (key: string, vars?: Record<string, string | number>) => `${key}|${vars?.numbers ?? ""}`;
+  const said = (...unstated: string[]) => longText(t, "en", "mismatch", unstated, { page: 1 });
+  const OTHER = "cite.popover.reconcileReasonFallback|";
+
+  it("names the figures the passage does not have", () => {
+    expect(said("8%", "fifteen business days")).toBe("trust.mismatch.long|8%, fifteen business days");
+    expect(said("8%", "role swap: party a vs party b")).toBe("trust.mismatch.long|8%");
+    expect(longText(t, "zh-CN", "mismatch", ["三十日", "$5 (USD)", "8%"], {})).toBe("trust.mismatch.long|三十日、8%");
+  });
+
+  it("puts the checks' shorthand in words, after the claim's own", () => {
+    for (const code of ["role swap: party a vs party b", "from delivery, not acceptance", "upper bound flipped to lower", "struck-out text", "not", "除外"]) {
+      expect(said(code), code).toBe(OTHER);
+    }
+    expect(said("3.8 (of another: 2.1)")).toBe(`3.8 — ${OTHER}`);
+    expect(said("$615 (Q3 2024, not Q3 2025)")).toBe(`$615 — ${OTHER}`);
+    expect(said("raises (lowers)")).toBe(`raises — ${OTHER}`);
+    expect(said()).toBe(OTHER);
   });
 });
