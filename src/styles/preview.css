@@ -488,6 +488,17 @@
   height: 100% !important;
 }
 
+/* The part on screen of a page too large to be drawn sharp whole (56.0), over its canvas, under its words and marks. */
+.pdf-sharp-areas {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+}
+
+.pdf-sharp-area {
+  position: absolute;
+}
+
 .pdf-page-number {
   position: absolute;
   right: 8px;

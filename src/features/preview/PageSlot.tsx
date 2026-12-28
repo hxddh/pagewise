@@ -21,6 +21,8 @@ import { hasNativeTextSpans, populateOcrTextLayer } from "../../lib/ocr/ocr-text
 import type { LoadedDocument, PreviewQuality } from "../../lib/types";
 import { noteFirstLayout, notePageShown } from "../../lib/first-view";
 import { notePageDrawn } from "../../lib/invoke-cmd";
+import { isBlurredByCap } from "../../lib/canvas-cap";
+import { SharpArea } from "./SharpArea";
 import { clickMarkUnder } from "./word-drag";
 
 /**
@@ -319,6 +321,9 @@ export const PageSlot = memo(function PageSlot({
           ref={canvasRef}
           className="preview-canvas"
         />
+        {drawn && isVisible && isBlurredByCap(width, height) && (
+          <SharpArea path={path} page={page} scale={scale} width={width} height={height} quality={effective} epoch={paintEpoch} />
+        )}
         <div
           ref={textLayerRef}
           className={`pdf-text-layer${textLayerActive ? " pdf-text-layer-active" : ""}`}
