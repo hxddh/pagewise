@@ -1,0 +1,89 @@
+import { describe, expect, it } from "vitest";
+import { evaluateClaimAgainstPassage } from "./citation-check";
+
+const check = (claim: string, passage: string) => evaluateClaimAgainstPassage(claim, passage, passage);
+
+const PAPER = "The filter lowers tail latency and raises throughput. On KV it outperforms TinyLFU; on MIX it is slightly worse than TinyLFU. The median cost is 5 units, and memory use is unchanged.";
+const PRICE = "The price includes delivery and installation but excludes training. In case of conflict, the Schedule prevails over these Terms.";
+const ZH = "合同价格不因汇率变化而调整。补充协议与本合同不一致的，以补充协议为准。年度开机率应不低于95%，延迟为 1.8 毫秒。新调度器降低了尾延迟，提高了吞吐量。";
+
+describe("everyday opposites of the same thing (56.0)", () => {
+  it.each([
+    ["The filter raises tail latency.", PAPER],
+    ["The filter reduces throughput.", PAPER],
+    ["On MIX it is better than TinyLFU.", PAPER],
+    ["The mean cost is 5 units.", PAPER],
+    ["Memory use increased.", PAPER],
+    ["The filter lowers latency.", "The filter raises latency."],
+    ["Costs were reduced.", "Costs were raised."],
+    ["The fee was cut.", "The fee was increased."],
+    ["Results improved.", "Results worsened."],
+    ["Sieve-A is better than ARC on MIX.", "On MIX, Sieve-A is worse than ARC."],
+    ["TinyLFU outperforms Sieve-A on KV.", "On KV, Sieve-A outperforms TinyLFU."],
+    ["The filter raises the miss ratio by 7.4%.", "The filter lowers the miss ratio by 7.4%."],
+    ["The price excludes delivery.", PRICE],
+    ["The price includes training.", PRICE],
+    ["Training is included in the price.", PRICE],
+    ["If they conflict, these Terms prevail over the Schedule.", PRICE],
+    ["The delay is 40 ms.", "The delay is 40 ns."],
+    ["The delay is over 40 ns.", "The delay is under 40 ns."],
+    ["The deviation was at least 0.3 points.", "The deviation never exceeded 0.3 points."],
+    ["Every configuration is run three times.", "Every configuration is run five times with new seeds."],
+    ["价格不含培训费。", "价格包含培训费。"],
+    ["补充协议与合同冲突时，以本合同为准。", ZH],
+    ["合同价格可随汇率变化而调整。", ZH],
+    ["月度开机率应不低于95%。", ZH],
+    ["延迟为 1.8 微秒。", ZH],
+    ["新调度器提高了尾延迟。", ZH],
+    ["吞吐量明显下降。", "吞吐量没有受到影响。"],
+    ["TinyLFU's median was 5.", "TinyLFU's mean was 5."],
+    ["只有甲方可以解除合同。", "任何一方均有权以书面通知解除本合同。"],
+    ["The warranty lasts 36 months from delivery.", "质保期为最终验收合格之日起三十六个月。"],
+  ])("%s", (claim, passage) => expect(check(claim, passage)).not.toEqual([]));
+
+  it.each([
+    ["The filter raises throughput and lowers tail latency.", PAPER],
+    ["Throughput goes up while latency goes down.", PAPER],
+    ["The filter improves tail latency.", PAPER],
+    ["TinyLFU is better than the filter on MIX.", "On MIX, the filter is worse than TinyLFU."],
+    ["It beats TinyLFU on KV.", PAPER],
+    ["Delivery is included; training is not.", PRICE],
+    ["Training is not included in the price.", PRICE],
+    ["The Schedule takes precedence over these Terms.", PRICE],
+    ["The hit ratio rises.", "The filter lowers the miss ratio."],
+    ["Error rates improved.", "Error rates fell after the update."],
+    ["Revenue rose in 2024.", "Revenue fell to $10 million in 2023. In 2024 it reached $15 million."],
+    ["Revenue rose, then fell.", "Revenue rose in the first half and fell in the second."],
+    ["Lower temperatures shorten battery life.", "Battery life falls as the temperature is lowered."],
+    ["Raising the limit reduces errors.", "Errors fall when the limit is raised."],
+    ["Uptime is no less than 99.95%.", "Uptime of at least 99.95% is guaranteed."],
+    ["Orders over $50 ship free.", "Orders under $50 pay a $5 shipping fee."],
+    ["Results are the average of the median scores.", "We report the median score per task and then the mean over tasks."],
+    ["The average fell by about 7%.", "The average fell by 7.4%."],
+    ["约下降 7%。", "下降 7.4%。"],
+    ["It takes about 2 years.", "It takes 26 months."],
+    ["补充协议优先于本合同。", ZH],
+    ["以补充协议为准，本合同让位。", ZH],
+    ["尾延迟降低，吞吐量提高。", ZH],
+    ["汇率变化时价格不调整。", ZH],
+    ["The latency is 1.8 ms.", ZH],
+    ["Users must be at least 12 to use the product.", "Children under 12 must not use the product."],
+    ["Bids must be under $3.4 million.", "Bids over $3.4 million are rejected."],
+    ["The analysis covers 461 patients.", "The analysis included 461 patients, excluding patients with diabetes."],
+    ["Rural areas had higher unemployment.", "Rural areas had lower incomes than urban areas, and unemployment there was 8% against 5%."],
+    ["Costs in the southern region rose.", "Costs in the northern region fell, while the southern region saw them climb."],
+    ["Only the Company may terminate immediately for Cause.", "Either party may terminate for convenience. The Company may terminate immediately for Cause."],
+    ["Women were more likely than men to exercise.", "Men were less likely than women to exercise."],
+    ["The term is three years from signing.", "本合同自生效之日起三年内有效。"],
+    ["The drug is taken once daily by adults.", "Adults take one tablet daily; children take half a tablet twice daily."],
+    ["销售费用增加。", "销售费用同比增加，管理费用减少。"],
+    ["第三季度收入增长。", "年度收入增长，第三季度收入亦增长。"],
+    ["The run was repeated twice as often.", "The run was repeated five times."],
+  ])("not: %s", (claim, passage) => expect(check(claim, passage)).toEqual([]));
+
+  it("does not take a hedge for a licence", () => {
+    expect(check("The average fell by about 9%.", "The average fell by 7.4%.")).not.toEqual([]);
+    expect(check("It takes about 3 years.", "It takes 26 months.")).not.toEqual([]);
+    expect(check("The average fell by 7%.", "The average fell by 7.4%.")).not.toEqual([]);
+  });
+});
