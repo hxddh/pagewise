@@ -4,6 +4,7 @@
  * is one. Each rule names two things that exclude each other and speaks only where the passage says one and
  * never the other: a mark on a correct sentence costs more than a missed one.
  */
+import { everydayOpposite } from "./claim-opposites";
 import { prepareText, quantities, type Quantity } from "./figures/read";
 import { statedIn } from "./figures/compare";
 
@@ -56,7 +57,7 @@ const EVENTS: ReadonlyArray<readonly [string, RegExp]> = [
 ];
 /** What a period or a transfer is counted from. */
 const COUNTED_FROM =
-  /(?:自|从|为|于)([^，。；;,自从为于]{1,20}?)(?:之日|之时|当日|时|后)?(?:起|开始|即?转移|算)|\b(?:from|after|upon|on|following|starting\s+(?:on|at|with)|begin(?:s|ning)\s+(?:on|at|with|from)?)\s+((?:the\s+)?(?:date\s+of\s+|day\s+of\s+)?(?:[a-z]+\s+){0,2}[a-z]+)/gi;
+  /(?:自|从|为|于|在(?=[^，。；;,]{2,10}之日起))([^，。；;,自从为于]{1,20}?)(?:之日|之时|当日|时|后)?(?:起|开始|即?转移|算)|\b(?:from|after|upon|on|following|starting\s+(?:on|at|with)|begin(?:s|ning)\s+(?:on|at|with|from)?)\s+((?:the\s+)?(?:date\s+of\s+|day\s+of\s+)?(?:[a-z]+\s+){0,2}[a-z]+)/gi;
 
 const FILLER = new Set("the and for with that this from was were are its has had have not but which their shall must may will can been any all such upon after into under than being also only days day date".split(" "));
 
@@ -110,11 +111,22 @@ function eventsIn(text: string): Set<string> {
   return out;
 }
 
+/** The same in another language (56.0): the period is known by its length, and the claim's event is nowhere in the passage. */
+function startAcross(claim: string, passage: string, event: string): string | null {
+  if (EVENTS.find(([name]) => name === event)![1].test(passage)) return null;
+  const said = quantities(claim).filter((q) => q.dimension === "month" || q.dimension === "time" || q.dimension === "workday");
+  const theirs = clauses(passage).filter((c) => said.some((q) => statedIn(q, quantities(c))));
+  const events = theirs.length === 1 ? [...eventsIn(theirs[0]!)] : [];
+  // Signed and in effect are taken for one another.
+  if (events.length === 1 && /signing|effect/.test(event) && /signing|effect/.test(events[0]!)) return null;
+  return events.length === 1 ? `from ${event}, not ${events[0]!}` : null;
+}
+
 /** The same period or transfer, counted from another event. */
 function otherStart(claim: string, passage: string): string | null {
-  if (CJK.test(claim) !== CJK.test(passage)) return null;
   const mine = eventsIn(claim);
   if (mine.size !== 1) return null;
+  if (CJK.test(claim) !== CJK.test(passage)) return startAcross(claim, passage, [...mine][0]!);
   const about = terms(claim.replace(COUNTED_FROM, " "));
   const dated = clauses(passage).filter((c) => eventsIn(c).size > 0);
   const clause = dated.length === 1 ? (shared(about, terms(dated[0]!)) >= 2 ? dated[0]! : null) : clauseAbout(about, dated);
@@ -132,7 +144,8 @@ function leftOut(claim: string, passage: string): string | null {
     /(?:不包括|不包含|不含)([一-鿿]{2,8})/.exec(claim) ??
     /\b([a-z]{4,})\s+(?:is|are)\s+(?:not\s+(?:covered|included)|excluded)\b/i.exec(claim);
   if (!m) return null;
-  const thing = m[1]!.toLowerCase();
+  // 球管等核心部件: the part it begins with.
+  const thing = m[1]!.toLowerCase().replace(/(?<=[一-鿿]{2})等[一-鿿]*$/, "");
   const inside = new RegExp(`(?<!不)(?:包括|包含|涵盖|\\binclud(?:es?|ing)\\b|\\bcovers?\\b)(?:(?!除外|不包括|不含|\\bexcept|\\bexclud|\\bnot\\b)[^。；;.]){0,80}?${thing}(?![^。；;.]{0,20}除外)`, "i");
   const outside = new RegExp(`(?:不包括|不包含|不含|除|\\bexcept\\b|\\bexclud\\w*|\\bnot\\s+(?:cover|include))[^。；;.]{0,80}?${thing}`, "i");
   return inside.test(passage) && !outside.test(passage) ? m[0] : null;
@@ -216,7 +229,7 @@ const WAYS: ReadonlyArray<readonly [RegExp, RegExp]> = [
   [/最高|最大|最多/, /最低|最小|最少/],
   [/高于/, /低于/],
   [/\b(?:largest|highest|greatest|strongest)\b/i, /\b(?:smallest|lowest|weakest)\b/i],
-  [/\b(?:rose|rises?|risen|increas\w+|grew|grow\w*|climb\w*|accelerat\w+|improv\w+)\b/i, /\b(?:fell|falls?|fallen|decreas\w+|declin\w+|drop\w*|slow\w*|eas(?:e|ed|ing)|narrow\w*|worsen\w*)\b/i],
+  [/\b(?:rose|rises?|risen|increas\w+|grew|grow\w*|climb\w*|accelerat\w+)\b/i, /\b(?:fell|falls?|fallen|decreas\w+|declin\w+|drop\w*|slow\w*|eas(?:e|ed|ing)|narrow\w*)\b/i],
 ];
 
 const MORE = /^\s*(?:percent(?:age)?\s+)?(?:points?\s+)?(?:above|more|higher|greater|larger|longer|faster)\b|^[个]?(?:百分点)?(?:以上)?(?:更?高|更?多)/i;
@@ -341,6 +354,7 @@ export function contrastMismatch(claim: string, passage: string, parties: Readon
     deniedOrNot(c, p, parties) ??
     (DENIES.test(c) || CHANGED.test(c) ? null : (opposite(c, p) ?? otherStart(c, p) ?? otherWay(c, p))) ??
     (DENIES.test(c) ? null : otherSide(c, p)) ??
-    startAsResult(c, p);
+    startAsResult(c, p) ??
+    everydayOpposite(c, p);
   return found ? [found] : [];
 }

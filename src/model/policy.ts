@@ -146,6 +146,17 @@ export function assistantCallOptions(
   };
 }
 
+/**
+ * What a run sets aside of the window for the answer (56.0): what it asks for. It was a quarter of the window
+ * whatever was asked, so at 128k a review gave up 24,000 tokens of pages for an answer of 8,000 at most.
+ * A model that thinks keeps the larger share: not every server counts its thinking in what was asked for.
+ */
+export function outputReserve(role: ResolvedRole, call: Pick<CallOptions, "maxOutputTokens" | "reasoning">): number {
+  const asked = Math.min(call.maxOutputTokens, outputRoom(role.capabilities.contextTokens));
+  if (!thinks(role, call.reasoning)) return asked;
+  return Math.max(asked, Math.min(ASSISTANT_MAX_OUTPUT_TOKENS_THINKING, outputRoom(role.capabilities.contextTokens)));
+}
+
 /** `max`, or the model's own output limit when that is lower. */
 function cappedOutput(role: ResolvedRole, max: number): number {
   const limit = role.capabilities.maxOutputTokens;

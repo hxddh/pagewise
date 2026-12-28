@@ -25,7 +25,7 @@ function history(context: number, turns: number): Msg[] {
 }
 
 /** A run that reads to the end of its budget as `agent.ts` runs it; `real` tokens to an estimated one. */
-function review(context: number, turns: number, real: number, reports: boolean) {
+function review(context: number, turns: number, real: number, reports: boolean, reserve = Math.min(8_000, outputRoom(context))) {
   const fixed = 3_000;
   const samples: Array<{ estimated: number; actual: number }> = [];
   let messages = history(context, turns);
@@ -44,9 +44,11 @@ function review(context: number, turns: number, real: number, reports: boolean) 
       runKeepRecentTokens(context, estimateOtherTokens(messages) * scale, {
         fixedTokens: Math.max(FIXED_PROMPT_TOKENS, at ? at.actual - at.estimated * scale : 0),
         measured: hasMeasuredScale(samples),
+        reserve,
       }),
       last,
       context,
+      reserve,
     );
     const sent = compactRunMessages(messages, keep, { tokenScale: scale }) as Msg[];
     if (sent !== messages) cuts += 1;
@@ -83,8 +85,11 @@ describe("a whole document in the model's window (55.0)", () => {
     for (const context of WINDOWS)
       for (const turns of [0, 200])
         for (const [real, reports] of [[1, true], [1.35, true], [0.8, true], [1, false], [1.25, false]] as const) {
-          const { most } = review(context, turns, real, reports);
-          expect(most + Math.min(8_000, outputRoom(context)), JSON.stringify({ context, turns, real, reports })).toBeLessThanOrEqual(context);
+          // What is asked for, and a thinking model's share (`outputReserve`).
+          for (const reserve of [Math.min(8_000, outputRoom(context)), Math.min(32_000, outputRoom(context))]) {
+            const { most } = review(context, turns, real, reports, reserve);
+            expect(most + reserve, JSON.stringify({ context, turns, real, reports, reserve })).toBeLessThanOrEqual(context);
+          }
         }
   });
 
@@ -93,6 +98,10 @@ describe("a whole document in the model's window (55.0)", () => {
     const at128 = review(128_000, 0, 1, true);
     expect(at128.cuts).toBeLessThanOrEqual(2);
     expect(runKeepRecentTokens(128_000, 2_000, { measured: true })).toBeGreaterThan(85_000);
+    // With what an answer asks for set aside, not a quarter of the window (56.0).
+    expect(runKeepRecentTokens(128_000, 2_000, { measured: true, reserve: 8_000 })).toBeGreaterThan(107_000);
+    expect(keepTokensFor(100_000, 110_000, 128_000, 8_000)).toBe(100_000);
+    expect(keepTokensFor(100_000, 121_000, 128_000, 8_000)).toBe(50_000);
     for (const context of [200_000, 1_000_000]) {
       const all = review(context, 0, 1, true);
       expect(all.cuts).toBe(0);

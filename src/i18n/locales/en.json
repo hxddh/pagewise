@@ -221,7 +221,6 @@
     "toolsSummaryIndex": "Scanned document {{count}} time(s)",
     "toolsSummaryOther": "Used tools {{count}} time(s)",
     "toolsSummarySep": " · ",
-    "toolsSummarySteps": "Completed {{count}} step(s)",
     "toolStepRepeat": "{{label}} (×{{count}})",
     "citationCheck": "Citation check: 1 quote did not hold — correcting",
     "citationCheck_plural": "Citation check: {{count}} quotes did not hold — correcting",
@@ -258,6 +257,7 @@
     "truncated": "This answer stopped at the length limit, so it may be incomplete. Regenerate, or ask it to continue.",
     "citationCorrected": "Citation check: 1 quote did not hold — corrected",
     "citationCorrected_plural": "Citation check: {{count}} quotes did not hold — corrected",
+    "citationRemoved": "{{count}} not supported by the document, taken out",
     "citationCorrectedSome": "Citation check: {{applied}} of {{count}} quotes corrected; the rest are marked in the answer",
     "citationMissing": "Citation check: the answer quoted no pages — adding quotes",
     "citationAdded": "Citation check: answer rewritten against the pages",
@@ -267,6 +267,7 @@
     "usageReasoning": "{{tokens}} reasoning",
     "usageIgnored": "{{feature}} was ignored by this model",
     "activityMark": "Marked words on page {{page}}",
+    "activityMarkNone": "No words marked on page {{page}}",
     "activityView": "Changed the view"
   },
   "empty": {
@@ -588,7 +589,6 @@
     "jumpedToPage": "Jumped to page {{page}}",
     "backToPage": "Back to page {{page}}",
     "markDeleted": "Removed from the record",
-    "undoAction": "Undo",
     "preferencesUnreadable": "Your settings file could not be read — the defaults are in use, and your next change replaces it",
     "storeUnreadable": "{{file}} could not be read — it was left as it is, and nothing will overwrite it",
     "storeNewer": "{{file}} was saved by a newer PageWise — it is left as it is, and changes made here are not saved until you update",

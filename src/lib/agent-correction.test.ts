@@ -22,6 +22,12 @@ describe("a correction after the budget is spent (v34)", () => {
   it("answers without tools when nothing asked for a correction", () => {
     const budget = { used: 50_000, max: 50_000 };
     expect(allowCorrectionReads(budget, 0)).toBe(false);
+    // A remainder no page fits in is spent too (56.0): each read of it came back empty, to the last step.
+    expect(allowCorrectionReads({ used: 17_599.6, max: 17_600 }, 0)).toBe(false);
+    expect(allowCorrectionReads({ used: 17_300, max: 17_600 }, 0)).toBe(false);
+    expect(allowCorrectionReads({ used: 17_000, max: 17_600 }, 0)).toBe(true);
+    expect(allowCorrectionReads({ used: 3_300, max: 3_600 }, 0)).toBe(false);
+    expect(allowCorrectionReads({ used: 3_200, max: 3_600 }, 0)).toBe(true);
     expect(budget.max).toBe(50_000);
   });
 

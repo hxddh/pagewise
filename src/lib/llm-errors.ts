@@ -400,7 +400,9 @@ function formatLlmErrorWith(
         /econnrefused|enotfound|econnreset|etimedout/.test(code) ||
         fields.cannotConnect)
     ) {
-      if (isLocalUrl(fields.url)) {
+      // Its reply had begun, so it was reached: the connection was lost (56.0).
+      const answered = (statusCode !== undefined && statusCode < 300) || lower.includes("without a finish reason");
+      if (isLocalUrl(fields.url) && !answered) {
         return (
           t?.("llm.localServerUnreachable") ??
           "Could not reach the local model server — is Ollama running?"

@@ -13,6 +13,8 @@
  *                      rules and not a list to fit them to. PW_CLAIMS_SHOW=1
  *                      prints its sentences; once used to change a rule, a
  *                      sentence belongs in dev.json and needs a replacement.
+ *   claims/everyday.json  everyday opposites and fair rounding (56.0),
+ *                      written before the rules for them (`claim-opposites.ts`).
  */
 import { describe, expect, it } from "vitest";
 import { existsSync, readFileSync } from "node:fs";
@@ -39,9 +41,11 @@ interface Entry {
 export const CLAIM_GATES = {
   dev: { falseAlarms: 0.009, missed: 0.381 },
   blind: { falseAlarms: 0.109, missed: 0.513 },
+  // 55.0: 4/52 and 35/46.
+  everyday: { falseAlarms: 0, missed: 0.31 },
 };
 
-describe.each(["dev", "blind"] as const)("claims against passages: %s", (name) => {
+describe.each(["dev", "blind", "everyday"] as const)("claims against passages: %s", (name) => {
   const file = join(__dirname, "claims", `${name}.json`);
   it.skipIf(!existsSync(file))("flags wrong sentences and not correct ones", () => {
     const entries = JSON.parse(readFileSync(file, "utf8")) as Entry[];
@@ -70,7 +74,7 @@ describe.each(["dev", "blind"] as const)("claims against passages: %s", (name) =
         if (!caught) misses.push(`${why}: ${claim}  ⟵ ${e.passage}`);
       }
     }
-    const show = name === "dev" || process.env.PW_CLAIMS_SHOW === "1";
+    const show = name !== "blind" || process.env.PW_CLAIMS_SHOW === "1";
     console.log(
       [
         `${name}: false alarms ${alarms.length}/${ok}, missed ${misses.length}/${bad} — ` +

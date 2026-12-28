@@ -90,7 +90,8 @@ function roundsTo(q: Quantity, claimText: string, context: readonly Quantity[]):
     const off = Math.abs(a - b);
     if (over && a <= b) return b - a <= 0.1 * Math.abs(a);
     if (under) return a >= b && off < p.step * 1.000001 && off <= 0.1 * Math.abs(a);
-    return off <= (hedged ? Math.max(p.step / 2, 0.02 * Math.abs(b)) : p.step / 2) * 1.000001 && off <= 0.05 * Math.abs(a);
+    // "About 7%" of 7.4%, "about two years" of 26 months: the nearest in the digits written, a tenth off at most (56.0).
+    return off <= (hedged ? Math.max(p.step / 2, 0.02 * Math.abs(b)) : p.step / 2) * 1.000001 && off <= (hedged ? 0.1 : 0.05) * Math.abs(a);
   });
 }
 

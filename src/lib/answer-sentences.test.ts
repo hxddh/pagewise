@@ -101,6 +101,37 @@ describe("answerSentences", () => {
   });
 });
 
+describe("a list's numbers and names are not sentences (56.0)", () => {
+  const texts = (markdown: string) => answerSentences(markdown).map((s) => s.text);
+  const c = '〔p1 "Title passes on payment"〕';
+
+  it("counts an item once, with its marker", () => {
+    for (const mark of ["1.", "2)", "-", "- 3.", "**1.**", "a.", "12、"]) {
+      const rows = answerSentences(`${mark} Title passes on payment ${c}.`);
+      expect(rows, mark).toHaveLength(1);
+      expect(rows[0]!.citations, mark).toHaveLength(1);
+    }
+    expect(texts(`1. 付款后所有权转移 ${c}。\n2. 交付后风险转移 ${c}。`)).toHaveLength(2);
+  });
+
+  it("takes a bold name with what it names", () => {
+    expect(texts(`1. **Title.** Passes on payment ${c}.\n2. **Payment terms.** Due in 30 days ${c}.`)).toHaveLength(2);
+    expect(texts(`**风险。** 交付后转移 ${c}。`)).toHaveLength(1);
+  });
+
+  it("keeps every sentence that says something", () => {
+    expect(texts("In 2024. Sales rose.")).toEqual(["In 2024.", "Sales rose."]);
+    expect(texts("2024. Sales rose.")).toHaveLength(2);
+    expect(texts("See Article 3. It binds both.")).toHaveLength(2);
+    expect(texts("1. Title passes. Risk stays.")).toEqual(["Title passes.", "Risk stays."]);
+    for (const said of ["Revenue fell.", "The Supplier delivers.", "Not permitted.", "Costs were cut.", "Down 12%.", "收入下降。", "不得转让。"]) {
+      expect(texts(`1. **${said}** The reason is freight ${c}.`), said).toHaveLength(2);
+    }
+    const bold = answerSentences(`**Title passes.** ${c} **Risk stays.**`);
+    expect(bold.map((s) => [s.text, s.citations.length])).toEqual([["Title passes.", 1], ["Risk stays.", 0]]);
+  });
+});
+
 describe("sentenceStates", () => {
   it("counts sentences, not citations: a two-sentence, two-citation answer has two", async () => {
     pages[3] = [run("质保期为最终验收合格之日起三十六个月，质保期内乙方免费维修。")];

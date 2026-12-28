@@ -208,6 +208,26 @@ function protectedSpans(markdown: string, line: Line): Array<[number, number]> {
   return out;
 }
 
+/** A list's own number or letter at the start of a line: "1. ", "- 2) ", "a. ". Four digits are a year. */
+const ITEM_RE = /^\s*(?:>\s*)*(?:[-*+]\s+)?(?:(?:\*\*|__)?(?:\d{1,3}|[a-zA-Z])[.)、](?:\*\*|__)?\s+)?/;
+/** Words that make a bold opening a statement of its own, not the name of what follows. */
+const STATES_RE =
+  /\d|〔|\b(?:is|are|was|were|be|has|have|had|do|does|did|can|cannot|may|must|shall|will|should|not|no|never|none|yes|fell|rose|grew|won|lost|pay|own|end|[a-z]{3,}ed|(?<=\s)(?!(?:term|date|finding|right|risk|obligation|fee|cost|result|limit|limitation|method|condition|damage|service|payment|deliverable|exception|change|figure|note|point|step|issue|source|detail|warrant(?:ie)|part(?:ie)|dut(?:ie)|remed(?:ie)|penalt(?:ie))s\b)[a-z]{3,}s)\b|n['’]t\b|[是为应须不无有可由已了没未能会]|下降|降低|减少|上升|增长|增加|转移|终止|承担|生效|失效|成立/i;
+
+/**
+ * How far into a line its opening label goes (56.0): the item's number, and a bold name before the sentence
+ * ("**Title.** Passes on payment"). Its stop ended a "sentence" with nothing to check, so a list of five
+ * checked items read as five more that were not. A bold opening that may state something is left a sentence.
+ */
+function labelEnd(text: string): number {
+  const item = ITEM_RE.exec(text)![0].length;
+  const bold = /^(\*\*|__)([^*_]{1,40}?)[.。]?\1[.。]?\s*(?=\S)/.exec(text.slice(item));
+  const name = bold?.[2]!.trim();
+  if (!name || STATES_RE.test(name) || name.split(/\s+/).length > 5 || (/[一-鿿]/.test(name) && name.length > 8)) return item;
+  // Only a marker after it: the bold words are what it stands behind.
+  return words(text.slice(item + bold![0].length)) ? item + bold![0].length : item;
+}
+
 /** The sentences of one line of prose, split at the same ends `citations.ts` uses. */
 function proseUnits(markdown: string, line: Line): Unit[] {
   const protectedAt = protectedSpans(markdown, line);
@@ -216,13 +236,17 @@ function proseUnits(markdown: string, line: Line): Unit[] {
   const stops = sentenceEndRe();
   stops.lastIndex = line.start;
   let unitStart = line.start;
+  const label = line.start + labelEnd(markdown.slice(line.start, line.end));
   let m: RegExpExecArray | null;
   while ((m = stops.exec(markdown)) !== null) {
     if (m.index >= line.end) break;
-    if (inProtected(m.index)) continue;
+    if (m.index < label || inProtected(m.index)) continue;
     if (markdown[m.index] === "." && isAbbreviationStop(markdown, m.index)) continue;
-    out.push({ start: unitStart, end: m.index + m[0].length });
-    unitStart = m.index + m[0].length;
+    let end = m.index + m[0].length;
+    // "**Title passes.** 〔p1 …〕": the closing stars go with it, or they are a sentence and the marker is theirs (56.0).
+    if (!/\s$/.test(m[0])) end += /^(?:\*{1,3}|_{1,3})(?=\s|〔|$)/.exec(markdown.slice(end, line.end))?.[0].length ?? 0;
+    out.push({ start: unitStart, end });
+    unitStart = end;
   }
   if (unitStart < line.end) out.push({ start: unitStart, end: line.end });
   return out;

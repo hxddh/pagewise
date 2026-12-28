@@ -75,6 +75,9 @@ const UNIT_ROWS: Array<[Dimension, number, string, string]> = [
   ["time", 86_400, "(?:consecutive\\s+|calendar\\s+)*days?", "个?连续日|自然日|日历日|日|天"],
   ["time", 3_600, "hours?|hrs?", "个?小时"],
   ["time", 60, "minutes?|mins?", "分钟"],
+  ["time", 1e-9, "nanoseconds?|ns", "纳秒"],
+  // NFKC writes the micro sign as a Greek mu.
+  ["time", 1e-6, "microseconds?|[µμ]s", "微秒"],
   ["time", 0.001, "milliseconds?|ms", "毫秒"],
   ["time", 1, "seconds?|secs?|s", "秒钟?"],
   ["data", 1024 ** 4, "TiB", ""], ["data", 1024 ** 3, "GiB", ""], ["data", 1024 ** 2, "MiB", ""], ["data", 1024, "KiB", ""],
@@ -82,11 +85,11 @@ const UNIT_ROWS: Array<[Dimension, number, string, string]> = [
   ["data", 1e6, "MB|megabytes?", ""], ["data", 1e3, "KB|kilobytes?", ""], ["data", 1, "bytes?", "字节"],
   // Grams, square metres, metres, millilitres, watts, hertz.
   ["mass", 1e6, "metric\\s+tons?|tonnes?|t(?=\\/)", "吨"], ["mass", 1e3, "kilograms?|kg", "公斤|千克"], ["mass", 1e-3, "milligrams?|mg", "毫克"],
-  ["mass", 1e-6, "micrograms?|µg|ug", "微克"], ["mass", 1, "grams?|(?-i:g)", "克"],
+  ["mass", 1e-6, "micrograms?|[µμ]g|ug", "微克"], ["mass", 1, "grams?|(?-i:g)", "克"],
   ["area", 1e6, "sq\\.?\\s*km|km²|km2", "平方公里|平方千米"], ["area", 1e4, "hectares?", "公顷"],
   ["area", 1, "sq\\.?\\s*m|m²|m2", "平方米|平米"], ["area", 0.09290304, "sq\\.?\\s*ft|square\\s+feet", "平方英尺"],
   ["length", 1e3, "kilomet(?:er|re)s?|km", "公里|千米"], ["length", 0.01, "centimet(?:er|re)s?|cm", "厘米"],
-  ["length", 1e-3, "millimet(?:er|re)s?|mm", "毫米"], ["length", 1e-6, "micromet(?:er|re)s?|µm|um", "微米"],
+  ["length", 1e-3, "millimet(?:er|re)s?|mm", "毫米"], ["length", 1e-6, "micromet(?:er|re)s?|[µμ]m|um", "微米"],
   ["length", 1e-9, "nanomet(?:er|re)s?|nm", "纳米"], ["length", 1, "met(?:er|re)s?", "米"],
   ["volume", 1, "millilit(?:er|re)s?|ml", "毫升"], ["volume", 1e3, "lit(?:er|re)s?", "升"],
   ["pressure", 1e6, "MPa|megapascals?", "兆帕"], ["pressure", 1e5, "bars?", "巴"], ["pressure", 1e3, "kPa|kilopascals?", "千帕"], ["pressure", 6894.757, "psi", ""],
@@ -171,9 +174,9 @@ export const HEDGE_RE = /\b(?:about|approximately|approx|around|roughly|nearly|a
 
 /** Words that say a figure went up, or down. "up" and "down" only before an amount; "improved" says neither. */
 export const UP_WORDS =
-  "r[io]se[sn]?|rising|raised?|raising|increas(?:e|ed|es|ing)|(?<!negative\\s)gr[eo]w(?:s|n|ing|th)?|gain(?:ed|s)?|climb(?:s|ed)?|jump(?:s|ed)?|surg(?:e|es|ed)|widen(?:s|ed|ing)?|accelerat(?:e|ed|es|ing)|(?:net\\s+)?inflows?|expand(?:s|ed)?|expansion|lift(?:ed|s)?|hik(?:e|es|ed)|warm(?:ed|s|ing)|warmer|lengthen(?:ed|s)?|higher(?=\\s+by)|up(?=\\s+(?:(?:by|from|about|approximately|nearly|almost|roughly|some|over)\\s+)?[-+$€£¥￥(]?\\d)";
+  "r[io]se[sn]?|rising|raise[sd]?|raising|boost(?:s|ed)?|increas(?:e|ed|es|ing)|(?<!negative\\s)gr[eo]w(?:s|n|ing|th)?|gain(?:ed|s)?|climb(?:s|ed)?|jump(?:s|ed)?|surg(?:e|es|ed)|widen(?:s|ed|ing)?|accelerat(?:e|ed|es|ing)|(?:net\\s+)?inflows?|expand(?:s|ed)?|expansion|lift(?:ed|s)?|hik(?:e|es|ed)|warm(?:ed|s|ing)|warmer|lengthen(?:ed|s)?|higher(?=\\s+by)|up(?=\\s+(?:(?:by|from|about|approximately|nearly|almost|roughly|some|over)\\s+)?[-+$€£¥￥(]?\\d)";
 export const DOWN_WORDS =
-  "negative\\s+growth|(?:net\\s+)?outflows?|fell|fall(?:s|en|ing)?(?!\\s+(?:within|under|into|outside|on|due|short|back|below\\s+the\\s+threshold))|declin(?:e|ed|es|ing)|decreas(?:e|ed|es|ing)|dropp(?:ed|ing)|drops?|shr(?:a|i|u)nk(?:s|ing)?|reduc(?:e|ed|es|ing|tion|tions)|cuts?|lowered|narrow(?:s|ed|ing)?|contract(?:ed|ion)|slump(?:ed)?|plung(?:e|ed)|tumbled?|eas(?:ed|ing)|dips?|dipped|slid|slides?|cool(?:ed|s|ing)|cooler|shorten(?:ed|s)?|lower(?=\\s+by)|down(?=\\s+(?:(?:by|from|about|approximately|nearly|almost|roughly|some|over)\\s+)?[-+$€£¥￥(]?\\d)";
+  "negative\\s+growth|(?:net\\s+)?outflows?|fell|fall(?:s|en|ing)?(?!\\s+(?:within|under|into|outside|on|due|short|back|below\\s+the\\s+threshold))|declin(?:e|ed|es|ing)|decreas(?:e|ed|es|ing)|dropp(?:ed|ing)|drops?|shr(?:a|i|u)nk(?:s|ing)?|reduc(?:e|ed|es|ing|tion|tions)|cuts?|lower(?:s|ed|ing)|(?<=\\b(?:to|will|would|and)\\s)lower(?=\\s+(?:the|its|their|interest|policy|rates?))|narrow(?:s|ed|ing)?|contract(?:ed|ion)|slump(?:ed)?|plung(?:e|ed)|tumbled?|eas(?:ed|ing)|dips?|dipped|slid|slides?|cool(?:ed|s|ing)|cooler|shorten(?:ed|s)?|lower(?=\\s+by)|down(?=\\s+(?:(?:by|from|about|approximately|nearly|almost|roughly|some|over)\\s+)?[-+$€£¥￥(]?\\d)";
 export const UP_ZH = "(?<!负)增长|(?<!净)增加|增至|增到|增幅|上升|升至|升到|升高|提高|提升|上涨|涨幅|升幅|攀升|上调|扩大|加息|调高|延长|净增|流入";
 export const DOWN_ZH = "负增长|下降|降至|降到|降低|降幅|减少|减至|下滑|下跌|跌幅|跌至|回落|缩减|萎缩|收窄|下调|降息|调低|缩短|净减|流出|稀释";
 /** Change words with no direction of their own. */

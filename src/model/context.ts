@@ -27,8 +27,8 @@ export function outputRoom(contextTokens: number): number {
 }
 
 /** What is left for pages beside the answer and the instructions. */
-function roomToRead(contextTokens: number): number {
-  return Math.max(1_000, contextTokens - outputRoom(contextTokens) - FIXED_PROMPT_TOKENS);
+function roomToRead(contextTokens: number, reserve = outputRoom(contextTokens)): number {
+  return Math.max(1_000, contextTokens - reserve - FIXED_PROMPT_TOKENS);
 }
 
 /** Until the provider's counts say how far the estimate is off: a page of figures is a third more than it says. */
@@ -42,15 +42,17 @@ const MEASURED_SHARE = 0.95;
  * It was two fifths of the window at most: reviewing a whole document, a model with room for ninety
  * thousand tokens of its pages had half of them taken away before it wrote the answer.
  *
+ * `reserve`: what is set aside for the answer (`outputReserve`), a quarter of the window unless it is known to be less.
  * `fixedTokens`: the instructions and tools as the provider counted them, where that is more than is set aside.
  */
 export function runKeepRecentTokens(
   contextTokens: number,
   otherTokens: number,
-  { fixedTokens = 0, measured = false }: { fixedTokens?: number; measured?: boolean } = {},
+  { fixedTokens = 0, measured = false, reserve }: { fixedTokens?: number; measured?: boolean; reserve?: number } = {},
 ): number {
-  const room = roomToRead(contextTokens) - Math.max(0, fixedTokens - FIXED_PROMPT_TOKENS) - otherTokens;
-  return Math.max(1_000, Math.floor(room * (measured ? MEASURED_SHARE : UNMEASURED_SHARE)));
+  const room = roomToRead(contextTokens, reserve) - Math.max(0, fixedTokens - FIXED_PROMPT_TOKENS);
+  // The conversation is an estimate as the pages are, so its error comes out of the same share.
+  return Math.max(1_000, Math.floor(room * (measured ? MEASURED_SHARE : UNMEASURED_SHARE) - otherTokens));
 }
 
 /**

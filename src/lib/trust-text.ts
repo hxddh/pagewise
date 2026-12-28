@@ -110,6 +110,29 @@ export function longKey(reason: TrustReason, unstated?: readonly string[]): stri
   return TRUST_TEXT[reason].long;
 }
 
+/** A reason in the checks' own shorthand, for the model: "3.8 (of another: 2.1)", "role swap: party a vs party b". */
+const SHORTHAND_RE = /^(?:role swap: |from .+, not |(?:upper|lower) bound flipped |struck-out text$)|^(.+?) \([^()]*(?:\([^()]*\)[^()]*)*\)$/;
+const FIGURE_RE = /[\d一二两三四五六七八九十百千万亿壹贰叁肆伍陆柒捌玖拾佰仟]|\b(?:one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve|\w+teen|\w+ty|hundred|thousand|million|billion|half|dozen)\b/i;
+
+/**
+ * `longKey`'s sentence, filled in (56.0). Only a figure the passage does not have is "not in that passage": the
+ * other reasons showed the reader the shorthand the model gets, and said a figure given for something else was
+ * nowhere. They say what `reconcileReasonFallback` says, after the claim's own words where the reason has them.
+ */
+export function longText(
+  t: (key: string, vars?: Record<string, string | number>) => string,
+  locale: string,
+  reason: TrustReason,
+  unstated: readonly string[] | undefined,
+  vars: Record<string, string | number>,
+): string {
+  const listed = (words: readonly string[]) => words.join(locale === "zh-CN" ? "、" : ", ");
+  const plain = (unstated ?? []).filter((r) => !SHORTHAND_RE.test(r) && FIGURE_RE.test(r));
+  if (reason !== "mismatch" || !unstated || plain.length > 0) return t(longKey(reason, unstated), { ...vars, numbers: listed(plain) });
+  const own = [...new Set(unstated.flatMap((r) => SHORTHAND_RE.exec(r)?.[1] ?? []))];
+  return `${own.length > 0 ? `${listed(own)} — ` : ""}${t(longKey(reason, []))}`;
+}
+
 /** The one-line label of a check or a sentence's state, for a chip or a card. */
 export function shortKey(reason: TrustReason): string {
   return TRUST_TEXT[reason].short ?? TRUST_TEXT[reason].long;

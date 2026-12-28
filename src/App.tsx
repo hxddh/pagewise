@@ -305,9 +305,32 @@ function AppContent() {
   );
   // The assistant's `show` tool turns the view the way a citation chip does (v33).
   useEffect(() => {
-    registerRevealAction((page, rects, secondPage) => revealCitation(page, rects, undefined, secondPage));
+    registerRevealAction((page, rects, secondPage, markId) => {
+      revealCitation(page, rects, undefined, secondPage);
+      if (markId) setRevealedCitation((shown) => shown && { ...shown, markId });
+    });
     return () => registerRevealAction(null);
   }, [revealCitation]);
+  // The light on a mark's words goes with the mark, whoever takes it away (56.0): it stayed until the reader left the page.
+  const litMark = revealedCitation?.markId;
+  useEffect(() => {
+    if (!litMark) return;
+    let alive = true;
+    let stop: (() => void) | undefined;
+    // Not at start: the marks come with the document.
+    void import("./lib/mark-store").then(({ getMarks, subscribeMarks }) => {
+      if (!alive) return;
+      const look = (path: string | undefined) => {
+        if (path && path === doc?.path && !getMarks(path).some((m) => m.id === litMark)) setRevealedCitation(null);
+      };
+      stop = subscribeMarks(look);
+      look(doc?.path);
+    });
+    return () => {
+      alive = false;
+      stop?.();
+    };
+  }, [litMark, doc?.path]);
   const focusAsk = useCallback(() => {
     if (s.assistant.open) {
       setFocusComposerNonce((n) => n + 1);

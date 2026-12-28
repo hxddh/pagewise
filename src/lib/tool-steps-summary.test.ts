@@ -354,3 +354,20 @@ describe("record listing and withdrawal steps (v44)", () => {
     expect(toolActivityLabel("record", t, { claim: "x" })).toBe("agent.activityNoteFinding");
   });
 });
+
+describe("marks in the steps (56.0)", () => {
+  const show = (marks: object[], output: object) =>
+    toolStepFromPart({ type: "tool-show", state: "output-available", input: { marks }, output } as never, (k, v) => `${k}${v ? JSON.stringify(v) : ""}`);
+  const two = [{ page: 3, quote: "a" }, { page: 9, quote: "b" }];
+
+  it("does not say it marked what it did not find", () => {
+    expect(show(two, { marked: 0, notFound: two }).label).toBe('agent.activityMarkNone{"page":"3, 9"}');
+    expect(show(two, { marked: 1, notFound: [two[1]!] }).label).toBe('agent.activityMark{"page":"3"}');
+  });
+
+  it("names the marks in the summary instead of counting a tool", () => {
+    const { summary } = summarizeToolSteps([show(two, { marked: 2 }), show([two[0]!], { marked: 1 })], (k) => k);
+    expect(summary).toContain("agent.activityMark");
+    expect(summary).not.toContain("toolsSummaryOther");
+  });
+});
