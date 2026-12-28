@@ -21,6 +21,7 @@ import { getPageGeometry, pageTextItems } from "../lib/pdf";
 import { chainedRanges, foldedText, foldWords, quoteWeight, rangesAt, unionRect, type RunRange } from "../lib/quote-locate";
 import { joinedLines, subRectForSlice } from "../lib/quote-rect";
 import type { LoadedDocument, PdfRect, TextItemRect } from "../lib/types";
+import { misreadPlace } from "./mark-misread";
 
 /** Folded characters kept on each side of a mark's words. */
 const CONTEXT = 40;
@@ -438,6 +439,20 @@ class Search {
     return crossesOver(runs.items, runs.ranges) && !sameShape(mark, rects) ? null : { page: runs.page, rects, at };
   }
 
+  /** On a page OCR read, the words with a letter misread; not before every page is read, as another may have them right. */
+  private async misread(mark: Mark, needle: string): Promise<Spot | null> {
+    const unread = this.book.pages.some((p, i) => p === null && !cachedOcrPage(this.path, i + 1));
+    const place = unread ? null : misreadPlace(mark.text, needle, this.book.text);
+    if (!place) return null;
+    const page = this.pageAt(place.from);
+    const start = this.book.starts[page - 1]!;
+    const items = await this.items(page);
+    if (items !== cachedOcrPage(this.path, page)?.items || place.to > this.book.starts[page]! || foldedText(items).length !== this.book.starts[page]! - start) return null;
+    const ranges = rangesAt(items, place.from - start, place.to - start);
+    if (!sameWords(items, ranges, mark) || amongRuns(items, ranges) !== (mark.around?.among ?? "") || crossesOver(items, ranges)) return null;
+    return { page, rects: await rectsOf(this.path, page, items, ranges), at: -1 };
+  }
+
   async byLayout(mark: Mark, needle: string): Promise<Spot | null> {
     const out: Spot[] = [];
     for (let page = Math.max(1, mark.page - LAYOUT_PAGES); page <= Math.min(this.book.pages.length, mark.page + LAYOUT_PAGES); page += 1) {
@@ -469,7 +484,7 @@ class Search {
       if (near.length > 0) return null;
     }
     if (around?.many || doubled || all.length > 1) return null;
-    const spot = all.length === 1 ? await this.spot(mark, needle, all[0]!) : quoteWeight(needle) >= LONG ? await this.byLayout(mark, needle) : null;
+    const spot = all.length === 1 ? await this.spot(mark, needle, all[0]!) : quoteWeight(needle) >= LONG ? ((await this.byLayout(mark, needle)) ?? (await this.misread(mark, needle))) : null;
     if (!spot || (spot.page === mark.page && inPlace(mark, spot.rects))) return spot;
     // A scan still being read may have them on another page, and nothing is known of where these stood.
     const unsure = !around && this.book.unread * 2 > this.book.pages.length;

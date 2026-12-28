@@ -586,6 +586,38 @@ describe("marks in a new version of the file", () => {
     ocr.pages.clear();
   });
 
+  it("a long mark on a scan is found with a letter misread, on no other page than one OCR read, once all are read (56.0)", async () => {
+    const clause = "The supplier credits the customer with 45 dollars for each full hour in which the service is not available to its users.";
+    const other = "Notices are sent by courier to the address that each party has given on the first page of this agreement.";
+    const line = (text: string, y: number) => ({ text, rect: { x: 72, y, width: text.length * EM, height: 11 } });
+    let n = 0;
+    const show = async (name: string, pages: Array<string | null>, scanned: boolean) => {
+      const laid = pages.map((text) => (text === null ? null : [line(other, 700), line(text, 660)]));
+      ocr.pages.clear();
+      pdf.pages = scanned ? [] : laid.map((l) => l ?? []);
+      if (scanned) laid.forEach((l, i) => l && ocr.pages.set(i + 1, l));
+      docCache.set({ path: PATH, name: "a.pdf", kind: "pdf", totalPages: pages.length, stamp: `s-${name}`, identity: `id-${name}`, pages: pages.map((t, i) => ({ page: i + 1, text: t ?? "", source: scanned ? ("ocr" as const) : ("native" as const) })) });
+      await Marks.loadMarks(PATH, `id-${name}`, `s-${name}`);
+      await locateMarks(PATH);
+    };
+    const after = async (pages: Array<string | null>, scanned = true) => {
+      n += 1;
+      await show(`from${n}`, [clause], false);
+      const m = Marks.addMark(PATH, { page: 1, text: clause, rects: [{ x: 72, y: 121, width: clause.length * EM, height: 11 }], stamp: `s-from${n}` })!;
+      await locateMarks(PATH);
+      await show(`to${n}`, pages, scanned);
+      return now(m.id).stamp === `s-to${n}` ? now(m.id).page : null;
+    };
+    const read = clause.replace("available", "availahle").replace("supplier", "suppller");
+    expect(read).not.toBe(clause);
+    expect(await after(["A cover page.", read])).toBe(2);
+    expect(await after(["A cover page.", read], false)).toBeNull(); // the file's own letters are what it says
+    expect(await after(["A cover page.", read, null])).toBeNull();
+    expect(await after([read, clause.replace("45", "46")])).toBeNull();
+    expect(await after([read.replace("is not", "is now")])).toBeNull();
+    ocr.pages.clear();
+  });
+
   it("a mark with a paragraph's words finds them; what cannot be read beside a mark does not cost it", async () => {
     const doc = contract();
     const v1 = await open(doc);
