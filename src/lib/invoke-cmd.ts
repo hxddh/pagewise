@@ -9,7 +9,12 @@ let pageDrawnTold = false;
 export function notePageDrawn(drawn = true): void {
   if (pageDrawnTold) return;
   pageDrawnTold = drawn;
-  requestAnimationFrame(() => void invokeCmd("page_drawn_cmd", { drawn }).catch(() => {}));
+  requestAnimationFrame(() => void invokeCmd<number>("page_drawn_cmd", { drawn }).then(scrollOn).catch(() => {}));
+}
+
+/** The reader scrolled the drawing before this page was there (56.0): on to where they got. */
+function scrollOn(moved: number): void {
+  if (moved) document.querySelector(".pdf-scroller")?.scrollBy({ top: moved, behavior: "instant" });
 }
 
 /**
