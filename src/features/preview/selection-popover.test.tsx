@@ -99,8 +99,8 @@ describe("the selection popover: Ask and Mark (v32)", () => {
   it("names the citation key where the buttons are, without a button for it", () => {
     const { view } = mount(PDF);
     const bar = view.container.querySelector<HTMLElement>(".selection-actions")!;
-    expect(bar.title).toContain("commands.copyCitation");
-    expect(bar.title).toMatch(/⇧C$/);
+    // As this platform writes it: ⇧ is a Mac's sign (56.0).
+    expect(bar.title).toBe("commands.copyCitation · Ctrl+Shift+C");
     expect(bar.getAttribute("aria-keyshortcuts")).toContain("Shift+C");
   });
 

@@ -1,7 +1,7 @@
 import { useRef } from "react";
 import { AnchoredMenu } from "./AnchoredMenu";
 import { ListRow } from "./ui/ListRow";
-import { isApple, modKey } from "../lib/shortcut-display";
+import { modKey, shiftKey } from "../lib/shortcut-display";
 import type { PopupMenuItem } from "../lib/native-popup-menu";
 
 export interface FallbackMenu {
@@ -12,7 +12,7 @@ export interface FallbackMenu {
 /** `CmdOrCtrl+Shift+C` as the platform writes it: ⌘⇧C, Ctrl+Shift+C. */
 function keyHint(accelerator: string): string {
   const mod = accelerator.replace(/^CmdOrCtrl\+/, modKey());
-  return isApple() ? mod.replace(/Shift\+/, "⇧") : mod;
+  return mod.replace(/Shift\+/, shiftKey());
 }
 
 /**
