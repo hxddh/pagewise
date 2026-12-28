@@ -107,6 +107,12 @@ describe("DocumentSearch — one search, two sections (⌘F)", () => {
   });
 });
 
+it("says how many there are, not how many it lists (56.0)", async () => {
+  docCache.set({ ...doc, pages: [{ page: 1, text: "alpha ".repeat(500), source: "native" }] } as LoadedDocument);
+  await openAndSearch("alpha");
+  await vi.waitFor(() => expect(document.querySelector(".doc-search-step-count")?.textContent).toBe("1 / 500"));
+});
+
 describe("opened with words to look for (24.0)", () => {
   it("opens holding the query a red citation chip sent", async () => {
     docCache.set(doc);

@@ -86,3 +86,29 @@ describe("a hyphen before a new word (48.0)", () => {
     expect(searchDocumentPages(pages("the DE-\nFENDANT said"), "defendant")).toHaveLength(1);
   });
 });
+
+describe("how many there are (56.0)", () => {
+  it("counts every match past the ones it lists, and says which each is", () => {
+    const tally = { total: 0 };
+    const doc = pages("AI ".repeat(300), "maintain AI", "AI ".repeat(50));
+    const hits = searchDocumentPages(doc, "ai", 20, false, 40, tally);
+    expect(hits).toHaveLength(20);
+    expect(tally.total).toBe(300 + 3 + 50);
+    expect(hits.at(-1)!.page).toBe(3);
+    expect(hits.filter((h) => h.page === 2).map((h) => h.nth)).toEqual([301, 302, 303]);
+    // Counted by the same rule as found, and not at all for a caller that does not ask.
+    searchDocumentPages(doc, "ai", 20, true, 40, tally);
+    expect(tally.total).toBe(351);
+    expect(searchDocumentPages(doc, "ai", 20)[0]).not.toHaveProperty("nth");
+  });
+
+  it("counts a word on every line of a long book without holding the reader up", () => {
+    const book = pages(...Array.from({ length: 1000 }, () => "the terms of the contract and the parties ".repeat(60)));
+    const tally = { total: 0 };
+    searchDocumentPages(book, "warm the cache", 200, false, 40, tally);
+    const t0 = performance.now();
+    searchDocumentPages(book, "the", 200, false, 40, tally);
+    expect(tally.total).toBe(180_000);
+    expect(performance.now() - t0).toBeLessThan(500);
+  });
+});
