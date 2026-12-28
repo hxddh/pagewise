@@ -494,7 +494,8 @@ function layoutOf(items: readonly TextItemRect[], parts: readonly string[]): Lay
       if (!sameLine(a, b)) continue;
       const g = b.x - (a.x + a.width);
       if (g > -a.height * 0.5 && b.x > a.x) {
-        if (g < gap && g < bestGap) {
+        // Two whole lines are of two columns nearer than that: a paper's stand 10 points apart (56.0).
+        if (g < (Math.min(a.width, b.width) >= 100 ? gap * 0.6 : gap) && g < bestGap) {
           best = j;
           bestGap = g;
         }

@@ -68,3 +68,30 @@ export async function quotedParts(path: string, page: number, rects: readonly Qu
   const geometry = rects.some((r) => r.part) ? await getPageGeometry(path, page).catch(() => undefined) : undefined;
   return rects.map((r) => quotedPart(r, geometry));
 }
+
+/**
+ * The boxes of one line as one (56.0). A line set justified is a box a word, and a mark on it looked broken into
+ * pills. Never over the gap between two columns or two cells: wider than a space, or the next box begins where half
+ * the lines have one. In the order the words are read, and of a turned page as they are.
+ */
+export function joinedLines(rects: readonly PdfRect[]): PdfRect[] {
+  const middle = (r: PdfRect) => r.y + r.height / 2;
+  const turned = (r: PdfRect) => r.height > r.width * 6;
+  const off = (a: PdfRect, b: PdfRect) => Math.abs(middle(a) - middle(b)) > Math.max(a.height, b.height) * 0.35;
+  const lines = rects.filter((r, i) => i === 0 || off(rects[i - 1]!, r)).length;
+  const out: PdfRect[] = [];
+  for (const r of rects) {
+    const last = out[out.length - 1];
+    const h = last ? Math.max(last.height, r.height) : 0;
+    const gap = last ? Math.max(r.x - last.x - last.width, last.x - r.x - r.width) : 0;
+    const apart = !last || off(last, r) || gap >= h * 0.95 || turned(last) || turned(r);
+    const column = () => rects.filter((o) => Math.abs(o.x - r.x) < h * 0.1 && off(o, r)).length >= Math.max(2, (lines - 1) / 2);
+    if (apart || (gap >= h * 0.6 && column())) {
+      out.push(r);
+      continue;
+    }
+    const [x, y] = [Math.min(last.x, r.x), Math.min(last.y, r.y)];
+    out[out.length - 1] = { x, y, width: Math.max(last.x + last.width, r.x + r.width) - x, height: Math.max(last.y + last.height, r.y + r.height) - y };
+  }
+  return out;
+}

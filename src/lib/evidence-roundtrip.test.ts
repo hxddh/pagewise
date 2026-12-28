@@ -118,6 +118,16 @@ describe("an exported PDF with evidence, opened again (v32)", () => {
     expect(getMarks(PATH)).toHaveLength(3);
   });
 
+  it("knows its own mark by the line it was written as, though the record keeps a box a word (56.0)", async () => {
+    openExport();
+    await loadMarks(PATH, "sha:copy", "s1");
+    await loadFindings(PATH, "sha:copy");
+    const boxes = [72, 150, 228].map((x) => ({ x, y: 80, width: 72, height: 12 }));
+    addMark(PATH, { page: 3, rects: boxes, text: "Notice goes by courier", note: "check the courier clause", stamp: "s1" });
+    expect(await restoreEvidence(PATH)).toBe(1); // the box alone
+    expect(getMarks(PATH).filter((m) => m.kind !== "region")).toHaveLength(1);
+  });
+
   it("waits for both the stored marks and the stored findings before restoring", async () => {
     openExport();
     expect(await restoreEvidence(PATH)).toBe(0);

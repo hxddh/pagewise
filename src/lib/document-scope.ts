@@ -20,6 +20,7 @@ import { clearAgentMessageContext } from "./agent-view-context";
 import { clearCitationChecks } from "./citation-check-store";
 import { docCache } from "./doc-cache";
 import { clearSearchFoldCache } from "./document-search";
+import { takeTyped } from "./exit-flush";
 import { clearFindingAnchors } from "./finding-anchor-cache";
 import { flushFindingStore, forgetFindings } from "./finding-store";
 import { clearDocumentIndexState } from "./index-events";
@@ -54,6 +55,8 @@ const REGISTRATIONS: DocumentState[] = [
   {
     name: "mark-store",
     dispose: (path) => {
+      // Before they are forgotten: a note still being typed (56.0).
+      void takeTyped();
       // Mark for eviction-after-flush BEFORE flushing: if the reader reopens this
       // document while the flush is in flight, `reopen(path)` clears the pending
       // forget and keeps the in-memory marks instead of wiping them (41.0).

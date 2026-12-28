@@ -37,7 +37,7 @@ import { fileStamp } from "../lib/file-stamp";
 import type { LoadedDocument } from "../lib/types";
 import type { LoadProgress } from "../lib/load-progress";
 import { PreviewPane, Workspace } from "../lazy-panels";
-import { flushBeforeExit, registerExitFlush } from "../lib/exit-flush";
+import { flushBeforeExit, registerExitFlush, takeTyped } from "../lib/exit-flush";
 import { readingPlaceNow } from "../lib/reading-place";
 
 /** How long closing waits for the stores to save (it was 750 ms; v25 B-07). */
@@ -322,9 +322,11 @@ export function useWorkbench(): Workbench {
         let finished = false;
         try {
           agent.run.stop();
+          const typed = takeTyped();
           // Without the runtime no document was ever open: there is no record, mark or OCR write to wait for.
           const rt = documentRuntime();
           const saving = Promise.allSettled([
+            typed,
             flushChatNowRef.current(),
             flushIndexStore(),
             savePlace(),

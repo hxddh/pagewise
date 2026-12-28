@@ -140,6 +140,29 @@ describe("marks in a new version of the file", () => {
     expect(isOn(now(kept.id), v2.at.get(62))).toBe(true);
   });
 
+  it("are put back on their words where 55 read a page's words a line too low (56.0)", async () => {
+    const doc = contract();
+    const v1 = await open(doc);
+    const [moved, right] = [mark(v1, doc[10]!, "mine"), mark(v1, doc[20]!)];
+    const v2 = await open([sentence(500), ...doc], false, "web");
+    const words = v2.at.get(11)!.rects;
+    // As 55 left them: the first a line's height under its words. So is one of the assistant's.
+    const low = (rects: PdfRect[]) => rects.map((r) => ({ ...r, y: r.y + r.height }));
+    Marks.redrawMarks(PATH, v2.stamp, new Map([[moved.id, low(now(moved.id).rects)]]));
+    const shown = Marks.addMark(PATH, { ...v2.at.get(31)!, rects: low(v2.at.get(31)!.rects), text: doc[30]!.text, stamp: v2.stamp, origin: "assistant" })!;
+    // And the reader's own, drawn where they said.
+    const own = Marks.addMark(PATH, { ...v2.at.get(41)!, rects: low(v2.at.get(41)!.rects), text: doc[40]!.text, stamp: v2.stamp })!;
+    await Marks.flushMarks();
+    Marks.__resetMarkStoreForTests();
+    __resetMarkLocateForTests();
+    await open([sentence(500), ...doc], false, "web");
+    expect(isOn(now(moved.id), { page: v2.at.get(11)!.page, rects: words })).toBe(true);
+    expect(isOn(now(shown.id), v2.at.get(31))).toBe(true);
+    expect(isOn(now(right.id), v2.at.get(21))).toBe(true);
+    expect(now(own.id).rects).toEqual(own.rects);
+    expect(now(moved.id)).toMatchObject({ note: "mine", stamp: v2.stamp });
+  });
+
   it("follow their words when the page is cropped anew, though not a word of it moved", async () => {
     const doc = contract();
     const v1 = await open(doc);
@@ -173,6 +196,59 @@ describe("marks in a new version of the file", () => {
     expect(now(m.id).rects.map((r) => r.y)).toEqual([95, 109, 123]);
     await show([rows[0]!, ["and pay or dispute each", "in every such case"], rows[1]!, rows[2]!], "c3");
     expect(now(m.id).stamp).toBe("s-c2");
+  });
+
+  it("in columns ten points apart follow their sentence, whichever order the file has the lines in (56.0)", async () => {
+    const left = ["The buyer settles each", "invoice within thirty", "days of its date, and", "pays interest on what", "is late at the rate a", "bank of issue has set"];
+    const right = ["The goods remain with", "the seller until they", "are paid for in whole", "and the risk of a loss", "passes to the buyer as", "they leave the store."];
+    const show = async (name: string, dy: number, across: boolean) => {
+      const run = (lines: string[], x: number) => lines.map((text, i) => ({ text, rect: { x, y: 700 - dy - i * 14, width: 230, height: 11 } }));
+      const [l, r] = [run(left, 72), run(right, 312)];
+      pdf.pages = [[...(dy ? [{ text: "A heading put in", rect: { x: 72, y: 740, width: 90, height: 11 } }] : []), ...(across ? l.flatMap((x, i) => [x, r[i]!]) : [...l, ...r])]];
+      docCache.set({ path: PATH, name: "a.pdf", kind: "pdf", totalPages: 1, stamp: `s-${name}`, identity: `id-${name}`, pages: [{ page: 1, text: "", source: "native" }] });
+      await Marks.loadMarks(PATH, `id-${name}`, `s-${name}`);
+      await locateMarks(PATH);
+    };
+    for (const across of [true, false]) {
+      await show(`n1 ${across}`, 0, across);
+      const marks = [left, right].map((lines, c) => Marks.addMark(PATH, { page: 1, text: lines.slice(0, 4).join(" "), rects: lines.slice(0, 4).map((_, i) => ({ x: 72 + c * 240, y: 81 + i * 14, width: 230, height: 11 })), stamp: `s-n1 ${across}` })!);
+      await locateMarks(PATH);
+      await show(`n2 ${across}`, 20, across);
+      expect(marks.map((m) => now(m.id).rects.map((r) => [r.x, r.y]))).toEqual([72, 312].map((x) => [101, 115, 129, 143].map((y) => [x, y])));
+    }
+  });
+
+  it("with a box for each space of a justified line, know their page again (56.0)", async () => {
+    const words = ["The", "deposit", "is", "returned", "when", "the", "lease", "ends", "and", "the", "keys", "are", "handed", "back", "to", "the", "landlord", "in", "person."];
+    const runs = words.map((text, i) => ({ text, rect: { x: 72 + (i % 7) * 60, y: 700 - Math.floor(i / 7) * 14, width: 52, height: 11 } }));
+    pdf.pages = [runs];
+    docCache.set({ path: PATH, name: "a.pdf", kind: "pdf", totalPages: 1, stamp: "s-j", identity: "id-j", pages: [{ page: 1, text: "", source: "native" }] });
+    await Marks.loadMarks(PATH, "id-j", "s-j");
+    const boxes = runs.slice(0, 7).flatMap(({ rect: r }) => [{ x: r.x, y: 81, width: 52, height: 11 }, { x: r.x + 52, y: 81, width: 8, height: 11 }]);
+    const m = Marks.addMark(PATH, { page: 1, text: words.slice(0, 7).join(" "), rects: boxes, stamp: "s-j" })!;
+    await locateMarks(PATH);
+    expect(now(m.id).around?.page).toBeTruthy();
+  });
+
+  it("of two parties signing side by side, never pass from one to the other (56.0)", async () => {
+    const run = (text: string, x: number, y: number) => ({ text, rect: { x, y, width: text.length * EM, height: 11 } });
+    const cells = [["Seller: Harbour Supply Ltd", "Buyer: Northfield Medical Devices Ltd"], ["Authorised by: ______", "Authorised by: ______"]];
+    const show = async (name: string, byRow: boolean, y: number) => {
+      const at = (r: number, c: number) => run(cells[r]![c]!, 72 + c * 230, y - r * 16);
+      pdf.pages = [byRow ? [at(0, 0), at(0, 1), at(1, 0), at(1, 1)] : [at(0, 0), at(1, 0), at(0, 1), at(1, 1)]];
+      docCache.set({ path: PATH, name: "a.pdf", kind: "pdf", totalPages: 1, stamp: `s-${name}`, identity: `id-${name}`, pages: [{ page: 1, text: "", source: "native" }] });
+      await Marks.loadMarks(PATH, `id-${name}`, `s-${name}`);
+      await locateMarks(PATH);
+    };
+    await show("g1", false, 700);
+    const from = 302 + "Buyer: Northfield ".length * EM;
+    const m = Marks.addMark(PATH, { page: 1, text: "Medical Devices Ltd Authorised by", rects: [{ x: from, y: 81, width: 95, height: 11 }, { x: 302, y: 97, width: 65, height: 11 }], stamp: "s-g1" })!;
+    await locateMarks(PATH);
+    await show("g2", true, 600);
+    // Read row by row the seller's line comes next: lost, not on the seller's.
+    expect(now(m.id).stamp).toBe("s-g1");
+    await show("g3", false, 600);
+    expect(now(m.id)).toMatchObject({ stamp: "s-g3", rects: [{ y: 181 }, { x: 302, y: 197 }] });
   });
 
   it("are lost when a word was put among their lines, wherever it is in the file", async () => {
@@ -507,6 +583,38 @@ describe("marks in a new version of the file", () => {
     }
     expect(now(m.id).stamp).toBe("s-scan");
     expect(isOn(now(m.id), target)).toBe(true);
+    ocr.pages.clear();
+  });
+
+  it("a long mark on a scan is found with a letter misread, on no other page than one OCR read, once all are read (56.0)", async () => {
+    const clause = "The supplier credits the customer with 45 dollars for each full hour in which the service is not available to its users.";
+    const other = "Notices are sent by courier to the address that each party has given on the first page of this agreement.";
+    const line = (text: string, y: number) => ({ text, rect: { x: 72, y, width: text.length * EM, height: 11 } });
+    let n = 0;
+    const show = async (name: string, pages: Array<string | null>, scanned: boolean) => {
+      const laid = pages.map((text) => (text === null ? null : [line(other, 700), line(text, 660)]));
+      ocr.pages.clear();
+      pdf.pages = scanned ? [] : laid.map((l) => l ?? []);
+      if (scanned) laid.forEach((l, i) => l && ocr.pages.set(i + 1, l));
+      docCache.set({ path: PATH, name: "a.pdf", kind: "pdf", totalPages: pages.length, stamp: `s-${name}`, identity: `id-${name}`, pages: pages.map((t, i) => ({ page: i + 1, text: t ?? "", source: scanned ? ("ocr" as const) : ("native" as const) })) });
+      await Marks.loadMarks(PATH, `id-${name}`, `s-${name}`);
+      await locateMarks(PATH);
+    };
+    const after = async (pages: Array<string | null>, scanned = true) => {
+      n += 1;
+      await show(`from${n}`, [clause], false);
+      const m = Marks.addMark(PATH, { page: 1, text: clause, rects: [{ x: 72, y: 121, width: clause.length * EM, height: 11 }], stamp: `s-from${n}` })!;
+      await locateMarks(PATH);
+      await show(`to${n}`, pages, scanned);
+      return now(m.id).stamp === `s-to${n}` ? now(m.id).page : null;
+    };
+    const read = clause.replace("available", "availahle").replace("supplier", "suppller");
+    expect(read).not.toBe(clause);
+    expect(await after(["A cover page.", read])).toBe(2);
+    expect(await after(["A cover page.", read], false)).toBeNull(); // the file's own letters are what it says
+    expect(await after(["A cover page.", read, null])).toBeNull();
+    expect(await after([read, clause.replace("45", "46")])).toBeNull();
+    expect(await after([read.replace("is not", "is now")])).toBeNull();
     ocr.pages.clear();
   });
 

@@ -1,5 +1,6 @@
 import { useEffect, useId, useRef, useState } from "react";
 import { useI18n } from "../../i18n";
+import { onTakeTyped } from "../../lib/exit-flush";
 import { loadReaderNotes, MAX_READER_NOTES, saveReaderNotes } from "../../lib/reader-notes";
 import { TextArea } from "../ui/Field";
 
@@ -30,7 +31,7 @@ export function ReaderNotesRow({ onSaveError }: { onSaveError?: () => void } = {
    */
   const save = (text: string) => {
     const seq = ++saveSeq.current;
-    saveReaderNotes(text).catch(() => {
+    return saveReaderNotes(text).catch(() => {
       if (seq === saveSeq.current) pending.current ??= text;
       onSaveErrorRef.current?.();
     });
@@ -44,17 +45,22 @@ export function ReaderNotesRow({ onSaveError }: { onSaveError?: () => void } = {
     return () => {
       alive = false;
       window.clearTimeout(timer.current);
-      if (pending.current !== null) save(pending.current);
+      if (pending.current !== null) void save(pending.current);
     };
   }, []);
 
-  const flush = () => {
+  const flush = async () => {
     window.clearTimeout(timer.current);
     if (pending.current === null) return;
     const text = pending.current;
     pending.current = null;
-    save(text);
+    await save(text);
   };
+  const flushRef = useRef(flush);
+  useEffect(() => {
+    flushRef.current = flush;
+  });
+  useEffect(() => onTakeTyped(() => flushRef.current()), []);
 
   return (
     <div className="settings-notes">
@@ -78,9 +84,9 @@ export function ReaderNotesRow({ onSaveError }: { onSaveError?: () => void } = {
           setNotes(e.target.value);
           pending.current = e.target.value;
           window.clearTimeout(timer.current);
-          timer.current = window.setTimeout(flush, 600);
+          timer.current = window.setTimeout(() => void flush(), 600);
         }}
-        onBlur={flush}
+        onBlur={() => void flush()}
       />
     </div>
   );

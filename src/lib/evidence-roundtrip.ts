@@ -173,6 +173,7 @@ async function restore(path: string): Promise<number> {
       ...(color && color !== "yellow" ? { color } : {}),
     });
   }
+  const { joinedLines } = await import("./quote-rect");
   // The document may have changed while geometry was read.
   if (docCache.get(path)?.stamp !== doc.stamp) return 0;
   // What the record has already: my own marks, in a copy that went out and came back.
@@ -180,7 +181,7 @@ async function restore(path: string): Promise<number> {
   const known = new Set<string>();
   const missing = inputs.filter((m) => {
     const note = (m.note ?? "").trim();
-    const twin = mine.find((x) => !known.has(x.id) && x.page === m.page && x.note.trim() === note && sameSpot(x.rects, m.rects));
+    const twin = mine.find((x) => !known.has(x.id) && x.page === m.page && x.note.trim() === note && sameSpot(joinedLines(x.rects), joinedLines(m.rects)));
     if (twin) known.add(twin.id);
     return !twin;
   });

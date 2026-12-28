@@ -17,6 +17,7 @@
  */
 import { createAtomicStore } from "./atomic-store";
 import type { PdfRect } from "./types";
+import { takeTyped } from "./exit-flush";
 import { migrateStored, type Migration } from "./store-migrate";
 import { createDocumentStore } from "./document-store";
 import { createPathListeners, createStoreRuntime } from "./json-store";
@@ -222,6 +223,17 @@ export function placeMarks(
     if (m.page <= totalPages) return m;
     const at = { page: m.page, rects: m.rects, stamp: m.stamp, ...(m.identity ? { identity: m.identity } : {}) };
     return { ...m, page: totalPages, places: [...(m.places ?? []), at] };
+  });
+}
+
+/** Marks drawn beside their words in this version, on them (56.0). What was kept of the page goes: it is not what is read there now. */
+export function redrawMarks(path: string, stamp: string, rects: ReadonlyMap<string, PdfRect[]>): void {
+  if (rects.size === 0 || marks.cached(path) === null) return;
+  change(path, (m) => {
+    const to = m.stamp === stamp ? rects.get(m.id) : undefined;
+    if (!to) return m;
+    const { around: _around, ...rest } = m;
+    return { ...rest, rects: to };
   });
 }
 
@@ -502,6 +514,22 @@ export function addMarks(path: string, inputs: readonly NewMark[], notes: Readon
   return added;
 }
 
+/**
+ * A mark whose words were not found in this version, put by the reader on the words they say it is about (56.0), in
+ * one undoable step; past the first page they are on, marks of their own. False when it is not lost, or not there.
+ */
+export function putMarkBack(path: string, id: string, inputs: readonly NewMark[]): boolean {
+  const existing = getMarks(path);
+  const mark = existing.find((m) => m.id === id);
+  const [first, ...rest] = inputs.filter((input) => input.rects.length > 0);
+  if (!mark || !first || !first.stamp || !mark.stamp || mark.stamp === first.stamp) return false;
+  recordUndoSnapshot(path, existing);
+  const { kind: _kind, ...back } = moved(mark, first, first.stamp, openIdentity.get(path));
+  const more = rest.slice(0, Math.max(0, MAX_MARKS_PER_DOC - existing.length)).map((input) => newMark(path, input));
+  mutate(path, [...existing.map((m) => (m.id === id ? { ...back, text: first.text.slice(0, MAX_MARK_TEXT) } : m)), ...more]);
+  return true;
+}
+
 function newMark(path: string, input: NewMark): Mark {
   return {
     id: crypto.randomUUID(),
@@ -700,6 +728,7 @@ export function forgetMarks(path: string): void {
 // own work. The unload handler cannot await, which is why the debounce is short.
 if (typeof window !== "undefined") {
   const flushOnExit = () => {
+    void takeTyped();
     void flushMarkStore();
   };
   window.addEventListener("beforeunload", flushOnExit);

@@ -90,3 +90,61 @@ describe("a selected mark's note (v32; opened on select since v34)", () => {
     expect(store.setMarkNote).toHaveBeenLastCalledWith("/doc.pdf", "m1", "");
   });
 });
+
+describe("a note is saved while it is typed (56.0)", () => {
+  const type = (value: string) => {
+    const input = document.querySelector<HTMLTextAreaElement>(".gutter-mark-input")!;
+    fireEvent.change(input, { target: { value } });
+    return input;
+  };
+  afterEach(() => vi.useRealTimers());
+
+  it("a second after the typing stops, once", () => {
+    vi.useFakeTimers();
+    openFreshMark();
+    type("my");
+    vi.advanceTimersByTime(900);
+    type("my thought");
+    vi.advanceTimersByTime(900);
+    expect(store.setMarkNote).not.toHaveBeenCalled();
+    vi.advanceTimersByTime(200);
+    expect(store.setMarkNote.mock.calls).toEqual([["/doc.pdf", "m1", "my thought"]]);
+  });
+
+  it("not in the middle of a word being composed", () => {
+    vi.useFakeTimers();
+    openFreshMark();
+    const input = type("");
+    fireEvent.compositionStart(input);
+    type("zhong");
+    vi.advanceTimersByTime(5_000);
+    expect(store.setMarkNote).not.toHaveBeenCalled();
+    type("中");
+    fireEvent.compositionEnd(input);
+    vi.advanceTimersByTime(1_100);
+    expect(store.setMarkNote.mock.calls).toEqual([["/doc.pdf", "m1", "中"]]);
+  });
+
+  it("before the app goes away, and not once the card is closed", async () => {
+    const { takeTyped } = await import("../../lib/exit-flush");
+    const { view } = openFreshMark();
+    type("my important thought");
+    void takeTyped();
+    expect(store.setMarkNote.mock.calls).toEqual([["/doc.pdf", "m1", "my important thought"]]);
+    view.unmount();
+    store.setMarkNote.mockReset();
+    void takeTyped();
+    expect(store.setMarkNote).not.toHaveBeenCalled();
+  });
+
+  it("on its own mark when another is opened", () => {
+    const { view } = openFreshMark();
+    type("about the first");
+    store.marks = [...store.marks, { ...store.marks[0]!, id: "m2", note: "second" }];
+    view.rerender(
+      <PageGutter path="/doc.pdf" page={2} box={{ top: 24, left: "0px", height: 792, width: 24 }} revision={2} column={false} citations={null} totalPages={3} selectedMarkId="m2" onSelectMark={() => {}} onCloseMark={() => {}} />,
+    );
+    expect(store.setMarkNote.mock.calls).toEqual([["/doc.pdf", "m1", "about the first"]]);
+    expect(document.querySelector<HTMLTextAreaElement>(".gutter-mark-input")!.value).toBe("second");
+  });
+});
