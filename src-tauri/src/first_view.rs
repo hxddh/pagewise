@@ -842,7 +842,9 @@ mod tests {
         };
         // At the start, nothing above; in the middle, as far as was drawn; at the end, nothing below.
         assert_eq!(round(1, None), ((0.0, 600.0), vec![1, 2]));
-        assert_eq!(round(2, Some(0.5)), ((600.0, 600.0), vec![1, 2, 3]));
+        assert_eq!(round(2, Some(0.4)), ((600.0, 600.0), vec![1, 2, 3]));
+        // The foot of page 1 is 612 above the view: further than can be scrolled to, and not drawn.
+        assert_eq!(round(2, Some(0.5)), ((600.0, 600.0), vec![2, 3]));
         assert_eq!(round(3, Some(0.9)), ((600.0, 0.0), vec![2, 3]));
         // A little way down the first page: back to the space above it, and no further.
         assert_eq!(round(1, Some(0.1)).0, (135.0, 600.0));
