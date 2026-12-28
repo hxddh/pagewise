@@ -13,7 +13,8 @@ import { CURRENCY_DIMS, HEDGE_RE, LOSS_RE, currenciesNamed, type Dimension } fro
 import { movementOf, profitOrLoss, statementAround } from "./movement";
 import { prepareText, quantities, type Quantity } from "./read";
 
-const same = (a: number, b: number) => Math.abs(a - b) <= 1e-9 * Math.max(1, Math.abs(a), Math.abs(b));
+/** Equal but for what arithmetic adds. By their own size (56.0): 0.1 ns and 1 ns are both next to nothing in seconds. */
+const same = (a: number, b: number) => Math.abs(a - b) <= 1e-9 * Math.max(1e-6, Math.abs(a), Math.abs(b));
 
 /** A bare four-digit calendar year as written (`2024`), not `2,024` nor `2024.0`. */
 export const isBareYear = (c: Quantity) =>

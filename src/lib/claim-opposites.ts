@@ -179,13 +179,19 @@ function otherRank(claim: string, passage: string): string | null {
   if (theirs.length === 0) return null;
   for (const a of comparisons(claim)) {
     const meets = (x: readonly string[], y: readonly string[]) => x.some((w) => y.includes(w) && !LOOSE.has(w));
+    // One thing by one name: "monthly fee" and "setup fee" share a word, and are two things.
+    const is = (x: readonly string[], y: readonly string[]) =>
+      x.some((w, i) => {
+        const [p, q] = [x[i - 1], y[y.indexOf(w) - 1]];
+        return y.includes(w) && !LOOSE.has(w) && (!p || !q || y.includes(p) || x.includes(q));
+      });
     const read = theirs.flatMap((b) => {
       if (b.key !== a.key) return [];
       const [x, y] = [a.measure.at(-1), b.measure.at(-1)];
       if ((x && ![...b.left, ...b.measure].includes(x)) || (y && ![...a.left, ...a.measure].includes(y))) return [];
-      if (a.right.length === 0 || b.right.length === 0) return !across && meets(a.left, b.left) && !meets(a.left, b.right) && !meets(b.left, a.right) ? [{ b, dir: b.dir }] : [];
-      if (meets(a.left, b.left) && meets(a.right, b.right) && !meets(a.left, b.right)) return [{ b, dir: b.dir }];
-      return meets(a.left, b.right) && meets(a.right, b.left) && !meets(a.left, b.left) ? [{ b, dir: -b.dir as 1 | -1 }] : [];
+      if (a.right.length === 0 || b.right.length === 0) return !across && is(a.left, b.left) && !meets(a.left, b.right) && !meets(b.left, a.right) ? [{ b, dir: b.dir }] : [];
+      if (is(a.left, b.left) && is(a.right, b.right) && !meets(a.left, b.right)) return [{ b, dir: b.dir }];
+      return is(a.left, b.right) && is(a.right, b.left) && !meets(a.left, b.left) ? [{ b, dir: -b.dir as 1 | -1 }] : [];
     });
     // "On KV …; on MIX …": the sentence that has the rest of the claim's words too.
     const rest = [...new Set(named(a.sentence))].filter((w) => !a.left.includes(w) && !a.right.includes(w) && !named(a.word).includes(w));
@@ -286,11 +292,23 @@ function otherFirst(claim: string, passage: string): string | null {
 function otherMiddle(claim: string, passage: string): string | null {
   const MIDDLE = /\bmedian\b|\bp50\b|中位/i;
   const MEAN = /(?<!\bwe\s)(?<!\bthey\s)\bmean\b(?!\s+(?:that|the|a|to)\b)|\baverage[sd]?\b|平均|均值/i;
+  // What each is the middle or the mean of: "median latency", "the cost averages".
+  const of = (text: string, re: RegExp) => {
+    const m = re.exec(text)!;
+    const rest = WAYS.flat().reduce((t, way) => t.replace(way, ","), text.slice(m.index + m[0].length).replace(/^[值数]/, ""));
+    const [head, tail] = [text.slice(0, m.index), rest.split(/\b(?:is|are|was|were|be|been|has|had|of\s+\d|at|by|in|on|for|from|to)\b|[\d,，]|[为是达由从降升]/i)[0]!];
+    return named(named(tail).length > 0 ? tail : head).filter((w) => !LOOSE.has(w));
+  };
+  const figures = quantities(claim);
   for (const [mine, theirs] of [[MIDDLE, MEAN], [MEAN, MIDDLE]] as const) {
     const said = mine.exec(claim)?.[0];
     if (!said || theirs.test(claim) || mine.test(passage)) continue;
-    const figures = claim.match(/\d[\d.,]*/g) ?? [];
-    const clause = passage.split(SENTENCE).find((c) => theirs.test(c) && (figures.length > 0 ? figures.some((n) => new RegExp(`(?<![\\d.])${n.replace(/[.,]$/, "").replace(/\./g, "\\.")}(?![\\d]|\\.\\d)`).test(c)) : named(claim).filter((w) => !LOOSE.has(w) && named(c).includes(w)).length >= 2));
+    const thing = of(claim, mine);
+    const alike = (c: string) => {
+      const other = of(c, theirs);
+      return CJK.test(claim) !== CJK.test(c) || thing.length === 0 || other.length === 0 || share(thing, new Set(other)) === 1 || share(other, new Set(thing)) === 1;
+    };
+    const clause = passage.split(SENTENCE).find((c) => theirs.test(c) && alike(c) && (figures.length > 0 ? figures.some((q) => statedIn(q, quantities(c))) : named(claim).filter((w) => !LOOSE.has(w) && named(c).includes(w)).length >= 2));
     if (clause) return `${said} (${theirs.exec(clause)![0]})`;
   }
   return null;
@@ -387,10 +405,11 @@ function otherTimes(claim: string, passage: string): string | null {
 const SPAN = /(?<![一二三四\d])(年度|季度|月度)([一-鿿]{2})|同一(?:个)?(年度|季度|月|日)(?=[一-鿿]{2})/g;
 /** 月度开机率 where the passage sets 年度开机率. */
 function otherSpan(claim: string, passage: string): string | null {
-  const spans = (text: string) => [...text.matchAll(SPAN)].map((m) => ({ span: (m[1] ?? m[3])!, of: m[2] ?? "同一", word: m[0] }));
+  const spans = (text: string) => [...text.matchAll(SPAN)].map((m) => ({ span: (m[1] ?? m[3])!, of: m[2] ?? "同一", word: m[0], figures: quantities(text.slice(m.index).split(SENTENCE)[0]!) }));
   const theirs = spans(passage);
   for (const a of spans(claim)) {
-    const same = theirs.filter((b) => b.of === a.of);
+    // 季度考核占40% beside 年度考核占60%: each has its own.
+    const same = theirs.filter((b) => b.of === a.of && (a.figures.length === 0 || b.figures.length === 0 || a.figures.some((q) => statedIn(q, b.figures))));
     if (same.length > 0 && same.every((b) => b.span !== a.span) && !passage.includes(a.word)) return `${a.word} (${same[0]!.word})`;
   }
   return null;
