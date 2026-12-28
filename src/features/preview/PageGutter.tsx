@@ -1,4 +1,4 @@
-import { Fragment, memo, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { Fragment, memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { useI18n } from "../../i18n";
 import { useOptionalToast } from "../../hooks/useToast";
 import type { AnswerNote, PageCitation } from "../../lib/page-citations";
@@ -19,6 +19,7 @@ import { markdownToPlainText } from "../../lib/markdown-text";
 import { findingHandle, getFindings } from "../../lib/finding-store";
 import { placeFinding } from "../../lib/finding-anchors";
 import { cachedCitationCheck, checkCitation } from "../../lib/citation-check";
+import { onTakeTyped } from "../../lib/exit-flush";
 import { setHoveredHighlight } from "../../lib/hover-highlight";
 import { getPageGeometry, type PageGeometry } from "../../lib/pdf";
 import { citationLabel } from "../../lib/remark-citations";
@@ -148,6 +149,9 @@ function selectedMarkAsOf(
   return found && found.page === page ? found : null;
 }
 
+/** Typing has stopped: its words are saved. */
+const NOTE_SAVE_MS = 1_000;
+
 function MarkNotePopoverBody({
   path,
   mark,
@@ -172,16 +176,36 @@ function MarkNotePopoverBody({
     latest.current = note;
   });
 
+  /** The note as the store has it, as far as this card knows. */
+  const kept = useRef(mark.note);
+  const timer = useRef<number | undefined>(undefined);
+  const composing = useRef(false);
+  const save = useCallback(() => {
+    window.clearTimeout(timer.current);
+    kept.current = latest.current;
+    setMarkNote(path, mark.id, latest.current);
+  }, [path, mark.id]);
+  // Its words were saved only when the card was left: closing the window lost them (56.0).
+  const saveSoon = () => {
+    window.clearTimeout(timer.current);
+    if (!composing.current) timer.current = window.setTimeout(save, NOTE_SAVE_MS);
+  };
+
+  // Changed elsewhere, by Undo: shown, unless there is more typed here since.
   useEffect(() => {
-    setNote(mark.note);
-  }, [mark.id, mark.note]);
+    if (mark.note === kept.current) return;
+    const untouched = latest.current === kept.current;
+    kept.current = mark.note;
+    if (untouched) setNote(mark.note);
+  }, [mark.note]);
 
   useEffect(() => {
-    const id = mark.id;
+    const stop = onTakeTyped(save);
     return () => {
-      setMarkNote(path, id, latest.current);
+      stop();
+      save();
     };
-  }, [path, mark.id]);
+  }, [save]);
 
   useEffect(() => {
     requestAnimationFrame(() => textareaRef.current?.focus());
@@ -222,13 +246,25 @@ function MarkNotePopoverBody({
           value={note}
           maxLength={MAX_NOTE_TEXT}
           placeholder={t("marks.notePlaceholder")}
-          onChange={(e) => setNote(e.target.value)}
-          onBlur={() => setMarkNote(path, mark.id, latest.current)}
+          onChange={(e) => {
+            setNote(e.target.value);
+            saveSoon();
+          }}
+          // Half a word being composed waits for the rest of it.
+          onCompositionStart={() => {
+            composing.current = true;
+            window.clearTimeout(timer.current);
+          }}
+          onCompositionEnd={() => {
+            composing.current = false;
+            saveSoon();
+          }}
+          onBlur={save}
           onKeyDown={(e) => {
             if (e.nativeEvent.isComposing || e.keyCode === 229) return;
             if (e.key === "Escape") {
               e.stopPropagation();
-              setMarkNote(path, mark.id, latest.current);
+              save();
               onClose();
             }
           }}
@@ -239,7 +275,7 @@ function MarkNotePopoverBody({
           <ListRow
             label={t("gutter.followUp")}
             onClick={() => {
-              setMarkNote(path, mark.id, latest.current);
+              save();
               onClose();
               onFollowUp(t("gutter.followUpMark", { page: mark.page, text: seedExcerpt(mark.text || mark.note) }));
             }}
@@ -249,11 +285,12 @@ function MarkNotePopoverBody({
           className="danger"
           label={t("marks.delete")}
           onClick={() => {
+            save();
             removeMark(path, mark.id);
             toast?.showToast(t("toast.markDeleted"), "default", {
               label: t("toast.undoAction"),
               onClick: () => {
-                restoreMark(path, mark);
+                restoreMark(path, { ...mark, note: kept.current });
               },
             });
             onClose();
@@ -464,6 +501,8 @@ export const PageGutter = memo(function PageGutter({
       role="dialog"
     >
       <MarkNotePopoverBody
+        // A card for each mark: what is typed for one is never another's.
+        key={`${path}\n${selectedMark.id}`}
         path={path}
         mark={selectedMark}
         currentStamp={currentStamp}

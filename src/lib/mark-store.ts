@@ -17,6 +17,7 @@
  */
 import { createAtomicStore } from "./atomic-store";
 import type { PdfRect } from "./types";
+import { takeTyped } from "./exit-flush";
 import { migrateStored, type Migration } from "./store-migrate";
 import { createDocumentStore } from "./document-store";
 import { createPathListeners, createStoreRuntime } from "./json-store";
@@ -700,6 +701,7 @@ export function forgetMarks(path: string): void {
 // own work. The unload handler cannot await, which is why the debounce is short.
 if (typeof window !== "undefined") {
   const flushOnExit = () => {
+    void takeTyped();
     void flushMarkStore();
   };
   window.addEventListener("beforeunload", flushOnExit);
