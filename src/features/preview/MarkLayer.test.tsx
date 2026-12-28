@@ -28,8 +28,11 @@ const marks = [
   },
 ];
 
+/** One made before 56.0 on a justified line: a box a word. */
+const broken = [{ ...marks[0]!, id: "m2", page: 2, rects: [60, 100, 140].map((x) => ({ x, y: 40, width: 32, height: 20 })) }];
+
 vi.mock("../../lib/pdf", () => ({ getPageGeometry: async () => upright }));
-vi.mock("../../lib/mark-store", () => ({ marksOnPage: () => marks }));
+vi.mock("../../lib/mark-store", () => ({ marksOnPage: (_path: string, page: number) => (page === 2 ? broken : marks) }));
 vi.mock("../../i18n", () => ({ useI18n: () => ({ t: (k: string) => k }) }));
 
 const { MarkLayer } = await import("./MarkLayer");
@@ -68,6 +71,14 @@ describe("MarkLayer", () => {
     expect(pct(box.style.height)).toBeCloseTo(2.5, 6);
     expect(pct(box.style.left)).toBeCloseTo(10, 6);
     expect(pct(box.style.width)).toBeCloseTo(20, 6);
+  });
+
+  it("draws one line for the words of a line, though the mark keeps a box for each (56.0)", async () => {
+    const { container } = render(<MarkLayer path="/doc.pdf" page={2} revision={0} selectedId={null} onSelect={() => {}} />);
+    await waitFor(() => expect(container.querySelector(".pdf-mark")).not.toBeNull());
+    const boxes = [...container.querySelectorAll<HTMLElement>(".pdf-mark")];
+    expect(boxes.map((b) => Math.round(Number.parseFloat(b.style.width) * 6))).toEqual([112]);
+    expect(broken[0]!.rects).toHaveLength(3);
   });
 
   it("draws a mark whose words this version does not have as an empty outline that still says them (55.0)", async () => {

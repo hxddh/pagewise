@@ -218,6 +218,18 @@ describe("marks in a new version of the file", () => {
     }
   });
 
+  it("with a box for each space of a justified line, know their page again (56.0)", async () => {
+    const words = ["The", "deposit", "is", "returned", "when", "the", "lease", "ends", "and", "the", "keys", "are", "handed", "back", "to", "the", "landlord", "in", "person."];
+    const runs = words.map((text, i) => ({ text, rect: { x: 72 + (i % 7) * 60, y: 700 - Math.floor(i / 7) * 14, width: 52, height: 11 } }));
+    pdf.pages = [runs];
+    docCache.set({ path: PATH, name: "a.pdf", kind: "pdf", totalPages: 1, stamp: "s-j", identity: "id-j", pages: [{ page: 1, text: "", source: "native" }] });
+    await Marks.loadMarks(PATH, "id-j", "s-j");
+    const boxes = runs.slice(0, 7).flatMap(({ rect: r }) => [{ x: r.x, y: 81, width: 52, height: 11 }, { x: r.x + 52, y: 81, width: 8, height: 11 }]);
+    const m = Marks.addMark(PATH, { page: 1, text: words.slice(0, 7).join(" "), rects: boxes, stamp: "s-j" })!;
+    await locateMarks(PATH);
+    expect(now(m.id).around?.page).toBeTruthy();
+  });
+
   it("of two parties signing side by side, never pass from one to the other (56.0)", async () => {
     const run = (text: string, x: number, y: number) => ({ text, rect: { x, y, width: text.length * EM, height: 11 } });
     const cells = [["Seller: Harbour Supply Ltd", "Buyer: Northfield Medical Devices Ltd"], ["Authorised by: ______", "Authorised by: ______"]];

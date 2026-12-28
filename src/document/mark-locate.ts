@@ -19,7 +19,7 @@ import { cachedOcrPage } from "../lib/ocr/ocr-service";
 import { figureRuns } from "../lib/ocr/figure-text";
 import { getPageGeometry, pageTextItems } from "../lib/pdf";
 import { chainedRanges, foldedText, foldWords, quoteWeight, rangesAt, unionRect, type RunRange } from "../lib/quote-locate";
-import { subRectForSlice } from "../lib/quote-rect";
+import { joinedLines, subRectForSlice } from "../lib/quote-rect";
 import type { LoadedDocument, PdfRect, TextItemRect } from "../lib/types";
 
 /** Folded characters kept on each side of a mark's words. */
@@ -481,7 +481,8 @@ class Search {
     const items = await this.items(mark.page);
     const own = items.slice(0, items.length - figureRuns(this.path, mark.page).length);
     const [left, , , top] = (await getPageGeometry(this.path, mark.page)).view;
-    return mark.rects.every((m) => {
+    // Line by line: a space between two words is on nothing of its own (56.0).
+    return joinedLines(mark.rects).every((m) => {
       const over = own.reduce((sum, { rect: r }) => {
         const apart = Math.abs(m.y + m.height / 2 - (top - r.y - r.height / 2));
         return apart > Math.max(m.height, r.height) / 2 ? sum : sum + Math.max(0, Math.min(m.x + m.width, r.x - left + r.width) - Math.max(m.x, r.x - left));

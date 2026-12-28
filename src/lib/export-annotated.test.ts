@@ -86,6 +86,12 @@ describe("markAnnotations", () => {
     ...extra,
   });
 
+  it("write a line of justified words as one highlight (56.0)", () => {
+    const words = [60, 95, 133].map((x) => ({ x, y: 100, width: 30, height: 10 }));
+    const [out] = markAnnotations([mark("j", { rects: [...words, { x: 60, y: 114, width: 40, height: 10 }] })], "now", labels);
+    expect(out!.rects).toEqual([{ x: 60, y: 100, width: 103, height: 10 }, { x: 60, y: 114, width: 40, height: 10 }]);
+  });
+
   it("outlines regions, highlights words, and carries the note", () => {
     const out = markAnnotations([mark("t", { note: "check this" }), mark("r", { kind: "region" })], "now", labels);
     expect(out.map((a) => [a.id, a.kind, a.frame, a.contents])).toEqual([

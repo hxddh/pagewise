@@ -21,7 +21,7 @@ import { docCache } from "./doc-cache";
 import { FINDING_RGB, MARK_RGB } from "./evidence-colors";
 import { PAGEWISE_AUTHOR } from "./pdf-annotations";
 import { placeFinding, type FindingAnchor, type FindingPlacement } from "./finding-anchors";
-import { quotedParts } from "./quote-rect";
+import { joinedLines, quotedParts } from "./quote-rect";
 import type { Finding } from "./finding-store";
 import type { Trust } from "./finding-trust";
 import type { Mark } from "./mark-store";
@@ -117,7 +117,7 @@ export function markAnnotations(marks: readonly Mark[], stamp: string, labels: A
       kind: m.kind === "region" ? ("square" as const) : ("highlight" as const),
       id: `m-${m.id}`,
       page: m.page,
-      rects: m.rects,
+      rects: joinedLines(m.rects),
       frame: "view" as const,
       contents: m.note,
       // pdf.js exposes neither /NM nor /Subj, only /T: the author is how a reopened export knows its own (v32).
