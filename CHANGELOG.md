@@ -4,6 +4,46 @@ All notable changes to PageWise are documented here. Version numbers follow [Sem
 
 Each round of work takes a new major number: v23 is 23.0.0. The v22 round was the exception — it shipped as 21.1.0–21.1.2 — so there is no 22.0.0 (`docs/RELEASE.md`, "When to release").
 
+## [56.0.0] - 2026-12-28
+
+The v56 round: nothing you type is lost, "Verified" can be relied on more, highlights lie on their words, and reading is steadier in the hand.
+
+### Nothing lost
+- **A note is saved while you type it, and when you close the window.** One still being written was lost if you closed the window or quit.
+- **A mark that lost its place can be put back.** Open it, select its words on the page and press Keep: it moves there with its note and colour.
+- Far fewer marks lose their place when a document is saved again, above all in papers with two columns. On a scanned page, a long mark can survive a letter read wrongly.
+
+### Answers you can check
+- **A correction no longer takes a right answer away.** When the assistant was asked to put a quotation right and sent only the citation, or a sentence about something else, the right statement was replaced and the answer said it had been corrected.
+- **The second check reads the answer you see.** A sentence whose page number had been put right, or that had been corrected, was not checked again and could say "Verified" though it was wrong.
+- More everyday contradictions are caught, such as "raises" for "lowers" or milliseconds for microseconds. Fair rounding, such as "about 7%" for 7.4%, is accepted.
+- True quotations are found in papers whose columns stand close together. A quarter of them were reported missing.
+- A quotation written with 36 is found where the page says 三十六.
+- Doubts are explained in plain words, and the numbers of a list no longer count as sentences that were not checked.
+
+### Assistant
+- **An answer says what it marked in the document, with Undo.**
+- Reviewing a long document keeps more of its pages in front of the assistant, and it stops reading when nothing more fits.
+- A server on your own computer that drops in the middle of an answer says the connection was lost.
+
+### Reading
+- **Zooming, or opening a panel, moves the page and its picture together.** For up to half a second the words were cut off and links were underlined in the wrong place.
+- **The page arrows stay under the pointer**, however long the section's name is.
+- **A long answer keeps its beginning on screen while it is written.** An answer over the page shows more of itself, and a line where there is more.
+- Zoom, page keys and Escape work while you are in the ask box.
+- A note card no longer covers the words it is about.
+- Very long pages, such as a web page saved as one, are sharp at any zoom.
+- Highlights and citations lie on the words of web pages saved as PDF. They were drawn under them.
+- A highlight on a justified line is one line, also in the exported PDF, not a piece for each word.
+- Search gives the true number of matches. It stopped at 200.
+- Copying across two pages keeps their words apart, and Keep stores whole words.
+- The two-page view opens whole when one page is larger than the others.
+- The arrow beside the file name opens a small menu of recent documents, not a drawer as tall as the window.
+- Shortcuts are written the way your system writes them, and many small things are tidier: headings in answers, the count and the warning in the Record, the ask box beside an open sidebar.
+
+### On a Mac
+- The first page can be scrolled as soon as it shows, before the rest of the window is ready.
+
 ## [55.0.0] - 2026-12-27
 
 The v55 round: marks, sections and citations are exactly where they belong, the assistant knows what you selected, and long conversations and colour scans open at once.
