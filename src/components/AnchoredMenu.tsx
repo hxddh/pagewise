@@ -1,5 +1,6 @@
 import { Popover } from "radix-ui";
-import { useCallback, useRef, type ReactNode, type RefObject } from "react";
+import { useCallback, useEffect, useRef, useState, type ReactNode, type RefObject } from "react";
+import { around, CARD_EDGE, CARD_GAP, clearSpot, type ClearSpot } from "../lib/clear-spot";
 
 interface AnchoredMenuProps {
   open: boolean;
@@ -14,6 +15,28 @@ interface AnchoredMenuProps {
    * read-only stats panel that must still close on Escape).
    */
   role?: "menu" | "listbox" | "dialog";
+  /** What the card is about, on screen: it does not lie over it while there is a clear place (56.0). Memoized. */
+  keepClear?: () => readonly DOMRect[];
+}
+
+/** What is about to be drawn is waited for this long: a mark just made is placed a moment after its card opens. */
+const CLEAR_TRIES = 12;
+
+/** The place `clearSpot` chose, as something to anchor to: it follows the words as the page scrolls. */
+function anchorAt(spot: ClearSpot, words: () => readonly DOMRect[]) {
+  const last = { rect: new DOMRect() };
+  return {
+    getBoundingClientRect: () => {
+      const now = words();
+      if (now.length === 0) return last.rect;
+      const { left, top, right, bottom } = around(now);
+      last.rect =
+        spot.side === "top" || spot.side === "bottom"
+          ? new DOMRect(spot.along, top, 0, bottom - top)
+          : new DOMRect(left, top, right - left, 0);
+      return last.rect;
+    },
+  };
 }
 
 /**
@@ -36,8 +59,11 @@ export function AnchoredMenu({
   className = "anchored-popover",
   align = "end",
   role = "menu",
+  keepClear,
 }: AnchoredMenuProps) {
   const menuRef = useRef<HTMLDivElement>(null);
+  const [spot, setSpot] = useState<ClearSpot | null>(null);
+  const spotRef = useRef<{ getBoundingClientRect: () => DOMRect } | null>(null);
   const restoreFocusRef = useRef<HTMLElement | null>(null);
 
   const getItems = useCallback((): HTMLElement[] => {
@@ -52,6 +78,27 @@ export function AnchoredMenu({
       return !from?.closest("details:not([open])");
     });
   }, []);
+
+  // In a frame of its own: after the page has scrolled to what the card is about, and before the card has faded in.
+  useEffect(() => {
+    if (!open || !keepClear) return;
+    let tries = 0;
+    let frame = requestAnimationFrame(function look() {
+      const words = keepClear();
+      const card = menuRef.current;
+      const from = anchorRef.current?.getBoundingClientRect();
+      if ((words.length === 0 || !card || !from) && (tries += 1) < CLEAR_TRIES) {
+        frame = requestAnimationFrame(look);
+        return;
+      }
+      if (!card || !from) return;
+      const size = { width: card.offsetWidth, height: card.offsetHeight };
+      const next = clearSpot(from, size, { width: window.innerWidth, height: window.innerHeight }, words);
+      spotRef.current = next && anchorAt(next, keepClear);
+      setSpot(next);
+    });
+    return () => cancelAnimationFrame(frame);
+  }, [open, keepClear, anchorRef]);
 
   const onKeyDown = useCallback(
     (e: React.KeyboardEvent) => {
@@ -103,17 +150,17 @@ export function AnchoredMenu({
       }}
     >
       {/* The trigger is the caller's own button, so the anchor is virtual. */}
-      <Popover.Anchor virtualRef={anchorRef} />
+      <Popover.Anchor virtualRef={spot ? spotRef : anchorRef} />
       <Popover.Portal>
         <Popover.Content
           ref={menuRef}
           className={className}
           role={role}
           tabIndex={-1}
-          side="bottom"
-          align={align}
-          sideOffset={4}
-          collisionPadding={8}
+          side={spot?.side ?? "bottom"}
+          align={spot ? "start" : align}
+          sideOffset={CARD_GAP}
+          collisionPadding={CARD_EDGE}
           style={{ zIndex: "var(--z-menu)" }}
           onKeyDown={onKeyDown}
           onOpenAutoFocus={(event) => {

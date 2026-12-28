@@ -1,4 +1,4 @@
-import { memo, useEffect, useEffectEvent, useRef, useState } from "react";
+import { memo, useEffect, useEffectEvent, useLayoutEffect, useRef, useState } from "react";
 import { useI18n } from "../../i18n";
 import {
   buildScaleKey,
@@ -21,6 +21,8 @@ import { hasNativeTextSpans, populateOcrTextLayer } from "../../lib/ocr/ocr-text
 import type { LoadedDocument, PreviewQuality } from "../../lib/types";
 import { noteFirstLayout, notePageShown } from "../../lib/first-view";
 import { notePageDrawn } from "../../lib/invoke-cmd";
+import { isBlurredByCap } from "../../lib/canvas-cap";
+import { SharpArea } from "./SharpArea";
 import { clickMarkUnder } from "./word-drag";
 
 /**
@@ -293,7 +295,8 @@ export const PageSlot = memo(function PageSlot({
     };
   }, [wantTextLayer, path, stamp, page, ocrEpoch, ocrRead]);
 
-  useEffect(() => {
+  // Before the frame is drawn (56.0): the words move with the page, not a frame after it.
+  useLayoutEffect(() => {
     fitTextLayer();
   }, [scale, width, height]);
 
@@ -316,8 +319,11 @@ export const PageSlot = memo(function PageSlot({
       >
         <canvas
           ref={canvasRef}
-          className={pinching ? "preview-canvas preview-canvas-pinching" : "preview-canvas"}
+          className="preview-canvas"
         />
+        {drawn && isVisible && isBlurredByCap(width, height) && (
+          <SharpArea path={path} page={page} scale={scale} width={width} height={height} quality={effective} epoch={paintEpoch} />
+        )}
         <div
           ref={textLayerRef}
           className={`pdf-text-layer${textLayerActive ? " pdf-text-layer-active" : ""}`}

@@ -1,3 +1,4 @@
+import { cappedOutputScale, MAX_AREA_PIXELS, type PageArea } from "./canvas-cap";
 import type { PDFPageProxy, RenderTask } from "pdfjs-dist/legacy/build/pdf.mjs";
 import { convertFileSrc, invoke } from "@tauri-apps/api/core";
 import { docCache } from "./doc-cache";
@@ -33,16 +34,6 @@ const MAX_CACHE_BYTES = 128 * 1024 * 1024;
  * and not kept at all when it would not: see `cacheableRaster`.
  */
 export const MAX_CACHED_BITMAP_BYTES = MAX_CACHE_BYTES / 4;
-/**
- * The most pixels one page canvas holds, and the longest side it may have (v47
- * review §2.9). Past these the page is drawn at a lower output scale and the CSS
- * size stretches it: 400% × DPR 2 on a Letter page asked for 6120×7920 (185 MB
- * per canvas, twice with the staging copy), and an A0 page at 400% for a canvas
- * WebKit refuses outright ("Canvas not supported"). 16 Mpx is pdf.js's own
- * `maxCanvasPixels` on mobile and half its desktop default.
- */
-export const MAX_CANVAS_PIXELS = 16 * 1024 * 1024;
-export const MAX_CANVAS_SIDE = 16_384;
 const RASTER_TEXT_THRESHOLD = 48;
 const WIDTH_QUANTUM = 32;
 const MAX_OUTPUT_SCALE = 2.5;
@@ -1134,23 +1125,6 @@ async function renderWithFallback(
   }
 }
 
-/**
- * The output scale a page of `cssWidth` × `cssHeight` CSS px is painted at:
- * `outputScale`, lowered until the canvas fits {@link MAX_CANVAS_PIXELS} and
- * {@link MAX_CANVAS_SIDE} (v47 review §2.9). The page keeps its CSS size; past
- * the cap the browser stretches a canvas with fewer pixels to fill it.
- */
-export function cappedOutputScale(cssWidth: number, cssHeight: number, outputScale: number): number {
-  const w = Math.max(1, cssWidth);
-  const h = Math.max(1, cssHeight);
-  let s = outputScale;
-  // A hair under the cap, so rounding a side up cannot carry the canvas over it.
-  const budget = MAX_CANVAS_PIXELS * 0.999;
-  if (w * h * s * s > budget) s = Math.sqrt(budget / (w * h));
-  s = Math.min(s, (MAX_CANVAS_SIDE - 1) / w, (MAX_CANVAS_SIDE - 1) / h);
-  return s;
-}
-
 async function paintPage(
   page: PDFPageProxy,
   scale: number,
@@ -1440,6 +1414,59 @@ export async function renderPageToCanvas(
   }, path);
 
   return result;
+}
+
+/**
+ * Draw one piece of a page at the screen's own resolution (56.0): over a page whose whole canvas would pass the size
+ * cap, where the reader looks. `size` is the page's on screen, which the piece is fitted to, so its words lie on the
+ * page's own. False when it was cancelled.
+ */
+export async function renderPageArea(
+  path: string,
+  pageNumber: number,
+  canvas: HTMLCanvasElement,
+  scale: number,
+  size: { width: number; height: number },
+  area: PageArea,
+  quality: PreviewQuality,
+  signal: AbortSignal,
+): Promise<boolean> {
+  let drawn = false;
+  await enqueueRender("high", async () => {
+    if (signal.aborted) return;
+    const epoch = getPathEpoch(path);
+    const page = await (await getPdfDocument(path)).getPage(pageNumber);
+    const stale = () => signal.aborted || getPathEpoch(path) !== epoch;
+    if (stale()) return;
+    const output = cappedOutputScale(area.width, area.height, getOutputScale(quality), MAX_AREA_PIXELS);
+    canvas.width = Math.max(1, Math.round(area.width * output));
+    canvas.height = Math.max(1, Math.round(area.height * output));
+    const ctx = canvas.getContext("2d", { alpha: false });
+    if (!ctx) return;
+    const viewport = page.getViewport({ scale: scale * output });
+    const x = canvas.width / area.width;
+    const y = canvas.height / area.height;
+    const transform = [(size.width * x) / viewport.width, 0, 0, (size.height * y) / viewport.height, -area.left * x, -area.top * y];
+    let task: RenderTask | null = null;
+    const cancel = () => task?.cancel();
+    const paintHandle = { cancel, path };
+    activePaints.add(paintHandle);
+    signal.addEventListener("abort", cancel);
+    retainPdfPageWhile(path, pageNumber);
+    beginPageRender(page);
+    try {
+      await renderWithFallback(page, { viewport, canvas, transform, intent: "display", annotationMode: 3 }, ctx, (started) => (task = started));
+      drawn = !stale();
+    } catch (e) {
+      if (!isRenderCancelled(e)) throw e;
+    } finally {
+      signal.removeEventListener("abort", cancel);
+      activePaints.delete(paintHandle);
+      endPageRender(page);
+      releasePdfPageAfterRender(path, pageNumber);
+    }
+  }, path);
+  return drawn;
 }
 
 export interface PdfBookmark {
@@ -1804,7 +1831,10 @@ export async function renderTextLayer(
   // pdf.js measured these words in the page's own language, or in none. Under the app's `lang` the
   // generic fonts are other fonts, and in Chinese every selection ran 20% past its words (53.0).
   container.lang = (textContent as { lang?: string | null }).lang ?? "";
-  container.replaceChildren(...staging.childNodes);
+  // pdf.js ends each line with a break but the last, so what was copied over a page's end ran two words together (56.0).
+  const lineEnd = docDom.createElement("br");
+  lineEnd.setAttribute("role", "presentation");
+  container.replaceChildren(...staging.childNodes, ...(staging.lastElementChild?.tagName === "BR" ? [] : [lineEnd]));
 
   let currentScale = scale;
   return {

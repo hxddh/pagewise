@@ -126,10 +126,22 @@ export function capabilityTags(caps: ModelCapabilities, t: T): string[] {
   return tags;
 }
 
-/** Where the capabilities came from, as one phrase ("from the SDK catalog, from PageWise's table"). */
-export function capabilitySources(caps: ModelCapabilities, t: T): string {
-  const order: CapabilitySource[] = [caps.sources.tools, caps.sources.vision, caps.sources.reasoning, caps.sources.context];
-  return [...new Set(order)].map((s) => t(`settings.source.${s}`)).join(", ");
+/**
+ * The tags and where they came from: "Uses tools · 128K context — from OpenRouter". A context size of another source
+ * says its own beside it (56.0): "from the AI SDK catalog, assumed" did not say what was assumed.
+ */
+export function capabilityLine(caps: ModelCapabilities, t: T): string {
+  const { tools, vision, reasoning, context } = caps.sources;
+  const others = new Set<CapabilitySource>([tools, vision, reasoning]);
+  const size = t("settings.capContext", { tokens: formatTokens(caps.contextTokens) });
+  const source = t(`settings.source.${context}`);
+  // In Chinese, Chinese brackets.
+  const beside = /\p{Script=Han}/u.test(size) ? `${size}（${source}）` : `${size} (${source})`;
+  const own = others.has(context) && others.size === 1 ? size : beside;
+  return t("settings.capsLine", {
+    tags: capabilityTags(caps, t).map((tag) => (tag === size ? own : tag)).join(" · "),
+    sources: [...others].map((s) => t(`settings.source.${s}`)).join(", "),
+  });
 }
 
 /** One line per capability and its source, for a tooltip. */

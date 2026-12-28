@@ -8,6 +8,8 @@ export interface SearchHit {
   index: number;
   snippet: string;
   match: string;
+  /** Its place among all the matches, when they were counted. */
+  nth?: number;
 }
 
 /** Characters of a snippet either side of its match. */
@@ -281,6 +283,8 @@ export function searchDocumentPages(
   /** Latin queries match at word starts only: "AI" not in "maintain", but in "本公司的AI" (the assistant's search, v31.3). */
   wordStart = false,
   radius = SNIPPET_RADIUS,
+  /** Takes how many matches there are in all, past `limit` too (56.0): "200 matches" was only the list's length. */
+  tally: { total: number } | null = null,
 ): SearchHit[] {
   const rawQuery = query.trim();
   if (!rawQuery) return [];
@@ -290,12 +294,15 @@ export function searchDocumentPages(
 
   // Positions first, snippets only for the hits kept: a word on every page of a
   // book has tens of thousands of occurrences and the caller keeps `limit` (38.0).
-  interface Found { page: number; normText: string; start: number; end: number }
+  interface Found { page: number; normText: string; start: number; end: number; nth: number }
   const perPage: Found[][] = [];
   let totalHits = 0;
+  let seen = 0;
+  if (tally) tally.total = 0;
   const toHit = (f: Found): SearchHit => ({
     page: f.page,
     index: f.start,
+    ...(tally && { nth: f.nth }),
     match: f.normText.slice(f.start, f.end),
     snippet: snippetAround(f.normText, f.start, f.end - f.start, radius),
   });
@@ -306,7 +313,7 @@ export function searchDocumentPages(
     const pageHits: Found[] = [];
     let from = 0;
     const pageCap = Math.min(limit, 500);
-    while (pageHits.length < pageCap) {
+    while (tally || pageHits.length < pageCap) {
       const idx = folded.indexOf(foldedQuery, from);
       if (idx === -1) break;
       if (wordStart && /^[a-z0-9]/.test(foldedQuery)) {
@@ -328,6 +335,10 @@ export function searchDocumentPages(
         }
       }
 
+      seen += 1;
+      from = idx + Math.max(1, foldedQuery.length);
+      if (pageHits.length >= pageCap) continue;
+
       const startOrig = map[idx] ?? 0;
       const lastFoldIdx = idx + foldedQuery.length - 1;
       const lastOrig = map[lastFoldIdx] ?? startOrig;
@@ -335,8 +346,7 @@ export function searchDocumentPages(
       const lastWidth = lastCp !== undefined ? String.fromCodePoint(lastCp).length : 1;
       const endOrig = Math.min(normText.length, lastOrig + lastWidth);
 
-      pageHits.push({ page, normText, start: startOrig, end: endOrig });
-      from = idx + Math.max(1, foldedQuery.length);
+      pageHits.push({ page, normText, start: startOrig, end: endOrig, nth: seen });
     }
 
     if (pageHits.length > 0) {
@@ -345,6 +355,7 @@ export function searchDocumentPages(
     }
   }
 
+  if (tally) tally.total = seen;
   if (totalHits <= limit) return perPage.flat().map(toHit);
 
   // Fair multi-page allocation: never let a single dense page monopolize `limit`

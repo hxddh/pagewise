@@ -17,6 +17,7 @@ vi.mock("../../lib/keep-answer", async (orig) => ({ ...(await orig<object>()), k
 vi.mock("../../i18n", () => ({ useI18n: () => ({ t: (k: string) => k, locale: "en" }) }));
 
 import { MarginAsk, type MarginAskState } from "./MarginAsk";
+import { registerPreviewActions } from "../../lib/preview-actions";
 import { addFinding, keptFromMessage, removeFinding, __resetFindingStoreForTests } from "../../lib/finding-store";
 
 afterEach(() => {
@@ -229,6 +230,22 @@ describe("a quoted passage waits for the question (53.0)", () => {
     cleanup();
     fireEvent.keyDown(box(QUOTE), { key: "Escape" });
     expect(onDraftChange).toHaveBeenCalledWith("");
+  });
+
+  it("Escape then leaves the box, its draft in it (56.0)", () => {
+    const focus = vi.fn();
+    registerPreviewActions({ prevPage: vi.fn(), nextPage: vi.fn(), goToPage: vi.fn(), focus });
+    const onDismissReply = vi.fn();
+    const box = (extra: object) => mount(vi.fn(), vi.fn(), { onDismissReply, ...extra } as Partial<MarginAskState>).view.container.querySelector("textarea")!;
+    expect(fireEvent.keyDown(box({ draft: QUOTE }), { key: "Escape" })).toBe(false);
+    cleanup();
+    fireEvent.keyDown(box({}), { key: "Escape" });
+    expect(onDismissReply).toHaveBeenCalledTimes(1);
+    expect(focus).not.toHaveBeenCalled();
+    cleanup();
+    fireEvent.keyDown(box({ draft: "When?" }), { key: "Escape" });
+    expect(focus).toHaveBeenCalledTimes(1);
+    registerPreviewActions(null);
   });
 
   it("sends the passage with the question", () => {

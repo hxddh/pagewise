@@ -14,6 +14,7 @@ import remarkGfm from "remark-gfm";
 import { askToOpenLink } from "../lib/open-link";
 import { isSafeLink, schemeOf } from "../lib/safe-link";
 import type { AnchorHTMLAttributes, ImgHTMLAttributes } from "react";
+import { focusReader } from "../lib/preview-actions";
 import { useStreamingReveal } from "../hooks/useStreamingReveal";
 import { remarkPageRefs, PAGE_REF_SCHEME } from "../lib/remark-page-refs";
 import {
@@ -41,7 +42,7 @@ function PageRefLink({ page, children }: { page: number; children: ReactNode }) 
   if (!onJump || !Number.isFinite(page)) return <>{children}</>;
   return (
     // raw-button: an inline affordance inside a sentence — it has to read as text, not as a control
-    <button type="button" className="page-ref-link" onClick={() => onJump(page)}>
+    <button type="button" className="page-ref-link" onClick={() => (onJump(page), focusReader())}>
       {children}
     </button>
   );

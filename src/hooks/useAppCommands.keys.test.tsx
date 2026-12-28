@@ -46,6 +46,17 @@ describe("B18: ⌘[ and ⌘] turn the page (16.0)", () => {
     expect(nextPage).toHaveBeenCalledTimes(1);
   });
 
+  it("turns from the question's own box too (56.0)", () => {
+    const nextPage = vi.fn();
+    registerPreviewActions({ prevPage: noop, nextPage, goToPage: noop });
+    mount("doc.pdf");
+    const form = document.body.appendChild(document.createElement("form"));
+    form.className = "composer";
+    press("]", form.appendChild(document.createElement("textarea")));
+    form.remove();
+    expect(nextPage).toHaveBeenCalledTimes(1);
+  });
+
   it("does nothing while typing, or with no document", () => {
     const nextPage = vi.fn();
     registerPreviewActions({ prevPage: noop, nextPage, goToPage: noop });
@@ -59,6 +70,24 @@ describe("B18: ⌘[ and ⌘] turn the page (16.0)", () => {
     press("]");
     expect(nextPage).not.toHaveBeenCalled();
   });
+});
+
+it("the assistant's key opens it with the caret in its box, and closing gives the page the keys (56.0)", () => {
+  const focus = vi.fn();
+  registerPreviewActions({ prevPage: noop, nextPage: noop, goToPage: noop, focus });
+  const opened = vi.fn();
+  const options = {
+    activeDocName: "doc.pdf", messages: [], busy: false, totalPages: 5, onOpenDocument: noop, onOpenSettings: noop,
+    onToggleAgent: noop, onAgentOpened: opened, onClearChat: noop, onOpenExport: noop, onOpenRecord: noop,
+  };
+  const { rerender } = renderHook((agentOpen: boolean) => useAppCommands({ ...options, agentOpen }), { initialProps: false });
+  press("\\");
+  expect(opened).toHaveBeenCalledTimes(1);
+  expect(focus).not.toHaveBeenCalled();
+  rerender(true);
+  press("\\");
+  expect(focus).toHaveBeenCalledTimes(1);
+  expect(opened).toHaveBeenCalledTimes(1);
 });
 
 describe("print and region from the palette (39.0)", () => {

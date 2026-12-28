@@ -4,6 +4,7 @@ import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/re
 import { openUrl } from "@tauri-apps/plugin-opener";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { Markdown, PageRefContext } from "./Markdown";
+import { registerPreviewActions } from "../lib/preview-actions";
 import { LinkConfirm } from "./overlays/LinkConfirm";
 
 vi.mock("@tauri-apps/plugin-opener", () => ({ openUrl: vi.fn() }));
@@ -161,5 +162,34 @@ describe("formulas in the page (50.0)", () => {
     expect(container.querySelectorAll(".md-math math").length).toBeGreaterThan(0);
     // MathML keeps its source in an attribute, never in what is read.
     expect(container.textContent).not.toMatch(/\\(?:[()[\]]|frac|rho|times|text)/);
+  });
+});
+
+it("a page reference followed gives the page the keys, as a citation does (56.0)", () => {
+  const focus = vi.fn();
+  registerPreviewActions({ prevPage: vi.fn(), nextPage: vi.fn(), goToPage: vi.fn(), focus });
+  const jump = vi.fn();
+  fireEvent.click(markdown("See page 4.", jump).querySelector(".page-ref-link")!);
+  expect(jump).toHaveBeenCalledWith(4);
+  expect(focus).toHaveBeenCalledTimes(1);
+  registerPreviewActions(null);
+});
+
+describe("a table while it is written (56.0)", () => {
+  const css = readFileSync("src/styles/app/04-chat.css", "utf8");
+  const selector = /([^{}\n]*nth-last-child[^{}\n]*table) \{\n  table-layout: fixed;/.exec(css)?.[1] ?? "none";
+  const live = async (text: string) => {
+    const { container } = render(<Markdown live>{text}</Markdown>);
+    await waitFor(() => expect(container.textContent).toContain(text.includes("After it") ? "After it" : "two"));
+    return container;
+  };
+
+  it("has equal columns only as the last thing written", async () => {
+    const table = "| A | B |\n| --- | --- |\n| one | two |";
+    expect((await live(`Before.\n\n${table}`)).querySelector(selector)).not.toBeNull();
+    cleanup();
+    expect((await live(`${table}\n\nAfter it`)).querySelector(selector)).toBeNull();
+    cleanup();
+    expect(markdown(table).querySelector(selector)).toBeNull();
   });
 });

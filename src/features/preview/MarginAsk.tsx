@@ -13,6 +13,7 @@ import { QuoteChip } from "../../components/QuoteChip";
 import { splitQuote, withQuote } from "../../lib/quoted-draft";
 import { requestOpenDocSearch } from "../../lib/events";
 import { CitationContext, type CitationEnv } from "../../components/CitationChip";
+import { focusReader } from "../../lib/preview-actions";
 
 /** The Living Margin's ask bar when the chat column is closed, and the answer it got. */
 export interface MarginAskState {
@@ -222,8 +223,13 @@ export function MarginAsk({ ask, path, totalPages, onJump, onOpenAiSettings, onR
           onKeyDown={(e) => {
             if (isImeComposing(e)) return;
             // Deleting back past the question's first letter takes the passage away too, and so does Escape before it.
-            if ((e.key === "Backspace" || e.key === "Escape") && quote && !rest) return onDraftChange("");
+            if ((e.key === "Backspace" || e.key === "Escape") && quote && !rest) {
+              e.preventDefault();
+              return onDraftChange("");
+            }
             if (e.key === "Escape" && !rest && !ask.busy && ask.onDismissReply) return ask.onDismissReply();
+            // Then it leaves the box, the draft in it, and the page has the keys (56.0).
+            if (e.key === "Escape") return focusReader();
             if (e.key === "Enter" && !e.shiftKey) {
               e.preventDefault();
               e.currentTarget.form?.requestSubmit();

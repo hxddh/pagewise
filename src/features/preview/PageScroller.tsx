@@ -13,6 +13,7 @@ import {
   layoutPages,
   offsetForPage,
   offsetForPageRect,
+  pageRoom,
   scrollLeftForBox,
   currentPageAtScroll,
   readingPoint,
@@ -188,7 +189,7 @@ export function PageScroller({
     return fitWidthScale(sizes, containerWidth, undefined, allMeasured);
   }, [zoom, sizes, containerWidth, viewportHeight, page, allMeasured, paired]);
 
-  const room = zoom === "fit-width" && containerWidth > 0 ? Math.max(1, containerWidth - 2 * FRAME_PADDING) : Infinity;
+  const room = pageRoom(zoom, containerWidth);
   const layout = useMemo(
     () => layoutPages(sizes, pageCount, scale, PAGE_GAP, paired, room),
     [sizes, pageCount, scale, paired, room],

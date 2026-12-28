@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { ModelCapabilities } from "../../model/types";
-import { formatTokens, pickRoles, typedCapabilities, unusableFor } from "./model-choice";
+import { capabilityLine, formatTokens, pickRoles, typedCapabilities, unusableFor } from "./model-choice";
 
 const caps = (patch: Partial<ModelCapabilities> = {}): ModelCapabilities => ({
   vision: false,
@@ -77,6 +77,17 @@ describe("what a role needs", () => {
     expect(formatTokens(1_050_000)).toBe("1.05M");
     expect(formatTokens(1_000_000)).toBe("1M");
     expect(formatTokens(512)).toBe("512");
+  });
+});
+
+describe("where a model's abilities were read (56.0)", () => {
+  const t = (k: string, v?: Record<string, unknown>) =>
+    k === "settings.capsLine" ? `${v!.tags} — ${v!.sources}` : k === "settings.capContext" ? `${v!.tokens} context` : k.replace(/^settings\.(source\.)?/, "");
+  const line = (context: "catalog" | "default") =>
+    capabilityLine(caps({ contextTokens: 32_000, sources: { vision: "catalog", tools: "catalog", reasoning: "catalog", context } }), t as never);
+  it("says what is assumed, when only the context size is", () => {
+    expect(line("default")).toMatch(/ · 32K context \(default\) — catalog$/);
+    expect(line("catalog")).toMatch(/ · 32K context — catalog$/);
   });
 });
 

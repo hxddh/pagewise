@@ -31,6 +31,7 @@ import { useCitationChecks } from "../hooks/useCitationChecks";
 import { SearchScopeProvider } from "./SearchScope";
 import { WorkspaceChromeProvider } from "./WorkspaceHeader";
 import { readingSection, subscribeReadingSection } from "../lib/reading-section";
+import { openableRecentFiles } from "../lib/recent-files";
 import { buildSmartStarters } from "../lib/smart-starters";
 import { failedQuestionIn, marginReplyFor } from "../features/preview/margin-reply";
 import type { RevealedCitation } from "../features/preview/CitationHighlight";
@@ -425,15 +426,19 @@ export function Workspace({
       onOpenExport: openExport,
       onClearChat: overlays.openClearConfirm,
       onToggleAgent: () => setAssistantOpen(!assistantOpen),
-      // The rail's two jobs, in the header since v34: the file name opens the library, ⋯ has Settings.
-      libraryOpen: overlays.libraryOpen,
+      // The rail's two jobs, in the header since v34: the file name has the other documents, ⋯ has Settings.
+      recents: openableRecentFiles(s.library.recentFiles),
+      onOpenRecent: s.library.openPath,
+      onOpenFile: s.library.openFileDialog,
       onOpenLibrary: overlays.toggleLibrary,
       onOpenSettings: overlays.openSettings,
       onOpenPalette: openPalette,
     }),
     [
       headerSlot,
-      overlays.libraryOpen,
+      s.library.recentFiles,
+      s.library.openPath,
+      s.library.openFileDialog,
       overlays.toggleLibrary,
       overlays.openSettings,
       overlays.openClearConfirm,

@@ -411,6 +411,8 @@ function MessageAssistantFooterInner({
   return (
     <div className="message-assistant-footer">
       <div className="message-assistant-toolbar">
+        {/* What is done with an answer waits until it is one (56.0): Copy and Keep took what there was so far. */}
+        {!live && (
         <div className="message-assistant-actions" role="toolbar" aria-label={t("agent.messageActions")}>
         {/* The two used most carry their word, not only an icon (16.0). */}
         <Button
@@ -464,6 +466,7 @@ function MessageAssistantFooterInner({
         </Button>
         )}
         </div>
+        )}
         {fullTally && (
           <p className="citation-tally" data-quiet={concerns.length > 0 ? undefined : ""} aria-live="polite" title={fullTally}>
             {verifyItems.length > 0 ? (

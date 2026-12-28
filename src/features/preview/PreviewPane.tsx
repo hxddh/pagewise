@@ -11,7 +11,7 @@ import {
 } from "../../lib/active-selection";
 import { getHoveredHighlight, subscribeHoveredHighlight } from "../../lib/hover-highlight";
 import { isOverlayOpen, isTypingTarget } from "../../lib/shortcut-guards";
-import { isCommandKey, modKey } from "../../lib/shortcut-display";
+import { isCommandKey, modKey, shiftKey } from "../../lib/shortcut-display";
 import { usePageIndexStatus } from "../../hooks/usePageIndexStatus";
 import { getPageIndexState, clearPageIndexState } from "../../lib/index-events";
 import { sanitizeIndexErrorDetail } from "../../lib/index-error-display";
@@ -24,6 +24,7 @@ import { usePdfViewer, type ReaderPlace } from "./usePdfViewer";
 import { useReadingPlace } from "./useReadingPlace";
 import { useReadingSection } from "./useReadingSection";
 import { useAskSelection, type AskSelection } from "./useAskSelection";
+import { wholeWords } from "./whole-words";
 import { popupMenu, type PopupMenuItem } from "../../lib/native-popup-menu";
 import { PopupMenuFallback, type FallbackMenu } from "../../components/PopupMenuFallback";
 import { requestOpenDocSearch } from "../../lib/events";
@@ -625,8 +626,9 @@ function PreviewPaneInner({
   // gutter, so there N has nothing to open. (v32 opened the card on every Mark.)
   const lastMarkRef = useRef<string | null>(null);
   const createSelectionMarks = useCallback(
-    (target: AskSelection | null = askSel) => {
-      if (!target) return;
+    (chosen: AskSelection | null = askSel) => {
+      if (!chosen) return;
+      const target = wholeWords(chosen, window.getSelection());
       const slices =
         target.pages && target.pages.length > 0
           ? target.pages
@@ -1406,7 +1408,7 @@ function PreviewPaneInner({
           y={askSel.y}
           bottom={askSel.rect.top + askSel.rect.height}
           panelRef={panelRef}
-          title={`${t("commands.copyCitation")} · ${modKey()}\u21e7C`}
+          title={`${t("commands.copyCitation")} · ${modKey()}${shiftKey()}C`}
           aria-keyshortcuts="Meta+Shift+C Control+Shift+C"
         >
           {askButton}

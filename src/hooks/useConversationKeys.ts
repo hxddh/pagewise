@@ -1,6 +1,7 @@
 import { useCallback } from "react";
 import type { RefObject } from "react";
 import { moveConversationFocus } from "../lib/conversation-nav";
+import { passesAskBox } from "../lib/shortcut-guards";
 
 /**
  * Getting around a conversation without the mouse: Alt+Up/Down walks it a turn
@@ -22,6 +23,13 @@ export function useConversationKeys(
 ): ConversationKeys {
   const onKeyDown = useCallback(
     (e: React.KeyboardEvent) => {
+      // From the box under it, the page keys read the conversation (56.0), as they do in it.
+      if ((e.key === "PageUp" || e.key === "PageDown") && passesAskBox(e.nativeEvent)) {
+        const node = listRef.current;
+        node?.scrollBy({ top: (e.key === "PageUp" ? -0.92 : 0.92) * node.clientHeight, behavior: "auto" });
+        e.preventDefault();
+        return;
+      }
       if (!e.altKey || (e.key !== "ArrowUp" && e.key !== "ArrowDown")) return;
       const list = listRef.current;
       if (!list) return;

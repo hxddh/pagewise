@@ -397,6 +397,16 @@ export const PageGutter = memo(function PageGutter({
       entryRefs.current.get(`mark-${selectedMark.id}`) ?? pageMarkEl ?? gutterRef.current;
   });
 
+  // The words the open note is about: its card does not lie over them (56.0).
+  const selectedId = selectedMark?.id;
+  const markedWords = useCallback(
+    () =>
+      selectedId
+        ? [...document.querySelectorAll(`.pdf-page-slot[data-page="${page}"] .pdf-mark-selected`)].map((e) => e.getBoundingClientRect())
+        : [],
+    [page, selectedId],
+  );
+
   if (entries.length === 0 && !selectedMark) return null;
 
   const clearHovered = () => {
@@ -498,6 +508,7 @@ export const PageGutter = memo(function PageGutter({
       className="anchored-popover cite-popover"
       align="end"
       role="dialog"
+      keepClear={markedWords}
     >
       <MarkNotePopoverBody
         // A card for each mark: what is typed for one is never another's.
