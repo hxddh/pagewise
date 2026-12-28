@@ -25,6 +25,7 @@ import { IconChevronLeft, IconChevronRight } from "./Icon";
 import { Input } from "./ui/Field";
 import { ListRow } from "./ui/ListRow";
 import { Tabs } from "./ui/Tabs";
+import { focusReader } from "../lib/preview-actions";
 import { labelForPage, pageForLabel } from "../lib/page-labels";
 import { steppedPage } from "../features/preview/page-layout";
 import { formatZoomLabel, isSameZoom, ZOOM_PRESETS, type ZoomMode } from "../lib/zoom";
@@ -338,6 +339,8 @@ function PageNav({
                 setDraft(String(page));
                 setEditing(false);
               }
+              // Once the field is gone, or its blur commits what Escape gave up: the page has the keys (56.0).
+              if (e.key === "Enter" || e.key === "Escape") requestAnimationFrame(focusReader);
             }}
             aria-label={ofPages}
           />

@@ -11,6 +11,7 @@ vi.mock("../i18n", () => ({
   useI18n: () => ({ t: (k: string) => k, locale: "en" }),
 }));
 
+import { registerPreviewActions } from "../lib/preview-actions";
 const { WorkspaceHeader, WorkspaceChromeProvider } = await import("./WorkspaceHeader");
 
 function setup(chromeOverrides: Record<string, unknown> = {}) {
@@ -316,4 +317,18 @@ describe("the header after the rail (v34)", () => {
     fireEvent.click(view.getByLabelText("preview.forwardToPage"));
     expect(onGoForward).toHaveBeenCalledTimes(1);
   });
+});
+
+it("gives the page the keys once a page number is typed, or given up (56.0)", async () => {
+  const focus = vi.fn();
+  registerPreviewActions({ prevPage: vi.fn(), nextPage: vi.fn(), goToPage: vi.fn(), focus });
+  const { view } = setup();
+  for (const key of ["Enter", "Escape"]) {
+    focus.mockClear();
+    fireEvent.click(view.container.querySelector(".toolbar-page-label")!);
+    fireEvent.keyDown(view.container.querySelector(".toolbar-page-input")!, { key });
+    await vi.waitFor(() => expect(focus).toHaveBeenCalledTimes(1));
+    expect(view.container.querySelector(".toolbar-page-input")).toBeNull();
+  }
+  registerPreviewActions(null);
 });

@@ -399,6 +399,7 @@ function AppContent() {
     onOpenDocument: s.library.openFileDialog,
     onOpenSettings: overlays.openSettings,
     onToggleAgent: () => setAssistantOpen(!s.assistant.open),
+    onAgentOpened: () => setFocusComposerNonce((n) => n + 1),
     onClearChat: overlays.openClearConfirm,
     onPrint: printOpenDocument,
     onOpenExport: openExport,

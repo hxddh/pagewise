@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import type { UIMessage } from "ai";
 import { useI18n } from "../i18n";
 import type { CommandItem } from "../lib/commands";
@@ -16,7 +16,7 @@ async function keepAnswerLazily(
   return keepAnswer(...args);
 }
 import { recordCommand } from "../lib/onboarding-hints";
-import { previewNextPage, previewPrevPage, runPreviewAction } from "../lib/preview-actions";
+import { focusReader, previewNextPage, previewPrevPage, runPreviewAction } from "../lib/preview-actions";
 import { modKey } from "../lib/shortcut-display";
 import { isOverlayOpen } from "../lib/overlay-state";
 import { isTypingTarget, passesAskBox } from "../lib/shortcut-guards";
@@ -35,6 +35,8 @@ interface UseAppCommandsOptions {
   onOpenDocument: () => void;
   onOpenSettings: () => void;
   onToggleAgent: () => void;
+  /** The assistant was opened by its key or command: its box takes the caret (56.0). */
+  onAgentOpened?: () => void;
   onClearChat: () => void;
   /** Print (39.0): the open PDF to the system viewer, from ⌘P / Ctrl+P too. */
   onPrint?: () => void;
@@ -69,7 +71,8 @@ export function useAppCommands({
   totalPages,
   onOpenDocument,
   onOpenSettings,
-  onToggleAgent,
+  onToggleAgent: toggleAgent,
+  onAgentOpened,
   onClearChat,
   onPrint,
   onOpenExport,
@@ -79,6 +82,12 @@ export function useAppCommands({
   const { t } = useI18n();
   const [paletteOpen, setPaletteOpen] = useState(false);
   const mod = modKey();
+  // By the keyboard the assistant opens ready for a question, and gives the page the keys as it goes (56.0).
+  const onToggleAgent = useCallback(() => {
+    toggleAgent();
+    if (agentOpen) focusReader();
+    else onAgentOpened?.();
+  }, [toggleAgent, onAgentOpened, agentOpen]);
   const keepable = useLazyModule(keepableAnswer, Boolean(activeDocPath) && messages.length > 0);
   const latest = useMemo(
     () =>

@@ -4,6 +4,7 @@ import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/re
 import { openUrl } from "@tauri-apps/plugin-opener";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { Markdown, PageRefContext } from "./Markdown";
+import { registerPreviewActions } from "../lib/preview-actions";
 import { LinkConfirm } from "./overlays/LinkConfirm";
 
 vi.mock("@tauri-apps/plugin-opener", () => ({ openUrl: vi.fn() }));
@@ -162,6 +163,16 @@ describe("formulas in the page (50.0)", () => {
     // MathML keeps its source in an attribute, never in what is read.
     expect(container.textContent).not.toMatch(/\\(?:[()[\]]|frac|rho|times|text)/);
   });
+});
+
+it("a page reference followed gives the page the keys, as a citation does (56.0)", () => {
+  const focus = vi.fn();
+  registerPreviewActions({ prevPage: vi.fn(), nextPage: vi.fn(), goToPage: vi.fn(), focus });
+  const jump = vi.fn();
+  fireEvent.click(markdown("See page 4.", jump).querySelector(".page-ref-link")!);
+  expect(jump).toHaveBeenCalledWith(4);
+  expect(focus).toHaveBeenCalledTimes(1);
+  registerPreviewActions(null);
 });
 
 describe("a table while it is written (56.0)", () => {

@@ -72,6 +72,24 @@ describe("B18: ⌘[ and ⌘] turn the page (16.0)", () => {
   });
 });
 
+it("the assistant's key opens it with the caret in its box, and closing gives the page the keys (56.0)", () => {
+  const focus = vi.fn();
+  registerPreviewActions({ prevPage: noop, nextPage: noop, goToPage: noop, focus });
+  const opened = vi.fn();
+  const options = {
+    activeDocName: "doc.pdf", messages: [], busy: false, totalPages: 5, onOpenDocument: noop, onOpenSettings: noop,
+    onToggleAgent: noop, onAgentOpened: opened, onClearChat: noop, onOpenExport: noop, onOpenRecord: noop,
+  };
+  const { rerender } = renderHook((agentOpen: boolean) => useAppCommands({ ...options, agentOpen }), { initialProps: false });
+  press("\\");
+  expect(opened).toHaveBeenCalledTimes(1);
+  expect(focus).not.toHaveBeenCalled();
+  rerender(true);
+  press("\\");
+  expect(focus).toHaveBeenCalledTimes(1);
+  expect(opened).toHaveBeenCalledTimes(1);
+});
+
 describe("print and region from the palette (39.0)", () => {
   function mountPdf(onPrint: () => void, isPdf = true) {
     return renderHook(() =>
