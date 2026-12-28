@@ -144,6 +144,22 @@ describe("everyday opposites of the same thing (56.0)", () => {
     ["The audit of payments runs twice a year.", "The audit of payments has two runs a year. The audit runs three times a year for payments abroad."],
   ])("the sentence it was taken from comes first: %s", (claim, passage) => expect(everydayOpposite(claim, passage)).toBeNull());
 
+  it.each([
+    ["Alpha is faster than Beta with caching enabled.", "With caching enabled, Alpha takes 1 ms and Beta takes 2 ms, but if caching is disabled, Alpha is slower than Beta."],
+    ["Alpha is faster than Beta with caching enabled.", "Alpha is slower than Beta, but faster if caching is enabled."],
+    ["Alpha is faster than Beta with caching enabled.", "Alpha is slower than Beta when caching is disabled, while with caching enabled it takes half as long."],
+    ["Latency improved under heavy load.", "Under heavy load latency went from 9 to 5 ms, but latency was unchanged when idle."],
+    ["The fee includes support during the trial.", "During the trial support comes with the fee, but the fee excludes support once the trial ends."],
+    ["缓存开启时，甲方案优于乙方案。", "缓存开启时甲方案得分更高，但缓存关闭时甲方案不如乙方案。"],
+    ["The median latency is 5 ms under load.", "Under load the 50th percentile latency is 5 ms, but when idle the average latency is 5 ms."],
+    ["The audit runs twice when sales are high.", "When sales are high there are two runs of the audit, but when sales are low the audit runs three times."],
+  ])("another condition is not this one: %s", (claim, passage) => expect(everydayOpposite(claim, passage)).toBeNull());
+
+  it.each([
+    ["Alpha is faster than Beta with caching enabled.", "With caching enabled, Alpha is slower than Beta, but if caching is disabled, Alpha takes half as long."],
+    ["Latency improved under heavy load.", "When idle latency got better, but under heavy load latency was unchanged."],
+  ])("the same condition: %s", (claim, passage) => expect(everydayOpposite(claim, passage)).not.toBeNull());
+
   it("still reads the price that does not move", () => {
     expect(everydayOpposite("合同价格可随汇率变化而调整。", "合同价格不因汇率变化而调整。服务费可随汇率变化而调整。")).not.toBeNull();
   });

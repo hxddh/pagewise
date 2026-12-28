@@ -455,12 +455,27 @@ function ofSameSetting(claim: string, passage: string): string {
   }, passage);
 }
 
+const CONDITION = /\b(?:if|when|with|without|under|unless|during|once)\s+([^,;.]+)|(?:若|如果|当)([^，。；]{2,12})|([^，。；但而]{2,12}?)(?:时(?!间|长|效)|的?情况下)/i;
+/** The passage without what it says under another condition than the claim's, where it has the claim's too (56.0). */
+function underSameCondition(claim: string, passage: string): string {
+  const m = CONDITION.exec(claim);
+  const mine = m ? named((m[1] ?? m[2] ?? m[3])!) : [];
+  if (mine.length === 0) return passage;
+  const meets = (part: string) => share(mine, new Set(named(part))) === 1;
+  // "With caching …, but if it is off …": a part for each.
+  const sentences = passage
+    .split(/(?<=[。；;!?！？\n])|(?<=\.)(?=\s|$)/)
+    .map((x) => x.split(/\s(?=(?:but|while|whereas|although|though|and\s+(?:if|when|with|without|under|unless|during|once))\s)|(?=但|而(?!且))/i));
+  if (!sentences.flat().some(meets)) return passage;
+  return sentences.map((parts) => parts.filter((part) => meets(part) || !(parts.some(meets) || CONDITION.test(part))).join(" ")).join("");
+}
+
 /**
  * What `claim` says the other way round of the very thing `passage` speaks of, or null. A sentence nearer the claim's
  * own words that does not say the opposite is the one it was taken from: what another says is then of something else.
  */
 export function everydayOpposite(claim: string, whole: string): string | null {
-  const passage = ofSameSetting(claim, whole);
+  const passage = underSameCondition(claim, ofSameSetting(claim, whole));
   const found = opposite(claim, passage);
   if (!found) return null;
   const words = named(claim);
