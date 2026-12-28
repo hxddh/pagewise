@@ -1,4 +1,4 @@
-import { memo, useEffect, useEffectEvent, useRef, useState } from "react";
+import { memo, useEffect, useEffectEvent, useLayoutEffect, useRef, useState } from "react";
 import { useI18n } from "../../i18n";
 import {
   buildScaleKey,
@@ -293,7 +293,8 @@ export const PageSlot = memo(function PageSlot({
     };
   }, [wantTextLayer, path, stamp, page, ocrEpoch, ocrRead]);
 
-  useEffect(() => {
+  // Before the frame is drawn (56.0): the words move with the page, not a frame after it.
+  useLayoutEffect(() => {
     fitTextLayer();
   }, [scale, width, height]);
 
@@ -316,7 +317,7 @@ export const PageSlot = memo(function PageSlot({
       >
         <canvas
           ref={canvasRef}
-          className={pinching ? "preview-canvas preview-canvas-pinching" : "preview-canvas"}
+          className="preview-canvas"
         />
         <div
           ref={textLayerRef}

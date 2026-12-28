@@ -1,5 +1,6 @@
 // @vitest-environment jsdom
 import { act, cleanup, render, waitFor } from "@testing-library/react";
+import { useLayoutEffect, useRef, type ReactNode } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { LoadedDocument } from "../../lib/types";
 
@@ -93,5 +94,20 @@ describe("a page's words stay while the reader moves", () => {
     expect(layer.querySelector("[data-ocr-word]")).toBe(words);
     expect(ocr.laid).toBe(1);
     expect(layer.style.transform).toMatch(/^scale\(2(, 2)?\)$/);
+  });
+
+  it("are at the page's new size in the frame it takes it, not the one after (56.0)", async () => {
+    ocr.words = [{}];
+    const seen: string[] = [];
+    // A parent's layout effect: after the page's own, before anything is drawn.
+    const Frame = ({ children }: { children: ReactNode }) => {
+      const ref = useRef<HTMLDivElement>(null);
+      useLayoutEffect(() => void seen.push(ref.current!.querySelector<HTMLElement>(".pdf-text-layer")!.style.transform));
+      return <div ref={ref}>{children}</div>;
+    };
+    const view = render(<Frame>{slot()}</Frame>);
+    await waitFor(() => expect(view.container.querySelector(".pdf-text-layer-active")).not.toBeNull());
+    view.rerender(<Frame>{slot({ scale: 2, width: 1224, height: 1584 })}</Frame>);
+    expect(seen.at(-1)).toMatch(/^scale\(2(, 2)?\)$/);
   });
 });

@@ -453,13 +453,11 @@
   overflow: hidden;
 }
 
+/* The picture is always the page's size (56.0). A new raster takes a moment; until it lands the one
+   there is drawn larger or smaller with the frame, over the size its own paint wrote on it inline:
+   left at that size, the page was cut off and the words stood beside their links and boxes. */
 .pdf-page-slot .preview-canvas {
   display: block;
-  width: 100%;
-  height: 100%;
-}
-
-.pdf-page-slot .preview-canvas.preview-canvas-pinching {
   width: 100% !important;
   height: 100% !important;
 }

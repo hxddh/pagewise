@@ -57,6 +57,12 @@ describe("the design base", () => {
     expect(imported.at(-1)).toBe("app/14-states.css");
   });
 
+  it("draws a page's picture at the page's size, whatever size its last paint wrote on it (56.0)", () => {
+    const picture = rules(css["preview.css"]).filter((r) => r.sel === ".pdf-page-slot .preview-canvas");
+    expect(picture).toHaveLength(1);
+    expect(picture[0].body).toMatch(/width: 100% !important;\s*height: 100% !important;/);
+  });
+
   it("keeps an answer's own actions readable before they are pointed at (54.0)", () => {
     const rest = rules(css["app/04-chat.css"]).find((r) => r.sel === ".message-assistant-actions").body;
     const alpha = Number(/opacity:\s*([\d.]+)/.exec(rest)?.[1] ?? 1);
