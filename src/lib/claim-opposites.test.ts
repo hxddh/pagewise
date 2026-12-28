@@ -100,6 +100,41 @@ describe("everyday opposites of the same thing (56.0)", () => {
     ["Support is included in the monthly fee.", "The monthly fee is due on the first, and the setup fee excludes support."],
   ])("not: %s", (claim, passage) => expect(check(claim, passage)).toEqual([]));
 
+  it.each([
+    ["Latency improved in 2024.", "Latency was unchanged in 2023. Latency got better in 2024."],
+    ["Latency improved in 2024.", "Latency was unchanged in 2023. In 2024 latency went from 9 ms to 5 ms."],
+    ["Latency improved in Asia.", "Latency was unchanged in Europe. In Asia latency went from 9 ms to 5 ms."],
+    ["2024年延迟下降。", "2023年延迟保持不变。2024年延迟由9毫秒变为5毫秒。"],
+    ["亚洲地区延迟下降。", "欧洲地区延迟保持不变。亚洲地区延迟由9毫秒变为5毫秒。"],
+    ["The audit ran twice in 2024.", "The audit ran three times in 2023. In 2024 there were two runs of the audit."],
+    ["The audit ran twice in Asia.", "The audit ran three times in Europe. In Asia there were two runs of the audit."],
+    ["In 2024 the median latency was 5 ms.", "The average latency was 5 ms in 2023. The 50th percentile was 5 ms in 2024."],
+    ["The median latency in Asia was 5 ms.", "The average latency was 5 ms in Europe. The 50th percentile in Asia was 5 ms."],
+    ["In 2024 the fee includes support.", "In 2023 the fee excluded support. From 2024 support comes with the fee."],
+    ["In 2024 the fee includes support.", "The fee excludes support in 2023. From 2024 support comes with the fee."],
+    ["In Asia the fee includes support.", "In Europe the fee excludes support. In Asia support comes with the fee."],
+    ["In 2024 Alpha was faster than Beta.", "In 2023 Alpha was slower than Beta. In 2024 Alpha took less time than Beta."],
+    ["In Asia Alpha is faster than Beta.", "In Europe Alpha is slower than Beta. In Asia Alpha takes less time than Beta."],
+    ["In 2024 delays were at least 5 days.", "In 2023 delays were at most 5 days. In 2024 no delay was shorter than five days."],
+    ["In Asia delays were at least 5 days.", "In Europe delays were at most 5 days. In Asia every delay took five days or more."],
+    ["Revenue in Asia increased in 2024.", "Revenue in Asia fell in 2023. Revenue in Asia was up in 2024."],
+    ["In 2024 the Schedule prevails over the Order.", "In 2023 the Order prevails over the Schedule. From 2024 the Schedule comes first."],
+    ["只有甲方可以在2024年解除合同。", "任何一方可以在2023年解除合同。2024年仅甲方有解除权。"],
+    ["在亚洲，只有甲方可以解除合同。", "在欧洲，任何一方可以解除合同。在亚洲，解除权仅属甲方。"],
+    ["No delay exceeded 5 days.", "Delays were at most 5 days."],
+  ])("another year or place is not this one: %s", (claim, passage) => expect(everydayOpposite(claim, passage)).toBeNull());
+
+  it.each([
+    ["Latency improved in 2024.", "In 2024 latency was unchanged."],
+    ["Latency improved.", "Latency was unchanged in 2024."],
+    ["The audit ran twice in 2024.", "The audit ran three times in 2024."],
+    ["In 2024 the fee includes support.", "In 2024 the fee excludes support."],
+    ["The median latency was 5 ms in 2024.", "The average latency was 5 ms in 2024."],
+    ["In Asia Alpha is faster than Beta.", "In Asia Alpha is slower than Beta."],
+    ["Delays were at most 5 days.", "No delay was shorter than 5 days."],
+    ["Latency improved in 2024.", "Latency got better in 2023, but latency was unchanged in 2024."],
+  ])("the same year and place: %s", (claim, passage) => expect(everydayOpposite(claim, passage)).not.toBeNull());
+
   it("does not take the installation fee for the monthly fee", () => {
     expect(everydayOpposite("月费包含技术支持。", "技术支持随月费提供。安装费不包含技术支持。")).toBeNull();
     expect(everydayOpposite("月费不包含技术支持。", "安装费包含技术支持，月费仅用于托管。")).toBeNull();

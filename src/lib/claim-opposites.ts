@@ -316,6 +316,8 @@ function otherMiddle(claim: string, passage: string): string | null {
 
 const CAP = /(?:\b(?:at\s+most|up\s+to|within|(?<!\b(?:no|not|be)\s)(?:under|below|(?:less|fewer|lower|shorter|smaller)\s+than)|(?:not|never|no|cannot)\s+(?:be\s+)?(?:(?:more|greater|higher|longer|larger|later|wider|over|above)(?:\s+than)?|exceed(?:s|ed|ing)?)|(?:not|never)\s+(?:[a-z]+\s+){1,4}exceed)|不得?(?:超过|高于|大于|多于|长于)|未超过|不到|不足|(?<!不得?)(?:低于|小于|少于|短于)|至多|最多)\s*(?:the\s+|a\s+|约|[$€£¥])?$/i;
 const FLOOR = /(?:\b(?:at\s+least|over|above|exceed(?:s|ed|ing)?|in\s+excess\s+of|(?:more|greater|higher|longer|larger)\s+than|(?:not|never|no)\s+(?:be\s+)?(?:(?:less|fewer|lower|shorter|smaller|under|below)(?:\s+than)?))|不得?(?:低于|小于|少于|短于)|超过了?|高于|大于|多于|长于|至少)\s*(?:the\s+|a\s+|约|[$€£¥])?$/i;
+/** "No delay was shorter than": the limit the other way about. */
+const NONE_IS = /\b(?:no|none|neither)\s+(?!(?:more|less|fewer|greater|higher|lower|longer|shorter|larger|smaller|later)\b)(?:[\w-]+\s+){1,5}?(?:exceed(?:s|ed|ing)?|(?:more|less|fewer|greater|higher|lower|longer|shorter|larger|smaller)\s+than|over|above|under|below)\s*(?:the\s+|a\s+|[$€£¥])?$/i;
 const LIMIT = /\b(?:not|never|no|cannot)\b[^,;.]*$|at\s+(?:most|least)\s*$|不得?(?:超过|高于|低于|少于)\s*$|至[多少]\s*$/i;
 const PREDICATE = /\b(?:is|are|was|were|be|been|has|have|had|shall|must|will|can|may|should|lasts?|takes?|took|stay(?:s|ed)?|remain(?:s|ed)?|keep|kept|costs?|amounts?|reach(?:es|ed)?|exceed\w*|requires?|needs?|runs?|holds?|weighs?|measures?|limited|capped)\b[^,;.]{0,40}$/i;
 /** Words that turn a limit about: what is refused below 18 is allowed from 18 on. */
@@ -333,7 +335,8 @@ function otherSideOfLimit(claim: string, passage: string): string | null {
     if (/^[^，。；]{0,6}的/.test(text.slice(q.end))) return 0;
     const head = text.slice(Math.max(0, q.start! - 48), q.start);
     if (!CJK.test(head) && !PREDICATE.test(head)) return 0;
-    return CAP.test(head) ? -1 : FLOOR.test(head) ? 1 : 0;
+    const way = CAP.test(head) ? -1 : FLOOR.test(head) ? 1 : 0;
+    return NONE_IS.test(head) ? -way : way;
   };
   const there = quantities(passage).filter((q) => q.start !== undefined);
   for (const q of quantities(claim)) {
@@ -415,8 +418,42 @@ function otherSpan(claim: string, passage: string): string | null {
   return null;
 }
 
+/** When and where a text speaks of: its years, its quarters, its places. */
+const SETTINGS: ReadonlyArray<(text: string) => string[]> = [
+  (t) => t.match(/(?<!\d)(?:19|20)\d{2}(?!\d)/g) ?? [],
+  (t) => t.match(/\bQ[1-4]\b|[一二三四]季度/g) ?? [],
+  (t) => [...t.matchAll(/\b(?:in|at|on|for|across|within|among)\s+(?:the\s+)?([a-z][\w-]+)|在([一-鿿]{2,6}?)(?=[，,]|地区|市场|境内)|([一-鿿]{2})(?:地区|市场|境内)/gi)].map((m) => (m[1] ?? m[2] ?? m[3])!.toLowerCase()).filter((w) => !FILLER.has(w)),
+];
+
+/** The passage without what it says of another year or place than the claim's, where it has the claim's too (56.0). */
+function ofSameSetting(claim: string, passage: string): string {
+  return SETTINGS.reduce((text, setting) => {
+    const mine = setting(claim);
+    if (mine.length === 0) return text;
+    const has = (part: string) => mine.some((w) => part.toLowerCase().includes(w.toLowerCase()));
+    if (!has(text)) return text;
+    return text
+      .split(/(?<=[。；;!?！？\n])|(?<=\.)(?=\s|$)/)
+      .map((sentence) => {
+        if (!has(sentence)) return setting(sentence).length > 0 ? "" : sentence;
+        // "Unchanged in 2023, but better in 2024": each part by its own, or by the one before.
+        let other = false;
+        return sentence
+          .split(/(?<=[，,])|(?=\s(?:but|while|whereas|and)\s)|(?=但|而)/)
+          .filter((part) => {
+            if (has(part)) other = false;
+            else if (setting(part).length > 0) other = true;
+            return !other;
+          })
+          .join("");
+      })
+      .join("");
+  }, passage);
+}
+
 /** What `claim` says the other way round of the very thing `passage` speaks of, or null. */
-export function everydayOpposite(claim: string, passage: string): string | null {
+export function everydayOpposite(claim: string, whole: string): string | null {
+  const passage = ofSameSetting(claim, whole);
   const more = otherSideOfLimit(claim, passage) ?? otherCause(claim, passage) ?? oneSideAlone(claim, passage) ?? otherSpan(claim, passage) ?? otherTimes(claim, passage) ?? notSteady(claim, passage);
   if (more) return more;
   return otherPart(claim, passage) ?? otherFirst(claim, passage) ?? otherRank(claim, passage) ?? otherMiddle(claim, passage) ?? otherWay(claim, passage);
