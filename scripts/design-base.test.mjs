@@ -76,11 +76,12 @@ describe("the design base", () => {
 
   it("sets a question larger than every heading of its answer (56.0)", () => {
     const sheet = rules(css["app/04-chat.css"]);
-    const token = (name) => Number(new RegExp(`${name}:\\s*([\\d.]+)px`).exec(css["tokens.css"])[1]);
-    const heading = sheet.find((r) => r.sel === ".message.assistant .markdown :is(h1, h2)").body;
-    expect(heading).toMatch(/var\(--text-read-subtitle\)/);
-    const question = sheet.filter((r) => /^\.message\.user \.message-body$/.test(r.sel)).map((r) => /font-size:[^;]*?([\d.]+)px/.exec(r.body)?.[1]).filter(Boolean);
-    expect(Number(question.at(-1))).toBeGreaterThan(token("--text-read-subtitle"));
+    const size = (sel) => {
+      const token = /font-size: calc\(var\((--[\w-]+)\)/.exec(sheet.filter((r) => r.sel === sel).at(-1).body)[1];
+      return Number(new RegExp(`${token}:\\s*([\\d.]+)px`).exec(css["tokens.css"])[1]);
+    };
+    const question = size(".message.user .message-body");
+    for (const heading of [".message.assistant .markdown h1", ".markdown h2", ".markdown h3"]) expect(size(heading)).toBeLessThan(question);
   });
 
   it("keeps the record's count readable on the chosen tab (56.0)", () => {

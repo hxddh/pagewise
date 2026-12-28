@@ -105,9 +105,9 @@
 
 /* The question is the heading of its answer (49.0), not a bubble across from it. */
 .message.user .message-body {
-  font-size: calc(18px * var(--reading-scale));
+  font-size: calc(var(--text-read-display) * var(--reading-scale));
   font-weight: 600;
-  line-height: 1.4;
+  line-height: 1.35;
 }
 
 .message.assistant + .message.user {
@@ -297,13 +297,9 @@
   font-size: calc(var(--text-read) * var(--reading-scale));
 }
 
-/* Under its question, which is 18px: an answer's own headings stand below it (56.0). They looked alike. */
-.message.assistant .markdown :is(h1, h2) {
-  font-size: calc(var(--text-read-subtitle) * var(--reading-scale));
-}
-
-.message.assistant .markdown h3 {
-  font-size: calc(var(--text-read) * var(--reading-scale));
+/* The question over it is the first heading (56.0): the two looked alike, so the answer's own begin a step lower. */
+.message.assistant .markdown h1 {
+  font-size: calc(var(--text-read-title) * var(--reading-scale));
 }
 
 /* A heading opening the answer carries no space above it. */

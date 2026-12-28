@@ -67,8 +67,7 @@ body
 .markdown h2
 .markdown h3
 .markdown h4
-.message.assistant .markdown :is(h1, h2)
-.message.assistant .markdown h3
+.message.assistant .markdown h1
 .markdown > :first-child
 .markdown ul, .markdown ol
 .markdown li + li
