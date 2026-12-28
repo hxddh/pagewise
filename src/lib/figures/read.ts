@@ -81,7 +81,10 @@ export function chineseNumeral(s: string): number | null {
       digit = 0;
       any = true;
     } else if (ch in LARGE) {
-      total += (section + digit) * LARGE[ch]!;
+      // 万亿 is one scale: what stands before 亿 is counted in it, the 万 too (56.0). A second 亿 is no number.
+      const unit = LARGE[ch]!;
+      if (unit === 1e8 && total >= unit) return null;
+      total = unit === 1e8 ? (total + section + digit) * unit : total + (section + digit) * unit;
       section = 0;
       digit = 0;
       any = true;

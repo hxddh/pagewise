@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { evaluateClaimAgainstPassage } from "./citation-check";
+import { everydayOpposite } from "./claim-opposites";
 
 const check = (claim: string, passage: string) => evaluateClaimAgainstPassage(claim, passage, passage);
 
@@ -24,6 +25,9 @@ describe("everyday opposites of the same thing (56.0)", () => {
     ["The price excludes delivery.", PRICE],
     ["The price includes training.", PRICE],
     ["Training is included in the price.", PRICE],
+    ["The monthly fee includes support.", "The monthly fee includes hosting. It excludes support."],
+    ["The monthly fee includes support.", "The setup fee includes training, while the monthly fee covers hosting and excludes support."],
+    ["月费包含技术支持。", "月费包含托管，但不包含技术支持。"],
     ["If they conflict, these Terms prevail over the Schedule.", PRICE],
     ["The delay is 40 ms.", "The delay is 40 ns."],
     ["The delay is over 40 ns.", "The delay is under 40 ns."],
@@ -79,7 +83,15 @@ describe("everyday opposites of the same thing (56.0)", () => {
     ["销售费用增加。", "销售费用同比增加，管理费用减少。"],
     ["第三季度收入增长。", "年度收入增长，第三季度收入亦增长。"],
     ["The run was repeated twice as often.", "The run was repeated five times."],
+    ["The monthly fee includes support.", "Support comes with the monthly fee. The setup fee excludes support."],
+    ["The monthly fee excludes support.", "The setup fee includes support, while the monthly fee is for hosting alone."],
+    ["Support is included in the monthly fee.", "The monthly fee is due on the first, and the setup fee excludes support."],
   ])("not: %s", (claim, passage) => expect(check(claim, passage)).toEqual([]));
+
+  it("does not take the installation fee for the monthly fee", () => {
+    expect(everydayOpposite("月费包含技术支持。", "技术支持随月费提供。安装费不包含技术支持。")).toBeNull();
+    expect(everydayOpposite("月费不包含技术支持。", "安装费包含技术支持，月费仅用于托管。")).toBeNull();
+  });
 
   it("does not take a hedge for a licence", () => {
     expect(check("The average fell by about 9%.", "The average fell by 7.4%.")).not.toEqual([]);

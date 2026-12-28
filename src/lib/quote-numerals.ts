@@ -2,7 +2,7 @@ import { chineseNumeral } from "./figures/read";
 
 const DIGITS = "零〇一二两三四五六七八九壹贰叁肆伍陆柒捌玖";
 const NUMERAL_RE = new RegExp(
-  String.raw`(百分之)?(?:(\d{1,3}(?:,\d{3})+|\d+)(\.\d+)?([万亿])?|([${DIGITS}十拾][${DIGITS}十百千万亿拾佰仟]*)(?:点([零〇一二三四五六七八九]+))?)`,
+  String.raw`(百分之)?(?:(\d{1,3}(?:,\d{3})+|\d+)(\.\d+)?(万亿|[万亿])?|([${DIGITS}十拾][${DIGITS}十百千万亿拾佰仟]*)(?:点([零〇一二三四五六七八九]+))?)`,
   "g",
 );
 const RUN = new RegExp(`[${DIGITS}]{2}`);
@@ -43,7 +43,7 @@ export function inDigits(words: string): { text: string; at: number[]; end: numb
     let value: string | null;
     if (digits) {
       const plain = digits.replace(/,/g, "") + (decimals ?? "");
-      value = scale ? String(Number((Number(plain) * (scale === "万" ? 1e4 : 1e8)).toPrecision(15))) : plain;
+      value = scale ? String(Number((Number(plain) * (scale === "万" ? 1e4 : scale === "亿" ? 1e8 : 1e12)).toPrecision(15))) : plain;
     } else {
       const n = plainNumeral(chinese!);
       value = n === null ? null : `${n}${point ? `.${[...point].map((c) => chineseNumeral(c)).join("")}` : ""}`;

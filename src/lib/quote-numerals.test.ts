@@ -24,6 +24,10 @@ describe("a quote whose numbers the page writes the other way (56.0)", () => {
     }
     expect(lit(page("付款期为三十六个工作日"), "6个工作日")).toEqual([]);
     expect(lit(page("利率为百分之十点五，按年"), "利率为10%")).toEqual([]);
+    for (const written of ["一万亿", "1万亿"]) {
+      expect(lit(page(`合同总价为${written}元整`), "合同总价为10000元整"), written).toEqual([]);
+      expect(lit(page(`合同总价为${written}元整`), "合同总价为1,000,000,000,000元"), written).toHaveLength(1);
+    }
     expect(inDigits("两三个月三百五").text).toBe("两三个月三百五");
     expect(inDigits("二十三、一百零五、二〇二五、十").text).toBe("23、105、2025、10");
   });

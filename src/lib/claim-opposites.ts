@@ -203,13 +203,30 @@ const INSIDE = /\b(?:includ(?:es?|ed|ing)|covers?|contains?|comprises?)\b|包含
 const OUTSIDE = /\bexclud(?:es?|ing)\b|\b(?:do|does|did|shall|will)\s+not\s+(?:include|cover|contain)\b|\bnot\s+includ(?:e|ing)\b|不包含|不包括|不涵盖|不含/gi;
 const LIST_ENDS = /\bbut\b|\bexcept\b|\bexclud|\binclud|\bnot\b|但|除外|不包|不含|包含|包括|[。；;!?\n]|\.(?=\s|$)/i;
 
+const ASIDE = /[。；;!?！？\n，,]|\.(?=\s|$)|\b(?:and|but|while|whereas|though|although)\b|但|而/i;
+
+interface Part {
+  out: boolean;
+  list: string;
+  /** What it is said of: the words before it, or the one before's when it has none of its own ("It excludes …"). */
+  of: string[];
+}
+
 /** What a text says is part of a thing, and what is not. */
-function parts(text: string): { inside: string; outside: string } {
-  let [inside, outside] = ["", ""];
+function parts(text: string): Part[] {
   const masked = text.replace(OUTSIDE, (m) => "\u0001".repeat(m.length));
-  for (const m of text.matchAll(OUTSIDE)) outside += `${text.slice(m.index + m[0].length).split(LIST_ENDS)[0]!}\n`;
-  for (const m of masked.matchAll(INSIDE)) inside += `${text.slice(m.index + m[0].length, text.length).split(LIST_ENDS)[0]!.split("\u0001")[0]!}\n`;
-  return { inside, outside };
+  const found = [
+    ...[...text.matchAll(OUTSIDE)].map((m) => ({ m, out: true })),
+    ...[...masked.matchAll(INSIDE)].map((m) => ({ m, out: false })),
+  ].sort((a, b) => a.m.index - b.m.index);
+  let of: string[] = [];
+  let from = 0;
+  return found.map(({ m, out }) => {
+    const own = named(text.slice(from, m.index).split(ASIDE).at(-1)!).filter((w) => !LOOSE.has(w));
+    from = m.index + m[0].length;
+    if (own.length > 0) of = own;
+    return { out, list: text.slice(from).split(LIST_ENDS)[0]!, of };
+  });
 }
 
 /** Left out where the passage puts it in, or in where it leaves it out. */
@@ -230,15 +247,16 @@ function otherPart(claim: string, passage: string): string | null {
     left = Boolean(passive[2]) !== /excluded/i.test(passive[0]);
   } else return null;
   if (thing.length === 0 || thing.length > 6) return null;
-  const { inside, outside } = parts(passage);
-  const [mine, theirs] = left ? [outside, inside] : [inside, outside];
+  // Of the same thing: "the fee includes", "the monthly fee"; the setup fee is another.
+  const owner = named(m && !passive ? claim.slice(0, m.index) : claim.slice(passive![0].length)).filter((w) => !LOOSE.has(w));
+  const same = (of: string[]) => owner.length === 0 || of.length === 0 || share(owner, new Set(of)) === 1 || share(of, new Set(owner)) === 1;
+  const said = parts(passage);
   // The thing whole: "patients with diabetes" left out does not leave out the patients.
   const has = (list: string) =>
     list.split(/[\n,，、]|\s(?:and|or)\s|[和与及]|\s(?:such\s+as|including)\s/i).some((l) => share(thing, new Set(named(l))) === 1 && share(named(l), new Set(thing)) === 1);
-  if (!has(theirs) || share(thing, new Set(named(mine))) > 0) return null;
-  // Of the same thing: "the fee includes", "the monthly fee".
-  const owner = named(m && !passive ? claim.slice(0, m.index) : claim.slice(passive![0].length)).filter((w) => !LOOSE.has(w));
-  return owner.length === 0 || share(owner, new Set(named(passage))) >= 0.5 ? (passive?.[0].trim().split(/\s+/).slice(-3).join(" ") ?? m![0]) : null;
+  if (!said.some((p) => p.out !== left && same(p.of) && has(p.list))) return null;
+  if (said.some((p) => p.out === left && share(thing, new Set(named(p.list))) > 0)) return null;
+  return passive?.[0].trim().split(/\s+/).slice(-3).join(" ") ?? m![0];
 }
 
 const PREVAILS = /以([^，。；;以]{1,20}?)为准|([A-Za-z][\w\s'’-]{1,60}?)\s+(?:(?:shall|will|would)\s+)?(?:prevails?|controls?|governs?|takes?\s+(?:precedence|priority))\b/gi;
