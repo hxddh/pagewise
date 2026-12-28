@@ -14,7 +14,7 @@ vi.mock("../i18n", () => ({
 import { registerPreviewActions } from "../lib/preview-actions";
 const { WorkspaceHeader, WorkspaceChromeProvider } = await import("./WorkspaceHeader");
 
-function setup(chromeOverrides: Record<string, unknown> = {}) {
+function setup(chromeOverrides: Record<string, unknown> = {}, propOverrides: Record<string, unknown> = {}) {
   const chrome = {
     slot: null,
     panelTab: "chat" as const,
@@ -38,6 +38,7 @@ function setup(chromeOverrides: Record<string, unknown> = {}) {
     onPageChange: vi.fn(),
     thumbsVisible: false,
     onToggleThumbs: vi.fn(),
+    ...propOverrides,
   };
   const view = render(
     <WorkspaceChromeProvider value={chrome}>
@@ -261,12 +262,26 @@ describe("the header after the rail (v34)", () => {
     expect(view.getAllByRole("menuitem").map((r) => r.textContent)).toEqual(["preview.showInFolder", "preview.copyPath"]);
   });
 
-  it("opens the library from the file name", () => {
+  it("has the last other documents under the file name, and the library after them (56.0)", () => {
     const onOpenLibrary = vi.fn();
-    const { view } = setup({ onOpenLibrary, libraryOpen: false });
+    const onOpenRecent = vi.fn();
+    const onOpenFile = vi.fn();
+    const recents = ["report", "a", "b", "c", "d"].map((n) => ({ path: `/docs/${n}.pdf`, name: `${n}.pdf`, kind: "pdf", openedAt: 1 }));
+    const { view } = setup({ onOpenLibrary, onOpenRecent, onOpenFile, recents }, { path: "/docs/report.pdf" });
     const button = view.getByRole("button", { name: /report\.pdf/ });
-    expect(button.getAttribute("aria-haspopup")).toBe("dialog");
-    fireEvent.click(button);
+    expect(button.getAttribute("aria-haspopup")).toBe("menu");
+    const pick = (i: number) => {
+      fireEvent.click(button);
+      const rows = view.getAllByRole("menuitem");
+      expect(rows.map((r) => r.textContent)).toEqual(["a.pdf", "b.pdf", "c.pdf", "sidebar.openDocumentCtrl+O", "sidebar.library"]);
+      fireEvent.click(rows[i]!);
+      expect(view.queryAllByRole("menuitem")).toHaveLength(0);
+    };
+    pick(1);
+    expect(onOpenRecent).toHaveBeenCalledWith("/docs/b.pdf");
+    pick(3);
+    expect(onOpenFile).toHaveBeenCalledTimes(1);
+    pick(4);
     expect(onOpenLibrary).toHaveBeenCalledTimes(1);
   });
 

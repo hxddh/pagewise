@@ -297,6 +297,15 @@
   font-size: calc(var(--text-read) * var(--reading-scale));
 }
 
+/* Under its question, which is 18px: an answer's own headings stand below it (56.0). They looked alike. */
+.message.assistant .markdown :is(h1, h2) {
+  font-size: calc(var(--text-read-subtitle) * var(--reading-scale));
+}
+
+.message.assistant .markdown h3 {
+  font-size: calc(var(--text-read) * var(--reading-scale));
+}
+
 /* A heading opening the answer carries no space above it. */
 .markdown > :first-child {
   margin-top: 0;
@@ -927,6 +936,29 @@ td > .cite:first-child::before {
 
 .record-level {
   font-weight: 600;
+}
+
+/* A sentence, its control after the last word (56.0): as three columns side by side each of them broke in two. */
+.record-locate-said {
+  display: block;
+  padding-left: 15px;
+  text-indent: -15px;
+}
+
+.record-locate-said > svg {
+  margin-right: var(--space-xs);
+  vertical-align: -1px;
+}
+
+.record-locate-said > .record-level {
+  margin-right: var(--space-sm);
+  white-space: nowrap;
+}
+
+.record-locate-said > .record-trust-action {
+  margin: 0;
+  text-indent: 0;
+  white-space: nowrap;
 }
 
 /* Nothing to check against. Not a warning: the claim was never in doubt, it was never checked. */

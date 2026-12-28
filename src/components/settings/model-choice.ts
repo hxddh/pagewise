@@ -134,7 +134,10 @@ export function capabilityLine(caps: ModelCapabilities, t: T): string {
   const { tools, vision, reasoning, context } = caps.sources;
   const others = new Set<CapabilitySource>([tools, vision, reasoning]);
   const size = t("settings.capContext", { tokens: formatTokens(caps.contextTokens) });
-  const own = others.has(context) && others.size === 1 ? size : `${size} (${t(`settings.source.${context}`)})`;
+  const source = t(`settings.source.${context}`);
+  // In Chinese, Chinese brackets.
+  const beside = /\p{Script=Han}/u.test(size) ? `${size}（${source}）` : `${size} (${source})`;
+  const own = others.has(context) && others.size === 1 ? size : beside;
   return t("settings.capsLine", {
     tags: capabilityTags(caps, t).map((tag) => (tag === size ? own : tag)).join(" · "),
     sources: [...others].map((s) => t(`settings.source.${s}`)).join(", "),

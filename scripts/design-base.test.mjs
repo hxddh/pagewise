@@ -74,6 +74,33 @@ describe("the design base", () => {
     expect(sheet.find((r) => r.sel === ".margin-reply-card").body).toMatch(/margin-bottom: calc\(-1 \* var\(--space-md\)\)/);
   });
 
+  it("sets a question larger than every heading of its answer (56.0)", () => {
+    const sheet = rules(css["app/04-chat.css"]);
+    const token = (name) => Number(new RegExp(`${name}:\\s*([\\d.]+)px`).exec(css["tokens.css"])[1]);
+    const heading = sheet.find((r) => r.sel === ".message.assistant .markdown :is(h1, h2)").body;
+    expect(heading).toMatch(/var\(--text-read-subtitle\)/);
+    const question = sheet.filter((r) => /^\.message\.user \.message-body$/.test(r.sel)).map((r) => /font-size:[^;]*?([\d.]+)px/.exec(r.body)?.[1]).filter(Boolean);
+    expect(Number(question.at(-1))).toBeGreaterThan(token("--text-read-subtitle"));
+  });
+
+  it("keeps the record's count readable on the chosen tab (56.0)", () => {
+    const count = rules(css["app/13-chat-late.css"]).find((r) => r.sel === ".panel-tab-count").body;
+    expect(count).toMatch(/color: var\(--text-secondary\)/);
+  });
+
+  it("writes a warning in the record as one sentence, its control after the last word (56.0)", () => {
+    const sheet = rules(css["app/04-chat.css"]);
+    expect(sheet.find((r) => r.sel === ".record-locate-said").body).toMatch(/display: block/);
+    expect(readFileSync(join(STYLES, "../components/RecordPanel.tsx"), "utf8")).toMatch(/record-locate record-locate-said /);
+  });
+
+  it("keeps the ask box out of the sidebar that lies over the page (56.0)", () => {
+    const sheet = rules(css["app/07-preview-chrome.css"]);
+    const beside = sheet.filter((r) => /\[data-narrow\]:has\(> \.thumb-sidebar\) \.margin-ask-stack/.test(r.sel));
+    expect(beside).toHaveLength(2);
+    for (const r of beside) expect(r.body).toMatch(/left: calc\(50% \+ 100px\)/);
+  });
+
   it("keeps an answer's own actions readable before they are pointed at (54.0)", () => {
     const rest = rules(css["app/04-chat.css"]).find((r) => r.sel === ".message-assistant-actions").body;
     const alpha = Number(/opacity:\s*([\d.]+)/.exec(rest)?.[1] ?? 1);

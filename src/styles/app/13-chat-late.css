@@ -300,7 +300,7 @@
 .panel-tab-count {
   font-size: var(--text-xs);
   font-variant-numeric: tabular-nums;
-  color: var(--text-muted);
+  color: var(--text-secondary); /* the muted grey is 3.6:1 on the chosen tab in the dark (56.0) */
 }
 
 /* --- v42: Playbooks, Extraction Matrix, Verification Strip --- */

@@ -38,6 +38,7 @@ import { isApple, modKey } from "../lib/shortcut-display";
 import { popupMenu } from "../lib/native-popup-menu";
 import { PopupMenuFallback, type FallbackMenu } from "./PopupMenuFallback";
 import { subscribeWriteHealth, unsavedWrites } from "../lib/store-health";
+import type { RecentFile } from "../lib/recent-files";
 import { dragRegion } from "../lib/titlebar";
 
 /**
@@ -75,8 +76,10 @@ export interface WorkspaceChrome {
   onOpenExport: () => void;
   onClearChat: () => void;
   onToggleAgent: () => void;
-  /** The library (recents), opened from the file name since the rail went (v34). */
-  libraryOpen?: boolean;
+  /** The other documents, in the file name's menu (56.0): the last ones, another file, and the library. */
+  recents?: readonly RecentFile[];
+  onOpenRecent?: (path: string) => void;
+  onOpenFile?: () => void;
   onOpenLibrary?: () => void;
   onOpenSettings?: () => void;
   /** The command palette (⌘K): every command, the overflow's included. */
@@ -211,6 +214,71 @@ function ZoomReadout({
               }}
             />
           ))}
+      </AnchoredMenu>
+    </>
+  );
+}
+
+/** Recent documents in the file name's menu. */
+const RECENTS_SHOWN = 3;
+
+/**
+ * The file name is the way to the other documents (v34). It opened the library, a drawer as tall as the window
+ * for a file or two; since 56.0 it is a menu, with the library as its last row.
+ */
+function FileNameMenu({
+  basename,
+  filename,
+  path,
+  chrome,
+  onContextMenu,
+}: {
+  basename: string;
+  filename: string;
+  path?: string;
+  chrome: WorkspaceChrome;
+  onContextMenu: (e: React.MouseEvent) => void;
+}) {
+  const { t } = useI18n();
+  const [open, setOpen] = useState(false);
+  const ref = useRef<HTMLButtonElement>(null);
+  const others = (chrome.recents ?? []).filter((f) => f.path !== path).slice(0, RECENTS_SHOWN);
+  const row = (key: string, label: string, run: () => void, title?: string, trailing?: ReactNode) => (
+    <ListRow
+      key={key}
+      role="menuitem"
+      className="zoom-menu-item"
+      label={<span className="file-menu-name">{label}</span>}
+      title={title}
+      trailing={trailing}
+      onClick={() => {
+        setOpen(false);
+        run();
+      }}
+    />
+  );
+  return (
+    <>
+      <Button
+        ref={ref}
+        variant="ghost"
+        size="md"
+        className="preview-filename preview-filename-btn"
+        onClick={() => setOpen((o) => !o)}
+        aria-haspopup="menu"
+        aria-expanded={open}
+        aria-label={`${basename} — ${t("sidebar.library")}`}
+        title={filename}
+        onContextMenu={onContextMenu}
+      >
+        <span className="preview-filename-text">{basename}</span>
+        <ChevronDown size={12} aria-hidden />
+      </Button>
+      <AnchoredMenu open={open} onClose={() => setOpen(false)} anchorRef={ref} align="start" className="anchored-popover file-menu">
+        {others.map((f) => row(f.path, f.name, () => chrome.onOpenRecent?.(f.path), f.path))}
+        {others.length > 0 && <div className="zoom-menu-divider" role="separator" />}
+        {chrome.onOpenFile && row("open", t("sidebar.openDocument"), chrome.onOpenFile, undefined, <kbd>{modKey()}O</kbd>)}
+        {chrome.onOpenLibrary && row("library", t("sidebar.library"), chrome.onOpenLibrary)}
       </AnchoredMenu>
     </>
   );
@@ -474,23 +542,8 @@ export function WorkspaceHeader({
           </Button>
         )}
         <div className="toolbar-names" {...drag}>
-          {/* The file name is the way to the other documents (v34): the library drawer the rail
-              used to open, from the edge it opens on. */}
           {chrome?.onOpenLibrary ? (
-            <Button
-              variant="ghost"
-              size="md"
-              className="preview-filename preview-filename-btn"
-              onClick={chrome.onOpenLibrary}
-              aria-haspopup="dialog"
-              aria-expanded={!!chrome.libraryOpen}
-              aria-label={`${basename} — ${t("sidebar.library")}`}
-              title={filename}
-              onContextMenu={openFileMenu}
-            >
-              <span className="preview-filename-text">{basename}</span>
-              <ChevronDown size={12} aria-hidden />
-            </Button>
+            <FileNameMenu basename={basename} filename={filename} path={path} chrome={chrome} onContextMenu={openFileMenu} />
           ) : (
             <span className="preview-filename" title={filename} onContextMenu={openFileMenu}>
               {basename}

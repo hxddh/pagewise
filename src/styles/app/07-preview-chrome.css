@@ -34,6 +34,17 @@
   white-space: nowrap;
 }
 
+.file-menu {
+  max-width: 320px;
+}
+
+.file-menu-name {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
 .preview-filename-btn > svg {
   flex-shrink: 0; /* a long name took its width (55.0) */
 }
@@ -83,6 +94,16 @@
   inset: 0 auto 0 0;
   z-index: var(--z-toolbar);
   box-shadow: var(--shadow-md);
+}
+
+/* In the room the sidebar leaves (56.0): the question's first words lay over its pages. */
+.preview-with-thumbs[data-narrow]:has(> .thumb-sidebar) .margin-ask-stack:not([data-away="small"]) {
+  left: calc(50% + 100px);
+  width: min(520px, calc(100% - 200px - 2 * var(--space-lg)));
+}
+
+.preview-with-thumbs[data-narrow]:has(> .thumb-sidebar) .margin-ask-stack[data-away="small"] {
+  left: calc(50% + 100px);
 }
 
 /* Over the sidebar's border, taking no room of its own (54.0). */

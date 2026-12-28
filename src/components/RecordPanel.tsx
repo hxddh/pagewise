@@ -1131,10 +1131,11 @@ function TrustLine({
     numbers: mismatch ? mismatch.unstated.join(locale === "zh-CN" ? "、" : ", ") : "",
   });
   return (
-    <p className={`record-locate ${doubtful ? `tone-${level}` : "record-locate-unverified"}`}>
+    <p className={`record-locate record-locate-said ${doubtful ? `tone-${level}` : "record-locate-unverified"}`}>
       {doubtful && <AlertTriangle size={11} aria-hidden />}
       {doubtful && <span className="record-level">{t(`level.${level}`)}</span>}
       {text}
+      {trustNeedsReader(trust) && "\u2002"}
       {trustNeedsReader(trust) && (
         <Button
           variant="link"
