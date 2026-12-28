@@ -224,8 +224,8 @@ export function useDocAgent(chatId: string | null = null) {
   /** The last answer when a question was sent: Retry goes on from a later one, and asks afresh over this one. */
   const answerBeforeRef = useRef<string | undefined>(undefined);
 
-  /** The answer that finished and has not had its second reading (50.0), and the document it is about. */
-  const toReadAgainRef = useRef<string | null>(null);
+  /** The answer that finished and has not had its second reading (50.0), as it is kept, and the document it is about. */
+  const toReadAgainRef = useRef<PageWiseUIMessage | null>(null);
   const askedOfRef = useRef<{ path: string; totalPages: number }>({ path: "", totalPages: 0 });
   const readAgainAbortRef = useRef<AbortController | null>(null);
 
@@ -260,8 +260,9 @@ export function useDocAgent(chatId: string | null = null) {
       const whole = finished && !isError && getPageWiseMetadata(message)?.finishReason !== "length";
       // Page numbers put right first (48.0): the corrections name the citations as they read then.
       const moves = takeCitationMoves();
-      setMessagesRef.current?.((prev) =>
-        prev
+      let kept = message;
+      setMessagesRef.current?.((prev) => {
+        const settled = prev
           .filter((m) => finished || !(m.id === message.id && m.parts.length === 0))
           .map((m) => {
             if (m.id !== message.id) return m;
@@ -295,10 +296,12 @@ export function useDocAgent(chatId: string | null = null) {
                 : {}),
             };
             return { ...m, ...(rewritten ? { parts: parts as typeof m.parts } : {}), metadata };
-          }),
-      );
+          });
+        kept = settled.find((m) => m.id === message.id) ?? kept;
+        return settled;
+      });
 
-      if (whole && message.role === "assistant") toReadAgainRef.current = message.id;
+      if (whole && message.role === "assistant") toReadAgainRef.current = kept;
     },
   });
   setMessagesRef.current = chat.setMessages;
@@ -313,8 +316,10 @@ export function useDocAgent(chatId: string | null = null) {
     if (controller) readAgainAbortRef.current = controller;
     void import("../lib/second-reading").then((m) =>
       m.readAnswersAgain({
-        messages: chat.messages,
-        finished,
+        // The messages of this render can still be those from before the answer's page numbers and
+        // corrections were put in: what they say is not what is shown, and was read in its place (56.0).
+        messages: finished ? chat.messages.map((x) => (x.id === finished.id ? finished : x)) : chat.messages,
+        finished: finished?.id ?? null,
         ...askedOfRef.current,
         signal: controller?.signal ?? new AbortController().signal,
         save: (id, kept) =>
