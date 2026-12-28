@@ -1831,7 +1831,10 @@ export async function renderTextLayer(
   // pdf.js measured these words in the page's own language, or in none. Under the app's `lang` the
   // generic fonts are other fonts, and in Chinese every selection ran 20% past its words (53.0).
   container.lang = (textContent as { lang?: string | null }).lang ?? "";
-  container.replaceChildren(...staging.childNodes);
+  // pdf.js ends each line with a break but the last, so what was copied over a page's end ran two words together (56.0).
+  const lineEnd = docDom.createElement("br");
+  lineEnd.setAttribute("role", "presentation");
+  container.replaceChildren(...staging.childNodes, ...(staging.lastElementChild?.tagName === "BR" ? [] : [lineEnd]));
 
   let currentScale = scale;
   return {

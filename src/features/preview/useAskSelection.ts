@@ -1,4 +1,5 @@
 import { useEffect, useState, type RefObject } from "react";
+import { joinWords } from "../../lib/ocr/ocr-result";
 import { watchWordDrags } from "./word-drag";
 
 export interface PageSelectionSlice {
@@ -95,9 +96,9 @@ export function lineRects(range: Pick<Range, "getClientRects">, fallback: Client
   ];
 }
 
-/** Across a page break, each page's part with a space between: not "page 1.Section 2" run together (v31.2). */
+/** Across a page break, each page's part with a space between: not "page 1.Section 2" run together (v31.2). None in Chinese (56.0). */
 export const selectionText = (text: string, pages: readonly PageSelectionSlice[]) =>
-  pages.filter((p) => p.text).length > 1 ? pages.map((p) => p.text).filter(Boolean).join(" ") : text;
+  pages.filter((p) => p.text).length > 1 ? pages.reduce((out, p) => (p.text ? joinWords(out, p.text) : out), "") : text;
 
 /**
  * Track a non-empty text selection inside `containerRef` (the pages' scroll container): its trimmed

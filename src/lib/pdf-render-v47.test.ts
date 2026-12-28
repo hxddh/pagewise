@@ -123,6 +123,14 @@ afterEach(() => {
 
 const flush = () => new Promise<void>((r) => setTimeout(r, 0));
 
+it("ends a page's last line as it ends the others, so a copy over the page break keeps its words apart (56.0)", async () => {
+  const page = Object.assign(fakePage(1), { getTextContent: async () => ({ items: [], styles: {}, lang: null }) });
+  getDocumentMock.mockReturnValue({ promise: Promise.resolve(fakeDoc([page])) });
+  const layer = document.createElement("div");
+  await renderTextLayer("/end.pdf", 1, 1, layer);
+  expect(layer.innerHTML).toBe('<span>words</span><br role="presentation">');
+});
+
 describe("the text layer is laid out in the language it was measured in (53.0)", () => {
   it.each([
     ["en-GB", "en-GB"],
