@@ -92,6 +92,34 @@ describe("WorkspaceHeader", () => {
     expect(view.container.querySelector(".toolbar-page-section")?.textContent).toBe("3. Results");
   });
 
+  it("keeps the arrows, the number and the zoom where they are while pages turn (56.0)", () => {
+    const { chrome } = setup();
+    cleanup();
+    const at = (page: number, more: object = {}) => (
+      <WorkspaceChromeProvider value={chrome as never}>
+        <WorkspaceHeader
+          {...({
+            filename: "/docs/report.pdf", page, totalPages: 120, zoom: "fit-width", onZoomChange: vi.fn(),
+            onPageChange: vi.fn(), thumbsVisible: false, onToggleThumbs: vi.fn(), ...more,
+          } as unknown as Parameters<typeof WorkspaceHeader>[0])}
+        />
+      </WorkspaceChromeProvider>
+    );
+    const view = render(at(9));
+    // What stands in the middle has nothing whose length is the page's own: not a name, not Back.
+    const pill = () => view.container.querySelector<HTMLElement>(".preview-toolbar-center")!;
+    const shape = () => [...pill().querySelectorAll("*")].map((e) => `${e.tagName}.${e.getAttribute("class")}`);
+    const first = shape();
+    view.rerender(at(10, { section: "10. A very long name", canGoBack: true, backPage: 3, onGoBack: vi.fn() }));
+    expect(shape()).toEqual(first);
+    // Room for three digits at any page, and while the number is typed over.
+    const room = () => pill().querySelector<HTMLElement>(".toolbar-page-current")!.style.minWidth;
+    expect(room()).toBe("3ch");
+    fireEvent.click(view.getByText("10"));
+    expect(room()).toBe("3ch");
+    expect(pill().querySelector("input")).not.toBeNull();
+  });
+
   it("toggles the sidebar and the panel from their header buttons", () => {
     const { view, chrome, props } = setup();
     fireEvent.click(view.getByLabelText("preview.thumbnailsShow"));
@@ -265,7 +293,7 @@ describe("the header after the rail (v34)", () => {
         />
       </WorkspaceChromeProvider>,
     );
-    const back = view.container.querySelector<HTMLButtonElement>(".preview-toolbar-center .toolbar-back")!;
+    const back = view.container.querySelector<HTMLButtonElement>(".toolbar-left .toolbar-back")!;
     expect(back).not.toBeNull();
     fireEvent.click(back);
     expect(onGoBack).toHaveBeenCalledTimes(1);

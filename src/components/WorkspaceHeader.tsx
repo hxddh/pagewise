@@ -2,6 +2,7 @@ import {
   createContext,
   useContext,
   useEffect,
+  useMemo,
   useRef,
   useState,
   useSyncExternalStore,
@@ -50,7 +51,7 @@ import { dragRegion } from "../lib/titlebar";
  *
  * 39.0 made the strip honest about the reading state rather than adding to it:
  * the zoom percentage sits in the page pill and opens the presets (they were
- * seven rows of ⋯), the page pill names the section, the sidebar has a button
+ * seven rows of ⋯), the section is named, the sidebar has a button
  * where it had only ⌘B and a ⋯ row, and the assistant button stays put as a
  * toggle. ⋯ keeps only what has no other home; the palette (⌘K) lists all of it.
  *
@@ -218,7 +219,6 @@ function PageNav({
   page,
   totalPages,
   pageLabels,
-  section,
   onPageChange,
   onStepPage,
   paired,
@@ -227,7 +227,6 @@ function PageNav({
   page: number;
   totalPages: number;
   pageLabels?: string[];
-  section?: string | null;
   onPageChange: (page: number) => void;
   onStepPage?: (page: number) => void;
   /** Pages stand side by side: a step is a pair (48.0). */
@@ -241,6 +240,8 @@ function PageNav({
   const [editing, setEditing] = useState(false);
   const [draft, setDraft] = useState(String(page));
   const inputRef = useRef<HTMLInputElement>(null);
+  // Room for the longest number this document has (56.0): the arrows stay under the pointer from page 9 to 10.
+  const longest = useMemo(() => Math.min(6, Math.max(0, ...(pageLabels ?? []).map((l) => l.length))), [pageLabels]);
 
   useEffect(() => {
     setDraft(String(page));
@@ -279,6 +280,23 @@ function PageNav({
 
   const mod = modKey();
   const step = (direction: 1 | -1) => (onStepPage ?? onPageChange)(steppedPage(page, direction, paired));
+  const ofPages = t("preview.pageOf", { page, total: totalPages });
+  const position = (
+    <>
+      {/* The printed number leads; the position follows, quieter. Shown
+          only where the two disagree. */}
+      {longest > 0 && (
+        <span className="toolbar-page-printed" style={{ minWidth: `${longest}ch` }}>
+          {printed}
+        </span>
+      )}
+      <span className="toolbar-page-current" style={{ minWidth: `${String(totalPages).length}ch` }}>
+        {page}
+      </span>
+      <span className="toolbar-page-sep">/</span>
+      <span className="toolbar-page-total">{totalPages}</span>
+    </>
+  );
   return (
     <div className="toolbar-group toolbar-group-page">
       <Button
@@ -293,50 +311,47 @@ function PageNav({
         <IconChevronLeft size={14} />
       </Button>
       {editing ? (
-        <Input
-          ref={inputRef}
-          size="sm"
-          numeric
-          className="toolbar-page-input"
-          value={draft}
-          // Digits only where pages are numbered with digits; a document that
-          // prints "iv" or "A-1" needs those characters to reach `commit`.
-          onChange={(e) =>
-            setDraft(
-              pageLabels ? e.target.value.slice(0, 24) : e.target.value.replace(/\D/g, ""),
-            )
-          }
-          onBlur={commit}
-          onKeyDown={(e) => {
-            if (e.nativeEvent.isComposing || e.keyCode === 229) return;
-            if (e.key === "Enter") {
-              e.preventDefault();
-              commit();
+        // Typed over the number it stands for, at its size: nothing beside it moves.
+        <span className="ui-btn ui-btn--md toolbar-btn toolbar-page-label toolbar-page-editing">
+          {position}
+          <Input
+            ref={inputRef}
+            size="sm"
+            numeric
+            className="toolbar-page-input"
+            value={draft}
+            // Digits only where pages are numbered with digits; a document that
+            // prints "iv" or "A-1" needs those characters to reach `commit`.
+            onChange={(e) =>
+              setDraft(
+                pageLabels ? e.target.value.slice(0, 24) : e.target.value.replace(/\D/g, ""),
+              )
             }
-            if (e.key === "Escape") {
-              setDraft(String(page));
-              setEditing(false);
-            }
-          }}
-          aria-label={t("preview.pageOf", { page, total: totalPages })}
-        />
+            onBlur={commit}
+            onKeyDown={(e) => {
+              if (e.nativeEvent.isComposing || e.keyCode === 229) return;
+              if (e.key === "Enter") {
+                e.preventDefault();
+                commit();
+              }
+              if (e.key === "Escape") {
+                setDraft(String(page));
+                setEditing(false);
+              }
+            }}
+            aria-label={ofPages}
+          />
+        </span>
       ) : (
         <Button
           variant="ghost"
           size="md"
           className="toolbar-btn toolbar-page-label"
           onClick={() => setEditing(true)}
-          title={section ? `${section} · ${t("preview.pageOf", { page, total: totalPages })}` : t("preview.pageOf", { page, total: totalPages })}
-          aria-label={t("preview.pageOf", { page, total: totalPages })}
+          title={ofPages}
+          aria-label={ofPages}
         >
-          {/* Where in a long document, not only which sheet (39.0): the section, cut short. */}
-          {section ? <span className="toolbar-page-section">{section}</span> : null}
-          {/* The printed number leads; the position follows, quieter. Shown
-              only where the two disagree. */}
-          {printed ? <span className="toolbar-page-printed">{printed}</span> : null}
-          <span className="toolbar-page-current">{page}</span>
-          <span className="toolbar-page-sep">/</span>
-          <span className="toolbar-page-total">{totalPages}</span>
+          {position}
         </Button>
       )}
       <Button
@@ -455,33 +470,40 @@ export function WorkspaceHeader({
             {thumbsVisible ? <PanelLeftClose size={16} aria-hidden /> : <PanelLeftOpen size={16} aria-hidden />}
           </Button>
         )}
-        {/* The file name is the way to the other documents (v34): the library drawer the rail
-            used to open, from the edge it opens on. */}
-        {chrome?.onOpenLibrary ? (
-          <Button
-            variant="ghost"
-            size="md"
-            className="preview-filename preview-filename-btn"
-            onClick={chrome.onOpenLibrary}
-            aria-haspopup="dialog"
-            aria-expanded={!!chrome.libraryOpen}
-            aria-label={`${basename} — ${t("sidebar.library")}`}
-            title={filename}
-            onContextMenu={openFileMenu}
-          >
-            <span className="preview-filename-text">{basename}</span>
-            <ChevronDown size={12} aria-hidden />
-          </Button>
-        ) : (
-          <span className="preview-filename" title={filename} onContextMenu={openFileMenu}>
-            {basename}
-          </span>
-        )}
+        <div className="toolbar-names" {...drag}>
+          {/* The file name is the way to the other documents (v34): the library drawer the rail
+              used to open, from the edge it opens on. */}
+          {chrome?.onOpenLibrary ? (
+            <Button
+              variant="ghost"
+              size="md"
+              className="preview-filename preview-filename-btn"
+              onClick={chrome.onOpenLibrary}
+              aria-haspopup="dialog"
+              aria-expanded={!!chrome.libraryOpen}
+              aria-label={`${basename} — ${t("sidebar.library")}`}
+              title={filename}
+              onContextMenu={openFileMenu}
+            >
+              <span className="preview-filename-text">{basename}</span>
+              <ChevronDown size={12} aria-hidden />
+            </Button>
+          ) : (
+            <span className="preview-filename" title={filename} onContextMenu={openFileMenu}>
+              {basename}
+            </span>
+          )}
+          {/* Where in a long document, not only which sheet (39.0). Beside the document's name since 56.0: in the
+              page pill its length moved the arrows at every turn. */}
+          {section ? (
+            <span className="toolbar-page-section" title={section} {...drag}>
+              {section}
+            </span>
+          ) : null}
+        </div>
         <NotSaved />
-      </div>
-
-      <div className="preview-toolbar-center" {...drag}>
-        {/* Back where a citation or a link took the reader from, beside where they are (v34). */}
+        {/* Back where a citation or a link took the reader from, beside where they are (v34).
+            At the end of this side, so the page control stays where it is when they come (56.0). */}
         {canGoBack && backPage > 0 && onGoBack && (
           <Button
             variant="ghost"
@@ -509,11 +531,13 @@ export function WorkspaceHeader({
             <Redo2 size={14} aria-hidden />
           </Button>
         )}
+      </div>
+
+      <div className="preview-toolbar-center" {...drag}>
         <PageNav
           page={page}
           totalPages={totalPages}
           pageLabels={pageLabels}
-          section={section}
           onPageChange={onPageChange}
           onStepPage={onStepPage}
           paired={zoom === "two-page"}

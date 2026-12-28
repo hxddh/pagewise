@@ -22,7 +22,6 @@
   min-width: 0;
   max-width: 100%;
   gap: var(--space-xs);
-  margin-left: calc(-1 * var(--space-sm));
   color: var(--text);
   font-weight: 500;
 }
