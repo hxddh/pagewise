@@ -138,6 +138,13 @@ describe("look output", () => {
   });
 });
 
+describe("what an answer marked (56.0)", () => {
+  it("keeps the marks' ids, which its Undo needs in every later turn and after a restart", () => {
+    const output = { shown: true, page: 2, marked: 1, markIds: ["m1"] };
+    expect(compactToolOutput("show", { marks: [{ page: 2, quote: "x" }] }, output)).toBe(output);
+  });
+});
+
 describe("a summary pruned again", () => {
   it("stays as it is", () => {
     const summary = compactToolOutput("read", { pages: 4 }, { pages: [{ page: 4, text: "Clause 9. ".repeat(1800) }] });
