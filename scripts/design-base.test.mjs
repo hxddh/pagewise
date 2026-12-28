@@ -63,6 +63,17 @@ describe("the design base", () => {
     expect(picture[0].body).toMatch(/width: 100% !important;\s*height: 100% !important;/);
   });
 
+  it("says at the foot of the answer over the page that there is more, with a line and no fade (56.0)", () => {
+    const sheet = rules(css["preview.css"]);
+    const text = sheet.find((r) => r.sel === ".margin-reply-text").body;
+    expect(text).toMatch(/max-height: clamp\([^;]*vh/);
+    // The cover goes with the words, the line stays: at the end one hides the other.
+    expect(text).toMatch(/var\(--bg-elevated\)\) 0 100% \/ 100% 1px no-repeat local,\s*linear-gradient\(var\(--border\), var\(--border\)\) 0 100% \/ 100% 1px no-repeat;/);
+    expect(sheet.filter((r) => /margin-reply/.test(r.sel) && /transparent|blur/.test(r.body))).toEqual([]);
+    // One piece with the bar: no gap for the page to show through.
+    expect(sheet.find((r) => r.sel === ".margin-reply-card").body).toMatch(/margin-bottom: calc\(-1 \* var\(--space-md\)\)/);
+  });
+
   it("keeps an answer's own actions readable before they are pointed at (54.0)", () => {
     const rest = rules(css["app/04-chat.css"]).find((r) => r.sel === ".message-assistant-actions").body;
     const alpha = Number(/opacity:\s*([\d.]+)/.exec(rest)?.[1] ?? 1);

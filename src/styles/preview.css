@@ -816,42 +816,46 @@
   white-space: nowrap;
 }
 
+/* The answer and the bar under it are one piece (56.0): in the gap between two, slices of the
+   page's own lines showed. */
 .margin-reply-card {
   display: flex;
   flex-direction: column;
-  gap: var(--space-xs);
-  padding: var(--space-xl) 20px var(--space-md);
-  border-radius: 18px;
+  margin-bottom: calc(-1 * var(--space-md));
+  border-bottom: 0;
+  border-radius: 20px 20px 0 0;
   animation: popover-in var(--transition);
+}
+
+.margin-ask-stack > .margin-reply-card + .margin-ask-bar {
+  padding-left: 20px; /* its words under the answer's */
+  border-top-color: var(--border-subtle);
+  border-radius: 0 0 20px 20px;
+  clip-path: inset(0 -48px -48px); /* its shadow is not on the answer */
 }
 
 /* The answer as the panel draws it, lists and tables included: bounded, and
    scrolled. At the panel's reading size and leading (46.0): at 12px it was a
-   size smaller than the same answer in the panel, over a page set larger still. */
+   size smaller than the same answer in the panel, over a page set larger still.
+   Half the window at most (56.0), and a line at the foot while there is more below: the first
+   ground moves with the words and covers the line at the end. */
 .margin-reply-text {
   color: var(--text);
   font-size: var(--text-read);
   line-height: var(--leading-read);
-  max-height: min(40vh, 18em);
-  margin-bottom: -0.75em; /* half the fade's own height, below */
+  max-height: clamp(8em, 50vh - 64px, 36em);
+  padding: var(--space-xl) 20px var(--space-xs);
+  border-radius: 19px 19px 0 0;
+  background:
+    linear-gradient(var(--bg-elevated), var(--bg-elevated)) 0 100% / 100% 1px no-repeat local,
+    linear-gradient(var(--border), var(--border)) 0 100% / 100% 1px no-repeat;
   overflow-y: auto;
-}
-
-/* Fades while there is more below (53.0): the last line shown was cut through its middle.
-   At the end it lies over its own height, under the last word. */
-.margin-reply-text::after {
-  content: "";
-  position: sticky;
-  bottom: 0;
-  display: block;
-  height: 1.5em;
-  background: linear-gradient(transparent, var(--bg-elevated));
-  pointer-events: none;
 }
 
 .margin-reply-actions {
   display: flex;
   flex-wrap: wrap;
+  padding: var(--space-xs) var(--space-md);
   align-items: center;
   justify-content: flex-end;
   gap: var(--space-xs);
@@ -916,7 +920,8 @@
   bottom: 68px;
 }
 
-.margin-ask-bar:focus-within {
+.margin-ask-bar:focus-within,
+.margin-reply-card:has(+ .margin-ask-bar:focus-within) {
   border-color: var(--border-strong);
 }
 
