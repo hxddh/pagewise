@@ -1083,6 +1083,8 @@ struct LopdfMeta {
     origins: Vec<(f32, f32)>,
     goto_links: Vec<Link>,
     has_struct_tree: bool,
+    /// Where the minus signs are that `upright_type3` found, in the file's bytes.
+    upside_down: Vec<usize>,
 }
 
 /// A page's two-column blocks: `(interleaved, separated)` Markdown line pairs.
@@ -1105,6 +1107,8 @@ struct CachedPdf {
     stamp: String,
     bytes: Arc<Vec<u8>>,
     lopdf_meta: OnceLock<Result<LopdfMeta, String>>,
+    /// The file as the extractor is given it, where that is not as it is (`upright_type3`).
+    upright: OnceLock<Option<Vec<u8>>>,
     positions: OnceLock<Result<PositionsData, String>>,
     large_positions: Mutex<HashMap<u32, Vec<TextItemRect>>>,
 }
@@ -1568,6 +1572,7 @@ pub fn unlock_pdf(path: &Path, password: &str) -> Result<(), String> {
         stamp,
         bytes: Arc::new(decrypted),
         lopdf_meta: OnceLock::from(lopdf_meta),
+        upright: OnceLock::new(),
         positions: OnceLock::new(),
         large_positions: Mutex::new(HashMap::new()),
     });
@@ -1685,6 +1690,7 @@ fn get_or_load_pdf(path: &str) -> Result<Arc<CachedPdf>, String> {
         stamp,
         bytes: Arc::new(bytes),
         lopdf_meta: OnceLock::new(),
+        upright: OnceLock::new(),
         positions: OnceLock::new(),
         large_positions: Mutex::new(HashMap::new()),
     });
@@ -1729,12 +1735,90 @@ impl CachedPdf {
             .map_err(Clone::clone)
     }
 
+    /// The bytes to give the extractor.
+    fn readable(&self) -> &[u8] {
+        let upright = self.upright.get_or_init(|| {
+            let signs = &self.lopdf_meta().ok()?.upside_down;
+            if signs.is_empty() {
+                return None;
+            }
+            let mut bytes = self.bytes.to_vec();
+            for &at in signs {
+                bytes[at] = b' ';
+            }
+            Some(bytes)
+        });
+        upright.as_deref().unwrap_or(&self.bytes)
+    }
+
     fn positions(&self) -> Result<&PositionsData, String> {
         self.positions
-            .get_or_init(|| build_positions_data(&self.bytes, self.lopdf_meta()?))
+            .get_or_init(|| build_positions_data(self.readable(), self.lopdf_meta()?))
             .as_ref()
             .map_err(Clone::clone)
     }
+}
+
+/// Type 3 fonts whose glyphs the extractor would put under their line (56.0): the place of the sign that makes it.
+///
+/// It takes a `FontMatrix` that mirrors y for one of dvips, whose glyphs still rise in positive y and stand on
+/// their line by a text matrix that mirrors too. Chrome and all else that writes with Skia mirrors it for glyphs
+/// that rise in negative y, as their `FontBBox` says (`[-13 234 948 -700]`). Every web page saved as a PDF in an
+/// OpenType font has those, and its words were read a line lower than they are: highlights lay under them, and a
+/// box drawn over a line quoted the one above. Without the sign the extractor puts them right, and it uses the
+/// number for nothing else.
+fn upside_down_type3(doc: &lopdf::Document, bytes: &[u8]) -> Vec<usize> {
+    let number = |o: &lopdf::Object| match o {
+        lopdf::Object::Reference(id) => doc.get_object(*id).ok()?.as_float().ok(),
+        o => o.as_float().ok(),
+    };
+    let numbers = |font: &lopdf::Dictionary, key: &[u8]| -> Option<Vec<f32>> {
+        let array = match font.get(key).ok()? {
+            lopdf::Object::Reference(id) => doc.get_object(*id).ok()?,
+            o => o,
+        };
+        array.as_array().ok()?.iter().map(number).collect()
+    };
+    doc.objects
+        .iter()
+        .filter(|(_, object)| {
+            let Ok(font) = object.as_dict() else {
+                return false;
+            };
+            let type3 = font.get(b"Subtype").and_then(|o| o.as_name());
+            type3.is_ok_and(|n| n == b"Type3")
+                && numbers(font, b"FontMatrix").is_some_and(|m| m.len() == 6 && m[3] < 0.0)
+                && numbers(font, b"FontBBox").is_some_and(|b| b.len() == 4 && b[1] + b[3] < 0.0)
+        })
+        .filter_map(|(id, _)| {
+            let lopdf::xref::XrefEntry::Normal { offset, .. } = doc.reference_table.get(id.0)?
+            else {
+                return None; // inside a compressed stream: Skia writes none, and what repacks its files is rare
+            };
+            fourth_sign(bytes.get(*offset as usize..)?).map(|at| *offset as usize + at)
+        })
+        .collect()
+}
+
+/// Where the minus of the fourth number of the object's `/FontMatrix [a b c d e f]` is.
+fn fourth_sign(object: &[u8]) -> Option<usize> {
+    let find = |from: usize, needle: &[u8]| {
+        let rest = object.get(from..)?;
+        rest.windows(needle.len())
+            .position(|w| w == needle)
+            .map(|at| from + at)
+    };
+    let end = find(0, b"endobj")?;
+    let open = find(find(0, b"/FontMatrix")?, b"[")?;
+    let close = find(open, b"]").filter(|&c| c < end)?;
+    let number = |&at: &usize| {
+        let part = |b: u8| b.is_ascii_digit() || b == b'.';
+        (part(object[at]) || object[at] == b'-') && !part(object[at - 1]) && object[at - 1] != b'-'
+    };
+    (open + 1..close)
+        .filter(number)
+        .nth(3)
+        .filter(|&at| object[at] == b'-')
 }
 
 fn pdf_string_text(obj: &lopdf::Object) -> Option<String> {
@@ -2010,6 +2094,7 @@ fn parse_lopdf_meta(bytes: &[u8]) -> Result<LopdfMeta, String> {
             origins: Vec::new(),
             goto_links: Vec::new(),
             has_struct_tree: false,
+            upside_down: Vec::new(),
         });
     };
     if doc.is_encrypted() {
@@ -2020,11 +2105,13 @@ fn parse_lopdf_meta(bytes: &[u8]) -> Result<LopdfMeta, String> {
     let pages: BTreeMap<u32, lopdf::ObjectId> = doc.get_pages();
     let page_count = pages.len() as u32;
     let origins: Vec<(f32, f32)> = pages.values().map(|&id| visible_origin(&doc, id)).collect();
+    let upside_down = upside_down_type3(&doc, bytes);
     if pages.len() > POSITIONS_PAGE_LIMIT {
         return Ok(LopdfMeta {
             origins,
             goto_links: Vec::new(),
             has_struct_tree,
+            upside_down,
         });
     }
     let obj_to_page: HashMap<lopdf::ObjectId, u32> =
@@ -2109,6 +2196,7 @@ fn parse_lopdf_meta(bytes: &[u8]) -> Result<LopdfMeta, String> {
         origins,
         goto_links,
         has_struct_tree,
+        upside_down,
     })
 }
 
@@ -2734,7 +2822,7 @@ pub fn open_document(path: &str) -> Result<DocumentModel, String> {
             (structure, pos)
         });
         let text_res = (|| -> Result<(Vec<String>, Vec<Option<String>>), String> {
-            let extracted = extract_pages_markdown_mem(&cached_ref.bytes, None)
+            let extracted = extract_pages_markdown_mem(cached_ref.readable(), None)
                 .map_err(|e| doc_check::pdf_error(&e))?;
             // Page identity is array position, never the `page` label — see module docs.
             let mut texts = Vec::with_capacity(extracted.pages.len());
@@ -2753,7 +2841,7 @@ pub fn open_document(path: &str) -> Result<DocumentModel, String> {
                 .map(|(i, _)| i)
                 .collect();
             if !blank.is_empty() {
-                for (slot, text) in recover_blank_pages(&cached_ref.bytes, &blank) {
+                for (slot, text) in recover_blank_pages(cached_ref.readable(), &blank) {
                     texts[slot] = text.trim().to_string();
                 }
             }
@@ -2995,7 +3083,7 @@ fn large_page_text_items(cached: &CachedPdf, page: u32) -> Result<Vec<TextItemRe
     }
     let filter = std::collections::HashSet::from([page]);
     let items =
-        extract_text_with_positions_mem_pages(&cached.bytes, Some(&filter)).map_err(map_err)?;
+        extract_text_with_positions_mem_pages(cached.readable(), Some(&filter)).map_err(map_err)?;
     let (dx, dy) = origin_of(&meta.origins, page);
     let turn = page_turns(&items).get(&page).copied().unwrap_or(Turn::None);
     let page_items: Vec<TextItemRect> = items
@@ -3208,7 +3296,7 @@ pub fn extract_region_checked(
     }
     let cached = get_or_load_pdf_for_stamp(path, expected_stamp)?;
     cached.lopdf_meta()?;
-    let bytes = &cached.bytes;
+    let bytes = cached.readable();
     let bbox = [rect.x, rect.y, rect.x + rect.width, rect.y + rect.height];
     // The region API indexes pages from zero.
     let regions = vec![(page - 1, vec![bbox])];
@@ -4677,6 +4765,76 @@ pub(crate) mod tests {
         let tmp = std::env::temp_dir().join(format!("pagewise-{name}-{}.pdf", std::process::id()));
         doc.save(&tmp).unwrap();
         tmp
+    }
+
+    /// Text in a Type 3 font stands on its line, however the font mirrors y (56.0): the extractor put all that
+    /// Chrome writes in an OpenType font one line down. The dvips kind, which it is made for, stays as it was.
+    #[test]
+    fn type3_text_stands_on_its_line() {
+        use lopdf::{dictionary, Document, Object, Stream};
+        let at = |name: &str, bbox: [i64; 4], page: &str, line: &str, rises: i64| {
+            let mut doc = Document::with_version("1.4");
+            let pages_id = doc.new_object_id();
+            let shape = format!("600 0 0 0 500 700 d1 50 0 400 {rises} re f");
+            let glyph = doc.add_object(Stream::new(dictionary! {}, shape.into_bytes()));
+            let font = doc.add_object(dictionary! {
+                "Type" => "Font", "Subtype" => "Type3",
+                "FontMatrix" => vec![Object::Real(0.001), 0.into(), 0.into(), Object::Real(-0.001), 0.into(), 0.into()],
+                "FontBBox" => bbox.iter().map(|&n| n.into()).collect::<Vec<Object>>(),
+                "FirstChar" => 65, "LastChar" => 66, "Widths" => vec![600.into(), 600.into()],
+                "Encoding" => dictionary! { "Type" => "Encoding",
+                    "Differences" => vec![65.into(), Object::Name(b"A".to_vec()), Object::Name(b"B".to_vec())] },
+                "CharProcs" => dictionary! { "A" => glyph, "B" => glyph },
+            });
+            let content = format!("{page} BT /F1 20 Tf {line} Tm (ABAB) Tj ET");
+            let content = doc.add_object(Stream::new(dictionary! {}, content.into_bytes()));
+            let page = doc.add_object(dictionary! {
+                "Type" => "Page", "Parent" => pages_id, "Contents" => content,
+                "MediaBox" => vec![0.into(), 0.into(), 612.into(), 792.into()],
+                "Resources" => dictionary! { "Font" => dictionary! { "F1" => font } },
+            });
+            let pages =
+                dictionary! { "Type" => "Pages", "Kids" => vec![page.into()], "Count" => 1 };
+            doc.objects.insert(pages_id, Object::Dictionary(pages));
+            let catalog = doc.add_object(dictionary! { "Type" => "Catalog", "Pages" => pages_id });
+            doc.trailer.set("Root", catalog);
+            let tmp =
+                std::env::temp_dir().join(format!("pagewise-t3-{name}-{}.pdf", std::process::id()));
+            doc.save(&tmp).unwrap();
+            let path = tmp.to_str().unwrap();
+            let items = page_text_items(path, 1).unwrap();
+            // A box drawn over the line, from the page's top left, reads it.
+            let read = extract_region(
+                path,
+                1,
+                Rect {
+                    x: 90.0,
+                    y: 172.0,
+                    width: 100.0,
+                    height: 20.0,
+                },
+            );
+            assert_eq!(read.unwrap().text, "ABAB", "{name}");
+            std::fs::remove_file(&tmp).ok();
+            assert_eq!(items.len(), 1, "{name}");
+            items[0].rect
+        };
+        // As Skia writes it: the page is mirrored, the line back again, and the glyphs rise in negative y.
+        let skia = at(
+            "skia",
+            [-13, 234, 948, -700],
+            "1 0 0 -1 0 792 cm",
+            "1 0 0 -1 100 192",
+            -700,
+        );
+        // As dvips does: only the line is mirrored, and the glyphs rise in positive y.
+        let dvips = at("dvips", [-13, -234, 948, 700], "", "1 0 0 -1 100 600", 700);
+        for rect in [skia, dvips] {
+            assert!(
+                (rect.y - 600.0).abs() < 1.0 && (rect.height - 20.0).abs() < 1.0,
+                "{rect:?}"
+            );
+        }
     }
 
     /// Text a reader cannot see — white on the page, under 1 pt, or clip-only

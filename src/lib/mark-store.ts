@@ -226,6 +226,17 @@ export function placeMarks(
   });
 }
 
+/** Marks drawn beside their words in this version, on them (56.0). What was kept of the page goes: it is not what is read there now. */
+export function redrawMarks(path: string, stamp: string, rects: ReadonlyMap<string, PdfRect[]>): void {
+  if (rects.size === 0 || marks.cached(path) === null) return;
+  change(path, (m) => {
+    const to = m.stamp === stamp ? rects.get(m.id) : undefined;
+    if (!to) return m;
+    const { around: _around, ...rest } = m;
+    return { ...rest, rects: to };
+  });
+}
+
 /** What stands around marks' words in the version they are on (55.0). */
 export function noteContexts(path: string, stamp: string, contexts: ReadonlyMap<string, MarkContext>): void {
   if (marks.cached(path) === null) return;

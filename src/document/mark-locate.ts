@@ -14,7 +14,7 @@
  */
 import { docCache } from "../lib/doc-cache";
 import { ocrStandsInForTextLayer } from "../lib/doc-text";
-import { getMarks, marksComplete, MAX_MARK_TEXT, noteContexts, placeMarks, type Mark, type MarkContext } from "../lib/mark-store";
+import { getMarks, marksComplete, MAX_MARK_TEXT, noteContexts, placeMarks, redrawMarks, type Mark, type MarkContext } from "../lib/mark-store";
 import { cachedOcrPage } from "../lib/ocr/ocr-service";
 import { figureRuns } from "../lib/ocr/figure-text";
 import { getPageGeometry, pageTextItems } from "../lib/pdf";
@@ -469,6 +469,36 @@ class Search {
   }
 }
 
+/**
+ * Marks that 55 put a line under their words, back on them (56.0): it read the text of a web page saved as a PDF
+ * that much too low. Only one that is not on its words, which stand just its own height above it.
+ */
+async function raiseMarks(path: string, stamp: string, live: () => boolean, inVain: Map<string, number>): Promise<void> {
+  const raised = new Map<string, PdfRect[]>();
+  const pages = new Map<number, TextItemRect[]>();
+  for (const mark of getMarks(path)) {
+    // The reader's own were drawn where they selected; what follows words, or was made from them, is put by the runs.
+    if (mark.stamp !== stamp || mark.kind === "region" || !(mark.places || mark.origin === "assistant") || inVain.has(mark.id)) continue;
+    inVain.set(mark.id, -1);
+    const needle = foldWords(mark.text);
+    if (!needle) continue;
+    if (!pages.has(mark.page)) pages.set(mark.page, (await runsOf(path, mark.page).catch(() => null)) ?? []);
+    if (!live()) return;
+    const items = pages.get(mark.page)!;
+    const up = mark.rects.map((r) => ({ ...r, y: r.y - r.height }));
+    const lies = (rects: readonly PdfRect[], on: readonly PdfRect[]) =>
+      rects.every((r) => on.some((o) => Math.abs(r.y - o.y) < r.height * 0.1 && Math.abs(r.height - o.height) < r.height * 0.1 && r.x > o.x - r.height && r.x + r.width < o.x + o.width + r.height));
+    let [here, above] = [false, 0];
+    for (const at of occurrences(foldedText(items), needle).slice(0, MAX_ON_PAGE)) {
+      const words = await rectsOf(path, mark.page, items, rangesAt(items, at, at + needle.length));
+      here ||= lies(words, mark.rects);
+      above += Number(lies(up, words) && lies(words, up));
+    }
+    if (!here && above === 1 && up.every((r) => r.y >= 0)) raised.set(mark.id, up);
+  }
+  if (live()) redrawMarks(path, stamp, raised);
+}
+
 const breathe = () => new Promise<void>((resolve) => setTimeout(resolve, 0));
 const BREATHE_MS = 12;
 
@@ -480,6 +510,8 @@ export async function locateMarks(path: string): Promise<void> {
   const live = () => docCache.get(path)?.stamp === stamp && marksComplete(path);
   if (tried?.path !== path || tried.stamp !== stamp) tried = { path, stamp, at: new Map() };
   const inVain = tried.at;
+  await raiseMarks(path, stamp, live, inVain);
+  if (!live()) return;
   const pagesRead = () => doc.pages.filter((p) => p.text.length > 0).length;
   const wanted = getMarks(path).filter((m) => (m.stamp !== stamp || !m.around) && inVain.get(m.id) !== pagesRead());
   if (wanted.length === 0) return;

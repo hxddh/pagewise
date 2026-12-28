@@ -29,8 +29,10 @@ function look(path: string): void {
   const { stamp } = doc;
   const marks = getMarks(path);
   const astray = marks.some((m) => m.stamp !== stamp);
-  if (!astray && !marks.some((m) => !m.around)) return;
-  const wait = !astray ? LATER_MS : looked === `${path}\u0000${stamp}` ? AGAIN_MS : SOON_MS;
+  const again = looked === `${path}\u0000${stamp}`;
+  // Those put there by the runs are looked at once, whether they are on their words (56.0).
+  if (!astray && !marks.some((m) => !m.around || (!again && (m.places || m.origin === "assistant")))) return;
+  const wait = !astray ? LATER_MS : again ? AGAIN_MS : SOON_MS;
   const at = Date.now() + wait;
   if (timer && dueFor === path && due <= at) return;
   if (timer) clearTimeout(timer);

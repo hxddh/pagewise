@@ -140,6 +140,29 @@ describe("marks in a new version of the file", () => {
     expect(isOn(now(kept.id), v2.at.get(62))).toBe(true);
   });
 
+  it("are put back on their words where 55 read a page's words a line too low (56.0)", async () => {
+    const doc = contract();
+    const v1 = await open(doc);
+    const [moved, right] = [mark(v1, doc[10]!, "mine"), mark(v1, doc[20]!)];
+    const v2 = await open([sentence(500), ...doc], false, "web");
+    const words = v2.at.get(11)!.rects;
+    // As 55 left them: the first a line's height under its words. So is one of the assistant's.
+    const low = (rects: PdfRect[]) => rects.map((r) => ({ ...r, y: r.y + r.height }));
+    Marks.redrawMarks(PATH, v2.stamp, new Map([[moved.id, low(now(moved.id).rects)]]));
+    const shown = Marks.addMark(PATH, { ...v2.at.get(31)!, rects: low(v2.at.get(31)!.rects), text: doc[30]!.text, stamp: v2.stamp, origin: "assistant" })!;
+    // And the reader's own, drawn where they said.
+    const own = Marks.addMark(PATH, { ...v2.at.get(41)!, rects: low(v2.at.get(41)!.rects), text: doc[40]!.text, stamp: v2.stamp })!;
+    await Marks.flushMarks();
+    Marks.__resetMarkStoreForTests();
+    __resetMarkLocateForTests();
+    await open([sentence(500), ...doc], false, "web");
+    expect(isOn(now(moved.id), { page: v2.at.get(11)!.page, rects: words })).toBe(true);
+    expect(isOn(now(shown.id), v2.at.get(31))).toBe(true);
+    expect(isOn(now(right.id), v2.at.get(21))).toBe(true);
+    expect(now(own.id).rects).toEqual(own.rects);
+    expect(now(moved.id)).toMatchObject({ note: "mine", stamp: v2.stamp });
+  });
+
   it("follow their words when the page is cropped anew, though not a word of it moved", async () => {
     const doc = contract();
     const v1 = await open(doc);

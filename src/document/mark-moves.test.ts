@@ -57,6 +57,17 @@ it("does nothing for a document whose marks are all in place", async () => {
   expect(locate.locateMarks).toHaveBeenCalledTimes(1);
 });
 
+it("looks once at marks the assistant left, or that followed their words, though all are in place (56.0)", async () => {
+  await loadMarks(PATH, "id-1", "1");
+  const m = addMark(PATH, { page: 1, rects: [{ x: 1, y: 1, width: 9, height: 9 }], text: "words", stamp: "1", origin: "assistant" })!;
+  noteContexts(PATH, "1", new Map([[m.id, { before: "", after: "" }]]));
+  show("1");
+  await vi.advanceTimersByTimeAsync(3_000);
+  show("1", false, "more words");
+  await vi.advanceTimersByTimeAsync(10_000);
+  expect(locate.locateMarks).toHaveBeenCalledTimes(1);
+});
+
 it("looks for the marks of the document open now, though another's were still to be looked for", async () => {
   const at = { page: 1, rects: [{ x: 1, y: 1, width: 9, height: 9 }], text: "words", stamp: "1" };
   await loadMarks(PATH, "id-1", "1");
