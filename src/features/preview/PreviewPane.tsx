@@ -311,7 +311,9 @@ function PreviewPaneInner({
 
   // Two pages side by side leave no room for the cards: each page's marks are
   // dots in its own outer margin then, as they are beside an open panel (48.0).
-  const noteColumn = marginColumn && viewer.zoom !== "two-page";
+  // So they are beside an answer standing in the margin (58.0).
+  const [marginTaken, setMarginTaken] = useState(false);
+  const noteColumn = marginColumn && !marginTaken && viewer.zoom !== "two-page";
 
   const jumpWithHistory = useCallback(
     (target: number) => {
@@ -1230,13 +1232,11 @@ function PreviewPaneInner({
           onJump={jumpWithHistory}
           onOpenAiSettings={onOpenAiSettings}
           onRevealMessage={onRevealMessage}
-          wholePages={viewer.wholePages}
+          onTakesMargin={setMarginTaken}
         />
       )}
     </>
   );
-
-  const hasBottomAsk = Boolean(marginColumn && marginAsk);
 
   // The page's right-click menu (v34; the system's own since 47.0, `native-popup-menu.ts`):
   // the selection's actions on selected words, the page's own on the page. The selection
@@ -1402,7 +1402,7 @@ function PreviewPaneInner({
       <div className="preview-main">
         {toolbar}
         <div
-          className={`preview-canvas-wrap${hasBottomAsk ? " preview-canvas-has-ask" : ""}`}
+          className="preview-canvas-wrap"
           onClick={viewer.focusPreview}
           onContextMenu={openContextMenu}
           onDoubleClick={(e) => {

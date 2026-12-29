@@ -34,7 +34,7 @@ import { WorkspaceChromeProvider } from "./WorkspaceHeader";
 import { readingSection, subscribeReadingSection } from "../lib/reading-section";
 import { openableRecentFiles } from "../lib/recent-files";
 import { buildSmartStarters } from "../lib/smart-starters";
-import { failedQuestionIn, marginReplyFor } from "../features/preview/margin-reply";
+import { failedQuestionIn, marginReplyFor, questionOf } from "../features/preview/margin-reply";
 import type { RevealedCitation } from "../features/preview/CitationHighlight";
 import type { PdfRect } from "../lib/types";
 import type { ChatPanelHandle } from "../pages/ChatPanel";
@@ -329,8 +329,8 @@ export function Workspace({
   // Read only while the bar shows it: another section otherwise renders nothing here.
   const suggests = !assistantOpen && settledMessages.length === 0;
   const reading = useSyncExternalStore(subscribeReadingSection, () => (suggests ? readingSection(doc.path) : undefined));
-  const marginStarter = useMemo(
-    () => (suggests ? buildSmartStarters(doc, page, doc.totalPages, t, reading)[0] : undefined),
+  const marginStarters = useMemo(
+    () => (suggests ? buildSmartStarters(doc, page, doc.totalPages, t, reading) : undefined),
     [suggests, doc, page, t, reading],
   );
   const marginReply = useMemo(() => {
@@ -338,6 +338,10 @@ export function Workspace({
     const reply = marginReplyFor(agent.messages.list, { dismissedId, followedId });
     return reply && { ...reply, live: agent.run.status === "streaming" && reply.messageId === agent.messages.list.at(-1)?.id };
   }, [assistantOpen, cardActive, dismissedId, followedId, agent.messages.list, agent.run.status]);
+  const marginQuestion = useMemo(
+    () => (assistantOpen || !cardActive ? null : questionOf(agent.messages.list, marginReply?.messageId)),
+    [assistantOpen, cardActive, agent.messages.list, marginReply?.messageId],
+  );
   const onSubmitMargin = useCallback(
     (text: string) => {
       cardForAnswer();
@@ -370,7 +374,8 @@ export function Workspace({
               ? () => dismissCard(marginReply.messageId)
               : undefined,
             onRevealCitation: followCitation,
-            placeholder: hasMessages ? undefined : marginStarter,
+            question: marginQuestion,
+            suggestions: hasMessages ? undefined : marginStarters,
             focusNonce: marginFocusNonce + handedFocus,
             onDraftChange: onComposerDraftChange,
             onSubmit: onSubmitMargin,
@@ -391,7 +396,8 @@ export function Workspace({
       dismissCard,
       followCitation,
       hasMessages,
-      marginStarter,
+      marginQuestion,
+      marginStarters,
       marginFocusNonce,
       handedFocus,
       onComposerDraftChange,

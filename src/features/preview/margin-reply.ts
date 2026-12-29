@@ -34,8 +34,14 @@ export function marginReplyFor(
   return null;
 }
 
+/** What `messageId` answers, or without one the question last asked: the card's heading (58.0). */
+export function questionOf(list: readonly UIMessage[], messageId?: string): string | null {
+  const end = messageId ? list.findIndex((m) => m.id === messageId) : list.length;
+  const asked = findLastMessage(list.slice(0, Math.max(0, end)), (m) => m.role === "user");
+  return (asked && visibleText(asked).trim()) || null;
+}
+
 /** The question a failed run leaves without a whole answer (54.0), which the margin has no transcript to show. */
 export function failedQuestionIn(list: readonly UIMessage[]): string | null {
-  const asked = findLastMessage([...list], (m) => m.role === "user");
-  return (asked && visibleText(asked).trim()) || null;
+  return questionOf(list);
 }
