@@ -156,6 +156,8 @@ export function ownExample(q: Quantity, claimQs: readonly Quantity[], ctx: reado
     return own.some((base) =>
       own.some((result) => {
         if (result === base || result.base >= base.base) return false;
+        // Dollars yield no yuan; an amount with no unit written may be in either.
+        if (base.dimension !== null && result.dimension !== null && base.dimension !== result.dimension) return false;
         const counts = own.filter((n) => n !== base && n !== result && dimension !== null && n.dimension === dimension);
         const used = counts.find((n) => rounds((base.base * rate.value * (n.base / length)) / 100, result));
         // One period, only where no other length is named.

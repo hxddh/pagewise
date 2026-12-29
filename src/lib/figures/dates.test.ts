@@ -50,6 +50,9 @@ describe("rates worked out (58.0)", () => {
     for (const said of ["10 周的违约金是 3,000 元", "10 个月的违约金是 3,000 元", "10 天的违约金是 300 元"]) {
       expect(settled(`例如逾期 100 万元，${said}。`, daily), said).toBe(false);
     }
+    expect(settled("例如逾期 100 万美元，10 天的违约金是 3,000 元。", daily)).toBe(false);
+    expect(settled("例如逾期 100 万美元，10 天的违约金是 3,000 美元。", daily)).toBe(true);
+    expect(settled("例如逾期人民币 100 万元，10 天的违约金是 ¥3,000。", daily)).toBe(true);
     const yearly = "借款利率为年利率 6%。";
     expect(wrong("例如借款 100 万元，6 个月的利息是 30,000 元。", yearly)).toEqual([]);
   });
