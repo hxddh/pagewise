@@ -3722,7 +3722,7 @@ dependencies = [
 
 [[package]]
 name = "pagewise"
-version = "57.0.0"
+version = "58.0.0"
 dependencies = [
  "block2",
  "flate2",

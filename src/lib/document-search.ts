@@ -1,3 +1,4 @@
+import { FIGURE_TEXT_HEADING } from "./page-text-merge";
 import { markdownToPlainText } from "./markdown-text";
 import type { PageText } from "./types";
 
@@ -53,12 +54,6 @@ const LINE_WRAP_HYPHEN_STICKY =
 /** A suspended hyphen: after a letter, before a space or the end of the text. */
 const SUSPENDED_HYPHEN_STICKY = /[-\u2010\u2011](?=\s|$)/uy;
 
-/**
- * Heads the text read inside a page's figures, after the page's own text (v31 A4).
- * Searched as blank (v47 review §3.3-1): it is not on the page, so it has no run to
- * light, and a hit on it shifted every later hit's number on that page by one.
- */
-export const FIGURE_TEXT_HEADING = "[Text in figures]";
 const CJK_CHAR = /[\u3040-\u30ff\u3400-\u4dbf\u4e00-\u9fff\uf900-\ufaff\uac00-\ud7af]/;
 
 /**

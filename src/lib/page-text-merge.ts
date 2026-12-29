@@ -2,6 +2,13 @@ import type { PageText, PageTextSource } from "./types";
 
 export const MIN_INDEX_CHARS = 20;
 
+/**
+ * Heads the text read inside a page's figures, after the page's own text (v31 A4).
+ * Searched as blank (v47 review §3.3-1): it is not on the page, so it has no run to
+ * light, and a hit on it shifted every later hit's number on that page by one.
+ */
+export const FIGURE_TEXT_HEADING = "[Text in figures]";
+
 type TextSource = PageTextSource;
 
 /**

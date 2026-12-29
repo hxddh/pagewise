@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
-import { FIGURE_TEXT_HEADING, searchDocumentPages } from "./document-search";
+import { searchDocumentPages } from "./document-search";
+import { FIGURE_TEXT_HEADING } from "./page-text-merge";
 import { highlightOccurrences } from "../features/preview/search-highlight";
 import type { PageText, TextItemRect } from "./types";
 

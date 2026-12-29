@@ -7,7 +7,6 @@ import { DRAFTS_FILE, draftOf, useAskDraft } from "./lib/drafts";
 import { PREFERENCES_FILE } from "./lib/preferences";
 import { useWorkbench } from "./session/useWorkbench";
 import { useI18n } from "./i18n";
-import { canInstallInPlace, getRelease, markReleaseOffered, releaseToOffer } from "./lib/update-check";
 import { resolveAppVersion } from "./lib/app-version";
 import { isTauriRuntime } from "./lib/runtime";
 import { DropOverlay } from "./components/DropOverlay";
@@ -197,6 +196,7 @@ function AppContent() {
     let cancelled = false;
     const timer = window.setTimeout(() => {
       void (async () => {
+        const { canInstallInPlace, getRelease, markReleaseOffered, releaseToOffer } = await import("./lib/update-check");
         const release = await releaseToOffer(await resolveAppVersion());
         if (!release || cancelled) return;
         const inPlace = await canInstallInPlace();

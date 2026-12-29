@@ -9,7 +9,6 @@ import { clearQuestionDrafts, flushDrafts, keepQuestionDrafts, loadDrafts } from
 import { flushIndexStore, forgetIndexIdentity } from "../lib/index-store";
 import { subscribeWriteHealth, unsavedWrites } from "../lib/store-health";
 import { clearDocumentIndexState } from "../lib/index-events";
-import { clearSearchFoldCache } from "../lib/document-search";
 import { isTauriRuntime } from "../lib/runtime";
 import {
   addRecentFile,
@@ -621,7 +620,7 @@ export function useWorkbench(): Workbench {
         reloadRt.forgetFigureText(path);
         clearDocumentIndexState(path);
         forgetIndexIdentity(path);
-        clearSearchFoldCache();
+        reloadRt.clearSearchFoldCache();
         reloadRt.clearPdfCache(path);
       }
 

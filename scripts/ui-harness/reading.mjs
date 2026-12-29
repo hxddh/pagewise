@@ -135,7 +135,7 @@ async function readAs(browser, url, shell, made) {
   m.material = await p.evaluate(() => document.documentElement.dataset.material ?? null);
   await p.keyboard.press(`${mod}+b`);
   await p.waitForTimeout(900);
-  m.beside = { strip: await groundOf(p, ".preview-with-thumbs:not([data-narrow]) > .thumb-sidebar") };
+  m.beside = { strip: await groundOf(p, ".preview-with-thumbs:not([data-narrow]) > .side-pane") };
   // The assistant takes the strip's room: opened again, the strip lies over the page.
   await p.keyboard.press(`${mod}+Backslash`);
   await p.setViewportSize({ width: 1000, height: 800 });
@@ -143,7 +143,7 @@ async function readAs(browser, url, shell, made) {
   m.beside.chat = await groundOf(p, ".chat-column:not(.chat-column-over)");
   await p.keyboard.press(`${mod}+b`);
   await p.waitForTimeout(900);
-  m.over = { strip: await groundOf(p, ".preview-with-thumbs[data-narrow] > .thumb-sidebar") };
+  m.over = { strip: await groundOf(p, ".preview-with-thumbs[data-narrow] > .side-pane") };
   await p.setViewportSize({ width: 900, height: 800 });
   await p.waitForTimeout(700);
   if ((await groundOf(p, ".chat-column")) === null) await p.keyboard.press(`${mod}+Backslash`);

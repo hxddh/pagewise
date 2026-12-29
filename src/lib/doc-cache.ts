@@ -1,14 +1,11 @@
-import { hiddenIn, mergePageTextsOnReload, pickBetterPageText } from "./page-text-merge";
+import { FIGURE_TEXT_HEADING, hiddenIn, mergePageTextsOnReload, pickBetterPageText } from "./page-text-merge";
 import type { LoadedDocument, PageText, PageTextSource } from "./types";
-import { FIGURE_TEXT_HEADING, searchDocumentPages } from "./document-search";
 import { clearDocumentIndexState } from "./index-events";
 import { flushIndexStore } from "./index-store";
 
 type DocCacheListener = (path: string) => void;
 
 const MAX_CACHED_DOCS = 1;
-/** Heads the text read inside a page's figures, after the page's own text (v31 A4). */
-export { FIGURE_TEXT_HEADING };
 const PIPE_SEP_RE = /^\s*\|?(?:\s*:?-{3,}:?\s*\|)+\s*(?::?-{3,}:?\s*\|?)?\s*$/;
 
 /** True when `text` contains a Markdown pipe table (header row + `| --- |` separator). */
@@ -205,14 +202,6 @@ class DocCache {
 
   list(): LoadedDocument[] {
     return [...this.docs.values()];
-  }
-
-  search(path: string, query: string): Array<{ page: number; snippet: string }> {
-    const pages = this.getPages(path);
-    return searchDocumentPages(pages, query, 30).map((h) => ({
-      page: h.page,
-      snippet: h.snippet,
-    }));
   }
 
   /** Subscribe to cache mutations (set/upsert/remove). Returns an unsubscribe fn. */

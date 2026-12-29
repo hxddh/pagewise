@@ -4,6 +4,51 @@ All notable changes to PageWise are documented here. Version numbers follow [Sem
 
 Each round of work takes a new major number: v23 is 23.0.0. The v22 round was the exception — it shipped as 21.1.0–21.1.2 — so there is no 22.0.0 (`docs/RELEASE.md`, "When to release").
 
+## [58.0.0] - 2026-12-29
+
+The v58 round: more PDFs can be read, the assistant does what it says, and the answer stands beside the page.
+
+### The page first
+- **The answer stands beside the page**, on the same ground, with no box around it. In a window of ordinary width the page glides to the left to make room; in a narrow one the answer is a card in the corner. Close it and the page is back where it was.
+- The ask box rests as one word, and opens at a click or with /. In a new conversation it offers questions made from the document.
+- While an answer stands beside the page, your notes in the margin become dots, each level with its line.
+- **The line you are reading stays where it is** when you zoom, resize the window, or open and close a panel. The sidebar and the panel slide the same way, and the page glides with them.
+- A finished answer no longer jumps as its buttons appear.
+- A note deepens the colour of its own mark, and marks keep their colours on a dimmed page. N keeps the words you selected and opens their note.
+- Search lights the words in its list in the page's own blue.
+- A citation's card opens clear of its sentence. Formulas in the Record are drawn.
+
+### More documents can be read
+- **Chinese, Japanese and Korean PDFs whose text came out as � can be searched, copied, asked about and cited.** They lack a table that says which character each shape is.
+
+### Nothing lost
+- **Renaming or moving a file while it is open no longer loses the last mark, note or conclusion.**
+- A note typed without a pause is saved every three seconds.
+- If you close PageWise while something cannot be saved, it closes by itself once it is.
+- Written references appear on the page as soon as its text has been read. They could stay away until you scrolled.
+- The check for a new version, and the backups, work again after the computer's clock was wrong.
+
+### An assistant that does what it says
+- **"Mark this" and "record this" are done, or it says they were not.** The answer said "recorded" when nothing was.
+- **An answer that broke off says so**, with Retry. It looked finished.
+- **"The document does not say" comes with the closest passage**, so you can see for yourself.
+- A page number given without a quote goes to the page that has the sentence, when just one page does.
+- What you add while it writes shows at once, and it stops at the end of its sentence to take it up.
+- It knows the section you are in, and can look up its own earlier answers.
+- Its notes about its own corrections no longer appear in an answer.
+
+### Checking
+- **Dates and durations worked out correctly from the document are no longer marked as wrong.** Of 41 such sentences, 16 were; now none.
+- Dropped conditions, a scope made wider than the passage's, and comparisons with no citation are checked. An uncited comparison at odds with the pages is named under the answer.
+- A quotation that differs from the page only in punctuation is found. Citations in other brackets, or naming a clause, are read.
+
+### Speed
+- Saving stays quick with many thousands of marks: only the document you changed is written.
+- The app's first screen loads less code.
+
+### Releases
+- An older version can no longer become the latest release, and the files of a released version are never replaced.
+
 ## [57.0.0] - 2026-12-29
 
 The v57 round: right answers are left alone, nothing you have begun is lost, and the page comes first.
