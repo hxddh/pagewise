@@ -412,19 +412,20 @@ function MessageAssistantFooterInner({
     <div className="message-assistant-footer">
       <div className="message-assistant-toolbar">
         {/* What is done with an answer waits until it is one (56.0): Copy and Keep took what there was so far. */}
-        {!live && (
+        {!live && (hasCopyable || keepAction || (canRegenerate && onRegenerate) || hasMore) && (
         <div className="message-assistant-actions" role="toolbar" aria-label={t("agent.messageActions")}>
-        {/* The two used most carry their word, not only an icon (16.0). */}
+        {/* The two used most carry their word, not only an icon (16.0). No Copy under a question that got no answer (57.0). */}
+        {hasCopyable && (
         <Button
           variant="ghost" size="sm" className="message-action-btn message-action-labelled"
           onClick={() => void handleCopy()}
-          disabled={!hasCopyable}
           title={copied ? t("agent.copied") : t("agent.copy")}
           aria-label={copied ? t("agent.copied") : t("agent.copy")}
         >
           <Copy size={14} aria-hidden />
           {copied ? t("agent.copied") : t("agent.copy")}
         </Button>
+        )}
         {/* Keep: the verified sentences when there are some — the record is
             for what holds — else the whole answer. The other is in More (16.0). */}
         {keepAction && (

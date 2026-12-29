@@ -43,6 +43,12 @@ export function pickBetterPageText(
   return b.length >= a.length ? incoming : existing;
 }
 
+/** What of a page's hidden text is still in it: recognised text was read off the page as it looks, and has none. */
+export function hiddenIn(source: TextSource | undefined, ...versions: Array<PageText | undefined>): Pick<PageText, "hiddenTextChars"> {
+  const chars = (source ?? "native") === "native" ? versions.find((v) => v?.hiddenTextChars)?.hiddenTextChars : undefined;
+  return chars ? { hiddenTextChars: chars } : {};
+}
+
 /** Merge freshly extracted pages with any cached vision text for the same path. */
 export function mergePageTextsOnReload(existing: PageText[], incoming: PageText[]): PageText[] {
   const byPage = new Map(existing.map((p) => [p.page, p]));
@@ -53,7 +59,7 @@ export function mergePageTextsOnReload(existing: PageText[], incoming: PageText[
     // The winning text keeps its own provenance, or the next merge would treat
     // paid-for text as free and drop it.
     const source = prev && text === prev.text ? prev.source : p.source;
-    return { page: p.page, text, source };
+    return { page: p.page, text, source, ...hiddenIn(source, p, prev) };
   });
   for (const p of existing) {
     if (!incomingPages.has(p.page) && p.text.trim().length >= MIN_INDEX_CHARS) {

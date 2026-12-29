@@ -37,7 +37,8 @@ export type FindingPlacement =
    * The evidence was found, but the claim states a number the passage around
    * it does not (15.0). Placeable — the words are there — and doubted.
    */
-  | { status: "mismatch"; anchor: FindingAnchor; unstated: string[] }
+  /** `wordingOnly`: read from words alone; the passage it was read against, for the model to confirm (57.0). */
+  | { status: "mismatch"; anchor: FindingAnchor; unstated: string[]; passage?: string; wordingOnly?: boolean }
   /** Every cited page has text, and the wording is on none of them. */
   | { status: "absent" }
   /**

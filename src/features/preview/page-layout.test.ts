@@ -7,6 +7,7 @@ import {
   MARGIN_COLUMN_WIDTH,
   fitPageScale,
   fitWidthScale,
+  wideFit,
   marginStripWidth,
   layoutPages,
   offsetForPage,
@@ -237,6 +238,37 @@ describe("fitWidthScale", () => {
     const sizes = [A4];
     expect(fitWidthScale(sizes, 1600, { left: 24, right: 24 }) * A4.width).toBeCloseTo(FIT_WIDTH_MAX_PAGE_WIDTH);
     expect(fitWidthScale(sizes, 700, { left: 24, right: 24 }) * A4.width).toBeCloseTo(700 - 48);
+  });
+});
+
+describe("landscape pages fitted to the width (57.0)", () => {
+  const SLIDE = { width: 960, height: 540 };
+  const pad = { left: 24, right: 24 };
+  /** Every page's width at fit-width, laid out as `PageScroller` does. */
+  const widths = (sizes: Array<{ width: number; height: number }>, w: number, h: number) =>
+    layoutPages(sizes, sizes.length, fitWidthScale(sizes, w, pad, false, h), PAGE_GAP, false, pageRoom("fit-width", w), wideFit(sizes[0], h)).widths;
+
+  it("are never smaller than Fit page draws them, nor wider than the room", () => {
+    for (const [w, h] of [[1920, 1032], [1200, 752], [900, 652], [700, 1300], [2560, 1392]] as const)
+      for (const size of [SLIDE, { width: 842, height: 595 }, { width: 720, height: 540 }])
+        for (const doc of [[size, size], [A4, size], [SLIDE, size, A4]]) {
+          const i = doc.indexOf(size);
+          const drawn = widths(doc, w, h)[i]!;
+          expect(drawn).toBeGreaterThanOrEqual(Math.floor(size.width * fitPageScale(doc, w, h, pad, i + 1)));
+          expect(drawn).toBeLessThanOrEqual(w - 48);
+        }
+    // 16:9 in a full-screen window: 1000 px high.
+    expect(widths([SLIDE], 1920, 1032)[0]).toBe(1778);
+  });
+
+  it("leave a portrait page its measure, before or after them", () => {
+    expect(widths([A4, SLIDE], 1920, 1032)[0]).toBe(920);
+    expect(widths([SLIDE, A4], 1920, 1032)[1]).toBe(920);
+    expect(widths([A4], 1920, 2100)[0]).toBe(920);
+  });
+
+  it("keep their book-like measure where the window is too low for it", () => {
+    expect(widths([SLIDE], 1920, 400)[0]).toBe(920);
   });
 });
 

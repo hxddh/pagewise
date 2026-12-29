@@ -34,6 +34,26 @@
   white-space: nowrap;
 }
 
+/* A file name gives up its middle (57.0): the whole of it holds the place, and what fits is drawn over it. */
+.file-name {
+  position: relative;
+  display: block;
+  min-width: 0;
+  max-width: 100%;
+  overflow: hidden;
+  white-space: pre;
+}
+
+.file-name[data-cut] > .file-name-whole {
+  opacity: 0;
+}
+
+.file-name[data-cut]::after {
+  content: attr(data-cut);
+  position: absolute;
+  inset: 0 auto auto 0;
+}
+
 .file-menu {
   max-width: 320px;
 }
@@ -172,12 +192,18 @@
   background: var(--page-surface);
 }
 
-[data-page="warm"] .thumb-canvas {
-  filter: sepia(0.11) brightness(0.985);
+/* White, not the page's colour: the filter is over this too, and makes that of it (57.0). */
+:root[data-page] .thumb-canvas:not([data-drawn]) {
+  background: white;
 }
 
-[data-page="dim"] .thumb-canvas {
-  filter: invert(0.89) hue-rotate(180deg) brightness(0.96) contrast(0.92);
+:root[data-page] .thumb-canvas {
+  filter: var(--page-filter);
+}
+
+/* Drawn: what shows beside the picture where the row rounded it is the sidebar, not a white line. */
+.thumb-canvas[data-drawn] {
+  background: none;
 }
 
 .thumb-label {

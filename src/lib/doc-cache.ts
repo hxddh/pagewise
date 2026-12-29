@@ -1,4 +1,4 @@
-import { mergePageTextsOnReload, pickBetterPageText } from "./page-text-merge";
+import { hiddenIn, mergePageTextsOnReload, pickBetterPageText } from "./page-text-merge";
 import type { LoadedDocument, PageText, PageTextSource } from "./types";
 import { FIGURE_TEXT_HEADING, searchDocumentPages } from "./document-search";
 import { clearDocumentIndexState } from "./index-events";
@@ -102,7 +102,7 @@ class DocCache {
     // side cost money.
     const mergedSource = prev && merged === prev.text ? prev.source : source;
     const exists = prev !== undefined;
-    const next: PageText = { page, text: merged, source: mergedSource };
+    const next: PageText = { page, text: merged, source: mergedSource, ...hiddenIn(mergedSource, prev) };
     const nextPages: PageText[] = exists
       ? doc.pages.map((p) => (p.page === page ? next : p))
       : [...doc.pages, next];

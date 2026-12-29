@@ -59,6 +59,10 @@ describe("the page tone in the zoom menu (47.0)", () => {
       "preview.pageToneOption(settings.pageToneDim)",
     ]);
     expect(tones.map((i) => i.getAttribute("aria-checked"))).toEqual(["false", "true", "false"]);
+    // A tick, not the grey that means the pointer is there (57.0); every row keeps its place.
+    expect(items.map((i) => i.querySelectorAll(".menu-tick").length)).toEqual(items.map(() => 1));
+    expect(tones.map((i) => i.querySelectorAll(".menu-tick svg").length)).toEqual([0, 1, 0]);
+    expect(items.filter((i) => i.classList.contains("active"))).toEqual([]);
     fireEvent.click(tones[2]!);
     expect(setPageTone).toHaveBeenCalledWith("dim");
   });

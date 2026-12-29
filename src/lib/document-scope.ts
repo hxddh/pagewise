@@ -19,6 +19,7 @@ import { clearHoveredHighlight } from "./hover-highlight";
 import { clearAgentMessageContext } from "./agent-view-context";
 import { clearCitationChecks } from "./citation-check-store";
 import { docCache } from "./doc-cache";
+import { flushDrafts, leaveDrafts } from "./drafts";
 import { clearSearchFoldCache } from "./document-search";
 import { takeTyped } from "./exit-flush";
 import { clearFindingAnchors } from "./finding-anchor-cache";
@@ -69,6 +70,13 @@ const REGISTRATIONS: DocumentState[] = [
     dispose: (path) => {
       forgetFindings(path);
       void flushFindingStore();
+    },
+  },
+  {
+    name: "drafts",
+    dispose: (path) => {
+      leaveDrafts(path);
+      void flushDrafts();
     },
   },
   { name: "finding-anchors", dispose: (path) => clearFindingAnchors(path) },

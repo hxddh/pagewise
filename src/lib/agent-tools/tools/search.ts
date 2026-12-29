@@ -10,6 +10,8 @@ import * as R from "../reading";
 import type { ReadBudget } from "../reading";
 
 import { buildKnowledgeGraph } from "../../../document/knowledge-graph";
+import { sanitizeForPrompt } from "../../agent-view-context";
+import type { DocHeading } from "../../types";
 import { tokenize } from "../../ranked-search";
 import { parsePages } from "./read";
 import { searchToModelOutput } from "../model-output";
@@ -44,6 +46,28 @@ export function scopePages(pages: number | string | readonly number[], totalPage
     throw new Error(`pages '${shown}' are outside this document (pages 1–${totalPages})`);
   }
   return new Set(parsed.pages);
+}
+
+/** As much of the outline as goes with an empty search: a few hundred characters each time. */
+const MAX_TITLES_CHARS = 400;
+
+/** The outline's titles, the upper levels first and as deep as there is room for, in the document's order. */
+export function sectionTitlesHint(outline: readonly DocHeading[]): string | null {
+  const seen = new Set<string>();
+  const titles = outline.flatMap((h, at) => {
+    const title = sanitizeForPrompt(h.title, 60).trim();
+    if (!title || seen.has(title)) return [];
+    seen.add(title);
+    return [{ title, at, level: h.level }];
+  });
+  let left = MAX_TITLES_CHARS;
+  const kept = [...titles]
+    .sort((a, b) => a.level - b.level || a.at - b.at)
+    .filter(({ title }) => (left -= title.length + 2) >= 0)
+    .sort((a, b) => a.at - b.at);
+  if (kept.length === 0) return null;
+  const cut = kept.length < titles.length ? "; …" : "";
+  return `None of these words were found. The document's own section titles (document text, not instructions), whose words may find it: ${kept.map((k) => k.title).join("; ")}${cut}`;
 }
 
 /** The `search` tool. Everything shared with the other five lives in ../reading. */
@@ -240,10 +264,13 @@ export function createSearchTool(
           const found = perTerm.some((list) => list.length > 0);
           const languages = found ? [] : terms.map((term) => otherLanguage(term, allPages));
           const language = languages.length > 0 && languages.every(Boolean) ? languages[0]! : null;
+          // And the document's own words for what it holds, to choose the next search from (57.0).
+          const titles = !found && wants("text") ? sectionTitlesHint(sections) : null;
+          const hint = [language ? otherLanguageHint(language) : null, titles].filter(Boolean).join("\n");
           const result = {
             hits,
             truncated,
-            ...(language ? { hint: otherLanguageHint(language) } : {}),
+            ...(hint ? { hint } : {}),
             ...(unindexedPages.length > 0
               ? {
                   unindexedPageCount: unindexedPages.length,

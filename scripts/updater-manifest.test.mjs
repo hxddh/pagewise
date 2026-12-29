@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { buildManifest } from "./updater-manifest.mjs";
+import { assertSignedWith, buildManifest } from "./updater-manifest.mjs";
 
 describe("latest.json for in-place updates (46.0)", () => {
   const sig = (f) => `sig-of-${f}\n`;
@@ -29,5 +29,13 @@ describe("latest.json for in-place updates (46.0)", () => {
 
   it("writes nothing when nothing was signed", () => {
     expect(buildManifest(["PageWise_46.1.0_x64-setup.exe"], sig, "v46.1.0")).toBeNull();
+  });
+
+  it("is refused when the installers were signed with a key the apps do not hold (57.0)", () => {
+    const named = (comment, id) => Buffer.from(`${comment}\n${Buffer.from(`Ed${id}rest`).toString("base64")}\n`).toString("base64");
+    const signed = { platforms: { "windows-x86_64": { signature: named("untrusted comment: signature", "KEYNO--1") } } };
+    expect(() => assertSignedWith(named("untrusted comment: public key", "KEYNO--1"), signed)).not.toThrow();
+    expect(() => assertSignedWith(named("untrusted comment: public key", "KEYNO--2"), signed)).toThrow(/windows-x86_64/);
+    expect(() => assertSignedWith("", signed)).toThrow();
   });
 });

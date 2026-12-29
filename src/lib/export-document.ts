@@ -1,3 +1,4 @@
+import { BRIEF_LABELS_EN, BRIEF_LABELS_ZH, pageRef } from "./export-brief";
 import { getMarks } from "./mark-store";
 import type { LoadedDocument } from "./types";
 
@@ -15,15 +16,24 @@ export interface ExportDocOptions {
   locale?: "en" | "zh-CN";
 }
 
-export function marksSection(path: string, locale: "en" | "zh-CN" = "en"): string[] {
+/** `doc`: for the pages as printed, and to say which marks were not found in the version that is open. */
+export function marksSection(path: string, locale: "en" | "zh-CN" = "en", doc: Pick<LoadedDocument, "pageLabels" | "stamp"> = {}): string[] {
   const marks = getMarks(path);
   if (marks.length === 0) return [];
   const zh = locale === "zh-CN";
+  const labels = zh ? BRIEF_LABELS_ZH : BRIEF_LABELS_EN;
   const parts = [zh ? "## 批注" : "## Marks", ""];
   for (const mark of marks) {
-    const pageLabel = zh ? `**第 ${mark.page} 页**` : `**p. ${mark.page}**`;
+    const pageLabel = `**${labels.page(pageRef(doc, mark.page, labels))}**`;
     const body = mark.text || (zh ? "（无文字）" : "(no text)");
-    parts.push(`- ${pageLabel} — ${body}`);
+    const about = [
+      ...(mark.origin === "assistant" ? [zh ? "助手" : "Assistant"] : []),
+      ...(doc.stamp && mark.stamp && mark.stamp !== doc.stamp
+        ? [zh ? "留存于较早版本，当前版本里没有确切找到" : "kept from an earlier version, not surely found in this one"]
+        : []),
+    ];
+    const said = about.length === 0 ? "" : zh ? ` _（${about.join("；")}）_` : ` _(${about.join("; ")})_`;
+    parts.push(`- ${pageLabel} — ${body}${said}`);
     // Every line of a note stays inside its item: "# x" on a second paragraph was a heading (v31.4).
     if (mark.note) parts.push(`  - ${mark.note.trim().split(/\r?\n/).map((l, i) => (i && l ? `    ${l}` : l)).join("\n")}`);
   }
@@ -41,7 +51,7 @@ export function documentToMarkdown(doc: LoadedDocument, options?: ExportDocOptio
   }
 
   if (options?.includeMarks !== false) {
-    parts.push(...marksSection(doc.path, options?.locale));
+    parts.push(...marksSection(doc.path, options?.locale, doc));
   }
 
   for (const page of [...doc.pages].sort((a, b) => a.page - b.page)) {
@@ -54,7 +64,7 @@ export function documentToMarkdown(doc: LoadedDocument, options?: ExportDocOptio
 }
 
 export function marksToMarkdown(doc: LoadedDocument, locale: "en" | "zh-CN" = "en"): string {
-  const section = marksSection(doc.path, locale);
+  const section = marksSection(doc.path, locale, doc);
   if (section.length === 0) return "";
   const heading = doc.title?.trim() || doc.name;
   const suffix = locale === "zh-CN" ? "批注" : "marks";

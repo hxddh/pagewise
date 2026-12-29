@@ -356,6 +356,12 @@
   animation: popover-out var(--transition);
 }
 
+/* Every row of a group of choices keeps the tick's place, so the labels stay in line. */
+.menu-tick {
+  display: inline-flex;
+  flex: 0 0 12px;
+}
+
 .anchored-popover button.danger {
   color: var(--danger);
 }

@@ -1,6 +1,6 @@
 import { beforeEach, describe, expect, it } from "vitest";
 
-import { documentToMarkdown} from "./export-document";
+import { documentToMarkdown, marksToMarkdown } from "./export-document";
 import { addMark, __resetMarkStoreForTests } from "./mark-store";
 import type { LoadedDocument } from "./types";
 
@@ -74,6 +74,22 @@ describe("documentToMarkdown with marks", () => {
     expect(md).toContain("## Marks");
     expect(md).toContain("**p. 2** — 营业收入 1,284");
     expect(md).toContain("对不上第 1 页");
+  });
+
+  it("says which were not found in this version, which the assistant made, and the page as printed (57.0)", () => {
+    const d = doc({ stamp: "s2", pageLabels: ["iii", "iv"] });
+    const mark = (text: string, stamp: string, origin?: "assistant") =>
+      addMark(d.path, { page: 2, rects: [{ x: 1, y: 2, width: 3, height: 4 }], text, stamp, origin });
+    mark("here", "s2");
+    mark("gone", "s1");
+    mark("theirs", "s2", "assistant");
+    const en = marksToMarkdown(d);
+    expect(en).toContain("- **p. iv (sheet 2)** — here\n");
+    expect(en).toContain("- **p. iv (sheet 2)** — gone _(kept from an earlier version, not surely found in this one)_\n");
+    expect(en).toContain("- **p. iv (sheet 2)** — theirs _(Assistant)_\n");
+    const zh = marksToMarkdown(d, "zh-CN");
+    expect(zh).toContain("- **第 iv（第 2 张） 页** — gone _（留存于较早版本，当前版本里没有确切找到）_");
+    expect(zh).toContain("theirs _（助手）_");
   });
 
   it("omits the section entirely when nothing was marked", () => {

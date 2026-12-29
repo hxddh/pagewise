@@ -33,6 +33,7 @@ import { cachedPlacement } from "./finding-anchor-cache";
 import { docCache } from "./doc-cache";
 import { tokenize } from "./ranked-search";
 import { TRUST_DOUBTFUL, TRUST_KNOWN, trustOf, type Trust } from "./finding-trust";
+import { claimedWords } from "./trust-text";
 
 /**
  * How much of the record one question may carry.
@@ -221,8 +222,9 @@ export function buildRecordInstructions(path: string | null, question = "", view
       Math.max(budget, 0),
       (f) => {
         const p = cachedPlacement(path, f.id);
-        if (p?.status === "mismatch" && p.unstated.length > 0) {
-          return ` (unstated in quote: ${sanitizeForPrompt(p.unstated.join(", "), 60)})`;
+        if (p?.status === "mismatch") {
+          const words = claimedWords(p.unstated);
+          return ` (may not say what its quote does${words.length > 0 ? `: ${sanitizeForPrompt(words.join(", "), 60)}` : ""})`;
         }
         return "";
       },
@@ -231,8 +233,8 @@ export function buildRecordInstructions(path: string | null, question = "", view
     if (lines.length > 0) {
       out +=
         `\n\nEarlier entries that need re-checking before you rely on them — the file ` +
-        `changed since they were written, or their quoted wording could not be found on ` +
-        `the page they cite:\n` +
+        `changed since they were written, their quoted wording could not be found on ` +
+        `the page they cite, or the two may disagree:\n` +
         `${lines.join("\n")}${omittedTail(omitted)}\n` +
         `Do not treat these as established. If the question depends on one, read the ` +
         `cited page first; then record it again with op replace and the id in brackets, restated ` +

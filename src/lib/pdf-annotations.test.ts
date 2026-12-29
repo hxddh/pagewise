@@ -53,6 +53,14 @@ describe("readableAnnotations", () => {
     expect(a!.subtype).toBe("Highlight");
   });
 
+  it("keeps the whole of the reader's own long highlight, and a short span of another's (57.0)", () => {
+    const words = "word ".repeat(200).trim();
+    const own = { ...HIGHLIGHT, overlaidText: words, id: "PW-1", titleObj: { str: "PageWise" } };
+    const read = (a: object) => readableAnnotations([a], 1, { includePageWise: true })[0]!;
+    expect(read(own)).toMatchObject({ pagewise: true, quoted: words });
+    expect(read({ ...HIGHLIGHT, overlaidText: words }).quoted).toHaveLength(300);
+  });
+
   it("carries the text a highlight covers", () => {
     // The meaning of a highlight is the sentence under it. pdf.js has already
     // done that join; without it a highlight is a coloured rectangle.

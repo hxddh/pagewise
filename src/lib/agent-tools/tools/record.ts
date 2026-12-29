@@ -4,6 +4,7 @@ import * as R from "../reading";
 import { waitForDocumentExtraction } from "../../load-document";
 import { placeFinding } from "../../finding-anchors";
 import { checkTraceable, closedSince } from "../finding-gate";
+import { excerptAround } from "../../passage-excerpt";
 import {
   addFinding,
   duplicateFinding,
@@ -25,8 +26,8 @@ import {
  * the old one stays, marked replaced, so being wrong leaves a trace.
  *
  * What comes back is the verdict on the evidence, checked against the page at
- * once: `located`, or `mismatch` with the figures the page does not state. An
- * entry whose evidence is not on its page is not written at all (finding-gate).
+ * once: `located`, or `check` with what the passage reads. An entry whose evidence
+ * is not on its page, or whose figures the page contradicts, is not written at all (finding-gate).
  *
  * Nothing is charged to the read budget: writing pulls nothing into context.
  *
@@ -90,7 +91,7 @@ export function createRecordTool() {
           const struck = duplicateFinding(path, { pages, claim, evidence }, true);
           if (struck) return { recorded: false, reason: "the reader struck this out", id: findingHandle(struck.id) };
         }
-        const refused = await checkTraceable(path, { pages, claim, evidence, stamp: doc.stamp ?? "", value });
+        const refused = await checkTraceable(path, { pages, claim, evidence, stamp: doc.stamp ?? "", value }, options.abortSignal);
         if (refused) {
           return {
             recorded: false,
@@ -98,7 +99,7 @@ export function createRecordTool() {
             ...(refused.mismatch
               ? {
                   evidence: "mismatch" as const,
-                  ...(refused.mismatch.length > 0 ? { notOnPage: refused.mismatch } : {}),
+                  ...(refused.mismatch.length > 0 ? { check: refused.mismatch } : {}),
                 }
               : {}),
           };
@@ -121,9 +122,8 @@ export function createRecordTool() {
           pages: finding.pages,
           ...(finding.supersedes ? { replaced: findingHandle(finding.supersedes) } : {}),
           ...(placement?.status === "located" ? { evidence: "located" as const } : {}),
-          ...(placement?.status === "mismatch"
-            ? { evidence: "mismatch" as const, ...(placement.unstated.length > 0 ? { notOnPage: placement.unstated } : {}) }
-            : {}),
+          // Recorded, with the mark the reader sees on it: the page may say otherwise.
+          ...(placement?.status === "mismatch" ? { evidence: "check" as const, passage: excerptAround(placement.passage ?? "", finding.evidence, placement.unstated) } : {}),
         };
       },
     ),

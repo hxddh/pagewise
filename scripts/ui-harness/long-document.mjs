@@ -12,14 +12,14 @@ export const LONG_PAGES = 22;
 
 const LINE = "The Supplier shall deliver the Goods to the Buyer at the place stated in the Order, and shall give the Buyer written notice of each delivery. ";
 
-async function makeDocument(browser) {
+export async function makeDocument(browser, { landscape = false } = {}) {
   const page = await browser.newPage();
   const section = (n) =>
     `<section><h2>${n}. Supply of Goods, part ${n}</h2>${`<p>${LINE.repeat(3)}</p>`.repeat(6)}<p>This page applies subject to Section ${(n % LONG_PAGES) + 1} of this Agreement.</p></section>`;
   await page.setContent(
     `<style>body{font:11pt/1.5 "Liberation Serif",serif}section{break-before:page}section:first-child{break-before:auto}</style>${Array.from({ length: LONG_PAGES }, (_, i) => section(i + 1)).join("")}`,
   );
-  const pdf = await page.pdf({ format: "A4", margin: { top: "20mm", bottom: "20mm", left: "22mm", right: "22mm" } });
+  const pdf = await page.pdf({ format: "A4", landscape, margin: { top: "20mm", bottom: "20mm", left: "22mm", right: "22mm" } });
   await page.close();
 
   // The runs and text the shell would report: the PDF's own lines.

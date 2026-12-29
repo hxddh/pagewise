@@ -43,6 +43,7 @@ vi.mock("../../components/MessageAssistantFooter", () => ({
 }));
 
 const { MessageRow } = await import("./MessageRow");
+const { draftOf, setDraft, __resetDraftsForTests } = await import("../../lib/drafts");
 
 const assistant: UIMessage = {
   id: "a1",
@@ -65,7 +66,10 @@ const base = {
   interactionBusy: false,
 };
 
-afterEach(cleanup);
+afterEach(() => {
+  cleanup();
+  __resetDraftsForTests();
+});
 
 describe("MessageRow", () => {
   it("draws an answer with its footer state and keeps the wiring", () => {
@@ -144,6 +148,48 @@ describe("MessageRow", () => {
     fireEvent.click(view.getByText("agent.editMessage"));
     fireEvent.submit(view.container.querySelector("form")!);
     await vi.waitFor(() => expect(view.getByRole("alert").textContent).toBe("the provider said no"));
+  });
+
+  describe("a question being edited when its document is left (57.0)", () => {
+    const at = { ...base, message: question, path: "/a.pdf" };
+    const kept = () => draftOf("/a.pdf", "question", "u1");
+    const field = (view: ReturnType<typeof render>) => view.container.querySelector("textarea");
+
+    it("is open again with the words typed, and is not sent by itself", () => {
+      const onEdit = vi.fn(async () => true);
+      const first = render(<MessageRow {...at} onEdit={onEdit} />);
+      fireEvent.click(first.getByText("agent.editMessage"));
+      expect(kept()).toBeUndefined(); // nothing typed yet
+      fireEvent.change(field(first)!, { target: { value: "what about co" } });
+      first.unmount();
+      const again = render(<MessageRow {...at} onEdit={onEdit} />);
+      expect(field(again)!.value).toBe("what about co");
+      expect(document.activeElement).not.toBe(field(again)); // the reader is reading
+      expect(render(<MessageRow {...at} path="/b.pdf" onEdit={onEdit} />).container.querySelector("textarea")).toBeNull();
+      expect(onEdit).not.toHaveBeenCalled();
+    });
+
+    it("typed back to what it was stays open, with nothing to keep", () => {
+      setDraft("/a.pdf", "question", "what about", "u1");
+      const view = render(<MessageRow {...at} onEdit={vi.fn(async () => true)} />);
+      fireEvent.change(field(view)!, { target: { value: "what about risk?" } });
+      expect([field(view)!.value, kept()]).toEqual(["what about risk?", undefined]);
+    });
+
+    it("is not kept once cancelled or sent, and is when it could not be", async () => {
+      setDraft("/a.pdf", "question", "draft", "u1");
+      let ok = true;
+      const view = render(<MessageRow {...at} onEdit={vi.fn(async () => ok)} />);
+      fireEvent.click(view.getByText("common.cancel"));
+      expect([field(view), kept()]).toEqual([null, undefined]);
+      for (ok of [true, false]) {
+        fireEvent.click(view.getByText("agent.editMessage"));
+        fireEvent.change(field(view)!, { target: { value: "again" } });
+        fireEvent.submit(view.container.querySelector("form")!);
+        await vi.waitFor(() => expect(kept()).toBe(ok ? undefined : "again"));
+      }
+      expect(field(view)!.value).toBe("again");
+    });
   });
 
   it("refuses to resubmit while something is running", () => {

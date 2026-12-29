@@ -78,14 +78,9 @@
   display: block;
 }
 
-[data-page="warm"] .preview-canvas,
-[data-page="warm"] .preview-image {
-  filter: sepia(0.11) brightness(0.985);
-}
-
-[data-page="dim"] .preview-canvas,
-[data-page="dim"] .preview-image {
-  filter: invert(0.89) hue-rotate(180deg) brightness(0.96) contrast(0.92);
+:root[data-page] .preview-canvas,
+:root[data-page] .preview-image {
+  filter: var(--page-filter);
 }
 
 .pdf-text-layer:not(.pdf-text-layer-active) {

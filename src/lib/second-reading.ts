@@ -7,7 +7,8 @@ import { answerAsShown } from "./context-echo";
 import { checkCitation, comparedText, evaluateClaimAgainstPassage } from "./citation-check";
 import { extractCitations } from "./citations";
 import { getPageWiseMetadata, type PageWiseMessageMetadata, type PageWiseUIMessage } from "./message-metadata";
-import { noteReadings, readingKey } from "./second-reading-store";
+import { noteReadings, readingKey, readingOf } from "./second-reading-store";
+import { addIndexUsage } from "./usage-tracker";
 import {
   COMPARE_PROMPT,
   COMPARE_TOKENS,
@@ -30,11 +31,67 @@ const MAX_PASSAGE = 1_600;
 const TIMEOUT_MS = 90_000;
 /** As many of a call's marked sentences as are asked about again: on a processor alone each takes 12 s, one after another. */
 const MAX_AGAIN = 6;
+/** As long as an answer waits to hear whether a mark on its wording holds (57.0): the marks not heard of by then stay marks. */
+const CONFIRM_MS = 30_000;
+
+type Role = NonNullable<Awaited<ReturnType<typeof ensureRole>>>;
+
+/** One short call to the quick model. A failure is not tried again: the verdicts there were stand. */
+function quickCall(role: Role, signal: AbortSignal, timeout: number) {
+  const call = quickCallOptions(role);
+  return (system: string, prompt: string, room = 0) =>
+    generateText({
+      model: languageModel(role),
+      providerOptions: call.providerOptions,
+      ...(call.reasoning !== undefined ? { reasoning: call.reasoning } : {}),
+      maxOutputTokens: call.maxOutputTokens + room,
+      system,
+      prompt,
+      maxRetries: 0,
+      abortSignal: AbortSignal.any([signal, AbortSignal.timeout(timeout)]),
+    });
+}
+
+/** Sentences asked about while their answer was being written: the reading after it takes the verdict as it is. */
+const askedAhead = new Set<string>();
+
+/**
+ * Whether the quick model, asked of each on its own, also finds that the claim contradicts its passage (57.0): what a
+ * mark on wording needs before anything is corrected for it. No model, no verdict and no time left are all a no.
+ */
+export async function contradictionsConfirmed(items: readonly Compared[], signal?: AbortSignal): Promise<boolean[]> {
+  const known = items.map((x) => readingOf(x.claim, x.passage));
+  const open = items.flatMap((_, i) => (known[i] === undefined ? [i] : [])).slice(0, MAX_AGAIN);
+  try {
+    if (open.length > 0) {
+      const within = AbortSignal.any([...(signal ? [signal] : []), AbortSignal.timeout(CONFIRM_MS)]);
+      const role = await ensureRole("quick", within);
+      if (role && !within.aborted) {
+        const ask = quickCall(role, within, CONFIRM_MS);
+        await Promise.all(open.map(async (i) => {
+          const said = await ask(COMPARE_PROMPT, compareRequest(items[i]!), COMPARE_TOKENS).catch(() => null);
+          if (!said) return;
+          addIndexUsage(said.usage);
+          const verdict = parseCompared(said.text);
+          if (verdict === null) return;
+          known[i] = verdict;
+          const key = readingKey(items[i]!.claim, items[i]!.passage);
+          askedAhead.add(key);
+          noteReadings({ [key]: verdict });
+        }));
+      }
+    }
+  } catch {
+    // Offline or stopped: nothing is confirmed.
+  }
+  return known.map((k) => k === true);
+}
 
 /** The sentences of `texts` whose quotes were found, each with the passage it is compared with, a call's worth at a time. */
-async function toCompare(path: string, totalPages: number, texts: readonly string[]): Promise<{ batches: Compared[][]; total: number }> {
+async function toCompare(path: string, totalPages: number, texts: readonly string[]): Promise<{ batches: Compared[][]; total: number; known: Record<string, boolean> }> {
   const seen = new Set<string>();
   const batches: Compared[][] = [];
+  const known: Record<string, boolean> = {};
   let taken = 0;
   let chars = 0;
   for (const text of texts) {
@@ -48,6 +105,11 @@ async function toCompare(path: string, totalPages: number, texts: readonly strin
       const key = readingKey(claim, passage);
       if (seen.has(key)) return;
       seen.add(key);
+      const read = askedAhead.has(key) ? readingOf(claim, passage) : undefined;
+      if (read !== undefined) {
+        known[key] = read;
+        return;
+      }
       if (passage.length > MAX_PASSAGE || taken >= MAX_READ) return;
       if (batches.length === 0 || batches.at(-1)!.length >= MAX_ITEMS || chars + passage.length > MAX_CHARS) {
         batches.push([]);
@@ -58,7 +120,7 @@ async function toCompare(path: string, totalPages: number, texts: readonly strin
       chars += passage.length;
     });
   }
-  return { batches, total: seen.size };
+  return { batches, total: seen.size, known };
 }
 
 export interface AfterAnswer {
@@ -78,24 +140,17 @@ export async function readAnswersAgain({ messages, finished, path, totalPages, s
   if (!answer || !path) return;
   try {
     const texts = answer.parts.flatMap((p) => (p.type === "text" && p.text.includes("〔") ? [answerAsShown(p.text)] : []));
-    const { batches, total } = await toCompare(path, totalPages, texts);
-    if (batches.length === 0 || signal.aborted) return;
+    const { batches, total, known } = await toCompare(path, totalPages, texts);
+    if (signal.aborted) return;
+    const left = (said: Record<string, boolean>) => total - Object.keys(said).length;
+    if (Object.keys(known).length > 0) save(answer.id, { secondReading: known, secondReadingLeft: left(known) });
+    if (batches.length === 0) return;
     const role = await ensureRole("quick", signal);
     if (!role || signal.aborted) return;
-    const call = quickCallOptions(role);
+    const call = quickCall(role, signal, TIMEOUT_MS);
     let [read, wrote] = [0, 0];
     const ask = async (system: string, prompt: string, room = 0) => {
-      const { text, usage } = await generateText({
-        model: languageModel(role),
-        providerOptions: call.providerOptions,
-        ...(call.reasoning !== undefined ? { reasoning: call.reasoning } : {}),
-        maxOutputTokens: call.maxOutputTokens + room,
-        system,
-        prompt,
-        // A failure is not tried again: the verdicts there were stand.
-        maxRetries: 0,
-        abortSignal: AbortSignal.any([signal, AbortSignal.timeout(TIMEOUT_MS)]),
-      });
+      const { text, usage } = await call(system, prompt, room);
       read += usage?.inputTokens ?? 0;
       wrote += usage?.outputTokens ?? 0;
       return text;
@@ -123,7 +178,7 @@ export async function readAnswersAgain({ messages, finished, path, totalPages, s
     // One call at a time: a model on the reader's own computer answers one at a time anyway. What each says is
     // kept as it comes, so a call that fails, or a new question, takes only its own sentences with it.
     const spent = getPageWiseMetadata(answer);
-    let said: Record<string, boolean> = {};
+    let said = known;
     for (const items of batches) {
       const verdicts = await readBatch(items).catch(() => null);
       if (signal.aborted) return;
@@ -133,7 +188,7 @@ export async function readAnswersAgain({ messages, finished, path, totalPages, s
       // One of the answer's side calls: in the totals, and in what is taken off them to show the answer's own.
       save(answer.id, {
         secondReading: said,
-        secondReadingLeft: total - Object.keys(said).length,
+        secondReadingLeft: left(said),
         ...(spent?.inputTokens !== undefined ? { inputTokens: spent.inputTokens + read } : {}),
         ...(spent?.outputTokens !== undefined ? { outputTokens: spent.outputTokens + wrote } : {}),
         ...(spent?.totalTokens !== undefined ? { totalTokens: spent.totalTokens + read + wrote } : {}),

@@ -40,40 +40,27 @@ export function reportStoreUnreadable(file: string, message: string, damaged = t
 }
 
 /**
- * Why a store held a write back, the two cases that are not a failed read:
- * - `newer` — the file was written by a later PageWise, so this build reads it
- *   as empty and never writes it (a write would replace the reader's record);
- * - `full` — an edit would take the store past its total, so it stays in
- *   memory and the disk keeps the document as it was.
- * Either way nothing on disk is lost, and the reader must hear that what they
- * just did is not saved (21.0).
+ * Why a store held a write back, when that is not a failed read: `newer`, the
+ * file was written by a later PageWise, so this build reads it as empty and
+ * never writes it (a write would replace the reader's record). Nothing on disk
+ * is lost, and the reader must hear that what they just did is not saved (21.0).
  */
-export type StoreProblem = "newer" | "full";
+export type StoreProblem = "newer";
 
 export interface StoreProblemReport {
   file: string;
   problem: StoreProblem;
 }
 
-/** When each (kind, file) was last reported. */
-const problems = new Map<string, number>();
-/**
- * A full record is said again for a later refusal (22.0): it was said once a
- * session, so an edit refused after the first was kept in memory only and
- * lost at quit with nothing on screen. Not more often than this, so a burst
- * of edits is one toast. A later version's file is said once: nothing the
- * reader does here changes it.
- */
-const REPEAT_FULL_MS = 30_000;
+/** Each (kind, file) reported. */
+const problems = new Set<string>();
 const problemListeners = new Set<(report: StoreProblemReport) => void>();
 
-/** Record that `file` held a write back. Reported once per file and kind. */
-export function reportStoreProblem(file: string, problem: StoreProblem, now: number = Date.now()): void {
-  heldBackStores.add(file);
+/** Record that `file` held a write back. Reported once per file and kind: nothing the reader does here changes it. */
+export function reportStoreProblem(file: string, problem: StoreProblem): void {
   const id = `${problem}:${file}`;
-  const last = problems.get(id);
-  if (last !== undefined && (problem === "newer" || now - last < REPEAT_FULL_MS)) return;
-  problems.set(id, now);
+  if (problems.has(id)) return;
+  problems.add(id);
   for (const listener of problemListeners) {
     try {
       listener({ file, problem });
@@ -127,7 +114,6 @@ export type WriteKind = "conversation" | "annotations" | "findings";
 
 const failedByStore = new Map<string, WriteKind>();
 let failedWrites: readonly WriteKind[] = [];
-const heldBackStores = new Set<string>();
 const writeListeners = new Set<(change: WriteHealthChange) => void>();
 
 export interface WriteHealthChange {
@@ -176,7 +162,7 @@ export function reportWriteFailed(
   if (!wasKindFailed && options?.toast !== false) {
     notifyWrite({ kind, failed: true });
   } else if (!wasKindFailed && options?.toast === false) {
-    // Silent header indicator (e.g. `full` / `newer` already showed its own toast).
+    // Silent header indicator (`newer` already showed its own toast).
     notifyWrite({ kind, failed: false });
   }
 }
@@ -184,7 +170,6 @@ export function reportWriteFailed(
 /** Record that a write landed — clears its store's "not saved" state. */
 export function reportWriteSucceeded(storeOrKind: string): void {
   const kind = failedByStore.get(storeOrKind);
-  heldBackStores.delete(storeOrKind);
   if (!kind) {
     // Also support clearing by WriteKind directly when legacy callers used `reportWriteFailed(kind)`.
     if (WRITE_KINDS.has(storeOrKind)) {
@@ -232,7 +217,6 @@ export function __resetStoreHealthForTests(): void {
   problems.clear();
   problemListeners.clear();
   failedByStore.clear();
-  heldBackStores.clear();
   failedWrites = [];
   writeListeners.clear();
 }

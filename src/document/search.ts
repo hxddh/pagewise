@@ -101,7 +101,8 @@ function rawSearch(
   if (out.length < limit && topScore > 0) {
     const minScore = byPage.size < 4 ? 0 : topScore * 0.55;
     for (const h of ranked) {
-      if (byPage.has(h.page) || h.score < minScore) continue;
+      // The figure itself, written another way, is no looser a match than the pages above (57.0).
+      if (byPage.has(h.page) || (h.score < minScore && !h.figure)) continue;
       out.push({ page: h.page, snippet: h.snippet, match: "terms" as const });
       if (out.length >= limit) break;
     }

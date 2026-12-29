@@ -7,11 +7,14 @@ import { Button } from "../../components/ui/Button";
 import { TextArea } from "../../components/ui/Field";
 import { QuoteChip } from "../../components/QuoteChip";
 import { extractUserText } from "../../lib/messages-utils";
+import { setDraft, useDraft } from "../../lib/drafts";
 import { splitQuote, withQuote } from "../../lib/quoted-draft";
 import { assistantFooterShown, type PageWiseUIMessage } from "../../lib/message-metadata";
 import type { VerifiedSentence } from "../../lib/answer-sentences";
 
 export interface MessageRowProps {
+  /** The document it is about: a question being edited is kept with it. */
+  path?: string;
   message: UIMessage;
   /** The answer currently being written. */
   live: boolean;
@@ -41,6 +44,7 @@ export interface MessageRowProps {
  * kept — is the conversation's, and arrives as props from MessageList.
  */
 export const MessageRow = memo(function MessageRow({
+  path = "",
   message,
   live,
   settling,
@@ -54,8 +58,17 @@ export const MessageRow = memo(function MessageRow({
   interactionBusy,
 }: MessageRowProps) {
   const { t } = useI18n();
-  const [editing, setEditing] = useState(false);
-  const [draft, setDraft] = useState("");
+  /** The reader opened the form here. It is open too where they left it with something typed. */
+  const [opened, setOpened] = useState(false);
+  const kept = useDraft(path, "question", message.id);
+  const editing = opened || kept !== undefined;
+  const asked = extractUserText(message);
+  const draft = kept ?? asked;
+  const keep = (text: string | undefined) => setDraft(path, "question", text === asked ? undefined : text, message.id);
+  const type = (text: string) => {
+    setOpened(true);
+    keep(text);
+  };
   const [editError, setEditError] = useState<string | null>(null);
 
   const { quote, rest } = splitQuote(draft);
@@ -70,10 +83,11 @@ export const MessageRow = memo(function MessageRow({
     setEditError(null);
     // The question shows as asked while its answer is written; a resend that fails opens the form
     // again with the reader's words in it (51.0: it stayed open until the answer was finished).
-    setEditing(false);
+    setOpened(false);
+    keep(undefined);
     void onEdit(message.id, text).then((ok) => {
       if (ok) return;
-      setEditing(true);
+      type(text);
       // The agent error state settles a render after the reject; read it next
       // frame so the real provider message shows, not the generic fallback.
       requestAnimationFrame(() => setEditError(readEditError() ?? t("agent.editFailed")));
@@ -110,22 +124,24 @@ export const MessageRow = memo(function MessageRow({
         </>
       ) : editing ? (
         <form className="message-edit-form" onSubmit={submitEdit}>
-          {quote && <QuoteChip text={quote} onRemove={() => setDraft(rest)} />}
+          {quote && <QuoteChip text={quote} onRemove={() => type(rest)} />}
           <TextArea
             className="message-edit-input"
             value={rest}
-            onChange={(e) => setDraft(withQuote(quote, e.target.value))}
+            onChange={(e) => type(withQuote(quote, e.target.value))}
             rows={3}
-            autoFocus
+            // Not where it was left: the reader is reading.
+            autoFocus={opened}
           />
           <div className="message-edit-actions">
-            <Button type="submit" variant="primary" size="md" disabled={interactionBusy}>
+            <Button type="submit" variant="primary" size="md" disabled={interactionBusy || !onEdit}>
               {t("agent.resend")}
             </Button>
             <Button
               variant="secondary" size="sm"
               onClick={() => {
-                setEditing(false);
+                setOpened(false);
+                keep(undefined);
                 setEditError(null);
               }}
             >
@@ -146,9 +162,8 @@ export const MessageRow = memo(function MessageRow({
               variant="ghost" size="sm"
               className="message-edit-trigger"
               onClick={() => {
-                setEditing(true);
+                setOpened(true);
                 setEditError(null);
-                setDraft(extractUserText(message));
               }}
             >
               {t("agent.editMessage")}

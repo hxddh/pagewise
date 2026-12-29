@@ -36,6 +36,7 @@ import {
   setFindingStruck,
   type Finding,
 } from "../lib/finding-store";
+import { setDraft, useDraft } from "../lib/drafts";
 import {
   cachedPlacement,
   placementsRevision,
@@ -874,8 +875,16 @@ function RecordEntry({
   const { t } = useI18n();
   const placement = useFindingPlacement(path, finding);
   const [showBody, setShowBody] = useState(false);
-  const [editing, setEditing] = useState(false);
-  const [draft, setDraft] = useState(finding.claim);
+  /** The reader opened the form here. It is open too where they left it with something typed (57.0). */
+  const [opened, setOpened] = useState(false);
+  const kept = useDraft(path, "claim", finding.id);
+  const editing = opened || kept !== undefined;
+  const draft = kept ?? finding.claim;
+  const keep = (text: string | undefined) => setDraft(path, "claim", text === finding.claim ? undefined : text, finding.id);
+  const close = () => {
+    setOpened(false);
+    keep(undefined);
+  };
   const struck = Boolean(finding.struck);
   const byReader = finding.author === "reader";
   const trust: Trust = trustOf(finding, { stamp, totalPages, all, placement });
@@ -884,7 +893,7 @@ function RecordEntry({
 
   const submitEdit = () => {
     setFindingClaim(path, finding.id, draft, stamp || undefined);
-    setEditing(false);
+    close();
   };
 
   return (
@@ -938,10 +947,7 @@ function RecordEntry({
             className="record-edit"
             title={t("record.editClaim")}
             aria-label={t("record.editClaim")}
-            onClick={() => {
-              setDraft(finding.claim);
-              setEditing(true);
-            }}
+            onClick={() => setOpened(true)}
           >
             <Pencil size={13} />
           </Button>
@@ -970,6 +976,7 @@ function RecordEntry({
             aria-label={t("record.deleteFinding")}
             onClick={() => {
               setHoveredHighlight(null);
+              keep(undefined);
               removeFinding(path, finding.id);
             }}
           >
@@ -989,18 +996,21 @@ function RecordEntry({
             size="sm"
             value={draft}
             aria-label={t("record.claimLabel")}
-            autoFocus
-            onChange={(e) => setDraft(e.target.value)}
+            autoFocus={opened}
+            onChange={(e) => {
+              setOpened(true);
+              keep(e.target.value);
+            }}
             onKeyDown={(e) => {
               if (e.nativeEvent.isComposing || e.keyCode === 229) return;
-              if (e.key === "Escape") setEditing(false);
+              if (e.key === "Escape") close();
             }}
           />
           <div className="record-edit-actions">
             <Button type="submit" variant="secondary" size="sm" disabled={!draft.trim()}>
               {t("record.saveClaim")}
             </Button>
-            <Button type="button" variant="ghost" size="sm" onClick={() => setEditing(false)}>
+            <Button type="button" variant="ghost" size="sm" onClick={close}>
               {t("common.cancel")}
             </Button>
           </div>

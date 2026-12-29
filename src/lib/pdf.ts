@@ -1649,15 +1649,15 @@ export async function getPdfOutline(
         }
       }
     };
-    collect(tree, 0);
+    collect(tree, 1); // As every other outline has it (57.0): from 0 the sidebar drew chapters and their sections as one level.
     let rawItems = allItems;
     if (allItems.length > maxEntries) {
       // The deepest level whose whole tree down to it fits.
-      let maxLevel = -1;
+      let maxLevel = 0;
       while (allItems.filter((item) => item.level <= maxLevel + 1).length <= maxEntries) {
         maxLevel += 1;
       }
-      if (maxLevel < 0) return [];
+      if (maxLevel < 1) return [];
       rawItems = allItems.filter((item) => item.level <= maxLevel);
     }
     return await Promise.all(
@@ -2195,6 +2195,73 @@ export function regionRenderScale(
   return outputScale > 0 ? targetScale / outputScale : targetScale;
 }
 
+/** Paint only `rect` of a page (PDF points, bottom-left origin) and hand the canvas to `use`. `here`: not in the renderer worker. */
+async function withCrop<T>(
+  page: PDFPageProxy,
+  viewport: ReturnType<PDFPageProxy["getViewport"]>,
+  rect: PdfRect,
+  signal: AbortSignal | undefined,
+  here: boolean,
+  use: (crop: HTMLCanvasElement, ctx: CanvasRenderingContext2D) => Promise<T>,
+): Promise<T> {
+  // Only the region is rasterized (v35): the viewport is the page at full render
+  // scale, and a translate puts the region's corner at the canvas origin, so pdf.js
+  // paints a canvas the size of the region instead of the whole page that was then
+  // cropped — less memory and less work by about the page's area over the region's.
+  const [ax, ay] = viewport.convertToViewportPoint(rect.x, rect.y);
+  const [bx, by] = viewport.convertToViewportPoint(
+    rect.x + rect.width,
+    rect.y + rect.height,
+  );
+  const sx = Math.max(0, Math.min(ax, bx));
+  const sy = Math.max(0, Math.min(ay, by));
+  const sw = Math.min(Math.abs(bx - ax), viewport.width - sx);
+  const sh = Math.min(Math.abs(by - ay), viewport.height - sy);
+  if (sw < 1 || sh < 1) throw new Error("Figure lies outside the page");
+
+  const crop = document.createElement("canvas");
+  try {
+    crop.width = Math.max(1, Math.round(sw));
+    crop.height = Math.max(1, Math.round(sh));
+    const ctx = crop.getContext("2d", { alpha: false });
+    if (!ctx) throw new Error("Canvas unavailable");
+    ctx.fillStyle = "#ffffff";
+    ctx.fillRect(0, 0, crop.width, crop.height);
+    countEvent("raster");
+    let task: RenderTask | null = null;
+    const paintHandle = { cancel: () => task?.cancel() };
+    activePaints.add(paintHandle);
+    const onAbort = () => task?.cancel();
+    signal?.addEventListener("abort", onAbort);
+    try {
+      const params: RenderParameters = { viewport, canvas: crop, transform: [1, 0, 0, 1, -sx, -sy], intent: "print", annotationMode: 3 };
+      const onStart = (started: RenderTask) => {
+        task = started;
+        if (signal?.aborted) started.cancel();
+      };
+      if (here) {
+        const started = page.render({ ...params, canvasContext: ctx });
+        onStart(started);
+        await started.promise;
+      } else await renderWithFallback(page, params, ctx, onStart);
+    } catch (e) {
+      if (isRenderCancelled(e)) {
+        throw new DOMException("Page render cancelled", "AbortError");
+      }
+      throw e;
+    } finally {
+      signal?.removeEventListener("abort", onAbort);
+      activePaints.delete(paintHandle);
+    }
+    throwIfAborted(signal);
+    return await use(crop, ctx);
+  } finally {
+    crop.width = 0;
+    crop.height = 0;
+    if (activePaints.size === 0) page.cleanup?.();
+  }
+}
+
 /**
  * Render just one region of a page as JPEG bytes.
  *
@@ -2231,63 +2298,8 @@ export async function renderRegionToJpegBytes(
     getOutputScale("performance"),
   );
 
-  // Only the region is rasterized (v35): the viewport is the page at full render
-  // scale, and a translate puts the region's corner at the canvas origin, so pdf.js
-  // paints a canvas the size of the region instead of the whole page that was then
-  // cropped — less memory and less work by about the page's area over the region's.
   const viewport = page.getViewport({ scale: scale * getOutputScale("performance") });
-  const [ax, ay] = viewport.convertToViewportPoint(rect.x, rect.y);
-  const [bx, by] = viewport.convertToViewportPoint(
-    rect.x + rect.width,
-    rect.y + rect.height,
-  );
-  const sx = Math.max(0, Math.min(ax, bx));
-  const sy = Math.max(0, Math.min(ay, by));
-  const sw = Math.min(Math.abs(bx - ax), viewport.width - sx);
-  const sh = Math.min(Math.abs(by - ay), viewport.height - sy);
-  if (sw < 1 || sh < 1) throw new Error("Figure lies outside the page");
-
-  const crop = document.createElement("canvas");
-  try {
-    crop.width = Math.max(1, Math.round(sw));
-    crop.height = Math.max(1, Math.round(sh));
-    const ctx = crop.getContext("2d", { alpha: false });
-    if (!ctx) throw new Error("Canvas unavailable");
-    ctx.fillStyle = "#ffffff";
-    ctx.fillRect(0, 0, crop.width, crop.height);
-    countEvent("raster");
-    let task: RenderTask | null = null;
-    const paintHandle = { cancel: () => task?.cancel() };
-    activePaints.add(paintHandle);
-    const onAbort = () => task?.cancel();
-    signal?.addEventListener("abort", onAbort);
-    try {
-      await renderWithFallback(
-        page,
-        {
-          viewport,
-          canvas: crop,
-          transform: [1, 0, 0, 1, -sx, -sy],
-          intent: "print",
-          annotationMode: 3,
-        },
-        ctx,
-        (started) => {
-          task = started;
-          if (signal?.aborted) started.cancel();
-        },
-      );
-    } catch (e) {
-      if (isRenderCancelled(e)) {
-        throw new DOMException("Page render cancelled", "AbortError");
-      }
-      throw e;
-    } finally {
-      signal?.removeEventListener("abort", onAbort);
-      activePaints.delete(paintHandle);
-    }
-    throwIfAborted(signal);
-
+  return withCrop(page, viewport, rect, signal, false, async (crop) => {
     const blob = await new Promise<Blob>((resolve, reject) => {
       crop.toBlob(
         (b) => (b ? resolve(b) : reject(new Error("toBlob failed"))),
@@ -2296,11 +2308,33 @@ export async function renderRegionToJpegBytes(
       );
     });
     return new Uint8Array(await blob.arrayBuffer());
-  } finally {
-    crop.width = 0;
-    crop.height = 0;
-    if (activePaints.size === 0) page.cleanup?.();
-  }
+  });
+}
+
+/** The scale a figure's look is taken at, whatever the screen, and the most pixels along its edge. */
+const PICTURE_SCALE = 2;
+const PICTURE_MAX_EDGE = 1_200;
+
+/**
+ * How the page is drawn inside `box` (points from the visible page's top left), as a hash of its pixels: the same only
+ * when it looks the same (57.0). Null when nothing is drawn there, which any page could say.
+ */
+export async function regionPicture(path: string, pageNumber: number, box: PdfRect): Promise<string | null> {
+  const doc = await getPdfDocument(path);
+  const page = await doc.getPage(pageNumber);
+  await displayGate.whenIdle();
+  const [left, , , top] = page.view as [number, number, number, number];
+  const rect = { x: left + box.x, y: top - box.y - box.height, width: box.width, height: box.height };
+  const viewport = page.getViewport({ scale: Math.min(PICTURE_SCALE, PICTURE_MAX_EDGE / Math.max(box.width, box.height, 1)) });
+  // On this thread always: one renderer's pixels are not another's.
+  return withCrop(page, viewport, rect, undefined, true, async (crop, ctx) => {
+    const { data } = ctx.getImageData(0, 0, crop.width, crop.height);
+    const pixels = new Uint32Array(data.buffer, data.byteOffset, data.byteLength / 4);
+    if (pixels.every((p) => p === pixels[0])) return null;
+    const hash = await crypto.subtle.digest("SHA-256", data);
+    const hex = Array.from(new Uint8Array(hash, 0, 16), (b) => b.toString(16).padStart(2, "0")).join("");
+    return `${crop.width}x${crop.height} ${hex}`;
+  });
 }
 
 /**

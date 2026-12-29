@@ -92,6 +92,8 @@ function SettingsDrawerInner({
   const [setupSkipped, setSetupSkipped] = useState(false);
   // The setup opens on the key, not on its close button (53.0).
   const setupKeyRef = useRef<HTMLInputElement>(null);
+  // And the settings on their tabs (57.0): the close button is first in the window, not what it was opened for.
+  const openTabRef = useRef<HTMLButtonElement>(null);
   /**
    * The setup page stays up until it says it is done: it saves the roles
    * before it shows what is left to say (a key kept for this session only, no
@@ -165,6 +167,11 @@ function SettingsDrawerInner({
     tabRefs.current[next]?.focus();
   }
 
+  // The tab last used is read a moment after the window opens: the focus goes to it with the choice.
+  useEffect(() => {
+    if (tabRefs.current.some((el) => el !== null && el === document.activeElement)) openTabRef.current?.focus();
+  }, [tab]);
+
   const needsSetup = (setupWanted || setupHeld) && !setupSkipped;
 
   useEffect(() => {
@@ -183,7 +190,7 @@ function SettingsDrawerInner({
       onClose={requestClose}
       overlayClassName="settings-root"
       className={`settings-window settings-window--${tabStyle}`}
-      initialFocus={setupKeyRef}
+      initialFocus={needsSetup ? setupKeyRef : openTabRef}
       ariaLabel={needsSetup ? t("settings.setupTitle") : t("settings.title")}
     >
         <header className="drawer-header">
@@ -234,6 +241,7 @@ function SettingsDrawerInner({
                     key={id}
                     ref={(el) => {
                       tabRefs.current[index] = el;
+                      if (el && tab === id) openTabRef.current = el;
                     }}
                     type="button"
                     role="tab"

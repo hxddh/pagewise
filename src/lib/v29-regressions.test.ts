@@ -109,9 +109,9 @@ describe("v29.0 regressions", () => {
         evidence: "Total contract value is $12.5 million",
       },
       toolCtx,
-    )) as { evidence: string; notOnPage?: string[] };
+    )) as { evidence: string; check?: string[] };
     expect(badNum.evidence).toBe("mismatch");
-    expect(badNum.notOnPage).toContain("$19.5 million");
+    expect(badNum.check).toContain("$19.5 million");
   });
 
   it("repairs p-prefixed pages, page ranges, and stringified booleans in coerceNumericToolInput", () => {

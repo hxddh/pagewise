@@ -9,6 +9,7 @@ import {
   type ReactNode,
 } from "react";
 import {
+  Check,
   ChevronDown,
   MoreHorizontal,
   PanelLeftClose,
@@ -20,6 +21,7 @@ import {
 } from "lucide-react";
 import { useI18n } from "../i18n";
 import { AnchoredMenu } from "./AnchoredMenu";
+import { FileName } from "./FileName";
 import { Button } from "./ui/Button";
 import { IconChevronLeft, IconChevronRight } from "./Icon";
 import { Input } from "./ui/Field";
@@ -187,7 +189,7 @@ function ZoomReadout({
             role="menuitemradio"
             aria-checked={isSameZoom(zoom, z.value)}
             className="zoom-menu-item"
-            active={isSameZoom(zoom, z.value)}
+            leading={<Tick on={isSameZoom(zoom, z.value)} />}
             label={t(z.labelKey)}
             trailing={
               z.value === "fit-width" ? <kbd>{mod + "0"}</kbd> : z.value === "fit-page" ? <kbd>{mod + "9"}</kbd> : undefined
@@ -206,7 +208,7 @@ function ZoomReadout({
               role="menuitemradio"
               aria-checked={theme.pageTone === tone}
               className="zoom-menu-item"
-              active={theme.pageTone === tone}
+              leading={<Tick on={theme.pageTone === tone} />}
               label={t("preview.pageToneOption", { tone: t(PAGE_TONE_LABEL[tone]) })}
               onClick={() => {
                 setOpen(false);
@@ -218,6 +220,9 @@ function ZoomReadout({
     </>
   );
 }
+
+/** The choice in force, before its row as a native menu has it (57.0): a grey band read as the pointer's. */
+const Tick = ({ on }: { on: boolean }) => <span className="menu-tick">{on && <Check size={12} aria-hidden />}</span>;
 
 /** Recent documents in the file name's menu. */
 const RECENTS_SHOWN = 3;
@@ -243,7 +248,7 @@ function FileNameMenu({
   const [open, setOpen] = useState(false);
   const ref = useRef<HTMLButtonElement>(null);
   const others = (chrome.recents ?? []).filter((f) => f.path !== path).slice(0, RECENTS_SHOWN);
-  const row = (key: string, label: string, run: () => void, title?: string, trailing?: ReactNode) => (
+  const row = (key: string, label: ReactNode, run: () => void, title?: string, trailing?: ReactNode) => (
     <ListRow
       key={key}
       role="menuitem"
@@ -271,11 +276,13 @@ function FileNameMenu({
         title={filename}
         onContextMenu={onContextMenu}
       >
-        <span className="preview-filename-text">{basename}</span>
+        <span className="preview-filename-text">
+          <FileName name={basename} />
+        </span>
         <ChevronDown size={12} aria-hidden />
       </Button>
       <AnchoredMenu open={open} onClose={() => setOpen(false)} anchorRef={ref} align="start" className="anchored-popover file-menu">
-        {others.map((f) => row(f.path, f.name, () => chrome.onOpenRecent?.(f.path), f.path))}
+        {others.map((f) => row(f.path, <FileName name={f.name} />, () => chrome.onOpenRecent?.(f.path), f.path))}
         {others.length > 0 && <div className="zoom-menu-divider" role="separator" />}
         {chrome.onOpenFile && row("open", t("sidebar.openDocument"), chrome.onOpenFile, undefined, <kbd>{modKey()}O</kbd>)}
         {chrome.onOpenLibrary && row("library", t("sidebar.library"), chrome.onOpenLibrary)}
@@ -546,7 +553,7 @@ export function WorkspaceHeader({
             <FileNameMenu basename={basename} filename={filename} path={path} chrome={chrome} onContextMenu={openFileMenu} />
           ) : (
             <span className="preview-filename" title={filename} onContextMenu={openFileMenu}>
-              {basename}
+              <FileName name={basename} />
             </span>
           )}
           {/* Where in a long document, not only which sheet (39.0). Beside the document's name since 56.0: in the

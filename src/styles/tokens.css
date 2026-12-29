@@ -266,16 +266,20 @@
 
 /*
  * The page tone (45.0), apart from the window's appearance: the colour a page
- * shows before its pixels arrive. Warm is paper; dim is the inverted page for
- * reading in the dark (the filters are in `03-preview-pane.css`). Until 45.0
- * these were two whole themes, "paper" and "night", each with its own chrome.
+ * shows before its pixels arrive, and the filter that makes white paper that
+ * same colour once they have (57.0: it did not, and pages went from cream to
+ * near white as they were drawn). Warm is paper; dim is the inverted page for
+ * reading in the dark. Until 45.0 these were two whole themes, "paper" and
+ * "night", each with its own chrome.
  */
 [data-page="warm"] {
   --page-surface: #f4efe4;
+  --page-filter: brightness(0.9037) sepia(0.168);
 }
 
 [data-page="dim"] {
-  --page-surface: #1d1e24;
+  --page-surface: #1e1e1e;
+  --page-filter: invert(0.89) hue-rotate(180deg) brightness(0.96) contrast(0.97);
 }
 
 /* High contrast (19.0): the same two themes with their floors pushed up —

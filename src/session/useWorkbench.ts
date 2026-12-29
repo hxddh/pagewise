@@ -5,6 +5,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { listen } from "@tauri-apps/api/event";
 import { getCurrentWindow } from "@tauri-apps/api/window";
 import { docCache } from "../lib/doc-cache";
+import { clearQuestionDrafts, flushDrafts, keepQuestionDrafts, loadDrafts } from "../lib/drafts";
 import { flushIndexStore, forgetIndexIdentity } from "../lib/index-store";
 import { unsavedWrites } from "../lib/store-health";
 import { clearDocumentIndexState } from "../lib/index-events";
@@ -328,6 +329,7 @@ export function useWorkbench(): Workbench {
           const saving = Promise.allSettled([
             typed,
             flushChatNowRef.current(),
+            flushDrafts(),
             flushIndexStore(),
             savePlace(),
             import("../lib/first-view").then((m) => m.noteFirstView()),
@@ -650,6 +652,7 @@ export function useWorkbench(): Workbench {
                   }),
                 rt.loadMarks(path, identity, stamp).then((m) => (void rt.restoreEvidence(path), m), () => []),
                 rt.loadFindings(path, identity, stamp).then((f) => (void rt.restoreEvidence(path), f), () => []),
+                loadDrafts(path, identity),
               ]).then(([messages, , findings]) => ({ messages, findings }));
             },
             onFastShell: (fastDoc) => {
@@ -695,6 +698,7 @@ export function useWorkbench(): Workbench {
             preloadedFindings = resolved.findings;
           } else {
             try {
+              await loadDrafts(path, staged.identity);
               messages = (await rt.loadChat(path, staged.identity)) as PageWiseUIMessage[];
             } catch (e) {
               if (import.meta.env.DEV) console.warn("[session] chat history load failed", e);
@@ -703,6 +707,7 @@ export function useWorkbench(): Workbench {
         }
 
         if (options?.restoreMessages) messages = options.restoreMessages;
+        if (!isSilentHotReload) keepQuestionDrafts(path, messages.map((m) => m.id));
 
         if (controller.signal.aborted) {
           const err = new Error("Document open aborted");
@@ -1050,6 +1055,7 @@ export function useWorkbench(): Workbench {
       saveTimerRef.current = undefined;
     }
     agent.messages.clear();
+    clearQuestionDrafts(doc.path);
     setHasConversation(false);
     await (await loadDocumentRuntime()).clearChat(doc.path);
   }, [agent]);

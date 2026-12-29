@@ -34,8 +34,6 @@ const MIGRATIONS: readonly Migration[] = [
 
 /** Marks kept for one document. A defence against runaway state, not a policy. */
 export const MAX_MARKS_PER_DOC = 2_000;
-/** Marks kept in total, across every document. */
-export const MAX_MARKS_TOTAL = 20_000;
 /** Longest snapshot stored. A mark finds its words again by it, so a whole paragraph has to fit (it was 500 until 55.0). */
 export const MAX_MARK_TEXT = 2_000;
 /** Longest note stored. */
@@ -106,6 +104,10 @@ export interface MarkContext {
   twin?: true;
   /** Words that stood among its own on the page, though not in the file. */
   among?: string;
+  /** A box: how the page is drawn inside it, as a hash (57.0). A figure has no words to be known by. */
+  picture?: string;
+  /** Of a box on a page without text to tell it by: the pages there were. */
+  of?: number;
 }
 
 /** Versions a mark remembers its place in. */
@@ -142,8 +144,6 @@ const marks = createDocumentStore<StoredDoc, Mark>(runtime, {
   version: VERSION,
   migrations: MIGRATIONS,
   flushDelayMs: FLUSH_DELAY_MS,
-  maxPerDoc: MAX_MARKS_PER_DOC,
-  maxTotal: MAX_MARKS_TOTAL,
   sanitize: sanitizeStoredMarks,
   entriesOf: (doc) => doc.marks,
   build: (path, entries, identity) => ({ path, marks: entries, ...(identity ? { identity } : {}) }),
@@ -240,7 +240,10 @@ export function redrawMarks(path: string, stamp: string, rects: ReadonlyMap<stri
 /** What stands around marks' words in the version they are on (55.0). */
 export function noteContexts(path: string, stamp: string, contexts: ReadonlyMap<string, MarkContext>): void {
   if (marks.cached(path) === null) return;
-  change(path, (m) => (contexts.has(m.id) && m.stamp === stamp && !m.around ? { ...m, around: contexts.get(m.id)! } : m));
+  change(path, (m) => {
+    const around = contexts.get(m.id);
+    return around && m.stamp === stamp && (!m.around || (around.picture && !m.around.picture)) ? { ...m, around: { ...m.around, ...around } } : m;
+  });
 }
 
 function isValidRect(value: unknown): value is PdfRect {
@@ -306,15 +309,12 @@ export function sanitizeStoredMarks(raw: unknown): StoredDoc[] {
   const parsed = outcome.value as Partial<StoredMarks>;
   if (!Array.isArray(parsed.docs)) return [];
   const out: StoredDoc[] = [];
-  let total = 0;
   for (const doc of parsed.docs) {
     if (!doc || typeof doc !== "object") continue;
     const d = doc as Partial<StoredDoc>;
     if (typeof d.path !== "string" || !d.path || !Array.isArray(d.marks)) continue;
-    const marks = d.marks.filter(isValidMark).slice(0, MAX_MARKS_PER_DOC).map(withoutBadExtras);
+    const marks = d.marks.filter(isValidMark).map(withoutBadExtras);
     if (marks.length === 0) continue;
-    if (total + marks.length > MAX_MARKS_TOTAL) continue;
-    total += marks.length;
     out.push({
       path: d.path,
       marks,
@@ -402,12 +402,12 @@ export async function flushMarkStore(): Promise<void> {
 export const flushMarks = flushMarkStore;
 
 const MAX_MARK_HISTORY = 30;
-const NOTE_COALESCE_MS = 1_500;
 
 interface MarkHistory {
   undo: Mark[][];
   redo: Mark[][];
-  lastNoteEdit?: { id: string; at: number };
+  /** The mark whose note is being typed: its saves while typing are one step (57.0). */
+  noteEdit?: string;
 }
 
 const historyByPath = new Map<string, MarkHistory>();
@@ -427,21 +427,20 @@ function getHistory(path: string): MarkHistory {
 
 function recordUndoSnapshot(path: string, prev: readonly Mark[], coalesceNoteId?: string): void {
   const h = getHistory(path);
-  const now = Date.now();
-  if (
-    coalesceNoteId &&
-    h.lastNoteEdit?.id === coalesceNoteId &&
-    now - h.lastNoteEdit.at <= NOTE_COALESCE_MS &&
-    h.undo.length > 0
-  ) {
-    h.lastNoteEdit.at = now;
+  if (coalesceNoteId && h.noteEdit === coalesceNoteId && h.undo.length > 0) {
     h.redo = [];
     return;
   }
   h.undo.push(cloneMarks(prev));
   if (h.undo.length > MAX_MARK_HISTORY) h.undo.shift();
   h.redo = [];
-  h.lastNoteEdit = coalesceNoteId ? { id: coalesceNoteId, at: now } : undefined;
+  h.noteEdit = coalesceNoteId;
+}
+
+/** The reader has left the note they were typing: what they type in it next is a step of its own. */
+export function noteEditDone(path: string): void {
+  const h = historyByPath.get(path);
+  if (h) h.noteEdit = undefined;
 }
 
 /**
@@ -465,7 +464,7 @@ export function undoMarkChange(path: string): boolean {
   const prev = h.undo.pop()!;
   h.redo.push(cloneMarks(getMarks(path)));
   if (h.redo.length > MAX_MARK_HISTORY) h.redo.shift();
-  h.lastNoteEdit = undefined;
+  h.noteEdit = undefined;
   mutate(path, prev);
   return true;
 }
@@ -476,7 +475,7 @@ export function redoMarkChange(path: string): boolean {
   const next = h.redo.pop()!;
   h.undo.push(cloneMarks(getMarks(path)));
   if (h.undo.length > MAX_MARK_HISTORY) h.undo.shift();
-  h.lastNoteEdit = undefined;
+  h.noteEdit = undefined;
   mutate(path, next);
   return true;
 }
@@ -525,8 +524,12 @@ export function putMarkBack(path: string, id: string, inputs: readonly NewMark[]
   if (!mark || !first || !first.stamp || !mark.stamp || mark.stamp === first.stamp) return false;
   recordUndoSnapshot(path, existing);
   const { kind: _kind, ...back } = moved(mark, first, first.stamp, openIdentity.get(path));
-  const more = rest.slice(0, Math.max(0, MAX_MARKS_PER_DOC - existing.length)).map((input) => newMark(path, input));
-  mutate(path, [...existing.map((m) => (m.id === id ? { ...back, text: first.text.slice(0, MAX_MARK_TEXT) } : m)), ...more]);
+  // Put on a figure it is a box, whatever it was (57.0).
+  const kind = first.kind === "region" ? { kind: "region" as const } : {};
+  const more = rest
+    .slice(0, Math.max(0, MAX_MARKS_PER_DOC - existing.length))
+    .map((input) => newMark(path, { ...input, color: mark.color, origin: mark.origin }));
+  mutate(path, [...existing.map((m) => (m.id === id ? { ...back, ...kind, text: first.text.slice(0, MAX_MARK_TEXT) } : m)), ...more]);
   return true;
 }
 

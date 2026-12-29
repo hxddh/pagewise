@@ -5,7 +5,7 @@
  * whose label is about what the claim is about — trying every pair under every
  * operation found a "derivation" for a third of all wrong figures.
  */
-import { CURRENCY_DIMS, DOWN_WORDS, DOWN_ZH, NEUTRAL_CHANGE, UP_WORDS, UP_ZH, type Dimension } from "./lexicon";
+import { CURRENCY_DIMS, DOWN_WORDS, DOWN_ZH, HEDGE_RE, NEUTRAL_CHANGE, UP_WORDS, UP_ZH, type Dimension } from "./lexicon";
 import { movementOf, statementAround } from "./movement";
 import { quantities, type Quantity } from "./read";
 
@@ -418,11 +418,19 @@ export function workable(q: Quantity, claimText: string, ctx: readonly Quantity[
     parts.forEach((a, i) => parts.slice(i + 1).forEach((b, k) => parts.slice(i + k + 2).forEach((c) => sameUnit(a, b) && sameUnit(b, c) && give(size(a) + size(b) + size(c)))));
   }
   const tolerance = decimals > 0 || q.kind === "%" || /约|about|approximately|nearly|roughly|around/i.test(head.slice(-24)) || step / target <= 0.02 ? step / 2 : 1e-9 * target;
-  let hit = false;
-  let chance = 0;
-  for (const x of results) {
-    if (Math.abs(x - target) <= tolerance * 1.000001) hit = true;
-    if (x >= target / 2 && x <= target * 2) chance += Math.min(1, (Math.max(tolerance, Math.min(step / 2, 0.025 * target)) * 2) / (1.5 * target));
-  }
-  return hit && chance <= (says ? 0.5 : 0.2);
+  const reached = (within: number, spread: number) => {
+    let hit = false;
+    let chance = 0;
+    for (const x of results) {
+      if (Math.abs(x - target) <= within * 1.000001) hit = true;
+      if (x >= target / 2 && x <= target * 2) chance += Math.min(1, (spread * 2) / (1.5 * target));
+    }
+    return hit && chance <= (says ? 0.5 : 0.2);
+  };
+  // Never further off than a tenth: 15,600 is not "about 20,000".
+  if (reached(Math.min(tolerance, 0.1 * target), Math.max(tolerance, Math.min(step / 2, 0.025 * target)))) return true;
+  // "About 10,000" of 80% of 12,480 (57.0): a round figure is good to half its first digit, and that wide anything is a
+  // hit. Said to be rounded and within a hundredth, it is one.
+  const hedged = HEDGE_RE.test(head.slice(-24)) || HEDGE_RE.test(tail.slice(0, 16));
+  return hedged && reached(0.01 * target, 0.01 * target);
 }

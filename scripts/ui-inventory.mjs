@@ -20,7 +20,8 @@
  *     palette, the palette at most 10 commands; the page centred in both
  *     panel states, the margin column only beside it; the zoom read out as a
  *     percentage in the header;
- *   - a long document read in Chinese (53.0, `ui-harness/long-document.mjs`).
+ *   - a long document read in Chinese (53.0, `ui-harness/long-document.mjs`);
+ *   - reading as Windows and a Mac show it (57.0, `ui-harness/reading.mjs`).
  *
  * A scripted model answers with a table and three citations — found, found
  * with a number the passage lacks, and not found — so every footer action
@@ -32,6 +33,7 @@ import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { harnessModels, installTauriMock, sampleDocument, PAGE_RUNS } from "./ui-harness/tauri-mock.mjs";
 import { longDocumentChecks, secretPanelChecks } from "./ui-harness/long-document.mjs";
+import { readingChecks } from "./ui-harness/reading.mjs";
 
 const root = join(dirname(fileURLToPath(import.meta.url)), "..");
 const F = join(root, "src-tauri/tests/fixtures/text-pages.pdf");
@@ -418,11 +420,13 @@ const narrowFollowed = await overPage();
 const url = process.env.PAGEWISE_DEV_URL ?? "http://localhost:1420/";
 const longDocument = await longDocumentChecks(b, url);
 const secretPanels = await secretPanelChecks(b, url);
+const reads = await readingChecks(b, url);
 await b.close();
 
 const results = {
   ...longDocument.results,
   ...secretPanels.results,
+  ...reads.results,
   "zero runtime console/page errors": runtimeErrors.length === 0,
   "header controls stay within 900px minimum window width": headerFitsMinWidth,
   "narrow window: the panel lies over a page that keeps its size, and a citation followed puts its answer there instead":
@@ -456,7 +460,7 @@ const results = {
 };
 console.log(
   JSON.stringify(
-    { runtimeErrors, headerFitsMinWidth, narrowOpen, narrowFollowed, footerButtons, footerFaults, menuExports, menuRows, menuFaults, menuCommands, paletteCommands, menuNotInPalette, zoomReadout, paletteExports, dialogChoices, settingsRows, assistantGroup, chipLevels, doubtful, tails, tally, tallyTotal, chips, pageClosed, pageOpen, clipped, reading, longDocument: longDocument.measured, secretPanels: secretPanels.measured },
+    { runtimeErrors, headerFitsMinWidth, narrowOpen, narrowFollowed, footerButtons, footerFaults, menuExports, menuRows, menuFaults, menuCommands, paletteCommands, menuNotInPalette, zoomReadout, paletteExports, dialogChoices, settingsRows, assistantGroup, chipLevels, doubtful, tails, tally, tallyTotal, chips, pageClosed, pageOpen, clipped, reading, longDocument: longDocument.measured, secretPanels: secretPanels.measured, reads: reads.measured },
     null,
     2,
   ),

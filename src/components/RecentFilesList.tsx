@@ -4,6 +4,7 @@ import { useI18n } from "../i18n";
 import type { RecentFile } from "../lib/recent-files";
 import { Button } from "./ui/Button";
 import { EmptyState } from "./EmptyState";
+import { FileName } from "./FileName";
 import { ListRow } from "./ui/ListRow";
 
 function formatOpenedAt(
@@ -98,7 +99,9 @@ function RecentFilesListInner({
                 title={file.path}
                 onClick={() => onOpen(file.path)}
               >
-                <span className="welcome-recent-name">{file.name.replace(/\.[^.]+$/, "")}</span>
+                <span className="welcome-recent-name">
+                  <FileName name={file.name.replace(/\.[^.]+$/, "")} />
+                </span>
                 <span className="welcome-recent-when">{formatOpenedAt(file.openedAt, t)}</span>
                 <span className="welcome-recent-meta">{progress.join(" · ") || pathSummary(file.path)}</span>
                 {i === 0 && read > 0 && (
@@ -138,13 +141,8 @@ function RecentFilesListInner({
               title={file.path}
               label={
                 <span className="library-name">
-                  <Icon
-                    size={14}
-                    strokeWidth={1.75}
-                    aria-hidden
-                    style={{ display: "inline", verticalAlign: "-2px", marginRight: 6 }}
-                  />
-                  {file.name}
+                  <Icon size={14} strokeWidth={1.75} aria-hidden />
+                  <FileName name={file.name} />
                 </span>
               }
               meta={
