@@ -438,7 +438,7 @@ td > .cite:first-child::before
 .welcome-recent-name
 .welcome-recent-meta
 :root[data-material="on"], :root[data-material="on"] body, :root[data-material="on"] .app
-:root[data-material="on"] .chat-column, :root[data-material="on"] .library-drawer, :root[data-material="on"] .thumb-sidebar, :root[data-material="on"] .preview-toolbar
+:root[data-material="on"] .chat-column:not(.chat-column-over), :root[data-material="on"] .preview-with-thumbs:not([data-narrow]) > .thumb-sidebar, :root[data-material="on"] .preview-toolbar
 # 13-chat-late.css
 .empty-state-minimal
 .empty-examples

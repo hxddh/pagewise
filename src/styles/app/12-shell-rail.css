@@ -367,6 +367,9 @@
  * needs a stable ground, and the canvas is the one large area the eye adapts
  * to. `data-material` is only set when the effect actually took, so this is
  * dead CSS on Linux and in the browser harness.
+ *
+ * Only where a column has the window behind it (57.0): lying over the page, in a
+ * narrow window or as the drawer, it is opaque, or the page's words run through it.
  */
 :root[data-material="on"],
 :root[data-material="on"] body,
@@ -374,9 +377,8 @@
   background: transparent;
 }
 
-:root[data-material="on"] .chat-column,
-:root[data-material="on"] .library-drawer,
-:root[data-material="on"] .thumb-sidebar,
+:root[data-material="on"] .chat-column:not(.chat-column-over),
+:root[data-material="on"] .preview-with-thumbs:not([data-narrow]) > .thumb-sidebar,
 :root[data-material="on"] .preview-toolbar {
   background: color-mix(in srgb, var(--bg-surface) 72%, transparent);
 }
