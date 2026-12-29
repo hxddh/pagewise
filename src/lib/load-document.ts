@@ -204,7 +204,12 @@ export async function loadDocument(
         path,
         name,
         kind: "pdf",
-        pages: model.pages.map((p) => ({ page: p.page, text: p.text, source: "native" as const })),
+        pages: model.pages.map((p) => ({
+          page: p.page,
+          text: p.text,
+          source: "native" as const,
+          ...(p.hidden_text_chars ? { hiddenTextChars: p.hidden_text_chars } : {}),
+        })),
         totalPages: model.page_count,
         stamp,
         ...(identity ? { identity } : {}),
