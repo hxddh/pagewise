@@ -737,6 +737,8 @@ export function PageScroller({
       className="pdf-scroller preview-focusable"
       onScroll={onScroll}
       tabIndex={0}
+      role="document"
+      aria-label={doc.name}
     >
       <div className="pdf-scroller-column" style={{ height: layout.total, minWidth: columnWidth }}>
         {slots}

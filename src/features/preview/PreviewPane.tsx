@@ -1196,7 +1196,7 @@ function PreviewPaneInner({
           renderGutter={renderGutter}
         />
       ) : (
-        <div className="pdf-scroller image-scroller preview-focusable" ref={bindScroller} tabIndex={0}>
+        <div className="pdf-scroller image-scroller preview-focusable" ref={bindScroller} tabIndex={0} role="document" aria-label={doc.name}>
           <ImagePage
             path={doc.path}
             stamp={doc.stamp ?? ""}

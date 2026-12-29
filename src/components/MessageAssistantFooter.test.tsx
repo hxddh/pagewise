@@ -79,6 +79,13 @@ describe("the sentence tally under an answer", () => {
     expect(container.querySelector(".message-assistant-actions")).toBeNull();
   });
 
+  it("has no action row under a question that got no answer (57.0)", () => {
+    const failed = { ...message(""), metadata: { startedAt: 1 } } as PageWiseUIMessage;
+    const { container } = render(<MessageAssistantFooter message={failed} live={false} />);
+    expect(container.querySelector(".message-assistant-actions")).toBeNull();
+    expect(container.querySelector("button")).toBeNull();
+  });
+
   it("counts a sentence whose check is still running, and stops when it lands", async () => {
     const view0 = view(MD, true);
     const tally = await waitFor(() => {

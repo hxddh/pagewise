@@ -60,6 +60,15 @@ describe("the settings drawer's setup page", () => {
 });
 
 describe("settings as a window (46.0)", () => {
+  it("opens with the focus on the tab last used, not on Close (57.0)", async () => {
+    prefs.lastSettingsTab = "about";
+    render(drawer({ assistantConfigured: true }));
+    expect(document.activeElement?.getAttribute("role")).toBe("tab");
+    await act(async () => {});
+    expect(document.activeElement?.id).toBe("settings-tab-about");
+    prefs.lastSettingsTab = "general";
+  });
+
   it("draws the tabs as a toolbar on a Mac and as a list elsewhere", async () => {
     const { settingsTabStyle } = await import("./SettingsDrawer");
     expect(settingsTabStyle("Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15")).toBe("toolbar");
