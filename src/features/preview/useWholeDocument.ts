@@ -71,6 +71,10 @@ export function useWholeDocument(
       // The next press begins another selection; a right-click opens the menu of this one.
       if (pressed && e.target instanceof Node && scrollerRef.current?.contains(e.target)) drop();
     };
+    // The keyboard back on the page: where the pointer was last says nothing any more.
+    const onFocus = (e: FocusEvent) => {
+      if (e.target instanceof Node && scrollerRef.current?.contains(e.target)) inOther = false;
+    };
     const onRelease = () => (pressed = false);
     const onSelection = () => {
       const selection = document.getSelection();
@@ -90,6 +94,7 @@ export function useWholeDocument(
     document.addEventListener("selectstart", onSelectStart);
     document.addEventListener("selectionchange", onSelection);
     document.addEventListener("copy", onCopy);
+    document.addEventListener("focusin", onFocus);
     window.addEventListener("pointerdown", onPress, true);
     window.addEventListener("pointerup", onRelease, true);
     window.addEventListener("pointercancel", onRelease, true);
@@ -99,6 +104,7 @@ export function useWholeDocument(
       document.removeEventListener("selectstart", onSelectStart);
       document.removeEventListener("selectionchange", onSelection);
       document.removeEventListener("copy", onCopy);
+      document.removeEventListener("focusin", onFocus);
       window.removeEventListener("pointerdown", onPress, true);
       window.removeEventListener("pointerup", onRelease, true);
       window.removeEventListener("pointercancel", onRelease, true);

@@ -108,6 +108,14 @@ describe("Select All on the page (57.0)", () => {
     expect(copy()).toBeNull();
   });
 
+  it("is the page's again when the keyboard goes back to it from the assistant", () => {
+    const view = open([{ page: 1, text: "One" }]);
+    view.getByText("An answer").dispatchEvent(new MouseEvent("pointerdown", { bubbles: true }));
+    view.container.querySelector<HTMLElement>(".pdf-scroller")!.focus();
+    expect(selectAll()).toBe(true);
+    expect(copy()).toBe("One");
+  });
+
   it("does not hold up a document of several hundred pages", () => {
     const text = `## Heading\n\n${"A sentence with **emphasis** and a [link](https://x.y). ".repeat(60)}`;
     open(Array.from({ length: 800 }, (_, i) => ({ page: i + 1, text })));
