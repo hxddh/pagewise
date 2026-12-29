@@ -488,7 +488,7 @@ function MessageAssistantFooterInner({
           </p>
         )}
         {!live && metadata?.closest && (
-          <span className="message-usage-note">
+          <span className="message-usage message-usage-note">
             {t("agent.closest")} <CitationChip link={{ pages: [metadata.closest.page], quote: metadata.closest.quote }}>{metadata.closest.page}</CitationChip>
           </span>
         )}
