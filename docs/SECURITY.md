@@ -39,6 +39,7 @@ Every JSON store the app keeps is written atomically — a temp file, `fsync`, r
 - Recent files list (`recent.json`)
 - The documents you have granted (`granted-documents.list`, written and read only by Rust — see below)
 - The reader's marks (`marks.json`) and the record of findings (`findings.json`), each kept per document by path and content fingerprint, with each kept answer's full text in `finding-bodies/<id>.json` beside it
+- What was typed and not sent or saved yet (`drafts.json`): the question in the ask box, a question being edited, a conclusion being rewritten, kept per document until it is sent, saved or cancelled
 - The vision page cache (`index-cache.json`) — text the reader paid for, kept so it is not paid for twice
 - Recognised text for scanned documents (`ocr/`, one file per document fingerprint, pruned to 256 MB)
 

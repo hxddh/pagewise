@@ -13,10 +13,12 @@ import {
   setFindingStruck,
 } from "../lib/finding-store";
 import { __resetMarkStoreForTests, addMark, getMarks } from "../lib/mark-store";
+import { draftOf, __resetDraftsForTests } from "../lib/drafts";
 
 const PATH = "/docs/paper.pdf";
 
 beforeEach(() => {
+  __resetDraftsForTests();
   __resetFindingStoreForTests();
   __resetMarkStoreForTests();
 });
@@ -197,6 +199,26 @@ describe("the record panel, 12.0", () => {
     fireEvent.submit(input.closest("form")!);
     expect(getFindings(PATH)[0]?.claim).toBe("Eight weeks.");
     expect(getFindings(PATH)[0]?.confirmedAt).toBeTypeOf("number");
+  });
+
+  it("opens a claim again as it was being rewritten, and keeps it as it was until the reader saves (57.0)", () => {
+    const f = addFinding(PATH, { pages: [1], claim: "Six weeks.", stamp: "s" })!;
+    const field = () => screen.queryByLabelText("record.claimLabel") as HTMLInputElement | null;
+    const first = trusted();
+    fireEvent.click(screen.getByLabelText("record.editClaim"));
+    fireEvent.change(field()!, { target: { value: "Eight we" } });
+    first.unmount();
+    trusted();
+    expect(field()!.value).toBe("Eight we");
+    expect(getFindings(PATH)[0]).toMatchObject({ claim: "Six weeks." });
+    expect(getFindings(PATH)[0]!.confirmedAt).toBeUndefined();
+    fireEvent.change(field()!, { target: { value: "Eight weeks." } });
+    fireEvent.submit(field()!.closest("form")!);
+    expect([getFindings(PATH)[0]!.claim, field(), draftOf(PATH, "claim", f.id)]).toEqual(["Eight weeks.", null, undefined]);
+    fireEvent.click(screen.getByLabelText("record.editClaim"));
+    fireEvent.change(field()!, { target: { value: "Nine" } });
+    fireEvent.keyDown(field()!, { key: "Escape" });
+    expect([field(), draftOf(PATH, "claim", f.id)]).toEqual([null, undefined]);
   });
 
   it("never shows a claim on a page past the end as standing", () => {

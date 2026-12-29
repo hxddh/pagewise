@@ -44,6 +44,7 @@ interface State {
   hasApiKey: boolean;
   settingsOpen: boolean;
   composerDraft: string;
+  doc?: typeof doc;
 }
 
 function setup(initial: Partial<State> = {}) {
@@ -79,7 +80,7 @@ function setup(initial: Partial<State> = {}) {
   };
   const element = () => {
     const props = {
-      doc,
+      doc: state.doc ?? doc,
       page: 1,
       agent,
       connection: {
@@ -181,6 +182,19 @@ describe("chat with a document open and no provider", () => {
     expect(send).not.toHaveBeenCalled();
     expect(onDraftChange).not.toHaveBeenCalledWith("");
     expect(textarea().value).toBe(QUESTION);
+  });
+
+  it("sends nothing by itself in another document, whose own unsent question it is (57.0)", async () => {
+    const { send, update, pressEnter } = setup();
+    pressEnter();
+    await settle();
+    update({ doc: { ...doc, path: "/docs/other.pdf" } });
+    await settle();
+    update({ hasApiKey: true });
+    await settle();
+    update({ doc });
+    await settle();
+    expect(send).not.toHaveBeenCalled();
   });
 
   it("drops the queued question once the reader changes it", async () => {
