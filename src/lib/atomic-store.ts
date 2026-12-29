@@ -27,8 +27,9 @@
  *     when the argument is absolute (`tauri-2.12.3/src/path/mod.rs`), which is
  *     why `store:default` was the widest line in the capability file.
  *
- * The on-disk format is unchanged: a pretty-printed JSON object, one member per
- * key, exactly what the plugin wrote. Existing files load; nothing is migrated.
+ * The on-disk format is the plugin's: a pretty-printed JSON object, one member
+ * per key, a document of marks or findings on one line since 58.0. Existing
+ * files load; nothing is migrated.
  */
 import { invoke } from "@tauri-apps/api/core";
 import { clearStoreUnreadable, reportStoreUnreadable } from "./store-health";
@@ -179,6 +180,35 @@ export function restoreStoreFile(name: string): Promise<boolean> {
   return invoke<boolean>("store_restore_cmd", { name });
 }
 
+/** The text of a document of a per-document store, for as long as the document is held. */
+const texts = new WeakMap<object, string>();
+
+function documentText(doc: unknown): string {
+  // As `JSON.stringify` writes a list's member that has no text.
+  if (!doc || typeof doc !== "object") return JSON.stringify(doc) ?? "null";
+  let text = texts.get(doc);
+  if (text === undefined) texts.set(doc, (text = JSON.stringify(doc)));
+  return text;
+}
+
+/**
+ * A store file's text. Of a per-document store (`{ version, docs }`) only the documents that were replaced since
+ * the last save are written out again, each on one line (58.0): with 20,000 marks, one more note held the window for
+ * 150 ms, and more than half the file was indents. `document-store.ts` replaces a document and never changes one.
+ */
+function fileText(map: ReadonlyMap<string, unknown>): string {
+  const members: string[] = [];
+  for (const [key, value] of map) {
+    const { docs, ...rest } = (value ?? {}) as { version?: unknown; docs?: unknown };
+    const text =
+      Array.isArray(docs) && docs.length > 0 && Object.keys(rest).join() === "version"
+        ? `{\n    "version": ${JSON.stringify(rest.version)},\n    "docs": [\n${docs.map(documentText).join(",\n")}\n    ]\n  }`
+        : JSON.stringify(value, null, 2)?.replaceAll("\n", "\n  ");
+    if (text !== undefined) members.push(`  ${JSON.stringify(key)}: ${text}`);
+  }
+  return members.length > 0 ? `{\n${members.join(",\n")}\n}\n` : "{}\n";
+}
+
 /** One store file, loaded at most once and written whole. */
 export function createAtomicStore(file: string): StoreHandle {
   /** The parsed file, or null while it has not been read (or could not be). */
@@ -283,7 +313,7 @@ export function createAtomicStore(file: string): StoreHandle {
       const map = await loaded();
       const at = revision;
       if (at === written) return;
-      const text = `${JSON.stringify(Object.fromEntries(map), null, 2)}\n`;
+      const text = fileText(map);
       const run = writes.then(() => writeStoreFile(file, text));
       writes = run.then(
         () => undefined,

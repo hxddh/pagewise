@@ -1,7 +1,7 @@
-import { beforeEach, describe, expect, it } from "vitest";
+import { beforeEach, describe, expect, it, vi } from "vitest";
 
-import { addFinding, flushFindingStore, __resetFindingStoreForTests } from "./finding-store";
-import { addMark, flushMarkStore, __resetMarkStoreForTests } from "./mark-store";
+import { addFinding, flushFindingStore, removeFinding, __resetFindingStoreForTests } from "./finding-store";
+import { addMark, flushMarkStore, loadMarks, __resetMarkStoreForTests } from "./mark-store";
 import { useMemoryStoreBackend } from "./store-testkit";
 
 /**
@@ -87,10 +87,11 @@ describe("write amplification", () => {
     expect(flushBytes).toBeLessThan(0.03 * (indexBytes + bodyBytes));
   });
 
-  it("records the marks store: one file, one write, ~4.6 MB at 10,000 marks", async () => {
+  it("records the marks store: one file, one write, ~2 MB at 10,000 marks", async () => {
     // Marks are anchored on rectangles, not on text, so there is no body to
-    // split out of them: a full store is one 4.6 MB file per flush, and that is
+    // split out of them: a full store is one 2 MB file per flush, and that is
     // the recorded number rather than a fixed one (the debounce is 400 ms).
+    // It was 4.6 MB until 58.0, the rest of it indents.
     const rects = [{ x: 10, y: 20, width: 100, height: 12 }];
     for (let doc = 0; doc < 5; doc++) {
       const path = `/docs/${doc}.pdf`;
@@ -102,7 +103,44 @@ describe("write amplification", () => {
     const written = store.writes.filter((w) => w.name === "marks.json");
     expect(written).toHaveLength(1);
     // 20,000 marks is the total cap; the five documents hold 10,000 here.
-    expect(written[0]!.bytes).toBeGreaterThan(4_000_000);
-    expect(written[0]!.bytes).toBeLessThan(5_500_000);
+    expect(written[0]!.bytes).toBeGreaterThan(1_800_000);
+    expect(written[0]!.bytes).toBeLessThan(2_200_000);
   }, 15_000);
+
+  it("writes out again only the document that changed (58.0)", async () => {
+    const rects = [{ x: 10, y: 20, width: 100, height: 12 }];
+    const add = (path: string, i: number) => addMark(path, { page: i + 1, rects, text: "a marked passage", stamp: "s1" });
+    for (let doc = 0; doc < 5; doc++) for (let i = 0; i < 200; i++) add(`/docs/${doc}.pdf`, i);
+    await flushMarkStore();
+    // As in a new session: the file is read, and written once.
+    const before = store.files.get("marks.json")!;
+    __resetMarkStoreForTests();
+    await loadMarks("/docs/0.pdf");
+    add("/docs/0.pdf", 200);
+    await flushMarkStore();
+    const stringify = vi.spyOn(JSON, "stringify");
+    add("/docs/0.pdf", 201);
+    await flushMarkStore();
+    const written = stringify.mock.results.reduce((n, r) => n + String(r.value ?? "").length, 0);
+    stringify.mockRestore();
+    const file = store.files.get("marks.json")!;
+    expect(written).toBeLessThan(file.length / 4);
+    // And the file is whole: every other document as it was.
+    const docs = (text: string) => JSON.parse(text).marks.docs as { path: string; marks: unknown[] }[];
+    expect(docs(file).map((d) => d.marks.length)).toEqual([202, 200, 200, 200, 200]);
+    expect(docs(file).slice(1)).toEqual(docs(before).slice(1));
+  });
+
+  it("reads a record's backups when a conclusion went, not at every save (58.0)", async () => {
+    addFinding(PATH, { pages: [1], claim: "one", evidence: "", body: "text", stamp: "s1" });
+    await flushFindingStore();
+    const read = vi.spyOn(store, "read");
+    const second = addFinding(PATH, { pages: [2], claim: "two", evidence: "", body: "text", stamp: "s1" })!;
+    await flushFindingStore();
+    expect(read.mock.calls.filter(([name]) => name.includes(".bak"))).toEqual([]);
+    removeFinding(PATH, second.id);
+    await flushFindingStore();
+    read.mockRestore();
+    expect([...store.files.keys()].filter((name) => name.startsWith("finding-bodies/"))).toHaveLength(1);
+  });
 });

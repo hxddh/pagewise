@@ -177,6 +177,11 @@ export function createDocumentStore<Doc extends { path: string; identity?: strin
   let flushTimer: ReturnType<typeof setTimeout> | null = null;
   let flushInFlight: Promise<void> = Promise.resolve();
 
+  /** What the file holds, checked: once, not at every save (58.0). A document in it is never changed, only replaced. */
+  let known: { stored: unknown; docs: Doc[] } | null = null;
+  /** The side files were looked through for ones nothing names. */
+  let pruned = false;
+
   /**
    * Documents as stored, and whether a later PageWise wrote them.
    *
@@ -187,13 +192,16 @@ export function createDocumentStore<Doc extends { path: string; identity?: strin
    */
   async function readStored(): Promise<{ docs: Doc[]; newer: boolean }> {
     const s = await runtime.store();
-    const raw = normalizeRaw(await s.get<unknown>(key));
+    const stored = await s.get<unknown>(key);
+    if (known && known.stored === stored) return { docs: known.docs, newer: false };
+    const raw = normalizeRaw(stored);
     const outcome = migrateStored(raw, version, migrations);
     if (outcome.status === "newer") {
       await preserveNewer(s, key, raw).catch(() => {});
       return { docs: [], newer: true };
     }
-    return { docs: sanitize(raw), newer: false };
+    known = { stored, docs: sanitize(raw) };
+    return { docs: known.docs, newer: false };
   }
 
   async function readDocs(): Promise<Doc[]> {
@@ -208,7 +216,9 @@ export function createDocumentStore<Doc extends { path: string; identity?: strin
   async function writeDocs(docs: Doc[], taken: string[]): Promise<void> {
     const s = await runtime.store();
     if (taken.length > 0) await s.set(copiedKey, [...(await copiedBefore()), ...taken].slice(-MAX_COPIED));
-    await s.set(key, { version, docs });
+    const stored = { version, docs };
+    await s.set(key, stored);
+    known = { stored, docs };
     await s.save();
   }
 
@@ -463,11 +473,16 @@ export function createDocumentStore<Doc extends { path: string; identity?: strin
             throw new HeldBackError(`${file} was written by a later PageWise`);
           }
           const stored = new Map(docs.map((d) => [d.path, d] as const));
+          let gone = false;
           for (const path of paths) {
             // Not in memory: nothing here to write, and an empty list would read
             // as "the reader removed them all" (16.0).
             if (!byPath.has(path)) continue;
             const entries = byPath.get(path)!;
+            if (sidecar && !gone && stored.has(path)) {
+              const ids = new Set(entries.map((e) => e.id));
+              gone = entriesOf(stored.get(path)!).some((e) => !ids.has(e.id));
+            }
             if (entries.length === 0) stored.delete(path);
             else {
               const identity = identityByPath.get(path) ?? stored.get(path)?.identity;
@@ -479,7 +494,13 @@ export function createDocumentStore<Doc extends { path: string; identity?: strin
           const taken = paths.filter((path) => copied.has(path));
           await writeDocs(index, taken.map((path) => `${copied.get(path)} ${path}`));
           for (const path of taken) copied.delete(path);
-          if (sidecar) await sidecar.prune(kept).catch(() => {});
+          // It reads every backup of the store: when an entry went, and once for what an earlier session left (58.0).
+          if (sidecar && (gone || !pruned)) {
+            await sidecar.prune(kept).then(
+              () => (pruned = true),
+              () => (pruned = false),
+            );
+          }
           failures = 0;
           if (writeKind && ![...dirty].some((path) => unread.has(path))) reportWriteSucceeded(file);
         })
@@ -502,6 +523,8 @@ export function createDocumentStore<Doc extends { path: string; identity?: strin
 
     reset() {
       failures = 0;
+      known = null;
+      pruned = false;
       forgetAfterFlush.clear();
       moves.clear();
       handed.clear();
