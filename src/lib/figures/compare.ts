@@ -275,7 +275,7 @@ export function unstatedQuantities(rawClaim: string, rawContext: string): Quanti
         !statedAsDerived(q, claimText, own, contextText) &&
         !dateWorksOut(q, claimText, claimQs, read, contextText) &&
         !annualised(q, claimText, read, contextText) &&
-        !ownExample(q, claimQs, read, contextText)
+        !ownExample(q, claimQs, claimText, read, contextText)
       );
     }
     // "Net loss was $5 million" over "Net income was $5 million": held only when every place that states it says the opposite.

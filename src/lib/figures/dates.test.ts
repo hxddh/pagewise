@@ -53,6 +53,18 @@ describe("rates worked out (58.0)", () => {
     expect(settled("例如逾期 100 万美元，10 天的违约金是 3,000 元。", daily)).toBe(false);
     expect(settled("例如逾期 100 万美元，10 天的违约金是 3,000 美元。", daily)).toBe(true);
     expect(settled("例如逾期人民币 100 万元，10 天的违约金是 ¥3,000。", daily)).toBe(true);
+    // The larger amount is not the principal for being larger.
+    const steep = "每逾期一日按逾期金额的百分之一支付违约金。";
+    for (const said of ["逾期 100 万元，50 天的违约金是 200 万元", "违约金是 200 万元，逾期 100 万元，共 50 天", "100 万元 50 天是 200 万元"]) {
+      expect(settled(`例如${said}。`, steep), said).toBe(false);
+    }
+    expect(settled("例如逾期 100 万元，50 天的违约金是 50 万元。", steep)).toBe(true);
+    expect(settled("例如违约金为 50 万元，对应逾期 100 万元、50 天。", steep)).toBe(true);
+    expect(settled("例如逾期 100 万元，200 天的违约金是 200 万元。", steep)).toBe(true);
+    const english = "Late sums bear interest at 0.03% per day.";
+    expect(settled("For example, interest on $1,000,000 for 10 days is $3,000.", english)).toBe(true);
+    expect(settled("That is $3,000 on $1,000,000 for 10 days.", english)).toBe(true);
+    expect(settled("For example, interest on $3,000 for 10 days is $1,000,000.", english)).toBe(false);
     const yearly = "借款利率为年利率 6%。";
     expect(wrong("例如借款 100 万元，6 个月的利息是 30,000 元。", yearly)).toEqual([]);
   });

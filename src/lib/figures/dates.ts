@@ -139,12 +139,24 @@ const PERIOD: Partial<Record<NonNullable<Quantity["per"]>, readonly [Quantity["d
 
 const AMOUNT = (q: Quantity) => q.kind === "" && q.value > 0 && q.dimension !== "date" && q.dimension !== "clock" && q.dimension !== "quarter";
 
+const CUE_RE = /(本金|基数|逾期|拖欠|欠付|欠款|借款|贷款|货款|金额|按|以|\b(?:principal|loan|debt|amount|balance|overdue|on)\b)|违约金|滞纳金|利息|罚息|罚金|罚款|赔偿|费用?|\b(?:interest|penalt(?:y|ies)|fees?|charges?|damages|cost)\b/gi;
+
+/** What the claim calls an amount: the sum a rate is taken of, or what it comes to; null where it does not say. */
+function roleOf(q: Quantity, text: string): "principal" | "charge" | null {
+  if (/^\s*(?:的?(?:本金|欠款|借款|货款)|(?:的\s*)?(?:万分|千分|百分)之|的?\s*\d[\d.]*\s*%|[×*]|\b(?:principal|loan|debt)\b)/i.test(text.slice(q.end))) return "principal";
+  // The nearest word before it, in its own clause and after any other figure.
+  const before = /[^，,。；;：:\d]*$/.exec(text.slice(Math.max(0, q.start! - 40), q.start))![0];
+  const cue = [...before.matchAll(CUE_RE)].at(-1);
+  return cue ? (cue[1] ? "principal" : "charge") : null;
+}
+
 /**
  * An example the claim sets itself (58.0): "3,000 on a million for ten days" of a rate of 0.03% a day. The claim's own
  * amount, times the passage's rate, times the periods it names, has to be the claim's own result; then all three stand.
+ * Which is which the claim says, or their order does: worked backwards, a penalty of two million on one looked right.
  * Ten weeks are seventy of a daily rate's periods. Ten months are no sure number of them, and settle nothing.
  */
-export function ownExample(q: Quantity, claimQs: readonly Quantity[], ctx: readonly Quantity[], ctxText: string): boolean {
+export function ownExample(q: Quantity, claimQs: readonly Quantity[], claimText: string, ctx: readonly Quantity[], ctxText: string): boolean {
   if (!AMOUNT(q)) return false;
   const rates = ctx.filter((c) => c.kind === "%" && !c.points && c.start !== undefined);
   const own = claimQs.filter(AMOUNT);
@@ -155,7 +167,9 @@ export function ownExample(q: Quantity, claimQs: readonly Quantity[], ctx: reado
     const [dimension, length] = (per && PERIOD[per]) ?? [null, 1];
     return own.some((base) =>
       own.some((result) => {
-        if (result === base || result.base >= base.base) return false;
+        if (result === base || base.start === undefined || result.start === undefined) return false;
+        const [from, to] = [roleOf(base, claimText), roleOf(result, claimText)];
+        if (from === "charge" || to === "principal" || (!from && !to && base.start > result.start)) return false;
         // Dollars yield no yuan; an amount with no unit written may be in either.
         if (base.dimension !== null && result.dimension !== null && base.dimension !== result.dimension) return false;
         const counts = own.filter((n) => n !== base && n !== result && dimension !== null && n.dimension === dimension);
