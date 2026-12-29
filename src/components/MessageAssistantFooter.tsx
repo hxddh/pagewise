@@ -487,6 +487,12 @@ function MessageAssistantFooterInner({
             )}
           </p>
         )}
+        {/* No chip says which one it is: the sentence is named (58.0). */}
+        {!live && sentences?.filter((r) => r.state === "check" && r.sentence.citations.length === 0).map((r) => (
+          <span key={r.sentence.start} className="message-usage message-usage-note">
+            {t("agent.uncitedOff", { text: r.sentence.text })}
+          </span>
+        ))}
         {!live && metadata?.closest && (
           <span className="message-usage message-usage-note">
             {t("agent.closest")} <CitationChip link={{ pages: [metadata.closest.page], quote: metadata.closest.quote }}>{metadata.closest.page}</CitationChip>

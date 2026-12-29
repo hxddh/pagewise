@@ -6,7 +6,7 @@
  * verdicts would miss and wrongly flag. It needs a model, so it runs only when
  * one is named, and gates nothing:
  *
- *   PW_CLAIMS_MODEL=qwen2.5:7b [PW_CLAIMS_URL=http://localhost:11434] [PW_CLAIMS_SET=dev|blind] \
+ *   PW_CLAIMS_MODEL=qwen2.5:7b [PW_CLAIMS_URL=http://localhost:11434] [PW_CLAIMS_SET=dev|scope|blind] \
  *   [PW_CLAIMS_EVERY=3] npx vitest run --config eval/vitest.config.ts eval/claims-model.eval.ts \
  *   --disableConsoleIntercept   (without it an agent's terminal shows no totals)
  *
@@ -27,7 +27,7 @@ interface Entry {
 
 const MODEL = process.env.PW_CLAIMS_MODEL;
 const URL_ = process.env.PW_CLAIMS_URL ?? "http://localhost:11434";
-const SET = process.env.PW_CLAIMS_SET === "blind" ? "blind" : "dev";
+const SET = ["blind", "scope"].find((s) => s === process.env.PW_CLAIMS_SET) ?? "dev";
 const EVERY = Number(process.env.PW_CLAIMS_EVERY ?? 1);
 /** As many sentences as one answer's single call would carry. */
 const BATCH = 6;
@@ -118,6 +118,6 @@ it.skipIf(!MODEL)("joins the rules and a model", { timeout: 3 * 3600_000 }, asyn
   }
   if (!WORKED) console.log(score());
   process.stdout.write(`let go by the third question: ${released.right} right, ${released.wrong} wrong, of ${asked} it could be asked about\n`);
-  if (SET === "dev" && !WORKED) for (const r of rows.filter((r) => r.model !== null && (r.model >= 0.5 && r.again) !== r.bad)) console.log(`${r.model!.toFixed(3)} ${r.bad ? `missed (${r.why})` : "false mark"}: ${r.claim}  ⟵ ${r.passage}`);
+  if (SET !== "blind" && !WORKED) for (const r of rows.filter((r) => r.model !== null && (r.model >= 0.5 && r.again) !== r.bad)) console.log(`${r.model!.toFixed(3)} ${r.bad ? `missed (${r.why})` : "false mark"}: ${r.claim}  ⟵ ${r.passage}`);
   if (!WORKED) expect(rows.length).toBe(picked.length);
 });

@@ -1,4 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
+import { sentenceStates } from "./answer-sentences";
+import { docCache } from "./doc-cache";
 import { parseCompared, parseSecondReading } from "./second-reading-prompt";
 import { forgetReadings, noteReadings, readingKey } from "./second-reading-store";
 import { withClaim, type CitationCheck } from "./citation-check";
@@ -188,5 +190,26 @@ describe("the second reading (50.0)", () => {
       expect(saved).toHaveLength(1);
       expect(saved[0]!.secondReadingLeft).toBe(24);
     });
+  });
+
+  it("reads an uncited comparison beside what the answer cites, unless a page states its figure (58.0)", async () => {
+    generateText.mockImplementation(async ({ prompt }: { prompt: string }) => ({
+      text: prompt.includes("Answer for items") ? "1S 2D" : "VERDICT: D",
+      usage: { inputTokens: 1, outputTokens: 1 },
+    }));
+    const table = "On KV the byte miss ratio of Sieve-A was 35.4 and that of LRU was 41.2.";
+    results.set(checkKey(path, { pages: [1], quote: "Sieve-A was 35.4" }), { ...located, passage: table });
+    const text = 'On KV Sieve-A reaches 35.4 〔p1 "Sieve-A was 35.4"〕. That is 2.1 points lower than LRU.';
+    const messages = [{ id: "m", role: "assistant", parts: [{ type: "text", text }] } as PageWiseUIMessage];
+    const ask = { path, totalPages: 1, signal: new AbortController().signal, save: vi.fn(), messages, finished: "m" };
+    docCache.set({ path, name: "a", kind: "pdf", totalPages: 1, pages: [{ page: 1, text: `${table} Elsewhere it is 2.1 points.` }] } as never);
+    await readAnswersAgain(ask);
+    expect(sentenceStates(path, text).map((r) => r.state)).toEqual(["verified", "unchecked"]);
+    docCache.clear();
+    docCache.set({ path, name: "a", kind: "pdf", totalPages: 1, pages: [{ page: 1, text: table }] } as never);
+    forgetReadings();
+    await readAnswersAgain(ask);
+    expect(sentenceStates(path, text).map((r) => r.state)).toEqual(["verified", "check"]);
+    docCache.clear();
   });
 });
