@@ -13,6 +13,8 @@ export interface PageText {
    * least faithful of the three: native text outranks it, vision text too.
    */
   source?: PageTextSource;
+  /** Characters of the text layer a reader cannot see; goes with native text only, and absent when there are none (57.0). */
+  hiddenTextChars?: number;
 }
 
 /** A rectangle in PDF points. Bottom-left origin, as the Rust side documents. */

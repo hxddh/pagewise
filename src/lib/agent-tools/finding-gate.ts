@@ -3,6 +3,9 @@ import { resolvePlacement } from "../finding-anchors";
 import type { Finding } from "../finding-store";
 import { MIN_INDEX_CHARS } from "../page-text-merge";
 import { findingsLoaded } from "../finding-store";
+import { excerptAround } from "../passage-excerpt";
+import { quotedData } from "../prompt-fence";
+import { claimedWords } from "../trust-text";
 
 /**
  * What keeps the assistant's record traceable (v32): a claim enters it only with
@@ -21,6 +24,7 @@ export interface TraceabilityRefusal {
 export async function checkTraceable(
   path: string,
   draft: { pages: number[]; claim: string; evidence?: string; stamp: string; value?: string },
+  signal?: AbortSignal,
 ): Promise<TraceabilityRefusal | null> {
   const quote = (draft.evidence ?? "").trim();
   const pages = docCache.getPages(path);
@@ -51,14 +55,22 @@ export async function checkTraceable(
         "not recorded: `evidence` is not on the cited page(s) word for word — quote the page exactly, or cite the page that has it",
     };
   }
-  if (placement?.status === "mismatch") {
-    const detail = placement.unstated?.length ? ` (${placement.unstated.join(", ")})` : "";
+  // Marked for its wording alone, it is kept with the mark unless the quick model finds the same (57.0): a mark can be
+  // wrong, and refusing on one lost true conclusions.
+  if (placement?.status === "mismatch" && !(placement.wordingOnly && !(await confirmed(draft.claim, placement.passage ?? "", signal)))) {
+    const words = claimedWords(placement.unstated);
+    const detail = words.length > 0 ? ` (${words.join(", ")})` : "";
     return {
-      reason: `not recorded: \`claim\` disagrees with the cited passage${detail} — verify the exact wording and figures before recording`,
-      mismatch: placement.unstated ?? [],
+      reason: `not recorded: \`claim\` disagrees with the cited passage${detail}, which reads ${quotedData(excerptAround(placement.passage ?? "", quote, placement.unstated), 300)} — verify the exact wording and figures before recording`,
+      mismatch: words,
     };
   }
   return null;
+}
+
+async function confirmed(claim: string, passage: string, signal?: AbortSignal): Promise<boolean> {
+  const { contradictionsConfirmed } = await import("../second-reading");
+  return (await contradictionsConfirmed([{ claim, passage }], signal))[0] === true;
 }
 
 export async function untraceable(

@@ -37,6 +37,7 @@ import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { installTauriMock } from "../../scripts/ui-harness/tauri-mock.mjs";
 import { QUESTIONS, answerWordings } from "../questions.ts";
+import { MODEL_CALL, forwardUrl, missedModelCall, readReply } from "./replies.mjs";
 
 const root = join(dirname(fileURLToPath(import.meta.url)), "../..");
 const arg = (name) => process.argv.find((a) => a.startsWith(`--${name}=`))?.split("=").slice(1).join("=");
@@ -168,72 +169,6 @@ function scriptedReply(step, q, dump) {
 
 // ---- one question ----------------------------------------------------------------
 
-/** The assistant text an SSE body carries. */
-/**
- * The JSON events of an OpenAI-style stream. The SSE format allows `data:`
- * with or without a space after it, and providers differ (31.0: GitHub
- * Models' replies were never read as finished, and every question timed out).
- */
-function sseEvents(body) {
-  const events = [];
-  for (const line of body.split("\n")) {
-    const m = /^data:\s?(.*)$/.exec(line.trimEnd());
-    if (!m || m[1] === "[DONE]") continue;
-    try {
-      events.push(JSON.parse(m[1]));
-    } catch {
-      /* a keep-alive or a partial line */
-    }
-  }
-  return events;
-}
-
-/*
- * Each reader takes both stream shapes (36.0): Chat Completions chunks
- * (`choices[0].delta`) and Responses API events (`type: "response.*"`), which
- * is what the app sends to api.openai.com since it moved to the Responses API.
- */
-function textOfSse(body) {
-  return sseEvents(body)
-    .map((j) =>
-      j.type === "response.output_text.delta"
-        ? (j.delta ?? "")
-        : (j.choices?.[0]?.delta?.content ?? j.choices?.[0]?.message?.content ?? ""),
-    )
-    .join("");
-}
-
-function toolNamesOfSse(body) {
-  return sseEvents(body).flatMap((j) =>
-    j.type === "response.output_item.done"
-      ? j.item?.type === "function_call" && j.item.name ? [j.item.name] : []
-      : (j.choices?.[0]?.delta?.tool_calls ?? []).map((c) => c.function?.name).filter(Boolean),
-  );
-}
-
-function usageOfSse(body) {
-  return sseEvents(body).reduce((usage, j) => j.response?.usage ?? j.usage ?? usage, null);
-}
-
-/** A Responses API stream's end, in Chat Completions' finish_reason words. */
-function responsesFinish(j) {
-  if (j.type === "response.completed") {
-    return (j.response?.output ?? []).some((o) => o.type === "function_call") ? "tool_calls" : "stop";
-  }
-  if (j.type === "response.incomplete") return "length";
-  if (j.type === "response.failed" || j.type === "error") return "error";
-  return null;
-}
-
-/**
- * Why the model stopped, read from the events rather than matched as text.
- * Anything but a tool call ends the turn; a reply with no reason at all is
- * reported, so a provider's odd stream is seen instead of timing out.
- */
-function finishOfSse(body) {
-  return sseEvents(body).reduce((reason, j) => responsesFinish(j) ?? j.choices?.[0]?.finish_reason ?? reason, null);
-}
-
 /**
  * Forward one model request, waiting out rate limits (24.0). GitHub Models'
  * free tier answers 429 after a handful of requests a minute; a run of 360
@@ -257,14 +192,15 @@ function sanitizeEvalRequestBody(body, model) {
 /** The context the app asked Ollama for, as sent (39.0: whether `/v1` honours it is checked below). */
 let sentNumCtx = null;
 
-async function forward(route, body, deadline, path = "/chat/completions") {
+async function forward(route, body, deadline) {
+  const url = forwardUrl(route.request().url(), BASE);
   let attempt = 0;
   for (let wait = 2_000; ; wait = Math.min(60_000, wait * 2)) {
     attempt += 1;
     let res;
     try {
       res = await route.fetch({
-        url: `${BASE}${path}`,
+        url,
         method: "POST",
         headers: { "content-type": "application/json", authorization: `Bearer ${KEY}` },
         postData: JSON.stringify(body),
@@ -283,6 +219,12 @@ async function forward(route, body, deadline, path = "/chat/completions") {
     process.stderr.write(`  HTTP ${status}; waiting ${Math.round(after / 1000)} s\n`);
     await new Promise((r) => setTimeout(r, after));
   }
+}
+
+/** The app asked a model and the harness did not see it: say so and stop. */
+function blind(url) {
+  console.error(`::error::the app asked a model at ${url}, which this harness does not record — add it to MODEL_CALL in eval/live/replies.mjs`);
+  process.exit(2);
 }
 
 async function ask(browser, q, run) {
@@ -350,14 +292,13 @@ async function ask(browser, q, run) {
         await route.fulfill({ json: { id: "s", object: "chat.completion", created: 1, model: "scripted", choices: [{ index: 0, message, finish_reason: "stop" }] } });
         return;
       }
-      const responses = route.request().url().endsWith("/responses");
-      const res = await forward(route, { ...body, model: MODEL }, deadline, responses ? "/responses" : "/chat/completions");
+      const res = await forward(route, { ...body, model: MODEL }, deadline);
       await route.fulfill({ status: res.status(), headers: { "content-type": "application/json" }, body: await res.text() });
     } catch {
       await route.abort().catch(() => {});
     }
   };
-  await p.route(/\/(chat\/completions|responses)$/, async (route) => {
+  await p.route(MODEL_CALL, async (route) => {
     const asked = route.request().postDataJSON();
     if (!asked.stream) {
       const call = sideCall(route, asked);
@@ -372,21 +313,21 @@ async function ask(browser, q, run) {
     }
     try {
       const body = route.request().postDataJSON();
-      const responses = route.request().url().endsWith("/responses");
+      const url = route.request().url();
       const step = steps.length + 1;
       let sse;
       if (SCRIPTED) {
         sse = scriptedReply(step, q, dump);
       } else {
         body.model = MODEL;
-        if (!responses) {
+        if (url.endsWith("/chat/completions")) {
           body.stream_options = { include_usage: true };
           sanitizeEvalRequestBody(body, MODEL);
         }
         if (OLLAMA && body.options?.num_ctx) sentNumCtx = body.options.num_ctx;
         let res;
         try {
-          res = await forward(route, body, deadline, responses ? "/responses" : "/chat/completions");
+          res = await forward(route, body, deadline);
           sse = await res.text();
         } catch (err) {
           // A slow local model can outlast the question's time; that question fails, the run goes on (39.0).
@@ -402,20 +343,25 @@ async function ask(browser, q, run) {
           return;
         }
       }
-      const text = textOfSse(sse);
-      const finish = finishOfSse(sse);
-      steps.push({ step, text: text.slice(0, 20_000), usage: usageOfSse(sse), tools: toolNamesOfSse(sse), finish });
+      const { text, thinking, tools, usage, finish, error } = readReply(url, sse);
+      steps.push({ step, text: text.slice(0, 20_000), ...(thinking ? { thinking: thinking.length } : {}), usage, tools, finish });
       if (!SCRIPTED) process.stderr.write(`  step ${step}: ${sse.length} bytes, finish ${finish ?? "none"}\n`);
-      await route.fulfill({ status: 200, headers: { "content-type": "text/event-stream" }, body: sse });
+      await route.fulfill({ status: 200, headers: { "content-type": url.endsWith("/api/chat") ? "application/x-ndjson" : "text/event-stream" }, body: sse });
       if (finish && finish !== "tool_calls") {
         lastFinish = { text: steps.map((s) => s.text).filter(Boolean).join("\n") };
         scheduleSettle();
       } else if (!finish) {
-        answered({ error: `no finish_reason in the reply: ${sse.slice(0, 200)}` });
+        answered({ error: error ?? `no finish_reason in the reply: ${sse.slice(0, 200)}` });
       }
     } finally {
       inFlight -= 1;
     }
+  });
+
+  // A model asked by a road this harness does not listen on (57.0): every question since 54.0 was recorded as a
+  // timeout, because the app had moved to Ollama's /api/chat. Nothing it records would be true, so it stops at once.
+  p.on("request", (req) => {
+    if (missedModelCall({ method: req.method(), url: req.url(), body: req.postData() })) blind(req.url());
   });
 
   await p.goto(APP, { waitUntil: "load" });
@@ -501,6 +447,7 @@ async function ask(browser, q, run) {
     steps: steps.length,
     citationFixesApplied,
     toolCalls: steps.map((s) => s.tools ?? []),
+    ...(steps.some((s) => s.thinking) ? { thinkingChars: steps.map((s) => s.thinking ?? 0) } : {}),
     usage: steps.map((s) => s.usage).filter(Boolean),
     chips,
     tally,

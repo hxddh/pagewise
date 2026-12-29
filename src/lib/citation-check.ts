@@ -20,6 +20,7 @@
  */
 import { readingOf } from "./second-reading-store";
 import { contrastMismatch } from "./claim-contrasts";
+import { grantsAndDenies, standsInPassage, statedElsewhere } from "./claim-scope";
 import { misattributed } from "./figures/attribution";
 import { pageRuns } from "./finding-anchors";
 import { ocrEnabled } from "./ocr/ocr-service";
@@ -436,7 +437,7 @@ function clauseNegationMismatch(claim: string, passage: string, quote: string | 
   const local = localClauseAroundQuote(passage, quote);
   // Several sentences and a claim in another language: no telling which one it restates (v48).
   const cjk = (t: string) => /[一-鿿]/.test(t);
-  if (cjk(claim) !== cjk(local) && /[.;](?=\s+\S)|[。；](?=\s*\S)/.test(local)) return [];
+  if (cjk(claim) !== cjk(local) && (/[.;](?=\s+\S)|[。；](?=\s*\S)/.test(local) || grantsAndDenies(local))) return [];
   const safe = local.replace(SAFE_CLAUSE_NEG_RE, (x) => " ".repeat(x.length));
   const m = PROHIBITIVE_PREDICATE_RE.exec(safe);
   if (!m) return subjectProhibitionMismatch(claim, safe);
@@ -861,24 +862,31 @@ function leansOnStruckWords(claim: string, passage: string, struck: readonly str
   });
 }
 
+export interface ClaimReasons {
+  /** Settled by the page itself: a figure it contradicts, a limit turned about, words it has struck out. */
+  hard: string[];
+  /** Read from words, which can be read wrongly: a hint for the reader, and no ground for a correction by itself (57.0). */
+  wording: string[];
+}
+
 /**
  * Shared deterministic verification of a claim (and optional structured matrix
  * `value`) against its located source passage, quote, table slice, and redline
  * status (42.0). Used by both answer citation verification (`withClaim`) and
  * Record finding placement (`placeFinding`).
  */
-export function evaluateClaimAgainstPassage(
+export function claimReasons(
   claim: string,
   passage: string,
   quote: string | null | undefined,
   options: ClaimEvaluationOptions = {},
-): string[] {
-  const reasons: string[] = [];
+): ClaimReasons {
+  const hard: string[] = [];
   const isHistorical = Boolean(options.struckOnly && REVISION_ACK_RE.test(claim));
   if (options.struckOnly && !isHistorical) {
-    reasons.push("struck-out text");
+    hard.push("struck-out text");
   } else if (!REVISION_ACK_RE.test(claim) && leansOnStruckWords(claim, passage, options.struckWords)) {
-    reasons.push("struck-out text");
+    hard.push("struck-out text");
   }
   // Prefer the located passage (already stripped of struck-out runs on revised
   // pages) over raw `quote` so a deleted figure inside a redline quote cannot
@@ -888,24 +896,47 @@ export function evaluateClaimAgainstPassage(
   const baseContext = passage.trim().length > 0 ? passage : (quote ?? "");
   const historicalContext = isHistorical && quote ? `\n${quote}` : "";
   const numericContext = `${baseContext}${historicalContext}${options.siblingNumericContext ?? ""}`;
-  reasons.push(...judgeFigures(claim, numericContext).contradicted.map((q) => q.text));
-  reasons.push(...elidedNegationsMissingFromClaim(options.skipped, claim));
-  reasons.push(...tableColumnMismatch(claim, options.tableSlice));
-  reasons.push(...proseYearMismatch(claim, numericContext, options.tableSlice));
-  reasons.push(...clauseNegationMismatch(claim, passage, quote));
-  reasons.push(...negationAddedMismatch(claim, passage, quote));
-  reasons.push(...boundDirectionMismatch(claim, passage, quote));
-  reasons.push(...roleSwapMismatch(claim, passage, quote));
-  reasons.push(...directionMismatch(claim, numericContext));
-  if (reasons.length === 0) reasons.push(...contrastMismatch(claim, passage, ROLE_PAIRS));
-  if (reasons.length === 0 && !options.tableSlice) reasons.push(...misattributed(claim, numericContext, statedIn));
+  hard.push(...judgeFigures(claim, numericContext).contradicted.map((q) => q.text));
+  hard.push(...tableColumnMismatch(claim, options.tableSlice));
+  hard.push(...proseYearMismatch(claim, numericContext, options.tableSlice));
+  hard.push(...boundDirectionMismatch(claim, passage, quote));
+  hard.push(...directionMismatch(claim, numericContext));
+
+  const wording: string[] = [];
+  let stands: boolean | undefined;
+  /** What a wording rule finds, unless the passage says what the claim does: word for word, or in another statement. */
+  const read = (rule: (text: string, words: string | null | undefined) => string[]) => {
+    const found = rule(passage, quote);
+    if (found.length === 0) return;
+    stands ??= standsInPassage(claim, passage);
+    if (!stands && !statedElsewhere(claim, passage, (part) => rule(part, null).length > 0)) wording.push(...found);
+  };
+  const omitted = elidedNegationsMissingFromClaim(options.skipped, claim);
+  if (omitted.length > 0) read((text) => (omitted.some((w) => text.toLowerCase().includes(w)) || text === passage ? omitted : []));
+  read((text, words) => clauseNegationMismatch(claim, text, words));
+  read((text, words) => negationAddedMismatch(claim, text, words));
+  read((text, words) => roleSwapMismatch(claim, text, words));
+  if (hard.length + wording.length === 0) read((text) => contrastMismatch(claim, text, ROLE_PAIRS));
+  if (hard.length + wording.length === 0 && !options.tableSlice) wording.push(...misattributed(claim, numericContext, statedIn));
+
   const val = options.value?.trim();
   if (val) {
-    reasons.push(...judgeFigures(val, numericContext).contradicted.map((q) => q.text));
-    reasons.push(...tableColumnMismatch(val, options.tableSlice));
-    reasons.push(...boundDirectionMismatch(val, passage, quote));
+    hard.push(...judgeFigures(val, numericContext).contradicted.map((q) => q.text));
+    hard.push(...tableColumnMismatch(val, options.tableSlice));
+    hard.push(...boundDirectionMismatch(val, passage, quote));
   }
-  return [...new Set(reasons)];
+  return { hard: [...new Set(hard)], wording: [...new Set(wording)] };
+}
+
+/** Every reason, hard ones first. */
+export function evaluateClaimAgainstPassage(
+  claim: string,
+  passage: string,
+  quote: string | null | undefined,
+  options: ClaimEvaluationOptions = {},
+): string[] {
+  const { hard, wording } = claimReasons(claim, passage, quote, options);
+  return [...new Set([...hard, ...wording])];
 }
 
 /** The passages of a sentence's other citations, once found. */
@@ -942,7 +973,7 @@ export function comparedText(
   return `${check.passage}${siblingText(path, siblings, lookup)}`;
 }
 
-type Verdict = { reasons: string[]; open: string[] };
+type Verdict = { reasons: string[]; wordingOnly: boolean; open: string[] };
 
 /** What was found for a sentence, by the check it was held to: gone with the check (55.0). */
 const verdicts = new WeakMap<CitationCheck, Map<string, Verdict>>();
@@ -963,15 +994,16 @@ function verdictOf(
   const key = [claim, quote ?? "", siblingNumericContext, check.candidates?.indexOf(cand as never) ?? -1].join("\0");
   let verdict = known.get(key);
   if (!verdict) {
-    const reasons = evaluateClaimAgainstPassage(claim, cand.passage, quote, {
+    const { hard, wording } = claimReasons(claim, cand.passage, quote, {
       skipped: cand.skipped,
       tableSlice: cand.tableSlice,
       struckOnly: check.struckOnly,
       struckWords: check.struckWords,
       siblingNumericContext,
     });
+    const reasons = [...new Set([...hard, ...wording])];
     const open = reasons.length > 0 ? [] : judgeFigures(claim, `${cand.passage}${siblingNumericContext}`).unsettled.map((q) => q.text);
-    known.set(key, (verdict = { reasons, open }));
+    known.set(key, (verdict = { reasons, wordingOnly: hard.length === 0, open }));
   }
   return verdict;
 }
@@ -1016,9 +1048,10 @@ export function withClaim(
 
   const siblingNumericContext = siblingText(docPath, siblings, lookup);
 
-  let firstReasons: string[] | null = null;
+  let first: Verdict | null = null;
   for (const cand of candidates) {
-    const { reasons, open } = verdictOf(check, cand, claim, quote, siblingNumericContext);
+    const verdict = verdictOf(check, cand, claim, quote, siblingNumericContext);
+    const { reasons, open } = verdict;
     if (reasons.length === 0 && wrong) return { ...check, status: "mismatch", unstated: [] };
     if (reasons.length === 0) {
       return cand.passage === check.passage && cand.rects === check.rects
@@ -1034,12 +1067,12 @@ export function withClaim(
             tableSlice: cand.tableSlice,
           };
     }
-    if (firstReasons === null) firstReasons = reasons;
+    first ??= verdict;
   }
   if (check.doubtful) {
     return { ...check, status: "unconfirmed" };
   }
-  return { ...check, status: "mismatch", unstated: firstReasons ?? [] };
+  return { ...check, status: "mismatch", unstated: first?.reasons ?? [], ...(first?.wordingOnly && !wrong ? { wordingOnly: true } : {}) };
 }
 
 // The result store and its subscription live in `citation-check-store.ts`, so

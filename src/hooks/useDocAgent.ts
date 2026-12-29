@@ -1,5 +1,6 @@
 import { stripEchoFromParts } from "../lib/context-echo";
 import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
+import { thinkingApart, transcriptOf } from "../lib/stray-thinking";
 import { fixCitations, isCitationCheckMessage } from "../lib/run-citation-check";
 import { applyCitationMoves } from "../lib/answer-markdown";
 import { takeCitationMoves } from "../lib/citation-fixes";
@@ -272,8 +273,8 @@ export function useDocAgent(chatId: string | null = null) {
             );
             type Part = (typeof m.parts)[number] & { text?: string; id?: string };
             const placed = moves.length === 0
-              ? (m.parts as Part[])
-              : (m.parts as Part[]).map((p) => (p.type === "text" && p.text ? { ...p, text: applyCitationMoves(p.text, moves) } : p));
+              ? (thinkingApart(m.parts) as Part[])
+              : (thinkingApart(m.parts) as Part[]).map((p) => (p.type === "text" && p.text ? { ...p, text: applyCitationMoves(p.text, moves) } : p));
             const fixed = fixCitations(placed, { finished: whole });
             const touched = fixed.parts.length !== m.parts.length || fixed.parts.some((p, i) => p !== m.parts[i]);
             // What the model copied out of its instructions and tool results goes (48.0), after the
@@ -305,7 +306,9 @@ export function useDocAgent(chatId: string | null = null) {
     },
   });
   setMessagesRef.current = chat.setMessages;
-  messagesRef.current = chat.messages;
+  // Thinking a server sent as the answer is thinking for every reader of the transcript (57.0).
+  const transcript = transcriptOf(chat.messages);
+  messagesRef.current = transcript;
 
   useEffect(() => {
     if (chat.status !== "ready") return;
@@ -747,9 +750,9 @@ export function useDocAgent(chatId: string | null = null) {
   // The step in flight, read from the answer being written: the one record of a run's work (v33).
   const progress = useMemo(() => {
     if (chat.status !== "streaming" && chat.status !== "submitted") return null;
-    const last = chat.messages[chat.messages.length - 1];
+    const last = transcript[transcript.length - 1];
     return liveActivity(last, t) ?? waitLine;
-  }, [chat.messages, chat.status, t, waitLine]);
+  }, [transcript, chat.status, t, waitLine]);
 
   // User-facing Stop: chat.stop() ends an active stream; before the stream
   // starts, abort the pending send instead (calling abortPendingSend mid-stream
@@ -784,7 +787,7 @@ export function useDocAgent(chatId: string | null = null) {
     () => ({
       // The transcript, as the app writes and reads it.
       messages: {
-        list: chat.messages,
+        list: transcript,
         set: chat.setMessages,
         clear: clearChat,
       },
@@ -837,7 +840,7 @@ export function useDocAgent(chatId: string | null = null) {
       },
     }),
     [
-      chat.messages,
+      transcript,
       chat.status,
       activeError,
       errorMessage,

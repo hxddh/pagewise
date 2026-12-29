@@ -1,18 +1,22 @@
-import { expect, it } from "vitest";
+import { describe, expect, it } from "vitest";
 import type { LanguageModelV4StreamPart } from "@ai-sdk/provider";
+import { thinkingApart } from "../lib/stray-thinking";
 import { textRecovery, writtenCalls } from "./text-recovery";
 
 const tools = new Set(["read", "search"]);
 type Part = LanguageModelV4StreamPart;
+/** A model of its own for each reply: what one server does is remembered for the next. */
+let asked = 0;
 
 /** What `reply`, streamed `size` characters at a time, comes out as. */
-async function pass(reply: string, size = 3, names = [...tools]) {
+async function pass(reply: string, size = 3, names = [...tools], modelId = `m${(asked += 1)}`) {
   const parts: Part[] = [{ type: "text-start", id: "t" }];
   for (let i = 0; i < reply.length; i += size) parts.push({ type: "text-delta", id: "t", delta: reply.slice(i, i + size) });
   parts.push({ type: "text-end", id: "t" }, { type: "finish", finishReason: { unified: "stop", raw: "stop" }, usage: {} as never });
   const { stream } = await textRecovery.wrapStream!({
     doStream: async () => ({ stream: new ReadableStream<Part>({ start: (c) => (parts.forEach((p) => c.enqueue(p)), c.close()) }) }),
     params: { prompt: [], tools: names.map((name) => ({ type: "function", name, inputSchema: {} })) },
+    model: { provider: "local", modelId },
   } as never);
   const out: Part[] = [];
   for await (const p of stream as unknown as AsyncIterable<Part>) out.push(p);
@@ -20,6 +24,7 @@ async function pass(reply: string, size = 3, names = [...tools]) {
   return {
     text: join("text-delta"),
     thought: join("reasoning-delta"),
+    out,
     calls: out.flatMap((p) => (p.type === "tool-call" ? [[p.toolName, JSON.parse(p.input)]] : [])),
     finish: out.flatMap((p) => (p.type === "finish" ? [p.finishReason.unified] : []))[0],
   };
@@ -59,4 +64,61 @@ it.each([
 
 it("offers no call of a tool the step was not given", () => {
   expect(writtenCalls('{"name":"read","arguments":{}}', new Set())).toBeNull();
+});
+
+/** The transcript's parts, as the SDK builds them from the stream and the app reads them. */
+function transcript(out: Part[]) {
+  const parts = new Map<string, { type: string; text: string; providerMetadata?: unknown }>();
+  for (const p of out) {
+    if (p.type === "text-start" || p.type === "reasoning-start") parts.set(p.id, { type: p.type.slice(0, -6), text: "" });
+    else if (p.type === "text-delta" || p.type === "reasoning-delta") parts.get(p.id)!.text += p.delta;
+    else if (p.type === "text-end") parts.get(p.id)!.providerMetadata = p.providerMetadata;
+  }
+  const read = thinkingApart([...parts.values()]);
+  const of = (type: string) => read.flatMap((p) => (p.type === type ? [p.text] : [])).join("");
+  return { text: of("text"), thought: of("reasoning") };
+}
+
+describe("a closing tag that was never opened (57.0)", () => {
+  const LEAK = "The reader asks for the term.\nPage 3 says so.\n</think>\n\nIt is 36 months.";
+
+  it.each([1, 3, 500])("is the end of the thinking before it, %i characters at a time", async (size) => {
+    const r = await pass(LEAK, size);
+    expect(transcript(r.out)).toEqual({ text: "It is 36 months.", thought: "The reader asks for the term.\nPage 3 says so.\n" });
+    expect(r.finish).toBe("stop");
+  });
+
+  it("is known from then on: the next reply's thinking is never shown as the answer", async () => {
+    await pass(LEAK, 3, [...tools], "leaky");
+    const next = await pass(LEAK, 3, [...tools], "leaky");
+    expect(next).toMatchObject({ text: "It is 36 months.", thought: "The reader asks for the term.\nPage 3 says so.\n" });
+    // A reply of the same model that does not think is not lost, and ends the assumption.
+    expect(transcript((await pass("It is 24 months.", 3, [...tools], "leaky")).out).text).toBe("It is 24 months.");
+    expect(await pass("It is 12 months.", 3, [...tools], "leaky")).toMatchObject({ text: "It is 12 months.", thought: "" });
+  });
+
+  it("still makes the call written after it, and drops a tag with nothing before it", async () => {
+    const call = await pass('Look at page 3.\n</think>\n{"name": "read", "arguments": {"pages": "3"}}');
+    expect(call.calls).toEqual([["read", { pages: "3" }]]);
+    expect(transcript(call.out).text).toBe("");
+    expect(await pass("</think>\n\nIt is 36 months.")).toMatchObject({ text: "It is 36 months.", thought: "" });
+    expect(transcript((await pass("Nothing to add.</think>")).out)).toEqual({ text: "", thought: "Nothing to add." });
+  });
+
+  it.each([
+    "The model closes with `</think>`\nand then answers.",
+    "It ends so:\n\n```\n<think>\nhm\n</think>\n```\n\nThat is all.",
+    'The manual says "the tag\u00a0</think>"\non page 4.',
+    'The rule is 〔p4 "ends with </think>\nand then"〕.',
+    "手册写道：“以 </think>\n结束”。",
+    "> </think>\n\nis what page 4 quotes.",
+    "A </think> in a sentence is a word.",
+    "a < b, and </thin> is no tag <",
+  ])("leaves one the answer talks about alone: %s", async (reply) => {
+    for (const size of [1, 7, 500]) {
+      const r = await pass(reply, size);
+      expect(r).toMatchObject({ text: reply, thought: "" });
+      expect(transcript(r.out).text).toBe(reply);
+    }
+  });
 });

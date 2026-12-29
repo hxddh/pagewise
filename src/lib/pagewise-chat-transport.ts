@@ -8,6 +8,7 @@ import { prepareHistoryForModel } from "./history-window";
 import { applyCitationMoves } from "./answer-markdown";
 import { noteCitationMoves, takeCitationMoves } from "./citation-fixes";
 import { setAgentRunAbortSignal, clearAgentRunAbortSignal, isTimeoutReason, noteRunTimedOut, consumeRunTimedOut } from "./agent-abort";
+import { answerOfStep } from "./stray-thinking";
 import { consumePendingAgentContext } from "./agent-view-context";
 import { buildRuntimeContext } from "./agent-runtime-context";
 import type { PageWiseMessageMetadata, PageWiseUIMessage } from "./message-metadata";
@@ -222,7 +223,7 @@ export function checkCitationsOnce(
   path: string | null,
   abortSignal?: AbortSignal,
   question = "",
-): (step: { text?: string; toolCalls?: ReadonlyArray<unknown>; toolResults?: ReadonlyArray<unknown> }) => Promise<void> {
+): (step: { text?: string; content?: ReadonlyArray<unknown>; toolCalls?: ReadonlyArray<unknown>; toolResults?: ReadonlyArray<unknown> }) => Promise<void> {
   takeCitationMoves(); // none of an earlier run's
   let citationsRepaired = false;
   let missingNudged = false;
@@ -232,16 +233,10 @@ export function checkCitationsOnce(
   return async (step) => {
     for (const result of step.toolResults ?? []) for (const page of pagesOf(result)) read.add(page);
     for (const call of step.toolCalls ?? []) searched.push(...queriesOf(call));
-    if (
-      !path ||
-      abortSignal?.aborted ||
-      (step.toolCalls?.length ?? 0) > 0 ||
-      !step.text?.trim()
-    ) {
-      return;
-    }
-    if (step.text === lastChecked) return;
-    lastChecked = step.text;
+    const written = answerOfStep(step);
+    if (!path || abortSignal?.aborted || (step.toolCalls?.length ?? 0) > 0 || !written.trim()) return;
+    if (written === lastChecked) return;
+    lastChecked = written;
     const { docCache } = await import("./doc-cache");
     const {
       citationProblems,
@@ -255,7 +250,7 @@ export function checkCitationsOnce(
     } = await import("./run-citation-check");
     if (abortSignal?.aborted) return;
     const totalPages = docCache.get(path)?.totalPages ?? 0;
-    let answer = step.text;
+    let answer = written;
     // A whole page copied out, and citations in the wrong brackets, are put right here too (50.0).
     if (answer.includes("[p") || answer.length >= 400) {
       const { bracketCitations, pageDumps } = await import("./page-dump");
@@ -275,7 +270,7 @@ export function checkCitationsOnce(
       answer = applyCitationMoves(answer, moves);
     }
     if (!citationsRepaired && answer.includes("〔")) {
-      const problems = await citationProblems(path, totalPages, answer).catch(() => []);
+      const problems = await citationProblems(path, totalPages, answer, abortSignal).catch(() => []);
       if (abortSignal?.aborted || citationsRepaired) return;
       if (problems.length > 0) {
         citationsRepaired = true;

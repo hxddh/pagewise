@@ -1,3 +1,4 @@
+import { queryFigures } from "./figure-search";
 import { stripLatinDiacritics } from "./document-search";
 import { markdownToPlainText } from "./markdown-text";
 import type { PageText } from "./types";
@@ -368,6 +369,8 @@ export interface RankedHit {
   score: number;
   snippet: string;
   terms: string[];
+  /** The query's figure is on the page in another writing (57.0). */
+  figure?: true;
 }
 
 export interface RankSection {
@@ -456,6 +459,12 @@ export function rankPages(
   const uniTerms = [...new Set([...cjkUnigrams(asked), ...lone.map((ch) => `\0${ch}`)])];
   const index = indexOf(pages);
   const n = pages.length;
+  // The query's figures by what they are worth, however a page writes them (57.0).
+  const figures = queryFigures(asked).map((figure) => {
+    const counts = index.plain.map(figure.countIn);
+    const spelled = new Set(tokenize(figure.written, { joinCjkSpaces: false }));
+    return { ...figure, counts, df: counts.filter(Boolean).length, spelled: terms.filter((t) => spelled.has(t)) };
+  });
   const need = Math.max(1, Math.ceil(terms.length / 2));
   const needUni = uniTerms.length > 0 ? Math.max(1, Math.ceil(uniTerms.length / 2)) : Infinity;
 
@@ -495,6 +504,19 @@ export function rankPages(
       primaryScore += boost * idf * ((effFreq * (K1 + 1)) / (effFreq + lenNorm));
     }
 
+    // A figure in another writing stands for the words the query wrote it in; a page with those very words has both scores.
+    const stated = new Set(found);
+    const surfaces: string[] = [];
+    for (const { counts, df, spelled, surfaceIn } of figures) {
+      const f = counts[i]!;
+      if (f === 0) continue;
+      primaryScore += Math.log(1 + (n - df + 0.5) / (df + 0.5)) * ((f * (K1 + 1)) / (f + lenNorm));
+      if (spelled.every((t) => stated.has(t))) continue;
+      for (const t of spelled) stated.add(t);
+      const said = surfaceIn(index.plain[i]!);
+      if (said) surfaces.push(said.toLowerCase());
+    }
+
     let uniScore = 0;
     const foundUni: string[] = [];
     if (uniTerms.length > 0) {
@@ -512,19 +534,23 @@ export function rankPages(
     const prox = found.length >= 2 ? proximityMultiplier(index.plain[i] ?? "", found, terms.length) : 1;
     const total = (primaryScore + uniScore) * prox;
 
-    if (found.length >= need) {
+    const shown = [...surfaces, ...found];
+    const figure = surfaces.length > 0 ? ({ figure: true } as const) : {};
+    if (stated.size >= need) {
       tier1.push({
         page: pageNum,
         score: total,
         snippet: "",
-        terms: found,
+        terms: shown,
+        ...figure,
       });
-    } else if (found.length >= 1 || foundUni.length >= needUni) {
+    } else if (stated.size >= 1 || foundUni.length >= needUni) {
       tier2.push({
         page: pageNum,
         score: total,
         snippet: "",
-        terms: found.length > 0 ? found : foundUni,
+        terms: shown.length > 0 ? shown : foundUni,
+        ...figure,
       });
     }
   }

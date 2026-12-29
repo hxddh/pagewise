@@ -76,6 +76,8 @@ export interface CitationCheck {
   candidates?: Array<{ rects: QuoteRect[]; passage: string; skipped?: string[]; tableSlice?: TableSlice }>;
   /** For `mismatch`: the sentence's numbers/conditions the passage does not support, as written. */
   unstated?: string[];
+  /** For `mismatch`: read from words alone, and no model has confirmed it (57.0): for the reader to look at, never corrected. */
+  wordingOnly?: boolean;
   /** For `located`: figures the passage does not state but one step could yield (v48). Said in the details, never flagged. */
   unsettled?: string[];
   /**
