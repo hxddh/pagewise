@@ -65,6 +65,14 @@ describe("the assistant's record stays traceable to the page (v32)", () => {
     expect(getFindings(PATH)).toHaveLength(0);
   });
 
+  it("names the page that has the evidence, and takes the answer's markers out of it (58.0)", async () => {
+    const entry = { claim: "Rent is due on the first day.", evidence: "due on the first day〔p1 2.1〕" };
+    const wrong = await tools().record!.execute({ pages: [3], ...entry }, options);
+    expect(wrong).toMatchObject({ recorded: false, reason: expect.stringContaining("on page 1") });
+    expect(await tools().record!.execute({ pages: [1], ...entry }, options)).toMatchObject({ recorded: true });
+    expect(getFindings(PATH)[0]!.evidence).toBe("due on the first day");
+  });
+
   it("records a claim whose wording is on its page", async () => {
     const out = await tools().record!.execute({ pages: [1], claim: "Rent is 5,000 a month.", evidence: "rent of 5,000 per month" }, options);
     expect(out.recorded).toBe(true);

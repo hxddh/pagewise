@@ -36,7 +36,7 @@ const MARKER = citationRe().source.replace("〔(", "〔(?:");
 const FIX_LINE = new RegExp(`^\\s*(?:(?:[-*•]|\\d+[.)])\\s*)?(${MARKER})(?:\\s*\\(occurrence (\\d+)\\))?\\s*(?:→|->|=>)\\s*(.*)$`);
 /** The same as models also write it (58.0): the arrow inside the brackets, other brackets, or none. */
 const LOOSE_FIX_LINE =
-  /^\s*(?:(?:[-*•]|\d+[.)])\s*)?([〔【（([])?\s*((?:p{1,2}\.?\s*\d|第\s*\d)[^"“「『\n]{0,16}(?:"[^\n]+?"|“[^\n]+?”|「[^\n]+?」|『[^\n]+?』))\s*([〕】）)\]])?(?:\s*\(occurrence (\d+)\))?\s*(?:→|->|=>)\s*(.*)$/i;
+  /^\s*(?:(?:[-*•]|\d+[.)])\s*)?([〔【（([])?\s*((?:p{1,2}\.?\s*\d|第\s*\d)[^"“「『\n]{0,16}?(?:"[^\n]+?"|“[^\n]+?”|「[^\n]+?」|『[^\n]+?』)?)\s*([〕】）)\]])?(?:\s*\(occurrence (\d+)\))?\s*(?:→|->|=>)\s*(.*)$/i;
 /** What such a line looks like while it is still being written. */
 const FIX_LINE_BEGUN = /^\s*(?:(?:[-*•]|\d+[.)])\s*)?(?:〔|p{1,2}\.?\s*\d+(?:-\d+)?\s*["“])[^\n]*$/i;
 

@@ -100,6 +100,8 @@ describe("a correction line in a shape of the model's own (58.0)", () => {
   it("is never shown when it has no place, and a sentence without its quote is not put in", () => {
     const row = '|甲方|每日万分之三〔p3 "每逾期一日按逾期付款金额的万分之三"〕|';
     expect(settled(t(row), note, t('〔p3 "每逾期一日按逾期付款金额的万分之三" → 乙方应在收到每期付款前向甲方开具发票。〕\n\n〔p4 "别处" → 别的。〕'))).toEqual([row]);
+    const plain = "质保期为三十六个月。〔p3〕";
+    expect(settled(t(plain), note, t("p3 → 质保期为最终验收合格之日起三十六个月。\n\np3 6.2 → 别的。"))).toEqual([plain]);
     expect(withoutFixLines('Fine.\np6 "Where admission does not')).toBe("Fine.");
     expect(withoutFixLines('〔p3 "a b c" → d〕')).toBe("");
   });

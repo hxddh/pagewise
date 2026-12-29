@@ -85,9 +85,12 @@ export function coerceNumericToolInput(inputJson: string): string | null {
       changed = true;
     }
   }
-  // A whole entry with no `op` is a new one (58.0): refused for it, the entry was lost. With an id, which is meant is not guessed.
-  if (obj.op === undefined && obj.id === undefined && typeof obj.claim === "string" && obj.pages !== undefined) {
+  // A whole entry with no `op` is a new one (58.0): refused for it, the entry was lost. An id made up for it ("warranty_period")
+  // is no entry's; with one that could be, which is meant is not guessed.
+  const ofAnEntry = typeof obj.id === "string" && /^[0-9a-f-]{6,}$/i.test(obj.id.trim());
+  if (obj.op === undefined && !ofAnEntry && typeof obj.claim === "string" && obj.pages !== undefined) {
     obj.op = "add";
+    delete obj.id;
     changed = true;
   }
   const pages = obj.pages;

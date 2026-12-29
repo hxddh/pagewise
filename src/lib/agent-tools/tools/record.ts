@@ -1,6 +1,7 @@
 import { tool } from "ai";
 import { z } from "zod";
 import * as R from "../reading";
+import { citationRe } from "../../citations";
 import { waitForDocumentExtraction } from "../../load-document";
 import { placeFinding } from "../../finding-anchors";
 import { checkTraceable, closedSince } from "../finding-gate";
@@ -59,8 +60,10 @@ export function createRecordTool() {
     contextSchema: R.docToolContextSchema,
     execute: R.bindToolExecute(
       () => 0,
-      async ({ op = "add", id, pages, claim, evidence, why, group, key, verdict, value }, options) => {
+      async ({ op = "add", id, pages, claim, evidence: words, why, group, key, verdict, value }, options) => {
         const path = R.activeDocPath(options);
+        // Copied out of the answer with its markers (58.0): they are not the page's words.
+        const evidence = words?.replace(citationRe(), " ").replace(/ {2,}/g, " ").trim();
         if (op !== "add" && id === undefined) return { recorded: false, reason: `pass the id of the entry to ${op}` };
         const withdraws = op === "withdraw" ? id : undefined;
         const replaces = op === "replace" ? id : undefined;

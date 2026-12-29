@@ -14,7 +14,8 @@ describe("coerceNumericToolInput", () => {
   it("takes a whole entry with no op for a new one, and guesses nothing about one with an id (58.0)", () => {
     const entry = { claim: "Thirty-six months.", pages: [3], evidence: "thirty-six months" };
     expect(JSON.parse(coerceNumericToolInput(JSON.stringify(entry))!)).toEqual({ op: "add", ...entry });
-    expect(coerceNumericToolInput(JSON.stringify({ ...entry, id: "f1" }))).toBeNull();
+    expect(coerceNumericToolInput(JSON.stringify({ ...entry, id: "3fa85f" }))).toBeNull();
+    expect(JSON.parse(coerceNumericToolInput(JSON.stringify({ ...entry, id: "warranty_period" }))!)).toEqual({ op: "add", ...entry });
     expect(coerceNumericToolInput(JSON.stringify({ claim: entry.claim }))).toBeNull();
   });
 

@@ -106,6 +106,13 @@ describe("claimSpanBefore", () => {
   });
 });
 
+it("reads the clause named after the page as part of the place (58.0)", () => {
+  expect(parseCitation("p3 6.2")).toEqual({ pages: [3], quote: null });
+  expect(parseCitation("p5 10.1-11.1")).toEqual({ pages: [5], quote: null });
+  expect(parseCitation('p5 第10.1条 "a quote"')).toEqual({ pages: [5], quote: "a quote" });
+  expect(parseCitation("p3 table")).toBeNull();
+});
+
 describe("citation links", () => {
   it("round-trip through their URL", () => {
     const link = { pages: [3, 4], quote: "a “quoted” b & c" };
