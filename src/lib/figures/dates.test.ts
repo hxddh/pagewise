@@ -54,6 +54,28 @@ describe("dates worked out from dates (58.0)", () => {
     expect(wrong("2025年6月1日前三十日即2025年7月1日。", "本合同于2025年6月1日届满。")).toContain("2025年7月1日");
   });
 
+  it("counts from the date the length is written with, and leaves it open where the passage does not say", () => {
+    const passage = "The contract begins on 1 January 2025 and payment is due within 30 days of delivery on 1 June 2025.";
+    expect(settled("Payment is due by 1 July 2025.", passage)).toBe(true);
+    expect(wrong("Payment is due on 31 January 2025.", passage)).toEqual(["31 January 2025"]);
+    const zh = "本合同于2025年1月1日签订，乙方应自2025年6月1日起三十日内付款。";
+    expect(settled("付款最迟在2025年7月1日。", zh)).toBe(true);
+    expect(wrong("付款最迟在2025年1月31日。", zh)).toEqual(["2025年1月31日"]);
+    // By its event.
+    const event = "本合同于2025年1月1日签订，设备于2025年6月1日验收合格，验收合格后三十日内付款。";
+    expect(settled("付款最迟在2025年7月1日。", event)).toBe(true);
+    expect(wrong("付款最迟在2025年1月31日。", event)).toEqual(["2025年1月31日"]);
+    // Neither said nor denied: not called right, not called wrong.
+    for (const [claim, text] of [
+      ["Payment is due by 31 January 2025.", "The contract begins on 1 January 2025 and payment is due within 30 days of delivery."],
+      ["付款最迟在2025年1月31日。", "本合同于2025年1月1日签订，乙方收到发票后三十日内付款。"],
+      ["It ends on 1 April 2028.", "Signed on 1 March 2025, effective on 1 April 2025, for three years."],
+    ] as const) {
+      expect(wrong(claim, text), claim).toEqual([]);
+      expect(settled(claim, text), claim).toBe(false);
+    }
+  });
+
   it("not from a date and a length that do not belong together, nor from working days", () => {
     const two = "The deed was signed on 5 May 2024. The option began on 1 June 2024. The notice period is 14 days.";
     expect(wrong("The option ended on 15 June 2024.", two)).toEqual(["15 June 2024"]);

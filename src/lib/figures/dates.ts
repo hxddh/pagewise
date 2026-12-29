@@ -11,6 +11,7 @@ interface Day {
   /** Absent when only the month is written. */
   d?: number;
   start: number;
+  end: number;
 }
 
 const DAY_MS = 86_400_000;
@@ -43,14 +44,14 @@ function daysIn(text: string, read: readonly Quantity[]): Day[] {
 const utc = (day: Day) => Date.UTC(day.y, day.m - 1, day.d ?? 1);
 const dayOf = (ms: number): Day => {
   const at = new Date(ms);
-  return { y: at.getUTCFullYear(), m: at.getUTCMonth() + 1, d: at.getUTCDate(), start: 0 };
+  return { y: at.getUTCFullYear(), m: at.getUTCMonth() + 1, d: at.getUTCDate(), start: 0, end: 0 };
 };
 
 function plusMonths(from: Day, months: number): Day {
   const n = from.y * 12 + from.m - 1 + months;
   const [y, m] = [Math.floor(n / 12), (n % 12) + 1];
   const last = new Date(Date.UTC(y, m, 0)).getUTCDate();
-  return { y, m, ...(from.d === undefined ? {} : { d: Math.min(from.d, last) }), start: 0 };
+  return { y, m, ...(from.d === undefined ? {} : { d: Math.min(from.d, last) }), start: 0, end: 0 };
 }
 
 /** The last day of a length that starts on `from`, counted from the day itself or from the day after it. */
@@ -70,19 +71,50 @@ const sentenceOf = (text: string, at: number) => (text.slice(0, at).match(/[。�
 const isLength = (q: Quantity) =>
   q.start !== undefined && q.per === undefined && q.value > 0 && ((q.dimension === "month" && Number.isInteger(q.base) && q.base < 1200) || (q.dimension === "time" && q.base % 86_400 === 0));
 
-/** The dates a length can run from: those of its sentence, or the passage's only one. */
-function startsFor(text: string, days: readonly Day[], at: number): Day[] {
-  const near = days.filter((d) => sentenceOf(text, d.start) === sentenceOf(text, at));
-  if (near.length > 0) return near;
-  return new Set(days.map((d) => `${d.y}-${d.m}-${d.d}`)).size === 1 ? days.slice(0, 1) : [];
+const CLAUSE_END_RE = /[，,；;。！？!?\n]|\.(?=\s|$)|\b(?:and|but|while)\b|而且|并且/i;
+/** The words of the clause around a date. */
+const clauseOf = (text: string, day: Day) =>
+  text.slice(0, day.start).split(new RegExp(CLAUSE_END_RE, "gi")).at(-1)! + " " + text.slice(day.end).split(CLAUSE_END_RE)[0]!;
+
+/** What a length runs from when that is an event, not a date: "of delivery", "验收合格后"; null where none is named. */
+function eventOf(text: string, length: Quantity): string[] | null {
+  const english = /^[^,;.]{0,24}?\b(?:of|from|after|following|before|prior\s+to)\s+(?:(?:the|its|their|this|such|an?|date|day|of|effective)\s+)*([a-z]{4,})/i.exec(text.slice(length.end));
+  if (english) return [english[1]!.slice(0, 4).toLowerCase()];
+  const before = text.slice(0, length.start!).split(CLAUSE_END_RE).at(-1)!;
+  const chinese = /([一-鿿]{2,12}?)(?:之?日)?(?:起|后|前)(?:算|计算?|的|至少|最少|不少于)*\s*$/.exec(before)?.[1] ?? /^\s*(?:日|天|周|个?月|年)?(?:内|之内)?\s*(?:自|从)([一-鿿]{2,12}?)(?:之?日)?起/.exec(text.slice(length.end))?.[1];
+  if (!chinese) return null;
+  return Array.from({ length: chinese.length - 1 }, (_, i) => chinese.slice(i, i + 2)).filter((two) => !/[甲乙丙双]方|本合|合同|协议|应[于在自]|之日/.test(two));
 }
 
-/** Whether the date, year or length `q` of the claim is what the passage's own dates and lengths come to. */
-export function dateWorksOut(q: Quantity, claimText: string, claimQs: readonly Quantity[], ctx: readonly Quantity[], ctxText: string): boolean {
+/**
+ * The dates a length can run from, and whether the passage says so: a date written with the length, or the date of the
+ * event it runs from. Two dates in a sentence, or "within 30 days of delivery" beside the date of signing, leave it open.
+ */
+function startsFor(text: string, days: readonly Day[], length: Quantity): { from: Day; sure: boolean }[] {
+  const at = length.start!;
+  const one = (list: readonly Day[]) => new Set(list.map((d) => `${d.y}-${d.m}-${d.d}`)).size === 1;
+  const near = days.filter((d) => sentenceOf(text, d.start) === sentenceOf(text, at));
+  const after = near.filter((d) => d.start >= length.end! && /\b(?:of|from|after|following|before|prior\s+to|on)\b|[自从于在前后]/i.test(text.slice(length.end, d.start)) && !CLAUSE_END_RE.test(text.slice(length.end, d.start)));
+  if (after.length > 0) return [{ from: after[0]!, sure: true }];
+  const event = eventOf(text, length);
+  const before = near.filter((d) => d.end <= at && !CLAUSE_END_RE.test(text.slice(d.end, at))).at(-1);
+  // "1 June 前三十日": nothing but the words of counting stands between.
+  if (before && (!event || text.slice(before.end, at).trim().length <= 8)) return [{ from: before, sure: true }];
+  const reach = near.length > 0 ? near : one(days) ? days.slice(0, 1) : [];
+  const named = event ? reach.filter((d) => event.some((word) => clauseOf(text, d).toLowerCase().includes(word))) : [];
+  if (named.length > 0 && one(named)) return [{ from: named[0]!, sure: true }];
+  return reach.map((from) => ({ from, sure: !event && near.length > 0 && one(near) }));
+}
+
+/**
+ * Whether the date, year or length `q` of the claim is what the passage's own dates and lengths come to: "stated" from
+ * the start the passage gives, "open" from one it does not say is the start.
+ */
+export function dateWorksOut(q: Quantity, claimText: string, claimQs: readonly Quantity[], ctx: readonly Quantity[], ctxText: string): "stated" | "open" | null {
   const days = daysIn(ctxText, ctx);
-  if (days.length === 0 || q.start === undefined) return false;
+  if (days.length === 0 || q.start === undefined) return null;
   if (isLength(q)) {
-    return days.some((a) =>
+    const spans = days.some((a) =>
       days.some((b) => {
         if (utc(b) <= utc(a) || sentenceOf(ctxText, a.start) !== sentenceOf(ctxText, b.start)) return false;
         if (q.dimension === "month") return reached(a, q, false).some((d) => d.y === b.y && d.m === b.m && d.d === b.d);
@@ -90,24 +122,26 @@ export function dateWorksOut(q: Quantity, claimText: string, claimQs: readonly Q
         return a.d !== undefined && b.d !== undefined && (between === q.base || between + 86_400 === q.base);
       }),
     );
+    return spans ? "stated" : null;
   }
   const isYear = q.kind === "" && /^(?:19|20)\d{2}$/.test(q.text.trim());
-  if (q.dimension !== "date" && !isYear) return false;
+  if (q.dimension !== "date" && !isYear) return null;
   // "July 2026": the year alone is what was not found, and the month has to be right with it.
   const said = daysIn(claimText, claimQs).find((d) => (q.dimension === "date" ? d.start === q.start : d.start <= q.start! && q.start! - d.start < 14));
-  if (q.dimension === "date" && !said) return false;
+  if (q.dimension === "date" && !said) return null;
   // "17 April plus forty-five days is 1 June": the claim sets out the sum itself, from the passage's date. Its length is held to the passage like any figure.
   const saidDays = daysIn(claimText, claimQs);
   const same = (a: Day, b: Day) => a.d !== undefined && a.y === b.y && a.m === b.m && a.d === b.d;
   const own = saidDays.filter((a) => a.start !== said?.start && days.some((b) => same(a, b)));
-  if (said && claimQs.filter(isLength).some((length) => !WORKING_RE.test(claimText.slice(length.start!)) && !WORKING_RE.test(claimText.slice(length.end)) && own.some((from) => reached(from, length, countsBack(length, claimText)).some((to) => same(to, said))))) return true;
-  return ctx.filter(isLength).some((length) => {
+  if (said && claimQs.filter(isLength).some((length) => !WORKING_RE.test(claimText.slice(length.start!)) && !WORKING_RE.test(claimText.slice(length.end)) && own.some((from) => reached(from, length, countsBack(length, claimText)).some((to) => same(to, said))))) return "stated";
+  const found = ctx.filter(isLength).flatMap((length) => {
     const after = ctxText.slice(length.end);
-    if (WORKING_RE.test(ctxText.slice(length.start! + /^[\d.,\s]*/.exec(length.text)![0].length)) || WORKING_RE.test(after)) return false;
-    return startsFor(ctxText, days, length.start!).some((from) =>
+    if (WORKING_RE.test(ctxText.slice(length.start! + /^[\d.,\s]*/.exec(length.text)![0].length)) || WORKING_RE.test(after)) return [];
+    return startsFor(ctxText, days, length).filter(({ from }) =>
       reached(from, length, countsBack(length, ctxText)).some((to) => to.y === (said?.y ?? q.value) && (!said || (to.m === said.m && (said.d === undefined || to.d === undefined || to.d === said.d)))),
     );
   });
+  return found.length === 0 ? null : found.some((f) => f.sure) ? "stated" : "open";
 }
 
 const YEARLY_RE = /年化|按年|每年|一年|年利率|全年|\b(?:a|per|each)\s+year\b|\b(?:annual(?:ly|i[sz]ed)?|yearly)\b/i;
