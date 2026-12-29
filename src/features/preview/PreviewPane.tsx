@@ -676,6 +676,21 @@ function PreviewPaneInner({
     [askSel, clearAskSel, doc.kind, doc.path, doc.stamp, lostMarkId, onSelectMark, showToast, t],
   );
 
+  /** Keep a box drawn on the page; the lost mark that was open goes into it (57.0). Its id, or null when there is no room. */
+  const keepRegion = useCallback(
+    (region: { page: number; pdfRect: PdfRect; text: string }): string | null => {
+      const input: NewMark = { page: region.page, rects: [region.pdfRect], text: region.text, stamp: doc.stamp ?? "", kind: "region" };
+      if (lostMarkId && putMarkBack(doc.path, lostMarkId, [input])) {
+        onSelectMark?.(null);
+        return lostMarkId;
+      }
+      const mark = addMark(doc.path, input);
+      if (!mark) showToast(t("marks.capReached"), "error");
+      return mark?.id ?? null;
+    },
+    [doc.path, doc.stamp, lostMarkId, onSelectMark, showToast, t],
+  );
+
   // N, right after Mark: open the note of the mark just made. A new selection forgets it.
   useEffect(() => {
     if (askSel) lastMarkRef.current = null;
@@ -991,15 +1006,8 @@ function PreviewPaneInner({
                 if (onAskAboutSelection) {
                   setPendingRegion((cur) => (cur?.pdfRect === pdfRect ? { ...cur, text, reading: false } : cur));
                 } else {
-                  const mark = addMark(doc.path, {
-                    page: slotPage,
-                    rects: [pdfRect],
-                    text,
-                    stamp: doc.stamp ?? "",
-                    kind: "region",
-                  });
-                  if (mark) onSelectMark?.(mark.id);
-                  else showToast(t("marks.capReached"), "error");
+                  const id = keepRegion({ page: slotPage, pdfRect, text });
+                  if (id) onSelectMark?.(id);
                 }
               } catch {
                 // Nothing to place the mark against.
@@ -1458,10 +1466,9 @@ function PreviewPaneInner({
             onClick={() => {
               const region = pendingRegion;
               setPendingRegion(null);
-              const mark = addMark(doc.path, { page: region.page, rects: [region.pdfRect], text: region.text, stamp: doc.stamp ?? "", kind: "region" });
+              const id = keepRegion(region);
               // Silent, as a text Mark is (v34): N opens its note.
-              if (!mark) showToast(t("marks.capReached"), "error");
-              else if (doc.kind === "pdf") lastMarkRef.current = mark.id;
+              if (id && doc.kind === "pdf") lastMarkRef.current = id;
             }}
           >
             {t("marks.markSelection")}

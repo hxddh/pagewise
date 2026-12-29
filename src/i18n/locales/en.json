@@ -140,7 +140,7 @@
     "noText": "(no text)",
     "capReached": "This document has reached its limit of kept passages.",
     "staleFile": "This version of the file does not surely have the words of some of these. They are shown faint, where they were.",
-    "staleMark": "Kept from an earlier version. These words were not surely found in this one, so the mark is shown where they were. To put it back, select its words on the page and press Keep.",
+    "staleMark": "Kept from an earlier version. These words were not surely found in this one, so the mark is shown where they were. To put it back, select its words on the page, or draw a box around its figure, and press Keep.",
     "regionMode": "Select a region",
     "regionPill": "Drag a box on the page · Esc to exit",
     "strike": "Strike out",

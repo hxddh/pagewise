@@ -104,6 +104,10 @@ export interface MarkContext {
   twin?: true;
   /** Words that stood among its own on the page, though not in the file. */
   among?: string;
+  /** A box: how the page is drawn inside it, as a hash (57.0). A figure has no words to be known by. */
+  picture?: string;
+  /** Of a box on a page without text to tell it by: the pages there were. */
+  of?: number;
 }
 
 /** Versions a mark remembers its place in. */
@@ -236,7 +240,10 @@ export function redrawMarks(path: string, stamp: string, rects: ReadonlyMap<stri
 /** What stands around marks' words in the version they are on (55.0). */
 export function noteContexts(path: string, stamp: string, contexts: ReadonlyMap<string, MarkContext>): void {
   if (marks.cached(path) === null) return;
-  change(path, (m) => (contexts.has(m.id) && m.stamp === stamp && !m.around ? { ...m, around: contexts.get(m.id)! } : m));
+  change(path, (m) => {
+    const around = contexts.get(m.id);
+    return around && m.stamp === stamp && (!m.around || (around.picture && !m.around.picture)) ? { ...m, around: { ...m.around, ...around } } : m;
+  });
 }
 
 function isValidRect(value: unknown): value is PdfRect {

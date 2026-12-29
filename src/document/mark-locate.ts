@@ -10,14 +10,15 @@
  * Surely means: their page is there as it was, or the words around them are the
  * same (both kept in `around` while the version they were in is open, as it is
  * gone afterwards), or they are long enough to be nobody else's and the
- * document has them once.
+ * document has them once. A box on a figure stays where the same page is drawn
+ * the same inside it (57.0).
  */
 import { docCache } from "../lib/doc-cache";
 import { ocrStandsInForTextLayer } from "../lib/doc-text";
 import { getMarks, marksComplete, MAX_MARK_TEXT, noteContexts, placeMarks, redrawMarks, type Mark, type MarkContext } from "../lib/mark-store";
 import { cachedOcrPage } from "../lib/ocr/ocr-service";
 import { figureRuns } from "../lib/ocr/figure-text";
-import { getPageGeometry, pageTextItems } from "../lib/pdf";
+import { getPageGeometry, pageTextItems, regionPicture } from "../lib/pdf";
 import { chainedRanges, foldedText, foldWords, quoteWeight, rangesAt, unionRect, type RunRange } from "../lib/quote-locate";
 import { joinedLines, subRectForSlice } from "../lib/quote-rect";
 import type { LoadedDocument, PdfRect, TextItemRect } from "../lib/types";
@@ -474,6 +475,12 @@ class Search {
     if (mark.kind !== "region" && around?.page && prints.indexOf(around.page) >= 0 && prints.indexOf(around.page) === prints.lastIndexOf(around.page)) {
       return { page: prints.indexOf(around.page) + 1, rects: mark.rects, at: -1 };
     }
+    if (around?.picture) {
+      const page = around.page
+        ? prints.indexOf(around.page) === prints.lastIndexOf(around.page) ? prints.indexOf(around.page) + 1 : 0
+        : around.of === prints.length && !prints[mark.page - 1] ? mark.page : 0;
+      if (page > 0 && (await this.picture({ ...mark, page })) === around.picture) return { page, rects: mark.rects, at: -1 };
+    }
     const all = needle ? this.all(needle) : [];
     if (!needle || all.length > MAX_PLACES_LOOKED_AT) return null;
     if (around && !around.twin) {
@@ -489,6 +496,24 @@ class Search {
     // A scan still being read may have them on another page, and nothing is known of where these stood.
     const unsure = !around && this.book.unread * 2 > this.book.pages.length;
     return quoteWeight(needle) < LONG || unsure ? null : spot;
+  }
+
+  /** How the page is drawn inside a box; null when nothing is there, or it could not be drawn. */
+  private picture(mark: Mark): Promise<string | null> {
+    return regionPicture(this.path, mark.page, mark.rects[0]!).catch(() => null);
+  }
+
+  /** What to keep of a box: its figure's look, and the page it is on. */
+  async boxContext(mark: Mark, needle: string, known?: number): Promise<MarkContext | null> {
+    const words = await this.contextFor(mark, needle, known);
+    const picture = await this.picture(mark);
+    if (!picture) return words;
+    const { prints } = this.book;
+    const print = prints[mark.page - 1];
+    const page = print ? (prints.indexOf(print) === prints.lastIndexOf(print) ? { page: print } : {}) : { of: prints.length };
+    // Its words are not on its page as they were read: they say nothing of its place later either.
+    const unknown = { before: "", after: "", ...(needle && this.all(needle).length > 0 ? { many: true as const, twin: true as const } : {}) };
+    return { ...(words ?? unknown), picture, ...page };
   }
 
   /** Whether the mark is on the page's own words, which its print tells of, and not on those OCR read in a figure. */
@@ -574,11 +599,13 @@ export async function locateMarks(path: string): Promise<void> {
   await raiseMarks(path, stamp, live, inVain);
   if (!live()) return;
   const pagesRead = () => doc.pages.filter((p) => p.text.length > 0).length;
-  const wanted = getMarks(path).filter((m) => (m.stamp !== stamp || !m.around) && inVain.get(m.id) !== pagesRead());
+  const wanted = getMarks(path).filter((m) => (m.stamp !== stamp || !m.around || (m.kind === "region" && !m.around.picture)) && inVain.get(m.id) !== pagesRead());
   if (wanted.length === 0) return;
   const read = await readBook(doc, live);
   if (!read) return;
   const search = new Search(path, read);
+  const contextOfMark: Search["contextFor"] = (mark, needle, known) =>
+    mark.kind === "region" ? search.boxContext(mark, needle, known) : search.contextFor(mark, needle, known);
   const found = new Map<string, Pick<Mark, "page" | "rects" | "around"> | null>();
   const contexts = new Map<string, MarkContext>();
 
@@ -601,9 +628,9 @@ export async function locateMarks(path: string): Promise<void> {
     }
     const needle = needles.get(mark.id)!;
     if (mark.stamp === stamp) {
-      const context = await search.contextFor(mark, needle).catch(() => null);
+      const context = await contextOfMark(mark, needle).catch(() => null);
       if (context) contexts.set(mark.id, context);
-      else inVain.set(mark.id, pagesRead());
+      if (!context || (mark.kind === "region" && !context.picture)) inVain.set(mark.id, pagesRead());
       continue;
     }
     const spot = await search.placeOf(mark, needle, (places.get(needle)?.size ?? 0) > 1).catch(() => null);
@@ -617,7 +644,7 @@ export async function locateMarks(path: string): Promise<void> {
       continue;
     }
     const place = { page: spot.page, rects };
-    const around = await search.contextFor({ ...mark, ...place }, needle, spot.at >= 0 ? spot.at : undefined).catch(() => null);
+    const around = await contextOfMark({ ...mark, ...place }, needle, spot.at >= 0 ? spot.at : undefined).catch(() => null);
     found.set(mark.id, { ...place, ...(around ? { around } : {}) });
   }
   if (!live()) return;

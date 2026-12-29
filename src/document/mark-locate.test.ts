@@ -2,8 +2,10 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { PdfRect, TextItemRect } from "../lib/types";
 
-const pdf = vi.hoisted(() => ({ pages: [] as TextItemRect[][], reads: 0, view: [0, 0, 612, 792] }));
+const pdf = vi.hoisted(() => ({ pages: [] as TextItemRect[][], reads: 0, view: [0, 0, 612, 792], pictures: new Map<number, string>(), drawn: 0 }));
 vi.mock("../lib/pdf", () => ({
+  // What is drawn on a page, as one string; its place on the page makes a crop another.
+  regionPicture: async (_path: string, page: number, r: PdfRect) => ((pdf.drawn += 1), pdf.pictures.has(page) ? `${pdf.pictures.get(page)} ${r.x} ${r.y}` : null),
   pageTextItems: async (_path: string, page: number) => ((pdf.reads += 1), pdf.pages[page - 1] ?? []),
   getPageGeometry: async () => ({
     view: pdf.view,
@@ -111,6 +113,7 @@ const contract = (n = 200) => Array.from({ length: n }, (_, i) => sentence(i + 1
 beforeEach(() => {
   store.reset();
   pdf.view = [0, 0, 612, 792];
+  pdf.pictures.clear();
   Marks.__resetMarkStoreForTests();
   __resetMarkLocateForTests();
   docCache.clear();
@@ -516,7 +519,87 @@ describe("marks in a new version of the file", () => {
     expect(Math.abs(now(box.id).rects[0]!.y - box.rects[0]!.y - 80)).toBeLessThan(4);
   });
 
-  it("a box on a figure is unplaced in a new version, as nothing says the figure is the same", async () => {
+  describe("a box on a figure (57.0)", () => {
+    const figure = (v: Opened, page = 1, text = "") =>
+      Marks.addMark(PATH, { page, rects: [{ x: 60, y: 60, width: 440, height: 200 }], text, kind: "region", stamp: v.stamp })!;
+    const bare = (n: number): TextItemRect[][] => Array.from({ length: n }, () => []);
+    const openBare = async (n: number, picture: string) => {
+      const name = `v${(version += 1)}`;
+      pdf.pages = bare(n);
+      pdf.pictures = new Map(Array.from({ length: n }, (_, i) => [i + 1, `${picture}${i + 1}`]));
+      docCache.set({ path: PATH, name: "agreement.pdf", kind: "pdf", totalPages: n, stamp: `s-${name}`, identity: `id-${name}`, pages: bare(n).map((_, i) => ({ page: i + 1, text: "", source: "native" as const })) });
+      await Marks.loadMarks(PATH, `id-${name}`, `s-${name}`);
+      await locateMarks(PATH);
+      return { pages: pdf.pages, at: new Map<number, Placed>(), stamp: `s-${name}`, name };
+    };
+
+    it("stays when its page is there and the figure looks the same, on another page too", async () => {
+      const doc = contract();
+      pdf.pictures.set(3, "a chart");
+      const v1 = await open(doc);
+      const m = figure(v1, 3);
+      await locateMarks(PATH);
+      const v2 = await open(doc);
+      expect(now(m.id)).toMatchObject({ page: 3, rects: m.rects, stamp: v2.stamp, kind: "region" });
+      // A page put in front, of the size of one: every page after it is there as it was.
+      const first = Array.from({ length: 40 }, (_, i) => ({ id: 900 + i, text: `${String(900 + i)} ${"x".repeat(75)}` }));
+      pdf.pictures = new Map([[3, "something else"], [4, "a chart"]]);
+      const v3 = await open([...first, ...doc]);
+      expect(now(m.id)).toMatchObject({ page: 4, rects: m.rects, stamp: v3.stamp });
+    });
+
+    it("is unplaced when the figure looks different, though the words around it are the same", async () => {
+      const doc = contract();
+      pdf.pictures.set(1, "a chart");
+      const v1 = await open(doc);
+      const m = figure(v1);
+      await locateMarks(PATH);
+      pdf.pictures.set(1, "a chart with the numbers put right");
+      const v2 = await open(doc);
+      expect(lost(v2, m.id)).toBe(true);
+      expect(now(m.id)).toMatchObject({ page: 1, rects: m.rects });
+      // And found again in the version that has it.
+      pdf.pictures.set(1, "a chart");
+      expect(lost(await open(doc), m.id)).toBe(false);
+    });
+
+    it("is unplaced when its page was rewritten around it", async () => {
+      const doc = contract();
+      pdf.pictures.set(1, "a chart");
+      const v1 = await open(doc);
+      const m = figure(v1);
+      await locateMarks(PATH);
+      expect(lost(await open([sentence(500), ...doc]), m.id)).toBe(true);
+    });
+
+    it("on a page without text stays only with the same picture at the same page of as many", async () => {
+      const v1 = await openBare(3, "scan");
+      const m = figure(v1, 2);
+      await locateMarks(PATH);
+      const v2 = await openBare(3, "scan");
+      expect(lost(v2, m.id)).toBe(false);
+      expect(lost(await openBare(4, "scan"), m.id)).toBe(true);
+      expect(lost(await openBare(3, "other"), m.id)).toBe(true);
+    });
+
+    it("drawn before 57 is known by its picture from the next time its own version is open; each is drawn once", async () => {
+      const doc = contract();
+      const v1 = await open(doc);
+      const m = figure(v1, 1, v1.pages[0]![0]!.text);
+      await locateMarks(PATH); // no picture could be had
+      expect(now(m.id).around?.picture).toBeUndefined();
+      pdf.pictures.set(1, "a chart");
+      __resetMarkLocateForTests();
+      await locateMarks(PATH);
+      expect(now(m.id).around?.picture).toBeTruthy();
+      const drawn = pdf.drawn;
+      await locateMarks(PATH);
+      expect(pdf.drawn).toBe(drawn);
+      expect(lost(await open(doc), m.id)).toBe(false);
+    });
+  });
+
+  it("a box on a figure is unplaced in a new version when nothing says the figure is the same", async () => {
     const doc = contract();
     const v1 = await open(doc);
     const box = (text: string) => Marks.addMark(PATH, { page: 1, rects: [{ x: 60, y: 60, width: 440, height: 200 }], text, kind: "region", stamp: v1.stamp })!;

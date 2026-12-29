@@ -30,7 +30,13 @@ vi.mock("../../lib/finding-anchors", () => ({
   placeFinding: async () => ({ status: "absent" }),
 }));
 vi.mock("./ReadingLine", () => ({ ReadingLine: () => null }));
-vi.mock("./RegionSelectLayer", () => ({ RegionSelectLayer: () => null }));
+const region = vi.hoisted(() => ({ draw: null as null | ((rect: DOMRect, box: DOMRect) => void) }));
+vi.mock("./RegionSelectLayer", () => ({
+  RegionSelectLayer: (props: { onRegion: (rect: DOMRect, box: DOMRect) => void }) => {
+    region.draw = props.onRegion;
+    return null;
+  },
+}));
 vi.mock("./region-snapshot", () => ({ readRegion: async () => "", regionSnapshot: () => "" }));
 const selection = vi.hoisted(() => ({ current: null as null | Record<string, unknown> }));
 vi.mock("./useAskSelection", () => ({ useAskSelection: () => [selection.current, () => {}] }));
@@ -63,12 +69,12 @@ beforeEach(() => {
 afterEach(cleanup);
 
 /** The pane with a page's text to press on; `open`: the mark whose card is open. */
-function mount() {
+function mount(doc: LoadedDocument = PDF) {
   const layer = document.body.appendChild(document.createElement("div"));
   layer.className = "pdf-text-layer";
   const picked = vi.fn();
   const pane = (open: string | null) => (
-    <PreviewPane doc={PDF} page={1} onPageChange={() => {}} onAskAboutSelection={() => {}} selectedMarkId={open} onSelectMark={picked} />
+    <PreviewPane doc={doc} page={1} onPageChange={() => {}} onAskAboutSelection={() => {}} selectedMarkId={open} onSelectMark={picked} />
   );
   const view = render(pane(null));
   const press = (at: Element, init: PointerEventInit = {}) => act(() => void fireEvent.pointerDown(at, { button: 0, ...init }));
@@ -82,6 +88,8 @@ function mount() {
       selection.current = { text: "Revenue declined", x: 50, y: 40, rect: box, rects: [{ left: 10, top: 20, width: 80, height: 10 }], page: 2, pageBox: box };
       view.rerender(pane(null));
     },
+    /** A box is drawn on the page: over a figure, or a picture. */
+    box: () => act(async () => region.draw!({ left: 10, top: 40, width: 90, height: 60 } as DOMRect, box as DOMRect)),
     keep: async () => {
       const button = view.getByText("marks.markSelection");
       press(button);
@@ -137,6 +145,33 @@ describe("a lost mark put back by hand (56.0)", () => {
     expect(await keptAfter(() => pane.press(pane.layer))).toBe(true);
     expect(await keptAfter(() => pane.press(document.body), () => pane.press(pane.layer))).toBe(false);
     expect(await keptAfter(() => act(() => void fireEvent.keyDown(window, { key: "Escape" })))).toBe(false);
+  });
+
+  it("goes into a box drawn on the page, chosen from the toolbar or the menu, and is a box there (57.0)", async () => {
+    const bar = document.body.appendChild(document.createElement("div"));
+    bar.className = "preview-toolbar";
+    const over = document.body.appendChild(document.createElement("div"));
+    over.className = "pdf-region-layer";
+    const pane = mount({ ...PDF, kind: "image", totalPages: 1 });
+    const drawnAfter = async (...presses: Array<[Element, PointerEventInit?]>) => {
+      const m = addMark("/a.pdf", { page: 1, rects: [{ x: 1, y: 1, width: 50, height: 10 }], text: "", note: "this curve", kind: "region", color: "red", stamp: "s1" })!;
+      pane.show(m.id);
+      for (const [at, init] of presses) {
+        pane.press(at, init);
+        pane.show(null);
+      }
+      await pane.box();
+      await pane.keep();
+      const now = getMarks("/a.pdf");
+      __resetMarkStoreForTests();
+      return now.map(({ id, page, rects, note, color, kind, stamp }) => ({ same: id === m.id, page, rects, note, color, kind, stamp }));
+    };
+    const there = { same: true, page: 1, rects: [{ x: 10, y: 40, width: 90, height: 60 }], note: "this curve", color: "red", kind: "region", stamp: "s2" };
+    expect(await drawnAfter([bar], [over])).toEqual([there]);
+    expect(await drawnAfter([document.body, { button: 2 }], [over])).toEqual([there]);
+    expect(await drawnAfter([document.body, { altKey: true }])).toEqual([there]);
+    // Another press in between: a mark of its own.
+    expect(await drawnAfter([document.body], [bar], [over])).toHaveLength(2);
   });
 
   it("with the card of a mark that is on its words open, Keep makes a new one", async () => {

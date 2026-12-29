@@ -1,11 +1,13 @@
 import { useEffect, useRef, useState } from "react";
 import { getMarks } from "../../lib/mark-store";
 
+/** Presses on the way to keeping it: Keep and its menu, and what leads to drawing a box on a figure (57.0). */
+const ON_THE_WAY = '.selection-actions, .pdf-region-layer, .preview-toolbar, [role="menuitem"]';
 /** A second press this soon is a double click: it selects a word. */
 const DOUBLE_MS = 500;
 
 /**
- * The lost mark that the words selected next are for (56.0): the one whose card is open, or was until the press that
+ * The lost mark that the words selected next, or the box drawn next, are for (56.0): the one whose card is open, or was until the press that
  * began to select them closed it. Any other press lets go of it, so that Keep is a new mark again.
  */
 export function useLostMark(path: string, stamp: string | undefined, selectedId: string | null): string | null {
@@ -23,10 +25,10 @@ export function useLostMark(path: string, stamp: string | undefined, selectedId:
     let pressed = -DOUBLE_MS;
     const onPress = (e: PointerEvent) => {
       const at = e.target instanceof Element ? e.target : null;
-      // Its menu, or its Keep, on the words selected.
-      if (e.button !== 0) return;
-      if (at?.closest(".selection-actions")) {
+      // A right click is for a menu, Alt begins a box at once.
+      if (e.button !== 0 || e.altKey || at?.closest(ON_THE_WAY)) {
         pressed = -DOUBLE_MS;
+        setHeld((h) => latest.current ?? h);
         return;
       }
       const inText = Boolean(at?.closest(".pdf-text-layer"));
