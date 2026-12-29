@@ -187,20 +187,40 @@ jobs:
     needs: open
     if: github.event_name != 'pull_request'
     runs-on: ubuntu-latest
+    # Not while `release.yml` writes a release (58.0).
+    concurrency:
+      group: release-publish
+      cancel-in-progress: false
     permissions:
       contents: write
+      # When this run was made, below.
+      actions: read
     env:
       GH_TOKEN: ${{ github.token }}
       TAG: ${{ inputs.tag }}
       RELEASED: ${{ github.event.workflow_run.head_sha }}
     steps:
       - name: Make it the latest release
+        shell: bash
         run: |
+          # Every answer into a variable of its own first: a request that fails then ends the job.
           if [ -n "$RELEASED" ]; then
-            TAG="v$(gh api -H "Accept: application/vnd.github.raw" "repos/$GITHUB_REPOSITORY/contents/VERSION?ref=$RELEASED" | tr -d '[:space:]')"
+            version="$(gh api -H "Accept: application/vnd.github.raw" "repos/$GITHUB_REPOSITORY/contents/VERSION?ref=$RELEASED")"
+            TAG="v$(tr -d '[:space:]' <<< "$version")"
           fi
           if [ -z "$TAG" ]; then echo "The latest release was looked at: nothing to do"; exit 0; fi
+          release="$(gh api "repos/$GITHUB_REPOSITORY/releases/tags/$TAG" --jq '"\(.id) \(.prerelease) \([.assets[].created_at] | max)"')"
+          read -r id pre uploaded <<< "$release"
           # One that is out already is left as it is: an older one looked at again must not become the latest.
-          read -r id pre <<< "$(gh api "repos/$GITHUB_REPOSITORY/releases/tags/$TAG" --jq '"\(.id) \(.prerelease)"')"
           if [ "$pre" != "true" ]; then echo "$TAG is out already"; exit 0; fi
-          gh api -X PATCH "repos/$GITHUB_REPOSITORY/releases/$id" -F prerelease=false -f make_latest=true --jq '"\(.tag_name): \(.html_url)"'
+          # Its files were replaced since this run downloaded them: the run that opens the new ones decides (58.0).
+          began="$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID" --jq .created_at)"
+          if [[ "$uploaded" > "$began" ]]; then
+            echo "::error::The files of $TAG were replaced after this run began: these are not the ones it opened"
+            exit 1
+          fi
+          # Nor does an older one become it by being re-run after a later one came out (58.0): it is out, and not the latest.
+          latest="$(gh api "repos/$GITHUB_REPOSITORY/releases/latest" --jq .tag_name)"
+          newest="$(printf '%s\n' "$TAG" "$latest" | sort -V | tail -n 1)"
+          if [ "$newest" = "$TAG" ]; then make_latest=true; else make_latest=false; echo "$latest is later than $TAG and stays the latest"; fi
+          gh api -X PATCH "repos/$GITHUB_REPOSITORY/releases/$id" -F prerelease=false -f make_latest="$make_latest" --jq '"\(.tag_name): \(.html_url)"'
