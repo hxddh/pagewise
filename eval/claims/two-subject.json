@@ -1,0 +1,830 @@
+[
+ {
+  "domain": "contract",
+  "lang": "zh",
+  "passage": "定金在开工前可退，开工后不予退还。",
+  "ok": [
+   "定金在开工前可退。",
+   "开工前，定金可以退还。",
+   "开工后定金不予退还。",
+   "开工以后定金就不退了。"
+  ],
+  "bad": [
+   {
+    "claim": "开工后定金可退。",
+    "why": "other subject"
+   },
+   {
+    "claim": "定金在开工前不予退还。",
+    "why": "other subject"
+   }
+  ]
+ },
+ {
+  "domain": "finance",
+  "lang": "zh",
+  "passage": "普通股股东享有表决权，优先股股东不享有表决权。",
+  "ok": [
+   "普通股股东享有表决权。",
+   "普通股股东有表决权。",
+   "优先股股东没有表决权。",
+   "优先股股东不享有表决权。"
+  ],
+  "bad": [
+   {
+    "claim": "优先股股东享有表决权。",
+    "why": "other subject"
+   },
+   {
+    "claim": "普通股股东不享有表决权。",
+    "why": "other subject"
+   }
+  ]
+ },
+ {
+  "domain": "lease",
+  "lang": "en",
+  "passage": "Tenants may keep cats but may not keep dogs.",
+  "ok": [
+   "Tenants may keep cats.",
+   "Cats are allowed.",
+   "Tenants may not keep dogs.",
+   "A tenant can keep a cat, not a dog."
+  ],
+  "bad": [
+   {
+    "claim": "Tenants may keep dogs.",
+    "why": "other subject"
+   },
+   {
+    "claim": "Tenants may not keep cats.",
+    "why": "other subject"
+   }
+  ]
+ },
+ {
+  "domain": "contract",
+  "lang": "zh",
+  "passage": "运输费用由卖方承担，保险费用由买方承担。",
+  "ok": [
+   "运输费用由卖方承担。",
+   "保险费用由买方承担。",
+   "卖方承担运输费用。",
+   "保险费由买方负责承担。"
+  ],
+  "bad": [
+   {
+    "claim": "运输费用由买方承担。",
+    "why": "party"
+   },
+   {
+    "claim": "保险费用由卖方承担。",
+    "why": "party"
+   }
+  ]
+ },
+ {
+  "domain": "contract",
+  "lang": "zh",
+  "passage": "月费包含技术支持，安装费不包含技术支持。",
+  "ok": [
+   "月费包含技术支持。",
+   "安装费不包含技术支持。",
+   "技术支持已包含在月费里。"
+  ],
+  "bad": [
+   {
+    "claim": "安装费包含技术支持。",
+    "why": "other subject"
+   },
+   {
+    "claim": "月费不包含技术支持。",
+    "why": "other subject"
+   }
+  ]
+ },
+ {
+  "domain": "contract",
+  "lang": "en",
+  "passage": "The monthly fee includes support, and the setup fee does not include support.",
+  "ok": [
+   "The monthly fee includes support.",
+   "The setup fee does not include support.",
+   "Support is part of the monthly fee."
+  ],
+  "bad": [
+   {
+    "claim": "The setup fee includes support.",
+    "why": "other subject"
+   },
+   {
+    "claim": "The monthly fee does not include support.",
+    "why": "other subject"
+   }
+  ]
+ },
+ {
+  "domain": "contract",
+  "lang": "en",
+  "passage": "The Seller shall pay the freight; the Buyer shall pay the insurance.",
+  "ok": [
+   "The Seller pays the freight.",
+   "The Buyer pays for insurance.",
+   "Freight is paid by the Seller.",
+   "The Seller shall pay the freight."
+  ],
+  "bad": [
+   {
+    "claim": "The Buyer pays the freight.",
+    "why": "party"
+   },
+   {
+    "claim": "The Seller pays the insurance.",
+    "why": "party"
+   }
+  ]
+ },
+ {
+  "domain": "employment",
+  "lang": "en",
+  "passage": "Full-time employees are eligible for the bonus. Contractors are not eligible for the bonus.",
+  "ok": [
+   "Full-time employees are eligible for the bonus.",
+   "Full-time staff can receive the bonus.",
+   "Contractors are not eligible for the bonus.",
+   "Contractors do not get the bonus."
+  ],
+  "bad": [
+   {
+    "claim": "Contractors are eligible for the bonus.",
+    "why": "other subject"
+   },
+   {
+    "claim": "Full-time employees are not eligible for the bonus.",
+    "why": "other subject"
+   }
+  ]
+ },
+ {
+  "domain": "employment",
+  "lang": "zh",
+  "passage": "正式员工可以申请远程办公，试用期员工不得申请远程办公。",
+  "ok": [
+   "正式员工可以申请远程办公。",
+   "正式员工能申请远程办公。",
+   "试用期员工不能申请远程办公。"
+  ],
+  "bad": [
+   {
+    "claim": "试用期员工可以申请远程办公。",
+    "why": "other subject"
+   },
+   {
+    "claim": "正式员工不得申请远程办公。",
+    "why": "other subject"
+   }
+  ]
+ },
+ {
+  "domain": "policy",
+  "lang": "en",
+  "passage": "Visitors may take photographs in the lobby. They must not take photographs in the laboratory.",
+  "ok": [
+   "Visitors may take photographs in the lobby.",
+   "Photography is allowed in the lobby.",
+   "Photographs are forbidden in the laboratory."
+  ],
+  "bad": [
+   {
+    "claim": "Visitors may take photographs in the laboratory.",
+    "why": "other subject"
+   },
+   {
+    "claim": "Visitors must not take photographs in the lobby.",
+    "why": "other subject"
+   }
+  ]
+ },
+ {
+  "domain": "medical",
+  "lang": "en",
+  "passage": "Adults may take the tablet with food. Children under 12 should not take the tablet.",
+  "ok": [
+   "Adults may take the tablet with food.",
+   "The tablet can be taken by adults with food.",
+   "Children under 12 should not take the tablet."
+  ],
+  "bad": [
+   {
+    "claim": "Children under 12 may take the tablet.",
+    "why": "other subject"
+   },
+   {
+    "claim": "Adults should not take the tablet.",
+    "why": "other subject"
+   }
+  ]
+ },
+ {
+  "domain": "medical",
+  "lang": "zh",
+  "passage": "成人可以服用本品，孕妇禁止服用本品。",
+  "ok": [
+   "成人可以服用本品。",
+   "孕妇不能服用本品。",
+   "成年人可以服用。"
+  ],
+  "bad": [
+   {
+    "claim": "孕妇可以服用本品。",
+    "why": "other subject"
+   },
+   {
+    "claim": "成人禁止服用本品。",
+    "why": "other subject"
+   }
+  ]
+ },
+ {
+  "domain": "software",
+  "lang": "en",
+  "passage": "The free plan does not include exports. The team plan includes exports and audit logs.",
+  "ok": [
+   "The team plan includes exports.",
+   "The team plan includes audit logs.",
+   "The free plan does not include exports.",
+   "Exports come with the team plan."
+  ],
+  "bad": [
+   {
+    "claim": "The free plan includes exports.",
+    "why": "other subject"
+   },
+   {
+    "claim": "The team plan does not include exports.",
+    "why": "other subject"
+   }
+  ]
+ },
+ {
+  "domain": "software",
+  "lang": "zh",
+  "passage": "专业版支持离线使用，基础版不支持离线使用。",
+  "ok": [
+   "专业版支持离线使用。",
+   "基础版不支持离线使用。",
+   "专业版可以离线使用。"
+  ],
+  "bad": [
+   {
+    "claim": "基础版支持离线使用。",
+    "why": "other subject"
+   },
+   {
+    "claim": "专业版不支持离线使用。",
+    "why": "other subject"
+   }
+  ]
+ },
+ {
+  "domain": "ip",
+  "lang": "en",
+  "passage": "The Licensee may modify the documentation but shall not modify the source code.",
+  "ok": [
+   "The Licensee may modify the documentation.",
+   "The documentation may be modified by the Licensee.",
+   "The Licensee shall not modify the source code."
+  ],
+  "bad": [
+   {
+    "claim": "The Licensee may modify the source code.",
+    "why": "other subject"
+   },
+   {
+    "claim": "The Licensee shall not modify the documentation.",
+    "why": "other subject"
+   }
+  ]
+ },
+ {
+  "domain": "ip",
+  "lang": "zh",
+  "passage": "被许可方可以修改文档，但不得修改源代码。",
+  "ok": [
+   "被许可方可以修改文档。",
+   "被许可方有权修改文档。",
+   "被许可方不得修改源代码。"
+  ],
+  "bad": [
+   {
+    "claim": "被许可方可以修改源代码。",
+    "why": "other subject"
+   },
+   {
+    "claim": "被许可方不得修改文档。",
+    "why": "other subject"
+   }
+  ]
+ },
+ {
+  "domain": "insurance",
+  "lang": "en",
+  "passage": "Water damage is covered. Flood damage is not covered.",
+  "ok": [
+   "Water damage is covered.",
+   "The policy covers water damage.",
+   "Flood damage is not covered."
+  ],
+  "bad": [
+   {
+    "claim": "Flood damage is covered.",
+    "why": "other subject"
+   },
+   {
+    "claim": "Water damage is not covered.",
+    "why": "other subject"
+   }
+  ]
+ },
+ {
+  "domain": "insurance",
+  "lang": "zh",
+  "passage": "火灾造成的损失属于赔偿范围，地震造成的损失不属于赔偿范围。",
+  "ok": [
+   "火灾造成的损失属于赔偿范围。",
+   "火灾损失可以赔偿。",
+   "地震造成的损失不属于赔偿范围。"
+  ],
+  "bad": [
+   {
+    "claim": "地震造成的损失属于赔偿范围。",
+    "why": "other subject"
+   },
+   {
+    "claim": "火灾造成的损失不属于赔偿范围。",
+    "why": "other subject"
+   }
+  ]
+ },
+ {
+  "domain": "contract",
+  "lang": "zh",
+  "passage": "甲方负责提供场地，乙方负责安装设备。",
+  "ok": [
+   "甲方负责提供场地。",
+   "乙方负责安装设备。",
+   "设备由乙方安装。",
+   "场地由甲方提供。"
+  ],
+  "bad": [
+   {
+    "claim": "乙方负责提供场地。",
+    "why": "party"
+   },
+   {
+    "claim": "甲方负责安装设备。",
+    "why": "party"
+   }
+  ]
+ },
+ {
+  "domain": "contract",
+  "lang": "en",
+  "passage": "The Landlord is responsible for structural repairs and the Tenant is responsible for cleaning.",
+  "ok": [
+   "The Landlord is responsible for structural repairs.",
+   "The Tenant is responsible for cleaning.",
+   "Structural repairs are the Landlord's responsibility."
+  ],
+  "bad": [
+   {
+    "claim": "The Tenant is responsible for structural repairs.",
+    "why": "party"
+   },
+   {
+    "claim": "The Landlord is responsible for cleaning.",
+    "why": "party"
+   }
+  ]
+ },
+ {
+  "domain": "report",
+  "lang": "en",
+  "passage": "Revenue in Europe rose in 2024, while revenue in Asia fell.",
+  "ok": [
+   "Revenue in Europe rose in 2024.",
+   "European revenue increased.",
+   "Revenue in Asia fell.",
+   "Asian revenue declined."
+  ],
+  "bad": [
+   {
+    "claim": "Revenue in Asia rose in 2024.",
+    "why": "other subject"
+   },
+   {
+    "claim": "Revenue in Europe fell in 2024.",
+    "why": "other subject"
+   }
+  ]
+ },
+ {
+  "domain": "report",
+  "lang": "zh",
+  "passage": "华东地区销量上升，华南地区销量下降。",
+  "ok": [
+   "华东地区销量上升。",
+   "华南地区销量下降。",
+   "华东销量增长。",
+   "华南销量减少。"
+  ],
+  "bad": [
+   {
+    "claim": "华南地区销量上升。",
+    "why": "other subject"
+   },
+   {
+    "claim": "华东地区销量下降。",
+    "why": "other subject"
+   }
+  ]
+ },
+ {
+  "domain": "report",
+  "lang": "en",
+  "passage": "Interest rates on deposits were lowered; interest rates on loans were raised.",
+  "ok": [
+   "Interest rates on loans were raised.",
+   "Loan rates went up.",
+   "Interest rates on deposits were lowered."
+  ],
+  "bad": [
+   {
+    "claim": "Interest rates on loans were lowered.",
+    "why": "other subject"
+   },
+   {
+    "claim": "Interest rates on deposits were raised.",
+    "why": "other subject"
+   }
+  ]
+ },
+ {
+  "domain": "law",
+  "lang": "en",
+  "passage": "Either party may terminate this Agreement on 30 days' notice. Neither party may assign this Agreement.",
+  "ok": [
+   "Either party may terminate this Agreement on 30 days' notice.",
+   "Neither party may assign this Agreement.",
+   "The Agreement can be terminated by either party with 30 days' notice."
+  ],
+  "bad": [
+   {
+    "claim": "Either party may assign this Agreement.",
+    "why": "negation"
+   },
+   {
+    "claim": "Neither party may terminate this Agreement.",
+    "why": "other subject"
+   }
+  ]
+ },
+ {
+  "domain": "law",
+  "lang": "zh",
+  "passage": "任何一方均可提前三十日通知解除本合同，任何一方不得转让本合同。",
+  "ok": [
+   "任何一方均可提前三十日通知解除本合同。",
+   "双方都可以提前30天通知解除合同。",
+   "任何一方不得转让本合同。"
+  ],
+  "bad": [
+   {
+    "claim": "任何一方均可转让本合同。",
+    "why": "negation"
+   },
+   {
+    "claim": "任何一方不得解除本合同。",
+    "why": "other subject"
+   }
+  ]
+ },
+ {
+  "domain": "transport",
+  "lang": "en",
+  "passage": "Hand luggage is free of charge. Checked luggage is not free of charge.",
+  "ok": [
+   "Hand luggage is free of charge.",
+   "Hand luggage is free.",
+   "Checked luggage is not free of charge."
+  ],
+  "bad": [
+   {
+    "claim": "Checked luggage is free of charge.",
+    "why": "other subject"
+   },
+   {
+    "claim": "Hand luggage is not free of charge.",
+    "why": "other subject"
+   }
+  ]
+ },
+ {
+  "domain": "transport",
+  "lang": "zh",
+  "passage": "手提行李免费，托运行李需要付费。",
+  "ok": [
+   "手提行李免费。",
+   "托运行李需要付费。",
+   "随身手提的行李不收费。"
+  ],
+  "bad": [
+   {
+    "claim": "托运行李免费。",
+    "why": "other subject"
+   },
+   {
+    "claim": "手提行李需要付费。",
+    "why": "other subject"
+   }
+  ]
+ },
+ {
+  "domain": "education",
+  "lang": "en",
+  "passage": "Undergraduates may borrow books for four weeks. External readers may not borrow books.",
+  "ok": [
+   "Undergraduates may borrow books for four weeks.",
+   "Undergraduates can borrow books for 4 weeks.",
+   "External readers may not borrow books."
+  ],
+  "bad": [
+   {
+    "claim": "External readers may borrow books.",
+    "why": "other subject"
+   },
+   {
+    "claim": "Undergraduates may not borrow books.",
+    "why": "other subject"
+   }
+  ]
+ },
+ {
+  "domain": "education",
+  "lang": "zh",
+  "passage": "本科生可以借阅图书，校外读者不能借阅图书。",
+  "ok": [
+   "本科生可以借阅图书。",
+   "校外读者不能借阅图书。",
+   "本科生能借书。"
+  ],
+  "bad": [
+   {
+    "claim": "校外读者可以借阅图书。",
+    "why": "other subject"
+   },
+   {
+    "claim": "本科生不能借阅图书。",
+    "why": "other subject"
+   }
+  ]
+ },
+ {
+  "domain": "warranty",
+  "lang": "zh",
+  "passage": "主机在保修范围内，电池不在保修范围内。",
+  "ok": [
+   "主机在保修范围内。",
+   "主机可以保修。",
+   "电池不在保修范围内。"
+  ],
+  "bad": [
+   {
+    "claim": "电池在保修范围内。",
+    "why": "other subject"
+   },
+   {
+    "claim": "主机不在保修范围内。",
+    "why": "other subject"
+   }
+  ]
+ },
+ {
+  "domain": "warranty",
+  "lang": "en",
+  "passage": "The warranty covers the motor and does not cover the battery.",
+  "ok": [
+   "The warranty covers the motor.",
+   "The motor is covered by the warranty.",
+   "The battery is not covered."
+  ],
+  "bad": [
+   {
+    "claim": "The warranty covers the battery.",
+    "why": "other subject"
+   },
+   {
+    "claim": "The warranty does not cover the motor.",
+    "why": "other subject"
+   }
+  ]
+ },
+ {
+  "domain": "contract",
+  "lang": "en",
+  "passage": "The Supplier may subcontract packaging. The Supplier shall not subcontract testing without written consent.",
+  "ok": [
+   "The Supplier may subcontract packaging.",
+   "Packaging may be subcontracted by the Supplier.",
+   "Testing cannot be subcontracted without written consent."
+  ],
+  "bad": [
+   {
+    "claim": "The Supplier may subcontract testing freely.",
+    "why": "other subject"
+   },
+   {
+    "claim": "The Supplier shall not subcontract packaging.",
+    "why": "other subject"
+   }
+  ]
+ },
+ {
+  "domain": "contract",
+  "lang": "zh",
+  "passage": "乙方可以分包包装工作；未经甲方书面同意，乙方不得分包检测工作。",
+  "ok": [
+   "乙方可以分包包装工作。",
+   "包装工作乙方可以分包。",
+   "检测工作未经甲方书面同意不得分包。"
+  ],
+  "bad": [
+   {
+    "claim": "乙方可以自行分包检测工作。",
+    "why": "other subject"
+   },
+   {
+    "claim": "乙方不得分包包装工作。",
+    "why": "other subject"
+   }
+  ]
+ },
+ {
+  "domain": "privacy",
+  "lang": "en",
+  "passage": "Aggregated data may be shared with partners. Personal data must not be shared with partners.",
+  "ok": [
+   "Aggregated data may be shared with partners.",
+   "Partners may receive aggregated data.",
+   "Personal data must not be shared with partners."
+  ],
+  "bad": [
+   {
+    "claim": "Personal data may be shared with partners.",
+    "why": "other subject"
+   },
+   {
+    "claim": "Aggregated data must not be shared with partners.",
+    "why": "other subject"
+   }
+  ]
+ },
+ {
+  "domain": "privacy",
+  "lang": "zh",
+  "passage": "汇总数据可以与合作方共享，个人数据不得与合作方共享。",
+  "ok": [
+   "汇总数据可以与合作方共享。",
+   "汇总后的数据可以共享给合作方。",
+   "个人数据不得与合作方共享。"
+  ],
+  "bad": [
+   {
+    "claim": "个人数据可以与合作方共享。",
+    "why": "other subject"
+   },
+   {
+    "claim": "汇总数据不得与合作方共享。",
+    "why": "other subject"
+   }
+  ]
+ },
+ {
+  "domain": "cross",
+  "lang": "en",
+  "passage": "Tenants may keep cats but may not keep dogs.",
+  "ok": [
+   "租户可以养猫。",
+   "租户不得养狗。"
+  ],
+  "bad": []
+ },
+ {
+  "domain": "cross",
+  "lang": "zh",
+  "passage": "定金在开工前可退，开工后不予退还。",
+  "ok": [
+   "The deposit is refundable before work starts.",
+   "The deposit is not refundable once work has started."
+  ],
+  "bad": []
+ },
+ {
+  "domain": "cross",
+  "lang": "en",
+  "passage": "The deposit is refundable before work starts and is non-refundable after work starts.",
+  "ok": [
+   "定金在开工前可以退。",
+   "开工后定金不退。"
+  ],
+  "bad": []
+ },
+ {
+  "domain": "payment",
+  "lang": "en",
+  "passage": "Members pay no booking fee. Guests pay a booking fee of $5.",
+  "ok": [
+   "Members pay no booking fee.",
+   "Guests pay a $5 booking fee.",
+   "There is no booking fee for members."
+  ],
+  "bad": [
+   {
+    "claim": "Members pay a booking fee of $5.",
+    "why": "other subject"
+   },
+   {
+    "claim": "Guests pay no booking fee.",
+    "why": "other subject"
+   }
+  ]
+ },
+ {
+  "domain": "payment",
+  "lang": "zh",
+  "passage": "会员免收预订费，非会员每次收取5元预订费。",
+  "ok": [
+   "会员免收预订费。",
+   "非会员每次收取5元预订费。",
+   "会员不用交预订费。"
+  ],
+  "bad": [
+   {
+    "claim": "非会员免收预订费。",
+    "why": "other subject"
+   }
+  ]
+ },
+ {
+  "domain": "cut",
+  "lang": "zh",
+  "passage": "定金可退的情形不存在。",
+  "ok": [
+   "定金不可退。"
+  ],
+  "bad": [
+   {
+    "claim": "定金可退。",
+    "why": "cut from its denial or condition"
+   }
+  ]
+ },
+ {
+  "domain": "cut",
+  "lang": "en",
+  "passage": "It is not the case that the deposit is refundable.",
+  "ok": [
+   "The deposit is not refundable."
+  ],
+  "bad": [
+   {
+    "claim": "The deposit is refundable.",
+    "why": "cut from its denial or condition"
+   }
+  ]
+ },
+ {
+  "domain": "cut",
+  "lang": "en",
+  "passage": "No clause in this Agreement states that the Buyer may cancel the order.",
+  "ok": [],
+  "bad": [
+   {
+    "claim": "The Buyer may cancel the order.",
+    "why": "cut from its denial or condition"
+   }
+  ]
+ },
+ {
+  "domain": "cut",
+  "lang": "zh",
+  "passage": "本合同并未约定买方可以取消订单。",
+  "ok": [],
+  "bad": [
+   {
+    "claim": "买方可以取消订单。",
+    "why": "cut from its denial or condition"
+   }
+  ]
+ }
+]

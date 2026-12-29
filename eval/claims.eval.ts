@@ -15,6 +15,11 @@
  *                      sentence belongs in dev.json and needs a replacement.
  *   claims/everyday.json  everyday opposites and fair rounding (56.0),
  *                      written before the rules for them (`claim-opposites.ts`).
+ *   claims/two-subject.json  passages that say one thing of one subject and
+ *                      the opposite of another (57.0): right claims on either,
+ *                      and wrong ones with the subject exchanged.
+ *   padded             the working set again, each passage beside a sentence
+ *                      about something else that has a "not" in it (57.0).
  */
 import { describe, expect, it } from "vitest";
 import { existsSync, readFileSync } from "node:fs";
@@ -43,12 +48,21 @@ export const CLAIM_GATES = {
   blind: { falseAlarms: 0.109, missed: 0.513 },
   // 55.0: 4/52 and 35/46.
   everyday: { falseAlarms: 0, missed: 0.31 },
+  // 56.0: 26/129 and 41/77; 7/602 and 173/517.
+  "two-subject": { falseAlarms: 0, missed: 0.54 },
+  padded: { falseAlarms: 0.007, missed: 0.333 },
 };
 
-describe.each(["dev", "blind", "everyday"] as const)("claims against passages: %s", (name) => {
-  const file = join(__dirname, "claims", `${name}.json`);
+/** A neighbour a passage could have: about nothing the claims speak of, with a denial in it. */
+const NEIGHBOUR = { en: " Visitors may not park in front of the loading bay.", zh: "访客不得在装卸区门前停车。" };
+const padded = (e: Entry): Entry => ({ ...e, passage: `${e.passage}${/[一-鿿]/.test(e.passage) ? NEIGHBOUR.zh : NEIGHBOUR.en}` });
+
+describe.each(["dev", "blind", "everyday", "two-subject", "padded"] as const)("claims against passages: %s", (name) => {
+  const file = join(__dirname, "claims", `${name === "padded" ? "dev" : name}.json`);
   it.skipIf(!existsSync(file))("flags wrong sentences and not correct ones", () => {
-    const entries = JSON.parse(readFileSync(file, "utf8")) as Entry[];
+    const read = JSON.parse(readFileSync(file, "utf8")) as Entry[];
+    // A table is quoted whole, and a sentence under it is no row of it.
+    const entries = name === "padded" ? read.filter((e) => !e.passage.includes("|")).map(padded) : read;
     const alarms: string[] = [];
     const misses: string[] = [];
     const byWhy = new Map<string, [number, number]>();
