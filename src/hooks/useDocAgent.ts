@@ -1,8 +1,7 @@
-import { stripEchoFromParts } from "../lib/context-echo";
 import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
-import { thinkingApart, transcriptOf } from "../lib/stray-thinking";
-import { fixCitations, isAppNote, isCitationCheckMessage } from "../lib/run-citation-check";
-import { applyCitationMoves } from "../lib/answer-markdown";
+import { transcriptOf } from "../lib/stray-thinking";
+import { isAppNote } from "../lib/run-citation-check";
+import { settledAnswer } from "../lib/settled-answer";
 import { takeCitationMoves } from "../lib/citation-fixes";
 import { useChat } from "@ai-sdk/react";
 import type { ChatStatus } from "ai";
@@ -175,8 +174,7 @@ export function useDocAgent(chatId: string | null = null) {
   // `try`/`finally`, `throw` inside `try` and a dynamic `import()`, none of
   // which the compiler lowers yet, and its stable callbacks read the latest
   // run through refs by design. It renders once per run-state change, not per
-  // frame, so memoizing it buys nothing a rewrite would be worth; the
-  // directive keeps it from reporting 28 bail-outs on every build.
+  // frame, so memoizing it buys nothing a rewrite would be worth.
   "use no memo";
   const { t } = useI18n();
 
@@ -269,37 +267,7 @@ export function useDocAgent(chatId: string | null = null) {
           .filter((m) => finished || !(m.id === message.id && m.parts.length === 0))
           .map((m) => {
             if (m.id !== message.id) return m;
-            const existing = getPageWiseMetadata(m) ?? {};
-            const hasCitationCheck = m.parts.some(
-              (p) => p.type === "steering-message" && isCitationCheckMessage((p as { id?: string }).id ?? ""),
-            );
-            type Part = (typeof m.parts)[number] & { text?: string; id?: string };
-            const placed = moves.length === 0
-              ? (thinkingApart(m.parts) as Part[])
-              : (thinkingApart(m.parts) as Part[]).map((p) => (p.type === "text" && p.text ? { ...p, text: applyCitationMoves(p.text, moves) } : p));
-            const fixed = fixCitations(placed, { finished: whole });
-            const touched = fixed.parts.length !== m.parts.length || fixed.parts.some((p, i) => p !== m.parts[i]);
-            // What the model copied out of its instructions and tool results goes (48.0), after the
-            // corrections are placed: what is kept, exported and sent back is what the reader saw.
-            const parts = stripEchoFromParts(
-              fixed.parts,
-              (p) => p.type === "steering-message" && isCitationCheckMessage(p.id ?? ""),
-            );
-            const rewritten = touched || parts !== fixed.parts;
-            if (!rewritten && !hasCitationCheck && !broke && existing.finishedAt != null) return m;
-            const metadata = {
-              ...existing,
-              ...(existing.finishedAt == null ? { finishedAt: Date.now() } : {}),
-              ...(broke && !hasCitationCheck ? { finishReason: "error" } : {}),
-              ...(hasCitationCheck || touched
-                ? {
-                    citationFixesApplied: fixed.corrected,
-                    ...(fixed.removed > 0 ? { citationRemoved: fixed.removed } : {}),
-                    ...(fixed.rewritten ? { citationRewritten: true } : {}),
-                  }
-                : {}),
-            };
-            return { ...m, ...(rewritten ? { parts: parts as typeof m.parts } : {}), metadata };
+            return settledAnswer(m, { whole, broke, moves });
           });
         kept = settled.find((m) => m.id === message.id) ?? kept;
         return settled;
@@ -603,28 +571,34 @@ export function useDocAgent(chatId: string | null = null) {
     answerBeforeRef.current = findLastMessage(messagesRef.current, (m) => m.role === "assistant")?.id;
   }, []);
 
+  /** Holds the run from the press of Send until the send settles, or is aborted: `sendGen` has then moved on. */
+  const whileSending = useCallback(async (send: (sendGen: number) => Promise<boolean>): Promise<boolean> => {
+    const sendGen = sendGenRef.current;
+    sendingRef.current = true;
+    setSendPhase(true);
+    try {
+      return await send(sendGen);
+    } finally {
+      if (sendGen === sendGenRef.current) {
+        sendingRef.current = false;
+        setSendPhase(false);
+        pendingSendContextRef.current = null;
+      }
+    }
+  }, []);
+
   const dispatchDocumentMessage = useCallback(
     async (opts: SendDocumentMessageOptions, messageId?: string): Promise<boolean> => {
       if (isAgentBusyRef.current()) return false;
 
       const before = messageId ? messagesRef.current : undefined;
       noteAnswerBefore();
-      const sendGen = sendGenRef.current;
-      sendingRef.current = true;
-      setSendPhase(true);
-      try {
-        if (!(await prepareForAgentSend())) return false;
-        if (sendGen !== sendGenRef.current) return false;
-        return await runAgentSend(opts, opts.text, messageId, sendGen, before);
-      } finally {
-        if (sendGen === sendGenRef.current) {
-          sendingRef.current = false;
-          setSendPhase(false);
-          pendingSendContextRef.current = null;
-        }
-      }
+      return whileSending(async (sendGen) => {
+        if (!(await prepareForAgentSend()) || sendGen !== sendGenRef.current) return false;
+        return runAgentSend(opts, opts.text, messageId, sendGen, before);
+      });
     },
-    [prepareForAgentSend, runAgentSend, noteAnswerBefore],
+    [prepareForAgentSend, runAgentSend, noteAnswerBefore, whileSending],
   );
 
   const sendDocumentMessage = useCallback(
@@ -656,38 +630,17 @@ export function useDocAgent(chatId: string | null = null) {
       const before = messagesRef.current;
       noteAnswerBefore();
 
-      const sendGen = sendGenRef.current;
-      sendingRef.current = true;
-      setSendPhase(true);
-      try {
-        if (!(await prepareForAgentSend())) return false;
-        if (sendGen !== sendGenRef.current) return false;
-
+      return whileSending(async (sendGen) => {
+        if (!(await prepareForAgentSend()) || sendGen !== sendGenRef.current) return false;
         chat.setMessages((prev) => {
-          let lastUserIdx = -1;
-          for (let i = prev.length - 1; i >= 0; i--) {
-            if (prev[i]?.role === "user") {
-              lastUserIdx = i;
-              break;
-            }
-          }
-          if (lastUserIdx < 0) return prev;
-          const trimmed = prev.slice(0, lastUserIdx + 1);
-          return trimmed.length === prev.length ? prev : trimmed;
+          const at = prev.map((m) => m.role).lastIndexOf("user");
+          return at < 0 || at === prev.length - 1 ? prev : prev.slice(0, at + 1);
         });
-
-        pendingSendErrorRef.current = undefined;
         clearSendError();
-        return await runAgentSend(sendOpts, text, lastUser.id, sendGen, before);
-      } finally {
-        if (sendGen === sendGenRef.current) {
-          sendingRef.current = false;
-          setSendPhase(false);
-          pendingSendContextRef.current = null;
-        }
-      }
+        return runAgentSend(sendOpts, text, lastUser.id, sendGen, before);
+      });
     },
-    [chat.status, prepareForAgentSend, runAgentSend, clearSendError, chat.setMessages, noteAnswerBefore],
+    [prepareForAgentSend, runAgentSend, clearSendError, chat.setMessages, noteAnswerBefore, whileSending],
   );
 
   // Retry after a failure asked the question afresh: ten pages read, and paid for, were read again (53.0).
@@ -700,22 +653,12 @@ export function useDocAgent(chatId: string | null = null) {
       if (!failed || !resumed || !question) return regenerateDocumentMessage(opts);
       const text = extractUserText(question);
       const sendOpts = { ...opts, viewingPage: getPageWiseMetadata(question)?.asked?.page ?? opts.viewingPage, text };
-      const sendGen = sendGenRef.current;
-      sendingRef.current = true;
-      setSendPhase(true);
-      try {
-        if (!(await prepareForAgentSend(resumed))) return false;
-        if (sendGen !== sendGenRef.current) return false;
-        return await runAgentSend(sendOpts, text, question.id, sendGen, undefined, failed);
-      } finally {
-        if (sendGen === sendGenRef.current) {
-          sendingRef.current = false;
-          setSendPhase(false);
-          pendingSendContextRef.current = null;
-        }
-      }
+      return whileSending(async (sendGen) => {
+        if (!(await prepareForAgentSend(resumed)) || sendGen !== sendGenRef.current) return false;
+        return runAgentSend(sendOpts, text, question.id, sendGen, undefined, failed);
+      });
     },
-    [prepareForAgentSend, regenerateDocumentMessage, runAgentSend],
+    [prepareForAgentSend, regenerateDocumentMessage, runAgentSend, whileSending],
   );
 
   const clearChat = useCallback(() => {
