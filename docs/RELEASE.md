@@ -94,7 +94,7 @@ Ubuntu 22.04 rather than `ubuntu-latest` on purpose: a binary's glibc floor is t
 
 ### After the release: the installers, installed
 
-`installed-app.yml` runs once `release.yml` has finished (or by hand, with a tag). It installs the published `.dmg`, `.exe`, `.deb` and AppImage on their own systems, opens a PDF, checks that the page is really drawn, and keeps a screenshot of each for you to look at: title bar, icon, and the menu language on macOS. It does not cover the dialog that approves an address on this computer or network, since that needs the app's controls driven from outside; look at that one by hand.
+`release.yml` publishes a **pre-release** (57.0). `installed-app.yml` runs once it has finished (or by hand, with a tag), and makes it the latest release when every platform has opened it; until then no app offers it. If a platform fails, re-run that job, or run the workflow by hand with the tag. It installs the published `.dmg`, `.exe`, `.deb` and AppImage on their own systems, opens a PDF, checks that the page is really drawn, and keeps a screenshot of each for you to look at: title bar, icon, and the menu language on macOS. It does not cover the dialog that approves an address on this computer or network, since that needs the app's controls driven from outside; look at that one by hand.
 
 ### Code signing
 
@@ -129,7 +129,8 @@ code signing and costs nothing. Once, on the owner's own computer:
    `PAGEWISE_UPDATER_PUBKEY` (the contents of `~/.tauri/pagewise.key.pub`).
 
 With all three set, the Windows and Linux builds of the next release
-are signed and compiled to check signatures. The release then carries `.sig`
+are compiled to check signatures, and the `sign` job, the only one that is
+given the key, signs their installers. The release then carries `.sig`
 files beside the `.exe`, `.msi`, `.AppImage` and `.deb`, and a `latest.json`
 (`scripts/updater-manifest.mjs`), which is what
 `releases/latest/download/latest.json` serves to the updater.

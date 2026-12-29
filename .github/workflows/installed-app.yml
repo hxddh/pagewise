@@ -5,7 +5,9 @@ name: Installed app
 # so a missing library or a refused bundle would reach readers first. After
 # each release, on each platform: install from the release page, compare the
 # version, open a PDF with it, and look for that PDF's colour on the screen
-# (scripts/installed-app.mjs). The screenshots stay with the run.
+# (scripts/installed-app.mjs). The screenshots stay with the run. Once all of
+# them have opened, the release stops being a pre-release (57.0): until then no
+# app offers it. A failed platform is re-run here, or the release is replaced.
 on:
   # A release made by a workflow's own token raises no `release` event.
   workflow_run:
@@ -50,6 +52,8 @@ jobs:
     env:
       GH_TOKEN: ${{ github.token }}
       TAG: ${{ inputs.tag }}
+      # The commit the release was made from, when one has just been made.
+      RELEASED: ${{ github.event.workflow_run.head_sha }}
       ASSET: ${{ matrix.asset }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -60,6 +64,9 @@ jobs:
 
       - name: Download the installer
         run: |
+          if [ -n "$RELEASED" ]; then
+            TAG="v$(gh api -H "Accept: application/vnd.github.raw" "repos/$GITHUB_REPOSITORY/contents/VERSION?ref=$RELEASED" | tr -d '[:space:]')"
+          fi
           tag="${TAG:-$(gh api "repos/$GITHUB_REPOSITORY/releases/latest" --jq .tag_name)}"
           echo "VERSION_WANTED=${tag#v}" >> "$GITHUB_ENV"
           mkdir -p installer shots
@@ -175,3 +182,25 @@ jobs:
           name: installed-${{ matrix.os }}
           path: shots/
           if-no-files-found: ignore
+
+  promote:
+    needs: open
+    if: github.event_name != 'pull_request'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+      TAG: ${{ inputs.tag }}
+      RELEASED: ${{ github.event.workflow_run.head_sha }}
+    steps:
+      - name: Make it the latest release
+        run: |
+          if [ -n "$RELEASED" ]; then
+            TAG="v$(gh api -H "Accept: application/vnd.github.raw" "repos/$GITHUB_REPOSITORY/contents/VERSION?ref=$RELEASED" | tr -d '[:space:]')"
+          fi
+          if [ -z "$TAG" ]; then echo "The latest release was looked at: nothing to do"; exit 0; fi
+          # One that is out already is left as it is: an older one looked at again must not become the latest.
+          read -r id pre <<< "$(gh api "repos/$GITHUB_REPOSITORY/releases/tags/$TAG" --jq '"\(.id) \(.prerelease)"')"
+          if [ "$pre" != "true" ]; then echo "$TAG is out already"; exit 0; fi
+          gh api -X PATCH "repos/$GITHUB_REPOSITORY/releases/$id" -F prerelease=false -f make_latest=true --jq '"\(.tag_name): \(.html_url)"'

@@ -33,16 +33,16 @@ describe("supply chain (v42)", () => {
     expect(workflow(file.replace(/\.yml$/, ""))).not.toMatch(/curl[^\n|]*\|\s*(?:sudo\s+)?(?:ba)?sh\b/);
   });
 
-  // Until 46.0 the release build had no signing key at all, since nothing
-  // read it. Now the Windows and Linux builds sign installers for in-place
-  // updates: the key goes only to them, and only into a build that uses it.
-  it("gives the signing key only to the builds that sign with it", () => {
+  // The builds run every dependency's code: the key is not theirs to see, nor is the release (57.0).
+  it("gives the signing key to the signing job alone, and write access to the publishing one", () => {
     const release = workflow("release");
-    const uses = release.split("\n").filter((l) => l.includes("secrets.TAURI_SIGNING_PRIVATE_KEY"));
-    expect(uses.length).toBeGreaterThan(0);
-    for (const line of uses) expect(line).toContain("matrix.os != 'macos-latest' && secrets.");
-    expect(release).toContain('"createUpdaterArtifacts":true');
-    expect(release).toContain("unset TAURI_SIGNING_PRIVATE_KEY");
+    const job = (name) => release.split(new RegExp(`^  ${name}:\\n`, "m"))[1].split(/^ {2}\S/m)[0];
+    const given = (text) => text.split("\n").filter((l) => /secrets\.TAURI_SIGNING_PRIVATE_KEY(_PASSWORD)? \}\}/.test(l)).length;
+    expect(given(job("sign"))).toBe(2);
+    expect(given(release)).toBe(2);
+    expect(job("sign")).toContain("npm ci --ignore-scripts");
+    expect(release.match(/contents: write/g)).toHaveLength(1);
+    expect(job("release")).toContain("contents: write");
   });
 
   it("holds Rust formatting and lints in CI", () => {
@@ -56,7 +56,15 @@ describe("release and review workflows (v31.1)", () => {
   it("publishes a release only when every platform built", () => {
     const cond = jobIf(workflow("release"), "release");
     expect(cond).toContain("needs.build.result == 'success'");
+    expect(cond).toContain("needs.sign.result == 'success'");
     expect(cond).not.toContain("always()");
+  });
+
+  it("makes a release the latest only once it has been installed and opened (57.0)", () => {
+    expect(workflow("release")).toContain("prerelease: true");
+    const promote = workflow("installed-app").split(/^  promote:\n/m)[1];
+    expect(promote).toMatch(/^ {4}needs: open$/m);
+    expect(jobIf(workflow("installed-app"), "promote")).not.toContain("always()");
   });
 
   it("skips the Codex gate's status on a fork's pull request events and checks out the default branch", () => {

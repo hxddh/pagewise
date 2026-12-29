@@ -40,6 +40,21 @@ export function buildManifest(files, readSig, tag, notes = "", pubDate = new Dat
   return { version, notes, pub_date: pubDate, platforms };
 }
 
+/** The key a minisign public key or signature names: eight bytes after the algorithm's two. */
+function keyId(encoded) {
+  const line = Buffer.from(encoded.trim(), "base64").toString("utf8").split(/\r?\n/)[1] ?? "";
+  return Buffer.from(line, "base64").subarray(2, 10).toString("hex");
+}
+
+/** Signed with another key than the apps hold, no reader could install it: known before it is out, not after (57.0). */
+export function assertSignedWith(pubkey, manifest) {
+  for (const [target, { signature }] of Object.entries(manifest.platforms)) {
+    if (!keyId(pubkey) || keyId(signature) !== keyId(pubkey)) {
+      throw new Error(`${target} is signed with a key other than PAGEWISE_UPDATER_PUBKEY`);
+    }
+  }
+}
+
 const isMain = process.argv[1] && import.meta.url.endsWith(process.argv[1].split("/").pop());
 if (isMain) {
   const [dir, tag] = process.argv.slice(2);
@@ -48,5 +63,6 @@ if (isMain) {
     process.exit(2);
   }
   const manifest = buildManifest(readdirSync(dir), (f) => readFileSync(join(dir, f), "utf8"), tag);
+  if (manifest) assertSignedWith(process.env.PAGEWISE_UPDATER_PUBKEY ?? "", manifest);
   if (manifest) process.stdout.write(`${JSON.stringify(manifest, null, 2)}\n`);
 }
