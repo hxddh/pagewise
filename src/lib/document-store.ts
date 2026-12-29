@@ -242,14 +242,18 @@ export function createDocumentStore<Doc extends { path: string; identity?: strin
     return [...now.values()];
   }
 
-  /** The old name's record goes from the file: what was added under it while it stayed open is with the new one first (58.0). */
+  /** The old name's record goes from the file: what was added or removed under it while it stayed open is so with the new one first (58.0). */
   function handOver(path: string): void {
     const given = handed.get(path);
     if (!handed.delete(path) || !given) return;
-    const late = (byPath.get(path) ?? []).filter((e) => !given.as.has(e));
+    const mine = byPath.get(path) ?? [];
+    const late = mine.filter((e) => !given.as.has(e));
+    const kept = new Set(mine.map((e) => e.id));
+    const gone = [...given.as].filter((e) => !kept.has(e.id));
+    const changed = late.length > 0 || gone.length > 0;
     const there = byPath.get(given.to);
-    if (late.length > 0) {
-      const ids = new Set(late.map((e) => e.id));
+    if (changed) {
+      const ids = new Set([...late, ...gone].map((e) => e.id));
       // Closed already: written under the name it has now.
       if (!there) return;
       byPath.set(given.to, sort([...there.filter((e) => !ids.has(e.id)), ...late]));
@@ -258,7 +262,7 @@ export function createDocumentStore<Doc extends { path: string; identity?: strin
     byPath.set(path, []);
     dirty.add(path);
     scheduleFlush();
-    if (late.length > 0) onRead(given.to, []);
+    if (changed) onRead(given.to, []);
   }
 
   function forgetNow(path: string): void {

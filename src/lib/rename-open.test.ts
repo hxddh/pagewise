@@ -91,6 +91,17 @@ describe("a file renamed while it is open, then opened under its new name", () =
     expect(claims("/b.pdf")).toEqual(["late", "one"]);
   });
 
+  it("takes what is removed under the old name while the new one opens", async () => {
+    addMark("/a.pdf", mark("second"));
+    await loadMarks("/b.pdf", "ID", "s");
+    removeMark("/a.pdf", getMarks("/a.pdf").find((m) => m.text === "first")!.id);
+    close("/a.pdf");
+    expect(texts("/b.pdf")).toEqual(["second"]);
+    await flushMarks();
+    await again("/b.pdf");
+    expect(texts("/b.pdf")).toEqual(["second"]);
+  });
+
   it("keeps one that was written, and the old name forgotten, between the finding and the holding", async () => {
     addMark("/a.pdf", mark("second"));
     const opening = loadMarks("/b.pdf", "ID", "s");
