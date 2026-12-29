@@ -34,6 +34,12 @@ function setWaiting(next: readonly string[]): void {
   for (const fn of waitingListeners) fn();
 }
 
+/** What the reader said that the open run has taken, in order (58.0). */
+let heard: readonly string[] = [];
+export function heardSteers(): readonly string[] {
+  return heard;
+}
+
 export function waitingSteer(): readonly string[] {
   return waiting;
 }
@@ -47,6 +53,7 @@ export function subscribeWaitingSteer(fn: () => void): () => void {
 export function openRunSteering(steering: Steering): void {
   current = steering;
   granted = 0;
+  heard = [];
   setWaiting([]);
   runNotes.clear();
 }
@@ -97,6 +104,7 @@ export function steerRun(text: string): boolean {
     const at = waiting.indexOf(trimmed);
     if (at >= 0) setWaiting(waiting.filter((_, i) => i !== at));
     if (outcome.type === "not-delivered") emitReclaimedSteer(trimmed);
+    else heard = [...heard, trimmed];
   });
   return true;
 }
@@ -114,6 +122,7 @@ function emitReclaimedSteer(text: string): void {
 export function __resetRunSteeringForTests(): void {
   current = null;
   granted = 0;
+  heard = [];
   setWaiting([]);
   runNotes.clear();
   reclaimListeners.clear();

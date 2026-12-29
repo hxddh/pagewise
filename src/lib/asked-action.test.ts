@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { askedAction, claimedAction, doneBy } from "./asked-action";
+import { askedAction, claimedAction, doneBy, wantedActions } from "./asked-action";
 
 const PAGES = vi.hoisted(() => ["The warranty is thirty-six months from acceptance.", "The buyer pays within thirty days."]);
 vi.mock("./doc-cache", async (orig) => {
@@ -7,7 +7,7 @@ vi.mock("./doc-cache", async (orig) => {
   const doc = { kind: "pdf", totalPages: 2, path: "/d.pdf", pages: PAGES.map((text, i) => ({ page: i + 1, text })) };
   return { docCache: Object.assign(Object.create(actual.docCache), { get: () => doc }) };
 });
-import { __resetRunSteeringForTests } from "./agent-steering";
+import { __resetRunSteeringForTests, openRunSteering, steerRun } from "./agent-steering";
 import { fixCitations, isAppNote, isCitationCheckMessage } from "./citation-fixes";
 import { checkCitationsOnce } from "./pagewise-chat-transport";
 import { createUsageMetadataTracker, noteOpeningPages } from "./run-metadata";
@@ -128,6 +128,28 @@ describe("asked for and not done (58.0)", () => {
     await hook({ text: `乙方负责免费维修。〔p1 "abc"〕文档未说明其他义务。〔—〕` });
     await hook({ text: "文档未说明其他义务。〔—〕" });
     expect(notDone()).toBe("mark");
+  });
+
+  it("follows what the reader says while it is written", async () => {
+    const steer = (type: string) => ({ steer: async () => ({ type }) }) as unknown as Parameters<typeof openRunSteering>[0];
+    const marks = (queue: ReturnType<typeof vi.fn>) => queue.mock.calls.filter(([note]) => /nothing was marked/.test(String(note))).length;
+    const after = async (words: string) => {
+      openRunSteering(steer("delivered"));
+      const queue = vi.fn();
+      const hook = checkCitationsOnce({ queue }, "/d.pdf", undefined, "Highlight the payment clause");
+      steerRun(words);
+      await Promise.resolve();
+      await Promise.resolve();
+      await hook({ text: said });
+      return { nudged: marks(queue), notDone: notDone() };
+    };
+    expect(await after("Actually, do not highlight anything; just explain.")).toEqual({ nudged: 0, notDone: undefined });
+    expect(await after("算了，不用标了")).toEqual({ nudged: 0, notDone: undefined });
+    // Said about something else: the model is not pressed, and the reader is told.
+    expect(await after("In plain words, please.")).toEqual({ nudged: 0, notDone: "mark" });
+    expect(await after("Mark the warranty too.")).toEqual({ nudged: 1, notDone: "mark" });
+    expect(wantedActions("标出违约金", ["另外，请导出报告"])).toEqual({ wanted: ["mark", "export"], pressing: "export" });
+    expect(wantedActions("解释这一条", ["请标出违约金"])).toEqual({ wanted: ["mark"], pressing: "mark" });
   });
 
   it("has nothing done that was only said, not asked for, and tells the reader", async () => {

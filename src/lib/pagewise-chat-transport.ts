@@ -1,12 +1,12 @@
 import type { Context, ToolSet } from "@ai-sdk/provider-utils";
-import { closeRunSteering, grantCorrectionSteps, noteRunNote, openRunSteering, waitingSteer } from "./agent-steering";
+import { closeRunSteering, grantCorrectionSteps, heardSteers, noteRunNote, openRunSteering, waitingSteer } from "./agent-steering";
 
 /** Steps a citation correction gets: read the pages it names, then answer. */
 const CORRECTION_STEPS = 3;
 import type { Agent, ChatTransport, UIMessageChunk } from "ai";
 import { prepareHistoryForModel } from "./history-window";
 import { applyCitationMoves } from "./answer-markdown";
-import { ACTION_CHECK_ID, askedAction, claimedAction, doneBy, notDoneMessage, type AskedAction } from "./asked-action";
+import { ACTION_CHECK_ID, claimedAction, doneBy, notDoneMessage, wantedActions, type AskedAction } from "./asked-action";
 import { hasNotInDocumentMark } from "./citations";
 import { noteCitationMoves, takeCitationMoves } from "./citation-fixes";
 import { setAgentRunAbortSignal, clearAgentRunAbortSignal, isTimeoutReason, noteRunTimedOut, consumeRunTimedOut } from "./agent-abort";
@@ -233,7 +233,6 @@ export function checkCitationsOnce(
   const read = new Set<number>();
   const searched: string[] = [];
   const done = new Set<AskedAction>();
-  const asked = askedAction(question);
   let actionNudged = false;
   /** An answer that cites a page found something to mark or record, whatever else it says is not there. */
   let citedPage = false;
@@ -245,7 +244,9 @@ export function checkCitationsOnce(
       const action = doneBy(result);
       if (action) done.add(action);
     }
-    if (asked) noteNotDone(done.has(asked) ? null : asked);
+    const { wanted: asks, pressing } = wantedActions(question, heardSteers());
+    const asked = [pressing, ...asks].find((action) => action && !done.has(action)) ?? asks.at(-1) ?? null;
+    noteNotDone(asked && !done.has(asked) ? asked : null);
     for (const call of step.toolCalls ?? []) searched.push(...queriesOf(call));
     const written = answerOfStep(step);
     if (!path || abortSignal?.aborted || (step.toolCalls?.length ?? 0) > 0 || !written.trim()) return;
@@ -311,7 +312,7 @@ export function checkCitationsOnce(
       const { saysNotInDocument } = await import("./run-citation-check");
       const nothingThere = !citedPage && !claimedAction(written) && (hasNotInDocumentMark(answer) || saysNotInDocument(answer));
       noteNotDone(nothingThere ? null : wanted);
-      if (asked && !nothingThere && !actionNudged) {
+      if (wanted === pressing && !nothingThere && !actionNudged && waitingSteer().length === 0) {
         actionNudged = true;
         grantCorrectionSteps(CORRECTION_STEPS);
         const note = notDoneMessage(wanted);

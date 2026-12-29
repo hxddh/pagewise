@@ -31,6 +31,24 @@ export function askedAction(question: string): AskedAction | null {
   return ASKS.find(([, re]) => re.test(question.trim()))?.[0] ?? null;
 }
 
+const CALLED_OFF =
+  /\b(?:do(?:n['’]?t| not)|stop|without|no need to)\b[^.?!\n]{0,40}\b(?:highlight|mark|record|export|sav)|\bnever ?mind\b|\b(?:just|only) (?:explain|answer|tell)\b|(?:不要|不用|不必|无需|别|停止)[^，。？?]{0,12}(?:标|高亮|[划圈画]|记|导出|存)|算了|(?:不要|不用|不必)了|(?:只要?|直接)(?:解释|回答|说明|告诉)/i;
+
+/**
+ * What the reader wants done, once they have spoken while the answer was written (58.0): what they asked for and did not
+ * call off. `pressing` is what their latest words ask for; only that is asked of the model again.
+ */
+export function wantedActions(question: string, said: readonly string[]): { wanted: AskedAction[]; pressing: AskedAction | null } {
+  let wanted: AskedAction[] = [];
+  let pressing: AskedAction | null = null;
+  for (const words of [question, ...said]) {
+    pressing = askedAction(words);
+    if (pressing) wanted = [...wanted.filter((a) => a !== pressing), pressing];
+    else if (CALLED_OFF.test(words)) wanted = [];
+  }
+  return { wanted, pressing };
+}
+
 // Chinese says a thing is done with 已 before the verb or 了 after it. "我建议标注", "我会导出" and "我没有标注" say it is not.
 const NOT_YET = "建议|可以|可供|您可|你可|如需|如果|需要|想要?|打算|准备|尚未|没有?|并未|未能|无法|是否|会在|不会|将会";
 const LED = "(?:经|为您|为你|帮您|帮你|将|把)*";
