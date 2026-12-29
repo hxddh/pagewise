@@ -42,6 +42,26 @@ function isStreamProviderError(err: unknown): err is StreamProviderErrorLike {
   return rec[STREAM_PROVIDER_ERROR_SYM] === true || rec.name === "AI_StreamProviderError";
 }
 
+/**
+ * A request longer than the model takes, in each provider's own words (57.0): OpenAI and those that copy it,
+ * llama.cpp, LM Studio, Gemini, Anthropic, Moonshot, DashScope, Ollama. "Tokens per minute" is a rate, not this.
+ */
+const TOO_LONG_CODE = /context_length_exceeded|context_too_long|prompt_too_long|exceed_context_size_error|request_too_large/;
+const TOO_LONG = new RegExp(
+  [
+    "maximum context length|exceeds (?:the )?(?:model'?s? )?context (?:length|window)|prompt is too long|input is too long|too many tokens",
+    "exceeds the available context size",
+    "trying to keep the first \\d+ tokens|tokens to keep from the initial prompt is greater than the context length",
+    "input token count.{0,24}exceeds the maximum number of tokens",
+    "input length and `?max_tokens`? exceed context limit",
+    "exceeded model token limit|input token length (?:is )?too long|max_tokens exceeds the model specification",
+    "range of input length should be|input token length exceeds the context limit",
+  ].join("|"),
+  "i",
+);
+/** The key itself, whatever the status: Gemini answers a wrong one with 400. */
+const BAD_KEY = /api[ _]key (?:is )?(?:not valid|invalid|expired)|(?:invalid|incorrect) api[ _]key/i;
+
 /** True when the provider rejected a multimodal / image payload. */
 export function isImageInputError(error: unknown): boolean {
   const unwrapped = unwrapApiError(error);
@@ -81,7 +101,11 @@ function parseApiErrorBody(body: unknown): string | null {
   const text = typeof body === "string" ? body : null;
   if (!text?.trim()) return null;
   try {
-    const parsed = JSON.parse(text) as {
+    const whole: unknown = JSON.parse(text);
+    // Gemini wraps the error in an array; LM Studio and Ollama send it as a bare string (57.0).
+    const first = (Array.isArray(whole) ? whole[0] : whole) as { error?: unknown } | null;
+    if (typeof first?.error === "string" && first.error.trim()) return first.error.trim();
+    const parsed = first as {
       error?: {
         message?: string;
         metadata?: { raw?: unknown; provider_name?: unknown };
@@ -136,6 +160,11 @@ function unwrapApiError(error: unknown): unknown {
     );
     if (fromData && fromData !== error.message) return new Error(fromData);
   }
+  // A piece of the stream that is an error in a shape the SDK does not know: what it says, not the schema's complaint.
+  if (error instanceof Error && error.name === "AI_TypeValidationError") {
+    const said = parseApiErrorBody(JSON.stringify((error as Error & { value?: unknown }).value ?? null));
+    if (said) return new Error(said);
+  }
   if (error instanceof Error) {
     const next = nextErrorInChain(error);
     if (next) return unwrapApiError(next);
@@ -160,6 +189,7 @@ function fieldsFromJson(value: unknown, out: ApiErrorFields): void {
       return;
     }
   }
+  if (Array.isArray(parsed)) parsed = parsed[0];
   if (!parsed || typeof parsed !== "object") return;
   const root = parsed as { error?: unknown; code?: unknown; type?: unknown };
   const inner =
@@ -308,10 +338,8 @@ function formatLlmErrorWith(
     // Before the status codes: a context-length message is full of numbers
     // ("140153 tokens"), and one of them can contain "401" or "429" (v31 R-18).
     if (
-      /context_length_exceeded|context_too_long|prompt_too_long/.test(code) ||
-      /maximum context length|exceeds (the )?(model'?s? )?context (length|window)|prompt is too long|input is too long|too many tokens/i.test(
-        msg,
-      )
+      TOO_LONG_CODE.test(code) ||
+      TOO_LONG.test(msg)
     ) {
       return (
         t?.("llm.contextTooLong") ??
@@ -320,6 +348,7 @@ function formatLlmErrorWith(
     }
     if (
       statusCode === 401 ||
+      BAD_KEY.test(msg) ||
       // A 403 is as often a region, a model this account may not use, or a policy (51.0): only one about the key is the key.
       (statusCode === 403 && /api[ _-]?key|authenticat|unauthori[sz]ed|credential/i.test(msg)) ||
       (!hasStatus && (mentionsStatus(msg, 401) || msg.toLowerCase().includes("authentication")))
@@ -342,7 +371,7 @@ function formatLlmErrorWith(
     }
     if (
       statusCode === 402 ||
-      /insufficient_quota|insufficient_balance|billing_hard_limit/.test(code) ||
+      /insufficient_quota|insufficient_balance|exceeded_current_quota|billing_hard_limit/.test(code) ||
       /insufficient (balance|quota|credits?)|exceeded your current quota|requires more credits/i.test(
         msg,
       )
