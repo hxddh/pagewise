@@ -18,6 +18,7 @@ import { searchToModelOutput } from "../model-output";
 import { listRecord } from "../../agent-record-context";
 import { cachedPlacement } from "../../finding-anchor-cache";
 import { placeFinding } from "../../finding-anchors";
+import { searchEarlierTurns } from "../../earlier-turns";
 import { searchChecklists } from "../checklists";
 import { otherLanguage, otherLanguageHint } from "../../query-language";
 
@@ -110,10 +111,10 @@ export function createSearchTool(
           .max(5)
           .optional(),
         in: z
-          .array(z.enum(["text", "note", "mark", "record", "definition", "table", "checklist"]))
+          .array(z.enum(["text", "note", "mark", "record", "definition", "table", "checklist", "conversation"]))
           .min(1)
           .optional()
-          .describe("Where to look (default everywhere)"),
+          .describe("Default: everywhere"),
         pages: z
           .union([z.number().int().min(1), z.string().min(1), z.array(z.coerce.number().int().min(1)).min(1)])
           .optional()
@@ -136,6 +137,12 @@ export function createSearchTool(
           // The reader's checklists are not the document's: looked up apart (45.0).
           if (scope?.includes("checklist")) {
             const found = await searchChecklists(query ?? queries?.[0]);
+            chargeBudget(runGen, R.estimateTokens(JSON.stringify(found)));
+            return found;
+          }
+          // What this conversation said before, where it no longer fits the window (58.0).
+          if (scope?.includes("conversation")) {
+            const found = searchEarlierTurns([query, ...(queries ?? [])].flatMap((q) => q?.trim() || []));
             chargeBudget(runGen, R.estimateTokens(JSON.stringify(found)));
             return found;
           }

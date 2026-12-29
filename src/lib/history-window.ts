@@ -1,5 +1,6 @@
 import type { UIMessage } from "ai";
 import { sanitizeForPrompt } from "./agent-view-context";
+import { setEarlierTurns } from "./earlier-turns";
 import { getPageWiseMetadata } from "./message-metadata";
 import { pruneToolOutputsForHistory } from "./prune-chat-history";
 import { carriesPassage, cutQuote } from "./quote-cut";
@@ -141,10 +142,20 @@ export function windowHistory<M extends UIMessage>(messages: M[], budget: number
     starts.map((start, i) => turnTokens(messages.slice(start, starts[i + 1] ?? messages.length))),
     budget,
   );
+  setEarlierTurns([]);
   if (droppedTurns === 0) return messages;
 
   const cutIndex = starts[droppedTurns]!;
   if (cutIndex <= 0) return messages;
+  setEarlierTurns(
+    starts.slice(0, droppedTurns).map((start, i) => ({
+      question: firstText(messages[start]),
+      answer: messages
+        .slice(start + 1, starts[i + 1])
+        .flatMap((m) => m.parts.flatMap((p) => (p.type === "text" && p.text.trim() ? [p.text.trim()] : [])))
+        .join("\n\n"),
+    })),
+  );
 
   // The most recent of the dropped questions: the ones a follow-up is likeliest
   // to be reaching back to. Older ones are counted, not quoted.
@@ -161,7 +172,7 @@ export function windowHistory<M extends UIMessage>(messages: M[], budget: number
     (questions.length > 0
       ? `, the most recent about — ${questions.join("; ")}`
       : "") +
-    ". Their full text is omitted here; ask the user if you need it.]";
+    '. Their full text is omitted here: search with `in: ["conversation"]` has it.]';
 
   // The note opens the first kept question (v47), rather than standing as a
   // user message of its own before it: two user messages in a row are

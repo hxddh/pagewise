@@ -50,7 +50,8 @@ const PROMPT_PREFIX_DIGESTS: Record<string, string> = {
   // v44: `in: ["record"]` with no query lists the whole record (`offset` pages
   // it); `record` takes op `withdraw` to strike out the assistant's own entry.
   // Paid for by shorter param prose in both.
-  search: "vgQu-6Fmh2vf4HSKyhTzuIO2O_ZNzFte1aj6iphEowo",
+  // 58.0: `in: ["conversation"]`, paid for by a shorter "Default: everywhere".
+  search: "JnZcWSagRZtZj10oTsSQR6n6b3LXhkYjy6IuhyIadus",
   // 46.0: the seventh tool, `export`, paid for inside the 9,000 B gate by
   // shorter prose: outline's param descriptions (the tool description no
   // longer repeats them), look's crop box said once, and a shorter scan-limit
