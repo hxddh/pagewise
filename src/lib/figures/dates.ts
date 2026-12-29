@@ -190,18 +190,30 @@ function roleOf(q: Quantity, text: string): "principal" | "charge" | null {
   return cue ? (cue[1] ? "principal" : "charge") : null;
 }
 
+/** Words that make the figures after them a case supposed, not a fact told. */
+const EXAMPLE_RE =
+  /(?:例如|比如|譬如|举例|假设|假定|假如|如果|倘若|若|(?:^|[，,。；;：:（(\s])如(?![下上期实何数同])|\b(?:for\s+(?:example|instance)|e\.g|if|suppos(?:e|ing)|assum(?:e|ing)|say|imagine)\b)(?:(?!\.\s)[^。！？!?\n]|(?<=e\.g)\.)*$/i;
+/** "On $10,000, that is $150 a month": the rate explained, where the passage has no such amount of its own. */
+const EXPLAINS_RE = /\b(?:that(?:['’]s|\s+is)|which\s+is|would\s+be|works?\s+out|comes?\s+to|amounts?\s+to)\b|也就是|相当于|折合|意味着/i;
+const supposed = (q: Quantity, text: string) => EXAMPLE_RE.test(text.slice(0, q.start)) || /^[^。！？!?\n]*为例/.test(text.slice(q.end));
+
 /**
  * An example the claim sets itself (58.0): "3,000 on a million for ten days" of a rate of 0.03% a day. The claim's own
  * amount, times the passage's rate, times the periods it names, has to be the claim's own result; then all three stand.
  * Which is which the claim says, or their order does: worked backwards, a penalty of two million on one looked right.
+ * A sum told as a fact has to start from the passage's own figures; one that starts from figures the passage neither has
+ * nor has others for is "open".
  * Ten weeks are seventy of a daily rate's periods. Ten months are no sure number of them, and settle nothing.
  */
-export function ownExample(q: Quantity, claimQs: readonly Quantity[], claimText: string, ctx: readonly Quantity[], ctxText: string): boolean {
-  if (!AMOUNT(q)) return false;
+export function ownExample(q: Quantity, claimQs: readonly Quantity[], claimText: string, ctx: readonly Quantity[], ctxText: string): "stated" | "open" | null {
+  if (!AMOUNT(q)) return null;
   const rates = ctx.filter((c) => c.kind === "%" && !c.points && c.start !== undefined);
   const own = claimQs.filter(AMOUNT);
-  if (rates.length === 0 || own.length < 2 || own.length > 6) return false;
-  return rates.some((rate) => {
+  if (rates.length === 0 || own.length < 2 || own.length > 6) return null;
+  const told = (input: Quantity) => ctx.some((c) => c.base === input.base && (c.dimension === input.dimension || c.dimension === null || input.dimension === null));
+  const others = (input: Quantity) => ctx.some((c) => AMOUNT(c) && c.per === undefined && c.dimension === input.dimension);
+  let open = false;
+  const stated = rates.some((rate) => {
     const around = ctxText.slice(Math.max(0, rate.start! - 24), rate.end! + 16);
     const per = rate.per ?? (IN_A_YEAR.find(([, re]) => re.test(around))?.[0] as Quantity["per"]);
     const [dimension, length] = (per && PERIOD[per]) ?? [null, 1];
@@ -217,8 +229,14 @@ export function ownExample(q: Quantity, claimQs: readonly Quantity[], claimText:
         // One period, only where no other length is named.
         const unsaid = dimension === null || !own.some((n) => n !== base && n !== result && (n.dimension === "time" || n.dimension === "month"));
         const holds = used !== undefined || (unsaid && rounds((base.base * rate.value) / 100, result));
-        return holds && (q === base || q === result || q === used);
+        if (!holds || ![base, result, used].some((n) => n?.start === q.start)) return false;
+        const invented = supposed(base, claimText) ? [] : [base, used].filter((input) => input !== undefined && !told(input)) as Quantity[];
+        const free = !invented.some(others);
+        // Another length in the passage ("due in 30 days") denies none; another principal does.
+        open ||= invented.length > 0 && (told(base) || !others(base));
+        return invented.length === 0 || (free && EXPLAINS_RE.test(claimText));
       }),
     );
   });
+  return stated ? "stated" : open ? "open" : null;
 }

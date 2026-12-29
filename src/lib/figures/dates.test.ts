@@ -108,7 +108,19 @@ describe("rates worked out (58.0)", () => {
     expect(settled("例如逾期 100 万元，200 天的违约金是 200 万元。", steep)).toBe(true);
     const english = "Late sums bear interest at 0.03% per day.";
     expect(settled("For example, interest on $1,000,000 for 10 days is $3,000.", english)).toBe(true);
+    expect(settled("Interest on, e.g., $1,000,000 for 10 days is $3,000.", english)).toBe(true);
+    expect(settled("以逾期 100 万元、10 天为例，违约金是 3,000 元。", daily)).toBe(true);
     expect(settled("That is $3,000 on $1,000,000 for 10 days.", english)).toBe(true);
+    expect(settled("That is $3,000 on $1,000,000 for 10 days.", `The overdue principal is $500,000. ${english}`)).toBe(false);
+    // Told as a fact, it starts from the passage's figures.
+    const told = "The overdue principal is $1,000,000 and the interest for 10 days is $3,000.";
+    expect(wrong(told, `The overdue principal is $500,000. ${english}`)).toContain("$1,000,000");
+    expect(settled(told, `The overdue principal is $1,000,000, paid 10 days late. ${english}`)).toBe(true);
+    expect(wrong(told, english)).toEqual([]);
+    const due = `Payment is due in 30 days. ${english}`;
+    expect(wrong(told, due)).toEqual([]);
+    expect(settled(told, due)).toBe(false);
+    expect(settled(told, english)).toBe(false);
     expect(settled("For example, interest on $3,000 for 10 days is $1,000,000.", english)).toBe(false);
     const yearly = "借款利率为年利率 6%。";
     expect(wrong("例如借款 100 万元，6 个月的利息是 30,000 元。", yearly)).toEqual([]);
