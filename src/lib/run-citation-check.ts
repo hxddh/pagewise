@@ -17,6 +17,7 @@ export {
   CITATION_CHECK_ID,
   CITATION_MISSING_ID,
   CITATION_UNREAD_ID,
+  isAppNote,
   isCitationCheckMessage,
   isMissingCitationCheckMessage,
   applyCitationFixes,

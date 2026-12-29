@@ -1,7 +1,7 @@
 import { stripEchoFromParts } from "../lib/context-echo";
 import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import { thinkingApart, transcriptOf } from "../lib/stray-thinking";
-import { fixCitations, isCitationCheckMessage } from "../lib/run-citation-check";
+import { fixCitations, isAppNote, isCitationCheckMessage } from "../lib/run-citation-check";
 import { applyCitationMoves } from "../lib/answer-markdown";
 import { takeCitationMoves } from "../lib/citation-fixes";
 import { useChat } from "@ai-sdk/react";
@@ -106,7 +106,7 @@ export function steeringSaidAfter(messages: readonly PageWiseUIMessage[], userId
   for (const m of messages.slice(at + 1)) {
     if (m.role !== "assistant") continue;
     for (const part of m.parts) {
-      if (part.type !== "steering-message" || isCitationCheckMessage(part.id)) continue;
+      if (part.type !== "steering-message" || isAppNote(part.id)) continue;
       const said = part.parts.map((p) => (p.type === "text" ? p.text : "")).join(" ").trim();
       if (said) out.push(said);
     }

@@ -1,4 +1,5 @@
 import type { UIMessage } from "ai";
+import type { AskedAction } from "./asked-action";
 import type { ActiveReaderSelection } from "./active-selection";
 
 /** Per agent-loop step usage (debug; persisted with chat sessions). */
@@ -82,6 +83,8 @@ export interface PageWiseMessageMetadata {
    * until v35 nothing said so, and a cut answer read as a finished one.
    */
   finishReason?: string;
+  /** What the reader asked to have done and was not (58.0): said under the answer, whatever the answer says. */
+  notDone?: AskedAction;
   stoppedBy?: string;
   /**
    * What the provider SDK said it changed or could not do (v36), one line each:

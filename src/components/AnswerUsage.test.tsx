@@ -68,6 +68,11 @@ describe("the usage line under an answer", () => {
     expect(render(<AnswerUsage metadata={{ model: "m", finishedAt: 2 }} only="notes" onRetry={retry} />).container.textContent).toBe("");
   });
 
+  it("says what was asked for and not done (58.0)", () => {
+    const { container } = render(<AnswerUsage metadata={{ model: "m", finishReason: "stop", notDone: "record" }} only="notes" />);
+    expect(container.textContent).toBe("agent.notRecorded");
+  });
+
   it("gives one line per setting the model ignored, with what the provider said on hover", () => {
     const { container } = render(
       <AnswerUsage metadata={{ model: "m", unsupported: ["reasoning — not supported by this model", "textVerbosity"] }} />,

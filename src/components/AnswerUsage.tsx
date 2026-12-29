@@ -9,6 +9,7 @@ const CUT: Partial<Record<string, string>> = {
   error: "agent.cutOff",
   "content-filter": "agent.filtered",
 };
+const NOT_DONE = { mark: "agent.notMarked", record: "agent.notRecorded", export: "agent.notExported" };
 /** A failed run's own message has Retry, and more of the same length would be cut again. */
 const RETRIED_ELSEWHERE = new Set(["length", "error"]);
 
@@ -47,7 +48,7 @@ export function AnswerUsage({
   const cut = CUT[metadata.finishReason ?? ""];
   const ignored = metadata.unsupported ?? [];
   const line = only !== "notes" && Boolean(model || parts.length > 0);
-  const notes = only !== "line" && (cut !== undefined || ignored.length > 0);
+  const notes = only !== "line" && (cut !== undefined || metadata.notDone !== undefined || ignored.length > 0);
   if (!line && !notes) return null;
   return (
     <span className="message-usage">
@@ -68,6 +69,7 @@ export function AnswerUsage({
           {t("agent.retry")}
         </Button>
       )}
+      {notes && metadata.notDone && <span className="message-usage-note">{t(NOT_DONE[metadata.notDone])}</span>}
       {notes && ignored.map((line) => {
         // Stored as "feature — what the provider said".
         const [feature, ...said] = line.split(" — ");

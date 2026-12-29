@@ -1,6 +1,6 @@
 import { Fragment, memo, useContext, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import { ChevronLeft, ChevronRight, ShieldCheck } from "lucide-react";
-import { isCitationCheckMessage, isMissingCitationCheckMessage, withoutFixLines } from "../lib/run-citation-check";
+import { isAppNote, isCitationCheckMessage, isMissingCitationCheckMessage, withoutFixLines } from "../lib/run-citation-check";
 import { extractCitations } from "../lib/citations";
 import { splitQuote } from "../lib/quoted-draft";
 import { QuoteChip } from "./QuoteChip";
@@ -510,6 +510,7 @@ function MessageContentInner({
       const said = part.parts.map((p) => (p.type === "text" ? p.text : "")).join(" ").trim();
       if (!said) return null;
       // The app's own check of the answer's quotes, not the reader's words (run-citation-check.ts).
+      if (isAppNote(part.id) && !isCitationCheckMessage(part.id)) return null;
       if (isCitationCheckMessage(part.id)) {
         seen.afterCheck = true;
         const count = said.split("\n").filter((l) => l.startsWith("- ")).length;

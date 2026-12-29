@@ -5,6 +5,7 @@
  * verification engine. Depends on `citations.ts` (the marker grammar) alone.
  */
 import { citationRe, extractCitations, hasNotInDocumentMark, isAbbreviationStop, parseCitation } from "./citations";
+import { ACTION_CHECK_ID } from "./asked-action";
 export const CITATION_CHECK_ID = "citation-check";
 export const CITATION_MISSING_ID = `${CITATION_CHECK_ID}:missing`;
 
@@ -18,6 +19,11 @@ export const READ_ON_RE =
 /** Whether a steering message is the app's citation check rather than the reader's words. */
 export function isCitationCheckMessage(id: string): boolean {
   return id.startsWith(CITATION_CHECK_ID);
+}
+
+/** Whether a steering message is any of the app's own notes. */
+export function isAppNote(id: string): boolean {
+  return isCitationCheckMessage(id) || id.startsWith(ACTION_CHECK_ID);
 }
 
 export function isMissingCitationCheckMessage(id: string): boolean {
@@ -84,8 +90,24 @@ export function fixCitations<P extends { type: string; text?: string; id?: strin
   parts: readonly P[],
   opts: { finished?: boolean } = {},
 ): CitationFixOutcome<P> {
-  const first = fixCitationsWith(parts, opts.finished ?? true, true);
-  return first.deleted * 2 > first.answerChars ? fixCitationsWith(parts, opts.finished ?? true, false) : first;
+  const said = opts.finished === false ? parts : saidOnce(parts);
+  const first = fixCitationsWith(said, opts.finished ?? true, true);
+  return first.deleted * 2 > first.answerChars ? fixCitationsWith(said, opts.finished ?? true, false) : first;
+}
+
+const sentencesOf = (text: string) => text.split(/(?<=[。！？!?])|(?<=\.)\s+|\n+/).map((x) => x.trim()).filter((x) => x.length > 5);
+
+/** An answer given again after "nothing was marked" (58.0) stands once: the later one, which has what was done. */
+function saidOnce<P extends { type: string; text?: string; id?: string }>(parts: readonly P[]): readonly P[] {
+  const at = parts.findIndex((p) => p.type === "steering-message" && p.id?.startsWith(ACTION_CHECK_ID));
+  if (at < 0) return parts;
+  const textAt = (from: number, to: number) => parts.flatMap((p, i) => (i >= from && i < to && p.type === "text" && p.text?.trim() ? [i] : []));
+  const step = parts.slice(0, at).map((p) => p.type).lastIndexOf("step-start");
+  const before = textAt(step + 1, at);
+  const after = textAt(at + 1, parts.length).map((i) => parts[i]!.text!).join("\n");
+  const said = sentencesOf(before.map((i) => parts[i]!.text!).join("\n"));
+  if (said.length === 0 || said.filter((x) => after.includes(x)).length * 2 < said.length) return parts;
+  return parts.filter((_, i) => !before.includes(i));
 }
 
 function fixCitationsWith<P extends { type: string; text?: string; id?: string }>(
@@ -165,7 +187,7 @@ function fixCitationsAt<P extends { type: string; text?: string; id?: string }>(
   if (finished && !reply.text.split("\n").some(fixLine) && extractCitations(reply.text).length > 0) {
     const first = answerIdx.map((i) => parts[i]!.text!).join("\n").trim();
     if (reply.text === first) return { parts: without(reply.idx), applied: 0, corrected: 0, removed: 0, deleted: 0, answerChars };
-    const said = first.split(/(?<=[。！？!?])|(?<=\.)\s+|\n+/).map((x) => x.trim()).filter((x) => x.length > 5);
+    const said = sentencesOf(first);
     if (said.length > 1 && said.filter((x) => reply.text.includes(x)).length * 2 >= said.length) {
       const corrected = extractCitations(first).filter((c) => !reply.text.includes(c.raw)).length;
       return { parts: without([...answerIdx, ...reply.before]), applied: 1, corrected, removed: 0, deleted: 0, answerChars };

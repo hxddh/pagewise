@@ -6,13 +6,15 @@ const CORRECTION_STEPS = 3;
 import type { Agent, ChatTransport, UIMessageChunk } from "ai";
 import { prepareHistoryForModel } from "./history-window";
 import { applyCitationMoves } from "./answer-markdown";
+import { ACTION_CHECK_ID, askedAction, claimedAction, doneBy, notDoneMessage, type AskedAction } from "./asked-action";
+import { hasNotInDocumentMark } from "./citations";
 import { noteCitationMoves, takeCitationMoves } from "./citation-fixes";
 import { setAgentRunAbortSignal, clearAgentRunAbortSignal, isTimeoutReason, noteRunTimedOut, consumeRunTimedOut } from "./agent-abort";
 import { answerOfStep } from "./stray-thinking";
 import { consumePendingAgentContext } from "./agent-view-context";
 import { buildRuntimeContext } from "./agent-runtime-context";
 import type { PageWiseMessageMetadata, PageWiseUIMessage } from "./message-metadata";
-import { createUsageMetadataTracker, openingPages } from "./run-metadata";
+import { createUsageMetadataTracker, noteNotDone, openingPages } from "./run-metadata";
 
 export interface PagewiseChatTransportOptions<
   CALL_OPTIONS,
@@ -230,8 +232,17 @@ export function checkCitationsOnce(
   let lastChecked: string | undefined;
   const read = new Set<number>();
   const searched: string[] = [];
+  const done = new Set<AskedAction>();
+  const asked = askedAction(question);
+  let actionNudged = false;
+  noteNotDone(null);
   return async (step) => {
     for (const result of step.toolResults ?? []) for (const page of pagesOf(result)) read.add(page);
+    for (const result of step.toolResults ?? []) {
+      const action = doneBy(result);
+      if (action) done.add(action);
+    }
+    if (asked) noteNotDone(done.has(asked) ? null : asked);
     for (const call of step.toolCalls ?? []) searched.push(...queriesOf(call));
     const written = answerOfStep(step);
     if (!path || abortSignal?.aborted || (step.toolCalls?.length ?? 0) > 0 || !written.trim()) return;
@@ -282,6 +293,23 @@ export function checkCitationsOnce(
         return;
       }
     }
+    // Asked for, or said to be done, and not done (58.0): once told so, the model gets another go; after that the reader is.
+    const wanted = asked ?? (question ? claimedAction(written) : null);
+    if (wanted && !done.has(wanted)) {
+      const { saysNotInDocument } = await import("./run-citation-check");
+      const nothingThere = !claimedAction(written) && (hasNotInDocumentMark(answer) || saysNotInDocument(answer));
+      noteNotDone(nothingThere ? null : wanted);
+      if (!nothingThere && !actionNudged) {
+        actionNudged = true;
+        grantCorrectionSteps(CORRECTION_STEPS);
+        const note = notDoneMessage(wanted);
+        noteRunNote(note);
+        void steering.queue(note, { id: `${ACTION_CHECK_ID}:${Date.now()}` });
+        return;
+      }
+    } else if (wanted) noteNotDone(null);
+    // What was asked for is a mark or an entry: words about it need no quotes of their own.
+    if (actionNudged || (wanted && done.has(wanted))) return;
     if (!missingNudged && !citationsRepaired && question) {
       const { stopsShort, unreadPagesFor, unreadPagesMessage } = await import("./unread-pages");
       const seen = new Set([...openingPages(), ...read]);
