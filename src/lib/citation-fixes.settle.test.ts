@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { CITATION_CHECK_ID, CITATION_MISSING_ID, CITATION_UNREAD_ID, fixCitations } from "./citation-fixes";
+import { CITATION_CHECK_ID, CITATION_MISSING_ID, CITATION_UNREAD_ID, fixCitations, withoutFixLines } from "./citation-fixes";
 
 type P = { type: string; text?: string; id?: string };
 const t = (text: string): P => ({ type: "text", text });
@@ -81,5 +81,26 @@ describe("a correction that is not one leaves the sentence as it is (56.0)", () 
     const first = 'The fee is 5% 〔p4 "five percent"〕. It is paid yearly. It is not refunded.';
     expect(run(first, first.replace("p4", "p6")).corrected).toBe(1);
     expect(run(first, `${first} Thanks.`).corrected).toBe(0);
+  });
+});
+
+describe("a correction line in a shape of the model's own (58.0)", () => {
+  const note = steer(`${CITATION_CHECK_ID}:1`);
+  const first = 'The fee is 5% 〔p4 "five percent"〕. Done.';
+
+  it("is put on its sentence, with the arrow inside the brackets, or with none", () => {
+    for (const line of [
+      '〔p4 "five percent" → The fee is 7% 〔p4 "seven percent"〕.〕',
+      'p4 "five percent" → The fee is 7% 〔p4 "seven percent"〕.',
+      '- p4 “five percent” -> The fee is 7% 〔p4 "seven percent"〕.',
+      '【p4 "five percent"】 → The fee is 7% 〔p4 "seven percent"〕.',
+    ]) expect(settled(t(first), note, t(line)), line).toEqual(['The fee is 7% 〔p4 "seven percent"〕. Done.']);
+  });
+
+  it("is never shown when it has no place, and a sentence without its quote is not put in", () => {
+    const row = '|甲方|每日万分之三〔p3 "每逾期一日按逾期付款金额的万分之三"〕|';
+    expect(settled(t(row), note, t('〔p3 "每逾期一日按逾期付款金额的万分之三" → 乙方应在收到每期付款前向甲方开具发票。〕\n\n〔p4 "别处" → 别的。〕'))).toEqual([row]);
+    expect(withoutFixLines('Fine.\np6 "Where admission does not')).toBe("Fine.");
+    expect(withoutFixLines('〔p3 "a b c" → d〕')).toBe("");
   });
 });

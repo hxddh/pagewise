@@ -252,7 +252,7 @@ export function checkCitationsOnce(
     const totalPages = docCache.get(path)?.totalPages ?? 0;
     let answer = written;
     // A whole page copied out, and citations in the wrong brackets, are put right here too (50.0).
-    if (answer.includes("[p") || answer.length >= 400) {
+    if (/[[【（(]\s*(?:p|第)/i.test(answer) || answer.length >= 400) {
       const { bracketCitations, pageDumps } = await import("./page-dump");
       if (abortSignal?.aborted) return;
       const brackets = bracketCitations(answer);

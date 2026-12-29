@@ -214,7 +214,38 @@ export function locateQuoteAll(
   if (inNumbers.length > 0) return inNumbers;
   // Every elided occurrence, each with what its own ellipses skipped (v31.1):
   // "shall … pay" is "shall not pay" in one clause and "shall promptly pay" in the next.
-  return locateElided(items, quote, page, maxMatches);
+  return ELISION_DETECT.test(quote) ? locateElided(items, quote, page, maxMatches) : locateUnpunctuated(items, page, needle, maxMatches);
+}
+
+/** What parts clauses; between two digits it is part of a figure (1,200, 3.5, 10:30). */
+const CLAUSE_MARK = /(?<!\d)[,;:.。、!?]|[,;:.。、!?](?!\d)/g;
+const unpunctuated = new WeakMap<FoldedPage, { text: string; at: number[] }>();
+
+/** The quote with a comma for the page's semicolon, or none (58.0): the same words, looked for last. Never a figure's own marks. */
+function locateUnpunctuated(items: readonly TextItemRect[], page: FoldedPage, needle: string, maxMatches: number): Match[] {
+  const words = needle.replace(CLAUSE_MARK, "");
+  if (quoteWeight(words) < MIN_QUOTE_CHARS) return [];
+  let bare = unpunctuated.get(page);
+  if (!bare) {
+    const at: number[] = [];
+    let from = 0;
+    for (const m of page.folded.matchAll(CLAUSE_MARK)) {
+      for (; from < m.index; from += 1) at.push(from);
+      from = m.index + 1;
+    }
+    for (; from < page.folded.length; from += 1) at.push(from);
+    unpunctuated.set(page, (bare = { text: at.map((i) => page.folded[i]!).join(""), at }));
+  }
+  const out: Match[] = [];
+  for (let i = bare.text.indexOf(words); i >= 0 && out.length < maxMatches; i = bare.text.indexOf(words, i + words.length)) {
+    const [start, end] = [bare.at[i]!, bare.at[i + words.length - 1]! + 1];
+    // "5.3" with its point taken off by a line's end is not "53".
+    if (/\d/.test(words[0]!) && /[\d.,]/.test(page.folded[start - 1] ?? "")) continue;
+    if (/\d$/.test(words) && /^(?:\d|[.,]\d|[%‰])/.test(page.folded.slice(end, end + 2))) continue;
+    const runs = runsBetween(page.itemAt[start]!, page.itemAt[end - 1]!);
+    out.push({ items: runs.map((k) => items[k]!), rects: quoteRects(items, page, runs, start, end) });
+  }
+  return out;
 }
 
 const digitsOf = new WeakMap<FoldedPage, ReturnType<typeof inDigits>>();
@@ -273,7 +304,6 @@ function chainSpan(page: FoldedPage, ch: readonly number[], needle: string): { s
 }
 
 function locateElided(items: readonly TextItemRect[], quote: string, page: FoldedPage, maxMatches: number): Match[] {
-  if (!ELISION_DETECT.test(quote)) return [];
   const parts = quote
     .split(ELISION_SPLIT)
     .map((part) => fold(part.normalize("NFC")).folded)
