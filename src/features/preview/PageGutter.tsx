@@ -152,6 +152,8 @@ function selectedMarkAsOf(
 
 /** Typing has stopped: its words are saved. */
 const NOTE_SAVE_MS = 1_000;
+/** And at the latest this long after the first of them: who types without a pause is saved too (58.0). */
+const NOTE_SAVE_AT_LATEST_MS = 3_000;
 
 function MarkNotePopoverBody({
   path,
@@ -181,15 +183,20 @@ function MarkNotePopoverBody({
   const kept = useRef(mark.note);
   const timer = useRef<number | undefined>(undefined);
   const composing = useRef(false);
+  /** When the first word not saved yet was typed. */
+  const unsavedSince = useRef<number | null>(null);
   const save = useCallback(() => {
     window.clearTimeout(timer.current);
+    unsavedSince.current = null;
     kept.current = latest.current;
     setMarkNote(path, mark.id, latest.current);
   }, [path, mark.id]);
   // Its words were saved only when the card was left: closing the window lost them (56.0).
   const saveSoon = () => {
     window.clearTimeout(timer.current);
-    if (!composing.current) timer.current = window.setTimeout(save, NOTE_SAVE_MS);
+    unsavedSince.current ??= Date.now();
+    const latestIn = unsavedSince.current + NOTE_SAVE_AT_LATEST_MS - Date.now();
+    if (!composing.current) timer.current = window.setTimeout(save, Math.max(0, Math.min(NOTE_SAVE_MS, latestIn)));
   };
 
   // Changed elsewhere, by Undo: shown, unless there is more typed here since.
