@@ -2,7 +2,7 @@ import { Fragment, memo, useCallback, useEffect, useLayoutEffect, useMemo, useRe
 import { useI18n } from "../../i18n";
 import { useOptionalToast } from "../../hooks/useToast";
 import type { AnswerNote, PageCitation } from "../../lib/page-citations";
-import { cardLines, columnEntries, columnTops, cardExcerpt, gutterEntries, type GutterEntry } from "./page-gutter";
+import { cardLines, columnEntries, columnTops, cardExcerpt, dotPlaces, gutterEntries, type GutterEntry } from "./page-gutter";
 import {
   getMarks,
   MAX_NOTE_TEXT,
@@ -16,7 +16,7 @@ import {
 } from "../../lib/mark-store";
 
 const COLOR_OPTIONS: readonly MarkColor[] = ["yellow", "red", "blue", "green"];
-import { markdownToPlainText } from "../../lib/markdown-text";
+import { plainWords } from "../../lib/plain-formula";
 import { findingHandle, getFindings } from "../../lib/finding-store";
 import { placeFinding } from "../../lib/finding-anchors";
 import { cachedCitationCheck, checkCitation } from "../../lib/citation-check";
@@ -25,7 +25,7 @@ import { setHoveredHighlight } from "../../lib/hover-highlight";
 import { getPageGeometry, type PageGeometry } from "../../lib/pdf";
 import { citationLabel } from "../../lib/remark-citations";
 import { TRUST_TEXT, longText, stateKey, type TrustReason } from "../../lib/trust-text";
-import { pdfRectToBox, topLeftRectToBox } from "./search-highlight";
+import { pdfRectToBox, topLeftRectToBox, type HighlightBox } from "./search-highlight";
 import { AnchoredMenu } from "../../components/AnchoredMenu";
 import { ListRow } from "../../components/ui/ListRow";
 import { TextArea } from "../../components/ui/Field";
@@ -94,35 +94,43 @@ function seedExcerpt(text: string): string {
   return clean.length > 120 ? `${clean.slice(0, 119).trimEnd()}…` : clean;
 }
 
+/** The line of the page an entry is about: the first of its passage. */
 async function anchorFor(
   path: string,
   page: number,
   entry: GutterEntry,
   geometry: PageGeometry,
   totalPages: number,
-): Promise<number | undefined> {
+): Promise<HighlightBox | undefined> {
   if (entry.kind === "mark") {
     const mark = getMarks(path).find((m) => m.id === entry.id);
     const rect = mark?.rects[0];
-    return rect ? topLeftRectToBox(rect, geometry).top : undefined;
+    return rect ? topLeftRectToBox(rect, geometry) : undefined;
   }
   if (entry.kind === "finding") {
     const finding = getFindings(path).find((f) => f.id === entry.id);
     if (!finding) return undefined;
     const placement = await placeFinding(path, finding);
     if (placement.status !== "located" && placement.status !== "mismatch") return undefined;
-    if (placement.anchor.page !== page) return undefined;
-    return pdfRectToBox(placement.anchor.bounds, geometry).top;
+    const { anchor } = placement;
+    const rect = anchor.page === page ? (anchor.rects?.[0] ?? anchor.bounds) : anchor.secondPage?.page === page ? anchor.secondPage.rects[0] : undefined;
+    return rect && pdfRectToBox(rect, geometry);
   }
   for (const citation of entry.citations ?? []) {
     if (!citation.pages.includes(page)) continue;
     const check = cachedCitationCheck(path, citation) ?? (await checkCitation(path, totalPages, citation));
     if (check.status === "located" && check.page === page && check.rects?.length) {
-      return pdfRectToBox(check.rects[0]!, geometry).top;
+      return pdfRectToBox(check.rects[0]!, geometry);
     }
   }
   return undefined;
 }
+
+/** One entry, whatever is added before it. An answer has a card for each of its sentences. */
+const keyOf = (entry: GutterEntry) => `${entry.kind}-${entry.id}${entry.kind === "answer" ? `-${entry.text}` : ""}`;
+
+/** Whose ink an entry is drawn in: the reader's, or the assistant's. */
+const inkOf = (entry: GutterEntry) => (entry.kind === "mark" && !entry.assistant ? "mark" : "finding");
 
 /** The strip's entries as of the marks/findings `revision` (not read: a dependency for the compiler). */
 function entriesAsOf(
@@ -371,31 +379,30 @@ export const PageGutter = memo(function PageGutter({
     setExpandedFindingId(null);
   }, [column, path, page]);
 
-  /** Where on the page each entry's passage is, as a fraction of its height. */
-  const [anchors, setAnchors] = useState<ReadonlyArray<number | undefined>>([]);
+  /** Where on the page each entry's line is; one not looked up yet is not in it. */
+  const [anchors, setAnchors] = useState<ReadonlyMap<string, HighlightBox | undefined>>(new Map());
+  /** Of a place several share: the one the next click opens. */
+  const [turn, setTurn] = useState<{ key: string; i: number } | null>(null);
   useEffect(() => {
-    if (!column || entries.length === 0) {
-      setAnchors([]);
-      return;
-    }
+    if (entries.length === 0) return;
     let cancelled = false;
     void (async () => {
       try {
         const geometry = await getPageGeometry(path, page);
-        const found: Array<number | undefined> = [];
+        const found = new Map<string, HighlightBox | undefined>();
         for (const entry of entries) {
-          found.push(await anchorFor(path, page, entry, geometry, totalPages));
+          found.set(keyOf(entry), await anchorFor(path, page, entry, geometry, totalPages));
           if (cancelled) return;
         }
         if (!cancelled) setAnchors(found);
       } catch {
-        if (!cancelled) setAnchors([]);
+        if (!cancelled) setAnchors(new Map(entries.map((entry) => [keyOf(entry), undefined])));
       }
     })();
     return () => {
       cancelled = true;
     };
-  }, [column, path, page, totalPages, entries]);
+  }, [path, page, totalPages, entries]);
 
   // The open mark's popover hangs off its entry, else its mark on the page,
   // else the strip. Resolved after commit — the entry's button is attached by
@@ -535,6 +542,9 @@ export const PageGutter = memo(function PageGutter({
   ) : null;
 
   if (!column) {
+    // Not before its line is known: it would arrive at the page's top and jump.
+    const drawn = entries.filter((entry) => anchors.has(keyOf(entry)));
+    const middle = (line: HighlightBox | undefined) => line && line.top + line.height / 2;
     return (
       <div
         ref={gutterRef}
@@ -542,24 +552,38 @@ export const PageGutter = memo(function PageGutter({
         role="group"
         aria-label={t("gutter.label")}
         data-page={page}
-        style={{ top: box.top, left: box.left, maxHeight: box.height }}
+        style={{ top: box.top, left: box.left, height: box.height }}
       >
-        {entries.map((entry, i) => (
-          // raw-button: an 8px dot in the page margin — it has no box the shared
-          // button styles could give it, and the group above is its label.
-          <button
-            key={`${entry.kind}-${entry.id}`}
-            ref={bindEntryRef(`${entry.kind}-${entry.id}`)}
-            type="button"
-            className={`gutter-dot gutter-dot-${entry.kind}${lost(entry) ? " gutter-unplaced" : ""}`}
-            data-gutter-kind={entry.kind}
-            title={note(entry)}
-            aria-label={label(entry)}
-            onMouseEnter={() => hoverEntry(entry)}
-            onMouseLeave={clearHovered}
-            onClick={(e) => activate(entry, i, e.currentTarget)}
-          />
-        ))}
+        {dotPlaces(drawn.map((entry) => middle(anchors.get(keyOf(entry)))), box.height).map(({ at, of }) => {
+          const here = of.map((i) => drawn[i]!);
+          const key = keyOf(here[0]!);
+          const next = here[turn?.key === key ? turn.i % here.length : 0]!;
+          return (
+            // raw-button: a dot in the page margin — it has no box the shared
+            // button styles could give it, and the group above is its label.
+            <button
+              key={key}
+              ref={(el) => here.forEach((entry) => bindEntryRef(`${entry.kind}-${entry.id}`)(el))}
+              type="button"
+              className="gutter-dot"
+              data-gutter-kind={here.map((entry) => entry.kind).join(" ")}
+              style={{ top: at }}
+              title={here.map(note).join("\n")}
+              aria-label={here.map(label).join("\n")}
+              onMouseEnter={() => hoverEntry(next)}
+              onMouseLeave={clearHovered}
+              onClick={(e) => {
+                activate(next, 0, e.currentTarget);
+                setTurn({ key, i: here.indexOf(next) + 1 });
+              }}
+            >
+              {(["mark", "finding"] as const).map((ink) => {
+                const inked = here.filter((entry) => inkOf(entry) === ink);
+                return inked.length > 0 && <span key={ink} className={`gutter-dot-${ink}${inked.every(lost) ? " gutter-unplaced" : ""}`} />;
+              })}
+            </button>
+          );
+        })}
         {markPopover}
       </div>
     );
@@ -580,7 +604,7 @@ export const PageGutter = memo(function PageGutter({
     : null;
   const expandedQuote = expandedEntry?.citations?.find((c) => c.quote)?.quote ?? null;
 
-  const tops = columnTops(anchors, box.height);
+  const tops = columnTops(entries.map((entry) => anchors.get(keyOf(entry))?.top), box.height);
   const lines = cardLines(entries.length, box.height);
 
   return (
@@ -605,7 +629,7 @@ export const PageGutter = memo(function PageGutter({
             })}`
           : note(entry);
         const top = tops[i] ?? 0;
-        const ink = `gutter-note-${entry.kind}${reason ? ` gutter-note-${level}` : ""}`;
+        const ink = `gutter-note-${entry.kind === "mark" ? inkOf(entry) : entry.kind}${reason ? ` gutter-note-${level}` : ""}`;
         return (
           <Fragment key={`${entry.kind}-${entry.id}-${i}`}>
             {/* raw-button: a card in the page margin, not a control with a box
@@ -651,7 +675,7 @@ export const PageGutter = memo(function PageGutter({
           role="dialog"
         >
           <div className="cite-popover-body" aria-label={t("gutter.label")}>
-            <p className="gutter-popover-lead">{markdownToPlainText(expandedFinding.claim)}</p>
+            <p className="gutter-popover-lead">{plainWords(expandedFinding.claim)}</p>
             {expandedFinding.evidence && (
               <blockquote className="cite-popover-quote">“{expandedFinding.evidence}”</blockquote>
             )}

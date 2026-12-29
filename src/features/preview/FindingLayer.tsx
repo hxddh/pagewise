@@ -3,9 +3,9 @@ import { useI18n } from "../../i18n";
 import { getHoveredHighlight, subscribeHoveredHighlight } from "../../lib/hover-highlight";
 import { getPageGeometry } from "../../lib/pdf";
 import { findingsOnPage, isSuperseded, getFindings, type Finding } from "../../lib/finding-store";
+import { plainWords } from "../../lib/plain-formula";
 import { placeFinding, type FindingAnchor } from "../../lib/finding-anchors";
-import { unionRect } from "../../lib/quote-locate";
-import { pdfRectToBox, quoteBoxes, type HighlightBox } from "./search-highlight";
+import { quoteBoxes, type HighlightBox } from "./search-highlight";
 import { activeTextLayer } from "./text-layer";
 
 interface FindingLayerProps {
@@ -21,14 +21,9 @@ interface FindingLayerProps {
 interface PlacedFinding {
   finding: Finding;
   boxes: HighlightBox[];
-  /** Where the margin note sits: the top of the passage, as a page fraction. */
-  noteTop: number;
   /** The words are here, but the claim states a number they do not (15.0). */
   doubted: boolean;
 }
-
-/** Most notes drawn in one page's margin. Beyond this they stack illegibly. */
-const MAX_MARGIN_NOTES = 12;
 
 /**
  * What the assistant worked out, drawn beside the text it came from.
@@ -52,7 +47,7 @@ const MAX_MARGIN_NOTES = 12;
  * `--annotation` was added under, applied to the one remaining author.
  *
  * `page_text_items` reports bottom-left origin, so these go through
- * `pdfRectToBox`. The reader's own marks are top-left and need
+ * `quoteBoxes`. The reader's own marks are top-left and need
  * `topLeftRectToBox`; the two have the same signature and 9.2.3 is what
  * confusing them cost.
  */
@@ -89,17 +84,9 @@ export function FindingLayer({ path, page, revision, selectedId, textLayerActive
           // Located on one of the finding's pages — but not necessarily this
           // one, when a claim cites several. Only the page carrying the words
           // draws them.
-          if (anchor.page === page) {
-            const boxes = quoteBoxes(anchor.rects, geometry, activeTextLayer(page));
-            const bounds = pdfRectToBox(anchor.bounds, geometry);
-            out.push({ finding, boxes, noteTop: bounds.top, doubted: placement.status === "mismatch" });
-          } else if (anchor.secondPage?.page === page && anchor.secondPage.rects.length > 0) {
-            const secondBounds = unionRect(anchor.secondPage.rects);
-            if (secondBounds) {
-              const boxes = quoteBoxes(anchor.secondPage.rects, geometry, activeTextLayer(page));
-              const bounds = pdfRectToBox(secondBounds, geometry);
-              out.push({ finding, boxes, noteTop: bounds.top, doubted: placement.status === "mismatch" });
-            }
+          const rects = anchor.page === page ? anchor.rects : anchor.secondPage?.page === page ? anchor.secondPage.rects : [];
+          if (rects.length > 0) {
+            out.push({ finding, boxes: quoteBoxes(rects, geometry, activeTextLayer(page)), doubted: placement.status === "mismatch" });
           }
         }
         if (!cancelled) setPlaced(out);
@@ -125,8 +112,8 @@ export function FindingLayer({ path, page, revision, selectedId, textLayerActive
             key={`${finding.id}-${i}`}
             type="button"
             className={`pdf-finding${doubted ? " pdf-finding-doubted" : ""}${finding.id === selectedId ? " pdf-finding-selected" : ""}${finding.id === hoveredFindingId ? " pdf-finding-hovered" : ""}`}
-            title={finding.claim}
-            aria-label={t("record.onPage", { claim: finding.claim })}
+            title={plainWords(finding.claim)}
+            aria-label={t("record.onPage", { claim: plainWords(finding.claim) })}
             style={{
               left: `${box.left * 100}%`,
               top: `${box.top * 100}%`,
@@ -140,17 +127,6 @@ export function FindingLayer({ path, page, revision, selectedId, textLayerActive
           />
         )),
       )}
-      <div className="pdf-finding-margin" aria-hidden>
-        {placed.slice(0, MAX_MARGIN_NOTES).map(({ finding, noteTop }) => (
-          <span
-            key={finding.id}
-            className={`pdf-finding-tab${
-              finding.id === selectedId ? " pdf-finding-tab-selected" : ""
-            }${finding.id === hoveredFindingId ? " pdf-finding-tab-hovered" : ""}`}
-            style={{ top: `${noteTop * 100}%` }}
-          />
-        ))}
-      </div>
     </div>
   );
 }

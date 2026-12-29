@@ -48,6 +48,7 @@ import { useRevealedCitation, useSearchHit } from "./useSearchHit";
 import { CitationHighlight, type RevealedCitation } from "./CitationHighlight";
 import { pdfRectToBox, quoteBoxes, topLeftRectToBox, type HighlightBox } from "./search-highlight";
 import { sidebarTabState } from "./sidebar-tabs";
+import { observeSettled } from "../../lib/pane-slide";
 import { SIDEBAR_PANEL_IDS } from "../../lib/panel-ids";
 import { addMark, getMarks, putMarkBack, type NewMark } from "../../lib/mark-store";
 import { getFindings } from "../../lib/finding-store";
@@ -63,6 +64,7 @@ import { PreviewToolbar } from "../../components/PreviewToolbar";
 import { ThumbnailSidebar } from "../../components/ThumbnailSidebar";
 import { OutlineSidebar } from "../../components/OutlineSidebar";
 import { SidebarEdge } from "../../components/SidebarEdge";
+import { SlidePane } from "../../components/SlidePane";
 import { OutlineCatalog } from "../../components/OutlineCatalog";
 import { overridesByAnchorPage } from "../../document/knowledge-graph";
 import { useKnowledgeGraph } from "../../hooks/useKnowledgeGraph";
@@ -249,31 +251,37 @@ function PreviewPaneInner({
   const targetNonceRef = useRef(0);
   const scrollerRef = useRef<HTMLDivElement | null>(null);
 
-  const toggleThumbs = useCallback(() => setThumbsVisible((v) => !v), []);
   // Too narrow for the strip and a page side by side (52.0): it lies over the page while the reader
   // picks from it, and goes with the pick, instead of leaving the page a third of the window.
-  const [narrow, setNarrow] = useState(false);
+  const narrowRef = useRef(false);
+  const [narrow, setNarrow] = useState(false); // as it was opened: one that must go leaves from where it stands (58.0)
+  const showThumbs = useCallback((show: boolean | ((shown: boolean) => boolean)) => {
+    setNarrow(narrowRef.current);
+    setThumbsVisible(show);
+  }, []);
+  const toggleThumbs = useCallback(() => showThumbs((v) => !v), [showThumbs]);
   useEffect(() => {
     const panel = panelRef.current;
     if (!panel || typeof ResizeObserver === "undefined") return;
-    const ro = new ResizeObserver(() => setNarrow(panel.clientWidth > 0 && panel.clientWidth < NARROW_PANE));
-    ro.observe(panel);
-    return () => ro.disconnect();
+    return observeSettled(panel, () => {
+      const now = panel.clientWidth > 0 && panel.clientWidth < NARROW_PANE;
+      if (now === narrowRef.current) return;
+      narrowRef.current = now;
+      if (now) setThumbsVisible(false);
+      else setNarrow(false);
+    });
   }, []);
-  useEffect(() => {
-    if (narrow) setThumbsVisible(false);
-  }, [narrow]);
   const closeOverlaidThumbs = () => {
-    if (narrow) setThumbsVisible(false);
+    if (narrowRef.current) setThumbsVisible(false);
   };
   // The assistant opens the sidebar on a tab the way the toolbar does (45.0).
   useEffect(() => {
     registerSidebarAction((tab) => {
       setSidebarTab(tab);
-      setThumbsVisible(true);
+      showThumbs(true);
     });
     return () => registerSidebarAction(null);
-  }, []);
+  }, [showThumbs]);
   const toggleRegion = useCallback(() => setRegionMode((v) => !v), []);
   const handleRestorePlace = useCallback((place: { page: number; topFraction: number }) => {
     targetNonceRef.current += 1;
@@ -523,12 +531,13 @@ function PreviewPaneInner({
   // rather than over the whole window.
   const panelRef = useRef<HTMLDivElement | null>(null);
   useReadingPlace(panelRef, page, onReadTo);
+  const bindViewer = viewer.bindScroller; // alone: `viewer` is new with every render, and the scroller was let go and bound again
   const bindScroller = useCallback(
     (node: HTMLDivElement | null) => {
       scrollerRef.current = node;
-      viewer.bindScroller(node);
+      bindViewer(node);
     },
-    [viewer],
+    [bindViewer],
   );
   const [askSel, clearAskSel] = useAskSelection(scrollerRef);
   const { isWhole, copyWhole } = useWholeDocument(scrollerRef, doc.path, (count) => showToast(t("agent.unscannedPages", { count })));
@@ -630,7 +639,7 @@ function PreviewPaneInner({
   // gutter, so there N has nothing to open. (v32 opened the card on every Mark.)
   const lastMarkRef = useRef<string | null>(null);
   const createSelectionMarks = useCallback(
-    (chosen: AskSelection | null = askSel) => {
+    (chosen: AskSelection | null = askSel, withNote = false) => {
       if (!chosen) return;
       const target = wholeWords(chosen, window.getSelection());
       const slices =
@@ -658,8 +667,8 @@ function PreviewPaneInner({
           }
           // A lost mark was open: these are its words here, and it keeps its note and colour (56.0).
           if (lost && putMarkBack(doc.path, lost, inputs)) {
-            onSelectMark?.(null);
-            if (doc.kind === "pdf") lastMarkRef.current = lost;
+            onSelectMark?.(withNote ? lost : null);
+            if (doc.kind === "pdf" && !withNote) lastMarkRef.current = lost;
             return;
           }
           for (const input of inputs) {
@@ -670,7 +679,8 @@ function PreviewPaneInner({
             }
             if (!firstCreatedId) firstCreatedId = mark.id;
           }
-          if (doc.kind === "pdf" && firstCreatedId) lastMarkRef.current = firstCreatedId;
+          if (withNote && firstCreatedId) onSelectMark?.(firstCreatedId);
+          else if (doc.kind === "pdf" && firstCreatedId) lastMarkRef.current = firstCreatedId;
         } catch {
           // Nothing to place the mark against; leaving the page unmarked is
           // better than marking it in the wrong spot.
@@ -695,7 +705,8 @@ function PreviewPaneInner({
     [doc.path, doc.stamp, lostMarkId, onSelectMark, showToast, t],
   );
 
-  // N, right after Mark: open the note of the mark just made. A new selection forgets it.
+  // N, right after Mark: open the note of the mark just made. A new selection forgets it, and N keeps that one
+  // and opens its note (58.0).
   useEffect(() => {
     if (askSel) lastMarkRef.current = null;
   }, [askSel]);
@@ -703,6 +714,11 @@ function PreviewPaneInner({
     const onKey = (e: KeyboardEvent) => {
       if (e.defaultPrevented || e.metaKey || e.ctrlKey || e.altKey || e.key.toLowerCase() !== "n") return;
       if (isTypingTarget(e.target) || isOverlayOpen()) return;
+      if (askSel && doc.kind === "pdf") {
+        e.preventDefault();
+        createSelectionMarks(askSel, true);
+        return;
+      }
       const mark = getMarks(doc.path).find((m) => m.id === lastMarkRef.current);
       if (!mark) return;
       lastMarkRef.current = null;
@@ -713,7 +729,7 @@ function PreviewPaneInner({
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [doc.path, page, jumpWithHistory, onSelectMark]);
+  }, [askSel, createSelectionMarks, doc.kind, doc.path, page, jumpWithHistory, onSelectMark]);
 
   // `adopt`: the ask box took the caret with words selected (55.0). They go over the question at once, as the
   // reader may already be typing, and the caret is left where it is.
@@ -1346,8 +1362,8 @@ function PreviewPaneInner({
           tabs used to unmount the other one, so coming back to Pages lost its
           scroll position and painted every visible thumbnail again. A hidden
           <Activity> keeps the tree and its state, and pauses its effects. */}
-      {thumbsVisible && doc.kind === "pdf" && (
-        <>
+      {doc.kind === "pdf" && (
+        <SlidePane open={thumbsVisible} className="side-pane">
           {hasContents && (
             <Activity mode={showOutline ? "visible" : "hidden"}>
               <OutlineSidebar
@@ -1395,9 +1411,9 @@ function PreviewPaneInner({
               }}
             />
           </Activity>
-          <SidebarEdge panelRef={panelRef} />
-        </>
+        </SlidePane>
       )}
+      {doc.kind === "pdf" && <SidebarEdge panelRef={panelRef} shown={thumbsVisible} />}
 
       <div className="preview-main">
         {toolbar}

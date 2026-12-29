@@ -7,6 +7,9 @@ body
 # 02-shell-layout.css
 .app
 .chat-column
+.chat-column > *, .side-pane > *
+.chat-column[data-closed], .preview-with-thumbs > .side-pane[data-closed]
+[data-closed]:not([data-sliding])
 .resize-handle
 .resize-handle::before
 .resize-handle:hover
@@ -105,6 +108,7 @@ td > .cite:first-child::before
 .cite-popover
 .cite-popover-body
 .cite-popover-body p
+.cite-popover-body > :last-child
 .cite-popover-verdict
 .cite-popover-quote
 .cite-hover-card
@@ -151,8 +155,6 @@ td > .cite:first-child::before
 .record-why
 .record-evidence
 .record-locate
-.record-locate-found
-.record-locate-found:hover
 .record-level
 .record-locate-said
 .record-locate-said > svg
@@ -164,13 +166,15 @@ td > .cite:first-child::before
 .record-body > :first-child
 .record-body > :last-child
 .record-body table
-.record-edit
-.record-edit + .record-strike
 .record-edit-actions
-.record-strike
+.record-entry-claim
+.record-entry-claim > :first-child
+.record-entry-claim > .ui-btn
 .record-entry-inactive
 .record-entry-inactive .record-claim
 .record-pages
+.record-pages .ui-btn
+.record-pages .record-byline
 .record-empty
 .record-empty-hint
 .record-marks
@@ -225,9 +229,9 @@ td > .cite:first-child::before
 .file-menu-name
 .preview-filename-btn > svg
 .preview-toolbar-center
+.side-pane
+.preview-with-thumbs[data-narrow] > .side-pane
 .thumb-sidebar
-.preview-with-thumbs[data-narrow] > .thumb-sidebar
-.preview-with-thumbs > .resize-handle
 .preview-with-thumbs[data-narrow] > .resize-handle
 .thumb-sidebar-header
 .thumb-list
@@ -250,7 +254,6 @@ td > .cite:first-child::before
 .hit-snippet
 .doc-search-input::-webkit-search-cancel-button
 .hit-term
-:root[data-theme="dark"] .hit-term
 # 08-recents-toasts.css
 .loading-overlay
 .loading-card
@@ -312,7 +315,7 @@ td > .cite:first-child::before
 .outline-catalog-summary:hover
 .outline-summary
 # 11-pdf-layers.css
-.search-highlight-layer, .citation-highlight-layer, .pdf-asked-highlight-layer, .pdf-link-layer, .pdf-mark-layer, .pdf-annotation-layer, .pdf-finding-layer, .pdf-finding-margin
+.search-highlight-layer, .citation-highlight-layer, .pdf-asked-highlight-layer, .pdf-link-layer, .pdf-mark-layer, .pdf-annotation-layer, .pdf-finding-layer
 .search-highlight
 .search-highlight-focus
 :root[data-page="dim"] .search-highlight
@@ -344,8 +347,8 @@ td > .cite:first-child::before
 .pdf-mark-region:hover, .pdf-mark-region:focus-visible, .pdf-mark-region.pdf-mark-selected, .pdf-mark-region.pdf-mark-hovered
 :root[data-theme="dark"] .pdf-mark-text
 :root[data-page="dim"] .pdf-mark-text
+:root[data-page="dim"] .pdf-mark
 :root[data-page="dim"] .pdf-mark-region
-:root[data-page="dim"] .pdf-mark-text:hover, :root[data-page="dim"] .pdf-mark-text:focus-visible, :root[data-page="dim"] .pdf-mark-text.pdf-mark-selected, :root[data-page="dim"] .pdf-mark-text.pdf-mark-hovered
 .mark-stale-note
 .pdf-region-layer
 .preview-panel[data-alt-ready="true"] .pdf-page-slot, .preview-panel[data-alt-ready="true"] .pdf-text-layer span, .preview-panel[data-alt-ready="true"] .pdf-link, .preview-panel[data-alt-ready="true"] .pdf-mark
@@ -365,18 +368,13 @@ td > .cite:first-child::before
 .pdf-finding-doubted::after
 .pdf-finding-selected, .pdf-finding-hovered
 .pdf-finding-selected::after, .pdf-finding-hovered::after
-.pdf-finding-tab
-.pdf-finding-tab-selected, .pdf-finding-tab-hovered
-.pdf-mark-text.pdf-mark-color-red
-.pdf-mark-text.pdf-mark-color-blue
-.pdf-mark-text.pdf-mark-color-green
-.pdf-mark-region.pdf-mark-color-red
-.pdf-mark-region.pdf-mark-color-blue
-.pdf-mark-region.pdf-mark-color-green
-.pdf-mark-text.pdf-mark-assistant
+.pdf-mark-color-red
+.pdf-mark-color-blue
+.pdf-mark-color-green
+.pdf-mark-assistant
+.pdf-mark-text.pdf-mark-assistant:not(.pdf-mark-noted)
 .pdf-mark-region.pdf-mark-assistant
 .pdf-mark-unplaced
-.pdf-mark-unplaced.pdf-mark-assistant
 .pdf-mark-unplaced:is(:hover, :focus-visible, .pdf-mark-selected, .pdf-mark-hovered)
 .gutter-unplaced, .record-mark-unplaced
 .gutter-mark-colors
@@ -438,7 +436,7 @@ td > .cite:first-child::before
 .welcome-recent-name
 .welcome-recent-meta
 :root[data-material="on"], :root[data-material="on"] body, :root[data-material="on"] .app
-:root[data-material="on"] .chat-column:not(.chat-column-over), :root[data-material="on"] .preview-with-thumbs:not([data-narrow]) > .thumb-sidebar, :root[data-material="on"] .preview-toolbar
+:root[data-material="on"] .chat-column:not(.chat-column-over), :root[data-material="on"] .preview-with-thumbs:not([data-narrow]) > .side-pane, :root[data-material="on"] .preview-toolbar
 # 13-chat-late.css
 .empty-state-minimal
 .empty-examples
@@ -460,9 +458,7 @@ td > .cite:first-child::before
 @keyframes typing-bounce
   0%, 80%, 100%
   40%
-.chat-column-hidden
 .chat-column-over
-.chat-column-dragging
 .file-error-banner
 .confirm-bar
 .confirm-bar-actions
@@ -479,9 +475,6 @@ td > .cite:first-child::before
   .message .message-edit-trigger
 .message-action-labelled
 .panel-tab-count
-.cite-diff-block
-.cite-diff-label
-.cite-diff-text
 .verify-strip
 .verify-strip-card
 .verify-strip-nav

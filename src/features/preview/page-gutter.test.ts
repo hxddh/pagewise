@@ -43,7 +43,7 @@ vi.mock("../../lib/finding-store", () => ({
   isSuperseded: (all: readonly Finding[], id: string) => all.some((f) => f.supersedes === id),
 }));
 
-const { cardLines, gutterEntries, columnEntries, columnTops, cardExcerpt, MAX_MARGIN_ENTRIES, COLUMN_MIN_STEP, MAX_CARD_EXCERPT } =
+const { cardLines, gutterEntries, columnEntries, columnTops, cardExcerpt, dotPlaces, DOT_SIZE, MAX_MARGIN_ENTRIES, COLUMN_MIN_STEP, MAX_CARD_EXCERPT } =
   await import("./page-gutter");
 
 describe("gutterEntries", () => {
@@ -255,5 +255,25 @@ describe("cardExcerpt", () => {
   it("cuts a passage with no spaces at the cap rather than hanging", () => {
     const text = "x".repeat(MAX_CARD_EXCERPT + 10);
     expect(cardExcerpt(text)).toBe(`${"x".repeat(MAX_CARD_EXCERPT)}…`);
+  });
+});
+
+describe("dotPlaces (58.0)", () => {
+  it("is level with each line, in the order of the lines", () => {
+    expect(dotPlaces([0.5, 0.1, undefined], 1000)).toEqual([{ at: 10, of: [2] }, { at: 100, of: [1] }, { at: 500, of: [0] }]);
+  });
+
+  it("shares a place where two buttons would lie over each other, and never pushes one off its line", () => {
+    const middles = Array.from({ length: 12 }, (_, i) => 0.3 + i * 0.008);
+    const places = dotPlaces(middles, 1000);
+    expect(places.flatMap((p) => p.of)).toHaveLength(12);
+    places.forEach((p, k) => {
+      if (k > 0) expect(p.at - places[k - 1]!.at).toBeGreaterThanOrEqual(DOT_SIZE);
+      for (const i of p.of) expect(Math.abs(middles[i]! * 1000 - p.at)).toBeLessThan(DOT_SIZE);
+    });
+  });
+
+  it("stays on the page", () => {
+    expect(dotPlaces([0, 1], 500).map((p) => p.at)).toEqual([10, 490]);
   });
 });

@@ -383,7 +383,7 @@
 }
 
 :root[data-material="on"] .chat-column:not(.chat-column-over),
-:root[data-material="on"] .preview-with-thumbs:not([data-narrow]) > .thumb-sidebar,
+:root[data-material="on"] .preview-with-thumbs:not([data-narrow]) > .side-pane,
 :root[data-material="on"] .preview-toolbar {
   background: color-mix(in srgb, var(--bg-surface) 72%, transparent);
 }

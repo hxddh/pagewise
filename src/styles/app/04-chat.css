@@ -578,13 +578,18 @@ td > .cite:first-child::before {
 }
 
 .cite-popover-body {
-  padding: var(--space-md) var(--space-lg);
+  /* Its left edge is that of the rows under it. */
+  padding: var(--space-md);
   font-size: var(--text-base);
   color: var(--text-secondary);
 }
 
 .cite-popover-body p {
   margin: 0 0 var(--space-xs);
+}
+
+.cite-popover-body > :last-child {
+  margin-bottom: 0;
 }
 
 .cite-popover-verdict {
@@ -916,20 +921,6 @@ td > .cite:first-child::before {
   text-align: left;
 }
 
-.record-locate-found {
-  color: var(--text-muted);
-  cursor: default;
-  text-decoration: none;
-}
-
-.record-locate-found:hover {
-  color: var(--finding);
-  /* It is a link-shaped control (variant="link") but not a link: the shared
-     variant underlines on hover, and this line is a status, not a sentence
-     reference. */
-  text-decoration: none;
-}
-
 .record-level {
   font-weight: 600;
 }
@@ -990,22 +981,24 @@ td > .cite:first-child::before {
   overflow-x: auto;
 }
 
-.record-edit {
-  margin-left: auto;
-  flex-shrink: 0;
-}
-
-.record-edit + .record-strike {
-  margin-left: 0;
-}
-
 .record-edit-actions {
   display: flex;
   gap: var(--space-sm);
 }
 
-.record-strike {
-  margin-left: auto;
+/* The claim, and what can be done with it at its right, level with its first line. */
+.record-entry-claim {
+  align-items: flex-start;
+  gap: 0;
+}
+
+.record-entry-claim > :first-child {
+  flex: 1;
+  min-width: 0;
+  margin-right: var(--space-sm);
+}
+
+.record-entry-claim > .ui-btn {
   flex-shrink: 0;
 }
 
@@ -1026,7 +1019,16 @@ td > .cite:first-child::before {
 .record-pages {
   display: flex;
   flex-wrap: wrap;
-  gap: var(--space-xs);
+  align-items: center;
+  gap: 0 var(--space-xs);
+}
+
+.record-pages .ui-btn {
+  font-weight: 400;
+}
+
+.record-pages .record-byline {
+  margin-right: var(--space-sm);
 }
 
 .record-empty {

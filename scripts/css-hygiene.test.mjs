@@ -219,8 +219,8 @@ describe("CSS hygiene", () => {
   it("gives the reading surface its four movements, and stops them all for reduced motion", () => {
     // 19.0's package 3 names four movements: the panel opening and closing, an
     // answer being inserted, a list adding or removing a row, and the page
-    // margin appearing. Two are stylesheet movements and are asserted here.
-    // The other two run in JavaScript — motion for the record list, a FLIP in
+    // margin appearing. The last is a stylesheet movement and is asserted here.
+    // The others run in JavaScript — motion for the record list, a FLIP in
     // `useFlipRows` for the transcript — where a stylesheet cannot reach them,
     // and they are asserted where they run:
     // `RecordPanel.motion.test.tsx`, `RecordPanel.reduced-motion.test.tsx` and
@@ -228,12 +228,9 @@ describe("CSS hygiene", () => {
     const read = (rel) =>
       readFileSync(join(ROOT, "src/styles", rel), "utf8").replace(/\/\*[\s\S]*?\*\//g, "");
 
-    // The panel's width was a movement before 19.0 and stays one: both states
-    // are lengths, so the browser interpolates them, and the dragging case
-    // stands it down separately.
-    expect(read("app/02-shell-layout.css")).toMatch(
-      /\.chat-column\s*\{[^}]*transition:\s*width var\(--transition\)/s,
-    );
+    // The panel and the sidebar slide from script since 58.0, because the page beside them is fitted once and
+    // glides with them: `pane-slide.test.ts` holds that, reduced motion included. No second transition here.
+    expect(read("app/02-shell-layout.css")).not.toMatch(/\.chat-column\s*\{[^}]*transition:/s);
 
     // The margin arriving: 150ms and a 2px shift, from the page outward.
     const preview = read("preview.css");
@@ -378,7 +375,7 @@ describe("CSS hygiene", () => {
 
   it("keeps red text and a matched word readable on the grounds they stand on (55.0)", () => {
     // Both were measured under 4.5:1 in the dark theme: red on a raised surface under the
-    // pointer, and the row chosen in the search under its yellow.
+    // pointer, and the row chosen in the search under what lights the word (the page's blue since 58.0).
     const tokens = readFileSync(join(ROOT, "src/styles/tokens.css"), "utf8");
     const chrome = readFileSync(join(ROOT, "src/styles/app/07-preview-chrome.css"), "utf8");
     const hex = (v) => [1, 3, 5].map((i) => parseInt(v.slice(i, i + 2), 16));
@@ -388,8 +385,8 @@ describe("CSS hygiene", () => {
       return 0.2126 * r + 0.7152 * g + 0.0722 * b;
     };
     const ratio = (a, b) => (Math.max(luminance(a), luminance(b)) + 0.05) / (Math.min(luminance(a), luminance(b)) + 0.05);
-    const mix = (selector) => Number(new RegExp(`(?:^|\\n)${selector.replace(/[.[\]]/g, "\\$&")} \\{[^}]*--mark-highlight\\) (\\d+)%`).exec(chrome)?.[1]) / 100;
-    for (const [selector, hit] of [[":root", ':root[data-theme="dark"] .hit-term'], ['[data-theme="light"]', ".hit-term"]]) {
+    const mix = (selector) => Number(new RegExp(`(?:^|\\n)${selector.replace(/[.[\]]/g, "\\$&")} \\{[^}]*--accent\\) (\\d+)%`).exec(chrome)?.[1]) / 100;
+    for (const [selector, hit] of [[":root", ".hit-term"], ['[data-theme="light"]', ".hit-term"]]) {
       const start = tokens.indexOf(`${selector} {`);
       const body = tokens.slice(start, tokens.indexOf("\n}", start));
       const token = (name) => new RegExp(`${name}:\\s*([^;]+);`).exec(body)?.[1];
@@ -397,7 +394,7 @@ describe("CSS hygiene", () => {
       const raised = hex(token("--bg-elevated"));
       const ground = (name) => over(wash(name).slice(0, 3), wash(name)[3], raised);
       expect(ratio(hex(token("--danger")), ground("--bg-hover")), `${selector} --danger`).toBeGreaterThanOrEqual(4.5);
-      expect(ratio(hex(token("--text")), over(hex("#ffd54a"), mix(hit), ground("--bg-selected"))), hit).toBeGreaterThanOrEqual(4.5);
+      expect(ratio(hex(token("--text")), over(hex(token("--accent")), mix(hit), ground("--bg-selected"))), hit).toBeGreaterThanOrEqual(4.5);
     }
   });
 
@@ -482,10 +479,10 @@ describe("CSS hygiene", () => {
     // Held as a width rather than a computed layout because jsdom has no layout
     // engine and the geometry was measured with the harness.
     const css = readFileSync(join(ROOT, "src/styles/app/07-preview-chrome.css"), "utf8");
-    const width = /\.thumb-sidebar\s*\{[^}]*?width:\s*(\d+)px/s.exec(
+    const width = /\.side-pane\s*\{[^}]*?width:\s*(\d+)px/s.exec(
       css.replace(/\/\*[\s\S]*?\*\//g, ""),
     );
-    expect(width, ".thumb-sidebar width not found").toBeTruthy();
+    expect(width, ".side-pane width not found").toBeTruthy();
     expect(
       Number(width[1]),
       "three tab labels plus padding need more than this; at 128px the last one was cut off",
@@ -530,8 +527,8 @@ describe("CSS hygiene", () => {
       tsx,
       "renderThumbnail must be given THUMB_IMAGE_WIDTH, not a literal",
     ).toMatch(/renderThumbnail\([^)]*THUMB_IMAGE_WIDTH/);
-    const sidebar = Number(/\.thumb-sidebar\s*\{[^}]*?width:\s*(\d+)px/s.exec(css)?.[1]);
-    expect(Number.isFinite(sidebar), ".thumb-sidebar width not found").toBe(true);
+    const sidebar = Number(/\.side-pane\s*\{[^}]*?width:\s*(\d+)px/s.exec(css)?.[1]);
+    expect(Number.isFinite(sidebar), ".side-pane width not found").toBe(true);
     // Sidebar less the list's padding, the button's padding and its border —
     // and a couple of px for the scrollbar any real document brings.
     expect(
@@ -771,7 +768,6 @@ describe("CSS hygiene", () => {
     const ALLOWED_ELSEWHERE = [
       /pdf-mark-selected/,
       /pdf-finding-selected/,
-      /pdf-finding-tab-selected/,
       /provider-cell\.in-use/,
       /pdf-text-layer-active/,
     ];
@@ -903,4 +899,15 @@ describe("CSS hygiene", () => {
       expect([...composed]).toContain("cite");
     });
   });
+
+  it("draws all of a mark in its own ink, a dimmed page included (58.0)", () => {
+    const css = readFileSync(join(ROOT, "src/styles/app/11-pdf-layers.css"), "utf8").replace(/\/\*[\s\S]*?\*\//g, "");
+    const rules = [...css.matchAll(/([^{}]+)\{([^{}]*)\}/g)].map(([, sel, body]) => ({ sel: sel.trim(), body }));
+    const noted = rules.filter((r) => /pdf-mark-noted$/.test(r.sel));
+    expect(noted).toHaveLength(2);
+    for (const r of noted) expect(r.body).toContain("var(--mark-deep)");
+    // A colour of its own in here would paint the red, blue and green marks yellow: it is the stronger selector.
+    for (const r of rules.filter((r) => /data-page.*pdf-mark/.test(r.sel))) expect(r.body, r.sel).not.toMatch(/background|--mark-highlight/);
+  });
+
 });

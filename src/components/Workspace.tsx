@@ -8,6 +8,7 @@ import {
   useState,
   useSyncExternalStore,
   type ComponentProps,
+  type CSSProperties,
   type Dispatch,
   type SetStateAction,
 } from "react";
@@ -19,6 +20,7 @@ import { focusReader } from "../lib/preview-actions";
 import { useMarginCard } from "../hooks/useMarginCard";
 import { useOverlaidPanel } from "../hooks/useOverlaidPanel";
 import { ResizeHandle } from "./ResizeHandle";
+import { SlidePane } from "./SlidePane";
 import { pendingIndexPages } from "../document/index-queue";
 import { activeFindings, subscribeFindings } from "../lib/finding-store";
 import { getMarks, subscribeMarks } from "../lib/mark-store";
@@ -235,21 +237,6 @@ export function Workspace({
   // Pages with no usable text yet — i.e. what a whole-document scan would send
   // to the vision model, and therefore bill for.
   const unscannedPages = unscannedAsOf(doc.path, doc.pages);
-
-  // True while the reader is dragging the divider: the width transition is
-  // for opening and closing, and interpolating every pointer move would make
-  // the divider trail the pointer.
-  const [panelDragging, setPanelDragging] = useState(false);
-  useEffect(() => {
-    if (!panelDragging) return;
-    const end = () => setPanelDragging(false);
-    window.addEventListener("pointerup", end);
-    window.addEventListener("pointercancel", end);
-    return () => {
-      window.removeEventListener("pointerup", end);
-      window.removeEventListener("pointercancel", end);
-    };
-  }, [panelDragging]);
 
   // The one search's conversation half (⌘F): what to search, and how to bring
   // a hit in front of the reader.
@@ -507,10 +494,7 @@ export function Workspace({
 
             {assistantOpen && !overlaid && (
               <ResizeHandle
-                onPointerDown={(e) => {
-                  setPanelDragging(true);
-                  s.assistant.shell.resize.onPointerDown(e);
-                }}
+                onPointerDown={s.assistant.shell.resize.onPointerDown}
                 onNudge={s.assistant.shell.resize.nudgeWidth}
                 onReset={s.assistant.shell.resize.resetWidth}
                 value={s.assistant.shell.resize.width}
@@ -518,12 +502,10 @@ export function Workspace({
                 max={s.assistant.shell.resize.max}
               />
             )}
-            <div
-              className={`chat-column ${assistantOpen ? "" : "chat-column-hidden"}${
-                panelDragging ? " chat-column-dragging" : ""
-              }${overlaid ? " chat-column-over" : ""}`}
-              style={assistantOpen ? { width: s.assistant.shell.resize.width } : undefined}
-              aria-hidden={!assistantOpen}
+            <SlidePane
+              open={assistantOpen}
+              className={`chat-column${overlaid ? " chat-column-over" : ""}`}
+              style={{ "--chat-width": `${s.assistant.shell.resize.width}px` } as CSSProperties}
               onClickCapture={(e) => {
                 const row = (e.target as Element).closest<HTMLElement>("[data-message-id]");
                 if (row) pressedAnswerRef.current = row.dataset.messageId ?? null;
@@ -532,8 +514,8 @@ export function Workspace({
               <Suspense fallback={<PanelFallback />}>
                 {/* Mounted only while the column shows (v34): closed, the margin asks through
                     the session's own send, and a hidden panel no longer re-renders per token. */}
-                {assistantOpen && !pageShown && <PanelFallback />}
-                {assistantOpen && pageShown && (
+                {!pageShown && <PanelFallback />}
+                {pageShown && (
                   <ChatPanel
                     ref={bindChatRef}
                     doc={doc}
@@ -558,7 +540,7 @@ export function Workspace({
                   />
                 )}
               </Suspense>
-            </div>
+            </SlidePane>
           </div>
         </div>
       </SearchScopeProvider>

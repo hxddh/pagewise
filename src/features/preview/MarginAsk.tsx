@@ -1,3 +1,4 @@
+import { observeSettled } from "../../lib/pane-slide";
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import type { UIMessage } from "ai";
 import { ArrowUp, MessageCircle, X } from "lucide-react";
@@ -54,6 +55,9 @@ interface MarginAskProps {
   onTakesMargin?: (takes: boolean) => void;
 }
 
+/** The last request for the keys that was met: the box comes back with the panel closed, and must not open for an old one. */
+let focused = 0;
+
 export function MarginAsk({ ask, path, totalPages, onJump, onOpenAiSettings, onRevealMessage, onTakesMargin }: MarginAskProps) {
   const { t } = useI18n();
   const inputRef = useRef<HTMLTextAreaElement | null>(null);
@@ -90,8 +94,11 @@ export function MarginAsk({ ask, path, totalPages, onJump, onOpenAiSettings, onR
   }, [rest]);
 
   useEffect(() => {
-    if (ask.focusNonce === 0) return;
-    const id = requestAnimationFrame(() => inputRef.current?.focus());
+    if (ask.focusNonce === 0 || ask.focusNonce === focused) return;
+    const id = requestAnimationFrame(() => {
+      focused = ask.focusNonce;
+      inputRef.current?.focus();
+    });
     return () => cancelAnimationFrame(id);
   }, [ask.focusNonce]);
 
@@ -103,17 +110,15 @@ export function MarginAsk({ ask, path, totalPages, onJump, onOpenAiSettings, onR
     const scroller = stackRef.current?.closest(".preview-canvas-wrap")?.querySelector<HTMLElement>(".pdf-scroller");
     const column = scroller?.querySelector<HTMLElement>(".pdf-scroller-column");
     if (!scroller || !column) return;
-    const measure = () =>
-      setRoom((was) => {
-        const now = besidePage(scroller.clientWidth, parseFloat(column.style.minWidth) || 0);
-        return JSON.stringify(now) === JSON.stringify(was) ? was : now;
-      });
+    const measure = () => {
+      // Read now, not when React asks: a sliding pane has its final width only here.
+      const now = besidePage(scroller.clientWidth, parseFloat(column.style.minWidth) || 0);
+      setRoom((was) => (JSON.stringify(now) === JSON.stringify(was) ? was : now));
+    };
     measure();
     if (typeof ResizeObserver === "undefined") return;
-    const ro = new ResizeObserver(measure);
-    ro.observe(scroller);
-    ro.observe(column); // its height is the zoom's
-    return () => ro.disconnect();
+    const stops = [scroller, column].map((node) => observeSettled(node, measure)); // the column's height is the zoom's
+    return () => stops.forEach((stop) => stop());
   }, [path]);
   const beside = card ? room.beside : null;
   const takesMargin = !!beside && !beside.notes;

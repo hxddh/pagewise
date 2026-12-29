@@ -434,27 +434,22 @@ function MessageContentInner({
   const stepOfPart = stepIndexOfParts(parts);
   const stepsOf = (group: ReadonlyArray<{ index: number }>) => [...new Set(group.map(({ index }) => stepOfPart[index]!))];
   /*
-   * Provenance under the answer, once there is an answer (17.0).
+   * Provenance gives way to the answer (17.0, 58.0).
    *
-   * While a run is going the steps belong at the top: they are the only thing
-   * to look at until text arrives, and the live progress strip lives there
-   * anyway. Once the answer is written they are provenance — "what it read" —
-   * and a transcript that opens every turn with a tool line buries the answer
-   * under its own receipts. Applied to settled messages only, so nothing moves
-   * while text is still streaming in; the scroll container's `overflow-anchor`
-   * holds the reader's place through the one reflow at the end of a run.
+   * While a run is going the steps, and what it thinks, are the only thing to look at; the answer's first words
+   * take their place. They stayed over it until the run ended and went then, and every line of the answer moved
+   * up. Settled, they are in the footer's menu, or under the answer where there is no footer.
    *
-   * Segment indices are carried through so React keys stay stable across the
-   * reorder.
+   * Segment indices are carried through so React keys stay stable across the reorder.
    */
   const indexed = segments.map((segment, index) => ({ segment, index }));
-  const orderedSegments =
-    live || !segments.some((s) => s.kind !== "tools")
-      ? indexed
-      : [
-          ...indexed.filter(({ segment }) => segment.kind !== "tools"),
-          ...indexed.filter(({ segment }) => segment.kind === "tools"),
-        ];
+  const said = segments.reduce((at, s, i) => (s.kind === "part" && hasAnswerText([s.part]) ? i : at), -1);
+  const orderedSegments = live
+    ? indexed.filter(({ segment, index }) => segment.kind !== "tools" || index > said)
+    : [
+        ...indexed.filter(({ segment }) => segment.kind !== "tools"),
+        ...indexed.filter(({ segment }) => segment.kind === "tools"),
+      ];
 
   // What the walk below has seen: an answer body, and — while the run's
   // correction streams, its `〔…〕 → …` lines are not answer text, they are
@@ -541,7 +536,7 @@ function MessageContentInner({
         if (lines.length === 0) return null;
         return (
           <p key={index} className="message-check-note">
-            <span>{lines.join(t("agent.toolsSummarySep"))}</span>
+            <span>{lines.join(" · ")}</span>
           </p>
         );
       }
@@ -559,7 +554,7 @@ function MessageContentInner({
     if (part.type === "reasoning") {
       if (!part.text?.trim()) return null;
       return (
-        <details key={index} className="reasoning-block" open={live || undefined}>
+        <details key={index} className="reasoning-block" open={(live && segmentIndex > said) || undefined}>
           <summary>{live ? t("agent.thinking") : t("agent.reasoningSummary")}</summary>
           <pre>{part.text}</pre>
         </details>

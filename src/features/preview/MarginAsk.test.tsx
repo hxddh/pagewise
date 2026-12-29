@@ -284,3 +284,18 @@ describe("a quoted passage waits for the question (53.0)", () => {
     expect(onSubmit).toHaveBeenLastCalledWith("> Title passes on payment\n\nWhen?");
   });
 });
+
+it("takes the keys once for each time it is asked to, not again when it comes back (58.0)", async () => {
+  const frame = () => new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done)));
+  const first = mount(vi.fn(), vi.fn(), { focusNonce: 7 }).view;
+  await frame();
+  expect(document.activeElement?.tagName).toBe("TEXTAREA");
+  first.unmount();
+  const second = mount(vi.fn(), vi.fn(), { focusNonce: 7 }).view;
+  await frame();
+  expect(document.activeElement).toBe(document.body);
+  second.unmount();
+  mount(vi.fn(), vi.fn(), { focusNonce: 8 });
+  await frame();
+  expect(document.activeElement?.tagName).toBe("TEXTAREA");
+});

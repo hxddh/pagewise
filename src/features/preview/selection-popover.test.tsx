@@ -111,6 +111,9 @@ describe("the selection popover: Ask and Mark (v32)", () => {
     expect(marks.add.mock.calls[0]![1]).toMatchObject({ page: 1, text: "Revenue fell" });
     await new Promise((r) => setTimeout(r, 0));
     expect(onSelectMark).not.toHaveBeenCalled();
+    // Marking let the selection go: with one, N would keep that (58.0).
+    selection.current = null;
+    view.rerender(<PreviewPane doc={PDF} page={1} onPageChange={() => {}} onAskAboutSelection={() => {}} onSelectMark={onSelectMark} />);
     act(() => {
       window.dispatchEvent(new KeyboardEvent("keydown", { key: "n" }));
     });
@@ -120,6 +123,13 @@ describe("the selection popover: Ask and Mark (v32)", () => {
       window.dispatchEvent(new KeyboardEvent("keydown", { key: "n" }));
     });
     expect(onSelectMark).toHaveBeenCalledTimes(1);
+  });
+
+  it("N on words just selected keeps them and opens the note (58.0)", async () => {
+    const { onSelectMark } = mount(PDF);
+    act(() => void window.dispatchEvent(new KeyboardEvent("keydown", { key: "n" })));
+    await waitFor(() => expect(onSelectMark).toHaveBeenCalledWith("m1"));
+    expect(marks.add).toHaveBeenCalledTimes(1);
   });
 
   it("Mark keeps the whole of a word the drag began inside (56.0)", async () => {
