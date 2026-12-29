@@ -295,8 +295,6 @@ describe("v41 regressions — WP4 json-store A -> B -> A flush safety", () => {
         version: 1,
         migrations: [],
         flushDelayMs: 5,
-        maxPerDoc: 100,
-        maxTotal: 100,
         entriesOf: (d) => d.entries,
         build: (path, entries, identity) => ({ path, identity, entries }),
         sanitize: (raw) => (Array.isArray(raw) ? raw : []),

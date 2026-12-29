@@ -1,7 +1,8 @@
 import { lazy, Suspense, useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { ToastProvider, useToast } from "./hooks/useToast";
 import { subscribeStoreProblem, subscribeStoreUnreadable, subscribeWriteHealth } from "./lib/store-health";
-import { BACKED_UP_STORES, restoreStoreFile } from "./lib/atomic-store";
+import { BACKED_UP_STORES } from "./lib/atomic-store";
+import { restoreAndReload } from "./lib/store-restore";
 import { PREFERENCES_FILE } from "./lib/preferences";
 import { useWorkbench } from "./session/useWorkbench";
 import { useI18n } from "./i18n";
@@ -163,10 +164,10 @@ function AppContent() {
             ? {
                 label: t("toast.storeRestore"),
                 onClick: () => {
-                  void restoreStoreFile(store.file).then(
-                    (restored) => (restored ? window.location.reload() : showToast(t("toast.storeRestoreNone", { file: store.file }), "error")),
-                    () => showToast(t("toast.storeRestoreNone", { file: store.file }), "error"),
-                  );
+                  void restoreAndReload(store.file).then((outcome) => {
+                    if (outcome === "none") showToast(t("toast.storeRestoreNone", { file: store.file }), "error");
+                    if (outcome === "unsaved") showToast(t("toast.closeUnsaved"), "error");
+                  });
                 },
               }
             : undefined,
@@ -175,17 +176,12 @@ function AppContent() {
     [showToast, t],
   );
 
-  // A write a store held back on purpose: the file is a later version's, or
-  // the record is full. Nothing on disk is lost; what the reader just did is
-  // not saved, and that is the sentence they need (21.0).
+  // A write a store held back on purpose: the file is a later version's.
+  // Nothing on disk is lost; what the reader just did is not saved, and that
+  // is the sentence they need (21.0).
   useEffect(
     () =>
-      subscribeStoreProblem(({ file, problem }) =>
-        showToast(
-          t(problem === "newer" ? "toast.storeNewer" : "toast.storeFull", { file }),
-          "error",
-        ),
-      ),
+      subscribeStoreProblem(({ file }) => showToast(t("toast.storeNewer", { file }), "error")),
     [showToast, t],
   );
 

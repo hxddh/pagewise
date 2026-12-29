@@ -3,21 +3,12 @@ import { __resetStoreHealthForTests, reportStoreProblem, subscribeStoreProblem }
 
 afterEach(() => __resetStoreHealthForTests());
 
-describe("store problems are said again when they happen again (22.0)", () => {
-  it("repeats a full record for a later refusal, not for a burst", () => {
-    const seen: string[] = [];
-    subscribeStoreProblem((r) => seen.push(r.problem));
-    reportStoreProblem("findings.json", "full", 1_000);
-    reportStoreProblem("findings.json", "full", 2_000);
-    reportStoreProblem("findings.json", "full", 40_000);
-    expect(seen).toEqual(["full", "full"]);
-  });
-
+describe("store problems", () => {
   it("says a later version's file once", () => {
     const seen: string[] = [];
     subscribeStoreProblem((r) => seen.push(r.problem));
-    reportStoreProblem("marks.json", "newer", 1_000);
-    reportStoreProblem("marks.json", "newer", 100_000);
+    reportStoreProblem("marks.json", "newer");
+    reportStoreProblem("marks.json", "newer");
     expect(seen).toEqual(["newer"]);
   });
 });

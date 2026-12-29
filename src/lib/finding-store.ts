@@ -78,10 +78,11 @@ const MIGRATIONS: readonly Migration[] = [
 export type FindingVerdict = "ok" | "risk" | "missing" | "info";
 const VALID_VERDICTS = new Set<string>(["ok", "risk", "missing", "info"]);
 
-/** Findings kept for one document. A defence against runaway state, not a policy. */
+/**
+ * Findings the assistant may bring one document to, and it is told when it has. A defence against runaway state,
+ * not a policy: what the reader keeps is never refused, nor is anything already stored left out (57.0).
+ */
 export const MAX_FINDINGS_PER_DOC = 500;
-/** Findings kept in total, across every document. */
-export const MAX_FINDINGS_TOTAL = 5_000;
 /** Longest claim stored. One sentence is the intent; this is the backstop. */
 export const MAX_CLAIM_TEXT = 500;
 /** Longest evidence quote stored, matching the mark snapshot cap. */
@@ -220,8 +221,6 @@ const findings = createDocumentStore<StoredDoc, Finding>(runtime, {
   migrations: MIGRATIONS,
   normalizeRaw: normalizeFindingsBlob,
   flushDelayMs: FLUSH_DELAY_MS,
-  maxPerDoc: MAX_FINDINGS_PER_DOC,
-  maxTotal: MAX_FINDINGS_TOTAL,
   sanitize: sanitizeStoredFindings,
   entriesOf: (doc) => doc.findings,
   build: (path, entries, identity) => ({ path, findings: entries, ...(identity ? { identity } : {}) }),
@@ -308,15 +307,12 @@ export function sanitizeStoredFindings(raw: unknown): StoredDoc[] {
   const parsed = outcome.value as Partial<StoredFindings>;
   if (!Array.isArray(parsed.docs)) return [];
   const out: StoredDoc[] = [];
-  let total = 0;
   for (const doc of parsed.docs) {
     if (!doc || typeof doc !== "object") continue;
     const d = doc as Partial<StoredDoc>;
     if (typeof d.path !== "string" || !d.path || !Array.isArray(d.findings)) continue;
-    const findings = d.findings.filter(isValidFinding).slice(0, MAX_FINDINGS_PER_DOC);
+    const findings = d.findings.filter(isValidFinding);
     if (findings.length === 0) continue;
-    if (total + findings.length > MAX_FINDINGS_TOTAL) continue;
-    total += findings.length;
     out.push({
       path: d.path,
       findings,
@@ -673,7 +669,9 @@ export function addFinding(path: string, input: NewFinding): Finding | null {
     return revived;
   }
 
-  if (existing.length >= MAX_FINDINGS_PER_DOC) return null;
+  const readers = input.author === "reader" || input.origin === "pdf-annotation";
+  // Nor a correction, which leaves no more claims standing than before.
+  if (existing.length >= MAX_FINDINGS_PER_DOC && !readers && !input.supersedes) return null;
 
   const group = input.group?.trim().slice(0, 64);
   const key = input.key?.trim().slice(0, 80);

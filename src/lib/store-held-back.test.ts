@@ -8,7 +8,6 @@ import {
   getFindings,
   loadFindings,
   MAX_FINDINGS_PER_DOC,
-  MAX_FINDINGS_TOTAL,
 } from "./finding-store";
 import {
   __resetStoreHealthForTests,
@@ -18,12 +17,10 @@ import {
 import { storeKey, useMemoryStoreBackend } from "./store-testkit";
 
 /**
- * Two writes a store must hold back rather than make (21.0).
- *
- * Both used to cost the reader text they could not get back, with nothing on
- * screen to say so: a downgraded build wrote its own documents over a later
- * version's record and then pruned every other document's bodies, and the
- * total cap dropped whole documents at flush, in file order.
+ * A write a store must hold back rather than make (21.0): a downgraded build
+ * wrote its own documents over a later version's record and then pruned every
+ * other document's bodies. And one it must never hold back (57.0): a
+ * conclusion, however many there are.
  */
 const store = useMemoryStoreBackend();
 const disk = storeKey(store, "findings.json", "findings");
@@ -94,54 +91,36 @@ describe("a record written by a later PageWise", () => {
   });
 });
 
-describe("the total cap", () => {
-  // The edited document first in the file, then enough other documents to
-  // reach the total exactly: one more finding on the first document is one
-  // past the cap.
-  const others = Math.floor((MAX_FINDINGS_TOTAL - 1) / MAX_FINDINGS_PER_DOC);
+describe("a record of any length (57.0)", () => {
+  /** More than 56 kept in all: its next conclusion was refused, and past that whole documents were not read. */
   const docs = [
     { path: PATH, findings: [stored("p-0")] },
-    ...Array.from({ length: others }, (_, d) => ({
+    ...Array.from({ length: 12 }, (_, d) => ({
       path: `/docs/full-${d}.pdf`,
       findings: Array.from({ length: MAX_FINDINGS_PER_DOC }, (_, i) => stored(`d${d}-${i}`)),
     })),
   ];
-  const last = {
-    path: "/docs/last.pdf",
-    findings: Array.from(
-      { length: MAX_FINDINGS_TOTAL - 1 - others * MAX_FINDINGS_PER_DOC },
-      (_, i) => stored(`last-${i}`),
-    ),
-  };
+  const written = () => disk.peek<{ docs: { path: string; findings: unknown[] }[] }>()!.docs;
+  beforeEach(() => disk.seed({ version: 2, docs }));
 
-  beforeEach(() => {
-    disk.seed({ version: 2, docs: last.findings.length > 0 ? [...docs, last] : docs });
+  it("saves the next conclusion, and every other document keeps its own", async () => {
+    await loadFindings(PATH);
+    addFinding(PATH, { pages: [3], claim: "one more", stamp: "s" });
+    await flushFindingStore();
+    expect(reports).toEqual([]);
+    expect(written().map((d) => d.findings.length)).toEqual([2, ...Array.from({ length: 12 }, () => MAX_FINDINGS_PER_DOC)]);
+    __resetFindingStoreForTests();
+    expect(await loadFindings("/docs/full-11.pdf")).toHaveLength(MAX_FINDINGS_PER_DOC);
   });
 
-  it("never costs another document its record", async () => {
-    await loadFindings(PATH);
-    addFinding(PATH, { pages: [3], claim: "one past the total", stamp: "s" });
+  it("refuses the reader nothing in a document that has many, and tells the assistant", async () => {
+    const full = "/docs/full-3.pdf";
+    await loadFindings(full);
+    expect(addFinding(full, { pages: [1], claim: "the assistant's", stamp: "s" })).toBeNull();
+    expect(addFinding(full, { pages: [1], claim: "mine", stamp: "s", author: "reader" })).not.toBeNull();
+    expect(addFinding(full, { pages: [1], claim: "a note in the PDF", stamp: "s", origin: "pdf-annotation" })).not.toBeNull();
     await flushFindingStore();
-
-    const written = disk.peek<{ docs: { path: string; findings: unknown[] }[] }>()!;
-    const count = written.docs.reduce((n, d) => n + d.findings.length, 0);
-    expect(count).toBe(MAX_FINDINGS_TOTAL);
-    for (const doc of [...docs.slice(1), last]) {
-      if (doc.findings.length === 0) continue;
-      expect(written.docs.find((d) => d.path === doc.path)?.findings).toHaveLength(
-        doc.findings.length,
-      );
-    }
-  });
-
-  it("keeps the edited document as the disk had it, and says the record is full", async () => {
-    await loadFindings(PATH);
-    addFinding(PATH, { pages: [3], claim: "one past the total", stamp: "s" });
-    await flushFindingStore();
-
-    const written = disk.peek<{ docs: { path: string; findings: unknown[] }[] }>()!;
-    expect(written.docs.find((d) => d.path === PATH)?.findings).toHaveLength(1);
-    expect(getFindings(PATH), "the edit is still on screen, for when there is room").toHaveLength(2);
-    expect(reports).toEqual([{ file: "findings.json", problem: "full" }]);
+    __resetFindingStoreForTests();
+    expect(await loadFindings(full)).toHaveLength(MAX_FINDINGS_PER_DOC + 2);
   });
 });

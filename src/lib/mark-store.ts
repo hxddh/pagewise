@@ -34,8 +34,6 @@ const MIGRATIONS: readonly Migration[] = [
 
 /** Marks kept for one document. A defence against runaway state, not a policy. */
 export const MAX_MARKS_PER_DOC = 2_000;
-/** Marks kept in total, across every document. */
-export const MAX_MARKS_TOTAL = 20_000;
 /** Longest snapshot stored. A mark finds its words again by it, so a whole paragraph has to fit (it was 500 until 55.0). */
 export const MAX_MARK_TEXT = 2_000;
 /** Longest note stored. */
@@ -142,8 +140,6 @@ const marks = createDocumentStore<StoredDoc, Mark>(runtime, {
   version: VERSION,
   migrations: MIGRATIONS,
   flushDelayMs: FLUSH_DELAY_MS,
-  maxPerDoc: MAX_MARKS_PER_DOC,
-  maxTotal: MAX_MARKS_TOTAL,
   sanitize: sanitizeStoredMarks,
   entriesOf: (doc) => doc.marks,
   build: (path, entries, identity) => ({ path, marks: entries, ...(identity ? { identity } : {}) }),
@@ -306,15 +302,12 @@ export function sanitizeStoredMarks(raw: unknown): StoredDoc[] {
   const parsed = outcome.value as Partial<StoredMarks>;
   if (!Array.isArray(parsed.docs)) return [];
   const out: StoredDoc[] = [];
-  let total = 0;
   for (const doc of parsed.docs) {
     if (!doc || typeof doc !== "object") continue;
     const d = doc as Partial<StoredDoc>;
     if (typeof d.path !== "string" || !d.path || !Array.isArray(d.marks)) continue;
-    const marks = d.marks.filter(isValidMark).slice(0, MAX_MARKS_PER_DOC).map(withoutBadExtras);
+    const marks = d.marks.filter(isValidMark).map(withoutBadExtras);
     if (marks.length === 0) continue;
-    if (total + marks.length > MAX_MARKS_TOTAL) continue;
-    total += marks.length;
     out.push({
       path: d.path,
       marks,
