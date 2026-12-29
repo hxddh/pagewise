@@ -315,6 +315,7 @@ mod tests {
                     needs_vision: false,
                     has_table: false,
                     hidden_text_chars: 0,
+                    viewer_text: false,
                 })
                 .collect(),
             links: Vec::new(),

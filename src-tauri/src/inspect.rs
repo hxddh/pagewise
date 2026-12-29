@@ -103,6 +103,10 @@ pub struct Page {
     /// documents past `POSITIONS_PAGE_LIMIT` pages, where no positions are read.
     #[serde(default)]
     pub hidden_text_chars: u32,
+    /// The extractor cannot read this page's fonts and pdf.js can (58.0,
+    /// `named_cmap_pages`): its words are the ones the page is drawn with.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub viewer_text: bool,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
@@ -1085,7 +1089,11 @@ struct LopdfMeta {
     has_struct_tree: bool,
     /// Where the minus signs are that `upright_type3` found, in the file's bytes.
     upside_down: Vec<usize>,
+    named_cmaps: NamedCmapPages,
 }
+
+/// Pages with a font of `named_cmap_pages`, and the names of all their fonts.
+type NamedCmapPages = HashMap<u32, std::collections::HashSet<String>>;
 
 /// A page's two-column blocks: `(interleaved, separated)` Markdown line pairs.
 type ColumnBlocks = Vec<(Vec<String>, Vec<String>)>;
@@ -1822,6 +1830,113 @@ fn fourth_sign(object: &[u8]) -> Option<usize> {
         .filter(|&at| object[at] == b'-')
 }
 
+/// A Chinese, Japanese or Korean font that names its CMap (`/GBK-EUC-H`,
+/// `/UniJIS-UCS2-V`) and has no ToUnicode (58.0). What its codes stand for is
+/// in tables Adobe publishes, which pdf.js has and the extractor has not: it
+/// answers U+FFFD, or the bytes read as Latin.
+fn names_its_cmap(doc: &lopdf::Document, font: &lopdf::Dictionary) -> bool {
+    let of = |dict: &lopdf::Dictionary, key: &[u8]| -> Option<lopdf::Object> {
+        Some(doc.dereference(dict.get(key).ok()?).ok()?.1.clone())
+    };
+    let named = |key: &[u8]| of(font, key).and_then(|o| o.as_name().map(<[u8]>::to_vec).ok());
+    if named(b"Subtype").as_deref() != Some(b"Type0")
+        || font.has(b"ToUnicode")
+        || named(b"Encoding").is_none_or(|n| n.starts_with(b"Identity"))
+    {
+        return false;
+    }
+    let ordering = || {
+        let array = of(font, b"DescendantFonts")?;
+        let cid_font = doc.dereference(array.as_array().ok()?.first()?).ok()?.1;
+        let info = of(cid_font.as_dict().ok()?, b"CIDSystemInfo")?;
+        of(info.as_dict().ok()?, b"Ordering")?
+            .as_str()
+            .map(<[u8]>::to_vec)
+            .ok()
+    };
+    matches!(
+        ordering().as_deref(),
+        Some(b"GB1" | b"CNS1" | b"Japan1" | b"Korea1")
+    )
+}
+
+/// The pages that show text in such a font, in themselves or in a form drawn on them.
+fn named_cmap_pages(
+    doc: &lopdf::Document,
+    pages: &BTreeMap<u32, lopdf::ObjectId>,
+) -> NamedCmapPages {
+    let known: std::collections::HashSet<lopdf::ObjectId> = doc
+        .objects
+        .iter()
+        .filter(|(_, o)| o.as_dict().is_ok_and(|font| names_its_cmap(doc, font)))
+        .map(|(id, _)| *id)
+        .collect();
+    if known.is_empty() {
+        return HashMap::new(); // nearly every document: its pages are not looked through
+    }
+    pages
+        .iter()
+        .filter_map(|(&page, &id)| {
+            let mut found = PageFonts::default();
+            let mut at = Some(id);
+            // A page without resources of its own has its parent's.
+            for _ in 0..32 {
+                let Some(dict) = at.and_then(|id| doc.get_dictionary(id).ok()) else {
+                    break;
+                };
+                if let Ok(resources) = dict.get(b"Resources") {
+                    found.add(doc, resources, 0);
+                    break;
+                }
+                at = dict.get(b"Parent").ok().and_then(|p| p.as_reference().ok());
+            }
+            (!found.fonts.is_disjoint(&known)).then_some((page, found.names))
+        })
+        .collect()
+}
+
+#[derive(Default)]
+struct PageFonts {
+    fonts: std::collections::HashSet<lopdf::ObjectId>,
+    names: std::collections::HashSet<String>,
+    forms: std::collections::HashSet<lopdf::ObjectId>,
+}
+
+impl PageFonts {
+    fn add(&mut self, doc: &lopdf::Document, resources: &lopdf::Object, depth: u8) {
+        let dict = |o: &lopdf::Object| {
+            let (_, o) = doc.dereference(o).ok()?;
+            o.as_dict().ok().cloned()
+        };
+        let Some(resources) = dict(resources) else {
+            return;
+        };
+        for (name, font) in resources.get(b"Font").ok().and_then(dict).iter().flatten() {
+            if let Ok(id) = font.as_reference() {
+                self.fonts.insert(id);
+            }
+            let base = dict(font).and_then(|f| f.get(b"BaseFont").ok()?.as_name().ok().map(<[u8]>::to_vec));
+            let name = base.unwrap_or_else(|| name.clone());
+            self.names.insert(String::from_utf8_lossy(&name).into_owned());
+        }
+        if depth >= 4 {
+            return;
+        }
+        for (_, form) in resources.get(b"XObject").ok().and_then(dict).iter().flatten() {
+            let Ok(id) = form.as_reference() else {
+                continue;
+            };
+            if !self.forms.insert(id) {
+                continue;
+            }
+            let form = doc.get_object(id).and_then(|o| o.as_stream());
+            if let Some(own) = form.ok().and_then(|f| f.dict.get(b"Resources").ok()) {
+                self.add(doc, own, depth + 1);
+            }
+        }
+    }
+}
+
 fn pdf_string_text(obj: &lopdf::Object) -> Option<String> {
     match obj {
         lopdf::Object::String(bytes, _) => {
@@ -2096,6 +2211,7 @@ fn parse_lopdf_meta(bytes: &[u8]) -> Result<LopdfMeta, String> {
             goto_links: Vec::new(),
             has_struct_tree: false,
             upside_down: Vec::new(),
+            named_cmaps: HashMap::new(),
         });
     };
     if doc.is_encrypted() {
@@ -2107,12 +2223,14 @@ fn parse_lopdf_meta(bytes: &[u8]) -> Result<LopdfMeta, String> {
     let page_count = pages.len() as u32;
     let origins: Vec<(f32, f32)> = pages.values().map(|&id| visible_origin(&doc, id)).collect();
     let upside_down = upside_down_type3(&doc, bytes);
+    let named_cmaps = named_cmap_pages(&doc, &pages);
     if pages.len() > POSITIONS_PAGE_LIMIT {
         return Ok(LopdfMeta {
             origins,
             goto_links: Vec::new(),
             has_struct_tree,
             upside_down,
+            named_cmaps,
         });
     }
     let obj_to_page: HashMap<lopdf::ObjectId, u32> =
@@ -2198,6 +2316,7 @@ fn parse_lopdf_meta(bytes: &[u8]) -> Result<LopdfMeta, String> {
         goto_links,
         has_struct_tree,
         upside_down,
+        named_cmaps,
     })
 }
 
@@ -2755,7 +2874,7 @@ fn heading_level(role: &str) -> Option<u8> {
 
 fn push_structure_heading(out: &mut Vec<Heading>, page: u32, level: u8, text: &str) {
     let title = clean_heading(text);
-    if !is_plausible_heading(&title, level) {
+    if !is_plausible_heading(&title, level) || title.contains('\u{fffd}') {
         return;
     }
     // A heading repeated across a page break is one section, not two — the same
@@ -2794,7 +2913,7 @@ fn link_context(link: &Link, page_items: &[TextItemRect]) -> String {
     let mut best: Option<(f32, &str)> = None;
     for item in page_items {
         let share = covered_share(&link.rect, &item.rect);
-        if share < LINK_CONTEXT_MIN_OVERLAP {
+        if share < LINK_CONTEXT_MIN_OVERLAP || item.text.contains('\u{fffd}') {
             continue;
         }
         if best.is_none_or(|(top, _)| share > top) {
@@ -2846,43 +2965,55 @@ fn is_garbled_text(text: &str) -> bool {
     replacements as f32 >= visible as f32 * GARBLED_MIN_SHARE
 }
 
-/// 0-based slots of pages whose text is garbled by ToUnicode gaps (43).
+/// 0-based slots of the pages whose extracted text is not their words: `true`
+/// where pdf.js can read them (58.0), `false` where only OCR can (43).
 ///
-/// pdf-inspector (1.23+) reports, per font, the codes its CMap could not map
-/// (`PdfProcessResult::cmap_gaps`); those come out as U+FFFD. Only pages whose
-/// Markdown is dense with U+FFFD are candidates, and only they are analysed
-/// (`ProcessMode::Analyze`, no Markdown) — the gap report confirms the cause
-/// before a page's text is traded for OCR. Gaps read from neighbouring codes
-/// (`interpolated`) are not garbled text.
-fn garbled_pages(bytes: &[u8], texts: &[String]) -> std::collections::HashSet<usize> {
-    let candidates: Vec<usize> = texts
+/// A page dense with U+FFFD is garbled whatever the cause. A page with a font
+/// that names its CMap is garbled by the first U+FFFD, or by having no text:
+/// the extractor can read none of that font. pdf.js can, unless another font
+/// of the page has a ToUnicode with gaps (`PdfProcessResult::cmap_gaps`),
+/// where pdf.js answers the bare code, which looks like text and is not.
+fn garbled_pages(bytes: &[u8], texts: &[String], named: &NamedCmapPages) -> HashMap<usize, bool> {
+    let fonts_of = |slot: usize| named.get(&(slot as u32 + 1));
+    let mut garbled: HashMap<usize, bool> = texts
         .iter()
         .enumerate()
-        .filter(|(_, t)| is_garbled_text(t))
-        .map(|(i, _)| i)
+        .filter_map(|(i, text)| {
+            let unread = text.is_empty() || text.contains('\u{fffd}');
+            let viewer = unread && fonts_of(i).is_some();
+            (viewer || is_garbled_text(text)).then_some((i, viewer))
+        })
         .collect();
-    if candidates.is_empty() {
-        return std::collections::HashSet::new();
+    let with_other_fonts: Vec<u32> = garbled
+        .iter()
+        .filter(|(&i, &viewer)| viewer && fonts_of(i).is_some_and(|names| names.len() > 1))
+        .map(|(&i, _)| i as u32 + 1)
+        .collect();
+    if with_other_fonts.is_empty() {
+        return garbled;
     }
     let options = pdf_inspector::PdfOptions::new()
         .mode(pdf_inspector::ProcessMode::Analyze)
-        .pages(candidates.iter().map(|&i| i as u32 + 1));
-    let confirmed =
+        .pages(with_other_fonts);
+    let gaps =
         std::panic::catch_unwind(|| pdf_inspector::process_pdf_mem_with_options(bytes, options))
             .ok()
             .and_then(Result::ok)
-            .is_some_and(|r| r.cmap_gaps.iter().any(|g| g.unmapped > 0));
-    if confirmed {
-        candidates.into_iter().collect()
-    } else {
-        std::collections::HashSet::new()
+            .map(|r| r.cmap_gaps)
+            .unwrap_or_default();
+    for (&slot, viewer) in garbled.iter_mut() {
+        *viewer = *viewer
+            && !gaps
+                .iter()
+                .any(|g| g.unmapped > 0 && fonts_of(slot).is_some_and(|n| n.contains(&g.font)));
     }
+    garbled
 }
 
 /// Parse a PDF once and return everything PageWise needs from it.
 pub fn open_document(path: &str) -> Result<DocumentModel, String> {
     let cached = get_or_load_pdf(path)?;
-    cached.lopdf_meta()?;
+    let named = &cached.lopdf_meta()?.named_cmaps;
     // Coded, so the reader sees "password-protected" or "damaged" in their
     // language with a next step instead of the extractor's sentence (24.0).
     let detected = detect_pdf_mem(&cached.bytes).map_err(|e| doc_check::pdf_error(&e))?;
@@ -2921,6 +3052,8 @@ pub fn open_document(path: &str) -> Result<DocumentModel, String> {
                 needs_vision: !no_text_pages.contains(&page),
                 has_table: false,
                 hidden_text_chars: 0,
+                // The words a scanner's own software laid under the picture.
+                viewer_text: named.contains_key(&page),
             })
             .collect();
         return Ok(DocumentModel {
@@ -2983,10 +3116,9 @@ pub fn open_document(path: &str) -> Result<DocumentModel, String> {
     });
 
     let (mut texts, ocr_reasons) = extracted_res?;
-    // Pages whose text is garbled by fonts lacking ToUnicode entries go to
-    // OCR like a scan (43): the codes no CMap could read surface as U+FFFD.
-    let garbled = garbled_pages(&cached.bytes, &texts);
-    for &slot in &garbled {
+    // Garbled text is not the page's: the frontend reads the page in pdf.js, or by OCR like a scan (43).
+    let garbled = garbled_pages(&cached.bytes, &texts, named);
+    for &slot in garbled.keys() {
         texts[slot].clear();
     }
     let mut hidden_chars: HashMap<u32, u32> = HashMap::new();
@@ -3019,12 +3151,13 @@ pub fn open_document(path: &str) -> Result<DocumentModel, String> {
                     || figure_pages.contains(&page_num);
                 Page {
                     page: page_num,
-                    needs_vision: garbled.contains(&i)
+                    needs_vision: garbled.contains_key(&i)
                         || (text.is_empty()
                             && has_visual_signal
                             && !no_text_pages.contains(&page_num)),
                     has_table: has_table(&text),
                     hidden_text_chars: hidden_chars.get(&page_num).copied().unwrap_or(0),
+                    viewer_text: garbled.get(&i).copied().unwrap_or(false),
                     text,
                 }
             })
@@ -3521,6 +3654,7 @@ pub(crate) mod tests {
             needs_vision: false,
             has_table: false,
             hidden_text_chars: 0,
+            viewer_text: false,
         }
     }
 
@@ -5149,12 +5283,38 @@ pub(crate) mod tests {
             "\u{fffd}\u{fffd}\u{fffd} \u{fffd}\u{fffd} abc"
         ));
         assert!(!is_garbled_text(""));
-        // Pages that are not candidates are never analysed, so a clean
-        // document costs nothing.
-        assert!(garbled_pages(b"not a pdf", &["clean text".to_string()]).is_empty());
-        // A candidate whose fonts report no unmapped codes keeps its text.
-        let bytes = std::fs::read(fixture("text-pages.pdf")).unwrap();
+        // Dense with it, a page is garbled whatever its fonts report (58.0).
         let texts = vec!["\u{fffd}".repeat(10), "fine".to_string()];
-        assert!(garbled_pages(&bytes, &texts).is_empty());
+        let garbled = garbled_pages(b"not a pdf", &texts, &HashMap::new());
+        assert_eq!(garbled, HashMap::from([(0, false)]));
+    }
+
+    /// Fonts that name their CMap (58.0). `cargo test named_cmaps -- --nocapture` shows what is read.
+    #[test]
+    fn pages_in_fonts_that_name_their_cmap_are_left_to_the_viewer() {
+        let doc = open_document(&fixture("named-cmaps.pdf")).expect("opens");
+        let viewer: Vec<u32> = (doc.pages.iter())
+            .filter(|p| p.viewer_text)
+            .map(|p| p.page)
+            .collect();
+        // Every encoding, both ways of setting, and a page with one such line.
+        assert_eq!(viewer, [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 14]);
+        for page in &doc.pages {
+            assert!(!page.text.contains('\u{fffd}'), "page {}", page.page);
+            assert_eq!(page.text.is_empty(), page.page != 12, "page {}", page.page);
+        }
+        // English that only shares its resources with the font keeps its text.
+        assert!(doc.pages[11].text.contains("Clause 8 of this agreement"));
+        // Beside a font with gaps pdf.js would answer bare codes: OCR reads it.
+        assert!(doc.pages[12].needs_vision && !doc.pages[12].viewer_text);
+        assert!(doc.outline.iter().all(|h| !h.title.contains('\u{fffd}')));
+    }
+
+    #[test]
+    fn a_document_without_such_fonts_is_not_looked_through() {
+        for name in ["text-pages.pdf", "cjk-table.pdf", "tagged-headings.pdf"] {
+            let cached = get_or_load_pdf(&fixture(name)).unwrap();
+            assert!(cached.lopdf_meta().unwrap().named_cmaps.is_empty());
+        }
     }
 }
