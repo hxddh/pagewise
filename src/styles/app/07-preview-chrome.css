@@ -172,12 +172,10 @@
   background: var(--page-surface);
 }
 
-[data-page="warm"] .thumb-canvas {
-  filter: sepia(0.11) brightness(0.985);
-}
-
-[data-page="dim"] .thumb-canvas {
-  filter: invert(0.89) hue-rotate(180deg) brightness(0.96) contrast(0.92);
+/* White, not the page's colour: the filter is over this too, and makes that of it (57.0). */
+:root[data-page] .thumb-canvas {
+  background: white;
+  filter: var(--page-filter);
 }
 
 .thumb-label {

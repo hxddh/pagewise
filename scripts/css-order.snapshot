@@ -20,8 +20,7 @@ body
 .pdf-page-slot.image-page
 .preview-canvas, .preview-image
 .preview-canvas
-[data-page="warm"] .preview-canvas, [data-page="warm"] .preview-image
-[data-page="dim"] .preview-canvas, [data-page="dim"] .preview-image
+:root[data-page] .preview-canvas, :root[data-page] .preview-image
 .pdf-text-layer:not(.pdf-text-layer-active)
 .pdf-text-layer
 .pdf-text-layer :is(span, br)
@@ -234,8 +233,7 @@ td > .cite:first-child::before
 .thumb-list > *
 .thumb-item
 .thumb-canvas
-[data-page="warm"] .thumb-canvas
-[data-page="dim"] .thumb-canvas
+:root[data-page] .thumb-canvas
 .thumb-label
 .doc-search-input
 .doc-search-step-count
@@ -334,7 +332,7 @@ td > .cite:first-child::before
 .link-peek-thumb
 .cite-peek
 .cite-peek .link-peek-thumb
-[data-page="dim"] .link-peek-thumb
+:root[data-page] .link-peek-thumb
 .link-peek-snippet
 .pdf-mark
 .pdf-mark-text

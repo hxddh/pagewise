@@ -159,8 +159,8 @@
   object-position: center;
 }
 
-[data-page="dim"] .link-peek-thumb {
-  filter: invert(0.89) hue-rotate(180deg) brightness(0.96) contrast(0.92);
+:root[data-page] .link-peek-thumb {
+  filter: var(--page-filter);
 }
 
 .link-peek-snippet {
