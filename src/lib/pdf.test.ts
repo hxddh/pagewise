@@ -130,7 +130,7 @@ describe("pdf document lifecycle across A → B switches (B-01)", () => {
       getPdfAnnotations("/docs/b.pdf", 3),
     ]);
 
-    expect(outlineB).toEqual([{ title: "Doc B Chapter 1", page: 1, level: 0 }]);
+    expect(outlineB).toEqual([{ title: "Doc B Chapter 1", page: 1, level: 1 }]);
     expect(labelsB).toEqual(["i", "ii", "1"]);
     expect(annotsB).toHaveLength(1);
     expect(annotsB[0]!.contents).toBe("Note B");

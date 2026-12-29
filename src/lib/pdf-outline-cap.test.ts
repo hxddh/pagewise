@@ -33,7 +33,7 @@ vi.mock("@tauri-apps/api/core", () => ({
 
 import { getPdfOutline, getPdfDocument, setActivePdfPath } from "./pdf";
 import { findSectionIndex, sectionRange } from "./section-range";
-import { usableOutline } from "./outline-nav";
+import { outlineTree, usableOutline } from "./outline-nav";
 
 const ref = (page: number) => [{ num: page, gen: 0 }, { name: "XYZ" }];
 
@@ -79,6 +79,15 @@ describe("authored bookmarks on a book with more than 100 entries", () => {
     expect(outline.map((h) => h.title)).toContain("Chapter 12");
     const last = sectionRange(outline, findSectionIndex(outline, "7.3 Section"), 600);
     expect(last?.endPage).toBe(310);
+  });
+
+  it("puts each section under its chapter (57.0)", async () => {
+    const outline = await outlineOf("/docs/book-levels.pdf", textbook());
+    expect(outline.slice(0, 2).map((h) => h.level)).toEqual([1, 2]);
+    const tree = outlineTree(outline);
+    expect(tree.hasChildren[0]).toBe(true);
+    expect(tree.parent.slice(0, 3)).toEqual([-1, 0, 0]);
+    expect(outline[tree.parent[17]!]!.title).toBe("Chapter 2");
   });
 
   it("drops whole deeper levels, not later chapters, when the tree is over the bound", async () => {
