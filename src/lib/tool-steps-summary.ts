@@ -1,5 +1,6 @@
 import type { UIMessage } from "ai";
 import { compressPageRanges } from "./page-ranges";
+import { collectVisitedPages } from "./read-pages";
 import { getToolName, isToolUIPart } from "./tool-part";
 import {
   EXPORT_TOOL,
@@ -30,6 +31,8 @@ export interface ToolStepInfo {
    * information, one of the two navigable.
    */
   page?: number;
+  /** The pages a finished `read` or `look` had. */
+  pages?: number[];
   /** A finished `show` that marked words, or was asked to and found none. */
   marked?: boolean;
 }
@@ -248,7 +251,10 @@ export function toolStepFromPart(part: ToolPart, t: TranslateFn): ToolStepInfo {
     : toolStepLabel(toolName, (part as { input?: unknown }).input, t, (part as { output?: unknown }).output);
   const { label, key, bucket, page } = sectionMapStep(toolName, part, running, t) ?? resolved;
   const marked = !running && toolName === SHOW_TOOL && marksOf(((part as { input?: unknown }).input ?? {}) as Record<string, unknown>) !== undefined;
-  return { toolName, bucket, label, key, running, ...(page !== undefined ? { page } : {}), ...(marked ? { marked } : {}) };
+  const pages = running ? [] : collectVisitedPages([part]);
+  // A list of pages has no label of its own.
+  const said = key === `read:${(part as { input?: { pages?: unknown } }).input?.pages}` && pages.length > 1 ? readPhrase(pages, t) : label;
+  return { toolName, bucket, label: said, key, running, ...(pages.length > 0 ? { pages } : {}), ...(page !== undefined ? { page } : {}), ...(marked ? { marked } : {}) };
 }
 
 export interface ToolStepsSummary {
@@ -259,35 +265,33 @@ export interface ToolStepsSummary {
   anyRunning: boolean;
 }
 
-function completedSummary(steps: ToolStepInfo[], t: TranslateFn): string {
-  const bucketCounts: Record<ToolStepBucket, number> = {
-    search: 0,
-    read: 0,
-    index: 0,
-    other: 0,
-  };
-  // What was marked is said, not counted among tools used (56.0): it is the one step that changes the reader's page.
-  const marked = new Set(steps.filter((s) => s.marked).map((s) => s.label));
-  for (const step of steps) if (!step.marked) bucketCounts[step.bucket] += 1;
+/** More runs of pages than this are not a line a reader takes in. */
+const MAX_RANGES = 4;
 
-  const fragments: string[] = [];
-  if (bucketCounts.search > 0) {
-    fragments.push(t("agent.toolsSummarySearch", { count: bucketCounts.search }));
-  }
-  if (bucketCounts.read > 0) {
-    fragments.push(t("agent.toolsSummaryRead", { count: bucketCounts.read }));
-  }
-  if (bucketCounts.index > 0) {
-    fragments.push(
-      bucketCounts.index === 1
-        ? t("agent.toolIndex")
-        : t("agent.toolsSummaryIndex", { count: bucketCounts.index }),
-    );
-  }
-  if (bucketCounts.other > 0) {
-    fragments.push(t("agent.toolsSummaryOther", { count: bucketCounts.other }));
-  }
-  return [...fragments, ...marked].join(t("agent.toolsSummarySep"));
+/** "Read pages 1–3 and 6". */
+function readPhrase(pages: number[], t: TranslateFn): string {
+  const runs = compressPageRanges(pages, "–").split(", ");
+  const last = runs.length > 1 && runs.length <= MAX_RANGES ? runs.pop() : undefined;
+  const list = runs.slice(0, MAX_RANGES).join(t("agent.toolsSummaryComma")) + (runs.length > MAX_RANGES ? "…" : "");
+  return t("agent.toolsSummaryRead", { count: pages.length, pages: last ? t("agent.toolsSummaryAnd", { list, last }) : list });
+}
+
+/** What a run did, as one would say it (58.0): "Searched, then read pages 1–3 and 6", not how often each tool ran. */
+function completedSummary(steps: ToolStepInfo[], t: TranslateFn): string {
+  const pages = [...new Set(steps.flatMap((s) => s.pages ?? []))].sort((a, b) => a - b);
+  const said = steps.flatMap((step) => {
+    if (step.failed) return [];
+    if (step.bucket === "search") return [t("agent.toolsSummarySearch")];
+    if (step.bucket === "index") return [t("agent.toolIndex")];
+    if (step.pages) return [readPhrase(pages, t)];
+    // What was marked is said (56.0): it is the one step that changes the reader's page.
+    if (step.marked || step.toolName === EXPORT_TOOL) return [step.label];
+    return step.toolName === RECORD_TOOL ? [t("agent.toolsSummaryNoted")] : [];
+  });
+  const phrases = [...new Set(said)].map((phrase, i) => (i === 0 ? phrase : phrase.charAt(0).toLowerCase() + phrase.slice(1)));
+  if (phrases.length === 0) return t("agent.toolWorking");
+  const last = phrases.pop()!;
+  return phrases.length > 0 ? t("agent.toolsSummaryThen", { list: phrases.join(t("agent.toolsSummaryComma")), last }) : last;
 }
 
 export function summarizeToolSteps(steps: ToolStepInfo[], t: TranslateFn): ToolStepsSummary {
