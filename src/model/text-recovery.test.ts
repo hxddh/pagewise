@@ -167,6 +167,8 @@ describe("a call written without its wrapper (58.0)", () => {
     expect(await reply(`It is 36 months.\n\n\`\`\`json\n${json}\n\`\`\``, size)).toEqual({ text: "It is 36 months.\n\n", calls: made });
     const marks = { marks: [{ page: 2, quote: "within thirty days" }] };
     expect(await reply(`\`\`\`json\n${JSON.stringify(marks)}\n\`\`\``, size)).toEqual({ text: "", calls: [["show", marks]] });
+    expect(await reply(`\`\`\`json\n${JSON.stringify({ show: marks }, null, 2)}\n\`\`\``, size)).toEqual({ text: "", calls: [["show", marks]] });
+    expect(await reply("Marked below:\n\n```json\n", size)).toEqual({ text: "Marked below:\n\n", calls: [] });
     expect((await reply(`record ${json}\nrecord ${json}`, size)).calls).toEqual([...made, ...made]);
   });
 
@@ -179,6 +181,8 @@ describe("a call written without its wrapper (58.0)", () => {
     `record ${json} is what page 4 shows.`,
     'record {"claim": "cut',
     "read the clause again: it is 36 months.\nshow and record are verbs.",
+    '{"show": "the setting", "record": {"claim": "x"}}',
+    '{"record": {"title": "Abbey Road", "year": 1969}}',
     "```json\n{\"name\": \"Acme\"}\n```",
   ])("an answer with JSON stays one: %s", async (text) => {
     for (const size of [1, 7, 900]) expect(await reply(text, size)).toEqual({ text, calls: [] });

@@ -136,6 +136,8 @@ export const textRecovery: LanguageModelV4Middleware = {
               const calls = opens >= 0 && end ? writtenArguments(all.slice(opens), offered, false) : null;
               if (opens >= 0 && (calls || !end)) upTo = Math.min(upTo, opens);
               if (calls) after = calls;
+              // A server that took the call out of its fence leaves the fence: an empty box under the answer.
+              if (end && !calls) upTo = Math.min(upTo, Math.max(said.length, /```json\s*$/.exec(all)?.index ?? all.length));
             }
             if (upTo > said.length) controller.enqueue({ type: "text-delta", id: textId, delta: all.slice(said.length, upTo) });
             [said, held] = [all.slice(0, upTo), all.slice(upTo)];

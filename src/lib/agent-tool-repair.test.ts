@@ -19,6 +19,11 @@ describe("coerceNumericToolInput", () => {
     expect(coerceNumericToolInput(JSON.stringify({ claim: entry.claim }))).toBeNull();
   });
 
+  it("leaves out a field filled in with nothing (58.0)", () => {
+    const marks = [{ page: 2, quote: "within thirty days" }];
+    expect(JSON.parse(coerceNumericToolInput(JSON.stringify({ marks, quote: "", page: 1 }))!)).toEqual({ marks, page: 1 });
+  });
+
   it("coerces maxChars and offset", () => {
     const out = coerceNumericToolInput('{"page":3,"offset":"120","maxChars":"6000"}');
     expect(JSON.parse(out!)).toEqual({ page: 3, offset: 120, maxChars: 6000 });

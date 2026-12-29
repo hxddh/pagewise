@@ -92,19 +92,25 @@ export function writtenArguments(text: string, tools: readonly OfferedTool[], al
     const end = open ? objectEnd(rest, open.at) : -1;
     if (!open || end < 0) return null;
     let args: Json;
+    let { name } = open;
     try {
       args = JSON.parse(rest.slice(open.at, end)) as Json;
     } catch {
       return null;
     }
+    // `{"show": {…}}`: the tool's name as the one key.
+    const [only, ...more] = Object.keys(args);
+    if (!name && only && more.length === 0 && hasType(args[only], "object") && tools.some((t) => t.name === only)) {
+      [name, args] = [only, args[only] as Json];
+    }
     const fits = tools.flatMap((tool) => {
-      if (open.name && open.name !== tool.name) return [];
+      if (name && name !== tool.name) return [];
       const input = argumentsFor(args, tool);
       return input ? [{ name: tool.name, input: JSON.stringify(input) }] : [];
     });
     if (fits.length !== 1) return null;
     const plainly = PLAINLY[fits[0]!.name];
-    if (!open.name && !(plainly ? plainly(args) : alone)) return null;
+    if (!name && !(plainly ? plainly(args) : alone)) return null;
     calls.push(fits[0]!);
     rest = rest.slice(end).trim();
   }
@@ -123,7 +129,7 @@ export function mayBeCall(text: string, tools: readonly OfferedTool[]): boolean 
   const open = opening(body, known);
   if (!open) return known.some(({ name }) => name.startsWith(body) || (body.startsWith(name) && /^[ \t]*:?\s{0,3}$/.test(body.slice(name.length))));
   const key = /^\{\s*(?:"([^"]*)("?))?/.exec(body.slice(open.at))!;
-  if (key[2] && !known.some((t) => (!open.name || t.name === open.name) && t.properties[key[1]!])) return false;
+  if (key[2] && !(!open.name && known.some((t) => t.name === key[1])) && !known.some((t) => (!open.name || t.name === open.name) && t.properties[key[1]!])) return false;
   const end = objectEnd(body, open.at);
   if (end < 0) return true;
   // Another call may follow; anything else makes it part of an answer.
