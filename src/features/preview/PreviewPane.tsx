@@ -24,6 +24,7 @@ import { usePdfViewer, type ReaderPlace } from "./usePdfViewer";
 import { useReadingPlace } from "./useReadingPlace";
 import { useReadingSection } from "./useReadingSection";
 import { useAskSelection, type AskSelection } from "./useAskSelection";
+import { useWholeDocument } from "./useWholeDocument";
 import { wholeWords } from "./whole-words";
 import { popupMenu, type PopupMenuItem } from "../../lib/native-popup-menu";
 import { PopupMenuFallback, type FallbackMenu } from "../../components/PopupMenuFallback";
@@ -528,6 +529,7 @@ function PreviewPaneInner({
     [viewer],
   );
   const [askSel, clearAskSel] = useAskSelection(scrollerRef);
+  const { isWhole, copyWhole } = useWholeDocument(scrollerRef, doc.path, (count) => showToast(t("agent.unscannedPages", { count })));
   const lostMarkId = useLostMark(doc.path, doc.stamp, selectedMarkId);
   const { hold: holdAsked, lit: askedBoxes } = useAskedPassage(doc.path, askedQuote);
   /** The quotes the ask box took by itself: only those give way to the next selection it takes. */
@@ -1228,6 +1230,9 @@ function PreviewPaneInner({
           { id: "copy-cite", label: t("commands.copyCitation"), accelerator: "CmdOrCtrl+Shift+C", run: () => copySelectionCitation(sel) },
         ]
       : [
+          ...(isWhole()
+            ? [{ id: "copy", label: t("agent.copy"), accelerator: "CmdOrCtrl+C", run: () => void copyWhole().catch(() => showToast(t("toast.copyFailed"), "error")) }]
+            : []),
           { id: "region", label: t("marks.regionMode"), run: () => setRegionMode(true) },
           { id: "fit-width", label: t("preview.fitWidth"), accelerator: "CmdOrCtrl+0", run: () => viewer.handleZoomChange("fit-width") },
           { id: "search", label: t("commands.searchDoc"), accelerator: "CmdOrCtrl+F", run: () => requestOpenDocSearch() },
