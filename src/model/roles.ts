@@ -78,17 +78,6 @@ export function assistantBlock(config: ModelConfig = getModelConfig()): Assistan
   return null;
 }
 
-/** Whether the assistant can be asked: a model, a key where one is needed, and tools. */
-export function canUseAssistant(config: ModelConfig = getModelConfig()): boolean {
-  return assistantBlock(config) === null;
-}
-
-/** Whether pages and figures can be read by a model (a vision role that can see, with its key). */
-export function visionRoleReady(config: ModelConfig = getModelConfig()): boolean {
-  const role = resolveRole("vision", config);
-  return !!role && role.capabilities.vision && keyState(role.connection) !== "missing";
-}
-
 /** A short label for a resolved role: "model · connection". */
 export function roleLabel(role: Pick<ResolvedRole, "connection" | "model">): string {
   return `${role.model} · ${role.connection.label}`;

@@ -639,6 +639,7 @@ td > .cite:first-child::before {
 
 /* Nothing to look at: the check keeps to itself until the answer is under the pointer. */
 .citation-tally[data-quiet]:not(:focus-within) {
+  position: absolute; /* or the notes after it start a gap in from the text */
   opacity: 0;
 }
 

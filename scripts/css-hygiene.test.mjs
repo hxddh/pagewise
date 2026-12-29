@@ -590,7 +590,7 @@ describe("CSS hygiene", () => {
     const at = src.indexOf("setFileError(msg)");
     expect(at, "the document-load failure path moved").toBeGreaterThan(-1);
     const open = src.lastIndexOf("catch (", at);
-    const close = src.indexOf("} finally {", at);
+    const close = src.indexOf(".finally(() => {", at);
     expect(open > -1 && close > at, "could not bound the catch block").toBe(true);
     expect(
       src.slice(open, close),

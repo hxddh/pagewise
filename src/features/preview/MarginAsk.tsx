@@ -1,3 +1,5 @@
+import { MarginNotes } from "../../components/AnswerNotes";
+import type { PageWiseMessageMetadata } from "../../lib/message-metadata";
 import { observeSettled } from "../../lib/pane-slide";
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import type { UIMessage } from "ai";
@@ -29,7 +31,7 @@ export interface MarginAskState {
   failedQuestion?: string | null;
   onRetry?: () => void;
   /** The latest answer, as the model wrote it (markdown, citation markers and all). */
-  reply?: { messageId: string; text: string; parts?: UIMessage["parts"]; live?: boolean } | null;
+  reply?: { messageId: string; text: string; parts?: UIMessage["parts"]; metadata?: PageWiseMessageMetadata; live?: boolean } | null;
   onDismissReply?: () => void;
   focusNonce: number;
   onDraftChange: (value: string) => void;
@@ -202,6 +204,7 @@ export function MarginAsk({ ask, path, totalPages, onJump, onOpenAiSettings, onR
               <PageRefContext.Provider value={onJump}>
                 <CitationContext.Provider value={citationEnv}>
                   <Markdown live={reply.live}>{reply.text}</Markdown>
+                  {!ask.busy && <MarginNotes text={reply.text} parts={reply.parts} metadata={reply.metadata} onRetry={ask.onRetry} />}
                 </CitationContext.Provider>
               </PageRefContext.Provider>
             )}

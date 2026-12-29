@@ -10,6 +10,8 @@ vi.mock("../../lib/citation-check", () => ({
   subscribeChecks: () => () => {},
   checksEpoch: () => 0,
   checksRevision: () => 0,
+  checkAnswer: () => new Promise(() => {}),
+  readCitation: () => ({ status: check.status, page: 2 }),
 }));
 vi.mock("@tauri-apps/plugin-opener", () => ({ openUrl: vi.fn() }));
 const keep = vi.hoisted(() => ({ fn: vi.fn(async (..._args: unknown[]) => 1) }));
@@ -39,6 +41,8 @@ const REPLY = [
   "",
   "See page 4.",
 ].join("\n");
+
+const EMPTY: MarginAskState = { draft: "", busy: false, focusNonce: 0, onDraftChange: () => {}, onSubmit: () => {}, onStop: () => {}, onRevealCitation: () => {} };
 
 function mount(onRevealCitation = vi.fn(), onJump = vi.fn(), extra: Partial<MarginAskState> = {}) {
   const ask: MarginAskState = {
@@ -311,4 +315,17 @@ it("shows what the reader said to the run until the run has taken it (58.0)", ()
   act(() => closeRunSteering(steering));
   expect(view.container.textContent).not.toContain("only the third instalment");
   __resetRunSteeringForTests();
+});
+
+it("says under the answer what did not happen, and that it broke off, with Retry (58.0)", () => {
+  const onRetry = vi.fn();
+  const reply = { messageId: "a1", text: "I have recorded it.", metadata: { notDone: "record" as const, finishReason: "interrupted" } };
+  const { view } = mount(vi.fn(), vi.fn(), { reply, onRetry });
+  const notes = view.container.querySelector(".margin-notes")!;
+  expect(notes.textContent).toContain("agent.notRecorded");
+  expect(notes.textContent).toContain("agent.cutOff");
+  fireEvent.click(notes.querySelector("button")!);
+  expect(onRetry).toHaveBeenCalled();
+  view.rerender(<MarginAsk ask={{ ...EMPTY, busy: true, reply }} path="/doc.pdf" totalPages={9} onJump={vi.fn()} />);
+  expect(view.container.querySelector(".margin-notes")).toBeNull();
 });

@@ -12,7 +12,7 @@ import {
   type VerifiedSentence,
 } from "../lib/answer-sentences";
 import { citationExportReason, shortKey, type CitationReason } from "../lib/trust-text";
-import { CitationChip, CitationContext } from "./CitationChip";
+import { CitationContext } from "./CitationChip";
 import { checkAnswer, checksEpoch, readCitation, subscribeChecks, tallyCitations, type CitationTally } from "../lib/citation-check";
 import { AnchoredMenu } from "./AnchoredMenu";
 import { ListRow } from "./ui/ListRow";
@@ -25,6 +25,7 @@ import { answerAsShown } from "../lib/context-echo";
 import { readingsRevision } from "../lib/second-reading-store";
 import { assistantFooterShown, getPageWiseMetadata, type PageWiseUIMessage } from "../lib/message-metadata";
 import { Button } from "./ui/Button";
+import { AnswerNotes } from "./AnswerNotes";
 import { AnswerUsage, hasUsageLine } from "./AnswerUsage";
 import { hasAnswerTable, tablesToCsv, type CsvLabels } from "../lib/answer-tables";
 import { saveTextFile } from "../lib/save-markdown";
@@ -490,20 +491,9 @@ function MessageAssistantFooterInner({
             )}
           </p>
         )}
-        {/* No chip says which one it is: the sentence is named (58.0). */}
-        {!live && sentences?.filter((r) => r.state === "check" && r.sentence.citations.length === 0).map((r) => (
-          <span key={r.sentence.start} className="message-usage message-usage-note">
-            {t("agent.uncitedOff", { text: r.sentence.text })}
-          </span>
-        ))}
-        {!live && metadata?.closest && (
-          <span className="message-usage message-usage-note">
-            {t("agent.closest")} <CitationChip link={{ pages: [metadata.closest.page], quote: metadata.closest.quote }}>{metadata.closest.page}</CitationChip>
-          </span>
-        )}
         {/* One row per answer (45.0): a cut answer or an ignored setting is
             said here; the model and tokens are in More. */}
-        {!live && <AnswerUsage metadata={metadata} only="notes" onRetry={canRegenerate ? onRegenerate : undefined} />}
+        {!live && <AnswerNotes metadata={metadata} sentences={sentences} onRetry={canRegenerate ? onRegenerate : undefined} />}
       </div>
       {verify.open && <VerificationCard items={verifyItems} index={verify.index} onIndex={verify.setIndex} />}
 

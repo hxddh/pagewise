@@ -216,11 +216,6 @@ export async function listModels(
   }
 }
 
-/** The list fetched this session, if any. */
-export function cachedModels(connectionId: string): ListedModel[] | undefined {
-  return lists.get(connectionId);
-}
-
 /** OpenRouter's metadata for `model`, from this session's list (undefined before `listModels`). */
 export function openRouterModelInfo(connectionId: string, model: string): OpenRouterModelInfo | undefined {
   return openRouter.get(connectionId)?.get(model.trim());

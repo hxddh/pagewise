@@ -1,4 +1,5 @@
-import { Fragment, memo, useContext, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
+import { MarksMade } from "./AnswerNotes";
+import { Fragment, memo, useContext, useEffect, useMemo, useRef, useState } from "react";
 import { ChevronLeft, ChevronRight, ShieldCheck } from "lucide-react";
 import { isAppNote, isCitationCheckMessage, isMissingCitationCheckMessage, withoutFixLines } from "../lib/run-citation-check";
 import { extractCitations } from "../lib/citations";
@@ -22,9 +23,6 @@ function isToolUIPart(
 import { useI18n } from "../i18n";
 import { collectReadPages } from "../lib/read-pages";
 import { PageRefContext } from "./Markdown";
-import { compressPageRanges } from "../lib/page-ranges";
-import { getMarks, removeAssistantMarks, restoreMarks, subscribeMarks, type Mark } from "../lib/mark-store";
-import { useOptionalToast } from "../hooks/useToast";
 import {
   marksMade,
   segmentMessageParts,
@@ -369,43 +367,6 @@ function PagesReadTrail({ pages }: { pages: number[] }) {
         <span className="pages-read-more">{t("agent.pagesReadMore", { count: extra })}</span>
       )}
     </div>
-  );
-}
-
-/**
- * What this answer marked on the page, with the way back (56.0): the marks were made while the reader watched
- * the text, and only the "…" menu said so, as "used tools". Read from the marks there now, so the line goes
- * when they do, and after a restart Undo still takes away exactly these.
- */
-function MarksMade({ ids }: { ids: readonly string[] }) {
-  const { t } = useI18n();
-  const toast = useOptionalToast();
-  const path = useContext(CitationContext)?.path ?? null;
-  const mine = (mark: Mark) => ids.includes(mark.id);
-  const pages = useSyncExternalStore(subscribeMarks, () =>
-    path ? compressPageRanges([...new Set(getMarks(path).filter(mine).map((m) => m.page))]) : "",
-  );
-  if (!path || !pages) return null;
-  return (
-    <p className="message-check-note">
-      <span>{t("agent.activityMark", { page: pages })}</span>
-      {" · "}
-      {/* raw-button: the end of a line of text, not a control of its own */}
-      <button
-        type="button"
-        className="text-action"
-        onClick={() => {
-          const removed = removeAssistantMarks(path, mine);
-          if (removed.length === 0) return;
-          toast?.showToast(t("marks.assistantCleared", { count: removed.length }), "default", {
-            label: t("nativeMenu.undo"),
-            onClick: () => restoreMarks(path, removed),
-          });
-        }}
-      >
-        {t("nativeMenu.undo")}
-      </button>
-    </p>
   );
 }
 

@@ -44,11 +44,3 @@ export function IconChevronRight(props: IconProps) {
     </Icon>
   );
 }
-
-export function IconCheck(props: IconProps) {
-  return (
-    <Icon {...props}>
-      <path d="M3.5 8.2l3 3 6-6.5" />
-    </Icon>
-  );
-}
