@@ -33,10 +33,10 @@ const MIN_AGREE_REPEATED = 24;
 const LONG = 20;
 /** Lines that begin or end at one place down the page, for it to be a column's edge. */
 const COLUMN_EDGE = 4;
-/** A mark from before 55.0 kept no more of its words than this: its rectangles go on where they stop. */
-const CUT_AT = 500;
+/** A mark from before 55.0 kept no more of its words than 500, one back from an export before 57.0 than 300: its rectangles go on where they stop. */
+const CUT_AT = new Set([300, 500, MAX_MARK_TEXT]);
 /** Whether a mark's words stop before the mark does: what the rest of it said is not known. */
-const isCut = (mark: Mark) => mark.text.length === CUT_AT || mark.text.length === MAX_MARK_TEXT;
+const isCut = (mark: Mark) => CUT_AT.has(mark.text.length);
 /** Past this many the words say nothing about the place. */
 const MAX_PLACES_LOOKED_AT = 2_000;
 /** Of the same words on one page, this many are told apart by the mark's rectangle. */
