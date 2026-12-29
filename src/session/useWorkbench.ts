@@ -477,7 +477,9 @@ export function useWorkbench(): Workbench {
       const controller = new AbortController();
       loadAbortRef.current = controller;
 
-      // While its page is still on screen.
+      // While its page is still on screen. A note being typed is the document's before the next one is looked up:
+      // that may be this file under another name (58.0).
+      void takeTyped();
       void savePlace();
       loadingRef.current = true;
       silentLoadRef.current = isSilentHotReload;
