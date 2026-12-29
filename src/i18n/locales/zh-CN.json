@@ -258,7 +258,7 @@
     "cutOff": "这条回答中途断了，没有写完。",
     "filtered": "服务方的内容过滤中止了这条回答，可能不完整。",
     "closest": "最接近的原文",
-    "uncitedOff": "没有引用，且与所引原文不符：“{text}”",
+    "uncitedOff": "没有引用，且与所引原文不符：“{{text}}”",
     "notMarked": "文档里没有标出任何内容。",
     "notRecorded": "没有写入任何记录。",
     "notExported": "没有导出任何文件。",

@@ -116,6 +116,8 @@ const OVER = new RegExp(`(\\bnot\\s+|\\bno\\s+|不)?(?:\\b(?:above|over|exceed(?
 const UNDER = new RegExp(`(\\bnot\\s+|\\bno\\s+|不)?(?:\\b(?:below|under|(?:less|fewer|lower|shorter|earlier)\\s+than)\\b|低于|少于|小于|不足|不到)\\s*${NUMBER}`, "gi");
 const AFTER = new RegExp(`${NUMBER}\\s*[一-鿿]{0,3}?(以上|以下)`, "g");
 
+const SCALE = /\b(?:hundred|thousand|million|billion|percent)\b/gi;
+
 /** On which side of each figure `text` stands: 1 above, -1 below. */
 function sides(text: string): Array<{ n: string; side: 1 | -1; said: string }> {
   const read = (re: RegExp, side: 1 | -1) =>
@@ -126,11 +128,15 @@ function sides(text: string): Array<{ n: string; side: 1 | -1; said: string }> {
 /** Below a figure where the passage says above it, of the same thing. */
 function otherSideOf(claim: string, passage: string): string | null {
   for (const mine of sides(claim)) {
-    const rest = claim.replace(mine.said, " ");
+    const rest = claim.replace(mine.said, " ").replace(SCALE, " ");
     if (DENIED.test(rest)) continue;
     const s = statementOf(rest, passage, 0.8);
     if (!s || DENIED.test(s.text.replace(/不(?:超过|高于|低于|少于|足|到)/g, " "))) continue;
     const there = sides(s.text).filter((x) => x.n === mine.n);
+    // "Bids must be under 3 million" beside "bids over 3 million are rejected": the passage says another thing of its side.
+    const its = subjectsOf(s.text.replace(there[0]?.said ?? "", " ").replace(SCALE, " ").toLowerCase());
+    const said = subjectsOf(rest.toLowerCase());
+    if ([...its].filter((w) => said.has(w)).length < its.size * 0.6) continue;
     if (there.length === 1 && there[0]!.side !== mine.side) return `${mine.said.trim()} (${there[0]!.said.trim()})`;
   }
   return null;

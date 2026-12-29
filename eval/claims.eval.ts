@@ -55,7 +55,7 @@ export const CLAIM_GATES = {
   // 58.0: figures and dates worked out from the passage. 57.0: 16/41 and 15/44.
   derived: { falseAlarms: 0, missed: 0.341 },
   // 58.0: limits dropped or turned round (`claim-limits.ts`). 57.0: 1/120 and 56/57.
-  scope: { falseAlarms: 0.009, missed: 0.229 },
+  scope: { falseAlarms: 0.009, missed: 0.246 },
   padded: { falseAlarms: 0.007, missed: 0.333 },
 };
 

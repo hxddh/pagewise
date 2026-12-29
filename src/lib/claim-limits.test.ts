@@ -20,6 +20,7 @@ describe("a limit the claim drops or turns round (58.0)", () => {
     ["No consent is needed for an assignment to an affiliate.", "The Lender may assign to an affiliate without consent. Any other assignment requires the Borrower's consent."],
     ["Sleep restriction caused higher calorie intake.", "Sleep loss was associated with weight gain, and sleep restriction caused higher calorie intake."],
     ["单笔不足五万元的采购不需要总经理审批。", "单笔金额在五万元以上的采购须经总经理审批。"],
+    ["Bids must be under $3.4 million.", "Bids over $3.4 million are rejected."],
     ["Subletting without the Landlord's consent is not allowed.", "With the Landlord's consent the Tenant may sublet the premises."],
   ])("leaves: %s", (claim, passage) => expect(reasons(claim, passage)).toEqual([]));
 });

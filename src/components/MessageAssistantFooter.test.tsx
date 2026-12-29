@@ -20,6 +20,8 @@ vi.mock("../hooks/useToast", () => ({ useToast: () => ({ showToast: () => undefi
 import { MessageAssistantFooter } from "./MessageAssistantFooter";
 import { CitationContext } from "./CitationChip";
 import { clearCitationChecks } from "../lib/citation-check";
+import { uncitedComparisons } from "../lib/answer-sentences";
+import { forgetReadings, noteReadings, readingKey } from "../lib/second-reading-store";
 import { clearFindingAnchors } from "../lib/finding-anchors";
 import type { PageWiseUIMessage } from "../lib/message-metadata";
 import { __resetFindingStoreForTests, getFindings, removeFinding } from "../lib/finding-store";
@@ -325,4 +327,22 @@ describe("copying an answer (51.0)", () => {
     expect(written.at(-1)).not.toContain("SECRET THOUGHT");
     expect(written.at(-1)).toContain("“最终验收合格之日起三十六个月”]");
   });
+});
+
+it("names the uncited comparison the quick model found at odds with the cited passages (58.0)", async () => {
+  const cited = "The byte miss ratio of Sieve-A was 35.4 and that of LRU was 41.2.";
+  pages[3] = [run(cited)];
+  const claim = "That is 2.1 points lower than LRU.";
+  const text = `Sieve-A reaches 35.4 〔p3 "ratio of Sieve-A was 35.4"〕. ${claim}`;
+  const view0 = render(
+    <CitationContext.Provider value={{ path: PATH, totalPages: 10, onReveal: () => {} }}>
+      <MessageAssistantFooter message={{ ...message(text), metadata: { startedAt: 1 } }} />
+    </CitationContext.Provider>,
+  );
+  await waitFor(() => expect(uncitedComparisons(PATH, text)).toHaveLength(1));
+  expect(view0.container.textContent).not.toContain("agent.uncitedOff");
+  const [found] = uncitedComparisons(PATH, text);
+  act(() => noteReadings({ [readingKey(found!.claim, found!.passage)]: true }));
+  await waitFor(() => expect(view0.container.textContent).toContain(`agent.uncitedOff(${claim})`));
+  forgetReadings();
 });
