@@ -29,4 +29,27 @@ describe("search queries[]", () => {
     expect((await t.search.execute({ query: "warranty" }, options)).hint).toBeUndefined();
     expect((await t.search.execute({ queries: ["逾期违约金", "penalty"] }, options)).hint).toBeUndefined();
   });
+
+  it("names the document's sections when nothing was found, and only then (57.0)", async () => {
+    loadDoc(Array.from({ length: 5 }, (_, i) => ({ page: i + 1, text: `Clause ${i + 1}. The Supplier shall remedy defects in the goods within thirty days of notice.` })));
+    const outline = [
+      { title: "Remedies for\nDefective Goods", page: 2, level: 1 },
+      { title: "Notice of a \"defect\"", page: 3, level: 2 },
+      ...Array.from({ length: 60 }, (_, i) => ({ title: `Detail number ${i + 1} of the schedule`, page: 4, level: 3 })),
+      { title: "Limitation of Liability", page: 5, level: 1 },
+    ];
+    docCache.set({ ...docCache.get(PATH)!, outline } as never);
+    const t = createDocumentTools(newReadBudget()) as any;
+    const none = await t.search.execute({ query: "warranty" }, options);
+    expect(none.hits).toEqual([]);
+    const said: string = t.search.toModelOutput({ output: none }).value;
+    // Every upper heading, in the document's order, a page's quotes and line breaks out of it, and bounded.
+    expect(said).toMatch(/Remedies for Defective Goods; Notice of a 'defect'; Detail number 1 of the schedule; .*Limitation of Liability; …$/);
+    expect(none.hint.length).toBeLessThan(600);
+    expect((await t.search.execute({ query: "defects" }, options)).hint).toBeUndefined();
+    expect((await t.search.execute({ query: "warranty", in: ["record"] }, options)).hint).toBeUndefined();
+    // With the other-language hint, both are said.
+    const other = await t.search.execute({ query: "保修期限" }, options);
+    expect(other.hint).toMatch(/The document is in English[^]*Remedies for Defective Goods/);
+  });
 });
