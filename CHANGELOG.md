@@ -4,11 +4,21 @@ All notable changes to PageWise are documented here. Version numbers follow [Sem
 
 Each round of work takes a new major number: v23 is 23.0.0. The v22 round was the exception — it shipped as 21.1.0–21.1.2 — so there is no 22.0.0 (`docs/RELEASE.md`, "When to release").
 
-## [Unreleased]
+## [57.0.0] - 2026-12-29
+
+The v57 round: right answers are left alone, nothing you have begun is lost, and the page comes first.
+
+### Answers you can check
+- **A right answer is no longer marked, or corrected into a wrong one, because of what its passage says of something else.** From "cats are allowed but not dogs", the true sentence about cats was marked.
+- **A doubt about wording corrects nothing by itself.** The quick model has to find the same first. Figures, limits, struck-out words and quotations that are not there are still corrected at once. An answer with such a doubt can take longer to finish checking.
+- A doubt about wording alone no longer keeps a conclusion from being recorded.
+- The note under a corrected answer is about what was really changed, and the assistant is told what the passage says.
 
 ### Nothing lost
 - **What you type and do not send is kept.** The question in the ask box, an earlier question you are editing and a conclusion you are rewriting are there again, where you left them, after you open another document or quit. Nothing is sent or saved for you.
 - **A box drawn on a figure stays when the PDF is saved again** if its page is there and the figure looks exactly the same. When it does not, open the box, draw it again on the page and press Keep: it keeps its note and colour.
+- **A document stays open when its text cannot be read.** The page was taken away; now it stays, and its text is recognised from the picture.
+- A PDF on a network drive that goes away can be read on.
 - What the disk would not take is tried again until it is saved. After three attempts it was left until your next change.
 - The record has no limit across documents any more. At 5,000 conclusions in all, new ones were not saved.
 - Undo takes back a note as it was before you began to type, not its last words only.
@@ -16,8 +26,30 @@ Each round of work takes a new major number: v23 is 23.0.0. The v22 round was th
 - A long highlight in an exported PDF comes back whole when the PDF is opened again. It was cut to 300 characters.
 - Restoring a damaged file saves your latest work first.
 
+### Reading
+- **In a narrow window, the sidebar and the assistant are opaque.** The page's words ran through theirs on a Mac and on Windows.
+- **Select All and Copy take the whole document**, not only the pages near the one you see.
+- **Slides fill the window at Fit width.** On a wide screen they were half the size Fit page gave them.
+- The outline tells chapters from their sections in PDFs with bookmarks.
+- After a search is closed, Escape puts its highlight out.
+- An answer you read in the panel stays there when you close it, and does not drop onto the page.
+- Fit page and back returns to the line you were on.
+- The warm page is as warm as it was meant to be, and pages no longer flash as they are drawn.
+- Long file names are cut in the middle, so two versions can be told apart. The zoom menu ticks what is in force.
+
+### Assistant
+- **A figure is found however the page writes it**: 30天 finds 三十日, and $500,000 finds "five hundred thousand dollars".
+- The thinking of some models on your own computer no longer appears as the answer.
+- A question too long for the model, or a key the service refuses, is explained in plain words for more services.
+- The assistant is warned again of text on a page that a reader cannot see.
+- When a search finds nothing, the assistant is given the document's own section names to look again with.
+
 ### Export
 - The marks in an exported report show the page number as printed, and say which were not surely found in this version and which the assistant made.
+
+### Safety
+- PDF pages are drawn by a newer PDFium, and a security fix for the Linux desktop connection is in.
+- A new version is offered as the latest only after its installers were opened on every system.
 
 ## [56.0.0] - 2026-12-28
 
