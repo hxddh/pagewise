@@ -74,6 +74,26 @@ export async function checkTraceable(
 const bare = (words: string) => words.normalize("NFKC").toLowerCase().replace(/[^\p{L}\p{N}]+/gu, "");
 const onPage = (text: string, quote: string) => bare(quote).length >= 12 && bare(text).includes(bare(quote));
 
+/**
+ * Evidence copied from two clauses with the number between them left out (58.0) is on the page sentence by sentence and
+ * nowhere as one: the longest stretch that is one stands for it. Anything with a sentence the page lacks stays as given.
+ */
+export function onePassage(path: string, cited: readonly number[], evidence: string): string {
+  const texts = docCache.getPages(path).filter((p) => cited.includes(p.page)).map((p) => bare(p.text));
+  const has = (words: string) => texts.some((text) => text.includes(bare(words)));
+  if (has(evidence)) return evidence;
+  const sentences = evidence.split(/(?<=[。！？；])|(?<=[.!?;])\s+/).filter((s) => bare(s));
+  if (sentences.length < 2 || !sentences.every((s) => bare(s).length >= 8 && has(s))) return evidence;
+  let best = "";
+  for (let from = 0; from < sentences.length; from += 1) {
+    for (let to = sentences.length; to > from; to -= 1) {
+      const run = sentences.slice(from, to).join(/[。；]/.test(evidence) ? "" : " ").trim();
+      if (run.length > best.length && has(run)) best = run;
+    }
+  }
+  return best || evidence;
+}
+
 async function confirmed(claim: string, passage: string, signal?: AbortSignal): Promise<boolean> {
   const { contradictionsConfirmed } = await import("../second-reading");
   return (await contradictionsConfirmed([{ claim, passage }], signal))[0] === true;
