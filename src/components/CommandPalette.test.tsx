@@ -47,6 +47,13 @@ describe("command palette keyboard order", () => {
     }
   });
 
+  it("names a section only when there are rows to group (58.0)", () => {
+    const commands = [["one", "view"], ["two", "view"], ["three", "file"]].map(([id, section]) => ({ id, label: id, section, run: () => {} }));
+    render(<CommandPalette open commands={commands as never} onClose={() => {}} />);
+    expect(document.querySelectorAll(".palette-section")).toHaveLength(2);
+    expect(document.querySelectorAll(".palette-section-label")).toHaveLength(1);
+  });
+
   it("is not moved by a pointer that only rests where a row appears (50.0)", () => {
     const commands = ["one", "two", "three"].map((id) => ({ id, label: id, section: "view", run: () => {} }));
     render(<CommandPalette open commands={commands as never} onClose={() => {}} />);

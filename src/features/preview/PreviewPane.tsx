@@ -637,7 +637,7 @@ function PreviewPaneInner({
   // gutter, so there N has nothing to open. (v32 opened the card on every Mark.)
   const lastMarkRef = useRef<string | null>(null);
   const createSelectionMarks = useCallback(
-    (chosen: AskSelection | null = askSel) => {
+    (chosen: AskSelection | null = askSel, withNote = false) => {
       if (!chosen) return;
       const target = wholeWords(chosen, window.getSelection());
       const slices =
@@ -665,8 +665,8 @@ function PreviewPaneInner({
           }
           // A lost mark was open: these are its words here, and it keeps its note and colour (56.0).
           if (lost && putMarkBack(doc.path, lost, inputs)) {
-            onSelectMark?.(null);
-            if (doc.kind === "pdf") lastMarkRef.current = lost;
+            onSelectMark?.(withNote ? lost : null);
+            if (doc.kind === "pdf" && !withNote) lastMarkRef.current = lost;
             return;
           }
           for (const input of inputs) {
@@ -677,7 +677,8 @@ function PreviewPaneInner({
             }
             if (!firstCreatedId) firstCreatedId = mark.id;
           }
-          if (doc.kind === "pdf" && firstCreatedId) lastMarkRef.current = firstCreatedId;
+          if (withNote && firstCreatedId) onSelectMark?.(firstCreatedId);
+          else if (doc.kind === "pdf" && firstCreatedId) lastMarkRef.current = firstCreatedId;
         } catch {
           // Nothing to place the mark against; leaving the page unmarked is
           // better than marking it in the wrong spot.
@@ -702,7 +703,8 @@ function PreviewPaneInner({
     [doc.path, doc.stamp, lostMarkId, onSelectMark, showToast, t],
   );
 
-  // N, right after Mark: open the note of the mark just made. A new selection forgets it.
+  // N, right after Mark: open the note of the mark just made. A new selection forgets it, and N keeps that one
+  // and opens its note (58.0).
   useEffect(() => {
     if (askSel) lastMarkRef.current = null;
   }, [askSel]);
@@ -710,6 +712,11 @@ function PreviewPaneInner({
     const onKey = (e: KeyboardEvent) => {
       if (e.defaultPrevented || e.metaKey || e.ctrlKey || e.altKey || e.key.toLowerCase() !== "n") return;
       if (isTypingTarget(e.target) || isOverlayOpen()) return;
+      if (askSel && doc.kind === "pdf") {
+        e.preventDefault();
+        createSelectionMarks(askSel, true);
+        return;
+      }
       const mark = getMarks(doc.path).find((m) => m.id === lastMarkRef.current);
       if (!mark) return;
       lastMarkRef.current = null;
@@ -720,7 +727,7 @@ function PreviewPaneInner({
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [doc.path, page, jumpWithHistory, onSelectMark]);
+  }, [askSel, createSelectionMarks, doc.kind, doc.path, page, jumpWithHistory, onSelectMark]);
 
   // `adopt`: the ask box took the caret with words selected (55.0). They go over the question at once, as the
   // reader may already be typing, and the caret is left where it is.

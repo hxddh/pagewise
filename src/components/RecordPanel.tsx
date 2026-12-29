@@ -19,6 +19,7 @@ import {
   User,
 } from "lucide-react";
 import { markdownToPlainText } from "../lib/markdown-text";
+import { hasFormula } from "../lib/plain-formula";
 import { recordLevel } from "../lib/trust-level";
 import { setHoveredHighlight } from "../lib/hover-highlight";
 import { longKey, longText, shortKey } from "../lib/trust-text";
@@ -112,6 +113,9 @@ export function bylineLabel(
   }
   return finding.author === "reader" ? t("record.byReader") : t("record.byAssistant");
 }
+
+/** A claim's formula is drawn as the answer it was kept from drew it (58.0); the rest stays plain. */
+const claimText = (claim: string) => (hasFormula(claim) ? <Markdown>{claim}</Markdown> : markdownToPlainText(claim));
 
 type RecordViewMode = "list" | "matrix";
 
@@ -701,7 +705,7 @@ function RecordMatrixRow({
       )}
       <td className="record-matrix-val">
         {finding.value && <strong className="record-matrix-short">{finding.value}</strong>}
-        <span className="record-matrix-claim">{markdownToPlainText(finding.claim)}</span>
+        <span className="record-matrix-claim">{claimText(finding.claim)}</span>
       </td>
       <td className="record-matrix-page">
         {/* raw-button: compact page jump button inside the extraction matrix */}
@@ -907,19 +911,7 @@ function RecordEntry({
       }}
       onMouseLeave={() => setHoveredHighlight(null)}
     >
-      <div className="record-entry-head">
-        <span className={`record-byline ${byReader ? "record-byline-reader" : ""}`}>
-          {finding.origin === "sample" ? (
-            <FlaskConical size={11} aria-hidden />
-          ) : finding.origin === "pdf-annotation" ? (
-            <StickyNote size={11} aria-hidden />
-          ) : byReader ? (
-            <User size={11} aria-hidden />
-          ) : (
-            <Sparkles size={11} aria-hidden />
-          )}
-          {bylineLabel(finding, t)}
-        </span>
+      {(finding.group || finding.key || finding.verdict || inactive) && <div className="record-entry-head">
         {(finding.group || finding.key) && (
           <span className="record-meta-tag">
             {[finding.group, finding.key].filter(Boolean).join(" · ")}
@@ -939,6 +931,42 @@ function RecordEntry({
                 : t(longKey("retracted"))}
           </span>
         )}
+      </div>}
+      <div className="record-entry-head record-entry-claim">
+      {editing ? (
+        <form
+          className="record-edit-form"
+          onSubmit={(e) => {
+            e.preventDefault();
+            submitEdit();
+          }}
+        >
+          <Input
+            size="sm"
+            value={draft}
+            aria-label={t("record.claimLabel")}
+            autoFocus={opened}
+            onChange={(e) => {
+              setOpened(true);
+              keep(e.target.value);
+            }}
+            onKeyDown={(e) => {
+              if (e.nativeEvent.isComposing || e.keyCode === 229) return;
+              if (e.key === "Escape") close();
+            }}
+          />
+          <div className="record-edit-actions">
+            <Button type="submit" variant="secondary" size="sm" disabled={!draft.trim()}>
+              {t("record.saveClaim")}
+            </Button>
+            <Button type="button" variant="ghost" size="sm" onClick={close}>
+              {t("common.cancel")}
+            </Button>
+          </div>
+        </form>
+      ) : (
+        <div className="record-claim">{claimText(finding.claim)}</div>
+      )}
         {!inactive && !editing && (
           <Button
             variant="ghost"
@@ -984,40 +1012,6 @@ function RecordEntry({
           </Button>
         )}
       </div>
-      {editing ? (
-        <form
-          className="record-edit-form"
-          onSubmit={(e) => {
-            e.preventDefault();
-            submitEdit();
-          }}
-        >
-          <Input
-            size="sm"
-            value={draft}
-            aria-label={t("record.claimLabel")}
-            autoFocus={opened}
-            onChange={(e) => {
-              setOpened(true);
-              keep(e.target.value);
-            }}
-            onKeyDown={(e) => {
-              if (e.nativeEvent.isComposing || e.keyCode === 229) return;
-              if (e.key === "Escape") close();
-            }}
-          />
-          <div className="record-edit-actions">
-            <Button type="submit" variant="secondary" size="sm" disabled={!draft.trim()}>
-              {t("record.saveClaim")}
-            </Button>
-            <Button type="button" variant="ghost" size="sm" onClick={close}>
-              {t("common.cancel")}
-            </Button>
-          </div>
-        </form>
-      ) : (
-        <p className="record-claim">{markdownToPlainText(finding.claim)}</p>
-      )}
       {finding.why && <p className="record-why">{finding.why}</p>}
       {finding.evidence && <p className="record-evidence">{finding.evidence}</p>}
       {finding.body && (
@@ -1046,27 +1040,43 @@ function RecordEntry({
           placement={placement}
           path={path}
           stamp={stamp}
-          onRevealFinding={onRevealFinding}
         />
       )}
+      {/* Who, where, and the way back: one line (58.0). It was three, and the page was in it twice. */}
       <div className="record-pages">
-        {finding.pages.map((page) => (
-          <Button
-            key={page}
-            variant="ghost"
-            size="sm"
-            className={`chip record-page-chip ${page === currentPage ? "here" : ""}`}
-            title={t("preview.pageTitle", { page })}
-            onClick={() => onJumpToPage(page)}
-          >
-            {page}
-          </Button>
-        ))}
+        <span className={`record-byline ${byReader ? "record-byline-reader" : ""}`}>
+          {finding.origin === "sample" ? (
+            <FlaskConical size={11} aria-hidden />
+          ) : finding.origin === "pdf-annotation" ? (
+            <StickyNote size={11} aria-hidden />
+          ) : byReader ? (
+            <User size={11} aria-hidden />
+          ) : (
+            <Sparkles size={11} aria-hidden />
+          )}
+          {bylineLabel(finding, t)}
+        </span>
+        {finding.pages.map((page) => {
+          const found = trust === "located" && placement?.status === "located" && placement.anchor.page === page;
+          return (
+            <Button
+              key={page}
+              variant="ghost"
+              size="sm"
+              className={`record-page-chip${page === currentPage ? " here" : ""}`}
+              title={found ? t(longKey("located"), { page }) : undefined}
+              onClick={() => (found && onRevealFinding ? onRevealFinding(finding.id, page) : onJumpToPage(page))}
+            >
+              {found && <Crosshair size={11} aria-hidden />}
+              {t("preview.pageTitle", { page })}
+            </Button>
+          );
+        })}
         {finding.source && onRevealMessage && (hasMessage?.(finding.source.messageId) ?? true) && (
           <Button
             variant="ghost"
             size="sm"
-            className="chip record-page-chip"
+            className="record-page-chip"
             onClick={() => onRevealMessage(finding.source!.messageId)}
           >
             <MessageSquare size={11} aria-hidden />
@@ -1080,7 +1090,7 @@ function RecordEntry({
 
 /**
  * The one line that says how far to trust this, and the one control that can
- * change it. Located: a button to the passage. Anything the reader can
+ * change it. Located: nothing, its page is a button to the passage. Anything the reader can
  * settle: "I checked this". Confirmed: the way back out.
  */
 function TrustLine({
@@ -1089,29 +1099,14 @@ function TrustLine({
   placement,
   path,
   stamp,
-  onRevealFinding,
 }: {
   finding: Finding;
   trust: Trust;
   placement: ReturnType<typeof useFindingPlacement>;
   path: string;
   stamp: string;
-  onRevealFinding?: (id: string, page: number) => void;
 }) {
   const { t, locale } = useI18n();
-  if (trust === "located" && placement?.status === "located") {
-    return (
-      <Button
-        variant="link"
-        size="sm"
-        className="record-locate record-locate-found"
-        onClick={() => onRevealFinding?.(finding.id, placement.anchor.page)}
-      >
-        <Crosshair size={11} aria-hidden />
-        {t(longKey("located"), { page: placement.anchor.page })}
-      </Button>
-    );
-  }
   if (trust === "confirmed") {
     return (
       <p className="record-locate record-locate-confirmed">
@@ -1128,7 +1123,8 @@ function TrustLine({
       </p>
     );
   }
-  if (trust === "retracted") return null;
+  // Found on its page: the page below says so.
+  if (trust === "retracted" || (trust === "located" && placement?.status === "located")) return null;
   // The level first, the reason after it — the same three words as the chips
   // in the answer, and the same sentence (16.0, one table of both).
   const level = recordLevel(trust);

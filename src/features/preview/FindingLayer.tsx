@@ -3,6 +3,7 @@ import { useI18n } from "../../i18n";
 import { getHoveredHighlight, subscribeHoveredHighlight } from "../../lib/hover-highlight";
 import { getPageGeometry } from "../../lib/pdf";
 import { findingsOnPage, isSuperseded, getFindings, type Finding } from "../../lib/finding-store";
+import { plainWords } from "../../lib/plain-formula";
 import { placeFinding, type FindingAnchor } from "../../lib/finding-anchors";
 import { quoteBoxes, type HighlightBox } from "./search-highlight";
 import { activeTextLayer } from "./text-layer";
@@ -111,8 +112,8 @@ export function FindingLayer({ path, page, revision, selectedId, textLayerActive
             key={`${finding.id}-${i}`}
             type="button"
             className={`pdf-finding${doubted ? " pdf-finding-doubted" : ""}${finding.id === selectedId ? " pdf-finding-selected" : ""}${finding.id === hoveredFindingId ? " pdf-finding-hovered" : ""}`}
-            title={finding.claim}
-            aria-label={t("record.onPage", { claim: finding.claim })}
+            title={plainWords(finding.claim)}
+            aria-label={t("record.onPage", { claim: plainWords(finding.claim) })}
             style={{
               left: `${box.left * 100}%`,
               top: `${box.top * 100}%`,

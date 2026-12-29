@@ -744,8 +744,6 @@
     "popover": {
       "label": "Why this citation is flagged",
       "quoted": "Quoted as from page {{pages}}",
-      "claimSays": "Answer states",
-      "passageSays": "Page {{page}} passage",
       "jumpToPage": "Jump to page {{page}}",
       "reconcile": "Ask AI to reconcile",
       "reconcilePrompt": "On page {{pages}}, your claim “{{claim}}” was flagged because of {{reasons}}. Re-read the exact passage on page {{pages}} and correct the statement or explain the discrepancy with exact quotes.",

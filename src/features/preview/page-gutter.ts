@@ -36,6 +36,7 @@ import {
   type Finding,
 } from "../../lib/finding-store";
 import type { AnswerNote, PageCitation } from "../../lib/page-citations";
+import { plainWords } from "../../lib/plain-formula";
 import type { Citation } from "../../lib/citations";
 import type { SentenceReason, SentenceState } from "../../lib/answer-sentences";
 
@@ -208,9 +209,9 @@ function findingEntries(path: string, page: number): GutterEntry[] {
   return findings.slice(0, MAX_MARGIN_ENTRIES).map((finding) => ({
     kind: "finding" as const,
     id: finding.id,
-    note: finding.claim,
+    note: plainWords(finding.claim),
     page,
-    text: finding.claim,
+    text: plainWords(finding.claim),
   }));
 }
 
@@ -261,13 +262,13 @@ export function columnEntries(
     out.push({
       kind: "answer",
       id: note.messageId,
-      note: note.text,
+      note: plainWords(note.text),
       page,
-      text: note.text,
+      text: plainWords(note.text),
       state: note.state,
       reason: note.reason,
       ...(note.unstated ? { unstated: note.unstated } : {}),
-      ...(note.clause ? { clause: note.clause } : {}),
+      ...(note.clause ? { clause: plainWords(note.clause) } : {}),
       citations: note.citations,
     });
   }

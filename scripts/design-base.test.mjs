@@ -177,7 +177,7 @@ describe("the design base", () => {
       /^\.resize-handle/, // the edge being dragged
       /^\.(drop-overlay|region-)/, // what is being dropped or boxed
       /^\.(pdf-|text-layer|textLayer|cite-highlight|link-|page-flash|reading-)/, // on the page itself
-      /search-highlight/,
+      /search-highlight|^\.hit-term$/, // the word found, on the page and in the list of hits (58.0)
       /::selection/,
     ];
     const strays = files

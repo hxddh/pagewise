@@ -744,8 +744,6 @@
     "popover": {
       "label": "这条引文为什么被标出",
       "quoted": "标注出自第 {{pages}} 页",
-      "claimSays": "回答表述",
-      "passageSays": "第 {{page}} 页原文段落",
       "jumpToPage": "跳到第 {{page}} 页核对",
       "reconcile": "让助手核对并修正",
       "reconcilePrompt": "第 {{pages}} 页中，你的表述「{{claim}}」被标出异常（{{reasons}}）。请重读第 {{pages}} 页原文，修正该表述或附精确原文说明差异原因。",

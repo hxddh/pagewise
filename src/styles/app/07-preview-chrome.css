@@ -277,10 +277,7 @@
 .hit-term {
   padding: 0 1px;
   border-radius: 2px;
-  background: color-mix(in srgb, var(--mark-highlight) 45%, transparent);
+  /* As the page lights it (58.0): yellow is the reader's own ink. */
+  background: color-mix(in srgb, var(--accent) 26%, transparent);
   color: var(--text);
-}
-
-:root[data-theme="dark"] .hit-term {
-  background: color-mix(in srgb, var(--mark-highlight) 27%, transparent); /* 4.5:1 in the row chosen too (55.0) */
 }

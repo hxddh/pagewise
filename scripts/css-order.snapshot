@@ -108,6 +108,7 @@ td > .cite:first-child::before
 .cite-popover
 .cite-popover-body
 .cite-popover-body p
+.cite-popover-body > :last-child
 .cite-popover-verdict
 .cite-popover-quote
 .cite-hover-card
@@ -154,8 +155,6 @@ td > .cite:first-child::before
 .record-why
 .record-evidence
 .record-locate
-.record-locate-found
-.record-locate-found:hover
 .record-level
 .record-locate-said
 .record-locate-said > svg
@@ -167,13 +166,15 @@ td > .cite:first-child::before
 .record-body > :first-child
 .record-body > :last-child
 .record-body table
-.record-edit
-.record-edit + .record-strike
 .record-edit-actions
-.record-strike
+.record-entry-claim
+.record-entry-claim > :first-child
+.record-entry-claim > .ui-btn
 .record-entry-inactive
 .record-entry-inactive .record-claim
 .record-pages
+.record-pages .ui-btn
+.record-pages .record-byline
 .record-empty
 .record-empty-hint
 .record-marks
@@ -255,7 +256,6 @@ td > .cite:first-child::before
 .hit-snippet
 .doc-search-input::-webkit-search-cancel-button
 .hit-term
-:root[data-theme="dark"] .hit-term
 # 08-recents-toasts.css
 .loading-overlay
 .loading-card
@@ -479,9 +479,6 @@ td > .cite:first-child::before
   .message .message-edit-trigger
 .message-action-labelled
 .panel-tab-count
-.cite-diff-block
-.cite-diff-label
-.cite-diff-text
 .verify-strip
 .verify-strip-card
 .verify-strip-nav

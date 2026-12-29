@@ -375,7 +375,7 @@ describe("CSS hygiene", () => {
 
   it("keeps red text and a matched word readable on the grounds they stand on (55.0)", () => {
     // Both were measured under 4.5:1 in the dark theme: red on a raised surface under the
-    // pointer, and the row chosen in the search under its yellow.
+    // pointer, and the row chosen in the search under what lights the word (the page's blue since 58.0).
     const tokens = readFileSync(join(ROOT, "src/styles/tokens.css"), "utf8");
     const chrome = readFileSync(join(ROOT, "src/styles/app/07-preview-chrome.css"), "utf8");
     const hex = (v) => [1, 3, 5].map((i) => parseInt(v.slice(i, i + 2), 16));
@@ -385,8 +385,8 @@ describe("CSS hygiene", () => {
       return 0.2126 * r + 0.7152 * g + 0.0722 * b;
     };
     const ratio = (a, b) => (Math.max(luminance(a), luminance(b)) + 0.05) / (Math.min(luminance(a), luminance(b)) + 0.05);
-    const mix = (selector) => Number(new RegExp(`(?:^|\\n)${selector.replace(/[.[\]]/g, "\\$&")} \\{[^}]*--mark-highlight\\) (\\d+)%`).exec(chrome)?.[1]) / 100;
-    for (const [selector, hit] of [[":root", ':root[data-theme="dark"] .hit-term'], ['[data-theme="light"]', ".hit-term"]]) {
+    const mix = (selector) => Number(new RegExp(`(?:^|\\n)${selector.replace(/[.[\]]/g, "\\$&")} \\{[^}]*--accent\\) (\\d+)%`).exec(chrome)?.[1]) / 100;
+    for (const [selector, hit] of [[":root", ".hit-term"], ['[data-theme="light"]', ".hit-term"]]) {
       const start = tokens.indexOf(`${selector} {`);
       const body = tokens.slice(start, tokens.indexOf("\n}", start));
       const token = (name) => new RegExp(`${name}:\\s*([^;]+);`).exec(body)?.[1];
@@ -394,7 +394,7 @@ describe("CSS hygiene", () => {
       const raised = hex(token("--bg-elevated"));
       const ground = (name) => over(wash(name).slice(0, 3), wash(name)[3], raised);
       expect(ratio(hex(token("--danger")), ground("--bg-hover")), `${selector} --danger`).toBeGreaterThanOrEqual(4.5);
-      expect(ratio(hex(token("--text")), over(hex("#ffd54a"), mix(hit), ground("--bg-selected"))), hit).toBeGreaterThanOrEqual(4.5);
+      expect(ratio(hex(token("--text")), over(hex(token("--accent")), mix(hit), ground("--bg-selected"))), hit).toBeGreaterThanOrEqual(4.5);
     }
   });
 

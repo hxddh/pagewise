@@ -291,24 +291,6 @@
 
 /* --- v42: Playbooks, Extraction Matrix, Verification Strip --- */
 
-.cite-diff-block {
-  margin-top: var(--space-xs);
-}
-
-.cite-diff-label {
-  margin: 0 0 2px;
-  font-size: var(--text-sm);
-  font-weight: 500;
-  color: var(--text-muted);
-}
-
-.cite-diff-text {
-  margin: 0;
-  font-size: var(--text-sm);
-  line-height: var(--leading-tight);
-  color: var(--text);
-}
-
 .verify-strip {
   margin-top: var(--space-xs);
 }

@@ -106,9 +106,9 @@ describe("the keyboard's walk through the record panel", () => {
       "marks.strike",
       "record.showBody",
       "record.confirm",
-      // The pages the claim cites, as their printed numbers.
-      "2",
-      "4",
+      // The pages the claim cites.
+      "preview.pageTitle",
+      "preview.pageTitle",
       "record.backToAnswer",
       // The reader's own ink, after the assistant's conclusions.
       "the passage 3",
