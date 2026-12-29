@@ -34,7 +34,7 @@ export const MAX_ANNOTATIONS = 200;
 const MAX_CONTENTS = 600;
 /** PageWise's own notes are restored whole: a mark's note may be 2,000 characters (`MAX_NOTE_TEXT`). */
 export const PAGEWISE_MAX_CONTENTS = 2_000;
-/** Longest quoted span of the text a highlight covers. */
+/** Longest quoted span of the text another's highlight covers. The reader's own is restored whole (57.0): it is found again by it. */
 const MAX_OVERLAID = 300;
 
 export interface DocAnnotation {
@@ -226,7 +226,8 @@ export function readableAnnotations(
     const contents = ours
       ? rawStrOf(a.contentsObj).slice(0, PAGEWISE_MAX_CONTENTS)
       : strOf(a.contentsObj).slice(0, MAX_CONTENTS);
-    const quoted = strOf(a.overlaidText).slice(0, MAX_OVERLAID);
+    const covered = strOf(a.overlaidText);
+    const quoted = ours ? covered : covered.slice(0, MAX_OVERLAID);
     if (!contents && !quoted && !ours) continue;
 
     const quadRects = QUAD_MARKUP_SUBTYPES.has(subtype) ? quadRectsOf(a.quadPoints) : [];

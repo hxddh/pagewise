@@ -3,7 +3,7 @@
  *
  * A finding is a claim, its evidence and — when the reader keeps a whole answer
  * — the answer itself, up to 20,000 characters. All of it used to live in
- * `findings.json`, one document array per file: at the store's caps (5,000
+ * `findings.json`, one document array per file: at the caps it had until 57.0 (5,000
  * findings across documents) the file measured ~104 MB, and *every* edit
  * rewrote all of it on a 400 ms debounce. Keeping one answer re-serialised the
  * four thousand others with it.

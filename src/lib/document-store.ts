@@ -8,6 +8,8 @@ import type { StoreRuntime } from "./json-store";
 /** A file that cannot be read is tried again after this long, then half as often each time, down to the second. */
 const READ_AGAIN_MS = 2_000;
 const MAX_READ_AGAIN_MS = 30_000;
+/** The longest pause before a write that failed is tried again; each is twice the one before (57.0). */
+const MAX_RETRY_MS = 60_000;
 /** Documents remembered to have been given their copy. */
 const MAX_COPIED = 1_000;
 
@@ -34,9 +36,6 @@ export interface DocumentStoreOptions<Doc, Entry> {
   normalizeRaw?: (raw: unknown) => unknown;
   /** Coalesce a burst of edits into one write. */
   flushDelayMs: number;
-  /** Entries kept for one document, and in total across the store. */
-  maxPerDoc: number;
-  maxTotal: number;
   /** The entries a stored document holds. */
   entriesOf(doc: Doc): Entry[];
   /** A stored document holding exactly `entries`, and the fingerprint with them. */
@@ -137,8 +136,6 @@ export function createDocumentStore<Doc extends { path: string; identity?: strin
     migrations,
     normalizeRaw = (raw: unknown) => raw,
     flushDelayMs,
-    maxPerDoc,
-    maxTotal,
     entriesOf,
     build,
     sanitize,
@@ -278,8 +275,8 @@ export function createDocumentStore<Doc extends { path: string; identity?: strin
     readAgainMs = Math.min(readAgainMs * 2, MAX_READ_AGAIN_MS);
   }
 
-  let retryCount = 0;
-  const MAX_AUTO_RETRIES = 2;
+  /** Writes that failed in a row. While there are any, what waits is tried again until it is saved (57.0). */
+  let failures = 0;
 
   function scheduleFlush(delayMs = flushDelayMs): void {
     if (flushTimer) return;
@@ -364,9 +361,13 @@ export function createDocumentStore<Doc extends { path: string; identity?: strin
     },
 
     replace(path, entries) {
-      retryCount = 0;
       byPath.set(path, entries);
       dirty.add(path);
+      // Now, not at the end of a long pause after a failure.
+      if (failures > 0 && flushTimer) {
+        clearTimeout(flushTimer);
+        flushTimer = null;
+      }
       scheduleFlush();
     },
 
@@ -403,8 +404,7 @@ export function createDocumentStore<Doc extends { path: string; identity?: strin
             if (writeKind) reportWriteFailed(file, writeKind, { toast: false });
             throw new HeldBackError(`${file} was written by a later PageWise`);
           }
-          const before = new Map(docs.map((d) => [d.path, d] as const));
-          const stored = new Map(before);
+          const stored = new Map(docs.map((d) => [d.path, d] as const));
           for (const path of paths) {
             // Not in memory: nothing here to write, and an empty list would read
             // as "the reader removed them all" (16.0).
@@ -413,51 +413,24 @@ export function createDocumentStore<Doc extends { path: string; identity?: strin
             if (entries.length === 0) stored.delete(path);
             else {
               const identity = identityByPath.get(path) ?? stored.get(path)?.identity;
-              stored.set(path, build(path, entries.slice(0, maxPerDoc), identity));
+              stored.set(path, build(path, entries, identity));
             }
-          }
-          const touched = new Set(paths);
-          let total = 0;
-          for (const doc of stored.values()) if (!touched.has(doc.path)) total += entriesOf(doc).length;
-          const refused: string[] = [];
-          for (const path of paths) {
-            const doc = stored.get(path);
-            if (!doc) continue;
-            const n = entriesOf(doc).length;
-            if (total + n <= maxTotal) {
-              total += n;
-              continue;
-            }
-            refused.push(path);
-            const previous = before.get(path);
-            if (previous) {
-              stored.set(path, previous);
-              total += entriesOf(previous).length;
-            } else stored.delete(path);
           }
           const kept = [...stored.values()];
           const index = sidecar ? await sidecar.externalize(kept) : kept;
-          const taken = paths.filter((path) => copied.has(path) && !refused.includes(path));
+          const taken = paths.filter((path) => copied.has(path));
           await writeDocs(index, taken.map((path) => `${copied.get(path)} ${path}`));
           for (const path of taken) copied.delete(path);
           if (sidecar) await sidecar.prune(kept).catch(() => {});
-          if (refused.length > 0) {
-            for (const path of refused) dirty.add(path);
-            reportStoreProblem(file, "full");
-            if (writeKind) reportWriteFailed(file, writeKind, { toast: false });
-          } else {
-            retryCount = 0;
-            if (writeKind && ![...dirty].some((path) => unread.has(path))) reportWriteSucceeded(file);
-          }
+          failures = 0;
+          if (writeKind && ![...dirty].some((path) => unread.has(path))) reportWriteSucceeded(file);
         })
         .catch((err) => {
           for (const path of paths) dirty.add(path);
           if (!(err instanceof HeldBackError)) {
             if (writeKind) reportWriteFailed(file, writeKind);
-            if (retryCount < MAX_AUTO_RETRIES) {
-              retryCount += 1;
-              scheduleFlush(flushDelayMs * 2 ** retryCount);
-            }
+            failures += 1;
+            scheduleFlush(Math.min(flushDelayMs * 2 ** Math.min(failures, 20), MAX_RETRY_MS));
           }
         })
         .finally(() => {
@@ -470,7 +443,7 @@ export function createDocumentStore<Doc extends { path: string; identity?: strin
     },
 
     reset() {
-      retryCount = 0;
+      failures = 0;
       forgetAfterFlush.clear();
       moves.clear();
       renewed.clear();
@@ -491,6 +464,13 @@ export function createDocumentStore<Doc extends { path: string; identity?: strin
       runtime.resetStore();
     },
   };
+
+  // The reader is back, perhaps from freeing the disk or plugging it in again: no need to wait out the pause.
+  if (typeof window !== "undefined") {
+    window.addEventListener("focus", () => {
+      if (failures > 0 && dirty.size > 0) void store.flush();
+    });
+  }
 
   return store;
 }

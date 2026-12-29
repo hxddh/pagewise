@@ -27,7 +27,7 @@ const citations = new Map<number, PageCitation[]>([
   [2, [{ messageId: "a1", page: 2, quote: "quoted words" }]],
 ]);
 
-vi.mock("../../lib/mark-store", () => ({ getMarks: () => marks, MAX_NOTE_TEXT: 2000, setMarkNote: () => {}, removeMark: () => {}, restoreMark: () => {} }));
+vi.mock("../../lib/mark-store", () => ({ getMarks: () => marks, MAX_NOTE_TEXT: 2000, setMarkNote: () => {}, noteEditDone: () => {}, removeMark: () => {}, restoreMark: () => {} }));
 vi.mock("../../lib/finding-store", () => ({
   getFindings: () => findings,
   findingsOnPage: () => findings,

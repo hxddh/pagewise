@@ -6,6 +6,7 @@ import { cardLines, columnEntries, columnTops, cardExcerpt, gutterEntries, type 
 import {
   getMarks,
   MAX_NOTE_TEXT,
+  noteEditDone,
   removeMark,
   restoreMark,
   setMarkColor,
@@ -204,8 +205,9 @@ function MarkNotePopoverBody({
     return () => {
       stop();
       save();
+      noteEditDone(path);
     };
-  }, [save]);
+  }, [save, path]);
 
   useEffect(() => {
     requestAnimationFrame(() => textareaRef.current?.focus());
@@ -259,7 +261,10 @@ function MarkNotePopoverBody({
             composing.current = false;
             saveSoon();
           }}
-          onBlur={save}
+          onBlur={() => {
+            save();
+            noteEditDone(path);
+          }}
           onKeyDown={(e) => {
             if (e.nativeEvent.isComposing || e.keyCode === 229) return;
             if (e.key === "Escape") {

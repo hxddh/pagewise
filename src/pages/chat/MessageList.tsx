@@ -15,6 +15,8 @@ import { Button } from "../../components/ui/Button";
 import { MessageRow } from "./MessageRow";
 
 export interface MessageListProps {
+  /** The document the conversation is about. */
+  path?: string;
   messages: UIMessage[];
   /** Chat history is being read from disk. */
   chatLoading: boolean;
@@ -62,6 +64,7 @@ export interface MessageListProps {
 export const FIRST_TURNS = 10;
 
 export function MessageList({
+  path,
   messages,
   chatLoading,
   busy,
@@ -200,6 +203,7 @@ export function MessageList({
               return (
                 <MessageRow
                   key={m.id}
+                  path={path}
                   message={m}
                   live={isInFlight}
                   settling={settling && m.id === lastAssistant?.id && !busy}

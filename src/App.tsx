@@ -1,7 +1,9 @@
-import { lazy, Suspense, useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
+import { lazy, Suspense, useCallback, useEffect, useRef, useState } from "react";
 import { ToastProvider, useToast } from "./hooks/useToast";
 import { subscribeStoreProblem, subscribeStoreUnreadable, subscribeWriteHealth } from "./lib/store-health";
-import { BACKED_UP_STORES, restoreStoreFile } from "./lib/atomic-store";
+import { BACKED_UP_STORES } from "./lib/atomic-store";
+import { restoreAndReload } from "./lib/store-restore";
+import { DRAFTS_FILE, draftOf, useAskDraft } from "./lib/drafts";
 import { PREFERENCES_FILE } from "./lib/preferences";
 import { useWorkbench } from "./session/useWorkbench";
 import { useI18n } from "./i18n";
@@ -90,7 +92,6 @@ function AppContent() {
   const prefs = useWorkbenchPrefs();
   const overlays = useWorkbenchOverlays(s.assistant.shell.setSettingsOpen);
 
-  const [composerDraft, setComposerDraft] = useState("");
   /**
    * The recorded claim the reader asked to see: the one piece of state both
    * columns need — the record panel picks it, the page draws it. The page it
@@ -114,6 +115,8 @@ function AppContent() {
   const [firstScreenDrawn, setFirstScreenDrawn] = useState(false);
 
   const doc = s.document.doc;
+  const draftPath = doc?.path ?? "";
+  const [composerDraft, setComposerDraft] = useAskDraft(draftPath);
   // Taken off `s.assistant` once: a callback calling `s.assistant.setOpen(…)`
   // depends, to the compiler, on all of `s.assistant`.
   const setAssistantOpen = s.assistant.setOpen;
@@ -123,7 +126,6 @@ function AppContent() {
   const loading = s.document.phase === "switching";
 
   useEffect(() => {
-    setComposerDraft("");
     setRevealedFindingId(null);
     setSelectedMarkId(null);
     setRevealedCitation(null);
@@ -144,7 +146,7 @@ function AppContent() {
       subscribeReclaimedSteer((note) => {
         setComposerDraft((prev) => (prev.trim() ? `${prev}\n${note}` : note));
       }),
-    [],
+    [setComposerDraft],
   );
 
   // A store file the app could not read is the one failure the stores cannot
@@ -154,7 +156,8 @@ function AppContent() {
   useEffect(
     () =>
       subscribeStoreUnreadable((store) =>
-        showToast(
+        // Unfinished words, begun again in a new file.
+        !(store.damaged && store.file === DRAFTS_FILE) && showToast(
           // The preferences are replaced by the next change, not kept (v47 review).
           store.damaged && store.file === PREFERENCES_FILE ? t("toast.preferencesUnreadable") : t("toast.storeUnreadable", { file: store.file }),
           "error",
@@ -163,10 +166,10 @@ function AppContent() {
             ? {
                 label: t("toast.storeRestore"),
                 onClick: () => {
-                  void restoreStoreFile(store.file).then(
-                    (restored) => (restored ? window.location.reload() : showToast(t("toast.storeRestoreNone", { file: store.file }), "error")),
-                    () => showToast(t("toast.storeRestoreNone", { file: store.file }), "error"),
-                  );
+                  void restoreAndReload(store.file).then((outcome) => {
+                    if (outcome === "none") showToast(t("toast.storeRestoreNone", { file: store.file }), "error");
+                    if (outcome === "unsaved") showToast(t("toast.closeUnsaved"), "error");
+                  });
                 },
               }
             : undefined,
@@ -175,17 +178,12 @@ function AppContent() {
     [showToast, t],
   );
 
-  // A write a store held back on purpose: the file is a later version's, or
-  // the record is full. Nothing on disk is lost; what the reader just did is
-  // not saved, and that is the sentence they need (21.0).
+  // A write a store held back on purpose: the file is a later version's.
+  // Nothing on disk is lost; what the reader just did is not saved, and that
+  // is the sentence they need (21.0).
   useEffect(
     () =>
-      subscribeStoreProblem(({ file, problem }) =>
-        showToast(
-          t(problem === "newer" ? "toast.storeNewer" : "toast.storeFull", { file }),
-          "error",
-        ),
-      ),
+      subscribeStoreProblem(({ file }) => showToast(t("toast.storeNewer", { file }), "error")),
     [showToast, t],
   );
 
@@ -256,12 +254,8 @@ function AppContent() {
   }, []);
   // Asking from the margin goes through the same send the panel uses, held here in the
   // session layer (v34): the panel no longer has to be mounted, hidden, for the margin to ask.
-  const composerDraftRef = useRef(composerDraft);
-  useLayoutEffect(() => {
-    composerDraftRef.current = composerDraft;
-  });
   const marginStickRef = useRef(true);
-  const readComposerDraft = useCallback(() => composerDraftRef.current, []);
+  const readComposerDraft = useCallback(() => draftOf(draftPath, "ask") ?? "", [draftPath]);
   const { send: sendFromMargin, retry: retryFromMargin } = useChatSend({
     doc,
     page: s.document.page,
@@ -456,7 +450,7 @@ function AppContent() {
       }
       return sendFromMargin(text, opts);
     },
-    [conn.canUseAgent, setAssistantOpen, sendFromMargin],
+    [conn.canUseAgent, setAssistantOpen, sendFromMargin, setComposerDraft],
   );
 
 

@@ -99,6 +99,8 @@ export interface ChatPanelProps {
 
 /** A question asked before a provider was connected, waiting to go (24.0). */
 interface QueuedQuestion {
+  /** The document it was asked of: another may hold the same words unsent (57.0). */
+  path: string;
   text: string;
   /** A checklist's claim and relay start (v47): they run when it is sent, not when it was queued. */
   opts?: SendOptions;
@@ -218,7 +220,7 @@ export const ChatPanel = memo(function ChatPanel(
         const trimmed = text.trim();
         if (trimmed) {
           if (composerDraftRef.current.trim() !== trimmed) onComposerDraftChange(trimmed);
-          setQueued({ text: trimmed, ...(opts ? { opts } : {}) });
+          setQueued({ path: doc.path, text: trimmed, ...(opts ? { opts } : {}) });
         }
       }
       return send(text, opts);
@@ -231,7 +233,7 @@ export const ChatPanel = memo(function ChatPanel(
     if (doc && connection.settingsReady && !connection.hasApiKey && trimmed && !interactionBusy) {
       // Keep a queued checklist's options when the same question is queued again.
       const kept = queuedRef.current?.text === trimmed ? queuedRef.current.opts : undefined;
-      setQueued({ text: trimmed, ...(kept ? { opts: kept } : {}) });
+      setQueued({ path: doc.path, text: trimmed, ...(kept ? { opts: kept } : {}) });
     }
     onConfigureApi();
   }, [doc, connection.settingsReady, connection.hasApiKey, interactionBusy, onConfigureApi, setQueued]);
@@ -250,7 +252,7 @@ export const ChatPanel = memo(function ChatPanel(
   useEffect(() => {
     const queued = queuedRef.current;
     if (!queued) return;
-    if (composerDraft.trim() !== queued.text) {
+    if (composerDraft.trim() !== queued.text || doc?.path !== queued.path) {
       setQueued(null);
       return;
     }
@@ -360,6 +362,7 @@ export const ChatPanel = memo(function ChatPanel(
             </Suspense>
           ) : (
             <MessageList
+              path={doc?.path}
               messages={agent.messages.list}
               chatLoading={session.chatLoading}
               busy={busy}

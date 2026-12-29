@@ -4,6 +4,21 @@ All notable changes to PageWise are documented here. Version numbers follow [Sem
 
 Each round of work takes a new major number: v23 is 23.0.0. The v22 round was the exception — it shipped as 21.1.0–21.1.2 — so there is no 22.0.0 (`docs/RELEASE.md`, "When to release").
 
+## [Unreleased]
+
+### Nothing lost
+- **What you type and do not send is kept.** The question in the ask box, an earlier question you are editing and a conclusion you are rewriting are there again, where you left them, after you open another document or quit. Nothing is sent or saved for you.
+- **A box drawn on a figure stays when the PDF is saved again** if its page is there and the figure looks exactly the same. When it does not, open the box, draw it again on the page and press Keep: it keeps its note and colour.
+- What the disk would not take is tried again until it is saved. After three attempts it was left until your next change.
+- The record has no limit across documents any more. At 5,000 conclusions in all, new ones were not saved.
+- Undo takes back a note as it was before you began to type, not its last words only.
+- A mark put back over two pages keeps its colour on both.
+- A long highlight in an exported PDF comes back whole when the PDF is opened again. It was cut to 300 characters.
+- Restoring a damaged file saves your latest work first.
+
+### Export
+- The marks in an exported report show the page number as printed, and say which were not surely found in this version and which the assistant made.
+
 ## [56.0.0] - 2026-12-28
 
 The v56 round: nothing you type is lost, "Verified" can be relied on more, highlights lie on their words, and reading is steadier in the hand.

@@ -19,6 +19,7 @@ vi.mock("../../lib/mark-store", () => ({
   MAX_NOTE_TEXT: 2000,
   getMarks: () => store.marks,
   setMarkNote: store.setMarkNote,
+  noteEditDone: () => {},
   removeMark: store.removeMark,
   restoreMark: vi.fn(),
 }));
