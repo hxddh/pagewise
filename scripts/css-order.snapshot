@@ -351,8 +351,8 @@ td > .cite:first-child::before
 .pdf-mark-region:hover, .pdf-mark-region:focus-visible, .pdf-mark-region.pdf-mark-selected, .pdf-mark-region.pdf-mark-hovered
 :root[data-theme="dark"] .pdf-mark-text
 :root[data-page="dim"] .pdf-mark-text
+:root[data-page="dim"] .pdf-mark
 :root[data-page="dim"] .pdf-mark-region
-:root[data-page="dim"] .pdf-mark-text:hover, :root[data-page="dim"] .pdf-mark-text:focus-visible, :root[data-page="dim"] .pdf-mark-text.pdf-mark-selected, :root[data-page="dim"] .pdf-mark-text.pdf-mark-hovered
 .mark-stale-note
 .pdf-region-layer
 .preview-panel[data-alt-ready="true"] .pdf-page-slot, .preview-panel[data-alt-ready="true"] .pdf-text-layer span, .preview-panel[data-alt-ready="true"] .pdf-link, .preview-panel[data-alt-ready="true"] .pdf-mark
@@ -372,16 +372,13 @@ td > .cite:first-child::before
 .pdf-finding-doubted::after
 .pdf-finding-selected, .pdf-finding-hovered
 .pdf-finding-selected::after, .pdf-finding-hovered::after
-.pdf-mark-text.pdf-mark-color-red
-.pdf-mark-text.pdf-mark-color-blue
-.pdf-mark-text.pdf-mark-color-green
-.pdf-mark-region.pdf-mark-color-red
-.pdf-mark-region.pdf-mark-color-blue
-.pdf-mark-region.pdf-mark-color-green
-.pdf-mark-text.pdf-mark-assistant
+.pdf-mark-color-red
+.pdf-mark-color-blue
+.pdf-mark-color-green
+.pdf-mark-assistant
+.pdf-mark-text.pdf-mark-assistant:not(.pdf-mark-noted)
 .pdf-mark-region.pdf-mark-assistant
 .pdf-mark-unplaced
-.pdf-mark-unplaced.pdf-mark-assistant
 .pdf-mark-unplaced:is(:hover, :focus-visible, .pdf-mark-selected, .pdf-mark-hovered)
 .gutter-unplaced, .record-mark-unplaced
 .gutter-mark-colors

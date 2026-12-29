@@ -899,4 +899,15 @@ describe("CSS hygiene", () => {
       expect([...composed]).toContain("cite");
     });
   });
+
+  it("draws all of a mark in its own ink, a dimmed page included (58.0)", () => {
+    const css = readFileSync(join(ROOT, "src/styles/app/11-pdf-layers.css"), "utf8").replace(/\/\*[\s\S]*?\*\//g, "");
+    const rules = [...css.matchAll(/([^{}]+)\{([^{}]*)\}/g)].map(([, sel, body]) => ({ sel: sel.trim(), body }));
+    const noted = rules.filter((r) => /pdf-mark-noted$/.test(r.sel));
+    expect(noted).toHaveLength(2);
+    for (const r of noted) expect(r.body).toContain("var(--mark-deep)");
+    // A colour of its own in here would paint the red, blue and green marks yellow: it is the stronger selector.
+    for (const r of rules.filter((r) => /data-page.*pdf-mark/.test(r.sel))) expect(r.body, r.sel).not.toMatch(/background|--mark-highlight/);
+  });
+
 });
