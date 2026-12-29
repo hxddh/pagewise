@@ -20,8 +20,7 @@ body
 .pdf-page-slot.image-page
 .preview-canvas, .preview-image
 .preview-canvas
-[data-page="warm"] .preview-canvas, [data-page="warm"] .preview-image
-[data-page="dim"] .preview-canvas, [data-page="dim"] .preview-image
+:root[data-page] .preview-canvas, :root[data-page] .preview-image
 .pdf-text-layer:not(.pdf-text-layer-active)
 .pdf-text-layer
 .pdf-text-layer :is(span, br)
@@ -219,6 +218,9 @@ td > .cite:first-child::before
 .preview-with-thumbs
 .preview-filename-btn
 .preview-filename-text
+.file-name
+.file-name[data-cut] > .file-name-whole
+.file-name[data-cut]::after
 .file-menu
 .file-menu-name
 .preview-filename-btn > svg
@@ -234,8 +236,9 @@ td > .cite:first-child::before
 .thumb-list > *
 .thumb-item
 .thumb-canvas
-[data-page="warm"] .thumb-canvas
-[data-page="dim"] .thumb-canvas
+:root[data-page] .thumb-canvas:not([data-drawn])
+:root[data-page] .thumb-canvas
+.thumb-canvas[data-drawn]
 .thumb-label
 .doc-search-input
 .doc-search-step-count
@@ -334,7 +337,7 @@ td > .cite:first-child::before
 .link-peek-thumb
 .cite-peek
 .cite-peek .link-peek-thumb
-[data-page="dim"] .link-peek-thumb
+:root[data-page] .link-peek-thumb
 .link-peek-snippet
 .pdf-mark
 .pdf-mark-text
@@ -407,6 +410,7 @@ td > .cite:first-child::before
 .library-list li
 .library-item
 .library-name
+.library-name > svg
 .library-meta
 .library-empty
 .library-remove:hover
@@ -438,7 +442,7 @@ td > .cite:first-child::before
 .welcome-recent-name
 .welcome-recent-meta
 :root[data-material="on"], :root[data-material="on"] body, :root[data-material="on"] .app
-:root[data-material="on"] .chat-column, :root[data-material="on"] .library-drawer, :root[data-material="on"] .thumb-sidebar, :root[data-material="on"] .preview-toolbar
+:root[data-material="on"] .chat-column:not(.chat-column-over), :root[data-material="on"] .preview-with-thumbs:not([data-narrow]) > .thumb-sidebar, :root[data-material="on"] .preview-toolbar
 # 13-chat-late.css
 .empty-state-minimal
 .empty-examples

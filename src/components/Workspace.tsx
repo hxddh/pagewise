@@ -16,6 +16,7 @@ import { useI18n } from "../i18n";
 import type { Workbench } from "../session/useWorkbench";
 import type { useWorkbenchOverlays } from "../hooks/useWorkbenchOverlays";
 import { focusReader } from "../lib/preview-actions";
+import { useMarginCard } from "../hooks/useMarginCard";
 import { useOverlaidPanel } from "../hooks/useOverlaidPanel";
 import { ResizeHandle } from "./ResizeHandle";
 import { pendingIndexPages } from "../document/index-queue";
@@ -188,11 +189,11 @@ export function Workspace({
   });
 
   const [recordRevision, setRecordRevision] = useState(0);
-  const [marginSessionActive, setMarginSessionActive] = useState(false);
-  const [dismissedMarginReplyId, setDismissedMarginReplyId] = useState<string | null>(null);
-
-  // The answer whose citation was followed from the panel over the page: its card takes the panel's place (55.0).
-  const [followedAnswerId, setFollowedAnswerId] = useState<string | null>(null);
+  // A whole answer, in front of the reader in the panel. One still being written when the panel closes is not.
+  const { active: cardActive, followedId, dismissedId, cardForAnswer, cardForFollowed, dismissCard } = useMarginCard(
+    doc.path,
+    assistantOpen && panelTab === "chat" && !agentBusy,
+  );
   const pressedAnswerRef = useRef<string | null>(null);
   const [handedFocus, setHandedFocus] = useState(0);
   const overlaid = useOverlaidPanel(doc.path, assistantOpen, () => setAssistantOpen(false, false));
@@ -200,9 +201,7 @@ export function Workspace({
   const giveWay = () => {
     if (!overlaid || !assistantOpen) return;
     if (panelTab === "chat") {
-      setFollowedAnswerId(pressedAnswerRef.current);
-      setDismissedMarginReplyId(null);
-      setMarginSessionActive(true);
+      cardForFollowed(pressedAnswerRef.current); // its card takes the panel's place (55.0)
     }
     setAssistantOpen(false, false);
     focusReader();
@@ -217,12 +216,6 @@ export function Workspace({
     if (typing) setHandedFocus((n) => n + 1);
   });
   useEffect(() => onShown(), [revealedCitation?.nonce]);
-
-  useEffect(() => {
-    setMarginSessionActive(false);
-    setFollowedAnswerId(null);
-    setDismissedMarginReplyId(null);
-  }, [doc.path]);
 
   useEffect(() => {
     setRecordRevision((n) => n + 1);
@@ -341,18 +334,16 @@ export function Workspace({
     [suggests, doc, page, t, reading],
   );
   const marginReply = useMemo(() => {
-    if (assistantOpen || !marginSessionActive) return null;
-    const reply = marginReplyFor(agent.messages.list, { dismissedId: dismissedMarginReplyId, followedId: followedAnswerId });
+    if (assistantOpen || !cardActive) return null;
+    const reply = marginReplyFor(agent.messages.list, { dismissedId, followedId });
     return reply && { ...reply, live: agent.run.status === "streaming" && reply.messageId === agent.messages.list.at(-1)?.id };
-  }, [assistantOpen, marginSessionActive, agent.messages.list, agent.run.status, dismissedMarginReplyId, followedAnswerId]);
+  }, [assistantOpen, cardActive, dismissedId, followedId, agent.messages.list, agent.run.status]);
   const onSubmitMargin = useCallback(
     (text: string) => {
-      setMarginSessionActive(true);
-      setFollowedAnswerId(null);
-      setDismissedMarginReplyId(null);
+      cardForAnswer();
       void submitMargin(text);
     },
-    [submitMargin],
+    [cardForAnswer, submitMargin],
   );
   const hasMessages = settledMessages.length > 0;
   const failedQuestion = useMemo(
@@ -371,18 +362,12 @@ export function Workspace({
             onDismissError: agent.run.clearError,
             failedQuestion,
             onRetry: () => {
-              setMarginSessionActive(true);
-              setFollowedAnswerId(null);
+              cardForAnswer();
               void retryMargin();
             },
             reply: marginReply,
             onDismissReply: marginReply
-              ? () => {
-                  setDismissedMarginReplyId(marginReply.messageId);
-                  // The latest answer does not step in for an earlier one put away.
-                  if (followedAnswerId) setMarginSessionActive(false);
-                  setFollowedAnswerId(null);
-                }
+              ? () => dismissCard(marginReply.messageId)
               : undefined,
             onRevealCitation: followCitation,
             placeholder: hasMessages ? undefined : marginStarter,
@@ -402,7 +387,8 @@ export function Workspace({
       failedQuestion,
       retryMargin,
       marginReply,
-      followedAnswerId,
+      cardForAnswer,
+      dismissCard,
       followCitation,
       hasMessages,
       marginStarter,

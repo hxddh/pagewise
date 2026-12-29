@@ -1649,15 +1649,15 @@ export async function getPdfOutline(
         }
       }
     };
-    collect(tree, 0);
+    collect(tree, 1); // As every other outline has it (57.0): from 0 the sidebar drew chapters and their sections as one level.
     let rawItems = allItems;
     if (allItems.length > maxEntries) {
       // The deepest level whose whole tree down to it fits.
-      let maxLevel = -1;
+      let maxLevel = 0;
       while (allItems.filter((item) => item.level <= maxLevel + 1).length <= maxEntries) {
         maxLevel += 1;
       }
-      if (maxLevel < 0) return [];
+      if (maxLevel < 1) return [];
       rawItems = allItems.filter((item) => item.level <= maxLevel);
     }
     return await Promise.all(

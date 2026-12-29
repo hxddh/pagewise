@@ -130,14 +130,26 @@ fn placed(d: &Drawing, sizes: &[(f64, f64)]) -> Option<Vec<(usize, [f64; 4])>> {
     if room < 100.0 || down < 100.0 || first.0 <= 0.0 {
         return None;
     }
-    let scale = d.zoom.unwrap_or(room.min(MAX_PAGE_WIDTH) / first.0);
+    // Fitted to the width, a landscape page is at least as large as shows it whole (57.0, `wideFit` in `page-layout.ts`).
+    let whole = |h: f64| (down - 2.0 * PAGE_GAP).max(0.0) / h;
+    let wide = first.0 > first.1;
+    let scale = d.zoom.unwrap_or_else(|| {
+        let most = if wide {
+            MAX_PAGE_WIDTH.max(whole(first.1) * first.0)
+        } else {
+            MAX_PAGE_WIDTH
+        };
+        room.min(most) / first.0
+    });
     let sized = |page: usize| {
         let (w, h) = *sizes.get(page.checked_sub(1)?)?;
         let own = match d.zoom {
             // Wider than the view: scrolled sideways, no telling where to.
             Some(_) if w * scale > room => return None,
-            None if w * scale > room => room / w,
-            _ => scale,
+            Some(_) => scale,
+            None if w > h => scale.max(whole(h)).min(room / w),
+            None if wide => scale.min(MAX_PAGE_WIDTH / w).min(room / w),
+            None => scale.min(room / w),
         };
         Some(((w * own).round().max(1.0), (h * own).round().max(1.0)))
     };
@@ -812,6 +824,16 @@ mod tests {
                 .1[2],
             1152.0
         );
+        // A slide fills the view as "Fit page" has it (57.0), and a portrait page beside it keeps its measure.
+        let screen = Drawing {
+            width: 1920.0,
+            height: 1032.0 + 48.0,
+            ..at(1, None)
+        };
+        let slides = placed(&screen, &[(960.0, 540.0), LETTER]).unwrap();
+        assert_eq!([slides[0].1[2], slides[0].1[3]], [1778.0, 1000.0]);
+        let mixed = placed(&screen, &[LETTER, (960.0, 540.0)]).unwrap();
+        assert_eq!(mixed[0].1[2], 920.0);
         assert!(placed(&at(4, None), &[LETTER; 3]).is_none());
         // At a zoom of its own, in the middle; not when it is wider than the view.
         let zoomed = |zoom| {

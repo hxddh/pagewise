@@ -107,7 +107,10 @@ const ThumbnailItem = memo(function ThumbnailItem({
   useEffect(() => {
     if (!visible || !canvasRef.current) return;
     let cancelled = false;
-    renderThumbnail(path, page, canvasRef.current, THUMB_IMAGE_WIDTH, () => cancelled).catch(() => {
+    const canvas = canvasRef.current;
+    renderThumbnail(path, page, canvas, THUMB_IMAGE_WIDTH, () => cancelled).then(() => {
+      if (!cancelled) canvas.dataset.drawn = "";
+    }, () => {
       if (!cancelled && canvasRef.current) {
         const ctx = canvasRef.current.getContext("2d");
         if (ctx) {
