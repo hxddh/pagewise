@@ -144,7 +144,7 @@
   gap: var(--space-sm);
   font-size: var(--text-base);
   overflow: hidden;
-  max-width: 100%;
+  max-width: calc(100% - 20px); /* the button that removes the row lies there, over the end that matters (57.0) */
   color: var(--text);
 }
 
