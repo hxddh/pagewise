@@ -109,8 +109,7 @@ jobs:
           sudo tar --zstd -xf ollama-linux-amd64.tar.zst -C /usr/local
           rm ollama-linux-amd64.tar.zst
           ollama --version
-          # No service is installed; serve in the window the app sizes its
-          # reading for, since /v1 ignores the num_ctx it sends (39.0).
+          # No service is installed; the window is also asked for on every call (54.0).
           OLLAMA_CONTEXT_LENGTH=32768 nohup ollama serve > ollama.log 2>&1 &
           for _ in $(seq 1 30); do curl -sf http://localhost:11434/api/version > /dev/null && break; sleep 1; done
           curl -s http://localhost:11434/api/version
@@ -137,6 +136,8 @@ jobs:
           fi
           args=("--repeat=1" "--limit=$LIMIT" "--timeout=600000")
           if [ -n "$DOCS" ]; then args+=("--docs=$DOCS"); fi
+          # Without it the step passed whatever the run said (57.0).
+          set -o pipefail
           npm run eval:live -- "${args[@]}" | tee ask.log
           grep '^ollama:' ask.log >> "$GITHUB_STEP_SUMMARY" || true
 
