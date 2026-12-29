@@ -218,6 +218,12 @@ td > .cite:first-child::before
 .preview-with-thumbs
 .preview-filename-btn
 .preview-filename-text
+.file-name
+.file-name-short
+.file-name-short, .file-name-start
+.file-name-start
+.file-name-end
+.file-name-start::before, .file-name-end::before
 .file-menu
 .file-menu-name
 .preview-filename-btn > svg
@@ -405,6 +411,7 @@ td > .cite:first-child::before
 .library-list li
 .library-item
 .library-name
+.library-name > svg
 .library-meta
 .library-empty
 .library-remove:hover

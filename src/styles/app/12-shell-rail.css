@@ -139,12 +139,17 @@
 }
 
 .library-name {
+  display: flex;
+  align-items: center;
+  gap: 6px;
   font-size: var(--text-base);
   overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
   max-width: 100%;
   color: var(--text);
+}
+
+.library-name > svg {
+  flex-shrink: 0;
 }
 
 .library-meta {
