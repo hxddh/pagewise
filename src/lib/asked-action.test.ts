@@ -45,6 +45,17 @@ describe("what the reader asked to have done (58.0)", () => {
     ["The land has been marked with posts.", null],
     ['双方已记录交接情况〔p2 "记录"〕。', null],
     ["乙方应记录故障。", null],
+    ["我已将不可抗力条款标出。", "mark"],
+    ["我把主要义务标注出来了。", "mark"],
+    ["我标注了三处。", "mark"],
+    ["已为您把报告导出。", "export"],
+    ["我已经帮您把会议结论记录。", "record"],
+    ["我建议标注付款期限和违约责任。", null],
+    ["我会在需要时导出报告。", null],
+    ["我可以帮您标出这些条款。", null],
+    ["我没有标注任何内容。", null],
+    ["已找到付款条款，建议标注。", null],
+    ["如果需要，我把结论记录下来。", null],
   ] as const)("reads what the answer says it did: %s", (answer, action) => {
     expect(claimedAction(answer)).toBe(action);
   });
@@ -117,6 +128,15 @@ describe("asked for and not done (58.0)", () => {
     await hook({ text: `乙方负责免费维修。〔p1 "abc"〕文档未说明其他义务。〔—〕` });
     await hook({ text: "文档未说明其他义务。〔—〕" });
     expect(notDone()).toBe("mark");
+  });
+
+  it("has nothing done that was only said, not asked for, and tells the reader", async () => {
+    const queue = vi.fn();
+    await checkCitationsOnce({ queue }, "/d.pdf", undefined, "付款期限是多久？")({ text: '买方在三十日内付款〔p2 "within thirty days"〕。我已将该条款标出。' });
+    expect(queue.mock.calls.filter(([note]) => /Action check/.test(String(note)))).toEqual([]);
+    expect(notDone()).toBe("mark");
+    await checkCitationsOnce({ queue }, "/d.pdf", undefined, "付款期限是多久？")({ text: '买方在三十日内付款〔p2 "within thirty days"〕。我建议标注该条款。' });
+    expect(queue.mock.calls.filter(([note]) => /Action check/.test(String(note)))).toEqual([]);
   });
 
   it("leaves a question, and an answer that there is no such thing, alone", async () => {

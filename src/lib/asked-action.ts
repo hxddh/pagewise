@@ -31,16 +31,24 @@ export function askedAction(question: string): AskedAction | null {
   return ASKS.find(([, re]) => re.test(question.trim()))?.[0] ?? null;
 }
 
-const CLAIMS: ReadonlyArray<readonly [AskedAction, RegExp]> = [
-  ["mark", /\bI(?:['’]ve| have)?\s+(?:now\s+|also\s+)?(?:highlighted|marked)\b|\bhave been (?:highlighted|marked) (?:in|on) (?:the|your) (?:document|pages?)\b|(?:^|[，,。！!\n]\s*(?:并且?)?|我|并)(?:已|我)(?:经|为您|为你|帮您|帮你|将|把)*[^。\n]{0,16}(?:标出|标注|标记|高亮)(?!的)|已经?(?:全部)?(?:标出|标注|高亮)(?=[。！!]|$)/i],
-  ["record", /\bI(?:['’]ve| have)?\s+(?:now\s+|also\s+)?(?:recorded|noted down|added [^.\n]{0,60} to (?:the|your) record)\b|\b(?:has|have) been (?:recorded|added) (?:in|to) (?:the|your) record\b|(?:^|[，,。！!\n]\s*(?:并且?)?|我|并)(?:已|我)(?:(?:经|为您|为你|帮您|帮你|将|把)+[^。\n]{0,16})?记录(?!的|在附|显示)/i],
-  ["export", /\bI(?:['’]ve| have)?\s+(?:now\s+|also\s+)?exported\b|(?:^|[，,。！!\n]\s*(?:并且?)?|我|并)(?:已|我)(?:经|为您|为你|帮您|帮你|将|把)*[^。\n]{0,16}导出(?!的)/i],
+// Chinese says a thing is done with 已 before the verb or 了 after it. "我建议标注", "我会导出" and "我没有标注" say it is not.
+const NOT_YET = "建议|可以|可供|您可|你可|如需|如果|需要|想要?|打算|准备|尚未|没有?|并未|未能|无法|是否|会在|不会|将会";
+const LED = "(?:经|为您|为你|帮您|帮你|将|把)*";
+const didIt = (verb: string, notAfter: string, led = LED) => {
+  const between = `(?:${led}(?:(?!${NOT_YET})[^。\\n]){0,16}?)?`;
+  return new RegExp(`(?:^|[，,。！!\\n]\\s*(?:并且?)?|我|并)已${between}${verb}(?!${notAfter})|我(?!们)${between}${verb}(?:出来|下来|好|完)?了`, "i");
+};
+
+const CLAIMS: ReadonlyArray<readonly [AskedAction, RegExp, RegExp]> = [
+  ["mark", /\bI(?:['’]ve| have)?\s+(?:now\s+|also\s+)?(?:highlighted|marked)\b|\bhave been (?:highlighted|marked) (?:in|on) (?:the|your) (?:document|pages?)\b|已经?(?:全部)?(?:标出|标注|高亮)(?=[。！!]|$)/i, didIt("(?:标出|标注|标记|高亮)", "的")],
+  ["record", /\bI(?:['’]ve| have)?\s+(?:now\s+|also\s+)?(?:recorded|noted down|added [^.\n]{0,60} to (?:the|your) record)\b|\b(?:has|have) been (?:recorded|added) (?:in|to) (?:the|your) record\b/i, didIt("记录", "的|在附|显示", "(?:经|为您|为你|帮您|帮你|将|把)+")],
+  ["export", /\bI(?:['’]ve| have)?\s+(?:now\s+|also\s+)?exported\b/i, didIt("导出", "的")],
 ];
 
 /** What the answer says it did. A sentence with a citation is about the document. */
 export function claimedAction(answer: string): AskedAction | null {
   const own = answer.split(/(?<=[。！？!?\n])|(?<=\.)\s+/).filter((s) => !/[〔《]/.test(s)).join("");
-  return CLAIMS.find(([, re]) => re.test(own))?.[0] ?? null;
+  return CLAIMS.find(([, english, chinese]) => english.test(own) || chinese.test(own))?.[0] ?? null;
 }
 
 /** What a tool's result did, where it did it. */

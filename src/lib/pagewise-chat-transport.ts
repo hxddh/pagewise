@@ -304,13 +304,14 @@ export function checkCitationsOnce(
         return;
       }
     }
-    // Asked for, or said to be done, and not done (58.0): once told so, the model gets another go; after that the reader is.
+    // Asked for and not done (58.0): once told so, the model gets another go; after that the reader is. What it only says
+    // it did, the reader is told: nobody asked for it, so it is not to be done now.
     const wanted = asked ?? (question ? claimedAction(written) : null);
     if (wanted && !done.has(wanted)) {
       const { saysNotInDocument } = await import("./run-citation-check");
       const nothingThere = !citedPage && !claimedAction(written) && (hasNotInDocumentMark(answer) || saysNotInDocument(answer));
       noteNotDone(nothingThere ? null : wanted);
-      if (!nothingThere && !actionNudged) {
+      if (asked && !nothingThere && !actionNudged) {
         actionNudged = true;
         grantCorrectionSteps(CORRECTION_STEPS);
         const note = notDoneMessage(wanted);
