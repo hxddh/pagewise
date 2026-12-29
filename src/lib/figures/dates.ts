@@ -19,7 +19,13 @@ const MONTH_YEAR_RE = new RegExp(`\\b(${MONTHS})[a-z]*\\.?,?\\s+((?:19|20)\\d{2}
 const monthNumber = (name: string) => MONTHS.split("|").indexOf(name.slice(0, 3).toLowerCase()) + 1;
 /** Working days are not counted here: which days those are, the document does not say. */
 const WORKING_RE = /^\s*(?:\(\d+\)\s*)?(?:(?:business|working|trading)\s+days?|个?(?:工作|交易)日)/i;
-const BEFORE_RE = /^[^,;，；。]{0,20}(?:\b(?:before|prior\s+to|ahead\s+of)\b|之?前)/i;
+const BEFORE_RE = /^[^,;，；。]{0,20}\b(?:before|prior\s+to|ahead\s+of|in\s+advance|beforehand|(?<!is\s|if\s)earlier|prior(?=\s*(?:[,.;]|$)))|^\s*(?:个?(?:日|天|周|星期|月|年))?\s*(?:之|以)?前/i;
+/** "1 June 前三十日", "提前三十日", "1 June minus 30 days"; the "前三十日" after "生效后" or "的" is the first thirty. */
+const LEADS_BACK_RE = /(?:提前|减去?|\b(?:minus|less)|[^目当先后起内的，。、；：\s]\s*前)\s*(?:的|至少|最少|不少于|不迟于|约)*\s*$/i;
+
+/** Whether a length is counted back from its date: Chinese says so before the length or after it (58.0). */
+const countsBack = (length: Quantity, text: string) =>
+  BEFORE_RE.test(text.slice(length.end)) || LEADS_BACK_RE.test(text.slice(Math.max(0, length.start! - 24), length.start));
 
 /** The dates written in `text`, a month and year alone among them. */
 function daysIn(text: string, read: readonly Quantity[]): Day[] {
@@ -94,12 +100,12 @@ export function dateWorksOut(q: Quantity, claimText: string, claimQs: readonly Q
   const saidDays = daysIn(claimText, claimQs);
   const same = (a: Day, b: Day) => a.d !== undefined && a.y === b.y && a.m === b.m && a.d === b.d;
   const own = saidDays.filter((a) => a.start !== said?.start && days.some((b) => same(a, b)));
-  if (said && claimQs.filter(isLength).some((length) => !WORKING_RE.test(claimText.slice(length.start!)) && !WORKING_RE.test(claimText.slice(length.end)) && own.some((from) => reached(from, length, false).some((to) => same(to, said))))) return true;
+  if (said && claimQs.filter(isLength).some((length) => !WORKING_RE.test(claimText.slice(length.start!)) && !WORKING_RE.test(claimText.slice(length.end)) && own.some((from) => reached(from, length, countsBack(length, claimText)).some((to) => same(to, said))))) return true;
   return ctx.filter(isLength).some((length) => {
     const after = ctxText.slice(length.end);
     if (WORKING_RE.test(ctxText.slice(length.start! + /^[\d.,\s]*/.exec(length.text)![0].length)) || WORKING_RE.test(after)) return false;
     return startsFor(ctxText, days, length.start!).some((from) =>
-      reached(from, length, BEFORE_RE.test(after)).some((to) => to.y === (said?.y ?? q.value) && (!said || (to.m === said.m && (said.d === undefined || to.d === undefined || to.d === said.d)))),
+      reached(from, length, countsBack(length, ctxText)).some((to) => to.y === (said?.y ?? q.value) && (!said || (to.m === said.m && (said.d === undefined || to.d === undefined || to.d === said.d)))),
     );
   });
 }
