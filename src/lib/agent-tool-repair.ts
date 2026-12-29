@@ -85,6 +85,11 @@ export function coerceNumericToolInput(inputJson: string): string | null {
       changed = true;
     }
   }
+  // A whole entry with no `op` is a new one (58.0): refused for it, the entry was lost. With an id, which is meant is not guessed.
+  if (obj.op === undefined && obj.id === undefined && typeof obj.claim === "string" && obj.pages !== undefined) {
+    obj.op = "add";
+    changed = true;
+  }
   const pages = obj.pages;
   if (typeof pages === "number" && Number.isFinite(pages)) {
     obj.pages = [pages];

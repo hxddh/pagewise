@@ -235,6 +235,8 @@ export function checkCitationsOnce(
   const done = new Set<AskedAction>();
   const asked = askedAction(question);
   let actionNudged = false;
+  /** An answer that cites a page found something to mark or record, whatever else it says is not there. */
+  let citedPage = false;
   noteNotDone(null);
   noteClosestPassage(null);
   return async (step) => {
@@ -249,6 +251,7 @@ export function checkCitationsOnce(
     if (!path || abortSignal?.aborted || (step.toolCalls?.length ?? 0) > 0 || !written.trim()) return;
     // The reader has spoken since: this answer ended for it, and the next one is what they get (58.0).
     if (waitingSteer().length > 0) return;
+    citedPage ||= /〔\s*p/i.test(written);
     if (written === lastChecked) return;
     lastChecked = written;
     const { docCache } = await import("./doc-cache");
@@ -305,7 +308,7 @@ export function checkCitationsOnce(
     const wanted = asked ?? (question ? claimedAction(written) : null);
     if (wanted && !done.has(wanted)) {
       const { saysNotInDocument } = await import("./run-citation-check");
-      const nothingThere = !claimedAction(written) && (hasNotInDocumentMark(answer) || saysNotInDocument(answer));
+      const nothingThere = !citedPage && !claimedAction(written) && (hasNotInDocumentMark(answer) || saysNotInDocument(answer));
       noteNotDone(nothingThere ? null : wanted);
       if (!nothingThere && !actionNudged) {
         actionNudged = true;

@@ -100,6 +100,24 @@ describe("asked for and not done (58.0)", () => {
     expect(fixCitations(other).parts).toHaveLength(4);
   });
 
+  it("shows a line said again beside the corrections once", () => {
+    const none = "文档未详细说明其他逾期付款的违约责任。〔—〕";
+    const parts = [
+      { type: "text", text: `逾期付款要付违约金。〔p5 "每逾期一日"〕\n${none}` },
+      { type: "steering-message", id: "citation-check:1" },
+      { type: "text", text: none },
+    ];
+    expect(fixCitations(parts).parts.flatMap((p) => p.text ?? []).join("\n").split(none)).toHaveLength(2);
+  });
+
+  it("is not put off by one thing not being there in an answer that quotes others", async () => {
+    const queue = vi.fn();
+    const hook = checkCitationsOnce({ queue }, "/d.pdf", undefined, "请把乙方的主要义务在文档里标出来。");
+    await hook({ text: `乙方负责免费维修。〔p1 "abc"〕文档未说明其他义务。〔—〕` });
+    await hook({ text: "文档未说明其他义务。〔—〕" });
+    expect(notDone()).toBe("mark");
+  });
+
   it("leaves a question, and an answer that there is no such thing, alone", async () => {
     const queue = vi.fn();
     await checkCitationsOnce({ queue }, "/d.pdf", undefined, "How do I record this?")({ text: "Press Keep." });

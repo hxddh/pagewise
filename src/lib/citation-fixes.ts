@@ -92,7 +92,21 @@ export function fixCitations<P extends { type: string; text?: string; id?: strin
 ): CitationFixOutcome<P> {
   const said = opts.finished === false ? parts : saidOnce(parts);
   const first = fixCitationsWith(said, opts.finished ?? true, true);
-  return first.deleted * 2 > first.answerChars ? fixCitationsWith(said, opts.finished ?? true, false) : first;
+  const kept = first.deleted * 2 > first.answerChars ? fixCitationsWith(said, opts.finished ?? true, false) : first;
+  return opts.finished === false ? kept : { ...kept, parts: withoutEchoes(kept.parts) };
+}
+
+/** Lines of the answer said again beside its correction lines (58.0) stand once, where they were. */
+function withoutEchoes<P extends { type: string; text?: string; id?: string }>(parts: readonly P[]): P[] {
+  const at = parts.findIndex((p) => p.type === "steering-message" && isCitationCheckMessage(p.id ?? ""));
+  if (at < 0) return [...parts];
+  const lines = (p: P) => (p.type === "text" ? (p.text ?? "").split("\n") : []);
+  const said = new Set(parts.slice(0, at).flatMap(lines).map((l) => l.trim()).filter((l) => l.length > 5));
+  return parts.flatMap((p, i) => {
+    if (i < at || p.type !== "text" || !lines(p).some((l) => said.has(l.trim()))) return [p];
+    const text = lines(p).filter((l) => !said.has(l.trim())).join("\n").trim();
+    return text ? [{ ...p, text }] : [];
+  });
 }
 
 const sentencesOf = (text: string) => text.split(/(?<=[。！？!?])|(?<=\.)\s+|\n+/).map((x) => x.trim()).filter((x) => x.length > 5);

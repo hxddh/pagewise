@@ -40,7 +40,7 @@ vi.mock("../citation-check", () => ({
   checkCitation: async (_p: string, _t: number, c: { pages: number[]; quote: string }) =>
     c.quote === "thirty days"
       ? { status: "located", page: c.pages[0], rects: [{ x: 72, y: 600, width: 300, height: 12, part: { text: "deliver the goods within thirty days of the order", from: 25, to: 36 } }] }
-      : c.quote === "notice by courier" || c.quote.startsWith("long passage")
+      : (c.quote === "only on page two" && c.pages[0] === 2) || c.quote === "notice by courier" || c.quote.startsWith("long passage")
       ? { status: "located", page: c.pages[0], rects: [{ x: 1, y: 2, width: 3, height: 4 }] }
       : { status: "absent" },
 }));
@@ -367,6 +367,17 @@ describe("show (45.0): the rest of the view, and the assistant's own marks", () 
     load([1, 2, 3].map((page) => ({ page, text: text(page) })));
     expect(await run("show", { marks: [{ page: 3, quote: "notice by courier" }] })).toMatchObject({ marked: 0, reason: "the document was closed or changed" });
     expect(getMarks(PATH)).toEqual([]);
+  });
+
+  it("marks right words given with the wrong page where they stand, if that is one page (58.0)", async () => {
+    await loadMarks(PATH);
+    const at = (...having: number[]) => load([1, 2, 3].map((page) => ({ page, text: having.includes(page) ? "Said only on\npage two." : text(page) })));
+    const wrong = { page: 3, quote: "only on page two" };
+    at(1, 2);
+    expect(await run("show", { marks: [wrong] })).toMatchObject({ marked: 0, notFound: [wrong] });
+    at(2);
+    expect(await run("show", { marks: [wrong] })).toMatchObject({ marked: 1, page: 2, foundOnOtherPage: [{ page: 2, quote: "only on page two" }] });
+    expect(getMarks(PATH).map((m) => m.page)).toEqual([2]);
   });
 
   it("marks nothing when the words are not on the page", async () => {
