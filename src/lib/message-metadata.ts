@@ -142,6 +142,11 @@ export function stampMissingFinishedAt<T extends UIMessage>(messages: T[], now: 
   return changed ? next : messages;
 }
 
+/** Whether the answer reached its own end: not cut at a limit, filtered, or broken off on the way (58.0). */
+export function reachedItsEnd(message: UIMessage): boolean {
+  return !["length", "interrupted", "content-filter", "error"].includes(getPageWiseMetadata(message)?.finishReason ?? "");
+}
+
 export function formatDuration(ms: number | undefined): string {
   if (ms == null || !Number.isFinite(ms) || ms < 0) return "—";
   if (ms < 1000) return `${Math.round(ms)}ms`;

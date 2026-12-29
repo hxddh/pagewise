@@ -21,7 +21,7 @@ import {
   stripStaleScreenshotParts,
   stripUserFileParts,
 } from "../lib/messages-utils";
-import { getPageWiseMetadata, type AskedAt, type PageWiseUIMessage } from "../lib/message-metadata";
+import { getPageWiseMetadata, reachedItsEnd, type AskedAt, type PageWiseUIMessage } from "../lib/message-metadata";
 import { PagewiseChatTransport } from "../lib/pagewise-chat-transport";
 import { clearAgentRunAbortSignal, consumeRunTimedOut } from "../lib/agent-abort";
 import {
@@ -258,7 +258,9 @@ export function useDocAgent(chatId: string | null = null) {
       // (38.0) — when the reader stopped it, a deadline, an error or the token limit did too (39.0, 48.0), with a
       // last line still being written dropped, not applied half-written.
       const finished = !isAbort && !timedOut;
-      const whole = finished && !isError && getPageWiseMetadata(message)?.finishReason !== "length";
+      const whole = finished && !isError && reachedItsEnd(message);
+      // A run that failed part-way sends no reason: the half answer would read as a whole one later (58.0).
+      const broke = (isError || timedOut) && message.parts.some((p) => p.type === "text" && p.text.trim());
       // Page numbers put right first (48.0): the corrections name the citations as they read then.
       const moves = takeCitationMoves();
       let kept = message;
@@ -284,10 +286,11 @@ export function useDocAgent(chatId: string | null = null) {
               (p) => p.type === "steering-message" && isCitationCheckMessage(p.id ?? ""),
             );
             const rewritten = touched || parts !== fixed.parts;
-            if (!rewritten && !hasCitationCheck && existing.finishedAt != null) return m;
+            if (!rewritten && !hasCitationCheck && !broke && existing.finishedAt != null) return m;
             const metadata = {
               ...existing,
               ...(existing.finishedAt == null ? { finishedAt: Date.now() } : {}),
+              ...(broke && !hasCitationCheck ? { finishReason: "error" } : {}),
               ...(hasCitationCheck || touched
                 ? {
                     citationFixesApplied: fixed.corrected,

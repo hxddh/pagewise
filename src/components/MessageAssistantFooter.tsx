@@ -489,7 +489,7 @@ function MessageAssistantFooterInner({
         )}
         {/* One row per answer (45.0): a cut answer or an ignored setting is
             said here; the model and tokens are in More. */}
-        {!live && <AnswerUsage metadata={metadata} only="notes" />}
+        {!live && <AnswerUsage metadata={metadata} only="notes" onRetry={canRegenerate ? onRegenerate : undefined} />}
       </div>
       {verify.open && <VerificationCard items={verifyItems} index={verify.index} onIndex={verify.setIndex} />}
 

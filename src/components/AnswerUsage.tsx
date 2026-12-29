@@ -1,5 +1,16 @@
 import { useI18n } from "../i18n";
+import { Button } from "./ui/Button";
 import type { PageWiseMessageMetadata } from "../lib/message-metadata";
+
+/** The ends that are not one: an answer cut off mid-sentence looked finished (58.0). A stop by the reader has no reason here. */
+const CUT: Partial<Record<string, string>> = {
+  length: "agent.truncated",
+  interrupted: "agent.cutOff",
+  error: "agent.cutOff",
+  "content-filter": "agent.filtered",
+};
+/** A failed run's own message has Retry, and more of the same length would be cut again. */
+const RETRIED_ELSEWHERE = new Set(["length", "error"]);
 
 /**
  * What an answer cost and what happened to it (docs/MODEL-CONFIG.md, "Each
@@ -15,10 +26,13 @@ import type { PageWiseMessageMetadata } from "../lib/message-metadata";
 export function AnswerUsage({
   metadata,
   only,
+  onRetry,
 }: {
   metadata: PageWiseMessageMetadata | undefined;
   /** One half: the line (model and tokens, in the answer's More menu) or the notes (inline). */
   only?: "line" | "notes";
+  /** Asks again, for an answer that did not reach its end (58.0). */
+  onRetry?: () => void;
 }) {
   const { t, locale } = useI18n();
   if (!metadata) return null;
@@ -30,10 +44,10 @@ export function AnswerUsage({
   if (input !== undefined && output !== undefined) parts.push(t("agent.usageTokens", { input: n(input), output: n(output) }));
   if (metadata.cacheReadTokens) parts.push(t("agent.usageCached", { tokens: n(metadata.cacheReadTokens) }));
   if (metadata.reasoningTokens) parts.push(t("agent.usageReasoning", { tokens: n(metadata.reasoningTokens) }));
-  const cut = metadata.finishReason === "length";
+  const cut = CUT[metadata.finishReason ?? ""];
   const ignored = metadata.unsupported ?? [];
   const line = only !== "notes" && Boolean(model || parts.length > 0);
-  const notes = only !== "line" && (cut || ignored.length > 0);
+  const notes = only !== "line" && (cut !== undefined || ignored.length > 0);
   if (!line && !notes) return null;
   return (
     <span className="message-usage">
@@ -48,7 +62,12 @@ export function AnswerUsage({
           )}
         </span>
       )}
-      {notes && cut && <span className="message-usage-note">{t("agent.truncated")}</span>}
+      {notes && cut && <span className="message-usage-note">{t(cut)}</span>}
+      {notes && cut && !RETRIED_ELSEWHERE.has(metadata.finishReason ?? "") && onRetry && (
+        <Button variant="ghost" size="sm" onClick={onRetry}>
+          {t("agent.retry")}
+        </Button>
+      )}
       {notes && ignored.map((line) => {
         // Stored as "feature — what the provider said".
         const [feature, ...said] = line.split(" — ");

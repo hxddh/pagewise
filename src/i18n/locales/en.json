@@ -255,6 +255,8 @@
     "scrollToBottom": "Jump to latest reply",
     "activityShow": "Showing page {{page}}…",
     "truncated": "This answer stopped at the length limit, so it may be incomplete. Regenerate, or ask it to continue.",
+    "cutOff": "This answer broke off before its end.",
+    "filtered": "The service's content filter stopped this answer, so it may be incomplete.",
     "citationCorrected": "Citation check: 1 quote did not hold — corrected",
     "citationCorrected_plural": "Citation check: {{count}} quotes did not hold — corrected",
     "citationRemoved": "{{count}} not supported by the document, taken out",
