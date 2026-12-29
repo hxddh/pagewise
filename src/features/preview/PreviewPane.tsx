@@ -1198,7 +1198,7 @@ function PreviewPaneInner({
           onJump={jumpWithHistory}
           onOpenAiSettings={onOpenAiSettings}
           onRevealMessage={onRevealMessage}
-          wholePages={viewer.zoom === "fit-page" || viewer.zoom === "two-page"}
+          wholePages={viewer.wholePages}
         />
       )}
     </>

@@ -48,6 +48,7 @@ export const PAGE_GAP = 16;
  *
  * `room` is `pageRoom`: a page that would be wider than it is drawn at the
  * scale that fits it, alone (54.0). A landscape annex ran off the right edge.
+ * `wide` is `wideFit`, where the width is fitted.
  */
 export function layoutPages(
   sizes: ReadonlyArray<PageSize | undefined>,
@@ -56,6 +57,7 @@ export function layoutPages(
   gap: number = PAGE_GAP,
   paired = false,
   room = Infinity,
+  wide: WideFit | null = null,
 ): PageLayout {
   const fallback = sizes.find((s): s is PageSize => !!s) ?? { width: 612, height: 792 };
   const tops: number[] = [];
@@ -66,7 +68,8 @@ export function layoutPages(
   let y = gap;
   for (let i = 0; i < pageCount; i++) {
     const size = sizes[i] ?? fallback;
-    const own = size.width * scale > room ? room / size.width : scale;
+    const fitted = !wide ? scale : isLandscape(size) ? Math.max(scale, wide.height / size.height) : Math.min(scale, wide.portrait / size.width);
+    const own = size.width * fitted > room ? room / size.width : fitted;
     const h = Math.max(1, Math.round(size.height * own));
     const w = Math.max(1, Math.round(size.width * own));
     scales.push(own);
@@ -372,7 +375,7 @@ export function scrollShiftForScale(
 }
 
 /**
- * The widest a page is drawn by fit-width (39.0): a book-like measure on a wide
+ * The widest a portrait page is drawn by fit-width (39.0): a book-like measure on a wide
  * window instead of poster-sized 10pt type. What "Comfortable" was before it was
  * folded into fit-width; a reader who wants larger picks a percentage.
  */
@@ -419,17 +422,46 @@ export function fitWidthReference(
   return sizes[0] ?? sizes.find((s): s is PageSize => !!s);
 }
 
-/** Scale that fits the reference page's width, capped at `FIT_WIDTH_MAX_PAGE_WIDTH`. */
+function isLandscape(size: PageSize): boolean {
+  return size.width > size.height;
+}
+
+/** What fit-width holds single pages to, beside the column's scale. */
+export interface WideFit {
+  /** A landscape page is drawn at least as large as shows it whole in this height. */
+  height: number;
+  /** And a portrait one no wider than this. */
+  portrait: number;
+}
+
+/**
+ * How landscape pages are fitted to the width (57.0). The book-like measure is a portrait page's: a slide held to it
+ * was half the size "Fit page" gave it on a wide screen. `src-tauri/src/first_view.rs` (`placed`) has the same rule.
+ */
+export function wideFit(ref: PageSize | undefined, viewportHeight: number, gap: number = PAGE_GAP): WideFit {
+  return {
+    height: Math.max(0, viewportHeight - gap * 2),
+    // Beside a page larger than the measure, the portrait ones keep it.
+    portrait: ref && isLandscape(ref) ? FIT_WIDTH_MAX_PAGE_WIDTH : Infinity,
+  };
+}
+
+/**
+ * Scale that fits the reference page's width: a portrait page capped at `FIT_WIDTH_MAX_PAGE_WIDTH`, a landscape
+ * one there or where it shows whole in `viewportHeight`, whichever is larger.
+ */
 export function fitWidthScale(
   sizes: ReadonlyArray<PageSize | undefined>,
   containerWidth: number,
   padding: { left: number; right: number } = PADDING,
   allMeasured = false,
+  viewportHeight = 0,
 ): number {
-  const usable = Math.min(FIT_WIDTH_MAX_PAGE_WIDTH, Math.max(1, containerWidth - padding.left - padding.right));
   const ref = fitWidthReference(sizes, allMeasured);
   if (!ref || ref.width <= 0) return 1;
-  return usable / ref.width;
+  const most = isLandscape(ref) ? (wideFit(ref, viewportHeight).height * ref.width) / ref.height : 0;
+  const usable = Math.max(1, containerWidth - padding.left - padding.right);
+  return Math.min(Math.max(FIT_WIDTH_MAX_PAGE_WIDTH, most), usable) / ref.width;
 }
 
 /**

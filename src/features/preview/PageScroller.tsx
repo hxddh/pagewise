@@ -7,6 +7,7 @@ import type { PageMarginBox } from "./PageGutter";
 import {
   contentWidth,
   fitPageScale,
+  fitWidthReference,
   fitWidthScale,
   marginStripWidth,
   FRAME_PADDING,
@@ -23,6 +24,7 @@ import {
   scrollShiftForScale,
   twoPageScale,
   visibleRange,
+  wideFit,
   type PageSize,
 } from "./page-layout";
 
@@ -60,8 +62,8 @@ interface PageScrollerProps {
   quality: PreviewQuality;
   /** What stands at the reading line, at most once a frame; `own` when this component moved the view. */
   onRead?: (point: ReadingPoint, scrollTop: number, own: boolean) => void;
-  /** Report the effective numeric scale so keyboard zoom steps stay monotonic. */
-  onScaleResolved?: (scale: number) => void;
+  /** Report the effective numeric scale so keyboard zoom steps stay monotonic, and whether a page fitted to the width fills the view. */
+  onScaleResolved?: (scale: number, fillsView?: boolean) => void;
   /** Trackpad pinch-to-zoom handler (`wheel` with `ctrlKey`/`metaKey`). */
   onPinchZoom?: (nextScale: number, settled?: boolean) => void;
   /** Sub-page target box to scroll smoothly into the comfortable reading band. */
@@ -111,6 +113,8 @@ function seedInitialSizes(
   }
   return { sizes, seeded };
 }
+
+const isWholeView = (zoom: ZoomMode) => zoom === "fit-page" || zoom === "two-page";
 
 export function PageScroller({
   doc,
@@ -186,13 +190,15 @@ export function PageScroller({
     if (paired) {
       return twoPageScale(sizes, containerWidth, viewportHeight, undefined, allMeasured);
     }
-    return fitWidthScale(sizes, containerWidth, undefined, allMeasured);
+    return fitWidthScale(sizes, containerWidth, undefined, allMeasured, viewportHeight);
   }, [zoom, sizes, containerWidth, viewportHeight, page, allMeasured, paired]);
 
   const room = pageRoom(zoom, containerWidth);
+  // The height landscape pages are fitted to, where the width is (57.0).
+  const fitHeight = zoom === "fit-width" ? viewportHeight : 0;
   const layout = useMemo(
-    () => layoutPages(sizes, pageCount, scale, PAGE_GAP, paired, room),
-    [sizes, pageCount, scale, paired, room],
+    () => layoutPages(sizes, pageCount, scale, PAGE_GAP, paired, room, fitHeight > 0 ? wideFit(fitWidthReference(sizes, allMeasured), fitHeight) : null),
+    [sizes, pageCount, scale, paired, room, fitHeight, allMeasured],
   );
   // What the header names and a zoom step or a pinch starts from: the page being read.
   const pageScale = layout.scales[page - 1] ?? scale;
@@ -203,9 +209,12 @@ export function PageScroller({
   const pinchAnchorRef = useRef<{ x: number; y: number; page?: number } | null>(null);
   const zoomSubpixelYRef = useRef(0);
 
+  // A slide fitted to the width fills the view as "Fit page" does: a screen is a page there too.
+  const pageHeight = layout.heights[page - 1] ?? 0;
+  const fillsView = zoom === "fit-width" && pageHeight * 2 > viewportHeight && pageHeight + 2 * PAGE_GAP <= viewportHeight + 1;
   useEffect(() => {
-    onScaleResolved?.(pageScale);
-  }, [pageScale, onScaleResolved]);
+    onScaleResolved?.(pageScale, fillsView);
+  }, [pageScale, fillsView, onScaleResolved]);
 
   const { first: visFirst, last: visLast } = visibleRange(layout, scrollTop, viewportHeight, 0);
   const { first, last } = visibleRange(layout, scrollTop, viewportHeight, paired ? 2 : 1);
@@ -397,44 +406,74 @@ export function PageScroller({
   // panel opening, a landscape page being measured, a zoom. The reader
   // stays on the same page, the same fraction of the way down it, instead of
   // being thrown back to the page's top.
-  const relayoutRef = useRef({ layout, scale, page, zoom, room });
+  const relayoutRef = useRef({ layout, scale, page, zoom, room, fitHeight });
   // Set when a scale change re-anchored the reader: the page under them was
   // re-derived there, and the page-sync effect must not read the app's page
   // from before the change and jump back to its top.
   const scaleAnchoredRef = useRef(false);
+  // Where the reader was as they went to a whole-page view, and where that one stands: a look at the page, and
+  // back to the line (57.0). Forgotten once they scroll there or go anywhere.
+  const leftAtRef = useRef<{ path: string; page: number; layout: typeof layout; top: number; left: number; stands: number } | null>(null);
   // The latest `onPageChange`, so the anchor effect can report a page that
   // changed under the reader without re-running on every parent render.
   const reportPageChange = useEffectEvent((next: number) => onPageChange(next));
   useLayoutEffect(() => {
     const node = nodeRef.current;
     const prev = relayoutRef.current;
-    relayoutRef.current = { layout, scale, page, zoom, room };
+    relayoutRef.current = { layout, scale, page, zoom, room, fitHeight };
     if (!node) return;
     const prevContentW = contentWidth(prev.layout, node.clientWidth);
     const nextContentW = contentWidth(layout, node.clientWidth);
     // A whole-page view shows whole pages (53.0): chosen from the middle of a page it stood across two, and a
     // step onto a page of another size left the view where it was. It starts at the page the reader is on.
-    const whole = zoom === "fit-page" || zoom === "two-page";
+    const whole = isWholeView(zoom);
+    if (leftAtRef.current?.path !== doc.path || leftAtRef.current.page !== page) leftAtRef.current = null;
     const steppedTo =
       prev.scale !== scale &&
       prev.zoom === zoom &&
       prev.page !== page &&
       currentPageAtScroll(prev.layout, node.scrollTop, node.clientHeight, page) !== page;
     if (whole && (prev.zoom !== zoom || steppedTo)) {
+      const { scrollTop: top, scrollLeft: left } = node;
       selfScrollRef.current = true;
       node.scrollTop = offsetForPage(layout, page);
       node.scrollLeft = Math.round((nextContentW - node.clientWidth) / 2);
       setScrollTop(node.scrollTop);
+      if (!isWholeView(prev.zoom)) leftAtRef.current = { path: doc.path, page, layout: prev.layout, top, left, stands: node.scrollTop };
+      else if (leftAtRef.current) leftAtRef.current.stands = node.scrollTop;
       requestAnimationFrame(() => {
         selfScrollRef.current = false;
       });
       return;
     }
     // Pages fitted on their own change scale with the window, and on leaving fit-width, when the column's need not.
-    const refitted = prev.layout !== layout && prev.room !== room;
-    if (prev.scale !== scale || refitted) {
+    const refitted = prev.layout !== layout && (prev.room !== room || prev.fitHeight !== fitHeight);
+    if (prev.scale !== scale || refitted || (leftAtRef.current && !whole)) {
       const pointer = pinchAnchorRef.current;
       pinchAnchorRef.current = null;
+      const back = leftAtRef.current;
+      if (back && !whole) {
+        leftAtRef.current = null;
+        if (!pointer) {
+          const grown = (layout.widths[page - 1] ?? 1) / (back.layout.widths[page - 1] ?? 1);
+          const off = back.left + node.clientWidth / 2 - contentWidth(back.layout, node.clientWidth) / 2;
+          selfScrollRef.current = true;
+          node.scrollTop = back.top + scrollShiftForScale(back.layout, layout, back.top, 0);
+          node.scrollLeft = Math.round((nextContentW - node.clientWidth) / 2 + off * grown);
+          zoomSubpixelYRef.current = 0;
+          setScrollTop(node.scrollTop);
+          requestAnimationFrame(() => {
+            selfScrollRef.current = false;
+          });
+          // As below: the page the app names is from before.
+          const seen = currentPageAtScroll(layout, node.scrollTop, node.clientHeight, page);
+          if (seen !== page) {
+            reportPageChange(seen);
+            scaleAnchoredRef.current = true;
+          }
+          return;
+        }
+      }
       const anchorY = pointer ? pointer.y : 0;
       // Of a pair, the page under the fingers, not the one the toolbar names (48.0).
       const held = pointer?.page ?? page;
@@ -480,6 +519,7 @@ export function PageScroller({
       } else if (fitPageStepBounce) {
         scaleAnchoredRef.current = true;
       }
+      if (back) back.stands = node.scrollTop;
       return;
     }
     const shift = scrollShiftForRelayout(prev.layout, layout, node.scrollTop, node.clientHeight, page);
@@ -493,7 +533,7 @@ export function PageScroller({
     requestAnimationFrame(() => {
       selfScrollRef.current = false;
     });
-  }, [layout, scale, page, zoom, room]);
+  }, [doc.path, layout, scale, page, zoom, room, fitHeight]);
 
   const handledTargetNonceRef = useRef<number>(0);
 
@@ -536,6 +576,7 @@ export function PageScroller({
     // Not yet fitted to the width: the pages are about to change size under it (54.0).
     if (containerWidth <= 0 && node.clientWidth > 0) return;
     handledTargetNonceRef.current = scrollTarget.nonce;
+    leftAtRef.current = null;
     let desired: number | null;
     if (scrollTarget.exact) {
       const idx = scrollTarget.page - 1;
@@ -623,6 +664,7 @@ export function PageScroller({
     }
 
     if (selfScrollRef.current) return;
+    if (leftAtRef.current && Math.abs(top - leftAtRef.current.stands) > 2) leftAtRef.current = null;
     const next = currentPageAtScroll(layout, top, node.clientHeight, page);
     if (next !== page) onPageChange(next);
   }, [layout, onPageChange, hurried, page]);

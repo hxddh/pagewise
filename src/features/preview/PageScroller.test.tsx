@@ -3,6 +3,7 @@ import { act, cleanup, fireEvent, render, waitFor } from "@testing-library/react
 import { useState } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { LoadedDocument } from "../../lib/types";
+import type { ZoomMode } from "../../lib/zoom";
 
 const measured: number[][] = [];
 /** Per-page heights the fake measurer reports. Default: every page is Letter. */
@@ -102,7 +103,7 @@ async function frame() {
 }
 
 /** The scroller as the app wires it: it reports the page, and is told it back. */
-function Controlled({ totalPages, marginColumn, zoom = "fit-width" }: { totalPages: number; marginColumn?: boolean; zoom?: "fit-width" | number }) {
+function Controlled({ totalPages, marginColumn, zoom = "fit-width" }: { totalPages: number; marginColumn?: boolean; zoom?: ZoomMode }) {
   const [page, setPage] = useState(1);
   return (
     <PageScroller
@@ -379,6 +380,48 @@ describe("scale changes (20.0)", () => {
     await frame();
     await frame();
     expect(seen()).toEqual(before);
+  });
+});
+
+describe("a look at the whole page, and back (57.0)", () => {
+  const start = async (zoom: "fit-page" | "two-page", from: "fit-width" | 2 = "fit-width") => {
+    const view = render(<Controlled totalPages={40} zoom={from} />);
+    const scroller = view.container.querySelector(".pdf-scroller")! as HTMLDivElement;
+    await waitFor(() => expect(mountedPages(view.container).length).toBeGreaterThan(0));
+    const stride = Math.round((792 * (VIEWPORT_W - 48)) / 612) + 16;
+    scrollTo(scroller, stride * 4 + 300);
+    await frame();
+    await frame();
+    const was = scroller.scrollTop;
+    view.rerender(<Controlled totalPages={40} zoom={zoom} />);
+    await frame();
+    await frame();
+    expect(scroller.scrollTop).not.toBe(was);
+    return { ...view, scroller, was };
+  };
+
+  it.each(["fit-page", "two-page"] as const)("from %s returns to the line", async (whole) => {
+    const { rerender, scroller, was } = await start(whole);
+    rerender(<Controlled totalPages={40} zoom="fit-width" />);
+    await frame();
+    expect(Math.abs(scroller.scrollTop - was)).toBeLessThanOrEqual(1);
+  });
+
+  it("at a zoom of the reader's own too", async () => {
+    const { rerender, scroller, was } = await start("fit-page", 2);
+    rerender(<Controlled totalPages={40} zoom={2} />);
+    await frame();
+    expect(Math.abs(scroller.scrollTop - was)).toBeLessThanOrEqual(1);
+  });
+
+  it("not once the reader has scrolled there", async () => {
+    const { rerender, scroller, was } = await start("fit-page");
+    scrollTo(scroller, scroller.scrollTop + 900);
+    await frame();
+    await frame();
+    rerender(<Controlled totalPages={40} zoom="fit-width" />);
+    await frame();
+    expect(Math.abs(scroller.scrollTop - was)).toBeGreaterThan(400);
   });
 });
 

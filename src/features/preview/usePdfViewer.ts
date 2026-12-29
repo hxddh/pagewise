@@ -220,7 +220,10 @@ export function usePdfViewer({
 
   // The scale fit modes resolve to, as state too: the header shows it (39.0).
   const [resolvedScale, setResolvedScale] = useState(1);
-  const onScaleResolved = useCallback((scale: number) => {
+  const [fillsView, setFillsView] = useState(false);
+  const wholePages = zoom === "fit-page" || zoom === "two-page" || fillsView;
+  const onScaleResolved = useCallback((scale: number, fills = false) => {
+    setFillsView(fills);
     if (Number.isFinite(scale) && scale > 0) {
       resolvedScaleRef.current = scale;
       setResolvedScale(scale);
@@ -362,14 +365,14 @@ export function usePdfViewer({
   const readOn = useCallback(
     (direction: -1 | 1) => {
       const node = scrollerRef.current;
-      if (zoom !== "fit-page" && zoom !== "two-page") return scrollByViewport(direction);
+      if (!wholePages) return scrollByViewport(direction);
       const slot = node?.querySelector<HTMLElement>(`.pdf-page-slot[data-page="${pageRef.current}"]`);
       if (!node || (slot && slot.offsetHeight > node.clientHeight)) return scrollByViewport(direction);
       if (direction > 0) nextPage();
       else prevPage();
       return true;
     },
-    [zoom, scrollByViewport, nextPage, prevPage],
+    [wholePages, scrollByViewport, nextPage, prevPage],
   );
 
   // Home and End go to the ends of the document, not to the top of the first
@@ -582,6 +585,7 @@ export function usePdfViewer({
   return {
     zoom,
     resolvedScale,
+    wholePages,
     quality,
     handleZoomChange: bumpZoom,
     handlePinchZoom,
