@@ -141,7 +141,7 @@
 .library-name {
   display: flex;
   align-items: center;
-  gap: 6px;
+  gap: var(--space-sm);
   font-size: var(--text-base);
   overflow: hidden;
   max-width: 100%;
