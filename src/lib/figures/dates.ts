@@ -90,6 +90,11 @@ export function dateWorksOut(q: Quantity, claimText: string, claimQs: readonly Q
   // "July 2026": the year alone is what was not found, and the month has to be right with it.
   const said = daysIn(claimText, claimQs).find((d) => (q.dimension === "date" ? d.start === q.start : d.start <= q.start! && q.start! - d.start < 14));
   if (q.dimension === "date" && !said) return false;
+  // "17 April plus forty-five days is 1 June": the claim sets out the sum itself, from the passage's date. Its length is held to the passage like any figure.
+  const saidDays = daysIn(claimText, claimQs);
+  const same = (a: Day, b: Day) => a.d !== undefined && a.y === b.y && a.m === b.m && a.d === b.d;
+  const own = saidDays.filter((a) => a.start !== said?.start && days.some((b) => same(a, b)));
+  if (said && claimQs.filter(isLength).some((length) => !WORKING_RE.test(claimText.slice(length.start!)) && !WORKING_RE.test(claimText.slice(length.end)) && own.some((from) => reached(from, length, false).some((to) => same(to, said))))) return true;
   return ctx.filter(isLength).some((length) => {
     const after = ctxText.slice(length.end);
     if (WORKING_RE.test(ctxText.slice(length.start! + /^[\d.,\s]*/.exec(length.text)![0].length)) || WORKING_RE.test(after)) return false;

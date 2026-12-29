@@ -19,6 +19,13 @@ describe("dates worked out from dates (58.0)", () => {
     expect(passed).toEqual(["2025 年 4 月 17 日", "2025 年 5 月 31 日", "2025 年 6 月 1 日"]);
   });
 
+  it("and where the claim sets the sum out itself, from the passage's date", () => {
+    const signed = "日期：2025 年 4 月 17 日";
+    expect(wrong("2025 年 4 月 17 日加四十五日即 2025 年 6 月 1 日。", signed)).not.toContain("2025 年 6 月 1 日");
+    expect(wrong("2025 年 4 月 17 日加四十五日即 2025 年 6 月 11 日。", signed)).toContain("2025 年 6 月 11 日");
+    expect(wrong("2025 年 4 月 16 日加四十五日即 2025 年 5 月 31 日。", signed)).toContain("2025 年 5 月 31 日");
+  });
+
   it("not from a date and a length that do not belong together, nor from working days", () => {
     const two = "The deed was signed on 5 May 2024. The option began on 1 June 2024. The notice period is 14 days.";
     expect(wrong("The option ended on 15 June 2024.", two)).toEqual(["15 June 2024"]);
