@@ -781,15 +781,8 @@
   pointer-events: none;
 
   & > * {
-    pointer-events: auto;
-  }
-
-  & .margin-reply-card {
     min-height: 0;
-    border: 0;
-    border-radius: 0;
-    background: none;
-    box-shadow: none;
+    pointer-events: auto;
   }
 
   & .margin-reply-actions {

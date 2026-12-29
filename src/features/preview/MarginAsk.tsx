@@ -183,7 +183,7 @@ export function MarginAsk({ ask, path, totalPages, onJump, onOpenAiSettings, onR
       )}
       {/* Streams as it is written (P2); announced once it is done. */}
       {card && (
-        <div className="float margin-reply-card" role="status" aria-live={ask.busy ? "off" : "polite"}>
+        <div className={`margin-reply-card${beside ? "" : " float"}`} role="status" aria-live={ask.busy ? "off" : "polite"}>
           {/* The panel's own renderer and contexts: lists, tables and checked
               citation chips survive, bounded and scrolled (v31.1). */}
           <div className="margin-reply-text">
