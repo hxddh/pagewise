@@ -275,7 +275,7 @@ export function checkCitationsOnce(
       answer = applyCitationMoves(answer, moves);
     }
     if (!citationsRepaired && answer.includes("〔")) {
-      const problems = await citationProblems(path, totalPages, answer).catch(() => []);
+      const problems = await citationProblems(path, totalPages, answer, abortSignal).catch(() => []);
       if (abortSignal?.aborted || citationsRepaired) return;
       if (problems.length > 0) {
         citationsRepaired = true;

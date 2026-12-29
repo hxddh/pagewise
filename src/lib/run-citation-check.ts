@@ -5,9 +5,13 @@ import {
   notInDocumentRe,
   quoteTooLong,
 } from "./citations";
-import { checkCitation, withClaim } from "./citation-check";
+import { checkCitation, comparedText, withClaim } from "./citation-check";
 import { claimBefore, coCitationsBefore } from "./answer-tables";
+import { excerptAround } from "./passage-excerpt";
+import { quotedData } from "./prompt-fence";
 import { foldTerm, tokenize } from "./ranked-search";
+import type { Compared } from "./second-reading-prompt";
+import { claimedWords } from "./trust-text";
 
 export {
   CITATION_CHECK_ID,
@@ -40,10 +44,12 @@ export interface CitationProblem {
   why:
     | "not on the page"
     | "page out of range"
-    | "figures not in the passage"
+    | "disagrees with the passage"
     | "quote too long to check"
     | "page range too wide or malformed";
   unstated?: string[];
+  /** What the passage says, for the note: the model corrects by the page's words, not by the check's (57.0). */
+  passage?: string;
 }
 
 /**
@@ -152,9 +158,14 @@ export function missingCitationsMessage(): string {
   );
 }
 
-/** The citations in `answer` that do not hold, read against the document at `path`. */
-export async function citationProblems(path: string, totalPages: number, answer: string): Promise<CitationProblem[]> {
+/**
+ * The citations in `answer` that do not hold, read against the document at `path`. A sentence marked for its wording
+ * alone is one only once the quick model says so too (57.0): without a model, or with no verdict from it, the reader
+ * is shown the mark and the answer stays as it is.
+ */
+export async function citationProblems(path: string, totalPages: number, answer: string, signal?: AbortSignal): Promise<CitationProblem[]> {
   const out: CitationProblem[] = [];
+  const unsure = new Map<CitationProblem, Compared | null>();
   const malformed = extractMalformedCitations(answer);
   const malformedCounts = new Map<string, number>();
   for (const m of malformed) {
@@ -192,18 +203,45 @@ export async function citationProblems(path: string, totalPages: number, answer:
     // The claim's other citations, as the chips read them: the same words on another page count (Codex on #212).
     const siblings = coCitationsBefore(answer, c.index);
     const read = withClaim(located, claim, c.quote, path, siblings);
-    if (read?.status === "mismatch") out.push({ raw: c.raw, ...nth, why: "figures not in the passage", unstated: read.unstated });
+    if (read?.status !== "mismatch") continue;
+    const problem: CitationProblem = {
+      raw: c.raw,
+      ...nth,
+      why: "disagrees with the passage",
+      unstated: read.unstated,
+      ...(read.passage ? { passage: excerptAround(read.passage, c.quote, read.unstated) } : {}),
+    };
+    out.push(problem);
+    if (!read.wordingOnly) continue;
+    const passage = comparedText(located, claim, path, siblings);
+    unsure.set(problem, passage === null ? null : { claim, passage });
   }
-  return out;
+  if (unsure.size === 0) return out;
+  const asked = [...unsure].flatMap(([problem, item]) => (item ? [{ problem, item }] : []));
+  const confirmed = new Set<CitationProblem>();
+  if (asked.length > 0) {
+    const { contradictionsConfirmed } = await import("./second-reading");
+    const said = await contradictionsConfirmed(asked.map((a) => a.item), signal);
+    asked.forEach((a, i) => said[i] && confirmed.add(a.problem));
+  }
+  return out.filter((p) => !unsure.has(p) || confirmed.has(p));
 }
 
-/** The note the run receives: which citations, and why — data the model acts on, briefly. */
+/**
+ * The note the run receives: which citations, and why — data the model acts on, briefly. It says what the passage
+ * reads (57.0): "the passage does not state may not" was the check's shorthand, and often untrue.
+ */
 export function citationCheckMessage(problems: readonly CitationProblem[]): string {
   const lines = problems.map((p) => {
     const cite = p.occurrence ? `${p.raw} (occurrence ${p.occurrence})` : p.raw;
-    return p.why === "figures not in the passage" && p.unstated?.length
-      ? `- ${cite}: the passage does not state ${p.unstated.join(", ")}`
-      : `- ${cite}: ${p.why}`;
+    if (p.why !== "disagrees with the passage") return `- ${cite}: ${p.why}`;
+    const words = claimedWords(p.unstated);
+    const about = p.unstated?.includes("struck-out text")
+      ? "the quoted words are struck out on the page"
+      : words.length > 0
+        ? `check ${words.map((w) => quotedData(w, 80)).join(", ")} in your sentence`
+        : "your sentence does not say what the passage does";
+    return `- ${cite}: ${about}${p.passage ? `; the passage reads ${quotedData(p.passage, 300)}` : ""}`;
   });
   return (
     "Citation check — these quotes in your answer do not hold against the document:\n" +

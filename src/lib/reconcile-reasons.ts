@@ -1,3 +1,5 @@
+import { claimedWords } from "./trust-text";
+
 /**
  * The `{{reasons}}` of `cite.popover.reconcilePrompt` (v42.1).
  *
@@ -11,7 +13,8 @@ export function reconcileReasons(
   locale: string,
   t: (key: string, vars?: Record<string, string | number>) => string,
 ): string {
-  const list = (unstated ?? []).map((s) => s.trim()).filter(Boolean);
+  // The claim's own figures and words, never the check's shorthand (57.0).
+  const list = claimedWords(unstated);
   if (list.length === 0) return t("cite.popover.reconcileReasonFallback");
   return list.join(locale === "zh-CN" ? "、" : ", ");
 }

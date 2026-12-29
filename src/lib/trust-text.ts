@@ -114,6 +114,11 @@ export function longKey(reason: TrustReason, unstated?: readonly string[]): stri
 const SHORTHAND_RE = /^(?:role swap: |from .+, not |(?:upper|lower) bound flipped |struck-out text$)|^(.+?) \([^()]*(?:\([^()]*\)[^()]*)*\)$/;
 const FIGURE_RE = /[\d一二两三四五六七八九十百千万亿壹贰叁肆伍陆柒捌玖拾佰仟]|\b(?:one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve|\w+teen|\w+ty|hundred|thousand|million|billion|half|dozen)\b/i;
 
+/** The claim's own figures and words a check speaks of, without its shorthand (57.0): what the model may be told. */
+export function claimedWords(unstated: readonly string[] | undefined): string[] {
+  return [...new Set((unstated ?? []).flatMap((r) => (SHORTHAND_RE.test(r) ? (SHORTHAND_RE.exec(r)![1] ?? []) : FIGURE_RE.test(r) ? r : [])))];
+}
+
 /**
  * `longKey`'s sentence, filled in (56.0). Only a figure the passage does not have is "not in that passage": the
  * other reasons showed the reader the shorthand the model gets, and said a figure given for something else was

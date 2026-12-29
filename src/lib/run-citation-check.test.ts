@@ -43,8 +43,8 @@ describe("citations checked in the run that wrote them (v33)", () => {
 
   it("names a figure the quoted passage does not state", async () => {
     const [p] = await citationProblems(PATH, 5, 'The fee is $500.〔p3 "setup fee is $350 per site"〕');
-    expect(p).toMatchObject({ why: "figures not in the passage", unstated: ["$500"] });
-    expect(citationCheckMessage([p!])).toContain("does not state $500");
+    expect(p).toMatchObject({ why: "disagrees with the passage", unstated: ["$500"] });
+    expect(citationCheckMessage([p!])).toContain('check "$500" in your sentence; the passage reads "');
   });
 });
 

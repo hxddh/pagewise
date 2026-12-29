@@ -47,7 +47,7 @@ import { ocrStandsInForTextLayer } from "./doc-text";
 import { MIN_INDEX_CHARS } from "./page-text-merge";
 import { locateQuoteAll, unionRect } from "./quote-locate";
 import { passageAround, tableSliceAround } from "./passage";
-import { evaluateClaimAgainstPassage } from "./citation-check";
+import { claimReasons, type ClaimReasons } from "./citation-check";
 import { locateAcrossOnPagesWithItems, locateOnPage } from "./struck-runs";
 import type { Finding } from "./finding-store";
 import type { TextItemRect } from "./types";
@@ -138,6 +138,12 @@ export async function placeFinding(path: string, finding: Finding): Promise<Find
   return placement;
 }
 
+/** The placement of a claim its passage disagrees with, or null when nothing was found against it. */
+function mismatchOf(anchor: FindingAnchor, passage: string, { hard, wording }: ClaimReasons): FindingPlacement | null {
+  if (hard.length + wording.length === 0) return null;
+  return { status: "mismatch", anchor, passage, unstated: [...new Set([...hard, ...wording])], ...(hard.length === 0 ? { wordingOnly: true } : {}) };
+}
+
 /**
  * Where a finding would be placed, without caching it (v44): the record gate
  * checks a draft that may never be written, and storing it left a
@@ -159,35 +165,30 @@ export async function resolvePlacement(path: string, finding: Finding): Promise<
       // the struck wording has it, v43), passages from the live ones.
       const all = locateQuoteAll(matched, quote);
       const candidates = all.length > 0 ? all : [outcome];
-      let firstMismatch: { anchor: FindingAnchor; reasons: string[] } | null = null;
+      let firstMismatch: FindingPlacement | null = null;
       for (const cand of candidates) {
         const bounds = unionRect(cand.rects);
         if (!bounds) continue;
         const anchor: FindingAnchor = { page, rects: cand.rects, bounds };
         const passage = passageAround(items, cand.rects);
         const tableSlice = tableSliceAround(items, cand.rects);
-        const reasons = evaluateClaimAgainstPassage(finding.claim, passage, quote, {
+        const reasons = claimReasons(finding.claim, passage, quote, {
           skipped: cand.skipped,
           tableSlice,
           struckOnly,
           struckWords,
           value: finding.value,
         });
-        if (reasons.length === 0) return { status: "located", anchor };
-        if (!firstMismatch) firstMismatch = { anchor, reasons };
+        const mismatch = mismatchOf(anchor, passage, reasons);
+        if (!mismatch) return { status: "located", anchor };
+        firstMismatch ??= mismatch;
       }
       // A number that disagrees on a page OCR read poorly may be misread: look, not wrong.
       if (firstMismatch && runs.doubtful) {
         sawRecognised = true;
         continue;
       }
-      if (firstMismatch) {
-        return {
-          status: "mismatch",
-          anchor: firstMismatch.anchor,
-          unstated: firstMismatch.reasons,
-        };
-      }
+      if (firstMismatch) return firstMismatch;
     }
     if (outcome.status === "uncheckable") return { status: "uncheckable" };
     if (outcome.status === "absent") {
@@ -214,17 +215,15 @@ export async function resolvePlacement(path: string, finding: Finding): Promise<
           secondPage: { page: pB, rects: cross.located.second.rects },
         };
         const passage = `${passageAround(cross.itemsA, cross.located.first.rects)}\n${passageAround(cross.itemsB, cross.located.second.rects)}`;
-        const reasons = evaluateClaimAgainstPassage(finding.claim, passage, quote, {
+        const reasons = claimReasons(finding.claim, passage, quote, {
           struckOnly: cross.struckOnly,
           struckWords: cross.struckWords,
           value: finding.value,
         });
         // Either page read poorly: the disagreement may be a misreading (v31 A7).
-        if (reasons.length > 0 && (runsA.doubtful || runsB.doubtful)) return { status: "unconfirmed" };
-        if (reasons.length > 0) {
-          return { status: "mismatch", anchor, unstated: reasons };
-        }
-        return { status: "located", anchor };
+        const mismatch = mismatchOf(anchor, passage, reasons);
+        if (mismatch && (runsA.doubtful || runsB.doubtful)) return { status: "unconfirmed" };
+        return mismatch ?? { status: "located", anchor };
       }
     }
   }
