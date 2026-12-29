@@ -814,6 +814,28 @@ function PreviewPaneInner({
     return () => window.removeEventListener("keydown", onKey, true);
   }, [regionMode, pendingRegion]);
 
+  // Search closes and leaves its hit lit, for the chord that steps on; the next Escape puts the light out and keeps
+  // the words (57.0). What else is open or chosen goes first: seen as the key arrives, before that has closed itself.
+  useEffect(() => {
+    if (!searchHit) return;
+    let first = false;
+    const onArrive = (e: KeyboardEvent) => {
+      first =
+        e.key === "Escape" && !isImeComposing(e) && !regionMode && !pendingRegion && !isOverlayOpen() && !isTypingTarget(e.target) &&
+        (window.getSelection()?.isCollapsed ?? true) &&
+        !document.querySelector('[role="dialog"], [data-radix-popper-content-wrapper]');
+    };
+    const onKey = (e: KeyboardEvent) => {
+      if (first && !e.defaultPrevented) setSearchHit(null);
+    };
+    window.addEventListener("keydown", onArrive, true);
+    window.addEventListener("keydown", onKey);
+    return () => {
+      window.removeEventListener("keydown", onArrive, true);
+      window.removeEventListener("keydown", onKey);
+    };
+  }, [searchHit, setSearchHit, regionMode, pendingRegion]);
+
   useEffect(() => {
     setPendingRegion(null);
   }, [doc.path, page]);

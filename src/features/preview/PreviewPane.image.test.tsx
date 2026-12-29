@@ -4,7 +4,7 @@
  * the words OCR read on it, and the search and citation highlights a PDF page
  * gets — all through the page's own overlay path, not a second one.
  */
-import { act, cleanup, render, waitFor } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, waitFor } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 const toolbar = vi.hoisted(() => ({ props: null as null | Record<string, unknown> }));
@@ -164,6 +164,26 @@ describe("a standalone image as a page (v31.1)", () => {
     const view = mount();
     act(() => search.jump!(1, "Revenue", 0));
     await waitFor(() => expect(view.container.querySelector(".search-highlight-focus")).not.toBeNull());
+  });
+
+  it("puts the light of a closed search out with Escape, once nothing else wants the key (57.0)", async () => {
+    const view = mount();
+    const lit = () => view.container.querySelector(".search-highlight-focus");
+    const escape = (from: Element = document.body) => act(() => void fireEvent.keyDown(from, { key: "Escape" }));
+    act(() => search.jump!(1, "Revenue", 0));
+    await waitFor(() => expect(lit()).not.toBeNull());
+    const dialog = document.body.appendChild(document.createElement("div"));
+    dialog.setAttribute("role", "dialog");
+    escape();
+    dialog.remove();
+    const field = view.container.appendChild(document.createElement("input"));
+    escape(field);
+    document.getSelection()!.selectAllChildren(view.container);
+    escape();
+    expect(lit()).not.toBeNull();
+    document.getSelection()!.removeAllRanges();
+    escape();
+    await waitFor(() => expect(lit()).toBeNull());
   });
 
   it("lights a followed citation", async () => {
