@@ -164,26 +164,12 @@
   }
 }
 
-.chat-column-hidden {
-  width: 0 !important;
-  min-width: 0 !important;
-  overflow: hidden;
-  border-left: none !important;
-  opacity: 0;
-  pointer-events: none;
-}
-
 /* Over the page in a narrow window (55.0), as the page strip is: `.preview-with-thumbs[data-narrow]`. */
 .chat-column-over {
   position: absolute;
   inset: 0 0 0 auto;
   z-index: var(--z-toolbar);
   box-shadow: var(--shadow-md);
-}
-
-/* Dragging the divider is direct manipulation: the width must not be eased. */
-.chat-column-dragging {
-  transition: none;
 }
 
 /*

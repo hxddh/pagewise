@@ -446,6 +446,10 @@
   padding-inline: 24px;
 }
 
+.pdf-scroller[data-gliding] {
+  overflow-x: hidden; /* a page still larger than its new place is not scrolled to */
+}
+
 .pdf-scroller-column {
   position: relative;
   width: 100%;
@@ -930,6 +934,16 @@
 .pdf-scroller-tail {
   height: var(--margin-ask-clearance);
 }
+
+/* Handed down to those two alone (58.0): inherited, each change of it styled every word on the pages anew. */
+@property --margin-ask-clearance {
+  syntax: "<length>";
+  inherits: false;
+  initial-value: 0px;
+}
+
+.pdf-scroller,
+.pdf-scroller-tail { --margin-ask-clearance: inherit; }
 
 .preview-canvas-has-ask .preview-index-badge,
 .preview-canvas-has-ask .preview-index-badge-row,

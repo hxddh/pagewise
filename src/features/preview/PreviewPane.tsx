@@ -48,6 +48,7 @@ import { useRevealedCitation, useSearchHit } from "./useSearchHit";
 import { CitationHighlight, type RevealedCitation } from "./CitationHighlight";
 import { pdfRectToBox, quoteBoxes, topLeftRectToBox, type HighlightBox } from "./search-highlight";
 import { sidebarTabState } from "./sidebar-tabs";
+import { observeSettled } from "../../lib/pane-slide";
 import { SIDEBAR_PANEL_IDS } from "../../lib/panel-ids";
 import { addMark, getMarks, putMarkBack, type NewMark } from "../../lib/mark-store";
 import { getFindings } from "../../lib/finding-store";
@@ -63,6 +64,7 @@ import { PreviewToolbar } from "../../components/PreviewToolbar";
 import { ThumbnailSidebar } from "../../components/ThumbnailSidebar";
 import { OutlineSidebar } from "../../components/OutlineSidebar";
 import { SidebarEdge } from "../../components/SidebarEdge";
+import { SlidePane } from "../../components/SlidePane";
 import { OutlineCatalog } from "../../components/OutlineCatalog";
 import { overridesByAnchorPage } from "../../document/knowledge-graph";
 import { useKnowledgeGraph } from "../../hooks/useKnowledgeGraph";
@@ -249,31 +251,37 @@ function PreviewPaneInner({
   const targetNonceRef = useRef(0);
   const scrollerRef = useRef<HTMLDivElement | null>(null);
 
-  const toggleThumbs = useCallback(() => setThumbsVisible((v) => !v), []);
   // Too narrow for the strip and a page side by side (52.0): it lies over the page while the reader
   // picks from it, and goes with the pick, instead of leaving the page a third of the window.
-  const [narrow, setNarrow] = useState(false);
+  const narrowRef = useRef(false);
+  const [narrow, setNarrow] = useState(false); // as it was opened: one that must go leaves from where it stands (58.0)
+  const showThumbs = useCallback((show: boolean | ((shown: boolean) => boolean)) => {
+    setNarrow(narrowRef.current);
+    setThumbsVisible(show);
+  }, []);
+  const toggleThumbs = useCallback(() => showThumbs((v) => !v), [showThumbs]);
   useEffect(() => {
     const panel = panelRef.current;
     if (!panel || typeof ResizeObserver === "undefined") return;
-    const ro = new ResizeObserver(() => setNarrow(panel.clientWidth > 0 && panel.clientWidth < NARROW_PANE));
-    ro.observe(panel);
-    return () => ro.disconnect();
+    return observeSettled(panel, () => {
+      const now = panel.clientWidth > 0 && panel.clientWidth < NARROW_PANE;
+      if (now === narrowRef.current) return;
+      narrowRef.current = now;
+      if (now) setThumbsVisible(false);
+      else setNarrow(false);
+    });
   }, []);
-  useEffect(() => {
-    if (narrow) setThumbsVisible(false);
-  }, [narrow]);
   const closeOverlaidThumbs = () => {
-    if (narrow) setThumbsVisible(false);
+    if (narrowRef.current) setThumbsVisible(false);
   };
   // The assistant opens the sidebar on a tab the way the toolbar does (45.0).
   useEffect(() => {
     registerSidebarAction((tab) => {
       setSidebarTab(tab);
-      setThumbsVisible(true);
+      showThumbs(true);
     });
     return () => registerSidebarAction(null);
-  }, []);
+  }, [showThumbs]);
   const toggleRegion = useCallback(() => setRegionMode((v) => !v), []);
   const handleRestorePlace = useCallback((place: { page: number; topFraction: number }) => {
     targetNonceRef.current += 1;
@@ -521,12 +529,13 @@ function PreviewPaneInner({
   // rather than over the whole window.
   const panelRef = useRef<HTMLDivElement | null>(null);
   useReadingPlace(panelRef, page, onReadTo);
+  const bindViewer = viewer.bindScroller; // alone: `viewer` is new with every render, and the scroller was let go and bound again
   const bindScroller = useCallback(
     (node: HTMLDivElement | null) => {
       scrollerRef.current = node;
-      viewer.bindScroller(node);
+      bindViewer(node);
     },
-    [viewer],
+    [bindViewer],
   );
   const [askSel, clearAskSel] = useAskSelection(scrollerRef);
   const { isWhole, copyWhole } = useWholeDocument(scrollerRef, doc.path, (count) => showToast(t("agent.unscannedPages", { count })));
@@ -1346,8 +1355,8 @@ function PreviewPaneInner({
           tabs used to unmount the other one, so coming back to Pages lost its
           scroll position and painted every visible thumbnail again. A hidden
           <Activity> keeps the tree and its state, and pauses its effects. */}
-      {thumbsVisible && doc.kind === "pdf" && (
-        <>
+      {doc.kind === "pdf" && (
+        <SlidePane open={thumbsVisible} className="side-pane">
           {hasContents && (
             <Activity mode={showOutline ? "visible" : "hidden"}>
               <OutlineSidebar
@@ -1395,9 +1404,9 @@ function PreviewPaneInner({
               }}
             />
           </Activity>
-          <SidebarEdge panelRef={panelRef} />
-        </>
+        </SlidePane>
       )}
+      {doc.kind === "pdf" && <SidebarEdge panelRef={panelRef} shown={thumbsVisible} />}
 
       <div className="preview-main">
         {toolbar}

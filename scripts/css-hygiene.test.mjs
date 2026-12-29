@@ -219,8 +219,8 @@ describe("CSS hygiene", () => {
   it("gives the reading surface its four movements, and stops them all for reduced motion", () => {
     // 19.0's package 3 names four movements: the panel opening and closing, an
     // answer being inserted, a list adding or removing a row, and the page
-    // margin appearing. Two are stylesheet movements and are asserted here.
-    // The other two run in JavaScript — motion for the record list, a FLIP in
+    // margin appearing. The last is a stylesheet movement and is asserted here.
+    // The others run in JavaScript — motion for the record list, a FLIP in
     // `useFlipRows` for the transcript — where a stylesheet cannot reach them,
     // and they are asserted where they run:
     // `RecordPanel.motion.test.tsx`, `RecordPanel.reduced-motion.test.tsx` and
@@ -228,12 +228,9 @@ describe("CSS hygiene", () => {
     const read = (rel) =>
       readFileSync(join(ROOT, "src/styles", rel), "utf8").replace(/\/\*[\s\S]*?\*\//g, "");
 
-    // The panel's width was a movement before 19.0 and stays one: both states
-    // are lengths, so the browser interpolates them, and the dragging case
-    // stands it down separately.
-    expect(read("app/02-shell-layout.css")).toMatch(
-      /\.chat-column\s*\{[^}]*transition:\s*width var\(--transition\)/s,
-    );
+    // The panel and the sidebar slide from script since 58.0, because the page beside them is fitted once and
+    // glides with them: `pane-slide.test.ts` holds that, reduced motion included. No second transition here.
+    expect(read("app/02-shell-layout.css")).not.toMatch(/\.chat-column\s*\{[^}]*transition:/s);
 
     // The margin arriving: 150ms and a 2px shift, from the page outward.
     const preview = read("preview.css");
@@ -482,10 +479,10 @@ describe("CSS hygiene", () => {
     // Held as a width rather than a computed layout because jsdom has no layout
     // engine and the geometry was measured with the harness.
     const css = readFileSync(join(ROOT, "src/styles/app/07-preview-chrome.css"), "utf8");
-    const width = /\.thumb-sidebar\s*\{[^}]*?width:\s*(\d+)px/s.exec(
+    const width = /\.side-pane\s*\{[^}]*?width:\s*(\d+)px/s.exec(
       css.replace(/\/\*[\s\S]*?\*\//g, ""),
     );
-    expect(width, ".thumb-sidebar width not found").toBeTruthy();
+    expect(width, ".side-pane width not found").toBeTruthy();
     expect(
       Number(width[1]),
       "three tab labels plus padding need more than this; at 128px the last one was cut off",
@@ -530,8 +527,8 @@ describe("CSS hygiene", () => {
       tsx,
       "renderThumbnail must be given THUMB_IMAGE_WIDTH, not a literal",
     ).toMatch(/renderThumbnail\([^)]*THUMB_IMAGE_WIDTH/);
-    const sidebar = Number(/\.thumb-sidebar\s*\{[^}]*?width:\s*(\d+)px/s.exec(css)?.[1]);
-    expect(Number.isFinite(sidebar), ".thumb-sidebar width not found").toBe(true);
+    const sidebar = Number(/\.side-pane\s*\{[^}]*?width:\s*(\d+)px/s.exec(css)?.[1]);
+    expect(Number.isFinite(sidebar), ".side-pane width not found").toBe(true);
     // Sidebar less the list's padding, the button's padding and its border —
     // and a couple of px for the scrollbar any real document brings.
     expect(

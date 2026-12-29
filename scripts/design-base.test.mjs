@@ -97,7 +97,7 @@ describe("the design base", () => {
 
   it("keeps the ask box out of the sidebar that lies over the page (56.0)", () => {
     const sheet = rules(css["app/07-preview-chrome.css"]);
-    const beside = sheet.filter((r) => /\[data-narrow\]:has\(> \.thumb-sidebar\) \.margin-ask-stack/.test(r.sel));
+    const beside = sheet.filter((r) => /\[data-narrow\]:has\(> \.side-pane:not\(\[data-closed\]\)\) \.margin-ask-stack/.test(r.sel));
     expect(beside).toHaveLength(2);
     for (const r of beside) expect(r.body).toMatch(/left: calc\(50% \+ 100px\)/);
   });

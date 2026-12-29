@@ -43,6 +43,8 @@ interface BuiltTextLayer {
   handle: TextLayerHandle;
   /** The size OCR's words were placed at, when the layer is made of them. */
   ocr: { width: number; height: number } | null;
+  /** The scale pdf.js's spans stand at. */
+  at: number;
 }
 
 /** A paint cancelled under a page still on screen is tried again, this often in all. */
@@ -75,7 +77,7 @@ export interface PageSlotProps {
   quality: PreviewQuality;
   /** True while the reader is scrolling fast; drops to a cheaper raster. */
   hurried: boolean;
-  /** True during continuous trackpad pinch-zoom; stretches existing canvas until settled. */
+  /** True during a pinch, or beside a pane that slides; what is drawn is stretched until settled. */
   pinching?: boolean;
   /** True when the slot intersects the visible viewport (vs off-screen overscan). */
   isVisible?: boolean;
@@ -237,7 +239,13 @@ export const PageSlot = memo(function PageSlot({
     if (!built || !container) return;
     const { ocr } = built;
     if (ocr) container.style.transform = `scale(${width / ocr.width}, ${height / ocr.height})`;
-    else built.handle.update(scale);
+    // On its way the layer is drawn larger or smaller whole (58.0): each new factor lays out every word anew.
+    else if (pinching) container.style.scale = String(scale / built.at);
+    else {
+      container.style.scale = "";
+      if (built.at !== scale) built.handle.update(scale);
+      built.at = scale;
+    }
   });
 
   // The size the layer is built at; a zoom while it builds is caught by the
@@ -255,12 +263,13 @@ export const PageSlot = memo(function PageSlot({
     let built: BuiltTextLayer | null = null;
     void (async () => {
       try {
-        const handle = await renderTextLayer(path, page, layoutNow().scale, container, () => cancelled);
+        const at = layoutNow().scale;
+        const handle = await renderTextLayer(path, page, at, container, () => cancelled);
         if (cancelled) {
           handle.dispose();
           return;
         }
-        built = { handle, ocr: null };
+        built = { handle, ocr: null, at };
         // A stamp-only layer ("Page 3 of 10") on a scan does not count as text.
         const overNative = ocrStandsInForTextLayer(path, page);
         if (overNative || !hasNativeTextSpans(container)) {
@@ -290,6 +299,7 @@ export const PageSlot = memo(function PageSlot({
     return () => {
       cancelled = true;
       built?.handle.dispose();
+      container.style.scale = "";
       if (built?.ocr) container.style.transform = "";
       if (builtLayerRef.current === built) builtLayerRef.current = null;
     };
@@ -298,7 +308,7 @@ export const PageSlot = memo(function PageSlot({
   // Before the frame is drawn (56.0): the words move with the page, not a frame after it.
   useLayoutEffect(() => {
     fitTextLayer();
-  }, [scale, width, height]);
+  }, [scale, width, height, pinching]);
 
   const printed = labelForPage(doc.pageLabels ?? null, page);
 

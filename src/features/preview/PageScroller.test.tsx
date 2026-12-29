@@ -637,3 +637,50 @@ describe("a selection over a page break (53.0)", () => {
     expect(mountedPages(container)).not.toContain(2);
   });
 });
+
+describe("the reader's line, where the column ends sooner (58.0)", () => {
+  /** jsdom lays nothing out: a scroller that is held at its end, as the browser holds one. */
+  function laidOut(scroller: HTMLElement, tail: () => number) {
+    let top = 0;
+    const total = () => parseFloat(scroller.querySelector<HTMLElement>(".pdf-scroller-column")!.style.height);
+    const end = () => Math.max(0, total() + tail() - VIEWPORT_H);
+    Object.defineProperty(scroller, "scrollTop", { configurable: true, get: () => (top = Math.min(top, end())), set: (v: number) => (top = Math.max(0, Math.min(v, end()))) });
+    const last = scroller.lastElementChild!;
+    Object.defineProperty(last, "offsetTop", { configurable: true, get: total });
+    Object.defineProperty(last, "offsetHeight", { configurable: true, get: tail });
+  }
+  const shown = async (el: React.ReactElement, rerender: (el: React.ReactElement) => void, scroller: Element) => {
+    rerender(el);
+    fireEvent.scroll(scroller);
+    await frame();
+    return scroller.scrollTop;
+  };
+
+  it("is gone back to from Fit page and from a smaller zoom, near the end and at the very end", async () => {
+    const { container, rerender } = render(<Controlled totalPages={8} />);
+    const scroller = container.querySelector<HTMLElement>(".pdf-scroller")!;
+    laidOut(scroller, () => 60);
+    for (const at of [6_300, 1e6]) {
+      scroller.scrollTop = at;
+      fireEvent.scroll(scroller);
+      await frame();
+      const was = scroller.scrollTop;
+      for (const zoom of ["fit-page", 0.5] as const) {
+        expect(await shown(<Controlled totalPages={8} zoom={zoom} />, rerender, scroller)).toBeLessThan(was / 1.5);
+        expect(await shown(<Controlled totalPages={8} />, rerender, scroller)).toBeCloseTo(was, 0);
+      }
+    }
+  });
+
+  it("does not take down the page being read to draw it again", async () => {
+    const { container, rerender } = render(<Controlled totalPages={8} />);
+    const scroller = container.querySelector<HTMLElement>(".pdf-scroller")!;
+    laidOut(scroller, () => 0);
+    scroller.scrollTop = 6_300;
+    fireEvent.scroll(scroller);
+    await frame();
+    const page = container.querySelector('.pdf-page-slot[data-page="7"]')!;
+    await shown(<Controlled totalPages={8} zoom={0.5} />, rerender, scroller);
+    expect(container.contains(page)).toBe(true);
+  });
+});

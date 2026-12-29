@@ -7,6 +7,9 @@ body
 # 02-shell-layout.css
 .app
 .chat-column
+.chat-column > *, .side-pane > *
+.chat-column[data-closed], .preview-with-thumbs > .side-pane[data-closed]
+[data-closed]:not([data-sliding])
 .resize-handle
 .resize-handle::before
 .resize-handle:hover
@@ -225,11 +228,11 @@ td > .cite:first-child::before
 .file-menu-name
 .preview-filename-btn > svg
 .preview-toolbar-center
+.side-pane
+.preview-with-thumbs[data-narrow] > .side-pane
 .thumb-sidebar
-.preview-with-thumbs[data-narrow] > .thumb-sidebar
-.preview-with-thumbs[data-narrow]:has(> .thumb-sidebar) .margin-ask-stack:not([data-away="small"])
-.preview-with-thumbs[data-narrow]:has(> .thumb-sidebar) .margin-ask-stack[data-away="small"]
-.preview-with-thumbs > .resize-handle
+.preview-with-thumbs[data-narrow]:has(> .side-pane:not([data-closed])) .margin-ask-stack:not([data-away="small"])
+.preview-with-thumbs[data-narrow]:has(> .side-pane:not([data-closed])) .margin-ask-stack[data-away="small"]
 .preview-with-thumbs[data-narrow] > .resize-handle
 .thumb-sidebar-header
 .thumb-list
@@ -442,7 +445,7 @@ td > .cite:first-child::before
 .welcome-recent-name
 .welcome-recent-meta
 :root[data-material="on"], :root[data-material="on"] body, :root[data-material="on"] .app
-:root[data-material="on"] .chat-column:not(.chat-column-over), :root[data-material="on"] .preview-with-thumbs:not([data-narrow]) > .thumb-sidebar, :root[data-material="on"] .preview-toolbar
+:root[data-material="on"] .chat-column:not(.chat-column-over), :root[data-material="on"] .preview-with-thumbs:not([data-narrow]) > .side-pane, :root[data-material="on"] .preview-toolbar
 # 13-chat-late.css
 .empty-state-minimal
 .empty-examples
@@ -464,9 +467,7 @@ td > .cite:first-child::before
 @keyframes typing-bounce
   0%, 80%, 100%
   40%
-.chat-column-hidden
 .chat-column-over
-.chat-column-dragging
 .file-error-banner
 .confirm-bar
 .confirm-bar-actions
