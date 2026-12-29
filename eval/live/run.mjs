@@ -267,6 +267,7 @@ async function ask(browser, q, run) {
   await p.addInitScript((x) => { window.__HARNESS_OPEN_PATH__ = x; }, pdf);
 
   const steps = [];
+  const pagesSent = new Set();
   const deadline = Date.now() + PER_QUESTION_MS;
   let lastFinish = null;
   let citationFixesApplied = 0;
@@ -307,6 +308,7 @@ async function ask(browser, q, run) {
     }
     if (lastFinish) citationFixesApplied += 1;
     inFlight += 1;
+    for (const m of route.request().postData().matchAll(/--- Page (\d+)\b/g)) pagesSent.add(Number(m[1]));
     if (settleTimer) {
       clearTimeout(settleTimer);
       settleTimer = null;
@@ -446,6 +448,7 @@ async function ask(browser, q, run) {
     error: result.error ?? null,
     steps: steps.length,
     citationFixesApplied,
+    pagesSent: [...pagesSent].sort((a, b) => a - b),
     toolCalls: steps.map((s) => s.tools ?? []),
     ...(steps.some((s) => s.thinking) ? { thinkingChars: steps.map((s) => s.thinking ?? 0) } : {}),
     usage: steps.map((s) => s.usage).filter(Boolean),

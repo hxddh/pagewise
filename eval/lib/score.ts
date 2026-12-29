@@ -33,6 +33,8 @@ export interface Recording {
   citationFixesApplied?: number;
   /** Tool names called at each step (24.0). */
   toolCalls?: string[][];
+  /** The pages whose text was in any request of the answer (58.0). */
+  pagesSent?: number[];
 }
 
 type Checks = Map<string, CitationCheck>;
@@ -56,6 +58,10 @@ export interface Score {
   /** Answers with a right page to cite: not failed, not a "none" question (24.0). */
   paged: number;
   rightPage: number;
+  /** Why the others missed it (58.0), one reason each: a page it needed never reached the model, it cited nothing, or it cited elsewhere. */
+  pageNotRead: number;
+  noCitation: number;
+  wrongPage: number;
   meanSteps: number;
   sentences: number;
   marked: number;
@@ -121,7 +127,7 @@ function sentenceScore(answer: string, checks: Checks, doc: DumpDoc): Pick<Score
 }
 
 export async function score(recs: Recording[], docs: Map<string, DumpDoc>): Promise<Score> {
-  const s: Score = { answers: 0, errors: 0, cited: 0, citations: 0, malformed: 0, uncitedFactual: 0, corrections: 0, quoted: 0, located: 0, mismatch: 0, unfound: 0, unreadable: 0, outOfRange: 0, paged: 0, rightPage: 0, meanSteps: 0, sentences: 0, marked: 0, verified: 0, unchecked: 0, numbers: 0 };
+  const s: Score = { answers: 0, errors: 0, cited: 0, citations: 0, malformed: 0, uncitedFactual: 0, corrections: 0, quoted: 0, located: 0, mismatch: 0, unfound: 0, unreadable: 0, outOfRange: 0, paged: 0, rightPage: 0, pageNotRead: 0, noCitation: 0, wrongPage: 0, meanSteps: 0, sentences: 0, marked: 0, verified: 0, unchecked: 0, numbers: 0 };
   let steps = 0;
   for (const r of recs) {
     const doc = docs.get(r.doc);
@@ -145,7 +151,7 @@ export async function score(recs: Recording[], docs: Map<string, DumpDoc>): Prom
     }
     if (wordings.length > 0) {
       s.paged += 1;
-      if (coversWordings(cites, wordings, doc)) s.rightPage += 1;
+      s[pageGrade(r, cites, wordings, doc)] += 1;
     }
     for (const c of cites) {
       s.citations += 1;
@@ -220,7 +226,7 @@ function asked(r: Recording): { kind: QuestionKind; wordings: string[]; facts: F
   const q = r.id ? QUESTION_BY_ID.get(r.id) : undefined;
   return {
     kind: r.kind ?? q?.kind ?? "lookup",
-    wordings: r.answerWordings ?? (r.answerWording ? [r.answerWording] : []),
+    wordings: (r.answerWordings ?? (r.answerWording ? [r.answerWording] : [])).filter((w) => w !== q?.given),
     facts: r.facts ?? q?.facts ?? [],
   };
 }
@@ -233,6 +239,17 @@ function asked(r: Recording): { kind: QuestionKind; wordings: string[]; facts: F
 function coversWordings(cites: Citation[], wordings: string[], doc: DumpDoc): boolean {
   const cited = new Set(cites.flatMap((c) => c.pages));
   return wordings.every((w) => doc.pages.some((p) => cited.has(p.page) && squash(p.text).includes(squash(w))));
+}
+
+/** "—" for a recording made before the pages sent were kept: a 0 would read as "all were read". */
+export const notRead = (s: Score, recs: Recording[]) => (recs.some((r) => r.pagesSent) ? String(s.pageNotRead) : "—");
+
+/** An answer's right page, or the one reason it has none. Recordings without `pagesSent` cannot say "not read". */
+function pageGrade(r: Recording, cites: Citation[], wordings: string[], doc: DumpDoc): "rightPage" | "pageNotRead" | "noCitation" | "wrongPage" {
+  if (coversWordings(cites, wordings, doc)) return "rightPage";
+  const sent = r.pagesSent && new Set(r.pagesSent);
+  if (sent && !wordings.every((w) => doc.pages.some((p) => sent.has(p.page) && squash(p.text).includes(squash(w))))) return "pageNotRead";
+  return cites.length === 0 ? "noCitation" : "wrongPage";
 }
 
 /** Whether a quote is located on any page of the document; null when it is too short to check anywhere. */
@@ -349,6 +366,7 @@ export async function againstBaseline(now: Run, then: Run, docs: Map<string, Dum
       "answers with a citation": pct(s.cited, s.answers),
       "quotes found where cited": `${pct(s.located, s.quoted)} (${s.located}/${s.quoted})`,
       "cited the right page": `${pct(s.rightPage, s.paged)} (${s.rightPage}/${s.paged})`,
+      "no citation / wrong page / page not read": `${s.noCitation} / ${s.wrongPage} / ${notRead(s, recs)}`,
       "facts stated": pct(k.facts, k.withFacts),
       "said so when it is not there": `${k.refused}/${k.absent}`,
       "quotes nowhere in the document": String(k.fabricated),
