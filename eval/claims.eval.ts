@@ -18,6 +18,8 @@
  *   claims/two-subject.json  passages that say one thing of one subject and
  *                      the opposite of another (57.0): right claims on either,
  *                      and wrong ones with the subject exchanged.
+ *   claims/scope.json  "in every case" for "only if", all for some, below for
+ *                      above, no consent for consent, cause for correlation (58.0).
  *   padded             the working set again, each passage beside a sentence
  *                      about something else that has a "not" in it (57.0).
  */
@@ -52,6 +54,8 @@ export const CLAIM_GATES = {
   "two-subject": { falseAlarms: 0, missed: 0.54 },
   // 58.0: figures and dates worked out from the passage. 57.0: 16/41 and 15/44.
   derived: { falseAlarms: 0, missed: 0.341 },
+  // 58.0: limits dropped or turned round (`claim-limits.ts`). 57.0: 1/120 and 56/57.
+  scope: { falseAlarms: 0.009, missed: 0.229 },
   padded: { falseAlarms: 0.007, missed: 0.333 },
 };
 
@@ -59,7 +63,7 @@ export const CLAIM_GATES = {
 const NEIGHBOUR = { en: " Visitors may not park in front of the loading bay.", zh: "访客不得在装卸区门前停车。" };
 const padded = (e: Entry): Entry => ({ ...e, passage: `${e.passage}${/[一-鿿]/.test(e.passage) ? NEIGHBOUR.zh : NEIGHBOUR.en}` });
 
-describe.each(["dev", "blind", "everyday", "two-subject", "derived", "padded"] as const)("claims against passages: %s", (name) => {
+describe.each(["dev", "blind", "everyday", "two-subject", "derived", "scope", "padded"] as const)("claims against passages: %s", (name) => {
   const file = join(__dirname, "claims", `${name === "padded" ? "dev" : name}.json`);
   it.skipIf(!existsSync(file))("flags wrong sentences and not correct ones", () => {
     const read = JSON.parse(readFileSync(file, "utf8")) as Entry[];

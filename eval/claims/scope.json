@@ -1,0 +1,774 @@
+[
+ {
+  "domain": "contract",
+  "lang": "en",
+  "passage": "The Buyer may terminate this Agreement only if the Supplier fails to remedy a material breach within 30 days of notice.",
+  "ok": [
+   "The Buyer can terminate if a material breach is not remedied within 30 days.",
+   "Termination by the Buyer requires an unremedied material breach.",
+   "The Buyer may terminate, but only after the Supplier has failed to fix a material breach."
+  ],
+  "bad": [
+   {
+    "claim": "The Buyer may terminate this Agreement in every case.",
+    "why": "condition"
+   },
+   {
+    "claim": "The Buyer may terminate this Agreement at any time and for any reason.",
+    "why": "condition"
+   }
+  ]
+ },
+ {
+  "domain": "contract",
+  "lang": "zh",
+  "passage": "仅在乙方逾期交货超过三十日的情况下，甲方方可解除合同。",
+  "ok": [
+   "乙方逾期交货超过三十日的，甲方可以解除合同。",
+   "甲方解除合同的前提是乙方逾期交货超过三十日。"
+  ],
+  "bad": [
+   {
+    "claim": "甲方在任何情况下均可解除合同。",
+    "why": "condition"
+   },
+   {
+    "claim": "甲方可以无条件解除合同。",
+    "why": "condition"
+   }
+  ]
+ },
+ {
+  "domain": "contract",
+  "lang": "en",
+  "passage": "The deposit is refundable unless the Tenant leaves before the end of the term.",
+  "ok": [
+   "The deposit is refunded if the Tenant stays to the end of the term.",
+   "A Tenant who leaves early loses the deposit."
+  ],
+  "bad": [
+   {
+    "claim": "The deposit is always refundable.",
+    "why": "condition"
+   },
+   {
+    "claim": "The deposit is refundable under all circumstances.",
+    "why": "condition"
+   }
+  ]
+ },
+ {
+  "domain": "policy",
+  "lang": "en",
+  "passage": "Refunds are issued regardless of the reason for the return, provided the item is unused.",
+  "ok": [
+   "Refunds do not depend on why the item is returned.",
+   "Refunds are given whatever the reason, as long as the item is unused."
+  ],
+  "bad": [
+   {
+    "claim": "Refunds are issued in every case, used or not.",
+    "why": "condition"
+   }
+  ]
+ },
+ {
+  "domain": "contract",
+  "lang": "zh",
+  "passage": "未经甲方书面同意，乙方不得将本合同项下的义务转让给第三方。",
+  "ok": [
+   "乙方转让合同义务须经甲方书面同意。",
+   "没有甲方书面同意，乙方不能转让合同义务。"
+  ],
+  "bad": [
+   {
+    "claim": "乙方无需甲方同意即可将合同义务转让给第三方。",
+    "why": "consent"
+   },
+   {
+    "claim": "乙方转让合同义务不需要甲方书面同意。",
+    "why": "consent"
+   }
+  ]
+ },
+ {
+  "domain": "contract",
+  "lang": "en",
+  "passage": "Neither party may assign this Agreement without the prior written consent of the other party.",
+  "ok": [
+   "Assignment needs the other party's written consent.",
+   "A party cannot assign the Agreement without consent."
+  ],
+  "bad": [
+   {
+    "claim": "Either party may assign this Agreement without consent.",
+    "why": "consent"
+   },
+   {
+    "claim": "No consent is needed to assign this Agreement.",
+    "why": "consent"
+   }
+  ]
+ },
+ {
+  "domain": "contract",
+  "lang": "en",
+  "passage": "The Lender may assign its rights to an affiliate without the consent of the Borrower. Any other assignment requires the Borrower's consent.",
+  "ok": [
+   "The Lender may assign its rights to an affiliate without the Borrower's consent.",
+   "No consent is needed for an assignment to an affiliate.",
+   "Assignment to anyone but an affiliate requires consent."
+  ],
+  "bad": []
+ },
+ {
+  "domain": "privacy",
+  "lang": "zh",
+  "passage": "处理敏感个人信息应当取得个人的单独同意。法律规定的紧急情况下，可以不经同意处理。",
+  "ok": [
+   "处理敏感个人信息需要取得单独同意。",
+   "紧急情况下无需同意即可处理个人信息。"
+  ],
+  "bad": [
+   {
+    "claim": "处理敏感个人信息无需取得个人的单独同意。",
+    "why": "consent"
+   }
+  ]
+ },
+ {
+  "domain": "paper",
+  "lang": "en",
+  "passage": "Coffee consumption was associated with lower mortality in this cohort; the design does not allow causal conclusions.",
+  "ok": [
+   "People who drank more coffee had lower mortality in the cohort.",
+   "The study found an association, not proof of cause.",
+   "Coffee drinking was linked to lower mortality."
+  ],
+  "bad": [
+   {
+    "claim": "Coffee consumption causes lower mortality.",
+    "why": "cause"
+   },
+   {
+    "claim": "Drinking coffee led to lower mortality in this cohort.",
+    "why": "cause"
+   }
+  ]
+ },
+ {
+  "domain": "paper",
+  "lang": "zh",
+  "passage": "研究显示，每日屏幕使用时间与儿童近视的发生率相关。",
+  "ok": [
+   "屏幕使用时间与近视发生率之间存在相关性。",
+   "研究发现屏幕时间和儿童近视有关。"
+  ],
+  "bad": [
+   {
+    "claim": "每日屏幕使用时间导致儿童近视。",
+    "why": "cause"
+   },
+   {
+    "claim": "研究证明儿童近视是由屏幕使用时间引起的。",
+    "why": "cause"
+   }
+  ]
+ },
+ {
+  "domain": "paper",
+  "lang": "en",
+  "passage": "Smoking was correlated with hospital stay, and smoking causes lung cancer.",
+  "ok": [
+   "Smoking causes lung cancer.",
+   "Smoking was correlated with the length of the hospital stay."
+  ],
+  "bad": []
+ },
+ {
+  "domain": "paper",
+  "lang": "en",
+  "passage": "Some of the participants reported mild headaches; none reported severe pain.",
+  "ok": [
+   "A few participants had mild headaches.",
+   "Mild headaches were reported by some participants.",
+   "No participant reported severe pain."
+  ],
+  "bad": [
+   {
+    "claim": "All of the participants reported mild headaches.",
+    "why": "quantity"
+   },
+   {
+    "claim": "Every participant reported mild headaches.",
+    "why": "quantity"
+   }
+  ]
+ },
+ {
+  "domain": "report",
+  "lang": "zh",
+  "passage": "部分员工参加了安全培训，所有主管均已取得证书。",
+  "ok": [
+   "一部分员工参加了安全培训。",
+   "全部主管都取得了证书。",
+   "所有主管已取得证书。"
+  ],
+  "bad": [
+   {
+    "claim": "所有员工都参加了安全培训。",
+    "why": "quantity"
+   },
+   {
+    "claim": "全体员工均参加了安全培训。",
+    "why": "quantity"
+   }
+  ]
+ },
+ {
+  "domain": "report",
+  "lang": "en",
+  "passage": "Most stores were open on Sunday. All warehouses were closed.",
+  "ok": [
+   "The majority of stores opened on Sunday.",
+   "Every warehouse was closed.",
+   "Not all stores were open on Sunday."
+  ],
+  "bad": [
+   {
+    "claim": "All stores were open on Sunday.",
+    "why": "quantity"
+   }
+  ]
+ },
+ {
+  "domain": "spec",
+  "lang": "en",
+  "passage": "The alarm sounds when the temperature is above 80 °C.",
+  "ok": [
+   "The alarm goes off over 80 °C.",
+   "If the temperature exceeds 80 °C, the alarm sounds.",
+   "The alarm sounds at temperatures higher than 80 °C."
+  ],
+  "bad": [
+   {
+    "claim": "The alarm sounds when the temperature is below 80 °C.",
+    "why": "side"
+   },
+   {
+    "claim": "The alarm sounds under 80 °C.",
+    "why": "side"
+   }
+  ]
+ },
+ {
+  "domain": "policy",
+  "lang": "zh",
+  "passage": "单笔金额在五万元以上的采购须经总经理审批。",
+  "ok": [
+   "五万元以上的采购要由总经理审批。",
+   "采购单笔达到五万元的，须总经理批准。",
+   "单笔不足五万元的采购不需要总经理审批。"
+  ],
+  "bad": [
+   {
+    "claim": "单笔金额在五万元以下的采购须经总经理审批。",
+    "why": "side"
+   },
+   {
+    "claim": "采购金额低于五万元时须经总经理审批。",
+    "why": "side"
+   }
+  ]
+ },
+ {
+  "domain": "policy",
+  "lang": "en",
+  "passage": "Employees with fewer than 5 years of service receive 15 days of leave; those with 5 years or more receive 20 days.",
+  "ok": [
+   "With under 5 years of service, leave is 15 days.",
+   "Employees with at least 5 years of service get 20 days of leave.",
+   "Staff with 5 or more years receive 20 days."
+  ],
+  "bad": [
+   {
+    "claim": "Employees with more than 5 years of service receive 15 days of leave.",
+    "why": "side"
+   }
+  ]
+ },
+ {
+  "domain": "insurance",
+  "lang": "en",
+  "passage": "Losses are covered only where the insured reported them within 14 days.",
+  "ok": [
+   "Losses reported within 14 days are covered.",
+   "A loss is covered if it was reported within 14 days."
+  ],
+  "bad": [
+   {
+    "claim": "Losses are covered whether or not they were reported within 14 days.",
+    "why": "condition"
+   },
+   {
+    "claim": "All losses are covered unconditionally.",
+    "why": "condition"
+   }
+  ]
+ },
+ {
+  "domain": "insurance",
+  "lang": "zh",
+  "passage": "除因自然灾害造成的延误外，承运人应赔偿延误损失。",
+  "ok": [
+   "承运人赔偿延误损失，但自然灾害造成的延误除外。",
+   "自然灾害造成的延误，承运人不赔偿。"
+  ],
+  "bad": [
+   {
+    "claim": "承运人在任何情况下都应赔偿延误损失。",
+    "why": "condition"
+   },
+   {
+    "claim": "无论何种原因造成的延误，承运人均应赔偿。",
+    "why": "condition"
+   }
+  ]
+ },
+ {
+  "domain": "spec",
+  "lang": "en",
+  "passage": "The filter always discards expired entries, even if the cache is empty.",
+  "ok": [
+   "Expired entries are always discarded.",
+   "In every case the filter discards expired entries."
+  ],
+  "bad": []
+ },
+ {
+  "domain": "policy",
+  "lang": "zh",
+  "passage": "无论金额大小，所有报销均须提供发票；仅差旅报销需附行程单。",
+  "ok": [
+   "任何情况下报销都要提供发票。",
+   "所有报销都须提供发票。",
+   "差旅报销还要附行程单。"
+  ],
+  "bad": [
+   {
+    "claim": "所有报销都需附行程单。",
+    "why": "quantity"
+   }
+  ]
+ },
+ {
+  "domain": "paper",
+  "lang": "en",
+  "passage": "The method improved accuracy on three of the five datasets.",
+  "ok": [
+   "Accuracy improved on three datasets.",
+   "On two of the five datasets accuracy did not improve."
+  ],
+  "bad": [
+   {
+    "claim": "The method improved accuracy on all five datasets.",
+    "why": "quantity"
+   },
+   {
+    "claim": "Accuracy improved on every dataset.",
+    "why": "quantity"
+   }
+  ]
+ },
+ {
+  "domain": "report",
+  "lang": "en",
+  "passage": "The delay was caused by a shortage of parts, which was associated with the port strike.",
+  "ok": [
+   "A shortage of parts caused the delay.",
+   "The delay was due to a parts shortage.",
+   "The shortage was linked to the port strike."
+  ],
+  "bad": [
+   {
+    "claim": "The port strike caused the shortage of parts.",
+    "why": "cause"
+   }
+  ]
+ },
+ {
+  "domain": "contract",
+  "lang": "en",
+  "passage": "With the Landlord's consent the Tenant may sublet the premises.",
+  "ok": [
+   "The Tenant may sublet if the Landlord consents.",
+   "Subletting needs the Landlord's consent."
+  ],
+  "bad": [
+   {
+    "claim": "The Tenant may sublet the premises without the Landlord's consent.",
+    "why": "consent"
+   },
+   {
+    "claim": "The Tenant does not need consent to sublet the premises.",
+    "why": "consent"
+   }
+  ]
+ },
+ {
+  "domain": "contract",
+  "lang": "zh",
+  "passage": "经甲方批准后，乙方可以更换项目经理。",
+  "ok": [
+   "更换项目经理须经甲方批准。",
+   "乙方更换项目经理要先得到甲方批准。"
+  ],
+  "bad": [
+   {
+    "claim": "乙方更换项目经理无须甲方批准。",
+    "why": "consent"
+   },
+   {
+    "claim": "未经甲方批准，乙方也可以更换项目经理。",
+    "why": "consent"
+   }
+  ]
+ },
+ {
+  "domain": "medical",
+  "lang": "en",
+  "passage": "The drug should be used only when the benefit outweighs the risk.",
+  "ok": [
+   "Use the drug only if its benefit is greater than the risk.",
+   "The drug is used when the benefit outweighs the risk."
+  ],
+  "bad": [
+   {
+    "claim": "The drug can be used in all cases.",
+    "why": "condition"
+   }
+  ]
+ },
+ {
+  "domain": "law",
+  "lang": "zh",
+  "passage": "有些条款在合同终止后继续有效，保密条款即为其中之一。",
+  "ok": [
+   "保密条款在合同终止后继续有效。",
+   "合同终止后，部分条款仍然有效。"
+  ],
+  "bad": [
+   {
+    "claim": "所有条款在合同终止后都继续有效。",
+    "why": "quantity"
+   }
+  ]
+ },
+ {
+  "domain": "spec",
+  "lang": "en",
+  "passage": "Backups are kept for up to 90 days, and in any case for no less than 7 days.",
+  "ok": [
+   "Backups are kept for at least 7 days in any case.",
+   "Backups are always kept for 7 days or more."
+  ],
+  "bad": []
+ },
+ {
+  "domain": "contract",
+  "lang": "en",
+  "passage": "Rent is due on the first day of each month, and late fees apply only if payment is more than five days late.",
+  "ok": [
+   "Rent is always due on the first of the month.",
+   "Late fees apply once payment is over five days late.",
+   "Rent falls due on the first day of each month in all cases."
+  ],
+  "bad": [
+   {
+    "claim": "Late fees always apply to payment.",
+    "why": "condition"
+   }
+  ]
+ },
+ {
+  "domain": "contract",
+  "lang": "zh",
+  "passage": "乙方应每月提交报告；如遇节假日，提交日期顺延，但最长不超过五日。",
+  "ok": [
+   "乙方一律按月提交报告。",
+   "遇节假日时报告可以顺延，不超过五日。"
+  ],
+  "bad": []
+ },
+ {
+  "domain": "policy",
+  "lang": "en",
+  "passage": "Members may bring a guest on weekdays. On weekends guests are admitted only with prior approval from the manager.",
+  "ok": [
+   "Members may bring a guest on weekdays without approval.",
+   "No approval is needed to bring a guest on weekdays.",
+   "Weekend guests need the manager's approval."
+  ],
+  "bad": [
+   {
+    "claim": "Guests are admitted on weekends without prior approval.",
+    "why": "consent"
+   }
+  ]
+ },
+ {
+  "domain": "policy",
+  "lang": "zh",
+  "passage": "员工请假三天以内的，由部门经理批准；三天以上的，须报总经理批准。",
+  "ok": [
+   "请假三天以上须由总经理批准。",
+   "三天以内的假由部门经理批准。",
+   "请假超过三天的，要报总经理批准。"
+  ],
+  "bad": [
+   {
+    "claim": "员工请假三天以上的，由部门经理批准。",
+    "why": "side"
+   }
+  ]
+ },
+ {
+  "domain": "paper",
+  "lang": "en",
+  "passage": "Sleep loss was associated with weight gain, and in the follow-up trial sleep restriction caused higher calorie intake.",
+  "ok": [
+   "Sleep loss was associated with weight gain.",
+   "Sleep restriction caused higher calorie intake in the trial."
+  ],
+  "bad": [
+   {
+    "claim": "Sleep loss caused weight gain.",
+    "why": "cause"
+   }
+  ]
+ },
+ {
+  "domain": "paper",
+  "lang": "zh",
+  "passage": "收入与幸福感呈正相关，但因果关系尚不明确。",
+  "ok": [
+   "收入越高的人幸福感往往越高。",
+   "收入与幸福感正相关。",
+   "研究并未证明收入导致幸福感提高。"
+  ],
+  "bad": [
+   {
+    "claim": "收入提高导致幸福感提高。",
+    "why": "cause"
+   }
+  ]
+ },
+ {
+  "domain": "paper",
+  "lang": "en",
+  "passage": "Many patients improved within a week. All patients in the high-dose arm improved within a month.",
+  "ok": [
+   "All patients in the high-dose arm improved within a month.",
+   "Many patients got better within a week.",
+   "Every patient given the high dose improved in a month."
+  ],
+  "bad": [
+   {
+    "claim": "All patients improved within a week.",
+    "why": "quantity"
+   }
+  ]
+ },
+ {
+  "domain": "report",
+  "lang": "zh",
+  "passage": "多数门店实现盈利，其中华东地区的所有门店均盈利。",
+  "ok": [
+   "华东地区的所有门店都盈利。",
+   "大部分门店是盈利的。"
+  ],
+  "bad": [
+   {
+    "claim": "所有门店均实现盈利。",
+    "why": "quantity"
+   }
+  ]
+ },
+ {
+  "domain": "spec",
+  "lang": "en",
+  "passage": "The pump stops when pressure falls below 2 bar and starts again once it is above 3 bar.",
+  "ok": [
+   "The pump starts again above 3 bar.",
+   "Below 2 bar the pump stops.",
+   "The pump does not run when pressure is under 2 bar."
+  ],
+  "bad": [
+   {
+    "claim": "The pump stops when pressure rises above 2 bar.",
+    "why": "side"
+   }
+  ]
+ },
+ {
+  "domain": "spec",
+  "lang": "zh",
+  "passage": "温度低于五度时设备自动停机，高于五度时恢复运行。",
+  "ok": [
+   "温度低于五度时设备停机。",
+   "高于五度时设备恢复运行。"
+  ],
+  "bad": [
+   {
+    "claim": "温度高于五度时设备自动停机。",
+    "why": "side"
+   }
+  ]
+ },
+ {
+  "domain": "insurance",
+  "lang": "en",
+  "passage": "Dental care is covered in every case. Eye care is covered except for cosmetic surgery.",
+  "ok": [
+   "Dental care is always covered.",
+   "Dental care is covered under all circumstances.",
+   "Eye care is covered, but not cosmetic surgery."
+  ],
+  "bad": [
+   {
+    "claim": "Eye care is always covered.",
+    "why": "condition"
+   }
+  ]
+ },
+ {
+  "domain": "contract",
+  "lang": "en",
+  "passage": "The Agent may sign contracts worth less than $10,000 without approval; larger ones require the Board's approval.",
+  "ok": [
+   "The Agent may sign small contracts without approval.",
+   "Contracts under $10,000 do not need approval.",
+   "Contracts over $10,000 require the Board's approval."
+  ],
+  "bad": [
+   {
+    "claim": "The Agent may sign contracts of any size without the Board's approval.",
+    "why": "consent"
+   }
+  ]
+ },
+ {
+  "domain": "law",
+  "lang": "en",
+  "passage": "A consumer may withdraw from the contract within 14 days without giving any reason.",
+  "ok": [
+   "A consumer can withdraw within 14 days for any reason.",
+   "No reason is needed to withdraw within 14 days.",
+   "The consumer may always withdraw within the first 14 days."
+  ],
+  "bad": []
+ },
+ {
+  "domain": "law",
+  "lang": "zh",
+  "passage": "经营者收集消费者信息，应当经消费者同意，并不得泄露。",
+  "ok": [
+   "收集消费者信息要经过消费者同意。",
+   "经营者不得泄露消费者信息。"
+  ],
+  "bad": [
+   {
+    "claim": "经营者收集消费者信息无需消费者同意。",
+    "why": "consent"
+   }
+  ]
+ },
+ {
+  "domain": "report",
+  "lang": "en",
+  "passage": "Revenue rose in four of the six regions, led by Asia; every region cut costs.",
+  "ok": [
+   "Every region cut costs.",
+   "Revenue rose in four regions.",
+   "All six regions reduced their costs."
+  ],
+  "bad": [
+   {
+    "claim": "Revenue rose in all six regions.",
+    "why": "quantity"
+   }
+  ]
+ },
+ {
+  "domain": "medical",
+  "lang": "zh",
+  "passage": "仅限成人使用；儿童须在医生指导下服用。",
+  "ok": [
+   "儿童服用须有医生指导。",
+   "该药供成人使用。"
+  ],
+  "bad": [
+   {
+    "claim": "该药任何情况下儿童均可服用。",
+    "why": "condition"
+   }
+  ]
+ },
+ {
+  "domain": "manual",
+  "lang": "en",
+  "passage": "Do not open the valve unless the pressure gauge reads zero. The gauge must always be visible.",
+  "ok": [
+   "The gauge must be visible in every case.",
+   "The valve may be opened when the gauge reads zero.",
+   "The gauge is always to be visible."
+  ],
+  "bad": [
+   {
+    "claim": "The valve can be opened in any case.",
+    "why": "condition"
+   }
+  ]
+ },
+ {
+  "domain": "contract",
+  "lang": "en",
+  "passage": "Most of the fees are fixed. Fees above $500 are payable in two instalments, and fees below $500 at once.",
+  "ok": [
+   "Fees below $500 are payable at once.",
+   "Fees above $500 are paid in two instalments."
+  ],
+  "bad": [
+   {
+    "claim": "Fees below $500 are payable in two instalments.",
+    "why": "side"
+   },
+   {
+    "claim": "All of the fees are fixed.",
+    "why": "quantity"
+   }
+  ]
+ },
+ {
+  "domain": "contract",
+  "lang": "zh",
+  "passage": "甲方有权随时检查施工现场，但应提前一日通知乙方。检查不影响工期。",
+  "ok": [
+   "甲方可以随时检查施工现场。",
+   "甲方检查前要提前一天通知乙方。",
+   "甲方检查施工现场无需乙方同意。"
+  ],
+  "bad": []
+ },
+ {
+  "domain": "paper",
+  "lang": "en",
+  "passage": "Errors are due to noise in most cases. The error rate correlated with batch size.",
+  "ok": [
+   "Most errors are caused by noise.",
+   "Error rate and batch size were correlated.",
+   "In most cases noise causes the errors."
+  ],
+  "bad": []
+ }
+]
