@@ -1,5 +1,5 @@
 import type { Context, ToolSet } from "@ai-sdk/provider-utils";
-import { closeRunSteering, grantCorrectionSteps, noteRunNote, openRunSteering } from "./agent-steering";
+import { closeRunSteering, grantCorrectionSteps, noteRunNote, openRunSteering, waitingSteer } from "./agent-steering";
 
 /** Steps a citation correction gets: read the pages it names, then answer. */
 const CORRECTION_STEPS = 3;
@@ -247,6 +247,8 @@ export function checkCitationsOnce(
     for (const call of step.toolCalls ?? []) searched.push(...queriesOf(call));
     const written = answerOfStep(step);
     if (!path || abortSignal?.aborted || (step.toolCalls?.length ?? 0) > 0 || !written.trim()) return;
+    // The reader has spoken since: this answer ended for it, and the next one is what they get (58.0).
+    if (waitingSteer().length > 0) return;
     if (written === lastChecked) return;
     lastChecked = written;
     const { docCache } = await import("./doc-cache");

@@ -17,6 +17,8 @@ vi.mock("../../lib/keep-answer", async (orig) => ({ ...(await orig<object>()), k
 vi.mock("../../i18n", () => ({ useI18n: () => ({ t: (k: string) => k, locale: "en" }) }));
 
 import { MarginAsk, type MarginAskState } from "./MarginAsk";
+import { experimental_createSteering } from "ai";
+import { __resetRunSteeringForTests, closeRunSteering, openRunSteering, steerRun } from "../../lib/agent-steering";
 import { registerPreviewActions } from "../../lib/preview-actions";
 import { addFinding, keptFromMessage, removeFinding, __resetFindingStoreForTests } from "../../lib/finding-store";
 
@@ -252,4 +254,15 @@ describe("a quoted passage waits for the question (53.0)", () => {
     const { onSubmit } = ask(`${QUOTE}When?`);
     expect(onSubmit).toHaveBeenLastCalledWith("> Title passes on payment\n\nWhen?");
   });
+});
+
+it("shows what the reader said to the run until the run has taken it (58.0)", () => {
+  const steering = experimental_createSteering();
+  openRunSteering(steering);
+  const { view } = mount(vi.fn(), vi.fn(), { busy: true });
+  act(() => void steerRun("only the third instalment"));
+  expect(view.container.querySelector(".margin-ask-status")!.textContent).toContain("only the third instalment");
+  act(() => closeRunSteering(steering));
+  expect(view.container.textContent).not.toContain("only the third instalment");
+  __resetRunSteeringForTests();
 });

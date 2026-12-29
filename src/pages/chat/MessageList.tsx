@@ -1,5 +1,5 @@
 import type { ReactNode, RefObject } from "react";
-import { startTransition, useCallback, useEffect, useEffectEvent, useMemo, useRef, useState } from "react";
+import { startTransition, useCallback, useEffect, useEffectEvent, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import { ArrowDown } from "lucide-react";
 import type { UIMessage } from "ai";
 import { useI18n } from "../../i18n";
@@ -9,6 +9,8 @@ import {
   getInFlightAssistantMessage,
   hasSubstantialAnswerText,
 } from "../../lib/messages-utils";
+import { subscribeWaitingSteer, waitingSteer } from "../../lib/agent-steering";
+import { splitQuote } from "../../lib/quoted-draft";
 import { followAnswer } from "../../lib/follow-answer";
 import type { VerifiedSentence } from "../../lib/answer-sentences";
 import { Button } from "../../components/ui/Button";
@@ -85,6 +87,7 @@ export function MessageList({
   empty,
 }: MessageListProps) {
   const { t } = useI18n();
+  const said = useSyncExternalStore(subscribeWaitingSteer, waitingSteer);
 
   // Which conversation is shown, and whether all of it is drawn yet: decided
   // when a conversation first appears (its first turn's id), so one that grows
@@ -226,6 +229,13 @@ export function MessageList({
                 />
               );
             })}
+            {/* Said to the run and not taken yet (58.0): it goes into the answer at this very place once it is. */}
+            {agentBusy &&
+              said.map((text, i) => (
+                <p key={i} className="message-steer" role="status">
+                  <span className="message-steer-label">{t("agent.steerSaid")}</span> {splitQuote(text).rest}
+                </p>
+              ))}
             {agentBusy && !inFlight && (
               <div className="message assistant message-in-progress" aria-live="polite">
                 <p className="agent-generating-line message-inline-progress">

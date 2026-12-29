@@ -25,10 +25,29 @@ const reclaimListeners = new Set<(text: string) => void>();
  */
 const runNotes = new Set<string>();
 
+/** What the reader said that the run has not taken yet (58.0): shown at once, and the running step ends for it. */
+let waiting: readonly string[] = [];
+const waitingListeners = new Set<() => void>();
+
+function setWaiting(next: readonly string[]): void {
+  waiting = next;
+  for (const fn of waitingListeners) fn();
+}
+
+export function waitingSteer(): readonly string[] {
+  return waiting;
+}
+
+export function subscribeWaitingSteer(fn: () => void): () => void {
+  waitingListeners.add(fn);
+  return () => void waitingListeners.delete(fn);
+}
+
 /** The steering for the run being started; it ends with the run. */
 export function openRunSteering(steering: Steering): void {
   current = steering;
   granted = 0;
+  setWaiting([]);
   runNotes.clear();
 }
 
@@ -56,7 +75,9 @@ export function correctionStepsGranted(): number {
 }
 
 export function closeRunSteering(steering: Steering): void {
-  if (current === steering) current = null;
+  if (current !== steering) return;
+  current = null;
+  setWaiting([]);
 }
 
 /**
@@ -69,8 +90,12 @@ export function steerRun(text: string): boolean {
   if (!current || !trimmed) return false;
   runNotes.add(trimmed);
   // At once (52.0): a request the model has not begun to answer is made again with these words in it.
-  // Until then they waited for that answer to be written first. A tool at work, or an answer begun, is let finish.
+  // Until then they waited for that answer to be written first. A tool at work is let finish, and
+  // an answer begun ends with its sentence (58.0, `steady-stream.ts`).
+  setWaiting([...waiting, trimmed]);
   void current.steer(trimmed, { interrupt: true }).then((outcome: SteeringOutcome) => {
+    const at = waiting.indexOf(trimmed);
+    if (at >= 0) setWaiting(waiting.filter((_, i) => i !== at));
     if (outcome.type === "not-delivered") emitReclaimedSteer(trimmed);
   });
   return true;
@@ -89,6 +114,7 @@ function emitReclaimedSteer(text: string): void {
 export function __resetRunSteeringForTests(): void {
   current = null;
   granted = 0;
+  setWaiting([]);
   runNotes.clear();
   reclaimListeners.clear();
 }
