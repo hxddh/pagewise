@@ -50,6 +50,8 @@ export const CLAIM_GATES = {
   everyday: { falseAlarms: 0, missed: 0.31 },
   // 56.0: 26/129 and 41/77; 7/602 and 173/517.
   "two-subject": { falseAlarms: 0, missed: 0.54 },
+  // 58.0: figures and dates worked out from the passage. 57.0: 16/41 and 15/44.
+  derived: { falseAlarms: 0, missed: 0.341 },
   padded: { falseAlarms: 0.007, missed: 0.333 },
 };
 
@@ -57,7 +59,7 @@ export const CLAIM_GATES = {
 const NEIGHBOUR = { en: " Visitors may not park in front of the loading bay.", zh: "访客不得在装卸区门前停车。" };
 const padded = (e: Entry): Entry => ({ ...e, passage: `${e.passage}${/[一-鿿]/.test(e.passage) ? NEIGHBOUR.zh : NEIGHBOUR.en}` });
 
-describe.each(["dev", "blind", "everyday", "two-subject", "padded"] as const)("claims against passages: %s", (name) => {
+describe.each(["dev", "blind", "everyday", "two-subject", "derived", "padded"] as const)("claims against passages: %s", (name) => {
   const file = join(__dirname, "claims", `${name === "padded" ? "dev" : name}.json`);
   it.skipIf(!existsSync(file))("flags wrong sentences and not correct ones", () => {
     const read = JSON.parse(readFileSync(file, "utf8")) as Entry[];

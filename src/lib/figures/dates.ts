@@ -1,0 +1,152 @@
+/**
+ * A date worked out from a date (58.0): "within forty-five days of 17 April" is by 1 June, and a contract of three
+ * years from 1 January 2024 ends on 31 December 2026. Every such date was marked as not in the passage. The start and
+ * the length have to belong together: the same sentence, or the passage's only date for a length that has none of its own.
+ */
+import type { Quantity } from "./read";
+
+interface Day {
+  y: number;
+  m: number;
+  /** Absent when only the month is written. */
+  d?: number;
+  start: number;
+}
+
+const DAY_MS = 86_400_000;
+const MONTHS = "jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec";
+const MONTH_YEAR_RE = new RegExp(`\\b(${MONTHS})[a-z]*\\.?,?\\s+((?:19|20)\\d{2})\\b|((?:19|20)\\d{2})\\s*年\\s*(\\d{1,2})\\s*月(?!\\s*\\d)`, "gi");
+const monthNumber = (name: string) => MONTHS.split("|").indexOf(name.slice(0, 3).toLowerCase()) + 1;
+/** Working days are not counted here: which days those are, the document does not say. */
+const WORKING_RE = /^\s*(?:\(\d+\)\s*)?(?:(?:business|working|trading)\s+days?|个?(?:工作|交易)日)/i;
+const BEFORE_RE = /^[^,;，；。]{0,20}(?:\b(?:before|prior\s+to|ahead\s+of)\b|之?前)/i;
+
+/** The dates written in `text`, a month and year alone among them. */
+function daysIn(text: string, read: readonly Quantity[]): Day[] {
+  const whole = read.flatMap((q) =>
+    q.dimension === "date" && q.start !== undefined && q.alt === undefined
+      ? [{ y: Math.floor(q.base / 10_000), m: Math.floor(q.base / 100) % 100, d: q.base % 100, start: q.start, end: q.end! }]
+      : [],
+  );
+  const months = [...text.matchAll(MONTH_YEAR_RE)]
+    .map((m) => ({ y: Number(m[2] ?? m[3]), m: m[1] ? monthNumber(m[1]) : Number(m[4]), start: m.index, end: m.index + m[0].length }))
+    .filter((m) => m.m >= 1 && m.m <= 12 && !whole.some((w) => m.start < w.end && m.end > w.start));
+  return [...whole, ...months];
+}
+
+const utc = (day: Day) => Date.UTC(day.y, day.m - 1, day.d ?? 1);
+const dayOf = (ms: number): Day => {
+  const at = new Date(ms);
+  return { y: at.getUTCFullYear(), m: at.getUTCMonth() + 1, d: at.getUTCDate(), start: 0 };
+};
+
+function plusMonths(from: Day, months: number): Day {
+  const n = from.y * 12 + from.m - 1 + months;
+  const [y, m] = [Math.floor(n / 12), (n % 12) + 1];
+  const last = new Date(Date.UTC(y, m, 0)).getUTCDate();
+  return { y, m, ...(from.d === undefined ? {} : { d: Math.min(from.d, last) }), start: 0 };
+}
+
+/** The last day of a length that starts on `from`, counted from the day itself or from the day after it. */
+function reached(from: Day, length: Quantity, back: boolean): Day[] {
+  const sign = back ? -1 : 1;
+  if (length.dimension === "month") {
+    const to = plusMonths(from, sign * length.base);
+    return from.d === undefined ? [to, plusMonths(to, -sign)] : [to, dayOf(utc(to) - sign * DAY_MS)];
+  }
+  if (from.d === undefined) return [];
+  const to = utc(from) + sign * length.base * 1000;
+  return [dayOf(to), dayOf(to - sign * DAY_MS)];
+}
+
+const sentenceOf = (text: string, at: number) => (text.slice(0, at).match(/[。！？!?\n]|\.(?=\s)/g) ?? []).length;
+
+const isLength = (q: Quantity) =>
+  q.start !== undefined && q.per === undefined && q.value > 0 && ((q.dimension === "month" && Number.isInteger(q.base) && q.base < 1200) || (q.dimension === "time" && q.base % 86_400 === 0));
+
+/** The dates a length can run from: those of its sentence, or the passage's only one. */
+function startsFor(text: string, days: readonly Day[], at: number): Day[] {
+  const near = days.filter((d) => sentenceOf(text, d.start) === sentenceOf(text, at));
+  if (near.length > 0) return near;
+  return new Set(days.map((d) => `${d.y}-${d.m}-${d.d}`)).size === 1 ? days.slice(0, 1) : [];
+}
+
+/** Whether the date, year or length `q` of the claim is what the passage's own dates and lengths come to. */
+export function dateWorksOut(q: Quantity, claimText: string, claimQs: readonly Quantity[], ctx: readonly Quantity[], ctxText: string): boolean {
+  const days = daysIn(ctxText, ctx);
+  if (days.length === 0 || q.start === undefined) return false;
+  if (isLength(q)) {
+    return days.some((a) =>
+      days.some((b) => {
+        if (utc(b) <= utc(a) || sentenceOf(ctxText, a.start) !== sentenceOf(ctxText, b.start)) return false;
+        if (q.dimension === "month") return reached(a, q, false).some((d) => d.y === b.y && d.m === b.m && d.d === b.d);
+        const between = (utc(b) - utc(a)) / 1000;
+        return a.d !== undefined && b.d !== undefined && (between === q.base || between + 86_400 === q.base);
+      }),
+    );
+  }
+  const isYear = q.kind === "" && /^(?:19|20)\d{2}$/.test(q.text.trim());
+  if (q.dimension !== "date" && !isYear) return false;
+  // "July 2026": the year alone is what was not found, and the month has to be right with it.
+  const said = daysIn(claimText, claimQs).find((d) => (q.dimension === "date" ? d.start === q.start : d.start <= q.start! && q.start! - d.start < 14));
+  if (q.dimension === "date" && !said) return false;
+  return ctx.filter(isLength).some((length) => {
+    const after = ctxText.slice(length.end);
+    if (WORKING_RE.test(ctxText.slice(length.start! + /^[\d.,\s]*/.exec(length.text)![0].length)) || WORKING_RE.test(after)) return false;
+    return startsFor(ctxText, days, length.start!).some((from) =>
+      reached(from, length, BEFORE_RE.test(after)).some((to) => to.y === (said?.y ?? q.value) && (!said || (to.m === said.m && (said.d === undefined || to.d === undefined || to.d === said.d)))),
+    );
+  });
+}
+
+const YEARLY_RE = /年化|按年|每年|一年|年利率|全年|\b(?:a|per|each)\s+year\b|\b(?:annual(?:ly|i[sz]ed)?|yearly)\b/i;
+/** How many of a rate's periods a year has, for each way of counting. */
+const IN_A_YEAR: ReadonlyArray<readonly [string, RegExp, readonly number[]]> = [
+  ["day", /每[^，,。；;]{0,4}?[日天]|按[日天]|\bper\s+day\b|\b(?:each|a)\s+day\b|\bdaily\b/i, [365, 360, 366]],
+  ["week", /每周|\b(?:per|each|a)\s+week\b|\bweekly\b/i, [52]],
+  ["month", /每个?月|按月|月利率|\b(?:per|each|a)\s+month\b|\bmonthly\b/i, [12]],
+  ["quarter", /每季|\b(?:per|each|a)\s+quarter\b|\bquarterly\b/i, [4]],
+];
+
+/** Within the digits the claim writes it in. */
+function rounds(value: number, q: Quantity): boolean {
+  const digits = /\d[\d,]*(?:\.\d+)?/.exec(q.text)?.[0].replace(/,/g, "") ?? "";
+  const step = 10 ** -(digits.split(".")[1]?.length ?? 0) * (q.kind === "%" ? 1 : Number(digits) > 0 ? Math.abs(q.base) / Number(digits) : 1);
+  return Math.abs(value - (q.kind === "%" ? q.value : q.base)) <= (step / 2) * 1.000001;
+}
+
+/** A rate for a day or a month as what it is for a year, where the claim says that is what it gives (58.0). */
+export function annualised(q: Quantity, claimText: string, ctx: readonly Quantity[], ctxText: string): boolean {
+  if (q.kind !== "%" || q.points || !YEARLY_RE.test(claimText)) return false;
+  return ctx.some((c) => {
+    if (c.kind !== "%" || c.points || c.start === undefined) return false;
+    const around = ctxText.slice(Math.max(0, c.start - 24), c.end! + 16);
+    const [, , times] = IN_A_YEAR.find(([per, re]) => (c.per ? c.per === per : re.test(around))) ?? [];
+    return times?.some((n) => rounds(c.value * n, q)) ?? false;
+  });
+}
+
+const AMOUNT = (q: Quantity) => q.kind === "" && q.value > 0 && q.dimension !== "date" && q.dimension !== "clock" && q.dimension !== "quarter";
+
+/**
+ * An example the claim sets itself (58.0): "3,000 on a million for ten days" of a rate of 0.03% a day. The claim's own
+ * amount, times the passage's rate, times the periods it names, has to be the claim's own result; then all three stand.
+ */
+export function ownExample(q: Quantity, claimQs: readonly Quantity[], ctx: readonly Quantity[], ctxText: string): boolean {
+  if (!AMOUNT(q)) return false;
+  const rates = ctx.filter((c) => c.kind === "%" && !c.points && c.start !== undefined);
+  const own = claimQs.filter(AMOUNT);
+  if (rates.length === 0 || own.length < 2 || own.length > 6) return false;
+  return rates.some((rate) => {
+    const periodic = rate.per !== undefined || IN_A_YEAR.some(([, re]) => re.test(ctxText.slice(Math.max(0, rate.start! - 24), rate.end! + 16)));
+    return own.some((base) =>
+      own.some((result) => {
+        if (result === base || result.base >= base.base) return false;
+        const counts = own.filter((n) => n !== base && n !== result && periodic && Number.isInteger(n.value) && (n.dimension === "time" || n.dimension === "month"));
+        const used = [undefined, ...counts].find((n) => rounds((base.base * rate.value * (n?.value ?? 1)) / 100, result));
+        const holds = used !== undefined || rounds((base.base * rate.value) / 100, result);
+        return holds && (q === base || q === result || q === used);
+      }),
+    );
+  });
+}
