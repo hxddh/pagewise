@@ -112,6 +112,30 @@ describe("a note is saved while it is typed (56.0)", () => {
     expect(store.setMarkNote.mock.calls).toEqual([["/doc.pdf", "m1", "my thought"]]);
   });
 
+  it("three seconds after the first word at the latest, typed without a pause (58.0)", () => {
+    vi.useFakeTimers();
+    openFreshMark();
+    for (let i = 1; i <= 14; i += 1) {
+      type("a".repeat(i));
+      vi.advanceTimersByTime(500);
+    }
+    expect(store.setMarkNote.mock.calls.map((c) => (c[2] as string).length)).toEqual([6, 12]);
+  });
+
+  it("not in the middle of a word being composed, however long, and at once after it (58.0)", () => {
+    vi.useFakeTimers();
+    openFreshMark();
+    const input = type("typed ");
+    fireEvent.compositionStart(input);
+    type("typed zhong");
+    vi.advanceTimersByTime(8_000);
+    expect(store.setMarkNote).not.toHaveBeenCalled();
+    type("typed 中");
+    fireEvent.compositionEnd(input);
+    vi.advanceTimersByTime(1);
+    expect(store.setMarkNote.mock.calls).toEqual([["/doc.pdf", "m1", "typed 中"]]);
+  });
+
   it("not in the middle of a word being composed", () => {
     vi.useFakeTimers();
     openFreshMark();

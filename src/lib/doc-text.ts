@@ -27,9 +27,12 @@ export function pageHasIndexableText(
  * citation check and for the selectable layer drawn over the scan.
  */
 export function ocrStandsInForTextLayer(path: string, page: number): boolean {
-  const pages = docCache.get(path)?.pages;
+  const doc = docCache.get(path);
+  const pages = doc?.pages;
   const entry = Array.isArray(pages) ? pages.find((p) => p.page === page) : undefined;
   if (!entry) return false;
   if (entry.source === "ocr") return true;
+  // Its words are the viewer's, and only not in its text yet (58.0).
+  if (doc?.viewerTextPages?.includes(page)) return false;
   return (entry.source ?? "native") === "native" && entry.text.trim().length < MIN_INDEX_CHARS;
 }

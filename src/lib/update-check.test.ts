@@ -36,6 +36,14 @@ describe("checking for a newer PageWise (v31 E8)", () => {
     expect(await newerRelease("31.0.0", latest("v31.0.0"))).toBeNull();
   });
 
+  it("checks again when the last check is in the future: the clock was put right since (58.0)", async () => {
+    const t0 = 1_800_000_000_000;
+    await releaseToOffer("30.1.0", t0 + 400 * DAY, latest("v31.0.0"));
+    expect(await releaseToOffer("30.1.0", t0, latest("v31.0.0"))).toMatchObject({ version: "31.0.0" });
+    // And a day apart from there on.
+    expect(await releaseToOffer("30.1.0", t0 + 60_000, latest("v31.0.0"))).toBeNull();
+  });
+
   it("checks at most once a day, offers each version once, and is silent offline", async () => {
     const t0 = 1_800_000_000_000;
     const fetch31 = latest("v31.0.0");

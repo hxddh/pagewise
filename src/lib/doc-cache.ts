@@ -93,25 +93,30 @@ class DocCache {
     text: string,
     source: PageTextSource = "native",
   ): void {
+    this.upsertPageTexts(path, [{ page, text }], source);
+  }
+
+  /** The same for many pages at once: one new array and one notice for all of them (58.0). */
+  upsertPageTexts(
+    path: string,
+    texts: ReadonlyArray<{ page: number; text: string }>,
+    source: PageTextSource = "native",
+  ): void {
     const doc = this.docs.get(path);
     if (!doc) return;
 
-    const prev = doc.pages.find((p) => p.page === page);
-    const merged = pickBetterPageText(prev?.text ?? "", text, prev?.source, source);
-    // Provenance follows the text that won, so a later merge still knows which
-    // side cost money.
-    const mergedSource = prev && merged === prev.text ? prev.source : source;
-    const exists = prev !== undefined;
-    const next: PageText = { page, text: merged, source: mergedSource, ...hiddenIn(mergedSource, prev) };
-    const nextPages: PageText[] = exists
-      ? doc.pages.map((p) => (p.page === page ? next : p))
-      : [...doc.pages, next];
-    nextPages.sort((a, b) => a.page - b.page);
-
-    const drop =
-      prev && hasMarkdownTable(prev.text) && !hasMarkdownTable(merged)
-        ? new Set([page])
-        : undefined;
+    const byPage = new Map(doc.pages.map((p) => [p.page, p]));
+    const drop = new Set<number>();
+    for (const { page, text } of texts) {
+      const prev = byPage.get(page);
+      const merged = pickBetterPageText(prev?.text ?? "", text, prev?.source, source);
+      // Provenance follows the text that won, so a later merge still knows which
+      // side cost money.
+      const mergedSource = prev && merged === prev.text ? prev.source : source;
+      byPage.set(page, { page, text: merged, source: mergedSource, ...hiddenIn(mergedSource, prev) });
+      if (prev && hasMarkdownTable(prev.text) && !hasMarkdownTable(merged)) drop.add(page);
+    }
+    const nextPages = [...byPage.values()].sort((a, b) => a.page - b.page);
     const tablePages = mergeTablePages(doc.tablePages, nextPages, drop);
     const nextDoc: LoadedDocument = {
       ...doc,

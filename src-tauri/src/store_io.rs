@@ -356,10 +356,15 @@ pub(crate) fn keep_last_good(path: &Path, next: &str, generations: usize) {
     let next_count = parse(next).map_or(0, |v| count_entries(&v));
     let wipe = drops_more_than_half(now_count, next_count);
     let newest = backup_path(path, 0);
-    let newest_age = std::fs::metadata(&newest)
-        .and_then(|m| m.modified())
-        .ok()
-        .and_then(|t| t.elapsed().ok());
+    let written = |p: &Path| std::fs::metadata(p).and_then(|m| m.modified()).ok();
+    // A backup from the future is not an old one (58.0): the clock was put back, or the disk is a server's with
+    // a clock of its own, and every save then rolled one good copy out. It is as old as the file is newer.
+    let newest_age = written(&newest).and_then(|at| {
+        at.elapsed().ok().or_else(|| {
+            let file = written(path)?;
+            Some(file.duration_since(at).unwrap_or_else(|e| e.duration()))
+        })
+    });
     let fresh = newest_age.is_some_and(|age| age < BACKUP_EVERY);
     if fresh && !wipe {
         return;
@@ -730,6 +735,42 @@ mod tests {
             .collect();
         assert_eq!(counts, vec![7, 6, 5, 4, 3]);
         assert!(!backup_path(&path, BACKUP_GENERATIONS).exists());
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn a_backup_dated_in_the_future_is_not_taken_for_an_old_one() {
+        let dir = std::env::temp_dir().join(format!("pw-future-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let path = dir.join("marks.json");
+        let kept = |g| {
+            std::fs::read_to_string(backup_path(&path, g))
+                .ok()
+                .and_then(|t| parse(&t))
+                .map(|v| count_entries(&v))
+        };
+        for g in 0..BACKUP_GENERATIONS {
+            std::fs::write(backup_path(&path, g), marks(10 - g)).unwrap();
+        }
+        std::fs::write(&path, marks(11)).unwrap();
+        let later = std::time::SystemTime::now() + std::time::Duration::from_secs(3600);
+        let date = |p: &Path, at| {
+            let file = std::fs::File::options().write(true).open(p).unwrap();
+            file.set_modified(at).unwrap();
+        };
+        // The disk of a server whose clock is an hour ahead: five saves in a minute.
+        for n in 12..17 {
+            date(&backup_path(&path, 0), later);
+            date(&path, later + std::time::Duration::from_secs(10));
+            write_store(&path, &marks(n));
+        }
+        assert_eq!(kept(0), Some(10));
+        assert_eq!(kept(4), Some(6), "the oldest copy is still there");
+        // Ten minutes on by that clock it rolls, once.
+        date(&path, later + BACKUP_EVERY);
+        write_store(&path, &marks(17));
+        assert_eq!((kept(0), kept(1)), (Some(16), Some(10)));
         let _ = std::fs::remove_dir_all(&dir);
     }
 

@@ -18,6 +18,11 @@ permissions:
   # Read the Codex review of the pull request the commit came from (v31 E3).
   pull-requests: read
 
+# One at a time (58.0): two runs for one version would each put files on its release.
+concurrency:
+  group: release
+  cancel-in-progress: false
+
 jobs:
   # Everything that can fail without compiling anything, so a bad tag or a
   # missing CHANGELOG entry costs seconds rather than three platform builds.
@@ -40,7 +45,7 @@ jobs:
         id: rel
         run: |
           file_version="$(cat VERSION)"
-          if [ "${{ github.event_name }}" = "push" ]; then
+          if [ "$GITHUB_EVENT_NAME" = "push" ]; then
             # Tag push: the pushed tag must match the VERSION file.
             tag="${GITHUB_REF_NAME}"
             tag_version="${tag#v}"
@@ -55,6 +60,12 @@ jobs:
           fi
           echo "tag=$tag" >> "$GITHUB_OUTPUT"
           echo "Release tag: $tag (VERSION=$file_version)"
+
+      - name: This version is not out yet
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ steps.rel.outputs.tag }}
+        run: bash scripts/refuse-released.sh
 
       - name: CI is green on this commit
         # 17.0, 18.0, 19.0 and 20.0 were each released while CI on main was red
@@ -315,6 +326,10 @@ jobs:
     # failed job and the release follows.
     if: needs.prepare.result == 'success' && needs.build.result == 'success' && needs.sign.result == 'success'
     runs-on: ubuntu-latest
+    # Not while `installed-app.yml` makes a release the latest: what is asked here still holds when it is written.
+    concurrency:
+      group: release-publish
+      cancel-in-progress: false
     permissions:
       contents: write
     steps:
@@ -344,6 +359,13 @@ jobs:
           node scripts/updater-manifest.mjs release-assets "$TAG" > latest.json
           if [ -s latest.json ]; then mv latest.json release-assets/; else rm latest.json; fi
           ls -la release-assets/
+
+      # Again: only this job may have been re-run, days after the release came out.
+      - name: This version is still not out
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ needs.prepare.outputs.tag }}
+        run: bash scripts/refuse-released.sh
 
       - name: Create GitHub Release
         uses: softprops/action-gh-release@b8fc24e13ab96efed5a0dd7ec0e96411a26065e3 # v3.1.0

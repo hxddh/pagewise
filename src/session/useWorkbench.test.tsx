@@ -23,7 +23,11 @@ vi.mock("@tauri-apps/api/window", () => ({
     destroy: destroyMock,
   }),
 }));
-vi.mock("../lib/store-health", () => ({ unsavedWrites: () => unsaved }));
+const saveHeard = new Set<() => void>();
+vi.mock("../lib/store-health", () => ({
+  unsavedWrites: () => unsaved,
+  subscribeWriteHealth: (fn: () => void) => (saveHeard.add(fn), () => void saveHeard.delete(fn)),
+}));
 vi.mock("../lib/load-document", () => ({
   loadDocument: (...args: unknown[]) => loadDocumentMock(...args),
   commitLoadedDocument: (staged: LoadedDocument) => commitLoadedDocumentMock(staged),
@@ -401,6 +405,8 @@ describe("useWorkbench export of an unlocked PDF (v31 R-14)", () => {
 describe("useWorkbench closing the window (v25 B-07, checked in v31)", () => {
   beforeEach(() => {
     vi.clearAllMocks();
+    // The windows of the tests before are still mounted, their question up.
+    saveHeard.clear();
     unsaved = [];
   });
 
@@ -450,6 +456,26 @@ describe("useWorkbench closing the window (v25 B-07, checked in v31)", () => {
     expect(wb.closeUnsaved.asking).toBe(true);
     act(() => wb.closeUnsaved.close());
     expect(destroyMock).toHaveBeenCalledTimes(1);
+  });
+
+  it("closes by itself once what it asked about is saved, and not after Stay (58.0)", async () => {
+    unsaved = ["chat"];
+    const close = await mount();
+    await act(close);
+    expect(wb.closeUnsaved.asking).toBe(true);
+    // Another store saved: the conversation still is not.
+    await act(async () => saveHeard.forEach((fn) => fn()));
+    expect(destroyMock).not.toHaveBeenCalled();
+    act(() => wb.closeUnsaved.stay());
+    unsaved = [];
+    await act(async () => saveHeard.forEach((fn) => fn()));
+    expect(destroyMock).not.toHaveBeenCalled();
+
+    unsaved = ["chat"];
+    await act(close);
+    unsaved = [];
+    await act(async () => saveHeard.forEach((fn) => fn()));
+    await waitFor(() => expect(destroyMock).toHaveBeenCalledTimes(1));
   });
 
   it("does not take a second click on X during the save for an answer (54.0)", async () => {

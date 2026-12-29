@@ -7,7 +7,7 @@ import { getCurrentWindow } from "@tauri-apps/api/window";
 import { docCache } from "../lib/doc-cache";
 import { clearQuestionDrafts, flushDrafts, keepQuestionDrafts, loadDrafts } from "../lib/drafts";
 import { flushIndexStore, forgetIndexIdentity } from "../lib/index-store";
-import { unsavedWrites } from "../lib/store-health";
+import { subscribeWriteHealth, unsavedWrites } from "../lib/store-health";
 import { clearDocumentIndexState } from "../lib/index-events";
 import { clearSearchFoldCache } from "../lib/document-search";
 import { isTauriRuntime } from "../lib/runtime";
@@ -358,6 +358,17 @@ export function useWorkbench(): Workbench {
   useEffect(() => {
     let unlisten: (() => void) | undefined;
     let cancelled = false;
+    // What could not be saved was, while the question is up (58.0): it says so no more, and the closing it was asked
+    // about goes on, by the same way, for anything else to be saved.
+    let resuming = false;
+    const stopListening = subscribeWriteHealth(() => {
+      if (resuming || !closeAskedRef.current || unsavedWrites().length > 0) return;
+      resuming = true;
+      void flushBeforeExit("close").then((saved) => {
+        resuming = false;
+        if (saved && closeAskedRef.current && !cancelled) void getCurrentWindow().destroy();
+      });
+    });
     void (async () => {
       const win = getCurrentWindow();
       const fn = await win.onCloseRequested(async (event) => {
@@ -385,6 +396,7 @@ export function useWorkbench(): Workbench {
     })();
     return () => {
       cancelled = true;
+      stopListening();
       unlisten?.();
     };
   }, []);
@@ -477,7 +489,9 @@ export function useWorkbench(): Workbench {
       const controller = new AbortController();
       loadAbortRef.current = controller;
 
-      // While its page is still on screen.
+      // While its page is still on screen. A note being typed is the document's before the next one is looked up:
+      // that may be this file under another name (58.0).
+      void takeTyped();
       void savePlace();
       loadingRef.current = true;
       silentLoadRef.current = isSilentHotReload;
