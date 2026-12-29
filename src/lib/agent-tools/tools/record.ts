@@ -1,7 +1,7 @@
 import { tool } from "ai";
 import { z } from "zod";
 import * as R from "../reading";
-import { citationRe } from "../../citations";
+import { citationRe, extractCitations } from "../../citations";
 import { waitForDocumentExtraction } from "../../load-document";
 import { placeFinding } from "../../finding-anchors";
 import { checkTraceable, closedSince, onePassage } from "../finding-gate";
@@ -63,7 +63,7 @@ export function createRecordTool() {
       async ({ op = "add", id, pages, claim, evidence: given, why, group, key, verdict, value }, options) => {
         const path = R.activeDocPath(options);
         // Copied out of the answer with its markers (58.0): they are not the page's words.
-        const words = given?.replace(citationRe(), " ").replace(/ {2,}/g, " ").trim();
+        const words = given && (given.replace(citationRe(), " ").replace(/ {2,}/g, " ").trim() || extractCitations(given).flatMap((c) => c.quote ?? []).join(" "));
         if (op !== "add" && id === undefined) return { recorded: false, reason: `pass the id of the entry to ${op}` };
         const withdraws = op === "withdraw" ? id : undefined;
         const replaces = op === "replace" ? id : undefined;

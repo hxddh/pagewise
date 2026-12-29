@@ -78,6 +78,9 @@ function opening(text: string, tools: readonly OfferedTool[]): { name: string; a
   return null;
 }
 
+/** A citation copied into an argument brings its quotes along unescaped (`"evidence": "〔p3 "…"〕"`): they are made the page's own kind. */
+const unquoted = (json: string) => json.replace(/〔([^〕"\\]*)"([^〕"\\]*)"\s*〕/g, "〔$1“$2”〕");
+
 /** The calls `text` is made of and nothing else, or null. `alone`: it is the whole reply, not the end of an answer. */
 export function writtenArguments(text: string, tools: readonly OfferedTool[], alone: boolean): WrittenCall[] | null {
   let rest = text.trim();
@@ -94,7 +97,7 @@ export function writtenArguments(text: string, tools: readonly OfferedTool[], al
     let args: Json;
     let { name } = open;
     try {
-      args = JSON.parse(rest.slice(open.at, end)) as Json;
+      args = JSON.parse(unquoted(rest.slice(open.at, end))) as Json;
     } catch {
       return null;
     }

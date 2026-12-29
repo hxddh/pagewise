@@ -72,6 +72,8 @@ describe("the assistant's record stays traceable to the page (v32)", () => {
     expect(wrong).toMatchObject({ recorded: false, reason: expect.stringContaining("on page 1") });
     expect(await tools().record!.execute({ pages: [1], ...entry }, options)).toMatchObject({ recorded: true });
     expect(getFindings(PATH)[0]!.evidence).toBe("due on the first day");
+    await tools().record!.execute({ pages: [1], claim: "Rent is 5,000.", evidence: "〔p1 “rent of 5,000 per month”〕" }, options);
+    expect(getFindings(PATH)[1]!.evidence).toBe("rent of 5,000 per month");
   });
 
   it("keeps the longest stretch of evidence joined over a clause number, and refuses one with a sentence of its own (58.0)", async () => {

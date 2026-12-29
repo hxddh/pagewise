@@ -169,6 +169,8 @@ describe("a call written without its wrapper (58.0)", () => {
     expect(await reply(`\`\`\`json\n${JSON.stringify(marks)}\n\`\`\``, size)).toEqual({ text: "", calls: [["show", marks]] });
     expect(await reply(`\`\`\`json\n${JSON.stringify({ show: marks }, null, 2)}\n\`\`\``, size)).toEqual({ text: "", calls: [["show", marks]] });
     expect(await reply("Marked below:\n\n```json\n", size)).toEqual({ text: "Marked below:\n\n", calls: [] });
+    const cited = `record {"claim": "It is 36 months", "evidence": "〔p3 "thirty-six months"〕", "pages": [3]}`;
+    expect((await reply(cited, size)).calls).toEqual([["record", { op: "add", claim: "It is 36 months", evidence: "〔p3 “thirty-six months”〕", pages: [3] }]]);
     expect((await reply(`record ${json}\nrecord ${json}`, size)).calls).toEqual([...made, ...made]);
   });
 
