@@ -395,12 +395,12 @@ export async function flushMarkStore(): Promise<void> {
 export const flushMarks = flushMarkStore;
 
 const MAX_MARK_HISTORY = 30;
-const NOTE_COALESCE_MS = 1_500;
 
 interface MarkHistory {
   undo: Mark[][];
   redo: Mark[][];
-  lastNoteEdit?: { id: string; at: number };
+  /** The mark whose note is being typed: its saves while typing are one step (57.0). */
+  noteEdit?: string;
 }
 
 const historyByPath = new Map<string, MarkHistory>();
@@ -420,21 +420,20 @@ function getHistory(path: string): MarkHistory {
 
 function recordUndoSnapshot(path: string, prev: readonly Mark[], coalesceNoteId?: string): void {
   const h = getHistory(path);
-  const now = Date.now();
-  if (
-    coalesceNoteId &&
-    h.lastNoteEdit?.id === coalesceNoteId &&
-    now - h.lastNoteEdit.at <= NOTE_COALESCE_MS &&
-    h.undo.length > 0
-  ) {
-    h.lastNoteEdit.at = now;
+  if (coalesceNoteId && h.noteEdit === coalesceNoteId && h.undo.length > 0) {
     h.redo = [];
     return;
   }
   h.undo.push(cloneMarks(prev));
   if (h.undo.length > MAX_MARK_HISTORY) h.undo.shift();
   h.redo = [];
-  h.lastNoteEdit = coalesceNoteId ? { id: coalesceNoteId, at: now } : undefined;
+  h.noteEdit = coalesceNoteId;
+}
+
+/** The reader has left the note they were typing: what they type in it next is a step of its own. */
+export function noteEditDone(path: string): void {
+  const h = historyByPath.get(path);
+  if (h) h.noteEdit = undefined;
 }
 
 /**
@@ -458,7 +457,7 @@ export function undoMarkChange(path: string): boolean {
   const prev = h.undo.pop()!;
   h.redo.push(cloneMarks(getMarks(path)));
   if (h.redo.length > MAX_MARK_HISTORY) h.redo.shift();
-  h.lastNoteEdit = undefined;
+  h.noteEdit = undefined;
   mutate(path, prev);
   return true;
 }
@@ -469,7 +468,7 @@ export function redoMarkChange(path: string): boolean {
   const next = h.redo.pop()!;
   h.undo.push(cloneMarks(getMarks(path)));
   if (h.undo.length > MAX_MARK_HISTORY) h.undo.shift();
-  h.lastNoteEdit = undefined;
+  h.noteEdit = undefined;
   mutate(path, next);
   return true;
 }
@@ -518,8 +517,12 @@ export function putMarkBack(path: string, id: string, inputs: readonly NewMark[]
   if (!mark || !first || !first.stamp || !mark.stamp || mark.stamp === first.stamp) return false;
   recordUndoSnapshot(path, existing);
   const { kind: _kind, ...back } = moved(mark, first, first.stamp, openIdentity.get(path));
-  const more = rest.slice(0, Math.max(0, MAX_MARKS_PER_DOC - existing.length)).map((input) => newMark(path, input));
-  mutate(path, [...existing.map((m) => (m.id === id ? { ...back, text: first.text.slice(0, MAX_MARK_TEXT) } : m)), ...more]);
+  // Put on a figure it is a box, whatever it was (57.0).
+  const kind = first.kind === "region" ? { kind: "region" as const } : {};
+  const more = rest
+    .slice(0, Math.max(0, MAX_MARKS_PER_DOC - existing.length))
+    .map((input) => newMark(path, { ...input, color: mark.color, origin: mark.origin }));
+  mutate(path, [...existing.map((m) => (m.id === id ? { ...back, ...kind, text: first.text.slice(0, MAX_MARK_TEXT) } : m)), ...more]);
   return true;
 }
 
