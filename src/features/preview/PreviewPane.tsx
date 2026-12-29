@@ -528,7 +528,7 @@ function PreviewPaneInner({
     [viewer],
   );
   const [askSel, clearAskSel] = useAskSelection(scrollerRef);
-  const lostMarkId = useLostMark(doc.path, doc.stamp, selectedMarkId);
+  const lostMarkId = useLostMark(doc.path, doc.stamp, selectedMarkId, markRevision);
   const { hold: holdAsked, lit: askedBoxes } = useAskedPassage(doc.path, askedQuote);
   /** The quotes the ask box took by itself: only those give way to the next selection it takes. */
   const adoptedRef = useRef<string[]>([]);

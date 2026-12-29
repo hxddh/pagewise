@@ -9,11 +9,12 @@ const DOUBLE_MS = 500;
 /**
  * The lost mark that the words selected next, or the box drawn next, are for (56.0): the one whose card is open, or was until the press that
  * began to select them closed it. Any other press lets go of it, so that Keep is a new mark again.
+ * `revision`: of the marks, as one put back is not lost any more.
  */
-export function useLostMark(path: string, stamp: string | undefined, selectedId: string | null): string | null {
+export function useLostMark(path: string, stamp: string | undefined, selectedId: string | null, revision: number): string | null {
   const [held, setHeld] = useState<string | null>(null);
   const lostOf = (id: string | null) => {
-    const mark = id && stamp ? getMarks(path).find((m) => m.id === id) : undefined;
+    const mark = id && stamp ? getMarks(path, revision).find((m) => m.id === id) : undefined;
     return mark?.stamp && mark.stamp !== stamp ? mark.id : null;
   };
   const lost = lostOf(selectedId);
