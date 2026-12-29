@@ -105,7 +105,8 @@ export async function releaseToOffer(
   fetchImpl: typeof fetch = fetch,
 ): Promise<Release | null> {
   const last = Number(stored(LAST_CHECK_KEY) ?? 0);
-  if (Number.isFinite(last) && now - last < CHECK_EVERY_MS) return null;
+  // Either way: a last check in the future is a clock that was put right since, and nothing was checked until then (58.0).
+  if (Number.isFinite(last) && Math.abs(now - last) < CHECK_EVERY_MS) return null;
   store(LAST_CHECK_KEY, String(now));
   let release: Release | null;
   try {
