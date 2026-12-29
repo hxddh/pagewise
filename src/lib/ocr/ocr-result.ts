@@ -137,7 +137,7 @@ function blocksOf(lines: string[][]): string[] {
 }
 
 /** A word in the upright frame (`rect`), carrying its PDF-space run (`out`). */
-type OcrWord = TextItemRect & { out: TextItemRect; turned: boolean; glued?: boolean };
+export type LaidWord = TextItemRect & { out: TextItemRect; turned: boolean; glued?: boolean };
 
 interface OcrSubLine {
   items: TextItemRect[];
@@ -159,7 +159,7 @@ function isNoiseSpeck(word: string, confidence: number, widthPt: number, heightP
   return false;
 }
 
-function buildSubLine(words: OcrWord[], paraId: number): OcrSubLine {
+function buildSubLine(words: LaidWord[], paraId: number): OcrSubLine {
   let text = "";
   let minX = Infinity;
   let maxX = -Infinity;
@@ -282,7 +282,7 @@ function orderSubLines(subLines: OcrSubLine[]): OcrSubLine[] {
 }
 
 export function ocrPageFrom(page: OcrPageIn, toPdf: PixelToPdf): OcrPage {
-  const rawSubLines: OcrSubLine[] = [];
+  const lines: Array<{ words: LaidWord[]; paraId: number }> = [];
   let weighted = 0;
   let chars = 0;
   let paraSeq = 0;
@@ -297,7 +297,7 @@ export function ocrPageFrom(page: OcrPageIn, toPdf: PixelToPdf): OcrPage {
     for (const paragraph of block.paragraphs) {
       paraSeq += 1;
       for (const line of paragraph.lines) {
-        const lineWords: OcrWord[] = [];
+        const lineWords: LaidWord[] = [];
         for (const word of line.words) {
           const w = word.text.trim();
           if (!w || (word.confidence < MIN_WORD_CONFIDENCE && !/[\p{L}\p{N}]/u.test(w))) continue;
@@ -308,25 +308,39 @@ export function ocrPageFrom(page: OcrPageIn, toPdf: PixelToPdf): OcrPage {
           weighted += word.confidence * w.length;
           chars += w.length;
         }
-        if (lineWords.length === 0) continue;
-
-        // Split horizontal lines merged across wide column gutters (`gap >= 15pt` and `>= 1.9 * height`).
-        let current: OcrWord[] = [lineWords[0]!];
-        for (let i = 1; i < lineWords.length; i += 1) {
-          const prev = current[current.length - 1]!;
-          const next = lineWords[i]!;
-          const gap = next.rect.x - (prev.rect.x + prev.rect.width);
-          const refH = Math.max(prev.rect.height, next.rect.height, 1);
-          if (gap >= Math.max(15, refH * 1.9)) {
-            rawSubLines.push(buildSubLine(current, paraSeq));
-            current = [next];
-          } else {
-            current.push(next);
-          }
-        }
-        rawSubLines.push(buildSubLine(current, paraSeq));
+        lines.push({ words: lineWords, paraId: paraSeq });
       }
     }
+  }
+  return { ...inReadingOrder(lines), confidence: chars ? weighted / chars : 0 };
+}
+
+/**
+ * Lines of words as the page's runs and text, column after column. `exact`: the boxes are the
+ * page's own and not read off a picture, so a line's size and its end say where a paragraph ends (58.0).
+ */
+export function inReadingOrder(
+  lines: ReadonlyArray<{ words: LaidWord[]; paraId: number }>,
+  exact = false,
+): Pick<OcrPage, "items" | "text"> {
+  const rawSubLines: OcrSubLine[] = [];
+  for (const { words, paraId } of lines) {
+    if (words.length === 0) continue;
+    // Split horizontal lines merged across wide column gutters (`gap >= 15pt` and `>= 1.9 * height`).
+    let current: LaidWord[] = [words[0]!];
+    for (let i = 1; i < words.length; i += 1) {
+      const prev = current[current.length - 1]!;
+      const next = words[i]!;
+      const gap = next.rect.x - (prev.rect.x + prev.rect.width);
+      const refH = Math.max(prev.rect.height, next.rect.height, 1);
+      if (gap >= Math.max(15, refH * 1.9)) {
+        rawSubLines.push(buildSubLine(current, paraId));
+        current = [next];
+      } else {
+        current.push(next);
+      }
+    }
+    rawSubLines.push(buildSubLine(current, paraId));
   }
 
   const ordered = orderSubLines(rawSubLines);
@@ -351,7 +365,9 @@ export function ocrPageFrom(page: OcrPageIn, toPdf: PixelToPdf): OcrPage {
       const colJump = sub.midY > prevLine.midY + refH * 1.5;
       const paraGap = prevLine.midY - sub.midY > refH * 2.1;
       const diffPara = sub.paraId !== prevLine.paraId && Math.abs(sub.minX - (lineStart ?? prevLine).minX) > refH * 2;
-      if (colJump || paraGap || diffPara) {
+      const lineEnds =
+        exact && (prevLine.maxX < sub.maxX - refH * 2 || refH > Math.min(prevLine.height, sub.height) * 1.15);
+      if (colJump || paraGap || diffPara || lineEnds) {
         if (curLines.length > 0) {
           paragraphs.push(...blocksOf(curLines));
           curLines = [];
@@ -364,7 +380,7 @@ export function ocrPageFrom(page: OcrPageIn, toPdf: PixelToPdf): OcrPage {
   }
   if (curLines.length > 0) paragraphs.push(...blocksOf(curLines));
 
-  return { items, text: paragraphs.join("\n\n"), confidence: chars ? weighted / chars : 0 };
+  return { items, text: paragraphs.join("\n\n") };
 }
 
 /**

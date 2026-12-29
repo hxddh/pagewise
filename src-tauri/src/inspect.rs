@@ -1915,14 +1915,22 @@ impl PageFonts {
             if let Ok(id) = font.as_reference() {
                 self.fonts.insert(id);
             }
-            let base = dict(font).and_then(|f| f.get(b"BaseFont").ok()?.as_name().ok().map(<[u8]>::to_vec));
+            let base = dict(font)
+                .and_then(|f| f.get(b"BaseFont").ok()?.as_name().ok().map(<[u8]>::to_vec));
             let name = base.unwrap_or_else(|| name.clone());
-            self.names.insert(String::from_utf8_lossy(&name).into_owned());
+            self.names
+                .insert(String::from_utf8_lossy(&name).into_owned());
         }
         if depth >= 4 {
             return;
         }
-        for (_, form) in resources.get(b"XObject").ok().and_then(dict).iter().flatten() {
+        for (_, form) in resources
+            .get(b"XObject")
+            .ok()
+            .and_then(dict)
+            .iter()
+            .flatten()
+        {
             let Ok(id) = form.as_reference() else {
                 continue;
             };

@@ -67,6 +67,8 @@ export interface DocumentModel {
     has_table: boolean;
     /** Characters a reader cannot see (white, under 1 pt, or clip-only text) — 43. */
     hidden_text_chars?: number;
+    /** Its fonts are ones only pdf.js can read (58.0): see `viewer-text.ts`. */
+    viewer_text?: boolean;
   }[];
   outline: DocHeading[];
   /** Headings the document declares itself, when it is a tagged PDF. */
@@ -123,6 +125,8 @@ export interface LoadedDocument {
   figures?: DocFigure[];
   /** Pages whose text contains a table. */
   tablePages?: number[];
+  /** Pages whose words, text and runs alike, are pdf.js's: the extractor cannot read their fonts (58.0). */
+  viewerTextPages?: number[];
   /**
    * Notes already written on the document by whoever sent it — highlights,
    * sticky notes, questions in the margin. Not the reader's own marks, which
