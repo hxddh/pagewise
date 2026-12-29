@@ -341,7 +341,18 @@ fn draw_for(app: &AppHandle, path: PathBuf, tries: u8) {
                     crate::show_once(&window);
                 }
                 let app = shown_on.clone();
-                std::thread::spawn(move || let_scroll(&app, drawing, &path));
+                match std::env::var("PAGEWISE_PROBE_SCROLL").as_deref() {
+                    Ok("off") => drop(drawing),
+                    Ok("late") => {
+                        std::thread::spawn(move || {
+                            std::thread::sleep(Duration::from_millis(1500));
+                            let_scroll(&app, drawing, &path);
+                        });
+                    }
+                    _ => {
+                        std::thread::spawn(move || let_scroll(&app, drawing, &path));
+                    }
+                }
                 let app = shown_on.clone();
                 std::thread::spawn(move || {
                     std::thread::sleep(GONE_AFTER);

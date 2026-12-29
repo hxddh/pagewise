@@ -1,0 +1,49 @@
+# PROBE (temporary): where the time to the first page goes on a Mac. Not for main.
+name: Probe start
+on:
+  push:
+    branches: ["claude/v57-probe-1798505883"]
+    paths: ["scripts/probe-start.mjs", ".github/workflows/probe-start.yml"]
+permissions:
+  contents: read
+jobs:
+  probe:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [macos-latest]
+    runs-on: ${{ matrix.os }}
+    defaults:
+      run:
+        shell: bash
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: "22"
+          cache: npm
+      - uses: dtolnay/rust-toolchain@e3de266d830a87de7ef0d2a8fd0427848d6e58f1 # stable branch head, 2026-12-10
+        with:
+          toolchain: stable
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          workspaces: src-tauri
+      - run: npm ci
+      - run: npm run version:sync && npm run icons:generate && npm run ocr:fetch
+      # Not `npm run build`: the timing code is over the complexity budget, and is not for main.
+      - run: npm run tauri build -- ${{ runner.os == 'macOS' && '--bundles app' || '--no-bundle' }} --config scripts/probe.conf.json
+      - name: Measure (macOS)
+        timeout-minutes: 45
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          sw_vers; sysctl -n hw.ncpu hw.memsize
+          for v in 55 56; do
+            gh release download "v$v.0.0" --pattern "*_aarch64.dmg" --dir "d$v"
+            hdiutil attach -nobrowse -mountpoint "/tmp/m$v" d$v/*.dmg
+            sudo mkdir -p "/Applications/A$v"; sudo cp -R "/tmp/m$v/PageWise.app" "/Applications/A$v/"; hdiutil detach "/tmp/m$v"
+          done
+          sudo mkdir -p /Applications/P57; sudo cp -R src-tauri/target/release/bundle/macos/PageWise.app /Applications/P57/
+          sudo xattr -cr /Applications/A55 /Applications/A56 /Applications/P57
+          node scripts/probe-start.mjs "$(node -p "require('./src-tauri/tauri.conf.json').identifier")" 5
