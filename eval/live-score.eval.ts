@@ -15,6 +15,9 @@
  *              answer rests on — every wording, when it rests on several
  *              (24.0); of the answers that have a right page, so "none"
  *              questions are left out of it
+ *   no citation, wrong page, not read
+ *              why the others have none (58.0), one reason each: "not read" when
+ *              a page it needed was in no request (recordings since 58.0 say)
  *
  * Plus the sentence table (20.0): every sentence of every recorded answer,
  * through the same split and the same state rule the app uses
@@ -66,7 +69,7 @@ import { describe, expect, it } from "vitest";
 import { existsSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { OUT, ROOT, corpusFiles, loadDoc } from "./lib/corpus";
-import { againstBaseline, kindTable, pct, score, scoreByKind, type Recording } from "./lib/score";
+import { againstBaseline, kindTable, notRead, pct, score, scoreByKind, type Recording } from "./lib/score";
 
 function recordings(): Array<{ file: string; recs: Recording[]; baseline: boolean }> {
   const kept = join(ROOT, "eval/baselines");
@@ -92,17 +95,17 @@ describe("recorded answers from real models", () => {
       return [d.id, d] as const;
     }));
     const rows = await Promise.all(
-      found.map(async ({ file, recs }) => ({ file, model: recs[0]?.model ?? "?", ...(await score(recs, docs)) })),
+      found.map(async ({ file, recs }) => ({ file, recs, model: recs[0]?.model ?? "?", ...(await score(recs, docs)) })),
     );
     const overall = [
-      "| recording | model | answers | cited | uncited factual | malformed | fixes | quoted | located | mismatch | unfound | out of range | right page | steps | sentences | marked | verified | unchecked (of them: numbers) |",
-      "|---|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|",
+      "| recording | model | answers | cited | uncited factual | malformed | fixes | quoted | located | mismatch | unfound | out of range | right page | no citation | wrong page | not read | steps | sentences | marked | verified | unchecked (of them: numbers) |",
+      "|---|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|",
       ...rows.map(
         (r) =>
           `| ${r.file} | ${r.model} | ${r.answers}${r.errors ? ` (${r.errors} failed)` : ""} | ${pct(r.cited, r.answers - r.errors)} | ` +
           `${r.uncitedFactual} | ${r.malformed} | ${r.corrections} | ` +
           `${r.quoted}/${r.citations} | ${pct(r.located, r.quoted)} | ${r.mismatch} | ${r.unfound} | ${r.outOfRange} | ` +
-          `${pct(r.rightPage, r.paged)} | ${r.meanSteps.toFixed(1)} | ${r.sentences} | ${r.marked} | ` +
+          `${pct(r.rightPage, r.paged)} | ${r.noCitation} | ${r.wrongPage} | ${notRead(r, r.recs)} | ${r.meanSteps.toFixed(1)} | ${r.sentences} | ${r.marked} | ` +
           `${pct(r.verified, r.marked)} | ${r.unchecked} (${r.numbers}) |`,
       ),
     ].join("\n");
@@ -121,7 +124,7 @@ describe("recorded answers from real models", () => {
     // run with --disableConsoleIntercept, and the live-eval workflow uploads
     // this as the readable half of its artifact.
     writeFileSync(join(OUT, "live-score.md"), `${report}\n`);
-    writeFileSync(join(OUT, "live-score.json"), JSON.stringify(rows.map((r, i) => ({ ...r, byKind: byKind[i]!.kinds })), null, 2));
+    writeFileSync(join(OUT, "live-score.json"), JSON.stringify(rows.map(({ recs: _recs, ...r }, i) => ({ ...r, byKind: byKind[i]!.kinds })), null, 2));
     if (process.env.PW_EVAL_GATE === "1") {
       for (const r of rows) {
         expect(r.answers - r.errors, `${r.file} had zero successful answers`).toBeGreaterThan(0);

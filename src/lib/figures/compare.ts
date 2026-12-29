@@ -8,6 +8,7 @@
  * missed one, since a reader who meets it stops believing the rest. The sets
  * that hold this to numbers are `eval/claims/`.
  */
+import { annualised, dateWorksOut, ownExample } from "./dates";
 import { changeMisworked, statedAsDerived, workable } from "./derive";
 import { CURRENCY_DIMS, HEDGE_RE, LOSS_RE, currenciesNamed, type Dimension } from "./lexicon";
 import { movementOf, profitOrLoss, statementAround } from "./movement";
@@ -268,7 +269,14 @@ export function unstatedQuantities(rawClaim: string, rawContext: string): Quanti
     if (stated.length === 0) {
       // `placebo (6.9%)`: brackets around a figure in a sentence, not an accounting negative.
       if (q.value < 0 && /^\(/.test(q.text) && /[A-Za-z一-鿿]\s*$/.test(claimText.slice(0, q.start)) && statedIn({ ...q, value: -q.value, base: -q.base }, own)) return false;
-      return !statedAsLoss(q, claim, own) && !roundsTo(q, claimText, own) && !statedAsDerived(q, claimText, own, contextText);
+      return (
+        !statedAsLoss(q, claim, own) &&
+        !roundsTo(q, claimText, own) &&
+        !statedAsDerived(q, claimText, own, contextText) &&
+        !dateWorksOut(q, claimText, claimQs, read, contextText) &&
+        !annualised(q, claimText, read, contextText) &&
+        !ownExample(q, claimQs, read, contextText)
+      );
     }
     // "Net loss was $5 million" over "Net income was $5 million": held only when every place that states it says the opposite.
     const mine = isMoney(q) && q.value > 0 && !signedPositive(q) ? profitOrLoss(claimText, q) : 0;

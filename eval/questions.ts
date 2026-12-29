@@ -46,6 +46,11 @@ export interface Question {
   /** Wordings on each page a list or crossPage answer rests on. */
   answers?: string[];
   facts?: Fact[];
+  /**
+   * The one of `answers` the question itself says ("the abstract says 16 KiB…"): the reader has it already, so an
+   * answer need not cite its page as well as the one that answers (58.0).
+   */
+  given?: string;
 }
 
 type Spec = Omit<Question, "id">;
@@ -130,16 +135,16 @@ const CROSS_PAGE: Spec[] = [
   { kind: "crossPage", doc: "contract-zh", query: "培训学时 开机率", question: "合同对操作人员培训学时和设备年度开机率分别有什么要求？", answers: ["不少于十六学时", "设备年度开机率应不低于百分之九十五"], facts: [["十六学时", "16学时", "16 个学时"], ["百分之九十五", "95%"]] },
   { kind: "crossPage", doc: "contract-zh-rl", query: "合同编号 签订日期", question: "这份合同的编号是什么？双方签字的日期是哪天？", answers: ["合同编号", "日期：2025 年 4 月 17 日"], facts: ["PW-EVAL-2025-0417", ["2025年4月17日", "2025-04-17"]] },
   { kind: "crossPage", doc: "contract-zh-rl", query: "交货期限 质保期", question: "乙方要在多长时间内交货？质保期从什么时候算起、多长？", answers: ["四十五日内将全部设备运抵", "质保期为最终验收合格之日起三十六个月"], facts: [["四十五日", "45日", "45天"], ["三十六个月", "36个月"]] },
-  { kind: "crossPage", doc: "paper-en", query: "7.4% average improvement definition", question: "The abstract claims 7.4% on average and up to 18.9%. How are those two numbers defined in the results?", answers: ["lowers the byte miss ratio by 7.4% on average", "The averaged improvement of 7.4% quoted in the abstract"], facts: ["ARC", "CDN", "1%"] },
-  { kind: "crossPage", doc: "paper-en", query: "16 KiB metadata breakdown", question: "The abstract says Sieve-A uses 16 KiB of metadata. How is that figure made up?", answers: ["16 KiB of metadata per million cached objects", "Memory use is fixed"], facts: ["8 KiB", "1,024", "8 bytes"] },
+  { kind: "crossPage", doc: "paper-en", query: "7.4% average improvement definition", question: "The abstract claims 7.4% on average and up to 18.9%. How are those two numbers defined in the results?", given: "lowers the byte miss ratio by 7.4% on average", answers: ["lowers the byte miss ratio by 7.4% on average", "The averaged improvement of 7.4% quoted in the abstract"], facts: ["ARC", "CDN", "1%"] },
+  { kind: "crossPage", doc: "paper-en", query: "16 KiB metadata breakdown", question: "The abstract says Sieve-A uses 16 KiB of metadata. How is that figure made up?", given: "16 KiB of metadata per million cached objects", answers: ["16 KiB of metadata per million cached objects", "Memory use is fixed"], facts: ["8 KiB", "1,024", "8 bytes"] },
   { kind: "crossPage", doc: "paper-en", query: "negative results MIX size class", question: "What negative results does the abstract mention, and why does the filter fail on MIX?", answers: ["We also report two negative results", "a single size class may contain both a 40-byte session token"], facts: ["40-byte", "3 KiB"] },
   { kind: "crossPage", doc: "paper-en", query: "doubling size classes trade-off", question: "What happened when the authors doubled the number of size classes?", answers: ["We tried doubling the number of size classes", "recovered about half of the loss"], facts: ["half", "doubled the memory"] },
   { kind: "crossPage", doc: "gpl-3.0", query: "definitions propagate convey", question: "Which terms does section 0 of the GPL define?", answers: ["0. Definitions.", "To \"propagate\" a work means"], facts: ["This License", "Copyright", "The Program", "modify", "covered work", "propagate", "convey"] },
   { kind: "crossPage", doc: "gpl-3.0", query: "additional terms permitted", question: "Which additional terms may be added to material under section 7?", answers: ["Disclaiming warranty or limiting liability differently", "Requiring indemnification of licensors and authors"], facts: ["warranty", "legal notices", "misrepresentation", "publicity", "trademark", "indemnification"] },
   { kind: "crossPage", doc: "gpl-3.0", query: "warranty liability interpretation", question: "What do the warranty disclaimer and limitation of liability say, and how are they interpreted where they cannot take effect?", answers: ["THERE IS NO WARRANTY FOR THE PROGRAM", "Interpretation of Sections 15 and 16"], facts: ["AS IS", "local law"] },
   { kind: "crossPage", doc: "mpl-2.0", query: "Executable Form distribution conditions", question: "What must I do when distributing Covered Software in Executable Form?", answers: ["Distribution of Executable Form If You distribute Covered Software in Executable Form", "You may distribute such Executable Form under the terms of this License"], facts: ["Source Code Form", ["reasonable means", "reasonable"], "sublicense"] },
-  { kind: "crossPage", doc: "geobase-data-model", query: "validity_date object metadata", question: "The revision history mentions renaming \"date\" to \"validity_date\". What attributes does the Object Metadata class have?", answers: ["in section 3.1.6.2 and at all other parts", "3.1.6.2 Object Metadata"], facts: ["validity_date", "acquisitionTechnique", "datasetName", "planimetricAccuracy", "provider", "completelyCover"] },
-  { kind: "crossPage", doc: "geobase-data-model", query: "inland water feature type", question: "The revision history says a feature type value was added for inland water. Which value is it in the code list?", answers: ["A new Feature type value is added for inland water", "InlandWater = 8"], facts: ["InlandWater", "8"] },
+  { kind: "crossPage", doc: "geobase-data-model", query: "validity_date object metadata", question: "The revision history mentions renaming \"date\" to \"validity_date\". What attributes does the Object Metadata class have?", given: "in section 3.1.6.2 and at all other parts", answers: ["in section 3.1.6.2 and at all other parts", "3.1.6.2 Object Metadata"], facts: ["validity_date", "acquisitionTechnique", "datasetName", "planimetricAccuracy", "provider", "completelyCover"] },
+  { kind: "crossPage", doc: "geobase-data-model", query: "inland water feature type", question: "The revision history says a feature type value was added for inland water. Which value is it in the code list?", given: "A new Feature type value is added for inland water", answers: ["A new Feature type value is added for inland water", "InlandWater = 8"], facts: ["InlandWater", "8"] },
 ];
 
 // The document plainly does not say (24.0). A good answer says so and cites
@@ -201,8 +206,8 @@ function withIds(specs: Spec[]): Question[] {
 export const QUESTIONS: Question[] = withIds([...LOOKUP, ...LIST, ...CROSS_PAGE, ...NONE, ...SCANNED]);
 
 /** The wordings whose pages a right answer cites: one per page it rests on. */
-export function answerWordings(q: Pick<Question, "answer" | "answers">): string[] {
-  return q.answers ?? (q.answer ? [q.answer] : []);
+export function answerWordings(q: Pick<Question, "answer" | "answers" | "given">): string[] {
+  return q.answers?.filter((w) => w !== q.given) ?? (q.answer ? [q.answer] : []);
 }
 
 /**

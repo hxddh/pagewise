@@ -1,9 +1,10 @@
 import { tool } from "ai";
 import { z } from "zod";
 import * as R from "../reading";
+import { citationRe, extractCitations } from "../../citations";
 import { waitForDocumentExtraction } from "../../load-document";
 import { placeFinding } from "../../finding-anchors";
-import { checkTraceable, closedSince } from "../finding-gate";
+import { checkTraceable, closedSince, onePassage } from "../finding-gate";
 import { excerptAround } from "../../passage-excerpt";
 import {
   addFinding,
@@ -59,8 +60,10 @@ export function createRecordTool() {
     contextSchema: R.docToolContextSchema,
     execute: R.bindToolExecute(
       () => 0,
-      async ({ op = "add", id, pages, claim, evidence, why, group, key, verdict, value }, options) => {
+      async ({ op = "add", id, pages, claim, evidence: given, why, group, key, verdict, value }, options) => {
         const path = R.activeDocPath(options);
+        // Copied out of the answer with its markers (58.0): they are not the page's words.
+        const words = given && (given.replace(citationRe(), " ").replace(/ {2,}/g, " ").trim() || extractCitations(given).flatMap((c) => c.quote ?? []).join(" "));
         if (op !== "add" && id === undefined) return { recorded: false, reason: `pass the id of the entry to ${op}` };
         const withdraws = op === "withdraw" ? id : undefined;
         const replaces = op === "replace" ? id : undefined;
@@ -78,6 +81,7 @@ export function createRecordTool() {
         const outOfRange = R.pagesOutOfRange(pages, doc);
         if (outOfRange) return { recorded: false, reason: outOfRange };
 
+        const evidence = words && onePassage(path, pages, words);
         const target = replaces === undefined ? undefined : resolveFindingId(path, replaces);
         if (replaces !== undefined && target === null) return { recorded: false, reason: `no entry ${replaces}` };
         const readerOwned = () => {

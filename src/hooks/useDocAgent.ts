@@ -1,7 +1,7 @@
 import { stripEchoFromParts } from "../lib/context-echo";
 import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import { thinkingApart, transcriptOf } from "../lib/stray-thinking";
-import { fixCitations, isCitationCheckMessage } from "../lib/run-citation-check";
+import { fixCitations, isAppNote, isCitationCheckMessage } from "../lib/run-citation-check";
 import { applyCitationMoves } from "../lib/answer-markdown";
 import { takeCitationMoves } from "../lib/citation-fixes";
 import { useChat } from "@ai-sdk/react";
@@ -21,7 +21,7 @@ import {
   stripStaleScreenshotParts,
   stripUserFileParts,
 } from "../lib/messages-utils";
-import { getPageWiseMetadata, type AskedAt, type PageWiseUIMessage } from "../lib/message-metadata";
+import { getPageWiseMetadata, reachedItsEnd, type AskedAt, type PageWiseUIMessage } from "../lib/message-metadata";
 import { PagewiseChatTransport } from "../lib/pagewise-chat-transport";
 import { clearAgentRunAbortSignal, consumeRunTimedOut } from "../lib/agent-abort";
 import {
@@ -106,7 +106,7 @@ export function steeringSaidAfter(messages: readonly PageWiseUIMessage[], userId
   for (const m of messages.slice(at + 1)) {
     if (m.role !== "assistant") continue;
     for (const part of m.parts) {
-      if (part.type !== "steering-message" || isCitationCheckMessage(part.id)) continue;
+      if (part.type !== "steering-message" || isAppNote(part.id)) continue;
       const said = part.parts.map((p) => (p.type === "text" ? p.text : "")).join(" ").trim();
       if (said) out.push(said);
     }
@@ -258,7 +258,9 @@ export function useDocAgent(chatId: string | null = null) {
       // (38.0) — when the reader stopped it, a deadline, an error or the token limit did too (39.0, 48.0), with a
       // last line still being written dropped, not applied half-written.
       const finished = !isAbort && !timedOut;
-      const whole = finished && !isError && getPageWiseMetadata(message)?.finishReason !== "length";
+      const whole = finished && !isError && reachedItsEnd(message);
+      // A run that failed part-way sends no reason: the half answer would read as a whole one later (58.0).
+      const broke = (isError || timedOut) && message.parts.some((p) => p.type === "text" && p.text.trim());
       // Page numbers put right first (48.0): the corrections name the citations as they read then.
       const moves = takeCitationMoves();
       let kept = message;
@@ -284,10 +286,11 @@ export function useDocAgent(chatId: string | null = null) {
               (p) => p.type === "steering-message" && isCitationCheckMessage(p.id ?? ""),
             );
             const rewritten = touched || parts !== fixed.parts;
-            if (!rewritten && !hasCitationCheck && existing.finishedAt != null) return m;
+            if (!rewritten && !hasCitationCheck && !broke && existing.finishedAt != null) return m;
             const metadata = {
               ...existing,
               ...(existing.finishedAt == null ? { finishedAt: Date.now() } : {}),
+              ...(broke && !hasCitationCheck ? { finishReason: "error" } : {}),
               ...(hasCitationCheck || touched
                 ? {
                     citationFixesApplied: fixed.corrected,

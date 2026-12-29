@@ -1,0 +1,44 @@
+import { describe, expect, it } from "vitest";
+import { judgeFigures } from "./compare";
+
+const wrong = (claim: string, passage: string) => judgeFigures(claim, passage).contradicted.map((q) => q.text);
+
+describe("dates worked out from dates (58.0)", () => {
+  const start = "本合同于 2025 年 4 月 17 日生效，乙方应于生效之日起四十五日内将全部设备运抵甲方。";
+  it("are held to the arithmetic, across two cited passages too", () => {
+    expect(wrong("设备最迟 2025 年 6 月 1 日送到。", start)).toEqual([]);
+    expect(wrong("设备最迟 2025 年 6 月 1 日送到。", "乙方应于本合同生效之日起四十五日内交付。\n日期：2025 年 4 月 17 日 日期：2025 年 4 月 17 日")).toEqual([]);
+    expect(wrong("The warranty ends in July 2026.", "The warranty runs for 18 months from delivery on 10 January 2025.")).toEqual([]);
+    expect(wrong("The option lapses on 2 May 2024.", "Notice must be given 30 days before 1 June 2024.")).toEqual([]);
+  });
+
+  it("no more than two days of two years are let through", () => {
+    const passed = Array.from({ length: 730 }, (_, i) => new Date(Date.UTC(2025, 0, 1 + i)))
+      .map((d) => `${d.getUTCFullYear()} 年 ${d.getUTCMonth() + 1} 月 ${d.getUTCDate()} 日`)
+      .filter((d) => wrong(`设备最迟 ${d}送到。`, start).length === 0);
+    expect(passed).toEqual(["2025 年 4 月 17 日", "2025 年 5 月 31 日", "2025 年 6 月 1 日"]);
+  });
+
+  it("and where the claim sets the sum out itself, from the passage's date", () => {
+    const signed = "日期：2025 年 4 月 17 日";
+    expect(wrong("2025 年 4 月 17 日加四十五日即 2025 年 6 月 1 日。", signed)).not.toContain("2025 年 6 月 1 日");
+    expect(wrong("2025 年 4 月 17 日加四十五日即 2025 年 6 月 11 日。", signed)).toContain("2025 年 6 月 11 日");
+    expect(wrong("2025 年 4 月 16 日加四十五日即 2025 年 5 月 31 日。", signed)).toContain("2025 年 5 月 31 日");
+  });
+
+  it("not from a date and a length that do not belong together, nor from working days", () => {
+    const two = "The deed was signed on 5 May 2024. The option began on 1 June 2024. The notice period is 14 days.";
+    expect(wrong("The option ended on 15 June 2024.", two)).toEqual(["15 June 2024"]);
+    expect(wrong("Payment is due by 11 June 2024.", "Payment is due within 10 business days of 1 June 2024.")).toEqual(["11 June 2024"]);
+  });
+});
+
+describe("rates worked out (58.0)", () => {
+  const daily = "甲方逾期付款的，每逾期一日按逾期金额的万分之三支付违约金。";
+  it("for a year, and on the claim's own example", () => {
+    expect(wrong("万分之三即每天 0.03%，年化约 10.95%。", daily)).toEqual([]);
+    expect(wrong("万分之三，年化约 15.95%。", daily)).toEqual(["15.95%"]);
+    expect(wrong("例如逾期 100 万元，10 天的违约金是 3,000 元。", daily)).toEqual([]);
+    expect(wrong("例如逾期 100 万元，10 天的违约金是 30,000 元。", daily)).not.toEqual([]);
+  });
+});

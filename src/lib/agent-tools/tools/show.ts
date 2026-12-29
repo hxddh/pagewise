@@ -102,8 +102,16 @@ export function createShowTool() {
           const check = await checkCitation(path, doc.totalPages, { pages: [p], quote: words });
           return check.status === "located" && check.rects?.length ? { ...check, rects: check.rects, page: check.page ?? p } : null;
         };
+        /** On the page named, or on the one page that has these very words (58.0): three right quotes with the next page's number left nothing marked. */
+        const find = async (p: number, words: string) => {
+          const there = p <= doc.totalPages ? await locate(p, words) : null;
+          const mine = plain(words);
+          if (there || mine.length < 12) return there;
+          const having = docCache.getPages(path).filter((x) => plain(x.text).includes(mine));
+          return having.length === 1 && having[0]!.page !== p ? locate(having[0]!.page, words) : null;
+        };
         // The view first, where one was asked for; else at the first place marked.
-        const lit = page !== undefined && quote ? await locate(page, quote) : null;
+        const lit = page !== undefined && quote ? await find(page, quote) : null;
         if (wanted.length === 0) {
           const at = lit?.page ?? page!;
           const shown = previewReveal(at, lit?.rects ?? null, lit?.secondPage);
@@ -111,6 +119,8 @@ export function createShowTool() {
         }
         // Only words found on their page are marked: a mark is a place, and a quote not located has none.
         const notFound: Array<{ page: number; quote: string }> = [];
+        /** Those marked on another page than was said. */
+        const onPage: Array<{ page: number; quote: string }> = [];
         const adding: NewMark[] = [];
         let first: Awaited<ReturnType<typeof locate>> = null;
         let firstWords = "";
@@ -121,11 +131,12 @@ export function createShowTool() {
         /** Marked before, and said something new of (54.0). */
         const notes = new Map<string, string>();
         for (const { page: p, quote: words, note } of wanted) {
-          const at = p <= doc.totalPages ? await locate(p, words) : null;
+          const at = await find(p, words);
           if (!at) {
             notFound.push({ page: p, quote: words.slice(0, 80) });
             continue;
           }
+          if (at.page !== p) onPage.push({ page: at.page, quote: words.slice(0, 80) });
           if (!first) [first, firstWords] = [at, words];
           // Compared as stored: a mark keeps at most MAX_MARK_TEXT characters of its words.
           const text = words.trim().slice(0, MAX_MARK_TEXT);
@@ -150,7 +161,7 @@ export function createShowTool() {
           const mark = getMarks(path).find((m) => m.origin === "assistant" && m.page === at && m.text === text);
           Object.assign(done, { shown: previewReveal(at, place?.rects ?? null, place?.secondPage, mark?.id), page: at });
         };
-        const missing = notFound.length > 0 ? { notFound } : {};
+        const missing = { ...(notFound.length > 0 ? { notFound } : {}), ...(onPage.length > 0 ? { foundOnOtherPage: onPage } : {}) };
         // Checked after the awaits, right before writing: a document closed or changed meanwhile
         // has its marks out of memory, and a write would replace the reader's stored marks with these.
         if (!marksLoaded(path) || docCache.get(path)?.stamp !== doc.stamp) {

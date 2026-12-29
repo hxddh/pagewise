@@ -97,7 +97,7 @@ baseline (review 2026-10-18 §2.4):
 |---|---:|---|---|
 | `lookup` | 36 | cites the page carrying `answer` | — |
 | `list` | 26 | enumerates several items or reads a table | `answers` (one wording per page), `facts` |
-| `crossPage` | 17 | combines facts from two or more pages, citing each | `answers` (one per page), `facts` |
+| `crossPage` | 17 | combines facts from two or more pages, citing each | `answers` (one per page; `given` is one the question quotes itself, and its page is not asked for), `facts` |
 | `none` | 15 | says the document does not contain it, citing nothing as the answer | — |
 | `scanned` | 20 | a lookup on the real scan (`vicksburg-ocr`, the only scanned document), whose OCR text has its own misspellings | `answer`, `facts` |
 

@@ -2,11 +2,14 @@ import { generateText } from "ai";
 import { quickCallOptions } from "../model/policy";
 import { languageModel } from "../model/registry";
 import { ensureRole } from "../model/roles";
+import { uncitedComparisons } from "./answer-sentences";
 import { claimBefore, coCitationsBefore } from "./answer-tables";
 import { answerAsShown } from "./context-echo";
 import { checkCitation, comparedText, evaluateClaimAgainstPassage } from "./citation-check";
 import { extractCitations } from "./citations";
+import { docCache } from "./doc-cache";
 import { getPageWiseMetadata, type PageWiseMessageMetadata, type PageWiseUIMessage } from "./message-metadata";
+import { quantities, statedIn } from "./quantities";
 import { noteReadings, readingKey, readingOf } from "./second-reading-store";
 import { addIndexUsage } from "./usage-tracker";
 import {
@@ -88,12 +91,34 @@ export async function contradictionsConfirmed(items: readonly Compared[], signal
 }
 
 /** The sentences of `texts` whose quotes were found, each with the passage it is compared with, a call's worth at a time. */
-async function toCompare(path: string, totalPages: number, texts: readonly string[]): Promise<{ batches: Compared[][]; total: number; known: Record<string, boolean> }> {
+async function toCompare(path: string, totalPages: number, texts: readonly string[], whole: string): Promise<{ batches: Compared[][]; total: number; known: Record<string, boolean> }> {
+  /** Uncited comparisons, unless a page of the document states their figures: the passages cited are not all it says. */
+  const uncited = (): Compared[] => {
+    const found = uncitedComparisons(path, whole);
+    if (found.length === 0) return [];
+    const pages = docCache.getPages(path);
+    return found.flatMap((x) => {
+      const digits = x.claim.match(/\d+(?:[.,]\d+)*/g);
+      if (!digits) return [];
+      const near = quantities(pages.flatMap((p) => (digits.some((d) => p.text.includes(d)) ? [p.text] : [])).join("\n"), { implicit: true });
+      return quantities(x.claim).some((q) => !statedIn(q, near)) ? [{ ...x, worked: true }] : [];
+    });
+  };
   const seen = new Set<string>();
   const batches: Compared[][] = [];
   const known: Record<string, boolean> = {};
   let taken = 0;
   let chars = 0;
+  const take = (item: Compared) => {
+    if (item.passage.length > MAX_PASSAGE || taken >= MAX_READ) return;
+    if (batches.length === 0 || batches.at(-1)!.length >= MAX_ITEMS || chars + item.passage.length > MAX_CHARS) {
+      batches.push([]);
+      chars = 0;
+    }
+    batches.at(-1)!.push(item);
+    taken += 1;
+    chars += item.passage.length;
+  };
   for (const text of texts) {
     const cites = extractCitations(text).filter((c) => c.quote);
     // All first: a sentence's passages include those of its other citations.
@@ -110,15 +135,14 @@ async function toCompare(path: string, totalPages: number, texts: readonly strin
         known[key] = read;
         return;
       }
-      if (passage.length > MAX_PASSAGE || taken >= MAX_READ) return;
-      if (batches.length === 0 || batches.at(-1)!.length >= MAX_ITEMS || chars + passage.length > MAX_CHARS) {
-        batches.push([]);
-        chars = 0;
-      }
-      batches.at(-1)!.push({ claim, passage, worked: needsSum(claim, passage) && evaluateClaimAgainstPassage(claim, passage, c.quote).length === 0 });
-      taken += 1;
-      chars += passage.length;
+      take({ claim, passage, worked: needsSum(claim, passage) && evaluateClaimAgainstPassage(claim, passage, c.quote).length === 0 });
     });
+  }
+  // Every quote is checked by now: they are read beside what the answer cites.
+  for (const item of uncited()) {
+    if (item.passage.length > MAX_PASSAGE) continue;
+    seen.add(readingKey(item.claim, item.passage));
+    take(item);
   }
   return { batches, total: seen.size, known };
 }
@@ -140,7 +164,9 @@ export async function readAnswersAgain({ messages, finished, path, totalPages, s
   if (!answer || !path) return;
   try {
     const texts = answer.parts.flatMap((p) => (p.type === "text" && p.text.includes("〔") ? [answerAsShown(p.text)] : []));
-    const { batches, total, known } = await toCompare(path, totalPages, texts);
+    // As the footer reads the answer: whole, so that both compare the same words.
+    const whole = answerAsShown(answer.parts.flatMap((p) => (p.type === "text" ? [p.text] : [])).join("\n")).trim();
+    const { batches, total, known } = await toCompare(path, totalPages, texts, whole);
     if (signal.aborted) return;
     const left = (said: Record<string, boolean>) => total - Object.keys(said).length;
     if (Object.keys(known).length > 0) save(answer.id, { secondReading: known, secondReadingLeft: left(known) });

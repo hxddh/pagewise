@@ -14,6 +14,8 @@ import {
   type StepUsageEntry,
   type StepUsageInput,
 } from "./message-metadata";
+import type { AskedAction } from "./asked-action";
+import type { ClosestPassage } from "./closest-passage";
 import { getIndexUsageSnapshot, resetIndexUsageTracker } from "./usage-tracker";
 
 function sumStepTokens(steps: StepUsageEntry[]): {
@@ -59,6 +61,18 @@ export function openingPages(): readonly number[] {
 let runNotes: string[] = [];
 export function noteRunWarnings(lines: readonly string[]): void {
   runNotes = [...lines];
+}
+
+/** What the reader asked this run to do and no call of it has done (58.0). */
+let runNotDone: AskedAction | null = null;
+export function noteNotDone(action: AskedAction | null): void {
+  runNotDone = action;
+}
+
+/** The passage nearest to what this run's answer says the document does not have (58.0). */
+let runClosest: ClosestPassage | null = null;
+export function noteClosestPassage(passage: ClosestPassage | null): void {
+  runClosest = passage;
 }
 
 /** One more note about this run (a failed step, a fallback taken), kept with the others. Local only. */
@@ -234,6 +248,8 @@ export function createUsageMetadataTracker(model: string): {
           ...(own.cacheReadTokens ? { cacheReadTokens: own.cacheReadTokens } : {}),
           ...(own.unsupported?.length ? { unsupported: own.unsupported } : {}),
           ...(warnings.size + runNotes.length > 0 ? { warnings: [...runNotes, ...warnings] } : {}),
+          ...(runClosest ? { closest: runClosest } : {}),
+          ...(runNotDone ? { notDone: runNotDone } : {}),
           ...(runOpeningPages.length > 0 ? { openingPages: [...runOpeningPages] } : {}),
         };
       }

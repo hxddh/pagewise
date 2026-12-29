@@ -417,3 +417,16 @@ describe("a rare character or an emoji before the words (55.0)", () => {
     expect(m?.skipped).toEqual(["shall never"]);
   });
 });
+
+describe("a quote that parts its clauses differently (58.0)", () => {
+  const page = [run("7.2 响应时间不超过两小时；到场时间不超过六小时。费用为 1,200 元，", 700), run("The rate is 3.5 percent; it is fixed, once.", 686)];
+  it("is found when only commas, semicolons and stops differ", () => {
+    expect(locateQuote(page, "响应时间不超过两小时，到场时间不超过六小时，费用为 1,200 元").status).toBe("located");
+    expect(locateQuote(page, "The rate is 3.5 percent, it is fixed once").status).toBe("located");
+  });
+  it("is not when a figure's own mark does", () => {
+    expect(locateQuote(page, "The rate is 35 percent, it is fixed").status).toBe("absent");
+    expect(locateQuote(page, "六小时，费用为 1.200 元").status).toBe("absent");
+    expect(locateQuote(page, "六小时，费用为 1,20").status).toBe("absent");
+  });
+});

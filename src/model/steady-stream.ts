@@ -1,4 +1,5 @@
 import { APICallError, type LanguageModelV4Middleware, type LanguageModelV4StreamPart } from "@ai-sdk/provider";
+import { waitingSteer } from "../lib/agent-steering";
 import { retryAfterSeconds } from "../lib/llm-errors";
 import { noteModelWait } from "../lib/model-wait";
 
@@ -47,6 +48,25 @@ function rateLimited(error: unknown): unknown {
   return new APICallError({ message, url, requestBodyValues, statusCode, responseHeaders, responseBody, data, cause: error.cause, isRetryable: false });
 }
 
+const SENTENCE_END = /[。！？!?]["'”’」』）)]*|\.["'”’)]*(?=\s)|\n/g;
+
+/**
+ * Where, from `from` on, the answer can stop for what the reader has just said (58.0): the end of a sentence or a
+ * line, but not inside a citation, a code block or a tool call written out as text. -1 while there is none.
+ */
+export function restsAt(text: string, from: number): number {
+  for (const m of text.matchAll(SENTENCE_END)) {
+    const end = m.index + m[0].length;
+    if (end < from) continue;
+    const before = text.slice(0, end);
+    if (!before.trim() || before.lastIndexOf("〔") > before.lastIndexOf("〕")) continue;
+    if (((before.match(/```/g) ?? []).length & 1) === 1) continue;
+    if (/^\s*(?:\w+\s*:?\s*)?\{/.test(before.trimEnd().split("\n").at(-1)!)) continue;
+    return end;
+  }
+  return -1;
+}
+
 export const steadyStream: LanguageModelV4Middleware = {
   specificationVersion: "v4",
   wrapStream: async ({ doStream, params, model }) => {
@@ -76,6 +96,7 @@ export const steadyStream: LanguageModelV4Middleware = {
     let begun = false;
     let retried = false;
     let held: Part[] = [];
+    let written = "";
     const thinking = new Set<string>();
 
     const stream = new ReadableStream<Part>({
@@ -139,7 +160,19 @@ export const steadyStream: LanguageModelV4Middleware = {
           }
           if (part.type === "reasoning-start") thinking.add(part.id);
           if (part.type === "reasoning-end") thinking.delete(part.id);
-          if (part.type === "text-delta" && part.delta.trim()) shown = true;
+          if (part.type === "text-delta") {
+            const before = written.length;
+            written += part.delta;
+            if (part.delta.trim()) shown = true;
+            const rest = waitingSteer().length > 0 && held.length === 0 ? restsAt(written, before) : -1;
+            if (rest >= 0) {
+              void reader.cancel().catch(() => {});
+              if (rest > before) controller.enqueue({ ...part, delta: written.slice(before, rest) });
+              controller.enqueue({ type: "text-end", id: part.id });
+              controller.enqueue({ type: "finish", finishReason: { unified: "stop", raw: undefined }, usage: NO_USAGE });
+              return controller.close();
+            }
+          }
           return controller.enqueue(part);
         }
       },

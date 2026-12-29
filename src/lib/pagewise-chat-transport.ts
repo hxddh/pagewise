@@ -1,18 +1,20 @@
 import type { Context, ToolSet } from "@ai-sdk/provider-utils";
-import { closeRunSteering, grantCorrectionSteps, noteRunNote, openRunSteering } from "./agent-steering";
+import { closeRunSteering, grantCorrectionSteps, noteRunNote, openRunSteering, waitingSteer } from "./agent-steering";
 
 /** Steps a citation correction gets: read the pages it names, then answer. */
 const CORRECTION_STEPS = 3;
 import type { Agent, ChatTransport, UIMessageChunk } from "ai";
 import { prepareHistoryForModel } from "./history-window";
 import { applyCitationMoves } from "./answer-markdown";
+import { ACTION_CHECK_ID, askedAction, claimedAction, doneBy, notDoneMessage, type AskedAction } from "./asked-action";
+import { hasNotInDocumentMark } from "./citations";
 import { noteCitationMoves, takeCitationMoves } from "./citation-fixes";
 import { setAgentRunAbortSignal, clearAgentRunAbortSignal, isTimeoutReason, noteRunTimedOut, consumeRunTimedOut } from "./agent-abort";
 import { answerOfStep } from "./stray-thinking";
 import { consumePendingAgentContext } from "./agent-view-context";
 import { buildRuntimeContext } from "./agent-runtime-context";
 import type { PageWiseMessageMetadata, PageWiseUIMessage } from "./message-metadata";
-import { createUsageMetadataTracker, openingPages } from "./run-metadata";
+import { createUsageMetadataTracker, noteClosestPassage, noteNotDone, openingPages } from "./run-metadata";
 
 export interface PagewiseChatTransportOptions<
   CALL_OPTIONS,
@@ -230,11 +232,26 @@ export function checkCitationsOnce(
   let lastChecked: string | undefined;
   const read = new Set<number>();
   const searched: string[] = [];
+  const done = new Set<AskedAction>();
+  const asked = askedAction(question);
+  let actionNudged = false;
+  /** An answer that cites a page found something to mark or record, whatever else it says is not there. */
+  let citedPage = false;
+  noteNotDone(null);
+  noteClosestPassage(null);
   return async (step) => {
     for (const result of step.toolResults ?? []) for (const page of pagesOf(result)) read.add(page);
+    for (const result of step.toolResults ?? []) {
+      const action = doneBy(result);
+      if (action) done.add(action);
+    }
+    if (asked) noteNotDone(done.has(asked) ? null : asked);
     for (const call of step.toolCalls ?? []) searched.push(...queriesOf(call));
     const written = answerOfStep(step);
     if (!path || abortSignal?.aborted || (step.toolCalls?.length ?? 0) > 0 || !written.trim()) return;
+    // The reader has spoken since: this answer ended for it, and the next one is what they get (58.0).
+    if (waitingSteer().length > 0) return;
+    citedPage ||= /〔\s*p/i.test(written);
     if (written === lastChecked) return;
     lastChecked = written;
     const { docCache } = await import("./doc-cache");
@@ -252,7 +269,7 @@ export function checkCitationsOnce(
     const totalPages = docCache.get(path)?.totalPages ?? 0;
     let answer = written;
     // A whole page copied out, and citations in the wrong brackets, are put right here too (50.0).
-    if (answer.includes("[p") || answer.length >= 400) {
+    if (/[[【（(]\s*(?:p|第)/i.test(answer) || answer.length >= 400) {
       const { bracketCitations, pageDumps } = await import("./page-dump");
       if (abortSignal?.aborted) return;
       const brackets = bracketCitations(answer);
@@ -269,6 +286,11 @@ export function checkCitationsOnce(
       noteCitationMoves(moves);
       answer = applyCitationMoves(answer, moves);
     }
+    // The lines that answer a correction are not the answer: what it was found for stands.
+    if (!citationsRepaired && !actionNudged && question) {
+      const { closestPassage } = await import("./closest-passage");
+      noteClosestPassage(closestPassage(docCache.getPages(path), question, answer));
+    }
     if (!citationsRepaired && answer.includes("〔")) {
       const problems = await citationProblems(path, totalPages, answer, abortSignal).catch(() => []);
       if (abortSignal?.aborted || citationsRepaired) return;
@@ -282,6 +304,23 @@ export function checkCitationsOnce(
         return;
       }
     }
+    // Asked for, or said to be done, and not done (58.0): once told so, the model gets another go; after that the reader is.
+    const wanted = asked ?? (question ? claimedAction(written) : null);
+    if (wanted && !done.has(wanted)) {
+      const { saysNotInDocument } = await import("./run-citation-check");
+      const nothingThere = !citedPage && !claimedAction(written) && (hasNotInDocumentMark(answer) || saysNotInDocument(answer));
+      noteNotDone(nothingThere ? null : wanted);
+      if (!nothingThere && !actionNudged) {
+        actionNudged = true;
+        grantCorrectionSteps(CORRECTION_STEPS);
+        const note = notDoneMessage(wanted);
+        noteRunNote(note);
+        void steering.queue(note, { id: `${ACTION_CHECK_ID}:${Date.now()}` });
+        return;
+      }
+    } else if (wanted) noteNotDone(null);
+    // What was asked for is a mark or an entry: words about it need no quotes of their own.
+    if (actionNudged || (wanted && done.has(wanted))) return;
     if (!missingNudged && !citationsRepaired && question) {
       const { stopsShort, unreadPagesFor, unreadPagesMessage } = await import("./unread-pages");
       const seen = new Set([...openingPages(), ...read]);

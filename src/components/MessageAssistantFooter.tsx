@@ -12,7 +12,7 @@ import {
   type VerifiedSentence,
 } from "../lib/answer-sentences";
 import { citationExportReason, shortKey, type CitationReason } from "../lib/trust-text";
-import { CitationContext } from "./CitationChip";
+import { CitationChip, CitationContext } from "./CitationChip";
 import { checkAnswer, checksEpoch, readCitation, subscribeChecks, tallyCitations, type CitationTally } from "../lib/citation-check";
 import { AnchoredMenu } from "./AnchoredMenu";
 import { ListRow } from "./ui/ListRow";
@@ -22,6 +22,7 @@ import { keptFromMessage, MAX_EVIDENCE_TEXT, subscribeFindings } from "../lib/fi
 import { citationsToText, stripCitations } from "../lib/citations";
 import { useToast } from "../hooks/useToast";
 import { answerAsShown } from "../lib/context-echo";
+import { readingsRevision } from "../lib/second-reading-store";
 import { assistantFooterShown, getPageWiseMetadata, type PageWiseUIMessage } from "../lib/message-metadata";
 import { Button } from "./ui/Button";
 import { AnswerUsage, hasUsageLine } from "./AnswerUsage";
@@ -271,9 +272,11 @@ function MessageAssistantFooterInner({
     };
   }, [citationEnv, effectiveCheckText, checksEpochNow]);
   // `tally` is what changes when a check lands: read again then.
+  const readingsNow = useSyncExternalStore(subscribeChecks, readingsRevision);
+  const asOf = useMemo(() => ({ tally, readingsNow }), [tally, readingsNow]);
   const sentences = useMemo(
-    () => (citationEnv ? sentenceStates(citationEnv.path, effectiveCheckText, tally) : null),
-    [citationEnv, tally, effectiveCheckText],
+    () => (citationEnv ? sentenceStates(citationEnv.path, effectiveCheckText, asOf) : null),
+    [citationEnv, asOf, effectiveCheckText],
   );
   const counts = useMemo(() => (sentences ? sentenceTally(sentences) : null), [sentences]);
   // Keep stays what it was: the verified sentences of a settled answer. A
@@ -487,9 +490,20 @@ function MessageAssistantFooterInner({
             )}
           </p>
         )}
+        {/* No chip says which one it is: the sentence is named (58.0). */}
+        {!live && sentences?.filter((r) => r.state === "check" && r.sentence.citations.length === 0).map((r) => (
+          <span key={r.sentence.start} className="message-usage message-usage-note">
+            {t("agent.uncitedOff", { text: r.sentence.text })}
+          </span>
+        ))}
+        {!live && metadata?.closest && (
+          <span className="message-usage message-usage-note">
+            {t("agent.closest")} <CitationChip link={{ pages: [metadata.closest.page], quote: metadata.closest.quote }}>{metadata.closest.page}</CitationChip>
+          </span>
+        )}
         {/* One row per answer (45.0): a cut answer or an ignored setting is
             said here; the model and tokens are in More. */}
-        {!live && <AnswerUsage metadata={metadata} only="notes" />}
+        {!live && <AnswerUsage metadata={metadata} only="notes" onRetry={canRegenerate ? onRegenerate : undefined} />}
       </div>
       {verify.open && <VerificationCard items={verifyItems} index={verify.index} onIndex={verify.setIndex} />}
 

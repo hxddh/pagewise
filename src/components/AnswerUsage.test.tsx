@@ -51,6 +51,28 @@ describe("the usage line under an answer", () => {
     );
   });
 
+  it("says when it broke off or was filtered, with Retry (58.0)", () => {
+    const retry = vi.fn();
+    for (const [finishReason, said] of [["interrupted", "agent.cutOff"], ["content-filter", "agent.filtered"]] as const) {
+      const { container } = render(<AnswerUsage metadata={{ model: "m", finishReason }} only="notes" onRetry={retry} />);
+      expect(container.querySelector(".message-usage-note")?.textContent).toBe(said);
+      container.querySelector("button")!.click();
+      cleanup();
+    }
+    expect(retry).toHaveBeenCalledTimes(2);
+    // A run that failed has its own Retry.
+    const failed = render(<AnswerUsage metadata={{ model: "m", finishReason: "error" }} only="notes" onRetry={retry} />).container;
+    expect(failed.textContent).toBe("agent.cutOff");
+    cleanup();
+    // Stopped by the reader: no reason came, and nothing is said.
+    expect(render(<AnswerUsage metadata={{ model: "m", finishedAt: 2 }} only="notes" onRetry={retry} />).container.textContent).toBe("");
+  });
+
+  it("says what was asked for and not done (58.0)", () => {
+    const { container } = render(<AnswerUsage metadata={{ model: "m", finishReason: "stop", notDone: "record" }} only="notes" />);
+    expect(container.textContent).toBe("agent.notRecorded");
+  });
+
   it("gives one line per setting the model ignored, with what the provider said on hover", () => {
     const { container } = render(
       <AnswerUsage metadata={{ model: "m", unsupported: ["reasoning — not supported by this model", "textVerbosity"] }} />,

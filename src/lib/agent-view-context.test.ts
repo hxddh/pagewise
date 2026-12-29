@@ -1,10 +1,12 @@
 import { describe, expect, it, beforeEach } from "vitest";
 import {
+  beginAgentMessage,
   clearAgentMessageContext,
   appendContextToLastUserMessage,
   buildViewContextInstructions,
   type AgentMessageContext,
 } from "./agent-view-context";
+import { setReadingSection } from "./reading-section";
 
 const ctx = (over: Partial<AgentMessageContext> = {}): AgentMessageContext => ({
   path: "/a.pdf",
@@ -94,4 +96,17 @@ describe("the headings a question carries (52.0)", () => {
     expect(flat.at(-1)!.page).toBeGreaterThan(180);
     expect(headingsForMap(outline.slice(0, 5), 0)).toHaveLength(5);
   });
+});
+
+it("names the section the reader is in, as it was when they asked (58.0)", () => {
+  const asked = { path: "/s.pdf", docName: "s.pdf", viewingPage: 3, totalPages: 9, userText: "What does this section say?", selection: null };
+  setReadingSection("/s.pdf", { title: 'Article 7 "Maintenance"', page: 3, level: 1 });
+  beginAgentMessage(asked);
+  setReadingSection("/s.pdf", { title: "Article 8", page: 4, level: 1 });
+  expect(buildViewContextInstructions(asked)).toContain(`viewing page 3 in the section "Article 7 'Maintenance'"`);
+  // Another document's section, or one further on than the page, is not where they are.
+  const other = { ...asked, section: undefined, path: "/t.pdf" };
+  beginAgentMessage(other);
+  expect(buildViewContextInstructions(other)).not.toContain("section");
+  clearAgentMessageContext();
 });
