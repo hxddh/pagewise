@@ -131,11 +131,18 @@ export function annualised(q: Quantity, claimText: string, ctx: readonly Quantit
   });
 }
 
+/** How long a rate's period is, in the seconds or the months a duration is counted in. */
+const PERIOD: Partial<Record<NonNullable<Quantity["per"]>, readonly [Quantity["dimension"], number]>> = {
+  second: ["time", 1], minute: ["time", 60], hour: ["time", 3600], day: ["time", 86_400], week: ["time", 604_800],
+  month: ["month", 1], quarter: ["month", 3], year: ["month", 12],
+};
+
 const AMOUNT = (q: Quantity) => q.kind === "" && q.value > 0 && q.dimension !== "date" && q.dimension !== "clock" && q.dimension !== "quarter";
 
 /**
  * An example the claim sets itself (58.0): "3,000 on a million for ten days" of a rate of 0.03% a day. The claim's own
  * amount, times the passage's rate, times the periods it names, has to be the claim's own result; then all three stand.
+ * Ten weeks are seventy of a daily rate's periods. Ten months are no sure number of them, and settle nothing.
  */
 export function ownExample(q: Quantity, claimQs: readonly Quantity[], ctx: readonly Quantity[], ctxText: string): boolean {
   if (!AMOUNT(q)) return false;
@@ -143,13 +150,17 @@ export function ownExample(q: Quantity, claimQs: readonly Quantity[], ctx: reado
   const own = claimQs.filter(AMOUNT);
   if (rates.length === 0 || own.length < 2 || own.length > 6) return false;
   return rates.some((rate) => {
-    const periodic = rate.per !== undefined || IN_A_YEAR.some(([, re]) => re.test(ctxText.slice(Math.max(0, rate.start! - 24), rate.end! + 16)));
+    const around = ctxText.slice(Math.max(0, rate.start! - 24), rate.end! + 16);
+    const per = rate.per ?? (IN_A_YEAR.find(([, re]) => re.test(around))?.[0] as Quantity["per"]);
+    const [dimension, length] = (per && PERIOD[per]) ?? [null, 1];
     return own.some((base) =>
       own.some((result) => {
         if (result === base || result.base >= base.base) return false;
-        const counts = own.filter((n) => n !== base && n !== result && periodic && Number.isInteger(n.value) && (n.dimension === "time" || n.dimension === "month"));
-        const used = [undefined, ...counts].find((n) => rounds((base.base * rate.value * (n?.value ?? 1)) / 100, result));
-        const holds = used !== undefined || rounds((base.base * rate.value) / 100, result);
+        const counts = own.filter((n) => n !== base && n !== result && dimension !== null && n.dimension === dimension);
+        const used = counts.find((n) => rounds((base.base * rate.value * (n.base / length)) / 100, result));
+        // One period, only where no other length is named.
+        const unsaid = dimension === null || !own.some((n) => n !== base && n !== result && (n.dimension === "time" || n.dimension === "month"));
+        const holds = used !== undefined || (unsaid && rounds((base.base * rate.value) / 100, result));
         return holds && (q === base || q === result || q === used);
       }),
     );

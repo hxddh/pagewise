@@ -2,6 +2,11 @@ import { describe, expect, it } from "vitest";
 import { judgeFigures } from "./compare";
 
 const wrong = (claim: string, passage: string) => judgeFigures(claim, passage).contradicted.map((q) => q.text);
+/** Every figure of the claim stands. */
+const settled = (claim: string, passage: string) => {
+  const { contradicted, unsettled } = judgeFigures(claim, passage);
+  return contradicted.length + unsettled.length === 0;
+};
 
 describe("dates worked out from dates (58.0)", () => {
   const start = "本合同于 2025 年 4 月 17 日生效，乙方应于生效之日起四十五日内将全部设备运抵甲方。";
@@ -40,5 +45,12 @@ describe("rates worked out (58.0)", () => {
     expect(wrong("万分之三，年化约 15.95%。", daily)).toEqual(["15.95%"]);
     expect(wrong("例如逾期 100 万元，10 天的违约金是 3,000 元。", daily)).toEqual([]);
     expect(wrong("例如逾期 100 万元，10 天的违约金是 30,000 元。", daily)).not.toEqual([]);
+    // The length is counted in the rate's own periods, or settles nothing.
+    expect(settled("例如逾期 100 万元，10 周的违约金是 21,000 元。", daily)).toBe(true);
+    for (const said of ["10 周的违约金是 3,000 元", "10 个月的违约金是 3,000 元", "10 天的违约金是 300 元"]) {
+      expect(settled(`例如逾期 100 万元，${said}。`, daily), said).toBe(false);
+    }
+    const yearly = "借款利率为年利率 6%。";
+    expect(wrong("例如借款 100 万元，6 个月的利息是 30,000 元。", yearly)).toEqual([]);
   });
 });

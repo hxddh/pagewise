@@ -54,6 +54,7 @@ describe("what the reader asked to have done (58.0)", () => {
     expect(doneBy({ toolName: "record", output: { recorded: false, reason: "pass pages and claim" } })).toBeNull();
     expect(doneBy({ toolName: "show", output: { shown: true, marked: 0 } })).toBeNull();
     expect(doneBy({ toolName: "show", output: { shown: true, marked: 2 } })).toBe("mark");
+    expect(doneBy({ toolName: "show", output: { shown: true, page: 1, highlighted: true } })).toBeNull();
   });
 });
 

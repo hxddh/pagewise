@@ -47,7 +47,8 @@ export function claimedAction(answer: string): AskedAction | null {
 export function doneBy(result: unknown): AskedAction | null {
   const { toolName, output } = (result ?? {}) as { toolName?: string; output?: Record<string, unknown> };
   if (!output || typeof output !== "object") return null;
-  if (toolName === "show") return Number(output.marked) > 0 || output.highlighted === true ? "mark" : null;
+  // Words lit are gone at the next look: `highlighted` is no mark.
+  if (toolName === "show") return Number(output.marked) > 0 ? "mark" : null;
   if (toolName === "record") return output.recorded === true || output.reason === "already recorded" ? "record" : null;
   // Whatever came of it, the reader had the dialog or the tool's own word on it.
   if (toolName === "export") return "export";
