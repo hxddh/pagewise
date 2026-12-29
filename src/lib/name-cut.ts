@@ -3,9 +3,16 @@ const END = 12;
 /** A start shorter than this is not worth the cut. */
 const LEAST_START = 6;
 
-const segmenter = typeof Intl !== "undefined" && "Segmenter" in Intl ? new Intl.Segmenter(undefined, { granularity: "grapheme" }) : null;
-/** Characters as a reader counts them: an accent, an emoji of several parts or a rare ideograph is one, and is not cut. */
-export const characters = (text: string) => (segmenter ? Array.from(segmenter.segment(text), (s) => s.segment) : Array.from(text));
+let segmenter: Intl.Segmenter | null | undefined;
+/**
+ * Characters as a reader counts them: an accent, an emoji of several parts or a rare ideograph is one, and is not cut.
+ * The segmenter takes 8 ms to make, on the way to the first screen: a name of plain letters or Chinese has no need of it.
+ */
+export function characters(text: string): string[] {
+  if (/^[\x20-\x7e\u3000-\u303f\u4e00-\u9fff\uff01-\uff60]*$/.test(text)) return text.split("");
+  segmenter ??= typeof Intl !== "undefined" && "Segmenter" in Intl ? new Intl.Segmenter(undefined, { granularity: "grapheme" }) : null;
+  return segmenter ? Array.from(segmenter.segment(text), (s) => s.segment) : Array.from(text);
+}
 const width = (char: string) => (/[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}\p{Script=Hangul}\u3000-\u303f\uff01-\uff60]/u.test(char) ? 2 : 1);
 
 /**
