@@ -1635,12 +1635,13 @@ pub fn cached_stamp(path: &str) -> Option<String> {
         .map(|c| c.stamp.clone())
 }
 
-/// The snapshot of a PDF whose file is no longer where it was opened from
-/// (52.0): renamed or moved in the Finder, or its drive unplugged, while it is
-/// being read. Only a granted open puts a snapshot here, under its canonical
-/// path, and closing the document drops it.
+/// The snapshot of a PDF whose file cannot be asked after where it was opened
+/// from (52.0): renamed or moved in the Finder, its drive unplugged, or its
+/// network share out of reach (57.0: another error than "not found"), while it
+/// is being read. Only a granted open puts a snapshot here, under its
+/// canonical path, and closing the document drops it.
 fn held_pdf(path: &Path) -> Option<Arc<CachedPdf>> {
-    if !matches!(std::fs::metadata(path), Err(e) if e.kind() == std::io::ErrorKind::NotFound) {
+    if std::fs::metadata(path).is_ok() {
         return None;
     }
     let key = doc_check::clean_path_key(path);
@@ -4862,6 +4863,34 @@ pub(crate) mod tests {
 
         evict_cached_pdf(&tmp);
         let _ = std::fs::remove_file(&tmp);
+    }
+
+    /// A share that has gone answers with another error than "not found": the
+    /// open document is read on from memory all the same (57.0).
+    #[cfg(unix)]
+    #[test]
+    fn a_document_whose_file_cannot_be_reached_is_read_on_from_memory() {
+        let _cache = exclusive_cache();
+        let dir = std::env::temp_dir().join(format!("pagewise-share-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let dir = std::fs::canonicalize(&dir).unwrap();
+        let file = dir.join("open.pdf");
+        std::fs::write(&file, b"%PDF-1.4 the bytes it was opened with").unwrap();
+        let path = file.to_str().unwrap();
+        let opened = get_or_load_pdf(path).expect("opened");
+        assert!(held_path(&file).is_none(), "the file is there");
+
+        std::fs::remove_file(&file).unwrap();
+        std::fs::remove_dir(&dir).unwrap();
+        std::fs::write(&dir, b"not a folder").unwrap();
+        let error = std::fs::metadata(&file).unwrap_err();
+        assert_ne!(error.kind(), std::io::ErrorKind::NotFound);
+        let held = get_or_load_pdf(path).expect("held");
+        assert_eq!(held.bytes, opened.bytes);
+
+        evict_cached_pdf(&file);
+        assert!(held_path(&file).is_none(), "closed: nothing is held");
+        std::fs::remove_file(&dir).unwrap();
     }
 
     /// A file rewritten while it is read is never cached as bytes of one

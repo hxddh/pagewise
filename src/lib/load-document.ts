@@ -21,7 +21,7 @@ import { classifyOpenError } from "./open-error";
 import { preferAuthoredOutline, usableOutline } from "./outline-nav";
 import { throwIfAborted } from "./abort-utils";
 import { report, type LoadProgressCallback } from "./load-progress";
-import type { LoadedDocument } from "./types";
+import type { DocumentModel, LoadedDocument } from "./types";
 import { requireGrantedPath } from "./allowed-paths";
 import { fileStamp } from "./file-stamp";
 import { restoreEvidence, stageEvidence } from "./evidence-roundtrip";
@@ -77,6 +77,13 @@ export function commitLoadedDocument(
   return current;
 }
 
+/** An open that failed at the text, not at the file: what `pdf.js` shows of it stands. */
+function textAlone(err: unknown): boolean {
+  if (err instanceof Error && err.name === "AbortError") return false;
+  const kind = classifyOpenError(err)?.kind;
+  return kind === undefined || kind === "timeout" || kind === "damaged";
+}
+
 export async function loadDocument(
   path: string,
   onProgress?: LoadProgressCallback,
@@ -128,9 +135,18 @@ export async function loadDocument(
 
       const targetPage = Math.max(1, options?.initialPage ?? 1);
       let extractionDone = false;
-      const modelPromise = openDocument(path, signal).finally(() => {
-        extractionDone = true;
-      });
+      let shell: LoadedDocument | null = null;
+      const modelPromise: Promise<DocumentModel> = openDocument(path, signal)
+        .finally(() => {
+          extractionDone = true;
+        })
+        .catch((err: unknown) => {
+          // Its page is on the screen already: reading on matters more than its text, which is then
+          // recognised from the picture as a scan's is (57.0). Until then the page was taken away.
+          if (!shell || signal?.aborted || !textAlone(err)) throw err;
+          const pages = shell.pages.map(({ page }) => ({ page, text: "", needs_vision: true, has_table: false }));
+          return { page_count: pages.length, title: null, pages, outline: [], structure_outline: [], links: [], figures: [] };
+        });
 
       // Kick off pdf.js visual fast-track concurrently with Rust `openDocument`!
       const fastPdfPromise = (async () => {
@@ -160,7 +176,7 @@ export async function loadDocument(
             ),
             firstSize.numPages,
           );
-          options.onFastShell({
+          shell = {
             path,
             name,
             kind: "pdf",
@@ -176,7 +192,8 @@ export async function loadDocument(
             pageLabels: rawLabels ?? undefined,
             initialPageSizes: seededSizes.length > 0 ? seededSizes : undefined,
             extracting: true,
-          });
+          };
+          options.onFastShell(shell);
         }
         return { firstSize, rawOutline, rawLabels, seededSizes };
       })();
