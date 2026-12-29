@@ -85,6 +85,9 @@ function PanelFallback() {
   );
 }
 
+// Outside the component: React Compiler does not read `import()`.
+const markStore = () => import("./lib/mark-store");
+
 function AppContent() {
   const { t } = useI18n();
   const { showToast } = useToast();
@@ -312,7 +315,7 @@ function AppContent() {
     let alive = true;
     let stop: (() => void) | undefined;
     // Not at start: the marks come with the document.
-    void import("./lib/mark-store").then(({ getMarks, subscribeMarks }) => {
+    void markStore().then(({ getMarks, subscribeMarks }) => {
       if (!alive) return;
       const look = (path: string | undefined) => {
         if (path && path === doc?.path && !getMarks(path).some((m) => m.id === litMark)) setRevealedCitation(null);

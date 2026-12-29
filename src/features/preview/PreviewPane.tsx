@@ -1086,10 +1086,7 @@ function PreviewPaneInner({
       );
     },
     [
-      doc.path,
-      doc.links,
-      doc.annotations,
-      doc.stamp,
+      doc,
       searchHit,
       liveQuery,
       citation,
@@ -1107,8 +1104,7 @@ function PreviewPaneInner({
       onAskAboutSelection,
       handleLinkJump,
       handleSearchFocusBox,
-      showToast,
-      t,
+      keepRegion,
     ],
   );
 
