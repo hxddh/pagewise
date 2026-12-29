@@ -14,7 +14,7 @@ import { answerOfStep } from "./stray-thinking";
 import { consumePendingAgentContext } from "./agent-view-context";
 import { buildRuntimeContext } from "./agent-runtime-context";
 import type { PageWiseMessageMetadata, PageWiseUIMessage } from "./message-metadata";
-import { createUsageMetadataTracker, noteNotDone, openingPages } from "./run-metadata";
+import { createUsageMetadataTracker, noteClosestPassage, noteNotDone, openingPages } from "./run-metadata";
 
 export interface PagewiseChatTransportOptions<
   CALL_OPTIONS,
@@ -236,6 +236,7 @@ export function checkCitationsOnce(
   const asked = askedAction(question);
   let actionNudged = false;
   noteNotDone(null);
+  noteClosestPassage(null);
   return async (step) => {
     for (const result of step.toolResults ?? []) for (const page of pagesOf(result)) read.add(page);
     for (const result of step.toolResults ?? []) {
@@ -279,6 +280,11 @@ export function checkCitationsOnce(
       if (abortSignal?.aborted) return;
       noteCitationMoves(moves);
       answer = applyCitationMoves(answer, moves);
+    }
+    // The lines that answer a correction are not the answer: what it was found for stands.
+    if (!citationsRepaired && !actionNudged && question) {
+      const { closestPassage } = await import("./closest-passage");
+      noteClosestPassage(closestPassage(docCache.getPages(path), question, answer));
     }
     if (!citationsRepaired && answer.includes("〔")) {
       const problems = await citationProblems(path, totalPages, answer, abortSignal).catch(() => []);

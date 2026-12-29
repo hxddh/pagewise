@@ -12,7 +12,7 @@ import {
   type VerifiedSentence,
 } from "../lib/answer-sentences";
 import { citationExportReason, shortKey, type CitationReason } from "../lib/trust-text";
-import { CitationContext } from "./CitationChip";
+import { CitationChip, CitationContext } from "./CitationChip";
 import { checkAnswer, checksEpoch, readCitation, subscribeChecks, tallyCitations, type CitationTally } from "../lib/citation-check";
 import { AnchoredMenu } from "./AnchoredMenu";
 import { ListRow } from "./ui/ListRow";
@@ -486,6 +486,11 @@ function MessageAssistantFooterInner({
               concerns
             )}
           </p>
+        )}
+        {!live && metadata?.closest && (
+          <span className="message-usage-note">
+            {t("agent.closest")} <CitationChip link={{ pages: [metadata.closest.page], quote: metadata.closest.quote }}>{metadata.closest.page}</CitationChip>
+          </span>
         )}
         {/* One row per answer (45.0): a cut answer or an ignored setting is
             said here; the model and tokens are in More. */}
