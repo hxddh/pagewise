@@ -34,6 +34,11 @@ vi.mock("../../lib/finding-store", () => ({
   isSuperseded: () => false,
   findingHandle: (id: string) => `h-${id}`,
 }));
+// The words an answer quotes are a line below the marks'.
+vi.mock("../../lib/citation-check", () => ({
+  cachedCitationCheck: () => ({ status: "located", page: 2, rects: [{ x: 100, y: 492, width: 50, height: 10 }] }),
+  checkCitation: vi.fn(),
+}));
 vi.mock("../../i18n", () => ({
   useI18n: () => ({ t: (k: string, v?: Record<string, unknown>) => (v ? `${k}:${JSON.stringify(v)}` : k) }),
 }));
@@ -82,22 +87,36 @@ function renderGutter(handlers: Partial<Parameters<typeof PageGutter>[0]> = {}) 
 afterEach(cleanup);
 
 describe("PageGutter", () => {
-  it("draws one dot per mark, finding and citing answer, in that order", () => {
+  const dots = async (container: HTMLElement) => {
+    await waitFor(() => expect(container.querySelector(".gutter-dot")).not.toBeNull());
+    return [...container.querySelectorAll<HTMLElement>(".gutter-dot")];
+  };
+
+  it("puts each dot level with the line it is about, and those of one line in one place (58.0)", async () => {
     const { container } = renderGutter();
-    const dots = [...container.querySelectorAll<HTMLElement>(".gutter-dot")];
-    expect(dots.map((d) => d.dataset.gutterKind)).toEqual([
-      "mark",
-      "mark",
-      "finding",
-      "answer",
+    // The marks' and the finding's line is at 100-110 of 792, the answer's at 290-300.
+    expect((await dots(container)).map((d) => [d.dataset.gutterKind, Math.round(parseFloat(d.style.top))])).toEqual([
+      ["mark mark finding", 105],
+      ["answer", 295],
     ]);
   });
 
-  it("fades a mark whose words this version of the file does not have (55.0)", () => {
-    const faded = (currentStamp: string) => renderGutter({ currentStamp }).container.querySelectorAll(".gutter-unplaced").length;
-    expect(faded("s")).toBe(0);
+  it("says whose they are once: the reader's ink, and the assistant's", async () => {
+    const { container } = renderGutter();
+    expect((await dots(container)).map((d) => [...d.children].map((c) => c.className))).toEqual([["gutter-dot-mark", "gutter-dot-finding"], ["gutter-dot-finding"]]);
+    marks[0]!.origin = marks[1]!.origin = "assistant";
     cleanup();
-    expect(faded("later")).toBe(2);
+    const again = await dots(renderGutter().container);
+    delete marks[0]!.origin;
+    delete marks[1]!.origin;
+    expect([...again[0]!.children].map((c) => c.className)).toEqual(["gutter-dot-finding"]);
+  });
+
+  it("fades a mark whose words this version of the file does not have (55.0)", async () => {
+    const faded = async (currentStamp: string) => (await dots(renderGutter({ currentStamp }).container))[0]!.querySelectorAll(".gutter-unplaced").length;
+    expect(await faded("s")).toBe(0);
+    cleanup();
+    expect(await faded("later")).toBe(1);
   });
 
   it("puts the strip in the page's margin without touching the page's box", () => {
@@ -110,52 +129,33 @@ describe("PageGutter", () => {
     // layout hands over is where — the page's own top, outer edge and height.
     expect(gutter.style.top).toBe("24px");
     expect(gutter.style.left).toBe("calc(50% + 306px)");
-    expect(gutter.style.maxHeight).toBe("792px");
+    expect(gutter.style.height).toBe("792px");
   });
 
-  it("shows a short note on the dot", () => {
-    const { container } = renderGutter();
-    const [m1, m2, f1, a1] = [...container.querySelectorAll<HTMLElement>(".gutter-dot")];
-    expect(m1!.title).toBe("the passage");
-    expect(m2!.title).toBe("the figure");
-    expect(f1!.title).toBe("Page 2 is filler.");
-    expect(a1!.title).toBe("quoted words");
+  it("shows the notes of a place on it", async () => {
+    const [first, second] = await dots(renderGutter().container);
+    expect(first!.title).toBe("the passage\nthe figure\nPage 2 is filler.");
+    expect(second!.title).toBe("quoted words");
   });
 
-  it("is keyboard reachable, and Enter activates it", () => {
+  it("is keyboard reachable, and opens what is in a place one after the other", async () => {
     // The dots are real buttons, so Enter and Space are the platform's own
     // activation — nothing here re-implements a keyboard.
     const onSelectMark = vi.fn();
-    const { container } = renderGutter({ onSelectMark });
-    const dot = container.querySelector<HTMLButtonElement>(".gutter-dot-mark")!;
-    expect(dot.tagName).toBe("BUTTON");
-    expect(dot.getAttribute("type")).toBe("button");
-    dot.focus();
-    expect(document.activeElement).toBe(dot);
-    fireEvent.click(dot);
-    expect(onSelectMark).toHaveBeenCalledWith(2, "m1");
-  });
-
-  it("sends each kind of dot to its own place", () => {
-    const onSelectMark = vi.fn();
     const onSelectFinding = vi.fn();
     const onRevealMessage = vi.fn();
-    const { container } = renderGutter({ onSelectMark, onSelectFinding, onRevealMessage });
-
-    fireEvent.click(container.querySelector<HTMLElement>(".gutter-dot-finding")!);
-    expect(onSelectFinding).toHaveBeenCalledWith("f1", 2);
-
-    fireEvent.click(container.querySelector<HTMLElement>(".gutter-dot-answer")!);
+    const [place, answer] = await dots(renderGutter({ onSelectMark, onSelectFinding, onRevealMessage }).container);
+    expect(place!.tagName).toBe("BUTTON");
+    expect(place!.getAttribute("type")).toBe("button");
+    for (let i = 0; i < 4; i++) fireEvent.click(place!);
+    expect(onSelectMark.mock.calls).toEqual([[2, "m1"], [2, "m2"], [2, "m1"]]);
+    expect(onSelectFinding.mock.calls).toEqual([["f1", 2]]);
+    fireEvent.click(answer!);
     expect(onRevealMessage).toHaveBeenCalledWith("a1");
   });
 
-  it("draws nothing when the page has nothing in the margin", () => {
-    const { container } = renderGutter({ citations: new Map() });
-    // The marks and findings are still there; the empty case is a page with
-    // neither, which the store mocks cannot express — so this asserts the
-    // strip is driven by the entries, not by the props alone.
-    expect(container.querySelectorAll(".gutter-dot")).toHaveLength(3);
-    expect(container.querySelector(".gutter-dot-answer")).toBeNull();
+  it("draws no dot for an answer where none cites the page", async () => {
+    expect((await dots(renderGutter({ citations: new Map() }).container)).map((d) => d.dataset.gutterKind)).toEqual(["mark mark finding"]);
   });
 
   it("keeps the cards apart, in the order of their passages, with nothing drawn between (49.0)", async () => {

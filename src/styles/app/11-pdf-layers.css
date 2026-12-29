@@ -14,8 +14,7 @@
 .pdf-link-layer,
 .pdf-mark-layer,
 .pdf-annotation-layer,
-.pdf-finding-layer,
-.pdf-finding-margin {
+.pdf-finding-layer {
   position: absolute;
   inset: 0;
   pointer-events: none;
@@ -406,25 +405,6 @@
 
 .pdf-finding-selected::after,
 .pdf-finding-hovered::after {
-  background: var(--finding);
-}
-
-.pdf-finding-tab {
-  position: absolute;
-  right: 0.35%;
-  width: 3px;
-  height: 14px;
-  border-radius: var(--radius-pill);
-  background: color-mix(in srgb, var(--finding) 55%, transparent);
-}
-
-/* Selected: the tab grows rather than gaining a halo. A drop shadow here would
-   be a fourth elevation nothing else uses, and the scale exists so that does not
-   happen — see `--shadow-sm` and what twelve hand-written shadows cost. */
-.pdf-finding-tab-selected,
-.pdf-finding-tab-hovered {
-  width: 5px;
-  height: 20px;
   background: var(--finding);
 }
 

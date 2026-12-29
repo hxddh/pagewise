@@ -768,7 +768,6 @@ describe("CSS hygiene", () => {
     const ALLOWED_ELSEWHERE = [
       /pdf-mark-selected/,
       /pdf-finding-selected/,
-      /pdf-finding-tab-selected/,
       /provider-cell\.in-use/,
       /pdf-text-layer-active/,
     ];

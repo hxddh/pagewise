@@ -65,6 +65,8 @@ export interface GutterEntry {
   unstated?: string[];
   /** Answers: the clause the state is about, which the card shows instead of the sentence's start (53.0). */
   clause?: string;
+  /** Marks: the assistant made it, so it wears its ink, not the reader's (58.0). */
+  assistant?: boolean;
   /** Answers: the markers behind the sentence, for the title and the anchor. */
   citations?: Citation[];
 }
@@ -139,6 +141,25 @@ export function columnTops(tops: ReadonlyArray<number | undefined>, pageHeight =
   return out;
 }
 
+/** A dot's button is this high, and as wide as the margin: what a pointer can hit (58.0). */
+export const DOT_SIZE = 20;
+
+/**
+ * The dots' places (58.0): each level with the line it is about, by the middle of that line, in pixels from the
+ * page's top. Lines nearer than a button is high share the first one's place, so no two buttons overlap and none is
+ * pushed away from its line. What has no line, an answer about the page as a whole, is at the page's top.
+ */
+export function dotPlaces(middles: ReadonlyArray<number | undefined>, pageHeight: number): { at: number; of: number[] }[] {
+  const places: { at: number; of: number[] }[] = [];
+  const order = middles.map((m, i) => ({ i, at: Math.min(Math.max((m ?? 0) * pageHeight, DOT_SIZE / 2), pageHeight - DOT_SIZE / 2) }));
+  for (const { i, at } of order.sort((a, b) => a.at - b.at || a.i - b.i)) {
+    const last = places[places.length - 1];
+    if (last && at - last.at < DOT_SIZE) last.of.push(i);
+    else places.push({ at, of: [i] });
+  }
+  return places;
+}
+
 /**
  * How much of a passage a column card shows before it is cut, in characters
  * (20.0).
@@ -171,6 +192,7 @@ function markEntries(path: string, page: number): GutterEntry[] {
     page,
     text: mark.note || mark.text,
     stamp: mark.stamp,
+    ...(mark.origin === "assistant" ? { assistant: true } : {}),
   }));
 }
 
@@ -193,9 +215,8 @@ function findingEntries(path: string, page: number): GutterEntry[] {
 }
 
 /**
- * The margin's dots for one page: marks first, then findings, then answers —
- * the reader's own ink, the assistant's conclusions, the conversation. Grouped
- * rather than interleaved so the three colours read as three kinds of thing.
+ * What the margin's dots for one page stand for: marks first, then findings, then answers —
+ * the reader's own ink, the assistant's conclusions, the conversation. Where each is drawn is `dotPlaces`.
  */
 export function gutterEntries(
   path: string,
@@ -212,6 +233,8 @@ export function gutterEntries(
       note: citation.quote ?? "",
       page,
       text: citation.quote ?? "",
+      // Where its words are is looked up like a card's (58.0).
+      ...(citation.quote ? { citations: [{ pages: [page], quote: citation.quote, raw: "", index: 0 }] } : {}),
     });
   }
 
