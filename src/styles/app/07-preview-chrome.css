@@ -82,6 +82,7 @@
 
 /* 200 at the least: what the tabs over the thumbnails need, and the thumbnails (`THUMB_IMAGE_WIDTH`). */
 .side-pane {
+  --pane-width: 100%;
   min-width: 200px;
   width: min(var(--sidebar-width), 100% - 560px); /* 560: what the page and its toolbar need */
   flex-shrink: 0;
