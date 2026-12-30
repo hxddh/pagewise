@@ -210,10 +210,9 @@ const rateMeant = (rate: Quantity, rates: readonly Quantity[], claimQs: readonly
   return others.length === 0 || (given(rate) && !others.some(given)) || onlyOf(rate, others, claimText, ctxText);
 };
 
-export const COMPOUND_RE = /复利|利滚利|计入本金|\bcompound/i;
 /** A cap, a least charge, days free of it, steps: what is charged is then more or less than amount times rate times time. */
 const QUALIFIED_RE = new RegExp(
-  `${COMPOUND_RE.source}|超过|超出|[高低多少]于|为限|[上下]限|封顶|最[高低多少]|至[多少]|宽限|免[息收除]|减半|阶梯|分段|孰[高低]|较[高低]者|第\\s*[\\d一二三四五六七八九十]+\\s*个?[日天月]` +
+  "复利|利滚利|计入本金|\\bcompound|超过|超出|[高低多少]于|为限|[上下]限|封顶|最[高低多少]|至[多少]|宽限|免[息收除]|减半|阶梯|分段|孰[高低]|较[高低]者|第\\s*[\\d一二三四五六七八九十]+\\s*个?[日天月]" +
     "|\\b(?:cap(?:s|ped)?|ceiling|floor|maximum|minimum|at\\s+(?:least|most)|up\\s+to|exceed\\w*|excess|(?:no|not)\\s+(?:more|less|greater|fewer)|limited\\s+to|limit|grace|waive[ds]?|interest[- ]free|free\\s+of|thereafter|tier\\w*|(?:greater|lesser|higher|lower)\\s+of|whichever|(?:after|for)\\s+the\\s+first|from\\s+the\\s+\\w+\\s+day)\\b",
   "i",
 );
@@ -223,6 +222,12 @@ const yearsDays = (text: string) =>
   [...text.matchAll(/(?:年|\byear\b)[^。.;；]{0,16}?(?:36[056]|252)|(?:36[056]|252)(?!\d)[^。.;；]{0,24}?(?:年|\byears?\b|\bbasis\b|基[数准])|(?:act(?:ual)?|\b30|实际[^\d/]{0,6})\s*\/\s*(?:36[056])/gi)].flatMap((m) => (m[0].match(/36[056]|252/g) ?? []).map(Number));
 
 const WORKING_DAYS_RE = /工作日|交易日|\b(?:business|working|trading)\s+days?\b/i;
+
+/** Whether the passage's rate is all there is to the charge, for every day alike: what every sum with it rests on. */
+export const plainRate = (rate: Quantity, ctxText: string) => {
+  const said = around(ctxText, rate);
+  return !QUALIFIED_RE.test(said) && !WORKING_DAYS_RE.test(said);
+};
 
 /** A rate for a day or a month as what it is for a year, where the claim says that is what it gives (58.0). */
 export function annualised(q: Quantity, claimQs: readonly Quantity[], claimText: string, ctx: readonly Quantity[], ctxText: string): "stated" | "open" | null {
@@ -235,7 +240,7 @@ export function annualised(q: Quantity, claimQs: readonly Quantity[], claimText:
     const days = [ctxText, claimText].map(yearsDays).find((said) => said.length > 0);
     return (times && times.length > 1 && days ? days : times)?.some((n) => rounds(c.value * n, q)) ?? false;
   });
-  return found.length === 0 ? null : found.some((c) => !COMPOUND_RE.test(around(ctxText, c)) && rateMeant(c, rates, claimQs, claimText, ctxText)) ? "stated" : "open";
+  return found.length === 0 ? null : found.some((c) => plainRate(c, ctxText) && rateMeant(c, rates, claimQs, claimText, ctxText)) ? "stated" : "open";
 }
 
 /** How long a rate's period is, in the seconds or the months a duration is counted in. */
@@ -314,7 +319,7 @@ export function ownExample(q: Quantity, claimQs: readonly Quantity[], claimText:
         if (!holds || ![base, result, used].some((n) => n?.start === q.start)) return false;
         const invented = supposed(base, claimText) ? [] : [base, used].filter((input) => input !== undefined && !told(input)) as Quantity[];
         // Two examples in one claim: which length goes with which sum is not told here.
-        if (own.length > 3 || WORKING_DAYS_RE.test(claimText + around(ctxText, rate)) || QUALIFIED_RE.test(around(ctxText, rate)) || !rateMeant(rate, rates, claimQs, claimText, ctxText)) return ((open = true), false);
+        if (own.length > 3 || WORKING_DAYS_RE.test(claimText) || !plainRate(rate, ctxText) || !rateMeant(rate, rates, claimQs, claimText, ctxText)) return ((open = true), false);
         const free = !invented.some(others);
         // Another length in the passage ("due in 30 days") denies none; another principal does.
         open ||= invented.length > 0 && (told(base) || !others(base));

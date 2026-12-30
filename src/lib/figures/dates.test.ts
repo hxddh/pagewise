@@ -156,6 +156,9 @@ describe("worked out one way only (58.0)", () => {
     const zh = "例如逾期 100 万元，10 天的违约金是 3,000 元。";
     for (const more of ["，累计不超过1,000元。", "。违约金以1,000元为限。", "，宽限期为五日。", "，自逾期第六日起计算。"]) open(zh, `每逾期一日按逾期金额的万分之三支付违约金${more}`);
     open("Interest of 1% per month is 12% a year.", "Interest is charged at 1% per month, compounded monthly.");
+    open("The annual interest rate is 10.95%.", "Interest is 0.03% per day on business days only.");
+    open("The annual interest rate is 36.5%.", "Interest is 0.1% per day, but shall not exceed 24% a year.");
+    open("年利率为 36%。", "月利率为3%，但年利率最高不超过24%。");
     open("Payment is due by 1 July 2025.", "Payment is due within 30 days of 1 June 2025 or on completion of the works, whichever is earlier.");
   });
 
