@@ -160,6 +160,30 @@ describe("asked for and not done (58.0)", () => {
     expect(wantedActions("解释这一条", ["请标出违约金"])).toEqual({ wanted: ["mark"], pressing: "mark" });
   });
 
+  it("what was done before it was asked for again is not that", async () => {
+    openRunSteering({ steer: async () => ({ type: "delivered" }) } as unknown as Parameters<typeof openRunSteering>[0]);
+    const marked = { toolCalls: [{}], toolResults: [{ toolName: "show", output: { marked: 1 } }] };
+    const queue = vi.fn();
+    const pressed = () => queue.mock.calls.filter(([note]) => /nothing was marked/.test(String(note))).length;
+    const hook = checkCitationsOnce({ queue }, "/d.pdf", undefined, "Highlight the payment clause");
+    await hook(marked);
+    expect(notDone()).toBeUndefined();
+    steerRun("Mark the warranty too.");
+    await Promise.resolve();
+    await Promise.resolve();
+    await hook({ text: said });
+    expect([pressed(), notDone()]).toEqual([1, "mark"]);
+    await hook(marked);
+    await hook({ text: `${said} Both are marked.` });
+    expect([pressed(), notDone()]).toEqual([1, undefined]);
+    // Asked for something else, what was done stays done.
+    steerRun("In plain words, please.");
+    await Promise.resolve();
+    await Promise.resolve();
+    await hook({ text: `${said} Plainly.` });
+    expect([pressed(), notDone()]).toEqual([1, undefined]);
+  });
+
   it("has nothing done that was only said, not asked for, and tells the reader", async () => {
     const queue = vi.fn();
     await checkCitationsOnce({ queue }, "/d.pdf", undefined, "付款期限是多久？")({ text: '买方在三十日内付款〔p2 "within thirty days"〕。我已将该条款标出。' });

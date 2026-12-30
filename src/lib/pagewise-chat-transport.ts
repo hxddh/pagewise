@@ -6,7 +6,7 @@ const CORRECTION_STEPS = 3;
 import type { Agent, ChatTransport, UIMessageChunk } from "ai";
 import { prepareHistoryForModel } from "./history-window";
 import { applyCitationMoves } from "./answer-markdown";
-import { ACTION_CHECK_ID, claimedAction, doneBy, notDoneMessage, wantedActions, type AskedAction } from "./asked-action";
+import { ACTION_CHECK_ID, askedAction, claimedAction, doneBy, notDoneMessage, wantedActions, type AskedAction } from "./asked-action";
 import { hasNotInDocumentMark } from "./citations";
 import { noteCitationMoves, takeCitationMoves } from "./citation-fixes";
 import { setAgentRunAbortSignal, clearAgentRunAbortSignal, isTimeoutReason, noteRunTimedOut, consumeRunTimedOut } from "./agent-abort";
@@ -234,17 +234,28 @@ export function checkCitationsOnce(
   const searched: string[] = [];
   const done = new Set<AskedAction>();
   let actionNudged = false;
+  /** How much of what the reader said since has been counted. */
+  let heardOf = 0;
   /** An answer that cites a page found something to mark or record, whatever else it says is not there. */
   let citedPage = false;
   noteNotDone(null);
   noteClosestPassage(null);
   return async (step) => {
     for (const result of step.toolResults ?? []) for (const page of pagesOf(result)) read.add(page);
+    // "Mark the warranty too": what was marked before it was asked for is not that.
+    const heard = heardSteers();
+    for (const words of heard.slice(heardOf)) {
+      const again = askedAction(words);
+      if (!again) continue;
+      done.delete(again);
+      actionNudged = false;
+    }
+    heardOf = heard.length;
     for (const result of step.toolResults ?? []) {
       const action = doneBy(result);
       if (action) done.add(action);
     }
-    const { wanted: asks, pressing } = wantedActions(question, heardSteers());
+    const { wanted: asks, pressing } = wantedActions(question, heard);
     const asked = [pressing, ...asks].find((action) => action && !done.has(action)) ?? asks.at(-1) ?? null;
     noteNotDone(asked && !done.has(asked) ? asked : null);
     for (const call of step.toolCalls ?? []) searched.push(...queriesOf(call));

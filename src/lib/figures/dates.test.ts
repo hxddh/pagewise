@@ -162,6 +162,24 @@ describe("worked out one way only (58.0)", () => {
     open("Payment is due by 1 July 2025.", "Payment is due within 30 days of 1 June 2025 or on completion of the works, whichever is earlier.");
   });
 
+  it("the earliest day is not the latest", () => {
+    const least = "Payment is due no earlier than 30 days after 1 January 2025.";
+    open("Payment is due by 31 January 2025.", least);
+    open("Payment is due on 31 January 2025.", least);
+    open("30 days after 1 January 2025 is 31 January 2025, so payment is due by 31 January 2025.", least);
+    expect(settled("Payment is due no earlier than 31 January 2025.", least)).toBe(true);
+    open("Delivery is on 31 January 2025.", "Delivery is at least 30 days after 1 January 2025.");
+    expect(settled("Payment is due by 31 January 2025.", "Payment is due within 30 days of 1 January 2025.")).toBe(true);
+    open("Payment is due no earlier than 31 January 2025.", "Payment is due within 30 days of 1 January 2025.");
+    open("Work ends on 31 January 2025.", "Work takes about 30 days from 1 January 2025.");
+    // Counted back, the least notice is the last day for it.
+    expect(settled("Notice has to be given by 2 May 2025.", "Notice is given at least 30 days before 1 June 2025.")).toBe(true);
+    expect(settled("最迟应于2025年5月2日前通知。", "应在2025年6月1日前至少提前30日通知。")).toBe(true);
+    const zh = "交货不得早于2025年1月1日后30日。";
+    open("最迟应在2025年1月31日前交货。", zh);
+    expect(settled("最早可在2025年1月31日交货。", zh)).toBe(true);
+  });
+
   it("a year is as long as it is said to be", () => {
     for (const [basis, right, wrongly] of [["calculated using a 365-day year", "10.95%", "10.8%"], ["on the basis of a year of 360 days", "10.8%", "10.95%"], ["Actual/360", "10.8%", "10.95%"]] as const) {
       const passage = `Interest is 0.03% per day, ${basis}.`;

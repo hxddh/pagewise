@@ -139,6 +139,29 @@ function onlyOf(it: Quantity, others: readonly Quantity[], claimText: string, te
   });
 }
 
+/** Which side of a length or a date is meant: [1] no sooner, [2] no later, [3] thereabouts. */
+const SIDE_RE =
+  /(\b(?:(?:no|not)\s+(?:less|fewer|earlier|sooner)\s+than|not\s+(?:before|until)|at\s+(?:least|the\s+earliest)|(?:a\s+)?minimum|earliest|more\s+than|longer\s+than|or\s+(?:more|longer|later)|on\s+or\s+after|from|after|since|starting|onwards?)\b|至少|最少|最早|不(?:得|应|能|可)?(?:少于|低于|早于)|超过|以上|起|方可|才[能可]|[之以]?后)|(\b(?:(?:no|not)\s+(?:later|more|longer)\s+than|at\s+(?:most|the\s+latest)|(?:a\s+)?maximum|latest|up\s+to|within|or\s+(?:less|earlier|before)|by|before|until|till|to|due|ends?|expires?|deadline)\b|最[迟晚多]|至多|不(?:得|应|能|可)?(?:超过|多于|迟于|晚于)|[之以]?[内前]|截[止至]|到期|届满|[至到])|(\b(?:about|approximately|around|roughly)\b|约|左右)/gi;
+type Side = "early" | "late" | "about" | null;
+const sideIn = (m: RegExpMatchArray | undefined): Side => (!m ? null : m[1] ? "early" : m[2] ? "late" : "about");
+
+/** Whether a length is the least, the most or about what is allowed. Of days counted back, the least is the latest date. */
+function sideOfLength(length: Quantity, text: string): Side {
+  const before = [...text.slice(0, length.start).split(CLAUSE_END_RE).at(-1)!.matchAll(SIDE_RE)].filter((m) => !/^(?:from|after|since|starting|by|before|until|till|to|due|ends?|expires?|[之以]?[后前]|起|[至到]|到期|届满|deadline)$/i.test(m[0]));
+  const after = /^\s*(?:个?(?:日|天|周|月|年))?\s*(?:以上|(?:之?后)?(?:方可|才[能可])|以内|之内|内|左右|or\s+(?:more|longer|less)\b|at\s+the\s+(?:earliest|latest)\b)/i.exec(text.slice(length.end))?.[0];
+  const side = sideIn(before.at(-1)) ?? sideIn(after ? [...after.matchAll(SIDE_RE)].at(-1) : undefined);
+  return !countsBack(length, text) || side === "about" ? side : side === "early" ? "late" : side === "late" ? "early" : null;
+}
+
+/** Whether the claim puts its date on the side the passage does: "by 31 January" is not "no earlier than". */
+function sameSide(length: Quantity, ctxText: string, claimText: string, start: number, end: number): boolean {
+  const passage = sideOfLength(length, ctxText);
+  if (!passage) return true;
+  const after = /^\s*(?:日|号)?\s*(?:或)?(?:[之以]?[前后内]|起|方可|才|左右|onwards?\b|or\s+(?:later|earlier|before)\b|at\s+the\s+(?:earliest|latest)\b)/i.exec(claimText.slice(end))?.[0];
+  const claim = sideIn(after ? [...after.matchAll(SIDE_RE)].at(-1) : undefined) ?? sideIn([...claimText.slice(0, start).split(CLAUSE_END_RE).at(-1)!.matchAll(SIDE_RE)].at(-1));
+  return passage === "late" ? claim !== "early" : claim === passage;
+}
+
 /**
  * Whether the date, year or length `q` of the claim is what the passage's own dates and lengths come to: "stated" from
  * the start the passage gives, "open" from one it does not say is the start.
@@ -170,7 +193,7 @@ export function dateWorksOut(q: Quantity, claimText: string, claimQs: readonly Q
   const same = (a: Day, b: Day) => a.d !== undefined && a.y === b.y && a.m === b.m && a.d === b.d;
   const own = saidDays.filter((a) => a.start !== said?.start && days.some((b) => same(a, b)));
   const lengths = claimQs.filter(isLength);
-  if (said && lengths.some((length) => !WORKING_RE.test(claimText.slice(length.start!)) && !WORKING_RE.test(claimText.slice(length.end)) && own.some((from) => reached(from, length, countsBack(length, claimText)).some((to) => same(to, said))))) return lengths.length === 1 && new Set(own.map(utc)).size === 1 ? "stated" : "open";
+  if (said && lengths.some((length) => !WORKING_RE.test(claimText.slice(length.start!)) && !WORKING_RE.test(claimText.slice(length.end)) && own.some((from) => reached(from, length, countsBack(length, claimText)).some((to) => same(to, said))))) return lengths.length === 1 && ctx.filter((c) => isLength(c) && c.dimension === lengths[0]!.dimension && c.base === lengths[0]!.base).every((c) => sameSide(c, ctxText, claimText, said.start, said.end)) && new Set(own.map(utc)).size === 1 ? "stated" : "open";
   const counted = ctx.filter(isLength).filter((length) => !WORKING_RE.test(ctxText.slice(length.start! + /^[\d.,\s]*/.exec(length.text)![0].length)) && !WORKING_RE.test(ctxText.slice(length.end)));
   const hits = (from: Day, length: Quantity) =>
     reached(from, length, countsBack(length, ctxText)).filter((to) => to.y === (said?.y ?? q.value) && (!said || (to.m === said.m && (said.d === undefined || to.d === undefined || to.d === said.d))));
@@ -179,7 +202,7 @@ export function dateWorksOut(q: Quantity, claimText: string, claimQs: readonly Q
   const others = reading.filter((r) => r.starts.every((s) => s.to.length === 0)).map((r) => r.length);
   const found = reading.flatMap(({ length, starts }) =>
     // From a month alone no day of a month follows.
-    starts.filter((s) => s.to.length > 0).map((s) => s.sure && !WHICHEVER_RE.test(around(ctxText, length)) && (said?.d === undefined || s.to.some((to) => to.d !== undefined)) && onlyOf(length, others, claimText, ctxText)),
+    starts.filter((s) => s.to.length > 0).map((s) => s.sure && sameSide(length, ctxText, claimText, said?.start ?? q.start!, said?.end ?? q.end!) && !WHICHEVER_RE.test(around(ctxText, length)) && (said?.d === undefined || s.to.some((to) => to.d !== undefined)) && onlyOf(length, others, claimText, ctxText)),
   );
   return found.length === 0 ? null : found.some(Boolean) ? "stated" : "open";
 }
