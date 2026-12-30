@@ -15,6 +15,7 @@ import { compressPageRanges } from "./page-ranges";
 import { loadPageRuns as pageRuns } from "./finding-anchor-cache";
 import { cachedOcrPage } from "./ocr/ocr-service";
 import { escapeTagLookalikes } from "./prompt-fence";
+import { readingSection } from "./reading-section";
 
 export interface AgentMessageContext {
   path: string;
@@ -24,6 +25,8 @@ export interface AgentMessageContext {
   userText: string;
   /** Run-scoped reader selection captured once when this question was submitted (30.0). */
   selection?: ActiveReaderSelection | null;
+  /** The heading the reader is under, as the header shows it: "this section" is that one (58.0). */
+  section?: string;
 }
 
 /**
@@ -42,6 +45,8 @@ export function beginAgentMessage(ctx: AgentMessageContext): void {
   } else {
     setRunReaderSelection(ctx.selection);
   }
+  const heading = readingSection(ctx.path);
+  if (heading && heading.page <= ctx.viewingPage) ctx.section ??= heading.title;
   pendingQueue.push(ctx);
   if (pendingQueue.length > MAX_PENDING) pendingQueue.shift();
   lastMessageContext = ctx;
@@ -171,12 +176,13 @@ export function buildViewContextInstructions(
   const name = sanitizeForPrompt(ctx.docName);
   // The file's name, not its path (39.0): a path carries the reader's account name, and the tools never need it.
   const base = `\n\nActive document: "${name}" (${ctx.totalPages} pages).`;
+  const at = ctx.section ? ` in the section "${sanitizeForPrompt(ctx.section, 80)}"` : "";
   let out =
     ctx.viewingPage <= 0
       ? base
       : opts.viewingPageAttached
-        ? `${base} The user is viewing page ${ctx.viewingPage} (text attached below); search or read other pages when the question needs them.`
-        : `${base} The user is viewing page ${ctx.viewingPage}; read that page first for "this page"/"本页"/"当前页" requests or when the question likely refers to what they are looking at — otherwise search or read whichever pages answer the question.`;
+        ? `${base} The user is viewing page ${ctx.viewingPage}${at} (text attached below); search or read other pages when the question needs them.`
+        : `${base} The user is viewing page ${ctx.viewingPage}${at}; read that page first for "this page"/"本页"/"当前页" requests or when the question likely refers to what they are looking at — otherwise search or read whichever pages answer the question.`;
 
   // Prevent off-screen lingering DOM selections from earlier pages from polluting
   // questions on `ctx.viewingPage`, while consuming one-shot "Ask about this" draft

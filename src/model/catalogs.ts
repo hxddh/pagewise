@@ -34,11 +34,6 @@ export function loadCatalogs(): Promise<void> {
   return loading;
 }
 
-/** Whether the catalogs are loaded. */
-export function catalogsLoaded(): boolean {
-  return catalogs !== null;
-}
-
 /** The OpenAI catalog's entry for `model`, or undefined (unknown, or not loaded yet). */
 export function openaiCatalogEntry(model: string): CatalogEntry {
   return catalogs?.openai(model);

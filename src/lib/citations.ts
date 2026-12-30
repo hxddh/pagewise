@@ -116,6 +116,9 @@ function parsePageSpec(spec: string): number[] | null {
   return seen.size > 0 ? [...seen].sort((x, y) => x - y) : null;
 }
 
+/** The clause named after the page (58.0): `〔p3 6.2〕`, `〔p5 第10.1条 "…"〕` is page 3, page 5. */
+const CLAUSE_RE = /^(?:§\s*|第\s*)?\d{1,3}(?:\.\d{1,3})+(?:\s*[-–—~]\s*\d{1,3}(?:\.\d{1,3})+)?\s*[条款]?\s*/;
+
 /** Parse the inside of one marker, or null when it is not a citation. */
 export function parseCitation(inner: string): Omit<Citation, "raw" | "index"> | null {
   const text = inner.trim();
@@ -126,7 +129,7 @@ export function parseCitation(inner: string): Omit<Citation, "raw" | "index"> | 
   const list = parsePageSpec(spec);
   if (!list) return null;
 
-  const rest = text.slice(pages[0].length).trim().replace(/^[:：,，]\s*/, "");
+  const rest = text.slice(pages[0].length).trim().replace(/^[:：,，]\s*/, "").replace(CLAUSE_RE, "").replace(/^[:：,，]\s*/, "");
   let quote: string | null = null;
   if (rest) {
     const q = QUOTE_RE.exec(rest);

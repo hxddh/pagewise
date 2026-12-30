@@ -59,3 +59,25 @@ describe("what an answer marked", () => {
     expect(view({ marked: 1, markIds: [m!.id] }, true).container.textContent).not.toContain("nativeMenu.undo");
   });
 });
+
+describe("the steps and the answer (58.0)", () => {
+  const steps = { type: "tool-search", toolCallId: "1", state: "output-available", input: { query: "a" }, output: { hits: [] } };
+  const shown = (parts: object[], live: boolean) =>
+    render(
+      <MessageContent message={{ id: "m", role: "assistant", parts } as never} live={live} provenanceInFooter={!live} />,
+    ).container.querySelector(".message-parts")!;
+
+  it("gives the steps' place to the answer's first words, so that nothing goes from over it when it ends", () => {
+    expect(shown([steps], true).querySelector(".tool-fold")).not.toBeNull();
+    cleanup();
+    const running = shown([steps, { type: "text", text: "The time fell." }], true);
+    expect(running.querySelector(".tool-fold, .tool-chip")).toBeNull();
+    const first = running.firstElementChild!.textContent;
+    cleanup();
+    expect(shown([steps, { type: "text", text: "The time fell." }], false).firstElementChild!.textContent).toBe(first);
+  });
+
+  it("shows a step taken after words were written, while it runs", () => {
+    expect(shown([{ type: "text", text: "Let me look." }, steps], true).lastElementChild!.className).toContain("tool-fold");
+  });
+});

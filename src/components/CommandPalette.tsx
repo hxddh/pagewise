@@ -137,9 +137,12 @@ export function CommandPalette({ open, commands, onClose }: CommandPaletteProps)
         ) : (
           sections.map(({ section, items }) => (
             <div key={section} className="palette-section">
-              <p className="section-label palette-section-label">
-                {section === "Recent" ? t("commands.recent") : sectionLabel(section as never, t)}
-              </p>
+              {/* A heading over one row says less than the row does (58.0). */}
+              {items.length > 1 && (
+                <p className="section-label palette-section-label">
+                  {section === "Recent" ? t("commands.recent") : sectionLabel(section as never, t)}
+                </p>
+              )}
               {items.map(
                 (cmd) => {
                   const idx = listItems.indexOf(cmd);

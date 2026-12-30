@@ -23,6 +23,7 @@ import { readFigureText } from "../lib/ocr/figure-text";
 import { OCR_TRUSTED_CONFIDENCE } from "../lib/ocr/ocr-result";
 import { cachedOcrPage, cancelQueuedOcr, ocrEnabled, ocrPage, ocrQueueState, subscribeOcrQueue } from "../lib/ocr/ocr-service";
 import type { LoadedDocument } from "../lib/types";
+import { readViewerPage, viewerTextReading } from "../lib/viewer-text";
 
 /**
  * Where a vision call's tokens are booked.
@@ -453,6 +454,13 @@ async function indexPage(
 
   clearIndexFailure(path, page);
 
+  // Words the extractor could not read and pdf.js can: nothing to recognise (58.0).
+  if (!usable && (await readViewerPage(path, page)) && current()) {
+    noteStoppedPageRead(path);
+    emitPageIndex({ path, page, status: "done", source: "extract" });
+    return;
+  }
+
   // Local OCR first. What it reads stays as the page's text even if vision is
   // tried after: a vision failure then leaves the page readable.
   let recognised = usable;
@@ -768,6 +776,16 @@ export function scheduleIndex(
     startPage?: number;
   },
 ): void {
+  // Pages pdf.js is still reading are not pages without text (58.0): what is left after it is swept.
+  const reading = viewerTextReading(doc.path);
+  if (reading) {
+    queues.get(doc.path)?.abort.abort();
+    void reading.then(() => {
+      const now = docCache.get(doc.path);
+      if (now && now.stamp === doc.stamp) scheduleIndex(now, options);
+    });
+    return;
+  }
   queues.get(doc.path)?.abort.abort();
   const generation = nextGeneration(doc.path);
   const controller = new AbortController();

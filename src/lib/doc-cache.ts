@@ -1,14 +1,11 @@
-import { hiddenIn, mergePageTextsOnReload, pickBetterPageText } from "./page-text-merge";
+import { FIGURE_TEXT_HEADING, hiddenIn, mergePageTextsOnReload, pickBetterPageText } from "./page-text-merge";
 import type { LoadedDocument, PageText, PageTextSource } from "./types";
-import { FIGURE_TEXT_HEADING, searchDocumentPages } from "./document-search";
 import { clearDocumentIndexState } from "./index-events";
 import { flushIndexStore } from "./index-store";
 
 type DocCacheListener = (path: string) => void;
 
 const MAX_CACHED_DOCS = 1;
-/** Heads the text read inside a page's figures, after the page's own text (v31 A4). */
-export { FIGURE_TEXT_HEADING };
 const PIPE_SEP_RE = /^\s*\|?(?:\s*:?-{3,}:?\s*\|)+\s*(?::?-{3,}:?\s*\|?)?\s*$/;
 
 /** True when `text` contains a Markdown pipe table (header row + `| --- |` separator). */
@@ -93,25 +90,30 @@ class DocCache {
     text: string,
     source: PageTextSource = "native",
   ): void {
+    this.upsertPageTexts(path, [{ page, text }], source);
+  }
+
+  /** The same for many pages at once: one new array and one notice for all of them (58.0). */
+  upsertPageTexts(
+    path: string,
+    texts: ReadonlyArray<{ page: number; text: string }>,
+    source: PageTextSource = "native",
+  ): void {
     const doc = this.docs.get(path);
     if (!doc) return;
 
-    const prev = doc.pages.find((p) => p.page === page);
-    const merged = pickBetterPageText(prev?.text ?? "", text, prev?.source, source);
-    // Provenance follows the text that won, so a later merge still knows which
-    // side cost money.
-    const mergedSource = prev && merged === prev.text ? prev.source : source;
-    const exists = prev !== undefined;
-    const next: PageText = { page, text: merged, source: mergedSource, ...hiddenIn(mergedSource, prev) };
-    const nextPages: PageText[] = exists
-      ? doc.pages.map((p) => (p.page === page ? next : p))
-      : [...doc.pages, next];
-    nextPages.sort((a, b) => a.page - b.page);
-
-    const drop =
-      prev && hasMarkdownTable(prev.text) && !hasMarkdownTable(merged)
-        ? new Set([page])
-        : undefined;
+    const byPage = new Map(doc.pages.map((p) => [p.page, p]));
+    const drop = new Set<number>();
+    for (const { page, text } of texts) {
+      const prev = byPage.get(page);
+      const merged = pickBetterPageText(prev?.text ?? "", text, prev?.source, source);
+      // Provenance follows the text that won, so a later merge still knows which
+      // side cost money.
+      const mergedSource = prev && merged === prev.text ? prev.source : source;
+      byPage.set(page, { page, text: merged, source: mergedSource, ...hiddenIn(mergedSource, prev) });
+      if (prev && hasMarkdownTable(prev.text) && !hasMarkdownTable(merged)) drop.add(page);
+    }
+    const nextPages = [...byPage.values()].sort((a, b) => a.page - b.page);
     const tablePages = mergeTablePages(doc.tablePages, nextPages, drop);
     const nextDoc: LoadedDocument = {
       ...doc,
@@ -200,14 +202,6 @@ class DocCache {
 
   list(): LoadedDocument[] {
     return [...this.docs.values()];
-  }
-
-  search(path: string, query: string): Array<{ page: number; snippet: string }> {
-    const pages = this.getPages(path);
-    return searchDocumentPages(pages, query, 30).map((h) => ({
-      page: h.page,
-      snippet: h.snippet,
-    }));
   }
 
   /** Subscribe to cache mutations (set/upsert/remove). Returns an unsubscribe fn. */

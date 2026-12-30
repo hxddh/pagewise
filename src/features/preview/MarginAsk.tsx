@@ -1,16 +1,21 @@
-import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
+import { MarginNotes } from "../../components/AnswerNotes";
+import type { PageWiseMessageMetadata } from "../../lib/message-metadata";
+import { observeSettled } from "../../lib/pane-slide";
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import type { UIMessage } from "ai";
-import { ArrowUp, X } from "lucide-react";
+import { ArrowUp, MessageCircle, X } from "lucide-react";
 import { keepAnswer, keepPagesFor } from "../../lib/keep-answer";
 import { keptFromMessage, subscribeFindings } from "../../lib/finding-store";
 import { useI18n } from "../../i18n";
-import { hideWhileReadingOn } from "./hide-while-reading";
+import { besidePage, type BesidePage } from "./beside-page";
 import { isImeComposing } from "../../lib/ime";
 import { Markdown, PageRefContext } from "../../components/Markdown";
 import { Button } from "../../components/ui/Button";
+import { ListRow } from "../../components/ui/ListRow";
 import { TextArea } from "../../components/ui/Field";
 import { QuoteChip } from "../../components/QuoteChip";
 import { splitQuote, withQuote } from "../../lib/quoted-draft";
+import { subscribeWaitingSteer, waitingSteer } from "../../lib/agent-steering";
 import { requestOpenDocSearch } from "../../lib/events";
 import { CitationContext, type CitationEnv } from "../../components/CitationChip";
 import { focusReader } from "../../lib/preview-actions";
@@ -26,16 +31,21 @@ export interface MarginAskState {
   failedQuestion?: string | null;
   onRetry?: () => void;
   /** The latest answer, as the model wrote it (markdown, citation markers and all). */
-  reply?: { messageId: string; text: string; parts?: UIMessage["parts"]; live?: boolean } | null;
+  reply?: { messageId: string; text: string; parts?: UIMessage["parts"]; metadata?: PageWiseMessageMetadata; live?: boolean } | null;
   onDismissReply?: () => void;
   focusNonce: number;
   onDraftChange: (value: string) => void;
   onSubmit: (text: string) => void;
   onStop: () => void;
   onRevealCitation: CitationEnv["onReveal"];
-  /** An empty conversation's prompt: this page's first suggested question (P4). */
-  placeholder?: string;
+  /** What the answer, or the run at work on one, was asked (58.0). */
+  question?: string | null;
+  /** An empty conversation's suggestions, as in the panel: under the reader's hand once the box is open (58.0). */
+  suggestions?: readonly string[];
 }
+
+/** As far as the bar alone reaches into the canvas, at rest or open: the document's end does not move as it opens. */
+const BAR_REACH = 68;
 
 interface MarginAskProps {
   ask: MarginAskState;
@@ -44,17 +54,23 @@ interface MarginAskProps {
   onJump: (page: number) => void;
   onOpenAiSettings?: () => void;
   onRevealMessage?: (messageId: string) => void;
-  /** A page or a pair fills the view. */
-  wholePages?: boolean;
+  /** The answer has taken the margin beside the page, and its notes give way to dots. */
+  onTakesMargin?: (takes: boolean) => void;
 }
 
-export function MarginAsk({ ask, path, totalPages, onJump, onOpenAiSettings, onRevealMessage, wholePages = false }: MarginAskProps) {
+/** The last request for the keys that was met: the box comes back with the panel closed, and must not open for an old one. */
+let focused = 0;
+
+export function MarginAsk({ ask, path, totalPages, onJump, onOpenAiSettings, onRevealMessage, onTakesMargin }: MarginAskProps) {
   const { t } = useI18n();
   const inputRef = useRef<HTMLTextAreaElement | null>(null);
   const keepingRef = useRef(false);
   const [keeping, setKeeping] = useState(false);
   const { reply, onRevealCitation, onDraftChange } = ask;
   const { quote, rest } = splitQuote(ask.draft);
+  // Said to the run and not taken yet (58.0): the box is empty again, and nothing said that it was heard.
+  const said = useSyncExternalStore(subscribeWaitingSteer, waitingSteer);
+  const saidNow = ask.busy && said.length > 0 ? `${t("agent.steerSaid")} ${said.map((text) => splitQuote(text).rest).join(" ")}` : "";
   // The margin's answer is kept the way the panel keeps one (v32), and whether it is kept is read
   // from the record (v34) — a Keep in the panel, or a delete in the Record, shows here at once.
   const replyId = reply?.messageId ?? null;
@@ -79,92 +95,137 @@ export function MarginAsk({ ask, path, totalPages, onJump, onOpenAiSettings, onR
     const el = inputRef.current;
     if (!el) return;
     el.style.height = "auto";
+    if (!rest) return; // one line: at rest the box is too narrow to measure
     el.style.height = `${Math.min(el.scrollHeight, 3 * (parseFloat(getComputedStyle(el).lineHeight) || 20) + 8)}px`;
-  }, [ask.draft]);
+  }, [rest]);
 
   useEffect(() => {
-    if (ask.focusNonce === 0) return;
-    const id = requestAnimationFrame(() => inputRef.current?.focus());
+    if (ask.focusNonce === 0 || ask.focusNonce === focused) return;
+    const id = requestAnimationFrame(() => {
+      focused = ask.focusNonce;
+      inputRef.current?.focus();
+    });
     return () => cancelAnimationFrame(id);
   }, [ask.focusNonce]);
 
-  // The page gives way rather than sitting under the card (45.0): the stack's
-  // reach into the canvas becomes room after the last page.
+  const card = !!reply || !!ask.errorMessage || (ask.busy && !!ask.question);
+  // Beside the page wherever there is room for it (58.0), or can be once the page moves over; over its corner otherwise.
   const stackRef = useRef<HTMLDivElement | null>(null);
+  const [room, setRoom] = useState<BesidePage>({ tight: false, natural: null, beside: null });
+  useLayoutEffect(() => {
+    const scroller = stackRef.current?.closest(".preview-canvas-wrap")?.querySelector<HTMLElement>(".pdf-scroller");
+    const column = scroller?.querySelector<HTMLElement>(".pdf-scroller-column");
+    if (!scroller || !column) return;
+    const measure = () => {
+      // Read now, not when React asks: a sliding pane has its final width only here.
+      const now = besidePage(scroller.clientWidth, parseFloat(column.style.minWidth) || 0);
+      setRoom((was) => (JSON.stringify(now) === JSON.stringify(was) ? was : now));
+    };
+    measure();
+    if (typeof ResizeObserver === "undefined") return;
+    const stops = [scroller, column].map((node) => observeSettled(node, measure)); // the column's height is the zoom's
+    return () => stops.forEach((stop) => stop());
+  }, [path]);
+  const beside = card ? room.beside : null;
+  const takesMargin = !!beside && !beside.notes;
+  useEffect(() => {
+    onTakesMargin?.(takesMargin);
+    return () => onTakesMargin?.(false);
+  }, [takesMargin, onTakesMargin]);
+
+  // The page moves over for the answer, and otherwise gives way under it (45.0): the
+  // stack's reach into the canvas becomes room after the last page.
+  const shift = beside?.shift ?? 0;
   useEffect(() => {
     const stack = stackRef.current;
     const wrap = stack?.closest<HTMLElement>(".preview-canvas-wrap");
     if (!stack || !wrap) return;
     const publish = () => {
-      // The room is the full bar's, or the end of the document would move as the bar does.
-      if (stack.dataset.away) return;
-      const reach = Math.max(0, Math.round(wrap.getBoundingClientRect().bottom - stack.getBoundingClientRect().top));
-      wrap.style.setProperty("--margin-ask-clearance", `${reach}px`);
+      const reach = beside || !card ? BAR_REACH : wrap.getBoundingClientRect().bottom - stack.getBoundingClientRect().top;
+      wrap.style.setProperty("--margin-ask-clearance", `${Math.max(0, Math.round(reach))}px`);
     };
     publish();
-    if (typeof ResizeObserver === "undefined") return () => wrap.style.removeProperty("--margin-ask-clearance");
-    const ro = new ResizeObserver(publish);
-    ro.observe(stack);
-    ro.observe(wrap);
+    wrap.style.setProperty("--page-shift", `${-shift}px`);
+    const ro = typeof ResizeObserver === "undefined" ? null : new ResizeObserver(publish);
+    ro?.observe(stack);
+    ro?.observe(wrap);
     return () => {
-      ro.disconnect();
+      ro?.disconnect();
       wrap.style.removeProperty("--margin-ask-clearance");
+      wrap.style.removeProperty("--page-shift");
     };
-  }, []);
+  }, [beside, card, shift]);
 
-  // Out of the way while the reader reads on (48.0): it goes as the page is
-  // scrolled down, rests small when the scroll stops (51.0), and is back once it turns
-  // or the pointer comes near. Never while it holds something: a draft, a run, an answer, an error.
-  const holds = ask.busy || !!ask.draft.trim() || !!reply || !!ask.errorMessage;
-  useEffect(() => {
-    const stack = stackRef.current;
-    const wrap = stack?.closest<HTMLElement>(".preview-canvas-wrap");
-    if (!stack || !wrap || holds) return;
-    return hideWhileReadingOn(wrap, stack, wholePages);
-  }, [holds, wholePages]);
+  // A word in the page's own margin until it is wanted (58.0): never over what is being read.
+  const resting = !card && !ask.busy && !ask.draft.trim();
 
   // Not over a draft: a question that never went is back in the bar, and Retry would ask the one before it.
   const failed = ask.onRetry && !ask.draft.trim() ? splitQuote(ask.failedQuestion ?? "").rest : "";
 
+  const column = beside ?? room.natural ?? undefined;
+  const question = splitQuote(ask.question ?? "").rest;
+  const status = ask.busy && (saidNow || ask.progress || !reply?.live) && (
+    <span className="margin-ask-status" aria-live="polite">
+      <span className="margin-ask-dot" aria-hidden />
+      {saidNow || ask.progress || t("agent.thinking")}
+    </span>
+  );
+  // An error first, then the answer that may stand under it.
+  const onDismiss = ask.errorMessage ? ask.onDismissError : ask.onDismissReply;
+  const suggestions = resting && !quote ? (ask.suggestions ?? []) : [];
+
   return (
-    <div ref={stackRef} className="margin-ask-stack" onClick={(e) => e.stopPropagation()}>
-      {ask.errorMessage && (
-        <div className="float float-small margin-ask-notice margin-ask-notice-error" role="alert">
-          <span className="margin-ask-notice-text">
-            {failed && <span className="margin-ask-notice-question" title={failed}>{failed}</span>}
-            {ask.errorMessage}
-          </span>
-          {failed && (
-            <Button variant="secondary" size="sm" disabled={ask.busy} onClick={ask.onRetry}>
-              {t("agent.retry")}
-            </Button>
-          )}
-          {onOpenAiSettings && (
-            <Button variant="ghost" size="sm" onClick={onOpenAiSettings}>
-              {t("settings.title")}
-            </Button>
-          )}
-          {ask.onDismissError && (
-            <Button variant="ghost" size="sm" icon aria-label={t("common.dismiss")} onClick={ask.onDismissError}>
-              <X size={14} />
-            </Button>
-          )}
+    <div
+      ref={stackRef}
+      className="margin-ask-stack"
+      data-rest={resting || undefined}
+      data-tight={room.tight || undefined}
+      data-beside={!!beside || undefined}
+      style={column && ({ "--ask-width": `${column.width}px` } as React.CSSProperties)}
+      onClick={(e) => e.stopPropagation()}
+    >
+      {suggestions.length > 0 && (
+        // Pressing one must not take the focus that keeps the list open: a button gets none of its own on macOS.
+        <div className="float margin-ask-suggest" onMouseDown={(e) => e.preventDefault()}>
+          {suggestions.map((s) => (
+            <ListRow key={s} className="empty-example-chip" label={s} onClick={() => ask.onSubmit(s)} />
+          ))}
         </div>
       )}
       {/* Streams as it is written (P2); announced once it is done. */}
-      {reply && (
-        <div className="float margin-reply-card" role="status" aria-live={ask.busy ? "off" : "polite"}>
+      {card && (
+        <div className={`margin-reply-card${beside ? "" : " float"}`} role="status" aria-live={ask.busy ? "off" : "polite"}>
           {/* The panel's own renderer and contexts: lists, tables and checked
               citation chips survive, bounded and scrolled (v31.1). */}
-          <PageRefContext.Provider value={onJump}>
-            <CitationContext.Provider value={citationEnv}>
-              <div className="margin-reply-text">
-                <Markdown live={reply.live}>{reply.text}</Markdown>
-              </div>
-            </CitationContext.Provider>
-          </PageRefContext.Provider>
-          <div className="margin-reply-actions">
-            {!ask.busy && keepable && (
+          <div className="margin-reply-text">
+            {(failed || question) && <h2 className="margin-ask-question">{failed || question}</h2>}
+            {status}
+            {reply && (
+              <PageRefContext.Provider value={onJump}>
+                <CitationContext.Provider value={citationEnv}>
+                  <Markdown live={reply.live}>{reply.text}</Markdown>
+                  {!ask.busy && <MarginNotes text={reply.text} parts={reply.parts} metadata={reply.metadata} onRetry={ask.onRetry} />}
+                </CitationContext.Provider>
+              </PageRefContext.Provider>
+            )}
+            {ask.errorMessage && (
+              <p className="margin-ask-error" role="alert">
+                {ask.errorMessage}
+              </p>
+            )}
+          </div>
+          {(!ask.busy || onDismiss) && <div className="margin-reply-actions">
+            {failed && (
+              <Button variant="secondary" size="sm" disabled={ask.busy} onClick={ask.onRetry}>
+                {t("agent.retry")}
+              </Button>
+            )}
+            {ask.errorMessage && onOpenAiSettings && (
+              <Button variant="ghost" size="sm" onClick={onOpenAiSettings}>
+                {t("settings.title")}
+              </Button>
+            )}
+            {reply && !ask.busy && keepable && (
               <Button
                 variant="ghost"
                 size="sm"
@@ -182,17 +243,17 @@ export function MarginAsk({ ask, path, totalPages, onJump, onOpenAiSettings, onR
                 {kept ? t("record.keptShort") : t("record.keepShort")}
               </Button>
             )}
-            {onRevealMessage && (
+            {reply && onRevealMessage && (
               <Button variant="ghost" size="sm" onClick={() => onRevealMessage(reply.messageId)}>
                 {t("gutter.openInChat")}
               </Button>
             )}
-            {ask.onDismissReply && (
-              <Button variant="ghost" size="sm" icon aria-label={t("common.dismiss")} onClick={ask.onDismissReply}>
+            {onDismiss && (
+              <Button variant="ghost" size="sm" icon aria-label={t("common.dismiss")} onClick={onDismiss}>
                 <X size={14} />
               </Button>
             )}
-          </div>
+          </div>}
         </div>
       )}
       <form
@@ -204,20 +265,19 @@ export function MarginAsk({ ask, path, totalPages, onJump, onOpenAiSettings, onR
         }}
       >
         {quote && <QuoteChip text={quote} onRemove={() => onDraftChange(rest)} />}
-        {ask.busy && (ask.progress || !reply?.live) && (
-          <span className="margin-ask-status" aria-live="polite">
-            <span className="margin-ask-dot" aria-hidden />
-            {ask.progress || t("agent.thinking")}
-          </span>
-        )}
-        <span className="margin-ask-small" aria-hidden>{t("agent.placeholder")}</span>
+        {!card && status}
+        <span className="margin-ask-small" aria-hidden>
+          <MessageCircle size={16} />
+          <span>{t("agent.ask")}</span>
+          <kbd>/</kbd>
+        </span>
         <TextArea
           ref={inputRef}
           size="sm"
           rows={1}
           className="margin-ask-input"
           value={rest}
-          placeholder={ask.busy ? t("agent.placeholderSteer") : quote ? t("agent.placeholderQuote") : ask.placeholder || t("agent.placeholder")}
+          placeholder={ask.busy ? t("agent.placeholderSteer") : quote ? t("agent.placeholderQuote") : t("agent.placeholder")}
           aria-label={t("agent.placeholder")}
           onChange={(e) => onDraftChange(withQuote(quote, e.target.value))}
           onKeyDown={(e) => {

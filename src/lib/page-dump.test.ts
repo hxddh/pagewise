@@ -48,6 +48,15 @@ describe("a page copied into an answer (50.0)", () => {
     expect(applyCitationMoves('It is 16 KiB [p3 "Memory use is fixed."].', moves)).toBe('It is 16 KiB 〔p3 "Memory use is fixed."〕.');
     expect(moves).toHaveLength(1);
   });
+
+  it("is read in the other brackets a model writes, and with curly quotation marks (58.0)", () => {
+    const fixed = (answer: string) => applyCitationMoves(answer, bracketCitations(answer));
+    expect(fixed('三十六个月【p3 "质保期为三十六个月"】。')).toBe('三十六个月〔p3 "质保期为三十六个月"〕。');
+    expect(fixed('五日内验收（p2 "五个工作日内组织最终验收"）。')).toBe('五日内验收〔p2 "五个工作日内组织最终验收"〕。');
+    expect(fixed("It is fixed [p3 “Memory use is fixed.”] (p. 4: \"by design\").")).toBe('It is fixed 〔p3 “Memory use is fixed.”〕 〔p. 4: "by design"〕.');
+    expect(fixed('见【第3页 "质保期为三十六个月"】')).toBe('见〔第3页 "质保期为三十六个月"〕');
+    for (const left of ['(p3 is where "it" says so)', '[p3](p4 "a title here")', "（第3页）", '(paragraph 3 "or so it says")']) expect(bracketCitations(left), left).toEqual([]);
+  });
 });
 
 it("changes nothing inside code, even where the same words stand outside it (50.0)", () => {

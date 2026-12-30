@@ -754,7 +754,12 @@ export async function extractRegion(
   page: number,
   rect: PdfRect,
 ): Promise<RegionText> {
-  const expectedStamp = docCache.get(path)?.stamp;
+  const doc = docCache.get(path);
+  if (doc?.viewerTextPages?.includes(page)) {
+    const { viewerRegion } = await import("./viewer-text");
+    return { text: await viewerRegion(path, page, rect), table: null };
+  }
+  const expectedStamp = doc?.stamp;
   return invokeCmd<RegionText>("extract_region_cmd", {
     path,
     page,
@@ -771,7 +776,13 @@ export async function pageTextItems(
   path: string,
   page: number,
 ): Promise<TextItemRect[]> {
-  const expectedStamp = docCache.get(path)?.stamp;
+  const doc = docCache.get(path);
+  // A page whose fonts the extractor cannot read has the viewer's runs, or none and is read by OCR (58.0).
+  if (doc?.viewerTextPages?.includes(page)) {
+    const { viewerText } = await import("./viewer-text");
+    return (await viewerText(path, page))?.items ?? [];
+  }
+  const expectedStamp = doc?.stamp;
   return invokeCmd<TextItemRect[]>("page_text_items_cmd", {
     path,
     page,

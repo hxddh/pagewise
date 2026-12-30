@@ -2,7 +2,18 @@
 import { cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-vi.mock("../i18n", () => ({ useI18n: () => ({ t: (k: string) => k }) }));
+vi.mock("../i18n", () => ({ useI18n: () => ({ t: (k: string, v?: { page?: number }) => (k === "preview.pageTitle" ? `Page ${v?.page}` : k) }) }));
+
+// Where the record's words are: nowhere, unless a test puts them on a page.
+const placed = vi.hoisted(() => ({ on: 0 }));
+vi.mock("../lib/finding-anchors", async (orig) => {
+  const real = await orig<typeof import("../lib/finding-anchors")>();
+  return {
+    ...real,
+    placeFinding: async (...args: Parameters<typeof real.placeFinding>) =>
+      placed.on ? { status: "located", anchor: { page: placed.on, rects: [], bounds: { x: 0, y: 0, width: 1, height: 1 } } } : real.placeFinding(...args),
+  };
+});
 
 import { RecordPanel } from "./RecordPanel";
 import {
@@ -52,7 +63,26 @@ describe("the record panel", () => {
 
     expect(screen.getByText("The trial ran eight weeks.")).toBeTruthy();
     const chips = [...container.querySelectorAll(".record-page-chip")].map((c) => c.textContent);
-    expect(chips, "ascending, complete, and clickable").toEqual(["2", "4"]);
+    expect(chips, "ascending, complete, and clickable").toEqual(["Page 2", "Page 4"]);
+  });
+
+  it("says who, where and the way back in one line, and the page once (58.0)", async () => {
+    placed.on = 4;
+    addFinding(PATH, { pages: [4], claim: "with $\\tau = 0.07$", evidence: "a temperature of 0.07", stamp: "s", source: { messageId: "m7" } });
+    const reveal = vi.fn();
+    const { container } = render(
+      <RecordPanel path={PATH} revision={1} currentPage={1} stale={false} onJumpToPage={() => {}} onRevealFinding={reveal} onRevealMessage={() => {}} />,
+    );
+    const line = container.querySelector(".record-pages")!;
+    // Found there: the page is the way to the passage, and says so to who asks.
+    const page = await screen.findByTitle("trust.located.long");
+    expect(line.textContent).toBe("record.byAssistantPage 4record.backToAnswer");
+    expect(container.querySelector(".record-locate")).toBeNull();
+    fireEvent.click(page);
+    expect(reveal).toHaveBeenCalledWith(expect.any(String), 4);
+    // The claim's formula is drawn, not spelled.
+    expect(container.querySelector(".record-claim .md-math")?.getAttribute("data-tex")).toBe("\\tau = 0.07");
+    placed.on = 0;
   });
 
   it("shows a claim kept with its Markdown without it (54.0)", () => {

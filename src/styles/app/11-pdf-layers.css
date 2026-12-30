@@ -14,8 +14,7 @@
 .pdf-link-layer,
 .pdf-mark-layer,
 .pdf-annotation-layer,
-.pdf-finding-layer,
-.pdf-finding-margin {
+.pdf-finding-layer {
   position: absolute;
   inset: 0;
   pointer-events: none;
@@ -175,7 +174,14 @@
 
 /* --- Marks: what the reader left on the document ------------------------- */
 
+/* The ink a mark is in, its wash at rest and under the pointer, and a deeper step of the same ink, which says
+   that it has a note (58.0: that was the system's accent, a second colour on the reader's own). */
 .pdf-mark {
+  --mark-ink: var(--mark-highlight-strong);
+  --mark-wash: var(--mark-highlight);
+  --mark-at: 55%;
+  --mark-lit: 78%;
+  --mark-deep: color-mix(in srgb, var(--mark-ink) 78%, black);
   position: absolute;
   padding: 0;
   border: none;
@@ -188,31 +194,31 @@
   /* Multiply keeps the words readable through the wash rather than dimming
      them, which is the whole point of highlighting them. */
   mix-blend-mode: multiply;
-  background: color-mix(in srgb, var(--mark-highlight) 55%, transparent);
+  background: color-mix(in srgb, var(--mark-wash) var(--mark-at), transparent);
 }
 
 /* A region encloses a figure, a chart, a scanned page. A wash over it would
    hide exactly what the reader boxed it to see, so it is drawn as an edge. */
 .pdf-mark-region {
   background: transparent;
-  border: 2px solid color-mix(in srgb, var(--mark-highlight-strong) 90%, transparent);
+  border: 2px solid color-mix(in srgb, var(--mark-ink) 90%, transparent);
   border-radius: var(--radius-sm);
   box-shadow: 0 0 0 1px rgba(255, 255, 255, 0.55);
 }
 
 .pdf-mark-text.pdf-mark-noted {
-  box-shadow: inset 0 -2px 0 color-mix(in srgb, var(--accent) 70%, transparent);
+  box-shadow: inset 0 -2px 0 var(--mark-deep);
 }
 
 .pdf-mark-region.pdf-mark-noted {
-  border-color: var(--accent);
+  border-color: var(--mark-deep);
 }
 
 .pdf-mark-text:hover,
 .pdf-mark-text:focus-visible,
 .pdf-mark-text.pdf-mark-selected,
 .pdf-mark-text.pdf-mark-hovered {
-  background: color-mix(in srgb, var(--mark-highlight) 78%, transparent);
+  background: color-mix(in srgb, var(--mark-wash) var(--mark-lit), transparent);
 }
 
 .pdf-mark-region:hover,
@@ -230,18 +236,17 @@
 
 :root[data-page="dim"] .pdf-mark-text {
   mix-blend-mode: screen;
-  background: color-mix(in srgb, var(--mark-highlight) 32%, transparent);
+}
+
+/* Lighter stands out here, not darker. */
+:root[data-page="dim"] .pdf-mark {
+  --mark-at: 32%;
+  --mark-lit: 52%;
+  --mark-deep: color-mix(in srgb, var(--mark-ink) 78%, white);
 }
 
 :root[data-page="dim"] .pdf-mark-region {
   box-shadow: 0 0 0 1px color-mix(in srgb, var(--border-strong) 80%, transparent);
-}
-
-:root[data-page="dim"] .pdf-mark-text:hover,
-:root[data-page="dim"] .pdf-mark-text:focus-visible,
-:root[data-page="dim"] .pdf-mark-text.pdf-mark-selected,
-:root[data-page="dim"] .pdf-mark-text.pdf-mark-hovered {
-  background: color-mix(in srgb, var(--mark-highlight) 52%, transparent);
 }
 
 .mark-stale-note {
@@ -409,64 +414,26 @@
   background: var(--finding);
 }
 
-.pdf-finding-tab {
-  position: absolute;
-  right: 0.35%;
-  width: 3px;
-  height: 14px;
-  border-radius: var(--radius-pill);
-  background: color-mix(in srgb, var(--finding) 55%, transparent);
-}
-
-/* Selected: the tab grows rather than gaining a halo. A drop shadow here would
-   be a fourth elevation nothing else uses, and the scale exists so that does not
-   happen — see `--shadow-sm` and what twelve hand-written shadows cost. */
-.pdf-finding-tab-selected,
-.pdf-finding-tab-hovered {
-  width: 5px;
-  height: 20px;
-  background: var(--finding);
-}
-
 /* Semantic highlight colors (42.0): yellow (default), red (risk), blue (question), green (key). */
-.pdf-mark-text.pdf-mark-color-red {
-  background: color-mix(in srgb, var(--danger) 36%, transparent);
-}
-.pdf-mark-text.pdf-mark-color-blue {
-  background: color-mix(in srgb, var(--mark-blue) 34%, transparent);
-}
-.pdf-mark-text.pdf-mark-color-green {
-  background: color-mix(in srgb, var(--success) 36%, transparent);
-}
-.pdf-mark-region.pdf-mark-color-red {
-  border-color: var(--danger);
-}
-.pdf-mark-region.pdf-mark-color-blue {
-  border-color: var(--mark-blue);
-}
-.pdf-mark-region.pdf-mark-color-green {
-  border-color: var(--success);
-}
+.pdf-mark-color-red { --mark-ink: var(--danger); --mark-wash: var(--danger); --mark-at: 36%; --mark-lit: 52%; }
+.pdf-mark-color-blue { --mark-ink: var(--mark-blue); --mark-wash: var(--mark-blue); --mark-at: 34%; --mark-lit: 50%; }
+.pdf-mark-color-green { --mark-ink: var(--success); --mark-wash: var(--success); --mark-at: 36%; --mark-lit: 52%; }
 
-/* The assistant's marks (45.0): the finding's violet, underlined in dashes, so
-   they never pass for the reader's own ink. */
-.pdf-mark-text.pdf-mark-assistant {
-  background: color-mix(in srgb, var(--finding) 22%, transparent);
+/* The assistant's marks (45.0): the finding's violet, underlined, so they never
+   pass for the reader's own ink. */
+.pdf-mark-assistant { --mark-ink: var(--finding); --mark-wash: var(--finding); --mark-at: 22%; --mark-lit: 38%; }
+.pdf-mark-text.pdf-mark-assistant:not(.pdf-mark-noted) {
   box-shadow: inset 0 -1.5px 0 0 color-mix(in srgb, var(--finding) 80%, transparent);
 }
 .pdf-mark-region.pdf-mark-assistant {
   border-style: dashed;
-  border-color: var(--finding);
 }
 
 /* A mark whose words this version of the file does not surely have (55.0): the place they had, empty and faint. */
 .pdf-mark-unplaced {
   background: transparent;
-  border: 1px dashed color-mix(in srgb, var(--mark-highlight-strong) 90%, transparent);
+  border: 1px dashed color-mix(in srgb, var(--mark-ink) 90%, transparent);
   opacity: 0.75;
-}
-.pdf-mark-unplaced.pdf-mark-assistant {
-  border-color: var(--finding);
 }
 .pdf-mark-unplaced:is(:hover, :focus-visible, .pdf-mark-selected, .pdf-mark-hovered) {
   opacity: 1;

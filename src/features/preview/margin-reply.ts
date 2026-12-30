@@ -1,11 +1,13 @@
 import type { UIMessage } from "ai";
 import { visibleText } from "../../lib/conversation-search";
+import { getPageWiseMetadata, type PageWiseMessageMetadata } from "../../lib/message-metadata";
 import { findLastMessage } from "../../lib/messages-utils";
 
 export interface MarginReply {
   messageId: string;
   text: string;
   parts: UIMessage["parts"];
+  metadata?: PageWiseMessageMetadata;
 }
 
 /**
@@ -21,7 +23,7 @@ export function marginReplyFor(
   opts: { dismissedId: string | null; /** An earlier answer, which the reader followed a citation of (55.0). */ followedId?: string | null },
 ): MarginReply | null {
   const followed = opts.followedId ? list.find((m) => m.id === opts.followedId && m.role === "assistant") : undefined;
-  if (followed) return { messageId: followed.id, text: visibleText(followed), parts: followed.parts };
+  if (followed) return { messageId: followed.id, text: visibleText(followed), parts: followed.parts, metadata: getPageWiseMetadata(followed) };
   for (let i = list.length - 1; i >= 0; i -= 1) {
     const m = list[i]!;
     if (m.role === "user") return null; // asked, not yet answered: no earlier reply stands in while it streams
@@ -29,13 +31,19 @@ export function marginReplyFor(
     if (m.id === opts.dismissedId) return null;
     const raw = visibleText(m);
     if (!raw.trim()) return null;
-    return { messageId: m.id, text: raw, parts: m.parts };
+    return { messageId: m.id, text: raw, parts: m.parts, metadata: getPageWiseMetadata(m) };
   }
   return null;
 }
 
+/** What `messageId` answers, or without one the question last asked: the card's heading (58.0). */
+export function questionOf(list: readonly UIMessage[], messageId?: string): string | null {
+  const end = messageId ? list.findIndex((m) => m.id === messageId) : list.length;
+  const asked = findLastMessage(list.slice(0, Math.max(0, end)), (m) => m.role === "user");
+  return (asked && visibleText(asked).trim()) || null;
+}
+
 /** The question a failed run leaves without a whole answer (54.0), which the margin has no transcript to show. */
 export function failedQuestionIn(list: readonly UIMessage[]): string | null {
-  const asked = findLastMessage([...list], (m) => m.role === "user");
-  return (asked && visibleText(asked).trim()) || null;
+  return questionOf(list);
 }

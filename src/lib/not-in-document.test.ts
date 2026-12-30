@@ -70,6 +70,18 @@ describe("a marked absence beside uncited figures", () => {
       "Eine Vertragsstrafe ist im Dokument nicht festgelegt 〔—〕. Der Umsatz betrug 12,4 Mio. EUR im Jahr 2024. Der Gewinn lag bei 1,8 Mio. EUR. Die Schulden beliefen sich auf 5,2 Mio. EUR.";
     expect(isUncitedFactualAnswer(answer)).toBe(true);
   });
+  it.each([
+    "合同中没有明确规定甲方的保密义务。记录此信息的依据为合同各条款，均未涉及甲方保密义务的相关内容。〔—〕",
+    "The document does not contain information about the programming language used to implement the filter. Therefore, there is no information to support a statement about which programming language the filter is written in. 〔—〕",
+  ])("does not ask an absence said twice for its quote (58.0)", (answer) => {
+    expect(isUncitedFactualAnswer(answer)).toBe(false);
+  });
+  it("counts a table by its rows: cited rows with long cells are cited (58.0)", () => {
+    const row = (n: number, cite: string) => `| 第 ${n} 期 | 合同签订并收到发票后支付。逾期的，每日计收违约金。累计不超过百分之五。 | ${n * 10}%${cite} |`;
+    const table = (cite: string) => ["| 期次 | 付款条件与违约责任说明 | 比例 |", "|---|---|---|", row(1, cite), row(2, cite), row(3, cite)].join("\n");
+    expect(isUncitedFactualAnswer(table('〔p3 "第一期"〕'))).toBe(false);
+    expect(isUncitedFactualAnswer(table(""))).toBe(true);
+  });
   it("lets an answer that is only marked absences stand", () => {
     expect(
       isUncitedFactualAnswer(

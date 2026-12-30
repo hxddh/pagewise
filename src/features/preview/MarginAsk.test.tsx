@@ -10,6 +10,8 @@ vi.mock("../../lib/citation-check", () => ({
   subscribeChecks: () => () => {},
   checksEpoch: () => 0,
   checksRevision: () => 0,
+  checkAnswer: () => new Promise(() => {}),
+  readCitation: () => ({ status: check.status, page: 2 }),
 }));
 vi.mock("@tauri-apps/plugin-opener", () => ({ openUrl: vi.fn() }));
 const keep = vi.hoisted(() => ({ fn: vi.fn(async (..._args: unknown[]) => 1) }));
@@ -17,6 +19,8 @@ vi.mock("../../lib/keep-answer", async (orig) => ({ ...(await orig<object>()), k
 vi.mock("../../i18n", () => ({ useI18n: () => ({ t: (k: string) => k, locale: "en" }) }));
 
 import { MarginAsk, type MarginAskState } from "./MarginAsk";
+import { experimental_createSteering } from "ai";
+import { __resetRunSteeringForTests, closeRunSteering, openRunSteering, steerRun } from "../../lib/agent-steering";
 import { registerPreviewActions } from "../../lib/preview-actions";
 import { addFinding, keptFromMessage, removeFinding, __resetFindingStoreForTests } from "../../lib/finding-store";
 
@@ -37,6 +41,8 @@ const REPLY = [
   "",
   "See page 4.",
 ].join("\n");
+
+const EMPTY: MarginAskState = { draft: "", busy: false, focusNonce: 0, onDraftChange: () => {}, onSubmit: () => {}, onStop: () => {}, onRevealCitation: () => {} };
 
 function mount(onRevealCitation = vi.fn(), onJump = vi.fn(), extra: Partial<MarginAskState> = {}) {
   const ask: MarginAskState = {
@@ -114,7 +120,7 @@ describe("the margin as a place to ask (D6, P2, P4, P5)", () => {
     const onRetry = vi.fn();
     const failed = { reply: null, errorMessage: "No answer.", failedQuestion: "> a passage\n\nWhat is the fee?", onRetry };
     const { view } = mount(vi.fn(), vi.fn(), failed);
-    expect(view.container.querySelector(".margin-ask-notice-question")?.textContent).toBe("What is the fee?");
+    expect(view.container.querySelector(".margin-ask-question")?.textContent).toBe("What is the fee?");
     fireEvent.click(screen.getByRole("button", { name: "agent.retry" }));
     expect(onRetry).toHaveBeenCalledOnce();
     cleanup();
@@ -123,9 +129,40 @@ describe("the margin as a place to ask (D6, P2, P4, P5)", () => {
     expect(screen.queryByRole("button", { name: "agent.retry" })).toBeNull();
   });
 
-  it("offers this page's first suggested question as its prompt", () => {
-    const { view } = mount(vi.fn(), vi.fn(), { reply: null, placeholder: "What does page 3 say?" });
-    expect(view.container.querySelector("textarea")?.getAttribute("placeholder")).toBe("What does page 3 say?");
+  it("offers the panel's suggestions over the open box, each a press away, and none beside an answer or a draft (58.0)", () => {
+    const onSubmit = vi.fn();
+    const suggestions = ["What does page 3 say?", "Summarize all 9 pages"];
+    const { view } = mount(vi.fn(), vi.fn(), { reply: null, suggestions, onSubmit });
+    expect(view.container.querySelector("textarea")?.getAttribute("placeholder")).toBe("agent.placeholder");
+    const second = screen.getByRole("button", { name: suggestions[1] });
+    // The press must leave the focus in the box: the list goes with it, before the click.
+    expect(fireEvent.mouseDown(second)).toBe(false);
+    fireEvent.click(second);
+    expect(onSubmit).toHaveBeenCalledWith(suggestions[1]);
+    cleanup();
+    for (const extra of [{}, { reply: null, draft: "why" }, { reply: null, busy: true }]) {
+      const other = mount(vi.fn(), vi.fn(), { suggestions, ...extra }).view;
+      expect(other.container.querySelector(".margin-ask-suggest")).toBeNull();
+      cleanup();
+    }
+  });
+
+  it("heads the answer with its question, from the moment it is asked (58.0)", () => {
+    const asked = mount(vi.fn(), vi.fn(), { busy: true, reply: null, question: "> a passage\n\nWhat is the fee?" }).view.container;
+    expect(asked.querySelector(".margin-reply-card h2")?.textContent).toBe("What is the fee?");
+    expect(asked.querySelector(".margin-reply-card .margin-ask-status")?.textContent).toBe("agent.thinking");
+    expect(asked.querySelectorAll(".margin-ask-status")).toHaveLength(1);
+  });
+
+  it("rests as a word until it holds something (58.0)", () => {
+    const rests = (extra: Partial<MarginAskState>) => {
+      const stack = mount(vi.fn(), vi.fn(), { reply: null, ...extra }).view.container.querySelector<HTMLElement>(".margin-ask-stack")!;
+      const at = stack.dataset.rest;
+      cleanup();
+      return at === "true";
+    };
+    expect(rests({})).toBe(true);
+    for (const extra of [{ draft: "why" }, { busy: true }, { errorMessage: "No answer." }, { reply: { messageId: "a", text: "Yes." } }]) expect(rests(extra)).toBe(false);
   });
 
   it("sends on Enter and keeps Shift+Enter for a new line", () => {
@@ -183,7 +220,7 @@ describe("the page gives way to the margin's answer (45.0)", () => {
     });
     const view = render(
       <MarginAsk
-        ask={{ draft: "", busy: false, focusNonce: 0, onDraftChange: () => {}, onSubmit: () => {}, onStop: () => {}, onRevealCitation: vi.fn() }}
+        ask={{ draft: "", busy: false, focusNonce: 0, reply: { messageId: "a1", text: "Yes." }, onDraftChange: () => {}, onSubmit: () => {}, onStop: () => {}, onRevealCitation: vi.fn() }}
         path="/doc.pdf"
         totalPages={9}
         onJump={() => {}}
@@ -202,7 +239,7 @@ describe("a quoted passage waits for the question (53.0)", () => {
   const QUOTE = "> Title passes on payment\n\n";
   function ask(draft: string, busy = false) {
     const onSubmit = vi.fn();
-    const { view } = mount(vi.fn(), vi.fn(), { draft, busy, onSubmit, reply: null, placeholder: "Summarize this page" } as Partial<MarginAskState>);
+    const { view } = mount(vi.fn(), vi.fn(), { draft, busy, onSubmit, reply: null, suggestions: ["Summarize this page"] } as Partial<MarginAskState>);
     const input = view.container.querySelector("textarea")!;
     fireEvent.keyDown(input, { key: "Enter" });
     fireEvent.submit(view.container.querySelector("form")!);
@@ -252,4 +289,43 @@ describe("a quoted passage waits for the question (53.0)", () => {
     const { onSubmit } = ask(`${QUOTE}When?`);
     expect(onSubmit).toHaveBeenLastCalledWith("> Title passes on payment\n\nWhen?");
   });
+});
+
+it("takes the keys once for each time it is asked to, not again when it comes back (58.0)", async () => {
+  const frame = () => new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done)));
+  const first = mount(vi.fn(), vi.fn(), { focusNonce: 7 }).view;
+  await frame();
+  expect(document.activeElement?.tagName).toBe("TEXTAREA");
+  first.unmount();
+  const second = mount(vi.fn(), vi.fn(), { focusNonce: 7 }).view;
+  await frame();
+  expect(document.activeElement).toBe(document.body);
+  second.unmount();
+  mount(vi.fn(), vi.fn(), { focusNonce: 8 });
+  await frame();
+  expect(document.activeElement?.tagName).toBe("TEXTAREA");
+});
+
+it("shows what the reader said to the run until the run has taken it (58.0)", () => {
+  const steering = experimental_createSteering();
+  openRunSteering(steering);
+  const { view } = mount(vi.fn(), vi.fn(), { busy: true });
+  act(() => void steerRun("only the third instalment"));
+  expect(view.container.querySelector(".margin-ask-status")!.textContent).toContain("only the third instalment");
+  act(() => closeRunSteering(steering));
+  expect(view.container.textContent).not.toContain("only the third instalment");
+  __resetRunSteeringForTests();
+});
+
+it("says under the answer what did not happen, and that it broke off, with Retry (58.0)", () => {
+  const onRetry = vi.fn();
+  const reply = { messageId: "a1", text: "I have recorded it.", metadata: { notDone: "record" as const, finishReason: "interrupted" } };
+  const { view } = mount(vi.fn(), vi.fn(), { reply, onRetry });
+  const notes = view.container.querySelector(".margin-notes")!;
+  expect(notes.textContent).toContain("agent.notRecorded");
+  expect(notes.textContent).toContain("agent.cutOff");
+  fireEvent.click(notes.querySelector("button")!);
+  expect(onRetry).toHaveBeenCalled();
+  view.rerender(<MarginAsk ask={{ ...EMPTY, busy: true, reply }} path="/doc.pdf" totalPages={9} onJump={vi.fn()} />);
+  expect(view.container.querySelector(".margin-notes")).toBeNull();
 });

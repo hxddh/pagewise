@@ -106,4 +106,21 @@ describe("citation corrections on a completed run (38.0)", () => {
     const texts = answer.parts.filter((p) => p.type === "text").map((p) => (p as { text: string }).text);
     expect(texts).toEqual(['The fee is 5% 〔p4 "five percent"〕. Done.']);
   });
+
+  it("marks an answer whose run failed half-way as broken off (58.0)", async () => {
+    cutShort = [
+      ...text("a", "The fee is 5% and the"),
+      { type: "error", errorText: "socket hang up" } as unknown as UIMessageChunk,
+    ];
+    const cap: { current: ReturnType<typeof useDocAgent> | null } = { current: null };
+    function Probe() { cap.current = useDocAgent("doc-broke"); return null; }
+    render(<Probe />);
+    await act(async () => {
+      await cap.current!.run.send({ path: "/a.pdf", docName: "a.pdf", docKind: "pdf", viewingPage: 1, totalPages: 9, text: "fee?" });
+    });
+    await act(async () => { await new Promise((r) => setTimeout(r, 150)); });
+    cutShort = null;
+    const answer = cap.current!.messages.list.find((m) => m.role === "assistant")!;
+    expect((answer.metadata as { finishReason?: string }).finishReason).toBe("error");
+  });
 });

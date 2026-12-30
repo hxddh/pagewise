@@ -15,7 +15,7 @@
  * `tabindex="-1"`, in document order (no element here sets a positive
  * tabindex, which is the one thing that would reorder it).
  */
-import { cleanup, render } from "@testing-library/react";
+import { cleanup, render, waitFor } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 vi.mock("../../i18n", () => ({ useI18n: () => ({ t: (k: string) => k }) }));
@@ -106,9 +106,9 @@ describe("the keyboard's walk through the record panel", () => {
       "marks.strike",
       "record.showBody",
       "record.confirm",
-      // The pages the claim cites, as their printed numbers.
-      "2",
-      "4",
+      // The pages the claim cites.
+      "preview.pageTitle",
+      "preview.pageTitle",
       "record.backToAnswer",
       // The reader's own ink, after the assistant's conclusions.
       "the passage 3",
@@ -138,7 +138,7 @@ describe("the keyboard's walk through the record panel", () => {
 });
 
 describe("the keyboard's walk through the page margin", () => {
-  it("reaches the dots in the order the margin lists them", () => {
+  it("reaches the dots of one place in one stop, which names them in the margin's order (58.0)", async () => {
     addMark(PATH, {
       page: 2,
       rects: [{ x: 0, y: 0, width: 10, height: 10 }],
@@ -165,12 +165,8 @@ describe("the keyboard's walk through the page margin", () => {
       />,
     );
 
-    // The reader's ink, the assistant's conclusion, then the answer that
-    // talked about the page — the same order the dots are drawn in.
-    expect(focusOrder(container)).toEqual([
-      "marks.markPlain",
-      "record.onPage",
-      "gutter.answerCites",
-    ]);
+    // The reader's ink, the assistant's conclusion, then the answer that talked about the page. None has a line
+    // here (no page is drawn), so they share the page's top.
+    await waitFor(() => expect(focusOrder(container)).toEqual(["marks.markPlain\nrecord.onPage\ngutter.answerCites".slice(0, 32)]));
   });
 });

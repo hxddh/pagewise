@@ -8,6 +8,7 @@
  * missed one, since a reader who meets it stops believing the rest. The sets
  * that hold this to numbers are `eval/claims/`.
  */
+import { annualised, dateWorksOut, ownExample } from "./dates";
 import { changeMisworked, statedAsDerived, workable } from "./derive";
 import { CURRENCY_DIMS, HEDGE_RE, LOSS_RE, currenciesNamed, type Dimension } from "./lexicon";
 import { movementOf, profitOrLoss, statementAround } from "./movement";
@@ -234,8 +235,9 @@ export function judgeFigures(claim: string, context: string): FigureVerdict {
   const text = prepareText(withFullFiscalYears(claim));
   const read = quantities(full, { implicit: true });
   const ctx = [...read, ...bannerFigures(full, read)];
+  const claimQs = quantities(withFullFiscalYears(claim));
   for (const q of missing) {
-    const open = !ctx.some((c) => statedIn(q, [c])) && ((!hasRival(q, ctx) && !changeMisworked(q, text, read, prepareText(full))) || prefixed(q, ctx, full) || workable(q, text, ctx, prepareText(full)) || (calculates(text, full) && !sameDigits(q, ctx)));
+    const open = dateWorksOut(q, text, claimQs, read, prepareText(full)) === "open" || ownExample(q, claimQs, text, read, prepareText(full)) === "open" || annualised(q, claimQs, text, read, prepareText(full)) === "open" || (!ctx.some((c) => statedIn(q, [c])) && ((!hasRival(q, ctx) && !changeMisworked(q, text, read, prepareText(full))) || prefixed(q, ctx, full) || workable(q, text, ctx, prepareText(full)) || (calculates(text, full) && !sameDigits(q, ctx))));
     (open ? verdict.unsettled : verdict.contradicted).push(q);
   }
   return verdict;
@@ -268,7 +270,14 @@ export function unstatedQuantities(rawClaim: string, rawContext: string): Quanti
     if (stated.length === 0) {
       // `placebo (6.9%)`: brackets around a figure in a sentence, not an accounting negative.
       if (q.value < 0 && /^\(/.test(q.text) && /[A-Za-z一-鿿]\s*$/.test(claimText.slice(0, q.start)) && statedIn({ ...q, value: -q.value, base: -q.base }, own)) return false;
-      return !statedAsLoss(q, claim, own) && !roundsTo(q, claimText, own) && !statedAsDerived(q, claimText, own, contextText);
+      return (
+        !statedAsLoss(q, claim, own) &&
+        !roundsTo(q, claimText, own) &&
+        !statedAsDerived(q, claimText, own, contextText) &&
+        dateWorksOut(q, claimText, claimQs, read, contextText) !== "stated" &&
+        annualised(q, claimQs, claimText, read, contextText) !== "stated" &&
+        ownExample(q, claimQs, claimText, read, contextText) !== "stated"
+      );
     }
     // "Net loss was $5 million" over "Net income was $5 million": held only when every place that states it says the opposite.
     const mine = isMoney(q) && q.value > 0 && !signedPositive(q) ? profitOrLoss(claimText, q) : 0;

@@ -1,4 +1,5 @@
 import { rangesOf } from "./answer-markdown";
+import { parseCitation } from "./citations";
 import type { CitationMove } from "./citation-fixes";
 
 /**
@@ -68,11 +69,19 @@ export function pageDumps(answer: string, pages: ReadonlyArray<{ page: number; t
   return out;
 }
 
-/** `[p3 "the page's words"]`: a citation in the wrong brackets, which was shown as text and checked by nothing (50.0). */
+/** What a marker in other brackets holds: a page, and words between quotation marks of a pair. */
+const PAGE = String.raw`(?:p{1,2}\.?\s*\d+(?:\s*[-–—]\s*\d+)?|第\s*\d+(?:\s*[-–—至到]\s*\d+)?\s*页)`;
+const QUOTED = String.raw`(?:"[^"\n〔〕]{4,}"|“[^”\n〔〕]{4,}”|「[^」\n〔〕]{4,}」|『[^』\n〔〕]{4,}』)`;
+const OTHER_BRACKETS_RE = new RegExp(
+  [["\\[", "\\](?!\\()"], ["【", "】"], ["（", "）"], ["\\(", "\\)"]].map(([open, close]) => `(?<!\\])${open}\\s*(${PAGE}\\s*[:：,，]?\\s*${QUOTED})\\s*${close}`).join("|"),
+  "gi",
+);
+
+/** `[p3 "the page's words"]`: a citation in the wrong brackets, which was shown as text and checked by nothing (50.0); also in `【】`, `（）` and with “curly” quotation marks (58.0). */
 export function bracketCitations(answer: string): CitationMove[] {
-  return [...answer.matchAll(/\[(p\d+(?:-\d+)?) ("[^"\n〔〕]{4,}")\](?!\()/g)].map((m) => ({
-    raw: m[0],
-    fixed: `〔${m[1]} ${m[2]}〕`,
-    page: Number(/\d+/.exec(m[1]!)![0]),
-  }));
+  return [...answer.matchAll(OTHER_BRACKETS_RE)].flatMap((m) => {
+    const inner = m.slice(1).find((x) => x !== undefined)!;
+    const page = parseCitation(inner)?.pages[0];
+    return page ? [{ raw: m[0], fixed: `〔${inner}〕`, page }] : [];
+  });
 }

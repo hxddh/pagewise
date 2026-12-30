@@ -147,10 +147,9 @@ export async function externalizeBodies<T extends { findings: Finding[] }>(docs:
     stored.add(id);
     pending.delete(id);
   }
-  return docs.map((doc) => ({
-    ...doc,
-    findings: doc.findings.map((f) => (stored.has(f.id) ? withoutBody(f) : f)),
-  }));
+  // A document with nothing to take out is returned as it is, so that its text is not made again (`atomic-store.ts`).
+  const beside = (f: Finding) => f.body !== undefined && stored.has(f.id);
+  return docs.map((doc) => (doc.findings.some(beside) ? { ...doc, findings: doc.findings.map((f) => (beside(f) ? withoutBody(f) : f)) } : doc));
 }
 
 /**

@@ -48,6 +48,12 @@ export function coerceNumericToolInput(inputJson: string): string | null {
 
   const obj = parsed as Record<string, unknown>;
   let changed = false;
+  // A field filled in with nothing is one left out (58.0): `"quote": ""` beside four good marks lost them all.
+  for (const [field, value] of Object.entries(obj)) {
+    if (value !== "" || Object.values(obj).every((v) => v === "")) continue;
+    delete obj[field];
+    changed = true;
+  }
   // Normalize common hallucinated parameter aliases from weak/local models (42.0).
   if (obj.query === undefined && obj.queries === undefined) {
     const alias = obj.q ?? obj.keyword ?? obj.term ?? obj.search;
@@ -84,6 +90,14 @@ export function coerceNumericToolInput(inputJson: string): string | null {
       obj[field] = value === "true";
       changed = true;
     }
+  }
+  // A whole entry with no `op` is a new one (58.0): refused for it, the entry was lost. An id made up for it ("warranty_period")
+  // is no entry's; with one that could be, which is meant is not guessed.
+  const ofAnEntry = typeof obj.id === "string" && /^[0-9a-f-]{6,}$/i.test(obj.id.trim());
+  if (obj.op === undefined && !ofAnEntry && typeof obj.claim === "string" && obj.pages !== undefined) {
+    obj.op = "add";
+    delete obj.id;
+    changed = true;
   }
   const pages = obj.pages;
   if (typeof pages === "number" && Number.isFinite(pages)) {

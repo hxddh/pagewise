@@ -1,4 +1,6 @@
 import type { UIMessage } from "ai";
+import type { AskedAction } from "./asked-action";
+import type { ClosestPassage } from "./closest-passage";
 import type { ActiveReaderSelection } from "./active-selection";
 
 /** Per agent-loop step usage (debug; persisted with chat sessions). */
@@ -82,6 +84,10 @@ export interface PageWiseMessageMetadata {
    * until v35 nothing said so, and a cut answer read as a finished one.
    */
   finishReason?: string;
+  /** The passage nearest to the question, where the answer says the document does not have it (58.0). */
+  closest?: ClosestPassage;
+  /** What the reader asked to have done and was not (58.0): said under the answer, whatever the answer says. */
+  notDone?: AskedAction;
   stoppedBy?: string;
   /**
    * What the provider SDK said it changed or could not do (v36), one line each:
@@ -140,6 +146,11 @@ export function stampMissingFinishedAt<T extends UIMessage>(messages: T[], now: 
     return { ...m, metadata: { ...meta, finishedAt: now } };
   });
   return changed ? next : messages;
+}
+
+/** Whether the answer reached its own end: not cut at a limit, filtered, or broken off on the way (58.0). */
+export function reachedItsEnd(message: UIMessage): boolean {
+  return !["length", "interrupted", "content-filter", "error"].includes(getPageWiseMetadata(message)?.finishReason ?? "");
 }
 
 export function formatDuration(ms: number | undefined): string {

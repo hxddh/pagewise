@@ -20,6 +20,7 @@
  */
 import { readingOf } from "./second-reading-store";
 import { contrastMismatch } from "./claim-contrasts";
+import { limitMismatch } from "./claim-limits";
 import { grantsAndDenies, standsInPassage, statedElsewhere } from "./claim-scope";
 import { misattributed } from "./figures/attribution";
 import { pageRuns } from "./finding-anchors";
@@ -917,6 +918,8 @@ export function claimReasons(
   read((text, words) => negationAddedMismatch(claim, text, words));
   read((text, words) => roleSwapMismatch(claim, text, words));
   if (hard.length + wording.length === 0) read((text) => contrastMismatch(claim, text, ROLE_PAIRS));
+  // A limit is read with the whole passage: one statement alone does not have its condition.
+  if (hard.length + wording.length === 0 && !standsInPassage(claim, passage)) wording.push(...limitMismatch(claim, passage));
   if (hard.length + wording.length === 0 && !options.tableSlice) wording.push(...misattributed(claim, numericContext, statedIn));
 
   const val = options.value?.trim();

@@ -1,6 +1,6 @@
 import { dollarFormulas } from "./formula-text";
 import type { UIMessage } from "ai";
-import { isCitationCheckMessage } from "./run-citation-check";
+import { isAppNote } from "./run-citation-check";
 import { isToolUIPart } from "./tool-part";
 import { answerAsShown } from "./context-echo";
 import { citationsToText, type CitationTextOptions } from "./citations";
@@ -24,7 +24,7 @@ function messageText(message: UIMessage, cite: CitationTextOptions = {}): string
 function steeringSaid(message: UIMessage): string[] {
   const out: string[] = [];
   for (const p of message.parts) {
-    if (p.type !== "steering-message" || isCitationCheckMessage(p.id)) continue;
+    if (p.type !== "steering-message" || isAppNote(p.id)) continue;
     const said = p.parts.map((q) => (q.type === "text" ? q.text : "")).join(" ").trim();
     if (said) out.push(said);
   }

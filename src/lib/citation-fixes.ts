@@ -4,7 +4,8 @@
  * search can show an answer the way the chat does without loading the
  * verification engine. Depends on `citations.ts` (the marker grammar) alone.
  */
-import { citationRe, extractCitations, hasNotInDocumentMark, isAbbreviationStop } from "./citations";
+import { citationRe, extractCitations, hasNotInDocumentMark, isAbbreviationStop, parseCitation } from "./citations";
+import { ACTION_CHECK_ID } from "./asked-action";
 export const CITATION_CHECK_ID = "citation-check";
 export const CITATION_MISSING_ID = `${CITATION_CHECK_ID}:missing`;
 
@@ -20,6 +21,11 @@ export function isCitationCheckMessage(id: string): boolean {
   return id.startsWith(CITATION_CHECK_ID);
 }
 
+/** Whether a steering message is any of the app's own notes. */
+export function isAppNote(id: string): boolean {
+  return isCitationCheckMessage(id) || id.startsWith(ACTION_CHECK_ID);
+}
+
 export function isMissingCitationCheckMessage(id: string): boolean {
   return id.startsWith(CITATION_MISSING_ID);
 }
@@ -28,6 +34,31 @@ export function isMissingCitationCheckMessage(id: string): boolean {
 /** A whole citation marker, inner `〔2024〕` included — the grammar `citations.ts` reads answers with. */
 const MARKER = citationRe().source.replace("〔(", "〔(?:");
 const FIX_LINE = new RegExp(`^\\s*(?:(?:[-*•]|\\d+[.)])\\s*)?(${MARKER})(?:\\s*\\(occurrence (\\d+)\\))?\\s*(?:→|->|=>)\\s*(.*)$`);
+/** The same as models also write it (58.0): the arrow inside the brackets, other brackets, or none. */
+const LOOSE_FIX_LINE =
+  /^\s*(?:(?:[-*•]|\d+[.)])\s*)?([〔【（([])?\s*((?:p{1,2}\.?\s*\d|第\s*\d)[^"“「『\n]{0,16}?(?:"[^\n]+?"|“[^\n]+?”|「[^\n]+?」|『[^\n]+?』)?)\s*([〕】）)\]])?(?:\s*\(occurrence (\d+)\))?\s*(?:→|->|=>)\s*(.*)$/i;
+/** What such a line looks like while it is still being written. */
+const FIX_LINE_BEGUN = /^\s*(?:(?:[-*•]|\d+[.)])\s*)?(?:〔|p{1,2}\.?\s*\d+(?:-\d+)?\s*["“])[^\n]*$/i;
+
+interface FixLine {
+  /** The marker it corrects, in the answer's brackets. */
+  raw: string;
+  occurrence?: number;
+  said: string;
+  loose?: boolean;
+}
+
+function fixLine(line: string): FixLine | null {
+  const m = FIX_LINE.exec(line);
+  if (m) return { raw: m[1]!, said: m[3]!.trim(), ...(m[2] ? { occurrence: Number(m[2]) } : {}) };
+  const l = LOOSE_FIX_LINE.exec(line);
+  if (!l || !parseCitation(l[2]!)) return null;
+  let said = l[5]!.trim();
+  // The bracket that opened before the page closes after the sentence.
+  const closes = l[1] && !l[3] && /[〕】）)\]]$/.test(said) && (!said.endsWith("〕") || said.split("〔").length < said.split("〕").length);
+  if (closes) said = said.slice(0, -1).trim();
+  return { raw: `〔${l[2]!}〕`, said, loose: true, ...(l[4] ? { occurrence: Number(l[4]) } : {}) };
+}
 
 /**
  * Corrections applied where they belong (38.0).
@@ -59,8 +90,38 @@ export function fixCitations<P extends { type: string; text?: string; id?: strin
   parts: readonly P[],
   opts: { finished?: boolean } = {},
 ): CitationFixOutcome<P> {
-  const first = fixCitationsWith(parts, opts.finished ?? true, true);
-  return first.deleted * 2 > first.answerChars ? fixCitationsWith(parts, opts.finished ?? true, false) : first;
+  const said = opts.finished === false ? parts : saidOnce(parts);
+  const first = fixCitationsWith(said, opts.finished ?? true, true);
+  const kept = first.deleted * 2 > first.answerChars ? fixCitationsWith(said, opts.finished ?? true, false) : first;
+  return opts.finished === false ? kept : { ...kept, parts: withoutEchoes(kept.parts) };
+}
+
+/** Lines of the answer said again beside its correction lines (58.0) stand once, where they were. */
+function withoutEchoes<P extends { type: string; text?: string; id?: string }>(parts: readonly P[]): P[] {
+  const at = parts.findIndex((p) => p.type === "steering-message" && isCitationCheckMessage(p.id ?? ""));
+  if (at < 0) return [...parts];
+  const lines = (p: P) => (p.type === "text" ? (p.text ?? "").split("\n") : []);
+  const said = new Set(parts.slice(0, at).flatMap(lines).map((l) => l.trim()).filter((l) => l.length > 5));
+  return parts.flatMap((p, i) => {
+    if (i < at || p.type !== "text" || !lines(p).some((l) => said.has(l.trim()))) return [p];
+    const text = lines(p).filter((l) => !said.has(l.trim())).join("\n").trim();
+    return text ? [{ ...p, text }] : [];
+  });
+}
+
+const sentencesOf = (text: string) => text.split(/(?<=[。！？!?])|(?<=\.)\s+|\n+/).map((x) => x.trim()).filter((x) => x.length > 5);
+
+/** An answer given again after "nothing was marked" (58.0) stands once: the later one, which has what was done. */
+function saidOnce<P extends { type: string; text?: string; id?: string }>(parts: readonly P[]): readonly P[] {
+  const at = parts.findIndex((p) => p.type === "steering-message" && p.id?.startsWith(ACTION_CHECK_ID));
+  if (at < 0) return parts;
+  const textAt = (from: number, to: number) => parts.flatMap((p, i) => (i >= from && i < to && p.type === "text" && p.text?.trim() ? [i] : []));
+  const step = parts.slice(0, at).map((p) => p.type).lastIndexOf("step-start");
+  const before = textAt(step + 1, at);
+  const after = textAt(at + 1, parts.length).map((i) => parts[i]!.text!).join("\n");
+  const said = sentencesOf(before.map((i) => parts[i]!.text!).join("\n"));
+  if (said.length === 0 || said.filter((x) => after.includes(x)).length * 2 < said.length) return parts;
+  return parts.filter((_, i) => !before.includes(i));
 }
 
 function fixCitationsWith<P extends { type: string; text?: string; id?: string }>(
@@ -137,10 +198,10 @@ function fixCitationsAt<P extends { type: string; text?: string; id?: string }>(
 
   // Asked for one line per citation, some models write the whole answer again (48.0): the reader
   // saw it twice. The new one stands where it keeps at least half the first one's sentences.
-  if (finished && !reply.text.split("\n").some((l) => FIX_LINE.test(l)) && extractCitations(reply.text).length > 0) {
+  if (finished && !reply.text.split("\n").some(fixLine) && extractCitations(reply.text).length > 0) {
     const first = answerIdx.map((i) => parts[i]!.text!).join("\n").trim();
     if (reply.text === first) return { parts: without(reply.idx), applied: 0, corrected: 0, removed: 0, deleted: 0, answerChars };
-    const said = first.split(/(?<=[。！？!?])|(?<=\.)\s+|\n+/).map((x) => x.trim()).filter((x) => x.length > 5);
+    const said = sentencesOf(first);
     if (said.length > 1 && said.filter((x) => reply.text.includes(x)).length * 2 >= said.length) {
       const corrected = extractCitations(first).filter((c) => !reply.text.includes(c.raw)).length;
       return { parts: without([...answerIdx, ...reply.before]), applied: 1, corrected, removed: 0, deleted: 0, answerChars };
@@ -180,6 +241,15 @@ function fixCitationsAt<P extends { type: string; text?: string; id?: string }>(
     }
     return list;
   };
+  /** A correction line, naming its marker as the answer writes it. */
+  const lineIn = (line: string): FixLine | null => {
+    const m = fixLine(line);
+    if (!m?.loose || siteList(m.raw).length > 0) return m;
+    const [mine] = extractCitations(m.raw);
+    const words = (quote: string | null) => (quote ?? "").replace(/[\s"'“”‘’]+/g, "");
+    const theirs = answerIdx.flatMap((j) => extractCitations(parts[j]!.text!)).find((c) => `${c.pages}` === `${mine!.pages}` && words(c.quote) === words(mine!.quote));
+    return theirs ? { ...m, raw: theirs.raw } : m;
+  };
   const shift = (j: number, start: number, oldEnd: number, delta: number) => {
     for (const list of sites.values()) {
       list.forEach((site, n) => {
@@ -192,8 +262,8 @@ function fixCitationsAt<P extends { type: string; text?: string; id?: string }>(
   for (const p of out.slice(at + 1)) {
     if (p.type !== "text" || !p.text) continue;
     for (const line of p.text.split("\n")) {
-      const m = FIX_LINE.exec(line);
-      if (m) siteList(m[1]!);
+      const m = lineIn(line);
+      if (m) siteList(m.raw);
     }
   }
   for (let i = at + 1; i < out.length; i += 1) {
@@ -202,24 +272,26 @@ function fixCitationsAt<P extends { type: string; text?: string; id?: string }>(
     const kept: string[] = [];
     const lines = part.text.split("\n");
     lines.forEach((line, n) => {
-      const m = FIX_LINE.exec(line);
+      const m = lineIn(line);
       const unfinished = !finished && i === lastFixPart && n === lines.length - 1;
       let done = false;
-      if (unfinished && (m || /^\s*(?:[-*•]|\d+[.)])\s*〔|^\s*〔/.test(line))) {
+      if (unfinished && (m || FIX_LINE_BEGUN.test(line))) {
         done = true; // dropped, not applied or leaked half-written
-      } else if (m && !m[3]!.trim() && !allowDelete) {
+      } else if (m && !m.said && !allowDelete) {
         done = true; // the sentence stays, its failed mark says why
       } else if (m) {
-        const list = siteList(m[1]!);
-        const site = m[2] ? list[Number(m[2]) - 1] : list.find(Boolean);
+        const list = siteList(m.raw);
+        const site = m.occurrence ? list[m.occurrence - 1] : list.find(Boolean);
         if (site) {
-          const edit = correctionAt(out[site.j]!.text!, m[1]!, m[3]!.trim(), site.pos);
+          // Asked for the sentence with its quotes: a line in a shape of its own that has none is not one to put in.
+          const usable = !m.loose || !m.said || extractCitations(m.said).length > 0;
+          const edit = usable ? correctionAt(out[site.j]!.text!, m.raw, m.said, site.pos) : null;
           if (edit) {
             const was = out[site.j]!.text!.slice(edit.start, edit.oldEnd);
             out[site.j] = { ...out[site.j]!, text: edit.text };
             shift(site.j, edit.start, edit.oldEnd, edit.newEnd - edit.oldEnd);
             applied += 1;
-            if (m[3]!.trim()) count(m[1]!);
+            if (m.said) count(m.raw);
             else {
               removed += 1;
               deleted += edit.oldEnd - edit.start;
@@ -231,7 +303,7 @@ function fixCitationsAt<P extends { type: string; text?: string; id?: string }>(
           // A second bad citation in a sentence already replaced by an earlier
           // fix line in this pass: supersede it instead of leaking raw `〔…〕 → …`.
           applied += 1;
-          if (!takenOut.has(m[1]!)) count(m[1]!);
+          if (!takenOut.has(m.raw)) count(m.raw);
           done = true;
         }
       }
@@ -253,7 +325,7 @@ function fixCitationsAt<P extends { type: string; text?: string; id?: string }>(
 export function withoutFixLines(text: string): string {
   const lines = text
     .split("\n")
-    .filter((line) => !FIX_LINE.test(line) && !/^\s*(?:(?:[-*•]|\d+[.)])\s*)?〔[^\n]*$/.test(line));
+    .filter((line) => !fixLine(line) && !FIX_LINE_BEGUN.test(line));
   const rest = lines.join("\n").trim();
   return /^[^\n]{0,40}[:：]$/.test(rest) ? "" : lines.join("\n");
 }

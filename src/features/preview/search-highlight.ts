@@ -259,13 +259,15 @@ export function highlightOccurrences(
   // Matched as the search matches (v31.2): over the page's runs as one text, whitespace, line wraps and
   // hyphenation folded, so occurrence N here is hit N in the list, across lines too.
   const out: HighlightOccurrence[] = [];
+  // The layer sets a vertical line two fifths of a letter to the side; its runs say where it is, and are evenly set (58.0).
+  const measurable = layer && !items.some((it) => it.layout);
   const runs = joinRuns(items);
   const { folded, map } = foldWithMap(runs.joined);
   const target = foldWithMap(query.trim().normalize("NFC")).folded.trim();
   let occ = 0;
   for (let at = folded.indexOf(target); at >= 0 && target && occ < MAX_OCCURRENCES; at = folded.indexOf(target, at + Math.max(1, target.length))) {
     const [from, to] = [map[at]!, map[at + target.length - 1]! + 1];
-    const measured = layer && out.length < MAX_BOXES ? layerBoxesForRange(layer, runs.joined, from, to) : null;
+    const measured = measurable && out.length < MAX_BOXES ? layerBoxesForRange(layer, runs.joined, from, to) : null;
     (measured ?? boxesForRange(items, runs, from, to, geometry)).forEach((box) => {
       // Past the cap boxes are not drawn, but each occurrence keeps its first box to step and scroll to.
       if (out.length < MAX_BOXES || !out.some((o) => o.occurrence === occ)) out.push({ box, occurrence: occ });

@@ -1,6 +1,6 @@
-import { useRef, useState, type Ref } from "react";
+import { useState, type Ref } from "react";
 import { useI18n } from "../../i18n";
-import { formatLlmError } from "../../lib/llm-errors";
+import { formatLlmError, type TranslateFn } from "../../lib/llm-errors";
 import { testImage, testToolCall } from "../../model/connection-test";
 import { listModels } from "../../model/discovery";
 import { cleanKey, keyIsWellFormed, keyState, needsKey, saveKey } from "../../model/keys";
@@ -48,6 +48,15 @@ function labelFor(kind: ConnectionKind, baseURL: string): string {
 
 const message = (e: unknown) => (e instanceof Error && e.message ? e.message : String(e));
 
+/** The model for scans that a service has, tried on an image. */
+async function scanModel(connection: Connection, t: TranslateFn): Promise<string> {
+  const models = await listModels(connection, { refresh: true });
+  const { vision } = pickRoles("openrouter", models, await capabilitiesFor(connection, models));
+  if (!vision) throw new Error(t("settings.setupNoVisionModel"));
+  await testImage(connection, vision, { t });
+  return vision;
+}
+
 /**
  * The one-screen setup (docs/MODEL-CONFIG.md, "What the reader sees"): a
  * service, a key, and Continue. The connection is saved first — every test
@@ -68,16 +77,16 @@ export function SetupAssistant({ keyRef, onDone, onSkip, onSaveError }: SetupAss
   const [error, setError] = useState<string | null>(null);
   const [outcome, setOutcome] = useState<Outcome | null>(null);
   /** The connection this screen saved, so Continue again changes it instead of adding another. */
-  const saved = useRef<Connection | null>(null);
+  const [saved, setSaved] = useState<Connection | null>(null);
 
   const [scansOpen, setScansOpen] = useState(false);
   const [scansKey, setScansKey] = useState("");
   const [scansBusy, setScansBusy] = useState(false);
   const [scansError, setScansError] = useState<string | null>(null);
-  const scansConnection = useRef<Connection | null>(null);
+  const [scansConnection, setScansConnection] = useState<Connection | null>(null);
 
   const busy = step !== null;
-  const keyKept = saved.current?.kind === kind && keyState(saved.current) !== "missing";
+  const keyKept = saved?.kind === kind && keyState(saved) !== "missing";
 
   function choose(next: ConnectionKind) {
     setKind(next);
@@ -86,7 +95,7 @@ export function SetupAssistant({ keyRef, onDone, onSkip, onSaveError }: SetupAss
   }
 
   async function saveConnection(url: string): Promise<Connection> {
-    const prev = saved.current;
+    const prev = saved;
     if (prev && prev.kind === kind) {
       if (prev.baseURL === url) return prev;
       return updateConnection(prev.id, { baseURL: url, label: labelFor(kind, url) });
@@ -111,88 +120,88 @@ export function SetupAssistant({ keyRef, onDone, onSkip, onSaveError }: SetupAss
       setError(t("llm.apiKeyMalformed"));
       return;
     }
+    await connect(url).finally(() => setStep(null));
+  }
+
+  async function connect(url: string) {
+    setStep("saving");
+    let connection: Connection;
     try {
-      setStep("saving");
-      let connection: Connection;
-      try {
-        connection = await saveConnection(url);
-        saved.current = connection;
-      } catch {
-        onSaveError?.();
-        setError(t("settings.saveFailed"));
-        return;
-      }
-      let sessionKey = keyState(connection) === "session";
-      if (needsKey(connection) && key.trim()) {
-        sessionKey = (await saveKey(connection, key)) === "session";
-        setKey("");
-      }
-
-      setStep("listing");
-      let models;
-      try {
-        models = await listModels(connection, { refresh: true });
-      } catch (e) {
-        setError(formatLlmError(e, t));
-        return;
-      }
-      if (models.length === 0) {
-        setError(t("settings.setupNoModels", { service: connection.label }));
-        return;
-      }
-      const picks = pickRoles(kind, models, await capabilitiesFor(connection, models));
-      if (!picks.assistant) {
-        setError(t("settings.setupNoToolModel", { service: connection.label }));
-        return;
-      }
-
-      setStep("testing");
-      try {
-        await testToolCall(connection, picks.assistant, { t });
-      } catch (e) {
-        setError(message(e));
-        return;
-      }
-      let vision = picks.vision;
-      let imageFailed = false;
-      if (vision) {
-        // A model that cannot read the test image is no scan model; the assistant still works.
-        vision = await testImage(connection, vision, { t }).then(
-          () => vision,
-          () => {
-            imageFailed = true;
-            return null;
-          },
-        );
-      }
-
-      try {
-        await setRoles({
-          assistant: { connection: connection.id, model: picks.assistant, reasoning: "auto", verbosity: "auto" },
-          // After a failed image test the role is off, not unset: unset would
-          // fall back to an assistant that claims to see (roles.ts).
-          vision: vision ? { connection: connection.id, model: vision } : imageFailed ? VISION_OFF : null,
-          quick: picks.quick ? { connection: connection.id, model: picks.quick } : null,
-        });
-      } catch {
-        onSaveError?.();
-        setError(t("settings.saveFailed"));
-        return;
-      }
-      if (vision && !sessionKey) {
-        onDone();
-        return;
-      }
-      setOutcome({ service: connection.label, assistant: picks.assistant, vision: vision ? `${connection.label} · ${vision}` : null, sessionKey });
-    } finally {
-      setStep(null);
+      connection = await saveConnection(url);
+      setSaved(connection);
+    } catch {
+      onSaveError?.();
+      setError(t("settings.saveFailed"));
+      return;
     }
+    let sessionKey = keyState(connection) === "session";
+    if (needsKey(connection) && key.trim()) {
+      sessionKey = (await saveKey(connection, key)) === "session";
+      setKey("");
+    }
+
+    setStep("listing");
+    let models;
+    try {
+      models = await listModels(connection, { refresh: true });
+    } catch (e) {
+      setError(formatLlmError(e, t));
+      return;
+    }
+    if (models.length === 0) {
+      setError(t("settings.setupNoModels", { service: connection.label }));
+      return;
+    }
+    const picks = pickRoles(kind, models, await capabilitiesFor(connection, models));
+    if (!picks.assistant) {
+      setError(t("settings.setupNoToolModel", { service: connection.label }));
+      return;
+    }
+
+    setStep("testing");
+    try {
+      await testToolCall(connection, picks.assistant, { t });
+    } catch (e) {
+      setError(message(e));
+      return;
+    }
+    let vision = picks.vision;
+    let imageFailed = false;
+    if (vision) {
+      // A model that cannot read the test image is no scan model; the assistant still works.
+      vision = await testImage(connection, vision, { t }).then(
+        () => vision,
+        () => {
+          imageFailed = true;
+          return null;
+        },
+      );
+    }
+
+    try {
+      await setRoles({
+        assistant: { connection: connection.id, model: picks.assistant, reasoning: "auto", verbosity: "auto" },
+        // After a failed image test the role is off, not unset: unset would
+        // fall back to an assistant that claims to see (roles.ts).
+        vision: vision ? { connection: connection.id, model: vision } : imageFailed ? VISION_OFF : null,
+        quick: picks.quick ? { connection: connection.id, model: picks.quick } : null,
+      });
+    } catch {
+      onSaveError?.();
+      setError(t("settings.saveFailed"));
+      return;
+    }
+    if (vision && !sessionKey) {
+      onDone();
+      return;
+    }
+    setOutcome({ service: connection.label, assistant: picks.assistant, vision: vision ? `${connection.label} · ${vision}` : null, sessionKey });
   }
 
   async function addScans() {
     if (scansBusy) return;
     setScansError(null);
-    const known = scansConnection.current;
+    const known = scansConnection;
     if (!scansKey.trim() && !(known && keyState(known) !== "missing")) {
       setScansError(t("llm.apiKeyRequired"));
       return;
@@ -202,41 +211,38 @@ export function SetupAssistant({ keyRef, onDone, onSkip, onSaveError }: SetupAss
       return;
     }
     setScansBusy(true);
+    await connectScans(known).finally(() => setScansBusy(false));
+  }
+
+  async function connectScans(known: Connection | null) {
+    let connection: Connection;
     try {
-      let connection: Connection;
-      try {
-        connection = known ?? (await addConnection({ kind: "openrouter", label: KIND_PRESETS.openrouter.label, baseURL: KIND_PRESETS.openrouter.baseURL }));
-        scansConnection.current = connection;
-      } catch {
-        onSaveError?.();
-        setScansError(t("settings.saveFailed"));
-        return;
-      }
-      let sessionKey = keyState(connection) === "session";
-      if (scansKey.trim()) {
-        sessionKey = (await saveKey(connection, scansKey)) === "session";
-        setScansKey("");
-      }
-      let vision: string | null;
-      try {
-        const models = await listModels(connection, { refresh: true });
-        vision = pickRoles("openrouter", models, await capabilitiesFor(connection, models)).vision;
-        if (!vision) throw new Error(t("settings.setupNoVisionModel"));
-        await testImage(connection, vision, { t });
-      } catch (e) {
-        setScansError(e instanceof Error && e.message ? e.message : formatLlmError(e, t));
-        return;
-      }
-      await setRoles({ vision: { connection: connection.id, model: vision } });
-      if (!sessionKey && !outcome?.sessionKey) {
-        onDone();
-        return;
-      }
-      setScansOpen(false);
-      setOutcome((o) => (o ? { ...o, vision: `${connection.label} · ${vision}`, sessionKey: true } : o));
-    } finally {
-      setScansBusy(false);
+      connection = known ?? (await addConnection({ kind: "openrouter", label: KIND_PRESETS.openrouter.label, baseURL: KIND_PRESETS.openrouter.baseURL }));
+      setScansConnection(connection);
+    } catch {
+      onSaveError?.();
+      setScansError(t("settings.saveFailed"));
+      return;
     }
+    let sessionKey = keyState(connection) === "session";
+    if (scansKey.trim()) {
+      sessionKey = (await saveKey(connection, scansKey)) === "session";
+      setScansKey("");
+    }
+    let vision: string;
+    try {
+      vision = await scanModel(connection, t);
+    } catch (e) {
+      setScansError(e instanceof Error && e.message ? e.message : formatLlmError(e, t));
+      return;
+    }
+    await setRoles({ vision: { connection: connection.id, model: vision } });
+    if (!sessionKey && !outcome?.sessionKey) {
+      onDone();
+      return;
+    }
+    setScansOpen(false);
+    setOutcome((o) => (o ? { ...o, vision: `${connection.label} · ${vision}`, sessionKey: true } : o));
   }
 
   if (outcome) {
@@ -264,7 +270,7 @@ export function SetupAssistant({ keyRef, onDone, onSkip, onSaveError }: SetupAss
                     setScansKey(v);
                     setScansError(null);
                   }}
-                  saved={scansConnection.current ? keyState(scansConnection.current) : "missing"}
+                  saved={scansConnection ? keyState(scansConnection) : "missing"}
                   onEnter={() => void addScans()}
                 />
                 {scansError && <StatusLine role="inline" tone="error" message={scansError} />}
@@ -326,7 +332,7 @@ export function SetupAssistant({ keyRef, onDone, onSkip, onSaveError }: SetupAss
             setKey(v);
             setError(null);
           }}
-          saved={keyKept && saved.current ? keyState(saved.current) : "missing"}
+          saved={keyKept && saved ? keyState(saved) : "missing"}
           onEnter={() => void start()}
         />
       )}

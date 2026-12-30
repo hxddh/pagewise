@@ -73,6 +73,7 @@ import {
 } from "./citations";
 import { markdownToPlainText } from "./markdown-text";
 import { quantities, statedIn, type Quantity } from "./quantities";
+import { readingOf } from "./second-reading-store";
 import { citationLevel, type TrustLevel } from "./trust-level";
 
 /** The state of one sentence. `pending` is the transient sixth: its check is running. */
@@ -440,6 +441,24 @@ function citedPassages(path: string, sentences: readonly AnswerSentence[]): stri
   return parts.join("\n");
 }
 
+const COMPARES =
+  /\b(?:more|less|fewer|higher|lower|faster|slower|better|worse|larger|smaller|longer|shorter|above|below|over|under|ahead|behind|beats?|outperform\w*|improv\w*|reduc\w*|gap|versus|vs)\b|比|高出|低出|多出|高于|低于|优于|劣于|快于|慢于|领先|落后|相差|差距/i;
+
+/**
+ * A comparison with a figure and no marker (58.0): "2.1 points over LRU" is worked out from what the answer cites,
+ * and nothing held it to that. The quick model is asked of it beside those passages; this is what it is given.
+ */
+export function isUncitedComparison(sentence: AnswerSentence): boolean {
+  return sentence.citations.length === 0 && !sentence.row && COMPARES.test(sentence.text) && quantities(sentence.text).length > 0;
+}
+
+/** Those of an answer, each with the cited text it is read beside. */
+export function uncitedComparisons(path: string, markdown: string): Array<{ claim: string; passage: string }> {
+  const sentences = answerSentences(markdown);
+  const passage = citedPassages(path, sentences);
+  return passage ? sentences.filter(isUncitedComparison).map((s) => ({ claim: s.text, passage })) : [];
+}
+
 /**
  * Every sentence of the answer with the state of its evidence, read from the
  * checks the chips already ran (`citation-check.ts`).
@@ -454,9 +473,13 @@ export function sentenceStates(path: string, markdown: string, asOf?: unknown): 
   const sentences = answerSentences(markdown);
   // Read once: the answer's own cited text is the evidence every sentence with
   // no marker is checked against.
-  const evidence = quantities(citedPassages(path, sentences), { implicit: true });
+  const cited = citedPassages(path, sentences);
+  const evidence = quantities(cited, { implicit: true });
   return sentences.map((sentence) => {
     if (sentence.citations.length === 0) {
+      if (isUncitedComparison(sentence) && readingOf(sentence.text, cited)) {
+        return { sentence, state: "check", reason: "mismatch", numbersInEvidence: false };
+      }
       return {
         sentence,
         state: "unchecked",

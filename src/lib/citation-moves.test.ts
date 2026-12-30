@@ -44,3 +44,29 @@ describe("a right quote under a wrong page number (48.0)", () => {
     expect(await moved(answer)).toBe(answer);
   });
 });
+
+describe("a page number with no quote (58.0)", () => {
+  it("is put right with the page's own words, where the sentence is one other page's", async () => {
+    const answer = "甲方逾期付款的，每逾期一日支付千分之一〔p1〕。The seller warrants the equipment for thirty-six months in all〔p2〕.";
+    expect(await moved(answer)).toBe(
+      '甲方逾期付款的，每逾期一日支付千分之一〔p3 "甲方逾期付款的，每逾期一日支付千分之一"〕。' +
+        'The seller warrants the equipment for thirty-six months in all〔p1 "The seller warrants the equipment for thirty-six months"〕.',
+    );
+  });
+
+  it("moves the one that is wrong, not its twin that is right", async () => {
+    const answer = "甲方逾期付款的，每逾期一日支付千分之一〔p1〕。\n\nThe seller warrants the equipment for thirty-six months〔p1〕.";
+    expect(await moved(answer)).toBe(
+      '甲方逾期付款的，每逾期一日支付千分之一〔p3 "甲方逾期付款的，每逾期一日支付千分之一"〕。\n\nThe seller warrants the equipment for thirty-six months〔p1〕.',
+    );
+  });
+
+  it.each([
+    ["right already", "The seller warrants the equipment for thirty-six months〔p1〕."],
+    ["on two pages alike", "Payment is due within sixty days of the invoice date〔p1〕."],
+    ["in words of its own", "The warranty lasts three years from the day of handover〔p2〕."],
+    ["with the right page beside it", "The seller warrants the equipment for thirty-six months〔p2〕〔p1〕."],
+  ])("is left alone when it is %s", async (_why, answer) => {
+    expect(await moved(answer)).toBe(answer);
+  });
+});

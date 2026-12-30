@@ -122,3 +122,75 @@ describe("a closing tag that was never opened (57.0)", () => {
     }
   });
 });
+
+describe("a call written without its wrapper (58.0)", () => {
+  const string = { type: "string" };
+  const numbers = { type: "array", items: { type: "integer" } };
+  const offered = [
+    { type: "function", name: "read", inputSchema: { properties: { pages: string, section: string }, required: [] } },
+    { type: "function", name: "search", inputSchema: { properties: { query: string }, required: ["query"] } },
+    { type: "function", name: "show", inputSchema: { properties: { page: { type: "integer" }, quote: string, marks: { type: "array" } } } },
+    {
+      type: "function",
+      name: "record",
+      inputSchema: {
+        properties: { op: { type: "string", enum: ["add", "replace"] }, claim: string, evidence: string, pages: numbers, key: string, value: string },
+        required: ["op"],
+      },
+    },
+  ];
+  async function reply(text: string, size: number, question = "Record this.") {
+    const parts: Part[] = [{ type: "text-start", id: "t" }];
+    for (let i = 0; i < text.length; i += size) parts.push({ type: "text-delta", id: "t", delta: text.slice(i, i + size) });
+    parts.push({ type: "text-end", id: "t" }, { type: "finish", finishReason: { unified: "stop", raw: "stop" }, usage: {} as never });
+    const { stream } = await textRecovery.wrapStream!({
+      doStream: async () => ({ stream: new ReadableStream<Part>({ start: (c) => (parts.forEach((p) => c.enqueue(p)), c.close()) }) }),
+      params: { prompt: [{ role: "user", content: [{ type: "text", text: question }] }], tools: offered },
+      model: { provider: "local", modelId: `w${(asked += 1)}` },
+    } as never);
+    const out: Part[] = [];
+    for await (const p of stream as unknown as AsyncIterable<Part>) out.push(p);
+    return {
+      text: out.flatMap((p) => (p.type === "text-delta" ? [p.delta] : [])).join(""),
+      calls: out.flatMap((p) => (p.type === "tool-call" ? [[p.toolName, JSON.parse(p.input)]] : [])),
+    };
+  }
+  const claim = { claim: "The warranty is 36 months", evidence: "thirty-six months", pages: [3] };
+  const made = [["record", { op: "add", ...claim }]];
+  const json = JSON.stringify(claim, null, 2);
+
+  it.each([1, 6, 900])("is made, %i characters at a time", async (size) => {
+    expect(await reply(`record ${json}`, size)).toEqual({ text: "", calls: made });
+    expect(await reply(`\`\`\`\nrecord ${json}\n\`\`\``, size)).toEqual({ text: "", calls: made });
+    expect(await reply(json, size)).toEqual({ text: "", calls: made });
+    expect(await reply(`It is 36 months.\n\nrecord ${json}`, size)).toEqual({ text: "It is 36 months.\n\n", calls: made });
+    expect(await reply(`It is 36 months.\n\n\`\`\`json\n${json}\n\`\`\``, size)).toEqual({ text: "It is 36 months.\n\n", calls: made });
+    const marks = { marks: [{ page: 2, quote: "within thirty days" }] };
+    expect(await reply(`\`\`\`json\n${JSON.stringify(marks)}\n\`\`\``, size)).toEqual({ text: "", calls: [["show", marks]] });
+    expect(await reply(`\`\`\`json\n${JSON.stringify({ show: marks }, null, 2)}\n\`\`\``, size)).toEqual({ text: "", calls: [["show", marks]] });
+    expect(await reply("Marked below:\n\n```json\n", size)).toEqual({ text: "Marked below:\n\n", calls: [] });
+    const cited = `record {"claim": "It is 36 months", "evidence": "〔p3 "thirty-six months"〕", "pages": [3]}`;
+    expect((await reply(cited, size)).calls).toEqual([["record", { op: "add", claim: "It is 36 months", evidence: "〔p3 “thirty-six months”〕", pages: [3] }]]);
+    expect((await reply(`record ${json}\nrecord ${json}`, size)).calls).toEqual([...made, ...made]);
+  });
+
+  it.each([
+    'The setting is:\n\n{"key": "timeout", "value": "30"}',
+    '{"key": "timeout", "value": "30"}',
+    'The request is:\n\n{"query": "payment"}',
+    'search {"query": {"match": "payment"}}',
+    `The manual's example:\n\n\`\`\`json\n${json}\n\`\`\`\n\nIt names the pages.`,
+    `record ${json} is what page 4 shows.`,
+    'record {"claim": "cut',
+    "read the clause again: it is 36 months.\nshow and record are verbs.",
+    '{"show": "the setting", "record": {"claim": "x"}}',
+    '{"record": {"title": "Abbey Road", "year": 1969}}',
+    "```json\n{\"name\": \"Acme\"}\n```",
+  ])("an answer with JSON stays one: %s", async (text) => {
+    for (const size of [1, 7, 900]) expect(await reply(text, size)).toEqual({ text, calls: [] });
+  });
+
+  it("is not made for a reader who asked for JSON", async () => {
+    expect(await reply(json, 7, "Give me the claim as JSON")).toEqual({ text: json, calls: [] });
+  });
+});

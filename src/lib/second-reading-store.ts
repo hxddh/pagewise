@@ -6,6 +6,12 @@ import { notifyChecks, results } from "./citation-check-store";
  * not by document or page, so a verdict can never be applied to other words.
  */
 const readings = new Map<string, boolean>();
+let revision = 0;
+
+/** Moves with every new verdict: an answer's sentences are read again then (58.0), those with no chip among them. */
+export function readingsRevision(): number {
+  return revision;
+}
 
 /** cyrb53 of the claim and the passage: what the conversation keeps, instead of the passage. */
 export function readingKey(claim: string, passage: string): string {
@@ -35,6 +41,7 @@ export function noteReadings(said: Readonly<Record<string, boolean>>): void {
     fresh = true;
   }
   if (!fresh) return;
+  revision += 1;
   // Readers are told by the check object: a new one each, so that every sentence is read again.
   for (const [key, check] of results) if (check.status === "located") results.set(key, { ...check });
   notifyChecks();

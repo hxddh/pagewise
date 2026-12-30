@@ -2,6 +2,7 @@ import { useCallback, useEffect, useEffectEvent, useLayoutEffect, useMemo, useRe
 import { buildScaleKey, measurePages, prerenderPageInIdle } from "../../lib/pdf";
 import type { LoadedDocument, PreviewQuality } from "../../lib/types";
 import type { ZoomMode } from "../../lib/zoom";
+import { observeSettled, paneTiming, panesSliding } from "../../lib/pane-slide";
 import { PageSlot } from "./PageSlot";
 import type { PageMarginBox } from "./PageGutter";
 import {
@@ -25,6 +26,7 @@ import {
   twoPageScale,
   visibleRange,
   wideFit,
+  type PageLayout,
   type PageSize,
 } from "./page-layout";
 
@@ -136,10 +138,13 @@ export function PageScroller({
     () => seedInitialSizes(doc, pageCount).sizes,
   );
   const [containerWidth, setContainerWidth] = useState(0);
-  const [scrollTop, setScrollTop] = useState(0);
+  // Where the view was last seen, and in which layout.
+  const [view, setView] = useState<{ top: number; layout: PageLayout | null }>({ top: 0, layout: null });
   const [viewportHeight, setViewportHeight] = useState(0);
   const [hurried, setHurried] = useState(false);
   const [pinching, setPinching] = useState(false);
+  // A pane beside the page is on its way (58.0): the page goes along in the picture it has, and is drawn anew once.
+  const [gliding, setGliding] = useState(false);
   // The pages a selection runs over, kept mounted however far the reader scrolls: its words are there.
   const [selected, setSelected] = useState<{ from: number; to: number } | null>(null);
 
@@ -148,6 +153,10 @@ export function PageScroller({
   // causes is not read back as the reader having navigated.
   const selfScrollRef = useRef(false);
   const lastScrollRef = useRef(0);
+  // Where the view should stand (58.0). A shorter column is held at its end by the browser before the effects below
+  // run, and the line there is not the reader's: this one is kept until they scroll, and is gone back to.
+  const heldRef = useRef({ top: 0, shown: 0 });
+  const glideRef = useRef<Animation | null>(null);
   const scrollDirRef = useRef<1 | -1>(1);
   const hurryTimerRef = useRef<number | undefined>(undefined);
   const pinchTimerRef = useRef<number | undefined>(undefined);
@@ -200,6 +209,11 @@ export function PageScroller({
     () => layoutPages(sizes, pageCount, scale, PAGE_GAP, paired, room, fitHeight > 0 ? wideFit(fitWidthReference(sizes, allMeasured), fitHeight) : null),
     [sizes, pageCount, scale, paired, room, fitHeight, allMeasured],
   );
+  // Pages of another size put another page there: drawn by the old number, the one being read was taken down and
+  // drawn again (58.0).
+  const scrollTop = view.layout && view.layout !== layout ? view.top + scrollShiftForScale(view.layout, layout, view.top, 0, page) : view.top;
+  /** What the view was last fitted by. */
+  const relayoutRef = useRef({ layout, scale, page, zoom, room, fitHeight });
   // What the header names and a zoom step or a pinch starts from: the page being read.
   const pageScale = layout.scales[page - 1] ?? scale;
 
@@ -207,7 +221,6 @@ export function PageScroller({
   // otherwise the settled `scale` is the base.
   const latestPinchScaleRef = useRef(scale);
   const pinchAnchorRef = useRef<{ x: number; y: number; page?: number } | null>(null);
-  const zoomSubpixelYRef = useRef(0);
 
   // A slide fitted to the width fills the view as "Fit page" does: a screen is a page there too.
   const pageHeight = layout.heights[page - 1] ?? 0;
@@ -232,7 +245,7 @@ export function PageScroller({
   // Speculative directional pre-rasterization after steady user scrolling so
   // reading scroll hits warm ImageBitmaps without competing with open/resize/chat (29.0).
   useEffect(() => {
-    if (doc.kind !== "pdf" || hurried || pinching || pageCount <= 1) {
+    if (doc.kind !== "pdf" || hurried || pinching || gliding || pageCount <= 1) {
       return;
     }
     const nextTarget = scrollDirRef.current >= 0 ? last + 1 : first - 1;
@@ -261,7 +274,7 @@ export function PageScroller({
         window.cancelIdleCallback(idleId);
       }
     };
-  }, [doc.kind, doc.path, pageCount, first, last, hurried, pinching]);
+  }, [doc.kind, doc.path, pageCount, first, last, hurried, pinching, gliding]);
 
   // Measure the window the reader is in, and a margin either side. Measuring
   // the whole document on open is a background chain with no ceiling; the
@@ -308,21 +321,50 @@ export function PageScroller({
     if (!node) return;
     setContainerWidth(node.clientWidth);
     setViewportHeight(node.clientHeight);
+    setGliding(panesSliding());
   }, []);
+
+  /** Where the view should stand: where it does, unless only the end of a shorter column put it there. */
+  const standsAt = useCallback((node: HTMLElement) => {
+    const now = node.scrollTop;
+    const tail = node.lastElementChild as HTMLElement; // `scrollHeight` counts a page still gliding to its size
+    const end = tail.offsetTop + tail.offsetHeight - node.clientHeight;
+    const { top, shown } = heldRef.current;
+    const same = Math.abs(now - shown) <= 1 || (end < shown && Math.abs(now - end) <= 1);
+    heldRef.current = { top: same ? top : now, shown: now };
+    return heldRef.current.top;
+  }, []);
+
+  const setScrollTop = useCallback((top: number) => {
+    const { layout: now } = relayoutRef.current;
+    setView((seen) => (seen.top === top && seen.layout === now ? seen : { top, layout: now }));
+  }, []);
+
+  /** Scrolls there. Not read back as the reader's: the flag goes with the next frame, after the event this causes. */
+  const stand = useCallback((node: HTMLElement, top: number) => {
+    const was = node.scrollTop;
+    node.scrollTop = Math.max(0, top);
+    heldRef.current = { top: Math.max(0, top), shown: node.scrollTop };
+    setScrollTop(node.scrollTop);
+    if (node.scrollTop === was) return;
+    selfScrollRef.current = true;
+    requestAnimationFrame(() => {
+      selfScrollRef.current = false;
+    });
+  }, [setScrollTop]);
 
   const bind = useCallback(
     (node: HTMLDivElement | null) => {
       nodeRef.current = node;
       containerRef?.(node);
       if (!node) return;
-      readLayout();
-      const ro = new ResizeObserver(readLayout);
-      ro.observe(node);
+      if (!panesSliding()) readLayout();
+      const stop = observeSettled(node, readLayout);
       // React 19 calls this cleanup instead of re-invoking the ref with null,
       // so anything holding the node has to be told here or it keeps pointing
       // at a node that has left the document.
       return () => {
-        ro.disconnect();
+        stop();
         nodeRef.current = null;
         containerRef?.(null);
       };
@@ -332,7 +374,6 @@ export function PageScroller({
 
   const settlePinch = useEffectEvent(() => {
     setPinching(false);
-    zoomSubpixelYRef.current = 0;
     onPinchZoom?.(latestPinchScaleRef.current, true);
   });
 
@@ -406,7 +447,6 @@ export function PageScroller({
   // panel opening, a landscape page being measured, a zoom. The reader
   // stays on the same page, the same fraction of the way down it, instead of
   // being thrown back to the page's top.
-  const relayoutRef = useRef({ layout, scale, page, zoom, room, fitHeight });
   // Set when a scale change re-anchored the reader: the page under them was
   // re-derived there, and the page-sync effect must not read the app's page
   // from before the change and jump back to its top.
@@ -417,11 +457,25 @@ export function PageScroller({
   // The latest `onPageChange`, so the anchor effect can report a page that
   // changed under the reader without re-running on every parent render.
   const reportPageChange = useEffectEvent((next: number) => onPageChange(next));
+  /** Beside a pane that slides, the page goes from the size and the line it was seen at to its new ones. */
+  const glide = (node: HTMLElement, prev: typeof layout) => {
+    const timing = panesSliding() ? paneTiming() : null;
+    const column = node.querySelector<HTMLElement>(".pdf-scroller-column");
+    if (!timing || !column) return;
+    const seen = glideRef.current?.playState === "running" ? new DOMMatrix(getComputedStyle(column).transform).a : 1;
+    glideRef.current?.cancel();
+    const from = (seen * (prev.widths[page - 1] ?? 1)) / (layout.widths[page - 1] ?? 1);
+    const by = from * (node.scrollTop - heldRef.current.top);
+    if (Math.abs(from - 1) < 0.001 && Math.abs(by) < 1) return;
+    column.style.transformOrigin = `50% ${node.scrollTop}px`;
+    glideRef.current = column.animate([{ transform: `translateY(${by}px) scale(${from})` }, { transform: "none" }], timing);
+  };
   useLayoutEffect(() => {
     const node = nodeRef.current;
     const prev = relayoutRef.current;
     relayoutRef.current = { layout, scale, page, zoom, room, fitHeight };
     if (!node) return;
+    const at = standsAt(node);
     const prevContentW = contentWidth(prev.layout, node.clientWidth);
     const nextContentW = contentWidth(layout, node.clientWidth);
     // A whole-page view shows whole pages (53.0): chosen from the middle of a page it stood across two, and a
@@ -432,18 +486,13 @@ export function PageScroller({
       prev.scale !== scale &&
       prev.zoom === zoom &&
       prev.page !== page &&
-      currentPageAtScroll(prev.layout, node.scrollTop, node.clientHeight, page) !== page;
+      currentPageAtScroll(prev.layout, at, node.clientHeight, page) !== page;
     if (whole && (prev.zoom !== zoom || steppedTo)) {
-      const { scrollTop: top, scrollLeft: left } = node;
-      selfScrollRef.current = true;
-      node.scrollTop = offsetForPage(layout, page);
+      const left = node.scrollLeft;
+      stand(node, offsetForPage(layout, page));
       node.scrollLeft = Math.round((nextContentW - node.clientWidth) / 2);
-      setScrollTop(node.scrollTop);
-      if (!isWholeView(prev.zoom)) leftAtRef.current = { path: doc.path, page, layout: prev.layout, top, left, stands: node.scrollTop };
+      if (!isWholeView(prev.zoom)) leftAtRef.current = { path: doc.path, page, layout: prev.layout, top: at, left, stands: node.scrollTop };
       else if (leftAtRef.current) leftAtRef.current.stands = node.scrollTop;
-      requestAnimationFrame(() => {
-        selfScrollRef.current = false;
-      });
       return;
     }
     // Pages fitted on their own change scale with the window, and on leaving fit-width, when the column's need not.
@@ -457,14 +506,8 @@ export function PageScroller({
         if (!pointer) {
           const grown = (layout.widths[page - 1] ?? 1) / (back.layout.widths[page - 1] ?? 1);
           const off = back.left + node.clientWidth / 2 - contentWidth(back.layout, node.clientWidth) / 2;
-          selfScrollRef.current = true;
-          node.scrollTop = back.top + scrollShiftForScale(back.layout, layout, back.top, 0);
+          stand(node, back.top + scrollShiftForScale(back.layout, layout, back.top, 0));
           node.scrollLeft = Math.round((nextContentW - node.clientWidth) / 2 + off * grown);
-          zoomSubpixelYRef.current = 0;
-          setScrollTop(node.scrollTop);
-          requestAnimationFrame(() => {
-            selfScrollRef.current = false;
-          });
           // As below: the page the app names is from before.
           const seen = currentPageAtScroll(layout, node.scrollTop, node.clientHeight, page);
           if (seen !== page) {
@@ -477,10 +520,7 @@ export function PageScroller({
       const anchorY = pointer ? pointer.y : 0;
       // Of a pair, the page under the fingers, not the one the toolbar names (48.0).
       const held = pointer?.page ?? page;
-      const rawShift = scrollShiftForScale(prev.layout, layout, node.scrollTop + anchorY, 0, held);
-      const totalShift = rawShift + zoomSubpixelYRef.current;
-      const wholeShift = Math.trunc(totalShift);
-      zoomSubpixelYRef.current = totalShift - wholeShift;
+      const shift = scrollShiftForScale(prev.layout, layout, at + anchorY, 0, held);
 
       let nextScrollLeft = node.scrollLeft;
       if (nextContentW > node.clientWidth || node.scrollLeft > 0) {
@@ -496,15 +536,9 @@ export function PageScroller({
         );
       }
 
-      if (wholeShift !== 0 || nextScrollLeft !== node.scrollLeft) {
-        selfScrollRef.current = true;
-        if (wholeShift !== 0) node.scrollTop = Math.max(0, node.scrollTop + wholeShift);
-        if (nextScrollLeft !== node.scrollLeft) node.scrollLeft = nextScrollLeft;
-        setScrollTop(node.scrollTop);
-        requestAnimationFrame(() => {
-          selfScrollRef.current = false;
-        });
-      }
+      stand(node, at + shift);
+      if (nextScrollLeft !== node.scrollLeft) node.scrollLeft = nextScrollLeft;
+      glide(node, prev.layout);
       const next = currentPageAtScroll(layout, node.scrollTop, node.clientHeight, held);
       // In fit-page mode, a scale change triggered solely by stepping onto a different-sized page
       // must not bounce `page` right back to `prev.page` and oscillate across the boundary (40.0).
@@ -522,18 +556,15 @@ export function PageScroller({
       if (back) back.stands = node.scrollTop;
       return;
     }
-    const shift = scrollShiftForRelayout(prev.layout, layout, node.scrollTop, node.clientHeight, page);
+    const shift = scrollShiftForRelayout(prev.layout, layout, at, node.clientHeight, page);
     // A wider page measured moves the middle every page is centred on; the view goes with it (54.0).
     const across = (nextContentW - prevContentW) / 2;
-    if (shift === 0 && across === 0) return;
-    selfScrollRef.current = true;
-    if (shift !== 0) node.scrollTop += shift;
+    // And at the end of the column there is room again, or less: a taller window, the panel over the ask bar.
+    if (shift === 0 && across === 0 && Math.abs(node.scrollTop - at) < 1) return;
+    stand(node, at + shift);
     if (across !== 0) node.scrollLeft += across;
-    setScrollTop(node.scrollTop);
-    requestAnimationFrame(() => {
-      selfScrollRef.current = false;
-    });
-  }, [doc.path, layout, scale, page, zoom, room, fitHeight]);
+    glide(node, prev.layout);
+  }, [doc.path, layout, scale, page, zoom, room, fitHeight, containerWidth, viewportHeight, standsAt, stand]);
 
   const handledTargetNonceRef = useRef<number>(0);
 
@@ -559,14 +590,8 @@ export function PageScroller({
     }
     const current = currentPageAtScroll(layout, node.scrollTop, node.clientHeight, page);
     if (current === page) return;
-    selfScrollRef.current = true;
-    node.scrollTop = offsetForPage(layout, page);
-    setScrollTop(node.scrollTop);
-    // Cleared on the next frame: the scroll event this caused lands first.
-    requestAnimationFrame(() => {
-      selfScrollRef.current = false;
-    });
-  }, [page, layout, scrollTarget]);
+    stand(node, offsetForPage(layout, page));
+  }, [page, layout, scrollTarget, stand]);
 
   useLayoutEffect(() => {
     const node = nodeRef.current;
@@ -601,6 +626,7 @@ export function PageScroller({
     if (desired !== null) {
       selfScrollRef.current = true;
       const target = desired;
+      heldRef.current = { top: target, shown: target };
       node.scrollTop = target;
       setScrollTop(target);
       // WebKit on a Mac lays the pages out up to half a second after this commit, and holds a scroll to the height
@@ -628,7 +654,7 @@ export function PageScroller({
     const left = content / 2 + (layout.shifts[i] ?? 0) - width / 2 + scrollTarget.leftFraction * width;
     const across = scrollLeftForBox(left, (scrollTarget.widthFraction ?? 0) * width, node.clientWidth, node.scrollLeft);
     if (across !== null) node.scrollLeft = across;
-  }, [scrollTarget, layout, containerWidth]);
+  }, [scrollTarget, layout, containerWidth, setScrollTop]);
 
   const reportRead = useEffectEvent(() => {
     if (viewportHeight > 0) onRead?.(readingPoint(layout, scrollTop, viewportHeight, page), scrollTop, selfScrollRef.current);
@@ -639,6 +665,7 @@ export function PageScroller({
     const node = nodeRef.current;
     if (!node) return;
     const top = node.scrollTop;
+    standsAt(node);
     // A scroll fires far more often than a frame is drawn, and this state
     // decides which pages are mounted — one commit per frame is the most that
     // can show. Everything below is cheap enough to run per event.
@@ -667,7 +694,7 @@ export function PageScroller({
     if (leftAtRef.current && Math.abs(top - leftAtRef.current.stands) > 2) leftAtRef.current = null;
     const next = currentPageAtScroll(layout, top, node.clientHeight, page);
     if (next !== page) onPageChange(next);
-  }, [layout, onPageChange, hurried, page]);
+  }, [layout, onPageChange, hurried, page, standsAt, setScrollTop]);
 
   useEffect(
     () => () => {
@@ -702,7 +729,7 @@ export function PageScroller({
         scale={layout.scales[i] ?? scale}
         quality={quality}
         hurried={hurried}
-        pinching={pinching}
+        pinching={pinching || gliding}
         isVisible={p >= visFirst && p <= visLast}
         containerWidth={containerWidth}
         reservedWidth={2 * FRAME_PADDING}
@@ -735,6 +762,7 @@ export function PageScroller({
     <div
       ref={bind}
       className="pdf-scroller preview-focusable"
+      data-gliding={(gliding && typeof zoom !== "number") || undefined}
       onScroll={onScroll}
       tabIndex={0}
       role="document"

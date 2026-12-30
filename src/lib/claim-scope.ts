@@ -123,7 +123,7 @@ const FILLER_ZH = /[的了在于由被可以能应当须得有会予等及和与
 const stem = (w: string) => w.replace(/['’]s$/, "").replace(/ies$/, "y").replace(/(?<=[a-z]{3})(?:able|ible|ment|ing|ed|es|s|e)$/, "");
 
 /** What a statement is of: Latin words by their stem, Chinese by the character. */
-function subjectsOf(text: string): Set<string> {
+export function subjectsOf(text: string): Set<string> {
   const out = new Set<string>();
   for (const [w] of text.matchAll(/[a-z][a-z'’]+/g)) if (!FILLER.has(w)) out.add(stem(w));
   for (const [c] of text.replace(FILLER_ZH, " ").matchAll(/[一-鿿]/g)) out.add(c);

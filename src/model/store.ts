@@ -231,13 +231,6 @@ export function loadModelConfig(): Promise<ModelConfig> {
   return loading;
 }
 
-/** Read the file again (another window may have written it). */
-export async function reloadModelConfig(): Promise<ModelConfig> {
-  loaded = false;
-  loading = null;
-  return loadModelConfig();
-}
-
 /** The config as last read or written; `EMPTY_CONFIG` before `loadModelConfig` settles. */
 export function getModelConfig(): ModelConfig {
   return current;
@@ -282,11 +275,6 @@ export function updateModelConfig(fn: (config: ModelConfig) => ModelConfig): Pro
     publish(next);
     return next;
   });
-}
-
-/** Replace the whole config. */
-export function saveModelConfig(config: ModelConfig): Promise<ModelConfig> {
-  return updateModelConfig(() => config);
 }
 
 /** Called with the new config after every change. Returns the unsubscribe. */
@@ -402,11 +390,6 @@ export function setAssistantOptions(patch: Partial<Pick<AssistantBinding, "reaso
   return updateModelConfig((config) =>
     config.roles.assistant ? { ...config, roles: { ...config.roles, assistant: { ...config.roles.assistant, ...patch } } } : config,
   );
-}
-
-/** Find a connection in the current config. */
-export function connectionById(id: string, config: ModelConfig = current): Connection | undefined {
-  return config.connections.find((c) => c.id === id);
 }
 
 /**

@@ -22,8 +22,10 @@ import { keptFromMessage, MAX_EVIDENCE_TEXT, subscribeFindings } from "../lib/fi
 import { citationsToText, stripCitations } from "../lib/citations";
 import { useToast } from "../hooks/useToast";
 import { answerAsShown } from "../lib/context-echo";
+import { readingsRevision } from "../lib/second-reading-store";
 import { assistantFooterShown, getPageWiseMetadata, type PageWiseUIMessage } from "../lib/message-metadata";
 import { Button } from "./ui/Button";
+import { AnswerNotes } from "./AnswerNotes";
 import { AnswerUsage, hasUsageLine } from "./AnswerUsage";
 import { hasAnswerTable, tablesToCsv, type CsvLabels } from "../lib/answer-tables";
 import { saveTextFile } from "../lib/save-markdown";
@@ -271,9 +273,11 @@ function MessageAssistantFooterInner({
     };
   }, [citationEnv, effectiveCheckText, checksEpochNow]);
   // `tally` is what changes when a check lands: read again then.
+  const readingsNow = useSyncExternalStore(subscribeChecks, readingsRevision);
+  const asOf = useMemo(() => ({ tally, readingsNow }), [tally, readingsNow]);
   const sentences = useMemo(
-    () => (citationEnv ? sentenceStates(citationEnv.path, effectiveCheckText, tally) : null),
-    [citationEnv, tally, effectiveCheckText],
+    () => (citationEnv ? sentenceStates(citationEnv.path, effectiveCheckText, asOf) : null),
+    [citationEnv, asOf, effectiveCheckText],
   );
   const counts = useMemo(() => (sentences ? sentenceTally(sentences) : null), [sentences]);
   // Keep stays what it was: the verified sentences of a settled answer. A
@@ -489,7 +493,7 @@ function MessageAssistantFooterInner({
         )}
         {/* One row per answer (45.0): a cut answer or an ignored setting is
             said here; the model and tokens are in More. */}
-        {!live && <AnswerUsage metadata={metadata} only="notes" />}
+        {!live && <AnswerNotes metadata={metadata} sentences={sentences} onRetry={canRegenerate ? onRegenerate : undefined} />}
       </div>
       {verify.open && <VerificationCard items={verifyItems} index={verify.index} onIndex={verify.setIndex} />}
 

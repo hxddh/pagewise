@@ -40,7 +40,8 @@ vi.mock("../invoke-cmd", () => ({
 }));
 vi.mock("../runtime", () => ({ isTauriRuntime: () => true }));
 
-const { docCache, FIGURE_TEXT_HEADING } = await import("../doc-cache");
+const { docCache } = await import("../doc-cache");
+const { FIGURE_TEXT_HEADING } = await import("../page-text-merge");
 const { readFigureText, figureRuns, forgetFigureText } = await import("./figure-text");
 const { __resetNativeOcrForTests, calibrated } = await import("./ocr-native");
 const { __resetOcrServiceForTests, restoreOcr } = await import("./ocr-service");

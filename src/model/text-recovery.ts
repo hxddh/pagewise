@@ -1,5 +1,6 @@
-import type { LanguageModelV4Middleware, LanguageModelV4StreamPart } from "@ai-sdk/provider";
+import type { LanguageModelV4Middleware, LanguageModelV4Prompt, LanguageModelV4StreamPart } from "@ai-sdk/provider";
 import { THOUGHT_ALOUD } from "../lib/stray-thinking";
+import { callOpensAt, mayBeCall, offeredTools, writtenArguments, type WrittenCall } from "./written-args";
 
 /**
  * What some local servers leave in the text of a reply (54.0): the model's thinking between `<think>` tags,
@@ -81,12 +82,23 @@ const thinksAloud = new Set<string>();
 
 let ids = 0;
 
+function lastAsked(prompt: LanguageModelV4Prompt): string {
+  const last = [...prompt].reverse().find((m) => m.role === "user");
+  // The question alone: what the app says after it names files and pages.
+  const first = last?.role === "user" ? last.content.find((p) => p.type === "text") : undefined;
+  return first?.type === "text" ? first.text : "";
+}
+
 export const textRecovery: LanguageModelV4Middleware = {
   specificationVersion: "v4",
   wrapStream: async ({ doStream, params, model }) => {
     const who = `${model?.provider}/${model?.modelId}`;
     const result = await doStream();
     const tools = new Set((params.tools ?? []).flatMap((t) => (t.type === "function" ? [t.name] : [])));
+    // A reader who asks for JSON gets it.
+    const offered = /json/i.test(lastAsked(params.prompt)) ? [] : offeredTools(params.tools);
+    /** Calls written after an answer, made once its text has ended (58.0). */
+    let after: WrittenCall[] = [];
     /** Where the reply is: not yet told, thinking between tags, or an answer. */
     let mode: "opening" | "thinking" | "answer" = "opening";
     let text = "";
@@ -118,7 +130,15 @@ export const textRecovery: LanguageModelV4Middleware = {
             // A tag that quotes ruled out stays ruled out: only what is new is looked at.
             const at = thought ? -1 : strayClose(all, said.length, end);
             const partial = /<(?:\/(?:t(?:h(?:i(?:nk?)?)?)?)?)?$/.exec(all)?.index ?? all.length;
-            const upTo = at === undefined ? all.indexOf(CLOSE, said.length) : at >= 0 ? at : end || thought ? all.length : Math.max(said.length, partial);
+            let upTo = at === undefined ? all.indexOf(CLOSE, said.length) : at >= 0 ? at : end || thought ? all.length : Math.max(said.length, partial);
+            if (at === undefined || at < 0) {
+              const opens = callOpensAt(all, said.length, offered);
+              const calls = opens >= 0 && end ? writtenArguments(all.slice(opens), offered, false) : null;
+              if (opens >= 0 && (calls || !end)) upTo = Math.min(upTo, opens);
+              if (calls) after = calls;
+              // A server that took the call out of its fence leaves the fence: an empty box under the answer.
+              if (end && !calls) upTo = Math.min(upTo, Math.max(said.length, /```json\s*$/.exec(all)?.index ?? all.length));
+            }
             if (upTo > said.length) controller.enqueue({ type: "text-delta", id: textId, delta: all.slice(said.length, upTo) });
             [said, held] = [all.slice(0, upTo), all.slice(upTo)];
             if (at === undefined || at < 0) return;
@@ -174,17 +194,21 @@ export const textRecovery: LanguageModelV4Middleware = {
               return settle();
             }
             if (tools.size > 0 && /^[`<[{]/.test(opens) && (CALL_OPENS.test(opens) || opens.length < DECIDED_BY)) return;
+            if (mayBeCall(opens, offered)) return;
             answer();
           };
           const finish = () => {
             if (mode === "thinking") think(true);
             if (mode !== "opening") return;
-            const calls = tools.size > 0 ? writtenCalls(text, tools) : null;
+            const calls = tools.size > 0 ? writtenCalls(text, tools) ?? writtenArguments(text, offered, true) : null;
             if (!calls) {
               if (text.trim()) answer();
               return;
             }
             text = "";
+            make(calls);
+          };
+          const make = (calls: readonly Call[]) => {
             for (const { name, input } of calls) {
               recovered += 1;
               controller.enqueue({ type: "tool-call", toolCallId: `written-${ids}-${recovered}`, toolName: name, input });
@@ -206,6 +230,8 @@ export const textRecovery: LanguageModelV4Middleware = {
             if (mode !== "answer") finish();
             if (mode === "answer") say("", true);
             if (mode === "answer") controller.enqueue({ ...part, id: textId });
+            make(after);
+            after = [];
             mode = "opening";
             [text, said, held] = ["", "", ""];
             return;

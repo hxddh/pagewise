@@ -86,7 +86,9 @@ export function AnchoredMenu({
     let frame = requestAnimationFrame(function look() {
       const words = keepClear();
       const card = menuRef.current;
-      const from = anchorRef.current?.getBoundingClientRect();
+      const at = anchorRef.current?.getBoundingClientRect();
+      // `clearSpot` hangs a card by its right edge.
+      const from = at && card && align === "start" ? new DOMRect(at.left, at.top, card.offsetWidth, at.height) : at;
       if ((words.length === 0 || !card || !from) && (tries += 1) < CLEAR_TRIES) {
         frame = requestAnimationFrame(look);
         return;
@@ -98,7 +100,7 @@ export function AnchoredMenu({
       setSpot(next);
     });
     return () => cancelAnimationFrame(frame);
-  }, [open, keepClear, anchorRef]);
+  }, [open, keepClear, anchorRef, align]);
 
   const onKeyDown = useCallback(
     (e: React.KeyboardEvent) => {

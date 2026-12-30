@@ -7,7 +7,6 @@ import { DRAFTS_FILE, draftOf, useAskDraft } from "./lib/drafts";
 import { PREFERENCES_FILE } from "./lib/preferences";
 import { useWorkbench } from "./session/useWorkbench";
 import { useI18n } from "./i18n";
-import { canInstallInPlace, getRelease, markReleaseOffered, releaseToOffer } from "./lib/update-check";
 import { resolveAppVersion } from "./lib/app-version";
 import { isTauriRuntime } from "./lib/runtime";
 import { DropOverlay } from "./components/DropOverlay";
@@ -84,6 +83,9 @@ function PanelFallback() {
     </div>
   );
 }
+
+// Outside the component: React Compiler does not read `import()`.
+const markStore = () => import("./lib/mark-store");
 
 function AppContent() {
   const { t } = useI18n();
@@ -194,6 +196,7 @@ function AppContent() {
     let cancelled = false;
     const timer = window.setTimeout(() => {
       void (async () => {
+        const { canInstallInPlace, getRelease, markReleaseOffered, releaseToOffer } = await import("./lib/update-check");
         const release = await releaseToOffer(await resolveAppVersion());
         if (!release || cancelled) return;
         const inPlace = await canInstallInPlace();
@@ -312,7 +315,7 @@ function AppContent() {
     let alive = true;
     let stop: (() => void) | undefined;
     // Not at start: the marks come with the document.
-    void import("./lib/mark-store").then(({ getMarks, subscribeMarks }) => {
+    void markStore().then(({ getMarks, subscribeMarks }) => {
       if (!alive) return;
       const look = (path: string | undefined) => {
         if (path && path === doc?.path && !getMarks(path).some((m) => m.id === litMark)) setRevealedCitation(null);

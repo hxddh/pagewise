@@ -29,6 +29,7 @@ import { fileIdentity } from "./file-identity";
 import { loadIndexedPages } from "./index-store";
 import { mergePageTextsOnReload } from "./page-text-merge";
 import { scheduleIndex } from "../document/index-queue";
+import { readViewerText } from "./viewer-text";
 import { restoreOcr } from "./ocr/ocr-service";
 
 export interface LoadDocumentOptions {
@@ -71,6 +72,14 @@ export function commitLoadedDocument(
     clearCitationChecks(doc.path);
   }
   const current = docCache.get(doc.path) ?? doc;
+  // Its text is not all there until pdf.js has read these pages: who waits for the one waits for the other (58.0).
+  if (!current.extracting && current.viewerTextPages) {
+    const { path } = current;
+    const reading = readViewerText(path).finally(() => {
+      if (pendingExtractions.get(path) === reading) pendingExtractions.delete(path);
+    });
+    pendingExtractions.set(path, reading);
+  }
   if (!options?.deferScheduleIndex && !current.extracting) {
     scheduleIndex(current);
   }
@@ -217,6 +226,7 @@ export async function loadDocument(
       const evidence = scanned.complete ? scanned.filter((a) => a.pagewise) : [];
       throwIfAborted(signal);
 
+      const viewerPages = model.pages.filter((p) => p.viewer_text).map((p) => p.page);
       doc = {
         path,
         name,
@@ -243,6 +253,7 @@ export async function loadDocument(
         ),
         links: model.links,
         figures: model.figures,
+        ...(viewerPages.length > 0 ? { viewerTextPages: viewerPages } : {}),
         tablePages: model.pages.filter((p) => p.has_table).map((p) => p.page),
         pageLabels: rawLabels ?? undefined,
         annotations,

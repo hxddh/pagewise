@@ -1,7 +1,8 @@
 // @vitest-environment jsdom
 import { act, cleanup, fireEvent, render } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import type { UIMessage } from "ai";
+import { experimental_createSteering, type UIMessage } from "ai";
+import { __resetRunSteeringForTests, closeRunSteering, openRunSteering, steerRun } from "../../lib/agent-steering";
 
 vi.mock("../../i18n", () => ({
   useI18n: () => ({ t: (k: string) => k, locale: "en" }),
@@ -204,4 +205,15 @@ describe("a reveal in a list drawn again (48.0)", () => {
     await vi.waitFor(() => expect(onRevealed).toHaveBeenCalledTimes(1));
     expect(drawnThen).toBe(40);
   });
+});
+
+it("shows what the reader said to the run at once, and no more once it is taken (58.0)", () => {
+  const steering = experimental_createSteering();
+  openRunSteering(steering);
+  const { view } = setup({ busy: true, agentBusy: true });
+  act(() => void steerRun("only the third instalment"));
+  expect(view.container.querySelector(".message-steer")?.textContent).toContain("only the third instalment");
+  act(() => closeRunSteering(steering));
+  expect(view.container.querySelector(".message-steer")).toBeNull();
+  __resetRunSteeringForTests();
 });

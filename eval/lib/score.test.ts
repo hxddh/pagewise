@@ -5,6 +5,7 @@
  */
 import { describe, expect, it } from "vitest";
 import type { DumpDoc } from "./corpus";
+import { QUESTIONS, answerWordings } from "../questions";
 import { score, scoreByKind, type Recording } from "./score";
 
 const run = (text: string, y: number) => ({ text, rect: { x: 72, y, width: 400, height: 10 } });
@@ -106,5 +107,27 @@ describe("the scorer, against answers whose grade is known", () => {
   it("gives an all-correct recording full marks, so a broken check cannot pass as a weak model", async () => {
     const s = await score([RECS[0]!], docs);
     expect([s.located, s.quoted, s.verified, s.marked]).toEqual([2, 2, 2, 2]);
+  });
+
+  it("says why an answer has no right page (58.0)", async () => {
+    const asked = { answerWording: "The warranty period is 24 months" };
+    const s = await score(
+      [
+        rec("none", "The warranty is 24 months.", { ...asked, pagesSent: [1, 2] }),
+        rec("wrong", "The warranty is 24 months〔p1〕.", { ...asked, pagesSent: [1, 2] }),
+        rec("unread", "The warranty is 24 months〔p1〕.", { ...asked, pagesSent: [1] }),
+        rec("old", "The warranty is 24 months.", asked),
+      ],
+      docs,
+    );
+    expect([s.rightPage, s.noCitation, s.wrongPage, s.pageNotRead]).toEqual([0, 2, 1, 1]);
+  });
+
+  it("does not ask for the page the question itself quotes (58.0)", async () => {
+    const q = QUESTIONS.find((x) => x.doc === "paper-en" && x.given?.startsWith("16 KiB"))!;
+    expect(answerWordings(q)).toEqual(["Memory use is fixed"]);
+    const paper: DumpDoc = { ...DOC, id: "paper-en", pages: [page(1, [q.given!]), page(2, ["Memory use is fixed by the design."])], page_count: 2 };
+    const s = await score([rec(q.id, "It is two arrays〔p2〕.", { doc: "paper-en", answerWordings: q.answers })], new Map([["paper-en", paper]]));
+    expect(s.rightPage).toBe(1);
   });
 });

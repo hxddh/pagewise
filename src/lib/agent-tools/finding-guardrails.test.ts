@@ -34,6 +34,7 @@ beforeEach(async () => {
   __resetMarkStoreForTests();
   // An open document's record is in memory, as the workbench loads it on open.
   await (await import("../finding-store")).loadFindings(PATH);
+  docCache.clear();
   docCache.set({
     path: PATH,
     name: "lease.pdf",
@@ -63,6 +64,29 @@ describe("the assistant's record stays traceable to the page (v32)", () => {
     const out = await tools().record!.execute({ pages: [1], claim: "Rent is 6,000.", evidence: "rent of 6,000" }, options);
     expect(out.recorded).toBe(false);
     expect(getFindings(PATH)).toHaveLength(0);
+  });
+
+  it("names the page that has the evidence, and takes the answer's markers out of it (58.0)", async () => {
+    const entry = { claim: "Rent is due on the first day.", evidence: "due on the first day〔p1 2.1〕" };
+    const wrong = await tools().record!.execute({ pages: [3], ...entry }, options);
+    expect(wrong).toMatchObject({ recorded: false, reason: expect.stringContaining("on page 1") });
+    expect(await tools().record!.execute({ pages: [1], ...entry }, options)).toMatchObject({ recorded: true });
+    expect(getFindings(PATH)[0]!.evidence).toBe("due on the first day");
+    await tools().record!.execute({ pages: [1], claim: "Rent is 5,000.", evidence: "〔p1 “rent of 5,000 per month”〕" }, options);
+    expect(getFindings(PATH)[1]!.evidence).toBe("rent of 5,000 per month");
+  });
+
+  it("keeps the longest stretch of evidence joined over a clause number, and refuses one with a sentence of its own (58.0)", async () => {
+    docCache.clear();
+    docCache.set({
+      path: PATH, name: "lease.pdf", kind: "pdf", page_count: 1, stamp: "s", outline: [], links: [], figures: [],
+      pages: [{ page: 1, text: "6.2 质保期为最终验收合格之日起三十六个月。质保期内的故障，乙方负责免费维修。 6.3 累计维修三次仍不能使用的，乙方应免费更换设备。" }],
+    } as never);
+    const two = "质保期为最终验收合格之日起三十六个月。质保期内的故障，乙方负责免费维修。";
+    const entry = { pages: [1], claim: "质保期为三十六个月。" };
+    expect(await tools().record!.execute({ ...entry, evidence: `${two}累计维修三次仍不能使用的，甲方可以退货。` }, options)).toMatchObject({ recorded: false });
+    expect(await tools().record!.execute({ ...entry, evidence: `${two}累计维修三次仍不能使用的，乙方应免费更换设备。` }, options)).toMatchObject({ recorded: true });
+    expect(getFindings(PATH)[0]!.evidence).toBe(two);
   });
 
   it("records a claim whose wording is on its page", async () => {

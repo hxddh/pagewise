@@ -1,15 +1,14 @@
 import type { ReaderPlace } from "../features/preview/usePdfViewer";
 import type { ReactNode } from "react";
 import { registerExporter, type ExportOutcome } from "../lib/export-bridge";
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useInsertionEffect, useRef, useState } from "react";
 import { listen } from "@tauri-apps/api/event";
 import { getCurrentWindow } from "@tauri-apps/api/window";
 import { docCache } from "../lib/doc-cache";
 import { clearQuestionDrafts, flushDrafts, keepQuestionDrafts, loadDrafts } from "../lib/drafts";
 import { flushIndexStore, forgetIndexIdentity } from "../lib/index-store";
-import { unsavedWrites } from "../lib/store-health";
+import { subscribeWriteHealth, unsavedWrites } from "../lib/store-health";
 import { clearDocumentIndexState } from "../lib/index-events";
-import { clearSearchFoldCache } from "../lib/document-search";
 import { isTauriRuntime } from "../lib/runtime";
 import {
   addRecentFile,
@@ -47,7 +46,10 @@ const CLOSE_FLUSH_MS = 3_000;
 const AUTOSAVE_MS = 500;
 const AUTOSAVE_MAX_MS = 5_000;
 
-const EXPORT_CHECK_WAIT_MS = 4000;
+// Outside the hook: React Compiler does not read `import()`.
+const exporters = () => import("./exports");
+const firstView = () => import("../lib/first-view");
+const viewer = () => import("../features/preview/usePdfViewer");
 
 export type AppPhase = "empty" | "switching" | "ready";
 
@@ -118,6 +120,13 @@ function saveChatLazily(...args: Parameters<DocumentRuntime["saveChat"]>): Promi
   return loadDocumentRuntime().then((rt) => rt.saveChat(...args));
 }
 
+function stopIfAborted(signal: AbortSignal): void {
+  if (!signal.aborted) return;
+  const err = new Error("Document open aborted");
+  err.name = "AbortError";
+  throw err;
+}
+
 export function useWorkbench(): Workbench {
   const { t, locale } = useI18n();
   const { showToast } = useToast();
@@ -138,10 +147,8 @@ export function useWorkbench(): Workbench {
   const [progress, setProgress] = useState<LoadProgress | null>(null);
   const [recentFiles, setRecentFiles] = useState<RecentFile[]>([]);
   const recentFilesRef = useRef<RecentFile[]>([]);
-  recentFilesRef.current = recentFiles;
   const recentsReadRef = useRef<Promise<void> | null>(null);
   const previewPageRef = useRef(1);
-  previewPageRef.current = previewPage;
   // The reader's own choice, once they make one. Until then the panel follows
   // the document: open on a conversation, closed (the Living Margin) without (v31.1).
   const [agentOpenSaved, setAgentOpenSaved] = useState<boolean | null>(() => {
@@ -156,7 +163,6 @@ export function useWorkbench(): Workbench {
   const [agentOpenTransient, setAgentOpenTransient] = useState<boolean | null>(null);
   const [hasConversation, setHasConversation] = useState(false);
   const hasConversationRef = useRef(false);
-  hasConversationRef.current = hasConversation;
   const agentOpen = agentOpenTransient ?? agentOpenSaved ?? hasConversation;
   const setAgentOpen = useCallback((open: boolean, remember = true) => {
     if (remember) {
@@ -175,7 +181,6 @@ export function useWorkbench(): Workbench {
 
   const epochRef = useRef(0);
   const documentRef = useRef<LoadedDocument | null>(null);
-  documentRef.current = document;
   const loadingRef = useRef(false);
   /**
    * A silent hot reload never sets `loading` (nothing on screen changes), so
@@ -184,7 +189,6 @@ export function useWorkbench(): Workbench {
    * (v31 R-12).
    */
   const silentLoadRef = useRef(false);
-  loadingRef.current = loading || silentLoadRef.current;
   const queuedOpenPathRef = useRef<string | null>(null);
   const queuedOpenOptionsRef = useRef<SwitchOptions | undefined>(
     undefined,
@@ -198,7 +202,6 @@ export function useWorkbench(): Workbench {
   const closeAskedRef = useRef(false);
   const closingRef = useRef(false);
   const updateToastRef = useRef<() => void>(() => {});
-  updateToastRef.current = () => showToast(t("toast.updateUnsaved"), "error");
   /** Encrypted PDFs the reader unlocked this session: their exports are not encrypted (v31 R-14). */
   const unlockedPathsRef = useRef(new Set<string>());
   const chatHydrateRef = useRef<{ path: string; messages: PageWiseUIMessage[] } | null>(null);
@@ -207,11 +210,8 @@ export function useWorkbench(): Workbench {
   const chatId = document?.path ?? "pagewise-local";
   const { agent, agentHost } = useLazyDocAgent(chatId, phase !== "empty" || loading);
   const agentSetMessagesRef = useRef(agent.messages.set);
-  agentSetMessagesRef.current = agent.messages.set;
   const agentRef = useRef(agent);
-  agentRef.current = agent;
   const messagesRef = useRef(agent.messages.list);
-  messagesRef.current = agent.messages.list;
   const connection = useConnectionStatus();
   const resize = useResizeWidth();
 
@@ -280,7 +280,6 @@ export function useWorkbench(): Workbench {
     [agent],
   );
   const flushChatNowRef = useRef(flushChatNow);
-  flushChatNowRef.current = flushChatNow;
 
   useEffect(() => {
     if (!document?.path || agent.messages.list.length === 0) return;
@@ -315,6 +314,37 @@ export function useWorkbench(): Workbench {
     if (passwordTarget || fileError) notePageDrawn(false);
   }, [passwordTarget, fileError]);
 
+  const recordProgress = useCallback(
+    async (path: string, page: number, totalPages: number, lastTop?: number) => {
+      const talked = hasConversationRef.current;
+      const identity = documentRef.current?.path === path ? documentRef.current.identity : undefined;
+      try {
+        const [rt, { loadZoom }] = await Promise.all([loadDocumentRuntime(), viewer()]);
+        const rated = rt.trustedFindings(path);
+        const updated = await updateRecentProgress(path, {
+          lastPage: Math.max(1, Math.round(page)),
+          opens: { zoom: loadZoom(identity, path), talked },
+          ...(lastTop === undefined ? {} : { lastTop }),
+          ...(totalPages > 0 ? { totalPages } : {}),
+          findingCount: rated.length,
+          openCount: rated.filter((r) => rt.TRUST_DOUBTFUL.has(r.trust)).length,
+        });
+        setRecentFiles(updated);
+      } catch {
+        // Best-effort library metadata.
+      }
+    },
+    [],
+  );
+
+  /** The open document's place: where the scroll settled, or where it is when the document is left before that (55.0). */
+  const savePlace = useCallback(
+    async (place: ReaderPlace | null = readingPlaceNow()) => {
+      const doc = documentRef.current;
+      if (doc) await recordProgress(doc.path, place?.page ?? previewPageRef.current, doc.totalPages, place ? Math.round(place.topFraction * 1e4) / 1e4 : undefined);
+    },
+    [recordProgress],
+  );
   // Stop and save before the app goes away: a window close, or an in-place
   // update's restart (exit-flush.ts). True once nothing is left unsaved.
   useEffect(
@@ -332,7 +362,7 @@ export function useWorkbench(): Workbench {
             flushDrafts(),
             flushIndexStore(),
             savePlace(),
-            import("../lib/first-view").then((m) => m.noteFirstView()),
+            firstView().then((m) => m.noteFirstView()),
             ...(rt ? [rt.flushFindings(), rt.flushMarks(), rt.flushOcrService()] : []),
           ]).then(() => {
             finished = true;
@@ -358,6 +388,17 @@ export function useWorkbench(): Workbench {
   useEffect(() => {
     let unlisten: (() => void) | undefined;
     let cancelled = false;
+    // What could not be saved was, while the question is up (58.0): it says so no more, and the closing it was asked
+    // about goes on, by the same way, for anything else to be saved.
+    let resuming = false;
+    const stopListening = subscribeWriteHealth(() => {
+      if (resuming || !closeAskedRef.current || unsavedWrites().length > 0) return;
+      resuming = true;
+      void flushBeforeExit("close").then((saved) => {
+        resuming = false;
+        if (saved && closeAskedRef.current && !cancelled) void getCurrentWindow().destroy();
+      });
+    });
     void (async () => {
       const win = getCurrentWindow();
       const fn = await win.onCloseRequested(async (event) => {
@@ -385,32 +426,10 @@ export function useWorkbench(): Workbench {
     })();
     return () => {
       cancelled = true;
+      stopListening();
       unlisten?.();
     };
   }, []);
-
-  const recordProgress = useCallback(
-    async (path: string, page: number, totalPages: number, lastTop?: number) => {
-      const talked = hasConversationRef.current;
-      const identity = documentRef.current?.path === path ? documentRef.current.identity : undefined;
-      try {
-        const [rt, { loadZoom }] = await Promise.all([loadDocumentRuntime(), import("../features/preview/usePdfViewer")]);
-        const rated = rt.trustedFindings(path);
-        const updated = await updateRecentProgress(path, {
-          lastPage: Math.max(1, Math.round(page)),
-          opens: { zoom: loadZoom(identity, path), talked },
-          ...(lastTop === undefined ? {} : { lastTop }),
-          ...(totalPages > 0 ? { totalPages } : {}),
-          findingCount: rated.length,
-          openCount: rated.filter((r) => rt.TRUST_DOUBTFUL.has(r.trust)).length,
-        });
-        setRecentFiles(updated);
-      } catch {
-        // Best-effort library metadata.
-      }
-    },
-    [],
-  );
 
   useEffect(() => {
     const doc = documentRef.current;
@@ -421,14 +440,6 @@ export function useWorkbench(): Workbench {
     return () => window.clearTimeout(timer);
   }, [previewPage, phase, hasConversation, recordProgress]);
 
-  /** The open document's place: where the scroll settled, or where it is when the document is left before that (55.0). */
-  const savePlace = useCallback(
-    async (place: ReaderPlace | null = readingPlaceNow()) => {
-      const doc = documentRef.current;
-      if (doc) await recordProgress(doc.path, place?.page ?? previewPageRef.current, doc.totalPages, place ? Math.round(place.topFraction * 1e4) / 1e4 : undefined);
-    },
-    [recordProgress],
-  );
   const readTo = useCallback((place: ReaderPlace) => void savePlace(place), [savePlace]);
 
   // Subscribed once a document is open: the record's store is part of the runtime (47.0).
@@ -454,6 +465,8 @@ export function useWorkbench(): Workbench {
     };
   }, [anyDocument, recordProgress]);
 
+  // Queued until the one under way ends; by then it is the latest.
+  const switchDocumentRef = useRef<(path: string, options?: SwitchOptions) => Promise<void>>(async () => {});
   const switchDocument = useCallback(
     async (path: string, options?: SwitchOptions) => {
       if (loadingRef.current) {
@@ -477,7 +490,9 @@ export function useWorkbench(): Workbench {
       const controller = new AbortController();
       loadAbortRef.current = controller;
 
-      // While its page is still on screen.
+      // While its page is still on screen. A note being typed is the document's before the next one is looked up:
+      // that may be this file under another name (58.0).
+      void takeTyped();
       void savePlace();
       loadingRef.current = true;
       silentLoadRef.current = isSilentHotReload;
@@ -605,7 +620,7 @@ export function useWorkbench(): Workbench {
         reloadRt.forgetFigureText(path);
         clearDocumentIndexState(path);
         forgetIndexIdentity(path);
-        clearSearchFoldCache();
+        reloadRt.clearSearchFoldCache();
         reloadRt.clearPdfCache(path);
       }
 
@@ -615,211 +630,206 @@ export function useWorkbench(): Workbench {
       };
       let earlyStoresPromise: Promise<PreflightStores> | null = null;
 
-      try {
-        const rt = await runtimePromise;
-        if (controller.signal.aborted) {
-          const err = new Error("Document open aborted");
-          err.name = "AbortError";
-          throw err;
-        }
-        // The document the app was started with can be here before the list that says where it was left (54.0).
-        await recentsReadRef.current;
-        const remembered = options?.forceReload ? undefined : recentFilesRef.current.find((f) => f.path === path);
-        const rememberedPage = options?.forceReload ? previewPageRef.current : (remembered?.lastPage ?? 1);
-        const resumeOn = (page: number) =>
-          setResume(remembered?.lastTop && page === remembered.lastPage ? { page, topFraction: remembered.lastTop } : null);
-        const staged = await rt.loadDocument(
-          path,
-          (p) => {
-            if (epochRef.current === myEpoch) setProgress(p);
-          },
-          controller.signal,
-          {
-            deferCache: true,
-            isReload: wasReload,
-            initialPage: Math.max(1, rememberedPage),
-            deferAnnotations: true,
-            deferScheduleIndex: true,
-            onPreflight: ({ stamp, identity }) => {
-              if (wasReload) return;
-              void rt.restoreChecklistTask(path, identity);
-              earlyStoresPromise = Promise.all([
-                rt.loadChat(path, identity)
-                  .then((m) => m as PageWiseUIMessage[])
-                  .catch((e) => {
-                    if (import.meta.env.DEV) console.warn("[session] chat history load failed", e);
-                    return [] as PageWiseUIMessage[];
-                  }),
-                rt.loadMarks(path, identity, stamp).then((m) => (void rt.restoreEvidence(path), m), () => []),
-                rt.loadFindings(path, identity, stamp).then((f) => (void rt.restoreEvidence(path), f), () => []),
-                loadDrafts(path, identity),
-              ]).then(([messages, , findings]) => ({ messages, findings }));
+      const open = async () => {
+        try {
+          const rt = await runtimePromise;
+          stopIfAborted(controller.signal);
+          // The document the app was started with can be here before the list that says where it was left (54.0).
+          await recentsReadRef.current;
+          const remembered = options?.forceReload ? undefined : recentFilesRef.current.find((f) => f.path === path);
+          const rememberedPage = options?.forceReload ? previewPageRef.current : (remembered?.lastPage ?? 1);
+          const resumeOn = (page: number) =>
+            setResume(remembered?.lastTop && page === remembered.lastPage ? { page, topFraction: remembered.lastTop } : null);
+          const staged = await rt.loadDocument(
+            path,
+            (p) => {
+              if (epochRef.current === myEpoch) setProgress(p);
             },
-            onFastShell: (fastDoc) => {
-              // B's first frame without waiting for its whole text (45.0, S2). Until 45.0 this
-              // happened only from the empty state: a switch from A kept A on screen until B was
-              // fully extracted — seconds on a long book. A is closed here; if B then fails,
-              // `restorePreviousSession` reopens A. A reload keeps its own path (the same file).
-              if (epochRef.current !== myEpoch || controller.signal.aborted || wasReload) {
-                return;
+            controller.signal,
+            {
+              deferCache: true,
+              isReload: wasReload,
+              initialPage: Math.max(1, rememberedPage),
+              deferAnnotations: true,
+              deferScheduleIndex: true,
+              onPreflight: ({ stamp, identity }) => {
+                if (wasReload) return;
+                void rt.restoreChecklistTask(path, identity);
+                earlyStoresPromise = Promise.all([
+                  rt.loadChat(path, identity)
+                    .then((m) => m as PageWiseUIMessage[])
+                    .catch((e) => {
+                      if (import.meta.env.DEV) console.warn("[session] chat history load failed", e);
+                      return [] as PageWiseUIMessage[];
+                    }),
+                  rt.loadMarks(path, identity, stamp).then((m) => (void rt.restoreEvidence(path), m), () => []),
+                  rt.loadFindings(path, identity, stamp).then((f) => (void rt.restoreEvidence(path), f), () => []),
+                  loadDrafts(path, identity),
+                ]).then(([messages, , findings]) => ({ messages, findings }));
+              },
+              onFastShell: (fastDoc) => {
+                // B's first frame without waiting for its whole text (45.0, S2). Until 45.0 this
+                // happened only from the empty state: a switch from A kept A on screen until B was
+                // fully extracted — seconds on a long book. A is closed here; if B then fails,
+                // `restorePreviousSession` reopens A. A reload keeps its own path (the same file).
+                if (epochRef.current !== myEpoch || controller.signal.aborted || wasReload) {
+                  return;
+                }
+                // An unlocked A keeps the old way: closing its scope ends its password session,
+                // and a failed B could then only bring A back by asking for the password again.
+                if (prev && unlockedPathsRef.current.has(prev.path)) return;
+                fastShellMounted = true;
+                scopeRef.current?.dispose();
+                scopeRef.current = rt.createDocumentScope(fastDoc.path);
+                const committedFast = rt.commitLoadedDocument(fastDoc, { deferScheduleIndex: true });
+                notifiedStampRef.current = committedFast.stamp ?? null;
+                const resumeFast =
+                  rememberedPage > 1 && rememberedPage <= committedFast.totalPages
+                    ? rememberedPage
+                    : 1;
+                setPreviewPage(resumeFast);
+                resumeOn(resumeFast);
+                // The ref too: B's text can arrive before React renders this, and the success path
+                // reads the ref as where the reader is in B.
+                previewPageRef.current = resumeFast;
+                setDocument(committedFast);
+                setPhase("ready");
+              },
+            },
+          );
+
+          if (epochRef.current !== myEpoch) return;
+
+          let messages: PageWiseUIMessage[] = messagesToSave;
+          let preloadedFindings: Awaited<ReturnType<DocumentRuntime["loadFindings"]>> | null = null;
+          if (!isSilentHotReload) {
+            messages = [];
+            if (earlyStoresPromise) {
+              const resolved = await (earlyStoresPromise as Promise<PreflightStores>);
+              messages = resolved.messages;
+              preloadedFindings = resolved.findings;
+            } else {
+              try {
+                await loadDrafts(path, staged.identity);
+                messages = (await rt.loadChat(path, staged.identity)) as PageWiseUIMessage[];
+              } catch (e) {
+                if (import.meta.env.DEV) console.warn("[session] chat history load failed", e);
               }
-              // An unlocked A keeps the old way: closing its scope ends its password session,
-              // and a failed B could then only bring A back by asking for the password again.
-              if (prev && unlockedPathsRef.current.has(prev.path)) return;
-              fastShellMounted = true;
-              scopeRef.current?.dispose();
-              scopeRef.current = rt.createDocumentScope(fastDoc.path);
-              const committedFast = rt.commitLoadedDocument(fastDoc, { deferScheduleIndex: true });
-              notifiedStampRef.current = committedFast.stamp ?? null;
-              const resumeFast =
-                rememberedPage > 1 && rememberedPage <= committedFast.totalPages
-                  ? rememberedPage
-                  : 1;
-              setPreviewPage(resumeFast);
-              resumeOn(resumeFast);
-              // The ref too: B's text can arrive before React renders this, and the success path
-              // reads the ref as where the reader is in B.
-              previewPageRef.current = resumeFast;
-              setDocument(committedFast);
-              setPhase("ready");
-            },
-          },
-        );
-
-        if (epochRef.current !== myEpoch) return;
-
-        let messages: PageWiseUIMessage[] = messagesToSave;
-        let preloadedFindings: Awaited<ReturnType<DocumentRuntime["loadFindings"]>> | null = null;
-        if (!isSilentHotReload) {
-          messages = [];
-          if (earlyStoresPromise) {
-            const resolved = await (earlyStoresPromise as Promise<PreflightStores>);
-            messages = resolved.messages;
-            preloadedFindings = resolved.findings;
-          } else {
-            try {
-              await loadDrafts(path, staged.identity);
-              messages = (await rt.loadChat(path, staged.identity)) as PageWiseUIMessage[];
-            } catch (e) {
-              if (import.meta.env.DEV) console.warn("[session] chat history load failed", e);
             }
           }
-        }
 
-        if (options?.restoreMessages) messages = options.restoreMessages;
-        if (!isSilentHotReload) keepQuestionDrafts(path, messages.map((m) => m.id));
+          if (options?.restoreMessages) messages = options.restoreMessages;
+          if (!isSilentHotReload) keepQuestionDrafts(path, messages.map((m) => m.id));
 
-        if (controller.signal.aborted) {
-          const err = new Error("Document open aborted");
-          err.name = "AbortError";
-          throw err;
-        }
-        if (epochRef.current !== myEpoch) return;
-
-        if (!fastShellMounted && !isSilentHotReload) {
-          scopeRef.current?.dispose();
-          scopeRef.current = null;
-        }
-
-        const doc = rt.commitLoadedDocument(staged, { deferScheduleIndex: true });
-        notifiedStampRef.current = doc.stamp ?? null;
-        pendingExternalStampRef.current = null;
-        if (!fastShellMounted && !scopeRef.current) {
-          scopeRef.current = rt.createDocumentScope(doc.path);
-        }
-        const findings =
-          preloadedFindings ??
-          (
-            await Promise.all([
-              rt.loadMarks(doc.path, doc.identity, doc.stamp).then((m) => (void rt.restoreEvidence(doc.path), m)),
-              rt.loadFindings(doc.path, doc.identity, doc.stamp).then((f) => (void rt.restoreEvidence(doc.path), f)),
-            ])
-          )[1];
-        // Seeded once per sample fingerprint, not whenever its record is empty:
-        // a reader who deleted the seeds must not see them return (v42.1).
-        const seeded = findings.length === 0
-          ? rt.seedSampleFindings(doc.path, doc.stamp ?? "", locale, doc.pages, doc.identity).catch(() => 0)
-          : Promise.resolve(0);
-        void seeded.then(() => rt.prewarmPlacements(doc.path, rt.getFindings(doc.path)));
-        if (!isSilentHotReload) {
-          chatHydrateRef.current = { path: doc.path, messages };
-          setChatHydrateNonce((n) => n + 1);
-          setHasConversation(messages.length > 0);
-          if (!wasReload) setAgentOpenTransient(null);
-        }
-        setDocument(docCache.get(doc.path) ?? doc);
-        // A recompile that lost pages keeps the reader at the end, not page 1 (v31 R-13).
-        // Where the reader went in the fast shell stands: it is not undone when the text arrives.
-        const resumeAt = wasReload
-          ? Math.min(Math.max(1, isSilentHotReload ? previewPageRef.current : rememberedPage), Math.max(1, doc.totalPages))
-          : fastShellMounted
-            ? Math.min(Math.max(1, previewPageRef.current), Math.max(1, doc.totalPages))
-            : rememberedPage > 1 && rememberedPage <= doc.totalPages
-            ? rememberedPage
-            : 1;
-        if (!isSilentHotReload || resumeAt !== previewPageRef.current) {
-          setPreviewPage(resumeAt);
-        }
-        if (!fastShellMounted && !wasReload) resumeOn(resumeAt);
-        setPhase("ready");
-
-        // Start background OCR/vision sweep after first paint settles so Page 1
-        // canvas + text layer never compete with background worker startup (29.0).
-        const startSweep = () => {
+          stopIfAborted(controller.signal);
           if (epochRef.current !== myEpoch) return;
-          const liveDoc = docCache.get(doc.path) ?? doc;
-          rt.scheduleIndex(liveDoc, { startPage: resumeAt });
-        };
-        if (typeof window !== "undefined" && typeof window.requestAnimationFrame === "function") {
-          window.requestAnimationFrame(() => {
-            window.setTimeout(startSweep, 48);
-          });
-        } else {
-          startSweep();
-        }
 
-        try {
-          const recent = await addRecentFile({
-            path: doc.path,
-            name: doc.name,
-            kind: doc.kind,
-            totalPages: doc.totalPages,
-          });
-          if (epochRef.current === myEpoch) setRecentFiles(recent);
-        } catch {
-          // Recents failure never aborts an already-opened document.
-        }
-        if (isSilentHotReload) {
-          showToast(t("toast.fileChangedOnDisk"), "default");
-        } else if (resumeAt > 1 && !options?.forceReload) {
-          // A plain open says nothing (53.0): the header names the file, and the toast lay over the ask bar.
-          showToast(t("toast.resumedAt", { page: resumeAt }), "success");
-        }
-      } catch (e) {
-        if (epochRef.current !== myEpoch) return;
-        if (e instanceof Error && e.name === "AbortError") {
+          if (!fastShellMounted && !isSilentHotReload) {
+            scopeRef.current?.dispose();
+            scopeRef.current = null;
+          }
+
+          const doc = rt.commitLoadedDocument(staged, { deferScheduleIndex: true });
+          notifiedStampRef.current = doc.stamp ?? null;
+          pendingExternalStampRef.current = null;
+          if (!fastShellMounted && !scopeRef.current) {
+            scopeRef.current = rt.createDocumentScope(doc.path);
+          }
+          const findings =
+            preloadedFindings ??
+            (
+              await Promise.all([
+                rt.loadMarks(doc.path, doc.identity, doc.stamp).then((m) => (void rt.restoreEvidence(doc.path), m)),
+                rt.loadFindings(doc.path, doc.identity, doc.stamp).then((f) => (void rt.restoreEvidence(doc.path), f)),
+              ])
+            )[1];
+          // Seeded once per sample fingerprint, not whenever its record is empty:
+          // a reader who deleted the seeds must not see them return (v42.1).
+          const seeded = findings.length === 0
+            ? rt.seedSampleFindings(doc.path, doc.stamp ?? "", locale, doc.pages, doc.identity).catch(() => 0)
+            : Promise.resolve(0);
+          void seeded.then(() => rt.prewarmPlacements(doc.path, rt.getFindings(doc.path)));
+          if (!isSilentHotReload) {
+            chatHydrateRef.current = { path: doc.path, messages };
+            setChatHydrateNonce((n) => n + 1);
+            setHasConversation(messages.length > 0);
+            if (!wasReload) setAgentOpenTransient(null);
+          }
+          setDocument(docCache.get(doc.path) ?? doc);
+          // A recompile that lost pages keeps the reader at the end, not page 1 (v31 R-13).
+          // Where the reader went in the fast shell stands: it is not undone when the text arrives.
+          const resumeAt = wasReload
+            ? Math.min(Math.max(1, isSilentHotReload ? previewPageRef.current : rememberedPage), Math.max(1, doc.totalPages))
+            : fastShellMounted
+              ? Math.min(Math.max(1, previewPageRef.current), Math.max(1, doc.totalPages))
+              : rememberedPage > 1 && rememberedPage <= doc.totalPages
+              ? rememberedPage
+              : 1;
+          if (!isSilentHotReload || resumeAt !== previewPageRef.current) {
+            setPreviewPage(resumeAt);
+          }
+          if (!fastShellMounted && !wasReload) resumeOn(resumeAt);
+          setPhase("ready");
+
+          // Start background OCR/vision sweep after first paint settles so Page 1
+          // canvas + text layer never compete with background worker startup (29.0).
+          const startSweep = () => {
+            if (epochRef.current !== myEpoch) return;
+            const liveDoc = docCache.get(doc.path) ?? doc;
+            rt.scheduleIndex(liveDoc, { startPage: resumeAt });
+          };
+          if (typeof window !== "undefined" && typeof window.requestAnimationFrame === "function") {
+            window.requestAnimationFrame(() => {
+              window.setTimeout(startSweep, 48);
+            });
+          } else {
+            startSweep();
+          }
+
+          try {
+            const recent = await addRecentFile({
+              path: doc.path,
+              name: doc.name,
+              kind: doc.kind,
+              totalPages: doc.totalPages,
+            });
+            if (epochRef.current === myEpoch) setRecentFiles(recent);
+          } catch {
+            // Recents failure never aborts an already-opened document.
+          }
+          if (isSilentHotReload) {
+            showToast(t("toast.fileChangedOnDisk"), "default");
+          } else if (resumeAt > 1 && !options?.forceReload) {
+            // A plain open says nothing (53.0): the header names the file, and the toast lay over the ask bar.
+            showToast(t("toast.resumedAt", { page: resumeAt }), "success");
+          }
+        } catch (e) {
+          if (epochRef.current !== myEpoch) return;
+          if (e instanceof Error && e.name === "AbortError") {
+            restorePreviousSession();
+            // A is read back from disk: its conversation must be there first.
+            if (reopenPrevious) await savePrevPromise;
+            return;
+          }
+          if (classifyOpenError(e)?.kind === "encrypted") {
+            setPasswordTarget({ path, wrongPassword: false, submitting: false });
+            restorePreviousSession();
+            if (reopenPrevious) await savePrevPromise;
+            if (!prev) setDocument(null);
+            return;
+          }
+          const raw = e instanceof Error ? e.message : typeof e === "string" ? e : "";
+          const msg =
+            openErrorMessage(e, t) ?? (raw.startsWith("errors.") ? t(raw) : raw || t("load.failed"));
+          setFileError(msg);
           restorePreviousSession();
-          // A is read back from disk: its conversation must be there first.
           if (reopenPrevious) await savePrevPromise;
-          return;
+          if (!prev) {
+            setDocument(null);
+          }
         }
-        if (classifyOpenError(e)?.kind === "encrypted") {
-          setPasswordTarget({ path, wrongPassword: false, submitting: false });
-          restorePreviousSession();
-          if (reopenPrevious) await savePrevPromise;
-          if (!prev) setDocument(null);
-          return;
-        }
-        const raw = e instanceof Error ? e.message : typeof e === "string" ? e : "";
-        const msg =
-          openErrorMessage(e, t) ?? (raw.startsWith("errors.") ? t(raw) : raw || t("load.failed"));
-        setFileError(msg);
-        restorePreviousSession();
-        if (reopenPrevious) await savePrevPromise;
-        if (!prev) {
-          setDocument(null);
-        }
-      } finally {
+      };
+      await open().finally(() => {
         if (epochRef.current === myEpoch) {
           setLoading(false);
           loadingRef.current = false;
@@ -838,16 +848,32 @@ export function useWorkbench(): Workbench {
               queued !== documentRef.current?.path ||
               (wasReload && queued === path))
           ) {
-            void switchDocument(queued, {
+            void switchDocumentRef.current(queued, {
               ...queuedOpts,
               ...(wasReload && queued === path ? { forceReload: true } : {}),
             });
           }
         }
-      }
+      });
     },
-    [agent, savePlace, showToast, t],
+    [agent, locale, savePlace, showToast, t],
   );
+
+  // What runs later reads these. Written before any other effect of the render they come from, not while rendering:
+  // React Compiler leaves alone a hook that writes a ref then.
+  useInsertionEffect(() => {
+    recentFilesRef.current = recentFiles;
+    previewPageRef.current = previewPage;
+    hasConversationRef.current = hasConversation;
+    documentRef.current = document;
+    loadingRef.current = loading || silentLoadRef.current;
+    updateToastRef.current = () => showToast(t("toast.updateUnsaved"), "error");
+    agentSetMessagesRef.current = agent.messages.set;
+    agentRef.current = agent;
+    messagesRef.current = agent.messages.list;
+    flushChatNowRef.current = flushChatNow;
+    switchDocumentRef.current = switchDocument;
+  });
 
   const reload = useCallback(() => {
     const cur = documentRef.current;
@@ -1075,87 +1101,14 @@ export function useWorkbench(): Workbench {
       showToast(t("toast.noMessages"), "error");
       return;
     }
-    const [{ chatToMarkdown }, { saveMarkdownFileWithPath }, { checkAnswer, readCitation }] = await Promise.all([
-      import("../lib/export-markdown"),
-      import("../lib/save-markdown"),
-      import("../lib/citation-check"),
-    ]);
-    // Every citation checked before it is written down (v43.1): the file says which quotes were found.
-    const answers = agent.messages.list
-      .filter((m) => m.role === "assistant")
-      .map((m) => m.parts.map((p) => (p.type === "text" ? p.text : "")).join("\n"));
-    await Promise.race([
-      Promise.all(answers.map((text) => checkAnswer(doc.path, doc.totalPages, text).catch(() => null))),
-      new Promise((resolve) => setTimeout(resolve, EXPORT_CHECK_WAIT_MS)),
-    ]);
-    const md = chatToMarkdown(agent.messages.list, doc.name, locale, {
-      pageLabels: doc.pageLabels ?? null,
-      read: (markdown, c) => readCitation(doc.path, markdown, c),
-    });
-    const name = doc.name.replace(/\.[^.]+$/, "") + "-chat.md";
-    try {
-      const savedPath = await saveMarkdownFileWithPath(md, name, t("dialog.markdownFilter"));
-      if (savedPath) showToast(t("toast.chatExported"), "success", revealAction(savedPath));
-    } catch {
-      showToast(t("toast.exportFailed"), "error");
-    }
+    await (await exporters()).exportConversation(doc, agent.messages.list, { t, locale, showToast, revealAction });
   }, [agent.messages.list, locale, revealAction, showToast, t]);
 
   const exportReport = useCallback(
     async (options: { includeText?: boolean } = {}): Promise<ExportOutcome> => {
       const doc = documentRef.current;
       if (!doc) return "unavailable";
-      const rt = await loadDocumentRuntime();
-      // Prewarm finding anchors BEFORE snapshotting `trustedFindings`: background
-      // PDF annotation loading clears `placementCache`, and `checkCitation` does
-      // not populate `placementCache` (41.0).
-      const [, { briefToMarkdown, citationOptions, BRIEF_LABELS_EN, BRIEF_LABELS_ZH }, { documentToMarkdown, marksToMarkdown }, { saveMarkdownFileWithPath }, { checkAnswer, readCitation }] =
-        await Promise.all([
-          Promise.race([
-            rt.prewarmPlacements(doc.path, rt.getFindings(doc.path)),
-            new Promise((resolve) => setTimeout(resolve, EXPORT_CHECK_WAIT_MS)),
-          ]),
-          import("../lib/export-brief"),
-          import("../lib/export-document"),
-          import("../lib/save-markdown"),
-          import("../lib/citation-check"),
-        ]);
-      // The document text is read once extraction has finished (47.0); a switch to
-      // another document, or a reload, while this waited ends the export.
-      if (options.includeText) await rt.waitForDocumentExtraction(doc.path);
-      const now = documentRef.current;
-      if (!now || now.path !== doc.path || (now.stamp ?? "") !== (doc.stamp ?? "")) return "unavailable";
-      const entries = rt.trustedFindings(doc.path).filter((e) => e.trust !== "retracted");
-      const parts: string[] = [];
-      if (entries.length > 0) {
-        // A kept answer's citations say what their checks found, as the conversation's export does (51.0).
-        await Promise.race([
-          Promise.all(entries.map((e) => e.finding.body && checkAnswer(doc.path, doc.totalPages, e.finding.body).catch(() => null))),
-          new Promise((resolve) => setTimeout(resolve, EXPORT_CHECK_WAIT_MS)),
-        ]);
-        const cite = citationOptions(locale, { pageLabels: doc.pageLabels ?? null, read: (markdown, c) => readCitation(doc.path, markdown, c) });
-        parts.push(briefToMarkdown(doc, entries, locale === "zh-CN" ? BRIEF_LABELS_ZH : BRIEF_LABELS_EN, new Date(), cite).trimEnd());
-      }
-      const marks = marksToMarkdown(doc, locale);
-      if (marks) parts.push(marks.trimEnd());
-      if (parts.length === 0) {
-        showToast(t("toast.noFindings"), "error");
-        return "nothing";
-      }
-      if (options.includeText) {
-        parts.push(documentToMarkdown(docCache.get(doc.path) ?? now, { includeMarks: false, locale }).trimEnd());
-      }
-      const md = `${parts.join("\n\n---\n\n")}\n`;
-      const name = doc.name.replace(/\.[^.]+$/, "") + "-report.md";
-      try {
-        const savedPath = await saveMarkdownFileWithPath(md, name, t("dialog.markdownFilter"));
-        if (!savedPath) return "cancelled";
-        showToast(t("toast.reportExported"), "success", revealAction(savedPath));
-        return "saved";
-      } catch {
-        showToast(t("toast.exportFailed"), "error");
-        return "failed";
-      }
+      return (await exporters()).exportRecord(doc, () => documentRef.current, options, { t, locale, showToast, revealAction });
     },
     [locale, revealAction, showToast, t],
   );
@@ -1165,8 +1118,7 @@ export function useWorkbench(): Workbench {
     if (!doc || doc.kind !== "pdf") return "unavailable";
     const unlocked = () => unlockedPathsRef.current.has(doc.path);
     try {
-      const { exportAnnotatedCopy } = await import("./annotated-copy");
-      return await exportAnnotatedCopy(doc, { t, locale, showToast, revealAction, unlocked });
+      return await (await exporters()).exportAnnotatedCopy(doc, unlocked, { t, locale, showToast, revealAction });
     } catch (e) {
       if (import.meta.env.DEV) console.warn("[export] annotated PDF failed", e);
       showToast(openErrorMessage(e, t) ?? t("toast.exportFailed"), "error");
@@ -1174,7 +1126,6 @@ export function useWorkbench(): Workbench {
     }
   }, [locale, revealAction, showToast, t]);
 
-  // The assistant's `export` tool runs these same exports, save dialog and all (46.0).
   useEffect(
     () =>
       registerExporter((kind, options) =>

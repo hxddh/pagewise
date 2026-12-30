@@ -226,6 +226,7 @@
 
 .settings-row-toggle input[type="checkbox"] {
   appearance: none;
+  margin: 0;
   width: 34px;
   height: 20px;
   flex-shrink: 0;

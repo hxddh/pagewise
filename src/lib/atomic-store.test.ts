@@ -39,6 +39,22 @@ describe("atomic store", () => {
     expect(store.peek("preferences.json")).toEqual({ prefs: { theme: "paper" } });
   });
 
+  it("writes each document of a per-document store on a line of its own, and reads the same back (58.0)", async () => {
+    const docs = [{ path: "/a\n\u2028.pdf", marks: [{ note: "line\n  two", gone: undefined, x: Number.NaN }] }, null, { path: "/b.pdf", marks: [] }];
+    const values = { marks: { version: 2, docs }, marksCopied: ["id /a.pdf"], other: { version: 1, docs, more: true }, none: { version: 1, docs: [] } };
+    const s = createAtomicStore("marks.json");
+    for (const [key, value] of Object.entries(values)) await s.set(key, value);
+    await s.save();
+    const text = store.files.get("marks.json")!;
+    expect(JSON.parse(text)).toEqual(JSON.parse(JSON.stringify(values)));
+    expect(text.split("\n").filter((line) => line.startsWith("{\"path\""))).toHaveLength(2);
+    const plain = createAtomicStore("plain.json");
+    for (const [key, value] of Object.entries(values)) if (key !== "marks") await plain.set(key, value);
+    await plain.save();
+    const { marks: _marks, ...rest } = values;
+    expect(store.files.get("plain.json")).toBe(`${JSON.stringify(rest, null, 2)}\n`);
+  });
+
   it("writes the whole file on every save, in the readable pretty form", async () => {
     const s = createAtomicStore("recent.json");
     await s.set("files", [{ path: "/a.pdf" }]);

@@ -1,4 +1,6 @@
 import { describe, expect, it } from "vitest";
+import en from "../i18n/locales/en.json";
+import zh from "../i18n/locales/zh-CN.json";
 import type { UIMessage } from "ai";
 import { DOCUMENT_TOOL_NAMES } from "./document-tool-names";
 import {
@@ -20,12 +22,11 @@ const t = (key: string, vars?: Record<string, string | number>) => {
     "agent.activitySearch": "正在搜索文档…",
     "agent.activityReadRange": "正在阅读页面…",
     "agent.activityWorking": "处理中…",
-    "agent.toolsSummarySearch": `已搜索 ${vars?.count} 次`,
-    "agent.toolsSummaryRead": `已读取 ${vars?.count} 次`,
-    "agent.toolsSummaryIndex": `已浏览文档 ${vars?.count} 次`,
-    "agent.toolsSummaryOther": `已调用工具 ${vars?.count} 次`,
-    "agent.toolsSummarySep": " · ",
-    "agent.toolsSummarySteps": `已完成 ${vars?.count} 个步骤`,
+    "agent.toolsSummarySearch": "搜索了文档",
+    "agent.toolsSummaryRead": `读了第 ${vars?.pages} 页`,
+    "agent.toolsSummaryNoted": "记下了结论",
+    "agent.toolsSummaryComma": "、",
+    "agent.toolsSummaryThen": `${vars?.list}，然后${vars?.last}`,
   };
   return map[key] ?? key;
 };
@@ -59,7 +60,7 @@ describe("summarizeToolSteps", () => {
       t,
     );
     expect(s.aggregate).toBe(true);
-    expect(s.summary).toBe("已搜索 4 次");
+    expect(s.summary).toBe("搜索了文档");
     expect(s.details).toEqual([
       { label: "已搜索“庞莱臣”", count: 2 },
       { label: "已搜索“庞增和”", count: 1 },
@@ -83,6 +84,7 @@ describe("summarizeToolSteps", () => {
           label: "已读取第 3 页",
           key: "read:3",
           running: false,
+          pages: [3],
         },
         {
           toolName: "list_documents",
@@ -94,7 +96,7 @@ describe("summarizeToolSteps", () => {
       ],
       t,
     );
-    expect(s.summary).toBe("已搜索 1 次 · 已读取 1 次 · 已调用工具 1 次");
+    expect(s.summary).toBe("搜索了文档，然后读了第 3 页");
   });
 
   it("shows live progress while a tool is running", () => {
@@ -118,7 +120,7 @@ describe("summarizeToolSteps", () => {
       t,
     );
     expect(s.aggregate).toBe(true);
-    expect(s.summary).toBe("已搜索 1 次 · 正在阅读页面…");
+    expect(s.summary).toBe("搜索了文档 · 正在阅读页面…");
     expect(s.anyRunning).toBe(true);
   });
 });
@@ -366,8 +368,35 @@ describe("marks in the steps (56.0)", () => {
   });
 
   it("names the marks in the summary instead of counting a tool", () => {
-    const { summary } = summarizeToolSteps([show(two, { marked: 2 }), show([two[0]!], { marked: 1 })], (k) => k);
-    expect(summary).toContain("agent.activityMark");
-    expect(summary).not.toContain("toolsSummaryOther");
+    const { summary } = summarizeToolSteps([show(two, { marked: 2 }), show([two[0]!], { marked: 1 })], (k, v) => `${k} ${Object.values(v ?? {}).join(" ")}`);
+    expect(summary.match(/activityMark/g)).toHaveLength(2);
+    expect(summary).not.toContain("toolWorking");
+  });
+});
+
+describe("what a run did, as one would say it (58.0)", () => {
+  const catalogue = { en, "zh-CN": zh } as Record<string, { agent: Record<string, string> }>;
+  const say = (locale: string) => (key: string, vars?: Record<string, string | number>) => {
+    const words = catalogue[locale]!.agent;
+    const name = key.replace("agent.", "");
+    return ((vars?.count !== 1 && words[`${name}_plural`]) || words[name]!).replace(/\{\{(\w+)\}\}/g, (_, k: string) => String(vars?.[k]));
+  };
+  const read = (pages: number[], asked = pages.join(",")) => ({ type: "tool-read", state: "output-available", input: { pages: asked }, output: { pages: pages.map((page) => ({ page, text: "x" })) } });
+  const search = { type: "tool-search", state: "output-available", input: { query: "a" }, output: { hits: [] } };
+  const summary = (locale: string, ...parts: object[]) => summarizeToolSteps(parts.map((p) => toolStepFromPart(p as never, say(locale))), say(locale)).summary;
+
+  it("names each kind of step once, and the pages as runs", () => {
+    expect(summary("en", search, search, read([1, 2]), read([6]), read([3]))).toBe("Searched, then read pages 1–3 and 6");
+    expect(summary("zh-CN", search, read([1, 2]), read([6]), read([3]))).toBe("搜索了文档，然后读了第 1–3、6 页");
+    expect(summary("en", read([4]), { type: "tool-record", state: "output-available", input: { claim: "c" }, output: {} })).toBe("Read page 4, then took notes");
+    expect(summary("en", search, { ...read([4]), state: "output-error", output: undefined })).toBe("Searched");
+  });
+
+  it("stays a line however much was read", () => {
+    expect(summary("en", search, read([1, 3, 5, 7, 9, 11]))).toBe("Searched, then read pages 1, 3, 5, 7…");
+  });
+
+  it("names the pages of a list that was read alone", () => {
+    expect(summary("en", read([3, 9]))).toBe("Read pages 3 and 9");
   });
 });

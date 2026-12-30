@@ -69,9 +69,11 @@ describe("the design base", () => {
     expect(text).toMatch(/max-height: clamp\([^;]*vh/);
     // The cover goes with the words, the line stays: at the end one hides the other.
     expect(text).toMatch(/var\(--bg-elevated\)\) 0 100% \/ 100% 1px no-repeat local,\s*linear-gradient\(var\(--border\), var\(--border\)\) 0 100% \/ 100% 1px no-repeat;/);
-    expect(sheet.filter((r) => /margin-reply/.test(r.sel) && /transparent|blur/.test(r.body))).toEqual([]);
+    // On the page, that is: beside it the words are on the plain canvas, and fade into it (58.0).
+    const over = sheet.filter((r) => !r.sel.includes("[data-beside]"));
+    expect(over.filter((r) => /margin-reply/.test(r.sel) && /transparent|blur/.test(r.body))).toEqual([]);
     // One piece with the bar: no gap for the page to show through.
-    expect(sheet.find((r) => r.sel === ".margin-reply-card").body).toMatch(/margin-bottom: calc\(-1 \* var\(--space-md\)\)/);
+    expect(sheet.find((r) => r.sel === ".margin-ask-stack").body).not.toMatch(/gap/);
   });
 
   it("sets a question larger than every heading of its answer (56.0)", () => {
@@ -95,11 +97,10 @@ describe("the design base", () => {
     expect(readFileSync(join(STYLES, "../components/RecordPanel.tsx"), "utf8")).toMatch(/record-locate record-locate-said /);
   });
 
-  it("keeps the ask box out of the sidebar that lies over the page (56.0)", () => {
-    const sheet = rules(css["app/07-preview-chrome.css"]);
-    const beside = sheet.filter((r) => /\[data-narrow\]:has\(> \.thumb-sidebar\) \.margin-ask-stack/.test(r.sel));
-    expect(beside).toHaveLength(2);
-    for (const r of beside) expect(r.body).toMatch(/left: calc\(50% \+ 100px\)/);
+  it("keeps the ask box in the corner away from the sidebar that lies over the page (56.0, 58.0)", () => {
+    const stack = rules(css["preview.css"]).find((r) => r.sel === ".margin-ask-stack").body;
+    expect(stack).toMatch(/right: var/);
+    expect(stack).not.toMatch(/left:/);
   });
 
   it("keeps an answer's own actions readable before they are pointed at (54.0)", () => {
@@ -177,7 +178,7 @@ describe("the design base", () => {
       /^\.resize-handle/, // the edge being dragged
       /^\.(drop-overlay|region-)/, // what is being dropped or boxed
       /^\.(pdf-|text-layer|textLayer|cite-highlight|link-|page-flash|reading-)/, // on the page itself
-      /search-highlight/,
+      /search-highlight|^\.hit-term$/, // the word found, on the page and in the list of hits (58.0)
       /::selection/,
     ];
     const strays = files

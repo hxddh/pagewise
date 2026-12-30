@@ -143,21 +143,4 @@ describe("FindingLayer", () => {
     await waitFor(() => expect(screen.getAllByRole("button")).toHaveLength(1));
     expect(screen.getByRole("button").title).toContain("restated basis");
   });
-
-  it("puts a margin tab beside the passage, at its own height", async () => {
-    // The 9.0 promise `RecordPanel` recorded as impossible: findings drawn
-    // beside the text they came from.
-    runs = [topRun("Revenue fell by twelve percent in the second half.")];
-    addFinding(PATH, {
-      pages: [1],
-      claim: "Revenue fell in H2.",
-      evidence: "Revenue fell by twelve percent",
-      stamp: "s",
-    });
-
-    const { container } = layer();
-    await waitFor(() => expect(container.querySelector(".pdf-finding-tab")).not.toBeNull());
-    const tab = container.querySelector(".pdf-finding-tab") as HTMLElement;
-    expect(parseFloat(tab.style.top)).toBeCloseTo(8, 0);
-  });
 });

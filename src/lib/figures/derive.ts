@@ -7,6 +7,7 @@
  */
 import { CURRENCY_DIMS, DOWN_WORDS, DOWN_ZH, HEDGE_RE, NEUTRAL_CHANGE, UP_WORDS, UP_ZH, type Dimension } from "./lexicon";
 import { movementOf, statementAround } from "./movement";
+import { plainRate } from "./dates";
 import { quantities, type Quantity } from "./read";
 
 const SUM_RE = /\b(?:total(?:ing|ling|ed|led|s)?|combined|sum|altogether|aggregate|together)\b|合计|总计|共计|总共|相加|之和|总额|一共/i;
@@ -191,8 +192,8 @@ export function statedAsDerived(q: Quantity, claimText: string, ctx: readonly Qu
   const moved = (delta: number) =>
     move.dir === 0 ? near(delta) || near(-delta) : move.dir > 0 ? delta > 0 && near(delta) : delta < 0 && (near(-delta) || near(delta));
 
-  // "Annual rent comes to $54,000" of $4,500 a month.
-  if (says(ANNUAL_RE) && ctx.some((c) => c.per === "month" && c.kind === q.kind && fits(c.dimension, q.dimension) && near(c.base * 12))) return true;
+  // "Annual rent comes to $54,000" of $4,500 a month. Compounded or capped, 1% a month is no 12% a year.
+  if (says(ANNUAL_RE) && ctx.some((c) => c.per === "month" && c.kind === q.kind && fits(c.dimension, q.dimension) && near(c.base * 12) && (!isPercent || plainRate(c, ctxText)))) return true;
 
   const { ops, newestFirst } = operands(ctxText, ctx);
   if (ops.length < 2) return false;

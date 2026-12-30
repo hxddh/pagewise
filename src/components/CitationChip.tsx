@@ -1,4 +1,4 @@
-import { createContext, useContext, useEffect, useEffectEvent, useRef, useState, useSyncExternalStore, type ReactNode } from "react";
+import { createContext, useContext, useCallback, useEffect, useEffectEvent, useLayoutEffect, useRef, useState, useSyncExternalStore, type ReactNode } from "react";
 import { HoverCard } from "radix-ui";
 import { setHoveredHighlight } from "../lib/hover-highlight";
 import { isPageInView, peekRegion, renderPeek } from "../lib/page-peek";
@@ -19,6 +19,7 @@ import { reconcileReasons } from "../lib/reconcile-reasons";
 import { excerptAround } from "../lib/passage-excerpt";
 import { longText, type CitationReason } from "../lib/trust-text";
 import type { PdfRect } from "../lib/types";
+import { CARD_GAP, clearSpot } from "../lib/clear-spot";
 import { AnchoredMenu } from "./AnchoredMenu";
 import { ListRow } from "./ui/ListRow";
 
@@ -102,6 +103,13 @@ function readAgainstClaim(
   return withClaim(check, link.claim ?? "", link.quote, path, link.siblings);
 }
 
+/** Where on screen the sentence is that a chip stands after: its card does not lie over it (58.0). */
+function sentenceBefore(chip: HTMLElement | null): DOMRect[] {
+  let el: Element | null = chip?.closest(".cite-tail") ?? chip;
+  while (el && !el.classList.contains("cite-claim")) el = el.previousElementSibling;
+  return el ? [...el.getClientRects()] : [];
+}
+
 export function CitationChip({ link, children }: { link: CitationLink; children?: ReactNode }) {
   const env = useContext(CitationContext);
   const { t, locale } = useI18n();
@@ -137,11 +145,32 @@ export function CitationChip({ link, children }: { link: CitationLink; children?
   // Declared before the early return below: a hook after one breaks when the document arrives (16.0, B11).
   const [open, setOpen] = useState(false);
   const [cardOpen, setCardOpen] = useState(false);
-  const [peek, setPeek] = useState<string | null>(null);
+  /** The picture of the passage: its room is kept while it is drawn, so the card does not grow under the eye. */
+  const [peek, setPeek] = useState<{ ratio: number; url?: string } | null>(null);
+  const [card, setCard] = useState<HTMLDivElement | null>(null);
+  const [place, setPlace] = useState<{ side: "top" | "bottom" | "left" | "right"; sideOffset: number }>({ side: "bottom", sideOffset: CARD_GAP });
   const peekAbortRef = useRef<AbortController | null>(null);
   const hoverLightTimerRef = useRef<number | null>(null);
   const litByMeRef = useRef(false);
   const chipRef = useRef<HTMLButtonElement>(null);
+  const sentence = useCallback(() => sentenceBefore(chipRef.current), []);
+
+  // Before the card is painted: with no room under the chip it would open upwards, over the sentence it judges.
+  useLayoutEffect(() => {
+    const chip = chipRef.current?.getBoundingClientRect();
+    if (!chip || !card) return;
+    const { left, top, right, bottom } = chip;
+    const w = card.offsetWidth;
+    const words = sentence();
+    const spot = clearSpot({ left, top, right: left + w, bottom }, { width: w, height: card.offsetHeight }, { width: window.innerWidth, height: window.innerHeight }, words);
+    const past = spot && {
+      top: top - Math.min(...words.map((r) => r.top)),
+      bottom: Math.max(...words.map((r) => r.bottom)) - bottom,
+      left: left - Math.min(...words.map((r) => r.left)),
+      right: Math.max(...words.map((r) => r.right)) - right,
+    }[spot.side];
+    setPlace({ side: spot?.side ?? "bottom", sideOffset: CARD_GAP + (past ?? 0) });
+  }, [card, sentence, peek]);
 
   useEffect(
     () => () => {
@@ -203,11 +232,14 @@ export function CitationChip({ link, children }: { link: CitationLink; children?
     if (!peekPage || !region || docCache.get(env.path)?.kind !== "pdf" || isPageInView(peekPage)) return;
     const controller = new AbortController();
     peekAbortRef.current = controller;
+    setPeek({ ratio: region.width / region.height });
     void renderPeek(env.path, docCache.get(env.path)?.stamp ?? "", peekPage, region, controller.signal)
       .then((url) => {
-        if (url && !controller.signal.aborted) setPeek(url);
+        if (!controller.signal.aborted) setPeek((p) => (url && p ? { ...p, url } : null));
       })
-      .catch(() => {});
+      .catch(() => {
+        if (!controller.signal.aborted) setPeek(null);
+      });
   };
 
   const reveal = () => {
@@ -268,14 +300,10 @@ export function CitationChip({ link, children }: { link: CitationLink; children?
   );
 
   const passageExcerpt = isMismatch && read?.passage ? excerptAround(read.passage, link.quote, read.unstated) : null;
-  const passageSays = passageExcerpt ? (
-    <div className="cite-diff-block">
-      <p className="cite-diff-label">{t("cite.popover.passageSays", { page: String(target) })}</p>
-      <blockquote className="cite-popover-quote">“{passageExcerpt}”</blockquote>
-    </div>
-  ) : (
-    link.quote && <blockquote className="cite-popover-quote">“{link.quote}”</blockquote>
-  );
+  const words = passageExcerpt ?? link.quote;
+  const quoted = words && <blockquote className="cite-popover-quote">“{words}”</blockquote>;
+  // Only where the verdict has not named it (58.0): the page was said three times.
+  const whichPage = !verdict.includes(pages) && <p className="cite-popover-page">{t("cite.popover.quoted", { pages })}</p>;
 
   return (
     <>
@@ -284,12 +312,13 @@ export function CitationChip({ link, children }: { link: CitationLink; children?
         <HoverCard.Trigger asChild onFocus={(e) => flagged && e.preventDefault()}>{chip}</HoverCard.Trigger>
         <HoverCard.Portal>
           <HoverCard.Content
+            ref={setCard}
             className="anchored-popover cite-popover cite-hover-card"
             data-level={level}
             aria-hidden="true"
-            side="bottom"
+            side={place.side}
             align="start"
-            sideOffset={6}
+            sideOffset={place.sideOffset}
             collisionPadding={12}
             style={{ zIndex: "var(--z-menu)" }}
           >
@@ -298,13 +327,15 @@ export function CitationChip({ link, children }: { link: CitationLink; children?
                 {headline}
                 {verdict}
               </p>
-              {passageSays}
-              <p className="cite-popover-page">{t("cite.popover.quoted", { pages })}</p>
-              {peek && (
-                <span className="link-peek-thumb-wrap cite-peek">
-                  <img src={peek} alt="" className="link-peek-thumb" />
+              {/* The passage as it stands on its page, or its words: not both. The chip's own name has the words. */}
+              {peek ? (
+                <span className="link-peek-thumb-wrap cite-peek" style={{ aspectRatio: peek.ratio }}>
+                  {peek.url && <img src={peek.url} alt={words ?? ""} className="link-peek-thumb" />}
                 </span>
+              ) : (
+                quoted
               )}
+              {whichPage}
             </div>
           </HoverCard.Content>
         </HoverCard.Portal>
@@ -318,20 +349,15 @@ export function CitationChip({ link, children }: { link: CitationLink; children?
           className={`anchored-popover cite-popover cite-popover-${level}`}
           align="start"
           role="dialog"
+          keepClear={sentence}
         >
           <div className="cite-popover-body" aria-label={t("cite.popover.label")}>
             <p className="cite-popover-verdict">
               {headline}
               {verdict}
             </p>
-            {isMismatch && link.claim && (
-              <div className="cite-diff-block">
-                <p className="cite-diff-label">{t("cite.popover.claimSays")}</p>
-                <p className="cite-diff-text">{link.claim}</p>
-              </div>
-            )}
-            {passageSays}
-            <p className="cite-popover-page">{t("cite.popover.quoted", { pages })}</p>
+            {quoted}
+            {whichPage}
           </div>
           <div className="cite-popover-actions">
             {canOpen && isMismatch && (

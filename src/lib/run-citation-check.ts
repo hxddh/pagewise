@@ -17,6 +17,7 @@ export {
   CITATION_CHECK_ID,
   CITATION_MISSING_ID,
   CITATION_UNREAD_ID,
+  isAppNote,
   isCitationCheckMessage,
   isMissingCitationCheckMessage,
   applyCitationFixes,
@@ -58,8 +59,19 @@ export interface CitationProblem {
  * with `〔—〕` itself (`NOT_IN_DOCUMENT_MARK`), in any language; this English
  * and Chinese pattern only catches a model that did not.
  */
-const REFUSAL_ANSWER_RE =
-  /(?:does\s+not\s+(?:mention|state|specify|contain|include|address|provide|discuss)|not\s+(?:mentioned|stated|specified|found|included|addressed|provided|present)\s+in\s+(?:the\s+)?(?:document|text|pdf|contract|file)|no\s+(?:mention|information|record|provision|clause)\s+(?:of|about|regarding|in\s+the)|cannot\s+be\s+found\s+in\s+the\s+document|文中未提及|文档(?:中)?未(?:提及|说明|规定|包含|列出|记载)|没有(?:提及|提到|说明|规定|包含|找到)|未在(?:文档|合同|原文)中(?:提及|出现|找到|规定)|并未(?:提及|提到|规定|说明))/i;
+const REFUSAL_ANSWER_RE = new RegExp(
+  [
+    String.raw`(?:does\s+not|doesn['’]t|do\s+not)\s+(?:\w+ly\s+)?(?:mention|state|specify|contain|include|address|provide|discuss|define|say)`,
+    String.raw`not\s+(?:mentioned|stated|specified|found|included|addressed|provided|present)\s+in\s+(?:the\s+)?(?:document|text|pdf|contract|file)`,
+    String.raw`no\s+(?:mention|information|record|provision|clause)\s+(?:of|about|regarding|in\s+the)`,
+    String.raw`cannot\s+be\s+found\s+in\s+the\s+document`,
+    "文中未提及",
+    "未在(?:文档|合同|原文)中(?:提及|出现|找到|规定)",
+    // 58.0: 约定 is what a contract does. With 的 after it, it names a matter and denies nothing.
+    "(?:没有|(?:文档|合同|协议|文件|条款)(?:中)?(?:并)?未|并未|未作|未做)(?:出|任何|明确|具体|直接|单独|专门|另行){0,2}(?:提及|提到|说明|规定|约定|载明|涉及|包含|列出|找到|记载)(?!的)",
+  ].join("|"),
+  "i",
+);
 
 /** A row or an item with something in it, not a table's head or the name of a section. */
 const isListed = (line: string) =>
@@ -68,6 +80,21 @@ const isListed = (line: string) =>
 /** Whether the answer says, in words, that the document does not have it. */
 export function saysNotInDocument(answer: string): boolean {
   return REFUSAL_ANSWER_RE.test(answer);
+}
+
+/** A sentence of an answer ends here; a citation's own stops are masked first. */
+const SENTENCE_BREAK = /[。！？!?\n]+|(?<!\d)\.(?!\d)(?=\s|$)/;
+
+/** The answer's sentences that say the document does not have something, and cite nothing of it (58.0). */
+export function absencesIn(answer: string): string[] {
+  return answer
+    .replace(notInDocumentRe(), "⁣")
+    .replace(/〔[^〔〕]*〕/g, "〔〕")
+    .split(SENTENCE_BREAK)
+    .map((s) => s.trim())
+    .filter((s) => !s.includes("〔") && !s.startsWith("|") && s.length > 1 && (s.includes("⁣") || REFUSAL_ANSWER_RE.test(s)))
+    .map((s) => s.replaceAll("⁣", "").trim())
+    .filter(Boolean);
 }
 
 /**
@@ -87,7 +114,7 @@ export function isUncitedFactualAnswer(answer: string): boolean {
   // An answer that says in words the document has nothing is a refusal. One that states figures
   // and adds "the exact breakdown is not provided" is not (50.0): it went out with no citation at all.
   if (!hasNotInDocumentMark(trimmed) && REFUSAL_ANSWER_RE.test(trimmed)) {
-    const said = trimmed.split(/[。！？!?\n]+|(?<!\d)\.(?!\d)(?=\s|$)/);
+    const said = trimmed.split(SENTENCE_BREAK);
     const stated = said.filter((s) => s.trim().length >= 12 && !REFUSAL_ANSWER_RE.test(s) && /\d/.test(s.replace(/\b(?:pages?|sections?|chapters?|p\.?)\s*\d+|第\s*\d+\s*[页章节条]/gi, "")));
     // Nor is a table or list of what it does say, whatever the first sentence was.
     const listed = trimmed.split("\n").filter((l) => isListed(l) && !REFUSAL_ANSWER_RE.test(l)).length;
@@ -100,9 +127,17 @@ export function isUncitedFactualAnswer(answer: string): boolean {
   const CITE_MARK = "⁣CITED⁣";
   const ABSENT_MARK = "⁣ABSENT⁣";
   const masked = trimmed.replace(notInDocumentRe(), ABSENT_MARK).replace(/〔[^〔〕]*〕/g, CITE_MARK);
+  // A row is one claim, however its cells are written, and its head is none (58.0).
+  const lines = masked.split("\n");
+  const rows = lines.filter((l, i) => /^\s*\|/.test(l) && !/^[\s|:-]+$/.test(l) && !/^[\s|:-]*-[\s|:-]*$/.test(lines[i + 1] ?? ""));
+  // What is said in one breath with "the document does not have it" is that again, unless it states a figure (58.0).
+  const prose = lines.flatMap((l) => {
+    if (/^\s*\|/.test(l)) return [];
+    const parts = l.split(SENTENCE_BREAK);
+    return l.includes(ABSENT_MARK) ? parts.filter((s) => /\d/.test(s)) : parts;
+  });
   const isCited = (s: string) => s.includes(CITE_MARK) || extractCitations(s).length > 0;
-  const sentences = masked
-    .split(/[。！？!?\n]+|(?<!\d)\.(?!\d)(?=\s|$)/)
+  const sentences = [...prose, ...rows]
     .map((s) => s.trim())
     .filter((s) => s.length >= 12 && !/^#{1,6}\s/.test(s) && !/^\|?\s*[-:]+\s*\|/.test(s))
     .filter((s) => !s.includes(ABSENT_MARK));
