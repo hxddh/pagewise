@@ -16,6 +16,7 @@ import type { TextContent, TextItem } from "pdfjs-dist/types/src/display/api";
 import { docCache } from "./doc-cache";
 import { regionToPdf } from "./ocr/ocr-region";
 import { inReadingOrder, joinWords, type LaidWord } from "./ocr/ocr-result";
+import { MIN_INDEX_CHARS } from "./page-text-merge";
 import { getPageGeometry, getPdfDocument } from "./pdf";
 import { subRectForSlice } from "./quote-rect";
 import type { PdfRect, TextItemRect } from "./types";
@@ -47,7 +48,9 @@ function boxes(item: TextItem, vertical: boolean): { rect: PdfRect; upright: Pdf
   const [from, to, low, high] = vertical ? [-size / 2, size / 2, -item.height, 0] : [0, item.width, 0, size];
   const corners = [
     [from, low],
+    [to, low],
     [to, high],
+    [from, high],
   ].map(([s, t]) => [x + s! * dx + t! * ux, y + s! * dy + t! * uy] as const);
   const box = (points: ReadonlyArray<readonly [number, number]>): PdfRect => {
     const [xs, ys] = [points.map((p) => p[0]), points.map((p) => p[1])];
@@ -123,14 +126,14 @@ export async function viewerRegion(path: string, page: number, region: PdfRect):
 
 const isViewerPage = (path: string, page: number) => docCache.get(path)?.viewerTextPages?.includes(page) === true;
 
-/** Read one such page now, for someone who waits for it. False when it is not one, or has no words. */
+/** Read one such page now, for someone who waits for it. False when it is not one, or has too few words to go by: a stamp on a scan leaves its body to be recognised. */
 export async function readViewerPage(path: string, page: number): Promise<boolean> {
   if (!isViewerPage(path, page)) return false;
   const stamp = docCache.get(path)?.stamp;
   const read = await viewerText(path, page).catch(() => null);
   if (!read || docCache.get(path)?.stamp !== stamp) return false;
   docCache.upsertPageText(path, page, read.text);
-  return true;
+  return read.text.trim().length >= MIN_INDEX_CHARS;
 }
 
 /** Pages read since the last notice go into the document together, this often. */

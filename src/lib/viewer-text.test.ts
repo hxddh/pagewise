@@ -15,6 +15,8 @@ const invoke = vi.fn(async (..._: unknown[]): Promise<unknown> => []);
 vi.mock("@tauri-apps/api/core", () => ({ invoke: (...a: unknown[]) => invoke(...a), convertFileSrc: (p: string) => p, Channel: class {} }));
 let read = 0;
 const asked: number[] = [];
+/** A page with only this on it. */
+let stamped: string | null = null;
 vi.mock("./pdf", async (original) => ({
   ...(await original<typeof import("./pdf")>()),
   getPageGeometry: async () => ({ view: [0, 0, 612, 842], toViewportPoint: (x: number, y: number) => [x, 842 - y] }),
@@ -22,7 +24,8 @@ vi.mock("./pdf", async (original) => ({
     getPage: async (n: number) => {
       asked.push(n);
       read += 1;
-      return pdf.getPage(n);
+      if (stamped === null) return pdf.getPage(n);
+      return { getTextContent: async () => ({ items: [{ str: stamped, dir: "ltr", transform: [12, 0, 0, 12, 60, 700], width: 24, height: 12, fontName: "f", hasEOL: true }], styles: {}, lang: null }) };
     },
   }),
 }));
@@ -58,6 +61,7 @@ afterEach(() => {
   ocrPage.mockClear();
   invoke.mockClear();
   asked.length = 0;
+  stamped = null;
 });
 
 describe("the words pdf.js reads", () => {
@@ -83,6 +87,16 @@ describe("the words pdf.js reads", () => {
     const { items } = wordsOf(await page.getTextContent())!;
     expect(items[0]!.rect.x).toBeCloseTo(150, 0);
     expect(items[0]!.rect.y).toBeCloseTo(600, 0);
+  });
+
+  it("have their whole extent when set aslant", () => {
+    const turn = Math.PI / 4;
+    const [cos, sin] = [12 * Math.cos(turn), 12 * Math.sin(turn)];
+    const item = { str: "密", dir: "ltr", transform: [cos, sin, -sin, cos, 100, 100], width: 12, height: 12, fontName: "f", hasEOL: true };
+    const got = wordsOf({ items: [item], styles: {}, lang: null } as never);
+    expect(got?.text).toBe("密");
+    const { x, y, width, height } = got!.items[0]!.rect;
+    expect([x, y, width, height].map((n) => Math.round(n * 100) / 100)).toEqual([91.51, 100, 16.97, 16.97]);
   });
 
   it("are none when a font has no table: bare codes are not words", () => {
@@ -144,6 +158,18 @@ describe("a document with such pages", () => {
     docCache.set(opened("/d.pdf", { viewerTextPages: [] }));
     await reading;
     expect(read).toBeLessThanOrEqual(1);
+  });
+
+  it("has a scan recognised whose only words are a stamp's", async () => {
+    const { ensurePageIndexed } = await import("../document/index-queue");
+    docCache.set(opened("/h.pdf"));
+    stamped = "发票";
+    await ensurePageIndexed("/h.pdf", 1);
+    expect(docCache.getPages("/h.pdf")[0]!.text).toBe("发票");
+    expect(ocrPage).toHaveBeenCalledTimes(1);
+    stamped = "本合同自双方签字盖章之日起生效，有效期为两年，期满自动终止。";
+    await ensurePageIndexed("/h.pdf", 2);
+    expect(ocrPage).toHaveBeenCalledTimes(1);
   });
 
   it("is swept for what is left only after them, and a page pdf.js has no words for is recognised", async () => {
