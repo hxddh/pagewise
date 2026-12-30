@@ -159,8 +159,28 @@ describe("worked out one way only (58.0)", () => {
     open("付款最迟在2025年7月16日。", zh);
   });
 
+  it("a term is told from one as long, and a rate from one as high", () => {
+    const terms = "Payment is due within 30 days of 1 June 2025. Delivery is due within 30 days of 1 August 2025.";
+    expect(settled("Payment is due by 1 July 2025.", terms)).toBe(true);
+    expect(settled("Delivery is due by 31 August 2025.", terms)).toBe(true);
+    open("Payment is due by 31 August 2025.", terms);
+    const rates = "Late payment attracts interest of 1% per day. The deposit earns interest of 1% per month.";
+    open("The deposit earns 365% annually.", rates);
+    expect(settled("The deposit earns 12% annually.", rates)).toBe(true);
+    expect(settled("Late payment attracts 365% annually.", rates)).toBe(true);
+  });
+
+  it("a day does not follow from a month", () => {
+    const passage = "The warranty runs for 18 months from January 2025.";
+    open("The warranty ends on 3 July 2026.", passage);
+    expect(settled("The warranty ends in July 2026.", passage)).toBe(true);
+    expect(wrong("The warranty ends in October 2026.", passage)).not.toEqual([]);
+  });
+
   it("a span is between the two dates there are", () => {
     expect(settled("The study lasted three years.", "The study ran from March 2018 to March 2021.")).toBe(true);
+    expect(settled("租期为三年。", "租赁期自2024年1月1日起至2026年12月31日止。")).toBe(true);
+    open("The lease lasts one year.", "The lease was signed on 1 January 2024, and the prices were published on 1 January 2025.");
     open("The lease lasts three years.", "Signed on 1 March 2018, the lease starts on 1 April 2018 and ends on 1 March 2021.");
   });
 

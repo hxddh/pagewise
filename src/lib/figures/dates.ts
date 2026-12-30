@@ -28,6 +28,9 @@ const LEADS_BACK_RE = /(?:提前|减去?|\b(?:minus|less)|[^目当先后起内�
 const countsBack = (length: Quantity, text: string) =>
   BEFORE_RE.test(text.slice(length.end)) || LEADS_BACK_RE.test(text.slice(Math.max(0, length.start! - 24), length.start));
 
+/** Words that make two dates the ends of one stretch. */
+const SPAN_RE = /\b(?:to|until|till|through|ends?|ended|ending|expir\w*|finish\w*|clos\w*|complet\w*|conclud\w*|terminat\w*)\b|[至到止—–~-]|届满|期满|结束|完成|终/i;
+
 /** The dates written in `text`, a month and year alone among them. */
 function daysIn(text: string, read: readonly Quantity[]): Day[] {
   const whole = read.flatMap((q) =>
@@ -141,9 +144,10 @@ export function dateWorksOut(q: Quantity, claimText: string, claimQs: readonly Q
         return a.d !== undefined && b.d !== undefined && (between === q.base || between + 86_400 === q.base);
       }),
     );
-    // Between two dates; of three in a sentence, which two is not said.
+    // From one date to the other; of three in a sentence, which two is not said.
+    const joined = (a: Day) => days.some((b) => b.start > a.start && SPAN_RE.test(ctxText.slice(a.end, b.end + 12)));
     const dates = (a: Day) => new Set(days.filter((d) => sentenceOf(ctxText, d.start) === sentenceOf(ctxText, a.start)).map(utc)).size;
-    return spans.length === 0 ? null : spans.some((a) => dates(a) === 2) ? "stated" : "open";
+    return spans.length === 0 ? null : spans.some((a) => dates(a) === 2 && joined(a)) ? "stated" : "open";
   }
   const isYear = q.kind === "" && /^(?:19|20)\d{2}$/.test(q.text.trim());
   if (q.dimension !== "date" && !isYear) return null;
@@ -157,12 +161,15 @@ export function dateWorksOut(q: Quantity, claimText: string, claimQs: readonly Q
   const lengths = claimQs.filter(isLength);
   if (said && lengths.some((length) => !WORKING_RE.test(claimText.slice(length.start!)) && !WORKING_RE.test(claimText.slice(length.end)) && own.some((from) => reached(from, length, countsBack(length, claimText)).some((to) => same(to, said))))) return lengths.length === 1 && new Set(own.map(utc)).size === 1 ? "stated" : "open";
   const counted = ctx.filter(isLength).filter((length) => !WORKING_RE.test(ctxText.slice(length.start! + /^[\d.,\s]*/.exec(length.text)![0].length)) && !WORKING_RE.test(ctxText.slice(length.end)));
-  const found = counted.flatMap((length) => {
-    const others = counted.filter((c) => c.base !== length.base || c.dimension !== length.dimension);
-    return startsFor(ctxText, days, length).filter(({ from }) =>
-      reached(from, length, countsBack(length, ctxText)).some((to) => to.y === (said?.y ?? q.value) && (!said || (to.m === said.m && (said.d === undefined || to.d === undefined || to.d === said.d)))),
-    ).map((f) => f.sure && onlyOf(length, others, claimText, ctxText));
-  });
+  const hits = (from: Day, length: Quantity) =>
+    reached(from, length, countsBack(length, ctxText)).filter((to) => to.y === (said?.y ?? q.value) && (!said || (to.m === said.m && (said.d === undefined || to.d === undefined || to.d === said.d))));
+  const reading = counted.map((length) => ({ length, starts: startsFor(ctxText, days, length).map((s) => ({ ...s, to: hits(s.from, length) })) }));
+  // Every other term that comes to another date, one as long from another day among them.
+  const others = reading.filter((r) => r.starts.every((s) => s.to.length === 0)).map((r) => r.length);
+  const found = reading.flatMap(({ length, starts }) =>
+    // From a month alone no day of a month follows.
+    starts.filter((s) => s.to.length > 0).map((s) => s.sure && (said?.d === undefined || s.to.some((to) => to.d !== undefined)) && onlyOf(length, others, claimText, ctxText)),
+  );
   return found.length === 0 ? null : found.some(Boolean) ? "stated" : "open";
 }
 
@@ -183,9 +190,11 @@ function rounds(value: number, q: Quantity): boolean {
 }
 
 const ratesIn = (ctx: readonly Quantity[]) => ctx.filter((c) => c.kind === "%" && !c.points && c.start !== undefined);
+/** What a rate is counted by, written with it or beside it. */
+const periodOf = (rate: Quantity, text: string) => rate.per ?? IN_A_YEAR.find(([, re]) => re.test(text.slice(Math.max(0, rate.start! - 24), rate.end! + 16)))?.[0];
 /** The passage's only rate, the one the claim gives, or the one it speaks of. */
 const rateMeant = (rate: Quantity, rates: readonly Quantity[], claimQs: readonly Quantity[], claimText: string, ctxText: string) => {
-  const others = rates.filter((c) => c.value !== rate.value);
+  const others = rates.filter((c) => c.value !== rate.value || periodOf(c, ctxText) !== periodOf(rate, ctxText));
   const given = (c: Quantity) => claimQs.some((n) => n.kind === "%" && n.value === c.value);
   return others.length === 0 || (given(rate) && !others.some(given)) || onlyOf(rate, others, claimText, ctxText);
 };
