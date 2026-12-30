@@ -159,6 +159,27 @@ describe("worked out one way only (58.0)", () => {
     open("Payment is due by 1 July 2025.", "Payment is due within 30 days of 1 June 2025 or on completion of the works, whichever is earlier.");
   });
 
+  it("a year is as long as it is said to be", () => {
+    for (const [basis, right, wrongly] of [["calculated using a 365-day year", "10.95%", "10.8%"], ["on the basis of a year of 360 days", "10.8%", "10.95%"], ["Actual/360", "10.8%", "10.95%"]] as const) {
+      const passage = `Interest is 0.03% per day, ${basis}.`;
+      expect(settled(`The annual interest rate is ${right}.`, passage), basis).toBe(true);
+      expect(settled(`The annual interest rate is ${wrongly}.`, passage), basis).toBe(false);
+    }
+    expect(settled("年利率为 10.95%。", "日利率为0.03%，一年按360天计算。")).toBe(false);
+    expect(settled("年利率为 10.8%。", "日利率为0.03%，一年按360天计算。")).toBe(true);
+    for (const rate of ["10.8%", "10.95%"]) expect(settled(`The annual interest rate is ${rate}.`, "Interest is 0.03% per day, payable within 90 days.")).toBe(true);
+  });
+
+  it("a sum for each day is no sum for all of them", () => {
+    expect(settled("For example, interest on $1,000,000 for 10 days is $3,000 per day.", daily)).toBe(false);
+    expect(settled("For example, interest on $1,000,000 is $300 per day.", daily)).toBe(true);
+    expect(settled("For example, at 0.03% per day, interest on $1,000,000 for 10 days is $3,000.", daily)).toBe(true);
+    const zh = "每逾期一日按逾期金额的万分之三支付违约金。";
+    expect(settled("例如逾期 100 万元，每天的违约金是 300 元。", zh)).toBe(true);
+    expect(settled("例如逾期 100 万元，10 天里每天的违约金是 3,000 元。", zh)).toBe(false);
+    expect(settled("For example, interest on $1,000,000 for 10 business days is $3,000.", daily)).toBe(false);
+  });
+
   it("a length is the one spoken of", () => {
     const two = "Payment is due within 30 days of 1 June 2025, and delivery is due within 45 days of 1 June 2025.";
     expect(settled("Payment is due by 1 July 2025.", two)).toBe(true);

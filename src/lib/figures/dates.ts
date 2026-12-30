@@ -218,14 +218,22 @@ const QUALIFIED_RE = new RegExp(
   "i",
 );
 
+/** How many days a text says a year is counted as: "a 365-day year", "一年按360天计算", "Actual/360". */
+const yearsDays = (text: string) =>
+  [...text.matchAll(/(?:年|\byear\b)[^。.;；]{0,16}?(?:36[056]|252)|(?:36[056]|252)(?!\d)[^。.;；]{0,24}?(?:年|\byears?\b|\bbasis\b|基[数准])|(?:act(?:ual)?|\b30|实际[^\d/]{0,6})\s*\/\s*(?:36[056])/gi)].flatMap((m) => (m[0].match(/36[056]|252/g) ?? []).map(Number));
+
+const WORKING_DAYS_RE = /工作日|交易日|\b(?:business|working|trading)\s+days?\b/i;
+
 /** A rate for a day or a month as what it is for a year, where the claim says that is what it gives (58.0). */
 export function annualised(q: Quantity, claimQs: readonly Quantity[], claimText: string, ctx: readonly Quantity[], ctxText: string): "stated" | "open" | null {
-  if (q.kind !== "%" || q.points || !YEARLY_RE.test(claimText)) return null;
+  if (q.kind !== "%" || q.points || (q.per !== undefined && q.per !== "year") || !YEARLY_RE.test(claimText)) return null;
   const rates = ratesIn(ctx);
   const found = rates.filter((c) => {
     const beside = ctxText.slice(Math.max(0, c.start! - 24), c.end! + 16);
     const [, , times] = IN_A_YEAR.find(([per, re]) => (c.per ? c.per === per : re.test(beside))) ?? [];
-    return times?.some((n) => rounds(c.value * n, q)) ?? false;
+    // The year the passage counts by, or failing that the claim, is the only one.
+    const days = [ctxText, claimText].map(yearsDays).find((said) => said.length > 0);
+    return (times && times.length > 1 && days ? days : times)?.some((n) => rounds(c.value * n, q)) ?? false;
   });
   return found.length === 0 ? null : found.some((c) => !COMPOUND_RE.test(around(ctxText, c)) && rateMeant(c, rates, claimQs, claimText, ctxText)) ? "stated" : "open";
 }
@@ -254,6 +262,14 @@ const EXAMPLE_RE =
   /(?:例如|比如|譬如|举例|假设|假定|假如|如果|倘若|若|(?:^|[，,。；;：:（(\s])如(?![下上期实何数同])|\b(?:for\s+(?:example|instance)|e\.g|if|suppos(?:e|ing)|assum(?:e|ing)|say|imagine)\b)(?:(?!\.\s)[^。！？!?\n]|(?<=e\.g)\.)*$/i;
 /** "On $10,000, that is $150 a month": the rate explained, where the passage has no such amount of its own. */
 const EXPLAINS_RE = /\b(?:that(?:['’]s|\s+is)|which\s+is|would\s+be|works?\s+out|comes?\s+to|amounts?\s+to)\b|也就是|相当于|折合|意味着/i;
+/** What a sum is said to be for each of: "$300 per day", "每天的利息是 300 元"; the rate's own "per day" beside it is not that. */
+function eachOf(q: Quantity, claimQs: readonly Quantity[], text: string): string | undefined {
+  if (q.per) return q.per;
+  let plain = text;
+  for (const c of claimQs) if (c.kind === "%" && c.start !== undefined) plain = plain.slice(0, Math.max(0, c.start - 16)) + " ".repeat(Math.min(16, c.start) + c.end! - c.start) + plain.slice(c.end);
+  const clause = /[^，,；;。]*$/.exec(plain.slice(0, q.start))![0] + " " + plain.slice(q.end, q.end! + 12);
+  return IN_A_YEAR.find(([, re]) => re.test(clause))?.[0] ?? (YEARLY_RE.test(clause) ? "year" : undefined);
+}
 const supposed = (q: Quantity, text: string) => EXAMPLE_RE.test(text.slice(0, q.start)) || /^[^。！？!?\n]*为例/.test(text.slice(q.end));
 
 /**
@@ -279,20 +295,26 @@ export function ownExample(q: Quantity, claimQs: readonly Quantity[], claimText:
     const [dimension, length] = (per && PERIOD[per]) ?? [null, 1];
     return own.some((base) =>
       own.some((result) => {
-        if (result === base || base.start === undefined || result.start === undefined) return false;
+        if (result === base || base.per || base.start === undefined || result.start === undefined) return false;
         const [from, to] = [roleOf(base, claimText), roleOf(result, claimText)];
         if (from === "charge" || to === "principal" || (!from && !to && base.start > result.start)) return false;
         // Dollars yield no yuan; an amount with no unit written may be in either.
         if (base.dimension !== null && result.dimension !== null && base.dimension !== result.dimension) return false;
-        const counts = own.filter((n) => n !== base && n !== result && dimension !== null && n.dimension === dimension);
-        const used = counts.find((n) => rounds((base.base * rate.value * (n.base / length)) / 100, result));
+        const counts = own.filter((n) => n !== base && n !== result && !n.per && dimension !== null && n.dimension === dimension);
+        // What it is for each day is one day's, whatever the days are.
+        const each = eachOf(result, claimQs, claimText);
+        const once = rounds((base.base * rate.value) / 100, result);
+        const whole = counts.find((n) => rounds((base.base * rate.value * (n.base / length)) / 100, result));
+        const used = each === undefined ? whole : counts[0];
+        // Said for another period, in words of the sentence and not with the sum.
+        if (each !== undefined && each !== per && !result.per && (once || whole) && [base, result, whole].some((n) => n?.start === q.start)) return ((open = true), false);
         // One period, only where no other length is named.
         const unsaid = dimension === null || !own.some((n) => n !== base && n !== result && (n.dimension === "time" || n.dimension === "month"));
-        const holds = used !== undefined || (unsaid && rounds((base.base * rate.value) / 100, result));
+        const holds = each !== undefined ? each === per && once : used !== undefined || (unsaid && once);
         if (!holds || ![base, result, used].some((n) => n?.start === q.start)) return false;
         const invented = supposed(base, claimText) ? [] : [base, used].filter((input) => input !== undefined && !told(input)) as Quantity[];
         // Two examples in one claim: which length goes with which sum is not told here.
-        if (own.length > 3 || QUALIFIED_RE.test(around(ctxText, rate)) || !rateMeant(rate, rates, claimQs, claimText, ctxText)) return ((open = true), false);
+        if (own.length > 3 || WORKING_DAYS_RE.test(claimText + around(ctxText, rate)) || QUALIFIED_RE.test(around(ctxText, rate)) || !rateMeant(rate, rates, claimQs, claimText, ctxText)) return ((open = true), false);
         const free = !invented.some(others);
         // Another length in the passage ("due in 30 days") denies none; another principal does.
         open ||= invented.length > 0 && (told(base) || !others(base));
