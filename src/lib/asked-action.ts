@@ -25,10 +25,14 @@ const ASKS: ReadonlyArray<readonly [AskedAction, RegExp]> = [
   ["record", new RegExp(`(?:^|[.;:,!?]\\s*|\\b(?:please|and|then|also|you)\\s+)(?:record|note\\s+down|write\\s+down)\\s+(?:the|this|that|these|those|it|them|what|your|all|every|each|both|my|its)\\b|\\b(?:add|keep|save|put)\\s[^.?!\\n]{0,60}\\b(?:to|in)\\s+(?:the|my|your)\\s+record\\b|(?:${HEAD}|${TAKEN})${RECORDING}|(?:请|帮我|给我|替我)记录(?!的|里|中|了|显示|保存|要求)|^记录(?:这|该|第|以[上下]|关键|重要|所有)`, "i")],
 ];
 
+/** The reader's own words: not the passage over the question, a checklist's items, nor what stands in quotation marks. */
+const ownWords = (text: string) => text.replace(/^(?:>|\d+\. \[).*$/gm, "").replace(/“[^”]*”|「[^」]*」|『[^』]*』|"[^"\n]*"/g, "it").trim();
+
 /** What the reader asked to have done; null for a question. */
 export function askedAction(question: string): AskedAction | null {
-  if (NOT_A_REQUEST.test(question)) return null;
-  return ASKS.find(([, re]) => re.test(question.trim()))?.[0] ?? null;
+  const said = ownWords(question);
+  if (NOT_A_REQUEST.test(said)) return null;
+  return ASKS.find(([, re]) => re.test(said))?.[0] ?? null;
 }
 
 const CALLED_OFF =
@@ -44,7 +48,7 @@ export function wantedActions(question: string, said: readonly string[]): { want
   for (const words of [question, ...said]) {
     pressing = askedAction(words);
     if (pressing) wanted = [...wanted.filter((a) => a !== pressing), pressing];
-    else if (CALLED_OFF.test(words)) wanted = [];
+    else if (CALLED_OFF.test(ownWords(words))) wanted = [];
   }
   return { wanted, pressing };
 }

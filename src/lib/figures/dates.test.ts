@@ -126,3 +126,47 @@ describe("rates worked out (58.0)", () => {
     expect(wrong("例如借款 100 万元，6 个月的利息是 30,000 元。", yearly)).toEqual([]);
   });
 });
+
+describe("worked out one way only (58.0)", () => {
+  const daily = "Late sums bear interest at 0.03% per day.";
+  const open = (claim: string, passage: string) => {
+    expect(wrong(claim, passage), claim).toEqual([]);
+    expect(settled(claim, passage), claim).toBe(false);
+  };
+
+  it("two examples do not vouch for each other", () => {
+    open("For example, interest on $1,000,000 for 10 days is $6,000 and for 20 days is $3,000.", daily);
+    open("例如逾期 100 万元，10 天的违约金是 6,000 元，20 天的是 3,000 元。", "每逾期一日按逾期金额的万分之三支付违约金。");
+  });
+
+  it("a rate is the one spoken of", () => {
+    const two = "逾期付款的，每日按万分之三支付违约金。逾期交货的，每日按千分之一支付违约金。";
+    expect(settled("逾期交货的违约金年化约 36.5%。", two)).toBe(true);
+    expect(settled("逾期付款的违约金年化约 10.95%。", two)).toBe(true);
+    open("逾期付款的违约金年化约 36.5%。", two);
+    open("例如逾期付款 100 万元，10 天的违约金是 10,000 元。", two);
+    expect(settled("例如逾期付款 100 万元，10 天的违约金是 3,000 元。", two)).toBe(true);
+    expect(settled("万分之三，年化约 10.95%。", two)).toBe(true);
+  });
+
+  it("a length is the one spoken of", () => {
+    const two = "Payment is due within 30 days of 1 June 2025, and delivery is due within 45 days of 1 June 2025.";
+    expect(settled("Payment is due by 1 July 2025.", two)).toBe(true);
+    expect(settled("Delivery is due by 16 July 2025.", two)).toBe(true);
+    open("Payment is due by 16 July 2025.", two);
+    const zh = "本合同于2025年6月1日生效。乙方应于生效之日起三十日内付款，甲方应于生效之日起四十五日内交货。";
+    expect(settled("付款最迟在2025年7月1日。", zh)).toBe(true);
+    open("付款最迟在2025年7月16日。", zh);
+  });
+
+  it("a span is between the two dates there are", () => {
+    expect(settled("The study lasted three years.", "The study ran from March 2018 to March 2021.")).toBe(true);
+    open("The lease lasts three years.", "Signed on 1 March 2018, the lease starts on 1 April 2018 and ends on 1 March 2021.");
+  });
+
+  it("a sum set out in the claim is one sum", () => {
+    const passage = "Signed on 1 June 2025 and delivered on 1 August 2025. Notice is 30 days, or 45 days for tenants.";
+    expect(settled("1 June 2025 plus 30 days is 1 July 2025.", passage)).toBe(true);
+    open("1 June 2025 plus 30 days is 16 July 2025, and plus 45 days is 1 July 2025.", passage);
+  });
+});

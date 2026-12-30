@@ -35,6 +35,14 @@ describe("what the reader asked to have done (58.0)", () => {
     ["Does the vendor record the calls?", null],
     ["Mark Twain wrote which chapter?", null],
     ["甲方逾期付款要承担什么责任？", null],
+    ["> 验收时，请记录设备编号，并标出缺陷。\n\n这段是什么意思？", null],
+    ["> Record the serial number. Please mark the defects.\n\nExplain this", null],
+    ["“请记录设备编号”是谁的义务？", null],
+    ["请逐项审阅：\n1. [验收] 缺陷：请标出缺陷\n2. [验收] 编号：导出清单", null],
+    ['Translate "highlight the fee clause"', null],
+    ["> 乙方应付款。\n\n请把这句标出来", "mark"],
+    ["把“违约金”标出来", "mark"],
+    ["Highlight “thirty days”", "mark"],
   ] as const)("%s", (question, action) => {
     expect(askedAction(question)).toBe(action);
   });

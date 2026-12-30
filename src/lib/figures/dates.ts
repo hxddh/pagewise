@@ -106,6 +106,25 @@ function startsFor(text: string, days: readonly Day[], length: Quantity): { from
   return reach.map((from) => ({ from, sure: !event && near.length > 0 && one(near) }));
 }
 
+const wordsOf = (text: string) =>
+  new Set([...(text.toLowerCase().match(/[a-z]{4,}/g) ?? []).map((w) => w.slice(0, 5)), ...(text.match(/[一-鿿]+/g) ?? []).flatMap((run) => Array.from({ length: run.length - 1 }, (_, i) => run.slice(i, i + 2)))]);
+
+/**
+ * Whether the claim speaks of `it` and of none of the passage's `others` (58.0): "payment within 30 days, delivery within
+ * 45" makes two dates, and either was let through as the other. Told by the words around each that the other has not.
+ */
+function onlyOf(it: Quantity, others: readonly Quantity[], claimText: string, text: string): boolean {
+  const said = wordsOf(claimText);
+  const sentence = (q: Quantity) => text.split(/[。！？!?\n]|\.(?=\s)/)[sentenceOf(text, q.start!)] ?? "";
+  const clause = (q: Quantity) => clauseOf(text, { y: 0, m: 0, start: q.start!, end: q.end! });
+  return others.every((other) => {
+    const near = sentenceOf(text, it.start!) === sentenceOf(text, other.start!) ? clause : sentence;
+    const [mine, theirs] = [wordsOf(near(it)), wordsOf(near(other))];
+    const count = (a: Set<string>, b: Set<string>) => [...a].filter((w) => !b.has(w) && said.has(w)).length;
+    return count(mine, theirs) > count(theirs, mine);
+  });
+}
+
 /**
  * Whether the date, year or length `q` of the claim is what the passage's own dates and lengths come to: "stated" from
  * the start the passage gives, "open" from one it does not say is the start.
@@ -114,7 +133,7 @@ export function dateWorksOut(q: Quantity, claimText: string, claimQs: readonly Q
   const days = daysIn(ctxText, ctx);
   if (days.length === 0 || q.start === undefined) return null;
   if (isLength(q)) {
-    const spans = days.some((a) =>
+    const spans = days.filter((a) =>
       days.some((b) => {
         if (utc(b) <= utc(a) || sentenceOf(ctxText, a.start) !== sentenceOf(ctxText, b.start)) return false;
         if (q.dimension === "month") return reached(a, q, false).some((d) => d.y === b.y && d.m === b.m && d.d === b.d);
@@ -122,7 +141,9 @@ export function dateWorksOut(q: Quantity, claimText: string, claimQs: readonly Q
         return a.d !== undefined && b.d !== undefined && (between === q.base || between + 86_400 === q.base);
       }),
     );
-    return spans ? "stated" : null;
+    // Between two dates; of three in a sentence, which two is not said.
+    const dates = (a: Day) => new Set(days.filter((d) => sentenceOf(ctxText, d.start) === sentenceOf(ctxText, a.start)).map(utc)).size;
+    return spans.length === 0 ? null : spans.some((a) => dates(a) === 2) ? "stated" : "open";
   }
   const isYear = q.kind === "" && /^(?:19|20)\d{2}$/.test(q.text.trim());
   if (q.dimension !== "date" && !isYear) return null;
@@ -133,15 +154,16 @@ export function dateWorksOut(q: Quantity, claimText: string, claimQs: readonly Q
   const saidDays = daysIn(claimText, claimQs);
   const same = (a: Day, b: Day) => a.d !== undefined && a.y === b.y && a.m === b.m && a.d === b.d;
   const own = saidDays.filter((a) => a.start !== said?.start && days.some((b) => same(a, b)));
-  if (said && claimQs.filter(isLength).some((length) => !WORKING_RE.test(claimText.slice(length.start!)) && !WORKING_RE.test(claimText.slice(length.end)) && own.some((from) => reached(from, length, countsBack(length, claimText)).some((to) => same(to, said))))) return "stated";
-  const found = ctx.filter(isLength).flatMap((length) => {
-    const after = ctxText.slice(length.end);
-    if (WORKING_RE.test(ctxText.slice(length.start! + /^[\d.,\s]*/.exec(length.text)![0].length)) || WORKING_RE.test(after)) return [];
+  const lengths = claimQs.filter(isLength);
+  if (said && lengths.some((length) => !WORKING_RE.test(claimText.slice(length.start!)) && !WORKING_RE.test(claimText.slice(length.end)) && own.some((from) => reached(from, length, countsBack(length, claimText)).some((to) => same(to, said))))) return lengths.length === 1 && new Set(own.map(utc)).size === 1 ? "stated" : "open";
+  const counted = ctx.filter(isLength).filter((length) => !WORKING_RE.test(ctxText.slice(length.start! + /^[\d.,\s]*/.exec(length.text)![0].length)) && !WORKING_RE.test(ctxText.slice(length.end)));
+  const found = counted.flatMap((length) => {
+    const others = counted.filter((c) => c.base !== length.base || c.dimension !== length.dimension);
     return startsFor(ctxText, days, length).filter(({ from }) =>
       reached(from, length, countsBack(length, ctxText)).some((to) => to.y === (said?.y ?? q.value) && (!said || (to.m === said.m && (said.d === undefined || to.d === undefined || to.d === said.d)))),
-    );
+    ).map((f) => f.sure && onlyOf(length, others, claimText, ctxText));
   });
-  return found.length === 0 ? null : found.some((f) => f.sure) ? "stated" : "open";
+  return found.length === 0 ? null : found.some(Boolean) ? "stated" : "open";
 }
 
 const YEARLY_RE = /年化|按年|每年|一年|年利率|全年|\b(?:a|per|each)\s+year\b|\b(?:annual(?:ly|i[sz]ed)?|yearly)\b/i;
@@ -160,15 +182,24 @@ function rounds(value: number, q: Quantity): boolean {
   return Math.abs(value - (q.kind === "%" ? q.value : q.base)) <= (step / 2) * 1.000001;
 }
 
+const ratesIn = (ctx: readonly Quantity[]) => ctx.filter((c) => c.kind === "%" && !c.points && c.start !== undefined);
+/** The passage's only rate, the one the claim gives, or the one it speaks of. */
+const rateMeant = (rate: Quantity, rates: readonly Quantity[], claimQs: readonly Quantity[], claimText: string, ctxText: string) => {
+  const others = rates.filter((c) => c.value !== rate.value);
+  const given = (c: Quantity) => claimQs.some((n) => n.kind === "%" && n.value === c.value);
+  return others.length === 0 || (given(rate) && !others.some(given)) || onlyOf(rate, others, claimText, ctxText);
+};
+
 /** A rate for a day or a month as what it is for a year, where the claim says that is what it gives (58.0). */
-export function annualised(q: Quantity, claimText: string, ctx: readonly Quantity[], ctxText: string): boolean {
-  if (q.kind !== "%" || q.points || !YEARLY_RE.test(claimText)) return false;
-  return ctx.some((c) => {
-    if (c.kind !== "%" || c.points || c.start === undefined) return false;
-    const around = ctxText.slice(Math.max(0, c.start - 24), c.end! + 16);
+export function annualised(q: Quantity, claimQs: readonly Quantity[], claimText: string, ctx: readonly Quantity[], ctxText: string): "stated" | "open" | null {
+  if (q.kind !== "%" || q.points || !YEARLY_RE.test(claimText)) return null;
+  const rates = ratesIn(ctx);
+  const found = rates.filter((c) => {
+    const around = ctxText.slice(Math.max(0, c.start! - 24), c.end! + 16);
     const [, , times] = IN_A_YEAR.find(([per, re]) => (c.per ? c.per === per : re.test(around))) ?? [];
     return times?.some((n) => rounds(c.value * n, q)) ?? false;
   });
+  return found.length === 0 ? null : found.some((c) => rateMeant(c, rates, claimQs, claimText, ctxText)) ? "stated" : "open";
 }
 
 /** How long a rate's period is, in the seconds or the months a duration is counted in. */
@@ -203,11 +234,12 @@ const supposed = (q: Quantity, text: string) => EXAMPLE_RE.test(text.slice(0, q.
  * Which is which the claim says, or their order does: worked backwards, a penalty of two million on one looked right.
  * A sum told as a fact has to start from the passage's own figures; one that starts from figures the passage neither has
  * nor has others for is "open".
+ * One example of one rate: with more of either, another's length or rate made a wrong sum right.
  * Ten weeks are seventy of a daily rate's periods. Ten months are no sure number of them, and settle nothing.
  */
 export function ownExample(q: Quantity, claimQs: readonly Quantity[], claimText: string, ctx: readonly Quantity[], ctxText: string): "stated" | "open" | null {
   if (!AMOUNT(q)) return null;
-  const rates = ctx.filter((c) => c.kind === "%" && !c.points && c.start !== undefined);
+  const rates = ratesIn(ctx);
   const own = claimQs.filter(AMOUNT);
   if (rates.length === 0 || own.length < 2 || own.length > 6) return null;
   const told = (input: Quantity) => ctx.some((c) => c.base === input.base && (c.dimension === input.dimension || c.dimension === null || input.dimension === null));
@@ -231,6 +263,8 @@ export function ownExample(q: Quantity, claimQs: readonly Quantity[], claimText:
         const holds = used !== undefined || (unsaid && rounds((base.base * rate.value) / 100, result));
         if (!holds || ![base, result, used].some((n) => n?.start === q.start)) return false;
         const invented = supposed(base, claimText) ? [] : [base, used].filter((input) => input !== undefined && !told(input)) as Quantity[];
+        // Two examples in one claim: which length goes with which sum is not told here.
+        if (own.length > 3 || !rateMeant(rate, rates, claimQs, claimText, ctxText)) return ((open = true), false);
         const free = !invented.some(others);
         // Another length in the passage ("due in 30 days") denies none; another principal does.
         open ||= invented.length > 0 && (told(base) || !others(base));
