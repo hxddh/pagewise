@@ -71,6 +71,17 @@ function reached(from: Day, length: Quantity, back: boolean): Day[] {
 
 const sentenceOf = (text: string, at: number) => (text.slice(0, at).match(/[。！？!?\n]|\.(?=\s)/g) ?? []).length;
 
+/** The sentence a figure stands in and the ones beside it, whatever lines they are broken into. */
+function around(text: string, q: Quantity): string {
+  const ends = [...text.matchAll(/[。！？!?]|\.(?=\s)/g)].map((m) => m.index + 1);
+  const before = ends.filter((at) => at <= q.start!);
+  const after = ends.filter((at) => at >= q.end!);
+  return text.slice(before.at(-2) ?? 0, after[1] ?? text.length);
+}
+
+/** Of two dates, the one that comes first or last: which that is, a sum does not tell. */
+const WHICHEVER_RE = /\bwhichever\b|\b(?:earlier|later|earliest|latest|sooner)\s+of\b|孰[早晚先后]|[较最][早晚先后]者|两者中/i;
+
 const isLength = (q: Quantity) =>
   q.start !== undefined && q.per === undefined && q.value > 0 && ((q.dimension === "month" && Number.isInteger(q.base) && q.base < 1200) || (q.dimension === "time" && q.base % 86_400 === 0));
 
@@ -168,7 +179,7 @@ export function dateWorksOut(q: Quantity, claimText: string, claimQs: readonly Q
   const others = reading.filter((r) => r.starts.every((s) => s.to.length === 0)).map((r) => r.length);
   const found = reading.flatMap(({ length, starts }) =>
     // From a month alone no day of a month follows.
-    starts.filter((s) => s.to.length > 0).map((s) => s.sure && (said?.d === undefined || s.to.some((to) => to.d !== undefined)) && onlyOf(length, others, claimText, ctxText)),
+    starts.filter((s) => s.to.length > 0).map((s) => s.sure && !WHICHEVER_RE.test(around(ctxText, length)) && (said?.d === undefined || s.to.some((to) => to.d !== undefined)) && onlyOf(length, others, claimText, ctxText)),
   );
   return found.length === 0 ? null : found.some(Boolean) ? "stated" : "open";
 }
@@ -199,16 +210,24 @@ const rateMeant = (rate: Quantity, rates: readonly Quantity[], claimQs: readonly
   return others.length === 0 || (given(rate) && !others.some(given)) || onlyOf(rate, others, claimText, ctxText);
 };
 
+export const COMPOUND_RE = /复利|利滚利|计入本金|\bcompound/i;
+/** A cap, a least charge, days free of it, steps: what is charged is then more or less than amount times rate times time. */
+const QUALIFIED_RE = new RegExp(
+  `${COMPOUND_RE.source}|超过|超出|[高低多少]于|为限|[上下]限|封顶|最[高低多少]|至[多少]|宽限|免[息收除]|减半|阶梯|分段|孰[高低]|较[高低]者|第\\s*[\\d一二三四五六七八九十]+\\s*个?[日天月]` +
+    "|\\b(?:cap(?:s|ped)?|ceiling|floor|maximum|minimum|at\\s+(?:least|most)|up\\s+to|exceed\\w*|excess|(?:no|not)\\s+(?:more|less|greater|fewer)|limited\\s+to|limit|grace|waive[ds]?|interest[- ]free|free\\s+of|thereafter|tier\\w*|(?:greater|lesser|higher|lower)\\s+of|whichever|(?:after|for)\\s+the\\s+first|from\\s+the\\s+\\w+\\s+day)\\b",
+  "i",
+);
+
 /** A rate for a day or a month as what it is for a year, where the claim says that is what it gives (58.0). */
 export function annualised(q: Quantity, claimQs: readonly Quantity[], claimText: string, ctx: readonly Quantity[], ctxText: string): "stated" | "open" | null {
   if (q.kind !== "%" || q.points || !YEARLY_RE.test(claimText)) return null;
   const rates = ratesIn(ctx);
   const found = rates.filter((c) => {
-    const around = ctxText.slice(Math.max(0, c.start! - 24), c.end! + 16);
-    const [, , times] = IN_A_YEAR.find(([per, re]) => (c.per ? c.per === per : re.test(around))) ?? [];
+    const beside = ctxText.slice(Math.max(0, c.start! - 24), c.end! + 16);
+    const [, , times] = IN_A_YEAR.find(([per, re]) => (c.per ? c.per === per : re.test(beside))) ?? [];
     return times?.some((n) => rounds(c.value * n, q)) ?? false;
   });
-  return found.length === 0 ? null : found.some((c) => rateMeant(c, rates, claimQs, claimText, ctxText)) ? "stated" : "open";
+  return found.length === 0 ? null : found.some((c) => !COMPOUND_RE.test(around(ctxText, c)) && rateMeant(c, rates, claimQs, claimText, ctxText)) ? "stated" : "open";
 }
 
 /** How long a rate's period is, in the seconds or the months a duration is counted in. */
@@ -255,8 +274,8 @@ export function ownExample(q: Quantity, claimQs: readonly Quantity[], claimText:
   const others = (input: Quantity) => ctx.some((c) => AMOUNT(c) && c.per === undefined && c.dimension === input.dimension);
   let open = false;
   const stated = rates.some((rate) => {
-    const around = ctxText.slice(Math.max(0, rate.start! - 24), rate.end! + 16);
-    const per = rate.per ?? (IN_A_YEAR.find(([, re]) => re.test(around))?.[0] as Quantity["per"]);
+    const beside = ctxText.slice(Math.max(0, rate.start! - 24), rate.end! + 16);
+    const per = rate.per ?? (IN_A_YEAR.find(([, re]) => re.test(beside))?.[0] as Quantity["per"]);
     const [dimension, length] = (per && PERIOD[per]) ?? [null, 1];
     return own.some((base) =>
       own.some((result) => {
@@ -273,7 +292,7 @@ export function ownExample(q: Quantity, claimQs: readonly Quantity[], claimText:
         if (!holds || ![base, result, used].some((n) => n?.start === q.start)) return false;
         const invented = supposed(base, claimText) ? [] : [base, used].filter((input) => input !== undefined && !told(input)) as Quantity[];
         // Two examples in one claim: which length goes with which sum is not told here.
-        if (own.length > 3 || !rateMeant(rate, rates, claimQs, claimText, ctxText)) return ((open = true), false);
+        if (own.length > 3 || QUALIFIED_RE.test(around(ctxText, rate)) || !rateMeant(rate, rates, claimQs, claimText, ctxText)) return ((open = true), false);
         const free = !invented.some(others);
         // Another length in the passage ("due in 30 days") denies none; another principal does.
         open ||= invented.length > 0 && (told(base) || !others(base));
