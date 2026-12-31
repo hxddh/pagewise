@@ -4,6 +4,50 @@ All notable changes to PageWise are documented here. Version numbers follow [Sem
 
 Each round of work takes a new major number: v23 is 23.0.0. The v22 round was the exception — it shipped as 21.1.0–21.1.2 — so there is no 22.0.0 (`docs/RELEASE.md`, "When to release").
 
+## [59.0.0] - 2026-12-31
+
+The v59 round: nothing is lost, the assistant keeps its word, and the answer has its place beside the page at the size the window opens at.
+
+### The answer beside the page
+- **At the window's usual size, the page now narrows a little when an answer opens, so the answer stands beside it instead of over it.** Close the answer and the page is back as it was, on the same line. A zoom you chose yourself is left alone, and a narrower window keeps the card.
+- Your notes in the margin are dots while an answer is up. A press on the tally under an answer goes to the first sentence it is about.
+- Bold, tables and links no longer show their raw signs while an answer is being written.
+
+### A quieter Record
+- What was found comes first, its quotation under it, its page last. The buttons wait until you point at an entry or reach it by keyboard. Search, the table and the rest are behind three small buttons.
+- The list names only risks and what is missing; the table has every verdict.
+- A checklist or a memo stands in the conversation under its name, "Contract review · 8 points", not as a page of instructions. Earlier conversations are shown the same way.
+
+### Under the hand
+- Selected text is one even band a line, without steps or dark patches.
+- A note's box grows with what you write.
+- A search that finds nothing no longer leaves the last hit lit.
+
+### Nothing lost
+- **What you type as you leave a document, while it is being saved, is kept.** So is what you wrote when the disk refused once.
+- **A file renamed by letter case only, or one you opened long ago, keeps its marks, record and conversation.** It opened empty.
+- **When the settings, models or drafts file is damaged, it is set aside and your changes are saved again.** Until now none could be, ever.
+- A damaged conversation, or a damaged answer in the record, is reported and kept. It opened empty without a word.
+- **Nothing read from an encrypted PDF is written to disk in the plain any more,** and what earlier versions wrote is removed. For a file that has been moved or changed since, that happens when you open it, or clear the page cache.
+- A conclusion you rewrite is kept whole. It was cut at 500 characters.
+- PageWise remembers where you stopped in 400 documents, not ten, and follows a rename.
+- Files can be exported to network drives that refuse a full flush.
+
+### An assistant that keeps its word
+- **"Undo that" and "remove the marks" are done, or it says they were not.** "Do the same for clause 10" is understood.
+- Whether something was marked or recorded is read from the page and the record. It could say nothing was marked when it was.
+- Asked about the whole document, it says how much of it was read: "Read 18 of 194 pages".
+- **An answer without citations gets them, and stays as it was written.** It used to be written again, and could come back worse.
+
+### Checking
+- **Right sums with a percentage, a discount, tax or some months' rent are not marked as wrong.** Of 19 with a percentage, 16 were; now none.
+- 第二次验收 and 第二人民医院 are no longer taken for amounts, and a number broken over two lines is read whole.
+- The sentences most likely to be wrong are given to the second reading first.
+- The rules for dates are fewer. A single wrong date can now pass where they used to argue about which length went with it.
+
+### Under the hood
+- Tauri's window parts, the AI SDK and some twenty libraries are at their latest fixes.
+
 ## [58.0.0] - 2026-12-29
 
 The v58 round: more PDFs can be read, the assistant does what it says, and the answer stands beside the page.
