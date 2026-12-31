@@ -41,6 +41,44 @@ const LOOSE_FIX_LINE =
 /** What such a line looks like while it is still being written. */
 const FIX_LINE_BEGUN = /^\s*(?:(?:[-*•]|\d+[.)])\s*)?(?:〔|p{1,2}\.?\s*\d+(?:-\d+)?\s*["“])[^\n]*$/i;
 
+/** A line that gives a sentence its quote (59.0), as it is written or still being written: `2 → 〔p3 "…"〕`. */
+const QUOTE_LINE = /^\s*(?:[-*•]\s*)?\d{1,2}[.)、:：]?\s*(?:$|[-=]$|→|->|=>|〔)/;
+
+/** The lines of a reply that give the numbered sentences their quotes; null when it is something else, such as the answer again. */
+export function quoteLines(reply: string, sentences: readonly string[]): Array<{ line: string; n: number; marks: string }> | null {
+  const out: Array<{ line: string; n: number; marks: string }> = [];
+  for (const line of reply.split("\n")) {
+    const cites = extractCitations(line);
+    if (cites.length === 0) continue;
+    const m = /^\s*(?:[-*•]\s*)?(\d{1,2})[.)、:：]?\s*(.*)$/.exec(line.slice(0, cites[0]!.index));
+    const about = sentences[Number(m?.[1]) - 1];
+    // The sentence itself may stand before its quote.
+    const lead = m?.[2]!.replace(/(?:→|->|=>)\s*$/, "").trim() ?? "";
+    if (!about || (lead && !about.includes(lead.slice(0, 20)))) return null;
+    out.push({ line, n: Number(m![1]), marks: cites.map((c) => c.raw).join(" ") });
+  }
+  return out.length > 0 ? out : null;
+}
+
+/** `text` with each quote put where its sentence ends, before the stop. */
+function withQuotes(text: string, sentences: readonly string[], quotes: ReadonlyArray<{ n: number; marks: string }>): string {
+  let from = 0;
+  return sentences.reduce((s, sentence, i) => {
+    const at = s.indexOf(sentence, from);
+    if (at < 0) return s;
+    from = at + sentence.length;
+    const marks = quotes.find((q) => q.n === i + 1)?.marks;
+    if (!marks) return s;
+    const rest = s.slice(from);
+    const stop = rest.search(/[。！？!?\n]|(?<!\d)\.(?!\d)(?=\s|$)/);
+    const end = from + (stop < 0 ? rest.length : stop);
+    // Inside a row's last cell.
+    const before = s.slice(0, end).replace(/\s*\|?\s*$/, "");
+    from = before.length + marks.length;
+    return `${before}${HAN.test(before.slice(-1)) ? "" : " "}${marks}${s.slice(before.length)}`;
+  }, text);
+}
+
 interface FixLine {
   /** The marker it corrects, in the answer's brackets. */
   raw: string;
@@ -177,8 +215,21 @@ function fixCitationsAt<P extends { type: string; text?: string; id?: string }>(
   // drop the prior uncited answer parts so the reader sees one clean cited answer (41.0).
   const steerPart = parts[at]!;
   if (typeof steerPart.id === "string" && isMissingCitationCheckMessage(steerPart.id)) {
-    if (!finished) return none;
+    if (!finished) {
+      // Stopped in the middle of them: quotes not checked go nowhere.
+      const left = parts.map((p, i) => (reply.idx.includes(i) && p.text!.split("\n").some((l) => QUOTE_LINE.test(l)) ? { ...p, text: withoutFixLines(p.text!).trim() } : p));
+      return { ...none, parts: left.filter((p, i) => p.text || !reply.idx.includes(i)) };
+    }
     const unread = steerPart.id.startsWith(CITATION_UNREAD_ID);
+    // Quotes for its sentences (59.0): each goes to its own, and the answer stays as it was written.
+    const note = steerPart.text ?? (steerPart as { parts?: Array<{ text?: string }> }).parts?.map((p) => p.text ?? "").join("\n") ?? "";
+    const asked = [...note.matchAll(/^\d+\. (.+)$/gm)].map((m) => m[1]!);
+    const quotes = quoteLines(reply.text, asked);
+    if (quotes) {
+      const put = (text: string) => withQuotes(text, asked, quotes);
+      const settled = parts.map((p, i) => (answerIdx.includes(i) ? { ...p, text: put(p.text!) } : p));
+      return { parts: settled.filter((_, i) => !reply.idx.includes(i) && !reply.before.includes(i)), applied: 1, corrected: 0, removed: 0, rewritten: true, deleted: 0, answerChars };
+    }
     const cited = extractCitations(reply.text).length > 0;
     const replaces =
       cited ||
@@ -326,7 +377,7 @@ function fixCitationsAt<P extends { type: string; text?: string; id?: string }>(
 export function withoutFixLines(text: string): string {
   const lines = text
     .split("\n")
-    .filter((line) => !fixLine(line) && !FIX_LINE_BEGUN.test(line));
+    .filter((line) => !fixLine(line) && !FIX_LINE_BEGUN.test(line) && !QUOTE_LINE.test(line));
   const rest = lines.join("\n").trim();
   return /^[^\n]{0,40}[:：]$/.test(rest) ? "" : lines.join("\n");
 }
@@ -374,6 +425,12 @@ function subjects(text: string): Set<string> {
   return out;
 }
 const meet = (a: ReadonlySet<string>, b: ReadonlySet<string>) => [...a].some((x) => b.has(x));
+/** Whether a quote can be about what a sentence says (59.0): two things in common, or all there are; across scripts, a guess is not made. */
+export function sameSubject(sentence: string, quote: string): boolean {
+  if (HAN.test(sentence) !== HAN.test(quote)) return true;
+  const [a, b] = [subjects(sentence), subjects(quote)];
+  return [...a].filter((x) => b.has(x)).length >= Math.max(1, Math.min(2, a.size, b.size));
+}
 const unmarked = (text: string) => text.replace(citationRe(), " ").replace(TAGS_RE, " ");
 const HAN = /\p{Script=Han}/u;
 const FIGURE = /[\d零〇一二两三四五六七八九十百千万亿壹贰叁肆伍陆柒捌玖拾佰仟]/;

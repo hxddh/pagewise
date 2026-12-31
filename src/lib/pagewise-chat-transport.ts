@@ -6,7 +6,7 @@ const CORRECTION_STEPS = 3;
 import type { Agent, ChatTransport, UIMessageChunk } from "ai";
 import { prepareHistoryForModel } from "./history-window";
 import { applyCitationMoves } from "./answer-markdown";
-import { notDoneMessage } from "./asked-action";
+import { notDoneMessage, type AskedAction } from "./asked-action";
 import { hasNotInDocumentMark } from "./citations";
 import { ACTION_CHECK_ID, noteCitationMoves, takeCitationMoves } from "./citation-fixes";
 import { setAgentRunAbortSignal, clearAgentRunAbortSignal, isTimeoutReason, noteRunTimedOut, consumeRunTimedOut } from "./agent-abort";
@@ -230,6 +230,10 @@ export function checkCitationsOnce(
   takeCitationMoves(); // none of an earlier run's
   let citationsRepaired = false;
   let missingNudged = false;
+  /** The sentences it was asked to quote for. */
+  let askedFor: string[] = [];
+  /** What the reader was told is not done, by the answer those are for. */
+  let told: readonly AskedAction[] = [];
   let lastChecked: string | undefined;
   const asked = typeof history === "string" ? { ...NO_HISTORY, question: history } : history;
   const { question } = asked;
@@ -265,8 +269,9 @@ export function checkCitationsOnce(
       citationProblems,
       citationCheckMessage,
       isGeneralAnswer,
-      isUncitedFactualAnswer,
+      uncitedSentences,
       missingCitationsMessage,
+      quotesThatHold,
       CITATION_CHECK_ID,
       CITATION_MISSING_ID,
       CITATION_UNREAD_ID,
@@ -278,6 +283,14 @@ export function checkCitationsOnce(
       // A blank page has nothing to read.
       const blank = docCache.getPages(path).filter((p) => p.source && !p.text.trim() && !seen.has(p.page)).length;
       noteCoverage(seen.size + blank < totalPages ? { read: seen.size, of: totalPages } : null);
+    }
+    // Quotes for the sentences that had none (59.0): those that hold are put to them when the answer settles, and that is all.
+    const quotes = askedFor.length > 0 ? await quotesThatHold(path, totalPages, askedFor, written).catch(() => null) : null;
+    if (abortSignal?.aborted) return;
+    if (quotes) {
+      noteCitationMoves(quotes);
+      noteNotDone(told);
+      return;
     }
     let answer = written;
     // A whole page copied out, and citations in the wrong brackets, are put right here too (50.0).
@@ -323,7 +336,8 @@ export function checkCitationsOnce(
       const missing = actions.missing(answer);
       const nothingThere = !citedPage && missing.claimed.length === 0 && (hasNotInDocumentMark(answer) || saysNotInDocument(answer));
       const left = (list: typeof missing.asked) => list.filter((a) => !nothingThere || (a !== "mark" && a !== "record"));
-      noteNotDone([...left(missing.asked), ...missing.claimed]);
+      told = [...left(missing.asked), ...missing.claimed];
+      noteNotDone(told);
       const pressing = left(missing.pressing);
       if (pressing.length > 0 && !actionNudged && waitingSteer().length === 0) {
         actionNudged = true;
@@ -357,12 +371,14 @@ export function checkCitationsOnce(
     }
     // A greeting, or a question the document has nothing to do with, is not asked for citations (51.0).
     const general = () => read.size === 0 && !answer.includes("〔") && isGeneralAnswer(question, answer, docCache.getPages(path));
-    if (!missingNudged && !citationsRepaired && isUncitedFactualAnswer(answer) && !general()) {
+    const uncited = missingNudged || citationsRepaired ? [] : uncitedSentences(answer);
+    if (uncited.length > 0 && !general()) {
+      askedFor = uncited;
       // Two-stage repair (42.0): nudging for missing citations does NOT burn
       // `citationsRepaired`, so newly added citations are still verified on the next step.
       missingNudged = true;
       grantCorrectionSteps(CORRECTION_STEPS);
-      const note = missingCitationsMessage();
+      const note = missingCitationsMessage(askedFor);
       noteRunNote(note);
       void steering.queue(note, { id: `${CITATION_MISSING_ID}:${Date.now()}` });
     }
