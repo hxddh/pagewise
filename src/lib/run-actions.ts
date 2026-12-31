@@ -1,5 +1,5 @@
 import type { UIMessage } from "ai";
-import { claimedActions, doneBy, wantedActions, type AskedAction } from "./asked-action";
+import { claimedActions, doneBy, INVERSE, wantedActions, type AskedAction } from "./asked-action";
 import { extractCitations } from "./citations";
 import { isAppNote } from "./citation-fixes";
 import { activeFindings, readerOwns } from "./finding-store";
@@ -19,7 +19,7 @@ export interface RunHistory {
   earlier: string[];
   /** The answer being gone on with, when this is one. */
   resumed: UIMessage["parts"];
-  /** What was done for the questions before. */
+  /** What was done for the questions before, and not undone since. */
   doneBefore: ReadonlySet<AskedAction>;
   /** Every page read in the conversation so far, with those its answers were given to open with. */
   readBefore: readonly number[];
@@ -29,12 +29,19 @@ export const NO_HISTORY: RunHistory = { question: "", earlier: [], resumed: [], 
 
 export function runHistory(messages: readonly UIMessage[]): RunHistory {
   const at = messages.map((m) => m.role).lastIndexOf("user");
-  const done = messages.slice(0, Math.max(0, at)).flatMap((m) => m.parts.map((p) => doneBy(resultOf(p))));
+  const doneBefore = new Set<AskedAction>();
+  for (const part of messages.slice(0, Math.max(0, at)).flatMap((m) => m.parts)) {
+    const action = doneBy(resultOf(part));
+    if (!action) continue;
+    // Marked, and then taken back: it is not marked.
+    for (const pair of Object.entries(INVERSE) as [AskedAction, AskedAction][]) if (pair.includes(action)) for (const a of pair) doneBefore.delete(a);
+    doneBefore.add(action);
+  }
   return {
     question: at < 0 ? "" : textOf(messages[at]!.parts),
     earlier: messages.slice(0, Math.max(0, at)).filter((m) => m.role === "user").map((m) => textOf(m.parts)),
     resumed: messages.slice(at + 1).flatMap((m) => m.parts),
-    doneBefore: new Set(done.filter((a) => a !== null)),
+    doneBefore,
     readBefore: messages.flatMap((m) => [...collectVisitedPages(m.parts), ...((m.metadata as PageWiseMessageMetadata | undefined)?.openingPages ?? [])]),
   };
 }

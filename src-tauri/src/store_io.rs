@@ -461,22 +461,20 @@ fn free_damaged_path(path: &Path) -> Option<PathBuf> {
 /// the reader's questions and excerpts, and no sweep reaches their names, so a
 /// cleared conversation left them on disk for good.
 fn remove_side_file(path: &Path) -> Result<(), String> {
-    match std::fs::remove_file(path) {
-        Ok(()) => {}
-        Err(e) if e.kind() == std::io::ErrorKind::NotFound => {}
-        Err(e) => return Err(format!("Failed to delete {}: {e}", path.display())),
-    }
-    if path
-        .parent()
-        .and_then(Path::file_name)
-        .is_some_and(|d| d == CHATS_DIR)
+    let chat = path.parent().and_then(Path::file_name) == Some(CHATS_DIR.as_ref());
+    let backups = if chat { CHAT_BACKUP_GENERATIONS } else { 0 };
+    let copies = (0..backups).map(|generation| backup_path(path, generation));
+    // The file itself last: while a copy of it is left, it is still there to be removed again (59.0).
+    for file in copies
+        .chain(damaged_paths(path))
+        .chain([path.to_path_buf()])
     {
-        for generation in 0..CHAT_BACKUP_GENERATIONS {
-            let _ = std::fs::remove_file(backup_path(path, generation));
+        match std::fs::remove_file(&file) {
+            Err(e) if e.kind() != std::io::ErrorKind::NotFound => {
+                return Err(format!("Failed to delete {}: {e}", file.display()));
+            }
+            _ => {}
         }
-    }
-    for damaged in damaged_paths(path) {
-        let _ = std::fs::remove_file(damaged);
     }
     Ok(())
 }
@@ -663,6 +661,12 @@ mod tests {
         }
         let other = dir.join("c2.json.damaged");
         std::fs::write(&other, "x").unwrap();
+        // A backup that will not go: the conversation is still there, to be removed again.
+        let stuck = backup_path(&chat, 1);
+        std::fs::create_dir(&stuck).unwrap();
+        assert!(remove_side_file(&chat).is_err());
+        assert!(chat.exists());
+        std::fs::remove_dir(&stuck).unwrap();
         remove_side_file(&chat).unwrap();
         for p in &kept {
             assert!(!p.exists(), "{} should be gone", p.display());

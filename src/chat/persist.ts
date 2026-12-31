@@ -25,6 +25,8 @@ interface ChatSidecarRef {
   identity?: string;
   /** Contents it had before, and the last message of the conversation held on each. */
   past?: Record<string, string>;
+  /** The file it had before, with text that has to go, until that is removed (59.0). */
+  replaces?: string;
 }
 
 function isSidecarRef(value: unknown): value is ChatSidecarRef {
@@ -253,33 +255,43 @@ export async function loadChat(path: string, identity?: string): Promise<UIMessa
 
 /**
  * Take the first lines of the pages read out of a stored conversation: of an encrypted document, written before 59.0.
- * Under a new name, for its backups have them too and go with the old one, which the index's own backups still know.
+ * Under a new name, for its backups have them too and go with the old one. The index names that one until it is gone:
+ * a removal that failed, or was cut short, is finished the next time.
  */
 async function withoutPages(store: StoreHandle, path: string): Promise<unknown> {
-  const raw = await store.get<unknown>(chatKey(path));
+  const raw = await withoutReplaced(store, path);
   const messages = normalizeUIMessages(await resolveStoredPayload(raw));
   const bare = JSON.stringify(prepareMessagesForPersist(messages, true));
   if (bare === JSON.stringify(prepareMessagesForPersist(messages))) return raw;
-  const next = { ...(isSidecarRef(raw) ? raw : {}), sidecar: crypto.randomUUID() };
-  await writeStoreFile(chatFileName(next.sidecar), bare);
+  const sidecar = crypto.randomUUID();
+  await writeStoreFile(chatFileName(sidecar), bare);
+  await store.set(chatKey(path), isSidecarRef(raw) ? { ...raw, sidecar, replaces: raw.sidecar } : { sidecar });
+  await store.save();
+  return withoutReplaced(store, path);
+}
+
+async function withoutReplaced(store: StoreHandle, path: string): Promise<unknown> {
+  const raw = await store.get<unknown>(chatKey(path));
+  if (!isSidecarRef(raw) || !raw.replaces) return raw;
+  const { replaces, ...next } = raw;
+  await deleteStoreFiles([chatFileName(replaces)]);
+  // The index's own backups still know it by that name.
+  const text = await readStoreFile(chatFileName(next.sidecar)).catch(() => null);
+  if (text) await writeStoreFile(chatFileName(replaces), text).catch(() => {});
   await store.set(chatKey(path), next);
   await store.save();
-  if (isSidecarRef(raw)) {
-    await deleteStoreFiles([chatFileName(raw.sidecar)]);
-    await writeStoreFile(chatFileName(raw.sidecar), bare).catch(() => {});
-  }
   return next;
 }
 
 export const clearChatPages = (path: string) => runtime.withStoreLock(async () => withoutPages(await runtime.store(), path));
 
-/** The documents whose stored conversation has the first lines of a page. */
+/** The documents whose stored conversation has the first lines of a page. One whose old file is still to go was found to be encrypted already. */
 export async function chatsWithPages(): Promise<{ path: string; identity?: string }[]> {
   const store = await runtime.store();
   const found: { path: string; identity?: string }[] = [];
   for (const path of await store.keys()) {
     if (RESERVED_KEYS.has(path)) continue;
-    const raw = await store.get<unknown>(path);
+    const raw = await runtime.withStoreLock(() => withoutReplaced(store, path));
     const text = isSidecarRef(raw) ? await readStoreFile(chatFileName(raw.sidecar)).catch(() => null) : JSON.stringify(raw);
     if (text && /\[Read pages? [^"]*?, \d+ chars: /.test(text)) found.push({ path, identity: isSidecarRef(raw) ? raw.identity : undefined });
   }

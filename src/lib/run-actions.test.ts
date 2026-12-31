@@ -105,6 +105,12 @@ describe("what was done, by the results and the stores (59.0)", () => {
     expect([none.notes(), none.notDone()]).toEqual([[], ["mark"]]);
   });
 
+  it("what was marked and then taken back is no longer marked", async () => {
+    const run = runOf(user("Mark the fee"), message("assistant", part("show", { marked: 1 }), "Marked."), user("Undo that"), message("assistant", part("show", { unmarked: 1 }), "Removed."), user("Which fee is that?"));
+    await run.say("I have highlighted the fee.");
+    expect(run.notDone()).toEqual(["mark"]);
+  });
+
   it("a retry goes on from what the answer had done and read", async () => {
     const run = runOf(user("Highlight the fee"), message("assistant", part("read", { pages: [{ page: 1, text: "The fee is 5%." }] }), part("show", { marked: 1 }), "Marked"));
     await run.say("The fee is marked.");

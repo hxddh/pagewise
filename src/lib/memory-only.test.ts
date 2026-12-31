@@ -122,6 +122,21 @@ describe("an encrypted document", () => {
     for (const cache of ["index-cache.json", "section-maps.json"]) expect(disk.files.get(cache)).not.toContain(LOCKED);
   });
 
+  it("removes the conversation's old file at the next start when it could not be, wherever the document is by then", async () => {
+    await leftBy58();
+    rust.encrypted = { [LOCKED]: true, [OPEN]: false };
+    const { remove: works } = disk;
+    disk.remove = async () => Promise.reject(new Error("in use"));
+    await clearEncrypted();
+    disk.remove = works;
+    rust.encrypted = {};
+    restart();
+    await clearEncrypted();
+    expect(secrets().sort()).toEqual(ofTheOther);
+    expect((await loadChat(LOCKED, `id ${LOCKED}`)).map((m) => m.id)).toEqual(["m"]);
+    expect(disk.files.get("pagewise-v3-chats.json")).not.toContain("replaces");
+  });
+
   it("takes no other document's section map when it has none", async () => {
     for (let n = 0; n < MAX_SECTION_MAPS; n += 1) await saveSectionMap(`/w/${n}.pdf`, `id ${n}`, "s", sections);
     await forgetStoredMap(LOCKED, `id ${LOCKED}`);

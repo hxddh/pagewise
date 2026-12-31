@@ -6,7 +6,7 @@
  */
 export type AskedAction = "mark" | "record" | "export" | "unmark" | "withdraw";
 
-const INVERSE: Partial<Record<AskedAction, AskedAction>> = { mark: "unmark", record: "withdraw" };
+export const INVERSE: Partial<Record<AskedAction, AskedAction>> = { mark: "unmark", record: "withdraw" };
 
 /** The reader's own words: not the passage over the question, a checklist's items, nor what stands in quotation marks. */
 const ownWords = (text: string) => text.replace(/^(?:>|\d+\. \[).*$/gm, "").replace(/“[^”]*”|「[^」]*」|『[^』]*』|"[^"\n]*"/g, "it").trim();
