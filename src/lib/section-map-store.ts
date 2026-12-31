@@ -10,6 +10,7 @@
  */
 import { createAtomicStore } from "./atomic-store";
 import { createStoreRuntime } from "./json-store";
+import { memoryOnly } from "./memory-only";
 import { migrateStored, preserveNewer, type Migration } from "./store-migrate";
 import type { MappedSection } from "../document/section-map";
 
@@ -117,7 +118,9 @@ function hold(path: string, identity: string | undefined, stamp: string | undefi
 export async function loadSectionMap(path: string, identity?: string, stamp?: string): Promise<MappedSection[] | null> {
   try {
     const { maps } = await runtime.withStoreLock(read);
-    const found = maps.find((m) => matches(m, path, identity, stamp));
+    // Of an encrypted PDF, and written before 59.0: summaries of its text, in the plain.
+    if (memoryOnly(path) && maps.some((m) => matches(m, path, identity, stamp) || m.path === path)) await write(path, identity, stamp);
+    const found = memoryOnly(path) ? undefined : maps.find((m) => matches(m, path, identity, stamp));
     if (found) {
       hold(path, identity, stamp, found.sections);
       notify();
@@ -144,17 +147,22 @@ export async function saveSectionMap(
 ): Promise<void> {
   hold(path, identity, stamp, sections);
   notify();
+  if (!memoryOnly(path)) await write(path, identity, stamp, sections);
+}
+
+/** `sections` in place of what is stored for the document; without them, nothing. */
+async function write(path: string, identity: string | undefined, stamp: string | undefined, sections?: MappedSection[]): Promise<void> {
   await runtime.withStoreLock(async () => {
     try {
       const { maps, newer } = await read();
       if (newer) return;
-      const next: StoredMap = { path, ...(identity ? { identity } : {}), ...(stamp ? { stamp } : {}), savedAt: Date.now(), sections };
+      const next: StoredMap[] = sections ? [{ path, ...(identity ? { identity } : {}), ...(stamp ? { stamp } : {}), savedAt: Date.now(), sections }] : [];
       const kept = maps
         .filter((m) => !matches(m, path, identity, stamp) && m.path !== path)
         .sort((a, b) => b.savedAt - a.savedAt)
         .slice(0, MAX_SECTION_MAPS - 1);
       const s = await runtime.store();
-      await s.set(KEY, { version: VERSION, maps: [next, ...kept] });
+      await s.set(KEY, { version: VERSION, maps: [...next, ...kept] });
       await s.save();
     } catch {
       // Best-effort: the map stays in memory for this session.

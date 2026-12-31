@@ -13,6 +13,7 @@
 import { createAtomicStore } from "./atomic-store";
 import { MIN_INDEX_CHARS } from "./page-text-merge";
 import { createStoreRuntime } from "./json-store";
+import { memoryOnly } from "./memory-only";
 import { migrateStored, preserveNewer, type Migration } from "./store-migrate";
 import type { PageText } from "./types";
 
@@ -224,8 +225,15 @@ export function __indexIdentitySizeForTests(): number {
  * to the file's path and stamp now.
  */
 export async function loadIndexedPages(path: string, stamp: string, identity?: string): Promise<PageText[]> {
+  if (memoryOnly(path)) {
+    // Written before 59.0, which kept its text in the plain here.
+    await forgetIndexedDoc(path, identity);
+    return [];
+  }
   if (identity) identityByPath.set(path, identity);
   try {
+    // Left a moment ago, or renamed: its last pages are not in the file yet, and would be read and paid for again.
+    if ([...pending].some(([p, doc]) => p === path || (identity && doc.identity === identity))) await flushIndexStore();
     const docs = await runtime.withStoreLock(readDocs);
     let doc = docs.find((d) => d.path === path && d.stamp === stamp);
     if (!doc && identity) {
@@ -260,6 +268,8 @@ export async function loadIndexedPages(path: string, stamp: string, identity?: s
 
 type PendingDoc = {
   stamp: string;
+  /** As the document was open: it is closed, and that forgotten, before its last pages are written (59.0). */
+  identity?: string;
   totalPages: number;
   pages: Map<number, string>;
 };
@@ -303,7 +313,7 @@ async function flushPending(): Promise<void> {
           byPath.delete(path);
           continue;
         }
-        const identity = identityByPath.get(path) ?? existing?.identity;
+        const identity = entry.identity ?? existing?.identity;
         byPath.set(path, {
           path,
           ...(identity ? { identity } : {}),
@@ -355,17 +365,18 @@ export function rememberIndexedPage(
   page: number,
   text: string,
 ): void {
-  if (!stamp || text.trim().length < MIN_INDEX_CHARS) return;
+  if (!stamp || text.trim().length < MIN_INDEX_CHARS || memoryOnly(path)) return;
   const existing = pending.get(path);
+  const identity = identityByPath.get(path);
   // A stamp change mid-sweep invalidates whatever is still buffered for the
   // old content.
   if (existing && existing.stamp !== stamp) {
-    pending.set(path, { stamp, totalPages, pages: new Map([[page, text]]) });
+    pending.set(path, { stamp, identity, totalPages, pages: new Map([[page, text]]) });
   } else if (existing) {
     existing.totalPages = totalPages;
     existing.pages.set(page, text);
   } else {
-    pending.set(path, { stamp, totalPages, pages: new Map([[page, text]]) });
+    pending.set(path, { stamp, identity, totalPages, pages: new Map([[page, text]]) });
   }
   scheduleFlush();
 }
@@ -421,12 +432,12 @@ export async function clearIndexCache(): Promise<void> {
 }
 
 /** Drop one document's cached index (used when its pages are invalidated). */
-export async function forgetIndexedDoc(path: string): Promise<void> {
+export async function forgetIndexedDoc(path: string, identity?: string): Promise<void> {
   pending.delete(path);
   await runtime.withStoreLock(async () => {
     try {
       const docs = await readDocs();
-      const next = docs.filter((d) => d.path !== path);
+      const next = docs.filter((d) => d.path !== path && (!identity || d.identity !== identity));
       if (next.length !== docs.length) await writeDocs(next);
     } catch {
       // Best-effort.
