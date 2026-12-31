@@ -108,18 +108,16 @@ async function readPlaces(rows: readonly RecentFile[]): Promise<Map<string, Stor
   const places = new Map<string, StoredPlace>();
   for (const p of (Array.isArray(raw) ? raw : []) as (StoredPlace | null)[]) {
     if (typeof p?.path !== "string" || typeof p.at !== "number") continue;
-    places.set(p.path, { ...placeIn(sanitizeProgress(p as unknown as RecentFile)), path: p.path, at: p.at, ...(typeof p.identity === "string" ? { identity: p.identity } : {}) });
+    places.set(p.path, { ...placeIn(sanitizeProgress(p as unknown as RecentFile)), path: p.path, at: p.at, identity: p.identity });
   }
   for (const row of rows) {
     const kept = places.get(row.path);
-    if (row.lastPage && !(kept && kept.at >= row.openedAt)) places.set(row.path, { ...placeIn(row), path: row.path, at: row.openedAt, ...(kept?.identity ? { identity: kept.identity } : {}) });
+    if (row.lastPage && !(kept && kept.at >= row.openedAt)) places.set(row.path, { ...placeIn(row), path: row.path, at: row.openedAt, identity: kept?.identity });
   }
   return places;
 }
 
-function placeIn({ lastPage, lastTop, opens, totalPages }: Place): Place {
-  return { ...(lastPage === undefined ? {} : { lastPage }), ...(lastTop === undefined ? {} : { lastTop }), ...(opens ? { opens } : {}), ...(totalPages === undefined ? {} : { totalPages }) };
-}
+const placeIn = ({ lastPage, lastTop, opens, totalPages }: Place): Place => ({ lastPage, lastTop, opens, totalPages });
 
 /** The place of the document at `path`: its own, or the one it had under a name it no longer has. */
 async function findPlace(places: ReadonlyMap<string, StoredPlace>, path: string, identity?: string): Promise<StoredPlace | undefined> {
@@ -172,13 +170,10 @@ export async function addRecentFile({ identity, ...entry }: Omit<RecentFile, "op
     // Reopening keeps the progress the last visit left, unless the caller
     // says otherwise: "where was I" is the reason the entry exists.
     const next: RecentFile = { ...(previous ?? (place && placeIn(place))), ...entry, offline: undefined, openedAt: Date.now() };
-    const others: RecentFile[] = [];
-    for (const f of existing) {
-      if (f.path === entry.path) continue;
-      // Renamed by letter case only: this document, under a spelling it no longer has.
-      if (f.path.toLowerCase() === entry.path.toLowerCase() && !(await stillThere(f.path, undefined, entry.path))) continue;
-      others.push(f);
-    }
+    const others = existing.filter((f) => f.path !== entry.path);
+    // Renamed by letter case only: this document, under a spelling it no longer has.
+    const respelled = others.find((f) => f.path.toLowerCase() === entry.path.toLowerCase());
+    if (respelled && !(await stillThere(respelled.path, undefined, entry.path))) others.splice(others.indexOf(respelled), 1);
     return save([next, ...others].slice(0, MAX_RECENT), places);
   });
 }
@@ -209,8 +204,7 @@ export async function updateRecentProgress(
     const updated = existing.slice();
     updated[index] = merged;
     const places = await readPlaces(existing);
-    const known = identity ?? places.get(path)?.identity;
-    places.set(path, { ...placeIn(merged), path, at: Date.now(), ...(known ? { identity: known } : {}) });
+    places.set(path, { ...placeIn(merged), path, at: Date.now(), identity: identity ?? places.get(path)?.identity });
     return save(updated, places);
   });
 }

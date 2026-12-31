@@ -99,13 +99,6 @@ async function confirmed(claim: string, passage: string, signal?: AbortSignal): 
   return (await contradictionsConfirmed([{ claim, passage }], signal))[0] === true;
 }
 
-export async function untraceable(
-  path: string,
-  draft: { pages: number[]; claim: string; evidence?: string; stamp: string; value?: string },
-): Promise<string | null> {
-  return (await checkTraceable(path, draft))?.reason ?? null;
-}
-
 /**
  * Why a write must not happen now: the document closed or changed while its pages were read. Its record
  * has left memory, and writing would replace what is stored with this one entry (Codex on #208).
