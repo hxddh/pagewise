@@ -5,8 +5,6 @@ import type { UIMessage } from "ai";
 
 vi.mock("../i18n", () => ({ useI18n: () => ({ t: (k: string) => k, locale: "en", localeMode: "en", setLocaleMode: () => {} }) }));
 vi.mock("../lib/onboarding-hints", () => ({
-  hasSeenPaletteHint: () => true,
-  markPaletteHintSeen: () => {},
   loadRecentCommandIds: () => [],
   recordCommand: () => {},
 }));

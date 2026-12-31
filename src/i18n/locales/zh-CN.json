@@ -381,7 +381,7 @@
     "capReasoning": "思考：{{levels}}",
     "capYes": "是",
     "capNo": "否",
-    "capsLine": "{{tags}}——{{sources}}",
+    "capPages": "一次约可读 {{count}} 页",
     "source": {
       "catalog": "来自 AI SDK 目录",
       "openrouter": "来自 OpenRouter",
@@ -556,7 +556,6 @@
     "showAgent": "展开助手面板",
     "openSettings": "打开设置",
     "recent": "最近使用",
-    "firstOpenHint": "提示：输入关键词可筛选命令",
     "walkConversation": "上一条 / 下一条消息",
     "jumpHistory": "跳转后返回 / 前进",
     "scrollRead": "平滑向下 / 向上滚动",

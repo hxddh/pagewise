@@ -2,7 +2,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { useI18n } from "../i18n";
 import { filterCommands, sectionLabel } from "../lib/commands";
 import type { CommandItem } from "../lib/commands";
-import { hasSeenPaletteHint, loadRecentCommandIds, markPaletteHintSeen } from "../lib/onboarding-hints";
+import { loadRecentCommandIds } from "../lib/onboarding-hints";
 import { Input } from "./ui/Field";
 import { ListRow } from "./ui/ListRow";
 import { Modal } from "./ui/Modal";
@@ -54,19 +54,6 @@ export function CommandPalette({ open, commands, onClose }: CommandPaletteProps)
     [showRecent, recentCommands, rest],
   );
   const listItems = useMemo(() => sections.flatMap((s) => s.items), [sections]);
-
-  const [showFirstHint, setShowFirstHint] = useState(false);
-
-  useEffect(() => {
-    if (!open) {
-      setShowFirstHint(false);
-      return;
-    }
-    if (!hasSeenPaletteHint()) {
-      setShowFirstHint(true);
-      markPaletteHintSeen();
-    }
-  }, [open]);
 
   useEffect(() => {
     setActiveIndex(0);
@@ -177,7 +164,6 @@ export function CommandPalette({ open, commands, onClose }: CommandPaletteProps)
         <span>{t("commands.navigate")}</span>
         <span>{t("commands.run")}</span>
         <span>{t("commands.close")}</span>
-        {showFirstHint && <span className="palette-first-hint">{t("commands.firstOpenHint")}</span>}
       </div>
     </Modal>
   );

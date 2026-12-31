@@ -34,6 +34,11 @@ body
 .pdf-text-layer[data-main-rotation="270"]
 .pdf-text-layer ::selection
 .pdf-text-layer br::selection
+.pdf-selection
+@media (forced-colors: none)
+  .pdf-text-layer ::selection
+  .pdf-selection
+    display: block; position: absolute; inset: 0; opacity: 0.4; pointer-events: none; & > div
 .panel-loading
 # 04-chat.css
 .chat-panel
@@ -280,7 +285,6 @@ td > .cite:first-child::before
 .palette-item kbd
 .palette-empty
 .palette-footer
-.palette-first-hint
 .empty-state-compact
 .empty-state-compact .empty-lead
 .library-remove

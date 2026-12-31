@@ -130,13 +130,6 @@
   color: var(--text-muted);
 }
 
-/* A one-time nudge, not a link. In the accent it read as something to click,
-   sitting in a footer where everything else is a keyboard hint. */
-.palette-first-hint {
-  margin-left: auto;
-  color: var(--text-secondary);
-}
-
 /* Settings styles moved to styles/settings.css */
 
 .empty-state-compact {

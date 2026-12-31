@@ -381,7 +381,7 @@
     "capReasoning": "Thinking: {{levels}}",
     "capYes": "yes",
     "capNo": "no",
-    "capsLine": "{{tags}} — {{sources}}",
+    "capPages": "Takes about {{count}} pages at once",
     "source": {
       "catalog": "from the AI SDK catalog",
       "openrouter": "from OpenRouter",
@@ -556,7 +556,6 @@
     "showAgent": "Show assistant panel",
     "openSettings": "Open settings",
     "recent": "Recent",
-    "firstOpenHint": "Tip: type to filter commands",
     "walkConversation": "Previous / next message",
     "jumpHistory": "Back / forward after a jump",
     "scrollRead": "Scroll down / up smoothly",
