@@ -160,6 +160,16 @@ describe("asked for and not done (58.0)", () => {
     expect(await after("In plain words, please.")).toEqual({ nudged: 0, notDone: "mark" });
     expect(await after("Mark the warranty too.")).toEqual({ nudged: 1, notDone: "mark" });
     expect(wantedActions("标出违约金", ["另外，请导出报告"])).toEqual({ wanted: ["mark", "export"], pressing: ["export"] });
+    // Called off by name, with something else asked for or not.
+    const left = (first: string, ...then: string[]) => wantedActions(first, then).wanted;
+    expect(left("Highlight the fee", "Don't highlight anything; record the conclusion instead")).toEqual(["record"]);
+    expect(left("把结论记录下来", "不要记录，标出付款期限")).toEqual(["mark"]);
+    expect(left("Highlight the fee and record the total", "Don't highlight anything")).toEqual(["record"]);
+    expect(left("标出违约金，并把结论记录下来", "不要标记了")).toEqual(["record"]);
+    expect(left("Remove the highlights", "Don't remove the highlights")).toEqual([]);
+    expect(left("Highlight the fee and record the total", "Never mind, export the report")).toEqual(["export"]);
+    expect(left("Highlight the fee", "Don't forget to highlight the notice period")).toEqual(["mark"]);
+    expect(left("把结论记录下来", "分别标出两个期限")).toEqual(["record", "mark"]);
     // The latest word of two that contradict each other, whichever came first.
     expect(wantedActions("Remove all highlights", ["Highlight the fee instead"]).wanted).toEqual(["mark"]);
     expect(wantedActions("Highlight the fee", ["Remove the highlights"]).wanted).toEqual(["unmark"]);

@@ -112,8 +112,25 @@ export function askedActions(words: string, earlier: readonly string[] = []): As
   return [...out];
 }
 
-const CALLED_OFF =
-  /\b(?:do(?:n['’]?t| not)|stop|without|no need to)\b[^.?!\n]{0,40}\b(?:highlight|mark|record|export|sav)|\bnever ?mind\b|\b(?:just|only) (?:explain|answer|tell)\b|(?:不要|不用|不必|无需|别|停止)[^，。？?]{0,12}(?:标|高亮|[划圈画]|记|导出|存)|算了|(?:不要|不用|不必)了|(?:只要?|直接)(?:解释|回答|说明|告诉)/i;
+const ALL_OFF = /\bnever ?mind\b|\b(?:just|only) (?:explain|answer|tell)\b|算了|(?:不要|不用|不必)了|(?:只要?|直接)(?:解释|回答|说明|告诉)/i;
+/** "Don't highlight anything", up to where it goes on with something else; not "don't forget to". */
+const NOT_TO =
+  /\b(?:do(?:n['’]?t| not)|stop|without|no need to)\b(?!\s+(?:forget|hesitate))(?:(?!\b(?:but|just|instead|then)\b)[^.?!,;\n]){0,60}|(?<![要分特区级类个])(?:不要|不用|不必|无需|别|停止)(?!忘)[^，。；？?！!\n]{0,16}/gi;
+const NAMED: ReadonlyArray<readonly [AskedAction, RegExp]> = [
+  ["mark", /\b(?:highlight|mark|underlin)|标(?!的|准|题|书)|高亮|[划圈画]/i],
+  ["record", /(?<!\b(?:the|my|your) )\brecord|(?<![标忘笔])记/i],
+  ["export", /\b(?:export|sav)|导出|存/i],
+];
+
+/** What the reader's words call off, by what they name: not to do it, or not to take it back. */
+function calledOff(words: string): AskedAction[] {
+  const own = ownWords(words);
+  if (ALL_OFF.test(own)) return ["mark", "record", "export", "unmark", "withdraw"];
+  return (own.match(NOT_TO) ?? []).flatMap((said) => {
+    if (/\b(?:undo|remove|clear|delete|take|withdraw)/i.test(said) || new RegExp(UNDO_ZH).test(said)) return OF_MARKS.test(said) ? ["unmark"] : OF_RECORD.test(said) ? ["withdraw"] : [];
+    return NAMED.filter(([, verb]) => verb.test(said)).map(([action]) => action);
+  });
+}
 
 /**
  * What the reader wants done, once they have spoken while the answer was written (58.0): what they asked for and did not
@@ -125,8 +142,8 @@ export function wantedActions(question: string, said: readonly string[], earlier
   const heard = [...earlier];
   for (const words of [question, ...said]) {
     pressing = askedActions(words, heard);
-    if (pressing.length > 0) wanted = [...wanted.filter((a) => !pressing.includes(a) && !pressing.includes(INVERSE[a]!)), ...pressing];
-    else if (CALLED_OFF.test(ownWords(words))) wanted = [];
+    const off = [...calledOff(words), ...pressing, ...pressing.map((a) => INVERSE[a])];
+    wanted = [...wanted.filter((a) => !off.includes(a)), ...pressing];
     heard.push(words);
   }
   return { wanted, pressing };
