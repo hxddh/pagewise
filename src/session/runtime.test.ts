@@ -6,6 +6,7 @@ vi.mock("./document-runtime", () => ({
   setAgentScanCap: (n: number) => calls.push(`agent:${n}`),
   configureOcr: (o: { enabled: boolean }) => calls.push(`ocr:${o.enabled}`),
   sweepChatFiles: async () => void calls.push("sweep"),
+  clearEncrypted: async () => undefined,
 }));
 
 describe("document runtime (47.0)", () => {

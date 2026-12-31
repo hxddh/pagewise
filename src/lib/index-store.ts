@@ -411,16 +411,7 @@ export async function getIndexCacheStats(): Promise<IndexCacheStats> {
   }
 }
 
-const CLEARED_KEY = "encryptedCleared";
-/** What is kept, and whether `clearEncrypted` has been through it. */
 export const indexedDocs = () => runtime.withStoreLock(readDocs);
-export const encryptedCleared = async () => (await (await runtime.store()).get<unknown>(CLEARED_KEY)) === true;
-export const noteEncryptedCleared = () =>
-  runtime.withStoreLock(async () => {
-    const s = await runtime.store();
-    await s.set(CLEARED_KEY, true);
-    await s.save();
-  });
 
 export async function clearIndexCache(): Promise<void> {
   if (flushTimer !== null) {
