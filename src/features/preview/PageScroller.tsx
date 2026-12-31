@@ -6,6 +6,8 @@ import { observeSettled, paneTiming, panesSliding } from "../../lib/pane-slide";
 import { PageSlot } from "./PageSlot";
 import type { PageMarginBox } from "./PageGutter";
 import {
+  askedPortrait,
+  READING_LINE,
   contentWidth,
   fitPageScale,
   fitWidthReference,
@@ -72,6 +74,8 @@ interface PageScrollerProps {
   scrollTarget?: SubPageScrollTarget | null;
   /** True while the panel is closed: a page's strip holds cards where there is room for them (52.0). */
   marginColumn?: boolean;
+  /** An answer is up that would stand beside the page: fit-width leaves room for it (59.0). */
+  asking?: boolean;
   /** Rendered inside each page, positioned against that page. */
   renderOverlays?: (page: number, state: { textLayerActive: boolean }) => React.ReactNode;
   /**
@@ -129,6 +133,7 @@ export function PageScroller({
   onPinchZoom,
   scrollTarget = null,
   marginColumn = false,
+  asking = false,
   renderOverlays,
   renderGutter,
   containerRef,
@@ -205,15 +210,18 @@ export function PageScroller({
   const room = pageRoom(zoom, containerWidth);
   // The height landscape pages are fitted to, where the width is (57.0).
   const fitHeight = zoom === "fit-width" ? viewportHeight : 0;
+  const portrait = asking ? askedPortrait(containerWidth) : Infinity;
   const layout = useMemo(
-    () => layoutPages(sizes, pageCount, scale, PAGE_GAP, paired, room, fitHeight > 0 ? wideFit(fitWidthReference(sizes, allMeasured), fitHeight) : null),
-    [sizes, pageCount, scale, paired, room, fitHeight, allMeasured],
+    () => layoutPages(sizes, pageCount, scale, PAGE_GAP, paired, room, fitHeight > 0 ? wideFit(fitWidthReference(sizes, allMeasured), fitHeight, PAGE_GAP, portrait) : null),
+    [sizes, pageCount, scale, paired, room, fitHeight, portrait, allMeasured],
   );
   // Pages of another size put another page there: drawn by the old number, the one being read was taken down and
   // drawn again (58.0).
   const scrollTop = view.layout && view.layout !== layout ? view.top + scrollShiftForScale(view.layout, layout, view.top, 0, page) : view.top;
   /** What the view was last fitted by. */
-  const relayoutRef = useRef({ layout, scale, page, zoom, room, fitHeight });
+  const relayoutRef = useRef({ layout, scale, page, zoom, room, fitHeight, asking });
+  /** Where the reader was as the page gave way to an answer (59.0), and where that left them. */
+  const askedAtRef = useRef<{ total: number; top: number; stands: number } | null>(null);
   // What the header names and a zoom step or a pinch starts from: the page being read.
   const pageScale = layout.scales[page - 1] ?? scale;
 
@@ -457,15 +465,16 @@ export function PageScroller({
   // The latest `onPageChange`, so the anchor effect can report a page that
   // changed under the reader without re-running on every parent render.
   const reportPageChange = useEffectEvent((next: number) => onPageChange(next));
-  /** Beside a pane that slides, the page goes from the size and the line it was seen at to its new ones. */
-  const glide = (node: HTMLElement, prev: typeof layout) => {
-    const timing = panesSliding() ? paneTiming() : null;
+  /** Beside a pane that slides, or for an answer, the page goes from the size and the place it was seen at to its new ones. */
+  const glide = (node: HTMLElement, prev: typeof layout, was: number, always = false) => {
+    const timing = always || panesSliding() ? paneTiming() : null;
     const column = node.querySelector<HTMLElement>(".pdf-scroller-column");
     if (!timing || !column) return;
-    const seen = glideRef.current?.playState === "running" ? new DOMMatrix(getComputedStyle(column).transform).a : 1;
+    const seen = glideRef.current?.playState === "running" ? new DOMMatrix(getComputedStyle(column).transform) : { a: 1, f: 0 };
     glideRef.current?.cancel();
-    const from = (seen * (prev.widths[page - 1] ?? 1)) / (layout.widths[page - 1] ?? 1);
-    const by = from * (node.scrollTop - heldRef.current.top);
+    const i = page - 1;
+    const from = (seen.a * (prev.widths[i] ?? 1)) / (layout.widths[i] ?? 1);
+    const by = seen.a * ((prev.tops[i] ?? 0) - was) + seen.f - from * ((layout.tops[i] ?? 0) - node.scrollTop);
     if (Math.abs(from - 1) < 0.001 && Math.abs(by) < 1) return;
     column.style.transformOrigin = `50% ${node.scrollTop}px`;
     glideRef.current = column.animate([{ transform: `translateY(${by}px) scale(${from})` }, { transform: "none" }], timing);
@@ -473,7 +482,8 @@ export function PageScroller({
   useLayoutEffect(() => {
     const node = nodeRef.current;
     const prev = relayoutRef.current;
-    relayoutRef.current = { layout, scale, page, zoom, room, fitHeight };
+    relayoutRef.current = { layout, scale, page, zoom, room, fitHeight, asking };
+    const forAnswer = prev.asking !== asking && prev.zoom === zoom && prev.room === room;
     if (!node) return;
     const at = standsAt(node);
     const prevContentW = contentWidth(prev.layout, node.clientWidth);
@@ -496,7 +506,7 @@ export function PageScroller({
       return;
     }
     // Pages fitted on their own change scale with the window, and on leaving fit-width, when the column's need not.
-    const refitted = prev.layout !== layout && (prev.room !== room || prev.fitHeight !== fitHeight);
+    const refitted = prev.layout !== layout && (prev.room !== room || prev.fitHeight !== fitHeight || prev.asking !== asking);
     if (prev.scale !== scale || refitted || (leftAtRef.current && !whole)) {
       const pointer = pinchAnchorRef.current;
       pinchAnchorRef.current = null;
@@ -517,7 +527,8 @@ export function PageScroller({
           return;
         }
       }
-      const anchorY = pointer ? pointer.y : 0;
+      // For an answer, the line being read stands still, not the one at the window's top (59.0).
+      const anchorY = pointer ? pointer.y : forAnswer ? node.clientHeight * READING_LINE : 0;
       // Of a pair, the page under the fingers, not the one the toolbar names (48.0).
       const held = pointer?.page ?? page;
       const shift = scrollShiftForScale(prev.layout, layout, at + anchorY, 0, held);
@@ -536,9 +547,13 @@ export function PageScroller({
         );
       }
 
-      stand(node, at + shift);
+      // And it is put back exactly where it was, unless the reader has gone elsewhere since.
+      const asked = askedAtRef.current;
+      const same = forAnswer && !asking && asked && asked.total === layout.total && Math.abs(at - asked.stands) <= 1;
+      stand(node, same ? asked.top : at + shift);
+      askedAtRef.current = forAnswer && asking ? { total: prev.layout.total, top: at, stands: heldRef.current.top } : null;
       if (nextScrollLeft !== node.scrollLeft) node.scrollLeft = nextScrollLeft;
-      glide(node, prev.layout);
+      glide(node, prev.layout, at, forAnswer);
       const next = currentPageAtScroll(layout, node.scrollTop, node.clientHeight, held);
       // In fit-page mode, a scale change triggered solely by stepping onto a different-sized page
       // must not bounce `page` right back to `prev.page` and oscillate across the boundary (40.0).
@@ -563,7 +578,7 @@ export function PageScroller({
     if (shift === 0 && across === 0 && Math.abs(node.scrollTop - at) < 1) return;
     stand(node, at + shift);
     if (across !== 0) node.scrollLeft += across;
-    glide(node, prev.layout);
+    glide(node, prev.layout, at);
   }, [doc.path, layout, scale, page, zoom, room, fitHeight, containerWidth, viewportHeight, standsAt, stand]);
 
   const handledTargetNonceRef = useRef<number>(0);

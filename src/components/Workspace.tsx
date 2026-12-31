@@ -326,8 +326,8 @@ export function Workspace({
     return reply && { ...reply, live: agent.run.status === "streaming" && reply.messageId === agent.messages.list.at(-1)?.id };
   }, [assistantOpen, cardActive, dismissedId, followedId, agent.messages.list, agent.run.status]);
   const marginQuestion = useMemo(
-    () => (assistantOpen || !cardActive ? null : questionOf(agent.messages.list, marginReply?.messageId)),
-    [assistantOpen, cardActive, agent.messages.list, marginReply?.messageId],
+    () => (assistantOpen || !cardActive ? null : questionOf(agent.messages.list, t, marginReply?.messageId)),
+    [assistantOpen, cardActive, agent.messages.list, marginReply?.messageId, t],
   );
   const onSubmitMargin = useCallback(
     (text: string) => {
@@ -338,8 +338,8 @@ export function Workspace({
   );
   const hasMessages = settledMessages.length > 0;
   const failedQuestion = useMemo(
-    () => (agent.run.errorMessage ? failedQuestionIn(agent.messages.list) : null),
-    [agent.run.errorMessage, agent.messages.list],
+    () => (agent.run.errorMessage ? failedQuestionIn(agent.messages.list, t) : null),
+    [agent.run.errorMessage, agent.messages.list, t],
   );
   const marginAsk = useMemo(
     () =>

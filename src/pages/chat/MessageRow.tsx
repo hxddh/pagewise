@@ -8,6 +8,7 @@ import { TextArea } from "../../components/ui/Field";
 import { QuoteChip } from "../../components/QuoteChip";
 import { extractUserText } from "../../lib/messages-utils";
 import { setDraft, useDraft } from "../../lib/drafts";
+import { taskOfMessage } from "../../lib/asked-task";
 import { splitQuote, withQuote } from "../../lib/quoted-draft";
 import { assistantFooterShown, type PageWiseUIMessage } from "../../lib/message-metadata";
 import type { VerifiedSentence } from "../../lib/answer-sentences";
@@ -157,7 +158,8 @@ export const MessageRow = memo(function MessageRow({
       ) : (
         <>
           <MessageContent message={message} />
-          {onEdit && !interactionBusy && (
+          {/* A checklist's instructions are the app's: there are no words of the reader's to edit (59.0). */}
+          {onEdit && !interactionBusy && !taskOfMessage(message, t) && (
             <Button
               variant="ghost" size="sm"
               className="message-edit-trigger"

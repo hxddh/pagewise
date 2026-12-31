@@ -381,7 +381,7 @@
     "capReasoning": "思考：{{levels}}",
     "capYes": "是",
     "capNo": "否",
-    "capsLine": "{{tags}}——{{sources}}",
+    "capPages": "一次约可读 {{count}} 页",
     "source": {
       "catalog": "来自 AI SDK 目录",
       "openrouter": "来自 OpenRouter",
@@ -556,7 +556,6 @@
     "showAgent": "展开助手面板",
     "openSettings": "打开设置",
     "recent": "最近使用",
-    "firstOpenHint": "提示：输入关键词可筛选命令",
     "walkConversation": "上一条 / 下一条消息",
     "jumpHistory": "跳转后返回 / 前进",
     "scrollRead": "平滑向下 / 向上滚动",
@@ -646,7 +645,7 @@
     "emptyHint": "你留存的段落、区域、回答，以及助手得出的结论，都连同出处页码在这里。",
     "filterPlaceholder": "筛选记录",
     "noMatch": "没有匹配的条目。",
-    "thisPage": "第 {{page}} 页",
+    "thisPage": "仅本页",
     "byAssistant": "助手",
     "byReader": "你",
     "staleFile": "有些条目是针对这个文件的早前版本写的。",
@@ -680,7 +679,6 @@
       "missing": "缺失",
       "info": "信息"
     },
-    "confirmAll": "确认当前显示的已核实条目",
     "confirmAllShort": "确认显示的 {{count}} 条",
     "confirmedBatchToast": "已确认 {{count}} 条已核实条目",
     "confirmedBatchToast_plural": "已确认 {{count}} 条已核实条目",
@@ -713,7 +711,9 @@
     "customPlaceholder": "粘贴自定义清单（每行一项，如 - [ ] 解除合同通知期限）…",
     "savedDesc": "你的清单，上次运行时已保存。",
     "forget": "移除“{{name}}”",
-    "runCustom": "执行自定义清单"
+    "runCustom": "执行自定义清单",
+    "points": "{{count}} 项",
+    "pointsLeft": "剩余 {{count}} 项"
   },
   "annotations": {
     "byAuthor": "{{author}}：{{text}}",
@@ -741,14 +741,14 @@
     "verifyPrev": "上一条引文",
     "verifyNext": "下一条引文",
     "tallyLevel": {
-      "verified": "{{count}} 句已核对",
-      "check": "{{count}} 句请看原页",
-      "notFound": "{{count}} 句未找到",
-      "noQuote": "{{count}} 句无引文",
-      "unchecked": "{{count}} 句未核对"
+      "verified": "{{count}} 处已核对",
+      "check": "{{count}} 处待核对",
+      "notFound": "{{count}} 处未找到",
+      "noQuote": "{{count}} 处无引文",
+      "unchecked": "{{count}} 处未核对"
     },
-    "tallyUnread": "{{count}} 句未复读",
-    "tallyChecking": "{{count}} 句正在核对",
+    "tallyUnread": "{{count}} 处未复读",
+    "tallyChecking": "{{count}} 处正在核对",
     "popover": {
       "label": "这条引文为什么被标出",
       "quoted": "标注出自第 {{pages}} 页",
@@ -771,7 +771,7 @@
   },
   "level": {
     "verified": "已核对",
-    "check": "请看原页",
+    "check": "待核对",
     "notFound": "未找到"
   },
   "trust": {

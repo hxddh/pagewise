@@ -4,6 +4,8 @@ import { ChevronDown, ChevronUp, X } from "lucide-react";
 import { useI18n } from "../i18n";
 import { MAX_SEARCH_HITS, SNIPPET_RADIUS, searchDocumentPages, type SearchHit } from "../lib/document-search";
 import { rankPages, type RankedHit } from "../lib/ranked-search";
+import type { UIMessage } from "ai";
+import { taskLine, taskOfMessage } from "../lib/asked-task";
 import { searchMessages } from "../lib/conversation-search";
 import { buildKnowledgeGraph, definitionFor, type DefinedTermEntry } from "../document/knowledge-graph";
 import { useSearchScope } from "./SearchScope";
@@ -79,11 +81,17 @@ export function DocumentSearch({ doc, page, onJumpToPage, onClearHighlight, onLi
   /** The search the results on screen answer, and the hit the reader is on (v31 R-11). */
   const shownRef = useRef<{ key: string }>({ key: "" });
   // The hit on screen when a search lands, read then (47.0: not copied into a ref during render).
+  /** A checklist is found by its name and items, not by the instructions sent for it (59.0). */
+  const shownTask = useEffectEvent((m: UIMessage) => {
+    const task = taskOfMessage(m, t);
+    return task && [taskLine(task, t), ...task.items.map((i) => `${i.key}: ${i.label}`)].join("\n");
+  });
   const shownHit = useEffectEvent((): SearchHit | null => hits[activeIndex] ?? null);
   const onDefinitionNow = useEffectEvent(() => onDefinition);
   /** The first match on the page being read or after it; past the last one, the document's first. */
   const nearestHit = useEffectEvent((found: readonly SearchHit[]) => Math.max(0, found.findIndex((h) => h.page >= (page ?? 1))));
   const live = open && !searching && hits.length > 0 ? query.trim() : "";
+  const clearLit = useEffectEvent(() => onClearHighlight?.());
   const lightUp = useEffectEvent((q: string | null) => onLiveQuery?.(q));
   useEffect(() => {
     // One letter is on every line: nothing to see until there are two, or one character of Chinese.
@@ -142,7 +150,7 @@ export function DocumentSearch({ doc, page, onJumpToPage, onClearHighlight, onLi
       const tally = { total: 0 };
       const results = searchDocumentPages(pages, query, MAX_SEARCH_HITS, false, radiusFor(query), tally);
       const related = results.length === 0 && query.trim().length >= 2 ? rankPages(pages, query, 5) : [];
-      const convHits = scope ? searchMessages(scope.messages, query) : [];
+      const convHits = scope ? searchMessages(scope.messages, query, (m) => shownTask(m)) : [];
       // Cached per page array, so this builds once per document state, not per keystroke.
       const defined = pages.length > 0 ? definitionFor(buildKnowledgeGraph(pages, doc.outline), query) : null;
       if (gen !== searchGenRef.current) return;
@@ -151,6 +159,8 @@ export function DocumentSearch({ doc, page, onJumpToPage, onClearHighlight, onLi
       setDefinition(defined);
       setRelatedHits(related);
       setMessageMatches(convHits);
+      // Nothing of what is looked for now: the match of the last words is not left lit (59.0).
+      if (!rerun && results.length === 0) clearLit();
       // Background reading changes a page and the search runs again: the
       // reader stays on the hit they were on, and is not moved (v31 R-11).
       const key = runKey;

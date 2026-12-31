@@ -1,4 +1,5 @@
 import type { UIMessage } from "ai";
+import type { AskedTask } from "./asked-task";
 import type { AskedAction } from "./asked-action";
 import type { ClosestPassage } from "./closest-passage";
 import type { ActiveReaderSelection } from "./active-selection";
@@ -25,6 +26,8 @@ export interface AskedAt {
 export interface PageWiseMessageMetadata {
   /** On a question: the page in view when it was asked, and the selection it was asked about (52.0). */
   asked?: AskedAt;
+  /** On a question that is a checklist or a memo: what it is called and goes through, in place of the instructions sent (59.0). */
+  task?: AskedTask;
   /** Wall-clock when the model run started. */
   startedAt?: number;
   /** Wall-clock when the first text/reasoning token arrived. */

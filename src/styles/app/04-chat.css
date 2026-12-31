@@ -460,7 +460,6 @@
 .pages-read-more,
 .cite-popover-page,
 .reasoning-block,
-.record-state,
 .record-none {
   font-size: var(--text-sm);
   color: var(--text-muted);
@@ -686,14 +685,6 @@ td > .cite:first-child::before {
   overflow-y: auto;
 }
 
-/* A check still running (20.0): the same quiet treatment as a pending chip.
-   The states with nothing to check — no quote, no marker — keep the line's
-   own muted ink: they are quiet by nature, and colouring them would read as
-   a verdict. */
-.citation-tally-checking {
-  opacity: 0.6;
-}
-
 .markdown-stream-caret {
   display: inline-block;
   width: 2px;
@@ -814,75 +805,40 @@ td > .cite:first-child::before {
   gap: var(--space-md);
 }
 
-.record-controls,
-.record-entry-head {
-  display: flex;
-  align-items: center;
-  gap: var(--space-sm);
-}
-
-.record-filter {
-  flex: 1;
-  min-width: 0;
-}
-
-.record-page-toggle {
-  flex-shrink: 0;
-  margin-left: -8px;
+.record-panel > .record-filter {
+  flex: none;
 }
 
 .record-list {
   -webkit-user-select: text;
   user-select: text;
   list-style: none;
-  margin: 0;
+  margin: 0 -12px;
   padding: 0;
-  display: flex;
-  flex-direction: column;
-  gap: 0;
 }
 
 .record-entry {
   display: flex;
   flex-direction: column;
-  gap: var(--space-sm);
-  padding: 14px 0 var(--space-lg);
-  /* The assistant's, unless the byline below says otherwise. */
-  border-top: 1px solid var(--border-subtle);
-}
+  gap: var(--space-xs);
+  padding: var(--space-lg);
+  border-radius: var(--radius);
+  transition: background var(--transition-fast);
 
-.record-entry:first-child {
-  border-top: 0;
+  &:is(:hover, :focus-within) {
+    background: var(--bg-hover);
+  }
 }
 
 .record-entry > .ui-btn {
   align-self: flex-start;
 }
 
-.record-byline {
-  display: inline-flex;
-  align-items: center;
-  gap: var(--space-xs);
-  color: var(--finding-text);
-  font-size: var(--text-sm);
-}
-
-/*
- * The reader's own entries carry the highlighter yellow they already own, and
- * say "You" in words. Never the same colour as the assistant's, and never only
- * a colour: what came off the page and what was worked out about it have to
- * stay tellable apart, and colour alone does not survive a colour-blind reader.
- */
-.record-byline-reader {
-  color: var(--text-muted);
-}
-
 .record-claim {
-  margin: 0;
   max-width: var(--measure-read);
-  color: var(--text);
   font-size: calc(var(--text-read) * var(--reading-scale));
-  line-height: var(--leading-read);
+  line-height: 1.5;
+  text-wrap: pretty;
 }
 
 .record-why {
@@ -902,11 +858,9 @@ td > .cite:first-child::before {
 .record-evidence {
   margin: 0;
   max-width: var(--measure-read);
-  padding-left: var(--space-md);
-  border-left: 2px solid color-mix(in srgb, var(--finding) 40%, transparent);
   color: var(--text-secondary);
-  font-size: var(--text-sm);
-  line-height: 1.5;
+  font-size: var(--text-base);
+  line-height: 1.55;
 }
 
 .record-locate {
@@ -987,22 +941,6 @@ td > .cite:first-child::before {
   gap: var(--space-sm);
 }
 
-/* The claim, and what can be done with it at its right, level with its first line. */
-.record-entry-claim {
-  align-items: flex-start;
-  gap: 0;
-}
-
-.record-entry-claim > :first-child {
-  flex: 1;
-  min-width: 0;
-  margin-right: var(--space-sm);
-}
-
-.record-entry-claim > .ui-btn {
-  flex-shrink: 0;
-}
-
 /*
  * Struck by the reader, or replaced by a later entry. Dimmed and ruled through,
  * never removed: the reader has to see what they struck in order to undo it,
@@ -1017,19 +955,50 @@ td > .cite:first-child::before {
   text-decoration: line-through;
 }
 
-.record-pages {
+/* Where it is and what it is, in one line; what can be done with it at its end (59.0). */
+.record-foot {
   display: flex;
-  flex-wrap: wrap;
   align-items: center;
-  gap: 0 var(--space-xs);
+  min-height: 24px;
+  color: var(--text-muted);
+  font-size: var(--text-sm);
+  white-space: nowrap;
+
+  & .record-page-chip {
+    margin: 0 -9px;
+    font-weight: 400;
+  }
+  & .here {
+    color: var(--text);
+    font-weight: 500;
+  }
+  & > * + span::before {
+    content: " · ";
+    white-space: pre;
+    color: var(--text-muted);
+    font-weight: 400;
+  }
+  & .record-topic {
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
 }
 
-.record-pages .ui-btn {
-  font-weight: 400;
+.record-verdict {
+  font-weight: 500;
 }
 
-.record-pages .record-byline {
-  margin-right: var(--space-sm);
+.record-actions {
+  display: flex;
+  margin: 0 -6px 0 auto;
+}
+
+/* For the pointer or the keyboard on the row; where nothing hovers, always. */
+@media (hover: hover) {
+  .record-entry:not(:hover, :focus-within) .record-actions,
+  .record-mark:not(:hover, :focus-within) .record-mark-delete {
+    opacity: 0;
+  }
 }
 
 .record-empty {
@@ -1097,6 +1066,7 @@ td > .cite:first-child::before {
   justify-content: flex-start;
   gap: var(--space-md);
   color: var(--text-secondary);
+  padding-left: 7px;
   font-weight: 400;
   font-size: var(--text-base);
 }
@@ -1113,13 +1083,14 @@ td > .cite:first-child::before {
 
 .record-mark-page {
   flex-shrink: 0;
+  font-size: var(--text-sm);
   color: var(--text-muted);
   font-variant-numeric: tabular-nums;
 }
 
 .record-mark-here {
   color: var(--text);
-  font-weight: 600;
+  font-weight: 500;
 }
 
 .record-mark-delete {
@@ -1147,4 +1118,45 @@ td > .cite:first-child::before {
   margin: 0 0 var(--space-sm);
   font-size: var(--text-sm);
   color: var(--text-muted);
+}
+
+/* A checklist as it was asked for (59.0): how many points, at the end of its name, and the points behind it. */
+.asked-items-toggle {
+  display: inline-flex;
+  align-items: center;
+  margin-left: var(--space-md);
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--text-muted);
+  font: inherit;
+  font-size: var(--text-read);
+  font-weight: 400;
+  white-space: nowrap;
+
+  &:hover {
+    color: var(--text);
+  }
+  &[aria-expanded="true"] svg {
+    transform: rotate(90deg);
+  }
+}
+
+.asked-items {
+  margin: var(--space-lg) 0 var(--space-md);
+  padding: 0;
+  display: grid;
+  grid-template-columns: fit-content(42%) 1fr;
+  gap: var(--space-sm) var(--space-lg);
+  font-size: var(--text-base);
+  line-height: 1.5;
+
+  & li {
+    display: grid;
+    grid-column: 1 / -1;
+    grid-template-columns: subgrid;
+  }
+  & span + span {
+    color: var(--text-muted);
+  }
 }

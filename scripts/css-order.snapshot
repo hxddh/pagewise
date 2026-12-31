@@ -34,6 +34,11 @@ body
 .pdf-text-layer[data-main-rotation="270"]
 .pdf-text-layer ::selection
 .pdf-text-layer br::selection
+.pdf-selection
+@media (forced-colors: none)
+  .pdf-text-layer ::selection
+  .pdf-selection
+  .pdf-selection > div
 .panel-loading
 # 04-chat.css
 .chat-panel
@@ -92,7 +97,7 @@ body
 .markdown-stream-tail
 .selection-actions
 .pages-read-trail
-.pages-read-label, .pages-read-more, .cite-popover-page, .reasoning-block, .record-state, .record-none
+.pages-read-label, .pages-read-more, .cite-popover-page, .reasoning-block, .record-none
 .page-ref-link
 .page-ref-link:hover
 .cite
@@ -124,7 +129,6 @@ td > .cite:first-child::before
 .answer-sources-note .tool-fold-wrap, .answer-sources-note .pages-read-trail
 .answer-sources-note .tool-fold-wrap + .pages-read-trail, .answer-sources-note .tool-chip + .pages-read-trail
 .answer-sources-note
-.citation-tally-checking
 .markdown-stream-caret
 @keyframes markdown-caret-blink
   50%
@@ -142,15 +146,11 @@ td > .cite:first-child::before
 .reasoning-block pre
 .panel-tabs
 .record-panel
-.record-controls, .record-entry-head
-.record-filter
-.record-page-toggle
+.record-panel > .record-filter
 .record-list
 .record-entry
-.record-entry:first-child
+  display: flex; flex-direction: column; gap: var(--space-xs); padding: var(--space-lg); border-radius: var(--radius); transition: background var(--transition-fast); &:is(:hover, :focus-within)
 .record-entry > .ui-btn
-.record-byline
-.record-byline-reader
 .record-claim
 .record-why
 .record-evidence
@@ -167,14 +167,17 @@ td > .cite:first-child::before
 .record-body > :last-child
 .record-body table
 .record-edit-actions
-.record-entry-claim
-.record-entry-claim > :first-child
-.record-entry-claim > .ui-btn
 .record-entry-inactive
 .record-entry-inactive .record-claim
-.record-pages
-.record-pages .ui-btn
-.record-pages .record-byline
+.record-foot
+  display: flex; align-items: center; min-height: 24px; color: var(--text-muted); font-size: var(--text-sm); white-space: nowrap; & .record-page-chip
+  & .here
+  & > * + span::before
+  & .record-topic
+.record-verdict
+.record-actions
+@media (hover: hover)
+  .record-entry:not(:hover, :focus-within) .record-actions, .record-mark:not(:hover, :focus-within) .record-mark-delete
 .record-empty
 .record-empty-hint
 .record-marks
@@ -191,6 +194,12 @@ td > .cite:first-child::before
 .message-steer
 .message-steer-label
 .message-check-note
+.asked-items-toggle
+  display: inline-flex; align-items: center; margin-left: var(--space-md); padding: 0; border: 0; background: none; color: var(--text-muted); font: inherit; font-size: var(--text-read); font-weight: 400; white-space: nowrap; &:hover
+  &[aria-expanded="true"] svg
+.asked-items
+  margin: var(--space-lg) 0 var(--space-md); padding: 0; display: grid; grid-template-columns: fit-content(42%) 1fr; gap: var(--space-sm) var(--space-lg); font-size: var(--text-base); line-height: 1.5; & li
+  & span + span
 # 05-chat-empty-composer.css
 .empty-state
 .empty-lead
@@ -276,7 +285,6 @@ td > .cite:first-child::before
 .palette-item kbd
 .palette-empty
 .palette-footer
-.palette-first-hint
 .empty-state-compact
 .empty-state-compact .empty-lead
 .library-remove
@@ -492,8 +500,6 @@ td > .cite:first-child::before
 .record-playbook-saved
 .record-playbook-custom
 .record-filter-chips
-.record-batch-actions
-.record-meta-tag
 .record-matrix-wrap
 .record-matrix-table
 .record-matrix-table th, .record-matrix-table td
@@ -502,6 +508,7 @@ td > .cite:first-child::before
 .record-matrix-field
 .record-matrix-short
 .record-matrix-claim
+.record-tools-gap
 # 14-states.css
 .list-row.active, .settings-nav-item.active, .toolbar-btn.active, .message-action-btn.active, .chip.here, .chip.active, .ui-btn--ghost[aria-pressed="true"], .ui-btn--secondary[aria-pressed="true"]
 .list-row:hover:not(.active, [role="option"], :disabled)

@@ -10,6 +10,7 @@ import {
   hasSubstantialAnswerText,
 } from "../../lib/messages-utils";
 import { subscribeWaitingSteer, waitingSteer } from "../../lib/agent-steering";
+import { shownWords } from "../../lib/asked-task";
 import { splitQuote } from "../../lib/quoted-draft";
 import { followAnswer } from "../../lib/follow-answer";
 import type { VerifiedSentence } from "../../lib/answer-sentences";
@@ -233,7 +234,7 @@ export function MessageList({
             {agentBusy &&
               said.map((text, i) => (
                 <p key={i} className="message-steer" role="status">
-                  <span className="message-steer-label">{t("agent.steerSaid")}</span> {splitQuote(text).rest}
+                  <span className="message-steer-label">{t("agent.steerSaid")}</span> {splitQuote(shownWords(text, t)).rest}
                 </p>
               ))}
             {agentBusy && !inFlight && (

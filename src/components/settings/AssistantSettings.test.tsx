@@ -137,8 +137,8 @@ describe("roles", () => {
     expect(screen.queryByText(/^settings\.otherRolesLine/)).toBeNull();
     expect(screen.getByText("settings.visionLocalOnly")).toBeTruthy();
     expect(screen.getByText("settings.quickSameAsAssistant")).toBeTruthy();
-    // Where the capabilities were learnt.
-    expect(screen.getByText(/settings\.source\.catalog/)).toBeTruthy();
+    // What it can do in the reader's words; where that was learnt, for who asks (59.0).
+    expect(screen.getByText(/^settings\.capPages\(\d+\)|settings\.capPages/).title).toMatch(/settings\.source\.catalog/);
   });
 
   it("disables models the scan role cannot use, with the reason, and saves a usable pick", async () => {

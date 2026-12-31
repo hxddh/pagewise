@@ -30,6 +30,7 @@ import type { DocAgent } from "../hooks/useDocAgent";
 import { MessageList } from "./chat/MessageList";
 import { Composer, focusComposerInput } from "./chat/Composer";
 import { ChatNotices } from "./chat/ChatNotices";
+import type { AskedTask } from "../lib/asked-task";
 import { useChatSend, type SendOptions } from "../hooks/useChatSend";
 import { useRecordBridge } from "./chat/useRecordBridge";
 import { ASSISTANT_PANEL_ID } from "../lib/panel-ids";
@@ -302,15 +303,16 @@ export const ChatPanel = memo(function ChatPanel(
   // a steer that found no run open yet becomes a new question, and a click while
   // a send is being prepared is refused and must not restart the relay.
   const runRecordPrompt = useCallback(
-    (text: string, opts?: { checklist?: boolean }) => {
+    (text: string, opts?: { checklist?: boolean; task?: AskedTask }) => {
       if (!opts?.checklist || !doc) {
-        void sendOrQueue(text);
+        void sendOrQueue(text, { task: opts?.task });
         return;
       }
       const path = doc.path;
       const stamp = doc.stamp ?? "";
       const last = messageList.at(-1);
       void sendOrQueue(text, {
+        task: opts.task,
         onDispatch: ({ steered }) => {
           const into = steered && last?.role === "assistant" ? last.id : undefined;
           claimChecklistRun(path, { at: Date.now(), into, prompt: text, after: last?.id });

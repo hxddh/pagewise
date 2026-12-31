@@ -6,12 +6,14 @@ import {
   checklistProgress,
   checklistTask,
   continuePrompt,
+  openTask,
   relayNext,
   setChecklistRelay,
   type ChecklistMessage,
 } from "../lib/checklist-task";
 import { activeFindings } from "../lib/finding-store";
 import { getPageWiseMetadata } from "../lib/message-metadata";
+import { useI18n } from "../i18n";
 import type { SendOptions } from "./useChatSend";
 
 /** A message as the checklist task finds its answers by (47.0): a prompt's text, what was steered in. */
@@ -54,6 +56,7 @@ export function useChecklistRelay({
   messages: readonly UIMessage[];
   send: (prompt: string, opts: SendOptions) => Promise<boolean> | void;
 }): void {
+  const { t } = useI18n();
   const onRunEnded = useEffectEvent(() => {
     if (!path) return;
     const task = checklistTask(path);
@@ -73,6 +76,7 @@ export function useChecklistRelay({
       if (checklistTask(path)?.relay === next) setChecklistRelay(path, undefined);
     };
     const sent = send(prompt, {
+      task: openTask(task, progress, t),
       // Claimed by the relay, not by whoever sends: the part's answer is the first one after the last message.
       onDispatch: () => {
         claimChecklistRun(path, { at: Date.now(), prompt, after });

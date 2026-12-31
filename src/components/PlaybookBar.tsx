@@ -1,15 +1,15 @@
-import { useEffect, useState } from "react";
-import { ClipboardList, FilePenLine, X } from "lucide-react";
+import { useEffect, useState, type ReactNode } from "react";
+import { ClipboardList, X } from "lucide-react";
 import { useI18n } from "../i18n";
 import {
   BUILTIN_PLAYBOOKS,
-  buildDraftFromRecordPrompt,
   buildPlaybookPrompt,
   parseCustomPlaybook,
 } from "../lib/playbooks";
+import { taskOf, type AskedTask } from "../lib/asked-task";
 import { startChecklistTask } from "../lib/checklist-task";
 import type { Playbook } from "../lib/playbooks";
-import { loadChecklists, removeChecklist, saveChecklist, type SavedChecklist } from "../lib/saved-checklists";
+import { checklistName, loadChecklists, removeChecklist, saveChecklist, type SavedChecklist } from "../lib/saved-checklists";
 import { Button } from "./ui/Button";
 import { TextArea } from "./ui/Field";
 
@@ -25,16 +25,17 @@ import { TextArea } from "./ui/Field";
  */
 export function PlaybookBar({
   path,
-  hasEntries,
+  children,
   disabled = false,
   onRunPrompt,
 }: {
   /** The document the checklist runs on: its run becomes a task kept for it (46.0, checklist-task.ts). */
   path: string;
-  hasEntries: boolean;
+  /** The rest of the Record's one toolbar row (59.0). */
+  children?: ReactNode;
   /** A send is being prepared (47.1.0): what would start a run waits, so no task or relay starts for nothing. */
   disabled?: boolean;
-  onRunPrompt: (prompt: string, opts?: { checklist?: boolean }) => void;
+  onRunPrompt: (prompt: string, opts?: { checklist?: boolean; task?: AskedTask }) => void;
 }) {
   const { t, locale } = useI18n();
   const [open, setOpen] = useState(false);
@@ -54,12 +55,12 @@ export function PlaybookBar({
     if (disabled) return;
     setOpen(false);
     startChecklistTask(path, pb, locale);
-    onRunPrompt(buildPlaybookPrompt(pb, locale), { checklist: true });
+    onRunPrompt(buildPlaybookPrompt(pb, locale), { checklist: true, task: taskOf(pb, locale, t) });
   };
 
   const runChecklist = (text: string) => {
     if (disabled) return;
-    const parsed = parseCustomPlaybook(text, undefined, locale);
+    const parsed = parseCustomPlaybook(text, checklistName(text), locale);
     if (!parsed) return;
     setCustom("");
     runPlaybook(parsed);
@@ -79,18 +80,7 @@ export function PlaybookBar({
           <ClipboardList size={13} aria-hidden />
           {t("playbooks.title")}
         </Button>
-        {hasEntries && (
-          <Button
-            variant="ghost"
-            size="sm"
-            className="record-draft-btn"
-            disabled={disabled}
-            onClick={() => onRunPrompt(buildDraftFromRecordPrompt(locale))}
-          >
-            <FilePenLine size={13} aria-hidden />
-            {t("record.draftFromRecord")}
-          </Button>
-        )}
+        {children}
       </div>
 
       {open && (

@@ -48,7 +48,7 @@ describe("the checklist task strip (46.0)", () => {
     expect(screen.getByText(/"ranges":"1–3, 120","count":4,"total":300/)).toBeTruthy();
     fireEvent.click(screen.getByText(/checklistTask.continue/));
     const prompt = onRunPrompt.mock.calls[0]![0] as string;
-    expect(onRunPrompt.mock.calls[0]![1]).toEqual({ checklist: true });
+    expect(onRunPrompt.mock.calls[0]![1]).toEqual({ checklist: true, task: expect.objectContaining({ left: true }) });
     expect(prompt).toContain("Cap");
     expect(prompt).toMatch(/1 of 2 items are already in the record/);
   });

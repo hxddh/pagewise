@@ -172,4 +172,18 @@ describe("a note is saved while it is typed (56.0)", () => {
     expect(store.setMarkNote.mock.calls).toEqual([["/doc.pdf", "m1", "about the first"]]);
     expect(document.querySelector<HTMLTextAreaElement>(".gutter-mark-input")!.value).toBe("second");
   });
+
+  it("is as tall as the note in it, as it is opened and as it is typed (59.0)", () => {
+    const tall = vi.spyOn(HTMLElement.prototype, "scrollHeight", "get").mockImplementation(function (this: HTMLElement) {
+      return 20 * ((this as HTMLTextAreaElement).value ?? "").split("\n").length;
+    });
+    openFreshMark();
+    const input = document.querySelector<HTMLTextAreaElement>(".gutter-mark-input")!;
+    expect(input.style.height).toBe("20px");
+    fireEvent.change(input, { target: { value: "one\ntwo\nthree\nfour\nfive" } });
+    expect(input.style.height).toBe("100px");
+    fireEvent.change(input, { target: { value: "one" } });
+    expect(input.style.height).toBe("20px");
+    tall.mockRestore();
+  });
 });
