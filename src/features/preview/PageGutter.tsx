@@ -187,6 +187,13 @@ function MarkNotePopoverBody({
     latest.current = note;
   });
 
+  // As tall as what is written in it, to the stylesheet's limit (59.0): five lines of a note showed three.
+  useLayoutEffect(() => {
+    const el = textareaRef.current!;
+    el.style.height = "auto";
+    el.style.height = `${el.scrollHeight + el.offsetHeight - el.clientHeight}px`;
+  }, [note]);
+
   /** The note as the store has it, as far as this card knows. */
   const kept = useRef(mark.note);
   const timer = useRef<number | undefined>(undefined);

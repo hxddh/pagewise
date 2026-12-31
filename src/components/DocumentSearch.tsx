@@ -91,6 +91,7 @@ export function DocumentSearch({ doc, page, onJumpToPage, onClearHighlight, onLi
   /** The first match on the page being read or after it; past the last one, the document's first. */
   const nearestHit = useEffectEvent((found: readonly SearchHit[]) => Math.max(0, found.findIndex((h) => h.page >= (page ?? 1))));
   const live = open && !searching && hits.length > 0 ? query.trim() : "";
+  const clearLit = useEffectEvent(() => onClearHighlight?.());
   const lightUp = useEffectEvent((q: string | null) => onLiveQuery?.(q));
   useEffect(() => {
     // One letter is on every line: nothing to see until there are two, or one character of Chinese.
@@ -158,6 +159,8 @@ export function DocumentSearch({ doc, page, onJumpToPage, onClearHighlight, onLi
       setDefinition(defined);
       setRelatedHits(related);
       setMessageMatches(convHits);
+      // Nothing of what is looked for now: the match of the last words is not left lit (59.0).
+      if (!rerun && results.length === 0) clearLit();
       // Background reading changes a page and the search runs again: the
       // reader stays on the hit they were on, and is not moved (v31 R-11).
       const key = runKey;

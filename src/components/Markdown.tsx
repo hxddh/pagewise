@@ -28,6 +28,7 @@ import { copyWithFormulas, hideOpenFormula, openFormulaAt } from "../lib/formula
 import { MATH_CLASS, remarkMath, remarkMathPunctuation } from "../lib/remark-math";
 import { Formula } from "./Formula";
 import { useI18n } from "../i18n";
+import { settleOpenMarkup } from "../lib/open-markup";
 import { hideOpenCitation } from "../lib/citations";
 import { cachedCitationCheck, withClaim } from "../lib/citation-check";
 import { citationLevel } from "../lib/trust-level";
@@ -381,7 +382,7 @@ function MarkdownInner({ children, live = false }: MarkdownProps) {
     if (!live) return { stable: "", tail: revealed };
     const split = splitStreamingMarkdown(revealed);
     // Half a citation marker, or half a formula, is noise until it closes.
-    return { stable: split.stable, tail: hideOpenFormula(hideOpenCitation(split.tail)) };
+    return { stable: split.stable, tail: settleOpenMarkup(hideOpenFormula(hideOpenCitation(split.tail))) };
   }, [revealed, live]);
 
   if (!live) {

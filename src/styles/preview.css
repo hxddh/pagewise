@@ -756,7 +756,8 @@
 
 .gutter-mark-input {
   min-height: 64px;
-  max-height: 160px;
+  max-height: min(320px, 40vh);
+  resize: none;
   margin-top: var(--space-xs);
 }
 
