@@ -64,6 +64,19 @@ describe("what was done, by the results and the stores (59.0)", () => {
     expect(run.notDone()).toBeUndefined();
   });
 
+  it("\"the same\" is what the reader last asked for, while an answer was written too", async () => {
+    const steer = (text: string, id = "s") => ({ type: "steering-message", id, parts: [{ type: "text", text }] });
+    const before = (...steers: object[]) => [user("Highlight clause 5"), message("assistant", ...steers, part("record", { recorded: true }), "Recorded."), user("Do the same for clause 10")];
+    const run = runOf(...before(steer("Don't highlight it; record the conclusion instead"), steer("Export it", "action-check:1")));
+    await run.call("record", { recorded: true });
+    await run.say("Clause 10 is in the record.");
+    expect(run.notes()).toEqual([]);
+    expect(run.notDone()).toBeUndefined();
+    const none = runOf(...before(steer("Don't highlight it")));
+    await none.say("Clause 10 sets the notice period.");
+    expect(none.notes()).toEqual([]);
+  });
+
   it("nothing is asked for where there is nothing to take back", async () => {
     const run = runOf(user("Remove the highlights"));
     await run.say("There were none.");

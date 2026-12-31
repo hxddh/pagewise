@@ -12,10 +12,16 @@ import { getToolName, isToolUIPart } from "./tool-part";
 const textOf = (parts: ReadonlyArray<{ type: string }>) => parts.map((p) => (p.type === "text" ? (p as { text?: string }).text ?? "" : "")).join(" ").trim();
 const resultOf = (part: UIMessage["parts"][number]) => (isToolUIPart(part) && part.state === "output-available" ? { toolName: getToolName(part), output: part.output } : null);
 
+/** What the reader said while an answer was written, which is kept in it; not the app's own notes. */
+const steerOf = (part: UIMessage["parts"][number]) => {
+  const note = part as unknown as { type: string; id?: string; parts?: Array<{ type: string }> };
+  return note.type === "steering-message" && !isAppNote(note.id ?? "") ? [textOf(note.parts ?? [])] : [];
+};
+
 /** What the conversation brings to a run (59.0): a retry goes on from an answer that had read and marked already, and was told it had done neither. */
 export interface RunHistory {
   question: string;
-  /** What the reader asked before it. */
+  /** What the reader said before it, while answers were written too. */
   earlier: string[];
   /** The answer being gone on with, when this is one. */
   resumed: UIMessage["parts"];
@@ -39,7 +45,7 @@ export function runHistory(messages: readonly UIMessage[]): RunHistory {
   }
   return {
     question: at < 0 ? "" : textOf(messages[at]!.parts),
-    earlier: messages.slice(0, Math.max(0, at)).filter((m) => m.role === "user").map((m) => textOf(m.parts)),
+    earlier: messages.slice(0, Math.max(0, at)).flatMap((m) => (m.role === "user" ? [textOf(m.parts)] : m.parts.flatMap(steerOf))),
     resumed: messages.slice(at + 1).flatMap((m) => m.parts),
     doneBefore,
     readBefore: messages.flatMap((m) => [...collectVisitedPages(m.parts), ...((m.metadata as PageWiseMessageMetadata | undefined)?.openingPages ?? [])]),
@@ -64,10 +70,7 @@ export function runActions(path: string | null, { question, earlier, resumed, do
     return asks().pressing.length > 0;
   };
   for (const part of resumed) {
-    if ((part.type as string) === "steering-message") {
-      const note = part as unknown as { id?: string; parts?: Array<{ type: string }> };
-      if (!isAppNote(note.id ?? "")) hear(textOf(note.parts ?? []));
-    }
+    steerOf(part).forEach(hear);
     const action = doneBy(resultOf(part));
     if (action) done.add(action);
   }
