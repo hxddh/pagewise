@@ -428,17 +428,13 @@ export async function clearIndexCache(): Promise<void> {
   });
 }
 
-/** Drop one document's cached index (used when its pages are invalidated). */
+/** Drop one document's cached index. It throws when that fails: text that had to go is still there. */
 export async function forgetIndexedDoc(path: string, identity?: string): Promise<void> {
   pending.delete(path);
   await runtime.withStoreLock(async () => {
-    try {
-      const docs = await readDocs();
-      const next = docs.filter((d) => d.path !== path && (!identity || d.identity !== identity));
-      if (next.length !== docs.length) await writeDocs(next);
-    } catch {
-      // Best-effort.
-    }
+    const docs = await readDocs();
+    const next = docs.filter((d) => d.path !== path && (!identity || d.identity !== identity));
+    if (next.length !== docs.length) await writeDocs(next);
   });
 }
 

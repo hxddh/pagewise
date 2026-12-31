@@ -2,7 +2,7 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { __resetIndexStoreForTests, flushIndexStore, loadIndexedPages, rememberIndexedPage } from "./index-store";
 import { memoryOnly, setMemoryOnly } from "./memory-only";
-import { __resetSectionMapsForTests, saveSectionMap, sectionMapFor } from "./section-map-store";
+import { __resetSectionMapsForTests, forgetStoredMap, MAX_SECTION_MAPS, saveSectionMap, sectionMapFor, storedMaps } from "./section-map-store";
 import { useMemoryStoreBackend } from "./store-testkit";
 import type { MappedSection } from "../document/section-map";
 import { loadChat, saveChat } from "../chat/persist";
@@ -28,10 +28,10 @@ const disk = useMemoryStoreBackend();
 const LOCKED = "/w/locked.pdf";
 const OPEN = "/w/open.pdf";
 const SECRET = "The settlement is 4,200,000 and is not to be told";
-const sections = [{ title: "Terms", level: 1, startPage: 1, endPage: 2, summary: SECRET }] as unknown as MappedSection[];
+const sections: MappedSection[] = [{ title: "Terms", from: 1, to: 2, summary: SECRET }];
 const onDisk = () => [...disk.files.values()].join("\n");
 
-const { remove } = disk;
+const { remove, write } = disk;
 function restart(): void {
   __resetIndexStoreForTests();
   __resetSectionMapsForTests();
@@ -41,6 +41,7 @@ function restart(): void {
 beforeEach(() => {
   disk.reset();
   disk.remove = remove;
+  disk.write = write;
   restart();
   rust.asked = [];
   setMemoryOnly("/w/scan", false);
@@ -92,7 +93,7 @@ describe("an encrypted document", () => {
     await loadDocument(LOCKED).catch(() => {});
     expect((await loadChat(LOCKED, `id ${LOCKED}`)).map((m) => m.id)).toEqual(["m"]);
     expect(secrets().sort()).toEqual(ofTheOther);
-    expect(disk.files.get("index-cache.json")).not.toContain(LOCKED);
+    for (const cache of ["index-cache.json", "section-maps.json"]) expect(disk.files.get(cache)).not.toContain(LOCKED);
   });
 
   it("has it removed once without being opened, and is asked about once", async () => {
@@ -106,6 +107,27 @@ describe("an encrypted document", () => {
     expect(rust.asked).toHaveLength(2);
     // The conversation is whole but for that.
     expect((await loadChat(LOCKED, `id ${LOCKED}`)).map((m) => m.id)).toEqual(["m"]);
+  });
+
+  it.each(["index-cache.json", "section-maps.json", "chats/"])("is tried again at the next start when %s could not be written", async (name) => {
+    await leftBy58();
+    rust.encrypted = { [LOCKED]: true, [OPEN]: false };
+    disk.write = async (n, text) => (n.startsWith(name) ? Promise.reject(new Error("disk full")) : write(n, text));
+    await clearEncrypted();
+    disk.write = write;
+    restart();
+    await clearEncrypted();
+    expect(rust.asked.length).toBeGreaterThan(2);
+    expect(secrets().sort()).toEqual(ofTheOther);
+    for (const cache of ["index-cache.json", "section-maps.json"]) expect(disk.files.get(cache)).not.toContain(LOCKED);
+  });
+
+  it("takes no other document's section map when it has none", async () => {
+    for (let n = 0; n < MAX_SECTION_MAPS; n += 1) await saveSectionMap(`/w/${n}.pdf`, `id ${n}`, "s", sections);
+    await forgetStoredMap(LOCKED, `id ${LOCKED}`);
+    expect(await storedMaps()).toHaveLength(MAX_SECTION_MAPS);
+    await forgetStoredMap("/w/3.pdf", "id 3");
+    expect(await storedMaps()).toHaveLength(MAX_SECTION_MAPS - 1);
   });
 
   it("keeps what is of a file Rust cannot say it of", async () => {

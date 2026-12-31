@@ -121,7 +121,7 @@ export async function loadDocument(
   const encrypted = preflight ? preflight.encrypted === true : kind === "pdf" && isTauriRuntime();
   setMemoryOnly(path, encrypted);
   options?.onPreflight?.({ kind, stamp, identity });
-  if (preflight?.encrypted) await clearStored(path, identity);
+  if (preflight?.encrypted) await clearStored(path, identity).catch(() => {});
 
   report(onProgress, { stage: "opening", message: "load.openingFile", percent: 5 });
   throwIfAborted(signal);
