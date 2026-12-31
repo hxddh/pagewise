@@ -371,3 +371,43 @@ describe("a question about marks and records asks for none (58.0)", () => {
     for (const said of ["文中已标注的数字为 12。", "公司已将数据记录在附录。", "已记录的事件共 5 起。"]) expect(claimedAction(said)).toBeNull();
   });
 });
+
+/** Refusals, however they are put: none is a request, and each calls off what was asked for. */
+const REFUSALS = [
+  "I want no clauses highlighted", "I need nothing recorded", "I want none of the document exported", "I'd like nothing marked",
+  "Have nothing highlighted", "I want it explained, not highlighted", "I don't want it highlighted", "I do not need this recorded",
+  "I'd rather not have it highlighted", "Highlight nothing", "Mark no clauses", "Record none of this", "Please highlight nothing here",
+  "Never highlight anything", "Avoid highlighting", "No highlights please", "No marks", "No recording", "Please avoid marking the text",
+  "Refrain from marking anything", "Don't bother marking it", "You needn't record this", "There is no need to export it",
+  "I never asked you to mark it", "Not to be highlighted", "Export nothing", "Skip the highlighting", "Can you not highlight it",
+  "Could you please not record this", "Please do not mark it", "Get no pages exported", "I'd prefer nothing highlighted",
+  "I want neither clause marked", "什么都不要标", "什么都别标", "一条都别标", "一个也不要标注", "我不希望你标注", "没必要标注", "请勿标注", "标注就不用了", "高亮先不要", "不标注", "先不标注", "先不要记录",
+  "不记录", "暂不导出", "无须标注", "不得标注", "禁止标注", "免得标注", "不希望把条款标出来", "不需要你把条款标出来", "不用你把条款标出来", "我没让你把条款标出来", "没有必要把条款标出来", "没必要把内容都导出", "谁让你把条款标出来的",
+  "不要帮我把条款标出来", "千万不要把条款标出来", "请先不要把条款标出来", "你别把条款标出来", "你不用把条款标出来", "以后不要把条款标出来", "现在不要把条款标出来", "这次不要把条款标出来", "条款不要标出来", "这些条款都不要标出来", "所有条款都不用标出来",
+  "把条款标出来就不必了", "不把条款标出来", "先不把条款标出来", "第3条就别标了", "别再标注了", "停止标注", "不许把条款标出来", "请不要再把内容记录下来", "我不想你把条款标出来", "我不要把条款标出来", "也不要把条款标出来", "但不要把条款标出来",
+  "只解释，不要把条款标出来", "暂时先别把条款标出来", "尽量不要把条款标出来", "最好不要把条款标出来", "最好别把条款标出来", "不要把对买方有很大风险的那些条款都标出来", "别将条款标出来", "不要再标注", "不用逐条标注",
+];
+/** Requests about what is not so, or that follow a no. */
+const NOT_REFUSALS = [
+  "I want the clause highlighted", "I need this recorded", "Have it highlighted", "Get it exported", "Mark clause 5",
+  "Don't explain, just highlight it", "Highlight clauses with no cap", "No, highlight clause 5", "Not that one, mark clause 6",
+  "Highlight the clause that does not apply", "Don't forget to highlight it", "把条款标出来", "不是这条，把第5条标出来", "把没有上限的条款标出来", "把不合理的条款标出来", "不对，把第5条标出来",
+  "没错，把它标出来", "请把不得转让的条款标出来", "标出不得转让的条款", "把甲方不需要付款的地方都标出来", "把未注明日期的条款都标出来", "能不能把条款标出来", "可不可以把条款标出来", "要不把条款标出来", "别忘记把条款标出来", "不妨把条款标出来",
+  "把别的条款也标出来", "把禁止转让的条款都标出来", "合同里禁止转让的条款都标出来", "没有上限的条款都标出来", "你能不能把条款都标出来", "不好意思，把条款标出来", "不用解释，直接把条款标出来", "记录第3条", "导出记录", "把禁止竞争条款标出来",
+  "把不得转让条款标出来", "把禁止行为标出来", "禁止行为都标出来", "把停止侵害条款标出来", "把无需通知条款都标出来", "不得将合同转让的条款都标出来", "别人的条款也标出来", "把竞业禁止条款标出来", "把不应支付的费用标出来", "把不能退款的地方都标出来",
+  "先翻译，再把条款标出来", "翻译一下再标出来", "需要再标一下第5条", "我想要再标一下第5条", "把不标明价格的条款标出来", "把没记录的事项记录下来", "I need those terms highlighted",
+  "Highlight no-compete clauses", "Highlight non-compete terms", "Mark the no-assignment clause", "Record the nothing-owed clause",
+  "I want the no-compete clause highlighted", "I want clauses without a cap highlighted",
+];
+
+describe("a refusal is no request (59.0)", () => {
+  const after = (words: string) => wantedActions("Mark it. Record it. Export it.", [words]).wanted;
+  it.each(REFUSALS)("%s", (words) => {
+    expect(askedActions(words)).toEqual([]);
+    expect(after(words).length).toBeLessThan(3);
+  });
+  it.each(NOT_REFUSALS)("%s", (words) => {
+    expect(askedActions(words)).toHaveLength(1);
+    expect(after(words)).toHaveLength(3);
+  });
+});

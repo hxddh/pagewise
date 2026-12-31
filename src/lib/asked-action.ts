@@ -15,7 +15,7 @@ const ownWords = (text: string) => text.replace(/^(?:>|\d+\. \[).*$/gm, "").repl
 
 /** What may stand before the verb of a request: "could you please also", "in section 3", "if so". */
 const LEAD =
-  /^(?:(?:and|but|then|also|so|now|next|finally|first|please|kindly|just|ok(?:ay)?|hey|hi|if (?:so|any|there (?:is|are) (?:one|any|some))|can|could|would|will|you|i(?:['’]d| would) (?:like|love)|i (?:want|need)|help|me|to|let['’]s|go ahead and|make sure|remember|try|(?:on|in|from|for) (?:pages?|sections?|clauses?|articles?|chapters?|tables?|parts?|p\.?)\s*[\w.–-]+)\b[\s,]*)*/i;
+  /^(?:(?:and|but|then|also|so|now|next|finally|first|please|kindly|just|ok(?:ay)?|hey|hi|if (?:so|any|there (?:is|are) (?:one|any|some))|can|could|would|will|you|i(?:['’]d| would) (?:like|love)|i (?:want|need)|help|me|to|let['’]s|go ahead and|make sure|remember|don['’]?t forget|do not forget|try|(?:on|in|from|for) (?:pages?|sections?|clauses?|articles?|chapters?|tables?|parts?|p\.?)\s*[\w.–-]+)\b[\s,]*)*/i;
 const PLACE = "(?:sections?|clauses?|articles?|pages?|paragraphs?|chapters?|tables?|parts?)";
 const DOING: ReadonlyArray<readonly [AskedAction, RegExp]> = [
   ["export", /^export\s+(?:the|this|that|my|an?|it|all|your|as|to|everything|annotated)\b|^save\s.{0,40}\bas\s+(?:an?\s+)?(?:pdf|file|report)/i],
@@ -26,8 +26,12 @@ const DOING: ReadonlyArray<readonly [AskedAction, RegExp]> = [
 ];
 /** "Have it highlighted", not "have you highlighted it", nor "has it been"; and not "I need the highlighted clause explained". */
 const WANTED_DONE = new RegExp(
-  "^(?:(?:please|can you|could you)\\s+)?(?:i(?:['’]d like| want| need)|have(?!\\s+(?:you|we|i|they)\\b)|get)\\b(?!.*\\bbeen\\b).{1,60}\\b(?<!\\b(?:you|we|i|they|the|an?|this|that|these|those|my|your|all|any|every|each|what(?:['’]s| is)?)\\s+)" +
+  "^(?:(?:please|can you|could you)\\s+)?(?:i(?:['’]d like| want| need)|have(?!\\s+(?:you|we|i|they)\\b)|get)\\b(?!.*\\bbeen\\b).{1,60}\\b(?<!\\b(?:you|we|i|they|the|an?|my|your|all|any|every|each|what(?:['’]s| is)?)\\s+)" +
     "(highlighted|marked|underlined|recorded|exported)(?=\\s*(?:$|[^\\w\\s-])|\\s+(?:in|for|to|as|on|at|with|and|or|too|also|please|now|first|again|instead|so|before)\\b)", "i");
+/** A clause that says not to: "I want no clauses highlighted", "highlight nothing", "I'd rather not have it marked". */
+const REFUSED = new RegExp(
+  "^(?:i(?:['’]d)?\\s+)?(?:(?:would\\s+)?(?:rather|prefer)\\s+)?(?:never|not|need(?:n['’]?t| not)|avoid|refrain|skip|no(?!-)|nothing|none|neither)\\b" +
+    "|^(?:have|get|keep|highlight|mark|underline|flag|record|export|note\\s+down)\\s+(?:nothing|none|no(?!-)|neither)\\b", "i");
 const UNDOING = /^(?:undo|remove|clear|delete|erase|un-?mark|un-?highlight|drop|get rid of|withdraw|retract|take\s+(?:back|off|away)|take\s.*\b(?:back|off|away))\b/i;
 const OF_MARKS = /\b(?:un-?)?(?:mark(?:s|ed)?|highlight(?:s|ed|ing)?|underlin\w*)\b|标(?!的?[额物]|的是|准|书|题)|高亮|划线/i;
 const OF_RECORD = /\b(?:record(?:ed|s)?|entry|entries|findings?|noted?)\b|记录|条目|记的|记下/i;
@@ -54,15 +58,19 @@ const POLITE_ZH = /(?:请|帮我|给我|替我|麻烦你?)(?:也|都|全部|直�
 const UNDO_ZH = "(?:撤[销回掉]|取消|去掉|去除|清除|清掉|清空|删除|删掉|移除|擦掉|抹掉|不要了)";
 const AGAIN_ZH = /照(?:着)?(?:这样|此|这么|上面|做|办)|同样(?:处理|操作|做|来)|也(?:是)?(?:这样|这么|一样)(?:做|处理|来|$)|(?:一样|同上)$|再(?:做|来)一[次遍]/;
 const ASKS_BACK = /[？?]$|[吗呢]$|在?哪里|什么$/;
-const NOT_ZH = "(?:不要|不用|不必|不需要|不想|无需|别|勿)";
-/** "不要把条款标出来", not "不需要付款的条款都标出来", nor "别忘了把条款标出来". */
-const REFUSED_ZH = new RegExp(`^(?:暂时|千万|这次)?${NOT_ZH}(?:再|也|都|全部?|给我|帮我|替我)*(?:[把将对]|标[出注记]|高亮|[划圈画]|记|导出|存|录)`);
+const NOT_ZH = "(?:不(?:要|用|必|需要|想|希望|许|准|得|该|应)|无[需须]|没(?:有)?必要|没[让叫要]|谁[让叫]|(?<![要分特区级类个])别(?![忘的人])|[请切]勿|禁止|停止|暂不|免得|(?<!要)不(?=再?(?:[把将]|标[出注记]|高亮|记录|导出)))(?!忘)";
+/** A clause that says not to: the refusal stands before 把 or the verb itself, or ends it. Not "把不需要付款的条款标出来", nor "把禁止行为标出来". */
+const REFUSED_ZH = new RegExp(
+  `^[^把将]*?(?:${NOT_ZH}[^把将的]*把|(?:不要|不用|不必|[请切]勿|无需|(?<![要分特区级类个])别)(?!忘)[^把将的]*将)` +
+    `|${NOT_ZH}(?:再|也|都|全部?|一并|逐[一条]|给我|帮我|替我|你|您|去|继续|重复|被|现在|先)*(?:标|高亮|[划圈画]|记|导出|存|录)[^的]*$` +
+    "|(?:标[^的]*|高亮|记录|下来|导出)(?:就|先|都|也)*(?:(?:不用|不必|免|算)了?|(?<=先)不要)吧?$",
+);
 /** Whose duty a document states: what follows is told, not asked for. */
 const DUTY = /应当?|须|必须|负责|有权|不得|\b(?:shall|must|should|(?:has|have|is|are)\s+(?:required\s+)?to|will)\b/i;
 
 function inChinese(clause: string, joined: boolean): AskedAction[] {
   const [bare, back] = [clause.replace(LEAD_ZH, ""), ASKS_BACK.test(clause)];
-  if (REFUSED_ZH.test(bare)) return [];
+  if (REFUSED_ZH.test(clause)) return [];
   const lead = clause.slice(0, clause.length - bare.length);
   const polite = /请|帮|给我|替我|麻烦|能|可以|可否/.test(lead) || /^[把将对]/.test(bare);
   if (back && !polite && !POLITE_ZH.test(clause)) return [];
@@ -81,6 +89,7 @@ function inChinese(clause: string, joined: boolean): AskedAction[] {
 
 function inEnglish(clause: string): AskedAction[] {
   const bare = clause.replace(LEAD, "");
+  if (REFUSED.test(bare)) return [];
   if (UNDOING.test(bare)) return /^un-?(?:mark|high)/i.test(bare) || OF_MARKS.test(bare) ? ["unmark"] : OF_RECORD.test(bare) ? ["withdraw"] : [];
   const passive = WANTED_DONE.exec(clause)?.[1];
   if (passive) return [/^r/i.test(passive) ? "record" : /^e/i.test(passive) ? "export" : "mark"];
@@ -89,7 +98,7 @@ function inEnglish(clause: string): AskedAction[] {
 
 /** A part of a sentence at its "and"s, where what follows one can be a request. */
 function joinedIn(part: string, chinese: boolean, asks: boolean): string[] {
-  if (chinese) return part.split(/(?<!合)并且?|(?<!不)再/);
+  if (chinese) return part.split(/(?<!合)并且?|(?<!不|别|勿|不[要用必想]|不需要)再/);
   if (asks || !COMMAND.test(part.trim().replace(LEAD, ""))) return [part];
   // "Explain how they mark and record the calls": there only "and mark them" is one.
   return part.split(/\b(?:how|why)\b/i.test(part) ? /\band\b(?=\s+\w+\s+(?:it|them|those|these|each)\b)/i : /\b(?:and|but)\b/i);
@@ -112,7 +121,7 @@ export function askedActions(words: string, earlier: readonly string[] = []): As
       const bare = clause.replace(chinese ? LEAD_ZH : LEAD, "");
       if (found.length > 0) for (const action of found) out.add(action);
       else if (LAST_DONE.test(bare)) for (const action of before().flatMap((a) => INVERSE[a] ?? [])) out.add(action);
-      else if (!asks && !ASKS_BACK.test(clause) && (AGAIN.test(bare) || (AGAIN_ZH.test(clause) && !new RegExp(`${NOT_ZH}(?!忘)`).test(clause)))) for (const action of before()) out.add(action);
+      else if (!asks && !ASKS_BACK.test(clause) && (AGAIN.test(bare) || (AGAIN_ZH.test(clause) && !new RegExp(NOT_ZH).test(clause)))) for (const action of before()) out.add(action);
     }
   }
   return [...out];
@@ -132,7 +141,8 @@ const NAMED: ReadonlyArray<readonly [AskedAction, RegExp]> = [
 function calledOff(words: string): AskedAction[] {
   const own = ownWords(words);
   if (ALL_OFF.test(own)) return ["mark", "record", "export", "unmark", "withdraw"];
-  return (own.match(NOT_TO) ?? []).flatMap((said) => {
+  const refused = own.split(/[，,。；;：:—!?！？\n]|\.(?=\s|$)|\b(?:but|and|then)\b/i).map((s) => s.trim()).filter((s) => REFUSED_ZH.test(s) || REFUSED.test(s.replace(LEAD, "")));
+  return [...(own.match(NOT_TO) ?? []), ...refused].flatMap((said) => {
     if (/\b(?:undo|remove|clear|delete|take|withdraw)/i.test(said) || new RegExp(UNDO_ZH).test(said)) return OF_MARKS.test(said) ? ["unmark"] : OF_RECORD.test(said) ? ["withdraw"] : [];
     return NAMED.filter(([, verb]) => verb.test(said)).map(([action]) => action);
   });
