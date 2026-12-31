@@ -32,24 +32,29 @@ export function taskOf(playbook: Playbook, locale: string, t: TranslateFn, items
   };
 }
 
-const LOCALES = ["zh-CN", "en"] as const;
+/** What the app's own instructions begin and end with. Put together once: every question of a long conversation is held to them. */
+let wording: { locale: string; memo: string; first: string; last: string }[] | undefined;
+const wordings = () =>
+  (wording ??= ["zh-CN", "en"].map((locale) => {
+    const lines = buildPlaybookPrompt(BUILTIN_PLAYBOOKS[0]!, locale).split("\n");
+    return { locale, memo: buildDraftFromRecordPrompt(locale), first: lines[0]!, last: lines.at(-1)! };
+  }));
 
 /** The task whose instructions `text` is, or null for words of the reader's own. */
 export function taskInText(text: string, t: TranslateFn): AskedTask | null {
-  for (const locale of LOCALES) {
-    const memo = buildDraftFromRecordPrompt(locale);
+  for (const { locale, memo, first, last: lastLine } of wordings()) {
     if (text.startsWith(memo)) return withSaid({ title: t("record.draftFromRecord"), items: [] }, text.slice(memo.length));
-    const lines = buildPlaybookPrompt(BUILTIN_PLAYBOOKS[0]!, locale).split("\n");
-    const from = text.indexOf(lines[0]!);
-    const last = text.indexOf(lines.at(-1)!, from);
+    const from = text.indexOf(first);
+    if (from < 0) continue;
+    const last = text.indexOf(lastLine, from);
     const goesOn = /^(?:继续核查清单：|Continuing the checklist: ).*\n\n$/.test(text.slice(0, from));
-    if (from < 0 || last < 0 || (from > 0 && !goesOn)) continue;
+    if (last < 0 || (from > 0 && !goesOn)) continue;
     const items = [...text.slice(from, last).matchAll(/^\d+\. \[[^\]]*\] (.+?)(?:：|: )(.*)$/gm)].map((m) => ({ key: m[1]!, label: m[2]! }));
     if (items.length === 0) continue;
     const known = BUILTIN_PLAYBOOKS.find((pb) => items.every((i) => pb.items.some((item) => localizedItem(item, locale).key === i.key)));
     const task: AskedTask = { title: t(known?.titleKey ?? "playbooks.customTitle"), items, ...(goesOn ? { left: true } : {}) };
     // A continuation ends on one more line of the app's own.
-    const after = text.slice(last + lines.at(-1)!.length);
+    const after = text.slice(last + lastLine.length);
     return withSaid(task, goesOn ? after.replace(/^\n[^\n]*/, "") : after);
   }
   return null;
