@@ -319,9 +319,9 @@ function PreviewPaneInner({
 
   // Two pages side by side leave no room for the cards: each page's marks are
   // dots in its own outer margin then, as they are beside an open panel (48.0).
-  // So they are beside an answer standing in the margin (58.0).
-  const [marginTaken, setMarginTaken] = useState(false);
-  const noteColumn = marginColumn && !marginTaken && viewer.zoom !== "two-page";
+  // So they are while an answer is up (59.0).
+  const [asking, setAsking] = useState(false);
+  const noteColumn = marginColumn && !asking && viewer.zoom !== "two-page";
 
   const jumpWithHistory = useCallback(
     (target: number) => {
@@ -1213,6 +1213,7 @@ function PreviewPaneInner({
           onPinchZoom={viewer.handlePinchZoom}
           scrollTarget={scrollTarget}
           marginColumn={noteColumn}
+          asking={asking}
           containerRef={bindScroller}
           renderOverlays={renderOverlays}
           renderGutter={renderGutter}
@@ -1244,7 +1245,7 @@ function PreviewPaneInner({
           onJump={jumpWithHistory}
           onOpenAiSettings={onOpenAiSettings}
           onRevealMessage={onRevealMessage}
-          onTakesMargin={setMarginTaken}
+          onAnswer={setAsking}
         />
       )}
     </>

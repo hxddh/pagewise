@@ -103,7 +103,7 @@ async function frame() {
 }
 
 /** The scroller as the app wires it: it reports the page, and is told it back. */
-function Controlled({ totalPages, marginColumn, zoom = "fit-width" }: { totalPages: number; marginColumn?: boolean; zoom?: ZoomMode }) {
+function Controlled({ totalPages, marginColumn, asking, zoom = "fit-width", onScaleResolved }: { totalPages: number; marginColumn?: boolean; asking?: boolean; zoom?: ZoomMode; onScaleResolved?: (scale: number) => void }) {
   const [page, setPage] = useState(1);
   return (
     <PageScroller
@@ -113,6 +113,8 @@ function Controlled({ totalPages, marginColumn, zoom = "fit-width" }: { totalPag
       zoom={zoom}
       quality="crisp"
       marginColumn={marginColumn}
+      asking={asking}
+      onScaleResolved={onScaleResolved}
     />
   );
 }
@@ -380,6 +382,77 @@ describe("scale changes (20.0)", () => {
     await frame();
     await frame();
     expect(seen()).toEqual(before);
+  });
+});
+
+describe("makes room for an answer beside it (59.0)", () => {
+  const open = async (width: number, scroll: number, zoom: ZoomMode = "fit-width") => {
+    Object.defineProperty(HTMLDivElement.prototype, "clientWidth", { configurable: true, get: () => width });
+    const view = render(<Controlled totalPages={40} zoom={zoom} />);
+    const scroller = view.container.querySelector(".pdf-scroller")! as HTMLDivElement;
+    await waitFor(() => expect(mountedPages(view.container).length).toBeGreaterThan(0));
+    scrollTo(scroller, scroll);
+    await frame();
+    const page = () => view.container.querySelector<HTMLElement>(`.pdf-page-slot[data-page="${mountedPages(view.container)[1]}"]`)!;
+    const set = async (asking: boolean) => {
+      view.rerender(<Controlled totalPages={40} zoom={zoom} asking={asking} />);
+      await frame();
+    };
+    /** How far down its page the line 30% down the view is. */
+    const line = () => (scroller.scrollTop + 0.3 * VIEWPORT_H - parseFloat(page().style.top)) / parseFloat(page().style.height);
+    return { ...view, scroller, page, set, line };
+  };
+
+  it("once, with the line being read where it was, and puts all of it back", async () => {
+    const { scroller, page, set, line } = await open(1200, 5_000);
+    expect(page().style.width).toBe("920px");
+    const read = line();
+    await set(true);
+    expect(page().style.width).toBe("808px");
+    expect(Math.abs(line() - read) * parseFloat(page().style.height)).toBeLessThanOrEqual(1);
+    await set(false);
+    expect(page().style.width).toBe("920px");
+    expect(scroller.scrollTop).toBe(5_000);
+  });
+
+  it("puts the top of the document back too, where the line cannot be held", async () => {
+    const { scroller, set } = await open(1200, 0);
+    await set(true);
+    await set(false);
+    expect(scroller.scrollTop).toBe(0);
+  });
+
+  it("goes on from where the reader has gone since", async () => {
+    const { scroller, set, line } = await open(1200, 5_000);
+    await set(true);
+    scrollTo(scroller, scroller.scrollTop + 60);
+    await frame();
+    const read = line();
+    await set(false);
+    expect(scroller.scrollTop).toBeGreaterThan(5_040);
+    expect(line()).toBeCloseTo(read, 2);
+  });
+
+  it("takes no more than 15% of the page, and nothing from a zoom of the reader's own", async () => {
+    const small = await open(1100, 5_000);
+    await small.set(true);
+    expect(small.page().style.width).toBe("920px");
+    expect(small.scroller.scrollTop).toBe(5_000);
+    cleanup();
+    const own = await open(1200, 5_000, 1.5);
+    await own.set(true);
+    expect(own.page().style.width).toBe("918px");
+    expect(own.scroller.scrollTop).toBe(5_000);
+  });
+
+  it("leaves a landscape sheet of the file at its size", async () => {
+    widthFor = (page) => (page === 3 ? 792 : 612);
+    heightFor = (page) => (page === 3 ? 612 : 792);
+    const { container, set } = await open(1200, 1_300);
+    const widths = () => [2, 3].map((n) => container.querySelector<HTMLElement>(`.pdf-page-slot[data-page="${n}"]`)!.style.width);
+    const [, sheet] = widths();
+    await set(true);
+    expect(widths()).toEqual(["808px", sheet]);
   });
 });
 

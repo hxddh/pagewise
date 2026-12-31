@@ -788,10 +788,14 @@
     pointer-events: auto;
   }
 
+  /* In once the page has cleared the place. */
+  & .margin-reply-card {
+    animation: gutter-in var(--transition) both;
+    animation-delay: 160ms;
+  }
+
   & .margin-reply-actions {
-    justify-content: flex-start;
-    padding: 0 0 var(--space-md);
-    margin-left: -6px; /* the first button's words under the answer's */
+    padding: 0 0 var(--space-md) var(--space-xs);
   }
 }
 
@@ -924,6 +928,7 @@
   background:
     linear-gradient(var(--bg-elevated), var(--bg-elevated)) 0 100% / 100% 1px no-repeat local,
     linear-gradient(var(--border), var(--border)) 0 100% / 100% 1px no-repeat;
+  mask-image: linear-gradient(transparent, #000 var(--scrolled, 0px));
   overflow-y: auto;
 }
 
@@ -935,13 +940,29 @@
   max-height: none;
   padding: 0 var(--space-xs) 28px;
   background: none;
-  mask-image: linear-gradient(#000 calc(100% - 28px), transparent);
+  mask-image: linear-gradient(transparent, #000 var(--scrolled, 0px) calc(100% - 28px), transparent);
+}
+
+.margin-reply-text[data-scrolled] {
+  --scrolled: 28px;
+}
+
+/* What asks for the reader's eyes leads the row; what is done with the answer keeps the right edge, whatever a
+   check or a Keep adds to it (59.0). */
+.margin-concerns {
+  margin-right: auto;
+  padding: 2px 0;
+  border: 0;
+  background: none;
+  color: var(--text-muted);
+  font: inherit;
+  font-size: var(--text-sm);
 }
 
 .margin-reply-actions {
   display: flex;
   flex-wrap: wrap;
-  padding: var(--space-xs) var(--space-md);
+  padding: var(--space-xs) var(--space-md) var(--space-xs) 20px;
   align-items: center;
   justify-content: flex-end;
   gap: var(--space-xs);

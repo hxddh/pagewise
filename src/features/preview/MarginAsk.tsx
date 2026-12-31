@@ -1,4 +1,4 @@
-import { MarginNotes } from "../../components/AnswerNotes";
+import { AnswerConcerns, MarginNotes, useAnswerSentences } from "../../components/AnswerNotes";
 import type { PageWiseMessageMetadata } from "../../lib/message-metadata";
 import { observeSettled } from "../../lib/pane-slide";
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
@@ -7,7 +7,7 @@ import { ArrowUp, MessageCircle, X } from "lucide-react";
 import { keepAnswer, keepPagesFor } from "../../lib/keep-answer";
 import { keptFromMessage, subscribeFindings } from "../../lib/finding-store";
 import { useI18n } from "../../i18n";
-import { besidePage, type BesidePage } from "./beside-page";
+import { besidePage, pagesInView, type BesidePage } from "./beside-page";
 import { isImeComposing } from "../../lib/ime";
 import { Markdown, PageRefContext } from "../../components/Markdown";
 import { Button } from "../../components/ui/Button";
@@ -54,14 +54,14 @@ interface MarginAskProps {
   onJump: (page: number) => void;
   onOpenAiSettings?: () => void;
   onRevealMessage?: (messageId: string) => void;
-  /** The answer has taken the margin beside the page, and its notes give way to dots. */
-  onTakesMargin?: (takes: boolean) => void;
+  /** An answer is up (59.0): the page makes room for it, and the margin's notes give way to dots. */
+  onAnswer?: (up: boolean) => void;
 }
 
 /** The last request for the keys that was met: the box comes back with the panel closed, and must not open for an old one. */
 let focused = 0;
 
-export function MarginAsk({ ask, path, totalPages, onJump, onOpenAiSettings, onRevealMessage, onTakesMargin }: MarginAskProps) {
+export function MarginAsk({ ask, path, totalPages, onJump, onOpenAiSettings, onRevealMessage, onAnswer }: MarginAskProps) {
   const { t } = useI18n();
   const inputRef = useRef<HTMLTextAreaElement | null>(null);
   const keepingRef = useRef(false);
@@ -89,6 +89,8 @@ export function MarginAsk({ ask, path, totalPages, onJump, onOpenAiSettings, onR
     const onAsk = (text: string) => { onDraftChange(text); requestAnimationFrame(() => inputRef.current?.focus()); };
     return { path, totalPages, onReveal: onRevealCitation, onSearch: requestOpenDocSearch, onAsk };
   }, [path, totalPages, onRevealCitation, onDraftChange]);
+
+  const sentences = useAnswerSentences(citationEnv, reply && !ask.busy ? reply.text : "");
 
   // One line, growing to three as the question does (P5).
   useEffect(() => {
@@ -118,20 +120,30 @@ export function MarginAsk({ ask, path, totalPages, onJump, onOpenAiSettings, onR
     if (!scroller || !column) return;
     const measure = () => {
       // Read now, not when React asks: a sliding pane has its final width only here.
-      const now = besidePage(scroller.clientWidth, parseFloat(column.style.minWidth) || 0);
+      const now = besidePage(scroller.clientWidth, pagesInView(scroller, column));
       setRoom((was) => (JSON.stringify(now) === JSON.stringify(was) ? was : now));
     };
     measure();
     if (typeof ResizeObserver === "undefined") return;
     const stops = [scroller, column].map((node) => observeSettled(node, measure)); // the column's height is the zoom's
-    return () => stops.forEach((stop) => stop());
+    // Other pages, once the reader has stopped at them.
+    let settled: number | undefined;
+    const onScroll = () => {
+      window.clearTimeout(settled);
+      settled = window.setTimeout(measure, 200);
+    };
+    scroller.addEventListener("scroll", onScroll, { passive: true });
+    return () => {
+      stops.forEach((stop) => stop());
+      window.clearTimeout(settled);
+      scroller.removeEventListener("scroll", onScroll);
+    };
   }, [path]);
   const beside = card ? room.beside : null;
-  const takesMargin = !!beside && !beside.notes;
-  useEffect(() => {
-    onTakesMargin?.(takesMargin);
-    return () => onTakesMargin?.(false);
-  }, [takesMargin, onTakesMargin]);
+  useLayoutEffect(() => {
+    onAnswer?.(card);
+    return () => onAnswer?.(false);
+  }, [card, onAnswer]);
 
   // The page moves over for the answer, and otherwise gives way under it (45.0): the
   // stack's reach into the canvas becomes room after the last page.
@@ -197,14 +209,14 @@ export function MarginAsk({ ask, path, totalPages, onJump, onOpenAiSettings, onR
         <div className={`margin-reply-card${beside ? "" : " float"}`} role="status" aria-live={ask.busy ? "off" : "polite"}>
           {/* The panel's own renderer and contexts: lists, tables and checked
               citation chips survive, bounded and scrolled (v31.1). */}
-          <div className="margin-reply-text">
+          <div className="margin-reply-text" onScroll={(e) => e.currentTarget.toggleAttribute("data-scrolled", e.currentTarget.scrollTop > 1)}>
             {(failed || question) && <h2 className="margin-ask-question">{failed || question}</h2>}
             {status}
             {reply && (
               <PageRefContext.Provider value={onJump}>
                 <CitationContext.Provider value={citationEnv}>
                   <Markdown live={reply.live}>{reply.text}</Markdown>
-                  {!ask.busy && <MarginNotes text={reply.text} parts={reply.parts} metadata={reply.metadata} onRetry={ask.onRetry} />}
+                  {!ask.busy && <MarginNotes sentences={sentences} parts={reply.parts} metadata={reply.metadata} onRetry={ask.onRetry} />}
                 </CitationContext.Provider>
               </PageRefContext.Provider>
             )}
@@ -215,6 +227,7 @@ export function MarginAsk({ ask, path, totalPages, onJump, onOpenAiSettings, onR
             )}
           </div>
           {(!ask.busy || onDismiss) && <div className="margin-reply-actions">
+            <AnswerConcerns sentences={sentences} />
             {failed && (
               <Button variant="secondary" size="sm" disabled={ask.busy} onClick={ask.onRetry}>
                 {t("agent.retry")}

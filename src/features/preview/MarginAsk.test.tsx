@@ -329,3 +329,38 @@ it("says under the answer what did not happen, and that it broke off, with Retry
   view.rerender(<MarginAsk ask={{ ...EMPTY, busy: true, reply }} path="/doc.pdf" totalPages={9} onJump={vi.fn()} />);
   expect(view.container.querySelector(".margin-notes")).toBeNull();
 });
+
+describe("the row under the answer (59.0)", () => {
+  const text = 'It rose 〔p2 "it rose"〕.\n\nIt fell by 9 〔p3 "it fell"〕.\n\nThird 〔p4 "third"〕.';
+
+  it("counts what asks for the reader's eyes, and goes to the first of it", () => {
+    const into = vi.fn();
+    Element.prototype.scrollIntoView = function (this: Element) { into(this); };
+    check.status = "mismatch";
+    const { view } = mount(vi.fn(), vi.fn(), { reply: { messageId: "a1", text } });
+    const tally = view.container.querySelector<HTMLButtonElement>(".margin-reply-actions .margin-concerns")!;
+    expect(tally.textContent).toBe("cite.tallyLevel.check");
+    fireEvent.click(tally);
+    const first = view.container.querySelector(".cite")!;
+    expect(into).toHaveBeenCalledWith(first);
+    expect(document.activeElement).toBe(first);
+  });
+
+  it("says nothing of an answer whose every quote was found, or of one still written", () => {
+    expect(mount().view.container.querySelector(".margin-concerns")).toBeNull();
+    cleanup();
+    check.status = "mismatch";
+    expect(mount(vi.fn(), vi.fn(), { busy: true, reply: { messageId: "a1", text, live: true } }).view.container.querySelector(".margin-concerns")).toBeNull();
+  });
+
+  it("tells the page while an answer is up, and once it is not", () => {
+    const onAnswer = vi.fn();
+    const at = (ask: MarginAskState) => <MarginAsk ask={ask} path="/doc.pdf" totalPages={9} onJump={vi.fn()} onAnswer={onAnswer} />;
+    const view = render(at(EMPTY));
+    expect(onAnswer).toHaveBeenLastCalledWith(false);
+    view.rerender(at({ ...EMPTY, reply: { messageId: "a1", text } }));
+    expect(onAnswer).toHaveBeenLastCalledWith(true);
+    view.unmount();
+    expect(onAnswer).toHaveBeenLastCalledWith(false);
+  });
+});
