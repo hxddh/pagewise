@@ -146,6 +146,15 @@ export function installTauriMock({ pdfB64, pdfUrl, pdfLength, doc, apiKey, setti
   const files = new Map(
     Object.entries(seedFiles ?? {}).map(([name, value]) => [name, typeof value === "string" ? value : JSON.stringify(value)]),
   );
+  // What Rust takes: `rules` of src-tauri/store-rules.json, written out as this function goes into the page as text.
+  // store-rules.test.mjs holds it to that table's cases.
+  const storeRules = {
+    read: "^((finding-bodies|chats)/[0-9a-fA-F-]{8,64}\\.json|(?!\\.)[A-Za-z0-9._-]{1,64}\\.json|(marks|findings|pagewise-v3-chats)\\.json\\.damaged)$",
+    write: "^(?!.*\\.bak(\\.|$))((finding-bodies|chats)/[0-9a-fA-F-]{8,64}\\.json|(?!\\.)[A-Za-z0-9._-]{1,64}\\.json)$",
+    remove: "^(finding-bodies|chats)/[0-9a-fA-F-]{8,64}\\.json$",
+    setAside: "^(preferences|models|drafts)\\.json$",
+    list: "^(finding-bodies|chats)$",
+  };
   // What local OCR wrote, per document fingerprint (14.0). Exposed so a
   // harness can read back what would have reached the disk.
   const ocrCache = new Map();
@@ -323,6 +332,7 @@ export function installTauriMock({ pdfB64, pdfUrl, pdfLength, doc, apiKey, setti
       if (cmd === "open_sample_document") return window.__HARNESS_OPEN_PATH__ ?? "/tmp/sample.pdf";
       if (cmd === "pick_save_path" || cmd === "plugin:dialog|save") return window.__HARNESS_SAVE_PATH__ ?? null;
       if (cmd === "path_granted") return true;
+      if (cmd === "record_file_cmd") return "there";
       if (cmd === "check_recent_paths") return (args?.paths ?? []).map(() => "granted");
       if (cmd === "take_pending_open_error") return null;
       // What an evidence export would write into the PDF (14.1), kept for the
@@ -338,6 +348,11 @@ export function installTauriMock({ pdfB64, pdfUrl, pdfLength, doc, apiKey, setti
       // The app's own store files (20.0): one JSON object per file, read and
       // written whole, plus the side directory of kept answer bodies. The
       // harness seeds `settings` as the payload the app reads back.
+      const takes = (rule, name) => {
+        if (!new RegExp(storeRules[rule]).test(name ?? "")) throw "Invalid store file name";
+      };
+      const names = { store_read_cmd: ["read", args?.name], store_write_cmd: ["write", args?.name], store_list_cmd: ["list", args?.dir], store_set_aside_cmd: ["setAside", args?.name] }[cmd];
+      if (names) takes(...names);
       if (cmd === "store_read_cmd") {
         if (args?.name === "settings.json") return JSON.stringify(Object.fromEntries(store));
         return files.get(args?.name) ?? null;
@@ -361,10 +376,16 @@ export function installTauriMock({ pdfB64, pdfUrl, pdfLength, doc, apiKey, setti
       }
       if (cmd === "store_list_cmd") {
         const dir = `${args?.dir}/`;
-        return [...files.keys()].filter((k) => k.startsWith(dir)).map((k) => k.slice(dir.length));
+        return [...files.keys()].filter((k) => k.startsWith(dir));
       }
       if (cmd === "store_delete_cmd") {
+        for (const n of args?.names ?? []) takes("remove", n);
         for (const n of args?.names ?? []) files.delete(n);
+        return null;
+      }
+      if (cmd === "store_set_aside_cmd") {
+        files.set(`${args.name}.damaged`, files.get(args.name));
+        files.delete(args.name);
         return null;
       }
       // [value, exists] — see the note at the top of this file.
