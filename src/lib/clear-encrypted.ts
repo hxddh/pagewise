@@ -4,7 +4,7 @@
  * is idle after the update, for a document nobody opens again would keep it. Only Rust can say which are encrypted,
  * from the files as they are now: what was read from one that is gone, or changed since, stays until it is opened.
  */
-import { chatsWithPages, clearChatPages } from "../chat/persist";
+import { storedChats, clearChatPages } from "../chat/persist";
 import { forgetIndexedDoc, indexedDocs } from "./index-store";
 import { invokeCmd } from "./invoke-cmd";
 import { readerContextStore } from "./reader-context-store";
@@ -21,7 +21,7 @@ export async function clearStored(path: string, identity?: string): Promise<void
 export async function clearEncrypted(): Promise<void> {
   try {
     if (await (await readerContextStore.store()).get(CLEARED_KEY)) return;
-    const held = [...(await indexedDocs()), ...(await storedMaps()), ...(await chatsWithPages())];
+    const held = [...(await indexedDocs()), ...(await storedMaps()), ...(await storedChats())];
     const files = [...new Map(held.map(({ path, identity }) => [`${identity} ${path}`, { path, identity }])).values()];
     const encrypted = files.length > 0 ? await invokeCmd<(boolean | null)[]>("encrypted_files_cmd", { files }) : [];
     for (const [i, { path, identity }] of files.entries()) {

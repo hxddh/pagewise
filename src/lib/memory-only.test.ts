@@ -122,6 +122,25 @@ describe("an encrypted document", () => {
     for (const cache of ["index-cache.json", "section-maps.json"]) expect(disk.files.get(cache)).not.toContain(LOCKED);
   });
 
+  it.each(["opened", "left closed"])("has the backups of a conversation removed that no longer has the page itself: %s", async (how) => {
+    await leftBy58();
+    // Asked again since: only the backups have what was read.
+    for (const name of [...disk.files.keys()]) if (/^chats\/[^.]+\.json$/.test(name)) disk.files.set(name, JSON.stringify([{ id: "m", role: "assistant", parts: [{ type: "text", text: "It is on page 1." }] }]));
+    rust.encrypted = { [LOCKED]: true, [OPEN]: false };
+    if (how === "opened") {
+      setMemoryOnly(LOCKED, true);
+      await loadChat(LOCKED, `id ${LOCKED}`);
+    } else await clearEncrypted();
+    expect(secrets().filter((name) => name.startsWith("chats/"))).toEqual(["chats/id.bak.json"]);
+    // Once: it keeps its file, and its backups, from then on.
+    const names = () => [...disk.files.keys()].filter((name) => name.startsWith("chats/")).sort();
+    const before = names();
+    setMemoryOnly(LOCKED, true);
+    restart();
+    expect((await loadChat(LOCKED, `id ${LOCKED}`)).map((m) => m.id)).toEqual(["m"]);
+    expect(names()).toEqual(before);
+  });
+
   it("removes the conversation's old file at the next start when it could not be, wherever the document is by then", async () => {
     await leftBy58();
     rust.encrypted = { [LOCKED]: true, [OPEN]: false };
