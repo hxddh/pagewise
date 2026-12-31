@@ -21,6 +21,7 @@ mod ocr_native;
 mod open_path;
 #[cfg(target_os = "macos")]
 mod quit;
+mod record_files;
 mod secrets;
 mod store_io;
 mod system_proxy;
@@ -366,7 +367,9 @@ fn preflight_document(path: &Path) -> Result<PreflightDocument, String> {
     // text in memory only.
     let (identity, encrypted) = doc_check::content_identity_and_encryption(&mut file, len)
         .map_err(|e| format!("Read failed: {e}"))?;
-    let encrypted = encrypted && kind == doc_check::DocumentKind::Pdf;
+    // One that asked for a password is, however its bytes say so.
+    let encrypted = (encrypted && kind == doc_check::DocumentKind::Pdf)
+        || doc_check::identity_is_encrypted(&identity);
     doc_check::record_encryption(path, &stamp, Some(&identity), encrypted);
 
     Ok(PreflightDocument {
@@ -1779,6 +1782,7 @@ pub fn run() {
             grants::path_granted,
             grants::check_recent_paths,
             grants::open_sample_document,
+            record_files::record_file_cmd,
             cancel_file_read_cmd,
             file_watch::watch_document_cmd,
             preflight_document_cmd,
@@ -1811,6 +1815,7 @@ pub fn run() {
             store_io::store_list_cmd,
             store_io::store_delete_cmd,
             store_io::store_restore_cmd,
+            store_io::store_set_aside_cmd,
             secrets::set_api_key,
             secrets::has_api_key,
             model_proxy::model_endpoint_approve,

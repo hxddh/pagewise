@@ -278,6 +278,14 @@ pub(crate) fn is_backup_name(name: &str) -> bool {
     stem.split('.').skip(1).any(|part| part == "bak")
 }
 
+/// Only side files: the root store files themselves are replaced by a write, never removed.
+fn is_removable(name: &str) -> bool {
+    [BODIES_DIR, CHATS_DIR]
+        .iter()
+        .any(|d| name.starts_with(&format!("{d}/")))
+        && store_file_name(name).is_some()
+}
+
 /// Generation 0 is `<stem>.bak.json`, the newest; generation n is `<stem>.bak.<n>.json`.
 fn backup_path(path: &Path, generation: usize) -> PathBuf {
     let stem = path
@@ -494,7 +502,7 @@ pub(crate) fn restore_last_good(path: &Path, generations: usize) -> std::io::Res
             .create_new(true)
             .open(&target)?;
         file.write_all(&damaged)?;
-        file.sync_all()?;
+        crate::fs_atomic::sync_file(&file)?;
     }
     write_atomic(path, text.as_bytes())?;
     Ok(true)
@@ -515,6 +523,48 @@ pub async fn store_restore_cmd(app: AppHandle, name: String) -> Result<bool, Str
         };
         restore_last_good(&path, generations)
             .map_err(|e| format!("Failed to restore {}: {e}", path.display()))
+    })
+    .await
+    .map_err(|e| format!("Task join failed: {e}"))?
+}
+
+/// The stores begun again when damaged: choices the reader can make again, and unfinished words. Every other
+/// one is left as it is, for its backup or for the reader.
+const BEGUN_AGAIN: [&str; 3] = ["preferences.json", "models.json", "drafts.json"];
+
+/// Move a damaged file of these out of the way, to a name of its own beside it (59.0). It used to be deleted,
+/// which `store_delete_cmd` refuses outside the side directories: no setting could be changed again, ever.
+/// A file that reads is not moved: the front end is behind, and has to read it.
+fn set_aside(path: &Path) -> std::io::Result<()> {
+    let bytes = match std::fs::read(path) {
+        Ok(bytes) => bytes,
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(()),
+        Err(e) => return Err(e),
+    };
+    if serde_json::from_slice::<serde_json::Value>(&bytes).is_ok_and(|v| v.is_object()) {
+        return Err(std::io::Error::other("the file is not damaged"));
+    }
+    let target = free_damaged_path(path).ok_or_else(|| {
+        std::io::Error::other(format!(
+            "{MAX_DAMAGED_COPIES} damaged copies are already kept"
+        ))
+    })?;
+    rename_with_retry(path, &target)
+}
+
+#[tauri::command]
+pub async fn store_set_aside_cmd(app: AppHandle, name: String) -> Result<(), String> {
+    if !BEGUN_AGAIN.contains(&name.as_str()) {
+        return Err("Invalid store file name".to_string());
+    }
+    let path = store_path(&app, &name)?;
+    tauri::async_runtime::spawn_blocking(move || {
+        let file_lock = lock_for_store_path(&path);
+        let _guard = match file_lock.lock() {
+            Ok(g) => g,
+            Err(p) => p.into_inner(),
+        };
+        set_aside(&path).map_err(|e| format!("Failed to set {} aside: {e}", path.display()))
     })
     .await
     .map_err(|e| format!("Task join failed: {e}"))?
@@ -561,15 +611,10 @@ pub async fn store_list_cmd(app: AppHandle, dir: String) -> Result<Vec<String>, 
 /// Delete named files from a side directory. Missing ones are not an error.
 #[tauri::command]
 pub async fn store_delete_cmd(app: AppHandle, names: Vec<String>) -> Result<(), String> {
-    // Only side directories: the root store files themselves are replaced by a
-    // write, never removed.
     let paths = names
         .iter()
         .map(|name| {
-            let in_side = [BODIES_DIR, CHATS_DIR]
-                .iter()
-                .any(|d| name.starts_with(&format!("{d}/")));
-            if !in_side {
+            if !is_removable(name) {
                 return Err("Invalid store file name".to_string());
             }
             store_path(&app, name)
@@ -616,6 +661,58 @@ mod tests {
         }
         assert!(other.exists(), "another conversation's copy is not touched");
         let _ = std::fs::remove_dir_all(dir.parent().unwrap());
+    }
+
+    /// The table the tests' disk and the UI harness's answer by too, so that none of the three is kinder.
+    #[test]
+    fn names_are_taken_as_the_shared_table_says() {
+        let table: serde_json::Value =
+            serde_json::from_str(include_str!("../store-rules.json")).unwrap();
+        let cases = table["cases"].as_array().unwrap();
+        assert!(cases.len() > 20);
+        for case in cases {
+            let name = case["name"].as_str().unwrap();
+            let may = |what: &str| case["may"].as_array().unwrap().iter().any(|v| v == what);
+            let readable = store_file_name(name).is_some() || restored_store(name).is_some();
+            assert_eq!(readable, may("read"), "read {name}");
+            let writable = !is_backup_name(name) && store_file_name(name).is_some();
+            assert_eq!(writable, may("write"), "write {name}");
+            assert_eq!(is_removable(name), may("remove"), "remove {name}");
+            assert_eq!(
+                BEGUN_AGAIN.contains(&name),
+                may("setAside"),
+                "set aside {name}"
+            );
+        }
+        for (dir, may) in table["dirs"].as_object().unwrap() {
+            assert_eq!(is_allowed_side_dir(dir), may == true, "{dir}");
+        }
+    }
+
+    #[test]
+    fn a_damaged_file_is_moved_aside_with_its_bytes_and_a_whole_one_is_not() {
+        let dir = std::env::temp_dir().join(format!("pw-aside-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let path = dir.join("preferences.json");
+        assert!(
+            set_aside(&path).is_ok(),
+            "nothing there is nothing in the way"
+        );
+        let damaged: [&[u8]; 4] = [b"{ \"app", b"", b"[]", &[b'{', 0xff]];
+        for (n, bytes) in damaged.iter().enumerate() {
+            std::fs::write(&path, bytes).unwrap();
+            set_aside(&path).unwrap();
+            assert!(!path.exists());
+            // Each beside the ones before it.
+            for (copy, was) in damaged_paths(&path).iter().zip(&damaged[..=n]) {
+                assert_eq!(std::fs::read(copy).unwrap(), *was);
+            }
+        }
+        std::fs::write(&path, "{\"app\":{}}").unwrap();
+        assert!(set_aside(&path).is_err());
+        assert_eq!(std::fs::read_to_string(&path).unwrap(), "{\"app\":{}}");
+        let _ = std::fs::remove_dir_all(&dir);
     }
 
     #[test]

@@ -210,6 +210,7 @@ fn list_path(app: &AppHandle) -> Option<PathBuf> {
 /// Remember a granted document for the next session. Best-effort: a failed
 /// write costs the reader one re-pick, never the document they have open.
 fn persist(app: &AppHandle, canon: &Path) {
+    crate::record_files::note(app, &[canon.to_path_buf()]);
     let state = app.state::<AllowedPaths>();
     let Ok(mut list) = state.persisted.lock() else {
         return;
@@ -340,6 +341,7 @@ fn restore_now(app: &AppHandle) -> bool {
 
     let handle = app.clone();
     tauri::async_runtime::spawn_blocking(move || {
+        crate::record_files::note(&handle, &stored);
         let mut invalid: Vec<PathBuf> = Vec::new();
         for path in stored {
             let Ok(canon) = std::fs::canonicalize(&path) else {
