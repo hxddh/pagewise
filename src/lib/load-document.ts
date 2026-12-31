@@ -31,6 +31,8 @@ import { mergePageTextsOnReload } from "./page-text-merge";
 import { scheduleIndex } from "../document/index-queue";
 import { readViewerText } from "./viewer-text";
 import { restoreOcr } from "./ocr/ocr-service";
+import { clearStored } from "./clear-encrypted";
+import { setMemoryOnly } from "./memory-only";
 
 export interface LoadDocumentOptions {
   /** When true, build the document without touching docCache or the index queue. */
@@ -38,7 +40,7 @@ export interface LoadDocumentOptions {
   /** True when reloading the currently open document in place (preserves session state on encrypted prompt). */
   isReload?: boolean;
   /** Initial target page so Page 1 / resume page dimensions are pre-seeded on Render 1 (29.0). */
-  initialPage?: number;
+  initialPage?: number | ((identity: string) => Promise<number>);
   /** Fired right after preflight resolves `(kind, stamp, identity)` so store reads can run in parallel (29.0). */
   onPreflight?: (meta: { kind: "pdf" | "image"; stamp: string; identity: string }) => void;
   /** Fired if pdf.js finishes Page 1 geometry before full Rust extraction completes on large PDFs (29.0). */
@@ -114,7 +116,12 @@ export async function loadDocument(
     kind = await documentKind(path);
     [stamp, identity] = await Promise.all([fileStamp(path), fileIdentity(path)]);
   }
+  // A PDF that Rust could not say it of is taken for encrypted, as Rust does: it decides what may be written to disk.
+  // What is on the disk already goes only when Rust says so.
+  const encrypted = preflight ? preflight.encrypted === true : kind === "pdf" && isTauriRuntime();
+  setMemoryOnly(path, encrypted);
   options?.onPreflight?.({ kind, stamp, identity });
+  if (preflight?.encrypted) await clearStored(path, identity);
 
   report(onProgress, { stage: "opening", message: "load.openingFile", percent: 5 });
   throwIfAborted(signal);
@@ -123,7 +130,7 @@ export async function loadDocument(
   const storedPagesPromise = Promise.all([
     stamp ? loadIndexedPages(path, stamp, identity) : Promise.resolve([]),
     // An encrypted PDF's OCR stays in memory for the session (43).
-    restoreOcr(path, identity, stamp, preflight?.encrypted === true),
+    restoreOcr(path, identity, stamp, encrypted),
   ]);
   // A section map built in an earlier session (38.0): read into memory for the outline and the assistant.
   void loadSectionMap(path, identity, stamp);
@@ -142,7 +149,6 @@ export async function loadDocument(
     try {
       report(onProgress, { stage: "extracting", message: "load.extracting", percent: 20 });
 
-      const targetPage = Math.max(1, options?.initialPage ?? 1);
       let extractionDone = false;
       let shell: LoadedDocument | null = null;
       const modelPromise: Promise<DocumentModel> = openDocument(path, signal)
@@ -159,6 +165,8 @@ export async function loadDocument(
 
       // Kick off pdf.js visual fast-track concurrently with Rust `openDocument`!
       const fastPdfPromise = (async () => {
+        const at = options?.initialPage ?? 1;
+        const targetPage = Math.max(1, typeof at === "number" ? at : await at(identity));
         const firstSize = await getInitialPageSize(path, targetPage);
         const page1Size =
           firstSize && firstSize.page !== 1 ? await getInitialPageSize(path, 1) : firstSize;

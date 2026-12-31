@@ -136,7 +136,7 @@ export async function restoreChecklistTask(path: string, identity?: string): Pro
     const task =
       kept.find((t) => t.path === path) ??
       (identity ? kept.find((t) => t.identity === identity) : undefined);
-    if (!task || tasks.has(path) || (task.path !== path && (await stillThere(task.path)))) return;
+    if (!task || tasks.has(path) || (task.path !== path && (await stillThere(task.path, undefined, path)))) return;
     tasks.set(path, { ...task, path, restored: true });
     changed();
     // Under its new name from now on: left under the old one, it came back after it was ended.

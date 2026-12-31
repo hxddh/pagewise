@@ -21,6 +21,7 @@ mod ocr_native;
 mod open_path;
 #[cfg(target_os = "macos")]
 mod quit;
+mod record_files;
 mod secrets;
 mod store_io;
 mod system_proxy;
@@ -1779,6 +1780,8 @@ pub fn run() {
             grants::path_granted,
             grants::check_recent_paths,
             grants::open_sample_document,
+            record_files::record_file_cmd,
+            record_files::encrypted_files_cmd,
             cancel_file_read_cmd,
             file_watch::watch_document_cmd,
             preflight_document_cmd,
@@ -1811,6 +1814,7 @@ pub fn run() {
             store_io::store_list_cmd,
             store_io::store_delete_cmd,
             store_io::store_restore_cmd,
+            store_io::store_set_aside_cmd,
             secrets::set_api_key,
             secrets::has_api_key,
             model_proxy::model_endpoint_approve,

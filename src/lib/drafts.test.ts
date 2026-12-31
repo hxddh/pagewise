@@ -123,6 +123,19 @@ describe("unsent words", () => {
     expect(vi.getTimerCount()).toBe(0);
   });
 
+  it("typed under the old name while the file opens under its new one go there too (59.0)", async () => {
+    await D.loadDrafts(A, "id");
+    D.setDraft(A, "ask", "before");
+    there.paths.delete(A);
+    await D.loadDrafts(B, "id");
+    await D.flushDrafts();
+    D.setDraft(A, "ask", "after");
+    D.leaveDrafts(A);
+    expect(D.draftOf(B, "ask")).toBe("before\nafter");
+    await D.flushDrafts();
+    expect(stored()).toEqual([{ path: B, identity: "id", text: { ask: "before\nafter" } }]);
+  });
+
   it("start a new file when theirs is damaged", async () => {
     disk.seed("drafts.json", "{ half");
     await D.loadDrafts(A);
