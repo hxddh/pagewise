@@ -176,6 +176,15 @@ export function pagesOutOfRange(
   } outside this document (pages 1–${total})`;
 }
 
+const plain = (words: string) => words.normalize("NFKC").toLowerCase().replace(/\s+/g, " ").trim();
+
+/** The one page that has these very words; null for words too few to tell, on no page or on several. */
+export function pageHolding(path: string, words: string): number | null {
+  const mine = plain(words);
+  const having = mine.length < 12 ? [] : docCache.getPages(path).filter((x) => plain(x.text).includes(mine));
+  return having.length === 1 ? having[0]!.page : null;
+}
+
 export function requireLoadedDoc(path: string): LoadedDocument {
   const doc = docCache.get(path);
   if (!doc) {

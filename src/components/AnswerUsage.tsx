@@ -9,7 +9,7 @@ const CUT: Partial<Record<string, string>> = {
   error: "agent.cutOff",
   "content-filter": "agent.filtered",
 };
-const NOT_DONE = { mark: "agent.notMarked", record: "agent.notRecorded", export: "agent.notExported" };
+const NOT_DONE = { mark: "agent.notMarked", record: "agent.notRecorded", export: "agent.notExported", unmark: "agent.notUnmarked", withdraw: "agent.notWithdrawn" };
 /** A failed run's own message has Retry, and more of the same length would be cut again. */
 const RETRIED_ELSEWHERE = new Set(["length", "error"]);
 
@@ -47,8 +47,10 @@ export function AnswerUsage({
   if (metadata.reasoningTokens) parts.push(t("agent.usageReasoning", { tokens: n(metadata.reasoningTokens) }));
   const cut = CUT[metadata.finishReason ?? ""];
   const ignored = metadata.unsupported ?? [];
+  // One alone before 59.0.
+  const notDone = [metadata.notDone ?? []].flat();
   const line = only !== "notes" && Boolean(model || parts.length > 0);
-  const notes = only !== "line" && (cut !== undefined || metadata.notDone !== undefined || ignored.length > 0);
+  const notes = only !== "line" && (cut !== undefined || notDone.length > 0 || metadata.coverage !== undefined || ignored.length > 0);
   if (!line && !notes) return null;
   return (
     <span className="message-usage">
@@ -69,7 +71,8 @@ export function AnswerUsage({
           {t("agent.retry")}
         </Button>
       )}
-      {notes && metadata.notDone && <span className="message-usage-note">{t(NOT_DONE[metadata.notDone])}</span>}
+      {notes && metadata.coverage && <span className="message-usage-note">{t("agent.readSome", { read: metadata.coverage.read, total: metadata.coverage.of })}</span>}
+      {notes && notDone.map((action) => <span key={action} className="message-usage-note">{t(NOT_DONE[action])}</span>)}
       {notes && ignored.map((line) => {
         // Stored as "feature — what the provider said".
         const [feature, ...said] = line.split(" — ");

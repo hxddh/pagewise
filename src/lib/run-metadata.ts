@@ -64,9 +64,15 @@ export function noteRunWarnings(lines: readonly string[]): void {
 }
 
 /** What the reader asked this run to do and no call of it has done (58.0). */
-let runNotDone: AskedAction | null = null;
-export function noteNotDone(action: AskedAction | null): void {
-  runNotDone = action;
+let runNotDone: readonly AskedAction[] = [];
+export function noteNotDone(actions: readonly AskedAction[]): void {
+  runNotDone = actions;
+}
+
+/** How much of the document was read for a question about all of it, when that was not all (59.0). */
+let runCoverage: PageWiseMessageMetadata["coverage"] | null = null;
+export function noteCoverage(coverage: typeof runCoverage): void {
+  runCoverage = coverage;
 }
 
 /** The passage nearest to what this run's answer says the document does not have (58.0). */
@@ -249,7 +255,8 @@ export function createUsageMetadataTracker(model: string): {
           ...(own.unsupported?.length ? { unsupported: own.unsupported } : {}),
           ...(warnings.size + runNotes.length > 0 ? { warnings: [...runNotes, ...warnings] } : {}),
           ...(runClosest ? { closest: runClosest } : {}),
-          ...(runNotDone ? { notDone: runNotDone } : {}),
+          ...(runNotDone.length > 0 ? { notDone: [...runNotDone] } : {}),
+          ...(runCoverage ? { coverage: runCoverage } : {}),
           ...(runOpeningPages.length > 0 ? { openingPages: [...runOpeningPages] } : {}),
         };
       }

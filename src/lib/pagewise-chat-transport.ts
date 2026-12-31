@@ -6,15 +6,16 @@ const CORRECTION_STEPS = 3;
 import type { Agent, ChatTransport, UIMessageChunk } from "ai";
 import { prepareHistoryForModel } from "./history-window";
 import { applyCitationMoves } from "./answer-markdown";
-import { ACTION_CHECK_ID, askedAction, claimedAction, doneBy, notDoneMessage, wantedActions, type AskedAction } from "./asked-action";
+import { notDoneMessage } from "./asked-action";
 import { hasNotInDocumentMark } from "./citations";
-import { noteCitationMoves, takeCitationMoves } from "./citation-fixes";
+import { ACTION_CHECK_ID, noteCitationMoves, takeCitationMoves } from "./citation-fixes";
 import { setAgentRunAbortSignal, clearAgentRunAbortSignal, isTimeoutReason, noteRunTimedOut, consumeRunTimedOut } from "./agent-abort";
 import { answerOfStep } from "./stray-thinking";
 import { consumePendingAgentContext } from "./agent-view-context";
 import { buildRuntimeContext } from "./agent-runtime-context";
 import type { PageWiseMessageMetadata, PageWiseUIMessage } from "./message-metadata";
-import { createUsageMetadataTracker, noteClosestPassage, noteNotDone, openingPages } from "./run-metadata";
+import { asksForWhole, NO_HISTORY, runActions, runHistory, type RunHistory } from "./run-actions";
+import { createUsageMetadataTracker, noteClosestPassage, noteCoverage, noteNotDone, openingPages } from "./run-metadata";
 
 export interface PagewiseChatTransportOptions<
   CALL_OPTIONS,
@@ -144,7 +145,7 @@ export class PagewiseChatTransport<
         // this before it decides whether the run goes on.
         onStepEnd: chainStepEnd(
           tracker.onStepEnd,
-          checkCitationsOnce(steering, runtimeContext.activeDocPath, abortSignal, questionOf(validatedMessages)),
+          checkCitationsOnce(steering, runtimeContext.activeDocPath, abortSignal, runHistory(validatedMessages)),
         ),
         // A deadline and the Stop button both abort the run; only the reason
         // tells them apart. See `noteRunTimedOut` (also wired in `createDocAgent`
@@ -224,40 +225,33 @@ export function checkCitationsOnce(
   steering: { queue: (message: string, options?: { id?: string }) => unknown },
   path: string | null,
   abortSignal?: AbortSignal,
-  question = "",
+  history: string | RunHistory = "",
 ): (step: { text?: string; content?: ReadonlyArray<unknown>; toolCalls?: ReadonlyArray<unknown>; toolResults?: ReadonlyArray<unknown> }) => Promise<void> {
   takeCitationMoves(); // none of an earlier run's
   let citationsRepaired = false;
   let missingNudged = false;
   let lastChecked: string | undefined;
-  const read = new Set<number>();
+  const asked = typeof history === "string" ? { ...NO_HISTORY, question: history } : history;
+  const { question } = asked;
+  const actions = runActions(path, asked);
+  const { read } = actions;
+  const whole = asksForWhole(question);
   const searched: string[] = [];
-  const done = new Set<AskedAction>();
   let actionNudged = false;
   /** How much of what the reader said since has been counted. */
   let heardOf = 0;
   /** An answer that cites a page found something to mark or record, whatever else it says is not there. */
   let citedPage = false;
-  noteNotDone(null);
+  noteNotDone([]);
   noteClosestPassage(null);
+  noteCoverage(null);
   return async (step) => {
     for (const result of step.toolResults ?? []) for (const page of pagesOf(result)) read.add(page);
-    // "Mark the warranty too": what was marked before it was asked for is not that.
     const heard = heardSteers();
-    for (const words of heard.slice(heardOf)) {
-      const again = askedAction(words);
-      if (!again) continue;
-      done.delete(again);
-      actionNudged = false;
-    }
+    for (const words of heard.slice(heardOf)) if (actions.hear(words)) actionNudged = false;
     heardOf = heard.length;
-    for (const result of step.toolResults ?? []) {
-      const action = doneBy(result);
-      if (action) done.add(action);
-    }
-    const { wanted: asks, pressing } = wantedActions(question, heard);
-    const asked = [pressing, ...asks].find((action) => action && !done.has(action)) ?? asks.at(-1) ?? null;
-    noteNotDone(asked && !done.has(asked) ? asked : null);
+    for (const result of step.toolResults ?? []) actions.did(result);
+    noteNotDone(actions.missing("").asked);
     for (const call of step.toolCalls ?? []) searched.push(...queriesOf(call));
     const written = answerOfStep(step);
     if (!path || abortSignal?.aborted || (step.toolCalls?.length ?? 0) > 0 || !written.trim()) return;
@@ -279,6 +273,12 @@ export function checkCitationsOnce(
     } = await import("./run-citation-check");
     if (abortSignal?.aborted) return;
     const totalPages = docCache.get(path)?.totalPages ?? 0;
+    if (whole) {
+      const seen = new Set([...openingPages(), ...asked.readBefore, ...read]);
+      // A blank page has nothing to read.
+      const blank = docCache.getPages(path).filter((p) => p.source && !p.text.trim() && !seen.has(p.page)).length;
+      noteCoverage(seen.size + blank < totalPages ? { read: seen.size, of: totalPages } : null);
+    }
     let answer = written;
     // A whole page copied out, and citations in the wrong brackets, are put right here too (50.0).
     if (/[[【（(]\s*(?:p|第)/i.test(answer) || answer.length >= 400) {
@@ -318,22 +318,24 @@ export function checkCitationsOnce(
     }
     // Asked for and not done (58.0): once told so, the model gets another go; after that the reader is. What it only says
     // it did, the reader is told: nobody asked for it, so it is not to be done now.
-    const wanted = asked ?? (question ? claimedAction(written) : null);
-    if (wanted && !done.has(wanted)) {
+    if (question) {
       const { saysNotInDocument } = await import("./run-citation-check");
-      const nothingThere = !citedPage && !claimedAction(written) && (hasNotInDocumentMark(answer) || saysNotInDocument(answer));
-      noteNotDone(nothingThere ? null : wanted);
-      if (wanted === pressing && !nothingThere && !actionNudged && waitingSteer().length === 0) {
+      const missing = actions.missing(answer);
+      const nothingThere = !citedPage && missing.claimed.length === 0 && (hasNotInDocumentMark(answer) || saysNotInDocument(answer));
+      const left = (list: typeof missing.asked) => list.filter((a) => !nothingThere || (a !== "mark" && a !== "record"));
+      noteNotDone([...left(missing.asked), ...missing.claimed]);
+      const pressing = left(missing.pressing);
+      if (pressing.length > 0 && !actionNudged && waitingSteer().length === 0) {
         actionNudged = true;
         grantCorrectionSteps(CORRECTION_STEPS);
-        const note = notDoneMessage(wanted);
+        const note = notDoneMessage(pressing);
         noteRunNote(note);
         void steering.queue(note, { id: `${ACTION_CHECK_ID}:${Date.now()}` });
         return;
       }
-    } else if (wanted) noteNotDone(null);
+    }
     // What was asked for is a mark or an entry: words about it need no quotes of their own.
-    if (actionNudged || (wanted && done.has(wanted))) return;
+    if (actionNudged || actions.any()) return;
     if (!missingNudged && !citationsRepaired && question) {
       const { stopsShort, unreadPagesFor, unreadPagesMessage } = await import("./unread-pages");
       const seen = new Set([...openingPages(), ...read]);
@@ -381,10 +383,4 @@ function queriesOf(call: unknown): string[] {
   const { toolName, input } = (call ?? {}) as { toolName?: string; input?: { query?: unknown; queries?: unknown } };
   if (toolName !== "search") return [];
   return [input?.query, ...(Array.isArray(input?.queries) ? input.queries : [])].filter((q): q is string => typeof q === "string");
-}
-
-/** The reader's last words, as typed. */
-function questionOf(messages: readonly PageWiseUIMessage[]): string {
-  const last = [...messages].reverse().find((m) => m.role === "user");
-  return (last?.parts ?? []).map((p) => (p.type === "text" ? p.text : "")).join(" ").trim();
 }

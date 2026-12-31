@@ -5,7 +5,8 @@
  * verification engine. Depends on `citations.ts` (the marker grammar) alone.
  */
 import { citationRe, extractCitations, hasNotInDocumentMark, isAbbreviationStop, parseCitation } from "./citations";
-import { ACTION_CHECK_ID } from "./asked-action";
+/** On the note that something asked for was not done (58.0): neither the reader's words nor a check of the answer's quotes. */
+export const ACTION_CHECK_ID = "action-check";
 export const CITATION_CHECK_ID = "citation-check";
 export const CITATION_MISSING_ID = `${CITATION_CHECK_ID}:missing`;
 
