@@ -9,7 +9,7 @@
  * that hold this to numbers are `eval/claims/`.
  */
 import { annualised, dateWorksOut, ownExample } from "./dates";
-import { changeMisworked, statedAsDerived, workable } from "./derive";
+import { changeMisworked, paidFor, statedAsDerived, workable } from "./derive";
 import { CURRENCY_DIMS, HEDGE_RE, LOSS_RE, currenciesNamed, type Dimension } from "./lexicon";
 import { movementOf, profitOrLoss, statementAround } from "./movement";
 import { prepareText, quantities, type Quantity } from "./read";
@@ -237,7 +237,7 @@ export function judgeFigures(claim: string, context: string): FigureVerdict {
   const ctx = [...read, ...bannerFigures(full, read)];
   const claimQs = quantities(withFullFiscalYears(claim));
   for (const q of missing) {
-    const open = dateWorksOut(q, text, claimQs, read, prepareText(full)) === "open" || ownExample(q, claimQs, text, read, prepareText(full)) === "open" || annualised(q, claimQs, text, read, prepareText(full)) === "open" || (!ctx.some((c) => statedIn(q, [c])) && ((!hasRival(q, ctx) && !changeMisworked(q, text, read, prepareText(full))) || prefixed(q, ctx, full) || workable(q, text, ctx, prepareText(full)) || (calculates(text, full) && !sameDigits(q, ctx))));
+    const open = ownExample(q, claimQs, text, read, prepareText(full)) === "open" || annualised(q, claimQs, text, read, prepareText(full)) === "open" || (!ctx.some((c) => statedIn(q, [c])) && ((!hasRival(q, ctx) && !changeMisworked(q, text, read, prepareText(full))) || prefixed(q, ctx, full) || paidFor(q, claimQs, read, prepareText(full)) || workable(q, text, ctx, prepareText(full)) || (calculates(text, full) && !sameDigits(q, ctx))));
     (open ? verdict.unsettled : verdict.contradicted).push(q);
   }
   return verdict;
@@ -253,6 +253,8 @@ export function unstatedQuantities(rawClaim: string, rawContext: string): Quanti
   const ctx = [...read, ...bannerFigures(context, read)];
   const claimQs = quantities(claim);
   return claimQs.filter((q) => {
+    // 第二人民医院, 第二次: no amount, and wrong only beside another of the same.
+    if (q.nth && !ctx.some((c) => c.nth === q.nth)) return false;
     // 一次, 一种: an article, not a figure.
     if (q.text === "一" && q.dimension === null) return false;
     // 三项费用, 两款车型: counting what the passage lists.
@@ -274,7 +276,7 @@ export function unstatedQuantities(rawClaim: string, rawContext: string): Quanti
         !statedAsLoss(q, claim, own) &&
         !roundsTo(q, claimText, own) &&
         !statedAsDerived(q, claimText, own, contextText) &&
-        dateWorksOut(q, claimText, claimQs, read, contextText) !== "stated" &&
+        !dateWorksOut(q, claimText, claimQs, read, contextText) &&
         annualised(q, claimQs, claimText, read, contextText) !== "stated" &&
         ownExample(q, claimQs, claimText, read, contextText) !== "stated"
       );

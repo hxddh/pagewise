@@ -6,8 +6,23 @@
  * test seed a *corrupt* file and assert that nothing overwrites it, and count
  * the bytes a flush writes. The real Rust side is covered by its own tests.
  */
+import rules from "../../src-tauri/store-rules.json";
 import type { StoreBackend } from "./atomic-store";
 import { __setStoreBackendForTests } from "./atomic-store";
+
+/** Refuse what Rust refuses: a disk kinder than the real one hid that no damaged settings file was ever replaced (59.0). */
+function check(rule: keyof typeof rules.rules, name: string): void {
+  if (!new RegExp(rules.rules[rule]).test(name)) throw new Error("Invalid store file name");
+}
+
+const whole = (text: string, list: boolean) => {
+  try {
+    const value: unknown = JSON.parse(text);
+    return Boolean(value) && typeof value === "object" && Array.isArray(value) === list;
+  } catch {
+    return false;
+  }
+};
 
 export interface MemoryStoreBackend extends StoreBackend {
   /** The raw text of every file, as the disk would hold it. */
@@ -42,9 +57,11 @@ export function createMemoryStoreBackend(): MemoryStoreBackend {
     writes,
     bytesWritten: () => writes.reduce((total, w) => total + w.bytes, 0),
     async read(name: string) {
+      check("read", name);
       return files.get(name) ?? null;
     },
     async write(name: string, contents: string) {
+      check("write", name);
       if (failure || failures > 0) {
         if (failures > 0) failures -= 1;
         throw failure ?? nextFailure ?? new Error("disk full");
@@ -53,10 +70,23 @@ export function createMemoryStoreBackend(): MemoryStoreBackend {
       writes.push({ name, bytes: contents.length });
     },
     async list(dir: string) {
+      check("list", dir);
       return [...files.keys()].filter((name) => name.startsWith(`${dir}/`)).sort();
     },
     async remove(names: string[]) {
+      for (const name of names) check("remove", name);
       for (const name of names) files.delete(name);
+    },
+    async setAside(name: string) {
+      check("setAside", name);
+      const text = files.get(name);
+      if (text === undefined) return;
+      if (whole(text, name.startsWith("chats/"))) throw new Error("the file is not damaged");
+      let n = 0;
+      const copy = () => `${name}.damaged${n > 0 ? `.${n}` : ""}`;
+      while (files.has(copy())) n += 1;
+      files.set(copy(), text);
+      files.delete(name);
     },
     seed(name: string, value: unknown) {
       files.set(name, typeof value === "string" ? value : `${JSON.stringify(value, null, 2)}\n`);
@@ -161,3 +191,23 @@ export function storeFile(
   };
 }
 
+
+/** The reader's own files, and what Rust says of one (`record_file_cmd`, held to the shared table by store-rules.test.mjs). */
+export function createDocumentFiles(ignoresCase = false) {
+  const files = new Map<string, string>();
+  const nameOf = (path: string) => (ignoresCase ? [...files.keys()].find((p) => p.toLowerCase() === path.toLowerCase()) : files.has(path) ? path : undefined);
+  return {
+    put: (path: string, identity: string) => void files.set(nameOf(path) ?? path, identity),
+    rename(from: string, to: string) {
+      const identity = files.get(nameOf(from)!)!;
+      files.delete(nameOf(from)!);
+      files.set(to, identity);
+    },
+    says({ path, openedAs, identity }: { path: string; openedAs?: string; identity?: string }): string {
+      const at = nameOf(path);
+      if (at === undefined) return "gone";
+      if (openedAs !== undefined && openedAs !== path && nameOf(openedAs) === at) return "renamed";
+      return identity !== undefined && files.get(at) !== identity ? "other" : "there";
+    },
+  };
+}

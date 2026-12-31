@@ -27,7 +27,7 @@ import { readableAnnotations } from "./pdf-annotations";
 import { docCache } from "./doc-cache";
 import { FINDING_RGB, MARK_RGB } from "./evidence-colors";
 import { __resetMarkStoreForTests, addMark, flushMarks, getMarks, loadMarks, removeMark, redoMarkChange, undoMarkChange } from "./mark-store";
-import { __resetFindingStoreForTests, addFinding, loadFindings } from "./finding-store";
+import { __resetFindingStoreForTests, addFinding, loadFindings, setFindingClaim } from "./finding-store";
 import { quotedPart } from "./quote-rect";
 import { useMemoryStoreBackend } from "./store-testkit";
 import type { QuoteRect } from "./types";
@@ -169,6 +169,18 @@ describe("an exported PDF with evidence, opened again (v32)", () => {
     docCache.set({ ...docCache.get(PATH)!, evidence: readableAnnotations([...RAW, written], 3, { includePageWise: true }).filter((a) => a.pagewise) });
     expect(await restoreEvidence(PATH)).toBe(2);
     expect(getMarks(PATH).map((m) => m.note)).toEqual(["check the courier clause", ""]);
+  });
+
+  it("knows a conclusion longer than a note is read (59.0)", async () => {
+    openExport();
+    await loadMarks(PATH, "sha:copy", "s1");
+    await loadFindings(PATH, "sha:copy");
+    const long = "Notice is by courier, says the reader. ".repeat(80).trim();
+    const { id } = addFinding(PATH, { pages: [3], claim: "Notice is by courier.", evidence: "by courier", stamp: "s1" })!;
+    setFindingClaim(PATH, id, long, "s1");
+    const written = { ...RAW[0], id: "15R", titleObj: { str: "PageWise" }, contentsObj: { str: `${long}\n\nWording found on page 3 by PageWise` } };
+    docCache.set({ ...docCache.get(PATH)!, evidence: readableAnnotations([written], 3, { includePageWise: true }) });
+    expect(await restoreEvidence(PATH)).toBe(0);
   });
 
   it("knows a finding over its words, and over their whole line from a copy made before 55.0", async () => {

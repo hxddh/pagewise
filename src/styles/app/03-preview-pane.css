@@ -160,6 +160,31 @@
   background: transparent;
 }
 
+/* One band a line in place of the engine's boxes (selection-bands.ts): opaque in a see-through
+   layer, so two that touch are no darker. In high contrast the system's own selection stands. */
+.pdf-selection {
+  display: none;
+}
+
+@media (forced-colors: none) {
+  .pdf-text-layer ::selection {
+    background: transparent;
+  }
+
+  .pdf-selection {
+    display: block;
+    position: absolute;
+    inset: 0;
+    opacity: 0.4;
+    pointer-events: none;
+  }
+
+  .pdf-selection > div {
+    position: absolute;
+    background: var(--accent);
+  }
+}
+
 .panel-loading {
   display: flex;
   align-items: center;

@@ -65,7 +65,7 @@ export interface DocumentStoreOptions<Doc, Entry> {
    */
   onRead?: (path: string, earlier: Entry[]) => void;
   /** Whether a record's original file is still at its path, with this content if given: a copy, not a rename (30.1, v31.2). */
-  stillAt?: (path: string, identity?: string) => Promise<boolean>;
+  stillAt?: typeof stillThere;
   /** These entries for a second document, under ids of their own (54.0). */
   copy?: (entries: Entry[]) => Entry[];
 }
@@ -170,8 +170,13 @@ export function createDocumentStore<Doc extends { path: string; identity?: strin
   const reading = new Map<string, () => Promise<Entry[]>>();
   let readAgainTimer: ReturnType<typeof setTimeout> | null = null;
   let readAgainMs = READ_AGAIN_MS;
-  /** Paths currently being written by an in-flight flush (41.0). */
-  const flushing = new Set<string>();
+  /** Paths being written by flushes in flight (41.0), and how many: one that ends does not end the next (59.0). */
+  const flushing = new Map<string, number>();
+  /**
+   * Names a document no longer has, its record given to the new one, where the file may not say so yet. Renamed back
+   * within that time it opened empty, and took no change (59.0).
+   */
+  const away = new Set<string>();
   /** Closed documents whose unsaved copy must outlive a failed write (B6). */
   const forgetAfterFlush = new Set<string>();
   let flushTimer: ReturnType<typeof setTimeout> | null = null;
@@ -230,7 +235,7 @@ export function createDocumentStore<Doc extends { path: string; identity?: strin
    */
   function asHeld(docs: Doc[], but: string): Doc[] {
     const now = new Map(docs.map((d) => [d.path, d] as const));
-    for (const path of new Set([...dirty, ...flushing])) {
+    for (const path of new Set([...dirty, ...flushing.keys()])) {
       const mine = byPath.get(path);
       if (!mine || path === but) continue;
       const before = now.get(path);
@@ -253,26 +258,33 @@ export function createDocumentStore<Doc extends { path: string; identity?: strin
     const changed = late.length > 0 || gone.length > 0;
     const there = byPath.get(given.to);
     if (changed) {
-      const ids = new Set([...late, ...gone].map((e) => e.id));
-      // Closed already: written under the name it has now.
       if (!there) return;
+      const ids = new Set([...late, ...gone].map((e) => e.id));
       byPath.set(given.to, sort([...there.filter((e) => !ids.has(e.id)), ...late]));
       dirty.add(given.to);
     }
-    byPath.set(path, []);
-    dirty.add(path);
+    leftEmpty(path);
     scheduleFlush();
     if (changed) onRead(given.to, []);
+    // Closed before this one, and kept for what was still to come.
+    if (!beingWritten(given.to)) forgetNow(given.to);
+  }
+
+  function leftEmpty(path: string): void {
+    byPath.set(path, []);
+    dirty.add(path);
+    away.add(path);
   }
 
   function forgetNow(path: string): void {
-    // What it holds is about to be another path's.
-    if ([...moves.values()].some((m) => m.from === path)) return;
+    // What it holds is about to be another path's, or another path's is about to be its own.
+    if ([...moves.values()].some((m) => m.from === path) || [...handed.values()].some((h) => h.to === path)) return;
     if (!forgetAfterFlush.delete(path)) return;
     const move = moves.get(path);
     moves.delete(path);
     if (move && !beingWritten(move.from)) forgetNow(move.from);
     byPath.delete(path);
+    away.delete(path);
     identityByPath.delete(path);
     unread.delete(path);
   }
@@ -291,6 +303,7 @@ export function createDocumentStore<Doc extends { path: string; identity?: strin
   /** Hold what was read from the store, and queue a write where the stored copy has to follow the file. */
   function hold(path: string, entries: Entry[]): void {
     byPath.set(path, entries);
+    away.delete(path);
     const move = moves.get(path);
     moves.delete(path);
     if (renewed.delete(path) && entries.length > 0) {
@@ -311,8 +324,7 @@ export function createDocumentStore<Doc extends { path: string; identity?: strin
     if (live && !forgetAfterFlush.has(move.from)) {
       handed.set(move.from, { to: path, as: new Set(live) });
     } else {
-      byPath.set(move.from, []);
-      dirty.add(move.from);
+      leftEmpty(move.from);
     }
     scheduleFlush();
   }
@@ -369,6 +381,7 @@ export function createDocumentStore<Doc extends { path: string; identity?: strin
 
     reopen(path) {
       forgetAfterFlush.delete(path);
+      if (away.has(path)) byPath.delete(path);
       if (beingWritten(path) && byPath.has(path)) return byPath.get(path)!;
       return null;
     },
@@ -380,7 +393,7 @@ export function createDocumentStore<Doc extends { path: string; identity?: strin
 
     async locate(path, identity) {
       return runtime.withStoreLock(async () => {
-        const docs = asHeld(await readDocs(), path);
+        const docs = asHeld(await readDocs(), path).filter((d) => d.path !== path || !away.has(path));
         const found = docs.find((d) => d.path === path) ?? null;
         copies.delete(path);
         if (!identity) return found;
@@ -390,7 +403,7 @@ export function createDocumentStore<Doc extends { path: string; identity?: strin
         const withHeld = (entries: Entry[]) => build(path, [...held, ...entries], identity);
         const same = docs.filter((d) => d.identity === identity);
         for (const d of same) {
-          if (await stillAt(d.path)) continue;
+          if (await stillAt(d.path, undefined, path)) continue;
           moves.set(path, { from: d.path, identity, ids: new Set(entriesOf(d).map((e) => e.id)) });
           return found ? withHeld(entriesOf(d)) : d;
         }
@@ -414,7 +427,7 @@ export function createDocumentStore<Doc extends { path: string; identity?: strin
         if (store.complete(path)) {
           // Held whole already (a reload): a failed read changes nothing, and an edit made during it stands.
           const found = await read();
-          if (!dirty.has(path) && !flushing.has(path)) {
+          if (!beingWritten(path)) {
             const held = new Set(byPath.get(path)?.map((e) => e.id));
             const copying = store.copying(path);
             hold(path, received(path, found));
@@ -433,6 +446,7 @@ export function createDocumentStore<Doc extends { path: string; identity?: strin
 
     replace(path, entries) {
       byPath.set(path, entries);
+      away.delete(path);
       dirty.add(path);
       // Now, not at the end of a long pause after a failure.
       if (failures > 0 && flushTimer) {
@@ -466,7 +480,7 @@ export function createDocumentStore<Doc extends { path: string; identity?: strin
       }
       for (const path of paths) {
         dirty.delete(path);
-        flushing.add(path);
+        flushing.set(path, (flushing.get(path) ?? 0) + 1);
       }
       flushInFlight = runtime
         .withStoreLock(async () => {
@@ -518,8 +532,10 @@ export function createDocumentStore<Doc extends { path: string; identity?: strin
         })
         .finally(() => {
           for (const path of paths) {
-            flushing.delete(path);
-            if (!dirty.has(path)) forgetNow(path);
+            const left = flushing.get(path)! - 1;
+            if (left > 0) flushing.set(path, left);
+            else flushing.delete(path);
+            if (!beingWritten(path)) forgetNow(path);
           }
         });
       await flushInFlight;
@@ -532,6 +548,7 @@ export function createDocumentStore<Doc extends { path: string; identity?: strin
       forgetAfterFlush.clear();
       moves.clear();
       handed.clear();
+      away.clear();
       renewed.clear();
       copies.clear();
       copied.clear();

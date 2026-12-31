@@ -11,7 +11,7 @@
  * Outside the Tauri shell, and in tests that install no store backend, the
  * file is an in-memory one: `vite` in a browser tab has no Rust to write it.
  */
-import { createAtomicStore, deleteStoreFiles, StoreUnreadableError, type StoreHandle } from "../lib/atomic-store";
+import { createAtomicStore, StoreUnreadableError, writeAnew, type StoreHandle } from "../lib/atomic-store";
 import { createStoreRuntime } from "../lib/json-store";
 import { isTauriRuntime } from "../lib/runtime";
 import { deleteKey } from "./keys";
@@ -241,21 +241,13 @@ export function modelConfigLoaded(): boolean {
   return loaded;
 }
 
-async function writeFile(config: ModelConfig): Promise<void> {
-  const s = await runtime.store();
-  try {
+/** A damaged models.json reads as empty (the spec), and the reader has just set up again: it is begun again. */
+function writeFile(config: ModelConfig): Promise<void> {
+  return writeAnew(MODELS_FILE, runtime, async () => {
+    const s = await runtime.store();
     await s.set(KEY, config);
     await s.save();
-  } catch (err) {
-    if (!(err instanceof StoreUnreadableError)) throw err;
-    // An unreadable models.json reads as empty (the spec), and the reader has
-    // just set up again: that file is replaced, the way the setup asked for.
-    await deleteStoreFiles([MODELS_FILE]);
-    runtime.resetStore();
-    const fresh = await runtime.store();
-    await fresh.set(KEY, config);
-    await fresh.save();
-  }
+  });
 }
 
 /**

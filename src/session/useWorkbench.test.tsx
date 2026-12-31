@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { act, render, waitFor, cleanup } from "@testing-library/react";
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import type { LoadedDocument } from "../lib/types";
 import type { PageWiseUIMessage } from "../lib/message-metadata";
 
@@ -66,6 +66,7 @@ vi.mock("../lib/agent-record-context", () => ({ trustedFindings: () => [] }));
 vi.mock("../lib/recent-files", () => ({
   addRecentFile: vi.fn(async () => []),
   getRecentFiles: vi.fn(async () => []),
+  placeOf: vi.fn(async () => undefined),
   reconcileRecentFiles: vi.fn(async () => []),
   removeRecentFile: vi.fn(async () => []),
   updateRecentProgress: vi.fn(async () => []),
@@ -83,6 +84,7 @@ vi.mock("../chat/persist", () => ({
   loadChat: (...args: unknown[]) => loadChatMock(...args),
   restoreChecklistTask: vi.fn(async () => undefined),
   sweepChatFiles: vi.fn(async () => undefined),
+  clearEncrypted: vi.fn(async () => undefined),
   saveChat: (...args: unknown[]) => saveChatMock(...args),
 }));
 vi.mock("../lib/document-scope", () => ({
@@ -167,6 +169,11 @@ function makeDoc(path: string, name: string): LoadedDocument {
     figures: [],
   };
 }
+
+// The hook loads these when it first opens a document. Loaded here, the first test waits for the opening, not for them.
+beforeAll(async () => {
+  await Promise.all([import("./document-runtime"), import("../lib/first-view"), import("../features/preview/usePdfViewer")]);
+});
 
 describe("useWorkbench document switch recovery", () => {
   beforeEach(() => {
@@ -706,8 +713,8 @@ describe("unlocking another document (v31.2)", () => {
     await waitFor(() => expect(wb.document.passwordPrompt.path).toBe("/b.pdf"));
     await act(async () => wb.document.passwordPrompt.unlock("secret"));
     await waitFor(() => expect(wb.document.doc?.path).toBe("/b.pdf"));
-    const opts = loadDocumentMock.mock.calls[loadDocumentMock.mock.calls.length - 1]![3] as { initialPage: number };
-    expect(opts.initialPage).toBe(1);
+    const opts = loadDocumentMock.mock.calls[loadDocumentMock.mock.calls.length - 1]![3] as { initialPage: (identity: string) => Promise<number> };
+    expect(await opts.initialPage("id-b")).toBe(1);
   });
 });
 
@@ -982,6 +989,32 @@ describe("opening a document (53.0)", () => {
     expect(wb.document.resume).toEqual({ page: 7, topFraction: 0.62 });
     await act(async () => wb.document.readTo({ page: 9, topFraction: 0.123456 }));
     await waitFor(() => expect(updateRecentProgress).toHaveBeenCalledWith("/long.pdf", expect.objectContaining({ lastPage: 9, lastTop: 0.1235 })));
+  });
+
+  it("opens where it was left under another name, though the row of this one says nothing of it (59.0)", async () => {
+    vi.clearAllMocks();
+    const { addRecentFile, getRecentFiles, placeOf, reconcileRecentFiles } = await import("../lib/recent-files");
+    const row = [{ path: "/a.pdf", name: "a.pdf", kind: "pdf" as const, openedAt: 1, findingCount: 2 }];
+    vi.mocked(getRecentFiles).mockResolvedValueOnce(row);
+    vi.mocked(reconcileRecentFiles).mockResolvedValue(row);
+    vi.mocked(addRecentFile).mockResolvedValue(row);
+    vi.mocked(placeOf).mockResolvedValueOnce({ lastPage: 15, lastTop: 0.3 });
+    loadChatMock.mockImplementation(async () => []);
+    loadDocumentMock.mockImplementationOnce(async (...args: unknown[]) => {
+      const { initialPage } = args[3] as { initialPage: number | ((identity: string) => Promise<number>) };
+      if (typeof initialPage === "function") await initialPage("id a");
+      return { ...makeDoc("/a.pdf", "a.pdf"), totalPages: 20 };
+    });
+    let wb!: Workbench;
+    function Probe() {
+      wb = useWorkbench();
+      return <>{wb.agentHost}</>;
+    }
+    render(<Probe />);
+    await waitFor(() => expect(wb.library.recentFiles).toHaveLength(1));
+    await act(async () => wb.library.openPath("/a.pdf"));
+    await waitFor(() => expect(wb.document.phase).toBe("ready"));
+    expect(wb.document.resume).toEqual({ page: 15, topFraction: 0.3 });
   });
 
   it("keeps the line the reader is on when the window is closed, or another document opened, before the scroll settles (55.0)", async () => {

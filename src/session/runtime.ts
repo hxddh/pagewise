@@ -52,12 +52,12 @@ const SWEEP_IDLE_TIMEOUT_MS = 3_000;
 
 /**
  * Delete chat files an interrupted write left behind (`sweepChatFiles`),
- * once the app is idle (47.1.0). It lives in the runtime chunk, and asking for
+ * and what of encrypted PDFs was written in the plain (`clearEncrypted`), once the app is idle (47.1.0). It lives in the runtime chunk, and asking for
  * it as soon as the recents were checked fetched that chunk — pdf.js, the
  * stores, OCR — in the welcome screen's first second, undoing the cold-boot split.
  */
 export function sweepChatsWhenIdle(): void {
-  const run = () => void loadDocumentRuntime().then((rt) => rt.sweepChatFiles(), () => {});
+  const run = () => void loadDocumentRuntime().then((rt) => rt.sweepChatFiles().then(rt.clearEncrypted), () => {});
   if (typeof globalThis.requestIdleCallback === "function") {
     globalThis.requestIdleCallback(run, { timeout: SWEEP_IDLE_TIMEOUT_MS });
   } else {

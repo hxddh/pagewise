@@ -1,6 +1,7 @@
 import { useEffect, useState, type RefObject } from "react";
 import { joinedLines } from "../../lib/quote-rect";
 import { joinWords } from "../../lib/ocr/ocr-result";
+import { drawSelectionBands } from "./selection-bands";
 import { watchWordDrags } from "./word-drag";
 
 export interface PageSelectionSlice {
@@ -47,11 +48,11 @@ const AUTO_SCROLL_MAX_STEP_PX = 14;
 // wholly inside it (the next page's canvas, mark layers, page numbers), so a mark covered the whole next page.
 function textPieces(range: Range, within?: Element): Array<{ text: string; rects: DOMRect[] }> {
   if (typeof document === "undefined" || !document.createTreeWalker) return [];
-  const root = range.commonAncestorContainer;
+  const root = within ?? range.commonAncestorContainer;
   const walker = document.createTreeWalker(root.nodeType === Node.TEXT_NODE ? root.parentNode! : root, NodeFilter.SHOW_TEXT);
   const out: Array<{ text: string; rects: DOMRect[] }> = [];
   for (let n = walker.nextNode(); n; n = walker.nextNode()) {
-    if (!range.intersectsNode(n) || !n.parentElement?.closest(".pdf-text-layer") || (within && !within.contains(n))) continue;
+    if (!range.intersectsNode(n) || !n.parentElement?.closest(".pdf-text-layer")) continue;
     const r = document.createRange();
     r.selectNodeContents(n);
     if (n === range.startContainer) r.setStart(n, range.startOffset);
@@ -86,18 +87,22 @@ function sliceTextForSlot(range: Range, slot: HTMLElement): string {
  * paragraph. `getClientRects` has the per-line boxes the browser already computed.
  */
 export function lineRects(range: Pick<Range, "getClientRects">, fallback: ClientRectLike): AskSelection["rects"] {
-  const own = "intersectsNode" in range ? textPieces(range as Range).flatMap((p) => p.rects) : [];
-  const boxes = (own.length ? own : Array.from(range.getClientRects()))
+  const own = "intersectsNode" in range ? wordRects(range as Range) : [];
+  const rects = own.length > 0 ? own : perLine(Array.from(range.getClientRects()));
+  return rects.length > 0 ? rects : [{ left: fallback.left, top: fallback.top, width: fallback.width, height: fallback.height }];
+}
+
+/** The same of the selected words alone, or of those of one page's text layer. */
+export const wordRects = (range: Range, within?: Element) => perLine(textPieces(range, within).flatMap((p) => p.rects));
+
+function perLine(all: readonly DOMRect[]): AskSelection["rects"] {
+  const boxes = all
     .filter((r) => r.width > MIN_LINE_RECT && r.height > MIN_LINE_RECT)
     .map((r) => ({ x: r.left, y: r.top, width: r.width, height: r.height }));
   // One a line (56.0), and counted then: a justified page has more words than that.
-  const rects = joinedLines(boxes)
+  return joinedLines(boxes)
     .slice(0, MAX_LINE_RECTS)
     .map((r) => ({ left: r.x, top: r.y, width: r.width, height: r.height }));
-  if (rects.length > 0) return rects;
-  return [
-    { left: fallback.left, top: fallback.top, width: fallback.width, height: fallback.height },
-  ];
 }
 
 /** Across a page break, each page's part with a space between: not "page 1.Section 2" run together (v31.2). None in Chinese (56.0). */
@@ -123,6 +128,7 @@ export function useAskSelection<T extends HTMLElement>(
       setSel(next);
     };
     const update = () => {
+      drawSelectionBands(containerRef.current);
       // The bar waits for the release: beside a moving end it covered the words being chosen (52.0).
       if (dragging) return setSelection(null);
       const s = window.getSelection();

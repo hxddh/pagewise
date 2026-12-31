@@ -794,7 +794,7 @@ pub fn annotate_file_checked(
             }
             writer.flush()?;
             let inner = writer.into_inner().map_err(|e| e.into_error())?;
-            inner.sync_all()
+            crate::fs_atomic::sync_file(&inner)
         })();
         saved?;
         crate::fs_atomic::commit_temp(&tmp, out)

@@ -81,9 +81,10 @@ export function createShowTool() {
     contextSchema: R.docToolContextSchema,
     execute: R.bindToolExecute(
       () => 0,
-      async ({ page, quote, marks, unmark, zoom, panel }, options) => {
+      async ({ page: said, quote, marks, unmark, zoom, panel }, options) => {
         const path = R.activeDocPath(options);
         const wanted = marks ?? [];
+        let page = said;
         if (page === undefined && wanted.length === 0 && quote) return { shown: false, reason: "a quote needs its page" };
         if (unmark) return { shown: false, ...takeAway(path, wanted) };
         if (page === undefined && wanted.length === 0 && !zoom && !panel) {
@@ -97,7 +98,8 @@ export function createShowTool() {
         // evidence against the page would see an empty page (v34).
         await waitForDocumentExtraction(path);
         const doc = R.requireLoadedDoc(path);
-        if (page !== undefined) R.assertPageInBounds(doc, page);
+        // "Clause 10" taken for page 10 of three (59.0): the marks have their own pages, and a quote may have one that has it.
+        if (page !== undefined && page > doc.totalPages && wanted.length > 0) page = undefined;
         const locate = async (p: number, words: string) => {
           const check = await checkCitation(path, doc.totalPages, { pages: [p], quote: words });
           return check.status === "located" && check.rects?.length ? { ...check, rects: check.rects, page: check.page ?? p } : null;
@@ -105,13 +107,13 @@ export function createShowTool() {
         /** On the page named, or on the one page that has these very words (58.0): three right quotes with the next page's number left nothing marked. */
         const find = async (p: number, words: string) => {
           const there = p <= doc.totalPages ? await locate(p, words) : null;
-          const mine = plain(words);
-          if (there || mine.length < 12) return there;
-          const having = docCache.getPages(path).filter((x) => plain(x.text).includes(mine));
-          return having.length === 1 && having[0]!.page !== p ? locate(having[0]!.page, words) : null;
+          if (there) return there;
+          const having = R.pageHolding(path, words);
+          return having !== null && having !== p ? locate(having, words) : null;
         };
         // The view first, where one was asked for; else at the first place marked.
         const lit = page !== undefined && quote ? await find(page, quote) : null;
+        if (page !== undefined && !lit) R.assertPageInBounds(doc, page);
         if (wanted.length === 0) {
           const at = lit?.page ?? page!;
           const shown = previewReveal(at, lit?.rects ?? null, lit?.secondPage);

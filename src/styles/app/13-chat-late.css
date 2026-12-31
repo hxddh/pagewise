@@ -412,22 +412,6 @@
   gap: var(--space-xs);
 }
 
-.record-batch-actions {
-  display: inline-flex;
-  align-items: center;
-  gap: 2px;
-  margin-left: auto;
-}
-
-.record-meta-tag {
-  font-size: var(--text-sm);
-  color: var(--text-muted);
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  max-width: 140px;
-}
-
 .record-matrix-wrap {
   overflow-x: auto;
 }
@@ -471,4 +455,8 @@
 
 .record-matrix-claim {
   color: var(--text-secondary);
+}
+
+.record-tools-gap {
+  flex: 1;
 }

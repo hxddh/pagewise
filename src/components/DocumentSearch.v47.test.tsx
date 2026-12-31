@@ -154,3 +154,16 @@ describe("finding from where the reader is (52.0)", () => {
     await vi.waitFor(() => expect(onLiveQuery).toHaveBeenLastCalledWith(null));
   });
 });
+
+it("leaves nothing of the last words lit once the new ones are nowhere (59.0)", async () => {
+  docCache.set(doc);
+  const onClearHighlight = vi.fn();
+  const view = render(<DocumentSearch doc={doc} onJumpToPage={vi.fn()} onClearHighlight={onClearHighlight} />);
+  window.dispatchEvent(new CustomEvent(OPEN_DOC_SEARCH_EVENT));
+  const input = await view.findByPlaceholderText("preview.searchPlaceholder");
+  fireEvent.change(input, { target: { value: "ordinary prose" } });
+  await vi.waitFor(() => expect(searches).toHaveBeenCalledTimes(1));
+  expect(onClearHighlight).not.toHaveBeenCalled();
+  fireEvent.change(input, { target: { value: "ordinary prosecco" } });
+  await vi.waitFor(() => expect(onClearHighlight).toHaveBeenCalledTimes(1));
+});

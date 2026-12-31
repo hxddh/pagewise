@@ -175,6 +175,26 @@ describe("the second reading (50.0)", () => {
       expect(saved.at(-1)!.secondReadingLeft).toBe(10);
     });
 
+    it("reads first what the rules tell least of, in no more calls (59.0)", async () => {
+      const prompts: string[] = [];
+      generateText.mockImplementation(async (o: { prompt: string }) => (prompts.push(o.prompt), allS(o)));
+      const text = `${(long(45).parts[0] as { text: string }).text}\n- The Supplier need not deliver 〔p1 "${cite.quote}"〕.`;
+      await readAnswersAgain({ path, totalPages: 3, signal: new AbortController().signal, save: vi.fn(), messages: [{ ...answer(), parts: [{ type: "text", text }] }], finished: "m" });
+      expect(prompts).toHaveLength(4);
+      expect(prompts[0]).toContain("need not deliver");
+      expect(prompts[0]!.indexOf("need not deliver")).toBeLessThan(prompts[0]!.indexOf("part aa"));
+    });
+
+    it("asks again about no more than before, wherever the marked ones stand (59.0)", async () => {
+      let again = 0;
+      generateText.mockImplementation(async ({ prompt }: { prompt: string }) => {
+        if (!prompt.includes("Answer for items")) return again += 1, { text: "VERDICT: S", usage: {} };
+        return { text: Array.from({ length: 12 }, (_, i) => `${i + 1}D`).join(" "), usage: {} };
+      });
+      await run(24);
+      expect(again).toBe(12);
+    });
+
     it("keeps what the other calls said when one fails", async () => {
       generateText.mockImplementationOnce(allS).mockRejectedValueOnce(new Error("offline")).mockImplementation(allS);
       const saved = await run(36);

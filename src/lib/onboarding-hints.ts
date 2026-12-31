@@ -35,14 +35,6 @@ function safeGetItem(key: string): string | null {
   }
 }
 
-export function hasSeenPaletteHint(): boolean {
-  return safeGetItem("pagewise.hint.palette") === "1";
-}
-
-export function markPaletteHintSeen(): void {
-  safeSetItem("pagewise.hint.palette", "1");
-}
-
 /*
  * The composer's keyboard line ("Enter to send · Shift+Enter for newline").
  *

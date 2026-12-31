@@ -1,8 +1,8 @@
-import { useContext, useEffect, useMemo, useState, useSyncExternalStore } from "react";
+import { Fragment, useContext, useEffect, useMemo, useState, useSyncExternalStore } from "react";
 import type { UIMessage } from "ai";
 import { useOptionalToast } from "../hooks/useToast";
 import { useI18n } from "../i18n";
-import { sentenceStates } from "../lib/answer-sentences";
+import { ATTENTION_STATES, sentenceStates, sentenceTally, type SentenceState, type SentenceTally } from "../lib/answer-sentences";
 import { checkAnswer, checksEpoch, subscribeChecks } from "../lib/citation-check";
 import { getMarks, removeAssistantMarks, restoreMarks, subscribeMarks, type Mark } from "../lib/mark-store";
 import type { PageWiseMessageMetadata } from "../lib/message-metadata";
@@ -10,16 +10,19 @@ import { compressPageRanges } from "../lib/page-ranges";
 import { readingsRevision } from "../lib/second-reading-store";
 import { marksMade } from "../lib/tool-steps-summary";
 import { AnswerUsage } from "./AnswerUsage";
-import { CitationChip, CitationContext } from "./CitationChip";
+import { CitationChip, CitationContext, type CitationEnv } from "./CitationChip";
+
+type Sentences = ReturnType<typeof sentenceStates> | null;
 
 interface AnswerNotesProps {
+  sentences: Sentences;
   metadata: PageWiseMessageMetadata | undefined;
   /** Asks again, for an answer that did not reach its end. */
   onRetry?: () => void;
 }
 
 /** What changes how a finished answer is read, said under it: in the panel's row and in the margin alike (58.0). */
-export function AnswerNotes({ metadata, sentences, onRetry }: AnswerNotesProps & { sentences: ReturnType<typeof sentenceStates> | null }) {
+export function AnswerNotes({ metadata, sentences, onRetry }: AnswerNotesProps) {
   const { t } = useI18n();
   return (
     <>
@@ -76,26 +79,63 @@ export function MarksMade({ ids }: { ids: readonly string[] }) {
   );
 }
 
-/** The same, where nothing else has read the answer's sentences. */
-export function MarginNotes({ text, parts, ...rest }: AnswerNotesProps & { text: string; parts?: UIMessage["parts"] }) {
-  const env = useContext(CitationContext);
-  const marks = marksMade(parts ?? []);
+/** An answer's sentences and what their checks found, where nothing else has read them; `null` without a text. */
+export function useAnswerSentences(env: CitationEnv, text: string) {
+  const { path, totalPages } = env;
   const epoch = useSyncExternalStore(subscribeChecks, checksEpoch);
   const readings = useSyncExternalStore(subscribeChecks, readingsRevision);
   const [checked, setChecked] = useState<unknown>(null);
   useEffect(() => {
     let alive = true;
-    if (env) void checkAnswer(env.path, env.totalPages, text).then((tally) => alive && setChecked(tally), () => {});
+    if (text) void checkAnswer(path, totalPages, text).then((tally) => alive && setChecked(tally), () => {});
     return () => {
       alive = false;
     };
-  }, [env, text, epoch]);
+  }, [path, totalPages, text, epoch]);
   const asOf = useMemo(() => ({ checked, readings }), [checked, readings]);
-  const sentences = useMemo(() => (env ? sentenceStates(env.path, text, asOf) : null), [env, text, asOf]);
+  return useMemo(() => (text ? sentenceStates(path, text, asOf) : null), [path, text, asOf]);
+}
+
+/** How many sentences ask for the reader's eyes, in the row under the margin's answer; pressed, it goes to the first of them (59.0). */
+export function AnswerConcerns({ sentences }: { sentences: Sentences }) {
+  const counts = sentences && sentenceTally(sentences);
+  const states = ATTENTION_STATES.filter((state) => counts?.[state]);
+  if (!counts || states.length === 0) return null;
+  return (
+    // raw-button: a line of text that goes to the sentence it counts
+    <button
+      type="button"
+      className="margin-concerns"
+      onClick={(e) => {
+        const card = e.currentTarget.closest(".margin-reply-card");
+        // One with no mark of its own is named under the answer.
+        const first = card?.querySelector<HTMLElement>(".cite-level-check, .cite-level-notFound") ?? card?.querySelector<HTMLElement>(".margin-notes");
+        first?.scrollIntoView({ block: "center" });
+        first?.focus({ preventScroll: true });
+      }}
+    >
+      <TallyWords counts={counts} states={states} />
+    </button>
+  );
+}
+
+/** "1 to check · 1 not found", each in its colour. */
+export function TallyWords({ counts, states }: { counts: SentenceTally; states: readonly SentenceState[] }) {
+  const { t } = useI18n();
+  return states.map((state, i) => (
+    <Fragment key={state}>
+      {i > 0 && " · "}
+      <span className={`tone-${state}`}>{t(`cite.tallyLevel.${state}`, { count: String(counts[state]) })}</span>
+    </Fragment>
+  ));
+}
+
+export function MarginNotes({ parts, ...rest }: AnswerNotesProps & { parts?: UIMessage["parts"] }) {
+  const marks = marksMade(parts ?? []);
   return (
     <div className="margin-notes">
       {marks.length > 0 && <MarksMade ids={marks} />}
-      <AnswerNotes {...rest} sentences={sentences} />
+      <AnswerNotes {...rest} />
     </div>
   );
 }

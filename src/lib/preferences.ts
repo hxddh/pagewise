@@ -1,4 +1,4 @@
-import { createAtomicStore, deleteStoreFiles, StoreUnreadableError } from "./atomic-store";
+import { createAtomicStore, StoreUnreadableError, writeAnew } from "./atomic-store";
 import type { PreviewQuality } from "./types";
 import { createStoreRuntime } from "./json-store";
 import { DEFAULT_AGENT_SCAN_PAGES } from "./scan-defaults";
@@ -182,21 +182,13 @@ export async function loadPreferences(): Promise<AppPreferences> {
   }
 }
 
-async function writePreferences(prefs: AppPreferences): Promise<void> {
-  const s = await runtime.store();
-  try {
+/** A damaged file is begun again by the reader's next change, as `models.json` is. */
+function writePreferences(prefs: AppPreferences): Promise<void> {
+  return writeAnew(STORE_PATH, runtime, async () => {
+    const s = await runtime.store();
     await s.set(KEY, prefs);
     await s.save();
-  } catch (err) {
-    if (!(err instanceof StoreUnreadableError)) throw err;
-    // The unreadable file is replaced by the reader's next change, the way
-    // `models.json` is (model/store.ts).
-    await deleteStoreFiles([STORE_PATH]);
-    runtime.resetStore();
-    const fresh = await runtime.store();
-    await fresh.set(KEY, prefs);
-    await fresh.save();
-  }
+  });
 }
 
 export async function patchPreferences(

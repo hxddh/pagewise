@@ -77,6 +77,8 @@ export interface StoreBackend {
    */
   list(dir: string): Promise<string[]>;
   remove(names: string[]): Promise<void>;
+  /** Refused for a whole file, and for most names. */
+  setAside(name: string): Promise<void>;
 }
 
 const tauriBackend: StoreBackend = {
@@ -84,6 +86,7 @@ const tauriBackend: StoreBackend = {
   write: (name, contents) => invoke("store_write_cmd", { name, contents }),
   list: (dir) => invoke<string[]>("store_list_cmd", { dir }),
   remove: (names) => invoke("store_delete_cmd", { names }),
+  setAside: (name) => invoke("store_set_aside_cmd", { name }),
 };
 
 /**
@@ -157,6 +160,26 @@ export function listStoreDir(dir: string): Promise<string[]> {
 /** Delete store files by name. Missing ones are not an error. */
 export function deleteStoreFiles(names: string[]): Promise<void> {
   return backend().remove(names);
+}
+
+/** Move a damaged file out of the way, its bytes kept beside it. */
+export function setStoreFileAside(name: string): Promise<void> {
+  return backend().setAside(name);
+}
+
+/**
+ * Run `write`; when the file is damaged, move it aside and run it again on a new one. For what the reader can choose
+ * again and for unfinished words: refusing every later change of those left no way out but the file itself.
+ */
+export async function writeAnew(file: string, runtime: { resetStore(): void }, write: () => Promise<void>): Promise<void> {
+  try {
+    await write();
+  } catch (err) {
+    if (!(err instanceof StoreUnreadableError)) throw err;
+    await setStoreFileAside(file);
+    runtime.resetStore();
+    await write();
+  }
 }
 
 /** The stores that keep backups (`store_io.rs` BACKED_UP, 38.0; the conversation index since 39.0). */

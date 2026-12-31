@@ -14,8 +14,10 @@ import {
   addRecentFile,
   getRecentFiles,
   reconcileRecentFiles,
+  placeOf,
   removeRecentFile,
   updateRecentProgress,
+  type Place,
   type RecentFile,
 } from "../lib/recent-files";
 import { checkRecentPaths, openSampleDocument, pickDocument } from "../lib/allowed-paths";
@@ -328,6 +330,7 @@ export function useWorkbench(): Workbench {
           ...(totalPages > 0 ? { totalPages } : {}),
           findingCount: rated.length,
           openCount: rated.filter((r) => rt.TRUST_DOUBTFUL.has(r.trust)).length,
+          ...(identity ? { identity } : {}),
         });
         setRecentFiles(updated);
       } catch {
@@ -636,8 +639,13 @@ export function useWorkbench(): Workbench {
           stopIfAborted(controller.signal);
           // The document the app was started with can be here before the list that says where it was left (54.0).
           await recentsReadRef.current;
-          const remembered = options?.forceReload ? undefined : recentFilesRef.current.find((f) => f.path === path);
-          const rememberedPage = options?.forceReload ? previewPageRef.current : (remembered?.lastPage ?? 1);
+          let remembered: Place | undefined = options?.forceReload ? undefined : recentFilesRef.current.find((f) => f.path === path && f.lastPage);
+          let rememberedPage = options?.forceReload ? previewPageRef.current : (remembered?.lastPage ?? 1);
+          // Off the list, there without its place, or under a name it had before (59.0): by its content, which only opening it tells.
+          const placeByContent = async (identity: string) => {
+            remembered = await placeOf(path, identity).catch(() => undefined);
+            return (rememberedPage = remembered?.lastPage ?? 1);
+          };
           const resumeOn = (page: number) =>
             setResume(remembered?.lastTop && page === remembered.lastPage ? { page, topFraction: remembered.lastTop } : null);
           const staged = await rt.loadDocument(
@@ -649,7 +657,7 @@ export function useWorkbench(): Workbench {
             {
               deferCache: true,
               isReload: wasReload,
-              initialPage: Math.max(1, rememberedPage),
+              initialPage: remembered || options?.forceReload ? Math.max(1, rememberedPage) : placeByContent,
               deferAnnotations: true,
               deferScheduleIndex: true,
               onPreflight: ({ stamp, identity }) => {
@@ -792,6 +800,7 @@ export function useWorkbench(): Workbench {
               name: doc.name,
               kind: doc.kind,
               totalPages: doc.totalPages,
+              identity: doc.identity,
             });
             if (epochRef.current === myEpoch) setRecentFiles(recent);
           } catch {

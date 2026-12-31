@@ -380,6 +380,17 @@ describe("show (45.0): the rest of the view, and the assistant's own marks", () 
     expect(getMarks(PATH).map((m) => m.page)).toEqual([2]);
   });
 
+  it("takes a clause's number for a page it does not have, and finds the words all the same (59.0)", async () => {
+    await loadMarks(PATH);
+    load([1, 2, 3].map((page) => ({ page, text: page === 2 ? "Said only on page two." : text(page) })));
+    const quote = "only on page two";
+    expect(await run("show", { page: 10, marks: [{ page: 10, quote }] })).toMatchObject({ marked: 1, page: 2, foundOnOtherPage: [{ page: 2, quote }] });
+    expect(await run("show", { page: 10, quote })).toMatchObject({ shown: true, page: 2, highlighted: true });
+    await expect(run("show", { page: 10, quote: "nowhere to be found" })).rejects.toThrow(/page 10 is out of range/);
+    await expect(run("show", { page: 10 })).rejects.toThrow(/page 10 is out of range/);
+    expect(await run("record", { op: "add", pages: [10], claim: "It is said on one page.", evidence: quote })).toMatchObject({ recorded: false, reason: expect.stringMatching(/outside this document .*those words are on page 2/) });
+  });
+
   it("marks nothing when the words are not on the page", async () => {
     load([1, 2].map((page) => ({ page, text: text(page) })));
     expect(await run("show", { marks: [{ page: 2, quote: "not there" }] })).toMatchObject({ marked: 0, notFound: [{ page: 2, quote: "not there" }] });

@@ -1,11 +1,14 @@
 import type { RecentPathStatus } from "./allowed-paths";
 import { createAtomicStore } from "./atomic-store";
+import { stillThere } from "./file-identity";
 import { createStoreRuntime } from "./json-store";
 import type { ZoomMode } from "./zoom";
 
 const STORE_PATH = "recent.json";
 const KEY = "files";
 const MAX_RECENT = 10;
+const PLACES_KEY = "places";
+const MAX_PLACES = 400;
 
 export interface RecentFile {
   path: string;
@@ -35,6 +38,14 @@ export type RecentProgress = Pick<
   RecentFile,
   "lastPage" | "lastTop" | "opens" | "totalPages" | "findingCount" | "openCount"
 >;
+
+/** Where a document was left. Its row in the list goes after ten others; this stays, and follows a rename (59.0). */
+export type Place = Pick<RecentFile, "lastPage" | "lastTop" | "opens" | "totalPages">;
+interface StoredPlace extends Place {
+  path: string;
+  identity?: string;
+  at: number;
+}
 
 /**
  * Serializes every store mutation through a single promise chain so concurrent
@@ -91,6 +102,43 @@ function sanitizeRecentFiles(raw: unknown): RecentFile[] {
   return raw.filter(isValidRecentFile).map(sanitizeProgress);
 }
 
+/** The places kept, and those of `rows` that are newer: from before 59.0, or a while back in an earlier version. */
+async function readPlaces(rows: readonly RecentFile[]): Promise<Map<string, StoredPlace>> {
+  const raw = await (await runtime.store()).get<unknown>(PLACES_KEY);
+  const places = new Map<string, StoredPlace>();
+  for (const p of (Array.isArray(raw) ? raw : []) as (StoredPlace | null)[]) {
+    if (typeof p?.path !== "string" || typeof p.at !== "number") continue;
+    places.set(p.path, { ...placeIn(sanitizeProgress(p as unknown as RecentFile)), path: p.path, at: p.at, identity: p.identity });
+  }
+  for (const row of rows) {
+    const kept = places.get(row.path);
+    if (row.lastPage && !(kept && kept.at >= row.openedAt)) places.set(row.path, { ...placeIn(row), path: row.path, at: row.openedAt, identity: kept?.identity });
+  }
+  return places;
+}
+
+const placeIn = ({ lastPage, lastTop, opens, totalPages }: Place): Place => ({ lastPage, lastTop, opens, totalPages });
+
+/** The place of the document at `path`: its own, or the one it had under a name it no longer has. */
+async function findPlace(places: ReadonlyMap<string, StoredPlace>, path: string, identity?: string): Promise<StoredPlace | undefined> {
+  const own = places.get(path);
+  if (own || !identity) return own;
+  for (const p of places.values()) if (p.identity === identity && !(await stillThere(p.path, undefined, path))) return p;
+  return undefined;
+}
+
+export async function placeOf(path: string, identity?: string): Promise<Place | undefined> {
+  return findPlace(await readPlaces(await readRecentFiles()), path, identity);
+}
+
+async function save(rows: RecentFile[], places: ReadonlyMap<string, StoredPlace>): Promise<RecentFile[]> {
+  const s = await runtime.store();
+  await s.set(KEY, rows);
+  await s.set(PLACES_KEY, [...places.values()].sort((a, b) => b.at - a.at).slice(0, MAX_PLACES));
+  await s.save();
+  return rows;
+}
+
 export async function getRecentFiles(): Promise<RecentFile[]> {
   return runtime.withStoreLock(readRecentFiles);
 }
@@ -109,19 +157,26 @@ export function openableRecentFiles(files: RecentFile[]): RecentFile[] {
   return files.filter(isOpenableRecent);
 }
 
-export async function addRecentFile(entry: Omit<RecentFile, "openedAt">): Promise<RecentFile[]> {
+export async function addRecentFile({ identity, ...entry }: Omit<RecentFile, "openedAt"> & { identity?: string }): Promise<RecentFile[]> {
   return runtime.withStoreLock(async () => {
-    const s = await runtime.store();
     const existing = await readRecentFiles();
+    const places = await readPlaces(existing);
+    const place = await findPlace(places, entry.path, identity);
+    if (place) {
+      places.delete(place.path);
+      places.set(entry.path, { ...place, path: entry.path, ...(identity ? { identity } : {}) });
+    }
     const previous = existing.find((f) => f.path === entry.path);
     // Reopening keeps the progress the last visit left, unless the caller
     // says otherwise: "where was I" is the reason the entry exists.
-    const next: RecentFile = { ...(previous ?? {}), ...entry, offline: undefined, openedAt: Date.now() };
-    const filtered = existing.filter((f) => f.path !== entry.path);
-    const updated = [next, ...filtered].slice(0, MAX_RECENT);
-    await s.set(KEY, updated);
-    await s.save();
-    return updated;
+    const next: RecentFile = { ...previous, ...(place && placeIn(place)), ...entry, offline: undefined, openedAt: Date.now() };
+    // The row of the name it had stays, for a drive that is away, but not the place: it would be put back from there.
+    const moved = (f: RecentFile) => (f.path === place?.path ? { ...f, ...placeIn({}) } : f);
+    const others = existing.filter((f) => f.path !== entry.path).map(moved);
+    // Renamed by letter case only: this document, under a spelling it no longer has.
+    const respelled = others.find((f) => f.path.toLowerCase() === entry.path.toLowerCase());
+    if (respelled && !(await stillThere(respelled.path, undefined, entry.path))) others.splice(others.indexOf(respelled), 1);
+    return save([next, ...others].slice(0, MAX_RECENT), places);
   });
 }
 
@@ -132,7 +187,7 @@ export async function addRecentFile(entry: Omit<RecentFile, "openedAt">): Promis
  */
 export async function updateRecentProgress(
   path: string,
-  progress: RecentProgress,
+  { identity, ...progress }: RecentProgress & { identity?: string },
 ): Promise<RecentFile[]> {
   return runtime.withStoreLock(async () => {
     const existing = await readRecentFiles();
@@ -150,10 +205,9 @@ export async function updateRecentProgress(
     if (same) return existing;
     const updated = existing.slice();
     updated[index] = merged;
-    const s = await runtime.store();
-    await s.set(KEY, updated);
-    await s.save();
-    return updated;
+    const places = await readPlaces(existing);
+    places.set(path, { ...placeIn(merged), path, at: Date.now(), identity: identity ?? places.get(path)?.identity });
+    return save(updated, places);
   });
 }
 
@@ -184,21 +238,16 @@ export async function reconcileRecentFiles(
         updated.push(f);
       }
     }
-    if (!changed) return existing;
-    const s = await runtime.store();
-    await s.set(KEY, updated);
-    await s.save();
-    return updated;
+    return changed ? save(updated, await readPlaces(existing)) : existing;
   });
 }
 
 export async function removeRecentFile(path: string): Promise<RecentFile[]> {
   return runtime.withStoreLock(async () => {
-    const s = await runtime.store();
     const existing = await readRecentFiles();
-    const updated = existing.filter((f) => f.path !== path);
-    await s.set(KEY, updated);
-    await s.save();
-    return updated;
+    const places = await readPlaces(existing);
+    // The reader wants no trace of it here.
+    places.delete(path);
+    return save(existing.filter((f) => f.path !== path), places);
   });
 }

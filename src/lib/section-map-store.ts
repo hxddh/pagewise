@@ -10,6 +10,7 @@
  */
 import { createAtomicStore } from "./atomic-store";
 import { createStoreRuntime } from "./json-store";
+import { memoryOnly } from "./memory-only";
 import { migrateStored, preserveNewer, type Migration } from "./store-migrate";
 import type { MappedSection } from "../document/section-map";
 
@@ -144,21 +145,28 @@ export async function saveSectionMap(
 ): Promise<void> {
   hold(path, identity, stamp, sections);
   notify();
+  // Best-effort: the map stays in memory for this session.
+  if (!memoryOnly(path)) await write(path, identity, stamp, sections).catch(() => {});
+}
+
+export const storedMaps = async () => (await runtime.withStoreLock(read)).maps;
+
+export const forgetStoredMap = (path: string, identity?: string) => write(path, identity, undefined);
+
+/** `sections` in place of what is stored for the document; without them, nothing. */
+async function write(path: string, identity: string | undefined, stamp: string | undefined, sections?: MappedSection[]): Promise<void> {
   await runtime.withStoreLock(async () => {
-    try {
-      const { maps, newer } = await read();
-      if (newer) return;
-      const next: StoredMap = { path, ...(identity ? { identity } : {}), ...(stamp ? { stamp } : {}), savedAt: Date.now(), sections };
-      const kept = maps
-        .filter((m) => !matches(m, path, identity, stamp) && m.path !== path)
-        .sort((a, b) => b.savedAt - a.savedAt)
-        .slice(0, MAX_SECTION_MAPS - 1);
-      const s = await runtime.store();
-      await s.set(KEY, { version: VERSION, maps: [next, ...kept] });
-      await s.save();
-    } catch {
-      // Best-effort: the map stays in memory for this session.
-    }
+    const { maps, newer } = await read();
+    if (newer) return;
+    const others = maps.filter((m) => !matches(m, path, identity, stamp) && m.path !== path).sort((a, b) => b.savedAt - a.savedAt);
+    if (!sections && others.length === maps.length) return;
+    // Room is made for a map only when there is one to put in.
+    const next: StoredMap[] = sections
+      ? [{ path, ...(identity ? { identity } : {}), ...(stamp ? { stamp } : {}), savedAt: Date.now(), sections }, ...others.slice(0, MAX_SECTION_MAPS - 1)]
+      : others;
+    const s = await runtime.store();
+    await s.set(KEY, { version: VERSION, maps: next });
+    await s.save();
   });
 }
 

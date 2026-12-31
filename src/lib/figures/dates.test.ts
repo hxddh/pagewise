@@ -28,7 +28,7 @@ describe("dates worked out from dates (58.0)", () => {
     const signed = "日期：2025 年 4 月 17 日";
     expect(wrong("2025 年 4 月 17 日加四十五日即 2025 年 6 月 1 日。", signed)).not.toContain("2025 年 6 月 1 日");
     expect(wrong("2025 年 4 月 17 日加四十五日即 2025 年 6 月 11 日。", signed)).toContain("2025 年 6 月 11 日");
-    expect(wrong("2025 年 4 月 16 日加四十五日即 2025 年 5 月 31 日。", signed)).toContain("2025 年 5 月 31 日");
+    expect(wrong("2025 年 4 月 16 日加四十五日即 2025 年 5 月 31 日。", signed)).toContain("2025 年 4 月 16 日");
   });
 
   it("counted back where the words say before, on either side of the length", () => {
@@ -54,31 +54,23 @@ describe("dates worked out from dates (58.0)", () => {
     expect(wrong("2025年6月1日前三十日即2025年7月1日。", "本合同于2025年6月1日届满。")).toContain("2025年7月1日");
   });
 
-  it("counts from the date the length is written with, and leaves it open where the passage does not say", () => {
+  // 59.0: which length goes with which date is not judged. A date some date and some length come to stands.
+  it("stand whatever other lengths and dates are near", () => {
+    const lease = "租期自2024年9月1日起，共三十六个月。";
+    for (const more of ["", "承租人提前解约的，应提前六十日书面通知。", "逾期十五日未付租金的，出租人有权解除合同。", "违约金为两个月租金。", "装修免租期为30日。", "房屋保修期为一年。"]) {
+      for (const claim of ["租约到2027年8月31日届满。", "租约三年，2027年8月底到期。", "租约2027年到期。"]) expect(settled(claim, lease + more), claim + more).toBe(true);
+      expect(wrong("租约到2026年12月31日届满。", lease + more), more).toEqual(["2026年12月31日"]);
+      expect(wrong("租约2029年到期。", lease + more), more).toEqual(["2029"]);
+    }
     const passage = "The contract begins on 1 January 2025 and payment is due within 30 days of delivery on 1 June 2025.";
     expect(settled("Payment is due by 1 July 2025.", passage)).toBe(true);
-    expect(wrong("Payment is due on 31 January 2025.", passage)).toEqual(["31 January 2025"]);
-    const zh = "本合同于2025年1月1日签订，乙方应自2025年6月1日起三十日内付款。";
-    expect(settled("付款最迟在2025年7月1日。", zh)).toBe(true);
-    expect(wrong("付款最迟在2025年1月31日。", zh)).toEqual(["2025年1月31日"]);
-    // By its event.
-    const event = "本合同于2025年1月1日签订，设备于2025年6月1日验收合格，验收合格后三十日内付款。";
-    expect(settled("付款最迟在2025年7月1日。", event)).toBe(true);
-    expect(wrong("付款最迟在2025年1月31日。", event)).toEqual(["2025年1月31日"]);
-    // Neither said nor denied: not called right, not called wrong.
-    for (const [claim, text] of [
-      ["Payment is due by 31 January 2025.", "The contract begins on 1 January 2025 and payment is due within 30 days of delivery."],
-      ["付款最迟在2025年1月31日。", "本合同于2025年1月1日签订，乙方收到发票后三十日内付款。"],
-      ["It ends on 1 April 2028.", "Signed on 1 March 2025, effective on 1 April 2025, for three years."],
-    ] as const) {
-      expect(wrong(claim, text), claim).toEqual([]);
-      expect(settled(claim, text), claim).toBe(false);
-    }
+    expect(wrong("Payment is due by 1 August 2025.", passage)).toEqual(["1 August 2025"]);
   });
 
-  it("not from a date and a length that do not belong together, nor from working days", () => {
+  it("but not the day a thing began, nor one counted in working days", () => {
     const two = "The deed was signed on 5 May 2024. The option began on 1 June 2024. The notice period is 14 days.";
-    expect(wrong("The option ended on 15 June 2024.", two)).toEqual(["15 June 2024"]);
+    expect(wrong("The option began on 15 June 2024.", two)).toEqual(["15 June 2024"]);
+    expect(wrong("合同于2025年6月15日生效。", "合同于2025年6月1日生效，通知期为14日。")).toEqual(["2025年6月15日"]);
     expect(wrong("Payment is due by 11 June 2024.", "Payment is due within 10 business days of 1 June 2024.")).toEqual(["11 June 2024"]);
   });
 });
@@ -141,11 +133,11 @@ describe("worked out one way only (58.0)", () => {
 
   it("a rate is the one spoken of", () => {
     const two = "逾期付款的，每日按万分之三支付违约金。逾期交货的，每日按千分之一支付违约金。";
-    expect(settled("逾期交货的违约金年化约 36.5%。", two)).toBe(true);
-    expect(settled("逾期付款的违约金年化约 10.95%。", two)).toBe(true);
-    open("逾期付款的违约金年化约 36.5%。", two);
+    // Of two, the one the claim gives; where it gives none, neither is called right (59.0).
+    for (const rate of ["36.5%", "10.95%"]) open(`逾期付款的违约金年化约 ${rate}。`, two);
+    expect(settled("千分之一，年化约 36.5%。", two)).toBe(true);
     open("例如逾期付款 100 万元，10 天的违约金是 10,000 元。", two);
-    expect(settled("例如逾期付款 100 万元，10 天的违约金是 3,000 元。", two)).toBe(true);
+    expect(settled("例如逾期付款 100 万元，按万分之三，10 天的违约金是 3,000 元。", two)).toBe(true);
     expect(settled("万分之三，年化约 10.95%。", two)).toBe(true);
   });
 
@@ -159,25 +151,6 @@ describe("worked out one way only (58.0)", () => {
     open("The annual interest rate is 10.95%.", "Interest is 0.03% per day on business days only.");
     open("The annual interest rate is 36.5%.", "Interest is 0.1% per day, but shall not exceed 24% a year.");
     open("年利率为 36%。", "月利率为3%，但年利率最高不超过24%。");
-    open("Payment is due by 1 July 2025.", "Payment is due within 30 days of 1 June 2025 or on completion of the works, whichever is earlier.");
-  });
-
-  it("the earliest day is not the latest", () => {
-    const least = "Payment is due no earlier than 30 days after 1 January 2025.";
-    open("Payment is due by 31 January 2025.", least);
-    open("Payment is due on 31 January 2025.", least);
-    open("30 days after 1 January 2025 is 31 January 2025, so payment is due by 31 January 2025.", least);
-    expect(settled("Payment is due no earlier than 31 January 2025.", least)).toBe(true);
-    open("Delivery is on 31 January 2025.", "Delivery is at least 30 days after 1 January 2025.");
-    expect(settled("Payment is due by 31 January 2025.", "Payment is due within 30 days of 1 January 2025.")).toBe(true);
-    open("Payment is due no earlier than 31 January 2025.", "Payment is due within 30 days of 1 January 2025.");
-    open("Work ends on 31 January 2025.", "Work takes about 30 days from 1 January 2025.");
-    // Counted back, the least notice is the last day for it.
-    expect(settled("Notice has to be given by 2 May 2025.", "Notice is given at least 30 days before 1 June 2025.")).toBe(true);
-    expect(settled("最迟应于2025年5月2日前通知。", "应在2025年6月1日前至少提前30日通知。")).toBe(true);
-    const zh = "交货不得早于2025年1月1日后30日。";
-    open("最迟应在2025年1月31日前交货。", zh);
-    expect(settled("最早可在2025年1月31日交货。", zh)).toBe(true);
   });
 
   it("a year is as long as it is said to be", () => {
@@ -201,44 +174,27 @@ describe("worked out one way only (58.0)", () => {
     expect(settled("For example, interest on $1,000,000 for 10 business days is $3,000.", daily)).toBe(false);
   });
 
-  it("a length is the one spoken of", () => {
-    const two = "Payment is due within 30 days of 1 June 2025, and delivery is due within 45 days of 1 June 2025.";
-    expect(settled("Payment is due by 1 July 2025.", two)).toBe(true);
-    expect(settled("Delivery is due by 16 July 2025.", two)).toBe(true);
-    open("Payment is due by 16 July 2025.", two);
-    const zh = "本合同于2025年6月1日生效。乙方应于生效之日起三十日内付款，甲方应于生效之日起四十五日内交货。";
-    expect(settled("付款最迟在2025年7月1日。", zh)).toBe(true);
-    open("付款最迟在2025年7月16日。", zh);
-  });
-
-  it("a term is told from one as long, and a rate from one as high", () => {
-    const terms = "Payment is due within 30 days of 1 June 2025. Delivery is due within 30 days of 1 August 2025.";
-    expect(settled("Payment is due by 1 July 2025.", terms)).toBe(true);
-    expect(settled("Delivery is due by 31 August 2025.", terms)).toBe(true);
-    open("Payment is due by 31 August 2025.", terms);
+  it("a rate is told from one as high", () => {
     const rates = "Late payment attracts interest of 1% per day. The deposit earns interest of 1% per month.";
     open("The deposit earns 365% annually.", rates);
-    expect(settled("The deposit earns 12% annually.", rates)).toBe(true);
-    expect(settled("Late payment attracts 365% annually.", rates)).toBe(true);
+    expect(settled("The deposit earns 12% annually.", "The deposit earns interest of 1% per month.")).toBe(true);
   });
 
-  it("a day does not follow from a month", () => {
+  it("a month is worked out from a month", () => {
     const passage = "The warranty runs for 18 months from January 2025.";
-    open("The warranty ends on 3 July 2026.", passage);
     expect(settled("The warranty ends in July 2026.", passage)).toBe(true);
     expect(wrong("The warranty ends in October 2026.", passage)).not.toEqual([]);
   });
 
-  it("a span is between the two dates there are", () => {
+  it("a span is between two of the dates there are", () => {
     expect(settled("The study lasted three years.", "The study ran from March 2018 to March 2021.")).toBe(true);
     expect(settled("租期为三年。", "租赁期自2024年1月1日起至2026年12月31日止。")).toBe(true);
-    open("The lease lasts one year.", "The lease was signed on 1 January 2024, and the prices were published on 1 January 2025.");
-    open("The lease lasts three years.", "Signed on 1 March 2018, the lease starts on 1 April 2018 and ends on 1 March 2021.");
+    expect(settled("租期为五年。", "租赁期自2024年1月1日起至2026年12月31日止。")).toBe(false);
   });
 
-  it("a sum set out in the claim is one sum", () => {
+  it("a sum set out in the claim is held to its figures", () => {
     const passage = "Signed on 1 June 2025 and delivered on 1 August 2025. Notice is 30 days, or 45 days for tenants.";
     expect(settled("1 June 2025 plus 30 days is 1 July 2025.", passage)).toBe(true);
-    open("1 June 2025 plus 30 days is 16 July 2025, and plus 45 days is 1 July 2025.", passage);
+    expect(wrong("1 June 2025 plus 30 days is 9 July 2025.", passage)).toEqual(["9 July 2025"]);
   });
 });

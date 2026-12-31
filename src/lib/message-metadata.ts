@@ -1,4 +1,5 @@
 import type { UIMessage } from "ai";
+import type { AskedTask } from "./asked-task";
 import type { AskedAction } from "./asked-action";
 import type { ClosestPassage } from "./closest-passage";
 import type { ActiveReaderSelection } from "./active-selection";
@@ -25,6 +26,8 @@ export interface AskedAt {
 export interface PageWiseMessageMetadata {
   /** On a question: the page in view when it was asked, and the selection it was asked about (52.0). */
   asked?: AskedAt;
+  /** On a question that is a checklist or a memo: what it is called and goes through, in place of the instructions sent (59.0). */
+  task?: AskedTask;
   /** Wall-clock when the model run started. */
   startedAt?: number;
   /** Wall-clock when the first text/reasoning token arrived. */
@@ -87,7 +90,9 @@ export interface PageWiseMessageMetadata {
   /** The passage nearest to the question, where the answer says the document does not have it (58.0). */
   closest?: ClosestPassage;
   /** What the reader asked to have done and was not (58.0): said under the answer, whatever the answer says. */
-  notDone?: AskedAction;
+  notDone?: AskedAction | AskedAction[];
+  /** For a question about the whole document, how many of its pages were read, when not all were (59.0). */
+  coverage?: { read: number; of: number };
   stoppedBy?: string;
   /**
    * What the provider SDK said it changed or could not do (v36), one line each:

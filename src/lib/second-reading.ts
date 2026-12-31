@@ -6,6 +6,7 @@ import { uncitedComparisons } from "./answer-sentences";
 import { claimBefore, coCitationsBefore } from "./answer-tables";
 import { answerAsShown } from "./context-echo";
 import { checkCitation, comparedText, evaluateClaimAgainstPassage } from "./citation-check";
+import { hardToTell } from "./claim-contrasts";
 import { extractCitations } from "./citations";
 import { docCache } from "./doc-cache";
 import { getPageWiseMetadata, type PageWiseMessageMetadata, type PageWiseUIMessage } from "./message-metadata";
@@ -32,7 +33,7 @@ const MAX_CHARS = 12_000;
 const MAX_READ = 40;
 const MAX_PASSAGE = 1_600;
 const TIMEOUT_MS = 90_000;
-/** As many of a call's marked sentences as are asked about again: on a processor alone each takes 12 s, one after another. */
+/** As many marked sentences to a call as are asked about again: on a processor alone each takes 12 s, one after another. */
 const MAX_AGAIN = 6;
 /** As long as an answer waits to hear whether a mark on its wording holds (57.0): the marks not heard of by then stay marks. */
 const CONFIRM_MS = 30_000;
@@ -105,20 +106,8 @@ async function toCompare(path: string, totalPages: number, texts: readonly strin
     });
   };
   const seen = new Set<string>();
-  const batches: Compared[][] = [];
+  const items: Compared[] = [];
   const known: Record<string, boolean> = {};
-  let taken = 0;
-  let chars = 0;
-  const take = (item: Compared) => {
-    if (item.passage.length > MAX_PASSAGE || taken >= MAX_READ) return;
-    if (batches.length === 0 || batches.at(-1)!.length >= MAX_ITEMS || chars + item.passage.length > MAX_CHARS) {
-      batches.push([]);
-      chars = 0;
-    }
-    batches.at(-1)!.push(item);
-    taken += 1;
-    chars += item.passage.length;
-  };
   for (const text of texts) {
     const cites = extractCitations(text).filter((c) => c.quote);
     // All first: a sentence's passages include those of its other citations.
@@ -135,16 +124,36 @@ async function toCompare(path: string, totalPages: number, texts: readonly strin
         known[key] = read;
         return;
       }
-      take({ claim, passage, worked: needsSum(claim, passage) && evaluateClaimAgainstPassage(claim, passage, c.quote).length === 0 });
+      items.push({ claim, passage, worked: needsSum(claim, passage) && evaluateClaimAgainstPassage(claim, passage, c.quote).length === 0 });
     });
   }
   // Every quote is checked by now: they are read beside what the answer cites.
   for (const item of uncited()) {
     if (item.passage.length > MAX_PASSAGE) continue;
     seen.add(readingKey(item.claim, item.passage));
-    take(item);
+    items.push(item);
   }
-  return { batches, total: seen.size, known };
+  return { batches: inCalls(items.filter((x) => x.passage.length <= MAX_PASSAGE)), total: seen.size, known };
+}
+
+/** The sentences as calls carry them, those the rules tell least of first (59.0): a long answer is not read to its end. Never in more calls than as they stand. */
+function inCalls(items: readonly Compared[]): Compared[][] {
+  const pack = (list: readonly Compared[]) => {
+    const batches: Compared[][] = [];
+    let chars = 0;
+    for (const item of list.slice(0, MAX_READ)) {
+      if (batches.length === 0 || batches.at(-1)!.length >= MAX_ITEMS || chars + item.passage.length > MAX_CHARS) {
+        batches.push([]);
+        chars = 0;
+      }
+      batches.at(-1)!.push(item);
+      chars += item.passage.length;
+    }
+    return batches;
+  };
+  const asWritten = pack(items);
+  const ordered = pack(items.map((item) => ({ item, n: hardToTell(item.claim, item.passage) })).sort((a, b) => b.n - a.n).map((x) => x.item));
+  return ordered.length <= asWritten.length ? ordered : asWritten;
 }
 
 export interface AfterAnswer {
@@ -181,13 +190,17 @@ export async function readAnswersAgain({ messages, finished, path, totalPages, s
       wrote += usage?.outputTokens ?? 0;
       return text;
     };
+    // As many as ever in all, though those marked now stand together in the first calls (59.0).
+    let again = MAX_AGAIN * batches.length;
     const readBatch = async (items: Compared[]): Promise<Record<string, boolean>> => {
       const wrong = parseSecondReading(await ask(SECOND_READING_PROMPT, secondReadingRequest(items)), items.length);
       if (signal.aborted) return {};
       // What it would mark, it is asked about again, to say what each side states before it judges (51.0). Before anything is marked: a mark that comes and goes is worse than a late one.
       const marked = items.flatMap((_, i) => (wrong[i] ? [i] : []));
       // One sentence to a call: six together is what makes a small model mark a right one.
-      await Promise.all(marked.slice(0, MAX_AGAIN).map(async (i) => {
+      const asked = marked.slice(0, again);
+      again -= asked.length;
+      await Promise.all(asked.map(async (i) => {
         const said = await ask(COMPARE_PROMPT, compareRequest(items[i]!), COMPARE_TOKENS).catch(() => "");
         if (parseCompared(said) === false) wrong[i] = false;
         else if (items[i]!.worked && parseCompared(said)) {

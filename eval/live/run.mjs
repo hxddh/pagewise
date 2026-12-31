@@ -410,7 +410,7 @@ async function ask(browser, q, run) {
           if (typeof invoke !== "function") return null;
           const names = await invoke("store_list_cmd", { dir: "chats" }).catch(() => []);
           for (const name of [...(Array.isArray(names) ? names : [])].reverse()) {
-            const raw = await invoke("store_read_cmd", { name: `chats/${name}` }).catch(() => null);
+            const raw = await invoke("store_read_cmd", { name }).catch(() => null);
             if (typeof raw !== "string") continue;
             try {
               const msgs = JSON.parse(raw);

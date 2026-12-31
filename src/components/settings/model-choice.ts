@@ -7,7 +7,7 @@
 import { ensureCapabilities, resolveCapabilities } from "../../model/capabilities";
 import { loadCatalogs } from "../../model/catalogs";
 import { RECOMMENDED_MODELS, type ListedModel } from "../../model/discovery";
-import type { CapabilitySource, Connection, ConnectionKind, ModelCapabilities, RoleId } from "../../model/types";
+import type { Connection, ConnectionKind, ModelCapabilities, RoleId } from "../../model/types";
 
 type T = (key: string, vars?: Record<string, string | number>) => string;
 
@@ -126,22 +126,17 @@ export function capabilityTags(caps: ModelCapabilities, t: T): string[] {
   return tags;
 }
 
+/** Tokens a dense page of a document comes to, near enough to say how many fit. */
+const PAGE_TOKENS = 1_000;
+
 /**
- * The tags and where they came from: "Uses tools · 128K context — from OpenRouter". A context size of another source
- * says its own beside it (56.0): "from the AI SDK catalog, assumed" did not say what was assumed.
+ * What the reader has of a model, in their words (59.0): "Sees images · about 128 pages at once". An assumed size says
+ * so (56.0); what each was read from is in the tooltip, and what it cannot do has a line of its own (`unusableFor`).
  */
 export function capabilityLine(caps: ModelCapabilities, t: T): string {
-  const { tools, vision, reasoning, context } = caps.sources;
-  const others = new Set<CapabilitySource>([tools, vision, reasoning]);
-  const size = t("settings.capContext", { tokens: formatTokens(caps.contextTokens) });
-  const source = t(`settings.source.${context}`);
-  // In Chinese, Chinese brackets.
-  const beside = /\p{Script=Han}/u.test(size) ? `${size}（${source}）` : `${size} (${source})`;
-  const own = others.has(context) && others.size === 1 ? size : beside;
-  return t("settings.capsLine", {
-    tags: capabilityTags(caps, t).map((tag) => (tag === size ? own : tag)).join(" · "),
-    sources: [...others].map((s) => t(`settings.source.${s}`)).join(", "),
-  });
+  const room = t("settings.capPages", { count: Math.max(1, Math.round(caps.contextTokens / PAGE_TOKENS)) });
+  const assumed = caps.sources.context === "default" ? [t("settings.source.default")] : [];
+  return [...(caps.vision ? [t("settings.capVision")] : []), room, ...assumed].join(" · ");
 }
 
 /** One line per capability and its source, for a tooltip. */

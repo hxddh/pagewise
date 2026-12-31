@@ -7,6 +7,8 @@ import {
 } from "./citations";
 import { checkCitation, comparedText, withClaim } from "./citation-check";
 import { claimBefore, coCitationsBefore } from "./answer-tables";
+import { applyCitationMoves } from "./answer-markdown";
+import { quoteLines, sameSubject, type CitationMove } from "./citation-fixes";
 import { excerptAround } from "./passage-excerpt";
 import { quotedData } from "./prompt-fence";
 import { foldTerm, tokenize } from "./ranked-search";
@@ -107,10 +109,14 @@ export function absencesIn(answer: string): string[] {
  * model that did not mark it.
  */
 export function isUncitedFactualAnswer(answer: string): boolean {
+  return uncitedSentences(answer).length > 0;
+}
+
+/** The sentences such an answer is to have quotes for (59.0), as it writes them; none for an answer that needs none. */
+export function uncitedSentences(answer: string): string[] {
   const trimmed = answer.trim();
   const minChars = /\p{Script=Han}/u.test(trimmed) ? 24 : 50;
-  if (trimmed.length < minChars) return false;
-  if (extractMalformedCitations(trimmed).length > 0) return false;
+  if (trimmed.length < minChars || extractMalformedCitations(trimmed).length > 0) return [];
   // An answer that says in words the document has nothing is a refusal. One that states figures
   // and adds "the exact breakdown is not provided" is not (50.0): it went out with no citation at all.
   if (!hasNotInDocumentMark(trimmed) && REFUSAL_ANSWER_RE.test(trimmed)) {
@@ -118,7 +124,7 @@ export function isUncitedFactualAnswer(answer: string): boolean {
     const stated = said.filter((s) => s.trim().length >= 12 && !REFUSAL_ANSWER_RE.test(s) && /\d/.test(s.replace(/\b(?:pages?|sections?|chapters?|p\.?)\s*\d+|第\s*\d+\s*[页章节条]/gi, "")));
     // Nor is a table or list of what it does say, whatever the first sentence was.
     const listed = trimmed.split("\n").filter((l) => isListed(l) && !REFUSAL_ANSWER_RE.test(l)).length;
-    if (listed < 3 && (REFUSAL_ANSWER_RE.test(said[0]!) || stated.length < 2)) return false;
+    if (listed < 3 && (REFUSAL_ANSWER_RE.test(said[0]!) || stated.length < 2)) return [];
   }
   // v43: a citation's quote is the page's words, and its `. ` or `。` ends no
   // sentence of the answer. Each 〔…〕 is masked to one marker before the answer
@@ -141,15 +147,13 @@ export function isUncitedFactualAnswer(answer: string): boolean {
     .map((s) => s.trim())
     .filter((s) => s.length >= 12 && !/^#{1,6}\s/.test(s) && !/^\|?\s*[-:]+\s*\|/.test(s))
     .filter((s) => !s.includes(ABSENT_MARK));
-  const cites = extractCitations(trimmed);
-  if (cites.length === 0) {
-    if (sentences.length >= 2) return true;
-    return hasNotInDocumentMark(trimmed) ? /\d/.test(sentences.join(" ")) : /\d/.test(trimmed);
+  const uncited = sentences.filter((s) => !isCited(s) && !REFUSAL_ANSWER_RE.test(s));
+  if (extractCitations(trimmed).length === 0) {
+    const states = /\d/.test(hasNotInDocumentMark(trimmed) ? sentences.join(" ") : trimmed);
+    return sentences.length >= 2 || states ? (uncited.length > 0 ? uncited : sentences.length > 0 ? sentences : [trimmed.split("\n")[0]!]) : [];
   }
   // Mixed-answer coverage guard (42.0): 1 cited sentence cannot shield 4+ uncited factual claims.
-  if (sentences.length < 3) return false;
-  const uncited = sentences.filter((s) => !isCited(s) && !REFUSAL_ANSWER_RE.test(s));
-  return uncited.length >= 2 && uncited.length / sentences.length >= 0.6;
+  return sentences.length >= 3 && uncited.length >= 2 && uncited.length / sentences.length >= 0.6 ? uncited : [];
 }
 
 /** The whole message is a greeting, thanks, or a question about the assistant itself. */
@@ -184,13 +188,43 @@ export function isGeneralAnswer(question: string, answer: string, pages: readonl
   return said.filter(has).length < said.length * 0.55;
 }
 
-/** The note the run receives when a factual answer omits required inline citations (41.0/42.0). */
-export function missingCitationsMessage(): string {
+/** As many sentences as one note asks quotes for, and as much of each as tells it from the others. */
+const MAX_ASKED = 12;
+const MAX_SHOWN = 100;
+
+/**
+ * The note the run receives when a factual answer omits its citations (41.0/42.0). It asks for the quotes and nothing
+ * else (59.0): asked to write the answer again, a model wrote another one, and a right sentence went for a worse.
+ */
+export function missingCitationsMessage(sentences: readonly string[]): string {
   return (
-    "Citation check — factual claims in your answer are missing inline 〔pN \"exact quote\"〕 citations.\n" +
-    "Rewrite your answer in the same language as the reader's question, citing every factual claim right after it as 〔pN \"exact words from page N\"〕 (one exact page number or adjacent pair like p5-6, with a short verbatim quote from the document). " +
-    "Where the document does not contain something, say so and end that sentence with 〔—〕."
+    "Citation check — these sentences of your answer cite nothing:\n" +
+    `${sentences.slice(0, MAX_ASKED).map((s, i) => `${i + 1}. ${s.slice(0, MAX_SHOWN)}`).join("\n")}\n` +
+    "Do not write the answer again. Reply with one line for each and nothing else: its number, then →, then 〔pN \"exact words from page N\"〕 that say what the sentence says. " +
+    "Read the pages first when you have not. Leave nothing after → where the document does not say it."
   );
+}
+
+/**
+ * The lines that answer such a note, each with only the quotes that bear its sentence out (59.0): on their page, about
+ * the same thing, and against nothing it says, with no figure of its own they leave open. Checked by the rules alone.
+ */
+export async function quotesThatHold(path: string, totalPages: number, sentences: readonly string[], reply: string): Promise<CitationMove[] | null> {
+  const lines = quoteLines(reply, sentences);
+  if (!lines) return null;
+  const { citationMoves } = await import("./citation-moves");
+  return Promise.all(lines.map(async ({ line, n, marks }) => {
+    const claim = sentences[n - 1]!.replace(/^\s*(?:[-*•]|\d+[.)])\s+/, "");
+    const written = `${claim} ${marks}`;
+    const said = applyCitationMoves(written, await citationMoves(path, totalPages, written).catch(() => []));
+    const held = await Promise.all(extractCitations(said).map(async (c) => {
+      if (!c.quote || quoteTooLong(c.quote)) return [];
+      const read = withClaim(await checkCitation(path, totalPages, c), claim, c.quote, path, coCitationsBefore(said, c.index));
+      const bears = read?.status === "located" && !read.unsettled?.length && sameSubject(claim, `${c.quote} ${read.passage ?? ""}`);
+      return bears ? [c.raw] : [];
+    }));
+    return { raw: line, fixed: held.flat().length > 0 ? `${n} → ${held.flat().join(" ")}` : "", page: 0 };
+  }));
 }
 
 /**

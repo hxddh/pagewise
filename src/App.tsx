@@ -5,6 +5,7 @@ import { BACKED_UP_STORES } from "./lib/atomic-store";
 import { restoreAndReload } from "./lib/store-restore";
 import { DRAFTS_FILE, draftOf, useAskDraft } from "./lib/drafts";
 import { PREFERENCES_FILE } from "./lib/preferences";
+import { MODELS_FILE } from "./model/store";
 import { useWorkbench } from "./session/useWorkbench";
 import { useI18n } from "./i18n";
 import { resolveAppVersion } from "./lib/app-version";
@@ -160,8 +161,8 @@ function AppContent() {
       subscribeStoreUnreadable((store) =>
         // Unfinished words, begun again in a new file.
         !(store.damaged && store.file === DRAFTS_FILE) && showToast(
-          // The preferences are replaced by the next change, not kept (v47 review).
-          store.damaged && store.file === PREFERENCES_FILE ? t("toast.preferencesUnreadable") : t("toast.storeUnreadable", { file: store.file }),
+          // The settings are begun again by the next change (v47 review).
+          store.damaged && (store.file === PREFERENCES_FILE || store.file === MODELS_FILE) ? t("toast.preferencesUnreadable") : t("toast.storeUnreadable", { file: store.file }),
           "error",
           // The marks and the record keep a last good copy (38.0): one press puts it back and reloads.
           store.damaged && BACKED_UP_STORES.includes(store.file)

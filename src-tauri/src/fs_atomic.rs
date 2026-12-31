@@ -39,6 +39,54 @@ pub(crate) fn rename_with_retry(from: &Path, to: &Path) -> io::Result<()> {
     }
 }
 
+/// Whether a disk answered that it cannot do this kind of flush, not that the flush failed.
+fn cannot_sync(e: &io::Error) -> bool {
+    // ENOTTY and EINVAL everywhere; ENOTSUP and EOPNOTSUPP as macOS and Linux number them.
+    let codes: &[i32] = if cfg!(target_vendor = "apple") {
+        &[25, 22, 45, 102]
+    } else {
+        &[25, 22, 95]
+    };
+    cfg!(unix) && e.raw_os_error().is_some_and(|code| codes.contains(&code))
+}
+
+/// `sync_all`, on disks that cannot do it too (59.0). On a Mac it asks for a full flush, which a network share
+/// refuses: every export to one failed. Then `plain` is asked, and a disk that has no flush at all has what
+/// was written to it, as any program's file does.
+fn sync_with(
+    full: impl FnOnce() -> io::Result<()>,
+    plain: impl FnOnce() -> io::Result<()>,
+) -> io::Result<()> {
+    match full() {
+        Err(e) if cannot_sync(&e) => match plain() {
+            Err(e) if cannot_sync(&e) => Ok(()),
+            done => done,
+        },
+        done => done,
+    }
+}
+
+/// Flush `file` to its disk, as far as the disk can.
+pub(crate) fn sync_file(file: &File) -> io::Result<()> {
+    sync_with(
+        || file.sync_all(),
+        || {
+            #[cfg(unix)]
+            {
+                use std::os::fd::AsRawFd;
+                unsafe extern "C" {
+                    fn fsync(fd: std::ffi::c_int) -> std::ffi::c_int;
+                }
+                // SAFETY: the descriptor of a file that is open for the length of the call.
+                if unsafe { fsync(file.as_raw_fd()) } != 0 {
+                    return Err(io::Error::last_os_error());
+                }
+            }
+            Ok(())
+        },
+    )
+}
+
 /// Commit a fully written and fsynced temp file to `path`, removing `tmp` on error.
 pub(crate) fn commit_temp(tmp: &Path, path: &Path) -> io::Result<()> {
     if let Err(e) = rename_with_retry(tmp, path) {
@@ -47,7 +95,7 @@ pub(crate) fn commit_temp(tmp: &Path, path: &Path) -> io::Result<()> {
     }
     let parent = path.parent().unwrap_or_else(|| Path::new("."));
     if let Ok(dir) = File::open(parent) {
-        let _ = dir.sync_all();
+        let _ = sync_file(&dir);
     }
     Ok(())
 }
@@ -88,7 +136,7 @@ pub(crate) fn write_atomic_bytes(
 ) -> io::Result<()> {
     let parent = path.parent().unwrap_or_else(|| Path::new("."));
     let (tmp, mut file) = create_temp_file(parent, counter, seq_offset, private_mode)?;
-    if let Err(e) = file.write_all(bytes).and_then(|()| file.sync_all()) {
+    if let Err(e) = file.write_all(bytes).and_then(|()| sync_file(&file)) {
         drop(file);
         let _ = std::fs::remove_file(&tmp);
         return Err(e);
@@ -105,6 +153,40 @@ pub(crate) fn write_atomic_bytes(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[cfg(unix)]
+    #[test]
+    fn a_disk_that_cannot_flush_fully_is_flushed_plainly_and_a_failed_flush_fails() {
+        let refused = || {
+            io::Error::from_raw_os_error(if cfg!(target_vendor = "apple") {
+                45
+            } else {
+                95
+            })
+        };
+        let broken = || io::Error::from_raw_os_error(5);
+        let mut asked = 0;
+        let mut run = |full: Option<io::Error>, plain: Option<io::Error>| {
+            sync_with(
+                || full.map_or(Ok(()), Err),
+                || {
+                    asked += 1;
+                    plain.map_or(Ok(()), Err)
+                },
+            )
+            .is_ok()
+        };
+        assert!(run(None, Some(broken())));
+        assert!(run(Some(refused()), None));
+        assert!(run(Some(refused()), Some(refused())));
+        assert!(!run(Some(refused()), Some(broken())));
+        assert!(!run(Some(broken()), None));
+        assert_eq!(asked, 3);
+        // The plain flush itself, on a real file.
+        let path = std::env::temp_dir().join(format!("pagewise-sync-{}", std::process::id()));
+        assert!(sync_file(&File::create(&path).unwrap()).is_ok());
+        let _ = std::fs::remove_file(&path);
+    }
 
     #[test]
     fn recognizes_windows_sharing_and_lock_violations() {

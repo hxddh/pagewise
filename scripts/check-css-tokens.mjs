@@ -18,8 +18,8 @@ import { readdirSync, readFileSync, statSync } from "node:fs";
 import { join } from "node:path";
 
 const ROOT = "src";
-/** Injected by pdf.js at runtime rather than declared by this project. */
-const EXTERNAL = new Set(["--total-scale-factor", "--scale-factor"]);
+/** Injected by pdf.js, or by Radix on a popover, at runtime rather than declared by this project. */
+const EXTERNAL = new Set(["--total-scale-factor", "--scale-factor", "--radix-popover-content-available-height"]);
 
 function cssFiles(dir) {
   const out = [];

@@ -13,6 +13,7 @@
  */
 
 import type { ZoomMode } from "../../lib/zoom";
+import { BESIDE_ROOM } from "./beside-page";
 
 /** A page's intrinsic size in PDF points (scale 1). */
 export interface PageSize {
@@ -175,7 +176,7 @@ export function currentPageAtScroll(
 }
 
 /** Where in the view a reader reads: a citation and a search hit are brought to this line too (`offsetForPageRect`). */
-const READING_LINE = 0.3;
+export const READING_LINE = 0.3;
 
 /** A place on a page, 0 to 1 down it; past 1 in the gap below. */
 export interface ReadingPoint {
@@ -381,6 +382,15 @@ export function scrollShiftForScale(
  */
 export const FIT_WIDTH_MAX_PAGE_WIDTH = 920;
 
+/**
+ * The most a portrait page fitted to the width is wide while an answer is up (59.0): it gives up to 15% for the
+ * answer to stand beside it. Where that is not enough the page is left alone, and the answer lies over its corner.
+ */
+export function askedPortrait(containerWidth: number): number {
+  const left = containerWidth - BESIDE_ROOM;
+  return left >= 0.85 * Math.min(FIT_WIDTH_MAX_PAGE_WIDTH, containerWidth - 2 * FRAME_PADDING) ? left : Infinity;
+}
+
 /** The page's margin on each side, and the dots' strip where cards do not fit. */
 export const FRAME_PADDING = 24;
 const PADDING = { left: FRAME_PADDING, right: FRAME_PADDING };
@@ -438,11 +448,11 @@ export interface WideFit {
  * How landscape pages are fitted to the width (57.0). The book-like measure is a portrait page's: a slide held to it
  * was half the size "Fit page" gave it on a wide screen. `src-tauri/src/first_view.rs` (`placed`) has the same rule.
  */
-export function wideFit(ref: PageSize | undefined, viewportHeight: number, gap: number = PAGE_GAP): WideFit {
+export function wideFit(ref: PageSize | undefined, viewportHeight: number, gap: number = PAGE_GAP, most = Infinity): WideFit {
   return {
     height: Math.max(0, viewportHeight - gap * 2),
     // Beside a page larger than the measure, the portrait ones keep it.
-    portrait: ref && isLandscape(ref) ? FIT_WIDTH_MAX_PAGE_WIDTH : Infinity,
+    portrait: Math.min(most, ref && isLandscape(ref) ? FIT_WIDTH_MAX_PAGE_WIDTH : Infinity),
   };
 }
 

@@ -27,8 +27,7 @@ export function isOverlayOpen(): boolean {
 
 // --- Escape-layer stack -----------------------------------------------------
 // Stacked overlays register a layer so only the topmost one handles the Escape
-// key. Each push returns a unique id; the overlay checks isTopOverlayLayer(id)
-// before acting on Escape and pops on unmount.
+// key. Each push returns a unique id, and the overlay pops it on unmount.
 //
 // Since 18.0 the modals themselves do not read this: Radix owns their Escape,
 // and its own stack decides which of them is on top. What still reads it is the
@@ -51,9 +50,4 @@ export function pushOverlayLayer(): number {
 export function popOverlayLayer(id: number): void {
   const idx = overlayLayerStack.lastIndexOf(id);
   if (idx !== -1) overlayLayerStack.splice(idx, 1);
-}
-
-/** True when the given layer id is the topmost (Escape-owning) layer. */
-export function isTopOverlayLayer(id: number): boolean {
-  return overlayLayerStack.length > 0 && overlayLayerStack[overlayLayerStack.length - 1] === id;
 }

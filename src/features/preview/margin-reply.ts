@@ -1,4 +1,6 @@
 import type { UIMessage } from "ai";
+import { taskLine, taskOfMessage } from "../../lib/asked-task";
+import type { TranslateFn } from "../../lib/llm-errors";
 import { visibleText } from "../../lib/conversation-search";
 import { getPageWiseMetadata, type PageWiseMessageMetadata } from "../../lib/message-metadata";
 import { findLastMessage } from "../../lib/messages-utils";
@@ -37,13 +39,14 @@ export function marginReplyFor(
 }
 
 /** What `messageId` answers, or without one the question last asked: the card's heading (58.0). */
-export function questionOf(list: readonly UIMessage[], messageId?: string): string | null {
+export function questionOf(list: readonly UIMessage[], t: TranslateFn, messageId?: string): string | null {
   const end = messageId ? list.findIndex((m) => m.id === messageId) : list.length;
   const asked = findLastMessage(list.slice(0, Math.max(0, end)), (m) => m.role === "user");
-  return (asked && visibleText(asked).trim()) || null;
+  const task = asked && taskOfMessage(asked, t);
+  return task ? taskLine(task, t) : (asked && visibleText(asked).trim()) || null;
 }
 
 /** The question a failed run leaves without a whole answer (54.0), which the margin has no transcript to show. */
-export function failedQuestionIn(list: readonly UIMessage[]): string | null {
-  return questionOf(list);
+export function failedQuestionIn(list: readonly UIMessage[], t: TranslateFn): string | null {
+  return questionOf(list, t);
 }

@@ -25,7 +25,7 @@ import { answerAsShown } from "../lib/context-echo";
 import { readingsRevision } from "../lib/second-reading-store";
 import { assistantFooterShown, getPageWiseMetadata, type PageWiseUIMessage } from "../lib/message-metadata";
 import { Button } from "./ui/Button";
-import { AnswerNotes } from "./AnswerNotes";
+import { AnswerNotes, TallyWords } from "./AnswerNotes";
 import { AnswerUsage, hasUsageLine } from "./AnswerUsage";
 import { hasAnswerTable, tablesToCsv, type CsvLabels } from "../lib/answer-tables";
 import { saveTextFile } from "../lib/save-markdown";
@@ -403,14 +403,8 @@ function MessageAssistantFooterInner({
   // Beside the answer, only what asks for the reader's eyes (48.0): sentences to
   // look at on their page, and quotes not found. The whole count — verified, no
   // quote, not checked — is in More, and is what hovering the line says.
-  const concerns = counts
-    ? ATTENTION_STATES.filter((state) => counts[state] > 0).map((state, i) => (
-        <span key={state} className={`citation-tally-${state} tone-${state}`}>
-          {i > 0 ? " · " : ""}
-          {t(`cite.tallyLevel.${state}`, { count: String(counts[state]) })}
-        </span>
-      ))
-    : [];
+  const states = ATTENTION_STATES.filter((state) => counts?.[state]);
+  const concerns = counts && <TallyWords counts={counts} states={states} />;
 
   return (
     <div className="message-assistant-footer">
@@ -473,7 +467,7 @@ function MessageAssistantFooterInner({
         </div>
         )}
         {fullTally && (
-          <p className="citation-tally" data-quiet={concerns.length > 0 ? undefined : ""} aria-live="polite" title={fullTally}>
+          <p className="citation-tally" data-quiet={states.length > 0 ? undefined : ""} aria-live="polite" title={fullTally}>
             {verifyItems.length > 0 ? (
               // raw-button: the tally is the stepper's handle; a control's padding would break the row
               <button

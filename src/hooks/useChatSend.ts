@@ -1,9 +1,12 @@
 import { useCallback, useLayoutEffect, useRef } from "react";
 import type { RefObject } from "react";
+import type { AskedTask } from "../lib/asked-task";
 import type { LoadedDocument } from "../lib/types";
 import type { DocAgent, SendDocumentMessageOptions } from "./useDocAgent";
 
 export interface SendOptions {
+  /** The checklist or memo the text is the instructions of (59.0): what the conversation shows for it. */
+  task?: AskedTask;
   /**
    * Called once it is known how the text goes — steered into the open run, or
    * sent as a new question — and only if it goes (47.1.0). A checklist launch
@@ -118,6 +121,7 @@ export function useChatSend({
       let asked = false;
       const payload: SendDocumentMessageOptions = {
         text,
+        task: opts?.task,
         onAsked: () => {
           asked = true;
         },

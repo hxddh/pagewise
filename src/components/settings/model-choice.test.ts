@@ -80,14 +80,14 @@ describe("what a role needs", () => {
   });
 });
 
-describe("where a model's abilities were read (56.0)", () => {
-  const t = (k: string, v?: Record<string, unknown>) =>
-    k === "settings.capsLine" ? `${v!.tags} — ${v!.sources}` : k === "settings.capContext" ? `${v!.tokens} context` : k.replace(/^settings\.(source\.)?/, "");
-  const line = (context: "catalog" | "default") =>
-    capabilityLine(caps({ contextTokens: 32_000, sources: { vision: "catalog", tools: "catalog", reasoning: "catalog", context } }), t as never);
-  it("says what is assumed, when only the context size is", () => {
-    expect(line("default")).toMatch(/ · 32K context \(default\) — catalog$/);
-    expect(line("catalog")).toMatch(/ · 32K context — catalog$/);
+describe("what a model can do, in the reader's words (59.0)", () => {
+  const t = (k: string, v?: Record<string, unknown>) => k.replace("settings.", "") + (v ? ` ${v.count}` : "");
+  const line = (context: "catalog" | "default", vision = true) =>
+    capabilityLine(caps({ vision, contextTokens: 131_072, reasoningEfforts: ["low"], sources: { vision: "catalog", tools: "catalog", reasoning: "catalog", context } }), t as never);
+  it("is what it sees and how many pages it takes, and says when that is assumed", () => {
+    expect(line("catalog")).toBe("capVision · capPages 131");
+    expect(line("catalog", false)).toBe("capPages 131");
+    expect(line("default")).toBe("capVision · capPages 131 · source.default");
   });
 });
 

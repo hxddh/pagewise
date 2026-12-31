@@ -45,6 +45,8 @@ vi.mock("../../components/MessageAssistantFooter", () => ({
 const { MessageRow } = await import("./MessageRow");
 const { draftOf, setDraft, __resetDraftsForTests } = await import("../../lib/drafts");
 
+const { buildDraftFromRecordPrompt } = await import("../../lib/playbooks");
+
 const assistant: UIMessage = {
   id: "a1",
   role: "assistant",
@@ -121,6 +123,14 @@ describe("MessageRow", () => {
       expect(onEdit).toHaveBeenCalledWith("u1", "what about cost?"),
     );
     await vi.waitFor(() => expect(view.container.querySelector("textarea")).toBeNull());
+  });
+
+  it("offers no Edit of a checklist's instructions, which the reader did not write (59.0)", () => {
+    const sent = { ...question, metadata: { task: { title: "Fees", items: [] } } } as UIMessage;
+    expect(render(<MessageRow {...base} message={sent} onEdit={vi.fn()} />).queryByText("agent.editMessage")).toBeNull();
+    cleanup();
+    const old = { ...question, parts: [{ type: "text", text: buildDraftFromRecordPrompt("en") }] } as UIMessage;
+    expect(render(<MessageRow {...base} message={old} onEdit={vi.fn()} />).queryByText("agent.editMessage")).toBeNull();
   });
 
   it("edits the question under its passage, which can be taken off (55.0)", async () => {

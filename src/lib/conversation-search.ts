@@ -52,13 +52,15 @@ export function visibleText(message: UIMessage): string {
 export function searchMessages(
   messages: readonly UIMessage[],
   query: string,
+  /** What stands in place of a message's own words (59.0): a checklist's name and items. */
+  shown?: (message: UIMessage) => string | null,
 ): MessageMatch[] {
   const needle = query.trim().toLowerCase();
   if (!needle) return [];
 
   const out: MessageMatch[] = [];
   for (const message of messages) {
-    const text = visibleText(message);
+    const text = shown?.(message) ?? visibleText(message);
     const index = text.toLowerCase().indexOf(needle);
     if (index < 0) continue;
     const from = Math.max(0, index - EXCERPT_BEFORE);

@@ -5,7 +5,7 @@ import { findingsComplete, getFindings, subscribeFindings } from "./finding-stor
 import { loadPageRuns as pageRuns } from "./finding-anchor-cache";
 import { confirmMarks, evidenceRestored, getMarks, importMarks, marksComplete, noteEvidenceRestored, subscribeMarks, type NewMark } from "./mark-store";
 import { getPageGeometry, hideBakedAnnotations } from "./pdf";
-import { PAGEWISE_AUTHOR } from "./pdf-annotations";
+import { PAGEWISE_AUTHOR, PAGEWISE_MAX_CONTENTS } from "./pdf-annotations";
 import type { Finding } from "./finding-store";
 import type { LoadedDocument, PdfRect, TextItemRect } from "./types";
 
@@ -108,7 +108,7 @@ async function findingTest(path: string, findings: readonly Finding[]) {
   return async (note: { page: number; contents: string; rects: readonly PdfRect[] }): Promise<boolean> => {
     const said = oneLine(note.contents);
     for (const f of findings) {
-      if (!checked(note.page).some((how) => oneLine(`${f.claim}\n\n${how}`) === said)) continue;
+      if (!checked(note.page).some((how) => oneLine(`${f.claim}\n\n${how}`.slice(0, PAGEWISE_MAX_CONTENTS)) === said)) continue;
       const placed = await resolvePlacement(path, f).catch(() => null);
       if (!placed || !("anchor" in placed)) continue;
       const { page, rects, secondPage } = placed.anchor;

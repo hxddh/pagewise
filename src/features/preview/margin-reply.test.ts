@@ -1,6 +1,9 @@
 import { describe, expect, it } from "vitest";
 import type { UIMessage } from "ai";
-import { failedQuestionIn, marginReplyFor } from "./margin-reply";
+import { buildPlaybookPrompt, BUILTIN_PLAYBOOKS } from "../../lib/playbooks";
+import { failedQuestionIn, marginReplyFor, questionOf } from "./margin-reply";
+
+const t = (key: string, vars?: Record<string, string | number>) => [key, ...Object.values(vars ?? {})].join(" ");
 
 const msg = (id: string, role: "user" | "assistant", text: string) =>
   ({ id, role, parts: [{ type: "text", text }] }) as unknown as UIMessage;
@@ -25,7 +28,12 @@ describe("the margin reply card", () => {
 
 it("finds the question a failed run was about (54.0)", () => {
   const says = (role: "user" | "assistant", text: string) => ({ id: text, role, parts: [{ type: "text", text }] }) as UIMessage;
-  expect(failedQuestionIn([says("user", "one"), says("assistant", "ok"), says("user", "two")])).toBe("two");
-  expect(failedQuestionIn([says("user", "one"), says("assistant", "Half an ans")])).toBe("one");
-  expect(failedQuestionIn([])).toBeNull();
+  expect(failedQuestionIn([says("user", "one"), says("assistant", "ok"), says("user", "two")], t)).toBe("two");
+  expect(failedQuestionIn([says("user", "one"), says("assistant", "Half an ans")], t)).toBe("one");
+  expect(failedQuestionIn([], t)).toBeNull();
+});
+
+it("heads a checklist's answer with its name, not with its instructions (59.0)", () => {
+  const list = [msg("u1", "user", buildPlaybookPrompt(BUILTIN_PLAYBOOKS[0]!, "en")), msg("a1", "assistant", "Done")];
+  expect(questionOf(list, t)).toBe(`playbooks.contractRisk · playbooks.points ${BUILTIN_PLAYBOOKS[0]!.items.length}`);
 });
