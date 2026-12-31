@@ -160,6 +160,10 @@ describe("asked for and not done (58.0)", () => {
     expect(await after("In plain words, please.")).toEqual({ nudged: 0, notDone: "mark" });
     expect(await after("Mark the warranty too.")).toEqual({ nudged: 1, notDone: "mark" });
     expect(wantedActions("标出违约金", ["另外，请导出报告"])).toEqual({ wanted: ["mark", "export"], pressing: ["export"] });
+    // The latest word of two that contradict each other, whichever came first.
+    expect(wantedActions("Remove all highlights", ["Highlight the fee instead"]).wanted).toEqual(["mark"]);
+    expect(wantedActions("Highlight the fee", ["Remove the highlights"]).wanted).toEqual(["unmark"]);
+    expect(wantedActions("把刚才那条记录撤回", ["把结论记录下来"]).wanted).toEqual(["record"]);
     expect(wantedActions("解释这一条", ["请标出违约金"])).toEqual({ wanted: ["mark"], pressing: ["mark"] });
   });
 
@@ -257,6 +261,8 @@ const PHRASES: ReadonlyArray<readonly [string, readonly AskedAction[], string?]>
   ["Unmark clause 5", ["unmark"]],
   ["Delete the last entry from the record", ["withdraw"]],
   ["Undo that", ["unmark"], "Mark the fees"],
+  ["Undo that", ["mark"], "Remove the highlights"],
+  ["Undo that", [], "Export the report"],
   ["把你刚才标的都撤销", ["unmark"]],
   ["取消标注", ["unmark"]],
   ["把高亮去掉", ["unmark"]],

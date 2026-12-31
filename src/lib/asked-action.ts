@@ -6,7 +6,7 @@
  */
 export type AskedAction = "mark" | "record" | "export" | "unmark" | "withdraw";
 
-export const INVERSE: Partial<Record<AskedAction, AskedAction>> = { mark: "unmark", record: "withdraw" };
+export const INVERSE: Partial<Record<AskedAction, AskedAction>> = { mark: "unmark", unmark: "mark", record: "withdraw", withdraw: "record" };
 
 /** The reader's own words: not the passage over the question, a checklist's items, nor what stands in quotation marks. */
 const ownWords = (text: string) => text.replace(/^(?:>|\d+\. \[).*$/gm, "").replace(/“[^”]*”|「[^」]*」|『[^』]*』|"[^"\n]*"/g, "it").trim();
@@ -105,7 +105,7 @@ export function askedActions(words: string, earlier: readonly string[] = []): As
       const found = chinese ? inChinese(clause, !first) : inEnglish(clause);
       const bare = clause.replace(chinese ? LEAD_ZH : LEAD, "");
       if (found.length > 0) for (const action of found) out.add(action);
-      else if (LAST_DONE.test(bare)) for (const action of before()) out.add(INVERSE[action] ?? action);
+      else if (LAST_DONE.test(bare)) for (const action of before().flatMap((a) => INVERSE[a] ?? [])) out.add(action);
       else if (!asks && !ASKS_BACK.test(clause) && (AGAIN.test(bare) || AGAIN_ZH.test(clause))) for (const action of before()) out.add(action);
     }
   }

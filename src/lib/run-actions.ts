@@ -34,7 +34,7 @@ export function runHistory(messages: readonly UIMessage[]): RunHistory {
     const action = doneBy(resultOf(part));
     if (!action) continue;
     // Marked, and then taken back: it is not marked.
-    for (const pair of Object.entries(INVERSE) as [AskedAction, AskedAction][]) if (pair.includes(action)) for (const a of pair) doneBefore.delete(a);
+    if (INVERSE[action]) doneBefore.delete(INVERSE[action]);
     doneBefore.add(action);
   }
   return {

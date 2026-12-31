@@ -308,16 +308,23 @@ mod tests {
             "marks.json",
             r#"{"marks":{"version":2,"docs":[{"path":"/w/a.pdf","marks":[]}]}}"#,
         );
+        // A path from its root on: on Windows, with its drive.
+        let old = if cfg!(windows) {
+            "C:/w/old.pdf"
+        } else {
+            "/w/old.pdf"
+        };
         put(
             "pagewise-v3-chats.json",
-            r#"{"/w/b.pdf":{"sidecar":"0000-1111"},"/w/old.pdf":[],"pagewise:identity-index":{"fnv":"/w/c.pdf"}}"#,
+            &r#"{"/w/b.pdf":{"sidecar":"0000-1111"},"OLD":[],"pagewise:identity-index":{"fnv":"/w/c.pdf"}}"#
+                .replace("OLD", old),
         );
         put("drafts.json", "{ damaged");
         let mut held = None;
         note_in(&dir, &mut held, &[PathBuf::from("/w/new.pdf")]);
         let mut got: Vec<_> = held.clone().unwrap().into_iter().collect();
         got.sort();
-        assert_eq!(got, ["/w/a.pdf", "/w/b.pdf", "/w/new.pdf", "/w/old.pdf"]);
+        assert_eq!(got, ["/w/a.pdf", "/w/b.pdf", "/w/new.pdf", old]);
         // The next start, with a store that cannot be read: nothing is taken for gone.
         let mut unread = None;
         note_in(&dir, &mut unread, &[]);
