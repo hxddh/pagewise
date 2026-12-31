@@ -2,21 +2,16 @@ import { memo, useEffect, useMemo, useRef, useState, useSyncExternalStore, type 
 import {
   AlertTriangle,
   Check,
-  CheckCheck,
   ChevronDown,
   ChevronUp,
-  Crosshair,
   MoreHorizontal,
-  FlaskConical,
-  StickyNote,
   LayoutList,
   MessageSquare,
   Pencil,
-  Sparkles,
+  Search,
   Table2,
   Trash2,
   Undo2,
-  User,
 } from "lucide-react";
 import { markdownToPlainText } from "../lib/markdown-text";
 import { hasFormula } from "../lib/plain-formula";
@@ -46,7 +41,8 @@ import {
 import { getMarks, marksAreStale, removeAssistantMarks, removeMark, restoreMark, restoreMarks, type Mark } from "../lib/mark-store";
 import { useFindingPlacement } from "../hooks/useFindingPlacement";
 import { trustNeedsReader, trustOf, type Trust } from "../lib/finding-trust";
-import { findingsToCsv, findingsToJson } from "../lib/playbooks";
+import type { AskedTask } from "../lib/asked-task";
+import { buildDraftFromRecordPrompt, findingsToCsv, findingsToJson } from "../lib/playbooks";
 import { PlaybookBar } from "./PlaybookBar";
 import { ChecklistTaskStrip } from "./ChecklistTaskStrip";
 
@@ -84,7 +80,7 @@ interface RecordPanelProps {
    */
   hasMessage?: (messageId: string) => boolean;
   /** Dispatch a structured Playbook or Draft-from-Record prompt to Chat (42.0). */
-  onRunPrompt?: (prompt: string, opts?: { checklist?: boolean }) => void;
+  onRunPrompt?: (prompt: string, opts?: { checklist?: boolean; task?: AskedTask }) => void;
   /** A run is going (46.0): a checklist task's Continue waits for it. */
   busy?: boolean;
   /** A prompt sent now would be refused, not steered (47.1.0): the playbooks wait. */
@@ -272,11 +268,12 @@ export const RecordPanel = memo(function RecordPanel({
   sendBlocked = false,
   pagesRead,
 }: RecordPanelProps) {
-  const { t } = useI18n();
+  const { t, locale } = useI18n();
   const toast = useOptionalToast();
   const [filter, setFilter] = useState("");
   const [thisPageOnly, setThisPageOnly] = useState(false);
   const [filterMode, setFilterMode] = useState<RecordFilterMode>("all");
+  const [searching, setSearching] = useState(false);
   const [exportOpen, setExportOpen] = useState(false);
   const exportBtnRef = useRef<HTMLButtonElement>(null);
   const [viewMode, setViewMode] = useState<RecordViewMode>("list");
@@ -402,6 +399,61 @@ export const RecordPanel = memo(function RecordPanel({
     }
   };
 
+  const confirmShown = () => {
+    const ids = unconfirmedLocatedIds;
+    const before = confirmationSnapshot(path, ids);
+    const n = confirmFindingsBatch(path, ids, stamp || undefined);
+    if (n > 0) toast?.showToast(t("record.confirmedBatchToast", { count: n }), "success", { label: t("nativeMenu.undo"), onClick: () => restoreConfirmations(path, before) });
+  };
+  const pick = (run: () => void) => () => {
+    setExportOpen(false);
+    run();
+  };
+  const narrowing = filter.trim() !== "" || filterMode !== "all";
+  const tools = hasControls && (
+    <>
+      <Button variant={thisPageOnly ? "secondary" : "ghost"} size="sm" aria-pressed={thisPageOnly} onClick={() => setThisPageOnly((v) => !v)}>
+        {t("record.thisPage")}
+      </Button>
+      <span className="record-tools-gap" />
+      {filtering && (
+        <Button
+          variant={searching || narrowing ? "secondary" : "ghost"}
+          size="sm"
+          icon
+          title={t("record.filterPlaceholder")}
+          aria-label={t("record.filterPlaceholder")}
+          aria-expanded={searching || narrowing}
+          onClick={() => {
+            setSearching(!(searching || narrowing));
+            setFilter("");
+            setFilterMode("all");
+          }}
+        >
+          <Search size={14} aria-hidden />
+        </Button>
+      )}
+      {total > 0 && (
+        <Button variant="ghost" size="sm" icon title={viewMode === "matrix" ? t("record.viewList") : t("record.viewMatrix")} aria-label={viewMode === "matrix" ? t("record.viewList") : t("record.viewMatrix")} aria-pressed={viewMode === "matrix"} onClick={() => setViewMode((v) => (v === "matrix" ? "list" : "matrix"))}>
+          {viewMode === "matrix" ? <LayoutList size={14} /> : <Table2 size={14} />}
+        </Button>
+      )}
+      {activeList.length > 0 && (
+        <>
+          <Button ref={exportBtnRef} variant="ghost" size="sm" icon aria-haspopup="menu" aria-expanded={exportOpen} title={t("agent.more")} aria-label={t("agent.more")} onClick={() => setExportOpen((o) => !o)}>
+            <MoreHorizontal size={14} aria-hidden />
+          </Button>
+          <AnchoredMenu open={exportOpen} onClose={() => setExportOpen(false)} anchorRef={exportBtnRef} className="anchored-popover" align="end">
+            {onRunPrompt && <ListRow role="menuitem" disabled={sendBlocked} label={t("record.draftFromRecord")} onClick={pick(() => onRunPrompt(buildDraftFromRecordPrompt(locale), { task: { title: t("playbooks.memo"), items: [] } }))} />}
+            {unconfirmedLocatedIds.length > 0 && <ListRow role="menuitem" label={t("record.confirmAllShort", { count: unconfirmedLocatedIds.length })} onClick={pick(confirmShown)} />}
+            <ListRow role="menuitem" label={t("record.exportCsv")} onClick={pick(() => void exportStructured("csv"))} />
+            <ListRow role="menuitem" label={t("record.exportJson")} onClick={pick(() => void exportStructured("json"))} />
+          </AnchoredMenu>
+        </>
+      )}
+    </>
+  );
+
   return (
     <div className="record-panel">
       {onRunPrompt && (
@@ -414,116 +466,22 @@ export const RecordPanel = memo(function RecordPanel({
           onRunPrompt={onRunPrompt}
         />
       )}
-      {onRunPrompt && (
-        <PlaybookBar path={path} hasEntries={activeList.length > 0} disabled={sendBlocked} onRunPrompt={onRunPrompt} />
+      {onRunPrompt ? <PlaybookBar path={path} disabled={sendBlocked} onRunPrompt={onRunPrompt}>{tools}</PlaybookBar> : hasControls && <div className="record-playbook-bar">{tools}</div>}
+
+      {hasControls && filtering && (searching || narrowing) && (
+        <Input
+          type="search"
+          size="sm"
+          className="record-filter"
+          autoFocus
+          value={filter}
+          placeholder={t("record.filterPlaceholder")}
+          aria-label={t("record.filterPlaceholder")}
+          onChange={(e) => setFilter(e.target.value)}
+        />
       )}
 
-      {hasControls && (
-        <div className="record-controls">
-          {filtering && (
-          <Input
-            type="search"
-            size="sm"
-            className="record-filter"
-            value={filter}
-            placeholder={t("record.filterPlaceholder")}
-            aria-label={t("record.filterPlaceholder")}
-            onChange={(e) => setFilter(e.target.value)}
-          />
-          )}
-          <Button
-            variant={thisPageOnly ? "secondary" : "ghost"}
-            size="sm"
-            className="record-page-toggle"
-            aria-pressed={thisPageOnly}
-            onClick={() => setThisPageOnly((v) => !v)}
-          >
-            {t("record.thisPage", { page: currentPage })}
-          </Button>
-          {total > 0 && (
-            <Button
-              variant="ghost"
-              size="sm"
-              icon
-              className="record-view-toggle"
-              title={viewMode === "matrix" ? t("record.viewList") : t("record.viewMatrix")}
-              aria-label={viewMode === "matrix" ? t("record.viewList") : t("record.viewMatrix")}
-              aria-pressed={viewMode === "matrix"}
-              onClick={() => setViewMode((v) => (v === "matrix" ? "list" : "matrix"))}
-            >
-              {viewMode === "matrix" ? <LayoutList size={14} /> : <Table2 size={14} />}
-            </Button>
-          )}
-          {total > 0 && (
-          <div className="record-batch-actions">
-            {unconfirmedLocatedIds.length > 0 && (
-              <Button
-                variant="ghost"
-                size="sm"
-                className="record-mini-btn"
-                title={t("record.confirmAll")}
-                onClick={() => {
-                  const ids = unconfirmedLocatedIds;
-                  const before = confirmationSnapshot(path, ids);
-                  const n = confirmFindingsBatch(path, ids, stamp || undefined);
-                  if (n > 0) {
-                    toast?.showToast(t("record.confirmedBatchToast", { count: n }), "success", {
-                      label: t("nativeMenu.undo"),
-                      onClick: () => {
-                        restoreConfirmations(path, before);
-                      },
-                    });
-                  }
-                }}
-              >
-                <CheckCheck size={12} aria-hidden />
-                {t("record.confirmAllShort", { count: unconfirmedLocatedIds.length })}
-              </Button>
-            )}
-            {/* Export is a menu, not two buttons (45.0): it is used once in a
-                while, and the bar is for reading the record. */}
-            {activeList.length > 0 && (
-              <>
-                <Button
-                  ref={exportBtnRef}
-                  variant="ghost"
-                  size="sm"
-                  icon
-                  className="record-mini-btn"
-                  aria-haspopup="menu"
-                  aria-expanded={exportOpen}
-                  title={t("commands.export")}
-                  aria-label={t("commands.export")}
-                  onClick={() => setExportOpen((o) => !o)}
-                >
-                  <MoreHorizontal size={14} aria-hidden />
-                </Button>
-                <AnchoredMenu
-                  open={exportOpen}
-                  onClose={() => setExportOpen(false)}
-                  anchorRef={exportBtnRef}
-                  className="anchored-popover"
-                  align="end"
-                >
-                  <ListRow
-                    role="menuitem"
-                    label={t("record.exportCsv")}
-                    onClick={() => { setExportOpen(false); void exportStructured("csv"); }}
-                  />
-                  <ListRow
-                    role="menuitem"
-                    label={t("record.exportJson")}
-                    onClick={() => { setExportOpen(false); void exportStructured("json"); }}
-                  />
-                </AnchoredMenu>
-              </>
-            )}
-          </div>
-          )}
-        </div>
-      )}
-
-      {total > 0 && filtering && (
+      {total > 0 && filtering && (searching || narrowing) && (
           <div className="record-filter-chips" role="group" aria-label={t("record.filterByStatus")}>
             {(["all", "check", "risk", "confirmed"] as const).map((mode) => (
               // raw-button: compact status filter pill inside RecordPanel
@@ -813,7 +771,7 @@ function MarksSection({
                 <span
                   className={`record-mark-page${mark.page === currentPage ? " record-mark-here" : ""}`}
                 >
-                  {mark.page}
+                  {t("preview.pageTitle", { page: mark.page })}
                 </span>
               </Button>
               <Button
@@ -911,28 +869,6 @@ function RecordEntry({
       }}
       onMouseLeave={() => setHoveredHighlight(null)}
     >
-      {(finding.group || finding.key || finding.verdict || inactive) && <div className="record-entry-head">
-        {(finding.group || finding.key) && (
-          <span className="record-meta-tag">
-            {[finding.group, finding.key].filter(Boolean).join(" · ")}
-          </span>
-        )}
-        {finding.verdict && (
-          <span className={`chip tone-${VERDICT_TONE[finding.verdict] ?? "none"}`}>
-            {t(`record.verdict.${finding.verdict}`)}
-          </span>
-        )}
-        {inactive && (
-          <span className="record-state">
-            {struck
-              ? t("marks.struck")
-              : superseded
-                ? t("marks.replaced")
-                : t(longKey("retracted"))}
-          </span>
-        )}
-      </div>}
-      <div className="record-entry-head record-entry-claim">
       {editing ? (
         <form
           className="record-edit-form"
@@ -967,6 +903,63 @@ function RecordEntry({
       ) : (
         <div className="record-claim">{claimText(finding.claim)}</div>
       )}
+      {finding.why && <p className="record-why">{finding.why}</p>}
+      {finding.evidence && <p className="record-evidence">{t("record.quoted", { text: finding.evidence })}</p>}
+      {finding.body && (
+        <>
+          <Button
+            variant="link"
+            size="sm"
+            className="record-body-toggle"
+            aria-expanded={showBody}
+            onClick={() => setShowBody((v) => !v)}
+          >
+            {showBody ? <ChevronUp size={11} aria-hidden /> : <ChevronDown size={11} aria-hidden />}
+            {showBody ? t("record.hideBody") : t("record.showBody")}
+          </Button>
+          {showBody && (
+            <div className="record-body" aria-label={t("record.bodyOf")}>
+              <Markdown>{finding.body}</Markdown>
+            </div>
+          )}
+        </>
+      )}
+      {!inactive && (
+        <TrustLine
+          finding={finding}
+          trust={trust}
+          placement={placement}
+          path={path}
+          stamp={stamp}
+        />
+      )}
+      {/* Where it is and what it is, in one quiet line; what can be done with it comes at its end (59.0). */}
+      <div className="record-foot">
+        {finding.pages.map((page) => {
+          const found = trust === "located" && placement?.status === "located" && placement.anchor.page === page;
+          return (
+            <Button
+              key={page}
+              variant="ghost"
+              size="sm"
+              className={`record-page-chip${page === currentPage ? " here" : ""}`}
+              title={found ? t(longKey("located"), { page }) : undefined}
+              onClick={() => (found && onRevealFinding ? onRevealFinding(finding.id, page) : onJumpToPage(page))}
+            >
+              {t("preview.pageTitle", { page })}
+            </Button>
+          );
+        })}
+        {inactive && <span>{struck ? t("marks.struck") : superseded ? t("marks.replaced") : t(longKey("retracted"))}</span>}
+        {(finding.verdict === "risk" || finding.verdict === "missing") && <span className={`record-verdict tone-${VERDICT_TONE[finding.verdict]}`}>{t(`record.verdict.${finding.verdict}`)}</span>}
+        {(finding.key || finding.group) && <span className="record-topic">{finding.key || finding.group}</span>}
+        {!byReader && <span>{bylineLabel(finding, t)}</span>}
+        <div className="record-actions">
+          {finding.source && onRevealMessage && (hasMessage?.(finding.source.messageId) ?? true) && (
+            <Button variant="ghost" size="sm" icon title={t("record.backToAnswer")} aria-label={t("record.backToAnswer")} onClick={() => onRevealMessage(finding.source!.messageId)}>
+              <MessageSquare size={13} />
+            </Button>
+          )}
         {!inactive && !editing && (
           <Button
             variant="ghost"
@@ -1011,78 +1004,7 @@ function RecordEntry({
             <Trash2 size={13} />
           </Button>
         )}
-      </div>
-      {finding.why && <p className="record-why">{finding.why}</p>}
-      {finding.evidence && <p className="record-evidence">{finding.evidence}</p>}
-      {finding.body && (
-        <>
-          <Button
-            variant="link"
-            size="sm"
-            className="record-body-toggle"
-            aria-expanded={showBody}
-            onClick={() => setShowBody((v) => !v)}
-          >
-            {showBody ? <ChevronUp size={11} aria-hidden /> : <ChevronDown size={11} aria-hidden />}
-            {showBody ? t("record.hideBody") : t("record.showBody")}
-          </Button>
-          {showBody && (
-            <div className="record-body" aria-label={t("record.bodyOf")}>
-              <Markdown>{finding.body}</Markdown>
-            </div>
-          )}
-        </>
-      )}
-      {!inactive && (
-        <TrustLine
-          finding={finding}
-          trust={trust}
-          placement={placement}
-          path={path}
-          stamp={stamp}
-        />
-      )}
-      {/* Who, where, and the way back: one line (58.0). It was three, and the page was in it twice. */}
-      <div className="record-pages">
-        <span className={`record-byline ${byReader ? "record-byline-reader" : ""}`}>
-          {finding.origin === "sample" ? (
-            <FlaskConical size={11} aria-hidden />
-          ) : finding.origin === "pdf-annotation" ? (
-            <StickyNote size={11} aria-hidden />
-          ) : byReader ? (
-            <User size={11} aria-hidden />
-          ) : (
-            <Sparkles size={11} aria-hidden />
-          )}
-          {bylineLabel(finding, t)}
-        </span>
-        {finding.pages.map((page) => {
-          const found = trust === "located" && placement?.status === "located" && placement.anchor.page === page;
-          return (
-            <Button
-              key={page}
-              variant="ghost"
-              size="sm"
-              className={`record-page-chip${page === currentPage ? " here" : ""}`}
-              title={found ? t(longKey("located"), { page }) : undefined}
-              onClick={() => (found && onRevealFinding ? onRevealFinding(finding.id, page) : onJumpToPage(page))}
-            >
-              {found && <Crosshair size={11} aria-hidden />}
-              {t("preview.pageTitle", { page })}
-            </Button>
-          );
-        })}
-        {finding.source && onRevealMessage && (hasMessage?.(finding.source.messageId) ?? true) && (
-          <Button
-            variant="ghost"
-            size="sm"
-            className="record-page-chip"
-            onClick={() => onRevealMessage(finding.source!.messageId)}
-          >
-            <MessageSquare size={11} aria-hidden />
-            {t("record.backToAnswer")}
-          </Button>
-        )}
+        </div>
       </div>
     </li>
   );

@@ -5,6 +5,7 @@ import type { UIMessage } from "ai";
 import type { Finding } from "../lib/finding-store";
 import type { Playbook } from "../lib/playbooks";
 
+vi.mock("../i18n", () => ({ useI18n: () => ({ t: (k: string) => k }) }));
 const store = vi.hoisted(() => ({ findings: [] as Finding[] }));
 vi.mock("../lib/finding-store", async (importOriginal) => ({
   ...(await importOriginal<object>()),
@@ -84,6 +85,20 @@ describe("useChecklistRelay (47.0)", () => {
     expect(send).toHaveBeenCalledOnce();
     expect(send.mock.calls[0]![0]).toContain("Check only the items below");
     expect(checklistTask(PATH)!.relay).toEqual({ leg: 2, recordedAtSend: 1 });
+  });
+
+  it("sends each part with the checklist's name and what is left of it (59.0)", () => {
+    const send = vi.fn();
+    launch([], "go");
+    const at = (busy: boolean) => ({ path: PATH, stamp: "s", busy, failed: false, messages: [user("u1", "go"), answer("a1", "stop")], send });
+    const { rerender } = renderHook((p: ReturnType<typeof at>) => useChecklistRelay(p), { initialProps: at(true) });
+    store.findings = [entry("Term")];
+    rerender(at(false));
+    expect(send.mock.calls[0]![1].task).toEqual({
+      title: "t",
+      left: true,
+      items: [{ key: "Cap", label: "The cap" }, { key: "Termination", label: "How it ends" }],
+    });
   });
 
   it("claims the part it sends, after the last message, so its answer is counted", () => {

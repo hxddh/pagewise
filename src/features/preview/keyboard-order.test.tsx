@@ -100,18 +100,19 @@ describe("the keyboard's walk through the record panel", () => {
       // status chips wait until the record outgrows a screen (45.0).
       "record.thisPage",
       "record.viewMatrix",
-      "commands.export",
-      // The entry: what it is, then how to change it.
-      "record.editClaim",
-      "marks.strike",
+      "agent.more",
+      // The entry: what it is.
       "record.showBody",
       "record.confirm",
       // The pages the claim cites.
       "preview.pageTitle",
       "preview.pageTitle",
+      // Then what can be done with it (59.0: they come up on the row, and to the keyboard).
       "record.backToAnswer",
+      "record.editClaim",
+      "marks.strike",
       // The reader's own ink, after the assistant's conclusions.
-      "the passage 3",
+      "the passage preview.pageTitle",
       "marks.delete",
     ]);
   });
@@ -133,7 +134,7 @@ describe("the keyboard's walk through the record panel", () => {
         onJumpToPage={() => {}}
       />,
     );
-    expect(focusOrder(container)).toEqual(["the only thing here 3", "marks.delete"]);
+    expect(focusOrder(container)).toEqual(["the only thing here preview.page", "marks.delete"]);
   });
 });
 

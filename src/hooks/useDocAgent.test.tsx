@@ -254,6 +254,23 @@ describe("regenerate", () => {
     expect(h.sendCalls[0]).toMatchObject({ messageId: "u1", text: "what does page 4 say?\n\npage 40, not 4" });
   });
 
+  it("sends a checklist's name and items with its instructions, and again when it is asked again (59.0)", async () => {
+    const task = { title: "Fees", items: [{ key: "Late fee", label: "How much" }] };
+    const { agent } = mount();
+    await act(async () => {
+      await agent().run.send({ ...OPTS, text: "instructions", task });
+    });
+    expect(h.sendCalls[0]).toMatchObject({ text: "instructions", metadata: { task } });
+    cleanup();
+    const said = { type: "steering-message", id: "s1", parts: [{ type: "text", text: "page 40, not 4" }] };
+    h.messages = [{ ...user("u1", "instructions"), metadata: { task } } as never, { id: "a1", role: "assistant", parts: [said] } as never];
+    const again = mount();
+    await act(async () => {
+      await again.agent().run.regenerate(OPTS);
+    });
+    expect(h.sendCalls.at(-1)).toMatchObject({ text: "instructions\n\npage 40, not 4", metadata: { task: { ...task, said: "page 40, not 4" } } });
+  });
+
   it("asks again about the page and the words it was first asked about (52.0)", async () => {
     const selection = { kind: "text", page: 38, text: "the client must wait" };
     h.messages = [{ ...user("u1", "explain this"), metadata: { asked: { page: 38, selection } } } as never, assistant("a1", "an answer")];

@@ -6,6 +6,7 @@ import { takeCitationMoves } from "../lib/citation-fixes";
 import { useChat } from "@ai-sdk/react";
 import type { ChatStatus } from "ai";
 import { beginAgentMessage, rollbackAgentMessage, type AgentMessageContext } from "../lib/agent-view-context";
+import type { AskedTask } from "../lib/asked-task";
 import { splitQuote, withQuote } from "../lib/quoted-draft";
 import { carriesPassage, cutQuote } from "../lib/quote-cut";
 import { clearRunReaderSelection, setRunReaderSelection } from "../lib/active-selection";
@@ -36,6 +37,8 @@ import { steerRun as steerOpenRun } from "../lib/agent-steering";
 
 export interface SendDocumentMessageOptions {
   text: string;
+  /** The checklist or memo `text` is the instructions of (59.0). */
+  task?: AskedTask;
   path: string;
   docName: string;
   docKind: "pdf" | "image";
@@ -45,7 +48,7 @@ export interface SendDocumentMessageOptions {
   onAsked?: () => void;
 }
 
-export type RegenerateDocumentMessageOptions = Omit<SendDocumentMessageOptions, "text" | "onAsked">;
+export type RegenerateDocumentMessageOptions = Omit<SendDocumentMessageOptions, "text" | "task" | "onAsked">;
 
 /**
  * `useDocAgent`, grouped: the transcript, the run, the history.
@@ -540,7 +543,7 @@ export function useDocAgent(chatId: string | null = null) {
         replacingRef.current = before !== undefined;
         opts.onAsked?.();
         // `sendMessage` reports a failure through the chat's error, not by throwing.
-        await (failedAnswer ? chat.sendMessage() : chat.sendMessage({ text, messageId, metadata: { asked } }));
+        await (failedAnswer ? chat.sendMessage() : chat.sendMessage({ text, messageId, metadata: { asked, ...(opts.task ? { task: opts.task } : {}) } }));
         const failed = readSendError();
         if (failed) throw failed;
         return !(before && putBack(before, timedOutRef.current || stoppedRef.current));
@@ -625,8 +628,14 @@ export function useDocAgent(chatId: string | null = null) {
       const said = steeringSaidAfter(messagesRef.current, lastUser.id);
       const text = said.length > 0 ? [asked, ...said].join("\n\n") : asked;
 
+      const task = getPageWiseMetadata(lastUser)?.task;
       // The page it was asked on, not the one read since: "this page" is that one (52.0).
-      const sendOpts: SendDocumentMessageOptions = { ...opts, viewingPage: getPageWiseMetadata(lastUser)?.asked?.page ?? opts.viewingPage, text };
+      const sendOpts: SendDocumentMessageOptions = {
+        ...opts,
+        ...(task ? { task: { ...task, ...(said.length > 0 ? { said: [task.said, ...said].filter(Boolean).join("\n\n") } : {}) } } : {}),
+        viewingPage: getPageWiseMetadata(lastUser)?.asked?.page ?? opts.viewingPage,
+        text,
+      };
       const before = messagesRef.current;
       noteAnswerBefore();
 

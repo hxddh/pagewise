@@ -77,7 +77,7 @@ export async function exportConversation(doc: LoadedDocument, list: PageWiseUIMe
   const md = chatToMarkdown(list, doc.name, locale, {
     pageLabels: doc.pageLabels ?? null,
     read: (markdown, c) => readCitation(doc.path, markdown, c),
-  });
+  }, t);
   const name = doc.name.replace(/\.[^.]+$/, "") + "-chat.md";
   try {
     const savedPath = await saveMarkdownFileWithPath(md, name, t("dialog.markdownFilter"));

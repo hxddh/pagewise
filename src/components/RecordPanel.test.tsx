@@ -73,10 +73,11 @@ describe("the record panel", () => {
     const { container } = render(
       <RecordPanel path={PATH} revision={1} currentPage={1} stale={false} onJumpToPage={() => {}} onRevealFinding={reveal} onRevealMessage={() => {}} />,
     );
-    const line = container.querySelector(".record-pages")!;
+    const line = container.querySelector(".record-foot")!;
     // Found there: the page is the way to the passage, and says so to who asks.
     const page = await screen.findByTitle("trust.located.long");
-    expect(line.textContent).toBe("record.byAssistantPage 4record.backToAnswer");
+    expect(line.textContent).toBe("Page 4record.byAssistant");
+    expect(line.querySelector("[aria-label='record.backToAnswer']")).not.toBeNull();
     expect(container.querySelector(".record-locate")).toBeNull();
     fireEvent.click(page);
     expect(reveal).toHaveBeenCalledWith(expect.any(String), 4);
@@ -96,10 +97,18 @@ describe("the record panel", () => {
     addFinding(PATH, { pages: [2], claim: "The reader kept this.", stamp: "s", author: "reader" });
     const { container } = view();
 
-    const bylines = [...container.querySelectorAll(".record-byline")];
-    expect(bylines).toHaveLength(2);
-    // One of them is the reader's, and it is marked as such beyond its colour.
-    expect(container.querySelectorAll(".record-byline-reader")).toHaveLength(1);
+    // What the reader did not write says who did; their own says nothing of it (59.0).
+    const said = Object.fromEntries([...container.querySelectorAll(".record-entry")].map((e) => [e.querySelector(".record-claim")!.textContent, e.textContent!.includes("record.byAssistant")]));
+    expect(said).toEqual({ "The assistant worked this out.": true, "The reader kept this.": false });
+  });
+
+  it("tags what asks for a look, and leaves the other verdicts to the table (59.0)", () => {
+    for (const verdict of ["ok", "info", "risk", "missing"] as const) addFinding(PATH, { pages: [1], claim: verdict, stamp: "s", verdict, key: "Topic" });
+    const { container } = view();
+    const said = () => [...container.querySelectorAll("li, tr")].map((e) => e.textContent!).filter((text) => text.includes("record.verdict."));
+    expect(said().map((text) => /record\.verdict\.(ok|info|risk|missing)/.exec(text)![1]).sort()).toEqual(["missing", "risk"]);
+    fireEvent.click(screen.getByLabelText("record.viewMatrix"));
+    expect(said()).toHaveLength(4);
   });
 
   it("keeps a struck claim on screen, marked", () => {
@@ -176,7 +185,7 @@ describe("the record panel, 12.0", () => {
     });
     const revealed: string[] = [];
     trusted(1, { onRevealMessage: (id) => revealed.push(id) });
-    fireEvent.click(screen.getByText("record.backToAnswer"));
+    fireEvent.click(screen.getByLabelText("record.backToAnswer"));
     expect(revealed).toEqual(["m7"]);
   });
 
@@ -190,7 +199,7 @@ describe("the record panel, 12.0", () => {
       source: { messageId: "m7" },
     });
     trusted(1, { onRevealMessage: () => {}, hasMessage: () => false });
-    expect(screen.queryByText("record.backToAnswer")).toBeNull();
+    expect(screen.queryByLabelText("record.backToAnswer")).toBeNull();
   });
 
   it("says an entry was written on an earlier version of the file, and lets the reader settle it", () => {
@@ -280,7 +289,7 @@ describe("the record panel's marks", () => {
     expect(container.querySelector(".record-empty, .record-none")).toBeNull();
     expect(container.querySelectorAll(".record-mark")).toHaveLength(1);
     expect(screen.getByText("the passage")).toBeTruthy();
-    expect(screen.getByText("3")).toBeTruthy();
+    expect(screen.getByText("Page 3")).toBeTruthy();
   });
 
   it("shows a region mark's note where it has no words", () => {

@@ -1,4 +1,6 @@
 import { buildPlaybookPrompt, localizedItem, type Playbook, type PlaybookItem } from "./playbooks";
+import { taskOf, type AskedTask } from "./asked-task";
+import type { TranslateFn } from "./llm-errors";
 import { docCache } from "./doc-cache";
 import { stillThere } from "./file-identity";
 import type { Finding } from "./finding-store";
@@ -295,6 +297,11 @@ export function pagesCovered(pages: Iterable<number>): { count: number; ranges: 
     i = j + 1;
   }
   return { count: sorted.length, ranges: ranges.join(", ") };
+}
+
+/** `continuePrompt`'s checklist as the conversation shows it: what is left of it (59.0). */
+export function openTask(task: ChecklistTask, progress: ChecklistProgress, t: TranslateFn): AskedTask {
+  return taskOf(task.playbook, task.locale, t, progress.items.filter((i) => i.state === "open").map((i) => i.item));
 }
 
 /**

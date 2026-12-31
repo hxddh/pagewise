@@ -14,6 +14,7 @@ import { Button } from "../../components/ui/Button";
 import { ListRow } from "../../components/ui/ListRow";
 import { TextArea } from "../../components/ui/Field";
 import { QuoteChip } from "../../components/QuoteChip";
+import { shownWords } from "../../lib/asked-task";
 import { splitQuote, withQuote } from "../../lib/quoted-draft";
 import { subscribeWaitingSteer, waitingSteer } from "../../lib/agent-steering";
 import { requestOpenDocSearch } from "../../lib/events";
@@ -70,7 +71,7 @@ export function MarginAsk({ ask, path, totalPages, onJump, onOpenAiSettings, onR
   const { quote, rest } = splitQuote(ask.draft);
   // Said to the run and not taken yet (58.0): the box is empty again, and nothing said that it was heard.
   const said = useSyncExternalStore(subscribeWaitingSteer, waitingSteer);
-  const saidNow = ask.busy && said.length > 0 ? `${t("agent.steerSaid")} ${said.map((text) => splitQuote(text).rest).join(" ")}` : "";
+  const saidNow = ask.busy && said.length > 0 ? `${t("agent.steerSaid")} ${said.map((text) => splitQuote(shownWords(text, t)).rest).join(" ")}` : "";
   // The margin's answer is kept the way the panel keeps one (v32), and whether it is kept is read
   // from the record (v34) — a Keep in the panel, or a delete in the Record, shows here at once.
   const replyId = reply?.messageId ?? null;

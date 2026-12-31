@@ -3,6 +3,8 @@ import type { UIMessage } from "ai";
 import { isAppNote } from "./run-citation-check";
 import { isToolUIPart } from "./tool-part";
 import { answerAsShown } from "./context-echo";
+import { shownWords, taskLine, taskOfMessage } from "./asked-task";
+import type { TranslateFn } from "./llm-errors";
 import { citationsToText, type CitationTextOptions } from "./citations";
 import { citationOptions, type ChatCitationContext } from "./export-brief";
 
@@ -48,6 +50,7 @@ export function chatToMarkdown(
   docName?: string,
   locale: "en" | "zh-CN" = "en",
   cite?: ChatCitationContext,
+  t?: TranslateFn,
 ): string {
   const L = CHAT_LABELS[locale];
   const citeOptions = citationOptions(locale, cite);
@@ -62,8 +65,10 @@ export function chatToMarkdown(
   for (const m of messages) {
     const role = m.role === "user" ? L.you : L.assistant;
     // A correction the reader gave mid-run is theirs: exported as their turn, before the answer it shaped (Codex on #210).
-    if (m.role === "assistant") for (const said of steeringSaid(m)) lines.push(`## ${L.you}`, "", said, "");
-    const body = messageText(m, citeOptions);
+    if (m.role === "assistant") for (const said of steeringSaid(m)) lines.push(`## ${L.you}`, "", t ? shownWords(said, t) : said, "");
+    // A checklist is its name and its items, not the instructions the model was sent (59.0).
+    const task = t && taskOfMessage(m, t);
+    const body = task ? [taskLine({ ...task, said: undefined }, t), task.items.map((i) => `- ${i.key}: ${i.label}`).join("\n"), task.said].filter(Boolean).join("\n\n") : messageText(m, citeOptions);
     if (!body && m.role === "assistant") {
       const tools = m.parts.filter((p) => isToolUIPart(p)).length;
       if (tools > 0) {

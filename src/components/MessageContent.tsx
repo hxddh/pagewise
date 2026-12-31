@@ -1,5 +1,6 @@
+import { shownWords, taskOfMessage, type AskedTask } from "../lib/asked-task";
 import { MarksMade } from "./AnswerNotes";
-import { Fragment, memo, useContext, useEffect, useMemo, useRef, useState } from "react";
+import { Fragment, memo, useContext, useEffect, useId, useMemo, useRef, useState } from "react";
 import { ChevronLeft, ChevronRight, ShieldCheck } from "lucide-react";
 import { isAppNote, isCitationCheckMessage, isMissingCitationCheckMessage, withoutFixLines } from "../lib/run-citation-check";
 import { extractCitations } from "../lib/citations";
@@ -33,6 +34,38 @@ import { answerAsShown } from "../lib/context-echo";
 import { getPageWiseMetadata } from "../lib/message-metadata";
 import { Markdown } from "./Markdown";
 import { EmptyState } from "./EmptyState";
+
+/** A checklist as a question: its name, and what it asks behind its count. */
+function AskedChecklist({ task }: { task: AskedTask }) {
+  const { t } = useI18n();
+  const [open, setOpen] = useState(false);
+  const id = useId();
+  return (
+    <>
+      <div className="message-body">
+        {task.title}
+        {task.items.length > 0 && (
+          // raw-button: the end of a heading, at its size
+          <button type="button" className="asked-items-toggle" aria-expanded={open} aria-controls={id} onClick={() => setOpen((v) => !v)}>
+            <span>{t(task.left ? "playbooks.pointsLeft" : "playbooks.points", { count: task.items.length })}</span>
+            <ChevronRight size={14} aria-hidden />
+          </button>
+        )}
+      </div>
+      {open && (
+        <ol id={id} className="asked-items">
+          {task.items.map((i) => (
+            <li key={i.key}>
+              <span>{i.key}</span>
+              <span>{i.label}</span>
+            </li>
+          ))}
+        </ol>
+      )}
+      {task.said && <div className="message-body">{task.said}</div>}
+    </>
+  );
+}
 
 interface MessageContentProps {
   message: UIMessage;
@@ -403,6 +436,9 @@ function MessageContentInner({
    *
    * Segment indices are carried through so React keys stay stable across the reorder.
    */
+  // A checklist or a memo: its name stands for the instructions sent, whole, where they were (59.0).
+  const task = taskOfMessage(message, t);
+  const firstText = parts.find((p) => p.type === "text");
   const indexed = segments.map((segment, index) => ({ segment, index }));
   const said = segments.reduce((at, s, i) => (s.kind === "part" && hasAnswerText([s.part]) ? i : at), -1);
   const orderedSegments = live
@@ -453,6 +489,7 @@ function MessageContentInner({
       }
       // The passage a question is about stands over it, not in it (52.0).
       const { quote, rest } = splitQuote(displayText);
+      if (task) return part === firstText ? <AskedChecklist key={index} task={task} /> : null;
       return (
         <Fragment key={index}>
           {quote && <QuoteChip text={quote} />}
@@ -502,7 +539,7 @@ function MessageContentInner({
           </p>
         );
       }
-      const { quote, rest } = splitQuote(said);
+      const { quote, rest } = splitQuote(shownWords(said, t));
       return (
         <Fragment key={index}>
           {quote && <QuoteChip text={quote} />}

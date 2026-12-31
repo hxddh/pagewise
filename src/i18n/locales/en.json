@@ -646,7 +646,7 @@
     "emptyHint": "What you keep — a passage, a region, an answer — and what the assistant establishes is here, with the pages it came from.",
     "filterPlaceholder": "Filter the record",
     "noMatch": "Nothing matches.",
-    "thisPage": "Page {{page}}",
+    "thisPage": "This page",
     "byAssistant": "Assistant",
     "byReader": "You",
     "staleFile": "Some entries were written against an earlier version of this file.",
@@ -665,6 +665,7 @@
     "keepShort": "Keep",
     "keptShort": "Kept",
     "deleteFinding": "Delete permanently",
+    "quoted": "“{{text}}”",
     "viewList": "Switch to list view",
     "viewMatrix": "Switch to matrix view",
     "filterByStatus": "Filter by status",
@@ -680,7 +681,6 @@
       "missing": "Missing",
       "info": "Info"
     },
-    "confirmAll": "Confirm the verified entries shown",
     "confirmAllShort": "Confirm {{count}} shown",
     "confirmedBatchToast": "Confirmed {{count}} verified entry",
     "confirmedBatchToast_plural": "Confirmed {{count}} verified entries",
@@ -701,6 +701,9 @@
     "pageShort": "p.{{page}}"
   },
   "playbooks": {
+    "points": "{{count}} points",
+    "pointsLeft": "{{count}} points left",
+    "memo": "Memo from the Record",
     "title": "Playbooks",
     "contractRisk": "Contract Risk Review",
     "contractRiskDesc": "8-point check: value, payment, liability cap, indemnity, termination, privacy, SLA, venue.",
@@ -771,7 +774,7 @@
   },
   "level": {
     "verified": "Verified",
-    "check": "Check the page",
+    "check": "To check",
     "notFound": "Not found"
   },
   "trust": {
