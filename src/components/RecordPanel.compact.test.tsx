@@ -79,7 +79,7 @@ describe("the record's bar", () => {
     fireEvent.click(screen.getByRole("button", { name: "agent.more" }));
     fireEvent.click(screen.getByRole("menuitem", { name: "record.draftFromRecord" }));
     expect(run.mock.calls[0]![0]).toContain('`in: ["record"]`');
-    expect(run.mock.calls[0]![1]).toEqual({ task: { title: "playbooks.memo", items: [] } });
+    expect(run.mock.calls[0]![1]).toEqual({ task: { title: "record.draftFromRecord", items: [] } });
     // Nothing to send it with: not offered.
     rerender(panel({}));
     fireEvent.click(screen.getByRole("button", { name: "agent.more" }));

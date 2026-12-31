@@ -38,7 +38,7 @@ const LOCALES = ["zh-CN", "en"] as const;
 export function taskInText(text: string, t: TranslateFn): AskedTask | null {
   for (const locale of LOCALES) {
     const memo = buildDraftFromRecordPrompt(locale);
-    if (text.startsWith(memo)) return withSaid({ title: t("playbooks.memo"), items: [] }, text.slice(memo.length));
+    if (text.startsWith(memo)) return withSaid({ title: t("record.draftFromRecord"), items: [] }, text.slice(memo.length));
     const lines = buildPlaybookPrompt(BUILTIN_PLAYBOOKS[0]!, locale).split("\n");
     const from = text.indexOf(lines[0]!);
     const last = text.indexOf(lines.at(-1)!, from);

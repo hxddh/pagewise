@@ -444,7 +444,7 @@ export const RecordPanel = memo(function RecordPanel({
             <MoreHorizontal size={14} aria-hidden />
           </Button>
           <AnchoredMenu open={exportOpen} onClose={() => setExportOpen(false)} anchorRef={exportBtnRef} className="anchored-popover" align="end">
-            {onRunPrompt && <ListRow role="menuitem" disabled={sendBlocked} label={t("record.draftFromRecord")} onClick={pick(() => onRunPrompt(buildDraftFromRecordPrompt(locale), { task: { title: t("playbooks.memo"), items: [] } }))} />}
+            {onRunPrompt && <ListRow role="menuitem" disabled={sendBlocked} label={t("record.draftFromRecord")} onClick={pick(() => onRunPrompt(buildDraftFromRecordPrompt(locale), { task: { title: t("record.draftFromRecord"), items: [] } }))} />}
             {unconfirmedLocatedIds.length > 0 && <ListRow role="menuitem" label={t("record.confirmAllShort", { count: unconfirmedLocatedIds.length })} onClick={pick(confirmShown)} />}
             <ListRow role="menuitem" label={t("record.exportCsv")} onClick={pick(() => void exportStructured("csv"))} />
             <ListRow role="menuitem" label={t("record.exportJson")} onClick={pick(() => void exportStructured("json"))} />
@@ -904,7 +904,7 @@ function RecordEntry({
         <div className="record-claim">{claimText(finding.claim)}</div>
       )}
       {finding.why && <p className="record-why">{finding.why}</p>}
-      {finding.evidence && <p className="record-evidence">{t("record.quoted", { text: finding.evidence })}</p>}
+      {finding.evidence && <p className="record-evidence">“{finding.evidence}”</p>}
       {finding.body && (
         <>
           <Button

@@ -13,7 +13,7 @@ const asks = (text: string, metadata?: object): PageWiseUIMessage => ({ id: "q",
 describe("a checklist or a memo as it was asked for (59.0)", () => {
   it.each(["en", "zh-CN"])("is read back from the instructions an old conversation holds (%s)", (locale) => {
     for (const pb of BUILTIN_PLAYBOOKS) expect(taskInText(buildPlaybookPrompt(pb, locale), t)).toEqual(taskOf(pb, locale, t));
-    expect(taskInText(buildDraftFromRecordPrompt(locale), t)).toEqual({ title: "playbooks.memo", items: [] });
+    expect(taskInText(buildDraftFromRecordPrompt(locale), t)).toEqual({ title: "record.draftFromRecord", items: [] });
     const custom = parseCustomPlaybook("# Mine\n- Notice: thirty days\n- Fees", "Mine", locale)!;
     // The name of a checklist of the reader's own is not in the words sent.
     expect(taskInText(buildPlaybookPrompt(custom, locale), t)).toEqual({ ...taskOf(custom, locale, t), title: "playbooks.customTitle" });

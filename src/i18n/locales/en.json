@@ -664,7 +664,6 @@
     "keepShort": "Keep",
     "keptShort": "Kept",
     "deleteFinding": "Delete permanently",
-    "quoted": "“{{text}}”",
     "viewList": "Switch to list view",
     "viewMatrix": "Switch to matrix view",
     "filterByStatus": "Filter by status",
@@ -702,7 +701,6 @@
   "playbooks": {
     "points": "{{count}} points",
     "pointsLeft": "{{count}} points left",
-    "memo": "Memo from the Record",
     "title": "Playbooks",
     "contractRisk": "Contract Risk Review",
     "contractRiskDesc": "8-point check: value, payment, liability cap, indemnity, termination, privacy, SLA, venue.",

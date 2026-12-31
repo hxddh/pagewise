@@ -664,7 +664,6 @@
     "keepShort": "留存",
     "keptShort": "已留存",
     "deleteFinding": "彻底删除",
-    "quoted": "“{{text}}”",
     "viewList": "切换为列表视图",
     "viewMatrix": "切换为结构化矩阵视图",
     "filterByStatus": "按状态筛选",
@@ -714,8 +713,7 @@
     "forget": "移除“{{name}}”",
     "runCustom": "执行自定义清单",
     "points": "{{count}} 项",
-    "pointsLeft": "剩余 {{count}} 项",
-    "memo": "根据记录起草备忘录"
+    "pointsLeft": "剩余 {{count}} 项"
   },
   "annotations": {
     "byAuthor": "{{author}}：{{text}}",
