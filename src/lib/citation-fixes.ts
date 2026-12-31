@@ -60,23 +60,27 @@ export function quoteLines(reply: string, sentences: readonly string[]): Array<{
   return out.length > 0 ? out : null;
 }
 
+const ROW = /^\s*\|/;
+
 /** `text` with each quote put where its sentence ends, before the stop. */
 function withQuotes(text: string, sentences: readonly string[], quotes: ReadonlyArray<{ n: number; marks: string }>): string {
-  let from = 0;
-  return sentences.reduce((s, sentence, i) => {
-    const at = s.indexOf(sentence, from);
-    if (at < 0) return s;
-    from = at + sentence.length;
+  // The sentences are given with a table's rows after the prose, wherever the table stands: each kind is looked for in its own lines.
+  const from = { row: 0, prose: 0 };
+  const puts = sentences.flatMap((sentence, i) => {
+    const kind = ROW.test(sentence) ? "row" : "prose";
+    let at = text.indexOf(sentence, from[kind]);
+    while (at >= 0 && ROW.test(text.slice(text.lastIndexOf("\n", at) + 1)) !== (kind === "row")) at = text.indexOf(sentence, at + 1);
+    if (at < 0) return [];
+    from[kind] = at + sentence.length;
     const marks = quotes.find((q) => q.n === i + 1)?.marks;
-    if (!marks) return s;
-    const rest = s.slice(from);
+    if (!marks) return [];
+    const rest = text.slice(from[kind]);
     const stop = rest.search(/[。！？!?\n]|(?<!\d)\.(?!\d)(?=\s|$)/);
-    const end = from + (stop < 0 ? rest.length : stop);
+    const end = from[kind] + (stop < 0 ? rest.length : stop);
     // Inside a row's last cell.
-    const before = s.slice(0, end).replace(/\s*\|?\s*$/, "");
-    from = before.length + marks.length;
-    return `${before}${HAN.test(before.slice(-1)) ? "" : " "}${marks}${s.slice(before.length)}`;
-  }, text);
+    return [{ at: text.slice(0, end).replace(/\s*\|?\s*$/, "").length, marks }];
+  });
+  return puts.sort((a, b) => b.at - a.at).reduce((s, { at, marks }) => `${s.slice(0, at)}${HAN.test(s.charAt(at - 1)) ? "" : " "}${marks}${s.slice(at)}`, text);
 }
 
 interface FixLine {

@@ -85,6 +85,14 @@ describe("quotes for an answer that has none (59.0)", () => {
     expect(settle("费用为百分之五。通知期三十天。", "1. 费用为百分之五\n2. 通知期三十天", '2 → 〔p2 "三十天"〕')).toBe('费用为百分之五。通知期三十天〔p2 "三十天"〕。');
   });
 
+  it("puts them in a table and in the prose after it, though the rows are asked about last", async () => {
+    const answer = "| Term | Value |\n|---|---|\n| The service fee | 5% of the price |\n| Notice of termination | thirty days |\n\nNotice of termination is thirty days, in writing.";
+    const { note, texts } = await answered(answer, '1 → 〔p2 "must be in writing"〕\n2 → 〔p1 "The service fee is 5%"〕\n3 → 〔p2 "Notice of termination is thirty days"〕');
+    expect(note).toMatch(/^1\. Notice of termination is thirty days, in writing$/m);
+    expect(texts[0]).toContain('| The service fee | 5% of the price 〔p1 "The service fee is 5%"〕 |');
+    expect(texts[0]).toContain('| Notice of termination | thirty days 〔p2 "Notice of termination is thirty days"〕 |');
+  });
+
   it("still takes the answer written again with its quotes", async () => {
     const again = 'The fee is 5% of the price 〔p1 "The service fee is 5%"〕. Notice is thirty days 〔p2 "thirty days"〕.';
     expect((await answered(ANSWER, again)).texts).toEqual([again]);
