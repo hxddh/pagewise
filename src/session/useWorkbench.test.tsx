@@ -991,6 +991,32 @@ describe("opening a document (53.0)", () => {
     await waitFor(() => expect(updateRecentProgress).toHaveBeenCalledWith("/long.pdf", expect.objectContaining({ lastPage: 9, lastTop: 0.1235 })));
   });
 
+  it("opens where it was left under another name, though the row of this one says nothing of it (59.0)", async () => {
+    vi.clearAllMocks();
+    const { addRecentFile, getRecentFiles, placeOf, reconcileRecentFiles } = await import("../lib/recent-files");
+    const row = [{ path: "/a.pdf", name: "a.pdf", kind: "pdf" as const, openedAt: 1, findingCount: 2 }];
+    vi.mocked(getRecentFiles).mockResolvedValueOnce(row);
+    vi.mocked(reconcileRecentFiles).mockResolvedValue(row);
+    vi.mocked(addRecentFile).mockResolvedValue(row);
+    vi.mocked(placeOf).mockResolvedValueOnce({ lastPage: 15, lastTop: 0.3 });
+    loadChatMock.mockImplementation(async () => []);
+    loadDocumentMock.mockImplementationOnce(async (...args: unknown[]) => {
+      const { initialPage } = args[3] as { initialPage: number | ((identity: string) => Promise<number>) };
+      if (typeof initialPage === "function") await initialPage("id a");
+      return { ...makeDoc("/a.pdf", "a.pdf"), totalPages: 20 };
+    });
+    let wb!: Workbench;
+    function Probe() {
+      wb = useWorkbench();
+      return <>{wb.agentHost}</>;
+    }
+    render(<Probe />);
+    await waitFor(() => expect(wb.library.recentFiles).toHaveLength(1));
+    await act(async () => wb.library.openPath("/a.pdf"));
+    await waitFor(() => expect(wb.document.phase).toBe("ready"));
+    expect(wb.document.resume).toEqual({ page: 15, topFraction: 0.3 });
+  });
+
   it("keeps the line the reader is on when the window is closed, or another document opened, before the scroll settles (55.0)", async () => {
     vi.clearAllMocks();
     unsaved = [];

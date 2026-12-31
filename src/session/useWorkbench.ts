@@ -639,9 +639,9 @@ export function useWorkbench(): Workbench {
           stopIfAborted(controller.signal);
           // The document the app was started with can be here before the list that says where it was left (54.0).
           await recentsReadRef.current;
-          let remembered: Place | undefined = options?.forceReload ? undefined : recentFilesRef.current.find((f) => f.path === path);
+          let remembered: Place | undefined = options?.forceReload ? undefined : recentFilesRef.current.find((f) => f.path === path && f.lastPage);
           let rememberedPage = options?.forceReload ? previewPageRef.current : (remembered?.lastPage ?? 1);
-          // Off the list, or under a name it had before (59.0): by its content, which only opening it tells.
+          // Off the list, there without its place, or under a name it had before (59.0): by its content, which only opening it tells.
           const placeByContent = async (identity: string) => {
             remembered = await placeOf(path, identity).catch(() => undefined);
             return (rememberedPage = remembered?.lastPage ?? 1);
