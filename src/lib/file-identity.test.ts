@@ -5,32 +5,39 @@ import { describe, expect, it, vi } from "vitest";
  * original file is gone. An original edited since the copy was made no longer holds that fingerprint,
  * but it is still the original: the old copy must not take its marks, findings and chat.
  */
-const disk = vi.hoisted(() => ({ status: "granted" as string, identity: "fnv1a64:edited" }));
+const rust = vi.hoisted(() => ({ says: "there" as string | Error }));
 vi.mock("./runtime", () => ({ isTauriRuntime: () => true }));
-vi.mock("@tauri-apps/api/core", () => ({
-  invoke: vi.fn(async (cmd: string, args: { paths?: string[] }) => (cmd === "check_recent_paths" ? args.paths!.map(() => disk.status) : cmd === "path_granted")),
+vi.mock("./invoke-cmd", () => ({
+  invokeCmd: vi.fn(async () => {
+    if (rust.says instanceof Error) throw rust.says;
+    return rust.says;
+  }),
 }));
-vi.mock("./invoke-cmd", () => ({ invokeCmd: vi.fn(async () => disk.identity) }));
 
 const { stillThere } = await import("./file-identity");
+const { invokeCmd } = await import("./invoke-cmd");
 
 describe("stillThere", () => {
   it("keeps an original that was edited after it was copied", async () => {
-    disk.status = "granted";
+    rust.says = "there";
     expect(await stillThere("/w/report.pdf")).toBe(true);
   });
-  it("lets a record follow a file that is gone from its path", async () => {
-    disk.status = "offline";
+  it("lets a record follow a file that is gone from its path, or renamed by letter case (59.0)", async () => {
+    rust.says = "gone";
     expect(await stillThere("/w/report.pdf")).toBe(false);
+    rust.says = "renamed";
+    expect(await stillThere("/w/report.pdf", undefined, "/w/Report.pdf")).toBe(false);
+    expect(invokeCmd).toHaveBeenLastCalledWith("record_file_cmd", { path: "/w/report.pdf", openedAs: "/w/Report.pdf", identity: undefined });
   });
   it("tells the file from another one saved under its name (54.0)", async () => {
-    disk.status = "granted";
+    rust.says = "there";
     expect(await stillThere("/w/report.pdf", "fnv1a64:edited")).toBe(true);
+    rust.says = "other";
     expect(await stillThere("/w/report.pdf", "fnv1a64:before")).toBe(false);
-    // Its content, or the list of granted documents, cannot be read: taken for the file it was.
-    disk.identity = "";
-    expect(await stillThere("/w/report.pdf", "fnv1a64:before")).toBe(true);
-    disk.status = "unknown";
-    expect(await stillThere("/w/report.pdf")).toBe(true);
+    // Rust does not know the path, or does not answer: taken for the file it was.
+    for (const says of ["unknown", new Error("no answer")]) {
+      rust.says = says;
+      expect(await stillThere("/w/report.pdf", "fnv1a64:before")).toBe(true);
+    }
   });
 });

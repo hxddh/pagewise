@@ -11,6 +11,7 @@ import {
   writeStoreFile,
   type StoreHandle,
 } from "../lib/atomic-store";
+import { memoryOnly } from "../lib/memory-only";
 import { prepareMessagesForPersist } from "../lib/persist-messages";
 import { hydrateChatMessages, normalizeUIMessages } from "../lib/messages-utils";
 import { createStoreRuntime } from "../lib/json-store";
@@ -138,7 +139,7 @@ async function findStored(store: StoreHandle, path: string, identity?: string): 
   if (oldPath === path) return found;
   const fresh = found === null || found === undefined;
   const ref = isSidecarRef(found) ? found : undefined;
-  const elsewhere = oldPath !== undefined && (await stillThere(oldPath));
+  const elsewhere = oldPath !== undefined && (await stillThere(oldPath, undefined, path));
   if (ref?.identity === identity && elsewhere) return found;
   const known = ref !== undefined && (ref.identity === identity || ref.past?.[identity] !== undefined);
   const other = known ? null : await findByContent(store, path, identity, oldPath);
@@ -188,7 +189,7 @@ async function findByContent(
     const ref = isSidecarRef(raw) ? raw : undefined;
     const last = ref?.past?.[identity];
     if (ref?.identity === identity || (p === indexed && !ref?.identity)) {
-      if (!(await stillThere(p))) return { raw, messages: normalizeUIMessages(await resolveStoredPayload(raw)), movedFrom: p };
+      if (!(await stillThere(p, undefined, path))) return { raw, messages: normalizeUIMessages(await resolveStoredPayload(raw)), movedFrom: p };
       if (await stillThere(p, identity)) copied = true;
       else replaced ??= { raw };
     } else if (last) replaced ??= { raw, last };
@@ -213,13 +214,22 @@ export async function loadChat(path: string, identity?: string): Promise<UIMessa
   if (kept?.whole) return hydrateChatMessages(kept.messages);
   try {
     const raw = await runtime.withStoreLock(async () => {
+      // Not saved yet when its file was renamed: it goes on under the new name, not the old (59.0). First: what
+      // follows can fail as the save did.
+      for (const [old, kept] of waiting) {
+        if (!identity || kept.identity !== identity || waiting.has(path) || (await stillThere(old, undefined, path))) continue;
+        waiting.delete(old);
+        waiting.set(path, kept);
+        scheduleSaveAgain();
+        break;
+      }
       return findStored(await runtime.store(), path, identity);
     });
     let messages = normalizeUIMessages(await resolveStoredPayload(raw));
     unread.delete(path);
     const unsaved = waiting.get(path);
     if (unsaved) {
-      messages = joined(messages, unsaved.messages);
+      messages = unsaved.whole ? unsaved.messages : joined(messages, unsaved.messages);
       waiting.set(path, { ...unsaved, messages });
     }
     if (messages.length === 0) return [];
@@ -268,7 +278,7 @@ async function writeChat(path: string, messages: UIMessage[], identity?: string)
   const ref = isSidecarRef(existing) ? existing : { sidecar: crypto.randomUUID() };
   // The content changed while it was open: what was said before belongs to the one before (54.0).
   const next = identity ? await renewed(ref, identity).catch(() => ({ ...ref, identity })) : ref;
-  const prepared = prepareMessagesForPersist(messages);
+  const prepared = prepareMessagesForPersist(messages, memoryOnly(path));
   await writeStoreFile(chatFileName(next.sidecar), JSON.stringify(prepared));
   await store.set(chatKey(path), next);
   if (identity) {

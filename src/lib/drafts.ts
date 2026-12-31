@@ -1,5 +1,5 @@
 import { useCallback, useSyncExternalStore, type Dispatch, type SetStateAction } from "react";
-import { createAtomicStore, deleteStoreFiles, StoreUnreadableError } from "./atomic-store";
+import { createAtomicStore, writeAnew } from "./atomic-store";
 import { stillThere } from "./file-identity";
 import { createStoreRuntime } from "./json-store";
 import { splitQuote } from "./quoted-draft";
@@ -32,6 +32,8 @@ const identities = new Map<string, string>();
 /** Documents whose stored drafts are in memory. */
 const read = new Set<string>();
 const dirty = new Set<string>();
+/** Where the words of a document renamed while it was open went. */
+const moved = new Map<string, string>();
 const listeners = new Set<() => void>();
 let timer: ReturnType<typeof setTimeout> | null = null;
 let failures = 0;
@@ -94,18 +96,26 @@ async function storedDrafts(): Promise<StoredDrafts[]> {
 /** Bring a document's drafts into memory, from where it was before it was renamed too. Once per document. */
 export async function loadDrafts(path: string, identity?: string): Promise<void> {
   if (identity) identities.set(path, identity);
-  if (read.has(path)) return;
+  // Renamed back to a name it had before in this session: what it has is under the other one (59.0).
+  const back = moved.delete(path);
+  if (read.has(path) && !back) return;
   // A renamed one may have words of this session not written yet.
   if (dirty.size > 0) await flushDrafts();
   try {
     await runtime.withStoreLock(async () => {
-      const docs = await storedDrafts();
-      let found = docs.find((d) => d.path === path);
+      const docs = new Map((await storedDrafts()).map((d) => [d.path, d] as const));
+      // As they are, where the disk refused the last words.
+      for (const p of dirty) {
+        if (!read.has(p)) take(p, docs.get(p)?.text);
+        docs.set(p, { path: p, identity: identities.get(p) ?? docs.get(p)?.identity, text: texts.get(p) ?? {} });
+      }
+      let found = back ? undefined : docs.get(path);
       if (!found && identity) {
-        for (const d of docs) {
-          if (d.identity !== identity || (await stillThere(d.path))) continue;
+        for (const d of docs.values()) {
+          if (d.path === path || d.identity !== identity || (await stillThere(d.path, undefined, path))) continue;
           found = d;
           read.add(d.path);
+          moved.set(d.path, path);
           texts.delete(d.path);
           dirty.add(d.path).add(path);
           schedule(WRITE_MS);
@@ -144,13 +154,8 @@ export function flushDrafts(): Promise<void> {
   dirty.clear();
   writing = runtime
     .withStoreLock(() =>
-      write(paths).catch(async (err) => {
-        if (!(err instanceof StoreUnreadableError)) throw err;
-        // Unfinished words only: a damaged file is begun again, as the settings are, not left to refuse every new one.
-        await deleteStoreFiles([DRAFTS_FILE]);
-        runtime.resetStore();
-        await write(paths);
-      }),
+      // Unfinished words only: a damaged file is begun again, as the settings are.
+      writeAnew(DRAFTS_FILE, runtime, () => write(paths)),
     )
     .then(
       () => {
@@ -172,6 +177,15 @@ export function flushDrafts(): Promise<void> {
 export function leaveDrafts(path: string): void {
   const ask = draftOf(path, "ask");
   if (ask !== undefined && !worthKeeping("ask", ask)) setDraft(path, "ask", undefined);
+  const to = moved.get(path);
+  const late = texts.get(path);
+  if (!to || !late || Object.keys(late).length === 0) return;
+  // Typed under the old name while the file was opening under its new one (59.0).
+  const had = texts.get(to);
+  texts.set(to, late);
+  take(to, had);
+  put(to, texts.get(to)!);
+  put(path, {});
 }
 
 /** `messageIds`: the conversation as it was read. A question edited that is not in it any more has its words in the ask box. */
@@ -225,7 +239,7 @@ export function __resetDraftsForTests(): void {
   timer = null;
   failures = 0;
   writing = Promise.resolve();
-  for (const state of [texts, identities, read, dirty]) state.clear();
+  for (const state of [texts, identities, read, dirty, moved]) state.clear();
   listeners.clear();
   runtime.resetStore();
 }

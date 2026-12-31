@@ -103,7 +103,7 @@ describe("a chat follows its file", () => {
     await clearChat("/doc-a.pdf");
     expect([...disk.files.keys()].filter((k) => k.startsWith("chats/"))).toHaveLength(2);
 
-    disk.files.set("chats/left-behind.json", "[]");
+    disk.files.set("chats/1ef7be41.json", "[]");
     await sweepChatFiles();
     expect([...disk.files.keys()].filter((k) => k.startsWith("chats/"))).toHaveLength(2);
     expect(await loadChat("/doc-c.pdf")).toEqual([{ id: "c1", text: "z".repeat(4000) }]);
@@ -157,6 +157,29 @@ describe("a conversation that is there and could not be read (53.0)", () => {
     expect(await loadChat("/a.pdf", "id1")).toEqual(messages("q1", "a1", "q2"));
     await vi.waitFor(() => expect([...disk.files.entries()].find(([n]) => n.startsWith("chats/"))![1]).toContain("q2"), { timeout: 7_000 });
     expect(await loadChat("/a.pdf", "id1")).toEqual(messages("q1", "a1", "q2"));
+  }, 10_000);
+
+  it("does not bring back a turn taken out of a conversation that waits to be saved whole (59.0)", async () => {
+    const { loadChat, saveChat } = await import("./persist");
+    await saveChat("/a.pdf", messages("q1", "a1", "q2"), "id1");
+    // Read while the save of the shorter one is failing.
+    disk.failNextWrite();
+    const save = saveChat("/a.pdf", messages("q1", "a1"), "id1").catch(() => {});
+    const seen = loadChat("/a.pdf", "id1");
+    await save;
+    expect(await seen).toEqual(messages("q1", "a1"));
+    await saveChat("/a.pdf", messages("q1", "a1"), "id1");
+  });
+
+  it("follows the file renamed before it could be saved (59.0)", async () => {
+    const { loadChat, saveChat } = await import("./persist");
+    await saveChat("/a.pdf", messages("q1"), "id1");
+    disk.failNextWrite();
+    await saveChat("/a.pdf", messages("q1", "q2"), "id1").catch(() => {});
+    contentAt.delete("/a.pdf");
+    expect(await loadChat("/b.pdf", "id1")).toEqual(messages("q1", "q2"));
+    await vi.waitFor(() => expect([...disk.files.entries()].find(([n]) => n.startsWith("chats/"))![1]).toContain("q2"), { timeout: 7_000 });
+    expect([...disk.files.keys()].filter((n) => n.startsWith("chats/"))).toHaveLength(1);
   }, 10_000);
 
   it("outlives clearing the part of it the reader could see", async () => {

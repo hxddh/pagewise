@@ -44,8 +44,13 @@ import type { Finding } from "./finding-store";
 
 /** Ids whose body this session has read from, or written to, the sidecar. */
 const stored = new Set<string>();
-/** Ids whose body has to be written there: new, or moved out of the index. */
-const pending = new Set<string>();
+/**
+ * The bodies to be written there, by id: new, or moved out of the index. With their text: a flush for another document
+ * finds this one's record as the index has it, and wrote the text from before the last change (59.0).
+ */
+const pending = new Map<string, string>();
+/** Ids whose body is being written. */
+const writing = new Set<string>();
 
 const ID_SUFFIX = ".json";
 
@@ -54,9 +59,9 @@ function idOf(name: string): string {
 }
 
 /** A finding's body must reach the sidecar, even if this id was written before (v31 R-06). */
-export function markBodyPending(id: string): void {
+export function markBodyPending(id: string, body: string): void {
   stored.delete(id);
-  pending.add(id);
+  pending.set(id, body);
 }
 
 /**
@@ -65,6 +70,8 @@ export function markBodyPending(id: string): void {
  *
  * Called when a document is loaded, which is the moment its record is read —
  * and the moment its inline bodies (written before the split) are worth moving.
+ * One on its way to its file is what it says there now: a document renamed while it was open is read again before
+ * its last words are written (59.0).
  * A sidecar that cannot be read keeps nothing else back: the document opens with
  * what could be, the reader is told which file it was, and `missing` says to read
  * again (54.0; one file held by another program left every kept answer without its
@@ -74,7 +81,7 @@ export async function hydrateBodies(findings: Finding[]): Promise<{ findings: Fi
   let missing = false;
   try {
     const present = new Set((await listStoreDir(BODIES_DIR)).map(idOf));
-    const wanted = findings.filter((f) => present.has(f.id));
+    const wanted = findings.filter((f) => present.has(f.id) && !(f.body && (pending.has(f.id) || writing.has(f.id))));
     const bodies = new Map<string, string>();
     // Chunked so a document with hundreds of kept answers does not open with
     // hundreds of concurrent IPC calls.
@@ -84,9 +91,7 @@ export async function hydrateBodies(findings: Finding[]): Promise<{ findings: Fi
         chunk.map(async (f) => {
           const name = bodyFileName(f.id);
           try {
-            const text = await readStoreFile(name);
-            clearStoreUnreadable(name);
-            return text;
+            return await readStoreFile(name);
           } catch (err) {
             missing = true;
             reportStoreUnreadable(name, String(err), false);
@@ -99,19 +104,21 @@ export async function hydrateBodies(findings: Finding[]): Promise<{ findings: Fi
         if (typeof raw !== "string") continue;
         try {
           const parsed: unknown = JSON.parse(raw);
-          if (typeof parsed !== "string") continue;
+          if (typeof parsed !== "string") throw new Error("not a text");
           bodies.set(chunk[j]!.id, parsed);
           stored.add(chunk[j]!.id);
-        } catch {
-          // A body file that cannot be parsed is not a body: the index's copy,
-          // if it still has one, stays the authoritative one.
+          clearStoreUnreadable(bodyFileName(chunk[j]!.id));
+        } catch (err) {
+          // The index's copy, if it still has one, is written over it. Without one the answer's text is gone from
+          // the record, and the reader hears which file it was (59.0).
+          if (!chunk[j]!.body) reportStoreUnreadable(bodyFileName(chunk[j]!.id), String(err));
         }
       }
     }
     const hydrated = findings.map((f) => {
       const body = bodies.get(f.id);
       if (body !== undefined) return { ...f, body };
-      if (f.body) pending.add(f.id);
+      if (f.body && !pending.has(f.id)) pending.set(f.id, f.body);
       return f;
     });
     clearStoreUnreadable(BODIES_DIR);
@@ -131,24 +138,35 @@ export async function externalizeBodies<T extends { findings: Finding[] }>(docs:
   for (const doc of docs) {
     for (const finding of doc.findings) {
       if (!finding.body) continue;
-      if (stored.has(finding.id)) continue;
-      if (!pending.has(finding.id)) continue;
-      writes.push([finding.id, finding.body]);
+      const body = pending.get(finding.id);
+      if (body === undefined || stored.has(finding.id)) continue;
+      writes.push([finding.id, body]);
     }
   }
   for (let i = 0; i < writes.length; i += 8) {
-    await Promise.all(
+    // All of them: one still under way when the next flush began was taken for written, and its answer went back to
+    // the text it had before if it then failed (59.0).
+    const done = await Promise.allSettled(
       writes
         .slice(i, i + 8)
-        .map(([id, body]) => writeStoreFile(bodyFileName(id), JSON.stringify(body))),
+        .map(async ([id, body]) => {
+          // Not after the write: a body changed meanwhile is pending again, and is not the one written (59.0).
+          pending.delete(id);
+          writing.add(id);
+          await writeStoreFile(bodyFileName(id), JSON.stringify(body))
+            .catch((err) => {
+              if (!pending.has(id)) pending.set(id, body);
+              throw err;
+            })
+            .finally(() => writing.delete(id));
+          if (!pending.has(id)) stored.add(id);
+        }),
     );
+    for (const write of done) if (write.status === "rejected") throw write.reason;
   }
-  for (const [id] of writes) {
-    stored.add(id);
-    pending.delete(id);
-  }
+  const written = new Set(writes.map(([id]) => id));
   // A document with nothing to take out is returned as it is, so that its text is not made again (`atomic-store.ts`).
-  const beside = (f: Finding) => f.body !== undefined && stored.has(f.id);
+  const beside = (f: Finding) => f.body !== undefined && (stored.has(f.id) || written.has(f.id));
   return docs.map((doc) => (doc.findings.some(beside) ? { ...doc, findings: doc.findings.map((f) => (beside(f) ? withoutBody(f) : f)) } : doc));
 }
 
@@ -211,4 +229,5 @@ function withoutBody(finding: Finding): Finding {
 export function __resetFindingBodiesForTests(): void {
   stored.clear();
   pending.clear();
+  writing.clear();
 }
