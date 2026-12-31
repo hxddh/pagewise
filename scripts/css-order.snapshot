@@ -38,7 +38,7 @@ body
 @media (forced-colors: none)
   .pdf-text-layer ::selection
   .pdf-selection
-    display: block; position: absolute; inset: 0; opacity: 0.4; pointer-events: none; & > div
+  .pdf-selection > div
 .panel-loading
 # 04-chat.css
 .chat-panel

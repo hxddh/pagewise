@@ -929,7 +929,6 @@
   background:
     linear-gradient(var(--bg-elevated), var(--bg-elevated)) 0 100% / 100% 1px no-repeat local,
     linear-gradient(var(--border), var(--border)) 0 100% / 100% 1px no-repeat;
-  mask-image: linear-gradient(transparent, #000 var(--scrolled, 0px));
   overflow-y: auto;
 }
 
@@ -946,6 +945,11 @@
 
 .margin-reply-text[data-scrolled] {
   --scrolled: 28px;
+}
+
+/* On the page a line, as at its foot; beside it the words fade. */
+.margin-ask-stack:not([data-beside]) .margin-reply-text[data-scrolled] {
+  box-shadow: inset 0 1px var(--border);
 }
 
 /* What asks for the reader's eyes leads the row; what is done with the answer keeps the right edge, whatever a

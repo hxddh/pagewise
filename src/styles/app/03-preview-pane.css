@@ -177,11 +177,11 @@
     inset: 0;
     opacity: 0.4;
     pointer-events: none;
+  }
 
-    & > div {
-      position: absolute;
-      background: var(--accent);
-    }
+  .pdf-selection > div {
+    position: absolute;
+    background: var(--accent);
   }
 }
 
