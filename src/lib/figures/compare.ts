@@ -253,6 +253,8 @@ export function unstatedQuantities(rawClaim: string, rawContext: string): Quanti
   const ctx = [...read, ...bannerFigures(context, read)];
   const claimQs = quantities(claim);
   return claimQs.filter((q) => {
+    // 第二人民医院, 第二次: no amount, and wrong only beside another of the same.
+    if (q.nth && !ctx.some((c) => c.nth === q.nth)) return false;
     // 一次, 一种: an article, not a figure.
     if (q.text === "一" && q.dimension === null) return false;
     // 三项费用, 两款车型: counting what the passage lists.
