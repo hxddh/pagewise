@@ -9,7 +9,7 @@
  * that hold this to numbers are `eval/claims/`.
  */
 import { annualised, dateWorksOut, ownExample } from "./dates";
-import { changeMisworked, statedAsDerived, workable } from "./derive";
+import { changeMisworked, paidFor, statedAsDerived, workable } from "./derive";
 import { CURRENCY_DIMS, HEDGE_RE, LOSS_RE, currenciesNamed, type Dimension } from "./lexicon";
 import { movementOf, profitOrLoss, statementAround } from "./movement";
 import { prepareText, quantities, type Quantity } from "./read";
@@ -237,7 +237,7 @@ export function judgeFigures(claim: string, context: string): FigureVerdict {
   const ctx = [...read, ...bannerFigures(full, read)];
   const claimQs = quantities(withFullFiscalYears(claim));
   for (const q of missing) {
-    const open = ownExample(q, claimQs, text, read, prepareText(full)) === "open" || annualised(q, claimQs, text, read, prepareText(full)) === "open" || (!ctx.some((c) => statedIn(q, [c])) && ((!hasRival(q, ctx) && !changeMisworked(q, text, read, prepareText(full))) || prefixed(q, ctx, full) || workable(q, text, ctx, prepareText(full)) || (calculates(text, full) && !sameDigits(q, ctx))));
+    const open = ownExample(q, claimQs, text, read, prepareText(full)) === "open" || annualised(q, claimQs, text, read, prepareText(full)) === "open" || (!ctx.some((c) => statedIn(q, [c])) && ((!hasRival(q, ctx) && !changeMisworked(q, text, read, prepareText(full))) || prefixed(q, ctx, full) || paidFor(q, claimQs, read, prepareText(full)) || workable(q, text, ctx, prepareText(full)) || (calculates(text, full) && !sameDigits(q, ctx))));
     (open ? verdict.unsettled : verdict.contradicted).push(q);
   }
   return verdict;

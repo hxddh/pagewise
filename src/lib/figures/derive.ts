@@ -296,7 +296,7 @@ export function changeMisworked(q: Quantity, claimText: string, ctx: readonly Qu
   return a.year !== null && b.year !== null && a.year !== b.year && shared(a.label, subjectWords(claimText)) > 0;
 }
 
-const REST_RE = /\b(?:rest|remaining|other|not|no|without|at\s+least|or\s+more|fail\w*|non)\b|其余|剩|余下|另|未|不|没|以上|及以上|至少/i;
+const REST_RE = /\b(?:rest|remaining|other|not|no|without|at\s+least|or\s+more|fail\w*|non)\b|其余|剩|余[下款]|尾款|另|未|不|没|以上|及以上|至少/i;
 const BAND_RE = /满|未满|以上|以下|以内|不足|超过|\b(?:below|above|between|under|over|less\s+than|more\s+than|at\s+least)\b/i;
 /** A case inside a band the passage sets: "worked 12 years" of 满10年不满20年, "99.5%" of 99.0% to 99.95%. */
 function withinBand(q: Quantity, ctx: readonly Quantity[], text: string): boolean {
@@ -311,6 +311,31 @@ const WORKED_RE =
   /\b(?:more|fewer|less|than|total|combined|sum|added|worse|better|about|average[sd]?|annual(?:ly)?|year|fold|times|difference|remaining|rest|equivalent|works?\s+out|percentage\s+points?|by)\b|多|高|低|快|慢|轻|重|少|差|共|计|占|倍|增|减|比|平均|每年|全年|一年|约|未|没有|相当于|上升|下降|剩|余/i;
 /** What one step turns a single figure into: a year's worth of a month, the rest of a hundred, m/s as km/h. */
 const FACTORS = [4, 1 / 4, 12, 1 / 12, 60, 1 / 60, 3600, 1 / 3600, 3.6, 1 / 3.6];
+/** A discount as Chinese writes it: 八折 is eight tenths of the price, 85折 or 八五折 .85. */
+const TENTHS_RE = /([一二两三四五六七八九])([一二三四五六七八九])?折|(?<![\d.])(\d(?:\.\d)?|\d{2})折/g;
+/** 押二付一: so many months' rent held, and so many paid. */
+const HELD_RE = /押([一二两三四五六]|\d)付([一二两三四五六]|\d{1,2})/g;
+const digitOf = (c: string) => (/\d/.test(c) ? Number(c) : "零一二三四五六七八九".indexOf(c.replace("两", "二")));
+/** What the passage's own words multiply an amount by, beside its figures. */
+function multipliers(text: string): number[] {
+  const tenths = [...text.matchAll(TENTHS_RE)].map((m) => (m[3] ? Number(m[3]) / (m[3].length === 2 ? 100 : 10) : digitOf(m[1]!) / 10 + (m[2] ? digitOf(m[2]) / 100 : 0)));
+  const held = [...text.matchAll(HELD_RE)].map((m) => [digitOf(m[1]!), digitOf(m[2]!)] as const).flatMap(([a, b]) => [a, b, a + b]);
+  return [...tenths, ...held];
+}
+/** Months, quarters or years the claim counts a regular amount for: "six months' rent" of so much a month. */
+function periodsCounted(claimQs: readonly Quantity[], amount: Quantity, ctxText: string): Array<{ n: number; q: Quantity }> {
+  if (!CURRENCY_DIMS.has(amount.dimension) && amount.dimension !== null) return [];
+  const beside = ctxText.slice(Math.max(0, (amount.start ?? 0) - 24), (amount.end ?? 0) + 12);
+  const months = amount.per === "month" || /每个?月|月[租供付薪费]|\bmonth(?:ly)?\b/i.test(beside) ? 1 : amount.per === "quarter" || /每季|\bquarter(?:ly)?\b/i.test(beside) ? 3 : amount.per === "year" || /每年|年[租费薪]|\b(?:annual(?:ly)?|yearly|year)\b/i.test(beside) ? 12 : 0;
+  return months === 0 ? [] : claimQs.filter((q) => q.dimension === "month" && q.per === undefined && Number.isInteger(q.base / months) && q.base / months > 1).map((q) => ({ n: q.base / months, q }));
+}
+
+/** Whether `q` is the count in a sum of regular payments the claim makes, or what that sum comes to: "three months' rent is 24,000". */
+export function paidFor(q: Quantity, claimQs: readonly Quantity[], ctx: readonly Quantity[], ctxText: string): boolean {
+  return ctx.some((amount) => amount.kind === "" && amount.start !== undefined && periodsCounted(claimQs, amount, ctxText).some(({ n, q: count }) =>
+    claimQs.some((sum) => sum.kind === "" && sum !== count && fits(sum.dimension, amount.dimension) && Math.abs(sum.base - n * amount.base) <= 1e-9 * sum.base && (sum.start === q.start || count.start === q.start))));
+}
+
 const RATE_AFTER = new Set<Quantity["per"]>(["second", "minute", "hour", "day", "week", "month", "quarter", "year"]);
 
 /**
@@ -354,7 +379,9 @@ export function workable(q: Quantity, claimText: string, ctx: readonly Quantity[
   const sameUnit = (a: Quantity, b: Quantity) => a.kind === b.kind && a.dimension === b.dimension;
   const inClaimUnit = (c: Quantity) => c.kind === q.kind && fits(c.dimension, q.dimension);
   const amounts = figures.filter((c) => !isYear(c));
+  const times = multipliers(ctxText);
   for (const c of amounts) {
+    if (q.kind === "" && c.kind === "" && CURRENCY_DIMS.has(q.dimension) && fits(c.dimension, q.dimension) && !c.counted) for (const n of times) give(n * c.base);
     if (q.kind === "%" && c.kind === "%" && (REST_RE.test(`${head} ${tail}`) || /其余|剩余|\b(?:rest|remaind(?:er|ing)|balance)\b/i.test(ctxText))) give(100 - c.value);
     // A ratio's distance from one: a hazard ratio of 0.71 is 29% lower.
     if (q.kind === "%" && c.kind === "" && c.dimension === null && c.value > 0 && c.value < 2) give((1 - c.value) * 100);
@@ -402,6 +429,9 @@ export function workable(q: Quantity, claimText: string, ctx: readonly Quantity[
           give(y.base / (x.value / 100));
           give(y.base / (1 + x.value / 100));
           give(y.base / (1 - x.value / 100));
+          // Put up, tax added; taken off, or what is left after a share (59.0).
+          give(y.base * (1 + x.value / 100));
+          give(y.base * (1 - x.value / 100));
         }
         else if (x.dimension === null && y.dimension !== null) give(x.value * y.base);
         // So much a month, for so many months.
@@ -417,6 +447,11 @@ export function workable(q: Quantity, claimText: string, ctx: readonly Quantity[
   if (SUM_RE.test(claimText) && amounts.filter(inClaimUnit).length <= 16) {
     const parts = amounts.filter(inClaimUnit);
     parts.forEach((a, i) => parts.slice(i + 1).forEach((b, k) => parts.slice(i + k + 2).forEach((c) => sameUnit(a, b) && sameUnit(b, c) && give(size(a) + size(b) + size(c)))));
+  }
+  // What there was at the start: what there is, less what came, and what went added back.
+  if (/[年期月]初|\b(?:opening|(?:start|beginning)\s+of)\b/i.test(claimText)) {
+    const parts = amounts.filter((c) => inClaimUnit(c) && c.per === undefined);
+    if (parts.length <= 6) for (const a of parts) for (const b of parts) for (const c of parts) if (a !== b && b !== c && a !== c && a.base > b.base + c.base) give(size(a) - size(b) + size(c));
   }
   const tolerance = decimals > 0 || q.kind === "%" || /约|about|approximately|nearly|roughly|around/i.test(head.slice(-24)) || step / target <= 0.02 ? step / 2 : 1e-9 * target;
   const reached = (within: number, spread: number) => {

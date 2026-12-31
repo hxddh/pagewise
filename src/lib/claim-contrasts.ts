@@ -80,6 +80,8 @@ function clauseAbout(about: ReadonlySet<string>, list: readonly string[], least 
 function opposite(claim: string, passage: string): string | null {
   const says = (re: RegExp, text: string) => re.exec(text)?.[0];
   for (const [a, b] of OPPOSITES) {
+    // The price with its tax, of one given without: another sum, which the figures' check reads (59.0).
+    if (a.source.includes("含税") && quantities(passage).some((q) => q.kind === "%") && quantities(claim).some((q) => q.kind === "" && !statedIn(q, quantities(passage)))) continue;
     for (const [mine, theirs] of [[a, b], [b, a]] as const) {
       const said = says(mine, claim);
       const stated = says(theirs, passage);
