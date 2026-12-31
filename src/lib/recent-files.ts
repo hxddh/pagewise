@@ -169,8 +169,10 @@ export async function addRecentFile({ identity, ...entry }: Omit<RecentFile, "op
     const previous = existing.find((f) => f.path === entry.path);
     // Reopening keeps the progress the last visit left, unless the caller
     // says otherwise: "where was I" is the reason the entry exists.
-    const next: RecentFile = { ...(previous ?? (place && placeIn(place))), ...entry, offline: undefined, openedAt: Date.now() };
-    const others = existing.filter((f) => f.path !== entry.path);
+    const next: RecentFile = { ...previous, ...(place && placeIn(place)), ...entry, offline: undefined, openedAt: Date.now() };
+    // The row of the name it had stays, for a drive that is away, but not the place: it would be put back from there.
+    const moved = (f: RecentFile) => (f.path === place?.path ? { ...f, ...placeIn({}) } : f);
+    const others = existing.filter((f) => f.path !== entry.path).map(moved);
     // Renamed by letter case only: this document, under a spelling it no longer has.
     const respelled = others.find((f) => f.path.toLowerCase() === entry.path.toLowerCase());
     if (respelled && !(await stillThere(respelled.path, undefined, entry.path))) others.splice(others.indexOf(respelled), 1);

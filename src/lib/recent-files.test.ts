@@ -123,6 +123,19 @@ describe("the reading place (59.0)", () => {
     expect((await open("/final.pdf", "id 1"))[0]).toMatchObject({ path: "/final.pdf", lastPage: 37 });
   });
 
+  it("is the last one, back under the name it had before", async () => {
+    await open("/a.pdf", "id 1");
+    await updateRecentProgress("/a.pdf", { lastPage: 37, findingCount: 2, identity: "id 1" });
+    gone.add("/a.pdf");
+    // The row stays: its drive may be away.
+    expect((await open("/b.pdf", "id 1")).map((f) => [f.path, f.lastPage, f.findingCount])).toEqual([["/b.pdf", 37, undefined], ["/a.pdf", undefined, 2]]);
+    await updateRecentProgress("/b.pdf", { lastPage: 50, identity: "id 1" });
+    gone.clear();
+    gone.add("/b.pdf");
+    expect(await placeOf("/a.pdf", "id 1")).toMatchObject({ lastPage: 50 });
+    expect((await open("/a.pdf", "id 1"))[0]).toMatchObject({ path: "/a.pdf", lastPage: 50, findingCount: 2 });
+  });
+
   it("is kept for 400 documents, and goes with a document taken off the list", async () => {
     store.seed("recent.json", { places: [...Array.from({ length: 450 }, (_, i) => ({ path: `/${i}.pdf`, lastPage: 3, at: i })), null, { path: 7 }] });
     await open("/new.pdf");
