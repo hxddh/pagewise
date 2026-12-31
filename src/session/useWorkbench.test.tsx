@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { act, render, waitFor, cleanup } from "@testing-library/react";
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import type { LoadedDocument } from "../lib/types";
 import type { PageWiseUIMessage } from "../lib/message-metadata";
 
@@ -169,6 +169,11 @@ function makeDoc(path: string, name: string): LoadedDocument {
     figures: [],
   };
 }
+
+// The hook loads these when it first opens a document. Loaded here, the first test waits for the opening, not for them.
+beforeAll(async () => {
+  await Promise.all([import("./document-runtime"), import("../lib/first-view"), import("../features/preview/usePdfViewer")]);
+});
 
 describe("useWorkbench document switch recovery", () => {
   beforeEach(() => {

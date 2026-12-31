@@ -11,7 +11,7 @@
  * B, and asserts none of it can be read back through B — and that A's
  * in-memory copies are gone too, not merely unreachable.
  */
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { useMemoryStoreBackend } from "./store-testkit";
 
@@ -22,8 +22,8 @@ const store = useMemoryStoreBackend();
 
 import { __resetDocumentScopeForTests, createDocumentScope } from "./document-scope";
 import { docCache } from "./doc-cache";
-import { addMark, getMarks } from "./mark-store";
-import { addFinding, getFindings } from "./finding-store";
+import { __resetMarkStoreForTests, addMark, getMarks } from "./mark-store";
+import { __resetFindingStoreForTests, addFinding, getFindings } from "./finding-store";
 import { getPageIndexState } from "./index-events";
 import { __indexIdentitySizeForTests, __resetIndexStoreForTests, loadIndexedPages } from "./index-store";
 import {
@@ -50,6 +50,12 @@ function doc(path: string, text: string): LoadedDocument {
     ],
   };
 }
+
+// Another file of this worker may have left a record under the same path.
+beforeEach(() => {
+  __resetMarkStoreForTests();
+  __resetFindingStoreForTests();
+});
 
 afterEach(() => {
   store.reset();
