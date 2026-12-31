@@ -66,6 +66,7 @@ vi.mock("../lib/agent-record-context", () => ({ trustedFindings: () => [] }));
 vi.mock("../lib/recent-files", () => ({
   addRecentFile: vi.fn(async () => []),
   getRecentFiles: vi.fn(async () => []),
+  placeOf: vi.fn(async () => undefined),
   reconcileRecentFiles: vi.fn(async () => []),
   removeRecentFile: vi.fn(async () => []),
   updateRecentProgress: vi.fn(async () => []),
@@ -706,8 +707,8 @@ describe("unlocking another document (v31.2)", () => {
     await waitFor(() => expect(wb.document.passwordPrompt.path).toBe("/b.pdf"));
     await act(async () => wb.document.passwordPrompt.unlock("secret"));
     await waitFor(() => expect(wb.document.doc?.path).toBe("/b.pdf"));
-    const opts = loadDocumentMock.mock.calls[loadDocumentMock.mock.calls.length - 1]![3] as { initialPage: number };
-    expect(opts.initialPage).toBe(1);
+    const opts = loadDocumentMock.mock.calls[loadDocumentMock.mock.calls.length - 1]![3] as { initialPage: (identity: string) => Promise<number> };
+    expect(await opts.initialPage("id-b")).toBe(1);
   });
 });
 

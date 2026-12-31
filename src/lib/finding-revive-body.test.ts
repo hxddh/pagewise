@@ -1,10 +1,12 @@
 import { beforeEach, describe, expect, it } from "vitest";
 
 import {
+  MAX_CLAIM_TEXT,
   __resetFindingStoreForTests,
   addFinding,
   flushFindingStore,
   loadFindings,
+  setFindingClaim,
   setFindingStruck,
 } from "./finding-store";
 import { useMemoryStoreBackend } from "./store-testkit";
@@ -47,4 +49,15 @@ describe("reviving a struck finding with a new body", () => {
     const loaded = await loadFindings(PATH);
     expect(loaded.find((f) => f.id === first!.id)?.body).toBe("NEW BODY");
   });
+});
+
+/** The end of a conclusion the reader rewrote was cut off without a word (59.0). */
+it("keeps a conclusion the reader rewrote whole, and the assistant's to its length", async () => {
+  const long = `${"结论的每一个字都要留下。".repeat(300)}end`;
+  const own = addFinding(PATH, { pages: [1], claim: long, stamp: "s1" })!;
+  expect(own.claim).toHaveLength(MAX_CLAIM_TEXT);
+  expect(setFindingClaim(PATH, own.id, ` ${long}\n`, "s1")).toBe(true);
+  await flushFindingStore();
+  __resetFindingStoreForTests();
+  expect((await loadFindings(PATH))[0]!.claim).toBe(long);
 });

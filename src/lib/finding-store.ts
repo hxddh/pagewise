@@ -83,7 +83,7 @@ const VALID_VERDICTS = new Set<string>(["ok", "risk", "missing", "info"]);
  * not a policy: what the reader keeps is never refused, nor is anything already stored left out (57.0).
  */
 export const MAX_FINDINGS_PER_DOC = 500;
-/** Longest claim stored. One sentence is the intent; this is the backstop. */
+/** Longest claim the assistant may record. One sentence is the intent; this is the backstop. */
 export const MAX_CLAIM_TEXT = 500;
 /** Longest evidence quote stored, matching the mark snapshot cap. */
 export const MAX_EVIDENCE_TEXT = 1_000;
@@ -229,7 +229,7 @@ const findings = createDocumentStore<StoredDoc, Finding>(runtime, {
     const ids = new Map(entries.map((f) => [f.id, crypto.randomUUID()] as const));
     return entries.map((f) => {
       const id = ids.get(f.id)!;
-      if (f.body) markBodyPending(id);
+      if (f.body) markBodyPending(id, f.body);
       return { ...f, id, ...(f.supersedes ? { supersedes: ids.get(f.supersedes) ?? f.supersedes } : {}) };
     });
   },
@@ -661,7 +661,7 @@ export function addFinding(path: string, input: NewFinding): Finding | null {
       ...(nextBody ? { body: nextBody } : {}),
       ...(input.source?.messageId ? { source: { messageId: input.source.messageId } } : {}),
     };
-    if (revived.body && revived.body !== struckMatch.body) markBodyPending(revived.id);
+    if (revived.body && revived.body !== struckMatch.body) markBodyPending(revived.id, revived.body);
     mutate(
       path,
       existing.map((f) => (f.id === struckMatch.id ? revived : f)),
@@ -699,7 +699,7 @@ export function addFinding(path: string, input: NewFinding): Finding | null {
     ...(input.originAuthor?.trim() ? { originAuthor: input.originAuthor.trim().slice(0, 80) } : {}),
     ...(input.annotationRef ? { annotationRef: input.annotationRef.slice(0, 200) } : {}),
   };
-  if (finding.body) markBodyPending(finding.id);
+  if (finding.body) markBodyPending(finding.id, finding.body);
   mutate(path, [...existing, finding]);
   return finding;
 }
@@ -880,7 +880,8 @@ export function setFindingClaim(
   claim: string,
   stamp?: string,
 ): boolean {
-  const trimmed = claim.trim().slice(0, MAX_CLAIM_TEXT);
+  // The reader's own words, kept whole (59.0): the end of a long one was cut off without a word.
+  const trimmed = claim.trim();
   if (!trimmed) return false;
   const existing = getFindings(path);
   let changed = false;
