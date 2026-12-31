@@ -756,7 +756,8 @@
 
 .gutter-mark-input {
   min-height: 64px;
-  max-height: min(320px, 40vh);
+  /* Not past the window's foot: 220px is the rest of its card, the quote at its longest. */
+  max-height: min(320px, 40vh, max(64px, var(--radix-popover-content-available-height, 100vh) - 220px));
   resize: none;
   margin-top: var(--space-xs);
 }

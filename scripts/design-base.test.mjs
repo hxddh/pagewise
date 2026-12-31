@@ -76,6 +76,11 @@ describe("the design base", () => {
     expect(sheet.find((r) => r.sel === ".margin-ask-stack").body).not.toMatch(/gap/);
   });
 
+  it("lets a note grow to the foot of the window, not past it (59.0)", () => {
+    const input = rules(css["preview.css"]).find((r) => r.sel === ".gutter-mark-input").body;
+    expect(input).toMatch(/max-height: [^;]*--radix-popover-content-available-height/);
+  });
+
   it("sets a question larger than every heading of its answer (56.0)", () => {
     const sheet = rules(css["app/04-chat.css"]);
     const size = (sel) => {
