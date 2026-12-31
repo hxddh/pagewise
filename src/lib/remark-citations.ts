@@ -16,7 +16,8 @@ interface MdNode {
   value?: string;
   url?: string;
   children?: MdNode[];
-  [k: string]: unknown;
+  data?: object;
+  position?: object;
 }
 
 const SKIP = new Set(["link", "linkReference", "inlineCode", "code", "citeClaim", "citeAbsent"]);

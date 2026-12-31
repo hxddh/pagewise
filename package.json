@@ -44,11 +44,11 @@
     "@ai-sdk/deepseek": "^3.0.105",
     "@ai-sdk/openai": "^4.0.145",
     "@ai-sdk/openai-compatible": "^3.0.112",
-    "@ai-sdk/react": "^4.0.217",
+    "@ai-sdk/react": "^4.0.219",
     "@tauri-apps/api": "^2.13.0",
     "@tauri-apps/plugin-opener": "^2.7.3",
-    "ai": "^7.1.21",
-    "lucide-react": "^1.96.0",
+    "ai": "^7.1.23",
+    "lucide-react": "^1.97.0",
     "pdfjs-dist": "^6.5.438",
     "radix-ui": "^1.10.1",
     "react": "^19.3.1",
@@ -57,7 +57,7 @@
     "remark-gfm": "^4.0.1",
     "remark-parse": "^11.0.0",
     "temml": "^0.14.1",
-    "unified": "^11.0.5",
+    "unified": "^11.0.6",
     "zod": "^4.6.7"
   },
   "devDependencies": {

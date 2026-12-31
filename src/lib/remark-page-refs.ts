@@ -20,7 +20,6 @@ interface MdNode {
   value?: string;
   url?: string;
   children?: MdNode[];
-  [k: string]: unknown;
 }
 
 /** Nodes whose text must not be linkified (already a link, or code). */
