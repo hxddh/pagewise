@@ -100,7 +100,7 @@ describe("an encrypted document", () => {
     rust.encrypted = { [LOCKED]: true, [OPEN]: false };
     await clearEncrypted();
     expect(secrets().sort()).toEqual(ofTheOther);
-    expect(rust.asked).toEqual([[LOCKED, `id ${LOCKED}`], [OPEN, `id ${OPEN}`]]);
+    expect(rust.asked.sort()).toEqual([[LOCKED, `id ${LOCKED}`], [OPEN, `id ${OPEN}`]]);
     restart();
     await clearEncrypted();
     expect(rust.asked).toHaveLength(2);
