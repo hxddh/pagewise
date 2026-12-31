@@ -237,7 +237,7 @@ export function judgeFigures(claim: string, context: string): FigureVerdict {
   const ctx = [...read, ...bannerFigures(full, read)];
   const claimQs = quantities(withFullFiscalYears(claim));
   for (const q of missing) {
-    const open = dateWorksOut(q, text, claimQs, read, prepareText(full)) === "open" || ownExample(q, claimQs, text, read, prepareText(full)) === "open" || annualised(q, claimQs, text, read, prepareText(full)) === "open" || (!ctx.some((c) => statedIn(q, [c])) && ((!hasRival(q, ctx) && !changeMisworked(q, text, read, prepareText(full))) || prefixed(q, ctx, full) || workable(q, text, ctx, prepareText(full)) || (calculates(text, full) && !sameDigits(q, ctx))));
+    const open = ownExample(q, claimQs, text, read, prepareText(full)) === "open" || annualised(q, claimQs, text, read, prepareText(full)) === "open" || (!ctx.some((c) => statedIn(q, [c])) && ((!hasRival(q, ctx) && !changeMisworked(q, text, read, prepareText(full))) || prefixed(q, ctx, full) || workable(q, text, ctx, prepareText(full)) || (calculates(text, full) && !sameDigits(q, ctx))));
     (open ? verdict.unsettled : verdict.contradicted).push(q);
   }
   return verdict;
@@ -274,7 +274,7 @@ export function unstatedQuantities(rawClaim: string, rawContext: string): Quanti
         !statedAsLoss(q, claim, own) &&
         !roundsTo(q, claimText, own) &&
         !statedAsDerived(q, claimText, own, contextText) &&
-        dateWorksOut(q, claimText, claimQs, read, contextText) !== "stated" &&
+        !dateWorksOut(q, claimText, claimQs, read, contextText) &&
         annualised(q, claimQs, claimText, read, contextText) !== "stated" &&
         ownExample(q, claimQs, claimText, read, contextText) !== "stated"
       );
