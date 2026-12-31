@@ -152,7 +152,7 @@ export function installTauriMock({ pdfB64, pdfUrl, pdfLength, doc, apiKey, setti
     read: "^((finding-bodies|chats)/[0-9a-fA-F-]{8,64}\\.json|(?!\\.)[A-Za-z0-9._-]{1,64}\\.json|(marks|findings|pagewise-v3-chats)\\.json\\.damaged)$",
     write: "^(?!.*\\.bak(\\.|$))((finding-bodies|chats)/[0-9a-fA-F-]{8,64}\\.json|(?!\\.)[A-Za-z0-9._-]{1,64}\\.json)$",
     remove: "^(finding-bodies|chats)/[0-9a-fA-F-]{8,64}\\.json$",
-    setAside: "^(preferences|models|drafts)\\.json$",
+    setAside: "^((preferences|models|drafts)|chats/[0-9a-fA-F-]{8,64})\\.json$",
     list: "^(finding-bodies|chats)$",
   };
   // What local OCR wrote, per document fingerprint (14.0). Exposed so a
@@ -333,6 +333,7 @@ export function installTauriMock({ pdfB64, pdfUrl, pdfLength, doc, apiKey, setti
       if (cmd === "pick_save_path" || cmd === "plugin:dialog|save") return window.__HARNESS_SAVE_PATH__ ?? null;
       if (cmd === "path_granted") return true;
       if (cmd === "record_file_cmd") return "there";
+      if (cmd === "encrypted_files_cmd") return args.files.map(() => false);
       if (cmd === "check_recent_paths") return (args?.paths ?? []).map(() => "granted");
       if (cmd === "take_pending_open_error") return null;
       // What an evidence export would write into the PDF (14.1), kept for the

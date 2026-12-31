@@ -8,7 +8,8 @@
 //!
 //! The answer says whether a file exists, so it is given only for documents the reader once opened here: Rust
 //! keeps its own list of them, `LIST_FILE`, which no store command can name. It grants nothing. The first
-//! start of 59 fills it with the paths the stores hold, once; what the web view writes to them later is never read.
+//! start of 59 fills it with the paths the stores hold, once. Later starts only take from it: a document no store
+//! holds anything for, taken off the recent list for one, is not remembered here either.
 
 use std::collections::HashSet;
 use std::path::{Path, PathBuf};
@@ -21,13 +22,15 @@ use crate::grants::{for_front_end, AllowedPaths};
 /// Not `.json`: see `store_io::store_file_name`.
 const LIST_FILE: &str = "known-documents.list";
 /// The stores that keep a document's own things under its path.
-const STORES: [&str; 6] = [
+const STORES: [&str; 8] = [
     "marks.json",
     "findings.json",
     "pagewise-v3-chats.json",
     "drafts.json",
     "reader-context.json",
     "recent.json",
+    "index-cache.json",
+    "section-maps.json",
 ];
 
 /// Every document the reader opened, as the front end names it; `None` until the list was read.
@@ -59,26 +62,38 @@ fn paths_in(value: &serde_json::Value, into: &mut HashSet<String>) {
     }
 }
 
-/// The list in `dir`, or, when there is none, what the stores hold. An error leaves the list as it is on disk.
+/// The paths the stores in `dir` hold, and whether all of them could be read.
+fn held_in_stores(dir: &Path) -> (HashSet<String>, bool) {
+    let (mut held, mut all) = (HashSet::new(), true);
+    for name in STORES {
+        match std::fs::read(dir.join(name)) {
+            Ok(bytes) => match serde_json::from_slice(&bytes) {
+                Ok(value) => paths_in(&value, &mut held),
+                Err(_) => all = false,
+            },
+            Err(e) => all &= e.kind() == std::io::ErrorKind::NotFound,
+        }
+    }
+    (held, all)
+}
+
+/// The list in `dir`, less what no store holds any more, or, when there is none, what the stores hold; and whether
+/// that is not what the file says. An error leaves the list as it is on disk.
 fn read_list(dir: &Path) -> std::io::Result<(HashSet<String>, bool)> {
-    let there = match std::fs::read(dir.join(LIST_FILE)) {
+    let there: Option<HashSet<String>> = match std::fs::read(dir.join(LIST_FILE)) {
         Ok(bytes) => serde_json::from_slice(&bytes).ok(),
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => None,
         Err(e) => return Err(e),
     };
-    if let Some(list) = there {
-        return Ok((list, false));
-    }
-    let mut list = HashSet::new();
-    for name in STORES {
-        let stored = std::fs::read(dir.join(name))
-            .ok()
-            .and_then(|bytes| serde_json::from_slice::<serde_json::Value>(&bytes).ok());
-        if let Some(value) = stored {
-            paths_in(&value, &mut list);
-        }
-    }
-    Ok((list, true))
+    let (held, all) = held_in_stores(dir);
+    let Some(mut list) = there else {
+        return Ok((held, true));
+    };
+    let before = list.len();
+    // What a store that cannot be read holds is not known.
+    list.retain(|path| !all || held.contains(path));
+    let changed = list.len() != before;
+    Ok((list, changed))
 }
 
 /// Add `paths` to the list, written only when that changes it. Read first: one that cannot be is tried next time.
@@ -183,6 +198,45 @@ pub async fn record_file_cmd(
     .map_err(|e| format!("Task join failed: {e}"))
 }
 
+/// What a store holds text of: a path, and the content it was read from.
+#[derive(serde::Deserialize)]
+pub struct Held {
+    path: String,
+    identity: Option<String>,
+}
+
+/// Whether the file at `path` is an encrypted PDF; `None` when it cannot be read, or has other content than `identity`.
+fn encryption_of(path: &Path, identity: Option<&str>) -> Option<bool> {
+    use crate::doc_check;
+    let kind = doc_check::check_document(path).ok()?;
+    let file = std::fs::File::open(path).ok()?;
+    let len = file.metadata().ok()?.len();
+    let (is, encrypted) = doc_check::content_identity_and_encryption(file, len).ok()?;
+    (identity.is_none_or(|identity| identity == is))
+        .then_some(encrypted && kind == doc_check::DocumentKind::Pdf)
+}
+
+/// Which of `files` are encrypted PDFs, for text of them an earlier version wrote. `None` too for a path the reader
+/// never opened. Each file is read whole, one after the other: asked once, when the app is idle.
+#[tauri::command]
+pub async fn encrypted_files_cmd(
+    files: Vec<Held>,
+    app: AppHandle,
+) -> Result<Vec<Option<bool>>, String> {
+    tauri::async_runtime::spawn_blocking(move || {
+        note(&app, &[]);
+        let list = known().clone().unwrap_or_default();
+        let say = |f: &Held| {
+            list.contains(&f.path)
+                .then(|| encryption_of(Path::new(&f.path), f.identity.as_deref()))
+                .flatten()
+        };
+        files.iter().map(say).collect()
+    })
+    .await
+    .map_err(|e| format!("Task join failed: {e}"))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -264,6 +318,11 @@ mod tests {
         let mut got: Vec<_> = held.clone().unwrap().into_iter().collect();
         got.sort();
         assert_eq!(got, ["/w/a.pdf", "/w/b.pdf", "/w/new.pdf", "/w/old.pdf"]);
+        // The next start, with a store that cannot be read: nothing is taken for gone.
+        let mut unread = None;
+        note_in(&dir, &mut unread, &[]);
+        assert_eq!(unread, held);
+        put("drafts.json", "{}");
         // Written into a store later: not taken from there.
         put(
             "marks.json",
@@ -271,13 +330,67 @@ mod tests {
         );
         let mut again = None;
         note_in(&dir, &mut again, &[]);
-        assert_eq!(again, held);
+        let again = again.unwrap();
+        assert!(again.contains("/w/b.pdf") && !again.contains("/home/me/.ssh/id_rsa"));
         // There and not readable: left alone, and nothing is known yet.
         std::fs::remove_file(dir.join(LIST_FILE)).unwrap();
         std::fs::create_dir(dir.join(LIST_FILE)).unwrap();
         let mut none = None;
         note_in(&dir, &mut none, &[PathBuf::from("/w/new.pdf")]);
         assert_eq!(none, None);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn a_document_taken_off_the_recent_list_is_forgotten_at_the_next_start_unless_it_has_a_record()
+    {
+        let dir = scratch("prune");
+        let put = |name: &str, text: &str| std::fs::write(dir.join(name), text).unwrap();
+        let start = || {
+            let mut held = None;
+            note_in(&dir, &mut held, &[]);
+            let mut paths: Vec<_> = held.unwrap().into_iter().collect();
+            paths.sort();
+            paths
+        };
+        put(
+            "recent.json",
+            r#"{"files":[{"path":"/w/a.pdf"},{"path":"/w/b.pdf"}],"places":[{"path":"/w/a.pdf"}]}"#,
+        );
+        put(
+            "marks.json",
+            r#"{"marks":{"docs":[{"path":"/w/b.pdf","marks":[]}]}}"#,
+        );
+        assert_eq!(start(), ["/w/a.pdf", "/w/b.pdf"]);
+        put("recent.json", r#"{"files":[],"places":[]}"#);
+        assert_eq!(start(), ["/w/b.pdf"]);
+        let on_disk = std::fs::read_to_string(dir.join(LIST_FILE)).unwrap();
+        assert_eq!(on_disk, r#"["/w/b.pdf"]"#);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn tells_an_encrypted_pdf_from_any_other_document_and_from_one_it_cannot_say_it_of() {
+        let dir = scratch("encrypted");
+        let put = |name: &str, bytes: &[u8]| {
+            std::fs::write(dir.join(name), bytes).unwrap();
+            dir.join(name)
+        };
+        let locked = put("locked.pdf", b"%PDF-1.7\ntrailer << /Encrypt 4 0 R >>");
+        let plain = put("plain.pdf", b"%PDF-1.7\ntrailer << >>");
+        let image = put("scan.png", b"\x89PNG\r\n\x1a\n\0\0/Encrypt");
+        assert_eq!(encryption_of(&locked, None), Some(true));
+        assert_eq!(encryption_of(&plain, None), Some(false));
+        assert_eq!(encryption_of(&image, None), Some(false));
+        assert_eq!(encryption_of(&dir.join("gone.pdf"), None), None);
+        assert_eq!(encryption_of(&locked, Some("fnv1a64:another:1")), None);
+        // What opening them says, which decides whether text read by a vision model is kept.
+        for (path, encrypted) in [(&locked, true), (&plain, false), (&image, false)] {
+            assert_eq!(
+                crate::preflight_document(path).unwrap().encrypted,
+                encrypted
+            );
+        }
         let _ = std::fs::remove_dir_all(&dir);
     }
 

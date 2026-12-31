@@ -4,7 +4,7 @@
     "read": "^((finding-bodies|chats)/[0-9a-fA-F-]{8,64}\\.json|(?!\\.)[A-Za-z0-9._-]{1,64}\\.json|(marks|findings|pagewise-v3-chats)\\.json\\.damaged)$",
     "write": "^(?!.*\\.bak(\\.|$))((finding-bodies|chats)/[0-9a-fA-F-]{8,64}\\.json|(?!\\.)[A-Za-z0-9._-]{1,64}\\.json)$",
     "remove": "^(finding-bodies|chats)/[0-9a-fA-F-]{8,64}\\.json$",
-    "setAside": "^(preferences|models|drafts)\\.json$",
+    "setAside": "^((preferences|models|drafts)|chats/[0-9a-fA-F-]{8,64})\\.json$",
     "list": "^(finding-bodies|chats)$"
   },
   "dirs": {
@@ -36,10 +36,10 @@
     {"name": "findings.json.damaged", "may": ["read"]},
     {"name": "pagewise-v3-chats.json.damaged", "may": ["read"]},
     {"name": "finding-bodies/0f8b2c1e-5d1a-4c1e-9a33-2b7e8c9d0a11.json", "may": ["read", "write", "remove"]},
-    {"name": "chats/0f8b2c1e-5d1a-4c1e-9a33-2b7e8c9d0a11.json", "may": ["read", "write", "remove"]},
-    {"name": "chats/00000000.json", "may": ["read", "write", "remove"]},
-    {"name": "chats/ABCDEF01.json", "may": ["read", "write", "remove"]},
-    {"name": "chats/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.json", "may": ["read", "write", "remove"]},
+    {"name": "chats/0f8b2c1e-5d1a-4c1e-9a33-2b7e8c9d0a11.json", "may": ["read", "write", "remove", "setAside"]},
+    {"name": "chats/00000000.json", "may": ["read", "write", "remove", "setAside"]},
+    {"name": "chats/ABCDEF01.json", "may": ["read", "write", "remove", "setAside"]},
+    {"name": "chats/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.json", "may": ["read", "write", "remove", "setAside"]},
     {"name": "", "may": []},
     {"name": "marks", "may": []},
     {"name": "marks.txt", "may": []},

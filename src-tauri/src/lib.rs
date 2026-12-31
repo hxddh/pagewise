@@ -367,9 +367,7 @@ fn preflight_document(path: &Path) -> Result<PreflightDocument, String> {
     // text in memory only.
     let (identity, encrypted) = doc_check::content_identity_and_encryption(&mut file, len)
         .map_err(|e| format!("Read failed: {e}"))?;
-    // One that asked for a password is, however its bytes say so.
-    let encrypted = (encrypted && kind == doc_check::DocumentKind::Pdf)
-        || doc_check::identity_is_encrypted(&identity);
+    let encrypted = encrypted && kind == doc_check::DocumentKind::Pdf;
     doc_check::record_encryption(path, &stamp, Some(&identity), encrypted);
 
     Ok(PreflightDocument {
@@ -1783,6 +1781,7 @@ pub fn run() {
             grants::check_recent_paths,
             grants::open_sample_document,
             record_files::record_file_cmd,
+            record_files::encrypted_files_cmd,
             cancel_file_read_cmd,
             file_watch::watch_document_cmd,
             preflight_document_cmd,

@@ -532,6 +532,12 @@ pub async fn store_restore_cmd(app: AppHandle, name: String) -> Result<bool, Str
 /// one is left as it is, for its backup or for the reader.
 const BEGUN_AGAIN: [&str; 3] = ["preferences.json", "models.json", "drafts.json"];
 
+/// Those, and a conversation of which no backup is good: the next question is written under its name.
+fn may_set_aside(name: &str) -> bool {
+    BEGUN_AGAIN.contains(&name)
+        || (name.starts_with(&format!("{CHATS_DIR}/")) && store_file_name(name).is_some())
+}
+
 /// Move a damaged file of these out of the way, to a name of its own beside it (59.0). It used to be deleted,
 /// which `store_delete_cmd` refuses outside the side directories: no setting could be changed again, ever.
 /// A file that reads is not moved: the front end is behind, and has to read it.
@@ -541,7 +547,9 @@ fn set_aside(path: &Path) -> std::io::Result<()> {
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(()),
         Err(e) => return Err(e),
     };
-    if serde_json::from_slice::<serde_json::Value>(&bytes).is_ok_and(|v| v.is_object()) {
+    let chat = path.parent().and_then(Path::file_name) == Some(CHATS_DIR.as_ref());
+    let whole = |v: serde_json::Value| if chat { v.is_array() } else { v.is_object() };
+    if serde_json::from_slice(&bytes).is_ok_and(whole) {
         return Err(std::io::Error::other("the file is not damaged"));
     }
     let target = free_damaged_path(path).ok_or_else(|| {
@@ -554,7 +562,7 @@ fn set_aside(path: &Path) -> std::io::Result<()> {
 
 #[tauri::command]
 pub async fn store_set_aside_cmd(app: AppHandle, name: String) -> Result<(), String> {
-    if !BEGUN_AGAIN.contains(&name.as_str()) {
+    if !may_set_aside(&name) {
         return Err("Invalid store file name".to_string());
     }
     let path = store_path(&app, &name)?;
@@ -678,11 +686,7 @@ mod tests {
             let writable = !is_backup_name(name) && store_file_name(name).is_some();
             assert_eq!(writable, may("write"), "write {name}");
             assert_eq!(is_removable(name), may("remove"), "remove {name}");
-            assert_eq!(
-                BEGUN_AGAIN.contains(&name),
-                may("setAside"),
-                "set aside {name}"
-            );
+            assert_eq!(may_set_aside(name), may("setAside"), "set aside {name}");
         }
         for (dir, may) in table["dirs"].as_object().unwrap() {
             assert_eq!(is_allowed_side_dir(dir), may == true, "{dir}");
@@ -712,6 +716,17 @@ mod tests {
         std::fs::write(&path, "{\"app\":{}}").unwrap();
         assert!(set_aside(&path).is_err());
         assert_eq!(std::fs::read_to_string(&path).unwrap(), "{\"app\":{}}");
+        // A conversation is a list.
+        std::fs::create_dir_all(dir.join(CHATS_DIR)).unwrap();
+        let chat = dir.join(CHATS_DIR).join("00000000.json");
+        std::fs::write(&chat, "[]").unwrap();
+        assert!(set_aside(&chat).is_err());
+        std::fs::write(&chat, "[{\"id\"").unwrap();
+        set_aside(&chat).unwrap();
+        assert_eq!(
+            std::fs::read(&damaged_paths(&chat)[0]).unwrap(),
+            b"[{\"id\""
+        );
         let _ = std::fs::remove_dir_all(&dir);
     }
 

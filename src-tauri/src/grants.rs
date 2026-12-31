@@ -341,7 +341,7 @@ fn restore_now(app: &AppHandle) -> bool {
 
     let handle = app.clone();
     tauri::async_runtime::spawn_blocking(move || {
-        crate::record_files::note(&handle, &stored);
+        crate::record_files::note(&handle, &[]);
         let mut invalid: Vec<PathBuf> = Vec::new();
         for path in stored {
             let Ok(canon) = std::fs::canonicalize(&path) else {

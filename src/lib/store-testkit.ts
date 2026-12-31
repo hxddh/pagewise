@@ -15,10 +15,10 @@ function check(rule: keyof typeof rules.rules, name: string): void {
   if (!new RegExp(rules.rules[rule]).test(name)) throw new Error("Invalid store file name");
 }
 
-const whole = (text: string) => {
+const whole = (text: string, list: boolean) => {
   try {
     const value: unknown = JSON.parse(text);
-    return Boolean(value) && typeof value === "object" && !Array.isArray(value);
+    return Boolean(value) && typeof value === "object" && Array.isArray(value) === list;
   } catch {
     return false;
   }
@@ -81,7 +81,7 @@ export function createMemoryStoreBackend(): MemoryStoreBackend {
       check("setAside", name);
       const text = files.get(name);
       if (text === undefined) return;
-      if (whole(text)) throw new Error("the file is not damaged");
+      if (whole(text, name.startsWith("chats/"))) throw new Error("the file is not damaged");
       let n = 0;
       const copy = () => `${name}.damaged${n > 0 ? `.${n}` : ""}`;
       while (files.has(copy())) n += 1;
