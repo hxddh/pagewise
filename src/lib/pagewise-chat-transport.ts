@@ -280,8 +280,10 @@ export function checkCitationsOnce(
     const totalPages = docCache.get(path)?.totalPages ?? 0;
     if (whole) {
       const seen = new Set([...openingPages(), ...asked.readBefore, ...read]);
-      // A blank page has nothing to read.
-      const blank = docCache.getPages(path).filter((p) => p.source && !p.text.trim() && !seen.has(p.page)).length;
+      // A blank page has nothing to read: one that was looked at and had no words, not a scan still to be recognised.
+      const [{ cachedOcrPage }, { MIN_INDEX_CHARS }] = await Promise.all([import("./ocr/ocr-service"), import("./page-text-merge")]);
+      const looked = (page: number) => (cachedOcrPage(path, page)?.text.trim().length ?? Infinity) < MIN_INDEX_CHARS;
+      const blank = docCache.getPages(path).filter((p) => !p.text.trim() && !seen.has(p.page) && looked(p.page)).length;
       noteCoverage(seen.size + blank < totalPages ? { read: seen.size, of: totalPages } : null);
     }
     // Quotes for the sentences that had none (59.0): those that hold are put to them when the answer settles, and that is all.

@@ -4,9 +4,11 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 const store = vi.hoisted(() => ({
   marks: [] as Array<{ id: string; page: number; text: string; origin?: string }>,
   entries: [] as Array<{ id: string; author?: string }>,
+  looked: new Map<number, { text: string }>(),
 }));
 vi.mock("./mark-store", async (orig) => ({ ...(await orig<object>()), getMarks: () => store.marks }));
 vi.mock("./finding-store", async (orig) => ({ ...(await orig<object>()), activeFindings: () => store.entries }));
+vi.mock("./ocr/ocr-service", async (orig) => ({ ...(await orig<object>()), cachedOcrPage: (_: string, page: number) => store.looked.get(page) }));
 vi.mock("./doc-cache", async (orig) => {
   const actual = await orig<typeof import("./doc-cache")>();
   const pages = ["The fee is 5%.", "Notice is thirty days.", "", "Signed in Paris."].map((text, i) => ({ page: i + 1, text, source: "text" }));
@@ -44,6 +46,7 @@ beforeEach(() => {
   noteOpeningPages([]);
   store.marks = [];
   store.entries = [];
+  store.looked = new Map([[3, { text: " " }]]);
 });
 
 describe("what was done, by the results and the stores (59.0)", () => {
@@ -160,6 +163,10 @@ describe("how much was read, for the whole document (59.0)", () => {
     await run.call("read", { pages: [{ page: 4, text: "Signed in Paris." }] });
     await run.say("It sets a fee and a notice period, and was signed in Paris.");
     expect(run.coverage()).toBeUndefined();
+    // Not looked at: a scan, for all that is known.
+    store.looked.clear();
+    await run.say("It sets a fee and a notice period, and was signed in Paris, France.");
+    expect(run.coverage()).toEqual({ read: 3, of: 4 });
   });
 
   it("counts what the conversation had read, and says nothing of an ordinary question", async () => {

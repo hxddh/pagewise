@@ -170,6 +170,7 @@ describe("asked for and not done (58.0)", () => {
     expect(left("Highlight the fee and record the total", "Never mind, export the report")).toEqual(["export"]);
     expect(left("Highlight the fee", "Don't forget to highlight the notice period")).toEqual(["mark"]);
     expect(left("把结论记录下来", "分别标出两个期限")).toEqual(["record", "mark"]);
+    expect(left("标出违约金，并把结论记录下来", "不要把对买方有很大风险的那些条款都标出来")).toEqual(["record"]);
     // The latest word of two that contradict each other, whichever came first.
     expect(wantedActions("Remove all highlights", ["Highlight the fee instead"]).wanted).toEqual(["mark"]);
     expect(wantedActions("Highlight the fee", ["Remove the highlights"]).wanted).toEqual(["unmark"]);
@@ -308,6 +309,16 @@ const PHRASES: ReadonlyArray<readonly [string, readonly AskedAction[], string?]>
   ["合同可以撤销吗？", []],
   ["取消订单要付多少违约金？", []],
   ["不要标注，只解释", []],
+  ["不要把所有内容标出来", []],
+  ["先别把第3条也标出来", []],
+  ["不用全部标注", []],
+  ["无需将全文条款标出", []],
+  ["能不能不要把内容记录下来", []],
+  ["第十条不要照这样做", [], "把有风险的条款标出来"],
+  ["别忘了把条款标出来", ["mark"]],
+  ["不要遗漏，把所有内容都标出来", ["mark"]],
+  ["不需要付款的条款都标出来", ["mark"]],
+  ["不要解释，把条款标出来", ["mark"]],
   ["不再标注的条款有哪些", []],
   ["乙方应清点设备，标注编号，并记录结果。这是什么意思？", []],
   ["第3条标注了什么？", []],

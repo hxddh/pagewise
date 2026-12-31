@@ -52,11 +52,15 @@ const POLITE_ZH = /(?:请|帮我|给我|替我|麻烦你?)(?:也|都|全部|直�
 const UNDO_ZH = "(?:撤[销回掉]|取消|去掉|去除|清除|清掉|清空|删除|删掉|移除|擦掉|抹掉|不要了)";
 const AGAIN_ZH = /照(?:着)?(?:这样|此|这么|上面|做|办)|同样(?:处理|操作|做|来)|也(?:是)?(?:这样|这么|一样)(?:做|处理|来|$)|(?:一样|同上)$|再(?:做|来)一[次遍]/;
 const ASKS_BACK = /[？?]$|[吗呢]$|在?哪里|什么$/;
+const NOT_ZH = "(?:不要|不用|不必|不需要|不想|无需|别|勿)";
+/** "不要把条款标出来", not "不需要付款的条款都标出来", nor "别忘了把条款标出来". */
+const REFUSED_ZH = new RegExp(`^(?:暂时|千万|这次)?${NOT_ZH}(?:再|也|都|全部?|给我|帮我|替我)*(?:[把将对]|标[出注记]|高亮|[划圈画]|记|导出|存|录)`);
 /** Whose duty a document states: what follows is told, not asked for. */
 const DUTY = /应当?|须|必须|负责|有权|不得|\b(?:shall|must|should|(?:has|have|is|are)\s+(?:required\s+)?to|will)\b/i;
 
 function inChinese(clause: string, joined: boolean): AskedAction[] {
   const [bare, back] = [clause.replace(LEAD_ZH, ""), ASKS_BACK.test(clause)];
+  if (REFUSED_ZH.test(bare)) return [];
   const lead = clause.slice(0, clause.length - bare.length);
   const polite = /请|帮|给我|替我|麻烦|能|可以|可否/.test(lead) || /^[把将对]/.test(bare);
   if (back && !polite && !POLITE_ZH.test(clause)) return [];
@@ -106,7 +110,7 @@ export function askedActions(words: string, earlier: readonly string[] = []): As
       const bare = clause.replace(chinese ? LEAD_ZH : LEAD, "");
       if (found.length > 0) for (const action of found) out.add(action);
       else if (LAST_DONE.test(bare)) for (const action of before().flatMap((a) => INVERSE[a] ?? [])) out.add(action);
-      else if (!asks && !ASKS_BACK.test(clause) && (AGAIN.test(bare) || AGAIN_ZH.test(clause))) for (const action of before()) out.add(action);
+      else if (!asks && !ASKS_BACK.test(clause) && (AGAIN.test(bare) || (AGAIN_ZH.test(clause) && !new RegExp(`${NOT_ZH}(?!忘)`).test(clause)))) for (const action of before()) out.add(action);
     }
   }
   return [...out];
@@ -115,7 +119,7 @@ export function askedActions(words: string, earlier: readonly string[] = []): As
 const ALL_OFF = /\bnever ?mind\b|\b(?:just|only) (?:explain|answer|tell)\b|算了|(?:不要|不用|不必)了|(?:只要?|直接)(?:解释|回答|说明|告诉)/i;
 /** "Don't highlight anything", up to where it goes on with something else; not "don't forget to". */
 const NOT_TO =
-  /\b(?:do(?:n['’]?t| not)|stop|without|no need to)\b(?!\s+(?:forget|hesitate))(?:(?!\b(?:but|just|instead|then)\b)[^.?!,;\n]){0,60}|(?<![要分特区级类个])(?:不要|不用|不必|无需|别|停止)(?!忘)[^，。；？?！!\n]{0,16}/gi;
+  /\b(?:do(?:n['’]?t| not)|stop|without|no need to)\b(?!\s+(?:forget|hesitate))(?:(?!\b(?:but|just|instead|then)\b)[^.?!,;\n]){0,60}|(?<![要分特区级类个])(?:不要|不用|不必|不需要|不想|无需|别|勿|停止)(?!忘)[^，。；？?！!\n]{0,40}/gi;
 const NAMED: ReadonlyArray<readonly [AskedAction, RegExp]> = [
   ["mark", /\b(?:highlight|mark|underlin)|标(?!的|准|题|书)|高亮|[划圈画]/i],
   ["record", /(?<!\b(?:the|my|your) )\brecord|(?<![标忘笔])记/i],
