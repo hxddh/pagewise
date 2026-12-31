@@ -33,10 +33,17 @@ const STORES: [&str; 8] = [
     "section-maps.json",
 ];
 
-/// Every document the reader opened, as the front end names it; `None` until the list was read.
-static KNOWN: LazyLock<Mutex<Option<HashSet<String>>>> = LazyLock::new(Mutex::default);
+#[derive(Default)]
+struct Known {
+    /// Every document the reader opened, as the front end names it; `None` until the list was read.
+    list: Option<HashSet<String>>,
+    /// The list is not on disk as it is here: a write that failed is tried again by the next call.
+    unsaved: bool,
+}
 
-fn known() -> std::sync::MutexGuard<'static, Option<HashSet<String>>> {
+static KNOWN: LazyLock<Mutex<Known>> = LazyLock::new(Mutex::default);
+
+fn known() -> std::sync::MutexGuard<'static, Known> {
     KNOWN.lock().unwrap_or_else(|p| p.into_inner())
 }
 
@@ -96,24 +103,25 @@ fn read_list(dir: &Path) -> std::io::Result<(HashSet<String>, bool)> {
     Ok((list, changed))
 }
 
-/// Add `paths` to the list, written only when that changes it. Read first: one that cannot be is tried next time.
-fn note_in(dir: &Path, held: &mut Option<HashSet<String>>, paths: &[PathBuf]) {
-    let mut changed = false;
-    if held.is_none() {
+/// Add `paths` to the list, written only when that changes it or the last write failed. Read first: one that cannot
+/// be is tried next time.
+fn note_in(dir: &Path, known: &mut Known, paths: &[PathBuf]) {
+    if known.list.is_none() {
         let Ok((list, fresh)) = read_list(dir) else {
             return;
         };
-        *held = Some(list);
-        changed = fresh;
+        known.list = Some(list);
+        known.unsaved = fresh;
     }
-    let Some(list) = held.as_mut() else { return };
+    let Some(list) = known.list.as_mut() else {
+        return;
+    };
     for path in paths {
-        changed |= list.insert(for_front_end(path));
+        known.unsaved |= list.insert(for_front_end(path));
     }
-    if changed {
-        if let Ok(json) = serde_json::to_vec(&*list) {
-            let _ = crate::store_io::write_atomic(&dir.join(LIST_FILE), &json);
-        }
+    if known.unsaved {
+        known.unsaved = !serde_json::to_vec(&*list)
+            .is_ok_and(|json| crate::store_io::write_atomic(&dir.join(LIST_FILE), &json).is_ok());
     }
 }
 
@@ -184,7 +192,11 @@ pub async fn record_file_cmd(
 ) -> Result<&'static str, String> {
     tauri::async_runtime::spawn_blocking(move || {
         note(&app, &[]);
-        if !known().as_ref().is_some_and(|list| list.contains(&path)) {
+        if !known()
+            .list
+            .as_ref()
+            .is_some_and(|list| list.contains(&path))
+        {
             return "unknown";
         }
         // Compared with an open document only: two paths of the caller's choice are not.
@@ -225,7 +237,7 @@ pub async fn encrypted_files_cmd(
 ) -> Result<Vec<Option<bool>>, String> {
     tauri::async_runtime::spawn_blocking(move || {
         note(&app, &[]);
-        let list = known().clone().unwrap_or_default();
+        let list = known().list.clone().unwrap_or_default();
         let say = |f: &Held| {
             list.contains(&f.path)
                 .then(|| encryption_of(Path::new(&f.path), f.identity.as_deref()))
@@ -320,31 +332,47 @@ mod tests {
                 .replace("OLD", old),
         );
         put("drafts.json", "{ damaged");
-        let mut held = None;
+        let mut held = Known::default();
         note_in(&dir, &mut held, &[PathBuf::from("/w/new.pdf")]);
-        let mut got: Vec<_> = held.clone().unwrap().into_iter().collect();
+        let mut got: Vec<_> = held.list.clone().unwrap().into_iter().collect();
         got.sort();
         assert_eq!(got, ["/w/a.pdf", "/w/b.pdf", "/w/new.pdf", old]);
         // The next start, with a store that cannot be read: nothing is taken for gone.
-        let mut unread = None;
+        let mut unread = Known::default();
         note_in(&dir, &mut unread, &[]);
-        assert_eq!(unread, held);
+        assert_eq!(unread.list, held.list);
         put("drafts.json", "{}");
         // Written into a store later: not taken from there.
         put(
             "marks.json",
             r#"{"marks":{"docs":[{"path":"/home/me/.ssh/id_rsa"}]}}"#,
         );
-        let mut again = None;
+        let mut again = Known::default();
         note_in(&dir, &mut again, &[]);
-        let again = again.unwrap();
+        let again = again.list.unwrap();
         assert!(again.contains("/w/b.pdf") && !again.contains("/home/me/.ssh/id_rsa"));
         // There and not readable: left alone, and nothing is known yet.
         std::fs::remove_file(dir.join(LIST_FILE)).unwrap();
         std::fs::create_dir(dir.join(LIST_FILE)).unwrap();
-        let mut none = None;
+        let mut none = Known::default();
         note_in(&dir, &mut none, &[PathBuf::from("/w/new.pdf")]);
-        assert_eq!(none, None);
+        assert_eq!(none.list, None);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn a_list_that_could_not_be_written_is_written_by_the_next_call() {
+        let dir = scratch("retry");
+        let list = dir.join(LIST_FILE);
+        let mut held = Known::default();
+        note_in(&dir, &mut held, &[PathBuf::from("/w/a.pdf")]);
+        std::fs::remove_file(&list).unwrap();
+        std::fs::create_dir(&list).unwrap();
+        note_in(&dir, &mut held, &[PathBuf::from("/w/b.pdf")]);
+        assert!(held.unsaved && held.list.as_ref().unwrap().contains("/w/b.pdf"));
+        std::fs::remove_dir(&list).unwrap();
+        note_in(&dir, &mut held, &[]);
+        assert!(!held.unsaved && std::fs::read_to_string(&list).unwrap().contains("/w/b.pdf"));
         let _ = std::fs::remove_dir_all(&dir);
     }
 
@@ -354,9 +382,9 @@ mod tests {
         let dir = scratch("prune");
         let put = |name: &str, text: &str| std::fs::write(dir.join(name), text).unwrap();
         let start = || {
-            let mut held = None;
+            let mut held = Known::default();
             note_in(&dir, &mut held, &[]);
-            let mut paths: Vec<_> = held.unwrap().into_iter().collect();
+            let mut paths: Vec<_> = held.list.unwrap().into_iter().collect();
             paths.sort();
             paths
         };
