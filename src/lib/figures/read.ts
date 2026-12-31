@@ -40,6 +40,8 @@ export interface Quantity {
   alt?: number;
   /** A bare figure that counts things (`5000 units`, `12人`): never an amount in a unit. */
   counted?: boolean;
+  /** What it is the so-manieth of: 次 in 第二次验收, 人 in 第二人民医院. A place in an order or a name, and no amount (59.0). */
+  nth?: string;
   /** Written in °F; `base` is in °C, as a reading or, when the words say so, as a change. */
   fahrenheit?: boolean;
   /** The period a rate or amount is per. Two different periods differ; none matches either. */
@@ -290,6 +292,7 @@ export function quantities(input: string, options: { implicit?: boolean } = {}):
     }
     const fahrenheit = !kind && dimension === null && forcedDim === null && FAHRENHEIT_AFTER_RE.test(rest);
     if (fahrenheit) dimension = "temp";
+    const nth = kind === "" && dimension === null && forcedDim === null && /第\s*$/.test(text.slice(Math.max(0, start - 3), start)) ? /^\s*(\p{Script=Han})/u.exec(rest)?.[1] : undefined;
     const change = (fahrenheit || points !== undefined) && movementOf(text, { start, end }).role === "change";
     out.push({
       value,
@@ -297,12 +300,13 @@ export function quantities(input: string, options: { implicit?: boolean } = {}):
       dimension,
       // A change in °F is a change in size only (5/9 °C a degree); a reading is offset by 32.
       base: fahrenheit ? (change ? (value * 5) / 9 : ((value - 32) * 5) / 9) : value * factor,
-      text: shown.slice(start, end + period.len).trim(),
+      text: shown.slice(start, end + period.len).replace(/(?<=\p{Script=Han})\n(?=\p{Script=Han})/gu, "").trim(),
       start,
       end: end + period.len,
       ...(fahrenheit ? { fahrenheit: true } : {}),
       ...(points ? { points } : {}),
       ...(change ? { change: true } : {}),
+      ...(nth ? { nth } : {}),
       ...(!kind && dimension === null && COUNT_NOUN_RE.test(rest) ? { counted: true } : {}),
       ...(period.per ? { per: period.per } : {}),
     });
@@ -375,7 +379,7 @@ export function quantities(input: string, options: { implicit?: boolean } = {}):
       }
     }
   }
-  for (const m of text.matchAll(new RegExp(`(百|千|万)分之\\s*([${CN}]+|\\d+(?:\\.\\d+)?)`, "g"))) {
+  for (const m of text.matchAll(new RegExp(`(百|千|万)\\n?分\\n?之\\s*([${CN}]+|\\d+(?:\\.\\d+)?)`, "g"))) {
     const v = /\d/.test(m[2]!) ? Number(m[2]) : chineseNumeral(m[2]!);
     const kind = ({ 百: "%", 千: "‰", 万: "‱" } as const)[m[1] as "百" | "千" | "万"];
     if (v !== null) push(m.index!, m.index! + m[0].length, v, kind, "");
@@ -479,15 +483,17 @@ export function quantities(input: string, options: { implicit?: boolean } = {}):
         : "") as QuantityKind;
     push(effectiveStart, end, value, kind, text.slice(end, end + 24), prefixDim);
   }
-  for (const m of text.matchAll(new RegExp(`[${CN}]+`, "g"))) {
+  // A page breaks its lines inside a number and before its unit too (59.0): 第二↵次, 二↵十日. Single digits under one another are a column.
+  for (const m of text.matchAll(new RegExp(`(?:[${CN}]*[十百千拾佰仟]\\n(?=[${CN}])|[${CN}]+\\n(?=[十百千万亿拾佰仟]))?[${CN}]+`, "g"))) {
     const start = m.index!;
     const end = start + m[0].length;
-    const rest = text.slice(end, end + 10);
-    if (/分之$/.test(text.slice(Math.max(0, start - 2), start)) || /^分之/.test(rest)) continue;
+    const rest = text.slice(end, end + 10).replace(/^\n/, "");
+    const written = m[0].replace("\n", "");
+    if (/分\n?之\n?$/.test(text.slice(Math.max(0, start - 4), start)) || /^分\n?之/.test(rest)) continue;
     // `35千克`: the 千 is the unit's, not a numeral.
     if (/^[百千]$/.test(m[0]) && /\d\s*$/.test(text.slice(Math.max(0, start - 3), start))) continue;
-    if (!CN_FOLLOW_RE.test(rest) && !CN_SCALED_RE.test(m[0])) continue;
-    const value = chineseNumeral(m[0]);
+    if (!CN_FOLLOW_RE.test(rest) && !CN_SCALED_RE.test(written)) continue;
+    const value = chineseNumeral(written);
     if (value !== null && value > 0) push(start, end, value, "", rest);
   }
   // English number words when followed by an explicit quantity unit ("fifteen business days", "thirty percent").

@@ -37,6 +37,13 @@ describe("the usage line under an answer", () => {
     expect(container.querySelectorAll(".message-usage-note")).toHaveLength(0);
   });
 
+  it("says how much was read, and each thing not done (59.0)", () => {
+    const notes = (metadata: object) => [...render(<AnswerUsage metadata={metadata} only="notes" />).container.querySelectorAll(".message-usage-note")].map((n) => n.textContent);
+    expect(notes({ model: "m", coverage: { read: 18, of: 194 }, notDone: ["unmark", "record"] })).toEqual(["agent.readSome(18,194)", "agent.notUnmarked", "agent.notRecorded"]);
+    cleanup();
+    expect(notes({ model: "m" })).toEqual([]);
+  });
+
   it("leaves out cache reads and reasoning when there were none", () => {
     const { container } = render(<AnswerUsage metadata={{ model: "deepseek-v4-flash", inputTokens: 10, outputTokens: 5 }} />);
     expect(container.textContent).toBe("deepseek-v4-flash · agent.usageTokens(10,5)");

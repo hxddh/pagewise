@@ -1,5 +1,8 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { askedAction, claimedAction, doneBy, wantedActions } from "./asked-action";
+import { askedActions, claimedActions, doneBy, wantedActions, type AskedAction } from "./asked-action";
+
+const askedAction = (question: string) => askedActions(question)[0] ?? null;
+const claimedAction = (answer: string) => claimedActions(answer)[0] ?? null;
 
 const PAGES = vi.hoisted(() => ["The warranty is thirty-six months from acceptance.", "The buyer pays within thirty days."]);
 vi.mock("./doc-cache", async (orig) => {
@@ -26,7 +29,7 @@ describe("what the reader asked to have done (58.0)", () => {
     ["导出批注版", "export"],
     ["How do I mark a passage?", null],
     ["怎么把这段标出来？", null],
-    ["Remove the marks you made", null],
+    ["Remove the marks you made", "unmark"],
     ["合同里有没有标注交货日期？", null],
     ["What is the record date?", null],
     ["Keep the answer short: what is the fee?", null],
@@ -78,7 +81,7 @@ describe("what the reader asked to have done (58.0)", () => {
 });
 
 describe("asked for and not done (58.0)", () => {
-  const notDone = () => (createUsageMetadataTracker("m").messageMetadata({ part: { type: "finish", finishReason: "stop" } }) as { notDone?: string }).notDone;
+  const notDone = () => (createUsageMetadataTracker("m").messageMetadata({ part: { type: "finish", finishReason: "stop" } }) as { notDone?: string[] }).notDone?.join();
   const said = "The warranty lasts 36 months from acceptance. It covers the tube and the detector for all 36 months.";
   beforeEach(() => {
     __resetRunSteeringForTests();
@@ -156,8 +159,8 @@ describe("asked for and not done (58.0)", () => {
     // Said about something else: the model is not pressed, and the reader is told.
     expect(await after("In plain words, please.")).toEqual({ nudged: 0, notDone: "mark" });
     expect(await after("Mark the warranty too.")).toEqual({ nudged: 1, notDone: "mark" });
-    expect(wantedActions("标出违约金", ["另外，请导出报告"])).toEqual({ wanted: ["mark", "export"], pressing: "export" });
-    expect(wantedActions("解释这一条", ["请标出违约金"])).toEqual({ wanted: ["mark"], pressing: "mark" });
+    expect(wantedActions("标出违约金", ["另外，请导出报告"])).toEqual({ wanted: ["mark", "export"], pressing: ["export"] });
+    expect(wantedActions("解释这一条", ["请标出违约金"])).toEqual({ wanted: ["mark"], pressing: ["mark"] });
   });
 
   it("what was done before it was asked for again is not that", async () => {
@@ -199,6 +202,117 @@ describe("asked for and not done (58.0)", () => {
     await checkCitationsOnce({ queue }, "/d.pdf", undefined, "Mark the arbitration clause")({ text: "The document has no arbitration clause〔—〕." });
     expect(queue).not.toHaveBeenCalled();
     expect(notDone()).toBeUndefined();
+  });
+});
+
+/** Phrase, what it asks for, and what was said before it. */
+const PHRASES: ReadonlyArray<readonly [string, readonly AskedAction[], string?]> = [
+  // Asked for, in a clause of its own.
+  ["Find the clauses that are risky and highlight them", ["mark"]],
+  ["Highlight risky clauses", ["mark"]],
+  ["Mark risky clauses in the contract", ["mark"]],
+  ["Highlight clauses that favour the landlord", ["mark"]],
+  ["Tell me where the deadlines are and mark them", ["mark"]],
+  ["Check whether the fees are capped and record what you find", ["record"]],
+  ["Review this contract for risks and mark them.", ["mark"]],
+  ["In section 3, highlight the deadline", ["mark"]],
+  ["On page 4 underline every date", ["mark"]],
+  ["What does clause 5 say? Then mark it.", ["mark"]],
+  ["Could you please highlight anything about renewal?", ["mark"]],
+  ["I want the payment terms highlighted", ["mark"]],
+  ["I'd like you to mark Section 5", ["mark"]],
+  ["Explain why clause 5 is risky and highlight it", ["mark"]],
+  ["Put a mark on the renewal clause", ["mark"]],
+  ["Make a note of the notice period", ["record"]],
+  ["Highlight the deadlines and record the conclusion", ["mark", "record"]],
+  ["Mark the fees, record the total, and export the report", ["mark", "record", "export"]],
+  ["Undo the marks and highlight clause 5 instead", ["unmark", "mark"]],
+  ["哪些条款对我不利？标出来", ["mark"]],
+  ["检查合同是否有自动续期条款，如有请标注", ["mark"]],
+  ["看看有没有违约金条款，有的话标出来", ["mark"]],
+  ["全文涉及金额的地方都标黄", ["mark"]],
+  ["请重点标注第三条", ["mark"]],
+  ["请审查这份合同对买方的风险，并把有风险的条款标出来", ["mark"]],
+  ["把对买方有风险的条款标出来，最多三条", ["mark"]],
+  ["填一下这份检查清单，并记录结果", ["record"]],
+  ["标出付款期限，并把结论记录下来", ["mark", "record"]],
+  ["第5条也标一下", ["mark"]],
+  ["有风险的地方标红", ["mark"]],
+  ["Flag the risky clauses", ["mark"]],
+  ["能把违约金标出来吗？", ["mark"]],
+  // The same again, by what was asked before.
+  ["Do that again for section 5", ["mark"], "Highlight the deadlines in section 4"],
+  ["Same for clause 10", ["mark"], "Mark the risky clauses"],
+  ["Clause 10 as well", ["mark"], "Mark the risky clauses"],
+  ["第十条也照这样做", ["mark"], "把有风险的条款标出来"],
+  ["第5节也同样处理", ["record"], "把第4节的结论记录下来"],
+  ["Do that again for section 5", [], "What does section 4 say?"],
+  ["第十条也照这样做", [], "解释一下第九条"],
+  // Taken back.
+  ["Remove the highlights", ["unmark"]],
+  ["Take those highlights off", ["unmark"]],
+  ["Please clear all your marks", ["unmark"]],
+  ["Unmark clause 5", ["unmark"]],
+  ["Delete the last entry from the record", ["withdraw"]],
+  ["Undo that", ["unmark"], "Mark the fees"],
+  ["把你刚才标的都撤销", ["unmark"]],
+  ["取消标注", ["unmark"]],
+  ["把高亮去掉", ["unmark"]],
+  ["刚才的标注都删掉", ["unmark"]],
+  ["把刚才那条记录撤回", ["withdraw"]],
+  ["撤销刚才的操作", ["withdraw"], "把结论记录下来"],
+  // Asked about, or told by the document: none.
+  ["Why did you highlight clause 5?", []],
+  ["What did you put in my record?", []],
+  ["Which clauses did you mark and record?", []],
+  ["How do I remove a highlight?", []],
+  ["Is the renewal clause marked?", []],
+  ["Does the vendor mark and record the calls?", []],
+  ["The vendor shall keep logs, record the calls and export the data. What is that?", []],
+  ["Explain how they mark and record the calls", []],
+  ["Can the tenant remove fixtures?", []],
+  ["When may the buyer withdraw?", []],
+  ["Don't highlight anything", []],
+  ["Is it the same for clause 5?", []],
+  ["Mark-to-market losses in 2023", []],
+  ["Explain the export restrictions", []],
+  ["你刚才标了哪些条款？", []],
+  ["标好了吗？", []],
+  ["刚才的结论有没有记下来？", []],
+  ["为什么标注第五条？", []],
+  ["标注在哪里？", []],
+  ["你标出来的地方为什么有风险", []],
+  ["怎么取消标注？", []],
+  ["合同可以撤销吗？", []],
+  ["取消订单要付多少违约金？", []],
+  ["不要标注，只解释", []],
+  ["不再标注的条款有哪些", []],
+  ["乙方应清点设备，标注编号，并记录结果。这是什么意思？", []],
+  ["第3条标注了什么？", []],
+  ["第5条也是这样吗？", [], "把第4条标出来"],
+  ["标的额是多少", []],
+];
+
+describe("requests, clause by clause (59.0)", () => {
+  it.each(PHRASES.map(([words, actions, before = ""]) => ({ words, actions, before })))("$words", ({ words, actions, before }) => {
+    expect(askedActions(words, before ? [before] : [])).toEqual(actions);
+  });
+
+  it("goes back through more than one \"the same\"", () => {
+    expect(askedActions("第6条也一样", ["标出第4条", "第5条也照做"])).toEqual(["mark"]);
+  });
+
+  it.each([
+    ["已撤销之前对第5页的标记。", ["unmark"]],
+    ["I've removed all the highlights.", ["unmark"]],
+    ["已将该条记录撤回。", ["withdraw"]],
+    ["The deadlines are now highlighted.", ["mark"]],
+    ["以上风险点均已在文档中标注。", ["mark"]],
+    ["已标出付款期限，并已将结论记录。", ["mark", "record"]],
+    ["乙方可取消标注。", []],
+    ["The debt is now marked by the agency as paid.", []],
+  ] as const)("reads all an answer says it did: %s", (answer, actions) => {
+    expect(claimedActions(answer)).toEqual(actions);
   });
 });
 

@@ -59,6 +59,14 @@ const EVENTS: ReadonlyArray<readonly [string, RegExp]> = [
 const COUNTED_FROM =
   /(?:自|从|为|于|在(?=[^，。；;,]{2,10}之日起))([^，。；;,自从为于]{1,20}?)(?:之日|之时|当日|时|后)?(?:起|开始|即?转移|算)|\b(?:from|after|upon|on|following|starting\s+(?:on|at|with)|begin(?:s|ning)\s+(?:on|at|with|from)?)\s+((?:the\s+)?(?:date\s+of\s+|day\s+of\s+)?(?:[a-z]+\s+){0,2}[a-z]+)/gi;
 
+const PARTY = /\b(?:part(?:y|ies)|buyer|seller|supplier|vendor|customer|client|contractor|tenant|lessee|landlord|lessor|lender|borrower|employ(?:er|ee)|licens(?:or|ee)|insurer|insured|provider|company|agent|guarantor)s?\b|[甲乙丙]方|双方|[买卖供需]方|(?:出租|承租|发包|承包|委托|受托|出借|借款|许可|被许可|保证|投保|保险)[人方]|用人单位|劳动者|员工|公司|客户|供应商/i;
+
+/** How much a sentence turns on what no rule reads well (59.0): a denial, most of all on one side alone, who does it, and what it is counted from. */
+export function hardToTell(claim: string, passage: string): number {
+  const denied = Number(DENIES.test(claim)) + Number(DENIES.test(passage));
+  return (denied === 1 ? 2 : denied ? 1 : 0) + Number(PARTY.test(claim)) + Number(EVENTS.some(([, re]) => re.test(claim)));
+}
+
 const FILLER = new Set("the and for with that this from was were are its has had have not but which their shall must may will can been any all such upon after into under than being also only days day date".split(" "));
 
 /** What a text is about: Latin words by their first letters, Chinese by pairs. */
@@ -80,6 +88,8 @@ function clauseAbout(about: ReadonlySet<string>, list: readonly string[], least 
 function opposite(claim: string, passage: string): string | null {
   const says = (re: RegExp, text: string) => re.exec(text)?.[0];
   for (const [a, b] of OPPOSITES) {
+    // The price with its tax, of one given without: another sum, which the figures' check reads (59.0).
+    if (a.source.includes("含税") && quantities(passage).some((q) => q.kind === "%") && quantities(claim).some((q) => q.kind === "" && !statedIn(q, quantities(passage)))) continue;
     for (const [mine, theirs] of [[a, b], [b, a]] as const) {
       const said = says(mine, claim);
       const stated = says(theirs, passage);

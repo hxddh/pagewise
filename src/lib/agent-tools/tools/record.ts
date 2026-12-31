@@ -79,7 +79,10 @@ export function createRecordTool() {
         await waitForDocumentExtraction(path);
         const doc = R.requireLoadedDoc(path);
         const outOfRange = R.pagesOutOfRange(pages, doc);
-        if (outOfRange) return { recorded: false, reason: outOfRange };
+        if (outOfRange) {
+          const holding = words ? R.pageHolding(path, words) : null;
+          return { recorded: false, reason: holding === null ? outOfRange : `${outOfRange}; those words are on page ${holding}` };
+        }
 
         const evidence = words && onePassage(path, pages, words);
         const target = replaces === undefined ? undefined : resolveFindingId(path, replaces);
