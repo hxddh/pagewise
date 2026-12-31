@@ -600,7 +600,7 @@
     "backToPage": "返回第 {{page}} 页",
     "markDeleted": "已从记录中移除",
     "preferencesUnreadable": "设置文件无法读取 —— 现在使用默认设置。你下一次更改时会另建一个，原文件保留在旁边",
-    "storeUnreadable": "{{file}} 无法读取 —— 已保持原样，不会被覆盖",
+    "storeUnreadable": "{{file}} 无法读取 —— 原文件已保留，不会被覆盖",
     "storeNewer": "{{file}} 由更新版本的 PageWise 保存 —— 已保持原样，在此做的改动不会保存，请更新应用",
     "writeFailed": {
       "conversation": "对话未能保存 —— 内容仍在此处，下次保存时会再试",

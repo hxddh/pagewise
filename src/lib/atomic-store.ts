@@ -77,7 +77,7 @@ export interface StoreBackend {
    */
   list(dir: string): Promise<string[]>;
   remove(names: string[]): Promise<void>;
-  /** Move a damaged file out of the way, its bytes kept beside it. Refused for a whole one, and for most names. */
+  /** Refused for a whole file, and for most names. */
   setAside(name: string): Promise<void>;
 }
 
@@ -162,6 +162,11 @@ export function deleteStoreFiles(names: string[]): Promise<void> {
   return backend().remove(names);
 }
 
+/** Move a damaged file out of the way, its bytes kept beside it. */
+export function setStoreFileAside(name: string): Promise<void> {
+  return backend().setAside(name);
+}
+
 /**
  * Run `write`; when the file is damaged, move it aside and run it again on a new one. For what the reader can choose
  * again and for unfinished words: refusing every later change of those left no way out but the file itself.
@@ -171,7 +176,7 @@ export async function writeAnew(file: string, runtime: { resetStore(): void }, w
     await write();
   } catch (err) {
     if (!(err instanceof StoreUnreadableError)) throw err;
-    await backend().setAside(file);
+    await setStoreFileAside(file);
     runtime.resetStore();
     await write();
   }

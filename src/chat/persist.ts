@@ -8,6 +8,7 @@ import {
   listStoreDir,
   readStoreFile,
   restoreStoreFile,
+  setStoreFileAside,
   writeStoreFile,
   type StoreHandle,
 } from "../lib/atomic-store";
@@ -49,8 +50,16 @@ async function resolveStoredPayload(raw: unknown): Promise<unknown> {
   if (parsed !== undefined) return parsed;
   // A conversation file that is missing or corrupt is put back
   // from its newest good backup (39.0/40.0), the damaged one kept beside it.
-  const restored = await restoreStoreFile(name).catch(() => false);
-  if (!restored) return [];
+  const restored = await restoreStoreFile(name).catch(() => null);
+  if (!restored) {
+    if (text === null) return [];
+    // A backup may be good: nothing is begun over it.
+    if (restored === null) throw new Error(`${name} is damaged`);
+    // Nothing to put back: its bytes go beside it, where the next question is not written over them (59.0).
+    await setStoreFileAside(name);
+    reportStoreUnreadable(name, "not a conversation");
+    return [];
+  }
   const after = await readStoreFile(name);
   return (typeof after === "string" ? parseChat(after) : undefined) ?? [];
 }
@@ -223,9 +232,11 @@ export async function loadChat(path: string, identity?: string): Promise<UIMessa
         scheduleSaveAgain();
         break;
       }
-      return findStored(await runtime.store(), path, identity);
+      const store = await runtime.store();
+      const found = await findStored(store, path, identity);
+      return resolveStoredPayload(memoryOnly(path) ? await withoutPages(store, path).catch(() => found) : found);
     });
-    let messages = normalizeUIMessages(await resolveStoredPayload(raw));
+    let messages = normalizeUIMessages(raw);
     unread.delete(path);
     const unsaved = waiting.get(path);
     if (unsaved) {
@@ -238,6 +249,41 @@ export async function loadChat(path: string, identity?: string): Promise<UIMessa
     unread.set(path, null);
     return waiting.get(path)?.messages ?? [];
   }
+}
+
+/**
+ * Take the first lines of the pages read out of a stored conversation: of an encrypted document, written before 59.0.
+ * Under a new name, for its backups have them too and go with the old one, which the index's own backups still know.
+ */
+async function withoutPages(store: StoreHandle, path: string): Promise<unknown> {
+  const raw = await store.get<unknown>(chatKey(path));
+  const messages = normalizeUIMessages(await resolveStoredPayload(raw));
+  const bare = JSON.stringify(prepareMessagesForPersist(messages, true));
+  if (bare === JSON.stringify(prepareMessagesForPersist(messages))) return raw;
+  const next = { ...(isSidecarRef(raw) ? raw : {}), sidecar: crypto.randomUUID() };
+  await writeStoreFile(chatFileName(next.sidecar), bare);
+  await store.set(chatKey(path), next);
+  await store.save();
+  if (isSidecarRef(raw)) {
+    await deleteStoreFiles([chatFileName(raw.sidecar)]);
+    await writeStoreFile(chatFileName(raw.sidecar), bare).catch(() => {});
+  }
+  return next;
+}
+
+export const clearChatPages = (path: string) => runtime.withStoreLock(async () => withoutPages(await runtime.store(), path));
+
+/** The documents whose stored conversation has the first lines of a page. */
+export async function chatsWithPages(): Promise<{ path: string; identity?: string }[]> {
+  const store = await runtime.store();
+  const found: { path: string; identity?: string }[] = [];
+  for (const path of await store.keys()) {
+    if (RESERVED_KEYS.has(path)) continue;
+    const raw = await store.get<unknown>(path);
+    const text = isSidecarRef(raw) ? await readStoreFile(chatFileName(raw.sidecar)).catch(() => null) : JSON.stringify(raw);
+    if (text && /\[Read pages? [^"]*?, \d+ chars: /.test(text)) found.push({ path, identity: isSidecarRef(raw) ? raw.identity : undefined });
+  }
+  return found;
 }
 
 export async function saveChat(path: string, messages: UIMessage[], identity?: string): Promise<void> {

@@ -600,7 +600,7 @@
     "backToPage": "Back to page {{page}}",
     "markDeleted": "Removed from the record",
     "preferencesUnreadable": "Your settings file could not be read — the defaults are in use. Your next change starts a new one, and the old file is kept beside it",
-    "storeUnreadable": "{{file}} could not be read — it was left as it is, and nothing will overwrite it",
+    "storeUnreadable": "{{file}} could not be read — it is kept as it is, and nothing will overwrite it",
     "storeNewer": "{{file}} was saved by a newer PageWise — it is left as it is, and changes made here are not saved until you update",
     "writeFailed": {
       "conversation": "The conversation could not be saved — it is still here, and the next save will try again",

@@ -225,11 +225,6 @@ export function __indexIdentitySizeForTests(): number {
  * to the file's path and stamp now.
  */
 export async function loadIndexedPages(path: string, stamp: string, identity?: string): Promise<PageText[]> {
-  if (memoryOnly(path)) {
-    // Written before 59.0, which kept its text in the plain here.
-    await forgetIndexedDoc(path, identity);
-    return [];
-  }
   if (identity) identityByPath.set(path, identity);
   try {
     // Left a moment ago, or renamed: its last pages are not in the file yet, and would be read and paid for again.
@@ -415,6 +410,17 @@ export async function getIndexCacheStats(): Promise<IndexCacheStats> {
     return { docs: 0, pages: 0, chars: 0 };
   }
 }
+
+const CLEARED_KEY = "encryptedCleared";
+/** What is kept, and whether `clearEncrypted` has been through it. */
+export const indexedDocs = () => runtime.withStoreLock(readDocs);
+export const encryptedCleared = async () => (await (await runtime.store()).get<unknown>(CLEARED_KEY)) === true;
+export const noteEncryptedCleared = () =>
+  runtime.withStoreLock(async () => {
+    const s = await runtime.store();
+    await s.set(CLEARED_KEY, true);
+    await s.save();
+  });
 
 export async function clearIndexCache(): Promise<void> {
   if (flushTimer !== null) {

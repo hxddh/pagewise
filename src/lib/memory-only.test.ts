@@ -2,16 +2,25 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { __resetIndexStoreForTests, flushIndexStore, loadIndexedPages, rememberIndexedPage } from "./index-store";
 import { memoryOnly, setMemoryOnly } from "./memory-only";
-import { __resetSectionMapsForTests, loadSectionMap, saveSectionMap, sectionMapFor } from "./section-map-store";
+import { __resetSectionMapsForTests, saveSectionMap, sectionMapFor } from "./section-map-store";
 import { useMemoryStoreBackend } from "./store-testkit";
 import type { MappedSection } from "../document/section-map";
-import { saveChat } from "../chat/persist";
+import { loadChat, saveChat } from "../chat/persist";
+import { __setStoreBackendForTests } from "./atomic-store";
+import { clearEncrypted } from "./clear-encrypted";
 import { loadDocument } from "./load-document";
 
-const rust = vi.hoisted(() => ({ preflight: null as object | null }));
+const rust = vi.hoisted(() => ({ preflight: null as object | null, kind: "pdf", encrypted: {} as Record<string, boolean>, asked: [] as unknown[][] }));
+vi.mock("./invoke-cmd", () => ({
+  invokeCmd: async (cmd: string, args: { files: { path: string; identity?: string }[] }) => {
+    if (cmd !== "encrypted_files_cmd") throw new Error(cmd);
+    rust.asked.push(...args.files.map((f) => [f.path, f.identity]));
+    return args.files.map((f) => rust.encrypted[f.path] ?? null);
+  },
+}));
 vi.mock("./runtime", async (original) => ({ ...(await original<object>()), isTauriRuntime: () => true }));
 vi.mock("./preflight-document", () => ({ preflightDocument: async () => rust.preflight }));
-vi.mock("./pdf", async (original) => ({ ...(await original<object>()), documentKind: async () => "image" }));
+vi.mock("./pdf", async (original) => ({ ...(await original<object>()), documentKind: async () => rust.kind }));
 vi.mock("./file-stamp", () => ({ fileStamp: async () => "s" }));
 vi.mock("./allowed-paths", () => ({ requireGrantedPath: async () => {} }));
 
@@ -22,10 +31,19 @@ const SECRET = "The settlement is 4,200,000 and is not to be told";
 const sections = [{ title: "Terms", level: 1, startPage: 1, endPage: 2, summary: SECRET }] as unknown as MappedSection[];
 const onDisk = () => [...disk.files.values()].join("\n");
 
-beforeEach(() => {
-  disk.reset();
+const { remove } = disk;
+function restart(): void {
   __resetIndexStoreForTests();
   __resetSectionMapsForTests();
+  __setStoreBackendForTests(disk);
+}
+
+beforeEach(() => {
+  disk.reset();
+  disk.remove = remove;
+  restart();
+  rust.asked = [];
+  setMemoryOnly("/w/scan", false);
   setMemoryOnly(LOCKED, true);
   setMemoryOnly(OPEN, false);
 });
@@ -52,29 +70,80 @@ describe("an encrypted document", () => {
     expect(sectionMapFor(LOCKED, `id ${LOCKED}`, "s")).toHaveLength(1);
   });
 
-  it("has what an earlier version wrote of it removed when it is opened", async () => {
+  /** As 58 left it: written while nobody knew the document was encrypted. */
+  async function leftBy58(): Promise<void> {
     setMemoryOnly(LOCKED, false);
-    await readAll(LOCKED);
-    await readAll(OPEN);
-    __resetIndexStoreForTests();
-    __resetSectionMapsForTests();
-    setMemoryOnly(LOCKED, true);
-    expect(await loadIndexedPages(LOCKED, "s", `id ${LOCKED}`)).toEqual([]);
-    expect(await loadSectionMap(LOCKED, `id ${LOCKED}`, "s")).toBeNull();
-    for (const name of ["index-cache.json", "section-maps.json"]) {
-      expect(disk.files.get(name)).not.toContain(LOCKED);
-      expect(disk.files.get(name)).toContain(OPEN);
-    }
+    for (const path of [LOCKED, OPEN]) await readAll(path);
+    // The conversation's backups hold it too, and are deleted with its file (`remove_side_file` in Rust).
+    for (const [name, text] of [...disk.files]) if (name.startsWith("chats/")) disk.files.set(name.replace(".json", ".bak.json"), text);
+    disk.remove = async (names) => {
+      for (const n of names) disk.files.delete(n.replace(".json", ".bak.json"));
+      return remove(names);
+    };
+    restart();
+  }
+  const secrets = () => [...disk.files].filter(([, text]) => text.includes("settlement")).map(([name]) => name.replace(/[0-9a-f-]{36}/, "id"));
+  // Of the other document, all of it: it is not encrypted.
+  const ofTheOther = ["chats/id.bak.json", "chats/id.json", "index-cache.json", "section-maps.json"];
+
+  it("has what an earlier version wrote of it removed when it is opened", async () => {
+    await leftBy58();
+    rust.preflight = { kind: "pdf", stamp: "s", identity: `id ${LOCKED}`, encrypted: true };
+    await loadDocument(LOCKED).catch(() => {});
+    expect((await loadChat(LOCKED, `id ${LOCKED}`)).map((m) => m.id)).toEqual(["m"]);
+    expect(secrets().sort()).toEqual(ofTheOther);
+    expect(disk.files.get("index-cache.json")).not.toContain(LOCKED);
   });
 
+  it("has it removed once without being opened, and is asked about once", async () => {
+    await leftBy58();
+    rust.encrypted = { [LOCKED]: true, [OPEN]: false };
+    await clearEncrypted();
+    expect(secrets().sort()).toEqual(ofTheOther);
+    expect(rust.asked).toEqual([[LOCKED, `id ${LOCKED}`], [OPEN, `id ${OPEN}`]]);
+    restart();
+    await clearEncrypted();
+    expect(rust.asked).toHaveLength(2);
+    // The conversation is whole but for that.
+    expect((await loadChat(LOCKED, `id ${LOCKED}`)).map((m) => m.id)).toEqual(["m"]);
+  });
+
+  it("keeps what is of a file Rust cannot say it of", async () => {
+    await leftBy58();
+    rust.encrypted = {};
+    await clearEncrypted();
+    expect(disk.files.get("index-cache.json")).toContain(LOCKED);
+  });
+});
+
+/** A page a vision model read is paid for: any other document keeps it (59.0). */
+describe("a document that is not encrypted", () => {
+  const PATH = "/w/scan";
   it.each([
-    ["encrypted", { encrypted: true }, true],
-    ["plain", { encrypted: false }, false],
-    ["not known", null, true],
-  ])("is told by what opening it says: %s", async (_, says, expected) => {
-    setMemoryOnly("/w/x.pdf", !expected);
-    rust.preflight = says && { kind: "pdf", stamp: "s", identity: "fnv1a64:1", ...says };
-    await loadDocument("/w/x.pdf").catch(() => {});
-    expect(memoryOnly("/w/x.pdf")).toBe(expected);
+    ["a PDF", "pdf", true],
+    ["an image", "image", true],
+    ["an image Rust did not answer for", "image", false],
+  ])("has the pages read by a vision model when it is opened again: %s", async (_, kind, answers) => {
+    rust.kind = kind;
+    rust.preflight = answers ? { kind, stamp: "s", identity: "fnv1a64:1", encrypted: false } : null;
+    await loadDocument(PATH).catch(() => {});
+    rememberIndexedPage(PATH, "s", 1, 1, SECRET);
+    await flushIndexStore();
+    restart();
+    await loadDocument(PATH).catch(() => {});
+    expect((await loadIndexedPages(PATH, "s", "fnv1a64:1")).map((p) => p.text)).toEqual([SECRET]);
+  });
+
+  it("keeps the ones it has, and adds none, when Rust did not answer for a PDF", async () => {
+    await loadIndexedPages(PATH, "s");
+    rememberIndexedPage(PATH, "s", 2, 1, SECRET);
+    await flushIndexStore();
+    rust.kind = "pdf";
+    rust.preflight = null;
+    await loadDocument(PATH).catch(() => {});
+    expect(memoryOnly(PATH)).toBe(true);
+    rememberIndexedPage(PATH, "s", 2, 2, SECRET);
+    await flushIndexStore();
+    expect((await loadIndexedPages(PATH, "s")).map((p) => p.page)).toEqual([1]);
   });
 });

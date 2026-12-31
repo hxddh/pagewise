@@ -10,6 +10,10 @@ import { storeFile, useMemoryStoreBackend } from "../lib/store-testkit";
 const disk = useMemoryStoreBackend();
 const store = storeFile(disk, "pagewise-v3-chats.json");
 
+/** Whether Rust finds a good backup of a conversation and puts it back. */
+const backup = vi.hoisted(() => ({ restore: async (_name: string): Promise<boolean> => false }));
+vi.mock("@tauri-apps/api/core", () => ({ invoke: async (_cmd: string, args: { name: string }) => backup.restore(args.name) }));
+
 // hydrate path pulls in settings; not needed here.
 vi.mock("../lib/messages-utils", () => ({
   hydrateChatMessages: async (m: unknown) => m,
@@ -169,6 +173,37 @@ describe("a conversation that is there and could not be read (53.0)", () => {
     await save;
     expect(await seen).toEqual(messages("q1", "a1"));
     await saveChat("/a.pdf", messages("q1", "a1"), "id1");
+  });
+
+  it("is told of when it is damaged and has no backup, and its bytes are kept beside the next one (59.0)", async () => {
+    const { loadChat, saveChat } = await import("./persist");
+    const { unreadableStores } = await import("../lib/store-health");
+    await saveChat("/a.pdf", messages("q1", "a1"), "id1");
+    const name = [...disk.files.keys()].find((n) => n.startsWith("chats/"))!;
+    disk.files.set(name, '[{"id":"q1"');
+    expect(await loadChat("/a.pdf", "id1")).toEqual([]);
+    expect(unreadableStores()).toMatchObject([{ file: name }]);
+    await saveChat("/a.pdf", messages("q2"), "id1");
+    expect(disk.files.get(`${name}.damaged`)).toBe('[{"id":"q1"');
+    expect(await loadChat("/a.pdf", "id1")).toEqual(messages("q2"));
+  });
+
+  it("is put back from its backup first, and is not set aside then", async () => {
+    const { clearChat, loadChat, saveChat } = await import("./persist");
+    await saveChat("/a.pdf", messages("q1", "a1"), "id1");
+    const name = [...disk.files.keys()].find((n) => n.startsWith("chats/"))!;
+    const good = disk.files.get(name)!;
+    disk.files.set(name, "[{");
+    // While Rust does not answer, nothing is begun in its place.
+    backup.restore = () => Promise.reject(new Error("no answer"));
+    expect(await loadChat("/a.pdf", "id1")).toEqual([]);
+    await expect(saveChat("/a.pdf", messages("q2"), "id1")).rejects.toThrow();
+    expect(disk.files.get(name)).toBe("[{");
+    await clearChat("/a.pdf");
+    backup.restore = async (n) => (disk.files.set(n, good), true);
+    expect(await loadChat("/a.pdf", "id1")).toEqual(messages("q1", "a1"));
+    expect(disk.files.has(`${name}.damaged`)).toBe(false);
+    backup.restore = async () => false;
   });
 
   it("follows the file renamed before it could be saved (59.0)", async () => {

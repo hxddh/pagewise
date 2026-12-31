@@ -84,6 +84,7 @@ vi.mock("../chat/persist", () => ({
   loadChat: (...args: unknown[]) => loadChatMock(...args),
   restoreChecklistTask: vi.fn(async () => undefined),
   sweepChatFiles: vi.fn(async () => undefined),
+  clearEncrypted: vi.fn(async () => undefined),
   saveChat: (...args: unknown[]) => saveChatMock(...args),
 }));
 vi.mock("../lib/document-scope", () => ({

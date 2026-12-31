@@ -31,6 +31,7 @@ import { mergePageTextsOnReload } from "./page-text-merge";
 import { scheduleIndex } from "../document/index-queue";
 import { readViewerText } from "./viewer-text";
 import { restoreOcr } from "./ocr/ocr-service";
+import { clearStored } from "./clear-encrypted";
 import { setMemoryOnly } from "./memory-only";
 
 export interface LoadDocumentOptions {
@@ -115,10 +116,12 @@ export async function loadDocument(
     kind = await documentKind(path);
     [stamp, identity] = await Promise.all([fileStamp(path), fileIdentity(path)]);
   }
-  // Not known is taken for encrypted, as Rust does: it decides what may be written to disk.
-  const encrypted = preflight ? preflight.encrypted === true : isTauriRuntime();
+  // A PDF that Rust could not say it of is taken for encrypted, as Rust does: it decides what may be written to disk.
+  // What is on the disk already goes only when Rust says so.
+  const encrypted = preflight ? preflight.encrypted === true : kind === "pdf" && isTauriRuntime();
   setMemoryOnly(path, encrypted);
   options?.onPreflight?.({ kind, stamp, identity });
+  if (preflight?.encrypted) await clearStored(path, identity);
 
   report(onProgress, { stage: "opening", message: "load.openingFile", percent: 5 });
   throwIfAborted(signal);
