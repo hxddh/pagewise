@@ -24,8 +24,10 @@ const DOING: ReadonlyArray<readonly [AskedAction, RegExp]> = [
   ["mark", /^(?:add|put|leave|place|draw)\s+(?:an?\s+|some\s+|the\s+)?(?:highlights?|marks?|underlines?)\b/i],
   ["record", /^(?:record|(?:note|write|jot)\s+down)\s+(?:the|this|that|these|those|it|them|what|which|where|your|all|every|each|any|both|my|its|key|main|important|findings?|conclusions?)\b|^(?:make|take)\s+(?:a\s+)?note\s+of\b|^(?:add|keep|save|put)\s.{0,60}\b(?:to|in)\s+(?:the|my|your)\s+record\b/i],
 ];
-/** "Have it highlighted", not "have you highlighted it", nor "has it been". */
-const WANTED_DONE = /^(?:(?:please|can you|could you)\s+)?(?:i(?:['’]d like| want| need)|have(?!\s+(?:you|we|i|they)\b)|get)\b(?!.*\bbeen\b).{1,60}\b(?<!\b(?:you|we|i|they)\s+)(highlighted|marked|underlined|recorded|exported)\b/i;
+/** "Have it highlighted", not "have you highlighted it", nor "has it been"; and not "I need the highlighted clause explained". */
+const WANTED_DONE = new RegExp(
+  "^(?:(?:please|can you|could you)\\s+)?(?:i(?:['’]d like| want| need)|have(?!\\s+(?:you|we|i|they)\\b)|get)\\b(?!.*\\bbeen\\b).{1,60}\\b(?<!\\b(?:you|we|i|they|the|an?|this|that|these|those|my|your|all|any|every|each|what(?:['’]s| is)?)\\s+)" +
+    "(highlighted|marked|underlined|recorded|exported)(?=\\s*(?:$|[^\\w\\s-])|\\s+(?:in|for|to|as|on|at|with|and|or|too|also|please|now|first|again|instead|so|before)\\b)", "i");
 const UNDOING = /^(?:undo|remove|clear|delete|erase|un-?mark|un-?highlight|drop|get rid of|withdraw|retract|take\s+(?:back|off|away)|take\s.*\b(?:back|off|away))\b/i;
 const OF_MARKS = /\b(?:un-?)?(?:mark(?:s|ed)?|highlight(?:s|ed|ing)?|underlin\w*)\b|标(?!的?[额物]|的是|准|书|题)|高亮|划线/i;
 const OF_RECORD = /\b(?:record(?:ed|s)?|entry|entries|findings?|noted?)\b|记录|条目|记的|记下/i;
