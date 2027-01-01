@@ -387,6 +387,11 @@ export function createDocumentStore<Doc extends { path: string; identity?: strin
     },
 
     identify(path, identity) {
+      // Saved again while its record is being written, which has the content it had before (60.0).
+      if (identity && identity !== identityByPath.get(path) && flushing.has(path) && byPath.has(path)) {
+        dirty.add(path);
+        scheduleFlush();
+      }
       if (identity) identityByPath.set(path, identity);
       else identityByPath.delete(path);
     },
