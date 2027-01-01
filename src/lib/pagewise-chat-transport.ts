@@ -14,7 +14,7 @@ import { answerOfStep } from "./stray-thinking";
 import { consumePendingAgentContext } from "./agent-view-context";
 import { buildRuntimeContext } from "./agent-runtime-context";
 import type { PageWiseMessageMetadata, PageWiseUIMessage } from "./message-metadata";
-import { asksForWhole, NO_HISTORY, runActions, runHistory, type RunHistory } from "./run-actions";
+import { NO_HISTORY, runActions, runHistory, type RunHistory } from "./run-actions";
 import { createUsageMetadataTracker, noteClosestPassage, noteCoverage, noteNotDone, openingPages } from "./run-metadata";
 
 export interface PagewiseChatTransportOptions<
@@ -236,7 +236,6 @@ export function checkCitationsOnce(
   const { question } = asked;
   const actions = runActions(path, asked);
   const { read } = actions;
-  const whole = asksForWhole(question);
   const searched: string[] = [];
   let actionNudged = false;
   /** The answer, while the model is asked whether something was to be done beside it (60.0): what it replies is no answer. */
@@ -247,23 +246,17 @@ export function checkCitationsOnce(
   let heardOf = 0;
   /** An answer that cites a page found something to mark or record, whatever else it says is not there. */
   let citedPage = false;
+  /** The answer says something is not in the document: worth as much as was read of it, whatever was asked (60.0). */
+  let denies = false;
   noteNotDone([]);
   noteClosestPassage(null);
   noteCoverage(null);
   /** The quotes of an answer, put right or sent back to be: the answer as it then stands, or null where its step has had its say. */
   const checked = async (path: string, written: string): Promise<string | null> => {
     const { docCache } = await import("./doc-cache");
-    const { citationProblems, citationCheckMessage, quotesThatHold, CITATION_CHECK_ID } = await import("./run-citation-check");
+    const { absencesIn, citationProblems, citationCheckMessage, quotesThatHold, CITATION_CHECK_ID } = await import("./run-citation-check");
     if (abortSignal?.aborted) return null;
     const totalPages = docCache.get(path)?.totalPages ?? 0;
-    if (whole) {
-      const seen = new Set([...openingPages(), ...asked.readBefore, ...read]);
-      // A blank page has nothing to read: one that was looked at and had no words, not a scan still to be recognised.
-      const [{ cachedOcrPage }, { MIN_INDEX_CHARS }] = await Promise.all([import("./ocr/ocr-service"), import("./page-text-merge")]);
-      const looked = (page: number) => (cachedOcrPage(path, page)?.text.trim().length ?? Infinity) < MIN_INDEX_CHARS;
-      const blank = docCache.getPages(path).filter((p) => !p.text.trim() && !seen.has(p.page) && looked(p.page)).length;
-      noteCoverage(seen.size + blank < totalPages ? { read: seen.size, of: totalPages } : null);
-    }
     // Quotes for the sentences that had none (59.0): those that hold are put to them when the answer settles, and that is all.
     const quotes = askedFor.length > 0 ? await quotesThatHold(path, totalPages, askedFor, written).catch(() => null) : null;
     if (abortSignal?.aborted) return null;
@@ -292,9 +285,18 @@ export function checkCitationsOnce(
     }
     // The lines that answer a correction are not the answer: what it was found for stands.
     if (!citationsRepaired && !actionNudged) {
+      denies = absencesIn(answer).length > 0;
       const { closestPassage } = await import("./closest-passage");
       noteClosestPassage(actions.topic() ? closestPassage(docCache.getPages(path), actions.topic(), answer) : null);
     }
+    if (denies) {
+      const seen = new Set([...openingPages(), ...asked.readBefore, ...read]);
+      // A blank page has nothing to read: one that was looked at and had no words, not a scan still to be recognised.
+      const [{ cachedOcrPage }, { MIN_INDEX_CHARS }] = await Promise.all([import("./ocr/ocr-service"), import("./page-text-merge")]);
+      const looked = (page: number) => (cachedOcrPage(path, page)?.text.trim().length ?? Infinity) < MIN_INDEX_CHARS;
+      const blank = docCache.getPages(path).filter((p) => !p.text.trim() && !seen.has(p.page) && looked(p.page)).length;
+      noteCoverage(seen.size + blank < totalPages ? { read: seen.size, of: totalPages } : null);
+    } else noteCoverage(null);
     if (!citationsRepaired && answer.includes("〔")) {
       const problems = await citationProblems(path, totalPages, answer, abortSignal).catch(() => []);
       if (abortSignal?.aborted || citationsRepaired) return null;

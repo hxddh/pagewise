@@ -6,7 +6,6 @@ import { hasContentWords } from "./content-words";
 import { activeFindings, readerOwns } from "./finding-store";
 import { getMarks } from "./mark-store";
 import type { PageWiseMessageMetadata } from "./message-metadata";
-import { splitQuote } from "./quoted-draft";
 import { collectVisitedPages } from "./read-pages";
 import { getToolName, isToolUIPart } from "./tool-part";
 
@@ -112,16 +111,4 @@ export function runActions(path: string | null, { question, resumed, doneBefore 
     /** What the reader is to be told is not done: what `written` says was, and what was asked for, tried, and failed. */
     notDone: (written: string): AskedAction[] => [...new Set([...claimedActions(written).filter(untrue), ...(mayAsk().length > 0 ? failed : [])])],
   };
-}
-
-const WHOLE =
-  /\b(?:all|every|each)\s+(?:of\s+)?(?:the\s+|its\s+|these\s+)?(?:\d+\s+)?pages?\b|\b(?:whole|entire|full|complete)\s+(?:document|pdf|paper|contract|agreement|book|report|file|manual|text|thing)\b(?!\s+(?:clause|provision|section))|\bcover\s+to\s+cover\b|全文|全篇|通篇|通读|整[份本篇部个](?:文档|文件|合同|协议|论文|报告|书|手册|pdf)?|(?:所有|全部|每一?)\s*\d*\s*(?:的)?页/i;
-const OVERALL = /\b(?:summar\w*|review|overview|outline|translate|proofread|read|go\s+through|check|analy[sz]e|list|extract|find|mark|highlight|what(?:['’]s|\s+is)\s+\w+\s+about)\b|总结|概括|摘要|概述|归纳|梳理|审[查阅核]|检查|通读|翻译|校对|分析|列出|提取|找出|标[出注]/i;
-/** "Summarize this contract", and nothing said of a part of it. */
-const SUMMARY = /\b(?:summar\w+(?:\s+of)?|overview\s+of)\s+(?:this|the)\s+(?:(?:whole|entire|full)\s+)?(?:document|pdf|paper|contract|agreement|book|report|file|manual)\s*(?:$|[.,;!?])|(?:总结|概括|概述|归纳)(?:一下)?(?:这|本|该|整)[份本篇部个]?(?:文档|文件|合同|协议|论文|报告|书|手册)(?:的(?:主要)?内容)?(?:$|[，。,.！!？?])/i;
-
-/** Whether a question is about the whole document (59.0): only then does how much of it was read go under the answer. */
-export function asksForWhole(question: string): boolean {
-  const said = splitQuote(question).rest;
-  return SUMMARY.test(said) || (WHOLE.test(said) && OVERALL.test(said));
 }

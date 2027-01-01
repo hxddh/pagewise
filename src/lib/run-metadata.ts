@@ -69,7 +69,7 @@ export function noteNotDone(actions: readonly AskedAction[]): void {
   runNotDone = actions;
 }
 
-/** How much of the document was read for a question about all of it, when that was not all (59.0). */
+/** How much of the document was read by an answer that says something is not in it, when that was not all (59.0, 60.0). */
 let runCoverage: PageWiseMessageMetadata["coverage"] | null = null;
 export function noteCoverage(coverage: typeof runCoverage): void {
   runCoverage = coverage;

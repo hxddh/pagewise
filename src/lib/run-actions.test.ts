@@ -18,7 +18,7 @@ vi.mock("./doc-cache", async (orig) => {
 
 import { __resetRunSteeringForTests } from "./agent-steering";
 import { checkCitationsOnce } from "./pagewise-chat-transport";
-import { asksForWhole, runHistory } from "./run-actions";
+import { runHistory } from "./run-actions";
 import { createUsageMetadataTracker, noteOpeningPages } from "./run-metadata";
 
 const part = (toolName: string, output: object) => ({ type: `tool-${toolName}`, toolCallId: "c", state: "output-available", input: {}, output });
@@ -117,50 +117,35 @@ describe("what was done, by the results and the stores (59.0)", () => {
   });
 });
 
-describe("how much was read, for the whole document (59.0)", () => {
-  it.each([
-    ["Summarize the whole document", true],
-    ["Review all 194 pages for risks", true],
-    ["Read it cover to cover and list the deadlines", true],
-    ["Summarize this contract", true],
-    ["总结全文", true],
-    ["请通读整份合同并列出风险", true],
-    ["总结这份合同", true],
-    ["把这份合同的所有页都检查一遍", true],
-    ["What is the fee?", false],
-    ["Summarize this contract's payment terms", false],
-    ["Summarize section 4", false],
-    ["总结这份合同的付款条款", false],
-    ["Does the entire agreement clause apply?", false],
-    ["Which law governs the whole agreement?", false],
-    ["违约金是多少？", false],
-    ["> the whole document\n\nExplain this", false],
-  ])("%s: %s", (question, whole) => expect(asksForWhole(question)).toBe(whole));
+describe("how much was read, under an answer that something is not there (60.0)", () => {
+  it.each(["What is this document about?", "违约金是多少？", "Is there a penalty?", "Summarize the whole document"])("whatever was asked: %s", async (question) => {
+    noteOpeningPages([1]);
+    const run = runOf(user(question));
+    await run.say("The fee is 5% 〔p1 \"The fee is 5%\"〕. The document does not mention a penalty. 〔—〕");
+    expect(run.coverage()).toEqual({ read: 1, of: 4 });
+    const none = runOf(user(question));
+    await none.say("The fee is 5% 〔p1 \"The fee is 5%\"〕.");
+    expect(none.coverage()).toBeUndefined();
+  });
 
   it("is counted from what was read, a blank page aside", async () => {
     noteOpeningPages([1]);
-    const run = runOf(user("Summarize the whole document"));
-    await run.say("It sets a fee.");
+    const run = runOf(user("Is there a penalty?"));
+    await run.say("文档未提及违约金。");
     expect(run.coverage()).toEqual({ read: 1, of: 4 });
-    await run.call("read", { pages: [{ page: 2, text: "Notice is thirty days." }] });
-    await run.say("It sets a fee and a notice period.");
-    expect(run.coverage()).toEqual({ read: 2, of: 4 });
-    await run.call("read", { pages: [{ page: 4, text: "Signed in Paris." }] });
-    await run.say("It sets a fee and a notice period, and was signed in Paris.");
+    for (const page of [2, 4]) await run.call("read", { pages: [{ page, text: "x" }] });
+    await run.say("文档中没有提及违约金。〔—〕");
     expect(run.coverage()).toBeUndefined();
     // Not looked at: a scan, for all that is known.
     store.looked.clear();
-    await run.say("It sets a fee and a notice period, and was signed in Paris, France.");
+    await run.say("文档没有规定违约金。〔—〕");
     expect(run.coverage()).toEqual({ read: 3, of: 4 });
   });
 
-  it("counts what the conversation had read, and says nothing of an ordinary question", async () => {
+  it("counts what the conversation had read", async () => {
     const read = message("assistant", part("read", { pages: [1, 2].map((page) => ({ page, text: "x" })) }), "Yes.");
-    const all = runOf(user("Hi"), read, user("Summarize the whole document"));
-    await all.say("It sets a fee.");
+    const all = runOf(user("Hi"), read, user("Is there a penalty?"));
+    await all.say("The document does not mention a penalty.");
     expect(all.coverage()).toEqual({ read: 2, of: 4 });
-    const one = runOf(user("What is the fee?"));
-    await one.say("5%.");
-    expect(one.coverage()).toBeUndefined();
   });
 });
