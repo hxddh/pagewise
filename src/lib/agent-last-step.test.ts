@@ -11,7 +11,7 @@ const PAGE = "The supplier shall deliver the goods described in schedule and the
 type Body = { messages: Array<{ role: string }>; tools?: unknown[]; tool_choice?: unknown; max_tokens?: number; reasoning_effort?: string };
 type Chunk = { type: string; errorText?: string; delta?: string };
 
-async function run(contextTokens: number, answer: (body: Body, n: number) => Response, declared: object = {}, onChunk?: (chunk: Chunk) => void): Promise<Chunk[]> {
+async function run(contextTokens: number, answer: (body: Body, n: number) => Response, declared: object = {}, onChunk?: (chunk: Chunk) => void, text = "Summarise the contract"): Promise<Chunk[]> {
   vi.resetModules();
   const store = await import("../model/store");
   store.__resetModelStoreForTests({
@@ -34,7 +34,6 @@ async function run(contextTokens: number, answer: (body: Body, n: number) => Res
     resolveImagesAllowed: async () => false,
     resolveContextTokens: async () => contextTokens,
   });
-  const text = "Summarise the contract";
   beginAgentMessage({ path: PATH, docName: "d.pdf", viewingPage: 1, totalPages: 40, userText: text, selection: null });
   const stream = await transport.sendMessages({
     chatId: "c", trigger: "submit-message", messageId: undefined, abortSignal: new AbortController().signal,
@@ -198,4 +197,18 @@ it("says which page is in view when it changed before the reader spoke again (60
   expect(await ask(7)).toContain("And this page?\\n\\n(Now with page 7 in view.)");
   // Asked on page 1, and still there.
   expect(await ask(1)).not.toContain("(Now with page");
+});
+
+it("sends the pages that match a question in a long document on the reader's message, and leaves the prompt before it as it was (60.0)", async () => {
+  const ask = async (question: string) => {
+    const sent: Body[] = [];
+    await run(64_000, (body) => (sent.push(body), say("Done.")), {}, undefined, question);
+    return sent[0]!.messages as Array<{ role: string; content: unknown }>;
+  };
+  const [named, other, followUp] = [await ask("Page 31 clause?"), await ask("Summarise the contract"), await ask("And why?")];
+  const last = (messages: typeof named) => JSON.stringify(messages.at(-1)!.content);
+  expect(last(named)).toContain("[p31]");
+  expect(last(followUp)).toContain("[p1]");
+  expect(last(followUp).match(/\[p\d+\]/g)).toHaveLength(1);
+  for (const messages of [other, followUp]) expect(messages.slice(0, -1)).toEqual(named.slice(0, -1));
 });

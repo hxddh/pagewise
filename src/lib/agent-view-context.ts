@@ -4,7 +4,9 @@ import {
   takeReaderSelectionForTurn,
   type ActiveReaderSelection,
 } from "./active-selection";
+import { searchForAgent } from "../document/search";
 import { carriesPassage } from "./quote-cut";
+import { hasContentWords } from "./content-words";
 import { docCache } from "./doc-cache";
 import { OUTLINE_TOOL } from "./document-tool-names";
 import { findQueryOn } from "./find-query";
@@ -15,7 +17,10 @@ import { compressPageRanges } from "./page-ranges";
 import { loadPageRuns as pageRuns } from "./finding-anchor-cache";
 import { cachedOcrPage } from "./ocr/ocr-service";
 import { escapeTagLookalikes } from "./prompt-fence";
+import { splitQuote } from "./quoted-draft";
 import { readingSection } from "./reading-section";
+import { readersOwn } from "./run-actions";
+import type { LoadedDocument, PageText } from "./types";
 
 export interface AgentMessageContext {
   path: string;
@@ -336,20 +341,42 @@ export function buildDocumentMapInstructions(docPath: string | null, viewingPage
 const WHOLE_DOC_SHARE = 4;
 /** The page in view rides along up to this many tokens (a dense page is ~1,500). */
 const VIEWED_PAGE_MAX_TOKENS = 4_000;
+/** In a longer document, this many pages that match the question ride along too, within so many tokens (60.0). */
+const MATCHED_PAGES = 3;
+const MATCHED_MAX_TOKENS = 4_500;
+
+/** The pages the app's own search puts first for the question; none for a follow-up with nothing to look for. */
+function matchedPages(doc: LoadedDocument, question: string, budgetTokens: number, viewed: readonly PageText[]): PageText[] {
+  // Not the app's own checklist, nor a passage quoted over the question, which goes along already.
+  const words = readersOwn(splitQuote(question).rest);
+  if (!hasContentWords(words)) return [];
+  const best = new Set(searchForAgent(doc.pages, words, 12, doc.outline ?? []).map((h) => h.page));
+  let room = Math.min(MATCHED_MAX_TOKENS, Math.floor(budgetTokens / 8));
+  return [...best].slice(0, MATCHED_PAGES).flatMap((n) => {
+    const page = doc.pages.find((p) => p.page === n);
+    if (!page || viewed.includes(page) || page.text.trim().length < MIN_INDEX_CHARS) return [];
+    const tokens = estimateTokens(page.text);
+    if (tokens > room) return [];
+    room -= tokens;
+    return [page];
+  });
+}
 
 /**
  * Page text with the question (39.0), so most questions take one call instead
  * of search → read → answer. A document whose text fits a quarter of the
  * run's reading budget rides whole; otherwise the page in view, when it has
- * text. Either way the model is told how large the document is against its
- * budget, which it could not know before its first read. Only pages whose text
- * is settled ride along: a scan not yet read is still read through `read`.
+ * text, and the pages that match the question best (60.0). Either way the
+ * model is told how large the document is against its budget, which it could
+ * not know before its first read. Only pages whose text is settled ride along:
+ * a scan not yet read is still read through `read`.
  * Returns the tokens it spends, for the run's budget.
  */
 export function buildOpeningText(
   docPath: string | null,
   viewingPage: number,
   budgetTokens: number,
+  question = "",
 ): { text: string; tokens: number; pages: number[]; whole: boolean } {
   const none = { text: "", tokens: 0, pages: [], whole: false };
   if (!docPath) return none;
@@ -369,12 +396,12 @@ export function buildOpeningText(
     doc.pages.length === expectedPages &&
     !missingScanPages &&
     totalTokens * WHOLE_DOC_SHARE <= budgetTokens;
-  const chosen = whole ? pages : pages.filter((p) => p.page === viewingPage);
-  const tokens = estimateTokens(chosen.map((p) => p.text).join("\n"));
   const maxViewedTokens = Math.min(VIEWED_PAGE_MAX_TOKENS, Math.floor(budgetTokens / 2));
-  if (chosen.length === 0 || (!whole && tokens > maxViewedTokens)) {
-    return { text: size, tokens: 0, pages: [], whole: false };
-  }
+  const viewed = pages.filter((p) => p.page === viewingPage && estimateTokens(p.text) <= maxViewedTokens);
+  const matched = whole ? [] : matchedPages(doc, question, budgetTokens, viewed);
+  const chosen = whole ? pages : [...viewed, ...matched];
+  if (chosen.length === 0) return { text: size, tokens: 0, pages: [], whole: false };
+  const tokens = estimateTokens(chosen.map((p) => p.text).join("\n"));
   for (const p of chosen) void pageRuns(docPath, p.page).catch(() => {});
   const unindexedNote =
     whole && unindexed.length > 0
@@ -382,7 +409,12 @@ export function buildOpeningText(
       : "";
   const what = whole
     ? `The whole document's text is below, page by page: answer from it without re-reading unless you need page links, marks, or reviewer notes.${unindexedNote}`
-    : `The text of page ${viewingPage}, the page in view, is below (use read only if you need other pages, links, marks, or notes).`;
+    : `${[
+        viewed.length > 0 ? `The text of page ${viewingPage}, the page in view, is below (use read only if you need other pages, links, marks, or notes).` : "",
+        matched.length > 0
+          ? `The text of ${matched.map((p) => `p${p.page}`).join(", ")}, where a search for the question's words leads, is below: answer from it if it answers the question, otherwise search or read on.`
+          : "",
+      ].filter(Boolean).join(" ")}`;
   // Said once and outside the page text, which could say it too (57.0). Of the pages alone, so the prefix stays the same.
   const hidden = chosen.filter((p) => p.hiddenTextChars);
   const caution =

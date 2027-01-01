@@ -65,6 +65,48 @@ describe("buildOpeningText", () => {
 });
 
 // v47 review §2.2: a page could close the fence it sits in.
+/** In a document too long to go whole, the app's own search goes first (60.0). */
+describe("the pages that match the question", () => {
+  const pages = (texts: Record<number, string>) =>
+    Array.from({ length: 60 }, (_, i) => ({ page: i + 1, text: `${texts[i + 1] ?? "Filler"} ${"word ".repeat(400)}`, source: "native" as const }));
+  const ask = (question: string, budget = 20_000) => buildOpeningText(PATH, 7, budget, question);
+  beforeEach(() => docCache.clear?.());
+
+  it("go with the page in view, named as what a search found", () => {
+    open(60, 0, { pages: pages({ 7: "Parking.", 31: "The security deposit is two months' rent." }) });
+    const got = ask("How much is the security deposit?");
+    expect(got.pages).toEqual([7, 31]);
+    expect(got.whole).toBe(false);
+    expect(got.text).toContain("The text of page 7, the page in view, is below");
+    expect(got.text).toContain("The text of p31, where a search for the question's words leads, is below");
+    expect(got.text).toContain("[p31]\nThe security deposit");
+    expect(got.tokens).toBeGreaterThan(buildOpeningText(PATH, 7, 20_000).tokens);
+  });
+
+  it("are three at most, and no more than their share of the budget", () => {
+    const deposit = Object.fromEntries([11, 12, 13, 14, 15].map((n) => [n, `The security deposit, part ${n}.`]));
+    open(60, 0, { pages: pages(deposit) });
+    expect(ask("How much is the security deposit?").pages).toHaveLength(4);
+    const own = ask("And why?", 8_000).tokens;
+    const got = ask("How much is the security deposit?", 8_000);
+    expect(got.pages.length).toBeLessThan(4);
+    expect(got.tokens - own).toBeLessThanOrEqual(1_010);
+  });
+
+  it("are none for a follow-up with nothing to look for, a passage quoted over it, or the page in view itself", () => {
+    open(60, 0, { pages: pages({ 7: "The notice period.", 31: "The security deposit is two months' rent." }) });
+    const alone = buildOpeningText(PATH, 7, 20_000);
+    for (const question of ["And why?", "这是什么意思？", "> The security deposit is two months' rent.\n\nWhat does this mean?", "What is the notice period?"]) {
+      expect(ask(question), question).toEqual(alone);
+    }
+  });
+
+  it("add nothing to a document that goes whole", () => {
+    open(4, 200);
+    expect(buildOpeningText(PATH, 2, 120_000, "Which page has the word?")).toEqual(buildOpeningText(PATH, 2, 120_000));
+  });
+});
+
 describe("buildOpeningText and a page that closes its own fence", () => {
   beforeEach(() => docCache.clear?.());
 
