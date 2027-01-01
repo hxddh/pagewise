@@ -37,7 +37,7 @@ import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { installTauriMock } from "../../scripts/ui-harness/tauri-mock.mjs";
 import { QUESTIONS, answerWordings } from "../questions.ts";
-import { MODEL_CALL, forwardUrl, missedModelCall, readReply } from "./replies.mjs";
+import { MODEL_CALL, forwardUrl, missedModelCall, pagesIn, readReply } from "./replies.mjs";
 
 const root = join(dirname(fileURLToPath(import.meta.url)), "../..");
 const arg = (name) => process.argv.find((a) => a.startsWith(`--${name}=`))?.split("=").slice(1).join("=");
@@ -308,7 +308,7 @@ async function ask(browser, q, run) {
     }
     if (lastFinish) citationFixesApplied += 1;
     inFlight += 1;
-    for (const m of route.request().postData().matchAll(/--- Page (\d+)\b/g)) pagesSent.add(Number(m[1]));
+    for (const page of pagesIn(route.request().postData())) pagesSent.add(page);
     if (settleTimer) {
       clearTimeout(settleTimer);
       settleTimer = null;

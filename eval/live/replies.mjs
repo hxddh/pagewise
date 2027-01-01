@@ -25,6 +25,26 @@ export function missedModelCall({ method, url, body }) {
   }
 }
 
+/**
+ * The pages whose text a request carries: read by a tool, or sent with the
+ * question (60.0) — those were counted as never read. A page line that looks
+ * like a header is marked `[page text]` by the app, so it is not one here.
+ */
+export function pagesIn(body) {
+  const pages = new Set();
+  const note = (text, header) => {
+    for (const m of text.matchAll(header)) pages.add(Number(m[1]));
+  };
+  // Through the parsed body: in the raw one every line break and quote is escaped.
+  JSON.parse(body, (_key, value) => {
+    if (typeof value !== "string") return value;
+    note(value, /--- Page (\d+)\b/g);
+    for (const [, text] of value.matchAll(/<document_text>\n([\s\S]*?)\n<\/document_text>/g)) note(text, /^\[p(\d+)(?: \(.*\))?\]$/gm);
+    return value;
+  });
+  return pages;
+}
+
 /** The JSON lines of an `/api/chat` answer. */
 function ndjson(body) {
   return body.split("\n").flatMap((line) => {

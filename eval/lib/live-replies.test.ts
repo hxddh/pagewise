@@ -1,8 +1,12 @@
 import { createServer, type Server } from "node:http";
 import type { AddressInfo } from "node:net";
-import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
+import { buildOpeningText } from "../../src/lib/agent-view-context";
+import { docCache } from "../../src/lib/doc-cache";
 import { fromOllamaChat, toOllamaChat } from "../../src/model/ollama-chat";
-import { MODEL_CALL, forwardUrl, missedModelCall, readReply } from "../live/replies.mjs";
+import { MODEL_CALL, forwardUrl, missedModelCall, pagesIn, readReply } from "../live/replies.mjs";
+
+vi.mock("../../src/lib/finding-anchors", () => ({ pageRuns: vi.fn(async () => ({})) }));
 
 /** `/api/chat` as Ollama answers it: a search first, then an answer in pieces. */
 let server: Server;
@@ -85,5 +89,24 @@ describe("the live evaluation records what the app says to Ollama (57.0)", () =>
     for (const seen of ["http://x/api/chat", "http://x/v1/chat/completions", "http://x/v1/responses"]) expect(missedModelCall({ method: "POST", url: seen, body })).toBe(false);
     expect(missedModelCall({ method: "POST", url: "http://localhost:11434/api/show", body: '{"model":"m"}' })).toBe(false);
     expect(missedModelCall({ method: "GET", url: "http://localhost:11434/api/tags", body: null })).toBe(false);
+  });
+});
+
+describe("the pages a request carries", () => {
+  const body = (...content: string[]) => JSON.stringify({ model: "m", messages: content.map((text) => ({ role: "user", content: [{ type: "text", text }] })) });
+
+  it("counts the pages sent with the question, as the app writes them, beside those a tool read (60.0)", () => {
+    const page = (n: number, text: string) => ({ page: n, text: `${text} ${"word ".repeat(40)}`, source: n === 2 ? ("ocr" as const) : ("native" as const) });
+    docCache.set({
+      path: "/d/lease.pdf", name: "lease.pdf", kind: "pdf", totalPages: 3, stamp: "s", outline: [], pageLabels: ["i", "ii", "1"],
+      pages: [page(1, 'The "rent".'), page(2, "See the note.\n[p9]\nas printed."), page(3, "The deposit.")],
+    } as never);
+    const opening = buildOpeningText("/d/lease.pdf", 1, 120_000);
+    expect(opening.whole).toBe(true);
+    expect([...pagesIn(body(`Question${opening.text}`, "--- Page 12 ---\nRead by a tool."))].sort((a, b) => a - b)).toEqual([1, 2, 3, 12]);
+  });
+
+  it("counts no page a question or an answer only names", () => {
+    expect(pagesIn(body("What is on\n[p4]\n?", "It is 24 months〔p5〕.")).size).toBe(0);
   });
 });
