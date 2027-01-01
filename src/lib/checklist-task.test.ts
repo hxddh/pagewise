@@ -7,6 +7,7 @@ import {
   startChecklistTask,
   checklistTask,
   endChecklistTask,
+  restoreChecklistTask,
   claimChecklistRun,
   checklistAnswerIds,
 } from "./checklist-task";
@@ -181,5 +182,22 @@ describe("a checklist left half done when the app was closed (52.0)", () => {
     app = await import("./checklist-task");
     await app.restoreChecklistTask("/new.pdf", "same-bytes");
     expect(app.checklistTask("/new.pdf")).toBeNull();
+  });
+
+  it.each([["while it was open", false], ["since", true]])("moves with a document saved again %s, and then renamed (60.0)", async (_when, closed) => {
+    const stored = () => disk.files.get("reader-context.json") ?? "";
+    vi.spyOn(docCache, "get").mockReturnValue({ identity: "before" } as never);
+    startChecklistTask("/edited.pdf", playbook, "en");
+    await vi.waitFor(() => expect(stored()).toContain("/edited.pdf"));
+    vi.restoreAllMocks();
+    if (closed) vi.resetModules();
+    await (closed ? await import("./checklist-task") : { restoreChecklistTask }).restoreChecklistTask("/edited.pdf", "after");
+    await vi.waitFor(() => expect(stored()).toContain("after"));
+    vi.resetModules();
+    const app = await import("./checklist-task");
+    await app.restoreChecklistTask("/renamed.pdf", "after");
+    expect(app.checklistTask("/renamed.pdf")).toMatchObject({ path: "/renamed.pdf", restored: true });
+    app.endChecklistTask("/renamed.pdf");
+    endChecklistTask("/edited.pdf");
   });
 });

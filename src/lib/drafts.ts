@@ -95,7 +95,13 @@ async function storedDrafts(): Promise<StoredDrafts[]> {
 
 /** Bring a document's drafts into memory, from where it was before it was renamed too. Once per document. */
 export async function loadDrafts(path: string, identity?: string): Promise<void> {
+  // Saved again while it was open: by its new content it is found after a rename (60.0).
+  const before = identities.get(path);
   if (identity) identities.set(path, identity);
+  if (identity && before !== identity && texts.has(path)) {
+    dirty.add(path);
+    schedule(WRITE_MS);
+  }
   // Renamed back to a name it had before in this session: what it has is under the other one (59.0).
   const back = moved.delete(path);
   if (read.has(path) && !back) return;
@@ -110,6 +116,10 @@ export async function loadDrafts(path: string, identity?: string): Promise<void>
         docs.set(p, { path: p, identity: identities.get(p) ?? docs.get(p)?.identity, text: texts.get(p) ?? {} });
       }
       let found = back ? undefined : docs.get(path);
+      if (found && identity && found.identity !== identity) {
+        dirty.add(path);
+        schedule(WRITE_MS);
+      }
       if (!found && identity) {
         for (const d of docs.values()) {
           if (d.path === path || d.identity !== identity || (await stillThere(d.path, undefined, path))) continue;

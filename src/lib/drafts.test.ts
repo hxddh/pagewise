@@ -86,6 +86,19 @@ describe("unsent words", () => {
     expect(stored().map((d) => d.path)).toEqual(["/docs/renamed.pdf"]);
   });
 
+  it.each([["while it was open", false], ["since", true]])("follow a document saved again %s, and then renamed (60.0)", async (_when, closed) => {
+    await D.loadDrafts(A, "before");
+    D.setDraft(A, "ask", "half");
+    await D.flushDrafts();
+    if (closed) restart();
+    await D.loadDrafts(A, "after");
+    await D.flushDrafts();
+    restart();
+    there.paths.delete(A);
+    await D.loadDrafts("/docs/renamed.pdf", "after");
+    expect(D.draftOf("/docs/renamed.pdf", "ask")).toBe("half");
+  });
+
   it("typed before the stored ones were read are put after them", async () => {
     await D.loadDrafts(A);
     D.setDraft(A, "ask", "earlier");
