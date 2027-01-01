@@ -5,7 +5,8 @@ name: Installed app
 # so a missing library or a refused bundle would reach readers first. After
 # each release, on each platform: install from the release page, compare the
 # version, open a PDF with it, and look for that PDF's colour on the screen
-# (scripts/installed-app.mjs). The screenshots stay with the run. Once all of
+# (scripts/installed-app.mjs); then that a mark stays with a renamed file
+# (scripts/installed-journey.mjs). The screenshots stay with the run. Once all of
 # them have opened, the release stops being a pre-release (57.0): until then no
 # app offers it. A failed platform is re-run here, or the release is replaced.
 on:
@@ -24,6 +25,7 @@ on:
     paths:
       - ".github/workflows/installed-app.yml"
       - "scripts/installed-app.mjs"
+      - "scripts/installed-journey.mjs"
       - "scripts/look-macos.sh"
 
 permissions:
@@ -78,7 +80,7 @@ jobs:
         if: endsWith(matrix.asset, '.deb')
         run: |
           sudo apt-get update -qq
-          sudo apt-get install -y -qq ./installer/*.deb xvfb imagemagick dbus-x11
+          sudo apt-get install -y -qq ./installer/*.deb xvfb imagemagick dbus-x11 xdotool
           test "$(dpkg-query -W -f='${Version}' page-wise)" = "$VERSION_WANTED"
           echo "APP=pagewise" >> "$GITHUB_ENV"
 
@@ -88,7 +90,7 @@ jobs:
           sudo apt-get update -qq
           # EGL and GL come from a desktop's own graphics driver; an AppImage
           # leaves them out on purpose, and a bare runner has none.
-          sudo apt-get install -y -qq xvfb imagemagick dbus-x11 libegl1 libgles2 libgl1
+          sudo apt-get install -y -qq xvfb imagemagick dbus-x11 xdotool libegl1 libgles2 libgl1
           chmod +x installer/*.AppImage
           ls installer | grep -qF "_${VERSION_WANTED}_"
           echo "APP=$PWD/$(ls installer/*.AppImage)" >> "$GITHUB_ENV"
@@ -174,6 +176,16 @@ jobs:
           }
           if ($app.HasExited) { throw "the app is no longer running" }
           node scripts/installed-app.mjs times $env:PAGEWISE_TIMES
+          "APP=$exe" | Out-File $env:GITHUB_ENV -Append -Encoding utf8
+
+      # A mark, a rename, a question (60.0). Only a mark that was lost holds the release; the rest is said as a warning.
+      - name: Mark, rename and ask
+        run: |
+          case "$RUNNER_OS" in
+            Linux) xvfb-run -a -s "-screen 0 1280x860x24" dbus-run-session -- node scripts/installed-journey.mjs "$APP" ;;
+            macOS) node scripts/installed-journey.mjs /Applications/PageWise.app ;;
+            Windows) node scripts/installed-journey.mjs "$APP" ;;
+          esac
 
       - name: Keep the screenshots
         if: always()
