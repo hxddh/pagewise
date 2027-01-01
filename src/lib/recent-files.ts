@@ -135,7 +135,8 @@ async function findPlace(places: ReadonlyMap<string, StoredPlace>, path: string,
 }
 
 export async function placeOf(path: string, identity?: string): Promise<Place | undefined> {
-  return findPlace(await readPlaces(await readRecentFiles()), path, identity);
+  // After what is being written: the document left a moment ago may be this one, under another name (60.0).
+  return locked(async () => findPlace(await readPlaces(await readRecentFiles()), path, identity));
 }
 
 async function save(rows: RecentFile[], places: ReadonlyMap<string, StoredPlace>): Promise<RecentFile[]> {

@@ -130,7 +130,38 @@ function scheduleSaveAgain(): void {
     saveAgainTimer = undefined;
     // What waits when its turn comes, not now: a save under way may hold something newer.
     for (const path of waiting.keys()) void save(path, () => waiting.get(path)).catch(() => {});
+    if (notFollowed.length > 0) void runtime.withStoreLock(async () => follow(await runtime.store())).catch(() => {});
+    if (indexWaits) void runtime.withStoreLock(async () => saveIndex(await runtime.store())).catch(() => {});
   }, SAVE_AGAIN_MS);
+}
+
+/** The index says a document's new content, and its save failed: after a restart a rename lost the conversation (60.0). */
+let indexWaits = false;
+
+async function saveIndex(store: StoreHandle): Promise<void> {
+  indexWaits = false;
+  await store.save().catch(() => {
+    indexWaits = true;
+    scheduleSaveAgain();
+  });
+}
+
+/**
+ * Openings at which no conversation could be read, so that what was held under an earlier name or content was not noted
+ * to be of this one: done as soon as it can be, in their order, or the next rename or save lost it (60.0).
+ */
+let notFollowed: { path: string; identity: string }[] = [];
+
+/** Those that can be. Rejects when one before `path`'s own, or of its content, cannot: done out of order, its conversation went to another. */
+async function follow(store: StoreHandle, path?: string, identity?: string): Promise<void> {
+  const left: typeof notFollowed = [];
+  const after = (path?: string, identity?: string) => left.some((l) => l.path === path || l.identity === identity);
+  for (const next of notFollowed) {
+    if (after(next.path, next.identity) || !(await findStored(store, next.path, next.identity).then(() => true, () => false))) left.push(next);
+  }
+  notFollowed = left;
+  if (left.length > 0) scheduleSaveAgain();
+  if (after(path, identity)) throw new Error("the conversation could not be read");
 }
 
 /** `earlier`, then what of `messages` it does not have; a message in both is as `messages` has it. */
@@ -172,7 +203,7 @@ async function findStored(store: StoreHandle, path: string, identity?: string): 
   // The file's content changed since it was saved: its new fingerprint finds it after a rename (53.0).
   if (other || !elsewhere) await store.set(IDENTITY_INDEX_KEY, { ...index, [identity]: path });
   if (other) await store.save();
-  else await store.save().catch(() => {});
+  else await saveIndex(store);
   return next;
 }
 
@@ -195,7 +226,7 @@ async function findByContent(
   identity: string,
   indexed?: string,
 ): Promise<{ raw: unknown; messages: UIMessage[]; movedFrom?: string } | null> {
-  let replaced: { raw: unknown; last?: string } | undefined;
+  let replaced: { raw: unknown; at?: string; last?: string } | undefined;
   let copied = false;
   for (const p of await store.keys()) {
     if (p === path || RESERVED_KEYS.has(p)) continue;
@@ -205,12 +236,15 @@ async function findByContent(
     if (ref?.identity === identity || (p === indexed && !ref?.identity)) {
       if (!(await stillThere(p, undefined, path))) return { raw, messages: normalizeUIMessages(await resolveStoredPayload(raw)), movedFrom: p };
       if (await stillThere(p, identity)) copied = true;
-      else replaced ??= { raw };
+      // All of it, before what another had of it once (60.0).
+      else if (!replaced || replaced.last) replaced = { raw, at: p };
     } else if (last) replaced ??= { raw, last };
   }
   if (copied || !replaced) return null;
-  const { raw, last } = replaced;
-  const all = normalizeUIMessages(await resolveStoredPayload(raw));
+  const { raw, at, last } = replaced;
+  const unsaved = at === undefined ? undefined : waiting.get(at);
+  const stored = unsaved?.whole ? [] : normalizeUIMessages(await resolveStoredPayload(raw));
+  const all = unsaved ? joined(stored, unsaved.messages) : stored;
   const end = all.findIndex((m) => m.id === last);
   const messages = end < 0 ? all : all.slice(0, end + 1);
   return messages.length > 0 ? { raw, messages } : null;
@@ -224,10 +258,12 @@ async function findByContent(
  * conversation rather than an empty one.
  */
 export async function loadChat(path: string, identity?: string): Promise<UIMessage[]> {
-  const kept = waiting.get(path);
-  if (kept?.whole) return hydrateChatMessages(kept.messages);
   try {
     const raw = await runtime.withStoreLock(async () => {
+      // What waits is of the content the document has now: written with the one before, a rename lost it. Only here:
+      // a save under way may hold something newer, or fail and wait too (60.0).
+      const mine = waiting.get(path);
+      if (mine && identity) waiting.set(path, { ...mine, identity });
       // Not saved yet when its file was renamed: it goes on under the new name, not the old (59.0). First: what
       // follows can fail as the save did.
       for (const [old, kept] of waiting) {
@@ -238,6 +274,7 @@ export async function loadChat(path: string, identity?: string): Promise<UIMessa
         break;
       }
       const store = await runtime.store();
+      await follow(store, path, identity);
       const found = await findStored(store, path, identity);
       return resolveStoredPayload(memoryOnly(path) ? await withoutPages(store, path).catch(() => found) : found);
     });
@@ -251,8 +288,15 @@ export async function loadChat(path: string, identity?: string): Promise<UIMessa
     if (messages.length === 0) return [];
     return hydrateChatMessages(messages);
   } catch {
+    if (identity) {
+      const last = notFollowed.filter((l) => l.path === path).at(-1);
+      if (last?.identity !== identity) notFollowed = [...notFollowed, { path, identity }];
+      scheduleSaveAgain();
+    }
+    const kept = waiting.get(path);
+    if (kept?.whole) return hydrateChatMessages(kept.messages);
     unread.set(path, null);
-    return waiting.get(path)?.messages ?? [];
+    return kept?.messages ?? [];
   }
 }
 
@@ -329,6 +373,7 @@ async function save(path: string, take: () => { messages: UIMessage[]; identity?
 /** Under the store lock. */
 async function writeChat(path: string, messages: UIMessage[], identity?: string): Promise<void> {
   const store = await runtime.store();
+  await follow(store, path, identity);
   const existing = unread.has(path) ? await findStored(store, path, identity) : await store.get<unknown>(chatKey(path));
   if (unread.has(path)) {
     const earlier = unread.get(path) ?? normalizeUIMessages(await resolveStoredPayload(existing));
