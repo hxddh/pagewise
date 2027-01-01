@@ -50,7 +50,7 @@ export function runHistory(messages: readonly UIMessage[]): RunHistory {
 }
 
 /** What the reader said in `words`: a checklist or a memo is the app's own wording, and only what was added to it is theirs (60.0). */
-export function readersOwn(words: string): string {
+function readersOwn(words: string): string {
   const task = taskInText(words, (key) => key);
   return task ? (task.said ?? "") : words;
 }

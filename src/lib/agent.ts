@@ -489,14 +489,14 @@ export function createDocAgent() {
       // The reader's own notes (45.0): stable across documents, so in the cached system prompt.
       const readerNotes = readerNotesInstructions(await loadReaderNotes());
       // Page text with the question (39.0/41.0): spent from the run's budget like a read.
-      const opening = buildOpeningText(runtime.activeDocPath, viewCtx?.viewingPage ?? 0, budget.max, viewCtx?.userText);
+      const opening = buildOpeningText(runtime.activeDocPath, viewCtx?.viewingPage ?? 0, budget.max);
       runWholeDocAttached = opening.whole;
       // Facts about the reader's view, never a guess at what the question means: the
       // model decides whether it needs one page or the whole document (v33).
       const viewingPageAttached = !!viewCtx && viewCtx.viewingPage > 0 && opening.pages.includes(viewCtx.viewingPage);
       // A retry goes on from tool results already in the conversation (53.0).
       const resumes = (rest.prompt as ReadonlyArray<{ role: string }> | undefined)?.at?.(-1)?.role === "tool";
-      runInitialEvidenceAttached = opening.pages.length > 0 || !!region || resumes;
+      runInitialEvidenceAttached = viewingPageAttached || !!region || resumes;
       let viewHint = viewCtx
         ? buildViewContextInstructions(viewCtx, {
             regionAttached: !!region,
@@ -509,7 +509,7 @@ export function createDocAgent() {
       viewHint += labelHintFor(runtime.activeDocPath);
       // Static whole-document text belongs in the stable system prompt so every follow-up
       // turn hits the provider's prompt cache instead of paying 1.25x cache-write each turn;
-      // the page in view and the matched ones stay volatile on the newest user message (41.0).
+      // single viewed pages stay volatile on the newest user message (41.0).
       if (!opening.whole) {
         viewHint += opening.text;
       }

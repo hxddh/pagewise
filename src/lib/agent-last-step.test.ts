@@ -212,17 +212,3 @@ it("keeps the page of each time the same words were said, and leaves the questio
   const last = JSON.stringify(sent.at(-1)!.messages);
   expect([...last.matchAll(/And this page\?(?:\\n\\n\(Now with page (\d+) in view)?/g)].map((m) => m[1])).toEqual([undefined, "2", "3"]);
 });
-
-it("sends the pages that match a question in a long document on the reader's message, and leaves the prompt before it as it was (60.0)", async () => {
-  const ask = async (question: string) => {
-    const sent: Body[] = [];
-    await run(64_000, (body) => (sent.push(body), say("Done.")), {}, undefined, question);
-    return sent[0]!.messages as Array<{ role: string; content: unknown }>;
-  };
-  const [named, other, followUp] = [await ask("Page 31 clause?"), await ask("Summarise the contract"), await ask("And why?")];
-  const last = (messages: typeof named) => JSON.stringify(messages.at(-1)!.content);
-  expect(last(named)).toContain("[p31]");
-  expect(last(followUp)).toContain("[p1]");
-  expect(last(followUp).match(/\[p\d+\]/g)).toHaveLength(1);
-  for (const messages of [other, followUp]) expect(messages.slice(0, -1)).toEqual(named.slice(0, -1));
-});
