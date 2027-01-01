@@ -186,6 +186,20 @@ describe("the way back from places on one page (51.0, Codex on #265)", () => {
     expect(restored).toEqual([0.5, 0.1]);
     expect(result.current.canGoBack).toBe(false);
   });
+
+  it("is a line of the page before when the counter was already on this one (60.0)", () => {
+    const restored: { page: number; topFraction: number }[] = [];
+    const { result } = renderHook(() => usePdfViewer({ doc: doc("/a.pdf"), page: 2, onPageChange: () => {}, onRestorePlace: (p) => restored.push(p) }));
+    const scroller = document.createElement("div");
+    scroller.innerHTML = '<div class="pdf-page-slot" data-page="2"></div>';
+    Object.defineProperty(scroller.firstElementChild!, "offsetHeight", { value: 1000 });
+    Object.defineProperty(scroller.firstElementChild!, "offsetTop", { value: 1020 });
+    act(() => result.current.bindScroller(scroller as HTMLDivElement));
+    scroller.scrollTop = 720;
+    act(() => result.current.recordJumpFromCurrent(3));
+    act(() => void result.current.goBack());
+    expect(restored).toEqual([{ page: 2, topFraction: -0.3 }]);
+  });
 });
 
 describe("reading by the keyboard (53.0)", () => {
