@@ -1,5 +1,6 @@
 import type { UIMessage } from "ai";
 import { sanitizeForPrompt } from "./agent-view-context";
+import { isAppNote } from "./citation-fixes";
 import { setEarlierTurns } from "./earlier-turns";
 import { getPageWiseMetadata } from "./message-metadata";
 import { pruneToolOutputsForHistory } from "./prune-chat-history";
@@ -93,6 +94,21 @@ export function stripReasoningParts<M extends UIMessage>(messages: M[], keep = f
     next.push({ ...message, parts } as M);
   }
   return changed ? next : messages;
+}
+
+/**
+ * Earlier answers without what the app told the model while they were written (60.0): "do not write the answer again" stood
+ * in every later turn as the reader's words, right before the question. The step begun for it goes with it, so that what
+ * was said before and after is one answer.
+ */
+export function withoutAppNotes<M extends UIMessage>(messages: M[]): M[] {
+  return messages.flatMap((message) => {
+    const parts = message.parts as ReadonlyArray<{ type: string; id?: string }>;
+    const note = (i: number) => parts[i]?.type === "steering-message" && isAppNote(parts[i]!.id ?? "");
+    const kept = parts.filter((p, i) => !note(i) && !(p.type === "step-start" && note(i - 1)));
+    if (kept.length === parts.length) return [message];
+    return kept.every((p) => p.type === "step-start") ? [] : [{ ...message, parts: kept } as unknown as M];
+  });
 }
 
 /** A tool result from an earlier turn is a line or two by the time it is sent again (`prune-chat-history.ts`). */
@@ -266,7 +282,7 @@ export function prepareHistoryForModel<M extends UIMessage>(messages: M[], conte
   // A conversation that ends in an answer is a retry going on from it (53.0): what it read is this run's, and
   // the run fits it to the window (`compactRunMessages`), not what earlier turns may take (Codex on #268).
   const resumed = whole.at(-1)?.role === "assistant" ? whole.slice(-1) : [];
-  let kept = whole.slice(0, whole.length - resumed.length);
+  let kept = withoutAppNotes(whole.slice(0, whole.length - resumed.length));
   // The last answer's pages go along whole for a follow-up, up to 36,000 characters: more than a small window holds.
   const last = [...kept].reverse().find((m) => m.role === "assistant");
   if (last && estimateTokens(JSON.stringify(last.parts)) > budget) kept = pruneToolOutputsForHistory(kept, 0) as M[];
