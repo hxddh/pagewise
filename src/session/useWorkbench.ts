@@ -1104,14 +1104,17 @@ export function useWorkbench(): Workbench {
     [t],
   );
 
+  // The messages through their ref (60.0): a callback renewed with the conversation kept the one before it,
+  // and with that, in the built bundle, the text of every document opened since the start.
   const exportChat = useCallback(async () => {
     const doc = documentRef.current;
-    if (!doc || agent.messages.list.length === 0) {
+    const messages = messagesRef.current;
+    if (!doc || messages.length === 0) {
       showToast(t("toast.noMessages"), "error");
       return;
     }
-    await (await exporters()).exportConversation(doc, agent.messages.list, { t, locale, showToast, revealAction });
-  }, [agent.messages.list, locale, revealAction, showToast, t]);
+    await (await exporters()).exportConversation(doc, messages, { t, locale, showToast, revealAction });
+  }, [locale, revealAction, showToast, t]);
 
   const exportReport = useCallback(
     async (options: { includeText?: boolean } = {}): Promise<ExportOutcome> => {
