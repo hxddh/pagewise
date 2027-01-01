@@ -98,6 +98,32 @@ describe("quotes for an answer that has none (59.0)", () => {
     expect((await answered(ANSWER, again)).texts).toEqual([again]);
   });
 
+  // 60.0: both recorded with qwen2.5:7b (contract-zh/list-02, gpl-3.0/crossPage-01), where the lines stood for the answer.
+  it.each([
+    ["more lines than sentences", [1, 2, 3, 4, 5, 6, 7, 8, 9].map((n) => `${n}. → 〔p3 "第${"一二三"[(n - 1) % 3]}期"〕`).join("\n")],
+    ["a marker never closed", '1. →\n2. →\n3. → 〔p1 "This License" refers to version 3 of the GNU General Public License. 〔p1〕 |\n4. → 〔p1 "Copyright" also means copyright-like laws. 〔p1〕 |\n5. →\n6. →'],
+    ["none filled in", "1 →\n2 →\n3 →"],
+    ["each said not to be there", "1 → 〔—〕\n2 → 〔—〕\n3 → 〔—〕"],
+    ["numbers in brackets", '(1) → 〔p3 "nowhere"〕\n(7) → 〔p3 "Paris"〕'],
+    ["bold numbers", '**1.** → 〔p3 "nowhere"〕\n**9.** → 〔p3 "Paris"〕'],
+    ["a colon, and no arrow", '7: 〔p3 "Paris"〕\n8: 〔p3 "Paris"〕'],
+    ["named sentences", 'Sentence 8 → 〔p3 "Paris"〕\nSentence 9 → 〔p3 "Paris"〕'],
+    ["a lead-in", 'Here are the quotes:\n8 → 〔p3 "Paris"〕\n9 -> 〔p3 "Paris"〕'],
+    ["a sentence of its own", '1 The price is low → 〔p3 "Paris"〕\n2 It ends soon → 〔p3 "Paris"〕'],
+    ["no numbers", '〔p3 "Paris"〕\n〔p3 "The Buyer"〕'],
+    ["arrows alone", '→ 〔p3 "Paris"〕\n→ 〔p3 "The Buyer"〕'],
+  ])("keeps the answer when the lines cannot be used: %s", async (_, reply) => {
+    const { asked, texts } = await answered(ANSWER, reply);
+    expect(texts).toEqual([ANSWER]);
+    expect(asked).toBe(1);
+  });
+
+  it("puts in the lines that are right, beside some that cannot be read", async () => {
+    const want = ANSWER.replace("the price.", 'the price 〔p1 "The service fee is 5%"〕.');
+    for (const bad of ['8 → 〔p2 "thirty days"〕', '2 → 〔p2 "thirty days']) expect((await answered(ANSWER, `(1) → 〔p1 "The service fee is 5%"〕\n${bad}`)).texts).toEqual([want]);
+    expect((await answered(ANSWER, 'The service fee is 5% of the price → 〔p1 "The service fee is 5%"〕')).texts).toEqual([want]);
+  });
+
   it("shows none of the lines while they come", () => {
     expect(withoutFixLines('1 → 〔p1 "The serv\n2 →\n3').trim()).toBe("");
     expect(withoutFixLines("1. The fee is 5%.")).toBe("1. The fee is 5%.");

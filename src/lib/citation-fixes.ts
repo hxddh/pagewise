@@ -41,23 +41,40 @@ const LOOSE_FIX_LINE =
 /** What such a line looks like while it is still being written. */
 const FIX_LINE_BEGUN = /^\s*(?:(?:[-*•]|\d+[.)])\s*)?(?:〔|p{1,2}\.?\s*\d+(?:-\d+)?\s*["“])[^\n]*$/i;
 
-/** A line that gives a sentence its quote (59.0), as it is written or still being written: `2 → 〔p3 "…"〕`. */
-const QUOTE_LINE = /^\s*(?:[-*•]\s*)?\d{1,2}[.)、:：]?\s*(?:$|[-=]$|→|->|=>|〔)/;
+/** A line that gives a sentence its quote (59.0), as it is written or still being written: `2 → 〔p3 "…"〕`, `(2): 〔…`, `**2.** →`. */
+const NUMBER = String.raw`^[\s\-*•>|([【]*(?:(?:sentence|line|第|句)\s*)?(\d{1,2})(?!\d)[\s*\])】|句条.、:：]*`;
+const QUOTE_LINE = new RegExp(`${NUMBER}(?:$|[-=–—]\\s*(?:$|〔)|→|->|=>|〔)`, "i");
+const NUMBERED = new RegExp(NUMBER, "i");
+/** An arrow with a quote after it, or nothing. */
+const TO_QUOTE = /(?:→|->|=>)\s*(?:$|〔)/;
 
-/** The lines of a reply that give the numbered sentences their quotes; null when it is something else, such as the answer again. */
+/**
+ * The lines of a reply that give the numbered sentences their quotes, those that can be read (60.0): a number too high,
+ * or a marker not closed, costs that line and not the answer, which was replaced by all of them. Null when the reply is
+ * something else, such as the answer again.
+ */
 export function quoteLines(reply: string, sentences: readonly string[]): Array<{ line: string; n: number; marks: string }> | null {
+  if (sentences.length === 0) return null;
   const out: Array<{ line: string; n: number; marks: string }> = [];
-  for (const line of reply.split("\n")) {
+  const lines = reply.split("\n").filter((l) => l.trim());
+  let quotes = 0;
+  let others = 0;
+  for (const line of lines) {
     const cites = extractCitations(line);
-    if (cites.length === 0) continue;
-    const m = /^\s*(?:[-*•]\s*)?(\d{1,2})[.)、:：]?\s*(.*)$/.exec(line.slice(0, cites[0]!.index));
-    const about = sentences[Number(m?.[1]) - 1];
-    // The sentence itself may stand before its quote.
-    const lead = m?.[2]!.replace(/(?:→|->|=>)\s*$/, "").trim() ?? "";
-    if (!about || (lead && !about.includes(lead.slice(0, 20)))) return null;
-    out.push({ line, n: Number(m![1]), marks: cites.map((c) => c.raw).join(" ") });
+    const before = cites.length > 0 ? line.slice(0, cites[0]!.index) : line;
+    const number = NUMBERED.exec(before);
+    // The sentence itself may stand before its quote, with its number or without.
+    const lead = before.slice(number?.[0].length ?? 0).replace(/[-=–—→>\s*]+$/, "").trim();
+    const n = number ? Number(number[1]) : TO_QUOTE.test(line) && lead ? sentences.findIndex((s) => s.includes(lead)) + 1 : 0;
+    const about = sentences[n - 1];
+    const own = cites.length > 0 && about !== undefined && (!lead || about.includes(lead.slice(0, 20)));
+    if (own) out.push({ line, n, marks: cites.map((c) => c.raw).join(" ") });
+    if (own || QUOTE_LINE.test(line) || TO_QUOTE.test(line)) quotes += 1;
+    else if (cites.length > 0) others += 1;
   }
-  return out.length > 0 ? out : null;
+  // Nothing but citations, for no one can say which sentence.
+  if (quotes === 0) return lines.length > 0 && lines.every((l) => /〔/.test(l) && !/[\p{L}\p{N}]/u.test(l.replace(citationRe(), ""))) ? [] : null;
+  return quotes > others ? out : null;
 }
 
 const ROW = /^\s*\|/;
@@ -232,7 +249,7 @@ function fixCitationsAt<P extends { type: string; text?: string; id?: string }>(
     if (quotes) {
       const put = (text: string) => withQuotes(text, asked, quotes);
       const settled = parts.map((p, i) => (answerIdx.includes(i) ? { ...p, text: put(p.text!) } : p));
-      return { parts: settled.filter((_, i) => !reply.idx.includes(i) && !reply.before.includes(i)), applied: 1, corrected: 0, removed: 0, rewritten: true, deleted: 0, answerChars };
+      return { parts: settled.filter((_, i) => !reply.idx.includes(i) && !reply.before.includes(i)), applied: quotes.length > 0 ? 1 : 0, corrected: 0, removed: 0, rewritten: quotes.length > 0, deleted: 0, answerChars };
     }
     const cited = extractCitations(reply.text).length > 0;
     const replaces =
