@@ -159,8 +159,8 @@ function AppContent() {
   useEffect(
     () =>
       subscribeStoreUnreadable((store) =>
-        // Unfinished words, begun again in a new file.
-        !(store.damaged && store.file === DRAFTS_FILE) && showToast(
+        // Begun again in a new file: unfinished words, and what reading makes again, of which the reader has nothing to do (60.0).
+        !(store.damaged && [DRAFTS_FILE, "index-cache.json", "section-maps.json"].includes(store.file)) && showToast(
           // The settings are begun again by the next change (v47 review).
           store.damaged && (store.file === PREFERENCES_FILE || store.file === MODELS_FILE) ? t("toast.preferencesUnreadable") : t("toast.storeUnreadable", { file: store.file }),
           "error",
