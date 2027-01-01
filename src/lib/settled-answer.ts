@@ -10,7 +10,7 @@ import { thinkingApart } from "./stray-thinking";
  */
 export function settledAnswer(
   m: PageWiseUIMessage,
-  { whole, broke, moves }: { /** It reached its own end. */ whole: boolean; /** It failed or timed out with words written. */ broke: boolean; moves: CitationMove[] },
+  { whole, broke, stopped = false, moves }: { /** It reached its own end. */ whole: boolean; /** It failed or timed out with words written. */ broke: boolean; /** The reader stopped it, with words written (60.0). */ stopped?: boolean; moves: CitationMove[] },
 ): PageWiseUIMessage {
   const existing = getPageWiseMetadata(m) ?? {};
   const hasCitationCheck = m.parts.some(
@@ -29,11 +29,11 @@ export function settledAnswer(
     (p) => p.type === "steering-message" && isCitationCheckMessage(p.id ?? ""),
   );
   const rewritten = touched || parts !== fixed.parts;
-  if (!rewritten && !hasCitationCheck && !broke && existing.finishedAt != null) return m;
+  if (!rewritten && !hasCitationCheck && !broke && !stopped && existing.finishedAt != null) return m;
   const metadata = {
     ...existing,
     ...(existing.finishedAt == null ? { finishedAt: Date.now() } : {}),
-    ...(broke && !hasCitationCheck ? { finishReason: "error" } : {}),
+    ...(broke && !hasCitationCheck ? { finishReason: "error" } : stopped ? { finishReason: "stopped" } : {}),
     ...(hasCitationCheck || touched
       ? {
           citationFixesApplied: fixed.corrected,

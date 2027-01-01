@@ -594,7 +594,7 @@ function RecordMatrixTable({
           </tr>
         </thead>
         <tbody>
-          {rows.map((finding) => (
+          {rows.map((finding, i) => (
             <RecordMatrixRow
               key={finding.id}
               path={path}
@@ -603,6 +603,7 @@ function RecordMatrixTable({
               stamp={stamp}
               totalPages={totalPages}
               hasStructured={hasStructured}
+              groupAbove={rows[i - 1]?.group}
               onJumpToPage={onJumpToPage}
               onRevealFinding={onRevealFinding}
             />
@@ -620,11 +621,14 @@ function RecordMatrixRow({
   stamp,
   totalPages,
   hasStructured,
+  groupAbove,
   onJumpToPage,
   onRevealFinding,
 }: {
   path: string;
   finding: Finding;
+  /** The row above's: a group is named once, at its first row (60.0). */
+  groupAbove?: string;
   all: readonly Finding[];
   stamp: string;
   totalPages: number;
@@ -652,12 +656,10 @@ function RecordMatrixRow({
     >
       {hasStructured && (
         <td className="record-matrix-key">
-          {finding.group && <span>{finding.group}</span>}
+          {finding.group && finding.group !== groupAbove && <span className="record-matrix-group">{finding.group}</span>}
           <span className="record-matrix-field">{finding.key || t("record.noKey")}</span>
           {finding.verdict && (
-            <span className={`chip tone-${VERDICT_TONE[finding.verdict] ?? "none"}`}>
-              {t(`record.verdict.${finding.verdict}`)}
-            </span>
+            <span className={`record-matrix-verdict tone-${VERDICT_TONE[finding.verdict] ?? "none"}`}>{t(`record.verdict.${finding.verdict}`)}</span>
           )}
         </td>
       )}
@@ -669,7 +671,7 @@ function RecordMatrixRow({
         {/* raw-button: compact page jump button inside the extraction matrix */}
         <button
           type="button"
-          className={`chip tone-${level}`}
+          className={`text-action tone-${level}`}
           title={t(longKey(trust), { page })}
           onClick={() =>
             onRevealFinding ? onRevealFinding(finding.id, page) : onJumpToPage(page)

@@ -5,6 +5,7 @@ import type { PageWiseMessageMetadata } from "../lib/message-metadata";
 /** The ends that are not one: an answer cut off mid-sentence looked finished (58.0). A stop by the reader has no reason here. */
 const CUT: Partial<Record<string, string>> = {
   length: "agent.truncated",
+  stopped: "agent.stopped",
   interrupted: "agent.cutOff",
   error: "agent.cutOff",
   "content-filter": "agent.filtered",

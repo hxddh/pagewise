@@ -261,7 +261,8 @@ export function useDocAgent(chatId: string | null = null) {
       const finished = !isAbort && !timedOut;
       const whole = finished && !isError && reachedItsEnd(message);
       // A run that failed part-way sends no reason: the half answer would read as a whole one later (58.0).
-      const broke = (isError || timedOut) && message.parts.some((p) => p.type === "text" && p.text.trim());
+      const wrote = message.parts.some((p) => p.type === "text" && p.text.trim());
+      const broke = (isError || timedOut) && wrote;
       // Page numbers put right first (48.0): the corrections name the citations as they read then.
       const moves = takeCitationMoves();
       let kept = message;
@@ -270,7 +271,7 @@ export function useDocAgent(chatId: string | null = null) {
           .filter((m) => finished || !(m.id === message.id && m.parts.length === 0))
           .map((m) => {
             if (m.id !== message.id) return m;
-            return settledAnswer(m, { whole, broke, moves });
+            return settledAnswer(m, { whole, broke, stopped: isAbort && !timedOut && wrote, moves });
           });
         kept = settled.find((m) => m.id === message.id) ?? kept;
         return settled;

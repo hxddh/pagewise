@@ -45,7 +45,8 @@
   border-color: var(--text);
 }
 
-.pdf-annotation.pdf-annotation-selected {
+.pdf-annotation.pdf-annotation-selected,
+.pdf-mark-text.pdf-mark-selected {
   outline: 2px solid var(--accent);
   outline-offset: 1px;
 }

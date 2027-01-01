@@ -27,6 +27,8 @@ import { citationLabel } from "../../lib/remark-citations";
 import { TRUST_TEXT, longText, stateKey, type TrustReason } from "../../lib/trust-text";
 import { pdfRectToBox, topLeftRectToBox, type HighlightBox } from "./search-highlight";
 import { AnchoredMenu } from "../../components/AnchoredMenu";
+import { Copy, Trash2 } from "lucide-react";
+import { Button } from "../../components/ui/Button";
 import { ListRow } from "../../components/ui/ListRow";
 import { TextArea } from "../../components/ui/Field";
 
@@ -179,6 +181,8 @@ function MarkNotePopoverBody({
   const { t } = useI18n();
   const toast = useOptionalToast();
   const [note, setNote] = useState(mark.note);
+  /** The note's box is open: there is a note, or the reader wants one. */
+  const [writing, setWriting] = useState(Boolean(mark.note));
   const textareaRef = useRef<HTMLTextAreaElement>(null);
   // What the note says now, for the save on close. Copied after commit, not
   // during render (42.x: the compiler refuses a render-time ref write).
@@ -189,10 +193,11 @@ function MarkNotePopoverBody({
 
   // As tall as what is written in it, to the stylesheet's limit (59.0): five lines of a note showed three.
   useLayoutEffect(() => {
-    const el = textareaRef.current!;
+    const el = textareaRef.current;
+    if (!el) return;
     el.style.height = "auto";
     el.style.height = `${el.scrollHeight + el.offsetHeight - el.clientHeight}px`;
-  }, [note]);
+  }, [note, writing]);
 
   /** The note as the store has it, as far as this card knows. */
   const kept = useRef(mark.note);
@@ -231,39 +236,22 @@ function MarkNotePopoverBody({
     };
   }, [save, path]);
 
-  useEffect(() => {
-    requestAnimationFrame(() => textareaRef.current?.focus());
-  }, [mark.id]);
+  const remove = () => {
+    save();
+    removeMark(path, mark.id);
+    toast?.showToast(t("toast.markDeleted"), "default", {
+      label: t("nativeMenu.undo"),
+      onClick: () => {
+        restoreMark(path, { ...mark, note: kept.current });
+      },
+    });
+    onClose();
+  };
 
   return (
     <>
-      <div className="cite-popover-body">
-        <p className="cite-popover-page">{t("marks.onPage", { page: mark.page })}</p>
-        {mark.text && (
-          <blockquote className="cite-popover-quote">{mark.text}</blockquote>
-        )}
-        {currentStamp && mark.stamp && mark.stamp !== currentStamp && (
-          <p className="mark-stale-note">{t("marks.staleMark")}</p>
-        )}
-        <div className="gutter-mark-colors" role="radiogroup" aria-label={t("marks.colorLabel")}>
-          {COLOR_OPTIONS.map((color) => {
-            const active = (mark.color ?? "yellow") === color;
-            const label = t(`marks.color.${color}`);
-            return (
-              // raw-button: a compact 16px circular swatch inside the mark note popover
-              <button
-                key={color}
-                type="button"
-                role="radio"
-                aria-checked={active}
-                aria-label={label}
-                title={label}
-                className={`gutter-color-dot gutter-color-${color}${active ? " active" : ""}`}
-                onClick={() => setMarkColor?.(path, mark.id, color)}
-              />
-            );
-          })}
-        </div>
+      {currentStamp && mark.stamp && mark.stamp !== currentStamp && <p className="mark-stale-note">{t("marks.staleMark")}</p>}
+      {writing && (
         <TextArea
           ref={textareaRef}
           className="gutter-mark-input"
@@ -296,33 +284,59 @@ function MarkNotePopoverBody({
             }
           }}
         />
-      </div>
-      <div className="cite-popover-actions">
+      )}
+      <div className="mark-bar">
+        <div className="gutter-mark-colors" role="radiogroup" aria-label={t("marks.colorLabel")}>
+          {COLOR_OPTIONS.map((color) => {
+            const active = (mark.color ?? "yellow") === color;
+            const label = t(`marks.color.${color}`);
+            return (
+              // raw-button: a compact 16px circular swatch inside the mark note popover
+              <button
+                key={color}
+                type="button"
+                role="radio"
+                aria-checked={active}
+                aria-label={label}
+                title={label}
+                className={`gutter-color-dot gutter-color-${color}${active ? " active" : ""}`}
+                onClick={() => setMarkColor?.(path, mark.id, color)}
+              />
+            );
+          })}
+        </div>
+        <Button
+          variant="ghost"
+          size="md"
+          aria-pressed={writing}
+          onClick={() => {
+            setWriting(true);
+            requestAnimationFrame(() => textareaRef.current?.focus());
+          }}
+        >
+          {t("marks.note")}
+        </Button>
         {onFollowUp && (
-          <ListRow
-            label={t("gutter.followUp")}
+          <Button
+            variant="ghost"
+            size="md"
             onClick={() => {
               save();
               onClose();
               onFollowUp(t("gutter.followUpMark", { page: mark.page, text: seedExcerpt(mark.text || mark.note) }));
             }}
-          />
+          >
+            {t("agent.ask")}
+          </Button>
         )}
-        <ListRow
-          className="danger"
-          label={t("marks.delete")}
-          onClick={() => {
-            save();
-            removeMark(path, mark.id);
-            toast?.showToast(t("toast.markDeleted"), "default", {
-              label: t("nativeMenu.undo"),
-              onClick: () => {
-                restoreMark(path, { ...mark, note: kept.current });
-              },
-            });
-            onClose();
-          }}
-        />
+        {mark.text && (
+          <Button variant="ghost" size="md" icon title={t("agent.copy")} aria-label={t("agent.copy")} onClick={() => void navigator.clipboard.writeText(mark.text).catch(() => toast?.showToast(t("toast.copyFailed"), "error"))}>
+            <Copy size={15} aria-hidden />
+          </Button>
+        )}
+        <Button variant="ghost" size="md" icon title={t("marks.delete")} aria-label={t("marks.delete")} onClick={remove}>
+          <Trash2 size={15} aria-hidden />
+        </Button>
       </div>
     </>
   );
@@ -531,10 +545,11 @@ export const PageGutter = memo(function PageGutter({
       open={true}
       onClose={() => onCloseMark?.()}
       anchorRef={activeAnchorRef}
-      className="anchored-popover cite-popover"
+      className="anchored-popover mark-card"
       align="end"
       role="dialog"
       keepClear={markedWords}
+      over
     >
       <MarkNotePopoverBody
         // A card for each mark: what is typed for one is never another's.
