@@ -59,7 +59,7 @@ export interface CitationProblem {
 /**
  * Answers that explicitly state the document does not contain the answer: no
  * citation expected. The FALLBACK since v44 — the model marks such a sentence
- * with `〔—〕` itself (`NOT_IN_DOCUMENT_MARK`), in any language; this English
+ * with `〔—〕` itself, in any language; this English
  * and Chinese pattern only catches a model that did not.
  */
 const REFUSAL_ANSWER_RE = new RegExp(

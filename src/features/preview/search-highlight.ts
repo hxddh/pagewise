@@ -23,34 +23,6 @@ const MAX_BOXES = 60;
 const MAX_OCCURRENCES = MAX_SEARCH_HITS;
 
 /**
- * Which text runs on this page contain the query.
- *
- * Matching is per run, and runs are lines: a phrase broken across two lines
- * matches neither. That is a real limit of what the extractor reports, and it
- * degrades to "no highlight" rather than to a wrong one.
- */
-export function matchingItems(items: TextItemRect[], query: string): TextItemRect[] {
-  const needle = query.trim().normalize("NFKC").toLowerCase();
-  if (!needle) return [];
-  const out: TextItemRect[] = [];
-  for (const item of items) {
-    if (item.text.normalize("NFKC").toLowerCase().includes(needle)) {
-      out.push(item);
-      if (out.length >= MAX_BOXES) break;
-    }
-  }
-  if (out.length === 0) {
-    const located = locateQuote(items, query);
-    if (located.status === "located" && located.items.length >= 2) {
-      const firstY = located.items[0]!.rect.y;
-      const spansLines = located.items.some((it) => Math.abs(it.rect.y - firstY) > 2);
-      if (spansLines) return located.items.slice(0, MAX_BOXES);
-    }
-  }
-  return out;
-}
-
-/**
  * Place a rectangle reported in PDF points onto the rendered page.
  *
  * The page may carry an intrinsic rotation, so both corners go through the
@@ -288,13 +260,4 @@ export function highlightOccurrences(
     }
   }
   return out;
-}
-
-/** Boxes for every occurrence on this page that matches `query`. */
-export function highlightBoxes(
-  items: TextItemRect[],
-  query: string,
-  geometry: PageGeometry,
-): HighlightBox[] {
-  return highlightOccurrences(items, query, geometry).map((o) => o.box);
 }

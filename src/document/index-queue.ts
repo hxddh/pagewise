@@ -30,12 +30,10 @@ import { readViewerPage, viewerTextReading } from "../lib/viewer-text";
  *
  * `run` — a page the assistant read while answering: the message pays, and the
  * per-question tracker resets with the next question.
- * `document` — the on-view prefetch: there is no message, so the document keeps
- * the total (18.0; before this the tokens went nowhere).
- * `none` — the background sweep: nobody asked for it, and it is already visible
- * as the document's call count.
+ * `none` — the background sweep and the on-view prefetch: no message is being
+ * written, and both are visible as the document's call count.
  */
-type VisionUsage = "run" | "document" | "none";
+type VisionUsage = "run" | "none";
 
 const VISION_TIMEOUT_MS = 60_000;
 /**
@@ -562,7 +560,6 @@ async function indexPage(
       role,
       signal: visionFetchSignal(signal),
       attributeUsage: usage === "run",
-      ...(usage === "document" ? { attributeToDocument: path } : {}),
     });
 
     if (signal.aborted || !current()) {
@@ -729,9 +726,7 @@ export async function ensurePageIndexed(
  * not a request to pay for a better transcription of it.
  */
 export function indexPageInBackground(path: string, page: number): void {
-  // "document", not "none": this call happens because the reader scrolled onto
-  // the page, and no message is being written to charge it to (18.0).
-  void ensurePageIndexed(path, page, undefined, "document", {
+  void ensurePageIndexed(path, page, undefined, "none", {
     takeVision: () => true,
     onlyIfUnread: true,
   });

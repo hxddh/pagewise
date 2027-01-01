@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { finalToolOutput } from "./final-output";
+import { finalToolOutput } from "./final-output-testkit";
 
 // The vision model is the one billed call; what is sent to it is the module's own logic.
 vi.mock("../read-figure", async (importOriginal) => {

@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { asSchema } from "ai";
-import { finalToolOutput } from "./final-output";
+import { finalToolOutput } from "./final-output-testkit";
 
 /**
  * 42.x tool changes: plain-text model output for read/search, the hidden-text

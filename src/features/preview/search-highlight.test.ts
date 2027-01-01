@@ -1,8 +1,6 @@
 import { describe, expect, it } from "vitest";
 import {
-  highlightBoxes,
   highlightOccurrences,
-  matchingItems,
   pdfRectToBox,
   topLeftRectToBox,
 } from "./search-highlight";
@@ -36,30 +34,18 @@ const items: TextItemRect[] = [
   { text: "Revenue rose", rect: { x: 42, y: 600, width: 90, height: 12 } },
 ];
 
-describe("matchingItems", () => {
-  it("finds the run a phrase sits in", () => {
-    expect(matchingItems(items, "1,284").map((i) => i.text)).toEqual(["1,284"]);
-  });
+/** The boxes alone, without which occurrence each is. */
+const highlightBoxes = (...args: Parameters<typeof highlightOccurrences>) => highlightOccurrences(...args).map((o) => o.box);
 
+describe("what a query lights up", () => {
   it("ignores case and surrounding whitespace in the query", () => {
-    expect(matchingItems(items, "  REVENUE  ").map((i) => i.text)).toEqual([
-      "Revenue rose",
-    ]);
+    expect(highlightBoxes(items, "  REVENUE  ", upright)).toEqual(highlightBoxes(items, "Revenue", upright));
+    expect(highlightBoxes(items, "  REVENUE  ", upright)).toHaveLength(1);
   });
 
-  it("returns nothing for an empty query rather than every run", () => {
-    expect(matchingItems(items, "")).toEqual([]);
-    expect(matchingItems(items, "   ")).toEqual([]);
-  });
-
-  it("returns nothing when the phrase is split across runs", () => {
-    // "收入 1,284" spans two runs; no highlight beats a wrong one.
-    expect(matchingItems(items, "营业收入 1,284")).toEqual([]);
-  });
-
-  it("caps how many boxes one query can produce", () => {
-    const many: TextItemRect[] = Array.from({ length: 200 }, () => items[0]!);
-    expect(matchingItems(many, "营业").length).toBeLessThanOrEqual(60);
+  it("is nothing for an empty query rather than every run", () => {
+    expect(highlightBoxes(items, "", upright)).toEqual([]);
+    expect(highlightBoxes(items, "   ", upright)).toEqual([]);
   });
 });
 

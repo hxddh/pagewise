@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { finalToolOutput } from "./final-output";
+import { finalToolOutput } from "./final-output-testkit";
 
 // The extraction a fast-shell open starts in the background, resolved by the test.
 const pending = vi.hoisted(() => ({ extraction: null as Promise<void> | null }));

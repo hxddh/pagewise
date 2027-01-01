@@ -1,6 +1,5 @@
 import { describe, expect, it } from "vitest";
 import {
-  NOT_IN_DOCUMENT_MARK,
   citationsToText,
   extractCitations,
   extractMalformedCitations,
@@ -18,7 +17,7 @@ import { SYSTEM_INSTRUCTIONS } from "./agent";
  */
 describe("〔—〕: not in the document", () => {
   it("is what the system prompt asks for", () => {
-    expect(SYSTEM_INSTRUCTIONS).toContain(NOT_IN_DOCUMENT_MARK);
+    expect(SYSTEM_INSTRUCTIONS).toContain("〔—〕");
   });
 
   it("is a marker, not a citation and not a malformed one", () => {

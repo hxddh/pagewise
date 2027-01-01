@@ -77,8 +77,3 @@ export function assistantBlock(config: ModelConfig = getModelConfig()): Assistan
   if (!role.capabilities.tools) return "no-tools";
   return null;
 }
-
-/** A short label for a resolved role: "model · connection". */
-export function roleLabel(role: Pick<ResolvedRole, "connection" | "model">): string {
-  return `${role.model} · ${role.connection.label}`;
-}

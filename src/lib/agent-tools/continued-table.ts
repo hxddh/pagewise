@@ -156,8 +156,3 @@ export function continuedTableHeaderAcross(
   }
   return null;
 }
-
-/** The header to give a page whose opening rows continue the previous page's table, or null. */
-export function continuedTableHeader(previousPageText: string, pageText: string): string | null {
-  return continuedTableHeaderAcross(pageText, (back) => (back === 1 ? previousPageText : undefined))?.header ?? null;
-}

@@ -57,11 +57,8 @@ export const CITATION_CLOSE = "〕";
  * any other language paid for a citation-repair round on a correct "not in the
  * document". The same brackets as a citation, so the stream and the renderer
  * already treat it as a marker; a hyphen or en dash in place of the em dash is
- * read the same.
+ * read the same. A fresh matcher each time: see `citationRe`.
  */
-export const NOT_IN_DOCUMENT_MARK = "〔—〕";
-
-/** A fresh matcher for every not-in-the-document marker. A factory: see `citationRe`. */
 export function notInDocumentRe(): RegExp {
   return /〔\s*[—–-]\s*〕/g;
 }

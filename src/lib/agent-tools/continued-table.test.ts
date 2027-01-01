@@ -1,5 +1,8 @@
 import { describe, expect, it } from "vitest";
-import { continuedTableHeader, continuedTableHeaderAcross, headerlessOpeningColumns, trailingTableHeader } from "./continued-table";
+import { continuedTableHeaderAcross, headerlessOpeningColumns, trailingTableHeader } from "./continued-table";
+
+const continuedTableHeader = (previous: string, page: string) =>
+  continuedTableHeaderAcross(page, (back) => (back === 1 ? previous : undefined))?.header ?? null;
 
 const PAGE_11 = `Segment results
 | Region | 2023 | 2024 |

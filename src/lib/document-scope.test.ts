@@ -27,8 +27,6 @@ import { __resetFindingStoreForTests, addFinding, getFindings } from "./finding-
 import { getPageIndexState } from "./index-events";
 import { __indexIdentitySizeForTests, __resetIndexStoreForTests, loadIndexedPages } from "./index-store";
 import {
-  addDocumentVisionUsage,
-  getDocumentVisionUsage,
   getVisionCallCount,
   recordVisionCall,
 } from "./usage-tracker";
@@ -108,17 +106,14 @@ describe("document scope", () => {
     // memory of the open file, written beside its pages on the next flush.
     createDocumentScope(A);
     recordVisionCall(A);
-    addDocumentVisionUsage(A, { inputTokens: 1_200, outputTokens: 40 });
     await loadIndexedPages(A, "stamp-1", "fp-a");
 
     expect(getVisionCallCount(A)).toBe(1);
-    expect(getDocumentVisionUsage(A).calls).toBe(1);
     expect(__indexIdentitySizeForTests()).toBe(1);
 
     createDocumentScope(B);
 
     expect(getVisionCallCount(A)).toBe(0);
-    expect(getDocumentVisionUsage(A)).toEqual({ inputTokens: 0, outputTokens: 0, calls: 0 });
     expect(__indexIdentitySizeForTests()).toBe(0);
   });
 

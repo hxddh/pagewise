@@ -214,9 +214,8 @@ describe("scheduleIndex", () => {
       expect(text).toBe("x".repeat(50));
     }
     // An unprompted sweep is nobody's question and nobody's page view: the
-    // calls are counted, the tokens are not booked to a message or a document.
+    // calls are counted, the tokens are not booked to a message.
     expect(h.visionOpts[0]).toMatchObject({ attributeUsage: false });
-    expect(h.visionOpts[0]!.attributeToDocument).toBeUndefined();
   });
 });
 
@@ -616,9 +615,8 @@ describe("local OCR first (14.0)", () => {
     indexPageInBackground(path, 2);
     await vi.waitFor(() => expect(statusesFor(path, 2)).toContain("done"));
     expect(h.visionCalls).toHaveLength(1);
-    // And it is booked to the document, not dropped: no message is being
-    // written, but the reader is looking at the page that was billed (18.0).
-    expect(h.visionOpts[0]).toMatchObject({ attributeUsage: false, attributeToDocument: path });
+    // No message is being written: it is on none's bill.
+    expect(h.visionOpts[0]).toMatchObject({ attributeUsage: false });
   });
 
   it("lets an explicit read replace poorly read text with vision", async () => {
