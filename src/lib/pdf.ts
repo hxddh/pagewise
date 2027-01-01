@@ -1251,6 +1251,7 @@ async function paintPage(
     }
     activePaints.delete(paintHandle);
     paintsFinished += 1;
+    countEvent("rasterDone");
     if (activeRenderTasks.get(canvas) === task) {
       activeRenderTasks.delete(canvas);
     }

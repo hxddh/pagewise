@@ -62,7 +62,7 @@ See [docs/SECURITY.md](docs/SECURITY.md) for credential storage details.
 | `npm run tauri build` | Build platform installers |
 | `npm test` | Unit, CSS hygiene, i18n, capability, and carrier tests |
 | `npm run eval` | Offline evaluation suite: search, quote location, number verification, PDF annotations, and OCR (see [eval/README.md](eval/README.md)) |
-| `npm run perf` | Performance budgets for boot, open, scrolling, thumbnails, search, a streamed answer, a long chat and a scanned document (`scripts/perf-probe.mjs`) |
+| `npm run perf` | Performance budgets for boot, open, scrolling, thumbnails, search, a streamed answer, a long chat, the Record, 20 documents in turn and a scanned document (`scripts/perf-probe.mjs`) |
 | `npm run ui:inventory` | Verify UI budgets, contrast, layout non-clipping, and sentence tallies against a running dev server |
 | `npm run check:secrets` | Pre-release secret scan |
 | `npm run version:sync` | Sync `VERSION` → `package.json`, Cargo, and fallback constants |
