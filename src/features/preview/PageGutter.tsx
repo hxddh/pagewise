@@ -164,6 +164,8 @@ function selectedMarkAsOf(
 
 /** Typing has stopped: its words are saved. */
 const NOTE_SAVE_MS = 1_000;
+/** A note this near its limit had the end of a paste left out, or will: a browser does not cut an emoji in two. */
+const NOTE_FULL = MAX_NOTE_TEXT - 16;
 /** And at the latest this long after the first of them: who types without a pause is saved too (58.0). */
 const NOTE_SAVE_AT_LATEST_MS = 3_000;
 
@@ -267,6 +269,7 @@ function MarkNotePopoverBody({
     <div onKeyDown={onKeyDown}>
       {currentStamp && mark.stamp && mark.stamp !== currentStamp && <p className="mark-stale-note">{t("marks.staleMark")}</p>}
       {writing && (
+        <>
         <TextArea
           ref={textareaRef}
           className="gutter-mark-input"
@@ -299,6 +302,8 @@ function MarkNotePopoverBody({
             }
           }}
         />
+          {note.length > NOTE_FULL && <p className="mark-stale-note" role="status">{t("marks.noteFull", { n: MAX_NOTE_TEXT })}</p>}
+        </>
       )}
       <div className="mark-bar">
         <div className="gutter-mark-colors" role="radiogroup" aria-label={t("marks.colorLabel")}>

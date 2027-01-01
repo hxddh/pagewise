@@ -136,6 +136,7 @@
     "markWithNote": "Kept, with a note: {{note}}",
     "note": "Note",
     "notePlaceholder": "Add a note…",
+    "noteFull": "A note holds {{n}} characters; anything past that is left out.",
     "onPage": "Page {{page}}",
     "delete": "Remove from the record",
     "noText": "(no text)",

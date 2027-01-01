@@ -36,8 +36,8 @@ const MIGRATIONS: readonly Migration[] = [
 export const MAX_MARKS_PER_DOC = 2_000;
 /** Longest snapshot stored. A mark finds its words again by it, so a whole paragraph has to fit (it was 500 until 55.0). */
 export const MAX_MARK_TEXT = 2_000;
-/** Longest note stored. */
-export const MAX_NOTE_TEXT = 2_000;
+/** Longest note stored: what an exported PDF carries (2,000 until 60.0, and the rest of a longer paste was gone without a word). */
+export const MAX_NOTE_TEXT = 8_000;
 /** Coalesce a burst of edits into one write. */
 const FLUSH_DELAY_MS = 400;
 

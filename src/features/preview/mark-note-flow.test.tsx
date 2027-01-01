@@ -16,7 +16,7 @@ const store = vi.hoisted(() => ({
   removeMark: vi.fn(),
 }));
 vi.mock("../../lib/mark-store", () => ({
-  MAX_NOTE_TEXT: 2000,
+  MAX_NOTE_TEXT: 8000,
   getMarks: () => store.marks,
   setMarkNote: store.setMarkNote,
   noteEditDone: () => {},
@@ -81,6 +81,17 @@ describe("a selected mark's note (v32; opened on select since v34)", () => {
     fireEvent.change(input, { target: { value: "check against table 3" } });
     fireEvent.blur(input);
     expect(store.setMarkNote).toHaveBeenLastCalledWith("/doc.pdf", "m1", "check against table 3");
+  });
+
+  it("says so in place when a paste does not fit, and only then (60.0)", () => {
+    openFreshMark();
+    const input = document.querySelector<HTMLTextAreaElement>(".gutter-mark-input")!;
+    expect(input.maxLength).toBe(8_000);
+    fireEvent.change(input, { target: { value: "y".repeat(7_000) } });
+    expect(document.querySelector("[role=status]")).toBeNull();
+    // What the browser leaves of a longer one.
+    fireEvent.change(input, { target: { value: "y".repeat(8_000) } });
+    expect(document.querySelector("[role=status]")?.textContent).toBe("marks.noteFull");
   });
 
   it("Escape leaves a plain mark: the card closes, nothing is deleted", () => {

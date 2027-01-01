@@ -136,6 +136,7 @@
     "markWithNote": "已留存（带批注）：{{note}}",
     "note": "批注",
     "notePlaceholder": "写点什么…",
+    "noteFull": "一条批注最多 {{n}} 个字符，超出的部分放不进去。",
     "onPage": "第 {{page}} 页",
     "delete": "从记录中移除",
     "noText": "（无文字）",
