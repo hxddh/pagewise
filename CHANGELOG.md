@@ -17,6 +17,7 @@ The v60 round: the assistant stops getting in the way of its own answers, a mark
 
 ### Marks
 - **Click a mark and its actions are in one row over it:** four colours, Note, Ask, Copy, Delete. Delete removes it, with an Undo; N opens its note; a right click has the same; the row can be walked with the keyboard.
+- **A mark, a selection, a search hit and a citation begin and end on their letters.** On a justified line they lay up to 9 pixels beside their words, and cut the last letter.
 - A note holds 8,000 characters, up from 2,000, and says so when a longer paste does not fit. The rest used to go without a word.
 
 ### Under the hand
