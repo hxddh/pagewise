@@ -7,7 +7,7 @@ import { docCache } from "../../doc-cache";
 import * as R from "../reading";
 import { waitForDocumentExtraction } from "../../load-document";
 import { getPageGeometry } from "../../pdf";
-import { quotedPart } from "../../quote-rect";
+import { quotedParts } from "../../quote-rect";
 import type { PdfRect, QuoteRect } from "../../types";
 
 /**
@@ -20,8 +20,8 @@ export function pdfRectToViewRect(view: readonly [number, number, number, number
 }
 
 async function toMarkRects(path: string, page: number, rects: readonly QuoteRect[]): Promise<PdfRect[]> {
-  const geometry = await getPageGeometry(path, page);
-  return rects.map((r) => pdfRectToViewRect(geometry.view, quotedPart(r, geometry)));
+  const [geometry, parts] = await Promise.all([getPageGeometry(path, page), quotedParts(path, page, rects)]);
+  return parts.map((r) => pdfRectToViewRect(geometry.view, r));
 }
 
 /**

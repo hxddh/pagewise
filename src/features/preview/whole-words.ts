@@ -1,3 +1,4 @@
+import { lettersBox } from "../../lib/letter-places";
 import type { AskSelection, PageSelectionSlice } from "./useAskSelection";
 
 /** A word written with spaces around it, or a number with its points and commas. Chinese has no word to complete. */
@@ -22,7 +23,7 @@ function letters(node: Node, from: number, to: number): { text: string; box: Box
   const r = document.createRange();
   r.setStart(node, from);
   r.setEnd(node, to);
-  return { text: r.toString(), box: r.getBoundingClientRect() };
+  return { text: r.toString(), box: lettersBox(r) ?? r.getBoundingClientRect() };
 }
 
 /** One line's box with the letters beside it. */

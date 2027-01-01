@@ -1,5 +1,7 @@
 // @vitest-environment jsdom
 import { afterEach, describe, expect, it, vi } from "vitest";
+import { noteSpans } from "../../lib/letter-places";
+import { wordRects } from "./useAskSelection";
 import { clickMarkUnder, edgeSpeed, runAt, watchWordDrags, withColumns } from "./word-drag";
 
 /** Two columns of 12px lines, 20px apart: 0–200 and 240–440. The first is indented, the sixth is short. */
@@ -66,6 +68,20 @@ describe("a drag over the page (52.0)", () => {
     fire(window, "mouseup", 110, 300, { buttons: 0 });
     fire(layer, "mousemove", 60, 55);
     expect(getSelection()!.toString()).toBe("first linesecond");
+  });
+
+  it("ends at the letter under the pointer on a justified line, and is drawn and kept there (60.0)", () => {
+    const { container, layer } = page();
+    const at = [0, 400, 800, 1200, 1600, 2000, 8000, 8500, 9000, 9500, 10000];
+    const item = { str: "first line", dir: "ltr", transform: [10, 0, 0, 10, 50, 340], width: 100, height: 10, fontName: "f", hasEOL: true, at };
+    noteSpans([layer.querySelector("span")!], { items: [item], styles: {}, lang: null }, { width: 400, height: 400, rotation: 0, convertToViewportPoint: (x: number, y: number) => [x, 400 - y] } as never);
+    stop = watchWordDrags(() => container);
+    fire(layer, "mousedown", 50, 55);
+    fire(layer, "mousemove", 70, 55);
+    expect(getSelection()!.toString()).toBe("first");
+    expect(wordRects(getSelection()!.getRangeAt(0), layer).map((r) => [r.left, r.width])).toEqual([[50, 20]]);
+    fire(layer, "mousemove", 139, 55);
+    expect(getSelection()!.toString()).toBe("first li");
   });
 
   it("follows a run set from right to left", () => {

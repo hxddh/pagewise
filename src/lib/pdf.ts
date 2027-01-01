@@ -1,7 +1,9 @@
 import { cappedOutputScale, MAX_AREA_PIXELS, type PageArea } from "./canvas-cap";
 import type { PDFPageProxy, RenderTask } from "pdfjs-dist/legacy/build/pdf.mjs";
+import type { TextContent } from "pdfjs-dist/types/src/display/api";
 import { convertFileSrc, invoke } from "@tauri-apps/api/core";
 import { docCache } from "./doc-cache";
+import { noteSpans } from "./letter-places";
 import { coerceInvokeBytes, invokeBytes, invokeCmd } from "./invoke-cmd";
 import {
   getPdfJs,
@@ -229,7 +231,7 @@ const pageCache = new Map<string, PageRenderSnapshot>();
  * 100KB+ each, so an unbounded cache browsing a large document accumulates
  * tens of MB for pages long scrolled past.
  */
-const textLayerCache = new Map<string, unknown>();
+const textLayerCache = new Map<string, TextContent>();
 const MAX_TEXT_LAYER_CACHE = 40;
 const geometryCache = new Map<string, PageGeometry>();
 const MAX_GEOMETRY_CACHE = 500;
@@ -243,7 +245,7 @@ const MAX_GEOMETRY_CACHE = 500;
  */
 const ANNOTATION_PAGE_LIMIT = 400;
 
-function setTextLayerCache(key: string, value: unknown): void {
+function setTextLayerCache(key: string, value: TextContent): void {
   textLayerCache.delete(key);
   textLayerCache.set(key, value);
   while (textLayerCache.size > MAX_TEXT_LAYER_CACHE) {
@@ -253,7 +255,7 @@ function setTextLayerCache(key: string, value: unknown): void {
   }
 }
 
-function getTextLayerCache(key: string): unknown {
+function getTextLayerCache(key: string): TextContent | undefined {
   const value = textLayerCache.get(key);
   if (value !== undefined) {
     // Refresh insertion order so the Map doubles as a real LRU.
@@ -1766,6 +1768,11 @@ export interface TextLayerHandle {
 
 const NO_TEXT_LAYER: TextLayerHandle = { update() {}, dispose() {} };
 
+/** What pdf.js reads on a page, its letters' places with it: the text layer's own where that is laid out. */
+export async function pageTextContent(path: string, page: number): Promise<TextContent> {
+  return getTextLayerCache(`${path}|${page}`) ?? (await (await getPdfDocument(path)).getPage(page)).getTextContent();
+}
+
 export async function renderTextLayer(
   path: string,
   pageNumber: number,
@@ -1802,7 +1809,7 @@ export async function renderTextLayer(
   const docDom = container.ownerDocument ?? document;
   const staging = docDom.createElement("div");
   const layer = new TextLayer({
-    textContentSource: textContent as Awaited<ReturnType<PDFPageProxy["getTextContent"]>>,
+    textContentSource: textContent,
     container: staging,
     viewport,
   });
@@ -1812,6 +1819,7 @@ export async function renderTextLayer(
     layer.cancel();
     return NO_TEXT_LAYER;
   }
+  noteSpans(layer.textDivs, textContent, viewport);
 
   // Commit: adopt the spans plus the inline sizing/vars pdf.js set on staging.
   // Explicit px size is the fallback for engines without CSS round() —
@@ -1842,7 +1850,7 @@ export async function renderTextLayer(
   );
   // pdf.js measured these words in the page's own language, or in none. Under the app's `lang` the
   // generic fonts are other fonts, and in Chinese every selection ran 20% past its words (53.0).
-  container.lang = (textContent as { lang?: string | null }).lang ?? "";
+  container.lang = textContent.lang ?? "";
   // pdf.js ends each line with a break but the last, so what was copied over a page's end ran two words together (56.0).
   const lineEnd = docDom.createElement("br");
   lineEnd.setAttribute("role", "presentation");

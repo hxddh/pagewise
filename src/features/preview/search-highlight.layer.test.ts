@@ -1,5 +1,6 @@
 // @vitest-environment jsdom
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { noteSpans } from "../../lib/letter-places";
 import type { PageGeometry } from "../../lib/pdf";
 import { highlightOccurrences, joinRuns, layerBoxesForRange, quoteBoxes } from "./search-highlight";
 
@@ -37,6 +38,18 @@ it("a search hit is boxed on the word once the page's words are laid out (54.0)"
   expect(highlightOccurrences(runs, "fee", geometry, layer).map((o) => [o.occurrence, o.box.left])).toEqual([[0, 0.08], [1, 0.18]]);
   // Before that the estimate stands.
   expect(highlightOccurrences(runs, "fee", geometry)).toHaveLength(2);
+});
+
+it("on a justified line the hit and the citation are boxed on their letters, not where the even spread has them (60.0)", () => {
+  const geometry = { viewportWidth: 1000, viewportHeight: 1000, toViewportPoint: (x: number, y: number) => [x, 1000 - y], view: [0, 0, 1000, 1000] } as unknown as PageGeometry;
+  const layer = layerOf(["late fee"]);
+  layer.getBoundingClientRect = () => new DOMRect(0, 0, 1000, 1000);
+  const item = { str: "late fee", dir: "ltr", transform: [12, 0, 0, 12, 0, 988], width: 200, height: 12, fontName: "f", hasEOL: true, at: [0, 500, 1000, 1500, 2000, 8500, 9000, 9500, 10000] };
+  noteSpans([layer.querySelector("span")!], { items: [item], styles: {}, lang: null }, { width: 1000, height: 1000, rotation: 0, convertToViewportPoint: (x: number, y: number) => [x, 1000 - y] } as never);
+  const run = { text: "late fee", rect: { x: 0, y: 988, width: 200, height: 12 } };
+  const [hit] = highlightOccurrences([run], "fee", geometry, layer);
+  const [quote] = quoteBoxes([{ ...run.rect, part: { text: run.text, from: 5, to: 8 } }], geometry, layer);
+  for (const box of [hit!.box, quote!]) expect([box.left, box.width]).toEqual([0.17, 0.03]);
 });
 
 describe("a written reference is boxed by the page's own words (53.0)", () => {

@@ -1,8 +1,9 @@
 import { foldWithMap, MAX_SEARCH_HITS } from "../../lib/document-search";
 import type { PageGeometry } from "../../lib/pdf";
+import { lettersBox } from "../../lib/letter-places";
 import { locateQuote } from "../../lib/quote-locate";
-import { quotedPart, subRectForSlice } from "../../lib/quote-rect";
-import type { QuoteRect, TextItemRect } from "../../lib/types";
+import { lettersOf, measuredPart, quotedPart, squeezed, subRectForSlice, type Letters } from "../../lib/quote-rect";
+import type { PdfRect, QuoteRect, TextItemRect } from "../../lib/types";
 
 /**
  * A highlight box as fractions of the page, measured from its top-left.
@@ -122,39 +123,26 @@ export function boxesForRange(
   });
 }
 
-/** Without its spaces, a ligature as its letters: pdf.js spells one out where the extractor may not. */
-const squeezed = (s: string) => s.normalize("NFKC").replace(/\s+/g, "");
+type PageBox = Pick<DOMRect, "left" | "top" | "width" | "height">;
 
-/** The layer's text, squeezed, and where each character of it is. */
-function layerText(layer: HTMLElement): { text: string; at: Array<[Text, number]> } {
-  let text = "";
-  const at: Array<[Text, number]> = [];
-  const walker = document.createTreeWalker(layer, NodeFilter.SHOW_TEXT);
-  for (let n = walker.nextNode() as Text | null; n; n = walker.nextNode() as Text | null) {
-    for (let i = 0; i < n.data.length; i += 1) {
-      for (const unit of squeezed(n.data[i]!)) {
-        text += unit;
-        at.push([n, i]);
-      }
-    }
-  }
-  return { text, at };
-}
-
-const pageBox = (layer: HTMLElement) => {
+/** The layer's letters, in pixels from the page's top left. Null while the page is not laid out. */
+function layerLetters(layer: HTMLElement): { page: PageBox; letters: Letters } | null {
   const page = layer.closest(".pdf-page-slot")?.getBoundingClientRect();
-  return page && page.width > 0 && page.height > 0 ? page : null;
-};
-
-/** From character `[node, first]` to character `[end, last]`, as fractions of the page. */
-function boxOf([node, first]: [Text, number], [end, last]: [Text, number], page: DOMRect): HighlightBox | null {
-  const range = document.createRange();
-  range.setStart(node, first);
-  range.setEnd(end, last + 1);
-  const r = range.getBoundingClientRect();
-  if (r.width <= 0 || r.height <= 0) return null;
-  return { left: (r.left - page.left) / page.width, top: (r.top - page.top) / page.height, width: r.width / page.width, height: r.height / page.height };
+  if (!page || !(page.width > 0 && page.height > 0)) return null;
+  const texts: Array<readonly [Text, string]> = [];
+  const walker = document.createTreeWalker(layer, NodeFilter.SHOW_TEXT);
+  for (let n = walker.nextNode() as Text | null; n; n = walker.nextNode() as Text | null) texts.push([n, n.data]);
+  const letters = lettersOf(texts, (node, first, end) => {
+    const range = document.createRange();
+    range.setStart(node, first);
+    range.setEnd(node, end);
+    const r = lettersBox(range) ?? range.getBoundingClientRect();
+    return { x: r.left - page.left, y: r.top - page.top, width: r.width, height: r.height };
+  });
+  return { page, letters };
 }
+
+const ofPage = (r: PdfRect, page: PageBox): HighlightBox => ({ left: r.x / page.width, top: r.y / page.height, width: r.width / page.width, height: r.height / page.height });
 
 /**
  * Where the page's own words are, for `[from, to)` of the joined text (53.0): the text layer is laid out by the
@@ -163,57 +151,37 @@ function boxOf([node, first]: [Text, number], [end, last]: [Text, number], page:
  */
 export function layerBoxesForRange(layer: HTMLElement, joined: string, from: number, to: number): HighlightBox[] | null {
   const needle = squeezed(joined.slice(from, to));
-  const page = pageBox(layer);
-  if (!needle || !page) return null;
-  const { text, at } = layerText(layer);
+  const laid = needle ? layerLetters(layer) : null;
+  if (!laid) return null;
+  const { page, letters } = laid;
   const nth = squeezed(joined.slice(0, from)).split(needle).length;
-  const [inRuns, inLayer] = [squeezed(joined).split(needle), text.split(needle)];
+  const [inRuns, inLayer] = [squeezed(joined).split(needle), letters.text.split(needle)];
   if (inRuns.length !== inLayer.length) return null;
   const start = inLayer.slice(0, nth).join(needle).length;
   // One box a line: pdf.js may set a line as several spans.
   const boxes: HighlightBox[] = [];
-  for (let i = start; i < start + needle.length; ) {
-    const first = at[i]!;
-    let last = first;
-    for (; i < start + needle.length && at[i]![0] === first[0]; i += 1) last = at[i]!;
-    const box = boxOf(first, last, page);
-    if (!box) return null;
+  for (const piece of letters.boxes(start, start + needle.length - 1) ?? []) {
+    const box = ofPage(piece, page);
     const prev = boxes[boxes.length - 1];
     if (prev && box.left >= prev.left && Math.abs(box.top - prev.top) < box.height / 2) prev.width = box.left + box.width - prev.left;
     else boxes.push(box);
   }
-  return boxes;
+  return boxes.length > 0 ? boxes : null;
 }
-
-const middle = (from: number, size: number) => from + size / 2;
 
 /**
  * A located quote's boxes (55.0): the words it takes of a run, not the run. Measured on the page's text layer where
- * that has them, and estimated from the run where it does not. Looked for by place and not by count: of the same
- * words elsewhere on the page, the nearest to the estimate are the ones meant.
+ * that has them, and estimated from the run where it does not.
  */
 export function quoteBoxes(rects: readonly QuoteRect[], geometry: PageGeometry, layer?: HTMLElement | null): HighlightBox[] {
-  const page = layer && rects.some((r) => r.part) ? pageBox(layer) : null;
-  const words = page ? layerText(layer!) : null;
+  const laid = layer && rects.some((r) => r.part) ? layerLetters(layer) : null;
   return rects.map((rect) => {
     const near = pdfRectToBox(quotedPart(rect, geometry), geometry);
-    const needle = rect.part && squeezed(rect.part.text.slice(rect.part.from, rect.part.to));
-    if (!needle || !words || !page) return near;
-    const run = pdfRectToBox(rect, geometry);
-    const across = run.width * page.width >= run.height * page.height;
-    let [best, least] = [null as HighlightBox | null, Infinity];
-    for (let i = words.text.indexOf(needle); i >= 0; i = words.text.indexOf(needle, i + 1)) {
-      const box = boxOf(words.at[i]!, words.at[i + needle.length - 1]!, page);
-      if (!box) continue;
-      const [dx, dy] = [Math.abs(middle(box.left, box.width) - middle(near.left, near.width)), Math.abs(middle(box.top, box.height) - middle(near.top, near.height))];
-      // On this line, and along it no further out than an estimate can be.
-      const [off, along] = across ? [dy / run.height, (dx * page.width) / (run.height * page.height)] : [dx / run.width, (dy * page.height) / (run.width * page.width)];
-      if (off > 0.6 || along > 4 || along >= least) continue;
-      [best, least] = [box, along];
-    }
-    if (!best) return near;
-    // As tall as the lines beside it, which are the runs' own boxes.
-    return across ? { ...run, left: best.left, width: best.width } : { ...run, top: best.top, height: best.height };
+    if (!laid || !rect.part) return near;
+    const { page, letters } = laid;
+    const px = (b: HighlightBox) => ({ x: b.left * page.width, y: b.top * page.height, width: b.width * page.width, height: b.height * page.height });
+    const words = measuredPart({ ...px(pdfRectToBox(rect, geometry)), part: rect.part }, px(near), letters);
+    return words ? ofPage(words, page) : near;
   });
 }
 

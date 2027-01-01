@@ -1,4 +1,5 @@
 import { useEffect, useState, type RefObject } from "react";
+import { lettersBox } from "../../lib/letter-places";
 import { joinedLines } from "../../lib/quote-rect";
 import { joinWords } from "../../lib/ocr/ocr-result";
 import { drawSelectionBands } from "./selection-bands";
@@ -57,7 +58,8 @@ function textPieces(range: Range, within?: Element): Array<{ text: string; rects
     r.selectNodeContents(n);
     if (n === range.startContainer) r.setStart(n, range.startOffset);
     if (n === range.endContainer) r.setEnd(n, range.endOffset);
-    out.push({ text: r.toString(), rects: Array.from(r.getClientRects()) });
+    const letters = lettersBox(r);
+    out.push({ text: r.toString(), rects: letters ? [letters] : Array.from(r.getClientRects()) });
   }
   return out;
 }

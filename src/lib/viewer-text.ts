@@ -12,8 +12,9 @@
  * once, for everything else. Where pdf.js has no words either, both stay empty
  * and the page is recognised from its picture, as a scan is.
  */
-import type { TextContent, TextItem } from "pdfjs-dist/types/src/display/api";
+import type { TextContent } from "pdfjs-dist/types/src/display/api";
 import { docCache } from "./doc-cache";
+import { runBox } from "./letter-places";
 import { regionToPdf } from "./ocr/ocr-region";
 import { inReadingOrder, joinWords, type LaidWord } from "./ocr/ocr-result";
 import { MIN_INDEX_CHARS } from "./page-text-merge";
@@ -37,33 +38,6 @@ const MARKS = "，、。：；！？";
 
 const written = (text: string) => text.replace(/[︐-︖]/g, (c) => MARKS[VERTICAL_MARKS.indexOf(c)]!).normalize("NFC");
 
-/** A run's box in the page's own space, and turned so that its line runs to the right and the next is below. */
-function boxes(item: TextItem, vertical: boolean): { rect: PdfRect; upright: PdfRect; turn: number } {
-  const [a, b, c, d, x, y] = item.transform as [number, number, number, number, number, number];
-  const along = Math.hypot(a, b) || 1;
-  const size = Math.hypot(c, d) || along;
-  const [dx, dy] = [a / along, b / along];
-  const [ux, uy] = c || d ? [c / size, d / size] : [-dy, dx];
-  // Its corners: a horizontal run stands on its origin, a vertical one hangs from it, half to each side.
-  const [from, to, low, high] = vertical ? [-size / 2, size / 2, -item.height, 0] : [0, item.width, 0, size];
-  const corners = [
-    [from, low],
-    [to, low],
-    [to, high],
-    [from, high],
-  ].map(([s, t]) => [x + s! * dx + t! * ux, y + s! * dy + t! * uy] as const);
-  const box = (points: ReadonlyArray<readonly [number, number]>): PdfRect => {
-    const [xs, ys] = [points.map((p) => p[0]), points.map((p) => p[1])];
-    const [left, bottom] = [Math.min(...xs), Math.min(...ys)];
-    return { x: left, y: bottom, width: Math.max(...xs) - left, height: Math.max(...ys) - bottom };
-  };
-  // Quarter turns: which way the line runs, a vertical one downwards.
-  const [rx, ry] = vertical ? [-ux, -uy] : [dx, dy];
-  const turn = ((Math.round(Math.atan2(ry, rx) / (Math.PI / 2)) % 4) + 4) % 4;
-  const turned = corners.map(([px, py]) => [[px, py], [py, -px], [-px, -py], [-py, px]][turn] as [number, number]);
-  return { rect: box(corners), upright: box(turned), turn };
-}
-
 /** A page's text content as runs and text; null when it is not words. */
 export function wordsOf(content: TextContent): ViewerText | null {
   const runs: Array<LaidWord & { turn: number; space: boolean }> = [];
@@ -74,7 +48,7 @@ export function wordsOf(content: TextContent): ViewerText | null {
     if (text) {
       chars += text.replace(/\s/g, "").length;
       unread += text.match(UNREAD)?.length ?? 0;
-      const { rect, upright, turn } = boxes(item, content.styles[item.fontName]?.vertical === true);
+      const { rect, upright, turn } = runBox(item, content.styles[item.fontName]?.vertical === true);
       const kept = text.replace(UNREAD, "").trim();
       if (kept && rect.width > 0 && rect.height > 0) {
         runs.push({ text: kept, rect: upright, out: { text: kept, rect }, turned: turn !== 0, turn, space: space || /^\s/.test(item.str) });

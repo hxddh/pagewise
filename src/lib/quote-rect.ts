@@ -2,7 +2,9 @@
  * How far along its run a place is, where only the run's box is known (51.0; apart from the search's boxes since
  * 55.0, so the marks and the exported copy take the quoted words and not their lines).
  */
-import { getPageGeometry, type PageGeometry } from "./pdf";
+import { placedItems } from "./letter-places";
+import { getPageGeometry, pageTextContent, type PageGeometry } from "./pdf";
+import { unionRect } from "./quote-locate";
 import type { PdfRect, QuoteRect } from "./types";
 
 /** Roughly how wide a character is set, an em being 1: a run says only how wide all of it is. */
@@ -63,10 +65,86 @@ export function quotedPart(rect: QuoteRect, geometry?: PageGeometry): PdfRect {
   return tall ? { x, y: from, width, height: to - from } : { x: from, y, width: to - from, height };
 }
 
-/** The same for a page's rects, for what is written and not drawn. A page that cannot be read keeps its lines. */
-export async function quotedParts(path: string, page: number, rects: readonly QuoteRect[]): Promise<PdfRect[]> {
-  const geometry = rects.some((r) => r.part) ? await getPageGeometry(path, page).catch(() => undefined) : undefined;
-  return rects.map((r) => quotedPart(r, geometry));
+/** Without its spaces, a ligature as its letters: pdf.js spells one out where the extractor may not. */
+export const squeezed = (s: string) => s.normalize("NFKC").replace(/\s+/g, "");
+
+/** A page's text, squeezed, and where the characters `first` to `last` of it are, a box for each part they are in. */
+export interface Letters {
+  text: string;
+  boxes: (first: number, last: number) => PdfRect[] | null;
+}
+
+/** The letters of `parts`, each a stretch of text that `boxOf` can box a piece of. */
+export function lettersOf<T>(parts: ReadonlyArray<readonly [T, string]>, boxOf: (part: T, first: number, end: number) => PdfRect | null): Letters {
+  let text = "";
+  const at: Array<readonly [T, number]> = [];
+  for (const [part, str] of parts) {
+    for (let i = 0; i < str.length; i += 1) {
+      for (const unit of squeezed(str[i]!)) {
+        text += unit;
+        at.push([part, i]);
+      }
+    }
+  }
+  const boxes = (first: number, last: number) => {
+    const out: PdfRect[] = [];
+    for (let i = first; i <= last; ) {
+      const [part, from] = at[i]!;
+      let end = from;
+      for (; i <= last && at[i]![0] === part; i += 1) end = at[i]![1] + 1;
+      const box = boxOf(part, from, end);
+      if (!box || box.width <= 0 || box.height <= 0) return null;
+      out.push(box);
+    }
+    return out;
+  };
+  return { text, boxes };
+}
+
+const middle = (from: number, size: number) => from + size / 2;
+
+/**
+ * The words `needle` of a run, as tall as the run. Looked for by place and not by count: of the same words elsewhere
+ * on the page, the nearest to the estimate `near` are the ones meant. Null when they are not there.
+ */
+function wordsInRun(letters: Letters, run: PdfRect, near: PdfRect, needle: string): PdfRect | null {
+  const across = run.width >= run.height;
+  let [best, least] = [null as PdfRect | null, Infinity];
+  for (let i = needle ? letters.text.indexOf(needle) : -1; i >= 0; i = letters.text.indexOf(needle, i + 1)) {
+    const box = unionRect(letters.boxes(i, i + needle.length - 1) ?? []);
+    if (!box) continue;
+    const [dx, dy] = [Math.abs(middle(box.x, box.width) - middle(near.x, near.width)), Math.abs(middle(box.y, box.height) - middle(near.y, near.height))];
+    // On this line, and along it no further out than an estimate can be.
+    const [off, along] = across ? [dy / run.height, dx / run.height] : [dx / run.width, dy / run.width];
+    if (off > 0.6 || along > 4 || along >= least) continue;
+    [best, least] = [box, along];
+  }
+  if (!best) return null;
+  return across ? { ...best, y: run.y, height: run.height } : { ...best, x: run.x, width: run.width };
+}
+
+/** The quoted part of a run where its letters are, looked for near `near`; null when they are not found there. */
+export function measuredPart(rect: QuoteRect, near: PdfRect, letters: Letters): PdfRect | null {
+  return rect.part ? wordsInRun(letters, rect, near, squeezed(rect.part.text.slice(rect.part.from, rect.part.to))) : null;
+}
+
+/** A page's letters for `measuredPart`; null when pdf.js cannot read it. */
+export async function pageLetters(path: string, page: number): Promise<Letters | null> {
+  try {
+    return lettersOf(placedItems(await pageTextContent(path, page)), (box, first, end) => box(first, end));
+  } catch {
+    return null;
+  }
+}
+
+/** The same for a page's rects, for what is written and not drawn: where the letters are (60.0), else by estimate, which is all that `measured: false` takes. A page that cannot be read keeps its lines. */
+export async function quotedParts(path: string, page: number, rects: readonly QuoteRect[], measured = true): Promise<PdfRect[]> {
+  if (!rects.some((r) => r.part)) return rects.map((r) => quotedPart(r));
+  const [geometry, letters] = await Promise.all([getPageGeometry(path, page).catch(() => undefined), measured ? pageLetters(path, page) : null]);
+  return rects.map((r) => {
+    const near = quotedPart(r, geometry);
+    return (letters && measuredPart(r, near, letters)) ?? near;
+  });
 }
 
 /**

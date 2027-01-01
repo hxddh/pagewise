@@ -20,7 +20,7 @@ import { cachedOcrPage } from "../lib/ocr/ocr-service";
 import { figureRuns } from "../lib/ocr/figure-text";
 import { getPageGeometry, pageTextItems, regionPicture } from "../lib/pdf";
 import { chainedRanges, foldedText, foldWords, quoteWeight, rangesAt, unionRect, type RunRange } from "../lib/quote-locate";
-import { joinedLines, subRectForSlice } from "../lib/quote-rect";
+import { joinedLines, measuredPart, pageLetters, subRectForSlice } from "../lib/quote-rect";
 import type { LoadedDocument, PdfRect, TextItemRect } from "../lib/types";
 import { misreadPlace } from "./mark-misread";
 
@@ -338,14 +338,16 @@ function sameShape(mark: Mark, rects: readonly PdfRect[]): boolean {
   return was.length === rects.length && rects.every((r, i) => Math.abs(r.x - rects[0]!.x - was[i]!.x + was[0]!.x) < 2 * r.height);
 }
 
-/** The words' own rectangles, one a line, measured as a mark's are: from the visible page's top left. */
-async function rectsOf(path: string, page: number, items: readonly TextItemRect[], ranges: readonly RunRange[]): Promise<PdfRect[]> {
-  const geometry = await getPageGeometry(path, page);
+/** The words' own rectangles, one a line, measured as a mark's are: from the visible page's top left. By estimate alone when not `measured`. */
+async function rectsOf(path: string, page: number, items: readonly TextItemRect[], ranges: readonly RunRange[], measured = true): Promise<PdfRect[]> {
+  const [geometry, letters] = await Promise.all([getPageGeometry(path, page), measured ? pageLetters(path, page) : null]);
   const [left, , , top] = geometry.view;
   const out: PdfRect[] = [];
   for (const { item, from, to } of ranges) {
     const run = items[item]!;
-    const r = subRectForSlice(run.rect, from, to, run.text.normalize("NFC"), geometry);
+    const text = run.text.normalize("NFC");
+    const near = subRectForSlice(run.rect, from, to, text, geometry);
+    const r = (letters && measuredPart({ ...run.rect, part: { text, from, to } }, near, letters)) ?? near;
     const rect = { x: r.x - left, y: top - r.y - r.height, width: r.width, height: r.height };
     const prev = out[out.length - 1];
     const oneLine = prev && Math.abs(prev.y + prev.height / 2 - rect.y - rect.height / 2) < Math.max(prev.height, rect.height) * 0.35;
@@ -432,6 +434,19 @@ class Search {
     return from === undefined || here.length !== inBook.length ? null : { page, items, ranges: rangesAt(items, from, from + needle.length) };
   }
 
+  /** Which of the words at `places` the mark is on: where they are, else by estimate, as one made before 60.0 may be beside them. */
+  private async under(mark: Mark, needle: string, places: readonly number[]): Promise<number[]> {
+    for (const measured of [true, false]) {
+      const on: number[] = [];
+      for (const at of places) {
+        const runs = await this.runsAt(needle, at);
+        if (runs && inPlace(mark, await rectsOf(this.path, runs.page, runs.items, runs.ranges, measured))) on.push(at);
+      }
+      if (on.length > 0) return on;
+    }
+    return [];
+  }
+
   /** The place itself, or null when the words there are not the mark's own. */
   async spot(mark: Mark, needle: string, at: number): Promise<Spot | null> {
     const runs = await this.runsAt(needle, at);
@@ -492,7 +507,7 @@ class Search {
     }
     if (around?.many || doubled || all.length > 1) return null;
     const spot = all.length === 1 ? await this.spot(mark, needle, all[0]!) : quoteWeight(needle) >= LONG ? ((await this.byLayout(mark, needle)) ?? (await this.misread(mark, needle))) : null;
-    if (!spot || (spot.page === mark.page && inPlace(mark, spot.rects))) return spot;
+    if (!spot || (spot.page === mark.page && (inPlace(mark, spot.rects) || (await this.under(mark, needle, all)).length > 0))) return spot;
     // A scan still being read may have them on another page, and nothing is known of where these stood.
     const unsure = !around && this.book.unread * 2 > this.book.pages.length;
     return quoteWeight(needle) < LONG || unsure ? null : spot;
@@ -539,11 +554,7 @@ class Search {
     const here = known !== undefined ? [known] : all.length > MAX_PLACES_LOOKED_AT ? [] : all.filter((at) => this.pageAt(at) === mark.page);
     let at = here.length === 1 ? here[0] : undefined;
     if (here.length > 1) {
-      const under: number[] = [];
-      for (const o of here.slice(0, MAX_ON_PAGE)) {
-        const runs = await this.runsAt(needle, o);
-        if (runs && inPlace(mark, await rectsOf(this.path, runs.page, runs.items, runs.ranges))) under.push(o);
-      }
+      const under = await this.under(mark, needle, here.slice(0, MAX_ON_PAGE));
       if (under.length === 1) at = under[0];
     }
     if (at !== undefined) {
