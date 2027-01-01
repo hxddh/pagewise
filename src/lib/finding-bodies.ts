@@ -139,7 +139,8 @@ export async function externalizeBodies<T extends { findings: Finding[] }>(docs:
     for (const finding of doc.findings) {
       if (!finding.body) continue;
       const body = pending.get(finding.id);
-      if (body === undefined || stored.has(finding.id)) continue;
+      // Whatever `stored` says: changed while it was being read for a copy, it was taken for written, and lost (60.0).
+      if (body === undefined) continue;
       writes.push([finding.id, body]);
     }
   }

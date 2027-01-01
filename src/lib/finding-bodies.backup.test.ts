@@ -92,6 +92,21 @@ describe("a kept answer's file (59.0)", () => {
     expect([ID, "bbbbbbbb-2"].map((id) => store.peek(bodyFileName(id)))).toEqual(["one", "two"]);
   });
 
+  it("is written when it changed while it was being read for a copy of the document (60.0)", async () => {
+    markBodyPending(ID, "first");
+    await externalizeBodies([{ findings: [kept("first")] }]);
+    const { read } = store;
+    store.read = async (name) => {
+      const text = await read(name);
+      markBodyPending(ID, "second");
+      return text;
+    };
+    await hydrateBodies([kept("first")]);
+    store.read = read;
+    await externalizeBodies([{ findings: [kept("second")] }]);
+    expect(store.peek(bodyFileName(ID))).toBe("second");
+  });
+
   it("has the newest text, not the one another document's save finds in the index, nor the one on the disk", async () => {
     markBodyPending(ID, "first");
     await externalizeBodies([{ findings: [kept("first")] }]);
