@@ -195,27 +195,6 @@ fn is_ours(doc: &Document, annot: &Object) -> bool {
         .is_none_or(|t| t.trim().ends_with(AUTHOR))
 }
 
-/// Whether the file carries annotations PageWise wrote: their names stand as
-/// plain text in the update `save_annotated` appends. Read in slices.
-pub fn has_evidence(mut file: impl std::io::Read) -> std::io::Result<bool> {
-    const NEEDLE: &[u8] = b"(pagewise-";
-    let mut buf = vec![0u8; 1024 * 1024];
-    let mut held = 0;
-    loop {
-        let n = file.read(&mut buf[held..])?;
-        if n == 0 {
-            return Ok(false);
-        }
-        let end = held + n;
-        if buf[..end].windows(NEEDLE.len()).any(|w| w == NEEDLE) {
-            return Ok(true);
-        }
-        // A name cut in two by the slice's end is whole in the next one.
-        held = end.min(NEEDLE.len() - 1);
-        buf.copy_within(end - held..end, 0);
-    }
-}
-
 /// The page's `/Annots` entries, resolved to an owned list.
 fn annots_of(doc: &Document, page: ObjectId) -> Vec<Object> {
     let Ok(dict) = doc.get_dictionary(page) else {
@@ -971,8 +950,12 @@ mod tests {
             .map(|i| annot(&format!("m{i}"), 1, Frame::Pdf, r, "theirs"))
             .collect();
         let (first, _) = annotate_bytes(&src, &many).unwrap();
-        assert!(!has_evidence(src.as_slice()).unwrap());
-        assert!(has_evidence(first.as_slice()).unwrap());
+        let carries_evidence = |bytes: &[u8]| {
+            let read = crate::doc_check::content_identity_and_markers(bytes, bytes.len() as u64);
+            read.unwrap().1.evidence
+        };
+        assert!(!carries_evidence(&src));
+        assert!(carries_evidence(&first));
         let mine = [annot("mine", 1, Frame::Pdf, r, "mine")];
         let count = |bytes: &[u8]| page_annots(&Document::load_mem(bytes).unwrap(), 1).len();
         let mut kept = Vec::new();
@@ -993,15 +976,6 @@ mod tests {
             .set("T", text_string("王芳"));
         annotate_document(&mut doc, &mine, 0).unwrap();
         assert_eq!(page_annots(&doc, 1).len(), 2);
-    }
-
-    #[test]
-    fn evidence_is_found_across_a_slice_boundary() {
-        let mut bytes = vec![b' '; 1024 * 1024 - 4];
-        bytes.extend(b"(pagewise-m-1)");
-        assert!(has_evidence(bytes.as_slice()).unwrap());
-        bytes.truncate(1024 * 1024 + 2);
-        assert!(!has_evidence(bytes.as_slice()).unwrap());
     }
 
     #[test]

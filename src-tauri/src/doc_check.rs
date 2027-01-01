@@ -172,48 +172,48 @@ pub fn content_identity(mut reader: impl Read, len: u64) -> std::io::Result<Stri
 /// user-password and owner-password-only alike.
 const ENCRYPT_MARKER: &[u8] = b"/Encrypt";
 
-/// A reader that notes whether `/Encrypt` went through it, across read
-/// boundaries, so the identity pass that already reads the whole file answers
-/// "is this encrypted?" for free.
-pub struct EncryptScan<R> {
-    inner: R,
-    carry: Vec<u8>,
-    found: bool,
+/// How the name of an annotation PageWise wrote begins (`annotate::NM_PREFIX`): it stands as plain text
+/// in the update a "PDF with evidence" export appends.
+const EVIDENCE_MARKER: &[u8] = b"(pagewise-";
+
+/// What a file's bytes say of it.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct Markers {
+    pub encrypted: bool,
+    pub evidence: bool,
 }
 
-impl<R> EncryptScan<R> {
-    pub fn new(inner: R) -> Self {
+/// A reader that notes whether a marker went through it, across read
+/// boundaries, so the identity pass that already reads the whole file answers
+/// "is this encrypted?" and "did we write in it?" for free (the second since
+/// 60.0: it was one more read of the whole file, a window at a time).
+struct MarkerScan<R> {
+    inner: R,
+    carry: Vec<u8>,
+    found: Markers,
+}
+
+impl<R> MarkerScan<R> {
+    fn new(inner: R) -> Self {
         Self {
             inner,
-            carry: Vec::with_capacity(ENCRYPT_MARKER.len()),
-            found: false,
+            carry: Vec::with_capacity(2 * EVIDENCE_MARKER.len()),
+            found: Markers::default(),
         }
-    }
-
-    pub fn found(&self) -> bool {
-        self.found
     }
 
     fn scan(&mut self, chunk: &[u8]) {
-        if self.found || chunk.is_empty() {
-            return;
-        }
-        let keep = ENCRYPT_MARKER.len() - 1;
+        // The longer marker's length, less the byte that would complete it.
+        const KEEP: usize = EVIDENCE_MARKER.len() - 1;
         // The seam: the last bytes of the previous chunk with the first of this one.
         let mut seam = std::mem::take(&mut self.carry);
-        seam.extend_from_slice(&chunk[..chunk.len().min(keep)]);
-        if contains(&seam, ENCRYPT_MARKER) || contains(chunk, ENCRYPT_MARKER) {
-            self.found = true;
-            return;
-        }
-        let tail_from = chunk.len().saturating_sub(keep);
-        if chunk.len() >= keep {
-            self.carry = chunk[tail_from..].to_vec();
-        } else {
-            // A tiny read: keep what is left of the seam's tail.
-            let start = seam.len().saturating_sub(keep);
-            self.carry = seam[start..].to_vec();
-        }
+        seam.extend_from_slice(&chunk[..chunk.len().min(KEEP)]);
+        let has = |marker| contains(&seam, marker) || contains(chunk, marker);
+        self.found.encrypted = self.found.encrypted || has(ENCRYPT_MARKER);
+        self.found.evidence = self.found.evidence || has(EVIDENCE_MARKER);
+        // After a tiny read: what is left of the seam's tail.
+        let tail = if chunk.len() >= KEEP { chunk } else { &seam };
+        self.carry = tail[tail.len().saturating_sub(KEEP)..].to_vec();
     }
 }
 
@@ -221,7 +221,7 @@ fn contains(hay: &[u8], needle: &[u8]) -> bool {
     memchr::memmem::find(hay, needle).is_some()
 }
 
-impl<R: Read> Read for EncryptScan<R> {
+impl<R: Read> Read for MarkerScan<R> {
     fn read(&mut self, buf: &mut [u8]) -> std::io::Result<usize> {
         let n = self.inner.read(buf)?;
         self.scan(&buf[..n]);
@@ -229,19 +229,19 @@ impl<R: Read> Read for EncryptScan<R> {
     }
 }
 
-/// `content_identity` plus whether the bytes declare PDF encryption.
-pub fn content_identity_and_encryption(
+/// `content_identity` plus what the bytes say of the file.
+pub fn content_identity_and_markers(
     reader: impl Read,
     len: u64,
-) -> std::io::Result<(String, bool)> {
-    let mut scan = EncryptScan::new(reader);
+) -> std::io::Result<(String, Markers)> {
+    let mut scan = MarkerScan::new(reader);
     let identity = content_identity(&mut scan, len)?;
-    Ok((identity, scan.found()))
+    Ok((identity, scan.found))
 }
 
 /// What the identity pass learnt about each file this session: its stamp then,
-/// and whether its bytes declare encryption. Process memory only.
-static ENCRYPTION_SEEN: LazyLock<Mutex<HashMap<PathBuf, (String, bool)>>> =
+/// and its markers. Process memory only.
+static MARKERS_SEEN: LazyLock<Mutex<HashMap<PathBuf, (String, Markers)>>> =
     LazyLock::new(|| Mutex::new(HashMap::new()));
 /// Content identities of encrypted documents seen this session: nothing read
 /// from them (OCR text included) is written to disk under these.
@@ -249,11 +249,11 @@ static ENCRYPTED_IDENTITIES: LazyLock<Mutex<std::collections::HashSet<String>>> 
     LazyLock::new(|| Mutex::new(std::collections::HashSet::new()));
 
 /// Remember what a full read of `path` (at `stamp`) found.
-pub fn record_encryption(path: &Path, stamp: &str, identity: Option<&str>, encrypted: bool) {
-    if let Ok(mut map) = ENCRYPTION_SEEN.lock() {
-        map.insert(canon_key(path), (stamp.to_string(), encrypted));
+pub fn record_markers(path: &Path, stamp: &str, identity: Option<&str>, markers: Markers) {
+    if let Ok(mut map) = MARKERS_SEEN.lock() {
+        map.insert(canon_key(path), (stamp.to_string(), markers));
     }
-    if encrypted {
+    if markers.encrypted {
         if let Some(id) = identity {
             mark_identity_encrypted(id);
         }
@@ -277,43 +277,34 @@ pub fn identity_is_encrypted(identity: &str) -> bool {
 
 /// Whether the file at `path` is an encrypted PDF, from its bytes on disk —
 /// not from session state, which a close can clear while a parse of the
-/// decrypted bytes is still in flight. Answered from the identity pass when it
-/// saw the same stamp, else by reading the file. Errors count as encrypted:
+/// decrypted bytes is still in flight. Errors count as encrypted:
 /// the answer decides whether text may be written to disk.
 pub fn is_encrypted_file(path: &Path) -> bool {
+    markers_of(path).is_none_or(|m| m.encrypted)
+}
+
+/// What the bytes at `path` say of it: answered from the identity pass when it
+/// saw the same stamp, else by reading the file. `None` when that fails.
+pub fn markers_of(path: &Path) -> Option<Markers> {
     let key = canon_key(path);
-    let Ok(meta) = std::fs::metadata(&key) else {
-        return true;
+    let stamp_now = || {
+        std::fs::metadata(&key)
+            .ok()
+            .and_then(|m| stamp_of_meta(&m).ok())
     };
-    let Ok(stamp) = stamp_of_meta(&meta) else {
-        return true;
-    };
-    if let Some((seen_stamp, encrypted)) = ENCRYPTION_SEEN
-        .lock()
-        .ok()
-        .and_then(|map| map.get(&key).cloned())
-    {
-        if seen_stamp == stamp {
-            return encrypted;
-        }
+    let stamp = stamp_now()?;
+    let seen = MARKERS_SEEN.lock().ok()?.get(&key).cloned();
+    if let Some((_, markers)) = seen.filter(|(then, _)| *then == stamp) {
+        return Some(markers);
     }
-    let Ok(file) = std::fs::File::open(&key) else {
-        return true;
-    };
-    let mut scan = EncryptScan::new(file);
-    if std::io::copy(&mut scan, &mut std::io::sink()).is_err() {
-        return true;
-    }
-    let encrypted = scan.found();
+    let mut scan = MarkerScan::new(std::fs::File::open(&key).ok()?);
+    std::io::copy(&mut scan, &mut std::io::sink()).ok()?;
     // Only trust the scan if the file did not change underneath it.
-    let after = std::fs::metadata(&key)
-        .ok()
-        .and_then(|m| stamp_of_meta(&m).ok());
-    if after.as_deref() != Some(stamp.as_str()) {
-        return true;
+    if stamp_now()? != stamp {
+        return None;
     }
-    record_encryption(&key, &stamp, None, encrypted);
-    encrypted
+    record_markers(&key, &stamp, None, scan.found);
+    Some(scan.found)
 }
 
 pub fn coded(code: &str, detail: impl Display) -> String {
@@ -480,22 +471,52 @@ mod tests {
         let at = (1 << 20) - 3; // straddles the identity pass's 1 MiB buffer
         body[at..at + 8].copy_from_slice(b"/Encrypt");
         for step in [1, 3, 7, 8, 4097, 1 << 20] {
-            let (id, enc) =
-                content_identity_and_encryption(Trickle(&body, step), body.len() as u64).unwrap();
-            assert!(enc, "step {step}");
+            let (id, found) =
+                content_identity_and_markers(Trickle(&body, step), body.len() as u64).unwrap();
+            assert!(found.encrypted && !found.evidence, "step {step}");
             assert_eq!(id, content_identity(&body[..], body.len() as u64).unwrap());
         }
         let plain = vec![b'/'; 10_000];
-        assert!(
-            !content_identity_and_encryption(Trickle(&plain, 5), 10_000)
-                .unwrap()
-                .1
+        for bytes in [&plain[..], b"/Encryp", b"(pagewise"] {
+            let (_, found) =
+                content_identity_and_markers(Trickle(bytes, 5), bytes.len() as u64).unwrap();
+            assert_eq!(found, Markers::default());
+        }
+    }
+
+    #[test]
+    fn the_identity_pass_notices_our_own_evidence_across_read_boundaries() {
+        // Both in one file, each cut by the 1 MiB buffer and by every small read.
+        let mut body = vec![b'x'; (2 << 20) + 100];
+        body[(1 << 20) - 4..][..10].copy_from_slice(b"(pagewise-");
+        body[(2 << 20) - 1..][..8].copy_from_slice(b"/Encrypt");
+        for step in [1, 3, 9, 10, 11, 4097, 1 << 20] {
+            let (_, found) =
+                content_identity_and_markers(Trickle(&body, step), body.len() as u64).unwrap();
+            assert!(found.evidence && found.encrypted, "step {step}");
+        }
+    }
+
+    #[test]
+    fn what_an_open_found_is_not_read_for_again_until_the_file_changes() {
+        let path = temp_file("evidence.pdf", b"%PDF-1.4\n%%EOF\n");
+        let stamp = stamp_of_meta(&std::fs::metadata(&path).unwrap()).unwrap();
+        let found = Markers {
+            encrypted: false,
+            evidence: true,
+        };
+        record_markers(&path, &stamp, None, found);
+        assert_eq!(markers_of(&path), Some(found), "as the open saw it");
+        std::fs::write(&path, b"%PDF-1.4\nlonger now\n%%EOF\n").unwrap();
+        assert_eq!(
+            markers_of(&path),
+            Some(Markers::default()),
+            "another file now"
         );
-        assert!(
-            !content_identity_and_encryption(&b"/Encryp"[..], 7)
-                .unwrap()
-                .1
-        );
+        std::fs::write(&path, b"%PDF-1.4\n/NM (pagewise-m-1) a colleague's\n").unwrap();
+        assert!(markers_of(&path).unwrap().evidence);
+        std::fs::remove_file(&path).unwrap();
+        assert_eq!(markers_of(&path), None);
     }
 
     #[test]
@@ -537,7 +558,11 @@ mod tests {
         );
         let id = "fnv1a64:0123456789abcdef:42";
         assert!(!identity_is_encrypted(id));
-        record_encryption(&plain, "1:1", Some(id), true);
+        let encrypted = Markers {
+            encrypted: true,
+            evidence: false,
+        };
+        record_markers(&plain, "1:1", Some(id), encrypted);
         assert!(identity_is_encrypted(id));
     }
 

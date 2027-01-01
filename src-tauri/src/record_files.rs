@@ -223,9 +223,9 @@ fn encryption_of(path: &Path, identity: Option<&str>) -> Option<bool> {
     let kind = doc_check::check_document(path).ok()?;
     let file = std::fs::File::open(path).ok()?;
     let len = file.metadata().ok()?.len();
-    let (is, encrypted) = doc_check::content_identity_and_encryption(file, len).ok()?;
+    let (is, markers) = doc_check::content_identity_and_markers(file, len).ok()?;
     (identity.is_none_or(|identity| identity == is))
-        .then_some(encrypted && kind == doc_check::DocumentKind::Pdf)
+        .then_some(markers.encrypted && kind == doc_check::DocumentKind::Pdf)
 }
 
 /// Which of `files` are encrypted PDFs, for text of them an earlier version wrote. `None` too for a path the reader
@@ -426,6 +426,22 @@ mod tests {
                 encrypted
             );
         }
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// Opening a file reads it once for its fingerprint; whether PageWise wrote in it was a whole read more (60.0).
+    #[test]
+    fn what_opening_a_pdf_saw_in_it_is_not_looked_for_again() {
+        let dir = scratch("evidence");
+        let path = dir.join("copy.pdf");
+        std::fs::write(&path, b"%PDF-1.7\n/NM (pagewise-m-1)\n%%EOF").unwrap();
+        let when = std::fs::metadata(&path).unwrap().modified().unwrap();
+        crate::preflight_document(&path).unwrap();
+        // Other bytes under the same stamp: who reads them again says no.
+        std::fs::write(&path, b"%PDF-1.7\n/NM (somebody-m-1)\n%%EOF").unwrap();
+        let file = std::fs::File::options().write(true).open(&path).unwrap();
+        file.set_modified(when).unwrap();
+        assert!(crate::doc_check::markers_of(&path).unwrap().evidence);
         let _ = std::fs::remove_dir_all(&dir);
     }
 
