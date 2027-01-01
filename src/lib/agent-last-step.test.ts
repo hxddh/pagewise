@@ -199,6 +199,20 @@ it("says which page is in view when it changed before the reader spoke again (60
   expect(await ask(1)).not.toContain("(Now with page");
 });
 
+it("keeps the page of each time the same words were said, and leaves the question with those words alone (60.0)", async () => {
+  const sent: Body[] = [];
+  const pages = [2, 3];
+  await run(32_768, (body, n) => {
+    sent.push(body);
+    return n <= 2 ? read(n) : frames([chunk({ role: "assistant", content: "It sets the price." }), chunk({}, "stop")]);
+  }, {}, (c) => {
+    const page = c.type === "tool-input-start" ? pages.shift() : undefined;
+    if (page) void import("./agent-steering").then(({ steerRun }) => steerRun("And this page?", page));
+  }, "And this page?");
+  const last = JSON.stringify(sent.at(-1)!.messages);
+  expect([...last.matchAll(/And this page\?(?:\\n\\n\(Now with page (\d+) in view)?/g)].map((m) => m[1])).toEqual([undefined, "2", "3"]);
+});
+
 it("sends the pages that match a question in a long document on the reader's message, and leaves the prompt before it as it was (60.0)", async () => {
   const ask = async (question: string) => {
     const sent: Body[] = [];

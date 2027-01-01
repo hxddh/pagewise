@@ -49,19 +49,29 @@ export function subscribeWaitingSteer(fn: () => void): () => void {
   return () => void waitingListeners.delete(fn);
 }
 
-/** The page the run last knew to be in view, and what was said after it changed, with the page then (60.0): "and this page?" */
+/** The page the run last knew to be in view, and what was said since, in order: with the page then when it had changed (60.0), "and this page?" */
 let inView: number | null = null;
-const pageOf = new Map<string, number>();
+let said: Array<{ text: string; page: number | null }> = [];
+/** The page each message was said on: a step asked again is given the same messages. */
+let pageOf = new WeakMap<object, number | null>();
 const withPage = (text: string, page: number) => `${text}\n\n(Now with page ${page} in view.)`;
 
-/** The run's messages as the model is to have them: the page beside the words said with another in view. Neither shown nor kept. */
-export function withSteerPages<M extends { role: string; content: unknown }>(messages: M[]): M[] {
-  if (pageOf.size === 0) return messages;
-  const put = (text: string) => (pageOf.has(text) ? withPage(text, pageOf.get(text)!) : text);
+const wordsOf = (content: unknown): string => (typeof content === "string" ? content : Array.isArray(content) ? content.map((c: { text?: string }) => c.text ?? "").join("") : "");
+
+/**
+ * A step's messages as the model is to have them: the page beside the words said with another in view. Neither shown
+ * nor kept. `taken` are those of them the step has just received; what is put beside them goes on to the later steps.
+ */
+export function withSteerPages<M extends { role: string; content: unknown }>(messages: M[], taken: ReadonlyArray<{ content: unknown }> = []): M[] {
+  for (const m of taken) {
+    if (pageOf.has(m)) continue;
+    const at = said.findIndex((s) => s.text === wordsOf(m.content));
+    pageOf.set(m, at < 0 ? null : said.splice(at, 1)[0]!.page);
+  }
+  if (!taken.some((m) => pageOf.get(m))) return messages;
   return messages.map((m) => {
-    if (m.role !== "user") return m;
-    if (typeof m.content === "string") return { ...m, content: put(m.content) };
-    return Array.isArray(m.content) ? { ...m, content: m.content.map((c: { type: string; text?: string }) => (c.type === "text" ? { ...c, text: put(c.text ?? "") } : c)) } : m;
+    const page = pageOf.get(m);
+    return page ? { ...m, content: withPage(wordsOf(m.content), page) } : m;
   });
 }
 
@@ -69,7 +79,8 @@ export function withSteerPages<M extends { role: string; content: unknown }>(mes
 export function openRunSteering(steering: Steering, page: number | null = null): void {
   current = steering;
   inView = page;
-  pageOf.clear();
+  said = [];
+  pageOf = new WeakMap();
   granted = 0;
   heard = [];
   setWaiting([]);
@@ -114,10 +125,9 @@ export function steerRun(text: string, page?: number): boolean {
   const trimmed = text.trim();
   if (!current || !trimmed) return false;
   runNotes.add(trimmed);
-  if (page && inView && page !== inView) {
-    pageOf.set(trimmed, page);
-    runNotes.add(withPage(trimmed, page));
-  }
+  const turned = page && inView && page !== inView ? page : null;
+  said.push({ text: trimmed, page: turned });
+  if (turned) runNotes.add(withPage(trimmed, turned));
   if (page) inView = page;
   // At once (52.0): a request the model has not begun to answer is made again with these words in it.
   // Until then they waited for that answer to be written first. A tool at work is let finish, and
@@ -144,7 +154,8 @@ function emitReclaimedSteer(text: string): void {
 /** Test seam. */
 export function __resetRunSteeringForTests(): void {
   current = null;
-  pageOf.clear();
+  said = [];
+  pageOf = new WeakMap();
   granted = 0;
   heard = [];
   setWaiting([]);

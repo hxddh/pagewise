@@ -361,7 +361,7 @@ export function createDocAgent() {
       appendRunWarning(`step ${stepNumber ?? "?"} failed — ${said.slice(0, 240)}`);
     },
     prepareStep: ({ stepNumber, steps, messages: said, experimental_steeringMessages }) => {
-      const messages = said && withSteerPages(said);
+      const messages = said && withSteerPages(said, experimental_steeringMessages);
       // What the provider counted (message-metadata.ts, `tokenUsage()`), against what was
       // estimated for the same requests: the scale the estimates are read at from here on.
       const samples = runInputTokens().flatMap((r) =>
