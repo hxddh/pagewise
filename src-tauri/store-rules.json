@@ -84,6 +84,10 @@
     {"why": "the same, asked by content", "ignoresCase": true, "files": {"Report.pdf": "one"}, "old": "report.pdf", "now": "Report.pdf", "content": "one", "says": "renamed"},
     {"why": "nothing open to compare with", "ignoresCase": true, "files": {"Report.pdf": "one"}, "old": "report.pdf", "says": "there"},
     {"why": "under its own name", "files": {"report.pdf": "one"}, "old": "report.pdf", "now": "report.pdf", "says": "there"},
-    {"why": "two files whose names differ by letter case", "files": {"report.pdf": "one", "Report.pdf": "one"}, "old": "report.pdf", "now": "Report.pdf", "says": "there"}
+    {"why": "two files whose names differ by letter case", "files": {"report.pdf": "one", "Report.pdf": "one"}, "old": "report.pdf", "now": "Report.pdf", "says": "there"},
+    {"why": "its folder renamed or deleted", "files": {"after-report.pdf": "one"}, "old": "before/report.pdf", "now": "after-report.pdf", "content": "one", "says": "gone"},
+    {"why": "its drive away, a copy open", "files": {"report.pdf": "one"}, "old": "/Volumes/PageWise not here/report.pdf", "now": "report.pdf", "says": "away"},
+    {"why": "its drive away, asked by content", "files": {"report.pdf": "one"}, "old": "/Volumes/PageWise not here/report.pdf", "now": "report.pdf", "content": "one", "says": "away"},
+    {"why": "its drive there under another name", "files": {}, "old": "/Volumes/PageWise not here/w/report.pdf", "now": "/Volumes/PageWise not here 1/w/report.pdf", "says": "gone"}
   ]
 }

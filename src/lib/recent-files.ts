@@ -121,12 +121,17 @@ async function readPlaces(rows: readonly RecentFile[]): Promise<Map<string, Stor
 
 const placeIn = ({ lastPage, lastTop, opens, totalPages }: Place): Place => ({ lastPage, lastTop, opens, totalPages });
 
-/** The place of the document at `path`: its own, or the one it had under a name it no longer has. */
+/** The place of the document at `path`: its own, or the one it had under a name it no longer has, or has on a drive that is away. */
 async function findPlace(places: ReadonlyMap<string, StoredPlace>, path: string, identity?: string): Promise<StoredPlace | undefined> {
   const own = places.get(path);
   if (own || !identity) return own;
-  for (const p of places.values()) if (p.identity === identity && !(await stillThere(p.path, undefined, path))) return p;
-  return undefined;
+  let away: StoredPlace | undefined;
+  for (const p of places.values()) {
+    if (p.identity !== identity) continue;
+    if (!(await stillThere(p.path, undefined, path))) return p;
+    if (!(await stillThere(p.path, identity))) away ??= p;
+  }
+  return away;
 }
 
 export async function placeOf(path: string, identity?: string): Promise<Place | undefined> {
@@ -164,16 +169,17 @@ export async function addRecentFile({ identity, ...entry }: Omit<RecentFile, "op
     const existing = await readRecentFiles();
     const places = await readPlaces(existing);
     const place = await findPlace(places, entry.path, identity);
+    const from = place && place.path !== entry.path && !(await stillThere(place.path, undefined, entry.path)) ? place.path : undefined;
     if (place) {
-      places.delete(place.path);
+      if (from) places.delete(from);
       places.set(entry.path, { ...place, path: entry.path, ...(identity ? { identity } : {}) });
     }
     const previous = existing.find((f) => f.path === entry.path);
     // Reopening keeps the progress the last visit left, unless the caller
     // says otherwise: "where was I" is the reason the entry exists.
     const next: RecentFile = { ...previous, ...(place && placeIn(place)), ...entry, offline: undefined, openedAt: Date.now() };
-    // The row of the name it had stays, for a drive that is away, but not the place: it would be put back from there.
-    const moved = (f: RecentFile) => (f.path === place?.path ? { ...f, ...placeIn({}) } : f);
+    // The row of the name it had stays, but not the place: it would be put back from there.
+    const moved = (f: RecentFile) => (f.path === from ? { ...f, ...placeIn({}) } : f);
     const others = existing.filter((f) => f.path !== entry.path).map(moved);
     // Renamed by letter case only: this document, under a spelling it no longer has.
     const respelled = others.find((f) => f.path.toLowerCase() === entry.path.toLowerCase());

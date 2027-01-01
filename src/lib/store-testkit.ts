@@ -197,7 +197,14 @@ export function storeFile(
 export function createDocumentFiles(ignoresCase = false) {
   const files = new Map<string, string>();
   const nameOf = (path: string) => (ignoresCase ? [...files.keys()].find((p) => p.toLowerCase() === path.toLowerCase()) : files.has(path) ? path : undefined);
+  const driveOf = (path: string) => /^(\/Volumes\/[^/]+\/)(.+)$/.exec(path)?.slice(1) ?? [];
   return {
+    /** A drive is taken out, and what puts it back. */
+    unplug(drive: string) {
+      const on = [...files].filter(([path]) => path.startsWith(drive));
+      for (const [path] of on) files.delete(path);
+      return () => on.forEach(([path, identity]) => files.set(path, identity));
+    },
     put: (path: string, identity: string) => void files.set(nameOf(path) ?? path, identity),
     rename(from: string, to: string) {
       const identity = files.get(nameOf(from)!)!;
@@ -206,7 +213,10 @@ export function createDocumentFiles(ignoresCase = false) {
     },
     says({ path, openedAs, identity }: { path: string; openedAs?: string; identity?: string }): string {
       const at = nameOf(path);
-      if (at === undefined) return "gone";
+      if (at === undefined) {
+        const [drive, name] = driveOf(path);
+        return !drive || [...files.keys()].some((p) => p.startsWith(drive)) || (openedAs && driveOf(openedAs)[1] === name) ? "gone" : "away";
+      }
       if (openedAs !== undefined && openedAs !== path && nameOf(openedAs) === at) return "renamed";
       return identity !== undefined && files.get(at) !== identity ? "other" : "there";
     },

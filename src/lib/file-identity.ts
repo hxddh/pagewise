@@ -17,15 +17,18 @@ export async function fileIdentity(path: string): Promise<string> {
 }
 
 /**
- * Whether a record's original file is still at `path` (30.1, v31.2): only one gone from there (renamed, deleted,
- * drive offline) was moved. Edited since it was copied, it is still the original and keeps its record. `openedAs`,
- * the document the record is wanted for, may be that very file, renamed by letter case (59.0).
+ * Whether a record's original file is still at `path` (30.1, v31.2): only one gone from there (renamed, deleted) was moved.
+ * One whose drive is away is there as far as its record goes, which a copy opened elsewhere takes a copy of (60.0).
+ * Edited since it was copied, it is still the original and keeps its record. `openedAs`, the document the record is
+ * wanted for, may be that very file, renamed by letter case (59.0).
  *
- * With `identity`, whether the file there is still that content (54.0): another one saved under its name is not.
+ * With `identity`, whether the file there is still that content (54.0): another one saved under its name is not,
+ * and of one that is away it cannot be said.
  * A file that cannot be read, or that Rust does not know, counts as the one it was.
  */
 export async function stillThere(path: string, identity?: string, openedAs?: string): Promise<boolean> {
   if (!isTauriRuntime()) return false;
   const state = await invokeCmd<string>("record_file_cmd", { path, openedAs, identity }).catch(() => "unknown");
+  if (state === "away") return identity === undefined;
   return state !== "gone" && state !== "renamed" && state !== "other";
 }
